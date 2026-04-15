@@ -1,0 +1,25 @@
+# Foundry
+packages/l1-contracts/out/
+packages/l1-contracts/cache/
+packages/l1-contracts/broadcast/
+
+# Noir / Aztec contracts
+packages/l2-contracts/target/
+packages/l2-contracts/codegenCache.json
+packages/l2-contracts/artifacts/
+
+# Node / TypeScript
+packages/l2-contracts/node_modules/
+packages/l2-contracts/.yarn/*
+!packages/l2-contracts/.yarn/patches
+!packages/l2-contracts/.yarn/plugins
+!packages/l2-contracts/.yarn/releases
+!packages/l2-contracts/.yarn/sdks
+!packages/l2-contracts/.yarn/versions
+packages/l2-contracts/.pnp.*
+packages/l2-contracts/.sandbox/
+
+# Editor
+.vscode/
+.idea/
+.DS_Store

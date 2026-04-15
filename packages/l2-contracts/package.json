@@ -1,0 +1,31 @@
+{
+  "name": "@oxide/l2-contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "yarn@4.13.0",
+  "scripts": {
+    "sandbox": "./scripts/sandbox.sh",
+    "build": "./scripts/build.sh",
+    "codegen": "./scripts/codegen.sh",
+    "typecheck": "tsc --noEmit",
+    "test:noir": "./scripts/test-noir.sh",
+    "test:e2e": "vitest run",
+    "test:e2e:watch": "vitest",
+    "test": "yarn test:noir && yarn test:e2e"
+  },
+  "dependencies": {
+    "@aztec/accounts": "4.2.0-aztecnr-rc.2",
+    "@aztec/aztec.js": "4.2.0-aztecnr-rc.2",
+    "@aztec/ethereum": "4.2.0-aztecnr-rc.2",
+    "@aztec/foundation": "4.2.0-aztecnr-rc.2",
+    "@aztec/stdlib": "4.2.0-aztecnr-rc.2",
+    "@aztec/wallets": "4.2.0-aztecnr-rc.2",
+    "viem": "^2.21.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.3.3",
+    "vitest": "^2.0.0"
+  }
+}

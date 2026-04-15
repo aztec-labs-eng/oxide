@@ -1,0 +1,2 @@
+[workspace]
+members = ["oxide_bridge_contract", "oxide_bridge_test"]
