@@ -289,19 +289,18 @@ describe('L1 deposit -> L2 claim', () => {
     expect(balanceAfterReplay).toBe(DEPOSIT_AMOUNT);
 
     // ---- withdraw on L2 ----
-    // Debits the private balance and emits an L2 -> L1 message. We fund the Portal
-    // with the deposit counterpart first so the eventual `safeTransfer` has something
-    // to move - in the real flow that happens during `Portal.deposit`, but this test
-    // deposits then immediately withdraws, and the sandbox burns the deposit on the L2
-    // side independently.
-    logProgress(logger, `funding portal and withdrawing ${DEPOSIT_AMOUNT} to l1Recipient=${account.address}`);
-    const fundHash = await walletClient.writeContract({
+    // The portal already holds `DEPOSIT_AMOUNT` from the earlier `Portal.deposit` call,
+    // so no extra funding step is needed here. After `Portal.withdraw` we assert the
+    // portal balance drops back to zero - keeping the test honest about conservation
+    // of value across the full deposit -> claim -> withdraw -> L1 claim chain.
+    logProgress(logger, `withdrawing ${DEPOSIT_AMOUNT} to l1Recipient=${account.address}`);
+    const portalBalanceBeforeWithdraw = (await publicClient.readContract({
       address: erc20Address,
       abi: mockErc20Abi,
-      functionName: 'mint',
-      args: [portalAddress, DEPOSIT_AMOUNT],
-    });
-    await publicClient.waitForTransactionReceipt({ hash: fundHash });
+      functionName: 'balanceOf',
+      args: [portalAddress],
+    })) as bigint;
+    expect(portalBalanceBeforeWithdraw).toBe(DEPOSIT_AMOUNT);
 
     const l1RecipientEth = EthAddress.fromString(account.address);
     const l1RecipientBalanceBefore = (await publicClient.readContract({
@@ -362,6 +361,15 @@ describe('L1 deposit -> L2 claim', () => {
       `witness epoch=${epochNumber} leafIndex=${leafIndex} pathLen=${siblingPath.length} leafId=${leafId}`,
     );
 
+    await waitForOutboxRoot({
+      publicClient,
+      outbox: outboxAddr,
+      epoch: epochNumber,
+      logger,
+      timeoutMs: 240_000,
+      intervalMs: 2_000,
+    });
+
     const consumedBefore = (await publicClient.readContract({
       address: outboxAddr,
       abi: outboxAbi,
@@ -386,6 +394,17 @@ describe('L1 deposit -> L2 claim', () => {
     })) as bigint;
     expect(l1RecipientBalanceAfter - l1RecipientBalanceBefore).toBe(DEPOSIT_AMOUNT);
 
+    // Value conservation: the deposit escrowed `DEPOSIT_AMOUNT` into the portal and the
+    // withdraw moved exactly that out. The portal must be empty - otherwise the withdraw
+    // path drained the wrong inventory or the deposit never funded the portal.
+    const portalBalanceAfterWithdraw = (await publicClient.readContract({
+      address: erc20Address,
+      abi: mockErc20Abi,
+      functionName: 'balanceOf',
+      args: [portalAddress],
+    })) as bigint;
+    expect(portalBalanceAfterWithdraw).toBe(0n);
+
     const consumedAfter = (await publicClient.readContract({
       address: outboxAddr,
       abi: outboxAbi,
@@ -398,7 +417,41 @@ describe('L1 deposit -> L2 claim', () => {
 
 const outboxAbi = parseAbi([
   'function hasMessageBeenConsumedAtEpoch(uint256 epoch, uint256 leafId) view returns (bool)',
+  'function getRootData(uint256 epoch) view returns (bytes32)',
 ]);
+
+async function waitForOutboxRoot(params: {
+  publicClient: ReturnType<typeof createPublicClient>;
+  outbox: Address;
+  epoch: bigint;
+  logger: ReturnType<typeof createLogger>;
+  timeoutMs: number;
+  intervalMs: number;
+}): Promise<void> {
+  // The node can produce a membership witness for an epoch before the rollup has
+  // inserted that epoch's root on L1. Without this wait, `Portal.withdraw` reverts
+  // with `Outbox__NothingToConsumeAtEpoch(epoch)`.
+  const deadline = Date.now() + params.timeoutMs;
+  let attempt = 0;
+  while (Date.now() < deadline) {
+    attempt += 1;
+    const root = (await params.publicClient.readContract({
+      address: params.outbox,
+      abi: outboxAbi,
+      functionName: 'getRootData',
+      args: [params.epoch],
+    })) as Hex;
+    if (root !== `0x${'0'.repeat(64)}`) {
+      logProgress(params.logger, `outbox root probe ${attempt}: epoch=${params.epoch} root=${root}`);
+      return;
+    }
+    logProgress(params.logger, `outbox root probe ${attempt}: epoch=${params.epoch} not inserted yet`);
+    await sleep(params.intervalMs);
+  }
+  throw new Error(
+    `outbox root for epoch ${params.epoch} not inserted on L1 within ${params.timeoutMs}ms`,
+  );
+}
 
 async function waitForMembershipWitness(params: {
   node: ReturnType<typeof createAztecNodeClient>;
