@@ -43,6 +43,30 @@ pub fn get_claim_content_hash(recipient_hash: Field, amount: u128) -> Field {
     sha256_to_field(hash_bytes)
 }
 
+// L2 -> L1 withdraw message content hash. Must match the Solidity decode on the
+// Phase 4 portal side: `sha256ToField(abi.encodeWithSignature("withdraw(address,uint256)", recipient, amount))`
+// byte-for-byte. Layout: 4-byte selector || 32-byte left-padded address || 32-byte amount = 68 bytes.
+// EthAddress is 20 bytes but `to_field().to_be_bytes::<32>()` left-pads with zeros, which is exactly
+// how Solidity ABI-encodes `address` into a 32-byte slot. Phase 4 will pair this with
+// `Portal.sol::withdraw`.
+pub fn get_withdraw_content_hash(l1_recipient: EthAddress, amount: u128) -> Field {
+    let mut hash_bytes = [0 as u8; 68];
+    let recipient_bytes: [u8; 32] = l1_recipient.to_field().to_be_bytes();
+    let amount_bytes: [u8; 32] = (amount as Field).to_be_bytes();
+
+    let selector = comptime { keccak256::keccak256("withdraw(address,uint256)".as_bytes(), 25) };
+
+    for i in 0..4 {
+        hash_bytes[i] = selector[i];
+    }
+    for i in 0..32 {
+        hash_bytes[i + 4] = recipient_bytes[i];
+        hash_bytes[i + 36] = amount_bytes[i];
+    }
+
+    sha256_to_field(hash_bytes)
+}
+
 // Binds a shared secret to a specific recipient. The resulting tag is a public
 // commitment - it is safe for the depositor to compute on L1 and for tests or a
 // TS mirror to compute out-of-circuit. Kept public so the TS mirror can target

@@ -1,5 +1,9 @@
 # Phase 4 - L1 withdrawal claim
 
+## Status
+
+Done. `Portal.withdraw(recipient, amount, epochNumber, leafIndex, path)` lives in `packages/l1-contracts/src/Portal.sol` - it reconstructs the `DataStructures.L2ToL1Msg` emitted by `OxideBridge.withdraw`, calls `OUTBOX.consume` (which is also the replay guard), and `safeTransfer`s the underlying to the recipient. Tests in `packages/l1-contracts/test/Portal.t.sol` cover the happy path and the uninitialized / outbox-revert branches with `MockOutbox`. The e2e test in `packages/l2-contracts/test/e2e/claim.test.ts` now runs the full deposit -> claim -> replay-guard -> withdraw -> L1-claim chain: it polls `computeL2ToL1MembershipWitness` until the epoch is proven, calls `Portal.withdraw` via viem, and checks both the recipient's underlying balance and `IOutbox.hasMessageBeenConsumedAtEpoch`. `TEE_SEAM:` comments on the withdraw function mark the Phase 5 extension points (EIP-2935 block hash, `withdrawalDigest` dedup, TEE signature recover + registry check).
+
 Turn on the L1 withdrawal path as a standard message-consumption flow.
 
 Source of truth for the final shape: [`ObsidionTokenPortal.sol`](https://github.com/obsidionlabs/obsidion-wallet/blob/Ch/l1tol2/packages/l1-bridge/contracts/ObsidionTokenPortal.sol).

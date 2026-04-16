@@ -8,6 +8,7 @@ pub contract OxideBridge {
     use crate::config::Config;
     use crate::content_hash::{
         CONSTANT_SECRET, compute_stealth_recipient_hash, get_claim_content_hash,
+        get_withdraw_content_hash,
     };
 
     use aztec::{
@@ -77,6 +78,24 @@ pub contract OxideBridge {
         );
 
         self.storage.balances.at(recipient).add(amount).deliver(MessageDelivery.ONCHAIN_CONSTRAINED);
+    }
+
+    // Debits `amount` from `from`'s private balance and emits an L2 -> L1 message the
+    // Phase 4 Portal will consume. The caller's PXE must own enough notes under `from`
+    // to cover `amount` - BalanceSet::sub will fail to find spendable notes otherwise.
+    //
+    // TEE_SEAM: Phase 5 will extend the signature with (tee_sig, notes_hash, exits_hash),
+    // check the TEE signature between the `sub` and the `message_portal` call, emit a
+    // `Withdrawn { tee_sig }` event, and enqueue `_yeet(notes_hash, exits_hash)`. The
+    // current straight-line body is intentionally minimal so that wiring is additive.
+    #[external("private")]
+    fn withdraw(from: AztecAddress, l1_recipient: EthAddress, amount: u128) {
+        let config = self.storage.config.read();
+
+        self.storage.balances.at(from).sub(amount).deliver(MessageDelivery.ONCHAIN_CONSTRAINED);
+
+        let content_hash = get_withdraw_content_hash(l1_recipient, amount);
+        self.context.message_portal(config.portal, content_hash);
     }
 
     #[external("utility")]

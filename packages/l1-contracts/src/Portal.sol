@@ -5,8 +5,10 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
+import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
+import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 
 import {Caps} from "./Caps.sol";
 import {IPredicate} from "./IPredicate.sol";
@@ -26,6 +28,7 @@ contract Portal is Caps, Ownable {
     // since the content hash commits to the caller-supplied `_amount`.
     IERC20 public immutable UNDERLYING;
     IInbox public immutable INBOX;
+    IOutbox public immutable OUTBOX;
     uint256 public immutable ROLLUP_VERSION;
 
     bytes32 public $l2Bridge;
@@ -35,18 +38,19 @@ contract Portal is Caps, Ownable {
 
     event Initialized(bytes32 l2Bridge);
     event Deposit(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
+    event WithdrawFromAztec(address indexed recipient, uint256 amount);
 
     error AlreadyInitialized();
     error Uninitialized();
     error ZeroL2Bridge();
     error PredicateFailed();
-    error NotImplemented();
 
     constructor(
         address _owner,
         IPredicate _predicate,
         IERC20 _underlying,
         IInbox _inbox,
+        IOutbox _outbox,
         uint256 _rollupVersion,
         uint256 _rate,
         uint256 _globalLimit,
@@ -55,6 +59,7 @@ contract Portal is Caps, Ownable {
         PREDICATE = _predicate;
         UNDERLYING = _underlying;
         INBOX = _inbox;
+        OUTBOX = _outbox;
         ROLLUP_VERSION = _rollupVersion;
     }
 
@@ -93,18 +98,41 @@ contract Portal is Caps, Ownable {
         emit Deposit(_recipientHash, _amount, key, index);
     }
 
-    // Phase 4 surface - signature kept to document the final shape. Body is deferred.
-    // The real type for `teeSignature` and the TeeRegistry dependency come in with Phase 4.
+    // Reconstructs the L2 -> L1 message emitted by `OxideBridge.withdraw` (see
+    // `oxide_bridge_contract/src/content_hash.nr::get_withdraw_content_hash`), asks the
+    // rollup's Outbox to verify the sibling path, and releases underlying exactly once
+    // per Outbox leaf. The Outbox itself is the replay guard - consuming a leaf twice
+    // reverts inside `OUTBOX.consume`.
+    //
+    // TEE_SEAM: Phase 5 extends this function with:
+    //   - `(uint256 l1BlockNumber, bytes32 withdrawalDigest, bytes teeSignature)` trailing args
+    //   - an EIP-2935 lookup for `l1BlockHash = HISTORY.get(l1BlockNumber)`
+    //   - `digest = keccak256(abi.encode(withdrawalDigest, l1BlockNumber, l1BlockHash, message, epochNumber, leafIndex))`
+    //   - `ECDSA.recover(digest, teeSignature)` checked against `TEE_REGISTRY.isRegisteredTee`
+    //   - a `$isWithdrawalSpent[withdrawalDigest]` check + set to dedupe at the digest level
+    // The straight-line body below is deliberately minimal so that wiring is additive.
+    // See `docs/phase-4-l1-withdrawal.md` for the full Phase 5 sketch.
     function withdraw(
-        address, /* recipient */
-        uint256, /* amount */
-        uint256, /* epochNumber */
-        uint256, /* leafIndex */
-        bytes32[] calldata, /* path */
-        uint256, /* l1BlockNumber */
-        bytes32, /* withdrawalDigest */
-        bytes calldata /* teeSignature */
-    ) external pure {
-        revert NotImplemented();
+        address _recipient,
+        uint256 _amount,
+        uint256 _epochNumber,
+        uint256 _leafIndex,
+        bytes32[] calldata _path
+    ) external {
+        require($initialized, Uninitialized());
+
+        DataStructures.L2ToL1Msg memory message = DataStructures.L2ToL1Msg({
+            sender: DataStructures.L2Actor({actor: $l2Bridge, version: ROLLUP_VERSION}),
+            recipient: DataStructures.L1Actor({actor: address(this), chainId: block.chainid}),
+            content: Hash.sha256ToField(
+                abi.encodeWithSignature("withdraw(address,uint256)", _recipient, _amount)
+            )
+        });
+
+        OUTBOX.consume(message, Epoch.wrap(_epochNumber), _leafIndex, _path);
+
+        UNDERLYING.safeTransfer(_recipient, _amount);
+
+        emit WithdrawFromAztec(_recipient, _amount);
     }
 }

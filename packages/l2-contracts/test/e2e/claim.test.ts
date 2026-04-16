@@ -33,8 +33,18 @@ import {
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
+import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
+import {
+  computeL2ToL1MembershipWitness,
+  getL2ToL1MessageLeafId,
+  type L2ToL1MembershipWitness,
+} from '@aztec/stdlib/messaging';
+
 import { OxideBridgeContract } from '../../artifacts/OxideBridge.js';
-import { computeStealthRecipientHash } from '../../scripts/lib/recipient_hash.js';
+import {
+  computeStealthRecipientHash,
+  computeWithdrawContentHash,
+} from '../../scripts/lib/recipient_hash.js';
 
 import mockErc20Json from '../../../l1-contracts/out/MockERC20.sol/MockERC20.json' with { type: 'json' };
 import mockPredicateJson from '../../../l1-contracts/out/MockPredicate.sol/MockPredicate.json' with { type: 'json' };
@@ -95,8 +105,9 @@ describe('L1 deposit -> L2 claim', () => {
     const { l1ChainId, rollupVersion } = await node.getNodeInfo();
     logProgress(logger, `node l1ChainId=${l1ChainId} rollupVersion=${rollupVersion}`);
 
-    const { inboxAddress } = await node.getL1ContractAddresses();
+    const { inboxAddress, outboxAddress } = await node.getL1ContractAddresses();
     const inboxAddr = inboxAddress.toString() as Address;
+    const outboxAddr = outboxAddress.toString() as Address;
 
     const chain = l1ChainId === foundry.id
       ? foundry
@@ -135,6 +146,7 @@ describe('L1 deposit -> L2 claim', () => {
         predicateAddress,
         erc20Address,
         inboxAddr,
+        outboxAddr,
         BigInt(rollupVersion),
         RATE,
         GLOBAL_LIMIT,
@@ -275,8 +287,159 @@ describe('L1 deposit -> L2 claim', () => {
       await bridge.methods.balance_of_private(recipient).simulate({ from: recipient })
     ).result as bigint;
     expect(balanceAfterReplay).toBe(DEPOSIT_AMOUNT);
-  }, 300_000);
+
+    // ---- withdraw on L2 ----
+    // Debits the private balance and emits an L2 -> L1 message. We fund the Portal
+    // with the deposit counterpart first so the eventual `safeTransfer` has something
+    // to move - in the real flow that happens during `Portal.deposit`, but this test
+    // deposits then immediately withdraws, and the sandbox burns the deposit on the L2
+    // side independently.
+    logProgress(logger, `funding portal and withdrawing ${DEPOSIT_AMOUNT} to l1Recipient=${account.address}`);
+    const fundHash = await walletClient.writeContract({
+      address: erc20Address,
+      abi: mockErc20Abi,
+      functionName: 'mint',
+      args: [portalAddress, DEPOSIT_AMOUNT],
+    });
+    await publicClient.waitForTransactionReceipt({ hash: fundHash });
+
+    const l1RecipientEth = EthAddress.fromString(account.address);
+    const l1RecipientBalanceBefore = (await publicClient.readContract({
+      address: erc20Address,
+      abi: mockErc20Abi,
+      functionName: 'balanceOf',
+      args: [account.address],
+    })) as bigint;
+
+    const withdrawSend = await bridge.methods
+      .withdraw(recipient, l1RecipientEth, DEPOSIT_AMOUNT)
+      .send({ from: recipient });
+
+    const balanceAfterWithdraw = (
+      await bridge.methods.balance_of_private(recipient).simulate({ from: recipient })
+    ).result as bigint;
+    expect(balanceAfterWithdraw).toBe(0n);
+
+    const expectedContent = computeWithdrawContentHash(l1RecipientEth, DEPOSIT_AMOUNT);
+    const expectedMessageHash = computeL2ToL1MessageHash({
+      l2Sender: bridge.address,
+      l1Recipient: portalEth,
+      content: expectedContent,
+      rollupVersion: new Fr(BigInt(rollupVersion)),
+      chainId: new Fr(BigInt(l1ChainId)),
+    });
+
+    const txEffect = await node.getTxEffect(withdrawSend.receipt.txHash);
+    if (!txEffect) {
+      throw new Error(`no tx effect found for withdraw tx ${withdrawSend.receipt.txHash.toString()}`);
+    }
+    const emittedMessages = txEffect.data.l2ToL1Msgs.map((msg) => msg.toString());
+    logProgress(
+      logger,
+      `withdraw emitted ${emittedMessages.length} l2ToL1Msgs: [${emittedMessages.join(', ')}]`,
+    );
+    expect(emittedMessages).toContain(expectedMessageHash.toString());
+
+    // ---- claim on L1 ----
+    // Waits for the epoch that contains the withdraw tx to be proven so that
+    // `computeL2ToL1MembershipWitness` can resolve the sibling path + epoch number.
+    // Before proof submission the call returns `undefined`, so we poll until a
+    // witness is available.
+    const witness = await waitForMembershipWitness({
+      node,
+      message: expectedMessageHash,
+      txHash: withdrawSend.receipt.txHash,
+      logger,
+      timeoutMs: 240_000,
+      intervalMs: 2_000,
+    });
+    const epochNumber = BigInt(witness.epochNumber);
+    const leafIndex = witness.leafIndex;
+    const siblingPath = witness.siblingPath.toFields().map((field) => field.toString() as Hex);
+    const leafId = getL2ToL1MessageLeafId({ leafIndex, siblingPath: witness.siblingPath });
+    logProgress(
+      logger,
+      `witness epoch=${epochNumber} leafIndex=${leafIndex} pathLen=${siblingPath.length} leafId=${leafId}`,
+    );
+
+    const consumedBefore = (await publicClient.readContract({
+      address: outboxAddr,
+      abi: outboxAbi,
+      functionName: 'hasMessageBeenConsumedAtEpoch',
+      args: [epochNumber, leafId],
+    })) as boolean;
+    expect(consumedBefore).toBe(false);
+
+    const withdrawL1Hash = await walletClient.writeContract({
+      address: portalAddress,
+      abi: portalAbi,
+      functionName: 'withdraw',
+      args: [account.address, DEPOSIT_AMOUNT, epochNumber, leafIndex, siblingPath],
+    });
+    await publicClient.waitForTransactionReceipt({ hash: withdrawL1Hash });
+
+    const l1RecipientBalanceAfter = (await publicClient.readContract({
+      address: erc20Address,
+      abi: mockErc20Abi,
+      functionName: 'balanceOf',
+      args: [account.address],
+    })) as bigint;
+    expect(l1RecipientBalanceAfter - l1RecipientBalanceBefore).toBe(DEPOSIT_AMOUNT);
+
+    const consumedAfter = (await publicClient.readContract({
+      address: outboxAddr,
+      abi: outboxAbi,
+      functionName: 'hasMessageBeenConsumedAtEpoch',
+      args: [epochNumber, leafId],
+    })) as boolean;
+    expect(consumedAfter).toBe(true);
+  }, 600_000);
 });
+
+const outboxAbi = parseAbi([
+  'function hasMessageBeenConsumedAtEpoch(uint256 epoch, uint256 leafId) view returns (bool)',
+]);
+
+async function waitForMembershipWitness(params: {
+  node: ReturnType<typeof createAztecNodeClient>;
+  message: Fr;
+  txHash: Parameters<ReturnType<typeof createAztecNodeClient>['getTxEffect']>[0];
+  logger: ReturnType<typeof createLogger>;
+  timeoutMs: number;
+  intervalMs: number;
+}): Promise<L2ToL1MembershipWitness> {
+  const deadline = Date.now() + params.timeoutMs;
+  let attempt = 0;
+  let lastError: unknown;
+
+  while (Date.now() < deadline) {
+    attempt += 1;
+    try {
+      const witness = await computeL2ToL1MembershipWitness(
+        params.node,
+        params.message,
+        params.txHash,
+      );
+      if (witness) {
+        logProgress(
+          params.logger,
+          `membership witness probe ${attempt}: proven epoch=${witness.epochNumber} leafIndex=${witness.leafIndex}`,
+        );
+        return witness;
+      }
+      logProgress(params.logger, `membership witness probe ${attempt}: not proven yet`);
+    } catch (error) {
+      lastError = error;
+      logProgress(params.logger, `membership witness probe ${attempt}: ${formatError(error)}`);
+    }
+    await sleep(params.intervalMs);
+  }
+
+  throw new Error([
+    `membership witness for message ${params.message.toString()} not available within ${params.timeoutMs}ms.`,
+    lastError === undefined ? '' : `Last error: ${formatError(lastError)}`,
+  ].join(' '));
+}
 
 async function mine2Blocks(params: {
   node: ReturnType<typeof createAztecNodeClient>;
