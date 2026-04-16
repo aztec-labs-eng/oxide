@@ -11,8 +11,9 @@ Build the Oxide prototype in five stages:
 3. [Phase 3 - L2 withdrawal](docs/phase-3-l2-withdrawal.md)
 4. [Phase 4 - L1 withdrawal claim](docs/phase-4-l1-withdrawal.md)
 5. [Phase 5 - `TEE` class](docs/phase-5-tee.md) - off-chain, with the final API shape but fake verification to start
+6. [Phase 6 - Real enforcement](docs/phase-6-enforcement.md) - flip on the on-chain signature checks and registries
 
-For steps 1 - 4, treat the system as if everything is sound. The point is to get the bridge path working before introducing the real trust model.
+For steps 1 - 4, treat the system as if everything is sound. The point is to get the bridge path working before introducing the real trust model. Phases 5 and 6 are taken in vertical slices (deposit first, withdrawal next) so the off-chain shape and on-chain enforcement land together and actually constrain each other.
 
 ## Core decisions
 

@@ -254,7 +254,7 @@ describe('L1 deposit -> L2 claim', () => {
     // ---- claim on L2 ----
     logProgress(logger, `claiming on L2 with leafIndex=${messageLeafIndex}`);
     await bridge.methods
-      .claim(recipient, DEPOSIT_AMOUNT, sharedSecret, new Fr(messageLeafIndex))
+      .claim(recipient, DEPOSIT_AMOUNT, sharedSecret, new Fr(messageLeafIndex), Fr.ZERO, Fr.ZERO)
       .send({ from: recipient });
 
     const balance = await waitForPrivateBalance({
@@ -275,7 +275,7 @@ describe('L1 deposit -> L2 claim', () => {
     let replayError: unknown;
     try {
       await bridge.methods
-        .claim(recipient, DEPOSIT_AMOUNT, sharedSecret, new Fr(messageLeafIndex))
+        .claim(recipient, DEPOSIT_AMOUNT, sharedSecret, new Fr(messageLeafIndex), Fr.ZERO, Fr.ZERO)
         .send({ from: recipient });
     } catch (error) {
       replayError = error;
@@ -311,7 +311,7 @@ describe('L1 deposit -> L2 claim', () => {
     })) as bigint;
 
     const withdrawSend = await bridge.methods
-      .withdraw(recipient, l1RecipientEth, DEPOSIT_AMOUNT)
+      .withdraw(recipient, l1RecipientEth, DEPOSIT_AMOUNT, Fr.ZERO, Fr.ZERO)
       .send({ from: recipient });
 
     const balanceAfterWithdraw = (
@@ -338,6 +338,19 @@ describe('L1 deposit -> L2 claim', () => {
       `withdraw emitted ${emittedMessages.length} l2ToL1Msgs: [${emittedMessages.join(', ')}]`,
     );
     expect(emittedMessages).toContain(expectedMessageHash.toString());
+
+    // Push the epoch forward so the proof (and outbox insertion) doesn't wait
+    // for the natural ~72s block cadence. Without this the test idles for a
+    // full block interval before the epoch that contains the withdraw tx can
+    // close and be proven.
+    await mine2Blocks({
+      node,
+      wallet,
+      from: recipient,
+      portal: portalEth,
+      l1ChainId: chainId,
+      logger,
+    });
 
     // ---- claim on L1 ----
     // Waits for the epoch that contains the withdraw tx to be proven so that
