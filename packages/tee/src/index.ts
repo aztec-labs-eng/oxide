@@ -21,6 +21,8 @@ export {
 export {
   rawNoteHash,
   innerNullifier,
+  computeSiloedNoteHash,
+  computeUniqueFromSiloedNoteHash,
   computeUniqueSiloedNoteHash,
   computeSiloedNullifier,
   type NotePreimage,

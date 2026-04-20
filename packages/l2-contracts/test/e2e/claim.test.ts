@@ -1,4 +1,27 @@
-// End-to-end test: L1 Portal.deposit -> L2 OxideBridge.claim private balance.
+// End-to-end test: L1<->L2 *bridge plumbing*. There is NO real TEE in this
+// test. We instantiate a `LocalSigner`, register it on `TeeRegistry`, and
+// sign a synthetic 32-byte `withdrawalDigest` (`Buffer.alloc(32, 1)`) solely
+// to satisfy `Portal.withdraw`'s ECDSA + registry + replay guards. No
+// breakfast / afternoon / evening runs here, no tx-effect / OxideBinding /
+// outbox-message-hash reconstruction is tied to TEE-signed inputs - the
+// signer is a registered puppet and the "attestation" is a hard-coded
+// byte pattern.
+//
+// What this test actually exercises:
+//   - L1 `Portal.deposit` -> inbox subtree -> L2 `OxideBridge.claim`
+//     credits a private balance, and a second claim of the same message
+//     is rejected by the L1->L2 message nullifier.
+//   - L2 `OxideBridge.withdraw` writes an L2->L1 message, the sequencer
+//     proves it into the outbox root, the PXE's membership witness
+//     verifies, and `Portal.withdraw` accepts a registered signer's sig
+//     over a well-formed final-digest preimage (covers ECDSA recovery,
+//     `TeeRegistry.isRegisteredTee`, outbox inclusion, EIP-2935 L1
+//     blockhash lookup, and the `$isWithdrawalSpent` replay guard).
+//
+// The real three-phase TEE flow (breakfast/afternoon/evening producing a
+// meaningful `withdrawalDigest`) is covered by `tee.test.ts`. Keeping the
+// two tests split prevents regressions in the Portal / outbox wiring from
+// being masked by the TEE test's lax strictness toggles.
 //
 // Expects a sandbox already running at the default endpoints:
 //   aztec node @ http://localhost:8080
@@ -40,6 +63,8 @@ import {
   type L2ToL1MembershipWitness,
 } from '@aztec/stdlib/messaging';
 
+import { buildWithdrawalFinalDigest, LocalSigner } from '@oxide/tee';
+
 import { OxideBridgeContract } from '../../artifacts/OxideBridge.js';
 import {
   computeStealthRecipientHash,
@@ -49,6 +74,7 @@ import {
 import mockErc20Json from '../../../l1-contracts/out/MockERC20.sol/MockERC20.json' with { type: 'json' };
 import mockPredicateJson from '../../../l1-contracts/out/MockPredicate.sol/MockPredicate.json' with { type: 'json' };
 import portalJson from '../../../l1-contracts/out/Portal.sol/Portal.json' with { type: 'json' };
+import teeRegistryJson from '../../../l1-contracts/out/TeeRegistry.sol/TeeRegistry.json' with { type: 'json' };
 
 const NODE_URL = process.env.AZTEC_NODE_URL ?? 'http://localhost:8080';
 const L1_RPC_URL = process.env.L1_RPC_URL ?? 'http://127.0.0.1:8545';
@@ -61,10 +87,12 @@ const DEPLOYER_PK: Hex =
 const portalAbi = portalJson.abi as readonly unknown[];
 const mockErc20Abi = mockErc20Json.abi as readonly unknown[];
 const mockPredicateAbi = mockPredicateJson.abi as readonly unknown[];
+const teeRegistryAbi = teeRegistryJson.abi as readonly unknown[];
 
 const portalBytecode = (portalJson.bytecode as { object: Hex }).object;
 const mockErc20Bytecode = (mockErc20Json.bytecode as { object: Hex }).object;
 const mockPredicateBytecode = (mockPredicateJson.bytecode as { object: Hex }).object;
+const teeRegistryBytecode = (teeRegistryJson.bytecode as { object: Hex }).object;
 
 // Caps disabled - we don't exercise them in this test, so the numbers here
 // just need to be >= the deposit amount. Phase 1 has its own unit tests for
@@ -136,6 +164,14 @@ describe('L1 deposit -> L2 claim', () => {
       args: [true],
     });
 
+    const teeRegistryAddress = await deploy({
+      walletClient,
+      publicClient,
+      abi: teeRegistryAbi,
+      bytecode: teeRegistryBytecode,
+      args: [account.address],
+    });
+
     const portalAddress = await deploy({
       walletClient,
       publicClient,
@@ -147,6 +183,7 @@ describe('L1 deposit -> L2 claim', () => {
         erc20Address,
         inboxAddr,
         outboxAddr,
+        teeRegistryAddress,
         BigInt(rollupVersion),
         RATE,
         GLOBAL_LIMIT,
@@ -156,8 +193,24 @@ describe('L1 deposit -> L2 claim', () => {
 
     logProgress(
       logger,
-      `deployed erc20=${erc20Address} predicate=${predicateAddress} portal=${portalAddress}`,
+      `deployed erc20=${erc20Address} predicate=${predicateAddress} teeRegistry=${teeRegistryAddress} portal=${portalAddress}`,
     );
+
+    // STUB "TEE" - NOT a real TEE. This is a plain secp256k1 keypair we
+    // register on `TeeRegistry` purely so that `Portal.withdraw`'s ECDSA
+    // recovery + registry check can pass. No breakfast/afternoon/evening
+    // attestation runs here; the signer will just blind-sign whatever
+    // final-digest preimage we hand it below. The real three-phase TEE is
+    // exercised in `tee.test.ts`.
+    const stubTeeSigner = LocalSigner.random();
+    await publicClient.waitForTransactionReceipt({
+      hash: await walletClient.writeContract({
+        address: teeRegistryAddress,
+        abi: teeRegistryAbi,
+        functionName: 'addTee',
+        args: [stubTeeSigner.ethAddress.toString() as Address],
+      }),
+    });
 
     // ---- L2 wallet + bridge deploy ----
     const [accountData] = await getInitialTestAccountsData();
@@ -388,11 +441,50 @@ describe('L1 deposit -> L2 claim', () => {
     })) as boolean;
     expect(consumedBefore).toBe(false);
 
+    // STUB ATTESTATION. `withdrawalDigest` is a hard-coded byte pattern
+    // (`Buffer.alloc(32, 1)`), NOT a real afternoon init digest. Portal
+    // only treats it as an opaque 32-byte replay key + commitment inside
+    // the final preimage, so a constant works for exercising the on-L1
+    // guards. `l1BlockNumber` has to be recent enough that the EIP-2935
+    // history contract still holds its hash; the current anvil tip minus
+    // one satisfies that and sidesteps any edge case at block=0.
+    const stubL1BlockNumber = (await publicClient.getBlockNumber()) - 1n;
+    const stubL1Block = await publicClient.getBlock({ blockNumber: stubL1BlockNumber });
+    const stubWithdrawalDigest = Buffer.alloc(32, 1);
+    const stubFinalDigest = buildWithdrawalFinalDigest({
+      withdrawalDigest: stubWithdrawalDigest,
+      l1BlockNumber: stubL1BlockNumber,
+      l1BlockHash: Buffer.from(stubL1Block.hash.slice(2), 'hex'),
+      messageHash: expectedMessageHash.toBuffer(),
+      epochNumber,
+      leafIndex,
+      config: {
+        l2Bridge: bridge.address,
+        tokenAddress: EthAddress.fromString(erc20Address),
+        l1Portal: portalEth,
+        l1ChainId: BigInt(l1ChainId),
+        rollupVersion: BigInt(rollupVersion),
+      },
+    });
+    // Blind-sign the stub preimage. A real TEE would only sign after
+    // running evening's tx-effect/outbox/registry checks - none of which
+    // happen here.
+    const stubTeeSignature = stubTeeSigner.sign(stubFinalDigest);
+
     const withdrawL1Hash = await walletClient.writeContract({
       address: portalAddress,
       abi: portalAbi,
       functionName: 'withdraw',
-      args: [account.address, DEPOSIT_AMOUNT, epochNumber, leafIndex, siblingPath],
+      args: [
+        account.address,
+        DEPOSIT_AMOUNT,
+        epochNumber,
+        leafIndex,
+        siblingPath,
+        stubL1BlockNumber,
+        `0x${stubWithdrawalDigest.toString('hex')}` as Hex,
+        `0x${stubTeeSignature.toString('hex')}` as Hex,
+      ],
     });
     await publicClient.waitForTransactionReceipt({ hash: withdrawL1Hash });
 

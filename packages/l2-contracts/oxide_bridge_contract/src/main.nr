@@ -28,10 +28,11 @@ pub contract OxideBridge {
     // Public tx-observable commitment to the approved note set and exit set the
     // TEE signed over. The off-chain TEE's `evening` check reads this log from
     // the withdrawal tx and asserts it matches the `notesHash`/`exitsHash` it
-    // produced at `afternoon` time. For the claim path the same structure acts
-    // as a forward-compatible hook for Phase 6 - once the L2 contract verifies
-    // the TEE signature on-chain, the digest preimage will include these
-    // commitments, so emitting them now means no post-hoc reshuffling.
+    // produced at `afternoon` time. The claim path emits the same struct so
+    // off-chain provenance (note-wellformedness chaining, Alvaro) can stitch
+    // a claim tx back to the breakfast attestation that blessed it. The TEE
+    // signature itself is *not* part of this event - the bridge never handles
+    // it on-chain; sig plumbing lives outside the contract.
     #[event]
     struct OxideBinding {
         notes_hash: Field,
@@ -64,13 +65,14 @@ pub contract OxideBridge {
     //
     // `notes_hash` / `exits_hash` are the caller's commitment to the approved
     // note set and exit set, emitted publicly via `_yeet` so off-chain
-    // observers (TEE evening, Phase 6 on-chain verifier) can bind the tx to
-    // the attestation. Nothing is verified on-chain yet - that's Phase 6.
+    // observers (TEE evening, note-wellformedness chaining) can bind the tx
+    // to the attestation. The contract never verifies this binding on-chain.
     //
-    // TEE_SEAM: Phase 6 will add a `tee_sig` argument and check it between
-    // `consume_l1_to_l2_message` and the balance increase, against a digest
-    // that includes `(notes_hash, exits_hash)`. Keep the straight-line body
-    // below intact so that wiring is additive.
+    // Out of scope (deferred to off-chain note-wellformedness work, tracked
+    // with Alvaro): emission of the TEE signature itself, and any verification
+    // of the attestation chain that produced `notes_hash` / `exits_hash`. L2
+    // will not do in-circuit signature checks in any phase - enforcement
+    // lives on L1 (`Portal.withdraw`) and in off-chain provenance.
     #[external("private")]
     fn claim(
         recipient: AztecAddress,
@@ -112,10 +114,10 @@ pub contract OxideBridge {
     // call signed over. They're emitted publicly via `_yeet` so the TEE's
     // `evening` check can bind this tx to its initiation attestation.
     //
-    // TEE_SEAM: Phase 6 will add a `tee_sig` argument and check it between
-    // `sub` and `message_portal`, against a digest that includes
-    // `(notes_hash, exits_hash)`. Keep the body below intact so wiring is
-    // additive.
+    // Same scope rule as `claim`: no in-circuit signature verification in any
+    // phase. Sig emission for off-chain provenance chains is deferred to the
+    // note-wellformedness work (Alvaro); L1 `Portal.withdraw` is the sole
+    // signature-gated release point.
     #[external("private")]
     fn withdraw(
         from: AztecAddress,
@@ -150,18 +152,11 @@ pub contract OxideBridge {
         self.emit(OxideBinding { notes_hash, exits_hash });
     }
 
-    // TEE_SEAM: Phase 6 extension points. Search this file for `TEE_SEAM`.
-    //
-    // 1. `claim` signature gains a trailing `tee_sig: [Field; N]` param.
-    // 2. Between `consume_l1_to_l2_message` and the balance `add`, insert a
-    //    signature check over a digest that includes
-    //    `(recipient, amount, notes_hash, exits_hash)`, using the registry
-    //    key baked into `Config` by the Phase 6 initializer.
-    // 3. Same two extensions for `withdraw`, between `sub` and
-    //    `message_portal`.
-    //
-    // The straight-line bodies above (and the `_yeet` tail) are intentionally
-    // minimal so Phase 6 wiring is additive, not a rewrite. Do not move the
-    // `consume_l1_to_l2_message -> balances.add` / `sub -> message_portal`
-    // orderings.
+    // Scope note: the L2 contract never verifies the TEE signature in-circuit,
+    // and `_yeet` never carries it. Sig-based provenance (binding a claim / a
+    // spent note back to a specific TEE attestation) is picked up off-chain by
+    // the note-wellformedness work (Alvaro). L1 `Portal.withdraw` is the sole
+    // signature-gated release point; everything here is a straight-line body
+    // plus a public `OxideBinding` tag so off-chain consumers can thread the
+    // chain together.
 }

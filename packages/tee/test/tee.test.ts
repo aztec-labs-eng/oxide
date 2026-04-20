@@ -14,6 +14,7 @@ import {
   buildDepositDigest,
   buildWithdrawalFinalDigest,
   buildWithdrawalInitDigest,
+  computeUniqueFromSiloedNoteHash,
   CONSTANT_SECRET,
   computeRootFromSiblingPath,
   computeStealthRecipientHash,
@@ -67,6 +68,7 @@ const sampleWithdrawalFinalDigestInput = () => ({
   messageHash: Buffer.alloc(32, 0x66),
   epochNumber: 7n,
   leafIndex: 13n,
+  config: sampleConfig(),
 });
 
 const RECIPIENT = AztecAddress.fromNumber(0xa11ce);
@@ -102,7 +104,6 @@ const sampleNote = (amount: bigint, randomness: Fr): NotePreimage => ({
 const sampleAfternoonInput = (overrides: Partial<AfternoonInput> = {}): AfternoonInput => ({
   notesToExit: [sampleNote(100n, fr(0xbeef))],
   changeNote: sampleNote(40n, fr(0xd00d)),
-  changeNoteIndex: 0,
   nskM: fr(0xdead),
   l1Recipient: EXIT_L1_RECIPIENT,
   exitAmount: EXIT_AMOUNT,
@@ -110,6 +111,8 @@ const sampleAfternoonInput = (overrides: Partial<AfternoonInput> = {}): Afternoo
 });
 
 const TX_HASH = fr(0x7777);
+const FIRST_NULLIFIER = fr(0xfade);
+const CHANGE_NOTE_INDEX_IN_TX = 3;
 
 const eveningInputFor = (
   fixture: Fixture,
@@ -119,8 +122,11 @@ const eveningInputFor = (
   l1Recipient: EXIT_L1_RECIPIENT,
   exitAmount: EXIT_AMOUNT,
   withdrawalDigest: afternoon.withdrawalDigest,
+  initiationTeeSig: afternoon.teeSig,
   requiredNullifiers: afternoon.requiredNullifiers,
   validNotes: afternoon.validNotes,
+  validNoteIndicesInTx: afternoon.validNotes.map(() => CHANGE_NOTE_INDEX_IN_TX),
+  firstNullifier: FIRST_NULLIFIER,
   initiationL2BlockHash: afternoon.l2BlockHash,
   txHash: TX_HASH,
   outboxEpochNumber: OUTBOX_EPOCH,
@@ -129,22 +135,30 @@ const eveningInputFor = (
   ...overrides,
 });
 
-function defaultTxEffect(afternoon: AfternoonOutput, blockHash?: Fr): L2TxEffect {
+async function defaultTxEffect(
+  afternoon: AfternoonOutput,
+  blockHash?: Fr,
+): Promise<L2TxEffect> {
+  const uniques = await Promise.all(
+    afternoon.validNotes.map((siloed) =>
+      computeUniqueFromSiloedNoteHash(siloed, FIRST_NULLIFIER, CHANGE_NOTE_INDEX_IN_TX),
+    ),
+  );
   return {
     blockHash: blockHash ?? afternoon.l2BlockHash,
-    nullifiers: [...afternoon.requiredNullifiers],
-    notes: [...afternoon.validNotes],
+    nullifiers: [FIRST_NULLIFIER, ...afternoon.requiredNullifiers],
+    notes: uniques,
     oxideBindings: [{ notesHash: afternoon.notesHash, exitsHash: afternoon.exitsHash }],
   };
 }
 
-function registerWithdrawalTx(
+async function registerWithdrawalTx(
   l2Client: InMemoryL2Client,
   afternoon: AfternoonOutput,
   txHash: Fr = TX_HASH,
   effect?: L2TxEffect,
-): L2TxEffect {
-  const resolved = effect ?? defaultTxEffect(afternoon);
+): Promise<L2TxEffect> {
+  const resolved = effect ?? (await defaultTxEffect(afternoon));
   l2Client.registerTxEffect(txHash, resolved);
   l2Client.registerAncestor(afternoon.l2BlockHash, resolved.blockHash);
   return resolved;
@@ -208,6 +222,7 @@ async function buildFixture(): Promise<Fixture> {
 
   const l2Client = new InMemoryL2Client(BREAKFAST_L2_BLOCK_HASH);
   const signer = LocalSigner.random();
+  l1Client.registerTee(signer.ethAddress.toBuffer());
   const tee = new TEE({ signer, l1Client, l2Client, config });
 
   return {
@@ -502,7 +517,7 @@ describe("TEE.evening", () => {
     const fixture = await buildFixture();
     const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
-    registerWithdrawalTx(l2Client, afternoon);
+    await registerWithdrawalTx(l2Client, afternoon);
     const out = await tee.evening(eveningInputFor(fixture, afternoon));
     expect(out.signature.length).toBe(SIGNATURE_BYTES);
     expect(out.finalDigest.length).toBe(32);
@@ -515,7 +530,7 @@ describe("TEE.evening", () => {
     const fixture = await buildFixture();
     const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
-    registerWithdrawalTx(l2Client, afternoon);
+    await registerWithdrawalTx(l2Client, afternoon);
     const out = await tee.evening(eveningInputFor(fixture, afternoon));
     const r = Buffer32.fromBuffer(out.signature.subarray(0, 32));
     const s = Buffer32.fromBuffer(out.signature.subarray(32, 64));
@@ -532,7 +547,12 @@ describe("TEE.evening", () => {
     const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
     const laterBlock = fr(0x0c);
-    registerWithdrawalTx(l2Client, afternoon, TX_HASH, defaultTxEffect(afternoon, laterBlock));
+    await registerWithdrawalTx(
+      l2Client,
+      afternoon,
+      TX_HASH,
+      await defaultTxEffect(afternoon, laterBlock),
+    );
     const out = await tee.evening(eveningInputFor(fixture, afternoon));
     expect(out.signature.length).toBe(SIGNATURE_BYTES);
   });
@@ -550,10 +570,38 @@ describe("TEE.evening", () => {
     const fixture = await buildFixture();
     const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
-    l2Client.registerTxEffect(TX_HASH, defaultTxEffect(afternoon, fr(0x0c)));
+    l2Client.registerTxEffect(TX_HASH, await defaultTxEffect(afternoon, fr(0x0c)));
     // Intentionally do NOT register ancestry.
     await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
       /not an ancestor/,
+    );
+  });
+
+  it("throws when the firstNullifier hint does not match the tx's first nullifier", async () => {
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
+    const afternoon = await tee.afternoon(sampleAfternoonInput());
+    const effect = await defaultTxEffect(afternoon);
+    await registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
+      ...effect,
+      nullifiers: [...afternoon.requiredNullifiers],
+    });
+    await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
+      /firstNullifier hint .* does not match/,
+    );
+  });
+
+  it("throws when the tx effect has no nullifiers", async () => {
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
+    const afternoon = await tee.afternoon(sampleAfternoonInput());
+    const effect = await defaultTxEffect(afternoon);
+    await registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
+      ...effect,
+      nullifiers: [],
+    });
+    await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
+      /has no nullifiers/,
     );
   });
 
@@ -561,34 +609,82 @@ describe("TEE.evening", () => {
     const fixture = await buildFixture();
     const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
-    registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
-      ...defaultTxEffect(afternoon),
-      nullifiers: [],
+    const effect = await defaultTxEffect(afternoon);
+    await registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
+      ...effect,
+      nullifiers: [FIRST_NULLIFIER],
     });
     await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
       /required nullifier .* missing/,
     );
   });
 
-  it("throws when a valid note is missing from the tx effect", async () => {
+  it("throws when the derived unique note is missing from the tx effect", async () => {
     const fixture = await buildFixture();
     const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
-    registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
-      ...defaultTxEffect(afternoon),
+    const effect = await defaultTxEffect(afternoon);
+    await registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
+      ...effect,
       notes: [],
     });
     await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
-      /valid note .* missing/,
+      /derived unique .* missing/,
     );
+  });
+
+  it("throws when the caller's in-tx index hint produces a unique the tx did not emit", async () => {
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
+    const afternoon = await tee.afternoon(sampleAfternoonInput());
+    await registerWithdrawalTx(l2Client, afternoon);
+    await expect(
+      tee.evening(
+        eveningInputFor(fixture, afternoon, {
+          validNoteIndicesInTx: afternoon.validNotes.map(() => CHANGE_NOTE_INDEX_IN_TX + 1),
+        }),
+      ),
+    ).rejects.toThrow(/derived unique .* missing/);
+  });
+
+  it("throws when the caller swaps the tx's first nullifier for another tx nullifier", async () => {
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
+    const afternoon = await tee.afternoon(sampleAfternoonInput());
+    const effect = await defaultTxEffect(afternoon);
+    // The required nullifier is in the tx but sits at position 1+, not 0.
+    // Passing it as `firstNullifier` must be rejected by the exact-slot
+    // check so the caller cannot steer the unique derivation.
+    const realFirst = effect.nullifiers[0]!;
+    const laterNullifier = afternoon.requiredNullifiers[0]!;
+    expect(laterNullifier.equals(realFirst)).toBe(false);
+    await registerWithdrawalTx(l2Client, afternoon, TX_HASH, effect);
+    await expect(
+      tee.evening(
+        eveningInputFor(fixture, afternoon, { firstNullifier: laterNullifier }),
+      ),
+    ).rejects.toThrow(/firstNullifier hint .* does not match/);
+  });
+
+  it("throws when validNoteIndicesInTx and validNotes lengths disagree", async () => {
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
+    const afternoon = await tee.afternoon(sampleAfternoonInput());
+    await registerWithdrawalTx(l2Client, afternoon);
+    await expect(
+      tee.evening(
+        eveningInputFor(fixture, afternoon, { validNoteIndicesInTx: [] }),
+      ),
+    ).rejects.toThrow(/validNoteIndicesInTx length/);
   });
 
   it("throws when the tx has no OxideBinding log", async () => {
     const fixture = await buildFixture();
     const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
-    registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
-      ...defaultTxEffect(afternoon),
+    const effect = await defaultTxEffect(afternoon);
+    await registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
+      ...effect,
       oxideBindings: [],
     });
     await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
@@ -600,8 +696,8 @@ describe("TEE.evening", () => {
     const fixture = await buildFixture();
     const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
-    const base = defaultTxEffect(afternoon);
-    registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
+    const base = await defaultTxEffect(afternoon);
+    await registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
       ...base,
       oxideBindings: [
         { notesHash: afternoon.notesHash, exitsHash: afternoon.exitsHash },
@@ -617,8 +713,9 @@ describe("TEE.evening", () => {
     const fixture = await buildFixture();
     const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
-    registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
-      ...defaultTxEffect(afternoon),
+    const effect = await defaultTxEffect(afternoon);
+    await registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
+      ...effect,
       oxideBindings: [{ notesHash: fr(0xdead), exitsHash: afternoon.exitsHash }],
     });
     await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
@@ -630,8 +727,9 @@ describe("TEE.evening", () => {
     const fixture = await buildFixture();
     const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
-    registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
-      ...defaultTxEffect(afternoon),
+    const effect = await defaultTxEffect(afternoon);
+    await registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
+      ...effect,
       oxideBindings: [{ notesHash: afternoon.notesHash, exitsHash: fr(0xbad) }],
     });
     await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
@@ -643,7 +741,7 @@ describe("TEE.evening", () => {
     const fixture = await buildFixture();
     const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
-    registerWithdrawalTx(l2Client, afternoon);
+    await registerWithdrawalTx(l2Client, afternoon);
     const tamperedDigest = Buffer.from(afternoon.withdrawalDigest);
     tamperedDigest[0] ^= 0xff;
     await expect(
@@ -655,7 +753,7 @@ describe("TEE.evening", () => {
     const fixture = await buildFixture();
     const { tee, l2Client, config } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
-    registerWithdrawalTx(l2Client, afternoon);
+    await registerWithdrawalTx(l2Client, afternoon);
     // Build a digest over a different exit message than the one evening
     // will recompute from `(l1Recipient, exitAmount)` - the recomputed
     // `validExits` won't match the one afternoon baked in, so the
@@ -673,14 +771,48 @@ describe("TEE.evening", () => {
     ).rejects.toThrow(/withdrawalDigest mismatch/);
   });
 
+  it("rejects an initiation signature over a different digest", async () => {
+    const fixture = await buildFixture();
+    const { tee, l2Client, signer } = fixture;
+    const afternoon = await tee.afternoon(sampleAfternoonInput());
+    await registerWithdrawalTx(l2Client, afternoon);
+    const wrongSig = signer.sign(Buffer.alloc(32, 0xcd));
+    await expect(
+      tee.evening(eveningInputFor(fixture, afternoon, { initiationTeeSig: wrongSig })),
+    ).rejects.toThrow(/not registered at L1 block/);
+  });
+
+  it("rejects a signer that is not in the registry at the finalized block", async () => {
+    const fixture = await buildFixture();
+    const { tee, l2Client, l1Client, signer } = fixture;
+    const afternoon = await tee.afternoon(sampleAfternoonInput());
+    await registerWithdrawalTx(l2Client, afternoon);
+    l1Client.revokeTee(signer.ethAddress.toBuffer());
+    await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
+      /not registered at L1 block/,
+    );
+  });
+
+  it("rejects a syntactically malformed initiation signature", async () => {
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
+    const afternoon = await tee.afternoon(sampleAfternoonInput());
+    await registerWithdrawalTx(l2Client, afternoon);
+    const shortSig = Buffer.alloc(SIGNATURE_BYTES - 1);
+    await expect(
+      tee.evening(eveningInputFor(fixture, afternoon, { initiationTeeSig: shortSig })),
+    ).rejects.toThrow(/signature must be/);
+  });
+
   it("throws when the outbox epoch isn't sealed", async () => {
     const fixture = await buildFixture();
-    const { tee, l1Client, l2Client } = fixture;
+    const { tee, l1Client, l2Client, signer } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
-    registerWithdrawalTx(l2Client, afternoon);
+    await registerWithdrawalTx(l2Client, afternoon);
     const freshL1 = new InMemoryL1Client(l1Client.finalized);
+    freshL1.registerTee(signer.ethAddress.toBuffer());
     const freshTee = new TEE({
-      signer: LocalSigner.random(),
+      signer,
       l1Client: freshL1,
       l2Client,
       config: tee.config,
@@ -698,7 +830,7 @@ describe("TEE.evening", () => {
     const fixture = await buildFixture();
     const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
-    registerWithdrawalTx(l2Client, afternoon);
+    await registerWithdrawalTx(l2Client, afternoon);
     await expect(
       tee.evening(
         eveningInputFor(fixture, afternoon, {
@@ -712,7 +844,7 @@ describe("TEE.evening", () => {
     const fixture = await buildFixture();
     const { tee, l1Client, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
-    registerWithdrawalTx(l2Client, afternoon);
+    await registerWithdrawalTx(l2Client, afternoon);
     // Fetch a path for a different leaf in the same epoch; using it at the
     // wrong `leafIndex` must fail to reconstruct the root.
     const otherLeafIndex = OUTBOX_LEAF_INDEX + 1n;
@@ -731,7 +863,7 @@ describe("TEE.evening", () => {
     const fixture = await buildFixture();
     const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
-    registerWithdrawalTx(l2Client, afternoon);
+    await registerWithdrawalTx(l2Client, afternoon);
     await expect(
       tee.evening(
         eveningInputFor(fixture, afternoon, { outboxSiblingPath: [] }),

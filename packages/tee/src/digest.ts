@@ -41,6 +41,11 @@ export type WithdrawalFinalDigestInput = {
   messageHash: Buffer;
   epochNumber: bigint;
   leafIndex: bigint;
+  // Bound into the final-sig preimage so Portal can refuse a signature
+  // produced by a TEE that was configured against a different network.
+  // Portal rebuilds the same bytes inline from its own immutables /
+  // storage - see `Portal.sol::_verifyTeeAttestation`.
+  config: TeeConfig;
 };
 
 export function hashFrList(list: Fr[]): Fr {
@@ -137,6 +142,7 @@ export function buildWithdrawalFinalDigest(input: WithdrawalFinalDigestInput): B
     input.messageHash,
     u256Be(input.epochNumber),
     u256Be(input.leafIndex),
+    encodeConfig(input.config),
   ]);
   return sha256(preimage);
 }

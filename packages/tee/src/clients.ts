@@ -25,6 +25,10 @@ export interface L1Client {
   getFinalizedBlock(): Promise<L1FinalizedBlock>;
   getInboxRoot(checkpointNumber: bigint): Promise<Buffer>;
   getOutboxRoot(epochNumber: bigint): Promise<Buffer>;
+  // Checks TeeRegistry membership for a signer address. `blockNumber` pins
+  // the read so evening's registry check uses the same snapshot as the
+  // L1 block hash baked into the final digest.
+  isRegisteredTee(address: Buffer, blockNumber: bigint): Promise<boolean>;
 }
 
 // Public log emitted by the L2 bridge at withdrawal-init time, binding the
@@ -122,11 +126,24 @@ export type OutboxMessageEntry = {
 export class InMemoryL1Client implements L1Client {
   private readonly inboxTrees = new Map<bigint, MerkleTree>();
   private readonly outboxTrees = new Map<bigint, MerkleTree>();
+  private readonly registeredTees = new Set<string>();
 
   constructor(public finalized: L1FinalizedBlock) {}
 
   async getFinalizedBlock(): Promise<L1FinalizedBlock> {
     return this.finalized;
+  }
+
+  registerTee(address: Buffer): void {
+    this.registeredTees.add(normalizeTeeAddress(address));
+  }
+
+  revokeTee(address: Buffer): void {
+    this.registeredTees.delete(normalizeTeeAddress(address));
+  }
+
+  async isRegisteredTee(address: Buffer, _blockNumber: bigint): Promise<boolean> {
+    return this.registeredTees.has(normalizeTeeAddress(address));
   }
 
   // Seals a checkpoint tree from an ordered batch of inbox entries. Each entry
@@ -212,4 +229,13 @@ export class InMemoryL1Client implements L1Client {
     }
     return tree.root;
   }
+}
+
+// 20-byte lowercase hex so Buffer instances from different sources (eth
+// address, recovered ECDSA signer, owner-supplied key) key the same entry.
+function normalizeTeeAddress(address: Buffer): string {
+  if (address.length !== 20) {
+    throw new Error(`tee address must be 20 bytes, got ${address.length}`);
+  }
+  return address.toString("hex").toLowerCase();
 }

@@ -27,6 +27,21 @@ if command -v aztec-up >/dev/null 2>&1; then
     hash -r
   fi
 fi
+# Swap in a newer anvil while keeping aztec's bundled `forge`/`cast`/`chisel`.
+# Aztec releases through `4.2.0-aztecnr-rc.2` bundle anvil 1.4.1, which predates
+# Foundry PR #13588 (merged 2026-03-02) that wired in the EIP-2935 blockhash
+# history predeploy. `Portal.withdraw` relies on that predeploy, so we need a
+# newer anvil - install one via `foundryup --install nightly`. Overriding the
+# whole `~/.foundry/bin` on PATH breaks aztec's deploy script, which expects
+# the bundled `forge`, so we build a shim dir containing *only* `anvil` and
+# prepend that instead. Source binary defaults to `~/.foundry/bin/anvil`;
+# override via `OXIDE_SANDBOX_ANVIL=/path/to/anvil`.
+anvil_override="${OXIDE_SANDBOX_ANVIL:-$HOME/.foundry/bin/anvil}"
+anvil_shim_dir="$run_dir/bin-shim"
+mkdir -p "$anvil_shim_dir"
+ln -sf "$anvil_override" "$anvil_shim_dir/anvil"
+export PATH="$anvil_shim_dir:$PATH"
+hash -r
 export LOG_LEVEL="${LOG_LEVEL:-verbose}"
 export LOG_MULTILINE="${LOG_MULTILINE:-true}"
 export LOG_NO_COLOR_PER_ACTOR="${LOG_NO_COLOR_PER_ACTOR:-true}"

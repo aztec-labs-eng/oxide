@@ -53,15 +53,30 @@ export function innerNullifier(note: NotePreimage, nskM: Fr): Fr {
   return sha256ToField([rawNoteHash(note).toBuffer(), nskM.toBuffer()]);
 }
 
+export async function computeSiloedNoteHash(
+  contract: AztecAddress,
+  note: NotePreimage,
+): Promise<Fr> {
+  return siloNoteHash(contract, rawNoteHash(note));
+}
+
+export async function computeUniqueFromSiloedNoteHash(
+  siloed: Fr,
+  firstNullifier: Fr,
+  indexInTx: number,
+): Promise<Fr> {
+  const nonce = await computeNoteHashNonce(firstNullifier, indexInTx);
+  return computeUniqueNoteHash(nonce, siloed);
+}
+
 export async function computeUniqueSiloedNoteHash(
   contract: AztecAddress,
   note: NotePreimage,
   firstNullifier: Fr,
   indexInTx: number,
 ): Promise<Fr> {
-  const siloed = await siloNoteHash(contract, rawNoteHash(note));
-  const nonce = await computeNoteHashNonce(firstNullifier, indexInTx);
-  return computeUniqueNoteHash(nonce, siloed);
+  const siloed = await computeSiloedNoteHash(contract, note);
+  return computeUniqueFromSiloedNoteHash(siloed, firstNullifier, indexInTx);
 }
 
 export async function computeSiloedNullifier(

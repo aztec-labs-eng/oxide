@@ -1,6 +1,10 @@
 import { Buffer32 } from "@aztec/foundation/buffer";
-import { Secp256k1Signer } from "@aztec/foundation/crypto/secp256k1-signer";
+import {
+  Secp256k1Signer,
+  tryRecoverAddress,
+} from "@aztec/foundation/crypto/secp256k1-signer";
 import type { EthAddress } from "@aztec/foundation/eth-address";
+import { Signature } from "@aztec/foundation/eth-signature";
 
 const DIGEST_BYTES = 32;
 export const SIGNATURE_BYTES = 65;
@@ -28,5 +32,25 @@ export class LocalSigner {
 
   static random(): LocalSigner {
     return new LocalSigner(Buffer32.random());
+  }
+
+  // Mirrors Solidity `ECDSA.recover` - returns the 20-byte signer address or
+  // `undefined` if the signature cannot be validly interpreted over `digest`.
+  static recover(digest: Buffer, signature: Buffer): Buffer | undefined {
+    if (digest.length !== DIGEST_BYTES) {
+      throw new Error(`digest must be ${DIGEST_BYTES} bytes, got ${digest.length}`);
+    }
+    if (signature.length !== SIGNATURE_BYTES) {
+      throw new Error(
+        `signature must be ${SIGNATURE_BYTES} bytes, got ${signature.length}`,
+      );
+    }
+    const sig = new Signature(
+      Buffer32.fromBuffer(signature.subarray(0, 32)),
+      Buffer32.fromBuffer(signature.subarray(32, 64)),
+      signature[64],
+    );
+    const recovered = tryRecoverAddress(Buffer32.fromBuffer(digest), sig);
+    return recovered?.toBuffer();
   }
 }

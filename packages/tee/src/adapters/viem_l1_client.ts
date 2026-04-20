@@ -17,6 +17,10 @@ const inboxAbi = parseAbi([
   "function getRoot(uint256 checkpointNumber) view returns (bytes32)",
 ]);
 
+const teeRegistryAbi = parseAbi([
+  "function isRegisteredTee(address) view returns (bool)",
+]);
+
 const messageSentEvent = parseAbiItem(
   "event MessageSent(uint256 indexed checkpointNumber, uint256 index, bytes32 indexed hash, bytes16 rollingHash)",
 );
@@ -25,16 +29,25 @@ export type ViemL1ClientOpts = {
   publicClient: PublicClient;
   outboxAddress: `0x${string}`;
   inboxAddress: `0x${string}`;
+  teeRegistryAddress: `0x${string}`;
   // Block the Inbox was deployed in. Used as the `fromBlock` when scanning
   // `MessageSent` logs for a checkpoint. Defaults to 0 for test chains.
   inboxDeployBlock?: bigint;
+  // Block tag used as the TEE's pinned L1 snapshot (returned by
+  // `getFinalizedBlock`). Defaults to `'finalized'` which is what real
+  // deployments want. Local anvil sandboxes can lag `finalized` behind the
+  // tip indefinitely (and never advance it past test-deployed contracts),
+  // so e2e tests can pass `'latest'` to bypass the lag.
+  l1BlockTag?: "finalized" | "latest";
 };
 
 export class ViemL1Client implements L1Client {
   constructor(private readonly opts: ViemL1ClientOpts) {}
 
   async getFinalizedBlock(): Promise<L1FinalizedBlock> {
-    const block = await this.opts.publicClient.getBlock({ blockTag: "finalized" });
+    const block = await this.opts.publicClient.getBlock({
+      blockTag: this.opts.l1BlockTag ?? "finalized",
+    });
     return {
       number: block.number,
       hash: hexToBuffer(block.hash),
@@ -90,6 +103,23 @@ export class ViemL1Client implements L1Client {
       args: [epochNumber],
     })) as Hex;
     return hexToBuffer(root);
+  }
+
+  async isRegisteredTee(
+    address: Buffer,
+    blockNumber: bigint,
+  ): Promise<boolean> {
+    if (address.length !== 20) {
+      throw new Error(`tee address must be 20 bytes, got ${address.length}`);
+    }
+    const addr = (`0x${address.toString("hex")}`) as `0x${string}`;
+    return (await this.opts.publicClient.readContract({
+      address: this.opts.teeRegistryAddress,
+      abi: teeRegistryAbi,
+      functionName: "isRegisteredTee",
+      args: [addr],
+      blockNumber,
+    })) as boolean;
   }
 }
 

@@ -1,5 +1,12 @@
 # Phase 5 - `TEE` class
 
+This is the original design/reference document for the TEE surface.
+
+Use [`../TODO.md`](../TODO.md) for the current remaining work. The reference
+sketches below are useful for intent, but parts of the checked-in
+implementation have moved beyond this document. There is no separate Phase 6
+doc anymore; the remaining hardening work lives directly in `TODO.md`.
+
 Add an off-chain `TEE` class that captures the final intended API and digest shape.
 
 ## Scope

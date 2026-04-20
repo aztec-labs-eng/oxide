@@ -60,6 +60,7 @@ import { computeStealthRecipientHash } from '../../scripts/lib/recipient_hash.js
 import mockErc20Json from '../../../l1-contracts/out/MockERC20.sol/MockERC20.json' with { type: 'json' };
 import mockPredicateJson from '../../../l1-contracts/out/MockPredicate.sol/MockPredicate.json' with { type: 'json' };
 import portalJson from '../../../l1-contracts/out/Portal.sol/Portal.json' with { type: 'json' };
+import teeRegistryJson from '../../../l1-contracts/out/TeeRegistry.sol/TeeRegistry.json' with { type: 'json' };
 
 const NODE_URL = process.env.AZTEC_NODE_URL ?? 'http://localhost:8080';
 const L1_RPC_URL = process.env.L1_RPC_URL ?? 'http://127.0.0.1:8545';
@@ -70,10 +71,12 @@ const DEPLOYER_PK: Hex =
 const portalAbi = portalJson.abi as readonly unknown[];
 const mockErc20Abi = mockErc20Json.abi as readonly unknown[];
 const mockPredicateAbi = mockPredicateJson.abi as readonly unknown[];
+const teeRegistryAbi = teeRegistryJson.abi as readonly unknown[];
 
 const portalBytecode = (portalJson.bytecode as { object: Hex }).object;
 const mockErc20Bytecode = (mockErc20Json.bytecode as { object: Hex }).object;
 const mockPredicateBytecode = (mockPredicateJson.bytecode as { object: Hex }).object;
+const teeRegistryBytecode = (teeRegistryJson.bytecode as { object: Hex }).object;
 
 const RATE = 0n;
 const GLOBAL_LIMIT = 10n ** 27n;
@@ -136,6 +139,13 @@ describe('TEE e2e: deposit -> breakfast -> claim -> withdraw -> afternoon -> eve
       bytecode: mockPredicateBytecode,
       args: [true],
     });
+    const teeRegistryAddress = await deploy({
+      walletClient,
+      publicClient,
+      abi: teeRegistryAbi,
+      bytecode: teeRegistryBytecode,
+      args: [account.address],
+    });
     const portalAddress = await deploy({
       walletClient,
       publicClient,
@@ -147,6 +157,7 @@ describe('TEE e2e: deposit -> breakfast -> claim -> withdraw -> afternoon -> eve
         erc20Address,
         inboxAddr,
         outboxAddr,
+        teeRegistryAddress,
         BigInt(rollupVersion),
         RATE,
         GLOBAL_LIMIT,
@@ -193,6 +204,11 @@ describe('TEE e2e: deposit -> breakfast -> claim -> withdraw -> afternoon -> eve
       publicClient,
       inboxAddress: inboxAddr,
       outboxAddress: outboxAddr,
+      teeRegistryAddress,
+      // Anvil's finalized tag doesn't advance past test-deployed contracts
+      // on this sandbox, which would make the pinned registry read see no
+      // bytecode. Use `latest` here; production callers keep the default.
+      l1BlockTag: 'latest',
     });
     const tee = new TEE({
       signer: LocalSigner.random(),
@@ -209,6 +225,17 @@ describe('TEE e2e: deposit -> breakfast -> claim -> withdraw -> afternoon -> eve
       logger: (msg) => logProgress(logger, `[tee] ${msg}`),
     });
     logProgress(logger, `tee signer=${tee.ethAddress.toString()} bridge=${bridge.address.toString()}`);
+
+    // Register the TEE's eth address with the on-L1 registry so `Portal.withdraw`
+    // accepts its signature on the final digest.
+    await publicClient.waitForTransactionReceipt({
+      hash: await walletClient.writeContract({
+        address: teeRegistryAddress,
+        abi: teeRegistryAbi,
+        functionName: 'addTee',
+        args: [tee.ethAddress.toString() as Address],
+      }),
+    });
 
     // ---- Mint + approve + deposit ----
     await publicClient.waitForTransactionReceipt({
@@ -310,7 +337,6 @@ describe('TEE e2e: deposit -> breakfast -> claim -> withdraw -> afternoon -> eve
     const afternoon = await tee.afternoon({
       notesToExit: [syntheticNote],
       changeNote: null,
-      changeNoteIndex: 0,
       nskM,
       l1Recipient: l1RecipientEth,
       exitAmount: DEPOSIT_AMOUNT,
@@ -364,12 +390,25 @@ describe('TEE e2e: deposit -> breakfast -> claim -> withdraw -> afternoon -> eve
     });
 
     // ---- evening ----
+    // The TEE's `firstNullifier` hint must actually be in the withdraw tx's
+    // nullifier set (it's the tx-level first nullifier that seeds note-hash
+    // uniqueness). Read it back off the same effect the TEE will consume.
+    const withdrawEffect = await tee.l2Client.getTxEffect(
+      withdrawSend.receipt.txHash.hash,
+    );
+    const firstNullifier = withdrawEffect.nullifiers[0];
+    if (firstNullifier === undefined) {
+      throw new Error('withdraw tx effect has no nullifiers');
+    }
     const evening = await tee.evening({
       l1Recipient: l1RecipientEth,
       exitAmount: DEPOSIT_AMOUNT,
       withdrawalDigest: afternoon.withdrawalDigest,
+      initiationTeeSig: afternoon.teeSig,
       requiredNullifiers: afternoon.requiredNullifiers,
       validNotes: afternoon.validNotes,
+      validNoteIndicesInTx: afternoon.validNotes.map(() => 0),
+      firstNullifier,
       initiationL2BlockHash: afternoon.l2BlockHash,
       txHash: withdrawSend.receipt.txHash.hash,
       outboxEpochNumber: BigInt(witness.epochNumber),
@@ -385,6 +424,78 @@ describe('TEE e2e: deposit -> breakfast -> claim -> withdraw -> afternoon -> eve
       logger,
       `evening signed finalDigest=0x${evening.finalDigest.toString('hex')} l1Block=${evening.l1BlockNumber}`,
     );
+
+    // ---- L1 Portal.withdraw with the TEE-signed final digest ----
+    const l1RecipientBalanceBefore = (await publicClient.readContract({
+      address: erc20Address,
+      abi: mockErc20Abi,
+      functionName: 'balanceOf',
+      args: [account.address],
+    })) as bigint;
+    const portalBalanceBeforeWithdraw = (await publicClient.readContract({
+      address: erc20Address,
+      abi: mockErc20Abi,
+      functionName: 'balanceOf',
+      args: [portalAddress],
+    })) as bigint;
+    expect(portalBalanceBeforeWithdraw).toBe(DEPOSIT_AMOUNT);
+
+    const siblingPathHex = witness.siblingPath
+      .toFields()
+      .map((field) => field.toString() as Hex);
+    const withdrawalDigestHex = `0x${afternoon.withdrawalDigest.toString('hex')}` as Hex;
+    const teeSignatureHex = `0x${evening.signature.toString('hex')}` as Hex;
+    const withdrawArgs = [
+      account.address,
+      DEPOSIT_AMOUNT,
+      evening.epochNumber,
+      evening.leafIndex,
+      siblingPathHex,
+      evening.l1BlockNumber,
+      withdrawalDigestHex,
+      teeSignatureHex,
+    ] as const;
+
+    const withdrawHash = await walletClient.writeContract({
+      address: portalAddress,
+      abi: portalAbi,
+      functionName: 'withdraw',
+      args: withdrawArgs as unknown as readonly unknown[],
+    });
+    await publicClient.waitForTransactionReceipt({ hash: withdrawHash });
+
+    const l1RecipientBalanceAfter = (await publicClient.readContract({
+      address: erc20Address,
+      abi: mockErc20Abi,
+      functionName: 'balanceOf',
+      args: [account.address],
+    })) as bigint;
+    expect(l1RecipientBalanceAfter - l1RecipientBalanceBefore).toBe(DEPOSIT_AMOUNT);
+
+    // Value conservation: the deposit escrowed `DEPOSIT_AMOUNT` into the portal
+    // and the withdraw moved exactly that out.
+    const portalBalanceAfterWithdraw = (await publicClient.readContract({
+      address: erc20Address,
+      abi: mockErc20Abi,
+      functionName: 'balanceOf',
+      args: [portalAddress],
+    })) as bigint;
+    expect(portalBalanceAfterWithdraw).toBe(0n);
+
+    // Replay guard: a second Portal.withdraw with the same inputs must revert on
+    // the digest-level `$isWithdrawalSpent` check before hitting the outbox.
+    let replayError: unknown;
+    try {
+      await walletClient.writeContract({
+        address: portalAddress,
+        abi: portalAbi,
+        functionName: 'withdraw',
+        args: withdrawArgs as unknown as readonly unknown[],
+      });
+    } catch (error) {
+      replayError = error;
+    }
+    expect(replayError, 'replay Portal.withdraw should have reverted').toBeDefined();
   }, 900_000);
 });
 
