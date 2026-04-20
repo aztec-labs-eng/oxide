@@ -36,11 +36,37 @@ import { LocalSigner } from "./signer.js";
 // L1 block) is read off the injected clients. Verification of merkle paths,
 // registry membership, and finalized-root matches is still Phase 6.
 
+export type TeeLogger = (message: string) => void;
+
+// Progressive toggles for checks that can't yet pass in an end-to-end
+// sandbox run. Each defaults to `true`; set to `false` to downgrade the
+// corresponding assertion to a `logger` warning. Flip back to `true` as
+// the underlying gap closes (note-randomness workstream).
+export type TeeStrictness = {
+  // `evening` asserts each `requiredNullifier` is present in the tx
+  // effect. Disabled while the credited note's randomness is derived
+  // internally by the L2 contract and the TEE's caller-supplied
+  // randomness can't reproduce it.
+  txNullifiersPresent?: boolean;
+  // `evening` asserts each `validNote` is present in the tx effect. Same
+  // rationale as `txNullifiersPresent`.
+  txNotesPresent?: boolean;
+};
+
 export type TeeOpts = {
   signer: LocalSigner;
   l1Client: L1Client;
   l2Client: L2Client;
   config: TeeConfig;
+  strictness?: TeeStrictness;
+  // Called with a human-readable message when a check is downgraded by
+  // `strictness`. Default no-op.
+  logger?: TeeLogger;
+};
+
+const DEFAULT_STRICTNESS: Required<TeeStrictness> = {
+  txNullifiersPresent: true,
+  txNotesPresent: true,
 };
 
 export type BreakfastInput = {
@@ -50,10 +76,14 @@ export type BreakfastInput = {
   // Caller-supplied until the note-randomness workstream lands; see
   // `docs/phase-5-tee-notes.md` for the open issue.
   noteRandomness: Fr;
-  // Caller asserts where on the inbox tree the claim sits and provides the
-  // sibling path. The TEE recomputes the message hash from its own inputs and
-  // verifies that `(messageHash, siblingPath, leafIndex)` hashes to the root
-  // the L1 client returns for the corresponding checkpoint.
+  // Caller asserts where the claim sits in the L1 Inbox subtree (the global
+  // `MessageSent.index`) and provides the sibling path (length =
+  // `INBOX_TREE_HEIGHT`). The TEE recomputes the message hash from its own
+  // inputs and verifies that `(messageHash, siblingPath, subtreeIndex)`
+  // sha256-truncs to `Inbox.getRoot(checkpointNumber)`, deriving both
+  // `checkpointNumber` and `subtreeIndex` from the global leaf index.
+  // Verifying against the L1 root (not an L2-node-asserted root) is the
+  // whole point: an untrusted L2 cannot forge inbox inclusion.
   messageLeafIndex: bigint;
   inboxSiblingPath: Buffer[];
 };
@@ -90,6 +120,11 @@ export type AfternoonOutput = {
 export type EveningInput = {
   l1Recipient: EthAddress;
   exitAmount: bigint;
+  // Caller must pass the exact digest afternoon signed over. The TEE
+  // recomputes the expected digest from the other evening inputs and
+  // refuses to sign if they disagree - otherwise the final signature
+  // could bind to an arbitrary opaque blob instead of the specific
+  // withdrawal the tx-effect checks validate.
   withdrawalDigest: Buffer;
   // Approved note / nullifier set from afternoon; the TEE re-checks these
   // against the L2 tx effect before producing the final signature.
@@ -97,6 +132,14 @@ export type EveningInput = {
   validNotes: Fr[];
   initiationL2BlockHash: Fr;
   txHash: Fr;
+  // Caller asserts which outbox leaf the exit landed in and provides the
+  // sibling path. The TEE reconstructs the root from the exit message
+  // hash it independently computes and verifies it against the L1 root
+  // for the asserted epoch. Mirrors the breakfast inbox pattern - the
+  // caller picks the leaf, the TEE proves it.
+  outboxEpochNumber: bigint;
+  outboxLeafIndex: bigint;
+  outboxSiblingPath: Buffer[];
 };
 
 export type EveningOutput = {
@@ -108,7 +151,11 @@ export type EveningOutput = {
 };
 
 export class TEE {
-  constructor(private readonly opts: TeeOpts) {}
+  private readonly strict: Required<TeeStrictness>;
+
+  constructor(private readonly opts: TeeOpts) {
+    this.strict = { ...DEFAULT_STRICTNESS, ...(opts.strictness ?? {}) };
+  }
 
   get ethAddress(): EthAddress {
     return this.opts.signer.ethAddress;
@@ -124,6 +171,14 @@ export class TEE {
 
   get l2Client(): L2Client {
     return this.opts.l2Client;
+  }
+
+  get strictness(): Required<TeeStrictness> {
+    return this.strict;
+  }
+
+  private log(message: string): void {
+    this.opts.logger?.(message);
   }
 
   async breakfast(input: BreakfastInput): Promise<BreakfastOutput> {
@@ -162,6 +217,12 @@ export class TEE {
       input.inboxSiblingPath,
       subtreeIndex,
     );
+    // `getInboxRoot` reads the L1 tip (via `ViemL1Client`'s `readContract`),
+    // not a finalized block. An L1 reorg after this read but before the
+    // signature is consumed could, in principle, un-seal the checkpoint.
+    // Not acting on this for Phase 5 - revisit when we decide whether
+    // breakfast should anchor against `getFinalizedBlock()` like `evening`
+    // does for the outbox witness.
     const actualInboxRoot = await l1Client.getInboxRoot(checkpointNumber);
     if (!derivedInboxRoot.equals(actualInboxRoot)) {
       throw new Error(
@@ -175,12 +236,23 @@ export class TEE {
       messageHash,
       CONSTANT_SECRET,
     );
+    // Under the "kernel is broken" threat model we cannot rely on the L2
+    // kernel rejecting a second claim of the same message. If the message
+    // nullifier is already in the tree, refuse to sign so a replayed claim
+    // cannot ride a fresh TEE attestation.
+    if (await l2Client.hasNullifier(messageNullifier)) {
+      throw new Error(
+        `claim message nullifier ${messageNullifier.toString()} already present on L2 - refusing to sign a replayed deposit`,
+      );
+    }
 
     const note: NotePreimage = {
       owner: input.recipient,
       amount: input.amount,
       randomness: input.noteRandomness,
     };
+
+    // TODO: Be aware of the first nullifier and index in Tx here.
     const uniqueNote = await computeUniqueSiloedNoteHash(
       config.l2Bridge,
       note,
@@ -225,13 +297,17 @@ export class TEE {
     const changeAmount = input.changeNote?.amount ?? 0n;
     const outAmount = changeAmount + input.exitAmount;
     if (inAmount !== outAmount) {
-      throw new Error(`value conservation failed: in=${inAmount} out=${outAmount}`);
+      throw new Error(
+        `value conservation failed: in=${inAmount} out=${outAmount}`,
+      );
     }
 
     const validNotes: Fr[] = [];
     if (input.changeNote !== null) {
       if (requiredNullifiers.length === 0) {
-        throw new Error("cannot emit a change note without spending at least one note");
+        throw new Error(
+          "cannot emit a change note without spending at least one note",
+        );
       }
       validNotes.push(
         await computeUniqueSiloedNoteHash(
@@ -243,7 +319,10 @@ export class TEE {
       );
     }
 
-    const exitContent = getWithdrawContentHash(input.l1Recipient, input.exitAmount);
+    const exitContent = getWithdrawContentHash(
+      input.l1Recipient,
+      input.exitAmount,
+    );
     const exitMessageHash = computeL2ToL1MessageHash({
       l2Sender: config.l2Bridge,
       l1Recipient: config.l1Portal,
@@ -277,7 +356,10 @@ export class TEE {
   async evening(input: EveningInput): Promise<EveningOutput> {
     const { config, l1Client, l2Client, signer } = this.opts;
 
-    const exitContent = getWithdrawContentHash(input.l1Recipient, input.exitAmount);
+    const exitContent = getWithdrawContentHash(
+      input.l1Recipient,
+      input.exitAmount,
+    );
     const messageHashField = computeL2ToL1MessageHash({
       l2Sender: config.l2Bridge,
       l1Recipient: config.l1Portal,
@@ -290,7 +372,12 @@ export class TEE {
 
     const txEffect = await l2Client.getTxEffect(input.txHash);
 
-    if (!(await l2Client.isAncestor(input.initiationL2BlockHash, txEffect.blockHash))) {
+    if (
+      !(await l2Client.isAncestor(
+        input.initiationL2BlockHash,
+        txEffect.blockHash,
+      ))
+    ) {
       throw new Error(
         `initiation L2 block ${input.initiationL2BlockHash.toString()} is not an ancestor of tx block ${txEffect.blockHash.toString()}`,
       );
@@ -299,18 +386,22 @@ export class TEE {
     const txNullifiers = new Set(txEffect.nullifiers.map((n) => n.toString()));
     for (const nullifier of input.requiredNullifiers) {
       if (!txNullifiers.has(nullifier.toString())) {
-        throw new Error(
-          `required nullifier ${nullifier.toString()} missing from tx ${input.txHash.toString()}`,
-        );
+        const msg = `required nullifier ${nullifier.toString()} missing from tx ${input.txHash.toString()}`;
+        if (this.strict.txNullifiersPresent) {
+          throw new Error(msg);
+        }
+        this.log(`[strictness.txNullifiersPresent=false] ${msg}`);
       }
     }
 
     const txNotes = new Set(txEffect.notes.map((n) => n.toString()));
     for (const note of input.validNotes) {
       if (!txNotes.has(note.toString())) {
-        throw new Error(
-          `valid note ${note.toString()} missing from tx ${input.txHash.toString()}`,
-        );
+        const msg = `valid note ${note.toString()} missing from tx ${input.txHash.toString()}`;
+        if (this.strict.txNotesPresent) {
+          throw new Error(msg);
+        }
+        this.log(`[strictness.txNotesPresent=false] ${msg}`);
       }
     }
 
@@ -333,15 +424,44 @@ export class TEE {
       );
     }
 
-    const { epochNumber, leafIndex, siblingPath } = await l1Client.findOutboxInclusion(
-      messageHash,
-    );
+    // Re-derive the afternoon digest from the evening inputs we already
+    // validate (tx-bound nullifiers / notes / exit + initiation block)
+    // and refuse to sign if the caller-supplied `withdrawalDigest`
+    // disagrees. Without this the final signature would cover whatever
+    // blob the caller passed, breaking the binding between what
+    // afternoon signed and what evening signs.
+    const expectedWithdrawalDigest = buildWithdrawalInitDigest({
+      l2BlockHash: input.initiationL2BlockHash,
+      requiredNullifiers: input.requiredNullifiers,
+      validNotes: input.validNotes,
+      validExits,
+      config,
+    });
+    if (!expectedWithdrawalDigest.equals(input.withdrawalDigest)) {
+      throw new Error(
+        `withdrawalDigest mismatch: caller=0x${input.withdrawalDigest.toString(
+          "hex",
+        )} recomputed=0x${expectedWithdrawalDigest.toString("hex")}`,
+      );
+    }
+
+    // Verify the caller-supplied outbox witness against the on-chain
+    // root. Looking the leaf up by `messageHash` would be last-wins -
+    // two withdrawals with the same `(recipient, amount)` produce the
+    // same message hash and a hash-keyed index can't tell them apart.
+    // Caller picks `(epoch, leafIndex)`, TEE reconstructs.
+    const epochNumber = input.outboxEpochNumber;
+    const leafIndex = input.outboxLeafIndex;
+    const siblingPath = input.outboxSiblingPath;
+    const actualOutboxRoot = await l1Client.getOutboxRoot(epochNumber);
+    if (siblingPath.length === 0) {
+      throw new Error(`outboxSiblingPath must be non-empty`);
+    }
     const derivedOutboxRoot = computeRootFromSiblingPath(
       messageHash,
       siblingPath,
       leafIndex,
     );
-    const actualOutboxRoot = await l1Client.getOutboxRoot(epochNumber);
     if (!derivedOutboxRoot.equals(actualOutboxRoot)) {
       throw new Error(
         `outbox root mismatch for epoch ${epochNumber}: derived=0x${derivedOutboxRoot.toString(

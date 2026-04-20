@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@aztec/aztec.js": "4.2.0-aztecnr-rc.2",
     "@aztec/foundation": "4.2.0-aztecnr-rc.2",
     "@aztec/stdlib": "4.2.0-aztecnr-rc.2",
     "viem": "^2.21.0"

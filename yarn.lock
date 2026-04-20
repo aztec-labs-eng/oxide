@@ -1954,6 +1954,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/tee@workspace:packages/tee"
   dependencies:
+    "@aztec/aztec.js": "npm:4.2.0-aztecnr-rc.2"
     "@aztec/foundation": "npm:4.2.0-aztecnr-rc.2"
     "@aztec/stdlib": "npm:4.2.0-aztecnr-rc.2"
     "@types/node": "npm:^20.0.0"

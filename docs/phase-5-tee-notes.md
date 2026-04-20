@@ -54,13 +54,15 @@ The off-chain TS TEE lives in `packages/tee/` and currently:
   `computeNoteHashNonce`, `computeUniqueNoteHash`, `siloNullifier`).
 - `src/clients.ts` - `L1Client` / `L2Client` interfaces plus
   `InMemoryL1Client` / `InMemoryL2Client` fakes. `L1Client` exposes
-  `getFinalizedBlock()`, `getInboxRoot(checkpointNumber)`,
-  `findOutboxInclusion(messageHash)`, and `getOutboxRoot(epochNumber)`.
-  The inbox has no `find*` lookup - the caller must know `messageLeafIndex`
-  and supply the `inboxSiblingPath` themselves; the TEE verifies the path
-  against the root returned by `getInboxRoot`. `InMemoryL1Client` exposes
-  a test-only `getInboxSiblingPath(leafIndex)` helper so tests can fetch
-  the path they just sealed. `L2Client` exposes `getBlockHash()` (proven-
+  `getFinalizedBlock()`, `getInboxRoot(checkpointNumber)`, and
+  `getOutboxRoot(epochNumber)`. Neither inbox nor outbox has a `find*`
+  lookup - the caller must know `messageLeafIndex` /
+  `(outboxEpochNumber, outboxLeafIndex)` and supply the corresponding
+  sibling path themselves; the TEE verifies the paths against the roots
+  returned by `getInboxRoot` / `getOutboxRoot`. `InMemoryL1Client`
+  exposes test-only `getInboxSiblingPath(leafIndex)` /
+  `getOutboxSiblingPath(epochNumber, leafIndex)` helpers so tests can
+  fetch the paths they just sealed. `L2Client` exposes `getBlockHash()` (proven-
   block policy per `phase-5-tee.md`), `getTxEffect(txHash)`, and
   `isAncestor(candidate, descendant)`. `L2TxEffect` shape is
   `{ blockHash, nullifiers, notes, oxideBindings }` with each
@@ -89,24 +91,36 @@ The off-chain TS TEE lives in `packages/tee/` and currently:
     L2->L1 message hash, pins to the current L2 block hash, and signs the
     withdrawal-init digest. Still enforces value conservation.
   - `evening({ l1Recipient, exitAmount, withdrawalDigest,
-    requiredNullifiers, validNotes, initiationL2BlockHash, txHash })` -
+    requiredNullifiers, validNotes, initiationL2BlockHash, txHash,
+    outboxEpochNumber, outboxLeafIndex, outboxSiblingPath })` -
     recomputes the exit message hash, fetches the L2 tx effect, checks
     ancestry of the initiation block, asserts every required nullifier
     and valid note appears in the tx, asserts exactly one `OxideBinding`
-    matching the afternoon `notesHash` / `exitsHash`, verifies the outbox
-    path against `getOutboxRoot(epochNumber)`, reads the finalized L1
-    block, and signs. Returns epoch/leaf/finalized block number.
-- `test/tee.test.ts` - 32 tests passing. Adds tx-effect + ancestry
+    matching the afternoon `notesHash` / `exitsHash`, **recomputes the
+    afternoon digest from the evening inputs and refuses to sign if the
+    caller-supplied `withdrawalDigest` disagrees** (otherwise the final
+    signature could bind to an arbitrary blob the caller controls),
+    verifies the caller-supplied outbox witness against
+    `getOutboxRoot(outboxEpochNumber)`, reads the finalized L1 block,
+    and signs. Returns epoch/leaf/finalized block number. The outbox
+    witness is caller-supplied rather than looked up by message hash
+    because two withdrawals with the same `(l1Recipient, exitAmount)`
+    produce the same message hash and a hash-keyed index is last-wins.
+- `test/tee.test.ts` - 39 tests passing. Adds tx-effect + ancestry
   coverage on top of the earlier merkle tamper tests: unregistered tx
   effect, missing ancestry, missing nullifier, missing note, missing
-  `OxideBinding`, `OxideBinding.notesHash` mismatch, later-block tx with
-  registered ancestry. Breakfast also covers caller-supplied-path
-  failures: wrong-length `inboxSiblingPath`, unsealed checkpoint,
-  tampered path that doesn't reconstruct the root, and a tampered
-  checkpoint whose leaf disagrees with the real message hash. Covers
+  `OxideBinding`, `OxideBinding.notesHash` / `exitsHash` mismatch,
+  `oxideBindings.length > 1`, caller-supplied `withdrawalDigest`
+  mismatch (both bit-tampered and wrong-exit variants), outbox
+  caller-supplied-witness failures (unsealed epoch, tampered path,
+  wrong leaf index, empty path), later-block tx with registered
+  ancestry. Breakfast also covers caller-supplied-path failures:
+  wrong-length `inboxSiblingPath`, unsealed checkpoint, tampered path
+  that doesn't reconstruct the root, and a tampered checkpoint whose
+  leaf disagrees with the real message hash. Afternoon covers the
+  change-note-without-spent-notes reject path. Also covers
   determinism, note-randomness influence, value-conservation throw,
-  null-change-note path, signature recovery on all three digests, and
-  client-fake miss paths.
+  null-change-note path, signature recovery on all three digests.
 
 L1 side - Phase 6 groundwork already in tree:
 
@@ -116,35 +130,67 @@ L1 side - Phase 6 groundwork already in tree:
 
 ## What's next
 
-Chain-aware refactor, merkle path verification, and L2 tx-effect /
-ancestry verification are all done. The TEE now matches the Phase 5
-reference except for two explicitly-Phase-6 checks (registry membership
-and `isWithdrawalSpent`) and the real chain client implementations.
-Remaining work:
+Chain-aware refactor, merkle path verification, L2 tx-effect / ancestry
+verification, and the real chain client implementations are all in tree.
+The TEE now matches the Phase 5 reference except for two
+explicitly-Phase-6 checks (registry membership and `isWithdrawalSpent`)
+and a real ancestry primitive on the L2 side.
 
-1. **Real L1 client** - implement `L1Client` against viem's `PublicClient`.
-   `getFinalizedBlock()` maps to `getBlock({ blockTag: "finalized" })`.
-   `getInboxRoot` reads the inbox contract storage for the requested
-   checkpoint; `findOutboxInclusion` + `getOutboxRoot` read the rollup
-   outbox. Hash scheme must match `src/merkle.ts` (`sha256Trunc`). The
-   inbox has no `findInboxLeafIndex` - the caller / orchestrator is
-   responsible for knowing `messageLeafIndex` and fetching
-   `inboxSiblingPath` (e.g. from Inbox events) and passing them into
-   `breakfast`.
-2. **Real L2 client** - implement `L2Client` against an Aztec node / PXE
-   handle. `getBlockHash()` pulls the latest *proven* block;
-   `getTxEffect(txHash)` resolves to the real tx effect; `isAncestor`
-   walks `parentHash` (or uses whatever ancestry primitive the node
-   exposes).
-3. **OxideBinding public-log decoder** - the current verification
-   assumes the L2 client returns `oxideBindings: OxideBinding[]` already
-   filtered. The real client needs to parse public logs, recognize the
-   bridge's binding log by contract address / tag, and decode
-   `(notesHash, exitsHash)` from the log payload. The bridge now emits
-   the log via the `OxideBinding` event from `_yeet`, so the tag shape
-   is whatever `#[event]` derives (inspect the regenerated
-   `artifacts/OxideBridge.ts` `events.OxideBinding` entry to pin the
-   selector when wiring the real decoder).
+Shipped in `packages/tee/src/adapters/`:
+
+1. **`ViemL1Client`** - implements `L1Client` against viem's
+   `PublicClient`. `getFinalizedBlock` -> `getBlock({ blockTag: "finalized" })`;
+   `getInboxRoot(checkpoint)` -> `Inbox.getRoot(uint256)`;
+   `getOutboxRoot(epoch)` -> `Outbox.getRootData(uint256)`. Inbox /
+   Outbox ABIs are inlined (two functions) so tee doesn't depend on
+   `@aztec/l1-artifacts`.
+2. **`AztecNodeL2Client`** - implements `L2Client` against an
+   `AztecNode` handle. `getBlockHash` fetches
+   `node.getBlockHeader(getProvenBlockNumber())` and returns its hash.
+   `getTxEffect` resolves `node.getTxEffect(TxHash.fromField(...))` and
+   maps (`l2BlockHash`, `nullifiers`, `noteHashes`, decoded OxideBinding
+   logs) into the TEE's `L2TxEffect`.
+3. **`decodeOxideBindings`** - filters `PublicLog[]` down to logs
+   emitted by the bridge whose first field equals
+   `computeLogTag(OXIDE_BINDING_EVENT_SELECTOR, DomainSeparator.EVENT_LOG_TAG)`
+   (tagged public events put the log tag at `fields[0]`, not the raw
+   selector - mirror of `@aztec/aztec.js/api/events.ts`). The remaining
+   fields are decoded as `(notes_hash, exits_hash)` via `decodeFromAbi`
+   on `log.getEmittedFieldsWithoutTag()`. Selector (`0x4c971d90`) +
+   abi-type shape is pinned in `adapters/oxide_binding_log.ts` so a
+   regen drift fails fast (see the `matches the artifact value` unit
+   test).
+
+The biggest known gap is ancestry:
+
+- **`AztecNodeL2Client.isAncestor` is a stub.** The `AztecNode`
+  interface currently exposes no hash -> number lookup and no direct
+  ancestry primitive (`getBlockHeaderByArchive` keys on archive root,
+  not block hash). The adapter returns `true` with a prominent TODO;
+  evening effectively skips the ancestry check when run against the
+  real node. A Phase 6 cleanup should either add an ancestry RPC or
+  walk `parentHash` from the descendant backwards within the proven
+  window.
+
+E2E wiring is in tree at
+`packages/l2-contracts/test/e2e/tee.test.ts`. It drives
+`deposit -> breakfast -> claim -> withdraw -> afternoon -> evening`
+against a running sandbox, uses `ViemL1Client` + `AztecNodeL2Client`,
+and passes the TEE-computed `(notesHash, exitsHash)` into
+`bridge.claim` / `bridge.withdraw` so the `_yeet` public log matches
+what `evening` recomputes.
+
+The inbox path is sourced from L1 via
+`ViemL1Client.getInboxSiblingPath(leafIndex)`, which scans
+`Inbox.MessageSent` events for the containing checkpoint, rebuilds
+the height-`INBOX_TREE_HEIGHT` subtree with `sha256Trunc`, and
+returns the leaf's sibling path after double-checking the
+reconstructed root against `Inbox.getRoot(checkpoint)`. Breakfast
+always verifies this path - no strictness toggle.
+
+The remaining lax-strictness toggles are `txNullifiersPresent: false`
+and `txNotesPresent: false`, both still gated on the note-randomness
+gap below.
 
 ### Note-randomness gap (still open)
 
@@ -156,18 +202,21 @@ here.** Point at this paragraph when it comes up.
 
 ### Open decisions
 
-- **L2 block pinning.** Current `L2Client.getBlockHash()` is policy-free -
-  the in-memory fake returns whatever the test sets. Real client should
-  prefer `proven` over `latest` to stay robust to reorgs.
-- **L1 freshness.** `InMemoryL1Client.getFinalizedBlock()` returns a fixed
-  block. Real client should map to viem's `blockTag: "finalized"`.
-- **Client interface placement.** Currently in `packages/tee/src/clients.ts`.
-  Move to a shared `packages/chain-clients` only if a second consumer
-  appears - not before.
-- **Unit-test strategy.** 19 tests green via `InMemoryL1Client` /
-  `InMemoryL2Client`. Don't spin up sandbox in unit tests. End-to-end
-  sandbox coverage belongs in `packages/l2-contracts/test/` once Phase 6
-  lands.
+- **L2 block pinning.** `AztecNodeL2Client.getBlockHash` pulls the
+  latest proven block (via `getProvenBlockNumber` +
+  `getBlockHeader(number)`). In-memory fake still returns whatever the
+  test sets.
+- **L1 freshness.** `ViemL1Client.getFinalizedBlock` maps to viem's
+  `blockTag: "finalized"`. On anvil this may return a stubbed finalized
+  tag; the e2e test has to handle that if it cares about strict
+  finality.
+- **Client interface placement.** `L1Client` / `L2Client` interfaces
+  still in `packages/tee/src/clients.ts`; real adapters in
+  `packages/tee/src/adapters/`. Move to a shared `packages/chain-clients`
+  only if a second consumer appears.
+- **Unit-test strategy.** Adapter-level unit tests run without a
+  sandbox (see `test/oxide_binding_log.test.ts`). Real-chain coverage
+  belongs in `packages/tee/test/e2e/`.
 
 ## Key files to read first when resuming
 
@@ -182,9 +231,16 @@ here.** Point at this paragraph when it comes up.
 ## Verification checklist for the refactor
 
 - `cd packages/tee && yarn typecheck` clean.
-- `cd packages/tee && yarn test` - 32 tests (or more) passing.
+- `cd packages/tee && yarn test` - 46 tests passing (39 TEE + 7
+  OxideBinding decoder).
 - `cd packages/l2-contracts && yarn typecheck` clean (it depends on
   `@oxide/tee` via workspace).
+- With a sandbox running, `cd packages/l2-contracts && yarn test:e2e`
+  runs both `claim.test.ts` and `tee.test.ts`. The TEE test uses
+  lax strictness + chain-sourced inbox/outbox witnesses; expect
+  warning lines from `[tee] [strictness.txNullifiersPresent=false]`
+  / `[strictness.txNotesPresent=false]` in stderr - that's the
+  note-randomness gap logging itself, not a failure.
 - Nargo still green: `export PATH="/Users/lasseherskind/.aztec/current/bin:$PATH" && cd packages/l2-contracts && nargo test`
   (the bash tool's non-interactive shell doesn't inherit PATH from
   `~/.zshrc`, which is why the explicit export is needed).

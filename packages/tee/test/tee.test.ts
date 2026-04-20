@@ -111,14 +111,22 @@ const sampleAfternoonInput = (overrides: Partial<AfternoonInput> = {}): Afternoo
 
 const TX_HASH = fr(0x7777);
 
-const sampleEveningInput = (afternoon: AfternoonOutput, txHash = TX_HASH): EveningInput => ({
+const eveningInputFor = (
+  fixture: Fixture,
+  afternoon: AfternoonOutput,
+  overrides: Partial<EveningInput> = {},
+): EveningInput => ({
   l1Recipient: EXIT_L1_RECIPIENT,
   exitAmount: EXIT_AMOUNT,
   withdrawalDigest: afternoon.withdrawalDigest,
   requiredNullifiers: afternoon.requiredNullifiers,
   validNotes: afternoon.validNotes,
   initiationL2BlockHash: afternoon.l2BlockHash,
-  txHash,
+  txHash: TX_HASH,
+  outboxEpochNumber: OUTBOX_EPOCH,
+  outboxLeafIndex: OUTBOX_LEAF_INDEX,
+  outboxSiblingPath: fixture.l1Client.getOutboxSiblingPath(OUTBOX_EPOCH, OUTBOX_LEAF_INDEX),
+  ...overrides,
 });
 
 function defaultTxEffect(afternoon: AfternoonOutput, blockHash?: Fr): L2TxEffect {
@@ -423,6 +431,15 @@ describe("TEE.breakfast", () => {
       }),
     ).rejects.toThrow(/inbox root mismatch/);
   });
+
+  it("refuses to sign when the claim message nullifier is already on L2", async () => {
+    const fixture = await buildFixture();
+    const first = await fixture.tee.breakfast(breakfastInputFor(fixture));
+    fixture.l2Client.registerNullifier(first.requiredNullifiers[0]);
+    await expect(
+      fixture.tee.breakfast(breakfastInputFor(fixture)),
+    ).rejects.toThrow(/already present on L2 - refusing to sign a replayed deposit/);
+  });
 });
 
 describe("TEE.afternoon", () => {
@@ -453,6 +470,19 @@ describe("TEE.afternoon", () => {
     expect(out.validNotes.length).toBe(0);
   });
 
+  it("rejects a change note when no notes are being spent", async () => {
+    const { tee } = await buildFixture();
+    await expect(
+      tee.afternoon(
+        sampleAfternoonInput({
+          notesToExit: [],
+          exitAmount: 0n,
+          changeNote: sampleNote(0n, fr(0xd00d)),
+        }),
+      ),
+    ).rejects.toThrow(/cannot emit a change note without spending at least one note/);
+  });
+
   it("signature recovers to the TEE's eth address", async () => {
     const { tee } = await buildFixture();
     const out = await tee.afternoon(sampleAfternoonInput());
@@ -469,10 +499,11 @@ describe("TEE.afternoon", () => {
 
 describe("TEE.evening", () => {
   it("signs the final digest and surfaces outbox inclusion + finalized L1 block", async () => {
-    const { tee, l2Client } = await buildFixture();
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
     registerWithdrawalTx(l2Client, afternoon);
-    const out = await tee.evening(sampleEveningInput(afternoon));
+    const out = await tee.evening(eveningInputFor(fixture, afternoon));
     expect(out.signature.length).toBe(SIGNATURE_BYTES);
     expect(out.finalDigest.length).toBe(32);
     expect(out.l1BlockNumber).toBe(FINALIZED_BLOCK_NUMBER);
@@ -481,10 +512,11 @@ describe("TEE.evening", () => {
   });
 
   it("signature recovers to the TEE's eth address", async () => {
-    const { tee, l2Client } = await buildFixture();
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
     registerWithdrawalTx(l2Client, afternoon);
-    const out = await tee.evening(sampleEveningInput(afternoon));
+    const out = await tee.evening(eveningInputFor(fixture, afternoon));
     const r = Buffer32.fromBuffer(out.signature.subarray(0, 32));
     const s = Buffer32.fromBuffer(out.signature.subarray(32, 64));
     const v = out.signature[64];
@@ -496,82 +528,154 @@ describe("TEE.evening", () => {
   });
 
   it("supports a tx that landed on a later L2 block than the initiation", async () => {
-    const { tee, l2Client } = await buildFixture();
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
     const laterBlock = fr(0x0c);
     registerWithdrawalTx(l2Client, afternoon, TX_HASH, defaultTxEffect(afternoon, laterBlock));
-    const out = await tee.evening(sampleEveningInput(afternoon));
+    const out = await tee.evening(eveningInputFor(fixture, afternoon));
     expect(out.signature.length).toBe(SIGNATURE_BYTES);
   });
 
   it("throws when the L2 tx effect is not registered", async () => {
-    const { tee } = await buildFixture();
+    const fixture = await buildFixture();
+    const { tee } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
-    await expect(tee.evening(sampleEveningInput(afternoon))).rejects.toThrow(
+    await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
       /tx effect not registered/,
     );
   });
 
   it("throws when the initiation L2 block is not an ancestor of the tx block", async () => {
-    const { tee, l2Client } = await buildFixture();
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
     l2Client.registerTxEffect(TX_HASH, defaultTxEffect(afternoon, fr(0x0c)));
     // Intentionally do NOT register ancestry.
-    await expect(tee.evening(sampleEveningInput(afternoon))).rejects.toThrow(
+    await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
       /not an ancestor/,
     );
   });
 
   it("throws when a required nullifier is missing from the tx effect", async () => {
-    const { tee, l2Client } = await buildFixture();
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
     registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
       ...defaultTxEffect(afternoon),
       nullifiers: [],
     });
-    await expect(tee.evening(sampleEveningInput(afternoon))).rejects.toThrow(
+    await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
       /required nullifier .* missing/,
     );
   });
 
   it("throws when a valid note is missing from the tx effect", async () => {
-    const { tee, l2Client } = await buildFixture();
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
     registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
       ...defaultTxEffect(afternoon),
       notes: [],
     });
-    await expect(tee.evening(sampleEveningInput(afternoon))).rejects.toThrow(
+    await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
       /valid note .* missing/,
     );
   });
 
   it("throws when the tx has no OxideBinding log", async () => {
-    const { tee, l2Client } = await buildFixture();
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
     registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
       ...defaultTxEffect(afternoon),
       oxideBindings: [],
     });
-    await expect(tee.evening(sampleEveningInput(afternoon))).rejects.toThrow(
+    await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
+      /exactly 1 OxideBinding/,
+    );
+  });
+
+  it("throws when the tx has more than one OxideBinding log", async () => {
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
+    const afternoon = await tee.afternoon(sampleAfternoonInput());
+    const base = defaultTxEffect(afternoon);
+    registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
+      ...base,
+      oxideBindings: [
+        { notesHash: afternoon.notesHash, exitsHash: afternoon.exitsHash },
+        { notesHash: afternoon.notesHash, exitsHash: afternoon.exitsHash },
+      ],
+    });
+    await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
       /exactly 1 OxideBinding/,
     );
   });
 
   it("throws when the OxideBinding notesHash disagrees with afternoon", async () => {
-    const { tee, l2Client } = await buildFixture();
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
     registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
       ...defaultTxEffect(afternoon),
       oxideBindings: [{ notesHash: fr(0xdead), exitsHash: afternoon.exitsHash }],
     });
-    await expect(tee.evening(sampleEveningInput(afternoon))).rejects.toThrow(
+    await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
       /notesHash mismatch/,
     );
   });
 
-  it("throws when the L1 client has no outbox entry for the exit", async () => {
-    const { tee, l1Client, l2Client } = await buildFixture();
+  it("throws when the OxideBinding exitsHash disagrees with afternoon", async () => {
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
+    const afternoon = await tee.afternoon(sampleAfternoonInput());
+    registerWithdrawalTx(l2Client, afternoon, TX_HASH, {
+      ...defaultTxEffect(afternoon),
+      oxideBindings: [{ notesHash: afternoon.notesHash, exitsHash: fr(0xbad) }],
+    });
+    await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
+      /exitsHash mismatch/,
+    );
+  });
+
+  it("rejects a caller-supplied withdrawalDigest that doesn't match the other inputs", async () => {
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
+    const afternoon = await tee.afternoon(sampleAfternoonInput());
+    registerWithdrawalTx(l2Client, afternoon);
+    const tamperedDigest = Buffer.from(afternoon.withdrawalDigest);
+    tamperedDigest[0] ^= 0xff;
+    await expect(
+      tee.evening(eveningInputFor(fixture, afternoon, { withdrawalDigest: tamperedDigest })),
+    ).rejects.toThrow(/withdrawalDigest mismatch/);
+  });
+
+  it("rejects a withdrawalDigest whose exit message disagrees with `(l1Recipient, exitAmount)`", async () => {
+    const fixture = await buildFixture();
+    const { tee, l2Client, config } = fixture;
+    const afternoon = await tee.afternoon(sampleAfternoonInput());
+    registerWithdrawalTx(l2Client, afternoon);
+    // Build a digest over a different exit message than the one evening
+    // will recompute from `(l1Recipient, exitAmount)` - the recomputed
+    // `validExits` won't match the one afternoon baked in, so the
+    // digests disagree.
+    const wrongExit = Buffer.alloc(32, 0xab);
+    const wrongDigest = buildWithdrawalInitDigest({
+      l2BlockHash: afternoon.l2BlockHash,
+      requiredNullifiers: afternoon.requiredNullifiers,
+      validNotes: afternoon.validNotes,
+      validExits: [wrongExit],
+      config,
+    });
+    await expect(
+      tee.evening(eveningInputFor(fixture, afternoon, { withdrawalDigest: wrongDigest })),
+    ).rejects.toThrow(/withdrawalDigest mismatch/);
+  });
+
+  it("throws when the outbox epoch isn't sealed", async () => {
+    const fixture = await buildFixture();
+    const { tee, l1Client, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
     registerWithdrawalTx(l2Client, afternoon);
     const freshL1 = new InMemoryL1Client(l1Client.finalized);
@@ -581,29 +685,57 @@ describe("TEE.evening", () => {
       l2Client,
       config: tee.config,
     });
-    await expect(freshTee.evening(sampleEveningInput(afternoon))).rejects.toThrow(
-      /outbox message not registered/,
-    );
+    await expect(
+      freshTee.evening(
+        eveningInputFor(fixture, afternoon, {
+          outboxSiblingPath: Array.from({ length: OUTBOX_TREE_HEIGHT }, () => Buffer.alloc(32)),
+        }),
+      ),
+    ).rejects.toThrow(/outbox epoch .* not sealed/);
   });
 
-  it("rejects a tampered outbox path that doesn't hash to the root", async () => {
-    const { tee, l1Client, l2Client } = await buildFixture();
+  it("rejects a tampered outbox path that doesn't reconstruct the on-chain root", async () => {
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
     const afternoon = await tee.afternoon(sampleAfternoonInput());
     registerWithdrawalTx(l2Client, afternoon);
-    const brokenClient: typeof l1Client = Object.create(l1Client);
-    brokenClient.findOutboxInclusion = async () => ({
-      epochNumber: OUTBOX_EPOCH,
-      leafIndex: OUTBOX_LEAF_INDEX,
-      siblingPath: Array.from({ length: OUTBOX_TREE_HEIGHT }, () => Buffer.alloc(32)),
-    });
-    const brokenTee = new TEE({
-      signer: LocalSigner.random(),
-      l1Client: brokenClient,
-      l2Client,
-      config: tee.config,
-    });
-    await expect(brokenTee.evening(sampleEveningInput(afternoon))).rejects.toThrow(
-      /outbox root mismatch/,
-    );
+    await expect(
+      tee.evening(
+        eveningInputFor(fixture, afternoon, {
+          outboxSiblingPath: Array.from({ length: OUTBOX_TREE_HEIGHT }, () => Buffer.alloc(32)),
+        }),
+      ),
+    ).rejects.toThrow(/outbox root mismatch/);
+  });
+
+  it("rejects a wrong-leafIndex outbox witness even when the path is from the same tree", async () => {
+    const fixture = await buildFixture();
+    const { tee, l1Client, l2Client } = fixture;
+    const afternoon = await tee.afternoon(sampleAfternoonInput());
+    registerWithdrawalTx(l2Client, afternoon);
+    // Fetch a path for a different leaf in the same epoch; using it at the
+    // wrong `leafIndex` must fail to reconstruct the root.
+    const otherLeafIndex = OUTBOX_LEAF_INDEX + 1n;
+    const otherPath = l1Client.getOutboxSiblingPath(OUTBOX_EPOCH, otherLeafIndex);
+    await expect(
+      tee.evening(
+        eveningInputFor(fixture, afternoon, {
+          outboxLeafIndex: otherLeafIndex,
+          outboxSiblingPath: otherPath,
+        }),
+      ),
+    ).rejects.toThrow(/outbox root mismatch/);
+  });
+
+  it("rejects an empty outbox sibling path", async () => {
+    const fixture = await buildFixture();
+    const { tee, l2Client } = fixture;
+    const afternoon = await tee.afternoon(sampleAfternoonInput());
+    registerWithdrawalTx(l2Client, afternoon);
+    await expect(
+      tee.evening(
+        eveningInputFor(fixture, afternoon, { outboxSiblingPath: [] }),
+      ),
+    ).rejects.toThrow(/outboxSiblingPath must be non-empty/);
   });
 });

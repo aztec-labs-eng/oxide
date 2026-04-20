@@ -178,9 +178,8 @@ describe('L1 deposit -> L2 claim', () => {
     logProgress(logger, `using l2 recipient=${recipient.toString()}`);
 
     const portalEth = EthAddress.fromString(portalAddress);
-    const chainId = new Fr(BigInt(l1ChainId));
     const deployResult = await OxideBridgeContract
-      .deploy(wallet, recipient, portalEth, chainId)
+      .deploy(wallet, recipient, portalEth)
       .send({ from: recipient });
     const bridge = deployResult.contract;
     logProgress(logger, `deployed bridge=${bridge.address.toString()}`);
@@ -247,7 +246,6 @@ describe('L1 deposit -> L2 claim', () => {
       wallet,
       from: recipient,
       portal: portalEth,
-      l1ChainId: chainId,
       logger,
     });
 
@@ -348,7 +346,6 @@ describe('L1 deposit -> L2 claim', () => {
       wallet,
       from: recipient,
       portal: portalEth,
-      l1ChainId: chainId,
       logger,
     });
 
@@ -512,20 +509,19 @@ async function mine2Blocks(params: {
   wallet: EmbeddedWallet;
   from: AztecAddress;
   portal: EthAddress;
-  l1ChainId: Fr;
   logger: ReturnType<typeof createLogger>;
 }): Promise<void> {
   const startBlock = await params.node.getBlockNumber();
   logProgress(params.logger, `mining 2 L2 blocks from currentBlock=${startBlock}`);
 
-  await OxideBridgeContract.deploy(params.wallet, params.from, params.portal, params.l1ChainId).send({
+  await OxideBridgeContract.deploy(params.wallet, params.from, params.portal).send({
     from: params.from,
     contractAddressSalt: Fr.random(),
   });
   const afterFirstBlock = await params.node.getBlockNumber();
   logProgress(params.logger, `mined block 1 currentBlock=${afterFirstBlock}`);
 
-  await OxideBridgeContract.deploy(params.wallet, params.from, params.portal, params.l1ChainId).send({
+  await OxideBridgeContract.deploy(params.wallet, params.from, params.portal).send({
     from: params.from,
     contractAddressSalt: Fr.random(),
   });

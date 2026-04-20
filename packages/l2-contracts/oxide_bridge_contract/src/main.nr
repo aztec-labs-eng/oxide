@@ -7,7 +7,7 @@ use aztec::macros::aztec;
 pub contract OxideBridge {
     use crate::config::Config;
     use crate::content_hash::{
-        CONSTANT_SECRET, compute_stealth_recipient_hash, get_claim_content_hash,
+        compute_stealth_recipient_hash, CONSTANT_SECRET, get_claim_content_hash,
         get_withdraw_content_hash,
     };
 
@@ -46,8 +46,8 @@ pub contract OxideBridge {
 
     #[external("public")]
     #[initializer]
-    fn constructor(admin: AztecAddress, portal: EthAddress, l1_chain_id: Field) {
-        self.storage.config.initialize(Config { admin, portal, l1_chain_id });
+    fn constructor(admin: AztecAddress, portal: EthAddress) {
+        self.storage.config.initialize(Config { admin, portal });
     }
 
     #[external("public")]
@@ -86,7 +86,7 @@ pub contract OxideBridge {
             shared_secret,
             recipient,
             config.portal,
-            config.l1_chain_id,
+            self.context.chain_id(),
         );
 
         let content_hash = get_claim_content_hash(recipient_hash, amount);

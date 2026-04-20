@@ -34,7 +34,6 @@ export {
   type L2Client,
   type L2TxEffect,
   type L1FinalizedBlock,
-  type OutboxInclusion,
   type OutboxMessageEntry,
   type OxideBinding,
 } from "./clients.js";
@@ -45,6 +44,8 @@ export {
 export {
   TEE,
   type TeeOpts,
+  type TeeStrictness,
+  type TeeLogger,
   type BreakfastInput,
   type BreakfastOutput,
   type AfternoonInput,
@@ -52,3 +53,11 @@ export {
   type EveningInput,
   type EveningOutput,
 } from "./tee.js";
+export {
+  ViemL1Client,
+  type ViemL1ClientOpts,
+  AztecNodeL2Client,
+  type AztecNodeL2ClientOpts,
+  decodeOxideBindings,
+  OXIDE_BINDING_EVENT_SELECTOR,
+} from "./adapters/index.js";

@@ -8,5 +8,4 @@ use std::meta::derive;
 pub struct Config {
     pub admin: AztecAddress,
     pub portal: EthAddress,
-    pub l1_chain_id: Field,
 }
