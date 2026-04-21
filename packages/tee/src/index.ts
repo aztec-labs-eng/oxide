@@ -29,14 +29,11 @@ export {
 } from "./note.js";
 export {
   INBOX_TREE_HEIGHT,
-  InMemoryL1Client,
-  InMemoryL2Client,
-  type InboxMessageEntry,
   type L1Client,
+  type L1FinalizedBlock,
+  type L1Snapshot,
   type L2Client,
   type L2TxEffect,
-  type L1FinalizedBlock,
-  type OutboxMessageEntry,
   type OxideBinding,
 } from "./clients.js";
 export {

@@ -17,7 +17,7 @@ Constraints:
 These items are the main dependency. They unlock the strict tx checks that are
 still lax in the current e2e.
 
-- [ ] Wire `packages/tee/src/tee.ts::afternoon` to provenance /
+- [ ] Wire `packages/tee/src/phases/afternoon.ts::runAfternoon` to provenance /
       wellformedness witnesses instead of trusting caller-supplied
       `notesToExit`, `changeNote`, and `nskM`.
 - [ ] Re-read the originating tx's `OxideBinding` when spending a note and bind
@@ -36,18 +36,26 @@ still lax in the current e2e.
       real nullifier derivation.
 - [ ] Turn on `strictness.txNullifiersPresent` once `afternoon` is driven by
       real provenance-backed inputs.
+      This is the off-chain enforcement that the withdrawal tx effect
+      actually contains the full `requiredNullifiers` set the TEE approved.
 - [ ] Turn on `strictness.txNotesPresent` once the flow carries real
       `validNotes`.
+      This is the off-chain enforcement that the same tx effect also carries
+      the approved note outputs / change outputs the TEE committed to.
 
 ## Independent TEE / client hardening
 
-- [ ] Replace `AztecNodeL2Client.isAncestor` with a real canonical-chain
+- [x] Pin `breakfast`'s inbox witness reconstruction to the same frozen L1
+      block that `breakfast` verifies against.
+- [x] Replace `AztecNodeL2Client.isAncestor` with a real canonical-chain
       ancestry check.
-- [ ] Make `AztecNodeL2Client.hasNullifier` read against a proven block rather
-      than `"latest"`.
-- [ ] Pin `ViemL1Client.getInboxRoot` and `getOutboxRoot` to the same frozen
-      L1 block that `evening` signs over.
-- [ ] Optional: add an off-chain `Portal.$isWithdrawalSpent` preflight before
+- [ ] If we keep `breakfast`'s nullifier preflight, make
+      `AztecNodeL2Client.hasNullifier` read against a proven block rather than
+      `"latest"`.
+      Under the current model this is best-effort replay hygiene, not the main
+      safety boundary; canonical nullifier uniqueness over time is assumed to
+      come from the network.
+- [x] Add an off-chain latest-state `Portal.$isWithdrawalSpent` preflight before
       signing.
 
 ## Operational cleanup

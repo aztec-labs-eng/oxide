@@ -21,8 +21,6 @@ import {
   getClaimContentHash,
   getWithdrawContentHash,
   INBOX_TREE_HEIGHT,
-  InMemoryL1Client,
-  InMemoryL2Client,
   LocalSigner,
   MerkleTree,
   SIGNATURE_BYTES,
@@ -35,6 +33,11 @@ import {
   type NotePreimage,
   type TeeConfig,
 } from "../src/index.js";
+import {
+  InMemoryL1Client,
+  InMemoryL2Client,
+} from "../src/testing/index.js";
+import type { L1Client, L1Snapshot } from "../src/index.js";
 
 const fr = (n: number | bigint) => new Fr(BigInt(n));
 
@@ -455,6 +458,37 @@ describe("TEE.breakfast", () => {
       fixture.tee.breakfast(breakfastInputFor(fixture)),
     ).rejects.toThrow(/already present on L2 - refusing to sign a replayed deposit/);
   });
+
+  it("uses the finalized L1 snapshot for inbox-root verification", async () => {
+    const fixture = await buildFixture();
+    const finalizedSnapshot: L1Snapshot = {
+      number: FINALIZED_BLOCK_NUMBER,
+      hash: FINALIZED_BLOCK_HASH,
+      getInboxRoot: (checkpointNumber) =>
+        fixture.l1Client.getInboxRoot(checkpointNumber),
+      getOutboxRoot: async () => {
+        throw new Error("unexpected outbox root read in breakfast");
+      },
+      isRegisteredTee: async () => true,
+    };
+    const rawL1Client = {
+      freezeFinalized: async () => finalizedSnapshot,
+      isWithdrawalSpent: async () => false,
+      getInboxRoot: async () => {
+        throw new Error("breakfast must not use a non-finalized inbox root read");
+      },
+    };
+    const tee = new TEE({
+      signer: LocalSigner.random(),
+      l1Client: rawL1Client as L1Client,
+      l2Client: fixture.l2Client,
+      config: fixture.config,
+    });
+
+    await expect(tee.breakfast(breakfastInputFor(fixture))).resolves.toMatchObject({
+      l2BlockHash: BREAKFAST_L2_BLOCK_HASH,
+    });
+  });
 });
 
 describe("TEE.afternoon", () => {
@@ -790,6 +824,17 @@ describe("TEE.evening", () => {
     l1Client.revokeTee(signer.ethAddress.toBuffer());
     await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
       /not registered at L1 block/,
+    );
+  });
+
+  it("refuses to sign when the Portal already spent the withdrawal digest", async () => {
+    const fixture = await buildFixture();
+    const { tee, l2Client, l1Client } = fixture;
+    const afternoon = await tee.afternoon(sampleAfternoonInput());
+    await registerWithdrawalTx(l2Client, afternoon);
+    l1Client.registerSpentWithdrawal(afternoon.withdrawalDigest);
+    await expect(tee.evening(eveningInputFor(fixture, afternoon))).rejects.toThrow(
+      /already spent on Portal/,
     );
   });
 

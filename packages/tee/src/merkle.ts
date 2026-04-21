@@ -1,9 +1,10 @@
 import { sha256Trunc } from "@aztec/foundation/crypto/sha256";
 
 // sha256-trunc binary merkle tree matching the Aztec inbox / outbox hashing.
-// Used by `InMemoryL1Client` to produce real inbox / outbox sibling paths +
-// roots the TEE verifies against, so Phase 5 tests exercise the verification
-// path rather than trivially accepting client-returned data.
+// Used by the in-memory test L1 client (`./testing/clients.ts`) to produce
+// real inbox / outbox sibling paths + roots the TEE verifies against, so
+// Phase 5 tests exercise the verification path rather than trivially
+// accepting client-returned data.
 
 const LEAF_BYTES = 32;
 const ZERO_LEAF = Buffer.alloc(LEAF_BYTES);

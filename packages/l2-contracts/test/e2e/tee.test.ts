@@ -205,6 +205,7 @@ describe('TEE e2e: deposit -> breakfast -> claim -> withdraw -> afternoon -> eve
       inboxAddress: inboxAddr,
       outboxAddress: outboxAddr,
       teeRegistryAddress,
+      portalAddress,
       // Anvil's finalized tag doesn't advance past test-deployed contracts
       // on this sandbox, which would make the pinned registry read see no
       // bytecode. Use `latest` here; production callers keep the default.
@@ -282,8 +283,13 @@ describe('TEE e2e: deposit -> breakfast -> claim -> withdraw -> afternoon -> eve
     await mine2Blocks({ node, wallet, from: recipient, portal: portalEth, logger });
 
     // ---- breakfast ----
-    // Reconstruct the L1 inbox subtree from `MessageSent` events.
-    const inboxSiblingPath = await l1Client.getInboxSiblingPath(messageLeafIndex);
+    // Reconstruct the L1 inbox subtree from `MessageSent` events pinned to the
+    // same L1 snapshot model `breakfast` verifies against.
+    const breakfastSnapshot = await l1Client.freezeFinalized();
+    const inboxSiblingPath = await l1Client.getInboxSiblingPath(
+      messageLeafIndex,
+      breakfastSnapshot.number,
+    );
     logProgress(logger, `inbox sibling path ready (length=${inboxSiblingPath.length})`);
 
     const noteRandomness = Fr.ZERO;

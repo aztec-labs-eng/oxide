@@ -1,5 +1,6 @@
 import type { Fr } from "@aztec/foundation/curves/bn254";
 import type { AztecAddress } from "@aztec/stdlib/aztec-address";
+import { BlockHash } from "@aztec/stdlib/block";
 import type { AztecNode } from "@aztec/stdlib/interfaces/client";
 import { TxHash } from "@aztec/stdlib/tx";
 
@@ -42,19 +43,35 @@ export class AztecNodeL2Client implements L2Client {
     };
   }
 
-  // TODO(ancestry): the AztecNode interface exposes neither a direct
-  // `getBlockByHash` nor an ancestry primitive we can cheaply rely on
-  // (`getBlockHeaderByArchive` keys on the archive root, not the block hash).
-  // For Phase 5 we skip the check so the e2e flow can run; a real Phase 6
-  // implementation will either (a) add an ancestry RPC to the node, or
-  // (b) walk `parentHash` from `descendant` backwards until `candidate` is
-  // seen or the proven window is exhausted. The hash equality case below is
-  // the only one the TEE can verify locally today.
   async isAncestor(candidate: Fr, descendant: Fr): Promise<boolean> {
     if (candidate.equals(descendant)) {
       return true;
     }
-    return true;
+    const { node } = this.opts;
+    let current = await node.getBlockByHash(new BlockHash(descendant));
+    if (!current) {
+      throw new Error(
+        `cannot verify ancestry: no canonical block for descendant hash=${descendant.toString()}`,
+      );
+    }
+
+    const target = candidate.toString();
+    const seen = new Set<string>();
+    while (current) {
+      const hash = (await current.hash()).toString();
+      if (hash === target) {
+        return true;
+      }
+      if (seen.has(hash)) {
+        throw new Error(
+          `cannot verify ancestry: cycle detected while walking back from descendant hash=${descendant.toString()}`,
+        );
+      }
+      seen.add(hash);
+      current = await node.getBlockByArchive(current.header.lastArchive.root);
+    }
+
+    return false;
   }
 
   async hasNullifier(nullifier: Fr): Promise<boolean> {
