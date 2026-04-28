@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dest",
+    "rootDir": ".",
+    "noEmit": true
+  },
+  "include": ["src", "artifacts"]
+}

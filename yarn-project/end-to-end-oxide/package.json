@@ -1,0 +1,38 @@
+{
+  "name": "@oxide/end-to-end",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:e2e": "LOG_LEVEL=${LOG_LEVEL:-verbose} NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --testTimeout=300000 --forceExit"
+  },
+  "dependencies": {
+    "@aztec/accounts": "link:../../aztec_packages/yarn-project/accounts",
+    "@aztec/aztec": "link:../../aztec_packages/yarn-project/aztec",
+    "@aztec/aztec-node": "link:../../aztec_packages/yarn-project/aztec-node",
+    "@aztec/aztec.js": "link:../../aztec_packages/yarn-project/aztec.js",
+    "@aztec/blob-lib": "link:../../aztec_packages/yarn-project/blob-lib",
+    "@aztec/constants": "link:../../aztec_packages/yarn-project/constants",
+    "@aztec/end-to-end": "link:../../aztec_packages/yarn-project/end-to-end",
+    "@aztec/entrypoints": "link:../../aztec_packages/yarn-project/entrypoints",
+    "@aztec/ethereum": "link:../../aztec_packages/yarn-project/ethereum",
+    "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation",
+    "@aztec/l1-artifacts": "link:../../aztec_packages/yarn-project/l1-artifacts",
+    "@aztec/protocol-contracts": "link:../../aztec_packages/yarn-project/protocol-contracts",
+    "@aztec/pxe": "link:../../aztec_packages/yarn-project/pxe",
+    "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
+    "@aztec/wallet-sdk": "link:../../aztec_packages/yarn-project/wallet-sdk",
+    "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets"
+  },
+  "devDependencies": {
+    "@jest/globals": "^30.0.0",
+    "@swc/core": "^1.10.12",
+    "@swc/jest": "^0.2.36",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.15.17",
+    "jest": "^30.0.0",
+    "jest-extended": "^6.0.0",
+    "typescript": "^5.3.3",
+    "viem": "npm:@aztec/viem@2.38.2"
+  }
+}

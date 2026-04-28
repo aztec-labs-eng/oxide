@@ -1,0 +1,4 @@
+[submodule "aztec_packages"]
+	path = aztec_packages
+	url = git@github.com:AztecProtocol/aztec-packages.git
+	branch = arv/oxide_infra_deps
