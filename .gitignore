@@ -7,3 +7,5 @@ out/
 .yarn/install-state.gz
 .yarn/build-state.yml
 .pnp.*
+.yarn/
+l1-contracts/cache/
