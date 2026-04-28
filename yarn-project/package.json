@@ -1,0 +1,9 @@
+{
+  "name": "oxide-poc-yarn-project",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "yarn@4.5.2",
+  "workspaces": [
+    "*"
+  ]
+}

@@ -1,0 +1,9 @@
+node_modules/
+dest/
+target/
+out/
+.tsbuildinfo
+.yarn/cache
+.yarn/install-state.gz
+.yarn/build-state.yml
+.pnp.*
