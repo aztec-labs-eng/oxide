@@ -5,11 +5,8 @@ use aztec::protocol::{
 use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar, multi_scalar_mul};
 
 /// Grumpkin generator point.
-global G: EmbeddedCurvePoint = EmbeddedCurvePoint {
-    x: 1,
-    y: 17631683881184975370165255887551781615748388533673675138860,
-    is_infinite: false,
-};
+global G: EmbeddedCurvePoint =
+    EmbeddedCurvePoint { x: 1, y: 17631683881184975370165255887551781615748388533673675138860 };
 
 global TWO_POW_128: Field = 0x100000000000000000000000000000000;
 
@@ -45,8 +42,8 @@ fn validate_signature(sig_s: EmbeddedCurveScalar, sig_e: EmbeddedCurveScalar) ->
 
 fn validate_public_key(pub_key: EmbeddedCurvePoint) -> bool {
     // Validate pubkey on Grumpkin curve: y^2 = x^3 - 17
-    let on_curve = (pub_key.y * pub_key.y) == (pub_key.x * pub_key.x * pub_key.x - 17);
-    on_curve & (!pub_key.is_infinite)
+    // Infinity points won't pass validation since they have 0,0 coordinates.
+    (pub_key.y * pub_key.y) == (pub_key.x * pub_key.x * pub_key.x - 17)
 }
 
 /// Verify a Grumpkin Schnorr signature with a Poseidon2 challenge hash.
@@ -63,7 +60,7 @@ pub fn verify<let N: u32>(
     signature: Signature,
     message: [Field; N],
 ) -> bool {
-    let pub_key = EmbeddedCurvePoint { x: pub_key_x, y: pub_key_y, is_infinite: false };
+    let pub_key = EmbeddedCurvePoint { x: pub_key_x, y: pub_key_y };
     let valid_public_key = validate_public_key(pub_key);
 
     let sig_s = EmbeddedCurveScalar::new(signature.s_lo, signature.s_hi);
@@ -73,7 +70,7 @@ pub fn verify<let N: u32>(
     if valid_signature & valid_public_key {
         // R = s*G + e*PK
         let r = multi_scalar_mul([G, pub_key], [sig_s, sig_e]);
-        let valid_r = !r.is_infinite;
+        let valid_r = !r.is_infinite();
 
         if valid_r {
             // e' = poseidon2_hash_with_separator([R.x, PK.x, PK.y, ...message], 0)
