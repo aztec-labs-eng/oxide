@@ -45,6 +45,18 @@ L2Trusted                                            -- the committee-guaranteed
 GlobalState ≔ (PortalState, L2Trusted)
 ```
 
+**State ancestry.** `s' ⊑ s` (read "*s'* is an L2 ancestor of *s*") is the structural-inclusion relation under which every monotone slice of `s'` is contained in `s`'s:
+
+- `s'.archive` is a prefix of `s.archive` (archive is append-only — A4)
+- `s'.proven_archive ⊆ s.proven_archive`
+- `s'.l1_to_l2_msgs ⊆ s.l1_to_l2_msgs` (committee-enforced append-only — C1, no removal)
+- `s'.nullifiers ⊆ s.nullifiers` (committee-enforced append-only with dedup — C1)
+- `approved_signers(s') ⊆ approved_signers(s)` (write-once-true via `consume_signer_registration`; §11)
+- `s'.tee_bindings ⊆ s.tee_bindings` (registered enclave keys persist; only ever extended via `T_register_pk`)
+- `s'.withdrawals_spent ⊆ s.withdrawals_spent`, `s'.forced_exit_nullifiers_spent ⊆ s.forced_exit_nullifiers_spent` (replay sets; §1)
+
+Captured structurally rather than via trace position so that reasoning is local on the pair `(s', s)`. By (A4) and the monotonicity of every honest transition (§5), `s' ⊑ s` iff there exists a sequence of honest transitions taking `s'` to `s`. In particular, if `s' ⊑ s` and a block `β ∈ s'.archive`, then `β ∈ s.archive` and any Merkle-membership proof against `s'.archive` survives in `s`.
+
 ## §2 Adversary
 
 For each block the adversary picks `kpi : PrivateToPublicKernelCircuitPublicInputs`. The committee derives `TxEffects(kpi)` and inserts the result subject to:
@@ -118,10 +130,10 @@ T_deposit         PortalState × Amount × RecipientHash × KycToken → PortalS
 
 -- user releases funds on L1 by presenting (a) the L2→L1 exit message
 -- preimage, (b) a TEE ECDSA cosignature over `ExitFinalDigest`, (c)
--- outbox membership proof, (d) a `_checkpointNumber` whose archive root
+-- outbox membership proof, (d) a `CheckpointNumber` whose archive root
 -- is proven (≤ ROLLUP.getProvenCheckpointNumber()). Updates `withdrawals_spent`
 -- and decrements `locked`. Disabled once `freeze` is Some.
-T_l1withdraw      PortalState × ExitMsg × L1Cosig × OutboxProof × Nat → PortalState
+T_l1withdraw      PortalState × ExitMsg × L1Cosig × OutboxProof × CheckpointNumber → PortalState
 
 -- emergency / migration action: writes a `FrozenSnap` into `freeze` and
 -- disables the normal withdraw path. Open to the owner unconditionally,
@@ -157,6 +169,7 @@ T_register_pk     PortalState × EthAddr × (Field,Field) → PortalState × L1L
 - `ExitMsg : { recipient, amount }` — preimage of the L2→L1 message content, ABI-encoded as `withdraw(address,uint256)`.
 - `L1Cosig` — `(ExitFinalDigest, signer_addr, σ)` for `T_l1withdraw` / `T_recover_msg`; `(ForcedExitDigest, signer_addr, σ)` for `T_recover_notes`. In every case `signer_addr ∈ dom(tee_bindings)`.
 - `OutboxProof` — `(epoch, leafIndex, currentPath)` consumed by `IOutbox.consume`; the rollup outbox is the source of truth for L2→L1 message membership.
+- `CheckpointNumber : Nat` — proven-checkpoint index passed into `Rollup.archiveAt` to retrieve the archive root the cosig commits to; the L1 rejects unless `CheckpointNumber ≤ ROLLUP.getProvenCheckpointNumber()`.
 - `FrozenProof` — Merkle path `_frozenPath` against `freeze.epoch_out_hash`, only required when `epoch == freeze.epoch_number`.
 - `NoirProof` — ZK proof verified by `FORCED_EXIT_VERIFIER.verify(_proof, publicInputs)` showing ownership of unspent notes in the frozen archive (§DESIGN `withdrawFrozenNotes`).
 - `L1L2Msg` for `T_register_pk` — `sendL2Message(actor=l2_bridge, content=sha256_to_field(abi("register_signer(address,bytes32,bytes32)", tee, x, y)), CONSTANT_SECRET_HASH)`.
@@ -169,8 +182,15 @@ L2-side, opaque to L1 except via `archive` / `public_data` reads:
 -- in what kpi is chosen — kpi → effects derivation is committee-enforced.
 T_block_step      L2Trusted × kpi      → L2Trusted
 
--- committee consumes a deposit's L1L2Msg into the trusted message tree;
--- triggered by an L1-side T_deposit having occurred earlier
+-- committee consumes an inbox L1L2Msg. Two arms:
+--   (a) deposits enqueued by T_deposit, claimed in L2 via `claim`
+--       (claim-nullifier folded into a downstream NOTE attestation's
+--       required_nullifiers — see §6 EnclaveClaimValid);
+--   (b) signer registrations enqueued by T_register_pk, consumed via
+--       `consume_signer_registration` which writes `approved_signers`
+--       into `public_data`.
+-- Both arms are bound by the inbox content hash, so the L1 portal and
+-- the L2 contract see the same payload byte-for-byte.
 T_l1_to_l2        L2Trusted × L1L2Msg  → L2Trusted
 ```
 
@@ -226,18 +246,65 @@ EnclaveSpendValid s sp ≔
                                                                 -- (not the prior `metadata.anchor_block_hash`, and not the PXE head).
                                                                 -- See §12.1 for the implementation gap.
 
-EnclaveExitValid s sp exit ≔
-   ∀ in ∈ sp.inputs. EnclaveSpendValid s in
- ∧ Σ in.amount  +  Σ deposit.amount  =  Σ created.amount  +  exit.amount
- ∧ exit_msg_hash_matches  exit  sp.exit_params
- ∧ exit.message_hash ∈ sp.creation_effects.l2_to_l1_msgs                  -- bound on creation
- ∧ verify_grumpkin_schnorr  …  TeeSignedData{EXIT, signedCommitment = exit.message_hash, …}
+-- An *operation context* `op` aggregates everything the TEE sees at sign-time:
+--   op.inputs    : List SpendInputs    — input spends; each `in.creation_effects`
+--                                        is the source tx that minted in.spent_note;
+--                                        all share the operation anchor `op.anchor`
+--                                        (so `in.op_anchor = op.anchor` for every in).
+--   op.deposits  : List ClaimInputs    — deposits claimed in this operation
+--   op.created   : List Note           — notes created by this operation
+--   op.exits     : List ExitMsg        — L2→L1 exits this operation emits
+--   op.anchor    : BlockHash           — the operation's anchor block hash
+--                                        (one for the whole operation; pins the
+--                                         L2 state the TEE commits to)
+--   op.signer    : (Field × Field)     — this op's Grumpkin pubkey
+--   op.exit_sig  : GrumpkinSig         — the EXIT-domain attestation
+--
+-- Per-spend fields keep their own `in.creation_effects` / `in.spent_note`
+-- names so the per-spend and operation-level scopes never collide.
+EnclaveExitValid s op exit ≔
+   ∀ in ∈ op.inputs. EnclaveSpendValid s in
+ ∧ Σ in ∈ op.inputs, in.amount  +  Σ d ∈ op.deposits, d.amount
+   =  Σ c ∈ op.created, c.amount  +  exit.amount
+ ∧ exit.message_hash = canonical_exit_hash(exit.recipient, exit.amount)
+                                                                -- L2→L1 message-content hash; pinned by
+                                                                -- `getWithdrawContentHash` / `computeL2ToL1MessageHash` (§11)
+ ∧ verify_grumpkin_schnorr    (op.signer.pkX, op.signer.pkY)
+                              (poseidon2_serialize TeeSignedData{
+                                 EXIT,
+                                 signedCommitment    = exit.message_hash,
+                                 anchor_block_hash   = op.anchor,
+                                 token_address       = s.portal.l2_bridge,
+                                 required_nullifiers ⊇ {null(in) | in ∈ op.inputs}
+                                                    ∪ {nullifier_for_l1_msg(d) | d ∈ op.deposits},
+                                 tee_notes           ⊇ {silo(c) | c ∈ op.created},
+                                 exit_message_hashes ⊇ {exit.message_hash}})
+                              op.exit_sig
+ ∧ enclave_pk_registered_at   op.signer  op.anchor.publicDataRoot
+                                                                -- DESIGN.md:158, applied at the operation anchor
+                                                                -- (same load-bearing check as EnclaveSpendValid)
+-- Note: that `exit.message_hash ∈ <new tx>.l2_to_l1_msgs` is *not* enforced
+-- here — the new tx's effects are not yet derived at sign time. The forward
+-- binding is discharged at Step 2 by `EnclaveFinalValid.exit_message_in`
+-- and, for downstream-spend safety, by the per-spend `has_log_exit_message_hashes`
+-- atom inside `EnclaveSpendValid`.
 
 EnclaveFinalValid s ctx ≔
+   -- Effects of the burn tx are anchored under archive_root (committee-derived).
    ancestor_effects_proof_at_archive_ok ctx.exit_effects ctx.hints ctx.archive_root
- ∧ exit_signature_chain_ok               ctx.exit_sig    ctx.archive_root
- ∧ exit_message_in                       ctx.exit_effects ctx.exit_message_hash
+ ∧ exit_message_in                      ctx.exit_effects ctx.exit_message_hash
+ -- Step 1 enclave attestation (Grumpkin-Schnorr) is well-formed and chained:
+ ∧ verify_grumpkin_schnorr   (ctx.exit_metadata.pkX, ctx.exit_metadata.pkY)
+                             (poseidon2_serialize TeeSignedData{EXIT,
+                                                                signedCommitment = ctx.exit_message_hash,
+                                                                …})
+                             ctx.exit_sig
+ ∧ ctx.exit_metadata.anchor ∈ archive(ctx.archive_root)             -- step-1 anchor is in archive (Merkle proof)
+ ∧ enclave_pk_registered_at  ctx.exit_metadata.signer
+                             public_data_root_of(ctx.archive_root)  -- DESIGN.md:244 — step-1 enclave registered at archive_root
+ -- L1 must see this archive as proven:
  ∧ ctx.archive_root  is proven           (i.e. checkpoint ≤ getProvenCheckpointNumber)
+ -- Step 2 enclave attestation (Secp256k1 ECDSA on L1):
  ∧ verify_ecdsa  ctx.signer_addr  ExitFinalDigest(ctx.archive_root, withdrawalDigest, ctx.exit_message_hash)
                   ctx.ecdsa_sig
  ∧ ctx.signer_addr ∈ dom(s.tee_bindings)
@@ -256,12 +323,26 @@ EnclaveClaimValid s ci ≔
 
 `Legit : GlobalState → Note → Prop` and `LegitExit : GlobalState → ExitMsg → Prop`.
 
-`Legit s n` if either:
+A note `n` is `Legit s n` if either of two arms applies, both witnessed by an operation that produces `n` as one of its created notes:
 
-- **(deposit)** ∃ `m ∈ s.l1_to_l2_msgs`, `m.amount = n.amount`, `m.recipient_hash = stealth_recipient_hash(secret, n.owner, portal, chainId)`, `nullifier_for_l1_msg(m) ∈ s.nullifiers`, and `n.signature` is the output of `e_sign_claim` with `required_nullifiers ⊇ {nullifier_for_l1_msg(m)}`;
-- **(transfer)** ∃ ancestor state `s' ⊑ s`, ∃ notes `n₁..n_k`, with `∀i. Legit s' nᵢ`, `Σ nᵢ.amount + Σ deposit.amount = n.amount + Σ change.amount + Σ exit.amount` (overall conservation), `∀i. null(nᵢ) ∈ s.nullifiers`, and `n.signature` produced by `e_sign_note` whose `required_nullifiers ⊇ {null(nᵢ)}` and `tee_notes ∋ silo(n)`.
+- **(claim)** [base case — note is minted directly from a deposit, no input spends]
+  ∃ `m ∈ s.l1_to_l2_msgs`, ∃ `secret`, with:
+  - `m.amount = n.amount`                                                                 — 1-msg-1-note value match
+  - `m.recipient_hash = stealth_recipient_hash(secret, n.owner, portal, chainId)`         — stealth-tag matches
+  - `nullifier_for_l1_msg(m) ∈ s.nullifiers`                                              — deposit consumed exactly once
+  - `n.signature` is the output of `e_sign_claim` whose `required_nullifiers ⊇ {nullifier_for_l1_msg(m)}` and whose enclosing operation has `tee_notes ∋ silo(n)`.
 
-`LegitExit s e` similarly: ∃ ancestor `s' ⊑ s`, input notes all `Legit s'`, an optional `Legit` change note, `e.amount` and `e.recipient` matching the `e_sign_exit` output bound to `e.message_hash`. The (transfer) arm is now exercised by `AssertedTokenContract::transfer` — it is no longer a dead branch.
+- **(spend)** [inductive step — at least one input note]
+  ∃ ancestor state `s' ⊑ s` (§1), ∃ input notes `n₁..n_k` (k ≥ 1), ∃ deposit messages `D ⊆ s.l1_to_l2_msgs` (possibly empty), ∃ co-output notes `C` (possibly empty), ∃ exits `E` (possibly empty), with:
+  - `∀ i. Legit s' nᵢ`                                                                    — every input is itself legit at s'
+  - `Σ_i nᵢ.amount + Σ_{d ∈ D} d.amount  =  n.amount + Σ_{c ∈ C} c.amount + Σ_{e ∈ E} e.amount`   — conservation
+  - `∀ i. null(nᵢ) ∈ s.nullifiers`                                                        — inputs are nullified at s
+  - `∀ d ∈ D. nullifier_for_l1_msg(d) ∈ s.nullifiers`                                     — deposits are nullified at s
+  - `n.signature` is the output of `e_sign_note` whose `required_nullifiers ⊇ {null(nᵢ) | i} ∪ {nullifier_for_l1_msg(d) | d ∈ D}` and whose enclosing operation has `tee_notes ∋ silo(n)`.
+
+`LegitExit s e` is the analogous predicate for exits: ∃ ancestor `s' ⊑ s`, ∃ input notes `n₁..n_k` (k ≥ 1), all `Legit s'`, ∃ deposits `D ⊆ s.l1_to_l2_msgs` (possibly empty), ∃ co-output notes `C` (possibly empty) with `∀ c ∈ C. Legit s c`, with overall conservation `Σ_i nᵢ.amount + Σ_{d ∈ D} d.amount = e.amount + Σ_{c ∈ C} c.amount`, all input/deposit nullifiers in `s.nullifiers`, and `EnclaveExitValid s op e` for the enclosing operation `op`. `e.amount` and `e.recipient` match the exit-message preimage bound by `op.exit_sig` to `e.message_hash`.
+
+Both arms are exercised by the current implementation: (claim) by `AssertedTokenContract::claim`, (spend) by `AssertedTokenContract::transfer` / `withdraw` (with `D = ∅`) and by multicalls combining `claim` with `transfer`/`withdraw` (with `D ≠ ∅`).
 
 ## §8 Safety theorem
 
@@ -278,18 +359,19 @@ Theorem (Bridge solvency).
 
 ## §9 Lemma decomposition
 
-| #  | Lemma                                                                                                                          | Discharges            |
-|----|--------------------------------------------------------------------------------------------------------------------------------|-----------------------|
-| L1 | `e_sign_note s sp = Some _ ⇒ Legit s sp.spent_note`                                                                            | inductive note step   |
-| L2 | sync-side validation predicate (`validation.nr::validate_note`) ⇒ `Legit` (recipient without enclave roundtrip)                 | recipient trust       |
-| L3 | a sig with `required_nullifiers = R` is unspendable until `R ⊆ s.nullifiers`                                                   | cross-tx replay       |
-| L4 | `tee_notes` / `exit_message_hashes` ⇒ no intra-tx duplication of the signed binding set                                         | within-tx replay      |
-| L5 | `T_l1withdraw` succeeds with cosig over a *proven* archive ⇒ `LegitExit s e`                                                   | direct withdraw step  |
-| L6 | `T_recover_msg` ∪ `T_recover_notes` partitions the post-freeze legitimate balance, with the frozen-nullifier mapping disjoint  | migration soundness   |
-| L7 | every successful release `(recipient, amount)` is bounded by the sum of legit exit chains terminating at `recipient`            | per-user containment  |
-| L8 | `withdrawals_spent` and `forced_exit_nullifiers_spent` are monotone; replay rejected                                            | direct                |
+| #  | Lemma                                                                                                                                                       | Discharges                       |
+|----|-------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------|
+| L1a| `e_sign_claim s ci = Some _ ⇒ Legit s n_claim` (where `n_claim` is the note minted from `ci.l1_msg`)                                                        | (claim) base case                |
+| L1b| `e_sign_note s op = Some _ ⇒ ∀ n ∈ op.created. Legit s n`, given `∀ in ∈ op.inputs. Legit s in.spent_note`                                                  | (spend) inductive step           |
+| L2 | sync-side validation predicate (`validation.nr::validate_note`) ⇒ `Legit` (recipient without enclave roundtrip)                                              | recipient trust                  |
+| L3 | a sig with `required_nullifiers = R` is unspendable until `R ⊆ s.nullifiers`                                                                                | cross-tx replay                  |
+| L4 | `tee_notes` / `exit_message_hashes` ⇒ no intra-tx duplication of the signed binding set                                                                      | within-tx replay                 |
+| L5 | `T_l1withdraw` succeeds with cosig over a *proven* archive ⇒ `LegitExit s e` (uses `EnclaveFinalValid`'s registry atom at archive_root + L1a/L1b inductively) | direct withdraw step             |
+| L6 | `T_recover_msg` ∪ `T_recover_notes` partitions the post-freeze legitimate balance, with the frozen-nullifier mapping disjoint                                 | migration soundness              |
+| L7 | every successful release `(recipient, amount)` is bounded by the sum of legit exit chains terminating at `recipient`                                          | per-user containment             |
+| L8 | `withdrawals_spent` and `forced_exit_nullifiers_spent` are monotone; replay rejected                                                                          | direct                           |
 
-Safety theorem (§8) follows from L5 + L6 + L7 + L8 by induction on trace length, with L1–L4 used inside L5 and inside the message branch of L6.
+Safety theorem (§8) follows from L5 + L6 + L7 + L8 by induction on trace length, with L1a/L1b–L4 used inside L5 and inside the message branch of L6.
 
 ## §10 Out of scope
 
@@ -320,7 +402,7 @@ The `signature` field is part of the `AssertedNote` struct (so it is *delivered*
 
 **Signed-preimage formulae.**
 
-The implementation collapses the three v0 digest flavours into one parametric Grumpkin-Schnorr preimage and two on-L1 ECDSA digests (`yarn-project/end-to-end-oxide/src/tee/types.ts:64-86`, `yarn-project/end-to-end-oxide/src/tee/oxide/digest.ts`):
+The implementation collapses the three Grumpkin-Schnorr signing patterns DESIGN names (claim attestation, transfer-note attestation, exit attestation) into one parametric Grumpkin-Schnorr preimage discriminated by a `domain` byte, and uses two on-L1 ECDSA digests for finalization (`yarn-project/end-to-end-oxide/src/tee/types.ts:64-86`, `yarn-project/end-to-end-oxide/src/tee/oxide/digest.ts`):
 
 ```
 TeeSignedData.toFields() =
