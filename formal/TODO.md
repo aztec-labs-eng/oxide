@@ -71,26 +71,39 @@ landed alongside Step 0:
 - `ForcedExitVerifierAccepts` opaque predicate stubbed for Step 4's
   `forced_exit_verifier_sound` axiom.
 
-### Step 1 — Define `LegitExit` inductively
+### Step 1 — Define `LegitExit` inductively ✅ DONE
 
-Currently `LegitExit` is opaque. Mirror `Legit.spend`'s shape:
+`LegitExit` was opaque; now an inductive with the single `exit`
+constructor mirroring `Legit.spend`'s shape.
 
-- [ ] `inductive LegitExit : GlobalState → ExitMsg → Prop` with one
+- [x] `inductive LegitExit : GlobalState → ExitMsg → Prop` with one
   constructor `exit (s s' : GlobalState) (h_anc : s' ⊑ s) (e : ExitMsg)
   (op : OperationContext) (σ : GrumpkinSig) ... : LegitExit s e`.
   Premises:
-  - `op.spend.input_notes ≠ []`;
-  - `∀ n' ∈ op.spend.input_notes, Legit s' n'`;
-  - `∀ c ∈ op.created, Legit s c`  (co-output legitimacy);
-  - `∀ n' ∈ op.spend.input_notes, s.l2.nullifiers (nullifier_of_note n') = true`;
+  - `op.spend.input_notes ≠ []` ✓
+  - `∀ n' ∈ op.spend.input_notes, Legit s' n'` ✓
+  - `∀ c ∈ op.created, Legit s c` (co-output legitimacy) ✓
+  - `∀ n' ∈ op.spend.input_notes, s.l2.nullifiers (nullifier_of_note n') = true` ✓
   - `∀ d ∈ op.deposits, s.l2.l1_to_l2_msgs d.l1_msg = true ∧
-      s.l2.nullifiers (nullifier_for_l1_msg d.l1_msg s.portal.l2_bridge) = true`;
-  - conservation: `Σ inputs + Σ deposits = e.amount + Σ created`;
-  - `EnclaveExitValid s op e σ`;
-  - `e.recipient` / `e.amount` match the canonical preimage bound by σ.
-- [ ] Prove `LegitExit.monotone` along `⊑` (case analysis, same shape
-  as `Legit.monotone`; reuses `EnclaveSpendValid.monotone` plus a new
-  `EnclaveExitValid.monotone` helper).
+      s.l2.nullifiers (nullifier_for_l1_msg d.l1_msg s.portal.l2_bridge) = true` ✓
+  - conservation: `Σ inputs + Σ deposits = e.amount + Σ created` ✓
+  - `EnclaveExitValid s op e σ` ✓
+  - `e.recipient` / `e.amount` match the canonical preimage bound by σ
+    (via `e.message_hash = canonical_exit_hash e.recipient e.amount`
+    plus sha256 collision-resistance, A2) ✓
+- [x] `LegitExit.monotone` along `⊑` proved. Single-constructor case
+  analysis: chains `s_inner ⊑ s' ⊑ s` by transitivity, reuses
+  `Legit.monotone` for co-output legitimacy, and lifts
+  `EnclaveExitValid` via `EnclaveExitValid.monotone`.
+- [x] `EnclaveExitValid.monotone` proved (helper for Step 3 / L5).
+  Lifts the four conjuncts: `EnclaveSpendValid.monotone` for spends,
+  conservation is state-independent, `tee_sign_exit_ok` rewrites by
+  `l2_bridge` invariance, `enclave_pk_registered_monotone` for the
+  registry atom.
+
+Subsidiary additions: `canonical_exit_hash : EthAddr → Nat → Hash`
+opaque (the canonical L2→L1 exit-message hash; ties `e.message_hash`
+to `(e.recipient, e.amount)` via sha256 collision-resistance).
 
 ### Step 2 — Atom expansion (§6 stop point)
 

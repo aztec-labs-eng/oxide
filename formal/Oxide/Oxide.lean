@@ -60,6 +60,9 @@ We model the system at one level shy of full bit-level fidelity:
 | `Legit.monotone` along `⊑`                                           | proved (sprint-1) |
 | Step 0 — `Transition` / `Step` / `Trace` / `WellFormedTrace`         | concretized (TODO Step 0) |
 | Step 0 — `releases` / `deposits` / `actualReleased` / `depositedSum` | concretized (TODO Step 0) |
+| Step 1 — `LegitExit` inductive (one `exit` constructor)              | concretized (TODO Step 1) |
+| Step 1 — `EnclaveExitValid.monotone`                                 | proved (TODO Step 1) |
+| Step 1 — `LegitExit.monotone` along `⊑`                              | proved (TODO Step 1) |
 | §8 bridge solvency                                                   | sorry — depends on L5 + L6 + L7 + trace induction |
 
 ## Stop points
@@ -267,6 +270,15 @@ opaque exit_final_digest : MRoot → Hash → Hash → Hash
 /-- `ForcedExitDigest = sha256(0x03 ‖ archiveRoot ‖ amount ‖ recipient ‖ ν₀..ν_n)`.
     Source: `digest.ts:59-65`. -/
 opaque forced_exit_digest : MRoot → Nat → EthAddr → List Nullifier → Hash
+
+/-- The canonical L2→L1 exit-message hash. Defined by the L1 portal
+    as `sha256(abi("withdraw(address,uint256)", recipient, amount))`
+    (see `getWithdrawContentHash` / `computeL2ToL1MessageHash` in
+    FORMAL_SPEC §11). The Schnorr cosig binds `signedCommitment =
+    exit.message_hash`; the recipient/amount preimage binding goes
+    through this hash plus sha256 collision-resistance (A2).
+    Body opaque. -/
+opaque canonical_exit_hash : EthAddr → Nat → Hash
 
 /-- A spendable note. The `signature` field is part of the struct
     (delivered with the note) but NOT an input to `compute_note_hash`
@@ -866,10 +878,54 @@ inductive Legit : GlobalState → AssertedNote → Prop where
 
 /-- An exit message is **legit at state s** iff it is the exit arm of a
     successful `e_sign_exit` whose input notes are all `Legit s'` for
-    some ancestor state `s' ⊑ s`, with conservation and a valid
-    `EnclaveExitValid`. Body opaque for now; full inductive structure
-    mirrors `Legit.spend` and threads through `EnclaveExitValid`. -/
-opaque LegitExit : GlobalState → ExitMsg → Prop
+    some ancestor state `s' ⊑ s`, with conservation, co-output `Legit`
+    witnesses, all input/deposit nullifiers in `s.l2.nullifiers`, and
+    a valid `EnclaveExitValid` whose canonical exit-message hash binds
+    `(e.recipient, e.amount)`.
+
+    Mirrors `Legit.spend`'s shape — the spec form (FORMAL_SPEC §7) has
+    no claim arm: every exit must consume ≥ 1 input note. The ancestor
+    state `s' ⊑ s` lets `LegitExit.monotone` carry through cleanly,
+    same as `Legit.monotone`. -/
+inductive LegitExit : GlobalState → ExitMsg → Prop where
+  /-- (exit) sole constructor. Premises in TODO Step 1 order:
+
+        ① `op.spend.input_notes ≠ []` — at least one input note;
+        ② every input is `Legit s'` (witnessed at the ancestor state);
+        ③ every co-output note `c ∈ op.created` is `Legit s` (post-state
+           legitimacy of the change notes);
+        ④ every input's nullifier is in `s.l2.nullifiers` (the input
+           was spent on L2);
+        ⑤ every deposit's L1L2Msg is in `s.l2.l1_to_l2_msgs`, and its
+           computed nullifier is in `s.l2.nullifiers` (deposit consumed);
+        ⑥ value conservation `Σ inputs + Σ deposits = e.amount + Σ created`;
+        ⑦ `EnclaveExitValid s op e σ` — the §6 attestation predicate;
+        ⑧ `e.recipient` and `e.amount` match the canonical preimage
+           bound by σ via `e.message_hash = canonical_exit_hash
+           e.recipient e.amount` (sha256-collision-freeness on the
+           message preimage gives uniqueness). -/
+  | exit (s s' : GlobalState) (h_anc : s' ⊑ s)
+         (e : ExitMsg) (op : OperationContext) (σ : GrumpkinSig)
+         (h_in_exits : e ∈ op.exits)
+         (h_inputs_nonempty : op.spend.input_notes ≠ [])
+         (h_inputs_legit : ∀ n' ∈ op.spend.input_notes, Legit s' n')
+         (h_created_legit : ∀ c ∈ op.created, Legit s c)
+         (h_inputs_nulled :
+             ∀ n' ∈ op.spend.input_notes,
+               s.l2.nullifiers (nullifier_of_note n') = true)
+         (h_deposits_l1 :
+             ∀ d ∈ op.deposits, s.l2.l1_to_l2_msgs d.l1_msg = true)
+         (h_deposits_nulled :
+             ∀ d ∈ op.deposits,
+               s.l2.nullifiers
+                 (nullifier_for_l1_msg d.l1_msg s.portal.l2_bridge) = true)
+         (h_conservation :
+             op.spend.input_notes.foldl (fun acc n => acc + n.amount) 0 +
+               op.deposits.foldl (fun acc d => acc + d.amount) 0 =
+               e.amount + op.created.foldl (fun acc c => acc + c.amount) 0)
+         (h_enclave_valid : EnclaveExitValid s op e σ)
+         (h_canonical : e.message_hash = canonical_exit_hash e.recipient e.amount)
+         : LegitExit s e
 
 ------------------------------------------------------------------------------
 -- ## §5 Honest transitions (L1-side, modeled at the level relevant to
@@ -1527,6 +1583,30 @@ theorem EnclaveSpendValid.monotone
   · intro n' hn'
     exact enclave_pk_registered_monotone s' s _ _ h_anc (h_pk_reg n' hn')
 
+/-- Helper: `EnclaveExitValid` is monotone along `⊑`. Mirrors
+    `EnclaveSpendValid.monotone`'s shape, with one new ingredient:
+    `tee_sign_exit_ok` reads `s.portal.l2_bridge` (the L1 bridge's
+    paired AssertedToken contract address). `⊑` guarantees
+    `s'.portal.l2_bridge = s.portal.l2_bridge` (one-shot init field;
+    `StateAncestor`'s last clause), so the Schnorr-cosig predicate
+    transfers by direct rewrite. -/
+theorem EnclaveExitValid.monotone
+    (s' s : GlobalState) (op : OperationContext)
+    (e : ExitMsg) (σ : GrumpkinSig)
+    (h_anc : s' ⊑ s) (h : EnclaveExitValid s' op e σ) :
+    EnclaveExitValid s op e σ := by
+  obtain ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩ := h_anc
+  obtain ⟨h_spend, h_cons, h_sig, h_pk_reg⟩ := h
+  refine ⟨?_, h_cons, ?_, ?_⟩
+  · exact EnclaveSpendValid.monotone s' s op.spend
+            ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩
+            h_spend
+  · -- `tee_sign_exit_ok` reads `s.portal.l2_bridge`; `⊑` pins it.
+    rw [← h_bridge]; exact h_sig
+  · exact enclave_pk_registered_monotone s' s _ _
+            ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩
+            h_pk_reg
+
 /-- §7 monotonicity of `Legit` along `⊑`.
 
     Lifts `Legit s' n` to `Legit s n` when `s' ⊑ s`. Required for L1b's
@@ -1620,6 +1700,78 @@ theorem Legit.monotone :
     exact Legit.spend s s_inner h_inner_to_s n inputs deposits h_ne
             h_inputs_legit h_inputs_nulled' h_deposits_l1' h_deposits_nulled'
             h_sig'
+
+/-- §7 monotonicity of `LegitExit` along `⊑`.
+
+    Lifts `LegitExit s' e` to `LegitExit s e` when `s' ⊑ s`. Required
+    for L5 (cosig ⇒ `LegitExit`): a `T_l1withdraw` step at `s` has a
+    legitimacy witness rooted at some operation-level state
+    `s_op ⊑ s`, but the constructed `LegitExit` will be reported at
+    `s` (the post-step state) for the §8 trace induction.
+
+    Proof: same shape as `Legit.monotone` — case analysis on the
+    single `exit` constructor. The deep ancestor `s_inner ⊑ s'` chains
+    to `s_inner ⊑ s` by transitivity; we keep `s_inner` as the
+    ancestor in the re-emitted `LegitExit.exit`. Lift componentwise:
+
+      * input legitimacy (`h_inputs_legit : ∀ n' ∈ ..., Legit s_inner n'`)
+        is preserved unchanged at `s_inner`;
+      * co-output legitimacy (`h_created_legit : ∀ c, Legit s' c`) lifts
+        to `Legit s c` via `Legit.monotone`;
+      * input/deposit nullifier-emission lifts via `⊑`'s `nullifiers`
+        clause;
+      * deposit-l1 lifts via `⊑`'s `l1_to_l2_msgs` clause; the
+        `nullifier_for_l1_msg` factor lifts via `⊑`'s `l2_bridge`
+        invariance plus the `nullifiers` clause;
+      * `EnclaveExitValid` lifts via `EnclaveExitValid.monotone`;
+      * `h_canonical` and `h_conservation` are state-independent. -/
+theorem LegitExit.monotone :
+    ∀ (s' s : GlobalState) (e : ExitMsg),
+      s' ⊑ s → LegitExit s' e → LegitExit s e := by
+  intro s' s e h_anc h_legit_exit
+  -- Decompose `h_anc` once for repeated use; reconstruct on each call
+  -- site that needs the full `⊑` (mirrors `Legit.monotone`'s style).
+  obtain ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩ := h_anc
+  cases h_legit_exit with
+  | exit s_inner h_anc_inner _ op_ctx σ h_in_exits h_ne
+         h_inputs_legit h_created_legit h_inputs_nulled
+         h_deposits_l1 h_deposits_nulled h_cons h_enclave_valid h_canonical =>
+    -- Chain ancestry: `s_inner ⊑ s' ⊑ s ⇒ s_inner ⊑ s`.
+    have h_inner_to_s : s_inner ⊑ s :=
+      StateAncestor.trans s_inner s' s h_anc_inner
+        ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩
+    -- Co-output legitimacy: lift each `Legit s' c` to `Legit s c`.
+    have h_created_legit' : ∀ c ∈ op_ctx.created, Legit s c := by
+      intro c hc
+      exact Legit.monotone s' s c
+              ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩
+              (h_created_legit c hc)
+    -- Input nullifier-emission: lift via `⊑`'s `nullifiers` clause.
+    have h_inputs_nulled' : ∀ n' ∈ op_ctx.spend.input_notes,
+                              s.l2.nullifiers (nullifier_of_note n') = true := by
+      intro n' hn'; exact h_nulls _ (h_inputs_nulled n' hn')
+    -- Deposit-l1: lift via `⊑`'s `l1_to_l2_msgs` clause.
+    have h_deposits_l1' : ∀ d ∈ op_ctx.deposits,
+                            s.l2.l1_to_l2_msgs d.l1_msg = true := by
+      intro d hd; exact h_msgs _ (h_deposits_l1 d hd)
+    -- Deposit-nullifier: nullifier-set lift + `l2_bridge` invariance.
+    have h_deposits_nulled' : ∀ d ∈ op_ctx.deposits,
+                                s.l2.nullifiers
+                                  (nullifier_for_l1_msg d.l1_msg s.portal.l2_bridge)
+                                  = true := by
+      intro d hd
+      rw [← h_bridge]
+      exact h_nulls _ (h_deposits_nulled d hd)
+    -- `EnclaveExitValid`: lift via the dedicated monotonicity helper.
+    have h_enclave_valid' : EnclaveExitValid s op_ctx e σ :=
+      EnclaveExitValid.monotone s' s op_ctx e σ
+        ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩
+        h_enclave_valid
+    -- Re-emit `LegitExit.exit` at `s` with the lifted witnesses.
+    exact LegitExit.exit s s_inner h_inner_to_s e op_ctx σ h_in_exits h_ne
+            h_inputs_legit h_created_legit' h_inputs_nulled'
+            h_deposits_l1' h_deposits_nulled' h_cons h_enclave_valid'
+            h_canonical
 
 /-- L1a (claim base case).
 

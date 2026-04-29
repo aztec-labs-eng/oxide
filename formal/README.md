@@ -45,7 +45,10 @@ lake build
 | **L1b** `L1b_spend_legit` | ✅ proved | `spec_e_sign_note` ⇒ `EnclaveSpendValid` ⇒ `Legit.spend` with `deposits = []`. The deposit-side conjuncts vacuously over the empty list. |
 | **Step 0** `Transition` / `Step` / `Trace` / `WellFormedTrace` | 📐 concretized | `Transition` is an inductive over the §5 step labels; `Step` is the honest-transition relation; `Trace` is `{ initial, steps }`; `WellFormedTrace` is inductive (nil + snoc). Replaces the v0.1 opaque shims. |
 | **Step 0** `releases` / `deposits` / `actualReleased` / `depositedSum` | 📐 concretized | Per-trace lists via `List.filterMap`; per-trace sums via `foldl`. `bridge_solvency` is now stated against the concrete trace model. |
-| **§8** `bridge_solvency` | ⚠️ `sorry` | Reduces to L5 + L6 + L7 + trace-induction bookkeeping (L1a + L1b + `Legit.monotone` + Step 0 trace model are now in hand; Step 1–6 of `TODO.md` are the remaining work). |
+| **Step 1** `LegitExit` inductive | 📐 concretized | Single `exit` constructor mirroring `Legit.spend`: ≥ 1 input note (each `Legit s'`), co-output `Legit s` witnesses, conservation, all input/deposit nullifiers in `s.l2.nullifiers`, `EnclaveExitValid s op e σ`, plus `e.message_hash = canonical_exit_hash e.recipient e.amount`. Replaces the v0.1 opaque shim. |
+| **Step 1** `EnclaveExitValid.monotone` | ✅ proved | Lifts the four conjuncts: `EnclaveSpendValid.monotone` for spends, conservation is state-independent, `tee_sign_exit_ok` rewrites by `l2_bridge` invariance, `enclave_pk_registered_monotone` for the registry atom. |
+| **Step 1** `LegitExit.monotone` | ✅ proved | Case analysis on the single `exit` constructor. Chains `s_inner ⊑ s' ⊑ s` by transitivity, reuses `Legit.monotone` for co-output legitimacy, and lifts `EnclaveExitValid` via `EnclaveExitValid.monotone`. |
+| **§8** `bridge_solvency` | ⚠️ `sorry` | Reduces to L5 + L6 + L7 + trace-induction bookkeeping (L1a + L1b + `Legit.monotone` + `LegitExit.monotone` + Step 0 trace model are now in hand; Step 2–6 of `TODO.md` are the remaining work). |
 
 `#print axioms` confirms the trust footprint. The discharged
 double-spend lemmas depend only on Lean core (`propext`, `Quot.sound`).
@@ -60,17 +63,15 @@ each depend only on Lean core (`propext`, `Classical.choice`,
 
 ### Spec-internal (load-bearing for the proof)
 
-Sprint 1 (`Legit.monotone` + `L1a_claim_legit` + `L1b_spend_legit`)
-and TODO Step 0 (`Transition` / `Step` / `Trace` / `WellFormedTrace` /
-`releases` / `deposits` / `actualReleased` / `depositedSum`) are
-**closed**. Remaining stops, in order, yield a complete proof of
-`bridge_solvency`. See `TODO.md` for the granular work plan.
+Sprint 1 (`Legit.monotone` + `L1a_claim_legit` + `L1b_spend_legit`),
+TODO Step 0 (`Transition` / `Step` / `Trace` / `WellFormedTrace` /
+`releases` / `deposits` / `actualReleased` / `depositedSum`), and
+TODO Step 1 (`LegitExit` inductive + `LegitExit.monotone` +
+`EnclaveExitValid.monotone`) are **closed**. Remaining stops, in
+order, yield a complete proof of `bridge_solvency`. See `TODO.md`
+for the granular work plan.
 
-1. **`LegitExit` inductive + monotonicity** (`TODO.md` Step 1).
-   Mirror `Legit.spend`'s shape on the exit side, give it a
-   `.monotone` lemma along `⊑`.
-
-2. **Atom expansion** (`TODO.md` Step 2). Fill in the bodies of
+1. **Atom expansion** (`TODO.md` Step 2). Fill in the bodies of
    `addr_preimage_ok`, `nsk_ok`, `ancestor_effects_proof_ok`,
    `siloed_unique_match`, `tee_sign_exit_ok`, `tee_sign_exit_chained_ok`,
    `archive_contains_block`, `public_data_root_of`, etc., per
@@ -78,21 +79,21 @@ and TODO Step 0 (`Transition` / `Step` / `Trace` / `WellFormedTrace` /
    Poseidon2-serialization / Schnorr-verify body. Discharging each
    removes its companion monotonicity axiom.
 
-3. **L5 (cosig ⇒ `LegitExit`)** (`TODO.md` Step 3). `T_l1withdraw`
+2. **L5 (cosig ⇒ `LegitExit`)** (`TODO.md` Step 3). `T_l1withdraw`
    success ⇒ `EnclaveFinalValid` ⇒ Step-1 EXIT-domain Schnorr (uses
    `grumpkin_schnorr_unforgeable` + `enclave_pk_registered_monotone`)
-   ⇒ inputs `Legit` (via L1b) ⇒ `LegitExit`.
+   ⇒ inputs `Legit` (via L1b) ⇒ `LegitExit` (via the new inductive).
 
-4. **L6 cross-path partition** (`TODO.md` Step 4). Axiomatize the
+3. **L6 cross-path partition** (`TODO.md` Step 4). Axiomatize the
    `FORCED_EXIT_VERIFIER.verify` public-input contract; discharge
    `recover_msg_legitimacy` and `recover_notes_legitimacy`; combine
    with `L6_cross_path_disjoint` (already proved).
 
-5. **L7 per-user containment** (`TODO.md` Step 5). Bookkeeping over
+4. **L7 per-user containment** (`TODO.md` Step 5). Bookkeeping over
    replay-set monotonicity + chain-distinctness from the per-path
    identifiers.
 
-6. **§8 trace induction** (`TODO.md` Step 6). Compose into
+5. **§8 trace induction** (`TODO.md` Step 6). Compose into
    `bridge_solvency` by induction on `WellFormedTrace`.
 
 ### Implementation-side (informational only — not load-bearing for the spec)
@@ -180,18 +181,18 @@ The proof relies on:
 
 See `TODO.md` for the per-step plan.
 
-1. **Define `LegitExit` inductively** (TODO Step 1). Mirror
-   `Legit.spend`'s shape; prove `.monotone`.
-2. **Expand the §6 atoms** (TODO Step 2 — `addr_preimage_ok`,
-   `nsk_ok`, `ancestor_effects_proof_ok`, `tee_sign_exit_ok`, etc.) to
-   their Merkle / Poseidon2 / Schnorr bodies. As bodies land, several
-   of the currently-axiomatic monotonicity claims become provable.
-3. **Prove L5 (cosig ⇒ `LegitExit`)** (TODO Step 3) as bookkeeping
+1. **Expand the §6 atoms** (TODO Step 2 — `addr_preimage_ok`,
+   `nsk_ok`, `ancestor_effects_proof_ok`, `tee_sign_exit_ok`,
+   `tee_sign_exit_chained_ok`, `archive_contains_block`,
+   `public_data_root_of`, etc.) to their Merkle / Poseidon2 /
+   Schnorr bodies. As bodies land, several of the currently-axiomatic
+   monotonicity claims become provable.
+2. **Prove L5 (cosig ⇒ `LegitExit`)** (TODO Step 3) as bookkeeping
    over the now-usable `Legit` / `LegitExit` structure.
-4. **Discharge L6 cross-path partition** (TODO Step 4) by modelling
+3. **Discharge L6 cross-path partition** (TODO Step 4) by modelling
    the `withdrawFrozenNotes` Noir-proof contract via
    `forced_exit_verifier_sound`.
-5. **L7 per-user containment** (TODO Step 5).
-6. **`bridge_solvency` falls out** by induction on `WellFormedTrace`
-   (TODO Step 6) via the new `Trace` / `releases` / `deposits` /
+4. **L7 per-user containment** (TODO Step 5).
+5. **`bridge_solvency` falls out** by induction on `WellFormedTrace`
+   (TODO Step 6) via the `Trace` / `releases` / `deposits` /
    `actualReleased` / `depositedSum` structure.
