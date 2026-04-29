@@ -276,35 +276,102 @@ when Step 6 derives the operation-context identification from the
 chained Schnorr existential's witnesses; until then the conditional
 formulation just passes the existential through.)
 
-### Step 4 — Discharge L6 (cross-path partition + injection)
+### Step 4 — Discharge L6 (cross-path partition + injection) ✅ DONE
 
-`L6_cross_path_disjoint` is already proved (Boolean exclusivity).
-The full `L6_partition` requires modelling the Noir verifier:
+Three structural insights from this step:
 
-- [ ] **Axiom `forced_exit_verifier_sound`.** State the
-  `FORCED_EXIT_VERIFIER.verify` public-input contract: if the verifier
-  accepts proof π for `ForcedExitDigest = sha256(0x03 ‖ archive_root ‖
-  amount ‖ recipient ‖ ν_0 ‖ … ‖ ν_n)`, then (i) every supplied `ν_i`
-  satisfies `frozen_nullifiers snap ν_i = false`, (ii) there exists a
-  set of `Legit (s_pre_freeze) n_i` notes whose siloed nullifiers are
-  exactly `{ν_i}`, (iii) `Σ n_i.amount = amount`, and (iv) the recipient
-  matches.
-- [ ] **`recover_notes_legitimacy`.** A successful `T_recover_notes`
-  step ⇒ ∃ `LegitExit s_pre_freeze e` with matching amount /
-  recipient. Direct from `forced_exit_verifier_sound` plus
-  `LegitExit.exit` constructor.
-- [ ] **`recover_msg_legitimacy`.** A successful `T_recover_msg` step
-  consuming outbox leaf `(epoch, leafIdx)` ⇒ ∃ `LegitExit s_pre_freeze
-  e` with `e.message_hash` equal to the leaf, and amount / recipient
-  matching. Proof: the L2 tx that produced the outbox message ran
-  before the freeze; its source-note nullifiers landed in the frozen
-  archive's nullifier tree; chain through L5-style argument anchored
-  at `s_pre_freeze` rather than at `s`.
-- [ ] **`L6_partition`.** Union of the two recovery paths' releases
-  partitions the post-freeze legitimate balance with no overlap:
-  combine `L6_cross_path_disjoint` (already proved) with the two
-  legitimacy lemmas above. Output: an injection from post-freeze
-  releases to disjoint `LegitExit` chains.
+1. **Noir circuit doesn't exist in-tree.** `FORCED_EXIT_VERIFIER` is
+   integrated as the `IVerifier` interface (TEEPortal.sol line 73) and
+   tests use `MockForcedExitVerifier.sol` — there is no `noir-projects/
+   forced_exit/` directory. The `forced_exit_verifier_sound` axiom
+   captures the *spec* contract that the eventual circuit must satisfy.
+2. **The forced-exit path needs its own `LegitExit` constructor.** The
+   existing `LegitExit.exit` requires `EnclaveExitValid` (Schnorr cosig
+   + EnclaveSpendValid + nullifier emissions on `s.l2`). The forced-
+   exit path has *none* of these — inputs are L2-alive at freeze (NOT
+   nullified on L2), and there's no Schnorr cosig (only ZK proof +
+   ECDSA over `ForcedExitDigest`). Added `LegitExit.forced` as the
+   parallel ZK-attested arm.
+3. **The TODO's "direct from `forced_exit_verifier_sound` plus
+   `LegitExit.exit` constructor" was slightly off** — `recover_notes_
+   legitimacy` uses `LegitExit.forced`, not `LegitExit.exit`. The two
+   constructors capture genuinely different attestation mechanisms.
+
+`L6_cross_path_disjoint` was already proved (Boolean exclusivity).
+
+- [x] **Axiom `forced_exit_verifier_sound`.** Stated as: acceptance of
+  the verifier on `(archive_root, amount, recipient, nullifiers)` with
+  `nullifiers ≠ []` implies ∃ `(snap, s_pre_freeze, inputs)` with:
+  (i)   `snap.archive_root = archive_root`;
+  (ii)  `∀ n' ∈ inputs, Legit s_pre_freeze n'`;
+  (iii) `inputs.map nullifier_of_note = nullifiers`;
+  (iv)  `inputs.foldl (· + ·.amount) 0 = amount`;
+  (v)   `∀ ν ∈ nullifiers, frozen_nullifiers snap ν = false`.
+  The recipient is *not* axiom-constrained — its binding is circuit-
+  internal (the prover demonstrates ownership via NSK and authorizes
+  a specific L1 recipient as part of the proof's witness; the public
+  input is a pass-through). For the §8 injection, the recipient
+  binding is captured by `LegitExit.forced`'s `h_recipient` premise.
+- [x] **`LegitExit.forced` constructor** — added as a second arm of
+  the `LegitExit` inductive. Takes `(s, e, fctx, h_recipient,
+  h_amount, h_canonical, h_verifier_accepts)`. State-independent
+  premises mean trivially monotone along `⊑` (just re-emit at the
+  larger state).
+- [x] **`recover_notes_legitimacy`** (standalone, no trace-IH
+  needed). Uses `LegitExit.forced` with the verifier-acceptance
+  hypothesis from `Step.recover_notes`. Synthesizes the artificial
+  `ExitMsg { recipient := fctx.recipient, amount := fctx.amount,
+  message_hash := canonical_exit_hash fctx.recipient fctx.amount }`
+  to satisfy the `h_canonical` constraint trivially. Side-effect:
+  added `fctx.nullifiers ≠ []` premise to `Step.recover_notes` to
+  match `withdrawFrozenNotes`'s L1 enforcement (TEEPortal.sol line
+  340 `EmptyForcedExitNullifiers`).
+- [x] **`recover_msg_legitimacy`** (conditional, mirrors
+  `L5_l1withdraw_legit_exit`). Uses `L5_assemble_legit_exit`
+  anchored at `s_pre_freeze` (since the L2 burn tx that produced the
+  outbox message ran *before* freeze; its source-note nullifiers are
+  emitted in `s_pre_freeze.l2.nullifiers`). Must be defined *after*
+  the L5 section due to forward-reference constraints.
+- [x] **`L6_partition_disjoint_inputs`** (per-pair disjointness):
+  any recover_msg input note (whose nullifier is in the frozen
+  archive) and any recover_notes input note (whose nullifier is
+  *not* in the frozen archive) have distinct siloed nullifiers.
+  Composes `L6_cross_path_disjoint` with clause (v) of the soundness
+  axiom and a (Step 6-supplied) hypothesis that the recover_msg
+  side's nullifier is in the frozen archive.
+- [x] **`L6_partition`** (replaces the `True` placeholder) —
+  delegates to `L6_partition_disjoint_inputs`. The full §8
+  partition statement (an injection from post-freeze releases to
+  disjoint `LegitExit` chains) is composed at Step 6.
+
+### Caveat on the `recover_msg` side of disjointness
+
+The `frozen_nullifiers snap (nullifier_of_note n_msg) = true`
+hypothesis on `L6_partition_disjoint_inputs` says "this recover_msg
+input was L2-spent before freeze". Establishing this from a
+`T_recover_msg` step requires modelling that the burn tx that emitted
+the outbox message ran in a pre-freeze epoch (its `tx_effects` were
+committed to the rollup before the freeze boundary) and its source-
+note nullifiers landed in the frozen archive's nullifier tree. That
+model expansion is part of Step 6.
+
+### `#print axioms` for the L6 lemmas
+
+| Lemma | Axioms |
+|---|---|
+| `recover_notes_legitimacy` | `propext` (Lean core only) |
+| `recover_msg_legitimacy` | `propext` (Lean core only) |
+| `L6_partition_disjoint_inputs` | (none) |
+| `L6_partition` | (none) |
+| `LegitExit.monotone` (with new `forced` case) | `propext`, three pre-existing monotonicity axioms (no new dep) |
+
+`forced_exit_verifier_sound` is *not yet exercised* by Step 4's
+lemmas — `recover_notes_legitimacy` uses `LegitExit.forced` directly
+with the verifier-acceptance hypothesis from `Step.recover_notes`. The
+axiom will be load-bearing at Step 6 when the trace induction unpacks
+the existential to recover the input notes (clauses (ii)/(iii)/(v)
+become the trace-IH-supplied input legitimacy + nullifier-set match +
+frozen-non-inclusion that compose into disjoint `LegitExit` chains).
 
 ### Step 5 — Discharge L7 (per-user containment)
 

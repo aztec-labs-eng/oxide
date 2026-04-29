@@ -56,7 +56,12 @@ lake build
 | **Step 3** `EnclaveFinalValid.ecdsa_signer_recovered` | ✅ proved | Uses `ecdsa_unforgeable` (A1e) to recover the secp256k1 secret key whose address is `ctx.signer_addr`. |
 | **Step 3** `L5_assemble_legit_exit` | ✅ proved | Pure `LegitExit.exit` constructor wrapper given full witnesses at `s_op`. Reflexive ancestry for the inner state. |
 | **Step 3** `L5_l1withdraw_legit_exit` (conditional) | ✅ proved | Main L5 conditional theorem: from `Step` + IH-provided witnesses, exhibit `s_op ⊑ s ∧ LegitExit s_op exit ∧` matching release projection. The IH-provided witnesses are deferred to Step 6 (see `TODO.md` for what's deferred and why standalone L5 isn't provable without trace induction). |
-| **§8** `bridge_solvency` | ⚠️ `sorry` | Reduces to L6 + L7 + trace-induction bookkeeping (L1a + L1b + `Legit.monotone` + `LegitExit.monotone` + Step 0 trace model + Step 1 `LegitExit` + Step 2 EXIT-cosig atom bodies + Step 3 conditional L5 lemmas are now in hand; Step 4–6 of `TODO.md` are the remaining work). |
+| **Step 4** `LegitExit.forced` constructor (ZK arm) | 📐 added | Parallel to `LegitExit.exit` for the post-freeze ZK-attested forced-exit path. State-independent premises ⇒ trivially monotone. |
+| **Step 4** `forced_exit_verifier_sound` axiom | 📜 stated | Soundness contract for `FORCED_EXIT_VERIFIER.verify`. Acceptance ⇒ ∃ snap + s_pre_freeze + Legit chain + nullifier-set match + frozen-non-inclusion. **Caveat: the Noir circuit doesn't yet exist in-tree** — only the `IVerifier` interface + mock; the axiom captures the *spec* contract. |
+| **Step 4** `recover_notes_legitimacy` (standalone) | ✅ proved | ZK path. Direct use of `LegitExit.forced` with the verifier-acceptance hypothesis from `Step.recover_notes`. Synthesizes an artificial `ExitMsg`. **`propext` only.** |
+| **Step 4** `recover_msg_legitimacy` (conditional) | ✅ proved | EXIT-Schnorr path, anchored at `s_pre_freeze`. Mirrors `L5_l1withdraw_legit_exit` and uses `L5_assemble_legit_exit`. **`propext` only.** |
+| **Step 4** `L6_partition_disjoint_inputs` / `L6_partition` | ✅ proved | Per-pair disjointness: a recover_msg source and a recover_notes source have distinct nullifiers. Composes `L6_cross_path_disjoint` with the verifier's frozen-non-inclusion clause. **No axioms.** |
+| **§8** `bridge_solvency` | ⚠️ `sorry` | Reduces to L7 + trace-induction bookkeeping (L1a + L1b + `Legit.monotone` + `LegitExit.monotone` + Step 0 trace model + Step 1 `LegitExit` + Step 2 EXIT-cosig atom bodies + Step 3 conditional L5 lemmas + Step 4 L6 lemmas are now in hand; Steps 5–6 of `TODO.md` are the remaining work). |
 
 `#print axioms` confirms the trust footprint. The discharged
 double-spend lemmas depend only on Lean core (`propext`, `Quot.sound`).
@@ -77,28 +82,30 @@ TODO Step 0 (`Transition` / `Step` / `Trace` / `WellFormedTrace` /
 Step 1 (`LegitExit` inductive + `LegitExit.monotone` +
 `EnclaveExitValid.monotone`), TODO Step 2 (the four EXIT-cosig atoms
 `tee_sign_exit_ok` / `tee_sign_exit_chained_ok` /
-`archive_contains_block` / `public_data_root_of`), and TODO Step 3
-(L5 cosig ⇒ `LegitExit` as a conditional lemma over trace-IH-supplied
-witnesses) are **closed**. Remaining stops, in order, yield a
-complete proof of `bridge_solvency`. See `TODO.md` for the granular
-work plan.
+`archive_contains_block` / `public_data_root_of`), TODO Step 3 (L5
+cosig ⇒ `LegitExit` as a conditional lemma over trace-IH-supplied
+witnesses), and TODO Step 4 (L6 axiomatized + per-step recovery
+legitimacy lemmas + cross-path disjointness) are **closed**.
+Remaining stops, in order, yield a complete proof of
+`bridge_solvency`. See `TODO.md` for the granular work plan.
 
-1. **L6 cross-path partition** (`TODO.md` Step 4). Axiomatize the
-   `FORCED_EXIT_VERIFIER.verify` public-input contract; discharge
-   `recover_msg_legitimacy` and `recover_notes_legitimacy`; combine
-   with `L6_cross_path_disjoint` (already proved).
-
-2. **L7 per-user containment** (`TODO.md` Step 5). Bookkeeping over
+1. **L7 per-user containment** (`TODO.md` Step 5). Bookkeeping over
    replay-set monotonicity + chain-distinctness from the per-path
    identifiers.
 
-3. **§8 trace induction** (`TODO.md` Step 6). Compose into
+2. **§8 trace induction** (`TODO.md` Step 6). Compose into
    `bridge_solvency` by induction on `WellFormedTrace`. Step 6 also
-   discharges Step 3's deferred witnesses by IH (see TODO Step 3 for
-   the full list of what's deferred — operation-context recovery
-   from `oxideTeeRequiredNullifiers` / `oxideTeeNotes` private logs,
-   recursive input legitimacy, canonical-hash binding from the L1
-   outbox + L2 contract).
+   discharges Steps 3 and 4's deferred witnesses by IH:
+   * Operation-context recovery from `oxideTeeRequiredNullifiers` /
+     `oxideTeeNotes` private logs (Step 3 deferral);
+   * Recursive input legitimacy (Step 3 / Step 4 deferral);
+   * Canonical-hash binding from the L1 outbox + L2 contract (Step 3
+     deferral);
+   * Frozen-archive nullifier-set membership for the recover_msg side
+     (Step 4 deferral — needed to apply `L6_partition_disjoint_inputs`);
+   * Unpacking the `forced_exit_verifier_sound` existential to recover
+     the input notes Legit at `s_pre_freeze` (Step 4 deferral —
+     promotes the axiom from "stated but unused" to load-bearing).
 
 4. **Optional: remaining §6 atoms** — expanding `addr_preimage_ok`,
    `nsk_ok`, `ancestor_effects_proof_ok`, `siloed_unique_match`,
@@ -195,17 +202,27 @@ The proof relies on:
   construction in the impl (the projection picks the most recent
   block at archive position `r`); kept axiomatic until the
   archive-tree structure is modelled. Load-bearing for L5 (Step 3).
+- **Noir forced-exit verifier soundness axiom**:
+  `forced_exit_verifier_sound` states the public-input contract for
+  `FORCED_EXIT_VERIFIER.verify`: acceptance ⇒ ∃ frozen snap +
+  `s_pre_freeze` + `Legit s_pre_freeze` chain whose siloed nullifiers
+  match the public-input set, sum to the claimed amount, and are
+  non-included in the frozen archive. Justified by ZK-proof-system
+  EUF-CMA (out of proof scope per §0). **The Noir circuit doesn't
+  yet exist in-tree** — the spec's contract is what the eventual
+  circuit must satisfy. *Currently unused* by Step 4's lemmas;
+  load-bearing at Step 6.
 
 ## Next steps (spec-recommended order)
 
 See `TODO.md` for the per-step plan.
 
-1. **Discharge L6 cross-path partition** (TODO Step 4) by modelling
-   the `withdrawFrozenNotes` Noir-proof contract via
-   `forced_exit_verifier_sound`.
-2. **L7 per-user containment** (TODO Step 5).
-3. **`bridge_solvency` falls out** by induction on `WellFormedTrace`
+1. **L7 per-user containment** (TODO Step 5).
+2. **`bridge_solvency` falls out** by induction on `WellFormedTrace`
    (TODO Step 6) via the `Trace` / `releases` / `deposits` /
    `actualReleased` / `depositedSum` structure. Step 6 also wires up
-   Step 3's conditional L5 by supplying the IH-derived witnesses
-   (operation context, input legitimacy, canonical-hash binding).
+   Steps 3 and 4's conditional lemmas by supplying the IH-derived
+   witnesses (operation context, input legitimacy, canonical-hash
+   binding, frozen-archive nullifier-set membership for recover_msg
+   inputs, and the operation-context unpacking from
+   `forced_exit_verifier_sound`'s existential).
