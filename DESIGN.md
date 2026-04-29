@@ -391,11 +391,3 @@ While the main need is for forced rollup migration is at the deployment of a new
 This could for example be if vulnerabilities of the mint or transfer code are found.
 
 Note also that it is not possible to unfreeze. When a freeze have been enacted, people are forced to migrate. 
-
-## Links
-
-POC branch: https://github.com/AztecProtocol/aztec-packages/tree/lh/oxide-deposit-withdraw 
-
-[What can an attacker that controls the private kernels do?](https://www.notion.so/What-can-an-attacker-that-controls-the-private-kernels-do-33da1f6b0e3580a49e5bd4fab16e836d?pvs=21) 
-
-[Oxide: Simple Training Wheels Token Portal for Aztec](https://www.notion.so/Oxide-Simple-Training-Wheels-Token-Portal-for-Aztec-32fa1f6b0e3580bab152f4fa17497bf9?pvs=21) (previous version)
