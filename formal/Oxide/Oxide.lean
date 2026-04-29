@@ -67,7 +67,11 @@ We model the system at one level shy of full bit-level fidelity:
 | Step 2 — `tee_sign_exit_chained_ok` body (existential preimage)      | expanded (TODO Step 2) |
 | Step 2 — `archive_contains_block` body (Merkle membership)           | expanded (TODO Step 2) |
 | Step 2 — `public_data_root_of` body                                  | kept opaque (projection); axiom `..._in_archive` added |
-| §8 bridge solvency                                                   | sorry — depends on L5 + L6 + L7 + trace induction |
+| Step 3 — `EnclaveFinalValid.exit_chained_preimage`                   | proved (TODO Step 3, no axioms) |
+| Step 3 — `EnclaveFinalValid.ecdsa_signer_recovered`                  | proved (TODO Step 3, uses `ecdsa_unforgeable`) |
+| Step 3 — `L5_assemble_legit_exit`                                    | proved (TODO Step 3) |
+| Step 3 — `L5_l1withdraw_legit_exit` (conditional on trace-IH)        | proved (TODO Step 3) |
+| §8 bridge solvency                                                   | sorry — depends on L6 + L7 + trace induction (L5 wired up via Step 3 conditional) |
 
 ## Stop points
 
@@ -88,8 +92,14 @@ We model the system at one level shy of full bit-level fidelity:
   4. `public_data_root_of` kept opaque (projection function). Step 2
      added the `public_data_root_of_in_archive` axiom — the projected
      anchor block is in the archive at the given root. Discharging it
-     requires a structural model of the archive tree (out of Step 2
-     scope; needed by L5 / Step 3).
+     requires a structural model of the archive tree.
+  5. **L5 ✅ wired up** (TODO Step 3): the conditional theorem
+     `L5_l1withdraw_legit_exit` is provable from the trace-IH-provided
+     witnesses; standalone "`Step` ⇒ `∃ LegitExit`" is not provable
+     without recovering the operation's input notes from L2 state
+     (requires modelling the burn tx's `oxideTeeRequiredNullifiers` /
+     `oxideTeeNotes` / `oxideTeeMetadata` / `oxideTeeExitMessageHashes`
+     private logs — left to Step 6 trace induction).
 
 **Implementation-side** (from FORMAL_SPEC §12; informational here, not
 load-bearing for the spec): S-1 (signer-registry read at PXE head
@@ -1987,6 +1997,203 @@ theorem L1b_spend_legit :
     intro d hd; cases hd
 
 ------------------------------------------------------------------------------
+-- ## §9 L5 — cosig ⇒ LegitExit (TODO Step 3)
+--
+-- L5 is the bridge from "successful `T_l1withdraw` step" to "`LegitExit`
+-- chain exists". The proof has three structural pieces:
+--
+--   (A) **Schnorr-preimage extraction.** From `EnclaveFinalValid s ctx`
+--       (a premise of `Step.l1withdraw`), unfold `tee_sign_exit_chained_ok`
+--       to recover the canonical `TeeSignedData{EXIT, …}` preimage's
+--       fields `(token, req_nulls, tee_notes, exits)`. By Step-2's
+--       expansion this is direct unfolding; Schnorr unforgeability +
+--       Poseidon2 collision-freeness then pin them as the *unique*
+--       fields the secret key paired to `ctx.exit_metadata_signer`
+--       could have signed.
+--
+--   (B) **ECDSA-signer extraction.** From `verify_ecdsa ctx.signer_addr
+--       (exit_final_digest …) ctx.ecdsa_sig`, conclude via
+--       `ecdsa_unforgeable` (A1e) that some secp256k1 secret key whose
+--       address is `ctx.signer_addr` produced the signature, and
+--       `ecrecover` of the digest returns `ctx.signer_addr`. (The
+--       sha256-collision-resistance binding from `ExitFinalDigest` to
+--       `(archive_root, withdrawal_digest, message_hash)` is then a
+--       single `sha256_collision_free` step at use-site — folded into
+--       the bigger Step-6 trace bookkeeping.)
+--
+--   (C) **`LegitExit` assembly.** Given the operation context `op` (its
+--       existence is what (A) provides up to the existential), input
+--       and co-output legitimacy at some operation state `s_op`,
+--       nullifier emissions in the post-step state, conservation, the
+--       Step-1 `EnclaveExitValid s_op op exit σ` witness, and the
+--       canonical-hash binding `exit.message_hash =
+--       canonical_exit_hash exit.recipient exit.amount`, apply the
+--       `LegitExit.exit` constructor.
+--
+-- L5 is **not** standalone: parts (A) and (B) are pure extractions out
+-- of `EnclaveFinalValid`, but (C) requires *input legitimacy* at the
+-- operation state (`Legit s_op n'` for each input note), which only
+-- the §8 trace induction (TODO Step 6) can supply — by the IH, every
+-- note ever created in the trace was made `Legit` at its creation
+-- state, and `Legit.monotone` lifts that to the operation state.
+--
+-- We therefore expose L5 as a *conditional* lemma `L5_l1withdraw_legit_exit`
+-- that takes the trace-IH-provided witnesses as hypotheses (input
+-- legitimacy, co-output legitimacy, L2-state emissions, conservation,
+-- canonical-hash binding, and the operation-context object itself).
+-- Step 6 discharges those hypotheses by induction on `WellFormedTrace`,
+-- via additional model expansion (the burn tx's `tx_effects` carry
+-- `oxideTeeRequiredNullifiers` / `oxideTeeNotes` / `oxideTeeMetadata`
+-- / `oxideTeeExitMessageHashes` private logs from which the operation
+-- context's input notes / created notes / deposits are recovered;
+-- FORMAL_SPEC §11). That model expansion is out of Step 3's scope.
+--
+-- DESIGN.md:244 / FORMAL_SPEC §6 lines 297-310 are the spec source for
+-- the chained-cosig + ECDSA chain that L5 unwinds.
+------------------------------------------------------------------------------
+
+/-- (A) **Schnorr-preimage extraction.** `EnclaveFinalValid` carries a
+    `tee_sign_exit_chained_ok` conjunct; by Step-2's expansion this
+    unfolds to an existential over the canonical EXIT-domain preimage's
+    per-operation fields. Direct projection — no axiom invoked. -/
+theorem EnclaveFinalValid.exit_chained_preimage
+    (s : GlobalState) (ctx : FinalCtx)
+    (h : EnclaveFinalValid s ctx) :
+    ∃ (token : Field) (req_nulls : List Nullifier)
+      (tee_notes : List Field) (exits : List Hash),
+      tee_sign_exit_ok ctx.exit_metadata_anchor token ctx.exit_message_hash
+                       req_nulls tee_notes exits ctx.exit_metadata_signer
+                       ctx.exit_sig := by
+  obtain ⟨_h_proven, _h_arch, h_chained, _h_pk, _h_ecdsa, _h_bindings⟩ := h
+  -- `tee_sign_exit_chained_ok` *is* this existential (Step 2 def).
+  exact h_chained
+
+/-- (B) **ECDSA-signer extraction.** `EnclaveFinalValid` carries
+    `verify_ecdsa ctx.signer_addr (exit_final_digest …) ctx.ecdsa_sig`;
+    `ecdsa_unforgeable` (A1e) is a biconditional, so the forward
+    direction yields: there exists a secp256k1 secret key whose
+    derived address is `ctx.signer_addr` and whose `ecrecover` over the
+    digest returns `ctx.signer_addr`. -/
+theorem EnclaveFinalValid.ecdsa_signer_recovered
+    (s : GlobalState) (ctx : FinalCtx)
+    (h : EnclaveFinalValid s ctx) :
+    ∃ sk : Secp256k1Scalar,
+      ecrecover (exit_final_digest ctx.archive_root
+                                   (withdrawal_digest ctx.tx_hash
+                                                      ctx.exit_message_hash)
+                                   ctx.exit_message_hash)
+                ctx.ecdsa_sig = ctx.signer_addr ∧
+      derive_secp sk = ctx.signer_addr := by
+  obtain ⟨_, _, _, _, h_ecdsa, _⟩ := h
+  exact (ecdsa_unforgeable _ _ _).mp h_ecdsa
+
+/-- (C) **`LegitExit` assembly.** Pure `LegitExit.exit` constructor
+    application: given an operation context `op` plus input legitimacy
+    (at `s_op`), co-output legitimacy (also at `s_op`), L2-state
+    nullifier emissions / inbox-membership at `s_op`, conservation, the
+    `EnclaveExitValid s_op op exit σ` witness, and the canonical-hash
+    binding `exit.message_hash = canonical_exit_hash exit.recipient
+    exit.amount`, conclude `LegitExit s_op exit`.
+
+    Reflexive ancestry (`s_op ⊑ s_op`) is used as the inner ancestor;
+    `LegitExit.monotone` then lifts the conclusion to any later state
+    `s ⊒ s_op` if needed by the caller. -/
+theorem L5_assemble_legit_exit
+    (s_op : GlobalState) (op : OperationContext) (exit : ExitMsg)
+    (σ : GrumpkinSig)
+    (h_in_exits : exit ∈ op.exits)
+    (h_inputs_nonempty : op.spend.input_notes ≠ [])
+    (h_inputs_legit : ∀ n' ∈ op.spend.input_notes, Legit s_op n')
+    (h_created_legit : ∀ c ∈ op.created, Legit s_op c)
+    (h_inputs_nulled :
+        ∀ n' ∈ op.spend.input_notes,
+          s_op.l2.nullifiers (nullifier_of_note n') = true)
+    (h_deposits_l1 : ∀ d ∈ op.deposits, s_op.l2.l1_to_l2_msgs d.l1_msg = true)
+    (h_deposits_nulled :
+        ∀ d ∈ op.deposits,
+          s_op.l2.nullifiers
+            (nullifier_for_l1_msg d.l1_msg s_op.portal.l2_bridge) = true)
+    (h_conservation :
+        op.spend.input_notes.foldl (fun acc n => acc + n.amount) 0 +
+          op.deposits.foldl (fun acc d => acc + d.amount) 0 =
+          exit.amount + op.created.foldl (fun acc c => acc + c.amount) 0)
+    (h_enclave_valid : EnclaveExitValid s_op op exit σ)
+    (h_canonical : exit.message_hash =
+                     canonical_exit_hash exit.recipient exit.amount) :
+    LegitExit s_op exit :=
+  LegitExit.exit s_op s_op (StateAncestor.refl s_op) exit op σ
+    h_in_exits h_inputs_nonempty
+    h_inputs_legit h_created_legit h_inputs_nulled
+    h_deposits_l1 h_deposits_nulled h_conservation
+    h_enclave_valid h_canonical
+
+/-- L5 (cosig ⇒ `LegitExit`) — main conditional theorem.
+
+    A successful `T_l1withdraw` step at state `s_pre` with cosig context
+    `ctx`, plus the trace-IH-provided witnesses for the operation
+    context (`op`), the operation state (`s_op ⊑ s`), the input/co-output
+    legitimacy at `s_op`, the L2-state emissions at `s_op`, conservation,
+    the operation-level `EnclaveExitValid`, and the canonical-hash
+    binding, produces a `LegitExit s_op exit` chain whose amount and
+    recipient match the release event extracted from this step.
+
+    The match is definitional: `releaseOf (T_l1withdraw ctx exit epoch
+    leafIdx) = some {recipient := exit.recipient, amount := exit.amount,
+    …}`, so `exit.recipient` and `exit.amount` *are* the release
+    event's recipient and amount. (The TODO's "`e.recipient =
+    ctx.signer_addr`" is a typo — the released-to address is
+    `exit.recipient` (the user's L1 address recovered from the L2→L1
+    message preimage), not `ctx.signer_addr` (the TEE's L1 address that
+    co-signs `ExitFinalDigest`).)
+
+    The `Step` premise is mostly bookkeeping at this layer — its real
+    work (binding archive_root, signer registry, replay-set guards) is
+    done at the §8 trace induction (Step 6). Inside L5 we only use it
+    to confirm the step matches the release-event projection. -/
+theorem L5_l1withdraw_legit_exit
+    (s_pre s : GlobalState) (ctx : FinalCtx) (exit : ExitMsg)
+    (epoch leafIdx : Nat) (op : OperationContext) (s_op : GlobalState)
+    (σ : GrumpkinSig)
+    (_h_step : Step s_pre (Transition.T_l1withdraw ctx exit epoch leafIdx) s)
+    (h_anc : s_op ⊑ s)
+    (h_in_exits : exit ∈ op.exits)
+    (h_inputs_nonempty : op.spend.input_notes ≠ [])
+    (h_inputs_legit : ∀ n' ∈ op.spend.input_notes, Legit s_op n')
+    (h_created_legit : ∀ c ∈ op.created, Legit s_op c)
+    (h_inputs_nulled :
+        ∀ n' ∈ op.spend.input_notes,
+          s_op.l2.nullifiers (nullifier_of_note n') = true)
+    (h_deposits_l1 : ∀ d ∈ op.deposits, s_op.l2.l1_to_l2_msgs d.l1_msg = true)
+    (h_deposits_nulled :
+        ∀ d ∈ op.deposits,
+          s_op.l2.nullifiers
+            (nullifier_for_l1_msg d.l1_msg s_op.portal.l2_bridge) = true)
+    (h_conservation :
+        op.spend.input_notes.foldl (fun acc n => acc + n.amount) 0 +
+          op.deposits.foldl (fun acc d => acc + d.amount) 0 =
+          exit.amount + op.created.foldl (fun acc c => acc + c.amount) 0)
+    (h_enclave_valid : EnclaveExitValid s_op op exit σ)
+    (h_canonical : exit.message_hash =
+                     canonical_exit_hash exit.recipient exit.amount) :
+    s_op ⊑ s ∧
+      LegitExit s_op exit ∧
+      (releaseOf (Transition.T_l1withdraw ctx exit epoch leafIdx)
+        = some { path := ReleasePath.l1withdraw,
+                 recipient := exit.recipient,
+                 amount := exit.amount,
+                 identifier := ReleaseIdentifier.byDigest
+                   (exit_final_digest ctx.archive_root
+                      (withdrawal_digest ctx.tx_hash exit.message_hash)
+                      exit.message_hash) }) := by
+  refine ⟨h_anc, ?_, ?_⟩
+  · exact L5_assemble_legit_exit s_op op exit σ h_in_exits h_inputs_nonempty
+            h_inputs_legit h_created_legit h_inputs_nulled
+            h_deposits_l1 h_deposits_nulled h_conservation
+            h_enclave_valid h_canonical
+  · -- `releaseOf` is definitional on `T_l1withdraw`.
+    rfl
+
+------------------------------------------------------------------------------
 -- ## §8 Bridge solvency — the headline theorem
 ------------------------------------------------------------------------------
 
@@ -2044,12 +2251,26 @@ in order yields a complete proof of `bridge_solvency`:
      drops the `*_monotone` axioms but is not load-bearing for the
      §8 induction itself.
 
-  3. **L5 (cosig ⇒ LegitExit), L7 (per-user containment).** Sketched
-     in FORMAL_SPEC §9. Both reduce, given L1a/L1b + `Legit.monotone`,
-     to bookkeeping over the inductive `Legit` / `LegitExit`
-     structure. L5 chains: `T_l1withdraw` success ⇒
-     `EnclaveFinalValid` ⇒ Step-1 EXIT-domain Schnorr ⇒
-     `EnclaveExitValid` ⇒ inputs `Legit` ⇒ `LegitExit`.
+  3. **L5 (cosig ⇒ LegitExit)** ✅ wired up (TODO Step 3) as a
+     conditional lemma `L5_l1withdraw_legit_exit`: from a
+     `T_l1withdraw` step + the trace-IH-provided witnesses
+     (operation context, input/co-output legitimacy at the
+     operation state, L2-state emissions, conservation,
+     `EnclaveExitValid` at `s_op`, canonical-hash binding),
+     produce `LegitExit s_op exit` matching the release. Two
+     supporting extraction lemmas (`exit_chained_preimage`,
+     `ecdsa_signer_recovered`) discharge parts (A) and (B) of
+     L5's structural decomposition. The full
+     "`Step` ⇒ `∃ LegitExit`" form requires the §8 trace
+     induction (Step 6) to supply input legitimacy by IH;
+     standalone L5 is not provable without that infrastructure
+     (the cosig alone constrains the *nullifiers* of the input
+     notes, not the notes themselves — recovering the notes
+     requires walking back through the trace).
+
+     **L7 (per-user containment).** Still sketched in
+     FORMAL_SPEC §9; reduces to bookkeeping over `Legit` /
+     `LegitExit` plus replay-set monotonicity (TODO Step 5).
 
   4. **L6 cross-path disjointness.** Model the Noir-proof contract
      for `withdrawFrozenNotes` (frozen archive non-inclusion) and

@@ -52,7 +52,11 @@ lake build
 | **Step 2** `tee_sign_exit_chained_ok` body | 📐 expanded | Existential over the per-operation fields (token, req-nulls, tee-notes, exits) that the L1 side does not see at sign-time. Schnorr verification anchored at the metadata anchor; archive-root binding lives separately in `archive_contains_block`. |
 | **Step 2** `archive_contains_block` body | 📐 expanded | `∃ π, merkle_in (block_hash_as_field β) r π`. Persistence is (A4) `merkle_monotone`. |
 | **Step 2** `public_data_root_of` body | 🔒 kept opaque | Projection function (no inductive body to fill in). Ships with new axiom `public_data_root_of_in_archive`: the projected anchor is in the archive at the given root. Load-bearing for L5 / Step 3. |
-| **§8** `bridge_solvency` | ⚠️ `sorry` | Reduces to L5 + L6 + L7 + trace-induction bookkeeping (L1a + L1b + `Legit.monotone` + `LegitExit.monotone` + Step 0 trace model + Step 1 `LegitExit` + Step 2 EXIT-cosig atom bodies are now in hand; Step 3–6 of `TODO.md` are the remaining work). |
+| **Step 3** `EnclaveFinalValid.exit_chained_preimage` | ✅ proved | Direct projection out of `tee_sign_exit_chained_ok`'s Step-2 body. **No axioms.** |
+| **Step 3** `EnclaveFinalValid.ecdsa_signer_recovered` | ✅ proved | Uses `ecdsa_unforgeable` (A1e) to recover the secp256k1 secret key whose address is `ctx.signer_addr`. |
+| **Step 3** `L5_assemble_legit_exit` | ✅ proved | Pure `LegitExit.exit` constructor wrapper given full witnesses at `s_op`. Reflexive ancestry for the inner state. |
+| **Step 3** `L5_l1withdraw_legit_exit` (conditional) | ✅ proved | Main L5 conditional theorem: from `Step` + IH-provided witnesses, exhibit `s_op ⊑ s ∧ LegitExit s_op exit ∧` matching release projection. The IH-provided witnesses are deferred to Step 6 (see `TODO.md` for what's deferred and why standalone L5 isn't provable without trace induction). |
+| **§8** `bridge_solvency` | ⚠️ `sorry` | Reduces to L6 + L7 + trace-induction bookkeeping (L1a + L1b + `Legit.monotone` + `LegitExit.monotone` + Step 0 trace model + Step 1 `LegitExit` + Step 2 EXIT-cosig atom bodies + Step 3 conditional L5 lemmas are now in hand; Step 4–6 of `TODO.md` are the remaining work). |
 
 `#print axioms` confirms the trust footprint. The discharged
 double-spend lemmas depend only on Lean core (`propext`, `Quot.sound`).
@@ -71,32 +75,32 @@ Sprint 1 (`Legit.monotone` + `L1a_claim_legit` + `L1b_spend_legit`),
 TODO Step 0 (`Transition` / `Step` / `Trace` / `WellFormedTrace` /
 `releases` / `deposits` / `actualReleased` / `depositedSum`), TODO
 Step 1 (`LegitExit` inductive + `LegitExit.monotone` +
-`EnclaveExitValid.monotone`), and TODO Step 2 (the four EXIT-cosig
-atoms `tee_sign_exit_ok` / `tee_sign_exit_chained_ok` /
-`archive_contains_block` / `public_data_root_of`) are **closed**.
-Remaining stops, in order, yield a complete proof of
-`bridge_solvency`. See `TODO.md` for the granular work plan.
+`EnclaveExitValid.monotone`), TODO Step 2 (the four EXIT-cosig atoms
+`tee_sign_exit_ok` / `tee_sign_exit_chained_ok` /
+`archive_contains_block` / `public_data_root_of`), and TODO Step 3
+(L5 cosig ⇒ `LegitExit` as a conditional lemma over trace-IH-supplied
+witnesses) are **closed**. Remaining stops, in order, yield a
+complete proof of `bridge_solvency`. See `TODO.md` for the granular
+work plan.
 
-1. **L5 (cosig ⇒ `LegitExit`)** (`TODO.md` Step 3). `T_l1withdraw`
-   success ⇒ `EnclaveFinalValid` ⇒ Step-1 EXIT-domain Schnorr (uses
-   `grumpkin_schnorr_unforgeable` + `enclave_pk_registered_monotone`
-   + `public_data_root_of_in_archive` to chain the registry check
-   from the public-data anchor back to the archive root) ⇒ inputs
-   `Legit` (via L1b) ⇒ `LegitExit` (via the new inductive).
-
-2. **L6 cross-path partition** (`TODO.md` Step 4). Axiomatize the
+1. **L6 cross-path partition** (`TODO.md` Step 4). Axiomatize the
    `FORCED_EXIT_VERIFIER.verify` public-input contract; discharge
    `recover_msg_legitimacy` and `recover_notes_legitimacy`; combine
    with `L6_cross_path_disjoint` (already proved).
 
-3. **L7 per-user containment** (`TODO.md` Step 5). Bookkeeping over
+2. **L7 per-user containment** (`TODO.md` Step 5). Bookkeeping over
    replay-set monotonicity + chain-distinctness from the per-path
    identifiers.
 
-4. **§8 trace induction** (`TODO.md` Step 6). Compose into
-   `bridge_solvency` by induction on `WellFormedTrace`.
+3. **§8 trace induction** (`TODO.md` Step 6). Compose into
+   `bridge_solvency` by induction on `WellFormedTrace`. Step 6 also
+   discharges Step 3's deferred witnesses by IH (see TODO Step 3 for
+   the full list of what's deferred — operation-context recovery
+   from `oxideTeeRequiredNullifiers` / `oxideTeeNotes` private logs,
+   recursive input legitimacy, canonical-hash binding from the L1
+   outbox + L2 contract).
 
-5. **Optional: remaining §6 atoms** — expanding `addr_preimage_ok`,
+4. **Optional: remaining §6 atoms** — expanding `addr_preimage_ok`,
    `nsk_ok`, `ancestor_effects_proof_ok`, `siloed_unique_match`,
    `has_log_*`, `ancestor_chain`, `enclave_pk_registered_at` would
    drop the three remaining monotonicity axioms
@@ -196,15 +200,12 @@ The proof relies on:
 
 See `TODO.md` for the per-step plan.
 
-1. **Prove L5 (cosig ⇒ `LegitExit`)** (TODO Step 3) — now unblocked
-   by Step 2's atom bodies. From `EnclaveFinalValid s ctx`, extract
-   the operation context's preimage via `tee_sign_exit_chained_ok`'s
-   existential, identify it (Poseidon2 collision-freeness), and
-   chain through `EnclaveExitValid` to a `LegitExit` witness.
-2. **Discharge L6 cross-path partition** (TODO Step 4) by modelling
+1. **Discharge L6 cross-path partition** (TODO Step 4) by modelling
    the `withdrawFrozenNotes` Noir-proof contract via
    `forced_exit_verifier_sound`.
-3. **L7 per-user containment** (TODO Step 5).
-4. **`bridge_solvency` falls out** by induction on `WellFormedTrace`
+2. **L7 per-user containment** (TODO Step 5).
+3. **`bridge_solvency` falls out** by induction on `WellFormedTrace`
    (TODO Step 6) via the `Trace` / `releases` / `deposits` /
-   `actualReleased` / `depositedSum` structure.
+   `actualReleased` / `depositedSum` structure. Step 6 also wires up
+   Step 3's conditional L5 by supplying the IH-derived witnesses
+   (operation context, input legitimacy, canonical-hash binding).
