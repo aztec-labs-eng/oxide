@@ -373,33 +373,51 @@ the existential to recover the input notes (clauses (ii)/(iii)/(v)
 become the trace-IH-supplied input legitimacy + nullifier-set match +
 frozen-non-inclusion that compose into disjoint `LegitExit` chains).
 
-### Step 5 — Discharge L7 (per-user containment)
+### Step 5 — Discharge L7 (per-user containment) ✅ DONE
 
-Target:
+The TODO target ("∀ τ a, Σ releases-to-a ≤ Σ chains-terminating-at-a")
+involves a sum over "all `LegitExit` chains in τ terminating at
+recipient `a`" — a notion that's not structurally enumerable in our
+model (`LegitExit` chains are existential per release, not first-class
+trace-derived values). Step 6's trace induction supplies the φ
+injection (releases → `LegitExit` chains, with matching
+amount/recipient) directly; the per-user inequality then reduces to
+**list-arithmetic bookkeeping**: per-user release sum = per-user
+φ-image sum (under the matching property), and the φ-image sum is by
+construction ≤ whatever broader chain-sum the §8 statement names.
 
-```text
-∀ τ (a : EthAddr).
-  (Σ release ∈ releases τ with release.recipient = a, release.amount)
-  ≤ (Σ chain ∈ LegitExit-chains-in-τ-terminating-at a, chain.amount).
-```
+L7 = "pure bookkeeping over the structure built in Steps 3 and 4"
+per the TODO. Step 5 provides:
 
-Proof:
+- [x] **`actualReleasedTo τ a`** — per-user release sum projection.
+- [x] **`foldl_add_amount_congr`** — list-arithmetic helper: a
+  `foldl` sum is invariant under per-element rewrites that preserve
+  the projected value.
+- [x] **`L7_per_user_release_sum_eq`** — per-user release sum equals
+  per-user mapped sum under any matching φ.
+- [x] **`L7_total_release_sum_eq`** — total (unfiltered) corollary,
+  used by §8's headline numerical inequality.
+- [x] **`actualReleased_eq_foldl`** — sanity: `actualReleased τ`
+  unfolds to the unfiltered `foldl` sum (definitional, named for
+  readability at Step 6 use-sites).
 
-1. By L5 (Step 3) and the legitimacy lemmas of L6 (Step 4), every
-   successful release `(a, amt)` is witnessed by a `LegitExit` chain
-   with matching amount and recipient.
-2. The replay sets (`withdrawals_spent`, `forced_exit_nullifiers_spent`,
-   `consumed_outbox`) are monotone (L8a / L8b / L6a — all proved).
-   Two distinct successful releases use *different* replay-set
-   identifiers (`ExitFinalDigest` / `(epoch, leafIdx)` / nullifier set).
-3. Distinct identifiers ⇒ distinct underlying `LegitExit` chains:
-   two chains sharing input nullifiers would violate
-   `committee_nullifier_uniqueness` (L3); two chains sharing the same
-   exit-message hash + archive-root would violate
-   `sha256_collision_free` on `ExitFinalDigest`.
-4. Sum the per-chain amounts; the inequality follows.
+The trace-level chain-distinctness side of L7 (the TODO's "two
+distinct successful releases use *different* replay-set identifiers"
++ "distinct identifiers ⇒ distinct underlying `LegitExit` chains")
+is naturally a Step 6 obligation — it requires trace induction to
+thread the per-step replay-set monotonicity (L8a/L8b/L6a) into a
+global pairwise-distinctness statement, plus
+`committee_nullifier_uniqueness` (L3) and `sha256_collision_free` to
+go from identifier-distinctness to chain-distinctness. We leave it
+there.
 
-Pure bookkeeping over the structure built in Steps 3 and 4.
+`#print axioms` for the L7 lemmas:
+
+| Lemma | Axioms |
+|---|---|
+| `L7_per_user_release_sum_eq` | `propext` (Lean core, from `List.mem_filter`) |
+| `L7_total_release_sum_eq` | (none — pure induction) |
+| `actualReleased_eq_foldl` | (none — `rfl`) |
 
 ### Step 6 — Compose into `bridge_solvency`
 

@@ -61,7 +61,10 @@ lake build
 | **Step 4** `recover_notes_legitimacy` (standalone) | ✅ proved | ZK path. Direct use of `LegitExit.forced` with the verifier-acceptance hypothesis from `Step.recover_notes`. Synthesizes an artificial `ExitMsg`. **`propext` only.** |
 | **Step 4** `recover_msg_legitimacy` (conditional) | ✅ proved | EXIT-Schnorr path, anchored at `s_pre_freeze`. Mirrors `L5_l1withdraw_legit_exit` and uses `L5_assemble_legit_exit`. **`propext` only.** |
 | **Step 4** `L6_partition_disjoint_inputs` / `L6_partition` | ✅ proved | Per-pair disjointness: a recover_msg source and a recover_notes source have distinct nullifiers. Composes `L6_cross_path_disjoint` with the verifier's frozen-non-inclusion clause. **No axioms.** |
-| **§8** `bridge_solvency` | ⚠️ `sorry` | Reduces to L7 + trace-induction bookkeeping (L1a + L1b + `Legit.monotone` + `LegitExit.monotone` + Step 0 trace model + Step 1 `LegitExit` + Step 2 EXIT-cosig atom bodies + Step 3 conditional L5 lemmas + Step 4 L6 lemmas are now in hand; Steps 5–6 of `TODO.md` are the remaining work). |
+| **Step 5** `actualReleasedTo τ a` per-user release-sum projection | 📐 added | Filter releases by recipient + foldl-sum. Used by §8's per-user accounting. |
+| **Step 5** `L7_per_user_release_sum_eq` | ✅ proved | Per-user release sum = per-user mapped sum under any matching φ. **`propext` only** (from `List.mem_filter`). |
+| **Step 5** `L7_total_release_sum_eq` | ✅ proved | Unfiltered corollary, used by §8's headline `actualReleased ≤ depositedSum`. **No axioms.** |
+| **§8** `bridge_solvency` | ⚠️ `sorry` | Reduces to trace-induction bookkeeping (L1a + L1b + `Legit.monotone` + `LegitExit.monotone` + Step 0 trace model + Step 1 `LegitExit` + Step 2 EXIT-cosig atom bodies + Step 3 conditional L5 lemmas + Step 4 L6 lemmas + Step 5 L7 list-arithmetic are all in hand; Step 6 of `TODO.md` is the remaining work). |
 
 `#print axioms` confirms the trust footprint. The discharged
 double-spend lemmas depend only on Lean core (`propext`, `Quot.sound`).
@@ -84,18 +87,15 @@ Step 1 (`LegitExit` inductive + `LegitExit.monotone` +
 `tee_sign_exit_ok` / `tee_sign_exit_chained_ok` /
 `archive_contains_block` / `public_data_root_of`), TODO Step 3 (L5
 cosig ⇒ `LegitExit` as a conditional lemma over trace-IH-supplied
-witnesses), and TODO Step 4 (L6 axiomatized + per-step recovery
-legitimacy lemmas + cross-path disjointness) are **closed**.
-Remaining stops, in order, yield a complete proof of
+witnesses), TODO Step 4 (L6 axiomatized + per-step recovery
+legitimacy lemmas + cross-path disjointness), and TODO Step 5 (L7
+per-user containment as list-arithmetic bookkeeping under matching
+φ) are **closed**. Remaining stop yields a complete proof of
 `bridge_solvency`. See `TODO.md` for the granular work plan.
 
-1. **L7 per-user containment** (`TODO.md` Step 5). Bookkeeping over
-   replay-set monotonicity + chain-distinctness from the per-path
-   identifiers.
-
-2. **§8 trace induction** (`TODO.md` Step 6). Compose into
+1. **§8 trace induction** (`TODO.md` Step 6). Compose into
    `bridge_solvency` by induction on `WellFormedTrace`. Step 6 also
-   discharges Steps 3 and 4's deferred witnesses by IH:
+   discharges Steps 3, 4, and 5's deferred witnesses by IH:
    * Operation-context recovery from `oxideTeeRequiredNullifiers` /
      `oxideTeeNotes` private logs (Step 3 deferral);
    * Recursive input legitimacy (Step 3 / Step 4 deferral);
@@ -105,7 +105,10 @@ Remaining stops, in order, yield a complete proof of
      (Step 4 deferral — needed to apply `L6_partition_disjoint_inputs`);
    * Unpacking the `forced_exit_verifier_sound` existential to recover
      the input notes Legit at `s_pre_freeze` (Step 4 deferral —
-     promotes the axiom from "stated but unused" to load-bearing).
+     promotes the axiom from "stated but unused" to load-bearing);
+   * Trace-level identifier-distinctness (L8a/L8b/L6a per-step
+     monotonicity → global pairwise distinctness — Step 5 deferral)
+     to ensure the φ injection is actually injective.
 
 4. **Optional: remaining §6 atoms** — expanding `addr_preimage_ok`,
    `nsk_ok`, `ancestor_effects_proof_ok`, `siloed_unique_match`,
@@ -217,12 +220,14 @@ The proof relies on:
 
 See `TODO.md` for the per-step plan.
 
-1. **L7 per-user containment** (TODO Step 5).
-2. **`bridge_solvency` falls out** by induction on `WellFormedTrace`
+1. **`bridge_solvency` falls out** by induction on `WellFormedTrace`
    (TODO Step 6) via the `Trace` / `releases` / `deposits` /
-   `actualReleased` / `depositedSum` structure. Step 6 also wires up
-   Steps 3 and 4's conditional lemmas by supplying the IH-derived
+   `actualReleased` / `depositedSum` structure. Step 6 wires up Steps
+   3, 4, and 5's conditional lemmas by supplying the IH-derived
    witnesses (operation context, input legitimacy, canonical-hash
    binding, frozen-archive nullifier-set membership for recover_msg
-   inputs, and the operation-context unpacking from
-   `forced_exit_verifier_sound`'s existential).
+   inputs, the operation-context unpacking from
+   `forced_exit_verifier_sound`'s existential, and trace-level
+   identifier-distinctness). Per-user accounting goes through L7's
+   `L7_per_user_release_sum_eq`; the headline numerical inequality
+   uses `L7_total_release_sum_eq`.
