@@ -1,0 +1,56 @@
+import { AztecAddress } from '@aztec/aztec.js/addresses';
+import { Fr } from '@aztec/aztec.js/fields';
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ACCOUNTS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.accounts');
+
+export type StoredAccount = {
+  alias: string;
+  secret: string; // hex Fr
+  salt: string; // hex Fr
+  address: string; // hex AztecAddress
+};
+
+function ensureDir(): void {
+  if (!existsSync(ACCOUNTS_DIR)) {
+    mkdirSync(ACCOUNTS_DIR, { recursive: true });
+  }
+}
+
+function pathFor(alias: string): string {
+  if (!/^[a-zA-Z0-9_-]+$/.test(alias)) {
+    throw new Error(`Invalid alias '${alias}'. Use letters, digits, underscore, hyphen.`);
+  }
+  return path.join(ACCOUNTS_DIR, `${alias}.json`);
+}
+
+export function exists(alias: string): boolean {
+  return existsSync(pathFor(alias));
+}
+
+export function load(alias: string): { secret: Fr; salt: Fr; address: AztecAddress } {
+  const file = pathFor(alias);
+  if (!existsSync(file)) {
+    throw new Error(`No account named '${alias}'. Run \`yarn workspace @oxide/scripts create-l2-account ${alias}\` first.`);
+  }
+  const stored: StoredAccount = JSON.parse(readFileSync(file, 'utf8'));
+  return {
+    secret: Fr.fromHexString(stored.secret),
+    salt: Fr.fromHexString(stored.salt),
+    address: AztecAddress.fromString(stored.address),
+  };
+}
+
+export function save(alias: string, secret: Fr, salt: Fr, address: AztecAddress): void {
+  ensureDir();
+  const stored: StoredAccount = {
+    alias,
+    secret: secret.toString(),
+    salt: salt.toString(),
+    address: address.toString(),
+  };
+  writeFileSync(pathFor(alias), JSON.stringify(stored, null, 2) + '\n');
+}

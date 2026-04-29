@@ -237,7 +237,7 @@ pub contract AssertedTokenContract {
                 let confirmed_note = confirmed_notes.get_unchecked(i);
                 destroy_note(self.context, confirmed_note);
                 // Safety: Offchain effects are by definition unconstrained.
-                unsafe { emit_nullification_effect(confirmed_note) };
+                unsafe { emit_nullification_effect(self.context.this_address(), confirmed_note) };
 
                 subtracted += confirmed_note.note.amount;
             }

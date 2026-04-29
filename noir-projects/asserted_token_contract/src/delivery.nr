@@ -1,4 +1,8 @@
-use super::{asserted_note::AssertedNote, effects::emit_insertion_effect, validation::validate_note};
+use super::{
+    asserted_note::{AssertedNote, note_creation_tx_hash_slot},
+    effects::emit_insertion_effect,
+    validation::validate_note,
+};
 use aztec::{
     context::PrivateContext,
     ephemeral::EphemeralArray,
@@ -11,6 +15,7 @@ use aztec::{
         processing::{MessageContext, NoteValidationRequest},
     },
     note::{note_interface::{NoteHash, NoteType}, NoteMessage},
+    oracle::capsules,
     protocol::{address::AztecAddress, hash::sha256_to_field, traits::{Packable, ToField}},
     utils::array::subarray,
 };
@@ -166,15 +171,26 @@ pub unconstrained fn note_handler(
         // Delete, will readd if valid.
         let note_validation_request = discovered_notes.pop();
 
-        if validate_note(
-            AssertedNote::unpack(subarray(note_validation_request.packed_note.storage(), 0)),
+        let unpacked_note =
+            AssertedNote::unpack(subarray(note_validation_request.packed_note.storage(), 0));
+
+        let maybe_unique_note_hash = validate_note(
+            unpacked_note,
             contract_address,
             note_validation_request.storage_slot,
             note_validation_request.owner,
             message_context.tx_hash,
-        ) {
+        );
+        if maybe_unique_note_hash.is_some() {
             aztec::protocol::logging::debug_log("Validated note");
             discovered_notes.push(note_validation_request);
+
+            capsules::store(
+                contract_address,
+                note_creation_tx_hash_slot(maybe_unique_note_hash.unwrap_unchecked()),
+                message_context.tx_hash,
+                AztecAddress::zero(),
+            );
         }
     }
 }

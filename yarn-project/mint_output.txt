@@ -1,0 +1,31 @@
+Aztec node: https://rpc.testnet.aztec-labs.com
+  version=4.2.0-rc.1 l1ChainId=11155111 rollupVersion=4127419662
+[15:35:27.052] INFO: kv-store:lmdb-v2 Starting data store with maxReaders 16
+[15:35:27.556] INFO: embedded-wallet:pxe:service Started PXE connected to chain 11155111 version 4127419662
+[15:35:27.556] INFO: kv-store:lmdb-v2 Starting data store with maxReaders 16
+[15:35:27.868] INFO: embedded-wallet:pxe:service Added contract SponsoredFPC at 0x254082b62f9108d044b8998f212bb145619d91bfcd049461d74babb840181257 with class 0x21f7120c9f73527f58cb6f5533cf0e38b036890b88568e611b96fe9056a82a8f
+  loaded alice → 0x2ec65eebae5d0217e49f078ccba11c61461d69edea57bd5528588ec145981b65
+L1 sender: 0x1E6421D3304682111fB0fb27b21ed1329672717D
+[15:35:28.064] INFO: embedded-wallet:pxe:service Added contract SchnorrAccount at 0x2ec65eebae5d0217e49f078ccba11c61461d69edea57bd5528588ec145981b65 with class 0x11a2efa0549768f03c574c3931742feaba39d9a2f91424b7efa2e091fc3936b3
+[15:35:28.073] INFO: embedded-wallet:pxe:service Registered account 0x2ec65eebae5d0217e49f078ccba11c61461d69edea57bd5528588ec145981b65
+[15:35:28.088] INFO: embedded-wallet:wallet:db Account stored in database
+TEE signer: eth=0x6c9948db4e2c5f45c29c1557dd3798ecc881cb31
+Minting 500 TST to 0x1E6421D3304682111fB0fb27b21ed1329672717D
+[15:35:28.628] INFO: embedded-wallet:pxe:service Added contract AssertedTokenContract at 0x17f61e3d0a022517474802eb9ed4f281b0510a44c7bfcd91a29612d660efcc0e with class 0x21ca96d7d16276806dff9fad57ea388e40d754a3b9cc4ae6ba206cb7922a954b
+Approving portal 0xe00c72368529cc40b1047b2c6f6c8b9418a488c0
+Depositing 500 on L1 to recipient hash 0x005e258d57056df798221bcda162f66196ec0506bc77c2d3109e8e06e0b46a9d
+  deposit tx: 0x5c8bf4993518a6de6406e43ee0fde591157ae4b33fc3f0314523fde6368d4529 (block 10756483)
+  Deposit event: leafIndex=59563008 messageKey=0x004404b4d29cfb42f35490d3d7582fd39a1def26d60d85c6810282fbaac11d83
+Waiting for L1→L2 message to become consumable...
+  ready.
+Claiming on L2 (sponsored fee, real proof)...
+[15:38:20.087] INFO: embedded-wallet:pxe:service Simulating transaction execution request to 0x9d57a239 at 0x2ec65eebae5d0217e49f078ccba11c61461d69edea57bd5528588ec145981b65 {"origin":"0x2ec65eebae5d0217e49f078ccba11c61461d69edea57bd5528588ec145981b65","functionSelector":"0x9d57a239","simulatePublic":true,"chainId":"0x0000000000000000000000000000000000000000000000000000000000aa36a7","version":"0x00000000000000000000000000000000000000000000000000000000f6036d0e","authWitnesses":["0x07d4777f3d40bca0e19d4b605164d5ba41ed0ddd6bd627351682daa28bf5d98f"]}
+[15:38:23.453] INFO: embedded-wallet:pxe:service Simulation completed for 0x228868fb0342d7341b226ad121d7822158f48502e360de7d29f0baaf890f1e62 in 3365.8083869999973ms {"txHash":"0x228868fb0342d7341b226ad121d7822158f48502e360de7d29f0baaf890f1e62","origin":"0x2ec65eebae5d0217e49f078ccba11c61461d69edea57bd5528588ec145981b65","functionSelector":"0x9d57a239","simulatePublic":true,"chainId":"0x0000000000000000000000000000000000000000000000000000000000aa36a7","version":"0x00000000000000000000000000000000000000000000000000000000f6036d0e","authWitnesses":["0x07d4777f3d40bca0e19d4b605164d5ba41ed0ddd6bd627351682daa28bf5d98f"]}
+[15:38:23.780] INFO: embedded-wallet:pxe:service Simulating transaction execution request to 0x9d57a239 at 0x2ec65eebae5d0217e49f078ccba11c61461d69edea57bd5528588ec145981b65 {"origin":"0x2ec65eebae5d0217e49f078ccba11c61461d69edea57bd5528588ec145981b65","functionSelector":"0x9d57a239","simulatePublic":true,"chainId":"0x0000000000000000000000000000000000000000000000000000000000aa36a7","version":"0x00000000000000000000000000000000000000000000000000000000f6036d0e","authWitnesses":["0x29ade115efdfcb14eb6026a8b67e3916b6802566b6745a91cecb1981b55ee045"]}
+[15:38:24.909] INFO: embedded-wallet:pxe:service Simulation completed for 0x2be86051f40efc94271b4f16430941ce2729faa53b734d643f8be620d063bde5 in 1128.9284840000037ms {"txHash":"0x2be86051f40efc94271b4f16430941ce2729faa53b734d643f8be620d063bde5","origin":"0x2ec65eebae5d0217e49f078ccba11c61461d69edea57bd5528588ec145981b65","functionSelector":"0x9d57a239","simulatePublic":true,"chainId":"0x0000000000000000000000000000000000000000000000000000000000aa36a7","version":"0x00000000000000000000000000000000000000000000000000000000f6036d0e","authWitnesses":["0x29ade115efdfcb14eb6026a8b67e3916b6802566b6745a91cecb1981b55ee045"]}
+[15:38:28.556] INFO: pxe:private-kernel-execution-prover Private kernel witness generation took 2646.1724340000073ms
+[15:38:28.556] INFO: embedded-wallet:pxe:prover Generating ClientIVC proof...
+[15:38:35.507] INFO: embedded-wallet:pxe:prover Generated ClientIVC proof {"eventName":"client-ivc-proof-generation","duration":6951.1814820000145,"proofSize":3216}
+[15:38:36.229] INFO: embedded-wallet Sent transaction 0x17b24c00aa95f854a047ba7fa10898a46253b029470591e6f4d631ec7f72eca1
+  claim tx: 0x17b24c00aa95f854a047ba7fa10898a46253b029470591e6f4d631ec7f72eca1 (block 60992)
+Done. alice now holds 500 on L2.

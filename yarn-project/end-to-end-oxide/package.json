@@ -22,7 +22,8 @@
     "@aztec/pxe": "link:../../aztec_packages/yarn-project/pxe",
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
     "@aztec/wallet-sdk": "link:../../aztec_packages/yarn-project/wallet-sdk",
-    "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets"
+    "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets",
+    "@oxide/tee": "link:../tee"
   },
   "devDependencies": {
     "@jest/globals": "^30.0.0",

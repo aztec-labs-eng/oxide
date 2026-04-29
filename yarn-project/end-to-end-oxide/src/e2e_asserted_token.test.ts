@@ -16,10 +16,10 @@ import { Capsule, type TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 import { jest } from '@jest/globals';
 
 import { getLogger, setup } from '@aztec/end-to-end/fixtures/utils.js';
-import { checkAncestorEffectsHints, produceAncestorEffectsHints } from './tee/index.js';
-import { type BridgeContext, TeeSigner } from './tee/signer.js';
-import { type SpendMetadata, buildTokenOperation, collectTokenEffects } from './tee/token_operations_collector.js';
-import { type MAX_EFFECTS, type MAX_EXITS, TEEMetadata } from './tee/types.js';
+import { checkAncestorEffectsHints, produceAncestorEffectsHints } from '@oxide/tee/index.js';
+import { type BridgeContext, TeeSigner } from '@oxide/tee/signer.js';
+import { type SpendMetadata, buildTokenOperation, collectTokenEffects } from '@oxide/tee/token_operations_collector.js';
+import { type MAX_EFFECTS, type MAX_EXITS, TEEMetadata } from '@oxide/tee/types.js';
 import type { TestWallet } from '@aztec/end-to-end/test-wallet/test_wallet.js';
 
 const TIMEOUT = 300_000;
@@ -33,13 +33,7 @@ describe('e2e_asserted_token', () => {
   let teardown: () => Promise<void>;
   const logger = getLogger();
 
-  /**
-   * Tracks which tx created each note, keyed by note randomness. Populated after each successful
-   * mint/transfer so subsequent spends can supply the correct creationTxHash in SpendMetadata.
-   */
-  const noteCreationTxHash = new Map<string, TxHash>();
-
-  async function buildSpendMetadataFor(owner: AztecAddress, randomness: Fr): Promise<SpendMetadata> {
+  async function buildSpendMetadataFor(owner: AztecAddress, creationTxHash: TxHash): Promise<SpendMetadata> {
     const entry = initialFundedAccounts.find(a => a.address.equals(owner));
     if (!entry) {
       throw new Error(`No initialFundedAccounts entry for owner ${owner}`);
@@ -60,21 +54,11 @@ describe('e2e_asserted_token', () => {
     });
     const ownerAddressPreimage = await CompleteAddress.fromSecretKeyAndInstance(entry.secret, instance);
 
-    const creationTxHash = noteCreationTxHash.get(randomness.toString());
-    if (!creationTxHash) {
-      throw new Error(`No tracked creation tx hash for note with randomness ${randomness}`);
-    }
     return {
       creationTxHash,
       ownerAddressPreimage,
       masterNullifierSecretKey: keys.masterNullifierHidingKey,
     };
-  }
-
-  function recordCreatedNotes(txHash: TxHash, createdNotes: ReadonlyArray<{ randomness: Fr }>): void {
-    for (const note of createdNotes) {
-      noteCreationTxHash.set(note.randomness.toString(), txHash);
-    }
   }
 
   jest.setTimeout(TIMEOUT);
@@ -191,7 +175,6 @@ describe('e2e_asserted_token', () => {
       from: owner,
     });
 
-    recordCreatedNotes(mintReceipt.txHash, tokenOperation.createdNotes);
     return mintReceipt;
   }
 
@@ -208,7 +191,7 @@ describe('e2e_asserted_token', () => {
 
     // Build spend metadata for each nullified note (parallel array: same order/length).
     const spendMetadata = await Promise.all(
-      collected.nullifiedNotes.map(nullified => buildSpendMetadataFor(nullified.owner, nullified.randomness)),
+      collected.nullifiedNotes.map(nullified => buildSpendMetadataFor(nullified.owner, nullified.creationTxHash)),
     );
 
     const tokenOperation = await buildTokenOperation(
@@ -247,7 +230,6 @@ describe('e2e_asserted_token', () => {
 
     const { receipt: transferReceipt } = await new BatchCall(wallet, [transferCall, publishDaCall]).send({ from });
 
-    recordCreatedNotes(transferReceipt.txHash, tokenOperation.createdNotes);
     return transferReceipt;
   }
 

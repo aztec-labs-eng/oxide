@@ -36,11 +36,11 @@ import { jest } from '@jest/globals';
 import { type Hex, decodeEventLog, getContract } from 'viem';
 
 import { getLogger, setup } from '@aztec/end-to-end/fixtures/utils.js';
-import { computeStealthRecipientHash, getWithdrawContentHash } from './tee/oxide/content_hash.js';
-import { produceAncestorEffectsHints } from './tee/produce_ancestor_effects_hints.js';
-import { type BridgeContext, type SignTokenOperationOutput, TeeSigner, type TokenOperation } from './tee/signer.js';
-import { type SpendMetadata, buildTokenOperation, collectTokenEffects } from './tee/token_operations_collector.js';
-import { type MAX_EFFECTS, type MAX_EXITS, TEEMetadata } from './tee/types.js';
+import { computeStealthRecipientHash, getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
+import { produceAncestorEffectsHints } from '@oxide/tee/produce_ancestor_effects_hints.js';
+import { type BridgeContext, type SignTokenOperationOutput, TeeSigner, type TokenOperation } from '@oxide/tee/signer.js';
+import { type SpendMetadata, buildTokenOperation, collectTokenEffects } from '@oxide/tee/token_operations_collector.js';
+import { type MAX_EFFECTS, type MAX_EXITS, TEEMetadata } from '@oxide/tee/types.js';
 import type { TestWallet } from '@aztec/end-to-end/test-wallet/test_wallet.js';
 
 const TIMEOUT = 600_000;
@@ -64,9 +64,7 @@ describe('e2e_oxide_bridge', () => {
   let teardown: () => Promise<void>;
   const logger = getLogger();
 
-  const noteCreationTxHash = new Map<string, TxHash>();
-
-  async function buildSpendMetadataFor(owner: AztecAddress, randomness: Fr): Promise<SpendMetadata> {
+  async function buildSpendMetadataFor(owner: AztecAddress, creationTxHash: TxHash): Promise<SpendMetadata> {
     const entry = initialFundedAccounts.find(a => a.address.equals(owner));
     if (!entry) {
       throw new Error(`No initialFundedAccounts entry for owner ${owner}`);
@@ -87,21 +85,11 @@ describe('e2e_oxide_bridge', () => {
     });
     const ownerAddressPreimage = await CompleteAddress.fromSecretKeyAndInstance(entry.secret, instance);
 
-    const creationTxHash = noteCreationTxHash.get(randomness.toString());
-    if (!creationTxHash) {
-      throw new Error(`No tracked creation tx hash for note with randomness ${randomness}`);
-    }
     return {
       creationTxHash,
       ownerAddressPreimage,
       masterNullifierSecretKey: keys.masterNullifierHidingKey,
     };
-  }
-
-  function recordCreatedNotes(txHash: TxHash, createdNotes: ReadonlyArray<{ randomness: Fr }>): void {
-    for (const note of createdNotes) {
-      noteCreationTxHash.set(note.randomness.toString(), txHash);
-    }
   }
 
   jest.setTimeout(TIMEOUT);
@@ -224,7 +212,6 @@ describe('e2e_oxide_bridge', () => {
       .with({ capsules: [teeNotesCapsule, requiredNullifiersCapsule, metadataCapsule, exitMessageHashesCapsule] });
 
     const { receipt } = await new BatchCall(wallet, [claimCall, publishDaCall]).send({ from: owner });
-    recordCreatedNotes(receipt.txHash, tokenOperation.createdNotes);
     return receipt;
   }
 
@@ -245,7 +232,7 @@ describe('e2e_oxide_bridge', () => {
     const collected = collectTokenEffects(contract.address, simulation.offchainEffects);
 
     const spendMetadata = await Promise.all(
-      collected.nullifiedNotes.map(nullified => buildSpendMetadataFor(nullified.owner, nullified.randomness)),
+      collected.nullifiedNotes.map(nullified => buildSpendMetadataFor(nullified.owner, nullified.creationTxHash)),
     );
 
     const tokenOperation = await buildTokenOperation(
@@ -284,7 +271,6 @@ describe('e2e_oxide_bridge', () => {
       .with({ capsules: [teeNotesCapsule, requiredNullifiersCapsule, metadataCapsule, exitMessageHashesCapsule] });
 
     const { receipt } = await new BatchCall(wallet, [withdrawCall, publishDaCall]).send({ from });
-    recordCreatedNotes(receipt.txHash, tokenOperation.createdNotes);
     return { receipt, operation: tokenOperation, initiation };
   }
 
@@ -304,7 +290,7 @@ describe('e2e_oxide_bridge', () => {
 
     const collected = collectTokenEffects(contract.address, simulation.offchainEffects);
     const spendMetadata = await Promise.all(
-      collected.nullifiedNotes.map(nullified => buildSpendMetadataFor(nullified.owner, nullified.randomness)),
+      collected.nullifiedNotes.map(nullified => buildSpendMetadataFor(nullified.owner, nullified.creationTxHash)),
     );
     const sourceNullifiers = await Promise.all(
       collected.nullifiedNotes.map(async (note, i) => {
@@ -352,7 +338,7 @@ describe('e2e_oxide_bridge', () => {
     const collected = collectTokenEffects(contract.address, simulation.offchainEffects);
 
     const spendMetadata = await Promise.all(
-      collected.nullifiedNotes.map(nullified => buildSpendMetadataFor(nullified.owner, nullified.randomness)),
+      collected.nullifiedNotes.map(nullified => buildSpendMetadataFor(nullified.owner, nullified.creationTxHash)),
     );
 
     const tokenOperation = await buildTokenOperation(
@@ -390,7 +376,6 @@ describe('e2e_oxide_bridge', () => {
       .with({ capsules: [teeNotesCapsule, requiredNullifiersCapsule, metadataCapsule, exitMessageHashesCapsule] });
 
     const { receipt } = await new BatchCall(wallet, [transferCall, publishDaCall]).send({ from });
-    recordCreatedNotes(receipt.txHash, tokenOperation.createdNotes);
     return receipt;
   }
 
@@ -470,7 +455,6 @@ describe('e2e_oxide_bridge', () => {
   it.each(bridgeExitCases)(
     '$name',
     async ({ scenario }) => {
-      noteCreationTxHash.clear();
       const [alice, bob] = accounts;
       const l1Client = deployL1ContractsValues.l1Client;
       const { rollupVersion } = deployL1ContractsValues;

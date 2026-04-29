@@ -1,0 +1,45 @@
+import 'dotenv/config';
+
+import { AztecAddress } from '@aztec/aztec.js/addresses';
+
+import type { Hex } from 'viem';
+
+export const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
+export const DEFAULT_TESTNET_SPONSORED_FPC =
+  '0x254082b62f9108d044b8998f212bb145619d91bfcd049461d74babb840181257';
+
+export function requireEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`Missing required env var ${name}. See scripts/.env.example.`);
+  }
+  return value;
+}
+
+export function nodeUrl(): string {
+  return process.env.AZTEC_NODE_URL ?? DEFAULT_TESTNET_NODE;
+}
+
+export function sponsoredFpcAddress(): AztecAddress {
+  return AztecAddress.fromString(process.env.SPONSORED_FPC_ADDRESS ?? DEFAULT_TESTNET_SPONSORED_FPC);
+}
+
+export function ethereumHost(): string {
+  return requireEnv('ETHEREUM_HOST');
+}
+
+export function l1PrivateKey(): Hex {
+  return requireEnv('L1_PRIVATE_KEY') as Hex;
+}
+
+export function portalAddress(): Hex {
+  return requireEnv('PORTAL_ADDRESS') as Hex;
+}
+
+export function tokenAddress(): Hex {
+  return requireEnv('TOKEN_ADDRESS') as Hex;
+}
+
+export function l2BridgeAddress(): AztecAddress {
+  return AztecAddress.fromString(requireEnv('L2_BRIDGE_ADDRESS'));
+}

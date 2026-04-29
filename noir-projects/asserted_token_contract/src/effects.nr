@@ -1,7 +1,10 @@
-use crate::{asserted_note::AssertedNote, schnorr::Signature};
+use crate::{
+    asserted_note::{AssertedNote, note_creation_tx_hash_slot},
+    schnorr::Signature,
+};
 use aztec::{
     note::{ConfirmedNote, note_metadata::NoteMetadata},
-    oracle::offchain_effect::emit_offchain_effect,
+    oracle::{capsules, offchain_effect::emit_offchain_effect},
     protocol::{address::AztecAddress, traits::{Deserialize, Serialize}},
 };
 
@@ -18,10 +21,14 @@ struct NullificationEffect {
     proven_note_hash: Field,
     metadata: NoteMetadata,
     signature: Signature,
+    /// Hash of the tx in which the note being nullified was created. Recorded in a capsule
+    /// by the recipient's `note_handler` during sync; zeroed if no entry is present (e.g.
+    /// the note was created in the current tx and the recipient hasn't synced it yet).
+    creation_tx_hash: Field,
 }
 
 impl NullificationEffect {
-    fn new(note: ConfirmedNote<AssertedNote>) -> Self {
+    fn new(note: ConfirmedNote<AssertedNote>, creation_tx_hash: Field) -> Self {
         Self {
             typ: NULLIFICATION_EFFECT_TYPE,
             amount: note.note.amount,
@@ -31,12 +38,25 @@ impl NullificationEffect {
             proven_note_hash: note.proven_note_hash,
             metadata: note.metadata,
             signature: note.note.signature,
+            creation_tx_hash,
         }
     }
 }
 
-pub unconstrained fn emit_nullification_effect(note: ConfirmedNote<AssertedNote>) {
-    emit_offchain_effect(NullificationEffect::new(note));
+pub unconstrained fn emit_nullification_effect(
+    contract_address: AztecAddress,
+    note: ConfirmedNote<AssertedNote>,
+) {
+    // The capsule was written by `note_handler` keyed by the note's unique note hash
+    // (see asserted_token_contract/src/delivery.nr). For a settled note, `proven_note_hash`
+    // *is* the unique note hash, so we can read it back here directly.
+    let creation_tx_hash: Field = capsules::load::<Field>(
+        contract_address,
+        note_creation_tx_hash_slot(note.proven_note_hash),
+        AztecAddress::zero(),
+    )
+        .unwrap_or(0);
+    emit_offchain_effect(NullificationEffect::new(note, creation_tx_hash));
 }
 
 #[derive(Serialize, Deserialize)]

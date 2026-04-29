@@ -100,6 +100,18 @@ unconstrained fn load_randomness(
 pub global ASSERTED_TOKEN_NOTE_SIGNATURE_CAPSULE_SLOT: Field =
     sha256_to_field("ASSERTED_TOKEN::NOTE_SIGNATURE".as_bytes());
 
+/// Slot under which we record the creation tx hash of a discovered note, keyed by the
+/// note's unique note hash. Written by the recipient's `note_handler` during sync,
+/// read by `emit_nullification_effect` so spending paths can include the creator tx
+/// hash in the offchain effect (and TS callers no longer have to query PXE for it).
+/// Keyed by unique note hash (not randomness) so collisions are impossible.
+pub global ASSERTED_TOKEN_NOTE_CREATION_TX_HASH_CAPSULE_SLOT: Field =
+    sha256_to_field("ASSERTED_TOKEN::NOTE_CREATION_TX_HASH".as_bytes());
+
+pub unconstrained fn note_creation_tx_hash_slot(unique_note_hash: Field) -> Field {
+    poseidon2_hash([ASSERTED_TOKEN_NOTE_CREATION_TX_HASH_CAPSULE_SLOT, unique_note_hash])
+}
+
 unconstrained fn load_signature(contract_address: AztecAddress, randomness: Field) -> Signature {
     let signature_capsule_slot =
         poseidon2_hash([ASSERTED_TOKEN_NOTE_SIGNATURE_CAPSULE_SLOT, randomness]);
@@ -111,12 +123,6 @@ unconstrained fn load_signature(contract_address: AztecAddress, randomness: Fiel
     );
 
     // Allow zeroed if no signature is found, to allow simulating before submission
-    let sig = signature.unwrap_or(std::mem::zeroed());
-
-    aztec::protocol::logging::debug_log_format(
-        "Fetched signature for randomness={0}: sLo={1}, sHi={2}, eLo={3}, eHi={4}",
-        [randomness, sig.s_lo, sig.s_hi, sig.e_lo, sig.e_hi],
-    );
-
-    sig
+    // We could probably add a submission mode capsule that enforces this to not be zero.
+    signature.unwrap_or(std::mem::zeroed())
 }
