@@ -30,15 +30,11 @@ import * as env from '../lib/env.js';
 import { getSyncedBlockHeader, setupContext } from '../lib/setup.js';
 import { simulateWithRealAccount } from '../lib/simulate_real_account.js';
 
-async function sleep(ms: number) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
-
 async function main() {
   const alias = process.argv[2];
   const amountStr = process.argv[3];
   if (!alias || !amountStr) {
-    throw new Error('Usage: yarn workspace @oxide/scripts mint-and-deposit <alias> <amount>');
+    throw new Error('Usage: yarn workspace @oxide/scripts ops:mint-and-deposit <alias> <amount>');
   }
   const amount = BigInt(amountStr);
 

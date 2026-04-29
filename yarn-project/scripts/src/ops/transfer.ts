@@ -28,7 +28,7 @@ async function main() {
   const toAlias = process.argv[3];
   const amountStr = process.argv[4];
   if (!fromAlias || !toAlias || !amountStr) {
-    throw new Error('Usage: yarn workspace @oxide/scripts transfer <from-alias> <to-alias> <amount>');
+    throw new Error('Usage: yarn workspace @oxide/scripts ops:transfer <from-alias> <to-alias> <amount>');
   }
   const amount = BigInt(amountStr);
 

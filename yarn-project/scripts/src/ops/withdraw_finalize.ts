@@ -62,7 +62,7 @@ async function main() {
   const fromAlias = process.argv[2];
   const blobArg = process.argv[3];
   if (!fromAlias || !blobArg) {
-    throw new Error('Usage: yarn workspace @oxide/scripts withdraw-finalize <from-alias> <resume-blob>');
+    throw new Error('Usage: yarn workspace @oxide/scripts ops:withdraw-finalize <from-alias> <resume-blob>');
   }
   const blob = decodeResumeBlob(blobArg);
   const burnTxHash = blob.burnTxHash;

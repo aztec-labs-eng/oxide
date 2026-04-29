@@ -71,6 +71,19 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
     console.log(`  loaded ${alias} → ${stored.address.toString()}`);
   }
 
+  // Register every other stored alias as a sender so the PXE can derive
+  // sender-aware tags for incoming notes from any of them. Without this, a
+  // recipient-only PXE only scans self-tags and misses notes from third parties.
+  const ownedAliases = new Set(Object.keys(accounts));
+  for (const alias of accountStore.listAll()) {
+    if (ownedAliases.has(alias)) {
+      continue;
+    }
+    const stored = accountStore.load(alias);
+    await wallet.registerSender(stored.address, alias);
+    console.log(`  registered sender ${alias} → ${stored.address.toString()}`);
+  }
+
   let l1Client: ExtendedViemWalletClient | undefined;
   if (opts.l1) {
     const ethHost = env.ethereumHost();

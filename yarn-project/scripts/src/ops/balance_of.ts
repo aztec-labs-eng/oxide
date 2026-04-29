@@ -9,7 +9,7 @@ import { setupContext } from '../lib/setup.js';
 async function main() {
   const alias = process.argv[2];
   if (!alias) {
-    throw new Error('Usage: yarn workspace @oxide/scripts balance-of <alias>');
+    throw new Error('Usage: yarn workspace @oxide/scripts ops:balance-of <alias>');
   }
 
   const ctx = await setupContext({ aliases: [alias] });

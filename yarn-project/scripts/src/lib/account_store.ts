@@ -1,7 +1,7 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -34,7 +34,7 @@ export function exists(alias: string): boolean {
 export function load(alias: string): { secret: Fr; salt: Fr; address: AztecAddress } {
   const file = pathFor(alias);
   if (!existsSync(file)) {
-    throw new Error(`No account named '${alias}'. Run \`yarn workspace @oxide/scripts create-l2-account ${alias}\` first.`);
+    throw new Error(`No account named '${alias}'. Run \`yarn workspace @oxide/scripts deploy:create-l2-account ${alias}\` first.`);
   }
   const stored: StoredAccount = JSON.parse(readFileSync(file, 'utf8'));
   return {
@@ -42,6 +42,15 @@ export function load(alias: string): { secret: Fr; salt: Fr; address: AztecAddre
     salt: Fr.fromHexString(stored.salt),
     address: AztecAddress.fromString(stored.address),
   };
+}
+
+export function listAll(): string[] {
+  if (!existsSync(ACCOUNTS_DIR)) {
+    return [];
+  }
+  return readdirSync(ACCOUNTS_DIR)
+    .filter(f => f.endsWith('.json'))
+    .map(f => f.slice(0, -'.json'.length));
 }
 
 export function save(alias: string, secret: Fr, salt: Fr, address: AztecAddress): void {

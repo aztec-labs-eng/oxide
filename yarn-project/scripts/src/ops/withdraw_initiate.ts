@@ -29,7 +29,7 @@ async function main() {
   const l1RecipientStr = process.argv[3];
   const amountStr = process.argv[4];
   if (!fromAlias || !l1RecipientStr || !amountStr) {
-    throw new Error('Usage: yarn workspace @oxide/scripts withdraw-initiate <from-alias> <l1-recipient> <amount>');
+    throw new Error('Usage: yarn workspace @oxide/scripts ops:withdraw-initiate <from-alias> <l1-recipient> <amount>');
   }
   const l1Recipient = EthAddress.fromString(l1RecipientStr);
   const amount = BigInt(amountStr);
@@ -117,7 +117,7 @@ async function main() {
   console.log('');
   console.log('Once the burn epoch is proven on L1 (testnet: minutes to hours), finalize with:');
   console.log('');
-  console.log(`  yarn workspace @oxide/scripts withdraw-finalize ${fromAlias} ${blob}`);
+  console.log(`  yarn workspace @oxide/scripts ops:withdraw-finalize ${fromAlias} ${blob}`);
 }
 
 main().catch(err => {
