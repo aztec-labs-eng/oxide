@@ -63,6 +63,10 @@ We model the system at one level shy of full bit-level fidelity:
 | Step 1 — `LegitExit` inductive (one `exit` constructor)              | concretized (TODO Step 1) |
 | Step 1 — `EnclaveExitValid.monotone`                                 | proved (TODO Step 1) |
 | Step 1 — `LegitExit.monotone` along `⊑`                              | proved (TODO Step 1) |
+| Step 2 — `tee_sign_exit_ok` body (Schnorr over `canonicalExitTsd`)   | expanded (TODO Step 2) |
+| Step 2 — `tee_sign_exit_chained_ok` body (existential preimage)      | expanded (TODO Step 2) |
+| Step 2 — `archive_contains_block` body (Merkle membership)           | expanded (TODO Step 2) |
+| Step 2 — `public_data_root_of` body                                  | kept opaque (projection); axiom `..._in_archive` added |
 | §8 bridge solvency                                                   | sorry — depends on L5 + L6 + L7 + trace induction |
 
 ## Stop points
@@ -74,11 +78,18 @@ We model the system at one level shy of full bit-level fidelity:
      `BlockHeader.state.partial.publicDataTree.root` of the operation
      anchor. Mechanical once we model the public-data subtree. Until
      then, `enclave_pk_registered_monotone` is axiomatic.
-  2. `tee_sign_exit_ok` is opaque. Body: build the canonical
-     `TeeSignedData{EXIT, …}` preimage, Poseidon2-serialize it, run
-     `verify_grumpkin_schnorr` against `(signer, exit_sig)`. Mechanical.
+  2. `tee_sign_exit_ok` and `tee_sign_exit_chained_ok` ✅ expanded
+     (TODO Step 2): bodies are `verify_grumpkin_schnorr` over the
+     `canonicalExitTsd` preimage (and the existential lift for the
+     chained form). `archive_contains_block` ✅ expanded to a
+     Merkle-membership existential.
   3. `ancestor_effects_proof_ok` and `ancestor_chain` opaque-bodies.
      Discharging each removes its companion `*_monotone` axiom.
+  4. `public_data_root_of` kept opaque (projection function). Step 2
+     added the `public_data_root_of_in_archive` axiom — the projected
+     anchor block is in the archive at the given root. Discharging it
+     requires a structural model of the archive tree (out of Step 2
+     scope; needed by L5 / Step 3).
 
 **Implementation-side** (from FORMAL_SPEC §12; informational here, not
 load-bearing for the spec): S-1 (signer-registry read at PXE head
@@ -297,6 +308,38 @@ structure ExitMsg where
   amount : Nat
   message_hash : Hash
 deriving Inhabited
+
+------------------------------------------------------------------------------
+-- ## §3.5 Cryptographic coercions (byte-identity)
+--
+-- The implementation freely converts between `Hash` (32-byte sha256
+-- output), `BlockHash` (32-byte block-header hash), `Field` (Grumpkin
+-- scalar field element, modulo a 254-bit prime), and `AztecAddr`
+-- (Field-encoded L2 contract address). At the Lean level we represent
+-- each as a single-`Nat` wrapper; the coercions below witness the
+-- byte-identity that the impl uses (`Fr.fromBuffer` / `AztecAddress.toField`
+-- / etc.). Kept opaque where prime-reduction matters (Hash → Field,
+-- BlockHash → Field) and definitional where the `Nat` wrapping is the
+-- only difference (Field → AztecAddr).
+------------------------------------------------------------------------------
+
+/-- `Hash → Field`: reinterpret a 32-byte sha256 output as a Grumpkin
+    field element by reducing modulo the field prime. Models
+    `Fr.fromBuffer` in the impl. Opaque — we don't model the field
+    prime explicitly. -/
+opaque hash_as_field : Hash → Field
+
+/-- `BlockHash → Field`: reinterpret a block-header hash as a Field
+    element. The L2 archive tree stores block hashes as Field leaves
+    under this coercion. Opaque (same modulus story as
+    `hash_as_field`). -/
+opaque block_hash_as_field : BlockHash → Field
+
+/-- `Field → AztecAddr`: an L2 contract address is a Field element
+    wrapped as an `AztecAddr`. Both share the same underlying `Nat`
+    representation (single-`Nat` wrappers from §0), so the coercion is
+    definitional. -/
+def field_as_aztec_addr (f : Field) : AztecAddr := ⟨f.val⟩
 
 ------------------------------------------------------------------------------
 -- ## §1 State
@@ -623,22 +666,57 @@ structure OperationContext where
   exit_sigs : List GrumpkinSig         -- one per exit (paired)
 deriving Inhabited
 
+/-- The canonical EXIT-domain `TeeSignedData` preimage that the
+    operation's `e_sign_exit` builds (signer.ts:584-697 + types.ts:64-86).
+    Used by both `tee_sign_exit_ok` (operation-level binding) and
+    `tee_sign_exit_chained_ok` (existential at the chained-cosig level).
+
+    Field map:
+      * `domain := EXIT`
+      * `anchor_block_hash := op.spend.anchor`
+      * `token_address := s.portal.l2_bridge` (coerced to `AztecAddr` —
+        same `Nat` wrapper, see §3.5)
+      * `signed_commitment := exit.message_hash` (coerced to `Field` via
+        `hash_as_field` — `Fr.fromBuffer` in the impl)
+      * `required_nullifiers := {null(in) | in ∈ op.inputs} ∪
+        {nullifier_for_l1_msg(d) | d ∈ op.deposits}`
+      * `tee_notes := {silo(c) | c ∈ op.created}`
+      * `exit_message_hashes := {e.message_hash | e ∈ op.exits}`
+        (each coerced via `hash_as_field`; today MAX_EXITS = 1 by §12 F-1).
+
+    By `poseidon2_collision_free` (A2), the serialization of this
+    record is unique up to its field values — so a verified Schnorr
+    signature over `poseidon2_serialize (canonicalExitTsd …)` pins the
+    operation context's `(anchor, token, h_exit, req_nulls, tee_notes,
+    exits)` exactly. This is the load-bearing piece for L5 / Step 3. -/
+def canonicalExitTsd
+    (anchor : BlockHash) (token : Field) (h_exit : Hash)
+    (req_nulls : List Nullifier) (tee_notes : List Field)
+    (exits : List Hash) : TeeSignedData :=
+  { domain := TeeDomain.EXIT,
+    anchor_block_hash := anchor,
+    token_address := field_as_aztec_addr token,
+    signed_commitment := hash_as_field h_exit,
+    required_nullifiers := req_nulls,
+    tee_notes := tee_notes,
+    exit_message_hashes := exits.map hash_as_field }
+
 /-- The canonical `TeeSignedData{EXIT, ...}` Schnorr check for an exit
-    attestation: built from the op's anchor, token address, exit message
-    hash, the union of input + deposit nullifiers (in `required_nullifiers`),
-    and `silo(c)` for each created note (in `tee_notes`). Body opaque;
-    discharges to `verify_grumpkin_schnorr` over the canonical preimage
-    once `poseidon2_serialize` is unfolded. -/
-opaque tee_sign_exit_ok :
-  /- op anchor -/ BlockHash →
-  /- token address -/ Field →
-  /- exit msg hash -/ Hash →
-  /- required nullifiers (inputs ∪ deposits) -/ List Nullifier →
-  /- tee notes (created note silos) -/ List Field →
-  /- exit msg hashes set -/ List Hash →
-  /- signer pubkey -/ Field × Field →
-  /- exit signature -/ GrumpkinSig →
-  Prop
+    attestation. **Body unfolded** (TODO Step 2): builds the canonical
+    EXIT-domain preimage via `canonicalExitTsd`, Poseidon2-serializes
+    it, and runs `verify_grumpkin_schnorr` against the (signer, sig)
+    pair. By `grumpkin_schnorr_unforgeable` (A1g), success implies that
+    the secret key paired to `signer` produced `sig` over this exact
+    preimage. -/
+def tee_sign_exit_ok
+    (anchor : BlockHash) (token : Field) (h_exit : Hash)
+    (req_nulls : List Nullifier) (tee_notes : List Field)
+    (exits : List Hash) (signer : Field × Field)
+    (sig : GrumpkinSig) : Prop :=
+  verify_grumpkin_schnorr signer
+    (poseidon2_serialize
+       (canonicalExitTsd anchor token h_exit req_nulls tee_notes exits))
+    sig
 
 /-- §6 EnclaveExitValid (rewritten over `OperationContext`):
 
@@ -696,27 +774,76 @@ structure FinalCtx where
 deriving Inhabited
 
 /-- The block hash `β` belongs to the L2 archive at archive root `r`.
-    Opaque; expands to a Merkle proof of `β`'s leaf in the archive-tree
-    rooted at `r`. -/
-opaque archive_contains_block : BlockHash → MRoot → Prop
+    **Body unfolded** (TODO Step 2): there exists a Merkle path proving
+    `block_hash_as_field β` is a leaf of the archive tree rooted at
+    `r`. The byte-identity coercion `block_hash_as_field` matches the
+    impl's archive-leaf encoding (block hashes are stored as Field
+    elements in the archive tree).
 
-/-- The public-data root projection from an archive root. Opaque; in
-    the impl, this is the `BlockHeader.state.partial.publicDataTree.root`
-    of whichever block's archive matches `r`. Used to pin the
-    `enclave_pk_registered_at` check at `r`. -/
+    Persistence under archive growth is (A4) `merkle_monotone`: once
+    `(β, r, π)` is a valid membership triple, it stays valid for every
+    later state. This makes `archive_contains_block` automatically
+    monotone along `⊑` without a separate axiom. -/
+def archive_contains_block (β : BlockHash) (r : MRoot) : Prop :=
+  ∃ (π : MPath), merkle_in (block_hash_as_field β) r π
+
+/-- The public-data anchor block at archive root `r`. The name is a
+    historical misnomer — the function returns a `BlockHash` that
+    `enclave_pk_registered_at` uses to look up `BlockHeader.state.partial.
+    publicDataTree.root` of the most recent block at archive position
+    `r`. Kept **opaque** (projection function with no inductive body
+    — the §6 atom expansion of TODO Step 2 documents what it projects
+    rather than substituting a body). Discharging the axiom below
+    requires a structural model of the archive tree, which is out of
+    scope for Step 2. -/
 opaque public_data_root_of : MRoot → BlockHash
 
+/-- The block returned by `public_data_root_of r` is itself a leaf of
+    the archive tree at root `r`. By construction in the impl: the
+    public-data anchor is the most recent block in the archive at root
+    `r`, hence in the archive at that root. The forward implication
+    plus (A4) `merkle_monotone` is what lets L5 (TODO Step 3) chain the
+    Step-1 enclave's `enclave_pk_registered_at` check at the
+    `public_data_root_of`-projected anchor back to a registry-membership
+    fact at the archive root. Stated axiomatically — discharging it
+    requires a body for `public_data_root_of`'s projection plus the
+    underlying archive-tree structure (neither of which we expose). -/
+axiom public_data_root_of_in_archive :
+  ∀ (r : MRoot), archive_contains_block (public_data_root_of r) r
+
 /-- The Step-1 EXIT-domain Grumpkin-Schnorr check at the final-step
-    level: same canonical preimage as `tee_sign_exit_ok`, but read off
-    the chained metadata. Opaque; discharges from
-    `verify_grumpkin_schnorr` once expanded. -/
-opaque tee_sign_exit_chained_ok :
-  /- archive root -/ MRoot →
-  /- exit msg hash -/ Hash →
-  /- step-1 metadata anchor -/ BlockHash →
-  /- step-1 metadata signer -/ Field × Field →
-  /- step-1 exit sig -/ GrumpkinSig →
-  Prop
+    level. **Body unfolded** (TODO Step 2): there exists an operation
+    context `(token, req_nulls, tee_notes, exits)` over which the
+    canonical EXIT-domain preimage was Schnorr-signed. The L1 side
+    does not see the operation context's per-tx fields (those live in
+    the L2 trusted slice's `tx_effects`); it only sees the metadata
+    anchor and the exit-message hash, plus the archive root. The
+    existential captures that *some* canonical preimage matches the
+    signature; combined with `archive_contains_block metadata_anchor
+    archive_root` (a separate conjunct in `EnclaveFinalValid`), this
+    binds the signature to the operation's L2 effects.
+
+    The `archive_root` parameter is intentionally not used in the
+    body — the binding to `archive_root` lives in the
+    `archive_contains_block ctx.exit_metadata_anchor ctx.archive_root`
+    conjunct of `EnclaveFinalValid` (FORMAL_SPEC §6 line 302) rather
+    than inside the Schnorr preimage itself (the impl's
+    `TeeSignedData{EXIT, …}` does not include `archive_root`).
+
+    By `poseidon2_collision_free` (A2) plus
+    `grumpkin_schnorr_unforgeable` (A1g), the existential witnesses
+    `(token, req_nulls, tee_notes, exits)` are uniquely determined by
+    `(metadata_anchor, h_exit, signer, sig)`. L5 (TODO Step 3)
+    extracts them by re-running the verify and reading the preimage
+    off `op.exit_sig`. -/
+def tee_sign_exit_chained_ok
+    (_archive_root : MRoot) (h_exit : Hash)
+    (metadata_anchor : BlockHash) (signer : Field × Field)
+    (sig : GrumpkinSig) : Prop :=
+  ∃ (token : Field) (req_nulls : List Nullifier)
+    (tee_notes : List Field) (exits : List Hash),
+    tee_sign_exit_ok metadata_anchor token h_exit
+                     req_nulls tee_notes exits signer sig
 
 def EnclaveFinalValid (s : GlobalState) (ctx : FinalCtx) : Prop :=
   -- The archive root is proven on L1.
@@ -1904,12 +2031,18 @@ in order yields a complete proof of `bridge_solvency`:
      definition of `⊑`, the third is `enclave_pk_registered_monotone`
      (axiom). Mechanical.
 
-  2. **Atom expansion.** Fill in the bodies of `addr_preimage_ok`,
-     `nsk_ok`, `ancestor_effects_proof_ok`, `tee_sign_exit_ok`,
-     `tee_sign_exit_chained_ok`, `archive_contains_block`,
-     `public_data_root_of`, etc., per FORMAL_SPEC §6 / §11. Each
-     reduces to a Merkle-membership / Poseidon2-serialization /
-     Schnorr-verify body. Several hours of careful Lean work.
+  2. **Atom expansion.** TODO Step 2 closed for the four critical
+     EXIT-cosig atoms: `tee_sign_exit_ok` and
+     `tee_sign_exit_chained_ok` are now `def`s over the
+     `canonicalExitTsd` preimage; `archive_contains_block` is a
+     Merkle-membership existential; `public_data_root_of` stays
+     opaque (projection function) but ships with the load-bearing
+     axiom `public_data_root_of_in_archive`. The remaining §6 atoms
+     (`addr_preimage_ok`, `nsk_ok`, `ancestor_effects_proof_ok`,
+     `siloed_unique_match`, `has_log_*`, `ancestor_chain`,
+     `enclave_pk_registered_at`) are still opaque; expanding them
+     drops the `*_monotone` axioms but is not load-bearing for the
+     §8 induction itself.
 
   3. **L5 (cosig ⇒ LegitExit), L7 (per-user containment).** Sketched
      in FORMAL_SPEC §9. Both reduce, given L1a/L1b + `Legit.monotone`,

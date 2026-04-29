@@ -48,7 +48,11 @@ lake build
 | **Step 1** `LegitExit` inductive | 📐 concretized | Single `exit` constructor mirroring `Legit.spend`: ≥ 1 input note (each `Legit s'`), co-output `Legit s` witnesses, conservation, all input/deposit nullifiers in `s.l2.nullifiers`, `EnclaveExitValid s op e σ`, plus `e.message_hash = canonical_exit_hash e.recipient e.amount`. Replaces the v0.1 opaque shim. |
 | **Step 1** `EnclaveExitValid.monotone` | ✅ proved | Lifts the four conjuncts: `EnclaveSpendValid.monotone` for spends, conservation is state-independent, `tee_sign_exit_ok` rewrites by `l2_bridge` invariance, `enclave_pk_registered_monotone` for the registry atom. |
 | **Step 1** `LegitExit.monotone` | ✅ proved | Case analysis on the single `exit` constructor. Chains `s_inner ⊑ s' ⊑ s` by transitivity, reuses `Legit.monotone` for co-output legitimacy, and lifts `EnclaveExitValid` via `EnclaveExitValid.monotone`. |
-| **§8** `bridge_solvency` | ⚠️ `sorry` | Reduces to L5 + L6 + L7 + trace-induction bookkeeping (L1a + L1b + `Legit.monotone` + `LegitExit.monotone` + Step 0 trace model are now in hand; Step 2–6 of `TODO.md` are the remaining work). |
+| **Step 2** `tee_sign_exit_ok` body | 📐 expanded | `verify_grumpkin_schnorr signer (poseidon2_serialize (canonicalExitTsd …)) sig`. The `canonicalExitTsd` helper builds the canonical `TeeSignedData{EXIT, …}` per FORMAL_SPEC §6 lines 273-281. |
+| **Step 2** `tee_sign_exit_chained_ok` body | 📐 expanded | Existential over the per-operation fields (token, req-nulls, tee-notes, exits) that the L1 side does not see at sign-time. Schnorr verification anchored at the metadata anchor; archive-root binding lives separately in `archive_contains_block`. |
+| **Step 2** `archive_contains_block` body | 📐 expanded | `∃ π, merkle_in (block_hash_as_field β) r π`. Persistence is (A4) `merkle_monotone`. |
+| **Step 2** `public_data_root_of` body | 🔒 kept opaque | Projection function (no inductive body to fill in). Ships with new axiom `public_data_root_of_in_archive`: the projected anchor is in the archive at the given root. Load-bearing for L5 / Step 3. |
+| **§8** `bridge_solvency` | ⚠️ `sorry` | Reduces to L5 + L6 + L7 + trace-induction bookkeeping (L1a + L1b + `Legit.monotone` + `LegitExit.monotone` + Step 0 trace model + Step 1 `LegitExit` + Step 2 EXIT-cosig atom bodies are now in hand; Step 3–6 of `TODO.md` are the remaining work). |
 
 `#print axioms` confirms the trust footprint. The discharged
 double-spend lemmas depend only on Lean core (`propext`, `Quot.sound`).
@@ -65,36 +69,41 @@ each depend only on Lean core (`propext`, `Classical.choice`,
 
 Sprint 1 (`Legit.monotone` + `L1a_claim_legit` + `L1b_spend_legit`),
 TODO Step 0 (`Transition` / `Step` / `Trace` / `WellFormedTrace` /
-`releases` / `deposits` / `actualReleased` / `depositedSum`), and
-TODO Step 1 (`LegitExit` inductive + `LegitExit.monotone` +
-`EnclaveExitValid.monotone`) are **closed**. Remaining stops, in
-order, yield a complete proof of `bridge_solvency`. See `TODO.md`
-for the granular work plan.
+`releases` / `deposits` / `actualReleased` / `depositedSum`), TODO
+Step 1 (`LegitExit` inductive + `LegitExit.monotone` +
+`EnclaveExitValid.monotone`), and TODO Step 2 (the four EXIT-cosig
+atoms `tee_sign_exit_ok` / `tee_sign_exit_chained_ok` /
+`archive_contains_block` / `public_data_root_of`) are **closed**.
+Remaining stops, in order, yield a complete proof of
+`bridge_solvency`. See `TODO.md` for the granular work plan.
 
-1. **Atom expansion** (`TODO.md` Step 2). Fill in the bodies of
-   `addr_preimage_ok`, `nsk_ok`, `ancestor_effects_proof_ok`,
-   `siloed_unique_match`, `tee_sign_exit_ok`, `tee_sign_exit_chained_ok`,
-   `archive_contains_block`, `public_data_root_of`, etc., per
-   FORMAL_SPEC §6 / §11. Each reduces to a Merkle-membership /
-   Poseidon2-serialization / Schnorr-verify body. Discharging each
-   removes its companion monotonicity axiom.
-
-2. **L5 (cosig ⇒ `LegitExit`)** (`TODO.md` Step 3). `T_l1withdraw`
+1. **L5 (cosig ⇒ `LegitExit`)** (`TODO.md` Step 3). `T_l1withdraw`
    success ⇒ `EnclaveFinalValid` ⇒ Step-1 EXIT-domain Schnorr (uses
-   `grumpkin_schnorr_unforgeable` + `enclave_pk_registered_monotone`)
-   ⇒ inputs `Legit` (via L1b) ⇒ `LegitExit` (via the new inductive).
+   `grumpkin_schnorr_unforgeable` + `enclave_pk_registered_monotone`
+   + `public_data_root_of_in_archive` to chain the registry check
+   from the public-data anchor back to the archive root) ⇒ inputs
+   `Legit` (via L1b) ⇒ `LegitExit` (via the new inductive).
 
-3. **L6 cross-path partition** (`TODO.md` Step 4). Axiomatize the
+2. **L6 cross-path partition** (`TODO.md` Step 4). Axiomatize the
    `FORCED_EXIT_VERIFIER.verify` public-input contract; discharge
    `recover_msg_legitimacy` and `recover_notes_legitimacy`; combine
    with `L6_cross_path_disjoint` (already proved).
 
-4. **L7 per-user containment** (`TODO.md` Step 5). Bookkeeping over
+3. **L7 per-user containment** (`TODO.md` Step 5). Bookkeeping over
    replay-set monotonicity + chain-distinctness from the per-path
    identifiers.
 
-5. **§8 trace induction** (`TODO.md` Step 6). Compose into
+4. **§8 trace induction** (`TODO.md` Step 6). Compose into
    `bridge_solvency` by induction on `WellFormedTrace`.
+
+5. **Optional: remaining §6 atoms** — expanding `addr_preimage_ok`,
+   `nsk_ok`, `ancestor_effects_proof_ok`, `siloed_unique_match`,
+   `has_log_*`, `ancestor_chain`, `enclave_pk_registered_at` would
+   drop the three remaining monotonicity axioms
+   (`enclave_pk_registered_monotone`, `ancestor_effects_proof_monotone`,
+   `ancestor_chain_monotone`). Not load-bearing for the §8 induction
+   itself — kept as `opaque` until the L1a/L1b substantive content
+   is exercised end-to-end.
 
 ### Implementation-side (informational only — not load-bearing for the spec)
 
@@ -176,23 +185,26 @@ The proof relies on:
   states that the corresponding opaque l2-reading predicate preserves
   along `⊑`. Justified by archive prefix-monotonicity + (A4); kept
   axiomatic until each predicate body is unfolded.
+- **Archive-projection axiom**: `public_data_root_of_in_archive`
+  states that the public-data anchor block (`public_data_root_of r`)
+  is itself a leaf of the archive tree at root `r`. Justified by
+  construction in the impl (the projection picks the most recent
+  block at archive position `r`); kept axiomatic until the
+  archive-tree structure is modelled. Load-bearing for L5 (Step 3).
 
 ## Next steps (spec-recommended order)
 
 See `TODO.md` for the per-step plan.
 
-1. **Expand the §6 atoms** (TODO Step 2 — `addr_preimage_ok`,
-   `nsk_ok`, `ancestor_effects_proof_ok`, `tee_sign_exit_ok`,
-   `tee_sign_exit_chained_ok`, `archive_contains_block`,
-   `public_data_root_of`, etc.) to their Merkle / Poseidon2 /
-   Schnorr bodies. As bodies land, several of the currently-axiomatic
-   monotonicity claims become provable.
-2. **Prove L5 (cosig ⇒ `LegitExit`)** (TODO Step 3) as bookkeeping
-   over the now-usable `Legit` / `LegitExit` structure.
-3. **Discharge L6 cross-path partition** (TODO Step 4) by modelling
+1. **Prove L5 (cosig ⇒ `LegitExit`)** (TODO Step 3) — now unblocked
+   by Step 2's atom bodies. From `EnclaveFinalValid s ctx`, extract
+   the operation context's preimage via `tee_sign_exit_chained_ok`'s
+   existential, identify it (Poseidon2 collision-freeness), and
+   chain through `EnclaveExitValid` to a `LegitExit` witness.
+2. **Discharge L6 cross-path partition** (TODO Step 4) by modelling
    the `withdrawFrozenNotes` Noir-proof contract via
    `forced_exit_verifier_sound`.
-4. **L7 per-user containment** (TODO Step 5).
-5. **`bridge_solvency` falls out** by induction on `WellFormedTrace`
+3. **L7 per-user containment** (TODO Step 5).
+4. **`bridge_solvency` falls out** by induction on `WellFormedTrace`
    (TODO Step 6) via the `Trace` / `releases` / `deposits` /
    `actualReleased` / `depositedSum` structure.

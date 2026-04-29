@@ -105,7 +105,7 @@ Subsidiary additions: `canonical_exit_hash : EthAddr → Nat → Hash`
 opaque (the canonical L2→L1 exit-message hash; ties `e.message_hash`
 to `(e.recipient, e.amount)` via sha256 collision-resistance).
 
-### Step 2 — Atom expansion (§6 stop point)
+### Step 2 — Atom expansion (§6 stop point) ✅ DONE
 
 L5 / L6 / L7 cannot chain without bodies for the §6 atoms. Expanding
 each removes its companion monotonicity axiom, and lets the
@@ -114,13 +114,57 @@ unforgeability axioms (`grumpkin_schnorr_unforgeable`,
 `signed_by` witness that, composed with `enclave_pk_registered_at`,
 constrains who signed. Required for L5:
 
-- [ ] `tee_sign_exit_ok`: Poseidon2-serialize the `TeeSignedData{EXIT,
-  …}` preimage and `verify_grumpkin_schnorr` over it.
-- [ ] `tee_sign_exit_chained_ok`: same, anchored at `archive_root`.
-- [ ] `archive_contains_block`: Merkle membership in the archive tree
-  at a given root.
-- [ ] `public_data_root_of`: project the public-data root from the
-  block at the archive position.
+- [x] `tee_sign_exit_ok`: Poseidon2-serialize the `TeeSignedData{EXIT,
+  …}` preimage and `verify_grumpkin_schnorr` over it. Body is now
+  `verify_grumpkin_schnorr signer (poseidon2_serialize
+  (canonicalExitTsd anchor token h_exit req_nulls tee_notes exits))
+  sig`. The helper `canonicalExitTsd` constructs the canonical
+  `TeeSignedData{EXIT, …}` record per FORMAL_SPEC §6 lines 273-281,
+  using byte-identity coercions `hash_as_field` (impl
+  `Fr.fromBuffer`) and `field_as_aztec_addr` (definitional `Nat`
+  unwrap).
+- [x] `tee_sign_exit_chained_ok`: same canonical preimage as
+  `tee_sign_exit_ok`, but with the per-operation fields
+  `(token, req_nulls, tee_notes, exits)` existentially quantified —
+  the L1 side does not see them at sign-time. The `archive_root`
+  binding lives in the separate `archive_contains_block
+  metadata_anchor archive_root` conjunct of `EnclaveFinalValid`
+  (the impl's `TeeSignedData{EXIT, …}` does not include
+  `archive_root` in its preimage). By
+  `poseidon2_collision_free` + `grumpkin_schnorr_unforgeable`,
+  the existential witnesses are uniquely determined; L5 (Step 3)
+  extracts them by re-running the verify.
+- [x] `archive_contains_block`: now `∃ π, merkle_in
+  (block_hash_as_field β) r π`. Persistence under `⊑` is (A4)
+  `merkle_monotone`, so this atom needs no companion monotonicity
+  axiom.
+- [x] `public_data_root_of`: kept opaque (it's a projection
+  function — the impl reads
+  `BlockHeader.state.partial.publicDataTree.root` of the most
+  recent block at archive position `r`, with no inductive body to
+  fill in). Step 2 added the load-bearing axiom
+  `public_data_root_of_in_archive`: the projected anchor is itself
+  in the archive at the given root. This is what L5 / Step 3 needs
+  to chain `enclave_pk_registered_at` at the archive's
+  public-data anchor back to a registry-membership fact at the
+  archive root.
+
+Subsidiary additions (§3.5 byte-identity coercions):
+
+- `hash_as_field : Hash → Field` — opaque `Fr.fromBuffer`
+  reinterpretation.
+- `block_hash_as_field : BlockHash → Field` — opaque archive-leaf
+  encoding.
+- `field_as_aztec_addr : Field → AztecAddr` — definitional `Nat`
+  unwrap (both single-`Nat` wrappers from §0).
+
+`#print axioms EnclaveExitValid.monotone` confirms no new axioms
+introduced for the EXIT-cosig path: it still depends only on the
+three pre-existing opaque-atom monotonicity axioms
+(`enclave_pk_registered_monotone`, `ancestor_effects_proof_monotone`,
+`ancestor_chain_monotone`). Adding `public_data_root_of_in_archive`
+is the only new axiom in Step 2; it's load-bearing for L5 (Step 3),
+not for any currently-proved lemma.
 
 The other §6 atoms (`addr_preimage_ok`, `nsk_ok`,
 `ancestor_effects_proof_ok`, `siloed_unique_match`, `has_log_*`,
