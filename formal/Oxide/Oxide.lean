@@ -358,12 +358,24 @@ opaque has_log_metadata : TxEffects → (Field × Field) → BlockHash → Prop
 opaque has_log_exit_message_hashes : TxEffects → List Hash → Prop
 opaque ancestor_chain : BlockHash → BlockHash → L2Trusted → Prop
 
-/-- The §12.1 load-bearing predicate: the signer's Grumpkin pubkey was
-    in `approved_signers` at the time the note's anchor block existed.
-    Today the implementation does NOT enforce this at the past anchor
-    (`signer.ts:508` / `signer.ts:732` carry
-    `TODO: validate that the signer is registered on L1`); sync-side
-    reads at the PXE head. -/
+/-- The §12 S-1 load-bearing predicate: the signer's Grumpkin pubkey is
+    in `approved_signers` at the operation's anchor block (the spend's
+    `sp.anchor`), verified via Merkle proof against
+    `BlockHeader.state.partial.publicDataTree.root` of that anchor.
+
+    Per DESIGN.md:158 — *"a membership proof `noteSignerPublicKey` →
+    `publicDataTreeRoot` → current `anchorBlockHash`"* — the predicate
+    is rooted at the **operation's** anchor, not at the prior
+    `metadata.anchor_block_hash` and not at the PXE head.
+
+    Today the implementation reads at the PXE head:
+    `signer.ts:508` and `signer.ts:732` carry
+    `TODO: validate that the signer is registered on L1` (skip the
+    check entirely); `validation.nr::validate_signer_registration`
+    reads via `UtilityContext::new()` rather than via a Merkle proof
+    at `operation.anchor_block_hash`. PXE head is forward of the
+    operation anchor, so retroactive registrations pass the impl
+    check but fail the spec-correct check. -/
 opaque enclave_pk_registered_at : (Field × Field) → BlockHash → L2Trusted → Prop
 
 /-- Reconstruct the TEE-signed Poseidon2 preimage from a note's bound
@@ -393,7 +405,10 @@ opaque nullifier_of_note : AssertedNote → Nullifier
 opaque silo : AssertedNote → Field
 
 /-- §6 EnclaveNoteValid: the per-note conjuncts of `EnclaveSpendValid`,
-    each bound to that note's *creation* tx effects. -/
+    each bound to that note's *creation* tx effects. The
+    `enclave_pk_registered_at` check lives in `EnclaveSpendValid` (not
+    here), because per DESIGN.md:158 it is verified at the operation's
+    anchor — which is `sp.anchor`, not `note_anchor n`. -/
 def EnclaveNoteValid (s : GlobalState)
     (n : AssertedNote) (tx : TxEffects) : Prop :=
   ancestor_effects_proof_ok tx (note_anchor n) s.l2 ∧
@@ -403,11 +418,11 @@ def EnclaveNoteValid (s : GlobalState)
   has_log_metadata tx (note_signer n) (note_anchor n) ∧
   verify_grumpkin_schnorr (note_signer n)
                           (poseidon2_serialize (tee_signed_data_for_note n))
-                          n.signature ∧
-  enclave_pk_registered_at (note_signer n) (note_anchor n) s.l2
+                          n.signature
 
 /-- §6 EnclaveSpendValid: per-note checks plus the preamble (address +
-    NSK) and the ancestor-chain step. -/
+    NSK), the ancestor-chain step, and the operation-anchor signer-
+    registry check (S-1). -/
 def EnclaveSpendValid (s : GlobalState) (sp : SpendInputs) : Prop :=
   sp.creation_effects.length = sp.input_notes.length ∧
   addr_preimage_ok sp.addr_preimage
@@ -415,7 +430,10 @@ def EnclaveSpendValid (s : GlobalState) (sp : SpendInputs) : Prop :=
   nsk_ok sp.nsk sp.addr_preimage ∧
   (∀ p ∈ sp.input_notes.zip sp.creation_effects,
       EnclaveNoteValid s p.fst p.snd) ∧
-  (∀ n ∈ sp.input_notes, ancestor_chain (note_anchor n) sp.anchor s.l2)
+  (∀ n ∈ sp.input_notes, ancestor_chain (note_anchor n) sp.anchor s.l2) ∧
+  -- S-1: each note's signer must be in `approved_signers` at the
+  -- operation's anchor (DESIGN.md:158).
+  (∀ n ∈ sp.input_notes, enclave_pk_registered_at (note_signer n) sp.anchor s.l2)
 
 /-- §6 EnclaveExitValid: spend conditions plus an exit-message binding
     and value conservation across `inputs ↦ change ∪ exit`. -/
@@ -442,6 +460,48 @@ def EnclaveFinalValid (s : GlobalState) (ctx : FinalCtx) : Prop :=
                                   ctx.exit_message_hash)
                ctx.ecdsa_sig ∧
   s.portal.tee_bindings ctx.signer_addr ≠ none
+
+/-- Inputs to `e_sign_forced` for a post-freeze forced-exit step. -/
+structure ForcedExitInputs where
+  spend : SpendInputs
+  amount : Nat
+  recipient : EthAddr
+  nullifiers : List Nullifier
+  freeze : FrozenSnap
+deriving Inhabited
+
+/-- The L2 archive-root associated with a block's archive position. Opaque
+    coercion bridging `BlockHash` and the `Field`-typed archive root used
+    in `FrozenSnap.archive_root` and the `ForcedExitDigest` preimage. -/
+opaque anchor_archive_root : BlockHash → Field
+
+/-- The (frozen-archive) nullifier set against which `T_recover_notes`
+    must show non-inclusion. Modelled opaquely; the Noir verifier's
+    public-input contract is the load-bearing semantics. -/
+opaque frozen_nullifiers : FrozenSnap → Nullifier → Bool
+
+/-- §6 EnclaveForcedExitValid: per-spend validity, value conservation
+    against `amount`, and the **S-2** binding that the operation's anchor
+    is exactly the freeze's archive anchor.
+
+    Without this binding, the TEE's non-inclusion preflight runs against
+    `operation.anchorBlockHeader.state.partial.nullifierTree.root` while
+    the Noir verifier (and the L1 cosig) is over `freeze.archive_root`.
+    The two diverge whenever `operation.anchor < freeze.archive_root`,
+    leaving room for the cosig to be issued for a nullifier that was
+    already nullified between the two roots. The Noir verifier still
+    catches the bad case under the standard public-input contract, but
+    the spec / proof requires the binding explicit so L6's cross-path
+    disjointness goes through against this code path. -/
+def EnclaveForcedExitValid (s : GlobalState) (fe : ForcedExitInputs) : Prop :=
+  EnclaveSpendValid s fe.spend ∧
+  -- S-2: operation anchor's archive root = freeze.archive_root.
+  anchor_archive_root fe.spend.anchor = fe.freeze.archive_root ∧
+  -- value conservation: Σ in.amount = amount
+  fe.spend.input_notes.foldl (fun acc n => acc + n.amount) 0 = fe.amount ∧
+  -- non-inclusion of each provided nullifier in the frozen archive's
+  -- nullifier tree (the Noir verifier's load-bearing claim).
+  (∀ ν ∈ fe.nullifiers, frozen_nullifiers fe.freeze ν = false)
 
 /-- §6 EnclaveClaimValid: the deposit-claim attestation. The TEE recomputes
     the inbox `messageHash` from `(secret, recipient, portal, chainId, amount,
@@ -699,10 +759,6 @@ theorem L6a_no_double_consume :
     L6a_replay_rejected s' epoch leafIdx hC
   rw [hNone] at h₂
   exact Option.noConfusion h₂
-
-/-- The (frozen-archive) nullifier set against which `T_recover_notes`
-    must show non-inclusion. Modelled opaquely; see §12 stop-point. -/
-opaque frozen_nullifiers : FrozenSnap → Nullifier → Bool
 
 /-- L6 cross-path disjointness: a balance recoverable through one path
     is not recoverable through the other. The argument:

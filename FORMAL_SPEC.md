@@ -220,8 +220,11 @@ EnclaveSpendValid s sp ≔
  ∧ teeMetadata.anchor   is_ancestor_of   sp.op_anchor
  ∧ verify_grumpkin_schnorr (teeMetadata.pkX, teeMetadata.pkY)
                             (poseidon2_serialize TeeSignedData{NOTE, …}) sp.note_sig
- ∧ enclave_pk_registered_at  teeMetadata.signer  s.public_data  sp.creation_effects.anchor
-                                                                -- TODO: TEE-side check (§12.2)
+ ∧ enclave_pk_registered_at  teeMetadata.signer  sp.op_anchor.publicDataRoot
+                                                                -- DESIGN.md:158 — membership proof of `approved_signers[signer]`
+                                                                -- in publicDataTreeRoot of the *operation's* anchor block
+                                                                -- (not the prior `metadata.anchor_block_hash`, and not the PXE head).
+                                                                -- See §12.1 for the implementation gap.
 
 EnclaveExitValid s sp exit ≔
    ∀ in ∈ sp.inputs. EnclaveSpendValid s in
@@ -386,18 +389,62 @@ There is currently no L2 `consume_l1_to_l2_message`-equivalent preflight on the 
 
 ## §12 Implementation deviations from DESIGN
 
-The POC simplifies several pieces of DESIGN. Each is a place where the proof either has nothing to bite into yet, or proves something narrower than DESIGN intends. The list is materially shorter than v0 — the freeze migration, transfer flow, and TEE input-validation gaps that v0 flagged are all closed.
+The POC simplifies several pieces of DESIGN. Each entry below is one of three kinds:
 
-1. **TEE-side signer registry not yet checked at the past anchor.** `TeeSigner.validateSpends` and `signExitFinalization` carry `TODO: validate that the signer is registered on L1` (`signer.ts:508`, `signer.ts:732`); only the cryptographic correctness of the past attestation is verified, not its membership in `tee_bindings` at the time of creation. Sync-side validation (`validation.nr::validate_signer_registration`) reads `approved_signers` at the **PXE head**, not at `metadata.anchor_block_hash`, so it tolerates de-listed signers if their notes are still in flight. **§6's `enclave_pk_registered_at` predicate is the load-bearing assumption we currently rely on past §0 — closing this gap is required before L1 / L5 are proven against the code.**
-2. **`AssertedTokenContract::add_approved_signer_unchecked` test escape hatch** (`main.nr:58-61`) lets anyone write to `approved_signers` without going through L1. Annotated as a TODO to remove. The sync-side proof should treat this entry point as adversarial input — i.e. `approved_signers ⊋ enclave_pks_known` is possible in dev tree state.
-3. **`TEEPortal.addTee` is owner-only with no on-chain attestation gate.** Same shape as v0 §12.8: DESIGN §Setup explicitly puts the registration logic out of scope; the POC's owner-only registry is the placeholder. Spec §0 must continue to treat `tee_bindings` as adversary-resistant only by assumption on the periphery. The L1→L2 propagation message is now bound by the inbox content hash, so the L2 mirror is at least as restricted as the L1 registry.
-4. **Caller-supplied `note.randomness`.** `AssertedNote::create` derives `randomness = poseidon2(seed_capsule, side_effect_counter)` (`asserted_note.nr:69-98`); the seed itself is a caller-controlled capsule. `silo(·)` is therefore a function of public inputs *plus* a per-tx caller-controlled seed — the prover-chosen freedom is gone, but the seed is not yet pinned to public inputs alone.
-5. **`MAX_EXITS = 1`.** Each TEE-attested operation may emit at most one L2→L1 exit (`da.nr:15`, `types.ts:42`). DESIGN allows multiple; this is a POC-level cap. Spec §4's `exit_message_hashes : [Field; 1]` and §5's `T_l1withdraw` apply per-exit, so the cap is benign for safety as long as it's enforced (and it is, on both sides).
-6. **No multi-token bundling.** Comment at `signer.ts:626-628` notes "do multiple token address operations in one go, running the tee once per tx" is future work. `tee_notes` is therefore the siloed-note-hash set of *one* token, not the union the DESIGN §Transfer permits.
-7. **TODO: verify low-nullifier non-inclusion is bound to the frozen archive nullifier root, not the spend's own anchor block.** `signForcedExitFinalization` validates non-inclusion against `operation.anchorBlockHeader.state.partial.nullifierTree.root` (`signer.ts:801-805`), but the L1 verifier signs over `freeze.archive_root`. The two are equal in the honest case (caller picks `operation.anchor = freeze.archive_root`); the spec should require this equality explicitly in §6's `EnclaveForcedExitValid`.
+- **(S) soundness gap** — the implementation accepts something the spec rejects, or fails to enforce a check the spec requires. Real bug; must close.
+- **(F) feature gap** — the implementation supports a strict subset of what DESIGN allows. Benign for safety as long as the cap is enforced (and it is).
+- **(P) production-only TODO** — a test-time entry point that must be removed before mainnet. For the proof, treat as adversarial input until removed.
+
+The list of true deviations is short: most v0 entries dissolved on close re-reading of DESIGN.
+
+### S-1. PXE-head signer-registry read instead of operation-anchor Merkle proof
+
+DESIGN.md:158 specifies *"a membership proof `noteSignerPublicKey` → `publicDataTreeRoot` → current `anchorBlockHash`"* — the registry is checked at the **operation's anchor** (the spend's `op_anchor`), via a Merkle proof against `BlockHeader.state.partial.publicDataTree.root` of that anchor.
+
+The implementation today checks at the PXE head, not the operation's anchor:
+
+- `TeeSigner.validateSpends` (`signer.ts:508`) and `signExitFinalization` (`signer.ts:732`) carry `TODO: validate that the signer is registered on L1` and skip the check entirely.
+- `validation.nr::validate_signer_registration` (`validation.nr:166-172`) reads via `UtilityContext::new()` (= PXE head), not via a Merkle proof at `operation.anchor_block_hash`.
+
+Why this is a soundness gap: the user-supplied `op_anchor` pins the network state the spend commits to. The PXE head is *forward of* `op_anchor`, so a signer added between `op_anchor` and PXE head passes the PXE-head check but fails the spec-correct check. The implementation can therefore accept retroactive signer registrations.
+
+Fix: the TEE verifies a Merkle proof of `approved_signers[poseidon2_hash([pkX, pkY])] = true` against `operation.anchorBlockHeader.state.partial.publicDataTree.root`. The anchor block header is already in hand. No new infrastructure — same archive-bound public-data lookup mechanism Aztec uses elsewhere.
+
+Sync-side (`validation.nr`) is a recipient sanity check; reading at PXE head there is acceptable (it's a heuristic — the TEE re-checks at the actual spend anchor before signing).
+
+§6's `enclave_pk_registered_at sp.op_anchor.publicDataRoot` is the spec target. Closing this gap is the single highest-leverage code change for the proof — once it lands, §9 L1's structural induction has all its predicates discharged.
+
+### P-1. `add_approved_signer_unchecked` test escape (must be removed)
+
+`AssertedTokenContract::add_approved_signer_unchecked` (`main.nr:58-61`) lets any caller write `true` into `approved_signers` without going through L1 → L2 registration. Tagged in-source: `TODO(oxide/registry): remove once all tests use the L1 -> L2 registration path.`
+
+DESIGN has no such entry point. For the proof, we assume it is removed before mainnet; until then, the sync-side proof should treat this entry as adversarial input (i.e. `approved_signers ⊋ L1-registered enclaves` is possible in dev-tree state). Production registration must flow through `consume_signer_registration` (`main.nr:73-91`), which is bound to the L1 inbox content hash.
+
+### S-2. Forced-exit non-inclusion bound to operation anchor, not frozen archive
+
+DESIGN §`withdrawFrozenNotes` (line 343-347) requires the Noir proof to show that *"those notes were not already nullified in the frozen archive"* — i.e. non-inclusion is verified at the **frozen archive's** nullifier tree root.
+
+The TEE's preflight in `signForcedExitFinalization` (`signer.ts:801-805`) checks non-inclusion against `operation.anchorBlockHeader.state.partial.nullifierTree.root`, not against `freeze.archive_root`'s nullifier tree. The two are equal only when the caller picks `operation.anchor = freeze.archive_root`. If `operation.anchor` is a strict ancestor, a nullifier already present in the frozen archive (e.g. from a pre-freeze L2 withdrawal whose `T_recover_msg` path is the correct recovery) can pass the preflight and earn a TEE cosig.
+
+The Noir verifier ultimately constrains non-inclusion at `archiveRoot` (in publicInputs[0]), so a bad cosig is rejected on-chain. But the spec requires the binding explicitly: §6's `EnclaveForcedExitValid` must enforce `operation.anchor = freeze.archive_root`. Otherwise L6's cross-path disjointness argument doesn't go through against this code path.
+
+Fix: assert `(await operation.anchorBlockHeader.hash()).equals(input.archiveRoot)` (or its block-hash equivalent) in `signForcedExitFinalization`. One line.
+
+### F-1. `MAX_EXITS = 1`
+
+Each TEE-attested operation may emit at most one L2→L1 exit (`da.nr:15`, `types.ts:42`). DESIGN allows multiple. §4's `exit_message_hashes : [Field; 1]` and §5's `T_l1withdraw` apply per-exit, so the cap is benign for safety as long as it's enforced — and it is, on both sides. A future lift increments the array bound.
+
+### F-2. No multi-token bundling
+
+Comment at `signer.ts:626-628` notes future work: `do multiple token address operations in one go, running the tee once per tx`. `tee_notes` is therefore the siloed-note-hash set of one token, not the union DESIGN §Transfer permits across tokens. Per-token soundness is unchanged; only batching is missing.
+
+### Resolved (no longer a deviation)
+
+- ~~**`TEEPortal.addTee` is owner-only with no on-chain attestation gate.**~~ DESIGN §Setup line 91 explicitly puts the L1 registration mechanism out of scope ("periphery"). Already covered by §0's "correctness of the L1 enclave-registration mechanism" assumption. The L1→L2 propagation is now bound by the inbox content hash, so the L2 mirror is at least as restricted as the L1 registry.
+- ~~**Caller-supplied `note.randomness`.**~~ DESIGN line 199-201 explicitly describes this design: *"a randomness seed capsule hashed together with the side effect counter of the note. As long as we add operations at the **end** in our second simulation, the randomness should match."* The implementation matches DESIGN. Note-hash uniqueness is enforced by `compute_unique_note_hash` (committee-side, via tx-derived nonce), so prover-chosen seeds cannot collide observable note identities. Not a deviation.
 
 ---
 
-**Next step.** With §11 freshly pinned to the current tree, the proof targets that have actual code behind them are: §9 L8 (already discharged in `formal/Oxide/Oxide.lean`), §9 L3 (likewise), §9 L1 (now blocked on §12.1 rather than the bigger v0 §12.2 gap), and §9 L6 (newly executable). Recommend attacking **L6 first**: `T_freeze` is a pure on-L1 transition with a snapshot that's easy to reason about, and the disjointness argument for `T_recover_msg ∪ T_recover_notes` falls out of the `freeze.epoch_out_hash` boundary plus `forced_exit_nullifiers_spent` monotonicity. L1 / L5 stay blocked on §12.1 (the at-anchor signer-registry check) — closing that TODO is the single highest-leverage code change for the proof.
+**Next step.** Of the remaining items, **S-1** unblocks the core proof: §9 L1 (and downstream §9 L5) discharge cleanly once `enclave_pk_registered_at` is enforced at the operation anchor. **S-2** is a one-line patch in `signForcedExitFinalization` that closes the §9 L6 cross-path disjointness obligation against the actual code. **P-1** is a delete. **F-1** and **F-2** are roadmap, not blockers.
 
-> Note: `formal/Oxide/Oxide.lean` was written against the v0 spec and refers to `packages/tee/src/phases/afternoon.ts:43-101`. That file no longer exists in the new tree; the Lean file's `impl_does_not_satisfy_contract` example is also a stale artifact of v0 §12.2. The Lean encoding will need a parallel refresh whenever this v0.1 spec is committed.
+Recommend: close S-1 first (highest-leverage), then S-2 (smallest patch, closes L6), then expand §6 atoms in `formal/Oxide/Oxide.lean` and discharge L1 inductively.

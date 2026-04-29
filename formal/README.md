@@ -46,16 +46,19 @@ depends on **no** axioms.
 The proof attempt halts at `L1_spec_e_sign_note_sound`. Two reasons,
 distinct in nature:
 
-1. **Implementation-side completeness — FORMAL_SPEC §12.1.**
-   `TeeSigner.validateSpends` and `signExitFinalization`
-   (`yarn-project/end-to-end-oxide/src/tee/signer.ts:508`, `:732`) carry
-   `TODO: validate that the signer is registered on L1`. Sync-side
-   (`noir-projects/asserted_token_contract/src/validation.nr::validate_signer_registration`)
-   reads `approved_signers` at the **PXE head**, not at
-   `metadata.anchor_block_hash`. Until this gap closes,
-   `enclave_pk_registered_at` — the load-bearing predicate inside
-   `EnclaveNoteValid` — is an assumption rather than something the
-   implementation enforces.
+1. **Implementation-side completeness — FORMAL_SPEC §12 S-1.** Per
+   DESIGN.md:158 the signer-registry check should be a Merkle proof of
+   `approved_signers[poseidon2_hash([pkX, pkY])] = true` against the
+   public-data root of the **operation's anchor block** (not the prior
+   `metadata.anchor_block_hash`, and not the PXE head).
+   `TeeSigner.validateSpends` (`signer.ts:508`) and `signExitFinalization`
+   (`signer.ts:732`) skip the check entirely (TODO in source). Sync-side
+   (`validation.nr::validate_signer_registration`) reads at the PXE head
+   via `UtilityContext::new()`, which is forward of the operation
+   anchor and therefore accepts late-registered signatures the
+   spec-correct check would reject. Until this lands,
+   `enclave_pk_registered_at` is an assumption rather than something
+   the implementation enforces.
 
 2. **Spec-side atom expansion.** The bodies of `addr_preimage_ok`,
    `nsk_ok`, `ancestor_effects_proof_ok`, `siloed_unique_match`, etc.
@@ -63,6 +66,13 @@ distinct in nature:
    (DESIGN.md §Transfer dictates each) but hours of careful Lean work.
 
 (1) is the load-bearing finding. (2) is paperwork.
+
+A second implementation gap, **FORMAL_SPEC §12 S-2**, is encoded by
+`EnclaveForcedExitValid` (binding `operation.anchor`'s archive root to
+`freeze.archive_root`). The L1 contract's Noir verifier catches the
+worst case in production, but the spec / proof requires the binding
+explicit so L6's cross-path disjointness goes through against this
+code path. One-line fix in `signForcedExitFinalization`.
 
 ## What changed since v0
 
@@ -76,9 +86,10 @@ that DESIGN §Transfer specifies (creation-tx hash + ancestor proof +
 prior TEE signature reconstruction). The v0 §12.2 gap is closed.
 
 The new v0.1 stop-point is narrower: the signer-registry-at-anchor
-TODO described above. It is also a much smaller code change — adding
-the past-anchor lookup to `validateSpends` — and corresponds to a
-single conjunct (`enclave_pk_registered_at`) in the spec.
+gap (S-1) described above. It is also a much smaller code change —
+adding the operation-anchor Merkle lookup to `validateSpends` — and
+corresponds to a single conjunct (`enclave_pk_registered_at`) in the
+spec.
 
 The other significant additions in v0.1:
 
@@ -115,17 +126,24 @@ The proof relies on:
 
 ## Next steps (in spec-recommended order)
 
-1. **Land §12.1.** Add a past-anchor signer-registry lookup to
-   `TeeSigner.validateSpends` and `signExitFinalization`, and mirror
-   it sync-side in `validation.nr`.
-2. **Expand the §6 atoms.** Fill in `*_ok` predicate bodies. With
-   §12.1 closed, `L1_spec_e_sign_note_sound` discharges by structural
+1. **Land §12 S-1.** Add an operation-anchor Merkle lookup of
+   `approved_signers[poseidon2_hash([pkX, pkY])]` to
+   `TeeSigner.validateSpends` and `signExitFinalization`, against
+   `operation.anchorBlockHeader.state.partial.publicDataTree.root`.
+   Sync-side (`validation.nr`) is a recipient sanity check; reading
+   at PXE head there is acceptable.
+2. **Land §12 S-2.** In `signForcedExitFinalization`, assert
+   `operation.anchorBlockHeader.hash() == archiveRoot` (or its
+   block-hash equivalent). One line; closes the L6 cross-path
+   binding obligation.
+3. **Expand the §6 atoms.** Fill in `*_ok` predicate bodies. With
+   S-1 closed, `L1_spec_e_sign_note_sound` discharges by structural
    induction on the chain of attestations.
-3. **Prove L5, L7.** L5 (cosig ⇒ `LegitExit`) and L7 (per-user
+4. **Prove L5, L7.** L5 (cosig ⇒ `LegitExit`) and L7 (per-user
    exit-chain containment) are bookkeeping over the inductive `Legit`
    / `LegitExit` structure once L1 is done.
-4. **Discharge L6 cross-path partition.** Model the
+5. **Discharge L6 cross-path partition.** Model the
    `withdrawFrozenNotes` Noir-proof contract (frozen-archive
    non-inclusion) and replace `L6_partition`'s `True` placeholder.
-5. **`bridge_solvency` falls out.** L1 + L5 + L6 + L7 + L8 compose by
+6. **`bridge_solvency` falls out.** L1 + L5 + L6 + L7 + L8 compose by
    induction on trace length.
