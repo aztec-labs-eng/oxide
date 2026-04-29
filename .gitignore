@@ -10,3 +10,11 @@ out/
 .yarn/
 l1-contracts/cache/
 codegenCache.json
+packages/l2-contracts/.sandbox/
+
+formal/.lake/
+
+# Editor
+.vscode/
+.idea/
+.DS_Store
