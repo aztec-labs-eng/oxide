@@ -55,9 +55,12 @@ We model the system at one level shy of full bit-level fidelity:
 | L6a — outbox-leaf replay rejected                                    | proved |
 | L6a — no double recover-msg consumption                              | proved |
 | L6 — recover_msg / recover_notes cross-path disjointness             | sorry — needs frozen-archive nullifier-tree model |
-| L1a — `e_sign_claim ⇒ Legit (claim arm)`                             | sorry — base-case discharge over `EnclaveClaimValid` |
-| L1b — `e_sign_note ⇒ Legit (spend arm)`                              | sorry — inductive step; blocked on FORMAL_SPEC §12.1 |
-| §8 bridge solvency                                                   | sorry — depends on L1a/L1b + L5 + L6 + L7 + L8 |
+| L1a — `e_sign_claim ⇒ Legit (claim arm)`                             | proved (sprint-1) |
+| L1b — `e_sign_note ⇒ Legit (spend arm)`                              | proved (sprint-1, with `deposits = []`) |
+| `Legit.monotone` along `⊑`                                           | proved (sprint-1) |
+| Step 0 — `Transition` / `Step` / `Trace` / `WellFormedTrace`         | concretized (TODO Step 0) |
+| Step 0 — `releases` / `deposits` / `actualReleased` / `depositedSum` | concretized (TODO Step 0) |
+| §8 bridge solvency                                                   | sorry — depends on L5 + L6 + L7 + trace induction |
 
 ## Stop points
 
@@ -66,13 +69,13 @@ We model the system at one level shy of full bit-level fidelity:
   1. `enclave_pk_registered_at` is opaque. Discharging it requires the
      concrete Merkle-proof body for `approved_signers[pk_hash]` against
      `BlockHeader.state.partial.publicDataTree.root` of the operation
-     anchor. Mechanical once we model the public-data subtree.
+     anchor. Mechanical once we model the public-data subtree. Until
+     then, `enclave_pk_registered_monotone` is axiomatic.
   2. `tee_sign_exit_ok` is opaque. Body: build the canonical
      `TeeSignedData{EXIT, …}` preimage, Poseidon2-serialize it, run
      `verify_grumpkin_schnorr` against `(signer, exit_sig)`. Mechanical.
-  3. `Legit.monotone` (`s' ⊑ s ∧ Legit s' n → Legit s n`). Structural
-     induction on `Legit`, reduces to monotonicity of `s.l2.nullifiers`,
-     `s.l2.l1_to_l2_msgs`, and `enclave_pk_registered_at` along `⊑`.
+  3. `ancestor_effects_proof_ok` and `ancestor_chain` opaque-bodies.
+     Discharging each removes its companion `*_monotone` axiom.
 
 **Implementation-side** (from FORMAL_SPEC §12; informational here, not
 load-bearing for the spec): S-1 (signer-registry read at PXE head
@@ -180,6 +183,52 @@ axiom poseidon2_collision_free :
 axiom merkle_monotone :
   ∀ h r π, merkle_in h r π → merkle_in h r π
 
+/-- A Grumpkin scalar (i.e. a Grumpkin-curve secret key). Modelled as a
+    single-`Nat` wrapper to admit a default witness; no numeric structure
+    is exposed to proofs. -/
+structure GrumpkinScalar where val : Nat
+deriving Inhabited
+
+/-- A secp256k1 scalar (i.e. an ECDSA secret key). Same modelling
+    convention as `GrumpkinScalar`. -/
+structure Secp256k1Scalar where val : Nat
+deriving Inhabited
+
+/-- Pubkey derivation for Grumpkin: `sk ↦ (x, y)`. Opaque. -/
+opaque derive_grumpkin : GrumpkinScalar → (Field × Field)
+
+/-- Schnorr-Poseidon2 signing: the canonical-message-list signing function
+    that pairs with `verify_grumpkin_schnorr` under (A1g). Opaque. -/
+opaque schnorr_sign_p2 : GrumpkinScalar → List Field → GrumpkinSig
+
+/-- Address derivation for secp256k1: `sk ↦ addr_from(derive_secp(sk))`,
+    collapsed to a single function returning the L1 address. Opaque. -/
+opaque derive_secp : Secp256k1Scalar → EthAddr
+
+/-- secp256k1 `ecrecover`: `(digest, sig) ↦ recovered_addr`. Opaque. -/
+opaque ecrecover : Hash → EcdsaSig → EthAddr
+
+/-- (A1g) Grumpkin-Schnorr-Poseidon2 unforgeability + correctness.
+    `verify_grumpkin_schnorr (x,y) m σ` holds iff there exists a secret
+    key `sk` whose Grumpkin-derived pubkey is `(x,y)` and whose
+    Poseidon2-Schnorr signature on `m` is exactly `σ`. The forward
+    direction (`→`) is the EUF-CMA assumption; the converse (`←`) is
+    signing correctness. Source: FORMAL_SPEC.md §3 (A1g). -/
+axiom grumpkin_schnorr_unforgeable :
+  ∀ (pk : Field × Field) (m : List Field) (σ : GrumpkinSig),
+    verify_grumpkin_schnorr pk m σ ↔
+      ∃ sk : GrumpkinScalar, derive_grumpkin sk = pk ∧ schnorr_sign_p2 sk m = σ
+
+/-- (A1e) Secp256k1 ECDSA unforgeability + correctness.
+    `verify_ecdsa addr h σ` holds iff `ecrecover h σ` returns `addr` and
+    that `addr` is the secp256k1-derived address of some secret key. The
+    forward direction is EUF-CMA; the converse is the standard
+    ecrecover-correctness contract. Source: FORMAL_SPEC.md §3 (A1e). -/
+axiom ecdsa_unforgeable :
+  ∀ (addr : EthAddr) (h : Hash) (σ : EcdsaSig),
+    verify_ecdsa addr h σ ↔
+      ∃ sk : Secp256k1Scalar, ecrecover h σ = addr ∧ derive_secp sk = addr
+
 ------------------------------------------------------------------------------
 -- ## §4 Cryptographic objects
 ------------------------------------------------------------------------------
@@ -256,7 +305,7 @@ deriving Inhabited, DecidableEq
 structure FrozenSnap where
   checkpoint_number : Nat
   epoch_number : Nat
-  archive_root : Field
+  archive_root : MRoot
   epoch_out_hash : Field
 deriving Inhabited
 
@@ -303,8 +352,10 @@ structure PortalState where
   caps : CapsState
   /-- `$frozen` + four snapshot fields; irreversible once `Some`. -/
   freeze : Option FrozenSnap
-  /-- `$isForcedExitNullifierSpent`: replay set for `T_recover_notes`. -/
-  forced_exit_nullifiers_spent : Field → Bool
+  /-- `$isForcedExitNullifierSpent`: replay set for `T_recover_notes`.
+      Keyed by the L2 nullifier identity (a 32-byte field element on the
+      L1 side; same bytes either way). -/
+  forced_exit_nullifiers_spent : Nullifier → Bool
 
 /-- The committee-guaranteed slice of L2 state. -/
 structure L2Trusted where
@@ -353,7 +404,9 @@ def StateAncestor (s' s : GlobalState) : Prop :=
   -- Replay sets: monotone
   (∀ d, s'.portal.withdrawals_spent d = true → s.portal.withdrawals_spent d = true) ∧
   (∀ ν, s'.portal.forced_exit_nullifiers_spent ν = true →
-        s.portal.forced_exit_nullifiers_spent ν = true)
+        s.portal.forced_exit_nullifiers_spent ν = true) ∧
+  -- L2 bridge: invariant (one-shot init field; pinned at deploy time)
+  s'.portal.l2_bridge = s.portal.l2_bridge
 
 @[inherit_doc StateAncestor]
 infix:50 " ⊑ " => StateAncestor
@@ -361,21 +414,22 @@ infix:50 " ⊑ " => StateAncestor
 /-- Reflexivity of `⊑`. -/
 theorem StateAncestor.refl : ∀ s : GlobalState, s ⊑ s := by
   intro s
-  refine ⟨List.prefix_rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨List.prefix_rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro _ h; exact h
   · intro _ h; exact h
   · intro _ h; exact h
   · intro _ _; rfl
   · intro _ h; exact h
   · intro _ h; exact h
+  · rfl
 
 /-- Transitivity of `⊑`. -/
 theorem StateAncestor.trans : ∀ s₁ s₂ s₃ : GlobalState,
     s₁ ⊑ s₂ → s₂ ⊑ s₃ → s₁ ⊑ s₃ := by
   intro s₁ s₂ s₃ h₁₂ h₂₃
-  obtain ⟨ha₁, hp₁, hm₁, hn₁, ht₁, hw₁, hf₁⟩ := h₁₂
-  obtain ⟨ha₂, hp₂, hm₂, hn₂, ht₂, hw₂, hf₂⟩ := h₂₃
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  obtain ⟨ha₁, hp₁, hm₁, hn₁, ht₁, hw₁, hf₁, hb₁⟩ := h₁₂
+  obtain ⟨ha₂, hp₂, hm₂, hn₂, ht₂, hw₂, hf₂, hb₂⟩ := h₂₃
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · exact ha₁.trans ha₂
   · intro r h; exact hp₂ r (hp₁ r h)
   · intro m h; exact hm₂ m (hm₁ m h)
@@ -387,6 +441,7 @@ theorem StateAncestor.trans : ∀ s₁ s₂ s₃ : GlobalState,
     exact h'.trans (ht₂ a hne)
   · intro d h; exact hw₂ d (hw₁ d h)
   · intro ν h; exact hf₂ ν (hf₁ ν h)
+  · exact hb₁.trans hb₂
 
 ------------------------------------------------------------------------------
 -- ## §6 Validation predicates (skeleton, one level shy of full expansion)
@@ -459,6 +514,29 @@ axiom enclave_pk_registered_monotone :
     s' ⊑ s →
     enclave_pk_registered_at pk anc s'.l2 →
     enclave_pk_registered_at pk anc s.l2
+
+/-- Monotonicity of `ancestor_effects_proof_ok` along `⊑`. The predicate
+    expands to a Merkle path from `tx` (via a sponge-blob hash) to the
+    block header at `anc`, then up the archive tree. Both the archive
+    (prefix-monotone along `⊑`) and the public-data root reachable from
+    a block in the archive are append-only; by (A4) the proof persists.
+    Stated axiomatically while the body remains opaque. -/
+axiom ancestor_effects_proof_monotone :
+  ∀ (s' s : GlobalState) (tx : TxEffects) (anc : BlockHash),
+    s' ⊑ s →
+    ancestor_effects_proof_ok tx anc s'.l2 →
+    ancestor_effects_proof_ok tx anc s.l2
+
+/-- Monotonicity of `ancestor_chain` along `⊑`. The predicate expands
+    to an archive-tree path from a past anchor `anc₁` to a later
+    anchor `anc₂`. Since the archive is prefix-monotone along `⊑`, the
+    path persists by (A4). Stated axiomatically while the body remains
+    opaque. -/
+axiom ancestor_chain_monotone :
+  ∀ (s' s : GlobalState) (anc₁ anc₂ : BlockHash),
+    s' ⊑ s →
+    ancestor_chain anc₁ anc₂ s'.l2 →
+    ancestor_chain anc₁ anc₂ s.l2
 
 /-- Reconstruct the TEE-signed Poseidon2 preimage from a note's bound
     attestation, in the NOTE domain. -/
@@ -661,9 +739,10 @@ structure ForcedExitInputs where
 deriving Inhabited
 
 /-- The L2 archive-root associated with a block's archive position. Opaque
-    coercion bridging `BlockHash` and the `Field`-typed archive root used
-    in `FrozenSnap.archive_root` and the `ForcedExitDigest` preimage. -/
-opaque anchor_archive_root : BlockHash → Field
+    coercion bridging `BlockHash` and the archive root (typed `MRoot`)
+    used in `FrozenSnap.archive_root`, `FinalCtx.archive_root`, and the
+    `ForcedExitDigest` / `ExitFinalDigest` preimages. -/
+opaque anchor_archive_root : BlockHash → MRoot
 
 /-- The (frozen-archive) nullifier set against which `T_recover_notes`
     must show non-inclusion. Modelled opaquely; the Noir verifier's
@@ -812,7 +891,7 @@ def withdrawL1 (s : PortalState) (digest : Hash) : Option PortalState :=
 /-- The replay-protection fragment of `T_recover_notes`. Each provided
     nullifier is rejected if already spent, otherwise recorded.
     Source: `TEEPortal.sol::withdrawFrozenNotes` (line 331). -/
-def recoverNotes (s : PortalState) (nulls : List Field) : Option PortalState :=
+def recoverNotes (s : PortalState) (nulls : List Nullifier) : Option PortalState :=
   if nulls.any s.forced_exit_nullifiers_spent then
     none
   else
@@ -834,6 +913,364 @@ def freezePortal (s : PortalState) (snap : FrozenSnap) : Option PortalState :=
   match s.freeze with
   | some _ => none
   | none => some { s with freeze := some snap }
+
+------------------------------------------------------------------------------
+-- ## §5 Honest transitions (full structure)
+--
+-- We turn the per-step replay-protection fragments above (`withdrawL1`,
+-- `recoverNotes`, `recoverMsg`, `freezePortal`) into a complete `Step`
+-- relation `Step : GlobalState → Transition → GlobalState → Prop`, plus
+-- a `Trace` record / `WellFormedTrace` predicate that pins what an
+-- honest execution looks like at the trace level.
+--
+-- Each `Step` constructor specifies:
+--   (i)   the trusted-L2 update (archive / msgs / nullifiers slice);
+--   (ii)  the portal update (locked / replay sets / tee_bindings / freeze);
+--   (iii) the per-step replay-set guard (refusal of duplicate withdrawals,
+--         outbox leaves, or forced-exit nullifiers).
+--
+-- The L2 block step is modelled non-deterministically: any post-`l2`
+-- such that `s ⊑ s'` is admissible. This subsumes any committee-
+-- compliant `kpi → effects` derivation under (C1)–(C5) of §2, since
+-- the adversary's free choices only affect what gets *added* to the
+-- monotone slices of `L2Trusted`.
+--
+-- Releases (`T_l1withdraw`, `T_recover_msg`, `T_recover_notes`) emit
+-- `ReleaseEvent`s; `T_deposit` emits `DepositEvent`s; the other three
+-- transitions (`T_l2_block`, `T_freeze`, `T_register_pk`) emit
+-- nothing. `actualReleased τ` and `depositedSum τ` sum the per-event
+-- amounts over the whole trace.
+------------------------------------------------------------------------------
+
+/-- Inputs to the `T_recover_notes` cosig, mirroring `FinalCtx` but
+    bound to `ForcedExitDigest` instead of `ExitFinalDigest`. The fields
+    are exactly the public inputs to `FORCED_EXIT_VERIFIER`
+    (`(archive_root, amount, recipient, ν₀..ν_n)`) plus the L1-side
+    ECDSA cosig pair `(signer_addr, ecdsa_sig)`. -/
+structure ForcedExitCtx where
+  archive_root : MRoot
+  amount : Nat
+  recipient : EthAddr
+  nullifiers : List Nullifier
+  signer_addr : EthAddr
+  ecdsa_sig : EcdsaSig
+deriving Inhabited
+
+/-- Noir-verifier acceptance for the forced-exit proof. Public inputs:
+    `(archive_root, amount, recipient, ν₀..ν_n)`. The verifier-soundness
+    contract (Step 4 of `TODO.md`) is what makes acceptance imply the
+    existence of a `Legit (s_pre_freeze)` chain summing to `amount`;
+    body opaque, contract axiomatized in a later step. -/
+opaque ForcedExitVerifierAccepts : MRoot → Nat → EthAddr → List Nullifier → Prop
+
+/-- §5 transition labels. One constructor per step kind. Each carries
+    the per-step parameters needed to pin the pre/post state relation:
+    payload (recipient / amount), cosig context (`FinalCtx` for the
+    L1-cosig steps, `ForcedExitCtx` for the forced-exit path), the
+    outbox `(epoch, leafIdx)` for the two outbox-consuming paths, the
+    snapshot for `T_freeze`, and the binding for `T_register_pk`. The
+    L2 block step carries an opaque `kpi : Bytes` plus the resulting
+    trusted L2 slice; the actual committee derivation is out of proof
+    scope (§0). -/
+inductive Transition where
+  /-- L1 deposit: locks `amount` and emits an L1L2Msg with `recipient_hash`
+      at `leaf_index`. `kyc` is the (opaque) Predicate KYC token. -/
+  | T_deposit (amount : Nat) (recipient_hash : Field)
+              (leaf_index : Nat) (kyc : Bytes)
+  /-- L2 block step. The committee derives effects from `kpi`; the
+      resulting trusted slice is `l2_after`. -/
+  | T_l2_block (kpi : Bytes) (l2_after : L2Trusted)
+  /-- L1 withdraw via TEE cosig over `ExitFinalDigest`. Disabled
+      post-freeze. Records `ExitFinalDigest` in `withdrawals_spent` and
+      consumes the `(epoch, leafIdx)` outbox leaf. -/
+  | T_l1withdraw (ctx : FinalCtx) (exit : ExitMsg)
+                 (epoch : Nat) (leafIdx : Nat)
+  /-- Post-freeze recovery for an L2 withdrawal initiated before the
+      freeze: outbox consume + cosig anchored at the frozen archive
+      root. Does *not* update `withdrawals_spent` (only the outbox
+      replay set guards this path). -/
+  | T_recover_msg (ctx : FinalCtx) (exit : ExitMsg)
+                  (epoch : Nat) (leafIdx : Nat)
+  /-- Post-freeze recovery for unspent notes: Noir proof + cosig over
+      `ForcedExitDigest`. Updates `forced_exit_nullifiers_spent`. -/
+  | T_recover_notes (fctx : ForcedExitCtx)
+  /-- One-shot freeze: snapshot the rollup's last proven state and
+      disable normal `T_l1withdraw`. -/
+  | T_freeze (snap : FrozenSnap)
+  /-- TEE registration: writes `(addr → pk)` into `tee_bindings` and
+      emits an L1→L2 propagation message `m`. The two writes are bound
+      by the inbox content hash; we abstract that binding here and
+      discharge it later. -/
+  | T_register_pk (addr : EthAddr) (pk : Field × Field) (m : L1L2Msg)
+
+/-- Apply a successful `T_deposit`: `locked` grows by `m.amount`; the
+    L1L2Msg `m` is inserted into the trusted L2 inbox set. All other
+    fields unchanged. -/
+def applyDeposit (s : GlobalState) (m : L1L2Msg) : GlobalState :=
+  { s with
+    portal := { s.portal with locked := s.portal.locked + m.amount }
+    l2 := { s.l2 with
+              l1_to_l2_msgs := fun m' =>
+                if m' = m then true else s.l2.l1_to_l2_msgs m' } }
+
+/-- Apply a successful `T_l1withdraw`: `locked` decrements by
+    `exit.amount`; the `ExitFinalDigest` is recorded in
+    `withdrawals_spent`; the `(epoch, leafIdx)` outbox leaf is recorded
+    in `consumed_outbox`. All other fields unchanged. -/
+def applyL1Withdraw (s : GlobalState) (ctx : FinalCtx) (exit : ExitMsg)
+    (epoch leafIdx : Nat) : GlobalState :=
+  let digest := exit_final_digest ctx.archive_root
+                  (withdrawal_digest ctx.tx_hash exit.message_hash)
+                  exit.message_hash
+  { s with
+    portal := { s.portal with
+                  locked := s.portal.locked - exit.amount
+                  withdrawals_spent := fun d =>
+                    if d = digest then true else s.portal.withdrawals_spent d
+                  consumed_outbox := fun p =>
+                    if p = (epoch, leafIdx) then true
+                    else s.portal.consumed_outbox p } }
+
+/-- Apply a successful `T_recover_msg`: `locked` decrements; the
+    outbox leaf is consumed. (No `withdrawals_spent` update — that
+    replay set is for `T_l1withdraw` only.) -/
+def applyRecoverMsg (s : GlobalState) (exit : ExitMsg)
+    (epoch leafIdx : Nat) : GlobalState :=
+  { s with
+    portal := { s.portal with
+                  locked := s.portal.locked - exit.amount
+                  consumed_outbox := fun p =>
+                    if p = (epoch, leafIdx) then true
+                    else s.portal.consumed_outbox p } }
+
+/-- Apply a successful `T_recover_notes`: `locked` decrements by
+    `fctx.amount`; each supplied nullifier is recorded in
+    `forced_exit_nullifiers_spent`. -/
+def applyRecoverNotes (s : GlobalState) (fctx : ForcedExitCtx) : GlobalState :=
+  { s with
+    portal := { s.portal with
+                  locked := s.portal.locked - fctx.amount
+                  forced_exit_nullifiers_spent := fun ν =>
+                    if ν ∈ fctx.nullifiers then true
+                    else s.portal.forced_exit_nullifiers_spent ν } }
+
+/-- Apply `T_freeze`: snapshot is recorded in `freeze`. Pre-condition
+    enforced by the `Step` constructor (`freeze = none` before). -/
+def applyFreeze (s : GlobalState) (snap : FrozenSnap) : GlobalState :=
+  { s with portal := { s.portal with freeze := some snap } }
+
+/-- Apply `T_register_pk`: `tee_bindings[addr] := some pk`; the
+    propagation L1L2Msg `m` is inserted into the trusted L2 inbox set. -/
+def applyRegisterPk (s : GlobalState) (addr : EthAddr) (pk : Field × Field)
+    (m : L1L2Msg) : GlobalState :=
+  { s with
+    portal := { s.portal with
+                  tee_bindings := fun a =>
+                    if a = addr then some pk else s.portal.tee_bindings a }
+    l2 := { s.l2 with
+              l1_to_l2_msgs := fun m' =>
+                if m' = m then true else s.l2.l1_to_l2_msgs m' } }
+
+/-- §5 honest-step relation. One constructor per `Transition` label;
+    pre-state guards (replay sets, freeze / not-freeze, validation
+    predicates from §6) live in the constructor premises, post-state
+    is fixed by the per-step `apply…` function. -/
+inductive Step : GlobalState → Transition → GlobalState → Prop where
+  /-- L1 deposit. Pre: not frozen. Post: `m` is in the inbox; locked
+      grows by `m.amount`. (`Caps.sol` and KYC are orthogonal to safety
+      — §10 — so we don't carry their preconditions in the relation;
+      modelling them changes liveness, not solvency.) -/
+  | deposit (s : GlobalState) (m : L1L2Msg) (kyc : Bytes) :
+      s.portal.freeze = none →
+      Step s (Transition.T_deposit m.amount m.recipient_hash m.leaf_index kyc)
+             (applyDeposit s m)
+
+  /-- L2 block step. The portal is unchanged; the trusted L2 slice
+      evolves to `l2_after`, subject to `s ⊑ s'` (the structural
+      monotonicity invariants of §1, which are preserved by any
+      committee-compliant derivation under (C1)–(C5)). -/
+  | l2_block (s : GlobalState) (kpi : Bytes) (l2_after : L2Trusted) :
+      s ⊑ { portal := s.portal, l2 := l2_after } →
+      Step s (Transition.T_l2_block kpi l2_after)
+             { portal := s.portal, l2 := l2_after }
+
+  /-- L1 withdraw. Pre: not frozen, `EnclaveFinalValid s ctx`,
+      `ctx.exit_message_hash = exit.message_hash`, neither replay-set
+      slot is set, and the bridge has at least `exit.amount` locked. -/
+  | l1withdraw (s : GlobalState) (ctx : FinalCtx) (exit : ExitMsg)
+               (epoch leafIdx : Nat) :
+      s.portal.freeze = none →
+      EnclaveFinalValid s ctx →
+      ctx.exit_message_hash = exit.message_hash →
+      s.portal.withdrawals_spent
+        (exit_final_digest ctx.archive_root
+                           (withdrawal_digest ctx.tx_hash exit.message_hash)
+                           exit.message_hash) = false →
+      s.portal.consumed_outbox (epoch, leafIdx) = false →
+      exit.amount ≤ s.portal.locked →
+      Step s (Transition.T_l1withdraw ctx exit epoch leafIdx)
+             (applyL1Withdraw s ctx exit epoch leafIdx)
+
+  /-- Post-freeze message recovery. Pre: frozen at `snap`, `epoch` is
+      ≤ snap's frozen epoch, valid TEE cosig at the frozen archive
+      root, outbox leaf not yet consumed, locked sufficient. The
+      `EnclaveFinalValid` here is anchored at `ctx.archive_root`,
+      which we additionally pin to the frozen snapshot. -/
+  | recover_msg (s : GlobalState) (ctx : FinalCtx) (exit : ExitMsg)
+                (epoch leafIdx : Nat) (snap : FrozenSnap) :
+      s.portal.freeze = some snap →
+      epoch ≤ snap.epoch_number →
+      ctx.archive_root = snap.archive_root →
+      EnclaveFinalValid s ctx →
+      ctx.exit_message_hash = exit.message_hash →
+      s.portal.consumed_outbox (epoch, leafIdx) = false →
+      exit.amount ≤ s.portal.locked →
+      Step s (Transition.T_recover_msg ctx exit epoch leafIdx)
+             (applyRecoverMsg s exit epoch leafIdx)
+
+  /-- Post-freeze note recovery. Pre: frozen at `snap`, `fctx`'s
+      archive root matches the snapshot, no nullifier is pre-recorded,
+      ECDSA cosig verifies, signer is in `tee_bindings`, Noir verifier
+      accepts, locked sufficient. -/
+  | recover_notes (s : GlobalState) (fctx : ForcedExitCtx) (snap : FrozenSnap) :
+      s.portal.freeze = some snap →
+      fctx.archive_root = snap.archive_root →
+      (∀ ν ∈ fctx.nullifiers,
+          s.portal.forced_exit_nullifiers_spent ν = false) →
+      verify_ecdsa fctx.signer_addr
+        (forced_exit_digest fctx.archive_root fctx.amount
+                            fctx.recipient fctx.nullifiers)
+        fctx.ecdsa_sig →
+      s.portal.tee_bindings fctx.signer_addr ≠ none →
+      ForcedExitVerifierAccepts fctx.archive_root fctx.amount
+                                fctx.recipient fctx.nullifiers →
+      fctx.amount ≤ s.portal.locked →
+      Step s (Transition.T_recover_notes fctx) (applyRecoverNotes s fctx)
+
+  /-- Freeze. Pre: not yet frozen. Post: `freeze = some snap`. -/
+  | freeze (s : GlobalState) (snap : FrozenSnap) :
+      s.portal.freeze = none →
+      Step s (Transition.T_freeze snap) (applyFreeze s snap)
+
+  /-- TEE registration. Pre: address not yet bound (write-once-true).
+      Post: binding written + propagation L1L2Msg inserted into the
+      inbox. -/
+  | register_pk (s : GlobalState) (addr : EthAddr) (pk : Field × Field)
+                (m : L1L2Msg) :
+      s.portal.tee_bindings addr = none →
+      Step s (Transition.T_register_pk addr pk m) (applyRegisterPk s addr pk m)
+
+/-- A trace: an initial state plus a list of (transition, post-state)
+    pairs. The final state is the post-state of the last step (or the
+    `initial` if no steps). Mirrors the TODO.md Step-0 specification. -/
+structure Trace where
+  initial : GlobalState
+  steps : List (Transition × GlobalState)
+
+/-- The state at the *end* of a trace: `initial` if the trace is
+    empty, otherwise the post-state of the last step. -/
+def Trace.lastState (τ : Trace) : GlobalState :=
+  match τ.steps.getLast? with
+  | some p => p.snd
+  | none => τ.initial
+
+/-- Well-formed trace: each step is an honest `Step` from the previous
+    post-state. Defined inductively as: empty traces are well-formed;
+    appending `(t, s_next)` requires `Step (lastState τ) t s_next`. -/
+inductive WellFormedTrace : Trace → Prop where
+  | nil (s : GlobalState) : WellFormedTrace ⟨s, []⟩
+  | snoc (τ : Trace) (t : Transition) (s_next : GlobalState) :
+      WellFormedTrace τ →
+      Step τ.lastState t s_next →
+      WellFormedTrace ⟨τ.initial, τ.steps ++ [(t, s_next)]⟩
+
+/-- Which release path produced an event. Determines which replay-set
+    key to consult (`withdrawals_spent`, `consumed_outbox`, or
+    `forced_exit_nullifiers_spent`). -/
+inductive ReleasePath where
+  | l1withdraw
+  | recover_msg
+  | recover_notes
+deriving DecidableEq, Inhabited
+
+/-- The replay-set key associated with a release event. The L7
+    containment proof reasons that distinct successful releases use
+    distinct identifiers — by `L8a` / `L8b` / `L6a` (replay-set
+    monotonicity) and the per-path uniqueness of the underlying
+    chain. -/
+inductive ReleaseIdentifier where
+  /-- `T_l1withdraw`: `ExitFinalDigest`. -/
+  | byDigest (d : Hash)
+  /-- `T_recover_msg`: outbox `(epoch, leafIdx)`. -/
+  | byOutbox (epoch leafIdx : Nat)
+  /-- `T_recover_notes`: the nullifier list. -/
+  | byNullifiers (ns : List Nullifier)
+deriving Inhabited
+
+/-- A release event extracted from a release transition: which path,
+    who got paid, how much, and what replay-set key locked the path. -/
+structure ReleaseEvent where
+  path : ReleasePath
+  recipient : EthAddr
+  amount : Nat
+  identifier : ReleaseIdentifier
+deriving Inhabited
+
+/-- A deposit event extracted from a `T_deposit` transition. -/
+structure DepositEvent where
+  amount : Nat
+  recipient_hash : Field
+  leaf_index : Nat
+deriving Inhabited
+
+/-- Extract a release event from a transition. The three release
+    paths produce `some`; everything else `none`. -/
+def releaseOf : Transition → Option ReleaseEvent
+  | Transition.T_deposit _ _ _ _ => none
+  | Transition.T_l2_block _ _ => none
+  | Transition.T_l1withdraw ctx exit _ _ =>
+      some { path := ReleasePath.l1withdraw,
+             recipient := exit.recipient,
+             amount := exit.amount,
+             identifier := ReleaseIdentifier.byDigest
+               (exit_final_digest ctx.archive_root
+                                  (withdrawal_digest ctx.tx_hash exit.message_hash)
+                                  exit.message_hash) }
+  | Transition.T_recover_msg _ exit epoch leafIdx =>
+      some { path := ReleasePath.recover_msg,
+             recipient := exit.recipient,
+             amount := exit.amount,
+             identifier := ReleaseIdentifier.byOutbox epoch leafIdx }
+  | Transition.T_recover_notes fctx =>
+      some { path := ReleasePath.recover_notes,
+             recipient := fctx.recipient,
+             amount := fctx.amount,
+             identifier := ReleaseIdentifier.byNullifiers fctx.nullifiers }
+  | Transition.T_freeze _ => none
+  | Transition.T_register_pk _ _ _ => none
+
+/-- Extract a deposit event from a transition (only `T_deposit`
+    produces `some`). -/
+def depositOf : Transition → Option DepositEvent
+  | Transition.T_deposit amount rh leaf _ =>
+      some { amount := amount, recipient_hash := rh, leaf_index := leaf }
+  | _ => none
+
+/-- The list of releases over a trace, in chronological order. -/
+def releases (τ : Trace) : List ReleaseEvent :=
+  τ.steps.filterMap (fun p => releaseOf p.fst)
+
+/-- The list of deposits over a trace, in chronological order. -/
+def deposits (τ : Trace) : List DepositEvent :=
+  τ.steps.filterMap (fun p => depositOf p.fst)
+
+/-- Σ release.amount over a trace. Replaces the §8 opaque shim. -/
+def actualReleased (τ : Trace) : Nat :=
+  (releases τ).foldl (fun acc r => acc + r.amount) 0
+
+/-- Σ deposit.amount over a trace. Replaces the §8 opaque shim. -/
+def depositedSum (τ : Trace) : Nat :=
+  (deposits τ).foldl (fun acc d => acc + d.amount) 0
 
 ------------------------------------------------------------------------------
 -- ## §9 L8 — replay-set monotonicity
@@ -1054,27 +1491,135 @@ noncomputable def spec_e_sign_note
     (s : GlobalState) (sp : SpendInputs) : Option GrumpkinSig :=
   if EnclaveSpendValid s sp then some mockSig else none
 
+/-- Helper: `EnclaveClaimValid` is monotone along `⊑`. The state-dependence
+    is solely through `s.portal.l2_bridge`, which is invariant along `⊑`. -/
+theorem EnclaveClaimValid.monotone
+    (s' s : GlobalState) (ci : ClaimInputs) (h_anc : s' ⊑ s)
+    (h : EnclaveClaimValid s' ci) : EnclaveClaimValid s ci := by
+  obtain ⟨_, _, _, _, _, _, _, h_bridge⟩ := h_anc
+  obtain ⟨h_amt, h_req, h_membership⟩ := h
+  refine ⟨h_amt, ?_, h_membership⟩
+  rw [← h_bridge]; exact h_req
+
+/-- Helper: `EnclaveNoteValid` is monotone along `⊑`. The only
+    state-dependent atom is `ancestor_effects_proof_ok`, lifted via its
+    monotonicity axiom. -/
+theorem EnclaveNoteValid.monotone
+    (s' s : GlobalState) (n : AssertedNote) (tx : TxEffects)
+    (h_anc : s' ⊑ s) (h : EnclaveNoteValid s' n tx) : EnclaveNoteValid s n tx := by
+  obtain ⟨h_eff, h_silo_match, h_logs_tee, h_logs_req, h_logs_meta, h_sig_v⟩ := h
+  exact ⟨ancestor_effects_proof_monotone s' s _ _ h_anc h_eff,
+         h_silo_match, h_logs_tee, h_logs_req, h_logs_meta, h_sig_v⟩
+
+/-- Helper: `EnclaveSpendValid` is monotone along `⊑`. Each
+    state-dependent conjunct lifts via its respective monotonicity:
+    `EnclaveNoteValid` (which threads `ancestor_effects_proof_monotone`),
+    `ancestor_chain_monotone`, and `enclave_pk_registered_monotone`. -/
+theorem EnclaveSpendValid.monotone
+    (s' s : GlobalState) (sp : SpendInputs)
+    (h_anc : s' ⊑ s) (h : EnclaveSpendValid s' sp) : EnclaveSpendValid s sp := by
+  obtain ⟨h_len, h_addr, h_nsk, h_note_valid, h_chain, h_pk_reg⟩ := h
+  refine ⟨h_len, h_addr, h_nsk, ?_, ?_, ?_⟩
+  · intro p hp
+    exact EnclaveNoteValid.monotone s' s _ _ h_anc (h_note_valid p hp)
+  · intro n' hn'
+    exact ancestor_chain_monotone s' s _ _ h_anc (h_chain n' hn')
+  · intro n' hn'
+    exact enclave_pk_registered_monotone s' s _ _ h_anc (h_pk_reg n' hn')
+
 /-- §7 monotonicity of `Legit` along `⊑`.
 
     Lifts `Legit s' n` to `Legit s n` when `s' ⊑ s`. Required for L1b's
     inductive step: the input notes have `Legit` witnesses at some
     ancestor `s'`, but the conclusion is at the (later) state `s`.
 
-    Proof outline (structural induction on `Legit`):
-      * `Legit.claim` case: the L1L2-msg / nullifier facts at `s'` lift
-        via `h_anc.2.2.1` (`l1_to_l2_msgs` monotone) and
-        `h_anc.2.2.2.1` (`nullifiers` monotone). Re-emit `Legit.claim`
-        at `s`.
-      * `Legit.spend` case: the IH gives `Legit s nᵢ` for each input
-        from `Legit s' nᵢ` and the chained ancestry `s'' ⊑ s' ⊑ s`
-        (transitivity of `⊑`). Nullifier-emission lifts via
-        monotonicity. The signature checks (via `EnclaveSpendValid`)
-        lift via `enclave_pk_registered_monotone`. Re-emit `Legit.spend`
-        at `s` with the same constructor data. -/
+    Proof: case analysis on `Legit s' n` (no recursion required — the
+    `spend` arm threads its existing deep ancestor `s_inner ⊑ s'`
+    through transitivity to obtain `s_inner ⊑ s`, and re-emits the same
+    `h_inputs_legit` witnesses unchanged).
+
+    * `Legit.claim` case: the L1L2-msg fact lifts via `⊑`'s
+      `l1_to_l2_msgs` clause; the deposit-nullifier fact lifts via
+      `⊑`'s `nullifiers` clause plus `l2_bridge` invariance; the
+      `EnclaveClaimValid` body lifts via `EnclaveClaimValid.monotone`.
+      Re-emit `Legit.claim` at `s`.
+
+    * `Legit.spend` case: the IH-free trick — `Legit.spend` already
+      carries `h_inputs_legit : ∀ n' ∈ inputs, Legit s_inner n'`
+      witnessed at the deep ancestor `s_inner ⊑ s'`. Since
+      `s_inner ⊑ s` by transitivity, we keep `s_inner` as the
+      ancestor in the re-emitted `Legit.spend s s_inner ...`. The
+      nullifier-emission and deposit-l1 facts lift via the respective
+      `⊑` clauses; the signature body via `EnclaveSpendValid.monotone`. -/
 theorem Legit.monotone :
     ∀ (s' s : GlobalState) (n : AssertedNote),
       s' ⊑ s → Legit s' n → Legit s n := by
-  sorry
+  intro s' s n h_anc h_legit
+  -- Decompose h_anc once for repeated use.
+  obtain ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩ := h_anc
+  cases h_legit with
+  | claim _ _ m secret h_msg h_amt h_null h_stealth h_claim =>
+    -- Lift the L1L2-msg / nullifier / claim-validity facts to `s`.
+    have h_msg' : s.l2.l1_to_l2_msgs m = true := h_msgs m h_msg
+    have h_null' : s.l2.nullifiers (nullifier_for_l1_msg m s.portal.l2_bridge)
+                     = true := by
+      rw [← h_bridge]; exact h_nulls _ h_null
+    have h_claim' : ∃ ci : ClaimInputs,
+                      EnclaveClaimValid s ci ∧
+                      ci.l1_msg = m ∧
+                      ci.required_nullifier =
+                        nullifier_for_l1_msg m s.portal.l2_bridge ∧
+                      ci.amount = n.amount ∧
+                      ci.required_nullifier ∈
+                        (tee_signed_data_for_note n).required_nullifiers ∧
+                      silo n ∈ (tee_signed_data_for_note n).tee_notes := by
+      obtain ⟨ci, hValid, h_l1_msg, h_req_null, h_amt_ci, h_in_req, h_in_tee⟩ :=
+        h_claim
+      refine ⟨ci, EnclaveClaimValid.monotone s' s ci ⟨h_archive, h_proven, h_msgs,
+                  h_nulls, h_tee, h_w, h_fe, h_bridge⟩ hValid,
+              h_l1_msg, ?_, h_amt_ci, h_in_req, h_in_tee⟩
+      rw [← h_bridge]; exact h_req_null
+    exact Legit.claim s n m secret h_msg' h_amt h_null' h_stealth h_claim'
+  | spend _ s_inner h_anc_inner _ inputs deposits h_ne
+          h_inputs_legit h_inputs_nulled h_deposits_l1 h_deposits_nulled h_sig =>
+    -- Chain ancestry: s_inner ⊑ s' ⊑ s ⇒ s_inner ⊑ s by transitivity.
+    have h_inner_to_s : s_inner ⊑ s :=
+      StateAncestor.trans s_inner s' s h_anc_inner
+        ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩
+    -- Lift the nullifier / deposit facts to `s`.
+    have h_inputs_nulled' : ∀ n' ∈ inputs,
+                              s.l2.nullifiers (nullifier_of_note n') = true := by
+      intro n' hn'; exact h_nulls _ (h_inputs_nulled n' hn')
+    have h_deposits_l1' : ∀ d ∈ deposits, s.l2.l1_to_l2_msgs d = true := by
+      intro d hd; exact h_msgs _ (h_deposits_l1 d hd)
+    have h_deposits_nulled' : ∀ d ∈ deposits,
+                                s.l2.nullifiers
+                                  (nullifier_for_l1_msg d s.portal.l2_bridge)
+                                  = true := by
+      intro d hd; rw [← h_bridge]; exact h_nulls _ (h_deposits_nulled d hd)
+    have h_sig' : ∃ sp : SpendInputs,
+                    sp.input_notes = inputs ∧
+                    EnclaveSpendValid s sp ∧
+                    (∀ n' ∈ inputs,
+                       nullifier_of_note n' ∈
+                         (tee_signed_data_for_note n).required_nullifiers) ∧
+                    (∀ d ∈ deposits,
+                       nullifier_for_l1_msg d s.portal.l2_bridge ∈
+                         (tee_signed_data_for_note n).required_nullifiers) ∧
+                    silo n ∈ (tee_signed_data_for_note n).tee_notes := by
+      obtain ⟨sp, h_inputs_eq, h_valid, h_inputs_nbind,
+              h_deposits_nbind, h_silo_n⟩ := h_sig
+      refine ⟨sp, h_inputs_eq,
+              EnclaveSpendValid.monotone s' s sp
+                ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩
+                h_valid,
+              h_inputs_nbind, ?_, h_silo_n⟩
+      intro d hd
+      rw [← h_bridge]
+      exact h_deposits_nbind d hd
+    exact Legit.spend s s_inner h_inner_to_s n inputs deposits h_ne
+            h_inputs_legit h_inputs_nulled' h_deposits_l1' h_deposits_nulled'
+            h_sig'
 
 /-- L1a (claim base case).
 
@@ -1098,10 +1643,27 @@ theorem L1a_claim_legit :
             ci.l1_msg.recipient_hash =
               stealth_recipient_hash secret n.owner portal chainId) →
         Legit s n := by
-  -- spec_e_sign_claim s ci = some _ ⇒ EnclaveClaimValid s ci ⇒
-  -- ci.required_nullifier = nullifier_for_l1_msg ci.l1_msg s.portal.l2_bridge.
-  -- Combined with the caller's hypotheses on n, apply Legit.claim.
-  sorry
+  intro s ci σ h_sign n secret h_amt h_l1_msg h_null h_in_req h_in_tee h_stealth
+  -- spec_e_sign_claim s ci = some _ ⇒ EnclaveClaimValid s ci, by definition
+  -- of `spec_e_sign_claim` (the `if-then-else` over `EnclaveClaimValid`).
+  have h_valid : EnclaveClaimValid s ci := by
+    unfold spec_e_sign_claim at h_sign
+    by_cases h : EnclaveClaimValid s ci
+    · exact h
+    · simp [h] at h_sign
+  obtain ⟨h_amt_v, h_req_v, h_membership⟩ := h_valid
+  -- Apply Legit.claim with `m := ci.l1_msg`, `secret := secret`. The
+  -- constructor's premises:
+  --   h_msg     := h_l1_msg
+  --   h_amt     := ci.l1_msg.amount = ci.amount = n.amount  (h_amt_v.trans h_amt.symm)
+  --   h_null    := h_null with `ci.required_nullifier` rewritten via h_req_v
+  --   h_stealth := h_stealth
+  --   h_claim   := ⟨ci, ...⟩
+  refine Legit.claim s n ci.l1_msg secret h_l1_msg ?_ ?_ h_stealth ?_
+  · exact h_amt_v.trans h_amt.symm
+  · rw [← h_req_v]; exact h_null
+  · exact ⟨ci, ⟨h_amt_v, h_req_v, h_membership⟩, rfl, h_req_v, h_amt.symm,
+           h_in_req, h_in_tee⟩
 
 /-- L1b (spend inductive step).
 
@@ -1127,30 +1689,32 @@ theorem L1b_spend_legit :
               (tee_signed_data_for_note n).required_nullifiers) →
         silo n ∈ (tee_signed_data_for_note n).tee_notes →
         Legit s n := by
-  -- spec_e_sign_note s sp = some _ ⇒ EnclaveSpendValid s sp.
-  -- Apply `Legit.spend s s' h_anc n sp.input_notes [] ...` with empty
-  -- deposits. The hypotheses align with `Legit.spend`'s arguments.
-  sorry
+  intro s s' sp σ h_anc h_sign h_ne h_inputs_legit h_inputs_nulled n
+        h_inputs_nbind h_silo
+  -- Extract EnclaveSpendValid s sp from spec_e_sign_note's `some` output.
+  have h_valid : EnclaveSpendValid s sp := by
+    unfold spec_e_sign_note at h_sign
+    by_cases h : EnclaveSpendValid s sp
+    · exact h
+    · simp [h] at h_sign
+  -- Apply Legit.spend with deposits = []. The deposit-side conjuncts
+  -- (h_deposits_l1, h_deposits_nulled, and the deposit-nullifier
+  -- binding inside h_sig) are vacuously true over the empty list.
+  refine Legit.spend s s' h_anc n sp.input_notes [] h_ne h_inputs_legit
+    h_inputs_nulled ?_ ?_ ?_
+  · intro d hd; cases hd
+  · intro d hd; cases hd
+  · refine ⟨sp, rfl, h_valid, h_inputs_nbind, ?_, h_silo⟩
+    intro d hd; cases hd
 
 ------------------------------------------------------------------------------
 -- ## §8 Bridge solvency — the headline theorem
 ------------------------------------------------------------------------------
 
-/-- A trace of the system: a finite list of states linked by transitions.
-    The per-step structure is left implicit — the safety theorem
-    quantifies over *all* well-formed traces. -/
-opaque WellFormedTrace : List GlobalState → Prop
-
-/-- Sum of legitimate exit-chain releases over a trace (§8 Σ_φ
-    deposit_amount). Opaque shorthand. -/
-opaque legitReleased : List GlobalState → Nat
-opaque actualReleased : List GlobalState → Nat
-opaque depositedSum : List GlobalState → Nat
-
-/-- §8 Bridge solvency. Every release across the three release paths
-    (`T_l1withdraw`, `T_recover_msg`, `T_recover_notes`) is bounded by
-    the sum of honest deposits. Reduces, by induction on trace length,
-    to:
+/-- §8 Bridge solvency (numerical-corollary form). Every release across
+    the three release paths (`T_l1withdraw`, `T_recover_msg`,
+    `T_recover_notes`) is bounded by the sum of honest deposits.
+    Reduces, by induction on trace length, to:
 
       L1a/L1b — every signed note traces back to a deposit (Legit);
       L2      — sync-side `validate_note` ⇒ `Legit` (recipient trust);
@@ -1163,9 +1727,10 @@ opaque depositedSum : List GlobalState → Nat
       L8      — both replay sets are monotone.
 
     Discharged here only as the headline numerical inequality — the
-    full statement also asserts existence of an injection φ. -/
+    full statement also asserts existence of an injection φ from
+    `releases τ` into disjoint `LegitExit` chains (TODO Step 6). -/
 theorem bridge_solvency :
-    ∀ (τ : List GlobalState),
+    ∀ (τ : Trace),
       WellFormedTrace τ →
       actualReleased τ ≤ depositedSum τ := by
   -- Depends on `L1a_claim_legit` + `L1b_spend_legit` + `Legit.monotone`

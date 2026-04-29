@@ -1,228 +1,289 @@
-# Oxide Formal Verification — Take & TODO
+# Oxide Formal Verification TODO
 
-A candid assessment of the v0.1 Lean encoding (`Oxide/Oxide.lean`) and what
-the remaining work is actually likely to buy us. Companion to `README.md`,
-which catalogs *what* is proved; this file catalogs *what that means*.
+## Plan for proving `bridge_solvency`
 
-The spec (`../FORMAL_SPEC.md`) and this Lean encoding are the source of
-truth. The implementation's job is to refine them. Implementation
-deviations are tracked in `../FORMAL_SPEC.md` §12 and are out of scope
-for the proof itself.
+The §8 headline theorem is:
 
----
+```text
+∀ trace τ from initial state.
+∀ release step in τ producing (recipient_i, amt_i)
+  ∃ injection φ : releases(τ) → disjoint LegitExit chains
+  such that φ(i).amount = amt_i ∧ φ(i).recipient = recipient_i.
 
-## Honest assessment of where we are
+Corollary:
+  state_after(τ).locked ≥ Σ deposits(τ) − Σ releases(τ) ≥ 0.
+```
 
-### What the proofs cover
+The Lean encoding currently states only the weaker numeric corollary
+(`actualReleased τ ≤ depositedSum τ`) as an opaque shorthand. To
+discharge it we must (a) replace the opacity with concrete trace-level
+definitions, (b) prove the lemma decomposition (L5 / L6 / L7) at trace
+level, and (c) compose by induction on τ. The plan below is in
+dependency order — no step can start before the ones above it land.
 
-The shape matches FORMAL_SPEC.md (state model, transitions, lemma
-decomposition, Grumpkin/ECDSA split, freeze/forced-exit branches,
-`StateAncestor` ⊑, the (claim)/(spend) Legit split). The **content**
-is thin in two specific ways:
+### Step 0 — Concretize the trace model ✅ DONE
 
-1. **§6 atoms are still opaque.** `addr_preimage_ok`, `nsk_ok`,
-   `ancestor_effects_proof_ok`, `siloed_unique_match`, `has_log_*`,
-   `tee_sign_exit_ok`, `tee_sign_exit_chained_ok`,
-   `archive_contains_block`, `public_data_root_of` — every conjunct
-   that bridges the spec to its Merkle / Schnorr / Poseidon2 reality
-   is a labelled placeholder. So `EnclaveSpendValid` /
-   `EnclaveExitValid` / `EnclaveFinalValid` have no semantic body
-   yet; they are structure without substance.
+`WellFormedTrace`, `actualReleased`, and `depositedSum` were opaque
+placeholders that had to be replaced before §8 could even be stated
+meaningfully. (`legitReleased` was removed entirely — it never appears
+in the §8 statement and was unused.)
 
-2. **§5 transitions are fragments.** `withdrawL1`, `recoverNotes`,
-   `recoverMsg` model only the replay-set updates of their Solidity
-   counterparts. The cosig recovery, the outbox-Merkle consume, the
-   proven-checkpoint gate, the frozen-path Merkle check against
-   `freeze.epoch_out_hash` — none are in the Lean model.
+- [x] `Transition` is an inductive datatype over §5 step labels
+  (`T_deposit`, `T_l2_block`, `T_l1withdraw`, `T_recover_msg`,
+  `T_recover_notes`, `T_freeze`, `T_register_pk`). Each constructor
+  carries the per-step parameters: payload (recipient / amount),
+  cosig context (`FinalCtx` / `ForcedExitCtx`), outbox `(epoch,
+  leafIdx)`, snapshot, registration binding, etc.
+- [x] `Step : GlobalState → Transition → GlobalState → Prop` is the
+  honest-transition relation, with one constructor per transition.
+  Each post-state is pinned by a per-step `apply…` function
+  (`applyDeposit`, `applyL1Withdraw`, `applyRecoverMsg`,
+  `applyRecoverNotes`, `applyFreeze`, `applyRegisterPk`); each
+  constructor's premises encode (i) the trusted-L2 update, (ii) the
+  portal update, (iii) the per-step replay-set guard, plus (iv) the
+  §6 validation predicate (`EnclaveFinalValid` for
+  `T_l1withdraw` / `T_recover_msg`; ECDSA + Noir contract for
+  `T_recover_notes`). The `T_l2_block` step is non-deterministic up
+  to `s ⊑ s'`.
+- [x] `Trace` is a record `{ initial : GlobalState, steps : List
+  (Transition × GlobalState) }` with `Trace.lastState`. `WellFormedTrace
+  τ` is inductive: `nil` for empty traces; `snoc` requires `Step τ.lastState
+  t s_next` for appended steps.
+- [x] `releases τ : List ReleaseEvent` and `deposits τ : List
+  DepositEvent` are `List.filterMap` over `τ.steps` via `releaseOf` /
+  `depositOf`. A `ReleaseEvent` carries `(path, recipient, amount,
+  identifier)` where `identifier : ReleaseIdentifier` is the
+  replay-set key (`byDigest` / `byOutbox` / `byNullifiers` per path).
+  `DepositEvent` carries `(amount, recipient_hash, leaf_index)`.
+- [x] `actualReleased τ := (releases τ).foldl (· + ·.amount) 0` and
+  `depositedSum τ := (deposits τ).foldl (· + ·.amount) 0`, replacing
+  the opaque shims. The `bridge_solvency` theorem is now stated against
+  the concrete trace model.
 
-What's encoded in Lean is the **skeleton** of the design, not the
-design.
+The §8 statement is now provable in principle. Subsidiary cleanups
+landed alongside Step 0:
 
-### What the proofs actually establish
+- `FrozenSnap.archive_root` retyped from `Field` to `MRoot` (matches
+  `FinalCtx.archive_root`); `anchor_archive_root : BlockHash → MRoot`.
+- `PortalState.forced_exit_nullifiers_spent` retyped from `Field →
+  Bool` to `Nullifier → Bool` (matches the L2 nullifier identity);
+  `recoverNotes` and the L8b proofs lift transparently.
+- `ForcedExitVerifierAccepts` opaque predicate stubbed for Step 4's
+  `forced_exit_verifier_sound` axiom.
 
-| Lemma                  | What it really says                                                                                  |
-|------------------------|------------------------------------------------------------------------------------------------------|
-| L8a (3 theorems)       | A 4-line Lean function that writes `digest` to a `Hash → Bool` map indeed records `digest = true`.    |
-| L8b (3 theorems)       | Same for `forced_exit_nullifiers_spent : Field → Bool`.                                              |
-| L6a (3 theorems)       | Same for `consumed_outbox : Nat × Nat → Bool`.                                                       |
-| L3                     | One application of `committee_nullifier_uniqueness`. The axiom is the lemma's content.               |
-| `L6_cross_path_disjoint` | `Bool.noConfusion`: a Boolean cannot be both `true` and `false`. Zero axioms.                       |
-| `StateAncestor.refl/.trans` | `⊑` is a preorder. Honest bookkeeping; no surprise.                                               |
+### Step 1 — Define `LegitExit` inductively
 
-The proofs are correct, but the surface area they cover is small.
-None of these statements about my Lean models implies anything about
-the behaviour of `TEEPortal.sol`, `signer.ts`, or `validation.nr`.
-The Solidity / TypeScript / Noir code is not in scope.
+Currently `LegitExit` is opaque. Mirror `Legit.spend`'s shape:
 
-### What the proof artifact is good for
+- [ ] `inductive LegitExit : GlobalState → ExitMsg → Prop` with one
+  constructor `exit (s s' : GlobalState) (h_anc : s' ⊑ s) (e : ExitMsg)
+  (op : OperationContext) (σ : GrumpkinSig) ... : LegitExit s e`.
+  Premises:
+  - `op.spend.input_notes ≠ []`;
+  - `∀ n' ∈ op.spend.input_notes, Legit s' n'`;
+  - `∀ c ∈ op.created, Legit s c`  (co-output legitimacy);
+  - `∀ n' ∈ op.spend.input_notes, s.l2.nullifiers (nullifier_of_note n') = true`;
+  - `∀ d ∈ op.deposits, s.l2.l1_to_l2_msgs d.l1_msg = true ∧
+      s.l2.nullifiers (nullifier_for_l1_msg d.l1_msg s.portal.l2_bridge) = true`;
+  - conservation: `Σ inputs + Σ deposits = e.amount + Σ created`;
+  - `EnclaveExitValid s op e σ`;
+  - `e.recipient` / `e.amount` match the canonical preimage bound by σ.
+- [ ] Prove `LegitExit.monotone` along `⊑` (case analysis, same shape
+  as `Legit.monotone`; reuses `EnclaveSpendValid.monotone` plus a new
+  `EnclaveExitValid.monotone` helper).
 
-The real product, today, is **a structured map of the trust footprint**:
+### Step 2 — Atom expansion (§6 stop point)
 
-- `committee_nullifier_uniqueness` (the (C1) constraint of §2 — committee
-  enforces no duplicate nullifiers in tx effects). Doing real work in L3,
-  and implicitly throughout.
-- sha-256 / poseidon2 collision-resistance and Merkle proof soundness
-  (A2 / A3 / A4). Standard cryptographic assumptions.
-- A1g / A1e signature unforgeability (Grumpkin-Schnorr-Poseidon2 and
-  Secp256k1 ECDSA respectively). **Currently not stated as Lean axioms** —
-  `verify_grumpkin_schnorr` and `verify_ecdsa` are opaque predicates with
-  no characterizing axiom. This is a real gap; see TODO below.
-- `enclave_pk_registered_monotone` — monotonicity of the
-  `approved_signers` projection along `⊑`. Axiomatic until the
-  public-data subtree is modelled.
+L5 / L6 / L7 cannot chain without bodies for the §6 atoms. Expanding
+each removes its companion monotonicity axiom, and lets the
+unforgeability axioms (`grumpkin_schnorr_unforgeable`,
+`ecdsa_unforgeable`) do real work — a valid signature yields a
+`signed_by` witness that, composed with `enclave_pk_registered_at`,
+constrains who signed. Required for L5:
 
-`#print axioms` confirms what each proven lemma sits on.
+- [ ] `tee_sign_exit_ok`: Poseidon2-serialize the `TeeSignedData{EXIT,
+  …}` preimage and `verify_grumpkin_schnorr` over it.
+- [ ] `tee_sign_exit_chained_ok`: same, anchored at `archive_root`.
+- [ ] `archive_contains_block`: Merkle membership in the archive tree
+  at a given root.
+- [ ] `public_data_root_of`: project the public-data root from the
+  block at the archive position.
 
-### Structural ceiling
+The other §6 atoms (`addr_preimage_ok`, `nsk_ok`,
+`ancestor_effects_proof_ok`, `siloed_unique_match`, `has_log_*`,
+`ancestor_chain`) are already needed for L1a/L1b's substantive
+content but not load-bearing for the §8 induction itself.
 
-Even when the proof is complete, it remains a **model-level** result.
-There is no extraction linking Lean to Solidity / TypeScript / Noir, so
-an implementation that diverges from the Lean model is not caught by the
-proof — only an implementation that disagrees with itself is. That is a
-hard ceiling of this effort. Closing it would require a substantially
-different toolchain (verified compiler, source-level extraction, or
-proof-carrying code) that does not exist for this stack.
+### Step 3 — Discharge L5 (cosig ⇒ `LegitExit`)
 
----
+Target statement:
 
-## What the remaining work will plausibly reveal (ranked, highest first)
+```text
+∀ s s' ctx σ.
+  Step s (T_l1withdraw ctx) s' →
+  ∃ e : ExitMsg, ∃ s_op : GlobalState, s_op ⊑ s ∧
+    LegitExit s_op e ∧
+    e.amount    = (release of this step).amount ∧
+    e.recipient = ctx.signer_addr.
+```
 
-### Likely to surface real bugs
+Proof chain (FORMAL_SPEC §9 L5):
 
-- **L6 partition** (cross-path disjointness of `T_recover_msg` ∪
-  `T_recover_notes` over the post-freeze legitimate balance). Encoding
-  the `withdrawFrozenNotes` Noir verifier's public-input contract —
-  specifically its non-inclusion claim against the frozen archive's
-  nullifier tree — and proving it disjoint from the outbox-consume
-  path is exactly the inter-layer boundary where bugs hide. The
-  freeze epoch boundary, the frozen-archive nullifier tree, the
-  `forced_exit_nullifiers_spent` set, and `consumed_outbox` all have
-  to line up. **Most likely site of additional findings.**
+1. `Step s (T_l1withdraw ctx) s'` carries `EnclaveFinalValid s ctx` as
+   a premise (Step-0 transition relation).
+2. `EnclaveFinalValid` decomposes into `proven_archive ctx.archive_root`,
+   `archive_contains_block ctx.exit_metadata_anchor ctx.archive_root`,
+   `tee_sign_exit_chained_ok …` (Step-1 EXIT-domain Schnorr at archive
+   root), `enclave_pk_registered_at ctx.exit_metadata_signer
+   (public_data_root_of ctx.archive_root) s.l2` (Step-1 signer in
+   `approved_signers` at archive root, DESIGN.md:244), `verify_ecdsa
+   ctx.signer_addr (exit_final_digest …) ctx.ecdsa_sig`, and
+   `s.portal.tee_bindings ctx.signer_addr ≠ none`.
+3. `grumpkin_schnorr_unforgeable` ⇒ the Step-1 signature came from
+   the secret key paired to `ctx.exit_metadata_signer`. That pubkey
+   is in `approved_signers` at the archive root, and (post-Step 2)
+   `tee_sign_exit_chained_ok` unfolds to `verify_grumpkin_schnorr`
+   over the canonical `TeeSignedData{EXIT, …}` preimage.
+4. By `poseidon2_collision_free` (A2), the preimage is unique: it
+   determines the operation context's `exits.message_hash`,
+   `required_nullifiers`, `tee_notes`. Read off `op` from the
+   serialization.
+5. Apply `L1b_spend_legit` per input note (now usable since L1b is
+   discharged) plus `Legit.monotone` to obtain `Legit s_op n_input`
+   for each input at `s_op := s.with_exit_metadata_anchor`.
+6. Conservation (`Σ inputs + Σ deposits = e.amount + Σ created`) is
+   the `EnclaveExitValid` body's value-conservation conjunct.
+7. Step-2 ECDSA over `ExitFinalDigest = sha256(0x02 ‖ archive_root ‖
+   WithdrawalDigest ‖ message_hash)` plus `ecdsa_unforgeable` pins
+   `e.recipient = ctx.signer_addr` and `e.amount = ctx.amount`
+   (where `ctx.amount` comes from the message preimage).
+8. Apply `LegitExit.exit` with the assembled witnesses.
 
-- **§6 atom expansion + symmetry check.** Once §6 atoms have bodies,
-  you have to confront whether `validation.nr::validate_note`
-  (sync-side) and `signer.ts::validateSpends` (TEE-side) agree
-  predicate by predicate. FORMAL_SPEC §6 already flags this as a
-  bug-hunting opportunity: *"the two are intended to be symmetric
-  and any divergence is a bug worth flagging"*. Asymmetries lurking
-  around log-extraction, ancestor proofs, and tree-hint validation
-  only show up when the predicates are written out side-by-side in
-  Lean.
+Required helpers:
 
-### Unlikely to surface bugs
+- [ ] `EnclaveExitValid.monotone` (analogue of `EnclaveSpendValid.monotone`).
+- [ ] `EnclaveFinalValid.exit_witness_at_archive`: extract the
+  operation-level `EnclaveExitValid` from the chained EXIT signature
+  (uses Step 2's atom bodies).
 
-- L5 (cosig ⇒ `LegitExit`), L7 (per-user containment), §8 (bridge
-  solvency from L1a + L1b + L5 + L6 + L7 + L8) are bookkeeping over a
-  structure that is well-understood by the time you reach them. Sign
-  / off-by-one errors could surface, but no novel discoveries.
+### Step 4 — Discharge L6 (cross-path partition + injection)
 
-- `Legit.monotone` is a structural induction whose cases each reduce
-  to a one-liner under `⊑`. Mechanical.
+`L6_cross_path_disjoint` is already proved (Boolean exclusivity).
+The full `L6_partition` requires modelling the Noir verifier:
 
----
+- [ ] **Axiom `forced_exit_verifier_sound`.** State the
+  `FORCED_EXIT_VERIFIER.verify` public-input contract: if the verifier
+  accepts proof π for `ForcedExitDigest = sha256(0x03 ‖ archive_root ‖
+  amount ‖ recipient ‖ ν_0 ‖ … ‖ ν_n)`, then (i) every supplied `ν_i`
+  satisfies `frozen_nullifiers snap ν_i = false`, (ii) there exists a
+  set of `Legit (s_pre_freeze) n_i` notes whose siloed nullifiers are
+  exactly `{ν_i}`, (iii) `Σ n_i.amount = amount`, and (iv) the recipient
+  matches.
+- [ ] **`recover_notes_legitimacy`.** A successful `T_recover_notes`
+  step ⇒ ∃ `LegitExit s_pre_freeze e` with matching amount /
+  recipient. Direct from `forced_exit_verifier_sound` plus
+  `LegitExit.exit` constructor.
+- [ ] **`recover_msg_legitimacy`.** A successful `T_recover_msg` step
+  consuming outbox leaf `(epoch, leafIdx)` ⇒ ∃ `LegitExit s_pre_freeze
+  e` with `e.message_hash` equal to the leaf, and amount / recipient
+  matching. Proof: the L2 tx that produced the outbox message ran
+  before the freeze; its source-note nullifiers landed in the frozen
+  archive's nullifier tree; chain through L5-style argument anchored
+  at `s_pre_freeze` rather than at `s`.
+- [ ] **`L6_partition`.** Union of the two recovery paths' releases
+  partitions the post-freeze legitimate balance with no overlap:
+  combine `L6_cross_path_disjoint` (already proved) with the two
+  legitimacy lemmas above. Output: an injection from post-freeze
+  releases to disjoint `LegitExit` chains.
 
-## Concrete TODO list (in dependency order)
+### Step 5 — Discharge L7 (per-user containment)
 
-### High priority (gates further progress)
+Target:
 
-- [ ] **State the missing crypto axioms in Lean.** `verify_grumpkin_schnorr`
-  and `verify_ecdsa` are opaque predicates with no axiom. Add explicit
-  A1g / A1e statements relating sig validity to the existence of a
-  secret key paired to the public key / address, so `Legit`'s
-  inductive step can use them.
+```text
+∀ τ (a : EthAddr).
+  (Σ release ∈ releases τ with release.recipient = a, release.amount)
+  ≤ (Σ chain ∈ LegitExit-chains-in-τ-terminating-at a, chain.amount).
+```
 
-- [ ] **Discharge `Legit.monotone`.** Structural induction on `Legit`.
-  - `claim` case: `h_msg`, `h_null` lift via `⊑`'s `l1_to_l2_msgs` and
-    `nullifiers` subset clauses; the `EnclaveClaimValid` body lifts
-    via the same plus `enclave_pk_registered_monotone`.
-  - `spend` case: by IH on each input, `Legit s nᵢ` from `Legit s' nᵢ`
-    using `s'' ⊑ s' ⊑ s` (transitivity). Nullifier-emission and
-    `EnclaveSpendValid` lift componentwise.
-  Mechanical once started.
+Proof:
 
-- [ ] **Discharge `L1a_claim_legit`.** Constructor application.
-  `spec_e_sign_claim s ci = some _ ⇒ EnclaveClaimValid s ci`. The
-  caller's hypotheses (`n.amount`, stealth-tag, nullifier-bind,
-  silo-bind) match `Legit.claim`'s premises; apply.
+1. By L5 (Step 3) and the legitimacy lemmas of L6 (Step 4), every
+   successful release `(a, amt)` is witnessed by a `LegitExit` chain
+   with matching amount and recipient.
+2. The replay sets (`withdrawals_spent`, `forced_exit_nullifiers_spent`,
+   `consumed_outbox`) are monotone (L8a / L8b / L6a — all proved).
+   Two distinct successful releases use *different* replay-set
+   identifiers (`ExitFinalDigest` / `(epoch, leafIdx)` / nullifier set).
+3. Distinct identifiers ⇒ distinct underlying `LegitExit` chains:
+   two chains sharing input nullifiers would violate
+   `committee_nullifier_uniqueness` (L3); two chains sharing the same
+   exit-message hash + archive-root would violate
+   `sha256_collision_free` on `ExitFinalDigest`.
+4. Sum the per-chain amounts; the inequality follows.
 
-- [ ] **Discharge `L1b_spend_legit`.** Constructor application with
-  `deposits = []`. Same shape as L1a but uses `Legit.spend`.
+Pure bookkeeping over the structure built in Steps 3 and 4.
 
-  These three are the spec-internal stop point #1 from
-  `README.md`. Closing them takes the proof's `sorry` count from 4 to
-  1 (just `bridge_solvency` itself, which depends on L5 / L6 / L7).
+### Step 6 — Compose into `bridge_solvency`
 
-### Medium priority
+Trace induction on `τ`:
 
-- [ ] **Expand §6 atoms.** Each is a transcription from DESIGN /
-  Aztec stdlib into Lean. The list:
-  - [ ] `addr_preimage_ok`: address recovery from
-        `(npk_m, ivpk_m, ovpk_m, tag_pk_m)` preimage matches `owner`.
-  - [ ] `nsk_ok`: master nullifier secret key derives to the npk in
-        the address preimage (`computeAppNullifierHidingKey`).
-  - [ ] `ancestor_effects_proof_ok`: tx-effects → sponge blob hash →
-        block header → archive root chain.
-  - [ ] `siloed_unique_match`: exactly one
-        `compute_unique_note_hash(compute_note_hash_nonce(...), siloed)`
-        match in the creation tx's notes.
-  - [ ] `has_log_*`: tagged-private-log extraction (DA tags from
-        FORMAL_SPEC §11).
-  - [ ] `ancestor_chain`: archive-tree path from past anchor to spend
-        anchor.
-  - [ ] `tee_sign_exit_ok`: build canonical `TeeSignedData{EXIT, …}`
-        preimage, Poseidon2-serialize, `verify_grumpkin_schnorr`.
-  - [ ] `tee_sign_exit_chained_ok`: same, anchored at archive_root
-        instead of operation anchor (for `EnclaveFinalValid`).
-  - [ ] `archive_contains_block`: Merkle membership of a block hash
-        in the archive tree at a given root.
-  - [ ] `public_data_root_of`: project the public-data root from a
-        block-archive context.
+- **Base** (`τ.steps = []`): `releases τ = []`, `deposits τ = []`,
+  `state_after(τ) = τ.initial` with `locked = 0`. φ is the empty
+  injection. Trivial.
+- **Inductive step** — extend `τ` by `(t, s_next)` with
+  `Step (last τ) t s_next`:
+  * `T_deposit a amt _ _`: `depositedSum` gains `amt`, `locked`
+    gains `amt`, `releases` unchanged. φ unchanged.
+  * `T_l1withdraw ctx`: `releases` gains `(ctx.signer_addr, ctx.amount,
+    ExitFinalDigest …)`. By L5, ∃ `LegitExit` chain at `s_op ⊑
+    last τ`. Extend φ by mapping the new release to that chain.
+    Disjointness from prior φ-targets: by L7's argument
+    (`committee_nullifier_uniqueness` + replay-set monotonicity).
+  * `T_recover_msg (epoch, leafIdx)`: `releases` gains the recovered
+    pair. By L6's `recover_msg_legitimacy`, ∃ `LegitExit` chain at
+    `s_pre_freeze`. Extend φ.
+  * `T_recover_notes nulls`: `releases` gains the recovered pair. By
+    L6's `recover_notes_legitimacy`, ∃ `LegitExit` chain at
+    `s_pre_freeze`. Extend φ.
+  * `T_l2_block`, `T_freeze`, `T_register_pk`: no L1 movement. φ
+    unchanged.
+- **Conclude**: existence of φ over the full trace; the numeric
+  corollary `actualReleased τ ≤ depositedSum τ` follows by summing
+  amounts (the legitimate exit chains' deposit-sources are all in
+  `deposits(τ)`, and the injection guarantees no double-counting).
 
-  As you write each, **compare** with whatever the implementation is
-  doing on the corresponding code path. Divergences are bugs in the
-  implementation against the spec, surfaced for free.
+After Step 6, `bridge_solvency` is `sorry`-free.
 
-- [ ] **Replace the placeholder `EnclaveClaimValid` membership check.**
-  The current encoding uses a stand-in `merkle_in ... ⟨leaf_index⟩`
-  that doesn't actually root in the L1L2 message tree. Plumb the
-  real anchor's `l1ToL2MessageTree.root` through.
+### Resulting trust footprint
 
-### Lower priority (after L1a/L1b + atom expansion land)
+After all steps land, `#print axioms bridge_solvency` should list:
 
-- [ ] **L5 (cosig ⇒ `LegitExit`).** Encode the
-  `EnclaveExitValid` → `LegitExit` link, then chain through
-  `EnclaveFinalValid` to the L1 `T_l1withdraw` step. Uses the new
-  `enclave_pk_registered_at` atom at archive_root inside
-  `EnclaveFinalValid` (DESIGN.md:244).
+- **Lean core**: `propext`, `Classical.choice`, `Quot.sound`.
+- **Cryptographic**: `sha256_collision_free`, `poseidon2_collision_free`,
+  `merkle_monotone`, `grumpkin_schnorr_unforgeable`, `ecdsa_unforgeable`.
+- **Committee**: `committee_nullifier_uniqueness`.
+- **Noir verifier**: `forced_exit_verifier_sound`.
+- **Monotonicity** (each provable once its companion §6 atom expands):
+  `enclave_pk_registered_monotone`, `ancestor_effects_proof_monotone`,
+  `ancestor_chain_monotone`. If Step 2 is completed in full, these
+  three drop out.
 
-- [ ] **L6 partition (full).** Model the Noir verifier contract for
-  `withdrawFrozenNotes`. Specifically: if `FORCED_EXIT_VERIFIER.verify`
-  accepts, then for every supplied nullifier `ν`,
-  `frozen_nullifiers snap ν = false`. Combined with: a successful
-  `T_recover_msg` implies `frozen_nullifiers snap ν = true` for the
-  corresponding source-note nullifiers (because the L2 tx that produced
-  the message consumed them, and the freeze captured the post-tx state).
+### Estimated effort
 
-- [ ] **L7 (per-user containment).** Quotient on `recipient_addr` (the
-  visible part of the stealth pair); show that the sum of releases to
-  any single `recipient_addr` is bounded by the sum of legit exit
-  chains terminating at it.
+| Step | Work                                | Effort   | Risk                                        |
+| ---- | ----------------------------------- | -------- | ------------------------------------------- |
+| 0    | Concretize trace model              | 1-2 days | low — mechanical                            |
+| 1    | Define `LegitExit` + `.monotone`    | 0.5 day  | low                                         |
+| 2    | Atom expansion (4 critical atoms)   | 3-5 days | **high — likely surfaces impl asymmetries** |
+| 3    | L5 chain                            | 1-2 days | low (after Step 2)                          |
+| 4    | L6 partition + Noir verifier axiom  | 2-3 days | **high — Noir contract modeling**           |
+| 5    | L7 containment                      | 1 day    | low                                         |
+| 6    | Trace induction → `bridge_solvency` | 1-2 days | low                                         |
 
-- [ ] **§8 bridge solvency.** Compose L1a + L1b + `Legit.monotone` +
-  L5 + L6 + L7 + L8 by induction on trace length.
-
-### Nice-to-have
-
-- [ ] **Refactor `Oxide.Oxide` into multiple files** (`Oxide.State`,
-  `Oxide.Crypto`, `Oxide.Validation`, `Oxide.Legit`, `Oxide.L8`,
-  `Oxide.L6`, etc.) once it crosses ~1500 lines.
-
-- [ ] **Surface the trust footprint in CI.** Run `#print axioms
-  bridge_solvency` on every PR and diff against a checked-in expected
-  list. Any new axiom in the trust footprint is a reviewable event.
-
-- [ ] **Strengthen `StateAncestor` lemmas.** Add an antisymmetry-up-
-  to-`l2.tx_effects` lemma if `Legit.monotone`'s induction wants it.
+**Total**: ~10-15 days of careful Lean work. Steps 2 and 4 are the
+bottlenecks and the highest-leverage points for surfacing
+implementation bugs.
 
 ---
 
@@ -230,9 +291,15 @@ proof-carrying code) that does not exist for this stack.
 
 **The (claim) / (spend) split + `Legit.monotone` axis is the gravitational
 center.** Every other unproved lemma (L5, L7, §8) collapses into
-bookkeeping once they land. The split is already set up in `Oxide.lean`
-(four `sorry`s: `Legit.monotone`, `L1a_claim_legit`, `L1b_spend_legit`,
-`bridge_solvency`); discharging the first three is the next sprint.
-After that, §6 atom expansion is the highest-leverage transcription
+bookkeeping once they land. The split is set up in `Oxide.lean`, and
+sprint-1 closed: `Legit.monotone`, `L1a_claim_legit`, and
+`L1b_spend_legit` are all proved. Only `bridge_solvency` remains
+`sorry` — blocked on L5 / L6 / L7 plus the trace-induction
+bookkeeping.
+
+Next sprint: **§6 atom expansion** is the highest-leverage transcription
 work — and where comparison with the implementation will surface
-asymmetries worth flagging upstream.
+asymmetries worth flagging upstream. The atom expansion in turn
+discharges several of the currently-axiomatic monotonicity claims
+(`ancestor_effects_proof_monotone`, `ancestor_chain_monotone`,
+`enclave_pk_registered_monotone`).
