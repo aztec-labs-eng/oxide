@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "tsc -p tsconfig.json",
     "test:e2e": "LOG_LEVEL=${LOG_LEVEL:-verbose} NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --testTimeout=300000 --forceExit"
   },
   "dependencies": {
@@ -22,7 +23,9 @@
     "@aztec/pxe": "link:../../aztec_packages/yarn-project/pxe",
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
     "@aztec/wallet-sdk": "link:../../aztec_packages/yarn-project/wallet-sdk",
-    "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets"
+    "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets",
+    "@oxide/oxide-client": "link:../oxide-client",
+    "@oxide/tee": "link:../tee"
   },
   "devDependencies": {
     "@jest/globals": "^30.0.0",

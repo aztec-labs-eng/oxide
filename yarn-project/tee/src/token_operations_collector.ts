@@ -6,7 +6,7 @@ import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
-import type { BlockHeader, OffchainEffect, TxHash } from '@aztec/stdlib/tx';
+import { type BlockHeader, type OffchainEffect, TxHash } from '@aztec/stdlib/tx';
 
 import { extractMetadata } from './da_extractors.js';
 import type { GrumpkinPoseidonSignature } from './grumpkin_schnorr.js';
@@ -20,8 +20,9 @@ const INSERTION_EFFECT_TYPE = 2;
 //   [0] typ (u8), [1] amount (u128), [2] owner (AztecAddress), [3] randomness (Field),
 //   [4] storage_slot (Field), [5] proven_note_hash (Field), [6] metadata.stage (u8),
 //   [7] metadata.maybe_note_nonce (Field),
-//   [8..12] signature (s_lo, s_hi, e_lo, e_hi)
-const NULLIFICATION_EFFECT_LEN = 12;
+//   [8..12] signature (s_lo, s_hi, e_lo, e_hi),
+//   [12] creation_tx_hash (Field)
+const NULLIFICATION_EFFECT_LEN = 13;
 
 // InsertionEffect serialization layout (from effects.nr):
 //   [0] typ (u8), [1] amount (u128), [2] owner (AztecAddress), [3] randomness (Field),
@@ -37,6 +38,13 @@ export interface NullificationEffectData {
   metadataStage: number;
   metadataMaybeNoteNonce: Fr;
   signature: GrumpkinPoseidonSignature;
+  /**
+   * Hash of the tx that created the note being nullified. Recorded by the recipient's
+   * `note_handler` during sync (see asserted_token_contract/src/delivery.nr) and read
+   * back in `emit_nullification_effect`. May be `TxHash.ZERO` if the note was created
+   * in this same tx (recipient hasn't synced it).
+   */
+  creationTxHash: TxHash;
 }
 
 export interface InsertionEffectData {
@@ -79,6 +87,7 @@ function parseNullificationEffect(data: Fr[]): NullificationEffectData {
       eLo: data[10],
       eHi: data[11],
     },
+    creationTxHash: TxHash.fromField(data[12]),
   };
 }
 

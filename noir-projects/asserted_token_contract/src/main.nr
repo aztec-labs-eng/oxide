@@ -12,21 +12,19 @@ mod content_hash;
 #[aztec(::aztec::macros::AztecConfig::new().custom_message_handler(crate::delivery::note_handler))]
 pub contract AssertedTokenContract {
     use crate::{
-        asserted_note::AssertedNote,
+        asserted_note::{AssertedNote, store_note_index},
         content_hash::{
             compute_stealth_recipient_hash, CONSTANT_SECRET, get_claim_content_hash,
             get_register_signer_content_hash, get_withdraw_content_hash,
         },
         da::{
             load_tee_exit_message_hashes_da_capsule, load_tee_metadata_da_capsule,
-            load_tee_notes_da_capsule, load_tee_required_nullifiers_da_capsule, TEEMetadata,
+            load_tee_notes_da_capsule, load_tee_required_nullifiers_da_capsule,
+            TEE_EXIT_MESSAGE_HASHES_DA_TAG, TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG,
+            TEE_REQUIRED_NULLIFIERS_DA_TAG, TEEMetadata, to_log_ciphertext,
         },
         delivery::deliver,
         effects::emit_nullification_effect,
-    };
-    use super::da::{
-        TEE_EXIT_MESSAGE_HASHES_DA_TAG, TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG,
-        TEE_REQUIRED_NULLIFIERS_DA_TAG, to_log_ciphertext,
     };
     use aztec::{
         macros::{functions::{external, initializer, internal, only_self}, storage::storage},
@@ -95,6 +93,17 @@ pub contract AssertedTokenContract {
         crate::balance::balance_of_with_offset(self.storage.balances.at(owner), 0)
     }
 
+    /// Resets the persistent note-index capsule to 0. Intended to be the first call in any
+    /// BatchCall that creates notes, so that every simulation pass lands on
+    /// the same randomness sequence.
+    /// We'd be able to remove this if we had transient storage in the simulator (we only have read only transient storage).
+    #[external("private")]
+    fn reset_note_index() {
+        // Safety: capsule writes are PXE-local and unconstrained.
+        unsafe { store_note_index(self.context.this_address(), 0) };
+    }
+
+    // TODO(oxide/registry): remove once all tests use the L1 -> L2 registration path.
     #[external("private")]
     fn mint(to: AztecAddress, amount: u128) {
         deliver(
@@ -237,7 +246,7 @@ pub contract AssertedTokenContract {
                 let confirmed_note = confirmed_notes.get_unchecked(i);
                 destroy_note(self.context, confirmed_note);
                 // Safety: Offchain effects are by definition unconstrained.
-                unsafe { emit_nullification_effect(confirmed_note) };
+                unsafe { emit_nullification_effect(self.context.this_address(), confirmed_note) };
 
                 subtracted += confirmed_note.note.amount;
             }

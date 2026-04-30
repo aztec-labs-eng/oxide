@@ -68,10 +68,8 @@ impl NoteHash for AssertedNote {
 
 impl AssertedNote {
     pub fn create(context: &mut PrivateContext, amount: u128) -> Self {
-        // Careful! we can't create another note before inserting the previous! or it'd repeat randomness.
         // Safety: Randomness is really just a prover chosen value.
-        let randomness =
-            unsafe { load_randomness(context.this_address(), context.side_effect_counter) };
+        let randomness = unsafe { next_randomness(context.this_address()) };
 
         // Safety: The signature is verified on reception. We can't verify it on send by design.
         let signature = unsafe { load_signature(context.this_address(), randomness) };
@@ -80,13 +78,36 @@ impl AssertedNote {
     }
 }
 
+// A nonce for creating randomness for notes, that can be repeatable by setting the note index manually.
+global ASSERTED_TOKEN_NOTE_INDEX_CAPSULE_SLOT: Field =
+    sha256_to_field("ASSERTED_TOKEN::NOTE_INDEX".as_bytes());
+
+unconstrained fn next_note_index(contract_address: AztecAddress) -> Field {
+    let current_index = capsules::load(
+        contract_address,
+        ASSERTED_TOKEN_NOTE_INDEX_CAPSULE_SLOT,
+        AztecAddress::zero(),
+    )
+        .unwrap_or(0);
+
+    store_note_index(contract_address, current_index + 1);
+
+    current_index
+}
+
+pub unconstrained fn store_note_index(contract_address: AztecAddress, note_index: Field) {
+    capsules::store(
+        contract_address,
+        ASSERTED_TOKEN_NOTE_INDEX_CAPSULE_SLOT,
+        note_index,
+        AztecAddress::zero(),
+    )
+}
+
 pub global ASSERTED_TOKEN_SEED_CAPSULE_SLOT: Field =
     sha256_to_field("ASSERTED_TOKEN::RANDOMNESS_SEED".as_bytes());
 
-unconstrained fn load_randomness(
-    contract_address: AztecAddress,
-    side_effect_counter: u32,
-) -> Field {
+unconstrained fn next_randomness(contract_address: AztecAddress) -> Field {
     let seed = capsules::load(
         contract_address,
         ASSERTED_TOKEN_SEED_CAPSULE_SLOT,
@@ -94,7 +115,34 @@ unconstrained fn load_randomness(
     )
         .unwrap();
 
-    poseidon2_hash([seed, side_effect_counter as Field])
+    let note_index = next_note_index(contract_address);
+
+    poseidon2_hash([seed, note_index as Field])
+}
+
+/// Slot under which we record the creation tx hash of a discovered note, keyed by the
+/// note's unique note hash. Written by the recipient's `note_handler` during sync,
+/// read by `emit_nullification_effect` so spending paths can include the creator tx
+/// hash in the offchain effect.
+pub global ASSERTED_TOKEN_NOTE_CREATION_TX_HASH_CAPSULE_SLOT: Field =
+    sha256_to_field("ASSERTED_TOKEN::NOTE_CREATION_TX_HASH".as_bytes());
+
+pub unconstrained fn note_creation_tx_hash_slot(unique_note_hash: Field) -> Field {
+    poseidon2_hash(
+        [ASSERTED_TOKEN_NOTE_CREATION_TX_HASH_CAPSULE_SLOT, unique_note_hash],
+    )
+}
+
+pub global STRICT_MODE_CAPSULE_SLOT: Field =
+    sha256_to_field("ASSERTED_TOKEN::STRICT_MODE_CAPSULE_SLOT".as_bytes());
+
+pub unconstrained fn is_strict_mode(contract_address: AztecAddress) -> bool {
+    capsules::load(
+        contract_address,
+        STRICT_MODE_CAPSULE_SLOT,
+        AztecAddress::zero(),
+    )
+        .unwrap_or(false)
 }
 
 pub global ASSERTED_TOKEN_NOTE_SIGNATURE_CAPSULE_SLOT: Field =
@@ -110,13 +158,12 @@ unconstrained fn load_signature(contract_address: AztecAddress, randomness: Fiel
         AztecAddress::zero(),
     );
 
-    // Allow zeroed if no signature is found, to allow simulating before submission
-    let sig = signature.unwrap_or(std::mem::zeroed());
+    let strict_mode = is_strict_mode(contract_address);
 
-    aztec::protocol::logging::debug_log_format(
-        "Fetched signature for randomness={0}: sLo={1}, sHi={2}, eLo={3}, eHi={4}",
-        [randomness, sig.s_lo, sig.s_hi, sig.e_lo, sig.e_hi],
-    );
-
-    sig
+    // Fail if signature not found in strict mode
+    if strict_mode {
+        signature.unwrap()
+    } else {
+        signature.unwrap_or(std::mem::zeroed())
+    }
 }

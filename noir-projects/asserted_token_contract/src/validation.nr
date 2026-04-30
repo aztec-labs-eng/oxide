@@ -106,6 +106,27 @@ fn validate_signature(
     )
 }
 
+fn fetch_unique_note_hash(siloed_note_hash: Field, effect: TxEffect) -> Option<Field> {
+    let first_nullifier_in_tx = effect.nullifiers[0];
+    let mut matching_count = 0;
+    let mut unique_note_hash = 0;
+
+    for i in 0..MAX_NOTE_HASHES_PER_TX {
+        let nonce_for_i = compute_note_hash_nonce(first_nullifier_in_tx, i);
+        let unique_note_hash_for_i = compute_unique_note_hash(nonce_for_i, siloed_note_hash);
+        if effect.note_hashes[i] == unique_note_hash_for_i {
+            matching_count += 1;
+            unique_note_hash = unique_note_hash_for_i;
+        }
+    }
+    // The siloed note hash must be used exactly once in the transaction.
+    if matching_count == 1 {
+        Option::some(unique_note_hash)
+    } else {
+        Option::none()
+    }
+}
+
 fn validate_siloed_vs_unique_note_hash(siloed_note_hash: Field, effect: TxEffect) -> bool {
     let first_nullifier_in_tx = effect.nullifiers[0];
     let mut matching_count = 0;
@@ -181,19 +202,20 @@ unconstrained fn validate_anchor_block_hash_in_the_past(metadata: TEEMetadata) -
         )
 }
 
+// Returns the unique note hash if valid.
 pub unconstrained fn validate_note(
     note: AssertedNote,
     contract_address: AztecAddress,
     storage_slot: Field,
     owner: AztecAddress,
     tx_hash: Field,
-) -> bool {
+) -> Option<Field> {
     let inner_note_hash = note.compute_note_hash(owner, storage_slot, note.randomness);
     let siloed_note_hash = compute_siloed_note_hash(contract_address, inner_note_hash);
 
     let maybe_effect = aztec::oracle::message_processing::get_tx_effect(tx_hash);
     if maybe_effect.is_none() {
-        false
+        Option::none()
     } else {
         let effect = maybe_effect.unwrap();
         aztec::protocol::logging::debug_log_format(
@@ -210,11 +232,11 @@ pub unconstrained fn validate_note(
         let da_components = DAComponents::from_effect(effect);
 
         if da_components.is_none() {
-            false
+            Option::none()
         } else {
             let da_components = da_components.unwrap_unchecked();
 
-            validate_signature(
+            let is_valid = validate_signature(
                 note.signature,
                 TEE_SIG_DOMAIN_NOTE,
                 contract_address,
@@ -229,7 +251,13 @@ pub unconstrained fn validate_note(
                     effect,
                 )
                 & validate_signer_registration(da_components.metadata)
-                & validate_anchor_block_hash_in_the_past(da_components.metadata)
+                & validate_anchor_block_hash_in_the_past(da_components.metadata);
+
+            if is_valid {
+                fetch_unique_note_hash(siloed_note_hash, effect)
+            } else {
+                Option::none()
+            }
         }
     }
 }

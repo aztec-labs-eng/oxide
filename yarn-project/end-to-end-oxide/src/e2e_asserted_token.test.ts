@@ -1,25 +1,31 @@
-import { SchnorrAccountContract } from '@aztec/accounts/schnorr';
 import type { InitialAccountData } from '@aztec/accounts/testing';
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { BatchCall } from '@aztec/aztec.js/contracts';
+import { BatchCall, toSimulateOptions } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
-import { deriveKeys } from '@aztec/aztec.js/keys';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
-import { sha256ToField } from '@aztec/foundation/crypto/sha256';
-import type { Tuple } from '@aztec/foundation/serialize';
-import { AssertedTokenContractContract } from '../artifacts/asserted_token_contract.js';
+import { AssertedTokenContractContract } from '../artifacts/AssertedTokenContract.js';
 import type { BlockHash } from '@aztec/stdlib/block';
-import { CompleteAddress, getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
 import { Capsule, type TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
 import { jest } from '@jest/globals';
 
 import { getLogger, setup } from '@aztec/end-to-end/fixtures/utils.js';
-import { checkAncestorEffectsHints, produceAncestorEffectsHints } from './tee/index.js';
-import { type BridgeContext, TeeSigner } from './tee/signer.js';
-import { type SpendMetadata, buildTokenOperation, collectTokenEffects } from './tee/token_operations_collector.js';
-import { type MAX_EFFECTS, type MAX_EXITS, TEEMetadata } from './tee/types.js';
+import {
+  NOTE_SIGNATURE_CAPSULE_SLOT,
+  buildSeedCapsule,
+  buildStrictModeCapsule,
+  buildTeeExitMessageHashesCapsule,
+  buildTeeMetadataCapsule,
+  buildTeeNotesCapsule,
+  buildTeeRequiredNullifiersCapsule,
+} from '@oxide/oxide-client/capsules.js';
+import * as ops from '@oxide/oxide-client/operations.js';
+import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
+import { checkAncestorEffectsHints, produceAncestorEffectsHints } from '@oxide/tee/index.js';
+import { type BridgeContext, TeeSigner } from '@oxide/tee/signer.js';
+import { type SpendMetadata, buildTokenOperation, collectTokenEffects } from '@oxide/tee/token_operations_collector.js';
+import { TEEMetadata } from '@oxide/tee/types.js';
 import type { TestWallet } from '@aztec/end-to-end/test-wallet/test_wallet.js';
 
 const TIMEOUT = 300_000;
@@ -33,84 +39,20 @@ describe('e2e_asserted_token', () => {
   let teardown: () => Promise<void>;
   const logger = getLogger();
 
-  /**
-   * Tracks which tx created each note, keyed by note randomness. Populated after each successful
-   * mint/transfer so subsequent spends can supply the correct creationTxHash in SpendMetadata.
-   */
-  const noteCreationTxHash = new Map<string, TxHash>();
-
-  async function buildSpendMetadataFor(owner: AztecAddress, randomness: Fr): Promise<SpendMetadata> {
+  async function buildSpendMetadataFor(owner: AztecAddress, creationTxHash: TxHash): Promise<SpendMetadata> {
     const entry = initialFundedAccounts.find(a => a.address.equals(owner));
     if (!entry) {
       throw new Error(`No initialFundedAccounts entry for owner ${owner}`);
     }
-    const keys = await deriveKeys(entry.secret);
-
-    const accountContract = new SchnorrAccountContract(entry.signingKey);
-    const { constructorName, constructorArgs } = (await accountContract.getInitializationFunctionAndArgs()) ?? {
-      constructorName: undefined,
-      constructorArgs: undefined,
-    };
-    const artifact = await accountContract.getContractArtifact();
-    const instance = await getContractInstanceFromInstantiationParams(artifact, {
-      constructorArtifact: constructorName,
-      constructorArgs,
+    return buildSpendMetadata({
+      secret: entry.secret,
       salt: entry.salt,
-      publicKeys: keys.publicKeys,
-    });
-    const ownerAddressPreimage = await CompleteAddress.fromSecretKeyAndInstance(entry.secret, instance);
-
-    const creationTxHash = noteCreationTxHash.get(randomness.toString());
-    if (!creationTxHash) {
-      throw new Error(`No tracked creation tx hash for note with randomness ${randomness}`);
-    }
-    return {
+      signingKey: entry.signingKey,
       creationTxHash,
-      ownerAddressPreimage,
-      masterNullifierSecretKey: keys.masterNullifierHidingKey,
-    };
-  }
-
-  function recordCreatedNotes(txHash: TxHash, createdNotes: ReadonlyArray<{ randomness: Fr }>): void {
-    for (const note of createdNotes) {
-      noteCreationTxHash.set(note.randomness.toString(), txHash);
-    }
+    });
   }
 
   jest.setTimeout(TIMEOUT);
-
-  /** Capsule slot matching ASSERTED_TOKEN_SEED_CAPSULE_SLOT in the Noir contract. */
-  const SEED_CAPSULE_SLOT = sha256ToField([Buffer.from('ASSERTED_TOKEN::RANDOMNESS_SEED')]);
-
-  /** Capsule keys matching da.nr capsule keys. */
-  const TEE_NOTES_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeNotesCapsuleKey')]);
-  const TEE_REQUIRED_NULLIFIERS_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeRequiredNullifiersCapsuleKey')]);
-  const TEE_METADATA_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeMetadataCapsuleKey')]);
-  const TEE_EXIT_MESSAGE_HASHES_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeExitMessageHashesCapsuleKey')]);
-
-  /** Capsule slot matching ASSERTED_TOKEN_NOTE_SIGNATURE_CAPSULE_SLOT in the Noir contract. */
-  const NOTE_SIGNATURE_CAPSULE_SLOT = sha256ToField([Buffer.from('ASSERTED_TOKEN::NOTE_SIGNATURE')]);
-
-  /** Build a transient capsule that provides the randomness seed for insert_with_seed(). */
-  function buildSeedCapsule(): Capsule {
-    return new Capsule(contract.address, SEED_CAPSULE_SLOT, [Fr.random()]);
-  }
-
-  function buildTeeNotesCapsule(teeNotes: Tuple<Fr, typeof MAX_EFFECTS>): Capsule {
-    return new Capsule(contract.address, TEE_NOTES_DA_CAPSULE_KEY, teeNotes);
-  }
-
-  function buildTeeRequiredNullifiersCapsule(requiredNullifiers: Tuple<Fr, typeof MAX_EFFECTS>): Capsule {
-    return new Capsule(contract.address, TEE_REQUIRED_NULLIFIERS_DA_CAPSULE_KEY, requiredNullifiers);
-  }
-
-  function buildTeeMetadataCapsule(metadata: TEEMetadata): Capsule {
-    return new Capsule(contract.address, TEE_METADATA_DA_CAPSULE_KEY, metadata.toFields());
-  }
-
-  function buildTeeExitMessageHashesCapsule(exitMessageHashes: Tuple<Fr, typeof MAX_EXITS>): Capsule {
-    return new Capsule(contract.address, TEE_EXIT_MESSAGE_HASHES_DA_CAPSULE_KEY, exitMessageHashes);
-  }
 
   /**
    * Smoke-tests the ancestor effects proof system: produces hints for the given tx
@@ -124,8 +66,7 @@ describe('e2e_asserted_token', () => {
   }
 
   function createTeeSigner() {
-    // This test never exercises deposits/exits, so the L1 bridge fields are unused; only
-    // `l2Bridge` matters because the signer derives `tokenAddress` from it.
+    // This test never exercises deposits/exits, so the L1 bridge fields are unused
     const bridgeContext: BridgeContext = {
       l1Portal: EthAddress.ZERO,
       l1ChainId: 0n,
@@ -146,25 +87,30 @@ describe('e2e_asserted_token', () => {
 
   afterAll(() => teardown());
 
+  /**
+   * Mint isn't a bridge op so it doesn't fit `oxide-client/operations`. Inlined here using
+   * the same simulate -> sign -> assemble shape the three bridge ops use, with `signProofMode = true`.
+   */
   async function mint(signer: TeeSigner, amount: bigint, owner: AztecAddress): Promise<TxReceipt> {
-    const randomnessSeedCapsule = buildSeedCapsule();
-
     logger.info('Minting tokens');
-    const simulation = await contract.methods
-      .mint(owner, amount)
-      .with({ capsules: [randomnessSeedCapsule] })
-      .simulate({ from: owner });
 
-    const collected = collectTokenEffects(contract.address, simulation.offchainEffects);
-    // Mint has no nullified notes, so no spend metadata is needed.
-    const tokenOperation = await buildTokenOperation(aztecNode, await wallet.getSyncedBlockHeader(), collected, []);
+    const seedCapsule = buildSeedCapsule(contract.address);
+    const resetCall = contract.methods.reset_note_index();
+    const mintSimCall = contract.methods.mint(owner, amount).with({ capsules: [seedCapsule] });
+
+    const simPayload = await new BatchCall(wallet, [resetCall, mintSimCall]).request({});
+    const simResult = await wallet.simulateTx(simPayload, toSimulateOptions({ from: owner }));
+    const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader;
+    const collected = collectTokenEffects(contract.address, simResult.offchainEffects);
+
+    // Mint has no nullified notes.
+    const tokenOperation = await buildTokenOperation(aztecNode, anchorBlockHeader, collected, []);
 
     const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } = await signer.signTokenOperation(
       tokenOperation,
       true,
     );
 
-    // Build a signature capsule for each created note, keyed by poseidon2_hash([NOTE_SIGNATURE_SLOT, randomness]).
     const signatureCapsules = await Promise.all(
       tokenOperation.createdNotes.map(async (note, i) => {
         const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, note.randomness]);
@@ -172,83 +118,36 @@ describe('e2e_asserted_token', () => {
         return new Capsule(contract.address, slot, [sig.sLo, sig.sHi, sig.eLo, sig.eHi]);
       }),
     );
-
-    const teeNotesCapsule = buildTeeNotesCapsule(teeNotes);
-    const requiredNullifiersCapsule = buildTeeRequiredNullifiersCapsule(requiredNullifiers);
-    const metadataCapsule = buildTeeMetadataCapsule(
-      new TEEMetadata(signer.publicKey.x, signer.publicKey.y, await tokenOperation.anchorBlockHeader.hash()),
-    );
-    const exitMessageHashesCapsule = buildTeeExitMessageHashesCapsule(exitMessageHashes);
 
     const mintCall = contract.methods
       .mint(owner, amount)
-      .with({ capsules: [randomnessSeedCapsule, ...signatureCapsules] });
-    const publishDaCall = contract.methods
-      .publish_da()
-      .with({ capsules: [teeNotesCapsule, requiredNullifiersCapsule, metadataCapsule, exitMessageHashesCapsule] });
-
-    const { receipt: mintReceipt } = await new BatchCall(wallet, [mintCall, publishDaCall]).send({
-      from: owner,
+      .with({ capsules: [seedCapsule, buildStrictModeCapsule(contract.address), ...signatureCapsules] });
+    const publishDaCall = contract.methods.publish_da().with({
+      capsules: [
+        buildTeeNotesCapsule(contract.address, teeNotes),
+        buildTeeRequiredNullifiersCapsule(contract.address, requiredNullifiers),
+        buildTeeMetadataCapsule(
+          contract.address,
+          new TEEMetadata(signer.publicKey.x, signer.publicKey.y, await tokenOperation.anchorBlockHeader.hash()),
+        ),
+        buildTeeExitMessageHashesCapsule(contract.address, exitMessageHashes),
+      ],
     });
 
-    recordCreatedNotes(mintReceipt.txHash, tokenOperation.createdNotes);
-    return mintReceipt;
+    const { receipt } = await new BatchCall(wallet, [resetCall, mintCall, publishDaCall]).send({ from: owner });
+    return receipt;
   }
 
   async function transfer(signer: TeeSigner, from: AztecAddress, to: AztecAddress, amount: bigint): Promise<TxReceipt> {
-    const randomnessSeedCapsule = buildSeedCapsule();
-
     logger.info(`Transferring ${amount} from ${from} to ${to}`);
-    const simulation = await contract.methods
-      .transfer(from, to, amount)
-      .with({ capsules: [randomnessSeedCapsule] })
-      .simulate({ from });
-
-    const collected = collectTokenEffects(contract.address, simulation.offchainEffects);
-
-    // Build spend metadata for each nullified note (parallel array: same order/length).
-    const spendMetadata = await Promise.all(
-      collected.nullifiedNotes.map(nullified => buildSpendMetadataFor(nullified.owner, nullified.randomness)),
+    const { receipt } = await ops.transfer(
+      { wallet, node: aztecNode, signer, contract },
+      from,
+      to,
+      amount,
+      nullified => buildSpendMetadataFor(nullified.owner, nullified.creationTxHash),
     );
-
-    const tokenOperation = await buildTokenOperation(
-      aztecNode,
-      await wallet.getSyncedBlockHeader(),
-      collected,
-      spendMetadata,
-    );
-
-    const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } = await signer.signTokenOperation(
-      tokenOperation,
-      false,
-    );
-
-    const signatureCapsules = await Promise.all(
-      tokenOperation.createdNotes.map(async (note, i) => {
-        const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, note.randomness]);
-        const sig = signatures[i];
-        return new Capsule(contract.address, slot, [sig.sLo, sig.sHi, sig.eLo, sig.eHi]);
-      }),
-    );
-
-    const teeNotesCapsule = buildTeeNotesCapsule(teeNotes);
-    const requiredNullifiersCapsule = buildTeeRequiredNullifiersCapsule(requiredNullifiers);
-    const metadataCapsule = buildTeeMetadataCapsule(
-      new TEEMetadata(signer.publicKey.x, signer.publicKey.y, await tokenOperation.anchorBlockHeader.hash()),
-    );
-    const exitMessageHashesCapsule = buildTeeExitMessageHashesCapsule(exitMessageHashes);
-
-    const transferCall = contract.methods
-      .transfer(from, to, amount)
-      .with({ capsules: [randomnessSeedCapsule, ...signatureCapsules] });
-    const publishDaCall = contract.methods
-      .publish_da()
-      .with({ capsules: [teeNotesCapsule, requiredNullifiersCapsule, metadataCapsule, exitMessageHashesCapsule] });
-
-    const { receipt: transferReceipt } = await new BatchCall(wallet, [transferCall, publishDaCall]).send({ from });
-
-    recordCreatedNotes(transferReceipt.txHash, tokenOperation.createdNotes);
-    return transferReceipt;
+    return receipt;
   }
 
   async function balanceOf(owner: AztecAddress): Promise<bigint> {
