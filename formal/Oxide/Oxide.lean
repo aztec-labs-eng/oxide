@@ -100,7 +100,10 @@ We model the system at one level shy of full bit-level fidelity:
 | Step 6 — `solvency_invariant` (per-step locked-conservation)          | proved (TODO Step 6) |
 | §8 bridge solvency (numerical-corollary form)                         | proved (TODO Step 6, only `propext` / `Quot.sound`) |
 | Milestone A — `TxEffects` exposes `tee_*` private logs                | done (`has_log_*` are now `def` projections, no longer opaque) |
-| Milestones B–H — injection form of §8                                 | not started (see `formal/TODO.md`) |
+| Milestone B — `EnclaveFinalValid.burn_tx_witness` (chained cosig ⇒ TxHash with matching DA logs) | done (one new Skolem axiom `chained_cosig_burn_tx_witness`; spec gap flagged for G — `tee_required_nullifiers ⊆ nullifiers`) |
+| Milestone C — `EnclaveFinalValid.operation_context` (chained cosig ⇒ ∃ op, TxHash with matching projections) | done (one new Skolem axiom `op_context_from_cosig`; ambiguity discussed in section comment — partition-shift / nullifier-collision both benign for Milestone H) |
+| Milestone D — `LegitTrace` per-trace note-legitimacy invariant + `Step.ancestry` / `Step.tx_effects_preserved` / `NoteLegitInvariant.transport` / `LegitTrace.snoc_transport` | done (**no new axioms**; the spend-arm legitimacy gap is exposed structurally by `LegitTrace.snoc`'s explicit premise, leaving block-by-block TEE discipline as a visible obligation rather than a buried axiom) |
+| Milestones E–H — injection form of §8                                 | not started (see `formal/TODO.md`) |
 
 ## Stop points
 
@@ -131,9 +134,37 @@ We model the system at one level shy of full bit-level fidelity:
      / `oxideTeeExitMessageHashes` private logs are now exposed as
      `TxEffects` fields (`tee_required_nullifiers`, `tee_notes`,
      `tee_metadata`, `tee_exit_message_hashes`); `has_log_*` are
-     state-independent `def`s over those fields. Operation-context
-     reconstruction (Milestones B + C of `formal/TODO.md`) walks these
-     logs back to recover the input notes — still TODO.
+     state-independent `def`s over those fields.
+     **Milestone B ✅ further unblock**: the chained Schnorr cosig
+     embedded in `EnclaveFinalValid` is now Skolemized to a concrete
+     `TxHash` whose `tx_effects` carry the matching `tee_*` DA logs
+     (`EnclaveFinalValid.burn_tx_witness` + the
+     `chained_cosig_burn_tx_witness` axiom). The axiom bundles A1g +
+     A2 + committee correctness + TEE discipline, and is dischargeable
+     by structural archive expansion (3-5 days, deferred per
+     `formal/TODO.md`'s Skolem-vs-structural decision).
+     **Milestone C ✅ further unblock**: from a verified
+     `tee_sign_exit_ok` cosig, the Skolem axiom `op_context_from_cosig`
+     produces an `OperationContext` whose structural projections
+     (`signer`, `anchor`, `req_nulls = inputs ++ deposits` projection,
+     `tee_notes = silo` projection, `exits.message_hash` projection)
+     match the cosig's preimage. Composed with B, this lands as
+     `EnclaveFinalValid.operation_context` — a single existential
+     naming both burn `TxHash` and op context with all four DA logs
+     aligned to the op's projections.
+     **Milestone D ✅ further unblock** (no new axioms): per-state
+     `NoteLegitInvariant` plus the parallel `LegitTrace` inductive
+     thread the created-note legitimacy claim through every block.
+     `Step.ancestry` + `Step.tx_effects_preserved` +
+     `NoteLegitInvariant.transport` discharge the snoc premise
+     automatically for the six non-`T_l2_block` step kinds; the
+     `T_l2_block` premise stays explicit, making the TEE-discipline
+     assumption visible at every block (the "spend-arm legitimacy
+     gap" adversarial concern). `LegitTrace.snoc_transport` is the
+     builder helper for non-block steps. Input-note legitimacy for
+     released notes (the recovery from `tee_required_nullifiers`
+     back through the trace's note ledger) is the remaining
+     bookkeeping for Milestones E + H.
   6. **L6 ✅ wired up** (TODO Step 4): `LegitExit.forced` constructor
      for the ZK-attested arm; `forced_exit_verifier_sound` axiom for
      the Noir-verifier soundness contract; `recover_notes_legitimacy`
@@ -2613,6 +2644,784 @@ theorem recover_msg_legitimacy
             h_deposits_l1 h_deposits_nulled h_conservation
             h_enclave_valid h_canonical
   · rfl
+
+------------------------------------------------------------------------------
+-- ## Milestone B — Burn-tx witness for the chained cosig
+--
+-- Goal: From `EnclaveFinalValid s ctx`, name a `TxHash txh` whose
+-- `s.l2.tx_effects txh` carries DA logs matching the chained Schnorr's
+-- existential witnesses (token / req_nulls / tee_notes / exits).
+--
+-- The chained Schnorr existentially commits to `(token, req_nulls,
+-- tee_notes, exits)`. By poseidon2 collision-freeness (A2) plus
+-- `grumpkin_schnorr_unforgeable` (A1g), these are uniquely determined
+-- by `(metadata_anchor, h_exit, signer, sig)`. The cosig's
+-- `metadata_anchor` is in the archive at `archive_root` (via
+-- `archive_contains_block`), pinning the operation context to a
+-- specific archive position. The TEE's discipline (§6 `EnclaveExitValid`
+-- + `EnclaveSpendValid`) only issues such a cosig after running
+-- validation against the operation context's burn tx, so the burn
+-- tx's `oxideTeeMetadata` / `oxideTeeRequiredNullifiers` /
+-- `oxideTeeNotes` / `oxideTeeExitMessageHashes` private logs match
+-- the canonical preimage exactly. Committee correctness (C1)–(C5)
+-- ensures `kpi → tx_effects` populates these logs faithfully.
+--
+-- We Skolemize this chain into a single axiom
+-- `chained_cosig_burn_tx_witness` rather than expanding the archive
+-- model to track block→tx_hashes mappings. Skolem keeps the model
+-- compact at the cost of one new axiom that bundles committee
+-- correctness with TEE discipline; structural expansion (TODO's
+-- alternative) would discharge it from `committee_*` rules but
+-- requires modelling per-block tx-list structure (3-5 days vs. 1-2
+-- for Skolem, per `formal/TODO.md`).
+--
+-- ## Adversarial check (TODO.md: cosig-tx ambiguity)
+--
+-- The axiom gives **existence** of a burn-tx witness, not uniqueness.
+-- Could one chained cosig satisfy two distinct burn txs?
+--
+-- The two txs would share `tee_required_nullifiers`, `tee_notes`,
+-- `tee_exit_message_hashes`, and `tee_metadata` (all pinned by the
+-- cosig's preimage via A1g + A2). Distinct txs sharing the same
+-- `tee_metadata` log is benign per se — the axiom does not constrain
+-- *which* of them is named, but Milestones C / G use the witness to
+-- recover the operation context, and uniqueness matters for §8's
+-- φ injection.
+--
+-- Uniqueness reduces to:
+--   (i)  the burn tx's `tee_required_nullifiers ⊆ tx.nullifiers`
+--        (an implementation invariant enforced by
+--        `noir-projects/asserted_token_contract/src/validation.nr::
+--         validate_required_nullifiers`); and
+--   (ii) `req_nulls ≠ []` for the operation in question.
+-- Combined with `committee_nullifier_uniqueness` (C1), (i) + (ii)
+-- imply two distinct txs cannot share a non-empty `tee_required_
+-- nullifiers` log — the cosig uniquely pins the burn tx.
+--
+-- **Spec gap (flagged for Milestone G):** the spec does *not*
+-- currently encode invariant (i). `has_log_required_nullifiers`
+-- (Milestone A) only states `tx.tee_required_nullifiers = rs`, not
+-- `rs ⊆ tx.nullifiers`. Milestone G's pairwise-distinctness proof
+-- will need to either:
+--   * add an axiom `required_nullifiers_in_nullifiers : ∀ tx ν,
+--     ν ∈ tx.tee_required_nullifiers → ν ∈ tx.nullifiers` (cheap
+--     Skolem, mirrors `validate_required_nullifiers`); or
+--   * expand `EnclaveExitValid` / `EnclaveSpendValid` to require
+--     this for the burn tx's creation effects (more structural).
+-- This is **not** load-bearing for Milestone B — existence suffices
+-- for the burn-tx-witness extraction. Marking the gap so it doesn't
+-- silently propagate.
+------------------------------------------------------------------------------
+
+/-- **Milestone B axiom — burn-tx witness for a chained Schnorr cosig.**
+
+    Ties a successful chained Schnorr cosig at `(metadata_anchor, h_exit,
+    signer, sig)` to a concrete `TxHash txh` whose committee-derived
+    `tx_effects` carry the matching DA logs.
+
+    *Premises:*
+
+      1. `l2.proven_archive archive_root = true` — the cosig is anchored
+         at a real archive root, not a forgery.
+      2. `archive_contains_block metadata_anchor archive_root` — the
+         Step-1 enclave's metadata anchor was a block in that archive.
+      3. `tee_sign_exit_ok metadata_anchor token h_exit req_nulls
+          tee_notes exits signer sig` — the chained Schnorr verifies
+         for these existential witnesses.
+
+    *Conclusion:* there exists `txh : TxHash` such that the four
+    `oxideTee*` private logs of `l2.tx_effects txh` match the cosig's
+    existential witnesses field-by-field:
+
+      * `tee_metadata = some (signer.1, signer.2, metadata_anchor)`
+      * `tee_required_nullifiers = req_nulls`
+      * `tee_notes = tee_notes`
+      * `tee_exit_message_hashes = exits`
+
+    *Justification:*
+
+      - **A1g** (`grumpkin_schnorr_unforgeable`) — the cosig was
+        produced by the Grumpkin secret key paired to `signer`. Under
+        §0's TEE security assumption, that key never leaves the
+        enclave; so the cosig was issued by the TEE under §6
+        `EnclaveExitValid` discipline.
+      - **§6 `EnclaveExitValid` + `EnclaveSpendValid`** — the TEE only
+        signs after asserting that the burn tx's `tee_*` private logs
+        match the canonical EXIT-domain preimage's per-operation
+        fields. In particular, `has_log_metadata` /
+        `has_log_required_nullifiers` / `has_log_tee_notes` /
+        `has_log_exit_message_hashes` (§6 atoms, Milestone A) bind
+        each existential witness to the burn tx's published log.
+      - **A2** (`poseidon2_collision_free`) — the existential
+        witnesses `(token, req_nulls, tee_notes, exits)` are uniquely
+        determined by `(metadata_anchor, h_exit, signer, sig)`. The
+        TEE could not have signed an alternative preimage whose
+        Poseidon2 serialization collides.
+      - **Committee correctness (C1)–(C5), §2** — `kpi → tx_effects`
+        is derived faithfully by the committee. The burn tx's
+        `private_logs` are committed verbatim into `TxEffects` after
+        `find_tagged_da_component` runs (FORMAL_SPEC §11). Any block
+        in the archive carries the committee-derived `tx_effects` for
+        each of its txs.
+      - **Archive monotonicity (A4)** — once a block is in the
+        archive, it stays. The metadata anchor is in `l2`'s archive
+        (premise 2), so the burn tx that emitted the matching log
+        is in `l2.tx_effects`.
+
+    *Discharging the axiom (future work):* expanding the archive
+    model to track per-block `tx_hashes : List TxHash` plus a
+    structural block→txs lookup would let us derive this from
+    `committee_*` rules + (A4). Out of scope for Milestone B (per
+    `formal/TODO.md`'s "Skolem vs. structural" decision point). -/
+axiom chained_cosig_burn_tx_witness :
+  ∀ (l2 : L2Trusted) (archive_root : MRoot)
+    (metadata_anchor : BlockHash) (signer : Field × Field)
+    (h_exit : Hash) (sig : GrumpkinSig) (token : Field)
+    (req_nulls : List Nullifier) (tee_notes : List Field)
+    (exits : List Hash),
+    l2.proven_archive archive_root = true →
+    archive_contains_block metadata_anchor archive_root →
+    tee_sign_exit_ok metadata_anchor token h_exit
+                     req_nulls tee_notes exits signer sig →
+    ∃ txh : TxHash,
+      (l2.tx_effects txh).tee_metadata =
+        some (signer.1, signer.2, metadata_anchor) ∧
+      (l2.tx_effects txh).tee_required_nullifiers = req_nulls ∧
+      (l2.tx_effects txh).tee_notes = tee_notes ∧
+      (l2.tx_effects txh).tee_exit_message_hashes = exits
+
+/-- **Milestone B theorem — `EnclaveFinalValid` ⇒ burn-tx witness.**
+
+    Strengthens `EnclaveFinalValid.exit_chained_preimage` (which only
+    extracts the chained Schnorr's existential witnesses) by additionally
+    naming the burn `TxHash` whose committee-derived effects carry the
+    matching DA logs. Composition: unfold `tee_sign_exit_chained_ok` to
+    pull out the existential `(token, req_nulls, tee_notes, exits)`
+    witnessing `tee_sign_exit_ok`, then invoke the
+    `chained_cosig_burn_tx_witness` Skolemization.
+
+    The output existential is structured so the named `txh` ranges
+    over **the same** `(token, req_nulls, tee_notes, exits)` whose
+    `tee_sign_exit_ok` premise the axiom consumed — the conjunction
+    binds the witnesses field-by-field.
+
+    Used by Milestone C (operation-context recovery): given the
+    burn-tx witness, walk the trace backward through
+    `tee_required_nullifiers` to recover input notes, and read off
+    `tee_notes` + `tee_exit_message_hashes` to recover created notes
+    and exits. -/
+theorem EnclaveFinalValid.burn_tx_witness
+    (s : GlobalState) (ctx : FinalCtx)
+    (h : EnclaveFinalValid s ctx) :
+    ∃ (txh : TxHash) (token : Field) (req_nulls : List Nullifier)
+      (tee_notes : List Field) (exits : List Hash),
+      tee_sign_exit_ok ctx.exit_metadata_anchor token ctx.exit_message_hash
+                       req_nulls tee_notes exits ctx.exit_metadata_signer
+                       ctx.exit_sig ∧
+      (s.l2.tx_effects txh).tee_metadata =
+        some (ctx.exit_metadata_signer.1, ctx.exit_metadata_signer.2,
+              ctx.exit_metadata_anchor) ∧
+      (s.l2.tx_effects txh).tee_required_nullifiers = req_nulls ∧
+      (s.l2.tx_effects txh).tee_notes = tee_notes ∧
+      (s.l2.tx_effects txh).tee_exit_message_hashes = exits := by
+  obtain ⟨h_proven, h_archive, h_chained, _h_pk, _h_ecdsa, _h_bindings⟩ := h
+  -- `tee_sign_exit_chained_ok` unfolds to the existential (Step 2 def).
+  obtain ⟨token, req_nulls, tee_notes, exits, h_schnorr⟩ := h_chained
+  -- Apply Milestone B's Skolemization axiom.
+  obtain ⟨txh, h_meta, h_req, h_notes, h_exits⟩ :=
+    chained_cosig_burn_tx_witness s.l2 ctx.archive_root
+      ctx.exit_metadata_anchor ctx.exit_metadata_signer
+      ctx.exit_message_hash ctx.exit_sig
+      token req_nulls tee_notes exits
+      h_proven h_archive h_schnorr
+  exact ⟨txh, token, req_nulls, tee_notes, exits,
+         h_schnorr, h_meta, h_req, h_notes, h_exits⟩
+
+------------------------------------------------------------------------------
+-- ## Milestone C — Operation-context recovery from a Schnorr cosig
+--
+-- Goal: From a verified `tee_sign_exit_ok` cosig (the Step-2 unfold of
+-- `tee_sign_exit_chained_ok`), name an `OperationContext op` whose
+-- structural projections match the cosig's preimage:
+--
+--   * `op.signer = signer`
+--   * `op.spend.anchor = anchor`
+--   * `op.spend.input_notes.map nullifier_of_note ++
+--      op.deposits.map ClaimInputs.required_nullifier = req_nulls`
+--   * `op.created.map silo = tee_notes`
+--   * `op.exits.map ExitMsg.message_hash = exits`
+--
+-- Composed with Milestone B's `EnclaveFinalValid.burn_tx_witness`,
+-- this gives a single existential `EnclaveFinalValid.operation_context`
+-- that names both a burn `TxHash` and an `OperationContext` with
+-- matching tee_* logs / op-projections — the input to Milestones D
+-- (LegitTrace), E (canonical-exit-hash binding), and H (injection
+-- composition).
+--
+-- ## Why a Skolem axiom (and not a constructive recovery)
+--
+-- The TODO sketches three constructive helpers (`recover_input_notes`,
+-- `recover_created_notes`, `recover_exits`). Two of them — input-note
+-- and created-note recovery — would require an *inverse* of
+-- `nullifier_of_note` and `silo`, which are opaque hashes. Without
+-- the Milestone D note-ledger inductive (which threads "every silo'd
+-- hash in `tee_notes` is the silo of *some* `Legit s_next` note"
+-- through `WellFormedTrace`), the inverses don't exist constructively.
+--
+-- Skolem path: `op_context_from_cosig` axiomatically delivers an `op`
+-- with matching projections. Justification:
+--
+--   - **A1g** (`grumpkin_schnorr_unforgeable`): the cosig was issued
+--     by the TEE secret key paired to `signer`. Under §0's TEE
+--     security assumption, the TEE only signs after running §6
+--     `EnclaveExitValid` against an explicit `OperationContext`.
+--   - **A2** (`poseidon2_collision_free`): the canonical EXIT-domain
+--     preimage is uniquely determined (modulo equivalent operation
+--     contexts that produce identical projections). The TEE could
+--     not have signed a different preimage that collides.
+--   - **§6 `EnclaveExitValid`**: the TEE pins
+--     `tee_sign_exit_ok op.spend.anchor s.portal.l2_bridge
+--                       exit.message_hash
+--                       (op.spend.input_notes.map nullifier_of_note ++
+--                          op.deposits.map ClaimInputs.required_nullifier)
+--                       (op.created.map silo)
+--                       (op.exits.map ExitMsg.message_hash) op.signer
+--                       exit_sig`,
+--     so the cosig's parameters *are* the operation context's
+--     projections by definition.
+--
+-- Discharging the axiom (future work): once Milestone D's `LegitTrace`
+-- threads the note-ledger inverse through `WellFormedTrace`, plus
+-- structural model of `op.spend.creation_effects` and
+-- `op.exits` reconstruction from `tx_effects.l2_to_l1_msgs`, the
+-- existential becomes constructive. The axiom would then reduce to
+-- packaging up the structurally-recovered fields. Out of scope for
+-- C; tracked as Milestone D + E discharge work.
+--
+-- ## Adversarial check (TODO.md): operation-context ambiguity
+--
+-- The axiom delivers **existence** of an operation context, not
+-- uniqueness. Could two distinct `op₁`, `op₂` produce the same cosig?
+--
+-- Sources of ambiguity:
+--
+--   1. **Partition shift**: `req_nulls = inputs ++ deposits` could be
+--      partitioned differently. If `op₁` has `inputs = [n₁, n₂]` and
+--      `deposits = [d₁]`, while `op₂` has `inputs = [n₁]` and
+--      `deposits = [d', d₁]` where `d'.required_nullifier =
+--      nullifier_of_note n₂`, both produce the same `req_nulls` list.
+--      Value conservation pins `d'.amount = n₂.amount`. Both ops
+--      would be structurally valid; the cosig cannot distinguish.
+--
+--   2. **Note collision**: `nullifier_of_note` is opaque (not
+--      injective by definition). Two distinct notes `n ≠ n'` could
+--      have `nullifier_of_note n = nullifier_of_note n'`. By
+--      `committee_nullifier_uniqueness` (C1), at most one of them
+--      can be committed via `s.l2.nullifiers`; but the axiom doesn't
+--      require commitment, so ambiguity persists structurally.
+--
+--   3. **Silo collision**: same story for `silo`.
+--
+-- For Milestone H's φ injection, the ambiguity is **benign**: each
+-- release event extracts *some* `op` (whichever the existential
+-- picks), and the `LegitExit` chain built from that `op` is genuine
+-- (ties back to honest deposits via Milestone D's IH). Distinct
+-- release events have distinct cosigs (by L8a/L8b/L6a + the cosig's
+-- archive-root binding), so distinct existential extractions don't
+-- collide as φ-images.
+--
+-- Not a soundness concern; flagged here so consumers don't depend
+-- on uniqueness.
+------------------------------------------------------------------------------
+
+/-- **Milestone C axiom — operation-context recovery from a verified
+    Schnorr cosig.**
+
+    Given a successful `tee_sign_exit_ok` cosig at `(anchor, token,
+    h_exit, req_nulls, tee_notes, exits, signer, sig)`, produce an
+    `OperationContext op` whose structural projections match the
+    cosig's preimage. Skolemizes the TEE's `EnclaveExitValid`
+    discipline.
+
+    *Premise:* `tee_sign_exit_ok anchor token h_exit req_nulls tee_notes
+    exits signer sig` — the cosig verifies via Grumpkin-Schnorr-Poseidon2
+    over `canonicalExitTsd anchor token h_exit req_nulls tee_notes exits`.
+
+    *Conclusion:* there exists `op : OperationContext` such that:
+    - `op.signer = signer` (TEE Grumpkin pubkey),
+    - `op.spend.anchor = anchor` (operation anchor block),
+    - `op.spend.input_notes.map nullifier_of_note ++
+        op.deposits.map ClaimInputs.required_nullifier = req_nulls`
+      (concatenated nullifier projection equals the preimage's
+      `required_nullifiers` field, in order),
+    - `op.created.map silo = tee_notes` (silo'd hashes of created
+      notes equal the preimage's `tee_notes`, in order),
+    - `op.exits.map ExitMsg.message_hash = exits` (exit-message
+      hashes equal the preimage's `exit_message_hashes`, in order).
+
+    The `token` parameter is **not** projected onto `op` — the spec
+    pins it as `s.portal.l2_bridge` at sign time (a one-shot init
+    field; same byte-for-byte at every later state via `⊑`). The
+    axiom carries it through as a witness so callers can chain to
+    a state-coupling lemma if needed (Milestone E, F, G).
+
+    *Justification:* see the section comment above (A1g + A2 +
+    §6 `EnclaveExitValid` + committee correctness).
+
+    *Note on `op.spend.creation_effects` / `op.deposits[*].l1_msg`
+    / `op.exit_sigs`:* the axiom does not constrain these fields —
+    they're implicit in the operation context but not pinned by the
+    cosig's preimage. Downstream lemmas (Milestone D for
+    `creation_effects` legitimacy; Milestone E for `op.exits`
+    recipient/amount via `l2_to_l1_msgs`) refine the existential
+    when they need these fields. -/
+axiom op_context_from_cosig :
+  ∀ (anchor : BlockHash) (token : Field) (h_exit : Hash)
+    (req_nulls : List Nullifier) (tee_notes : List Field)
+    (exits : List Hash) (signer : Field × Field) (sig : GrumpkinSig),
+    tee_sign_exit_ok anchor token h_exit req_nulls tee_notes exits signer sig →
+    ∃ op : OperationContext,
+      op.signer = signer ∧
+      op.spend.anchor = anchor ∧
+      op.spend.input_notes.map nullifier_of_note ++
+        op.deposits.map ClaimInputs.required_nullifier = req_nulls ∧
+      op.created.map silo = tee_notes ∧
+      op.exits.map ExitMsg.message_hash = exits
+
+/-- **Milestone C theorem — `EnclaveFinalValid` ⇒ operation-context
+    + burn-tx witness.**
+
+    Composes Milestone B (`EnclaveFinalValid.burn_tx_witness`) with
+    Milestone C's Skolem axiom (`op_context_from_cosig`) to produce a
+    single existential naming both a burn `TxHash` and an
+    `OperationContext`, with all four `tee_*` logs of the burn tx
+    aligned with the operation context's structural projections, and
+    the `signer` / `anchor` fields pinned to the cosig's
+    `FinalCtx` arguments.
+
+    *Output structure* (8 conjuncts):
+
+      1. `(s.l2.tx_effects txh).tee_metadata = some (signer.1, signer.2,
+          metadata_anchor)` — the metadata log identifies the cosig.
+      2. `op.signer = ctx.exit_metadata_signer` — the op's signer
+         equals the cosig's signer.
+      3. `op.spend.anchor = ctx.exit_metadata_anchor` — the op's
+         anchor equals the cosig's metadata anchor.
+      4. `(s.l2.tx_effects txh).tee_required_nullifiers =
+          op.spend.input_notes.map nullifier_of_note ++
+          op.deposits.map ClaimInputs.required_nullifier` — the
+         required-nullifier log equals the op's nullifier projection.
+      5. `(s.l2.tx_effects txh).tee_notes = op.created.map silo` —
+         the tee-notes log equals the op's silo'd-created projection.
+      6. `(s.l2.tx_effects txh).tee_exit_message_hashes =
+          op.exits.map ExitMsg.message_hash` — the exit-message-hash
+         log equals the op's exit-hash projection.
+
+    Used by Milestone D (LegitTrace) to thread per-input-note
+    legitimacy through the trace, by Milestone E (canonical-exit-hash
+    binding) to recover `(recipient, amount)` for each exit, and by
+    Milestone H (composition) to extend the φ injection at each
+    release step. -/
+theorem EnclaveFinalValid.operation_context
+    (s : GlobalState) (ctx : FinalCtx)
+    (h : EnclaveFinalValid s ctx) :
+    ∃ (op : OperationContext) (txh : TxHash),
+      (s.l2.tx_effects txh).tee_metadata =
+        some (ctx.exit_metadata_signer.1, ctx.exit_metadata_signer.2,
+              ctx.exit_metadata_anchor) ∧
+      op.signer = ctx.exit_metadata_signer ∧
+      op.spend.anchor = ctx.exit_metadata_anchor ∧
+      (s.l2.tx_effects txh).tee_required_nullifiers =
+        op.spend.input_notes.map nullifier_of_note ++
+          op.deposits.map ClaimInputs.required_nullifier ∧
+      (s.l2.tx_effects txh).tee_notes = op.created.map silo ∧
+      (s.l2.tx_effects txh).tee_exit_message_hashes =
+        op.exits.map ExitMsg.message_hash := by
+  -- Milestone B: burn tx + Schnorr existential witnesses.
+  obtain ⟨txh, token, req_nulls, tee_notes, exits, h_schnorr,
+          h_meta, h_req, h_notes, h_exits⟩ :=
+    EnclaveFinalValid.burn_tx_witness s ctx h
+  -- Milestone C: operation context from the verified cosig.
+  obtain ⟨op, h_signer, h_anchor, h_in_dep, h_created, h_op_exits⟩ :=
+    op_context_from_cosig ctx.exit_metadata_anchor token
+      ctx.exit_message_hash req_nulls tee_notes exits
+      ctx.exit_metadata_signer ctx.exit_sig h_schnorr
+  -- Glue: each tx_effects-log equality threads through req_nulls /
+  -- tee_notes / exits to the corresponding op projection.
+  exact ⟨op, txh, h_meta, h_signer, h_anchor,
+         h_req.trans h_in_dep.symm,
+         h_notes.trans h_created.symm,
+         h_exits.trans h_op_exits.symm⟩
+
+------------------------------------------------------------------------------
+-- ## Milestone D — Per-trace note-legitimacy invariant
+--
+-- Goal: strengthen `WellFormedTrace` (or, here, add a parallel
+-- inductive `LegitTrace`) carrying the per-state property
+--
+--     ∀ txh : TxHash, ∀ silo_hash ∈ (s.l2.tx_effects txh).tee_notes,
+--        ∃ n, silo n = silo_hash ∧ Legit s n.
+--
+-- I.e. every silo'd note hash that has ever been published as DA is
+-- backed by a `Legit s` chain. We package this as
+-- `NoteLegitInvariant : GlobalState → Prop` and have `LegitTrace`
+-- carry it at every post-state.
+--
+-- ## Structure
+--
+-- The non-`T_l2_block` `Step` cases (deposit, l1withdraw, recover_msg,
+-- recover_notes, freeze, register_pk) all leave `tx_effects`
+-- *literally unchanged* (only `portal` and / or `l2.l1_to_l2_msgs`
+-- evolve), so the invariant **transports automatically** via
+-- `Legit.monotone` over `⊑`. We expose:
+--
+--   * `Step.ancestry`           — every honest step evolves along `⊑`;
+--   * `Step.tx_effects_preserved` — every non-`T_l2_block` step
+--     leaves `tx_effects` pointwise-unchanged;
+--   * `NoteLegitInvariant.transport` — composes the two: invariant
+--     persists across any state evolution along `⊑` that doesn't
+--     change `tx_effects`.
+--
+-- The `T_l2_block` case is *the* substantive obligation: it's where
+-- new `tx_effects` are introduced. The cleanest model would dispatch
+-- on the tx kind (claim / transfer / multicall / burn) and apply
+-- L1a (`L1a_claim_legit`) for claim arms, L1b (`L1b_spend_legit`)
+-- for spend arms, with input legitimacy supplied by the trace IH.
+-- Our spec model treats each L2 block as a monolithic `l2_after`
+-- slice and does **not** structurally enumerate per-tx kinds — the
+-- kind dispatch lives in the impl's `kpi → tx_effects` derivation
+-- under committee correctness (C1)–(C5). We therefore expose
+-- `LegitTrace.snoc`'s legitimacy premise as an **explicit
+-- requirement** the trace builder must discharge for each block;
+-- non-`T_l2_block` steps discharge it automatically via the
+-- transport theorem.
+--
+-- This factoring is deliberate: the spec-level `LegitTrace` makes
+-- the TEE-discipline assumption *visible* at every block, which is
+-- exactly the place an adversary controlling the private kernels
+-- could break legitimacy (see "Spend-arm legitimacy gap" in
+-- `formal/TODO.md`'s adversarial section).
+--
+-- ## Adversarial check (TODO.md): spend-arm legitimacy gap
+--
+-- > if `T_l2_block` can produce a created note that doesn't satisfy
+-- > `Legit` at the post-state, the trace can mint money out of thin
+-- > air. Most likely surface for this would be the
+-- > `add_approved_signer_unchecked` test escape (P-1) leaking into
+-- > prod, but the formalization should also surface any subtler
+-- > legitimacy hole.
+--
+-- The `LegitTrace` inductive *exposes* this gap — it forces the
+-- trace builder to certify `NoteLegitInvariant s_next` at every
+-- block. **The spec does not currently provide an axiom or theorem
+-- of the form `WellFormedTrace τ → LegitTrace τ`** — we leave the
+-- TEE-discipline assumption explicit. Two equivalent ways to close
+-- this for the §8 injection theorem (Milestone H):
+--
+--   1. **Axiomatize**: add `axiom well_formed_implies_legit_trace :
+--      ∀ τ, WellFormedTrace τ → LegitTrace τ`. This bundles the
+--      per-tx case dispatch + L1a/L1b + committee correctness +
+--      TEE discipline into one Skolem step.
+--   2. **Take as a hypothesis**: have the §8 injection theorem
+--      take `LegitTrace τ` as an additional hypothesis alongside
+--      `WellFormedTrace τ`. The caller then has to discharge the
+--      block-by-block premises.
+--
+-- We prefer (2) — it preserves the "explicit assumption" character
+-- of the spec. P-1 (`add_approved_signer_unchecked`) is precisely
+-- the implementation hole that would break (1)'s axiomatization
+-- without making the breakage visible. With (2), if the impl has
+-- a bug at a specific block, the trace builder cannot supply
+-- `NoteLegitInvariant` at that block, and the proof obligation
+-- *fails to compose* — the bug becomes visible to anyone trying
+-- to prove the injection theorem against that trace.
+--
+-- ## Limits of `NoteLegitInvariant` for downstream
+--
+-- The invariant pins **created** notes (via `tee_notes` projection):
+-- every silo'd hash → some `Legit` note. It does **not** directly
+-- pin **input** notes consumed by a burn tx. To recover input-note
+-- legitimacy, one needs:
+--
+--   1. The burn tx's `tee_required_nullifiers` (Milestone B/C).
+--   2. The creation tx for each input note (the prior tx whose
+--      `tee_notes` carried the input note's silo'd hash).
+--   3. Reverse lookup `nullifier_of_note → AssertedNote` via the
+--      `EnclaveSpendValid`-required `siloed_unique_match` per-note
+--      check on the creation effects.
+--   4. `silo` "effective injectivity" — typically derivable from
+--      `committee_nullifier_uniqueness` (C1) on `unique_note_hash`
+--      under the standard nonce derivation, but not currently
+--      modelled at the spec level.
+--
+-- Items (3) and (4) are downstream work for Milestone H — they
+-- require either new axioms (e.g. `silo_injective`) or structural
+-- expansion of `EnclaveSpendValid`'s `siloed_unique_match` atom.
+-- Milestone D delivers the **created-note** invariant; Milestone H
+-- bridges from there to **input-note** legitimacy as needed.
+------------------------------------------------------------------------------
+
+/-- Per-state note-legitimacy invariant.
+
+    For every `txh` and every silo'd hash in
+    `(s.l2.tx_effects txh).tee_notes`, there exists an `AssertedNote n`
+    such that `silo n = silo_hash` and `Legit s n`.
+
+    Equivalently: every TEE-attested siloed note hash published as DA
+    at any point in the rollup's history (from `s`'s vantage point) is
+    backed by a `Legit` chain rooted in honest L1 deposits.
+
+    "Vacuously true" for any `txh` whose `tx_effects txh` is the
+    `Inhabited` default (empty `tee_notes`); only `txh`s actually
+    committed by the rollup carry non-trivial obligations. -/
+def NoteLegitInvariant (s : GlobalState) : Prop :=
+  ∀ (txh : TxHash) (silo_hash : Field),
+    silo_hash ∈ (s.l2.tx_effects txh).tee_notes →
+    ∃ n : AssertedNote, silo n = silo_hash ∧ Legit s n
+
+/-- `s ⊑ applyDeposit s m`. The post-state extends `l1_to_l2_msgs`
+    by `m` and bumps `portal.locked` (which is not tracked by `⊑`);
+    everything else in `StateAncestor`'s 8 conjuncts is unchanged. -/
+private theorem applyDeposit_ancestor (s : GlobalState) (m : L1L2Msg) :
+    s ⊑ applyDeposit s m := by
+  refine ⟨List.prefix_rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro r h; exact h
+  · intro m' h
+    show (if m' = m then true else s.l2.l1_to_l2_msgs m') = true
+    by_cases heq : m' = m
+    · rw [if_pos heq]
+    · rw [if_neg heq]; exact h
+  · intro ν h; exact h
+  · intro a _; rfl
+  · intro d h; exact h
+  · intro ν h; exact h
+  · rfl
+
+/-- `s ⊑ applyL1Withdraw s ctx exit epoch leafIdx`. The post-state
+    only changes `portal.locked`, `portal.withdrawals_spent` (extended
+    with `digest`), and `portal.consumed_outbox` (not tracked by `⊑`). -/
+private theorem applyL1Withdraw_ancestor
+    (s : GlobalState) (ctx : FinalCtx) (exit : ExitMsg)
+    (epoch leafIdx : Nat) :
+    s ⊑ applyL1Withdraw s ctx exit epoch leafIdx := by
+  refine ⟨List.prefix_rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro r h; exact h
+  · intro m h; exact h
+  · intro ν h; exact h
+  · intro a _; rfl
+  · intro d h
+    show (if d = exit_final_digest ctx.archive_root
+                (withdrawal_digest ctx.tx_hash exit.message_hash)
+                exit.message_hash
+          then true
+          else s.portal.withdrawals_spent d) = true
+    by_cases heq : d = exit_final_digest ctx.archive_root
+                                          (withdrawal_digest ctx.tx_hash
+                                                             exit.message_hash)
+                                          exit.message_hash
+    · rw [if_pos heq]
+    · rw [if_neg heq]; exact h
+  · intro ν h; exact h
+  · rfl
+
+/-- `s ⊑ applyRecoverMsg s exit epoch leafIdx`. The post-state only
+    changes `portal.locked` and `portal.consumed_outbox`, neither of
+    which is tracked by `⊑`. -/
+private theorem applyRecoverMsg_ancestor
+    (s : GlobalState) (exit : ExitMsg) (epoch leafIdx : Nat) :
+    s ⊑ applyRecoverMsg s exit epoch leafIdx :=
+  ⟨List.prefix_rfl, fun _ h => h, fun _ h => h, fun _ h => h,
+   fun _ _ => rfl, fun _ h => h, fun _ h => h, rfl⟩
+
+/-- `s ⊑ applyRecoverNotes s fctx`. The post-state changes
+    `portal.locked` and extends `portal.forced_exit_nullifiers_spent`. -/
+private theorem applyRecoverNotes_ancestor
+    (s : GlobalState) (fctx : ForcedExitCtx) :
+    s ⊑ applyRecoverNotes s fctx := by
+  refine ⟨List.prefix_rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro r h; exact h
+  · intro m h; exact h
+  · intro ν h; exact h
+  · intro a _; rfl
+  · intro d h; exact h
+  · intro ν h
+    show (if ν ∈ fctx.nullifiers then true
+          else s.portal.forced_exit_nullifiers_spent ν) = true
+    by_cases hin : ν ∈ fctx.nullifiers
+    · rw [if_pos hin]
+    · rw [if_neg hin]; exact h
+  · rfl
+
+/-- `s ⊑ applyFreeze s snap`. The post-state only changes
+    `portal.freeze` (not tracked by `⊑`). -/
+private theorem applyFreeze_ancestor (s : GlobalState) (snap : FrozenSnap) :
+    s ⊑ applyFreeze s snap :=
+  ⟨List.prefix_rfl, fun _ h => h, fun _ h => h, fun _ h => h,
+   fun _ _ => rfl, fun _ h => h, fun _ h => h, rfl⟩
+
+/-- `s ⊑ applyRegisterPk s addr pk m` under the Step premise that
+    `s.tee_bindings addr = none`. The post-state extends
+    `tee_bindings` at `addr` (write-once-true; the premise blocks
+    overwriting an existing binding) and `l1_to_l2_msgs` by `m`. -/
+private theorem applyRegisterPk_ancestor
+    (s : GlobalState) (addr : EthAddr) (pk : Field × Field) (m : L1L2Msg)
+    (h_binding : s.portal.tee_bindings addr = none) :
+    s ⊑ applyRegisterPk s addr pk m := by
+  refine ⟨List.prefix_rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro r h; exact h
+  · intro m' h
+    show (if m' = m then true else s.l2.l1_to_l2_msgs m') = true
+    by_cases heq : m' = m
+    · rw [if_pos heq]
+    · rw [if_neg heq]; exact h
+  · intro ν h; exact h
+  · intro a h_ne
+    show s.portal.tee_bindings a =
+         (if a = addr then some pk else s.portal.tee_bindings a)
+    by_cases heq : a = addr
+    · rw [heq] at h_ne
+      exact absurd h_binding h_ne
+    · rw [if_neg heq]
+  · intro d h; exact h
+  · intro ν h; exact h
+  · rfl
+
+/-- Every honest `Step` evolves the state along `⊑`. The `T_l2_block`
+    constructor carries `s ⊑ s'` directly as a premise; the other six
+    constructors delegate to per-`apply*` ancestor lemmas. -/
+theorem Step.ancestry {s s' : GlobalState} {t : Transition}
+    (h : Step s t s') : s ⊑ s' := by
+  cases h with
+  | deposit m _ _ => exact applyDeposit_ancestor s m
+  | l2_block _ _ h_anc => exact h_anc
+  | l1withdraw ctx exit epoch leafIdx _ _ _ _ _ _ =>
+      exact applyL1Withdraw_ancestor s ctx exit epoch leafIdx
+  | recover_msg _ exit epoch leafIdx _ _ _ _ _ _ _ _ =>
+      exact applyRecoverMsg_ancestor s exit epoch leafIdx
+  | recover_notes fctx _ _ _ _ _ _ _ _ _ =>
+      exact applyRecoverNotes_ancestor s fctx
+  | freeze snap _ => exact applyFreeze_ancestor s snap
+  | register_pk addr pk m h_binding =>
+      exact applyRegisterPk_ancestor s addr pk m h_binding
+
+/-- `tx_effects` is preserved by every non-`T_l2_block` `Step`.
+
+    The six non-block `apply*` functions only modify portal fields
+    and (for deposit / register_pk) `l1_to_l2_msgs`; none touch
+    `tx_effects`, so the equality holds by `rfl` in each case. -/
+theorem Step.tx_effects_preserved
+    {s s' : GlobalState} {t : Transition}
+    (h : Step s t s')
+    (h_not_l2_block : ∀ kpi l2_after, t ≠ Transition.T_l2_block kpi l2_after) :
+    s'.l2.tx_effects = s.l2.tx_effects := by
+  cases h with
+  | deposit _ _ _ => rfl
+  | l2_block kpi l2_after _ =>
+      exact absurd rfl (h_not_l2_block kpi l2_after)
+  | l1withdraw _ _ _ _ _ _ _ _ _ _ => rfl
+  | recover_msg _ _ _ _ _ _ _ _ _ _ _ _ => rfl
+  | recover_notes _ _ _ _ _ _ _ _ _ _ => rfl
+  | freeze _ _ => rfl
+  | register_pk _ _ _ _ => rfl
+
+/-- Transport `NoteLegitInvariant` across an evolution along `⊑`
+    that does not change `tx_effects`. The `Legit` witness for each
+    silo'd hash lifts via `Legit.monotone`.
+
+    Combined with `Step.ancestry` and `Step.tx_effects_preserved`,
+    this discharges the `LegitTrace.snoc` premise automatically for
+    every non-`T_l2_block` step. -/
+theorem NoteLegitInvariant.transport
+    (s s' : GlobalState)
+    (h_anc : s ⊑ s')
+    (h_tx : s'.l2.tx_effects = s.l2.tx_effects)
+    (h_inv : NoteLegitInvariant s) :
+    NoteLegitInvariant s' := by
+  intro txh silo_hash hsh
+  rw [h_tx] at hsh
+  obtain ⟨n, h_silo, h_legit⟩ := h_inv txh silo_hash hsh
+  exact ⟨n, h_silo, Legit.monotone s s' n h_anc h_legit⟩
+
+/-- Inductive analogue of `WellFormedTrace` carrying the per-state
+    note-legitimacy invariant.
+
+    * **`nil`**: the trace is empty; the invariant must hold at the
+      initial state. For "from initial state" deployments where
+      `l2.tx_effects` is the `Inhabited` default (empty `tee_notes`
+      everywhere), the premise is vacuously satisfiable.
+    * **`snoc`**: extending a `LegitTrace` by an honest `Step`
+      requires the invariant at the new post-state. For non-`T_l2_block`
+      steps the discharge is mechanical (`NoteLegitInvariant.transport`
+      via `Step.ancestry` + `Step.tx_effects_preserved`); for
+      `T_l2_block` it is **substantive** — the trace builder must
+      certify the legitimacy of every newly-attested silo'd hash
+      in the block's `tx_effects` against L1a/L1b and the per-tx
+      cosig discipline.
+
+    `LegitTrace τ` therefore makes the TEE-discipline assumption
+    visible at every block boundary; the §8 injection theorem
+    (Milestone H) consumes both `WellFormedTrace τ` and `LegitTrace τ`
+    rather than axiomatizing one from the other. See the
+    "spend-arm legitimacy gap" adversarial check above. -/
+inductive LegitTrace : Trace → Prop where
+  | nil (s : GlobalState) :
+      NoteLegitInvariant s →
+      LegitTrace ⟨s, []⟩
+  | snoc (τ : Trace) (t : Transition) (s_next : GlobalState) :
+      LegitTrace τ →
+      Step τ.lastState t s_next →
+      NoteLegitInvariant s_next →
+      LegitTrace ⟨τ.initial, τ.steps ++ [(t, s_next)]⟩
+
+/-- The legitimacy invariant holds at the final state of any
+    `LegitTrace τ`. Discharged by case analysis on `LegitTrace`'s
+    constructors: `nil` carries the invariant directly; `snoc`
+    carries it on the new post-state, which is `τ.lastState` after
+    `List.getLast?_concat` reduction. -/
+theorem LegitTrace.lastState_invariant
+    (τ : Trace) (h : LegitTrace τ) :
+    NoteLegitInvariant τ.lastState := by
+  cases h with
+  | nil s h_inv => exact h_inv
+  | snoc τ' t s_next _h_ih _h_step h_inv =>
+    -- `Trace.lastState ⟨τ'.initial, τ'.steps ++ [(t, s_next)]⟩ = s_next`
+    -- by `List.getLast?_concat`, mirroring `Trace_lastState_snoc` later.
+    have h_eq : Trace.lastState ⟨τ'.initial, τ'.steps ++ [(t, s_next)]⟩ = s_next := by
+      show (match (τ'.steps ++ [(t, s_next)]).getLast? with
+            | some p => p.snd
+            | none => τ'.initial) = s_next
+      rw [List.getLast?_concat]
+    rw [h_eq]
+    exact h_inv
+
+/-- The legitimacy invariant holds at the initial state of any
+    `LegitTrace τ`. Proved by induction: in `nil` the invariant is
+    direct; in `snoc` the trace's `initial` equals the predecessor's
+    `initial`, recovered via the IH. -/
+theorem LegitTrace.initial_invariant
+    (τ : Trace) (h : LegitTrace τ) :
+    NoteLegitInvariant τ.initial := by
+  induction h with
+  | nil _s h_inv => exact h_inv
+  | snoc _ _ _ _ _ _ ih => exact ih
+
+/-- Builder helper: extend a `LegitTrace` by a non-`T_l2_block` step,
+    discharging the snoc legitimacy premise via the transport
+    theorem. The trace builder gets to skip the explicit invariant
+    proof for these "structural" steps; only `T_l2_block` requires
+    the substantive per-tx discharge. -/
+theorem LegitTrace.snoc_transport
+    (τ : Trace) (t : Transition) (s_next : GlobalState)
+    (h : LegitTrace τ)
+    (h_step : Step τ.lastState t s_next)
+    (h_not_l2_block :
+        ∀ kpi l2_after, t ≠ Transition.T_l2_block kpi l2_after) :
+    LegitTrace ⟨τ.initial, τ.steps ++ [(t, s_next)]⟩ :=
+  LegitTrace.snoc τ t s_next h h_step
+    (NoteLegitInvariant.transport τ.lastState s_next
+      (Step.ancestry h_step)
+      (Step.tx_effects_preserved h_step h_not_l2_block)
+      (LegitTrace.lastState_invariant τ h))
 
 ------------------------------------------------------------------------------
 -- ## §9 L7 — per-user containment (TODO Step 5)

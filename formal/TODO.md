@@ -229,57 +229,93 @@ use-site of the four atoms.
 
 ### Milestone B — Burn-tx witness for the chained cosig
 
-Done? [ ]
+Done? [X]
 
 **Goal**: From `EnclaveFinalValid s ctx`, produce a `TxHash txh` such
 that `s.l2.tx_effects txh`'s `tee_*` logs match the chained Schnorr's
 existential witnesses.
 
-**Approach**: The chained Schnorr (`tee_sign_exit_chained_ok`)
-existentially commits to `(token, req_nulls, tee_notes, exits)`. By
-poseidon2 collision-freeness (A2) plus
-`grumpkin_schnorr_unforgeable` (A1g), these are uniquely determined
-by `(metadata_anchor, h_exit, signer, sig)`. The cosig's
-`metadata_anchor` is in the archive at `archive_root` (via
-`archive_contains_block`). Each block in the archive corresponds to a
-list of tx_hashes (model expansion) — one of those txs has matching
-`tee_metadata = some (signer.1, signer.2, metadata_anchor)`.
+**Approach taken**: Skolem axiom path (faster, per the decision
+point's "1-2 days for Skolem"). Lands as
+`chained_cosig_burn_tx_witness` in `formal/Oxide/Oxide.lean`. The
+axiom takes premises `proven_archive archive_root`,
+`archive_contains_block metadata_anchor archive_root`, and
+`tee_sign_exit_ok metadata_anchor token h_exit req_nulls tee_notes
+exits signer sig`, and produces an `∃ txh : TxHash` whose `tx_effects
+txh` carries:
 
-**Required**: a new structural hypothesis or axiom
+- `tee_metadata = some (signer.1, signer.2, metadata_anchor)`,
+- `tee_required_nullifiers = req_nulls`,
+- `tee_notes = tee_notes`,
+- `tee_exit_message_hashes = exits`.
+
+The consumer-facing theorem `EnclaveFinalValid.burn_tx_witness`
+unfolds `tee_sign_exit_chained_ok`'s existential and applies the
+axiom. Trust footprint: depends only on
+`chained_cosig_burn_tx_witness` (no Lean kernel axioms — a clean
+structural composition).
+
+**Discharging the axiom**: deferred (3-5 days, structural). Expanding
+`BlockHash` (or `archive`) to expose `tx_hashes : List TxHash` plus a
+structural block→txs lookup would let us derive the axiom from the
+`committee_*` rules + (A4). Out of scope for B; tracked as future
+optional work in §6 atom expansion.
+
+### ⚠️ Milestone B — adversarial finding (cosig-tx ambiguity, spec gap)
+
+The Skolem axiom delivers **existence** of a burn-tx witness, not
+**uniqueness**. The TODO's "Cosig-tx ambiguity" stop-and-flag asked
+whether one chained cosig can satisfy two distinct burn txs. Tracing
+through:
+
+- The two txs would share `tee_required_nullifiers`, `tee_notes`,
+  `tee_exit_message_hashes`, and `tee_metadata` (all pinned by the
+  cosig's preimage via A1g + A2).
+- Uniqueness reduces to: (i) the burn tx's
+  `tee_required_nullifiers ⊆ tx.nullifiers` (an implementation
+  invariant enforced by `validation.nr::validate_required_nullifiers`),
+  combined with (ii) `req_nulls ≠ []` for any honest operation.
+  Together with `committee_nullifier_uniqueness` (C1), (i) + (ii)
+  give "two distinct txs cannot share a non-empty `tee_required_
+  nullifiers` log."
+- **Spec gap**: invariant (i) is **not** currently encoded in the
+  spec. `has_log_required_nullifiers` (Milestone A) only states
+  `tx.tee_required_nullifiers = rs`, not `rs ⊆ tx.nullifiers`. The
+  spec relies on the implementation's `validate_required_nullifiers`
+  to enforce this on the receiving side, but the burn-tx-side
+  invariant ("the publishing tx's emitted nullifiers contain its
+  `tee_required_nullifiers` log") is not formalized.
+
+Not load-bearing for Milestone B's existence claim — flagged as a
+**Milestone G blocker**: the φ-image distinctness proof (G) needs
+this invariant to derive cosig-tx uniqueness from
+`committee_nullifier_uniqueness`. Milestone G should add either
+a fresh axiom
 
 ```lean
-axiom block_contains_tx_with_metadata :
-  ∀ (β : BlockHash) (l2 : L2Trusted)
-    (signer : Field × Field) (anc : BlockHash),
-    β ∈ l2.archive →
-    -- "if some tx in any committed block has this metadata, we can
-    -- name its TxHash"
-    (∃ txh : TxHash, (l2.tx_effects txh).tee_metadata =
-                       some (signer.1, signer.2, anc)) →
-    ∃ txh : TxHash, (l2.tx_effects txh).tee_metadata =
-                      some (signer.1, signer.2, anc)
+axiom required_nullifiers_in_nullifiers :
+  ∀ (tx : TxEffects), ∀ ν ∈ tx.tee_required_nullifiers,
+    ν ∈ tx.nullifiers
 ```
 
-This is essentially a Skolemization axiom — committee correctness (C1-C5)
-guarantees the tx is in the rollup, but the formalization needs an
-explicit witness.
+(cheap Skolem mirroring the impl) or a structural strengthening of
+`EnclaveExitValid` / `EnclaveSpendValid` that forces the burn tx's
+`tee_required_nullifiers` to match an emission-side check. The §6
+comment block at the Milestone B section in `Oxide.lean` records
+this for downstream use.
 
-Or, a stronger but cleaner approach: expand `BlockHash` to expose
-its `tx_hashes : List TxHash` field, and `archive` to track
-`block → tx_hashes` mappings. This is more work but eliminates the
-Skolemization axiom.
-
-**Decision point**: choose Skolem axiom vs. structural model expansion.
-Skolem is faster; structural is cleaner and discharges
-`block_contains_tx_with_metadata` from `committee_*` rules.
-
-**Effort**: 1-2 days for Skolem; 3-5 days for structural.
+This finding does **not** indicate a soundness issue in the design —
+the implementation enforces (i), and Aztec's committee enforces (C1).
+It indicates a **spec-completeness gap**: the formal spec relies on
+an implementation invariant it has not yet stated, and the proof
+will need to either lift the invariant up to the spec layer or add
+the axiom.
 
 ---
 
 ### Milestone C — Operation-context recovery
 
-Done? [ ]
+Done? [X]
 
 **Goal**: From a burn tx `txh` and its logs, construct
 `op : OperationContext` such that:
@@ -297,36 +333,57 @@ Done? [ ]
 - `op.signer`: `(tx_effects txh).tee_metadata.signer`.
 - `op.spend.anchor`: `(tx_effects txh).tee_metadata.anchor`.
 
-**Required helpers**:
+**Approach taken**: Skolem axiom path. Lands as
+`op_context_from_cosig` in `formal/Oxide/Oxide.lean`. The axiom
+takes a verified `tee_sign_exit_ok` cosig premise and produces an
+`OperationContext op` whose **structural projections** match the
+cosig's preimage:
 
-- `recover_input_notes : (txh : TxHash) → (l2 : L2Trusted) → List AssertedNote`
-  — given the tx's `tee_required_nullifiers`, walk the trace
-  backward to find the source notes. Each nullifier was emitted by
-  some prior tx whose creation event minted the source note.
-  Effectively a reverse lookup `nullifier → AssertedNote` over the
-  trace's accumulated notes.
-- `recover_created_notes : (txh : TxHash) → (l2 : L2Trusted) → List AssertedNote`
-  — the notes whose siloed hashes are in `tee_notes`. (Can identify
-  the note from the post-tx state's `notes` list.)
-- `recover_exits : (txh : TxHash) → (l2 : L2Trusted) → List ExitMsg`
-  — the exit messages whose hashes are in `tee_exit_message_hashes`,
-  cross-referenced with `tx_effects.l2_to_l1_msgs` to recover the
-  preimage `(recipient, amount)` via the canonical-exit-hash binding
-  (Milestone E).
+- `op.signer = signer`
+- `op.spend.anchor = anchor`
+- `op.spend.input_notes.map nullifier_of_note ++
+   op.deposits.map ClaimInputs.required_nullifier = req_nulls`
+- `op.created.map silo = tee_notes`
+- `op.exits.map ExitMsg.message_hash = exits`
 
-**Subtle point**: `recover_input_notes` needs the trace's "note
-ledger" (Milestone D) to map nullifiers back to notes. We can't
-recover notes from `nullifier_of_note` directly — that's a hash; we
-need an inverse.
+The consumer-facing theorem `EnclaveFinalValid.operation_context`
+composes Milestone B (`burn_tx_witness`) with Milestone C's axiom to
+yield, from `EnclaveFinalValid s ctx`, a single existential naming
+both a burn `TxHash` and an `OperationContext`, with all four DA
+logs of the burn tx aligned to the op's projections. Trust
+footprint: depends on `chained_cosig_burn_tx_witness` (Milestone B)
++ `op_context_from_cosig` (Milestone C) — no Lean kernel axioms.
 
-**Effort**: 2-3 days. The reverse lookups need careful trace-position
-tracking.
+**Why a Skolem axiom and not constructive helpers**: the TODO's
+sketched helpers `recover_input_notes` and `recover_created_notes`
+require **inverses** of the opaque hashes `nullifier_of_note` and
+`silo`. Without the Milestone D `LegitTrace` note-ledger inductive
+threading "every silo'd hash in `tee_notes` is the silo of some
+`Legit s_next` note" through `WellFormedTrace`, the inverses do not
+exist constructively. Skolem keeps Milestone C focused on the
+**structural** recovery; legitimacy backing is Milestone D's job.
+
+**Operation-context ambiguity (flagged in section comment)**: the
+existential `op` is non-unique — the partition between
+`input_notes` and `deposits` can shift (a deposit `d` with
+`d.required_nullifier = nullifier_of_note n` is interchangeable
+with the input note `n` from a structural-projection standpoint),
+and opaque-hash collisions on `nullifier_of_note` / `silo` are not
+ruled out at the spec level. **Benign for Milestone H**: distinct
+release events have distinct cosigs (by L8a/L8b/L6a + the cosig's
+archive-root binding), so the existential's free choice doesn't
+cause φ-image collisions. Recorded for downstream consumers so
+they don't assume uniqueness.
+
+**Effort**: 1 day with Skolem (vs. TODO's 2-3 day estimate for
+constructive helpers; Skolem axiom matches the same justification
+as Milestone B's `chained_cosig_burn_tx_witness`).
 
 ---
 
 ### Milestone D — Per-trace note legitimacy invariant
 
-Done? [ ]
+Done? [X]
 
 **Goal**: Strengthen `WellFormedTrace` (or add a parallel inductive
 `LegitTrace`) carrying:
@@ -379,6 +436,81 @@ input legitimacy; the IH provides input legitimacy from prior
 
 **Effort**: 2-3 days. Carrying the IH through 7 cases, with the
 substantive work in `T_l2_block`.
+
+**Implementation notes (post-landing)**:
+
+The Lean implementation lands as **`NoteLegitInvariant : GlobalState
+→ Prop`** plus the parallel inductive `LegitTrace : Trace → Prop`,
+with helper machinery:
+
+- **`Step.ancestry`** — every honest `Step s t s'` evolves along
+  `s ⊑ s'`. Discharged by per-`apply*` ancestor lemmas
+  (`applyDeposit_ancestor`, `applyL1Withdraw_ancestor`,
+  `applyRecoverMsg_ancestor`, `applyRecoverNotes_ancestor`,
+  `applyFreeze_ancestor`, `applyRegisterPk_ancestor`); the
+  `T_l2_block` case takes the relation directly from the
+  constructor's premise. **Not new** — this fact was implicit in
+  the spec; D makes it explicit.
+- **`Step.tx_effects_preserved`** — every non-`T_l2_block` `Step`
+  preserves `s'.l2.tx_effects = s.l2.tx_effects` pointwise. Each
+  case discharges by `rfl` (the `apply*` functions only modify
+  portal fields and `l1_to_l2_msgs`, never `tx_effects`).
+- **`NoteLegitInvariant.transport`** — composes the two: an
+  evolution along `⊑` that doesn't change `tx_effects` preserves
+  `NoteLegitInvariant` via `Legit.monotone`.
+- **`LegitTrace.lastState_invariant`** / **`LegitTrace.initial_invariant`**
+  — accessors returning the invariant at the trace's endpoints.
+- **`LegitTrace.snoc_transport`** — builder helper that discharges
+  the `LegitTrace.snoc` premise for non-`T_l2_block` steps
+  automatically.
+
+**Trust footprint of Milestone D**: **no new axioms**. The transport
+machinery only pulls in existing monotonicity axioms
+(`enclave_pk_registered_monotone`, `ancestor_effects_proof_monotone`,
+`ancestor_chain_monotone`) via `Legit.monotone`. `LegitTrace`'s nil
++ snoc constructors are vanilla inductive — they're declarative
+data, not axiomatic. The "spend-arm legitimacy gap" surfaces
+**structurally** as the `T_l2_block` snoc premise the trace builder
+must discharge, rather than as a buried axiom.
+
+### Milestone D — adversarial finding: spec gap on
+### `WellFormedTrace ⇒ LegitTrace` axiomatization
+
+The spec **deliberately does not** provide an axiom or theorem of
+the form `WellFormedTrace τ → LegitTrace τ`. Two equivalent
+options for the §8 injection theorem (Milestone H):
+
+  1. **Axiomatize** with `well_formed_implies_legit_trace`. Bundles
+     per-tx case dispatch + L1a/L1b + committee correctness + TEE
+     discipline into one Skolem axiom. Cheap, but **buries the
+     T_l2_block legitimacy obligation**: any implementation hole
+     that breaks per-block legitimacy (e.g. P-1's
+     `add_approved_signer_unchecked` test escape leaking into
+     prod) would be silently absorbed by the axiom.
+  2. **Take as a hypothesis**: have Milestone H's injection
+     theorem consume `LegitTrace τ` alongside `WellFormedTrace τ`.
+     Forces the trace builder to discharge per-block legitimacy
+     visibly — if the impl has a per-block hole, the proof
+     obligation fails to compose at exactly that block.
+
+We adopt (2). The §8 injection theorem will be **conditional on
+`LegitTrace τ`**, which is the right shape: a trace can be
+well-formed (committee-compliant under C1-C5) without being
+legitimate (TEE-attested per L1a/L1b). The conditionality makes
+the TEE-discipline assumption explicit at the §8 statement level,
+matching the FORMAL_SPEC.md §0 trust footprint that frames TEE
+security as an assumption rather than a theorem.
+
+This is **not** a soundness gap — it is a deliberate design choice
+to prevent the spec from silently absorbing implementation holes.
+P-1 (`add_approved_signer_unchecked` test escape) is exactly the
+kind of hole this design exposes: a trace where some block's
+`tx_effects` carries an `oxideTeeNotes` log entry whose
+corresponding note is **not** `Legit` (because it was minted via
+the unchecked signer path) cannot satisfy `LegitTrace`'s snoc
+premise at that block, so the §8 injection theorem refuses to
+discharge for that trace. The implementation must close P-1
+before §8 holds for production traces.
 
 ---
 
