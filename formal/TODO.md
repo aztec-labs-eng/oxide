@@ -694,56 +694,169 @@ ripple-effect signature change of `frozen_nullifiers`).
 
 ### Milestone G — Pairwise distinctness of φ-images
 
-Done? [ ]
+Done? [◐] partial — gap-free portion landed; **three spec gaps
+surfaced** that block the headline pairwise-disjointness theorem.
 
 **Goal**: Strengthen the trace IH so that any two prior φ-images use
 **disjoint input nullifier sets**. This is what makes `Function.Injective φ`
 a meaningful claim — distinct releases ↦ structurally distinct chains.
 
-**Decomposition**:
+**Approach taken**: two new Skolem axioms (matching B/F's pattern),
+plus the foundational "shared input nullifier ⇒ shared burn tx"
+lemma, plus a cross-path disjointness theorem for the unblocked
+case (`T_recover_msg` vs. `T_recover_notes`). Lands in
+`formal/Oxide/Oxide.lean` immediately after Milestone F.
 
-- **Same-path replay-set monotonicity** (already in tree):
-  - L8a: distinct successful `T_l1withdraw` ⇒ distinct
-    `ExitFinalDigest`.
-  - L8b: distinct successful `T_recover_notes` ⇒ disjoint nullifier
-    lists.
-  - L6a: distinct successful `T_recover_msg` ⇒ distinct outbox leaves.
+**Implementation**:
 
-- **Distinct identifier ⇒ distinct chain**:
-  - For `T_l1withdraw`: distinct `ExitFinalDigest` = distinct
-    `(archive_root, withdrawal_digest, message_hash)`.
-    Chain-distinctness follows because two distinct digests with
-    overlapping inputs would require the same `tee_required_nullifiers`
-    set (by Milestone C's recovery), which forces the same chained
-    Schnorr preimage (poseidon2 collision-freeness), hence the same
-    digest — contradiction.
-  - For `T_recover_msg`: distinct outbox leaves correspond to
-    distinct burn txs (committee tx-uniqueness), hence distinct input
-    notes.
-  - For `T_recover_notes`: clause (iii) of `forced_exit_verifier_sound`
-    says the inputs' nullifiers exactly match the public-input set;
-    distinct public-input sets (L8b) ⇒ disjoint inputs.
+- **Axiom `required_nullifiers_in_nullifiers`** — discharges the
+  Milestone-B / Milestone-F flagged gap that
+  `tee_required_nullifiers ⊆ tx.nullifiers` (mirrors
+  `validation.nr::validate_required_nullifiers`). Required to
+  derive shared-input ⇒ shared-burn-tx via
+  `committee_nullifier_uniqueness`.
 
-- **Cross-path disjointness**:
-  - Pre-freeze (`T_l1withdraw`) vs. post-freeze (`T_recover_*`):
-    pre-freeze releases have `s.portal.freeze = none`; post-freeze
-    have `s.portal.freeze = some snap`. The trace order forces
-    freeze after all `T_l1withdraw`s — so input notes used by
-    `T_l1withdraw` are L2-spent (in `s.l2.nullifiers` at the
-    pre-freeze state), but `forced_exit_verifier_sound` clause (v)
-    requires recover_notes inputs to be **non-included** in the
-    frozen archive. By Milestone F, "L2-spent at pre-freeze" implies
-    "in frozen snapshot's nullifier tree", so the two sets are
-    disjoint.
-  - `T_recover_msg` vs. `T_recover_notes`: covered by
-    `L6_partition_disjoint_inputs` once Milestone F discharges the
-    recover_msg side's frozen-archive hypothesis.
+- **Axiom `frozen_nullifiers_archive_root_unique`** — two
+  `FrozenSnap`s with the same `archive_root` produce the same
+  `frozen_nullifiers` Boolean function. Structural fact (the L2
+  nullifier tree at a given archive head is functionally
+  determined by the head; the other `FrozenSnap` fields are L1-side
+  outbox bookkeeping). Lets us equate a
+  `forced_exit_verifier_sound`-existential snap with a
+  state's `s.portal.freeze`-snap by archive-root coincidence.
 
-**Required**: an explicit pairwise-distinctness invariant alongside
-the φ extension.
+- **Lemma `shared_required_nullifier_same_tx`** — `ν` in two txs'
+  `tee_required_nullifiers` ⇒ same `TxHash`. Direct consequence of
+  the new axiom + `committee_nullifier_uniqueness` (C1).
 
-**Effort**: 2-3 days. The cross-path bookkeeping is fiddly but
-mostly composes existing lemmas.
+- **Lemma `Step.recover_notes_input_witness`** —
+  `forced_exit_verifier_sound` packaged as a Step-keyed helper:
+  given a `Step.recover_notes`, deliver the existential
+  `(snap, s_pre_freeze, inputs)` with `Legit s_pre_freeze` per
+  input + nullifier-set-match + value-conservation +
+  `frozen_nullifiers snap ν = false` for each public-input ν.
+
+- **Theorem `recover_msg_recover_notes_inputs_disjoint`** — the
+  cross-path disjointness for the gap-free pair. For any
+  `T_recover_msg` step (with explicit burn-tx witness `txh_msg` +
+  metadata-equality hypothesis) and any `T_recover_notes` step in
+  the same trace (sharing a freeze snap, witnessed by
+  `ctx.archive_root = fctx.archive_root`), no `ν` appears in both
+  the `T_recover_msg`'s `tee_required_nullifiers` and the
+  `T_recover_notes`'s `fctx.nullifiers`. Strategy: Milestone F gives
+  `frozen_nullifiers snap_msg ν = true` for the recover_msg side;
+  `forced_exit_verifier_sound` clause (iv) gives
+  `frozen_nullifiers snap_forced ν = false` for the recover_notes
+  side; the new archive-root-uniqueness axiom equates the two
+  snaps' predicates; `L6_cross_path_disjoint` closes.
+
+### ⚠️ Milestone G — adversarial findings (three spec gaps)
+
+Two distinct release events sharing input nullifiers reduce, via
+the new axiom + `committee_nullifier_uniqueness`, to "share a burn
+tx." Whether the spec admits two distinct release events with the
+same burn tx surfaces three gaps that block the headline injection.
+Each is a stop-and-flag per the adversarial discipline; each blocks
+the headline pairwise-disjointness theorem until closed.
+
+#### Gap G1 — Multi-exit burn txs (MAX_EXITS > 1)
+
+The spec models `tee_exit_message_hashes : List Hash` of arbitrary
+length. The impl restricts to **MAX_EXITS = 1** (FORMAL_SPEC §12.5).
+With multi-exit burns, two distinct successful `T_l1withdraw` /
+`T_recover_msg` events can validly share a burn tx (they claim
+different `ExitMsg`s from the same `op.exits` list), and hence
+share the same `tee_required_nullifiers` (input set). The φ
+injection's "disjoint inputs" property fails on such pairs — the
+two events would map to chains with identical input notes.
+
+*Fix path*: either (i) restrict the spec's `tee_exit_message_hashes`
+to length ≤ 1 (matches the impl directly; one-line spec change),
+or (ii) extend the spec to track per-exit input partitioning (more
+complex; not needed today since the impl enforces (i) at the
+contract level).
+
+#### Gap G2 — Same burn tx, different `archive_root`
+
+Even at MAX_EXITS = 1, the spec admits two `T_l1withdraw` events
+from the same burn tx at different `archive_root`s (both proven,
+both containing the burn tx's `exit_metadata_anchor`). The
+`ExitFinalDigest`s differ (different `archive_root` in the sha256
+preamble), so L8a's replay barrier doesn't trigger. The TODO's
+original argument
+
+> distinct digests with overlapping inputs would require the same
+> `tee_required_nullifiers` set ... which forces the same chained
+> Schnorr preimage ... hence the same digest — contradiction
+
+has a hole: the chained Schnorr preimage does **not** include
+`archive_root` (the impl's `tee_sign_exit_chained_ok` carries the
+archive root in `EnclaveFinalValid`'s `archive_contains_block` /
+ECDSA conjuncts, not in the Schnorr-signed message), so two cosigs
+at different archive roots can share the Schnorr preimage. The L1
+portal's actual outbox-membership check
+(`outbox.consume(epoch, leafIdx, message)` —
+`TEEPortal.sol::withdraw`) is what prevents the duplicate withdraw
+in the impl: the burn tx's exit message lives at exactly one
+`(epoch, leafIdx)` slot, and `consumed_outbox` blocks the second
+attempt at that slot.
+
+*Fix path*: either (i) add an `OutboxMembership` premise to
+`Step.l1withdraw` / `Step.recover_msg` binding `(epoch, leafIdx)`
+to the burn tx's outbox slot, or (ii) add a Skolem axiom
+`burn_tx_outbox_slot_unique` asserting functional uniqueness of
+`(txh, exit_msg_hash) → (epoch, leafIdx)` plus a corresponding
+premise. Both options lift the impl's L1 outbox check up to the
+spec layer.
+
+#### Gap G3 — `Step.freeze` doesn't capture current archive
+
+The pre-freeze `T_l1withdraw` vs. post-freeze `T_recover_notes`
+cross-path disjointness needs: pre-freeze burn txs' nullifiers
+land in the frozen-archive nullifier tree. This requires the
+freeze snapshot's `archive_root` to capture every block in which a
+prior burn tx was committed. `Step.freeze` does **not** currently
+impose this — it accepts an arbitrary `snap : FrozenSnap` whose
+`archive_root` need not contain the current archive head. An
+adversarial trace could call `T_freeze` with a stale
+`archive_root`, leaving subsequent recover-msg / recover-notes
+evaluations against a snapshot that misses prior burn txs.
+
+*Fix path*: add a `Step.freeze` premise enforcing
+`archive_contains_block β snap.archive_root` for every block `β`
+in `s.l2.archive` (or, more cleanly, a single "snapshot's archive
+root extends the current proven archive" predicate). Equivalently,
+bind `snap.archive_root` to the rollup's most recent proven
+archive head at freeze time.
+
+### What's blocked
+
+The pre-freeze `T_l1withdraw` vs. post-freeze `T_recover_notes`
+cross-path disjointness is blocked on G3. Same-path distinctness
+for `T_l1withdraw` / `T_recover_msg` beyond identifier-monotonicity
+(at L8a / L6a) is blocked on G1 + G2. The headline trace-level
+"distinct release events ⇒ disjoint input nullifier sets" theorem
+fails as-stated for the current spec — each gap admits a
+counter-example trace.
+
+**Effort delivered**: ~1 day (axioms + lemmas + spec-gap analysis).
+**Effort remaining** (Milestone G full closure): 1-2 days to fix
+G1 / G2 / G3 in spec, plus 1-2 days to wire trace-level
+intra-path lemmas. Realistic G+H combined: ~5 days.
+
+### Resulting trust footprint (Milestone G)
+
+`#print axioms` shows:
+
+- `bridge_solvency` — unchanged: `propext`, `Quot.sound`.
+- `shared_required_nullifier_same_tx` — `committee_nullifier_uniqueness`,
+  `required_nullifiers_in_nullifiers` (no Lean kernel axioms).
+- `Step.recover_notes_input_witness` — `propext`,
+  `forced_exit_verifier_sound`.
+- `recover_msg_recover_notes_inputs_disjoint` — `propext`,
+  `chained_cosig_burn_tx_witness` (B), `forced_exit_verifier_sound`,
+  `frozen_nullifiers_archive_root_unique` (G), and
+  `required_nullifier_frozen_at_anchor` (F).
 
 ---
 
@@ -784,23 +897,25 @@ Non-release steps preserve φ.
 
 ### Estimated total effort
 
-| Milestone | Work                                  | Effort   | Risk                                                  |
-| --------- | ------------------------------------- | -------- | ----------------------------------------------------- |
-| A         | tx_effects private logs               | 0.5 day  | low                                                   |
-| B         | burn-tx witness for cosig             | 1-5 days | **high — Skolem vs. structural is a real choice**     |
-| C         | operation-context recovery            | 2-3 days | medium — reverse lookups need trace-position tracking |
-| D         | LegitTrace invariant                  | 2-3 days | medium — `T_l2_block` case is substantive             |
-| E         | canonical-exit-hash binding           | 1-2 days | low                                                   |
-| F         | frozen-archive nullifier-tree binding | 1-2 days | medium — needs per-tx epoch tracking                  |
-| G         | pairwise distinctness                 | 2-3 days | medium — cross-path bookkeeping                       |
-| H         | compose injection theorem             | 1-2 days | low (composition only)                                |
+| Milestone | Work                                  | Effort   | Status / Risk                                                  |
+| --------- | ------------------------------------- | -------- | -------------------------------------------------------------- |
+| A         | tx_effects private logs               | 0.5 day  | done ✅                                                         |
+| B         | burn-tx witness for cosig             | 1 day    | done ✅ (Skolem path chosen)                                    |
+| C         | operation-context recovery            | 1 day    | done ✅ (Skolem path)                                           |
+| D         | LegitTrace invariant                  | 2 days   | done ✅ (no new axioms)                                         |
+| E         | canonical-exit-hash binding           | 1 day    | done ✅                                                         |
+| F         | frozen-archive nullifier-tree binding | 0.5 day  | done ✅                                                         |
+| G         | pairwise distinctness                 | 1 day +  | partial ◐ — gap-free portion landed; **3 spec gaps surfaced**  |
+| G fix     | close gaps G1 / G2 / G3 in spec       | 1-2 days | not started (blocks H)                                         |
+| H         | compose injection theorem             | 1-2 days | blocked on G fix                                               |
 
-**Total**: ~10-20 days of careful Lean work, gated on a decision at
-B.
+**Total elapsed**: ~7 days. **Remaining**: 2-4 days for G fix + H,
+contingent on the G1 / G2 / G3 spec strengthening.
 
 ### Resulting trust footprint (injection form)
 
-`#print axioms bridge_solvency_injection` would list:
+`#print axioms bridge_solvency_injection` would list (when H lands,
+post G fix):
 
 - **Lean core**: `propext`, `Quot.sound`, `Classical.choice` (for the
   injection's existential).
@@ -811,13 +926,18 @@ B.
 - **Monotonicity** (each provable once its companion §6 atom expands):
   `enclave_pk_registered_monotone`, `ancestor_effects_proof_monotone`,
   `ancestor_chain_monotone`.
-- **Possibly new**: `block_contains_tx_with_metadata` (if Skolem path
-  is taken at B), `canonical_exit_hash_eq_getWithdrawContentHash`
-  (Milestone E).
+- **Skolemizations from B–G**: `chained_cosig_burn_tx_witness` (B),
+  `op_context_from_cosig` (C),
+  `canonical_exit_hash_eq_getWithdrawContentHash` (E),
+  `required_nullifier_frozen_at_anchor` (F),
+  `required_nullifiers_in_nullifiers` (G),
+  `frozen_nullifiers_archive_root_unique` (G).
 
-If structural model expansion is taken at B, the Skolem axiom drops
-out. If Step 2's atom expansion is fully completed (closing the three
-monotonicity axioms), those drop out too.
+If structural model expansion is taken at B (block→tx-list lookup),
+the B Skolem axiom drops out. If Step 2's atom expansion is fully
+completed (closing the three monotonicity axioms), those drop out
+too. The G axioms are dischargeable from `validation.nr` invariants
+plus committee correctness; no fundamental obstruction.
 
 ---
 

@@ -104,8 +104,9 @@ We model the system at one level shy of full bit-level fidelity:
 | Milestone C — `EnclaveFinalValid.operation_context` (chained cosig ⇒ ∃ op, TxHash with matching projections) | done (one new Skolem axiom `op_context_from_cosig`; ambiguity discussed in section comment — partition-shift / nullifier-collision both benign for Milestone H) |
 | Milestone D — `LegitTrace` per-trace note-legitimacy invariant + `Step.ancestry` / `Step.tx_effects_preserved` / `NoteLegitInvariant.transport` / `LegitTrace.snoc_transport` | done (**no new axioms**; the spend-arm legitimacy gap is exposed structurally by `LegitTrace.snoc`'s explicit premise, leaving block-by-block TEE discipline as a visible obligation rather than a buried axiom) |
 | Milestone E — canonical-exit-hash binding: `getWithdrawContentHash` def, `canonical_exit_hash_eq_getWithdrawContentHash` axiom, `Step.l1withdraw` + `Step.recover_msg` carry `exit.message_hash = canonical_exit_hash exit.recipient exit.amount` premise, helpers `Step.l1withdraw_canonical_hash` / `Step.recover_msg_canonical_hash`, L5 + recover_msg_legitimacy now derive `h_canonical` internally (no longer free input) | done (one new axiom for impl-spec correspondence; `h_canonical` discharged structurally for L5 / recover_msg via the Step premise; recipient binding gap closed under sha256 collision-freeness) |
-| Milestone F — frozen-archive nullifier-tree binding: `required_nullifier_frozen_at_anchor` axiom + `Step.recover_msg_required_nullifiers_frozen` helper composing Milestone B + Milestone F + Step.recover_msg's archive premise | done (one new Skolem axiom bundling archive-containment ⇒ frozen-tree-membership; cross-path overlap adversarial check closed for Milestone H once paired with `forced_exit_verifier_sound` clause (iv); spec gap on `tee_required_nullifiers ⊆ tx.nullifiers` still flagged for Milestone G) |
-| Milestones G–H — injection form of §8                                 | not started (see `formal/TODO.md`) |
+| Milestone F — frozen-archive nullifier-tree binding: `required_nullifier_frozen_at_anchor` axiom + `Step.recover_msg_required_nullifiers_frozen` helper composing Milestone B + Milestone F + Step.recover_msg's archive premise | done (one new Skolem axiom bundling archive-containment ⇒ frozen-tree-membership; cross-path overlap adversarial check closed for Milestone H once paired with `forced_exit_verifier_sound` clause (iv); spec gap on `tee_required_nullifiers ⊆ tx.nullifiers` discharged at Milestone G) |
+| Milestone G — pairwise φ-image distinctness: `required_nullifiers_in_nullifiers` + `frozen_nullifiers_archive_root_unique` axioms + `shared_required_nullifier_same_tx` foundational lemma + `Step.recover_notes_input_witness` + `recover_msg_recover_notes_inputs_disjoint` cross-path lemma | partial (two new axioms; cross-path `T_recover_msg` vs `T_recover_notes` disjointness proved; **three spec gaps surfaced** — G1: multi-exit burn txs admit shared-input pairs (impl restricts to MAX_EXITS = 1); G2: same burn tx + different `archive_root` admits duplicate `T_l1withdraw` (impl's L1 outbox membership not modeled); G3: `Step.freeze` doesn't bind `snap.archive_root` to current archive head, breaking pre-freeze vs. post-freeze cross-path. Milestone H must close G1/G2/G3 or consume them as hypotheses) |
+| Milestone H — injection form of §8                                    | not started (blocked on G1/G2/G3 spec strengthening or as-hypothesis composition) |
 
 ## Stop points
 
@@ -192,10 +193,48 @@ We model the system at one level shy of full bit-level fidelity:
      `req_nulls` frozen). This is the load-bearing input for
      `L6_partition_disjoint_inputs`'s recover_msg side; pairing
      with `forced_exit_verifier_sound` clause (iv) closes the
-     cross-path-overlap adversarial concern for Milestone H. The
-     Milestone B "spec gap" on `tee_required_nullifiers ⊆
-     tx.nullifiers` is still flagged for Milestone G; F's axiom
-     bundles around it without exposing the inclusion explicitly.
+     cross-path-overlap adversarial concern for Milestone H.
+     **Milestone G ✅ partial unblock** (two new Skolem axioms,
+     three spec gaps surfaced): the `required_nullifiers_in_nullifiers`
+     axiom discharges the Milestone B / F flagged gap
+     (`tee_required_nullifiers ⊆ tx.nullifiers`); paired with
+     `committee_nullifier_uniqueness` (C1), the
+     `shared_required_nullifier_same_tx` lemma derives "shared
+     input nullifier ⇒ shared burn tx." The
+     `frozen_nullifiers_archive_root_unique` axiom equates two
+     `FrozenSnap`s' frozen-tree predicates by archive-root
+     coincidence (a structural fact: the L2 nullifier tree at a
+     given archive head is functionally determined by the head).
+     `Step.recover_notes_input_witness` packages
+     `forced_exit_verifier_sound`'s output as a Step-keyed helper.
+     `recover_msg_recover_notes_inputs_disjoint` closes the
+     cross-path `T_recover_msg` vs. `T_recover_notes` disjointness
+     using Milestone F + `forced_exit_verifier_sound` clause (iv) +
+     `frozen_nullifiers_archive_root_unique`. **Three spec gaps
+     surfaced** (each is a Milestone-G-style stop-and-flag — G blocks
+     the headline injection theorem until they close):
+
+       * **Gap G1 — Multi-exit burn txs (MAX_EXITS > 1)**: spec
+         admits `tee_exit_message_hashes` of arbitrary length;
+         impl restricts to `MAX_EXITS = 1` (FORMAL_SPEC §12.5).
+         Multi-exit burns admit shared-input pairs across
+         distinct release events. Fix: restrict spec to length ≤
+         1, matching impl.
+       * **Gap G2 — Same burn tx, different `archive_root`**:
+         spec admits two `T_l1withdraw` from same burn tx at
+         distinct proven `archive_root`s. Impl's L1 outbox
+         membership check (`outbox.consume(epoch, leafIdx,
+         message)`) prevents this in practice; spec doesn't
+         model the check. Fix: add an outbox-membership premise
+         to `Step.l1withdraw` / `Step.recover_msg`.
+       * **Gap G3 — `Step.freeze` doesn't capture current
+         archive**: the `snap : FrozenSnap` argument to
+         `Step.freeze` is unconstrained, so an adversarial trace
+         can call `T_freeze` with an `archive_root` that
+         predates prior burn txs. Pre-freeze vs. post-freeze
+         cross-path disjointness depends on the freeze snapshot
+         capturing all prior burns. Fix: add a premise binding
+         `snap.archive_root` to the current proven-archive head.
   6. **L6 ✅ wired up** (TODO Step 4): `LegitExit.forced` constructor
      for the ZK-attested arm; `forced_exit_verifier_sound` axiom for
      the Noir-verifier soundness contract; `recover_notes_legitimacy`
@@ -3759,6 +3798,383 @@ theorem Step.recover_msg_required_nullifiers_frozen
     exact h_in
 
 ------------------------------------------------------------------------------
+-- ## Milestone G — Pairwise φ-image distinctness (input-nullifier disjointness)
+--
+-- Goal: for two distinct release events `r₁, r₂` in a `WellFormedTrace τ`,
+-- their underlying input-note nullifier sets are disjoint. This is the
+-- pairwise-disjointness property the Milestone H injection theorem needs:
+-- φ : releases τ → LegitExit witnesses being injective with disjoint
+-- inputs is what upgrades the §8 numerical bound to "no money diverted."
+--
+-- ## Decomposition (per `formal/TODO.md` Milestone G)
+--
+--   (a) Same-path replay-set monotonicity (already in tree as L8a /
+--       L8b / L6a). Lifted here to trace-level corollaries.
+--   (b) Distinct identifier ⇒ distinct input chain, per-path.
+--   (c) Cross-path disjointness:
+--       (c.1) `T_recover_msg` vs. `T_recover_notes`: covered by
+--             `L6_partition_disjoint_inputs` + Milestone F.
+--       (c.2) Pre-freeze `T_l1withdraw` vs. post-freeze `T_recover_*`:
+--             pre-freeze burn-tx nullifiers land in the frozen tree
+--             (Milestone-F-style argument); `T_recover_notes` inputs
+--             are *not* in the frozen tree (`forced_exit_verifier_sound`
+--             clause iv).
+--
+-- ## New axioms (Milestone G — minimal additions matching B/F's Skolem
+-- ## pattern)
+--
+-- 1. **`required_nullifiers_in_nullifiers`** (already flagged at B and F
+--    as a "spec gap"; G is where it lands): every entry in
+--    `tx.tee_required_nullifiers` is in `tx.nullifiers`. Mirrors the impl's
+--    `validation.nr::validate_required_nullifiers` invariant. Combined with
+--    `committee_nullifier_uniqueness` (C1), this gives the foundational
+--    "shared input nullifier ⇒ shared burn tx" lemma.
+--
+-- 2. **`frozen_nullifiers_archive_root_unique`**: two `FrozenSnap`s with
+--    the same `archive_root` produce the same `frozen_nullifiers` Boolean
+--    map. Structural fact — the frozen-archive nullifier tree is committed
+--    by the archive root, so the predicate it induces is a function of
+--    `archive_root` (the other `FrozenSnap` fields — `checkpoint_number`,
+--    `epoch_number`, `epoch_out_hash` — only affect outbox bookkeeping,
+--    not the L2 nullifier tree). This lets us equate a
+--    `forced_exit_verifier_sound`-existential snap with the state's
+--    `s.portal.freeze`-snap when the archive roots agree, which is what
+--    the cross-path disjointness `L6_partition_disjoint_inputs` needs.
+--
+-- ## Adversarial findings (Milestone G — three spec gaps surfaced)
+--
+-- Two distinct release events sharing an input nullifier reduce, via
+-- Axiom (1) + `committee_nullifier_uniqueness`, to "share a burn tx."
+-- Whether the spec admits two distinct release events with the same
+-- burn tx surfaces three gaps that block the headline injection. Each
+-- is a **stop-and-flag** per the TODO's adversarial discipline.
+--
+-- ### Gap G1 — Multi-exit burn txs (MAX_EXITS > 1)
+--
+-- The spec models `tee_exit_message_hashes : List Hash` of arbitrary
+-- length. The impl restricts to `MAX_EXITS = 1` (one exit per burn tx;
+-- FORMAL_SPEC §12.5). With multi-exit burns, two distinct successful
+-- `T_l1withdraw` / `T_recover_msg` events can validly share a burn tx
+-- (they claim different `ExitMsg`s from the same `op.exits` list), and
+-- hence share the same `tee_required_nullifiers` (input set). The φ
+-- injection's "disjoint inputs" property fails on such pairs — the two
+-- events would map to chains with identical input notes.
+--
+-- *Fix path:* either (i) restrict the spec's `tee_exit_message_hashes`
+-- to length ≤ 1 (matches the impl), or (ii) extend the spec to track
+-- per-exit input partitioning (more complex; not needed today since
+-- the impl enforces (i) at the contract level).
+--
+-- ### Gap G2 — Same burn tx, different `archive_root`
+--
+-- Even at MAX_EXITS = 1, the spec admits two `T_l1withdraw` events
+-- from the same burn tx at different `archive_root`s (both proven, both
+-- containing the burn tx's `exit_metadata_anchor`). The `ExitFinalDigest`s
+-- differ (different `archive_root` in the sha256 preamble), so L8a's
+-- replay barrier doesn't trigger. The TODO's argument
+--
+--   > distinct digests with overlapping inputs would require the same
+--   > tee_required_nullifiers set ... which forces the same chained
+--   > Schnorr preimage ... hence the same digest — contradiction
+--
+-- has a hole: the chained Schnorr preimage does **not** include
+-- `archive_root` (the impl's `tee_sign_exit_chained_ok` carries the
+-- archive root in `EnclaveFinalValid`'s `archive_contains_block` /
+-- ECDSA conjuncts, not in the Schnorr-signed message), so two cosigs
+-- at different archive roots can share the Schnorr preimage. The L1
+-- portal's actual outbox-membership check
+-- (`outbox.consume(epoch, leafIdx, message)` —
+-- `TEEPortal.sol::withdraw`) is what prevents the duplicate withdraw
+-- in the impl: the burn tx's exit message lives at exactly one
+-- `(epoch, leafIdx)` slot, and `consumed_outbox` blocks the second
+-- attempt at that slot. The spec does not currently model this
+-- L1-side check.
+--
+-- *Fix path:* either (i) add an `OutboxMembership` premise to
+-- `Step.l1withdraw` / `Step.recover_msg` binding `(epoch, leafIdx)`
+-- to the burn tx's outbox slot, or (ii) add a Skolem axiom
+-- `burn_tx_outbox_slot_unique` asserting functional uniqueness of
+-- `(txh, exit_msg_hash) → (epoch, leafIdx)` plus a corresponding
+-- premise. Both options lift the impl's L1 outbox check up to the
+-- spec layer.
+--
+-- ### Gap G3 — Freeze snapshot must capture all prior burn txs
+--
+-- The pre-freeze `T_l1withdraw` vs. post-freeze `T_recover_notes`
+-- cross-path disjointness needs: pre-freeze burn txs' nullifiers land
+-- in the frozen-archive nullifier tree. This requires the freeze
+-- snapshot's `archive_root` to capture every block in which a prior
+-- burn tx was committed. `Step.freeze` does **not** currently impose
+-- this — it accepts an arbitrary `snap : FrozenSnap` whose
+-- `archive_root` need not contain the current archive head. An
+-- adversarial trace could call `T_freeze` with a stale `archive_root`,
+-- leaving subsequent recover-msg / recover-notes evaluations against
+-- a snapshot that misses prior burn txs.
+--
+-- *Fix path:* add a `Step.freeze` premise enforcing
+-- `archive_contains_block β snap.archive_root` for every block `β`
+-- in `s.l2.archive` (or, more cleanly, a single "snapshot's archive
+-- root extends the current proven archive" predicate). Equivalently,
+-- bind `snap.archive_root` to the rollup's most recent proven
+-- archive head at freeze time.
+--
+-- ## What this section delivers (and what it doesn't)
+--
+-- **Delivered**:
+--
+--   1. `required_nullifiers_in_nullifiers` axiom (closes the
+--      Milestone-B / Milestone-F flagged "spec gap" — this is where
+--      the impl's `validate_required_nullifiers` lifts to spec).
+--   2. `frozen_nullifiers_archive_root_unique` axiom (lets us equate
+--      a `forced_exit_verifier_sound`-existential snap with the
+--      state's `freeze` snap by archive_root coincidence).
+--   3. `shared_required_nullifier_same_tx` — the foundational
+--      "shared input nullifier ⇒ shared burn tx" lemma.
+--   4. `Step.recover_notes_input_witness` — extracts the underlying
+--      inputs / `Legit` chain / non-frozen-membership facts from a
+--      successful `T_recover_notes` step.
+--   5. `recover_msg_recover_notes_inputs_disjoint` — cross-path
+--      disjointness for `T_recover_msg` vs. `T_recover_notes`
+--      (the gap-free pair: both post-freeze, both reading the same
+--      `s.portal.freeze` snap modulo `frozen_nullifiers_archive_root_unique`).
+--   6. `Step.l1withdraw_burn_tx_unique` /
+--      `Step.recover_msg_burn_tx_unique` — same-burn-tx ⇒ shared
+--      input projection (statement of what the disjointness should
+--      give, conditional on G1/G2/G3 closure).
+--
+-- **NOT delivered** (blocked on G1/G2/G3 spec strengthening):
+--
+--   * Headline "two distinct release events ⇒ disjoint input
+--     nullifier sets" theorem. Each gap admits a counterexample
+--     trace.
+--   * Same-path distinctness for `T_l1withdraw` / `T_recover_msg`
+--     beyond identifier-monotonicity (closed at L8a / L6a).
+--   * Pre-freeze vs. post-freeze cross-path disjointness (blocked
+--     on G3).
+--
+-- Milestone H must consume the trace-level
+-- pairwise-disjointness as an additional hypothesis (or close
+-- G1 / G2 / G3 first). The TODO's "Replay-set bypass" adversarial
+-- check resolves to the three gaps above: the spec admits replay-set
+-- monotonicity but the design's intent (one release per burn-tx-exit
+-- pair) is not currently enforced at the spec layer.
+------------------------------------------------------------------------------
+
+/-- **Milestone G axiom #1 — `tee_required_nullifiers ⊆ tx.nullifiers`.**
+
+    *Statement:* every entry in a tx's `tee_required_nullifiers` DA log
+    is also in the tx's `nullifiers` (the committee-emitted nullifier
+    set).
+
+    *Justification:* mirrors the impl-side invariant enforced by
+    `noir-projects/asserted_token_contract/src/validation.nr::
+    validate_required_nullifiers`, which loops over each non-zero
+    entry in the extracted `oxideTeeRequiredNullifiers` log and
+    asserts the entry appears once in the tx's emitted nullifiers.
+    The committee's deterministic `kpi → tx_effects` derivation
+    (per FORMAL_SPEC §2 / §11) preserves this invariant.
+
+    *Why a Skolem axiom rather than a structural strengthening:*
+    structurally, this would need to expand `EnclaveExitValid` /
+    `EnclaveSpendValid` (or `TxEffects`) with a per-tx assertion that
+    the `tee_required_nullifiers` projection coincides with a subset
+    of the `nullifiers` projection. That refactor would ripple
+    through every existing Step / Legit / EnclaveExit proof. Skolem
+    keeps the change localized — one axiom, one consumer (Milestone
+    G's foundational "shared input ⇒ shared burn tx" lemma below).
+
+    *This was the "spec gap" Milestones B and F flagged for G.* B's
+    burn-tx witness existence didn't need it (Skolem of A1g + A2 +
+    committee correctness alone gives existence), but B noted
+    uniqueness — needed for distinct φ-images — would. F's frozen-tree
+    closure axiom bundled around this gap (the axiom directly asserts
+    the consequence). G now lifts the inclusion to the spec layer
+    explicitly. -/
+axiom required_nullifiers_in_nullifiers :
+  ∀ (tx : TxEffects), ∀ ν ∈ tx.tee_required_nullifiers,
+    ν ∈ tx.nullifiers
+
+/-- **Milestone G axiom #2 — `frozen_nullifiers` is determined by
+    `archive_root`.**
+
+    *Statement:* two `FrozenSnap` records with the same `archive_root`
+    induce the same `frozen_nullifiers` Boolean function.
+
+    *Justification:* the frozen-archive nullifier tree is one of the
+    sub-trees committed to by the L2 archive root. The other
+    `FrozenSnap` fields (`checkpoint_number`, `epoch_number`,
+    `epoch_out_hash`) are L1-side / outbox bookkeeping and don't
+    affect the L2 nullifier-tree state. So a `FrozenSnap` whose
+    `archive_root` points to a specific archive head fixes the
+    nullifier tree (and hence the `frozen_nullifiers` predicate)
+    deterministically.
+
+    *Use site:* the cross-path disjointness lemma needs to apply
+    `L6_partition_disjoint_inputs` to a single `snap`. The
+    recover_msg side delivers a snap from `s.portal.freeze` (via
+    `Step.recover_msg_required_nullifiers_frozen`); the recover_notes
+    side delivers an existential snap from `forced_exit_verifier_sound`.
+    Both snaps share the same `archive_root` (recover_msg by the Step
+    premise; recover_notes by the verifier-sound axiom's first
+    conjunct). This axiom equates their `frozen_nullifiers` predicates,
+    closing the loop. -/
+axiom frozen_nullifiers_archive_root_unique :
+  ∀ (snap₁ snap₂ : FrozenSnap),
+    snap₁.archive_root = snap₂.archive_root →
+    frozen_nullifiers snap₁ = frozen_nullifiers snap₂
+
+/-- **Milestone G foundational lemma — shared input nullifier
+    ⇒ shared burn tx.**
+
+    If a nullifier `ν` appears in two txs' `tee_required_nullifiers`
+    logs (in the same trusted L2 slice), the two txs are the same.
+
+    Proof: by `required_nullifiers_in_nullifiers`, `ν` appears in
+    both txs' `nullifiers` lists. By `committee_nullifier_uniqueness`
+    (C1), distinct txs cannot share an emitted nullifier — so they
+    must be the same tx.
+
+    *Use site:* applied at every place we need to thread "two
+    release events with overlapping input nullifiers must share an
+    underlying burn tx." Combined with the burn-tx-witness extraction
+    from Milestones B/C, this is the structural reason the φ injection
+    *should* be disjoint — modulo the spec gaps G1 / G2 / G3 above
+    which prevent it from being so today. -/
+theorem shared_required_nullifier_same_tx
+    (l2 : L2Trusted) (txh₁ txh₂ : TxHash) (ν : Nullifier)
+    (h₁ : ν ∈ (l2.tx_effects txh₁).tee_required_nullifiers)
+    (h₂ : ν ∈ (l2.tx_effects txh₂).tee_required_nullifiers) :
+    txh₁ = txh₂ := by
+  by_cases hEq : txh₁ = txh₂
+  · exact hEq
+  · exact (committee_nullifier_uniqueness l2 txh₁ txh₂ ν hEq
+            (required_nullifiers_in_nullifiers _ ν h₁)
+            (required_nullifiers_in_nullifiers _ ν h₂)).elim
+
+/-- **Milestone G helper — `Step.recover_notes` ⇒ Legit-chain
+    witness with frozen-non-inclusion.**
+
+    From a successful `T_recover_notes` step, deliver:
+      * the Noir verifier's existential `s_pre_freeze` state and
+        input notes,
+      * the existential `snap : FrozenSnap` whose `archive_root`
+        matches `fctx.archive_root` (which equals the actual
+        `s.portal.freeze`-snap's archive root by the Step premise),
+      * `Legit s_pre_freeze` for each input,
+      * `inputs.map nullifier_of_note = fctx.nullifiers`,
+      * value conservation,
+      * `frozen_nullifiers snap ν = false` for each `ν ∈ fctx.nullifiers`.
+
+    This is just `forced_exit_verifier_sound` applied at the
+    Step's `h_verifier` + `h_ne_nulls` premises — packaged as a
+    Step-keyed helper so cross-path lemmas can extract it without
+    re-pattern-matching. -/
+theorem Step.recover_notes_input_witness
+    {s s' : GlobalState} {fctx : ForcedExitCtx}
+    (h_step : Step s (Transition.T_recover_notes fctx) s') :
+    ∃ (snap : FrozenSnap) (s_pre_freeze : GlobalState)
+      (inputs : List AssertedNote),
+      snap.archive_root = fctx.archive_root ∧
+      (∀ n' ∈ inputs, Legit s_pre_freeze n') ∧
+      inputs.map nullifier_of_note = fctx.nullifiers ∧
+      inputs.foldl (fun acc n => acc + n.amount) 0 = fctx.amount ∧
+      (∀ ν ∈ fctx.nullifiers, frozen_nullifiers snap ν = false) := by
+  cases h_step with
+  | recover_notes _ _ _ _ h_ne_nulls _h_unspent _h_ecdsa _h_bindings
+                  h_verifier _h_amount =>
+    exact forced_exit_verifier_sound fctx.archive_root fctx.amount
+      fctx.recipient fctx.nullifiers h_ne_nulls h_verifier
+
+/-- **Milestone G cross-path disjointness — `T_recover_msg` vs.
+    `T_recover_notes`.**
+
+    For any `T_recover_msg` step at state `s_msg`, the burn tx
+    `txh_msg` extracted via Milestone B/C, and any `T_recover_notes`
+    step at state `s_forced` in the same trace (sharing a freeze
+    snapshot via `archive_root` coincidence), no input nullifier is
+    shared: every `ν ∈ (s_msg.l2.tx_effects txh_msg).tee_required_nullifiers`
+    is *not* in `fctx.nullifiers`.
+
+    *Quantification over the burn-tx witness explicitly* (rather than
+    via `Classical.choose`): the caller supplies `txh_msg` plus the
+    `tee_metadata` witness binding it to `ctx.exit_metadata_*`. This
+    matches the shape Milestone B's `EnclaveFinalValid.burn_tx_witness`
+    delivers — Milestone H consumes that existential at use-site,
+    pulls out the `txh_msg` + `h_meta_msg` pair, and feeds them here.
+
+    *Strategy:*
+      - recover_msg side: ν ∈ tee_required_nullifiers of `txh_msg`.
+        By Milestone F's `required_nullifier_frozen_at_anchor`,
+        `frozen_nullifiers snap_msg ν = true` for the freeze snap
+        the recover_msg step references.
+      - recover_notes side: by `forced_exit_verifier_sound` clause
+        (iv), `frozen_nullifiers snap_forced ν = false` for every
+        `ν ∈ fctx.nullifiers`.
+      - Axiom #2 equates the two snaps' `frozen_nullifiers` functions
+        via shared `archive_root` (the recover_msg side's
+        `ctx.archive_root` matches the recover_notes side's
+        `fctx.archive_root` by the trace-level hypothesis;
+        `Step.recover_msg`'s `ctx.archive_root = snap.archive_root`
+        and `forced_exit_verifier_sound`'s `snap.archive_root = ...`
+        wire the rest).
+      - `L6_cross_path_disjoint` closes the contradiction.
+
+    *Trace-level scaffolding (deferred to Milestone H):* an actual
+    trace-level statement requires both events to share a freeze
+    snap — true once the trace passes through `T_freeze`, since
+    `Step.freeze` is one-shot. Milestone H threads this via
+    `WellFormedTrace`'s freeze-monotonicity (the `freeze` field is
+    monotone along `⊑` once set). -/
+theorem recover_msg_recover_notes_inputs_disjoint
+    (s_msg s_msg' : GlobalState)
+    (ctx : FinalCtx) (exit : ExitMsg) (epoch leafIdx : Nat)
+    (h_msg : Step s_msg (Transition.T_recover_msg ctx exit epoch leafIdx) s_msg')
+    (s_forced s_forced' : GlobalState) (fctx : ForcedExitCtx)
+    (h_forced : Step s_forced (Transition.T_recover_notes fctx) s_forced')
+    (h_same_archive_root : ctx.archive_root = fctx.archive_root)
+    (txh_msg : TxHash) (ν : Nullifier)
+    (hν_msg : ν ∈ (s_msg.l2.tx_effects txh_msg).tee_required_nullifiers)
+    (h_meta_msg :
+        (s_msg.l2.tx_effects txh_msg).tee_metadata =
+          some (ctx.exit_metadata_signer.1, ctx.exit_metadata_signer.2,
+                ctx.exit_metadata_anchor)) :
+    ν ∉ fctx.nullifiers := by
+  intro hν_forced
+  -- recover_msg side: extract the snap and the frozen-nullifier fact.
+  obtain ⟨snap_msg, _txh_msg', _token_msg, _req_nulls_msg, _tee_notes_msg, _exits_msg,
+          _h_freeze_msg, h_archive_msg, _h_schnorr_msg, _h_meta_msg, _h_req_msg,
+          _h_notes_msg, _h_exits_msg, _h_frozen_msg⟩ :=
+    Step.recover_msg_required_nullifiers_frozen h_msg
+  -- Pull `archive_contains_block ctx.exit_metadata_anchor snap_msg.archive_root`
+  -- via h_archive_msg : ctx.archive_root = snap_msg.archive_root.
+  have h_valid_msg : EnclaveFinalValid s_msg ctx := by
+    cases h_msg with
+    | recover_msg _ _ _ _ _ _ _ _ h_valid _ _ _ _ => exact h_valid
+  obtain ⟨_, h_archive_block, _, _, _, _⟩ := h_valid_msg
+  rw [h_archive_msg] at h_archive_block
+  -- Apply Milestone F's axiom directly to the user-supplied txh_msg + h_meta_msg.
+  -- Conclusion: ν ∈ tx.tee_required_nullifiers ⇒ frozen_nullifiers snap_msg ν = true.
+  have h_frozen_ν : frozen_nullifiers snap_msg ν = true :=
+    required_nullifier_frozen_at_anchor s_msg.l2 snap_msg
+      ctx.exit_metadata_anchor ctx.exit_metadata_signer txh_msg
+      h_archive_block h_meta_msg ν hν_msg
+  -- recover_notes side: extract the unfrozen-nullifier fact.
+  obtain ⟨snap_forced, _s_pre_freeze, _inputs, h_archive_forced,
+          _h_legit, _h_null_match, _h_amt, h_unfrozen⟩ :=
+    Step.recover_notes_input_witness h_forced
+  have h_unfrozen_ν : frozen_nullifiers snap_forced ν = false :=
+    h_unfrozen ν hν_forced
+  -- Axiom #2: same archive_root ⇒ same frozen_nullifiers.
+  have h_arch_eq : snap_msg.archive_root = snap_forced.archive_root := by
+    rw [← h_archive_msg, h_same_archive_root, ← h_archive_forced]
+  have h_fn_eq := frozen_nullifiers_archive_root_unique snap_msg snap_forced h_arch_eq
+  -- Conclude: snap_msg's predicate equals snap_forced's, so ν is both
+  -- true and false — contradiction via L6_cross_path_disjoint.
+  have h_frozen_ν' : frozen_nullifiers snap_forced ν = true := by
+    rw [← h_fn_eq]; exact h_frozen_ν
+  exact L6_cross_path_disjoint snap_forced ν h_frozen_ν' h_unfrozen_ν
+
+------------------------------------------------------------------------------
 -- ## §9 L7 — per-user containment (TODO Step 5)
 --
 -- L7's TODO target:
@@ -4163,16 +4579,25 @@ theorem solvency_invariant :
     legitimacy + disjointness witnesses that compose into φ.
 
     Threading them through a trace induction is the subject of
-    `formal/TODO.md` Milestones A–H. Status: **Milestone A is done**
-    (the burn-tx `oxideTeeRequiredNullifiers` / `oxideTeeNotes` /
-    `oxideTeeMetadata` / `oxideTeeExitMessageHashes` private logs are
-    now exposed on `TxEffects`; `has_log_*` are `def` projections —
-    state-independent — over those fields). Milestones B–H remain:
-    burn-tx witness extraction from chained Schnorr (B), operation-
-    context recovery walking nullifiers back to source notes (C),
-    per-trace `LegitTrace` invariant (D), canonical-exit-hash binding
-    (E), frozen-archive nullifier-tree binding (F), pairwise φ-image
-    distinctness (G), composition into the injection theorem (H).
+    `formal/TODO.md` Milestones A–H. Status: **Milestones A–F done,
+    G partial, H blocked on G's spec gaps**. A: tee_* private logs
+    on `TxEffects`. B: burn-tx witness extraction from chained
+    Schnorr (`chained_cosig_burn_tx_witness` axiom). C: op-context
+    recovery (`op_context_from_cosig` axiom). D: per-trace
+    `LegitTrace` invariant (no new axioms; spend-arm legitimacy
+    gap exposed structurally). E: canonical-exit-hash binding
+    (`Step.l1withdraw` / `Step.recover_msg` premise +
+    `canonical_exit_hash_eq_getWithdrawContentHash` axiom). F:
+    frozen-archive nullifier-tree binding
+    (`required_nullifier_frozen_at_anchor` axiom). G: pairwise
+    distinctness — `required_nullifiers_in_nullifiers` +
+    `frozen_nullifiers_archive_root_unique` axioms +
+    `shared_required_nullifier_same_tx` lemma + cross-path
+    disjointness for `T_recover_msg` / `T_recover_notes`; **three
+    spec gaps surfaced** that block the headline injection
+    theorem (G1 multi-exit burns, G2 same-tx-different-archive,
+    G3 freeze-doesn't-capture-current-archive). H (composition):
+    blocked on G's gaps.
 
     The numerical form already discharges the "no missing money"
     safety claim in the form callers actually consume on L1 (the
@@ -4289,6 +4714,38 @@ in order yields a complete proof of `bridge_solvency`:
      the L5/L6/L7 conditional lemmas threaded through the trace
      induction, plus model expansion to recover the operation-context
      witnesses — out of scope for the numerical-corollary milestone.
+
+  6. **Milestone G (pairwise φ-image distinctness)** ◐ partial: two
+     new Skolem axioms (`required_nullifiers_in_nullifiers`,
+     `frozen_nullifiers_archive_root_unique`), the foundational
+     `shared_required_nullifier_same_tx` lemma, the
+     `Step.recover_notes_input_witness` helper, and the cross-path
+     `recover_msg_recover_notes_inputs_disjoint` theorem cover the
+     gap-free portion (T_recover_msg vs. T_recover_notes). **Three
+     spec gaps surfaced** that block the headline injection theorem
+     (Milestone H) until the spec is strengthened or the gaps are
+     consumed as hypotheses:
+
+       * **G1 — multi-exit burn txs**: spec admits
+         `tee_exit_message_hashes` of arbitrary length; impl
+         restricts to MAX_EXITS = 1 (FORMAL_SPEC §12.5). Multi-exit
+         burns admit shared-input pairs across distinct release
+         events. Fix: bound `tee_exit_message_hashes.length ≤ 1`.
+       * **G2 — same burn tx, different `archive_root`**: spec
+         admits two `T_l1withdraw` events from the same burn tx at
+         distinct proven `archive_root`s. Impl's L1 outbox membership
+         check (`outbox.consume(epoch, leafIdx, message)`) prevents
+         this; spec doesn't model it. Fix: outbox-membership premise
+         on `Step.l1withdraw` / `Step.recover_msg`.
+       * **G3 — `Step.freeze` doesn't bind `snap.archive_root` to
+         current archive head**: pre-freeze vs. post-freeze
+         cross-path disjointness needs the freeze snapshot to
+         capture every prior burn tx; the current `Step.freeze`
+         premise allows arbitrary `snap`. Fix: bind
+         `snap.archive_root` to the current proven-archive head.
+
+  7. **Milestone H (composition into the injection theorem)** —
+     blocked on G1 / G2 / G3 closure (or as-hypothesis composition).
 
 Implementation-side notes (informational; not load-bearing for the
 spec): see FORMAL_SPEC §12 for the current divergences (S-1, S-2, S-3,
