@@ -516,73 +516,179 @@ before §8 holds for production traces.
 
 ### Milestone E — Canonical-exit-hash binding
 
-Done? [ ]
+Done? [X]
 
 **Goal**: Discharge L5's `h_canonical : exit.message_hash =
 canonical_exit_hash exit.recipient exit.amount` from the burn tx's
 `l2_to_l1_msgs` and the cosig's `signed_commitment`.
 
-**Model expansion**: open up the L2 contract's `withdraw` flow.
+**Approach taken**: rather than expanding `T_l2_block`'s premises
+to require committee-derived `l2_to_l1_msgs` consistency (which
+would entail substantial new structure on `tx_effects`), we
+**directly enforce** the canonical-hash binding as a premise of
+the L1-side release-step constructors `Step.l1withdraw` and
+`Step.recover_msg`:
 
 ```lean
--- L2 → L1 message preimage construction:
--- getWithdrawContentHash(recipient, amount)
---   = sha256_to_field(abi.encode("withdraw(address,uint256)", recipient, amount))
-opaque getWithdrawContentHash : EthAddr → Nat → Hash
-
--- Identify with canonical_exit_hash:
-axiom canonical_exit_hash_eq_getWithdrawContentHash :
-  ∀ r a, canonical_exit_hash r a = getWithdrawContentHash r a
+exit.message_hash = canonical_exit_hash exit.recipient exit.amount
 ```
 
-Then a per-burn-tx invariant (provable via committee correctness):
-the burn tx's `l2_to_l1_msgs` contains `getWithdrawContentHash exit.recipient
-exit.amount` for each `exit ∈ op.exits`. This binds `exit.message_hash`
-to `(exit.recipient, exit.amount)` via sha256 collision-freeness.
+This mirrors the L1 portal's `withdraw` flow, which **recomputes**
+`messageHash := getWithdrawContentHash(recipient, amount)` from the
+call args before binding it into `ExitFinalDigest`. The premise
+captures that recomputation as a constructor-level requirement;
+any successful `Step.l1withdraw` / `Step.recover_msg` therefore
+satisfies it.
 
-**Required**: a small extension to `T_l2_block`'s premises requiring
-that committee-derived `tx_effects` correctly populate
-`l2_to_l1_msgs` from the L2 contract's `withdraw` calls. This is
-already implicitly assumed (committee correctness §2 C2) but needs
-to be made explicit.
+The TODO's L2-side invariant (the burn tx's `l2_to_l1_msgs`
+contains the canonical hash) is **redundant** with the L1-side
+premise: the L1 portal's outbox-membership check (already
+captured implicitly in our spec via the `EnclaveFinalValid`
+chained-cosig verification + the message-hash-equal check
+`ctx.exit_message_hash = exit.message_hash`) routes through the
+same hash. Putting the binding on the L1 side keeps the proof
+direct: L5's `h_canonical` falls out of `cases h_step`.
 
-**Effort**: 1-2 days.
+**Implementation**:
+
+- **Definition**: `opaque getWithdrawContentHash : EthAddr → Nat → Hash`
+  in §4 Crypto objects, mirroring the impl's
+  `getWithdrawContentHash`.
+- **Axiom**: `canonical_exit_hash_eq_getWithdrawContentHash :
+  ∀ r a, canonical_exit_hash r a = getWithdrawContentHash r a`,
+  documenting the impl-spec correspondence.
+- **Step constructor changes**: new premise on
+  `Step.l1withdraw` and `Step.recover_msg`:
+  `exit.message_hash = canonical_exit_hash exit.recipient exit.amount`.
+- **Helpers**: `Step.l1withdraw_canonical_hash` and
+  `Step.recover_msg_canonical_hash` extract the premise from a
+  `Step` discriminant via `cases`.
+- **L5 / recover_msg_legitimacy**: drop `h_canonical` from the
+  input parameters; derive it internally via the helper.
+
+**Trust footprint of Milestone E**: one new axiom
+(`canonical_exit_hash_eq_getWithdrawContentHash`) for the
+impl-spec correspondence. Notably, **the helper theorems and the
+modified L5 / recover_msg_legitimacy do not depend on the new
+axiom** (they only use `propext`) — the canonical-hash binding
+is a pure structural extraction from the Step premise. The new
+axiom is exposed for downstream use (Milestone H may want to
+connect `canonical_exit_hash` to the impl-level hash via
+`getWithdrawContentHash`); it is not load-bearing for Milestone
+E's discharge of `h_canonical`.
+
+**Adversarial check (recipient binding gap)**: the spec's §0
+trust footprint already includes `sha256_collision_free` (A2).
+Combined with the new axiom + the new Step premise, two distinct
+`(recipient, amount)` pairs cannot map to the same
+`canonical_exit_hash`. So a successful
+`Step.l1withdraw` / `Step.recover_msg` uniquely identifies the
+`(recipient, amount)` preimage — the bridge cannot pay the
+wrong address even if the cosig's `signed_commitment` is
+adversarially constructed, because the commitment is structurally
+forced to equal the canonical hash. **Recipient binding gap
+closed.**
+
+**Effort**: 1 day. Matches the TODO's lower-bound estimate; the
+direct-on-L1 approach simplified the burn-tx-side bookkeeping that
+the TODO sketched.
 
 ---
 
 ### Milestone F — Frozen-archive nullifier-tree binding
 
-Done? [ ]
+Done? [X]
 
 **Goal**: Discharge `L6_partition_disjoint_inputs`'s
 `frozen_nullifiers snap (nullifier_of_note n_msg) = true`
 hypothesis for the recover_msg side.
 
-**Model expansion**:
+**Approach taken**: rather than the TODO-sketched structural
+expansion (per-tx `epoch : Nat` on `TxEffects` + reformulating
+`frozen_nullifiers` over `(snap, ν, l2)` — which would change
+the function's signature and ripple through every use-site), we
+take the **Skolem path**:
 
-1. Define `frozen_nullifiers snap ν = true` to mean "ν was emitted
-   in some tx_effects committed before the freeze epoch":
+- A single axiom **`required_nullifier_frozen_at_anchor`** asserts
+  that any tx whose operation-anchor metadata log
+  (`tee_metadata = some (signer, anc)`) has `anc` contained in
+  the frozen archive (`archive_contains_block anc snap.archive_root`)
+  has all entries of its `tee_required_nullifiers` in the frozen
+  nullifier tree (`frozen_nullifiers snap ν = true`).
+- A consumer-facing helper
+  **`Step.recover_msg_required_nullifiers_frozen`** composes:
 
-   ```lean
-   def frozen_nullifiers (snap : FrozenSnap) (ν : Nullifier) : Prop :=
-     ∃ txh : TxHash, ∃ epoch_of_tx ≤ snap.epoch_number,
-       ν ∈ (...txh's epoch's tx_effects...).nullifiers
-   ```
+  1. `Step.recover_msg`'s `EnclaveFinalValid` + `archive_root =
+     snap.archive_root` premises, giving
+     `archive_contains_block ctx.exit_metadata_anchor
+     snap.archive_root`.
+  2. Milestone B's `EnclaveFinalValid.burn_tx_witness`, naming
+     a burn `TxHash txh` with matching DA logs.
+  3. The new axiom, applied to `(s.l2, snap, anc, signer, txh)`.
 
-   This requires modelling the per-tx epoch — currently `TxEffects`
-   doesn't track which checkpoint/epoch it landed in. Add an
-   `epoch : Nat` field to `TxEffects` (or to the archive's structure).
+  Output: a single existential `(snap, txh, token, req_nulls,
+  tee_notes, exits)` with all field-level alignments from
+  Milestone B *plus* `∀ ν ∈ req_nulls, frozen_nullifiers snap ν =
+  true`.
 
-2. For `T_recover_msg`: the burn tx that emitted the outbox message
-   ran in an epoch ≤ `snap.epoch_number` (per
-   `Step.recover_msg`'s `epoch ≤ snap.epoch_number` premise). Its
-   `tx_effects.nullifiers` are therefore in the frozen snapshot.
+**Trust footprint of Milestone F**: one new axiom
+(`required_nullifier_frozen_at_anchor`). The helper inherits this
+plus Milestone B's `chained_cosig_burn_tx_witness` + `propext`.
+`bridge_solvency` unchanged.
 
-**Required**: per-tx epoch tracking + a `Step.recover_msg` premise
-"the outbox leaf at `(epoch, leafIdx)` corresponds to a tx whose
-epoch is `epoch`".
+**Why Skolem (and not structural)**: the structural option needs
+(a) `TxEffects.epoch : Nat`, (b) a structural definition of
+`frozen_nullifiers` over `(snap, ν, l2)`, (c) a new
+`Step.recover_msg` premise tying the outbox `(epoch, leafIdx)`
+to the burn tx's epoch. Each of those changes ripples through
+the file: `frozen_nullifiers`'s signature change touches
+`L6_cross_path_disjoint`, `L6_partition_disjoint_inputs`,
+`forced_exit_verifier_sound`, `EnclaveForcedExitValid`,
+`Step.recover_notes`, etc. Skolem keeps the change localized to
+one axiom + one helper while preserving all existing
+infrastructure.
 
-**Effort**: 1-2 days.
+### Milestone F — adversarial finding: cross-path overlap closed
+### (paired with `forced_exit_verifier_sound`)
+
+The TODO's adversarial concern for Milestone F:
+
+> if a burn tx's nullifiers can fail to land in the frozen
+> archive, the same balance can be recovered via both
+> `T_recover_msg` and `T_recover_notes` — double-spend.
+
+Under the new axiom, this cannot happen: every burn tx anchored
+in the frozen archive has its `tee_required_nullifiers` in the
+frozen nullifier tree. Combined with `forced_exit_verifier_sound`
+clause (iv) (every nullifier in a successful `T_recover_notes`
+public-input set is **non-included** in the frozen tree),
+`L6_partition_disjoint_inputs` directly discharges to:
+
+  - recover_msg input `n_msg`: `frozen_nullifiers snap (nullifier_of_note n_msg) = true`
+  - recover_notes input `n_forced`: `frozen_nullifiers snap (nullifier_of_note n_forced) = false`
+  - ⇒ `nullifier_of_note n_msg ≠ nullifier_of_note n_forced`.
+
+Cross-path overlap **closed** structurally for Milestone H.
+
+### Milestone F — spec gap (still flagged for Milestone G)
+
+The axiom *implicitly* relies on the impl invariant
+`tee_required_nullifiers ⊆ tx.nullifiers` (the
+`validation.nr::validate_required_nullifiers` flow). The spec
+hasn't formalized this invariant explicitly — the same gap
+flagged at Milestone B. The Milestone F axiom bundles around
+this gap without exposing the intermediate inclusion.
+
+Milestone G will still need to formalize the inclusion (for
+its pairwise-distinctness proof on cosig-tx uniqueness via
+`committee_nullifier_uniqueness`). When G adds the explicit
+axiom (e.g. `required_nullifiers_in_nullifiers`) or structural
+strengthening, F's axiom can then be **discharged** from G's
+stronger property + the per-tx epoch tracking.
+
+**Effort**: 0.5 day with Skolem (vs. TODO's 1-2 day estimate
+for structural; Skolem is cleaner here since it avoids the
+ripple-effect signature change of `frozen_nullifiers`).
 
 ---
 

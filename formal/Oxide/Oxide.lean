@@ -103,7 +103,9 @@ We model the system at one level shy of full bit-level fidelity:
 | Milestone B — `EnclaveFinalValid.burn_tx_witness` (chained cosig ⇒ TxHash with matching DA logs) | done (one new Skolem axiom `chained_cosig_burn_tx_witness`; spec gap flagged for G — `tee_required_nullifiers ⊆ nullifiers`) |
 | Milestone C — `EnclaveFinalValid.operation_context` (chained cosig ⇒ ∃ op, TxHash with matching projections) | done (one new Skolem axiom `op_context_from_cosig`; ambiguity discussed in section comment — partition-shift / nullifier-collision both benign for Milestone H) |
 | Milestone D — `LegitTrace` per-trace note-legitimacy invariant + `Step.ancestry` / `Step.tx_effects_preserved` / `NoteLegitInvariant.transport` / `LegitTrace.snoc_transport` | done (**no new axioms**; the spend-arm legitimacy gap is exposed structurally by `LegitTrace.snoc`'s explicit premise, leaving block-by-block TEE discipline as a visible obligation rather than a buried axiom) |
-| Milestones E–H — injection form of §8                                 | not started (see `formal/TODO.md`) |
+| Milestone E — canonical-exit-hash binding: `getWithdrawContentHash` def, `canonical_exit_hash_eq_getWithdrawContentHash` axiom, `Step.l1withdraw` + `Step.recover_msg` carry `exit.message_hash = canonical_exit_hash exit.recipient exit.amount` premise, helpers `Step.l1withdraw_canonical_hash` / `Step.recover_msg_canonical_hash`, L5 + recover_msg_legitimacy now derive `h_canonical` internally (no longer free input) | done (one new axiom for impl-spec correspondence; `h_canonical` discharged structurally for L5 / recover_msg via the Step premise; recipient binding gap closed under sha256 collision-freeness) |
+| Milestone F — frozen-archive nullifier-tree binding: `required_nullifier_frozen_at_anchor` axiom + `Step.recover_msg_required_nullifiers_frozen` helper composing Milestone B + Milestone F + Step.recover_msg's archive premise | done (one new Skolem axiom bundling archive-containment ⇒ frozen-tree-membership; cross-path overlap adversarial check closed for Milestone H once paired with `forced_exit_verifier_sound` clause (iv); spec gap on `tee_required_nullifiers ⊆ tx.nullifiers` still flagged for Milestone G) |
+| Milestones G–H — injection form of §8                                 | not started (see `formal/TODO.md`) |
 
 ## Stop points
 
@@ -161,10 +163,39 @@ We model the system at one level shy of full bit-level fidelity:
      `T_l2_block` premise stays explicit, making the TEE-discipline
      assumption visible at every block (the "spend-arm legitimacy
      gap" adversarial concern). `LegitTrace.snoc_transport` is the
-     builder helper for non-block steps. Input-note legitimacy for
-     released notes (the recovery from `tee_required_nullifiers`
-     back through the trace's note ledger) is the remaining
-     bookkeeping for Milestones E + H.
+     builder helper for non-block steps.
+     **Milestone E ✅ further unblock** (one new axiom for
+     impl-spec correspondence): the canonical-exit-hash binding
+     `exit.message_hash = canonical_exit_hash exit.recipient
+     exit.amount` is now a premise of `Step.l1withdraw` and
+     `Step.recover_msg` (mirroring the L1 portal's
+     `getWithdrawContentHash`-recompute check). Helpers
+     `Step.l1withdraw_canonical_hash` / `Step.recover_msg_canonical_hash`
+     extract this premise. `L5_l1withdraw_legit_exit` and
+     `recover_msg_legitimacy` no longer take `h_canonical` as a
+     free input — it is discharged structurally from the Step.
+     `getWithdrawContentHash` and the
+     `canonical_exit_hash_eq_getWithdrawContentHash` axiom document
+     the impl-spec correspondence and close the recipient binding
+     gap under sha256 collision-freeness.
+     **Milestone F ✅ further unblock** (one new Skolem axiom
+     bundling archive-containment ⇒ frozen-tree-membership): the
+     `required_nullifier_frozen_at_anchor` axiom asserts that any
+     burn tx anchored in the frozen archive has its
+     `tee_required_nullifiers` in the frozen-archive nullifier
+     tree (`frozen_nullifiers snap ν = true`). The
+     `Step.recover_msg_required_nullifiers_frozen` helper composes
+     Milestone B's burn-tx witness + `Step.recover_msg`'s
+     `ctx.archive_root = snap.archive_root` premise + this axiom
+     to deliver, from any `Step.recover_msg`, a complete
+     existential package (snap + burn tx + cosig witnesses + all
+     `req_nulls` frozen). This is the load-bearing input for
+     `L6_partition_disjoint_inputs`'s recover_msg side; pairing
+     with `forced_exit_verifier_sound` clause (iv) closes the
+     cross-path-overlap adversarial concern for Milestone H. The
+     Milestone B "spec gap" on `tee_required_nullifiers ⊆
+     tx.nullifiers` is still flagged for Milestone G; F's axiom
+     bundles around it without exposing the inclusion explicitly.
   6. **L6 ✅ wired up** (TODO Step 4): `LegitExit.forced` constructor
      for the ZK-attested arm; `forced_exit_verifier_sound` axiom for
      the Noir-verifier soundness contract; `recover_notes_legitimacy`
@@ -416,6 +447,54 @@ opaque forced_exit_digest : MRoot → Nat → EthAddr → List Nullifier → Has
     through this hash plus sha256 collision-resistance (A2).
     Body opaque. -/
 opaque canonical_exit_hash : EthAddr → Nat → Hash
+
+/-- (Milestone E) The L1 portal's content-hash function for L2→L1
+    exit messages. Mirrors the implementation's `getWithdrawContentHash`
+    in `l1-contracts/src/oxide/TEEPortal.sol`, which evaluates
+    `sha256_to_field(abi.encode("withdraw(address,uint256)", recipient,
+    amount))`. The L1 portal computes this from the
+    `(recipient, amount)` call args at `T_l1withdraw` /
+    `T_recover_msg` time, then verifies outbox membership of the
+    result and binds it into `ExitFinalDigest` for the cosig check.
+    Body opaque (mirrors the impl: a fixed deterministic byte
+    encoding plus sha256). -/
+opaque getWithdrawContentHash : EthAddr → Nat → Hash
+
+/-- (Milestone E) The spec-level `canonical_exit_hash` is the same
+    function as the impl-level `getWithdrawContentHash`. Both
+    evaluate `sha256_to_field(abi.encode("withdraw(address,uint256)",
+    recipient, amount))` byte-for-byte:
+
+      * `canonical_exit_hash` is the spec-side name used by §6
+        `EnclaveExitValid`'s `canonicalExitTsd` and `LegitExit.exit`'s
+        `h_canonical` premise.
+      * `getWithdrawContentHash` is the impl-side name in
+        `TEEPortal.sol::withdraw` and the L2 contract's `withdraw`
+        flow.
+
+    The axiom asserts they coincide. Combined with the
+    `Step.l1withdraw` / `Step.recover_msg` premise that
+    `exit.message_hash = canonical_exit_hash exit.recipient
+    exit.amount` (the L1 portal's content-hash check), this
+    discharges `LegitExit.exit`'s `h_canonical` constructor premise
+    structurally — Milestone E's deliverable.
+
+    *Discharging the axiom (future work):* exposing the impl bodies
+    of both functions and proving their byte-level equality. The
+    `abi.encode` is the same on both sides, and `sha256_to_field`
+    is the same. Definitional once the bodies are unfolded.
+
+    *Adversarial check (recipient binding gap):* the §0 trust
+    footprint already includes `sha256_collision_free` (A2). With
+    this axiom, two distinct `(recipient, amount)` pairs cannot
+    map to the same `canonical_exit_hash` (modulo sha256 collision
+    resistance). So a cosig over `exit.message_hash = h` uniquely
+    identifies the `(recipient, amount)` preimage that the L1
+    portal will pay out — closing the recipient binding gap that
+    TODO.md flagged as the Milestone E adversarial check. -/
+axiom canonical_exit_hash_eq_getWithdrawContentHash :
+  ∀ (r : EthAddr) (a : Nat),
+    canonical_exit_hash r a = getWithdrawContentHash r a
 
 /-- A spendable note. The `signature` field is part of the struct
     (delivered with the note) but NOT an input to `compute_note_hash`
@@ -1524,7 +1603,11 @@ inductive Step : GlobalState → Transition → GlobalState → Prop where
 
   /-- L1 withdraw. Pre: not frozen, `EnclaveFinalValid s ctx`,
       `ctx.exit_message_hash = exit.message_hash`, neither replay-set
-      slot is set, and the bridge has at least `exit.amount` locked. -/
+      slot is set, the bridge has at least `exit.amount` locked, and
+      (Milestone E) the exit's hash is the canonical
+      `getWithdrawContentHash`-equivalent of `(recipient, amount)`
+      — the L1 portal's `withdraw` function recomputes this from
+      the call args, so any successful step satisfies it. -/
   | l1withdraw (s : GlobalState) (ctx : FinalCtx) (exit : ExitMsg)
                (epoch leafIdx : Nat) :
       s.portal.freeze = none →
@@ -1536,12 +1619,22 @@ inductive Step : GlobalState → Transition → GlobalState → Prop where
                            exit.message_hash) = false →
       s.portal.consumed_outbox (epoch, leafIdx) = false →
       exit.amount ≤ s.portal.locked →
+      -- Milestone E: the exit's message hash is the canonical hash of
+      -- its `(recipient, amount)` preimage. Mirrors the L1 portal's
+      -- `withdraw` flow which recomputes `messageHash :=
+      -- getWithdrawContentHash(recipient, amount)` from the call
+      -- args before binding it into `ExitFinalDigest`.
+      exit.message_hash = canonical_exit_hash exit.recipient exit.amount →
       Step s (Transition.T_l1withdraw ctx exit epoch leafIdx)
              (applyL1Withdraw s ctx exit epoch leafIdx)
 
   /-- Post-freeze message recovery. Pre: frozen at `snap`, `epoch` is
       ≤ snap's frozen epoch, valid TEE cosig at the frozen archive
-      root, outbox leaf not yet consumed, locked sufficient. The
+      root, outbox leaf not yet consumed, locked sufficient,
+      and (Milestone E) `exit.message_hash` is the canonical hash of
+      its `(recipient, amount)` preimage — same shape as the
+      `T_l1withdraw` content-hash check, applied at
+      `withdrawPendingMessage` (the post-freeze recovery flow). The
       `EnclaveFinalValid` here is anchored at `ctx.archive_root`,
       which we additionally pin to the frozen snapshot. -/
   | recover_msg (s : GlobalState) (ctx : FinalCtx) (exit : ExitMsg)
@@ -1553,6 +1646,8 @@ inductive Step : GlobalState → Transition → GlobalState → Prop where
       ctx.exit_message_hash = exit.message_hash →
       s.portal.consumed_outbox (epoch, leafIdx) = false →
       exit.amount ≤ s.portal.locked →
+      -- Milestone E: same canonical-hash binding as `T_l1withdraw`.
+      exit.message_hash = canonical_exit_hash exit.recipient exit.amount →
       Step s (Transition.T_recover_msg ctx exit epoch leafIdx)
              (applyRecoverMsg s exit epoch leafIdx)
 
@@ -2521,15 +2616,48 @@ theorem L5_assemble_legit_exit
     h_deposits_l1 h_deposits_nulled h_conservation
     h_enclave_valid h_canonical
 
+/-- (Milestone E) Extract the canonical-hash binding from a successful
+    `T_l1withdraw` step. This discharges `LegitExit.exit`'s
+    `h_canonical` premise structurally: the binding is enforced by
+    the L1 portal's `withdraw` flow, captured as a constructor
+    premise on `Step.l1withdraw`.
+
+    Pattern positions in the case (11 names — first `s` is auto-
+    pinned by unification with the goal's `Step s …`):
+      ctx', exit', epoch', leafIdx' (4 explicit args, all unified
+      with the goal), then the 7 premises in order: h_freeze,
+      h_valid, h_eq, h_replay, h_outbox, h_amount, **h_canonical**. -/
+theorem Step.l1withdraw_canonical_hash {s s' : GlobalState}
+    {ctx : FinalCtx} {exit : ExitMsg} {epoch leafIdx : Nat}
+    (h : Step s (Transition.T_l1withdraw ctx exit epoch leafIdx) s') :
+    exit.message_hash = canonical_exit_hash exit.recipient exit.amount := by
+  cases h with
+  | l1withdraw _ _ _ _ _ _ _ _ _ _ h_canonical => exact h_canonical
+
+/-- (Milestone E) Same canonical-hash extraction for `T_recover_msg`.
+    The `withdrawPendingMessage` (post-freeze recovery) flow performs
+    the identical content-hash recomputation as `withdraw`, so the
+    binding holds for `Step.recover_msg` too.
+
+    Pattern positions (13 names): ctx', exit', epoch', leafIdx',
+    snap' (5 explicit), then 8 premises: h_freeze, h_epoch,
+    h_archive, h_valid, h_eq, h_outbox, h_amount, **h_canonical**. -/
+theorem Step.recover_msg_canonical_hash {s s' : GlobalState}
+    {ctx : FinalCtx} {exit : ExitMsg} {epoch leafIdx : Nat}
+    (h : Step s (Transition.T_recover_msg ctx exit epoch leafIdx) s') :
+    exit.message_hash = canonical_exit_hash exit.recipient exit.amount := by
+  cases h with
+  | recover_msg _ _ _ _ _ _ _ _ _ _ _ _ h_canonical => exact h_canonical
+
 /-- L5 (cosig ⇒ `LegitExit`) — main conditional theorem.
 
     A successful `T_l1withdraw` step at state `s_pre` with cosig context
     `ctx`, plus the trace-IH-provided witnesses for the operation
     context (`op`), the operation state (`s_op ⊑ s`), the input/co-output
     legitimacy at `s_op`, the L2-state emissions at `s_op`, conservation,
-    the operation-level `EnclaveExitValid`, and the canonical-hash
-    binding, produces a `LegitExit s_op exit` chain whose amount and
-    recipient match the release event extracted from this step.
+    and the operation-level `EnclaveExitValid`, produces a
+    `LegitExit s_op exit` chain whose amount and recipient match the
+    release event extracted from this step.
 
     The match is definitional: `releaseOf (T_l1withdraw ctx exit epoch
     leafIdx) = some {recipient := exit.recipient, amount := exit.amount,
@@ -2540,15 +2668,17 @@ theorem L5_assemble_legit_exit
     message preimage), not `ctx.signer_addr` (the TEE's L1 address that
     co-signs `ExitFinalDigest`).)
 
-    The `Step` premise is mostly bookkeeping at this layer — its real
-    work (binding archive_root, signer registry, replay-set guards) is
-    done at the §8 trace induction (Step 6). Inside L5 we only use it
-    to confirm the step matches the release-event projection. -/
+    The `Step` premise carries the **canonical-hash binding**
+    structurally (Milestone E): the L1 portal enforces
+    `exit.message_hash = canonical_exit_hash exit.recipient
+    exit.amount` via its `withdraw` flow, recovered here via
+    `Step.l1withdraw_canonical_hash`. Hence `h_canonical` is no
+    longer a free input — it is *discharged* by the Step premise. -/
 theorem L5_l1withdraw_legit_exit
     (s_pre s : GlobalState) (ctx : FinalCtx) (exit : ExitMsg)
     (epoch leafIdx : Nat) (op : OperationContext) (s_op : GlobalState)
     (σ : GrumpkinSig)
-    (_h_step : Step s_pre (Transition.T_l1withdraw ctx exit epoch leafIdx) s)
+    (h_step : Step s_pre (Transition.T_l1withdraw ctx exit epoch leafIdx) s)
     (h_anc : s_op ⊑ s)
     (h_in_exits : exit ∈ op.exits)
     (h_inputs_nonempty : op.spend.input_notes ≠ [])
@@ -2566,9 +2696,7 @@ theorem L5_l1withdraw_legit_exit
         op.spend.input_notes.foldl (fun acc n => acc + n.amount) 0 +
           op.deposits.foldl (fun acc d => acc + d.amount) 0 =
           exit.amount + op.created.foldl (fun acc c => acc + c.amount) 0)
-    (h_enclave_valid : EnclaveExitValid s_op op exit σ)
-    (h_canonical : exit.message_hash =
-                     canonical_exit_hash exit.recipient exit.amount) :
+    (h_enclave_valid : EnclaveExitValid s_op op exit σ) :
     s_op ⊑ s ∧
       LegitExit s_op exit ∧
       (releaseOf (Transition.T_l1withdraw ctx exit epoch leafIdx)
@@ -2579,6 +2707,8 @@ theorem L5_l1withdraw_legit_exit
                    (exit_final_digest ctx.archive_root
                       (withdrawal_digest ctx.tx_hash exit.message_hash)
                       exit.message_hash) }) := by
+  -- Milestone E: discharge `h_canonical` from the Step premise.
+  have h_canonical := Step.l1withdraw_canonical_hash h_step
   refine ⟨h_anc, ?_, ?_⟩
   · exact L5_assemble_legit_exit s_op op exit σ h_in_exits h_inputs_nonempty
             h_inputs_legit h_created_legit h_inputs_nulled
@@ -2602,14 +2732,18 @@ theorem L5_l1withdraw_legit_exit
     **Conditional** on the trace-IH-supplied witnesses (operation
     context, input/co-output legitimacy at `s_pre_freeze`, L2-state
     emissions at `s_pre_freeze`, conservation, `EnclaveExitValid` at
-    `s_pre_freeze`, canonical-hash binding) — same shape as
-    `L5_l1withdraw_legit_exit`. Step 6's trace induction supplies these
-    by IH. -/
+    `s_pre_freeze`) — same shape as `L5_l1withdraw_legit_exit`.
+    Step 6's trace induction supplies these by IH.
+
+    The canonical-hash binding `exit.message_hash = canonical_exit_hash
+    exit.recipient exit.amount` is **discharged** by the Step premise
+    (Milestone E) via `Step.recover_msg_canonical_hash`, so it is no
+    longer a free input here. -/
 theorem recover_msg_legitimacy
     (s_pre s : GlobalState) (ctx : FinalCtx) (exit : ExitMsg)
     (epoch leafIdx : Nat) (op : OperationContext) (s_pre_freeze : GlobalState)
     (σ : GrumpkinSig)
-    (_h_step : Step s_pre (Transition.T_recover_msg ctx exit epoch leafIdx) s)
+    (h_step : Step s_pre (Transition.T_recover_msg ctx exit epoch leafIdx) s)
     (h_anc : s_pre_freeze ⊑ s)
     (h_in_exits : exit ∈ op.exits)
     (h_inputs_nonempty : op.spend.input_notes ≠ [])
@@ -2628,9 +2762,7 @@ theorem recover_msg_legitimacy
         op.spend.input_notes.foldl (fun acc n => acc + n.amount) 0 +
           op.deposits.foldl (fun acc d => acc + d.amount) 0 =
           exit.amount + op.created.foldl (fun acc c => acc + c.amount) 0)
-    (h_enclave_valid : EnclaveExitValid s_pre_freeze op exit σ)
-    (h_canonical : exit.message_hash =
-                     canonical_exit_hash exit.recipient exit.amount) :
+    (h_enclave_valid : EnclaveExitValid s_pre_freeze op exit σ) :
     s_pre_freeze ⊑ s ∧
       LegitExit s_pre_freeze exit ∧
       releaseOf (Transition.T_recover_msg ctx exit epoch leafIdx) =
@@ -2638,6 +2770,8 @@ theorem recover_msg_legitimacy
                recipient := exit.recipient,
                amount := exit.amount,
                identifier := ReleaseIdentifier.byOutbox epoch leafIdx } := by
+  -- Milestone E: discharge `h_canonical` from the Step premise.
+  have h_canonical := Step.recover_msg_canonical_hash h_step
   refine ⟨h_anc, ?_, ?_⟩
   · exact L5_assemble_legit_exit s_pre_freeze op exit σ h_in_exits h_inputs_nonempty
             h_inputs_legit h_created_legit h_inputs_nulled
@@ -3294,9 +3428,9 @@ theorem Step.ancestry {s s' : GlobalState} {t : Transition}
   cases h with
   | deposit m _ _ => exact applyDeposit_ancestor s m
   | l2_block _ _ h_anc => exact h_anc
-  | l1withdraw ctx exit epoch leafIdx _ _ _ _ _ _ =>
+  | l1withdraw ctx exit epoch leafIdx _ _ _ _ _ _ _ =>
       exact applyL1Withdraw_ancestor s ctx exit epoch leafIdx
-  | recover_msg _ exit epoch leafIdx _ _ _ _ _ _ _ _ =>
+  | recover_msg _ exit epoch leafIdx _ _ _ _ _ _ _ _ _ =>
       exact applyRecoverMsg_ancestor s exit epoch leafIdx
   | recover_notes fctx _ _ _ _ _ _ _ _ _ =>
       exact applyRecoverNotes_ancestor s fctx
@@ -3318,8 +3452,8 @@ theorem Step.tx_effects_preserved
   | deposit _ _ _ => rfl
   | l2_block kpi l2_after _ =>
       exact absurd rfl (h_not_l2_block kpi l2_after)
-  | l1withdraw _ _ _ _ _ _ _ _ _ _ => rfl
-  | recover_msg _ _ _ _ _ _ _ _ _ _ _ _ => rfl
+  | l1withdraw _ _ _ _ _ _ _ _ _ _ _ => rfl
+  | recover_msg _ _ _ _ _ _ _ _ _ _ _ _ _ => rfl
   | recover_notes _ _ _ _ _ _ _ _ _ _ => rfl
   | freeze _ _ => rfl
   | register_pk _ _ _ _ => rfl
@@ -3422,6 +3556,207 @@ theorem LegitTrace.snoc_transport
       (Step.ancestry h_step)
       (Step.tx_effects_preserved h_step h_not_l2_block)
       (LegitTrace.lastState_invariant τ h))
+
+------------------------------------------------------------------------------
+-- ## Milestone F — Frozen-archive nullifier-tree binding
+--
+-- Goal: discharge `L6_partition_disjoint_inputs`'s
+-- `frozen_nullifiers snap (nullifier_of_note n_msg) = true` hypothesis
+-- for the recover_msg side. This is the "input was L2-spent before
+-- freeze" claim that's needed for the cross-path disjointness with
+-- `T_recover_notes` (where the verifier's clause (iv) gives
+-- `frozen_nullifiers snap ν = false` for forced-exit inputs).
+--
+-- ## Approach
+--
+-- The TODO's structural sketch was: add per-tx `epoch : Nat` to
+-- `TxEffects`, define `frozen_nullifiers` semantically over
+-- `(snap, ν, l2)`, and add a `Step.recover_msg` premise tying the
+-- outbox `(epoch, leafIdx)` to the burn tx's epoch. That refactor
+-- would change `frozen_nullifiers`'s arity (currently
+-- `FrozenSnap → Nullifier → Bool`) and ripple through every
+-- use-site (`L6_cross_path_disjoint`,
+-- `L6_partition_disjoint_inputs`, `forced_exit_verifier_sound`,
+-- `EnclaveForcedExitValid`, `Step.recover_notes`).
+--
+-- We take the **Skolem path** — keep `frozen_nullifiers`'s signature
+-- unchanged, and add a single axiom
+-- `required_nullifier_frozen_at_anchor` that bundles the
+-- archive-containment ⇒ frozen-tree-membership chain. The axiom's
+-- premises (`archive_contains_block anc snap.archive_root` plus
+-- the burn tx's `tee_metadata = some (signer, anc)`) are exactly
+-- what `EnclaveFinalValid` + `Step.recover_msg`'s `archive_root =
+-- snap.archive_root` premise + Milestone B's burn-tx witness
+-- supply. The helper `Step.recover_msg_required_nullifiers_frozen`
+-- composes them and exposes the result as a single existential
+-- ready for Milestone H.
+--
+-- ## Justification of the Skolem axiom
+--
+--   - **Archive containment** (`archive_contains_block anc
+--     snap.archive_root`): the operation anchor is a leaf in the
+--     archive tree at the freeze archive root.
+--   - **Burn tx ⇒ archive position**: the burn tx that emitted
+--     the cosig's preimage was committed at some block in the
+--     archive (otherwise the L1 outbox membership check that
+--     `Step.recover_msg` implicitly relies on would fail). Since
+--     the L1 sees `archive_root = snap.archive_root`, the burn tx's
+--     containing block is in the frozen archive.
+--   - **Required-nullifier inclusion** (impl invariant flagged in
+--     Milestone B's "spec gap"): the impl's
+--     `validation.nr::validate_required_nullifiers` enforces
+--     `tee_required_nullifiers ⊆ tx.nullifiers`. So the burn tx's
+--     `nullifiers` field contains every entry in
+--     `tee_required_nullifiers`.
+--   - **Frozen-archive nullifier-tree closure** (committee + A4):
+--     the frozen archive's nullifier tree (the predicate
+--     `frozen_nullifiers snap`) captures every nullifier emitted
+--     by a tx whose containing block is in the frozen archive.
+--
+-- The Skolem axiom bundles all four into a single statement. A
+-- structural discharge would expand `TxEffects` with epoch tracking
+-- (per the TODO's option 1) and unfold `frozen_nullifiers`'s body;
+-- out of scope here per the Skolem-vs-structural decision matching
+-- Milestones B/C.
+--
+-- ## Adversarial check (TODO.md): cross-path overlap
+--
+-- > if a burn tx's nullifiers can fail to land in the frozen
+-- > archive, the same balance can be recovered via both
+-- > `T_recover_msg` and `T_recover_notes` — double-spend.
+--
+-- Under the axiom, this cannot happen: every burn tx anchored in
+-- the frozen archive has its `tee_required_nullifiers` in the
+-- frozen-archive nullifier tree. Combined with
+-- `forced_exit_verifier_sound`'s clause (iv) (the recover_notes
+-- side's nullifiers are NOT in the frozen tree),
+-- `L6_partition_disjoint_inputs` discharges to the structural
+-- disjointness Milestone H needs.
+--
+-- **Spec gap (still flagged for Milestone G)**: the axiom
+-- *implicitly* relies on `tee_required_nullifiers ⊆ tx.nullifiers`,
+-- which is the Milestone B "spec gap" (the impl's
+-- `validate_required_nullifiers` invariant the spec hasn't
+-- formalized). Milestone G will need to either lift this to the
+-- spec layer or rely on a parallel Skolem. The Milestone F axiom
+-- captures the *consequence* (nullifiers frozen) without exposing
+-- the intermediate inclusion explicitly — pragmatic for F's
+-- discharge but flagged so G doesn't double-Skolemize.
+------------------------------------------------------------------------------
+
+/-- **Milestone F axiom — required nullifiers of a burn tx anchored
+    in the frozen archive are themselves in the frozen-archive
+    nullifier tree.**
+
+    *Premises:*
+
+      1. `archive_contains_block anc snap.archive_root` — the
+         operation anchor `anc` is in the archive at the freeze
+         archive root.
+      2. `(l2.tx_effects txh).tee_metadata = some (signer.1,
+          signer.2, anc)` — the tx with hash `txh` published a
+         metadata log binding it to operation anchor `anc` and
+         signer `(signer.1, signer.2)`.
+
+    *Conclusion:* every nullifier in
+    `(l2.tx_effects txh).tee_required_nullifiers` satisfies
+    `frozen_nullifiers snap ν = true` — i.e., it is in the frozen
+    archive's nullifier tree.
+
+    *Justification* (Skolem of four impl-level facts; see section
+    comment above for the full chain):
+
+      - Archive containment + L1 outbox membership ⇒ burn tx's
+        containing block is in the frozen archive.
+      - Impl invariant (`validate_required_nullifiers`) ⇒
+        `tee_required_nullifiers ⊆ tx.nullifiers`.
+      - Frozen-archive nullifier-tree closure (committee + A4) ⇒
+        every nullifier emitted by a pre-freeze tx is in the
+        frozen tree.
+
+    *Discharging* (future work): expanding `TxEffects` with per-tx
+    `epoch : Nat` plus a structural definition of
+    `frozen_nullifiers` over `(snap, ν, l2)` would derive this from
+    `committee_*` rules + (A4). Out of scope per Milestones B/C/F's
+    Skolem-vs-structural decision. -/
+axiom required_nullifier_frozen_at_anchor :
+  ∀ (l2 : L2Trusted) (snap : FrozenSnap) (anc : BlockHash)
+    (signer : Field × Field) (txh : TxHash),
+    archive_contains_block anc snap.archive_root →
+    (l2.tx_effects txh).tee_metadata = some (signer.1, signer.2, anc) →
+    ∀ ν ∈ (l2.tx_effects txh).tee_required_nullifiers,
+      frozen_nullifiers snap ν = true
+
+/-- **Milestone F theorem — `Step.recover_msg` ⇒ burn tx's required
+    nullifiers are frozen.**
+
+    Composes Milestone B's `EnclaveFinalValid.burn_tx_witness` (burn
+    tx witness from the chained cosig), `Step.recover_msg`'s
+    `ctx.archive_root = snap.archive_root` premise (the cosig is
+    anchored at the freeze archive root), and Milestone F's
+    Skolem axiom (`required_nullifier_frozen_at_anchor`) to deliver
+    a single existential naming:
+
+      * the freeze snapshot `snap` (with `s.portal.freeze = some snap`),
+      * the burn `TxHash txh`,
+      * the chained Schnorr's existential witnesses
+        `(token, req_nulls, tee_notes, exits)`,
+
+    plus aligned `tx_effects` projections (matching Milestone B) and
+    the headline conclusion: every nullifier in `req_nulls` (= the
+    burn tx's `tee_required_nullifiers`) satisfies
+    `frozen_nullifiers snap ν = true`.
+
+    Used by Milestone H (φ injection): for each `T_recover_msg`
+    release event in the trace, this delivers a list of frozen-tree
+    nullifiers that pair with the corresponding `T_recover_notes`
+    release event's NOT-frozen nullifiers (from
+    `forced_exit_verifier_sound` clause (iv)) — feeding
+    `L6_partition_disjoint_inputs` to derive cross-path
+    disjointness of the two release paths' input sets. -/
+theorem Step.recover_msg_required_nullifiers_frozen
+    {s s' : GlobalState} {ctx : FinalCtx} {exit : ExitMsg}
+    {epoch leafIdx : Nat}
+    (h_step : Step s (Transition.T_recover_msg ctx exit epoch leafIdx) s') :
+    ∃ (snap : FrozenSnap) (txh : TxHash) (token : Field)
+      (req_nulls : List Nullifier) (tee_notes : List Field)
+      (exits : List Hash),
+      s.portal.freeze = some snap ∧
+      ctx.archive_root = snap.archive_root ∧
+      tee_sign_exit_ok ctx.exit_metadata_anchor token ctx.exit_message_hash
+                       req_nulls tee_notes exits ctx.exit_metadata_signer
+                       ctx.exit_sig ∧
+      (s.l2.tx_effects txh).tee_metadata =
+        some (ctx.exit_metadata_signer.1, ctx.exit_metadata_signer.2,
+              ctx.exit_metadata_anchor) ∧
+      (s.l2.tx_effects txh).tee_required_nullifiers = req_nulls ∧
+      (s.l2.tx_effects txh).tee_notes = tee_notes ∧
+      (s.l2.tx_effects txh).tee_exit_message_hashes = exits ∧
+      ∀ ν ∈ req_nulls, frozen_nullifiers snap ν = true := by
+  cases h_step with
+  | recover_msg _ _ _ _ snap h_freeze _h_epoch h_archive h_valid _ _ _ _ =>
+    -- Milestone B: extract the burn tx witness from `EnclaveFinalValid`.
+    obtain ⟨txh, token, req_nulls, tee_notes, exits, h_schnorr,
+            h_meta, h_req, h_notes, h_exits⟩ :=
+      EnclaveFinalValid.burn_tx_witness s ctx h_valid
+    -- Pull `archive_contains_block ctx.exit_metadata_anchor ctx.archive_root`
+    -- out of `EnclaveFinalValid` and rewrite via `h_archive`.
+    obtain ⟨_, h_archive_block, _, _, _, _⟩ := h_valid
+    rw [h_archive] at h_archive_block
+    -- Bundle into the existential; the final ∀ ν conjunct uses the
+    -- Milestone F axiom on each `ν ∈ req_nulls`.
+    refine ⟨snap, txh, token, req_nulls, tee_notes, exits,
+            h_freeze, h_archive, h_schnorr, h_meta, h_req, h_notes,
+            h_exits, ?_⟩
+    intro ν h_in
+    -- `h_in : ν ∈ req_nulls`; rewrite via `h_req` to put it back
+    -- in the burn tx's `tee_required_nullifiers` form, then apply
+    -- the axiom.
+    apply required_nullifier_frozen_at_anchor s.l2 snap
+      ctx.exit_metadata_anchor ctx.exit_metadata_signer txh
+      h_archive_block h_meta
+    rw [h_req]
+    exact h_in
 
 ------------------------------------------------------------------------------
 -- ## §9 L7 — per-user containment (TODO Step 5)
@@ -3747,7 +4082,7 @@ theorem solvency_invariant :
             = depositedSum τ' + 0 + τ'.initial.portal.locked
       omega
     | l1withdraw ctx exit epoch leafIdx _h_freeze _h_valid _h_eq
-                 _h_replay _h_outbox h_amount =>
+                 _h_replay _h_outbox h_amount _h_canonical =>
       -- t := T_l1withdraw ctx exit epoch leafIdx
       --   ⇒ releaseAmountOf t = exit.amount, depositAmountOf t = 0
       -- s_next := applyL1Withdraw τ'.lastState ctx exit epoch leafIdx
@@ -3758,7 +4093,8 @@ theorem solvency_invariant :
             = depositedSum τ' + 0 + τ'.initial.portal.locked
       omega
     | recover_msg ctx exit epoch leafIdx snap _h_freeze _h_epoch
-                  _h_archive _h_valid _h_eq _h_outbox h_amount =>
+                  _h_archive _h_valid _h_eq _h_outbox h_amount
+                  _h_canonical =>
       -- t := T_recover_msg ctx exit epoch leafIdx
       -- s_next := applyRecoverMsg τ'.lastState exit epoch leafIdx
       -- h_amount : exit.amount ≤ τ'.lastState.portal.locked
