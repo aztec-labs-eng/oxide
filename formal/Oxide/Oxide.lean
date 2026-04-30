@@ -1,12 +1,27 @@
 /-!
 # Oxide Bridge Soundness — Lean 4 Formalization (v0.1)
 
-This file is a Lean encoding of `../FORMAL_SPEC.md` (v0.1). The headline
-theorem is **bridge solvency** (§8): for every reachable trace τ, every
-release step (`T_l1withdraw`, `T_recover_msg`, `T_recover_notes`) can be
-matched, by an injection φ from releases to disjoint legitimate exit
-chains, such that the released amount equals the chain's deposit amount
-and the recipient matches.
+This file is a Lean encoding of `../FORMAL_SPEC.md` (v0.1). FORMAL_SPEC
+§8 specifies bridge solvency in **two strengths**:
+
+1. **Numerical form (proved, headline).** For every reachable trace τ
+   from initial state, `actualReleased τ ≤ depositedSum τ` — no money
+   is created from nothing. This is `bridge_solvency` below; trust
+   footprint is `propext` + `Quot.sound` only.
+2. **Injection form (design goal, work-in-progress).** For every
+   release step (`T_l1withdraw`, `T_recover_msg`, `T_recover_notes`)
+   there exists an injection φ from releases to disjoint legitimate
+   `LegitExit` chains, with matching amount and recipient — no money
+   is *diverted*. This is the headline statement of §8; it implies the
+   numerical form but is strictly stronger. The conditional lemmas
+   `L5_l1withdraw_legit_exit` / `recover_msg_legitimacy` /
+   `recover_notes_legitimacy` / `L6_partition_disjoint_inputs` are
+   staged to compose into it; `formal/TODO.md` Milestones A–H carry
+   out the composition.
+
+The §8 liveness corollary (every depositor with unspent legitimate
+notes retains an executable recovery path) is **not** proved here and
+is explicitly out of scope for this file (see FORMAL_SPEC §8 / §10).
 
 We model the system at one level shy of full bit-level fidelity:
 
@@ -84,6 +99,8 @@ We model the system at one level shy of full bit-level fidelity:
 | Step 6 — `actualReleased_snoc` / `depositedSum_snoc` (snoc bookkeeping) | proved (TODO Step 6) |
 | Step 6 — `solvency_invariant` (per-step locked-conservation)          | proved (TODO Step 6) |
 | §8 bridge solvency (numerical-corollary form)                         | proved (TODO Step 6, only `propext` / `Quot.sound`) |
+| Milestone A — `TxEffects` exposes `tee_*` private logs                | done (`has_log_*` are now `def` projections, no longer opaque) |
+| Milestones B–H — injection form of §8                                 | not started (see `formal/TODO.md`) |
 
 ## Stop points
 
@@ -108,10 +125,15 @@ We model the system at one level shy of full bit-level fidelity:
   5. **L5 ✅ wired up** (TODO Step 3): the conditional theorem
      `L5_l1withdraw_legit_exit` is provable from the trace-IH-provided
      witnesses; standalone "`Step` ⇒ `∃ LegitExit`" is not provable
-     without recovering the operation's input notes from L2 state
-     (requires modelling the burn tx's `oxideTeeRequiredNullifiers` /
-     `oxideTeeNotes` / `oxideTeeMetadata` / `oxideTeeExitMessageHashes`
-     private logs — left to Step 6 trace induction).
+     without recovering the operation's input notes from L2 state.
+     **Milestone A ✅ partial unblock**: the burn tx's
+     `oxideTeeRequiredNullifiers` / `oxideTeeNotes` / `oxideTeeMetadata`
+     / `oxideTeeExitMessageHashes` private logs are now exposed as
+     `TxEffects` fields (`tee_required_nullifiers`, `tee_notes`,
+     `tee_metadata`, `tee_exit_message_hashes`); `has_log_*` are
+     state-independent `def`s over those fields. Operation-context
+     reconstruction (Milestones B + C of `formal/TODO.md`) walks these
+     logs back to recover the input notes — still TODO.
   6. **L6 ✅ wired up** (TODO Step 4): `LegitExit.forced` constructor
      for the ZK-attested arm; `forced_exit_verifier_sound` axiom for
      the Noir-verifier soundness contract; `recover_notes_legitimacy`
@@ -162,9 +184,14 @@ We model the system at one level shy of full bit-level fidelity:
 **Implementation-side** (from FORMAL_SPEC §12; informational here, not
 load-bearing for the spec): S-1 (signer-registry read at PXE head
 instead of operation anchor), S-2 (forced-exit non-inclusion bound to
-operation anchor instead of frozen archive), P-1 (`add_approved_signer_unchecked`).
-The spec is the source of truth; the implementation diverges and must
-catch up.
+operation anchor instead of frozen archive), S-3 (`FORCED_EXIT_VERIFIER`
+is a mock; the in-spec Noir circuit doesn't exist in-tree — captured by
+the `forced_exit_verifier_sound` axiom), P-1
+(`add_approved_signer_unchecked`). The spec is the source of truth; the
+implementation diverges and must catch up. The §8 numerical-form proof
+is unconditional; the §8 injection form (when proved) and the §8
+liveness corollary will both be **conditional** on these closures (per
+FORMAL_SPEC §8 / §0).
 -/
 
 namespace Oxide
@@ -439,7 +466,21 @@ structure CapsState where
   rate_limit : Nat
 deriving Inhabited
 
-/-- Tx effects derived deterministically from `kpi` by the committee. -/
+/-- Tx effects derived deterministically from `kpi` by the committee.
+    Includes the four `oxideTee*` DA logs (Milestone A): they are
+    *projections* of the tx's `private_logs` payload, fixed at the time
+    `kpi → tx_effects` runs. The committee guarantees `private_logs`
+    integrity (per §2 (C1)–(C5)), so these fields inherit that integrity.
+
+    Per FORMAL_SPEC.md §11, the DA logs are emitted as **four separate
+    private logs** by `AssertedTokenContract.publish_da` (`main.nr:189-221`)
+    and extracted by `find_tagged_da_component`'s "exactly one of each
+    tag" rule. We model the *post-extraction* shape: a successfully-
+    extracted log is exactly one value of the typed shape below; if the
+    creating tx published zero or two-or-more of any tag, the
+    corresponding field is empty / `none` (the validator-side
+    `find_tagged_da_component` rejects the tx, so downstream predicates
+    fail safely). -/
 structure TxEffects where
   block_hash : BlockHash
   /-- nullifiers emitted in this tx (uniqueness enforced by the committee). -/
@@ -448,6 +489,27 @@ structure TxEffects where
   notes : List Field
   /-- L2→L1 exit message hashes emitted in this tx. -/
   l2_to_l1_msgs : List Hash
+  /-- `oxideTeeRequiredNullifiers` DA log payload (`MAX_EFFECTS = 10`,
+      zero-padded in the impl; we model the un-padded list). Mirrors
+      `da.nr::TEE_REQUIRED_NULLIFIERS_DA_TAG` /
+      `da_extractors.ts::extractRequiredNullifiers`. Empty list when no
+      such log was extracted (DoS-safe — `validate_required_nullifiers`
+      then trivially succeeds with an empty premise). -/
+  tee_required_nullifiers : List Nullifier
+  /-- `oxideTeeNotes` DA log payload — siloed note hashes the tx binds
+      itself to (`MAX_EFFECTS = 10`, zero-padded). Mirrors
+      `da.nr::TEE_NOTES_DA_TAG` / `da_extractors.ts::extractTeeNotes`. -/
+  tee_notes : List Field
+  /-- `oxideTeeMetadata` DA log payload — `(signer pkX, signer pkY,
+      metadata_anchor_block_hash)`. Mirrors `da.nr::TEEMetadata` /
+      `da_extractors.ts::extractMetadata`. `none` when extraction
+      failed (zero or multiple metadata logs in the tx). -/
+  tee_metadata : Option (Field × Field × BlockHash)
+  /-- `oxideTeeExitMessageHashes` DA log payload (`MAX_EXITS = 1` today
+      per §12.F-1; we model the un-padded list to be future-proof).
+      Mirrors `da.nr::TEE_EXIT_MESSAGE_HASHES_DA_TAG` /
+      `da_extractors.ts::extractExitMessageHashes`. -/
+  tee_exit_message_hashes : List Hash
 deriving Inhabited
 
 /-- The on-L1 portal contract storage. Mirrors `TEEPortal.sol`. -/
@@ -593,16 +655,49 @@ structure ClaimInputs where
 deriving Inhabited
 
 /-- Atomic predicates that compose `EnclaveSpendValid`. Each one matches
-    a bullet of FORMAL_SPEC §6. The bodies stay opaque — to be filled in
-    incrementally without re-doing higher proofs. -/
+    a bullet of FORMAL_SPEC §6. The remaining `opaque` bodies are filled
+    in incrementally without re-doing higher proofs. -/
 opaque addr_preimage_ok : Bytes → AztecAddr → Prop
 opaque nsk_ok : Bytes → Bytes → Prop
 opaque ancestor_effects_proof_ok : TxEffects → BlockHash → L2Trusted → Prop
 opaque siloed_unique_match : TxEffects → AssertedNote → Prop
-opaque has_log_tee_notes : TxEffects → Field → Prop
-opaque has_log_required_nullifiers : TxEffects → List Nullifier → Prop
-opaque has_log_metadata : TxEffects → (Field × Field) → BlockHash → Prop
-opaque has_log_exit_message_hashes : TxEffects → List Hash → Prop
+
+/-- §6 atom (Milestone A): the silo'd note hash `n` is one of the entries
+    in the tx's `oxideTeeNotes` DA log payload. State-independent: the
+    log is part of the committee-derived `TxEffects`. Mirrors
+    `validation.nr::validate_siloed_note_hash_in_tee_notes` /
+    `signer.ts::validateSiloedNoteHashInTeeNotes` (both check `count ==
+    1` against the extracted `tee_notes` array; we model membership
+    here, with extraction-failure cases handled by the caller's
+    operation-context recovery — Milestone C). -/
+def has_log_tee_notes (tx : TxEffects) (n : Field) : Prop :=
+  n ∈ tx.tee_notes
+
+/-- §6 atom (Milestone A): the tx's `oxideTeeRequiredNullifiers` DA log
+    payload equals `rs` exactly. State-independent. Mirrors the impl's
+    `validate_required_nullifiers` flow which extracts the log and
+    asserts each non-zero entry appears once in `tx.nullifiers`; we
+    model the *equality* of the extracted log to the expected list,
+    deferring the inclusion-in-`nullifiers` check to the impl's
+    AVM-derived effects. -/
+def has_log_required_nullifiers (tx : TxEffects) (rs : List Nullifier) : Prop :=
+  rs = tx.tee_required_nullifiers
+
+/-- §6 atom (Milestone A): the tx's `oxideTeeMetadata` DA log payload
+    decodes to `(signer.1, signer.2, anc)`. State-independent. Mirrors
+    `da_extractors.ts::extractMetadata` / `da.nr::extract_metadata_da_component`.
+    The metadata being `none` (extraction failure) renders this false,
+    which is the safe rejection path. -/
+def has_log_metadata
+    (tx : TxEffects) (signer : Field × Field) (anc : BlockHash) : Prop :=
+  tx.tee_metadata = some (signer.1, signer.2, anc)
+
+/-- §6 atom (Milestone A): the tx's `oxideTeeExitMessageHashes` DA log
+    payload equals `hs` exactly. State-independent. Mirrors
+    `da_extractors.ts::extractExitMessageHashes`. -/
+def has_log_exit_message_hashes (tx : TxEffects) (hs : List Hash) : Prop :=
+  hs = tx.tee_exit_message_hashes
+
 opaque ancestor_chain : BlockHash → BlockHash → L2Trusted → Prop
 
 /-- The §12 S-1 load-bearing predicate: the signer's Grumpkin pubkey is
@@ -2910,27 +3005,38 @@ theorem solvency_invariant :
         actualReleased τ + last.locked = depositedSum τ,
     and `last.locked ≥ 0` (Nat) gives `actualReleased τ ≤ depositedSum τ`.
 
-    What this discharges (FORMAL_SPEC §9): the *numerical corollary*
-    form of §8 — `Σ deposits − Σ releases ≥ 0`. The full §8 statement
-    additionally asserts the existence of an injection
-        φ : releases τ → disjoint LegitExit chains
-    with `φ(i).amount = amt_i` and `φ(i).recipient = recipient_i`.
-    The conditional lemmas L5 (`L5_l1withdraw_legit_exit`,
+    What this discharges (FORMAL_SPEC §8): the *numerical-form*
+    headline — `actualReleased τ ≤ depositedSum τ`, equivalently
+    `Σ deposits − Σ releases ≥ 0`. FORMAL_SPEC §8 also states the
+    *injection form*:
+        ∃ φ : releases τ → disjoint LegitExit chains,
+        with φ(i).amount = amt_i and φ(i).recipient = recipient_i,
+    which implies the numerical form but is strictly stronger. The
+    conditional lemmas L5 (`L5_l1withdraw_legit_exit`,
     `recover_msg_legitimacy`) and L6 (`recover_notes_legitimacy`,
     `L6_partition_disjoint_inputs`) are precisely the per-step
-    legitimacy + disjointness witnesses that compose into φ; threading
-    them through a trace induction would yield the injection form.
-    Doing so requires additional model expansion (recovering the
-    operation context's input notes from the burn-tx private logs
-    `oxideTeeRequiredNullifiers` / `oxideTeeNotes` / `oxideTeeMetadata`
-    / `oxideTeeExitMessageHashes`, and binding the recover_msg side's
-    pre-freeze nullifier emissions to the frozen archive's nullifier
-    tree) — see FORMAL_SPEC §11 and the file-level "Stop points"
-    section. We document this as a deliberate scope decision: the
-    numerical corollary already discharges the "no missing money"
-    safety claim in the form callers actually consume; the φ form is
-    a strictly stronger structural witness that's not needed for the
-    L1 portal contract to be safe. -/
+    legitimacy + disjointness witnesses that compose into φ.
+
+    Threading them through a trace induction is the subject of
+    `formal/TODO.md` Milestones A–H. Status: **Milestone A is done**
+    (the burn-tx `oxideTeeRequiredNullifiers` / `oxideTeeNotes` /
+    `oxideTeeMetadata` / `oxideTeeExitMessageHashes` private logs are
+    now exposed on `TxEffects`; `has_log_*` are `def` projections —
+    state-independent — over those fields). Milestones B–H remain:
+    burn-tx witness extraction from chained Schnorr (B), operation-
+    context recovery walking nullifiers back to source notes (C),
+    per-trace `LegitTrace` invariant (D), canonical-exit-hash binding
+    (E), frozen-archive nullifier-tree binding (F), pairwise φ-image
+    distinctness (G), composition into the injection theorem (H).
+
+    The numerical form already discharges the "no missing money"
+    safety claim in the form callers actually consume on L1 (the
+    portal cannot pay out more than has been escrowed). The injection
+    form additionally rules out cross-depositor accounting shuffles
+    within the conservation budget (the §8 "no money diverted"
+    statement). Both proofs depend on the §0 trust footprint; only
+    the injection form additionally invokes the conditional L5 / L6 /
+    L7 lemmas. -/
 theorem bridge_solvency :
     ∀ (τ : Trace),
       WellFormedTrace τ →
@@ -3040,9 +3146,11 @@ in order yields a complete proof of `bridge_solvency`:
      witnesses — out of scope for the numerical-corollary milestone.
 
 Implementation-side notes (informational; not load-bearing for the
-spec): see FORMAL_SPEC §12 for the current divergences (S-1, S-2, P-1,
-F-1, F-2). The spec is the source of truth and the implementation must
-catch up — closing those does not change anything in this file.
+spec): see FORMAL_SPEC §12 for the current divergences (S-1, S-2, S-3,
+P-1, F-1, F-2). The spec is the source of truth and the implementation
+must catch up — closing those does not change anything in this file
+beyond the conditionality of the §8 injection form / liveness corollary
+on §0's "FORCED_EXIT_VERIFIER is the in-spec Noir circuit" assumption.
 -/
 
 end Oxide

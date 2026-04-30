@@ -4,15 +4,25 @@
 
 ## §0 Statement of intent
 
-We prove: **even when the adversary has full control over the private-kernel circuits, the Oxide L1 bridge is solvent.** Concretely, no `T_l1withdraw` (or post-freeze recovery) releases value beyond a chain of legitimate, non-double-spent operations rooted in honest L1 deposits.
+We prove: **even when the adversary has full control over the private-kernel circuits, the Oxide L1 bridge is solvent.** Concretely, no `T_l1withdraw` (or post-freeze recovery) releases value beyond a chain of legitimate, non-double-spent operations rooted in honest L1 deposits. "Solvent" here is the §8 numerical form — the injection form is the design goal and is being discharged by `formal/TODO.md` Milestones A–H.
 
 What we *assume* (out of proof scope):
 
-- soundness of cryptographic primitives — Grumpkin-Poseidon2 Schnorr (L2-side, §3), Secp256k1 ECDSA (L1-side, §3), sha256 / poseidon2 hashes, Merkle membership;
-- correctness of committee-enforced derivations: AVM execution, `kpi → tx_effects`, tree insertion rules, block/checkpoint/epoch building;
-- TEE attestation (AWS Nitro PCR0 binding) — every registered enclave key actually executes the spec'd enclave code;
-- `AssertedToken.upgradeDelay = ∞`, and AssertedToken has no public surface beyond the bridge interface;
-- correctness of the L1 enclave-registration mechanism that populates `$teeBindings` (`TEEPortal.sol::addTee`) and the L1→L2 propagation message that mirrors it into `approved_signers` on L2 (`AssertedTokenContract::consume_signer_registration`).
+- **Cryptographic primitives** — Grumpkin-Poseidon2 Schnorr (L2-side, §3), Secp256k1 ECDSA (L1-side, §3), sha256 / poseidon2 hashes (collision- and preimage-resistant in the random-oracle model), Merkle membership; classical (non-quantum) adversary.
+- **Committee-enforced derivations** — AVM execution, `kpi → tx_effects`, tree insertion rules, block/checkpoint/epoch building (see §2 (C1)–(C5)). The committee additionally enforces global uniqueness of every tx's *first nullifier* (load-bearing for `compute_unique_note_hash` cross-tx).
+- **TEE security** — three separable assumptions, all currently bracketed by §10:
+  - (i) **Hardware attestation correctness.** AWS Nitro produces unforgeable attestation documents.
+  - (ii) **PCR0 → key binding.** The attestation document binds the enclave's measurement (PCR0) to a fresh in-enclave-generated key pair (Grumpkin and ECDSA). The signing keys never leave the enclave; the in-enclave RNG is uniformly random and independent of host-supplied entropy. Schnorr nonces are uniformly random per signature (no determinism from a host-influenced seed).
+  - (iii) **PCR0 → enclave-code-spec binding.** The PCR0 the registry accepts is exactly the measurement of an enclave image whose runtime semantics implement the §6 validation predicates — no extra signing paths, no skipped checks, no debug back doors. Side-channel, supply-chain, and microarchitectural extraction of the in-enclave key (Foreshadow / ÆPIC / SmashEx / Downfall family) are out of model and treated as registry compromise.
+- **L1 enclave-registration is permissionless attestation-checking.** `$teeBindings[eth_addr] = (grumpkin_x, grumpkin_y)` is admitted only when the registration carries an attestation document witnessing that `(eth_addr, (grumpkin_x, grumpkin_y))` was generated *inside* an enclave whose PCR0 matches the spec-pinned measurement. The L1 portal's `addTee` is owner-gated *as a placeholder* in the current implementation; this spec assumes the production registry is a permissionless attestation-checker (DESIGN.md `Setup`, line 91), not the placeholder. Until that lands, the safety theorem is conditional on the owner not registering keys whose attestation predicate would not have admitted them.
+- **L1→L2 propagation is content-hash-bound.** The L1→L2 message that mirrors `$teeBindings` into `approved_signers` (`TEEPortal.sol::addTee` → `AssertedTokenContract::consume_signer_registration`) is bound by inbox content hash, so the L2 mirror is at least as restricted as the L1 registry.
+- **AssertedToken public surface is closed.** The deployed `AssertedTokenContract` exposes exactly `{constructor, consume_signer_registration}` as public-AVM-callable functions, plus its private functions (`claim`, `transfer`, `withdraw`, `mint`, `publish_da`, `recurse_subtract_balance_internal`). **No public function writes `approved_signers` outside `consume_signer_registration`.** §12.P-1's `add_approved_signer_unchecked` violates this and must be removed before mainnet; until then the safety theorem is conditional on its absence.
+- **AssertedToken upgrade is disabled.** `AssertedToken.upgradeDelay = ∞`, set at deployment.
+- **L1 owner is honest.** The owner of `TEEPortal.sol` (a) does not call `freeze()` adversarially, (b) does not register attestation-failing keys via `addTee`, and (c) does not call `transferOwnership` / `renounceOwnership` outside operator-blessed migrations. Owner compromise is a liveness failure (the adversary can freeze the bridge unilaterally — see §8 liveness corollary), not a §8 solvency failure.
+- **L1 governance Registry is honest.** `REGISTRY.getCanonicalRollup()` reflects the operator-blessed canonical rollup; an adversary does not capture L1 governance to swap canonicality and unlock the public freeze path.
+- **L1 finality.** All `T_*` transitions act on the canonical L1 head; reorgs deeper than the assumed finality depth (e.g. one L1 epoch under PoS finality) are out of model.
+- **`UNDERLYING` is a vanilla ERC-20.** `safeTransferFrom(x, y, n)` results in `balanceOf(y)` increasing by exactly `n` and `balanceOf(x)` decreasing by exactly `n`. Fee-on-transfer, rebasing, callback (ERC-777), and other balance-changing tokens are explicitly out of model.
+- **`FORCED_EXIT_VERIFIER` is the in-spec Noir circuit.** The on-chain verifier address points to a Noir circuit enforcing the public-input semantics of §6 `EnclaveForcedExitValid`: membership of each spent note in the frozen archive's note-hash tree, non-inclusion of each spend nullifier in the frozen archive's nullifier tree, conservation `Σ note.amount = amount`, and recipient binding. Today's deployment uses an `IVerifier`-interface mock (§12.S-3); until the in-spec circuit ships, the safety theorem is conditional on the circuit being installed.
 
 ## §1 State
 
@@ -244,7 +254,12 @@ EnclaveSpendValid s sp ≔
                                                                 -- DESIGN.md:158 — membership proof of `approved_signers[signer]`
                                                                 -- in publicDataTreeRoot of the *operation's* anchor block
                                                                 -- (not the prior `metadata.anchor_block_hash`, and not the PXE head).
-                                                                -- See §12.1 for the implementation gap.
+                                                                -- IMPLEMENTATION GAP: §12.S-1 — the impl reads at PXE head and
+                                                                -- the TEE preflight skips the check entirely. Until S-1 closes,
+                                                                -- this predicate (and its monotonicity along ⊑) is AXIOMATIC in
+                                                                -- the Lean encoding — see `enclave_pk_registered_monotone`. The
+                                                                -- safety theorem is conditional on the impl catching up to the
+                                                                -- spec-correct check at the operation anchor.
 
 -- An *operation context* `op` aggregates everything the TEE sees at sign-time:
 --   op.inputs    : List SpendInputs    — input spends; each `in.creation_effects`
@@ -346,16 +361,40 @@ Both arms are exercised by the current implementation: (claim) by `AssertedToken
 
 ## §8 Safety theorem
 
+The safety statement comes in two strengths. The numerical form is currently proved (`bridge_solvency` in `formal/Oxide/Oxide.lean`); the injection form is the design goal and the subject of `formal/TODO.md` Milestones A–H.
+
+**Numerical form (proved, headline).** No money is created from nothing — total releases never exceed total deposits.
+
 ```text
-Theorem (Bridge solvency).
-  ∀ trace τ from initial state.
-  ∀ release step in τ producing (recipient_i, amt_i)            -- T_l1withdraw, T_recover_msg, or T_recover_notes
-    ∃ injection φ : releases(τ) → disjoint LegitExit chains
-    such that φ(i).amount = amt_i ∧ φ(i).recipient = recipient_i.
+Theorem (Bridge solvency, numerical form).
+  ∀ trace τ. WellFormedTrace τ → τ.initial.portal.locked = 0 →
+    actualReleased τ ≤ depositedSum τ.
 
   Corollary:
     state_after(τ).locked ≥ Σ deposits(τ) − Σ releases(τ) ≥ 0.
 ```
+
+Trust footprint of the proved theorem: `propext` and `Quot.sound` only (Lean core).
+
+**Injection form (design goal, work-in-progress).** No money is *diverted* — every release is rooted in a specific legitimate exit chain, and no two releases share input notes.
+
+```text
+Theorem (Bridge solvency, injection form).
+  ∀ trace τ from initial state.
+  ∀ release step in τ producing (recipient_i, amt_i)            -- T_l1withdraw, T_recover_msg, or T_recover_notes
+    ∃ injection φ : releases(τ) → disjoint LegitExit chains
+    such that φ(i).amount = amt_i ∧ φ(i).recipient = recipient_i.
+```
+
+The injection form implies the numerical form. The Lean staged conditional lemmas (`L5_l1withdraw_legit_exit`, `recover_msg_legitimacy`, `recover_notes_legitimacy`, `L6_partition_disjoint_inputs`) are designed to compose into this once `formal/TODO.md` Milestones A–H complete (per-trace operation-context recovery + pairwise distinctness).
+
+**Liveness corollary (NOT proved by this spec).** Both safety strengths bound *over*-release. Neither bounds *under*-release. An adversary who can call `T_freeze` (e.g., compromised owner per §0, or governance-canonicalization swap per §0) locks all user funds into the recovery paths regardless of safety. For liveness — that every depositor with unspent legitimate notes retains an executable recovery path end-to-end — the production deployment must additionally:
+
+- Ship a Noir circuit implementing `FORCED_EXIT_VERIFIER` (§0, §12.S-3); the spec assumes the circuit is installed but the proof does not verify the implementation.
+- Maintain the "AssertedToken public surface is closed" invariant (§0, §12.P-1) so no L2-side write corrupts `approved_signers`.
+- Close §12.S-1 / §12.S-2 so spend / forced-exit cosigs cannot accept retroactive registrations or wrong-anchor non-inclusion proofs.
+
+Liveness is an independent property; under the §0 trust footprint it holds end-to-end, but `formal/Oxide/Oxide.lean` does not currently prove it.
 
 ## §9 Lemma decomposition
 
@@ -379,8 +418,14 @@ Safety theorem (§8) follows from L5 + L6 + L7 + L8 by induction on trace length
 - **Contract upgrade scheduling** — kernel can call `InstanceRegistry` as anyone. Mitigated at deployment by `AssertedToken.upgradeDelay = ∞`; assumed (§0).
 - **AuthRegistry manipulation** — irrelevant: AssertedToken authorizes spends via NSK, not account-abstraction authwits.
 - **Note-delivery liveness** — DESIGN §"big caveat" makes it explicit that AssertedToken notes have unconstrained delivery; we don't model availability.
-- **KYC / Predicate hook** — black-boxed as an admission predicate on `T_deposit`; deposit caps (`Caps.sol`) are likewise outside the safety statement (they bound liveness, not solvency).
+- **KYC / Predicate hook** — black-boxed as an admission predicate on `T_deposit`; deposit caps (`Caps.sol`) are likewise outside the safety statement (they bound liveness, not solvency). The `IPredicate` is treated as a non-deterministic boolean; safety must hold for both true and false outcomes per call.
 - **AA-compromised owners** — DESIGN §"Known limitations": balances owned by escrow contracts or AA-keyed users are out of the trust boundary.
+- **TEE secret-key compromise by any means** — side-channel (Foreshadow / ÆPIC / SmashEx / Downfall family), supply-chain, microarchitectural, or physical key extraction reduces to "an unattested key signs as if it were attested" — i.e. a registry-honesty failure (§0, TEE security bullet (iii)). Compromised TEE keys can sign arbitrary `ExitFinalDigest` / `ForcedExitDigest`, draining the bridge against any adversary-controlled outbox message.
+- **Owner-key compromise on `TEEPortal.sol`** — see §0. Solvency holds in the §8 sense even with a hostile owner (the owner cannot release funds without a valid TEE cosig and outbox membership), but a hostile owner can call `freeze()` unilaterally and lock all user funds; recovery then depends on `FORCED_EXIT_VERIFIER` being installed (§12.S-3) and on §12.S-1/S-2 being closed. The §8 liveness corollary explicitly excludes owner-compromise scenarios.
+- **L1 governance / Registry compromise** — `REGISTRY.getCanonicalRollup()` is consulted by `T_freeze`'s permissionless arm. Governance capture (per `specs/19-governance.md`, 2/3 of ASSET) can swap canonicality and unlock the public freeze path; same downstream impact as owner-key compromise.
+- **L1 reorgs deeper than finality** — all transitions assume L1 finality; reorgs deeper than the assumed depth (e.g. one PoS epoch) can re-order `addTee` and `withdraw` and similar inter-tx orderings.
+- **Quantum adversaries** — Shor on Grumpkin / Secp256k1 voids A1g / A1e; out of model.
+- **MAX_EXITS lift beyond 1** — §4 `WithdrawalDigest = sha256(txHash ‖ exitMessageHash)` collides for two equal `(recipient, amount)` exits in the same tx. Today MAX_EXITS = 1 (§12.F-1) prevents this; lifting requires a digest including `exitIndex`.
 
 ## §11 Implementation pinning (read against `mitch/formal-spec`)
 
@@ -519,6 +564,16 @@ Each TEE-attested operation may emit at most one L2→L1 exit (`da.nr:15`, `type
 ### F-2. No multi-token bundling
 
 Comment at `signer.ts:626-628` notes future work: `do multiple token address operations in one go, running the tee once per tx`. `tee_notes` is therefore the siloed-note-hash set of one token, not the union DESIGN §Transfer permits across tokens. Per-token soundness is unchanged; only batching is missing.
+
+### S-3. `FORCED_EXIT_VERIFIER` is a mock; the in-spec Noir circuit does not exist in-tree
+
+`TEEPortal.sol::withdrawFrozenNotes` (line 360) calls `FORCED_EXIT_VERIFIER.verify(_proof, publicInputs)` against an `IVerifier`-typed address (line 73). `l1-contracts/src/oxide/mocks/` ships only a mock; the production Noir circuit defining the public-input semantics of §6 `EnclaveForcedExitValid` (note-tree membership, frozen-archive nullifier-tree non-inclusion, conservation, recipient binding) is **not in this tree**.
+
+The Lean encoding's `forced_exit_verifier_sound` is therefore an axiom describing the contract that the eventual circuit MUST satisfy (`formal/Oxide/Oxide.lean` "Stop point 6"). Until the circuit ships and the deployed `FORCED_EXIT_VERIFIER` address is repointed to it, the safety theorem is conditional on circuit installation, and the §8 liveness corollary fails (no recovery path exists for users without a pre-freeze L2 withdrawal).
+
+Combined with §12.S-2: even with the spec-correct `withdrawFrozenNotes` Noir circuit installed, the TEE's preflight in `signForcedExitFinalization` reads non-inclusion at the operation anchor instead of the frozen archive. Both must close for `T_recover_notes` to be sound *and* live.
+
+Fix: implement the Noir circuit per `EnclaveForcedExitValid`'s contract; deploy and re-point `FORCED_EXIT_VERIFIER`.
 
 ### Resolved (no longer a deviation)
 
