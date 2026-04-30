@@ -165,6 +165,8 @@ Each step below is one slice of this.
 
 ### Milestone A — Expose tx_effects private logs
 
+Done? [X]
+
 **Where**: `formal/Oxide/Oxide.lean`, `TxEffects` structure (§1, ~line 423).
 
 **What**: Add four fields to `TxEffects` corresponding to the four DA
@@ -227,6 +229,8 @@ use-site of the four atoms.
 
 ### Milestone B — Burn-tx witness for the chained cosig
 
+Done? [ ]
+
 **Goal**: From `EnclaveFinalValid s ctx`, produce a `TxHash txh` such
 that `s.l2.tx_effects txh`'s `tee_*` logs match the chained Schnorr's
 existential witnesses.
@@ -275,6 +279,8 @@ Skolem is faster; structural is cleaner and discharges
 
 ### Milestone C — Operation-context recovery
 
+Done? [ ]
+
 **Goal**: From a burn tx `txh` and its logs, construct
 `op : OperationContext` such that:
 
@@ -319,6 +325,8 @@ tracking.
 ---
 
 ### Milestone D — Per-trace note legitimacy invariant
+
+Done? [ ]
 
 **Goal**: Strengthen `WellFormedTrace` (or add a parallel inductive
 `LegitTrace`) carrying:
@@ -376,6 +384,8 @@ substantive work in `T_l2_block`.
 
 ### Milestone E — Canonical-exit-hash binding
 
+Done? [ ]
+
 **Goal**: Discharge L5's `h_canonical : exit.message_hash =
 canonical_exit_hash exit.recipient exit.amount` from the burn tx's
 `l2_to_l1_msgs` and the cosig's `signed_commitment`.
@@ -410,6 +420,8 @@ to be made explicit.
 
 ### Milestone F — Frozen-archive nullifier-tree binding
 
+Done? [ ]
+
 **Goal**: Discharge `L6_partition_disjoint_inputs`'s
 `frozen_nullifiers snap (nullifier_of_note n_msg) = true`
 hypothesis for the recover_msg side.
@@ -443,6 +455,8 @@ epoch is `epoch`".
 ---
 
 ### Milestone G — Pairwise distinctness of φ-images
+
+Done? [ ]
 
 **Goal**: Strengthen the trace IH so that any two prior φ-images use
 **disjoint input nullifier sets**. This is what makes `Function.Injective φ`
@@ -497,6 +511,8 @@ mostly composes existing lemmas.
 
 ### Milestone H — Compose into the injection theorem
 
+Done? [ ]
+
 **Goal**: State and prove
 
 ```lean
@@ -530,16 +546,16 @@ Non-release steps preserve φ.
 
 ### Estimated total effort
 
-| Milestone | Work                                       | Effort   | Risk                                                  |
-| --------- | ------------------------------------------ | -------- | ----------------------------------------------------- |
-| A         | tx_effects private logs                    | 0.5 day  | low                                                   |
-| B         | burn-tx witness for cosig                  | 1-5 days | **high — Skolem vs. structural is a real choice**     |
-| C         | operation-context recovery                 | 2-3 days | medium — reverse lookups need trace-position tracking |
-| D         | LegitTrace invariant                       | 2-3 days | medium — `T_l2_block` case is substantive             |
-| E         | canonical-exit-hash binding                | 1-2 days | low                                                   |
-| F         | frozen-archive nullifier-tree binding      | 1-2 days | medium — needs per-tx epoch tracking                  |
-| G         | pairwise distinctness                      | 2-3 days | medium — cross-path bookkeeping                       |
-| H         | compose injection theorem                  | 1-2 days | low (composition only)                                |
+| Milestone | Work                                  | Effort   | Risk                                                  |
+| --------- | ------------------------------------- | -------- | ----------------------------------------------------- |
+| A         | tx_effects private logs               | 0.5 day  | low                                                   |
+| B         | burn-tx witness for cosig             | 1-5 days | **high — Skolem vs. structural is a real choice**     |
+| C         | operation-context recovery            | 2-3 days | medium — reverse lookups need trace-position tracking |
+| D         | LegitTrace invariant                  | 2-3 days | medium — `T_l2_block` case is substantive             |
+| E         | canonical-exit-hash binding           | 1-2 days | low                                                   |
+| F         | frozen-archive nullifier-tree binding | 1-2 days | medium — needs per-tx epoch tracking                  |
+| G         | pairwise distinctness                 | 2-3 days | medium — cross-path bookkeeping                       |
+| H         | compose injection theorem             | 1-2 days | low (composition only)                                |
 
 **Total**: ~10-20 days of careful Lean work, gated on a decision at
 B.
