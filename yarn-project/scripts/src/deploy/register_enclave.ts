@@ -7,7 +7,7 @@ import { Buffer32 } from '@aztec/foundation/buffer';
 import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
 import { Secp256k1Signer } from '@aztec/foundation/crypto/secp256k1-signer';
 
-import { type Hex, decodeEventLog } from 'viem';
+import { type Abi, type Hex, parseEventLogs } from 'viem';
 
 import TEEPortalArtifact from '../../../../l1-contracts/out/TEEPortal.sol/TEEPortal.json' with { type: 'json' };
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
@@ -60,25 +60,22 @@ async function main() {
   const receipt = await ctx.l1Client.waitForTransactionReceipt({ hash: txHash });
   console.log(`  addTee tx: ${txHash} (block ${receipt.blockNumber})`);
 
-  let messageKey: Fr | undefined;
-  let leafIndex: bigint | undefined;
-  for (const log of receipt.logs) {
-    if (log.address.toLowerCase() !== portalAddress.toLowerCase()) continue;
-    try {
-      const decoded = decodeEventLog({ abi: TEEPortalArtifact.abi, data: log.data, topics: log.topics });
-      if (decoded.eventName === 'TeeAdded') {
-        const args = decoded.args as unknown as { tee: Hex; grumpkinX: Hex; grumpkinY: Hex; key: Hex; index: bigint };
-        messageKey = Fr.fromHexString(args.key);
-        leafIndex = args.index;
-        break;
-      }
-    } catch {
-      // not our event
-    }
-  }
-  if (messageKey === undefined || leafIndex === undefined) {
+  const teeAddedEvent = parseEventLogs({
+    abi: TEEPortalArtifact.abi as Abi,
+    logs: receipt.logs,
+    eventName: 'TeeAdded',
+  }).find(e => e.address.toLowerCase() === portalAddress.toLowerCase());
+  if (!teeAddedEvent) {
     throw new Error('Could not locate TeeAdded event in the L1 receipt.');
   }
+  const { key: messageKeyHex, index: leafIndex } = teeAddedEvent.args as unknown as {
+    tee: Hex;
+    grumpkinX: Hex;
+    grumpkinY: Hex;
+    key: Hex;
+    index: bigint;
+  };
+  const messageKey = Fr.fromHexString(messageKeyHex);
   console.log(`  TeeAdded: leafIndex=${leafIndex} messageKey=${messageKey.toString()}`);
 
   // ──────────────────────────────────────────────────────────────────────

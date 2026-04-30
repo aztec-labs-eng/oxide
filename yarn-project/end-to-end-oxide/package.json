@@ -24,6 +24,7 @@
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
     "@aztec/wallet-sdk": "link:../../aztec_packages/yarn-project/wallet-sdk",
     "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets",
+    "@oxide/oxide-client": "link:../oxide-client",
     "@oxide/tee": "link:../tee"
   },
   "devDependencies": {

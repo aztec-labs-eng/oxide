@@ -1,32 +1,17 @@
 import { loadContractArtifact, type NoirCompiledContract } from '@aztec/aztec.js/abi';
 import { EthAddress } from '@aztec/aztec.js/addresses';
-import { BatchCall, Contract, extractOffchainOutput, toSimulateOptions } from '@aztec/aztec.js/contracts';
+import { Contract } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import { TestERC20Abi } from '@aztec/l1-artifacts';
-import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
-import { Capsule } from '@aztec/stdlib/tx';
+import * as ops from '@oxide/oxide-client/operations.js';
 import { computeStealthRecipientHash } from '@oxide/tee/oxide/content_hash.js';
-import {
-  buildTokenOperation,
-  collectTokenEffects,
-} from '@oxide/tee/token_operations_collector.js';
-import { TEEMetadata } from '@oxide/tee/types.js';
 
-import { type Hex, decodeEventLog } from 'viem';
+import { type Abi, type Hex, parseEventLogs } from 'viem';
 
 import TEEPortalArtifact from '../../../../l1-contracts/out/TEEPortal.sol/TEEPortal.json' with { type: 'json' };
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
 
-import {
-  NOTE_SIGNATURE_CAPSULE_SLOT,
-  buildSeedCapsule,
-  buildStrictModeCapsule,
-  buildTeeExitMessageHashesCapsule,
-  buildTeeMetadataCapsule,
-  buildTeeNotesCapsule,
-  buildTeeRequiredNullifiersCapsule,
-} from '../lib/capsules.js';
 import * as env from '../lib/env.js';
 import { setupContext } from '../lib/setup.js';
 
@@ -94,25 +79,19 @@ async function main() {
   const depositReceipt = await l1Client.waitForTransactionReceipt({ hash: depositTxHash });
   console.log(`  deposit tx: ${depositTxHash} (block ${depositReceipt.blockNumber})`);
 
-  let messageKey: Fr | undefined;
-  let messageLeafIndex: bigint | undefined;
-  for (const log of depositReceipt.logs) {
-    if (log.address.toLowerCase() !== portalAddr.toLowerCase()) continue;
-    try {
-      const decoded = decodeEventLog({ abi: TEEPortalArtifact.abi, data: log.data, topics: log.topics });
-      if (decoded.eventName === 'Deposit') {
-        const args = decoded.args as unknown as { index: bigint; key: Hex };
-        messageLeafIndex = args.index;
-        messageKey = Fr.fromHexString(args.key);
-        break;
-      }
-    } catch {
-      // not our event
-    }
-  }
-  if (messageKey === undefined || messageLeafIndex === undefined) {
+  const depositEvent = parseEventLogs({
+    abi: TEEPortalArtifact.abi as Abi,
+    logs: depositReceipt.logs,
+    eventName: 'Deposit',
+  }).find(e => e.address.toLowerCase() === portalAddr.toLowerCase());
+  if (!depositEvent) {
     throw new Error('Could not locate Deposit event in L1 receipt.');
   }
+  const { index: messageLeafIndex, key: messageKeyHex } = depositEvent.args as unknown as {
+    index: bigint;
+    key: Hex;
+  };
+  const messageKey = Fr.fromHexString(messageKeyHex);
   console.log(`  Deposit event: leafIndex=${messageLeafIndex} messageKey=${messageKey.toString()}`);
 
   // ── Stage 2: wait for L1→L2 message to be consumable on L2 ───────────
@@ -123,82 +102,14 @@ async function main() {
   // ── Stage 3: L2 claim ────────────────────────────────────────────────
   console.log('Claiming on L2 (sponsored fee, real proof)...');
 
-  const resetCall = l2Token.methods.reset_note_index();
-
-  const seedCapsule = buildSeedCapsule(l2TokenAddress);
-  const claimSimCall = l2Token.methods
-    .claim(account.address, amount, sharedSecret, new Fr(messageLeafIndex))
-    .with({ capsules: [seedCapsule] });
-  const simPayload = await new BatchCall(ctx.wallet, [resetCall, claimSimCall]).request({
-    fee: { paymentMethod: ctx.paymentMethod },
-  });
-  const simResult = await ctx.wallet.simulateTx(
-    simPayload,
-    toSimulateOptions({ from: account.address, fee: { paymentMethod: ctx.paymentMethod } }),
+  const { receipt } = await ops.deposit(
+    { wallet: ctx.wallet, node: ctx.node, signer: teeSigner, contract: l2Token, paymentMethod: ctx.paymentMethod },
+    account.address,
+    amount,
+    sharedSecret,
+    messageLeafIndex,
+    messageKey,
   );
-  const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader;
-  const { offchainEffects } = extractOffchainOutput(
-    simResult.offchainEffects,
-    anchorBlockHeader.globalVariables.timestamp,
-  );
-
-  const collected = collectTokenEffects(l2TokenAddress, offchainEffects);
-  const anchorBlockHash = await anchorBlockHeader.hash();
-  const depositWitness = await ctx.node.getL1ToL2MessageMembershipWitness(anchorBlockHash, messageKey);
-  if (!depositWitness) {
-    throw new Error(`No L1→L2 membership witness for ${messageKey.toString()}.`);
-  }
-  const [witnessLeafIndex, siblingPath] = depositWitness;
-  if (witnessLeafIndex !== messageLeafIndex) {
-    throw new Error(`Witness leafIndex ${witnessLeafIndex} ≠ event leafIndex ${messageLeafIndex}.`);
-  }
-
-  const tokenOperation = await buildTokenOperation(ctx.node, anchorBlockHeader, collected, [], {
-    deposits: [
-      {
-        recipient: account.address,
-        amount,
-        sharedSecret,
-        messageLeafIndex,
-        siblingPath: siblingPath.toTuple(),
-      },
-    ],
-    exits: [],
-  });
-
-  const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } = await teeSigner.signTokenOperation(
-    tokenOperation,
-    false,
-  );
-
-  const signatureCapsules = await Promise.all(
-    tokenOperation.createdNotes.map(async (note, i) => {
-      const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, note.randomness]);
-      const sig = signatures[i];
-      return new Capsule(l2TokenAddress, slot, [sig.sLo, sig.sHi, sig.eLo, sig.eHi]);
-    }),
-  );
-
-  const teeNotesCapsule = buildTeeNotesCapsule(l2TokenAddress, teeNotes);
-  const requiredNullifiersCapsule = buildTeeRequiredNullifiersCapsule(l2TokenAddress, requiredNullifiers);
-  const metadataCapsule = buildTeeMetadataCapsule(
-    l2TokenAddress,
-    new TEEMetadata(teeSigner.publicKey.x, teeSigner.publicKey.y, await tokenOperation.anchorBlockHeader.hash()),
-  );
-  const exitMessageHashesCapsule = buildTeeExitMessageHashesCapsule(l2TokenAddress, exitMessageHashes);
-
-  const strictModeCapsule = buildStrictModeCapsule(l2TokenAddress);
-  const claimCall = l2Token.methods
-    .claim(account.address, amount, sharedSecret, new Fr(messageLeafIndex))
-    .with({ capsules: [seedCapsule, strictModeCapsule, ...signatureCapsules] });
-  const publishDaCall = l2Token.methods
-    .publish_da()
-    .with({ capsules: [teeNotesCapsule, requiredNullifiersCapsule, metadataCapsule, exitMessageHashesCapsule] });
-
-  const { receipt } = await new BatchCall(ctx.wallet, [resetCall, claimCall, publishDaCall]).send({
-    from: account.address,
-    fee: { paymentMethod: ctx.paymentMethod },
-  });
   console.log(`  claim tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
   console.log(`Done. ${alias} now holds ${amount} on L2.`);
 }

@@ -25,6 +25,7 @@
     "@aztec/noir-contracts.js": "link:../../aztec_packages/yarn-project/noir-contracts.js",
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
     "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets",
+    "@oxide/oxide-client": "link:../oxide-client",
     "@oxide/tee": "link:../tee",
     "dotenv": "^17.4.2",
     "viem": "npm:@aztec/viem@2.38.2"

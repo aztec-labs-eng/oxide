@@ -38,7 +38,6 @@ relink viem    "../../aztec_packages/yarn-project/node_modules/viem"
 relink abitype "../../aztec_packages/yarn-project/node_modules/viem/node_modules/abitype"
 
 echo "→ Regenerating typed contract bindings under $TS_ARTIFACTS_DIR"
-# Run codegen from inside the artifacts dir so the codegenCache.json file lands there.
 (cd "$TS_ARTIFACTS_DIR" && node "$BUILDER_CLI" codegen "$CONTRACT_JSON" -o . -f)
 
 echo "→ Building @oxide/tee, @oxide/scripts, @oxide/end-to-end"

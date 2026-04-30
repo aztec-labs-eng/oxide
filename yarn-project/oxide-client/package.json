@@ -1,0 +1,24 @@
+{
+  "name": "@oxide/oxide-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "exports": {
+    "./*": "./dest/*"
+  },
+  "dependencies": {
+    "@aztec/accounts": "link:../../aztec_packages/yarn-project/accounts",
+    "@aztec/aztec.js": "link:../../aztec_packages/yarn-project/aztec.js",
+    "@aztec/ethereum": "link:../../aztec_packages/yarn-project/ethereum",
+    "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation",
+    "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
+    "@oxide/tee": "link:../tee"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.17",
+    "typescript": "^5.3.3"
+  }
+}

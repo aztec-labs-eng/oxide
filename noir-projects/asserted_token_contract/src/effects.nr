@@ -1,7 +1,4 @@
-use crate::{
-    asserted_note::{AssertedNote, note_creation_tx_hash_slot},
-    schnorr::Signature,
-};
+use crate::{asserted_note::{AssertedNote, note_creation_tx_hash_slot}, schnorr::Signature};
 use aztec::{
     note::{ConfirmedNote, note_metadata::NoteMetadata},
     oracle::{capsules, offchain_effect::emit_offchain_effect},
@@ -21,9 +18,6 @@ struct NullificationEffect {
     proven_note_hash: Field,
     metadata: NoteMetadata,
     signature: Signature,
-    /// Hash of the tx in which the note being nullified was created. Recorded in a capsule
-    /// by the recipient's `note_handler` during sync; zeroed if no entry is present (e.g.
-    /// the note was created in the current tx and the recipient hasn't synced it yet).
     creation_tx_hash: Field,
 }
 

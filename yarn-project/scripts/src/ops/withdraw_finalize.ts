@@ -1,12 +1,13 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { waitForProven } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
-import type { AztecNode } from '@aztec/aztec.js/node';
 import { RollupContract } from '@aztec/ethereum/contracts/rollup';
-import { BlockNumber, CheckpointNumber } from '@aztec/foundation/branded-types';
+import { BlockNumber } from '@aztec/foundation/branded-types';
+import { retryUntil } from '@aztec/foundation/retry';
 import { BlockHash } from '@aztec/stdlib/block';
 import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
+import { resolveArchiveForCheckpoint } from '@oxide/oxide-client/archive_resolution.js';
 import { getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
 import { produceAncestorEffectsHints } from '@oxide/tee/produce_ancestor_effects_hints.js';
 import type { GrumpkinPoseidonSignature } from '@oxide/tee/grumpkin_schnorr.js';
@@ -31,30 +32,6 @@ function decodeResumeBlob(blob: string): ResumeBlob {
     return JSON.parse(Buffer.from(blob, 'base64').toString('utf8')) as ResumeBlob;
   } catch (err) {
     throw new Error(`Could not decode resume blob; check the value printed by withdraw-initiate. (${err})`);
-  }
-}
-
-async function sleep(ms: number) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-async function resolveArchiveForCheckpoint(
-  node: AztecNode,
-  rollup: RollupContract,
-  checkpointNumber: CheckpointNumber,
-) {
-  for (;;) {
-    const root = await rollup.archiveAt(checkpointNumber);
-    if (!root.equals(Fr.ZERO)) {
-      const checkpointEndBlock = await node.getBlockByArchive(root);
-      if (checkpointEndBlock) {
-        const witnessReferenceBlock = await node.getBlock(BlockNumber(checkpointEndBlock.number + 1));
-        if (witnessReferenceBlock?.header.lastArchive.root.equals(root)) {
-          return { checkpointNumber, root, checkpointEndBlock, witnessReferenceBlock };
-        }
-      }
-    }
-    await sleep(15_000);
   }
 }
 
@@ -102,12 +79,12 @@ async function main() {
   await waitForProven(ctx.node, burnReceipt, { provenTimeout: 60 * 60 });
 
   console.log('Fetching L2→L1 membership witness...');
-  let witness: Awaited<ReturnType<typeof computeL2ToL1MembershipWitness>>;
-  for (;;) {
-    witness = await computeL2ToL1MembershipWitness(ctx.node, expectedMessageHash, burnTxHashObj);
-    if (witness) break;
-    await sleep(15_000);
-  }
+  const witness = await retryUntil(
+    () => computeL2ToL1MembershipWitness(ctx.node, expectedMessageHash, burnTxHashObj),
+    'L2→L1 membership witness',
+    0,
+    15,
+  );
   const epochNumber = BigInt(witness.epochNumber);
   const leafIndex = witness.leafIndex;
   const siblingPath = witness.siblingPath.toFields().map(field => field.toString() as Hex);

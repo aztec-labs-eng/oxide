@@ -18,6 +18,12 @@ __metadata:
   languageName: node
   linkType: soft
 
+"@aztec/accounts@link:../../aztec_packages/yarn-project/accounts::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client":
+  version: 0.0.0-use.local
+  resolution: "@aztec/accounts@link:../../aztec_packages/yarn-project/accounts::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client"
+  languageName: node
+  linkType: soft
+
 "@aztec/accounts@link:../../aztec_packages/yarn-project/accounts::locator=%40oxide%2Fscripts%40workspace%3Ascripts":
   version: 0.0.0-use.local
   resolution: "@aztec/accounts@link:../../aztec_packages/yarn-project/accounts::locator=%40oxide%2Fscripts%40workspace%3Ascripts"
@@ -33,6 +39,12 @@ __metadata:
 "@aztec/aztec.js@link:../../aztec_packages/yarn-project/aztec.js::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
   version: 0.0.0-use.local
   resolution: "@aztec/aztec.js@link:../../aztec_packages/yarn-project/aztec.js::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
+  languageName: node
+  linkType: soft
+
+"@aztec/aztec.js@link:../../aztec_packages/yarn-project/aztec.js::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client":
+  version: 0.0.0-use.local
+  resolution: "@aztec/aztec.js@link:../../aztec_packages/yarn-project/aztec.js::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client"
   languageName: node
   linkType: soft
 
@@ -96,6 +108,12 @@ __metadata:
   languageName: node
   linkType: soft
 
+"@aztec/ethereum@link:../../aztec_packages/yarn-project/ethereum::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client":
+  version: 0.0.0-use.local
+  resolution: "@aztec/ethereum@link:../../aztec_packages/yarn-project/ethereum::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client"
+  languageName: node
+  linkType: soft
+
 "@aztec/ethereum@link:../../aztec_packages/yarn-project/ethereum::locator=%40oxide%2Fscripts%40workspace%3Ascripts":
   version: 0.0.0-use.local
   resolution: "@aztec/ethereum@link:../../aztec_packages/yarn-project/ethereum::locator=%40oxide%2Fscripts%40workspace%3Ascripts"
@@ -105,6 +123,12 @@ __metadata:
 "@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
   version: 0.0.0-use.local
   resolution: "@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
+  languageName: node
+  linkType: soft
+
+"@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client":
+  version: 0.0.0-use.local
+  resolution: "@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client"
   languageName: node
   linkType: soft
 
@@ -153,6 +177,12 @@ __metadata:
 "@aztec/stdlib@link:../../aztec_packages/yarn-project/stdlib::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
   version: 0.0.0-use.local
   resolution: "@aztec/stdlib@link:../../aztec_packages/yarn-project/stdlib::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
+  languageName: node
+  linkType: soft
+
+"@aztec/stdlib@link:../../aztec_packages/yarn-project/stdlib::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client":
+  version: 0.0.0-use.local
+  resolution: "@aztec/stdlib@link:../../aztec_packages/yarn-project/stdlib::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client"
   languageName: node
   linkType: soft
 
@@ -1023,6 +1053,7 @@ __metadata:
     "@aztec/wallet-sdk": "link:../../aztec_packages/yarn-project/wallet-sdk"
     "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets"
     "@jest/globals": "npm:^30.0.0"
+    "@oxide/oxide-client": "link:../oxide-client"
     "@oxide/tee": "link:../tee"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"
@@ -1032,6 +1063,33 @@ __metadata:
     jest-extended: "npm:^6.0.0"
     typescript: "npm:^5.3.3"
     viem: "npm:@aztec/viem@2.38.2"
+  languageName: unknown
+  linkType: soft
+
+"@oxide/oxide-client@link:../oxide-client::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
+  version: 0.0.0-use.local
+  resolution: "@oxide/oxide-client@link:../oxide-client::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
+  languageName: node
+  linkType: soft
+
+"@oxide/oxide-client@link:../oxide-client::locator=%40oxide%2Fscripts%40workspace%3Ascripts":
+  version: 0.0.0-use.local
+  resolution: "@oxide/oxide-client@link:../oxide-client::locator=%40oxide%2Fscripts%40workspace%3Ascripts"
+  languageName: node
+  linkType: soft
+
+"@oxide/oxide-client@workspace:oxide-client":
+  version: 0.0.0-use.local
+  resolution: "@oxide/oxide-client@workspace:oxide-client"
+  dependencies:
+    "@aztec/accounts": "link:../../aztec_packages/yarn-project/accounts"
+    "@aztec/aztec.js": "link:../../aztec_packages/yarn-project/aztec.js"
+    "@aztec/ethereum": "link:../../aztec_packages/yarn-project/ethereum"
+    "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation"
+    "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib"
+    "@oxide/tee": "link:../tee"
+    "@types/node": "npm:^22.15.17"
+    typescript: "npm:^5.3.3"
   languageName: unknown
   linkType: soft
 
@@ -1047,6 +1105,7 @@ __metadata:
     "@aztec/noir-contracts.js": "link:../../aztec_packages/yarn-project/noir-contracts.js"
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib"
     "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets"
+    "@oxide/oxide-client": "link:../oxide-client"
     "@oxide/tee": "link:../tee"
     "@types/node": "npm:^22.15.17"
     dotenv: "npm:^17.4.2"
@@ -1058,6 +1117,12 @@ __metadata:
 "@oxide/tee@link:../tee::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
   version: 0.0.0-use.local
   resolution: "@oxide/tee@link:../tee::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
+  languageName: node
+  linkType: soft
+
+"@oxide/tee@link:../tee::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client":
+  version: 0.0.0-use.local
+  resolution: "@oxide/tee@link:../tee::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client"
   languageName: node
   linkType: soft
 
