@@ -40,6 +40,6 @@ export function tokenAddress(): Hex {
   return requireEnv('TOKEN_ADDRESS') as Hex;
 }
 
-export function l2BridgeAddress(): AztecAddress {
-  return AztecAddress.fromString(requireEnv('L2_BRIDGE_ADDRESS'));
+export function l2TokenAddress(): AztecAddress {
+  return AztecAddress.fromString(requireEnv('L2_TOKEN_ADDRESS'));
 }

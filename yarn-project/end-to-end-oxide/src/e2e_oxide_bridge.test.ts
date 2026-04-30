@@ -25,7 +25,7 @@ import {
   TestERC20Abi,
   TestERC20Bytecode,
 } from '../artifacts/l1_artifacts.js';
-import { AssertedTokenContractContract } from '../artifacts/asserted_token_contract.js';
+import { AssertedTokenContractContract } from '../artifacts/AssertedTokenContract.js';
 import { CompleteAddress, getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
 import { computeL2ToL1MessageHash, computeSecretHash, siloNullifier } from '@aztec/stdlib/hash';
 import { computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
@@ -100,9 +100,16 @@ describe('e2e_oxide_bridge', () => {
   const TEE_METADATA_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeMetadataCapsuleKey')]);
   const TEE_EXIT_MESSAGE_HASHES_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeExitMessageHashesCapsuleKey')]);
   const NOTE_SIGNATURE_CAPSULE_SLOT = sha256ToField([Buffer.from('ASSERTED_TOKEN::NOTE_SIGNATURE')]);
+  const STRICT_MODE_CAPSULE_SLOT = sha256ToField([Buffer.from('ASSERTED_TOKEN::STRICT_MODE_CAPSULE_SLOT')]);
 
   function buildSeedCapsule(): Capsule {
     return new Capsule(contract.address, SEED_CAPSULE_SLOT, [Fr.random()]);
+  }
+
+  /** Strict-mode capsule: when present, the contract aborts if a per-note signature capsule
+   * is missing instead of silently substituting zeros. Attached on submission only. */
+  function buildStrictModeCapsule(): Capsule {
+    return new Capsule(contract.address, STRICT_MODE_CAPSULE_SLOT, [Fr.ONE]);
   }
 
   function buildTeeNotesCapsule(teeNotes: Tuple<Fr, typeof MAX_EFFECTS>): Capsule {
@@ -152,12 +159,13 @@ describe('e2e_oxide_bridge', () => {
     messageKey: Fr,
   ): Promise<TxReceipt> {
     const randomnessSeedCapsule = buildSeedCapsule();
+    const resetCall = contract.methods.reset_note_index();
 
     logger.info(`Claiming ${amount} for ${owner} with messageLeafIndex=${messageLeafIndex}`);
-    const simulation = await contract.methods
+    const claimSimCall = contract.methods
       .claim(owner, amount, sharedSecret, new Fr(messageLeafIndex))
-      .with({ capsules: [randomnessSeedCapsule] })
-      .simulate({ from: owner });
+      .with({ capsules: [randomnessSeedCapsule] });
+    const [, simulation] = await new BatchCall(wallet, [resetCall, claimSimCall]).simulate({ from: owner });
 
     const collected = collectTokenEffects(contract.address, simulation.offchainEffects);
     const anchorBlockHeader = await wallet.getSyncedBlockHeader();
@@ -206,12 +214,12 @@ describe('e2e_oxide_bridge', () => {
 
     const claimCall = contract.methods
       .claim(owner, amount, sharedSecret, new Fr(messageLeafIndex))
-      .with({ capsules: [randomnessSeedCapsule, ...signatureCapsules] });
+      .with({ capsules: [randomnessSeedCapsule, buildStrictModeCapsule(), ...signatureCapsules] });
     const publishDaCall = contract.methods
       .publish_da()
       .with({ capsules: [teeNotesCapsule, requiredNullifiersCapsule, metadataCapsule, exitMessageHashesCapsule] });
 
-    const { receipt } = await new BatchCall(wallet, [claimCall, publishDaCall]).send({ from: owner });
+    const { receipt } = await new BatchCall(wallet, [resetCall, claimCall, publishDaCall]).send({ from: owner });
     return receipt;
   }
 
@@ -222,12 +230,13 @@ describe('e2e_oxide_bridge', () => {
     amount: bigint,
   ): Promise<{ receipt: TxReceipt; operation: TokenOperation; initiation: SignTokenOperationOutput }> {
     const randomnessSeedCapsule = buildSeedCapsule();
+    const resetCall = contract.methods.reset_note_index();
 
     logger.info(`Withdrawing ${amount} from ${from} to L1 ${l1Recipient}`);
-    const simulation = await contract.methods
+    const withdrawSimCall = contract.methods
       .withdraw(from, l1Recipient, amount)
-      .with({ capsules: [randomnessSeedCapsule] })
-      .simulate({ from });
+      .with({ capsules: [randomnessSeedCapsule] });
+    const [, simulation] = await new BatchCall(wallet, [resetCall, withdrawSimCall]).simulate({ from });
 
     const collected = collectTokenEffects(contract.address, simulation.offchainEffects);
 
@@ -265,12 +274,12 @@ describe('e2e_oxide_bridge', () => {
 
     const withdrawCall = contract.methods
       .withdraw(from, l1Recipient, amount)
-      .with({ capsules: [randomnessSeedCapsule, ...signatureCapsules] });
+      .with({ capsules: [randomnessSeedCapsule, buildStrictModeCapsule(), ...signatureCapsules] });
     const publishDaCall = contract.methods
       .publish_da()
       .with({ capsules: [teeNotesCapsule, requiredNullifiersCapsule, metadataCapsule, exitMessageHashesCapsule] });
 
-    const { receipt } = await new BatchCall(wallet, [withdrawCall, publishDaCall]).send({ from });
+    const { receipt } = await new BatchCall(wallet, [resetCall, withdrawCall, publishDaCall]).send({ from });
     return { receipt, operation: tokenOperation, initiation };
   }
 
@@ -281,12 +290,13 @@ describe('e2e_oxide_bridge', () => {
     anchorBlockHeader: BlockHeader,
   ): Promise<{ operation: TokenOperation; lowNullifierMembershipWitnesses: NullifierMembershipWitness[] }> {
     const randomnessSeedCapsule = buildSeedCapsule();
+    const resetCall = contract.methods.reset_note_index();
 
     logger.info(`Preparing frozen-notes withdrawal spend of ${amount} from ${from} to L1 ${l1Recipient}`);
-    const simulation = await contract.methods
+    const withdrawSimCall = contract.methods
       .withdraw(from, l1Recipient, amount)
-      .with({ capsules: [randomnessSeedCapsule] })
-      .simulate({ from });
+      .with({ capsules: [randomnessSeedCapsule] });
+    const [, simulation] = await new BatchCall(wallet, [resetCall, withdrawSimCall]).simulate({ from });
 
     const collected = collectTokenEffects(contract.address, simulation.offchainEffects);
     const spendMetadata = await Promise.all(
@@ -328,12 +338,11 @@ describe('e2e_oxide_bridge', () => {
 
   async function transfer(signer: TeeSigner, from: AztecAddress, to: AztecAddress, amount: bigint): Promise<TxReceipt> {
     const randomnessSeedCapsule = buildSeedCapsule();
+    const resetCall = contract.methods.reset_note_index();
 
     logger.info(`Transferring ${amount} from ${from} to ${to}`);
-    const simulation = await contract.methods
-      .transfer(from, to, amount)
-      .with({ capsules: [randomnessSeedCapsule] })
-      .simulate({ from });
+    const transferSimCall = contract.methods.transfer(from, to, amount).with({ capsules: [randomnessSeedCapsule] });
+    const [, simulation] = await new BatchCall(wallet, [resetCall, transferSimCall]).simulate({ from });
 
     const collected = collectTokenEffects(contract.address, simulation.offchainEffects);
 
@@ -370,12 +379,12 @@ describe('e2e_oxide_bridge', () => {
 
     const transferCall = contract.methods
       .transfer(from, to, amount)
-      .with({ capsules: [randomnessSeedCapsule, ...signatureCapsules] });
+      .with({ capsules: [randomnessSeedCapsule, buildStrictModeCapsule(), ...signatureCapsules] });
     const publishDaCall = contract.methods
       .publish_da()
       .with({ capsules: [teeNotesCapsule, requiredNullifiersCapsule, metadataCapsule, exitMessageHashesCapsule] });
 
-    const { receipt } = await new BatchCall(wallet, [transferCall, publishDaCall]).send({ from });
+    const { receipt } = await new BatchCall(wallet, [resetCall, transferCall, publishDaCall]).send({ from });
     return receipt;
   }
 
@@ -502,7 +511,7 @@ describe('e2e_oxide_bridge', () => {
       ({ contract } = await AssertedTokenContractContract.deploy(wallet, portalAddress).send({ from: alice }));
       logger.info(`AssertedTokenContract deployed at ${contract.address}`);
 
-      logger.info('Initializing portal with the L2 bridge address');
+      logger.info('Initializing portal with the L2 token address');
       const bridgeBytes32 = contract.address.toField().toBuffer();
       await l1Client.waitForTransactionReceipt({
         hash: await portal.write.initialize([`0x${bridgeBytes32.toString('hex')}` as Hex]),
@@ -543,7 +552,13 @@ describe('e2e_oxide_bridge', () => {
         try {
           const decoded = decodeEventLog({ abi: TEEPortalAbi, data: log.data, topics: log.topics });
           if (decoded.eventName === 'TeeAdded') {
-            const args = decoded.args as { tee: Hex; grumpkinX: Hex; grumpkinY: Hex; key: Hex; index: bigint };
+            const args = decoded.args as unknown as {
+              tee: Hex;
+              grumpkinX: Hex;
+              grumpkinY: Hex;
+              key: Hex;
+              index: bigint;
+            };
             registrationMessageKey = Fr.fromHexString(args.key);
             registrationLeafIndex = args.index;
             break;
@@ -598,7 +613,7 @@ describe('e2e_oxide_bridge', () => {
         try {
           const decoded = decodeEventLog({ abi: TEEPortalAbi, data: log.data, topics: log.topics });
           if (decoded.eventName === 'Deposit') {
-            const args = decoded.args as { index: bigint; key: Hex };
+            const args = decoded.args as unknown as { index: bigint; key: Hex };
             messageLeafIndex = args.index;
             messageKey = Fr.fromHexString(args.key);
             break;

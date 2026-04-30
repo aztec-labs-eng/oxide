@@ -9,7 +9,7 @@ import { type BridgeContext, TeeSigner } from '@oxide/tee/signer.js';
 
 import type { Hex } from 'viem';
 
-import { l2BridgeAddress, portalAddress, requireEnv } from './env.js';
+import { l2TokenAddress, portalAddress, requireEnv } from './env.js';
 
 export async function loadTeeSigner(node: AztecNode): Promise<TeeSigner> {
   const info = await node.getNodeInfo();
@@ -21,7 +21,7 @@ export async function loadTeeSigner(node: AztecNode): Promise<TeeSigner> {
   const bridgeContext: BridgeContext = {
     l1Portal: EthAddress.fromString(portalAddress()),
     l1ChainId: BigInt(info.l1ChainId),
-    l2Bridge: l2BridgeAddress(),
+    l2Bridge: l2TokenAddress(),
     rollupVersion: BigInt(info.rollupVersion),
     constantSecret: Fr.ZERO,
     constantSecretHash: await computeSecretHash(Fr.ZERO),

@@ -73,7 +73,7 @@ async function main() {
   const ctx = await setupContext({ aliases: [fromAlias], l1: true, tee: true });
   const teeSigner = ctx.teeSigner!;
   const portalAddr = env.portalAddress();
-  const bridgeAddr = env.l2BridgeAddress();
+  const l2TokenAddr = env.l2TokenAddress();
 
   const { TxHash } = await import('@aztec/stdlib/tx');
   const burnTxHashObj = TxHash.fromString(burnTxHash);
@@ -84,7 +84,7 @@ async function main() {
 
   const expectedContent = await getWithdrawContentHash(l1Recipient, amount);
   const expectedMessageHash = await computeL2ToL1MessageHash({
-    l2Sender: bridgeAddr,
+    l2Sender: l2TokenAddr,
     l1Recipient: EthAddress.fromString(portalAddr),
     content: expectedContent,
     rollupVersion: new Fr(BigInt(ctx.info.rollupVersion)),

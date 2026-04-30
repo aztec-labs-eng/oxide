@@ -9,7 +9,6 @@ import { createExtendedL1Client } from '@aztec/ethereum/client';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
 import type { AccountManager } from '@aztec/aztec.js/wallet';
-import type { BlockHeader } from '@aztec/stdlib/tx';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 import type { TeeSigner } from '@oxide/tee/signer.js';
 
@@ -73,7 +72,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
 
   // Register every other stored alias as a sender so the PXE can derive
   // sender-aware tags for incoming notes from any of them. Without this, a
-  // recipient-only PXE only scans self-tags and misses notes from third parties.
+  // recipient-only PXE only scans self-tags and misses notes from other parties.
   const ownedAliases = new Set(Object.keys(accounts));
   for (const alias of accountStore.listAll()) {
     if (ownedAliases.has(alias)) {
@@ -109,12 +108,6 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
     accounts,
     teeSigner,
   };
-}
-
-/** EmbeddedWallet hides `pxe` behind protected; this is the lone public-API gap we have to reach through. */
-export function getSyncedBlockHeader(wallet: EmbeddedWallet): Promise<BlockHeader> {
-  const pxeRef = wallet as unknown as { pxe: { getSyncedBlockHeader: () => Promise<BlockHeader> } };
-  return pxeRef.pxe.getSyncedBlockHeader();
 }
 
 /**

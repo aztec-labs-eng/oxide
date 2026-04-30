@@ -90,22 +90,22 @@ async function main() {
   const assertedTokenArtifact = loadContractArtifact(assertedTokenJson as NoirCompiledContract);
   const assertedTokenDeployer = new ContractDeployer(assertedTokenArtifact, ctx.wallet);
   const portalEthAddress = EthAddress.fromString(portalAddress.toString());
-  const { contract: l2Bridge, receipt: l2BridgeReceipt } = await assertedTokenDeployer
+  const { contract: l2Token, receipt: l2TokenReceipt } = await assertedTokenDeployer
     .deploy(portalEthAddress)
     .send({ from: deployer.address, fee: { paymentMethod: ctx.paymentMethod } });
-  console.log(`  L2 AssertedTokenContract: ${l2Bridge.address.toString()}`);
-  console.log(`  deploy tx: ${l2BridgeReceipt.txHash.toString()} (block ${l2BridgeReceipt.blockNumber})`);
+  console.log(`  L2 AssertedTokenContract: ${l2Token.address.toString()}`);
+  console.log(`  deploy tx: ${l2TokenReceipt.txHash.toString()} (block ${l2TokenReceipt.blockNumber})`);
 
   // ──────────────────────────────────────────────────────────────────────
-  // Stage 3: wire L1 portal to L2 bridge
+  // Stage 3: wire L1 portal to L2 token
   // ──────────────────────────────────────────────────────────────────────
-  console.log('Initializing L1 portal with L2 bridge address...');
-  const l2BridgeBytes32 = `0x${l2Bridge.address.toField().toBuffer().toString('hex')}` as Hex;
+  console.log('Initializing L1 portal with L2 token address...');
+  const l2TokenBytes32 = `0x${l2Token.address.toField().toBuffer().toString('hex')}` as Hex;
   const initTxHash = await l1Client.writeContract({
     address: portalAddress.toString() as Hex,
     abi: TEEPortalArtifact.abi,
     functionName: 'initialize',
-    args: [l2BridgeBytes32],
+    args: [l2TokenBytes32],
   });
   await l1Client.waitForTransactionReceipt({ hash: initTxHash });
   console.log(`  initialize tx: ${initTxHash}`);
@@ -120,7 +120,7 @@ async function main() {
   console.log(`PREDICATE_ADDRESS=${predicateAddress}`);
   console.log(`FORCED_EXIT_VERIFIER_ADDRESS=${forcedExitVerifierAddress}`);
   console.log(`PORTAL_ADDRESS=${portalAddress}`);
-  console.log(`L2_BRIDGE_ADDRESS=${l2Bridge.address.toString()}`);
+  console.log(`L2_TOKEN_ADDRESS=${l2Token.address.toString()}`);
 }
 
 main().catch(err => {

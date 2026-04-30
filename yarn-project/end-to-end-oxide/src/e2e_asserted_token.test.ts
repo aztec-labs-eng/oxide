@@ -8,7 +8,7 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import type { Tuple } from '@aztec/foundation/serialize';
-import { AssertedTokenContractContract } from '../artifacts/asserted_token_contract.js';
+import { AssertedTokenContractContract } from '../artifacts/AssertedTokenContract.js';
 import type { BlockHash } from '@aztec/stdlib/block';
 import { CompleteAddress, getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
 import { Capsule, type TxHash, type TxReceipt } from '@aztec/stdlib/tx';
@@ -75,9 +75,18 @@ describe('e2e_asserted_token', () => {
   /** Capsule slot matching ASSERTED_TOKEN_NOTE_SIGNATURE_CAPSULE_SLOT in the Noir contract. */
   const NOTE_SIGNATURE_CAPSULE_SLOT = sha256ToField([Buffer.from('ASSERTED_TOKEN::NOTE_SIGNATURE')]);
 
+  /** Capsule slot matching STRICT_MODE_CAPSULE_SLOT in the Noir contract. */
+  const STRICT_MODE_CAPSULE_SLOT = sha256ToField([Buffer.from('ASSERTED_TOKEN::STRICT_MODE_CAPSULE_SLOT')]);
+
   /** Build a transient capsule that provides the randomness seed for insert_with_seed(). */
   function buildSeedCapsule(): Capsule {
     return new Capsule(contract.address, SEED_CAPSULE_SLOT, [Fr.random()]);
+  }
+
+  /** Strict-mode capsule: when present, the contract aborts if a per-note signature capsule
+   * is missing instead of silently substituting zeros. Attached on submission only. */
+  function buildStrictModeCapsule(): Capsule {
+    return new Capsule(contract.address, STRICT_MODE_CAPSULE_SLOT, [Fr.ONE]);
   }
 
   function buildTeeNotesCapsule(teeNotes: Tuple<Fr, typeof MAX_EFFECTS>): Capsule {
@@ -108,8 +117,7 @@ describe('e2e_asserted_token', () => {
   }
 
   function createTeeSigner() {
-    // This test never exercises deposits/exits, so the L1 bridge fields are unused; only
-    // `l2Bridge` matters because the signer derives `tokenAddress` from it.
+    // This test never exercises deposits/exits, so the L1 bridge fields are unused
     const bridgeContext: BridgeContext = {
       l1Portal: EthAddress.ZERO,
       l1ChainId: 0n,
@@ -132,12 +140,11 @@ describe('e2e_asserted_token', () => {
 
   async function mint(signer: TeeSigner, amount: bigint, owner: AztecAddress): Promise<TxReceipt> {
     const randomnessSeedCapsule = buildSeedCapsule();
+    const resetCall = contract.methods.reset_note_index();
 
     logger.info('Minting tokens');
-    const simulation = await contract.methods
-      .mint(owner, amount)
-      .with({ capsules: [randomnessSeedCapsule] })
-      .simulate({ from: owner });
+    const mintSimCall = contract.methods.mint(owner, amount).with({ capsules: [randomnessSeedCapsule] });
+    const [, simulation] = await new BatchCall(wallet, [resetCall, mintSimCall]).simulate({ from: owner });
 
     const collected = collectTokenEffects(contract.address, simulation.offchainEffects);
     // Mint has no nullified notes, so no spend metadata is needed.
@@ -166,12 +173,12 @@ describe('e2e_asserted_token', () => {
 
     const mintCall = contract.methods
       .mint(owner, amount)
-      .with({ capsules: [randomnessSeedCapsule, ...signatureCapsules] });
+      .with({ capsules: [randomnessSeedCapsule, buildStrictModeCapsule(), ...signatureCapsules] });
     const publishDaCall = contract.methods
       .publish_da()
       .with({ capsules: [teeNotesCapsule, requiredNullifiersCapsule, metadataCapsule, exitMessageHashesCapsule] });
 
-    const { receipt: mintReceipt } = await new BatchCall(wallet, [mintCall, publishDaCall]).send({
+    const { receipt: mintReceipt } = await new BatchCall(wallet, [resetCall, mintCall, publishDaCall]).send({
       from: owner,
     });
 
@@ -180,12 +187,11 @@ describe('e2e_asserted_token', () => {
 
   async function transfer(signer: TeeSigner, from: AztecAddress, to: AztecAddress, amount: bigint): Promise<TxReceipt> {
     const randomnessSeedCapsule = buildSeedCapsule();
+    const resetCall = contract.methods.reset_note_index();
 
     logger.info(`Transferring ${amount} from ${from} to ${to}`);
-    const simulation = await contract.methods
-      .transfer(from, to, amount)
-      .with({ capsules: [randomnessSeedCapsule] })
-      .simulate({ from });
+    const transferSimCall = contract.methods.transfer(from, to, amount).with({ capsules: [randomnessSeedCapsule] });
+    const [, simulation] = await new BatchCall(wallet, [resetCall, transferSimCall]).simulate({ from });
 
     const collected = collectTokenEffects(contract.address, simulation.offchainEffects);
 
@@ -223,12 +229,14 @@ describe('e2e_asserted_token', () => {
 
     const transferCall = contract.methods
       .transfer(from, to, amount)
-      .with({ capsules: [randomnessSeedCapsule, ...signatureCapsules] });
+      .with({ capsules: [randomnessSeedCapsule, buildStrictModeCapsule(), ...signatureCapsules] });
     const publishDaCall = contract.methods
       .publish_da()
       .with({ capsules: [teeNotesCapsule, requiredNullifiersCapsule, metadataCapsule, exitMessageHashesCapsule] });
 
-    const { receipt: transferReceipt } = await new BatchCall(wallet, [transferCall, publishDaCall]).send({ from });
+    const { receipt: transferReceipt } = await new BatchCall(wallet, [resetCall, transferCall, publishDaCall]).send({
+      from,
+    });
 
     return transferReceipt;
   }

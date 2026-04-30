@@ -17,7 +17,7 @@ import { getOrCreateAccount, setupContext } from '../lib/setup.js';
 
 async function main() {
   const portalAddress = env.portalAddress();
-  const l2BridgeAddress = env.l2BridgeAddress();
+  const l2TokenAddress = env.l2TokenAddress();
 
   // ──────────────────────────────────────────────────────────────────────
   // Step 1: generate TEE keys (secp256k1 + Grumpkin). Print them up-front so
@@ -94,15 +94,15 @@ async function main() {
   const deployer = await getOrCreateAccount('deployer', ctx.wallet, ctx.paymentMethod);
 
   const assertedTokenArtifact = loadContractArtifact(assertedTokenJson as NoirCompiledContract);
-  const l2BridgeInstance = await ctx.node.getContract(l2BridgeAddress);
-  if (!l2BridgeInstance) {
-    throw new Error(`L2 bridge instance not registered at ${l2BridgeAddress.toString()}`);
+  const l2TokenInstance = await ctx.node.getContract(l2TokenAddress);
+  if (!l2TokenInstance) {
+    throw new Error(`L2 token instance not registered at ${l2TokenAddress.toString()}`);
   }
-  await ctx.wallet.registerContract(l2BridgeInstance, assertedTokenArtifact);
-  const l2Bridge = Contract.at(l2BridgeAddress, assertedTokenArtifact, ctx.wallet);
+  await ctx.wallet.registerContract(l2TokenInstance, assertedTokenArtifact);
+  const l2Token = Contract.at(l2TokenAddress, assertedTokenArtifact, ctx.wallet);
 
   console.log('Calling consume_signer_registration on L2 (sponsored fee, real proof, ~10s)...');
-  const consumeReceipt = await l2Bridge.methods
+  const consumeReceipt = await l2Token.methods
     .consume_signer_registration(
       EthAddress.fromString(ethSigner.address.toString()),
       grumpkinPub.x,

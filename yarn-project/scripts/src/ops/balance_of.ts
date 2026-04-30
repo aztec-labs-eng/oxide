@@ -14,17 +14,17 @@ async function main() {
 
   const ctx = await setupContext({ aliases: [alias] });
   const account = ctx.accounts[alias];
-  const bridgeAddress = env.l2BridgeAddress();
+  const tokenAddress = env.l2TokenAddress();
 
-  const bridgeInstance = await ctx.node.getContract(bridgeAddress);
-  if (!bridgeInstance) {
-    throw new Error(`L2 bridge instance not registered at ${bridgeAddress.toString()}`);
+  const tokenInstance = await ctx.node.getContract(tokenAddress);
+  if (!tokenInstance) {
+    throw new Error(`L2 token instance not registered at ${tokenAddress.toString()}`);
   }
   const artifact = loadContractArtifact(assertedTokenJson as NoirCompiledContract);
-  await ctx.wallet.registerContract(bridgeInstance, artifact);
+  await ctx.wallet.registerContract(tokenInstance, artifact);
 
-  const bridge = Contract.at(bridgeAddress, artifact, ctx.wallet);
-  const { result } = await bridge.methods.balance_of_private(account.address).simulate({ from: account.address });
+  const token = Contract.at(tokenAddress, artifact, ctx.wallet);
+  const { result } = await token.methods.balance_of_private(account.address).simulate({ from: account.address });
   console.log(`${alias} (${account.address.toString()}): ${result}`);
 }
 

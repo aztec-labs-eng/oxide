@@ -1,5 +1,5 @@
 import { loadContractArtifact, type NoirCompiledContract } from '@aztec/aztec.js/abi';
-import { BatchCall, Contract } from '@aztec/aztec.js/contracts';
+import { BatchCall, Contract, extractOffchainOutput, toSimulateOptions } from '@aztec/aztec.js/contracts';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { Capsule } from '@aztec/stdlib/tx';
 import {
@@ -13,14 +13,14 @@ import assertedTokenJson from '../../../../noir-projects/asserted_token_contract
 import {
   NOTE_SIGNATURE_CAPSULE_SLOT,
   buildSeedCapsule,
+  buildStrictModeCapsule,
   buildTeeExitMessageHashesCapsule,
   buildTeeMetadataCapsule,
   buildTeeNotesCapsule,
   buildTeeRequiredNullifiersCapsule,
 } from '../lib/capsules.js';
 import * as env from '../lib/env.js';
-import { getSyncedBlockHeader, setupContext } from '../lib/setup.js';
-import { simulateWithRealAccount } from '../lib/simulate_real_account.js';
+import { setupContext } from '../lib/setup.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 
 async function main() {
@@ -36,38 +36,43 @@ async function main() {
   const from = ctx.accounts[fromAlias];
   const to = ctx.accounts[toAlias];
   const teeSigner = ctx.teeSigner!;
-  const bridgeAddr = env.l2BridgeAddress();
+  const tokenAddr = env.l2TokenAddress();
 
-  const bridgeInstance = await ctx.node.getContract(bridgeAddr);
-  if (!bridgeInstance) {
-    throw new Error(`L2 bridge instance not registered at ${bridgeAddr.toString()}`);
+  const tokenInstance = await ctx.node.getContract(tokenAddr);
+  if (!tokenInstance) {
+    throw new Error(`L2 token instance not registered at ${tokenAddr.toString()}`);
   }
-  const bridgeArtifact = loadContractArtifact(assertedTokenJson as NoirCompiledContract);
-  await ctx.wallet.registerContract(bridgeInstance, bridgeArtifact);
-  const bridge = Contract.at(bridgeAddr, bridgeArtifact, ctx.wallet);
+  const tokenArtifact = loadContractArtifact(assertedTokenJson as NoirCompiledContract);
+  await ctx.wallet.registerContract(tokenInstance, tokenArtifact);
+  const token = Contract.at(tokenAddr, tokenArtifact, ctx.wallet);
 
   console.log(`Transferring ${amount} from ${fromAlias} → ${toAlias}`);
-  const seedCapsule = buildSeedCapsule(bridgeAddr);
-  const transferPayload = await bridge.methods
-    .transfer(from.address, to.address, amount)
-    .with({ capsules: [seedCapsule] })
-    .request({ fee: { paymentMethod: ctx.paymentMethod } });
-  const simulation = await simulateWithRealAccount(ctx.wallet, transferPayload, {
-    from: from.address,
-    paymentMethod: ctx.paymentMethod,
-  });
 
-  const collected = collectTokenEffects(bridgeAddr, simulation.offchainEffects);
+  const resetCall = token.methods.reset_note_index();
+
+  const seedCapsule = buildSeedCapsule(tokenAddr);
+  const transferSimCall = token.methods
+    .transfer(from.address, to.address, amount)
+    .with({ capsules: [seedCapsule] });
+  const simPayload = await new BatchCall(ctx.wallet, [resetCall, transferSimCall]).request({
+    fee: { paymentMethod: ctx.paymentMethod },
+  });
+  const simResult = await ctx.wallet.simulateTx(
+    simPayload,
+    toSimulateOptions({ from: from.address, fee: { paymentMethod: ctx.paymentMethod } }),
+  );
+  const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader;
+  const { offchainEffects } = extractOffchainOutput(
+    simResult.offchainEffects,
+    anchorBlockHeader.globalVariables.timestamp,
+  );
+
+  const collected = collectTokenEffects(tokenAddr, offchainEffects);
   const spendMetadata = await Promise.all(
     collected.nullifiedNotes.map(n => buildSpendMetadataFor(fromAlias, n.creationTxHash)),
   );
 
-  const tokenOperation = await buildTokenOperation(
-    ctx.node,
-    await getSyncedBlockHeader(ctx.wallet),
-    collected,
-    spendMetadata,
-  );
+  const tokenOperation = await buildTokenOperation(ctx.node, anchorBlockHeader, collected, spendMetadata);
 
   const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } = await teeSigner.signTokenOperation(
     tokenOperation,
@@ -78,25 +83,26 @@ async function main() {
     tokenOperation.createdNotes.map(async (note, i) => {
       const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, note.randomness]);
       const sig = signatures[i];
-      return new Capsule(bridgeAddr, slot, [sig.sLo, sig.sHi, sig.eLo, sig.eHi]);
+      return new Capsule(tokenAddr, slot, [sig.sLo, sig.sHi, sig.eLo, sig.eHi]);
     }),
   );
-  const teeNotesCapsule = buildTeeNotesCapsule(bridgeAddr, teeNotes);
-  const requiredNullifiersCapsule = buildTeeRequiredNullifiersCapsule(bridgeAddr, requiredNullifiers);
+  const teeNotesCapsule = buildTeeNotesCapsule(tokenAddr, teeNotes);
+  const requiredNullifiersCapsule = buildTeeRequiredNullifiersCapsule(tokenAddr, requiredNullifiers);
   const metadataCapsule = buildTeeMetadataCapsule(
-    bridgeAddr,
+    tokenAddr,
     new TEEMetadata(teeSigner.publicKey.x, teeSigner.publicKey.y, await tokenOperation.anchorBlockHeader.hash()),
   );
-  const exitMessageHashesCapsule = buildTeeExitMessageHashesCapsule(bridgeAddr, exitMessageHashes);
+  const exitMessageHashesCapsule = buildTeeExitMessageHashesCapsule(tokenAddr, exitMessageHashes);
 
-  const transferCall = bridge.methods
+  const strictModeCapsule = buildStrictModeCapsule(tokenAddr);
+  const transferCall = token.methods
     .transfer(from.address, to.address, amount)
-    .with({ capsules: [seedCapsule, ...signatureCapsules] });
-  const publishDaCall = bridge.methods
+    .with({ capsules: [seedCapsule, strictModeCapsule, ...signatureCapsules] });
+  const publishDaCall = token.methods
     .publish_da()
     .with({ capsules: [teeNotesCapsule, requiredNullifiersCapsule, metadataCapsule, exitMessageHashesCapsule] });
 
-  const { receipt } = await new BatchCall(ctx.wallet, [transferCall, publishDaCall]).send({
+  const { receipt } = await new BatchCall(ctx.wallet, [resetCall, transferCall, publishDaCall]).send({
     from: from.address,
     fee: { paymentMethod: ctx.paymentMethod },
   });
