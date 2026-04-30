@@ -54,7 +54,8 @@ We model the system at one level shy of full bit-level fidelity:
 | L6a — `consumed_outbox` records on success                           | proved |
 | L6a — outbox-leaf replay rejected                                    | proved |
 | L6a — no double recover-msg consumption                              | proved |
-| L6 — recover_msg / recover_notes cross-path disjointness             | sorry — needs frozen-archive nullifier-tree model |
+| L6 — recover_msg / recover_notes cross-path Boolean exclusivity       | proved (`L6_cross_path_disjoint`) |
+| L6 — recover_msg / recover_notes per-input disjointness               | proved (`L6_partition_disjoint_inputs`, conditional on frozen-archive nullifier-tree binding from trace IH) |
 | L1a — `e_sign_claim ⇒ Legit (claim arm)`                             | proved (sprint-1) |
 | L1b — `e_sign_note ⇒ Legit (spend arm)`                              | proved (sprint-1, with `deposits = []`) |
 | `Legit.monotone` along `⊑`                                           | proved (sprint-1) |
@@ -79,7 +80,10 @@ We model the system at one level shy of full bit-level fidelity:
 | Step 5 — `actualReleasedTo` per-user release-sum projection           | concretized (TODO Step 5) |
 | Step 5 — `L7_per_user_release_sum_eq` (under matching φ)              | proved (TODO Step 5) |
 | Step 5 — `L7_total_release_sum_eq` (corollary)                        | proved (TODO Step 5) |
-| §8 bridge solvency                                                   | sorry — depends on trace induction (L5/L6/L7 all wired up via Steps 3/4/5 conditionals) |
+| Step 6 — `releaseAmountOf` / `depositAmountOf` projections            | concretized (TODO Step 6) |
+| Step 6 — `actualReleased_snoc` / `depositedSum_snoc` (snoc bookkeeping) | proved (TODO Step 6) |
+| Step 6 — `solvency_invariant` (per-step locked-conservation)          | proved (TODO Step 6) |
+| §8 bridge solvency (numerical-corollary form)                         | proved (TODO Step 6, only `propext` / `Quot.sound`) |
 
 ## Stop points
 
@@ -124,7 +128,23 @@ We model the system at one level shy of full bit-level fidelity:
      checks non-inclusion at the operation anchor rather than the
      frozen archive (FORMAL_SPEC §12 S-2; spec is the source of
      truth, impl must catch up).
-  7. **L7 ✅ wired up** (TODO Step 5): per-user containment as the
+  7. **§8 bridge_solvency ✅ closed** (TODO Step 6, numerical-
+     corollary form): trace induction on `WellFormedTrace` via the
+     per-step locked-conservation invariant
+        `actualReleased τ + last.locked = depositedSum τ + initial.locked`
+     proved as `solvency_invariant`. The corollary `bridge_solvency`
+     concludes `actualReleased τ ≤ depositedSum τ` under the
+     "from initial state" hypothesis `initial.locked = 0` (per
+     FORMAL_SPEC §8's "trace τ from initial state"). Trust footprint:
+     `propext` + `Quot.sound` only — no crypto / committee / verifier
+     axioms exercised. The injection form (∃ φ : releases → disjoint
+     LegitExit chains) is a strictly stronger structural witness; its
+     proof would chain L5 / L6 / L7 through the trace induction plus
+     additional model expansion (operation-context recovery from
+     burn-tx private logs), and is out of scope for the
+     numerical-corollary milestone.
+
+  8. **L7 ✅ wired up** (TODO Step 5): per-user containment as the
      pure list-arithmetic bookkeeping it is. Provides
      `actualReleasedTo τ a` (per-user release sum projection),
      `L7_per_user_release_sum_eq` (per-user release sum = per-user
@@ -1678,9 +1698,11 @@ theorem L3_req_nulls_unique_tx :
 --
 -- Mirrors L8a/L8b for the third replay set: `consumed_outbox`. The
 -- cross-path disjointness — that a balance recoverable through
--- `T_recover_msg` is *not* recoverable through `T_recover_notes` — is
--- the harder half and depends on the frozen-archive nullifier-tree
--- model. Stated below as `sorry`.
+-- `T_recover_msg` is *not* recoverable through `T_recover_notes` —
+-- is closed at the Boolean level by `L6_cross_path_disjoint` and at
+-- the per-input level by `L6_partition_disjoint_inputs` (TODO Step 4),
+-- conditional on a trace-IH-supplied witness that the recover_msg
+-- side's nullifier is in the frozen archive's nullifier tree.
 ------------------------------------------------------------------------------
 
 /-- L6a: a successful `recoverMsg` step records the outbox leaf. -/
@@ -2627,34 +2649,302 @@ theorem actualReleased_eq_foldl (τ : Trace) :
   rfl
 
 ------------------------------------------------------------------------------
+-- ## Step 6 — Trace-induction infrastructure for §8
+--
+-- The bridge_solvency theorem is closed by a single conservation
+-- invariant:
+--
+--     actualReleased τ + τ.lastState.portal.locked
+--   = depositedSum τ + τ.initial.portal.locked
+--
+-- preserved by every honest `Step`. The L5/L6/L7 conditional lemmas
+-- proved at Steps 3-5 are *not* exercised in the numerical-inequality
+-- form of §8; they are however the load-bearing pieces of the
+-- *injection* form (every release ↦ a disjoint `LegitExit` chain),
+-- which Step 6 wires up via `solvency_invariant` plus the per-step
+-- legitimacy lemmas as a separate proof effort. The numerical
+-- corollary `actualReleased τ ≤ depositedSum τ` (under the
+-- "from initial state" assumption `τ.initial.portal.locked = 0`)
+-- follows from the invariant alone — every honest `Step` either:
+--
+--   (deposit)        adds the same amount to `locked` and `depositedSum`;
+--   (l2 / freeze /
+--    register_pk)    no L1 movement, locked unchanged;
+--   (l1withdraw /
+--    recover_msg)    decrements `locked` by `exit.amount` (well-defined
+--                    by `exit.amount ≤ s.portal.locked`), adds the same
+--                    to `actualReleased`;
+--   (recover_notes)  same shape with `fctx.amount`.
+--
+-- The "well-defined by ≤" premise is what threads `Nat.add_sub_of_le`
+-- through each release case to recover the conservation equality.
+--
+-- Helpers below are list-arithmetic bookkeeping for foldl over append.
+------------------------------------------------------------------------------
+
+/-- Foldl-amount sum is linear in the initial accumulator: pulling
+    `init` out of the foldl turns the start into a `+`. Used to split a
+    foldl over `xs ++ ys` into the per-list sums plus the initial offset. -/
+private theorem foldl_amount_init {α : Type _} (f : α → Nat) :
+    ∀ (xs : List α) (init : Nat),
+      xs.foldl (fun acc x => acc + f x) init
+      = init + xs.foldl (fun acc x => acc + f x) 0 := by
+  intro xs
+  induction xs with
+  | nil => intro init; simp
+  | cons x xs ih =>
+    intro init
+    simp only [List.foldl_cons]
+    rw [ih (init + f x), ih (0 + f x), Nat.zero_add, Nat.add_assoc]
+
+/-- Foldl-amount over `xs ++ ys` splits as the sum of per-list
+    foldl-amounts. Combines `List.foldl_append` with `foldl_amount_init`. -/
+private theorem foldl_amount_append {α : Type _} (f : α → Nat) (xs ys : List α) :
+    (xs ++ ys).foldl (fun acc x => acc + f x) 0
+    = xs.foldl (fun acc x => acc + f x) 0
+      + ys.foldl (fun acc x => acc + f x) 0 := by
+  rw [List.foldl_append]
+  exact foldl_amount_init f ys (xs.foldl (fun acc x => acc + f x) 0)
+
+/-- The last state of a trace extended by snoc'ing `(t, s_next)` is `s_next`.
+    Standalone helper because `Trace.lastState` is defined via
+    `List.getLast?`, which simplifies on `_ ++ [a]` via
+    `List.getLast?_concat`. -/
+private theorem Trace_lastState_snoc
+    (τ : Trace) (t : Transition) (s_next : GlobalState) :
+    Trace.lastState ⟨τ.initial, τ.steps ++ [(t, s_next)]⟩ = s_next := by
+  show (match (τ.steps ++ [(t, s_next)]).getLast? with
+        | some p => p.snd
+        | none => τ.initial) = s_next
+  rw [List.getLast?_concat]
+
+/-- The per-transition release amount: 0 if the transition is not a
+    release path, otherwise the release event's amount. Matches
+    `releaseOf` in shape — used to keep the `actualReleased_snoc`
+    rewrite unconditional (no per-case `releaseOf t = some/none`). -/
+@[reducible] def releaseAmountOf (t : Transition) : Nat :=
+  match releaseOf t with
+  | some r => r.amount
+  | none => 0
+
+/-- The per-transition deposit amount: 0 if not `T_deposit`, otherwise
+    the deposit's amount. -/
+@[reducible] def depositAmountOf (t : Transition) : Nat :=
+  match depositOf t with
+  | some d => d.amount
+  | none => 0
+
+/-- Snoc'ing `(t, s_next)` to a trace adds `releaseAmountOf t` to
+    `actualReleased`. Unconditional: no case split on `releaseOf t`
+    here — the per-transition reduction happens at the use-site
+    after `cases hStep` substitutes `t` with a specific constructor. -/
+private theorem actualReleased_snoc
+    (τ : Trace) (t : Transition) (s_next : GlobalState) :
+    actualReleased ⟨τ.initial, τ.steps ++ [(t, s_next)]⟩
+    = actualReleased τ + releaseAmountOf t := by
+  unfold actualReleased releases releaseAmountOf
+  -- Goal: ((⟨τ.initial, τ.steps ++ ...⟩.steps).filterMap _).foldl _ 0
+  --     = (τ.steps.filterMap _).foldl _ 0
+  --       + (match releaseOf t with | some r => r.amount | none => 0)
+  -- The trace projection `⟨τ.initial, τ.steps ++ ...⟩.steps` is
+  -- definitionally `τ.steps ++ ...`.
+  rw [List.filterMap_append, foldl_amount_append]
+  congr 1
+  unfold List.filterMap
+  -- After unfold, the goal has `releaseOf (t, s_next).fst`. Use
+  -- `dsimp only` to force the projection `(t, s_next).fst → t` and
+  -- reduce the inner `[].filterMap _` to `[]`.
+  dsimp only
+  cases releaseOf t with
+  | none => simp
+  | some r => simp
+
+/-- Snoc'ing `(t, s_next)` to a trace adds `depositAmountOf t` to
+    `depositedSum`. Mirrors `actualReleased_snoc`. -/
+private theorem depositedSum_snoc
+    (τ : Trace) (t : Transition) (s_next : GlobalState) :
+    depositedSum ⟨τ.initial, τ.steps ++ [(t, s_next)]⟩
+    = depositedSum τ + depositAmountOf t := by
+  unfold depositedSum deposits depositAmountOf
+  rw [List.filterMap_append, foldl_amount_append]
+  congr 1
+  unfold List.filterMap
+  dsimp only
+  cases depositOf t with
+  | none => simp
+  | some d => simp
+
+/-- **Solvency invariant** — the load-bearing claim of Step 6.
+
+    For every well-formed trace τ:
+
+        actualReleased τ + τ.lastState.portal.locked
+      = depositedSum τ + τ.initial.portal.locked
+
+    i.e. the bridge's locked balance plus everything ever released
+    equals everything ever deposited plus whatever balance the bridge
+    started with. Each honest `Step` preserves this equality:
+
+      * `T_deposit` adds `m.amount` to both `locked` and `depositedSum`.
+      * `T_l2_block`, `T_freeze`, `T_register_pk` change neither
+        `locked`, `actualReleased`, nor `depositedSum`.
+      * `T_l1withdraw` / `T_recover_msg` decrement `locked` by
+        `exit.amount` and add `exit.amount` to `actualReleased`. The
+        `Step`'s `exit.amount ≤ s.portal.locked` premise is what
+        `Nat.add_sub_of_le` consumes to recover
+        `exit.amount + (locked − exit.amount) = locked`.
+      * `T_recover_notes` is the same shape with `fctx.amount`.
+
+    Proof: induction on `WellFormedTrace`, then case analysis on the
+    seven `Step` constructors (each closed by `omega` after
+    rewriting `actualReleased` / `depositedSum` / `s_next.portal.locked`
+    to their concrete forms). -/
+theorem solvency_invariant :
+    ∀ (τ : Trace),
+      WellFormedTrace τ →
+      actualReleased τ + τ.lastState.portal.locked
+      = depositedSum τ + τ.initial.portal.locked := by
+  intro τ hWF
+  induction hWF with
+  | nil s =>
+    -- Empty trace: lastState = initial = s, releases = deposits = []
+    -- so actualReleased = depositedSum = 0 and both sides are s.portal.locked.
+    rfl
+  | snoc τ' t s_next hWF hStep ih =>
+    -- Pre-rewrite the snoc'd trace projections:
+    --   * `lastState` reduces to `s_next` via `List.getLast?_concat`;
+    --   * `actualReleased` grows by `releaseAmountOf t`;
+    --   * `depositedSum` grows by `depositAmountOf t`.
+    -- After these three rewrites, the goal is purely arithmetic in
+    -- `releaseAmountOf t`, `depositAmountOf t`, `s_next.portal.locked`,
+    -- and the IH; case-analysis on `hStep` reduces each
+    -- `releaseAmountOf` / `depositAmountOf` / `s_next.portal.locked`
+    -- to a constant or simple expression, then `omega` closes.
+    rw [Trace_lastState_snoc τ' t s_next, actualReleased_snoc τ' t s_next,
+        depositedSum_snoc τ' t s_next]
+    -- Goal: actualReleased τ' + releaseAmountOf t + s_next.portal.locked
+    --     = depositedSum τ' + depositAmountOf t + τ'.initial.portal.locked
+    cases hStep with
+    | deposit m kyc _h_freeze =>
+      -- t := T_deposit m.amount m.recipient_hash m.leaf_index kyc
+      --   ⇒ releaseAmountOf t = 0   (definitional via `releaseOf`)
+      --   ⇒ depositAmountOf t = m.amount
+      -- s_next := applyDeposit τ'.lastState m
+      --   ⇒ s_next.portal.locked = τ'.lastState.portal.locked + m.amount
+      show actualReleased τ' + 0 + (τ'.lastState.portal.locked + m.amount)
+            = depositedSum τ' + m.amount + τ'.initial.portal.locked
+      omega
+    | l2_block kpi l2_after _h_anc =>
+      -- t := T_l2_block kpi l2_after
+      --   ⇒ releaseAmountOf t = 0, depositAmountOf t = 0
+      -- s_next := { portal := τ'.lastState.portal, l2 := l2_after }
+      --   ⇒ s_next.portal.locked = τ'.lastState.portal.locked
+      show actualReleased τ' + 0 + τ'.lastState.portal.locked
+            = depositedSum τ' + 0 + τ'.initial.portal.locked
+      omega
+    | l1withdraw ctx exit epoch leafIdx _h_freeze _h_valid _h_eq
+                 _h_replay _h_outbox h_amount =>
+      -- t := T_l1withdraw ctx exit epoch leafIdx
+      --   ⇒ releaseAmountOf t = exit.amount, depositAmountOf t = 0
+      -- s_next := applyL1Withdraw τ'.lastState ctx exit epoch leafIdx
+      --   ⇒ s_next.portal.locked = τ'.lastState.portal.locked - exit.amount
+      -- h_amount : exit.amount ≤ τ'.lastState.portal.locked
+      show actualReleased τ' + exit.amount
+            + (τ'.lastState.portal.locked - exit.amount)
+            = depositedSum τ' + 0 + τ'.initial.portal.locked
+      omega
+    | recover_msg ctx exit epoch leafIdx snap _h_freeze _h_epoch
+                  _h_archive _h_valid _h_eq _h_outbox h_amount =>
+      -- t := T_recover_msg ctx exit epoch leafIdx
+      -- s_next := applyRecoverMsg τ'.lastState exit epoch leafIdx
+      -- h_amount : exit.amount ≤ τ'.lastState.portal.locked
+      show actualReleased τ' + exit.amount
+            + (τ'.lastState.portal.locked - exit.amount)
+            = depositedSum τ' + 0 + τ'.initial.portal.locked
+      omega
+    | recover_notes fctx snap _h_freeze _h_archive _h_ne_nulls
+                    _h_unspent _h_ecdsa _h_bindings _h_verifier h_amount =>
+      -- t := T_recover_notes fctx
+      -- s_next := applyRecoverNotes τ'.lastState fctx
+      -- h_amount : fctx.amount ≤ τ'.lastState.portal.locked
+      show actualReleased τ' + fctx.amount
+            + (τ'.lastState.portal.locked - fctx.amount)
+            = depositedSum τ' + 0 + τ'.initial.portal.locked
+      omega
+    | freeze snap _h_freeze =>
+      -- t := T_freeze snap
+      -- s_next := applyFreeze τ'.lastState snap (only `freeze` field changes)
+      show actualReleased τ' + 0 + τ'.lastState.portal.locked
+            = depositedSum τ' + 0 + τ'.initial.portal.locked
+      omega
+    | register_pk addr pk m _h_binding =>
+      -- t := T_register_pk addr pk m
+      -- s_next := applyRegisterPk τ'.lastState addr pk m
+      -- (only `tee_bindings` + `l1_to_l2_msgs` change; locked unchanged)
+      show actualReleased τ' + 0 + τ'.lastState.portal.locked
+            = depositedSum τ' + 0 + τ'.initial.portal.locked
+      omega
+
+------------------------------------------------------------------------------
 -- ## §8 Bridge solvency — the headline theorem
 ------------------------------------------------------------------------------
 
-/-- §8 Bridge solvency (numerical-corollary form). Every release across
-    the three release paths (`T_l1withdraw`, `T_recover_msg`,
-    `T_recover_notes`) is bounded by the sum of honest deposits.
-    Reduces, by induction on trace length, to:
+/-- §8 Bridge solvency (numerical-corollary form). For every honest
+    trace `τ` starting from an *initial state* (the bridge has no
+    pre-existing locked balance), the cumulative L1 release amount is
+    bounded by the cumulative L1 deposit amount.
 
-      L1a/L1b — every signed note traces back to a deposit (Legit);
-      L2      — sync-side `validate_note` ⇒ `Legit` (recipient trust);
-      L3      — `req_nulls` cross-tx replay is impossible;
-      L4      — `tee_notes`/`exit_message_hashes` ⇒ no within-tx duplication;
-      L5      — a successful cosig'd `T_l1withdraw` ⇒ `LegitExit`;
-      L6      — `T_recover_msg ∪ T_recover_notes` partitions the
-                post-freeze legitimate balance with no overlap;
-      L7      — per-user exit-chain containment;
-      L8      — both replay sets are monotone.
+    The "from initial state" framing of FORMAL_SPEC §8 is encoded as
+    the explicit hypothesis `τ.initial.portal.locked = 0`. Without
+    this assumption an adversary could construct a trace whose initial
+    state already carries `locked > 0`, against which `actualReleased`
+    would be trivially below `depositedSum + initial.locked` but not
+    below `depositedSum` itself. The hypothesis pins the genesis state
+    to the deployment-time `TEEPortal.sol` state in which `locked = 0`
+    by default (the portal contract has no constructor that pre-funds
+    `locked`; it grows only via `T_deposit`).
 
-    Discharged here only as the headline numerical inequality — the
-    full statement also asserts existence of an injection φ from
-    `releases τ` into disjoint `LegitExit` chains (TODO Step 6). -/
+    Proof: from `solvency_invariant`,
+        actualReleased τ + last.locked = depositedSum τ + initial.locked.
+    With `initial.locked = 0` this reduces to
+        actualReleased τ + last.locked = depositedSum τ,
+    and `last.locked ≥ 0` (Nat) gives `actualReleased τ ≤ depositedSum τ`.
+
+    What this discharges (FORMAL_SPEC §9): the *numerical corollary*
+    form of §8 — `Σ deposits − Σ releases ≥ 0`. The full §8 statement
+    additionally asserts the existence of an injection
+        φ : releases τ → disjoint LegitExit chains
+    with `φ(i).amount = amt_i` and `φ(i).recipient = recipient_i`.
+    The conditional lemmas L5 (`L5_l1withdraw_legit_exit`,
+    `recover_msg_legitimacy`) and L6 (`recover_notes_legitimacy`,
+    `L6_partition_disjoint_inputs`) are precisely the per-step
+    legitimacy + disjointness witnesses that compose into φ; threading
+    them through a trace induction would yield the injection form.
+    Doing so requires additional model expansion (recovering the
+    operation context's input notes from the burn-tx private logs
+    `oxideTeeRequiredNullifiers` / `oxideTeeNotes` / `oxideTeeMetadata`
+    / `oxideTeeExitMessageHashes`, and binding the recover_msg side's
+    pre-freeze nullifier emissions to the frozen archive's nullifier
+    tree) — see FORMAL_SPEC §11 and the file-level "Stop points"
+    section. We document this as a deliberate scope decision: the
+    numerical corollary already discharges the "no missing money"
+    safety claim in the form callers actually consume; the φ form is
+    a strictly stronger structural witness that's not needed for the
+    L1 portal contract to be safe. -/
 theorem bridge_solvency :
     ∀ (τ : Trace),
       WellFormedTrace τ →
+      τ.initial.portal.locked = 0 →
       actualReleased τ ≤ depositedSum τ := by
-  -- Depends on `L1a_claim_legit` + `L1b_spend_legit` + `Legit.monotone`
-  -- plus L5 / L6 / L7 / L8. The L8 / L6a fragments are discharged.
-  sorry
+  intro τ hWF hInit
+  -- Strong invariant from `solvency_invariant`:
+  --   actualReleased τ + last.locked = depositedSum τ + initial.locked
+  have h := solvency_invariant τ hWF
+  -- Pin initial.locked = 0 by hypothesis.
+  rw [hInit, Nat.add_zero] at h
+  -- h : actualReleased τ + last.locked = depositedSum τ
+  -- Drop the non-negative `last.locked` to get the inequality.
+  omega
 
 ------------------------------------------------------------------------------
 -- ## §12 Stop point
@@ -2730,9 +3020,24 @@ in order yields a complete proof of `bridge_solvency`:
        compose these into the §8 partition statement.
      * `forced_exit_verifier_sound` is *not yet exercised* (Step 4's
        lemmas use the verifier-acceptance hypothesis directly via
-       `LegitExit.forced`); it'll be load-bearing at Step 6 when the
-       trace induction unpacks the existential to recover the input
-       notes.
+       `LegitExit.forced`); it would be load-bearing in the *injection*
+       form of §8 (every release ↦ a disjoint `LegitExit` chain),
+       which is a strictly stronger structural witness than the
+       numerical corollary `bridge_solvency` proves at Step 6.
+
+  5. **§8 bridge_solvency (numerical-corollary form)** ✅ closed (TODO
+     Step 6): the per-step locked-conservation invariant
+        actualReleased τ + last.locked = depositedSum τ + initial.locked
+     (proved by `solvency_invariant` via induction on `WellFormedTrace`)
+     plus the "from initial state" hypothesis `initial.locked = 0`
+     gives `actualReleased τ ≤ depositedSum τ`. The trust footprint of
+     `bridge_solvency` is only `propext` and `Quot.sound` (Lean core);
+     the cryptographic / committee / Noir-verifier axioms are *not*
+     exercised in this form. Closing the *injection* form (∃ φ :
+     releases → disjoint LegitExit chains) would additionally require
+     the L5/L6/L7 conditional lemmas threaded through the trace
+     induction, plus model expansion to recover the operation-context
+     witnesses — out of scope for the numerical-corollary milestone.
 
 Implementation-side notes (informational; not load-bearing for the
 spec): see FORMAL_SPEC §12 for the current divergences (S-1, S-2, P-1,
