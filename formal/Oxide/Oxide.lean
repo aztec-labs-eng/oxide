@@ -122,8 +122,15 @@ We model the system at one level shy of full bit-level fidelity:
      `canonicalExitTsd` preimage (and the existential lift for the
      chained form). `archive_contains_block` ✅ expanded to a
      Merkle-membership existential.
-  3. `ancestor_effects_proof_ok` and `ancestor_chain` opaque-bodies.
-     Discharging each removes its companion `*_monotone` axiom.
+  3. `ancestor_effects_proof_ok` opaque-body. Discharging removes its
+     companion `ancestor_effects_proof_monotone` axiom.
+     **`ancestor_chain` ✅ expanded**: now a `def` over
+     "co-membership in some proven archive root" (`∃ r, proven_archive
+     r ∧ merkle_in anc₁ r π₁ ∧ merkle_in anc₂ r π₂`). Companion
+     `ancestor_chain_monotone` is now a **theorem** (not an axiom),
+     proved from `StateAncestor`'s `proven_archive` subset conjunct
+     plus the `l2`-independence of Merkle membership. One §6
+     monotonicity axiom dropped from the trust budget.
   4. `public_data_root_of` kept opaque (projection function). Step 2
      added the `public_data_root_of_in_archive` axiom — the projected
      anchor block is in the archive at the given root. Discharging it
@@ -866,7 +873,33 @@ def has_log_metadata
 def has_log_exit_message_hashes (tx : TxEffects) (hs : List Hash) : Prop :=
   hs = tx.tee_exit_message_hashes
 
-opaque ancestor_chain : BlockHash → BlockHash → L2Trusted → Prop
+/-- §6 ancestor-chain predicate. `ancestor_chain anc₁ anc₂ l2` holds iff
+    both anchors live in some commonly-proven archive root. The body
+    unfolds to: ∃ a proven archive root `r` such that both `anc₁` and
+    `anc₂` admit Merkle-membership proofs to `r` (the same predicate
+    that `archive_contains_block` packages, inlined here because that
+    helper is defined later in the file).
+
+    The full impl semantics (an archive-tree path from a past anchor
+    to a later anchor) is *strictly stronger* than this; we model the
+    weaker "co-proven membership" form because:
+
+      * It is what `EnclaveSpendValid.monotone` actually needs (the
+        Merkle-membership of both anchors persists along `⊑` regardless
+        of relative order).
+      * It is structurally derivable from `StateAncestor`'s
+        `proven_archive` subset conjunct + the `l2`-independence of
+        Merkle membership, so monotonicity is a *theorem* rather than
+        an axiom.
+
+    The strictly-stronger ordered form (FORMAL_SPEC §6: "anc₁ precedes
+    anc₂ in archive order") would also be monotone (under archive
+    prefix-monotonicity), but is not required for any current proof. -/
+def ancestor_chain (anc₁ anc₂ : BlockHash) (l2 : L2Trusted) : Prop :=
+  ∃ (r : MRoot) (π₁ π₂ : MPath),
+    l2.proven_archive r = true ∧
+    merkle_in (block_hash_as_field anc₁) r π₁ ∧
+    merkle_in (block_hash_as_field anc₂) r π₂
 
 /-- The §12 S-1 load-bearing predicate: the signer's Grumpkin pubkey is
     in `approved_signers` at the operation's anchor block (the spend's
@@ -913,16 +946,30 @@ axiom ancestor_effects_proof_monotone :
     ancestor_effects_proof_ok tx anc s'.l2 →
     ancestor_effects_proof_ok tx anc s.l2
 
-/-- Monotonicity of `ancestor_chain` along `⊑`. The predicate expands
-    to an archive-tree path from a past anchor `anc₁` to a later
-    anchor `anc₂`. Since the archive is prefix-monotone along `⊑`, the
-    path persists by (A4). Stated axiomatically while the body remains
-    opaque. -/
-axiom ancestor_chain_monotone :
-  ∀ (s' s : GlobalState) (anc₁ anc₂ : BlockHash),
-    s' ⊑ s →
-    ancestor_chain anc₁ anc₂ s'.l2 →
-    ancestor_chain anc₁ anc₂ s.l2
+/-- Monotonicity of `ancestor_chain` along `⊑` — **theorem, not axiom**.
+
+    With `ancestor_chain` defined structurally (above) as
+    "co-membership in some proven archive root," monotonicity reduces
+    to:
+
+      * The proven-archive map is monotone along `⊑` (`StateAncestor`'s
+        `proven_archive` subset conjunct, position 2).
+      * `archive_contains_block β r` is independent of `l2` (the
+        predicate is `∃ π, merkle_in (block_hash_as_field β) r π`,
+        no `l2` reference) — so it transports trivially.
+
+    Hence the same `r` witnesses both sides. Closes one of the three
+    §6 monotonicity axioms; `bridge_solvency`'s trust footprint is
+    unchanged (this axiom was not on its list, but `Legit.monotone`
+    threaded it via `EnclaveSpendValid.monotone`). -/
+theorem ancestor_chain_monotone :
+    ∀ (s' s : GlobalState) (anc₁ anc₂ : BlockHash),
+      s' ⊑ s →
+      ancestor_chain anc₁ anc₂ s'.l2 →
+      ancestor_chain anc₁ anc₂ s.l2 := by
+  intro s' s anc₁ anc₂ h_anc h
+  obtain ⟨r, π₁, π₂, h_proven, h_in_1, h_in_2⟩ := h
+  exact ⟨r, π₁, π₂, h_anc.2.1 r h_proven, h_in_1, h_in_2⟩
 
 /-- Reconstruct the TEE-signed Poseidon2 preimage from a note's bound
     attestation, in the NOTE domain. -/
@@ -6714,12 +6761,16 @@ in order yields a complete proof of `bridge_solvency`:
      `canonicalExitTsd` preimage; `archive_contains_block` is a
      Merkle-membership existential; `public_data_root_of` stays
      opaque (projection function) but ships with the load-bearing
-     axiom `public_data_root_of_in_archive`. The remaining §6 atoms
-     (`addr_preimage_ok`, `nsk_ok`, `ancestor_effects_proof_ok`,
-     `siloed_unique_match`, `has_log_*`, `ancestor_chain`,
-     `enclave_pk_registered_at`) are still opaque; expanding them
-     drops the `*_monotone` axioms but is not load-bearing for the
-     §8 induction itself.
+     axiom `public_data_root_of_in_archive`. **`ancestor_chain` is now
+     a `def`** (`∃ r, proven_archive r ∧ merkle_in anc₁ r π₁ ∧
+     merkle_in anc₂ r π₂`); its `*_monotone` companion is now a
+     theorem rather than an axiom (one of the three §6 monotonicity
+     axioms has been dropped from the trust budget). The remaining §6
+     atoms (`addr_preimage_ok`, `nsk_ok`, `ancestor_effects_proof_ok`,
+     `siloed_unique_match`, `has_log_*`, `enclave_pk_registered_at`)
+     are still opaque; expanding them drops the remaining
+     `*_monotone` axioms but is not load-bearing for the §8
+     induction itself.
 
   3. **L5 (cosig ⇒ LegitExit)** ✅ wired up (TODO Step 3) as a
      conditional lemma `L5_l1withdraw_legit_exit`: from a

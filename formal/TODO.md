@@ -157,6 +157,7 @@ recommended structural-flaw probes to run *against* this axiom.
 | G         | Pairwise φ-image distinctness + 3 gap fixes | G1 (MAX_EXITS≤1), G2 (outbox-membership premise), G3 (freeze captures current archive). |
 | H         | All 5 step-pair lemmas + trace-level dispatch + `releases_pairwise_disjoint_inputs` | Headline pairwise-distinctness theorem closed.    |
 | I         | Operation-context legitimacy splice       | One Skolem axiom (`cosig_release_legit_exit_splice`) bundling four sub-obligations. `theorem authentication` sorry-free. |
+| §6 mono — `ancestor_chain` | Discharge `ancestor_chain_monotone` axiom | `ancestor_chain` promoted from `opaque` to `def`; companion `_monotone` is now a theorem. One §6 monotonicity axiom dropped. |
 
 Detailed write-ups for each milestone are in the file's `/-! ... -/`
 comment blocks at the corresponding sections.
@@ -315,15 +316,28 @@ formal obstruction: any expansion of the snoc discharge will require a
 premise that the impl currently does not enforce, surfacing the test
 escape as a soundness concern rather than a stylistic divergence.
 
-### 3. Expand the three §6 monotonicity axioms
+### 3. Expand the remaining two §6 monotonicity axioms
 
-`enclave_pk_registered_monotone`, `ancestor_effects_proof_monotone`,
-`ancestor_chain_monotone` are currently axioms. Each ought to be
-provable once the corresponding §6 atom is expanded against the §4
-Crypto-objects layer + `merkle_monotone`. If any of them resists
-expansion (a non-monotone witness exists), that is a model bug —
-`Legit.monotone` and `LegitExit.monotone` rely on them, so any
-counterexample falsifies the chain semantics.
+`enclave_pk_registered_monotone` and `ancestor_effects_proof_monotone`
+are still axioms. (`ancestor_chain_monotone` was discharged: see
+"Closed milestones" — `ancestor_chain` is now a `def` over
+co-membership in some proven archive root, and monotonicity is a
+theorem from `StateAncestor`'s `proven_archive` subset conjunct plus
+the `l2`-independence of Merkle membership.) The remaining two ought
+to be provable once the corresponding §6 atoms (`enclave_pk_registered_at`,
+`ancestor_effects_proof_ok`) are expanded against the §4 Crypto-objects
+layer + `merkle_monotone`. If either resists expansion (a non-monotone
+witness exists), that is a model bug — `Legit.monotone` and
+`LegitExit.monotone` rely on them, so any counterexample falsifies
+the chain semantics.
+
+These two are more invasive than `ancestor_chain` because:
+- `enclave_pk_registered_at` reads a public-data slot of a specific
+  block; making it `def` requires extending `L2Trusted` with an
+  `approved_signers` slice (or projecting from existing structure).
+- `ancestor_effects_proof_ok` is a Merkle predicate over `(tx, anc, l2)`;
+  making it `def` requires the same `L2Trusted` extension plus a
+  block→public-data-root projection.
 
 ### 4. Construct an explicit `WellFormedTrace` that
    `theorem authentication` cannot accept
@@ -367,19 +381,27 @@ what a real Plonky2/Honk proof can deliver — particularly around clause
 
 ## Related future work (not on the critical path)
 
-### §6 atom expansion (closes the three monotonicity axioms)
+### §6 atom expansion (closes the remaining two monotonicity axioms)
 
-The three monotonicity axioms (`enclave_pk_registered_monotone`,
-`ancestor_effects_proof_monotone`, `ancestor_chain_monotone`) are still
-load-bearing for `Legit.monotone` / `LegitExit.monotone`. Expanding the
-corresponding §6 atoms against the §4 Crypto-objects layer discharges
-each axiom once the model exposes the public-data subtree and
-archive-tree structures.
+Two §6 monotonicity axioms are still load-bearing for
+`Legit.monotone` / `LegitExit.monotone`:
+
+- `enclave_pk_registered_monotone`
+- `ancestor_effects_proof_monotone`
+
+(The third, `ancestor_chain_monotone`, has been discharged structurally
+— `ancestor_chain` is now a `def` over co-membership in some proven
+archive root, and monotonicity follows from `StateAncestor`.)
+
+Expanding the remaining two §6 atoms (`enclave_pk_registered_at`,
+`ancestor_effects_proof_ok`) against the §4 Crypto-objects layer
+discharges each axiom once the model exposes the public-data subtree
+projection and the archive-tree structures.
 
 Independent of Milestone I — authentication will still depend on these
 axioms (or their expanded proofs) via `Legit.monotone`.
 
-**Effort**: 3–5 days, possibly surfaces implementation asymmetries.
+**Effort**: 2–4 days each, possibly surfaces implementation asymmetries.
 
 ### Implementation catch-up (FORMAL_SPEC §12)
 
