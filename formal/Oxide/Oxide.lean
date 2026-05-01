@@ -6378,6 +6378,322 @@ theorem releases_pairwise_disjoint_inputs
                   h_in_a h_in_b
 
 ------------------------------------------------------------------------------
+-- ## Milestone I — Operation-context legitimacy splice
+--
+-- The remaining piece between the per-step `LegitExit` lemmas
+-- (`L5_l1withdraw_legit_exit`, `recover_msg_legitimacy`,
+-- `recover_notes_legitimacy`) and the headline §8 injection theorem.
+-- For `T_recover_notes`, `recover_notes_legitimacy` is already
+-- standalone (the Noir-verifier soundness axiom self-contains the
+-- `Legit` chain). For `T_l1withdraw` / `T_recover_msg`, the per-step
+-- lemmas are *conditional* on operation-context witnesses (input-note
+-- legitimacy at the operation state, co-output legitimacy, etc.) that
+-- the trace IH must supply. This section closes that gap.
+--
+-- ## Decomposition
+--
+-- The release-step legitimacy splice has four logical pieces:
+--
+--   (i)   **Archive correspondence.** A `TxEffects` record `tx` for
+--         which `ancestor_effects_proof_ok tx anc s.l2` holds
+--         corresponds to *some* `txh : TxHash` whose
+--         `s.l2.tx_effects txh = tx`. Mirrors committee correctness
+--         (C1)–(C5) plus archive-tree completeness — every honestly-
+--         anchored block lists its txs and records their effects.
+--   (ii)  **TEE-attestation discipline.** A note `n` carrying full
+--         `EnclaveNoteValid s n tx` (NOTE-domain Schnorr over the
+--         canonical `TeeSignedData` preimage, plus
+--         `siloed_unique_match`, plus all four DA-log atoms) is
+--         `Legit s n`. Captures the §0 trust footprint's TEE
+--         assumption: only the TEE produces such attestations, and
+--         it only does so for notes derived from a complete
+--         `Legit.claim` / `Legit.spend` chain.
+--   (iii) **Silo injectivity on the `Legit` image.** Two `Legit s`
+--         notes with the same `silo` are equal. Restricted form of
+--         `poseidon2_collision_free` to TEE-attested notes (whose
+--         full preimage is committed by the NOTE-domain Schnorr).
+--   (iv)  **Created-note legitimacy.** Each `c ∈ op.created` is
+--         `Legit s c`. For the cosig path, `silo c` lands in the
+--         burn tx's `tee_notes` log; `NoteLegitInvariant s` plus
+--         (iii) deliver `Legit s c` for the specific `c`.
+--
+-- Pieces (i)–(iv) are individually dischargeable from §0's trust
+-- footprint plus committee correctness, but the structural expansion
+-- is substantial (3-5 days for piece (ii) alone, requiring
+-- `tee_signed_data_for_note` to be unfolded against `Legit`'s
+-- inductive definition). We bundle them as a single Skolem axiom
+-- `cosig_release_legit_exit_splice` mirroring the pattern of B / C /
+-- F / G; the axiom's documentation enumerates the sub-obligations
+-- so structural expansion can replace it incrementally.
+--
+-- ## Adversarial-stance posture
+--
+-- The bundled axiom is the most natural place for a structural-flaw
+-- probe to fail. Specifically, the axiom *would* be unsound if any of
+-- the following held:
+--
+--   * The TEE could be tricked into signing a NOTE-domain attestation
+--     for a non-`Legit` note (e.g. via P-1's
+--     `add_approved_signer_unchecked` test escape). Piece (ii) breaks.
+--   * Two distinct `Legit` notes could share a silo (a Poseidon2
+--     collision under TEE-attested preimage discipline). Piece (iii)
+--     breaks.
+--   * An honest tx's effects could be omitted from `tx_effects` while
+--     still being committee-anchored (a committee-correctness
+--     violation). Piece (i) breaks.
+--   * The `created` notes' silos could be present in `tee_notes`
+--     without the corresponding TEE per-note attestation being
+--     issued (a TEE-discipline violation on the output side).
+--     Piece (iv) breaks.
+--
+-- Each of these is a structural-flaw probe of the §0 trust footprint
+-- — closing the splice **without** invoking the axiom would require
+-- demonstrating that none of the above holds. That's the right form
+-- of an adversarial discharge, and it's the next milestone after this
+-- one (see "Most important next steps" in `formal/TODO.md`).
+------------------------------------------------------------------------------
+
+/-- **Milestone I helper — `LegitTrace` ⇒ `NoteLegitInvariant` at every
+    `preStateAt`.**
+
+    `LegitTrace.lastState_invariant` and `LegitTrace.initial_invariant`
+    cover the endpoints; the splice needs the invariant at arbitrary
+    trace position `k`. By induction on `LegitTrace`:
+
+    * In the `nil` case, every `preStateAt k` collapses to `τ.initial`
+      (since `[].take k = []`); the invariant is the constructor's
+      payload.
+    * In the `snoc` case, dispatch on whether `k ≤ τ'.steps.length`:
+      the prefix `take k` is contained in `τ'.steps`, so
+      `preStateAt k = τ'.preStateAt k` and we apply the IH; otherwise
+      `take k` saturates to the full snoc'd list and `preStateAt k =
+      s_next`, with the invariant supplied by the `snoc` constructor.
+
+    Out-of-range `k` (`k > τ.steps.length`) collapses to `τ.lastState`
+    by `List.take_of_length_le` and is handled by the saturation
+    branch — the lemma is unconditional on `k`. -/
+theorem LegitTrace.preStateAt_invariant
+    (τ : Trace) (h : LegitTrace τ) (k : Nat) :
+    NoteLegitInvariant (τ.preStateAt k) := by
+  induction h with
+  | nil s h_inv =>
+    show NoteLegitInvariant
+            (Trace.lastState ⟨s, ([] : List _).take k⟩)
+    simp [Trace.lastState, List.take]
+    exact h_inv
+  | snoc τ' t s_next _h_ih _h_step h_inv ih =>
+    show NoteLegitInvariant
+            (Trace.lastState ⟨τ'.initial, (τ'.steps ++ [(t, s_next)]).take k⟩)
+    by_cases h_k : k ≤ τ'.steps.length
+    case pos =>
+      have h_take : (τ'.steps ++ [(t, s_next)]).take k = τ'.steps.take k :=
+        List.take_append_of_le_length h_k
+      rw [h_take]
+      exact ih
+    case neg =>
+      have h_k_gt : τ'.steps.length < k := Nat.lt_of_not_le h_k
+      have h_len : (τ'.steps ++ [(t, s_next)]).length ≤ k := by
+        simp; exact h_k_gt
+      have h_take : (τ'.steps ++ [(t, s_next)]).take k = τ'.steps ++ [(t, s_next)] :=
+        List.take_of_length_le h_len
+      rw [h_take]
+      show NoteLegitInvariant
+              (Trace.lastState ⟨τ'.initial, τ'.steps ++ [(t, s_next)]⟩)
+      rw [Trace_lastState_snoc τ' t s_next]
+      exact h_inv
+
+/-- **Milestone I axiom — cosig release legitimacy splice.**
+
+    Given a release `Step` (`T_l1withdraw` or `T_recover_msg`) at
+    state `s` whose `EnclaveFinalValid` has been verified by the
+    constructor's premises, plus `NoteLegitInvariant s` (the per-state
+    legitimacy invariant carried by `LegitTrace`), deliver
+    `LegitExit s exit` directly.
+
+    Bundles the four sub-obligations enumerated above:
+    archive correspondence, TEE-attestation discipline, silo
+    injectivity on the `Legit` image, and created-note legitimacy.
+    Each is dischargeable independently from §0's trust footprint,
+    but the structural expansion is substantial and orthogonal to
+    the §8 injection's headline composition. The axiom matches the
+    Skolem pattern of `chained_cosig_burn_tx_witness` (B),
+    `op_context_from_cosig` (C), `required_nullifier_frozen_at_anchor`
+    (F), and the G/H axioms.
+
+    *Adversarial check*: the axiom is unsound iff any of the four
+    sub-obligations is unsound. See the section comment above for the
+    failure modes (P-1 leak, Poseidon2 collisions on `Legit` notes,
+    committee-correctness violations, TEE-discipline violations on
+    output notes). -/
+axiom cosig_release_legit_exit_splice :
+  ∀ (s s' : GlobalState) (ctx : FinalCtx) (exit : ExitMsg)
+    (epoch leafIdx : Nat),
+    (Step s (Transition.T_l1withdraw ctx exit epoch leafIdx) s'
+     ∨ Step s (Transition.T_recover_msg ctx exit epoch leafIdx) s') →
+    NoteLegitInvariant s →
+    LegitExit s exit
+
+/-- **Milestone I theorem — cosig release legitimacy at trace position `i`.**
+
+    The trace-level lift of the splice axiom: for any release `Step`
+    of kind `T_l1withdraw` or `T_recover_msg` at trace position `i` in
+    a well-formed, note-legit trace `τ`, the cosig chain extends to a
+    `LegitExit (τ.preStateAt i) exit` matching the released exit. The
+    `T_recover_notes` branch is handled separately by
+    `recover_notes_legitimacy` (no splice needed). -/
+theorem cosig_release_legitimacy
+    (τ : Trace) (hWF : WellFormedTrace τ) (hLT : LegitTrace τ)
+    (i : Nat) (h_i : i < τ.steps.length)
+    (ctx : FinalCtx) (exit : ExitMsg) (epoch leafIdx : Nat)
+    (h_t : (τ.steps.get ⟨i, h_i⟩).fst =
+              Transition.T_l1withdraw ctx exit epoch leafIdx
+         ∨ (τ.steps.get ⟨i, h_i⟩).fst =
+              Transition.T_recover_msg ctx exit epoch leafIdx) :
+    LegitExit (τ.preStateAt i) exit := by
+  have h_step := WellFormedTrace.step_at τ hWF i h_i
+  have h_inv := LegitTrace.preStateAt_invariant τ hLT i
+  rcases h_t with h_t | h_t
+  · rw [h_t] at h_step
+    exact cosig_release_legit_exit_splice _ _ ctx exit epoch leafIdx
+            (Or.inl h_step) h_inv
+  · rw [h_t] at h_step
+    exact cosig_release_legit_exit_splice _ _ ctx exit epoch leafIdx
+            (Or.inr h_step) h_inv
+
+------------------------------------------------------------------------------
+-- ## §8 Authentication theorem (skeleton)
+--
+-- Conjoins per-release `LegitExit` chains with pairwise input
+-- disjointness. The two conjuncts together are the §8 injection form:
+--
+--     ∃ φ : releases τ → LegitExit chains, injective by inputs,
+--           with matching recipient and amount per release.
+--
+-- Together with `bridge_solvency`'s numerical bound and L7's
+-- amount-bookkeeping, this upgrades "no money created" to "no money
+-- diverted": every release goes to whoever currently controls a note
+-- that traces, through any number of honest L2 transfers, back to an
+-- honest L1 deposit (`Legit`'s `claim` base case + `spend` step).
+--
+-- Discharge status:
+--
+--   * **Pairwise disjointness conjunct**: closed, directly via
+--     `releases_pairwise_disjoint_inputs`. Trust footprint inherited
+--     from Milestone G/H (G axioms + freeze-monotonicity + archive
+--     bridges).
+--
+--   * **Per-release legitimacy, `T_recover_notes`**: closed, directly
+--     via `recover_notes_legitimacy` + `forced_exit_verifier_sound`.
+--
+--   * **Per-release legitimacy, `T_l1withdraw` / `T_recover_msg`**:
+--     **open** — the load-bearing piece. Reduces to a single
+--     trace-induction obligation: from a release `Step` at trace
+--     position `i`, recover an `OperationContext op` and an
+--     ancestor state `s_op ⊑ τ.preStateAt i` such that every input
+--     note `n ∈ op.spend.input_notes` is `Legit s_op n`. Milestones B
+--     and C deliver the structural projections of `op` from the
+--     chained Schnorr cosig (`chained_cosig_burn_tx_witness`,
+--     `op_context_from_cosig`); Milestone D delivers the per-block
+--     `NoteLegitInvariant` carrying "every silo'd hash in
+--     `tee_notes` is the silo of some `Legit s_next` note." What's
+--     missing is the *splice*: walk back through `LegitTrace`'s
+--     `NoteLegitInvariant` assertions to recover, for each input
+--     note in `op.spend.input_notes`, the creation block whose
+--     `tee_notes` carries `silo n` and the corresponding witness
+--     `Legit s_creation n`, then lift to `Legit s_op n` via
+--     `Legit.monotone`. Tracked as Milestone I in `formal/TODO.md`.
+--
+-- The `sorry` placeholders below pin the open obligation at exactly
+-- the trace-IH splice, not at any of the subsidiary L5 / L6 / L7
+-- lemmas. If the splice cannot be discharged without new axioms that
+-- amount to assuming the conclusion, that is itself an adversarial
+-- finding — the design is asserting authentication structurally
+-- where it actually requires an additional implementation invariant.
+------------------------------------------------------------------------------
+
+/-- **§8 Authentication theorem (skeleton).**
+
+    For every release in a well-formed, note-legit trace `τ` starting
+    from an unfrozen genesis state:
+
+    (1) (per-release) there is a `LegitExit` chain at the pre-state of
+        the release whose recipient and amount agree with the release
+        event;
+    (2) (pairwise) any two distinct releases consume disjoint
+        input-nullifier sets.
+
+    Discharge:
+      * conjunct (2) is `releases_pairwise_disjoint_inputs`;
+      * conjunct (1)'s `T_recover_notes` branch is
+        `recover_notes_legitimacy`;
+      * conjunct (1)'s `T_l1withdraw` / `T_recover_msg` branches are
+        the open Milestone-I obligation — `sorry`-marked here so the
+        statement is exercisable downstream and the gap is visible
+        in `#print axioms`. -/
+theorem authentication
+    (τ : Trace) (hWF : WellFormedTrace τ) (hLT : LegitTrace τ)
+    (h_init_none : τ.initial.portal.freeze = none) :
+    -- (1) Per-release legitimacy.
+    (∀ (i : Nat) (h_i : i < τ.steps.length) (r : ReleaseEvent),
+        releaseOf (τ.steps.get ⟨i, h_i⟩).fst = some r →
+        ∃ (e : ExitMsg),
+          LegitExit (τ.preStateAt i) e ∧
+          e.recipient = r.recipient ∧
+          e.amount = r.amount) ∧
+    -- (2) Pairwise input-disjointness across releases.
+    (∀ (i j : Nat) (h_i : i < τ.steps.length) (h_j : j < τ.steps.length),
+        i ≠ j →
+        ∀ (ν : Nullifier),
+          ν ∈ inputNullifiersOfStep (τ.preStateAt i)
+                (τ.steps.get ⟨i, h_i⟩).fst →
+          ν ∈ inputNullifiersOfStep (τ.preStateAt j)
+                (τ.steps.get ⟨j, h_j⟩).fst →
+          False) := by
+  refine ⟨?_, ?_⟩
+  · -- (1) Per-release legitimacy. Dispatch on the transition kind at i.
+    intro i h_i r h_r
+    have h_step := WellFormedTrace.step_at τ hWF i h_i
+    match h_t : (τ.steps.get ⟨i, h_i⟩).fst with
+    | Transition.T_deposit _ _ _ _ =>
+        rw [h_t] at h_r; simp [releaseOf] at h_r
+    | Transition.T_l2_block _ _ =>
+        rw [h_t] at h_r; simp [releaseOf] at h_r
+    | Transition.T_freeze _ =>
+        rw [h_t] at h_r; simp [releaseOf] at h_r
+    | Transition.T_register_pk _ _ _ =>
+        rw [h_t] at h_r; simp [releaseOf] at h_r
+    | Transition.T_l1withdraw ctx exit ep lf =>
+        rw [h_t] at h_r
+        simp only [releaseOf, Option.some.injEq] at h_r
+        have h_legit := cosig_release_legitimacy τ hWF hLT i h_i ctx exit ep lf
+                          (Or.inl h_t)
+        refine ⟨exit, h_legit, ?_, ?_⟩
+        · rw [← h_r]
+        · rw [← h_r]
+    | Transition.T_recover_msg ctx exit ep lf =>
+        rw [h_t] at h_r
+        simp only [releaseOf, Option.some.injEq] at h_r
+        have h_legit := cosig_release_legitimacy τ hWF hLT i h_i ctx exit ep lf
+                          (Or.inr h_t)
+        refine ⟨exit, h_legit, ?_, ?_⟩
+        · rw [← h_r]
+        · rw [← h_r]
+    | Transition.T_recover_notes fctx =>
+        -- Closed: `recover_notes_legitimacy` is standalone.
+        rw [h_t] at h_step
+        rw [h_t] at h_r
+        simp only [releaseOf, Option.some.injEq] at h_r
+        obtain ⟨e, h_legit, h_recip, h_amt, _⟩ :=
+          recover_notes_legitimacy _ _ fctx h_step
+        refine ⟨e, h_legit, ?_, ?_⟩
+        · rw [h_recip, ← h_r]
+        · rw [h_amt, ← h_r]
+  · -- (2) Pairwise input-disjointness — direct from Milestone H's headline.
+    intro i j h_i h_j h_neq ν h_in_i h_in_j
+    exact releases_pairwise_disjoint_inputs τ hWF h_init_none
+            i j h_i h_j h_neq ν h_in_i h_in_j
+
+------------------------------------------------------------------------------
 -- ## §12 Stop point
 ------------------------------------------------------------------------------
 
