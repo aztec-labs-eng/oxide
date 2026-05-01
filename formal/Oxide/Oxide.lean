@@ -5550,7 +5550,7 @@ theorem WellFormedTrace.preStateAt_ancestry
          Trace.lastState ⟨s, ([] : List _).take j⟩
     simp [Trace.lastState, List.take]
     exact StateAncestor.refl s
-  | snoc τ' t s_next hWF_τ' hStep ih =>
+  | snoc τ' t s_next _hWF_τ' hStep ih =>
     intro i j h_le
     -- τ.steps = τ'.steps ++ [(t, s_next)]; |τ.steps| = |τ'.steps| + 1.
     -- Three subcases: j ≤ |τ'.steps|, j ≥ |τ'.steps|+1 with i ≤ |τ'.steps|,
@@ -5650,7 +5650,7 @@ theorem WellFormedTrace.step_at
          (τ.preStateAt (i + 1)) := by
   induction hWF with
   | nil s => exact absurd h_lt (by simp)
-  | snoc τ' t s_next hWF_τ' hStep ih =>
+  | snoc τ' t s_next _hWF_τ' hStep ih =>
     -- τ.steps = τ'.steps ++ [(t, s_next)].
     by_cases h_in_τ' : i < τ'.steps.length
     case pos =>
@@ -5677,7 +5677,8 @@ theorem WellFormedTrace.step_at
           ((τ'.steps ++ [(t, s_next)]).get ⟨i, h_lt⟩).fst =
           (τ'.steps.get ⟨i, h_in_τ'⟩).fst := by
         congr 1
-        exact List.get_append i h_in_τ'
+        rw [List.get_eq_getElem, List.get_eq_getElem]
+        exact List.getElem_append_left τ'.steps [(t, s_next)] h_in_τ'
       show Step (Trace.lastState ⟨τ'.initial, (τ'.steps ++ [(t, s_next)]).take i⟩)
                 ((τ'.steps ++ [(t, s_next)]).get ⟨i, h_lt⟩).fst
                 (Trace.lastState ⟨τ'.initial, (τ'.steps ++ [(t, s_next)]).take (i + 1)⟩)
@@ -5981,7 +5982,7 @@ theorem trace_releases_pairwise_disjoint_inputs_l1_notes
     (τ : Trace) (hWF : WellFormedTrace τ)
     (h_init_none : τ.initial.portal.freeze = none)
     (i j : Nat) (h_i : i < τ.steps.length) (h_j : j < τ.steps.length)
-    (h_lt : i < j)
+    (_h_lt : i < j)
     (ctx_i : FinalCtx) (exit_i : ExitMsg) (ep_i lf_i : Nat)
     (h_t_i : (τ.steps.get ⟨i, h_i⟩).fst =
                Transition.T_l1withdraw ctx_i exit_i ep_i lf_i)
@@ -6042,7 +6043,7 @@ theorem trace_releases_pairwise_disjoint_inputs_l1_notes
   -- Wait, we don't directly have preStateAt k.freeze = none from freeze_origin's
   -- output, just that step k = T_freeze. But Step.freeze's premise IS that
   -- preStateAt k.freeze = none, which we can extract.
-  have h_freeze_at_k_pre : (τ.preStateAt k).portal.freeze = none := by
+  have _h_freeze_at_k_pre : (τ.preStateAt k).portal.freeze = none := by
     generalize h_post_eq : τ.preStateAt (k + 1) = s_post at h_step_k
     cases h_step_k with
     | freeze _ h_none _ => exact h_none
