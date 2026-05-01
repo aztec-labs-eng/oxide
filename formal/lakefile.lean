@@ -8,5 +8,8 @@ package «oxide» where
 
 @[default_target]
 lean_lib «Oxide» where
-  -- Single-file library at `Oxide/Oxide.lean`.
+  -- Library at `Oxide/`. The umbrella `Oxide.Oxide` re-exports
+  -- everything; each section file under `Oxide/*.lean` is a
+  -- separate module discovered via the submodule glob.
   roots := #[`Oxide.Oxide]
+  globs := #[.submodules `Oxide]
