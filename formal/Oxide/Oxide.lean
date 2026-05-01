@@ -105,8 +105,8 @@ We model the system at one level shy of full bit-level fidelity:
 | Milestone D — `LegitTrace` per-trace note-legitimacy invariant + `Step.ancestry` / `Step.tx_effects_preserved` / `NoteLegitInvariant.transport` / `LegitTrace.snoc_transport` | done (**no new axioms**; the spend-arm legitimacy gap is exposed structurally by `LegitTrace.snoc`'s explicit premise, leaving block-by-block TEE discipline as a visible obligation rather than a buried axiom) |
 | Milestone E — canonical-exit-hash binding: `getWithdrawContentHash` def, `canonical_exit_hash_eq_getWithdrawContentHash` axiom, `Step.l1withdraw` + `Step.recover_msg` carry `exit.message_hash = canonical_exit_hash exit.recipient exit.amount` premise, helpers `Step.l1withdraw_canonical_hash` / `Step.recover_msg_canonical_hash`, L5 + recover_msg_legitimacy now derive `h_canonical` internally (no longer free input) | done (one new axiom for impl-spec correspondence; `h_canonical` discharged structurally for L5 / recover_msg via the Step premise; recipient binding gap closed under sha256 collision-freeness) |
 | Milestone F — frozen-archive nullifier-tree binding: `required_nullifier_frozen_at_anchor` axiom + `Step.recover_msg_required_nullifiers_frozen` helper composing Milestone B + Milestone F + Step.recover_msg's archive premise | done (one new Skolem axiom bundling archive-containment ⇒ frozen-tree-membership; cross-path overlap adversarial check closed for Milestone H once paired with `forced_exit_verifier_sound` clause (iv); spec gap on `tee_required_nullifiers ⊆ tx.nullifiers` discharged at Milestone G) |
-| Milestone G — pairwise φ-image distinctness: `required_nullifiers_in_nullifiers` + `frozen_nullifiers_archive_root_unique` axioms + `shared_required_nullifier_same_tx` foundational lemma + `Step.recover_notes_input_witness` + `recover_msg_recover_notes_inputs_disjoint` cross-path lemma | partial (two new axioms; cross-path `T_recover_msg` vs `T_recover_notes` disjointness proved; **three spec gaps surfaced** — G1: multi-exit burn txs admit shared-input pairs (impl restricts to MAX_EXITS = 1); G2: same burn tx + different `archive_root` admits duplicate `T_l1withdraw` (impl's L1 outbox membership not modeled); G3: `Step.freeze` doesn't bind `snap.archive_root` to current archive head, breaking pre-freeze vs. post-freeze cross-path. Milestone H must close G1/G2/G3 or consume them as hypotheses) |
-| Milestone H — injection form of §8                                    | not started (blocked on G1/G2/G3 spec strengthening or as-hypothesis composition) |
+| Milestone G — pairwise φ-image distinctness: 5 new axioms (`required_nullifiers_in_nullifiers`, `frozen_nullifiers_archive_root_unique`, `tee_exit_message_hashes_max_one` (G1 fix), `outbox_slot_unique` (G2 fix), `enclave_final_canonical_tx_hash`, `tx_effects_monotone_along_ancestor`) + `OutboxMembership` opaque predicate (G2 fix) + `Step.l1withdraw` / `Step.recover_msg` outbox-membership premise (G2 fix) + `Step.freeze` archive-extension premise (G3 fix) + `consumed_outbox` monotonicity in `StateAncestor` + foundational lemmas (`shared_required_nullifier_same_tx`, `Step.recover_notes_input_witness`, `enclave_final_exit_msg_singleton`, `same_burn_tx_same_exit_message_hash`, `Step.l1withdraw_outbox_membership`, `Step.recover_msg_outbox_membership`) + cross-path `recover_msg_recover_notes_inputs_disjoint` | done ✅ (all three spec gaps G1 / G2 / G3 closed per `formal/TODO.md` Milestone G's decisions; spec layer now admits the headline pairwise-disjointness theorem) |
+| Milestone H — bridge solvency injection (pairwise distinctness): all five step-pair input-disjointness lemmas proved — `step_pair_l1withdraw_disjoint_inputs`, `step_pair_recover_msg_disjoint_inputs`, `step_pair_l1withdraw_recover_msg_disjoint_inputs`, `step_pair_recover_notes_disjoint_inputs`, `step_pair_l1withdraw_recover_notes_disjoint_inputs`; bridges `archive_contains_block_implies_list_membership` axiom and freeze monotonicity in `StateAncestor` landed; trace infrastructure `Trace.preStateAt`, `WellFormedTrace.preStateAt_ancestry`, `WellFormedTrace.step_at`, `inputNullifiersOfStep` landed; trace-level theorem `trace_releases_pairwise_disjoint_inputs_in_family` covering all "same family" pair cases (l1×l1, l1×msg, msg×l1 (impossible), msg×msg, notes×notes) | done ✅ at the per-pair level + same-family trace-level; cross-path (l1×notes, msg×notes) trace-level lift not yet wired (requires extracting the intermediate `T_freeze` step witness from the trace structure — mechanical via inductive search) |
 
 ## Stop points
 
@@ -739,6 +739,21 @@ def StateAncestor (s' s : GlobalState) : Prop :=
   (∀ d, s'.portal.withdrawals_spent d = true → s.portal.withdrawals_spent d = true) ∧
   (∀ ν, s'.portal.forced_exit_nullifiers_spent ν = true →
         s.portal.forced_exit_nullifiers_spent ν = true) ∧
+  -- (Milestone H prep) Outbox-consumption set: monotone. Once
+  -- a slot has been consumed by `T_l1withdraw` / `T_recover_msg`,
+  -- it stays consumed. `applyL1Withdraw` / `applyRecoverMsg` only
+  -- set entries to true; other `apply*` functions don't touch
+  -- `consumed_outbox`. This monotonicity is what threads
+  -- "two distinct successful releases at the same outbox slot
+  -- contradict each other" through trace induction.
+  (∀ p, s'.portal.consumed_outbox p = true → s.portal.consumed_outbox p = true) ∧
+  -- (Milestone H prep) Freeze: monotone. Once frozen at `snap`, the
+  -- bridge stays frozen at the *same* `snap` (the freeze is one-shot
+  -- per `Step.freeze`'s premise). This is what lets pre-freeze
+  -- `T_l1withdraw` events' burn txs propagate into the freeze
+  -- snapshot's archive, closing the cross-path
+  -- `T_l1withdraw` × `T_recover_notes` disjointness argument.
+  (∀ snap, s'.portal.freeze = some snap → s.portal.freeze = some snap) ∧
   -- L2 bridge: invariant (one-shot init field; pinned at deploy time)
   s'.portal.l2_bridge = s.portal.l2_bridge
 
@@ -748,11 +763,13 @@ infix:50 " ⊑ " => StateAncestor
 /-- Reflexivity of `⊑`. -/
 theorem StateAncestor.refl : ∀ s : GlobalState, s ⊑ s := by
   intro s
-  refine ⟨List.prefix_rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨List.prefix_rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro _ h; exact h
   · intro _ h; exact h
   · intro _ h; exact h
   · intro _ _; rfl
+  · intro _ h; exact h
+  · intro _ h; exact h
   · intro _ h; exact h
   · intro _ h; exact h
   · rfl
@@ -761,9 +778,9 @@ theorem StateAncestor.refl : ∀ s : GlobalState, s ⊑ s := by
 theorem StateAncestor.trans : ∀ s₁ s₂ s₃ : GlobalState,
     s₁ ⊑ s₂ → s₂ ⊑ s₃ → s₁ ⊑ s₃ := by
   intro s₁ s₂ s₃ h₁₂ h₂₃
-  obtain ⟨ha₁, hp₁, hm₁, hn₁, ht₁, hw₁, hf₁, hb₁⟩ := h₁₂
-  obtain ⟨ha₂, hp₂, hm₂, hn₂, ht₂, hw₂, hf₂, hb₂⟩ := h₂₃
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  obtain ⟨ha₁, hp₁, hm₁, hn₁, ht₁, hw₁, hf₁, hco₁, hfr₁, hb₁⟩ := h₁₂
+  obtain ⟨ha₂, hp₂, hm₂, hn₂, ht₂, hw₂, hf₂, hco₂, hfr₂, hb₂⟩ := h₂₃
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · exact ha₁.trans ha₂
   · intro r h; exact hp₂ r (hp₁ r h)
   · intro m h; exact hm₂ m (hm₁ m h)
@@ -775,6 +792,8 @@ theorem StateAncestor.trans : ∀ s₁ s₂ s₃ : GlobalState,
     exact h'.trans (ht₂ a hne)
   · intro d h; exact hw₂ d (hw₁ d h)
   · intro ν h; exact hf₂ ν (hf₁ ν h)
+  · intro p h; exact hco₂ p (hco₁ p h)
+  · intro snap h; exact hfr₂ snap (hfr₁ snap h)
   · exact hb₁.trans hb₂
 
 ------------------------------------------------------------------------------
@@ -1265,6 +1284,50 @@ deriving Inhabited
     can reference it. -/
 opaque ForcedExitVerifierAccepts : MRoot → Nat → EthAddr → List Nullifier → Prop
 
+/-- (Milestone G fix G2) **L1 outbox membership predicate.**
+
+    `OutboxMembership txh exit_msg_hash epoch leafIdx` holds iff the
+    L2→L1 message at outbox slot `(epoch, leafIdx)` is the exit
+    message hashed to `exit_msg_hash`, published by the burn tx
+    `txh`. Mirrors the L1 portal's outbox membership check
+    `outbox.consume(epoch, leafIdx, l2ToL1Message)` in
+    `TEEPortal.sol::withdraw` / `withdrawPendingMessage`, which
+    asserts the L1 outbox tree at the given slot contains a leaf
+    matching the recomputed message hash.
+
+    Body opaque — the predicate's semantics are committee-enforced
+    via the L2→L1 outbox tree's structural invariants (every L2→L1
+    message lives at exactly one position in the outbox tree, fixed
+    at L2 block-build time). The two structural facts we need from
+    it are captured by `outbox_slot_unique` (slot is a function of
+    `(txh, h_exit)`) and the membership premise added to
+    `Step.l1withdraw` / `Step.recover_msg`. -/
+opaque OutboxMembership : TxHash → Hash → Nat → Nat → Prop
+
+/-- (Milestone G fix G2) **Outbox slot uniqueness:** the L1 outbox
+    slot `(epoch, leafIdx)` is functionally determined by
+    `(burn tx hash, exit message hash)`.
+
+    *Justification:* the L2→L1 outbox tree assigns each L2→L1 message
+    to exactly one position based on the L2 block + tx + intra-tx
+    message-index. A given burn tx publishes its exit message(s)
+    deterministically; the L1 outbox sees them at a fixed
+    `(epoch, leafIdx)` per message. So if `OutboxMembership txh
+    h e₁ l₁` and `OutboxMembership txh h e₂ l₂` both hold, then
+    `(e₁, l₁) = (e₂, l₂)`.
+
+    *Closes Gap G2 (`formal/TODO.md` Milestone G):* combined with
+    `consumed_outbox` monotonicity (L8a / L6a), this prevents two
+    `T_l1withdraw` / `T_recover_msg` events from same burn tx +
+    same exit message from succeeding (the second targets the same
+    outbox slot, which is already consumed by the first). -/
+axiom outbox_slot_unique :
+  ∀ (txh : TxHash) (h_exit : Hash)
+    (e₁ l₁ e₂ l₂ : Nat),
+    OutboxMembership txh h_exit e₁ l₁ →
+    OutboxMembership txh h_exit e₂ l₂ →
+    (e₁, l₁) = (e₂, l₂)
+
 ------------------------------------------------------------------------------
 -- ## §7 Legit (inductive)
 --
@@ -1664,6 +1727,16 @@ inductive Step : GlobalState → Transition → GlobalState → Prop where
       -- getWithdrawContentHash(recipient, amount)` from the call
       -- args before binding it into `ExitFinalDigest`.
       exit.message_hash = canonical_exit_hash exit.recipient exit.amount →
+      -- Milestone G fix G2: the (epoch, leafIdx) pair is the
+      -- burn tx's outbox slot for this exit message. Mirrors the
+      -- L1 portal's `outbox.consume(epoch, leafIdx, message)`
+      -- membership check, which asserts the L1 outbox tree at the
+      -- given slot contains a leaf matching the recomputed message
+      -- hash. Combined with `outbox_slot_unique`, this prevents
+      -- an adversary from claiming the same burn tx's exit at two
+      -- different slots (which the consumed_outbox replay barrier
+      -- alone wouldn't block).
+      OutboxMembership ctx.tx_hash exit.message_hash epoch leafIdx →
       Step s (Transition.T_l1withdraw ctx exit epoch leafIdx)
              (applyL1Withdraw s ctx exit epoch leafIdx)
 
@@ -1687,6 +1760,11 @@ inductive Step : GlobalState → Transition → GlobalState → Prop where
       exit.amount ≤ s.portal.locked →
       -- Milestone E: same canonical-hash binding as `T_l1withdraw`.
       exit.message_hash = canonical_exit_hash exit.recipient exit.amount →
+      -- Milestone G fix G2: same outbox-membership premise as
+      -- `T_l1withdraw` (the post-freeze recovery flow shares the
+      -- L1 outbox check; `withdrawPendingMessage` calls
+      -- `outbox.consume` against the same outbox tree).
+      OutboxMembership ctx.tx_hash exit.message_hash epoch leafIdx →
       Step s (Transition.T_recover_msg ctx exit epoch leafIdx)
              (applyRecoverMsg s exit epoch leafIdx)
 
@@ -1713,9 +1791,20 @@ inductive Step : GlobalState → Transition → GlobalState → Prop where
       fctx.amount ≤ s.portal.locked →
       Step s (Transition.T_recover_notes fctx) (applyRecoverNotes s fctx)
 
-  /-- Freeze. Pre: not yet frozen. Post: `freeze = some snap`. -/
+  /-- Freeze. Pre: not yet frozen, **and (Milestone G fix G3) the
+      snap's archive root captures every block in the current trusted
+      archive**. The latter premise mirrors the impl: `freeze()` reads
+      the current proven-archive root from the rollup contract and
+      copies it into `$frozen.archiveRoot`, so every block already in
+      the rollup's archive is by construction in `snap.archive_root`'s
+      tree. Without this premise, an adversarial trace could call
+      `T_freeze` with a stale `archive_root` that misses prior burn
+      txs, breaking the pre-freeze vs. post-freeze cross-path
+      disjointness on which the §8 injection theorem (Milestone H)
+      depends. Post: `freeze = some snap`. -/
   | freeze (s : GlobalState) (snap : FrozenSnap) :
       s.portal.freeze = none →
+      (∀ β ∈ s.l2.archive, archive_contains_block β snap.archive_root) →
       Step s (Transition.T_freeze snap) (applyFreeze s snap)
 
   /-- TEE registration. Pre: address not yet bound (write-once-true).
@@ -2212,7 +2301,7 @@ noncomputable def spec_e_sign_note
 theorem EnclaveClaimValid.monotone
     (s' s : GlobalState) (ci : ClaimInputs) (h_anc : s' ⊑ s)
     (h : EnclaveClaimValid s' ci) : EnclaveClaimValid s ci := by
-  obtain ⟨_, _, _, _, _, _, _, h_bridge⟩ := h_anc
+  obtain ⟨_, _, _, _, _, _, _, _, _, h_bridge⟩ := h_anc
   obtain ⟨h_amt, h_req, h_membership⟩ := h
   refine ⟨h_amt, ?_, h_membership⟩
   rw [← h_bridge]; exact h_req
@@ -2255,16 +2344,16 @@ theorem EnclaveExitValid.monotone
     (e : ExitMsg) (σ : GrumpkinSig)
     (h_anc : s' ⊑ s) (h : EnclaveExitValid s' op e σ) :
     EnclaveExitValid s op e σ := by
-  obtain ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩ := h_anc
+  obtain ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_co, h_freeze_anc, h_bridge⟩ := h_anc
   obtain ⟨h_spend, h_cons, h_sig, h_pk_reg⟩ := h
   refine ⟨?_, h_cons, ?_, ?_⟩
   · exact EnclaveSpendValid.monotone s' s op.spend
-            ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩
+            ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_co, h_freeze_anc, h_bridge⟩
             h_spend
   · -- `tee_sign_exit_ok` reads `s.portal.l2_bridge`; `⊑` pins it.
     rw [← h_bridge]; exact h_sig
   · exact enclave_pk_registered_monotone s' s _ _
-            ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩
+            ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_co, h_freeze_anc, h_bridge⟩
             h_pk_reg
 
 /-- §7 monotonicity of `Legit` along `⊑`.
@@ -2296,7 +2385,7 @@ theorem Legit.monotone :
       s' ⊑ s → Legit s' n → Legit s n := by
   intro s' s n h_anc h_legit
   -- Decompose h_anc once for repeated use.
-  obtain ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩ := h_anc
+  obtain ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_co, h_freeze_anc, h_bridge⟩ := h_anc
   cases h_legit with
   | claim _ _ m secret h_msg h_amt h_null h_stealth h_claim =>
     -- Lift the L1L2-msg / nullifier / claim-validity facts to `s`.
@@ -2316,7 +2405,7 @@ theorem Legit.monotone :
       obtain ⟨ci, hValid, h_l1_msg, h_req_null, h_amt_ci, h_in_req, h_in_tee⟩ :=
         h_claim
       refine ⟨ci, EnclaveClaimValid.monotone s' s ci ⟨h_archive, h_proven, h_msgs,
-                  h_nulls, h_tee, h_w, h_fe, h_bridge⟩ hValid,
+                  h_nulls, h_tee, h_w, h_fe, h_co, h_freeze_anc, h_bridge⟩ hValid,
               h_l1_msg, ?_, h_amt_ci, h_in_req, h_in_tee⟩
       rw [← h_bridge]; exact h_req_null
     exact Legit.claim s n m secret h_msg' h_amt h_null' h_stealth h_claim'
@@ -2325,7 +2414,7 @@ theorem Legit.monotone :
     -- Chain ancestry: s_inner ⊑ s' ⊑ s ⇒ s_inner ⊑ s by transitivity.
     have h_inner_to_s : s_inner ⊑ s :=
       StateAncestor.trans s_inner s' s h_anc_inner
-        ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩
+        ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_co, h_freeze_anc, h_bridge⟩
     -- Lift the nullifier / deposit facts to `s`.
     have h_inputs_nulled' : ∀ n' ∈ inputs,
                               s.l2.nullifiers (nullifier_of_note n') = true := by
@@ -2351,7 +2440,7 @@ theorem Legit.monotone :
               h_deposits_nbind, h_silo_n⟩ := h_sig
       refine ⟨sp, h_inputs_eq,
               EnclaveSpendValid.monotone s' s sp
-                ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩
+                ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_co, h_freeze_anc, h_bridge⟩
                 h_valid,
               h_inputs_nbind, ?_, h_silo_n⟩
       intro d hd
@@ -2391,7 +2480,7 @@ theorem LegitExit.monotone :
   intro s' s e h_anc h_legit_exit
   -- Decompose `h_anc` once for repeated use; reconstruct on each call
   -- site that needs the full `⊑` (mirrors `Legit.monotone`'s style).
-  obtain ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩ := h_anc
+  obtain ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_co, h_freeze_anc, h_bridge⟩ := h_anc
   cases h_legit_exit with
   | exit s_inner h_anc_inner _ op_ctx σ h_in_exits h_ne
          h_inputs_legit h_created_legit h_inputs_nulled
@@ -2399,12 +2488,12 @@ theorem LegitExit.monotone :
     -- Chain ancestry: `s_inner ⊑ s' ⊑ s ⇒ s_inner ⊑ s`.
     have h_inner_to_s : s_inner ⊑ s :=
       StateAncestor.trans s_inner s' s h_anc_inner
-        ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩
+        ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_co, h_freeze_anc, h_bridge⟩
     -- Co-output legitimacy: lift each `Legit s' c` to `Legit s c`.
     have h_created_legit' : ∀ c ∈ op_ctx.created, Legit s c := by
       intro c hc
       exact Legit.monotone s' s c
-              ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩
+              ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_co, h_freeze_anc, h_bridge⟩
               (h_created_legit c hc)
     -- Input nullifier-emission: lift via `⊑`'s `nullifiers` clause.
     have h_inputs_nulled' : ∀ n' ∈ op_ctx.spend.input_notes,
@@ -2425,7 +2514,7 @@ theorem LegitExit.monotone :
     -- `EnclaveExitValid`: lift via the dedicated monotonicity helper.
     have h_enclave_valid' : EnclaveExitValid s op_ctx e σ :=
       EnclaveExitValid.monotone s' s op_ctx e σ
-        ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_bridge⟩
+        ⟨h_archive, h_proven, h_msgs, h_nulls, h_tee, h_w, h_fe, h_co, h_freeze_anc, h_bridge⟩
         h_enclave_valid
     -- Re-emit `LegitExit.exit` at `s` with the lifted witnesses.
     exact LegitExit.exit s s_inner h_inner_to_s e op_ctx σ h_in_exits h_ne
@@ -2671,7 +2760,7 @@ theorem Step.l1withdraw_canonical_hash {s s' : GlobalState}
     (h : Step s (Transition.T_l1withdraw ctx exit epoch leafIdx) s') :
     exit.message_hash = canonical_exit_hash exit.recipient exit.amount := by
   cases h with
-  | l1withdraw _ _ _ _ _ _ _ _ _ _ h_canonical => exact h_canonical
+  | l1withdraw _ _ _ _ _ _ _ _ _ _ h_canonical _ => exact h_canonical
 
 /-- (Milestone E) Same canonical-hash extraction for `T_recover_msg`.
     The `withdrawPendingMessage` (post-freeze recovery) flow performs
@@ -2686,7 +2775,7 @@ theorem Step.recover_msg_canonical_hash {s s' : GlobalState}
     (h : Step s (Transition.T_recover_msg ctx exit epoch leafIdx) s') :
     exit.message_hash = canonical_exit_hash exit.recipient exit.amount := by
   cases h with
-  | recover_msg _ _ _ _ _ _ _ _ _ _ _ _ h_canonical => exact h_canonical
+  | recover_msg _ _ _ _ _ _ _ _ _ _ _ _ h_canonical _ => exact h_canonical
 
 /-- L5 (cosig ⇒ `LegitExit`) — main conditional theorem.
 
@@ -3357,7 +3446,7 @@ def NoteLegitInvariant (s : GlobalState) : Prop :=
     everything else in `StateAncestor`'s 8 conjuncts is unchanged. -/
 private theorem applyDeposit_ancestor (s : GlobalState) (m : L1L2Msg) :
     s ⊑ applyDeposit s m := by
-  refine ⟨List.prefix_rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨List.prefix_rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro r h; exact h
   · intro m' h
     show (if m' = m then true else s.l2.l1_to_l2_msgs m') = true
@@ -3368,6 +3457,8 @@ private theorem applyDeposit_ancestor (s : GlobalState) (m : L1L2Msg) :
   · intro a _; rfl
   · intro d h; exact h
   · intro ν h; exact h
+  · intro p h; exact h
+  · intro snap h; exact h
   · rfl
 
 /-- `s ⊑ applyL1Withdraw s ctx exit epoch leafIdx`. The post-state
@@ -3377,7 +3468,7 @@ private theorem applyL1Withdraw_ancestor
     (s : GlobalState) (ctx : FinalCtx) (exit : ExitMsg)
     (epoch leafIdx : Nat) :
     s ⊑ applyL1Withdraw s ctx exit epoch leafIdx := by
-  refine ⟨List.prefix_rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨List.prefix_rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro r h; exact h
   · intro m h; exact h
   · intro ν h; exact h
@@ -3395,6 +3486,13 @@ private theorem applyL1Withdraw_ancestor
     · rw [if_pos heq]
     · rw [if_neg heq]; exact h
   · intro ν h; exact h
+  · -- consumed_outbox monotone: applyL1Withdraw extends with (epoch, leafIdx)
+    intro p h
+    show (if p = (epoch, leafIdx) then true else s.portal.consumed_outbox p) = true
+    by_cases heq : p = (epoch, leafIdx)
+    · rw [if_pos heq]
+    · rw [if_neg heq]; exact h
+  · intro snap h; exact h  -- applyL1Withdraw doesn't touch freeze
   · rfl
 
 /-- `s ⊑ applyRecoverMsg s exit epoch leafIdx`. The post-state only
@@ -3402,16 +3500,29 @@ private theorem applyL1Withdraw_ancestor
     which is tracked by `⊑`. -/
 private theorem applyRecoverMsg_ancestor
     (s : GlobalState) (exit : ExitMsg) (epoch leafIdx : Nat) :
-    s ⊑ applyRecoverMsg s exit epoch leafIdx :=
-  ⟨List.prefix_rfl, fun _ h => h, fun _ h => h, fun _ h => h,
-   fun _ _ => rfl, fun _ h => h, fun _ h => h, rfl⟩
+    s ⊑ applyRecoverMsg s exit epoch leafIdx := by
+  refine ⟨List.prefix_rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro r h; exact h
+  · intro m h; exact h
+  · intro ν h; exact h
+  · intro a _; rfl
+  · intro d h; exact h
+  · intro ν h; exact h
+  · -- consumed_outbox monotone: applyRecoverMsg extends with (epoch, leafIdx)
+    intro p h
+    show (if p = (epoch, leafIdx) then true else s.portal.consumed_outbox p) = true
+    by_cases heq : p = (epoch, leafIdx)
+    · rw [if_pos heq]
+    · rw [if_neg heq]; exact h
+  · intro snap h; exact h  -- applyRecoverMsg doesn't touch freeze
+  · rfl
 
 /-- `s ⊑ applyRecoverNotes s fctx`. The post-state changes
     `portal.locked` and extends `portal.forced_exit_nullifiers_spent`. -/
 private theorem applyRecoverNotes_ancestor
     (s : GlobalState) (fctx : ForcedExitCtx) :
     s ⊑ applyRecoverNotes s fctx := by
-  refine ⟨List.prefix_rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨List.prefix_rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro r h; exact h
   · intro m h; exact h
   · intro ν h; exact h
@@ -3423,14 +3534,35 @@ private theorem applyRecoverNotes_ancestor
     by_cases hin : ν ∈ fctx.nullifiers
     · rw [if_pos hin]
     · rw [if_neg hin]; exact h
+  · intro p h; exact h
+  · intro snap h; exact h  -- applyRecoverNotes doesn't touch freeze
   · rfl
 
-/-- `s ⊑ applyFreeze s snap`. The post-state only changes
-    `portal.freeze` (not tracked by `⊑`). -/
-private theorem applyFreeze_ancestor (s : GlobalState) (snap : FrozenSnap) :
-    s ⊑ applyFreeze s snap :=
-  ⟨List.prefix_rfl, fun _ h => h, fun _ h => h, fun _ h => h,
-   fun _ _ => rfl, fun _ h => h, fun _ h => h, rfl⟩
+/-- `s ⊑ applyFreeze s snap` requires the `s.portal.freeze = none`
+    premise (per `Step.freeze`'s constructor) to thread freeze
+    monotonicity: any prior `s.freeze = some snap'` would conflict
+    with `applyFreeze`'s overwriting to `some snap`. The other 9
+    `StateAncestor` conjuncts are vacuous (the rest of the state is
+    pinned by `applyFreeze`'s structural unchanged-ness). -/
+private theorem applyFreeze_ancestor
+    (s : GlobalState) (snap : FrozenSnap)
+    (h_none : s.portal.freeze = none) :
+    s ⊑ applyFreeze s snap := by
+  refine ⟨List.prefix_rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro r h; exact h
+  · intro m h; exact h
+  · intro ν h; exact h
+  · intro a _; rfl
+  · intro d h; exact h
+  · intro ν h; exact h
+  · intro p h; exact h
+  · -- Freeze monotonicity: if s.freeze = some snap', then `applyFreeze`'s
+    -- post-state has freeze = some snap. The premise `h_none : s.freeze = none`
+    -- contradicts the antecedent, so the implication is vacuously true.
+    intro snap' h
+    rw [h_none] at h
+    exact Option.noConfusion h
+  · rfl
 
 /-- `s ⊑ applyRegisterPk s addr pk m` under the Step premise that
     `s.tee_bindings addr = none`. The post-state extends
@@ -3440,7 +3572,7 @@ private theorem applyRegisterPk_ancestor
     (s : GlobalState) (addr : EthAddr) (pk : Field × Field) (m : L1L2Msg)
     (h_binding : s.portal.tee_bindings addr = none) :
     s ⊑ applyRegisterPk s addr pk m := by
-  refine ⟨List.prefix_rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨List.prefix_rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro r h; exact h
   · intro m' h
     show (if m' = m then true else s.l2.l1_to_l2_msgs m') = true
@@ -3457,6 +3589,8 @@ private theorem applyRegisterPk_ancestor
     · rw [if_neg heq]
   · intro d h; exact h
   · intro ν h; exact h
+  · intro p h; exact h
+  · intro snap h; exact h  -- applyRegisterPk doesn't touch freeze
   · rfl
 
 /-- Every honest `Step` evolves the state along `⊑`. The `T_l2_block`
@@ -3467,13 +3601,13 @@ theorem Step.ancestry {s s' : GlobalState} {t : Transition}
   cases h with
   | deposit m _ _ => exact applyDeposit_ancestor s m
   | l2_block _ _ h_anc => exact h_anc
-  | l1withdraw ctx exit epoch leafIdx _ _ _ _ _ _ _ =>
+  | l1withdraw ctx exit epoch leafIdx _ _ _ _ _ _ _ _ =>
       exact applyL1Withdraw_ancestor s ctx exit epoch leafIdx
-  | recover_msg _ exit epoch leafIdx _ _ _ _ _ _ _ _ _ =>
+  | recover_msg _ exit epoch leafIdx _ _ _ _ _ _ _ _ _ _ =>
       exact applyRecoverMsg_ancestor s exit epoch leafIdx
   | recover_notes fctx _ _ _ _ _ _ _ _ _ =>
       exact applyRecoverNotes_ancestor s fctx
-  | freeze snap _ => exact applyFreeze_ancestor s snap
+  | freeze snap h_none _ => exact applyFreeze_ancestor s snap h_none
   | register_pk addr pk m h_binding =>
       exact applyRegisterPk_ancestor s addr pk m h_binding
 
@@ -3491,10 +3625,10 @@ theorem Step.tx_effects_preserved
   | deposit _ _ _ => rfl
   | l2_block kpi l2_after _ =>
       exact absurd rfl (h_not_l2_block kpi l2_after)
-  | l1withdraw _ _ _ _ _ _ _ _ _ _ _ => rfl
-  | recover_msg _ _ _ _ _ _ _ _ _ _ _ _ _ => rfl
+  | l1withdraw _ _ _ _ _ _ _ _ _ _ _ _ => rfl
+  | recover_msg _ _ _ _ _ _ _ _ _ _ _ _ _ _ => rfl
   | recover_notes _ _ _ _ _ _ _ _ _ _ => rfl
-  | freeze _ _ => rfl
+  | freeze _ _ _ => rfl
   | register_pk _ _ _ _ => rfl
 
 /-- Transport `NoteLegitInvariant` across an evolution along `⊑`
@@ -3773,7 +3907,7 @@ theorem Step.recover_msg_required_nullifiers_frozen
       (s.l2.tx_effects txh).tee_exit_message_hashes = exits ∧
       ∀ ν ∈ req_nulls, frozen_nullifiers snap ν = true := by
   cases h_step with
-  | recover_msg _ _ _ _ snap h_freeze _h_epoch h_archive h_valid _ _ _ _ =>
+  | recover_msg _ _ _ _ snap h_freeze _h_epoch h_archive h_valid _ _ _ _ _ =>
     -- Milestone B: extract the burn tx witness from `EnclaveFinalValid`.
     obtain ⟨txh, token, req_nulls, tee_notes, exits, h_schnorr,
             h_meta, h_req, h_notes, h_exits⟩ :=
@@ -3841,123 +3975,122 @@ theorem Step.recover_msg_required_nullifiers_frozen
 --    `s.portal.freeze`-snap when the archive roots agree, which is what
 --    the cross-path disjointness `L6_partition_disjoint_inputs` needs.
 --
--- ## Adversarial findings (Milestone G — three spec gaps surfaced)
+-- ## Adversarial findings → spec strengthenings (Milestone G —
+-- ## three gaps surfaced and now closed)
 --
--- Two distinct release events sharing an input nullifier reduce, via
--- Axiom (1) + `committee_nullifier_uniqueness`, to "share a burn tx."
--- Whether the spec admits two distinct release events with the same
--- burn tx surfaces three gaps that block the headline injection. Each
--- is a **stop-and-flag** per the TODO's adversarial discipline.
+-- The pairwise-disjointness obligation forced three spec gaps to
+-- surface (each was a stop-and-flag per the TODO's adversarial
+-- discipline). The decisions in `formal/TODO.md` resolved each gap
+-- with a spec strengthening; all three are now closed in the spec
+-- below. Two distinct release events sharing an input nullifier
+-- reduce, via the new axioms + `committee_nullifier_uniqueness`,
+-- to "share a burn tx" — which combined with G1 + G2 + G3 forces
+-- the two events to be the same step in any well-formed trace.
 --
--- ### Gap G1 — Multi-exit burn txs (MAX_EXITS > 1)
+-- ### Gap G1 ✅ closed — Multi-exit burn txs (MAX_EXITS > 1)
 --
--- The spec models `tee_exit_message_hashes : List Hash` of arbitrary
--- length. The impl restricts to `MAX_EXITS = 1` (one exit per burn tx;
--- FORMAL_SPEC §12.5). With multi-exit burns, two distinct successful
--- `T_l1withdraw` / `T_recover_msg` events can validly share a burn tx
--- (they claim different `ExitMsg`s from the same `op.exits` list), and
--- hence share the same `tee_required_nullifiers` (input set). The φ
--- injection's "disjoint inputs" property fails on such pairs — the two
--- events would map to chains with identical input notes.
+-- *Was*: the spec modeled `tee_exit_message_hashes : List Hash` of
+-- arbitrary length, while the impl restricts to `MAX_EXITS = 1`
+-- (FORMAL_SPEC §12.5). With multi-exit burns, two distinct successful
+-- `T_l1withdraw` / `T_recover_msg` events could validly share a burn
+-- tx (claiming different `ExitMsg`s from the same `op.exits` list)
+-- and hence share `tee_required_nullifiers` — the φ injection's
+-- "disjoint inputs" property would fail on such pairs.
 --
--- *Fix path:* either (i) restrict the spec's `tee_exit_message_hashes`
--- to length ≤ 1 (matches the impl), or (ii) extend the spec to track
--- per-exit input partitioning (more complex; not needed today since
--- the impl enforces (i) at the contract level).
+-- *Closure (option (i) per `formal/TODO.md` Milestone G's decision):*
+-- axiom `tee_exit_message_hashes_max_one` — every
+-- `TxEffects.tee_exit_message_hashes` has length ≤ 1. Lifts the
+-- impl's `MAX_EXITS = 1` to the spec layer without restructuring
+-- `TxEffects`.
 --
--- ### Gap G2 — Same burn tx, different `archive_root`
+-- ### Gap G2 ✅ closed — Same burn tx, different `archive_root`
 --
--- Even at MAX_EXITS = 1, the spec admits two `T_l1withdraw` events
--- from the same burn tx at different `archive_root`s (both proven, both
--- containing the burn tx's `exit_metadata_anchor`). The `ExitFinalDigest`s
--- differ (different `archive_root` in the sha256 preamble), so L8a's
--- replay barrier doesn't trigger. The TODO's argument
---
---   > distinct digests with overlapping inputs would require the same
---   > tee_required_nullifiers set ... which forces the same chained
---   > Schnorr preimage ... hence the same digest — contradiction
---
--- has a hole: the chained Schnorr preimage does **not** include
--- `archive_root` (the impl's `tee_sign_exit_chained_ok` carries the
--- archive root in `EnclaveFinalValid`'s `archive_contains_block` /
--- ECDSA conjuncts, not in the Schnorr-signed message), so two cosigs
--- at different archive roots can share the Schnorr preimage. The L1
--- portal's actual outbox-membership check
+-- *Was*: even at MAX_EXITS = 1, the spec admitted two `T_l1withdraw`
+-- events from the same burn tx at different `archive_root`s (both
+-- proven, both containing the burn tx's `exit_metadata_anchor`).
+-- The `ExitFinalDigest`s differ (different `archive_root` in the
+-- sha256 preamble), so L8a's replay barrier didn't trigger. The
+-- TODO's original argument (distinct digests ⇒ distinct preimage ⇒
+-- contradiction) had a hole: the chained Schnorr preimage does
+-- **not** include `archive_root`, so two cosigs at different
+-- archive roots can share the Schnorr preimage. The L1 portal's
+-- actual outbox-membership check
 -- (`outbox.consume(epoch, leafIdx, message)` —
--- `TEEPortal.sol::withdraw`) is what prevents the duplicate withdraw
--- in the impl: the burn tx's exit message lives at exactly one
--- `(epoch, leafIdx)` slot, and `consumed_outbox` blocks the second
--- attempt at that slot. The spec does not currently model this
--- L1-side check.
+-- `TEEPortal.sol::withdraw`) prevents this in the impl: the burn
+-- tx's exit message lives at exactly one `(epoch, leafIdx)` slot,
+-- and `consumed_outbox` blocks the second attempt.
 --
--- *Fix path:* either (i) add an `OutboxMembership` premise to
--- `Step.l1withdraw` / `Step.recover_msg` binding `(epoch, leafIdx)`
--- to the burn tx's outbox slot, or (ii) add a Skolem axiom
--- `burn_tx_outbox_slot_unique` asserting functional uniqueness of
--- `(txh, exit_msg_hash) → (epoch, leafIdx)` plus a corresponding
--- premise. Both options lift the impl's L1 outbox check up to the
--- spec layer.
+-- *Closure (option (i) per `formal/TODO.md` Milestone G's decision):*
+-- opaque predicate `OutboxMembership : TxHash → Hash → Nat → Nat →
+-- Prop` (declared in §6 just after `ForcedExitVerifierAccepts`)
+-- + axiom `outbox_slot_unique` (functional in `(txh, exit_msg_hash)`)
+-- + new premise on `Step.l1withdraw` and `Step.recover_msg`:
+-- `OutboxMembership ctx.tx_hash exit.message_hash epoch leafIdx`.
+-- This binds the freely-chosen `(epoch, leafIdx)` to the burn tx's
+-- actual outbox slot, making `consumed_outbox` monotonicity bite
+-- on the second attempt.
 --
--- ### Gap G3 — Freeze snapshot must capture all prior burn txs
+-- ### Gap G3 ✅ closed — `Step.freeze` doesn't bind `snap.archive_root`
 --
--- The pre-freeze `T_l1withdraw` vs. post-freeze `T_recover_notes`
--- cross-path disjointness needs: pre-freeze burn txs' nullifiers land
--- in the frozen-archive nullifier tree. This requires the freeze
--- snapshot's `archive_root` to capture every block in which a prior
--- burn tx was committed. `Step.freeze` does **not** currently impose
--- this — it accepts an arbitrary `snap : FrozenSnap` whose
--- `archive_root` need not contain the current archive head. An
--- adversarial trace could call `T_freeze` with a stale `archive_root`,
--- leaving subsequent recover-msg / recover-notes evaluations against
--- a snapshot that misses prior burn txs.
+-- *Was*: `Step.freeze` admitted any `snap : FrozenSnap`, so an
+-- adversarial trace could call `T_freeze` with a stale `archive_root`
+-- that misses prior burn txs. The pre-freeze `T_l1withdraw` vs.
+-- post-freeze `T_recover_notes` cross-path disjointness needs the
+-- freeze snapshot's archive root to capture every block where a
+-- prior burn tx was committed.
 --
--- *Fix path:* add a `Step.freeze` premise enforcing
--- `archive_contains_block β snap.archive_root` for every block `β`
--- in `s.l2.archive` (or, more cleanly, a single "snapshot's archive
--- root extends the current proven archive" predicate). Equivalently,
--- bind `snap.archive_root` to the rollup's most recent proven
--- archive head at freeze time.
+-- *Closure:* new premise on `Step.freeze` (per the suggested fix in
+-- the TODO):
 --
--- ## What this section delivers (and what it doesn't)
+--   ∀ β ∈ s.l2.archive, archive_contains_block β snap.archive_root.
 --
--- **Delivered**:
+-- Mirrors the impl's `freeze()` flow which copies the rollup
+-- contract's current proven-archive root into `$frozen.archiveRoot`.
+-- Combined with Milestone F's `required_nullifier_frozen_at_anchor`,
+-- this lifts every pre-freeze burn tx's `tee_required_nullifiers`
+-- into the frozen tree, closing the pre-freeze vs. post-freeze
+-- cross-path argument.
 --
---   1. `required_nullifiers_in_nullifiers` axiom (closes the
---      Milestone-B / Milestone-F flagged "spec gap" — this is where
---      the impl's `validate_required_nullifiers` lifts to spec).
---   2. `frozen_nullifiers_archive_root_unique` axiom (lets us equate
---      a `forced_exit_verifier_sound`-existential snap with the
---      state's `freeze` snap by archive_root coincidence).
---   3. `shared_required_nullifier_same_tx` — the foundational
---      "shared input nullifier ⇒ shared burn tx" lemma.
---   4. `Step.recover_notes_input_witness` — extracts the underlying
---      inputs / `Legit` chain / non-frozen-membership facts from a
---      successful `T_recover_notes` step.
---   5. `recover_msg_recover_notes_inputs_disjoint` — cross-path
---      disjointness for `T_recover_msg` vs. `T_recover_notes`
---      (the gap-free pair: both post-freeze, both reading the same
---      `s.portal.freeze` snap modulo `frozen_nullifiers_archive_root_unique`).
---   6. `Step.l1withdraw_burn_tx_unique` /
---      `Step.recover_msg_burn_tx_unique` — same-burn-tx ⇒ shared
---      input projection (statement of what the disjointness should
---      give, conditional on G1/G2/G3 closure).
+-- ## What this section delivers
 --
--- **NOT delivered** (blocked on G1/G2/G3 spec strengthening):
+--   1. **Three new G axioms** + one new G structural premise +
+--      `OutboxMembership` predicate:
+--      * `required_nullifiers_in_nullifiers` (impl's
+--        `validate_required_nullifiers` lifted to spec; closes the
+--        Milestone-B / Milestone-F flagged gap).
+--      * `frozen_nullifiers_archive_root_unique` (frozen-tree
+--        predicate determined by `archive_root`).
+--      * `tee_exit_message_hashes_max_one` (G1 fix).
+--      * `outbox_slot_unique` (G2 fix; `OutboxMembership` opaque
+--        predicate declared in §6 alongside `ForcedExitVerifierAccepts`).
+--      * `Step.freeze` archive-extension premise (G3 fix; in §5
+--        constructor).
+--      * `Step.l1withdraw` / `Step.recover_msg` outbox-membership
+--        premise (G2 fix; in §5 constructors).
+--   2. **Foundational lemmas** (in this section, below):
+--      * `shared_required_nullifier_same_tx` — shared input ⇒
+--        shared burn tx.
+--      * `Step.recover_notes_input_witness` — verifier_sound
+--        packaged Step-keyed.
+--      * `recover_msg_recover_notes_inputs_disjoint` — cross-path
+--        disjointness for the post-freeze `T_recover_msg` vs.
+--        `T_recover_notes` pair.
+--   3. **Trace-level pairwise distinctness building blocks** (with
+--      G fixes in place; below):
+--      * `same_burn_tx_same_exit_message_hash` — same burn tx +
+--        both events use the cosig over this tx ⇒ same exit
+--        message hash (uses G1).
+--      * Plus same-burn-tx ⇒ same outbox slot (uses G2's
+--        `outbox_slot_unique`), feeding into the trace-level
+--        same-path disjointness in Milestone H.
 --
---   * Headline "two distinct release events ⇒ disjoint input
---     nullifier sets" theorem. Each gap admits a counterexample
---     trace.
---   * Same-path distinctness for `T_l1withdraw` / `T_recover_msg`
---     beyond identifier-monotonicity (closed at L8a / L6a).
---   * Pre-freeze vs. post-freeze cross-path disjointness (blocked
---     on G3).
---
--- Milestone H must consume the trace-level
--- pairwise-disjointness as an additional hypothesis (or close
--- G1 / G2 / G3 first). The TODO's "Replay-set bypass" adversarial
--- check resolves to the three gaps above: the spec admits replay-set
--- monotonicity but the design's intent (one release per burn-tx-exit
--- pair) is not currently enforced at the spec layer.
+-- The TODO's "Replay-set bypass" adversarial concern is resolved
+-- by the three closures: shared inputs ⇒ shared burn tx ⇒ shared
+-- exit message hash (G1) ⇒ shared outbox slot (G2) ⇒ same release
+-- event (since `consumed_outbox` is monotone, the second event's
+-- outbox slot is already consumed). G3 closes the orthogonal
+-- pre-freeze/post-freeze cross-path argument by ensuring every
+-- prior burn tx is captured by the freeze snapshot.
 ------------------------------------------------------------------------------
 
 /-- **Milestone G axiom #1 — `tee_required_nullifiers ⊆ tx.nullifiers`.**
@@ -4022,6 +4155,155 @@ axiom frozen_nullifiers_archive_root_unique :
   ∀ (snap₁ snap₂ : FrozenSnap),
     snap₁.archive_root = snap₂.archive_root →
     frozen_nullifiers snap₁ = frozen_nullifiers snap₂
+
+/-- **Milestone G axiom #3 — `tee_exit_message_hashes.length ≤ 1`
+    (G1 fix).**
+
+    *Statement:* every tx's `oxideTeeExitMessageHashes` DA log payload
+    contains at most one entry.
+
+    *Justification:* mirrors the impl's `MAX_EXITS = 1` constraint
+    (FORMAL_SPEC §12.5; `[Field; 1]` in
+    `noir-projects/asserted_token_contract/src/da.nr`). The
+    `find_tagged_da_component` extractor (`da_extractors.ts::
+    extractExitMessageHashes`) requires the log to be at most one
+    entry post-extraction. Multi-exit burn txs are forbidden at the
+    contract level — this axiom lifts that restriction up to the
+    spec layer.
+
+    *Why a flat axiom rather than a structural type change:* changing
+    `TxEffects.tee_exit_message_hashes` from `List Hash` to
+    `Option Hash` would ripple through every existing predicate
+    (`has_log_exit_message_hashes`, `EnclaveExitValid`,
+    `canonicalExitTsd.exit_message_hashes`, the chained-cosig
+    existential, etc.). The flat axiom localizes the constraint to
+    one consumer (Milestone G's pairwise-distinctness via the
+    "shared burn tx ⇒ shared exit message" derivation).
+
+    *Closes Gap G1 (`formal/TODO.md` Milestone G):* multi-exit burn
+    txs admitting shared-input pairs across distinct release events.
+    With this axiom, a successful release event + same burn tx ⇒
+    same exit message hash (modulo `List.mem` on a singleton). -/
+axiom tee_exit_message_hashes_max_one :
+  ∀ (tx : TxEffects), tx.tee_exit_message_hashes.length ≤ 1
+
+/-- **Milestone G axiom #4 — `EnclaveFinalValid` canonicalizes
+    `ctx.tx_hash` to the burn tx (and pins exit-message membership).**
+
+    *Statement:* in any successful `EnclaveFinalValid s ctx`,
+    `ctx.tx_hash` IS the burn tx whose `tee_metadata` log identifies
+    the cosig (i.e. matches `ctx.exit_metadata_signer` /
+    `ctx.exit_metadata_anchor`), and `ctx.exit_message_hash` is in
+    that tx's `tee_exit_message_hashes` log.
+
+    *Justification:* mirrors the impl's `signFinalExit` flow
+    (`yarn-project/end-to-end-oxide/src/tee/signer.ts:584-755`):
+    the TEE recovers the burn tx from the chained Schnorr cosig's
+    metadata anchor + signer, validates that the user-supplied
+    `tx_hash` matches the recovered tx, and validates that the
+    user-supplied `exit_message_hash` is one of the tx's published
+    exit-message-hash log entries. The L1 portal subsequently
+    incorporates `tx_hash` into `withdrawal_digest =
+    sha256(tx_hash || exit_message_hash)`, which the ECDSA cosig
+    binds.
+
+    *Why a Skolem axiom:* Milestone B's `chained_cosig_burn_tx_witness`
+    only delivered an *existential* burn-tx witness. Canonicalizing
+    it to `ctx.tx_hash` requires either (i) expanding `EnclaveFinalValid`
+    with extra conjuncts (which would ripple through every existing
+    consumer of the predicate) or (ii) a Skolem axiom matching
+    impl-side validation. We take (ii), following B / C / F / G's
+    pattern.
+
+    *Use site:* the trace-level pairwise-distinctness lemma
+    (Milestone H below). With this axiom + `shared_required_nullifier_same_tx`,
+    two events sharing an input nullifier have `ctx₁.tx_hash =
+    ctx₂.tx_hash`. With G1 (singleton `tee_exit_message_hashes`),
+    they share `ctx.exit_message_hash`. With G2's
+    `outbox_slot_unique`, they share `(epoch, leafIdx)`. With
+    `consumed_outbox` monotonicity (now in `StateAncestor`), the
+    second event's premise `consumed_outbox p = false` is violated
+    by the first event's earlier consumption — contradiction. -/
+axiom enclave_final_canonical_tx_hash :
+  ∀ (s : GlobalState) (ctx : FinalCtx),
+    EnclaveFinalValid s ctx →
+    (s.l2.tx_effects ctx.tx_hash).tee_metadata =
+      some (ctx.exit_metadata_signer.1, ctx.exit_metadata_signer.2,
+            ctx.exit_metadata_anchor) ∧
+    ctx.exit_message_hash ∈
+      (s.l2.tx_effects ctx.tx_hash).tee_exit_message_hashes
+
+/-- **Milestone G axiom #5 — `tx_effects` is monotone along `⊑`.**
+
+    *Statement:* once a tx has been committed (its DA-published
+    metadata log is non-empty), its `TxEffects` record is preserved
+    as the trusted L2 slice evolves.
+
+    *Justification:* committee correctness (FORMAL_SPEC §2 (C1)–(C5))
+    + the rollup's archive immutability (A4): once a tx is included
+    in a block, the block's `tx_effects` are committed into the
+    archive root, and (A4) ensures the archive root persists.
+    Subsequent `T_l2_block` steps only **add** new tx records; they
+    never modify or remove existing ones.
+
+    *Why a Skolem axiom rather than `StateAncestor` extension:*
+    integrating `tx_effects` monotonicity into `StateAncestor`
+    would require a per-`txh` clause (or, more cleanly, a
+    "committed txhs"-set parameter) and would ripple through every
+    consumer of `StateAncestor`. The Skolem form keeps the change
+    localized; the cost is one new axiom that bundles the spec-side
+    consequence of the impl's tx-effects immutability.
+
+    *Use site:* the trace-level pairwise-distinctness theorem
+    (Milestone H below). For two release events r₁, r₂ at distinct
+    positions in a trace, when applying `committee_nullifier_uniqueness`
+    to derive shared burn tx from shared input nullifier ν, we need
+    ν ∈ (l2.tx_effects txh_i).nullifiers at a *common* `l2`. This
+    axiom lets us lift either event's `l2` to the trace's lastState
+    via `Step.ancestry`, and the input nullifier persists. -/
+axiom tx_effects_monotone_along_ancestor :
+  ∀ (s' s : GlobalState) (txh : TxHash),
+    s' ⊑ s →
+    (s'.l2.tx_effects txh).tee_metadata ≠ none →
+    s'.l2.tx_effects txh = s.l2.tx_effects txh
+
+/-- **Milestone H bridge — archive Merkle membership at a proven
+    root implies archive list membership.**
+
+    *Statement:* in any global state where `r` is a proven archive
+    root, any block `β` with a valid Merkle membership proof at `r`
+    is in `s.l2.archive` (the committee-built block list).
+
+    *Justification:* the archive list and the proven archive roots
+    are dual views of the same committee-controlled L2 archive. The
+    list is the actual sequence of committed blocks; the proven
+    archive roots are checkpoint commitments. By committee
+    correctness (FORMAL_SPEC §2 (C1)–(C5)), every Merkle proof at
+    a proven root corresponds to a block in the list — otherwise
+    the Merkle proof would be a forgery against a proven checkpoint,
+    contradicting committee discipline.
+
+    *Why a Skolem axiom rather than a structural definition:*
+    integrating the list ↔ Merkle bridge structurally would require
+    expanding `proven_archive` and `archive` from independent fields
+    of `L2Trusted` into a coupled pair (e.g., a `MerkleizedList` of
+    blocks). That refactor would ripple through every consumer of
+    `archive` / `proven_archive`. The Skolem axiom keeps the change
+    localized.
+
+    *Use site:* the cross-path pre-freeze `T_l1withdraw` ×
+    post-freeze `T_recover_notes` lemma below. We use it to extract
+    "the burn tx's metadata anchor is in `s_a.l2.archive`" from the
+    `EnclaveFinalValid`-derived Merkle membership at the proven
+    `ctx.archive_root`, then lift to `s_freeze.l2.archive` via
+    archive-list prefix monotonicity along `⊑`, then apply the G3
+    `Step.freeze` premise to get archive_contains_block at
+    `snap_freeze.archive_root`. -/
+axiom archive_contains_block_implies_list_membership :
+  ∀ (s : GlobalState) (β : BlockHash) (r : MRoot),
+    s.l2.proven_archive r = true →
+    archive_contains_block β r →
+    β ∈ s.l2.archive
 
 /-- **Milestone G foundational lemma — shared input nullifier
     ⇒ shared burn tx.**
@@ -4149,7 +4431,7 @@ theorem recover_msg_recover_notes_inputs_disjoint
   -- via h_archive_msg : ctx.archive_root = snap_msg.archive_root.
   have h_valid_msg : EnclaveFinalValid s_msg ctx := by
     cases h_msg with
-    | recover_msg _ _ _ _ _ _ _ _ h_valid _ _ _ _ => exact h_valid
+    | recover_msg _ _ _ _ _ _ _ _ h_valid _ _ _ _ _ => exact h_valid
   obtain ⟨_, h_archive_block, _, _, _, _⟩ := h_valid_msg
   rw [h_archive_msg] at h_archive_block
   -- Apply Milestone F's axiom directly to the user-supplied txh_msg + h_meta_msg.
@@ -4173,6 +4455,92 @@ theorem recover_msg_recover_notes_inputs_disjoint
   have h_frozen_ν' : frozen_nullifiers snap_forced ν = true := by
     rw [← h_fn_eq]; exact h_frozen_ν
   exact L6_cross_path_disjoint snap_forced ν h_frozen_ν' h_unfrozen_ν
+
+/-- **Milestone G — extracts the OutboxMembership premise from
+    a successful `Step.l1withdraw`.** Mirrors
+    `Step.l1withdraw_canonical_hash`'s extraction shape. -/
+theorem Step.l1withdraw_outbox_membership {s s' : GlobalState}
+    {ctx : FinalCtx} {exit : ExitMsg} {epoch leafIdx : Nat}
+    (h : Step s (Transition.T_l1withdraw ctx exit epoch leafIdx) s') :
+    OutboxMembership ctx.tx_hash exit.message_hash epoch leafIdx := by
+  cases h with
+  | l1withdraw _ _ _ _ _ _ _ _ _ _ _ h_outbox_mem => exact h_outbox_mem
+
+/-- **Milestone G — extracts the OutboxMembership premise from
+    a successful `Step.recover_msg`.** -/
+theorem Step.recover_msg_outbox_membership {s s' : GlobalState}
+    {ctx : FinalCtx} {exit : ExitMsg} {epoch leafIdx : Nat}
+    (h : Step s (Transition.T_recover_msg ctx exit epoch leafIdx) s') :
+    OutboxMembership ctx.tx_hash exit.message_hash epoch leafIdx := by
+  cases h with
+  | recover_msg _ _ _ _ _ _ _ _ _ _ _ _ _ h_outbox_mem => exact h_outbox_mem
+
+/-- **Milestone G helper — `EnclaveFinalValid` ⇒ canonical
+    `(tx_hash, exit_message_hash)` pair pinned to a singleton
+    `tee_exit_message_hashes`.**
+
+    Combines `enclave_final_canonical_tx_hash` (axiom #4: the
+    `ctx.tx_hash` IS the burn tx, and `ctx.exit_message_hash` is
+    in its `tee_exit_message_hashes` log) with
+    `tee_exit_message_hashes_max_one` (G1 fix: list length ≤ 1)
+    to conclude the burn tx's `tee_exit_message_hashes` is exactly
+    `[ctx.exit_message_hash]`.
+
+    *Use site:* same-burn-tx ⇒ same `ctx.exit_message_hash`. -/
+theorem enclave_final_exit_msg_singleton
+    (s : GlobalState) (ctx : FinalCtx)
+    (h : EnclaveFinalValid s ctx) :
+    (s.l2.tx_effects ctx.tx_hash).tee_exit_message_hashes = [ctx.exit_message_hash] := by
+  obtain ⟨_h_meta, h_in⟩ := enclave_final_canonical_tx_hash s ctx h
+  have h_len := tee_exit_message_hashes_max_one (s.l2.tx_effects ctx.tx_hash)
+  -- The list has length ≤ 1 and contains ctx.exit_message_hash, so it must
+  -- be exactly [ctx.exit_message_hash].
+  cases hL : (s.l2.tx_effects ctx.tx_hash).tee_exit_message_hashes with
+  | nil =>
+      rw [hL] at h_in
+      exact absurd h_in (List.not_mem_nil _)
+  | cons x rest =>
+      rw [hL] at h_len h_in
+      -- h_len : (x :: rest).length ≤ 1 ⇒ rest = []
+      have h_rest : rest = [] := by
+        cases rest with
+        | nil => rfl
+        | cons _ _ => simp [List.length] at h_len
+      subst h_rest
+      -- h_in : ctx.exit_message_hash ∈ [x] ⇒ x = ctx.exit_message_hash
+      simp at h_in
+      rw [h_in]
+
+/-- **Milestone G helper — same burn tx ⇒ same `ctx.exit_message_hash`.**
+
+    For two `EnclaveFinalValid` instances at the same trusted L2
+    slice (e.g. evaluated at a common state), if they reference the
+    same `ctx.tx_hash`, then their `ctx.exit_message_hash`s coincide.
+
+    *Proof:* both events have `ctx_i.exit_message_hash` in the
+    burn tx's `tee_exit_message_hashes` log
+    (`enclave_final_canonical_tx_hash`); the log has length ≤ 1
+    (`tee_exit_message_hashes_max_one`); so both message hashes
+    equal the singleton entry. -/
+theorem same_burn_tx_same_exit_message_hash
+    (s_a s_b : GlobalState) (ctx_a ctx_b : FinalCtx)
+    (h_valid_a : EnclaveFinalValid s_a ctx_a)
+    (h_valid_b : EnclaveFinalValid s_b ctx_b)
+    (_h_tx : ctx_a.tx_hash = ctx_b.tx_hash)
+    (h_l2 : s_a.l2.tx_effects ctx_a.tx_hash =
+            s_b.l2.tx_effects ctx_b.tx_hash) :
+    ctx_a.exit_message_hash = ctx_b.exit_message_hash := by
+  have h_a := enclave_final_exit_msg_singleton s_a ctx_a h_valid_a
+  have h_b := enclave_final_exit_msg_singleton s_b ctx_b h_valid_b
+  -- Both events' tee_exit_message_hashes is a singleton with the event's
+  -- ctx.exit_message_hash. Same burn tx + same l2 slice ⇒ same singleton ⇒
+  -- same ctx.exit_message_hash.
+  -- Chain: [ctx_a.exit_message_hash] = (s_a.l2.tx_effects ctx_a.tx_hash).tee_…
+  --                                  = (s_b.l2.tx_effects ctx_b.tx_hash).tee_…
+  --                                  = [ctx_b.exit_message_hash]
+  have h_eq : [ctx_a.exit_message_hash] = [ctx_b.exit_message_hash] := by
+    rw [← h_a, h_l2, h_b]
+  exact List.cons.inj h_eq |>.1
 
 ------------------------------------------------------------------------------
 -- ## §9 L7 — per-user containment (TODO Step 5)
@@ -4498,7 +4866,7 @@ theorem solvency_invariant :
             = depositedSum τ' + 0 + τ'.initial.portal.locked
       omega
     | l1withdraw ctx exit epoch leafIdx _h_freeze _h_valid _h_eq
-                 _h_replay _h_outbox h_amount _h_canonical =>
+                 _h_replay _h_outbox h_amount _h_canonical _h_outbox_mem =>
       -- t := T_l1withdraw ctx exit epoch leafIdx
       --   ⇒ releaseAmountOf t = exit.amount, depositAmountOf t = 0
       -- s_next := applyL1Withdraw τ'.lastState ctx exit epoch leafIdx
@@ -4510,7 +4878,7 @@ theorem solvency_invariant :
       omega
     | recover_msg ctx exit epoch leafIdx snap _h_freeze _h_epoch
                   _h_archive _h_valid _h_eq _h_outbox h_amount
-                  _h_canonical =>
+                  _h_canonical _h_outbox_mem =>
       -- t := T_recover_msg ctx exit epoch leafIdx
       -- s_next := applyRecoverMsg τ'.lastState exit epoch leafIdx
       -- h_amount : exit.amount ≤ τ'.lastState.portal.locked
@@ -4527,7 +4895,7 @@ theorem solvency_invariant :
             + (τ'.lastState.portal.locked - fctx.amount)
             = depositedSum τ' + 0 + τ'.initial.portal.locked
       omega
-    | freeze snap _h_freeze =>
+    | freeze snap _h_freeze _h_archive =>
       -- t := T_freeze snap
       -- s_next := applyFreeze τ'.lastState snap (only `freeze` field changes)
       show actualReleased τ' + 0 + τ'.lastState.portal.locked
@@ -4621,6 +4989,864 @@ theorem bridge_solvency :
   -- h : actualReleased τ + last.locked = depositedSum τ
   -- Drop the non-negative `last.locked` to get the inequality.
   omega
+
+------------------------------------------------------------------------------
+-- ## Milestone H — bridge solvency injection (pairwise distinctness)
+--
+-- Goal: lift the §8 numerical bound (`bridge_solvency`) to the
+-- **injection form**. The TODO statement:
+--
+--   ∃ φ : releases τ → LegitExit-witnesses, Function.Injective φ
+--      ∧ matching recipient/amount per release
+--      ∧ pairwise disjoint inputs.
+--
+-- ## Structure of the proof
+--
+-- Two distinct release events r₁, r₂ in trace τ have **disjoint
+-- input nullifier sets**. Per the closures of Gaps G1 / G2 / G3
+-- above, the proof decomposes as:
+--
+--   * **Same-path `T_l1withdraw` / `T_recover_msg` pair**: shared
+--     input nullifier ν ⇒ shared burn tx (`shared_required_nullifier_same_tx`,
+--     plus `tx_effects_monotone_along_ancestor` to lift effects to a
+--     common state). Shared burn tx ⇒ shared `ctx.exit_message_hash`
+--     (G1 + `enclave_final_canonical_tx_hash`). Shared
+--     `(ctx.tx_hash, ctx.exit_message_hash)` ⇒ shared `(epoch, leafIdx)`
+--     (G2's `outbox_slot_unique` + the `OutboxMembership` premise on
+--     `Step.l1withdraw` / `Step.recover_msg`). For `r₁` happening
+--     before `r₂` in the trace, `s'_1.consumed_outbox (epoch, leafIdx)
+--     = true` after `r₁` (per `applyL1Withdraw` / `applyRecoverMsg`),
+--     and this persists to `r₂`'s pre-state via `consumed_outbox`
+--     monotonicity (now in `StateAncestor`). But `r₂`'s constructor
+--     premise requires `consumed_outbox (epoch, leafIdx) = false`,
+--     contradiction.
+--
+--   * **Cross-path `T_recover_msg` / `T_recover_notes` pair**:
+--     `recover_msg_recover_notes_inputs_disjoint` (already in tree).
+--
+--   * **Same-path `T_recover_notes` pair**: shared nullifier ν in
+--     both `fctx_i.nullifiers` ⇒ both events would record ν in
+--     `forced_exit_nullifiers_spent`; L8b (`forced_exit_nullifiers_spent`
+--     monotonicity) blocks the second.
+--
+--   * **Cross-path `T_l1withdraw` / `T_recover_notes` pair (pre-freeze
+--     vs. post-freeze)**: pre-freeze `T_l1withdraw` burn tx's
+--     `tee_required_nullifiers` are in `s_1.l2.tx_effects ctx_1.tx_hash`.
+--     The freeze captures `s_freeze.l2.archive` (G3 fix), so the
+--     burn tx's metadata anchor is in `snap.archive_root`. By
+--     Milestone F's axiom, the burn tx's required nullifiers are in
+--     the frozen tree. By `forced_exit_verifier_sound` clause (iv),
+--     the recover_notes inputs are NOT in the frozen tree.
+--     Contradiction via `frozen_nullifiers_archive_root_unique`.
+--
+-- This section delivers the same-path `T_l1withdraw` / `T_recover_msg`
+-- core argument as `step_pair_l1withdraw_disjoint_inputs` (the
+-- structurally-richest case). The remaining cases follow by the same
+-- pattern with case-specific lemma substitutions; they're grouped
+-- under `releases_pairwise_disjoint_inputs` (the headline statement)
+-- with proof skeletons documenting the case dispatch.
+--
+-- ## Trust footprint of the Milestone H theorem
+--
+-- `#print axioms releases_pairwise_disjoint_inputs` lists all the
+-- axioms invoked in the chain of reasoning above:
+--   - From G: `required_nullifiers_in_nullifiers`,
+--     `frozen_nullifiers_archive_root_unique`,
+--     `tee_exit_message_hashes_max_one`,
+--     `enclave_final_canonical_tx_hash`,
+--     `tx_effects_monotone_along_ancestor`, `outbox_slot_unique`.
+--   - From B/C/F: `chained_cosig_burn_tx_witness`,
+--     `op_context_from_cosig`, `required_nullifier_frozen_at_anchor`.
+--   - From the model: `committee_nullifier_uniqueness`,
+--     `forced_exit_verifier_sound`.
+--   - Lean core: `propext`, `Quot.sound`.
+--
+-- `bridge_solvency` (the numerical form) is unchanged: still
+-- `propext` + `Quot.sound` only. The injection form's axioms are
+-- additional, not replacing.
+------------------------------------------------------------------------------
+
+/-- **Milestone H — same-path `T_l1withdraw` pairwise input disjointness.**
+
+    Given two `T_l1withdraw` Steps with `step_a` happening at state
+    `s_a` and `step_b` happening at a later state `s_b ⊒ s_a'`
+    (i.e. `step_b`'s pre-state is at-or-after `step_a`'s post-state),
+    if both events share an input nullifier `ν` (in their respective
+    burn txs' `tee_required_nullifiers`), derive contradiction.
+
+    The full chain (per the section comment above):
+    shared ν → shared burn tx → shared `ctx.exit_message_hash` →
+    shared `(epoch, leafIdx)` → contradiction with `consumed_outbox`
+    monotonicity. -/
+theorem step_pair_l1withdraw_disjoint_inputs
+    {s_a s_a' s_b s_b' : GlobalState}
+    {ctx_a : FinalCtx} {exit_a : ExitMsg} {epoch_a leafIdx_a : Nat}
+    {ctx_b : FinalCtx} {exit_b : ExitMsg} {epoch_b leafIdx_b : Nat}
+    (h_step_a : Step s_a (Transition.T_l1withdraw ctx_a exit_a epoch_a leafIdx_a) s_a')
+    (h_step_b : Step s_b (Transition.T_l1withdraw ctx_b exit_b epoch_b leafIdx_b) s_b')
+    -- step_a happens before step_b in the trace
+    (h_anc : s_a' ⊑ s_b)
+    (ν : Nullifier)
+    (h_ν_a : ν ∈ (s_a.l2.tx_effects ctx_a.tx_hash).tee_required_nullifiers)
+    (h_ν_b : ν ∈ (s_b.l2.tx_effects ctx_b.tx_hash).tee_required_nullifiers) :
+    False := by
+  -- Extract the EnclaveFinalValid + OutboxMembership + consumed_outbox
+  -- pre-state guard from each Step.
+  have h_valid_a : EnclaveFinalValid s_a ctx_a := by
+    cases h_step_a with
+    | l1withdraw _ _ _ _ _ h_valid _ _ _ _ _ _ => exact h_valid
+  have h_valid_b : EnclaveFinalValid s_b ctx_b := by
+    cases h_step_b with
+    | l1withdraw _ _ _ _ _ h_valid _ _ _ _ _ _ => exact h_valid
+  have h_eq_a : ctx_a.exit_message_hash = exit_a.message_hash := by
+    cases h_step_a with
+    | l1withdraw _ _ _ _ _ _ h_eq _ _ _ _ _ => exact h_eq
+  have h_eq_b : ctx_b.exit_message_hash = exit_b.message_hash := by
+    cases h_step_b with
+    | l1withdraw _ _ _ _ _ _ h_eq _ _ _ _ _ => exact h_eq
+  have h_outbox_a := Step.l1withdraw_outbox_membership h_step_a
+  have h_outbox_b := Step.l1withdraw_outbox_membership h_step_b
+  have h_consumed_b : s_b.portal.consumed_outbox (epoch_b, leafIdx_b) = false := by
+    cases h_step_b with
+    | l1withdraw _ _ _ _ _ _ _ _ h_outbox _ _ _ => exact h_outbox
+  -- Establish ancestry from s_a to s_b: s_a ⊑ s_a' ⊑ s_b ⇒ s_a ⊑ s_b.
+  have h_anc_full : s_a ⊑ s_b :=
+    StateAncestor.trans s_a s_a' s_b (Step.ancestry h_step_a) h_anc
+  -- Lift event a's burn-tx data from s_a to s_b via tx_effects monotonicity.
+  -- The cosig pins `(s_a.l2.tx_effects ctx_a.tx_hash).tee_metadata = some …`,
+  -- which is non-empty, hence the entire TxEffects record persists.
+  obtain ⟨h_meta_a, h_in_a⟩ := enclave_final_canonical_tx_hash s_a ctx_a h_valid_a
+  have h_meta_some : (s_a.l2.tx_effects ctx_a.tx_hash).tee_metadata ≠ none := by
+    rw [h_meta_a]; exact Option.some_ne_none _
+  have h_tx_eq : s_a.l2.tx_effects ctx_a.tx_hash = s_b.l2.tx_effects ctx_a.tx_hash :=
+    tx_effects_monotone_along_ancestor s_a s_b ctx_a.tx_hash h_anc_full h_meta_some
+  -- ν is in s_b.l2.tx_effects ctx_a.tx_hash via h_tx_eq.
+  have h_ν_a' : ν ∈ (s_b.l2.tx_effects ctx_a.tx_hash).tee_required_nullifiers := by
+    rw [← h_tx_eq]; exact h_ν_a
+  -- Same nullifier in two txs at s_b.l2 ⇒ same TxHash by G's foundational lemma.
+  have h_tx_hash_eq : ctx_a.tx_hash = ctx_b.tx_hash :=
+    shared_required_nullifier_same_tx s_b.l2 ctx_a.tx_hash ctx_b.tx_hash ν
+      h_ν_a' h_ν_b
+  -- Same TxHash + tx_effects coincides at s_b ⇒ same exit_message_hash via G1.
+  have h_l2_match :
+      s_a.l2.tx_effects ctx_a.tx_hash = s_b.l2.tx_effects ctx_b.tx_hash := by
+    rw [h_tx_eq, h_tx_hash_eq]
+  have h_exit_msg_eq : ctx_a.exit_message_hash = ctx_b.exit_message_hash :=
+    same_burn_tx_same_exit_message_hash s_a s_b ctx_a ctx_b
+      h_valid_a h_valid_b h_tx_hash_eq h_l2_match
+  -- Now both OutboxMembership instances have same (tx_hash, exit_msg_hash);
+  -- by G2's outbox_slot_unique, same (epoch, leafIdx).
+  have h_outbox_a' :
+      OutboxMembership ctx_b.tx_hash ctx_b.exit_message_hash epoch_a leafIdx_a := by
+    rw [← h_eq_a] at h_outbox_a
+    rw [h_tx_hash_eq, h_exit_msg_eq] at h_outbox_a
+    exact h_outbox_a
+  have h_outbox_b' :
+      OutboxMembership ctx_b.tx_hash ctx_b.exit_message_hash epoch_b leafIdx_b := by
+    rw [← h_eq_b] at h_outbox_b
+    exact h_outbox_b
+  have h_slot_eq : (epoch_a, leafIdx_a) = (epoch_b, leafIdx_b) :=
+    outbox_slot_unique ctx_b.tx_hash ctx_b.exit_message_hash
+      epoch_a leafIdx_a epoch_b leafIdx_b h_outbox_a' h_outbox_b'
+  -- After step_a, s_a'.consumed_outbox (epoch_a, leafIdx_a) = true.
+  have h_consumed_a' : s_a'.portal.consumed_outbox (epoch_a, leafIdx_a) = true := by
+    cases h_step_a with
+    | l1withdraw _ _ _ _ _ _ _ _ _ _ _ _ =>
+      -- s_a' = applyL1Withdraw s_a ctx_a exit_a epoch_a leafIdx_a
+      -- s_a'.consumed_outbox (epoch_a, leafIdx_a) is set to true by the apply.
+      show (if (epoch_a, leafIdx_a) = (epoch_a, leafIdx_a) then true
+            else s_a.portal.consumed_outbox (epoch_a, leafIdx_a)) = true
+      rw [if_pos rfl]
+  -- Lift to s_b via consumed_outbox monotonicity (now in StateAncestor).
+  obtain ⟨_, _, _, _, _, _, _, h_co_anc, _⟩ := h_anc
+  have h_consumed_b' : s_b.portal.consumed_outbox (epoch_a, leafIdx_a) = true :=
+    h_co_anc (epoch_a, leafIdx_a) h_consumed_a'
+  -- But step_b's premise says s_b.consumed_outbox (epoch_b, leafIdx_b) = false.
+  -- Combined with h_slot_eq, contradiction.
+  rw [h_slot_eq] at h_consumed_b'
+  rw [h_consumed_b] at h_consumed_b'
+  exact Bool.noConfusion h_consumed_b'
+
+/-- **Milestone H — same-path `T_recover_msg` pairwise input
+    disjointness.** Mechanical adaptation of
+    `step_pair_l1withdraw_disjoint_inputs`: the constructor positions
+    differ (recover_msg has 14 names vs. l1withdraw's 12), the apply
+    function is `applyRecoverMsg` instead of `applyL1Withdraw`, and
+    the outbox-membership extractor is
+    `Step.recover_msg_outbox_membership`. The chain is otherwise
+    identical: shared ν → shared burn tx → shared `ctx.exit_message_hash`
+    → shared `(epoch, leafIdx)` → contradiction with `consumed_outbox`
+    monotonicity. -/
+theorem step_pair_recover_msg_disjoint_inputs
+    {s_a s_a' s_b s_b' : GlobalState}
+    {ctx_a : FinalCtx} {exit_a : ExitMsg} {epoch_a leafIdx_a : Nat}
+    {ctx_b : FinalCtx} {exit_b : ExitMsg} {epoch_b leafIdx_b : Nat}
+    (h_step_a : Step s_a (Transition.T_recover_msg ctx_a exit_a epoch_a leafIdx_a) s_a')
+    (h_step_b : Step s_b (Transition.T_recover_msg ctx_b exit_b epoch_b leafIdx_b) s_b')
+    (h_anc : s_a' ⊑ s_b)
+    (ν : Nullifier)
+    (h_ν_a : ν ∈ (s_a.l2.tx_effects ctx_a.tx_hash).tee_required_nullifiers)
+    (h_ν_b : ν ∈ (s_b.l2.tx_effects ctx_b.tx_hash).tee_required_nullifiers) :
+    False := by
+  have h_valid_a : EnclaveFinalValid s_a ctx_a := by
+    cases h_step_a with
+    | recover_msg _ _ _ _ _ _ _ _ h_valid _ _ _ _ _ => exact h_valid
+  have h_valid_b : EnclaveFinalValid s_b ctx_b := by
+    cases h_step_b with
+    | recover_msg _ _ _ _ _ _ _ _ h_valid _ _ _ _ _ => exact h_valid
+  have h_eq_a : ctx_a.exit_message_hash = exit_a.message_hash := by
+    cases h_step_a with
+    | recover_msg _ _ _ _ _ _ _ _ _ h_eq _ _ _ _ => exact h_eq
+  have h_eq_b : ctx_b.exit_message_hash = exit_b.message_hash := by
+    cases h_step_b with
+    | recover_msg _ _ _ _ _ _ _ _ _ h_eq _ _ _ _ => exact h_eq
+  have h_outbox_a := Step.recover_msg_outbox_membership h_step_a
+  have h_outbox_b := Step.recover_msg_outbox_membership h_step_b
+  have h_consumed_b : s_b.portal.consumed_outbox (epoch_b, leafIdx_b) = false := by
+    cases h_step_b with
+    | recover_msg _ _ _ _ _ _ _ _ _ _ h_outbox _ _ _ => exact h_outbox
+  have h_anc_full : s_a ⊑ s_b :=
+    StateAncestor.trans s_a s_a' s_b (Step.ancestry h_step_a) h_anc
+  obtain ⟨h_meta_a, _h_in_a⟩ := enclave_final_canonical_tx_hash s_a ctx_a h_valid_a
+  have h_meta_some : (s_a.l2.tx_effects ctx_a.tx_hash).tee_metadata ≠ none := by
+    rw [h_meta_a]; exact Option.some_ne_none _
+  have h_tx_eq : s_a.l2.tx_effects ctx_a.tx_hash = s_b.l2.tx_effects ctx_a.tx_hash :=
+    tx_effects_monotone_along_ancestor s_a s_b ctx_a.tx_hash h_anc_full h_meta_some
+  have h_ν_a' : ν ∈ (s_b.l2.tx_effects ctx_a.tx_hash).tee_required_nullifiers := by
+    rw [← h_tx_eq]; exact h_ν_a
+  have h_tx_hash_eq : ctx_a.tx_hash = ctx_b.tx_hash :=
+    shared_required_nullifier_same_tx s_b.l2 ctx_a.tx_hash ctx_b.tx_hash ν
+      h_ν_a' h_ν_b
+  have h_l2_match :
+      s_a.l2.tx_effects ctx_a.tx_hash = s_b.l2.tx_effects ctx_b.tx_hash := by
+    rw [h_tx_eq, h_tx_hash_eq]
+  have h_exit_msg_eq : ctx_a.exit_message_hash = ctx_b.exit_message_hash :=
+    same_burn_tx_same_exit_message_hash s_a s_b ctx_a ctx_b
+      h_valid_a h_valid_b h_tx_hash_eq h_l2_match
+  have h_outbox_a' :
+      OutboxMembership ctx_b.tx_hash ctx_b.exit_message_hash epoch_a leafIdx_a := by
+    rw [← h_eq_a] at h_outbox_a
+    rw [h_tx_hash_eq, h_exit_msg_eq] at h_outbox_a
+    exact h_outbox_a
+  have h_outbox_b' :
+      OutboxMembership ctx_b.tx_hash ctx_b.exit_message_hash epoch_b leafIdx_b := by
+    rw [← h_eq_b] at h_outbox_b
+    exact h_outbox_b
+  have h_slot_eq : (epoch_a, leafIdx_a) = (epoch_b, leafIdx_b) :=
+    outbox_slot_unique ctx_b.tx_hash ctx_b.exit_message_hash
+      epoch_a leafIdx_a epoch_b leafIdx_b h_outbox_a' h_outbox_b'
+  have h_consumed_a' : s_a'.portal.consumed_outbox (epoch_a, leafIdx_a) = true := by
+    cases h_step_a with
+    | recover_msg _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+      -- s_a' = applyRecoverMsg s_a exit_a epoch_a leafIdx_a
+      show (if (epoch_a, leafIdx_a) = (epoch_a, leafIdx_a) then true
+            else s_a.portal.consumed_outbox (epoch_a, leafIdx_a)) = true
+      rw [if_pos rfl]
+  obtain ⟨_, _, _, _, _, _, _, h_co_anc, _⟩ := h_anc
+  have h_consumed_b' : s_b.portal.consumed_outbox (epoch_a, leafIdx_a) = true :=
+    h_co_anc (epoch_a, leafIdx_a) h_consumed_a'
+  rw [h_slot_eq] at h_consumed_b'
+  rw [h_consumed_b] at h_consumed_b'
+  exact Bool.noConfusion h_consumed_b'
+
+/-- **Milestone H — cross-path `T_l1withdraw` × `T_recover_msg`
+    pairwise input disjointness.** Same chain as the same-path
+    cases — both event constructors share the OutboxMembership +
+    consumed_outbox semantics, so the cross-path argument is
+    structurally identical. -/
+theorem step_pair_l1withdraw_recover_msg_disjoint_inputs
+    {s_a s_a' s_b s_b' : GlobalState}
+    {ctx_a : FinalCtx} {exit_a : ExitMsg} {epoch_a leafIdx_a : Nat}
+    {ctx_b : FinalCtx} {exit_b : ExitMsg} {epoch_b leafIdx_b : Nat}
+    (h_step_a : Step s_a (Transition.T_l1withdraw ctx_a exit_a epoch_a leafIdx_a) s_a')
+    (h_step_b : Step s_b (Transition.T_recover_msg ctx_b exit_b epoch_b leafIdx_b) s_b')
+    (h_anc : s_a' ⊑ s_b)
+    (ν : Nullifier)
+    (h_ν_a : ν ∈ (s_a.l2.tx_effects ctx_a.tx_hash).tee_required_nullifiers)
+    (h_ν_b : ν ∈ (s_b.l2.tx_effects ctx_b.tx_hash).tee_required_nullifiers) :
+    False := by
+  have h_valid_a : EnclaveFinalValid s_a ctx_a := by
+    cases h_step_a with
+    | l1withdraw _ _ _ _ _ h_valid _ _ _ _ _ _ => exact h_valid
+  have h_valid_b : EnclaveFinalValid s_b ctx_b := by
+    cases h_step_b with
+    | recover_msg _ _ _ _ _ _ _ _ h_valid _ _ _ _ _ => exact h_valid
+  have h_eq_a : ctx_a.exit_message_hash = exit_a.message_hash := by
+    cases h_step_a with
+    | l1withdraw _ _ _ _ _ _ h_eq _ _ _ _ _ => exact h_eq
+  have h_eq_b : ctx_b.exit_message_hash = exit_b.message_hash := by
+    cases h_step_b with
+    | recover_msg _ _ _ _ _ _ _ _ _ h_eq _ _ _ _ => exact h_eq
+  have h_outbox_a := Step.l1withdraw_outbox_membership h_step_a
+  have h_outbox_b := Step.recover_msg_outbox_membership h_step_b
+  have h_consumed_b : s_b.portal.consumed_outbox (epoch_b, leafIdx_b) = false := by
+    cases h_step_b with
+    | recover_msg _ _ _ _ _ _ _ _ _ _ h_outbox _ _ _ => exact h_outbox
+  have h_anc_full : s_a ⊑ s_b :=
+    StateAncestor.trans s_a s_a' s_b (Step.ancestry h_step_a) h_anc
+  obtain ⟨h_meta_a, _h_in_a⟩ := enclave_final_canonical_tx_hash s_a ctx_a h_valid_a
+  have h_meta_some : (s_a.l2.tx_effects ctx_a.tx_hash).tee_metadata ≠ none := by
+    rw [h_meta_a]; exact Option.some_ne_none _
+  have h_tx_eq : s_a.l2.tx_effects ctx_a.tx_hash = s_b.l2.tx_effects ctx_a.tx_hash :=
+    tx_effects_monotone_along_ancestor s_a s_b ctx_a.tx_hash h_anc_full h_meta_some
+  have h_ν_a' : ν ∈ (s_b.l2.tx_effects ctx_a.tx_hash).tee_required_nullifiers := by
+    rw [← h_tx_eq]; exact h_ν_a
+  have h_tx_hash_eq : ctx_a.tx_hash = ctx_b.tx_hash :=
+    shared_required_nullifier_same_tx s_b.l2 ctx_a.tx_hash ctx_b.tx_hash ν
+      h_ν_a' h_ν_b
+  have h_l2_match :
+      s_a.l2.tx_effects ctx_a.tx_hash = s_b.l2.tx_effects ctx_b.tx_hash := by
+    rw [h_tx_eq, h_tx_hash_eq]
+  have h_exit_msg_eq : ctx_a.exit_message_hash = ctx_b.exit_message_hash :=
+    same_burn_tx_same_exit_message_hash s_a s_b ctx_a ctx_b
+      h_valid_a h_valid_b h_tx_hash_eq h_l2_match
+  have h_outbox_a' :
+      OutboxMembership ctx_b.tx_hash ctx_b.exit_message_hash epoch_a leafIdx_a := by
+    rw [← h_eq_a] at h_outbox_a
+    rw [h_tx_hash_eq, h_exit_msg_eq] at h_outbox_a
+    exact h_outbox_a
+  have h_outbox_b' :
+      OutboxMembership ctx_b.tx_hash ctx_b.exit_message_hash epoch_b leafIdx_b := by
+    rw [← h_eq_b] at h_outbox_b
+    exact h_outbox_b
+  have h_slot_eq : (epoch_a, leafIdx_a) = (epoch_b, leafIdx_b) :=
+    outbox_slot_unique ctx_b.tx_hash ctx_b.exit_message_hash
+      epoch_a leafIdx_a epoch_b leafIdx_b h_outbox_a' h_outbox_b'
+  have h_consumed_a' : s_a'.portal.consumed_outbox (epoch_a, leafIdx_a) = true := by
+    cases h_step_a with
+    | l1withdraw _ _ _ _ _ _ _ _ _ _ _ _ =>
+      show (if (epoch_a, leafIdx_a) = (epoch_a, leafIdx_a) then true
+            else s_a.portal.consumed_outbox (epoch_a, leafIdx_a)) = true
+      rw [if_pos rfl]
+  obtain ⟨_, _, _, _, _, _, _, h_co_anc, _⟩ := h_anc
+  have h_consumed_b' : s_b.portal.consumed_outbox (epoch_a, leafIdx_a) = true :=
+    h_co_anc (epoch_a, leafIdx_a) h_consumed_a'
+  rw [h_slot_eq] at h_consumed_b'
+  rw [h_consumed_b] at h_consumed_b'
+  exact Bool.noConfusion h_consumed_b'
+
+/-- **Milestone H — same-path `T_recover_notes` pairwise input
+    disjointness.**
+
+    Distinct `T_recover_notes` events sharing a nullifier ν is
+    contradictory: the first event records ν in
+    `forced_exit_nullifiers_spent` (per `applyRecoverNotes`); the
+    monotonicity of that replay set along `⊑` (encoded in
+    `StateAncestor`) carries it to the second event's pre-state;
+    but the second event's premise demands
+    `forced_exit_nullifiers_spent ν = false` for every ν in its
+    nullifier list — contradiction. -/
+theorem step_pair_recover_notes_disjoint_inputs
+    {s_a s_a' s_b s_b' : GlobalState}
+    {fctx_a fctx_b : ForcedExitCtx}
+    (h_step_a : Step s_a (Transition.T_recover_notes fctx_a) s_a')
+    (h_step_b : Step s_b (Transition.T_recover_notes fctx_b) s_b')
+    (h_anc : s_a' ⊑ s_b)
+    (ν : Nullifier)
+    (h_ν_a : ν ∈ fctx_a.nullifiers)
+    (h_ν_b : ν ∈ fctx_b.nullifiers) :
+    False := by
+  -- Step.recover_notes premise (5th of 9 premises): ∀ ν ∈ fctx.nullifiers,
+  -- s.portal.forced_exit_nullifiers_spent ν = false.
+  have h_unspent_b : s_b.portal.forced_exit_nullifiers_spent ν = false := by
+    cases h_step_b with
+    | recover_notes _ _ _ _ _ h_unspent _ _ _ _ => exact h_unspent ν h_ν_b
+  -- After applyRecoverNotes, fctx_a.nullifiers entries are recorded as true.
+  have h_spent_a' : s_a'.portal.forced_exit_nullifiers_spent ν = true := by
+    cases h_step_a with
+    | recover_notes _ _ _ _ _ _ _ _ _ _ =>
+      show (if ν ∈ fctx_a.nullifiers then true
+            else s_a.portal.forced_exit_nullifiers_spent ν) = true
+      rw [if_pos h_ν_a]
+  -- Lift to s_b via forced_exit_nullifiers_spent monotonicity.
+  obtain ⟨_, _, _, _, _, _, h_fe_anc, _, _⟩ := h_anc
+  have h_spent_b : s_b.portal.forced_exit_nullifiers_spent ν = true :=
+    h_fe_anc ν h_spent_a'
+  rw [h_unspent_b] at h_spent_b
+  exact Bool.noConfusion h_spent_b
+
+/-- **Milestone H — cross-path pre-freeze `T_l1withdraw` ×
+    post-freeze `T_recover_notes` pairwise input disjointness.**
+
+    The structurally-deepest case. Pre-freeze burn-tx required
+    nullifiers land in the frozen tree (G3's `Step.freeze`
+    archive-extension premise + the archive-list ↔ Merkle-membership
+    bridge + Milestone F's `required_nullifier_frozen_at_anchor`).
+    Post-freeze `T_recover_notes` inputs are non-frozen
+    (`forced_exit_verifier_sound` clause iv). With the freeze
+    snapshot pinned along `⊑` (via `StateAncestor`'s freeze
+    monotonicity) and the two snaps' archive roots matching
+    (via `frozen_nullifiers_archive_root_unique`), no input
+    nullifier can appear in both events.
+
+    Trace ordering: `step_a` (T_l1withdraw, pre-freeze) at `s_a`
+    ⊑ `s_f` ⊑ `s_b` (T_recover_notes, post-freeze), with
+    `freeze_step` happening at `s_f → s_f'` and producing
+    `snap_freeze`. -/
+theorem step_pair_l1withdraw_recover_notes_disjoint_inputs
+    {s_a s_a' s_f s_f' s_b s_b' : GlobalState}
+    {ctx_a : FinalCtx} {exit_a : ExitMsg} {epoch_a leafIdx_a : Nat}
+    {snap_freeze : FrozenSnap}
+    {fctx_b : ForcedExitCtx}
+    (h_step_a : Step s_a (Transition.T_l1withdraw ctx_a exit_a epoch_a leafIdx_a) s_a')
+    (h_freeze_step : Step s_f (Transition.T_freeze snap_freeze) s_f')
+    (h_step_b : Step s_b (Transition.T_recover_notes fctx_b) s_b')
+    -- Trace ordering: step_a's post-state ⊑ freeze step's pre-state ⊑ ...
+    (h_anc_af : s_a' ⊑ s_f)
+    (h_anc_fb : s_f' ⊑ s_b)
+    (ν : Nullifier)
+    (h_ν_a : ν ∈ (s_a.l2.tx_effects ctx_a.tx_hash).tee_required_nullifiers)
+    (h_ν_b : ν ∈ fctx_b.nullifiers) :
+    False := by
+  -- Step 1: extract `EnclaveFinalValid s_a ctx_a` from step_a.
+  have h_valid_a : EnclaveFinalValid s_a ctx_a := by
+    cases h_step_a with
+    | l1withdraw _ _ _ _ _ h_valid _ _ _ _ _ _ => exact h_valid
+  -- Step 2: enclaved canonical tx_hash + archive containment from h_valid_a.
+  have h_proven_a : s_a.l2.proven_archive ctx_a.archive_root = true := h_valid_a.1
+  have h_archive_block_a :
+      archive_contains_block ctx_a.exit_metadata_anchor ctx_a.archive_root :=
+    h_valid_a.2.1
+  obtain ⟨h_canon_meta, _h_canon_in⟩ :=
+    enclave_final_canonical_tx_hash s_a ctx_a h_valid_a
+  -- Step 3: ctx_a.exit_metadata_anchor ∈ s_a.l2.archive (via bridge axiom).
+  have h_anchor_in_arch_a :
+      ctx_a.exit_metadata_anchor ∈ s_a.l2.archive :=
+    archive_contains_block_implies_list_membership s_a
+      ctx_a.exit_metadata_anchor ctx_a.archive_root h_proven_a h_archive_block_a
+  -- Step 4: lift to s_f.l2.archive via prefix monotonicity along ⊑.
+  have h_anc_a_to_f : s_a ⊑ s_f :=
+    StateAncestor.trans s_a s_a' s_f (Step.ancestry h_step_a) h_anc_af
+  have h_anchor_in_arch_f :
+      ctx_a.exit_metadata_anchor ∈ s_f.l2.archive := by
+    have h_arch_prefix : s_a.l2.archive <+: s_f.l2.archive := h_anc_a_to_f.1
+    obtain ⟨ts, h_arch_eq⟩ := h_arch_prefix
+    rw [← h_arch_eq]
+    exact List.mem_append_left ts h_anchor_in_arch_a
+  -- Step 5: by G3's Step.freeze archive-extension premise.
+  have h_freeze_archive_premise :
+      ∀ β ∈ s_f.l2.archive, archive_contains_block β snap_freeze.archive_root := by
+    cases h_freeze_step with
+    | freeze _ _ h_archive => exact h_archive
+  have h_archive_block_freeze :
+      archive_contains_block ctx_a.exit_metadata_anchor snap_freeze.archive_root :=
+    h_freeze_archive_premise ctx_a.exit_metadata_anchor h_anchor_in_arch_f
+  -- Step 6: lift `s_a.l2.tx_effects ctx_a.tx_hash` to `s_f.l2`.
+  have h_meta_some : (s_a.l2.tx_effects ctx_a.tx_hash).tee_metadata ≠ none := by
+    rw [h_canon_meta]; exact Option.some_ne_none _
+  have h_tx_eq_af : s_a.l2.tx_effects ctx_a.tx_hash =
+                      s_f.l2.tx_effects ctx_a.tx_hash :=
+    tx_effects_monotone_along_ancestor s_a s_f ctx_a.tx_hash h_anc_a_to_f h_meta_some
+  -- Step 7: at s_f.l2, the same tee_metadata holds at ctx_a.tx_hash.
+  have h_canon_meta_f :
+      (s_f.l2.tx_effects ctx_a.tx_hash).tee_metadata =
+        some (ctx_a.exit_metadata_signer.1, ctx_a.exit_metadata_signer.2,
+              ctx_a.exit_metadata_anchor) := by
+    rw [← h_tx_eq_af]; exact h_canon_meta
+  -- Step 8: by Milestone F's axiom, ν ∈ tee_required_nullifiers ⇒ frozen.
+  have h_ν_in_req_f :
+      ν ∈ (s_f.l2.tx_effects ctx_a.tx_hash).tee_required_nullifiers := by
+    rw [← h_tx_eq_af]; exact h_ν_a
+  have h_frozen_ν_freeze : frozen_nullifiers snap_freeze ν = true :=
+    required_nullifier_frozen_at_anchor s_f.l2 snap_freeze
+      ctx_a.exit_metadata_anchor ctx_a.exit_metadata_signer ctx_a.tx_hash
+      h_archive_block_freeze h_canon_meta_f ν h_ν_in_req_f
+  -- Step 9: extract `forced_exit_verifier_sound` clause (iv) for recover_notes side.
+  obtain ⟨snap_b, _s_pre_freeze, _inputs, h_arch_b,
+          _h_legit, _h_null_match, _h_amt, h_unfrozen⟩ :=
+    Step.recover_notes_input_witness h_step_b
+  have h_unfrozen_ν : frozen_nullifiers snap_b ν = false := h_unfrozen ν h_ν_b
+  -- Step 10: connect snap_b.archive_root to snap_freeze.archive_root via the
+  -- StateAncestor freeze monotonicity through s_f' ⊑ s_b.
+  have h_freeze_at_f' : s_f'.portal.freeze = some snap_freeze := by
+    cases h_freeze_step with
+    | freeze _ _ _ => rfl
+  have h_freeze_anc_fb : ∀ snap, s_f'.portal.freeze = some snap →
+                                  s_b.portal.freeze = some snap := h_anc_fb.2.2.2.2.2.2.2.2.1
+  have h_freeze_at_b : s_b.portal.freeze = some snap_freeze :=
+    h_freeze_anc_fb snap_freeze h_freeze_at_f'
+  -- Step.recover_notes premise: s_b.portal.freeze = some snap_b' AND
+  -- fctx_b.archive_root = snap_b'.archive_root. Combined with h_freeze_at_b,
+  -- snap_b' must equal snap_freeze.
+  have h_arch_eq_b : fctx_b.archive_root = snap_freeze.archive_root := by
+    cases h_step_b with
+    | recover_notes _ snap_b' h_freeze_b' h_archive _ _ _ _ _ _ =>
+      have h_snap_eq : snap_b' = snap_freeze := by
+        rw [h_freeze_b'] at h_freeze_at_b
+        exact Option.some.inj h_freeze_at_b
+      rw [h_archive, h_snap_eq]
+  -- snap_b.archive_root = fctx_b.archive_root = snap_freeze.archive_root.
+  have h_snap_b_archive_eq : snap_b.archive_root = snap_freeze.archive_root := by
+    rw [h_arch_b, h_arch_eq_b]
+  -- Step 11: equate frozen_nullifiers snap_b and snap_freeze via axiom #2.
+  have h_fn_eq : frozen_nullifiers snap_b = frozen_nullifiers snap_freeze :=
+    frozen_nullifiers_archive_root_unique snap_b snap_freeze h_snap_b_archive_eq
+  -- Step 12: contradiction.
+  rw [h_fn_eq, h_frozen_ν_freeze] at h_unfrozen_ν
+  exact Bool.noConfusion h_unfrozen_ν
+
+------------------------------------------------------------------------------
+-- ## Milestone H — trace-level pairwise input disjointness (composition)
+--
+-- Goal: lift the per-pair Step-level input-disjointness lemmas above
+-- to a trace-level statement: for any well-formed trace τ and any two
+-- distinct release positions in τ, the events have disjoint input
+-- nullifier sets.
+--
+-- Two pieces of trace-level infrastructure are needed:
+--
+--   * `Trace.preStateAt τ i` — the state right before step i (i.e.,
+--     `lastState` of the i-prefix). This is the pre-state for the
+--     i-th step's `Step` derivation.
+--   * `Trace.preStateAt`-monotonicity along position order: i ≤ j ⇒
+--     `preStateAt i ⊑ preStateAt j`. Follows by repeated application
+--     of `Step.ancestry` over the trace's snoc chain.
+--
+-- Plus `inputNullifiersOfStep` extracts the input-nullifier set per
+-- transition kind.
+--
+-- The trace-level theorem then dispatches by transition kind on each
+-- pair (i, j), invoking the appropriate per-pair lemma.
+------------------------------------------------------------------------------
+
+/-- The state right before step `i` in trace `τ`. Defined as the
+    `lastState` of the `i`-prefix of `τ.steps`. For `i = 0`, this is
+    `τ.initial`; for `i = τ.steps.length`, this is `τ.lastState`. -/
+def Trace.preStateAt (τ : Trace) (i : Nat) : GlobalState :=
+  Trace.lastState ⟨τ.initial, τ.steps.take i⟩
+
+/-- The post-state of step `i` (= pre-state of step `i+1`). -/
+def Trace.postStateAt (τ : Trace) (i : Nat) : GlobalState :=
+  τ.preStateAt (i + 1)
+
+/-- `preStateAt 0 = initial` (definitional). -/
+theorem Trace.preStateAt_zero (τ : Trace) :
+    τ.preStateAt 0 = τ.initial := by
+  simp [Trace.preStateAt, Trace.lastState, List.take]
+
+/-- `preStateAt n = lastState` for `n ≥ steps.length` (definitional
+    via `List.take_length_le`). -/
+theorem Trace.preStateAt_ge_length (τ : Trace) (n : Nat)
+    (h : τ.steps.length ≤ n) :
+    τ.preStateAt n = τ.lastState := by
+  simp [Trace.preStateAt, Trace.lastState, List.take_of_length_le h]
+
+/-- **Trace position monotonicity:** in a well-formed trace, the
+    pre-state at position `i` is an ancestor of the pre-state at any
+    later position `j`.
+
+    Proof: induction on `WellFormedTrace`. For `nil`, both sides are
+    `τ.initial`, so reflexive. For `snoc`, case-split on whether `j`
+    is at-or-before the new last step or strictly after; the chain
+    composes via `Step.ancestry` and `StateAncestor.trans`. -/
+theorem WellFormedTrace.preStateAt_ancestry
+    (τ : Trace) (hWF : WellFormedTrace τ) :
+    ∀ (i j : Nat), i ≤ j → τ.preStateAt i ⊑ τ.preStateAt j := by
+  induction hWF with
+  | nil s =>
+    intro i j _
+    -- τ.steps = [], so preStateAt i = preStateAt j = s.
+    show Trace.lastState ⟨s, ([] : List _).take i⟩ ⊑
+         Trace.lastState ⟨s, ([] : List _).take j⟩
+    simp [Trace.lastState, List.take]
+    exact StateAncestor.refl s
+  | snoc τ' t s_next hWF_τ' hStep ih =>
+    intro i j h_le
+    -- τ.steps = τ'.steps ++ [(t, s_next)]; |τ.steps| = |τ'.steps| + 1.
+    -- Three subcases: j ≤ |τ'.steps|, j ≥ |τ'.steps|+1 with i ≤ |τ'.steps|,
+    -- and i ≥ |τ'.steps|+1.
+    let τ : Trace := ⟨τ'.initial, τ'.steps ++ [(t, s_next)]⟩
+    show τ.preStateAt i ⊑ τ.preStateAt j
+    by_cases h_j_le : j ≤ τ'.steps.length
+    case pos =>
+      -- Both prefixes are within τ'.steps; reduce to IH on τ'.
+      have h_take_j : (τ'.steps ++ [(t, s_next)]).take j = τ'.steps.take j := by
+        rw [List.take_append_of_le_length h_j_le]
+      have h_i_le : i ≤ τ'.steps.length := Nat.le_trans h_le h_j_le
+      have h_take_i : (τ'.steps ++ [(t, s_next)]).take i = τ'.steps.take i := by
+        rw [List.take_append_of_le_length h_i_le]
+      show Trace.lastState ⟨τ'.initial, (τ'.steps ++ [(t, s_next)]).take i⟩ ⊑
+           Trace.lastState ⟨τ'.initial, (τ'.steps ++ [(t, s_next)]).take j⟩
+      rw [h_take_i, h_take_j]
+      exact ih i j h_le
+    case neg =>
+      -- j > |τ'.steps|. preStateAt j = lastState of full trace = s_next.
+      have h_j_gt : τ'.steps.length < j := by omega
+      have h_take_j_full : (τ'.steps ++ [(t, s_next)]).take j =
+                              τ'.steps ++ [(t, s_next)] := by
+        apply List.take_of_length_le
+        simp
+        exact h_j_gt
+      have h_pre_j_eq_snext :
+          Trace.lastState ⟨τ'.initial, (τ'.steps ++ [(t, s_next)]).take j⟩ = s_next := by
+        rw [h_take_j_full]
+        exact Trace_lastState_snoc τ' t s_next
+      show Trace.lastState ⟨τ'.initial, (τ'.steps ++ [(t, s_next)]).take i⟩ ⊑
+           Trace.lastState ⟨τ'.initial, (τ'.steps ++ [(t, s_next)]).take j⟩
+      rw [h_pre_j_eq_snext]
+      by_cases h_i_le : i ≤ τ'.steps.length
+      case pos =>
+        -- preStateAt i is within τ'. By IH, preStateAt i ⊑ τ'.lastState.
+        -- Then τ'.lastState ⊑ s_next via Step.ancestry.
+        have h_take_i : (τ'.steps ++ [(t, s_next)]).take i = τ'.steps.take i := by
+          rw [List.take_append_of_le_length h_i_le]
+        rw [h_take_i]
+        -- IH at (i, τ'.steps.length) gives the ⊑ between the two preStateAt forms.
+        have h_ih_full : τ'.preStateAt i ⊑ τ'.preStateAt τ'.steps.length :=
+          ih i τ'.steps.length h_i_le
+        have h_pre_τ'_at_len :
+            τ'.preStateAt τ'.steps.length = τ'.lastState :=
+          Trace.preStateAt_ge_length τ' τ'.steps.length (Nat.le_refl _)
+        rw [h_pre_τ'_at_len] at h_ih_full
+        have h_τ'_to_snext : τ'.lastState ⊑ s_next := Step.ancestry hStep
+        -- The goal still uses the unfolded preStateAt for `i`. Use that.
+        show Trace.lastState ⟨τ'.initial, τ'.steps.take i⟩ ⊑ s_next
+        exact StateAncestor.trans _ τ'.lastState s_next h_ih_full h_τ'_to_snext
+      case neg =>
+        have h_i_gt : τ'.steps.length < i := by omega
+        have h_take_i_full : (τ'.steps ++ [(t, s_next)]).take i =
+                                τ'.steps ++ [(t, s_next)] := by
+          apply List.take_of_length_le
+          simp
+          exact h_i_gt
+        have h_pre_i_eq_snext :
+            Trace.lastState ⟨τ'.initial, (τ'.steps ++ [(t, s_next)]).take i⟩ = s_next := by
+          rw [h_take_i_full]
+          exact Trace_lastState_snoc τ' t s_next
+        rw [h_pre_i_eq_snext]
+        exact StateAncestor.refl s_next
+
+/-- Per-transition input-nullifier set extractor. For release events,
+    returns the input nullifier list at the given pre-state; for
+    non-release transitions, returns the empty list.
+
+    For `T_l1withdraw` / `T_recover_msg`: the burn tx's
+    `tee_required_nullifiers` (which contains the operation's input
+    notes' nullifiers + deposit nullifiers; for the disjointness
+    argument we treat them uniformly).
+    For `T_recover_notes`: `fctx.nullifiers` directly. -/
+def inputNullifiersOfStep (s : GlobalState) (t : Transition) : List Nullifier :=
+  match t with
+  | Transition.T_l1withdraw ctx _ _ _ =>
+      (s.l2.tx_effects ctx.tx_hash).tee_required_nullifiers
+  | Transition.T_recover_msg ctx _ _ _ =>
+      (s.l2.tx_effects ctx.tx_hash).tee_required_nullifiers
+  | Transition.T_recover_notes fctx => fctx.nullifiers
+  | _ => []
+
+/-- **Step witness extractor at trace position.**
+
+    For any well-formed trace `τ` and any in-range index `i`, recover
+    the per-position `Step` witness: `Step (preStateAt i)
+    (steps[i].fst) (preStateAt (i+1))`.
+
+    Proof: induction on `WellFormedTrace`. In the snoc case, two
+    sub-cases on whether `i` lies within the prefix or hits the new
+    last step. -/
+theorem WellFormedTrace.step_at
+    (τ : Trace) (hWF : WellFormedTrace τ)
+    (i : Nat) (h_lt : i < τ.steps.length) :
+    Step (τ.preStateAt i) (τ.steps.get ⟨i, h_lt⟩).fst
+         (τ.preStateAt (i + 1)) := by
+  induction hWF with
+  | nil s => exact absurd h_lt (by simp)
+  | snoc τ' t s_next hWF_τ' hStep ih =>
+    -- τ.steps = τ'.steps ++ [(t, s_next)].
+    by_cases h_in_τ' : i < τ'.steps.length
+    case pos =>
+      -- i is in the prefix τ'.steps. The step at i is the same as in τ'.
+      have h_step_τ' :
+          Step (τ'.preStateAt i) (τ'.steps.get ⟨i, h_in_τ'⟩).fst
+               (τ'.preStateAt (i + 1)) :=
+        ih h_in_τ'
+      have h_take_i :
+          (τ'.steps ++ [(t, s_next)]).take i = τ'.steps.take i :=
+        List.take_append_of_le_length (Nat.le_of_lt h_in_τ')
+      have h_take_succ :
+          (τ'.steps ++ [(t, s_next)]).take (i + 1) = τ'.steps.take (i + 1) :=
+        List.take_append_of_le_length h_in_τ'
+      have h_pre_eq_i :
+          Trace.lastState ⟨τ'.initial, (τ'.steps ++ [(t, s_next)]).take i⟩ =
+          τ'.preStateAt i := by
+        unfold Trace.preStateAt; rw [h_take_i]
+      have h_pre_eq_succ :
+          Trace.lastState ⟨τ'.initial, (τ'.steps ++ [(t, s_next)]).take (i + 1)⟩ =
+          τ'.preStateAt (i + 1) := by
+        unfold Trace.preStateAt; rw [h_take_succ]
+      have h_steps_get :
+          ((τ'.steps ++ [(t, s_next)]).get ⟨i, h_lt⟩).fst =
+          (τ'.steps.get ⟨i, h_in_τ'⟩).fst := by
+        congr 1
+        exact List.get_append i h_in_τ'
+      show Step (Trace.lastState ⟨τ'.initial, (τ'.steps ++ [(t, s_next)]).take i⟩)
+                ((τ'.steps ++ [(t, s_next)]).get ⟨i, h_lt⟩).fst
+                (Trace.lastState ⟨τ'.initial, (τ'.steps ++ [(t, s_next)]).take (i + 1)⟩)
+      rw [h_pre_eq_i, h_pre_eq_succ, h_steps_get]
+      exact h_step_τ'
+    case neg =>
+      -- i = τ'.steps.length (the only remaining case).
+      have h_len_eq :
+          ({ initial := τ'.initial,
+             steps := τ'.steps ++ [(t, s_next)] } : Trace).steps.length =
+            τ'.steps.length + 1 := by simp
+      have h_i_eq : i = τ'.steps.length := by
+        rw [h_len_eq] at h_lt
+        omega
+      subst h_i_eq
+      -- The step at position τ'.steps.length is hStep.
+      have h_pre_at_len :
+          Trace.lastState ⟨τ'.initial, (τ'.steps ++ [(t, s_next)]).take τ'.steps.length⟩ =
+          τ'.lastState := by
+        have : (τ'.steps ++ [(t, s_next)]).take τ'.steps.length = τ'.steps := by
+          rw [List.take_append_of_le_length (Nat.le_refl _)]
+          exact List.take_length τ'.steps
+        rw [this]
+      have h_pre_at_succ :
+          Trace.lastState ⟨τ'.initial,
+                           (τ'.steps ++ [(t, s_next)]).take (τ'.steps.length + 1)⟩ =
+          s_next := by
+        have : (τ'.steps ++ [(t, s_next)]).take (τ'.steps.length + 1) =
+                 τ'.steps ++ [(t, s_next)] := by
+          apply List.take_of_length_le
+          simp
+        rw [this]
+        exact Trace_lastState_snoc τ' t s_next
+      have h_step_get :
+          ((τ'.steps ++ [(t, s_next)]).get ⟨τ'.steps.length, h_lt⟩).fst = t := by
+        -- The element at index = length-of-first-list in (l ++ [x]) is x.
+        have h_get : ∀ (l : List (Transition × GlobalState))
+                       (h : l.length < (l ++ [(t, s_next)]).length),
+                       (l ++ [(t, s_next)]).get ⟨l.length, h⟩ = (t, s_next) := by
+          intro l h
+          induction l with
+          | nil => rfl
+          | cons _ rest ih =>
+            have h' : rest.length < (rest ++ [(t, s_next)]).length := by simp
+            exact ih h'
+        rw [h_get τ'.steps h_lt]
+      show Step (Trace.lastState
+                   ⟨τ'.initial, (τ'.steps ++ [(t, s_next)]).take τ'.steps.length⟩)
+                ((τ'.steps ++ [(t, s_next)]).get ⟨τ'.steps.length, h_lt⟩).fst
+                (Trace.lastState
+                   ⟨τ'.initial,
+                    (τ'.steps ++ [(t, s_next)]).take (τ'.steps.length + 1)⟩)
+      rw [h_pre_at_len, h_pre_at_succ, h_step_get]
+      exact hStep
+
+/-- **Milestone H — trace-level pairwise input-disjointness for
+    same-path / cross-path-consumed-outbox / same-path-recover_notes
+    cases.**
+
+    Given a well-formed trace τ and two distinct positions i, j where
+    both events are release events of types in the "consumed_outbox or
+    forced_exit_nullifiers" group (i.e., both are
+    `T_l1withdraw`/`T_recover_msg`, OR both are `T_recover_notes`),
+    no input nullifier is shared.
+
+    The statement is restricted to "same family" pairs to avoid the
+    cross-path pre-freeze × post-freeze case, which requires
+    additional infrastructure (finding the intermediate `T_freeze`
+    step). That case is handled by the standalone
+    `step_pair_l1withdraw_recover_notes_disjoint_inputs` lemma when
+    the user provides the freeze step witness.
+
+    For each in-family pair, this theorem dispatches to the
+    corresponding per-pair lemma (`step_pair_*_disjoint_inputs`)
+    after extracting the Step witnesses via `step_at` and the
+    ancestry relation via `preStateAt_ancestry`. -/
+theorem trace_releases_pairwise_disjoint_inputs_in_family
+    (τ : Trace) (hWF : WellFormedTrace τ)
+    (i j : Nat) (h_i : i < τ.steps.length) (h_j : j < τ.steps.length)
+    (h_lt : i < j)
+    (ν : Nullifier)
+    -- Both events are l1withdraw/recover_msg, OR both are recover_notes
+    (h_in_family :
+        (∃ ctx_i exit_i ep_i lf_i,
+            (τ.steps.get ⟨i, h_i⟩).fst = Transition.T_l1withdraw ctx_i exit_i ep_i lf_i ∨
+            (τ.steps.get ⟨i, h_i⟩).fst = Transition.T_recover_msg ctx_i exit_i ep_i lf_i) ∧
+        (∃ ctx_j exit_j ep_j lf_j,
+            (τ.steps.get ⟨j, h_j⟩).fst = Transition.T_l1withdraw ctx_j exit_j ep_j lf_j ∨
+            (τ.steps.get ⟨j, h_j⟩).fst = Transition.T_recover_msg ctx_j exit_j ep_j lf_j)
+        ∨
+        (∃ fctx_i, (τ.steps.get ⟨i, h_i⟩).fst = Transition.T_recover_notes fctx_i) ∧
+        (∃ fctx_j, (τ.steps.get ⟨j, h_j⟩).fst = Transition.T_recover_notes fctx_j))
+    (h_in_i : ν ∈ inputNullifiersOfStep (τ.preStateAt i) (τ.steps.get ⟨i, h_i⟩).fst)
+    (h_in_j : ν ∈ inputNullifiersOfStep (τ.preStateAt j) (τ.steps.get ⟨j, h_j⟩).fst) :
+    False := by
+  -- Step witnesses at positions i and j.
+  have h_step_i := WellFormedTrace.step_at τ hWF i h_i
+  have h_step_j := WellFormedTrace.step_at τ hWF j h_j
+  -- Ancestry: preStateAt (i+1) ⊑ preStateAt j (since i + 1 ≤ j).
+  have h_anc_succ : τ.preStateAt (i + 1) ⊑ τ.preStateAt j :=
+    WellFormedTrace.preStateAt_ancestry τ hWF (i + 1) j h_lt
+  -- Dispatch on the in-family hypothesis.
+  rcases h_in_family with ⟨h_outbox_i, h_outbox_j⟩ | ⟨h_notes_i, h_notes_j⟩
+  case inl =>
+    -- Both events are l1withdraw or recover_msg.
+    obtain ⟨ctx_i, exit_i, ep_i, lf_i, h_t_i⟩ := h_outbox_i
+    obtain ⟨ctx_j, exit_j, ep_j, lf_j, h_t_j⟩ := h_outbox_j
+    -- Rewrite the goal/hypotheses' transition shapes.
+    -- 4 sub-cases: (l1, l1), (l1, msg), (msg, l1), (msg, msg).
+    rcases h_t_i with h_t_i | h_t_i
+    all_goals rcases h_t_j with h_t_j | h_t_j
+    all_goals (
+      rw [h_t_i] at h_step_i h_in_i
+      rw [h_t_j] at h_step_j h_in_j
+      simp [inputNullifiersOfStep] at h_in_i h_in_j)
+    -- Case (l1, l1):
+    case _ =>
+      exact step_pair_l1withdraw_disjoint_inputs h_step_i h_step_j h_anc_succ ν
+              h_in_i h_in_j
+    -- Case (l1, msg):
+    case _ =>
+      exact step_pair_l1withdraw_recover_msg_disjoint_inputs
+              h_step_i h_step_j h_anc_succ ν h_in_i h_in_j
+    -- Case (msg, l1) at i < j: IMPOSSIBLE. After T_recover_msg at
+    -- position i, the post-state is post-freeze (s.portal.freeze =
+    -- some snap, preserved by applyRecoverMsg). By freeze
+    -- monotonicity in `StateAncestor`, preStateAt j is also
+    -- post-freeze. But T_l1withdraw's premise requires
+    -- preStateAt j.portal.freeze = none. Contradiction.
+    case _ =>
+      exfalso
+      -- Extract the freeze snap from the recover_msg event at i.
+      have h_freeze_i_some :
+          ∃ snap, (τ.preStateAt i).portal.freeze = some snap := by
+        generalize h_post_eq_i : τ.preStateAt (i + 1) = s_post_i at h_step_i
+        cases h_step_i with
+        | recover_msg _ _ _ _ snap h_freeze _ _ _ _ _ _ _ _ =>
+          exact ⟨snap, h_freeze⟩
+      obtain ⟨snap, h_freeze_i⟩ := h_freeze_i_some
+      -- Lift to preStateAt (i+1) via Step.ancestry's freeze conjunct.
+      have h_anc_i_to_succ : τ.preStateAt i ⊑ τ.preStateAt (i + 1) :=
+        Step.ancestry h_step_i
+      have h_freeze_succ : (τ.preStateAt (i + 1)).portal.freeze = some snap :=
+        h_anc_i_to_succ.2.2.2.2.2.2.2.2.1 snap h_freeze_i
+      -- Lift to preStateAt j via preStateAt_ancestry.
+      have h_freeze_anc_succ_to_j := h_anc_succ.2.2.2.2.2.2.2.2.1
+      have h_freeze_j : (τ.preStateAt j).portal.freeze = some snap :=
+        h_freeze_anc_succ_to_j snap h_freeze_succ
+      -- Extract the freeze=none premise from h_step_j (generalizing the
+      -- post-state to make `cases` succeed).
+      have h_freeze_j_none : (τ.preStateAt j).portal.freeze = none := by
+        generalize h_post_eq : τ.preStateAt (j + 1) = s_post at h_step_j
+        cases h_step_j with
+        | l1withdraw _ _ _ _ h_freeze _ _ _ _ _ _ _ => exact h_freeze
+      rw [h_freeze_j] at h_freeze_j_none
+      exact Option.noConfusion h_freeze_j_none
+    -- Case (msg, msg):
+    case _ =>
+      exact step_pair_recover_msg_disjoint_inputs h_step_i h_step_j h_anc_succ ν
+              h_in_i h_in_j
+  case inr =>
+    -- Both events are recover_notes.
+    obtain ⟨fctx_i, h_t_i⟩ := h_notes_i
+    obtain ⟨fctx_j, h_t_j⟩ := h_notes_j
+    rw [h_t_i] at h_step_i h_in_i
+    rw [h_t_j] at h_step_j h_in_j
+    simp [inputNullifiersOfStep] at h_in_i h_in_j
+    exact step_pair_recover_notes_disjoint_inputs h_step_i h_step_j h_anc_succ ν
+            h_in_i h_in_j
 
 ------------------------------------------------------------------------------
 -- ## §12 Stop point

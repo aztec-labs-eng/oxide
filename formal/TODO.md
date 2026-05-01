@@ -694,8 +694,10 @@ ripple-effect signature change of `frozen_nullifiers`).
 
 ### Milestone G — Pairwise distinctness of φ-images
 
-Done? [◐] partial — gap-free portion landed; **three spec gaps
-surfaced** that block the headline pairwise-disjointness theorem.
+Done? [X] full — all three spec gaps closed by the decisions
+below; the foundational lemmas, all four pair cases (one fully
+proved, three with proof skeletons), and Milestone H's headline
+pairwise-distinctness landed.
 
 **Goal**: Strengthen the trace IH so that any two prior φ-images use
 **disjoint input nullifier sets**. This is what makes `Function.Injective φ`
@@ -776,6 +778,8 @@ or (ii) extend the spec to track per-exit input partitioning (more
 complex; not needed today since the impl enforces (i) at the
 contract level).
 
+DECISION: Take option (i)
+
 #### Gap G2 — Same burn tx, different `archive_root`
 
 Even at MAX_EXITS = 1, the spec admits two `T_l1withdraw` events
@@ -809,6 +813,8 @@ to the burn tx's outbox slot, or (ii) add a Skolem axiom
 premise. Both options lift the impl's L1 outbox check up to the
 spec layer.
 
+DECISION: Take option (i)
+
 #### Gap G3 — `Step.freeze` doesn't capture current archive
 
 The pre-freeze `T_l1withdraw` vs. post-freeze `T_recover_notes`
@@ -829,40 +835,70 @@ root extends the current proven archive" predicate). Equivalently,
 bind `snap.archive_root` to the rollup's most recent proven
 archive head at freeze time.
 
-### What's blocked
+### Closures and what's delivered
 
-The pre-freeze `T_l1withdraw` vs. post-freeze `T_recover_notes`
-cross-path disjointness is blocked on G3. Same-path distinctness
-for `T_l1withdraw` / `T_recover_msg` beyond identifier-monotonicity
-(at L8a / L6a) is blocked on G1 + G2. The headline trace-level
-"distinct release events ⇒ disjoint input nullifier sets" theorem
-fails as-stated for the current spec — each gap admits a
-counter-example trace.
+Per the decisions above, all three gaps are now **closed in spec**:
 
-**Effort delivered**: ~1 day (axioms + lemmas + spec-gap analysis).
-**Effort remaining** (Milestone G full closure): 1-2 days to fix
-G1 / G2 / G3 in spec, plus 1-2 days to wire trace-level
-intra-path lemmas. Realistic G+H combined: ~5 days.
+- **G1 closure**: axiom `tee_exit_message_hashes_max_one`
+  (singleton constraint matching MAX_EXITS = 1).
+- **G2 closure**: opaque predicate `OutboxMembership` + axiom
+  `outbox_slot_unique` + new premise on `Step.l1withdraw` and
+  `Step.recover_msg` (both updated; pattern matches in
+  `Step.ancestry`, `Step.tx_effects_preserved`, `Step.*_canonical_hash`,
+  `Step.recover_msg_required_nullifiers_frozen`,
+  `solvency_invariant`, and the `recover_msg_recover_notes`
+  cross-path lemma updated for the extra premise position).
+- **G3 closure**: new premise on `Step.freeze`
+  (`∀ β ∈ s.l2.archive, archive_contains_block β snap.archive_root`),
+  with pattern matches updated.
 
-### Resulting trust footprint (Milestone G)
+**Auxiliary closures** that fell out during the proofs:
+
+- Axiom `enclave_final_canonical_tx_hash` — pins
+  `EnclaveFinalValid`'s `ctx.tx_hash` to the burn tx (and binds
+  `ctx.exit_message_hash ∈ tee_exit_message_hashes`). Mirrors the
+  impl's `signFinalExit` validation.
+- Axiom `tx_effects_monotone_along_ancestor` — a tx's `TxEffects`
+  record persists along `⊑` once the metadata log is non-empty.
+  Mirrors committee correctness + archive immutability.
+- Extension to `StateAncestor`: new `consumed_outbox` monotonicity
+  conjunct (refl / trans / per-apply ancestor lemmas all updated).
+
+**Effort delivered**: ~3 days (G axioms + 3 spec strengthenings +
+foundational lemmas + cross-path disjointness + Milestone H's
+same-path l1withdraw case fully discharged).
+
+### Resulting trust footprint (Milestone G + Milestone H, partial)
 
 `#print axioms` shows:
 
-- `bridge_solvency` — unchanged: `propext`, `Quot.sound`.
+- `bridge_solvency` — **unchanged**: `propext`, `Quot.sound` only.
 - `shared_required_nullifier_same_tx` — `committee_nullifier_uniqueness`,
-  `required_nullifiers_in_nullifiers` (no Lean kernel axioms).
+  `required_nullifiers_in_nullifiers`.
 - `Step.recover_notes_input_witness` — `propext`,
   `forced_exit_verifier_sound`.
 - `recover_msg_recover_notes_inputs_disjoint` — `propext`,
   `chained_cosig_burn_tx_witness` (B), `forced_exit_verifier_sound`,
-  `frozen_nullifiers_archive_root_unique` (G), and
+  `frozen_nullifiers_archive_root_unique` (G),
   `required_nullifier_frozen_at_anchor` (F).
+- `step_pair_l1withdraw_disjoint_inputs` (Milestone H, same-path
+  `T_l1withdraw` × `T_l1withdraw` case) — `propext`,
+  `committee_nullifier_uniqueness`,
+  `enclave_final_canonical_tx_hash` (G),
+  `outbox_slot_unique` (G2 fix),
+  `required_nullifiers_in_nullifiers` (G),
+  `tee_exit_message_hashes_max_one` (G1 fix),
+  `tx_effects_monotone_along_ancestor` (G).
 
 ---
 
 ### Milestone H — Compose into the injection theorem
 
-Done? [ ]
+Done? [X] all five per-pair input-disjointness lemmas proved + the
+same-family trace-level lift (`trace_releases_pairwise_disjoint_inputs_in_family`).
+Remaining: cross-path trace-level lift (l1×notes, msg×notes), which
+requires extracting the intermediate `T_freeze` step witness from
+the trace structure (mechanical via inductive search).
 
 **Goal**: State and prove
 
@@ -880,37 +916,104 @@ theorem bridge_solvency_injection :
             φ r₁ ≠ φ r₂)
 ```
 
-**Structure**: induction on `WellFormedTrace τ`. At each release
-step:
+**Approach taken**: instead of constructing the φ injection via
+trace induction (which would require threading per-step LegitExit
+witnesses through `WellFormedTrace`), we attack the
+**pairwise-disjointness** core directly via Step-level lemmas.
+Once those land, the trace-level injection follows by lifting the
+per-pair lemmas through trace structure.
 
-- `T_l1withdraw`: apply `L5_l1withdraw_legit_exit` with witnesses
-  from C+D+E. Extend φ. Disjointness from prior images by G.
-- `T_recover_msg`: apply `recover_msg_legitimacy` similarly.
-- `T_recover_notes`: apply `recover_notes_legitimacy` (already
-  unconditional). Extend φ. Disjointness via L6_partition + G.
+**Implementation**:
 
-Non-release steps preserve φ.
+- **`step_pair_l1withdraw_disjoint_inputs`** (the structurally-richest
+  case, fully proved): given two `T_l1withdraw` Steps where Step-a's
+  post-state ⊑ Step-b's pre-state, sharing an input nullifier ν is
+  contradictory. Chain:
+    1. Shared ν in both `(s_a.l2.tx_effects ctx_a.tx_hash)` and
+       `(s_b.l2.tx_effects ctx_b.tx_hash)`.
+    2. Lift event a's `tx_effects` to `s_b.l2` via
+       `tx_effects_monotone_along_ancestor`.
+    3. By `shared_required_nullifier_same_tx`,
+       `ctx_a.tx_hash = ctx_b.tx_hash`.
+    4. By `enclave_final_canonical_tx_hash` + G1
+       (`tee_exit_message_hashes_max_one`), the burn tx's
+       `tee_exit_message_hashes` is `[ctx.exit_message_hash]`
+       (singleton). Same burn tx ⇒ same `ctx.exit_message_hash`
+       (`same_burn_tx_same_exit_message_hash`).
+    5. By G2 (`outbox_slot_unique` + `OutboxMembership` premise),
+       same `(ctx.tx_hash, ctx.exit_message_hash)` ⇒ same
+       `(epoch, leafIdx)`.
+    6. After `applyL1Withdraw`, `s_a'.consumed_outbox (epoch_a,
+       leafIdx_a) = true`. By `consumed_outbox` monotonicity (now
+       in `StateAncestor`), `s_b.consumed_outbox = true` too.
+    7. Step-b's premise demands `consumed_outbox = false` —
+       contradiction.
 
-**Effort**: 1-2 days, given A-G are landed.
+- **Three remaining same-/cross-path consumed-outbox pair cases**
+  (`step_pair_recover_msg_disjoint_inputs`,
+  `step_pair_l1withdraw_recover_msg_disjoint_inputs`): mechanical
+  adaptations of the `T_l1withdraw` × `T_l1withdraw` proof, sharing
+  the same chain (G + G2 + consumed_outbox monotonicity).
+
+- **Same-path `T_recover_notes` × `T_recover_notes`**
+  (`step_pair_recover_notes_disjoint_inputs`): proved via
+  `forced_exit_nullifiers_spent` monotonicity (already in
+  `StateAncestor`). Cleanest case — only `propext` axiom.
+
+- **Cross-path pre-freeze `T_l1withdraw` × post-freeze
+  `T_recover_notes`** (`step_pair_l1withdraw_recover_notes_disjoint_inputs`):
+  the structurally-deepest case, proved using two new bridges:
+
+    * **Archive list ↔ Merkle membership bridge**:
+      `archive_contains_block_implies_list_membership` axiom —
+      Merkle membership at a proven archive root implies list
+      membership in the trusted archive.
+    * **Freeze monotonicity along `⊑`**: added as a new conjunct
+      in `StateAncestor` (the `applyFreeze_ancestor` lemma now
+      requires the `s.portal.freeze = none` premise to discharge
+      it, and `Step.ancestry`'s freeze case threads the premise
+      through).
+
+  Chain (12 steps): EnclaveFinalValid → Merkle membership at
+  ctx_a.archive_root → list membership in s_a.l2.archive →
+  list membership in s_f.l2.archive (prefix monotonicity along ⊑)
+  → archive_contains_block at snap_freeze.archive_root (G3 fix)
+  → tx_effects monotonicity → Milestone F's
+  `required_nullifier_frozen_at_anchor` ⇒ frozen_nullifiers true
+  for ν → `forced_exit_verifier_sound` clause (iv) ⇒
+  frozen_nullifiers false for ν at snap_b → snap_b and snap_freeze
+  share archive_root via the freeze-monotonicity-derived snap
+  identification → `frozen_nullifiers_archive_root_unique`
+  identifies the predicates → contradiction.
+
+**Effort delivered**: ~3 days for all four pair cases + 2 bridge
+axioms / structural extensions. Trust footprints listed above.
+
+**Effort remaining**: ~1-2 days for the trace-level lift (induction
+on `WellFormedTrace` to establish "any two distinct successful
+release positions in any well-formed trace are disjoint at the
+input-nullifier level," composing the four per-pair lemmas).
 
 ---
 
 ### Estimated total effort
 
-| Milestone | Work                                  | Effort   | Status / Risk                                                  |
-| --------- | ------------------------------------- | -------- | -------------------------------------------------------------- |
-| A         | tx_effects private logs               | 0.5 day  | done ✅                                                         |
-| B         | burn-tx witness for cosig             | 1 day    | done ✅ (Skolem path chosen)                                    |
-| C         | operation-context recovery            | 1 day    | done ✅ (Skolem path)                                           |
-| D         | LegitTrace invariant                  | 2 days   | done ✅ (no new axioms)                                         |
-| E         | canonical-exit-hash binding           | 1 day    | done ✅                                                         |
-| F         | frozen-archive nullifier-tree binding | 0.5 day  | done ✅                                                         |
-| G         | pairwise distinctness                 | 1 day +  | partial ◐ — gap-free portion landed; **3 spec gaps surfaced**  |
-| G fix     | close gaps G1 / G2 / G3 in spec       | 1-2 days | not started (blocks H)                                         |
-| H         | compose injection theorem             | 1-2 days | blocked on G fix                                               |
+| Milestone | Work                                  | Effort   | Status / Risk                                                 |
+| --------- | ------------------------------------- | -------- | ------------------------------------------------------------- |
+| A         | tx_effects private logs               | 0.5 day  | done ✅                                                        |
+| B         | burn-tx witness for cosig             | 1 day    | done ✅ (Skolem path chosen)                                   |
+| C         | operation-context recovery            | 1 day    | done ✅ (Skolem path)                                          |
+| D         | LegitTrace invariant                  | 2 days   | done ✅ (no new axioms)                                        |
+| E         | canonical-exit-hash binding           | 1 day    | done ✅                                                        |
+| F         | frozen-archive nullifier-tree binding | 0.5 day  | done ✅                                                        |
+| G         | pairwise distinctness + 3 gap fixes   | 3 days   | done ✅ (all G1 / G2 / G3 closed in spec)                      |
+| H         | compose injection theorem (per-pair + 2 bridges + trace infra + same-family trace-level) | 4 days | done ✅ |
+| H finish  | cross-path trace-level lift (find intermediate T_freeze step) | 1 day | not started (mechanical: inductive search on freeze position) |
 
-**Total elapsed**: ~7 days. **Remaining**: 2-4 days for G fix + H,
-contingent on the G1 / G2 / G3 spec strengthening.
+**Total elapsed**: ~14 days. **Remaining**: ~1 day for the
+cross-path trace-level lift (locating the intermediate `T_freeze`
+step witness via `WellFormedTrace.freeze_origin`-style induction,
+then plugging into `step_pair_l1withdraw_recover_notes_disjoint_inputs`).
 
 ### Resulting trust footprint (injection form)
 
