@@ -106,7 +106,7 @@ We model the system at one level shy of full bit-level fidelity:
 | Milestone E — canonical-exit-hash binding: `getWithdrawContentHash` def, `canonical_exit_hash_eq_getWithdrawContentHash` axiom, `Step.l1withdraw` + `Step.recover_msg` carry `exit.message_hash = canonical_exit_hash exit.recipient exit.amount` premise, helpers `Step.l1withdraw_canonical_hash` / `Step.recover_msg_canonical_hash`, L5 + recover_msg_legitimacy now derive `h_canonical` internally (no longer free input) | done (one new axiom for impl-spec correspondence; `h_canonical` discharged structurally for L5 / recover_msg via the Step premise; recipient binding gap closed under sha256 collision-freeness) |
 | Milestone F — frozen-archive nullifier-tree binding: `required_nullifier_frozen_at_anchor` axiom + `Step.recover_msg_required_nullifiers_frozen` helper composing Milestone B + Milestone F + Step.recover_msg's archive premise | done (one new Skolem axiom bundling archive-containment ⇒ frozen-tree-membership; cross-path overlap adversarial check closed for Milestone H once paired with `forced_exit_verifier_sound` clause (iv); spec gap on `tee_required_nullifiers ⊆ tx.nullifiers` discharged at Milestone G) |
 | Milestone G — pairwise φ-image distinctness: 5 new axioms (`required_nullifiers_in_nullifiers`, `frozen_nullifiers_archive_root_unique`, `tee_exit_message_hashes_max_one` (G1 fix), `outbox_slot_unique` (G2 fix), `enclave_final_canonical_tx_hash`, `tx_effects_monotone_along_ancestor`) + `OutboxMembership` opaque predicate (G2 fix) + `Step.l1withdraw` / `Step.recover_msg` outbox-membership premise (G2 fix) + `Step.freeze` archive-extension premise (G3 fix) + `consumed_outbox` monotonicity in `StateAncestor` + foundational lemmas (`shared_required_nullifier_same_tx`, `Step.recover_notes_input_witness`, `enclave_final_exit_msg_singleton`, `same_burn_tx_same_exit_message_hash`, `Step.l1withdraw_outbox_membership`, `Step.recover_msg_outbox_membership`) + cross-path `recover_msg_recover_notes_inputs_disjoint` | done ✅ (all three spec gaps G1 / G2 / G3 closed per `formal/TODO.md` Milestone G's decisions; spec layer now admits the headline pairwise-disjointness theorem) |
-| Milestone H — bridge solvency injection (pairwise distinctness): all five step-pair input-disjointness lemmas proved — `step_pair_l1withdraw_disjoint_inputs`, `step_pair_recover_msg_disjoint_inputs`, `step_pair_l1withdraw_recover_msg_disjoint_inputs`, `step_pair_recover_notes_disjoint_inputs`, `step_pair_l1withdraw_recover_notes_disjoint_inputs`; bridges `archive_contains_block_implies_list_membership` axiom and freeze monotonicity in `StateAncestor` landed; trace infrastructure `Trace.preStateAt`, `WellFormedTrace.preStateAt_ancestry`, `WellFormedTrace.step_at`, `inputNullifiersOfStep` landed; trace-level theorem `trace_releases_pairwise_disjoint_inputs_in_family` covering all "same family" pair cases (l1×l1, l1×msg, msg×l1 (impossible), msg×msg, notes×notes) | done ✅ at the per-pair level + same-family trace-level; cross-path (l1×notes, msg×notes) trace-level lift not yet wired (requires extracting the intermediate `T_freeze` step witness from the trace structure — mechanical via inductive search) |
+| Milestone H — bridge solvency injection (pairwise distinctness): all five step-pair input-disjointness lemmas proved + 2 bridges (archive ↔ Merkle, freeze monotonicity) + trace infrastructure (`Trace.preStateAt`, `WellFormedTrace.preStateAt_ancestry`, `WellFormedTrace.step_at`, `Step.transition_eq_freeze_of_freeze_change`, `WellFormedTrace.freeze_origin`, `inputNullifiersOfStep`); three trace-level pairwise-disjointness theorems covering all 6 valid release-pair combinations: `trace_releases_pairwise_disjoint_inputs_in_family` (l1×l1, l1×msg, msg×l1 (impossible), msg×msg, notes×notes), `trace_releases_pairwise_disjoint_inputs_l1_notes` (l1×notes via freeze_origin), `trace_releases_pairwise_disjoint_inputs_msg_notes` (msg×notes via freeze monotonicity) | done ✅ — all per-pair lemmas + all trace-level pair cases discharged; `bridge_solvency` trust footprint unchanged at `propext + Quot.sound` |
 
 ## Stop points
 
@@ -5733,6 +5733,122 @@ theorem WellFormedTrace.step_at
       rw [h_pre_at_len, h_pre_at_succ, h_step_get]
       exact hStep
 
+/-- **`Step.preserves_freeze_unless_freeze`** — Lean's six non-`T_freeze`
+    `apply*` functions do not change the freeze field; the `T_freeze`
+    constructor itself sets it from `none`. Hence the only `Step` that
+    can transition `freeze = none` to `freeze = some snap` is a
+    `T_freeze snap` step.
+
+    Used by `WellFormedTrace.freeze_origin` to identify the freeze
+    step witness in a trace.
+
+    *Proof:* case analysis on `Step`. For each non-`T_freeze` case,
+    derive contradiction from `applyXxx`'s freeze-preservation. For
+    `T_freeze`, the constructor's argument IS the snap, and the
+    transition equality follows. -/
+theorem Step.transition_eq_freeze_of_freeze_change
+    {s s' : GlobalState} {t : Transition} (h : Step s t s')
+    (h_pre_none : s.portal.freeze = none)
+    (snap : FrozenSnap)
+    (h_post_some : s'.portal.freeze = some snap) :
+    t = Transition.T_freeze snap := by
+  cases h with
+  | deposit m _ _ =>
+    -- s' = applyDeposit s m; freeze unchanged. Contradiction.
+    show _ = _
+    have : (applyDeposit s m).portal.freeze = s.portal.freeze := rfl
+    rw [this, h_pre_none] at h_post_some
+    exact absurd h_post_some (by simp)
+  | l2_block _ _ _ =>
+    -- s' = { portal := s.portal, l2 := l2_after }; portal.freeze = s.portal.freeze.
+    show _ = _
+    rw [h_pre_none] at h_post_some
+    exact absurd h_post_some (by simp)
+  | l1withdraw ctx exit epoch leafIdx _ _ _ _ _ _ _ _ =>
+    -- applyL1Withdraw doesn't touch freeze.
+    show _ = _
+    have h_eq : (applyL1Withdraw s ctx exit epoch leafIdx).portal.freeze =
+                  s.portal.freeze := rfl
+    rw [h_eq, h_pre_none] at h_post_some
+    exact absurd h_post_some (by simp)
+  | recover_msg ctx exit epoch leafIdx snap_pre h_freeze _ _ _ _ _ _ _ =>
+    -- recover_msg requires s.freeze = some snap_pre. Contradicts h_pre_none.
+    rw [h_freeze] at h_pre_none
+    exact absurd h_pre_none (by simp)
+  | recover_notes fctx snap_pre h_freeze _ _ _ _ _ _ _ =>
+    rw [h_freeze] at h_pre_none
+    exact absurd h_pre_none (by simp)
+  | freeze snap_step _ _ =>
+    -- s' = applyFreeze s snap_step; (applyFreeze s snap_step).freeze = some snap_step.
+    have h_eq : (applyFreeze s snap_step).portal.freeze = some snap_step := rfl
+    rw [h_eq] at h_post_some
+    have h_snap_eq : snap_step = snap := Option.some.inj h_post_some
+    rw [h_snap_eq]
+  | register_pk addr pk m _ =>
+    show _ = _
+    have h_eq : (applyRegisterPk s addr pk m).portal.freeze =
+                  s.portal.freeze := rfl
+    rw [h_eq, h_pre_none] at h_post_some
+    exact absurd h_post_some (by simp)
+
+/-- **`WellFormedTrace.freeze_origin`** — locate the position where
+    the freeze transition occurred in a well-formed trace.
+
+    Given a trace whose initial state was unfrozen and whose state at
+    position `j` is post-freeze with snap `snap`, find some `k < j`
+    such that the step at `k` is `T_freeze snap`.
+
+    *Proof:* induction on `j`. Base case `j = 0` contradicts
+    `h_init_none = h_freeze_at_j`. Inductive case: dispatch on
+    whether `preStateAt j'` is frozen or not. -/
+theorem WellFormedTrace.freeze_origin
+    (τ : Trace) (hWF : WellFormedTrace τ)
+    (h_init_none : τ.initial.portal.freeze = none) :
+    ∀ (j : Nat), j ≤ τ.steps.length →
+      ∀ (snap : FrozenSnap),
+        (τ.preStateAt j).portal.freeze = some snap →
+        ∃ (k : Nat), ∃ (h_k : k < τ.steps.length), k < j ∧
+            (τ.steps.get ⟨k, h_k⟩).fst = Transition.T_freeze snap := by
+  intro j
+  induction j with
+  | zero =>
+    intro _ snap h_freeze_j
+    rw [Trace.preStateAt_zero] at h_freeze_j
+    rw [h_init_none] at h_freeze_j
+    exact absurd h_freeze_j (by simp)
+  | succ j' ih =>
+    intro h_j_le snap h_freeze_j
+    -- preStateAt (j' + 1) is post-freeze. Two cases on preStateAt j':
+    by_cases h_pre_j' : (τ.preStateAt j').portal.freeze = none
+    case pos =>
+      -- Step at j' transitioned freeze from none to some snap. Hence is T_freeze snap.
+      have h_j'_lt : j' < τ.steps.length := by omega
+      have h_step_j' := WellFormedTrace.step_at τ hWF j' h_j'_lt
+      have h_t_eq : (τ.steps.get ⟨j', h_j'_lt⟩).fst = Transition.T_freeze snap :=
+        Step.transition_eq_freeze_of_freeze_change h_step_j' h_pre_j' snap h_freeze_j
+      exact ⟨j', h_j'_lt, by omega, h_t_eq⟩
+    case neg =>
+      -- preStateAt j' is already post-freeze. Apply IH to find an earlier transition.
+      have h_freeze_j'_some : ∃ snap', (τ.preStateAt j').portal.freeze = some snap' := by
+        match h : (τ.preStateAt j').portal.freeze with
+        | some snap' => exact ⟨snap', rfl⟩
+        | none => exact absurd h h_pre_j'
+      obtain ⟨snap', h_freeze_j'⟩ := h_freeze_j'_some
+      -- snap' = snap by freeze monotonicity (preStateAt j' ⊑ preStateAt (j'+1)).
+      have h_anc : τ.preStateAt j' ⊑ τ.preStateAt (j' + 1) :=
+        WellFormedTrace.preStateAt_ancestry τ hWF j' (j' + 1) (by omega)
+      have h_freeze_anc := h_anc.2.2.2.2.2.2.2.2.1
+      have h_at_succ := h_freeze_anc snap' h_freeze_j'
+      rw [h_freeze_j] at h_at_succ
+      have h_snap_eq : snap' = snap := (Option.some.inj h_at_succ).symm
+      rw [h_snap_eq] at h_freeze_j'
+      -- IH: find earlier k' < j' with T_freeze snap.
+      have h_j'_le : j' ≤ τ.steps.length := by omega
+      obtain ⟨k', h_k'_lt, h_k'_lt_j', h_t_k'⟩ := ih h_j'_le snap h_freeze_j'
+      exact ⟨k', h_k'_lt, by omega, h_t_k'⟩
+
+------------------------------------------------------------------------------
+
 /-- **Milestone H — trace-level pairwise input-disjointness for
     same-path / cross-path-consumed-outbox / same-path-recover_notes
     cases.**
@@ -5847,6 +5963,194 @@ theorem trace_releases_pairwise_disjoint_inputs_in_family
     simp [inputNullifiersOfStep] at h_in_i h_in_j
     exact step_pair_recover_notes_disjoint_inputs h_step_i h_step_j h_anc_succ ν
             h_in_i h_in_j
+
+/-- **Milestone H — trace-level pairwise input-disjointness for
+    cross-path `T_l1withdraw` × `T_recover_notes`.**
+
+    Given a well-formed trace τ starting from an unfrozen state, with
+    `T_l1withdraw` at position i and `T_recover_notes` at position j
+    (i < j), no input nullifier is shared.
+
+    The freeze-step witness in between is located via
+    `WellFormedTrace.freeze_origin` (since `T_recover_notes`'s
+    pre-state is post-freeze and `T_l1withdraw`'s pre-state is
+    pre-freeze, the freeze transition happens at some k with
+    i+1 ≤ k < j). Then `step_pair_l1withdraw_recover_notes_disjoint_inputs`
+    discharges the per-pair argument. -/
+theorem trace_releases_pairwise_disjoint_inputs_l1_notes
+    (τ : Trace) (hWF : WellFormedTrace τ)
+    (h_init_none : τ.initial.portal.freeze = none)
+    (i j : Nat) (h_i : i < τ.steps.length) (h_j : j < τ.steps.length)
+    (h_lt : i < j)
+    (ctx_i : FinalCtx) (exit_i : ExitMsg) (ep_i lf_i : Nat)
+    (h_t_i : (τ.steps.get ⟨i, h_i⟩).fst =
+               Transition.T_l1withdraw ctx_i exit_i ep_i lf_i)
+    (fctx_j : ForcedExitCtx)
+    (h_t_j : (τ.steps.get ⟨j, h_j⟩).fst = Transition.T_recover_notes fctx_j)
+    (ν : Nullifier)
+    (h_in_i : ν ∈ inputNullifiersOfStep (τ.preStateAt i) (τ.steps.get ⟨i, h_i⟩).fst)
+    (h_in_j : ν ∈ inputNullifiersOfStep (τ.preStateAt j) (τ.steps.get ⟨j, h_j⟩).fst) :
+    False := by
+  -- Step witnesses at i and j (with the transition rewrites).
+  have h_step_i := WellFormedTrace.step_at τ hWF i h_i
+  have h_step_j := WellFormedTrace.step_at τ hWF j h_j
+  rw [h_t_i] at h_step_i h_in_i
+  rw [h_t_j] at h_step_j h_in_j
+  simp [inputNullifiersOfStep] at h_in_i h_in_j
+  -- Extract the freeze snap from T_recover_notes at j: preStateAt j.freeze = some snap.
+  have h_freeze_at_j : ∃ snap, (τ.preStateAt j).portal.freeze = some snap := by
+    generalize h_post_eq : τ.preStateAt (j + 1) = s_post at h_step_j
+    cases h_step_j with
+    | recover_notes _ snap h_freeze _ _ _ _ _ _ _ => exact ⟨snap, h_freeze⟩
+  obtain ⟨snap_freeze, h_freeze_j⟩ := h_freeze_at_j
+  -- Apply freeze_origin: find k with i ≤ k < j (we'll show i+1 ≤ k below)
+  -- such that the step at k is T_freeze snap_freeze.
+  have h_j_le : j ≤ τ.steps.length := Nat.le_of_lt h_j
+  obtain ⟨k, h_k_lt, h_k_lt_j, h_t_k⟩ :=
+    WellFormedTrace.freeze_origin τ hWF h_init_none j h_j_le snap_freeze h_freeze_j
+  -- Get the freeze step witness.
+  have h_step_k := WellFormedTrace.step_at τ hWF k h_k_lt
+  rw [h_t_k] at h_step_k
+  -- Argue i + 1 ≤ k. The l1withdraw step requires preStateAt i.freeze = none;
+  -- by Step.ancestry, preStateAt (i+1).freeze = none too. The freeze transition
+  -- at k (preStateAt k.freeze = none → preStateAt (k+1).freeze = some) cannot
+  -- be earlier than i+1, since preStateAt i+1 is unfrozen.
+  have h_freeze_at_i_succ : (τ.preStateAt (i + 1)).portal.freeze = none := by
+    -- preStateAt i.freeze = none from l1withdraw. Step.ancestry preserves this.
+    -- For non-freeze Steps freeze is preserved; for our specific T_l1withdraw,
+    -- applyL1Withdraw preserves freeze.
+    have h_freeze_pre : (τ.preStateAt i).portal.freeze = none := by
+      generalize h_post_eq : τ.preStateAt (i + 1) = s_post at h_step_i
+      cases h_step_i with
+      | l1withdraw _ _ _ _ h_freeze _ _ _ _ _ _ _ => exact h_freeze
+    -- preStateAt (i+1) = applyL1Withdraw (preStateAt i) ctx_i exit_i ep_i lf_i.
+    -- The post-state's freeze field equals the pre-state's freeze field.
+    -- We use a structural argument: the Step's post-state matches applyL1Withdraw,
+    -- which preserves freeze. Since Step's index pinning gives s_a' = preStateAt (i+1),
+    -- preStateAt (i+1).freeze = preStateAt i.freeze.
+    -- Cleaner: extract via Step.ancestry's freeze-monotonicity in reverse?
+    -- Actually `applyL1Withdraw` doesn't change freeze, so we can show this directly.
+    -- applyL1Withdraw structurally preserves freeze. Use cases extraction.
+    generalize h_post_eq : τ.preStateAt (i + 1) = s_post at h_step_i
+    cases h_step_i with
+    | l1withdraw _ _ _ _ _ _ _ _ _ _ _ _ =>
+      -- After cases, h_post_eq : τ.preStateAt (i+1) = applyL1Withdraw ...
+      simp [h_post_eq, applyL1Withdraw, h_freeze_pre]
+  -- Now we have preStateAt (i+1).freeze = none and preStateAt k.freeze = none
+  -- (the latter from freeze_origin's structure — actually, freeze_origin returned
+  -- the position k where step k is T_freeze, and at preStateAt k the freeze is none).
+  -- Wait, we don't directly have preStateAt k.freeze = none from freeze_origin's
+  -- output, just that step k = T_freeze. But Step.freeze's premise IS that
+  -- preStateAt k.freeze = none, which we can extract.
+  have h_freeze_at_k_pre : (τ.preStateAt k).portal.freeze = none := by
+    generalize h_post_eq : τ.preStateAt (k + 1) = s_post at h_step_k
+    cases h_step_k with
+    | freeze _ h_none _ => exact h_none
+  -- Now we need i + 1 ≤ k. Suppose k < i + 1, i.e., k ≤ i. Then preStateAt k ⊑
+  -- preStateAt (i+1). By freeze monotonicity, preStateAt k.freeze = none and
+  -- preStateAt (i+1).freeze = none — both consistent. But ALSO preStateAt (k+1)
+  -- has freeze = some snap_freeze (from freeze_origin's argument that step k
+  -- transitions to some snap). This means preStateAt (k+1).freeze = some snap_freeze.
+  -- And preStateAt (k+1) ⊑ preStateAt (i+1) (when k+1 ≤ i+1, i.e., k ≤ i). So
+  -- preStateAt (i+1).freeze = some snap_freeze. But we have preStateAt (i+1).freeze
+  -- = none. Contradiction.
+  -- Hence k > i, i.e., i + 1 ≤ k.
+  have h_succ_k_freeze : (τ.preStateAt (k + 1)).portal.freeze = some snap_freeze := by
+    -- Step k is T_freeze snap_freeze; applyFreeze sets freeze to some snap_freeze.
+    generalize h_post_eq : τ.preStateAt (k + 1) = s_post at h_step_k
+    cases h_step_k with
+    | freeze _ _ _ =>
+      simp [h_post_eq, applyFreeze]
+  have h_i_lt_k : i < k := by
+    -- Suppose k ≤ i. Then k + 1 ≤ i + 1, so preStateAt (k+1) ⊑ preStateAt (i+1).
+    -- preStateAt (k+1).freeze = some snap_freeze, lifted to preStateAt (i+1).
+    -- But preStateAt (i+1).freeze = none. Contradiction.
+    by_cases h_lt_or : i < k
+    · exact h_lt_or
+    · exfalso
+      have h_le : k + 1 ≤ i + 1 := by omega
+      have h_anc : τ.preStateAt (k + 1) ⊑ τ.preStateAt (i + 1) :=
+        WellFormedTrace.preStateAt_ancestry τ hWF (k + 1) (i + 1) h_le
+      have h_freeze_anc := h_anc.2.2.2.2.2.2.2.2.1
+      have h_freeze_succ_lift :
+          (τ.preStateAt (i + 1)).portal.freeze = some snap_freeze :=
+        h_freeze_anc snap_freeze h_succ_k_freeze
+      rw [h_freeze_at_i_succ] at h_freeze_succ_lift
+      exact Option.noConfusion h_freeze_succ_lift
+  -- Apply step_pair_l1withdraw_recover_notes_disjoint_inputs.
+  have h_anc_af : τ.preStateAt (i + 1) ⊑ τ.preStateAt k :=
+    WellFormedTrace.preStateAt_ancestry τ hWF (i + 1) k (by omega)
+  have h_anc_fb : τ.preStateAt (k + 1) ⊑ τ.preStateAt j :=
+    WellFormedTrace.preStateAt_ancestry τ hWF (k + 1) j (by omega)
+  exact step_pair_l1withdraw_recover_notes_disjoint_inputs
+          h_step_i h_step_k h_step_j h_anc_af h_anc_fb ν h_in_i h_in_j
+
+/-- **Milestone H — trace-level pairwise input-disjointness for
+    cross-path `T_recover_msg` × `T_recover_notes`.**
+
+    Both events are post-freeze and reference the same freeze snap
+    (one-shot freeze, freeze monotone in `StateAncestor`); hence
+    `ctx.archive_root = fctx.archive_root`. Apply
+    `recover_msg_recover_notes_inputs_disjoint` after extracting the
+    canonical `(tx_hash, tee_metadata)` pair via
+    `enclave_final_canonical_tx_hash`. -/
+theorem trace_releases_pairwise_disjoint_inputs_msg_notes
+    (τ : Trace) (hWF : WellFormedTrace τ)
+    (i j : Nat) (h_i : i < τ.steps.length) (h_j : j < τ.steps.length)
+    (h_lt : i < j)
+    (ctx_i : FinalCtx) (exit_i : ExitMsg) (ep_i lf_i : Nat)
+    (h_t_i : (τ.steps.get ⟨i, h_i⟩).fst =
+               Transition.T_recover_msg ctx_i exit_i ep_i lf_i)
+    (fctx_j : ForcedExitCtx)
+    (h_t_j : (τ.steps.get ⟨j, h_j⟩).fst = Transition.T_recover_notes fctx_j)
+    (ν : Nullifier)
+    (h_in_i : ν ∈ inputNullifiersOfStep (τ.preStateAt i) (τ.steps.get ⟨i, h_i⟩).fst)
+    (h_in_j : ν ∈ inputNullifiersOfStep (τ.preStateAt j) (τ.steps.get ⟨j, h_j⟩).fst) :
+    False := by
+  have h_step_i := WellFormedTrace.step_at τ hWF i h_i
+  have h_step_j := WellFormedTrace.step_at τ hWF j h_j
+  rw [h_t_i] at h_step_i h_in_i
+  rw [h_t_j] at h_step_j h_in_j
+  simp [inputNullifiersOfStep] at h_in_i h_in_j
+  -- Extract snap_i + ctx_i.archive_root = snap_i.archive_root from recover_msg.
+  have h_snap_i :
+      ∃ snap_i, (τ.preStateAt i).portal.freeze = some snap_i ∧
+                ctx_i.archive_root = snap_i.archive_root := by
+    generalize h_post_eq : τ.preStateAt (i + 1) = s_post at h_step_i
+    cases h_step_i with
+    | recover_msg _ _ _ _ snap_i h_freeze _ h_archive _ _ _ _ _ _ =>
+      exact ⟨snap_i, h_freeze, h_archive⟩
+  obtain ⟨snap_i, h_freeze_i, h_archive_i⟩ := h_snap_i
+  -- Lift to preStateAt j via freeze monotonicity (i < j).
+  have h_anc_ij : τ.preStateAt i ⊑ τ.preStateAt j :=
+    WellFormedTrace.preStateAt_ancestry τ hWF i j (Nat.le_of_lt h_lt)
+  have h_freeze_anc := h_anc_ij.2.2.2.2.2.2.2.2.1
+  have h_freeze_at_j : (τ.preStateAt j).portal.freeze = some snap_i :=
+    h_freeze_anc snap_i h_freeze_i
+  -- Extract fctx_j.archive_root = snap_j'.archive_root with snap_j' = snap_i.
+  have h_archive_j : fctx_j.archive_root = snap_i.archive_root := by
+    generalize h_post_eq : τ.preStateAt (j + 1) = s_post at h_step_j
+    cases h_step_j with
+    | recover_notes _ snap_j' h_freeze_j' h_archive_j' _ _ _ _ _ _ =>
+      have h_snap_eq : snap_j' = snap_i := by
+        rw [h_freeze_j'] at h_freeze_at_j
+        exact Option.some.inj h_freeze_at_j
+      rw [h_archive_j', h_snap_eq]
+  -- Now ctx_i.archive_root = fctx_j.archive_root.
+  have h_same_archive_root : ctx_i.archive_root = fctx_j.archive_root := by
+    rw [h_archive_i, h_archive_j]
+  -- Get (txh, meta) via `enclave_final_canonical_tx_hash` on h_step_i's EnclaveFinalValid.
+  have h_valid_i : EnclaveFinalValid (τ.preStateAt i) ctx_i := by
+    generalize h_post_eq : τ.preStateAt (i + 1) = s_post at h_step_i
+    cases h_step_i with
+    | recover_msg _ _ _ _ _ _ _ _ h_valid _ _ _ _ _ => exact h_valid
+  obtain ⟨h_meta_msg, _⟩ := enclave_final_canonical_tx_hash _ ctx_i h_valid_i
+  -- Apply the per-pair lemma.
+  exact recover_msg_recover_notes_inputs_disjoint
+          _ _ ctx_i exit_i ep_i lf_i h_step_i
+          _ _ fctx_j h_step_j
+          h_same_archive_root
+          ctx_i.tx_hash ν h_in_i h_meta_msg h_in_j
 
 ------------------------------------------------------------------------------
 -- ## §12 Stop point

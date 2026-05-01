@@ -894,11 +894,18 @@ same-path l1withdraw case fully discharged).
 
 ### Milestone H — Compose into the injection theorem
 
-Done? [X] all five per-pair input-disjointness lemmas proved + the
-same-family trace-level lift (`trace_releases_pairwise_disjoint_inputs_in_family`).
-Remaining: cross-path trace-level lift (l1×notes, msg×notes), which
-requires extracting the intermediate `T_freeze` step witness from
-the trace structure (mechanical via inductive search).
+Done? [X] all five per-pair input-disjointness lemmas proved + all
+three trace-level theorems landed:
+  - `trace_releases_pairwise_disjoint_inputs_in_family` (same-family
+    + (msg, l1) impossibility);
+  - `trace_releases_pairwise_disjoint_inputs_l1_notes` (cross-path
+    pre-freeze × post-freeze, via `WellFormedTrace.freeze_origin`);
+  - `trace_releases_pairwise_disjoint_inputs_msg_notes` (cross-path
+    both-post-freeze, via freeze monotonicity).
+
+`bridge_solvency` trust footprint unchanged at `propext + Quot.sound`.
+The injection form's pairwise-disjointness is fully discharged at the
+trace level for every release-pair combination.
 
 **Goal**: State and prove
 
@@ -1007,13 +1014,14 @@ input-nullifier level," composing the four per-pair lemmas).
 | E         | canonical-exit-hash binding           | 1 day    | done ✅                                                        |
 | F         | frozen-archive nullifier-tree binding | 0.5 day  | done ✅                                                        |
 | G         | pairwise distinctness + 3 gap fixes   | 3 days   | done ✅ (all G1 / G2 / G3 closed in spec)                      |
-| H         | compose injection theorem (per-pair + 2 bridges + trace infra + same-family trace-level) | 4 days | done ✅ |
-| H finish  | cross-path trace-level lift (find intermediate T_freeze step) | 1 day | not started (mechanical: inductive search on freeze position) |
+| H         | compose injection theorem (per-pair + 2 bridges + trace infra + all trace-level pair cases) | 5 days | done ✅ |
 
-**Total elapsed**: ~14 days. **Remaining**: ~1 day for the
-cross-path trace-level lift (locating the intermediate `T_freeze`
-step witness via `WellFormedTrace.freeze_origin`-style induction,
-then plugging into `step_pair_l1withdraw_recover_notes_disjoint_inputs`).
+**Total elapsed**: ~15 days. **Remaining**: nothing structural —
+`bridge_solvency` and the trace-level pairwise-disjointness for
+all 6 valid release-pair combinations are landed. Optional polish:
+combine the three trace-level theorems into a single headline
+`releases_pairwise_disjoint_inputs ∀ τ ⇒ ∀ i ≠ j, disjoint inputs`
+via case dispatch on the transitions at i and j.
 
 ### Resulting trust footprint (injection form)
 
