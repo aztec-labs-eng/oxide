@@ -6549,36 +6549,181 @@ theorem LegitTrace.preStateAt_invariant
       rw [Trace_lastState_snoc τ' t s_next]
       exact h_inv
 
-/-- **Milestone I axiom — cosig release legitimacy splice.**
+------------------------------------------------------------------------------
+-- ## Milestone I — Sub-obligation decomposition
+--
+-- The original `cosig_release_legit_exit_splice` axiom bundled four
+-- structural sub-obligations behind a single Skolem witness. The
+-- decomposition below replaces the bundle with three focused
+-- sub-axioms — each more adversarially-defensible than the bundle —
+-- plus a constructive proof of the bundle (now a theorem). Future
+-- structural-discharge work can tackle each sub-axiom independently;
+-- `#print axioms cosig_release_legit_exit_splice` lists the three
+-- focal points instead of one opaque bundle.
+--
+-- ## Sub-axiom A — `cosig_op_recovery`
+--
+-- The structural recovery from `EnclaveFinalValid s ctx` plus the
+-- canonical-hash binding to `(op, σ, txh)` such that:
+--
+--   * `EnclaveExitValid s op exit σ` — the operation's TEE EXIT
+--     attestation lifts to state `s` (via `EnclaveExitValid.monotone`
+--     once Milestones B+C have recovered the past operation state).
+--   * The L2 emissions for inputs and deposits are present in
+--     `s.l2.nullifiers` / `s.l2.l1_to_l2_msgs` (committee correctness
+--     C1–C5 + the cosig's anchor-archive containment).
+--   * Conservation: `Σ inputs + Σ deposits = exit.amount + Σ created`.
+--   * Burn-tx witness: `s.l2.tx_effects txh).tee_notes = op.created.map silo`
+--     (Milestone B+C consequence; needed for sub-axiom C).
+--
+-- Bundles Milestones B (`chained_cosig_burn_tx_witness`), C
+-- (`op_context_from_cosig`), and the operation-state ancestry needed
+-- for `EnclaveExitValid.monotone`. *Structural discharge would
+-- expand each Milestone-B/C axiom into a structural recovery from
+-- `committee_*` rules + the archive's tx-list lookup* (3-5 days).
+--
+-- ## Sub-axiom B — `enclave_note_valid_implies_legit`
+--
+-- The TEE-attestation-discipline axiom for input notes: from
+-- `EnclaveNoteValid s n tx` (the §6 NOTE-domain Schnorr +
+-- siloed_unique_match + DA-log atoms + ancestor-effects-proof),
+-- conclude `Legit s n`. *Adversarial-stance probe*: this axiom is
+-- unsound iff the TEE can be tricked into signing a NOTE-domain
+-- attestation for a note that is not derived from a complete
+-- `Legit.claim` / `Legit.spend` chain. P-1's
+-- `add_approved_signer_unchecked` test escape is the canonical
+-- failure mode; closing P-1 in the impl is what makes this
+-- assumption discharge-friendly.
+--
+-- *Structural discharge*: induction on the note's TEE-attestation
+-- chain via `tee_signed_data_for_note`, mapping the per-note Schnorr
+-- to either `Legit.claim` (deposit-derived notes) or `Legit.spend`
+-- (recursive case via input-note IH). Requires expanding
+-- `tee_signed_data_for_note` from `opaque` to a structural projection
+-- (3-5 days).
+--
+-- ## Sub-axiom C — `created_silo_in_tee_notes_implies_legit`
+--
+-- The output-side TEE-discipline axiom for created notes: from
+-- `silo c ∈ (s.l2.tx_effects txh).tee_notes` (a silo'd hash logged
+-- in some honest tx's `tee_notes` DA log) plus `NoteLegitInvariant s`,
+-- conclude `Legit s c`. Bundles silo injectivity on the `Legit` image
+-- (sub-obligation iii) with the trace IH's `NoteLegitInvariant`
+-- (which says ∃ c', silo c' = silo c ∧ Legit s c').
+--
+-- *Adversarial-stance probe*: unsound iff (a) two distinct `Legit`
+-- notes share a silo (Poseidon2 collision under TEE preimage
+-- discipline), or (b) the trace IH's `NoteLegitInvariant` can be
+-- satisfied without `Legit` witnesses (LegitTrace.snoc premise hole).
+--
+-- *Structural discharge*: expand `silo` from `opaque` to
+-- `poseidon2 [...note preimage...]`, derive injectivity from
+-- `poseidon2_collision_free`, then apply `NoteLegitInvariant` (2-3
+-- days, mostly mechanical given expansion).
+------------------------------------------------------------------------------
 
-    Given a release `Step` (`T_l1withdraw` or `T_recover_msg`) at
-    state `s` whose `EnclaveFinalValid` has been verified by the
-    constructor's premises, plus `NoteLegitInvariant s` (the per-state
-    legitimacy invariant carried by `LegitTrace`), deliver
-    `LegitExit s exit` directly.
+/-- **Milestone I sub-axiom A — cosig op recovery.**
 
-    Bundles the four sub-obligations enumerated above:
-    archive correspondence, TEE-attestation discipline, silo
-    injectivity on the `Legit` image, and created-note legitimacy.
-    Each is dischargeable independently from §0's trust footprint,
-    but the structural expansion is substantial and orthogonal to
-    the §8 injection's headline composition. The axiom matches the
-    Skolem pattern of `chained_cosig_burn_tx_witness` (B),
-    `op_context_from_cosig` (C), `required_nullifier_frozen_at_anchor`
-    (F), and the G/H axioms.
+    Structural recovery from `EnclaveFinalValid s ctx` + canonical-hash
+    binding to a complete `(op, σ, txh)` witness package. See section
+    comment above for sub-obligations bundled. -/
+axiom cosig_op_recovery :
+  ∀ (s : GlobalState) (ctx : FinalCtx) (exit : ExitMsg),
+    EnclaveFinalValid s ctx →
+    exit.message_hash = canonical_exit_hash exit.recipient exit.amount →
+    ∃ (op : OperationContext) (σ : GrumpkinSig) (txh : TxHash),
+      exit ∈ op.exits ∧
+      op.spend.input_notes ≠ [] ∧
+      EnclaveExitValid s op exit σ ∧
+      (s.l2.tx_effects txh).tee_notes = op.created.map silo ∧
+      (∀ n ∈ op.spend.input_notes,
+          s.l2.nullifiers (nullifier_of_note n) = true) ∧
+      (∀ d ∈ op.deposits, s.l2.l1_to_l2_msgs d.l1_msg = true) ∧
+      (∀ d ∈ op.deposits,
+          s.l2.nullifiers (nullifier_for_l1_msg d.l1_msg s.portal.l2_bridge) = true) ∧
+      op.spend.input_notes.foldl (fun acc n => acc + n.amount) 0 +
+        op.deposits.foldl (fun acc d => acc + d.amount) 0 =
+        exit.amount + op.created.foldl (fun acc c => acc + c.amount) 0 ∧
+      -- Per-input EnclaveNoteValid existential (derivable from
+      -- `EnclaveExitValid.spend`'s zip predicate; explicit here to
+      -- avoid the zip-indexing extraction at the call site).
+      (∀ n ∈ op.spend.input_notes, ∃ tx, EnclaveNoteValid s n tx)
 
-    *Adversarial check*: the axiom is unsound iff any of the four
-    sub-obligations is unsound. See the section comment above for the
-    failure modes (P-1 leak, Poseidon2 collisions on `Legit` notes,
-    committee-correctness violations, TEE-discipline violations on
-    output notes). -/
-axiom cosig_release_legit_exit_splice :
-  ∀ (s s' : GlobalState) (ctx : FinalCtx) (exit : ExitMsg)
-    (epoch leafIdx : Nat),
-    (Step s (Transition.T_l1withdraw ctx exit epoch leafIdx) s'
-     ∨ Step s (Transition.T_recover_msg ctx exit epoch leafIdx) s') →
+/-- **Milestone I sub-axiom B — TEE-attestation discipline for input notes.**
+
+    `EnclaveNoteValid s n tx` (full §6 NOTE-domain attestation chain)
+    ⇒ `Legit s n`. Captures the §0 trust assumption that the TEE
+    only signs notes derived from a complete `Legit.claim` /
+    `Legit.spend` chain. See section comment above for the structural
+    discharge plan and adversarial-stance probes. -/
+axiom enclave_note_valid_implies_legit :
+  ∀ (s : GlobalState) (n : AssertedNote) (tx : TxEffects),
+    EnclaveNoteValid s n tx → Legit s n
+
+/-- **Milestone I sub-axiom C — created-note legitimacy via NoteLegitInvariant.**
+
+    `silo c ∈ (s.l2.tx_effects txh).tee_notes` + `NoteLegitInvariant s`
+    ⇒ `Legit s c`. Bundles silo injectivity on the `Legit` image
+    with the per-state legitimacy invariant. See section comment above
+    for the structural discharge plan and adversarial-stance probes. -/
+axiom created_silo_in_tee_notes_implies_legit :
+  ∀ (s : GlobalState) (c : AssertedNote) (txh : TxHash),
+    silo c ∈ (s.l2.tx_effects txh).tee_notes →
     NoteLegitInvariant s →
-    LegitExit s exit
+    Legit s c
+
+/-- **Milestone I theorem — cosig release legitimacy splice (was axiom).**
+
+    Constructive proof from sub-axioms A, B, C plus the existing
+    `LegitExit.exit` constructor and Step-extraction helpers
+    (`Step.l1withdraw_canonical_hash`, `Step.recover_msg_canonical_hash`).
+
+    The bundle that was previously axiomatic is now derived: the
+    structural-flaw probe surface is visible at sub-axiom granularity
+    in `#print axioms`. -/
+theorem cosig_release_legit_exit_splice
+    (s s' : GlobalState) (ctx : FinalCtx) (exit : ExitMsg)
+    (epoch leafIdx : Nat)
+    (h_step : Step s (Transition.T_l1withdraw ctx exit epoch leafIdx) s'
+              ∨ Step s (Transition.T_recover_msg ctx exit epoch leafIdx) s')
+    (h_invariant : NoteLegitInvariant s) :
+    LegitExit s exit := by
+  -- Extract `EnclaveFinalValid s ctx` from the Step constructor's premises.
+  have h_valid : EnclaveFinalValid s ctx := by
+    rcases h_step with h | h
+    · cases h with
+      | l1withdraw _ _ _ _ _ h_valid _ _ _ _ _ _ => exact h_valid
+    · cases h with
+      | recover_msg _ _ _ _ _ _ _ _ h_valid _ _ _ _ _ => exact h_valid
+  -- Extract the canonical-hash binding (Milestone E).
+  have h_canonical :
+      exit.message_hash = canonical_exit_hash exit.recipient exit.amount := by
+    rcases h_step with h | h
+    · exact Step.l1withdraw_canonical_hash h
+    · exact Step.recover_msg_canonical_hash h
+  -- Apply sub-axiom A: structural recovery of (op, σ, txh) + emissions + conservation.
+  obtain ⟨op, σ, txh, h_in_exits, h_inputs_nonempty, h_enclave_valid,
+          h_tee_notes_proj, h_inputs_nulled, h_deposits_l1, h_deposits_nulled,
+          h_conservation, h_per_input_note_valid⟩ :=
+    cosig_op_recovery s ctx exit h_valid h_canonical
+  -- Per-input legitimacy via sub-axiom B.
+  have h_inputs_legit : ∀ n ∈ op.spend.input_notes, Legit s n := by
+    intro n hn
+    obtain ⟨tx, h_note_valid_n⟩ := h_per_input_note_valid n hn
+    exact enclave_note_valid_implies_legit s n tx h_note_valid_n
+  -- Per-created legitimacy via sub-axiom C.
+  have h_created_legit : ∀ c ∈ op.created, Legit s c := by
+    intro c hc
+    have h_silo_in : silo c ∈ (s.l2.tx_effects txh).tee_notes := by
+      rw [h_tee_notes_proj]
+      exact List.mem_map.mpr ⟨c, hc, rfl⟩
+    exact created_silo_in_tee_notes_implies_legit s c txh h_silo_in h_invariant
+  -- Apply `LegitExit.exit` constructor with `s_op = s` (so `h_anc = refl`).
+  exact LegitExit.exit s s (StateAncestor.refl s) exit op σ
+          h_in_exits h_inputs_nonempty
+          h_inputs_legit h_created_legit h_inputs_nulled
+          h_deposits_l1 h_deposits_nulled h_conservation
+          h_enclave_valid h_canonical
 
 /-- **Milestone I theorem — cosig release legitimacy at trace position `i`.**
 

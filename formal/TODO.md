@@ -130,17 +130,19 @@ diverted."
   - `outbox_slot_unique` (G2 fix).
   - `enclave_final_canonical_tx_hash` (G).
   - `tx_effects_monotone_along_ancestor` (G).
-- Skolemization from I:
-  - `cosig_release_legit_exit_splice` (I).
+- Sub-axioms from I (decomposed bundle):
+  - `cosig_op_recovery` (I — structural recovery + emissions + conservation).
+  - `enclave_note_valid_implies_legit` (I — TEE input-note discipline).
+  - `created_silo_in_tee_notes_implies_legit` (I — output-side TEE
+    discipline + silo injectivity).
 
 Note that `bridge_solvency`'s footprint stays `propext + Quot.sound` —
 the cryptographic / committee / splice axioms only enter via
 authentication.
 
-The Milestone-I axiom is the only one whose discharge has not been
-factored into either a structural expansion or a self-contained
-soundness reduction. See "Most important next steps" below for the
-recommended structural-flaw probes to run *against* this axiom.
+The three Milestone-I sub-axioms are each independent stop-and-flag
+candidates: each is unsound iff a specific structural or TEE-discipline
+assumption fails (see "Most important next steps" below).
 
 ---
 
@@ -156,7 +158,7 @@ recommended structural-flaw probes to run *against* this axiom.
 | F         | Frozen-archive nullifier-tree binding     | Skolem `required_nullifier_frozen_at_anchor`. Cross-path msg/notes overlap closed.     |
 | G         | Pairwise φ-image distinctness + 3 gap fixes | G1 (MAX_EXITS≤1), G2 (outbox-membership premise), G3 (freeze captures current archive). |
 | H         | All 5 step-pair lemmas + trace-level dispatch + `releases_pairwise_disjoint_inputs` | Headline pairwise-distinctness theorem closed.    |
-| I         | Operation-context legitimacy splice       | One Skolem axiom (`cosig_release_legit_exit_splice`) bundling four sub-obligations. `theorem authentication` sorry-free. |
+| I         | Operation-context legitimacy splice       | Decomposed: 3 focused sub-axioms (`cosig_op_recovery`, `enclave_note_valid_implies_legit`, `created_silo_in_tee_notes_implies_legit`). The previous bundling axiom is now a constructive theorem. `theorem authentication` sorry-free. |
 | §6 mono — `ancestor_chain` | Discharge `ancestor_chain_monotone` axiom | `ancestor_chain` promoted from `opaque` to `def`; companion `_monotone` is now a theorem. One §6 monotonicity axiom dropped. |
 
 Detailed write-ups for each milestone are in the file's `/-! ... -/`
@@ -191,34 +193,41 @@ comment blocks at the corresponding sections.
 
 ## Open work
 
-### Milestone I — Operation-context legitimacy splice (closed)
+### Milestone I — Operation-context legitimacy splice (closed, decomposed)
 
-Closed by a single Skolem axiom `cosig_release_legit_exit_splice`
-(in `formal/Oxide/Oxide.lean`) plus the `LegitTrace.preStateAt_invariant`
-helper plus the trace-level `cosig_release_legitimacy` theorem. The
-two `sorry` branches in `theorem authentication` are dispatched to
-`cosig_release_legitimacy`; `theorem authentication` is sorry-free.
+Closed in two stages:
 
-The axiom bundles four sub-obligations, each individually
-dischargeable from §0's trust footprint plus committee correctness:
+**Stage 1**: a single Skolem axiom `cosig_release_legit_exit_splice`
+plus the `LegitTrace.preStateAt_invariant` helper plus the trace-level
+`cosig_release_legitimacy` theorem. The two `sorry` branches in
+`theorem authentication` are dispatched to `cosig_release_legitimacy`;
+`theorem authentication` is sorry-free.
 
-1. **Archive correspondence** — `ancestor_effects_proof_ok tx anc l2`
-   ⇒ `∃ txh, l2.tx_effects txh = tx`. Mirrors committee correctness
-   (C1)–(C5) plus archive-tree completeness.
-2. **TEE-attestation discipline** — `EnclaveNoteValid s n tx` ⇒
-   `Legit s n`. The TEE only signs NOTE-domain attestations for notes
-   derived from a complete `Legit.claim` / `Legit.spend` chain.
-3. **Silo injectivity on the `Legit` image** — two `Legit s` notes
-   with the same `silo` are equal. Restricted form of
-   `poseidon2_collision_free` to TEE-attested notes.
-4. **Created-note legitimacy** — `silo c` lands in `tee_notes` ⇒
-   `Legit s c`. Output-side counterpart of (2), via
-   `NoteLegitInvariant` plus (3).
+**Stage 2**: the bundling axiom is **decomposed** into three focused
+sub-axioms (each a separate stop-and-flag candidate):
 
-Bundling these is the same Skolem pattern as Milestones B / C / F /
-G. The axiom is the one piece between the current file and a fully
-expanded structural proof; structurally discharging it is the next
-high-leverage milestone.
+1. **`cosig_op_recovery`** — Structural recovery from `EnclaveFinalValid
+   s ctx` plus the canonical-hash binding to a complete `(op, σ, txh)`
+   witness with `EnclaveExitValid`, L2 emissions, conservation, and
+   the `tee_notes` projection. Bundles the structural side of
+   Milestones B / C / E.
+2. **`enclave_note_valid_implies_legit`** — TEE-attestation
+   discipline for input notes: `EnclaveNoteValid s n tx` ⇒ `Legit s n`.
+   Captures the §0 TEE-discipline assumption at the per-input level.
+3. **`created_silo_in_tee_notes_implies_legit`** — Output-side
+   TEE-discipline + silo injectivity on the `Legit` image: a silo'd
+   hash in any `tx_effects.tee_notes` log corresponds to a `Legit`
+   note when `NoteLegitInvariant` holds.
+
+The previous bundling axiom is now the theorem
+`cosig_release_legit_exit_splice` constructively built from the three
+sub-axioms + `LegitExit.exit` + Step-extraction helpers. Trust
+footprint: `propext + Quot.sound + cosig_op_recovery +
+enclave_note_valid_implies_legit + created_silo_in_tee_notes_implies_legit`.
+
+Each sub-axiom can be discharged independently (see "Most important
+next steps" below); the structural-flaw probe surface is now visible
+at sub-axiom granularity in `#print axioms`.
 
 #### Adversarial-stance posture (load-bearing)
 
@@ -248,41 +257,44 @@ should run against the splice axiom. See section below.
 
 Ordered by likelihood of surfacing a real flaw, not by effort.
 
-### 1. Structurally discharge `cosig_release_legit_exit_splice`
+### 1. Structurally discharge the three Milestone-I sub-axioms
 
-The Milestone-I axiom is the load-bearing trust assumption that the
-authentication theorem currently rests on. Replacing it with a
-structural derivation from the §0 trust footprint forces the spec to
-expose, in detail, the assertion that **every note ever consumed by
-an honest cosig was itself created by an honest operation traceable
-back to a deposit**.
+The Milestone-I sub-axioms are the load-bearing trust assumptions
+that the authentication theorem currently rests on. Replacing each
+with a structural derivation from the §0 trust footprint forces the
+spec to expose, in detail, the assertion that **every note ever
+consumed by an honest cosig was itself created by an honest operation
+traceable back to a deposit**.
 
-The decomposition is given in the section above (sub-obligations
-1–4). A concrete plan:
+Each sub-axiom is independently dischargeable:
 
-- **(1) Archive correspondence** — promote `ancestor_effects_proof_ok`
-  from `opaque` to a structural definition over `L2Trusted`'s
-  `tx_effects` map and `archive_contains_block`. Discharge from
-  Merkle-membership soundness + committee correctness.
-- **(2) TEE-attestation discipline** — promote
-  `tee_signed_data_for_note` to a structural projection of an
-  `AssertedNote`'s preimage; use `grumpkin_schnorr_unforgeable` plus
-  the canonical-preimage unfolding to derive `Legit s n` from
-  `EnclaveNoteValid s n tx` via induction on the note's
-  attestation chain.
-- **(3) Silo injectivity on the `Legit` image** — derive from
-  `poseidon2_collision_free` plus an unfolding of `silo` as
-  `poseidon2(...)` of the note's preimage.
-- **(4) Created-note legitimacy** — output-side analogue of (2),
-  using the per-created-note Schnorr that the burn tx's TEE issues.
+- **`cosig_op_recovery`** — bundles Milestones B / C structural
+  recovery. Structural discharge: replace `chained_cosig_burn_tx_witness`
+  (B) and `op_context_from_cosig` (C) with derivations from
+  `committee_*` rules + an archive tx-list lookup; recover
+  `EnclaveExitValid` from the inner Schnorr cosig + signer registry
+  monotonicity. Effort: 3–5 days.
+- **`enclave_note_valid_implies_legit`** — TEE-attestation
+  discipline. Structural discharge: promote `tee_signed_data_for_note`
+  to a structural projection of an `AssertedNote`'s preimage; use
+  `grumpkin_schnorr_unforgeable` + canonical-preimage unfolding to
+  derive `Legit s n` via induction on the note's attestation chain
+  (mapping the per-note Schnorr to either `Legit.claim` or
+  `Legit.spend`). Effort: 3–5 days.
+- **`created_silo_in_tee_notes_implies_legit`** — output-side
+  discipline + silo injectivity on `Legit` image. Structural
+  discharge: expand `silo` from `opaque` to `poseidon2(...)` of the
+  note's preimage; derive injectivity (modulo signature) from
+  `poseidon2_collision_free`; combine with `NoteLegitInvariant`'s
+  existential. Effort: 2–3 days.
 
-Each sub-obligation is the right shape for an adversarial discharge:
-if it *can* be derived, the splice axiom drops out; if it *can't*,
-the obstruction is a structural finding and a candidate attack
-vector. Effort: 5–10 days for full structural expansion.
+Each sub-axiom is the right shape for an adversarial discharge: if
+it *can* be derived, that axiom drops out; if it *can't*, the
+obstruction is a structural finding and a candidate attack vector.
+Total effort for full structural expansion: 8–13 days.
 
-If this work cannot be completed without inventing an axiom that
-amounts to re-asserting authentication, that is itself the
+If any sub-axiom resists discharge without inventing a new axiom
+that amounts to re-asserting authentication, that is itself the
 adversarial result: the spec's TEE-discipline assumption is
 load-bearing in a way that cannot be reduced to lower-level
 cryptographic / committee assumptions, and the design's authentication
