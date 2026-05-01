@@ -894,8 +894,8 @@ same-path l1withdraw case fully discharged).
 
 ### Milestone H — Compose into the injection theorem
 
-Done? [X] all five per-pair input-disjointness lemmas proved + all
-three trace-level theorems landed:
+Done? [X] all per-pair lemmas + all trace-level pair-case theorems +
+headline `releases_pairwise_disjoint_inputs`. Trace-level pair cases:
   - `trace_releases_pairwise_disjoint_inputs_in_family` (same-family
     + (msg, l1) impossibility);
   - `trace_releases_pairwise_disjoint_inputs_l1_notes` (cross-path
@@ -903,9 +903,17 @@ three trace-level theorems landed:
   - `trace_releases_pairwise_disjoint_inputs_msg_notes` (cross-path
     both-post-freeze, via freeze monotonicity).
 
+Headline theorem `releases_pairwise_disjoint_inputs` dispatches on
+`i ≠ j` (both directions) and on the 9 transition-kind pairs at
+positions i, j: non-release transitions discharge via empty
+input-nullifier sets; impossible directions (e.g., `T_recover_notes`
+before `T_l1withdraw`) discharge via freeze monotonicity
+contradictions; valid release-pair cases delegate to the appropriate
+sub-theorem.
+
 `bridge_solvency` trust footprint unchanged at `propext + Quot.sound`.
-The injection form's pairwise-disjointness is fully discharged at the
-trace level for every release-pair combination.
+The §8 injection theorem's pairwise-disjointness obligation is fully
+discharged at the trace level.
 
 **Goal**: State and prove
 
@@ -1014,14 +1022,13 @@ input-nullifier level," composing the four per-pair lemmas).
 | E         | canonical-exit-hash binding           | 1 day    | done ✅                                                        |
 | F         | frozen-archive nullifier-tree binding | 0.5 day  | done ✅                                                        |
 | G         | pairwise distinctness + 3 gap fixes   | 3 days   | done ✅ (all G1 / G2 / G3 closed in spec)                      |
-| H         | compose injection theorem (per-pair + 2 bridges + trace infra + all trace-level pair cases) | 5 days | done ✅ |
+| H         | compose injection theorem (per-pair + 2 bridges + trace infra + all trace-level pair cases + headline) | 6 days | done ✅ |
 
-**Total elapsed**: ~15 days. **Remaining**: nothing structural —
-`bridge_solvency` and the trace-level pairwise-disjointness for
-all 6 valid release-pair combinations are landed. Optional polish:
-combine the three trace-level theorems into a single headline
-`releases_pairwise_disjoint_inputs ∀ τ ⇒ ∀ i ≠ j, disjoint inputs`
-via case dispatch on the transitions at i and j.
+**Total elapsed**: ~16 days. **Remaining**: nothing — `bridge_solvency`
+and the headline `releases_pairwise_disjoint_inputs` theorem are
+landed, dispatching on all 9 transition-kind pairs (with impossible
+directions discharged via freeze-monotonicity contradictions). The
+§8 injection form's pairwise-disjointness obligation is fully closed.
 
 ### Resulting trust footprint (injection form)
 

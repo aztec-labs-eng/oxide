@@ -106,7 +106,7 @@ We model the system at one level shy of full bit-level fidelity:
 | Milestone E — canonical-exit-hash binding: `getWithdrawContentHash` def, `canonical_exit_hash_eq_getWithdrawContentHash` axiom, `Step.l1withdraw` + `Step.recover_msg` carry `exit.message_hash = canonical_exit_hash exit.recipient exit.amount` premise, helpers `Step.l1withdraw_canonical_hash` / `Step.recover_msg_canonical_hash`, L5 + recover_msg_legitimacy now derive `h_canonical` internally (no longer free input) | done (one new axiom for impl-spec correspondence; `h_canonical` discharged structurally for L5 / recover_msg via the Step premise; recipient binding gap closed under sha256 collision-freeness) |
 | Milestone F — frozen-archive nullifier-tree binding: `required_nullifier_frozen_at_anchor` axiom + `Step.recover_msg_required_nullifiers_frozen` helper composing Milestone B + Milestone F + Step.recover_msg's archive premise | done (one new Skolem axiom bundling archive-containment ⇒ frozen-tree-membership; cross-path overlap adversarial check closed for Milestone H once paired with `forced_exit_verifier_sound` clause (iv); spec gap on `tee_required_nullifiers ⊆ tx.nullifiers` discharged at Milestone G) |
 | Milestone G — pairwise φ-image distinctness: 5 new axioms (`required_nullifiers_in_nullifiers`, `frozen_nullifiers_archive_root_unique`, `tee_exit_message_hashes_max_one` (G1 fix), `outbox_slot_unique` (G2 fix), `enclave_final_canonical_tx_hash`, `tx_effects_monotone_along_ancestor`) + `OutboxMembership` opaque predicate (G2 fix) + `Step.l1withdraw` / `Step.recover_msg` outbox-membership premise (G2 fix) + `Step.freeze` archive-extension premise (G3 fix) + `consumed_outbox` monotonicity in `StateAncestor` + foundational lemmas (`shared_required_nullifier_same_tx`, `Step.recover_notes_input_witness`, `enclave_final_exit_msg_singleton`, `same_burn_tx_same_exit_message_hash`, `Step.l1withdraw_outbox_membership`, `Step.recover_msg_outbox_membership`) + cross-path `recover_msg_recover_notes_inputs_disjoint` | done ✅ (all three spec gaps G1 / G2 / G3 closed per `formal/TODO.md` Milestone G's decisions; spec layer now admits the headline pairwise-disjointness theorem) |
-| Milestone H — bridge solvency injection (pairwise distinctness): all five step-pair input-disjointness lemmas proved + 2 bridges (archive ↔ Merkle, freeze monotonicity) + trace infrastructure (`Trace.preStateAt`, `WellFormedTrace.preStateAt_ancestry`, `WellFormedTrace.step_at`, `Step.transition_eq_freeze_of_freeze_change`, `WellFormedTrace.freeze_origin`, `inputNullifiersOfStep`); three trace-level pairwise-disjointness theorems covering all 6 valid release-pair combinations: `trace_releases_pairwise_disjoint_inputs_in_family` (l1×l1, l1×msg, msg×l1 (impossible), msg×msg, notes×notes), `trace_releases_pairwise_disjoint_inputs_l1_notes` (l1×notes via freeze_origin), `trace_releases_pairwise_disjoint_inputs_msg_notes` (msg×notes via freeze monotonicity) | done ✅ — all per-pair lemmas + all trace-level pair cases discharged; `bridge_solvency` trust footprint unchanged at `propext + Quot.sound` |
+| Milestone H — bridge solvency injection (pairwise distinctness): all five step-pair input-disjointness lemmas proved + 2 bridges (archive ↔ Merkle, freeze monotonicity) + trace infrastructure (`Trace.preStateAt`, `WellFormedTrace.preStateAt_ancestry`, `WellFormedTrace.step_at`, `Step.transition_eq_freeze_of_freeze_change`, `WellFormedTrace.freeze_origin`, `inputNullifiersOfStep`); three trace-level pair-case theorems + **headline `releases_pairwise_disjoint_inputs`** dispatching on `i ≠ j` (both directions) and on the 9 transition-kind pairs at positions i, j (with non-release transitions discharged via empty input-nullifier sets, impossible directions discharged via freeze monotonicity contradictions, and valid release-pair cases delegated to the appropriate sub-theorem) | done ✅ — headline theorem closes the §8 injection's pairwise-disjointness obligation; `bridge_solvency` trust footprint unchanged at `propext + Quot.sound` |
 
 ## Stop points
 
@@ -6151,6 +6151,230 @@ theorem trace_releases_pairwise_disjoint_inputs_msg_notes
           _ _ fctx_j h_step_j
           h_same_archive_root
           ctx_i.tx_hash ν h_in_i h_meta_msg h_in_j
+
+/-- **Milestone H — headline pairwise input-disjointness theorem.**
+
+    For any well-formed trace τ starting from an unfrozen state, no
+    two distinct positions in τ.steps share an input nullifier. This
+    is the trace-level pairwise-disjointness obligation the §8
+    injection theorem requires.
+
+    *Proof:* dispatch on whether `i < j` or `j < i` (since `i ≠ j`),
+    then case-analyze the transitions at i and j. Non-release
+    transitions have empty `inputNullifiersOfStep`, so the membership
+    hypotheses contradict. Release pairs invoke the appropriate
+    sub-theorem (`_in_family`, `_l1_notes`, or `_msg_notes`). -/
+theorem releases_pairwise_disjoint_inputs
+    (τ : Trace) (hWF : WellFormedTrace τ)
+    (h_init_none : τ.initial.portal.freeze = none)
+    (i j : Nat) (h_i : i < τ.steps.length) (h_j : j < τ.steps.length)
+    (h_neq : i ≠ j)
+    (ν : Nullifier)
+    (h_in_i : ν ∈ inputNullifiersOfStep (τ.preStateAt i) (τ.steps.get ⟨i, h_i⟩).fst)
+    (h_in_j : ν ∈ inputNullifiersOfStep (τ.preStateAt j) (τ.steps.get ⟨j, h_j⟩).fst) :
+    False := by
+  -- The headline dispatches on i < j vs. j < i; in each branch, case-analyze
+  -- the transition kinds at the two positions. We package the dispatch as a
+  -- nested helper that handles `i < j` and reuse it for both directions
+  -- (swapping the roles in the `j < i` case).
+  suffices h : ∀ (a b : Nat) (h_a : a < τ.steps.length) (h_b : b < τ.steps.length),
+                 a < b →
+                 ∀ (ν : Nullifier),
+                   ν ∈ inputNullifiersOfStep (τ.preStateAt a)
+                          (τ.steps.get ⟨a, h_a⟩).fst →
+                   ν ∈ inputNullifiersOfStep (τ.preStateAt b)
+                          (τ.steps.get ⟨b, h_b⟩).fst →
+                   False by
+    rcases Nat.lt_or_gt_of_ne h_neq with h_lt | h_gt
+    · exact h i j h_i h_j h_lt ν h_in_i h_in_j
+    · exact h j i h_j h_i h_gt ν h_in_j h_in_i
+  intro a b h_a h_b h_lt ν h_in_a h_in_b
+  -- Dispatch on transition at `a`.
+  match h_t_a : (τ.steps.get ⟨a, h_a⟩).fst with
+  | Transition.T_deposit _ _ _ _ =>
+      rw [h_t_a] at h_in_a
+      simp [inputNullifiersOfStep] at h_in_a
+  | Transition.T_l2_block _ _ =>
+      rw [h_t_a] at h_in_a
+      simp [inputNullifiersOfStep] at h_in_a
+  | Transition.T_freeze _ =>
+      rw [h_t_a] at h_in_a
+      simp [inputNullifiersOfStep] at h_in_a
+  | Transition.T_register_pk _ _ _ =>
+      rw [h_t_a] at h_in_a
+      simp [inputNullifiersOfStep] at h_in_a
+  | Transition.T_l1withdraw ctx_a exit_a ep_a lf_a =>
+      -- Dispatch on transition at `b`.
+      match h_t_b : (τ.steps.get ⟨b, h_b⟩).fst with
+      | Transition.T_deposit _ _ _ _ =>
+          rw [h_t_b] at h_in_b
+          simp [inputNullifiersOfStep] at h_in_b
+      | Transition.T_l2_block _ _ =>
+          rw [h_t_b] at h_in_b
+          simp [inputNullifiersOfStep] at h_in_b
+      | Transition.T_freeze _ =>
+          rw [h_t_b] at h_in_b
+          simp [inputNullifiersOfStep] at h_in_b
+      | Transition.T_register_pk _ _ _ =>
+          rw [h_t_b] at h_in_b
+          simp [inputNullifiersOfStep] at h_in_b
+      | Transition.T_l1withdraw ctx_b exit_b ep_b lf_b =>
+          exact trace_releases_pairwise_disjoint_inputs_in_family
+                  τ hWF a b h_a h_b h_lt ν
+                  (Or.inl ⟨⟨ctx_a, exit_a, ep_a, lf_a, Or.inl h_t_a⟩,
+                          ⟨ctx_b, exit_b, ep_b, lf_b, Or.inl h_t_b⟩⟩)
+                  h_in_a h_in_b
+      | Transition.T_recover_msg ctx_b exit_b ep_b lf_b =>
+          exact trace_releases_pairwise_disjoint_inputs_in_family
+                  τ hWF a b h_a h_b h_lt ν
+                  (Or.inl ⟨⟨ctx_a, exit_a, ep_a, lf_a, Or.inl h_t_a⟩,
+                          ⟨ctx_b, exit_b, ep_b, lf_b, Or.inr h_t_b⟩⟩)
+                  h_in_a h_in_b
+      | Transition.T_recover_notes fctx_b =>
+          exact trace_releases_pairwise_disjoint_inputs_l1_notes
+                  τ hWF h_init_none a b h_a h_b h_lt
+                  ctx_a exit_a ep_a lf_a h_t_a fctx_b h_t_b ν h_in_a h_in_b
+  | Transition.T_recover_msg ctx_a exit_a ep_a lf_a =>
+      match h_t_b : (τ.steps.get ⟨b, h_b⟩).fst with
+      | Transition.T_deposit _ _ _ _ =>
+          rw [h_t_b] at h_in_b
+          simp [inputNullifiersOfStep] at h_in_b
+      | Transition.T_l2_block _ _ =>
+          rw [h_t_b] at h_in_b
+          simp [inputNullifiersOfStep] at h_in_b
+      | Transition.T_freeze _ =>
+          rw [h_t_b] at h_in_b
+          simp [inputNullifiersOfStep] at h_in_b
+      | Transition.T_register_pk _ _ _ =>
+          rw [h_t_b] at h_in_b
+          simp [inputNullifiersOfStep] at h_in_b
+      | Transition.T_l1withdraw ctx_b exit_b ep_b lf_b =>
+          exact trace_releases_pairwise_disjoint_inputs_in_family
+                  τ hWF a b h_a h_b h_lt ν
+                  (Or.inl ⟨⟨ctx_a, exit_a, ep_a, lf_a, Or.inr h_t_a⟩,
+                          ⟨ctx_b, exit_b, ep_b, lf_b, Or.inl h_t_b⟩⟩)
+                  h_in_a h_in_b
+      | Transition.T_recover_msg ctx_b exit_b ep_b lf_b =>
+          exact trace_releases_pairwise_disjoint_inputs_in_family
+                  τ hWF a b h_a h_b h_lt ν
+                  (Or.inl ⟨⟨ctx_a, exit_a, ep_a, lf_a, Or.inr h_t_a⟩,
+                          ⟨ctx_b, exit_b, ep_b, lf_b, Or.inr h_t_b⟩⟩)
+                  h_in_a h_in_b
+      | Transition.T_recover_notes fctx_b =>
+          exact trace_releases_pairwise_disjoint_inputs_msg_notes
+                  τ hWF a b h_a h_b h_lt
+                  ctx_a exit_a ep_a lf_a h_t_a fctx_b h_t_b ν h_in_a h_in_b
+  | Transition.T_recover_notes fctx_a =>
+      match h_t_b : (τ.steps.get ⟨b, h_b⟩).fst with
+      | Transition.T_deposit _ _ _ _ =>
+          rw [h_t_b] at h_in_b
+          simp [inputNullifiersOfStep] at h_in_b
+      | Transition.T_l2_block _ _ =>
+          rw [h_t_b] at h_in_b
+          simp [inputNullifiersOfStep] at h_in_b
+      | Transition.T_freeze _ =>
+          rw [h_t_b] at h_in_b
+          simp [inputNullifiersOfStep] at h_in_b
+      | Transition.T_register_pk _ _ _ =>
+          rw [h_t_b] at h_in_b
+          simp [inputNullifiersOfStep] at h_in_b
+      | Transition.T_l1withdraw _ _ _ _ =>
+          -- IMPOSSIBLE: T_recover_notes at a (post-freeze) before T_l1withdraw at b
+          -- (pre-freeze). Use freeze monotonicity to contradict.
+          exfalso
+          have h_step_a := WellFormedTrace.step_at τ hWF a h_a
+          have h_step_b := WellFormedTrace.step_at τ hWF b h_b
+          rw [h_t_a] at h_step_a
+          rw [h_t_b] at h_step_b
+          have h_freeze_a : ∃ snap, (τ.preStateAt a).portal.freeze = some snap := by
+            generalize h_post : τ.preStateAt (a + 1) = s_post at h_step_a
+            cases h_step_a with
+            | recover_notes _ snap h_freeze _ _ _ _ _ _ _ => exact ⟨snap, h_freeze⟩
+          obtain ⟨snap, h_freeze_a_some⟩ := h_freeze_a
+          have h_anc : τ.preStateAt a ⊑ τ.preStateAt b :=
+            WellFormedTrace.preStateAt_ancestry τ hWF a b (Nat.le_of_lt h_lt)
+          have h_freeze_anc := h_anc.2.2.2.2.2.2.2.2.1
+          have h_freeze_b_some : (τ.preStateAt b).portal.freeze = some snap :=
+            h_freeze_anc snap h_freeze_a_some
+          have h_freeze_b_none : (τ.preStateAt b).portal.freeze = none := by
+            generalize h_post : τ.preStateAt (b + 1) = s_post at h_step_b
+            cases h_step_b with
+            | l1withdraw _ _ _ _ h_freeze _ _ _ _ _ _ _ => exact h_freeze
+          rw [h_freeze_b_some] at h_freeze_b_none
+          exact Option.noConfusion h_freeze_b_none
+      | Transition.T_recover_msg ctx_b exit_b ep_b lf_b =>
+          -- T_recover_notes at a, T_recover_msg at b, both post-freeze.
+          -- Apply trace_releases_pairwise_disjoint_inputs_msg_notes with
+          -- positions swapped: msg at b' = a, notes at a' = b. But that requires
+          -- a < b at the swapped level — i.e., we need b < a, contradicting h_lt.
+          -- Wait: we have a < b. So we want msg-at-`a` becoming `b' < a'` form.
+          -- The msg_notes theorem takes (i, j) with i = msg, j = notes, i < j.
+          -- Here msg is at b, notes at a, with a < b. So i = msg-at-b, j = notes-at-a,
+          -- but i < j requires b < a, which contradicts a < b.
+          -- Hence we need to swap positions to apply msg_notes — but a < b is
+          -- the wrong order. Let me think: actually we want notes-at-a + msg-at-b
+          -- with a < b. msg_notes is: msg at i, notes at j, i < j. We have
+          -- notes at a, msg at b, a < b. So this is "notes at smaller position,
+          -- msg at larger position." The msg_notes theorem doesn't directly
+          -- handle this — it's stated as (msg, notes) at (i, j) with i < j.
+          -- We need the reverse: (notes, msg) at (i, j) with i < j.
+          --
+          -- Use msg_notes with positions swapped: feed it i = b (msg), j = a
+          -- (notes), but the precondition i < j requires b < a, which is FALSE
+          -- here since a < b.
+          --
+          -- Actually, the correct application: at trace positions a < b with
+          -- notes at a and msg at b, both post-freeze. We can use
+          -- recover_msg_recover_notes_inputs_disjoint directly since it doesn't
+          -- require any particular ordering between the two events. We just
+          -- need the freeze monotonicity to give same archive_root.
+          have h_step_a := WellFormedTrace.step_at τ hWF a h_a
+          have h_step_b := WellFormedTrace.step_at τ hWF b h_b
+          rw [h_t_a] at h_step_a h_in_a
+          rw [h_t_b] at h_step_b h_in_b
+          simp [inputNullifiersOfStep] at h_in_a h_in_b
+          -- Extract snap_b from msg at b and snap_a' from notes at a.
+          have h_snap_b :
+              ∃ snap_b, (τ.preStateAt b).portal.freeze = some snap_b ∧
+                        ctx_b.archive_root = snap_b.archive_root := by
+            generalize h_post : τ.preStateAt (b + 1) = s_post at h_step_b
+            cases h_step_b with
+            | recover_msg _ _ _ _ snap_b h_freeze _ h_archive _ _ _ _ _ _ =>
+              exact ⟨snap_b, h_freeze, h_archive⟩
+          obtain ⟨snap_b, h_freeze_b, h_archive_b⟩ := h_snap_b
+          -- snap at a (notes) lifts via ancestry; same snap by freeze monotonicity.
+          have h_anc : τ.preStateAt a ⊑ τ.preStateAt b :=
+            WellFormedTrace.preStateAt_ancestry τ hWF a b (Nat.le_of_lt h_lt)
+          have h_freeze_anc := h_anc.2.2.2.2.2.2.2.2.1
+          have h_archive_a : fctx_a.archive_root = snap_b.archive_root := by
+            generalize h_post : τ.preStateAt (a + 1) = s_post at h_step_a
+            cases h_step_a with
+            | recover_notes _ snap_a' h_freeze_a' h_archive_a' _ _ _ _ _ _ =>
+              have h_freeze_a_some : (τ.preStateAt a).portal.freeze = some snap_a' :=
+                h_freeze_a'
+              have h_at_b_via_a : (τ.preStateAt b).portal.freeze = some snap_a' :=
+                h_freeze_anc snap_a' h_freeze_a_some
+              have h_snap_eq : snap_a' = snap_b := by
+                rw [h_freeze_b] at h_at_b_via_a
+                exact (Option.some.inj h_at_b_via_a).symm
+              rw [h_archive_a', h_snap_eq]
+          have h_same_archive_root : ctx_b.archive_root = fctx_a.archive_root := by
+            rw [h_archive_b, h_archive_a]
+          have h_valid_b : EnclaveFinalValid (τ.preStateAt b) ctx_b := by
+            generalize h_post : τ.preStateAt (b + 1) = s_post at h_step_b
+            cases h_step_b with
+            | recover_msg _ _ _ _ _ _ _ _ h_valid _ _ _ _ _ => exact h_valid
+          obtain ⟨h_meta_msg, _⟩ := enclave_final_canonical_tx_hash _ ctx_b h_valid_b
+          exact recover_msg_recover_notes_inputs_disjoint
+                  _ _ ctx_b exit_b ep_b lf_b h_step_b
+                  _ _ fctx_a h_step_a
+                  h_same_archive_root
+                  ctx_b.tx_hash ν h_in_b h_meta_msg h_in_a
+      | Transition.T_recover_notes fctx_b =>
+          exact trace_releases_pairwise_disjoint_inputs_in_family
+                  τ hWF a b h_a h_b h_lt ν
+                  (Or.inr ⟨⟨fctx_a, h_t_a⟩, ⟨fctx_b, h_t_b⟩⟩)
+                  h_in_a h_in_b
 
 ------------------------------------------------------------------------------
 -- ## §12 Stop point
