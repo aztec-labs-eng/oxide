@@ -56,7 +56,7 @@ import {
 const BALANCES_STORAGE_SLOT = 3;
 const FIELD_BYTES = 32;
 const FORCED_EXIT_NULLIFIER_COUNT = MAX_EFFECTS;
-const FORCED_EXIT_PUBLIC_INPUT_COUNT = FORCED_EXIT_NULLIFIER_COUNT + 3;
+const FORCED_EXIT_PUBLIC_INPUT_COUNT = FORCED_EXIT_NULLIFIER_COUNT + 6;
 const UINT256_MAX = (1n << 256n) - 1n;
 
 export interface NoteData {
@@ -231,6 +231,15 @@ export class TeeSigner {
   static async random(bridgeContext: BridgeContext): Promise<TeeSigner> {
     const { privateKey, publicKey } = await generateGrumpkinKeypair();
     return new TeeSigner(privateKey, publicKey, Secp256k1Signer.random(), bridgeContext);
+  }
+
+  /**
+   * Returns a new `TeeSigner` with the same key material but a different `BridgeContext`.
+   * Used when a TEE is shared across multiple bridges so the same `(ethAddress, grumpkin pubkey)` can
+   * be registered on each bridge's portal.
+   */
+  withBridgeContext(bridgeContext: BridgeContext): TeeSigner {
+    return new TeeSigner(this.privateKey, this.publicKey, this.ecdsaSigner, bridgeContext);
   }
 
   private async validateOwnerPreimage(owner: AztecAddress, ownerAddressPreimage: CompleteAddress): Promise<void> {
@@ -806,6 +815,9 @@ export class TeeSigner {
 
     const nullifiers = requiredNullifiers.map(nullifier => nullifier.toBuffer());
     const publicInputs = [
+      uint256ToBuffer(this.bridgeContext.l1ChainId, 'chain id'),
+      uint256ToBuffer(this.bridgeContext.rollupVersion, 'rollup version'),
+      this.tokenAddress.toField().toBuffer(),
       input.archiveRoot.toBuffer(),
       uint256ToBuffer(input.amount, 'forced exit amount'),
       recipientToPublicInput(input.recipient),

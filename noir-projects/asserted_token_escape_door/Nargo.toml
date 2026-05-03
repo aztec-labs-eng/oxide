@@ -1,0 +1,8 @@
+[package]
+name = "asserted_token_escape_door"
+type = "bin"
+authors = [""]
+compiler_version = ">=0.25.0"
+
+[dependencies]
+aztec = { path = "../../aztec_packages/noir-projects/aztec-nr/aztec" }

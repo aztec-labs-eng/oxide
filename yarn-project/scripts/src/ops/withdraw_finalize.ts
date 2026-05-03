@@ -7,15 +7,15 @@ import { retryUntil } from '@aztec/foundation/retry';
 import { BlockHash } from '@aztec/stdlib/block';
 import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
+
 import { resolveArchiveForCheckpoint } from '@oxide/oxide-client/archive_resolution.js';
+import type { GrumpkinPoseidonSignature } from '@oxide/tee/grumpkin_schnorr.js';
 import { getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
 import { produceAncestorEffectsHints } from '@oxide/tee/produce_ancestor_effects_hints.js';
-import type { GrumpkinPoseidonSignature } from '@oxide/tee/grumpkin_schnorr.js';
 
 import { type Hex, getAddress } from 'viem';
 
 import TEEPortalArtifact from '../../../../l1-contracts/out/TEEPortal.sol/TEEPortal.json' with { type: 'json' };
-
 import * as env from '../lib/env.js';
 import { setupContext } from '../lib/setup.js';
 
@@ -99,9 +99,7 @@ async function main() {
     operationAnchorBlockHash,
   );
   if (!anchorBlockHashMembershipWitness) {
-    throw new Error(
-      `Operation anchor block ${operationAnchorBlockHash} is not in archive ${archive.root}.`,
-    );
+    throw new Error(`Operation anchor block ${operationAnchorBlockHash} is not in archive ${archive.root}.`);
   }
 
   const { effects, hints } = await produceAncestorEffectsHints(ctx.node, burnTxHashObj, archiveAnchorBlockHash);

@@ -39,7 +39,7 @@ abstract contract TEEPortalBase is Test {
   uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
   uint256 internal constant TX_LIMIT = 2500 ether;
   uint256 internal constant FORCED_EXIT_NULLIFIER_COUNT = 10;
-  uint256 internal constant FORCED_EXIT_PUBLIC_INPUT_COUNT = FORCED_EXIT_NULLIFIER_COUNT + 3;
+  uint256 internal constant FORCED_EXIT_PUBLIC_INPUT_COUNT = FORCED_EXIT_NULLIFIER_COUNT + 6;
 
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
@@ -229,12 +229,15 @@ abstract contract TEEPortalBase is Test {
     returns (bytes32[] memory)
   {
     bytes32[] memory publicInputs = new bytes32[](FORCED_EXIT_PUBLIC_INPUT_COUNT);
-    publicInputs[0] = portal.$freezeArchive();
-    publicInputs[1] = bytes32(_amount);
-    publicInputs[2] = bytes32(uint256(uint160(_recipient)));
+    publicInputs[0] = bytes32(block.chainid);
+    publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
+    publicInputs[2] = portal.$l2Bridge();
+    publicInputs[3] = portal.$freezeArchive();
+    publicInputs[4] = bytes32(_amount);
+    publicInputs[5] = bytes32(uint256(uint160(_recipient)));
 
     for (uint256 i = 0; i < _nullifiers.length; i++) {
-      publicInputs[i + 3] = _nullifiers[i];
+      publicInputs[i + 6] = _nullifiers[i];
     }
 
     return publicInputs;

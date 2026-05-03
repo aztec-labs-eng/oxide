@@ -1,6 +1,6 @@
+import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { RollupContract } from '@aztec/ethereum/contracts/rollup';
-import { Fr } from '@aztec/aztec.js/fields';
 import { BlockNumber, type CheckpointNumber } from '@aztec/foundation/branded-types';
 import { retryUntil } from '@aztec/foundation/retry';
 import type { L2Block } from '@aztec/stdlib/block';

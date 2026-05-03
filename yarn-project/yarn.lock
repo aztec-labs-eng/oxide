@@ -42,6 +42,12 @@ __metadata:
   languageName: node
   linkType: soft
 
+"@aztec/aztec.js@link:../../aztec_packages/yarn-project/aztec.js::locator=%40oxide%2Fescape-door-proof%40workspace%3Aescape-door-proof":
+  version: 0.0.0-use.local
+  resolution: "@aztec/aztec.js@link:../../aztec_packages/yarn-project/aztec.js::locator=%40oxide%2Fescape-door-proof%40workspace%3Aescape-door-proof"
+  languageName: node
+  linkType: soft
+
 "@aztec/aztec.js@link:../../aztec_packages/yarn-project/aztec.js::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client":
   version: 0.0.0-use.local
   resolution: "@aztec/aztec.js@link:../../aztec_packages/yarn-project/aztec.js::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client"
@@ -66,6 +72,18 @@ __metadata:
   languageName: node
   linkType: soft
 
+"@aztec/bb.js@link:../../aztec_packages/barretenberg/ts::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
+  version: 0.0.0-use.local
+  resolution: "@aztec/bb.js@link:../../aztec_packages/barretenberg/ts::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
+  languageName: node
+  linkType: soft
+
+"@aztec/bb.js@link:../../aztec_packages/barretenberg/ts::locator=%40oxide%2Fescape-door-proof%40workspace%3Aescape-door-proof":
+  version: 0.0.0-use.local
+  resolution: "@aztec/bb.js@link:../../aztec_packages/barretenberg/ts::locator=%40oxide%2Fescape-door-proof%40workspace%3Aescape-door-proof"
+  languageName: node
+  linkType: soft
+
 "@aztec/blob-lib@link:../../aztec_packages/yarn-project/blob-lib::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
   version: 0.0.0-use.local
   resolution: "@aztec/blob-lib@link:../../aztec_packages/yarn-project/blob-lib::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
@@ -81,6 +99,12 @@ __metadata:
 "@aztec/constants@link:../../aztec_packages/yarn-project/constants::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
   version: 0.0.0-use.local
   resolution: "@aztec/constants@link:../../aztec_packages/yarn-project/constants::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
+  languageName: node
+  linkType: soft
+
+"@aztec/constants@link:../../aztec_packages/yarn-project/constants::locator=%40oxide%2Fescape-door-proof%40workspace%3Aescape-door-proof":
+  version: 0.0.0-use.local
+  resolution: "@aztec/constants@link:../../aztec_packages/yarn-project/constants::locator=%40oxide%2Fescape-door-proof%40workspace%3Aescape-door-proof"
   languageName: node
   linkType: soft
 
@@ -126,6 +150,12 @@ __metadata:
   languageName: node
   linkType: soft
 
+"@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Fescape-door-proof%40workspace%3Aescape-door-proof":
+  version: 0.0.0-use.local
+  resolution: "@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Fescape-door-proof%40workspace%3Aescape-door-proof"
+  languageName: node
+  linkType: soft
+
 "@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client":
   version: 0.0.0-use.local
   resolution: "@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client"
@@ -162,6 +192,18 @@ __metadata:
   languageName: node
   linkType: soft
 
+"@aztec/noir-noir_js@link:../../aztec_packages/noir/packages/noir_js::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
+  version: 0.0.0-use.local
+  resolution: "@aztec/noir-noir_js@link:../../aztec_packages/noir/packages/noir_js::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
+  languageName: node
+  linkType: soft
+
+"@aztec/noir-noir_js@link:../../aztec_packages/noir/packages/noir_js::locator=%40oxide%2Fescape-door-proof%40workspace%3Aescape-door-proof":
+  version: 0.0.0-use.local
+  resolution: "@aztec/noir-noir_js@link:../../aztec_packages/noir/packages/noir_js::locator=%40oxide%2Fescape-door-proof%40workspace%3Aescape-door-proof"
+  languageName: node
+  linkType: soft
+
 "@aztec/protocol-contracts@link:../../aztec_packages/yarn-project/protocol-contracts::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
   version: 0.0.0-use.local
   resolution: "@aztec/protocol-contracts@link:../../aztec_packages/yarn-project/protocol-contracts::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
@@ -177,6 +219,12 @@ __metadata:
 "@aztec/stdlib@link:../../aztec_packages/yarn-project/stdlib::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
   version: 0.0.0-use.local
   resolution: "@aztec/stdlib@link:../../aztec_packages/yarn-project/stdlib::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
+  languageName: node
+  linkType: soft
+
+"@aztec/stdlib@link:../../aztec_packages/yarn-project/stdlib::locator=%40oxide%2Fescape-door-proof%40workspace%3Aescape-door-proof":
+  version: 0.0.0-use.local
+  resolution: "@aztec/stdlib@link:../../aztec_packages/yarn-project/stdlib::locator=%40oxide%2Fescape-door-proof%40workspace%3Aescape-door-proof"
   languageName: node
   linkType: soft
 
@@ -1040,6 +1088,7 @@ __metadata:
     "@aztec/aztec": "link:../../aztec_packages/yarn-project/aztec"
     "@aztec/aztec-node": "link:../../aztec_packages/yarn-project/aztec-node"
     "@aztec/aztec.js": "link:../../aztec_packages/yarn-project/aztec.js"
+    "@aztec/bb.js": "link:../../aztec_packages/barretenberg/ts"
     "@aztec/blob-lib": "link:../../aztec_packages/yarn-project/blob-lib"
     "@aztec/constants": "link:../../aztec_packages/yarn-project/constants"
     "@aztec/end-to-end": "link:../../aztec_packages/yarn-project/end-to-end"
@@ -1047,12 +1096,14 @@ __metadata:
     "@aztec/ethereum": "link:../../aztec_packages/yarn-project/ethereum"
     "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation"
     "@aztec/l1-artifacts": "link:../../aztec_packages/yarn-project/l1-artifacts"
+    "@aztec/noir-noir_js": "link:../../aztec_packages/noir/packages/noir_js"
     "@aztec/protocol-contracts": "link:../../aztec_packages/yarn-project/protocol-contracts"
     "@aztec/pxe": "link:../../aztec_packages/yarn-project/pxe"
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib"
     "@aztec/wallet-sdk": "link:../../aztec_packages/yarn-project/wallet-sdk"
     "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets"
     "@jest/globals": "npm:^30.0.0"
+    "@oxide/escape-door-proof": "link:../escape-door-proof"
     "@oxide/oxide-client": "link:../oxide-client"
     "@oxide/tee": "link:../tee"
     "@swc/core": "npm:^1.10.12"
@@ -1062,7 +1113,29 @@ __metadata:
     jest: "npm:^30.0.0"
     jest-extended: "npm:^6.0.0"
     typescript: "npm:^5.3.3"
-    viem: "npm:@aztec/viem@2.38.2"
+    viem: "link:../../aztec_packages/yarn-project/node_modules/viem"
+  languageName: unknown
+  linkType: soft
+
+"@oxide/escape-door-proof@link:../escape-door-proof::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
+  version: 0.0.0-use.local
+  resolution: "@oxide/escape-door-proof@link:../escape-door-proof::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
+  languageName: node
+  linkType: soft
+
+"@oxide/escape-door-proof@workspace:escape-door-proof":
+  version: 0.0.0-use.local
+  resolution: "@oxide/escape-door-proof@workspace:escape-door-proof"
+  dependencies:
+    "@aztec/aztec.js": "link:../../aztec_packages/yarn-project/aztec.js"
+    "@aztec/bb.js": "link:../../aztec_packages/barretenberg/ts"
+    "@aztec/constants": "link:../../aztec_packages/yarn-project/constants"
+    "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation"
+    "@aztec/noir-noir_js": "link:../../aztec_packages/noir/packages/noir_js"
+    "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib"
+    "@oxide/tee": "link:../tee"
+    "@types/node": "npm:^22.15.17"
+    typescript: "npm:^5.3.3"
   languageName: unknown
   linkType: soft
 
@@ -1117,6 +1190,12 @@ __metadata:
 "@oxide/tee@link:../tee::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
   version: 0.0.0-use.local
   resolution: "@oxide/tee@link:../tee::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
+  languageName: node
+  linkType: soft
+
+"@oxide/tee@link:../tee::locator=%40oxide%2Fescape-door-proof%40workspace%3Aescape-door-proof":
+  version: 0.0.0-use.local
+  resolution: "@oxide/tee@link:../tee::locator=%40oxide%2Fescape-door-proof%40workspace%3Aescape-door-proof"
   languageName: node
   linkType: soft
 
@@ -3275,6 +3354,8 @@ __metadata:
 "oxide-poc-yarn-project@workspace:.":
   version: 0.0.0-use.local
   resolution: "oxide-poc-yarn-project@workspace:."
+  dependencies:
+    prettier: "npm:^3.5.3"
   languageName: unknown
   linkType: soft
 
@@ -3396,6 +3477,15 @@ __metadata:
   dependencies:
     find-up: "npm:^4.0.0"
   checksum: 10c0/c56bda7769e04907a88423feb320babaed0711af8c436ce3e56763ab1021ba107c7b0cafb11cde7529f669cfc22bffcaebffb573645cbd63842ea9fb17cd7728
+  languageName: node
+  linkType: hard
+
+"prettier@npm:^3.5.3":
+  version: 3.8.3
+  resolution: "prettier@npm:3.8.3"
+  bin:
+    prettier: bin/prettier.cjs
+  checksum: 10c0/754816fd7593eb80f6376d7476d463e832c38a12f32775a82683adb6e35b772b1f484d65f19401507b983a8c8a7cd5a4a9f12006bd56491e8f35503473f77473
   languageName: node
   linkType: hard
 
@@ -3845,6 +3935,12 @@ __metadata:
   checksum: 10c0/968bcf1c7c88c04df1ffb463c179558a2ec17aa49e49376120504958239d9e9dad5281aa05f2a78542b8557f2be0b0b4c325710262f3b838b40d703d5ed30c23
   languageName: node
   linkType: hard
+
+"viem@link:../../aztec_packages/yarn-project/node_modules/viem::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
+  version: 0.0.0-use.local
+  resolution: "viem@link:../../aztec_packages/yarn-project/node_modules/viem::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
+  languageName: node
+  linkType: soft
 
 "viem@npm:@aztec/viem@2.38.2":
   version: 2.38.2
