@@ -2,16 +2,21 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import type { Tuple } from '@aztec/foundation/serialize';
-import type { MAX_EFFECTS, MAX_EXITS, TEEMetadata } from '@oxide/tee/types.js';
 import { Capsule } from '@aztec/stdlib/tx';
+
+import type { MAX_EFFECTS, MAX_EXITS, TEEMetadata } from '@oxide/tee/types.js';
 
 export const SEED_CAPSULE_SLOT = sha256ToField([Buffer.from('ASSERTED_TOKEN::RANDOMNESS_SEED')]);
 export const NOTE_SIGNATURE_CAPSULE_SLOT = sha256ToField([Buffer.from('ASSERTED_TOKEN::NOTE_SIGNATURE')]);
 export const STRICT_MODE_CAPSULE_SLOT = sha256ToField([Buffer.from('ASSERTED_TOKEN::STRICT_MODE_CAPSULE_SLOT')]);
 export const TEE_NOTES_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeNotesCapsuleKey')]);
-export const TEE_REQUIRED_NULLIFIERS_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeRequiredNullifiersCapsuleKey')]);
+export const TEE_REQUIRED_NULLIFIERS_DA_CAPSULE_KEY = sha256ToField([
+  Buffer.from('oxideTeeRequiredNullifiersCapsuleKey'),
+]);
 export const TEE_METADATA_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeMetadataCapsuleKey')]);
-export const TEE_EXIT_MESSAGE_HASHES_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeExitMessageHashesCapsuleKey')]);
+export const TEE_EXIT_MESSAGE_HASHES_DA_CAPSULE_KEY = sha256ToField([
+  Buffer.from('oxideTeeExitMessageHashesCapsuleKey'),
+]);
 
 export function buildSeedCapsule(contractAddress: AztecAddress): Capsule {
   return new Capsule(contractAddress, SEED_CAPSULE_SLOT, [Fr.random()]);

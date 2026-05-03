@@ -12,6 +12,7 @@
     "@aztec/aztec": "link:../../aztec_packages/yarn-project/aztec",
     "@aztec/aztec-node": "link:../../aztec_packages/yarn-project/aztec-node",
     "@aztec/aztec.js": "link:../../aztec_packages/yarn-project/aztec.js",
+    "@aztec/bb.js": "link:../../aztec_packages/barretenberg/ts",
     "@aztec/blob-lib": "link:../../aztec_packages/yarn-project/blob-lib",
     "@aztec/constants": "link:../../aztec_packages/yarn-project/constants",
     "@aztec/end-to-end": "link:../../aztec_packages/yarn-project/end-to-end",
@@ -19,11 +20,13 @@
     "@aztec/ethereum": "link:../../aztec_packages/yarn-project/ethereum",
     "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation",
     "@aztec/l1-artifacts": "link:../../aztec_packages/yarn-project/l1-artifacts",
+    "@aztec/noir-noir_js": "link:../../aztec_packages/noir/packages/noir_js",
     "@aztec/protocol-contracts": "link:../../aztec_packages/yarn-project/protocol-contracts",
     "@aztec/pxe": "link:../../aztec_packages/yarn-project/pxe",
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
     "@aztec/wallet-sdk": "link:../../aztec_packages/yarn-project/wallet-sdk",
     "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets",
+    "@oxide/escape-door-proof": "link:../escape-door-proof",
     "@oxide/oxide-client": "link:../oxide-client",
     "@oxide/tee": "link:../tee"
   },
@@ -36,6 +39,6 @@
     "jest": "^30.0.0",
     "jest-extended": "^6.0.0",
     "typescript": "^5.3.3",
-    "viem": "npm:@aztec/viem@2.38.2"
+    "viem": "link:../../aztec_packages/yarn-project/node_modules/viem"
   }
 }

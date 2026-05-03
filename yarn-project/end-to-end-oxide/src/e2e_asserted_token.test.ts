@@ -3,14 +3,12 @@ import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { BatchCall, toSimulateOptions } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
+import { getLogger, setup } from '@aztec/end-to-end/fixtures/utils.js';
+import type { TestWallet } from '@aztec/end-to-end/test-wallet/test_wallet.js';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
-import { AssertedTokenContractContract } from '../artifacts/AssertedTokenContract.js';
 import type { BlockHash } from '@aztec/stdlib/block';
 import { Capsule, type TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
-import { jest } from '@jest/globals';
-
-import { getLogger, setup } from '@aztec/end-to-end/fixtures/utils.js';
 import {
   NOTE_SIGNATURE_CAPSULE_SLOT,
   buildSeedCapsule,
@@ -26,7 +24,10 @@ import { checkAncestorEffectsHints, produceAncestorEffectsHints } from '@oxide/t
 import { type BridgeContext, TeeSigner } from '@oxide/tee/signer.js';
 import { type SpendMetadata, buildTokenOperation, collectTokenEffects } from '@oxide/tee/token_operations_collector.js';
 import { TEEMetadata } from '@oxide/tee/types.js';
-import type { TestWallet } from '@aztec/end-to-end/test-wallet/test_wallet.js';
+
+import { jest } from '@jest/globals';
+
+import { AssertedTokenContractContract } from '../artifacts/AssertedTokenContract.js';
 
 const TIMEOUT = 300_000;
 
@@ -140,12 +141,8 @@ describe('e2e_asserted_token', () => {
 
   async function transfer(signer: TeeSigner, from: AztecAddress, to: AztecAddress, amount: bigint): Promise<TxReceipt> {
     logger.info(`Transferring ${amount} from ${from} to ${to}`);
-    const { receipt } = await ops.transfer(
-      { wallet, node: aztecNode, signer, contract },
-      from,
-      to,
-      amount,
-      nullified => buildSpendMetadataFor(nullified.owner, nullified.creationTxHash),
+    const { receipt } = await ops.transfer({ wallet, node: aztecNode, signer, contract }, from, to, amount, nullified =>
+      buildSpendMetadataFor(nullified.owner, nullified.creationTxHash),
     );
     return receipt;
   }

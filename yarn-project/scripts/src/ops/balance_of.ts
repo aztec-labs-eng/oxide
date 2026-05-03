@@ -1,8 +1,7 @@
-import { loadContractArtifact, type NoirCompiledContract } from '@aztec/aztec.js/abi';
+import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
 import { Contract } from '@aztec/aztec.js/contracts';
 
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
-
 import * as env from '../lib/env.js';
 import { setupContext } from '../lib/setup.js';
 

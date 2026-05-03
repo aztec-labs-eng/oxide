@@ -45,7 +45,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   uint256 public constant FORCED_EXIT_NULLIFIER_COUNT = 10;
 
   /// @notice Number of public inputs passed to the forced-exit Noir verifier.
-  uint256 public constant FORCED_EXIT_PUBLIC_INPUT_COUNT = FORCED_EXIT_NULLIFIER_COUNT + 3;
+  /// @dev Layout: [chain_id, rollup_version, l2_contract_address, archive_root, amount, recipient,
+  ///       n_0..n_{NULLIFIER_COUNT-1}].
+  uint256 public constant FORCED_EXIT_PUBLIC_INPUT_COUNT = FORCED_EXIT_NULLIFIER_COUNT + 6;
 
   /// @notice Authorisation predicate gating deposits.
   IPredicate public immutable PREDICATE;
@@ -326,7 +328,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /**
    * @notice Exit directly from notes proven against the frozen archive.
    * @dev Public inputs are encoded for the Noir verifier as
-   *      `[archive, amount, recipient, nullifier_0, ..., nullifier_n]`.
+   *      `[chain_id, rollup_version, l2_bridge, archive, amount, recipient, nullifier_0, ..., nullifier_n]`.
    */
   function withdrawFrozenNotes(
     address _recipient,
@@ -341,14 +343,17 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(_nullifiers.length <= FORCED_EXIT_NULLIFIER_COUNT, TooManyForcedExitNullifiers(_nullifiers.length));
 
     bytes32[] memory publicInputs = new bytes32[](FORCED_EXIT_PUBLIC_INPUT_COUNT);
-    publicInputs[0] = $freezeArchive;
-    publicInputs[1] = bytes32(_amount);
-    publicInputs[2] = bytes32(uint256(uint160(_recipient)));
+    publicInputs[0] = bytes32(block.chainid);
+    publicInputs[1] = bytes32(ROLLUP_VERSION);
+    publicInputs[2] = $l2Bridge;
+    publicInputs[3] = $freezeArchive;
+    publicInputs[4] = bytes32(_amount);
+    publicInputs[5] = bytes32(uint256(uint160(_recipient)));
 
     for (uint256 i = 0; i < _nullifiers.length; i++) {
       bytes32 nullifier = _nullifiers[i];
       require(nullifier != bytes32(0), ZeroForcedExitNullifier());
-      publicInputs[i + 3] = nullifier;
+      publicInputs[i + 6] = nullifier;
       require(!$isForcedExitNullifierSpent[nullifier], ForcedExitNullifierAlreadySpent(nullifier));
       $isForcedExitNullifierSpent[nullifier] = true;
     }

@@ -1,17 +1,15 @@
-import 'dotenv/config';
-
-import { loadContractArtifact, type NoirCompiledContract } from '@aztec/aztec.js/abi';
+import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { ContractDeployer } from '@aztec/aztec.js/deployment';
 import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import { MockVerifierAbi, MockVerifierBytecode, TestERC20Abi, TestERC20Bytecode } from '@aztec/l1-artifacts';
 
+import 'dotenv/config';
 import { type Hex } from 'viem';
 
 import MockPredicateArtifact from '../../../../l1-contracts/out/MockPredicate.sol/MockPredicate.json' with { type: 'json' };
 import TEEPortalArtifact from '../../../../l1-contracts/out/TEEPortal.sol/TEEPortal.json' with { type: 'json' };
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
-
 import { getOrCreateAccount, setupContext } from '../lib/setup.js';
 
 const RATE = 0n;
@@ -21,7 +19,9 @@ const TX_LIMIT = 10n ** 27n;
 async function main() {
   const ctx = await setupContext({ l1: true });
   const { inboxAddress, outboxAddress, registryAddress, rollupAddress } = ctx.info.l1ContractAddresses;
-  console.log(`Registry-derived L1 addresses: registry=${registryAddress} inbox=${inboxAddress} outbox=${outboxAddress} rollup=${rollupAddress}`);
+  console.log(
+    `Registry-derived L1 addresses: registry=${registryAddress} inbox=${inboxAddress} outbox=${outboxAddress} rollup=${rollupAddress}`,
+  );
 
   const l1Client = ctx.l1Client;
   const balance = await l1Client.getBalance({ address: l1Client.account.address });

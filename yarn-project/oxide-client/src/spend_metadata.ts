@@ -3,6 +3,7 @@ import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { deriveKeys } from '@aztec/aztec.js/keys';
 import { CompleteAddress, getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
 import type { TxHash } from '@aztec/stdlib/tx';
+
 import type { SpendMetadata } from '@oxide/tee/token_operations_collector.js';
 
 /**

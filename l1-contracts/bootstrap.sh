@@ -1,9 +1,67 @@
 #!/usr/bin/env bash
+# Builds the L1 contracts and (re)generates the escape-door Solidity verifier.
+#
+# Usage:
+#   ./bootstrap.sh            # generate + build (default)
+#   ./bootstrap.sh build      # forge build only
+#   ./bootstrap.sh generate   # regenerate src/oxide/generated/EscapeDoorVerifier.sol only
 set -euo pipefail
+
 cd "$(dirname "$0")"
 
-SUBMODULE="$(cd ../aztec_packages && pwd)"
+ROOT="$(cd .. && pwd)"
+SUBMODULE="$ROOT/aztec_packages"
+
 test -x "$SUBMODULE/l1-contracts/solc-0.8.30" \
   || { echo "Run aztec_packages/bootstrap.sh first" >&2; exit 1; }
 
-forge build
+build() {
+  echo "==> forge build"
+  forge build
+}
+
+# Generates the Solidity verifier for the asserted_token_escape_door circuit
+# from the vk produced by `noir-projects/bootstrap.sh escape_door`.
+#
+# Output:
+#   src/oxide/generated/EscapeDoorVerifier.sol
+#
+# The generated file is fully self-contained (its own libraries + abstract
+# BaseHonkVerifier + concrete `HonkVerifier` contract). The `HonkVerifier`
+# contract exposes `verify(bytes proof, bytes32[] publicInputs) -> bool` and
+# is the contract `TEEPortal` should be wired up against.
+generate() {
+  echo "==> Generating EscapeDoorVerifier.sol"
+  local BB="${BB:-$SUBMODULE/barretenberg/cpp/build/bin/bb}"
+  local VK="${VK:-$ROOT/noir-projects/asserted_token_escape_door/target/keys/vk}"
+  local OUT=src/oxide/generated/EscapeDoorVerifier.sol
+
+  test -x "$BB" || { echo "bb not found at $BB; bootstrap aztec_packages first" >&2; exit 1; }
+
+  if [ ! -f "$VK" ]; then
+    echo "Error: vk not found at $VK." >&2
+    echo "Run noir-projects/bootstrap.sh escape_door first." >&2
+    exit 1
+  fi
+
+  mkdir -p "$(dirname "$OUT")"
+
+  # Standard recipe for an EVM-targeted Honk verifier:
+  #   --scheme ultra_honk    Matches the scheme used to write the vk.
+  #   --disable_zk           No need to hide the proof from the verifier on-chain;
+  #                          dropping zk shrinks the proof and the gas cost.
+  "$BB" write_solidity_verifier --scheme ultra_honk --disable_zk -k "$VK" -o "$OUT"
+
+  echo "Wrote $OUT"
+}
+
+case "${1:-all}" in
+  all)      generate; build ;;
+  build)    build ;;
+  generate) generate ;;
+  *)
+    echo "Unknown target: $1" >&2
+    echo "Usage: $0 [all|build|generate]" >&2
+    exit 1
+    ;;
+esac

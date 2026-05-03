@@ -1,12 +1,10 @@
-import 'dotenv/config';
-
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 
+import 'dotenv/config';
 import type { Hex } from 'viem';
 
 export const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
-export const DEFAULT_TESTNET_SPONSORED_FPC =
-  '0x254082b62f9108d044b8998f212bb145619d91bfcd049461d74babb840181257';
+export const DEFAULT_TESTNET_SPONSORED_FPC = '0x254082b62f9108d044b8998f212bb145619d91bfcd049461d74babb840181257';
 
 export function requireEnv(name: string): string {
   const value = process.env[name];

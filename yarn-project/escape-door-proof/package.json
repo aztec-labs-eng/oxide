@@ -1,0 +1,25 @@
+{
+  "name": "@oxide/escape-door-proof",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "exports": {
+    "./*": "./dest/*"
+  },
+  "dependencies": {
+    "@aztec/aztec.js": "link:../../aztec_packages/yarn-project/aztec.js",
+    "@aztec/bb.js": "link:../../aztec_packages/barretenberg/ts",
+    "@aztec/constants": "link:../../aztec_packages/yarn-project/constants",
+    "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation",
+    "@aztec/noir-noir_js": "link:../../aztec_packages/noir/packages/noir_js",
+    "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
+    "@oxide/tee": "link:../tee"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.17",
+    "typescript": "^5.3.3"
+  }
+}

@@ -1,0 +1,76 @@
+import type { AztecAddress } from '@aztec/aztec.js/addresses';
+import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
+import { ARCHIVE_HEIGHT, NOTE_HASH_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT } from '@aztec/constants';
+import type { EthAddress } from '@aztec/foundation/eth-address';
+import type { Logger } from '@aztec/foundation/log';
+import type { Tuple } from '@aztec/foundation/serialize';
+import { MembershipWitness } from '@aztec/foundation/trees';
+import { CompleteAddress } from '@aztec/stdlib/contract';
+import { NullifierLeafPreimage } from '@aztec/stdlib/trees';
+import type { BlockHeader } from '@aztec/stdlib/tx';
+
+// Must stay in lockstep with `FORCED_EXIT_NULLIFIER_COUNT` in
+// `noir-projects/asserted_token_escape_door/src/main.nr` and on the L1 portal.
+export const FORCED_EXIT_NULLIFIER_COUNT = 10;
+
+/**
+ * Per-note witness fed into the escape-door circuit. `amount === 0n` marks the slot as padding.
+ * Each note carries its own owner-binding material, so a single proof can spend notes belonging to
+ * different owners.
+ */
+export class EscapeDoorInputNote {
+  constructor(
+    public readonly amount: bigint,
+    public readonly randomness: Fr,
+    public readonly noteNonce: Fr,
+    public readonly noteMembershipWitness: MembershipWitness<typeof NOTE_HASH_TREE_HEIGHT>,
+    public readonly lowNullifierPreimage: NullifierLeafPreimage,
+    public readonly lowNullifierMembershipWitness: MembershipWitness<typeof NULLIFIER_TREE_HEIGHT>,
+    /** Owner address, plus the `(public_keys, partial_address)` preimage that hashes to it. */
+    public readonly ownerCompleteAddress: CompleteAddress,
+    /** This owner's master nullifier secret key (`nsk_m`); the circuit derives `nhk_app` from it. */
+    public readonly nskM: GrumpkinScalar,
+  ) {}
+
+  /**
+   * Padding input note. `amount === 0n` makes the circuit skip every per-note check (membership,
+   * non-membership, owner binding), so the owner-derived material can be arbitrary; we just need a
+   * `CompleteAddress` that satisfies the type, hence the `random()` call. The circuit ignores it.
+   */
+  static async padding(): Promise<EscapeDoorInputNote> {
+    return new EscapeDoorInputNote(
+      0n,
+      Fr.zero(),
+      Fr.zero(),
+      new MembershipWitness<typeof NOTE_HASH_TREE_HEIGHT>(
+        NOTE_HASH_TREE_HEIGHT,
+        0n,
+        Array(NOTE_HASH_TREE_HEIGHT).fill(Fr.zero()) as Tuple<Fr, typeof NOTE_HASH_TREE_HEIGHT>,
+      ),
+      NullifierLeafPreimage.empty(),
+      new MembershipWitness<typeof NULLIFIER_TREE_HEIGHT>(
+        NULLIFIER_TREE_HEIGHT,
+        0n,
+        Array(NULLIFIER_TREE_HEIGHT).fill(Fr.zero()) as Tuple<Fr, typeof NULLIFIER_TREE_HEIGHT>,
+      ),
+      await CompleteAddress.random(),
+      GrumpkinScalar.zero(),
+    );
+  }
+}
+
+export interface EscapeDoorProofInput {
+  chainId: bigint;
+  rollupVersion: bigint;
+  contractAddress: AztecAddress;
+  archiveRoot: Fr;
+  amount: bigint;
+  l1Recipient: EthAddress;
+  blockHeader: BlockHeader;
+  blockHeaderArchiveSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
+  notes: Tuple<EscapeDoorInputNote, typeof FORCED_EXIT_NULLIFIER_COUNT>;
+}
+
+export interface EscapeDoorProofOptions {
+  logger?: Logger;
+}

@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
+# Builds the noir projects in this directory.
+#
+# Usage:
+#   ./bootstrap.sh                # build everything (default)
+#   ./bootstrap.sh contract       # build asserted_token_contract only
+#   ./bootstrap.sh escape_door    # build asserted_token_escape_door only
 set -euo pipefail
-cd "$(dirname "$0")/asserted_token_contract"
 
-ROOT="$(cd ../.. && pwd)"
+cd "$(dirname "$0")"
+
+ROOT="$(cd .. && pwd)"
 SUBMODULE="$ROOT/aztec_packages"
 NARGO="${NARGO:-$SUBMODULE/noir/noir-repo/target/release/nargo}"
 BB="${BB:-$SUBMODULE/barretenberg/cpp/build/bin/bb}"
@@ -10,7 +17,59 @@ BB="${BB:-$SUBMODULE/barretenberg/cpp/build/bin/bb}"
 test -x "$NARGO" || { echo "nargo not found at $NARGO; bootstrap aztec_packages first" >&2; exit 1; }
 test -x "$BB" || { echo "bb not found at $BB; bootstrap aztec_packages first" >&2; exit 1; }
 
-"$NARGO" compile --silence-warnings --inliner-aggressiveness 0 --package asserted_token_contract
+build_contract() {
+  echo "==> Building asserted_token_contract"
+  (
+    cd asserted_token_contract
+    "$NARGO" compile --silence-warnings --inliner-aggressiveness 0 --package asserted_token_contract
+    JSON="target/asserted_token_contract-AssertedTokenContract.json"
+    "$BB" aztec_process -i "$JSON" -o "$JSON" -f
+  )
+}
 
-JSON="target/asserted_token_contract-AssertedTokenContract.json"
-"$BB" aztec_process -i "$JSON" -o "$JSON" -f
+# Compiles the asserted_token_escape_door pure noir circuit and generates a
+# verification key suitable for the on-chain Solidity verifier (keccak oracle
+# hash).
+#
+# Outputs (under asserted_token_escape_door/):
+#   target/asserted_token_escape_door.json   - compiled circuit (ACIR + bytecode)
+#   target/keys/vk                           - raw vk bytes, fed to bb write_solidity_verifier
+#   target/keys/vk_hash                      - vk hash (sanity check)
+build_escape_door() {
+  echo "==> Building asserted_token_escape_door"
+  (
+    cd asserted_token_escape_door
+    "$NARGO" compile --silence-warnings --package asserted_token_escape_door
+
+    JSON=target/asserted_token_escape_door.json
+    if [ ! -f "$JSON" ]; then
+      echo "Error: expected '$JSON' was not produced." >&2
+      exit 1
+    fi
+
+    # Standard recipe for an EVM-targeted Honk verifier:
+    #   --scheme ultra_honk    Honk is the scheme bb's Solidity backend supports.
+    #   --oracle_hash keccak   Use keccak for Fiat-Shamir; the Solidity verifier
+    #                          does the same, so vk and proof must be generated
+    #                          with the same hash. (default is poseidon)
+    VK_DIR=target/keys
+    mkdir -p "$VK_DIR"
+    jq -r '.bytecode' "$JSON" \
+      | base64 -d \
+      | gunzip \
+      | "$BB" write_vk --scheme ultra_honk --oracle_hash keccak -b - -o "$VK_DIR"
+
+    echo "Wrote $VK_DIR/vk"
+  )
+}
+
+case "${1:-all}" in
+  all)         build_contract; build_escape_door ;;
+  contract)    build_contract ;;
+  escape_door) build_escape_door ;;
+  *)
+    echo "Unknown target: $1" >&2
+    echo "Usage: $0 [all|contract|escape_door]" >&2
+    exit 1
+    ;;
+esac

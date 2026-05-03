@@ -1,15 +1,12 @@
 import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import {
-  BatchCall,
-  type Contract,
-  toSimulateOptions,
-} from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
+import { BatchCall, type Contract, toSimulateOptions } from '@aztec/aztec.js/contracts';
 import type { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
+import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
+
 import type { SignTokenOperationOutput, TeeSigner, TokenOperation } from '@oxide/tee/signer.js';
 import {
   type NullificationEffectData,

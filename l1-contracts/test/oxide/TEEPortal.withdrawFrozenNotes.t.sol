@@ -34,12 +34,15 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs = _forcedExitPublicInputs(p.recipient, p.amount, nullifiers);
     assertEq(publicInputs.length, FORCED_EXIT_PUBLIC_INPUT_COUNT);
-    assertEq(publicInputs[0], portal.$freezeArchive());
-    assertEq(publicInputs[1], bytes32(p.amount));
-    assertEq(publicInputs[2], bytes32(uint256(uint160(p.recipient))));
-    assertEq(publicInputs[3], nullifiers[0]);
-    assertEq(publicInputs[4], nullifiers[1]);
-    assertEq(publicInputs[5], bytes32(0));
+    assertEq(publicInputs[0], bytes32(block.chainid));
+    assertEq(publicInputs[1], bytes32(portal.ROLLUP_VERSION()));
+    assertEq(publicInputs[2], portal.$l2Bridge());
+    assertEq(publicInputs[3], portal.$freezeArchive());
+    assertEq(publicInputs[4], bytes32(p.amount));
+    assertEq(publicInputs[5], bytes32(uint256(uint160(p.recipient))));
+    assertEq(publicInputs[6], nullifiers[0]);
+    assertEq(publicInputs[7], nullifiers[1]);
+    assertEq(publicInputs[8], bytes32(0));
     assertEq(publicInputs[FORCED_EXIT_PUBLIC_INPUT_COUNT - 1], bytes32(0));
     forcedExitVerifier.setExpected(proof, publicInputs);
 

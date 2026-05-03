@@ -1,9 +1,10 @@
-import { loadContractArtifact, type NoirCompiledContract } from '@aztec/aztec.js/abi';
+import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Contract } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
-import { TestERC20Abi } from '@aztec/l1-artifacts';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
+import { TestERC20Abi } from '@aztec/l1-artifacts';
+
 import * as ops from '@oxide/oxide-client/operations.js';
 import { computeStealthRecipientHash } from '@oxide/tee/oxide/content_hash.js';
 
@@ -11,7 +12,6 @@ import { type Abi, type Hex, parseEventLogs } from 'viem';
 
 import TEEPortalArtifact from '../../../../l1-contracts/out/TEEPortal.sol/TEEPortal.json' with { type: 'json' };
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
-
 import * as env from '../lib/env.js';
 import { setupContext } from '../lib/setup.js';
 
