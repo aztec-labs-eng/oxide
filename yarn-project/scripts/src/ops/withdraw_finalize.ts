@@ -9,9 +9,9 @@ import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 
 import { resolveArchiveForCheckpoint } from '@oxide/oxide-client/archive_resolution.js';
-import type { GrumpkinPoseidonSignature } from '@oxide/tee/grumpkin_schnorr.js';
+import { produceAncestorEffectsHints } from '@oxide/oxide-client/index.js';
 import { getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
-import { produceAncestorEffectsHints } from '@oxide/tee/produce_ancestor_effects_hints.js';
+import type { GrumpkinPoseidonSignature } from '@oxide/tee/types.js';
 
 import { type Hex, getAddress } from 'viem';
 

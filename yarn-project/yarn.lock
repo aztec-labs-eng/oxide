@@ -1103,9 +1103,9 @@ __metadata:
     "@aztec/wallet-sdk": "link:../../aztec_packages/yarn-project/wallet-sdk"
     "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets"
     "@jest/globals": "npm:^30.0.0"
-    "@oxide/escape-door-proof": "link:../escape-door-proof"
-    "@oxide/oxide-client": "link:../oxide-client"
-    "@oxide/tee": "link:../tee"
+    "@oxide/escape-door-proof": "workspace:^"
+    "@oxide/oxide-client": "workspace:^"
+    "@oxide/tee": "workspace:^"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"
     "@types/jest": "npm:^30.0.0"
@@ -1117,13 +1117,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@oxide/escape-door-proof@link:../escape-door-proof::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
-  version: 0.0.0-use.local
-  resolution: "@oxide/escape-door-proof@link:../escape-door-proof::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
-  languageName: node
-  linkType: soft
-
-"@oxide/escape-door-proof@workspace:escape-door-proof":
+"@oxide/escape-door-proof@workspace:^, @oxide/escape-door-proof@workspace:escape-door-proof":
   version: 0.0.0-use.local
   resolution: "@oxide/escape-door-proof@workspace:escape-door-proof"
   dependencies:
@@ -1133,25 +1127,13 @@ __metadata:
     "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation"
     "@aztec/noir-noir_js": "link:../../aztec_packages/noir/packages/noir_js"
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib"
-    "@oxide/tee": "link:../tee"
+    "@oxide/tee": "workspace:^"
     "@types/node": "npm:^22.15.17"
     typescript: "npm:^5.3.3"
   languageName: unknown
   linkType: soft
 
-"@oxide/oxide-client@link:../oxide-client::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
-  version: 0.0.0-use.local
-  resolution: "@oxide/oxide-client@link:../oxide-client::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
-  languageName: node
-  linkType: soft
-
-"@oxide/oxide-client@link:../oxide-client::locator=%40oxide%2Fscripts%40workspace%3Ascripts":
-  version: 0.0.0-use.local
-  resolution: "@oxide/oxide-client@link:../oxide-client::locator=%40oxide%2Fscripts%40workspace%3Ascripts"
-  languageName: node
-  linkType: soft
-
-"@oxide/oxide-client@workspace:oxide-client":
+"@oxide/oxide-client@workspace:^, @oxide/oxide-client@workspace:oxide-client":
   version: 0.0.0-use.local
   resolution: "@oxide/oxide-client@workspace:oxide-client"
   dependencies:
@@ -1160,7 +1142,7 @@ __metadata:
     "@aztec/ethereum": "link:../../aztec_packages/yarn-project/ethereum"
     "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation"
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib"
-    "@oxide/tee": "link:../tee"
+    "@oxide/tee": "workspace:^"
     "@types/node": "npm:^22.15.17"
     typescript: "npm:^5.3.3"
   languageName: unknown
@@ -1178,8 +1160,8 @@ __metadata:
     "@aztec/noir-contracts.js": "link:../../aztec_packages/yarn-project/noir-contracts.js"
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib"
     "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets"
-    "@oxide/oxide-client": "link:../oxide-client"
-    "@oxide/tee": "link:../tee"
+    "@oxide/oxide-client": "workspace:^"
+    "@oxide/tee": "workspace:^"
     "@types/node": "npm:^22.15.17"
     dotenv: "npm:^17.4.2"
     typescript: "npm:^5.3.3"
@@ -1187,31 +1169,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@oxide/tee@link:../tee::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
-  version: 0.0.0-use.local
-  resolution: "@oxide/tee@link:../tee::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
-  languageName: node
-  linkType: soft
-
-"@oxide/tee@link:../tee::locator=%40oxide%2Fescape-door-proof%40workspace%3Aescape-door-proof":
-  version: 0.0.0-use.local
-  resolution: "@oxide/tee@link:../tee::locator=%40oxide%2Fescape-door-proof%40workspace%3Aescape-door-proof"
-  languageName: node
-  linkType: soft
-
-"@oxide/tee@link:../tee::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client":
-  version: 0.0.0-use.local
-  resolution: "@oxide/tee@link:../tee::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client"
-  languageName: node
-  linkType: soft
-
-"@oxide/tee@link:../tee::locator=%40oxide%2Fscripts%40workspace%3Ascripts":
-  version: 0.0.0-use.local
-  resolution: "@oxide/tee@link:../tee::locator=%40oxide%2Fscripts%40workspace%3Ascripts"
-  languageName: node
-  linkType: soft
-
-"@oxide/tee@workspace:tee":
+"@oxide/tee@workspace:^, @oxide/tee@workspace:tee":
   version: 0.0.0-use.local
   resolution: "@oxide/tee@workspace:tee"
   dependencies:

@@ -21,15 +21,9 @@ import { poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { GrumpkinScalar, Point } from '@aztec/foundation/curves/grumpkin';
 
-const TWO_POW_128 = 1n << 128n;
+import { GrumpkinPoseidonSignature } from './types.js';
 
-/** Grumpkin Schnorr signature (s, e) split into 128-bit halves to fit BN254 Fields. */
-export interface GrumpkinPoseidonSignature {
-  sLo: Fr;
-  sHi: Fr;
-  eLo: Fr;
-  eHi: Fr;
-}
+const TWO_POW_128 = 1n << 128n;
 
 /** Generates a random Grumpkin keypair. Returns the secret key and public key point. */
 export async function generateGrumpkinKeypair(): Promise<{ privateKey: GrumpkinScalar; publicKey: Point }> {

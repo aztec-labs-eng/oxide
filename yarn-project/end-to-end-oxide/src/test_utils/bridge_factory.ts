@@ -5,7 +5,8 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 import { computeSecretHash } from '@aztec/stdlib/hash';
 
-import { type BridgeContext, TeeSigner } from '@oxide/tee/signer.js';
+import { TeeSigner } from '@oxide/tee/signer.js';
+import { type BridgeContext } from '@oxide/tee/types.js';
 
 import { type GetContractReturnType, type Hex, getContract, parseEventLogs } from 'viem';
 

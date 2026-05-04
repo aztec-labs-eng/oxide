@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json"
+    "build": "rm -rf dest && tsc -p tsconfig.json"
   },
   "exports": {
     "./*": "./dest/*"
@@ -16,7 +16,7 @@
     "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation",
     "@aztec/noir-noir_js": "link:../../aztec_packages/noir/packages/noir_js",
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
-    "@oxide/tee": "link:../tee"
+    "@oxide/tee": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "^22.15.17",

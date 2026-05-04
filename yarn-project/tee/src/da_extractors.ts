@@ -4,7 +4,7 @@ import type { Tuple } from '@aztec/foundation/serialize';
 import { BlockHash } from '@aztec/stdlib/block';
 import type { TxEffect } from '@aztec/stdlib/tx';
 
-import { MAX_EFFECTS, MAX_EXITS, TEEMetadata } from './types.js';
+import { MAX_EFFECTS, MAX_EXITS, TEEMetadata } from '@oxide/tee/types.js';
 
 /** DA tags: must match those in `contracts/app/asserted_token_contract/src/da.nr`. */
 const TEE_NOTES_DA_TAG = sha256ToField([Buffer.from('oxideTeeNotes')]);

@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "rm -rf dest && tsc -p tsconfig.json",
     "deploy:gen-eth-key": "yarn build && node ./dest/deploy/gen_eth_key.js",
     "deploy:fee-payment-check": "yarn build && node ./dest/deploy/fee_payment_check.js",
     "deploy:bridge": "yarn build && node ./dest/deploy/deploy_bridge.js",
@@ -25,8 +25,8 @@
     "@aztec/noir-contracts.js": "link:../../aztec_packages/yarn-project/noir-contracts.js",
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
     "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets",
-    "@oxide/oxide-client": "link:../oxide-client",
-    "@oxide/tee": "link:../tee",
+    "@oxide/oxide-client": "workspace:^",
+    "@oxide/tee": "workspace:^",
     "dotenv": "^17.4.2",
     "viem": "npm:@aztec/viem@2.38.2"
   },

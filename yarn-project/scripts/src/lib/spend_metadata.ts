@@ -2,7 +2,7 @@ import { deriveSigningKey } from '@aztec/stdlib/keys';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
-import type { SpendMetadata } from '@oxide/tee/token_operations_collector.js';
+import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
 
 import { load as loadAccount } from './account_store.js';
 

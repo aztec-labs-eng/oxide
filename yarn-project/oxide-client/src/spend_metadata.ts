@@ -4,7 +4,7 @@ import { deriveKeys } from '@aztec/aztec.js/keys';
 import { CompleteAddress, getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
 import type { TxHash } from '@aztec/stdlib/tx';
 
-import type { SpendMetadata } from '@oxide/tee/token_operations_collector.js';
+import type { SpendMetadata } from './token_operations_collector.js';
 
 /**
  * Builds the metadata the TEE signer needs to validate a spent note: the owner's

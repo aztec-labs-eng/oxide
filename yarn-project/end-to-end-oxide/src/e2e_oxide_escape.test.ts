@@ -10,8 +10,8 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
 import type { ResolvedArchive } from '@oxide/oxide-client/archive_resolution.js';
-import type { ForcedExitFinalizationOutput } from '@oxide/tee/signer.js';
-import type { NullificationEffectData } from '@oxide/tee/token_operations_collector.js';
+import type { NullificationEffectData } from '@oxide/oxide-client/token_operations_collector.js';
+import type { ForcedExitFinalizationOutput } from '@oxide/tee/types.js';
 
 import { jest } from '@jest/globals';
 

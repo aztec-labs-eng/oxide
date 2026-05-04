@@ -7,13 +7,8 @@ import type { Wallet } from '@aztec/aztec.js/wallet';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
 
-import type { SignTokenOperationOutput, TeeSigner, TokenOperation } from '@oxide/tee/signer.js';
-import {
-  type NullificationEffectData,
-  type SpendMetadata,
-  buildTokenOperation,
-  collectTokenEffects,
-} from '@oxide/tee/token_operations_collector.js';
+import type { TeeSigner } from '@oxide/tee/signer.js';
+import type { SignTokenOperationOutput, TokenOperation } from '@oxide/tee/types.js';
 import { TEEMetadata } from '@oxide/tee/types.js';
 
 import {
@@ -25,6 +20,12 @@ import {
   buildTeeNotesCapsule,
   buildTeeRequiredNullifiersCapsule,
 } from './capsules.js';
+import {
+  type NullificationEffectData,
+  type SpendMetadata,
+  buildTokenOperation,
+  collectTokenEffects,
+} from './token_operations_collector.js';
 
 /**
  * Wallet-and-contract context shared across the three token operations.

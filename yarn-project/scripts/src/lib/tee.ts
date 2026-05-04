@@ -6,7 +6,8 @@ import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
 import { Secp256k1Signer } from '@aztec/foundation/crypto/secp256k1-signer';
 import { computeSecretHash } from '@aztec/stdlib/hash';
 
-import { type BridgeContext, TeeSigner } from '@oxide/tee/signer.js';
+import { TeeSigner } from '@oxide/tee/signer.js';
+import { type BridgeContext } from '@oxide/tee/types.js';
 
 import type { Hex } from 'viem';
 
