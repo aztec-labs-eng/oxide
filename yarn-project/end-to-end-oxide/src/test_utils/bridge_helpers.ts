@@ -22,12 +22,13 @@ import { FORCED_EXIT_NULLIFIER_COUNT } from '@oxide/escape-door-proof/types.js';
 import type { ResolvedArchive } from '@oxide/oxide-client/archive_resolution.js';
 import { buildSeedCapsule } from '@oxide/oxide-client/capsules.js';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
-import type { ForcedExitFinalizationOutput, SpendValidationData, TeeSigner } from '@oxide/tee/signer.js';
 import {
   type NullificationEffectData,
   buildTokenOperation,
   collectTokenEffects,
-} from '@oxide/tee/token_operations_collector.js';
+} from '@oxide/oxide-client/token_operations_collector.js';
+import { TeeSigner } from '@oxide/tee/signer.js';
+import type { ForcedExitFinalizationOutput, SpendValidationData } from '@oxide/tee/types.js';
 
 import type { Bridge, SpendMetadataResolver } from './bridge.js';
 

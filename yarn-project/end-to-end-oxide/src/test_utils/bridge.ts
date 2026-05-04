@@ -13,17 +13,17 @@ import { type Capsule, type TxReceipt } from '@aztec/stdlib/tx';
 
 import { type ResolvedArchive } from '@oxide/oxide-client/archive_resolution.js';
 import { buildSeedCapsule } from '@oxide/oxide-client/capsules.js';
+import { produceAncestorEffectsHints } from '@oxide/oxide-client/index.js';
 import * as ops from '@oxide/oxide-client/operations.js';
+import type { NullificationEffectData, SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
 import { computeStealthRecipientHash, getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
-import { produceAncestorEffectsHints } from '@oxide/tee/produce_ancestor_effects_hints.js';
+import { TeeSigner } from '@oxide/tee/signer.js';
 import {
   type BridgeContext,
   type ForcedExitFinalizationOutput,
   type SignTokenOperationOutput,
-  type TeeSigner,
   type TokenOperation,
-} from '@oxide/tee/signer.js';
-import type { NullificationEffectData, SpendMetadata } from '@oxide/tee/token_operations_collector.js';
+} from '@oxide/tee/types.js';
 
 import { type GetContractReturnType, type Hex, parseEventLogs } from 'viem';
 

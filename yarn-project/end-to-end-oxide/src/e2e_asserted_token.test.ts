@@ -18,11 +18,17 @@ import {
   buildTeeNotesCapsule,
   buildTeeRequiredNullifiersCapsule,
 } from '@oxide/oxide-client/capsules.js';
+import { produceAncestorEffectsHints } from '@oxide/oxide-client/index.js';
 import * as ops from '@oxide/oxide-client/operations.js';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
-import { checkAncestorEffectsHints, produceAncestorEffectsHints } from '@oxide/tee/index.js';
-import { type BridgeContext, TeeSigner } from '@oxide/tee/signer.js';
-import { type SpendMetadata, buildTokenOperation, collectTokenEffects } from '@oxide/tee/token_operations_collector.js';
+import {
+  type SpendMetadata,
+  buildTokenOperation,
+  collectTokenEffects,
+} from '@oxide/oxide-client/token_operations_collector.js';
+import { checkAncestorEffectsHints } from '@oxide/tee/index.js';
+import { TeeSigner } from '@oxide/tee/signer.js';
+import { BridgeContext } from '@oxide/tee/types.js';
 import { TEEMetadata } from '@oxide/tee/types.js';
 
 import { jest } from '@jest/globals';

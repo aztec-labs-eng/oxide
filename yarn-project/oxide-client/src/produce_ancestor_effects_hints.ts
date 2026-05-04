@@ -8,7 +8,7 @@ import type { L2Block } from '@aztec/stdlib/block';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import type { BlockHeader, TxEffect, TxHash } from '@aztec/stdlib/tx';
 
-import type { AncestorEffectsHints } from './types.js';
+import type { AncestorEffectsHints } from '@oxide/tee/types.js';
 
 /**
  * Produces hints that prove a transaction's effects belong to a block that is an ancestor of the given anchor block.

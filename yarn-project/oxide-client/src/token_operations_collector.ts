@@ -8,10 +8,11 @@ import type { CompleteAddress } from '@aztec/stdlib/contract';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { type BlockHeader, type OffchainEffect, TxHash } from '@aztec/stdlib/tx';
 
-import { extractMetadata } from './da_extractors.js';
-import type { GrumpkinPoseidonSignature } from './grumpkin_schnorr.js';
+import { extractMetadata } from '@oxide/tee/da_extractors.js';
+import type { GrumpkinPoseidonSignature } from '@oxide/tee/types.js';
+import type { DepositClaim, NoteData, OutboxExit, SpendValidationData, TokenOperation } from '@oxide/tee/types.js';
+
 import { produceAncestorEffectsHints } from './produce_ancestor_effects_hints.js';
-import type { DepositClaim, NoteData, OutboxExit, SpendValidationData, TokenOperation } from './signer.js';
 
 const NULLIFICATION_EFFECT_TYPE = 1;
 const INSERTION_EFFECT_TYPE = 2;

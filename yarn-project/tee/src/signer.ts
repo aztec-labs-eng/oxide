@@ -35,22 +35,24 @@ import {
   extractRequiredNullifiers,
   extractTeeNotes,
 } from './da_extractors.js';
-import {
-  type GrumpkinPoseidonSignature,
-  generateGrumpkinKeypair,
-  grumpkinSchnorrSign,
-  grumpkinSchnorrVerify,
-} from './grumpkin_schnorr.js';
+import { generateGrumpkinKeypair, grumpkinSchnorrSign, grumpkinSchnorrVerify } from './grumpkin_schnorr.js';
 import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './oxide/content_hash.js';
 import { buildForcedExitFinalDigest, buildWithdrawalFinalDigest } from './oxide/digest.js';
 import {
-  type AncestorEffectsHints,
+  BridgeContext,
+  ExitFinalizationInput,
+  ExitFinalizationOutput,
+  ForcedExitFinalizationInput,
+  ForcedExitFinalizationOutput,
+  GrumpkinPoseidonSignature,
   MAX_DEPOSITS,
   MAX_EFFECTS,
   MAX_EXITS,
+  SignTokenOperationOutput,
   type TEEMetadata,
   TeeSigDomain,
   TeeSignedData,
+  TokenOperation,
 } from './types.js';
 
 const BALANCES_STORAGE_SLOT = 3;
@@ -58,142 +60,6 @@ const FIELD_BYTES = 32;
 const FORCED_EXIT_NULLIFIER_COUNT = MAX_EFFECTS;
 const FORCED_EXIT_PUBLIC_INPUT_COUNT = FORCED_EXIT_NULLIFIER_COUNT + 6;
 const UINT256_MAX = (1n << 256n) - 1n;
-
-export interface NoteData {
-  amount: Fr;
-  owner: AztecAddress;
-  randomness: Fr;
-}
-
-export interface SpendValidationData {
-  note: NoteData;
-  ownerAddressPreimage: CompleteAddress;
-  masterNullifierSecretKey: GrumpkinScalar;
-  creationEffects: TxEffect;
-  hints: AncestorEffectsHints;
-  signature: GrumpkinPoseidonSignature;
-  anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-}
-
-/**
- * An L1 -> L2 deposit the TEE is asked to credit into a created note.
- *
- * `recipient`/`amount`/`sharedSecret` are the claim() preimage; the TEE rebuilds the
- * stealth recipient hash + claim content hash from them and proves the resulting
- * message hash was inserted into the inbox via membership in the L1->L2 message tree
- * rooted in the operation's anchor block header.
- */
-export interface DepositClaim {
-  recipient: AztecAddress;
-  amount: bigint;
-  sharedSecret: Fr;
-  messageLeafIndex: bigint;
-  siblingPath: Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>;
-}
-
-/**
- * An L2 -> L1 exit the TEE attests the operation emitted. The TEE derives the content
- * hash from (l1Recipient, amount) internally; callers only need to pass the preimage.
- */
-export interface OutboxExit {
-  l1Recipient: EthAddress;
-  amount: bigint;
-}
-
-/**
- * Bridge identity bound at signer construction time: every operation this signer
- * attests to is implicitly tied to this bridge, so callers cannot smuggle in a
- * different `l2Bridge`/`l1Portal`/etc. per operation. `l2Bridge` doubles as the
- * token contract address used for note siloing and for the `tokenAddress` slot
- * in the signed preimage.
- *
- * `constantSecret` is the L2-side preimage (typically `Fr.ZERO` for the oxide bridge);
- * `constantSecretHash = computeSecretHash(constantSecret)` is cached to avoid recomputing
- * per deposit. The TEE uses `constantSecret` to derive the claim nullifier that folds
- * into the signed `requiredNullifiers` preimage slot.
- */
-export interface BridgeContext {
-  l1Portal: EthAddress;
-  l1ChainId: bigint;
-  l2Bridge: AztecAddress;
-  rollupVersion: bigint;
-  constantSecret: Fr;
-  constantSecretHash: Fr;
-}
-
-export interface TokenOperation {
-  anchorBlockHeader: BlockHeader;
-  spentNotes: SpendValidationData[];
-  createdNotes: NoteData[];
-  deposits: DepositClaim[];
-  exits: OutboxExit[];
-}
-
-/**
- * Output of `signTokenOperation`. Named so `signExitFinalization` can accept it
- * directly as `initiation` without the caller having to spread the fields.
- */
-export interface SignTokenOperationOutput {
-  signatures: GrumpkinPoseidonSignature[];
-  exitSignatures: GrumpkinPoseidonSignature[];
-  requiredNullifiers: Tuple<Fr, typeof MAX_EFFECTS>;
-  teeNotes: Tuple<Fr, typeof MAX_EFFECTS>;
-  exitMessageHashes: Tuple<Fr, typeof MAX_EXITS>;
-}
-
-export interface ExitFinalizationInput {
-  archiveRoot: Fr;
-  creationEffects: TxEffect;
-  hints: AncestorEffectsHints;
-  signature: GrumpkinPoseidonSignature;
-  exit: OutboxExit;
-  // Path to check that the tx.anchorBlockHash in metadata is a member of archive root
-  anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-}
-
-export interface ExitFinalizationOutput {
-  /**
-   * Opaque 32-byte nullifier key L1 uses via `$isWithdrawalSpent`. Derived as
-   * `sha256(TeeSignedData(EXIT, ...).toFields())` so it is unique per
-   * (operation, exitIndex) - the first TEE binding.
-   */
-  initiationDigest: Buffer;
-  /** 32-byte outbox-leaf hash for the exit, same value L1 rebuilds from the withdraw params. */
-  messageHash: Buffer;
-  /** 32-byte ECDSA preimage hash `TEEPortal.withdraw` recomputes. */
-  finalDigest: Buffer;
-  /** 65-byte (r || s || v) ECDSA signature the portal recovers. */
-  signature: Buffer;
-}
-
-/**
- * Input to `signForcedExitFinalization`.
- *
- * `operation` must contain the notes being exited as `spentNotes`, and must not
- * contain created notes, deposits, or L2->L1 exits. The signer validates those
- * spent notes the same way it validates a normal spend, then signs the forced
- * exit value that L1 will release.
- */
-export interface ForcedExitFinalizationInput {
-  operation: TokenOperation;
-  archiveRoot: Fr;
-  amount: bigint;
-  recipient: EthAddress;
-  anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  /** Low-nullifier witnesses, ordered by the spend nullifiers emitted by `operation.spentNotes`. */
-  lowNullifierMembershipWitnesses: NullifierMembershipWitness[];
-}
-
-export interface ForcedExitFinalizationOutput {
-  /** Active source nullifiers to pass to `TEEPortal.withdrawFrozenNotes`. */
-  nullifiers: Buffer[];
-  /** Public inputs signed for L1 and passed to the Noir verifier. */
-  publicInputs: Buffer[];
-  /** 32-byte ECDSA preimage hash `TEEPortal.withdrawFrozenNotes` recomputes. */
-  finalDigest: Buffer;
-  /** 65-byte (r || s || v) ECDSA signature the portal recovers. */
-  signature: Buffer;
-}
 
 function uint256ToBuffer(value: bigint, name: string): Buffer {
   if (value < 0n || value > UINT256_MAX) {
