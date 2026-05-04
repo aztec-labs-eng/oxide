@@ -27,8 +27,8 @@ import {
   collectTokenEffects,
 } from '@oxide/oxide-client/token_operations_collector.js';
 import { checkAncestorEffectsHints } from '@oxide/tee/index.js';
-import { TeeSigner } from '@oxide/tee/signer.js';
-import { BridgeContext } from '@oxide/tee/types.js';
+import { LocalTeeSigner } from '@oxide/tee/signer.js';
+import { BridgeContext, type TeeSigner } from '@oxide/tee/types.js';
 import { TEEMetadata } from '@oxide/tee/types.js';
 
 import { jest } from '@jest/globals';
@@ -82,7 +82,7 @@ describe('e2e_asserted_token', () => {
       constantSecret: Fr.ZERO,
       constantSecretHash: Fr.ZERO,
     };
-    return TeeSigner.random(bridgeContext);
+    return LocalTeeSigner.random(bridgeContext);
   }
 
   beforeAll(async () => {

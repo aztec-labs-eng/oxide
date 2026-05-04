@@ -1,4 +1,4 @@
-import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
+import { Fr, GrumpkinScalar, type Point } from '@aztec/aztec.js/fields';
 import type { SpongeBlob } from '@aztec/blob-lib';
 import type { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
 import type { Tuple } from '@aztec/foundation/serialize';
@@ -229,6 +229,22 @@ export class TeeSignedData {
       ...this.exitMessageHashes,
     ];
   }
+}
+
+/**
+ * Surface a TEE signer implementation must expose to the rest of the system.
+ * Lets consumers (oxide-client operations, bridge fixtures) depend only on this contract so
+ * the local in-process signer can be swapped for e.g. a remote TEE attestation service.
+ */
+export interface TeeSigner {
+  readonly publicKey: Point;
+  readonly ethAddress: EthAddress;
+
+  withBridgeContext(bridgeContext: BridgeContext): TeeSigner;
+  signTokenOperation(operation: TokenOperation, mintBypass: boolean): Promise<SignTokenOperationOutput>;
+  signExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput>;
+  signFrozenExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput>;
+  signForcedExitFinalization(input: ForcedExitFinalizationInput): Promise<ForcedExitFinalizationOutput>;
 }
 
 export class TEEMetadata {

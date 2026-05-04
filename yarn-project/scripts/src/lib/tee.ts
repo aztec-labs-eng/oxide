@@ -6,8 +6,8 @@ import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
 import { Secp256k1Signer } from '@aztec/foundation/crypto/secp256k1-signer';
 import { computeSecretHash } from '@aztec/stdlib/hash';
 
-import { TeeSigner } from '@oxide/tee/signer.js';
-import { type BridgeContext } from '@oxide/tee/types.js';
+import { LocalTeeSigner } from '@oxide/tee/signer.js';
+import { type BridgeContext, type TeeSigner } from '@oxide/tee/types.js';
 
 import type { Hex } from 'viem';
 
@@ -29,5 +29,5 @@ export async function loadTeeSigner(node: AztecNode): Promise<TeeSigner> {
     constantSecretHash: await computeSecretHash(Fr.ZERO),
   };
 
-  return new TeeSigner(teeGrumpkinPrivateKey, grumpkinPub, ecdsaSigner, bridgeContext);
+  return new LocalTeeSigner(teeGrumpkinPrivateKey, grumpkinPub, ecdsaSigner, bridgeContext);
 }

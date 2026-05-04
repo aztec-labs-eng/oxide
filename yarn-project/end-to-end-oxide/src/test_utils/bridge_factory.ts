@@ -5,8 +5,8 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 import { computeSecretHash } from '@aztec/stdlib/hash';
 
-import { TeeSigner } from '@oxide/tee/signer.js';
-import { type BridgeContext } from '@oxide/tee/types.js';
+import { LocalTeeSigner } from '@oxide/tee/signer.js';
+import { type BridgeContext, type TeeSigner } from '@oxide/tee/types.js';
 
 import { type GetContractReturnType, type Hex, getContract, parseEventLogs } from 'viem';
 
@@ -278,7 +278,7 @@ export class BridgeFactory {
 
     const signer = existingSigner
       ? existingSigner.withBridgeContext(bridgeContext)
-      : await TeeSigner.random(bridgeContext);
+      : await LocalTeeSigner.random(bridgeContext);
 
     logger.info('Registering TEE on L1 portal');
     const addTeeReceipt = await l1Client.waitForTransactionReceipt({

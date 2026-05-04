@@ -52,6 +52,7 @@ import {
   type TEEMetadata,
   TeeSigDomain,
   TeeSignedData,
+  type TeeSigner,
   TokenOperation,
 } from './types.js';
 
@@ -78,7 +79,7 @@ function recipientToPublicInput(recipient: EthAddress): Buffer {
   );
 }
 
-export class TeeSigner {
+export class LocalTeeSigner implements TeeSigner {
   constructor(
     private readonly privateKey: GrumpkinScalar,
     public readonly publicKey: Point,
@@ -94,18 +95,18 @@ export class TeeSigner {
     return this.bridgeContext.l2Bridge;
   }
 
-  static async random(bridgeContext: BridgeContext): Promise<TeeSigner> {
+  static async random(bridgeContext: BridgeContext): Promise<LocalTeeSigner> {
     const { privateKey, publicKey } = await generateGrumpkinKeypair();
-    return new TeeSigner(privateKey, publicKey, Secp256k1Signer.random(), bridgeContext);
+    return new LocalTeeSigner(privateKey, publicKey, Secp256k1Signer.random(), bridgeContext);
   }
 
   /**
-   * Returns a new `TeeSigner` with the same key material but a different `BridgeContext`.
+   * Returns a new `LocalTeeSigner` with the same key material but a different `BridgeContext`.
    * Used when a TEE is shared across multiple bridges so the same `(ethAddress, grumpkin pubkey)` can
    * be registered on each bridge's portal.
    */
-  withBridgeContext(bridgeContext: BridgeContext): TeeSigner {
-    return new TeeSigner(this.privateKey, this.publicKey, this.ecdsaSigner, bridgeContext);
+  withBridgeContext(bridgeContext: BridgeContext): LocalTeeSigner {
+    return new LocalTeeSigner(this.privateKey, this.publicKey, this.ecdsaSigner, bridgeContext);
   }
 
   private async validateOwnerPreimage(owner: AztecAddress, ownerAddressPreimage: CompleteAddress): Promise<void> {

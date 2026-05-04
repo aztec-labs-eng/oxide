@@ -27,8 +27,7 @@ import {
   buildTokenOperation,
   collectTokenEffects,
 } from '@oxide/oxide-client/token_operations_collector.js';
-import { TeeSigner } from '@oxide/tee/signer.js';
-import type { ForcedExitFinalizationOutput, SpendValidationData } from '@oxide/tee/types.js';
+import type { ForcedExitFinalizationOutput, SpendValidationData, TeeSigner } from '@oxide/tee/types.js';
 
 import type { Bridge, SpendMetadataResolver } from './bridge.js';
 

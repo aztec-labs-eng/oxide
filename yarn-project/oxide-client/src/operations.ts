@@ -7,8 +7,7 @@ import type { Wallet } from '@aztec/aztec.js/wallet';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
 
-import type { TeeSigner } from '@oxide/tee/signer.js';
-import type { SignTokenOperationOutput, TokenOperation } from '@oxide/tee/types.js';
+import type { SignTokenOperationOutput, TeeSigner, TokenOperation } from '@oxide/tee/types.js';
 import { TEEMetadata } from '@oxide/tee/types.js';
 
 import {
