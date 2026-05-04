@@ -3,7 +3,6 @@ import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
-import { computeSecretHash } from '@aztec/stdlib/hash';
 
 import { LocalTeeSigner } from '@oxide/tee/signer.js';
 import { type BridgeContext, type TeeSigner } from '@oxide/tee/types.js';
@@ -272,8 +271,6 @@ export class BridgeFactory {
       l1ChainId: BigInt(l1Client.chain.id),
       l2Bridge: contract.address,
       rollupVersion: BigInt(rollupVersion),
-      constantSecret: Fr.ZERO,
-      constantSecretHash: await computeSecretHash(Fr.ZERO),
     };
 
     const signer = existingSigner

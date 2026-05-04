@@ -39,6 +39,8 @@ import { generateGrumpkinKeypair, grumpkinSchnorrSign, grumpkinSchnorrVerify } f
 import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './oxide/content_hash.js';
 import { buildForcedExitFinalDigest, buildWithdrawalFinalDigest } from './oxide/digest.js';
 import {
+  BRIDGE_CONSTANT_SECRET,
+  BRIDGE_CONSTANT_SECRET_HASH,
   BridgeContext,
   ExitFinalizationInput,
   ExitFinalizationOutput,
@@ -273,7 +275,7 @@ export class LocalTeeSigner implements TeeSigner {
         new L1Actor(bridge.l1Portal, Number(bridge.l1ChainId)),
         new L2Actor(bridge.l2Bridge, Number(bridge.rollupVersion)),
         contentHash,
-        bridge.constantSecretHash,
+        BRIDGE_CONSTANT_SECRET_HASH,
         new Fr(deposit.messageLeafIndex),
       );
       const messageHash = message.hash();
@@ -295,7 +297,7 @@ export class LocalTeeSigner implements TeeSigner {
       // consume this exact deposit - swapping in a different claim breaks signature
       // verification on the spend side (because `validateRequiredNullifiers` on the
       // creation tx will not find the swapped-in nullifier).
-      const claimNullifier = await computeL1ToL2MessageNullifier(bridge.l2Bridge, messageHash, bridge.constantSecret);
+      const claimNullifier = await computeL1ToL2MessageNullifier(bridge.l2Bridge, messageHash, BRIDGE_CONSTANT_SECRET);
 
       depositClaimNullifiers.push(claimNullifier);
       amountDeposited += deposit.amount;

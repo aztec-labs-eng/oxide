@@ -31,6 +31,10 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    * @notice Secret hash shared by Oxide L1 -> L2 messages.
    * @dev The L2 side consumes these messages with the zero secret preimage. Changing this
    *      breaks both deposits and signer-registration messages.
+   *      Mirrored in `yarn-project/tee/src/types.ts` as `BRIDGE_CONSTANT_SECRET_HASH`
+   *      (and `BRIDGE_CONSTANT_SECRET = Fr.ZERO`). The jest test in
+   *      `yarn-project/tee/src/types.test.ts` asserts computeSecretHash(secret) equals the
+   *      hardcoded hash; keep this value in sync with that file when changing.
    */
   bytes32 public constant CONSTANT_SECRET_HASH =
     bytes32(0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250);

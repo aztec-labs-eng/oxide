@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "rm -rf dest && tsc -p tsconfig.json"
+    "build": "rm -rf dest && tsc -p tsconfig.json",
+    "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest"
   },
   "exports": {
     "./*": "./dest/*"
@@ -14,10 +15,16 @@
     "@aztec/blob-lib": "link:../../aztec_packages/yarn-project/blob-lib",
     "@aztec/constants": "link:../../aztec_packages/yarn-project/constants",
     "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation",
-    "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib"
+    "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
+    "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@jest/globals": "^30.0.0",
+    "@swc/core": "^1.10.12",
+    "@swc/jest": "^0.2.36",
+    "@types/jest": "^30.0.0",
     "@types/node": "^22.15.17",
+    "jest": "^30.0.0",
     "typescript": "^5.3.3"
   }
 }

@@ -1,7 +1,6 @@
 import type { InitialAccountData } from '@aztec/accounts/testing';
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { BatchCall, toSimulateOptions } from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { getLogger, setup } from '@aztec/end-to-end/fixtures/utils.js';
 import type { TestWallet } from '@aztec/end-to-end/test-wallet/test_wallet.js';
@@ -79,8 +78,6 @@ describe('e2e_asserted_token', () => {
       l1ChainId: 0n,
       l2Bridge: contract.address,
       rollupVersion: 0n,
-      constantSecret: Fr.ZERO,
-      constantSecretHash: Fr.ZERO,
     };
     return LocalTeeSigner.random(bridgeContext);
   }

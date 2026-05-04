@@ -1,0 +1,24 @@
+{
+  "name": "@oxide/tee-enclave",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "rm -rf dest && tsc -p tsconfig.json",
+    "start:local": "yarn build && node --env-file=../scripts/.env dest/main.js"
+  },
+  "exports": {
+    "./*": "./dest/*"
+  },
+  "dependencies": {
+    "@aztec/aztec.js": "link:../../aztec_packages/yarn-project/aztec.js",
+    "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation",
+    "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
+    "@oxide/tee": "workspace:^",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.17",
+    "typescript": "^5.3.3"
+  }
+}

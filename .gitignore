@@ -10,3 +10,4 @@ out/
 .yarn/
 l1-contracts/cache/
 codegenCache.json
+.attestations
