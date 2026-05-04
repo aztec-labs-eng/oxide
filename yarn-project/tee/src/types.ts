@@ -1,5 +1,5 @@
 import { Fr, GrumpkinScalar, type Point } from '@aztec/aztec.js/fields';
-import { SpongeBlob } from '@aztec/blob-lib';
+import { Poseidon2Sponge, SpongeBlob } from '@aztec/blob-lib';
 import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
 import { type ZodFor, schemas, zodFor } from '@aztec/foundation/schemas';
 import type { Tuple } from '@aztec/foundation/serialize';
@@ -20,8 +20,26 @@ import { z } from 'zod';
 
 const archiveMembershipWitnessSchema = MembershipWitness.schemaFor(ARCHIVE_HEIGHT);
 
-// SpongeBlob has no static .schema in @aztec/blob-lib, so wrap its toBuffer/fromBuffer.
-const spongeBlobSchema = schemas.Buffer.transform(b => SpongeBlob.fromBuffer(b));
+// SpongeBlob has no static .schema in @aztec/blob-lib and no `toJSON`, so jsonStringify emits
+// its enumerable fields. Mirror that shape in Zod and reconstruct the class instances on parse.
+const poseidon2SpongeSchema = z
+  .object({
+    cache: z.array(schemas.Fr).length(3),
+    state: z.array(schemas.Fr).length(4),
+    cacheSize: schemas.Integer,
+    squeezeMode: z.boolean(),
+  })
+  .transform(
+    ({ cache, state, cacheSize, squeezeMode }) =>
+      new Poseidon2Sponge(cache as Tuple<Fr, 3>, state as Tuple<Fr, 4>, cacheSize, squeezeMode),
+  );
+
+const spongeBlobSchema = z
+  .object({
+    sponge: poseidon2SpongeSchema,
+    numAbsorbedFields: schemas.Integer,
+  })
+  .transform(({ sponge, numAbsorbedFields }) => new SpongeBlob(sponge, numAbsorbedFields));
 
 // CompleteAddress.schema returns ZodType<never, ...> because its `fromString` is async and
 // the inferred output type collapses to `never`. Wrap async parse explicitly so the schema
