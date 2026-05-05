@@ -4,7 +4,7 @@
 # socat bridge from VSOCK to TCP loopback. No KMS, no outbound network.
 
 # ---------- Stage 1: builder ----------
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /repo
 
 RUN apk add --no-cache python3 make g++ git
@@ -31,7 +31,7 @@ RUN cd yarn-project && \
     yarn workspace @oxide/tee-enclave build
 
 # ---------- Stage 2: runtime ----------
-FROM node:20-alpine AS runtime
+FROM node:24-alpine AS runtime
 WORKDIR /app
 
 # socat bridges VSOCK→TCP for the inbound RPC; gcc/musl-dev temporarily for nsm-attest.

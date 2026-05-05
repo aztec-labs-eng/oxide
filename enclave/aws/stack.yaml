@@ -1,0 +1,138 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Single-instance test rig for the oxide-tee Nitro enclave. Lands in the default VPC of the
+  region you deploy to (us-east-1 recommended). c5.xlarge by default. Installs nitro-cli +
+  Docker + Node 24 via UserData, configures the enclave allocator to match the systemd unit
+  in enclave/systemd/oxide-tee-enclave.service, and pins a public Elastic IP so the address
+  survives stop/start.
+
+Parameters:
+  KeyName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: Existing EC2 key pair name in this region. Create with `aws ec2 create-key-pair --key-name oxide-tee-test --query KeyMaterial --output text > ~/.ssh/oxide-tee-test.pem && chmod 600 ~/.ssh/oxide-tee-test.pem` first.
+
+  AllowedSshCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: >-
+      CIDR allowed to SSH (port 22). Default is open since SSH is key-only on AL2023;
+      override with `$(curl -s ifconfig.me)/32` if you want to lock down further.
+    AllowedPattern: ^(\d{1,3}\.){3}\d{1,3}/\d{1,2}$
+
+  InstanceType:
+    Type: String
+    Default: c5.xlarge
+    AllowedValues:
+      - c5.xlarge
+      - c5.2xlarge
+      - m5.xlarge
+      - m5.2xlarge
+      - r5.xlarge
+    Description: >-
+      Nitro-capable EC2 type. T-family / bare-metal / X1 are excluded by Nitro Enclaves.
+      c5.xlarge gives 4 vCPU / 8 GB which leaves room for a 2 vCPU / 3 GB enclave + the
+      operator process + Docker + testnet RPC client.
+
+  LatestAl2023Ami:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Description: Latest Amazon Linux 2023 AMI, resolved at deploy time via SSM.
+
+Resources:
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        # Lets you fall back to `aws ssm start-session` if SSH ever stops working.
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref Role]
+
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: oxide-tee-test SSH-only
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref AllowedSshCidr
+          Description: SSH from operator
+      Tags:
+        - { Key: Name, Value: oxide-tee-test }
+
+  Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAl2023Ami
+      InstanceType: !Ref InstanceType
+      KeyName: !Ref KeyName
+      IamInstanceProfile: !Ref InstanceProfile
+      SecurityGroupIds: [!Ref SecurityGroup]
+      EnclaveOptions:
+        Enabled: true
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 50
+            VolumeType: gp3
+            DeleteOnTermination: true
+      Tags:
+        - { Key: Name, Value: oxide-tee-test }
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          set -euxo pipefail
+
+          # Base packages: nitro-cli + Docker + tooling. AL2023 ships these in default repos.
+          dnf -y update
+          dnf -y install aws-nitro-enclaves-cli aws-nitro-enclaves-cli-devel docker git rsync jq
+
+          # Node 24 from NodeSource (AL2023 default 'nodejs' is 18).
+          curl -fsSL https://rpm.nodesource.com/setup_24.x | bash -
+          dnf -y install nodejs
+          corepack enable
+
+          # Allocator: 2 vCPU / 3 GB matches enclave/systemd/oxide-tee-enclave.service.
+          sed -i 's/^cpu_count:.*/cpu_count: 2/'      /etc/nitro_enclaves/allocator.yaml
+          sed -i 's/^memory_mib:.*/memory_mib: 3072/' /etc/nitro_enclaves/allocator.yaml
+
+          # ec2-user needs ne (nitro-cli) and docker groups; takes effect on next login.
+          usermod -aG ne     ec2-user
+          usermod -aG docker ec2-user
+
+          # Persistence path the systemd unit reads.
+          mkdir -p /var/lib/oxide-tee
+          chown ec2-user:ec2-user /var/lib/oxide-tee
+
+          # Bring services up.
+          systemctl enable --now docker
+          systemctl enable --now nitro-enclaves-allocator.service
+
+  Eip:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref Instance
+      Tags:
+        - { Key: Name, Value: oxide-tee-test }
+
+Outputs:
+  InstanceId:
+    Description: EC2 instance id (for `aws ssm start-session --target <id>`).
+    Value: !Ref Instance
+  PublicIp:
+    Description: Elastic IP attached to the instance.
+    Value: !Ref Eip
+  SshCommand:
+    Description: Copy-paste this to SSH in.
+    Value: !Sub "ssh -i ~/.ssh/${KeyName}.pem ec2-user@${Eip}"
