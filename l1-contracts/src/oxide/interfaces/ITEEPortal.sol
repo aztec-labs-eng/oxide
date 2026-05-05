@@ -24,6 +24,20 @@ interface ITEEPortal {
     external
     returns (bytes32 key, uint256 index);
 
+  /**
+   * @notice Escrow underlying on behalf of a separate KYC'd subject.
+   * @dev `msg.sender` is the ERC20 payer; the predicate is verified against `_depositor`.
+   *      Used by the stealth-deposit flow where the just-deployed `StealthDeposit`
+   *      contract is the payer but the predicate must continue to gate against the
+   *      original KYC'd depositor address.
+   */
+  function depositFor(
+    address _depositor,
+    bytes32 _recipientHash,
+    uint256 _amount,
+    bytes calldata _predicateAuth
+  ) external returns (bytes32 key, uint256 index);
+
   function freeze() external;
 
   function withdraw(

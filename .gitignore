@@ -2,6 +2,7 @@ node_modules/
 dest/
 target/
 out/
+coverage/
 .tsbuildinfo
 .yarn/cache
 .yarn/install-state.gz
@@ -10,3 +11,4 @@ out/
 .yarn/
 l1-contracts/cache/
 codegenCache.json
+*.local.md

@@ -240,15 +240,40 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     override(ITEEPortal)
     returns (bytes32 key, uint256 index)
   {
+    return _deposit(msg.sender, _predicateAuth, _recipientHash, _amount, msg.sender);
+  }
+
+  /**
+   * @notice Escrow underlying on behalf of a separate KYC'd subject.
+   * @dev The predicate is evaluated against `_depositor`; `msg.sender` is the ERC20 payer.
+   *      The recipient hash and amount commitments are unchanged from `deposit`, so the
+   *      L2 claim path is identical for both entry points.
+   */
+  function depositFor(
+    address _depositor,
+    bytes32 _recipientHash,
+    uint256 _amount,
+    bytes calldata _predicateAuth
+  ) external override(ITEEPortal) returns (bytes32 key, uint256 index) {
+    return _deposit(_depositor, _predicateAuth, _recipientHash, _amount, msg.sender);
+  }
+
+  function _deposit(
+    address _subject,
+    bytes calldata _predicateAuth,
+    bytes32 _recipientHash,
+    uint256 _amount,
+    address _payer
+  ) internal returns (bytes32 key, uint256 index) {
     require($initialized, Uninitialized());
     require(!$frozen, FrozenPortal());
     require(_amount <= type(uint128).max, AmountTooLarge());
-    require(PREDICATE.verify(msg.sender, _predicateAuth), PredicateFailed());
+    require(PREDICATE.verify(_subject, _predicateAuth), PredicateFailed());
     _markUsage(_amount);
 
     bytes32 contentHash = Hash.sha256ToField(abi.encodeWithSignature("claim(bytes32,uint256)", _recipientHash, _amount));
 
-    UNDERLYING.safeTransferFrom(msg.sender, address(this), _amount);
+    UNDERLYING.safeTransferFrom(_payer, address(this), _amount);
 
     (key, index) = INBOX.sendL2Message(
       DataStructures.L2Actor({actor: $l2Bridge, version: ROLLUP_VERSION}), contentHash, CONSTANT_SECRET_HASH
