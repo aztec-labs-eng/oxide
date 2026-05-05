@@ -14,14 +14,19 @@ import {
 
 import * as net from 'node:net';
 
+import { verifyAttestation } from './attestation_verify.js';
 import {
   type AttestationData,
   type RpcMethod,
   type RpcParams,
   type RpcResult,
   decodeResponse,
+  decodeResponseEnvelope,
+  encodeEncryptedRequest,
   encodeRequest,
+  parseInnerResult,
 } from './codec.js';
+import { sealRequest } from './encryption.js';
 import { FrameReader, frame } from './framing.js';
 
 /**
@@ -67,31 +72,65 @@ export class TcpTransport implements RemoteTeeSignerTransport {
   }
 }
 
+export interface RemoteTeeSignerOptions {
+  timeoutMs?: number;
+  /**
+   * Allow real-Nitro (non-stub) attestations whose user_data we don't verify in-process yet.
+   * Default `false` — set explicitly only after externally verifying the COSE_Sign1 doc.
+   */
+  allowUnverifiedNitro?: boolean;
+}
+
 /**
  * `TeeSigner` that proxies every signing call to an enclave over a framed JSON RPC.
  * Keys never leave the enclave; this object holds only the public key + eth address it
  * fetched at `init`/`getAttestation` time.
+ *
+ * Confidentiality: by default every RPC except `getAttestation` is HPKE-sealed to the
+ * enclave's static X25519 pubkey (committed in attestation user_data). The transport host
+ * (operator) only ever sees ciphertext + the plaintext getAttestation exchange.
  */
 export class RemoteTeeSigner implements TeeSigner {
   private cachedAttestation?: AttestationData;
+  private verifiedEncryptionPubkey?: Buffer;
   private readonly timeoutMs: number;
+  private readonly bridgeContext: BridgeContext;
+  private readonly allowUnverifiedNitro: boolean;
 
   constructor(
     private readonly transport: RemoteTeeSignerTransport,
-    { timeoutMs = 60_000 }: { timeoutMs?: number } = {},
+    bridgeContext: BridgeContext,
+    options: RemoteTeeSignerOptions = {},
   ) {
-    this.timeoutMs = timeoutMs;
+    this.timeoutMs = options.timeoutMs ?? 60_000;
+    this.bridgeContext = bridgeContext;
+    this.allowUnverifiedNitro = options.allowUnverifiedNitro ?? false;
   }
 
   /**
-   * Fetch the boot attestation. The enclave generated keys + the attestation document at boot
-   * (against the bridge context baked into PCR0); this just retrieves them. Must be called once
-   * before reading `publicKey` / `ethAddress`.
+   * Fetch the boot attestation, recompute the expected user_data from the bridge context, and
+   * compare against the embedded user_data. On success the encryption pubkey is cached and
+   * trusted; on mismatch this throws and no encrypted RPC will be issued. Must be called once
+   * before any signing method or before reading `publicKey` / `ethAddress`.
    */
   async getAttestation(): Promise<AttestationData> {
-    const result = await this.call('getAttestation', undefined);
+    const result = await this.callPlaintext('getAttestation', undefined);
     this.cachedAttestation = result;
+    this.verifyAttestation();
     return result;
+  }
+
+  /**
+   * Re-run user_data verification against the cached attestation. Mostly useful in tests; in
+   * production every `getAttestation` call already verifies before returning.
+   */
+  verifyAttestation(): Buffer {
+    const attestation = this.requireAttestation();
+    const verified = verifyAttestation(attestation, this.bridgeContext, {
+      allowUnverifiedNitro: this.allowUnverifiedNitro,
+    });
+    this.verifiedEncryptionPubkey = verified.encryptionPublicKey;
+    return verified.encryptionPublicKey;
   }
 
   get publicKey(): Point {
@@ -127,14 +166,48 @@ export class RemoteTeeSigner implements TeeSigner {
 
   private requireAttestation(): AttestationData {
     if (!this.cachedAttestation) {
-      throw new Error('RemoteTeeSigner: call init() or getAttestation() before reading publicKey/ethAddress');
+      throw new Error('RemoteTeeSigner: call getAttestation() before reading publicKey/ethAddress');
     }
     return this.cachedAttestation;
   }
 
-  private async call<M extends RpcMethod>(method: M, params: RpcParams<M>): Promise<RpcResult<M>> {
+  private requireEncryptionPubkey(): Buffer {
+    if (!this.verifiedEncryptionPubkey) {
+      throw new Error(
+        'RemoteTeeSigner: encryption pubkey not verified — call verifyAttestation(bridgeContext) ' +
+          'or pass `bridgeContext` to the constructor before issuing signing calls',
+      );
+    }
+    return this.verifiedEncryptionPubkey;
+  }
+
+  /** Plaintext path — only `getAttestation` may use it. */
+  private async callPlaintext<M extends RpcMethod>(method: M, params: RpcParams<M>): Promise<RpcResult<M>> {
     const respJson = await this.roundTrip(encodeRequest(method, params));
     return await decodeResponse(method, respJson);
+  }
+
+  private async call<M extends RpcMethod>(method: M, params: RpcParams<M>): Promise<RpcResult<M>> {
+    const recipient = this.requireEncryptionPubkey();
+    const innerJson = encodeRequest(method, params);
+    const sealed = await sealRequest(recipient, Buffer.from(innerJson, 'utf8'));
+    const respJson = await this.roundTrip(encodeEncryptedRequest(sealed.wirePayload));
+    const env = await decodeResponseEnvelope(respJson);
+    if (env.kind === 'error') {
+      throw new Error(`Enclave RPC error (${method}): ${env.error}`);
+    }
+    if (env.kind !== 'encrypted') {
+      throw new Error(`Enclave RPC error (${method}): expected encrypted response, got plaintext`);
+    }
+    const innerPlaintext = await sealed.openResponse(env.ciphertext);
+    const inner = await decodeResponseEnvelope(innerPlaintext.toString('utf8'));
+    if (inner.kind === 'error') {
+      throw new Error(`Enclave RPC error (${method}): ${inner.error}`);
+    }
+    if (inner.kind !== 'plaintext') {
+      throw new Error(`Enclave RPC error (${method}): nested encrypted response is not allowed`);
+    }
+    return await parseInnerResult(method, inner.result);
   }
 
   private async roundTrip(reqJson: string): Promise<string> {

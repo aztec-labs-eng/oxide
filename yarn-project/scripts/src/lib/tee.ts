@@ -70,9 +70,12 @@ export function enclaveTransportFromEnv(): { transport: RemoteTeeSignerTransport
 export async function loadTeeSigner(node: AztecNode): Promise<TeeSigner> {
   const remote = enclaveTransportFromEnv();
   if (remote) {
-    const signer = new RemoteTeeSigner(remote.transport);
-    // Already-running enclave is bound to the bridge it was started with;
-    // pull the boot attestation so publicKey/ethAddress getters work synchronously.
+    // Build bridgeContext eagerly so getAttestation() can verify the user_data binding
+    // (signing pk ‖ eth ‖ X25519 pk ‖ bridge) and trust the encryption pubkey before any
+    // signing call seals to it. allowUnverifiedNitro is needed until in-process COSE/CBOR
+    // parsing lands; until then the operator vouches for the attestation out-of-band.
+    const bridgeContext = await buildBridgeContext(node);
+    const signer = new RemoteTeeSigner(remote.transport, bridgeContext, { allowUnverifiedNitro: true });
     await signer.getAttestation();
     return signer;
   }

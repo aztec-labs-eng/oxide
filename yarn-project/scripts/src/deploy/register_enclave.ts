@@ -42,21 +42,29 @@ async function main() {
 
   const bridgeContext = await buildBridgeContext(ctx.node);
 
-  const signer = new RemoteTeeSigner(remote.transport);
+  // bridgeContext: getAttestation() runs the user_data binding check (rejects a tampered
+  // encryption pubkey before we ever trust the keys we're about to register on L1).
+  const signer = new RemoteTeeSigner(remote.transport, bridgeContext, { allowUnverifiedNitro: true });
 
   // ──────────────────────────────────────────────────────────────────────
   // Step 2: fetch boot (publicKeys, attestation). The enclave generated these against
   // the bridge context baked into its PCR0 at build time. Verify user_data matches
-  // sha256(gx ‖ gy ‖ eth ‖ bridgeContextHash) for the bridge we expect before trusting
-  // the keys, then verify PCR0 against the published EIF measurements out of band.
+  // sha256(domain ‖ gx ‖ gy ‖ eth ‖ x25519Pk ‖ bridgeContext) for the bridge we expect before
+  // trusting the keys, then verify PCR0 against the published EIF measurements out of band.
   // ──────────────────────────────────────────────────────────────────────
   console.log('Fetching boot attestation from enclave...');
   const attested = await signer.getAttestation();
 
-  const expectedUserData = buildAttestationUserData(signer.publicKey, signer.ethAddress, bridgeContext);
+  const expectedUserData = buildAttestationUserData(
+    signer.publicKey,
+    signer.ethAddress,
+    attested.encryptionPublicKey,
+    bridgeContext,
+  );
   console.log(
     `  enclave keys:     eth=${signer.ethAddress} grumpkinX=${signer.publicKey.x} grumpkinY=${signer.publicKey.y}`,
   );
+  console.log(`  encryption pubkey: 0x${attested.encryptionPublicKey.toString('hex')}`);
   console.log(`  expected userData: 0x${expectedUserData.toString('hex')}`);
   console.log(`  attestation bytes: ${attested.attestation.length}`);
 

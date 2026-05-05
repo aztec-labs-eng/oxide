@@ -13,14 +13,21 @@ import {
   type AttestationData,
   type RpcMethod,
   decodeRequest,
+  encodeEncryptedResponse,
   encodeErrorResponse,
   encodeOkResponse,
   parseParams,
 } from './codec.js';
+import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest } from './encryption.js';
 import { FrameReader, frame } from './framing.js';
 
 export interface EnclaveDispatcher {
   handle(method: RpcMethod, params: unknown): Promise<unknown>;
+  isPlaintextAllowed(method: RpcMethod): boolean;
+  openEncryptedPayload(payload: Buffer): Promise<{
+    innerPlaintext: Buffer;
+    sealResponse: (innerPlaintext: Buffer) => Promise<Buffer>;
+  }>;
 }
 
 /**
@@ -30,27 +37,57 @@ export interface EnclaveDispatcher {
  * at build time, so it ends up inside PCR0. There is no `init` RPC; clients only see
  * `getAttestation` + the four `sign*` methods.
  */
+/**
+ * Methods clients are allowed to call without encryption. Currently only the bootstrap RPC —
+ * everything else carries private payloads and must be tunneled through HPKE.
+ */
+const PLAINTEXT_METHODS: ReadonlySet<RpcMethod> = new Set(['getAttestation']);
+
 export class EnclaveSession implements EnclaveDispatcher {
   private constructor(
     private readonly signer: LocalTeeSigner,
+    private readonly encryptionKeypair: EnclaveEncryptionKeypair,
     private readonly attestation: AttestationData,
   ) {}
 
   static async create(bridgeContext: BridgeContext, attestationProvider: AttestationProvider): Promise<EnclaveSession> {
     const signer = await LocalTeeSigner.random(bridgeContext);
-    const userData = buildAttestationUserData(signer.publicKey, signer.ethAddress, bridgeContext);
+    const encryptionKeypair = await generateEncryptionKeypair();
+    const userData = buildAttestationUserData(
+      signer.publicKey,
+      signer.ethAddress,
+      encryptionKeypair.publicKey,
+      bridgeContext,
+    );
     const attestation = await attestationProvider.attest(userData);
-    return new EnclaveSession(signer, {
+    return new EnclaveSession(signer, encryptionKeypair, {
       attestation,
       publicKeyX: signer.publicKey.x,
       publicKeyY: signer.publicKey.y,
       ethAddress: signer.ethAddress,
+      encryptionPublicKey: encryptionKeypair.publicKey,
     });
   }
 
   /** Public surface for boot-time logging — full doc is exposed via the RPC. */
   get bootAttestation(): AttestationData {
     return this.attestation;
+  }
+
+  /** Used by the connection handler to open inbound encrypted frames. */
+  get encryption(): EnclaveEncryptionKeypair {
+    return this.encryptionKeypair;
+  }
+
+  isPlaintextAllowed(method: RpcMethod): boolean {
+    return PLAINTEXT_METHODS.has(method);
+  }
+
+  openEncryptedPayload(payload: Buffer): Promise<{
+    innerPlaintext: Buffer;
+    sealResponse: (innerPlaintext: Buffer) => Promise<Buffer>;
+  }> {
+    return openRequest(this.encryptionKeypair, payload);
   }
 
   async handle(method: RpcMethod, rawParams: unknown): Promise<unknown> {
@@ -117,14 +154,42 @@ export function startRpcServer(
 async function handleFrame(socket: net.Socket, dispatcher: EnclaveDispatcher, payload: Buffer): Promise<void> {
   let response: string;
   try {
-    const req = await decodeRequest(payload.toString('utf8'));
-    const result = await dispatcher.handle(req.method, req.params);
-    response = encodeOkResponse(result);
+    response = await dispatchFrame(dispatcher, payload);
   } catch (err) {
     response = encodeErrorResponse(err);
   }
   socket.write(frame(response));
   socket.end();
+}
+
+async function dispatchFrame(dispatcher: EnclaveDispatcher, payload: Buffer): Promise<string> {
+  const req = await decodeRequest(payload.toString('utf8'));
+  if (req.kind === 'plaintext') {
+    if (!dispatcher.isPlaintextAllowed(req.method)) {
+      throw new Error(`method not allowed in plaintext: ${req.method}`);
+    }
+    const result = await dispatcher.handle(req.method, req.params);
+    return encodeOkResponse(result);
+  }
+  // Encrypted: open the outer payload, dispatch the inner JSON-RPC, and seal the response.
+  const opened = await dispatcher.openEncryptedPayload(req.payload);
+  const innerJson = opened.innerPlaintext.toString('utf8');
+  const innerResponseJson = await dispatchInner(dispatcher, innerJson);
+  const sealed = await opened.sealResponse(Buffer.from(innerResponseJson, 'utf8'));
+  return encodeEncryptedResponse(sealed);
+}
+
+async function dispatchInner(dispatcher: EnclaveDispatcher, innerJson: string): Promise<string> {
+  try {
+    const inner = await decodeRequest(innerJson);
+    if (inner.kind !== 'plaintext') {
+      throw new Error('encrypted-in-encrypted requests are not allowed');
+    }
+    const result = await dispatcher.handle(inner.method, inner.params);
+    return encodeOkResponse(result);
+  } catch (err) {
+    return encodeErrorResponse(err);
+  }
 }
 
 function sendErrorAndClose(socket: net.Socket, err: unknown): void {
