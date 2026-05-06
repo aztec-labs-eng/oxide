@@ -9,7 +9,7 @@ ExecStartPre=/usr/bin/nitro-cli terminate-enclave --all
 ExecStart=/usr/bin/nitro-cli run-enclave \
     --eif-path /var/lib/oxide-tee/oxide-tee.eif \
     --cpu-count 2 \
-    --memory 3072 \
+    --memory 10240 \
     --enclave-cid 16 \
     --attach-console
 ExecStop=/usr/bin/nitro-cli terminate-enclave --all

@@ -156,6 +156,7 @@ async function handleFrame(socket: net.Socket, dispatcher: EnclaveDispatcher, pa
   try {
     response = await dispatchFrame(dispatcher, payload);
   } catch (err) {
+    logEnclaveError('outer', err);
     response = encodeErrorResponse(err);
   }
   socket.write(frame(response));
@@ -188,14 +189,28 @@ async function dispatchInner(dispatcher: EnclaveDispatcher, innerJson: string): 
     const result = await dispatcher.handle(inner.method, inner.params);
     return encodeOkResponse(result);
   } catch (err) {
+    logEnclaveError('inner', err);
     return encodeErrorResponse(err);
   }
 }
 
 function sendErrorAndClose(socket: net.Socket, err: unknown): void {
+  logEnclaveError('frame', err);
   try {
     socket.write(frame(encodeErrorResponse(err)));
   } finally {
     socket.end();
   }
+}
+
+/**
+ * Log dispatch errors to stderr so the enclave's journalctl shows them. Without this, errors
+ * just get encoded into the response envelope and the enclave looks idle from the host.
+ * Stack traces are emitted because the enclave is single-tenant and these errors are signal,
+ * not data leakage (the inner method is already known to the operator from the wire envelope
+ * before encryption — only inner payload contents are sensitive).
+ */
+function logEnclaveError(stage: string, err: unknown): void {
+  const e = err instanceof Error ? err : new Error(String(err));
+  console.error(`[oxide-tee enclave] ${stage} error:`, e.stack ?? e.message);
 }

@@ -3,9 +3,15 @@
 # then execs the Node enclave app. No outbound network — the signer is pure.
 set -eu
 
-# Loopback (Nitro Enclaves don't have it by default).
-ip addr add 127.0.0.1/8 dev lo 2>/dev/null || true
-ip link set lo up 2>/dev/null || true
+# Loopback (Nitro Enclaves don't have it by default). Without lo up, the inbound socat
+# can't reach the Node app on 127.0.0.1:$TCP_PORT and bytes silently disappear. Make
+# failures here loud so we don't repeat that debugging session.
+if ! command -v ip >/dev/null 2>&1; then
+    echo "[start.sh] FATAL: 'ip' missing from image; install iproute2 in the Dockerfile." >&2
+    exit 1
+fi
+ip addr add 127.0.0.1/8 dev lo
+ip link set lo up
 
 VSOCK_PORT="${OXIDE_TEE_VSOCK_LISTEN_PORT:-5000}"
 TCP_PORT="${OXIDE_TEE_LISTEN_PORT:-5001}"

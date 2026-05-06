@@ -1,0 +1,49 @@
+# Build context shrinking for enclave/Dockerfile (build context = repo root).
+# Goal: only ship what the enclave actually needs.
+
+# All node_modules — re-installed inside the container, linux-native.
+**/node_modules
+
+# Our @oxide/* dest dirs — rebuilt by the in-container `yarn ... build`.
+yarn-project/*/dest
+yarn-project/*/.tsbuildinfo
+
+# Repo-level junk
+.git
+.github
+.attestations
+*.pem
+*.key
+
+# Heavy aztec_packages subtrees the enclave never imports. Anything *not* under
+# aztec_packages/yarn-project/ or aztec_packages/barretenberg/ts/ is irrelevant.
+aztec_packages/.git
+aztec_packages/.github
+aztec_packages/avm-transpiler
+aztec_packages/barretenberg/cpp
+aztec_packages/barretenberg/acir_tests
+aztec_packages/barretenberg/docs
+aztec_packages/barretenberg/sol
+aztec_packages/boxes
+aztec_packages/build-system
+aztec_packages/build_manifest.yml
+aztec_packages/ci3
+aztec_packages/ci-fast.yml
+aztec_packages/cspell.json
+aztec_packages/docs
+aztec_packages/iac
+aztec_packages/l1-contracts
+# aztec_packages/yarn-project/* portal:/file: into all five noir/packages/* subdirs
+# (acvm_js, noir_codegen, noir_js, noirc_abi, types). ~7.7 MB total. Exclude the rest
+# of noir/ (1.2 GB of Rust source + build artifacts).
+# (Docker rule: can't re-include if any parent dir is excluded — so we exclude
+# `noir/*` not `noir`, then walk back down with `!`.)
+aztec_packages/noir/*
+!aztec_packages/noir/packages
+aztec_packages/noir-projects
+aztec_packages/playground
+aztec_packages/release-image
+aztec_packages/spartan
+
+# All aztec_packages/yarn-project workspaces stay — excluding any single one breaks
+# `yarn install --immutable` because the lockfile references its deps. Not worth the dance.

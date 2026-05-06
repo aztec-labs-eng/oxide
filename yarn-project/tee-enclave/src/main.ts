@@ -12,6 +12,7 @@
 // In production these env vars are baked into the EIF via Dockerfile ARGs so they end up
 // inside PCR0; in local-dev they come straight from `scripts/.env`. The protocol-wide
 // constant secret is hardcoded in `@oxide/tee/types.ts` as `BRIDGE_CONSTANT_SECRET`.
+import { Barretenberg } from '@aztec/bb.js';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { EthAddress } from '@aztec/stdlib/block';
 
@@ -19,6 +20,15 @@ import type { BridgeContext } from '@oxide/tee/types.js';
 
 import { defaultAttestationProvider } from './attestation.js';
 import { EnclaveSession, startRpcServer } from './rpc.js';
+
+// `@aztec/foundation/crypto/poseidon` uses the async `Barretenberg.initSingleton()` on Node,
+// and `Barretenberg.new()` calls `initSRSChonk(getDefaultSrsSize())` with a default of 2^20 —
+// which lazily downloads the 64 MB BN254 G1 file from crs.aztec-cdn.foundation the first time
+// poseidon2Hash runs. Inside the enclave there is no outbound network, so the first sign
+// request fails with "TypeError: fetch failed". Force srsSize=1 so the 128-byte minimal G1
+// we bake into the image at /app/.bb-crs is sufficient. The grumpkin CRS is loaded full-size
+// regardless (~4 MB), already pre-downloaded.
+(Barretenberg.prototype as { getDefaultSrsSize: () => number }).getDefaultSrsSize = () => 1;
 
 const LISTEN_PORT = parseInt(process.env.OXIDE_TEE_LISTEN_PORT ?? '5001', 10);
 

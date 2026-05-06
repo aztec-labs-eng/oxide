@@ -6,6 +6,7 @@ import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
 import { Secp256k1Signer } from '@aztec/foundation/crypto/secp256k1-signer';
 
 import {
+  HttpTransport,
   RemoteTeeSigner,
   type RemoteTeeSignerTransport,
   TcpTransport,
@@ -49,11 +50,14 @@ export async function buildBridgeContext(node: AztecNode): Promise<BridgeContext
 }
 
 /**
- * Picks an enclave transport from env. `TEE_ENCLAVE_VSOCK_CID` wins over `TEE_ENCLAVE_TCP_HOST`
- * if both are set. Returns `undefined` to mean "no remote enclave configured" — caller falls
- * back to in-process `LocalTeeSigner`.
+ * Picks an enclave transport from env. Priority: HTTP > VSOCK > TCP. Returns `undefined` to
+ * mean "no remote enclave configured" — caller falls back to in-process `LocalTeeSigner`.
  */
 export function enclaveTransportFromEnv(): { transport: RemoteTeeSignerTransport; label: string } | undefined {
+  if (process.env.TEE_ENCLAVE_HTTP_URL) {
+    const url = process.env.TEE_ENCLAVE_HTTP_URL;
+    return { transport: new HttpTransport(url), label: `http ${url}` };
+  }
   if (process.env.TEE_ENCLAVE_VSOCK_CID) {
     const cid = parseInt(process.env.TEE_ENCLAVE_VSOCK_CID, 10);
     const port = parseInt(process.env.TEE_ENCLAVE_VSOCK_PORT ?? '5000', 10);

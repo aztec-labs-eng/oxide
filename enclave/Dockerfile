@@ -1,45 +1,79 @@
-# Build context = repo root.
-# Multi-stage: builder runs yarn install + tee package build under Linux/musl;
+# Build context = repo root. The repo's .dockerignore keeps the context small (no
+# node_modules, no aztec_packages/cpp/noir/spartan/etc).
+#
+# Multi-stage: builder runs yarn install + tee package build under Linux/glibc
+# (Debian-slim — Alpine/musl breaks @crate-crypto/node-eth-kzg, which is pulled in
+# transitively via @aztec/stdlib → @aztec/blob-lib and only ships glibc binaries);
 # runtime is a slim image that hosts the compiled JS, the NSM helper, and a
 # socat bridge from VSOCK to TCP loopback. No KMS, no outbound network.
 
 # ---------- Stage 1: builder ----------
-FROM node:24-alpine AS builder
+FROM node:24-slim AS builder
 WORKDIR /repo
 
-RUN apk add --no-cache python3 make g++ git
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3 make g++ git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Activate the pinned yarn version once, up front. All three `yarn install`s below depend on it.
+RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 
 # Cache-busting hash over enclave-relevant source. Pass as:
 #   --build-arg SOURCE_HASH=$(find yarn-project/tee/src enclave -type f | sort | xargs sha256sum | sha256sum | cut -d' ' -f1)
 ARG SOURCE_HASH=dev
 RUN echo "source_hash=${SOURCE_HASH}" > /tmp/.source-hash
 
-# Copy yarn workspace skeleton + the vendored aztec_packages the tee deps link: into.
+# Copy yarn workspace skeleton + the slices of aztec_packages the enclave actually needs.
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
 COPY yarn-project/.yarn /repo/yarn-project/.yarn
+# Every workspace's package.json must be visible so `yarn install --immutable` sees a workspace
+# tree that matches the lockfile. Source for non-enclave workspaces is intentionally NOT copied —
+# only their deps are resolved, and only @oxide/tee + @oxide/tee-enclave actually get built.
+COPY yarn-project/end-to-end-oxide/package.json /repo/yarn-project/end-to-end-oxide/package.json
+COPY yarn-project/escape-door-proof/package.json /repo/yarn-project/escape-door-proof/package.json
+COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
+COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/tee /repo/yarn-project/tee
 COPY yarn-project/tee-enclave /repo/yarn-project/tee-enclave
-COPY aztec_packages /repo/aztec_packages
+# Only the slices of aztec_packages the enclave links into. cpp/spartan/playground/etc are
+# excluded by .dockerignore. Their pre-built dest/ dirs ship as-is (TypeScript output, no
+# platform-specific bits — node_modules is rebuilt fresh below).
+COPY aztec_packages/yarn-project /repo/aztec_packages/yarn-project
+COPY aztec_packages/barretenberg/ts /repo/aztec_packages/barretenberg/ts
+# noir/packages/* — all five portal:/file: targets that aztec_packages/yarn-project
+# depends on (acvm_js, noir_codegen, noir_js, noirc_abi, types). ~7.7 MB total.
+COPY aztec_packages/noir/packages /repo/aztec_packages/noir/packages
+
+# Install dependencies linux-native, in-tree. .yarn/cache is offline so neither needs the network.
+RUN cd aztec_packages/barretenberg/ts && yarn install --immutable
+RUN cd aztec_packages/yarn-project && yarn install --immutable
 
 # Build only the two workspace packages the enclave needs. Yarn workspaces require all workspace
 # package.json files to be present even for a partial build, but with `nodeLinker: node-modules`
 # yarn won't try to build sibling workspaces unless asked.
 RUN cd yarn-project && \
-    corepack enable && corepack prepare yarn@4.5.2 --activate && \
     yarn install --immutable && \
     yarn workspace @oxide/tee build && \
     yarn workspace @oxide/tee-enclave build
 
 # ---------- Stage 2: runtime ----------
-FROM node:24-alpine AS runtime
+FROM node:24-slim AS runtime
 WORKDIR /app
 
-# socat bridges VSOCK→TCP for the inbound RPC; gcc/musl-dev temporarily for nsm-attest.
-RUN apk add --no-cache socat gcc musl-dev curl
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      socat curl ca-certificates \
+      iproute2 \
+    && rm -rf /var/lib/apt/lists/*
+# iproute2: provides `ip`, used by start.sh to bring loopback up. Without it the enclave's
+# internal socat can't connect to 127.0.0.1:5001 (the Node app), so the operator's request
+# vanishes silently — "Network is unreachable".
+
+# Build nsm-attest in a throwaway gcc layer.
 COPY enclave/nsm-attest.c /tmp/nsm-attest.c
-RUN gcc -static -O2 -o /usr/bin/nsm-attest /tmp/nsm-attest.c && \
-    rm /tmp/nsm-attest.c && \
-    apk del gcc musl-dev
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev \
+    && gcc -static -O2 -o /usr/bin/nsm-attest /tmp/nsm-attest.c \
+    && apt-get purge -y gcc libc6-dev && apt-get autoremove -y \
+    && rm /tmp/nsm-attest.c && rm -rf /var/lib/apt/lists/*
 
 # Pre-download Barretenberg CRS data so bb.js WASM has no runtime network dependency.
 # Same URLs as the ~/nitro-enclave reference.
@@ -47,7 +81,7 @@ RUN mkdir -p /app/.bb-crs && \
     curl -sf -o /app/.bb-crs/bn254_g2.dat "https://crs.aztec-cdn.foundation/g2.dat" && \
     curl -sf -H "Range: bytes=0-127" -o /app/.bb-crs/bn254_g1.dat "https://crs.aztec-cdn.foundation/g1.dat" && \
     curl -sf -o /app/.bb-crs/grumpkin_g1.flat.dat "https://crs.aztec-cdn.foundation/grumpkin_g1.dat" && \
-    apk del curl
+    apt-get purge -y curl && apt-get autoremove -y
 ENV CRS_PATH=/app/.bb-crs
 
 # Bring in the built packages + the dependency graph (aztec_packages + workspace node_modules).
@@ -58,9 +92,17 @@ COPY --from=builder /repo/yarn-project/tee-enclave/package.json /app/yarn-projec
 COPY --from=builder /repo/yarn-project/node_modules /app/yarn-project/node_modules
 COPY --from=builder /repo/aztec_packages /app/aztec_packages
 
-# Strip native bb.js binaries — force the WASM fallback path (Alpine/musl glibc mismatch).
-RUN find /app -path '*/bb.js/build/*' -name 'bb' -delete 2>/dev/null || true && \
-    find /app -name 'nodejs_module.node' -delete 2>/dev/null || true
+# Force bb.js to use the WASM backend rather than spawning the prebuilt native `bb` binary.
+# The shipped binary has dynamic library deps that aren't all present in the slim base image,
+# so spawning it fails with "Native backend process exited with code 1" mid-request. WASM is
+# slower but works out-of-the-box.
+# Path is aztec_packages/barretenberg/ts/build/<arch>/bb in the current bb.js layout
+# (older layout was bb.js/build/<arch>/bb — patterns updated to match both, defense in depth).
+RUN find /app -path '*/barretenberg/ts/build/*' -name 'bb' -type f -delete 2>/dev/null || true && \
+    find /app -path '*/bb.js/build/*' -name 'bb' -type f -delete 2>/dev/null || true && \
+    find /app -name 'nodejs_module.node' -delete 2>/dev/null || true && \
+    echo "── post-delete: any bb binaries left? ──" && \
+    find /app -name 'bb' -type f -executable
 
 ENV HARDWARE_CONCURRENCY=1
 ENV OXIDE_TEE_LISTEN_PORT=5001
