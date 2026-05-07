@@ -17,11 +17,11 @@ import { produceAncestorEffectsHints } from '@oxide/oxide-client/index.js';
 import * as ops from '@oxide/oxide-client/operations.js';
 import type { NullificationEffectData, SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
 import { computeStealthRecipientHash, getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
-import { TeeSigner } from '@oxide/tee/signer.js';
 import {
   type BridgeContext,
   type ForcedExitFinalizationOutput,
   type SignTokenOperationOutput,
+  type TeeSigner,
   type TokenOperation,
 } from '@oxide/tee/types.js';
 

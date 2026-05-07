@@ -11,7 +11,7 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
-import type { TeeSigner } from '@oxide/tee/signer.js';
+import type { TeeSigner } from '@oxide/tee/types.js';
 
 import sponsoredFpcJson from '../../artifacts/sponsored_fpc_v4.2.0.json' with { type: 'json' };
 import * as accountStore from './account_store.js';

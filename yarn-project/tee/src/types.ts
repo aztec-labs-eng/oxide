@@ -1,13 +1,63 @@
-import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import type { SpongeBlob } from '@aztec/blob-lib';
-import type { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
+import { Fr, GrumpkinScalar, type Point } from '@aztec/aztec.js/fields';
+import { Poseidon2Sponge, SpongeBlob } from '@aztec/blob-lib';
+import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
+import { type ZodFor, schemas, zodFor } from '@aztec/foundation/schemas';
 import type { Tuple } from '@aztec/foundation/serialize';
-import type { MembershipWitness } from '@aztec/foundation/trees';
-import type { AztecAddress } from '@aztec/stdlib/aztec-address';
-import type { BlockHash, EthAddress } from '@aztec/stdlib/block';
+import { MembershipWitness } from '@aztec/foundation/trees';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { type BlockHash, EthAddress } from '@aztec/stdlib/block';
 import { CompleteAddress } from '@aztec/stdlib/contract';
-import type { NullifierMembershipWitness } from '@aztec/stdlib/trees';
-import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
+import { NullifierMembershipWitness } from '@aztec/stdlib/trees';
+import { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
+
+import { z } from 'zod';
+
+// ---------------------------------------------------------------------------
+// Zod schema helpers used to encode the types below for the enclave RPC.
+// Composed with `jsonStringify` (operator) and `jsonParseWithSchema` /
+// `parseAsync` (enclave) from `@aztec/foundation/json-rpc`.
+// ---------------------------------------------------------------------------
+
+const archiveMembershipWitnessSchema = MembershipWitness.schemaFor(ARCHIVE_HEIGHT);
+
+// SpongeBlob has no static .schema in @aztec/blob-lib and no `toJSON`, so jsonStringify emits
+// its enumerable fields. Mirror that shape in Zod and reconstruct the class instances on parse.
+const poseidon2SpongeSchema = z
+  .object({
+    cache: z.array(schemas.Fr).length(3),
+    state: z.array(schemas.Fr).length(4),
+    cacheSize: schemas.Integer,
+    squeezeMode: z.boolean(),
+  })
+  .transform(
+    ({ cache, state, cacheSize, squeezeMode }) =>
+      new Poseidon2Sponge(cache as Tuple<Fr, 3>, state as Tuple<Fr, 4>, cacheSize, squeezeMode),
+  );
+
+const spongeBlobSchema = z
+  .object({
+    sponge: poseidon2SpongeSchema,
+    numAbsorbedFields: schemas.Integer,
+  })
+  .transform(({ sponge, numAbsorbedFields }) => new SpongeBlob(sponge, numAbsorbedFields));
+
+// CompleteAddress.schema returns ZodType<never, ...> because its `fromString` is async and
+// the inferred output type collapses to `never`. Wrap async parse explicitly so the schema
+// produces an actual `CompleteAddress` instance under `parseAsync`. Validation against the
+// owner is rerun by the signer in `validateOwnerPreimage`.
+const completeAddressSchema = z
+  .string()
+  .transform(s => CompleteAddress.fromString(s)) as unknown as ZodFor<CompleteAddress>;
+
+const tupleFrSchema = <N extends number>(n: N) =>
+  z
+    .array(schemas.Fr)
+    .length(n)
+    .transform(arr => arr as Tuple<Fr, N>);
+
+// ---------------------------------------------------------------------------
+// Types + their schemas.
+// ---------------------------------------------------------------------------
 
 /** Hints for proving that a tx's effects are in a block that is an ancestor of a given anchor block. */
 export interface AncestorEffectsHints {
@@ -36,6 +86,19 @@ export interface AncestorEffectsHints {
   txIndexInBlock: number;
 }
 
+export const AncestorEffectsHintsSchema = zodFor<AncestorEffectsHints>()(
+  z.object({
+    anchorBlockHeader: BlockHeader.schema,
+    archiveMembershipWitness: archiveMembershipWitnessSchema.optional(),
+    txBlockHeader: BlockHeader.schema,
+    previousBlockEndSpongeBlob: spongeBlobSchema,
+    previousBlockHeader: BlockHeader.schema,
+    previousBlockArchiveMembershipWitness: archiveMembershipWitnessSchema,
+    blockTxEffects: z.array(TxEffect.schema),
+    txIndexInBlock: schemas.Integer,
+  }),
+);
+
 export const MAX_EFFECTS = 10;
 // TEE-side caps on the bridge primitives we accept per TokenOperation. Not part of the
 // signed preimage today (Noir side still verifies the 5-field shape); these bound how
@@ -51,11 +114,28 @@ export interface GrumpkinPoseidonSignature {
   eHi: Fr;
 }
 
+export const GrumpkinPoseidonSignatureSchema = zodFor<GrumpkinPoseidonSignature>()(
+  z.object({
+    sLo: schemas.Fr,
+    sHi: schemas.Fr,
+    eLo: schemas.Fr,
+    eHi: schemas.Fr,
+  }),
+);
+
 export interface NoteData {
   amount: Fr;
   owner: AztecAddress;
   randomness: Fr;
 }
+
+export const NoteDataSchema = zodFor<NoteData>()(
+  z.object({
+    amount: schemas.Fr,
+    owner: AztecAddress.schema,
+    randomness: schemas.Fr,
+  }),
+);
 
 export interface SpendValidationData {
   note: NoteData;
@@ -66,6 +146,18 @@ export interface SpendValidationData {
   signature: GrumpkinPoseidonSignature;
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
 }
+
+export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
+  z.object({
+    note: NoteDataSchema,
+    ownerAddressPreimage: completeAddressSchema,
+    masterNullifierSecretKey: GrumpkinScalar.schema,
+    creationEffects: TxEffect.schema,
+    hints: AncestorEffectsHintsSchema,
+    signature: GrumpkinPoseidonSignatureSchema,
+    anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
+  }),
+);
 
 /**
  * An L1 -> L2 deposit the TEE is asked to credit into a created note.
@@ -83,6 +175,19 @@ export interface DepositClaim {
   siblingPath: Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>;
 }
 
+export const DepositClaimSchema = zodFor<DepositClaim>()(
+  z.object({
+    recipient: AztecAddress.schema,
+    amount: schemas.BigInt,
+    sharedSecret: schemas.Fr,
+    messageLeafIndex: schemas.BigInt,
+    siblingPath: z
+      .array(schemas.Fr)
+      .length(L1_TO_L2_MSG_TREE_HEIGHT)
+      .transform(arr => arr as Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>),
+  }),
+);
+
 /**
  * An L2 -> L1 exit the TEE attests the operation emitted. The TEE derives the content
  * hash from (l1Recipient, amount) internally; callers only need to pass the preimage.
@@ -92,26 +197,46 @@ export interface OutboxExit {
   amount: bigint;
 }
 
+export const OutboxExitSchema = zodFor<OutboxExit>()(
+  z.object({
+    l1Recipient: EthAddress.schema,
+    amount: schemas.BigInt,
+  }),
+);
+
+/**
+ * Bridge-protocol-wide constant secret used by the L1 -> L2 deposit / signer-registration
+ * messages. Single source of truth in TS; mirrored on L1 as `TEEPortal.CONSTANT_SECRET_HASH`
+ * which holds `computeSecretHash(BRIDGE_CONSTANT_SECRET)`. Changing either requires a
+ * coordinated update on L1, L2, and here. `check_constants.ts` asserts the hash matches.
+ */
+export const BRIDGE_CONSTANT_SECRET = Fr.ZERO;
+export const BRIDGE_CONSTANT_SECRET_HASH = Fr.fromHexString(
+  '0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250',
+);
+
 /**
  * Bridge identity bound at signer construction time: every operation this signer
  * attests to is implicitly tied to this bridge, so callers cannot smuggle in a
  * different `l2Bridge`/`l1Portal`/etc. per operation. `l2Bridge` doubles as the
  * token contract address used for note siloing and for the `tokenAddress` slot
  * in the signed preimage.
- *
- * `constantSecret` is the L2-side preimage (typically `Fr.ZERO` for the oxide bridge);
- * `constantSecretHash = computeSecretHash(constantSecret)` is cached to avoid recomputing
- * per deposit. The TEE uses `constantSecret` to derive the claim nullifier that folds
- * into the signed `requiredNullifiers` preimage slot.
  */
 export interface BridgeContext {
   l1Portal: EthAddress;
   l1ChainId: bigint;
   l2Bridge: AztecAddress;
   rollupVersion: bigint;
-  constantSecret: Fr;
-  constantSecretHash: Fr;
 }
+
+export const BridgeContextSchema = zodFor<BridgeContext>()(
+  z.object({
+    l1Portal: EthAddress.schema,
+    l1ChainId: schemas.BigInt,
+    l2Bridge: AztecAddress.schema,
+    rollupVersion: schemas.BigInt,
+  }),
+);
 
 export interface TokenOperation {
   anchorBlockHeader: BlockHeader;
@@ -120,6 +245,16 @@ export interface TokenOperation {
   deposits: DepositClaim[];
   exits: OutboxExit[];
 }
+
+export const TokenOperationSchema = zodFor<TokenOperation>()(
+  z.object({
+    anchorBlockHeader: BlockHeader.schema,
+    spentNotes: z.array(SpendValidationDataSchema),
+    createdNotes: z.array(NoteDataSchema),
+    deposits: z.array(DepositClaimSchema),
+    exits: z.array(OutboxExitSchema),
+  }),
+);
 
 /**
  * Output of `signTokenOperation`. Named so `signExitFinalization` can accept it
@@ -133,6 +268,16 @@ export interface SignTokenOperationOutput {
   exitMessageHashes: Tuple<Fr, typeof MAX_EXITS>;
 }
 
+export const SignTokenOperationOutputSchema = zodFor<SignTokenOperationOutput>()(
+  z.object({
+    signatures: z.array(GrumpkinPoseidonSignatureSchema),
+    exitSignatures: z.array(GrumpkinPoseidonSignatureSchema),
+    requiredNullifiers: tupleFrSchema(MAX_EFFECTS),
+    teeNotes: tupleFrSchema(MAX_EFFECTS),
+    exitMessageHashes: tupleFrSchema(MAX_EXITS),
+  }),
+);
+
 export interface ExitFinalizationInput {
   archiveRoot: Fr;
   creationEffects: TxEffect;
@@ -142,6 +287,17 @@ export interface ExitFinalizationInput {
   // Path to check that the tx.anchorBlockHash in metadata is a member of archive root
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
 }
+
+export const ExitFinalizationInputSchema = zodFor<ExitFinalizationInput>()(
+  z.object({
+    archiveRoot: schemas.Fr,
+    creationEffects: TxEffect.schema,
+    hints: AncestorEffectsHintsSchema,
+    signature: GrumpkinPoseidonSignatureSchema,
+    exit: OutboxExitSchema,
+    anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
+  }),
+);
 
 export interface ExitFinalizationOutput {
   /**
@@ -157,6 +313,15 @@ export interface ExitFinalizationOutput {
   /** 65-byte (r || s || v) ECDSA signature the portal recovers. */
   signature: Buffer;
 }
+
+export const ExitFinalizationOutputSchema = zodFor<ExitFinalizationOutput>()(
+  z.object({
+    initiationDigest: schemas.Buffer,
+    messageHash: schemas.Buffer,
+    finalDigest: schemas.Buffer,
+    signature: schemas.Buffer,
+  }),
+);
 
 /**
  * Input to `signForcedExitFinalization`.
@@ -176,6 +341,17 @@ export interface ForcedExitFinalizationInput {
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[];
 }
 
+export const ForcedExitFinalizationInputSchema = zodFor<ForcedExitFinalizationInput>()(
+  z.object({
+    operation: TokenOperationSchema,
+    archiveRoot: schemas.Fr,
+    amount: schemas.BigInt,
+    recipient: EthAddress.schema,
+    anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
+    lowNullifierMembershipWitnesses: z.array(NullifierMembershipWitness.schema),
+  }),
+);
+
 export interface ForcedExitFinalizationOutput {
   /** Active source nullifiers to pass to `TEEPortal.withdrawFrozenNotes`. */
   nullifiers: Buffer[];
@@ -186,6 +362,15 @@ export interface ForcedExitFinalizationOutput {
   /** 65-byte (r || s || v) ECDSA signature the portal recovers. */
   signature: Buffer;
 }
+
+export const ForcedExitFinalizationOutputSchema = zodFor<ForcedExitFinalizationOutput>()(
+  z.object({
+    nullifiers: z.array(schemas.Buffer),
+    publicInputs: z.array(schemas.Buffer),
+    finalDigest: schemas.Buffer,
+    signature: schemas.Buffer,
+  }),
+);
 
 /**
  * Domain separator for TEE signatures. Prepended to the signed preimage so a
@@ -229,6 +414,22 @@ export class TeeSignedData {
       ...this.exitMessageHashes,
     ];
   }
+}
+
+/**
+ * Surface a TEE signer implementation must expose to the rest of the system.
+ * Lets consumers (oxide-client operations, bridge fixtures) depend only on this contract so
+ * the local in-process signer can be swapped for e.g. a remote TEE attestation service.
+ */
+export interface TeeSigner {
+  readonly publicKey: Point;
+  readonly ethAddress: EthAddress;
+
+  withBridgeContext(bridgeContext: BridgeContext): TeeSigner;
+  signTokenOperation(operation: TokenOperation, mintBypass: boolean): Promise<SignTokenOperationOutput>;
+  signExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput>;
+  signFrozenExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput>;
+  signForcedExitFinalization(input: ForcedExitFinalizationInput): Promise<ForcedExitFinalizationOutput>;
 }
 
 export class TEEMetadata {

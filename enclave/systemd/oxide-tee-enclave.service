@@ -1,0 +1,20 @@
+[Unit]
+Description=Oxide TEE Nitro Enclave
+After=nitro-enclaves-allocator.service
+Requires=nitro-enclaves-allocator.service
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/nitro-cli terminate-enclave --all
+ExecStart=/usr/bin/nitro-cli run-enclave \
+    --eif-path /var/lib/oxide-tee/oxide-tee.eif \
+    --cpu-count 2 \
+    --memory 10240 \
+    --enclave-cid 16 \
+    --attach-console
+ExecStop=/usr/bin/nitro-cli terminate-enclave --all
+Restart=on-failure
+RestartSec=30s
+
+[Install]
+WantedBy=multi-user.target

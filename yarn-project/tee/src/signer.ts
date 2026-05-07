@@ -39,6 +39,8 @@ import { generateGrumpkinKeypair, grumpkinSchnorrSign, grumpkinSchnorrVerify } f
 import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './oxide/content_hash.js';
 import { buildForcedExitFinalDigest, buildWithdrawalFinalDigest } from './oxide/digest.js';
 import {
+  BRIDGE_CONSTANT_SECRET,
+  BRIDGE_CONSTANT_SECRET_HASH,
   BridgeContext,
   ExitFinalizationInput,
   ExitFinalizationOutput,
@@ -52,6 +54,7 @@ import {
   type TEEMetadata,
   TeeSigDomain,
   TeeSignedData,
+  type TeeSigner,
   TokenOperation,
 } from './types.js';
 
@@ -78,7 +81,7 @@ function recipientToPublicInput(recipient: EthAddress): Buffer {
   );
 }
 
-export class TeeSigner {
+export class LocalTeeSigner implements TeeSigner {
   constructor(
     private readonly privateKey: GrumpkinScalar,
     public readonly publicKey: Point,
@@ -94,18 +97,18 @@ export class TeeSigner {
     return this.bridgeContext.l2Bridge;
   }
 
-  static async random(bridgeContext: BridgeContext): Promise<TeeSigner> {
+  static async random(bridgeContext: BridgeContext): Promise<LocalTeeSigner> {
     const { privateKey, publicKey } = await generateGrumpkinKeypair();
-    return new TeeSigner(privateKey, publicKey, Secp256k1Signer.random(), bridgeContext);
+    return new LocalTeeSigner(privateKey, publicKey, Secp256k1Signer.random(), bridgeContext);
   }
 
   /**
-   * Returns a new `TeeSigner` with the same key material but a different `BridgeContext`.
+   * Returns a new `LocalTeeSigner` with the same key material but a different `BridgeContext`.
    * Used when a TEE is shared across multiple bridges so the same `(ethAddress, grumpkin pubkey)` can
    * be registered on each bridge's portal.
    */
-  withBridgeContext(bridgeContext: BridgeContext): TeeSigner {
-    return new TeeSigner(this.privateKey, this.publicKey, this.ecdsaSigner, bridgeContext);
+  withBridgeContext(bridgeContext: BridgeContext): LocalTeeSigner {
+    return new LocalTeeSigner(this.privateKey, this.publicKey, this.ecdsaSigner, bridgeContext);
   }
 
   private async validateOwnerPreimage(owner: AztecAddress, ownerAddressPreimage: CompleteAddress): Promise<void> {
@@ -272,7 +275,7 @@ export class TeeSigner {
         new L1Actor(bridge.l1Portal, Number(bridge.l1ChainId)),
         new L2Actor(bridge.l2Bridge, Number(bridge.rollupVersion)),
         contentHash,
-        bridge.constantSecretHash,
+        BRIDGE_CONSTANT_SECRET_HASH,
         new Fr(deposit.messageLeafIndex),
       );
       const messageHash = message.hash();
@@ -294,7 +297,7 @@ export class TeeSigner {
       // consume this exact deposit - swapping in a different claim breaks signature
       // verification on the spend side (because `validateRequiredNullifiers` on the
       // creation tx will not find the swapped-in nullifier).
-      const claimNullifier = await computeL1ToL2MessageNullifier(bridge.l2Bridge, messageHash, bridge.constantSecret);
+      const claimNullifier = await computeL1ToL2MessageNullifier(bridge.l2Bridge, messageHash, BRIDGE_CONSTANT_SECRET);
 
       depositClaimNullifiers.push(claimNullifier);
       amountDeposited += deposit.amount;

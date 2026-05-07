@@ -1,49 +1,83 @@
 import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Contract } from '@aztec/aztec.js/contracts';
-import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
+import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
-import { Secp256k1Signer } from '@aztec/foundation/crypto/secp256k1-signer';
 
+import { buildAttestationUserData } from '@oxide/tee-enclave/attestation.js';
+import { RemoteTeeSigner } from '@oxide/tee-enclave/remote_signer.js';
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { type Abi, type Hex, parseEventLogs } from 'viem';
 
 import TEEPortalArtifact from '../../../../l1-contracts/out/TEEPortal.sol/TEEPortal.json' with { type: 'json' };
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
 import * as env from '../lib/env.js';
 import { getOrCreateAccount, setupContext } from '../lib/setup.js';
+import { buildBridgeContext, enclaveUrlFromEnv } from '../lib/tee.js';
+
+const ATTESTATIONS_DIR = process.env.TEE_ATTESTATION_DIR ?? '.attestations';
 
 async function main() {
   const portalAddress = env.portalAddress();
   const l2TokenAddress = env.l2TokenAddress();
 
   // ──────────────────────────────────────────────────────────────────────
-  // Step 1: generate TEE keys (secp256k1 + Grumpkin). Print them up-front so
-  // they're not lost if a later step fails.
-  // ──────────────────────────────────────────────────────────────────────
-  const ethPrivKeyBuf = Buffer32.random();
-  const ethSigner = new Secp256k1Signer(ethPrivKeyBuf);
-
-  const grumpkinPriv = GrumpkinScalar.random();
-  const grumpkinPub = await Grumpkin.mul(Grumpkin.generator, grumpkinPriv);
-
-  console.log('Generated TEE keys:');
-  console.log(`  TEE_ETH_ADDRESS=${ethSigner.address.toString()}`);
-  console.log(`  TEE_ETH_PRIVATE_KEY=0x${ethPrivKeyBuf.buffer.toString('hex')}`);
-  console.log(`  TEE_GRUMPKIN_PRIVATE_KEY=${grumpkinPriv.toString()}`);
-  console.log(`  TEE_GRUMPKIN_X=${grumpkinPub.x.toString()}`);
-  console.log(`  TEE_GRUMPKIN_Y=${grumpkinPub.y.toString()}`);
-  console.log('');
-
-  // ──────────────────────────────────────────────────────────────────────
-  // Step 2: connect.
+  // Step 1: connect — operator + enclave. `buildBridgeContext` cross-checks
+  // the env's L1_CHAIN_ID/ROLLUP_VERSION against the connected node so a
+  // mismatched AZTEC_NODE_URL is caught before we hit L1.
   // ──────────────────────────────────────────────────────────────────────
   const ctx = await setupContext({ l1: true });
   console.log(`L1 sender (portal owner): ${ctx.l1Client.account.address}`);
 
+  const url = enclaveUrlFromEnv();
+  console.log(`Enclave URL: ${url}`);
+
+  const bridgeContext = await buildBridgeContext(ctx.node);
+
+  // bridgeContext: getAttestation() runs the user_data binding check (rejects a tampered
+  // encryption pubkey before we ever trust the keys we're about to register on L1).
+  const signer = new RemoteTeeSigner(url, bridgeContext, { allowUnverifiedNitro: true });
+
   // ──────────────────────────────────────────────────────────────────────
-  // Step 3: addTee on L1 and decode TeeAdded event.
+  // Step 2: fetch boot (publicKeys, attestation). The enclave generated these against
+  // the bridge context baked into its PCR0 at build time. Verify user_data matches
+  // sha256(domain ‖ gx ‖ gy ‖ eth ‖ x25519Pk ‖ bridgeContext) for the bridge we expect before
+  // trusting the keys, then verify PCR0 against the published EIF measurements out of band.
+  // ──────────────────────────────────────────────────────────────────────
+  console.log('Fetching boot attestation from enclave...');
+  const attested = await signer.getAttestation();
+
+  const expectedUserData = buildAttestationUserData(
+    signer.publicKey,
+    signer.ethAddress,
+    attested.encryptionPublicKey,
+    bridgeContext,
+  );
+  console.log(
+    `  enclave keys:     eth=${signer.ethAddress} grumpkinX=${signer.publicKey.x} grumpkinY=${signer.publicKey.y}`,
+  );
+  console.log(`  encryption pubkey: 0x${attested.encryptionPublicKey.toString('hex')}`);
+  console.log(`  expected userData: 0x${expectedUserData.toString('hex')}`);
+  console.log(`  attestation bytes: ${attested.attestation.length}`);
+
+  // Archive the COSE_Sign1 doc + computed user_data side-by-side. Off-chain audit step:
+  // operator runs an external tool (e.g. AWS nitro-attestation verifier) against the .cose
+  // file to confirm signature, PCR allowlist, and that the embedded user_data equals
+  // expected.bin before relying on these keys.
+  mkdirSync(ATTESTATIONS_DIR, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const tag = signer.ethAddress.toString().toLowerCase();
+  const cosePath = join(ATTESTATIONS_DIR, `${stamp}-${tag}.cose`);
+  const expectedPath = join(ATTESTATIONS_DIR, `${stamp}-${tag}.expected_user_data.bin`);
+  writeFileSync(cosePath, attested.attestation);
+  writeFileSync(expectedPath, expectedUserData);
+  console.log(`  archived attestation -> ${cosePath}`);
+  console.log(`  archived expected user_data -> ${expectedPath}`);
+
+  // ──────────────────────────────────────────────────────────────────────
+  // Step 3: addTee on L1 + decode TeeAdded event.
   // ──────────────────────────────────────────────────────────────────────
   console.log('Calling portal.addTee on L1...');
   const txHash = await ctx.l1Client.writeContract({
@@ -51,9 +85,9 @@ async function main() {
     abi: TEEPortalArtifact.abi,
     functionName: 'addTee',
     args: [
-      ethSigner.address.toString() as Hex,
-      `0x${grumpkinPub.x.toBuffer().toString('hex')}` as Hex,
-      `0x${grumpkinPub.y.toBuffer().toString('hex')}` as Hex,
+      signer.ethAddress.toString() as Hex,
+      `0x${signer.publicKey.x.toBuffer().toString('hex')}` as Hex,
+      `0x${signer.publicKey.y.toBuffer().toString('hex')}` as Hex,
     ],
   });
   const receipt = await ctx.l1Client.waitForTransactionReceipt({ hash: txHash });
@@ -100,9 +134,9 @@ async function main() {
   console.log('Calling consume_signer_registration on L2 (sponsored fee, real proof, ~10s)...');
   const consumeReceipt = await l2Token.methods
     .consume_signer_registration(
-      EthAddress.fromString(ethSigner.address.toString()),
-      grumpkinPub.x,
-      grumpkinPub.y,
+      EthAddress.fromString(signer.ethAddress.toString()),
+      signer.publicKey.x,
+      signer.publicKey.y,
       new Fr(leafIndex),
     )
     .send({ from: deployer.address, fee: { paymentMethod: ctx.paymentMethod } });
@@ -114,13 +148,8 @@ async function main() {
   // Output
   // ──────────────────────────────────────────────────────────────────────
   console.log('');
-  console.log('Done. Add the following to scripts/.env:');
-  console.log('');
-  console.log(`TEE_ETH_ADDRESS=${ethSigner.address.toString()}`);
-  console.log(`TEE_ETH_PRIVATE_KEY=0x${ethPrivKeyBuf.buffer.toString('hex')}`);
-  console.log(`TEE_GRUMPKIN_PRIVATE_KEY=${grumpkinPriv.toString()}`);
-  console.log(`TEE_GRUMPKIN_X=${grumpkinPub.x.toString()}`);
-  console.log(`TEE_GRUMPKIN_Y=${grumpkinPub.y.toString()}`);
+  console.log(`Done. Ops scripts will reach the enclave at ${url} via the same env var.`);
+  console.log(`Attestation lives at ${cosePath}.`);
 }
 
 main().catch(err => {
