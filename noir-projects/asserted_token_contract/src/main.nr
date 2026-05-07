@@ -213,7 +213,12 @@ pub contract AssertedTokenContract {
             tee_required_nullifiers.len() + 1, // +1 for the da tag
         );
         // Safety: DA components are unconstrained.
-        let tee_metadata = unsafe { load_tee_metadata_da_capsule(self.context.this_address()) };
+        let tee_metadata = unsafe {
+            load_tee_metadata_da_capsule(
+                self.context.this_address(),
+                self.context.anchor_block_header,
+            )
+        };
         self.context.emit_private_log_unsafe(
             0, // We don't use tags
             to_log_ciphertext(TEE_METADATA_DA_TAG, tee_metadata.serialize()),

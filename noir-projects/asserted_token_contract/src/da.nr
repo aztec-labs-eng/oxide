@@ -1,11 +1,12 @@
 use aztec::{
     oracle::capsules,
     protocol::{
+        abis::block_header::BlockHeader,
         address::AztecAddress,
         blob_data::TxEffect,
         constants::PRIVATE_LOG_CIPHERTEXT_LEN,
         hash::sha256_to_field,
-        traits::{Deserialize, Serialize},
+        traits::{Deserialize, Hash, Serialize},
     },
     utils::array::subarray,
 };
@@ -104,13 +105,28 @@ pub struct TEEMetadata {
     pub anchor_block_hash: Field,
 }
 
-pub unconstrained fn load_tee_metadata_da_capsule(address: AztecAddress) -> TEEMetadata {
-    capsules::load(
+pub unconstrained fn load_tee_metadata_da_capsule(
+    address: AztecAddress,
+    anchor_block_header: BlockHeader,
+) -> TEEMetadata {
+    let metadata: TEEMetadata = capsules::load(
         address,
         TEE_METADATA_DA_COMPONENT_CAPSULE_KEY,
         AztecAddress::zero(),
     )
-        .unwrap()
+        .unwrap();
+
+    // Validate block hash in the past, just in case we signed over a reorged block hash.
+    assert(
+        (anchor_block_header.hash() == metadata.anchor_block_hash)
+            | aztec::oracle::get_membership_witness::is_block_in_archive(
+                anchor_block_header,
+                metadata.anchor_block_hash,
+            ),
+        "Anchor block hash of TEEMetadata is not in the past",
+    );
+
+    metadata
 }
 
 pub fn extract_metadata_da_component(tx_effect: TxEffect) -> Option<TEEMetadata> {
