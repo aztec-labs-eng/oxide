@@ -82,7 +82,7 @@ export async function deposit(
     );
   }
 
-  const tokenOperation = await buildTokenOperation(node, anchorBlockHeader, collected, [], {
+  const tokenOperation = await buildTokenOperation(node, contract.address, anchorBlockHeader, collected, [], {
     deposits: [{ recipient, amount, sharedSecret, messageLeafIndex, siblingPath: siblingPath.toTuple() }],
     exits: [],
   });
@@ -144,7 +144,7 @@ export async function transfer(
 
   const spendMetadata = await Promise.all(collected.nullifiedNotes.map(resolveSpendMetadata));
 
-  const tokenOperation = await buildTokenOperation(node, anchorBlockHeader, collected, spendMetadata);
+  const tokenOperation = await buildTokenOperation(node, contract.address, anchorBlockHeader, collected, spendMetadata);
 
   const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } = await signer.signTokenOperation(
     tokenOperation,
@@ -204,10 +204,17 @@ export async function withdraw(
 
   const spendMetadata = await Promise.all(collected.nullifiedNotes.map(resolveSpendMetadata));
 
-  const tokenOperation = await buildTokenOperation(node, anchorBlockHeader, collected, spendMetadata, {
-    deposits: [],
-    exits: [{ l1Recipient, amount }],
-  });
+  const tokenOperation = await buildTokenOperation(
+    node,
+    contract.address,
+    anchorBlockHeader,
+    collected,
+    spendMetadata,
+    {
+      deposits: [],
+      exits: [{ l1Recipient, amount }],
+    },
+  );
 
   const signOutput = await signer.signTokenOperation(tokenOperation, false);
   const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } = signOutput;

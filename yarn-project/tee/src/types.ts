@@ -7,10 +7,13 @@ import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { type BlockHash, EthAddress } from '@aztec/stdlib/block';
 import { CompleteAddress } from '@aztec/stdlib/contract';
-import { NullifierMembershipWitness } from '@aztec/stdlib/trees';
+import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
 import { z } from 'zod';
+
+export const BALANCES_STORAGE_SLOT = 3;
+export const APPROVED_SIGNERS_STORAGE_SLOT = new Fr(4);
 
 // ---------------------------------------------------------------------------
 // Zod schema helpers used to encode the types below for the enclave RPC.
@@ -145,6 +148,12 @@ export interface SpendValidationData {
   hints: AncestorEffectsHints;
   signature: GrumpkinPoseidonSignature;
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
+  /**
+   * Public-data inclusion proof that the TEE signer's grumpkin pubkey is in `approved_signers`
+   * (value == 1) at the operation's anchor block. Authenticates the signer against the L1->L2
+   * registration message that wrote the entry on L2.
+   */
+  signerApprovalWitness: PublicDataWitness;
 }
 
 export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
@@ -156,6 +165,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
     hints: AncestorEffectsHintsSchema,
     signature: GrumpkinPoseidonSignatureSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
+    signerApprovalWitness: PublicDataWitness.schema,
   }),
 );
 
@@ -286,6 +296,13 @@ export interface ExitFinalizationInput {
   exit: OutboxExit;
   // Path to check that the tx.anchorBlockHash in metadata is a member of archive root
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
+  /**
+   * Public-data inclusion proof that the TEE signer's grumpkin pubkey is approved at the burn tx's
+   * block. Verified against `hints.txBlockHeader.state.partial.publicDataTree.root`, which is
+   * already authenticated by `checkAncestorEffectsHintsAtArchiveRoot` (txBlockHeader's hash is
+   * proven to be a leaf of `archiveRoot`).
+   */
+  signerApprovalWitness: PublicDataWitness;
 }
 
 export const ExitFinalizationInputSchema = zodFor<ExitFinalizationInput>()(
@@ -296,6 +313,7 @@ export const ExitFinalizationInputSchema = zodFor<ExitFinalizationInput>()(
     signature: GrumpkinPoseidonSignatureSchema,
     exit: OutboxExitSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
+    signerApprovalWitness: PublicDataWitness.schema,
   }),
 );
 

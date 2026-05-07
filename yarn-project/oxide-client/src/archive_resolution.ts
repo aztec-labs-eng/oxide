@@ -5,6 +5,7 @@ import { BlockNumber, type CheckpointNumber } from '@aztec/foundation/branded-ty
 import { retryUntil } from '@aztec/foundation/retry';
 import type { L2Block } from '@aztec/stdlib/block';
 
+// TODO(alvaro): Review this, seems like claude really made a mess of this. Completely unparsable, probably delete.
 export interface ResolvedArchive {
   checkpointNumber: CheckpointNumber;
   root: Fr;

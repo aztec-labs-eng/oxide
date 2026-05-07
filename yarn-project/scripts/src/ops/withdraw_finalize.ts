@@ -10,6 +10,7 @@ import { computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 
 import { resolveArchiveForCheckpoint } from '@oxide/oxide-client/archive_resolution.js';
 import { produceAncestorEffectsHints } from '@oxide/oxide-client/index.js';
+import { fetchSignerApprovalWitness } from '@oxide/oxide-client/signer_approval.js';
 import { getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
 import type { GrumpkinPoseidonSignature } from '@oxide/tee/types.js';
 
@@ -104,6 +105,16 @@ async function main() {
 
   const { effects, hints } = await produceAncestorEffectsHints(ctx.node, burnTxHashObj, archiveAnchorBlockHash);
 
+  // The burn tx's block (hints.txBlockHeader) is already authenticated against archive.root by
+  // checkAncestorEffectsHintsAtArchiveRoot, so the TEE uses its public data tree root directly.
+  const signerApprovalWitness = await fetchSignerApprovalWitness(
+    ctx.node,
+    l2TokenAddr,
+    teeSigner.publicKey.x,
+    teeSigner.publicKey.y,
+    await hints.txBlockHeader.hash(),
+  );
+
   const exitSignature: GrumpkinPoseidonSignature = {
     sLo: Fr.fromHexString(blob.exitSignature.sLo),
     sHi: Fr.fromHexString(blob.exitSignature.sHi),
@@ -118,6 +129,7 @@ async function main() {
     signature: exitSignature,
     exit: { l1Recipient, amount },
     anchorBlockHashMembershipWitness,
+    signerApprovalWitness,
   });
 
   if (!finalization.messageHash.equals(expectedMessageHash.toBuffer())) {

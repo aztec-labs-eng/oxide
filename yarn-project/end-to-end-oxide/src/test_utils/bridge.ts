@@ -15,6 +15,7 @@ import { type ResolvedArchive } from '@oxide/oxide-client/archive_resolution.js'
 import { buildSeedCapsule } from '@oxide/oxide-client/capsules.js';
 import { produceAncestorEffectsHints } from '@oxide/oxide-client/index.js';
 import * as ops from '@oxide/oxide-client/operations.js';
+import { fetchSignerApprovalWitness } from '@oxide/oxide-client/signer_approval.js';
 import type { NullificationEffectData, SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
 import { computeStealthRecipientHash, getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
 import {
@@ -365,6 +366,17 @@ export class Bridge {
       initiation.receipt.txHash,
       archiveAnchorBlockHash,
     );
+
+    // The burn tx's block (hints.txBlockHeader) is already authenticated against archive.root by
+    // checkAncestorEffectsHintsAtArchiveRoot, so the TEE uses its public data tree root directly.
+    const signerApprovalWitness = await fetchSignerApprovalWitness(
+      aztecNode,
+      this.contract.address,
+      this.signer.publicKey.x,
+      this.signer.publicKey.y,
+      await hints.txBlockHeader.hash(),
+    );
+
     const finalizationInput = {
       archiveRoot: archive.root,
       creationEffects: effects,
@@ -372,6 +384,7 @@ export class Bridge {
       signature: initiation.signOutput.exitSignatures[0],
       exit: { l1Recipient, amount },
       anchorBlockHashMembershipWitness,
+      signerApprovalWitness,
     };
     return frozen
       ? this.signer.signFrozenExitFinalization(finalizationInput)

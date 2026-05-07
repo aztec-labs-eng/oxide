@@ -198,14 +198,15 @@ export async function buildEscapeProofAndSign(
   );
 
   const spendMetadata = await Promise.all(spentNotes.map(resolveSpendMetadata));
+  const contractAddress = bridge.contract.address;
   const operation = await buildTokenOperation(
     aztecNode,
+    contractAddress,
     checkpointEndBlock.header,
     { nullifiedNotes: spentNotes, createdNotes: [] },
     spendMetadata,
   );
   const operationAnchorBlockHash = await operation.anchorBlockHeader.hash();
-  const contractAddress = bridge.contract.address;
 
   const noteNullifiers = await Promise.all(
     spentNotes.map(async (note, i) =>
