@@ -6,7 +6,6 @@ import type { EthAddress } from '@aztec/stdlib/block';
 import type { BridgeContext } from '@oxide/tee/types.js';
 
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
 
 const NSM_ATTEST_BIN = process.env.NSM_ATTEST_BIN ?? '/usr/bin/nsm-attest';
 
@@ -101,9 +100,4 @@ export class StubAttestationProvider implements AttestationProvider {
   attest(userData: Buffer): Promise<Buffer> {
     return Promise.resolve(Buffer.concat([Buffer.from('STUB-ATTEST'), userData]));
   }
-}
-
-/** Default provider: NSM if the helper exists on disk, otherwise the dev stub. */
-export function defaultAttestationProvider(): AttestationProvider {
-  return existsSync(NSM_ATTEST_BIN) ? new NsmAttestationProvider() : new StubAttestationProvider();
 }

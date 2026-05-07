@@ -1,6 +1,6 @@
 [Unit]
 Description=Oxide TEE Nitro Enclave
-After=network-online.target nitro-enclaves-allocator.service
+After=nitro-enclaves-allocator.service
 Requires=nitro-enclaves-allocator.service
 
 [Service]
@@ -14,7 +14,7 @@ ExecStart=/usr/bin/nitro-cli run-enclave \
     --attach-console
 ExecStop=/usr/bin/nitro-cli terminate-enclave --all
 Restart=on-failure
-RestartSec=5s
+RestartSec=30s
 
 [Install]
 WantedBy=multi-user.target

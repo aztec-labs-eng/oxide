@@ -1,9 +1,11 @@
 // Enclave application entry point.
 //
-// Production: a sibling socat (started by `start.sh`) bridges `VSOCK-LISTEN:<port>` →
-// `TCP:127.0.0.1:<port>` so this Node process only ever needs to listen on plain TCP loopback.
-// Local-dev: `yarn start:local` runs this same process directly with `--env-file=../scripts/.env`,
-// the same env file the operator scripts use.
+// This process always listens on plain TCP loopback (default 127.0.0.1:5001). The HTTP front
+// end is the standalone proxy in `yarn-project/tee-proxy/`, run alongside this process:
+//   - Local dev:  proxy (HTTP :8080) → TCP loopback → this process
+//   - Production: proxy (HTTP :8080) → TCP loopback → socat (oxide-tee-vsock-bridge.service)
+//                 → VSOCK → this process inside the Nitro enclave
+// Node lacks native AF_VSOCK support, so socat handles the VSOCK leg in prod.
 //
 // All keys live exclusively in this process's memory; on restart they're lost and the operator
 // must re-register a fresh signer with the L1 portal.
@@ -18,7 +20,7 @@ import { EthAddress } from '@aztec/stdlib/block';
 
 import type { BridgeContext } from '@oxide/tee/types.js';
 
-import { defaultAttestationProvider } from './attestation.js';
+import { type AttestationProvider, NsmAttestationProvider, StubAttestationProvider } from './attestation.js';
 import { EnclaveSession, startRpcServer } from './rpc.js';
 
 // `@aztec/foundation/crypto/poseidon` uses the async `Barretenberg.initSingleton()` on Node,
@@ -49,14 +51,23 @@ function bridgeContextFromEnv(): BridgeContext {
   };
 }
 
+function attestationProviderFromArgs(args: readonly string[]): AttestationProvider {
+  if (args.includes('--stub-attestation')) {
+    console.warn('[oxide-tee enclave] WARNING: using STUB attestation provider — never deploy this to production');
+    return new StubAttestationProvider();
+  }
+  return new NsmAttestationProvider();
+}
+
 async function main(): Promise<void> {
+  const args = process.argv.slice(2);
   const bridgeContext = bridgeContextFromEnv();
   console.log(
     `[oxide-tee enclave] bridge: l1Portal=${bridgeContext.l1Portal} l1ChainId=${bridgeContext.l1ChainId} ` +
       `l2Bridge=${bridgeContext.l2Bridge} rollupVersion=${bridgeContext.rollupVersion}`,
   );
 
-  const session = await EnclaveSession.create(bridgeContext, defaultAttestationProvider());
+  const session = await EnclaveSession.create(bridgeContext, attestationProviderFromArgs(args));
   console.log(`[oxide-tee enclave] generated keys eth=${session.bootAttestation.ethAddress}`);
 
   const server = startRpcServer(session, { host: '127.0.0.1', port: LISTEN_PORT }, err =>

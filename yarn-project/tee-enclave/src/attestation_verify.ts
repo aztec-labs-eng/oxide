@@ -3,10 +3,12 @@
 // operator could swap the X25519 encryption pubkey out from under the client and read
 // "encrypted" traffic. The recompute-and-compare check rejects that.
 //
-// Stub mode (local-dev): the StubAttestationProvider wraps user_data verbatim with a fixed
-// prefix, so we can parse it directly. Real Nitro mode is COSE_Sign1+CBOR — out of scope for
-// this PR; signature/PCR verification was already done out-of-band by the operator before
-// `addTee`. A follow-up will pull in a CBOR decoder and verify in-process.
+// Two attestation kinds are recognized:
+//   - Stub (local-dev): StubAttestationProvider wraps user_data verbatim with a fixed prefix,
+//     so the embedded user_data is parsed and compared directly.
+//   - Real Nitro (COSE_Sign1+CBOR): in-process signature/PCR/CBOR verification is not yet
+//     implemented; callers must opt into trust via `allowUnverifiedNitro` after running
+//     external AWS-provided tooling against the archived attestation file.
 import { Point } from '@aztec/aztec.js/fields';
 
 import type { BridgeContext } from '@oxide/tee/types.js';
@@ -31,10 +33,10 @@ export interface VerifiedAttestation {
  * sha256(domain ‖ signing pk ‖ ethAddr ‖ X25519 pk ‖ bridge context). On match, return the
  * three pubkeys. On mismatch, throw.
  *
- * For stub attestations: parses the embedded user_data and compares directly. For real Nitro
- * docs: sees the absence of the stub prefix and either (a) defers to the operator's external
- * verification (default: throws unless `allowUnverifiedNitro` is set) or (b) skips the check
- * after a follow-up adds CBOR/COSE parsing.
+ * Stub attestations: the embedded user_data is parsed and compared directly.
+ * Real Nitro attestations: throw by default; with `allowUnverifiedNitro: true`, return the
+ * keys without parsing the COSE_Sign1 doc (the caller is responsible for verifying it
+ * out-of-band).
  */
 export function verifyAttestation(
   attestation: AttestationData,
@@ -66,12 +68,13 @@ export function verifyAttestation(
     };
   }
 
-  // Real Nitro COSE_Sign1 doc. Full in-process verification (CBOR parse + cert chain + PCR
-  // allowlist) is a follow-up — for now, callers must opt in explicitly via this flag, and
-  // are expected to have run AWS-provided tooling against the archived attestation file.
+  // Real Nitro COSE_Sign1 doc. In-process CBOR/COSE parsing and PCR-allowlist verification
+  // are not implemented; the `allowUnverifiedNitro` flag is the explicit opt-in for callers
+  // that have verified the doc externally (e.g. via AWS-provided tooling against the
+  // archived attestation file).
   if (!options.allowUnverifiedNitro) {
     throw new Error(
-      'attestation: real-Nitro attestation parsing is not implemented in-process yet. ' +
+      'attestation: real-Nitro attestation parsing is not implemented in-process. ' +
         'Pass { allowUnverifiedNitro: true } after externally verifying the COSE_Sign1 doc, ' +
         'or use the local stub provider in tests.',
     );

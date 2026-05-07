@@ -5,9 +5,10 @@
 # pool, the enclave starts with the new EIF, the bridge forwards VSOCK, the proxy listens.
 # Operator scripts run on the dev box (this machine) and reach the enclave via the proxy.
 #
-# Why reboot instead of restart-in-place: hugepage memory fragmentation. After running the
-# allocator, terminating the enclave, building a new EIF, and restarting the allocator, the
-# 10 GB contiguous reservation often fails. A reboot eliminates that whole class of issues.
+# A reboot is required (not just service restart): the 10 GB contiguous hugepage reservation
+# only reliably succeeds against a fresh memory pool. Stopping the allocator after a deploy
+# leaves the kernel reporting hugepages as in-use, and the next allocator run hits
+# fragmentation when re-reserving 10 GB.
 #
 # Usage:
 #   set -a; source yarn-project/scripts/.env; set +a   # bridge context (PORTAL_ADDRESS, ...)
@@ -19,6 +20,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENCLAVE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 REPO_ROOT="$(cd "${ENCLAVE_DIR}/.." && pwd)"
+PROXY_DIR="${REPO_ROOT}/yarn-project/tee-proxy"
 
 : "${TEE_HOST:?TEE_HOST is required (e.g. ec2-user@1.2.3.4)}"
 TEE_KEY="${TEE_KEY:-$HOME/.ssh/oxide-tee-test.pem}"
@@ -27,33 +29,37 @@ SCP_OPTS=(-i "${TEE_KEY}" -o StrictHostKeyChecking=accept-new)
 
 IMAGE_TAG="${IMAGE_TAG:-oxide-tee-enclave:latest}"
 PROXY_HTTP_PORT="${PROXY_HTTP_PORT:-8080}"
-PROXY_VSOCK_CID="${PROXY_VSOCK_CID:-16}"
-PROXY_VSOCK_PORT="${PROXY_VSOCK_PORT:-5000}"
+# VSOCK params for the host-side socat bridge (NOT the proxy — the proxy is HTTP↔TCP only).
+BRIDGE_VSOCK_CID="${BRIDGE_VSOCK_CID:-16}"
+BRIDGE_VSOCK_PORT="${BRIDGE_VSOCK_PORT:-5000}"
 REBOOT_DEADLINE_SEC=300
 HEALTH_DEADLINE_SEC=180
 
 echo "──────────────────────────────────────────────────────────────"
-echo " 1/6  Building enclave Docker image (${IMAGE_TAG})"
+echo " 1/7  Building enclave Docker image (${IMAGE_TAG})"
 echo "──────────────────────────────────────────────────────────────"
 ( cd "${ENCLAVE_DIR}" && ./build.sh )
 
 echo "──────────────────────────────────────────────────────────────"
-echo " 2/6  Building proxy"
+echo " 2/7  Building proxy"
 echo "──────────────────────────────────────────────────────────────"
-( cd "${ENCLAVE_DIR}/proxy" && yarn install && yarn build )
+# `@oxide/tee-proxy` is a yarn workspace member; deps are hoisted to yarn-project root.
+( cd "${REPO_ROOT}/yarn-project" && yarn workspace @oxide/tee-proxy build )
 
 echo "──────────────────────────────────────────────────────────────"
-echo " 3/6  Packaging proxy tarball"
+echo " 3/7  Packaging proxy tarball"
 echo "──────────────────────────────────────────────────────────────"
+# Ship only the built artifact + its package.json. The proxy has zero runtime deps so it's
+# fully self-contained — no `yarn install` needed on the EC2.
 PROXY_TARBALL="$(mktemp -t oxide-tee-proxy-XXXXXX.tar.gz)"
 trap 'rm -f "${PROXY_TARBALL}"' EXIT
-tar -C "${ENCLAVE_DIR}/proxy" -czf "${PROXY_TARBALL}" \
+tar -C "${PROXY_DIR}" -czf "${PROXY_TARBALL}" \
     dest \
     package.json
 echo "  -> ${PROXY_TARBALL} ($(du -h "${PROXY_TARBALL}" | cut -f1))"
 
 echo "──────────────────────────────────────────────────────────────"
-echo " 4/6  Stop services on EC2 (free RAM for image load + EIF build)"
+echo " 4/7  Stop services on EC2 (free RAM for image load + EIF build)"
 echo "──────────────────────────────────────────────────────────────"
 # Must precede docker load: the running enclave holds 10 GB of allocator hugepages, leaving
 # ~6 GB on a 16 GB box. docker load expanding ~2 GB of layers into overlay storage plus
@@ -75,7 +81,7 @@ ssh "${SSH_OPTS[@]}" "${TEE_HOST}" '
 '
 
 echo "──────────────────────────────────────────────────────────────"
-echo " 5/6  Stream Docker image + SCP artifacts"
+echo " 5/7  Stream Docker image + SCP artifacts"
 echo "──────────────────────────────────────────────────────────────"
 docker save "${IMAGE_TAG}" | gzip --fast | ssh "${SSH_OPTS[@]}" "${TEE_HOST}" 'gunzip | sudo docker load'
 
@@ -86,16 +92,12 @@ scp "${SCP_OPTS[@]}" "${ENCLAVE_DIR}/systemd/oxide-tee-enclave.service" \
                      "${TEE_HOST}:/tmp/"
 
 echo "──────────────────────────────────────────────────────────────"
-echo " 6/6  Stage on host, build EIF, reboot"
+echo " 6/7  Stage on host, build EIF"
 echo "──────────────────────────────────────────────────────────────"
 ssh "${SSH_OPTS[@]}" "${TEE_HOST}" \
-    "PROXY_HTTP_PORT='${PROXY_HTTP_PORT}' PROXY_VSOCK_CID='${PROXY_VSOCK_CID}' \
-     PROXY_VSOCK_PORT='${PROXY_VSOCK_PORT}' IMAGE_TAG='${IMAGE_TAG}' bash -s" <<'REMOTE'
+    "PROXY_HTTP_PORT='${PROXY_HTTP_PORT}' BRIDGE_VSOCK_CID='${BRIDGE_VSOCK_CID}' \
+     BRIDGE_VSOCK_PORT='${BRIDGE_VSOCK_PORT}' IMAGE_TAG='${IMAGE_TAG}' bash -s" <<'REMOTE'
 set -euxo pipefail
-
-# socat for the host-side VSOCK→TCP bridge (Node lacks native AF_VSOCK support).
-# Idempotent: dnf is a no-op when already installed.
-sudo dnf install -y socat >/dev/null
 
 # Extract proxy bundle
 sudo mkdir -p /opt/oxide-tee-proxy
@@ -110,8 +112,8 @@ OXIDE_PROXY_TCP_PORT=5001
 EOF
 sudo tee /etc/default/oxide-tee-vsock-bridge >/dev/null <<EOF
 OXIDE_BRIDGE_TCP_PORT=5001
-OXIDE_BRIDGE_VSOCK_CID=${PROXY_VSOCK_CID}
-OXIDE_BRIDGE_VSOCK_PORT=${PROXY_VSOCK_PORT}
+OXIDE_BRIDGE_VSOCK_CID=${BRIDGE_VSOCK_CID}
+OXIDE_BRIDGE_VSOCK_PORT=${BRIDGE_VSOCK_PORT}
 EOF
 
 # Install all three systemd units, enable for boot, daemon-reload.
@@ -141,7 +143,7 @@ echo "── staging complete; reboot will be triggered by the local deploy scri
 REMOTE
 
 echo "──────────────────────────────────────────────────────────────"
-echo " 6/6  Rebooting and waiting for services to come up"
+echo " 7/7  Rebooting and waiting for services to come up"
 echo "──────────────────────────────────────────────────────────────"
 # Detached reboot inside SSH so the local script doesn't see a propagated SIGTERM.
 ssh "${SSH_OPTS[@]}" "${TEE_HOST}" \

@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   Single-instance test rig for the oxide-tee Nitro enclave. Lands in the default VPC of the
-  region you deploy to (us-east-1 recommended). c5.xlarge by default. UserData is bootstrap
+  region you deploy to (us-east-1 recommended). c5.2xlarge by default. UserData is bootstrap
   only — installs nitro-cli + Docker + Node 24 + allocator config. The actual enclave EIF
   and the HTTP→VSOCK proxy are pushed by `enclave/aws/deploy.sh` from the dev box. EIP keeps
   the address stable across stop/start. No @aztec dependency ever lands on this host.
@@ -27,13 +27,6 @@ Parameters:
       HPKE-sealed so the operator and any in-path attacker only see ciphertext. Lock down
       to your CIDR for testnet experiments where you want to keep DOS surface tiny.
     AllowedPattern: ^(\d{1,3}\.){3}\d{1,3}/\d{1,2}$
-
-  ProxyHttpPort:
-    Type: Number
-    Default: 8080
-    MinValue: 1
-    MaxValue: 65535
-    Description: HTTP port the proxy listens on. Must match `OXIDE_PROXY_HTTP_PORT` on the host.
 
   InstanceType:
     Type: String
@@ -87,8 +80,8 @@ Resources:
           CidrIp: !Ref AllowedSshCidr
           Description: SSH from operator
         - IpProtocol: tcp
-          FromPort: !Ref ProxyHttpPort
-          ToPort: !Ref ProxyHttpPort
+          FromPort: 8080
+          ToPort: 8080
           CidrIp: !Ref AllowedHttpCidr
           Description: HPKE-sealed RPC from clients to the proxy
       Tags:
@@ -123,10 +116,10 @@ Resources:
           dnf -y update
           dnf -y install \
             aws-nitro-enclaves-cli aws-nitro-enclaves-cli-devel \
-            docker rsync jq socat
+            docker jq socat
 
           # Node 24 from NodeSource for the HTTP→VSOCK proxy. Pure stdlib runtime — no native
-          # modules to compile, so we don't need gcc/g++/make/python3 here at all.
+          # modules, so the host carries no compiler toolchain.
           curl -fsSL https://rpm.nodesource.com/setup_24.x | bash -
           dnf -y install nodejs
 
@@ -168,4 +161,4 @@ Outputs:
     Value: !Sub "ssh -i ~/.ssh/${KeyName}.pem ec2-user@${Eip}"
   ProxyUrl:
     Description: TEE_ENCLAVE_HTTP_URL value to drop into your scripts/.env after the first deploy.
-    Value: !Sub "http://${Eip}:${ProxyHttpPort}/rpc"
+    Value: !Sub "http://${Eip}:8080/rpc"

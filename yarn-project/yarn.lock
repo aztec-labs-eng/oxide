@@ -1229,6 +1229,15 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@oxide/tee-proxy@workspace:tee-proxy":
+  version: 0.0.0-use.local
+  resolution: "@oxide/tee-proxy@workspace:tee-proxy"
+  dependencies:
+    "@types/node": "npm:^22.15.17"
+    typescript: "npm:^5.3.3"
+  languageName: unknown
+  linkType: soft
+
 "@oxide/tee@workspace:^, @oxide/tee@workspace:tee":
   version: 0.0.0-use.local
   resolution: "@oxide/tee@workspace:tee"

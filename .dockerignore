@@ -1,5 +1,4 @@
-# Build context shrinking for enclave/Dockerfile (build context = repo root).
-# Goal: only ship what the enclave actually needs.
+# All of this is horrible and will be much better when we are no longer have an aztec_packages submodule.
 
 # All node_modules — re-installed inside the container, linux-native.
 **/node_modules

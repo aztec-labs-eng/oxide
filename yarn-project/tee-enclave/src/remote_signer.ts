@@ -12,8 +12,6 @@ import {
   type TokenOperation,
 } from '@oxide/tee/types.js';
 
-import * as net from 'node:net';
-
 import { verifyAttestation } from './attestation_verify.js';
 import {
   type AttestationData,
@@ -29,154 +27,6 @@ import {
 import { sealRequest } from './encryption.js';
 import { FrameReader, frame } from './framing.js';
 
-/**
- * One round-trip per call: ship a JSON request, get a JSON response. The wire format the
- * enclave dispatches against is the same regardless of transport — what differs is just
- * "how do bytes get there." VSOCK + TCP transports open a fresh socket and frame
- * length-prefixed JSON; HTTP wraps the framed request in an HTTP POST body.
- */
-export interface RemoteTeeSignerTransport {
-  roundTrip(reqJson: string, timeoutMs: number): Promise<string>;
-}
-
-/**
- * Shared socket round-trip used by both VSOCK and TCP transports. Opens the socket via the
- * caller-supplied factory, writes one framed request, reads one framed response, closes.
- */
-async function socketRoundTrip(
-  connect: () => Promise<net.Socket>,
-  reqJson: string,
-  timeoutMs: number,
-): Promise<string> {
-  const sock = await connect();
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FrameReader();
-    const timer = setTimeout(() => {
-      sock.destroy();
-      reject(new Error(`Enclave RPC timed out after ${timeoutMs}ms`));
-    }, timeoutMs);
-
-    sock.on('data', (chunk: Buffer) => {
-      try {
-        const messages = reader.push(chunk);
-        if (messages.length > 0) {
-          clearTimeout(timer);
-          sock.destroy();
-          resolve(messages[0].toString('utf8'));
-        }
-      } catch (err) {
-        clearTimeout(timer);
-        sock.destroy();
-        reject(err);
-      }
-    });
-    sock.once('error', err => {
-      clearTimeout(timer);
-      reject(err);
-    });
-    sock.once('close', () => {
-      clearTimeout(timer);
-    });
-    sock.write(frame(reqJson));
-  });
-}
-
-export class VsockTransport implements RemoteTeeSignerTransport {
-  constructor(
-    private readonly cid: number,
-    private readonly port: number,
-  ) {}
-
-  roundTrip(reqJson: string, timeoutMs: number): Promise<string> {
-    return socketRoundTrip(() => this.connect(), reqJson, timeoutMs);
-  }
-
-  private connect(): Promise<net.Socket> {
-    return new Promise((resolve, reject) => {
-      const sock = net.createConnection({ host: `vm(${this.cid})`, port: this.port } as net.NetConnectOpts, () =>
-        resolve(sock),
-      );
-      sock.once('error', err => reject(err));
-    });
-  }
-}
-
-/**
- * For local-dev and tests: enclave runs as a normal Node process listening on TCP (loopback
- * with a fixed port for `start:local`, port 0 for self-contained tests).
- * Same wire format as `VsockTransport` — production swaps the transport, not the protocol.
- */
-export class TcpTransport implements RemoteTeeSignerTransport {
-  constructor(
-    private readonly host: string,
-    private readonly port: number,
-  ) {}
-
-  roundTrip(reqJson: string, timeoutMs: number): Promise<string> {
-    return socketRoundTrip(() => this.connect(), reqJson, timeoutMs);
-  }
-
-  private connect(): Promise<net.Socket> {
-    return new Promise((resolve, reject) => {
-      const sock = net.createConnection({ host: this.host, port: this.port }, () => resolve(sock));
-      sock.once('error', err => reject(err));
-    });
-  }
-}
-
-/**
- * For production-shape testing: client (laptop) talks to a thin HTTP proxy on the operator's
- * EC2 host. The proxy bridges HTTP→VSOCK to the enclave. Wire body is the same length-prefixed
- * framed JSON the socket transports use, so the proxy is a dumb passthrough.
- */
-export class HttpTransport implements RemoteTeeSignerTransport {
-  constructor(private readonly url: string) {}
-
-  async roundTrip(reqJson: string, timeoutMs: number): Promise<string> {
-    const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), timeoutMs);
-    try {
-      const reqBytes = frame(reqJson);
-      // fetch's BodyInit (DOM types) doesn't cleanly accept Buffer<ArrayBufferLike>; copy into
-      // a fresh ArrayBuffer (always a BodyInit) to satisfy the type checker. Allocations are
-      // small enough relative to the network round-trip cost that this is fine.
-      const body = new ArrayBuffer(reqBytes.byteLength);
-      new Uint8Array(body).set(reqBytes);
-      const resp = await fetch(this.url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/octet-stream' },
-        body,
-        signal: ac.signal,
-      });
-      if (!resp.ok) {
-        throw new Error(`Enclave proxy returned HTTP ${resp.status}: ${await safeReadText(resp)}`);
-      }
-      const respBytes = Buffer.from(await resp.arrayBuffer());
-      const reader = new FrameReader();
-      const [frame0] = reader.push(respBytes);
-      if (!frame0) {
-        throw new Error('Enclave proxy returned a body with no complete frame');
-      }
-      return frame0.toString('utf8');
-    } catch (err) {
-      if ((err as { name?: string }).name === 'AbortError') {
-        throw new Error(`Enclave RPC timed out after ${timeoutMs}ms`);
-      }
-      throw err;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-}
-
-async function safeReadText(resp: Response): Promise<string> {
-  try {
-    return await resp.text();
-  } catch {
-    return '';
-  }
-}
-
 export interface RemoteTeeSignerOptions {
   timeoutMs?: number;
   /**
@@ -187,12 +37,17 @@ export interface RemoteTeeSignerOptions {
 }
 
 /**
- * `TeeSigner` that proxies every signing call to an enclave over a framed JSON RPC.
- * Keys never leave the enclave; this object holds only the public key + eth address it
- * fetched at `init`/`getAttestation` time.
+ * `TeeSigner` that proxies every signing call to an enclave over HTTP. Keys never leave the
+ * enclave; this object holds only the public key + eth address it fetched at
+ * `init`/`getAttestation` time.
+ *
+ * Wire model: each call is one HTTP POST to a thin proxy in front of the enclave. The HTTP
+ * body is a length-prefixed framed JSON request; the proxy passes it through to the enclave's
+ * RPC server (TCP loopback in dev, TCP loopback → socat → VSOCK in prod) and returns the
+ * framed response verbatim.
  *
  * Confidentiality: by default every RPC except `getAttestation` is HPKE-sealed to the
- * enclave's static X25519 pubkey (committed in attestation user_data). The transport host
+ * enclave's static X25519 pubkey (committed in attestation user_data). The proxy host
  * (operator) only ever sees ciphertext + the plaintext getAttestation exchange.
  */
 export class RemoteTeeSigner implements TeeSigner {
@@ -203,7 +58,7 @@ export class RemoteTeeSigner implements TeeSigner {
   private readonly allowUnverifiedNitro: boolean;
 
   constructor(
-    private readonly transport: RemoteTeeSignerTransport,
+    private readonly url: string,
     bridgeContext: BridgeContext,
     options: RemoteTeeSignerOptions = {},
   ) {
@@ -286,9 +141,49 @@ export class RemoteTeeSigner implements TeeSigner {
     return this.verifiedEncryptionPubkey;
   }
 
+  /**
+   * One HTTP POST per call. Body is a length-prefixed framed JSON request; response body is a
+   * single framed JSON response. AbortController bounds the wait by `timeoutMs`.
+   */
+  private async roundTrip(reqJson: string): Promise<string> {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), this.timeoutMs);
+    try {
+      const reqBytes = frame(reqJson);
+      // fetch's BodyInit (DOM types) doesn't cleanly accept Buffer<ArrayBufferLike>; copy into
+      // a fresh ArrayBuffer (always a BodyInit) to satisfy the type checker.
+      const body = new ArrayBuffer(reqBytes.byteLength);
+      new Uint8Array(body).set(reqBytes);
+      const resp = await fetch(this.url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/octet-stream' },
+        body,
+        signal: ac.signal,
+      });
+      if (!resp.ok) {
+        const text = await resp.text().catch(() => '');
+        throw new Error(`Enclave proxy returned HTTP ${resp.status}: ${text}`);
+      }
+      const respBytes = Buffer.from(await resp.arrayBuffer());
+      const reader = new FrameReader();
+      const [frame0] = reader.push(respBytes);
+      if (!frame0) {
+        throw new Error('Enclave proxy returned a body with no complete frame');
+      }
+      return frame0.toString('utf8');
+    } catch (err) {
+      if ((err as { name?: string }).name === 'AbortError') {
+        throw new Error(`Enclave RPC timed out after ${this.timeoutMs}ms`);
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /** Plaintext path — only `getAttestation` may use it. */
   private async callPlaintext<M extends RpcMethod>(method: M, params: RpcParams<M>): Promise<RpcResult<M>> {
-    const respJson = await this.transport.roundTrip(encodeRequest(method, params), this.timeoutMs);
+    const respJson = await this.roundTrip(encodeRequest(method, params));
     return await decodeResponse(method, respJson);
   }
 
@@ -296,7 +191,7 @@ export class RemoteTeeSigner implements TeeSigner {
     const recipient = this.requireEncryptionPubkey();
     const innerJson = encodeRequest(method, params);
     const sealed = await sealRequest(recipient, Buffer.from(innerJson, 'utf8'));
-    const respJson = await this.transport.roundTrip(encodeEncryptedRequest(sealed.wirePayload), this.timeoutMs);
+    const respJson = await this.roundTrip(encodeEncryptedRequest(sealed.wirePayload));
     const env = await decodeResponseEnvelope(respJson);
     if (env.kind === 'error') {
       throw new Error(`Enclave RPC error (${method}): ${env.error}`);

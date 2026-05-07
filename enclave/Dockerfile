@@ -33,6 +33,7 @@ COPY yarn-project/end-to-end-oxide/package.json /repo/yarn-project/end-to-end-ox
 COPY yarn-project/escape-door-proof/package.json /repo/yarn-project/escape-door-proof/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
+COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
 COPY yarn-project/tee /repo/yarn-project/tee
 COPY yarn-project/tee-enclave /repo/yarn-project/tee-enclave
 # Only the slices of aztec_packages the enclave links into. cpp/spartan/playground/etc are
@@ -76,7 +77,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev \
     && rm /tmp/nsm-attest.c && rm -rf /var/lib/apt/lists/*
 
 # Pre-download Barretenberg CRS data so bb.js WASM has no runtime network dependency.
-# Same URLs as the ~/nitro-enclave reference.
+# 128 bytes of BN254 G1 (the minimum bb.js will accept once getDefaultSrsSize is overridden
+# to 1 in main.ts), full BN254 G2, and the full Grumpkin G1 (~4 MB; bb.js loads it whole
+# regardless of srsSize).
 RUN mkdir -p /app/.bb-crs && \
     curl -sf -o /app/.bb-crs/bn254_g2.dat "https://crs.aztec-cdn.foundation/g2.dat" && \
     curl -sf -H "Range: bytes=0-127" -o /app/.bb-crs/bn254_g1.dat "https://crs.aztec-cdn.foundation/g1.dat" && \
@@ -92,12 +95,12 @@ COPY --from=builder /repo/yarn-project/tee-enclave/package.json /app/yarn-projec
 COPY --from=builder /repo/yarn-project/node_modules /app/yarn-project/node_modules
 COPY --from=builder /repo/aztec_packages /app/aztec_packages
 
-# Force bb.js to use the WASM backend rather than spawning the prebuilt native `bb` binary.
-# The shipped binary has dynamic library deps that aren't all present in the slim base image,
-# so spawning it fails with "Native backend process exited with code 1" mid-request. WASM is
-# slower but works out-of-the-box.
-# Path is aztec_packages/barretenberg/ts/build/<arch>/bb in the current bb.js layout
-# (older layout was bb.js/build/<arch>/bb — patterns updated to match both, defense in depth).
+# Force bb.js to use the WASM backend by deleting the native `bb` binary and the NAPI stub.
+# bb.js's backend selector falls through to WASM when neither is found. The shipped native
+# binary has dynamic library deps that aren't present in the slim base image, so spawning it
+# would fail with "Native backend process exited with code 1" mid-request.
+# The two `find -path` patterns cover both bb.js packaging layouts: barretenberg/ts/build/<arch>/bb
+# and bb.js/build/<arch>/bb.
 RUN find /app -path '*/barretenberg/ts/build/*' -name 'bb' -type f -delete 2>/dev/null || true && \
     find /app -path '*/bb.js/build/*' -name 'bb' -type f -delete 2>/dev/null || true && \
     find /app -name 'nodejs_module.node' -delete 2>/dev/null || true && \

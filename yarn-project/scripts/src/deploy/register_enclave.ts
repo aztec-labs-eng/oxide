@@ -15,7 +15,7 @@ import TEEPortalArtifact from '../../../../l1-contracts/out/TEEPortal.sol/TEEPor
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
 import * as env from '../lib/env.js';
 import { getOrCreateAccount, setupContext } from '../lib/setup.js';
-import { buildBridgeContext, enclaveTransportFromEnv } from '../lib/tee.js';
+import { buildBridgeContext, enclaveUrlFromEnv } from '../lib/tee.js';
 
 const ATTESTATIONS_DIR = process.env.TEE_ATTESTATION_DIR ?? '.attestations';
 
@@ -31,20 +31,14 @@ async function main() {
   const ctx = await setupContext({ l1: true });
   console.log(`L1 sender (portal owner): ${ctx.l1Client.account.address}`);
 
-  const remote = enclaveTransportFromEnv();
-  if (!remote) {
-    throw new Error(
-      'register_enclave needs a remote enclave transport: set TEE_ENCLAVE_VSOCK_CID (production) ' +
-        'or TEE_ENCLAVE_TCP_HOST (local-dev against `yarn start:local`).',
-    );
-  }
-  console.log(`Enclave transport: ${remote.label}`);
+  const url = enclaveUrlFromEnv();
+  console.log(`Enclave URL: ${url}`);
 
   const bridgeContext = await buildBridgeContext(ctx.node);
 
   // bridgeContext: getAttestation() runs the user_data binding check (rejects a tampered
   // encryption pubkey before we ever trust the keys we're about to register on L1).
-  const signer = new RemoteTeeSigner(remote.transport, bridgeContext, { allowUnverifiedNitro: true });
+  const signer = new RemoteTeeSigner(url, bridgeContext, { allowUnverifiedNitro: true });
 
   // ──────────────────────────────────────────────────────────────────────
   // Step 2: fetch boot (publicKeys, attestation). The enclave generated these against
@@ -154,7 +148,7 @@ async function main() {
   // Output
   // ──────────────────────────────────────────────────────────────────────
   console.log('');
-  console.log(`Done. Ops scripts will use the same ${remote.label} transport via the same env vars.`);
+  console.log(`Done. Ops scripts will reach the enclave at ${url} via the same env var.`);
   console.log(`Attestation lives at ${cosePath}.`);
 }
 

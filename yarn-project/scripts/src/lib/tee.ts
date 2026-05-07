@@ -1,21 +1,8 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
-import { GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
-import { Secp256k1Signer } from '@aztec/foundation/crypto/secp256k1-signer';
 
-import {
-  HttpTransport,
-  RemoteTeeSigner,
-  type RemoteTeeSignerTransport,
-  TcpTransport,
-  VsockTransport,
-} from '@oxide/tee-enclave/remote_signer.js';
-import { LocalTeeSigner } from '@oxide/tee/signer.js';
+import { RemoteTeeSigner } from '@oxide/tee-enclave/remote_signer.js';
 import { type BridgeContext, type TeeSigner } from '@oxide/tee/types.js';
-
-import type { Hex } from 'viem';
 
 import { l2TokenAddress, portalAddress, requireEnv } from './env.js';
 
@@ -50,45 +37,30 @@ export async function buildBridgeContext(node: AztecNode): Promise<BridgeContext
 }
 
 /**
- * Picks an enclave transport from env. Priority: HTTP > VSOCK > TCP. Returns `undefined` to
- * mean "no remote enclave configured" — caller falls back to in-process `LocalTeeSigner`.
+ * Resolve the enclave HTTP endpoint from env. Local dev runs the enclave + proxy on the dev
+ * box; prod points at the EC2 proxy. The env var is required — there is no in-process or
+ * other fallback signer, so a missing value fails fast instead of silently producing
+ * misleading signatures.
  */
-export function enclaveTransportFromEnv(): { transport: RemoteTeeSignerTransport; label: string } | undefined {
-  if (process.env.TEE_ENCLAVE_HTTP_URL) {
-    const url = process.env.TEE_ENCLAVE_HTTP_URL;
-    return { transport: new HttpTransport(url), label: `http ${url}` };
+export function enclaveUrlFromEnv(): string {
+  const url = process.env.TEE_ENCLAVE_HTTP_URL;
+  if (!url) {
+    throw new Error(
+      'TEE_ENCLAVE_HTTP_URL is required (e.g. http://127.0.0.1:8080/rpc for local dev, ' +
+        'http://<ec2-eip>:8080/rpc for production).',
+    );
   }
-  if (process.env.TEE_ENCLAVE_VSOCK_CID) {
-    const cid = parseInt(process.env.TEE_ENCLAVE_VSOCK_CID, 10);
-    const port = parseInt(process.env.TEE_ENCLAVE_VSOCK_PORT ?? '5000', 10);
-    return { transport: new VsockTransport(cid, port), label: `vsock cid=${cid} port=${port}` };
-  }
-  if (process.env.TEE_ENCLAVE_TCP_HOST) {
-    const host = process.env.TEE_ENCLAVE_TCP_HOST;
-    const port = parseInt(process.env.TEE_ENCLAVE_TCP_PORT ?? '5001', 10);
-    return { transport: new TcpTransport(host, port), label: `tcp ${host}:${port}` };
-  }
-  return undefined;
+  return url;
 }
 
 export async function loadTeeSigner(node: AztecNode): Promise<TeeSigner> {
-  const remote = enclaveTransportFromEnv();
-  if (remote) {
-    // Build bridgeContext eagerly so getAttestation() can verify the user_data binding
-    // (signing pk ‖ eth ‖ X25519 pk ‖ bridge) and trust the encryption pubkey before any
-    // signing call seals to it. allowUnverifiedNitro is needed until in-process COSE/CBOR
-    // parsing lands; until then the operator vouches for the attestation out-of-band.
-    const bridgeContext = await buildBridgeContext(node);
-    const signer = new RemoteTeeSigner(remote.transport, bridgeContext, { allowUnverifiedNitro: true });
-    await signer.getAttestation();
-    return signer;
-  }
-
-  // In-process dev path: keys come from env.
-  const teeEthPrivateKey = requireEnv('TEE_ETH_PRIVATE_KEY') as Hex;
-  const teeGrumpkinPrivateKey = GrumpkinScalar.fromHexString(requireEnv('TEE_GRUMPKIN_PRIVATE_KEY'));
-  const grumpkinPub = await Grumpkin.mul(Grumpkin.generator, teeGrumpkinPrivateKey);
-  const ecdsaSigner = new Secp256k1Signer(Buffer32.fromString(teeEthPrivateKey));
+  const url = enclaveUrlFromEnv();
+  // Build bridgeContext eagerly so getAttestation() can verify the user_data binding
+  // (signing pk ‖ eth ‖ X25519 pk ‖ bridge) and trust the encryption pubkey before any
+  // signing call seals to it. allowUnverifiedNitro is needed until in-process COSE/CBOR
+  // parsing lands; until then the operator vouches for the attestation out-of-band.
   const bridgeContext = await buildBridgeContext(node);
-  return new LocalTeeSigner(teeGrumpkinPrivateKey, grumpkinPub, ecdsaSigner, bridgeContext);
+  const signer = new RemoteTeeSigner(url, bridgeContext, { allowUnverifiedNitro: true });
+  await signer.getAttestation();
+  return signer;
 }

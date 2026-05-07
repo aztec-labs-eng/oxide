@@ -23,7 +23,7 @@ proxy.
     --query KeyMaterial --output text > ~/.ssh/oxide-tee-test.pem
   chmod 600 ~/.ssh/oxide-tee-test.pem
   ```
-- Docker running on your dev box (we ship the image to the EC2 via `docker save`).
+- Docker running on your dev box (the image is shipped to the EC2 via `docker save | ssh docker load`).
 
 ## 1. Launch the EC2
 
@@ -40,9 +40,8 @@ aws cloudformation deploy \
 #   AllowedHttpCidr=$(curl -s ifconfig.me)/32
 ```
 
-UserData runs in ~2-3 minutes (only nitro-cli + Docker + Node 24 install — no aztec deps,
-no native compile tools). Tail `/var/log/cloud-init-output.log` after SSHing if you want
-to confirm setup completed.
+UserData runs in ~2-3 minutes. Tail `/var/log/cloud-init-output.log` after SSHing if you
+want to confirm setup completed.
 
 Get the public IP and the SSH/proxy URLs:
 
@@ -53,10 +52,9 @@ aws cloudformation describe-stacks --region us-east-1 --stack-name oxide-tee-tes
 
 ## 2. Push the enclave + proxy from your dev box
 
-`enclave/aws/deploy.sh` does it all — builds the Docker image locally with bridge context
-baked in, builds the proxy bundle, streams the image to the EC2 (`docker save | ssh ec2 docker load`,
-no ECR), drops the proxy tarball + systemd units, builds the EIF on the host, restarts both
-services.
+`enclave/aws/deploy.sh` builds the Docker image locally (with bridge context baked into PCR0),
+builds the proxy bundle, streams the image to the EC2, drops the proxy tarball + systemd
+units, builds the EIF on the host, and reboots into the new state.
 
 ```bash
 # Bridge context — required for the EIF (gets baked into PCR0)
@@ -70,10 +68,10 @@ export TEE_KEY=~/.ssh/oxide-tee-test.pem   # default if unset
 ```
 
 The first push streams ~2 GB so it's bandwidth-bound (~3-5 min on a typical home connection).
-Subsequent iterations only ship changed Docker layers, so they're much faster.
+Subsequent iterations only ship changed Docker layers and are much faster.
 
-The script ends by printing the `TEE_ENCLAVE_HTTP_URL=http://...:8080/rpc` line you need to
-drop into `yarn-project/scripts/.env`.
+The script ends by printing the `TEE_ENCLAVE_HTTP_URL=http://...:8080/rpc` line to drop into
+`yarn-project/scripts/.env`.
 
 ## 3. Run ops scripts from your dev box
 
@@ -83,7 +81,7 @@ Add the proxy URL to `yarn-project/scripts/.env`:
 TEE_ENCLAVE_HTTP_URL=http://<PublicIp>:8080/rpc
 ```
 
-Then everything is the same as local-dev — but going through the real enclave:
+Then run ops scripts as usual:
 
 ```bash
 cd yarn-project
@@ -92,8 +90,9 @@ yarn workspace @oxide/scripts ops:mint-and-deposit
 # ... etc
 ```
 
-`enclaveTransportFromEnv` picks `HttpTransport` when `TEE_ENCLAVE_HTTP_URL` is set, in
-preference to `TEE_ENCLAVE_VSOCK_CID` and `TEE_ENCLAVE_TCP_HOST`.
+`TEE_ENCLAVE_HTTP_URL` is the only enclave transport setting — the same env var works for
+local dev (point at the local proxy on `127.0.0.1:8080`) and production (point at the EC2
+proxy). It's required: scripts throw if it's unset.
 
 ## Verifying it works
 
@@ -118,11 +117,12 @@ sudo tcpdump -i any -A -s0 port 8080 -c 50
 ## Iteration
 
 After a code change on your dev box:
+
 ```bash
 ./enclave/aws/deploy.sh   # ~30s if only Docker layers near the top changed
 ```
 
-If only the proxy changed (rare), redeploy is the same script — it always rebuilds both.
+The script always rebuilds the enclave image and the proxy bundle.
 
 ## Fallback access
 
@@ -150,23 +150,18 @@ The key pair persists (created out-of-band); delete with
 - `aws-nitro-enclaves-cli` + dev headers
 - Docker (`nitro-cli build-enclave` uses it locally)
 - Node 24 (for the proxy)
-- Allocator pre-configured: 2 vCPU, 10 GB (matches the enclave systemd unit's `--cpu-count 2 --memory 10240`). Nitro demands enclave memory ≥ ~4× the Docker image size; our ~2 GB image needs ≥ 8 GB.
+- `socat`, `jq`
+- Allocator pre-configured: 2 vCPU, 10 GB (matches the enclave systemd unit's `--cpu-count 2 --memory 10240`). Nitro requires enclave memory ≥ ~4× the Docker image size; our ~2 GB image needs ≥ 8 GB.
 - `ec2-user` is in `ne` and `docker` groups
 
-What's **not** installed: gcc/g++/make/python3, yarn, any `@aztec/*` dependencies. The
-operator host runs zero TypeScript that handles user-side data.
+The host has no compilers, no yarn, and no `@aztec/*` dependencies. The operator host runs
+zero TypeScript that handles user-side data.
 
-## Sizing notes
+## Sizing
 
-c5.2xlarge = 8 vCPU / 16 GB (default). With the enclave pulling 2 vCPU / 10 GB, the host has
-6 vCPU / ~6 GB free at runtime — enough for the proxy + Docker idle. During EIF builds the
-deploy script stops the allocator first, so linuxkit gets the full 16 GB temporarily.
+`c5.2xlarge` (default) = 8 vCPU / 16 GB. With the enclave pulling 2 vCPU / 10 GB, the host
+has 6 vCPU / ~6 GB free at runtime — enough for the proxy + Docker idle. During EIF builds
+the deploy script stops the allocator first, so `linuxkit` gets the full 16 GB temporarily.
 
-We started on c5.xlarge (8 GB) and hit OOM during EIF builds: the allocator reserves 4 GB of
-hugepages at boot, leaving only ~3.6 GB for linuxkit's in-memory image decompression. The
-deploy script works around this by stopping the allocator before the build, but the margin
-is uncomfortable. c5.2xlarge gives proper headroom.
-
-If you want to slim the image enough to fit comfortably on c5.xlarge, the prior README round
-covered options (production-only yarn install, drop unused workspaces). For now, paying ~$0.34/hr
-instead of ~$0.17/hr is the simpler trade.
+`c5.xlarge` (8 GB) is too tight: the allocator reserves 4 GB of hugepages at boot, leaving
+only ~3.6 GB for `linuxkit`'s in-memory image decompression. Stick with `c5.2xlarge`.

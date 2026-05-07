@@ -1,39 +1,32 @@
-// HTTP → VSOCK proxy. Sits on the operator's EC2 host between the public-facing HTTP endpoint
-// and the Nitro enclave's VSOCK port. Pure passthrough — never decrypts anything, only moves
-// bytes. Operator can read this code's full source and still learn nothing about clients'
-// requests because they're HPKE-sealed by the time they reach here.
+// HTTP → TCP-loopback proxy. Sits between the public-facing HTTP endpoint and the enclave's
+// framed-JSON listener. Pure passthrough — never decrypts anything, only moves bytes.
 //
 // Wire contract:
 //   POST /rpc        body = framed enclave RPC bytes (4-byte BE length + JSON), one frame per
 //                    request. Response body = one framed response.
 //   GET  /health     200 OK (liveness; doesn't actually probe the enclave).
 //
-// One VSOCK socket per HTTP request — same lifecycle the enclave's RPC server already expects.
+// Topology:
+//   - Local dev: client → HTTP → proxy → TCP loopback → enclave (Node, port 5001).
+//   - Production: client → HTTP → proxy → TCP loopback → socat (oxide-tee-vsock-bridge.service)
+//                 → VSOCK → enclave. Node lacks native AF_VSOCK, so socat does the VSOCK leg.
 //
-// Runtime deps: zero. Just Node 24's built-in `http` and `net`. Reachable on the OS via the
-// `ne` group (or running as root, which the systemd unit does).
+// One TCP socket per HTTP request — same lifecycle the enclave's RPC server already expects.
+// Runtime deps: zero. Just Node 24's built-in `http` and `net`.
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import * as net from 'node:net';
 
 import { FrameReader, frame } from './framing.js';
 
 const HTTP_PORT = parseInt(process.env.OXIDE_PROXY_HTTP_PORT ?? '8080', 10);
-const VSOCK_CID = parseInt(process.env.OXIDE_PROXY_VSOCK_CID ?? '16', 10);
-const VSOCK_PORT = parseInt(process.env.OXIDE_PROXY_VSOCK_PORT ?? '5000', 10);
+const TCP_HOST = process.env.OXIDE_PROXY_TCP_HOST ?? '127.0.0.1';
+const TCP_PORT = parseInt(process.env.OXIDE_PROXY_TCP_PORT ?? '5001', 10);
 const REQUEST_TIMEOUT_MS = parseInt(process.env.OXIDE_PROXY_TIMEOUT_MS ?? '60000', 10);
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
 
-// For local-dev: if OXIDE_PROXY_TCP_HOST is set the proxy targets a TCP loopback enclave
-// (start:local, smoke tests) instead of VSOCK. Production always uses VSOCK.
-const TCP_HOST = process.env.OXIDE_PROXY_TCP_HOST;
-const TCP_PORT = parseInt(process.env.OXIDE_PROXY_TCP_PORT ?? '5001', 10);
-
 function connectToEnclave(): Promise<net.Socket> {
   return new Promise((resolve, reject) => {
-    const opts = TCP_HOST
-      ? ({ host: TCP_HOST, port: TCP_PORT } as net.NetConnectOpts)
-      : ({ host: `vm(${VSOCK_CID})`, port: VSOCK_PORT } as net.NetConnectOpts);
-    const sock = net.createConnection(opts, () => resolve(sock));
+    const sock = net.createConnection({ host: TCP_HOST, port: TCP_PORT }, () => resolve(sock));
     sock.once('error', err => reject(err));
   });
 }
@@ -130,8 +123,7 @@ const server = createServer((req, res) => {
 });
 
 server.listen(HTTP_PORT, () => {
-  const target = TCP_HOST ? `tcp ${TCP_HOST}:${TCP_PORT}` : `vsock cid=${VSOCK_CID} port=${VSOCK_PORT}`;
-  console.log(`[oxide-tee proxy] listening on :${HTTP_PORT} → ${target}`);
+  console.log(`[oxide-tee proxy] listening on :${HTTP_PORT} → tcp ${TCP_HOST}:${TCP_PORT}`);
 });
 server.on('error', err => {
   console.error('[oxide-tee proxy] server error:', err);

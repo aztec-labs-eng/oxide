@@ -4,8 +4,8 @@
 set -eu
 
 # Loopback (Nitro Enclaves don't have it by default). Without lo up, the inbound socat
-# can't reach the Node app on 127.0.0.1:$TCP_PORT and bytes silently disappear. Make
-# failures here loud so we don't repeat that debugging session.
+# can't reach the Node app on 127.0.0.1:$TCP_PORT and bytes silently disappear, so guard
+# against the toolchain being missing with a loud abort rather than silent breakage.
 if ! command -v ip >/dev/null 2>&1; then
     echo "[start.sh] FATAL: 'ip' missing from image; install iproute2 in the Dockerfile." >&2
     exit 1

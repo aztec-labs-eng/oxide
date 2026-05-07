@@ -1,7 +1,7 @@
 [Unit]
 Description=Oxide TEE HTTP→VSOCK proxy
-After=network-online.target nitro-enclaves-allocator.service
-Wants=network-online.target
+After=network-online.target oxide-tee-vsock-bridge.service
+Wants=network-online.target oxide-tee-vsock-bridge.service
 
 [Service]
 Type=simple
