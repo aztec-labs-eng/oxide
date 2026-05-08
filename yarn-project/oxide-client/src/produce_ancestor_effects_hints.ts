@@ -1,3 +1,4 @@
+import { Fr } from '@aztec/aztec.js/fields';
 import { SpongeBlob } from '@aztec/blob-lib';
 import { encodeBlockBlobData } from '@aztec/blob-lib/encoding';
 import { ARCHIVE_HEIGHT } from '@aztec/constants';
@@ -8,7 +9,7 @@ import type { L2Block } from '@aztec/stdlib/block';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import type { BlockHeader, TxEffect, TxHash } from '@aztec/stdlib/tx';
 
-import type { AncestorEffectsHints } from '@oxide/tee/types.js';
+import type { AncestorEffectsHints, ArchivedTxEffectsHints } from '@oxide/tee/types.js';
 
 /**
  * Produces hints that prove a transaction's effects belong to a block that is an ancestor of the given anchor block.
@@ -66,14 +67,85 @@ export async function produceAncestorEffectsHints(
     hints: {
       anchorBlockHeader,
       archiveMembershipWitness,
-      txBlockHeader: txBlock.header,
-      previousBlockEndSpongeBlob,
-      previousBlockHeader,
-      previousBlockArchiveMembershipWitness,
-      blockTxEffects: txBlock.body.txEffects,
-      txIndexInBlock: indexedTxEffect.txIndexInBlock,
+      txEffectsHints: {
+        txBlockHeader: txBlock.header,
+        previousBlockEndSpongeBlob,
+        previousBlockHeader,
+        previousBlockArchiveMembershipWitness,
+        blockTxEffects: txBlock.body.txEffects,
+        txIndexInBlock: indexedTxEffect.txIndexInBlock,
+      },
     },
   };
+}
+
+/**
+ * Produces hints that prove a transaction's effects belong to a block whose hash is in the given archive.
+ *
+ * @param node - The Aztec node to query for blocks, effects, and membership witnesses.
+ * @param txHash - Hash of the transaction whose effects we want to prove.
+ * @param archiveRoot - Archive root that must contain the tx block's hash as a leaf.
+ * @returns The tx effects and the hints needed to verify membership in the archive.
+ */
+export async function produceArchivedEffectsHints(
+  node: AztecNode,
+  txHash: TxHash,
+  archiveRoot: Fr,
+): Promise<{ effects: TxEffect; hints: ArchivedTxEffectsHints }> {
+  // 1. Look up the tx effect
+  const indexedTxEffect = await node.getTxEffect(txHash);
+  if (!indexedTxEffect) {
+    throw new Error(`Tx effect not found for hash ${txHash}`);
+  }
+
+  // 2. Fetch the tx's block
+  const txBlock = await node.getBlock(indexedTxEffect.l2BlockNumber);
+  if (!txBlock) {
+    throw new Error(`Block ${indexedTxEffect.l2BlockNumber} not found`);
+  }
+
+  // 3. Get archive membership witness proving txBlock is in the archive.
+  const txBlockHash = await txBlock.hash();
+
+  // We need to do this because getBlockHashMembershipWitness only accepts a block containing the archive root, instead of the archive root.
+  const archiveReferenceBlockHash = await getReferenceBlockHashForArchive(node, archiveRoot);
+  const archiveMembershipWitness = await node.getBlockHashMembershipWitness(archiveReferenceBlockHash, txBlockHash);
+
+  if (!archiveMembershipWitness) {
+    throw new Error(`Tx block ${txBlockHash} is not in the archive ${archiveRoot}`);
+  }
+
+  // 4. Compute the sponge state at the start of the target block and gather previous-block authentication data
+  const { previousBlockEndSpongeBlob, previousBlockHeader, previousBlockArchiveMembershipWitness } =
+    await computePreviousBlockHints(node, txBlock, archiveReferenceBlockHash);
+
+  return {
+    effects: indexedTxEffect.data,
+    hints: {
+      archiveRoot,
+      archiveMembershipWitness,
+      txEffectsHints: {
+        txBlockHeader: txBlock.header,
+        previousBlockEndSpongeBlob,
+        previousBlockHeader,
+        previousBlockArchiveMembershipWitness,
+        blockTxEffects: txBlock.body.txEffects,
+        txIndexInBlock: indexedTxEffect.txIndexInBlock,
+      },
+    },
+  };
+}
+
+export async function getReferenceBlockHashForArchive(node: AztecNode, archiveRoot: Fr): Promise<BlockHash> {
+  const archiveBlock = await node.getBlockByArchive(archiveRoot);
+  if (!archiveBlock) {
+    throw new Error(`Could not find a block containing the archive root ${archiveRoot}`);
+  }
+  const nextBlockHeader = await node.getBlockHeader(BlockNumber(archiveBlock.number + 1));
+  if (!nextBlockHeader || !nextBlockHeader.lastArchive.root.equals(archiveRoot)) {
+    throw new Error(`Could not find the next block containing the archive root ${archiveRoot}`);
+  }
+  return await nextBlockHeader.hash();
 }
 
 /**

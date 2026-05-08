@@ -661,7 +661,7 @@ export class LocalTeeSigner implements TeeSigner {
     await this.validateSignerApproval(
       creationMetadata,
       input.signerApprovalWitness,
-      input.hints.txBlockHeader.state.partial.publicDataTree.root,
+      input.hints.txEffectsHints.txBlockHeader.state.partial.publicDataTree.root,
     );
 
     await verifyArchiveMembership(

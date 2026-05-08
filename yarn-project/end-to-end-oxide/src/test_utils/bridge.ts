@@ -11,9 +11,8 @@ import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 import { type Capsule, type TxReceipt } from '@aztec/stdlib/tx';
 
-import { type ResolvedArchive } from '@oxide/oxide-client/archive_resolution.js';
 import { buildSeedCapsule } from '@oxide/oxide-client/capsules.js';
-import { produceAncestorEffectsHints } from '@oxide/oxide-client/index.js';
+import { produceAncestorEffectsHints, produceArchivedEffectsHints } from '@oxide/oxide-client/index.js';
 import * as ops from '@oxide/oxide-client/operations.js';
 import { fetchSignerApprovalWitness } from '@oxide/oxide-client/signer_approval.js';
 import type { NullificationEffectData, SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
@@ -32,7 +31,7 @@ import { AssertedTokenContractContract } from '../../artifacts/AssertedTokenCont
 import { TEEPortalAbi, TEEPortalEventsAbi, TestERC20Abi } from '../../artifacts/l1_artifacts.js';
 import type { DeployedBridgeL1Contracts } from './bridge_factory.js';
 import { makeSpendMetadataResolver } from './bridge_helpers.js';
-import type { RollupSetup } from './rollup_setup.js';
+import type { ResolvedArchive, RollupSetup } from './rollup_setup.js';
 
 /** Test-side resolver matching the oxide-client `ops` callback shape. */
 export type SpendMetadataResolver = (nullified: NullificationEffectData) => Promise<SpendMetadata>;
@@ -361,20 +360,17 @@ export class Bridge {
       throw new Error(`Operation anchor block ${operationAnchorBlockHash} is not in archive ${archive.root}`);
     }
 
-    const { effects, hints } = await produceAncestorEffectsHints(
-      aztecNode,
-      initiation.receipt.txHash,
-      archiveAnchorBlockHash,
-    );
+    const { effects, hints } = await produceArchivedEffectsHints(aztecNode, initiation.receipt.txHash, archive.root);
 
-    // The burn tx's block (hints.txBlockHeader) is already authenticated against archive.root by
-    // checkAncestorEffectsHintsAtArchiveRoot, so the TEE uses its public data tree root directly.
+    // The burn tx's block (hints.txEffectsHints.txBlockHeader) is already authenticated against
+    // archive.root by checkAncestorEffectsHintsAtArchiveRoot, so the TEE uses its public data tree
+    // root directly.
     const signerApprovalWitness = await fetchSignerApprovalWitness(
       aztecNode,
       this.contract.address,
       this.signer.publicKey.x,
       this.signer.publicKey.y,
-      await hints.txBlockHeader.hash(),
+      await hints.txEffectsHints.txBlockHeader.hash(),
     );
 
     const finalizationInput = {

@@ -62,15 +62,12 @@ const tupleFrSchema = <N extends number>(n: N) =>
 // Types + their schemas.
 // ---------------------------------------------------------------------------
 
-/** Hints for proving that a tx's effects are in a block that is an ancestor of a given anchor block. */
-export interface AncestorEffectsHints {
-  /** Header of the anchor block (verified against the given anchor block hash to extract the archive root). */
-  anchorBlockHeader: BlockHeader;
-  /**
-   * Merkle proof that the tx block's hash is a leaf in anchorBlockHeader.lastArchive.
-   * Undefined when the tx block IS the anchor block (equality check replaces archive membership).
-   */
-  archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT> | undefined;
+/**
+ * Shared core hints for proving a specific tx effect lives at a given index in a target block.
+ * Does NOT have data to authenticate the tx block itself — outer hint types (`AncestorEffectsHints`,
+ * `ArchivedTxEffectsHints`) provide that authentication via their own anchor block / archive root.
+ */
+export interface TxEffectsHints {
   /** Header of the block containing the target tx. */
   txBlockHeader: BlockHeader;
   /**
@@ -89,16 +86,53 @@ export interface AncestorEffectsHints {
   txIndexInBlock: number;
 }
 
-export const AncestorEffectsHintsSchema = zodFor<AncestorEffectsHints>()(
+export const TxEffectsHintsSchema = zodFor<TxEffectsHints>()(
   z.object({
-    anchorBlockHeader: BlockHeader.schema,
-    archiveMembershipWitness: archiveMembershipWitnessSchema.optional(),
     txBlockHeader: BlockHeader.schema,
     previousBlockEndSpongeBlob: spongeBlobSchema,
     previousBlockHeader: BlockHeader.schema,
     previousBlockArchiveMembershipWitness: archiveMembershipWitnessSchema,
     blockTxEffects: z.array(TxEffect.schema),
     txIndexInBlock: schemas.Integer,
+  }),
+);
+
+/** Hints for proving that a tx's effects are in a block that is an ancestor of a given anchor block. */
+export interface AncestorEffectsHints {
+  /** Header of the anchor block (verified against the given anchor block hash to extract the archive root). */
+  anchorBlockHeader: BlockHeader;
+  /**
+   * Merkle proof that the tx block's hash is a leaf in anchorBlockHeader.lastArchive.
+   * Undefined when the tx block IS the anchor block (equality check replaces archive membership).
+   */
+  archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT> | undefined;
+  txEffectsHints: TxEffectsHints;
+}
+
+export const AncestorEffectsHintsSchema = zodFor<AncestorEffectsHints>()(
+  z.object({
+    anchorBlockHeader: BlockHeader.schema,
+    archiveMembershipWitness: archiveMembershipWitnessSchema.optional(),
+    txEffectsHints: TxEffectsHintsSchema,
+  }),
+);
+
+/** Hints for proving that a tx's effects are in a block whose hash is a leaf in the given archive root. */
+export interface ArchivedTxEffectsHints {
+  archiveRoot: Fr;
+  /**
+   * Merkle proof that the tx block's hash is a leaf in archiveRoot.
+   */
+  archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
+
+  txEffectsHints: TxEffectsHints;
+}
+
+export const ArchivedTxEffectsHintsSchema = zodFor<ArchivedTxEffectsHints>()(
+  z.object({
+    archiveRoot: Fr.schema,
+    archiveMembershipWitness: archiveMembershipWitnessSchema,
+    txEffectsHints: TxEffectsHintsSchema,
   }),
 );
 
@@ -291,7 +325,7 @@ export const SignTokenOperationOutputSchema = zodFor<SignTokenOperationOutput>()
 export interface ExitFinalizationInput {
   archiveRoot: Fr;
   creationEffects: TxEffect;
-  hints: AncestorEffectsHints;
+  hints: ArchivedTxEffectsHints;
   signature: GrumpkinPoseidonSignature;
   exit: OutboxExit;
   // Path to check that the tx.anchorBlockHash in metadata is a member of archive root
@@ -309,7 +343,7 @@ export const ExitFinalizationInputSchema = zodFor<ExitFinalizationInput>()(
   z.object({
     archiveRoot: schemas.Fr,
     creationEffects: TxEffect.schema,
-    hints: AncestorEffectsHintsSchema,
+    hints: ArchivedTxEffectsHintsSchema,
     signature: GrumpkinPoseidonSignatureSchema,
     exit: OutboxExitSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,

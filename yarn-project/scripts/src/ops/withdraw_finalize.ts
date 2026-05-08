@@ -8,8 +8,7 @@ import { BlockHash } from '@aztec/stdlib/block';
 import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 
-import { resolveArchiveForCheckpoint } from '@oxide/oxide-client/archive_resolution.js';
-import { produceAncestorEffectsHints } from '@oxide/oxide-client/index.js';
+import { getReferenceBlockHashForArchive, produceArchivedEffectsHints } from '@oxide/oxide-client/index.js';
 import { fetchSignerApprovalWitness } from '@oxide/oxide-client/signer_approval.js';
 import { getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
 import type { GrumpkinPoseidonSignature } from '@oxide/tee/types.js';
@@ -46,7 +45,7 @@ async function main() {
   const burnTxHash = blob.burnTxHash;
   const l1Recipient = EthAddress.fromString(blob.l1Recipient);
   const amount = BigInt(blob.amount);
-  const anchorBlockHash = BlockHash.fromString(blob.anchorBlockHash);
+  const burnAnchorBlockHash = BlockHash.fromString(blob.anchorBlockHash);
 
   const ctx = await setupContext({ aliases: [fromAlias], l1: true, tee: true });
   const teeSigner = ctx.teeSigner!;
@@ -91,28 +90,25 @@ async function main() {
   const siblingPath = witness.siblingPath.toFields().map(field => field.toString() as Hex);
 
   console.log('Resolving archive for the burn checkpoint...');
-  const archive = await resolveArchiveForCheckpoint(ctx.node, rollup, burnCheckpoint);
+  const [
+    {
+      checkpoint: {
+        header: { lastArchiveRoot: archiveRoot },
+      },
+    },
+  ] = await ctx.node.getCheckpoints(burnCheckpoint, 1);
 
-  const archiveAnchorBlockHash = await archive.witnessReferenceBlock.hash();
-  const operationAnchorBlockHash = anchorBlockHash;
-  const anchorBlockHashMembershipWitness = await ctx.node.getBlockHashMembershipWitness(
-    archiveAnchorBlockHash,
-    operationAnchorBlockHash,
-  );
-  if (!anchorBlockHashMembershipWitness) {
-    throw new Error(`Operation anchor block ${operationAnchorBlockHash} is not in archive ${archive.root}.`);
-  }
+  const { effects, hints } = await produceArchivedEffectsHints(ctx.node, burnTxHashObj, archiveRoot);
 
-  const { effects, hints } = await produceAncestorEffectsHints(ctx.node, burnTxHashObj, archiveAnchorBlockHash);
-
-  // The burn tx's block (hints.txBlockHeader) is already authenticated against archive.root by
-  // checkAncestorEffectsHintsAtArchiveRoot, so the TEE uses its public data tree root directly.
+  // The burn tx's block (hints.txEffectsHints.txBlockHeader) is already authenticated against
+  // archiveRoot by checkAncestorEffectsHintsAtArchiveRoot, so the TEE uses its public data tree
+  // root directly.
   const signerApprovalWitness = await fetchSignerApprovalWitness(
     ctx.node,
     l2TokenAddr,
     teeSigner.publicKey.x,
     teeSigner.publicKey.y,
-    await hints.txBlockHeader.hash(),
+    await hints.txEffectsHints.txBlockHeader.hash(),
   );
 
   const exitSignature: GrumpkinPoseidonSignature = {
@@ -122,13 +118,21 @@ async function main() {
     eHi: Fr.fromHexString(blob.exitSignature.eHi),
   };
 
+  const burnAnchorBlockHashMembershipWitness = await ctx.node.getBlockHashMembershipWitness(
+    await getReferenceBlockHashForArchive(ctx.node, archiveRoot),
+    burnAnchorBlockHash,
+  );
+  if (!burnAnchorBlockHashMembershipWitness) {
+    throw new Error(`Burn anchor block ${burnAnchorBlockHash} is not in the archive ${archiveRoot}`);
+  }
+
   const finalization = await teeSigner.signExitFinalization({
-    archiveRoot: archive.root,
+    archiveRoot,
     creationEffects: effects,
     hints,
     signature: exitSignature,
     exit: { l1Recipient, amount },
-    anchorBlockHashMembershipWitness,
+    anchorBlockHashMembershipWitness: burnAnchorBlockHashMembershipWitness,
     signerApprovalWitness,
   });
 
@@ -147,7 +151,7 @@ async function main() {
       epochNumber,
       leafIndex,
       siblingPath,
-      BigInt(archive.checkpointNumber),
+      BigInt(burnCheckpoint),
       `0x${finalization.initiationDigest.toString('hex')}` as Hex,
       `0x${finalization.signature.toString('hex')}` as Hex,
     ],
