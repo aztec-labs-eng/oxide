@@ -5,6 +5,10 @@
 #   ./bootstrap.sh format          — prettier --write across every workspace's `src/`
 #   ./bootstrap.sh format --check  — prettier --check (CI mode, exits non-zero if anything is unformatted)
 #   ./bootstrap.sh format <pkg> [<pkg>…]  — restrict to specific workspace dirs (e.g. `format end-to-end-oxide`)
+#   ./bootstrap.sh clean           — `git clean -ffdx .` — nuke every untracked path under yarn-project/
+#                                    (incl. node_modules/, dest/, src/abis/)
+#   ./bootstrap.sh clean-lite      — remove only what `build` produces (dest/, codegen, src/abis, relinks);
+#                                    keeps node_modules/ for fast iteration
 # Run `noir-projects/bootstrap.sh` first if the L2 contract source has changed.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -59,8 +63,19 @@ function regen_contract_bindings {
 }
 
 function build {
+  # Idempotent on a populated tree, only does work when `yarn.lock` has changed since the last
+  # install. Lives here (not at the top-level bootstrap) so `yarn-project/bootstrap.sh` is
+  # self-contained — running it on a fresh clone gets you to a built TS workspace.
+  echo "→ Installing yarn deps"
+  corepack enable
+  yarn install
   relink_aztec_deps
   regen_contract_bindings
+  # `@oxide/l1-contracts` has gitignored auto-generated `as const` ABI files (src/abis/*.ts)
+  # produced from foundry's `out/`. Run its `generate` step before tsc walks the workspaces so
+  # those files exist on a fresh checkout.
+  echo "→ Generating @oxide/l1-contracts ABI bindings"
+  (cd l1-contracts && yarn generate)
   echo "→ Building @oxide/tee, @oxide/escape-door-proof, @oxide/oxide-client, @oxide/scripts, @oxide/end-to-end"
   yarn workspaces foreach -At --include '@oxide/*' run build
 }
@@ -105,6 +120,31 @@ function format {
     xargs -0 ./node_modules/.bin/prettier --log-level warn "$arg"
 }
 
+# Reverses `build` build outputs only — does NOT touch `node_modules/` (that's a `yarn install`
+# artifact, recovered cheaply on the next `build`), and does NOT touch hand-authored files like
+# `end-to-end-oxide/artifacts/l1_artifacts.ts` or `scripts/artifacts/sponsored_fpc_v4.2.0.json`.
+function clean_lite {
+  echo "→ Removing per-workspace dest/ build outputs"
+  rm -rf ./*/dest
+
+  echo "→ Removing @oxide/l1-contracts generated ABI bindings"
+  rm -rf l1-contracts/src/abis
+
+  echo "→ Removing regenerated L2 contract codegen"
+  rm -f end-to-end-oxide/artifacts/AssertedTokenContract.ts end-to-end-oxide/artifacts/codegenCache.json
+
+  echo "→ Removing relinked aztec_packages dep symlinks"
+  rm -f node_modules/viem node_modules/abitype node_modules/@trivago/prettier-plugin-sort-imports
+}
+
+# Hard reset to a state equivalent to a fresh checkout of yarn-project/. Removes every untracked
+# path under here (including `node_modules/` and ignored files), scoped to this directory via the
+# `.` pathspec — leaves the rest of the repo alone.
+function clean {
+  echo "→ git clean -ffdx . (untracked + ignored, scoped to yarn-project/)"
+  git clean -ffdx .
+}
+
 cmd="${1:-}"
 shift || true
 
@@ -118,9 +158,15 @@ case "$cmd" in
   format)
     format "$@"
     ;;
+  clean)
+    clean
+    ;;
+  clean-lite)
+    clean_lite
+    ;;
   *)
     echo "Unknown command: $cmd" >&2
-    echo "Usage: $0 [build|format [--check] [<pkg>...]]" >&2
+    echo "Usage: $0 [build|format [--check] [<pkg>...]|clean|clean-lite]" >&2
     exit 1
     ;;
 esac

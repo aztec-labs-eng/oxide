@@ -1,0 +1,345 @@
+// SPDX-License-Identifier: Apache-2.0
+pragma solidity >=0.8.27;
+
+import {TEEPortal} from "@oxide/TEEPortal.sol";
+import {ICertManager, INitroValidator, TeeRegistrationLib} from "@oxide/lib/TeeRegistrationLib.sol";
+import {TestCertManager} from "@test/oxide/fixtures/TestCertManager.sol";
+import {IPredicate} from "@oxide/IPredicate.sol";
+import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
+import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
+import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
+import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
+import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {Test, stdJson} from "forge-std/Test.sol";
+import {MockPredicate} from "@oxide/mocks/MockPredicate.sol";
+import {TestERC20} from "@aztec/mock/TestERC20.sol";
+import {MockForcedExitVerifier} from "@test/oxide/fixtures/MockForcedExitVerifier.sol";
+import {MockInbox} from "@test/oxide/fixtures/MockInbox.sol";
+import {MockOutbox} from "@test/oxide/fixtures/MockOutbox.sol";
+import {MockRegistry} from "@test/oxide/fixtures/MockRegistry.sol";
+import {MockRollup} from "@test/oxide/fixtures/MockRollup.sol";
+
+interface ITestNitroValidator is INitroValidator {
+  function decodeAttestationTbs(bytes memory attestation)
+    external
+    pure
+    returns (bytes memory attestationTbs, bytes memory signature);
+}
+
+/**
+ * @notice End-to-end coverage of `setApprovedTeePcr0`, `verifyTeeCACert`, and `registerTee` driven
+ *         by the *real* `NitroValidator` + a self-issued cert chain produced by
+ *         `gen_test_attestation.mjs`. Failure modes are exercised by varying the inputs the
+ *         caller passes to `registerTee` (wrong pubkey, wrong eth address, stale clock, etc.) so
+ *         the same fixture can stand in for every negative case — no mocking required.
+ *
+ * Workflow:
+ *   1. `node ../yarn-project/tee-registration/scripts/gen_test_attestation.mjs \
+ *         --cabundleCount 2 --out test/oxide/fixtures/test_attestation`
+ *      (See `test/oxide/fixtures/test_attestation/README.md` for the canonical command.)
+ *   2. Tests load the committed fixture, deploy TestCertManager with the recorded root args,
+ *      deploy the portal under arbitrary bridge wiring (user_data doesn't bind it), warp to
+ *      within the cert validity window, and exercise the registration entry points.
+ */
+contract TEEPortalRegisterTeeTest is Test {
+  using stdJson for string;
+
+  bytes32 internal constant L2_BRIDGE = bytes32(uint256(0xb12d));
+  uint256 internal constant ROLLUP_VERSION = 7;
+
+  address internal constant OWNER = address(0x0FFE);
+  address internal constant USER = address(0xA11CE);
+  uint256 internal constant RATE = 1 ether;
+  uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
+  uint256 internal constant TX_LIMIT = 2500 ether;
+
+  // Mirror of `TeeRegistrationLib`'s events so vm.expectEmit can match by topic.
+  event TeeAdded(
+    address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 x25519PubKey, bytes32 messageKey, uint256 index
+  );
+  event TeePcr0ApprovalUpdated(bytes32 indexed pcr0Hash, bool approved);
+  event TeeCACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
+
+  TEEPortal internal portal;
+  TestERC20 internal underlying;
+  MockInbox internal inbox;
+  MockOutbox internal outbox;
+  MockRollup internal rollup;
+  MockRegistry internal registry;
+  MockForcedExitVerifier internal forcedExitVerifier;
+  MockPredicate internal predicate;
+  ICertManager internal testCertManager;
+  ITestNitroValidator internal nitroValidator;
+
+  // Loaded from summary.json in setUp.
+  bytes32 internal teePubKeyX;
+  bytes32 internal teePubKeyY;
+  address internal teeEthAddress;
+  bytes32 internal x25519PubKey;
+  bytes internal pcr0;
+  uint256 internal timestampMillis;
+  uint256 internal cabundleCount;
+  bytes32 internal rootCertHash;
+
+  function setUp() public {
+    string memory summary = vm.readFile("test/oxide/fixtures/test_attestation/summary.json");
+    teePubKeyX = summary.readBytes32(".teePubKeyX");
+    teePubKeyY = summary.readBytes32(".teePubKeyY");
+    teeEthAddress = summary.readAddress(".teeEthAddress");
+    x25519PubKey = summary.readBytes32(".x25519PubKey");
+    pcr0 = summary.readBytes(".pcr0");
+    timestampMillis = vm.parseUint(summary.readString(".timestampMillis"));
+    cabundleCount = summary.readUint(".cabundleCount");
+    rootCertHash = summary.readBytes32(".rootCertHash");
+
+    // Warp inside the cert validity window — the gen script issues certs valid `now ± a few
+    // years` from script-run time, so the attestation timestamp itself is a safe choice.
+    vm.warp(timestampMillis / 1000);
+
+    string memory rootArgs = vm.readFile("test/oxide/fixtures/test_attestation/root_args.json");
+    testCertManager = ICertManager(address(new TestCertManager(_readRootArgs(rootArgs))));
+    nitroValidator = ITestNitroValidator(
+      deployCode("lib/nitro-validator/out/NitroValidator.sol/NitroValidator.json", abi.encode(address(testCertManager)))
+    );
+
+    underlying = new TestERC20("Test", "TST", address(this));
+    inbox = new MockInbox();
+    outbox = new MockOutbox();
+    rollup = new MockRollup();
+    registry = new MockRegistry();
+    forcedExitVerifier = new MockForcedExitVerifier();
+    predicate = new MockPredicate(true);
+
+    portal = new TEEPortal(
+      OWNER,
+      testCertManager,
+      INitroValidator(address(nitroValidator)),
+      IPredicate(address(predicate)),
+      IERC20(address(underlying)),
+      TEEPortal.AztecWiring({
+        inbox: IInbox(address(inbox)),
+        outbox: IOutbox(address(outbox)),
+        rollup: IRollup(address(rollup)),
+        registry: IRegistry(address(registry)),
+        forcedExitVerifier: IVerifier(address(forcedExitVerifier)),
+        rollupVersion: ROLLUP_VERSION
+      }),
+      RATE,
+      GLOBAL_LIMIT,
+      TX_LIMIT
+    );
+  }
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // setApprovedTeePcr0 / verifyTeeCACert
+  // ──────────────────────────────────────────────────────────────────────────
+
+  function test_GivenCertIsSubmitted_WhenVerifyTeeCACertIsCalled() external {
+    // The fixture's `cabundle/00.der` is signed by the test root. TestCertManager has the root
+    // pre-saved by its constructor, so verifying the first cabundle entry against the root must
+    // succeed and emit `TeeCACertVerified`.
+    bytes memory cert = vm.readFileBinary("test/oxide/fixtures/test_attestation/cabundle/00.der");
+
+    vm.expectEmit(true, true, false, false, address(portal));
+    emit TeeCACertVerified(keccak256(cert), rootCertHash);
+
+    bytes32 certHash = portal.verifyTeeCACert(cert, rootCertHash);
+    assertEq(certHash, keccak256(cert));
+  }
+
+  function test_GivenOwnerApprovesPcr0() external {
+    bytes32 pcr0Hash = bytes32(uint256(0xCAFE));
+
+    vm.expectEmit(true, false, false, true, address(portal));
+    emit TeePcr0ApprovalUpdated(pcr0Hash, true);
+
+    vm.prank(OWNER);
+    portal.setApprovedTeePcr0(pcr0Hash, true);
+
+    assertTrue(portal.$approvedTeePcr0(pcr0Hash));
+  }
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // registerTee
+  // ──────────────────────────────────────────────────────────────────────────
+
+  function test_GivenValidNitroAttestation_WhenRegisterTeeIsCalled() external {
+    // Happy path: registration is permissionless, so we drive the call from a non-owner USER and
+    // assert the binding is recorded plus the L2 mirror message is enqueued via `TeeAdded`.
+    _initialize();
+    _approvePcr0();
+    _stageCabundle();
+
+    (bytes memory tbs, bytes memory signature) = _attestation();
+
+    vm.expectEmit(true, false, false, false, address(portal));
+    emit TeeAdded(teeEthAddress, teePubKeyX, teePubKeyY, x25519PubKey, bytes32(0), 0);
+
+    vm.prank(USER);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+
+    assertTrue(portal.isTeeActive(teeEthAddress));
+    assertFalse(portal.isTeeActive(address(0xB12)));
+    (bytes32 pcr0Hash, TeeRegistrationLib.TeeKeys memory keys) = portal.$teeBindings(teeEthAddress);
+    assertEq(pcr0Hash, keccak256(pcr0));
+    assertEq(keys.pubKeyX, teePubKeyX);
+    assertEq(keys.pubKeyY, teePubKeyY);
+    assertEq(keys.x25519PubKey, x25519PubKey);
+  }
+
+  function test_GivenCabundleIsNotStaged_WhenRegisterTeeIsCalled() external {
+    // Without pre-staging via `verifyTeeCACert`, `registerTee` must still succeed by walking the
+    // cabundle inline — `NitroValidator.verifyCertBundle` calls `CertManager.verifyCACert` for
+    // each entry and `verifyClientCert` for the leaf in the same transaction. The single-tx path
+    // is more gas-heavy but functionally equivalent; staging is purely a gas-amortization
+    // optimisation, not a precondition.
+    _initialize();
+    _approvePcr0();
+
+    (bytes memory tbs, bytes memory signature) = _attestation();
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+
+    assertTrue(portal.isTeeActive(teeEthAddress));
+    (bytes32 pcr0Hash, TeeRegistrationLib.TeeKeys memory keys) = portal.$teeBindings(teeEthAddress);
+    assertEq(pcr0Hash, keccak256(pcr0));
+    assertEq(keys.pubKeyX, teePubKeyX);
+    assertEq(keys.pubKeyY, teePubKeyY);
+    assertEq(keys.x25519PubKey, x25519PubKey);
+  }
+
+  function test_GivenPortalIsUninitialized_WhenRegisterTeeIsCalled() external {
+    // `Uninitialized()` fires before any attestation parsing, so we don't need to stage the
+    // cabundle or approve PCR0 here.
+    (bytes memory tbs, bytes memory signature) = _attestation();
+    vm.expectRevert(TEEPortal.Uninitialized.selector);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+  }
+
+  function test_GivenPcr0IsNotApproved_WhenRegisterTeeIsCalled() external {
+    _initialize();
+    _stageCabundle();
+
+    (bytes memory tbs, bytes memory signature) = _attestation();
+    vm.expectRevert(abi.encodeWithSelector(TeeRegistrationLib.UnapprovedTeePcr0.selector, keccak256(pcr0)));
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+  }
+
+  function test_GivenAttestationIsStale_WhenRegisterTeeIsCalled() external {
+    _initialize();
+    _approvePcr0();
+    _stageCabundle();
+
+    // Warp past `timestampMillis + TEE_ATTESTATION_MAX_AGE` so the attestation is older than the
+    // portal allows. The cert chain stays inside its own validity window because the gen script
+    // issues certs valid for ~10 years — so we land specifically on `StaleTeeAttestation`.
+    vm.warp(timestampMillis / 1000 + portal.TEE_ATTESTATION_MAX_AGE() + 1);
+
+    (bytes memory tbs, bytes memory signature) = _attestation();
+    vm.expectRevert(TeeRegistrationLib.StaleTeeAttestation.selector);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+  }
+
+  function test_GivenPubKeyDoesNotMatchUserData_WhenRegisterTeeIsCalled() external {
+    // The signing pubkey passed to `registerTee` is committed inside `user_data`. Submitting an
+    // attestation that commits to one pubkey while passing a different pubkey must fail at
+    // user_data validation: the recomputed sha256 won't match what's in the attestation.
+    _initialize();
+    _approvePcr0();
+    _stageCabundle();
+
+    (bytes memory tbs, bytes memory signature) = _attestation();
+    bytes32 wrongPubKeyX = bytes32(uint256(teePubKeyX) ^ 1);
+
+    vm.expectRevert(TeeRegistrationLib.InvalidTeeRegistrationUserData.selector);
+    portal.registerTee(tbs, signature, wrongPubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+  }
+
+  function test_GivenEthAddressDoesNotMatchUserData_WhenRegisterTeeIsCalled() external {
+    // Same shape as the wrong-pubKey case, but tampering the eth address. user_data binds
+    // `(domain, pubKeyX, pubKeyY, tee, x25519PubKey)` — any field off → digest mismatch.
+    _initialize();
+    _approvePcr0();
+    _stageCabundle();
+
+    (bytes memory tbs, bytes memory signature) = _attestation();
+    address wrongTee = address(uint160(teeEthAddress) ^ uint160(1));
+
+    vm.expectRevert(TeeRegistrationLib.InvalidTeeRegistrationUserData.selector);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, wrongTee, x25519PubKey);
+  }
+
+  function test_GivenTeeIsAlreadyRegistered_WhenRegisterTeeIsCalled() external {
+    _initialize();
+    _approvePcr0();
+    _stageCabundle();
+
+    (bytes memory tbs, bytes memory signature) = _attestation();
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+
+    vm.expectRevert(TeeRegistrationLib.AlreadyRegistered.selector);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+  }
+
+  function test_GivenPcr0IsRevoked_WhenIsTeeActiveIsCalled() external {
+    // The binding records the PCR0 hash, and `isTeeActive` consults `$approvedTeePcr0[..]`
+    // live, so removing the PCR0 from the allow-list flips the TEE to "not registered" without
+    // touching `$teeBindings`. Re-approving the same PCR0 brings it back. This is what lets the
+    // owner kill-switch a buggy enclave image without iterating bindings.
+    _initialize();
+    _approvePcr0();
+    _stageCabundle();
+
+    (bytes memory tbs, bytes memory signature) = _attestation();
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+    assertTrue(portal.isTeeActive(teeEthAddress));
+
+    vm.prank(OWNER);
+    portal.setApprovedTeePcr0(keccak256(pcr0), false);
+    assertFalse(portal.isTeeActive(teeEthAddress));
+
+    vm.prank(OWNER);
+    portal.setApprovedTeePcr0(keccak256(pcr0), true);
+    assertTrue(portal.isTeeActive(teeEthAddress));
+  }
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // helpers
+  // ──────────────────────────────────────────────────────────────────────────
+
+  function _initialize() internal {
+    vm.prank(OWNER);
+    portal.initialize(L2_BRIDGE);
+  }
+
+  function _approvePcr0() internal {
+    vm.prank(OWNER);
+    portal.setApprovedTeePcr0(keccak256(pcr0), true);
+  }
+
+  /// @dev Pre-cache each cabundle entry via `verifyTeeCACert` so the eventual `registerTee` call
+  ///      doesn't redo the (expensive) ASN.1 + ECDSA384 walk. Optional — `registerTee` would
+  ///      verify them inline anyway — but staging cuts test runtime by ~20×.
+  function _stageCabundle() internal {
+    bytes32 parentHash = rootCertHash;
+    for (uint256 i = 0; i < cabundleCount; i++) {
+      string memory padded = i < 10 ? string.concat("0", vm.toString(i)) : vm.toString(i);
+      string memory path = string.concat("test/oxide/fixtures/test_attestation/cabundle/", padded, ".der");
+      parentHash = portal.verifyTeeCACert(vm.readFileBinary(path), parentHash);
+    }
+  }
+
+  function _attestation() internal view returns (bytes memory tbs, bytes memory signature) {
+    bytes memory attestation = vm.readFileBinary("test/oxide/fixtures/test_attestation/attestation.cose");
+    return nitroValidator.decodeAttestationTbs(attestation);
+  }
+
+  function _readRootArgs(string memory _json) internal view returns (TestCertManager.RootCaConstants memory r) {
+    r.certHash = _json.readBytes32(".certHash");
+    r.notAfter = uint64(vm.parseUint(_json.readString(".notAfter")));
+    int256 mpl = vm.parseInt(_json.readString(".maxPathLen"));
+    r.maxPathLen = int64(mpl);
+    r.subjectHash = _json.readBytes32(".subjectHash");
+    r.pubKey = _json.readBytes(".pubKey");
+  }
+}

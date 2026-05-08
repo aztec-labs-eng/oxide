@@ -2,9 +2,11 @@
 # Builds the noir projects in this directory.
 #
 # Usage:
-#   ./bootstrap.sh                # build everything (default)
-#   ./bootstrap.sh contract       # build asserted_token_contract only
-#   ./bootstrap.sh escape_door    # build asserted_token_escape_door only
+#   ./bootstrap.sh               # build everything (default)
+#   ./bootstrap.sh contract      # build asserted_token_contract only
+#   ./bootstrap.sh escape_door   # build asserted_token_escape_door only
+#   ./bootstrap.sh clean         # `git clean -ffdx .` — nuke every untracked path under noir-projects/
+#   ./bootstrap.sh clean-lite    # remove every project's target/ dir (no git)
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -63,13 +65,27 @@ build_escape_door() {
   )
 }
 
+clean_lite() {
+  echo "==> Cleaning noir target/ dirs"
+  # Each project's nargo build output lives under its own `target/`. The glob keeps the script
+  # in sync with however many projects sit alongside.
+  rm -rf ./*/target
+}
+
+clean() {
+  echo "==> git clean -ffdx . (untracked + ignored, scoped to noir-projects/)"
+  git clean -ffdx .
+}
+
 case "${1:-all}" in
   all)         build_contract; build_escape_door ;;
   contract)    build_contract ;;
   escape_door) build_escape_door ;;
+  clean)       clean ;;
+  clean-lite)  clean_lite ;;
   *)
     echo "Unknown target: $1" >&2
-    echo "Usage: $0 [all|contract|escape_door]" >&2
+    echo "Usage: $0 [all|contract|escape_door|clean|clean-lite]" >&2
     exit 1
     ;;
 esac

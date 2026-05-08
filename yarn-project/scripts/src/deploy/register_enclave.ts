@@ -3,15 +3,18 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Contract } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
+import { Buffer32 } from '@aztec/foundation/buffer';
 
+import { TEEPortalContract } from '@oxide/l1-contracts';
 import { buildAttestationUserData } from '@oxide/tee-enclave/attestation.js';
 import { RemoteTeeSigner } from '@oxide/tee-enclave/remote_signer.js';
+import { getPcr0, hashPcr0 } from '@oxide/tee-registration/pcr0.js';
+import { type UserData, computeAttestationUserData } from '@oxide/tee-registration/user_data.js';
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Abi, type Hex, parseEventLogs } from 'viem';
 
-import TEEPortalArtifact from '../../../../l1-contracts/out/TEEPortal.sol/TEEPortal.json' with { type: 'json' };
+import MockNitroValidatorArtifact from '../../../../l1-contracts/out/MockNitroValidator.sol/MockNitroValidator.json' with { type: 'json' };
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
 import * as env from '../lib/env.js';
 import { getOrCreateAccount, setupContext } from '../lib/setup.js';
@@ -21,6 +24,7 @@ const ATTESTATIONS_DIR = process.env.TEE_ATTESTATION_DIR ?? '.attestations';
 
 async function main() {
   const portalAddress = env.portalAddress();
+  const nitroValidatorAddress = env.nitroValidatorAddress();
   const l2TokenAddress = env.l2TokenAddress();
 
   // ──────────────────────────────────────────────────────────────────────
@@ -77,38 +81,59 @@ async function main() {
   console.log(`  archived expected user_data -> ${expectedPath}`);
 
   // ──────────────────────────────────────────────────────────────────────
-  // Step 3: addTee on L1 + decode TeeAdded event.
+  // Step 3: prime the mock validator with the synthetic ptrs the L1 contract reads, then call
+  // registerTee. The mock NitroValidator interprets `attestationTbs` as `pcr0 (48) || userDataHash
+  // (32)` — the same layout `TEEPortalBase._registerSigner` uses in the Solidity tests. PCR0 is
+  // extracted from the real COSE_Sign1 produced by the enclave so the approved-PCR0 list keys
+  // off the actual enclave image; userDataHash is recomputed via the L1 layout (no bridge
+  // context — PCR0 already commits to it) so it matches what `TeeRegistrationLib.validateUserData`
+  // recomputes at register time.
   // ──────────────────────────────────────────────────────────────────────
-  console.log('Calling portal.addTee on L1...');
-  const txHash = await ctx.l1Client.writeContract({
-    address: portalAddress,
-    abi: TEEPortalArtifact.abi,
-    functionName: 'addTee',
-    args: [
-      signer.ethAddress.toString() as Hex,
-      `0x${signer.publicKey.x.toBuffer().toString('hex')}` as Hex,
-      `0x${signer.publicKey.y.toBuffer().toString('hex')}` as Hex,
-    ],
-  });
-  const receipt = await ctx.l1Client.waitForTransactionReceipt({ hash: txHash });
-  console.log(`  addTee tx: ${txHash} (block ${receipt.blockNumber})`);
+  const pcr0 = getPcr0(attested.attestation);
+  const pcr0Hash = hashPcr0(pcr0);
 
-  const teeAddedEvent = parseEventLogs({
-    abi: TEEPortalArtifact.abi as Abi,
-    logs: receipt.logs,
-    eventName: 'TeeAdded',
-  }).find(e => e.address.toLowerCase() === portalAddress.toLowerCase());
+  const l1UserData: UserData = {
+    publicKeyX: signer.publicKey.x,
+    publicKeyY: signer.publicKey.y,
+    ethAddress: signer.ethAddress,
+    encryptionPublicKey: Buffer32.fromBuffer(attested.encryptionPublicKey),
+  };
+  const l1UserDataHash = computeAttestationUserData(l1UserData);
+  const attestationTbs = Buffer.concat([pcr0, l1UserDataHash]);
+  const portal = new TEEPortalContract(ctx.l1Client, portalAddress);
+
+  console.log('Approving PCR0 + priming mock NitroValidator pointers...');
+  await portal.setApprovedTeePcr0(pcr0Hash, true, { waitForReceipt: true });
+  const latestL1Block = await ctx.l1Client.getBlock();
+  await ctx.l1Client.waitForTransactionReceipt({
+    hash: await ctx.l1Client.writeContract({
+      address: nitroValidatorAddress,
+      abi: MockNitroValidatorArtifact.abi,
+      functionName: 'setRegistrationPtrs',
+      args: [latestL1Block.timestamp * 1000n, 0n, 48n],
+    }),
+  });
+
+  console.log('Calling portal.registerTee on L1...');
+  const {
+    txHash,
+    receipt,
+    event: teeAddedEvent,
+  } = await portal.registerTee(
+    attestationTbs,
+    Buffer.alloc(0),
+    signer.publicKey.x,
+    signer.publicKey.y,
+    signer.ethAddress,
+    Buffer32.fromBuffer(attested.encryptionPublicKey),
+    { waitForReceipt: true },
+  );
+  console.log(`  registerTee tx: ${txHash} (block ${receipt!.blockNumber})`);
   if (!teeAddedEvent) {
     throw new Error('Could not locate TeeAdded event in the L1 receipt.');
   }
-  const { key: messageKeyHex, index: leafIndex } = teeAddedEvent.args as unknown as {
-    tee: Hex;
-    grumpkinX: Hex;
-    grumpkinY: Hex;
-    key: Hex;
-    index: bigint;
-  };
-  const messageKey = Fr.fromHexString(messageKeyHex);
+  const messageKey = teeAddedEvent.messageKey;
+  const leafIndex = teeAddedEvent.leafIndex;
   console.log(`  TeeAdded: leafIndex=${leafIndex} messageKey=${messageKey.toString()}`);
 
   // ──────────────────────────────────────────────────────────────────────
