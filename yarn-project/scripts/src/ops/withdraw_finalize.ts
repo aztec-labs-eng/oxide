@@ -90,13 +90,11 @@ async function main() {
   const siblingPath = witness.siblingPath.toFields().map(field => field.toString() as Hex);
 
   console.log('Resolving archive for the burn checkpoint...');
-  const [
-    {
-      checkpoint: {
-        header: { lastArchiveRoot: archiveRoot },
-      },
-    },
-  ] = await ctx.node.getCheckpoints(burnCheckpoint, 1);
+
+  const archiveRoot = await rollup.archiveAt(burnCheckpoint);
+  if (archiveRoot.isZero()) {
+    throw new Error(`Archive for burn checkpoint ${burnCheckpoint} not yet committed on L1`);
+  }
 
   const { effects, hints } = await produceArchivedEffectsHints(ctx.node, burnTxHashObj, archiveRoot);
 
