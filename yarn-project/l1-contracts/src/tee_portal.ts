@@ -240,7 +240,7 @@ export class TEEPortalContract {
 
   /** Owner-only: bind this portal to its L2 counterpart. One-shot. */
   async initialize(l2Bridge: Fr, options: WriteOptions = {}): Promise<ContractWriteResult> {
-    return this.writeToPortal(async cw => cw.initialize([l2Bridge.toString()]), options);
+    return await this.writeToPortal(cw => cw.initialize([l2Bridge.toString()]), options);
   }
 
   /** Owner-only: toggle a Nitro PCR0 measurement in the allow-list. */
@@ -249,13 +249,13 @@ export class TEEPortalContract {
     approved: boolean,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
-    return this.writeToPortal(async cw => cw.setApprovedTeePcr0([pcr0Hash.toString() as Hex, approved]), options);
+    return await this.writeToPortal(cw => cw.setApprovedTeePcr0([pcr0Hash.toString() as Hex, approved]), options);
   }
 
   /** Permissionlessly freeze the portal once the rollup has been replaced. Subsequent normal
    *  deposits/withdrawals revert; the escape-door path becomes the only way out. */
   async freeze(options: WriteOptions = {}): Promise<ContractWriteResult> {
-    return this.writeToPortal(async cw => cw.freeze(), options);
+    return await this.writeToPortal(cw => cw.freeze(), options);
   }
 
   /**
@@ -286,7 +286,7 @@ export class TEEPortalContract {
     } & ContractWriteResult
   > {
     const base = await this.writeToPortal(
-      async cw =>
+      cw =>
         cw.registerTee([
           `0x${attestationTbs.toString('hex')}`,
           `0x${signature.toString('hex')}`,
@@ -314,7 +314,7 @@ export class TEEPortalContract {
     options: WriteOptions = {},
   ): Promise<{ event: DepositEvent | undefined } & ContractWriteResult> {
     const base = await this.writeToPortal(
-      async cw => cw.deposit([recipientHash.toString(), amount, `0x${predicateAuth.toString('hex')}`]),
+      cw => cw.deposit([recipientHash.toString(), amount, `0x${predicateAuth.toString('hex')}`]),
       options,
     );
     const event = base.receipt ? TEEPortalContract.parseDepositEvent(base.receipt, this.address) : undefined;
@@ -337,8 +337,8 @@ export class TEEPortalContract {
     teeSignature: Buffer,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
-    return this.writeToPortal(
-      async cw =>
+    return await this.writeToPortal(
+      cw =>
         cw.withdraw([
           recipient.toString(),
           amount,
@@ -370,8 +370,8 @@ export class TEEPortalContract {
     teeSignature: Buffer,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
-    return this.writeToPortal(
-      async cw =>
+    return await this.writeToPortal(
+      cw =>
         cw.withdrawPendingMessage([
           recipient.toString(),
           amount,
@@ -400,8 +400,8 @@ export class TEEPortalContract {
     teeSignature: Buffer,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
-    return this.writeToPortal(
-      async cw =>
+    return await this.writeToPortal(
+      cw =>
         cw.withdrawFrozenNotes([
           recipient.toString(),
           amount,

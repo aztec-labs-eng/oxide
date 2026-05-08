@@ -93,7 +93,7 @@ export class RollupSetup {
    * signals this side effect — pure resolution would be a `get*`.
    */
   async ensureArchiveForCheckpoint(checkpointNumber: CheckpointNumber): Promise<ResolvedArchive> {
-    return retryUntil(
+    return await retryUntil(
       async () => {
         const root = await this.rollup.archiveAt(checkpointNumber);
         if (root.equals(Fr.ZERO)) {

@@ -59,8 +59,8 @@ async function main() {
     throw new Error(`Burn tx ${burnTxHash} has no blockNumber yet; was it mined?`);
   }
 
-  const expectedContent = await getWithdrawContentHash(l1Recipient, amount);
-  const expectedMessageHash = await computeL2ToL1MessageHash({
+  const expectedContent = getWithdrawContentHash(l1Recipient, amount);
+  const expectedMessageHash = computeL2ToL1MessageHash({
     l2Sender: l2TokenAddr,
     l1Recipient: EthAddress.fromString(portalAddr),
     content: expectedContent,

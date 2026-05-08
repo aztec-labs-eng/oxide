@@ -9,6 +9,8 @@ import type { BlockHeader } from '@aztec/stdlib/tx';
 
 import type { EscapeDoorInputNote, EscapeDoorProofInput } from './types.js';
 
+/* eslint-disable camelcase */
+
 export function buildNoirInput(input: EscapeDoorProofInput): Record<string, unknown> {
   return {
     chain_id: fieldStr(new Fr(input.chainId)),

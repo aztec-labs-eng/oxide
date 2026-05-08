@@ -62,7 +62,7 @@ async function main() {
   });
 
   const sharedSecret = Fr.random();
-  const recipientHash = await computeStealthRecipientHash(
+  const recipientHash = computeStealthRecipientHash(
     sharedSecret,
     account.address,
     EthAddress.fromString(portalAddr),

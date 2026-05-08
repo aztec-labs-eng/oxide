@@ -43,7 +43,7 @@ export function makeSpendMetadataResolver(initialFundedAccounts: InitialAccountD
     if (!entry) {
       throw new Error(`No initialFundedAccounts entry for owner ${nullified.owner}`);
     }
-    return buildSpendMetadata({
+    return await buildSpendMetadata({
       secret: entry.secret,
       salt: entry.salt,
       signingKey: entry.signingKey,
@@ -209,7 +209,7 @@ export async function buildEscapeProofAndSign(
   const operationAnchorBlockHash = await operation.anchorBlockHeader.hash();
 
   const noteNullifiers = await Promise.all(
-    spentNotes.map(async (note, i) =>
+    spentNotes.map((note, i) =>
       computeNoteNullifier(note.provenNoteHash, contractAddress, spendMetadata[i]!.masterNullifierSecretKey),
     ),
   );

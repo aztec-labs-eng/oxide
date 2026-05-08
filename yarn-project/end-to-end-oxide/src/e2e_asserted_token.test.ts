@@ -50,7 +50,7 @@ describe('e2e_asserted_token', () => {
     if (!entry) {
       throw new Error(`No initialFundedAccounts entry for owner ${owner}`);
     }
-    return buildSpendMetadata({
+    return await buildSpendMetadata({
       secret: entry.secret,
       salt: entry.salt,
       signingKey: entry.signingKey,

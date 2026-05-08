@@ -4,15 +4,10 @@ import { schemas, zodFor } from '@aztec/foundation/schemas';
 import { EthAddress } from '@aztec/stdlib/block';
 
 import {
-  type ExitFinalizationInput,
   ExitFinalizationInputSchema,
-  type ExitFinalizationOutput,
   ExitFinalizationOutputSchema,
-  type ForcedExitFinalizationInput,
   ForcedExitFinalizationInputSchema,
-  type ForcedExitFinalizationOutput,
   ForcedExitFinalizationOutputSchema,
-  type SignTokenOperationOutput,
   SignTokenOperationOutputSchema,
   type TokenOperation,
   TokenOperationSchema,

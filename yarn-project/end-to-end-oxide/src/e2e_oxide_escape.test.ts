@@ -14,7 +14,7 @@ import type { ForcedExitFinalizationOutput } from '@oxide/tee/types.js';
 
 import { jest } from '@jest/globals';
 
-import { type Bridge, type SpendMetadataResolver } from './test_utils/bridge.js';
+import type { Bridge, SpendMetadataResolver } from './test_utils/bridge.js';
 import { BridgeFactory } from './test_utils/bridge_factory.js';
 import { buildEscapeProofAndSign, getSpendableNotes } from './test_utils/bridge_helpers.js';
 import { type ResolvedArchive, RollupSetup } from './test_utils/rollup_setup.js';

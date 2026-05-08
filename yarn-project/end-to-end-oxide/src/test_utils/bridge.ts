@@ -9,24 +9,24 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
-import { type Capsule, type TxReceipt } from '@aztec/stdlib/tx';
+import type { Capsule, TxReceipt } from '@aztec/stdlib/tx';
 
-import { type TEEPortalContract } from '@oxide/l1-contracts';
+import type { TEEPortalContract } from '@oxide/l1-contracts';
 import { buildSeedCapsule } from '@oxide/oxide-client/capsules.js';
-import { produceAncestorEffectsHints, produceArchivedEffectsHints } from '@oxide/oxide-client/index.js';
+import { produceArchivedEffectsHints } from '@oxide/oxide-client/index.js';
 import * as ops from '@oxide/oxide-client/operations.js';
 import { fetchSignerApprovalWitness } from '@oxide/oxide-client/signer_approval.js';
 import type { NullificationEffectData, SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
 import { computeStealthRecipientHash, getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
-import {
-  type BridgeContext,
-  type ForcedExitFinalizationOutput,
-  type SignTokenOperationOutput,
-  type TeeSigner,
-  type TokenOperation,
+import type {
+  BridgeContext,
+  ForcedExitFinalizationOutput,
+  SignTokenOperationOutput,
+  TeeSigner,
+  TokenOperation,
 } from '@oxide/tee/types.js';
 
-import { type GetContractReturnType } from 'viem';
+import type { GetContractReturnType } from 'viem';
 
 import { AssertedTokenContractContract } from '../../artifacts/AssertedTokenContract.js';
 import { TestERC20Abi } from '../../artifacts/l1_artifacts.js';
@@ -122,12 +122,12 @@ export class Bridge {
     messageLeafIndex: bigint,
     messageKey: Fr,
   ): Promise<{ receipt: TxReceipt }> {
-    return ops.deposit(this.opCtx(), recipient, amount, sharedSecret, messageLeafIndex, messageKey);
+    return await ops.deposit(this.opCtx(), recipient, amount, sharedSecret, messageLeafIndex, messageKey);
   }
 
   /** L2 -> L2 transfer. Delegates to `oxide-client::ops.transfer`. */
   async transfer(from: AztecAddress, to: AztecAddress, amount: bigint): Promise<{ receipt: TxReceipt }> {
-    return ops.transfer(this.opCtx(), from, to, amount, this.resolveSpendMetadata);
+    return await ops.transfer(this.opCtx(), from, to, amount, this.resolveSpendMetadata);
   }
 
   /**
@@ -136,7 +136,7 @@ export class Bridge {
    * Delegates to `oxide-client::ops.withdraw`.
    */
   async withdraw(from: AztecAddress, l1Recipient: EthAddress, amount: bigint): Promise<WithdrawInitiation> {
-    return ops.withdraw(this.opCtx(), from, l1Recipient, amount, this.resolveSpendMetadata);
+    return await ops.withdraw(this.opCtx(), from, l1Recipient, amount, this.resolveSpendMetadata);
   }
 
   /**

@@ -9,8 +9,14 @@ import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { type BlockHeader, type OffchainEffect, TxHash } from '@aztec/stdlib/tx';
 
 import { extractMetadata } from '@oxide/tee/da_extractors.js';
-import type { GrumpkinPoseidonSignature } from '@oxide/tee/types.js';
-import type { DepositClaim, NoteData, OutboxExit, SpendValidationData, TokenOperation } from '@oxide/tee/types.js';
+import type {
+  DepositClaim,
+  GrumpkinPoseidonSignature,
+  NoteData,
+  OutboxExit,
+  SpendValidationData,
+  TokenOperation,
+} from '@oxide/tee/types.js';
 
 import { produceAncestorEffectsHints } from './produce_ancestor_effects_hints.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';

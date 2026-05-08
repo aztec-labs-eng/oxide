@@ -2,7 +2,7 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
 
 import { RemoteTeeSigner } from '@oxide/tee-enclave/remote_signer.js';
-import { type BridgeContext, type TeeSigner } from '@oxide/tee/types.js';
+import type { BridgeContext, TeeSigner } from '@oxide/tee/types.js';
 
 import { l2TokenAddress, portalAddress, requireEnv } from './env.js';
 
