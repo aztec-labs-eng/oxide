@@ -5,17 +5,16 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import { Buffer32 } from '@aztec/foundation/buffer';
 
+import { TEEPortalContract } from '@oxide/l1-contracts';
 import { buildAttestationUserData } from '@oxide/tee-enclave/attestation.js';
 import { RemoteTeeSigner } from '@oxide/tee-enclave/remote_signer.js';
-import { getPcr0 } from '@oxide/tee-registration/pcr0.js';
+import { getPcr0, hashPcr0 } from '@oxide/tee-registration/pcr0.js';
 import { type UserData, computeAttestationUserData } from '@oxide/tee-registration/user_data.js';
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Abi, type Hex, keccak256, parseEventLogs } from 'viem';
 
 import MockNitroValidatorArtifact from '../../../../l1-contracts/out/MockNitroValidator.sol/MockNitroValidator.json' with { type: 'json' };
-import TEEPortalArtifact from '../../../../l1-contracts/out/TEEPortal.sol/TEEPortal.json' with { type: 'json' };
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
 import * as env from '../lib/env.js';
 import { getOrCreateAccount, setupContext } from '../lib/setup.js';
@@ -91,6 +90,7 @@ async function main() {
   // recomputes at register time.
   // ──────────────────────────────────────────────────────────────────────
   const pcr0 = getPcr0(attested.attestation);
+  const pcr0Hash = hashPcr0(pcr0);
 
   const l1UserData: UserData = {
     publicKeyX: signer.publicKey.x,
@@ -99,18 +99,11 @@ async function main() {
     encryptionPublicKey: Buffer32.fromBuffer(attested.encryptionPublicKey),
   };
   const l1UserDataHash = computeAttestationUserData(l1UserData);
-  const attestationTbs = `0x${pcr0.toString('hex')}${l1UserDataHash.toString('hex')}` as Hex;
+  const attestationTbs = Buffer.concat([pcr0, l1UserDataHash]);
+  const portal = new TEEPortalContract(ctx.l1Client, portalAddress);
 
   console.log('Approving PCR0 + priming mock NitroValidator pointers...');
-  const pcr0Hex = `0x${pcr0.toString('hex')}` as Hex;
-  await ctx.l1Client.waitForTransactionReceipt({
-    hash: await ctx.l1Client.writeContract({
-      address: portalAddress,
-      abi: TEEPortalArtifact.abi,
-      functionName: 'setApprovedTeePcr0',
-      args: [keccak256(pcr0Hex), true],
-    }),
-  });
+  await portal.setApprovedTeePcr0(pcr0Hash, true, { waitForReceipt: true });
   const latestL1Block = await ctx.l1Client.getBlock();
   await ctx.l1Client.waitForTransactionReceipt({
     hash: await ctx.l1Client.writeContract({
@@ -122,44 +115,25 @@ async function main() {
   });
 
   console.log('Calling portal.registerTee on L1...');
-  const txHash = await ctx.l1Client.writeContract({
-    address: portalAddress,
-    abi: TEEPortalArtifact.abi,
-    functionName: 'registerTee',
-    args: [
-      attestationTbs,
-      '0x' as Hex,
-      `0x${signer.publicKey.x.toBuffer().toString('hex')}` as Hex,
-      `0x${signer.publicKey.y.toBuffer().toString('hex')}` as Hex,
-      signer.ethAddress.toString() as Hex,
-      `0x${attested.encryptionPublicKey.toString('hex')}` as Hex,
-    ],
-  });
-  const receipt = await ctx.l1Client.waitForTransactionReceipt({ hash: txHash });
-  console.log(`  registerTee tx: ${txHash} (block ${receipt.blockNumber})`);
-
-  const teeAddedEvent = parseEventLogs({
-    abi: TEEPortalArtifact.abi as Abi,
-    logs: receipt.logs,
-    eventName: 'TeeAdded',
-  }).find(e => e.address.toLowerCase() === portalAddress.toLowerCase());
+  const {
+    txHash,
+    receipt,
+    event: teeAddedEvent,
+  } = await portal.registerTee(
+    attestationTbs,
+    Buffer.alloc(0),
+    signer.publicKey.x,
+    signer.publicKey.y,
+    signer.ethAddress,
+    Buffer32.fromBuffer(attested.encryptionPublicKey),
+    { waitForReceipt: true },
+  );
+  console.log(`  registerTee tx: ${txHash} (block ${receipt!.blockNumber})`);
   if (!teeAddedEvent) {
     throw new Error('Could not locate TeeAdded event in the L1 receipt.');
   }
-  const {
-    tee: teeHex,
-    messageKey: messageKeyHex,
-    index: leafIndex,
-  } = teeAddedEvent.args as unknown as {
-    tee: Hex;
-    pubKeyX: Hex;
-    pubKeyY: Hex;
-    x25519PubKey: Hex;
-    messageKey: Hex;
-    index: bigint;
-  };
-  const tee = EthAddress.fromString(teeHex);
-  const messageKey = Fr.fromHexString(messageKeyHex);
+  const messageKey = teeAddedEvent.messageKey;
+  const leafIndex = teeAddedEvent.leafIndex;
   console.log(`  TeeAdded: leafIndex=${leafIndex} messageKey=${messageKey.toString()}`);
 
   // ──────────────────────────────────────────────────────────────────────

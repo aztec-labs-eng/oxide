@@ -138,6 +138,12 @@ __metadata:
   languageName: node
   linkType: soft
 
+"@aztec/ethereum@link:../../aztec_packages/yarn-project/ethereum::locator=%40oxide%2Fl1-contracts%40workspace%3Al1-contracts":
+  version: 0.0.0-use.local
+  resolution: "@aztec/ethereum@link:../../aztec_packages/yarn-project/ethereum::locator=%40oxide%2Fl1-contracts%40workspace%3Al1-contracts"
+  languageName: node
+  linkType: soft
+
 "@aztec/ethereum@link:../../aztec_packages/yarn-project/ethereum::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client":
   version: 0.0.0-use.local
   resolution: "@aztec/ethereum@link:../../aztec_packages/yarn-project/ethereum::locator=%40oxide%2Foxide-client%40workspace%3Aoxide-client"
@@ -159,6 +165,12 @@ __metadata:
 "@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Fescape-door-proof%40workspace%3Aescape-door-proof":
   version: 0.0.0-use.local
   resolution: "@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Fescape-door-proof%40workspace%3Aescape-door-proof"
+  languageName: node
+  linkType: soft
+
+"@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Fl1-contracts%40workspace%3Al1-contracts":
+  version: 0.0.0-use.local
+  resolution: "@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Fl1-contracts%40workspace%3Al1-contracts"
   languageName: node
   linkType: soft
 
@@ -195,6 +207,12 @@ __metadata:
 "@aztec/l1-artifacts@link:../../aztec_packages/yarn-project/l1-artifacts::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
   version: 0.0.0-use.local
   resolution: "@aztec/l1-artifacts@link:../../aztec_packages/yarn-project/l1-artifacts::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
+  languageName: node
+  linkType: soft
+
+"@aztec/l1-artifacts@link:../../aztec_packages/yarn-project/l1-artifacts::locator=%40oxide%2Fl1-contracts%40workspace%3Al1-contracts":
+  version: 0.0.0-use.local
+  resolution: "@aztec/l1-artifacts@link:../../aztec_packages/yarn-project/l1-artifacts::locator=%40oxide%2Fl1-contracts%40workspace%3Al1-contracts"
   languageName: node
   linkType: soft
 
@@ -1153,6 +1171,7 @@ __metadata:
     "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/escape-door-proof": "workspace:^"
+    "@oxide/l1-contracts": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
     "@oxide/tee": "workspace:^"
     "@oxide/tee-registration": "workspace:^"
@@ -1183,6 +1202,19 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@oxide/l1-contracts@workspace:^, @oxide/l1-contracts@workspace:l1-contracts":
+  version: 0.0.0-use.local
+  resolution: "@oxide/l1-contracts@workspace:l1-contracts"
+  dependencies:
+    "@aztec/ethereum": "link:../../aztec_packages/yarn-project/ethereum"
+    "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation"
+    "@aztec/l1-artifacts": "link:../../aztec_packages/yarn-project/l1-artifacts"
+    "@types/node": "npm:^22.15.17"
+    typescript: "npm:^5.3.3"
+    viem: "link:../../aztec_packages/yarn-project/node_modules/viem"
+  languageName: unknown
+  linkType: soft
+
 "@oxide/oxide-client@workspace:^, @oxide/oxide-client@workspace:oxide-client":
   version: 0.0.0-use.local
   resolution: "@oxide/oxide-client@workspace:oxide-client"
@@ -1210,9 +1242,11 @@ __metadata:
     "@aztec/noir-contracts.js": "link:../../aztec_packages/yarn-project/noir-contracts.js"
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib"
     "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets"
+    "@oxide/l1-contracts": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
     "@oxide/tee": "workspace:^"
     "@oxide/tee-enclave": "workspace:^"
+    "@oxide/tee-registration": "workspace:^"
     "@types/node": "npm:^22.15.17"
     dotenv: "npm:^17.4.2"
     typescript: "npm:^5.3.3"
@@ -3994,6 +4028,12 @@ __metadata:
 "viem@link:../../aztec_packages/yarn-project/node_modules/viem::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide":
   version: 0.0.0-use.local
   resolution: "viem@link:../../aztec_packages/yarn-project/node_modules/viem::locator=%40oxide%2Fend-to-end%40workspace%3Aend-to-end-oxide"
+  languageName: node
+  linkType: soft
+
+"viem@link:../../aztec_packages/yarn-project/node_modules/viem::locator=%40oxide%2Fl1-contracts%40workspace%3Al1-contracts":
+  version: 0.0.0-use.local
+  resolution: "viem@link:../../aztec_packages/yarn-project/node_modules/viem::locator=%40oxide%2Fl1-contracts%40workspace%3Al1-contracts"
   languageName: node
   linkType: soft
 

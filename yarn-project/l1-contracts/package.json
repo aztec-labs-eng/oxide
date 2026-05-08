@@ -1,0 +1,24 @@
+{
+  "name": "@oxide/l1-contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "node scripts/gen_abis.mjs",
+    "build": "tsc -p tsconfig.json"
+  },
+  "exports": {
+    ".": "./dest/index.js",
+    "./*": "./dest/*"
+  },
+  "dependencies": {
+    "@aztec/ethereum": "link:../../aztec_packages/yarn-project/ethereum",
+    "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation",
+    "@aztec/l1-artifacts": "link:../../aztec_packages/yarn-project/l1-artifacts",
+    "viem": "link:../../aztec_packages/yarn-project/node_modules/viem"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.17",
+    "typescript": "^5.3.3"
+  }
+}

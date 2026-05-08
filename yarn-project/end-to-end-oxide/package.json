@@ -27,6 +27,7 @@
     "@aztec/wallet-sdk": "link:../../aztec_packages/yarn-project/wallet-sdk",
     "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets",
     "@oxide/escape-door-proof": "workspace:^",
+    "@oxide/l1-contracts": "workspace:^",
     "@oxide/oxide-client": "workspace:^",
     "@oxide/tee": "workspace:^",
     "@oxide/tee-registration": "workspace:^"

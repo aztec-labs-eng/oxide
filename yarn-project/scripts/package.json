@@ -25,6 +25,7 @@
     "@aztec/noir-contracts.js": "link:../../aztec_packages/yarn-project/noir-contracts.js",
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
     "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets",
+    "@oxide/l1-contracts": "workspace:^",
     "@oxide/oxide-client": "workspace:^",
     "@oxide/tee": "workspace:^",
     "@oxide/tee-enclave": "workspace:^",

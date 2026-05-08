@@ -2,15 +2,18 @@ import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { ContractDeployer } from '@aztec/aztec.js/deployment';
 import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
-import { MockVerifierAbi, MockVerifierBytecode, TestERC20Abi, TestERC20Bytecode } from '@aztec/l1-artifacts';
+import { TestERC20Abi, TestERC20Bytecode } from '@aztec/l1-artifacts';
+
+import {
+  deployMockCertManager,
+  deployMockEscapeDoorVerifier,
+  deployMockNitroValidator,
+  deployMockPredicate,
+  deployTeePortal,
+} from '@oxide/l1-contracts';
 
 import 'dotenv/config';
-import { type Hex } from 'viem';
 
-import MockCertManagerArtifact from '../../../../l1-contracts/out/MockCertManager.sol/MockCertManager.json' with { type: 'json' };
-import MockNitroValidatorArtifact from '../../../../l1-contracts/out/MockNitroValidator.sol/MockNitroValidator.json' with { type: 'json' };
-import MockPredicateArtifact from '../../../../l1-contracts/out/MockPredicate.sol/MockPredicate.json' with { type: 'json' };
-import TEEPortalArtifact from '../../../../l1-contracts/out/TEEPortal.sol/TEEPortal.json' with { type: 'json' };
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
 import { getOrCreateAccount, setupContext } from '../lib/setup.js';
 
@@ -44,60 +47,44 @@ async function main() {
   console.log(`  TestERC20: ${tokenAddress}`);
 
   console.log('Deploying MockCertManager...');
-  const { address: certManagerAddress } = await deployL1Contract(
-    l1Client,
-    MockCertManagerArtifact.abi,
-    MockCertManagerArtifact.bytecode.object as Hex,
-  );
+  const certManagerAddress = await deployMockCertManager(l1Client);
   console.log(`  MockCertManager: ${certManagerAddress}`);
 
   console.log('Deploying MockNitroValidator...');
-  const { address: nitroValidatorAddress } = await deployL1Contract(
-    l1Client,
-    MockNitroValidatorArtifact.abi,
-    MockNitroValidatorArtifact.bytecode.object as Hex,
-  );
+  const nitroValidatorAddress = await deployMockNitroValidator(l1Client);
   console.log(`  MockNitroValidator: ${nitroValidatorAddress}`);
 
   console.log('Deploying MockPredicate...');
-  const { address: predicateAddress } = await deployL1Contract(
-    l1Client,
-    MockPredicateArtifact.abi,
-    MockPredicateArtifact.bytecode.object as Hex,
-    [true],
-  );
+  const predicateAddress = await deployMockPredicate(l1Client, true);
   console.log(`  MockPredicate: ${predicateAddress}`);
 
+  // Sepolia uses MockVerifier (always-accept), not the real EscapeDoor verifier the e2e suite
+  // wires in. The on-chain forced-exit path is only meaningful once we deploy the real verifier
+  // here; until then this script's portal will accept any escape-door proof.
   console.log('Deploying MockVerifier...');
-  const { address: forcedExitVerifierAddress } = await deployL1Contract(
-    l1Client,
-    MockVerifierAbi,
-    MockVerifierBytecode,
-  );
+  const forcedExitVerifierAddress = await deployMockEscapeDoorVerifier(l1Client);
   console.log(`  MockVerifier: ${forcedExitVerifierAddress}`);
 
   console.log('Deploying TEEPortal...');
-  const { address: portalAddress } = await deployL1Contract(
-    l1Client,
-    TEEPortalArtifact.abi,
-    TEEPortalArtifact.bytecode.object as Hex,
-    [
-      l1Client.account.address,
-      certManagerAddress.toString(),
-      nitroValidatorAddress.toString(),
-      predicateAddress.toString(),
-      tokenAddress.toString(),
-      inboxAddress.toString(),
-      outboxAddress.toString(),
-      rollupAddress.toString(),
-      registryAddress.toString(),
-      forcedExitVerifierAddress.toString(),
-      BigInt(ctx.info.rollupVersion),
-      RATE,
-      GLOBAL_LIMIT,
-      TX_LIMIT,
-    ],
-  );
+  const portal = await deployTeePortal(l1Client, {
+    owner: EthAddress.fromString(l1Client.account.address),
+    certManager: certManagerAddress,
+    nitroValidator: nitroValidatorAddress,
+    predicate: predicateAddress,
+    underlying: EthAddress.fromString(tokenAddress.toString()),
+    aztec: {
+      inbox: inboxAddress,
+      outbox: outboxAddress,
+      rollup: rollupAddress,
+      registry: registryAddress,
+      forcedExitVerifier: forcedExitVerifierAddress,
+      rollupVersion: BigInt(ctx.info.rollupVersion),
+    },
+    rate: RATE,
+    globalLimit: GLOBAL_LIMIT,
+    txLimit: TX_LIMIT,
+  });
+  const portalAddress = portal.address;
   console.log(`  TEEPortal: ${portalAddress}`);
 
   // ──────────────────────────────────────────────────────────────────────
@@ -120,14 +107,7 @@ async function main() {
   // Stage 3: wire L1 portal to L2 token
   // ──────────────────────────────────────────────────────────────────────
   console.log('Initializing L1 portal with L2 token address...');
-  const l2TokenBytes32 = `0x${l2Token.address.toField().toBuffer().toString('hex')}` as Hex;
-  const initTxHash = await l1Client.writeContract({
-    address: portalAddress.toString() as Hex,
-    abi: TEEPortalArtifact.abi,
-    functionName: 'initialize',
-    args: [l2TokenBytes32],
-  });
-  await l1Client.waitForTransactionReceipt({ hash: initTxHash });
+  const { txHash: initTxHash } = await portal.initialize(l2Token.address.toField(), { waitForReceipt: true });
   console.log(`  initialize tx: ${initTxHash}`);
 
   // ──────────────────────────────────────────────────────────────────────

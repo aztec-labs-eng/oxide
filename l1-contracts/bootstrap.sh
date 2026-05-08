@@ -2,9 +2,11 @@
 # Builds the L1 contracts and (re)generates the escape-door Solidity verifier.
 #
 # Usage:
-#   ./bootstrap.sh            # generate + build (default)
-#   ./bootstrap.sh build      # forge build only
-#   ./bootstrap.sh generate   # regenerate src/oxide/generated/EscapeDoorVerifier.sol only
+#   ./bootstrap.sh             # generate + build (default)
+#   ./bootstrap.sh build       # forge build only
+#   ./bootstrap.sh generate    # regenerate src/oxide/generated/EscapeDoorVerifier.sol only
+#   ./bootstrap.sh clean       # `git clean -ffdx .` — nuke every untracked path under l1-contracts/
+#   ./bootstrap.sh clean-lite  # remove forge artifacts + generated verifier (no git, no submodules)
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -55,13 +57,25 @@ generate() {
   echo "Wrote $OUT"
 }
 
+clean_lite() {
+  echo "==> Cleaning forge artifacts + generated verifier"
+  rm -rf out cache src/oxide/generated
+}
+
+clean() {
+  echo "==> git clean -ffdx . (untracked + ignored, scoped to l1-contracts/)"
+  git clean -ffdx .
+}
+
 case "${1:-all}" in
-  all)      generate; build ;;
-  build)    build ;;
-  generate) generate ;;
+  all)        generate; build ;;
+  build)      build ;;
+  generate)   generate ;;
+  clean)      clean ;;
+  clean-lite) clean_lite ;;
   *)
     echo "Unknown target: $1" >&2
-    echo "Usage: $0 [all|build|generate]" >&2
+    echo "Usage: $0 [all|build|generate|clean|clean-lite]" >&2
     exit 1
     ;;
 esac

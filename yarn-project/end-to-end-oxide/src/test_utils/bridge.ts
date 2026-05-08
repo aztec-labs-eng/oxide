@@ -4,13 +4,14 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { CheckpointNumber } from '@aztec/foundation/branded-types';
+import { CheckpointNumber, type EpochNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 import { type Capsule, type TxReceipt } from '@aztec/stdlib/tx';
 
+import { type TEEPortalContract } from '@oxide/l1-contracts';
 import { type ResolvedArchive } from '@oxide/oxide-client/archive_resolution.js';
 import { buildSeedCapsule } from '@oxide/oxide-client/capsules.js';
 import { produceAncestorEffectsHints } from '@oxide/oxide-client/index.js';
@@ -25,10 +26,10 @@ import {
   type TokenOperation,
 } from '@oxide/tee/types.js';
 
-import { type GetContractReturnType, type Hex, parseEventLogs } from 'viem';
+import { type GetContractReturnType } from 'viem';
 
 import { AssertedTokenContractContract } from '../../artifacts/AssertedTokenContract.js';
-import { TEEPortalAbi, TEEPortalEventsAbi, TestERC20Abi } from '../../artifacts/l1_artifacts.js';
+import { TestERC20Abi } from '../../artifacts/l1_artifacts.js';
 import type { DeployedBridgeL1Contracts } from './bridge_factory.js';
 import { makeSpendMetadataResolver } from './bridge_helpers.js';
 import type { RollupSetup } from './rollup_setup.js';
@@ -71,7 +72,7 @@ export interface WithdrawInitiation {
 export class Bridge {
   readonly predicateAddress: EthAddress;
   readonly escapeDoorVerifierAddress: EthAddress;
-  readonly portal: GetContractReturnType<typeof TEEPortalAbi, ExtendedViemWalletClient>;
+  readonly portal: TEEPortalContract;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly resolveSpendMetadata: SpendMetadataResolver;
 
@@ -100,30 +101,17 @@ export class Bridge {
    * messageLeafIndex, messageKey }` is what the matching `claim` call needs.
    */
   async deposit(recipient: AztecAddress, amount: bigint, sharedSecret: Fr = Fr.random()): Promise<DepositResult> {
-    const { l1Client } = this.rollupSetup.context.deployL1ContractsValues;
     const recipientHash = computeStealthRecipientHash(
       sharedSecret,
       recipient,
-      EthAddress.fromString(this.portal.address),
+      this.portal.address,
       this.bridgeContext.l1ChainId,
     );
-    const txHash = await this.portal.write.deposit([
-      `0x${recipientHash.toBuffer().toString('hex')}` as Hex,
-      amount,
-      '0x',
-    ]);
-    const receipt = await l1Client.waitForTransactionReceipt({ hash: txHash });
-    const event = parseEventLogs({ abi: TEEPortalEventsAbi, eventName: 'Deposit', logs: receipt.logs }).find(
-      e => e.address.toLowerCase() === this.portal.address.toLowerCase(),
-    );
+    const { event } = await this.portal.deposit(recipientHash, amount, Buffer.alloc(0), { waitForReceipt: true });
     if (!event) {
       throw new Error('Could not locate Deposit event in L1 receipt');
     }
-    return {
-      sharedSecret,
-      messageLeafIndex: event.args.index,
-      messageKey: Fr.fromHexString(event.args.key),
-    };
+    return { sharedSecret, messageLeafIndex: event.leafIndex, messageKey: event.messageKey };
   }
 
   /** L2 claim of an L1 -> L2 deposit message. Delegates to `oxide-client::ops.deposit`. */
@@ -171,19 +159,17 @@ export class Bridge {
 
     const finalization = await this.signWithdrawFinalization(initiation, archive, l1Recipient, amount, false);
 
-    const { l1Client } = this.rollupSetup.context.deployL1ContractsValues;
-    await l1Client.waitForTransactionReceipt({
-      hash: await this.portal.write.withdraw([
-        l1Recipient.toString() as Hex,
-        amount,
-        BigInt(witness.epochNumber),
-        witness.leafIndex,
-        witness.siblingPath,
-        BigInt(archive.checkpointNumber),
-        `0x${finalization.initiationDigest.toString('hex')}` as Hex,
-        `0x${finalization.signature.toString('hex')}` as Hex,
-      ]),
-    });
+    await this.portal.withdraw(
+      l1Recipient,
+      amount,
+      witness.epochNumber,
+      witness.leafIndex,
+      witness.siblingPath,
+      archive.checkpointNumber,
+      finalization.initiationDigest,
+      finalization.signature,
+      { waitForReceipt: true },
+    );
   }
 
   /**
@@ -191,14 +177,13 @@ export class Bridge {
    * only way out. Returns the freeze archive root the portal captured.
    */
   async freeze(): Promise<Fr> {
-    const { l1Client } = this.rollupSetup.context.deployL1ContractsValues;
-    await l1Client.waitForTransactionReceipt({ hash: await this.portal.write.freeze() });
+    await this.portal.freeze({ waitForReceipt: true });
     return await this.getFrozenArchiveRoot();
   }
 
   /** Read the frozen archive root from the portal. */
   async getFrozenArchiveRoot(): Promise<Fr> {
-    const root = Fr.fromHexString((await this.portal.read.$freezeArchive()) as Hex);
+    const root = await this.portal.getFreezeArchive();
     if (root.equals(Fr.ZERO)) {
       throw new Error('Bridge not frozen');
     }
@@ -211,7 +196,7 @@ export class Bridge {
    */
   async getFrozenArchive(): Promise<ResolvedArchive> {
     const frozenArchiveRoot = await this.getFrozenArchiveRoot();
-    const checkpointNumber = CheckpointNumber.fromBigInt((await this.portal.read.$freezeCheckpointNumber()) as bigint);
+    const checkpointNumber = await this.portal.getFreezeCheckpointNumber();
     const archive = await this.rollupSetup.ensureArchiveForCheckpoint(checkpointNumber);
     if (!archive.root.equals(frozenArchiveRoot)) {
       throw new Error(`Frozen archive ${frozenArchiveRoot} does not match resolved archive ${archive.root}`);
@@ -233,19 +218,17 @@ export class Bridge {
 
     const finalization = await this.signWithdrawFinalization(initiation, archive, l1Recipient, amount, true);
 
-    const { l1Client } = this.rollupSetup.context.deployL1ContractsValues;
-    await l1Client.waitForTransactionReceipt({
-      hash: await this.portal.write.withdrawPendingMessage([
-        l1Recipient.toString() as Hex,
-        amount,
-        BigInt(witness.epochNumber),
-        witness.leafIndex,
-        witness.siblingPath,
-        witness.siblingPath,
-        `0x${finalization.initiationDigest.toString('hex')}` as Hex,
-        `0x${finalization.signature.toString('hex')}` as Hex,
-      ]),
-    });
+    await this.portal.withdrawPendingMessage(
+      l1Recipient,
+      amount,
+      witness.epochNumber,
+      witness.leafIndex,
+      witness.siblingPath,
+      witness.siblingPath,
+      finalization.initiationDigest,
+      finalization.signature,
+      { waitForReceipt: true },
+    );
   }
 
   /**
@@ -259,15 +242,8 @@ export class Bridge {
     finalization: ForcedExitFinalizationOutput,
     proof: Buffer,
   ): Promise<void> {
-    const { l1Client } = this.rollupSetup.context.deployL1ContractsValues;
-    await l1Client.waitForTransactionReceipt({
-      hash: await this.portal.write.withdrawFrozenNotes([
-        l1Recipient.toString() as Hex,
-        amount,
-        finalization.nullifiers.map(n => `0x${n.toString('hex')}` as Hex),
-        `0x${proof.toString('hex')}` as Hex,
-        `0x${finalization.signature.toString('hex')}` as Hex,
-      ]),
+    await this.portal.withdrawFrozenNotes(l1Recipient, amount, finalization.nullifiers, proof, finalization.signature, {
+      waitForReceipt: true,
     });
   }
 
@@ -286,7 +262,7 @@ export class Bridge {
    * Increases on `deposit`, decreases on `completeWithdraw` / `completeFrozenWithdraw` / `withdrawFrozenNotes`.
    */
   async getBridgeBalance(): Promise<bigint> {
-    return (await this.token.read.balanceOf([this.portal.address])) as bigint;
+    return (await this.token.read.balanceOf([this.portal.address.toString()])) as bigint;
   }
 
   /**
@@ -311,12 +287,12 @@ export class Bridge {
     receipt: TxReceipt,
     l1Recipient: EthAddress,
     amount: bigint,
-  ): Promise<{ epochNumber: bigint; leafIndex: bigint; siblingPath: Hex[] }> {
+  ): Promise<{ epochNumber: EpochNumber; leafIndex: bigint; siblingPath: Fr[] }> {
     const { aztecNode } = this.rollupSetup.context;
     const expectedContent = getWithdrawContentHash(l1Recipient, amount);
     const expectedMessageHash = computeL2ToL1MessageHash({
       l2Sender: this.contract.address,
-      l1Recipient: EthAddress.fromString(this.portal.address),
+      l1Recipient: this.portal.address,
       content: expectedContent,
       rollupVersion: new Fr(this.bridgeContext.rollupVersion),
       chainId: new Fr(this.bridgeContext.l1ChainId),
@@ -331,9 +307,9 @@ export class Bridge {
       throw new Error('L2 -> L1 message not found');
     }
     return {
-      epochNumber: BigInt(witness.epochNumber),
+      epochNumber: witness.epochNumber,
       leafIndex: witness.leafIndex,
-      siblingPath: witness.siblingPath.toFields().map(field => field.toString() as Hex),
+      siblingPath: witness.siblingPath.toFields(),
     };
   }
 
