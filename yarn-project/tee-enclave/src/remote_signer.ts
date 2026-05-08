@@ -1,15 +1,15 @@
 import { Point } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/stdlib/block';
 
-import {
-  type BridgeContext,
-  type ExitFinalizationInput,
-  type ExitFinalizationOutput,
-  type ForcedExitFinalizationInput,
-  type ForcedExitFinalizationOutput,
-  type SignTokenOperationOutput,
-  type TeeSigner,
-  type TokenOperation,
+import type {
+  BridgeContext,
+  ExitFinalizationInput,
+  ExitFinalizationOutput,
+  ForcedExitFinalizationInput,
+  ForcedExitFinalizationOutput,
+  SignTokenOperationOutput,
+  TeeSigner,
+  TokenOperation,
 } from '@oxide/tee/types.js';
 
 import { verifyAttestation } from './attestation_verify.js';

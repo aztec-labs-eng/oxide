@@ -47,6 +47,7 @@ pub contract AssertedTokenContract {
     #[initializer]
     fn constructor(portal_address: EthAddress) {
         self.storage.portal_address.initialize(portal_address);
+        // TODO: Disable upgradability.
     }
 
     // Test-only fallback for flows that do not go through the L1 portal (e.g. the mint-only
@@ -213,7 +214,12 @@ pub contract AssertedTokenContract {
             tee_required_nullifiers.len() + 1, // +1 for the da tag
         );
         // Safety: DA components are unconstrained.
-        let tee_metadata = unsafe { load_tee_metadata_da_capsule(self.context.this_address()) };
+        let tee_metadata = unsafe {
+            load_tee_metadata_da_capsule(
+                self.context.this_address(),
+                self.context.anchor_block_header,
+            )
+        };
         self.context.emit_private_log_unsafe(
             0, // We don't use tags
             to_log_ciphertext(TEE_METADATA_DA_TAG, tee_metadata.serialize()),
@@ -227,6 +233,7 @@ pub contract AssertedTokenContract {
             to_log_ciphertext(TEE_EXIT_MESSAGE_HASHES_DA_TAG, tee_exit_message_hashes),
             tee_exit_message_hashes.len() + 1, // +1 for the da tag
         );
+        // TODO: For exits, publish as DA everything necessary to claim it later. Privacy on exits is lost anyway.
     }
 
     #[external("private")]

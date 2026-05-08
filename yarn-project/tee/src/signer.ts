@@ -15,13 +15,15 @@ import {
   computeL1ToL2MessageNullifier,
   computeL2ToL1MessageHash,
   computeNoteHashNonce,
+  computePublicDataTreeLeafSlot,
   computeUniqueNoteHash,
+  deriveStorageSlotInMap,
   siloNoteHash,
   siloNullifier,
 } from '@aztec/stdlib/hash';
 import { computeAddress, computeAppNullifierHidingKey, derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
 import { L1Actor, L1ToL2Message, L2Actor } from '@aztec/stdlib/messaging';
-import type { NullifierMembershipWitness } from '@aztec/stdlib/trees';
+import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
 import {
@@ -39,6 +41,8 @@ import { generateGrumpkinKeypair, grumpkinSchnorrSign, grumpkinSchnorrVerify } f
 import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './oxide/content_hash.js';
 import { buildForcedExitFinalDigest, buildWithdrawalFinalDigest } from './oxide/digest.js';
 import {
+  APPROVED_SIGNERS_STORAGE_SLOT,
+  BALANCES_STORAGE_SLOT,
   BRIDGE_CONSTANT_SECRET,
   BRIDGE_CONSTANT_SECRET_HASH,
   BridgeContext,
@@ -58,7 +62,6 @@ import {
   TokenOperation,
 } from './types.js';
 
-const BALANCES_STORAGE_SLOT = 3;
 const FIELD_BYTES = 32;
 const FORCED_EXIT_NULLIFIER_COUNT = MAX_EFFECTS;
 const FORCED_EXIT_PUBLIC_INPUT_COUNT = FORCED_EXIT_NULLIFIER_COUNT + 6;
@@ -180,6 +183,47 @@ export class LocalTeeSigner implements TeeSigner {
     const expectedRoot = operationAnchorBlockHeader.lastArchive.root;
     if (!Fr.fromBuffer(computedRoot).equals(expectedRoot)) {
       throw new Error(`Spend anchor block hash ${spendAnchorBlockHash} is not in the operation anchor block's archive`);
+    }
+  }
+
+  /**
+   * Verifies the TEE signer that produced `metadata.pubKey{X,Y}` is registered in the token's
+   * `approved_signers` map at some authenticated public-data tree state. Callers must supply a
+   * `publicDataTreeRoot` that has already been authenticated upstream (e.g. from an authenticated
+   * block header). The map only ever writes `true` (gated by an L1->L2 message in
+   * `consume_signer_registration`), so an inclusion proof of value == 1 is sufficient.
+   */
+  private async validateSignerApproval(
+    metadata: TEEMetadata,
+    witness: PublicDataWitness,
+    publicDataTreeRoot: Fr,
+  ): Promise<void> {
+    const signerKey = await poseidon2Hash([metadata.pubKeyX, metadata.pubKeyY]);
+    const innerStorageSlot = await deriveStorageSlotInMap(APPROVED_SIGNERS_STORAGE_SLOT, signerKey);
+    const expectedLeafSlot = await computePublicDataTreeLeafSlot(this.tokenAddress, innerStorageSlot);
+
+    const { leaf } = witness.leafPreimage;
+    if (!leaf.slot.equals(expectedLeafSlot)) {
+      throw new Error(
+        `Signer approval witness slot mismatch: expected ${expectedLeafSlot}, got ${leaf.slot}` +
+          ` (signer pubkey ${metadata.pubKeyX}, ${metadata.pubKeyY})`,
+      );
+    }
+    if (!leaf.value.equals(new Fr(1n))) {
+      throw new Error(
+        `Signer pubkey (${metadata.pubKeyX}, ${metadata.pubKeyY}) is not approved` +
+          ` (approved_signers value=${leaf.value})`,
+      );
+    }
+
+    const leafHash = await poseidon2Hash(witness.leafPreimage.toHashInputs());
+    const computedRoot = await computeRootFromSiblingPath(
+      leafHash.toBuffer(),
+      witness.siblingPath.toFields().map(f => f.toBuffer()),
+      Number(witness.index),
+    );
+    if (!Fr.fromBuffer(computedRoot).equals(publicDataTreeRoot)) {
+      throw new Error(`Signer approval witness does not match public data root ${publicDataTreeRoot}`);
     }
   }
 
@@ -383,7 +427,11 @@ export class LocalTeeSigner implements TeeSigner {
       this.validateExitMessageHashesInL2ToL1Msgs(creationExitMessageHashes, spend.creationEffects);
 
       const creationMetadata = extractMetadata(spend.creationEffects);
-      //TODO: validate that the signer is registered on L1
+      await this.validateSignerApproval(
+        creationMetadata,
+        spend.signerApprovalWitness,
+        operation.anchorBlockHeader.state.partial.publicDataTree.root,
+      );
       await this.validateSpendAnchorBlockHash(
         creationMetadata.anchorBlockHash,
         operation.anchorBlockHeader,
@@ -607,7 +655,14 @@ export class LocalTeeSigner implements TeeSigner {
     const creationTeeNotes = extractTeeNotes(input.creationEffects);
 
     const creationMetadata = extractMetadata(input.creationEffects);
-    //TODO: validate that the signer is registered on L1
+
+    // input.hints.txBlockHeader is already authenticated against archiveRoot by
+    // checkAncestorEffectsHintsAtArchiveRoot above, so we can trust its public data tree root.
+    await this.validateSignerApproval(
+      creationMetadata,
+      input.signerApprovalWitness,
+      input.hints.txEffectsHints.txBlockHeader.state.partial.publicDataTree.root,
+    );
 
     await verifyArchiveMembership(
       creationMetadata.anchorBlockHash.toBuffer(),

@@ -9,10 +9,17 @@ import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { type BlockHeader, type OffchainEffect, TxHash } from '@aztec/stdlib/tx';
 
 import { extractMetadata } from '@oxide/tee/da_extractors.js';
-import type { GrumpkinPoseidonSignature } from '@oxide/tee/types.js';
-import type { DepositClaim, NoteData, OutboxExit, SpendValidationData, TokenOperation } from '@oxide/tee/types.js';
+import type {
+  DepositClaim,
+  GrumpkinPoseidonSignature,
+  NoteData,
+  OutboxExit,
+  SpendValidationData,
+  TokenOperation,
+} from '@oxide/tee/types.js';
 
 import { produceAncestorEffectsHints } from './produce_ancestor_effects_hints.js';
+import { fetchSignerApprovalWitness } from './signer_approval.js';
 
 const NULLIFICATION_EFFECT_TYPE = 1;
 const INSERTION_EFFECT_TYPE = 2;
@@ -164,6 +171,7 @@ export interface BridgeAssertions {
 
 export async function buildTokenOperation(
   node: AztecNode,
+  tokenAddress: AztecAddress,
   anchorBlockHeader: BlockHeader,
   collected: CollectedTokenEffects,
   spendMetadata: SpendMetadata[],
@@ -204,6 +212,14 @@ export async function buildTokenOperation(
         );
       }
 
+      const signerApprovalWitness = await fetchSignerApprovalWitness(
+        node,
+        tokenAddress,
+        creationMetadata.pubKeyX,
+        creationMetadata.pubKeyY,
+        anchorBlockHash,
+      );
+
       return {
         note: {
           amount: nullified.amount,
@@ -216,6 +232,7 @@ export async function buildTokenOperation(
         hints,
         signature: nullified.signature,
         anchorBlockHashMembershipWitness,
+        signerApprovalWitness,
       };
     }),
   );

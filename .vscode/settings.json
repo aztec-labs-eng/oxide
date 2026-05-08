@@ -2,5 +2,12 @@
   "noir.nargoPath": "${workspaceFolder}/aztec_packages/noir/noir-repo/target/release/nargo",
   "[typescript]": {
     "editor.defaultFormatter": "esbenp.prettier-vscode"
-  }
+  },
+  // Each @oxide/* yarn-project workspace ships its own eslint.config.js (re-exporting the
+  // shared root config). "mode": "auto" tells the eslint extension to walk up from each
+  // file to find the nearest workspace, so per-package configs and node_modules resolution
+  // both work without enumerating directories here.
+  "eslint.useFlatConfig": true,
+  "eslint.workingDirectories": [{ "mode": "auto" }],
+  "eslint.validate": ["javascript", "typescript"]
 }

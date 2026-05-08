@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "generate": "node scripts/gen_abis.mjs",
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json",
+    "lint": "../node_modules/.bin/eslint --cache ./src",
+    "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src"
   },
   "exports": {
     ".": "./dest/index.js",

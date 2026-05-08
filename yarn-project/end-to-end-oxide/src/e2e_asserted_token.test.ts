@@ -50,7 +50,7 @@ describe('e2e_asserted_token', () => {
     if (!entry) {
       throw new Error(`No initialFundedAccounts entry for owner ${owner}`);
     }
-    return buildSpendMetadata({
+    return await buildSpendMetadata({
       secret: entry.secret,
       salt: entry.salt,
       signingKey: entry.signingKey,
@@ -108,7 +108,7 @@ describe('e2e_asserted_token', () => {
     const collected = collectTokenEffects(contract.address, simResult.offchainEffects);
 
     // Mint has no nullified notes.
-    const tokenOperation = await buildTokenOperation(aztecNode, anchorBlockHeader, collected, []);
+    const tokenOperation = await buildTokenOperation(aztecNode, contract.address, anchorBlockHeader, collected, []);
 
     const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } = await signer.signTokenOperation(
       tokenOperation,

@@ -8,7 +8,7 @@ import { load as loadAccount } from './account_store.js';
 
 export async function buildSpendMetadataFor(alias: string, creationTxHash: TxHash): Promise<SpendMetadata> {
   const stored = loadAccount(alias);
-  return buildSpendMetadata({
+  return await buildSpendMetadata({
     secret: stored.secret,
     salt: stored.salt,
     signingKey: deriveSigningKey(stored.secret),

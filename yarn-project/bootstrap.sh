@@ -5,6 +5,8 @@
 #   ./bootstrap.sh format          — prettier --write across every workspace's `src/`
 #   ./bootstrap.sh format --check  — prettier --check (CI mode, exits non-zero if anything is unformatted)
 #   ./bootstrap.sh format <pkg> [<pkg>…]  — restrict to specific workspace dirs (e.g. `format end-to-end-oxide`)
+#   ./bootstrap.sh lint            — eslint across every @oxide workspace's `src/`
+#   ./bootstrap.sh lint:fix        — eslint --fix across every @oxide workspace's `src/`
 #   ./bootstrap.sh clean           — `git clean -ffdx .` — nuke every untracked path under yarn-project/
 #                                    (incl. node_modules/, dest/, src/abis/)
 #   ./bootstrap.sh clean-lite      — remove only what `build` produces (dest/, codegen, src/abis, relinks);
@@ -120,6 +122,21 @@ function format {
     xargs -0 ./node_modules/.bin/prettier --log-level warn "$arg"
 }
 
+# Runs eslint across every @oxide workspace's `src/`. Each workspace has its own
+# `eslint.config.js` that re-exports the shared root config; deps live at the workspace root.
+# `lint` fails fast on the first workspace that errors; `lint:fix` continues across every
+# workspace so a single failure doesn't block fixing the rest.
+function lint {
+  for pkg in $(yarn workspaces list --json | sed -n 's/.*"name":"\(@oxide\/[^"]*\)".*/\1/p'); do
+    echo "==> lint $pkg"
+    yarn workspace "$pkg" run lint
+  done
+}
+
+function lint_fix {
+  yarn workspaces foreach -A --include '@oxide/*' run lint:fix
+}
+
 # Reverses `build` build outputs only — does NOT touch `node_modules/` (that's a `yarn install`
 # artifact, recovered cheaply on the next `build`), and does NOT touch hand-authored files like
 # `end-to-end-oxide/artifacts/l1_artifacts.ts` or `scripts/artifacts/sponsored_fpc_v4.2.0.json`.
@@ -158,6 +175,12 @@ case "$cmd" in
   format)
     format "$@"
     ;;
+  lint)
+    lint
+    ;;
+  lint:fix)
+    lint_fix
+    ;;
   clean)
     clean
     ;;
@@ -166,7 +189,7 @@ case "$cmd" in
     ;;
   *)
     echo "Unknown command: $cmd" >&2
-    echo "Usage: $0 [build|format [--check] [<pkg>...]|clean|clean-lite]" >&2
+    echo "Usage: $0 [build|format [--check] [<pkg>...]|lint|lint:fix|clean|clean-lite]" >&2
     exit 1
     ;;
 esac

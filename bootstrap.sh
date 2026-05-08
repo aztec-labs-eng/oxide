@@ -14,6 +14,9 @@ build() {
   if [ ! -f aztec_packages/bootstrap.sh ]; then
     git submodule update --init --recursive aztec_packages
   fi
+  if [ ! -f l1-contracts/lib/nitro-validator/foundry.toml ]; then
+    git submodule update --init --recursive l1-contracts/lib/nitro-validator
+  fi
 
   # Submodule bootstrap is a no-op when already up to date.
   (cd aztec_packages && ./bootstrap.sh)

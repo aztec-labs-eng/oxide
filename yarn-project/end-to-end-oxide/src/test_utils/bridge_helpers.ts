@@ -19,7 +19,6 @@ import { NullifierMembershipWitness } from '@aztec/stdlib/trees';
 
 import { EscapeDoorInputNote, generateEscapeDoorProof } from '@oxide/escape-door-proof/index.js';
 import { FORCED_EXIT_NULLIFIER_COUNT } from '@oxide/escape-door-proof/types.js';
-import type { ResolvedArchive } from '@oxide/oxide-client/archive_resolution.js';
 import { buildSeedCapsule } from '@oxide/oxide-client/capsules.js';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 import {
@@ -30,6 +29,7 @@ import {
 import type { ForcedExitFinalizationOutput, SpendValidationData, TeeSigner } from '@oxide/tee/types.js';
 
 import type { Bridge, SpendMetadataResolver } from './bridge.js';
+import type { ResolvedArchive } from './rollup_setup.js';
 
 /**
  * Build the `(nullified) => SpendMetadata` callback the bridge ops + helpers expect. Looks the
@@ -43,7 +43,7 @@ export function makeSpendMetadataResolver(initialFundedAccounts: InitialAccountD
     if (!entry) {
       throw new Error(`No initialFundedAccounts entry for owner ${nullified.owner}`);
     }
-    return buildSpendMetadata({
+    return await buildSpendMetadata({
       secret: entry.secret,
       salt: entry.salt,
       signingKey: entry.signingKey,
@@ -198,17 +198,18 @@ export async function buildEscapeProofAndSign(
   );
 
   const spendMetadata = await Promise.all(spentNotes.map(resolveSpendMetadata));
+  const contractAddress = bridge.contract.address;
   const operation = await buildTokenOperation(
     aztecNode,
+    contractAddress,
     checkpointEndBlock.header,
     { nullifiedNotes: spentNotes, createdNotes: [] },
     spendMetadata,
   );
   const operationAnchorBlockHash = await operation.anchorBlockHeader.hash();
-  const contractAddress = bridge.contract.address;
 
   const noteNullifiers = await Promise.all(
-    spentNotes.map(async (note, i) =>
+    spentNotes.map((note, i) =>
       computeNoteNullifier(note.provenNoteHash, contractAddress, spendMetadata[i]!.masterNullifierSecretKey),
     ),
   );

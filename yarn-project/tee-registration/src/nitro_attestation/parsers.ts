@@ -5,6 +5,10 @@ export const UNCOMPRESSED_PUBLIC_KEY_BYTES = 65;
 export const COSE_ALG_HEADER = 1;
 export const COSE_ES384_ALG = -35;
 
+// CBOR map keys can be any CBOR value per RFC 8949; getMapValue compares with primitive lookup
+// keys via `===`, so non-primitive entries simply never match. The lint rule's concern (accidental
+// identity-comparison bugs) doesn't apply here.
+// eslint-disable-next-line oxide-custom/no-non-primitive-in-collections
 export type CborValue = number | bigint | string | Buffer | CborValue[] | Map<CborValue, CborValue> | boolean | null;
 
 export interface CoseSign1 {
@@ -224,6 +228,7 @@ export function cborArray(values: Buffer[]): Buffer {
   return Buffer.concat([cborUint(4, values.length), ...values]);
 }
 
+// eslint-disable-next-line oxide-custom/no-non-primitive-in-collections -- see CborValue note
 function getMapValue(map: Map<CborValue, CborValue>, key: string | number): CborValue | undefined {
   for (const [candidate, value] of map.entries()) {
     if (candidate === key || (typeof candidate === 'bigint' && typeof key === 'number' && candidate === BigInt(key))) {
@@ -233,6 +238,7 @@ function getMapValue(map: Map<CborValue, CborValue>, key: string | number): Cbor
   return undefined;
 }
 
+// eslint-disable-next-line oxide-custom/no-non-primitive-in-collections -- see CborValue note
 function asMap(value: CborValue, name: string): Map<CborValue, CborValue> {
   if (!(value instanceof Map)) {
     throw new Error(`${name} must be a CBOR map`);
@@ -284,6 +290,22 @@ function optionalBigint(value: CborValue | undefined, name: string): bigint | un
   throw new Error(`${name} must be a CBOR integer`);
 }
 
+function formatCborValue(value: CborValue | undefined): string {
+  if (value == null) {
+    return String(value);
+  }
+  if (typeof value === 'bigint') {
+    return `${value.toString()}n`;
+  }
+  if (typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean') {
+    return JSON.stringify(value);
+  }
+  if (Buffer.isBuffer(value)) {
+    return `0x${value.toString('hex')}`;
+  }
+  return `<cbor:${typeof value === 'object' ? value.constructor.name : typeof value}>`;
+}
+
 export function assertLen(name: string, value: Buffer, length: number): void {
   if (value.length !== length) {
     throw new Error(`${name} must be ${length} bytes, got ${value.length}`);
@@ -301,7 +323,7 @@ export function parseCoseSign1(attestationDocument: Buffer): CoseSign1 {
   const protectedMap = asMap(decodeCbor(protectedHeaders), 'COSE protected header map');
   const alg = getMapValue(protectedMap, COSE_ALG_HEADER);
   if (alg !== BigInt(COSE_ES384_ALG)) {
-    throw new Error(`expected COSE alg ES384 (${COSE_ES384_ALG}), got ${String(alg)}`);
+    throw new Error(`expected COSE alg ES384 (${COSE_ES384_ALG}), got ${formatCborValue(alg)}`);
   }
   return { protectedHeaders, payloadBytes, signature };
 }

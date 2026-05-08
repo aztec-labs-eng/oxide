@@ -17,7 +17,7 @@ import {
 import { hashPcr0 } from '@oxide/tee-registration/pcr0.js';
 import { type UserData, computeAttestationUserData } from '@oxide/tee-registration/user_data.js';
 import { LocalTeeSigner } from '@oxide/tee/signer.js';
-import { type BridgeContext, type TeeSigner } from '@oxide/tee/types.js';
+import type { BridgeContext, TeeSigner } from '@oxide/tee/types.js';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 

@@ -6,7 +6,7 @@ import { MembershipWitness, computeRootFromSiblingPath } from '@aztec/foundation
 import { BlockHash } from '@aztec/stdlib/block';
 import type { TxEffect } from '@aztec/stdlib/tx';
 
-import type { AncestorEffectsHints } from './types.js';
+import type { AncestorEffectsHints, ArchivedTxEffectsHints, TxEffectsHints } from './types.js';
 
 /**
  * Verifies that the given tx effects belong to a block that is an ancestor of the anchor block.
@@ -36,7 +36,25 @@ export async function checkAncestorEffectsHints(
   const archiveRoot = hints.anchorBlockHeader.lastArchive.root;
 
   await verifyTxBlockMembership(hints, archiveRoot, anchorBlockHash);
-  await verifyTxEffectsFromHints(effects, hints, archiveRoot);
+  await verifyTxEffectsFromHints(effects, hints.txEffectsHints, archiveRoot);
+}
+
+/**
+ * Verifies the tx block is either equal to the anchor block or in the provided archive.
+ */
+async function verifyTxBlockMembership(
+  hints: AncestorEffectsHints,
+  archiveRoot: Fr,
+  anchorBlockHash: BlockHash,
+): Promise<void> {
+  const txBlockHash = await hints.txEffectsHints.txBlockHeader.hash();
+  if (anchorBlockHash.equals(txBlockHash)) {
+    return;
+  }
+  if (!hints.archiveMembershipWitness) {
+    throw new Error('Missing archive membership witness for tx block');
+  }
+  await verifyArchiveMembership(txBlockHash.toBuffer(), hints.archiveMembershipWitness, archiveRoot, 'tx block');
 }
 
 /**
@@ -46,38 +64,18 @@ export async function checkAncestorEffectsHints(
  */
 export async function checkAncestorEffectsHintsAtArchiveRoot(
   effects: TxEffect,
-  hints: AncestorEffectsHints,
+  hints: ArchivedTxEffectsHints,
   archiveRoot: Fr,
 ): Promise<void> {
-  await verifyTxBlockMembership(hints, archiveRoot);
-  await verifyTxEffectsFromHints(effects, hints, archiveRoot);
-}
-
-/**
- * Verifies the tx block is committed to `archiveRoot`. When an anchor block hash
- * is signed separately, equality with that hash is enough; when only the archive
- * root is signed, callers must provide an actual archive membership witness.
- */
-async function verifyTxBlockMembership(
-  hints: AncestorEffectsHints,
-  archiveRoot: Fr,
-  anchorBlockHash?: BlockHash,
-): Promise<void> {
-  const txBlockHash = await hints.txBlockHeader.hash();
-  if (anchorBlockHash?.equals(txBlockHash)) {
-    return;
+  if (!hints.archiveRoot.equals(archiveRoot)) {
+    throw new Error(`Archive root mismatch: computed ${hints.archiveRoot}, expected ${archiveRoot}`);
   }
-  if (!hints.archiveMembershipWitness) {
-    throw new Error('Missing archive membership witness for tx block');
-  }
+  const txBlockHash = await hints.txEffectsHints.txBlockHeader.hash();
   await verifyArchiveMembership(txBlockHash.toBuffer(), hints.archiveMembershipWitness, archiveRoot, 'tx block');
+  await verifyTxEffectsFromHints(effects, hints.txEffectsHints, archiveRoot);
 }
 
-async function verifyTxEffectsFromHints(
-  effects: TxEffect,
-  hints: AncestorEffectsHints,
-  archiveRoot: Fr,
-): Promise<void> {
+async function verifyTxEffectsFromHints(effects: TxEffect, hints: TxEffectsHints, archiveRoot: Fr): Promise<void> {
   const isFirstBlockInCheckpoint = await verifyPreviousBlockEndSponge(hints, archiveRoot);
 
   const blockBlobData = buildBlockBlobData(hints, isFirstBlockInCheckpoint);
@@ -105,7 +103,7 @@ async function verifyTxEffectsFromHints(
  * Authenticates the previous-block-end sponge state and returns whether the target is first in its checkpoint
  * (derived from slot comparison, to avoid trusting an attacker-provided flag).
  */
-async function verifyPreviousBlockEndSponge(hints: AncestorEffectsHints, archiveRoot: Fr): Promise<boolean> {
+async function verifyPreviousBlockEndSponge(hints: TxEffectsHints, archiveRoot: Fr): Promise<boolean> {
   // Authenticate the previous block header via archive membership against the same anchor.
   const previousBlockHash = await hints.previousBlockHeader.hash();
   await verifyArchiveMembership(
@@ -175,7 +173,7 @@ export async function verifyArchiveMembership(
  * Reconstructs BlockBlobData from the hints, matching the logic in L2Block.toBlockBlobData().
  * The 6-vs-7-field block end is determined by whether the target is first in its checkpoint.
  */
-function buildBlockBlobData(hints: AncestorEffectsHints, isFirstBlockInCheckpoint: boolean): BlockBlobData {
+function buildBlockBlobData(hints: TxEffectsHints, isFirstBlockInCheckpoint: boolean): BlockBlobData {
   const header = hints.txBlockHeader;
   return {
     blockEndMarker: {

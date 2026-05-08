@@ -1,9 +1,9 @@
 import { LocalTeeSigner } from '@oxide/tee/signer.js';
-import {
-  type BridgeContext,
-  type ExitFinalizationInput,
-  type ForcedExitFinalizationInput,
-  type TokenOperation,
+import type {
+  BridgeContext,
+  ExitFinalizationInput,
+  ForcedExitFinalizationInput,
+  TokenOperation,
 } from '@oxide/tee/types.js';
 
 import * as net from 'node:net';

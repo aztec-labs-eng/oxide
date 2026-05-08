@@ -9,7 +9,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { readFileSync } from 'node:fs';
 
-import { type UserData } from './user_data.js';
+import type { UserData } from './user_data.js';
 import { verifyTeeAttestation } from './verify_tee_attestation.js';
 
 const FIXTURES = new URL('./fixtures/generated/', import.meta.url);

@@ -9,16 +9,15 @@ import { GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
-import type { ResolvedArchive } from '@oxide/oxide-client/archive_resolution.js';
 import type { NullificationEffectData } from '@oxide/oxide-client/token_operations_collector.js';
 import type { ForcedExitFinalizationOutput } from '@oxide/tee/types.js';
 
 import { jest } from '@jest/globals';
 
-import { type Bridge, type SpendMetadataResolver } from './test_utils/bridge.js';
+import type { Bridge, SpendMetadataResolver } from './test_utils/bridge.js';
 import { BridgeFactory } from './test_utils/bridge_factory.js';
 import { buildEscapeProofAndSign, getSpendableNotes } from './test_utils/bridge_helpers.js';
-import { RollupSetup } from './test_utils/rollup_setup.js';
+import { type ResolvedArchive, RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 

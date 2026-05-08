@@ -11,3 +11,4 @@ out/
 l1-contracts/cache/
 codegenCache.json
 .attestations
+.eslintcache

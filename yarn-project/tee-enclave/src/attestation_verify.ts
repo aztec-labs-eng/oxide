@@ -14,7 +14,7 @@ import { Point } from '@aztec/aztec.js/fields';
 import type { BridgeContext } from '@oxide/tee/types.js';
 
 import { buildAttestationUserData } from './attestation.js';
-import { type AttestationData } from './codec.js';
+import type { AttestationData } from './codec.js';
 
 /** Magic prefix the dev stub puts in front of the raw user_data bytes. */
 const STUB_PREFIX = Buffer.from('STUB-ATTEST');

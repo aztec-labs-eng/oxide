@@ -9,30 +9,30 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
-import { type Capsule, type TxReceipt } from '@aztec/stdlib/tx';
+import type { Capsule, TxReceipt } from '@aztec/stdlib/tx';
 
-import { type TEEPortalContract } from '@oxide/l1-contracts';
-import { type ResolvedArchive } from '@oxide/oxide-client/archive_resolution.js';
+import type { TEEPortalContract } from '@oxide/l1-contracts';
 import { buildSeedCapsule } from '@oxide/oxide-client/capsules.js';
-import { produceAncestorEffectsHints } from '@oxide/oxide-client/index.js';
+import { produceArchivedEffectsHints } from '@oxide/oxide-client/index.js';
 import * as ops from '@oxide/oxide-client/operations.js';
+import { fetchSignerApprovalWitness } from '@oxide/oxide-client/signer_approval.js';
 import type { NullificationEffectData, SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
 import { computeStealthRecipientHash, getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
-import {
-  type BridgeContext,
-  type ForcedExitFinalizationOutput,
-  type SignTokenOperationOutput,
-  type TeeSigner,
-  type TokenOperation,
+import type {
+  BridgeContext,
+  ForcedExitFinalizationOutput,
+  SignTokenOperationOutput,
+  TeeSigner,
+  TokenOperation,
 } from '@oxide/tee/types.js';
 
-import { type GetContractReturnType } from 'viem';
+import type { GetContractReturnType } from 'viem';
 
 import { AssertedTokenContractContract } from '../../artifacts/AssertedTokenContract.js';
 import { TestERC20Abi } from '../../artifacts/l1_artifacts.js';
 import type { DeployedBridgeL1Contracts } from './bridge_factory.js';
 import { makeSpendMetadataResolver } from './bridge_helpers.js';
-import type { RollupSetup } from './rollup_setup.js';
+import type { ResolvedArchive, RollupSetup } from './rollup_setup.js';
 
 /** Test-side resolver matching the oxide-client `ops` callback shape. */
 export type SpendMetadataResolver = (nullified: NullificationEffectData) => Promise<SpendMetadata>;
@@ -122,12 +122,12 @@ export class Bridge {
     messageLeafIndex: bigint,
     messageKey: Fr,
   ): Promise<{ receipt: TxReceipt }> {
-    return ops.deposit(this.opCtx(), recipient, amount, sharedSecret, messageLeafIndex, messageKey);
+    return await ops.deposit(this.opCtx(), recipient, amount, sharedSecret, messageLeafIndex, messageKey);
   }
 
   /** L2 -> L2 transfer. Delegates to `oxide-client::ops.transfer`. */
   async transfer(from: AztecAddress, to: AztecAddress, amount: bigint): Promise<{ receipt: TxReceipt }> {
-    return ops.transfer(this.opCtx(), from, to, amount, this.resolveSpendMetadata);
+    return await ops.transfer(this.opCtx(), from, to, amount, this.resolveSpendMetadata);
   }
 
   /**
@@ -136,7 +136,7 @@ export class Bridge {
    * Delegates to `oxide-client::ops.withdraw`.
    */
   async withdraw(from: AztecAddress, l1Recipient: EthAddress, amount: bigint): Promise<WithdrawInitiation> {
-    return ops.withdraw(this.opCtx(), from, l1Recipient, amount, this.resolveSpendMetadata);
+    return await ops.withdraw(this.opCtx(), from, l1Recipient, amount, this.resolveSpendMetadata);
   }
 
   /**
@@ -336,11 +336,19 @@ export class Bridge {
       throw new Error(`Operation anchor block ${operationAnchorBlockHash} is not in archive ${archive.root}`);
     }
 
-    const { effects, hints } = await produceAncestorEffectsHints(
+    const { effects, hints } = await produceArchivedEffectsHints(aztecNode, initiation.receipt.txHash, archive.root);
+
+    // The burn tx's block (hints.txEffectsHints.txBlockHeader) is already authenticated against
+    // archive.root by checkAncestorEffectsHintsAtArchiveRoot, so the TEE uses its public data tree
+    // root directly.
+    const signerApprovalWitness = await fetchSignerApprovalWitness(
       aztecNode,
-      initiation.receipt.txHash,
-      archiveAnchorBlockHash,
+      this.contract.address,
+      this.signer.publicKey.x,
+      this.signer.publicKey.y,
+      await hints.txEffectsHints.txBlockHeader.hash(),
     );
+
     const finalizationInput = {
       archiveRoot: archive.root,
       creationEffects: effects,
@@ -348,6 +356,7 @@ export class Bridge {
       signature: initiation.signOutput.exitSignatures[0],
       exit: { l1Recipient, amount },
       anchorBlockHashMembershipWitness,
+      signerApprovalWitness,
     };
     return frozen
       ? this.signer.signFrozenExitFinalization(finalizationInput)
