@@ -28,6 +28,7 @@
     "@oxide/oxide-client": "workspace:^",
     "@oxide/tee": "workspace:^",
     "@oxide/tee-enclave": "workspace:^",
+    "@oxide/tee-registration": "workspace:^",
     "dotenv": "^17.4.2",
     "viem": "npm:@aztec/viem@2.38.2"
   },

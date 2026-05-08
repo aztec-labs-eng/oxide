@@ -17,6 +17,7 @@ import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {Caps} from "./Caps.sol";
 import {ITEEPortal} from "./interfaces/ITEEPortal.sol";
 import {IPredicate} from "./IPredicate.sol";
+import {ICertManager, INitroValidator, TeeRegistrationLib} from "./lib/TeeRegistrationLib.sol";
 
 /**
  * @title TEEPortal
@@ -53,6 +54,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   ///       n_0..n_{NULLIFIER_COUNT-1}].
   uint256 public constant FORCED_EXIT_PUBLIC_INPUT_COUNT = FORCED_EXIT_NULLIFIER_COUNT + 6;
 
+  /// @notice Maximum accepted age for a Nitro attestation document.
+  uint256 public constant TEE_ATTESTATION_MAX_AGE = 1 hours;
+
   /// @notice Authorisation predicate gating deposits.
   IPredicate public immutable PREDICATE;
 
@@ -78,11 +82,20 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Noir verifier for frozen archive note exits.
   IVerifier public immutable FORCED_EXIT_VERIFIER;
 
+  /// @notice Nitro certificate manager used to stage expensive CA certificate verification.
+  ICertManager public immutable TEE_CERT_MANAGER;
+
+  /// @notice Nitro attestation validator used for final permissionless TEE registration.
+  INitroValidator public immutable TEE_NITRO_VALIDATOR;
+
   /// @notice Aztec rollup version this portal is paired with.
   uint256 public immutable ROLLUP_VERSION;
 
   /// @notice Registry of trusted TEE signers, keyed by their L1 Secp256k1 address.
-  mapping(address tee => TeeBinding binding) public $teeBindings;
+  mapping(address tee => TeeRegistrationLib.TeeBinding binding) public $teeBindings;
+
+  /// @notice Approved Nitro PCR0 hashes. Values are `keccak256(PCR0 bytes)` as exposed by NitroValidator.
+  mapping(bytes32 pcr0Hash => bool approved) public $approvedTeePcr0;
 
   /// @notice Address of the paired L2 `OxideBridge` contract.
   bytes32 public $l2Bridge;
@@ -124,9 +137,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Emitted when escrowed tokens are released on L1.
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
 
-  /// @notice Emitted when a TEE signer is registered and its L2 mirror message is enqueued.
-  event TeeAdded(address indexed tee, bytes32 grumpkinX, bytes32 grumpkinY, bytes32 key, uint256 index);
-
   /// @notice Raised if `initialize` is called more than once.
   error AlreadyInitialized();
   /// @notice Raised if deposit or withdrawal is attempted before `initialize`.
@@ -137,15 +147,16 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   error PredicateFailed();
   /// @notice Raised when a withdrawal digest has already been consumed.
   error WithdrawalAlreadyClaimed();
-  /// @notice Raised when the TEE signature recovers a signer not registered via `addTee`.
+  /// @notice Raised when the TEE signature recovers a signer that was never registered via
+  ///         `registerTee` (no binding exists for the recovered address).
   error UnregisteredTee();
+  /// @notice Raised when the recovered signer *was* registered, but its PCR0 has since been
+  ///         removed from `$approvedTeePcr0`. Revoking a PCR0 disables every binding minted under
+  ///         it instantly, without having to walk the bindings map.
+  error DisabledTee();
   /// @notice Raised when a deposit amount exceeds `type(uint128).max`, which is the
   /// largest value the L2 `claim` path (taking `u128`) can accept.
   error AmountTooLarge();
-  /// @notice Raised when `addTee` is passed the zero address.
-  error ZeroTee();
-  /// @notice Raised when `addTee` is called for a signer already registered.
-  error AlreadyRegistered();
   /// @notice Raised when the rollup has no archive for the requested checkpoint.
   error UnknownCheckpoint();
   /// @notice Raised when the withdrawal anchor is not proven yet.
@@ -173,54 +184,92 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Raised when the Noir forced exit verifier rejects the proof.
   error InvalidForcedExitProof();
 
+  /// @notice Aztec-side wiring passed to the constructor as a struct so the constructor stays
+  ///         under solc's stack-depth limit.
+  struct AztecWiring {
+    IInbox inbox;
+    IOutbox outbox;
+    IRollup rollup;
+    IRegistry registry;
+    IVerifier forcedExitVerifier;
+    uint256 rollupVersion;
+  }
+
   constructor(
     address _owner,
+    ICertManager _certManager,
+    INitroValidator _nitroValidator,
     IPredicate _predicate,
     IERC20 _underlying,
-    IInbox _inbox,
-    IOutbox _outbox,
-    IRollup _rollup,
-    IRegistry _registry,
-    IVerifier _forcedExitVerifier,
-    uint256 _rollupVersion,
+    AztecWiring memory _aztec,
     uint256 _rate,
     uint256 _globalLimit,
     uint256 _txLimit
   ) Caps(_rate, _globalLimit, _txLimit) Ownable(_owner) {
+    TEE_CERT_MANAGER = _certManager;
+    TEE_NITRO_VALIDATOR = _nitroValidator;
     PREDICATE = _predicate;
     UNDERLYING = _underlying;
-    INBOX = _inbox;
-    OUTBOX = _outbox;
-    ROLLUP = _rollup;
-    REGISTRY = _registry;
-    FORCED_EXIT_VERIFIER = _forcedExitVerifier;
-    ROLLUP_VERSION = _rollupVersion;
+    INBOX = _aztec.inbox;
+    OUTBOX = _aztec.outbox;
+    ROLLUP = _aztec.rollup;
+    REGISTRY = _aztec.registry;
+    FORCED_EXIT_VERIFIER = _aztec.forcedExitVerifier;
+    ROLLUP_VERSION = _aztec.rollupVersion;
+  }
+
+  /// @notice Add or remove a Nitro PCR0 measurement that may register TEEs permissionlessly.
+  function setApprovedTeePcr0(bytes32 _pcr0Hash, bool _approved) external override(ITEEPortal) onlyOwner {
+    TeeRegistrationLib.setApprovedPcr0($approvedTeePcr0, _pcr0Hash, _approved);
   }
 
   /**
-   * @notice Register a TEE's Ethereum address and separate Grumpkin key, then mirror it to L2.
-   * @dev L2 signer approval must come from this portal's inbox message, not from an L2-only write.
+   * @notice Stage Nitro CA certificate verification in a separate transaction.
+   * @dev Call this for each certificate in the attestation cabundle, in root-to-leaf order. The
+   *      underlying `CertManager` caches verified cert metadata, keeping `registerTee` below the
+   *      block gas limit.
    */
-  function addTee(address _tee, bytes32 _grumpkinX, bytes32 _grumpkinY)
+  function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash)
     external
     override(ITEEPortal)
-    onlyOwner
-    returns (bytes32 key, uint256 index)
+    returns (bytes32 certHash)
   {
+    return TeeRegistrationLib.verifyCACert(TEE_CERT_MANAGER, _cert, _parentCertHash);
+  }
+
+  /**
+   * @notice Permissionlessly register a TEE whose Nitro attestation proves an approved PCR0.
+   * @dev See `TeeRegistrationLib.registerTee` for the full pipeline (PCR0 / user_data binding /
+   *      L2 mirror message). The portal owns the storage + immutables and delegates everything
+   *      else to the lib.
+   */
+  function registerTee(
+    bytes calldata _attestationTbs,
+    bytes calldata _signature,
+    bytes32 _teePubKeyX,
+    bytes32 _teePubKeyY,
+    address _tee,
+    bytes32 _x25519PubKey
+  ) external override(ITEEPortal) returns (bytes32 key, uint256 index) {
     require($initialized, Uninitialized());
-    require(_tee != address(0), ZeroTee());
-    require(!$teeBindings[_tee].registered, AlreadyRegistered());
-    $teeBindings[_tee] = TeeBinding({registered: true, grumpkinX: _grumpkinX, grumpkinY: _grumpkinY});
-
-    bytes32 contentHash = Hash.sha256ToField(
-      abi.encodeWithSignature("register_signer(address,bytes32,bytes32)", _tee, _grumpkinX, _grumpkinY)
+    TeeRegistrationLib.TeeKeys memory keys =
+      TeeRegistrationLib.TeeKeys({pubKeyX: _teePubKeyX, pubKeyY: _teePubKeyY, x25519PubKey: _x25519PubKey});
+    return TeeRegistrationLib.registerTee(
+      _attestationTbs, _signature, $approvedTeePcr0, $teeBindings, _portalContext(), _tee, keys
     );
+  }
 
-    (key, index) = INBOX.sendL2Message(
-      DataStructures.L2Actor({actor: $l2Bridge, version: ROLLUP_VERSION}), contentHash, CONSTANT_SECRET_HASH
-    );
-
-    emit TeeAdded(_tee, _grumpkinX, _grumpkinY, key, index);
+  /// @dev Builds the per-call `PortalContext` from the portal's storage + immutables. Split out
+  ///      so `registerTee`'s stack frame stays slim enough for solc.
+  function _portalContext() internal view returns (TeeRegistrationLib.PortalContext memory) {
+    return TeeRegistrationLib.PortalContext({
+      validator: TEE_NITRO_VALIDATOR,
+      inbox: INBOX,
+      l2Bridge: $l2Bridge,
+      rollupVersion: ROLLUP_VERSION,
+      constantSecretHash: CONSTANT_SECRET_HASH,
+      maxAttestationAge: TEE_ATTESTATION_MAX_AGE
+    });
   }
 
   /**
@@ -364,7 +413,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
     bytes32 finalDigest = sha256(abi.encodePacked(TEE_SIG_DOMAIN_FORCED_EXIT, publicInputs));
     address signer = ECDSA.recover(finalDigest, _teeSignature);
-    require($teeBindings[signer].registered, UnregisteredTee());
+    _assertTeeActive(signer);
 
     require(FORCED_EXIT_VERIFIER.verify(_proof, publicInputs), InvalidForcedExitProof());
 
@@ -412,9 +461,22 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     emit WithdrawFromAztec(_recipient, _amount);
   }
 
-  /// @notice Convenience view mirroring the pre-binding `isRegisteredTee` shape.
-  function isRegisteredTee(address _tee) external view override(ITEEPortal) returns (bool) {
-    return $teeBindings[_tee].registered;
+  /// @dev A TEE counts as active iff it has been registered (`pcr0Hash != 0`) AND that PCR0 is
+  ///      still in the approved set. Removing the PCR0 from `$approvedTeePcr0` instantly disables
+  ///      every binding minted under it.
+  function isTeeActive(address _tee) external view override(ITEEPortal) returns (bool) {
+    bytes32 pcr0Hash = $teeBindings[_tee].pcr0Hash;
+    return pcr0Hash != bytes32(0) && $approvedTeePcr0[pcr0Hash];
+  }
+
+  /// @dev Like `isTeeActive`, but reverts with the precise reason — `UnregisteredTee` for an
+  ///      unknown signer, `DisabledTee` for a known signer whose PCR0 has been revoked. Use at
+  ///      TEE-signature gates so callers can distinguish "you signed with the wrong key" from
+  ///      "we revoked this enclave image."
+  function _assertTeeActive(address _tee) internal view {
+    bytes32 pcr0Hash = $teeBindings[_tee].pcr0Hash;
+    require(pcr0Hash != bytes32(0), UnregisteredTee());
+    require($approvedTeePcr0[pcr0Hash], DisabledTee());
   }
 
   function _buildWithdrawalMessage(address _recipient, uint256 _amount)
@@ -439,6 +501,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
       abi.encodePacked(TEE_SIG_DOMAIN_EXIT_FINALIZED, _archiveRoot, _withdrawalDigest, _messageHash)
     );
     address signer = ECDSA.recover(finalDigest, _teeSignature);
-    require($teeBindings[signer].registered, UnregisteredTee());
+    _assertTeeActive(signer);
   }
 }

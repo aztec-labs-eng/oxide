@@ -7,6 +7,8 @@ import { MockVerifierAbi, MockVerifierBytecode, TestERC20Abi, TestERC20Bytecode 
 import 'dotenv/config';
 import { type Hex } from 'viem';
 
+import MockCertManagerArtifact from '../../../../l1-contracts/out/MockCertManager.sol/MockCertManager.json' with { type: 'json' };
+import MockNitroValidatorArtifact from '../../../../l1-contracts/out/MockNitroValidator.sol/MockNitroValidator.json' with { type: 'json' };
 import MockPredicateArtifact from '../../../../l1-contracts/out/MockPredicate.sol/MockPredicate.json' with { type: 'json' };
 import TEEPortalArtifact from '../../../../l1-contracts/out/TEEPortal.sol/TEEPortal.json' with { type: 'json' };
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
@@ -41,6 +43,22 @@ async function main() {
   ]);
   console.log(`  TestERC20: ${tokenAddress}`);
 
+  console.log('Deploying MockCertManager...');
+  const { address: certManagerAddress } = await deployL1Contract(
+    l1Client,
+    MockCertManagerArtifact.abi,
+    MockCertManagerArtifact.bytecode.object as Hex,
+  );
+  console.log(`  MockCertManager: ${certManagerAddress}`);
+
+  console.log('Deploying MockNitroValidator...');
+  const { address: nitroValidatorAddress } = await deployL1Contract(
+    l1Client,
+    MockNitroValidatorArtifact.abi,
+    MockNitroValidatorArtifact.bytecode.object as Hex,
+  );
+  console.log(`  MockNitroValidator: ${nitroValidatorAddress}`);
+
   console.log('Deploying MockPredicate...');
   const { address: predicateAddress } = await deployL1Contract(
     l1Client,
@@ -65,6 +83,8 @@ async function main() {
     TEEPortalArtifact.bytecode.object as Hex,
     [
       l1Client.account.address,
+      certManagerAddress.toString(),
+      nitroValidatorAddress.toString(),
       predicateAddress.toString(),
       tokenAddress.toString(),
       inboxAddress.toString(),
@@ -117,6 +137,8 @@ async function main() {
   console.log('Done. Add the following to scripts/.env:');
   console.log('');
   console.log(`TOKEN_ADDRESS=${tokenAddress}`);
+  console.log(`CERT_MANAGER_ADDRESS=${certManagerAddress}`);
+  console.log(`NITRO_VALIDATOR_ADDRESS=${nitroValidatorAddress}`);
   console.log(`PREDICATE_ADDRESS=${predicateAddress}`);
   console.log(`FORCED_EXIT_VERIFIER_ADDRESS=${forcedExitVerifierAddress}`);
   console.log(`PORTAL_ADDRESS=${portalAddress}`);

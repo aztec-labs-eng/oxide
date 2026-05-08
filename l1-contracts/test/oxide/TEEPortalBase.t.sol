@@ -14,8 +14,10 @@ import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {MockCertManager} from "@test/oxide/fixtures/MockCertManager.sol";
 import {MockForcedExitVerifier} from "@test/oxide/fixtures/MockForcedExitVerifier.sol";
 import {MockInbox} from "@test/oxide/fixtures/MockInbox.sol";
+import {MockNitroValidator} from "@test/oxide/fixtures/MockNitroValidator.sol";
 import {MockOutbox} from "@test/oxide/fixtures/MockOutbox.sol";
 import {MockRegistry} from "@test/oxide/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/oxide/fixtures/MockRollup.sol";
@@ -29,6 +31,8 @@ abstract contract TEEPortalBase is Test {
   MockRegistry internal registry;
   MockForcedExitVerifier internal forcedExitVerifier;
   MockPredicate internal predicate;
+  MockCertManager internal certManager;
+  MockNitroValidator internal nitroValidator;
 
   bytes32 internal constant L2_BRIDGE = bytes32(uint256(0xB12D6E));
   uint256 internal constant ROLLUP_VERSION = 7;
@@ -43,15 +47,31 @@ abstract contract TEEPortalBase is Test {
 
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
+  uint256 internal constant TEST_TEE_PK = 0xA11;
+  address internal constant TEST_TEE_SIGNER = 0x563Bd9e11d18b6eA60c2f159F8D3062d30E8039e;
 
-  bytes32 internal constant DUMMY_GRUMPKIN_X = bytes32(uint256(0xA1));
-  bytes32 internal constant DUMMY_GRUMPKIN_Y = bytes32(uint256(0xA2));
+  // Halves of TEST_TEE_PUBLIC_KEY exposed as bytes32 since the new `registerTee` takes the
+  // signing pubkey as separate X/Y inputs and derives the eth address from them.
+  bytes32 internal constant TEST_TEE_PUBLIC_KEY_X =
+    bytes32(0xf079ac6591f2736317e9e0ab6a723e25e29950c7a02a66bc96c4ae68044f42f5);
+  bytes32 internal constant TEST_TEE_PUBLIC_KEY_Y =
+    bytes32(0xea87d1bfc99f43744acc3ca0214a1ef7490186d03d92456224981469c432dfc5);
+  bytes internal constant TEST_TEE_PUBLIC_KEY =
+    hex"f079ac6591f2736317e9e0ab6a723e25e29950c7a02a66bc96c4ae68044f42f5ea87d1bfc99f43744acc3ca0214a1ef7490186d03d92456224981469c432dfc5";
+  bytes32 internal constant TEST_X25519_PUBLIC_KEY =
+    bytes32(0xee9569836aa098c9a8cd87b6f27437ab7736022da38902400371a286f0a667f5);
+  bytes internal constant TEST_TEE_PCR0 =
+    hex"0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30";
 
   event Initialized(bytes32 l2Bridge);
   event Frozen(uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, bytes32 epochOutHash);
   event Deposit(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
-  event TeeAdded(address indexed tee, bytes32 grumpkinX, bytes32 grumpkinY, bytes32 key, uint256 index);
+  event TeeAdded(
+    address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 x25519PubKey, bytes32 messageKey, uint256 index
+  );
+  event TeePcr0ApprovalUpdated(bytes32 indexed pcr0Hash, bool approved);
+  event TeeCACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
 
   address internal teeSigner;
   uint256 internal teePk;
@@ -74,6 +94,8 @@ abstract contract TEEPortalBase is Test {
     registry = new MockRegistry();
     forcedExitVerifier = new MockForcedExitVerifier();
     predicate = new MockPredicate(true);
+    certManager = new MockCertManager();
+    nitroValidator = new MockNitroValidator();
 
     _setCheckpoint(2, bytes32(uint256(0xF3EE5E)));
     rollup.setProvenCheckpointNumber(DEFAULT_CHECKPOINT_NUMBER);
@@ -81,14 +103,18 @@ abstract contract TEEPortalBase is Test {
 
     portal = new TEEPortal(
       OWNER,
+      certManager,
+      nitroValidator,
       IPredicate(address(predicate)),
       IERC20(address(underlying)),
-      IInbox(address(inbox)),
-      IOutbox(address(outbox)),
-      IRollup(address(rollup)),
-      IRegistry(address(registry)),
-      IVerifier(address(forcedExitVerifier)),
-      ROLLUP_VERSION,
+      TEEPortal.AztecWiring({
+        inbox: IInbox(address(inbox)),
+        outbox: IOutbox(address(outbox)),
+        rollup: IRollup(address(rollup)),
+        registry: IRegistry(address(registry)),
+        forcedExitVerifier: IVerifier(address(forcedExitVerifier)),
+        rollupVersion: ROLLUP_VERSION
+      }),
       RATE,
       GLOBAL_LIMIT,
       TX_LIMIT
@@ -114,9 +140,10 @@ abstract contract TEEPortalBase is Test {
     _;
   }
 
-  modifier givenTeeIsRegistered(string memory _label) {
-    (teeSigner, teePk) = makeAddrAndKey(_label);
-    _registerSigner(teeSigner);
+  modifier givenTeeIsRegistered(string memory) {
+    teeSigner = TEST_TEE_SIGNER;
+    teePk = TEST_TEE_PK;
+    _registerSigner();
     _;
   }
 
@@ -130,9 +157,30 @@ abstract contract TEEPortalBase is Test {
     portal.freeze();
   }
 
-  function _registerSigner(address _signer) internal {
+  function _registerSigner() internal {
+    bytes32 userData =
+      _registrationUserData(TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_TEE_SIGNER, TEST_X25519_PUBLIC_KEY);
+    // Mock attestation layout: PCR0 (48 bytes) || user_data (32 bytes). The signing pubkey and
+    // X25519 key live in `user_data` now and are passed to `registerTee` directly, not embedded.
+    bytes memory attestationTbs = bytes.concat(TEST_TEE_PCR0, abi.encodePacked(userData));
+
     vm.prank(OWNER);
-    portal.addTee(_signer, DUMMY_GRUMPKIN_X, DUMMY_GRUMPKIN_Y);
+    portal.setApprovedTeePcr0(keccak256(TEST_TEE_PCR0), true);
+    nitroValidator.setRegistrationPtrs(uint64(block.timestamp * 1000), 0, 48);
+    portal.registerTee(
+      attestationTbs, hex"1234", TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_TEE_SIGNER, TEST_X25519_PUBLIC_KEY
+    );
+  }
+
+  /// @dev Mirrors `TeeRegistrationLib.validateUserData` so tests can compute the expected
+  ///      `user_data` for a given signing pubkey + eth address + X25519 key. Bridge-context
+  ///      fields are NOT part of the preimage — see `TeeRegistrationLib.UserDataBinding`.
+  function _registrationUserData(bytes32 _pubKeyX, bytes32 _pubKeyY, address _tee, bytes32 _x25519PubKey)
+    internal
+    pure
+    returns (bytes32)
+  {
+    return sha256(abi.encodePacked(bytes12("oxide-tee/v1"), _pubKeyX, _pubKeyY, _tee, _x25519PubKey));
   }
 
   function _setCheckpoint(uint256 _epochNumber, bytes32 _outHash) internal {

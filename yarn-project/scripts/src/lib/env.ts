@@ -34,6 +34,10 @@ export function portalAddress(): Hex {
   return requireEnv('PORTAL_ADDRESS') as Hex;
 }
 
+export function nitroValidatorAddress(): Hex {
+  return requireEnv('NITRO_VALIDATOR_ADDRESS') as Hex;
+}
+
 export function tokenAddress(): Hex {
   return requireEnv('TOKEN_ADDRESS') as Hex;
 }

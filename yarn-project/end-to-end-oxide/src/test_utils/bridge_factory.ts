@@ -1,18 +1,24 @@
 import { Fr } from '@aztec/aztec.js/fields';
 import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
+import { Buffer32 } from '@aztec/foundation/buffer';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 
+import { type UserData, computeAttestationUserData } from '@oxide/tee-registration/user_data.js';
 import { LocalTeeSigner } from '@oxide/tee/signer.js';
 import { type BridgeContext, type TeeSigner } from '@oxide/tee/types.js';
 
-import { type GetContractReturnType, type Hex, getContract, parseEventLogs } from 'viem';
+import { type GetContractReturnType, type Hex, getContract, keccak256, parseEventLogs } from 'viem';
 
 import { AssertedTokenContractContract } from '../../artifacts/AssertedTokenContract.js';
 import {
   EscapeDoorVerifierAbi,
   EscapeDoorVerifierBytecode,
+  MockCertManagerAbi,
+  MockCertManagerBytecode,
+  MockNitroValidatorAbi,
+  MockNitroValidatorBytecode,
   MockPredicateAbi,
   MockPredicateBytecode,
   TEEPortalAbi,
@@ -71,9 +77,12 @@ async function deployTestToken(
 
 export interface DeployedBridgeL1Contracts {
   predicateAddress: EthAddress;
+  certManagerAddress: EthAddress;
+  nitroValidatorAddress: EthAddress;
   escapeDoorVerifierAddress: EthAddress;
   /** Pre-built viem handles so callers don't have to wire `getContract` themselves. */
   portal: GetContractReturnType<typeof TEEPortalAbi, ExtendedViemWalletClient>;
+  nitroValidator: GetContractReturnType<typeof MockNitroValidatorAbi, ExtendedViemWalletClient>;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
 }
 
@@ -104,6 +113,12 @@ async function deployBridgeL1Contracts(
   logger?: Logger,
 ): Promise<DeployedBridgeL1Contracts> {
   logger?.info('Deploying L1 contracts (MockPredicate, real EscapeDoor HonkVerifier, TEEPortal)');
+  const { address: certManagerAddress } = await deployL1Contract(l1Client, MockCertManagerAbi, MockCertManagerBytecode);
+  const { address: nitroValidatorAddress } = await deployL1Contract(
+    l1Client,
+    MockNitroValidatorAbi,
+    MockNitroValidatorBytecode,
+  );
   const { address: predicateAddress } = await deployL1Contract(l1Client, MockPredicateAbi, MockPredicateBytecode, [
     true,
   ]);
@@ -117,6 +132,8 @@ async function deployBridgeL1Contracts(
   );
   const { address: portalAddress } = await deployL1Contract(l1Client, TEEPortalAbi, TEEPortalBytecode, [
     l1Client.account.address,
+    certManagerAddress.toString(),
+    nitroValidatorAddress.toString(),
     predicateAddress.toString(),
     token.address.toString(),
     rollupAddresses.inboxAddress.toString(),
@@ -139,11 +156,19 @@ async function deployBridgeL1Contracts(
     abi: TEEPortalAbi,
     client: l1Client,
   });
+  const nitroValidator = getContract({
+    address: nitroValidatorAddress.toString() as Hex,
+    abi: MockNitroValidatorAbi,
+    client: l1Client,
+  });
 
   return {
     predicateAddress,
+    certManagerAddress,
+    nitroValidatorAddress,
     escapeDoorVerifierAddress,
     portal,
+    nitroValidator,
     token,
   };
 }
@@ -183,7 +208,7 @@ export class BridgeFactory {
    *   1. Deploys L1 bridge contracts (TestERC20, MockPredicate, real EscapeDoor HonkVerifier, TEEPortal).
    *   2. Deploys the L2 `AssertedTokenContract` bound to the freshly-deployed portal.
    *   3. Calls `portal.initialize` with the L2 bridge address.
-   *   4. Constructs a fresh TEE signer, registers it on L1 (`portal.addTee`), waits for the L1 -> L2
+   *   4. Constructs a fresh TEE signer, registers it on L1 (`portal.registerTee`), waits for the L1 -> L2
    *      message to be indexed, and consumes it on L2 (`consume_signer_registration`).
    *   5. Mints `mintAmount` underlying ERC20 to the L1 deployer and approves the portal.
    *
@@ -277,19 +302,42 @@ export class BridgeFactory {
       ? existingSigner.withBridgeContext(bridgeContext)
       : await LocalTeeSigner.random(bridgeContext);
 
-    logger.info('Registering TEE on L1 portal');
-    const addTeeReceipt = await l1Client.waitForTransactionReceipt({
-      hash: await portal.write.addTee([
-        signer.ethAddress.toString() as Hex,
-        `0x${signer.publicKey.x.toBuffer().toString('hex')}` as Hex,
-        `0x${signer.publicKey.y.toBuffer().toString('hex')}` as Hex,
+    logger.info('Registering TEE on L1 portal via mocked Nitro attestation');
+    const pcr0 =
+      '0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30' as Hex;
+    const userData: UserData = {
+      publicKeyX: signer.publicKey.x,
+      publicKeyY: signer.publicKey.y,
+      ethAddress: signer.ethAddress,
+      encryptionPublicKey: Buffer32.ZERO,
+    };
+    const userDataHash = computeAttestationUserData(userData);
+
+    // Mock attestation layout: 48-byte PCR0 || 32-byte SHA-256 user_data digest.
+    const attestationTbs = `${pcr0}${userDataHash.toString('hex')}` as Hex;
+
+    await l1Client.waitForTransactionReceipt({
+      hash: await portal.write.setApprovedTeePcr0([keccak256(pcr0), true]),
+    });
+    const latestL1Block = await l1Client.getBlock();
+    await l1Client.waitForTransactionReceipt({
+      hash: await l1Contracts.nitroValidator.write.setRegistrationPtrs([latestL1Block.timestamp * 1000n, 0n, 48n]),
+    });
+    const registerTeeReceipt = await l1Client.waitForTransactionReceipt({
+      hash: await portal.write.registerTee([
+        attestationTbs,
+        '0x',
+        userData.publicKeyX.toString(),
+        userData.publicKeyY.toString(),
+        userData.ethAddress.toString(),
+        userData.encryptionPublicKey.toString(),
       ]),
     });
 
     const teeAddedEvent = parseEventLogs({
       abi: TEEPortalEventsAbi,
       eventName: 'TeeAdded',
-      logs: addTeeReceipt.logs,
+      logs: registerTeeReceipt.logs,
     }).find(e => e.address.toLowerCase() === portalAddress.toString().toLowerCase());
     if (!teeAddedEvent) {
       throw new Error('Could not locate TeeAdded event in L1 receipt');

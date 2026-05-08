@@ -28,7 +28,8 @@
     "@aztec/wallets": "link:../../aztec_packages/yarn-project/wallets",
     "@oxide/escape-door-proof": "workspace:^",
     "@oxide/oxide-client": "workspace:^",
-    "@oxide/tee": "workspace:^"
+    "@oxide/tee": "workspace:^",
+    "@oxide/tee-registration": "workspace:^"
   },
   "devDependencies": {
     "@jest/globals": "^30.0.0",

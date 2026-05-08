@@ -3,20 +3,30 @@
 pragma solidity >=0.8.27;
 
 interface ITEEPortal {
-  /**
-   * @notice Binding between a TEE's L1 Secp256k1 identity (`address tee`) and its
-   *         L2 Grumpkin identity (`grumpkinX`, `grumpkinY`). The Grumpkin key is
-   *         propagated to L2 via an L1 -> L2 message emitted from `addTee` so the
-   *         L2 bridge populates its own `approved_signers` map from L1 registry
-   *         state instead of trusting arbitrary public writes.
-   */
-  struct TeeBinding {
-    bool registered;
-    bytes32 grumpkinX;
-    bytes32 grumpkinY;
-  }
+  function setApprovedTeePcr0(bytes32 _pcr0Hash, bool _approved) external;
 
-  function addTee(address _tee, bytes32 _grumpkinX, bytes32 _grumpkinY) external returns (bytes32 key, uint256 index);
+  function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash) external returns (bytes32 certHash);
+
+  /**
+   * @notice Permissionlessly register a TEE by submitting its Nitro attestation.
+   * @dev The attestation's `user_data` is a SHA-256 commitment to:
+   *        domain || teePubKeyX || teePubKeyY || teeEthAddress || x25519PubKey ||
+   *        portal || chainId || l2Bridge || rollupVersion
+   *      All of those are bound at attestation time, so an enclave deployed for one bridge
+   *      cannot be replayed against another. `_teePubKeyX/Y` is the enclave's Grumpkin public
+   *      key — bound in user_data and forwarded unchanged to L2 in the registration mirror
+   *      message — and `_tee` is the secp256k1-derived L1 eth address used for ECDSA recovery
+   *      of TEE-attested withdraw signatures. Both are caller-supplied and must match what the
+   *      enclave committed to in user_data, otherwise the SHA-256 recomputation rejects.
+   */
+  function registerTee(
+    bytes calldata _attestationTbs,
+    bytes calldata _signature,
+    bytes32 _teePubKeyX,
+    bytes32 _teePubKeyY,
+    address _tee,
+    bytes32 _x25519PubKey
+  ) external returns (bytes32 key, uint256 index);
 
   function initialize(bytes32 _l2Bridge) external;
 
@@ -61,5 +71,5 @@ interface ITEEPortal {
     bytes calldata _teeSignature
   ) external;
 
-  function isRegisteredTee(address _tee) external view returns (bool);
+  function isTeeActive(address _tee) external view returns (bool);
 }

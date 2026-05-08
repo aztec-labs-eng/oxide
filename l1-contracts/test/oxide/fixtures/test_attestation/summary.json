@@ -1,0 +1,13 @@
+{
+  "timestampMillis": "1778156777663",
+  "moduleId": "see attestation.cose",
+  "pcr0": "0xc4362dab070414db4daad01c6c7db8e0e11f4fee1993b28b6071175eed07ae7feb3d5b5e952693337c26ef2424a61925",
+  "teePubKeyX": "0x682472adc9f9fe09e53a0a827d37ff09b23b756b6c3c3fdf49231cfcbffccf19",
+  "teePubKeyY": "0xcf6d66be9f0064d704f594ece6ed7f5e36afbf76faa746f4df1f93f98b3329f6",
+  "teeEthAddress": "0xaf98dc43bc120a26cba806ff69f3f857c9c4f9d4",
+  "x25519PubKey": "0x4fa24b1de0172bf4eea0a7ac450d25fd853c8a244c1f2d626a9f663d1115c39c",
+  "userData": "0x99eedb5977852215cc6c3242aea4ea9ce2053ec469b4d5ca4297794d8c3f6b72",
+  "rootCertNotAfter": 2093516777,
+  "rootCertHash": "0x57734ac429a275223247a7b82c105e5f1043986d7e24b1d831a889b3b413b471",
+  "cabundleCount": 2
+}
