@@ -17,6 +17,7 @@
     "@aztec/ethereum": "link:../../aztec_packages/yarn-project/ethereum",
     "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation",
     "@aztec/l1-artifacts": "link:../../aztec_packages/yarn-project/l1-artifacts",
+    "@oxide/tee-attestation": "workspace:^",
     "viem": "link:../../aztec_packages/yarn-project/node_modules/viem"
   },
   "devDependencies": {

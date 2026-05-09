@@ -6,7 +6,7 @@
 export const TEEPortalEventsAbi = [
   {
     type: 'event',
-    name: 'TeeAdded',
+    name: 'TEEAdded',
     inputs: [
       { name: 'tee', type: 'address', indexed: true },
       { name: 'pubKeyX', type: 'bytes32', indexed: false },
@@ -18,7 +18,7 @@ export const TEEPortalEventsAbi = [
   },
   {
     type: 'event',
-    name: 'TeePcr0ApprovalUpdated',
+    name: 'TEEPcr0ApprovalUpdated',
     inputs: [
       { name: 'pcr0Hash', type: 'bytes32', indexed: true },
       { name: 'approved', type: 'bool', indexed: false },

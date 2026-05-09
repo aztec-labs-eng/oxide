@@ -84,7 +84,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(unregisteredPk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.UnregisteredTee.selector);
+    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     _withdraw(p, path, sig);
   }
 
@@ -99,7 +99,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.UnregisteredTee.selector);
+    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     portal.withdraw(
       address(0xBEEF), p.amount, p.epochNumber, p.leafIndex, path, p.checkpointNumber, p.withdrawalDigest, sig
     );
@@ -116,7 +116,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.UnregisteredTee.selector);
+    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     portal.withdraw(
       p.recipient, p.amount + 1, p.epochNumber, p.leafIndex, path, p.checkpointNumber, p.withdrawalDigest, sig
     );
@@ -133,7 +133,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.UnregisteredTee.selector);
+    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     portal.withdraw(
       p.recipient, p.amount, p.epochNumber, p.leafIndex, path, p.checkpointNumber, bytes32(uint256(0xFEEDFACE)), sig
     );
@@ -154,7 +154,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.UnregisteredTee.selector);
+    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     _withdrawWithCheckpoint(p, path, tamperedCheckpointNumber, sig);
   }
 

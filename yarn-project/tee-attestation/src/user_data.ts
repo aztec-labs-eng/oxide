@@ -1,5 +1,5 @@
-// TS mirror of `TeeRegistrationLib._userDataDigest` in
-// `l1-contracts/src/oxide/lib/TeeRegistrationLib.sol`. Both sides hash the same 128-byte
+// TS mirror of `TEERegistrationLib._userDataDigest` in
+// `l1-contracts/src/oxide/lib/TEERegistrationLib.sol`. Both sides hash the same 128-byte
 // preimage so an enclave's COSE `user_data` field commits to the exact `(signing key, eth
 // address, encryption key)` tuple the L1 contract recomputes when validating a `registerTee`
 // call.
@@ -15,7 +15,7 @@ import { sha256 } from '@aztec/foundation/crypto/sha256';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-/// 12 bytes ASCII. Must match `TeeRegistrationLib.USER_DATA_DOMAIN_PREFIX`.
+/// 12 bytes ASCII. Must match `TEERegistrationLib.ATTESTATION_USER_DATA_DOMAIN`.
 export const ATTESTATION_USER_DATA_DOMAIN = Buffer.from('oxide-tee/v1', 'ascii');
 
 export interface UserData {

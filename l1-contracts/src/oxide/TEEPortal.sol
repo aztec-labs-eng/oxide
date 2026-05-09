@@ -17,7 +17,8 @@ import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {Caps} from "./Caps.sol";
 import {ITEEPortal} from "./interfaces/ITEEPortal.sol";
 import {IPredicate} from "./IPredicate.sol";
-import {ICertManager, INitroValidator, TeeRegistrationLib} from "./lib/TeeRegistrationLib.sol";
+import {ICertManager} from "@nitro-validator/ICertManager.sol";
+import {INitroValidator, TEERegistrationLib} from "./lib/TEERegistrationLib.sol";
 
 /**
  * @title TEEPortal
@@ -92,7 +93,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   uint256 public immutable ROLLUP_VERSION;
 
   /// @notice Registry of trusted TEE signers, keyed by their L1 Secp256k1 address.
-  mapping(address tee => TeeRegistrationLib.TeeBinding binding) public $teeBindings;
+  mapping(address tee => TEERegistrationLib.TEEBinding binding) public $teeBindings;
 
   /// @notice Approved Nitro PCR0 hashes. Values are `keccak256(PCR0 bytes)` as exposed by NitroValidator.
   mapping(bytes32 pcr0Hash => bool approved) public $approvedTeePcr0;
@@ -149,11 +150,11 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   error WithdrawalAlreadyClaimed();
   /// @notice Raised when the TEE signature recovers a signer that was never registered via
   ///         `registerTee` (no binding exists for the recovered address).
-  error UnregisteredTee();
+  error UnregisteredTEE();
   /// @notice Raised when the recovered signer *was* registered, but its PCR0 has since been
   ///         removed from `$approvedTeePcr0`. Revoking a PCR0 disables every binding minted under
   ///         it instantly, without having to walk the bindings map.
-  error DisabledTee();
+  error DisabledTEE();
   /// @notice Raised when a deposit amount exceeds `type(uint128).max`, which is the
   /// largest value the L2 `claim` path (taking `u128`) can accept.
   error AmountTooLarge();
@@ -220,7 +221,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
   /// @notice Add or remove a Nitro PCR0 measurement that may register TEEs permissionlessly.
   function setApprovedTeePcr0(bytes32 _pcr0Hash, bool _approved) external override(ITEEPortal) onlyOwner {
-    TeeRegistrationLib.setApprovedPcr0($approvedTeePcr0, _pcr0Hash, _approved);
+    TEERegistrationLib.setApprovedPcr0($approvedTeePcr0, _pcr0Hash, _approved);
   }
 
   /**
@@ -234,12 +235,12 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     override(ITEEPortal)
     returns (bytes32 certHash)
   {
-    return TeeRegistrationLib.verifyCACert(TEE_CERT_MANAGER, _cert, _parentCertHash);
+    return TEERegistrationLib.verifyCACert(TEE_CERT_MANAGER, _cert, _parentCertHash);
   }
 
   /**
    * @notice Permissionlessly register a TEE whose Nitro attestation proves an approved PCR0.
-   * @dev See `TeeRegistrationLib.registerTee` for the full pipeline (PCR0 / user_data binding /
+   * @dev See `TEERegistrationLib.registerTee` for the full pipeline (PCR0 / user_data binding /
    *      L2 mirror message). The portal owns the storage + immutables and delegates everything
    *      else to the lib.
    */
@@ -252,17 +253,17 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     bytes32 _x25519PubKey
   ) external override(ITEEPortal) returns (bytes32 key, uint256 index) {
     require($initialized, Uninitialized());
-    TeeRegistrationLib.TeeKeys memory keys =
-      TeeRegistrationLib.TeeKeys({pubKeyX: _teePubKeyX, pubKeyY: _teePubKeyY, x25519PubKey: _x25519PubKey});
-    return TeeRegistrationLib.registerTee(
+    TEERegistrationLib.TEEKeys memory keys =
+      TEERegistrationLib.TEEKeys({pubKeyX: _teePubKeyX, pubKeyY: _teePubKeyY, x25519PubKey: _x25519PubKey});
+    return TEERegistrationLib.registerTee(
       _attestationTbs, _signature, $approvedTeePcr0, $teeBindings, _portalContext(), _tee, keys
     );
   }
 
   /// @dev Builds the per-call `PortalContext` from the portal's storage + immutables. Split out
   ///      so `registerTee`'s stack frame stays slim enough for solc.
-  function _portalContext() internal view returns (TeeRegistrationLib.PortalContext memory) {
-    return TeeRegistrationLib.PortalContext({
+  function _portalContext() internal view returns (TEERegistrationLib.PortalContext memory) {
+    return TEERegistrationLib.PortalContext({
       validator: TEE_NITRO_VALIDATOR,
       inbox: INBOX,
       l2Bridge: $l2Bridge,
@@ -469,14 +470,14 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     return pcr0Hash != bytes32(0) && $approvedTeePcr0[pcr0Hash];
   }
 
-  /// @dev Like `isTeeActive`, but reverts with the precise reason — `UnregisteredTee` for an
-  ///      unknown signer, `DisabledTee` for a known signer whose PCR0 has been revoked. Use at
+  /// @dev Like `isTeeActive`, but reverts with the precise reason — `UnregisteredTEE` for an
+  ///      unknown signer, `DisabledTEE` for a known signer whose PCR0 has been revoked. Use at
   ///      TEE-signature gates so callers can distinguish "you signed with the wrong key" from
   ///      "we revoked this enclave image."
   function _assertTeeActive(address _tee) internal view {
     bytes32 pcr0Hash = $teeBindings[_tee].pcr0Hash;
-    require(pcr0Hash != bytes32(0), UnregisteredTee());
-    require($approvedTeePcr0[pcr0Hash], DisabledTee());
+    require(pcr0Hash != bytes32(0), UnregisteredTEE());
+    require($approvedTeePcr0[pcr0Hash], DisabledTEE());
   }
 
   function _buildWithdrawalMessage(address _recipient, uint256 _amount)

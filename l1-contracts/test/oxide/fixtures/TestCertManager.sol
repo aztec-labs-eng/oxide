@@ -2,7 +2,7 @@
 pragma solidity ^0.8.15;
 
 // Test-only fork of `lib/nitro-validator/src/CertManager.sol` that swaps the hardcoded AWS Nitro
-// root constants for constructor-set state. Use it together with `gen_test_attestation.mjs` to
+// root constants for constructor-set state. Use it together with `gen_test_attestation.ts` to
 // drive the *real* `NitroValidator` against a self-issued cert chain — letting us exercise the
 // full ASN.1 + cert-chain + ES384 + CBOR pipeline with bridge context we control.
 //
@@ -25,7 +25,7 @@ contract TestCertManager is ICertManager {
   event CertVerified(bytes32 indexed certHash);
 
   /// @notice Test root CA constants — populated by the constructor from
-  ///         `gen_test_attestation.mjs` output rather than baked at compile time.
+  ///         `gen_test_attestation.ts` output rather than baked at compile time.
   bytes32 public immutable ROOT_CA_CERT_HASH;
   uint64 public immutable ROOT_CA_CERT_NOT_AFTER;
   int64 public immutable ROOT_CA_CERT_MAX_PATH_LEN;

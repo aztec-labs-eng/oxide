@@ -18,7 +18,7 @@ import { TEEPortalAbi } from './artifacts.js';
 import { TEEPortalEventsAbi } from './events.js';
 
 /** Caller-supplied keys committed inside the Nitro `user_data`. */
-export interface TeeKeys {
+export interface TEEKeys {
   /** Grumpkin pubkey X coordinate. */
   pubKeyX: Fr;
   /** Grumpkin pubkey Y coordinate. */
@@ -28,16 +28,16 @@ export interface TeeKeys {
 }
 
 /**
- * Binding stored under `mapping(address tee => TeeBinding) $teeBindings`. `pcr0Hash == 0` means
+ * Binding stored under `mapping(address tee => TEEBinding) $teeBindings`. `pcr0Hash == 0` means
  * no binding has ever been written; a non-zero `pcr0Hash` whose corresponding entry has been
  * cleared from `$approvedTeePcr0` means the TEE is registered-but-disabled.
  */
-export interface TeeBinding {
+export interface TEEBinding {
   pcr0Hash: Buffer32;
-  keys: TeeKeys;
+  keys: TEEKeys;
 }
 
-export interface TeeAddedEvent {
+export interface TEEAddedEvent {
   tee: EthAddress;
   pubKeyX: Fr;
   pubKeyY: Fr;
@@ -204,7 +204,7 @@ export class TEEPortalContract {
   // ─── TEE bindings ──────────────────────────────────────────────────────────────────────────
 
   /** Returns the binding for `tee`. `pcr0Hash == Buffer32.ZERO` means no binding exists. */
-  async getTeeBinding(tee: EthAddress): Promise<TeeBinding> {
+  async getTeeBinding(tee: EthAddress): Promise<TEEBinding> {
     const [pcr0Hash, keys] = await this.portal.read.$teeBindings([tee.toString()]);
     return {
       pcr0Hash: Buffer32.fromString(pcr0Hash),
@@ -260,7 +260,7 @@ export class TEEPortalContract {
 
   /**
    * Permissionlessly register a TEE whose Nitro attestation proves an approved PCR0. The decoded
-   * `TeeAdded` event is only returned when `waitForReceipt: true` — otherwise we don't have a
+   * `TEEAdded` event is only returned when `waitForReceipt: true` — otherwise we don't have a
    * receipt to extract logs from. Use the raw `getWriteContract().write.registerTee(...)` if you
    * need finer-grained control over the send.
    */
@@ -281,8 +281,8 @@ export class TEEPortalContract {
     options: WriteOptions = {},
   ): Promise<
     {
-      /** Decoded `TeeAdded` event. `undefined` whenever `receipt` is `undefined`. */
-      event: TeeAddedEvent | undefined;
+      /** Decoded `TEEAdded` event. `undefined` whenever `receipt` is `undefined`. */
+      event: TEEAddedEvent | undefined;
     } & ContractWriteResult
   > {
     const base = await this.writeToPortal(
@@ -304,13 +304,13 @@ export class TEEPortalContract {
   /**
    * Lock `amount` of underlying ERC20 in the portal under stealth recipient `recipientHash` and
    * enqueue an L1 -> L2 claim message. The decoded `Deposit` event is returned only when
-   * `waitForReceipt: true`. `predicateAuth` defaults to empty bytes — tests typically pass
-   * nothing; production may pass an authorisation blob the predicate consumes.
+   * `waitForReceipt: true`. `predicateAuth` could be empty bytes for tests; production may pass
+   * an authorisation blob the predicate consumes.
    */
   async deposit(
     recipientHash: Fr,
     amount: bigint,
-    predicateAuth: Buffer = Buffer.alloc(0),
+    predicateAuth: Buffer,
     options: WriteOptions = {},
   ): Promise<{ event: DepositEvent | undefined } & ContractWriteResult> {
     const base = await this.writeToPortal(
@@ -416,14 +416,14 @@ export class TEEPortalContract {
   // ─── event decoding ────────────────────────────────────────────────────────────────────────
 
   /**
-   * Walks `receipt.logs` for a `TeeAdded` emitted by `portalAddress` (defaults to *any* address)
+   * Walks `receipt.logs` for a `TEEAdded` emitted by `portalAddress` (defaults to *any* address)
    * and returns the decoded event in Aztec types. Returns `undefined` if no matching log is
    * found. Static so callers without a `TEEPortalContract` instance can still decode.
    */
   static parseTeeAddedEvent(
     receipt: Pick<TransactionReceipt, 'logs'>,
     portalAddress?: EthAddress,
-  ): TeeAddedEvent | undefined {
+  ): TEEAddedEvent | undefined {
     const wanted = portalAddress?.toString().toLowerCase();
     for (const log of receipt.logs) {
       if (wanted && log.address.toLowerCase() !== wanted) {
@@ -437,11 +437,11 @@ export class TEEPortalContract {
     return undefined;
   }
 
-  private static tryDecodeTeeAdded(log: Log): TeeAddedEvent | undefined {
+  private static tryDecodeTeeAdded(log: Log): TEEAddedEvent | undefined {
     try {
       const decoded = decodeEventLog({
         abi: TEEPortalEventsAbi,
-        eventName: 'TeeAdded',
+        eventName: 'TEEAdded',
         topics: log.topics,
         data: log.data,
       });
@@ -454,7 +454,7 @@ export class TEEPortalContract {
         leafIndex: decoded.args.index,
       };
     } catch {
-      // Topic didn't match `TeeAdded` — fall through.
+      // Topic didn't match `TEEAdded` — fall through.
       return undefined;
     }
   }

@@ -30,6 +30,9 @@ const TARGETS = {
   MockCertManager:    { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
   MockNitroValidator: { root: FOUNDRY_OUT, rel: 'MockNitroValidator.sol/MockNitroValidator.json' },
   MockPredicate:      { root: FOUNDRY_OUT, rel: 'MockPredicate.sol/MockPredicate.json' },
+  // Test-friendly CertManager that pre-saves the test root via its constructor — pair with a
+  // real `NitroValidator` to validate fixtures from `gen_test_attestation` end-to-end.
+  TestCertManager:    { root: FOUNDRY_OUT, rel: 'TestCertManager.sol/TestCertManager.json' },
   // The HonkVerifier emitted by bb is auto-generated and named `HonkVerifier` inside the file.
   EscapeDoorVerifier: { root: FOUNDRY_OUT, rel: 'EscapeDoorVerifier.sol/HonkVerifier.json' },
   // Real production cert manager + nitro validator from the nitro-validator submodule.

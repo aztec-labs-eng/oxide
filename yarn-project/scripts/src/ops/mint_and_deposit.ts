@@ -5,12 +5,10 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import { TestERC20Abi } from '@aztec/l1-artifacts';
 
+import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
 import * as ops from '@oxide/oxide-client/operations.js';
 import { computeStealthRecipientHash } from '@oxide/tee/oxide/content_hash.js';
 
-import { type Abi, type Hex, parseEventLogs } from 'viem';
-
-import TEEPortalArtifact from '../../../../l1-contracts/out/TEEPortal.sol/TEEPortal.json' with { type: 'json' };
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
 import * as env from '../lib/env.js';
 import { setupContext } from '../lib/setup.js';
@@ -28,6 +26,7 @@ async function main() {
   const teeSigner = ctx.teeSigner!;
   const l1Client = ctx.l1Client;
   const portalAddr = env.portalAddress();
+  const portal = new TEEPortalContract(l1Client, portalAddr);
   const tokenAddr = env.tokenAddress();
   const l2TokenAddress = env.l2TokenAddress();
 
@@ -70,28 +69,17 @@ async function main() {
   );
 
   console.log(`Depositing ${amount} on L1 to recipient hash ${recipientHash.toString()}`);
-  const depositTxHash = await l1Client.writeContract({
-    address: portalAddr,
-    abi: TEEPortalArtifact.abi,
-    functionName: 'deposit',
-    args: [`0x${recipientHash.toBuffer().toString('hex')}` as Hex, amount, '0x'],
-  });
-  const depositReceipt = await l1Client.waitForTransactionReceipt({ hash: depositTxHash });
-  console.log(`  deposit tx: ${depositTxHash} (block ${depositReceipt.blockNumber})`);
+  const {
+    txHash: depositTxHash,
+    receipt: depositReceipt,
+    event: depositEvent,
+  } = await portal.deposit(recipientHash, amount, Buffer.alloc(0), { waitForReceipt: true });
+  console.log(`  deposit tx: ${depositTxHash} (block ${depositReceipt!.blockNumber})`);
 
-  const depositEvent = parseEventLogs({
-    abi: TEEPortalArtifact.abi as Abi,
-    logs: depositReceipt.logs,
-    eventName: 'Deposit',
-  }).find(e => e.address.toLowerCase() === portalAddr.toLowerCase());
   if (!depositEvent) {
     throw new Error('Could not locate Deposit event in L1 receipt.');
   }
-  const { index: messageLeafIndex, key: messageKeyHex } = depositEvent.args as unknown as {
-    index: bigint;
-    key: Hex;
-  };
-  const messageKey = Fr.fromHexString(messageKeyHex);
+  const { leafIndex: messageLeafIndex, messageKey } = depositEvent;
   console.log(`  Deposit event: leafIndex=${messageLeafIndex} messageKey=${messageKey.toString()}`);
 
   // ── Stage 2: wait for L1→L2 message to be consumable on L2 ───────────

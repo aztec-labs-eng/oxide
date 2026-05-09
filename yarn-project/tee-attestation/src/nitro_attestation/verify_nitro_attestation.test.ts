@@ -33,9 +33,6 @@ describe('nitro_fixtures', () => {
     expect(parsed.caBundle.length).toBe(4);
     expect(parsed.enclavePublicKey).toBeUndefined();
     expect(parsed.nonce).toBeUndefined();
-    // The fixture predates the `oxide-tee/v1` 32-byte SHA-256 user_data format, so we only assert
-    // the field is *present* — its concrete length is meaningful only for documents the enclave
-    // generated under the new format (validated separately via computeAttestationUserData below).
     expect(parsed.userData).toBeDefined();
   });
 
@@ -90,7 +87,7 @@ describe('nitro_fixtures', () => {
 
   test('computeAttestationUserData reproduces the canonical 128-byte SHA-256 preimage', () => {
     // Sanity-check vector: deterministic inputs → known SHA-256 output. The preimage layout must
-    // match `TeeRegistrationLib._userDataDigest` byte-for-byte; if either side ever drifts, this
+    // match `TEERegistrationLib._userDataDigest` byte-for-byte; if either side ever drifts, this
     // assertion catches the divergence before an enclave deployment fails on-chain.
     const keys = {
       publicKeyX: Fr.fromBuffer(Buffer.alloc(32, 0x11)),

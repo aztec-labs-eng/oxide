@@ -2,7 +2,8 @@
 pragma solidity >=0.8.27;
 
 import {TEEPortal} from "@oxide/TEEPortal.sol";
-import {ICertManager, INitroValidator, TeeRegistrationLib} from "@oxide/lib/TeeRegistrationLib.sol";
+import {ICertManager} from "@nitro-validator/ICertManager.sol";
+import {INitroValidator, TEERegistrationLib} from "@oxide/lib/TEERegistrationLib.sol";
 import {TestCertManager} from "@test/oxide/fixtures/TestCertManager.sol";
 import {IPredicate} from "@oxide/IPredicate.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
@@ -30,19 +31,20 @@ interface ITestNitroValidator is INitroValidator {
 /**
  * @notice End-to-end coverage of `setApprovedTeePcr0`, `verifyTeeCACert`, and `registerTee` driven
  *         by the *real* `NitroValidator` + a self-issued cert chain produced by
- *         `gen_test_attestation.mjs`. Failure modes are exercised by varying the inputs the
+ *         `gen_test_attestation.ts`. Failure modes are exercised by varying the inputs the
  *         caller passes to `registerTee` (wrong pubkey, wrong eth address, stale clock, etc.) so
  *         the same fixture can stand in for every negative case — no mocking required.
  *
  * Workflow:
- *   1. `node ../yarn-project/tee-registration/scripts/gen_test_attestation.mjs \
+ *   1. `node ../yarn-project/tee-attestation/dest/fixtures/gen_test_attestation.js \
  *         --cabundleCount 2 --out test/oxide/fixtures/test_attestation`
  *      (See `test/oxide/fixtures/test_attestation/README.md` for the canonical command.)
  *   2. Tests load the committed fixture, deploy TestCertManager with the recorded root args,
- *      deploy the portal under arbitrary bridge wiring (user_data doesn't bind it), warp to
- *      within the cert validity window, and exercise the registration entry points.
+ *      deploy the portal under arbitrary bridge wiring (this test fixture's PCR0 is not
+ *      deployment-specific), warp to within the cert validity window, and exercise the
+ *      registration entry points.
  */
-contract TEEPortalRegisterTeeTest is Test {
+contract TEEPortalRegisterTEETest is Test {
   using stdJson for string;
 
   bytes32 internal constant L2_BRIDGE = bytes32(uint256(0xb12d));
@@ -54,12 +56,12 @@ contract TEEPortalRegisterTeeTest is Test {
   uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
   uint256 internal constant TX_LIMIT = 2500 ether;
 
-  // Mirror of `TeeRegistrationLib`'s events so vm.expectEmit can match by topic.
-  event TeeAdded(
+  // Mirror of `TEERegistrationLib`'s events so vm.expectEmit can match by topic.
+  event TEEAdded(
     address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 x25519PubKey, bytes32 messageKey, uint256 index
   );
-  event TeePcr0ApprovalUpdated(bytes32 indexed pcr0Hash, bool approved);
-  event TeeCACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
+  event TEEPcr0ApprovalUpdated(bytes32 indexed pcr0Hash, bool approved);
+  event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
 
   TEEPortal internal portal;
   TestERC20 internal underlying;
@@ -138,11 +140,11 @@ contract TEEPortalRegisterTeeTest is Test {
   function test_GivenCertIsSubmitted_WhenVerifyTeeCACertIsCalled() external {
     // The fixture's `cabundle/00.der` is signed by the test root. TestCertManager has the root
     // pre-saved by its constructor, so verifying the first cabundle entry against the root must
-    // succeed and emit `TeeCACertVerified`.
+    // succeed and emit `TEECACertVerified`.
     bytes memory cert = vm.readFileBinary("test/oxide/fixtures/test_attestation/cabundle/00.der");
 
     vm.expectEmit(true, true, false, false, address(portal));
-    emit TeeCACertVerified(keccak256(cert), rootCertHash);
+    emit TEECACertVerified(keccak256(cert), rootCertHash);
 
     bytes32 certHash = portal.verifyTeeCACert(cert, rootCertHash);
     assertEq(certHash, keccak256(cert));
@@ -152,7 +154,7 @@ contract TEEPortalRegisterTeeTest is Test {
     bytes32 pcr0Hash = bytes32(uint256(0xCAFE));
 
     vm.expectEmit(true, false, false, true, address(portal));
-    emit TeePcr0ApprovalUpdated(pcr0Hash, true);
+    emit TEEPcr0ApprovalUpdated(pcr0Hash, true);
 
     vm.prank(OWNER);
     portal.setApprovedTeePcr0(pcr0Hash, true);
@@ -166,7 +168,7 @@ contract TEEPortalRegisterTeeTest is Test {
 
   function test_GivenValidNitroAttestation_WhenRegisterTeeIsCalled() external {
     // Happy path: registration is permissionless, so we drive the call from a non-owner USER and
-    // assert the binding is recorded plus the L2 mirror message is enqueued via `TeeAdded`.
+    // assert the binding is recorded plus the L2 mirror message is enqueued via `TEEAdded`.
     _initialize();
     _approvePcr0();
     _stageCabundle();
@@ -174,14 +176,14 @@ contract TEEPortalRegisterTeeTest is Test {
     (bytes memory tbs, bytes memory signature) = _attestation();
 
     vm.expectEmit(true, false, false, false, address(portal));
-    emit TeeAdded(teeEthAddress, teePubKeyX, teePubKeyY, x25519PubKey, bytes32(0), 0);
+    emit TEEAdded(teeEthAddress, teePubKeyX, teePubKeyY, x25519PubKey, bytes32(0), 0);
 
     vm.prank(USER);
     portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
 
     assertTrue(portal.isTeeActive(teeEthAddress));
     assertFalse(portal.isTeeActive(address(0xB12)));
-    (bytes32 pcr0Hash, TeeRegistrationLib.TeeKeys memory keys) = portal.$teeBindings(teeEthAddress);
+    (bytes32 pcr0Hash, TEERegistrationLib.TEEKeys memory keys) = portal.$teeBindings(teeEthAddress);
     assertEq(pcr0Hash, keccak256(pcr0));
     assertEq(keys.pubKeyX, teePubKeyX);
     assertEq(keys.pubKeyY, teePubKeyY);
@@ -201,7 +203,7 @@ contract TEEPortalRegisterTeeTest is Test {
     portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
 
     assertTrue(portal.isTeeActive(teeEthAddress));
-    (bytes32 pcr0Hash, TeeRegistrationLib.TeeKeys memory keys) = portal.$teeBindings(teeEthAddress);
+    (bytes32 pcr0Hash, TEERegistrationLib.TEEKeys memory keys) = portal.$teeBindings(teeEthAddress);
     assertEq(pcr0Hash, keccak256(pcr0));
     assertEq(keys.pubKeyX, teePubKeyX);
     assertEq(keys.pubKeyY, teePubKeyY);
@@ -221,7 +223,7 @@ contract TEEPortalRegisterTeeTest is Test {
     _stageCabundle();
 
     (bytes memory tbs, bytes memory signature) = _attestation();
-    vm.expectRevert(abi.encodeWithSelector(TeeRegistrationLib.UnapprovedTeePcr0.selector, keccak256(pcr0)));
+    vm.expectRevert(abi.encodeWithSelector(TEERegistrationLib.UnapprovedTEEPcr0.selector, keccak256(pcr0)));
     portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
   }
 
@@ -232,17 +234,17 @@ contract TEEPortalRegisterTeeTest is Test {
 
     // Warp past `timestampMillis + TEE_ATTESTATION_MAX_AGE` so the attestation is older than the
     // portal allows. The cert chain stays inside its own validity window because the gen script
-    // issues certs valid for ~10 years — so we land specifically on `StaleTeeAttestation`.
+    // issues certs valid for ~10 years — so we land specifically on `StaleTEEAttestation`.
     vm.warp(timestampMillis / 1000 + portal.TEE_ATTESTATION_MAX_AGE() + 1);
 
     (bytes memory tbs, bytes memory signature) = _attestation();
-    vm.expectRevert(TeeRegistrationLib.StaleTeeAttestation.selector);
+    vm.expectRevert(TEERegistrationLib.StaleTEEAttestation.selector);
     portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
   }
 
   function test_GivenPubKeyDoesNotMatchUserData_WhenRegisterTeeIsCalled() external {
-    // The signing pubkey passed to `registerTee` is committed inside `user_data`. Submitting an
-    // attestation that commits to one pubkey while passing a different pubkey must fail at
+    // The Grumpkin pubkey passed to `registerTee` is committed inside `user_data`. Submitting an
+    // attestation that commits to one Grumpkin key while passing a different key must fail at
     // user_data validation: the recomputed sha256 won't match what's in the attestation.
     _initialize();
     _approvePcr0();
@@ -251,7 +253,7 @@ contract TEEPortalRegisterTeeTest is Test {
     (bytes memory tbs, bytes memory signature) = _attestation();
     bytes32 wrongPubKeyX = bytes32(uint256(teePubKeyX) ^ 1);
 
-    vm.expectRevert(TeeRegistrationLib.InvalidTeeRegistrationUserData.selector);
+    vm.expectRevert(TEERegistrationLib.InvalidTEERegistrationUserData.selector);
     portal.registerTee(tbs, signature, wrongPubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
   }
 
@@ -265,7 +267,7 @@ contract TEEPortalRegisterTeeTest is Test {
     (bytes memory tbs, bytes memory signature) = _attestation();
     address wrongTee = address(uint160(teeEthAddress) ^ uint160(1));
 
-    vm.expectRevert(TeeRegistrationLib.InvalidTeeRegistrationUserData.selector);
+    vm.expectRevert(TEERegistrationLib.InvalidTEERegistrationUserData.selector);
     portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, wrongTee, x25519PubKey);
   }
 
@@ -277,7 +279,7 @@ contract TEEPortalRegisterTeeTest is Test {
     (bytes memory tbs, bytes memory signature) = _attestation();
     portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
 
-    vm.expectRevert(TeeRegistrationLib.AlreadyRegistered.selector);
+    vm.expectRevert(TEERegistrationLib.AlreadyRegistered.selector);
     portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
   }
 

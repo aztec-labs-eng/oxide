@@ -61,11 +61,11 @@ describe('e2e_oxide_escape', () => {
     bridgeA = await factory.deployBridge({ mintAmount: ALICE_DEPOSIT_AMOUNT_A });
     // Bridges B and C share bridge A's TEE signer — i.e. the same `(ethAddress, grumpkin pubkey)`
     // is registered on all three portals. The cross-bridge replay tests below still revert with
-    // `UnregisteredTee()` (the digest binds to `l2Bridge`, so A's signature recovers to a junk
+    // `UnregisteredTEE()` (the digest binds to `l2Bridge`, so A's signature recovers to a junk
     // address against B/C's digest), but sharing the TEE means the test isn't *trivially* gated by
     // bridge-specific TEE registration: if a future change ever weakened the digest binding, the
     // tests would observe the next layer of defence (the proof's `l2Bridge` binding) instead of
-    // silently still hitting `UnregisteredTee` for the wrong reason.
+    // silently still hitting `UnregisteredTEE` for the wrong reason.
     bridgeB = await factory.deployBridge({
       mintAmount: ALICE_DEPOSIT_AMOUNT_B + BOB_DEPOSIT_AMOUNT_B,
       signer: bridgeA.signer,
@@ -273,7 +273,7 @@ describe('e2e_oxide_escape', () => {
         // The escape-door TEE signature binds to the bridge via `l2Bridge` in the digest's public
         // inputs. Bridge B's portal reconstructs the digest from its own `$l2Bridge` (= B's L2
         // contract), so even though A and B share the same TEE keys, A's signature recovers to a
-        // junk address against B's digest — and the portal reverts with `UnregisteredTee()` before
+        // junk address against B's digest — and the portal reverts with `UnregisteredTEE()` before
         // reaching the proof check. (The TEE itself never signs without checking the spends, which
         // is what makes this the right outcome: an honest TEE bound to bridge B would refuse to
         // sign A's nullifiers, and an attacker can't move A's signature across bridges either.)
@@ -287,7 +287,7 @@ describe('e2e_oxide_escape', () => {
             aliceFinalizationForBridgeA,
             aliceProofForBridgeA,
           ),
-        ).rejects.toThrow(/UnregisteredTee/);
+        ).rejects.toThrow(/UnregisteredTEE/);
 
         // No funds moved.
         expect(await bridgeB.getBridgeBalance()).toBe(portalBalanceBefore);
@@ -386,7 +386,7 @@ describe('e2e_oxide_escape', () => {
     it(
       'HonkVerifier rejects when a finalization is paired with the wrong proof',
       async () => {
-        // Every other negative test in this file reverts at `UnregisteredTee` (digest binding) or
+        // Every other negative test in this file reverts at `UnregisteredTEE` (digest binding) or
         // earlier — verifier rejection is only reachable when the signature *does* recover to a
         // registered TEE but the proof bytes don't match the public inputs the contract
         // reconstructs. We trigger it by building a real bridge-B finalization for Alice's
@@ -429,7 +429,7 @@ describe('e2e_oxide_escape', () => {
         // keys (see outer `beforeAll`), so the only thing distinguishing A from C is the L2 bridge
         // address. Even with identical token + identical TEE, A's signature binds to A's `l2Bridge`
         // in the digest, so C's portal recovers a junk address from the digest it reconstructs and
-        // reverts with `UnregisteredTee()` — same as the bridge-B replay test above.
+        // reverts with `UnregisteredTEE()` — same as the bridge-B replay test above.
         await bridgeC.freeze();
 
         const portalBalanceBefore = await bridgeC.getBridgeBalance();
@@ -442,7 +442,7 @@ describe('e2e_oxide_escape', () => {
             aliceFinalizationForBridgeA,
             aliceProofForBridgeA,
           ),
-        ).rejects.toThrow(/UnregisteredTee/);
+        ).rejects.toThrow(/UnregisteredTEE/);
 
         // No funds moved on bridge C — and Alice's L1 balance on the shared token is unchanged.
         expect(await bridgeC.getBridgeBalance()).toBe(portalBalanceBefore);
@@ -463,7 +463,7 @@ describe('e2e_oxide_escape', () => {
         // `Unique note hash not found for siloed note hash ...` before any digest is signed. This
         // is the spend-validation defence: an honest TEE can't be coerced into endorsing
         // cross-bridge spends, so the cross-bridge-replay attack can't even produce a valid
-        // signature in the first place (independent of the L1 portal-side `UnregisteredTee` check).
+        // signature in the first place (independent of the L1 portal-side `UnregisteredTEE` check).
         await expect(
           buildEscapeProofAndSign(bridgeA, aztecNode, alice, ALICE_L1_RECIPIENT, {
             archive: frozenArchive,

@@ -1,21 +1,21 @@
+import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { Buffer32 } from '@aztec/foundation/buffer';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 
 import {
-  MockNitroValidatorAbi,
+  NitroValidatorAbi,
   TEEPortalContract,
   deployEscapeDoorVerifier,
-  deployMockCertManager,
-  deployMockNitroValidator,
   deployMockPredicate,
+  deployNitroValidator,
   deployTeePortal,
+  deployTestCertManager,
 } from '@oxide/l1-contracts';
-import { hashPcr0 } from '@oxide/tee-registration/pcr0.js';
-import { type UserData, computeAttestationUserData } from '@oxide/tee-registration/user_data.js';
+import { generateTestAttestation } from '@oxide/tee-attestation/fixtures/gen_test_attestation.js';
+import { hashPcr0 } from '@oxide/tee-attestation/pcr0.js';
 import { LocalTeeSigner } from '@oxide/tee/signer.js';
 import type { BridgeContext, TeeSigner } from '@oxide/tee/types.js';
 
@@ -78,80 +78,7 @@ export interface DeployedBridgeL1Contracts {
   escapeDoorVerifierAddress: EthAddress;
   /** High-level wrapper around the deployed `TEEPortal`. */
   portal: TEEPortalContract;
-  /** Raw viem handle for the mock validator (the wrapper deliberately doesn't model these). */
-  nitroValidator: GetContractReturnType<typeof MockNitroValidatorAbi, ExtendedViemWalletClient>;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
-}
-
-/**
- * Deploys MockPredicate, the real escape-door HonkVerifier, and TEEPortal against a pre-deployed token and wires the
- * verifier into TEEPortal's `forcedExitVerifier` slot.
- * Does NOT initialise the portal (callers do that once they have the L2 bridge address) and does NOT
- * register a TEE.
- */
-interface RollupAddresses {
-  inboxAddress: EthAddress;
-  outboxAddress: EthAddress;
-  rollupAddress: EthAddress;
-  registryAddress: EthAddress;
-}
-
-async function deployBridgeL1Contracts(
-  l1Client: ExtendedViemWalletClient,
-  /** Pre-deployed underlying ERC20 the portal will lock/unlock. */
-  token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>,
-  /** Aztec rollup wiring forwarded into the TEEPortal constructor. */
-  rollupAddresses: RollupAddresses,
-  rollupVersion: number | bigint,
-  /** Caps configuration. Tests typically disable caps by setting `rate: 0n` and large limits. */
-  rate: bigint,
-  globalLimit: bigint,
-  txLimit: bigint,
-  logger?: Logger,
-): Promise<DeployedBridgeL1Contracts> {
-  logger?.info('Deploying L1 contracts (MockPredicate, real EscapeDoor HonkVerifier, TEEPortal)');
-  const certManagerAddress = await deployMockCertManager(l1Client);
-  const nitroValidatorAddress = await deployMockNitroValidator(l1Client);
-  const predicateAddress = await deployMockPredicate(l1Client, true);
-  // Real escape-door verifier (HonkVerifier specialised for the asserted_token_escape_door
-  // circuit). Wired into the `forcedExitVerifier` slot because the L1 portal calls that verifier
-  // from `withdrawFrozenNotes`.
-  const escapeDoorVerifierAddress = await deployEscapeDoorVerifier(l1Client);
-  const portal = await deployTeePortal(l1Client, {
-    owner: EthAddress.fromString(l1Client.account.address),
-    certManager: certManagerAddress,
-    nitroValidator: nitroValidatorAddress,
-    predicate: predicateAddress,
-    underlying: EthAddress.fromString(token.address),
-    aztec: {
-      inbox: rollupAddresses.inboxAddress,
-      outbox: rollupAddresses.outboxAddress,
-      rollup: rollupAddresses.rollupAddress,
-      registry: rollupAddresses.registryAddress,
-      forcedExitVerifier: escapeDoorVerifierAddress,
-      rollupVersion: BigInt(rollupVersion),
-    },
-    rate,
-    globalLimit,
-    txLimit,
-  });
-  logger?.info(`Deployed portal: ${portal.address}`);
-
-  const nitroValidator = getContract({
-    address: nitroValidatorAddress.toString() as Hex,
-    abi: MockNitroValidatorAbi,
-    client: l1Client,
-  });
-
-  return {
-    predicateAddress,
-    certManagerAddress,
-    nitroValidatorAddress,
-    escapeDoorVerifierAddress,
-    portal,
-    nitroValidator,
-    token,
-  };
 }
 
 /**
@@ -223,7 +150,7 @@ export class BridgeFactory {
      * Optionally reuse an existing TEE signer (e.g. another bridge's `bridge.signer`). The new bridge
      * registers the *same* `(ethAddress, grumpkin pubkey)` on its portal, so a forced-exit proof's
      * TEE signature is recognised across bridges — letting tests isolate proof-verifier rejection
-     * from `UnregisteredTee` rejection in cross-bridge replay scenarios.
+     * from `UnregisteredTEE` rejection in cross-bridge replay scenarios.
      */
     signer?: TeeSigner;
   } = {}): Promise<Bridge> {
@@ -247,17 +174,60 @@ export class BridgeFactory {
       token = await deployTestToken(l1Client, { mintAmount, logger });
     }
 
-    const l1Contracts = await deployBridgeL1Contracts(
-      l1Client,
-      token,
-      { inboxAddress, outboxAddress, rollupAddress, registryAddress },
-      rollupVersion,
+    // Build a draft signer first — we only need its keys to mint a fixture pinned to them; the
+    // real bridge context isn't known until the portal + L2 contract exist. `withBridgeContext`
+    // returns a fresh wrapper around the same key material, so no key churn.
+    const draftBridgeContext: BridgeContext = {
+      l1Portal: EthAddress.ZERO,
+      l1ChainId: BigInt(l1Client.chain.id),
+      l2Bridge: AztecAddress.ZERO,
+      rollupVersion: BigInt(rollupVersion),
+    };
+    const draftSigner = existingSigner ?? (await LocalTeeSigner.random(draftBridgeContext));
+
+    logger.info('Generating Nitro attestation fixture pinned to the TEE signer keys');
+    // Use L1 chain time, not wall clock. The rollup setup warps L1 forward (advanceToNextEpoch on
+    // boot, advanceToEpoch in waitForReceiptProven), so wall-clock-based timestamps quickly fall
+    // outside TEE_ATTESTATION_MAX_AGE and trip StaleTEEAttestation in TEERegistrationLib.
+    const l1Block = await l1Client.getBlock();
+    const fixture = generateTestAttestation({
+      pubKeyX: draftSigner.publicKey.x,
+      pubKeyY: draftSigner.publicKey.y,
+      ethAddress: draftSigner.ethAddress,
+      x25519PubKey: draftSigner.encryptionPublicKey,
+      timestampMillis: Number(l1Block.timestamp) * 1000,
+    });
+    const pcr0 = fixture.summary.pcr0;
+
+    logger.info(
+      'Deploying L1 contracts (TestCertManager, real NitroValidator, MockPredicate, EscapeDoor verifier, TEEPortal)',
+    );
+    const certManagerAddress = await deployTestCertManager(l1Client, fixture.rootArgs);
+    const nitroValidatorAddress = await deployNitroValidator(l1Client, certManagerAddress);
+    const predicateAddress = await deployMockPredicate(l1Client, true);
+    // Real escape-door verifier (HonkVerifier specialised for the asserted_token_escape_door
+    // circuit). Wired into the `forcedExitVerifier` slot because the L1 portal calls that verifier
+    // from `withdrawFrozenNotes`.
+    const escapeDoorVerifierAddress = await deployEscapeDoorVerifier(l1Client);
+    const portal = await deployTeePortal(l1Client, {
+      owner: EthAddress.fromString(l1Client.account.address),
+      certManager: certManagerAddress,
+      nitroValidator: nitroValidatorAddress,
+      predicate: predicateAddress,
+      underlying: EthAddress.fromString(token.address),
+      aztec: {
+        inbox: inboxAddress,
+        outbox: outboxAddress,
+        rollup: rollupAddress,
+        registry: registryAddress,
+        forcedExitVerifier: escapeDoorVerifierAddress,
+        rollupVersion: BigInt(rollupVersion),
+      },
       rate,
       globalLimit,
       txLimit,
-      logger,
-    );
-    const { portal } = l1Contracts;
+    });
+    logger.info(`Deployed portal: ${portal.address}`);
 
     logger.info('Deploying L2 AssertedTokenContract bound to the L1 portal');
     const { contract } = await AssertedTokenContractContract.deploy(context.wallet, portal.address).send({
@@ -268,50 +238,42 @@ export class BridgeFactory {
     logger.info('Initializing portal with the L2 bridge address');
     await portal.initialize(contract.address.toField(), { waitForReceipt: true });
 
+    // Reify the signer with the real bridge context now that we know the portal + l2Bridge.
     const bridgeContext: BridgeContext = {
       l1Portal: portal.address,
       l1ChainId: BigInt(l1Client.chain.id),
       l2Bridge: contract.address,
       rollupVersion: BigInt(rollupVersion),
     };
+    const signer = draftSigner.withBridgeContext(bridgeContext);
 
-    const signer = existingSigner
-      ? existingSigner.withBridgeContext(bridgeContext)
-      : await LocalTeeSigner.random(bridgeContext);
-
-    logger.info('Registering TEE on L1 portal via mocked Nitro attestation');
-    const pcr0 = Buffer.from(
-      '0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30',
-      'hex',
-    );
-    const userData: UserData = {
-      publicKeyX: signer.publicKey.x,
-      publicKeyY: signer.publicKey.y,
-      ethAddress: signer.ethAddress,
-      encryptionPublicKey: Buffer32.ZERO,
-    };
-    const userDataHash = computeAttestationUserData(userData);
-
-    // Mock attestation layout: 48-byte PCR0 || 32-byte SHA-256 user_data digest.
-    const attestationTbs = Buffer.concat([pcr0, userDataHash]);
-
-    const pcr0Hash = hashPcr0(pcr0);
-    await portal.setApprovedTeePcr0(pcr0Hash, true, { waitForReceipt: true });
-    const latestL1Block = await l1Client.getBlock();
-    await l1Client.waitForTransactionReceipt({
-      hash: await l1Contracts.nitroValidator.write.setRegistrationPtrs([latestL1Block.timestamp * 1000n, 0n, 48n]),
+    logger.info('Registering TEE on L1 portal against the real Nitro pipeline');
+    // The real validator splits a COSE_Sign1 doc into the Sig_structure1 bytes and the raw
+    // (r||s) signature. `decodeAttestationTbs` is a pure view on the validator that produces
+    // those two halves; we just call it as a read.
+    const nitroValidator = getContract({
+      address: nitroValidatorAddress.toString() as Hex,
+      abi: NitroValidatorAbi,
+      client: l1Client,
     });
+    const [tbsHex, signatureHex] = await nitroValidator.read.decodeAttestationTbs([
+      `0x${fixture.attestationCose.toString('hex')}`,
+    ]);
+    const attestationTbs = Buffer.from(tbsHex.slice(2), 'hex');
+    const signature = Buffer.from(signatureHex.slice(2), 'hex');
+
+    await portal.setApprovedTeePcr0(hashPcr0(pcr0), true, { waitForReceipt: true });
     const { event: teeAddedEvent } = await portal.registerTee(
       attestationTbs,
-      Buffer.alloc(0),
-      userData.publicKeyX,
-      userData.publicKeyY,
-      userData.ethAddress,
-      userData.encryptionPublicKey,
+      signature,
+      signer.publicKey.x,
+      signer.publicKey.y,
+      signer.ethAddress,
+      signer.encryptionPublicKey,
       { waitForReceipt: true },
     );
     if (!teeAddedEvent) {
-      throw new Error('Could not locate TeeAdded event in L1 receipt');
+      throw new Error('Could not locate TEEAdded event in L1 receipt');
     }
     const registrationMessageKey = teeAddedEvent.messageKey;
     const registrationLeafIndex = teeAddedEvent.leafIndex;
@@ -336,6 +298,14 @@ export class BridgeFactory {
       });
     }
 
+    const l1Contracts: DeployedBridgeL1Contracts = {
+      predicateAddress,
+      certManagerAddress,
+      nitroValidatorAddress,
+      escapeDoorVerifierAddress,
+      portal,
+      token,
+    };
     const bridge = new Bridge(this.rollupSetup, l1Contracts, contract, bridgeContext, signer, deployer);
     this._bridges.push(bridge);
     return bridge;

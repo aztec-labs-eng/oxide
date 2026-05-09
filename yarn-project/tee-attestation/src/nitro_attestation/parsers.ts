@@ -209,9 +209,17 @@ export function cborUint(major: number, value: number): Buffer {
     out.writeUInt16BE(value, 1);
     return out;
   }
-  const out = Buffer.alloc(5);
-  out[0] = (major << 5) | 26;
-  out.writeUInt32BE(value, 1);
+  if (value <= 0xffffffff) {
+    const out = Buffer.alloc(5);
+    out[0] = (major << 5) | 26;
+    out.writeUInt32BE(value, 1);
+    return out;
+  }
+  // 64-bit branch — needed for things like millisecond timestamps that exceed 2^32. JS numbers
+  // stay exact up to `Number.MAX_SAFE_INTEGER` (2^53 - 1), comfortably above any timestamp.
+  const out = Buffer.alloc(9);
+  out[0] = (major << 5) | 27;
+  out.writeBigUInt64BE(BigInt(value), 1);
   return out;
 }
 

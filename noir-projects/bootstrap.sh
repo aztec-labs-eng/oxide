@@ -2,11 +2,13 @@
 # Builds the noir projects in this directory.
 #
 # Usage:
-#   ./bootstrap.sh               # build everything (default)
-#   ./bootstrap.sh contract      # build asserted_token_contract only
-#   ./bootstrap.sh escape_door   # build asserted_token_escape_door only
-#   ./bootstrap.sh clean         # `git clean -ffdx .` — nuke every untracked path under noir-projects/
-#   ./bootstrap.sh clean-lite    # remove every project's target/ dir (no git)
+#   ./bootstrap.sh                # build everything (default)
+#   ./bootstrap.sh contract       # build asserted_token_contract only
+#   ./bootstrap.sh escape_door    # build asserted_token_escape_door only
+#   ./bootstrap.sh format         # `nargo fmt` across every noir project
+#   ./bootstrap.sh format --check # `nargo fmt --check` (CI mode, exits non-zero on diffs)
+#   ./bootstrap.sh clean          # `git clean -ffdx .` — nuke every untracked path under noir-projects/
+#   ./bootstrap.sh clean-lite     # remove every project's target/ dir (no git)
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -65,6 +67,21 @@ build_escape_door() {
   )
 }
 
+# Runs `nargo fmt` across every noir project alongside this script. Pass `--check` for CI mode
+# (exits non-zero on diffs without writing).
+format() {
+  local arg=""
+  if [ "${1:-}" = "--check" ]; then
+    arg="--check"
+  fi
+  echo "==> $NARGO fmt $arg"
+  for proj in */; do
+    if [ -f "$proj/Nargo.toml" ]; then
+      (cd "$proj" && "$NARGO" fmt $arg)
+    fi
+  done
+}
+
 clean_lite() {
   echo "==> Cleaning noir target/ dirs"
   # Each project's nargo build output lives under its own `target/`. The glob keeps the script
@@ -77,15 +94,19 @@ clean() {
   git clean -ffdx .
 }
 
-case "${1:-all}" in
+cmd="${1:-all}"
+shift || true
+
+case "$cmd" in
   all)         build_contract; build_escape_door ;;
   contract)    build_contract ;;
   escape_door) build_escape_door ;;
+  format)      format "$@" ;;
   clean)       clean ;;
   clean-lite)  clean_lite ;;
   *)
-    echo "Unknown target: $1" >&2
-    echo "Usage: $0 [all|contract|escape_door|clean|clean-lite]" >&2
+    echo "Unknown target: $cmd" >&2
+    echo "Usage: $0 [all|contract|escape_door|format [--check]|clean|clean-lite]" >&2
     exit 1
     ;;
 esac

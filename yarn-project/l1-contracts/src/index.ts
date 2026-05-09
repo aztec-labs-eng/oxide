@@ -17,6 +17,7 @@ export {
 export {
   type AztecWiring,
   type DeployTEEPortalArgs,
+  type TestCertManagerRootArgs,
   deployCertManager,
   deployEscapeDoorVerifier,
   deployMockCertManager,
@@ -25,14 +26,15 @@ export {
   deployMockPredicate,
   deployNitroValidator,
   deployTeePortal,
+  deployTestCertManager,
 } from './deploy/index.js';
 export { TEEPortalEventsAbi } from './events.js';
 export {
   type ContractWriteResult,
   type DepositEvent,
-  type TeeAddedEvent,
-  type TeeBinding,
-  type TeeKeys,
+  type TEEAddedEvent,
+  type TEEBinding,
+  type TEEKeys,
   type WriteOptions,
   TEEPortalContract,
 } from './tee_portal.js';

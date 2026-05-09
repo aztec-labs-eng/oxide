@@ -2,11 +2,13 @@
 # Builds the L1 contracts and (re)generates the escape-door Solidity verifier.
 #
 # Usage:
-#   ./bootstrap.sh             # generate + build (default)
-#   ./bootstrap.sh build       # forge build only
-#   ./bootstrap.sh generate    # regenerate src/oxide/generated/EscapeDoorVerifier.sol only
-#   ./bootstrap.sh clean       # `git clean -ffdx .` — nuke every untracked path under l1-contracts/
-#   ./bootstrap.sh clean-lite  # remove forge artifacts + generated verifier (no git, no submodules)
+#   ./bootstrap.sh                # generate + build (default)
+#   ./bootstrap.sh build          # forge build only
+#   ./bootstrap.sh generate       # regenerate src/oxide/generated/EscapeDoorVerifier.sol only
+#   ./bootstrap.sh format         # `forge fmt` — apply the [fmt] config in foundry.toml
+#   ./bootstrap.sh format --check # `forge fmt --check` — exits non-zero if anything is unformatted
+#   ./bootstrap.sh clean          # `git clean -ffdx .` — nuke every untracked path under l1-contracts/
+#   ./bootstrap.sh clean-lite     # remove forge artifacts + generated verifier (no git, no submodules)
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -64,6 +66,19 @@ generate() {
   echo "Wrote $OUT"
 }
 
+# Runs `forge fmt` against this package. The `[fmt]` block in `foundry.toml` (2-space indent,
+# 120-char wrap, ignore `**/generated/**/*.sol`) is what governs the output. Pass `--check` to
+# fail without writing — the same shape `yarn-project/bootstrap.sh format` exposes for CI.
+format() {
+  if [ "${1:-}" = "--check" ]; then
+    echo "==> forge fmt --check"
+    forge fmt --check
+  else
+    echo "==> forge fmt"
+    forge fmt
+  fi
+}
+
 clean_lite() {
   echo "==> Cleaning forge artifacts + generated verifier"
   rm -rf out cache src/oxide/generated
@@ -74,15 +89,19 @@ clean() {
   git clean -ffdx .
 }
 
-case "${1:-all}" in
+cmd="${1:-all}"
+shift || true
+
+case "$cmd" in
   all)        generate; build ;;
   build)      build ;;
   generate)   generate ;;
+  format)     format "$@" ;;
   clean)      clean ;;
   clean-lite) clean_lite ;;
   *)
-    echo "Unknown target: $1" >&2
-    echo "Usage: $0 [all|build|generate|clean|clean-lite]" >&2
+    echo "Unknown target: $cmd" >&2
+    echo "Usage: $0 [all|build|generate|format [--check]|clean|clean-lite]" >&2
     exit 1
     ;;
 esac

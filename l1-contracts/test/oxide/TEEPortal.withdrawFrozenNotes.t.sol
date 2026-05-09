@@ -191,7 +191,7 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
     forcedExitVerifier.setExpected(proof, publicInputs);
     bytes memory sig = _signTee(unregisteredPk, _forcedExitFinalDigest(p, nullifiers));
 
-    vm.expectRevert(TEEPortal.UnregisteredTee.selector);
+    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     _withdrawFrozenNotes(p, nullifiers, proof, sig);
   }
 
@@ -202,8 +202,8 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
     givenPortalIsFrozen
   {
     // The signer is registered AND the signature is valid, but the owner has revoked the PCR0
-    // the binding was minted under. The portal must reject with `DisabledTee` (distinct from
-    // `UnregisteredTee`) so off-chain callers can tell "we killed this enclave image" apart from
+    // the binding was minted under. The portal must reject with `DisabledTEE` (distinct from
+    // `UnregisteredTEE`) so off-chain callers can tell "we killed this enclave image" apart from
     // "you signed with the wrong key".
     vm.prank(OWNER);
     portal.setApprovedTeePcr0(keccak256(TEST_TEE_PCR0), false);
@@ -215,7 +215,7 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
     forcedExitVerifier.setExpected(proof, publicInputs);
     bytes memory sig = _signTee(teePk, _forcedExitFinalDigest(p, nullifiers));
 
-    vm.expectRevert(TEEPortal.DisabledTee.selector);
+    vm.expectRevert(TEEPortal.DisabledTEE.selector);
     _withdrawFrozenNotes(p, nullifiers, proof, sig);
   }
 
@@ -233,7 +233,7 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
     forcedExitVerifier.setExpected(proof, publicInputs);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.UnregisteredTee.selector);
+    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     _withdrawFrozenNotes(p, nullifiers, proof, sig);
   }
 

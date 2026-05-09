@@ -210,15 +210,15 @@ __metadata:
   languageName: node
   linkType: soft
 
-"@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Ftee-enclave%40workspace%3Atee-enclave":
+"@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Ftee-attestation%40workspace%3Atee-attestation":
   version: 0.0.0-use.local
-  resolution: "@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Ftee-enclave%40workspace%3Atee-enclave"
+  resolution: "@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Ftee-attestation%40workspace%3Atee-attestation"
   languageName: node
   linkType: soft
 
-"@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Ftee-registration%40workspace%3Atee-registration":
+"@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Ftee-enclave%40workspace%3Atee-enclave":
   version: 0.0.0-use.local
-  resolution: "@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Ftee-registration%40workspace%3Atee-registration"
+  resolution: "@aztec/foundation@link:../../aztec_packages/yarn-project/foundation::locator=%40oxide%2Ftee-enclave%40workspace%3Atee-enclave"
   languageName: node
   linkType: soft
 
@@ -1360,7 +1360,7 @@ __metadata:
     "@oxide/l1-contracts": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
     "@oxide/tee": "workspace:^"
-    "@oxide/tee-registration": "workspace:^"
+    "@oxide/tee-attestation": "workspace:^"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"
     "@types/jest": "npm:^30.0.0"
@@ -1395,6 +1395,7 @@ __metadata:
     "@aztec/ethereum": "link:../../aztec_packages/yarn-project/ethereum"
     "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation"
     "@aztec/l1-artifacts": "link:../../aztec_packages/yarn-project/l1-artifacts"
+    "@oxide/tee-attestation": "workspace:^"
     "@types/node": "npm:^22.15.17"
     typescript: "npm:^5.3.3"
     viem: "link:../../aztec_packages/yarn-project/node_modules/viem"
@@ -1433,12 +1434,27 @@ __metadata:
     "@oxide/l1-contracts": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
     "@oxide/tee": "workspace:^"
+    "@oxide/tee-attestation": "workspace:^"
     "@oxide/tee-enclave": "workspace:^"
-    "@oxide/tee-registration": "workspace:^"
     "@types/node": "npm:^22.15.17"
     dotenv: "npm:^17.4.2"
     typescript: "npm:^5.3.3"
     viem: "npm:@aztec/viem@2.38.2"
+  languageName: unknown
+  linkType: soft
+
+"@oxide/tee-attestation@workspace:^, @oxide/tee-attestation@workspace:tee-attestation":
+  version: 0.0.0-use.local
+  resolution: "@oxide/tee-attestation@workspace:tee-attestation"
+  dependencies:
+    "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation"
+    "@jest/globals": "npm:^30.0.0"
+    "@swc/core": "npm:^1.10.12"
+    "@swc/jest": "npm:^0.2.36"
+    "@types/jest": "npm:^30.0.0"
+    "@types/node": "npm:^22.15.17"
+    jest: "npm:^30.0.0"
+    typescript: "npm:^5.3.3"
   languageName: unknown
   linkType: soft
 
@@ -1464,21 +1480,6 @@ __metadata:
   resolution: "@oxide/tee-proxy@workspace:tee-proxy"
   dependencies:
     "@types/node": "npm:^22.15.17"
-    typescript: "npm:^5.3.3"
-  languageName: unknown
-  linkType: soft
-
-"@oxide/tee-registration@workspace:^, @oxide/tee-registration@workspace:tee-registration":
-  version: 0.0.0-use.local
-  resolution: "@oxide/tee-registration@workspace:tee-registration"
-  dependencies:
-    "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation"
-    "@jest/globals": "npm:^30.0.0"
-    "@swc/core": "npm:^1.10.12"
-    "@swc/jest": "npm:^0.2.36"
-    "@types/jest": "npm:^30.0.0"
-    "@types/node": "npm:^22.15.17"
-    jest: "npm:^30.0.0"
     typescript: "npm:^5.3.3"
   languageName: unknown
   linkType: soft

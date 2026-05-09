@@ -32,7 +32,7 @@
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/oxide-client": "workspace:^",
     "@oxide/tee": "workspace:^",
-    "@oxide/tee-registration": "workspace:^"
+    "@oxide/tee-attestation": "workspace:^"
   },
   "devDependencies": {
     "@jest/globals": "^30.0.0",

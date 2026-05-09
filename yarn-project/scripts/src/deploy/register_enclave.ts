@@ -5,16 +5,15 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import { Buffer32 } from '@aztec/foundation/buffer';
 
-import { TEEPortalContract } from '@oxide/l1-contracts';
+import { TEEPortalContract, MockNitroValidatorAbi  } from '@oxide/l1-contracts';
+import { getPcr0, hashPcr0 } from '@oxide/tee-attestation/pcr0.js';
+import { type UserData, computeAttestationUserData } from '@oxide/tee-attestation/user_data.js';
 import { buildAttestationUserData } from '@oxide/tee-enclave/attestation.js';
 import { RemoteTeeSigner } from '@oxide/tee-enclave/remote_signer.js';
-import { getPcr0, hashPcr0 } from '@oxide/tee-registration/pcr0.js';
-import { type UserData, computeAttestationUserData } from '@oxide/tee-registration/user_data.js';
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import MockNitroValidatorArtifact from '../../../../l1-contracts/out/MockNitroValidator.sol/MockNitroValidator.json' with { type: 'json' };
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
 import * as env from '../lib/env.js';
 import { getOrCreateAccount, setupContext } from '../lib/setup.js';
@@ -86,7 +85,7 @@ async function main() {
   // (32)` — the same layout `TEEPortalBase._registerSigner` uses in the Solidity tests. PCR0 is
   // extracted from the real COSE_Sign1 produced by the enclave so the approved-PCR0 list keys
   // off the actual enclave image; userDataHash is recomputed via the L1 layout (no bridge
-  // context — PCR0 already commits to it) so it matches what `TeeRegistrationLib.validateUserData`
+  // context — PCR0 already commits to it) so it matches what `TEERegistrationLib.validateUserData`
   // recomputes at register time.
   // ──────────────────────────────────────────────────────────────────────
   const pcr0 = getPcr0(attested.attestation);
@@ -108,7 +107,7 @@ async function main() {
   await ctx.l1Client.waitForTransactionReceipt({
     hash: await ctx.l1Client.writeContract({
       address: nitroValidatorAddress,
-      abi: MockNitroValidatorArtifact.abi,
+      abi: MockNitroValidatorAbi,
       functionName: 'setRegistrationPtrs',
       args: [latestL1Block.timestamp * 1000n, 0n, 48n],
     }),
@@ -130,11 +129,11 @@ async function main() {
   );
   console.log(`  registerTee tx: ${txHash} (block ${receipt!.blockNumber})`);
   if (!teeAddedEvent) {
-    throw new Error('Could not locate TeeAdded event in the L1 receipt.');
+    throw new Error('Could not locate TEEAdded event in the L1 receipt.');
   }
   const messageKey = teeAddedEvent.messageKey;
   const leafIndex = teeAddedEvent.leafIndex;
-  console.log(`  TeeAdded: leafIndex=${leafIndex} messageKey=${messageKey.toString()}`);
+  console.log(`  TEE added: leafIndex=${leafIndex} messageKey=${messageKey.toString()}`);
 
   // ──────────────────────────────────────────────────────────────────────
   // Step 4: wait for the L1->L2 message to be consumable on L2.

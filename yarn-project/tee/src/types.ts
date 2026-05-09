@@ -1,6 +1,7 @@
 import { Fr, GrumpkinScalar, type Point } from '@aztec/aztec.js/fields';
 import { Poseidon2Sponge, SpongeBlob } from '@aztec/blob-lib';
 import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
+import { Buffer32 } from '@aztec/foundation/buffer';
 import { type ZodFor, schemas, zodFor } from '@aztec/foundation/schemas';
 import type { Tuple } from '@aztec/foundation/serialize';
 import { MembershipWitness } from '@aztec/foundation/trees';
@@ -476,6 +477,8 @@ export class TeeSignedData {
 export interface TeeSigner {
   readonly publicKey: Point;
   readonly ethAddress: EthAddress;
+  /** X25519 encryption pubkey published in the TEE's user_data — bound at registration time. */
+  readonly encryptionPublicKey: Buffer32;
 
   withBridgeContext(bridgeContext: BridgeContext): TeeSigner;
   signTokenOperation(operation: TokenOperation, mintBypass: boolean): Promise<SignTokenOperationOutput>;

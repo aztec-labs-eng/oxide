@@ -1,13 +1,13 @@
 {
-  "timestampMillis": "1778156777663",
+  "timestampMillis": "1778264919487",
   "moduleId": "see attestation.cose",
   "pcr0": "0xc4362dab070414db4daad01c6c7db8e0e11f4fee1993b28b6071175eed07ae7feb3d5b5e952693337c26ef2424a61925",
-  "teePubKeyX": "0x682472adc9f9fe09e53a0a827d37ff09b23b756b6c3c3fdf49231cfcbffccf19",
-  "teePubKeyY": "0xcf6d66be9f0064d704f594ece6ed7f5e36afbf76faa746f4df1f93f98b3329f6",
-  "teeEthAddress": "0xaf98dc43bc120a26cba806ff69f3f857c9c4f9d4",
-  "x25519PubKey": "0x4fa24b1de0172bf4eea0a7ac450d25fd853c8a244c1f2d626a9f663d1115c39c",
-  "userData": "0x99eedb5977852215cc6c3242aea4ea9ce2053ec469b4d5ca4297794d8c3f6b72",
-  "rootCertNotAfter": 2093516777,
-  "rootCertHash": "0x57734ac429a275223247a7b82c105e5f1043986d7e24b1d831a889b3b413b471",
+  "teePubKeyX": "0x2628b08c4e6678da5f329cb71a4749ec8641ae36784e99219437539e4c993f08",
+  "teePubKeyY": "0x199a48c375ce7f80aacfef80aa7effd58f771250e1d2efa38e69ad6b789d1b75",
+  "teeEthAddress": "0xb81e459a9e3944be009ac6db9e37e1714ba3c075",
+  "x25519PubKey": "0x80a9255589b554ebb16e4779aab12a234318ca1d743d10c2ef534fe3c2310769",
+  "userData": "0x4b3ff0cac640d980abfa3833d3b922b36d901b8c4dfb817988aa0690895053d4",
+  "rootCertNotAfter": 2093624919,
+  "rootCertHash": "0xbb559ce6d5250d9eba848a267715ea765b5dd7d80bb81c12b4bc3fbca8e2461d",
   "cabundleCount": 2
 }

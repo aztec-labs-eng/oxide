@@ -67,11 +67,11 @@ abstract contract TEEPortalBase is Test {
   event Frozen(uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, bytes32 epochOutHash);
   event Deposit(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
-  event TeeAdded(
+  event TEEAdded(
     address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 x25519PubKey, bytes32 messageKey, uint256 index
   );
-  event TeePcr0ApprovalUpdated(bytes32 indexed pcr0Hash, bool approved);
-  event TeeCACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
+  event TEEPcr0ApprovalUpdated(bytes32 indexed pcr0Hash, bool approved);
+  event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
 
   address internal teeSigner;
   uint256 internal teePk;
@@ -172,9 +172,9 @@ abstract contract TEEPortalBase is Test {
     );
   }
 
-  /// @dev Mirrors `TeeRegistrationLib.validateUserData` so tests can compute the expected
+  /// @dev Mirrors `TEERegistrationLib.validateUserData` so tests can compute the expected
   ///      `user_data` for a given signing pubkey + eth address + X25519 key. Bridge-context
-  ///      fields are NOT part of the preimage — see `TeeRegistrationLib.UserDataBinding`.
+  ///      fields are NOT part of the preimage — see `TEERegistrationLib.UserDataBinding`.
   function _registrationUserData(bytes32 _pubKeyX, bytes32 _pubKeyY, address _tee, bytes32 _x25519PubKey)
     internal
     pure

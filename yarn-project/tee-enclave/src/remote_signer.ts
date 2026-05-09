@@ -1,4 +1,5 @@
 import { Point } from '@aztec/aztec.js/fields';
+import { Buffer32 } from '@aztec/foundation/buffer';
 import type { EthAddress } from '@aztec/stdlib/block';
 
 import type {
@@ -100,6 +101,10 @@ export class RemoteTeeSigner implements TeeSigner {
 
   get ethAddress(): EthAddress {
     return this.requireAttestation().ethAddress;
+  }
+
+  get encryptionPublicKey(): Buffer32 {
+    return Buffer32.fromBuffer(this.requireAttestation().encryptionPublicKey);
   }
 
   withBridgeContext(_bridgeContext: BridgeContext): TeeSigner {

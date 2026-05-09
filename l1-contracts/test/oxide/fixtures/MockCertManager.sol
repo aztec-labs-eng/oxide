@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {ICertManager} from "@oxide/lib/TeeRegistrationLib.sol";
+import {ICertManager} from "@nitro-validator/ICertManager.sol";
 
 contract MockCertManager is ICertManager {
   bytes32 public $lastParentCertHash;

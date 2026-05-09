@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {CborElement, INitroValidator} from "@oxide/lib/TeeRegistrationLib.sol";
+import {CborElement} from "@nitro-validator/CborDecode.sol";
+import {INitroValidator} from "@oxide/lib/TEERegistrationLib.sol";
 
 contract MockNitroValidator is INitroValidator {
   Ptrs internal $ptrs;

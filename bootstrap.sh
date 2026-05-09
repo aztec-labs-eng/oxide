@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Top-level bootstrap. Subcommands:
 #   ./bootstrap.sh             — full setup: submodule init + per-subdir bootstrap (incl. yarn install + TS build)
+#   ./bootstrap.sh format         — fan out format to noir-projects (`nargo fmt`), l1-contracts
+#                                   (`forge fmt`), yarn-project (`prettier`). Writes in place.
+#   ./bootstrap.sh format --check — same fan-out, check-only (CI mode, exits non-zero on diffs).
 #   ./bootstrap.sh clean       — `git clean -ffdx`: nuke everything not tracked by git, including
 #                                node_modules/, dest/, foundry's out/, and contents inside
 #                                submodules. Heavy hammer — recovers ~zero state.
@@ -60,13 +63,25 @@ clean_lite() {
   (cd yarn-project && ./bootstrap.sh clean-lite)
 }
 
-case "${1:-}" in
+# Fans out to each subdir's `format` target. Forwards extra args (`--check`, etc.) verbatim so a
+# single `./bootstrap.sh format --check` runs every formatter in CI-friendly mode.
+format() {
+  ./noir-projects/bootstrap.sh format "$@"
+  ./l1-contracts/bootstrap.sh format "$@"
+  (cd yarn-project && ./bootstrap.sh format "$@")
+}
+
+cmd="${1:-}"
+shift || true
+
+case "$cmd" in
   "")         build ;;
+  format)     format "$@" ;;
   clean)      clean ;;
   clean-lite) clean_lite ;;
   *)
-    echo "Unknown command: $1" >&2
-    echo "Usage: $0 [clean|clean-lite]" >&2
+    echo "Unknown command: $cmd" >&2
+    echo "Usage: $0 [format [--check]|clean|clean-lite]" >&2
     exit 1
     ;;
 esac
