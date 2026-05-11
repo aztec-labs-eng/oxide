@@ -5,11 +5,11 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import { Buffer32 } from '@aztec/foundation/buffer';
 
-import { TEEPortalContract, MockNitroValidatorAbi  } from '@oxide/l1-contracts';
+import { MockNitroValidatorAbi, TEEPortalContract } from '@oxide/l1-contracts';
+import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
 import { getPcr0, hashPcr0 } from '@oxide/tee-attestation/pcr0.js';
 import { type UserData, computeAttestationUserData } from '@oxide/tee-attestation/user_data.js';
-import { buildAttestationUserData } from '@oxide/tee-enclave/attestation.js';
-import { RemoteTeeSigner } from '@oxide/tee-enclave/remote_signer.js';
+import { buildAttestationUserData } from '@oxide/tee/attestation.js';
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -41,7 +41,7 @@ async function main() {
 
   // bridgeContext: getAttestation() runs the user_data binding check (rejects a tampered
   // encryption pubkey before we ever trust the keys we're about to register on L1).
-  const signer = new RemoteTeeSigner(url, bridgeContext, { allowUnverifiedNitro: true });
+  const signer = new RemoteTeeSigner(url, bridgeContext);
 
   // ──────────────────────────────────────────────────────────────────────
   // Step 2: fetch boot (publicKeys, attestation). The enclave generated these against

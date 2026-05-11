@@ -19,7 +19,8 @@
     "@aztec/ethereum": "link:../../aztec_packages/yarn-project/ethereum",
     "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation",
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
-    "@oxide/tee": "workspace:^"
+    "@oxide/tee": "workspace:^",
+    "@oxide/tee-attestation": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "^22.15.17",

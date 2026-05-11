@@ -11,8 +11,12 @@ import {
   deployMockPredicate,
   deployTeePortal,
 } from '@oxide/l1-contracts';
+import { generateTestCertChain, writeCertChainToDir } from '@oxide/tee-attestation/fixtures/gen_test_attestation.js';
 
 import 'dotenv/config';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
 import { getOrCreateAccount, setupContext } from '../lib/setup.js';
@@ -111,6 +115,22 @@ async function main() {
   console.log(`  initialize tx: ${initTxHash}`);
 
   // ──────────────────────────────────────────────────────────────────────
+  // Stage 4: provision a synthetic CA chain for the local enclave (@oxide/tee-local).
+  // Skipped on rerun if the directory already exists, so an existing local enclave's PCR0
+  // allowlist entry stays valid across deploy:bridge invocations. The mock NitroValidator
+  // doesn't read these files; the local enclave does, via LocalAttestationProvider.
+  // ──────────────────────────────────────────────────────────────────────
+  const localCertsDir = resolveLocalCertsDir();
+  if (existsSync(localCertsDir)) {
+    console.log(`Local TEE cert chain already provisioned at ${localCertsDir} (skipping)`);
+  } else {
+    console.log('Provisioning local TEE cert chain (for @oxide/tee-local)...');
+    const chain = generateTestCertChain({ cabundleCount: 0 });
+    writeCertChainToDir(localCertsDir, chain);
+    console.log(`  wrote root + leaf to ${localCertsDir}`);
+  }
+
+  // ──────────────────────────────────────────────────────────────────────
   // Output
   // ──────────────────────────────────────────────────────────────────────
   console.log('');
@@ -123,6 +143,20 @@ async function main() {
   console.log(`FORCED_EXIT_VERIFIER_ADDRESS=${forcedExitVerifierAddress}`);
   console.log(`PORTAL_ADDRESS=${portalAddress}`);
   console.log(`L2_TOKEN_ADDRESS=${l2Token.address.toString()}`);
+  console.log(`OXIDE_TEE_LOCAL_CERTS_DIR=${localCertsDir}`);
+}
+
+/**
+ * Default to `<scripts package>/.oxide-tee/`. `import.meta.url` resolves against the compiled JS
+ * (`dest/deploy/deploy_bridge.js`), so `..` twice lands at the scripts package root regardless of
+ * cwd. Overridable via `OXIDE_TEE_LOCAL_CERTS_DIR` for tests / non-default layouts.
+ */
+function resolveLocalCertsDir(): string {
+  const fromEnv = process.env.OXIDE_TEE_LOCAL_CERTS_DIR;
+  if (fromEnv) {
+    return path.resolve(fromEnv);
+  }
+  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.oxide-tee');
 }
 
 main().catch(err => {
