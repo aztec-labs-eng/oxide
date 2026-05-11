@@ -31,8 +31,10 @@ COPY yarn-project/.yarn /repo/yarn-project/.yarn
 # only their deps are resolved, and only @oxide/tee + @oxide/tee-enclave actually get built.
 COPY yarn-project/end-to-end-oxide/package.json /repo/yarn-project/end-to-end-oxide/package.json
 COPY yarn-project/escape-door-proof/package.json /repo/yarn-project/escape-door-proof/package.json
+COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
+COPY yarn-project/tee-attestation/package.json /repo/yarn-project/tee-attestation/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
 COPY yarn-project/tee /repo/yarn-project/tee
 COPY yarn-project/tee-enclave /repo/yarn-project/tee-enclave
