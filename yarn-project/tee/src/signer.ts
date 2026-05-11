@@ -514,10 +514,7 @@ export class LocalTeeSigner implements TeeSigner {
     }
   }
 
-  private async buildOperationCommitments(
-    operation: TokenOperation,
-    mintBypass: boolean,
-  ): Promise<{
+  private async buildOperationCommitments(operation: TokenOperation): Promise<{
     anchorBlockHash: BlockHash;
     siloedNoteHashes: Fr[];
     exitMessageHashes: Fr[];
@@ -538,9 +535,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     const amountCreated = operation.createdNotes.reduce((acc, createdNote) => acc + createdNote.amount.toBigInt(), 0n);
     // Unified balance invariant: sum(spent) + sum(deposits) == sum(created) + sum(exits).
-    // `mintBypass` only exists while pure mints (no deposit) are still around; once all
-    // mint flows are replaced by deposits, this flag goes away.
-    if (!mintBypass && amountSpent + amountDeposited !== amountCreated + amountExited) {
+    if (amountSpent + amountDeposited !== amountCreated + amountExited) {
       throw new Error(
         `Balance mismatch: spent=${amountSpent} deposited=${amountDeposited} created=${amountCreated} exited=${amountExited}`,
       );
@@ -577,11 +572,8 @@ export class LocalTeeSigner implements TeeSigner {
     };
   }
 
-  public async signTokenOperation(
-    operation: TokenOperation,
-    mintBypass: boolean, // If true, we will allow signing non matching values (for testing mint)
-  ): Promise<SignTokenOperationOutput> {
-    const commitments = await this.buildOperationCommitments(operation, mintBypass);
+  public async signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
+    const commitments = await this.buildOperationCommitments(operation);
 
     // Every TEE attestation for this operation (one per created note, one per exit)
     // shares the same preimage tail (requiredNullifiers, teeNotes, exitMessageHashes),

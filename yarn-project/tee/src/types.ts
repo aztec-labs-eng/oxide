@@ -481,7 +481,7 @@ export interface TeeSigner {
   readonly encryptionPublicKey: Buffer32;
 
   withBridgeContext(bridgeContext: BridgeContext): TeeSigner;
-  signTokenOperation(operation: TokenOperation, mintBypass: boolean): Promise<SignTokenOperationOutput>;
+  signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput>;
   signExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput>;
   signFrozenExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput>;
   signForcedExitFinalization(input: ForcedExitFinalizationInput): Promise<ForcedExitFinalizationOutput>;

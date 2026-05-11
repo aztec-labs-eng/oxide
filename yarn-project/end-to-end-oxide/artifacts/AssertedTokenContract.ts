@@ -108,9 +108,6 @@ approved_signers: {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** add_approved_signer_unchecked(pub_key_x: field, pub_key_y: field) */
-    add_approved_signer_unchecked: ((pub_key_x: FieldLike, pub_key_y: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
-
     /** balance_of_private(owner: struct) */
     balance_of_private: ((owner: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
@@ -122,9 +119,6 @@ approved_signers: {
 
     /** consume_signer_registration(tee: struct, pub_key_x: field, pub_key_y: field, message_leaf_index: field) */
     consume_signer_registration: ((tee: EthAddressLike, pub_key_x: FieldLike, pub_key_y: FieldLike, message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
-
-    /** mint(to: struct, amount: integer) */
-    mint: ((to: AztecAddressLike, amount: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

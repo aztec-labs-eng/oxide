@@ -87,10 +87,8 @@ export async function deposit(
     exits: [],
   });
 
-  const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } = await signer.signTokenOperation(
-    tokenOperation,
-    false,
-  );
+  const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } =
+    await signer.signTokenOperation(tokenOperation);
 
   const signatureCapsules = await Promise.all(
     tokenOperation.createdNotes.map(async (note, i) => {
@@ -146,10 +144,8 @@ export async function transfer(
 
   const tokenOperation = await buildTokenOperation(node, contract.address, anchorBlockHeader, collected, spendMetadata);
 
-  const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } = await signer.signTokenOperation(
-    tokenOperation,
-    false,
-  );
+  const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } =
+    await signer.signTokenOperation(tokenOperation);
 
   const signatureCapsules = await Promise.all(
     tokenOperation.createdNotes.map(async (note, i) => {
@@ -216,7 +212,7 @@ export async function withdraw(
     },
   );
 
-  const signOutput = await signer.signTokenOperation(tokenOperation, false);
+  const signOutput = await signer.signTokenOperation(tokenOperation);
   const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } = signOutput;
 
   const signatureCapsules = await Promise.all(

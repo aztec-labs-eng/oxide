@@ -50,15 +50,6 @@ pub contract AssertedTokenContract {
         // TODO: Disable upgradability.
     }
 
-    // Test-only fallback for flows that do not go through the L1 portal (e.g. the mint-only
-    // e2e_asserted_token test). Production signer approval must flow through
-    // `consume_signer_registration` below so the Grumpkin identity is bound on L1.
-    // TODO(oxide/registry): remove once all tests use the L1 -> L2 registration path.
-    #[external("public")]
-    fn add_approved_signer_unchecked(pub_key_x: Field, pub_key_y: Field) {
-        self.storage.approved_signers.at(poseidon2_hash([pub_key_x, pub_key_y])).write(true);
-    }
-
     // Consumes an L1 -> L2 registration message emitted by `TEEPortal.sol::addTee` and writes
     // the approved-signer entry on L2. The caller supplies the `(tee, pub_key_x, pub_key_y)`
     // tuple that was stored on L1; this function rebuilds the content hash from it and asks
@@ -102,15 +93,6 @@ pub contract AssertedTokenContract {
     fn reset_note_index() {
         // Safety: capsule writes are PXE-local and unconstrained.
         unsafe { store_note_index(self.context.this_address(), 0) };
-    }
-
-    // TODO(oxide/registry): remove once all tests use the L1 -> L2 registration path.
-    #[external("private")]
-    fn mint(to: AztecAddress, amount: u128) {
-        deliver(
-            self.context,
-            self.storage.balances.at(to).insert(AssertedNote::create(self.context, amount)),
-        );
     }
 
     // Consumes one L1 -> L2 claim message and credits `amount` into `recipient`'s

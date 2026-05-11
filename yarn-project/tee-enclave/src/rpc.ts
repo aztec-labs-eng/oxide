@@ -96,8 +96,7 @@ export class EnclaveSession implements EnclaveDispatcher {
       case 'getAttestation':
         return this.attestation;
       case 'signTokenOperation': {
-        const { operation, mintBypass } = params as { operation: TokenOperation; mintBypass: boolean };
-        return await this.signer.signTokenOperation(operation, mintBypass);
+        return await this.signer.signTokenOperation(params as TokenOperation);
       }
       case 'signExitFinalization':
         return await this.signer.signExitFinalization(params as ExitFinalizationInput);
