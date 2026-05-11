@@ -5,7 +5,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import { Buffer32 } from '@aztec/foundation/buffer';
 
-import { TEEPortalContract, MockNitroValidatorAbi  } from '@oxide/l1-contracts';
+import { MockNitroValidatorAbi, TEEPortalContract } from '@oxide/l1-contracts';
 import { getPcr0, hashPcr0 } from '@oxide/tee-attestation/pcr0.js';
 import { type UserData, computeAttestationUserData } from '@oxide/tee-attestation/user_data.js';
 import { buildAttestationUserData } from '@oxide/tee-enclave/attestation.js';

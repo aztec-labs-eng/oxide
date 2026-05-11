@@ -134,7 +134,7 @@ async function main() {
     signerApprovalWitness,
   });
 
-  if (!finalization.messageHash.equals(expectedMessageHash.toBuffer())) {
+  if (!finalization.messageHash.equals(expectedMessageHash)) {
     throw new Error('Finalization message hash does not match expected L2→L1 message hash.');
   }
 
@@ -144,14 +144,14 @@ async function main() {
     abi: TEEPortalArtifact.abi,
     functionName: 'withdraw',
     args: [
-      l1Recipient.toString() as Hex,
+      l1Recipient.toString(),
       amount,
       epochNumber,
       leafIndex,
       siblingPath,
       BigInt(burnCheckpoint),
-      `0x${finalization.initiationDigest.toString('hex')}` as Hex,
-      `0x${finalization.signature.toString('hex')}` as Hex,
+      finalization.initiationDigest.toString(),
+      finalization.signature.toString(),
     ],
   });
   await ctx.l1Client.waitForTransactionReceipt({ hash: withdrawHash });

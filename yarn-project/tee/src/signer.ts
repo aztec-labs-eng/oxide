@@ -62,27 +62,7 @@ import {
   TokenOperation,
 } from './types.js';
 
-const FIELD_BYTES = 32;
 const FORCED_EXIT_NULLIFIER_COUNT = MAX_EFFECTS;
-const FORCED_EXIT_PUBLIC_INPUT_COUNT = FORCED_EXIT_NULLIFIER_COUNT + 6;
-const UINT256_MAX = (1n << 256n) - 1n;
-
-function uint256ToBuffer(value: bigint, name: string): Buffer {
-  if (value < 0n || value > UINT256_MAX) {
-    throw new Error(`${name} must fit uint256, got ${value}`);
-  }
-  return Buffer.from(value.toString(16).padStart(FIELD_BYTES * 2, '0'), 'hex');
-}
-
-function recipientToPublicInput(recipient: EthAddress): Buffer {
-  return Buffer.from(
-    recipient
-      .toString()
-      .slice(2)
-      .padStart(FIELD_BYTES * 2, '0'),
-    'hex',
-  );
-}
 
 export class LocalTeeSigner implements TeeSigner {
   constructor(
@@ -633,7 +613,7 @@ export class LocalTeeSigner implements TeeSigner {
   public async signExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput> {
     const content = getWithdrawContentHash(input.exit.l1Recipient, input.exit.amount);
     const bridge = this.bridgeContext;
-    const exitMessageHash = computeL2ToL1MessageHash({
+    const messageHash = computeL2ToL1MessageHash({
       l2Sender: bridge.l2Bridge,
       l1Recipient: bridge.l1Portal,
       content,
@@ -644,7 +624,7 @@ export class LocalTeeSigner implements TeeSigner {
     await checkAncestorEffectsHintsAtArchiveRoot(input.creationEffects, input.hints, input.archiveRoot);
 
     const creationExitMessageHashes = extractExitMessageHashes(input.creationEffects);
-    this.validateMessageHashInExitMessageHashes(exitMessageHash, creationExitMessageHashes);
+    this.validateMessageHashInExitMessageHashes(messageHash, creationExitMessageHashes);
 
     const creationRequiredNullifiers = extractRequiredNullifiers(input.creationEffects);
     this.validateRequiredNullifiers(creationRequiredNullifiers, input.creationEffects);
@@ -674,7 +654,7 @@ export class LocalTeeSigner implements TeeSigner {
       input.signature,
       TeeSigDomain.EXIT,
       this.tokenAddress,
-      exitMessageHash,
+      messageHash,
       creationMetadata,
       creationRequiredNullifiers,
       creationTeeNotes,
@@ -682,20 +662,17 @@ export class LocalTeeSigner implements TeeSigner {
     );
 
     // Check this is correct, this is to prevent replays of the withdrawal.
-    const withdrawalDigest = sha256(
-      Buffer.concat([input.creationEffects.txHash, exitMessageHash].map(f => f.toBuffer())),
+    const withdrawalDigest = new Buffer32(
+      sha256(Buffer.concat([input.creationEffects.txHash, messageHash].map(f => f.toBuffer()))),
     );
 
-    const messageHash = exitMessageHash.toBuffer();
-
     const finalDigest = buildWithdrawalFinalDigest({
-      archiveRoot: input.archiveRoot.toBuffer(),
+      archiveRoot: input.archiveRoot,
       withdrawalDigest,
       messageHash,
     });
 
-    const ecdsa = this.ecdsaSigner.sign(Buffer32.fromBuffer(finalDigest));
-    const signature = Buffer.concat([ecdsa.r.toBuffer(), ecdsa.s.toBuffer(), Buffer.from([ecdsa.v])]);
+    const signature = this.ecdsaSigner.sign(finalDigest);
 
     return { initiationDigest: withdrawalDigest, messageHash, finalDigest, signature };
   }
@@ -736,26 +713,22 @@ export class LocalTeeSigner implements TeeSigner {
       input.lowNullifierMembershipWitnesses,
     );
 
-    const nullifiers = requiredNullifiers.map(nullifier => nullifier.toBuffer());
+    const nullifiers = requiredNullifiers.map(nullifier => nullifier);
+    const paddedNullifiers = nullifiers.concat(Array(FORCED_EXIT_NULLIFIER_COUNT - nullifiers.length).fill(Fr.zero()));
     const publicInputs = [
-      uint256ToBuffer(this.bridgeContext.l1ChainId, 'chain id'),
-      uint256ToBuffer(this.bridgeContext.rollupVersion, 'rollup version'),
-      this.tokenAddress.toField().toBuffer(),
-      input.archiveRoot.toBuffer(),
-      uint256ToBuffer(input.amount, 'forced exit amount'),
-      recipientToPublicInput(input.recipient),
-      ...nullifiers,
-    ];
-    while (publicInputs.length < FORCED_EXIT_PUBLIC_INPUT_COUNT) {
-      publicInputs.push(Buffer.alloc(FIELD_BYTES));
-    }
+      new Fr(this.bridgeContext.l1ChainId),
+      new Fr(this.bridgeContext.rollupVersion),
+      this.tokenAddress.toField(),
+      input.archiveRoot,
+      new Fr(input.amount),
+      input.recipient.toField(),
+    ].concat(paddedNullifiers);
 
     const finalDigest = buildForcedExitFinalDigest({
       publicInputs,
     });
 
-    const ecdsa = this.ecdsaSigner.sign(Buffer32.fromBuffer(finalDigest));
-    const signature = Buffer.concat([ecdsa.r.toBuffer(), ecdsa.s.toBuffer(), Buffer.from([ecdsa.v])]);
+    const signature = this.ecdsaSigner.sign(finalDigest);
 
     return { nullifiers, publicInputs, finalDigest, signature };
   }
