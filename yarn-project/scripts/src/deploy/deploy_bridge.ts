@@ -98,7 +98,7 @@ async function main() {
   const assertedTokenDeployer = new ContractDeployer(assertedTokenArtifact, ctx.wallet);
   const portalEthAddress = EthAddress.fromString(portalAddress.toString());
   const { contract: l2Token, receipt: l2TokenReceipt } = await assertedTokenDeployer
-    .deploy(portalEthAddress)
+    .deploy([portalEthAddress])
     .send({ from: deployer.address, fee: { paymentMethod: ctx.paymentMethod } });
   console.log(`  L2 AssertedTokenContract: ${l2Token.address.toString()}`);
   console.log(`  deploy tx: ${l2TokenReceipt.txHash.toString()} (block ${l2TokenReceipt.blockNumber})`);

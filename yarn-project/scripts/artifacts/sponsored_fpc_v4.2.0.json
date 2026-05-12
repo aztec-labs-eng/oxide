@@ -2,6 +2,7 @@
   "transpiled": true,
   "noir_version": "1.0.0-beta.19+842974fcf034b0a652631e69fc24f92f9ddd1d37",
   "name": "SponsoredFPC",
+  "aztec_version": "4.2.0",
   "functions": [
     {
       "name": "sponsor_unconditionally",
