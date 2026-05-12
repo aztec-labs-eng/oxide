@@ -65,7 +65,7 @@ where
     )
 }
 
-pub fn deliver(context: &mut PrivateContext, message: NoteMessage<AssertedNote>) {
+pub fn deliver_note(context: &mut PrivateContext, message: NoteMessage<AssertedNote>) {
     let new_note = message.get_new_note();
 
     do_private_message_delivery(

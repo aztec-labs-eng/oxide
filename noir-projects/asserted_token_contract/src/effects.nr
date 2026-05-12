@@ -2,11 +2,12 @@ use crate::{asserted_note::{AssertedNote, note_creation_tx_hash_slot}, schnorr::
 use aztec::{
     note::{ConfirmedNote, note_metadata::NoteMetadata},
     oracle::{capsules, offchain_effect::emit_offchain_effect},
-    protocol::{address::AztecAddress, traits::{Deserialize, Serialize}},
+    protocol::{address::{AztecAddress, EthAddress}, traits::{Deserialize, Serialize}},
 };
 
 global NULLIFICATION_EFFECT_TYPE: u8 = 1;
 global INSERTION_EFFECT_TYPE: u8 = 2;
+global WITHDRAWAL_EFFECT_TYPE: u8 = 3;
 
 #[derive(Serialize, Deserialize)]
 struct NullificationEffect {
@@ -77,4 +78,21 @@ pub unconstrained fn emit_insertion_effect(
     emit_offchain_effect(
         InsertionEffect::new(amount, owner, randomness, storage_slot),
     );
+}
+
+#[derive(Serialize, Deserialize)]
+struct WithdrawalEffect {
+    typ: u8,
+    recipient: EthAddress,
+    amount: u128,
+}
+
+impl WithdrawalEffect {
+    fn new(recipient: EthAddress, amount: u128) -> Self {
+        Self { typ: WITHDRAWAL_EFFECT_TYPE, recipient, amount }
+    }
+}
+
+pub unconstrained fn emit_withdrawal_effect(recipient: EthAddress, amount: u128) {
+    emit_offchain_effect(WithdrawalEffect::new(recipient, amount));
 }

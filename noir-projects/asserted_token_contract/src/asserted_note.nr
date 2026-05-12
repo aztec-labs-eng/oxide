@@ -1,4 +1,4 @@
-use super::schnorr::Signature;
+use super::{schnorr::Signature, strict_mode::is_strict_mode};
 use aztec::{
     context::PrivateContext,
     keys::getters::{get_nhk_app, get_public_keys, try_get_public_keys},
@@ -131,18 +131,6 @@ pub unconstrained fn note_creation_tx_hash_slot(unique_note_hash: Field) -> Fiel
     poseidon2_hash(
         [ASSERTED_TOKEN_NOTE_CREATION_TX_HASH_CAPSULE_SLOT, unique_note_hash],
     )
-}
-
-pub global STRICT_MODE_CAPSULE_SLOT: Field =
-    sha256_to_field("ASSERTED_TOKEN::STRICT_MODE_CAPSULE_SLOT".as_bytes());
-
-pub unconstrained fn is_strict_mode(contract_address: AztecAddress) -> bool {
-    capsules::load(
-        contract_address,
-        STRICT_MODE_CAPSULE_SLOT,
-        AztecAddress::zero(),
-    )
-        .unwrap_or(false)
 }
 
 pub global ASSERTED_TOKEN_NOTE_SIGNATURE_CAPSULE_SLOT: Field =
