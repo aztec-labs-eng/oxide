@@ -5,6 +5,7 @@ import { Buffer32 } from '@aztec/foundation/buffer';
 import { Signature } from '@aztec/foundation/eth-signature';
 import { type ZodFor, schemas, zodFor } from '@aztec/foundation/schemas';
 import type { Tuple } from '@aztec/foundation/serialize';
+import { isHex } from '@aztec/foundation/string';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { type BlockHash, EthAddress } from '@aztec/stdlib/block';
@@ -13,6 +14,16 @@ import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/tre
 import { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
 import { z } from 'zod';
+
+// TODO(alvaro): `schemas.Buffer32` upstream is `z.string().transform(Buffer32.fromString)`. `Buffer32.fromString`
+// reads `this.SIZE`, so zod calling it unbound as `effect.transform(...)` makes `this` the effect
+// descriptor and the length check always blows up with "Expected NaN characters long". Wrap the
+// static call in an arrow so the class context is preserved. Drop this and use `schemas.Buffer32`
+// once upstream switches to `Buffer32.SIZE` (or a bound reference).
+const buffer32Schema = z
+  .string()
+  .refine(isHex, 'Not a valid hex string')
+  .transform(s => Buffer32.fromString(s));
 
 export const BALANCES_STORAGE_SLOT = 3;
 export const APPROVED_SIGNERS_STORAGE_SLOT = new Fr(4);
@@ -370,9 +381,9 @@ export interface ExitFinalizationOutput {
 
 export const ExitFinalizationOutputSchema = zodFor<ExitFinalizationOutput>()(
   z.object({
-    initiationDigest: schemas.Buffer32,
+    initiationDigest: buffer32Schema,
     messageHash: schemas.Fr,
-    finalDigest: schemas.Buffer32,
+    finalDigest: buffer32Schema,
     signature: Signature.schema,
   }),
 );
@@ -421,7 +432,7 @@ export const ForcedExitFinalizationOutputSchema = zodFor<ForcedExitFinalizationO
   z.object({
     nullifiers: z.array(schemas.Fr),
     publicInputs: z.array(schemas.Fr),
-    finalDigest: schemas.Buffer32,
+    finalDigest: buffer32Schema,
     signature: Signature.schema,
   }),
 );

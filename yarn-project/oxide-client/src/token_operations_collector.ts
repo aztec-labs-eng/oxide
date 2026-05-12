@@ -22,6 +22,7 @@ import { fetchSignerApprovalWitness } from './signer_approval.js';
 
 const NULLIFICATION_EFFECT_TYPE = 1;
 const INSERTION_EFFECT_TYPE = 2;
+const WITHDRAWAL_EFFECT_TYPE = 3;
 
 // NullificationEffect serialization layout (from effects.nr):
 //   [0] typ (u8), [1] amount (u128), [2] owner (AztecAddress), [3] randomness (Field),
@@ -143,6 +144,9 @@ export function collectTokenEffects(
         });
         break;
       }
+      case WITHDRAWAL_EFFECT_TYPE:
+        // TODO: Not necessary to collect withdrawal effects for now.
+        break;
       default:
         throw new Error(`Unknown effect type ${typ}`);
     }

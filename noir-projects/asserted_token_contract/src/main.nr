@@ -8,6 +8,8 @@ mod delivery;
 mod da;
 mod balance;
 mod content_hash;
+mod withdrawal;
+mod strict_mode;
 
 #[aztec(::aztec::macros::AztecConfig::new().custom_message_handler(crate::delivery::note_handler))]
 pub contract AssertedTokenContract {
@@ -23,8 +25,9 @@ pub contract AssertedTokenContract {
             TEE_EXIT_MESSAGE_HASHES_DA_TAG, TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG,
             TEE_REQUIRED_NULLIFIERS_DA_TAG, TEEMetadata, to_log_ciphertext,
         },
-        delivery::deliver,
+        delivery::deliver_note,
         effects::emit_nullification_effect,
+        withdrawal::publish_withdrawal,
     };
     use aztec::{
         macros::{functions::{external, initializer, internal, only_self}, storage::storage},
@@ -140,7 +143,7 @@ pub contract AssertedTokenContract {
             message_leaf_index,
         );
 
-        deliver(
+        deliver_note(
             self.context,
             self.storage.balances.at(recipient).insert(AssertedNote::create(self.context, amount)),
         );
@@ -159,7 +162,7 @@ pub contract AssertedTokenContract {
         let change = self.internal._subtract_balance(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES);
 
         if change > 0 {
-            deliver(
+            deliver_note(
                 self.context,
                 self.storage.balances.at(from).insert(AssertedNote::create(self.context, change)),
             );
@@ -167,6 +170,7 @@ pub contract AssertedTokenContract {
 
         let content_hash = get_withdraw_content_hash(l1_recipient, amount);
         self.context.message_portal(portal, content_hash);
+        publish_withdrawal(self.context, content_hash, l1_recipient, amount);
     }
 
     #[external("private")]
@@ -176,13 +180,13 @@ pub contract AssertedTokenContract {
         let change = self.internal._subtract_balance(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES);
 
         if change > 0 {
-            deliver(
+            deliver_note(
                 self.context,
                 self.storage.balances.at(from).insert(AssertedNote::create(self.context, change)),
             );
         }
 
-        deliver(
+        deliver_note(
             self.context,
             self.storage.balances.at(to).insert(AssertedNote::create(self.context, amount)),
         );
