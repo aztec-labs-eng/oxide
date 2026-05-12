@@ -29,9 +29,15 @@ pub contract AssertedTokenContract {
     use aztec::{
         macros::{functions::{external, initializer, internal, only_self}, storage::storage},
         note::{lifecycle::destroy_note, note_getter_options::NoteGetterOptions},
-        protocol::{address::{AztecAddress, EthAddress}, hash::poseidon2_hash, traits::Serialize},
+        protocol::{
+            address::{AztecAddress, EthAddress},
+            constants::CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS,
+            hash::poseidon2_hash,
+            traits::Serialize,
+        },
         state_vars::{Map, Owned, PrivateSet, PublicImmutable, PublicMutable},
     };
+    use contract_instance_registry::ContractInstanceRegistry;
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;
@@ -47,7 +53,11 @@ pub contract AssertedTokenContract {
     #[initializer]
     fn constructor(portal_address: EthAddress) {
         self.storage.portal_address.initialize(portal_address);
-        // TODO: Disable upgradability.
+        ContractInstanceRegistry::at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS)
+            .set_update_delay(
+                60 * 60 * 24 * 365 * 10, // 10 years.
+            )
+            .call(self.context)
     }
 
     // Consumes an L1 -> L2 registration message emitted by `TEEPortal.sol::addTee` and writes
