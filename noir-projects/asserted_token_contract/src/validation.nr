@@ -1,4 +1,5 @@
 use super::{
+    utils::is_block_in_archive,
     asserted_note::AssertedNote,
     da::{
         extract_metadata_da_component, extract_tee_exit_message_hashes_da_component,
@@ -196,10 +197,7 @@ unconstrained fn validate_anchor_block_hash_in_the_past(metadata: TEEMetadata) -
     let pxe_head_header = UtilityContext::new().block_header();
     // Accept the PXE head as well: its archive only contains strictly earlier blocks.
     (pxe_head_header.hash() == metadata.anchor_block_hash)
-        | aztec::oracle::get_membership_witness::is_block_in_archive(
-            pxe_head_header,
-            metadata.anchor_block_hash,
-        )
+        | is_block_in_archive(pxe_head_header, metadata.anchor_block_hash)
 }
 
 // Returns the unique note hash if valid.

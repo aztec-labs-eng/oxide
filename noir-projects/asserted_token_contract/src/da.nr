@@ -1,3 +1,4 @@
+use super::utils::is_block_in_archive;
 use aztec::{
     oracle::capsules,
     protocol::{
@@ -119,10 +120,7 @@ pub unconstrained fn load_tee_metadata_da_capsule(
     // Validate block hash in the past, just in case we signed over a reorged block hash.
     assert(
         (anchor_block_header.hash() == metadata.anchor_block_hash)
-            | aztec::oracle::get_membership_witness::is_block_in_archive(
-                anchor_block_header,
-                metadata.anchor_block_hash,
-            ),
+            | is_block_in_archive(anchor_block_header, metadata.anchor_block_hash),
         "Anchor block hash of TEEMetadata is not in the past",
     );
 

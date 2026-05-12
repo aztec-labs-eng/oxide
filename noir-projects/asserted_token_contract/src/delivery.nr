@@ -8,69 +8,27 @@ use aztec::{
     ephemeral::EphemeralArray,
     messages::{
         discovery::private_notes::process_private_note_msg,
-        encoding::{encode_message, MAX_MESSAGE_CONTENT_LEN},
-        logs::note::MAX_NOTE_PACKED_LEN,
+        encoding::MAX_MESSAGE_CONTENT_LEN,
+        logs::note::{encode_private_note_message_with_msg_type_id, MAX_NOTE_PACKED_LEN},
         message_delivery::{do_private_message_delivery, MessageDelivery},
         msg_type::custom_msg_type_id,
         processing::{MessageContext, NoteValidationRequest},
     },
     note::{note_interface::{NoteHash, NoteType}, NoteMessage},
     oracle::capsules,
-    protocol::{address::AztecAddress, hash::sha256_to_field, traits::{Packable, ToField}},
+    protocol::{address::AztecAddress, hash::sha256_to_field, traits::Packable},
     utils::array::subarray,
 };
 
-global PRIVATE_NOTE_MSG_PLAINTEXT_RESERVED_FIELDS_LEN: u32 = 3;
-
-global PRIVATE_NOTE_MSG_PLAINTEXT_OWNER_INDEX: u32 = 0;
-global PRIVATE_NOTE_MSG_PLAINTEXT_STORAGE_SLOT_INDEX: u32 = 1;
-global PRIVATE_NOTE_MSG_PLAINTEXT_RANDOMNESS_INDEX: u32 = 2;
-
-global MESSAGE_EXPANDED_METADATA_LEN: u32 = 1;
-
 global ASSERTED_NOTE_MSG_TYPE_ID: u64 = custom_msg_type_id(0);
-
-fn encode_asserted_note_message<Note>(
-    note: Note,
-    owner: AztecAddress,
-    storage_slot: Field,
-    randomness: Field,
-    ) -> [Field; PRIVATE_NOTE_MSG_PLAINTEXT_RESERVED_FIELDS_LEN + <Note as Packable>::N + MESSAGE_EXPANDED_METADATA_LEN]
-where
-    Note: NoteType + Packable,
-{
-    let packed_note = note.pack();
-
-    // If PRIVATE_NOTE_MSG_PLAINTEXT_RESERVED_FIELDS_LEN is changed, causing the assertion below to fail, then the
-    // encoding below must be updated as well.
-    std::static_assert(
-        PRIVATE_NOTE_MSG_PLAINTEXT_RESERVED_FIELDS_LEN == 3,
-        "unexpected value for PRIVATE_NOTE_MSG_PLAINTEXT_RESERVED_FIELDS_LEN",
-    );
-
-    let mut msg_content =
-        [0; PRIVATE_NOTE_MSG_PLAINTEXT_RESERVED_FIELDS_LEN + <Note as Packable>::N];
-    msg_content[PRIVATE_NOTE_MSG_PLAINTEXT_OWNER_INDEX] = owner.to_field();
-    msg_content[PRIVATE_NOTE_MSG_PLAINTEXT_STORAGE_SLOT_INDEX] = storage_slot;
-    msg_content[PRIVATE_NOTE_MSG_PLAINTEXT_RANDOMNESS_INDEX] = randomness;
-    for i in 0..packed_note.len() {
-        msg_content[PRIVATE_NOTE_MSG_PLAINTEXT_RESERVED_FIELDS_LEN + i] = packed_note[i];
-    }
-
-    // Notes use the note type id for metadata
-    encode_message(
-        ASSERTED_NOTE_MSG_TYPE_ID,
-        Note::get_id() as u64,
-        msg_content,
-    )
-}
 
 pub fn deliver_note(context: &mut PrivateContext, message: NoteMessage<AssertedNote>) {
     let new_note = message.get_new_note();
 
     do_private_message_delivery(
         context,
-        || encode_asserted_note_message(
+        || encode_private_note_message_with_msg_type_id(
+            ASSERTED_NOTE_MSG_TYPE_ID,
             new_note.note,
             new_note.owner,
             new_note.storage_slot,

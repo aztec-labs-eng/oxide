@@ -17,17 +17,21 @@ ROOT="$(cd .. && pwd)"
 SUBMODULE="$ROOT/aztec_packages"
 NARGO="${NARGO:-$SUBMODULE/noir/noir-repo/target/release/nargo}"
 BB="${BB:-$SUBMODULE/barretenberg/cpp/build/bin/bb}"
+AZTEC_CLI="$SUBMODULE/yarn-project/aztec/dest/bin/index.js"
 
 test -x "$NARGO" || { echo "nargo not found at $NARGO; bootstrap aztec_packages first" >&2; exit 1; }
 test -x "$BB" || { echo "bb not found at $BB; bootstrap aztec_packages first" >&2; exit 1; }
+test -f "$AZTEC_CLI" || { echo "aztec CLI not built at $AZTEC_CLI; bootstrap aztec_packages first" >&2; exit 1; }
+
+# `aztec compile` reads NARGO and BB from env (see aztec/src/cli/cmds/compile.ts), then runs
+# `nargo compile`, `bb aztec_process`, and stamps `aztec_version` into the artifact JSON.
+export NARGO BB
 
 build_contract() {
   echo "==> Building asserted_token_contract"
   (
     cd asserted_token_contract
-    "$NARGO" compile --silence-warnings --inliner-aggressiveness 0 --package asserted_token_contract
-    JSON="target/asserted_token_contract-AssertedTokenContract.json"
-    "$BB" aztec_process -i "$JSON" -o "$JSON" -f
+    node --no-warnings "$AZTEC_CLI" compile --silence-warnings --inliner-aggressiveness 0 --package asserted_token_contract
   )
 }
 

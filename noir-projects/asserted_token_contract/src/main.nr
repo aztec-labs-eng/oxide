@@ -10,6 +10,7 @@ mod balance;
 mod content_hash;
 mod withdrawal;
 mod strict_mode;
+mod utils;
 
 #[aztec(::aztec::macros::AztecConfig::new().custom_message_handler(crate::delivery::note_handler))]
 pub contract AssertedTokenContract {
