@@ -16,44 +16,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 ROOT="$(cd .. && pwd)"
-BUILDER_CLI="$ROOT/aztec_packages/yarn-project/builder/dest/bin/cli.js"
+BUILDER_CLI="node_modules/@aztec/builder/dest/bin/cli.js"
 CONTRACT_JSON="$ROOT/noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json"
 TS_ARTIFACTS_DIR="end-to-end-oxide/artifacts"
 
-# `oxide_poc/yarn-project` and `aztec_packages/yarn-project` are independent yarn
-# workspace roots, so each gets its own copy of `viem`/`abitype` even though they
-# resolve to the same package@version. TypeScript identifies types by file path,
-# so `getContract` from our viem and an `l1Client` typed by aztec_packages's viem
-# are treated as incompatible. Repointing our copies at the aztec_packages copies
-# unifies the paths. Idempotent — re-run after every `yarn install`.
-function relink_aztec_deps {
-  # `oxide_poc/yarn-project` and `aztec_packages/yarn-project` are independent yarn workspace roots,
-  # so each gets its own copy of viem/abitype/etc. even though they resolve to the same package@version.
-  # TypeScript identifies types by file path, so e.g. `getContract` from our viem and an `l1Client`
-  # typed by aztec_packages's viem get treated as incompatible. Repointing our copies at the
-  # aztec_packages copies unifies the paths. Idempotent — re-run after every `yarn install`.
-  #
-  # We extend the same trick to `@trivago/prettier-plugin-sort-imports` so prettier can find the
-  # plugin our symlinked `.prettierrc.json` references without us having to add it to our deps.
-  echo "→ Aligning viem/abitype/prettier-plugin with aztec_packages"
-  relink() {
-    local link_path="node_modules/$1" target="$2"
-    if [ -L "$link_path" ]; then
-      return  # already a symlink — assume it points where we want
-    fi
-    rm -rf "$link_path"
-    mkdir -p "$(dirname "$link_path")"
-    ln -s "$target" "$link_path"
-  }
-  relink viem      "../../aztec_packages/yarn-project/node_modules/viem"
-  relink abitype   "../../aztec_packages/yarn-project/node_modules/viem/node_modules/abitype"
-  relink @trivago/prettier-plugin-sort-imports \
-                   "../../../aztec_packages/yarn-project/node_modules/@trivago/prettier-plugin-sort-imports"
-}
-
 function regen_contract_bindings {
   if [ ! -f "$BUILDER_CLI" ]; then
-    echo "aztec-builder not built; bootstrap aztec_packages first" >&2
+    echo "aztec-builder not found at $BUILDER_CLI; run \`yarn install\` first" >&2
     exit 1
   fi
   if [ ! -f "$CONTRACT_JSON" ]; then
@@ -61,7 +30,9 @@ function regen_contract_bindings {
     exit 1
   fi
   echo "→ Regenerating typed contract bindings under $TS_ARTIFACTS_DIR"
-  (cd "$TS_ARTIFACTS_DIR" && node "$BUILDER_CLI" codegen "$CONTRACT_JSON" -o . -f)
+  local builder_abs
+  builder_abs="$(pwd)/$BUILDER_CLI"
+  (cd "$TS_ARTIFACTS_DIR" && node "$builder_abs" codegen "$CONTRACT_JSON" -o . -f)
 }
 
 function build {
@@ -71,7 +42,6 @@ function build {
   echo "→ Installing yarn deps"
   corepack enable
   yarn install
-  relink_aztec_deps
   regen_contract_bindings
   # `@oxide/l1-contracts` has gitignored auto-generated `as const` ABI files (src/abis/*.ts)
   # produced from foundry's `out/`. Run its `generate` step before tsc walks the workspaces so
@@ -82,7 +52,7 @@ function build {
   yarn workspaces foreach -At --include '@oxide/*' run build
 }
 
-# Mirrors aztec_packages/yarn-project/bootstrap.sh's `format`: prettier across each workspace's `src/`.
+# Runs prettier across each workspace's `src/`.
 # `--check` runs in non-mutating mode for CI; positional args restrict to specific workspace dirs.
 function format {
   local arg="-w"
@@ -149,9 +119,6 @@ function clean_lite {
 
   echo "→ Removing regenerated L2 contract codegen"
   rm -f end-to-end-oxide/artifacts/AssertedTokenContract.ts end-to-end-oxide/artifacts/codegenCache.json
-
-  echo "→ Removing relinked aztec_packages dep symlinks"
-  rm -f node_modules/viem node_modules/abitype node_modules/@trivago/prettier-plugin-sort-imports
 }
 
 # Hard reset to a state equivalent to a fresh checkout of yarn-project/. Removes every untracked

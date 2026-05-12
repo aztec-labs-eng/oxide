@@ -12,12 +12,12 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec/aztec.js": "link:../../aztec_packages/yarn-project/aztec.js",
-    "@aztec/bb.js": "link:../../aztec_packages/barretenberg/ts",
-    "@aztec/constants": "link:../../aztec_packages/yarn-project/constants",
-    "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation",
-    "@aztec/noir-noir_js": "link:../../aztec_packages/noir/packages/noir_js",
-    "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
+    "@aztec/aztec.js": "4.3.0-nightly.20260512-2",
+    "@aztec/bb.js": "4.3.0-nightly.20260512-2",
+    "@aztec/constants": "4.3.0-nightly.20260512-2",
+    "@aztec/foundation": "4.3.0-nightly.20260512-2",
+    "@aztec/noir-noir_js": "4.3.0-nightly.20260512-2",
+    "@aztec/stdlib": "4.3.0-nightly.20260512-2",
     "@oxide/tee": "workspace:^"
   },
   "devDependencies": {

@@ -14,14 +14,14 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 ROOT="$(cd .. && pwd)"
-SUBMODULE="$ROOT/aztec_packages"
-NARGO="${NARGO:-$SUBMODULE/noir/noir-repo/target/release/nargo}"
-BB="${BB:-$SUBMODULE/barretenberg/cpp/build/bin/bb}"
-AZTEC_CLI="$SUBMODULE/yarn-project/aztec/dest/bin/index.js"
+YARN_NM="$ROOT/yarn-project/node_modules"
+NARGO="${NARGO:-$(command -v nargo || true)}"
+BB="${BB:-$YARN_NM/.bin/bb}"
+AZTEC_CLI="$YARN_NM/@aztec/aztec/dest/bin/index.js"
 
-test -x "$NARGO" || { echo "nargo not found at $NARGO; bootstrap aztec_packages first" >&2; exit 1; }
-test -x "$BB" || { echo "bb not found at $BB; bootstrap aztec_packages first" >&2; exit 1; }
-test -f "$AZTEC_CLI" || { echo "aztec CLI not built at $AZTEC_CLI; bootstrap aztec_packages first" >&2; exit 1; }
+test -x "$NARGO" || { echo "nargo not found on PATH; install via 'aztec-up' (https://install.aztec.network) or set NARGO=" >&2; exit 1; }
+test -x "$BB" || { echo "bb not found at $BB; run 'yarn install' in yarn-project/ first" >&2; exit 1; }
+test -f "$AZTEC_CLI" || { echo "aztec CLI not found at $AZTEC_CLI; run 'yarn install' in yarn-project/ first" >&2; exit 1; }
 
 # `aztec compile` reads NARGO and BB from env (see aztec/src/cli/cmds/compile.ts), then runs
 # `nargo compile`, `bb aztec_process`, and stamps `aztec_version` into the artifact JSON.

@@ -17,15 +17,8 @@ module.exports = {
   moduleNameMapper: {
     '^(\\.{1,2}/.*)\\.[cm]?js$': '$1',
   },
-  // jest-resolve canonicalises symlinks, so when our `link:` deps from aztec_packages import
-  // their own siblings, jest walks up from their real path and never reaches our workspace's
-  // node_modules. List those workspace roots explicitly.
-  moduleDirectories: [
-    'node_modules',
-    '<rootDir>/../../node_modules',
-    '<rootDir>/../../../aztec_packages/yarn-project/node_modules',
-  ],
-  setupFiles: ['../../../aztec_packages/yarn-project/foundation/src/jest/setup.mjs'],
-  setupFilesAfterEnv: ['../../../aztec_packages/yarn-project/foundation/src/jest/setupAfterEnv.mjs'],
-  testEnvironment: '../../../aztec_packages/yarn-project/foundation/src/jest/env.mjs',
+  moduleDirectories: ['node_modules', '<rootDir>/../../node_modules'],
+  setupFiles: ['<rootDir>/../../node_modules/@aztec/foundation/src/jest/setup.mjs'],
+  setupFilesAfterEnv: ['<rootDir>/../../node_modules/@aztec/foundation/src/jest/setupAfterEnv.mjs'],
+  testEnvironment: '<rootDir>/../../node_modules/@aztec/foundation/src/jest/env.mjs',
 };

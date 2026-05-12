@@ -14,11 +14,11 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec/ethereum": "link:../../aztec_packages/yarn-project/ethereum",
-    "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation",
-    "@aztec/l1-artifacts": "link:../../aztec_packages/yarn-project/l1-artifacts",
+    "@aztec/ethereum": "4.3.0-nightly.20260512-2",
+    "@aztec/foundation": "4.3.0-nightly.20260512-2",
+    "@aztec/l1-artifacts": "4.3.0-nightly.20260512-2",
     "@oxide/tee-attestation": "workspace:^",
-    "viem": "link:../../aztec_packages/yarn-project/node_modules/viem"
+    "viem": "npm:@aztec/viem@2.38.2"
   },
   "devDependencies": {
     "@types/node": "^22.15.17",

@@ -2,20 +2,20 @@
 src = 'src'
 test = 'test'
 out = 'out'
-solc = "../aztec_packages/l1-contracts/solc-0.8.30"
+solc = "0.8.30"
 evm_version = 'prague'
 optimizer = true
 libs = ['empty-lib']
 skip = ['lib/nitro-validator/**']
 auto_detect_remappings = false
-allow_paths = ['../aztec_packages/l1-contracts']
+allow_paths = ['lib/aztec-l1/l1-contracts']
 remappings = [
-  "@oz/=../aztec_packages/l1-contracts/lib/openzeppelin-contracts/contracts/",
+  "@oz/=lib/aztec-l1/l1-contracts/lib/openzeppelin-contracts/contracts/",
   "@oxide/=src/oxide/",
-  "@aztec/=../aztec_packages/l1-contracts/src/",
-  "@aztec-blob-lib/=../aztec_packages/l1-contracts/src/mock/libraries/",
-  "@zkpassport/=../aztec_packages/l1-contracts/lib/circuits/src/solidity/src/",
-  "@zkpassport-test/=../aztec_packages/l1-contracts/lib/circuits/src/solidity/test/",
+  "@aztec/=lib/aztec-l1/l1-contracts/src/",
+  "@aztec-blob-lib/=lib/aztec-l1/l1-contracts/src/mock/libraries/",
+  "@zkpassport/=lib/aztec-l1/l1-contracts/lib/circuits/src/solidity/src/",
+  "@zkpassport-test/=lib/aztec-l1/l1-contracts/lib/circuits/src/solidity/test/",
   "@test/=test/",
   # Pull TestCertManager (and only TestCertManager) into the parent build by importing
   # nitro-validator's source files + the secp256r1/p384 ECDSA library it depends on.
@@ -24,7 +24,7 @@ remappings = [
   # compile every transitive dep here).
   "@nitro-validator/=lib/nitro-validator/src/",
   "@solarity/=lib/nitro-validator/lib/solidity-lib/contracts/",
-  "forge-std/=../aztec_packages/l1-contracts/lib/forge-std/src/",
+  "forge-std/=lib/aztec-l1/l1-contracts/lib/forge-std/src/",
 ]
 fs_permissions = [
   { access = "read", path = "./test/oxide/fixtures" },

@@ -14,19 +14,19 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 build() {
-  if [ ! -f aztec_packages/bootstrap.sh ]; then
-    git submodule update --init --recursive aztec_packages
-  fi
   if [ ! -f l1-contracts/lib/nitro-validator/foundry.toml ]; then
     git submodule update --init --recursive l1-contracts/lib/nitro-validator
   fi
+  if [ ! -f l1-contracts/lib/aztec-l1/l1-contracts/foundry.toml ]; then
+    git submodule update --init --recursive l1-contracts/lib/aztec-l1
+  fi
 
-  # Submodule bootstrap is a no-op when already up to date.
-  (cd aztec_packages && ./bootstrap.sh)
-
+  # `yarn install` first so noir-projects can call bb/aztec CLIs from yarn-project/node_modules/.bin.
+  # yarn-project's full bootstrap (codegen + workspace build) runs at the end once the contract
+  # JSON exists.
+  (cd yarn-project && corepack enable && yarn install)
   ./noir-projects/bootstrap.sh
   ./l1-contracts/bootstrap.sh
-  # yarn-project's bootstrap owns `yarn install` + relink + codegen + workspace build.
   (cd yarn-project && ./bootstrap.sh)
 }
 
@@ -52,11 +52,9 @@ clean() {
   git clean -ffdx
 }
 
-# Reverses `build` build outputs only — fans out to each subdir's `clean`. Does NOT touch
-# `aztec_packages/` (submodule with its own lifecycle) and does NOT remove
+# Reverses `build` build outputs only — fans out to each subdir's `clean`. Does NOT remove
 # `yarn-project/node_modules` (a `yarn install` artifact, separate concern). Use this for fast
-# iteration when you want to re-trigger codegen / re-build without paying for `yarn install` and
-# the submodule rebuild.
+# iteration when you want to re-trigger codegen / re-build without paying for `yarn install`.
 clean_lite() {
   ./noir-projects/bootstrap.sh clean-lite
   ./l1-contracts/bootstrap.sh clean-lite

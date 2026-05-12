@@ -13,11 +13,11 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec/aztec.js": "link:../../aztec_packages/yarn-project/aztec.js",
-    "@aztec/blob-lib": "link:../../aztec_packages/yarn-project/blob-lib",
-    "@aztec/constants": "link:../../aztec_packages/yarn-project/constants",
-    "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation",
-    "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
+    "@aztec/aztec.js": "4.3.0-nightly.20260512-2",
+    "@aztec/blob-lib": "4.3.0-nightly.20260512-2",
+    "@aztec/constants": "4.3.0-nightly.20260512-2",
+    "@aztec/foundation": "4.3.0-nightly.20260512-2",
+    "@aztec/stdlib": "4.3.0-nightly.20260512-2",
     "@hpke/chacha20poly1305": "^1.8.0",
     "@hpke/core": "^1.9.0",
     "zod": "^3.23.8"

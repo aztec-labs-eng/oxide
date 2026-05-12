@@ -14,10 +14,12 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 ROOT="$(cd .. && pwd)"
-SUBMODULE="$ROOT/aztec_packages"
+YARN_NM="$ROOT/yarn-project/node_modules"
 
-test -x "$SUBMODULE/l1-contracts/solc-0.8.30" \
-  || { echo "Run aztec_packages/bootstrap.sh first" >&2; exit 1; }
+if [ ! -f lib/aztec-l1/l1-contracts/foundry.toml ]; then
+  echo "==> Initializing l1-contracts/lib/aztec-l1 submodule"
+  git submodule update --init --recursive lib/aztec-l1
+fi
 
 build() {
   # The parent build skips lib/nitro-validator/** (see foundry.toml), but the realNitro
@@ -43,11 +45,11 @@ build() {
 # is the contract `TEEPortal` should be wired up against.
 generate() {
   echo "==> Generating EscapeDoorVerifier.sol"
-  local BB="${BB:-$SUBMODULE/barretenberg/cpp/build/bin/bb}"
+  local BB="${BB:-$YARN_NM/.bin/bb}"
   local VK="${VK:-$ROOT/noir-projects/asserted_token_escape_door/target/keys/vk}"
   local OUT=src/oxide/generated/EscapeDoorVerifier.sol
 
-  test -x "$BB" || { echo "bb not found at $BB; bootstrap aztec_packages first" >&2; exit 1; }
+  test -x "$BB" || { echo "bb not found at $BB; run 'yarn install' in yarn-project/ first" >&2; exit 1; }
 
   if [ ! -f "$VK" ]; then
     echo "Error: vk not found at $VK." >&2

@@ -12,13 +12,13 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec/accounts": "link:../../aztec_packages/yarn-project/accounts",
-    "@aztec/aztec.js": "link:../../aztec_packages/yarn-project/aztec.js",
-    "@aztec/blob-lib": "link:../../aztec_packages/yarn-project/blob-lib",
-    "@aztec/constants": "link:../../aztec_packages/yarn-project/constants",
-    "@aztec/ethereum": "link:../../aztec_packages/yarn-project/ethereum",
-    "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation",
-    "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
+    "@aztec/accounts": "4.3.0-nightly.20260512-2",
+    "@aztec/aztec.js": "4.3.0-nightly.20260512-2",
+    "@aztec/blob-lib": "4.3.0-nightly.20260512-2",
+    "@aztec/constants": "4.3.0-nightly.20260512-2",
+    "@aztec/ethereum": "4.3.0-nightly.20260512-2",
+    "@aztec/foundation": "4.3.0-nightly.20260512-2",
+    "@aztec/stdlib": "4.3.0-nightly.20260512-2",
     "@oxide/tee": "workspace:^",
     "@oxide/tee-attestation": "workspace:^"
   },
