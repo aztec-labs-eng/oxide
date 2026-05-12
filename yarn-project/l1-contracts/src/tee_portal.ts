@@ -4,6 +4,7 @@ import { Buffer32 } from '@aztec/foundation/buffer';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { memoize } from '@aztec/foundation/decorators';
 import { EthAddress } from '@aztec/foundation/eth-address';
+import { Signature } from '@aztec/foundation/eth-signature';
 
 import {
   type GetContractReturnType,
@@ -333,8 +334,8 @@ export class TEEPortalContract {
     leafIndex: bigint,
     siblingPath: Fr[],
     checkpointNumber: CheckpointNumber,
-    withdrawalDigest: Buffer,
-    teeSignature: Buffer,
+    withdrawalDigest: Buffer32,
+    teeSignature: Signature,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
@@ -346,8 +347,8 @@ export class TEEPortalContract {
           leafIndex,
           siblingPath.map(p => p.toString()),
           BigInt(checkpointNumber),
-          `0x${withdrawalDigest.toString('hex')}`,
-          `0x${teeSignature.toString('hex')}`,
+          withdrawalDigest.toString(),
+          teeSignature.toString(),
         ]),
       options,
     );
@@ -366,8 +367,8 @@ export class TEEPortalContract {
     leafIndex: bigint,
     frozenPath: Fr[],
     currentPath: Fr[],
-    withdrawalDigest: Buffer,
-    teeSignature: Buffer,
+    withdrawalDigest: Buffer32,
+    teeSignature: Signature,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
@@ -379,8 +380,8 @@ export class TEEPortalContract {
           leafIndex,
           frozenPath.map(p => p.toString()),
           currentPath.map(p => p.toString()),
-          `0x${withdrawalDigest.toString('hex')}`,
-          `0x${teeSignature.toString('hex')}`,
+          withdrawalDigest.toString(),
+          teeSignature.toString(),
         ]),
       options,
     );
@@ -395,9 +396,9 @@ export class TEEPortalContract {
   async withdrawFrozenNotes(
     recipient: EthAddress,
     amount: bigint,
-    nullifiers: Buffer[],
+    nullifiers: Fr[],
     proof: Buffer,
-    teeSignature: Buffer,
+    teeSignature: Signature,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
@@ -405,9 +406,9 @@ export class TEEPortalContract {
         cw.withdrawFrozenNotes([
           recipient.toString(),
           amount,
-          nullifiers.map(n => `0x${n.toString('hex')}` as Hex),
+          nullifiers.map(n => n.toString()),
           `0x${proof.toString('hex')}`,
-          `0x${teeSignature.toString('hex')}`,
+          teeSignature.toString(),
         ]),
       options,
     );

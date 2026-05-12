@@ -22,7 +22,7 @@ use aztec::{
 
 global ASSERTED_NOTE_MSG_TYPE_ID: u64 = custom_msg_type_id(0);
 
-pub fn deliver(context: &mut PrivateContext, message: NoteMessage<AssertedNote>) {
+pub fn deliver_note(context: &mut PrivateContext, message: NoteMessage<AssertedNote>) {
     let new_note = message.get_new_note();
 
     do_private_message_delivery(

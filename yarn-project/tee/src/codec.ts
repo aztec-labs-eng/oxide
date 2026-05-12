@@ -9,7 +9,6 @@ import {
   ForcedExitFinalizationInputSchema,
   ForcedExitFinalizationOutputSchema,
   SignTokenOperationOutputSchema,
-  type TokenOperation,
   TokenOperationSchema,
 } from '@oxide/tee/types.js';
 
@@ -36,18 +35,6 @@ export const AttestationDataSchema = zodFor<AttestationData>()(
   }),
 );
 
-export interface SignTokenOperationParams {
-  operation: TokenOperation;
-  mintBypass: boolean;
-}
-
-export const SignTokenOperationParamsSchema = zodFor<SignTokenOperationParams>()(
-  z.object({
-    operation: TokenOperationSchema,
-    mintBypass: z.boolean(),
-  }),
-);
-
 /**
  * Per-method param + result schemas. The dispatcher on the enclave side re-parses params with
  * the method-specific schema (envelope keeps params as `unknown` so we can route first).
@@ -58,7 +45,7 @@ export const SignTokenOperationParamsSchema = zodFor<SignTokenOperationParams>()
 export const RPC_METHODS = {
   getAttestation: { params: z.undefined(), result: AttestationDataSchema },
   signTokenOperation: {
-    params: SignTokenOperationParamsSchema,
+    params: TokenOperationSchema,
     result: SignTokenOperationOutputSchema,
   },
   signExitFinalization: { params: ExitFinalizationInputSchema, result: ExitFinalizationOutputSchema },

@@ -4,14 +4,17 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { RollupContract } from '@aztec/ethereum/contracts/rollup';
 import { BlockNumber } from '@aztec/foundation/branded-types';
 import { retryUntil } from '@aztec/foundation/retry';
-import { BlockHash } from '@aztec/stdlib/block';
 import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
+import { TxHash } from '@aztec/stdlib/tx';
 
-import { getReferenceBlockHashForArchive, produceArchivedEffectsHints } from '@oxide/oxide-client/index.js';
+import {
+  fetchPublishedWithdrawal,
+  getReferenceBlockHashForArchive,
+  produceArchivedEffectsHints,
+} from '@oxide/oxide-client/index.js';
 import { fetchSignerApprovalWitness } from '@oxide/oxide-client/signer_approval.js';
 import { getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
-import type { GrumpkinPoseidonSignature } from '@oxide/tee/types.js';
 
 import { type Hex, getAddress } from 'viem';
 
@@ -19,46 +22,30 @@ import TEEPortalArtifact from '../../../../l1-contracts/out/TEEPortal.sol/TEEPor
 import * as env from '../lib/env.js';
 import { setupContext } from '../lib/setup.js';
 
-interface ResumeBlob {
-  burnTxHash: string;
-  l1Recipient: string;
-  amount: string;
-  anchorBlockHash: string;
-  exitSignature: { sLo: string; sHi: string; eLo: string; eHi: string };
-}
-
-function decodeResumeBlob(blob: string): ResumeBlob {
-  try {
-    return JSON.parse(Buffer.from(blob, 'base64').toString('utf8')) as ResumeBlob;
-  } catch (err) {
-    throw new Error(`Could not decode resume blob; check the value printed by withdraw-initiate. (${err})`);
-  }
-}
-
 async function main() {
-  const fromAlias = process.argv[2];
-  const blobArg = process.argv[3];
-  if (!fromAlias || !blobArg) {
-    throw new Error('Usage: yarn workspace @oxide/scripts ops:withdraw-finalize <from-alias> <resume-blob>');
+  const burnTxHashStr = process.argv[2];
+  if (!burnTxHashStr) {
+    throw new Error('Usage: yarn workspace @oxide/scripts ops:withdraw-finalize <burn-tx-hash>');
   }
-  const blob = decodeResumeBlob(blobArg);
-  const burnTxHash = blob.burnTxHash;
-  const l1Recipient = EthAddress.fromString(blob.l1Recipient);
-  const amount = BigInt(blob.amount);
-  const burnAnchorBlockHash = BlockHash.fromString(blob.anchorBlockHash);
+  const burnTxHash = TxHash.fromString(burnTxHashStr);
 
-  const ctx = await setupContext({ aliases: [fromAlias], l1: true, tee: true });
+  const ctx = await setupContext({ l1: true, tee: true });
   const teeSigner = ctx.teeSigner!;
   const portalAddr = env.portalAddress();
   const l2TokenAddr = env.l2TokenAddress();
 
-  const { TxHash } = await import('@aztec/stdlib/tx');
-  const burnTxHashObj = TxHash.fromString(burnTxHash);
-  const burnReceipt = await ctx.node.getTxReceipt(burnTxHashObj);
+  const burnReceipt = await ctx.node.getTxReceipt(burnTxHash);
   if (burnReceipt.blockNumber === undefined) {
-    throw new Error(`Burn tx ${burnTxHash} has no blockNumber yet; was it mined?`);
+    throw new Error(`Burn tx ${burnTxHashStr} has no blockNumber yet; was it mined?`);
   }
 
+  console.log(`Reading published withdrawal data from burn tx ${burnTxHashStr}...`);
+  const published = await fetchPublishedWithdrawal(ctx.node, burnTxHash);
+  const { l1Recipient, amount, signature: exitSignature, anchorBlockHash: burnAnchorBlockHash } = published;
+  console.log(`  recipient=${l1Recipient.toString()} amount=${amount}`);
+
+  // Defense against a tampered log: recompute the content hash from the published (recipient,
+  // amount) and assert the resulting L2->L1 message exists in the burn tx's outbox.
   const expectedContent = getWithdrawContentHash(l1Recipient, amount);
   const expectedMessageHash = computeL2ToL1MessageHash({
     l2Sender: l2TokenAddr,
@@ -75,12 +62,12 @@ async function main() {
   }
   const burnCheckpoint = burnBlock.checkpointNumber;
 
-  console.log(`Waiting for burn tx ${burnTxHash} to be proven on L1 (checkpoint ${burnCheckpoint})...`);
+  console.log(`Waiting for burn tx ${burnTxHashStr} to be proven on L1 (checkpoint ${burnCheckpoint})...`);
   await waitForProven(ctx.node, burnReceipt, { provenTimeout: 60 * 60 });
 
   console.log('Fetching L2→L1 membership witness...');
   const witness = await retryUntil(
-    () => computeL2ToL1MembershipWitness(ctx.node, expectedMessageHash, burnTxHashObj),
+    () => computeL2ToL1MembershipWitness(ctx.node, expectedMessageHash, burnTxHash),
     'L2→L1 membership witness',
     0,
     15,
@@ -96,7 +83,7 @@ async function main() {
     throw new Error(`Archive for burn checkpoint ${burnCheckpoint} not yet committed on L1`);
   }
 
-  const { effects, hints } = await produceArchivedEffectsHints(ctx.node, burnTxHashObj, archiveRoot);
+  const { effects, hints } = await produceArchivedEffectsHints(ctx.node, burnTxHash, archiveRoot);
 
   // The burn tx's block (hints.txEffectsHints.txBlockHeader) is already authenticated against
   // archiveRoot by checkAncestorEffectsHintsAtArchiveRoot, so the TEE uses its public data tree
@@ -108,13 +95,6 @@ async function main() {
     teeSigner.publicKey.y,
     await hints.txEffectsHints.txBlockHeader.hash(),
   );
-
-  const exitSignature: GrumpkinPoseidonSignature = {
-    sLo: Fr.fromHexString(blob.exitSignature.sLo),
-    sHi: Fr.fromHexString(blob.exitSignature.sHi),
-    eLo: Fr.fromHexString(blob.exitSignature.eLo),
-    eHi: Fr.fromHexString(blob.exitSignature.eHi),
-  };
 
   const burnAnchorBlockHashMembershipWitness = await ctx.node.getBlockHashMembershipWitness(
     await getReferenceBlockHashForArchive(ctx.node, archiveRoot),
@@ -134,7 +114,7 @@ async function main() {
     signerApprovalWitness,
   });
 
-  if (!finalization.messageHash.equals(expectedMessageHash.toBuffer())) {
+  if (!finalization.messageHash.equals(expectedMessageHash)) {
     throw new Error('Finalization message hash does not match expected L2→L1 message hash.');
   }
 
@@ -144,14 +124,14 @@ async function main() {
     abi: TEEPortalArtifact.abi,
     functionName: 'withdraw',
     args: [
-      l1Recipient.toString() as Hex,
+      l1Recipient.toString(),
       amount,
       epochNumber,
       leafIndex,
       siblingPath,
       BigInt(burnCheckpoint),
-      `0x${finalization.initiationDigest.toString('hex')}` as Hex,
-      `0x${finalization.signature.toString('hex')}` as Hex,
+      finalization.initiationDigest.toString(),
+      finalization.signature.toString(),
     ],
   });
   await ctx.l1Client.waitForTransactionReceipt({ hash: withdrawHash });

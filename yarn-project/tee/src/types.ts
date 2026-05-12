@@ -2,8 +2,10 @@ import { Fr, GrumpkinScalar, type Point } from '@aztec/aztec.js/fields';
 import { Poseidon2Sponge, SpongeBlob } from '@aztec/blob-lib';
 import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
+import { Signature } from '@aztec/foundation/eth-signature';
 import { type ZodFor, schemas, zodFor } from '@aztec/foundation/schemas';
 import type { Tuple } from '@aztec/foundation/serialize';
+import { isHex } from '@aztec/foundation/string';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { type BlockHash, EthAddress } from '@aztec/stdlib/block';
@@ -12,6 +14,16 @@ import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/tre
 import { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
 import { z } from 'zod';
+
+// TODO(alvaro): `schemas.Buffer32` upstream is `z.string().transform(Buffer32.fromString)`. `Buffer32.fromString`
+// reads `this.SIZE`, so zod calling it unbound as `effect.transform(...)` makes `this` the effect
+// descriptor and the length check always blows up with "Expected NaN characters long". Wrap the
+// static call in an arrow so the class context is preserved. Drop this and use `schemas.Buffer32`
+// once upstream switches to `Buffer32.SIZE` (or a bound reference).
+const buffer32Schema = z
+  .string()
+  .refine(isHex, 'Not a valid hex string')
+  .transform(s => Buffer32.fromString(s));
 
 export const BALANCES_STORAGE_SLOT = 3;
 export const APPROVED_SIGNERS_STORAGE_SLOT = new Fr(4);
@@ -358,21 +370,21 @@ export interface ExitFinalizationOutput {
    * `sha256(TeeSignedData(EXIT, ...).toFields())` so it is unique per
    * (operation, exitIndex) - the first TEE binding.
    */
-  initiationDigest: Buffer;
-  /** 32-byte outbox-leaf hash for the exit, same value L1 rebuilds from the withdraw params. */
-  messageHash: Buffer;
+  initiationDigest: Buffer32;
+  /** L2->L1 message hash for the exit, same value L1 rebuilds from the withdraw params. */
+  messageHash: Fr;
   /** 32-byte ECDSA preimage hash `TEEPortal.withdraw` recomputes. */
-  finalDigest: Buffer;
-  /** 65-byte (r || s || v) ECDSA signature the portal recovers. */
-  signature: Buffer;
+  finalDigest: Buffer32;
+  /** ECDSA signature the portal recovers. */
+  signature: Signature;
 }
 
 export const ExitFinalizationOutputSchema = zodFor<ExitFinalizationOutput>()(
   z.object({
-    initiationDigest: schemas.Buffer,
-    messageHash: schemas.Buffer,
-    finalDigest: schemas.Buffer,
-    signature: schemas.Buffer,
+    initiationDigest: buffer32Schema,
+    messageHash: schemas.Fr,
+    finalDigest: buffer32Schema,
+    signature: Signature.schema,
   }),
 );
 
@@ -407,21 +419,21 @@ export const ForcedExitFinalizationInputSchema = zodFor<ForcedExitFinalizationIn
 
 export interface ForcedExitFinalizationOutput {
   /** Active source nullifiers to pass to `TEEPortal.withdrawFrozenNotes`. */
-  nullifiers: Buffer[];
+  nullifiers: Fr[];
   /** Public inputs signed for L1 and passed to the Noir verifier. */
-  publicInputs: Buffer[];
+  publicInputs: Fr[];
   /** 32-byte ECDSA preimage hash `TEEPortal.withdrawFrozenNotes` recomputes. */
-  finalDigest: Buffer;
-  /** 65-byte (r || s || v) ECDSA signature the portal recovers. */
-  signature: Buffer;
+  finalDigest: Buffer32;
+  /** ECDSA signature the portal recovers. */
+  signature: Signature;
 }
 
 export const ForcedExitFinalizationOutputSchema = zodFor<ForcedExitFinalizationOutput>()(
   z.object({
-    nullifiers: z.array(schemas.Buffer),
-    publicInputs: z.array(schemas.Buffer),
-    finalDigest: schemas.Buffer,
-    signature: schemas.Buffer,
+    nullifiers: z.array(schemas.Fr),
+    publicInputs: z.array(schemas.Fr),
+    finalDigest: buffer32Schema,
+    signature: Signature.schema,
   }),
 );
 
@@ -481,7 +493,7 @@ export interface TeeSigner {
   readonly encryptionPublicKey: Buffer32;
 
   withBridgeContext(bridgeContext: BridgeContext): TeeSigner;
-  signTokenOperation(operation: TokenOperation, mintBypass: boolean): Promise<SignTokenOperationOutput>;
+  signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput>;
   signExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput>;
   signFrozenExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput>;
   signForcedExitFinalization(input: ForcedExitFinalizationInput): Promise<ForcedExitFinalizationOutput>;

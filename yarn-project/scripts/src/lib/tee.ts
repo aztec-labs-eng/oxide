@@ -1,7 +1,7 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
 
-import { RemoteTeeSigner } from '@oxide/tee-enclave/remote_signer.js';
+import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
 import type { BridgeContext, TeeSigner } from '@oxide/tee/types.js';
 
 import { l2TokenAddress, portalAddress, requireEnv } from './env.js';
@@ -57,10 +57,11 @@ export async function loadTeeSigner(node: AztecNode): Promise<TeeSigner> {
   const url = enclaveUrlFromEnv();
   // Build bridgeContext eagerly so getAttestation() can verify the user_data binding
   // (signing pk ‖ eth ‖ X25519 pk ‖ bridge) and trust the encryption pubkey before any
-  // signing call seals to it. allowUnverifiedNitro is needed until in-process COSE/CBOR
-  // parsing lands; until then the operator vouches for the attestation out-of-band.
+  // signing call seals to it. Verification is in-process now (COSE parse + ES384 sig + chain
+  // walk), but we don't pass `trustedRootCertificates` because the operator doesn't have
+  // AWS's Nitro root cached locally — once that's wired in, pass it here to pin trust.
   const bridgeContext = await buildBridgeContext(node);
-  const signer = new RemoteTeeSigner(url, bridgeContext, { allowUnverifiedNitro: true });
+  const signer = new RemoteTeeSigner(url, bridgeContext);
   await signer.getAttestation();
   return signer;
 }

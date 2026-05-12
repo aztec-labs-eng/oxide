@@ -33,7 +33,7 @@ async function main() {
 
   console.log(`Initiating withdraw of ${amount} from ${fromAlias} → L1 ${l1Recipient.toString()}`);
 
-  const { receipt, tokenOperation, signOutput } = await ops.withdraw(
+  const { receipt } = await ops.withdraw(
     { wallet: ctx.wallet, node: ctx.node, signer: ctx.teeSigner!, contract: token, paymentMethod: ctx.paymentMethod },
     from.address,
     l1Recipient,
@@ -42,25 +42,10 @@ async function main() {
   );
   console.log(`  burn tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
 
-  const blob = Buffer.from(
-    JSON.stringify({
-      burnTxHash: receipt.txHash.toString(),
-      l1Recipient: l1Recipient.toString(),
-      amount: amount.toString(),
-      anchorBlockHash: (await tokenOperation.anchorBlockHeader.hash()).toString(),
-      exitSignature: {
-        sLo: signOutput.exitSignatures[0].sLo.toString(),
-        sHi: signOutput.exitSignatures[0].sHi.toString(),
-        eLo: signOutput.exitSignatures[0].eLo.toString(),
-        eHi: signOutput.exitSignatures[0].eHi.toString(),
-      },
-    }),
-  ).toString('base64');
-
   console.log('');
-  console.log('Once the burn epoch is proven on L1 (testnet: minutes to hours), finalize with:');
+  console.log('Once the burn epoch is proven on L1 (testnet: minutes to an hour), finalize with:');
   console.log('');
-  console.log(`  yarn workspace @oxide/scripts ops:withdraw-finalize ${fromAlias} ${blob}`);
+  console.log(`  yarn workspace @oxide/scripts ops:withdraw-finalize ${receipt.txHash.toString()}`);
 }
 
 main().catch(err => {

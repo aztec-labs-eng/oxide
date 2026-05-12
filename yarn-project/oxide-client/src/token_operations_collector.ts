@@ -1,7 +1,6 @@
 import { ARCHIVE_HEIGHT } from '@aztec/constants';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { GrumpkinScalar } from '@aztec/foundation/curves/grumpkin';
-import type { Tuple } from '@aztec/foundation/serialize';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
@@ -23,6 +22,7 @@ import { fetchSignerApprovalWitness } from './signer_approval.js';
 
 const NULLIFICATION_EFFECT_TYPE = 1;
 const INSERTION_EFFECT_TYPE = 2;
+const WITHDRAWAL_EFFECT_TYPE = 3;
 
 // NullificationEffect serialization layout (from effects.nr):
 //   [0] typ (u8), [1] amount (u128), [2] owner (AztecAddress), [3] randomness (Field),
@@ -130,7 +130,7 @@ export function collectTokenEffects(
       throw new Error('Empty offchain effect data');
     }
 
-    const typ = Number(effect.data[0].toBigInt());
+    const typ = effect.data[0].toNumber();
     switch (typ) {
       case NULLIFICATION_EFFECT_TYPE:
         nullifiedNotes.push(parseNullificationEffect(effect.data));
@@ -144,6 +144,9 @@ export function collectTokenEffects(
         });
         break;
       }
+      case WITHDRAWAL_EFFECT_TYPE:
+        // TODO: Not necessary to collect withdrawal effects for now.
+        break;
       default:
         throw new Error(`Unknown effect type ${typ}`);
     }
@@ -200,11 +203,7 @@ export async function buildTokenOperation(
       // operation's anchor, no real witness exists. The signer short-circuits on equality and
       // never consults the witness, so we stuff in a zero-filled placeholder in that case.
       const anchorBlockHashMembershipWitness = creationMetadata.anchorBlockHash.equals(anchorBlockHash)
-        ? new MembershipWitness<typeof ARCHIVE_HEIGHT>(
-            ARCHIVE_HEIGHT,
-            0n,
-            Array(ARCHIVE_HEIGHT).fill(Fr.zero()) as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
-          )
+        ? MembershipWitness.empty(ARCHIVE_HEIGHT)
         : await node.getBlockHashMembershipWitness(anchorBlockHash, creationMetadata.anchorBlockHash);
       if (!anchorBlockHashMembershipWitness) {
         throw new Error(

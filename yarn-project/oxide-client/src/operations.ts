@@ -7,11 +7,13 @@ import type { Wallet } from '@aztec/aztec.js/wallet';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
 
+import { getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
 import type { SignTokenOperationOutput, TeeSigner, TokenOperation } from '@oxide/tee/types.js';
 import { TEEMetadata } from '@oxide/tee/types.js';
 
 import {
   NOTE_SIGNATURE_CAPSULE_SLOT,
+  WITHDRAWAL_SIGNATURE_CAPSULE_SLOT,
   buildSeedCapsule,
   buildStrictModeCapsule,
   buildTeeExitMessageHashesCapsule,
@@ -87,10 +89,8 @@ export async function deposit(
     exits: [],
   });
 
-  const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } = await signer.signTokenOperation(
-    tokenOperation,
-    false,
-  );
+  const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } =
+    await signer.signTokenOperation(tokenOperation);
 
   const signatureCapsules = await Promise.all(
     tokenOperation.createdNotes.map(async (note, i) => {
@@ -146,10 +146,8 @@ export async function transfer(
 
   const tokenOperation = await buildTokenOperation(node, contract.address, anchorBlockHeader, collected, spendMetadata);
 
-  const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } = await signer.signTokenOperation(
-    tokenOperation,
-    false,
-  );
+  const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } =
+    await signer.signTokenOperation(tokenOperation);
 
   const signatureCapsules = await Promise.all(
     tokenOperation.createdNotes.map(async (note, i) => {
@@ -216,7 +214,7 @@ export async function withdraw(
     },
   );
 
-  const signOutput = await signer.signTokenOperation(tokenOperation, false);
+  const signOutput = await signer.signTokenOperation(tokenOperation);
   const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } = signOutput;
 
   const signatureCapsules = await Promise.all(
@@ -227,9 +225,20 @@ export async function withdraw(
     }),
   );
 
-  const withdrawCall = contract.methods
-    .withdraw(from, l1Recipient, amount)
-    .with({ capsules: [seedCapsule, buildStrictModeCapsule(contract.address), ...signatureCapsules] });
+  // The contract's `publish_withdrawal` reads the exit signature from this capsule
+  // (keyed by withdraw content hash) and emits it in the public withdrawal log so
+  // a third party can finalize from just the burn tx hash.
+  const withdrawContentHash = getWithdrawContentHash(l1Recipient, amount);
+  const exitSig = signOutput.exitSignatures[0];
+  const withdrawalSignatureCapsule = new Capsule(
+    contract.address,
+    await poseidon2Hash([WITHDRAWAL_SIGNATURE_CAPSULE_SLOT, withdrawContentHash]),
+    [exitSig.sLo, exitSig.sHi, exitSig.eLo, exitSig.eHi],
+  );
+
+  const withdrawCall = contract.methods.withdraw(from, l1Recipient, amount).with({
+    capsules: [seedCapsule, buildStrictModeCapsule(contract.address), withdrawalSignatureCapsule, ...signatureCapsules],
+  });
   const publishDaCall = contract.methods.publish_da().with({
     capsules: [
       buildTeeNotesCapsule(contract.address, teeNotes),

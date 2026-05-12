@@ -97,7 +97,7 @@ export class Bridge {
 
   /**
    * L1 deposit: lock `amount` of underlying ERC20 in the portal, addressed (via stealth recipient hash)
-   * to `recipient`. The portal mints an inbox L1 -> L2 message; the returned `{ sharedSecret,
+   * to `recipient`. The portal inserts an inbox L1 -> L2 message; the returned `{ sharedSecret,
    * messageLeafIndex, messageKey }` is what the matching `claim` call needs.
    */
   async deposit(recipient: AztecAddress, amount: bigint, sharedSecret: Fr = Fr.random()): Promise<DepositResult> {

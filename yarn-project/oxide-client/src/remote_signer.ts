@@ -2,6 +2,19 @@ import { Point } from '@aztec/aztec.js/fields';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import type { EthAddress } from '@aztec/stdlib/block';
 
+import {
+  type AttestationData,
+  type RpcMethod,
+  type RpcParams,
+  type RpcResult,
+  decodeResponse,
+  decodeResponseEnvelope,
+  encodeEncryptedRequest,
+  encodeRequest,
+  parseInnerResult,
+} from '@oxide/tee/codec.js';
+import { sealRequest } from '@oxide/tee/encryption.js';
+import { FrameReader, frame } from '@oxide/tee/framing.js';
 import type {
   BridgeContext,
   ExitFinalizationInput,
@@ -14,27 +27,16 @@ import type {
 } from '@oxide/tee/types.js';
 
 import { verifyAttestation } from './attestation_verify.js';
-import {
-  type AttestationData,
-  type RpcMethod,
-  type RpcParams,
-  type RpcResult,
-  decodeResponse,
-  decodeResponseEnvelope,
-  encodeEncryptedRequest,
-  encodeRequest,
-  parseInnerResult,
-} from './codec.js';
-import { sealRequest } from './encryption.js';
-import { FrameReader, frame } from './framing.js';
 
 export interface RemoteTeeSignerOptions {
   timeoutMs?: number;
   /**
-   * Allow real-Nitro (non-stub) attestations whose user_data we don't verify in-process yet.
-   * Default `false` — set explicitly only after externally verifying the COSE_Sign1 doc.
+   * Optional trust anchors for the COSE certificate chain. Omit when the caller can't supply
+   * one out-of-band (the chain walk + signature verification still happen — only the
+   * trust-anchor pinning is skipped). Pass the real AWS Nitro root cert here once it's wired
+   * into the operator scripts to pin against a known anchor.
    */
-  allowUnverifiedNitro?: boolean;
+  trustedRootCertificates?: Buffer[];
 }
 
 /**
@@ -56,7 +58,7 @@ export class RemoteTeeSigner implements TeeSigner {
   private verifiedEncryptionPubkey?: Buffer;
   private readonly timeoutMs: number;
   private readonly bridgeContext: BridgeContext;
-  private readonly allowUnverifiedNitro: boolean;
+  private readonly trustedRootCertificates?: Buffer[];
 
   constructor(
     private readonly url: string,
@@ -65,7 +67,7 @@ export class RemoteTeeSigner implements TeeSigner {
   ) {
     this.timeoutMs = options.timeoutMs ?? 60_000;
     this.bridgeContext = bridgeContext;
-    this.allowUnverifiedNitro = options.allowUnverifiedNitro ?? false;
+    this.trustedRootCertificates = options.trustedRootCertificates;
   }
 
   /**
@@ -88,7 +90,7 @@ export class RemoteTeeSigner implements TeeSigner {
   verifyAttestation(): Buffer {
     const attestation = this.requireAttestation();
     const verified = verifyAttestation(attestation, this.bridgeContext, {
-      allowUnverifiedNitro: this.allowUnverifiedNitro,
+      trustedRootCertificates: this.trustedRootCertificates,
     });
     this.verifiedEncryptionPubkey = verified.encryptionPublicKey;
     return verified.encryptionPublicKey;
@@ -113,8 +115,8 @@ export class RemoteTeeSigner implements TeeSigner {
     );
   }
 
-  signTokenOperation(operation: TokenOperation, mintBypass: boolean): Promise<SignTokenOperationOutput> {
-    return this.call('signTokenOperation', { operation, mintBypass });
+  signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
+    return this.call('signTokenOperation', operation);
   }
 
   signExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput> {

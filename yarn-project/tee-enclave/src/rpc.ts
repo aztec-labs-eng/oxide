@@ -1,3 +1,15 @@
+import { type AttestationProvider, buildAttestationUserData } from '@oxide/tee/attestation.js';
+import {
+  type AttestationData,
+  type RpcMethod,
+  decodeRequest,
+  encodeEncryptedResponse,
+  encodeErrorResponse,
+  encodeOkResponse,
+  parseParams,
+} from '@oxide/tee/codec.js';
+import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest } from '@oxide/tee/encryption.js';
+import { FrameReader, frame } from '@oxide/tee/framing.js';
 import { LocalTeeSigner } from '@oxide/tee/signer.js';
 import type {
   BridgeContext,
@@ -7,19 +19,6 @@ import type {
 } from '@oxide/tee/types.js';
 
 import * as net from 'node:net';
-
-import { type AttestationProvider, buildAttestationUserData } from './attestation.js';
-import {
-  type AttestationData,
-  type RpcMethod,
-  decodeRequest,
-  encodeEncryptedResponse,
-  encodeErrorResponse,
-  encodeOkResponse,
-  parseParams,
-} from './codec.js';
-import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest } from './encryption.js';
-import { FrameReader, frame } from './framing.js';
 
 export interface EnclaveDispatcher {
   handle(method: RpcMethod, params: unknown): Promise<unknown>;
@@ -96,8 +95,7 @@ export class EnclaveSession implements EnclaveDispatcher {
       case 'getAttestation':
         return this.attestation;
       case 'signTokenOperation': {
-        const { operation, mintBypass } = params as { operation: TokenOperation; mintBypass: boolean };
-        return await this.signer.signTokenOperation(operation, mintBypass);
+        return await this.signer.signTokenOperation(params as TokenOperation);
       }
       case 'signExitFinalization':
         return await this.signer.signExitFinalization(params as ExitFinalizationInput);

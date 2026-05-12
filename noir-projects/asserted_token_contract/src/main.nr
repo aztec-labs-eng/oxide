@@ -8,6 +8,8 @@ mod delivery;
 mod da;
 mod balance;
 mod content_hash;
+mod withdrawal;
+mod strict_mode;
 mod utils;
 
 #[aztec(::aztec::macros::AztecConfig::new().custom_message_handler(crate::delivery::note_handler))]
@@ -24,15 +26,22 @@ pub contract AssertedTokenContract {
             TEE_EXIT_MESSAGE_HASHES_DA_TAG, TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG,
             TEE_REQUIRED_NULLIFIERS_DA_TAG, TEEMetadata, to_log_ciphertext,
         },
-        delivery::deliver,
+        delivery::deliver_note,
         effects::emit_nullification_effect,
+        withdrawal::publish_withdrawal,
     };
     use aztec::{
         macros::{functions::{external, initializer, internal, only_self}, storage::storage},
         note::{lifecycle::destroy_note, note_getter_options::NoteGetterOptions},
-        protocol::{address::{AztecAddress, EthAddress}, hash::poseidon2_hash, traits::Serialize},
+        protocol::{
+            address::{AztecAddress, EthAddress},
+            constants::CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS,
+            hash::poseidon2_hash,
+            traits::Serialize,
+        },
         state_vars::{Map, Owned, PrivateSet, PublicImmutable, PublicMutable},
     };
+    use contract_instance_registry::ContractInstanceRegistry;
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;
@@ -48,16 +57,11 @@ pub contract AssertedTokenContract {
     #[initializer]
     fn constructor(portal_address: EthAddress) {
         self.storage.portal_address.initialize(portal_address);
-        // TODO: Disable upgradability.
-    }
-
-    // Test-only fallback for flows that do not go through the L1 portal (e.g. the mint-only
-    // e2e_asserted_token test). Production signer approval must flow through
-    // `consume_signer_registration` below so the Grumpkin identity is bound on L1.
-    // TODO(oxide/registry): remove once all tests use the L1 -> L2 registration path.
-    #[external("public")]
-    fn add_approved_signer_unchecked(pub_key_x: Field, pub_key_y: Field) {
-        self.storage.approved_signers.at(poseidon2_hash([pub_key_x, pub_key_y])).write(true);
+        ContractInstanceRegistry::at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS)
+            .set_update_delay(
+                60 * 60 * 24 * 365 * 10, // 10 years.
+            )
+            .call(self.context)
     }
 
     // Consumes an L1 -> L2 registration message emitted by `TEEPortal.sol::addTee` and writes
@@ -105,15 +109,6 @@ pub contract AssertedTokenContract {
         unsafe { store_note_index(self.context.this_address(), 0) };
     }
 
-    // TODO(oxide/registry): remove once all tests use the L1 -> L2 registration path.
-    #[external("private")]
-    fn mint(to: AztecAddress, amount: u128) {
-        deliver(
-            self.context,
-            self.storage.balances.at(to).insert(AssertedNote::create(self.context, amount)),
-        );
-    }
-
     // Consumes one L1 -> L2 claim message and credits `amount` into `recipient`'s
     // private balance. The caller must know `shared_secret` - the L1 depositor
     // derived `recipientHash` from the same shared_secret, so supplying the wrong
@@ -149,7 +144,7 @@ pub contract AssertedTokenContract {
             message_leaf_index,
         );
 
-        deliver(
+        deliver_note(
             self.context,
             self.storage.balances.at(recipient).insert(AssertedNote::create(self.context, amount)),
         );
@@ -168,7 +163,7 @@ pub contract AssertedTokenContract {
         let change = self.internal._subtract_balance(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES);
 
         if change > 0 {
-            deliver(
+            deliver_note(
                 self.context,
                 self.storage.balances.at(from).insert(AssertedNote::create(self.context, change)),
             );
@@ -176,6 +171,7 @@ pub contract AssertedTokenContract {
 
         let content_hash = get_withdraw_content_hash(l1_recipient, amount);
         self.context.message_portal(portal, content_hash);
+        publish_withdrawal(self.context, content_hash, l1_recipient, amount);
     }
 
     #[external("private")]
@@ -185,13 +181,13 @@ pub contract AssertedTokenContract {
         let change = self.internal._subtract_balance(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES);
 
         if change > 0 {
-            deliver(
+            deliver_note(
                 self.context,
                 self.storage.balances.at(from).insert(AssertedNote::create(self.context, change)),
             );
         }
 
-        deliver(
+        deliver_note(
             self.context,
             self.storage.balances.at(to).insert(AssertedNote::create(self.context, amount)),
         );

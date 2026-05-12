@@ -32,14 +32,15 @@
 // fields (portal, chainId, l2Bridge, rollupVersion) are intentionally absent — they're compiled
 // into the enclave image, so PCR0 already commits to them.
 //
-// Requires: `openssl` and foundry's `cast` on PATH. (`cast` is used for keccak only.)
+// Requires: `openssl` on PATH.
 import { Buffer32 } from '@aztec/foundation/buffer';
+import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { execFileSync } from 'node:child_process';
 import { createHash, createSign } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { argv, exit } from 'node:process';
@@ -159,34 +160,53 @@ export interface TestAttestationFixture {
   summary: Summary;
 }
 
+/** PCR0 measurement used by the local-mode TEE. Stable across calls so the on-chain
+ *  approved-PCR0 allowlist entry stays valid across enclave restarts. The exact bytes don't
+ *  matter — `MockNitroValidator` doesn't care about PCR0 content, only that the operator
+ *  pre-allowlists `keccak256(pcr0)`. Picking a fixed dev constant gives us a stable identity. */
+export const LOCAL_DEV_PCR0 = sha384(Buffer.from('oxide-test-pcr0'));
+
+export interface TestCertChain {
+  /** Self-signed root P-384 cert, PEM-encoded. */
+  rootPem: Buffer;
+  /** Root EC private key, PEM-encoded. */
+  rootKey: Buffer;
+  /** Same root cert, DER-encoded — embedded into the Nitro cabundle. */
+  rootDer: Buffer;
+  /** Leaf P-384 cert that signs the COSE_Sign1 attestation, PEM-encoded. */
+  leafPem: Buffer;
+  /** Leaf EC private key, PEM-encoded. Held in-memory and used per `signCoseAttestation` call. */
+  leafKey: Buffer;
+  /** Same leaf cert, DER-encoded — embedded as the COSE `certificate` field. */
+  leafDer: Buffer;
+  /** Intermediate CA PEMs, ordered root-→-leafParent. Empty when `cabundleCount = 0`. */
+  cabundlePems: Buffer[];
+  /** Intermediate CA private keys, matches `cabundlePems` by index. */
+  cabundleKeys: Buffer[];
+  /** Intermediate CAs, DER-encoded — appended to the Nitro `cabundle` after `rootDer`. */
+  cabundleDers: Buffer[];
+  /** Forward-compat `TestCertManager` constructor args. The off-chain mock validator doesn't
+   *  read these; persisting them keeps the door open to flipping to real on-chain validation. */
+  rootArgs: RootArgs;
+}
+
+export interface GenerateTestCertChainOptions {
+  /** Number of intermediate CAs between root and leaf. Default 0. */
+  cabundleCount?: number;
+}
+
 /**
- * Produce a fake-Nitro attestation in memory. Defaults give a fresh random TEE — pin specific
- * fields (e.g. for "same TEE, foreign root" tests) via `opts`.
+ * Mint a (root, [cabundle...], leaf) P-384 cert chain via openssl. Returns everything in-memory;
+ * no disk side effects past a transient tmpdir that's cleaned up before return.
+ *
+ * Use {@link writeCertChainToDir} to persist for re-use across processes (e.g. dev-box
+ * `deploy:bridge` → local enclave handoff), and {@link loadCertChainFromDir} to read it back.
  */
-export function generateTestAttestation(opts: TestAttestationOptions = {}): TestAttestationFixture {
+export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): TestCertChain {
   const cabundleCount = opts.cabundleCount ?? 0;
   if (!Number.isInteger(cabundleCount) || cabundleCount < 0) {
     throw new Error(`cabundleCount must be a non-negative integer (got ${cabundleCount})`);
   }
-  if (Boolean(opts.pubKeyX) !== Boolean(opts.pubKeyY)) {
-    throw new Error('pubKeyX and pubKeyY must be supplied together');
-  }
-
-  const publicKeyX = opts.pubKeyX ?? Fr.random();
-  const publicKeyY = opts.pubKeyY ?? Fr.random();
-  const x25519PubKey = opts.x25519PubKey ?? Buffer32.random();
-  const ethAddress = opts.ethAddress ?? freshEthAddress();
-
-  const pcrs: Record<number, Buffer> = {
-    0: opts.pcr0 ?? sha384(Buffer.from('oxide-test-pcr0')),
-  };
-  for (let i = 1; i < 16; i++) {
-    pcrs[i] = Buffer.alloc(48);
-  }
-
-  // ────────────────────────────────────────────────────────────────────────────
-  // Mint the test (root, [cabundle...], leaf) cert chain
-  // ────────────────────────────────────────────────────────────────────────────
 
   const work = mkdtempSync(join(tmpdir(), 'oxide-attestation-'));
   try {
@@ -206,6 +226,8 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
 
     // 2. Cabundle entries (CA, signed by previous): produces a chain root → int_0 → int_1 → ... that
     //    `verifyTeeCACert` can stage one cert per tx before the final `registerTee` call.
+    const cabundlePems: Buffer[] = [];
+    const cabundleKeys: Buffer[] = [];
     const cabundleDers: Buffer[] = [];
     let parentPem = `${work}/root.pem`;
     let parentKey = `${work}/root.key`;
@@ -234,6 +256,8 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
         '-sha384',
         '-out', `${work}/int_${i}.pem`,
       ]);
+      cabundlePems.push(readFileSync(`${work}/int_${i}.pem`));
+      cabundleKeys.push(readFileSync(`${work}/int_${i}.key`));
       cabundleDers.push(pemToDer(`${work}/int_${i}.pem`));
       parentPem = `${work}/int_${i}.pem`;
       parentKey = `${work}/int_${i}.key`;
@@ -241,14 +265,7 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
 
     // 3. Leaf: signed by the last cabundle entry (or the root if cabundleCount=0).
     writeFileSync(`${work}/leaf.cnf`, LEAF_CNF);
-    // prettier-ignore
-    runOpenssl([
-      'ecparam', 
-      '-name', 'secp384r1', 
-      '-genkey', 
-      '-noout', 
-      '-out', `${work}/leaf.key`,
-    ]);
+    runOpenssl(['ecparam', '-name', 'secp384r1', '-genkey', '-noout', '-out', `${work}/leaf.key`]);
     // prettier-ignore
     runOpenssl([
       'req', '-new',
@@ -271,77 +288,233 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
       '-out', `${work}/leaf.pem`,
     ]);
 
+    const rootPem = readFileSync(`${work}/root.pem`);
+    const rootKey = readFileSync(`${work}/root.key`);
     const rootDer = pemToDer(`${work}/root.pem`);
+    const leafPem = readFileSync(`${work}/leaf.pem`);
+    const leafKey = readFileSync(`${work}/leaf.key`);
     const leafDer = pemToDer(`${work}/leaf.pem`);
-    const leafKeyPath = `${work}/leaf.key`;
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Build the COSE_Sign1 attestation document
-    // ──────────────────────────────────────────────────────────────────────────
-
-    const userData = computeAttestationUserData({
-      publicKeyX,
-      publicKeyY,
-      ethAddress,
-      encryptionPublicKey: x25519PubKey,
-    });
-
-    const timestampMillis = opts.timestampMillis ?? Date.now();
-    const moduleId = `i-test-${Date.now().toString(36)}`;
-    const payload = encodePayload({
-      moduleId,
-      timestampMillis,
-      pcrs,
-      certificate: leafDer,
-      cabundle: [rootDer, ...cabundleDers],
-      userData,
-    });
-
-    // ES384 protected header: {1: -35}
-    const protectedHdr = cborMap([[cborUint(0, 1), cborInt(-35)]]);
-
-    // Sig_structure1 = ["Signature1", protected, b"", payload]
-    const sigStructure = cborArray([
-      cborText('Signature1'),
-      cborBytes(protectedHdr),
-      cborBytes(Buffer.alloc(0)),
-      cborBytes(payload),
-    ]);
-
-    const signature = signES384(leafKeyPath, sigStructure);
-
-    // COSE_Sign1 = [protected_bstr, unprotected_map (empty), payload_bstr, signature_bstr]
-    const attestationCose = cborArray([cborBytes(protectedHdr), cborMap([]), cborBytes(payload), cborBytes(signature)]);
 
     const rootMeta = parseTestRoot(rootDer);
-    const rootCertHash = Buffer32.fromBuffer(keccak256(rootDer));
-
     const rootArgs: RootArgs = {
-      certHash: rootCertHash,
+      certHash: Buffer32.fromBuffer(keccak256(rootDer)),
       notAfter: rootMeta.notAfter,
       maxPathLen: -1,
       subjectHash: Buffer32.fromBuffer(keccak256(rootMeta.subjectContent)),
       pubKey: rootMeta.pubKey,
     };
 
-    const summary: Summary = {
-      timestampMillis,
-      moduleId: 'see attestation.cose',
-      pcr0: pcrs[0],
-      teePubKeyX: publicKeyX,
-      teePubKeyY: publicKeyY,
-      teeEthAddress: ethAddress,
-      x25519PubKey,
-      userData: Buffer32.fromBuffer(userData),
-      rootCertNotAfter: rootMeta.notAfter,
-      rootCertHash,
-      cabundleCount,
-    };
-
-    return { attestationCose, rootDer, leafDer, cabundleDers, rootArgs, summary };
+    return { rootPem, rootKey, rootDer, leafPem, leafKey, leafDer, cabundlePems, cabundleKeys, cabundleDers, rootArgs };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+export interface SignCoseAttestationOptions {
+  /** 48-byte PCR0 measurement to embed. */
+  pcr0: Buffer;
+  /** 32-byte user_data hash to embed (e.g. `computeAttestationUserData(...)`). */
+  userData: Buffer;
+  /** COSE payload timestamp in milliseconds. Defaults to `Date.now()`. The on-chain
+   *  `TEE_ATTESTATION_MAX_AGE` check is against `block.timestamp`, so callers driving a warped
+   *  L1 chain should pass `block.timestamp * 1000n`. */
+  timestampMillis?: number;
+  /** Override the Nitro `module_id` field. Default is a fresh `i-test-<base36>` per call. */
+  moduleId?: string;
+  /** Overrides for non-zero PCRs other than PCR0. Indexes not listed default to 48 zero bytes. */
+  extraPcrs?: Record<number, Buffer>;
+}
+
+/**
+ * Build and sign a fresh COSE_Sign1 Nitro attestation against an existing {@link TestCertChain}.
+ * Cheap (~ms) — only the payload + Sig_structure1 + ES384 signature are rebuilt per call. The
+ * chain is loaded once.
+ */
+export function signCoseAttestation(chain: TestCertChain, opts: SignCoseAttestationOptions): Buffer {
+  if (opts.pcr0.length !== 48) {
+    throw new Error(`pcr0 must be 48 bytes (got ${opts.pcr0.length})`);
+  }
+  if (opts.userData.length !== 32) {
+    throw new Error(`userData must be 32 bytes (got ${opts.userData.length})`);
+  }
+
+  const pcrs: Record<number, Buffer> = { 0: opts.pcr0, ...(opts.extraPcrs ?? {}) };
+  for (let i = 1; i < 16; i++) {
+    pcrs[i] ??= Buffer.alloc(48);
+  }
+
+  const timestampMillis = opts.timestampMillis ?? Date.now();
+  const moduleId = opts.moduleId ?? `i-test-${Date.now().toString(36)}`;
+
+  const payload = encodePayload({
+    moduleId,
+    timestampMillis,
+    pcrs,
+    certificate: chain.leafDer,
+    cabundle: [chain.rootDer, ...chain.cabundleDers],
+    userData: opts.userData,
+  });
+
+  // ES384 protected header: {1: -35}
+  const protectedHdr = cborMap([[cborUint(0, 1), cborInt(-35)]]);
+
+  // Sig_structure1 = ["Signature1", protected, b"", payload]
+  const sigStructure = cborArray([
+    cborText('Signature1'),
+    cborBytes(protectedHdr),
+    cborBytes(Buffer.alloc(0)),
+    cborBytes(payload),
+  ]);
+
+  const signature = signES384(chain.leafKey, sigStructure);
+
+  // COSE_Sign1 = [protected_bstr, unprotected_map (empty), payload_bstr, signature_bstr]
+  return cborArray([cborBytes(protectedHdr), cborMap([]), cborBytes(payload), cborBytes(signature)]);
+}
+
+/**
+ * Persist a {@link TestCertChain} to `dir` so a later process can rehydrate it via
+ * {@link loadCertChainFromDir}. Used by `deploy:bridge` to hand the chain off to the local
+ * enclave on the same dev box.
+ *
+ * Layout:
+ *   dir/root.{pem,key,der}
+ *   dir/leaf.{pem,key,der}
+ *   dir/cabundle/NN.{pem,key,der}   (only when cabundleCount > 0)
+ *   dir/root_args.json
+ */
+export function writeCertChainToDir(dir: string, chain: TestCertChain): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'root.pem'), chain.rootPem);
+  writeFileSync(join(dir, 'root.key'), chain.rootKey, { mode: 0o600 });
+  writeFileSync(join(dir, 'root.der'), chain.rootDer);
+  writeFileSync(join(dir, 'leaf.pem'), chain.leafPem);
+  writeFileSync(join(dir, 'leaf.key'), chain.leafKey, { mode: 0o600 });
+  writeFileSync(join(dir, 'leaf.der'), chain.leafDer);
+  if (chain.cabundlePems.length > 0) {
+    const cabundleDir = join(dir, 'cabundle');
+    mkdirSync(cabundleDir, { recursive: true });
+    for (let i = 0; i < chain.cabundlePems.length; i++) {
+      const idx = String(i).padStart(2, '0');
+      writeFileSync(join(cabundleDir, `${idx}.pem`), chain.cabundlePems[i]);
+      writeFileSync(join(cabundleDir, `${idx}.key`), chain.cabundleKeys[i], { mode: 0o600 });
+      writeFileSync(join(cabundleDir, `${idx}.der`), chain.cabundleDers[i]);
+    }
+  }
+  writeFileSync(join(dir, 'root_args.json'), JSON.stringify(rootArgsToJson(chain.rootArgs), null, 2) + '\n');
+}
+
+/**
+ * Inverse of {@link writeCertChainToDir}. Throws a clear "run deploy:bridge first" error if the
+ * directory is missing, so the local enclave fails fast at startup rather than later during
+ * signing.
+ */
+export function loadCertChainFromDir(dir: string): TestCertChain {
+  if (!existsSync(dir)) {
+    throw new Error(
+      `local TEE cert chain not found at ${dir} — run \`yarn workspace @oxide/scripts deploy:bridge\` first ` +
+        `to provision it, or point OXIDE_TEE_LOCAL_CERTS_DIR at an existing one.`,
+    );
+  }
+  const rootPem = readFileSync(join(dir, 'root.pem'));
+  const rootKey = readFileSync(join(dir, 'root.key'));
+  const rootDer = readFileSync(join(dir, 'root.der'));
+  const leafPem = readFileSync(join(dir, 'leaf.pem'));
+  const leafKey = readFileSync(join(dir, 'leaf.key'));
+  const leafDer = readFileSync(join(dir, 'leaf.der'));
+
+  const cabundlePems: Buffer[] = [];
+  const cabundleKeys: Buffer[] = [];
+  const cabundleDers: Buffer[] = [];
+  const cabundleDir = join(dir, 'cabundle');
+  if (existsSync(cabundleDir)) {
+    const pemEntries = readdirSync(cabundleDir)
+      .filter(name => name.endsWith('.pem'))
+      .sort();
+    for (const pemName of pemEntries) {
+      const idx = pemName.replace(/\.pem$/, '');
+      cabundlePems.push(readFileSync(join(cabundleDir, `${idx}.pem`)));
+      cabundleKeys.push(readFileSync(join(cabundleDir, `${idx}.key`)));
+      cabundleDers.push(readFileSync(join(cabundleDir, `${idx}.der`)));
+    }
+  }
+
+  const rootArgsJson = JSON.parse(readFileSync(join(dir, 'root_args.json'), 'utf8')) as {
+    certHash: string;
+    notAfter: number;
+    maxPathLen: number;
+    subjectHash: string;
+    pubKey: string;
+  };
+  const rootArgs: RootArgs = {
+    certHash: Buffer32.fromString(rootArgsJson.certHash),
+    notAfter: rootArgsJson.notAfter,
+    maxPathLen: rootArgsJson.maxPathLen,
+    subjectHash: Buffer32.fromString(rootArgsJson.subjectHash),
+    pubKey: Buffer.from(rootArgsJson.pubKey.replace(/^0x/, ''), 'hex'),
+  };
+
+  return { rootPem, rootKey, rootDer, leafPem, leafKey, leafDer, cabundlePems, cabundleKeys, cabundleDers, rootArgs };
+}
+
+/**
+ * Produce a fake-Nitro attestation in memory. Defaults give a fresh random TEE — pin specific
+ * fields (e.g. for "same TEE, foreign root" tests) via `opts`.
+ *
+ * Thin wrapper over {@link generateTestCertChain} + {@link signCoseAttestation} for callers that
+ * want both in one shot — fixture generation, e2e bridge factories. Callers that re-use a
+ * persistent chain (the local enclave) should call those two directly.
+ */
+export function generateTestAttestation(opts: TestAttestationOptions = {}): TestAttestationFixture {
+  if (Boolean(opts.pubKeyX) !== Boolean(opts.pubKeyY)) {
+    throw new Error('pubKeyX and pubKeyY must be supplied together');
+  }
+
+  const publicKeyX = opts.pubKeyX ?? Fr.random();
+  const publicKeyY = opts.pubKeyY ?? Fr.random();
+  const x25519PubKey = opts.x25519PubKey ?? Buffer32.random();
+  const ethAddress = opts.ethAddress ?? freshEthAddress();
+  const pcr0 = opts.pcr0 ?? LOCAL_DEV_PCR0;
+  const timestampMillis = opts.timestampMillis ?? Date.now();
+
+  const chain = generateTestCertChain({ cabundleCount: opts.cabundleCount });
+
+  const userData = computeAttestationUserData({
+    publicKeyX,
+    publicKeyY,
+    ethAddress,
+    encryptionPublicKey: x25519PubKey,
+  });
+
+  const attestationCose = signCoseAttestation(chain, {
+    pcr0,
+    userData,
+    timestampMillis,
+    moduleId: 'see attestation.cose',
+  });
+
+  const summary: Summary = {
+    timestampMillis,
+    moduleId: 'see attestation.cose',
+    pcr0,
+    teePubKeyX: publicKeyX,
+    teePubKeyY: publicKeyY,
+    teeEthAddress: ethAddress,
+    x25519PubKey,
+    userData: Buffer32.fromBuffer(userData),
+    rootCertNotAfter: chain.rootArgs.notAfter,
+    rootCertHash: chain.rootArgs.certHash,
+    cabundleCount: chain.cabundleDers.length,
+  };
+
+  return {
+    attestationCose,
+    rootDer: chain.rootDer,
+    leafDer: chain.leafDer,
+    cabundleDers: chain.cabundleDers,
+    rootArgs: chain.rootArgs,
+    summary,
+  };
 }
 
 /**
@@ -462,7 +635,7 @@ because the enclave bakes them into its image and PCR0 already commits to them. 
 test deploys the portal with arbitrary bridge wiring; only the PCR0 hash + signing keys need to
 match the fixture.
 
-Requires \`openssl\` and \`cast\` (foundry) on \`PATH\`.
+Requires \`openssl\` on \`PATH\`.
 
 ## Files
 
@@ -599,13 +772,6 @@ function sha384(buf: Buffer): Buffer {
   return createHash('sha384').update(buf).digest();
 }
 
-// keccak256 via foundry's `cast` (stable across machines, no extra npm dep).
-function keccak256(buf: Buffer): Buffer {
-  const hex = '0x' + Buffer.from(buf).toString('hex');
-  const out = execFileSync('cast', ['keccak', hex], { encoding: 'utf8' }).trim();
-  return Buffer.from(out.startsWith('0x') ? out.slice(2) : out, 'hex');
-}
-
 /** Mint a fresh secp256k1 keypair via openssl and derive an eth address from its pubkey. */
 function freshEthAddress(): EthAddress {
   const work = mkdtempSync(join(tmpdir(), 'oxide-tee-'));
@@ -697,11 +863,11 @@ function ethAddressFromPubXY(x: Buffer, y: Buffer): Buffer {
 // Sign Sig_structure1 with the leaf P-384 key, return raw (r || s) 96 bytes.
 // ──────────────────────────────────────────────────────────────────────────────
 
-function signES384(keyPath: string, msg: Buffer): Buffer {
+function signES384(keyPem: Buffer, msg: Buffer): Buffer {
   const sign = createSign('SHA384');
   sign.update(msg);
   sign.end();
-  const der = sign.sign({ key: readFileSync(keyPath), dsaEncoding: 'der' });
+  const der = sign.sign({ key: keyPem, dsaEncoding: 'der' });
   // SEQUENCE { r INTEGER, s INTEGER }
   const seq = parseTLV(der, 0);
   const r = parseTLV(der, seq.contentOff);

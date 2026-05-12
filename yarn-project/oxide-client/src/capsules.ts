@@ -8,6 +8,7 @@ import type { MAX_EFFECTS, MAX_EXITS, TEEMetadata } from '@oxide/tee/types.js';
 
 export const SEED_CAPSULE_SLOT = sha256ToField([Buffer.from('ASSERTED_TOKEN::RANDOMNESS_SEED')]);
 export const NOTE_SIGNATURE_CAPSULE_SLOT = sha256ToField([Buffer.from('ASSERTED_TOKEN::NOTE_SIGNATURE')]);
+export const WITHDRAWAL_SIGNATURE_CAPSULE_SLOT = sha256ToField([Buffer.from('ASSERTED_TOKEN::WITHDRAWAL_SIGNATURE')]);
 export const STRICT_MODE_CAPSULE_SLOT = sha256ToField([Buffer.from('ASSERTED_TOKEN::STRICT_MODE_CAPSULE_SLOT')]);
 export const TEE_NOTES_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeNotesCapsuleKey')]);
 export const TEE_REQUIRED_NULLIFIERS_DA_CAPSULE_KEY = sha256ToField([
