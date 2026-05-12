@@ -35,6 +35,7 @@ COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/pack
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/tee-attestation/package.json /repo/yarn-project/tee-attestation/package.json
+COPY yarn-project/tee-local/package.json /repo/yarn-project/tee-local/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
 COPY yarn-project/tee /repo/yarn-project/tee
 COPY yarn-project/tee-enclave /repo/yarn-project/tee-enclave

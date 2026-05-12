@@ -1414,6 +1414,7 @@ __metadata:
     "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation"
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib"
     "@oxide/tee": "workspace:^"
+    "@oxide/tee-attestation": "workspace:^"
     "@types/node": "npm:^22.15.17"
     typescript: "npm:^5.3.3"
   languageName: unknown
@@ -1466,12 +1467,21 @@ __metadata:
     "@aztec/bb.js": "link:../../aztec_packages/barretenberg/ts"
     "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation"
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib"
-    "@hpke/chacha20poly1305": "npm:^1.8.0"
-    "@hpke/core": "npm:^1.9.0"
     "@oxide/tee": "workspace:^"
     "@types/node": "npm:^22.15.17"
     typescript: "npm:^5.3.3"
-    zod: "npm:^3.23.8"
+  languageName: unknown
+  linkType: soft
+
+"@oxide/tee-local@workspace:tee-local":
+  version: 0.0.0-use.local
+  resolution: "@oxide/tee-local@workspace:tee-local"
+  dependencies:
+    "@oxide/tee": "workspace:^"
+    "@oxide/tee-attestation": "workspace:^"
+    "@oxide/tee-enclave": "workspace:^"
+    "@types/node": "npm:^22.15.17"
+    typescript: "npm:^5.3.3"
   languageName: unknown
   linkType: soft
 
@@ -1493,6 +1503,8 @@ __metadata:
     "@aztec/constants": "link:../../aztec_packages/yarn-project/constants"
     "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation"
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib"
+    "@hpke/chacha20poly1305": "npm:^1.8.0"
+    "@hpke/core": "npm:^1.9.0"
     "@jest/globals": "npm:^30.0.0"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"

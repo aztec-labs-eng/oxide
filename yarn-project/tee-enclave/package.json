@@ -6,8 +6,7 @@
   "scripts": {
     "build": "rm -rf dest && tsc -p tsconfig.json",
     "lint": "../node_modules/.bin/eslint --cache ./src",
-    "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src",
-    "start:local:enclave": "yarn build && node --env-file=../scripts/.env dest/main.js --stub-attestation"
+    "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src"
   },
   "exports": {
     "./*": "./dest/*"
@@ -17,10 +16,7 @@
     "@aztec/bb.js": "link:../../aztec_packages/barretenberg/ts",
     "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation",
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
-    "@hpke/chacha20poly1305": "^1.8.0",
-    "@hpke/core": "^1.9.0",
-    "@oxide/tee": "workspace:^",
-    "zod": "^3.23.8"
+    "@oxide/tee": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "^22.15.17",

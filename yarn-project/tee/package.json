@@ -18,6 +18,8 @@
     "@aztec/constants": "link:../../aztec_packages/yarn-project/constants",
     "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation",
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib",
+    "@hpke/chacha20poly1305": "^1.8.0",
+    "@hpke/core": "^1.9.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {
