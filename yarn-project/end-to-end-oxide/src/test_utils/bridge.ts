@@ -131,6 +131,31 @@ export class Bridge {
   }
 
   /**
+   * Single-tx L1 deposit claim followed by an L2 -> L2 transfer of the claimed amount. Used to
+   * exercise the create+nullify squash path: today the transfer's nullification of the freshly
+   * claimed note has no creation tx to look up, so the op build step rejects.
+   */
+  async claimAndTransfer(
+    recipient: AztecAddress,
+    to: AztecAddress,
+    amount: bigint,
+    sharedSecret: Fr,
+    messageLeafIndex: bigint,
+    messageKey: Fr,
+  ): Promise<{ receipt: TxReceipt }> {
+    return await ops.claimAndTransfer(
+      this.opCtx(),
+      recipient,
+      to,
+      amount,
+      sharedSecret,
+      messageLeafIndex,
+      messageKey,
+      this.resolveSpendMetadata,
+    );
+  }
+
+  /**
    * L2 -> L1 withdraw initiation: burns notes on L2 and emits the L2 -> L1 exit message. The L1
    * finalize step is `completeWithdraw` (normal) or `completeFrozenWithdraw` (after a freeze).
    * Delegates to `oxide-client::ops.withdraw`.

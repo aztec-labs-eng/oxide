@@ -131,4 +131,24 @@ describe('e2e_oxide_bridge', () => {
     },
     TIMEOUT,
   );
+
+  it(
+    'L1 Alice deposits, then claims + transfers to Bob in one tx — a transient pair is squashed',
+    async () => {
+      const bridge = await factory.deployBridge({ mintAmount: DEPOSIT_AMOUNT });
+      const { sharedSecret, messageLeafIndex, messageKey } = await bridge.deposit(alice, DEPOSIT_AMOUNT);
+      await rollupSetup.makeInboxMessageConsumable(messageKey);
+
+      // `collectTokenEffects` squashes Alice's create+nullify pair, so the TEE only signs Bob's
+      // note. A zero-filled signature capsule is supplied for the squashed-out (transient)
+      // insertion so `claim`'s strict-mode `load_signature` still finds something — the note
+      // never lands in anyone's PXE so `validate_note` never runs.
+      await bridge.claimAndTransfer(alice, bob, DEPOSIT_AMOUNT, sharedSecret, messageLeafIndex, messageKey);
+
+      expect(await bridge.getPrivateBalance(alice)).toBe(0n);
+      expect(await bridge.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT);
+      expect(await bridge.getBridgeBalance()).toBe(DEPOSIT_AMOUNT);
+    },
+    TIMEOUT,
+  );
 });

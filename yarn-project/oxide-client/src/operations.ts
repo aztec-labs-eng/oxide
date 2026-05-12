@@ -177,6 +177,113 @@ export async function transfer(
 }
 
 /**
+ * L1->L2 deposit claim *and* an immediate L2->L2 transfer of the claimed amount, in a single
+ * tx. The claim mints `recipient`'s note; the transfer in the same tx nullifies that note and
+ * mints `to`'s note. Today the transfer's nullification refers to a note created in this
+ * same tx (so `creationTxHash` on the nullification effect is `TxHash.ZERO`) — once
+ * `collectTokenEffects` squashes create+nullify pairs, this becomes a regular operation
+ * with only `to`'s note left.
+ */
+export async function claimAndTransfer(
+  ctx: OperationContext,
+  recipient: AztecAddress,
+  to: AztecAddress,
+  amount: bigint,
+  sharedSecret: Fr,
+  messageLeafIndex: bigint,
+  messageKey: Fr,
+  resolveSpendMetadata: (nullified: NullificationEffectData) => Promise<SpendMetadata>,
+): Promise<{ receipt: TxReceipt }> {
+  const { wallet, node, signer, contract, paymentMethod } = ctx;
+  const fee = paymentMethod ? { paymentMethod } : undefined;
+
+  const seedCapsule = buildSeedCapsule(contract.address);
+  const resetCall = contract.methods.reset_note_index();
+  const claimSimCall = contract.methods
+    .claim(recipient, amount, sharedSecret, new Fr(messageLeafIndex))
+    .with({ capsules: [seedCapsule] });
+  const transferSimCall = contract.methods.transfer(recipient, to, amount).with({ capsules: [seedCapsule] });
+
+  const simPayload = await new BatchCall(wallet, [resetCall, claimSimCall, transferSimCall]).request({ fee });
+  const simResult = await wallet.simulateTx(simPayload, toSimulateOptions({ from: recipient, fee }));
+  const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader;
+  const collected = collectTokenEffects(contract.address, simResult.offchainEffects);
+
+  const anchorBlockHash = await anchorBlockHeader.hash();
+  const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, messageKey);
+  if (!witness) {
+    throw new Error(`No L1->L2 membership witness for deposit message ${messageKey}`);
+  }
+  const [witnessLeafIndex, siblingPath] = witness;
+  if (witnessLeafIndex !== messageLeafIndex) {
+    throw new Error(
+      `Deposit witness leaf index ${witnessLeafIndex} does not match event leaf index ${messageLeafIndex}`,
+    );
+  }
+
+  const spendMetadata = await Promise.all(collected.nullifiedNotes.map(resolveSpendMetadata));
+
+  const tokenOperation = await buildTokenOperation(
+    node,
+    contract.address,
+    anchorBlockHeader,
+    collected,
+    spendMetadata,
+    {
+      deposits: [{ recipient, amount, sharedSecret, messageLeafIndex, siblingPath: siblingPath.toTuple() }],
+      exits: [],
+    },
+  );
+
+  const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } =
+    await signer.signTokenOperation(tokenOperation);
+
+  const signatureCapsules = await Promise.all(
+    tokenOperation.createdNotes.map(async (note, i) => {
+      const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, note.randomness]);
+      const sig = signatures[i];
+      return new Capsule(contract.address, slot, [sig.sLo, sig.sHi, sig.eLo, sig.eHi]);
+    }),
+  );
+  // Transient (squashed-out) insertions still execute their `AssertedNote::create` path in the
+  // contract, which calls `load_signature(randomness)` in strict mode. The note never lands in
+  // anyone's PXE so `validate_note` never runs — a zero-filled signature is sufficient to make
+  // the capsule load succeed.
+  const dummyTransientSignatureCapsules = await Promise.all(
+    collected.squashedTransientNotes.map(async note => {
+      const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, note.randomness]);
+      return new Capsule(contract.address, slot, [Fr.zero(), Fr.zero(), Fr.zero(), Fr.zero()]);
+    }),
+  );
+
+  const strictModeCapsule = buildStrictModeCapsule(contract.address);
+  const allSignatureCapsules = [...signatureCapsules, ...dummyTransientSignatureCapsules];
+  const claimCall = contract.methods
+    .claim(recipient, amount, sharedSecret, new Fr(messageLeafIndex))
+    .with({ capsules: [seedCapsule, strictModeCapsule, ...allSignatureCapsules] });
+  const transferCall = contract.methods
+    .transfer(recipient, to, amount)
+    .with({ capsules: [seedCapsule, strictModeCapsule, ...allSignatureCapsules] });
+  const publishDaCall = contract.methods.publish_da().with({
+    capsules: [
+      buildTeeNotesCapsule(contract.address, teeNotes),
+      buildTeeRequiredNullifiersCapsule(contract.address, requiredNullifiers),
+      buildTeeMetadataCapsule(
+        contract.address,
+        new TEEMetadata(signer.publicKey.x, signer.publicKey.y, await tokenOperation.anchorBlockHeader.hash()),
+      ),
+      buildTeeExitMessageHashesCapsule(contract.address, exitMessageHashes),
+    ],
+  });
+
+  const { receipt } = await new BatchCall(wallet, [resetCall, claimCall, transferCall, publishDaCall]).send({
+    from: recipient,
+    fee,
+  });
+  return { receipt };
+}
+
+/**
  * L2->L1 withdraw initiation: burns notes on L2 and emits the L2->L1 exit message. Returns
  * the signed `tokenOperation` and `signOutput` so callers can resume on L1 once the burn
  * epoch is proven (see `withdraw_finalize`).
