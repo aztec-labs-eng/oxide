@@ -13,3 +13,5 @@ codegenCache.json
 .attestations
 .eslintcache
 .oxide-tee/
+*.local.md
+
