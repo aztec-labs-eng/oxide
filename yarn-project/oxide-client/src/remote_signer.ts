@@ -115,8 +115,8 @@ export class RemoteTeeSigner implements TeeSigner {
     );
   }
 
-  signTokenOperation(operation: TokenOperation, mintBypass: boolean): Promise<SignTokenOperationOutput> {
-    return this.call('signTokenOperation', { operation, mintBypass });
+  signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
+    return this.call('signTokenOperation', operation);
   }
 
   signExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput> {

@@ -1,7 +1,6 @@
 import { ARCHIVE_HEIGHT } from '@aztec/constants';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { GrumpkinScalar } from '@aztec/foundation/curves/grumpkin';
-import type { Tuple } from '@aztec/foundation/serialize';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
@@ -130,7 +129,7 @@ export function collectTokenEffects(
       throw new Error('Empty offchain effect data');
     }
 
-    const typ = Number(effect.data[0].toBigInt());
+    const typ = effect.data[0].toNumber();
     switch (typ) {
       case NULLIFICATION_EFFECT_TYPE:
         nullifiedNotes.push(parseNullificationEffect(effect.data));
@@ -200,11 +199,7 @@ export async function buildTokenOperation(
       // operation's anchor, no real witness exists. The signer short-circuits on equality and
       // never consults the witness, so we stuff in a zero-filled placeholder in that case.
       const anchorBlockHashMembershipWitness = creationMetadata.anchorBlockHash.equals(anchorBlockHash)
-        ? new MembershipWitness<typeof ARCHIVE_HEIGHT>(
-            ARCHIVE_HEIGHT,
-            0n,
-            Array(ARCHIVE_HEIGHT).fill(Fr.zero()) as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
-          )
+        ? MembershipWitness.empty(ARCHIVE_HEIGHT)
         : await node.getBlockHashMembershipWitness(anchorBlockHash, creationMetadata.anchorBlockHash);
       if (!anchorBlockHashMembershipWitness) {
         throw new Error(

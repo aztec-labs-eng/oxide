@@ -1,26 +1,26 @@
+import { Buffer32 } from '@aztec/foundation/buffer';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
-
-const FIELD_BYTES = 32;
+import { Fr } from '@aztec/foundation/schemas';
 
 type WithdrawalFinalDigestInput = {
   /**
    * Archive root that contains the first-phase operation anchor block hash.
    * L1 derives this from `Rollup.archiveAt(checkpointNumber)`.
    */
-  archiveRoot: Buffer;
+  archiveRoot: Fr;
   /**
    * Per-operation, per-exit L1 nullifier key produced by the first-phase TEE
    * Grumpkin Schnorr attestation (`TeeSigner.signExitFinalization` derives it as
    * `sha256(TeeSignedData(EXIT, ...).toFields())`). L1 treats it as opaque.
    */
-  withdrawalDigest: Buffer;
+  withdrawalDigest: Buffer32;
   /** Outbox leaf hash for this exit. L1 rebuilds this from the withdraw params. */
-  messageHash: Buffer;
+  messageHash: Fr;
 };
 
 type ForcedExitFinalDigestInput = {
   /** Forced-exit verifier public inputs: archive, amount, recipient, padded nullifiers. */
-  publicInputs: Buffer[];
+  publicInputs: Fr[];
 };
 
 /**
@@ -37,29 +37,20 @@ const TEE_SIG_DOMAIN_EXIT_FINALIZED = 2;
  */
 const TEE_SIG_DOMAIN_FORCED_EXIT = 3;
 
-function assertLen(name: string, buf: Buffer, expected: number): void {
-  if (buf.length !== expected) {
-    throw new Error(`${name} must be ${expected} bytes, got ${buf.length}`);
-  }
-}
-
-export function buildWithdrawalFinalDigest(input: WithdrawalFinalDigestInput): Buffer {
-  assertLen('archiveRoot', input.archiveRoot, FIELD_BYTES);
-  assertLen('withdrawalDigest', input.withdrawalDigest, FIELD_BYTES);
-  assertLen('messageHash', input.messageHash, FIELD_BYTES);
+export function buildWithdrawalFinalDigest(input: WithdrawalFinalDigestInput): Buffer32 {
   const preimage = Buffer.concat([
     Buffer.of(TEE_SIG_DOMAIN_EXIT_FINALIZED),
-    input.archiveRoot,
-    input.withdrawalDigest,
-    input.messageHash,
+    input.archiveRoot.toBuffer(),
+    input.withdrawalDigest.toBuffer(),
+    input.messageHash.toBuffer(),
   ]);
-  return sha256(preimage);
+  return new Buffer32(sha256(preimage));
 }
 
-export function buildForcedExitFinalDigest(input: ForcedExitFinalDigestInput): Buffer {
-  for (const [i, publicInput] of input.publicInputs.entries()) {
-    assertLen(`publicInputs[${i}]`, publicInput, FIELD_BYTES);
-  }
-  const preimage = Buffer.concat([Buffer.of(TEE_SIG_DOMAIN_FORCED_EXIT), ...input.publicInputs]);
-  return sha256(preimage);
+export function buildForcedExitFinalDigest(input: ForcedExitFinalDigestInput): Buffer32 {
+  const preimage = Buffer.concat([
+    Buffer.of(TEE_SIG_DOMAIN_FORCED_EXIT),
+    ...input.publicInputs.map(pi => pi.toBuffer()),
+  ]);
+  return new Buffer32(sha256(preimage));
 }
