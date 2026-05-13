@@ -17,13 +17,11 @@ build() {
   if [ ! -f l1-contracts/lib/nitro-validator/foundry.toml ]; then
     git submodule update --init --recursive l1-contracts/lib/nitro-validator
   fi
-  if [ ! -f l1-contracts/lib/aztec-l1/l1-contracts/foundry.toml ]; then
-    git submodule update --init --recursive l1-contracts/lib/aztec-l1
-  fi
 
   # `yarn install` first so noir-projects can call bb/aztec CLIs from yarn-project/node_modules/.bin.
-  # yarn-project's full bootstrap (codegen + workspace build) runs at the end once the contract
-  # JSON exists.
+  # l1-contracts has its own package.json + node_modules (for @aztec/l1-artifacts and bb), so its
+  # bootstrap is self-contained. yarn-project's full bootstrap (codegen + workspace build) runs at
+  # the end once the contract JSON exists.
   (cd yarn-project && corepack enable && yarn install)
   ./noir-projects/bootstrap.sh
   ./l1-contracts/bootstrap.sh

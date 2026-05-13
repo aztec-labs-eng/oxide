@@ -5,10 +5,10 @@
 # pool, the enclave starts with the new EIF, the bridge forwards VSOCK, the proxy listens.
 # Operator scripts run on the dev box (this machine) and reach the enclave via the proxy.
 #
-# A reboot is required (not just service restart): the 10 GB contiguous hugepage reservation
+# A reboot is required (not just service restart): the 4 GB contiguous hugepage reservation
 # only reliably succeeds against a fresh memory pool. Stopping the allocator after a deploy
 # leaves the kernel reporting hugepages as in-use, and the next allocator run hits
-# fragmentation when re-reserving 10 GB.
+# fragmentation when re-reserving 4 GB.
 #
 # Usage:
 #   set -a; source yarn-project/scripts/.env; set +a   # bridge context (PORTAL_ADDRESS, ...)
@@ -61,9 +61,11 @@ echo "  -> ${PROXY_TARBALL} ($(du -h "${PROXY_TARBALL}" | cut -f1))"
 echo "──────────────────────────────────────────────────────────────"
 echo " 4/7  Stop services on EC2 (free RAM for image load + EIF build)"
 echo "──────────────────────────────────────────────────────────────"
-# Must precede docker load: the running enclave holds 10 GB of allocator hugepages, leaving
-# ~6 GB on a 16 GB box. docker load expanding ~2 GB of layers into overlay storage plus
-# linuxkit later peaking at several GB during EIF assembly easily blows past that.
+# Must precede docker load: the running enclave holds 4 GB of allocator hugepages, leaving
+# ~4 GB on an 8 GB c5.xlarge. docker load expanding ~700 MB of layers into overlay storage
+# plus linuxkit later peaking at several GB during EIF assembly does NOT fit in 4 GB, so we
+# stop the allocator to free the hugepages first. Reboot below also defragments the memory
+# pool for the next reservation.
 ssh "${SSH_OPTS[@]}" "${TEE_HOST}" '
     set -euxo pipefail
     sudo systemctl stop oxide-tee-proxy oxide-tee-vsock-bridge oxide-tee-enclave 2>/dev/null || true
@@ -124,7 +126,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable oxide-tee-enclave oxide-tee-vsock-bridge oxide-tee-proxy
 
 # Build EIF — services are already stopped (step 4) and allocator already released its
-# hugepages, so all 16 GB are available to linuxkit.
+# hugepages, so all 8 GB (on a c5.xlarge) are available to linuxkit.
 sudo mkdir -p /var/lib/oxide-tee
 sudo nitro-cli build-enclave \
     --docker-uri "${IMAGE_TAG}" \

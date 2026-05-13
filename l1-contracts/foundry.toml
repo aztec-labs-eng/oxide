@@ -8,14 +8,19 @@ optimizer = true
 libs = ['empty-lib']
 skip = ['lib/nitro-validator/**']
 auto_detect_remappings = false
-allow_paths = ['lib/aztec-l1/l1-contracts']
+# @aztec/* sources (and their transitive OZ + forge-std deps) come from the
+# @aztec/l1-artifacts npm package, installed into ./node_modules via yarn.
+# Run `yarn install` in this directory before `forge build`.
+allow_paths = ['node_modules/@aztec/l1-artifacts/l1-contracts']
 remappings = [
-  "@oz/=lib/aztec-l1/l1-contracts/lib/openzeppelin-contracts/contracts/",
+  "@oz/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/contracts/",
   "@oxide/=src/oxide/",
-  "@aztec/=lib/aztec-l1/l1-contracts/src/",
-  "@aztec-blob-lib/=lib/aztec-l1/l1-contracts/src/mock/libraries/",
-  "@zkpassport/=lib/aztec-l1/l1-contracts/lib/circuits/src/solidity/src/",
-  "@zkpassport-test/=lib/aztec-l1/l1-contracts/lib/circuits/src/solidity/test/",
+  "@aztec/=node_modules/@aztec/l1-artifacts/l1-contracts/src/",
+  # Reached transitively from @aztec/ sources (e.g. FeeLib, ProposeLib import BlobLib;
+  # rollup contracts import @zkpassport types) — required even though we never import
+  # these prefixes directly from oxide src/test.
+  "@aztec-blob-lib/=node_modules/@aztec/l1-artifacts/l1-contracts/src/mock/libraries/",
+  "@zkpassport/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/circuits/src/solidity/src/",
   "@test/=test/",
   # Pull TestCertManager (and only TestCertManager) into the parent build by importing
   # nitro-validator's source files + the secp256r1/p384 ECDSA library it depends on.
@@ -24,7 +29,7 @@ remappings = [
   # compile every transitive dep here).
   "@nitro-validator/=lib/nitro-validator/src/",
   "@solarity/=lib/nitro-validator/lib/solidity-lib/contracts/",
-  "forge-std/=lib/aztec-l1/l1-contracts/lib/forge-std/src/",
+  "forge-std/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/forge-std/src/",
 ]
 fs_permissions = [
   { access = "read", path = "./test/oxide/fixtures" },

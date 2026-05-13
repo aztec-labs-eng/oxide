@@ -151,7 +151,7 @@ The key pair persists (created out-of-band); delete with
 - Docker (`nitro-cli build-enclave` uses it locally)
 - Node 24 (for the proxy)
 - `socat`, `jq`
-- Allocator pre-configured: 2 vCPU, 10 GB (matches the enclave systemd unit's `--cpu-count 2 --memory 10240`). Nitro requires enclave memory ≥ ~4× the Docker image size; our ~2 GB image needs ≥ 8 GB.
+- Allocator pre-configured: 2 vCPU, 4 GB (matches the enclave systemd unit's `--cpu-count 2 --memory 4096`). Nitro requires enclave memory ≥ ~4× the Docker image size; the current ~666 MB image needs ≥ ~2.7 GB, 4 GB is ~6× and leaves headroom for growth.
 - `ec2-user` is in `ne` and `docker` groups
 
 The host has no compilers, no yarn, and no `@aztec/*` dependencies. The operator host runs
@@ -159,9 +159,13 @@ zero TypeScript that handles user-side data.
 
 ## Sizing
 
-`c5.2xlarge` (default) = 8 vCPU / 16 GB. With the enclave pulling 2 vCPU / 10 GB, the host
-has 6 vCPU / ~6 GB free at runtime — enough for the proxy + Docker idle. During EIF builds
-the deploy script stops the allocator first, so `linuxkit` gets the full 16 GB temporarily.
+`c5.xlarge` (default) = 4 vCPU / 8 GB — the Nitro Enclaves vCPU minimum. With the enclave
+pulling 2 vCPU / 4 GB, the host has 2 vCPU / ~4 GB free at runtime, enough for the proxy +
+Docker idle (the proxy is single-threaded Node, ~tens of MB resident). During EIF builds
+the deploy script stops the allocator first, so `linuxkit` gets the full 8 GB temporarily
+for in-memory image decompression — comfortable for the 666 MB image.
 
-`c5.xlarge` (8 GB) is too tight: the allocator reserves 4 GB of hugepages at boot, leaving
-only ~3.6 GB for `linuxkit`'s in-memory image decompression. Stick with `c5.2xlarge`.
+If you outgrow this:
+- `m5.xlarge` / `m6i.xlarge`: 4 vCPU / 16 GB. Same 2 host vCPUs, much more host RAM.
+- `c5.2xlarge`: 8 vCPU / 16 GB. Previous default — go back here only if the image grows
+  enough that 4 GB stops being comfortable enclave-side, or if the host needs more vCPUs.

@@ -15,11 +15,11 @@ cd "$(dirname "$0")"
 
 ROOT="$(cd .. && pwd)"
 YARN_NM="$ROOT/yarn-project/node_modules"
-NARGO="${NARGO:-$(command -v nargo || true)}"
+NARGO="${NARGO:-$(command -v aztec-nargo || true)}"
 BB="${BB:-$YARN_NM/.bin/bb}"
 AZTEC_CLI="$YARN_NM/@aztec/aztec/dest/bin/index.js"
 
-test -x "$NARGO" || { echo "nargo not found on PATH; install via 'aztec-up' (https://install.aztec.network) or set NARGO=" >&2; exit 1; }
+test -x "$NARGO" || { echo "aztec-nargo not found on PATH; install via 'aztec-up' (https://install.aztec.network) or set NARGO=" >&2; exit 1; }
 test -x "$BB" || { echo "bb not found at $BB; run 'yarn install' in yarn-project/ first" >&2; exit 1; }
 test -f "$AZTEC_CLI" || { echo "aztec CLI not found at $AZTEC_CLI; run 'yarn install' in yarn-project/ first" >&2; exit 1; }
 

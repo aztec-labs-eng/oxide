@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   Single-instance test rig for the oxide-tee Nitro enclave. Lands in the default VPC of the
-  region you deploy to (us-east-1 recommended). c5.2xlarge by default. UserData is bootstrap
+  region you deploy to (us-east-1 recommended). c5.xlarge by default. UserData is bootstrap
   only — installs nitro-cli + Docker + Node 24 + allocator config. The actual enclave EIF
   and the HTTP→VSOCK proxy are pushed by `enclave/aws/deploy.sh` from the dev box. EIP keeps
   the address stable across stop/start. No @aztec dependency ever lands on this host.
@@ -30,7 +30,7 @@ Parameters:
 
   InstanceType:
     Type: String
-    Default: c5.2xlarge
+    Default: c5.xlarge
     AllowedValues:
       - c5.xlarge
       - c5.2xlarge
@@ -39,11 +39,11 @@ Parameters:
       - r5.xlarge
     Description: >-
       Nitro-capable EC2 type. T-family / bare-metal / X1 are excluded by Nitro Enclaves.
-      c5.2xlarge gives 8 vCPU / 16 GB. With a 2 vCPU / 4 GB enclave allocator, leaves
-      ~12 GB for `nitro-cli build-enclave` to decompress the Docker image into RAM during
-      EIF assembly without OOM-killing. c5.xlarge (8 GB) is too tight for a 2 GB image
-      unless deploy.sh stops the allocator during the build (which it does, but the
-      headroom margin is small).
+      c5.xlarge gives 4 vCPU / 8 GB — the Nitro Enclaves minimum (must have >= 4 vCPU).
+      With a 2 vCPU / 4 GB enclave allocator, leaves ~4 GB and 2 vCPU for the host (proxy
+      + Docker idle, single-threaded Node easily fits). During EIF builds deploy.sh stops
+      the allocator first, so `linuxkit` gets the full 8 GB temporarily for in-memory
+      decompression — comfortable for the 666 MB image.
 
   LatestAl2023Ami:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
@@ -123,11 +123,12 @@ Resources:
           curl -fsSL https://rpm.nodesource.com/setup_24.x | bash -
           dnf -y install nodejs
 
-          # Allocator: 2 vCPU / 10 GB matches enclave/systemd/oxide-tee-enclave.service.
+          # Allocator: 2 vCPU / 4 GB matches enclave/systemd/oxide-tee-enclave.service.
           # Nitro requires enclave memory >= ~4x the Docker image size during boot (it loads
-          # the EIF and unpacks the rootfs into tmpfs); a ~2 GB image needs ~8 GB minimum.
-          sed -i 's/^cpu_count:.*/cpu_count: 2/'       /etc/nitro_enclaves/allocator.yaml
-          sed -i 's/^memory_mib:.*/memory_mib: 10240/' /etc/nitro_enclaves/allocator.yaml
+          # the EIF and unpacks the rootfs into tmpfs); the current ~666 MB image needs ~2.7
+          # GB minimum, 4 GB is ~6x and leaves headroom for image growth.
+          sed -i 's/^cpu_count:.*/cpu_count: 2/'      /etc/nitro_enclaves/allocator.yaml
+          sed -i 's/^memory_mib:.*/memory_mib: 4096/' /etc/nitro_enclaves/allocator.yaml
 
           # ec2-user needs ne (nitro-cli) and docker groups; takes effect on next login.
           usermod -aG ne     ec2-user
