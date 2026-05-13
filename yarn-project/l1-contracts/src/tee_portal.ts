@@ -163,6 +163,16 @@ export class TEEPortalContract {
   getRollupVersion(): Promise<bigint> {
     return this.portal.read.ROLLUP_VERSION();
   }
+
+  /** L1 chain id, read from the viem client's chain. Convenience for callers that would
+   *  otherwise have to dig through `portal.client.chain.id`. */
+  getChainId(): bigint {
+    if (!this.client.chain) {
+      throw new Error('TEEPortalContract: viem client has no `chain` configured');
+    }
+    return BigInt(this.client.chain.id);
+  }
+
   @memoize
   getAttestationMaxAge(): Promise<bigint> {
     return this.portal.read.TEE_ATTESTATION_MAX_AGE();

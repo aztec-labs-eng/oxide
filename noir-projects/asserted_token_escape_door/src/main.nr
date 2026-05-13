@@ -130,7 +130,8 @@ fn main(
     let note_hash_tree_root = block_header.state.partial.note_hash_tree.root;
     let nullifier_tree_root = block_header.state.partial.nullifier_tree.root;
 
-    let mut siloed_nullifiers: [Field; FORCED_EXIT_NULLIFIER_COUNT] = [0; FORCED_EXIT_NULLIFIER_COUNT];
+    let mut siloed_nullifiers: [Field; FORCED_EXIT_NULLIFIER_COUNT] =
+        [0; FORCED_EXIT_NULLIFIER_COUNT];
     let mut sum: u128 = 0;
 
     for i in 0..FORCED_EXIT_NULLIFIER_COUNT {

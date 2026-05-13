@@ -1,7 +1,7 @@
 import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
 import { Contract } from '@aztec/aztec.js/contracts';
 
-import * as ops from '@oxide/oxide-client/operations.js';
+import * as ops from '@oxide/oxide-client/l2_operations.js';
 
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
 import * as env from '../lib/env.js';
@@ -32,12 +32,17 @@ async function main() {
 
   console.log(`Transferring ${amount} from ${fromAlias} → ${toAlias}`);
 
-  const { receipt } = await ops.transfer(
-    { wallet: ctx.wallet, node: ctx.node, signer: ctx.teeSigner!, contract: token, paymentMethod: ctx.paymentMethod },
+  const { receipt } = await ops.submit(
+    { wallet: ctx.wallet, node: ctx.node, paymentMethod: ctx.paymentMethod },
     from.address,
-    to.address,
-    amount,
-    nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
+    [
+      {
+        contract: token,
+        signer: ctx.teeSigner!,
+        operations: [{ kind: 'transfer', from: from.address, to: to.address, amount }],
+        resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
+      },
+    ],
   );
   console.log(`  transfer tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
 }

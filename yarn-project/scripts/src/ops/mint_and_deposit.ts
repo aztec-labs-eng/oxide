@@ -1,13 +1,11 @@
 import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
-import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Contract } from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import { TestERC20Abi } from '@aztec/l1-artifacts';
 
 import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
-import * as ops from '@oxide/oxide-client/operations.js';
-import { computeStealthRecipientHash } from '@oxide/tee/oxide/content_hash.js';
+import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
 import * as env from '../lib/env.js';
@@ -60,20 +58,13 @@ async function main() {
     }),
   });
 
-  const sharedSecret = Fr.random();
-  const recipientHash = computeStealthRecipientHash(
-    sharedSecret,
-    account.address,
-    EthAddress.fromString(portalAddr),
-    BigInt(ctx.info.l1ChainId),
-  );
-
-  console.log(`Depositing ${amount} on L1 to recipient hash ${recipientHash.toString()}`);
+  console.log(`Depositing ${amount} on L1 to ${account.address}`);
   const {
-    txHash: depositTxHash,
     receipt: depositReceipt,
+    txHash: depositTxHash,
+    sharedSecret,
     event: depositEvent,
-  } = await portal.deposit(recipientHash, amount, Buffer.alloc(0), { waitForReceipt: true });
+  } = await l1Ops.deposit(portal, { recipient: account.address, amount }, { waitForReceipt: true });
   console.log(`  deposit tx: ${depositTxHash} (block ${depositReceipt!.blockNumber})`);
 
   if (!depositEvent) {
@@ -90,13 +81,26 @@ async function main() {
   // ── Stage 3: L2 claim ────────────────────────────────────────────────
   console.log('Claiming on L2 (sponsored fee, real proof)...');
 
-  const { receipt } = await ops.deposit(
-    { wallet: ctx.wallet, node: ctx.node, signer: teeSigner, contract: l2Token, paymentMethod: ctx.paymentMethod },
+  const { receipt } = await l2Ops.submit(
+    { wallet: ctx.wallet, node: ctx.node, paymentMethod: ctx.paymentMethod },
     account.address,
-    amount,
-    sharedSecret,
-    messageLeafIndex,
-    messageKey,
+    [
+      {
+        contract: l2Token,
+        signer: teeSigner,
+        operations: [
+          {
+            kind: 'claim',
+            recipient: account.address,
+            amount,
+            sharedSecret,
+            messageLeafIndex,
+            messageKey,
+          },
+        ],
+        // claim-only batch has no nullifications to resolve.
+      },
+    ],
   );
   console.log(`  claim tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
   console.log(`Done. ${alias} now holds ${amount} on L2.`);
