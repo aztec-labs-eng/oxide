@@ -14,9 +14,9 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec/ethereum": "4.3.0-nightly.20260512-2",
-    "@aztec/foundation": "4.3.0-nightly.20260512-2",
-    "@aztec/l1-artifacts": "4.3.0-nightly.20260512-2",
+    "@aztec/ethereum": "4.3.0-nightly.20260513",
+    "@aztec/foundation": "4.3.0-nightly.20260513",
+    "@aztec/l1-artifacts": "4.3.0-nightly.20260513",
     "@oxide/tee-attestation": "workspace:^",
     "viem": "npm:@aztec/viem@2.38.2"
   },
