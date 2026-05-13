@@ -9,12 +9,12 @@ import { GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
+import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
   buildForcedExitProof,
   getForcedExitCandidates,
   isFrozenNoteWithdrawn,
 } from '@oxide/oxide-client/forced_exit.js';
-import type { ArchiveRef } from '@oxide/oxide-client/l1_operations.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
 import type { ForcedExitFinalizationOutput, TeeSigner } from '@oxide/tee/types.js';
 
@@ -207,7 +207,13 @@ describe('e2e_oxide_escape', () => {
       // tests, the proven state stays put, so the freeze captures the same archive and the same proof
       // verifies on L1.
       const provenCheckpointNumber = await rollupSetup.rollup.getProvenCheckpointNumber();
-      frozenArchive = await rollupSetup.ensureArchiveForCheckpoint(provenCheckpointNumber);
+      const provenArchiveRoot = await rollupSetup.rollup.archiveAt(provenCheckpointNumber);
+      const checkpointEndBlock = await rollupSetup.context.aztecNode.getBlockByArchive(provenArchiveRoot);
+      if (!checkpointEndBlock) {
+        throw new Error(`No L2 block matches proven archive ${provenArchiveRoot}`);
+      }
+      await rollupSetup.ensureArchiveForBlock(checkpointEndBlock.number);
+      frozenArchive = await resolveArchive(rollupSetup.context.aztecNode, provenArchiveRoot);
 
       const { proof, finalization } = await buildExitProof(bridgeA, alice, ALICE_L1_RECIPIENT, {
         archive: frozenArchive,

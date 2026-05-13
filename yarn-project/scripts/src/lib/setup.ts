@@ -1,5 +1,6 @@
 import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
 import { NO_FROM } from '@aztec/aztec.js/account';
+import { Contract } from '@aztec/aztec.js/contracts';
 import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode, NodeInfo } from '@aztec/aztec.js/node';
@@ -11,8 +12,10 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
+import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
 import type { TeeSigner } from '@oxide/tee/types.js';
 
+import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
 import sponsoredFpcJson from '../../artifacts/sponsored_fpc_v4.2.0.json' with { type: 'json' };
 import * as accountStore from './account_store.js';
 import * as env from './env.js';
@@ -25,7 +28,11 @@ export interface ScriptContext {
   paymentMethod: SponsoredFeePaymentMethod;
   l1Client: ExtendedViemWalletClient;
   accounts: Record<string, AccountManager>;
-  teeSigner?: TeeSigner;
+  teeSigner: TeeSigner;
+  /** TEEPortal handle (set when `portal: true`). */
+  portal: TEEPortalContract;
+  /** Asserted-token L2 contract registered with the wallet (set when `l2Token: true`). */
+  l2Token: Contract;
 }
 
 export interface SetupOptions {
@@ -35,6 +42,10 @@ export interface SetupOptions {
   l1?: boolean;
   /** Load the TEE signer from env. */
   tee?: boolean;
+  /** Build a `TEEPortalContract` handle from `env.portalAddress()`. Implies `l1: true`. */
+  portal?: boolean;
+  /** Register the L2 asserted-token contract with the wallet and expose it as `ctx.l2Token`. */
+  l2Token?: boolean;
 }
 
 export async function setupContext(opts: SetupOptions = {}): Promise<ScriptContext> {
@@ -84,7 +95,8 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
   }
 
   let l1Client: ExtendedViemWalletClient | undefined;
-  if (opts.l1) {
+  // `portal` needs the L1 client; auto-imply rather than make callers thread two flags.
+  if (opts.l1 || opts.portal) {
     const ethHost = env.ethereumHost();
     const chain = createEthereumChain([ethHost], info.l1ChainId);
     l1Client = createExtendedL1Client([ethHost], env.l1PrivateKey(), chain.chainInfo);
@@ -97,16 +109,39 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
     console.log(`TEE signer: eth=${teeSigner.ethAddress.toString()}`);
   }
 
-  // The l1Client field is required on the type when requested; cast since we
-  // only construct it conditionally.
+  let portal: TEEPortalContract | undefined;
+  if (opts.portal) {
+    const portalAddr = env.portalAddress();
+    portal = new TEEPortalContract(l1Client!, portalAddr);
+    console.log(`L1 portal: ${portalAddr}`);
+  }
+
+  let l2Token: Contract | undefined;
+  if (opts.l2Token) {
+    const l2TokenAddress = env.l2TokenAddress();
+    const l2TokenInstance = await node.getContract(l2TokenAddress);
+    if (!l2TokenInstance) {
+      throw new Error(`L2 token instance not registered at ${l2TokenAddress.toString()}`);
+    }
+    const l2TokenArtifact = loadContractArtifact(assertedTokenJson as NoirCompiledContract);
+    await wallet.registerContract(l2TokenInstance, l2TokenArtifact);
+    l2Token = Contract.at(l2TokenAddress, l2TokenArtifact, wallet);
+    console.log(`L2 token: ${l2TokenAddress.toString()}`);
+  }
+
+  // l1Client / teeSigner / portal / l2Token are typed required so callers don't have to write `!` everywhere;
+  // they're constructed conditionally and cast here. Asking for a field without the matching opt
+  // is a caller bug.
   return {
     node,
     info,
     wallet,
     paymentMethod,
-    l1Client: l1Client as ExtendedViemWalletClient,
+    l1Client: l1Client!,
     accounts,
-    teeSigner,
+    teeSigner: teeSigner!,
+    portal: portal!,
+    l2Token: l2Token!,
   };
 }
 

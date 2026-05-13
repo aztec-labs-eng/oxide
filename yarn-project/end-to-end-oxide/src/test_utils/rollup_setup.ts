@@ -6,11 +6,9 @@ import { waitForProven } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import { type EndToEndContext, type SetupOptions, setup } from '@aztec/end-to-end/fixtures/utils.js';
 import { RollupContract } from '@aztec/ethereum/contracts';
-import { BlockNumber, type CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
+import { EpochNumber } from '@aztec/foundation/branded-types';
 import { retryUntil } from '@aztec/foundation/retry';
 import { ExecutionPayload, type TxReceipt } from '@aztec/stdlib/tx';
-
-import type { ArchiveRef } from '@oxide/oxide-client/l1_operations.js';
 
 export interface RollupSetupCreateOptions {
   /** Forwarded to upstream `setup(numberOfAccounts, opts)`. Defaults to 2. */
@@ -71,47 +69,22 @@ export class RollupSetup {
   }
 
   /**
-   * Resolve the archive root the rollup committed at `checkpointNumber`, plus the block whose
-   * `lastArchive` matches that root (the "witness reference block").
-   * Nudges the L2 sequencer if the witness reference block doesn't exist yet
-   *  — in this test env the sequencer only produces L2 blocks for pending txs
-   * (waitForProven, L1 epoch advancement, and freeze do NOT create blocks), so when the proven
-   * archive's checkpoint-end block is the latest L2 block we have to push one no-op tx ourselves
-   * for the resolver to find a `block.number + 1` to use as the witness reference. Without this
-   * nudge the resolver would spin in its retry loop until it times out. The "ensure" prefix
-   * signals this side effect — pure resolution would be a `get*`.
+   * Ensure a block exists at `blockNumber + 1` — needed as the "witness-reference block" for any
+   * `resolveArchive` call against `block.archive.root` (downstream APIs do this inside the
+   * withdraw helpers). In this test env the sequencer only produces L2 blocks for pending txs
+   * (waitForProven, L1 epoch advancement, and freeze do NOT create blocks), so when the given
+   * block is still the latest one we push a no-op tx to make the successor exist. No-op if a
+   * later block is already on chain.
+   *
+   * Caller must have already verified the block is proven on L1 (the rollup needs to have
+   * committed an archive containing it before any downstream witness lookup succeeds). The
+   * "ensure" prefix signals this side effect — pure resolution would be a `get*`.
    */
-  async ensureArchiveForCheckpoint(checkpointNumber: CheckpointNumber): Promise<ArchiveRef> {
-    return await retryUntil(
-      async () => {
-        const root = await this.rollup.archiveAt(checkpointNumber);
-        if (root.equals(Fr.ZERO)) {
-          await this.advanceL2Block();
-          return undefined;
-        }
-        const checkpointEndBlock = await this.context.aztecNode.getBlockByArchive(root);
-        if (!checkpointEndBlock) {
-          await this.advanceL2Block();
-          return undefined;
-        }
-        const witnessReferenceBlock = await this.context.aztecNode.getBlock(BlockNumber(checkpointEndBlock.number + 1));
-        if (!witnessReferenceBlock) {
-          // Advancing L2 once so the archive root is available for witness generation.
-          await this.advanceL2Block();
-          return undefined;
-        }
-        // Reorg happened
-        if (!witnessReferenceBlock.header.lastArchive.root.equals(root)) {
-          throw new Error(
-            `Witness reference block ${witnessReferenceBlock.hash} does not have the archive root ${root}`,
-          );
-        }
-        return { checkpointNumber, root, checkpointEndBlock, witnessReferenceBlock };
-      },
-      'archive checkpoint',
-      60,
-      1,
-    );
+  async ensureArchiveForBlock(blockNumber: number): Promise<void> {
+    const latestBlockNumber = await this.context.aztecNode.getBlockNumber();
+    if (latestBlockNumber === blockNumber) {
+      await this.advanceL2Block();
+    }
   }
 
   /**

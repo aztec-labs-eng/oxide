@@ -1,3 +1,4 @@
+export * from './archive_ref.js';
 export * from './attestation_verify.js';
 export * from './capsules.js';
 export * from './forced_exit.js';

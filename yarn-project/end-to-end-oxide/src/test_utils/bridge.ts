@@ -7,9 +7,10 @@ import { Fr } from '@aztec/aztec.js/fields';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
-import type { TxReceipt } from '@aztec/stdlib/tx';
+import type { TxHash, TxReceipt } from '@aztec/stdlib/tx';
 
 import type { TEEPortalContract } from '@oxide/l1-contracts';
+import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
@@ -189,9 +190,31 @@ export class Bridge {
     if (!withdrawBlock) {
       throw new Error(`Could not fetch withdraw block ${initiation.receipt.blockNumber}`);
     }
-    const archive = await this.rollupSetup.ensureArchiveForCheckpoint(withdrawBlock.checkpointNumber);
+    await this.rollupSetup.ensureArchiveForBlock(withdrawBlock.number);
+    const archiveRoot = await this.rollupSetup.rollup.archiveAt(withdrawBlock.checkpointNumber);
 
-    await l1Ops.withdraw(this.l1Ctx(), { initiation, archive, l1Recipient, amount }, { waitForReceipt: true });
+    await l1Ops.withdraw(this.l1Ctx(), { initiation, archiveRoot, l1Recipient, amount }, { waitForReceipt: true });
+  }
+
+  /**
+   * L1 finalize for the normal withdraw path, when the caller only has the burn tx hash. Reads
+   * the published-withdrawal log out of the burn tx on L2, looks up the archive containing the
+   * burn checkpoint, and submits TEEPortal.withdraw via `l1Ops.withdrawPublished`. Same on-chain
+   * effect as `completeWithdraw` but exercises the path a third-party finalizer would use.
+   */
+  async completeWithdrawPublished(burnTxHash: TxHash): Promise<void> {
+    const { aztecNode } = this.rollupSetup.context;
+    const burnReceipt = await aztecNode.getTxReceipt(burnTxHash);
+    await this.rollupSetup.assertReceiptProven(burnReceipt);
+
+    const burnBlock = await aztecNode.getBlock(burnReceipt.blockNumber!);
+    if (!burnBlock) {
+      throw new Error(`Could not fetch burn block ${burnReceipt.blockNumber}`);
+    }
+    await this.rollupSetup.ensureArchiveForBlock(burnBlock.number);
+    const archiveRoot = await this.rollupSetup.rollup.archiveAt(burnBlock.checkpointNumber);
+
+    await l1Ops.withdrawPublished(this.l1Ctx(), { txHash: burnTxHash, archiveRoot }, { waitForReceipt: true });
   }
 
   /**
@@ -213,25 +236,40 @@ export class Bridge {
   }
 
   /**
-   * Read the frozen archive from the portal — it's the rollup's current proven
-   * checkpoint at freeze time and what `withdrawFrozenNotes` will verify against.
+   * Read the frozen archive from the portal as a full `ArchiveRef` — it's the rollup's current
+   * proven checkpoint at freeze time and what `withdrawFrozenNotes` will verify against. Used by
+   * the escape-door test that drives `buildForcedExitProof` directly; the regular bridge helpers
+   * only need the root and route through `ensureFreezeArchiveResolvable` instead.
    */
-  async getFrozenArchive(): Promise<l1Ops.ArchiveRef> {
+  async getFrozenArchive(): Promise<ArchiveRef> {
+    const frozenArchiveRoot = await this.ensureFreezeArchiveResolvable();
+    return await resolveArchive(this.rollupSetup.context.aztecNode, frozenArchiveRoot);
+  }
+
+  /**
+   * Nudge the test sequencer until the freeze archive's witness-reference block is on chain, then
+   * return the freeze archive root. Required before any `l1Ops.withdraw*PendingMessage` /
+   * `withdrawFrozenNotes` call in this fixture — those APIs read the freeze archive root directly
+   * from the portal and resolve it once internally, which fails in this test env if no block has
+   * been produced after the freeze checkpoint.
+   */
+  async ensureFreezeArchiveResolvable(): Promise<Fr> {
     const frozenArchiveRoot = await this.getFrozenArchiveRoot();
-    const checkpointNumber = await this.portal.getFreezeCheckpointNumber();
-    const archive = await this.rollupSetup.ensureArchiveForCheckpoint(checkpointNumber);
-    if (!archive.root.equals(frozenArchiveRoot)) {
-      throw new Error(`Frozen archive ${frozenArchiveRoot} does not match resolved archive ${archive.root}`);
+    const freezeEndBlock = await this.rollupSetup.context.aztecNode.getBlockByArchive(frozenArchiveRoot);
+    if (!freezeEndBlock) {
+      throw new Error(`No L2 block matches the freeze archive ${frozenArchiveRoot}`);
     }
-    return archive;
+    await this.rollupSetup.ensureArchiveForBlock(freezeEndBlock.number);
+    return frozenArchiveRoot;
   }
 
   /**
    * L1 finalize for the frozen withdraw path: assumes `freeze()` has already been called AND that
    * the burn block has been proven (caller is responsible for `rollupSetup.waitForReceiptProven`
-   * BEFORE freezing — otherwise the freeze archive won't include the burn). Reads the freeze
-   * checkpoint from the portal, signs a frozen-exit finalization against the freeze archive, and
-   * submits TEEPortal.withdrawPendingMessage.
+   * BEFORE freezing — otherwise the freeze archive won't include the burn). Signs a frozen-exit
+   * finalization against the freeze archive and submits TEEPortal.withdrawPendingMessage.
+   * `l1Ops.withdrawPendingMessage` reads the freeze archive root directly from the portal; this
+   * helper only nudges the sequencer so its `resolveArchive` succeeds.
    */
   async completeFrozenWithdraw(
     initiation: l1Ops.WithdrawInitiation,
@@ -242,14 +280,9 @@ export class Bridge {
     // once the burn epoch is proven (which must have happened BEFORE the freeze so the freeze
     // archive includes the burn).
     await this.rollupSetup.assertReceiptProven(initiation.receipt);
+    await this.ensureFreezeArchiveResolvable();
 
-    const archive = await this.getFrozenArchive();
-
-    await l1Ops.withdrawPendingMessage(
-      this.l1Ctx(),
-      { initiation, archive, l1Recipient, amount },
-      { waitForReceipt: true },
-    );
+    await l1Ops.withdrawPendingMessage(this.l1Ctx(), { initiation, l1Recipient, amount }, { waitForReceipt: true });
   }
 
   /**
@@ -262,11 +295,10 @@ export class Bridge {
     l1Recipient: EthAddress,
     notes: NullificationEffectData[],
   ): Promise<void> {
-    const archive = await this.getFrozenArchive();
+    await this.ensureFreezeArchiveResolvable();
     await l1Ops.withdrawFrozenNotes(
       this.l1Ctx(),
       {
-        archive,
         owner,
         l1Recipient,
         notes,

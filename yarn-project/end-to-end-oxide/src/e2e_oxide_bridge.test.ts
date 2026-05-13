@@ -135,6 +135,37 @@ describe('e2e_oxide_bridge', () => {
     TIMEOUT,
   );
 
+  it(
+    'third-party finalizer reads publish_withdrawal log + drives TEEPortal.withdraw from just the burn tx hash',
+    async () => {
+      // Same on-chain effect as the normal-withdraw scenario above, but the L1 finalize is driven by
+      // `l1Ops.withdrawPublished` — which only consumes the burn tx hash, fetches the published
+      // withdrawal log out of L2, and reconstructs the TEE-signed finalization. Exercises the path a
+      // third-party finalizer (no access to the burner's in-memory `WithdrawInitiation`) would take.
+      const bridge = await factory.deployBridge({ mintAmount: DEPOSIT_AMOUNT });
+
+      logger.info('Alice deposits, claims, and withdraws directly to her own L1 recipient');
+      const { sharedSecret, event } = await bridge.deposit(alice, DEPOSIT_AMOUNT);
+      const { leafIndex: messageLeafIndex, messageKey } = event!;
+      await rollupSetup.makeInboxMessageConsumable(messageKey);
+      await bridge.claim(alice, DEPOSIT_AMOUNT, sharedSecret, messageLeafIndex, messageKey);
+
+      const aliceL1Before = await bridge.getPublicTokenBalance(ALICE_L1_RECIPIENT);
+
+      const initiation = await bridge.withdraw(alice, ALICE_L1_RECIPIENT, DEPOSIT_AMOUNT);
+      await rollupSetup.waitForReceiptProven(initiation.receipt);
+
+      // Only the burn tx hash is passed through — `completeWithdrawPublished` rebuilds everything
+      // else from on-chain state, including the exit signature.
+      logger.info('Finalising via withdrawPublished (burn tx hash only)');
+      await bridge.completeWithdrawPublished(initiation.receipt.txHash);
+
+      expect((await bridge.getPublicTokenBalance(ALICE_L1_RECIPIENT)) - aliceL1Before).toBe(DEPOSIT_AMOUNT);
+      expect(await bridge.getBridgeBalance()).toBe(0n);
+    },
+    TIMEOUT,
+  );
+
   describe('Multiple operations in a single tx', () => {
     let bridge: Bridge;
 

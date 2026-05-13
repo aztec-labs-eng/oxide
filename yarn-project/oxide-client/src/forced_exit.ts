@@ -24,8 +24,8 @@ import { FORCED_EXIT_NULLIFIER_COUNT } from '@oxide/escape-door-proof/types.js';
 import type { TEEPortalContract } from '@oxide/l1-contracts';
 import type { ForcedExitFinalizationOutput, SpendValidationData, TeeSigner } from '@oxide/tee/types.js';
 
+import type { ArchiveRef } from './archive_ref.js';
 import { buildSeedCapsule } from './capsules.js';
-import type { ArchiveRef } from './l1_operations.js';
 import {
   type NullificationEffectData,
   type SpendMetadataResolver,
