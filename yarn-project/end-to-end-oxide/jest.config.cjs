@@ -3,6 +3,8 @@ module.exports = {
   testRegex: './src/.*\\.test\\.(js|mjs|ts)$',
   rootDir: './src',
   testTimeout: 300000,
+  globalSetup: '<rootDir>/anvil_global_setup.ts',
+  globalTeardown: '<rootDir>/anvil_global_teardown.ts',
   transform: {
     '^.+\\.tsx?$': ['@swc/jest', {
       jsc: {
