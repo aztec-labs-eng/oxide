@@ -1,5 +1,4 @@
 use super::{
-    utils::is_block_in_archive,
     asserted_note::AssertedNote,
     da::{
         extract_metadata_da_component, extract_tee_exit_message_hashes_da_component,
@@ -7,6 +6,7 @@ use super::{
         MAX_EXITS, TEEMetadata,
     },
     schnorr::Signature,
+    utils::is_block_in_archive,
 };
 use aztec::{
     context::UtilityContext,

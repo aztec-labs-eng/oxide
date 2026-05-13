@@ -103,39 +103,8 @@ export interface SpendMetadata {
   masterNullifierSecretKey: GrumpkinScalar;
 }
 
-function parseNullificationEffect(data: Fr[]): NullificationEffectData {
-  if (data.length !== NULLIFICATION_EFFECT_LEN) {
-    throw new Error(`Expected ${NULLIFICATION_EFFECT_LEN} fields for NullificationEffect, got ${data.length}`);
-  }
-  return {
-    amount: data[1],
-    owner: AztecAddress.fromField(data[2]),
-    randomness: data[3],
-    storageSlot: data[4],
-    provenNoteHash: data[5],
-    metadataStage: Number(data[6].toBigInt()),
-    metadataMaybeNoteNonce: data[7],
-    signature: {
-      sLo: data[8],
-      sHi: data[9],
-      eLo: data[10],
-      eHi: data[11],
-    },
-    creationTxHash: TxHash.fromField(data[12]),
-  };
-}
-
-function parseInsertionEffect(data: Fr[]): InsertionEffectData {
-  if (data.length !== INSERTION_EFFECT_LEN) {
-    throw new Error(`Expected ${INSERTION_EFFECT_LEN} fields for InsertionEffect, got ${data.length}`);
-  }
-  return {
-    amount: data[1],
-    owner: AztecAddress.fromField(data[2]),
-    randomness: data[3],
-    storageSlot: data[4],
-  };
-}
+/** Callback that maps a nullification effect to the spend metadata the TEE needs to sign it. */
+export type SpendMetadataResolver = (nullified: NullificationEffectData) => Promise<SpendMetadata>;
 
 /**
  * Parses offchain effects for the given token contract into nullified and created note data.
@@ -192,67 +161,6 @@ export function collectTokenEffects(
   }
 
   return squashTransientPairs(nullifiedNotes, createdNotes);
-}
-
-/**
- * Drop create+nullify pairs that target a note created in this same tx in the same execution
- * phase. See `collectTokenEffects` for the predicate.
- *
- * Throws if a nullification with `creationTxHash == ZERO` doesn't have a matching insertion,
- * or if the matched amounts disagree — both indicate the contract emitted inconsistent
- * effects.
- */
-function squashTransientPairs(
-  nullifiedNotes: NullificationEffectData[],
-  createdNotes: NoteData[],
-): CollectedTokenEffects {
-  const insertionsByKey = new Map<string, number[]>();
-  createdNotes.forEach((note, i) => {
-    const key = noteKey(note);
-    const list = insertionsByKey.get(key) ?? [];
-    list.push(i);
-    insertionsByKey.set(key, list);
-  });
-  const squashedInsertionIndices = new Set<number>();
-  const remainingNullified: NullificationEffectData[] = [];
-
-  for (const nullified of nullifiedNotes) {
-    if (!nullified.creationTxHash.equals(TxHash.zero())) {
-      // Settled (prior-tx) note — hydrate normally.
-      remainingNullified.push(nullified);
-      continue;
-    }
-    if (nullified.metadataStage !== NoteStage.PENDING_SAME_PHASE) {
-      // Cross-phase pending: the note is still inserted into the tree even though it's
-      // nullified in this tx. Not squashable. The asserted_token_contract doesn't currently
-      // produce this combo (all ops run in a single phase), so this is a guardrail.
-      throw new Error(
-        `Cannot squash nullification with creationTxHash=ZERO and metadataStage=${nullified.metadataStage}: ` +
-          `only PENDING_SAME_PHASE (${NoteStage.PENDING_SAME_PHASE}) is supported`,
-      );
-    }
-    const key = noteKey(nullified);
-    const candidates = insertionsByKey.get(key) ?? [];
-    const matchIndex = candidates.find(i => !squashedInsertionIndices.has(i));
-    if (matchIndex === undefined) {
-      throw new Error(
-        `Nullification with creationTxHash=ZERO has no matching insertion ` +
-          `(owner=${nullified.owner}, randomness=${nullified.randomness})`,
-      );
-    }
-    squashedInsertionIndices.add(matchIndex);
-  }
-
-  const remainingCreated: NoteData[] = [];
-  const squashedTransientNotes: NoteData[] = [];
-  createdNotes.forEach((note, i) => {
-    (squashedInsertionIndices.has(i) ? squashedTransientNotes : remainingCreated).push(note);
-  });
-  return { nullifiedNotes: remainingNullified, createdNotes: remainingCreated, squashedTransientNotes };
-}
-
-function noteKey({ owner, randomness, amount }: { owner: AztecAddress; randomness: Fr; amount: Fr }): string {
-  return `${owner.toString()}:${randomness.toString()}${amount}`;
 }
 
 /**
@@ -341,4 +249,101 @@ export async function buildTokenOperation(
     deposits: bridge?.deposits ?? [],
     exits: bridge?.exits ?? [],
   };
+}
+
+// -- Helper functions ------------------------------------------------------------
+
+function parseNullificationEffect(data: Fr[]): NullificationEffectData {
+  if (data.length !== NULLIFICATION_EFFECT_LEN) {
+    throw new Error(`Expected ${NULLIFICATION_EFFECT_LEN} fields for NullificationEffect, got ${data.length}`);
+  }
+  return {
+    amount: data[1],
+    owner: AztecAddress.fromField(data[2]),
+    randomness: data[3],
+    storageSlot: data[4],
+    provenNoteHash: data[5],
+    metadataStage: Number(data[6].toBigInt()),
+    metadataMaybeNoteNonce: data[7],
+    signature: {
+      sLo: data[8],
+      sHi: data[9],
+      eLo: data[10],
+      eHi: data[11],
+    },
+    creationTxHash: TxHash.fromField(data[12]),
+  };
+}
+
+function parseInsertionEffect(data: Fr[]): InsertionEffectData {
+  if (data.length !== INSERTION_EFFECT_LEN) {
+    throw new Error(`Expected ${INSERTION_EFFECT_LEN} fields for InsertionEffect, got ${data.length}`);
+  }
+  return {
+    amount: data[1],
+    owner: AztecAddress.fromField(data[2]),
+    randomness: data[3],
+    storageSlot: data[4],
+  };
+}
+
+/**
+ * Drop create+nullify pairs that target a note created in this same tx in the same execution
+ * phase. See `collectTokenEffects` for the predicate.
+ *
+ * Throws if a nullification with `creationTxHash == ZERO` doesn't have a matching insertion,
+ * or if the matched amounts disagree — both indicate the contract emitted inconsistent
+ * effects.
+ */
+function squashTransientPairs(
+  nullifiedNotes: NullificationEffectData[],
+  createdNotes: NoteData[],
+): CollectedTokenEffects {
+  const insertionsByKey = new Map<string, number[]>();
+  createdNotes.forEach((note, i) => {
+    const key = noteKey(note);
+    const list = insertionsByKey.get(key) ?? [];
+    list.push(i);
+    insertionsByKey.set(key, list);
+  });
+  const squashedInsertionIndices = new Set<number>();
+  const remainingNullified: NullificationEffectData[] = [];
+
+  for (const nullified of nullifiedNotes) {
+    if (!nullified.creationTxHash.equals(TxHash.zero())) {
+      // Settled (prior-tx) note — hydrate normally.
+      remainingNullified.push(nullified);
+      continue;
+    }
+    if (nullified.metadataStage !== NoteStage.PENDING_SAME_PHASE) {
+      // Cross-phase pending: the note is still inserted into the tree even though it's
+      // nullified in this tx. Not squashable. The asserted_token_contract doesn't currently
+      // produce this combo (all ops run in a single phase), so this is a guardrail.
+      throw new Error(
+        `Cannot squash nullification with creationTxHash=ZERO and metadataStage=${nullified.metadataStage}: ` +
+          `only PENDING_SAME_PHASE (${NoteStage.PENDING_SAME_PHASE}) is supported`,
+      );
+    }
+    const key = noteKey(nullified);
+    const candidates = insertionsByKey.get(key) ?? [];
+    const matchIndex = candidates.find(i => !squashedInsertionIndices.has(i));
+    if (matchIndex === undefined) {
+      throw new Error(
+        `Nullification with creationTxHash=ZERO has no matching insertion ` +
+          `(owner=${nullified.owner}, randomness=${nullified.randomness})`,
+      );
+    }
+    squashedInsertionIndices.add(matchIndex);
+  }
+
+  const remainingCreated: NoteData[] = [];
+  const squashedTransientNotes: NoteData[] = [];
+  createdNotes.forEach((note, i) => {
+    (squashedInsertionIndices.has(i) ? squashedTransientNotes : remainingCreated).push(note);
+  });
+  return { nullifiedNotes: remainingNullified, createdNotes: remainingCreated, squashedTransientNotes };
+}
+
+function noteKey({ owner, randomness, amount }: { owner: AztecAddress; randomness: Fr; amount: Fr }): string {
+  return `${owner.toString()}:${randomness.toString()}${amount}`;
 }

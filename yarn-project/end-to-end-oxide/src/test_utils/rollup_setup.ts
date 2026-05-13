@@ -8,20 +8,9 @@ import { type EndToEndContext, type SetupOptions, setup } from '@aztec/end-to-en
 import { RollupContract } from '@aztec/ethereum/contracts';
 import { BlockNumber, type CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { retryUntil } from '@aztec/foundation/retry';
-import type { L2Block } from '@aztec/stdlib/block';
 import { ExecutionPayload, type TxReceipt } from '@aztec/stdlib/tx';
 
-export interface ResolvedArchive {
-  checkpointNumber: CheckpointNumber;
-  root: Fr;
-  /** Last L2 block of the checkpoint. */
-  checkpointEndBlock: L2Block;
-  /**
-   * Block immediately after `checkpointEndBlock`, used as the witness reference. Its
-   * `lastArchive.root` equals `root`, which is what membership witnesses prove against.
-   */
-  witnessReferenceBlock: L2Block;
-}
+import type { ArchiveRef } from '@oxide/oxide-client/l1_operations.js';
 
 export interface RollupSetupCreateOptions {
   /** Forwarded to upstream `setup(numberOfAccounts, opts)`. Defaults to 2. */
@@ -92,7 +81,7 @@ export class RollupSetup {
    * nudge the resolver would spin in its retry loop until it times out. The "ensure" prefix
    * signals this side effect — pure resolution would be a `get*`.
    */
-  async ensureArchiveForCheckpoint(checkpointNumber: CheckpointNumber): Promise<ResolvedArchive> {
+  async ensureArchiveForCheckpoint(checkpointNumber: CheckpointNumber): Promise<ArchiveRef> {
     return await retryUntil(
       async () => {
         const root = await this.rollup.archiveAt(checkpointNumber);
@@ -142,6 +131,26 @@ export class RollupSetup {
     const epoch = await this.rollup.getEpochNumberForCheckpoint(block.checkpointNumber);
     await cheatCodes.rollup.advanceToEpoch(EpochNumber(epoch + 1));
     await waitForProven(aztecNode, receipt, { provenTimeout: 500 });
+  }
+
+  /**
+   * Assert (synchronously, no waiting) that `receipt`'s block sits in an already-proven
+   * checkpoint. Throws a helpful error if not — pointer to {@link waitForReceiptProven}.
+   * Use this from L1-side helpers to fail fast when their precondition isn't met.
+   */
+  async assertReceiptProven(receipt: TxReceipt): Promise<void> {
+    const { aztecNode } = this.context;
+    const block = await aztecNode.getBlock(receipt.blockNumber!);
+    if (!block) {
+      throw new Error(`Could not fetch block ${receipt.blockNumber}`);
+    }
+    const provenCheckpoint = await this.rollup.getProvenCheckpointNumber();
+    if (block.checkpointNumber > provenCheckpoint) {
+      throw new Error(
+        `Receipt block ${receipt.blockNumber} is in checkpoint ${block.checkpointNumber} but only checkpoint ` +
+          `${provenCheckpoint} is proven. Call rollupSetup.waitForReceiptProven(receipt) first.`,
+      );
+    }
   }
 
   /** Tears down the upstream Aztec environment. */

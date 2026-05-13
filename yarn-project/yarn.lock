@@ -1413,6 +1413,8 @@ __metadata:
     "@aztec/ethereum": "link:../../aztec_packages/yarn-project/ethereum"
     "@aztec/foundation": "link:../../aztec_packages/yarn-project/foundation"
     "@aztec/stdlib": "link:../../aztec_packages/yarn-project/stdlib"
+    "@oxide/escape-door-proof": "workspace:^"
+    "@oxide/l1-contracts": "workspace:^"
     "@oxide/tee": "workspace:^"
     "@oxide/tee-attestation": "workspace:^"
     "@types/node": "npm:^22.15.17"
