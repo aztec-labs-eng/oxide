@@ -1,7 +1,3 @@
-[submodule "aztec_packages"]
-	path = aztec_packages
-	url = git@github.com:AztecProtocol/aztec-packages.git
-	branch = arv/oxide_infra_deps
 [submodule "l1-contracts/lib/nitro-validator"]
 	path = l1-contracts/lib/nitro-validator
 	url = https://github.com/base/nitro-validator

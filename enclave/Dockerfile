@@ -1,5 +1,4 @@
-# Build context = repo root. The repo's .dockerignore keeps the context small (no
-# node_modules, no aztec_packages/cpp/noir/spartan/etc).
+# Build context = repo root. The repo's .dockerignore keeps the context small (no node_modules).
 #
 # Multi-stage: builder runs yarn install + tee package build under Linux/glibc
 # (Debian-slim — Alpine/musl breaks @crate-crypto/node-eth-kzg, which is pulled in
@@ -23,7 +22,7 @@ RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 ARG SOURCE_HASH=dev
 RUN echo "source_hash=${SOURCE_HASH}" > /tmp/.source-hash
 
-# Copy yarn workspace skeleton + the slices of aztec_packages the enclave actually needs.
+# Copy yarn workspace skeleton. @aztec/* deps come from npm, not a submodule.
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
 COPY yarn-project/.yarn /repo/yarn-project/.yarn
 # Every workspace's package.json must be visible so `yarn install --immutable` sees a workspace
@@ -39,26 +38,19 @@ COPY yarn-project/tee-local/package.json /repo/yarn-project/tee-local/package.js
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
 COPY yarn-project/tee /repo/yarn-project/tee
 COPY yarn-project/tee-enclave /repo/yarn-project/tee-enclave
-# Only the slices of aztec_packages the enclave links into. cpp/spartan/playground/etc are
-# excluded by .dockerignore. Their pre-built dest/ dirs ship as-is (TypeScript output, no
-# platform-specific bits — node_modules is rebuilt fresh below).
-COPY aztec_packages/yarn-project /repo/aztec_packages/yarn-project
-COPY aztec_packages/barretenberg/ts /repo/aztec_packages/barretenberg/ts
-# noir/packages/* — all five portal:/file: targets that aztec_packages/yarn-project
-# depends on (acvm_js, noir_codegen, noir_js, noirc_abi, types). ~7.7 MB total.
-COPY aztec_packages/noir/packages /repo/aztec_packages/noir/packages
 
-# Install dependencies linux-native, in-tree. .yarn/cache is offline so neither needs the network.
-RUN cd aztec_packages/barretenberg/ts && yarn install --immutable
-RUN cd aztec_packages/yarn-project && yarn install --immutable
-
-# Build only the two workspace packages the enclave needs. Yarn workspaces require all workspace
-# package.json files to be present even for a partial build, but with `nodeLinker: node-modules`
-# yarn won't try to build sibling workspaces unless asked.
+# Install + build the two workspace packages the enclave needs, then prune `node_modules`
+# down to the runtime closure of those two workspaces. The runtime stage just COPYs the
+# pruned `node_modules` from here — no second `yarn install`, no workspace skeleton to ship.
+#
+# Order matters: full install first (TS toolchain needed for `yarn build`), then `focus
+# --production` removes devDependencies of the focused workspaces AND deps of every other
+# workspace. Resolved against the same yarn.lock so versions stay pinned identically.
 RUN cd yarn-project && \
     yarn install --immutable && \
     yarn workspace @oxide/tee build && \
-    yarn workspace @oxide/tee-enclave build
+    yarn workspace @oxide/tee-enclave build && \
+    yarn workspaces focus @oxide/tee @oxide/tee-enclave --production
 
 # ---------- Stage 2: runtime ----------
 FROM node:24-slim AS runtime
@@ -90,13 +82,15 @@ RUN mkdir -p /app/.bb-crs && \
     apt-get purge -y curl && apt-get autoremove -y
 ENV CRS_PATH=/app/.bb-crs
 
-# Bring in the built packages + the dependency graph (aztec_packages + workspace node_modules).
-COPY --from=builder /repo/yarn-project/tee/dest /app/yarn-project/tee/dest
-COPY --from=builder /repo/yarn-project/tee/package.json /app/yarn-project/tee/package.json
-COPY --from=builder /repo/yarn-project/tee-enclave/dest /app/yarn-project/tee-enclave/dest
-COPY --from=builder /repo/yarn-project/tee-enclave/package.json /app/yarn-project/tee-enclave/package.json
+# Bring in the pruned dep tree + compiled JS from the builder. `node_modules` here is the
+# output of `yarn workspaces focus --production` in the builder, so it contains only the
+# runtime closure of @oxide/tee + @oxide/tee-enclave. No yarn, no workspace skeleton, no
+# package.json files for unfocused workspaces — just what Node needs to import + run.
 COPY --from=builder /repo/yarn-project/node_modules /app/yarn-project/node_modules
-COPY --from=builder /repo/aztec_packages /app/aztec_packages
+COPY --from=builder /repo/yarn-project/tee/package.json /app/yarn-project/tee/package.json
+COPY --from=builder /repo/yarn-project/tee/dest /app/yarn-project/tee/dest
+COPY --from=builder /repo/yarn-project/tee-enclave/package.json /app/yarn-project/tee-enclave/package.json
+COPY --from=builder /repo/yarn-project/tee-enclave/dest /app/yarn-project/tee-enclave/dest
 
 # Force bb.js to use the WASM backend by deleting the native `bb` binary and the NAPI stub.
 # bb.js's backend selector falls through to WASM when neither is found. The shipped native
