@@ -1,49 +1,47 @@
 // A single bridge instance: one set of L1 contracts (TestERC20 + TEEPortal + EscapeDoorVerifier), one
 // L2 `AssertedTokenContract`, and one TEE signer. Token operations delegate to `@oxide/oxide-client/operations`
 // so the production wire-up (reset_note_index, strict-mode capsule, BatchCall layout) is what's tested.
+import { InitialAccountData } from '@aztec/accounts/testing';
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { CheckpointNumber, type EpochNumber } from '@aztec/foundation/branded-types';
+import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
-import { retryUntil } from '@aztec/foundation/retry';
-import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
-import { computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
-import type { Capsule, TxReceipt } from '@aztec/stdlib/tx';
+import type { TxReceipt } from '@aztec/stdlib/tx';
 
 import type { TEEPortalContract } from '@oxide/l1-contracts';
-import { buildSeedCapsule } from '@oxide/oxide-client/capsules.js';
-import { produceArchivedEffectsHints } from '@oxide/oxide-client/index.js';
-import * as ops from '@oxide/oxide-client/operations.js';
-import { fetchSignerApprovalWitness } from '@oxide/oxide-client/signer_approval.js';
-import type { NullificationEffectData, SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
-import { computeStealthRecipientHash, getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
-import type {
-  BridgeContext,
-  ForcedExitFinalizationOutput,
-  SignTokenOperationOutput,
-  TeeSigner,
-  TokenOperation,
-} from '@oxide/tee/types.js';
+import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
+import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
+import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
+import type { BridgeContext, TeeSigner } from '@oxide/tee/types.js';
 
 import type { GetContractReturnType } from 'viem';
 
 import { AssertedTokenContractContract } from '../../artifacts/AssertedTokenContract.js';
 import { TestERC20Abi } from '../../artifacts/l1_artifacts.js';
 import type { DeployedBridgeL1Contracts } from './bridge_factory.js';
-import { makeSpendMetadataResolver } from './bridge_helpers.js';
-import type { ResolvedArchive, RollupSetup } from './rollup_setup.js';
+import type { RollupSetup } from './rollup_setup.js';
 
-/** Test-side resolver matching the oxide-client `ops` callback shape. */
-export type SpendMetadataResolver = (nullified: NullificationEffectData) => Promise<SpendMetadata>;
-
-export interface DepositResult {
-  /** Random secret bound to the L1 stealth-recipient hash; the L2 claim must present the same value. */
-  sharedSecret: Fr;
-  /** Index of the new L1 -> L2 message leaf (returned by the inbox), required by the L2 `claim` call. */
-  messageLeafIndex: bigint;
-  /** Hash key the inbox emits in the `Deposit` event; used to wait for indexing and look up the witness. */
-  messageKey: Fr;
+/**
+ * Build the `(nullified) => SpendMetadata` callback the bridge ops + helpers expect. Looks the
+ * note's owner up in `initialFundedAccounts` and delegates to oxide-client's `buildSpendMetadata`
+ * with the nullification effect's `creationTxHash`. Bound to a fixed account list so tests just
+ * pass the resolver around without re-doing the lookup boilerplate per call site.
+ */
+export function makeSpendMetadataResolver(initialFundedAccounts: InitialAccountData[]): SpendMetadataResolver {
+  return async nullified => {
+    const entry = initialFundedAccounts.find(a => a.address.equals(nullified.owner));
+    if (!entry) {
+      throw new Error(`No initialFundedAccounts entry for owner ${nullified.owner}`);
+    }
+    return await buildSpendMetadata({
+      secret: entry.secret,
+      salt: entry.salt,
+      signingKey: entry.signingKey,
+      creationTxHash: nullified.creationTxHash,
+    });
+  };
 }
 
 export interface FreezeResult {
@@ -51,17 +49,6 @@ export interface FreezeResult {
   checkpointNumber: CheckpointNumber;
   /** Archive root the portal captured at freeze time; the escape-door proof must verify against this. */
   archiveRoot: Fr;
-}
-
-/**
- * Output of `Bridge.withdraw` (L2->L1 burn): the receipt, the signed `TokenOperation`, and the TEE
- * sign output (whose `exitSignatures[0]` the L1 finalize signs over). Passed back into
- * `completeWithdraw` / `completeFrozenWithdraw` to drive the L1 side of the flow.
- */
-export interface WithdrawInitiation {
-  receipt: TxReceipt;
-  tokenOperation: TokenOperation;
-  signOutput: SignTokenOperationOutput;
 }
 
 /**
@@ -75,6 +62,12 @@ export class Bridge {
   readonly portal: TEEPortalContract;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly resolveSpendMetadata: SpendMetadataResolver;
+  /**
+   * Buffer of operations staged by {@link claimOps}/{@link transferOps}/{@link withdrawOps},
+   * to be flushed in one tx by {@link submit}. The buffer is per-bridge so a single test can
+   * mix calls without a per-batch builder object — call `submit` to drain it.
+   */
+  private pendingOperations: l2Ops.Operation[] = [];
 
   constructor(
     private readonly rollupSetup: RollupSetup,
@@ -96,47 +89,87 @@ export class Bridge {
   }
 
   /**
-   * L1 deposit: lock `amount` of underlying ERC20 in the portal, addressed (via stealth recipient hash)
-   * to `recipient`. The portal inserts an inbox L1 -> L2 message; the returned `{ sharedSecret,
-   * messageLeafIndex, messageKey }` is what the matching `claim` call needs.
+   * L1 deposit: lock `amount` of underlying ERC20 in the portal, addressed (via stealth recipient
+   * hash) to `recipient`. Delegates to `oxide-client::l1Ops.deposit`.
    */
-  async deposit(recipient: AztecAddress, amount: bigint, sharedSecret: Fr = Fr.random()): Promise<DepositResult> {
-    const recipientHash = computeStealthRecipientHash(
-      sharedSecret,
-      recipient,
-      this.portal.address,
-      this.bridgeContext.l1ChainId,
-    );
-    const { event } = await this.portal.deposit(recipientHash, amount, Buffer.alloc(0), { waitForReceipt: true });
-    if (!event) {
-      throw new Error('Could not locate Deposit event in L1 receipt');
-    }
-    return { sharedSecret, messageLeafIndex: event.leafIndex, messageKey: event.messageKey };
+  async deposit(recipient: AztecAddress, amount: bigint, sharedSecret: Fr = Fr.random()): Promise<l1Ops.DepositResult> {
+    return await l1Ops.deposit(this.portal, { recipient, amount, sharedSecret }, { waitForReceipt: true });
   }
 
-  /** L2 claim of an L1 -> L2 deposit message. Delegates to `oxide-client::ops.deposit`. */
+  /** L2 claim of an L1 -> L2 deposit message. Delegates to `oxide-client::l2Ops.submit`. */
   async claim(
     recipient: AztecAddress,
     amount: bigint,
     sharedSecret: Fr,
     messageLeafIndex: bigint,
     messageKey: Fr,
-  ): Promise<{ receipt: TxReceipt }> {
-    return await ops.deposit(this.opCtx(), recipient, amount, sharedSecret, messageLeafIndex, messageKey);
+  ): Promise<TxReceipt> {
+    const { receipt } = await this.claimOps(recipient, amount, sharedSecret, messageLeafIndex, messageKey).submit(
+      recipient,
+    );
+    return receipt;
   }
 
-  /** L2 -> L2 transfer. Delegates to `oxide-client::ops.transfer`. */
-  async transfer(from: AztecAddress, to: AztecAddress, amount: bigint): Promise<{ receipt: TxReceipt }> {
-    return await ops.transfer(this.opCtx(), from, to, amount, this.resolveSpendMetadata);
+  /** L2 -> L2 transfer. Delegates to `oxide-client::l2Ops.submit`. */
+  async transfer(from: AztecAddress, to: AztecAddress, amount: bigint): Promise<TxReceipt> {
+    const { receipt } = await this.transferOps(from, to, amount).submit(from);
+    return receipt;
   }
 
   /**
    * L2 -> L1 withdraw initiation: burns notes on L2 and emits the L2 -> L1 exit message. The L1
    * finalize step is `completeWithdraw` (normal) or `completeFrozenWithdraw` (after a freeze).
-   * Delegates to `oxide-client::ops.withdraw`.
+   * Delegates to `oxide-client::l2Ops.submit`.
    */
-  async withdraw(from: AztecAddress, l1Recipient: EthAddress, amount: bigint): Promise<WithdrawInitiation> {
-    return await ops.withdraw(this.opCtx(), from, l1Recipient, amount, this.resolveSpendMetadata);
+  async withdraw(from: AztecAddress, l1Recipient: EthAddress, amount: bigint): Promise<l1Ops.WithdrawInitiation> {
+    const { receipt, perToken } = await this.withdrawOps(from, l1Recipient, amount).submit(from);
+    const { tokenOperation, signOutput } = perToken[0];
+    return { receipt, tokenOperation, signOutput };
+  }
+
+  // ---------- batch builder: stage ops, then flush with `submit` ----------
+
+  /** Stage an L1 -> L2 deposit claim onto the pending-ops buffer. Send with {@link submit}. */
+  claimOps(recipient: AztecAddress, amount: bigint, sharedSecret: Fr, messageLeafIndex: bigint, messageKey: Fr): this {
+    this.pendingOperations.push({ kind: 'claim', recipient, amount, sharedSecret, messageLeafIndex, messageKey });
+    return this;
+  }
+
+  /** Stage an L2 -> L2 transfer onto the pending-ops buffer. Send with {@link submit}. */
+  transferOps(from: AztecAddress, to: AztecAddress, amount: bigint): this {
+    this.pendingOperations.push({ kind: 'transfer', from, to, amount });
+    return this;
+  }
+
+  /** Stage an L2 -> L1 withdraw initiation onto the pending-ops buffer. Send with {@link submit}. */
+  withdrawOps(from: AztecAddress, l1Recipient: EthAddress, amount: bigint): this {
+    this.pendingOperations.push({ kind: 'withdraw', from, l1Recipient, amount });
+    return this;
+  }
+
+  /**
+   * Drain the pending-ops buffer and return a single-bridge `TokenOperations`. Pair with a
+   * multi-bridge `l2Ops.submit` call: stage ops on each bridge via the `*Ops` methods, collect
+   * each bridge's `TokenOperations` via `takeOps()`, and submit them together as one L2 tx.
+   * Throws if the buffer is empty.
+   */
+  takeOps(): l2Ops.TokenOperations {
+    if (this.pendingOperations.length === 0) {
+      throw new Error('Bridge.takeOps: no operations staged - call claimOps/transferOps/withdrawOps first');
+    }
+    const operations = this.pendingOperations;
+    this.pendingOperations = [];
+    return this.toTokenOperations(operations);
+  }
+
+  /**
+   * Send everything staged via {@link claimOps}/{@link transferOps}/{@link withdrawOps} as a
+   * single tx from `from`, then clear the buffer. Throws if the buffer is empty. The buffer is
+   * cleared *before* awaiting the send so a failure doesn't leave stale state that a retry would
+   * accidentally double-submit; re-stage explicitly if you want to retry.
+   */
+  async submit(from: AztecAddress): Promise<l2Ops.SubmitResult> {
+    return await l2Ops.submit(this.subCtx(), from, [this.takeOps()]);
   }
 
   /**
@@ -145,31 +178,20 @@ export class Bridge {
    * Caller MUST have already run `rollupSetup.waitForReceiptProven(initiation.receipt)` so the withdraw block's archive
    * is committed on L1 — otherwise the outbox witness lookup spins until it times out.
    */
-  async completeWithdraw(initiation: WithdrawInitiation, l1Recipient: EthAddress, amount: bigint): Promise<void> {
+  async completeWithdraw(initiation: l1Ops.WithdrawInitiation, l1Recipient: EthAddress, amount: bigint): Promise<void> {
     const { aztecNode } = this.rollupSetup.context;
 
-    const witness = await this.computeL2ToL1Witness(initiation.receipt, l1Recipient, amount);
+    // The outbox membership witness l1Ops.withdraw looks up is only available once the burn
+    // epoch is proven. Fail fast here rather than letting the witness lookup return undefined.
+    await this.rollupSetup.assertReceiptProven(initiation.receipt);
 
     const withdrawBlock = await aztecNode.getBlock(initiation.receipt.blockNumber!);
     if (!withdrawBlock) {
       throw new Error(`Could not fetch withdraw block ${initiation.receipt.blockNumber}`);
     }
-
     const archive = await this.rollupSetup.ensureArchiveForCheckpoint(withdrawBlock.checkpointNumber);
 
-    const finalization = await this.signWithdrawFinalization(initiation, archive, l1Recipient, amount, false);
-
-    await this.portal.withdraw(
-      l1Recipient,
-      amount,
-      witness.epochNumber,
-      witness.leafIndex,
-      witness.siblingPath,
-      archive.checkpointNumber,
-      finalization.initiationDigest,
-      finalization.signature,
-      { waitForReceipt: true },
-    );
+    await l1Ops.withdraw(this.l1Ctx(), { initiation, archive, l1Recipient, amount }, { waitForReceipt: true });
   }
 
   /**
@@ -194,7 +216,7 @@ export class Bridge {
    * Read the frozen archive from the portal — it's the rollup's current proven
    * checkpoint at freeze time and what `withdrawFrozenNotes` will verify against.
    */
-  async getFrozenArchive(): Promise<ResolvedArchive> {
+  async getFrozenArchive(): Promise<l1Ops.ArchiveRef> {
     const frozenArchiveRoot = await this.getFrozenArchiveRoot();
     const checkpointNumber = await this.portal.getFreezeCheckpointNumber();
     const archive = await this.rollupSetup.ensureArchiveForCheckpoint(checkpointNumber);
@@ -211,40 +233,47 @@ export class Bridge {
    * checkpoint from the portal, signs a frozen-exit finalization against the freeze archive, and
    * submits TEEPortal.withdrawPendingMessage.
    */
-  async completeFrozenWithdraw(initiation: WithdrawInitiation, l1Recipient: EthAddress, amount: bigint): Promise<void> {
-    const witness = await this.computeL2ToL1Witness(initiation.receipt, l1Recipient, amount);
+  async completeFrozenWithdraw(
+    initiation: l1Ops.WithdrawInitiation,
+    l1Recipient: EthAddress,
+    amount: bigint,
+  ): Promise<void> {
+    // The outbox membership witness l1Ops.withdrawPendingMessage looks up is only available
+    // once the burn epoch is proven (which must have happened BEFORE the freeze so the freeze
+    // archive includes the burn).
+    await this.rollupSetup.assertReceiptProven(initiation.receipt);
 
     const archive = await this.getFrozenArchive();
 
-    const finalization = await this.signWithdrawFinalization(initiation, archive, l1Recipient, amount, true);
-
-    await this.portal.withdrawPendingMessage(
-      l1Recipient,
-      amount,
-      witness.epochNumber,
-      witness.leafIndex,
-      witness.siblingPath,
-      witness.siblingPath,
-      finalization.initiationDigest,
-      finalization.signature,
+    await l1Ops.withdrawPendingMessage(
+      this.l1Ctx(),
+      { initiation, archive, l1Recipient, amount },
       { waitForReceipt: true },
     );
   }
 
   /**
-   * Forced-exit `withdrawFrozenNotes` on the (already-frozen) L1 portal: the verifier checks `proof`
-   * against `finalization`'s nullifiers + amount + recipient, the portal recovers the TEE signature
-   * from `finalization`, and on success transfers `amount` of underlying ERC20 to `l1Recipient`.
+   * Forced-exit on the (already-frozen) L1 portal. Builds the TEE-signed finalisation + escape-
+   * door proof for `notes` internally, then submits TEEPortal.withdrawFrozenNotes. Caller picks
+   * which notes to escape — enumerate via `getForcedExitCandidates` and optionally filter.
    */
   async withdrawFrozenNotes(
+    owner: AztecAddress,
     l1Recipient: EthAddress,
-    amount: bigint,
-    finalization: ForcedExitFinalizationOutput,
-    proof: Buffer,
+    notes: NullificationEffectData[],
   ): Promise<void> {
-    await this.portal.withdrawFrozenNotes(l1Recipient, amount, finalization.nullifiers, proof, finalization.signature, {
-      waitForReceipt: true,
-    });
+    const archive = await this.getFrozenArchive();
+    await l1Ops.withdrawFrozenNotes(
+      this.l1Ctx(),
+      {
+        archive,
+        owner,
+        l1Recipient,
+        notes,
+        resolveSpendMetadata: this.resolveSpendMetadata,
+      },
+      { waitForReceipt: true },
+    );
   }
 
   /** Read `owner`'s private bridged-token balance by simulating `balance_of_private` as `owner`. */
@@ -265,101 +294,32 @@ export class Bridge {
     return (await this.token.read.balanceOf([this.portal.address.toString()])) as bigint;
   }
 
-  /**
-   * Per-call randomness-seed capsule the L2 contract reads when constructing notes. Public because the
-   * escape-door test feeds this into a `withdraw` simulation it drives directly. Delegates to the
-   * shared oxide-client helper so test fixtures and production wire-up stay in sync.
-   */
-  buildSeedCapsule(): Capsule {
-    return buildSeedCapsule(this.contract.address);
-  }
-
   // ---------- private helpers ----------
 
-  /** OperationContext shape oxide-client `ops.*` expects. */
-  private opCtx() {
+  /** L2SubmitContext shape oxide-client `l2Ops.submit` expects. */
+  private subCtx(): l2Ops.L2SubmitContext {
     const { wallet, aztecNode } = this.rollupSetup.context;
-    return { wallet, node: aztecNode, signer: this.signer, contract: this.contract };
+    return { wallet, node: aztecNode };
   }
 
-  /** Compute the L2 -> L1 outbox membership witness for a finalised withdraw burn. */
-  private async computeL2ToL1Witness(
-    receipt: TxReceipt,
-    l1Recipient: EthAddress,
-    amount: bigint,
-  ): Promise<{ epochNumber: EpochNumber; leafIndex: bigint; siblingPath: Fr[] }> {
-    const { aztecNode } = this.rollupSetup.context;
-    const expectedContent = getWithdrawContentHash(l1Recipient, amount);
-    const expectedMessageHash = computeL2ToL1MessageHash({
-      l2Sender: this.contract.address,
-      l1Recipient: this.portal.address,
-      content: expectedContent,
-      rollupVersion: new Fr(this.bridgeContext.rollupVersion),
-      chainId: new Fr(this.bridgeContext.l1ChainId),
-    });
-    const witness = await retryUntil(
-      () => computeL2ToL1MembershipWitness(aztecNode, expectedMessageHash, receipt.txHash),
-      'membership witness',
-      240,
-      2,
-    );
-    if (!witness) {
-      throw new Error('L2 -> L1 message not found');
-    }
+  /** L1SubmitContext shape oxide-client `l1Ops.*` (withdraw / withdrawPendingMessage /
+   *  withdrawFrozenNotes) expects. */
+  private l1Ctx(): l1Ops.L1SubmitContext {
     return {
-      epochNumber: witness.epochNumber,
-      leafIndex: witness.leafIndex,
-      siblingPath: witness.siblingPath.toFields(),
+      portal: this.portal,
+      node: this.rollupSetup.context.aztecNode,
+      signer: this.signer,
+      contract: this.contract.address,
     };
   }
 
-  /**
-   * Build the anchor + ancestry-effects witness the TEE signer needs to sign the exit finalization,
-   * then sign it (frozen vs normal). Shared between `completeWithdraw` and `completeFrozenWithdraw`.
-   */
-  private async signWithdrawFinalization(
-    initiation: WithdrawInitiation,
-    archive: ResolvedArchive,
-    l1Recipient: EthAddress,
-    amount: bigint,
-    frozen: boolean,
-  ) {
-    const { aztecNode } = this.rollupSetup.context;
-
-    const operationAnchorBlockHash = await initiation.tokenOperation.anchorBlockHeader.hash();
-    const archiveAnchorBlockHash = await archive.witnessReferenceBlock.hash();
-    const anchorBlockHashMembershipWitness = await aztecNode.getBlockHashMembershipWitness(
-      archiveAnchorBlockHash,
-      operationAnchorBlockHash,
-    );
-    if (!anchorBlockHashMembershipWitness) {
-      throw new Error(`Operation anchor block ${operationAnchorBlockHash} is not in archive ${archive.root}`);
-    }
-
-    const { effects, hints } = await produceArchivedEffectsHints(aztecNode, initiation.receipt.txHash, archive.root);
-
-    // The burn tx's block (hints.txEffectsHints.txBlockHeader) is already authenticated against
-    // archive.root by checkAncestorEffectsHintsAtArchiveRoot, so the TEE uses its public data tree
-    // root directly.
-    const signerApprovalWitness = await fetchSignerApprovalWitness(
-      aztecNode,
-      this.contract.address,
-      this.signer.publicKey.x,
-      this.signer.publicKey.y,
-      await hints.txEffectsHints.txBlockHeader.hash(),
-    );
-
-    const finalizationInput = {
-      archiveRoot: archive.root,
-      creationEffects: effects,
-      hints,
-      signature: initiation.signOutput.exitSignatures[0],
-      exit: { l1Recipient, amount },
-      anchorBlockHashMembershipWitness,
-      signerApprovalWitness,
+  /** Wrap `operations` as a single-token `TokenOperations` for this bridge's contract + TEE. */
+  private toTokenOperations(operations: l2Ops.Operation[]): l2Ops.TokenOperations {
+    return {
+      contract: this.contract,
+      signer: this.signer,
+      operations,
+      resolveSpendMetadata: this.resolveSpendMetadata,
     };
-    return frozen
-      ? this.signer.signFrozenExitFinalization(finalizationInput)
-      : this.signer.signExitFinalization(finalizationInput);
   }
 }

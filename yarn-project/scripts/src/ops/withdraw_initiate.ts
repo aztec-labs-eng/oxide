@@ -2,7 +2,7 @@ import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Contract } from '@aztec/aztec.js/contracts';
 
-import * as ops from '@oxide/oxide-client/operations.js';
+import * as ops from '@oxide/oxide-client/l2_operations.js';
 
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
 import * as env from '../lib/env.js';
@@ -33,12 +33,17 @@ async function main() {
 
   console.log(`Initiating withdraw of ${amount} from ${fromAlias} → L1 ${l1Recipient.toString()}`);
 
-  const { receipt } = await ops.withdraw(
-    { wallet: ctx.wallet, node: ctx.node, signer: ctx.teeSigner!, contract: token, paymentMethod: ctx.paymentMethod },
+  const { receipt } = await ops.submit(
+    { wallet: ctx.wallet, node: ctx.node, paymentMethod: ctx.paymentMethod },
     from.address,
-    l1Recipient,
-    amount,
-    nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
+    [
+      {
+        contract: token,
+        signer: ctx.teeSigner!,
+        operations: [{ kind: 'withdraw', from: from.address, l1Recipient, amount }],
+        resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
+      },
+    ],
   );
   console.log(`  burn tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
 

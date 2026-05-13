@@ -9,15 +9,20 @@ import { GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
-import type { NullificationEffectData } from '@oxide/oxide-client/token_operations_collector.js';
-import type { ForcedExitFinalizationOutput } from '@oxide/tee/types.js';
+import {
+  buildForcedExitProof,
+  getForcedExitCandidates,
+  isFrozenNoteWithdrawn,
+} from '@oxide/oxide-client/forced_exit.js';
+import type { ArchiveRef } from '@oxide/oxide-client/l1_operations.js';
+import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
+import type { ForcedExitFinalizationOutput, TeeSigner } from '@oxide/tee/types.js';
 
 import { jest } from '@jest/globals';
 
-import type { Bridge, SpendMetadataResolver } from './test_utils/bridge.js';
+import type { Bridge } from './test_utils/bridge.js';
 import { BridgeFactory } from './test_utils/bridge_factory.js';
-import { buildEscapeProofAndSign, getSpendableNotes } from './test_utils/bridge_helpers.js';
-import { type ResolvedArchive, RollupSetup } from './test_utils/rollup_setup.js';
+import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 
@@ -39,7 +44,7 @@ describe('e2e_oxide_escape', () => {
   let accounts: AztecAddress[];
   let alice: AztecAddress;
   let bob: AztecAddress;
-  let frozenArchive: ResolvedArchive;
+  let frozenArchive: ArchiveRef;
   // Alice's bridge-A escape artifacts are built in the inner describe's `beforeAll` and used in
   // both the inner tests AND the cross-bridge replay test that runs at the outer level after
   // bridge B is frozen — so they live at the outer scope.
@@ -54,6 +59,60 @@ describe('e2e_oxide_escape', () => {
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
+
+  /** Build a forced-exit proof + finalization through `oxide-client`. Resolves the archive
+   *  (default: bridge's freeze archive) and notes (default: all of `owner`'s spendable notes)
+   *  before delegating to `buildForcedExitProof`. */
+  async function buildExitProof(
+    bridge: Bridge,
+    owner: AztecAddress,
+    l1Recipient: EthAddress,
+    opts: {
+      archive?: ArchiveRef;
+      notes?: NullificationEffectData[];
+      signer?: TeeSigner;
+      resolveSpendMetadata?: SpendMetadataResolver;
+      expectedAmount?: bigint;
+    } = {},
+  ): Promise<{ proof: Buffer; finalization: ForcedExitFinalizationOutput }> {
+    const archive = opts.archive ?? (await bridge.getFrozenArchive());
+    const notes = opts.notes ?? (await getForcedExitCandidates(bridge.contract, owner));
+    const amount = notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
+    if (opts.expectedAmount !== undefined && opts.expectedAmount !== amount) {
+      throw new Error(`Expected escape amount ${opts.expectedAmount}, but spent notes sum to ${amount}`);
+    }
+    return buildForcedExitProof(bridge.portal, {
+      node: aztecNode,
+      signer: opts.signer ?? bridge.signer,
+      contract: bridge.contract.address,
+      archive,
+      owner,
+      l1Recipient,
+      notes,
+      resolveSpendMetadata: opts.resolveSpendMetadata ?? bridge.resolveSpendMetadata,
+    });
+  }
+
+  /** Submit a pre-built `(finalization, proof)` pair via the portal directly. Used by tests
+   *  that check artifact-reuse semantics (pre-freeze rejection, post-freeze acceptance, cross-
+   *  bridge replay, mismatched proof, etc.) where `bridge.withdrawFrozenNotes` — which builds a
+   *  fresh proof each call — wouldn't give the right semantics. */
+  async function submitFrozenExit(
+    bridge: Bridge,
+    l1Recipient: EthAddress,
+    amount: bigint,
+    finalization: ForcedExitFinalizationOutput,
+    proof: Buffer,
+  ): Promise<void> {
+    await bridge.portal.withdrawFrozenNotes(
+      l1Recipient,
+      amount,
+      finalization.nullifiers,
+      proof,
+      finalization.signature,
+      { waitForReceipt: true },
+    );
+  }
 
   beforeAll(async () => {
     rollupSetup = await RollupSetup.create();
@@ -85,36 +144,36 @@ describe('e2e_oxide_escape', () => {
     const depositBBob = await bridgeB.deposit(bob, BOB_DEPOSIT_AMOUNT_B);
 
     // Make the (last) inbox message consumable so the claims can be performed.
-    await rollupSetup.makeInboxMessageConsumable(depositBBob.messageKey);
+    await rollupSetup.makeInboxMessageConsumable(depositBBob.event!.messageKey);
 
     logger.info('Alice claims on bridge A and B');
     await bridgeA.claim(
       alice,
       ALICE_DEPOSIT_AMOUNT_A,
       depositA.sharedSecret,
-      depositA.messageLeafIndex,
-      depositA.messageKey,
+      depositA.event!.leafIndex,
+      depositA.event!.messageKey,
     );
     await bridgeB.claim(
       alice,
       ALICE_DEPOSIT_AMOUNT_B,
       depositBAlice.sharedSecret,
-      depositBAlice.messageLeafIndex,
-      depositBAlice.messageKey,
+      depositBAlice.event!.leafIndex,
+      depositBAlice.event!.messageKey,
     );
 
     logger.info('Bob claims on bridge B');
-    const claimBBob = await bridgeB.claim(
+    const claimBBobReceipt = await bridgeB.claim(
       bob,
       BOB_DEPOSIT_AMOUNT_B,
       depositBBob.sharedSecret,
-      depositBBob.messageLeafIndex,
-      depositBBob.messageKey,
+      depositBBob.event!.leafIndex,
+      depositBBob.event!.messageKey,
     );
 
     // Capture Alice's spendable note on bridge B *before* the transfer nullifies it, so the test
     // below can attempt to build an escape proof with the (now-nullified) original deposit note.
-    const aliceNotesBeforeTransfer = await getSpendableNotes(bridgeB, alice);
+    const aliceNotesBeforeTransfer = await getForcedExitCandidates(bridgeB.contract, alice);
     expect(aliceNotesBeforeTransfer).toHaveLength(1);
     aliceOriginalDepositOnBridgeB = aliceNotesBeforeTransfer[0];
 
@@ -132,7 +191,7 @@ describe('e2e_oxide_escape', () => {
     // Wait for the last setup tx to be proven so each test's `bridge.freeze()` captures an archive that
     // includes all of the deposits, claims, and the transfer above.
     logger.info('Waiting for setup txs to be proven');
-    await rollupSetup.waitForReceiptProven(claimBBob.receipt);
+    await rollupSetup.waitForReceiptProven(claimBBobReceipt);
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());
@@ -150,9 +209,9 @@ describe('e2e_oxide_escape', () => {
       const provenCheckpointNumber = await rollupSetup.rollup.getProvenCheckpointNumber();
       frozenArchive = await rollupSetup.ensureArchiveForCheckpoint(provenCheckpointNumber);
 
-      const { proof, finalization } = await buildEscapeProofAndSign(bridgeA, aztecNode, alice, ALICE_L1_RECIPIENT, {
+      const { proof, finalization } = await buildExitProof(bridgeA, alice, ALICE_L1_RECIPIENT, {
         archive: frozenArchive,
-        amount: ALICE_DEPOSIT_AMOUNT_A,
+        expectedAmount: ALICE_DEPOSIT_AMOUNT_A,
       });
       aliceProofForBridgeA = proof;
       aliceFinalizationForBridgeA = finalization;
@@ -164,7 +223,8 @@ describe('e2e_oxide_escape', () => {
         // Bridge A is unfrozen; the L1 portal must revert with `NotFrozen()` before any proof
         // verification happens.
         await expect(
-          bridgeA.withdrawFrozenNotes(
+          submitFrozenExit(
+            bridgeA,
             ALICE_L1_RECIPIENT,
             ALICE_DEPOSIT_AMOUNT_A,
             aliceFinalizationForBridgeA,
@@ -191,7 +251,8 @@ describe('e2e_oxide_escape', () => {
         expect(await bridgeA.getBridgeBalance()).toBe(ALICE_DEPOSIT_AMOUNT_A);
 
         logger.info('Re-submitting the same proof + signature now that bridge A is frozen');
-        await bridgeA.withdrawFrozenNotes(
+        await submitFrozenExit(
+          bridgeA,
           ALICE_L1_RECIPIENT,
           ALICE_DEPOSIT_AMOUNT_A,
           aliceFinalizationForBridgeA,
@@ -215,7 +276,8 @@ describe('e2e_oxide_escape', () => {
         // `ForcedExitNullifierAlreadySpent`. Independent of proof validity — the nullifier check
         // is what stops a double-claim.
         await expect(
-          bridgeA.withdrawFrozenNotes(
+          submitFrozenExit(
+            bridgeA,
             ALICE_L1_RECIPIENT,
             ALICE_DEPOSIT_AMOUNT_A,
             aliceFinalizationForBridgeA,
@@ -247,7 +309,7 @@ describe('e2e_oxide_escape', () => {
         };
 
         await expect(
-          buildEscapeProofAndSign(bridgeA, aztecNode, alice, ALICE_L1_RECIPIENT, {
+          buildExitProof(bridgeA, alice, ALICE_L1_RECIPIENT, {
             archive: frozenArchive,
             resolveSpendMetadata: tamperedResolver,
           }),
@@ -281,7 +343,8 @@ describe('e2e_oxide_escape', () => {
         const aliceL1BalanceBefore = await bridgeB.getPublicTokenBalance(ALICE_L1_RECIPIENT);
 
         await expect(
-          bridgeB.withdrawFrozenNotes(
+          submitFrozenExit(
+            bridgeB,
             ALICE_L1_RECIPIENT,
             ALICE_DEPOSIT_AMOUNT_A,
             aliceFinalizationForBridgeA,
@@ -299,22 +362,20 @@ describe('e2e_oxide_escape', () => {
     it("Alice's original full deposit on bridge B is no longer spendable after the transfer", async () => {
       // Alice's original `ALICE_DEPOSIT_AMOUNT_B` note on bridge B was nullified by the 600 transfer
       // to Bob in beforeAll; her only remaining bridge-B note is the change worth
-      // `ALICE_DEPOSIT_AMOUNT_B - TRANSFER_AMOUNT`. `getSpendableNotes` is the only path the escape
+      // `ALICE_DEPOSIT_AMOUNT_B - TRANSFER_AMOUNT`. `getForcedExitCandidates` is the only path the escape
       // flow has to pick notes (the contract enforces spendability inside the `withdraw` simulation),
       // so anything that's been nullified is structurally absent from the result — there's no API
       // to ask for it.
-      const spendableNotes = await getSpendableNotes(bridgeB, alice);
-      expect(spendableNotes).toHaveLength(1);
-      expect(spendableNotes[0].amount.toBigInt()).toBe(ALICE_DEPOSIT_AMOUNT_B - TRANSFER_AMOUNT);
+      const forcedExitCandidates = await getForcedExitCandidates(bridgeB.contract, alice);
+      expect(forcedExitCandidates).toHaveLength(1);
+      expect(forcedExitCandidates[0].amount.toBigInt()).toBe(ALICE_DEPOSIT_AMOUNT_B - TRANSFER_AMOUNT);
 
-      // A test harness that bypasses `getSpendableNotes` and feeds the original (nullified) deposit
-      // note straight into `buildEscapeProofAndSign` must still fail: the transfer wrote that note's
+      // A test harness that bypasses `getForcedExitCandidates` and feeds the original (nullified) deposit
+      // note straight into `buildForcedExitProof` must still fail: the transfer wrote that note's
       // nullifier into the L2 nullifier tree, so `aztecNode.getLowNullifierMembershipWitness` can't
       // produce a non-membership witness for it.
       await expect(
-        buildEscapeProofAndSign(bridgeB, aztecNode, alice, ALICE_L1_RECIPIENT, {
-          notes: [aliceOriginalDepositOnBridgeB],
-        }),
+        buildExitProof(bridgeB, alice, ALICE_L1_RECIPIENT, { notes: [aliceOriginalDepositOnBridgeB] }),
       ).rejects.toThrow(/Could not compute low-nullifier witness.*Cannot prove nullifier non-inclusion/);
     });
 
@@ -324,11 +385,28 @@ describe('e2e_oxide_escape', () => {
         expect(await bridgeB.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
         expect(await bridgeB.getBridgeBalance()).toBe(ALICE_DEPOSIT_AMOUNT_B + BOB_DEPOSIT_AMOUNT_B);
 
-        // Default `nullifiedNotes` is all of Bob's spendable notes — both his deposit (300) and the
-        // 600 transfer from Alice — for a total of 900.
+        // Snapshot Bob's spendable notes so we can verify the per-note L1 withdrawn state once
+        // the escape lands. The forced-exit path doesn't nullify on L2, so `getForcedExitCandidates`
+        // would still return them after the escape too — the snapshot just keeps the comparison
+        // tidy and lets us assert the pre-escape state up front.
+        const bobNotes = await getForcedExitCandidates(bridgeB.contract, bob);
+        expect(bobNotes).toHaveLength(2);
+        for (const note of bobNotes) {
+          expect(
+            await isFrozenNoteWithdrawn(bridgeB.portal, {
+              contract: bridgeB.contract.address,
+              note,
+              resolveSpendMetadata: bridgeB.resolveSpendMetadata,
+            }),
+          ).toBe(false);
+        }
+
+        // Default `notes` is all of Bob's spendable notes — both his deposit (300) and the 600
+        // transfer from Alice — for a total of 900.
         const amount = TRANSFER_AMOUNT + BOB_DEPOSIT_AMOUNT_B;
-        const { proof, finalization } = await buildEscapeProofAndSign(bridgeB, aztecNode, bob, BOB_L1_RECIPIENT, {
-          amount,
+        const { proof, finalization } = await buildExitProof(bridgeB, bob, BOB_L1_RECIPIENT, {
+          notes: bobNotes,
+          expectedAmount: amount,
         });
         expect(finalization.nullifiers.length).toBe(2);
 
@@ -336,11 +414,22 @@ describe('e2e_oxide_escape', () => {
         bobProofForBridgeB = proof;
 
         logger.info('Submitting TEEPortal.withdrawFrozenNotes with real proof + verifier');
-        await bridgeB.withdrawFrozenNotes(BOB_L1_RECIPIENT, amount, finalization, proof);
+        await submitFrozenExit(bridgeB, BOB_L1_RECIPIENT, amount, finalization, proof);
 
         expect(await bridgeB.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(amount);
         // The remaining balance after Bob's escape is total deposit - withdraw amount.
         expect(await bridgeB.getBridgeBalance()).toBe(ALICE_DEPOSIT_AMOUNT_B + BOB_DEPOSIT_AMOUNT_B - amount);
+
+        // Each of Bob's spent notes should now be flagged as withdrawn on L1.
+        for (const note of bobNotes) {
+          expect(
+            await isFrozenNoteWithdrawn(bridgeB.portal, {
+              contract: bridgeB.contract.address,
+              note,
+              resolveSpendMetadata: bridgeB.resolveSpendMetadata,
+            }),
+          ).toBe(true);
+        }
       },
       TIMEOUT,
     );
@@ -358,22 +447,24 @@ describe('e2e_oxide_escape', () => {
 
         // Build a fresh proof for just one of Bob's already-spent notes (the deposit). Both notes'
         // nullifiers are in `$isWithdrawalSpent`, so any subset triggers the same rejection. We pick
-        // the specific note to spend by enumerating with `getSpendableNotes` and filtering — the
+        // the specific note to spend by enumerating with `getForcedExitCandidates` and filtering — the
         // contract walks notes greedily inside `_subtract_balance`, so without a subset override the
         // proof would cover both notes and the test wouldn't be exercising the per-note replay path.
-        const spendableNotes = await getSpendableNotes(bridgeB, bob);
-        const depositNote = spendableNotes.find(n => n.amount.toBigInt() === BOB_DEPOSIT_AMOUNT_B);
+        const forcedExitCandidates = await getForcedExitCandidates(bridgeB.contract, bob);
+        const depositNote = forcedExitCandidates.find(n => n.amount.toBigInt() === BOB_DEPOSIT_AMOUNT_B);
         if (!depositNote) {
-          throw new Error(`Could not locate Bob's ${BOB_DEPOSIT_AMOUNT_B} deposit note among ${spendableNotes.length}`);
+          throw new Error(
+            `Could not locate Bob's ${BOB_DEPOSIT_AMOUNT_B} deposit note among ${forcedExitCandidates.length}`,
+          );
         }
-        const { proof, finalization } = await buildEscapeProofAndSign(bridgeB, aztecNode, bob, BOB_L1_RECIPIENT, {
+        const { proof, finalization } = await buildExitProof(bridgeB, bob, BOB_L1_RECIPIENT, {
           notes: [depositNote],
-          amount: BOB_DEPOSIT_AMOUNT_B,
+          expectedAmount: BOB_DEPOSIT_AMOUNT_B,
         });
         expect(finalization.nullifiers.length).toBe(1);
 
         await expect(
-          bridgeB.withdrawFrozenNotes(BOB_L1_RECIPIENT, BOB_DEPOSIT_AMOUNT_B, finalization, proof),
+          submitFrozenExit(bridgeB, BOB_L1_RECIPIENT, BOB_DEPOSIT_AMOUNT_B, finalization, proof),
         ).rejects.toThrow(/ForcedExitNullifierAlreadySpent/);
 
         // No funds moved.
@@ -401,15 +492,15 @@ describe('e2e_oxide_escape', () => {
         // require rather than the portal's `InvalidForcedExitProof()` wrapper. The selector isn't
         // on TEEPortal's ABI, so viem surfaces it as raw bytes — match either form.
         const aliceAmount = ALICE_DEPOSIT_AMOUNT_B - TRANSFER_AMOUNT;
-        const { finalization } = await buildEscapeProofAndSign(bridgeB, aztecNode, alice, ALICE_L1_RECIPIENT, {
-          amount: aliceAmount,
+        const { finalization } = await buildExitProof(bridgeB, alice, ALICE_L1_RECIPIENT, {
+          expectedAmount: aliceAmount,
         });
 
         const portalBalanceBefore = await bridgeB.getBridgeBalance();
         const aliceL1BalanceBefore = await bridgeB.getPublicTokenBalance(ALICE_L1_RECIPIENT);
 
         await expect(
-          bridgeB.withdrawFrozenNotes(ALICE_L1_RECIPIENT, aliceAmount, finalization, bobProofForBridgeB),
+          submitFrozenExit(bridgeB, ALICE_L1_RECIPIENT, aliceAmount, finalization, bobProofForBridgeB),
         ).rejects.toThrow(/SumcheckFailed|0x9fc3a218|InvalidForcedExitProof/);
 
         // The revert rolled back the per-nullifier `$isForcedExitNullifierSpent` writes — no funds
@@ -436,7 +527,8 @@ describe('e2e_oxide_escape', () => {
         const aliceL1BalanceBefore = await bridgeC.getPublicTokenBalance(ALICE_L1_RECIPIENT);
 
         await expect(
-          bridgeC.withdrawFrozenNotes(
+          submitFrozenExit(
+            bridgeC,
             ALICE_L1_RECIPIENT,
             ALICE_DEPOSIT_AMOUNT_A,
             aliceFinalizationForBridgeA,
@@ -465,7 +557,7 @@ describe('e2e_oxide_escape', () => {
         // cross-bridge spends, so the cross-bridge-replay attack can't even produce a valid
         // signature in the first place (independent of the L1 portal-side `UnregisteredTEE` check).
         await expect(
-          buildEscapeProofAndSign(bridgeA, aztecNode, alice, ALICE_L1_RECIPIENT, {
+          buildExitProof(bridgeA, alice, ALICE_L1_RECIPIENT, {
             archive: frozenArchive,
             signer: bridgeC.signer,
           }),
