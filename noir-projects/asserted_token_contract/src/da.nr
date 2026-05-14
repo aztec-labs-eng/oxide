@@ -5,24 +5,34 @@ use aztec::{
         abis::block_header::BlockHeader,
         address::AztecAddress,
         blob_data::TxEffect,
-        constants::PRIVATE_LOG_CIPHERTEXT_LEN,
+        constants::{MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX, PRIVATE_LOG_CIPHERTEXT_LEN},
         hash::sha256_to_field,
         traits::{Deserialize, Hash, Serialize},
     },
     utils::array::subarray,
 };
 
-pub global MAX_EFFECTS: u32 = 10;
 // Mirrors MAX_EXITS in yarn-project/end-to-end/src/tee/types.ts. Keep in sync.
+// TODO: Support multiple exits and move this to max l2l1msgs per tx.
 pub global MAX_EXITS: u32 = 1;
+// We need to subtract 1 for the DA tag.
+global DA_COMPONENT_LOG_PAYLOAD_LENGTH: u32 = PRIVATE_LOG_CIPHERTEXT_LEN - 1;
+global MAX_NOTE_HASH_PRIVATE_LOGS: u32 = (
+    MAX_NOTE_HASHES_PER_TX + DA_COMPONENT_LOG_PAYLOAD_LENGTH - 1
+)
+    / DA_COMPONENT_LOG_PAYLOAD_LENGTH;
+global MAX_NULLIFIER_PRIVATE_LOGS: u32 =
+    (MAX_NULLIFIERS_PER_TX + DA_COMPONENT_LOG_PAYLOAD_LENGTH - 1) / DA_COMPONENT_LOG_PAYLOAD_LENGTH;
+global MAX_EXIT_MESSAGE_HASH_PRIVATE_LOGS: u32 =
+    (MAX_EXITS + DA_COMPONENT_LOG_PAYLOAD_LENGTH - 1) / DA_COMPONENT_LOG_PAYLOAD_LENGTH;
 
 global TEE_NOTES_DA_COMPONENT_CAPSULE_KEY: Field =
     sha256_to_field("oxideTeeNotesCapsuleKey".as_bytes());
-pub global TEE_NOTES_DA_TAG: Field = sha256_to_field("oxideTeeNotes".as_bytes());
+global TEE_NOTES_DA_TAG: Field = sha256_to_field("oxideTeeNotes".as_bytes());
 
 global TEE_REQUIRED_NULLIFIERS_DA_COMPONENT_CAPSULE_KEY: Field =
     sha256_to_field("oxideTeeRequiredNullifiersCapsuleKey".as_bytes());
-pub global TEE_REQUIRED_NULLIFIERS_DA_TAG: Field =
+global TEE_REQUIRED_NULLIFIERS_DA_TAG: Field =
     sha256_to_field("oxideTeeRequiredNullifiers".as_bytes());
 
 global TEE_METADATA_DA_COMPONENT_CAPSULE_KEY: Field =
@@ -34,22 +44,16 @@ global TEE_EXIT_MESSAGE_HASHES_DA_COMPONENT_CAPSULE_KEY: Field =
 pub global TEE_EXIT_MESSAGE_HASHES_DA_TAG: Field =
     sha256_to_field("oxideTeeExitMessageHashes".as_bytes());
 
-pub fn to_log_ciphertext<let N: u32>(
-    da_tag: Field,
-    fields: [Field; N],
-) -> [Field; PRIVATE_LOG_CIPHERTEXT_LEN] {
-    let mut ciphertext = BoundedVec::new();
-
-    ciphertext.push(da_tag);
-
-    for i in 0..fields.len() {
-        ciphertext.push(fields[i]);
-    }
-
-    ciphertext.storage()
+pub unconstrained fn prepare_tee_notes_da_component_logs(
+    address: AztecAddress,
+) -> BoundedVec<BoundedVec<Field, PRIVATE_LOG_CIPHERTEXT_LEN>, MAX_NOTE_HASH_PRIVATE_LOGS> {
+    let tee_notes = load_tee_notes_da_capsule(address);
+    chunk_to_log_payloads(tee_notes, TEE_NOTES_DA_TAG)
 }
 
-pub unconstrained fn load_tee_notes_da_capsule(address: AztecAddress) -> [Field; MAX_EFFECTS] {
+unconstrained fn load_tee_notes_da_capsule(
+    address: AztecAddress,
+) -> BoundedVec<Field, MAX_NOTE_HASHES_PER_TX> {
     capsules::load(
         address,
         TEE_NOTES_DA_COMPONENT_CAPSULE_KEY,
@@ -58,14 +62,16 @@ pub unconstrained fn load_tee_notes_da_capsule(address: AztecAddress) -> [Field;
         .unwrap()
 }
 
-pub fn extract_tee_notes_da_component(tx_effect: TxEffect) -> Option<[Field; MAX_EFFECTS]> {
-    let notes_index = find_tagged_da_component(tx_effect, TEE_NOTES_DA_TAG);
-    notes_index.map(|index| subarray(tx_effect.private_logs[index].fields, 2))
+pub unconstrained fn prepare_tee_required_nullifiers_da_component_logs(
+    address: AztecAddress,
+) -> BoundedVec<BoundedVec<Field, PRIVATE_LOG_CIPHERTEXT_LEN>, MAX_NULLIFIER_PRIVATE_LOGS> {
+    let tee_required_nullifiers = load_tee_required_nullifiers_da_capsule(address);
+    chunk_to_log_payloads(tee_required_nullifiers, TEE_REQUIRED_NULLIFIERS_DA_TAG)
 }
 
-pub unconstrained fn load_tee_required_nullifiers_da_capsule(
+unconstrained fn load_tee_required_nullifiers_da_capsule(
     address: AztecAddress,
-) -> [Field; MAX_EFFECTS] {
+) -> BoundedVec<Field, MAX_NULLIFIERS_PER_TX> {
     capsules::load(
         address,
         TEE_REQUIRED_NULLIFIERS_DA_COMPONENT_CAPSULE_KEY,
@@ -74,16 +80,16 @@ pub unconstrained fn load_tee_required_nullifiers_da_capsule(
         .unwrap()
 }
 
-pub fn extract_tee_required_nullifiers_da_component(
-    tx_effect: TxEffect,
-) -> Option<[Field; MAX_EFFECTS]> {
-    let nullifiers_index = find_tagged_da_component(tx_effect, TEE_REQUIRED_NULLIFIERS_DA_TAG);
-    nullifiers_index.map(|index| subarray(tx_effect.private_logs[index].fields, 2))
+pub unconstrained fn prepare_tee_exit_message_hashes_da_component_logs(
+    address: AztecAddress,
+) -> BoundedVec<BoundedVec<Field, PRIVATE_LOG_CIPHERTEXT_LEN>, MAX_EXIT_MESSAGE_HASH_PRIVATE_LOGS> {
+    let tee_exit_message_hashes = load_tee_exit_message_hashes_da_capsule(address);
+    chunk_to_log_payloads(tee_exit_message_hashes, TEE_EXIT_MESSAGE_HASHES_DA_TAG)
 }
 
-pub unconstrained fn load_tee_exit_message_hashes_da_capsule(
+unconstrained fn load_tee_exit_message_hashes_da_capsule(
     address: AztecAddress,
-) -> [Field; MAX_EXITS] {
+) -> BoundedVec<Field, MAX_EXITS> {
     capsules::load(
         address,
         TEE_EXIT_MESSAGE_HASHES_DA_COMPONENT_CAPSULE_KEY,
@@ -92,11 +98,75 @@ pub unconstrained fn load_tee_exit_message_hashes_da_capsule(
         .unwrap()
 }
 
+unconstrained fn chunk_to_log_payloads<let TOTAL_LEN: u32, let MAX_LOGS: u32>(
+    items: BoundedVec<Field, TOTAL_LEN>,
+    da_tag: Field,
+) -> BoundedVec<BoundedVec<Field, PRIVATE_LOG_CIPHERTEXT_LEN>, MAX_LOGS> {
+    // Validate MAX_LOGS is just enough to fit all the items.
+    std::static_assert(
+        (DA_COMPONENT_LOG_PAYLOAD_LENGTH * MAX_LOGS) >= TOTAL_LEN,
+        "DA_COMPONENT_LOG_PAYLOAD_LENGTH * MAX_LOGS must be >= TOTAL_LEN",
+    );
+    std::static_assert(
+        (DA_COMPONENT_LOG_PAYLOAD_LENGTH * (MAX_LOGS - 1)) < TOTAL_LEN,
+        "DA_COMPONENT_LOG_PAYLOAD_LENGTH * (MAX_LOGS - 1) must be < TOTAL_LEN",
+    );
+    let mut logs = BoundedVec::new();
+
+    let mut current_log = BoundedVec::new();
+    current_log.push(da_tag);
+
+    for i in 0..items.len() {
+        if (current_log.len() == current_log.max_len()) {
+            logs.push(current_log);
+            current_log = BoundedVec::new();
+            current_log.push(da_tag);
+        }
+        current_log.push(items.get_unchecked(i));
+    }
+    if (current_log.len() > 0) {
+        logs.push(current_log);
+    }
+    logs
+}
+
+pub fn extract_tee_notes_da_component(
+    tx_effect: TxEffect,
+) -> BoundedVec<Field, MAX_NOTE_HASHES_PER_TX> {
+    fill_with_tagged_da_component(tx_effect, TEE_NOTES_DA_TAG)
+}
+
+pub fn extract_tee_required_nullifiers_da_component(
+    tx_effect: TxEffect,
+) -> BoundedVec<Field, MAX_NULLIFIERS_PER_TX> {
+    fill_with_tagged_da_component(tx_effect, TEE_REQUIRED_NULLIFIERS_DA_TAG)
+}
+
 pub fn extract_tee_exit_message_hashes_da_component(
     tx_effect: TxEffect,
-) -> Option<[Field; MAX_EXITS]> {
-    let exits_index = find_tagged_da_component(tx_effect, TEE_EXIT_MESSAGE_HASHES_DA_TAG);
-    exits_index.map(|index| subarray(tx_effect.private_logs[index].fields, 2))
+) -> BoundedVec<Field, MAX_EXITS> {
+    fill_with_tagged_da_component(tx_effect, TEE_EXIT_MESSAGE_HASHES_DA_TAG)
+}
+
+fn fill_with_tagged_da_component<let N: u32>(
+    tx_effect: TxEffect,
+    da_tag: Field,
+) -> BoundedVec<Field, N> {
+    let mut fields: BoundedVec<Field, N> = BoundedVec::new();
+
+    for i in 0..tx_effect.private_logs.len() {
+        let log = tx_effect.private_logs[i];
+        // da tag is expected at index 1
+        if (log.length > 1) & (log.fields[1] == da_tag) {
+            for j in 2..log.length {
+                if (fields.len() < fields.max_len()) {
+                    fields.push(log.fields[j]);
+                }
+            }
+        }
+    }
+
+    fields
 }
 
 #[derive(Deserialize, Eq, Serialize)]
@@ -139,8 +209,9 @@ fn find_tagged_da_component(tx_effect: TxEffect, da_tag: Field) -> Option<u32> {
     let mut count = 0;
     let mut index = 0;
     for i in 0..tx_effect.private_logs.len() {
+        let log = tx_effect.private_logs[i];
         // da tag is expected at index 1
-        if tx_effect.private_logs[i].fields[1] == da_tag {
+        if (log.length > 1) & (log.fields[1] == da_tag) {
             count += 1;
             index = i;
         }
