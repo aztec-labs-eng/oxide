@@ -89,7 +89,7 @@ export class RemoteTeeSigner implements TeeSigner {
    */
   verifyAttestation(): Buffer {
     const attestation = this.requireAttestation();
-    const verified = verifyAttestation(attestation, this.bridgeContext, {
+    const verified = verifyAttestation(attestation, {
       trustedRootCertificates: this.trustedRootCertificates,
     });
     this.verifiedEncryptionPubkey = verified.encryptionPublicKey;
