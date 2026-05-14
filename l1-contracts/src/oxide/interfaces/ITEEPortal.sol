@@ -7,6 +7,8 @@ interface ITEEPortal {
 
   function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash) external returns (bytes32 certHash);
 
+  function verifyTeeClientCert(bytes calldata _cert, bytes32 _parentCertHash) external returns (bytes32 certHash);
+
   /**
    * @notice Permissionlessly register a TEE by submitting its Nitro attestation.
    * @dev The attestation's `user_data` is a SHA-256 commitment to:

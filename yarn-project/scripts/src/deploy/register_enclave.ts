@@ -5,7 +5,7 @@ import { Buffer32 } from '@aztec/foundation/buffer';
 
 import { NitroValidatorAbi } from '@oxide/l1-contracts';
 import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
-import { getCAStagingEntries } from '@oxide/tee-attestation/cabundle.js';
+import { getCertStagingEntries } from '@oxide/tee-attestation/cabundle.js';
 import { getPcr0Hash } from '@oxide/tee-attestation/pcr0.js';
 import { buildAttestationUserData } from '@oxide/tee/attestation.js';
 
@@ -84,14 +84,19 @@ async function main() {
   console.log('Approving PCR0 on the portal...');
   await portal.setApprovedTeePcr0(pcr0Hash, true, { waitForReceipt: true });
 
-  const caStagingEntries = getCAStagingEntries(attested.attestation);
+  const { ca: caStagingEntries, client: leafStagingEntry } = getCertStagingEntries(attested.attestation);
   console.log(
-    `Staging Nitro CA intermediates (${caStagingEntries.length} cert${caStagingEntries.length === 1 ? '' : 's'})...`,
+    `Staging Nitro certs (${caStagingEntries.length} CA intermediate${caStagingEntries.length === 1 ? '' : 's'} + 1 leaf)...`,
   );
   for (let i = 0; i < caStagingEntries.length; i++) {
     const { cert, parentCertHash } = caStagingEntries[i];
     const { txHash } = await portal.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true });
     console.log(`  intermediate[${i}] staged (parent=${parentCertHash.toString()} tx=${txHash})`);
+  }
+  {
+    const { cert, parentCertHash } = leafStagingEntry;
+    const { txHash } = await portal.verifyTeeClientCert(cert, parentCertHash, { waitForReceipt: true });
+    console.log(`  leaf staged (parent=${parentCertHash.toString()} tx=${txHash})`);
   }
 
   console.log('Splitting attestation COSE_Sign1 into (tbs, signature) via NitroValidator...');

@@ -3,46 +3,67 @@ import { keccak256 } from '@aztec/foundation/crypto/keccak';
 
 import { parseCoseSign1, parseNitroPayload } from './nitro_attestation/parsers.js';
 
-/** One `verifyTeeCACert(cert, parentCertHash)` call to stage before `registerTee`. */
-export interface CAStagingEntry {
-  /** DER-encoded intermediate CA certificate. */
+/** One staging call to make against the portal before invoking `registerTee`. Use with
+ *  `verifyTeeCACert` for `CertStagingEntries.ca` entries and `verifyTeeClientCert` for
+ *  `CertStagingEntries.client`. */
+export interface CertStagingEntry {
+  /** DER-encoded certificate. */
   cert: Buffer;
   /** `keccak256` of the parent cert in the chain. The parent must already be in the cert manager
    *  — either pre-pinned (the root) or staged by an earlier `verifyTeeCACert` call. */
   parentCertHash: Buffer32;
 }
 
+/** Result of {@link getCertStagingEntries}. Caller stages `ca` in order with `verifyTeeCACert`,
+ *  then stages `client` with `verifyTeeClientCert` — both must complete before `registerTee`. */
+export interface CertStagingEntries {
+  /** Cabundle intermediates (root excluded — it's pre-pinned in the cert manager). Stage these
+   *  in order with `verifyTeeCACert`; each `parentCertHash` is `keccak256(previous entry)`, or
+   *  `keccak256(root)` for the first. */
+  ca: CertStagingEntry[];
+  /** Per-attestation enclave leaf cert. Stage with `verifyTeeClientCert` AFTER all `ca` entries
+   *  — its `parentCertHash` is `keccak256(last cabundle entry)`, so the last intermediate must
+   *  be in the cert manager first or the call will revert with `parent cert unverified`. */
+  client: CertStagingEntry;
+}
+
 /**
- * Extract the intermediate CA certs from a Nitro COSE_Sign1 attestation that need to be staged
- * in the cert manager before `registerTee` will accept the attestation. The first entry in the
- * COSE cabundle is the trusted root (which the cert manager has pre-pinned at construction, so
- * we skip it); the leaf cert is verified by the validator at `registerTee` time (also skipped
- * here). What remains are the intermediates the validator will walk between root and leaf —
- * returned in chain order, each paired with the keccak256 of its parent.
+ * Extract every cert that needs to be staged in the cert manager before `registerTee` will fit
+ * under a sane gas budget. Returns the cabundle intermediates separately from the per-attestation
+ * leaf so callers can dispatch each to the matching portal entry point:
  *
- * Stage them by iterating in order:
+ *   - `ca[]`     — cabundle intermediates in chain order (root skipped, pre-pinned),
+ *                  each staged via `verifyTeeCACert`,
+ *   - `client`   — the leaf cert (`payload.certificate`), staged via `verifyTeeClientCert`.
+ *
+ * Staging the client entry caches the leaf's P-384 verify (~9M gas) outside the final
+ * `registerTee`; without it the leaf is re-verified inline and `registerTee` blows past most
+ * per-tx gas budgets.
  *
  * ```ts
- * for (const { cert, parentCertHash } of getCAStagingEntries(attestation)) {
+ * const { ca, client } = getCertStagingEntries(attestation);
+ * for (const { cert, parentCertHash } of ca) {
  *   await portal.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true });
  * }
+ * await portal.verifyTeeClientCert(client.cert, client.parentCertHash, { waitForReceipt: true });
  * ```
- *
- * Returns an empty array when the COSE cabundle has length 1 (leaf signed directly by root —
- * no intermediates to stage).
  */
-export function getCAStagingEntries(attestation: Buffer): CAStagingEntry[] {
+export function getCertStagingEntries(attestation: Buffer): CertStagingEntries {
   const { payloadBytes } = parseCoseSign1(attestation);
-  const caBundle = parseNitroPayload(payloadBytes).caBundle;
+  const { caBundle, certificate: leafCert } = parseNitroPayload(payloadBytes);
   if (caBundle.length === 0) {
     throw new Error('Nitro cabundle is empty — expected at least the trusted root cert');
   }
-  const entries: CAStagingEntry[] = [];
+  const ca: CertStagingEntry[] = [];
   for (let i = 1; i < caBundle.length; i++) {
-    entries.push({
+    ca.push({
       cert: caBundle[i],
       parentCertHash: Buffer32.fromBuffer(keccak256(caBundle[i - 1])),
     });
   }
-  return entries;
+  const client: CertStagingEntry = {
+    cert: leafCert,
+    parentCertHash: Buffer32.fromBuffer(keccak256(caBundle[caBundle.length - 1])),
+  };
+  return { ca, client };
 }

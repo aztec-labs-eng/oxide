@@ -271,7 +271,7 @@ export class TEEPortalContract {
 
   /**
    * Stage one Nitro intermediate CA certificate in the portal's cert manager. Most callers should
-   * iterate `getCAStagingEntries(attestation)` from `@oxide/tee-attestation/cabundle.js`, which
+   * iterate `getCertStagingEntries(attestation)` from `@oxide/tee-attestation/cabundle.js`, which
    * skips the already-pinned root and supplies the correct parent hash for each intermediate.
    */
   async verifyTeeCACert(
@@ -281,6 +281,23 @@ export class TEEPortalContract {
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
       cw => cw.verifyTeeCACert([`0x${cert.toString('hex')}`, parentCertHash.toString() as Hex]),
+      options,
+    );
+  }
+
+  /**
+   * Stage the per-attestation leaf cert in the portal's cert manager. Mirrors `verifyTeeCACert`,
+   * but targets the `kind: 'client'` entry from `getCertStagingEntries(attestation)`. Staging the
+   * leaf is what brings `registerTee` under typical per-tx gas budgets — without it the leaf is
+   * re-verified inline by `NitroValidator.verifyCertBundle`, costing ~9M extra gas.
+   */
+  async verifyTeeClientCert(
+    cert: Buffer,
+    parentCertHash: Buffer32,
+    options: WriteOptions = {},
+  ): Promise<ContractWriteResult> {
+    return await this.writeToPortal(
+      cw => cw.verifyTeeClientCert([`0x${cert.toString('hex')}`, parentCertHash.toString() as Hex]),
       options,
     );
   }

@@ -226,9 +226,10 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
   /**
    * @notice Stage Nitro CA certificate verification in a separate transaction.
-   * @dev Call this for each certificate in the attestation cabundle, in root-to-leaf order. The
-   *      underlying `CertManager` caches verified cert metadata, keeping `registerTee` below the
-   *      block gas limit.
+   * @dev Call this for each intermediate CA in the attestation cabundle, in root-to-leaf order.
+   *      The underlying `CertManager` caches verified cert metadata, keeping `registerTee` below
+   *      the block gas limit. Pair with `verifyTeeClientCert` for the leaf so the eventual
+   *      `registerTee` carries only the COSE-signature verify cost.
    */
   function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash)
     external
@@ -236,6 +237,22 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     returns (bytes32 certHash)
   {
     return TEERegistrationLib.verifyCACert(TEE_CERT_MANAGER, _cert, _parentCertHash);
+  }
+
+  /**
+   * @notice Stage the per-attestation leaf (enclave) certificate in a separate transaction.
+   * @dev Mirrors `verifyTeeCACert`, but caches the leaf cert verification so the in-`registerTee`
+   *      `NitroValidator.verifyCertBundle` walk hits the cached short-circuit and skips one P-384
+   *      ECDSA verify (~9M gas on Ethereum). Caller must have already staged every cabundle
+   *      intermediate; `_parentCertHash` is `keccak256` of the last cabundle entry (the cert that
+   *      issued the leaf).
+   */
+  function verifyTeeClientCert(bytes calldata _cert, bytes32 _parentCertHash)
+    external
+    override(ITEEPortal)
+    returns (bytes32 certHash)
+  {
+    return TEERegistrationLib.verifyClientCert(TEE_CERT_MANAGER, _cert, _parentCertHash);
   }
 
   /**

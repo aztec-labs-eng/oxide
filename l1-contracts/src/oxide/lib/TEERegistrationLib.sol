@@ -94,6 +94,7 @@ library TEERegistrationLib {
   );
   event TEEPcr0ApprovalUpdated(bytes32 indexed pcr0Hash, bool approved);
   event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
+  event TEEClientCertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
 
   /// @notice Raised when the derived TEE eth address is the zero address.
   error ZeroTEE();
@@ -131,6 +132,27 @@ library TEERegistrationLib {
   {
     certHash = _certManager.verifyCACert(_cert, _parentCertHash);
     emit TEECACertVerified(certHash, _parentCertHash);
+  }
+
+  /**
+   * @notice Stage the per-attestation enclave leaf certificate in a separate transaction.
+   * @dev `NitroValidator.verifyCertBundle` finishes by calling `verifyClientCert` on the leaf —
+   *      a full P-384 ECDSA verify that costs ~9M gas on its own. Pre-staging caches it in the
+   *      cert manager so the eventual `registerTee` hits the already-verified short-circuit
+   *      inside `_verifyCert` and only pays for the COSE signature verify.
+   *
+   *      `_parentCertHash` is `keccak256` of the last entry in the attestation cabundle (the
+   *      cert that issued the leaf). All cabundle intermediates between root and that issuer
+   *      must already be staged via `verifyCACert` calls — otherwise the cert manager will
+   *      revert with `parent cert unverified`.
+   */
+  function verifyClientCert(ICertManager _certManager, bytes calldata _cert, bytes32 _parentCertHash)
+    internal
+    returns (bytes32 certHash)
+  {
+    _certManager.verifyClientCert(_cert, _parentCertHash);
+    certHash = keccak256(_cert);
+    emit TEEClientCertVerified(certHash, _parentCertHash);
   }
 
   /**

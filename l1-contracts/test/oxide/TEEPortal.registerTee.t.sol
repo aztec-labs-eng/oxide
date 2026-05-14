@@ -62,6 +62,7 @@ contract TEEPortalRegisterTEETest is Test {
   );
   event TEEPcr0ApprovalUpdated(bytes32 indexed pcr0Hash, bool approved);
   event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
+  event TEEClientCertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
 
   TEEPortal internal portal;
   TestERC20 internal underlying;
@@ -150,6 +151,29 @@ contract TEEPortalRegisterTEETest is Test {
     assertEq(certHash, keccak256(cert));
   }
 
+  function test_GivenAllCabundleStaged_WhenVerifyTeeClientCertIsCalled() external {
+    // Stage every cabundle intermediate first; the leaf is signed by the last one, so
+    // `verifyTeeClientCert` against its hash must succeed and emit `TEEClientCertVerified`.
+    bytes32 parentHash = _stageCabundle();
+    bytes memory leaf = vm.readFileBinary("test/oxide/fixtures/test_attestation/leaf.der");
+
+    vm.expectEmit(true, true, false, false, address(portal));
+    emit TEEClientCertVerified(keccak256(leaf), parentHash);
+
+    bytes32 certHash = portal.verifyTeeClientCert(leaf, parentHash);
+    assertEq(certHash, keccak256(leaf));
+  }
+
+  function test_GivenParentUnstaged_WhenVerifyTeeClientCertIsCalled() external {
+    // The leaf's parent is the last cabundle entry, so without staging the intermediates it is
+    // not in the cert manager. `CertManager._verifyCert` reverts with `parent cert unverified`.
+    bytes memory leaf = vm.readFileBinary("test/oxide/fixtures/test_attestation/leaf.der");
+    bytes memory lastIntermediate = vm.readFileBinary(_cabundlePath(cabundleCount - 1));
+
+    vm.expectRevert("parent cert unverified");
+    portal.verifyTeeClientCert(leaf, keccak256(lastIntermediate));
+  }
+
   function test_GivenOwnerApprovesPcr0() external {
     bytes32 pcr0Hash = bytes32(uint256(0xCAFE));
 
@@ -183,6 +207,38 @@ contract TEEPortalRegisterTEETest is Test {
 
     assertTrue(portal.isTeeActive(teeEthAddress));
     assertFalse(portal.isTeeActive(address(0xB12)));
+    (bytes32 pcr0Hash, TEERegistrationLib.TEEKeys memory keys) = portal.$teeBindings(teeEthAddress);
+    assertEq(pcr0Hash, keccak256(pcr0));
+    assertEq(keys.pubKeyX, teePubKeyX);
+    assertEq(keys.pubKeyY, teePubKeyY);
+    assertEq(keys.x25519PubKey, x25519PubKey);
+  }
+
+  function test_GivenCabundleAndLeafStaged_WhenRegisterTeeIsCalled() external {
+    // Recommended production flow: stage every cabundle intermediate AND the leaf cert before
+    // calling `registerTee`. This is what brings the final tx under typical per-tx gas budgets —
+    // without leaf staging, `NitroValidator.verifyCertBundle` does a full P-384 ECDSA verify on
+    // the leaf inline. The asserts below capture this delta as a regression guard: the leaf-
+    // staged registerTee must not exceed ~16M (~9M cheaper than the CA-only path on this fixture).
+    _initialize();
+    _approvePcr0();
+    bytes32 leafParentHash = _stageCabundle();
+    _stageLeaf(leafParentHash);
+
+    (bytes memory tbs, bytes memory signature) = _attestation();
+
+    vm.expectEmit(true, false, false, false, address(portal));
+    emit TEEAdded(teeEthAddress, teePubKeyX, teePubKeyY, x25519PubKey, bytes32(0), 0);
+
+    vm.prank(USER);
+    uint256 gasBefore = gasleft();
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+    uint256 gasUsed = gasBefore - gasleft();
+    // Cabundle-only baseline on this fixture is ~22.6M; cabundle + leaf is ~13.7M. The 16M ceiling
+    // leaves head-room for fixture drift but fails loudly if leaf staging stops being effective.
+    assertLt(gasUsed, 16_000_000, "registerTee gas regressed past 16M with leaf staging");
+
+    assertTrue(portal.isTeeActive(teeEthAddress));
     (bytes32 pcr0Hash, TEERegistrationLib.TEEKeys memory keys) = portal.$teeBindings(teeEthAddress);
     assertEq(pcr0Hash, keccak256(pcr0));
     assertEq(keys.pubKeyX, teePubKeyX);
@@ -321,14 +377,25 @@ contract TEEPortalRegisterTEETest is Test {
 
   /// @dev Pre-cache each cabundle entry via `verifyTeeCACert` so the eventual `registerTee` call
   ///      doesn't redo the (expensive) ASN.1 + ECDSA384 walk. Optional — `registerTee` would
-  ///      verify them inline anyway — but staging cuts test runtime by ~20×.
-  function _stageCabundle() internal {
-    bytes32 parentHash = rootCertHash;
+  ///      verify them inline anyway — but staging cuts test runtime by ~20×. Returns the hash of
+  ///      the last cabundle entry, which is what callers pass to `verifyTeeClientCert` for the
+  ///      leaf (the leaf is signed by the last cabundle entry).
+  function _stageCabundle() internal returns (bytes32 parentHash) {
+    parentHash = rootCertHash;
     for (uint256 i = 0; i < cabundleCount; i++) {
-      string memory padded = i < 10 ? string.concat("0", vm.toString(i)) : vm.toString(i);
-      string memory path = string.concat("test/oxide/fixtures/test_attestation/cabundle/", padded, ".der");
-      parentHash = portal.verifyTeeCACert(vm.readFileBinary(path), parentHash);
+      parentHash = portal.verifyTeeCACert(vm.readFileBinary(_cabundlePath(i)), parentHash);
     }
+  }
+
+  /// @dev Stage the leaf cert too — only callable after `_stageCabundle()`. Pass the parent hash
+  ///      returned by `_stageCabundle()` (i.e. `keccak256(lastIntermediate)`).
+  function _stageLeaf(bytes32 _parentHash) internal {
+    portal.verifyTeeClientCert(vm.readFileBinary("test/oxide/fixtures/test_attestation/leaf.der"), _parentHash);
+  }
+
+  function _cabundlePath(uint256 _i) internal view returns (string memory) {
+    string memory padded = _i < 10 ? string.concat("0", vm.toString(_i)) : vm.toString(_i);
+    return string.concat("test/oxide/fixtures/test_attestation/cabundle/", padded, ".der");
   }
 
   function _attestation() internal view returns (bytes memory tbs, bytes memory signature) {
