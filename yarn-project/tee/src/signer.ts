@@ -1,12 +1,17 @@
 import { Fr, GrumpkinScalar, Point } from '@aztec/aztec.js/fields';
-import { ARCHIVE_HEIGHT, DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
+import {
+  ARCHIVE_HEIGHT,
+  DomainSeparator,
+  L1_TO_L2_MSG_TREE_HEIGHT,
+  MAX_NOTE_HASHES_PER_TX,
+  MAX_NULLIFIERS_PER_TX,
+} from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { padArrayEnd } from '@aztec/foundation/collection';
 import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
 import { Secp256k1Signer } from '@aztec/foundation/crypto/secp256k1-signer';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
 import type { EthAddress } from '@aztec/foundation/eth-address';
-import type { Tuple } from '@aztec/foundation/serialize';
 import { type MembershipWitness, computeRootFromSiblingPath } from '@aztec/foundation/trees';
 import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { BlockHash } from '@aztec/stdlib/block';
@@ -48,11 +53,11 @@ import {
   BridgeContext,
   ExitFinalizationInput,
   ExitFinalizationOutput,
+  FORCED_EXIT_NULLIFIER_COUNT,
   ForcedExitFinalizationInput,
   ForcedExitFinalizationOutput,
   GrumpkinPoseidonSignature,
   MAX_DEPOSITS,
-  MAX_EFFECTS,
   MAX_EXITS,
   SignTokenOperationOutput,
   type TEEMetadata,
@@ -61,8 +66,6 @@ import {
   type TeeSigner,
   TokenOperation,
 } from './types.js';
-
-const FORCED_EXIT_NULLIFIER_COUNT = MAX_EFFECTS;
 
 export class LocalTeeSigner implements TeeSigner {
   constructor(
@@ -127,18 +130,18 @@ export class LocalTeeSigner implements TeeSigner {
     tokenAddress: AztecAddress,
     signedCommitment: Fr,
     metadata: TEEMetadata,
-    requiredNullifiers: Tuple<Fr, typeof MAX_EFFECTS>,
-    teeNotes: Tuple<Fr, typeof MAX_EFFECTS>,
-    exitMessageHashes: Tuple<Fr, typeof MAX_EXITS>,
+    requiredNullifiers: Fr[],
+    teeNotes: Fr[],
+    exitMessageHashes: Fr[],
   ): Promise<void> {
     const signedData = new TeeSignedData(
       domain,
       metadata.anchorBlockHash,
       tokenAddress,
       signedCommitment,
-      requiredNullifiers,
-      teeNotes,
-      exitMessageHashes,
+      padArrayEnd(requiredNullifiers, Fr.zero(), MAX_NULLIFIERS_PER_TX),
+      padArrayEnd(teeNotes, Fr.zero(), MAX_NOTE_HASHES_PER_TX),
+      padArrayEnd(exitMessageHashes, Fr.zero(), MAX_EXITS),
     );
     const publicKey = new Point(metadata.pubKeyX, metadata.pubKeyY, false);
     const ok = await grumpkinSchnorrVerify(publicKey, signature, signedData.toFields());
@@ -235,34 +238,22 @@ export class LocalTeeSigner implements TeeSigner {
     return foundUniqueNoteHash;
   }
 
-  private validateRequiredNullifiers(
-    requiredNullifiers: Tuple<Fr, typeof MAX_EFFECTS>,
-    creationEffects: TxEffect,
-  ): void {
+  private validateRequiredNullifiers(requiredNullifiers: Fr[], creationEffects: TxEffect): void {
     for (const requiredNullifier of requiredNullifiers) {
-      if (requiredNullifier.equals(Fr.zero())) {
-        continue;
-      }
       if (!creationEffects.nullifiers.some(effectedNullifier => effectedNullifier.equals(requiredNullifier))) {
         throw new Error(`Required nullifier ${requiredNullifier} not found in creation effects`);
       }
     }
   }
 
-  private validateSiloedNoteHashInTeeNotes(siloedNoteHash: Fr, teeNotes: Tuple<Fr, typeof MAX_EFFECTS>): void {
+  private validateSiloedNoteHashInTeeNotes(siloedNoteHash: Fr, teeNotes: Fr[]): void {
     if (teeNotes.filter(teeNote => teeNote.equals(siloedNoteHash)).length !== 1) {
       throw new Error(`Siloed note hash ${siloedNoteHash} not found once in tee notes`);
     }
   }
 
-  private validateExitMessageHashesInL2ToL1Msgs(
-    exitMessageHashes: Tuple<Fr, typeof MAX_EXITS>,
-    creationEffects: TxEffect,
-  ): void {
+  private validateExitMessageHashesInL2ToL1Msgs(exitMessageHashes: Fr[], creationEffects: TxEffect): void {
     for (const exitMessageHash of exitMessageHashes) {
-      if (exitMessageHash.equals(Fr.zero())) {
-        continue;
-      }
       if (!creationEffects.l2ToL1Msgs.some(msg => msg.equals(exitMessageHash))) {
         throw new Error(`Attested exit message hash ${exitMessageHash} not found in creation tx l2ToL1Msgs`);
       }
@@ -498,9 +489,7 @@ export class LocalTeeSigner implements TeeSigner {
     anchorBlockHash: BlockHash;
     siloedNoteHashes: Fr[];
     exitMessageHashes: Fr[];
-    requiredNullifiers: Tuple<Fr, typeof MAX_EFFECTS>;
-    teeNotes: Tuple<Fr, typeof MAX_EFFECTS>;
-    paddedExitMessageHashes: Tuple<Fr, typeof MAX_EXITS>;
+    requiredNullifiers: Fr[];
   }> {
     const anchorBlockHash = await operation.anchorBlockHeader.hash();
 
@@ -531,24 +520,28 @@ export class LocalTeeSigner implements TeeSigner {
       }),
     );
 
-    // TODO: Do multiple token address operations in one go, running the tee once per tx.
-    // For now tee notes are just the siloed note hashes of one token.
-    const teeNotes = siloedNoteHashes.slice();
-    if (new Set(teeNotes.map(teeNote => teeNote.toBigInt())).size !== teeNotes.length) {
+    if (new Set(siloedNoteHashes.map(teeNote => teeNote.toBigInt())).size !== siloedNoteHashes.length) {
       throw new Error(`Duplicate tee notes found in operation`);
     }
 
-    const paddedRequiredNullifiers = padArrayEnd(requiredNullifiers, Fr.zero(), MAX_EFFECTS);
-    const paddedTeeNotes = padArrayEnd(teeNotes, Fr.zero(), MAX_EFFECTS);
-    const paddedExitMessageHashes = padArrayEnd(exitMessageHashes, Fr.zero(), MAX_EXITS);
+    if (
+      new Set(requiredNullifiers.map(requiredNullifier => requiredNullifier.toBigInt())).size !==
+      requiredNullifiers.length
+    ) {
+      throw new Error(`Duplicate required nullifiers found in operation`);
+    }
+
+    if (
+      new Set(exitMessageHashes.map(exitMessageHash => exitMessageHash.toBigInt())).size !== exitMessageHashes.length
+    ) {
+      throw new Error(`Duplicate exit message hashes found in operation`);
+    }
 
     return {
       anchorBlockHash,
       siloedNoteHashes,
       exitMessageHashes,
-      requiredNullifiers: paddedRequiredNullifiers,
-      teeNotes: paddedTeeNotes,
-      paddedExitMessageHashes,
+      requiredNullifiers,
     };
   }
 
@@ -567,9 +560,9 @@ export class LocalTeeSigner implements TeeSigner {
         commitments.anchorBlockHash,
         this.tokenAddress,
         signedCommitment,
-        commitments.requiredNullifiers,
-        commitments.teeNotes,
-        commitments.paddedExitMessageHashes,
+        padArrayEnd(commitments.requiredNullifiers, Fr.zero(), MAX_NULLIFIERS_PER_TX),
+        padArrayEnd(commitments.siloedNoteHashes, Fr.zero(), MAX_NOTE_HASHES_PER_TX),
+        padArrayEnd(commitments.exitMessageHashes, Fr.zero(), MAX_EXITS),
       );
 
     const signatures = await Promise.all(
@@ -596,15 +589,12 @@ export class LocalTeeSigner implements TeeSigner {
       signatures,
       exitSignatures,
       requiredNullifiers: commitments.requiredNullifiers,
-      teeNotes: commitments.teeNotes,
-      exitMessageHashes: commitments.paddedExitMessageHashes,
+      teeNotes: commitments.siloedNoteHashes,
+      exitMessageHashes: commitments.exitMessageHashes,
     };
   }
 
-  private validateMessageHashInExitMessageHashes(
-    messageHash: Fr,
-    exitMessageHashes: Tuple<Fr, typeof MAX_EXITS>,
-  ): void {
+  private validateMessageHashInExitMessageHashes(messageHash: Fr, exitMessageHashes: Fr[]): void {
     if (!exitMessageHashes.some(exitMessageHash => exitMessageHash.equals(messageHash))) {
       throw new Error(`Message hash ${messageHash} not found in exit message hashes`);
     }

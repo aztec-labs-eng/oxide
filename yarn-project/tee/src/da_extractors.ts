@@ -1,10 +1,10 @@
 import { Fr } from '@aztec/aztec.js/fields';
+import { MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX } from '@aztec/constants';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
-import type { Tuple } from '@aztec/foundation/serialize';
 import { BlockHash } from '@aztec/stdlib/block';
 import type { TxEffect } from '@aztec/stdlib/tx';
 
-import { MAX_EFFECTS, MAX_EXITS, TEEMetadata } from '@oxide/tee/types.js';
+import { MAX_EXITS, TEEMetadata } from '@oxide/tee/types.js';
 
 /** DA tags: must match those in `contracts/app/asserted_token_contract/src/da.nr`. */
 const TEE_NOTES_DA_TAG = sha256ToField([Buffer.from('oxideTeeNotes')]);
@@ -41,25 +41,34 @@ function findTaggedDaComponentIndex(effect: TxEffect, daTag: Fr): number {
   return index;
 }
 
-/** Returns the MAX_EFFECTS-sized payload of the private log tagged as the TEE notes component. */
-export function extractTeeNotes(effect: TxEffect): Tuple<Fr, typeof MAX_EFFECTS> {
-  const index = findTaggedDaComponentIndex(effect, TEE_NOTES_DA_TAG);
-  const fields = effect.privateLogs[index].fields;
-  return fields.slice(DA_PAYLOAD_OFFSET, DA_PAYLOAD_OFFSET + MAX_EFFECTS) as Tuple<Fr, typeof MAX_EFFECTS>;
+function findAllTaggedDaComponents(effect: TxEffect, daTag: Fr): Fr[] {
+  const payload: Fr[] = [];
+  for (const log of effect.privateLogs) {
+    if (log.emittedLength > 1 && log.fields[DA_TAG_INDEX].equals(daTag)) {
+      for (let i = DA_PAYLOAD_OFFSET; i < log.emittedLength; i++) {
+        payload.push(log.fields[i]);
+      }
+    }
+  }
+  return payload;
 }
 
-/** Returns the MAX_EFFECTS-sized payload of the private log tagged as the required-nullifiers component. */
-export function extractRequiredNullifiers(effect: TxEffect): Tuple<Fr, typeof MAX_EFFECTS> {
-  const index = findTaggedDaComponentIndex(effect, TEE_REQUIRED_NULLIFIERS_DA_TAG);
-  const fields = effect.privateLogs[index].fields;
-  return fields.slice(DA_PAYLOAD_OFFSET, DA_PAYLOAD_OFFSET + MAX_EFFECTS) as Tuple<Fr, typeof MAX_EFFECTS>;
+/** Returns up to MAX_NOTE_HASHES_PER_TX tee notes from the effect. */
+export function extractTeeNotes(effect: TxEffect): Fr[] {
+  const allTeeNotes = findAllTaggedDaComponents(effect, TEE_NOTES_DA_TAG);
+  return allTeeNotes.slice(0, MAX_NOTE_HASHES_PER_TX);
 }
 
-/** Returns the MAX_EXITS-sized payload of the private log tagged as the exit message hashes component. */
-export function extractExitMessageHashes(effect: TxEffect): Tuple<Fr, typeof MAX_EXITS> {
-  const index = findTaggedDaComponentIndex(effect, TEE_EXIT_MESSAGE_HASHES_DA_TAG);
-  const fields = effect.privateLogs[index].fields;
-  return fields.slice(DA_PAYLOAD_OFFSET, DA_PAYLOAD_OFFSET + MAX_EXITS) as Tuple<Fr, typeof MAX_EXITS>;
+/** Returns up to MAX_NULLIFIERS_PER_TX required nullifiers from the effect. */
+export function extractRequiredNullifiers(effect: TxEffect): Fr[] {
+  const allRequiredNullifiers = findAllTaggedDaComponents(effect, TEE_REQUIRED_NULLIFIERS_DA_TAG);
+  return allRequiredNullifiers.slice(0, MAX_NULLIFIERS_PER_TX);
+}
+
+/** Returns up to MAX_EXITS exit message hashes from the effect. */
+export function extractExitMessageHashes(effect: TxEffect): Fr[] {
+  const allExitMessageHashes = findAllTaggedDaComponents(effect, TEE_EXIT_MESSAGE_HASHES_DA_TAG);
+  return allExitMessageHashes.slice(0, MAX_EXITS);
 }
 
 /** Deserializes the TEEMetadata struct (pubKeyX, pubKeyY, anchorBlockHash) from the metadata log. */

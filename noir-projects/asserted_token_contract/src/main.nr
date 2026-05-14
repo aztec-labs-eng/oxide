@@ -21,10 +21,9 @@ pub contract AssertedToken {
             get_register_signer_content_hash, get_withdraw_content_hash,
         },
         da::{
-            load_tee_exit_message_hashes_da_capsule, load_tee_metadata_da_capsule,
-            load_tee_notes_da_capsule, load_tee_required_nullifiers_da_capsule,
-            TEE_EXIT_MESSAGE_HASHES_DA_TAG, TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG,
-            TEE_REQUIRED_NULLIFIERS_DA_TAG, TEEMetadata, to_log_ciphertext,
+            load_tee_metadata_da_capsule, prepare_tee_exit_message_hashes_da_component_logs,
+            prepare_tee_notes_da_component_logs, prepare_tee_required_nullifiers_da_component_logs,
+            TEE_METADATA_DA_TAG,
         },
         delivery::deliver_note,
         effects::emit_nullification_effect,
@@ -196,20 +195,42 @@ pub contract AssertedToken {
     #[external("private")]
     fn publish_da() {
         // Safety: DA components are unconstrained.
-        let tee_notes = unsafe { load_tee_notes_da_capsule(self.context.this_address()) };
-        self.context.emit_private_log_unsafe(
-            0, // We don't use tags
-            to_log_ciphertext(TEE_NOTES_DA_TAG, tee_notes),
-            tee_notes.len() + 1, // +1 for the da tag
-        );
+        let tee_notes_payloads =
+            unsafe { prepare_tee_notes_da_component_logs(self.context.this_address()) };
+        for i in 0..tee_notes_payloads.max_len() {
+            if i < tee_notes_payloads.len() {
+                self.context.emit_private_log_vec_unsafe(
+                    0, // We don't use note tags
+                    tee_notes_payloads.get_unchecked(i),
+                );
+            }
+        }
         // Safety: DA components are unconstrained.
-        let tee_required_nullifiers =
-            unsafe { load_tee_required_nullifiers_da_capsule(self.context.this_address()) };
-        self.context.emit_private_log_unsafe(
-            0, // We don't use tags
-            to_log_ciphertext(TEE_REQUIRED_NULLIFIERS_DA_TAG, tee_required_nullifiers),
-            tee_required_nullifiers.len() + 1, // +1 for the da tag
-        );
+        let required_nullifiers_payloads = unsafe {
+            prepare_tee_required_nullifiers_da_component_logs(self.context.this_address())
+        };
+        for i in 0..required_nullifiers_payloads.max_len() {
+            if i < required_nullifiers_payloads.len() {
+                self.context.emit_private_log_vec_unsafe(
+                    0, // We don't use note tags
+                    required_nullifiers_payloads.get_unchecked(i),
+                );
+            }
+        }
+        // Safety: DA components are unconstrained.
+        let exit_message_payloads = unsafe {
+            prepare_tee_exit_message_hashes_da_component_logs(self.context.this_address())
+        };
+
+        for i in 0..exit_message_payloads.max_len() {
+            if i < exit_message_payloads.len() {
+                self.context.emit_private_log_vec_unsafe(
+                    0, // We don't use note tags
+                    exit_message_payloads.get_unchecked(i),
+                );
+            }
+        }
+
         // Safety: DA components are unconstrained.
         let tee_metadata = unsafe {
             load_tee_metadata_da_capsule(
@@ -217,18 +238,12 @@ pub contract AssertedToken {
                 self.context.anchor_block_header,
             )
         };
-        self.context.emit_private_log_unsafe(
-            0, // We don't use tags
-            to_log_ciphertext(TEE_METADATA_DA_TAG, tee_metadata.serialize()),
-            <TEEMetadata as Serialize>::N + 1, // +1 for the da tag
-        );
-        // Safety: DA components are unconstrained.
-        let tee_exit_message_hashes =
-            unsafe { load_tee_exit_message_hashes_da_capsule(self.context.this_address()) };
-        self.context.emit_private_log_unsafe(
-            0, // We don't use tags
-            to_log_ciphertext(TEE_EXIT_MESSAGE_HASHES_DA_TAG, tee_exit_message_hashes),
-            tee_exit_message_hashes.len() + 1, // +1 for the da tag
+        let mut tee_metadata_payload = BoundedVec::new();
+        tee_metadata_payload.push(TEE_METADATA_DA_TAG);
+        tee_metadata_payload.extend_from_array(tee_metadata.serialize());
+        self.context.emit_private_log_vec_unsafe(
+            0, // We don't use note tags
+            tee_metadata_payload,
         );
     }
 

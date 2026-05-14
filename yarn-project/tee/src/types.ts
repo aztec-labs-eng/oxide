@@ -1,6 +1,11 @@
 import { Fr, GrumpkinScalar, type Point } from '@aztec/aztec.js/fields';
 import { Poseidon2Sponge, SpongeBlob } from '@aztec/blob-lib';
-import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
+import {
+  ARCHIVE_HEIGHT,
+  L1_TO_L2_MSG_TREE_HEIGHT,
+  MAX_NOTE_HASHES_PER_TX,
+  MAX_NULLIFIERS_PER_TX,
+} from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { Signature } from '@aztec/foundation/eth-signature';
 import { type ZodFor, schemas, zodFor } from '@aztec/foundation/schemas';
@@ -64,12 +69,6 @@ const spongeBlobSchema = z
 const completeAddressSchema = z
   .string()
   .transform(s => CompleteAddress.fromString(s)) as unknown as ZodFor<CompleteAddress>;
-
-const tupleFrSchema = <N extends number>(n: N) =>
-  z
-    .array(schemas.Fr)
-    .length(n)
-    .transform(arr => arr as Tuple<Fr, N>);
 
 // ---------------------------------------------------------------------------
 // Types + their schemas.
@@ -149,12 +148,12 @@ export const ArchivedTxEffectsHintsSchema = zodFor<ArchivedTxEffectsHints>()(
   }),
 );
 
-export const MAX_EFFECTS = 10;
 // TEE-side caps on the bridge primitives we accept per TokenOperation. Not part of the
 // signed preimage today (Noir side still verifies the 5-field shape); these bound how
 // many deposits / exits a caller may assert off-chain.
 export const MAX_DEPOSITS = 1;
 export const MAX_EXITS = 1;
+export const FORCED_EXIT_NULLIFIER_COUNT = 10;
 
 /** Grumpkin Schnorr signature (s, e) split into 128-bit halves to fit BN254 Fields. */
 export interface GrumpkinPoseidonSignature {
@@ -320,18 +319,18 @@ export const TokenOperationSchema = zodFor<TokenOperation>()(
 export interface SignTokenOperationOutput {
   signatures: GrumpkinPoseidonSignature[];
   exitSignatures: GrumpkinPoseidonSignature[];
-  requiredNullifiers: Tuple<Fr, typeof MAX_EFFECTS>;
-  teeNotes: Tuple<Fr, typeof MAX_EFFECTS>;
-  exitMessageHashes: Tuple<Fr, typeof MAX_EXITS>;
+  requiredNullifiers: Fr[];
+  teeNotes: Fr[];
+  exitMessageHashes: Fr[];
 }
 
 export const SignTokenOperationOutputSchema = zodFor<SignTokenOperationOutput>()(
   z.object({
     signatures: z.array(GrumpkinPoseidonSignatureSchema),
     exitSignatures: z.array(GrumpkinPoseidonSignatureSchema),
-    requiredNullifiers: tupleFrSchema(MAX_EFFECTS),
-    teeNotes: tupleFrSchema(MAX_EFFECTS),
-    exitMessageHashes: tupleFrSchema(MAX_EXITS),
+    requiredNullifiers: z.array(schemas.Fr),
+    teeNotes: z.array(schemas.Fr),
+    exitMessageHashes: z.array(schemas.Fr),
   }),
 );
 
@@ -463,8 +462,8 @@ export class TeeSignedData {
     public readonly anchorBlockHash: BlockHash,
     public readonly tokenAddress: AztecAddress,
     public readonly signedCommitment: Fr,
-    public readonly requiredNullifiers: Tuple<Fr, typeof MAX_EFFECTS>,
-    public readonly committedSiloedNoteHashes: Tuple<Fr, typeof MAX_EFFECTS>,
+    public readonly requiredNullifiers: Tuple<Fr, typeof MAX_NULLIFIERS_PER_TX>,
+    public readonly committedSiloedNoteHashes: Tuple<Fr, typeof MAX_NOTE_HASHES_PER_TX>,
     public readonly exitMessageHashes: Tuple<Fr, typeof MAX_EXITS>,
   ) {}
 
