@@ -5,13 +5,18 @@ import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import { TestERC20Abi, TestERC20Bytecode } from '@aztec/l1-artifacts';
 
 import {
-  deployMockCertManager,
-  deployMockEscapeDoorVerifier,
-  deployMockNitroValidator,
+  deployEscapeDoorVerifier,
   deployMockPredicate,
+  deployNitroValidator,
   deployTeePortal,
+  deployTestCertManager,
 } from '@oxide/l1-contracts';
-import { generateTestCertChain, writeCertChainToDir } from '@oxide/tee-attestation/fixtures/gen_test_attestation.js';
+import {
+  type TestCertChain,
+  generateTestCertChain,
+  loadCertChainFromDir,
+  writeCertChainToDir,
+} from '@oxide/tee-attestation/fixtures/gen_test_attestation.js';
 
 import 'dotenv/config';
 import { existsSync } from 'node:fs';
@@ -40,6 +45,31 @@ async function main() {
   }
 
   // ──────────────────────────────────────────────────────────────────────
+  // Stage 0: provision the local TEE cert chain.
+  // We need the chain's `rootArgs` *before* deploying `TestCertManager` (it pins them at
+  // construction). Generating now and persisting at the end means the on-chain validator and
+  // the local enclave (`@oxide/tee-local`, which loads the same on-disk chain) agree on the
+  // root. If a chain is already on disk, reuse it so we don't break an enclave that's already
+  // bound to its leaf key + PCR0 allowlist entry.
+  // ──────────────────────────────────────────────────────────────────────
+  const localCertsDir = resolveLocalCertsDir();
+  const chainAlreadyOnDisk = existsSync(localCertsDir);
+  const certChain: TestCertChain = chainAlreadyOnDisk
+    ? loadCertChainFromDir(localCertsDir)
+    : generateTestCertChain({ cabundleCount: 0 });
+  console.log(
+    chainAlreadyOnDisk
+      ? `Reusing local TEE cert chain at ${localCertsDir}`
+      : `Generated fresh local TEE cert chain (will persist to ${localCertsDir} at end)`,
+  );
+  // Persist the cert chain (skipped on rerun — the on-disk chain is what the local enclave
+  // reads to sign attestations, and `TestCertManager` is already bound to its root).
+  if (!chainAlreadyOnDisk) {
+    writeCertChainToDir(localCertsDir, certChain);
+    console.log(`Persisted local TEE cert chain to ${localCertsDir}`);
+  }
+
+  // ──────────────────────────────────────────────────────────────────────
   // Stage 1: L1 deploys (Sepolia)
   // ──────────────────────────────────────────────────────────────────────
   console.log('Deploying TestERC20...');
@@ -50,24 +80,23 @@ async function main() {
   ]);
   console.log(`  TestERC20: ${tokenAddress}`);
 
-  console.log('Deploying MockCertManager...');
-  const certManagerAddress = await deployMockCertManager(l1Client);
-  console.log(`  MockCertManager: ${certManagerAddress}`);
+  console.log('Deploying TestCertManager (bound to local cert chain root)...');
+  const certManagerAddress = await deployTestCertManager(l1Client, certChain.rootArgs);
+  console.log(`  TestCertManager: ${certManagerAddress}`);
 
-  console.log('Deploying MockNitroValidator...');
-  const nitroValidatorAddress = await deployMockNitroValidator(l1Client);
-  console.log(`  MockNitroValidator: ${nitroValidatorAddress}`);
+  console.log('Deploying NitroValidator...');
+  const nitroValidatorAddress = await deployNitroValidator(l1Client, certManagerAddress);
+  console.log(`  NitroValidator: ${nitroValidatorAddress}`);
 
   console.log('Deploying MockPredicate...');
   const predicateAddress = await deployMockPredicate(l1Client, true);
   console.log(`  MockPredicate: ${predicateAddress}`);
 
-  // Sepolia uses MockVerifier (always-accept), not the real EscapeDoor verifier the e2e suite
-  // wires in. The on-chain forced-exit path is only meaningful once we deploy the real verifier
-  // here; until then this script's portal will accept any escape-door proof.
-  console.log('Deploying MockVerifier...');
-  const forcedExitVerifierAddress = await deployMockEscapeDoorVerifier(l1Client);
-  console.log(`  MockVerifier: ${forcedExitVerifierAddress}`);
+  // Auto-generated Honk verifier specialised for the `asserted_token_escape_door` circuit. The
+  // portal calls this from `withdrawFrozenNotes` to verify forced-exit proofs.
+  console.log('Deploying EscapeDoorVerifier...');
+  const forcedExitVerifierAddress = await deployEscapeDoorVerifier(l1Client);
+  console.log(`  EscapeDoorVerifier: ${forcedExitVerifierAddress}`);
 
   console.log('Deploying TEEPortal...');
   const portal = await deployTeePortal(l1Client, {
@@ -113,22 +142,6 @@ async function main() {
   console.log('Initializing L1 portal with L2 token address...');
   const { txHash: initTxHash } = await portal.initialize(l2Token.address.toField(), { waitForReceipt: true });
   console.log(`  initialize tx: ${initTxHash}`);
-
-  // ──────────────────────────────────────────────────────────────────────
-  // Stage 4: provision a synthetic CA chain for the local enclave (@oxide/tee-local).
-  // Skipped on rerun if the directory already exists, so an existing local enclave's PCR0
-  // allowlist entry stays valid across deploy:bridge invocations. The mock NitroValidator
-  // doesn't read these files; the local enclave does, via LocalAttestationProvider.
-  // ──────────────────────────────────────────────────────────────────────
-  const localCertsDir = resolveLocalCertsDir();
-  if (existsSync(localCertsDir)) {
-    console.log(`Local TEE cert chain already provisioned at ${localCertsDir} (skipping)`);
-  } else {
-    console.log('Provisioning local TEE cert chain (for @oxide/tee-local)...');
-    const chain = generateTestCertChain({ cabundleCount: 0 });
-    writeCertChainToDir(localCertsDir, chain);
-    console.log(`  wrote root + leaf to ${localCertsDir}`);
-  }
 
   // ──────────────────────────────────────────────────────────────────────
   // Output

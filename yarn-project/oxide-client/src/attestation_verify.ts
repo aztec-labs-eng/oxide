@@ -11,7 +11,6 @@ import { Point } from '@aztec/aztec.js/fields';
 import { verifyNitroAttestation } from '@oxide/tee-attestation/nitro_attestation/verify_nitro_attestation.js';
 import { buildAttestationUserData } from '@oxide/tee/attestation.js';
 import type { AttestationData } from '@oxide/tee/codec.js';
-import type { BridgeContext } from '@oxide/tee/types.js';
 
 export interface VerifiedAttestation {
   publicKey: Point;
@@ -36,19 +35,13 @@ export interface VerifyAttestationOptions {
  */
 export function verifyAttestation(
   attestation: AttestationData,
-  bridgeContext: BridgeContext,
   options: VerifyAttestationOptions = {},
 ): VerifiedAttestation {
   if (attestation.encryptionPublicKey.length !== 32) {
     throw new Error(`attestation: encryptionPublicKey must be 32 bytes, got ${attestation.encryptionPublicKey.length}`);
   }
   const publicKey = new Point(attestation.publicKeyX, attestation.publicKeyY, false);
-  const expectedUserData = buildAttestationUserData(
-    publicKey,
-    attestation.ethAddress,
-    attestation.encryptionPublicKey,
-    bridgeContext,
-  );
+  const expectedUserData = buildAttestationUserData(publicKey, attestation.ethAddress, attestation.encryptionPublicKey);
 
   verifyNitroAttestation({
     attestationDocument: attestation.attestation,

@@ -14,6 +14,7 @@ import {
   deployTeePortal,
   deployTestCertManager,
 } from '@oxide/l1-contracts';
+import { getCAStagingEntries } from '@oxide/tee-attestation/cabundle.js';
 import { generateTestAttestation } from '@oxide/tee-attestation/fixtures/gen_test_attestation.js';
 import { hashPcr0 } from '@oxide/tee-attestation/pcr0.js';
 import { LocalTeeSigner } from '@oxide/tee/signer.js';
@@ -196,6 +197,7 @@ export class BridgeFactory {
       ethAddress: draftSigner.ethAddress,
       x25519PubKey: draftSigner.encryptionPublicKey,
       timestampMillis: Number(l1Block.timestamp) * 1000,
+      cabundleCount: 1,
     });
     const pcr0 = fixture.summary.pcr0;
 
@@ -263,6 +265,14 @@ export class BridgeFactory {
     const signature = Buffer.from(signatureHex.slice(2), 'hex');
 
     await portal.setApprovedTeePcr0(hashPcr0(pcr0), true, { waitForReceipt: true });
+
+    // Stage Nitro CA intermediates in the cert manager so the real validator can walk
+    // root -> ... -> leaf inside `registerTee` without doing all CA parsing work cold.
+    const caStagingEntries = getCAStagingEntries(fixture.attestationCose);
+    for (const { cert, parentCertHash } of caStagingEntries) {
+      await portal.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true });
+    }
+
     const { event: teeAddedEvent } = await portal.registerTee(
       attestationTbs,
       signature,

@@ -3,25 +3,8 @@
 // e2e tests). Both sides recompute byte-for-byte from the same `BridgeContext`, so determinism
 // matters and changes to this file must bump `ATTESTATION_USER_DATA_DOMAIN`.
 import { Point } from '@aztec/aztec.js/fields';
-import { toBufferBE } from '@aztec/foundation/bigint-buffer';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
 import type { EthAddress } from '@aztec/stdlib/block';
-
-import type { BridgeContext } from './types.js';
-
-/**
- * Canonical fixed-width encoding of a BridgeContext, hashed into the attestation user_data.
- * Both enclave (when fetching the attestation) and operator (when verifying it) recompute
- * this byte-for-byte, so determinism matters.
- */
-export function serializeBridgeContext(ctx: BridgeContext): Buffer {
-  return Buffer.concat([
-    ctx.l1Portal.toBuffer(),
-    toBufferBE(ctx.l1ChainId, 32),
-    ctx.l2Bridge.toBuffer(),
-    toBufferBE(ctx.rollupVersion, 32),
-  ]);
-}
 
 /** Domain prefix on the attestation user_data preimage. Bumped if the layout ever changes. */
 export const ATTESTATION_USER_DATA_DOMAIN = Buffer.from('oxide-tee/v1');
@@ -29,6 +12,7 @@ export const ATTESTATION_USER_DATA_DOMAIN = Buffer.from('oxide-tee/v1');
 /** Raw X25519 public key length committed into user_data. */
 export const ENCRYPTION_PUBKEY_BYTES = 32;
 
+// TODO: Remove it and define or use functions in @oxide/tee-attestation
 /**
  * 32-byte commitment over (signing pubkey ‖ ethAddress ‖ X25519 encryption pubkey ‖ bridgeContext)
  * packed into the attestation document's user_data slot. Both enclave and verifier recompute the
@@ -40,7 +24,6 @@ export function buildAttestationUserData(
   publicKey: Point,
   ethAddress: EthAddress,
   encryptionPublicKey: Buffer,
-  bridgeContext: BridgeContext,
 ): Buffer {
   if (encryptionPublicKey.length !== ENCRYPTION_PUBKEY_BYTES) {
     throw new Error(`expected ${ENCRYPTION_PUBKEY_BYTES}-byte X25519 pubkey, got ${encryptionPublicKey.length}`);
@@ -52,7 +35,6 @@ export function buildAttestationUserData(
       publicKey.y.toBuffer(),
       ethAddress.toBuffer(),
       encryptionPublicKey,
-      serializeBridgeContext(bridgeContext),
     ]),
   );
 }

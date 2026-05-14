@@ -270,6 +270,22 @@ export class TEEPortalContract {
   }
 
   /**
+   * Stage one Nitro intermediate CA certificate in the portal's cert manager. Most callers should
+   * iterate `getCAStagingEntries(attestation)` from `@oxide/tee-attestation/cabundle.js`, which
+   * skips the already-pinned root and supplies the correct parent hash for each intermediate.
+   */
+  async verifyTeeCACert(
+    cert: Buffer,
+    parentCertHash: Buffer32,
+    options: WriteOptions = {},
+  ): Promise<ContractWriteResult> {
+    return await this.writeToPortal(
+      cw => cw.verifyTeeCACert([`0x${cert.toString('hex')}`, parentCertHash.toString() as Hex]),
+      options,
+    );
+  }
+
+  /**
    * Permissionlessly register a TEE whose Nitro attestation proves an approved PCR0. The decoded
    * `TEEAdded` event is only returned when `waitForReceipt: true` — otherwise we don't have a
    * receipt to extract logs from. Use the raw `getWriteContract().write.registerTee(...)` if you
