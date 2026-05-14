@@ -19,7 +19,7 @@ import type { BridgeContext, TeeSigner } from '@oxide/tee/types.js';
 
 import type { GetContractReturnType } from 'viem';
 
-import { AssertedTokenContractContract } from '../../artifacts/AssertedTokenContract.js';
+import { AssertedTokenContract } from '../../artifacts/AssertedToken.js';
 import { TestERC20Abi } from '../../artifacts/l1_artifacts.js';
 import type { DeployedBridgeL1Contracts } from './bridge_factory.js';
 import type { RollupSetup } from './rollup_setup.js';
@@ -74,7 +74,7 @@ export class Bridge {
     private readonly rollupSetup: RollupSetup,
     l1Contracts: DeployedBridgeL1Contracts,
     /** Deployed L2 token contract bound to the L1 portal. */
-    public readonly contract: AssertedTokenContractContract,
+    public readonly contract: AssertedTokenContract,
     /** Bridge identity bound at signer construction time. */
     public readonly bridgeContext: BridgeContext,
     /** TEE signer paired with the bridge, already registered on L1 and consumed on L2. */

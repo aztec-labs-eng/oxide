@@ -9,21 +9,21 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
 import type { Wallet } from '@aztec/aztec.js/wallet';
-import AssertedTokenContractContractArtifactJson from '../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
-export const AssertedTokenContractContractArtifact = loadContractArtifact(AssertedTokenContractContractArtifactJson as NoirCompiledContract);
+import AssertedTokenContractArtifactJson from '../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedToken.json' with { type: 'json' };
+export const AssertedTokenContractArtifact = loadContractArtifact(AssertedTokenContractArtifactJson as NoirCompiledContract);
 
 
 
 /**
- * Type-safe interface for contract AssertedTokenContract;
+ * Type-safe interface for contract AssertedToken;
  */
-export class AssertedTokenContractContract extends ContractBase {
+export class AssertedTokenContract extends ContractBase {
   
   private constructor(
     address: AztecAddress,
     wallet: Wallet,
   ) {
-    super(address, AssertedTokenContractContractArtifact, wallet);
+    super(address, AssertedTokenContractArtifact, wallet);
   }
   
 
@@ -37,8 +37,8 @@ export class AssertedTokenContractContract extends ContractBase {
   public static at(
     address: AztecAddress,
     wallet: Wallet,
-  ): AssertedTokenContractContract {
-    return Contract.at(address, AssertedTokenContractContract.artifact, wallet) as AssertedTokenContractContract;
+  ): AssertedTokenContract {
+    return Contract.at(address, AssertedTokenContract.artifact, wallet) as AssertedTokenContract;
   }
 
   
@@ -48,11 +48,11 @@ export class AssertedTokenContractContract extends ContractBase {
    *                       Salt defaults to a random value; the deployer is locked lazily from the first send-time `from`.
    */
   public static deploy(wallet: Wallet, portal_address: EthAddressLike, instantiation?: DeployInstantiationOptions) {
-    return DeployMethod.create<AssertedTokenContractContract>(
+    return DeployMethod.create<AssertedTokenContract>(
       wallet,
       {
-        artifact: AssertedTokenContractContractArtifact,
-        postDeployCtor: (instance, wallet) => AssertedTokenContractContract.at(instance.address, wallet),
+        artifact: AssertedTokenContractArtifact,
+        postDeployCtor: (instance, wallet) => AssertedTokenContract.at(instance.address, wallet),
         args: [portal_address],
       },
       instantiation,
@@ -62,15 +62,15 @@ export class AssertedTokenContractContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
-  public static deployWithOpts<M extends keyof AssertedTokenContractContract['methods']>(
+  public static deployWithOpts<M extends keyof AssertedTokenContract['methods']>(
     opts: { method?: M; wallet: Wallet; instantiation?: DeployInstantiationOptions },
-    ...args: Parameters<AssertedTokenContractContract['methods'][M]>
+    ...args: Parameters<AssertedTokenContract['methods'][M]>
   ) {
-    return DeployMethod.create<AssertedTokenContractContract>(
+    return DeployMethod.create<AssertedTokenContract>(
       opts.wallet,
       {
-        artifact: AssertedTokenContractContractArtifact,
-        postDeployCtor: (instance, wallet) => AssertedTokenContractContract.at(instance.address, wallet),
+        artifact: AssertedTokenContractArtifact,
+        postDeployCtor: (instance, wallet) => AssertedTokenContract.at(instance.address, wallet),
         args,
         constructorNameOrArtifact: opts.method ?? 'constructor',
       },
@@ -84,14 +84,14 @@ export class AssertedTokenContractContract extends ContractBase {
    * Returns this contract's artifact.
    */
   public static get artifact(): ContractArtifact {
-    return AssertedTokenContractContractArtifact;
+    return AssertedTokenContractArtifact;
   }
 
   /**
    * Returns this contract's artifact with public bytecode.
    */
   public static get artifactForPublic(): ContractArtifact {
-    return loadContractArtifactForPublic(AssertedTokenContractContractArtifactJson as NoirCompiledContract);
+    return loadContractArtifactForPublic(AssertedTokenContractArtifactJson as NoirCompiledContract);
   }
   
 

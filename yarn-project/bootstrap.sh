@@ -17,7 +17,7 @@ cd "$(dirname "$0")"
 
 ROOT="$(cd .. && pwd)"
 BUILDER_CLI="node_modules/@aztec/builder/dest/bin/cli.js"
-CONTRACT_JSON="$ROOT/noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json"
+CONTRACT_JSON="$ROOT/noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedToken.json"
 TS_ARTIFACTS_DIR="end-to-end-oxide/artifacts"
 
 function regen_contract_bindings {
@@ -118,7 +118,7 @@ function clean_lite {
   rm -rf l1-contracts/src/abis
 
   echo "→ Removing regenerated L2 contract codegen"
-  rm -f end-to-end-oxide/artifacts/AssertedTokenContract.ts end-to-end-oxide/artifacts/codegenCache.json
+  rm -f end-to-end-oxide/artifacts/AssertedToken.ts end-to-end-oxide/artifacts/codegenCache.json
 }
 
 # Hard reset to a state equivalent to a fresh checkout of yarn-project/. Removes every untracked

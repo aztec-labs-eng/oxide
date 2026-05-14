@@ -21,7 +21,7 @@ import type { BridgeContext, TeeSigner } from '@oxide/tee/types.js';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
-import { AssertedTokenContractContract } from '../../artifacts/AssertedTokenContract.js';
+import { AssertedTokenContract } from '../../artifacts/AssertedToken.js';
 import { TestERC20Abi, TestERC20Bytecode } from '../../artifacts/l1_artifacts.js';
 import { Bridge } from './bridge.js';
 import type { RollupSetup } from './rollup_setup.js';
@@ -230,7 +230,7 @@ export class BridgeFactory {
     logger.info(`Deployed portal: ${portal.address}`);
 
     logger.info('Deploying L2 AssertedTokenContract bound to the L1 portal');
-    const { contract } = await AssertedTokenContractContract.deploy(context.wallet, portal.address).send({
+    const { contract } = await AssertedTokenContract.deploy(context.wallet, portal.address).send({
       from: deployer,
     });
     logger.info(`AssertedTokenContract deployed at ${contract.address}`);

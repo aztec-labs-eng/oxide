@@ -13,7 +13,7 @@ mod strict_mode;
 mod utils;
 
 #[aztec(::aztec::macros::AztecConfig::new().custom_message_handler(crate::delivery::note_handler))]
-pub contract AssertedTokenContract {
+pub contract AssertedToken {
     use crate::{
         asserted_note::{AssertedNote, store_note_index},
         content_hash::{
