@@ -1,5 +1,5 @@
 {
-  "noir.nargoPath": "${env:HOME}/.aztec/current/bin/nargo",
+  "noir.nargoPath": "aztec-nargo",
   "[typescript]": {
     "editor.defaultFormatter": "esbenp.prettier-vscode"
   },

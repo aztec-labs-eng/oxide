@@ -230,7 +230,6 @@ pub contract AssertedTokenContract {
             to_log_ciphertext(TEE_EXIT_MESSAGE_HASHES_DA_TAG, tee_exit_message_hashes),
             tee_exit_message_hashes.len() + 1, // +1 for the da tag
         );
-        // TODO: For exits, publish as DA everything necessary to claim it later. Privacy on exits is lost anyway.
     }
 
     #[external("private")]
