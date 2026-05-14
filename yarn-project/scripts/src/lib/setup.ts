@@ -15,7 +15,7 @@ import { EmbeddedWallet } from '@aztec/wallets/embedded';
 import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
 import type { TeeSigner } from '@oxide/tee/types.js';
 
-import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedTokenContract.json' with { type: 'json' };
+import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedToken.json' with { type: 'json' };
 import sponsoredFpcJson from '../../artifacts/sponsored_fpc_v4.2.0.json' with { type: 'json' };
 import * as accountStore from './account_store.js';
 import * as env from './env.js';
