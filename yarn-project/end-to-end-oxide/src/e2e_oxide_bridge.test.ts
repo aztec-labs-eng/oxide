@@ -6,8 +6,6 @@ import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
 import { getForcedExitCandidates } from '@oxide/oxide-client/forced_exit.js';
-import type { WithdrawInitiation } from '@oxide/oxide-client/l1_operations.js';
-import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 
 import { jest } from '@jest/globals';
 
@@ -216,10 +214,7 @@ describe('e2e_oxide_bridge', () => {
 
       expect(await bridge.getBridgeBalance()).toBe(DEPOSIT_AMOUNT);
 
-      const {
-        receipt,
-        perToken: [tokenResult],
-      } = await bridge
+      const initiation = await bridge
         // After claiming the deposit, Bob has a total balance of DEPOSIT_AMOUNT (ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT)
         .claimOps(bob, BOB_DEPOSIT_AMOUNT, sharedSecret, messageLeafIndex, messageKey)
         // The above deposited note will be destroyed (squashed) immediately for the withdraw or transfer below.
@@ -231,115 +226,11 @@ describe('e2e_oxide_bridge', () => {
       expect(await bridge.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT - WITHDRAW_AMOUNT);
       expect(await bridge.getBridgeBalance()).toBe(DEPOSIT_AMOUNT);
 
-      await rollupSetup.waitForReceiptProven(receipt);
+      await rollupSetup.waitForReceiptProven(initiation.receipt);
 
-      const withdrawalInitiation: WithdrawInitiation = {
-        receipt,
-        ...tokenResult,
-      };
-      await bridge.completeWithdraw(withdrawalInitiation, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT);
+      await bridge.completeWithdraw(initiation, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT);
 
       expect(await bridge.getBridgeBalance()).toBe(DEPOSIT_AMOUNT - WITHDRAW_AMOUNT);
-    });
-  });
-
-  // Skipped: any multi-token L2 tx exceeds the upstream account entrypoint's hard cap of
-  // `APP_MAX_CALLS = 5` (see `aztec_packages/yarn-project/entrypoints/src/encoding.ts`).
-  // `l2Ops.submit` emits `1 reset_note_index + N ops + 1 publish_da` per token in the real
-  // send, so two tokens with even one op each = 6 calls. Re-enable once we either:
-  //   - fork an account contract + entrypoint encoder with a larger `ACCOUNT_MAX_CALLS`
-  //     (requires a custom Noir circuit + paired TS encoder, kept entirely inside oxide so
-  //     `aztec_packages` stays pristine), or
-  //   - collapse the per-token overhead in the asserted-token contract (deterministic note
-  //     randomness that doesn't need a per-tx reset, plus folding `publish_da` into the first
-  //     operation) so 2 tokens × 1 op fits in the existing 5-call budget.
-  describe.skip('two bridges, one L2 tx', () => {
-    let bridgeA: Bridge;
-    let bridgeB: Bridge;
-
-    // Different transfer + withdraw amounts, both smaller than the deposit, so each bridge
-    // also leaves Alice a non-zero change note on L2.
-    const TRANSFER_AMOUNT = 400n;
-    const WITHDRAW_AMOUNT = 700n;
-
-    beforeAll(async () => {
-      bridgeA = await factory.deployBridge({ mintAmount: DEPOSIT_AMOUNT });
-      bridgeB = await factory.deployBridge({ mintAmount: DEPOSIT_AMOUNT });
-    });
-
-    it(
-      'bridge A claim+partial-transfer to Bob, bridge B claim+partial-withdraw to L1 Alice',
-      async () => {
-        const bridgeA = await factory.deployBridge({ mintAmount: DEPOSIT_AMOUNT });
-        const bridgeB = await factory.deployBridge({ mintAmount: DEPOSIT_AMOUNT });
-
-        logger.info('Alice deposits on both bridges');
-        const depositA = await bridgeA.deposit(alice, DEPOSIT_AMOUNT);
-        const depositB = await bridgeB.deposit(alice, DEPOSIT_AMOUNT);
-        await rollupSetup.makeInboxMessageConsumable(depositA.event!.messageKey);
-        await rollupSetup.makeInboxMessageConsumable(depositB.event!.messageKey);
-
-        const aliceL1Before = await bridgeB.getPublicTokenBalance(ALICE_L1_RECIPIENT);
-
-        // Stage ops on each bridge via the per-bridge `*Ops` builders, then collect each bridge's
-        // `TokenOperations` via `takeOps()` (which drains the buffer) and submit them together as
-        // a single L2 tx. l2Ops.submit signs + DA-publishes each token independently.
-        bridgeA
-          .claimOps(alice, DEPOSIT_AMOUNT, depositA.sharedSecret, depositA.event!.leafIndex, depositA.event!.messageKey)
-          .transferOps(alice, bob, TRANSFER_AMOUNT);
-        bridgeB
-          .claimOps(alice, DEPOSIT_AMOUNT, depositB.sharedSecret, depositB.event!.leafIndex, depositB.event!.messageKey)
-          .withdrawOps(alice, ALICE_L1_RECIPIENT, WITHDRAW_AMOUNT);
-
-        const { wallet, aztecNode } = rollupSetup.context;
-        logger.info('Submitting multi-token, multi-op batch');
-        const result = await l2Ops.submit({ wallet, node: aztecNode }, alice, [bridgeA.takeOps(), bridgeB.takeOps()]);
-
-        // L2 post-state — each bridge leaves Alice a change note; bob receives the transfer.
-        expect(await bridgeA.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT - TRANSFER_AMOUNT);
-        expect(await bridgeA.getPrivateBalance(bob)).toBe(TRANSFER_AMOUNT);
-        expect(await bridgeB.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT - WITHDRAW_AMOUNT);
-
-        // L1 portals: bridge A is untouched (transfer is L2-only); bridge B still holds the full
-        // deposit until the withdraw is finalised on L1.
-        expect(await bridgeA.getBridgeBalance()).toBe(DEPOSIT_AMOUNT);
-        expect(await bridgeB.getBridgeBalance()).toBe(DEPOSIT_AMOUNT);
-
-        // Finalise bridge B's withdraw on L1. `perToken` is in the order tokens were submitted,
-        // so index 1 is bridge B's TokenOperation + signOutput.
-        logger.info('Finalising bridge B withdraw on L1');
-        const bridgeBInitiation: WithdrawInitiation = {
-          receipt: result.receipt,
-          tokenOperation: result.perToken[1].tokenOperation,
-          signOutput: result.perToken[1].signOutput,
-        };
-        await rollupSetup.waitForReceiptProven(result.receipt);
-        await bridgeB.completeWithdraw(bridgeBInitiation, ALICE_L1_RECIPIENT, WITHDRAW_AMOUNT);
-
-        expect((await bridgeB.getPublicTokenBalance(ALICE_L1_RECIPIENT)) - aliceL1Before).toBe(WITHDRAW_AMOUNT);
-        expect(await bridgeB.getBridgeBalance()).toBe(DEPOSIT_AMOUNT - WITHDRAW_AMOUNT);
-        expect(await bridgeA.getBridgeBalance()).toBe(DEPOSIT_AMOUNT);
-      },
-      TIMEOUT,
-    );
-
-    it('follow-up: Alice can spend the change notes on both bridges', async () => {
-      // Alice's change notes from the prior batch are normal spendable notes — drain
-      // them by transferring the remaining balance on each bridge to Bob in a single tx. This
-      // exercises the spend path against notes created (and TEE-signed) earlier this test, so
-      // it picks up any regression where post-squash change notes aren't usable.
-      logger.info('Follow-up: Alice transfers her change notes on both bridges to Bob');
-      bridgeA.transferOps(alice, bob, DEPOSIT_AMOUNT - TRANSFER_AMOUNT);
-      bridgeB.transferOps(alice, bob, DEPOSIT_AMOUNT - WITHDRAW_AMOUNT);
-
-      const { wallet, aztecNode } = rollupSetup.context;
-      logger.info('Submitting multi-token, multi-op batch');
-      await l2Ops.submit({ wallet, node: aztecNode }, alice, [bridgeA.takeOps(), bridgeB.takeOps()]);
-
-      expect(await bridgeA.getPrivateBalance(alice)).toBe(0n);
-      expect(await bridgeA.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT);
-      expect(await bridgeB.getPrivateBalance(alice)).toBe(0n);
-      expect(await bridgeB.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT - WITHDRAW_AMOUNT);
     });
   });
 });

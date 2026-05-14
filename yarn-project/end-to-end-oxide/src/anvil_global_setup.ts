@@ -15,6 +15,7 @@ export default async function globalSetup(): Promise<void> {
 
   const child = spawn(
     'anvil',
+    // prettier-ignore
     [
       '--host', '127.0.0.1',
       '--port', String(port),

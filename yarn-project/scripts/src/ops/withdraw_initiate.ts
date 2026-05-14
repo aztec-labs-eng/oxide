@@ -24,14 +24,12 @@ async function main() {
 
   console.log(`Initiating withdraw of ${amount} from ${fromAlias} → L1 ${l1Recipient.toString()}`);
 
-  const { receipt } = await ops.submit({ wallet, node, paymentMethod }, from.address, [
-    {
-      contract: l2Token,
-      signer: teeSigner,
-      operations: [{ kind: 'withdraw', from: from.address, l1Recipient, amount }],
-      resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
-    },
-  ]);
+  const { receipt } = await ops.submit({ wallet, node, paymentMethod }, from.address, {
+    contract: l2Token,
+    signer: teeSigner,
+    operations: [{ kind: 'withdraw', from: from.address, l1Recipient, amount }],
+    resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
+  });
   console.log(`  burn tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
 
   console.log('');

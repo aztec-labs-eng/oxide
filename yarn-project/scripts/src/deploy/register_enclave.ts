@@ -86,9 +86,7 @@ async function main() {
 
   const caStagingEntries = getCAStagingEntries(attested.attestation);
   console.log(
-    `Staging Nitro CA intermediates (${caStagingEntries.length} cert${
-      caStagingEntries.length === 1 ? '' : 's'
-    })...`,
+    `Staging Nitro CA intermediates (${caStagingEntries.length} cert${caStagingEntries.length === 1 ? '' : 's'})...`,
   );
   for (let i = 0; i < caStagingEntries.length; i++) {
     const { cert, parentCertHash } = caStagingEntries[i];

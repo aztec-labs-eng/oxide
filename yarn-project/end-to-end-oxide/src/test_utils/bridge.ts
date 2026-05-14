@@ -123,9 +123,7 @@ export class Bridge {
    * Delegates to `oxide-client::l2Ops.submit`.
    */
   async withdraw(from: AztecAddress, l1Recipient: EthAddress, amount: bigint): Promise<l1Ops.WithdrawInitiation> {
-    const { receipt, perToken } = await this.withdrawOps(from, l1Recipient, amount).submit(from);
-    const { tokenOperation, signOutput } = perToken[0];
-    return { receipt, tokenOperation, signOutput };
+    return await this.withdrawOps(from, l1Recipient, amount).submit(from);
   }
 
   // ---------- batch builder: stage ops, then flush with `submit` ----------
@@ -149,28 +147,23 @@ export class Bridge {
   }
 
   /**
-   * Drain the pending-ops buffer and return a single-bridge `TokenOperations`. Pair with a
-   * multi-bridge `l2Ops.submit` call: stage ops on each bridge via the `*Ops` methods, collect
-   * each bridge's `TokenOperations` via `takeOps()`, and submit them together as one L2 tx.
-   * Throws if the buffer is empty.
-   */
-  takeOps(): l2Ops.TokenOperations {
-    if (this.pendingOperations.length === 0) {
-      throw new Error('Bridge.takeOps: no operations staged - call claimOps/transferOps/withdrawOps first');
-    }
-    const operations = this.pendingOperations;
-    this.pendingOperations = [];
-    return this.toTokenOperations(operations);
-  }
-
-  /**
    * Send everything staged via {@link claimOps}/{@link transferOps}/{@link withdrawOps} as a
    * single tx from `from`, then clear the buffer. Throws if the buffer is empty. The buffer is
    * cleared *before* awaiting the send so a failure doesn't leave stale state that a retry would
    * accidentally double-submit; re-stage explicitly if you want to retry.
    */
   async submit(from: AztecAddress): Promise<l2Ops.SubmitResult> {
-    return await l2Ops.submit(this.subCtx(), from, [this.takeOps()]);
+    if (this.pendingOperations.length === 0) {
+      throw new Error('Bridge.submit: no operations staged - call claimOps/transferOps/withdrawOps first');
+    }
+    const operations = this.pendingOperations;
+    this.pendingOperations = [];
+    return await l2Ops.submit(this.subCtx(), from, {
+      contract: this.contract,
+      signer: this.signer,
+      operations,
+      resolveSpendMetadata: this.resolveSpendMetadata,
+    });
   }
 
   /**
@@ -342,16 +335,6 @@ export class Bridge {
       node: this.rollupSetup.context.aztecNode,
       signer: this.signer,
       contract: this.contract.address,
-    };
-  }
-
-  /** Wrap `operations` as a single-token `TokenOperations` for this bridge's contract + TEE. */
-  private toTokenOperations(operations: l2Ops.Operation[]): l2Ops.TokenOperations {
-    return {
-      contract: this.contract,
-      signer: this.signer,
-      operations,
-      resolveSpendMetadata: this.resolveSpendMetadata,
     };
   }
 }

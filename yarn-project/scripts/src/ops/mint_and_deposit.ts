@@ -68,23 +68,21 @@ async function main() {
   // ── Stage 3: L2 claim ────────────────────────────────────────────────
   console.log('Claiming on L2 (sponsored fee, real proof)...');
 
-  const { receipt } = await l2Ops.submit({ wallet, node, paymentMethod }, account.address, [
-    {
-      contract: l2Token,
-      signer: teeSigner,
-      operations: [
-        {
-          kind: 'claim',
-          recipient: account.address,
-          amount,
-          sharedSecret,
-          messageLeafIndex,
-          messageKey,
-        },
-      ],
-      // claim-only batch has no nullifications to resolve.
-    },
-  ]);
+  const { receipt } = await l2Ops.submit({ wallet, node, paymentMethod }, account.address, {
+    contract: l2Token,
+    signer: teeSigner,
+    operations: [
+      {
+        kind: 'claim',
+        recipient: account.address,
+        amount,
+        sharedSecret,
+        messageLeafIndex,
+        messageKey,
+      },
+    ],
+    // claim-only batch has no nullifications to resolve.
+  });
   console.log(`  claim tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
   console.log(`Done. ${alias} now holds ${amount} on L2.`);
 }
