@@ -303,6 +303,44 @@ export class TEEPortalContract {
   }
 
   /**
+   * Stage 1 of the COSE-Sign1 attestation pre-verify: compute and cache `SHA-384(attestationTbs)`.
+   * Pair with {@link verifyTeeAttestationSig}. Under EIP-7883 (osaka) SHA-384 + ECDSA-P384 don't
+   * fit in one tx, so the COSE verify is split across two staging calls before `registerTee`.
+   */
+  async verifyTeeAttestationHash(
+    attestationTbs: Buffer,
+    options: WriteOptions = {},
+  ): Promise<ContractWriteResult> {
+    return await this.writeToPortal(
+      cw => cw.verifyTeeAttestationHash([`0x${attestationTbs.toString('hex')}`]),
+      options,
+    );
+  }
+
+  /**
+   * Stage 2: verify the COSE-Sign1 ECDSA signature against the SHA-384 cached by
+   * {@link verifyTeeAttestationHash}, using the leaf cert's cached pubkey. `attestationTbsKeccak`
+   * is `keccak256(attestationTbs)`; `leafCertHash` is `keccak256(leafCertBytes)` — the same value
+   * returned by `verifyTeeClientCert` on-chain.
+   */
+  async verifyTeeAttestationSig(
+    attestationTbsKeccak: Buffer32,
+    signature: Buffer,
+    leafCertHash: Buffer32,
+    options: WriteOptions = {},
+  ): Promise<ContractWriteResult> {
+    return await this.writeToPortal(
+      cw =>
+        cw.verifyTeeAttestationSig([
+          attestationTbsKeccak.toString() as Hex,
+          `0x${signature.toString('hex')}`,
+          leafCertHash.toString() as Hex,
+        ]),
+      options,
+    );
+  }
+
+  /**
    * Permissionlessly register a TEE whose Nitro attestation proves an approved PCR0. The decoded
    * `TEEAdded` event is only returned when `waitForReceipt: true` — otherwise we don't have a
    * receipt to extract logs from. Use the raw `getWriteContract().write.registerTee(...)` if you

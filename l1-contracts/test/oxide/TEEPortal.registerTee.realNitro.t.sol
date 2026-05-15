@@ -2,6 +2,8 @@
 pragma solidity >=0.8.27;
 
 import {TEEPortal} from "@oxide/TEEPortal.sol";
+import {CertManager} from "@oxide/lib/CertManager.sol";
+import {NitroValidator} from "@oxide/lib/NitroValidator.sol";
 import {CborElement, LibCborElement} from "@nitro-validator/CborDecode.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {INitroValidator, TEERegistrationLib} from "@oxide/lib/TEERegistrationLib.sol";
@@ -77,10 +79,12 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
     registry = new MockRegistry();
     forcedExitVerifier = new MockForcedExitVerifier();
     predicate = new MockPredicate(true);
-    awsCertManager = ICertManager(deployCode("lib/nitro-validator/out/CertManager.sol/CertManager.json"));
-    nitroValidator = IRealNitroValidator(
-      deployCode("lib/nitro-validator/out/NitroValidator.sol/NitroValidator.json", abi.encode(address(awsCertManager)))
-    );
+    // Use the oxide-forked CertManager (Jacobian-coords ECDSA-P384 verify, ~4.5× cheaper
+    // under osaka). AWS root constants are byte-for-byte preserved from upstream.
+    awsCertManager = ICertManager(address(new CertManager()));
+    // Oxide-forked NitroValidator — same as CertManager swap, this routes the COSE-Sign1
+    // attestation verify through ECDSA384Jacobian too.
+    nitroValidator = IRealNitroValidator(address(new NitroValidator(awsCertManager)));
 
     portal = new TEEPortal(
       OWNER,

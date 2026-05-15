@@ -35,9 +35,12 @@ const TARGETS = {
   TestCertManager:    { root: FOUNDRY_OUT, rel: 'TestCertManager.sol/TestCertManager.json' },
   // The HonkVerifier emitted by bb is auto-generated and named `HonkVerifier` inside the file.
   EscapeDoorVerifier: { root: FOUNDRY_OUT, rel: 'EscapeDoorVerifier.sol/HonkVerifier.json' },
-  // Real production cert manager + nitro validator from the nitro-validator submodule.
-  CertManager:        { root: NITRO_OUT,   rel: 'CertManager.sol/CertManager.json' },
-  NitroValidator:     { root: NITRO_OUT,   rel: 'NitroValidator.sol/NitroValidator.json' },
+  // Oxide-forked cert manager + nitro validator under `src/oxide/lib/` — swap solarity's affine
+  // P-384 verify for the Jacobian implementation (~4.5× cheaper under EIP-7883), expose
+  // `getVerified` on the cert manager, and add `verifyAttestationHash` / `verifyAttestationSignature`
+  // staging entry points on the validator. AWS root constants are byte-for-byte preserved.
+  CertManager:        { root: FOUNDRY_OUT, rel: 'CertManager.sol/CertManager.json' },
+  NitroValidator:     { root: FOUNDRY_OUT, rel: 'NitroValidator.sol/NitroValidator.json' },
 };
 
 mkdirSync(OUT_DIR, { recursive: true });

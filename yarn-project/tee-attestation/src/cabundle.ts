@@ -25,6 +25,9 @@ export interface CertStagingEntries {
    *  — its `parentCertHash` is `keccak256(last cabundle entry)`, so the last intermediate must
    *  be in the cert manager first or the call will revert with `parent cert unverified`. */
   client: CertStagingEntry;
+  /** `keccak256(client.cert)` — pass to `portal.verifyTeeAttestationSig` to bind the staged COSE
+   *  signature to this specific leaf. Same value `verifyTeeClientCert` returns on-chain. */
+  leafCertHash: Buffer32;
 }
 
 /**
@@ -61,9 +64,10 @@ export function getCertStagingEntries(attestation: Buffer): CertStagingEntries {
       parentCertHash: Buffer32.fromBuffer(keccak256(caBundle[i - 1])),
     });
   }
+  const leafCertHash = Buffer32.fromBuffer(keccak256(leafCert));
   const client: CertStagingEntry = {
     cert: leafCert,
     parentCertHash: Buffer32.fromBuffer(keccak256(caBundle[caBundle.length - 1])),
   };
-  return { ca, client };
+  return { ca, client, leafCertHash };
 }

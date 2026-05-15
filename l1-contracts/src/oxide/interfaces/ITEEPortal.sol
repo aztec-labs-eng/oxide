@@ -9,6 +9,22 @@ interface ITEEPortal {
 
   function verifyTeeClientCert(bytes calldata _cert, bytes32 _parentCertHash) external returns (bytes32 certHash);
 
+  /// @notice Stage 1 of the attestation pre-verify: compute and cache SHA-384(attestationTbs).
+  ///         Returns `keccak256(attestationTbs)` — pass it to `verifyTeeAttestationSig` next.
+  function verifyTeeAttestationHash(bytes calldata _attestationTbs)
+    external
+    returns (bytes32 attestationTbsKeccak);
+
+  /// @notice Stage 2 of the attestation pre-verify: ECDSA-P384 over the staged SHA-384 hash
+  ///         against the leaf cert's pubkey. Requires `verifyTeeAttestationHash` to have run
+  ///         (so `_attestationTbsKeccak`'s SHA-384 is cached) and `verifyTeeClientCert` to have
+  ///         staged the leaf cert.
+  function verifyTeeAttestationSig(
+    bytes32 _attestationTbsKeccak,
+    bytes calldata _signature,
+    bytes32 _leafCertHash
+  ) external;
+
   /**
    * @notice Permissionlessly register a TEE by submitting its Nitro attestation.
    * @dev The attestation's `user_data` is a SHA-256 commitment to:

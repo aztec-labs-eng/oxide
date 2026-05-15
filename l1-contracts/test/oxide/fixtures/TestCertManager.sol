@@ -14,6 +14,7 @@ import {Sha2Ext} from "@nitro-validator/Sha2Ext.sol";
 import {Asn1Decode, Asn1Ptr, LibAsn1Ptr} from "@nitro-validator/Asn1Decode.sol";
 import {ECDSA384} from "@solarity/libs/crypto/ECDSA384.sol";
 import {ECDSA384Curve} from "@nitro-validator/ECDSA384Curve.sol";
+import {ECDSA384Jacobian} from "@oxide/lib/ECDSA384Jacobian.sol";
 import {LibBytes} from "@nitro-validator/LibBytes.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 
@@ -75,6 +76,11 @@ contract TestCertManager is ICertManager {
 
   function verifyClientCert(bytes memory cert, bytes32 parentCertHash) external returns (VerifiedCert memory) {
     return _verifyCert(cert, keccak256(cert), false, _loadVerified(parentCertHash));
+  }
+
+  /// @notice Mirrors the `getVerified` accessor added on the oxide-forked production `CertManager`.
+  function getVerified(bytes32 certHash) external view returns (VerifiedCert memory) {
+    return _loadVerified(certHash);
   }
 
   function _verifyCert(bytes memory certificate, bytes32 certHash, bool ca, VerifiedCert memory parent)
@@ -285,7 +291,16 @@ contract TestCertManager is ICertManager {
   }
 
   function _verifySignature(bytes memory pubKey, bytes memory hash, bytes memory sig) internal view {
-    require(ECDSA384.verify(ECDSA384Curve.p384(), hash, sig, pubKey), "invalid sig");
+    ECDSA384Jacobian.Parameters memory params = ECDSA384Jacobian.Parameters({
+      a: ECDSA384Curve.CURVE_A,
+      b: ECDSA384Curve.CURVE_B,
+      gx: ECDSA384Curve.CURVE_GX,
+      gy: ECDSA384Curve.CURVE_GY,
+      p: ECDSA384Curve.CURVE_P,
+      n: ECDSA384Curve.CURVE_N,
+      lowSmax: ECDSA384Curve.CURVE_LOW_S_MAX
+    });
+    require(ECDSA384Jacobian.verify(params, hash, sig, pubKey), "invalid sig");
   }
 
   function _saveVerified(bytes32 certHash, VerifiedCert memory cert) internal {

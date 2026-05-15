@@ -23,6 +23,18 @@ interface INitroValidator {
   }
 
   function validateAttestation(bytes memory attestationTbs, bytes memory signature) external returns (Ptrs memory);
+
+  /// @notice Pre-stage SHA-384(attestationTbs). Returns `keccak256(attestationTbs)`, the key used
+  ///         by `verifyAttestationSignature` to pick the staged hash.
+  function verifyAttestationHash(bytes calldata attestationTbs) external returns (bytes32 attestationTbsKeccak);
+
+  /// @notice Pre-stage the COSE-Sign1 signature verify, using the SHA-384 hash that was staged in
+  ///         a prior `verifyAttestationHash` tx. See `verifyTeeAttestationSig` on TEEPortal.
+  function verifyAttestationSignature(
+    bytes32 attestationTbsKeccak,
+    bytes calldata signature,
+    bytes32 leafCertHash
+  ) external;
 }
 
 /**
@@ -95,6 +107,8 @@ library TEERegistrationLib {
   event TEEPcr0ApprovalUpdated(bytes32 indexed pcr0Hash, bool approved);
   event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
   event TEEClientCertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
+  event TEEAttestationHashStaged(bytes32 indexed attestationTbsKeccak);
+  event TEEAttestationSigVerified(bytes32 indexed attestationTbsKeccak, bytes32 indexed leafCertHash);
 
   /// @notice Raised when the derived TEE eth address is the zero address.
   error ZeroTEE();
@@ -153,6 +167,26 @@ library TEERegistrationLib {
     _certManager.verifyClientCert(_cert, _parentCertHash);
     certHash = keccak256(_cert);
     emit TEEClientCertVerified(certHash, _parentCertHash);
+  }
+
+  /// @notice Stage 1 of the attestation pre-verify: SHA-384(TBS). See TEEPortal.
+  function verifyAttestationHash(INitroValidator _validator, bytes calldata _attestationTbs)
+    internal
+    returns (bytes32 attestationTbsKeccak)
+  {
+    attestationTbsKeccak = _validator.verifyAttestationHash(_attestationTbs);
+    emit TEEAttestationHashStaged(attestationTbsKeccak);
+  }
+
+  /// @notice Stage 2 of the attestation pre-verify: ECDSA against the staged hash. See TEEPortal.
+  function verifyAttestationSig(
+    INitroValidator _validator,
+    bytes32 _attestationTbsKeccak,
+    bytes calldata _signature,
+    bytes32 _leafCertHash
+  ) internal {
+    _validator.verifyAttestationSignature(_attestationTbsKeccak, _signature, _leafCertHash);
+    emit TEEAttestationSigVerified(_attestationTbsKeccak, _leafCertHash);
   }
 
   /**

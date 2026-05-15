@@ -3,25 +3,38 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import { Buffer32 } from '@aztec/foundation/buffer';
 
-import { NitroValidatorAbi } from '@oxide/l1-contracts';
-import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
+import type { ContractWriteResult } from '@oxide/l1-contracts';
+import { decodeAttestationTbs } from '@oxide/tee-attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/tee-attestation/cabundle.js';
 import { getPcr0Hash } from '@oxide/tee-attestation/pcr0.js';
 import { buildAttestationUserData } from '@oxide/tee/attestation.js';
+import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Hex, getContract } from 'viem';
 
-import * as env from '../lib/env.js';
+/**
+ * Wrap an L1 write that was made with `{ waitForReceipt: true }` and throw if the tx reverted on
+ * chain. viem's `waitForTransactionReceipt` returns a receipt for both success and revert — it
+ * only throws when the tx never lands. Without this check a revert (e.g. `parent cert unverified`,
+ * `invalid sig`, `expected client cert, not CA`) would be silently swallowed and we'd march on to
+ * the next staging tx with broken state.
+ */
+async function expectL1Success<T extends ContractWriteResult>(label: string, call: Promise<T>): Promise<T> {
+  const result = await call;
+  const status = result.receipt?.status;
+  if (status !== 'success') {
+    throw new Error(`L1 ${label} reverted (tx=${result.txHash}, status=${status ?? 'no receipt'})`);
+  }
+  return result;
+}
+
 import { getOrCreateAccount, setupContext } from '../lib/setup.js';
 import { buildBridgeContext, enclaveUrlFromEnv } from '../lib/tee.js';
 
 const ATTESTATIONS_DIR = process.env.TEE_ATTESTATION_DIR ?? '.attestations';
 
 async function main() {
-  const nitroValidatorAddress = env.nitroValidatorAddress();
-
   // ──────────────────────────────────────────────────────────────────────
   // Step 1: connect — operator + enclave. `buildBridgeContext` cross-checks
   // the env's L1_CHAIN_ID/ROLLUP_VERSION against the connected node so a
@@ -74,56 +87,87 @@ async function main() {
   console.log(`  archived expected user_data -> ${expectedPath}`);
 
   // ──────────────────────────────────────────────────────────────────────
-  // Step 3: allowlist PCR0, stage Nitro CA intermediates one tx at a time, split the COSE_Sign1 doc
-  // into `(tbs, signature)` via the validator's pure-view `decodeAttestationTbs`, and call
-  // `portal.registerTee`. The final call still re-validates the cert chain, but the expensive CA
-  // cert metadata is already cached in the cert manager.
+  // Step 3: allowlist PCR0, then stage everything `registerTee` would otherwise do inline. Under
+  // EIP-7883 (osaka) the COSE-Sign1 SHA-384 + ECDSA-P384 don't fit in one tx alongside the rest
+  // of `registerTee`, so we split them across two staging calls (`verifyTeeAttestationHash` +
+  // `verifyTeeAttestationSig`) after the cert-chain staging. With all four caches populated, the
+  // final `registerTee` is just CBOR parsing + storage writes (~500k gas).
   // ──────────────────────────────────────────────────────────────────────
   const pcr0Hash = getPcr0Hash(attested.attestation);
 
   console.log('Approving PCR0 on the portal...');
-  await portal.setApprovedTeePcr0(pcr0Hash, true, { waitForReceipt: true });
+  await expectL1Success('setApprovedTeePcr0', portal.setApprovedTeePcr0(pcr0Hash, true, { waitForReceipt: true }));
 
-  const { ca: caStagingEntries, client: leafStagingEntry } = getCertStagingEntries(attested.attestation);
+  const {
+    ca: caStagingEntries,
+    client: leafStagingEntry,
+    leafCertHash,
+  } = getCertStagingEntries(attested.attestation);
   console.log(
     `Staging Nitro certs (${caStagingEntries.length} CA intermediate${caStagingEntries.length === 1 ? '' : 's'} + 1 leaf)...`,
   );
   for (let i = 0; i < caStagingEntries.length; i++) {
     const { cert, parentCertHash } = caStagingEntries[i];
-    const { txHash } = await portal.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true });
+    const { txHash } = await expectL1Success(
+      `verifyTeeCACert[${i}]`,
+      portal.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true }),
+    );
     console.log(`  intermediate[${i}] staged (parent=${parentCertHash.toString()} tx=${txHash})`);
   }
   {
     const { cert, parentCertHash } = leafStagingEntry;
-    const { txHash } = await portal.verifyTeeClientCert(cert, parentCertHash, { waitForReceipt: true });
-    console.log(`  leaf staged (parent=${parentCertHash.toString()} tx=${txHash})`);
+    const { txHash } = await expectL1Success(
+      'verifyTeeClientCert',
+      portal.verifyTeeClientCert(cert, parentCertHash, { waitForReceipt: true }),
+    );
+    console.log(`  leaf staged (parent=${parentCertHash.toString()} tx=${txHash}, leafHash=${leafCertHash.toString()})`);
   }
 
-  console.log('Splitting attestation COSE_Sign1 into (tbs, signature) via NitroValidator...');
-  const nitroValidator = getContract({
-    address: nitroValidatorAddress,
-    abi: NitroValidatorAbi,
-    client: l1Client,
-  });
-  const [tbsHex, signatureHex] = await nitroValidator.read.decodeAttestationTbs([
-    `0x${attested.attestation.toString('hex')}`,
-  ]);
-  const attestationTbs = Buffer.from((tbsHex as Hex).slice(2), 'hex');
-  const signature = Buffer.from((signatureHex as Hex).slice(2), 'hex');
+  // Split the COSE_Sign1 doc into (Sig_structure bytes, signature) and pre-compute the staging
+  // map key. Pure-TS port of `NitroValidator.decodeAttestationTbs` — no need to round-trip to L1.
+  const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attested.attestation);
+
+  // ──────────────────────────────────────────────────────────────────────
+  // Stage the COSE-Sign1 verify in two txs so each fits under the osaka ~16.78M per-tx limit:
+  //   1. `verifyTeeAttestationHash(tbs)` caches SHA-384(tbs).
+  //   2. `verifyTeeAttestationSig(tbsKeccak, sig, leafCertHash)` verifies the ECDSA against the
+  //      cached leaf pubkey + cached SHA-384, and binds tbsKeccak → leafCertHash so
+  //      `validateAttestation` only short-circuits when the staged leaf matches the leaf cert
+  //      embedded in the TBS (the binding prevents a holder of any AWS-chained leaf key from
+  //      forging a bypass with a different enclave's cert embedded in the TBS).
+  // ──────────────────────────────────────────────────────────────────────
+  console.log('Staging COSE-Sign1 verify (SHA-384, then ECDSA)...');
+  {
+    const { txHash } = await expectL1Success(
+      'verifyTeeAttestationHash',
+      portal.verifyTeeAttestationHash(attestationTbs, { waitForReceipt: true }),
+    );
+    console.log(`  attestation SHA-384 staged (tbsKeccak=${attestationTbsKeccak.toString()} tx=${txHash})`);
+  }
+  {
+    const { txHash } = await expectL1Success(
+      'verifyTeeAttestationSig',
+      portal.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, { waitForReceipt: true }),
+    );
+    console.log(`  attestation signature staged (tx=${txHash})`);
+  }
 
   console.log('Calling portal.registerTee on L1...');
   const {
     txHash,
     receipt,
     event: teeAddedEvent,
-  } = await portal.registerTee(
-    attestationTbs,
-    signature,
-    signer.publicKey.x,
-    signer.publicKey.y,
-    signer.ethAddress,
-    Buffer32.fromBuffer(attested.encryptionPublicKey),
-    { waitForReceipt: true },
+  } = await expectL1Success(
+    'registerTee',
+    portal.registerTee(
+      attestationTbs,
+      signature,
+      signer.publicKey.x,
+      signer.publicKey.y,
+      signer.ethAddress,
+      Buffer32.fromBuffer(attested.encryptionPublicKey),
+      { waitForReceipt: true },
+    ),
   );
   console.log(`  registerTee tx: ${txHash} (block ${receipt!.blockNumber})`);
   if (!teeAddedEvent) {

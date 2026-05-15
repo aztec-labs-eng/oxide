@@ -34,6 +34,14 @@ contract MockNitroValidator is INitroValidator {
     return $ptrs;
   }
 
+  function verifyAttestationHash(bytes calldata attestationTbs) external pure override returns (bytes32) {
+    return keccak256(attestationTbs);
+  }
+
+  function verifyAttestationSignature(bytes32, bytes calldata, bytes32) external pure override {
+    // Mock — no-op. Real contract does ECDSA verify; the mock is for tests that don't exercise it.
+  }
+
   function ptr(uint256 _type, uint256 _start, uint256 _length) external pure returns (CborElement) {
     return _ptr(_type, _start, _length);
   }

@@ -6,7 +6,6 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 
 import {
-  NitroValidatorAbi,
   TEEPortalContract,
   deployEscapeDoorVerifier,
   deployMockPredicate,
@@ -14,6 +13,7 @@ import {
   deployTeePortal,
   deployTestCertManager,
 } from '@oxide/l1-contracts';
+import { decodeAttestationTbs } from '@oxide/tee-attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/tee-attestation/cabundle.js';
 import { generateTestAttestation } from '@oxide/tee-attestation/fixtures/gen_test_attestation.js';
 import { hashPcr0 } from '@oxide/tee-attestation/pcr0.js';
@@ -258,29 +258,23 @@ export class BridgeFactory {
     const signer = draftSigner.withBridgeContext(bridgeContext);
 
     logger.info('Registering TEE on L1 portal against the real Nitro pipeline');
-    // The real validator splits a COSE_Sign1 doc into the Sig_structure1 bytes and the raw
-    // (r||s) signature. `decodeAttestationTbs` is a pure view on the validator that produces
-    // those two halves; we just call it as a read.
-    const nitroValidator = getContract({
-      address: nitroValidatorAddress.toString() as Hex,
-      abi: NitroValidatorAbi,
-      client: l1Client,
-    });
-    const [tbsHex, signatureHex] = await nitroValidator.read.decodeAttestationTbs([
-      `0x${fixture.attestationCose.toString('hex')}`,
-    ]);
-    const attestationTbs = Buffer.from(tbsHex.slice(2), 'hex');
-    const signature = Buffer.from(signatureHex.slice(2), 'hex');
+    // Split the COSE_Sign1 doc into (Sig_structure bytes, signature) and pre-compute the staging
+    // map key in pure TS. Mirrors `NitroValidator.decodeAttestationTbs` byte-for-byte.
+    const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(fixture.attestationCose);
 
     await portal.setApprovedTeePcr0(hashPcr0(pcr0), true, { waitForReceipt: true });
 
-    // Stage Nitro CA intermediates + leaf cert in the cert manager so the real validator hits
-    // the cached short-circuit inside `registerTee` for every cert in the chain.
-    const { ca, client } = getCertStagingEntries(fixture.attestationCose);
+    // Stage Nitro CA intermediates + leaf cert + COSE-Sign1 verify (SHA-384, then ECDSA) in the
+    // cert manager / validator so `registerTee` only does CBOR parsing + storage writes. Under
+    // EIP-7883 (osaka) the COSE verify must be split across two staging txs to fit per-tx limits;
+    // mirrors `scripts/src/deploy/register_enclave.ts`.
+    const { ca, client, leafCertHash } = getCertStagingEntries(fixture.attestationCose);
     for (const { cert, parentCertHash } of ca) {
       await portal.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true });
     }
     await portal.verifyTeeClientCert(client.cert, client.parentCertHash, { waitForReceipt: true });
+    await portal.verifyTeeAttestationHash(attestationTbs, { waitForReceipt: true });
+    await portal.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, { waitForReceipt: true });
 
     const { event: teeAddedEvent } = await portal.registerTee(
       attestationTbs,
