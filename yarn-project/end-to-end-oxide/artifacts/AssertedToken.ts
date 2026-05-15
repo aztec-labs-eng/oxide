@@ -47,13 +47,13 @@ export class AssertedTokenContract extends ContractBase {
    * @param instantiation - Optional address-affecting parameters (salt, deployer / universalDeploy, publicKeys).
    *                       Salt defaults to a random value; the deployer is locked lazily from the first send-time `from`.
    */
-  public static deploy(wallet: Wallet, portal_address: EthAddressLike, instantiation?: DeployInstantiationOptions) {
+  public static deploy(wallet: Wallet, portal_address: EthAddressLike, name: string, symbol: string, decimals: (bigint | number), minter: AztecAddressLike, admin: AztecAddressLike, instantiation?: DeployInstantiationOptions) {
     return DeployMethod.create<AssertedTokenContract>(
       wallet,
       {
         artifact: AssertedTokenContractArtifact,
         postDeployCtor: (instance, wallet) => AssertedTokenContract.at(instance.address, wallet),
-        args: [portal_address],
+        args: [portal_address, name, symbol, decimals, minter, admin],
       },
       instantiation,
     );
@@ -95,7 +95,7 @@ export class AssertedTokenContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'portal_address' | 'balances' | 'approved_signers'> {
+  public static get storage(): ContractStorageLayout<'portal_address' | 'balances' | 'approved_signers' | 'name' | 'symbol' | 'decimals' | 'minter' | 'admin'> {
       return {
         portal_address: {
       slot: new Fr(1n),
@@ -105,8 +105,23 @@ balances: {
     },
 approved_signers: {
       slot: new Fr(4n),
+    },
+name: {
+      slot: new Fr(5n),
+    },
+symbol: {
+      slot: new Fr(7n),
+    },
+decimals: {
+      slot: new Fr(9n),
+    },
+minter: {
+      slot: new Fr(11n),
+    },
+admin: {
+      slot: new Fr(13n),
     }
-      } as ContractStorageLayout<'portal_address' | 'balances' | 'approved_signers'>;
+      } as ContractStorageLayout<'portal_address' | 'balances' | 'approved_signers' | 'name' | 'symbol' | 'decimals' | 'minter' | 'admin'>;
     }
     
 
@@ -119,11 +134,20 @@ approved_signers: {
     /** claim(recipient: struct, amount: integer, shared_secret: field, message_leaf_index: field) */
     claim: ((recipient: AztecAddressLike, amount: (bigint | number), shared_secret: FieldLike, message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** constructor(portal_address: struct) */
-    constructor: ((portal_address: EthAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** constructor(portal_address: struct, name: string, symbol: string, decimals: integer, minter: struct, admin: struct) */
+    constructor: ((portal_address: EthAddressLike, name: string, symbol: string, decimals: (bigint | number), minter: AztecAddressLike, admin: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** consume_signer_registration(tee: struct, pub_key_x: field, pub_key_y: field, message_leaf_index: field) */
     consume_signer_registration: ((tee: EthAddressLike, pub_key_x: FieldLike, pub_key_y: FieldLike, message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** decimals() */
+    decimals: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** mint_to_private(to: struct, amount: integer) */
+    mint_to_private: ((to: AztecAddressLike, amount: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** name() */
+    name: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
@@ -137,11 +161,14 @@ approved_signers: {
     /** reset_note_index() */
     reset_note_index: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
+    /** symbol() */
+    symbol: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** transfer(from: struct, to: struct, amount: integer) */
-    transfer: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** transfer_private_to_private(from: struct, to: struct, amount: integer, _nonce: field) */
+    transfer_private_to_private: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** withdraw(from: struct, l1_recipient: struct, amount: integer) */
     withdraw: ((from: AztecAddressLike, l1_recipient: EthAddressLike, amount: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

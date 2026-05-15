@@ -117,7 +117,7 @@ function buildOperationCall(contract: Contract, op: Operation, capsules: Capsule
         .claim(op.recipient, op.amount, op.sharedSecret, new Fr(op.messageLeafIndex))
         .with({ capsules });
     case 'transfer':
-      return contract.methods.transfer(op.from, op.to, op.amount).with({ capsules });
+      return contract.methods.transfer_private_to_private(op.from, op.to, op.amount, 0).with({ capsules });
     case 'withdraw':
       return contract.methods.withdraw(op.from, op.l1Recipient, op.amount).with({ capsules });
   }

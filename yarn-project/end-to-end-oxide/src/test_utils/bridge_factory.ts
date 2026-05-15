@@ -230,7 +230,15 @@ export class BridgeFactory {
     logger.info(`Deployed portal: ${portal.address}`);
 
     logger.info('Deploying L2 AssertedTokenContract bound to the L1 portal');
-    const { contract } = await AssertedTokenContract.deploy(context.wallet, portal.address).send({
+    const { contract } = await AssertedTokenContract.deploy(
+      context.wallet,
+      portal.address,
+      'AssertedToken',
+      'ATK',
+      18,
+      deployer,
+      deployer,
+    ).send({
       from: deployer,
     });
     logger.info(`AssertedTokenContract deployed at ${contract.address}`);
