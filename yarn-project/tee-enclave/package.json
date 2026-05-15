@@ -16,7 +16,8 @@
     "@aztec/bb.js": "4.3.0-nightly.20260513",
     "@aztec/foundation": "4.3.0-nightly.20260513",
     "@aztec/stdlib": "4.3.0-nightly.20260513",
-    "@oxide/tee": "workspace:^"
+    "@oxide/tee": "workspace:^",
+    "@oxide/tee-attestation": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "^22.15.17",

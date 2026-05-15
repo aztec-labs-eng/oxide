@@ -18,6 +18,9 @@ import { CompleteAddress } from '@aztec/stdlib/contract';
 import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
+import type { AttestationData } from '@oxide/tee-attestation/attestation_data.js';
+import type { UserData } from '@oxide/tee-attestation/user_data.js';
+
 import { z } from 'zod';
 
 // TODO(alvaro): `schemas.Buffer32` upstream is `z.string().transform(Buffer32.fromString)`. `Buffer32.fromString`
@@ -294,6 +297,22 @@ export const BridgeContextSchema = zodFor<BridgeContext>()(
   }),
 );
 
+export const userDataSchema = zodFor<UserData>()(
+  z.object({
+    publicKeyX: schemas.Fr,
+    publicKeyY: schemas.Fr,
+    ethAddress: EthAddress.schema,
+    encryptionPublicKey: buffer32Schema,
+  }),
+);
+
+export const AttestationDataSchema = zodFor<AttestationData>()(
+  z.object({
+    attestation: schemas.Buffer,
+    userData: userDataSchema,
+  }),
+);
+
 export interface TokenOperation {
   anchorBlockHeader: BlockHeader;
   spentNotes: SpendValidationData[];
@@ -491,7 +510,6 @@ export interface TeeSigner {
   /** X25519 encryption pubkey published in the TEE's user_data — bound at registration time. */
   readonly encryptionPublicKey: Buffer32;
 
-  withBridgeContext(bridgeContext: BridgeContext): TeeSigner;
   signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput>;
   signExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput>;
   signFrozenExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput>;

@@ -1,6 +1,9 @@
-import { type AttestationProvider, buildAttestationUserData } from '@oxide/tee/attestation.js';
+import { Buffer32 } from '@aztec/foundation/buffer';
+
+import type { AttestationData } from '@oxide/tee-attestation/attestation_data.js';
+import { computeAttestationUserData } from '@oxide/tee-attestation/user_data.js';
+import type { AttestationProvider } from '@oxide/tee/attestation.js';
 import {
-  type AttestationData,
   type RpcMethod,
   decodeRequest,
   encodeEncryptedResponse,
@@ -52,14 +55,17 @@ export class EnclaveSession implements EnclaveDispatcher {
   static async create(bridgeContext: BridgeContext, attestationProvider: AttestationProvider): Promise<EnclaveSession> {
     const signer = await LocalTeeSigner.random(bridgeContext);
     const encryptionKeypair = await generateEncryptionKeypair();
-    const userData = buildAttestationUserData(signer.publicKey, signer.ethAddress, encryptionKeypair.publicKey);
-    const attestation = await attestationProvider.attest(userData);
-    return new EnclaveSession(signer, encryptionKeypair, {
-      attestation,
+    const userData = {
       publicKeyX: signer.publicKey.x,
       publicKeyY: signer.publicKey.y,
       ethAddress: signer.ethAddress,
-      encryptionPublicKey: encryptionKeypair.publicKey,
+      encryptionPublicKey: Buffer32.fromBuffer(encryptionKeypair.publicKey),
+    };
+    const attestationUserData = computeAttestationUserData(userData);
+    const attestation = await attestationProvider.attest(attestationUserData);
+    return new EnclaveSession(signer, encryptionKeypair, {
+      attestation,
+      userData,
     });
   }
 

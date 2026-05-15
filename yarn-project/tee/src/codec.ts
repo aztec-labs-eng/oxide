@@ -1,9 +1,7 @@
-import { Fr } from '@aztec/aztec.js/fields';
 import { jsonStringify } from '@aztec/foundation/json-rpc';
-import { schemas, zodFor } from '@aztec/foundation/schemas';
-import { EthAddress } from '@aztec/stdlib/block';
 
 import {
+  AttestationDataSchema,
   ExitFinalizationInputSchema,
   ExitFinalizationOutputSchema,
   ForcedExitFinalizationInputSchema,
@@ -13,27 +11,6 @@ import {
 } from '@oxide/tee/types.js';
 
 import { z } from 'zod';
-
-/** Public keys + raw NSM attestation document returned by `init` and `getAttestation`. */
-export interface AttestationData {
-  /** COSE_Sign1 attestation document from /dev/nsm. user_data binds the keys + bridge context. */
-  attestation: Buffer;
-  publicKeyX: Fr;
-  publicKeyY: Fr;
-  ethAddress: EthAddress;
-  /** Raw 32-byte X25519 pubkey for HPKE-sealing requests to this enclave instance. */
-  encryptionPublicKey: Buffer;
-}
-
-export const AttestationDataSchema = zodFor<AttestationData>()(
-  z.object({
-    attestation: schemas.Buffer,
-    publicKeyX: schemas.Fr,
-    publicKeyY: schemas.Fr,
-    ethAddress: EthAddress.schema,
-    encryptionPublicKey: schemas.Buffer,
-  }),
-);
 
 /**
  * Per-method param + result schemas. The dispatcher on the enclave side re-parses params with

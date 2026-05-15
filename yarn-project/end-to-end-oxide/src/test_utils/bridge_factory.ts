@@ -255,7 +255,7 @@ export class BridgeFactory {
       l2Bridge: contract.address,
       rollupVersion: BigInt(rollupVersion),
     };
-    const signer = draftSigner.withBridgeContext(bridgeContext);
+    const signer = draftSigner instanceof LocalTeeSigner ? draftSigner.withBridgeContext(bridgeContext) : draftSigner;
 
     logger.info('Registering TEE on L1 portal against the real Nitro pipeline');
     // Split the COSE_Sign1 doc into (Sig_structure bytes, signature) and pre-compute the staging

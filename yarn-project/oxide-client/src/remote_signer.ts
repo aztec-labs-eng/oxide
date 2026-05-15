@@ -2,8 +2,9 @@ import { Point } from '@aztec/aztec.js/fields';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import type { EthAddress } from '@aztec/stdlib/block';
 
+import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
+import type { AttestationData } from '@oxide/tee-attestation/attestation_data.js';
 import {
-  type AttestationData,
   type RpcMethod,
   type RpcParams,
   type RpcResult,
@@ -16,7 +17,6 @@ import {
 import { sealRequest } from '@oxide/tee/encryption.js';
 import { FrameReader, frame } from '@oxide/tee/framing.js';
 import type {
-  BridgeContext,
   ExitFinalizationInput,
   ExitFinalizationOutput,
   ForcedExitFinalizationInput,
@@ -26,23 +26,16 @@ import type {
   TokenOperation,
 } from '@oxide/tee/types.js';
 
-import { verifyAttestation } from './attestation_verify.js';
-
 export interface RemoteTeeSignerOptions {
   timeoutMs?: number;
-  /**
-   * Optional trust anchors for the COSE certificate chain. Omit when the caller can't supply
-   * one out-of-band (the chain walk + signature verification still happen — only the
-   * trust-anchor pinning is skipped). Pass the real AWS Nitro root cert here once it's wired
-   * into the operator scripts to pin against a known anchor.
-   */
-  trustedRootCertificates?: Buffer[];
 }
+
+const DEFAULT_TIMEOUT_MS = 60_000;
 
 /**
  * `TeeSigner` that proxies every signing call to an enclave over HTTP. Keys never leave the
- * enclave; this object holds only the public key + eth address it fetched at
- * `init`/`getAttestation` time.
+ * enclave; this object holds only the public key + eth address fetched from the enclave's boot
+ * attestation, plus the matching on-chain binding the portal verified at register time.
  *
  * Wire model: each call is one HTTP POST to a thin proxy in front of the enclave. The HTTP
  * body is a length-prefixed framed JSON request; the proxy passes it through to the enclave's
@@ -52,67 +45,73 @@ export interface RemoteTeeSignerOptions {
  * Confidentiality: by default every RPC except `getAttestation` is HPKE-sealed to the
  * enclave's static X25519 pubkey (committed in attestation user_data). The proxy host
  * (operator) only ever sees ciphertext + the plaintext getAttestation exchange.
+ *
+ * Construction: use the static {@link connect} for the normal case — it fetches the
+ * attestation, looks up the on-chain binding, and cross-checks them. The bare constructor is
+ * exposed only for the bootstrap flow where the binding doesn't exist yet
+ * (`register_enclave.ts`), which uses the static {@link getAttestation} on its own.
  */
 export class RemoteTeeSigner implements TeeSigner {
-  private cachedAttestation?: AttestationData;
-  private verifiedEncryptionPubkey?: Buffer;
   private readonly timeoutMs: number;
-  private readonly bridgeContext: BridgeContext;
-  private readonly trustedRootCertificates?: Buffer[];
 
   constructor(
-    private readonly url: string,
-    bridgeContext: BridgeContext,
+    public readonly url: string,
+    public readonly attestation: AttestationData,
     options: RemoteTeeSignerOptions = {},
   ) {
-    this.timeoutMs = options.timeoutMs ?? 60_000;
-    this.bridgeContext = bridgeContext;
-    this.trustedRootCertificates = options.trustedRootCertificates;
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   }
 
   /**
-   * Fetch the boot attestation, recompute the expected user_data from the bridge context, and
-   * compare against the embedded user_data. On success the encryption pubkey is cached and
-   * trusted; on mismatch this throws and no encrypted RPC will be issued. Must be called once
-   * before any signing method or before reading `publicKey` / `ethAddress`.
+   * Fetch the enclave's boot attestation, look up the on-chain TEE binding the portal has for
+   * its eth address, and assert (a) the binding exists, (b) its PCR0 is in the approved set,
+   * and (c) the attestation's `(grumpkin pubkey, x25519 pubkey)` match the binding's keys.
+   * Throws on any mismatch — never returns a signer pointing at unverified key material.
    */
-  async getAttestation(): Promise<AttestationData> {
-    const result = await this.callPlaintext('getAttestation', undefined);
-    this.cachedAttestation = result;
-    this.verifyAttestation();
-    return result;
+  static async connect(
+    url: string,
+    portal: TEEPortalContract,
+    options: RemoteTeeSignerOptions = {},
+  ): Promise<RemoteTeeSigner> {
+    const attestation = await RemoteTeeSigner.getAttestation(url, options.timeoutMs);
+    const { publicKeyX, publicKeyY, ethAddress, encryptionPublicKey } = attestation.userData;
+
+    const binding = await portal.getTeeBinding(ethAddress);
+    if (!binding || binding.pcr0Hash.isZero()) {
+      throw new Error(`TEE ${ethAddress} not registered in portal`);
+    }
+
+    const isPcr0Approved = await portal.isPcr0Approved(binding.pcr0Hash);
+    if (!isPcr0Approved) {
+      throw new Error(`TEE ${ethAddress} PCR0 not approved in portal`);
+    }
+
+    if (
+      !publicKeyX.equals(binding.keys.pubKeyX) ||
+      !publicKeyY.equals(binding.keys.pubKeyY) ||
+      !encryptionPublicKey.equals(binding.keys.x25519PubKey)
+    ) {
+      throw new Error(`TEE ${ethAddress} attestation does not match the data registered in the portal`);
+    }
+
+    return new RemoteTeeSigner(url, attestation, options);
   }
 
-  /**
-   * Re-run user_data verification against the cached attestation. Mostly useful in tests; in
-   * production every `getAttestation` call already verifies before returning.
-   */
-  verifyAttestation(): Buffer {
-    const attestation = this.requireAttestation();
-    const verified = verifyAttestation(attestation, {
-      trustedRootCertificates: this.trustedRootCertificates,
-    });
-    this.verifiedEncryptionPubkey = verified.encryptionPublicKey;
-    return verified.encryptionPublicKey;
+  static async getAttestation(url: string, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<AttestationData> {
+    const respJson = await roundTrip(url, encodeRequest('getAttestation', undefined), timeoutMs);
+    return await decodeResponse('getAttestation', respJson);
   }
 
   get publicKey(): Point {
-    const a = this.requireAttestation();
-    return new Point(a.publicKeyX, a.publicKeyY, false);
+    return new Point(this.attestation.userData.publicKeyX, this.attestation.userData.publicKeyY, false);
   }
 
   get ethAddress(): EthAddress {
-    return this.requireAttestation().ethAddress;
+    return this.attestation.userData.ethAddress;
   }
 
   get encryptionPublicKey(): Buffer32 {
-    return Buffer32.fromBuffer(this.requireAttestation().encryptionPublicKey);
-  }
-
-  withBridgeContext(_bridgeContext: BridgeContext): TeeSigner {
-    throw new Error(
-      'RemoteTeeSigner.withBridgeContext is unsupported: the enclave is pinned to a single bridge at boot. Run a separate enclave instance for each bridge.',
-    );
+    return this.attestation.userData.encryptionPublicKey;
   }
 
   signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
@@ -131,74 +130,11 @@ export class RemoteTeeSigner implements TeeSigner {
     return this.call('signForcedExitFinalization', input);
   }
 
-  private requireAttestation(): AttestationData {
-    if (!this.cachedAttestation) {
-      throw new Error('RemoteTeeSigner: call getAttestation() before reading publicKey/ethAddress');
-    }
-    return this.cachedAttestation;
-  }
-
-  private requireEncryptionPubkey(): Buffer {
-    if (!this.verifiedEncryptionPubkey) {
-      throw new Error(
-        'RemoteTeeSigner: encryption pubkey not verified — call verifyAttestation(bridgeContext) ' +
-          'or pass `bridgeContext` to the constructor before issuing signing calls',
-      );
-    }
-    return this.verifiedEncryptionPubkey;
-  }
-
-  /**
-   * One HTTP POST per call. Body is a length-prefixed framed JSON request; response body is a
-   * single framed JSON response. AbortController bounds the wait by `timeoutMs`.
-   */
-  private async roundTrip(reqJson: string): Promise<string> {
-    const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), this.timeoutMs);
-    try {
-      const reqBytes = frame(reqJson);
-      // fetch's BodyInit (DOM types) doesn't cleanly accept Buffer<ArrayBufferLike>; copy into
-      // a fresh ArrayBuffer (always a BodyInit) to satisfy the type checker.
-      const body = new ArrayBuffer(reqBytes.byteLength);
-      new Uint8Array(body).set(reqBytes);
-      const resp = await fetch(this.url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/octet-stream' },
-        body,
-        signal: ac.signal,
-      });
-      if (!resp.ok) {
-        const text = await resp.text().catch(() => '');
-        throw new Error(`Enclave proxy returned HTTP ${resp.status}: ${text}`);
-      }
-      const respBytes = Buffer.from(await resp.arrayBuffer());
-      const reader = new FrameReader();
-      const [frame0] = reader.push(respBytes);
-      if (!frame0) {
-        throw new Error('Enclave proxy returned a body with no complete frame');
-      }
-      return frame0.toString('utf8');
-    } catch (err) {
-      if ((err as { name?: string }).name === 'AbortError') {
-        throw new Error(`Enclave RPC timed out after ${this.timeoutMs}ms`);
-      }
-      throw err;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  /** Plaintext path — only `getAttestation` may use it. */
-  private async callPlaintext<M extends RpcMethod>(method: M, params: RpcParams<M>): Promise<RpcResult<M>> {
-    const respJson = await this.roundTrip(encodeRequest(method, params));
-    return await decodeResponse(method, respJson);
-  }
-
   private async call<M extends RpcMethod>(method: M, params: RpcParams<M>): Promise<RpcResult<M>> {
-    const recipient = this.requireEncryptionPubkey();
+    const recipient = this.encryptionPublicKey.toBuffer();
     const innerJson = encodeRequest(method, params);
     const sealed = await sealRequest(recipient, Buffer.from(innerJson, 'utf8'));
-    const respJson = await this.roundTrip(encodeEncryptedRequest(sealed.wirePayload));
+    const respJson = await roundTrip(this.url, encodeEncryptedRequest(sealed.wirePayload), this.timeoutMs);
     const env = await decodeResponseEnvelope(respJson);
     if (env.kind === 'error') {
       throw new Error(`Enclave RPC error (${method}): ${env.error}`);
@@ -215,5 +151,45 @@ export class RemoteTeeSigner implements TeeSigner {
       throw new Error(`Enclave RPC error (${method}): nested encrypted response is not allowed`);
     }
     return await parseInnerResult(method, inner.result);
+  }
+}
+
+/**
+ * One HTTP POST per call. Body is a length-prefixed framed JSON request; response body is a
+ * single framed JSON response. AbortController bounds the wait by `timeoutMs`.
+ */
+async function roundTrip(url: string, reqJson: string, timeoutMs?: number): Promise<string> {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const reqBytes = frame(reqJson);
+    // fetch's BodyInit (DOM types) doesn't cleanly accept Buffer<ArrayBufferLike>; copy into
+    // a fresh ArrayBuffer (always a BodyInit) to satisfy the type checker.
+    const body = new ArrayBuffer(reqBytes.byteLength);
+    new Uint8Array(body).set(reqBytes);
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream' },
+      body,
+      signal: ac.signal,
+    });
+    if (!resp.ok) {
+      const text = await resp.text().catch(() => '');
+      throw new Error(`Enclave proxy returned HTTP ${resp.status}: ${text}`);
+    }
+    const respBytes = Buffer.from(await resp.arrayBuffer());
+    const reader = new FrameReader();
+    const [frame0] = reader.push(respBytes);
+    if (!frame0) {
+      throw new Error('Enclave proxy returned a body with no complete frame');
+    }
+    return frame0.toString('utf8');
+  } catch (err) {
+    if ((err as { name?: string }).name === 'AbortError') {
+      throw new Error(`Enclave RPC timed out after ${timeoutMs}ms`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
 }

@@ -1,17 +1,19 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
-import { Buffer32 } from '@aztec/foundation/buffer';
 
 import type { ContractWriteResult } from '@oxide/l1-contracts';
+import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
 import { decodeAttestationTbs } from '@oxide/tee-attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/tee-attestation/cabundle.js';
 import { getPcr0Hash } from '@oxide/tee-attestation/pcr0.js';
-import { buildAttestationUserData } from '@oxide/tee/attestation.js';
-import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
+import { computeAttestationUserData } from '@oxide/tee-attestation/user_data.js';
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { getOrCreateAccount, setupContext } from '../lib/setup.js';
+import { enclaveUrlFromEnv } from '../lib/tee.js';
 
 /**
  * Wrap an L1 write that was made with `{ waitForReceipt: true }` and throw if the tx reverted on
@@ -29,16 +31,14 @@ async function expectL1Success<T extends ContractWriteResult>(label: string, cal
   return result;
 }
 
-import { getOrCreateAccount, setupContext } from '../lib/setup.js';
-import { buildBridgeContext, enclaveUrlFromEnv } from '../lib/tee.js';
-
 const ATTESTATIONS_DIR = process.env.TEE_ATTESTATION_DIR ?? '.attestations';
 
 async function main() {
   // ──────────────────────────────────────────────────────────────────────
-  // Step 1: connect — operator + enclave. `buildBridgeContext` cross-checks
-  // the env's L1_CHAIN_ID/ROLLUP_VERSION against the connected node so a
-  // mismatched AZTEC_NODE_URL is caught before we hit L1.
+  // Step 1: set up the L1 client + portal handle. This script bootstraps the binding rather
+  // than consuming one, so it can't use `RemoteTeeSigner.connect` (whose binding check would
+  // fail). Subsequent steps fetch the enclave attestation via the static `getAttestation` and
+  // work directly off the returned `AttestationData`.
   // ──────────────────────────────────────────────────────────────────────
   const { l1Client, node, portal, wallet, paymentMethod, l2Token } = await setupContext({
     l1: true,
@@ -50,27 +50,19 @@ async function main() {
   const url = enclaveUrlFromEnv();
   console.log(`Enclave URL: ${url}`);
 
-  const bridgeContext = await buildBridgeContext(node);
-
-  // bridgeContext: getAttestation() runs the user_data binding check (rejects a tampered
-  // encryption pubkey before we ever trust the keys we're about to register on L1).
-  const signer = new RemoteTeeSigner(url, bridgeContext);
-
   // ──────────────────────────────────────────────────────────────────────
   // Step 2: fetch boot (publicKeys, attestation). The bridge context is baked into the enclave
   // image and therefore committed by PCR0. The Nitro user_data separately binds the exact
   // gx/gy + eth address + X25519 key tuple we are about to register.
   // ──────────────────────────────────────────────────────────────────────
   console.log('Fetching boot attestation from enclave...');
-  const attested = await signer.getAttestation();
-
-  const expectedUserData = buildAttestationUserData(signer.publicKey, signer.ethAddress, attested.encryptionPublicKey);
-  console.log(
-    `  enclave keys:     eth=${signer.ethAddress} grumpkinX=${signer.publicKey.x} grumpkinY=${signer.publicKey.y}`,
-  );
-  console.log(`  encryption pubkey: 0x${attested.encryptionPublicKey.toString('hex')}`);
+  const { attestation, userData } = await RemoteTeeSigner.getAttestation(url);
+  const { publicKeyX, publicKeyY, ethAddress, encryptionPublicKey } = userData;
+  const expectedUserData = computeAttestationUserData(userData);
+  console.log(`  enclave keys:     eth=${ethAddress} grumpkinX=${publicKeyX} grumpkinY=${publicKeyY}`);
+  console.log(`  encryption pubkey: 0x${encryptionPublicKey.toString()}`);
   console.log(`  expected userData: 0x${expectedUserData.toString('hex')}`);
-  console.log(`  attestation bytes: ${attested.attestation.length}`);
+  console.log(`  attestation bytes: ${attestation.length}`);
 
   // Archive the COSE_Sign1 doc + computed user_data side-by-side. Off-chain audit step:
   // operator runs an external tool (e.g. AWS nitro-attestation verifier) against the .cose
@@ -78,13 +70,13 @@ async function main() {
   // expected.bin before relying on these keys.
   mkdirSync(ATTESTATIONS_DIR, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const tag = signer.ethAddress.toString().toLowerCase();
+  const tag = ethAddress.toString().toLowerCase();
   const cosePath = join(ATTESTATIONS_DIR, `${stamp}-${tag}.cose`);
-  const expectedPath = join(ATTESTATIONS_DIR, `${stamp}-${tag}.expected_user_data.bin`);
-  writeFileSync(cosePath, attested.attestation);
-  writeFileSync(expectedPath, expectedUserData);
+  const expectedUserDataPath = join(ATTESTATIONS_DIR, `${stamp}-${tag}.expected_user_data.bin`);
+  writeFileSync(cosePath, attestation);
+  writeFileSync(expectedUserDataPath, expectedUserData);
   console.log(`  archived attestation -> ${cosePath}`);
-  console.log(`  archived expected user_data -> ${expectedPath}`);
+  console.log(`  archived expected user_data -> ${expectedUserDataPath}`);
 
   // ──────────────────────────────────────────────────────────────────────
   // Step 3: allowlist PCR0, then stage everything `registerTee` would otherwise do inline. Under
@@ -93,16 +85,12 @@ async function main() {
   // `verifyTeeAttestationSig`) after the cert-chain staging. With all four caches populated, the
   // final `registerTee` is just CBOR parsing + storage writes (~500k gas).
   // ──────────────────────────────────────────────────────────────────────
-  const pcr0Hash = getPcr0Hash(attested.attestation);
+  const pcr0Hash = getPcr0Hash(attestation);
 
   console.log('Approving PCR0 on the portal...');
   await expectL1Success('setApprovedTeePcr0', portal.setApprovedTeePcr0(pcr0Hash, true, { waitForReceipt: true }));
 
-  const {
-    ca: caStagingEntries,
-    client: leafStagingEntry,
-    leafCertHash,
-  } = getCertStagingEntries(attested.attestation);
+  const { ca: caStagingEntries, client: leafStagingEntry, leafCertHash } = getCertStagingEntries(attestation);
   console.log(
     `Staging Nitro certs (${caStagingEntries.length} CA intermediate${caStagingEntries.length === 1 ? '' : 's'} + 1 leaf)...`,
   );
@@ -120,12 +108,14 @@ async function main() {
       'verifyTeeClientCert',
       portal.verifyTeeClientCert(cert, parentCertHash, { waitForReceipt: true }),
     );
-    console.log(`  leaf staged (parent=${parentCertHash.toString()} tx=${txHash}, leafHash=${leafCertHash.toString()})`);
+    console.log(
+      `  leaf staged (parent=${parentCertHash.toString()} tx=${txHash}, leafHash=${leafCertHash.toString()})`,
+    );
   }
 
   // Split the COSE_Sign1 doc into (Sig_structure bytes, signature) and pre-compute the staging
   // map key. Pure-TS port of `NitroValidator.decodeAttestationTbs` — no need to round-trip to L1.
-  const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attested.attestation);
+  const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attestation);
 
   // ──────────────────────────────────────────────────────────────────────
   // Stage the COSE-Sign1 verify in two txs so each fits under the osaka ~16.78M per-tx limit:
@@ -159,17 +149,36 @@ async function main() {
     event: teeAddedEvent,
   } = await expectL1Success(
     'registerTee',
-    portal.registerTee(
-      attestationTbs,
-      signature,
-      signer.publicKey.x,
-      signer.publicKey.y,
-      signer.ethAddress,
-      Buffer32.fromBuffer(attested.encryptionPublicKey),
-      { waitForReceipt: true },
-    ),
+    portal.registerTee(attestationTbs, signature, publicKeyX, publicKeyY, ethAddress, encryptionPublicKey, {
+      waitForReceipt: true,
+    }),
   );
   console.log(`  registerTee tx: ${txHash} (block ${receipt!.blockNumber})`);
+  if (receipt!.status !== 'success') {
+    // The tx mined but reverted. Re-simulate against the receipt's block (same state we landed in)
+    // so viem can decode the custom error selector into a useful name like `StaleTEEAttestation` or
+    // `AlreadyRegistered`. `simulateContract` throws `ContractFunctionExecutionError` whose `cause`
+    // carries the decoded `errorName` plus `args`.
+    const writeContract = portal.getWriteContract();
+    try {
+      await writeContract.simulate.registerTee(
+        [
+          `0x${attestationTbs.toString('hex')}`,
+          `0x${signature.toString('hex')}`,
+          publicKeyX.toString(),
+          publicKeyY.toString(),
+          ethAddress.toString(),
+          encryptionPublicKey.toString(),
+        ],
+        { blockNumber: receipt!.blockNumber },
+      );
+    } catch (e) {
+      // Surface the decoded reason at the top of the message, then re-throw the viem error chain
+      // so the operator can still see the full trace if they want it.
+      throw new Error(`registerTee reverted on-chain: ${(e as Error).message}\n  tx: ${txHash}`);
+    }
+    throw new Error(`registerTee reverted but re-simulation succeeded — possible race / state drift. tx: ${txHash}`);
+  }
   if (!teeAddedEvent) {
     throw new Error('Could not locate TEEAdded event in the L1 receipt.');
   }
@@ -192,9 +201,9 @@ async function main() {
   console.log('Calling consume_signer_registration on L2 (sponsored fee, real proof, ~10s)...');
   const consumeReceipt = await l2Token.methods
     .consume_signer_registration(
-      EthAddress.fromString(signer.ethAddress.toString()),
-      signer.publicKey.x,
-      signer.publicKey.y,
+      EthAddress.fromString(ethAddress.toString()),
+      publicKeyX,
+      publicKeyY,
       new Fr(leafIndex),
     )
     .send({ from: deployer.address, fee: { paymentMethod } });

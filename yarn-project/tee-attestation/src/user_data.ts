@@ -33,19 +33,21 @@ export interface UserData {
   encryptionPublicKey: Buffer32;
 }
 
+export function serializeUserData(userData: UserData): Buffer {
+  return Buffer.concat([
+    ATTESTATION_USER_DATA_DOMAIN,
+    userData.publicKeyX.toBuffer(),
+    userData.publicKeyY.toBuffer(),
+    userData.ethAddress.toBuffer(),
+    userData.encryptionPublicKey.toBuffer(),
+  ]);
+}
+
 /**
  * Compute the SHA-256 commitment the enclave is expected to publish in `user_data`. Pass the
  * result as `expectedUserData` to `verifyNitroAttestation`, or compare it directly to a parsed
  * Nitro attestation's `user_data` field. `verifyTeeAttestation` calls this internally.
  */
-export function computeAttestationUserData(keys: UserData): Buffer {
-  return sha256(
-    Buffer.concat([
-      ATTESTATION_USER_DATA_DOMAIN,
-      keys.publicKeyX.toBuffer(),
-      keys.publicKeyY.toBuffer(),
-      keys.ethAddress.toBuffer(),
-      keys.encryptionPublicKey.toBuffer(),
-    ]),
-  );
+export function computeAttestationUserData(userData: UserData): Buffer {
+  return sha256(serializeUserData(userData));
 }

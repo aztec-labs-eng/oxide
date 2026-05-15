@@ -4651,6 +4651,7 @@ __metadata:
     "@aztec/foundation": "npm:4.3.0-nightly.20260513"
     "@aztec/stdlib": "npm:4.3.0-nightly.20260513"
     "@oxide/tee": "workspace:^"
+    "@oxide/tee-attestation": "workspace:^"
     "@types/node": "npm:^22.15.17"
     typescript: "npm:^5.3.3"
   languageName: unknown

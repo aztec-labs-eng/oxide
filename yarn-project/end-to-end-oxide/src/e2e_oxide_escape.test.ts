@@ -143,8 +143,12 @@ describe('e2e_oxide_escape', () => {
     logger.info('Bob deposits to bridge B');
     const depositBBob = await bridgeB.deposit(bob, BOB_DEPOSIT_AMOUNT_B);
 
-    // Make the (last) inbox message consumable so the claims can be performed.
-    await rollupSetup.makeInboxMessageConsumable(depositBBob.event!.messageKey);
+    // Make the inbox messages consumable so the claims can be performed.
+    await rollupSetup.makeInboxMessageConsumable(
+      depositA.event!.messageKey,
+      depositBAlice.event!.messageKey,
+      depositBBob.event!.messageKey,
+    );
 
     logger.info('Alice claims on bridge A and B');
     await bridgeA.claim(

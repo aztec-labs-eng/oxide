@@ -95,25 +95,26 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
   }
 
   let l1Client: ExtendedViemWalletClient | undefined;
-  // `portal` needs the L1 client; auto-imply rather than make callers thread two flags.
-  if (opts.l1 || opts.portal) {
+  // `portal` needs the L1 client; `tee` needs the portal (the signer validates its attestation
+  // against the on-chain binding). Auto-imply rather than make callers thread three flags.
+  if (opts.l1 || opts.portal || opts.tee) {
     const ethHost = env.ethereumHost();
     const chain = createEthereumChain([ethHost], info.l1ChainId);
     l1Client = createExtendedL1Client([ethHost], env.l1PrivateKey(), chain.chainInfo);
     console.log(`L1 sender: ${l1Client.account.address}`);
   }
 
-  let teeSigner: TeeSigner | undefined;
-  if (opts.tee) {
-    teeSigner = await loadTeeSigner(node);
-    console.log(`TEE signer: eth=${teeSigner.ethAddress.toString()}`);
-  }
-
   let portal: TEEPortalContract | undefined;
-  if (opts.portal) {
+  if (opts.portal || opts.tee) {
     const portalAddr = env.portalAddress();
     portal = new TEEPortalContract(l1Client!, portalAddr);
     console.log(`L1 portal: ${portalAddr}`);
+  }
+
+  let teeSigner: TeeSigner | undefined;
+  if (opts.tee) {
+    teeSigner = await loadTeeSigner(portal!);
+    console.log(`TEE signer: eth=${teeSigner.ethAddress.toString()}`);
   }
 
   let l2Token: Contract | undefined;

@@ -61,10 +61,18 @@ export class RollupSetup {
   /**
    * Wait for the archiver to index `messageKey`, then send two no-op L2 txs so the inbox subtree
    * containing the message lands in a block and the tree advances once more. After this returns, the
-   * message can be consumed by an L2 contract call.
+   * message can be consumed by an L2 contract call.Ø
    */
-  async makeInboxMessageConsumable(messageKey: Fr): Promise<void> {
-    await retryUntil(() => this.context.aztecNode.isL1ToL2MessageSynced(messageKey), 'inbox message sync', 60, 1);
+  async makeInboxMessageConsumable(...messageKeys: Fr[]): Promise<void> {
+    await retryUntil(
+      async () =>
+        (await Promise.all(messageKeys.map(mk => this.context.aztecNode.isL1ToL2MessageSynced(mk)))).every(
+          synced => synced,
+        ),
+      'inbox message sync',
+      60,
+      1,
+    );
     await this.advanceL2Block(2);
   }
 

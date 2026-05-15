@@ -52,7 +52,7 @@ export async function startEnclave(attestationProvider: AttestationProvider): Pr
   );
 
   const session = await EnclaveSession.create(bridgeContext, attestationProvider);
-  console.log(`[oxide-tee enclave] generated keys eth=${session.bootAttestation.ethAddress}`);
+  console.log(`[oxide-tee enclave] generated keys eth=${session.bootAttestation.userData.ethAddress}`);
 
   const server = startRpcServer(session, { host: '127.0.0.1', port: LISTEN_PORT }, err =>
     console.error('[oxide-tee enclave] socket error:', err),
