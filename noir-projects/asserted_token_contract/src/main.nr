@@ -30,7 +30,9 @@ pub contract AssertedToken {
         withdrawal::publish_withdrawal,
     };
     use aztec::{
-        macros::{functions::{external, initializer, internal, only_self}, storage::storage},
+        authwit::auth::assert_current_call_valid_authwit,
+        context::PrivateContext,
+        macros::{functions::{external, initializer, internal, only_self, view}, storage::storage},
         note::{lifecycle::destroy_note, note_getter_options::NoteGetterOptions},
         protocol::{
             address::{AztecAddress, EthAddress},
@@ -40,6 +42,7 @@ pub contract AssertedToken {
         },
         state_vars::{Map, Owned, PrivateSet, PublicImmutable, PublicMutable},
     };
+    use compressed_string::FieldCompressedString;
     use contract_instance_registry::ContractInstanceRegistry;
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
@@ -50,12 +53,29 @@ pub contract AssertedToken {
         portal_address: PublicImmutable<EthAddress, Context>,
         balances: Owned<PrivateSet<AssertedNote, Context>, Context>,
         approved_signers: Map<Field, PublicMutable<bool, Context>, Context>,
+        name: PublicImmutable<FieldCompressedString, Context>,
+        symbol: PublicImmutable<FieldCompressedString, Context>,
+        decimals: PublicImmutable<u8, Context>,
+        minter: PublicImmutable<AztecAddress, Context>,
+        admin: PublicImmutable<AztecAddress, Context>,
     }
 
     #[external("public")]
     #[initializer]
-    fn constructor(portal_address: EthAddress) {
+    fn constructor(
+        portal_address: EthAddress,
+        name: str<31>,
+        symbol: str<31>,
+        decimals: u8,
+        minter: AztecAddress,
+        admin: AztecAddress,
+    ) {
         self.storage.portal_address.initialize(portal_address);
+        self.storage.name.initialize(FieldCompressedString::from_string(name));
+        self.storage.symbol.initialize(FieldCompressedString::from_string(symbol));
+        self.storage.decimals.initialize(decimals);
+        self.storage.minter.initialize(minter);
+        self.storage.admin.initialize(admin);
         ContractInstanceRegistry::at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS)
             .set_update_delay(
                 60 * 60 * 24 * 365 * 10, // 10 years.
@@ -174,8 +194,14 @@ pub contract AssertedToken {
     }
 
     #[external("private")]
-    fn transfer(from: AztecAddress, to: AztecAddress, amount: u128) {
-        assert(from == self.msg_sender(), "caller must be sender");
+    fn transfer_private_to_private(
+        from: AztecAddress,
+        to: AztecAddress,
+        amount: u128,
+        _nonce: Field,
+    ) {
+        _validate_from_private::<4>(self.context, from);
+        assert(!from.eq(to), "no self-send");
 
         let change = self.internal._subtract_balance(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES);
 
@@ -190,6 +216,33 @@ pub contract AssertedToken {
             self.context,
             self.storage.balances.at(to).insert(AssertedNote::create(self.context, amount)),
         );
+    }
+
+    #[external("private")]
+    fn mint_to_private(to: AztecAddress, amount: u128) {
+        assert(self.msg_sender().eq(self.storage.minter.read()), "caller is not minter");
+        deliver_note(
+            self.context,
+            self.storage.balances.at(to).insert(AssertedNote::create(self.context, amount)),
+        );
+    }
+
+    #[external("public")]
+    #[view]
+    fn name() -> FieldCompressedString {
+        self.storage.name.read()
+    }
+
+    #[external("public")]
+    #[view]
+    fn symbol() -> FieldCompressedString {
+        self.storage.symbol.read()
+    }
+
+    #[external("public")]
+    #[view]
+    fn decimals() -> u8 {
+        self.storage.decimals.read()
     }
 
     #[external("private")]
@@ -251,6 +304,14 @@ pub contract AssertedToken {
     #[only_self]
     fn recurse_subtract_balance_internal(account: AztecAddress, amount: u128) -> u128 {
         self.internal._subtract_balance(account, amount, RECURSIVE_TRANSFER_CALL_MAX_NOTES)
+    }
+
+    #[contract_library_method]
+    fn _validate_from_private<let N: u32>(context: &mut PrivateContext, from: AztecAddress) {
+        let sender = context.maybe_msg_sender().unwrap();
+        if (!from.eq(sender)) {
+            assert_current_call_valid_authwit::<N>(context, from);
+        }
     }
 
     #[internal("private")]
