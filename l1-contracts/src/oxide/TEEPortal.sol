@@ -256,6 +256,38 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   }
 
   /**
+   * @notice Stage 1 of the attestation pre-verify: SHA-384(attestationTbs).
+   * @dev Under EIP-7883 (osaka), SHA-384 over a typical AWS Nitro TBS (~3-5KB) costs ~6-10M gas
+   *      on its own; combined with a single P-384 ECDSA verify (~11.5M Jacobian), they exceed the
+   *      ~16.78M per-tx limit. Splitting them into two staging txs keeps each one under the limit
+   *      and lets `registerTee` short-circuit past both.
+   */
+  function verifyTeeAttestationHash(bytes calldata _attestationTbs)
+    external
+    override(ITEEPortal)
+    returns (bytes32 attestationTbsKeccak)
+  {
+    return TEERegistrationLib.verifyAttestationHash(TEE_NITRO_VALIDATOR, _attestationTbs);
+  }
+
+  /**
+   * @notice Stage 2 of the attestation pre-verify: ECDSA-P384 against the staged SHA-384.
+   * @dev Requires `verifyTeeAttestationHash` to have run for this TBS (so the SHA-384 is cached)
+   *      and `verifyTeeClientCert` to have staged the leaf cert. `_attestationTbsKeccak` is the
+   *      return value of `verifyTeeAttestationHash`; `_leafCertHash` is the return value of
+   *      `verifyTeeClientCert`.
+   */
+  function verifyTeeAttestationSig(
+    bytes32 _attestationTbsKeccak,
+    bytes calldata _signature,
+    bytes32 _leafCertHash
+  ) external override(ITEEPortal) {
+    TEERegistrationLib.verifyAttestationSig(
+      TEE_NITRO_VALIDATOR, _attestationTbsKeccak, _signature, _leafCertHash
+    );
+  }
+
+  /**
    * @notice Permissionlessly register a TEE whose Nitro attestation proves an approved PCR0.
    * @dev See `TEERegistrationLib.registerTee` for the full pipeline (PCR0 / user_data binding /
    *      L2 mirror message). The portal owns the storage + immutables and delegates everything

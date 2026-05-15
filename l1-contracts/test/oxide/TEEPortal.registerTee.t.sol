@@ -20,6 +20,7 @@ import {MockInbox} from "@test/oxide/fixtures/MockInbox.sol";
 import {MockOutbox} from "@test/oxide/fixtures/MockOutbox.sol";
 import {MockRegistry} from "@test/oxide/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/oxide/fixtures/MockRollup.sol";
+import {NitroValidator as OxideNitroValidator} from "@oxide/lib/NitroValidator.sol";
 
 interface ITestNitroValidator is INitroValidator {
   function decodeAttestationTbs(bytes memory attestation)
@@ -102,9 +103,7 @@ contract TEEPortalRegisterTEETest is Test {
 
     string memory rootArgs = vm.readFile("test/oxide/fixtures/test_attestation/root_args.json");
     testCertManager = ICertManager(address(new TestCertManager(_readRootArgs(rootArgs))));
-    nitroValidator = ITestNitroValidator(
-      deployCode("lib/nitro-validator/out/NitroValidator.sol/NitroValidator.json", abi.encode(address(testCertManager)))
-    );
+    nitroValidator = ITestNitroValidator(address(new OxideNitroValidator(testCertManager)));
 
     underlying = new TestERC20("Test", "TST", address(this));
     inbox = new MockInbox();
@@ -187,6 +186,118 @@ contract TEEPortalRegisterTEETest is Test {
   }
 
   // ──────────────────────────────────────────────────────────────────────────
+  // verifyTeeAttestationHash / verifyTeeAttestationSig
+  //
+  // Security properties under test:
+  //   - staged signature must verify against the staged leaf cert's pubkey
+  //   - staged leaf must be a client cert, not a CA (Nitro COSE-Sign1 invariant)
+  //   - registration of the staged TBS hash binds to the leaf cert hash, not just a bool
+  //   - `validateAttestation` requires staged-leaf hash == embedded-leaf hash before skipping
+  //     the inline COSE verify (otherwise any AWS-chained leaf key holder could forge the bypass)
+  // ──────────────────────────────────────────────────────────────────────────
+
+  function test_GivenLegitimateStaging_WhenVerifyTeeAttestationSig_BindsToLeafCertHash() external {
+    // Positive control: a legitimate two-stage pre-verify records the leaf cert hash in
+    // `verifiedAttestationLeaf` — `validateAttestation` later uses this to confirm the staged
+    // leaf matches the leaf cert embedded in the TBS.
+    bytes32 leafParentHash = _stageCabundle();
+    bytes32 leafCertHash = _stageLeaf(leafParentHash);
+
+    (bytes memory tbs, bytes memory signature) = _attestation();
+    bytes32 tbsKeccak = portal.verifyTeeAttestationHash(tbs);
+    portal.verifyTeeAttestationSig(tbsKeccak, signature, leafCertHash);
+
+    assertEq(
+      OxideNitroValidator(address(nitroValidator)).verifiedAttestationLeaf(tbsKeccak),
+      leafCertHash,
+      "staging must bind tbs hash -> leaf cert hash"
+    );
+  }
+
+  function test_GivenWrongSignature_WhenVerifyTeeAttestationSig_Reverts() external {
+    // A signature that doesn't verify against the staged leaf's pubkey must revert at the
+    // staging step — otherwise an attacker could mark an arbitrary TBS as "verified" with any
+    // leaf hash they choose.
+    bytes32 leafParentHash = _stageCabundle();
+    bytes32 leafCertHash = _stageLeaf(leafParentHash);
+
+    (bytes memory tbs, bytes memory signature) = _attestation();
+    bytes32 tbsKeccak = portal.verifyTeeAttestationHash(tbs);
+
+    // Flip a bit in the signature so it no longer verifies.
+    bytes memory bogusSig = abi.encodePacked(signature);
+    bogusSig[0] = bytes1(uint8(bogusSig[0]) ^ 0x01);
+
+    vm.expectRevert("invalid sig");
+    portal.verifyTeeAttestationSig(tbsKeccak, bogusSig, leafCertHash);
+  }
+
+  function test_GivenCALeafHash_WhenVerifyTeeAttestationSig_Reverts() external {
+    // Nitro COSE-Sign1 is always signed by an enclave leaf (client cert). Even if a holder of an
+    // AWS-chained CA cert's key could produce a valid signature, staging with a CA hash must
+    // revert — defense in depth for the leaf-binding check in `validateAttestation`.
+    _stageCabundle();
+    bytes memory caCert = vm.readFileBinary(_cabundlePath(cabundleCount - 1)); // CA, not leaf
+    bytes32 caCertHash = keccak256(caCert);
+
+    (bytes memory tbs, bytes memory signature) = _attestation();
+    bytes32 tbsKeccak = portal.verifyTeeAttestationHash(tbs);
+
+    vm.expectRevert("expected client cert, not CA");
+    portal.verifyTeeAttestationSig(tbsKeccak, signature, caCertHash);
+  }
+
+  function test_GivenTbsHashNotStaged_WhenVerifyTeeAttestationSig_Reverts() external {
+    // The two staging steps must run in order; `verifyTeeAttestationSig` reverts if the SHA-384
+    // hash for the TBS hasn't been cached yet.
+    bytes32 leafParentHash = _stageCabundle();
+    bytes32 leafCertHash = _stageLeaf(leafParentHash);
+
+    (bytes memory tbs, bytes memory signature) = _attestation();
+    bytes32 tbsKeccak = keccak256(tbs); // hash NOT staged
+
+    vm.expectRevert("tbs hash not staged");
+    portal.verifyTeeAttestationSig(tbsKeccak, signature, leafCertHash);
+  }
+
+  function test_GivenCorruptedLeafBinding_WhenRegisterTee_FallsBackToInlineCheck() external {
+    // Core security test for the binding fix. Simulates an attacker who somehow got the staged
+    // map set to a leaf hash that doesn't match the leaf embedded in the TBS — e.g., if they
+    // managed to sign the TBS with a different (but still AWS-chained) leaf key.
+    //
+    // Under the binding check in `validateAttestation`, the mismatch forces fallback to the
+    // inline `_verifySignature(parent.pubKey, sha384(tbs), sig)` — and `parent.pubKey` is the
+    // embedded leaf's pubkey, so a forged signature is caught.
+    _initialize();
+    _approvePcr0();
+    bytes32 leafParentHash = _stageCabundle();
+    bytes32 leafCertHash = _stageLeaf(leafParentHash);
+    _stageAttestation(leafCertHash);
+
+    (bytes memory tbs, bytes memory signature) = _attestation();
+    bytes32 tbsKeccak = keccak256(tbs);
+
+    // Sanity: legitimate staging recorded the real leaf cert hash.
+    assertEq(OxideNitroValidator(address(nitroValidator)).verifiedAttestationLeaf(tbsKeccak), leafCertHash);
+
+    // Corrupt the binding directly. `verifiedAttestationLeaf` is at storage slot 1
+    // (slot 0 is `attestationSha384`).
+    bytes32 wrongLeafHash = keccak256("not-the-embedded-leaf");
+    bytes32 slot = keccak256(abi.encode(tbsKeccak, uint256(1)));
+    vm.store(address(nitroValidator), slot, wrongLeafHash);
+    assertEq(OxideNitroValidator(address(nitroValidator)).verifiedAttestationLeaf(tbsKeccak), wrongLeafHash);
+
+    // Now call registerTee with a bogus signature. Without the binding equality check, the
+    // staged state would skip the inline verify and let registerTee succeed (the attack
+    // outcome). With the check, fallback to inline `_verifySignature` catches the forgery.
+    bytes memory bogusSig = abi.encodePacked(signature);
+    bogusSig[0] = bytes1(uint8(bogusSig[0]) ^ 0x01);
+
+    vm.expectRevert("invalid sig");
+    portal.registerTee(tbs, bogusSig, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+  }
+
+  // ──────────────────────────────────────────────────────────────────────────
   // registerTee
   // ──────────────────────────────────────────────────────────────────────────
 
@@ -215,11 +326,12 @@ contract TEEPortalRegisterTEETest is Test {
   }
 
   function test_GivenCabundleAndLeafStaged_WhenRegisterTeeIsCalled() external {
-    // Recommended production flow: stage every cabundle intermediate AND the leaf cert before
-    // calling `registerTee`. This is what brings the final tx under typical per-tx gas budgets —
-    // without leaf staging, `NitroValidator.verifyCertBundle` does a full P-384 ECDSA verify on
-    // the leaf inline. The asserts below capture this delta as a regression guard: the leaf-
-    // staged registerTee must not exceed ~16M (~9M cheaper than the CA-only path on this fixture).
+    // Half-staged flow: stage cabundle + leaf cert, but NOT the attestation signature. Under
+    // EIP-7883 (osaka) this still leaves `registerTee` doing SHA-384(TBS) + COSE-Sign1 ECDSA
+    // inline, which puts it at ~18M — over the ~16.78M osaka per-tx limit. The fully-staged
+    // path (`test_GivenAllStagedIncludingAttestationSig_*`) is the production recommendation;
+    // this test exists to document the partially-staged delta vs the no-stage baseline (~30M
+    // under Jacobian+osaka).
     _initialize();
     _approvePcr0();
     bytes32 leafParentHash = _stageCabundle();
@@ -234,9 +346,11 @@ contract TEEPortalRegisterTEETest is Test {
     uint256 gasBefore = gasleft();
     portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
     uint256 gasUsed = gasBefore - gasleft();
-    // Cabundle-only baseline on this fixture is ~22.6M; cabundle + leaf is ~13.7M. The 16M ceiling
-    // leaves head-room for fixture drift but fails loudly if leaf staging stops being effective.
-    assertLt(gasUsed, 16_000_000, "registerTee gas regressed past 16M with leaf staging");
+    // Under Jacobian+osaka: cabundle-only baseline ~30M; cabundle + leaf staged ~18M. Leaf
+    // staging is still effective (~12M cheaper) even though the absolute number is over the
+    // ~16.78M osaka limit — that's what `verifyTeeAttestationHash`/`verifyTeeAttestationSig`
+    // address. The 20M ceiling is a regression guard for leaf staging itself.
+    assertLt(gasUsed, 20_000_000, "registerTee gas regressed past 20M with leaf staging");
 
     assertTrue(portal.isTeeActive(teeEthAddress));
     (bytes32 pcr0Hash, TEERegistrationLib.TEEKeys memory keys) = portal.$teeBindings(teeEthAddress);
@@ -244,6 +358,34 @@ contract TEEPortalRegisterTEETest is Test {
     assertEq(keys.pubKeyX, teePubKeyX);
     assertEq(keys.pubKeyY, teePubKeyY);
     assertEq(keys.x25519PubKey, x25519PubKey);
+  }
+
+  function test_GivenAllStagedIncludingAttestationSig_WhenRegisterTeeIsCalled() external {
+    // Fully-staged path under EIP-7883 (osaka): stage every cabundle cert, the leaf, AND the COSE
+    // attestation signature. This is the only path that keeps every tx below the ~16.78M per-tx
+    // gas limit. Without `verifyTeeAttestationSig`, `registerTee` is ~18M (SHA-384 + 1 P-384 verify
+    // for the COSE-Sign1, even with Jacobian).
+    _initialize();
+    _approvePcr0();
+    bytes32 leafParentHash = _stageCabundle();
+    bytes32 leafCertHash = _stageLeaf(leafParentHash);
+    _stageAttestation(leafCertHash);
+
+    (bytes memory tbs, bytes memory signature) = _attestation();
+
+    vm.expectEmit(true, false, false, false, address(portal));
+    emit TEEAdded(teeEthAddress, teePubKeyX, teePubKeyY, x25519PubKey, bytes32(0), 0);
+
+    vm.prank(USER);
+    uint256 gasBefore = gasleft();
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+    uint256 gasUsed = gasBefore - gasleft();
+    // With cabundle + leaf + attestation-sig all staged, registerTee only does CBOR parsing +
+    // PCR0/user_data checks + storage write + L2 mirror message. Must stay under the osaka per-tx
+    // gas limit (~16.78M); the ceiling below leaves head-room for fixture drift.
+    assertLt(gasUsed, 10_000_000, "registerTee gas regressed past 10M with full staging");
+
+    assertTrue(portal.isTeeActive(teeEthAddress));
   }
 
   function test_GivenCabundleIsNotStaged_WhenRegisterTeeIsCalled() external {
@@ -389,8 +531,18 @@ contract TEEPortalRegisterTEETest is Test {
 
   /// @dev Stage the leaf cert too — only callable after `_stageCabundle()`. Pass the parent hash
   ///      returned by `_stageCabundle()` (i.e. `keccak256(lastIntermediate)`).
-  function _stageLeaf(bytes32 _parentHash) internal {
-    portal.verifyTeeClientCert(vm.readFileBinary("test/oxide/fixtures/test_attestation/leaf.der"), _parentHash);
+  function _stageLeaf(bytes32 _parentHash) internal returns (bytes32 leafCertHash) {
+    bytes memory leaf = vm.readFileBinary("test/oxide/fixtures/test_attestation/leaf.der");
+    portal.verifyTeeClientCert(leaf, _parentHash);
+    leafCertHash = keccak256(leaf);
+  }
+
+  /// @dev Pre-stage the attestation: SHA-384 in one tx, ECDSA-P384 in the next. Only callable
+  ///      after `_stageLeaf()`. Both staging txs must each fit under the osaka per-tx limit.
+  function _stageAttestation(bytes32 _leafCertHash) internal {
+    (bytes memory tbs, bytes memory signature) = _attestation();
+    bytes32 tbsKeccak = portal.verifyTeeAttestationHash(tbs);
+    portal.verifyTeeAttestationSig(tbsKeccak, signature, _leafCertHash);
   }
 
   function _cabundlePath(uint256 _i) internal view returns (string memory) {
