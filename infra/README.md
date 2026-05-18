@@ -87,6 +87,58 @@ The `dev` account already runs two CloudFormation stacks that Terraform must lea
 
 If a Terraform plan ever proposes to touch one of these, that's a bug — investigate before applying.
 
+## CI workflows (Phase 1)
+
+Every PR triggers the workflows under `.github/workflows/ci-*.yml`. They share two conventions enforced by `_meta/lint-workflows.yml`: a top-level `permissions:` block (start at `read-all`, widen per-job) and `concurrency: cancel-in-progress: true` keyed on `github.ref` (so a force-push aborts the prior run instead of queueing).
+
+| Workflow | Job name(s) (check names) | Required? | Notes |
+|----------|---------------------------|-----------|-------|
+| `ci-format` | `forge fmt --check`, `prettier --check (yarn-project)`, `nargo fmt --check (noir-projects)`, `terraform fmt --check` | yes | Per-toolchain jobs in parallel. |
+| `ci-lint` | `lint @oxide/* workspaces` | yes | Single job; runs full `./bootstrap.sh` then loops `yarn workspace … run lint`. ~5–8 min cold. |
+| `ci-jest` | `jest @oxide/* workspaces with a \`test\` script` | yes | Sequential per workspace; lcov uploaded as a 7-day artifact. |
+| `ci-forge` | `forge test + coverage (l1-contracts)` | yes | Two gates in one job: `forge test -vvv` for correctness (no instrumentation, gas guards intact) + `forge coverage --report lcov` gated at 80% on `src/oxide/**`. |
+| `ci-noir` | `noir check + test` | yes (when present) | Path-filtered to `noir-projects/**`. The `ci-required` umbrella treats absence-on-SHA as a non-blocking skip. |
+| `ci-e2e` | `@oxide/end-to-end e2e suite` | **no — informational** | `continue-on-error: true` while we're on `ubuntu-latest`. devops.md §1.5 IMPROVE will move it to a larger runner and drop `continue-on-error`. |
+| `gitleaks` | `gitleaks scan` | yes | Secret scanner; license seeded in repo secrets. |
+| `_meta/lint-workflows` | `actionlint`, `top-level permissions declared` | yes (when present) | Path-filtered to `.github/workflows/**`. |
+| `ci-required` | `ci-required` | **yes** | Umbrella; polls every check above and goes green only when all required ones do (or are validly skipped). |
+
+### Version pins
+
+All workflows that touch forge or the Aztec toolchain pin a single version pair:
+
+- `AZTEC_VERSION = 4.3.0-nightly.20260513` (matches `yarn-project/*/package.json` and the `tag = "v4.3.0-nightly.20260513"` in `noir-projects/*/Nargo.toml`).
+- `foundry-rs/foundry-toolchain@v1` with `version: v1.4.1` (matches the foundry bundled by that aztec nightly — see `install.aztec-labs.com/<v>/versions`).
+
+Bump the aztec version everywhere it appears in one PR (workspace deps + Nargo.toml tags + workflow `env.AZTEC_VERSION`), then update the foundry pin to whatever the new nightly's `versions` file specifies. The `aztec-toolchain-${{ runner.os }}-${{ env.AZTEC_VERSION }}` cache key invalidates automatically.
+
+### Branch protection on `main`
+
+Configure in *Settings → Branches → Branch protection rules* for `main`:
+
+1. **Require a pull request before merging** — on. *Require approvals: 1*.
+2. **Require status checks to pass before merging** — on. *Require branches to be up to date before merging* — on.
+3. Required status checks (paste these names exactly; they're the check-run names from the table above):
+   - `ci-required` — the umbrella, the single one operators should treat as the merge gate.
+   - `forge fmt --check`
+   - `prettier --check (yarn-project)`
+   - `nargo fmt --check (noir-projects)`
+   - `terraform fmt --check`
+   - `lint @oxide/* workspaces`
+   - `jest @oxide/* workspaces with a \`test\` script`
+   - `forge test + coverage (l1-contracts)`
+   - `gitleaks scan`
+   - **Do not** add: `noir check + test`, `actionlint`, `top-level permissions declared` (they're path-filtered; absence on a SHA is valid and `ci-required` handles that).
+   - **Do not** add: `@oxide/end-to-end e2e suite` (informational until larger runners — `ci-required` doesn't gate on it).
+4. **Require conversation resolution before merging** — on.
+5. **Do not allow bypassing the above settings** — on (admins included; force exceptions through emergency runbooks, not by toggling this off).
+
+Once `ci-required` has been stable for ~2 weeks of merged PRs, the individual checks can be removed from the required list and `ci-required` alone left as the merge gate. Until then, listing both buys redundancy if the umbrella's polling logic regresses.
+
+### `[skip-changeset]` (Phase 1.10) and `[skip-design]` (devops.md §1.9)
+
+Not wired in this batch. The local Stop hook already enforces these and a CI gate is planned later — leaving them out keeps the umbrella simple.
+
 ## Common operations
 
 - Format Terraform: `./bootstrap.sh format` (forwards to `terraform fmt -recursive terraform`).
