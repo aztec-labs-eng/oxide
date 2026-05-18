@@ -160,7 +160,7 @@ async function main() {
 }
 
 /**
- * Default to `<scripts package>/.oxide-tee/`. `import.meta.url` resolves against the compiled JS
+ * Default to `<scripts package>/.local-certs/`. `import.meta.url` resolves against the compiled JS
  * (`dest/deploy/deploy_bridge.js`), so `..` twice lands at the scripts package root regardless of
  * cwd. Overridable via `OXIDE_TEE_LOCAL_CERTS_DIR` for tests / non-default layouts.
  */
@@ -169,7 +169,7 @@ function resolveLocalCertsDir(): string {
   if (fromEnv) {
     return path.resolve(fromEnv);
   }
-  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.oxide-tee');
+  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.local-certs');
 }
 
 main().catch(err => {

@@ -12,6 +12,6 @@ l1-contracts/cache/
 codegenCache.json
 .attestations
 .eslintcache
-.oxide-tee/
+.local-certs/
 *.local.md
 
