@@ -1,7 +1,5 @@
 name: ci-format
 
-# devops.md Phase 1.1 — format check across every language in the repo.
-#
 # Mirrors `./bootstrap.sh format --check`, but split per-toolchain so each job
 # only pays for the dependency it needs (forge / nargo / yarn / terraform) and
 # the jobs run in parallel.
@@ -54,7 +52,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: "22"
 
       - name: Enable corepack
         run: corepack enable
@@ -74,8 +72,17 @@ jobs:
         run: yarn install --immutable
 
       - name: prettier --check
+        id: prettier
         working-directory: yarn-project
         run: ./bootstrap.sh format --check
+
+      - name: dump prettier diff (debug; only on failure)
+        if: failure() && steps.prettier.conclusion == 'failure'
+        working-directory: yarn-project
+        run: |
+          ./bootstrap.sh format
+          echo '=== prettier --write diff ==='
+          git diff --no-color | head -200
 
   nargo-fmt:
     name: nargo fmt --check (noir-projects)
@@ -122,7 +129,7 @@ jobs:
             exit 1
           fi
         env:
-          NON_INTERACTIVE: '1'
+          NON_INTERACTIVE: "1"
           AZTEC_VERSION: ${{ env.AZTEC_VERSION }}
 
       - name: Add aztec to PATH
