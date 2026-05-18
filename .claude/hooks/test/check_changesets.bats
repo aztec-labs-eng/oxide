@@ -39,9 +39,9 @@ run_hook() {
   [ "$status" -eq 0 ]
 }
 
-@test "(b) tee-proxy modified, no changeset → exit 2 with expected wording" {
-  mkdir -p yarn-project/tee-proxy/src
-  echo 'export const x = 1;' > yarn-project/tee-proxy/src/index.ts
+@test "(b) tee-attestation modified, no changeset → exit 2 with expected wording" {
+  mkdir -p yarn-project/tee-attestation/src
+  echo 'export const x = 1;' > yarn-project/tee-attestation/src/index.ts
   # Initial-setup escape hatch must NOT apply here, so seed a non-README changeset
   # placeholder to simulate post-init state.
   mkdir -p .changeset
@@ -56,20 +56,20 @@ EOF
 
   run run_hook
   [ "$status" -eq 2 ]
-  [[ "$output" == *"@oxide/tee-proxy"* ]]
+  [[ "$output" == *"@oxide/tee-attestation"* ]]
   [[ "$output" == *"changeset"* ]]
 }
 
-@test "(c) tee-proxy modified, matching changeset present → exit 0" {
-  mkdir -p yarn-project/tee-proxy/src
-  echo 'export const x = 1;' > yarn-project/tee-proxy/src/index.ts
+@test "(c) tee-attestation modified, matching changeset present → exit 0" {
+  mkdir -p yarn-project/tee-attestation/src
+  echo 'export const x = 1;' > yarn-project/tee-attestation/src/index.ts
   mkdir -p .changeset
   echo '# changesets' > .changeset/README.md
   cat > .changeset/feat-foo.md <<'EOF'
 ---
-"@oxide/tee-proxy": minor
+"@oxide/tee-attestation": minor
 ---
-add the foo endpoint
+add the foo helper
 EOF
 
   run run_hook
@@ -77,8 +77,8 @@ EOF
 }
 
 @test "(d) test-only modification under routine path → exit 0" {
-  mkdir -p yarn-project/tee-proxy/src
-  echo 'test();' > yarn-project/tee-proxy/src/proxy.test.ts
+  mkdir -p yarn-project/tee-attestation/src
+  echo 'test();' > yarn-project/tee-attestation/src/attestation.test.ts
   mkdir -p .changeset
   echo '# changesets' > .changeset/README.md
 
@@ -87,8 +87,8 @@ EOF
 }
 
 @test "initial-setup state (.changeset has only README.md) → exit 0 even when artifact dirty" {
-  mkdir -p yarn-project/tee-proxy/src
-  echo 'export const x = 1;' > yarn-project/tee-proxy/src/index.ts
+  mkdir -p yarn-project/tee-attestation/src
+  echo 'export const x = 1;' > yarn-project/tee-attestation/src/index.ts
   mkdir -p .changeset
   echo '# changesets' > .changeset/README.md
 
@@ -97,16 +97,16 @@ EOF
 }
 
 @test "no .changeset directory at all → exit 0 (pre-init state)" {
-  mkdir -p yarn-project/tee-proxy/src
-  echo 'export const x = 1;' > yarn-project/tee-proxy/src/index.ts
+  mkdir -p yarn-project/tee-attestation/src
+  echo 'export const x = 1;' > yarn-project/tee-attestation/src/index.ts
 
   run run_hook
   [ "$status" -eq 0 ]
 }
 
 @test "generated artifact under routine path → exit 0 (derived, not authored)" {
-  mkdir -p yarn-project/scripts/src/generated
-  echo '{"schema_version": "1"}' > yarn-project/scripts/src/generated/env-registry.json
+  mkdir -p yarn-project/oxide-client/src/generated
+  echo '{"schema_version": "1"}' > yarn-project/oxide-client/src/generated/env-registry.json
   mkdir -p .changeset
   echo '# changesets' > .changeset/README.md
 
@@ -115,8 +115,8 @@ EOF
 }
 
 @test "stop_hook_active loop guard → exit 0" {
-  mkdir -p yarn-project/tee-proxy/src
-  echo 'export const x = 1;' > yarn-project/tee-proxy/src/index.ts
+  mkdir -p yarn-project/tee-attestation/src
+  echo 'export const x = 1;' > yarn-project/tee-attestation/src/index.ts
   mkdir -p .changeset
   echo '# changesets' > .changeset/README.md
   cat > .changeset/other.md <<'EOF'
@@ -131,21 +131,21 @@ EOF
 }
 
 @test "multiple routine artifacts dirty, one matched → exit 2, only unmatched listed" {
-  mkdir -p yarn-project/tee-proxy/src yarn-project/oxide-client/src
-  echo 'export const a = 1;' > yarn-project/tee-proxy/src/a.ts
+  mkdir -p yarn-project/tee-attestation/src yarn-project/oxide-client/src
+  echo 'export const a = 1;' > yarn-project/tee-attestation/src/a.ts
   echo 'export const b = 2;' > yarn-project/oxide-client/src/b.ts
   mkdir -p .changeset
   echo '# changesets' > .changeset/README.md
   cat > .changeset/feat.md <<'EOF'
 ---
-"@oxide/tee-proxy": minor
+"@oxide/tee-attestation": minor
 ---
-proxy change
+attestation change
 EOF
 
   run run_hook
   [ "$status" -eq 2 ]
   [[ "$output" == *"@oxide/oxide-client"* ]]
   # The matched one shouldn't be in the missing list.
-  [[ "$output" != *"- @oxide/tee-proxy"* ]]
+  [[ "$output" != *"- @oxide/tee-attestation"* ]]
 }

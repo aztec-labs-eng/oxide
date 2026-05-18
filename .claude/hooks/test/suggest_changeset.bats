@@ -33,10 +33,10 @@ run_hook_stdin() {
 }
 
 @test "routine-artifact edit → nudge on stderr, exit 0" {
-  run bash -c "echo '{\"tool_input\": {\"file_path\": \"$WORK/yarn-project/tee-proxy/src/index.ts\"}}' | ./.claude/hooks/suggest_changeset.sh"
+  run bash -c "echo '{\"tool_input\": {\"file_path\": \"$WORK/yarn-project/tee-attestation/src/index.ts\"}}' | ./.claude/hooks/suggest_changeset.sh"
   [ "$status" -eq 0 ]
   [[ "$output" == *"changeset-nudge"* ]]
-  [[ "$output" == *"@oxide/tee-proxy"* ]]
+  [[ "$output" == *"@oxide/tee-attestation"* ]]
 }
 
 @test "non-routine path → no nudge, exit 0" {
@@ -46,7 +46,7 @@ run_hook_stdin() {
 }
 
 @test "test-only path under routine artifact → no nudge, exit 0" {
-  run bash -c "echo '{\"tool_input\": {\"file_path\": \"$WORK/yarn-project/tee-proxy/src/proxy.test.ts\"}}' | ./.claude/hooks/suggest_changeset.sh"
+  run bash -c "echo '{\"tool_input\": {\"file_path\": \"$WORK/yarn-project/tee-attestation/src/attestation.test.ts\"}}' | ./.claude/hooks/suggest_changeset.sh"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
@@ -55,17 +55,17 @@ run_hook_stdin() {
   mkdir -p .changeset
   cat > .changeset/feat-foo.md <<'EOF'
 ---
-"@oxide/tee-proxy": minor
+"@oxide/tee-attestation": minor
 ---
 add foo
 EOF
-  run bash -c "echo '{\"tool_input\": {\"file_path\": \"$WORK/yarn-project/tee-proxy/src/index.ts\"}}' | ./.claude/hooks/suggest_changeset.sh"
+  run bash -c "echo '{\"tool_input\": {\"file_path\": \"$WORK/yarn-project/tee-attestation/src/index.ts\"}}' | ./.claude/hooks/suggest_changeset.sh"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
 
 @test "generated artifact under routine path → no nudge, exit 0" {
-  run bash -c "echo '{\"tool_input\": {\"file_path\": \"$WORK/yarn-project/scripts/src/generated/env-registry.json\"}}' | ./.claude/hooks/suggest_changeset.sh"
+  run bash -c "echo '{\"tool_input\": {\"file_path\": \"$WORK/yarn-project/oxide-client/src/generated/env-registry.json\"}}' | ./.claude/hooks/suggest_changeset.sh"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
@@ -77,7 +77,7 @@ EOF
 }
 
 @test "CLI-arg invocation also works (settings.json passes \$FILE_PATH)" {
-  run bash -c "echo '{}' | ./.claude/hooks/suggest_changeset.sh '$WORK/terraform/envs/dev/main.tf'"
+  run bash -c "echo '{}' | ./.claude/hooks/suggest_changeset.sh '$WORK/yarn-project/oxide-client/src/index.ts'"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"@oxide/infra"* ]]
+  [[ "$output" == *"@oxide/oxide-client"* ]]
 }
