@@ -1,0 +1,127 @@
+name: ci-format
+
+# devops.md Phase 1.1 — format check across every language in the repo.
+#
+# Mirrors `./bootstrap.sh format --check`, but split per-toolchain so each job
+# only pays for the dependency it needs (forge / nargo / yarn / terraform) and
+# the jobs run in parallel.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: read-all
+
+concurrency:
+  group: ci-format-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  forge-fmt:
+    name: forge fmt --check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+
+      - name: forge fmt --check
+        working-directory: l1-contracts
+        run: forge fmt --check
+
+  prettier:
+    name: prettier --check (yarn-project)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Restore yarn cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            yarn-project/.yarn/cache
+            yarn-project/.yarn/install-state.gz
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn-project/yarn.lock') }}
+          restore-keys: |
+            yarn-${{ runner.os }}-
+
+      - name: yarn install
+        working-directory: yarn-project
+        run: yarn install --immutable
+
+      - name: prettier --check
+        working-directory: yarn-project
+        run: ./bootstrap.sh format --check
+
+  nargo-fmt:
+    name: nargo fmt --check (noir-projects)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore aztec toolchain cache
+        id: aztec-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-toolchain-${{ runner.os }}-stable
+          restore-keys: |
+            aztec-toolchain-${{ runner.os }}-
+
+      - name: Install aztec toolchain (aztec-nargo)
+        if: steps.aztec-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL https://install.aztec.network | bash
+        env:
+          NON_INTERACTIVE: '1'
+
+      - name: Add aztec to PATH
+        run: echo "$HOME/.aztec/bin" >> "$GITHUB_PATH"
+
+      - name: nargo fmt --check
+        # bootstrap.sh format expects bb/aztec CLIs in yarn-project/node_modules; for fmt-check
+        # we only need NARGO, so invoke nargo fmt directly per-project (mirrors the loop in
+        # noir-projects/bootstrap.sh format).
+        run: |
+          set -euo pipefail
+          for proj in noir-projects/*/; do
+            if [ -f "$proj/Nargo.toml" ]; then
+              echo "==> aztec-nargo fmt --check ($proj)"
+              (cd "$proj" && aztec-nargo fmt --check)
+            fi
+          done
+
+  terraform-fmt:
+    name: terraform fmt --check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: terraform fmt -check -recursive
+        run: terraform fmt -check -recursive terraform
+
+      - name: terraform validate (per env, backend disabled)
+        # Mirrors `terraform_fmt()` in bootstrap.sh — staging/prod are skipped silently until
+        # they have a main.tf (the `[ -f "$d/main.tf" ] || continue` guard).
+        run: |
+          set -euo pipefail
+          for d in terraform/bootstrap terraform/envs/dev terraform/envs/staging terraform/envs/prod; do
+            [ -f "$d/main.tf" ] || continue
+            echo "==> terraform validate ($d)"
+            (cd "$d" && terraform init -backend=false -input=false -no-color >/dev/null && terraform validate -no-color)
+          done

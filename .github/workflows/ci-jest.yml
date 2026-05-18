@@ -1,0 +1,108 @@
+name: ci-jest
+
+# devops.md Phase 1.3 — TypeScript unit tests for every workspace that has
+# a `test` script in yarn-project/<pkg>/package.json. Sharded by workspace so a
+# slow package doesn't serialize the others.
+#
+# Coverage upload (Codecov / CloudWatch) is deferred — see devops.md §1.3 —
+# but `--coverage` still runs locally and the lcov is uploaded as a job
+# artifact for inspection.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: read-all
+
+concurrency:
+  group: ci-jest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  discover:
+    name: discover packages with `test` scripts
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.list.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: yarn install
+        working-directory: yarn-project
+        run: yarn install --immutable
+
+      - name: Enumerate workspaces with a `test` script
+        id: list
+        working-directory: yarn-project
+        # `yarn workspaces foreach --json exec` would force install; instead,
+        # walk each workspace's package.json directly and keep only those with
+        # a top-level `scripts.test`.
+        run: |
+          set -euo pipefail
+          pkgs=$(yarn workspaces list --json \
+            | jq -r 'select(.location != ".") | .location' \
+            | while read -r loc; do
+                pkg="$loc/package.json"
+                [ -f "$pkg" ] || continue
+                jq -e '.scripts.test' "$pkg" >/dev/null 2>&1 || continue
+                jq -r '.name' "$pkg"
+              done \
+            | jq -R . | jq -sc .)
+          echo "packages=$pkgs" >> "$GITHUB_OUTPUT"
+          echo "Discovered: $pkgs"
+
+  test:
+    name: jest ${{ matrix.package }}
+    needs: discover
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJson(needs.discover.outputs.packages) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Restore yarn cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            yarn-project/.yarn/cache
+            yarn-project/.yarn/install-state.gz
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn-project/yarn.lock') }}
+          restore-keys: |
+            yarn-${{ runner.os }}-
+
+      - name: yarn install
+        working-directory: yarn-project
+        run: yarn install --immutable
+
+      - name: yarn workspace ${{ matrix.package }} run test --coverage
+        working-directory: yarn-project
+        # The `test` script in each workspace already pins NODE_NO_WARNINGS +
+        # --experimental-vm-modules. We append --coverage so jest emits the
+        # coverage report alongside.
+        run: yarn workspace "${{ matrix.package }}" run test --coverage --coverageReporters=lcov --coverageReporters=text-summary
+
+      - name: Upload lcov artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jest-coverage-${{ strategy.job-index }}
+          path: yarn-project/*/coverage/lcov.info
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,87 @@
+name: ci-lint
+
+# devops.md Phase 1.2 — eslint across every @oxide/* workspace.
+#
+# Strategy: a discovery job emits the workspace list as a JSON matrix; downstream
+# `lint` jobs fan out per workspace so a slow package (e.g. tee-enclave) does not
+# serialize the others. Mirrors `yarn-project/bootstrap.sh lint` behavior.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: read-all
+
+concurrency:
+  group: ci-lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  discover:
+    name: discover @oxide/* workspaces
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.list.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: yarn install (no scripts — just to get a `yarn workspaces list`)
+        working-directory: yarn-project
+        run: yarn install --immutable
+
+      - name: Enumerate @oxide/* workspaces
+        id: list
+        working-directory: yarn-project
+        # Mirrors the awk in `bootstrap.sh lint` but emits a compact JSON array
+        # for the strategy.matrix.package input.
+        run: |
+          set -euo pipefail
+          pkgs=$(yarn workspaces list --json \
+            | sed -n 's/.*"name":"\(@oxide\/[^"]*\)".*/\1/p' \
+            | jq -R . | jq -sc .)
+          echo "packages=$pkgs" >> "$GITHUB_OUTPUT"
+          echo "Discovered: $pkgs"
+
+  lint:
+    name: lint ${{ matrix.package }}
+    needs: discover
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJson(needs.discover.outputs.packages) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Restore yarn cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            yarn-project/.yarn/cache
+            yarn-project/.yarn/install-state.gz
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn-project/yarn.lock') }}
+          restore-keys: |
+            yarn-${{ runner.os }}-
+
+      - name: yarn install
+        working-directory: yarn-project
+        run: yarn install --immutable
+
+      - name: yarn workspace ${{ matrix.package }} run lint
+        working-directory: yarn-project
+        run: yarn workspace "${{ matrix.package }}" run lint
