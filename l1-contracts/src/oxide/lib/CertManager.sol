@@ -45,13 +45,13 @@ contract CertManager is ICertManager {
   // @dev reference article for encoding
   // https://learn.microsoft.com/en-in/windows/win32/seccertenroll/about-object-identifier
   bytes32 public constant CERT_ALGO_OID = 0x53ce037f0dfaa43ef13b095f04e68a6b5e3f1519a01a3203a1e6440ba915b87e; // keccak256(hex"06082a8648ce3d040303")
-    // https://oid-rep.orange-labs.fr/get/1.2.840.10045.2.1
-    // 1.2.840.10045.2.1 {iso(1) member-body(2) us(840) ansi-x962(10045) keyType(2) ecPublicKey(1)} represents Elliptic
-    // curve public key cryptography
+  // https://oid-rep.orange-labs.fr/get/1.2.840.10045.2.1
+  // 1.2.840.10045.2.1 {iso(1) member-body(2) us(840) ansi-x962(10045) keyType(2) ecPublicKey(1)} represents Elliptic
+  // curve public key cryptography
   bytes32 public constant EC_PUB_KEY_OID = 0xb60fee1fd85f867dd7c8d16884a49a20287ebe4c0fb49294e9825988aa8e42b4; // keccak256(hex"2a8648ce3d0201")
-    // https://oid-rep.orange-labs.fr/get/1.3.132.0.34
-    // 1.3.132.0.34 {iso(1) identified-organization(3) certicom(132) curve(0) ansip384r1(34)} represents NIST 384-bit
-    // elliptic curve
+  // https://oid-rep.orange-labs.fr/get/1.3.132.0.34
+  // 1.3.132.0.34 {iso(1) identified-organization(3) certicom(132) curve(0) ansip384r1(34)} represents NIST 384-bit
+  // elliptic curve
   bytes32 public constant SECP_384_R1_OID = 0xbd74344bb507daeb9ed315bc535f24a236ccab72c5cd6945fb0efe5c037e2097; // keccak256(hex"2b81040022")
 
   // extension OID certificate constants

@@ -1,12 +1,17 @@
 name: ci-jest
 
 # devops.md Phase 1.3 — TypeScript unit tests for every workspace that has
-# a `test` script in yarn-project/<pkg>/package.json. Sharded by workspace so a
-# slow package doesn't serialize the others.
+# a `test` script in yarn-project/<pkg>/package.json.
 #
-# Coverage upload (Codecov / CloudWatch) is deferred — see devops.md §1.3 —
-# but `--coverage` still runs locally and the lcov is uploaded as a job
-# artifact for inspection.
+# Single job. The two current jest workspaces (@oxide/tee, @oxide/tee-attestation)
+# both transform sources on the fly with @swc/jest and do not depend on `dest/`
+# nor on cross-workspace imports, so jest doesn't need the full bootstrap that
+# `ci-lint.yml` does — just yarn install. Looping the test scripts in series is
+# cheaper than spinning N matrix shards that each pay the install cost.
+#
+# Coverage upload (Codecov / CloudWatch) is deferred per devops.md §1.3;
+# `--coverage` still produces lcov that we upload as a workflow artifact for
+# inspection.
 
 on:
   pull_request:
@@ -20,53 +25,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  discover:
-    name: discover packages with `test` scripts
-    runs-on: ubuntu-latest
-    outputs:
-      packages: ${{ steps.list.outputs.packages }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Enable corepack
-        run: corepack enable
-
-      - name: yarn install
-        working-directory: yarn-project
-        run: yarn install --immutable
-
-      - name: Enumerate workspaces with a `test` script
-        id: list
-        working-directory: yarn-project
-        # `yarn workspaces foreach --json exec` would force install; instead,
-        # walk each workspace's package.json directly and keep only those with
-        # a top-level `scripts.test`.
-        run: |
-          set -euo pipefail
-          pkgs=$(yarn workspaces list --json \
-            | jq -r 'select(.location != ".") | .location' \
-            | while read -r loc; do
-                pkg="$loc/package.json"
-                [ -f "$pkg" ] || continue
-                jq -e '.scripts.test' "$pkg" >/dev/null 2>&1 || continue
-                jq -r '.name' "$pkg"
-              done \
-            | jq -R . | jq -sc .)
-          echo "packages=$pkgs" >> "$GITHUB_OUTPUT"
-          echo "Discovered: $pkgs"
-
   test:
-    name: jest ${{ matrix.package }}
-    needs: discover
+    name: jest @oxide/* workspaces with a `test` script
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        package: ${{ fromJson(needs.discover.outputs.packages) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -91,18 +52,41 @@ jobs:
         working-directory: yarn-project
         run: yarn install --immutable
 
-      - name: yarn workspace ${{ matrix.package }} run test --coverage
+      - name: Enumerate workspaces with a `test` script
+        id: list
         working-directory: yarn-project
-        # The `test` script in each workspace already pins NODE_NO_WARNINGS +
-        # --experimental-vm-modules. We append --coverage so jest emits the
-        # coverage report alongside.
-        run: yarn workspace "${{ matrix.package }}" run test --coverage --coverageReporters=lcov --coverageReporters=text-summary
+        run: |
+          set -euo pipefail
+          # First-token-only `yarn workspaces foreach … exec` would force a
+          # script context; walk each workspace's package.json directly.
+          packages=()
+          while read -r loc; do
+            pkg="$loc/package.json"
+            [ -f "$pkg" ] || continue
+            jq -e '.scripts.test' "$pkg" >/dev/null 2>&1 || continue
+            packages+=("$(jq -r '.name' "$pkg")")
+          done < <(yarn workspaces list --json | jq -r 'select(.location != ".") | .location')
+          printf 'Discovered: %s\n' "${packages[*]}"
+          # Newline-separated so the subsequent step can while-read it.
+          printf '%s\n' "${packages[@]}" > /tmp/jest-workspaces.txt
 
-      - name: Upload lcov artifact
+      - name: jest --coverage (sequential per workspace)
+        working-directory: yarn-project
+        run: |
+          set -euo pipefail
+          fail=0
+          while read -r pkg; do
+            [ -z "$pkg" ] && continue
+            echo "==> jest $pkg"
+            yarn workspace "$pkg" run test --coverage --coverageReporters=lcov --coverageReporters=text-summary || fail=1
+          done < /tmp/jest-workspaces.txt
+          exit "$fail"
+
+      - name: Upload lcov artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: jest-coverage-${{ strategy.job-index }}
+          name: jest-coverage
           path: yarn-project/*/coverage/lcov.info
           if-no-files-found: ignore
           retention-days: 7

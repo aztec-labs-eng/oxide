@@ -2,9 +2,17 @@ name: ci-lint
 
 # devops.md Phase 1.2 — eslint across every @oxide/* workspace.
 #
-# Strategy: a discovery job emits the workspace list as a JSON matrix; downstream
-# `lint` jobs fan out per workspace so a slow package (e.g. tee-enclave) does not
-# serialize the others. Mirrors `yarn-project/bootstrap.sh lint` behavior.
+# Single job. We deliberately do NOT matrix-fan-out because lint's bottleneck
+# is the setup (yarn install + forge build + noir build + yarn codegen + tsc),
+# not the eslint passes themselves. Sharing the setup once and looping the
+# lints in series is ~10× cheaper than running N install+build pipelines in
+# parallel; total wall-clock is dominated by setup either way.
+#
+# The build is required so eslint's typescript resolver can find
+# cross-workspace imports of the form `@oxide/<pkg>/<path>.js` (which the
+# workspace `exports` field maps to `./dest/<path>`) plus the codegen
+# outputs (`yarn-project/l1-contracts/src/abis/*.ts`,
+# `noir-projects/*/target/*.json`).
 
 on:
   pull_request:
@@ -18,48 +26,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  discover:
-    name: discover @oxide/* workspaces
-    runs-on: ubuntu-latest
-    outputs:
-      packages: ${{ steps.list.outputs.packages }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Enable corepack
-        run: corepack enable
-
-      - name: yarn install (no scripts — just to get a `yarn workspaces list`)
-        working-directory: yarn-project
-        run: yarn install --immutable
-
-      - name: Enumerate @oxide/* workspaces
-        id: list
-        working-directory: yarn-project
-        # Mirrors the awk in `bootstrap.sh lint` but emits a compact JSON array
-        # for the strategy.matrix.package input.
-        run: |
-          set -euo pipefail
-          pkgs=$(yarn workspaces list --json \
-            | sed -n 's/.*"name":"\(@oxide\/[^"]*\)".*/\1/p' \
-            | jq -R . | jq -sc .)
-          echo "packages=$pkgs" >> "$GITHUB_OUTPUT"
-          echo "Discovered: $pkgs"
-
   lint:
-    name: lint ${{ matrix.package }}
-    needs: discover
+    name: lint @oxide/* workspaces
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        package: ${{ fromJson(needs.discover.outputs.packages) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - uses: actions/setup-node@v4
         with:
@@ -67,6 +40,43 @@ jobs:
 
       - name: Enable corepack
         run: corepack enable
+
+      - name: Install foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          # Pin so forge build output (and any ABI codegen downstream) is reproducible.
+          version: v1.7.1
+
+      - name: Restore aztec toolchain cache
+        id: aztec-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-toolchain-${{ runner.os }}-stable
+          restore-keys: |
+            aztec-toolchain-${{ runner.os }}-
+
+      - name: Install aztec toolchain (aztec-nargo + bb)
+        if: steps.aztec-cache.outputs.cache-hit != 'true'
+        # install.aztec.network installs aztec-up → manifest → node → nargo → foundry.
+        # The foundry sub-install is broken in CI (relies on `~/.foundry/bin/foundryup`
+        # being on PATH mid-script), but everything we need (aztec-nargo, bb) lands
+        # before that step. Tolerate the installer's exit code and verify.
+        run: |
+          set +e
+          curl -fsSL https://install.aztec.network | bash
+          rc=$?
+          set -e
+          if [ ! -x "$HOME/.aztec/bin/aztec-nargo" ]; then
+            echo "aztec installer failed (rc=$rc) AND did not produce ~/.aztec/bin/aztec-nargo" >&2
+            exit 1
+          fi
+          echo "aztec installer rc=$rc — aztec-nargo present, continuing"
+        env:
+          NON_INTERACTIVE: '1'
+
+      - name: Add aztec to PATH
+        run: echo "$HOME/.aztec/bin" >> "$GITHUB_PATH"
 
       - name: Restore yarn cache
         uses: actions/cache@v4
@@ -78,10 +88,17 @@ jobs:
           restore-keys: |
             yarn-${{ runner.os }}-
 
-      - name: yarn install
-        working-directory: yarn-project
-        run: yarn install --immutable
+      - name: bootstrap (forge + noir + yarn install + codegen + tsc)
+        # Top-level `./bootstrap.sh` runs noir-projects → l1-contracts (forge) →
+        # yarn-project (install + ABI codegen + workspace build). After this
+        # every workspace has its `dest/` populated and every generated artifact
+        # exists, which is what eslint's typescript resolver needs to verify
+        # `@oxide/<pkg>/<path>.js` and `*.json` imports.
+        run: ./bootstrap.sh
 
-      - name: yarn workspace ${{ matrix.package }} run lint
+      - name: lint
         working-directory: yarn-project
-        run: yarn workspace "${{ matrix.package }}" run lint
+        # Mirrors `./bootstrap.sh lint`: iterates every @oxide/* workspace and
+        # runs its `lint` script. Sequential — keeps the log readable and the
+        # compute footprint small.
+        run: ./bootstrap.sh lint

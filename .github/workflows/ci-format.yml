@@ -27,7 +27,9 @@ jobs:
       - name: Install foundry
         uses: foundry-rs/foundry-toolchain@v1
         with:
-          version: stable
+          # Pinned to avoid forge fmt drift breaking PRs whenever `stable` ticks.
+          # Bump deliberately, run `forge fmt --write` locally, commit, then bump here.
+          version: v1.7.1
 
       - name: forge fmt --check
         working-directory: l1-contracts
@@ -81,13 +83,30 @@ jobs:
 
       - name: Install aztec toolchain (aztec-nargo)
         if: steps.aztec-cache.outputs.cache-hit != 'true'
+        # install.aztec.network installs aztec-up → manifest → node → nargo → foundry,
+        # in that order. The foundry sub-install is broken in CI runners (it relies on
+        # `~/.foundry/bin/foundryup` being on PATH mid-script), but by the time foundry
+        # fails, aztec-nargo is already on disk under `~/.aztec/bin/`. We only need
+        # aztec-nargo for fmt, so swallow the installer exit and verify the binary
+        # actually landed.
         run: |
+          set +e
           curl -fsSL https://install.aztec.network | bash
+          rc=$?
+          set -e
+          if [ ! -x "$HOME/.aztec/bin/aztec-nargo" ]; then
+            echo "aztec installer failed (rc=$rc) AND did not produce ~/.aztec/bin/aztec-nargo" >&2
+            exit 1
+          fi
+          echo "aztec installer rc=$rc — aztec-nargo present, continuing"
         env:
           NON_INTERACTIVE: '1'
 
       - name: Add aztec to PATH
         run: echo "$HOME/.aztec/bin" >> "$GITHUB_PATH"
+
+      - name: Verify aztec-nargo
+        run: aztec-nargo --version
 
       - name: nargo fmt --check
         # bootstrap.sh format expects bb/aztec CLIs in yarn-project/node_modules; for fmt-check
