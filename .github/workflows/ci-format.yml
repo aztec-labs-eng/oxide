@@ -17,6 +17,11 @@ concurrency:
   group: ci-format-${{ github.ref }}
   cancel-in-progress: true
 
+# Pinned to match `yarn-project/*/package.json` and
+# `noir-projects/*/Nargo.toml` — bump all three together.
+env:
+  AZTEC_VERSION: 4.3.0-nightly.20260513
+
 jobs:
   forge-fmt:
     name: forge fmt --check
@@ -77,13 +82,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.aztec
-          key: aztec-toolchain-${{ runner.os }}-stable
+          # Keyed on AZTEC_VERSION so cache invalidates the day we bump the
+          # toolchain to match yarn-project / noir-projects pins.
+          key: aztec-toolchain-${{ runner.os }}-${{ env.AZTEC_VERSION }}
           restore-keys: |
             aztec-toolchain-${{ runner.os }}-
 
       # Foundry is a hard prerequisite of the aztec installer. Without it,
-      # the installer's `install_foundry` step retries 3× and then aborts —
-      # which leaves aztec-up's `~/.aztec/current/` symlink unpopulated.
+      # the installer's `install_foundry` step retries 3× and then aborts.
       # Pre-installing foundry via the toolchain action lets aztec finish
       # the full install ("Installed and activated version X.Y.Z").
       - name: Install foundry (prerequisite for aztec installer)
@@ -94,16 +100,24 @@ jobs:
 
       - name: Install aztec toolchain (aztec-nargo + bb)
         if: steps.aztec-cache.outputs.cache-hit != 'true'
+        # Pin to the same nightly the repo pins everywhere else
+        # (yarn-project/*/package.json + noir-projects/*/Nargo.toml).
+        # Stable `4.2.1` installs the binary as bare `nargo`; only this
+        # nightly creates the `aztec-nargo` shim that the rest of the
+        # tree (oxide bootstrap.sh, noir-projects/bootstrap.sh, the
+        # design-relevant tooling) expects on PATH.
         run: |
           set -euo pipefail
-          curl -fsSL https://install.aztec.network | bash
+          curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
           if [ ! -x "$HOME/.aztec/current/bin/aztec-nargo" ]; then
             echo "aztec installer did not produce ~/.aztec/current/bin/aztec-nargo" >&2
             ls -la "$HOME/.aztec" >&2 || true
+            ls -la "$HOME/.aztec/current/bin" >&2 || true
             exit 1
           fi
         env:
           NON_INTERACTIVE: '1'
+          AZTEC_VERSION: ${{ env.AZTEC_VERSION }}
 
       - name: Add aztec to PATH
         # The installer puts versioned binaries at
