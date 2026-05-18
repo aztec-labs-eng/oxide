@@ -81,37 +81,41 @@ jobs:
           restore-keys: |
             aztec-toolchain-${{ runner.os }}-
 
-      - name: Install aztec toolchain (aztec-nargo)
+      # Foundry is a hard prerequisite of the aztec installer. Without it,
+      # the installer's `install_foundry` step retries 3× and then aborts —
+      # which leaves aztec-up's `~/.aztec/current/` symlink unpopulated.
+      # Pre-installing foundry via the toolchain action lets aztec finish
+      # the full install ("Installed and activated version X.Y.Z").
+      - name: Install foundry (prerequisite for aztec installer)
         if: steps.aztec-cache.outputs.cache-hit != 'true'
-        # install.aztec.network installs aztec-up → manifest → node → nargo → foundry,
-        # in that order. The foundry sub-install is broken in CI runners (it relies on
-        # `~/.foundry/bin/foundryup` being on PATH mid-script), but by the time foundry
-        # fails, aztec-nargo is already on disk under `~/.aztec/bin/`. We only need
-        # aztec-nargo for fmt, so swallow the installer exit and verify the binary
-        # actually landed.
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.1
+
+      - name: Install aztec toolchain (aztec-nargo + bb)
+        if: steps.aztec-cache.outputs.cache-hit != 'true'
         run: |
-          set +e
+          set -euo pipefail
           curl -fsSL https://install.aztec.network | bash
-          rc=$?
-          set -e
-          if [ ! -x "$HOME/.aztec/bin/aztec-nargo" ]; then
-            echo "aztec installer failed (rc=$rc) AND did not produce ~/.aztec/bin/aztec-nargo" >&2
+          if [ ! -x "$HOME/.aztec/current/bin/aztec-nargo" ]; then
+            echo "aztec installer did not produce ~/.aztec/current/bin/aztec-nargo" >&2
+            ls -la "$HOME/.aztec" >&2 || true
             exit 1
           fi
-          echo "aztec installer rc=$rc — aztec-nargo present, continuing"
         env:
           NON_INTERACTIVE: '1'
 
       - name: Add aztec to PATH
-        run: echo "$HOME/.aztec/bin" >> "$GITHUB_PATH"
+        # The installer puts versioned binaries at
+        # `~/.aztec/versions/<version>/bin/` and exposes them via
+        # `~/.aztec/current/bin/` (a symlink to whichever version is active).
+        # `~/.aztec/bin/` only contains `aztec-up` itself.
+        run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
 
       - name: Verify aztec-nargo
         run: aztec-nargo --version
 
       - name: nargo fmt --check
-        # bootstrap.sh format expects bb/aztec CLIs in yarn-project/node_modules; for fmt-check
-        # we only need NARGO, so invoke nargo fmt directly per-project (mirrors the loop in
-        # noir-projects/bootstrap.sh format).
         run: |
           set -euo pipefail
           for proj in noir-projects/*/; do

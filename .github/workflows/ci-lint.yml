@@ -58,25 +58,26 @@ jobs:
 
       - name: Install aztec toolchain (aztec-nargo + bb)
         if: steps.aztec-cache.outputs.cache-hit != 'true'
-        # install.aztec.network installs aztec-up → manifest → node → nargo → foundry.
-        # The foundry sub-install is broken in CI (relies on `~/.foundry/bin/foundryup`
-        # being on PATH mid-script), but everything we need (aztec-nargo, bb) lands
-        # before that step. Tolerate the installer's exit code and verify.
+        # install.aztec.network's install_foundry step requires foundry to
+        # already be on PATH (chicken/egg in CI runners); we pre-install via
+        # foundry-rs/foundry-toolchain above, so the full install completes
+        # and `~/.aztec/current/` gets populated.
         run: |
-          set +e
+          set -euo pipefail
           curl -fsSL https://install.aztec.network | bash
-          rc=$?
-          set -e
-          if [ ! -x "$HOME/.aztec/bin/aztec-nargo" ]; then
-            echo "aztec installer failed (rc=$rc) AND did not produce ~/.aztec/bin/aztec-nargo" >&2
+          if [ ! -x "$HOME/.aztec/current/bin/aztec-nargo" ]; then
+            echo "aztec installer did not produce ~/.aztec/current/bin/aztec-nargo" >&2
+            ls -la "$HOME/.aztec" >&2 || true
             exit 1
           fi
-          echo "aztec installer rc=$rc — aztec-nargo present, continuing"
         env:
           NON_INTERACTIVE: '1'
 
       - name: Add aztec to PATH
-        run: echo "$HOME/.aztec/bin" >> "$GITHUB_PATH"
+        # Versioned binaries live under `~/.aztec/versions/<version>/bin/` and
+        # are surfaced via `~/.aztec/current/bin/` (symlink to the active
+        # version). `~/.aztec/bin/` only contains `aztec-up` itself.
+        run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
 
       - name: Restore yarn cache
         uses: actions/cache@v4
