@@ -57,7 +57,6 @@ import {
   ForcedExitFinalizationInput,
   ForcedExitFinalizationOutput,
   GrumpkinPoseidonSignature,
-  MAX_DEPOSITS,
   MAX_EXITS,
   SignTokenOperationOutput,
   type TEEMetadata,
@@ -273,9 +272,6 @@ export class LocalTeeSigner implements TeeSigner {
   ): Promise<{ depositClaimNullifiers: Fr[]; amountDeposited: bigint }> {
     if (operation.deposits.length === 0) {
       return { depositClaimNullifiers: [], amountDeposited: 0n };
-    }
-    if (operation.deposits.length > MAX_DEPOSITS) {
-      throw new Error(`Too many deposits: got ${operation.deposits.length}, max ${MAX_DEPOSITS}`);
     }
     const bridge = this.bridgeContext;
 

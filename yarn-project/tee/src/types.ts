@@ -154,7 +154,6 @@ export const ArchivedTxEffectsHintsSchema = zodFor<ArchivedTxEffectsHints>()(
 // TEE-side caps on the bridge primitives we accept per TokenOperation. Not part of the
 // signed preimage today (Noir side still verifies the 5-field shape); these bound how
 // many deposits / exits a caller may assert off-chain.
-export const MAX_DEPOSITS = 1;
 export const MAX_EXITS = 1;
 export const FORCED_EXIT_NULLIFIER_COUNT = 10;
 

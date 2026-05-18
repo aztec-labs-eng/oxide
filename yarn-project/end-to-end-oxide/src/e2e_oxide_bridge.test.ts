@@ -165,72 +165,114 @@ describe('e2e_oxide_bridge', () => {
   );
 
   describe('Multiple operations in a single tx', () => {
-    let bridge: Bridge;
+    describe('without squashing', () => {
+      let bridge: Bridge;
 
-    const ALICE_DEPOSIT_AMOUNT = 400n;
-    const BOB_DEPOSIT_AMOUNT = DEPOSIT_AMOUNT - ALICE_DEPOSIT_AMOUNT;
-    const TRANSFER_AMOUNT = 150n;
+      beforeAll(async () => {
+        bridge = await factory.deployBridge({ mintAmount: DEPOSIT_AMOUNT });
+      });
 
-    beforeAll(async () => {
-      bridge = await factory.deployBridge({ mintAmount: DEPOSIT_AMOUNT });
+      it('Alice claims 2 deposits in one tx', async () => {
+        const DEPOSIT_AMOUNT_0 = 123n;
+        const DEPOSIT_AMOUNT_1 = 45n;
+
+        const deposit0 = await bridge.deposit(alice, DEPOSIT_AMOUNT_0);
+        await rollupSetup.makeInboxMessageConsumable(deposit0.event!.messageKey);
+
+        const deposit1 = await bridge.deposit(alice, DEPOSIT_AMOUNT_1);
+        await rollupSetup.makeInboxMessageConsumable(deposit1.event!.messageKey);
+
+        expect(await bridge.getPrivateBalance(alice)).toBe(0n);
+
+        await bridge
+          .claimOps(
+            alice,
+            DEPOSIT_AMOUNT_0,
+            deposit0.sharedSecret,
+            deposit0.event!.leafIndex,
+            deposit0.event!.messageKey,
+          )
+          .claimOps(
+            alice,
+            DEPOSIT_AMOUNT_1,
+            deposit1.sharedSecret,
+            deposit1.event!.leafIndex,
+            deposit1.event!.messageKey,
+          )
+          .submit(alice);
+
+        expect(await bridge.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT_0 + DEPOSIT_AMOUNT_1);
+      });
     });
 
-    it(
-      'L1 Alice deposits, then claims + transfers to Bob in one tx — a transient pair is squashed',
-      async () => {
-        const { sharedSecret, event } = await bridge.deposit(alice, ALICE_DEPOSIT_AMOUNT);
+    describe('with squashing', () => {
+      let bridge: Bridge;
+
+      const ALICE_DEPOSIT_AMOUNT = 400n;
+      const BOB_DEPOSIT_AMOUNT = DEPOSIT_AMOUNT - ALICE_DEPOSIT_AMOUNT;
+      const TRANSFER_AMOUNT = 150n;
+
+      beforeAll(async () => {
+        bridge = await factory.deployBridge({ mintAmount: DEPOSIT_AMOUNT });
+      });
+
+      it(
+        'L1 Alice deposits, then claims + transfers to Bob in one tx — a transient pair is squashed',
+        async () => {
+          const { sharedSecret, event } = await bridge.deposit(alice, ALICE_DEPOSIT_AMOUNT);
+          const { leafIndex: messageLeafIndex, messageKey } = event!;
+          await rollupSetup.makeInboxMessageConsumable(messageKey);
+
+          // `collectTokenEffects` squashes Alice's create+nullify pair, so the TEE only signs Bob's
+          // note. A zero-filled signature capsule is supplied for the squashed-out (transient)
+          // insertion so `claim`'s strict-mode `load_signature` still finds something — the note
+          // never lands in anyone's PXE so `validate_note` never runs.
+          await bridge
+            .claimOps(alice, ALICE_DEPOSIT_AMOUNT, sharedSecret, messageLeafIndex, messageKey)
+            .transferOps(alice, bob, TRANSFER_AMOUNT)
+            .submit(alice);
+
+          expect(await bridge.getPrivateBalance(alice)).toBe(ALICE_DEPOSIT_AMOUNT - TRANSFER_AMOUNT);
+          expect(await bridge.getPrivateBalance(bob)).toBe(TRANSFER_AMOUNT);
+          expect(await bridge.getBridgeBalance()).toBe(ALICE_DEPOSIT_AMOUNT);
+        },
+        TIMEOUT,
+      );
+
+      it('follow-up: Alice can spend the change note', async () => {
+        await bridge.transfer(alice, bob, ALICE_DEPOSIT_AMOUNT - TRANSFER_AMOUNT);
+
+        expect(await bridge.getPrivateBalance(alice)).toBe(0n);
+        expect(await bridge.getPrivateBalance(bob)).toBe(ALICE_DEPOSIT_AMOUNT);
+      });
+
+      it('follow-up: Bob can claim the deposit and spend the two new notes', async () => {
+        const WITHDRAW_AMOUNT = 123n;
+
+        const { sharedSecret, event } = await bridge.deposit(bob, BOB_DEPOSIT_AMOUNT);
         const { leafIndex: messageLeafIndex, messageKey } = event!;
         await rollupSetup.makeInboxMessageConsumable(messageKey);
 
-        // `collectTokenEffects` squashes Alice's create+nullify pair, so the TEE only signs Bob's
-        // note. A zero-filled signature capsule is supplied for the squashed-out (transient)
-        // insertion so `claim`'s strict-mode `load_signature` still finds something — the note
-        // never lands in anyone's PXE so `validate_note` never runs.
-        await bridge
-          .claimOps(alice, ALICE_DEPOSIT_AMOUNT, sharedSecret, messageLeafIndex, messageKey)
-          .transferOps(alice, bob, TRANSFER_AMOUNT)
-          .submit(alice);
+        expect(await bridge.getBridgeBalance()).toBe(DEPOSIT_AMOUNT);
 
-        expect(await bridge.getPrivateBalance(alice)).toBe(ALICE_DEPOSIT_AMOUNT - TRANSFER_AMOUNT);
-        expect(await bridge.getPrivateBalance(bob)).toBe(TRANSFER_AMOUNT);
-        expect(await bridge.getBridgeBalance()).toBe(ALICE_DEPOSIT_AMOUNT);
-      },
-      TIMEOUT,
-    );
+        const initiation = await bridge
+          // After claiming the deposit, Bob has a total balance of DEPOSIT_AMOUNT (ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT)
+          .claimOps(bob, BOB_DEPOSIT_AMOUNT, sharedSecret, messageLeafIndex, messageKey)
+          // The above deposited note will be destroyed (squashed) immediately for the withdraw or transfer below.
+          .withdrawOps(bob, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT)
+          .transferOps(bob, alice, DEPOSIT_AMOUNT - WITHDRAW_AMOUNT)
+          .submit(bob);
 
-    it('follow-up: Alice can spend the change note', async () => {
-      await bridge.transfer(alice, bob, ALICE_DEPOSIT_AMOUNT - TRANSFER_AMOUNT);
+        expect(await bridge.getPrivateBalance(bob)).toBe(0n);
+        expect(await bridge.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT - WITHDRAW_AMOUNT);
+        expect(await bridge.getBridgeBalance()).toBe(DEPOSIT_AMOUNT);
 
-      expect(await bridge.getPrivateBalance(alice)).toBe(0n);
-      expect(await bridge.getPrivateBalance(bob)).toBe(ALICE_DEPOSIT_AMOUNT);
-    });
+        await rollupSetup.waitForReceiptProven(initiation.receipt);
 
-    it('follow-up: Bob can claim the deposit and spend the two new notes', async () => {
-      const WITHDRAW_AMOUNT = 123n;
+        await bridge.completeWithdraw(initiation, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT);
 
-      const { sharedSecret, event } = await bridge.deposit(bob, BOB_DEPOSIT_AMOUNT);
-      const { leafIndex: messageLeafIndex, messageKey } = event!;
-      await rollupSetup.makeInboxMessageConsumable(messageKey);
-
-      expect(await bridge.getBridgeBalance()).toBe(DEPOSIT_AMOUNT);
-
-      const initiation = await bridge
-        // After claiming the deposit, Bob has a total balance of DEPOSIT_AMOUNT (ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT)
-        .claimOps(bob, BOB_DEPOSIT_AMOUNT, sharedSecret, messageLeafIndex, messageKey)
-        // The above deposited note will be destroyed (squashed) immediately for the withdraw or transfer below.
-        .withdrawOps(bob, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT)
-        .transferOps(bob, alice, DEPOSIT_AMOUNT - WITHDRAW_AMOUNT)
-        .submit(bob);
-
-      expect(await bridge.getPrivateBalance(bob)).toBe(0n);
-      expect(await bridge.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT - WITHDRAW_AMOUNT);
-      expect(await bridge.getBridgeBalance()).toBe(DEPOSIT_AMOUNT);
-
-      await rollupSetup.waitForReceiptProven(initiation.receipt);
-
-      await bridge.completeWithdraw(initiation, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT);
-
-      expect(await bridge.getBridgeBalance()).toBe(DEPOSIT_AMOUNT - WITHDRAW_AMOUNT);
+        expect(await bridge.getBridgeBalance()).toBe(DEPOSIT_AMOUNT - WITHDRAW_AMOUNT);
+      });
     });
   });
 });
