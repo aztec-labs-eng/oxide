@@ -30,11 +30,8 @@ interface INitroValidator {
 
   /// @notice Pre-stage the COSE-Sign1 signature verify, using the SHA-384 hash that was staged in
   ///         a prior `verifyAttestationHash` tx. See `verifyTeeAttestationSig` on TEEPortal.
-  function verifyAttestationSignature(
-    bytes32 attestationTbsKeccak,
-    bytes calldata signature,
-    bytes32 leafCertHash
-  ) external;
+  function verifyAttestationSignature(bytes32 attestationTbsKeccak, bytes calldata signature, bytes32 leafCertHash)
+    external;
 }
 
 /**

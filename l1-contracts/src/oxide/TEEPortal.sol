@@ -277,14 +277,11 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    *      return value of `verifyTeeAttestationHash`; `_leafCertHash` is the return value of
    *      `verifyTeeClientCert`.
    */
-  function verifyTeeAttestationSig(
-    bytes32 _attestationTbsKeccak,
-    bytes calldata _signature,
-    bytes32 _leafCertHash
-  ) external override(ITEEPortal) {
-    TEERegistrationLib.verifyAttestationSig(
-      TEE_NITRO_VALIDATOR, _attestationTbsKeccak, _signature, _leafCertHash
-    );
+  function verifyTeeAttestationSig(bytes32 _attestationTbsKeccak, bytes calldata _signature, bytes32 _leafCertHash)
+    external
+    override(ITEEPortal)
+  {
+    TEERegistrationLib.verifyAttestationSig(TEE_NITRO_VALIDATOR, _attestationTbsKeccak, _signature, _leafCertHash);
   }
 
   /**
