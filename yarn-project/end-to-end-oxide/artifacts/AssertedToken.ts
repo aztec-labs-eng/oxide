@@ -13,6 +13,12 @@ import AssertedTokenContractArtifactJson from '../../../noir-projects/asserted_t
 export const AssertedTokenContractArtifact = loadContractArtifact(AssertedTokenContractArtifactJson as NoirCompiledContract);
 
 
+      export type TransferEvent = {
+        from: AztecAddressLike
+to: AztecAddressLike
+amount: (bigint | number)
+      }
+    
 
 /**
  * Type-safe interface for contract AssertedToken;
@@ -174,5 +180,58 @@ admin: {
     withdraw: ((from: AztecAddressLike, l1_recipient: EthAddressLike, amount: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
   };
 
+  
+    public static get events(): { TransferEvent: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
+    return {
+      TransferEvent: {
+        abiType: {
+    "kind": "struct",
+    "fields": [
+        {
+            "name": "from",
+            "type": {
+                "kind": "struct",
+                "fields": [
+                    {
+                        "name": "inner",
+                        "type": {
+                            "kind": "field"
+                        }
+                    }
+                ],
+                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+            }
+        },
+        {
+            "name": "to",
+            "type": {
+                "kind": "struct",
+                "fields": [
+                    {
+                        "name": "inner",
+                        "type": {
+                            "kind": "field"
+                        }
+                    }
+                ],
+                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+            }
+        },
+        {
+            "name": "amount",
+            "type": {
+                "kind": "integer",
+                "sign": "unsigned",
+                "width": 128
+            }
+        }
+    ],
+    "path": "AssertedToken::TransferEvent"
+},
+        eventSelector: EventSelector.fromString("0xdff87100"),
+        fieldNames: ["from","to","amount"],
+      }
+    };
+  }
   
 }
