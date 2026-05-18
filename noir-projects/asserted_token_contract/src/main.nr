@@ -32,7 +32,12 @@ pub contract AssertedToken {
     use aztec::{
         authwit::auth::assert_current_call_valid_authwit,
         context::PrivateContext,
-        macros::{functions::{external, initializer, internal, only_self, view}, storage::storage},
+        macros::{
+            events::event,
+            functions::{external, initializer, internal, only_self, view},
+            storage::storage,
+        },
+        messages::message_delivery::MessageDelivery,
         note::{lifecycle::destroy_note, note_getter_options::NoteGetterOptions},
         protocol::{
             address::{AztecAddress, EthAddress},
@@ -47,6 +52,16 @@ pub contract AssertedToken {
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;
+
+    // Offchain event emitted on private-to-private transfers. Delivered to the
+    // recipient over the offchain message channel so XMTP / receiver-side
+    // tooling can verify a signed transfer envelope against on-chain state.
+    #[event]
+    struct TransferEvent {
+        pub from: AztecAddress,
+        pub to: AztecAddress,
+        pub amount: u128,
+    }
 
     #[storage]
     struct Storage<Context> {
@@ -216,6 +231,11 @@ pub contract AssertedToken {
             self.context,
             self.storage.balances.at(to).insert(AssertedNote::create(self.context, amount)),
         );
+
+        // Offchain receipt for the recipient. Lets a receiver (e.g. an XMTP
+        // peer) cross-check a signed transfer envelope against on-chain
+        // state via `getPrivateEvents` after the tx mines.
+        self.emit(TransferEvent { from, to, amount }).deliver_to(to, MessageDelivery.OFFCHAIN);
     }
 
     #[external("private")]
