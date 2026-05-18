@@ -18,9 +18,6 @@ import { CompleteAddress } from '@aztec/stdlib/contract';
 import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
-import type { AttestationData } from '@oxide/tee-attestation/attestation_data.js';
-import type { UserData } from '@oxide/tee-attestation/user_data.js';
-
 import { z } from 'zod';
 
 // TODO(alvaro): `schemas.Buffer32` upstream is `z.string().transform(Buffer32.fromString)`. `Buffer32.fromString`
@@ -154,7 +151,6 @@ export const ArchivedTxEffectsHintsSchema = zodFor<ArchivedTxEffectsHints>()(
 // TEE-side caps on the bridge primitives we accept per TokenOperation. Not part of the
 // signed preimage today (Noir side still verifies the 5-field shape); these bound how
 // many deposits / exits a caller may assert off-chain.
-export const MAX_DEPOSITS = 1;
 export const MAX_EXITS = 1;
 export const FORCED_EXIT_NULLIFIER_COUNT = 10;
 
@@ -294,22 +290,6 @@ export const BridgeContextSchema = zodFor<BridgeContext>()(
     l1ChainId: schemas.BigInt,
     l2Bridge: AztecAddress.schema,
     rollupVersion: schemas.BigInt,
-  }),
-);
-
-export const userDataSchema = zodFor<UserData>()(
-  z.object({
-    publicKeyX: schemas.Fr,
-    publicKeyY: schemas.Fr,
-    ethAddress: EthAddress.schema,
-    encryptionPublicKey: buffer32Schema,
-  }),
-);
-
-export const AttestationDataSchema = zodFor<AttestationData>()(
-  z.object({
-    attestation: schemas.Buffer,
-    userData: userDataSchema,
   }),
 );
 

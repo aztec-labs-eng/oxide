@@ -5,7 +5,7 @@ import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
-import { type BlockHeader, type OffchainEffect, TxHash } from '@aztec/stdlib/tx';
+import { type BlockHeader, OFFCHAIN_MESSAGE_IDENTIFIER, type OffchainEffect, TxHash } from '@aztec/stdlib/tx';
 
 import { extractMetadata } from '@oxide/tee/da_extractors.js';
 import type {
@@ -125,7 +125,15 @@ export function collectTokenEffects(
   tokenAddress: AztecAddress,
   offchainEffects: OffchainEffect[],
 ): CollectedTokenEffects {
-  const tokenOffchainEffects = offchainEffects.filter(e => e.contractAddress.equals(tokenAddress));
+  // Offchain messages (events delivered via `self.emit(...).deliver_to(_, OFFCHAIN)` and
+  // notes delivered via `deliver_offchain_message`) go through the same `emit_offchain_effect`
+  // oracle as the token-effect serializations parsed here, but their payload is
+  // `[OFFCHAIN_MESSAGE_IDENTIFIER, recipient, ...ciphertext]` — the identifier is a poseidon
+  // hash that overflows `Fr.toNumber()` if treated as a u8 effect type. Skip them; they're
+  // consumed by the recipient's `process_message` flow, not by the token-effect collector.
+  const tokenOffchainEffects = offchainEffects.filter(
+    e => e.contractAddress.equals(tokenAddress) && !e.data[0]?.equals(OFFCHAIN_MESSAGE_IDENTIFIER),
+  );
   if (tokenOffchainEffects.length === 0) {
     throw new Error(`No offchain effects found for contract ${tokenAddress}`);
   }

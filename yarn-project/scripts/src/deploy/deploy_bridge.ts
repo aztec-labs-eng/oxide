@@ -1,10 +1,11 @@
 import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
-import { EthAddress } from '@aztec/aztec.js/addresses';
+import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { ContractDeployer } from '@aztec/aztec.js/deployment';
 import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import { TestERC20Abi, TestERC20Bytecode } from '@aztec/l1-artifacts';
 
 import {
+  deployCertManager,
   deployEscapeDoorVerifier,
   deployMockPredicate,
   deployNitroValidator,
@@ -31,6 +32,7 @@ const GLOBAL_LIMIT = 10n ** 27n;
 const TX_LIMIT = 10n ** 27n;
 
 async function main() {
+  const productionMode = process.argv.includes('--production');
   const ctx = await setupContext({ l1: true });
   const { inboxAddress, outboxAddress, registryAddress, rollupAddress } = ctx.info.l1ContractAddresses;
   console.log(
@@ -45,28 +47,38 @@ async function main() {
   }
 
   // ──────────────────────────────────────────────────────────────────────
-  // Stage 0: provision the local TEE cert chain.
+  // Stage 0: provision the local TEE cert chain (skipped under --production).
   // We need the chain's `rootArgs` *before* deploying `TestCertManager` (it pins them at
   // construction). Generating now and persisting at the end means the on-chain validator and
   // the local enclave (`@oxide/tee-local`, which loads the same on-disk chain) agree on the
   // root. If a chain is already on disk, reuse it so we don't break an enclave that's already
   // bound to its leaf key + PCR0 allowlist entry.
+  // Under --production the real `CertManager` is deployed instead — it has the AWS Nitro root
+  // baked in as compile-time constants, so no local chain is needed and the only valid
+  // attestations are ones signed by `NsmAttestationProvider` inside a real Nitro enclave.
   // ──────────────────────────────────────────────────────────────────────
-  const localCertsDir = resolveLocalCertsDir();
-  const chainAlreadyOnDisk = existsSync(localCertsDir);
-  const certChain: TestCertChain = chainAlreadyOnDisk
-    ? loadCertChainFromDir(localCertsDir)
-    : generateTestCertChain({ cabundleCount: 0 });
-  console.log(
-    chainAlreadyOnDisk
-      ? `Reusing local TEE cert chain at ${localCertsDir}`
-      : `Generated fresh local TEE cert chain (will persist to ${localCertsDir} at end)`,
-  );
-  // Persist the cert chain (skipped on rerun — the on-disk chain is what the local enclave
-  // reads to sign attestations, and `TestCertManager` is already bound to its root).
-  if (!chainAlreadyOnDisk) {
-    writeCertChainToDir(localCertsDir, certChain);
-    console.log(`Persisted local TEE cert chain to ${localCertsDir}`);
+  let localCertsDir: string | undefined;
+  let certChain: TestCertChain | undefined;
+  if (productionMode) {
+    console.log(
+      'Production mode: skipping local TEE cert chain. CertManager will trust the AWS Nitro root only; ' +
+        'a LocalAttestationProvider-backed enclave will not be registerable against this deployment.',
+    );
+  } else {
+    localCertsDir = resolveLocalCertsDir();
+    const chainAlreadyOnDisk = existsSync(localCertsDir);
+    certChain = chainAlreadyOnDisk
+      ? loadCertChainFromDir(localCertsDir)
+      : generateTestCertChain({ cabundleCount: 0 });
+    console.log(
+      chainAlreadyOnDisk
+        ? `Reusing local TEE cert chain at ${localCertsDir}`
+        : `Generated fresh local TEE cert chain (will persist to ${localCertsDir} at end)`,
+    );
+    if (!chainAlreadyOnDisk) {
+      writeCertChainToDir(localCertsDir, certChain);
+      console.log(`Persisted local TEE cert chain to ${localCertsDir}`);
+    }
   }
 
   // ──────────────────────────────────────────────────────────────────────
@@ -80,9 +92,16 @@ async function main() {
   ]);
   console.log(`  TestERC20: ${tokenAddress}`);
 
-  console.log('Deploying TestCertManager (bound to local cert chain root)...');
-  const certManagerAddress = await deployTestCertManager(l1Client, certChain.rootArgs);
-  console.log(`  TestCertManager: ${certManagerAddress}`);
+  let certManagerAddress;
+  if (productionMode) {
+    console.log('Deploying CertManager (AWS Nitro root, production)...');
+    certManagerAddress = await deployCertManager(l1Client);
+    console.log(`  CertManager: ${certManagerAddress}`);
+  } else {
+    console.log('Deploying TestCertManager (bound to local cert chain root)...');
+    certManagerAddress = await deployTestCertManager(l1Client, certChain!.rootArgs);
+    console.log(`  TestCertManager: ${certManagerAddress}`);
+  }
 
   console.log('Deploying NitroValidator...');
   const nitroValidatorAddress = await deployNitroValidator(l1Client, certManagerAddress);
@@ -131,7 +150,7 @@ async function main() {
   const assertedTokenDeployer = new ContractDeployer(assertedTokenArtifact, ctx.wallet);
   const portalEthAddress = EthAddress.fromString(portalAddress.toString());
   const { contract: l2Token, receipt: l2TokenReceipt } = await assertedTokenDeployer
-    .deploy([portalEthAddress])
+    .deploy([portalEthAddress, 'Test', 'TST', 18, AztecAddress.ZERO, AztecAddress.ZERO])
     .send({ from: deployer.address, fee: { paymentMethod: ctx.paymentMethod } });
   console.log(`  L2 AssertedTokenContract: ${l2Token.address.toString()}`);
   console.log(`  deploy tx: ${l2TokenReceipt.txHash.toString()} (block ${l2TokenReceipt.blockNumber})`);
@@ -156,7 +175,9 @@ async function main() {
   console.log(`FORCED_EXIT_VERIFIER_ADDRESS=${forcedExitVerifierAddress}`);
   console.log(`PORTAL_ADDRESS=${portalAddress}`);
   console.log(`L2_TOKEN_ADDRESS=${l2Token.address.toString()}`);
-  console.log(`OXIDE_TEE_LOCAL_CERTS_DIR=${localCertsDir}`);
+  if (!productionMode) {
+    console.log(`OXIDE_TEE_LOCAL_CERTS_DIR=${localCertsDir}`);
+  }
 }
 
 /**

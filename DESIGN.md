@@ -418,12 +418,12 @@ Three systemd units (boot-ordered):
 ### 5.4 Bridge contract deployment
 
 `yarn workspace @oxide/scripts deploy:bridge` (read from `scripts/.env`):
-1. Provision a local TEE cert chain (or reuse on-disk) via `generateTestCertChain` / `loadCertChainFromDir`. Generated once, persisted under `OXIDE_TEE_LOCAL_CERTS_DIR`.
-2. L1 deploys (Sepolia or any chain): `TestERC20`, `TestCertManager` bound to the local cert chain root, `NitroValidator` (real, oxide-forked), `MockPredicate(true)`, `EscapeDoorVerifier`, `TEEPortal`.
+1. Provision a local TEE cert chain (or reuse on-disk) via `generateTestCertChain` / `loadCertChainFromDir`. Generated once, persisted under `OXIDE_TEE_LOCAL_CERTS_DIR`. Skipped under `--production`.
+2. L1 deploys (Sepolia or any chain): `TestERC20`, the cert manager, `NitroValidator` (real, oxide-forked), `MockPredicate(true)`, `EscapeDoorVerifier`, `TEEPortal`. Cert manager choice: `TestCertManager` bound to the local cert chain root by default, or the real `CertManager` (AWS Nitro root baked in as compile-time constants) under `--production`.
 3. L2 deploys: `AssertedTokenContract` bound to `portal.address`.
 4. `portal.initialize(l2Token.address.toField())`.
 
-Outputs the env vars the rest of the scripts read (`TOKEN_ADDRESS`, `PORTAL_ADDRESS`, `L2_TOKEN_ADDRESS`, etc.).
+Outputs the env vars the rest of the scripts read (`TOKEN_ADDRESS`, `PORTAL_ADDRESS`, `L2_TOKEN_ADDRESS`, etc.). `OXIDE_TEE_LOCAL_CERTS_DIR` is only emitted in the default (local) mode — `--production` deployments can only register enclaves whose attestations chain to the AWS Nitro root, i.e. real Nitro hardware running `NsmAttestationProvider`. A `LocalAttestationProvider`-backed enclave will not be registerable.
 
 ### 5.5 Enclave registration
 

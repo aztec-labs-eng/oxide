@@ -1,7 +1,7 @@
 import { jsonStringify } from '@aztec/foundation/json-rpc';
 
+import { AttestationDataSchema } from '@oxide/tee-attestation/attestation_data.js';
 import {
-  AttestationDataSchema,
   ExitFinalizationInputSchema,
   ExitFinalizationOutputSchema,
   ForcedExitFinalizationInputSchema,
