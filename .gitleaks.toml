@@ -1,0 +1,53 @@
+# gitleaks config — devops.md §5 Phase 0 task 0.4.
+#
+# Strategy: keep the upstream default rule set (latest gitleaks ships a curated
+# bundle covering AWS, GitHub, GCP, Slack, Stripe, OpenAI, etc.) and only add an
+# allowlist for the well-known protocol constants in this repo that look like
+# 64-character hex but are intentionally public values cross-checked by tests.
+
+title = "oxide gitleaks config"
+
+# Inherit upstream default rules.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known-public oxide protocol constants and well-known test values."
+paths = [
+  # Vendored / submodule code — we trust upstream review there.
+  '''^l1-contracts/lib/''',
+  # Oxide-side NitroValidator + CertManager forks. These embed AWS Nitro
+  # root-of-trust certificate hashes (public, published by AWS) — gitleaks'
+  # generic-api-key rule otherwise flags every 32-byte hex constant.
+  '''^l1-contracts/src/oxide/lib/''',
+  '''^l1-contracts/test/oxide/fixtures/''',
+  # Compiled Noir circuits (also .gitignore'd, but allow-list in case someone
+  # checks one in by accident; the hex constants inside are the circuit's own
+  # verification keys, not secrets).
+  '''^noir-projects/.*/target/''',
+  # Test snapshots are noisy and not a real secret leak.
+  '''(^|/)__snapshots__/''',
+  # Lockfiles can carry integrity hashes that trip generic rules.
+  '''(^|/)yarn\.lock$''',
+  '''(^|/)package-lock\.json$''',
+]
+
+regexes = [
+  # BRIDGE_CONSTANT_SECRET_HASH — the public deposit-secret hash. Mirrored across
+  # yarn-project/tee/src/types.ts, l1-contracts/src/oxide/TEEPortal.sol, and
+  # noir-projects/asserted_token_contract/src/content_hash.nr. Cross-language
+  # constant-sync tests guard it; gitleaks would flag the 64-hex sequence
+  # otherwise.
+  '''0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250''',
+
+  # Hardhat / anvil dev mnemonics + their derived addresses are public.
+  '''test test test test test test test test test test test junk''',
+]
+
+# Stopwords for entropy rules: don't fire on the literal `BRIDGE_CONSTANT_SECRET_HASH`
+# identifier or anything that contains "test" prominently in a path.
+stopwords = [
+  "BRIDGE_CONSTANT_SECRET_HASH",
+  "anvil",
+  "hardhat",
+]

@@ -15,3 +15,21 @@ codegenCache.json
 .local-certs/
 *.local.md
 
+# Terraform working dirs and per-stack state. We commit .terraform.lock.hcl for
+# the bootstrap and env stacks (provider-version pinning); test fixtures keep
+# their lock files local so adding a new fixture doesn't drag dependency churn
+# into the diff.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+terraform/test/fixtures/**/.terraform.lock.hcl
+
+# Saved plan files. Ephemeral, single-state-bound, occasionally contain values
+# we don't want in the public diff. Regenerate with `terraform plan -out`.
+*.tfplan
+*.tfplan.json
+plan.bin
+plan.json
+

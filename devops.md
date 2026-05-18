@@ -332,6 +332,12 @@ Each phase below is a self-contained slice. Phases that don't depend on each oth
 - `terraform plan` against each env is clean (no drift) and idempotent.
 - A planted secret in a test branch is caught by gitleaks.
 
+{
+  "cd-infra-dev" = "arn:aws:iam::694559095512:role/oxide-cd-infra-dev"
+  "ci-readonly-dev" = "arn:aws:iam::694559095512:role/oxide-ci-readonly-dev"
+}
+
+
 **Risks.**
 
 - Adopting an existing account means existing resources (the `oxide-tee-test` CFN stack, its EC2/IAM role, the `StackSet-AWS-QuickSetup-SSM-*` stacks) coexist with Terraform-managed resources. Mitigation: Terraform manages only NEW resources during Phase 0–3; the pre-existing CFN stack is `terraform import`-ed in Phase 4 with the behavior-equivalence test as the gate. Until then, document the boundary in `terraform/bootstrap/README.md` so nobody manually nukes the CFN stack thinking it's stale.
