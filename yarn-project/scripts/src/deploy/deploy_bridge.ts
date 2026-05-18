@@ -1,5 +1,5 @@
 import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
-import { EthAddress } from '@aztec/aztec.js/addresses';
+import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { ContractDeployer } from '@aztec/aztec.js/deployment';
 import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import { TestERC20Abi, TestERC20Bytecode } from '@aztec/l1-artifacts';
@@ -131,7 +131,7 @@ async function main() {
   const assertedTokenDeployer = new ContractDeployer(assertedTokenArtifact, ctx.wallet);
   const portalEthAddress = EthAddress.fromString(portalAddress.toString());
   const { contract: l2Token, receipt: l2TokenReceipt } = await assertedTokenDeployer
-    .deploy([portalEthAddress])
+    .deploy([portalEthAddress, 'Test', 'TST', 18, AztecAddress.ZERO, AztecAddress.ZERO])
     .send({ from: deployer.address, fee: { paymentMethod: ctx.paymentMethod } });
   console.log(`  L2 AssertedTokenContract: ${l2Token.address.toString()}`);
   console.log(`  deploy tx: ${l2TokenReceipt.txHash.toString()} (block ${l2TokenReceipt.blockNumber})`);
