@@ -3,6 +3,7 @@ import {
   BatchCall,
   type Contract,
   type ContractFunctionInteraction,
+  OffchainMessage,
   toSimulateOptions,
 } from '@aztec/aztec.js/contracts';
 import type { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
@@ -10,7 +11,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
-import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
+import { Capsule, OffchainEffect, type TxReceipt } from '@aztec/stdlib/tx';
 
 import { getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
 import type {
@@ -81,6 +82,13 @@ export interface SubmitResult {
   tokenOperation: TokenOperation;
   /** TEE signatures, indexed in operation order. */
   signOutput: SignTokenOperationOutput;
+  /**  We are returing these to maintain a similar interface to the AztecJS Send Method
+   Return the offchain effects */
+  offchainEffects: OffchainEffect[];
+  /** Return the offchain messages */
+  offchainMessages: OffchainMessage[];
+  /** Return the anchor block timestamp */
+  anchorBlockTimestamp: bigint;
 }
 
 function buildOperationCall(contract: Contract, op: Operation, capsules: Capsule[]): ContractFunctionInteraction {
@@ -266,7 +274,14 @@ export async function submit(
     }),
   );
 
-  const { receipt } = await new BatchCall(wallet, realBatchCalls).send({ from, fee });
+  const { receipt, offchainEffects, offchainMessages } = await new BatchCall(wallet, realBatchCalls).send({ from, fee });
 
-  return { receipt, tokenOperation, signOutput };
+  return { 
+    receipt, 
+    tokenOperation, 
+    signOutput, 
+    offchainEffects, 
+    offchainMessages, 
+    anchorBlockTimestamp: anchorBlockHeader.globalVariables.timestamp
+  };
 }
