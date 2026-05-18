@@ -109,7 +109,9 @@ Proposed environment layout — needs owner ratification (§3).
 | `staging` | Sepolia               | Aztec testnet | real Predicate fork (or mock with audit log) | multi-AZ EC2 stack, deployed by `<artifact>-v*-rc*` tags on `main` | 2-of-3 (project team)        | release rehearsal   |
 | `prod`    | Ethereum mainnet      | Aztec mainnet | real Predicate                               | multi-AZ EC2 stack, manual approval gate                           | 3-of-5 (project team + cold) | end-user bridge     |
 
-Each env lives in its own AWS account under an AWS Organizations root. Cross-account access is via SSO + Identity Center permission sets, not direct IAM users. The dashboard is in a dedicated "observability" account that has read-only access to dev/staging/prod via a `CrossAccountObservabilityViewer` role.
+Each env lives in its own AWS account under **aztec-labs' existing AWS Organization** (federated to Google Workspace via SAML through AWS IAM Identity Center; the SSO portal already exposes the `Aztec Enclave` account `694559095512`). Cross-account access for humans is via Identity Center permission sets that aztec-labs admins assign per Google identity. The dashboard is in a dedicated "observability" account that has read-only access to dev/staging/prod via a `CrossAccountObservabilityViewer` role.
+
+**Phase 0 only onboards `oxide-dev`, which is the existing `Aztec Enclave` sub-account `694559095512`** — adopted in place rather than provisioned fresh, since the account is already single-purpose-oxide. It does NOT touch the Org root, Identity Center, or org-level CloudTrail (`aztec-ca-sentinel` in `eu-west-2`) — those are aztec-labs-owned. `oxide-staging`, `oxide-prod`, and the observability sub-account are requested from `joe@aztec-labs.com` (mgmt account `278380418400`) and onboarded later — staging when Phase 2 first needs it, prod ahead of the Phase 10 cutover, observability when Phase 6 lands. The account-baseline module and OIDC pattern are designed so onboarding each new sub-account is `terraform apply` only, no schema redesign. Home region: `us-east-1`.
 
 ---
 
@@ -117,7 +119,7 @@ Each env lives in its own AWS account under an AWS Organizations root. Cross-acc
 
 These are the choices that, if changed later, force significant rework. Each has a recommendation with rationale; flag any you'd override before we start.
 
-- **D1. IaC tool: Terraform, sharing obsidion-wallet's AWS Organization bootstrap.** The sibling `obsidion-wallet` repo (`~/apps/obsidion-wallet`) already runs Terraform with an S3 state backend + DynamoDB lock and owns the AWS Organization, OIDC providers, CloudTrail, IAM Identity Center, and per-env account scaffolding. Oxide enrolls under the same Org as additional accounts and reuses obsidion's foundation modules (`terraform/bootstrap/`, `terraform/modules/secrets`, `terraform/modules/network`). The original D1 reasoning (TS-native CDK, type-safe constructs) is real but loses to "one IaC toolchain across both production AWS footprints operated by the same humans" — re-doing AWS Org / OIDC / CloudTrail / SSO in CDK would be pure duplication, and a second state-backend story for operators to learn. Alternatives considered and rejected: raw CloudFormation (composition gets painful and doesn't share with obsidion), AWS CDK (TS ergonomics nice but the foundation-layer duplication is decisive). Recommend Terraform.
+- **D1. IaC tool: Terraform; oxide enrolls under aztec-labs' existing AWS Organization.** aztec-labs already runs Org `o-52h87hybly` (FeatureSet ALL, SCPs enabled), management account `278380418400` (`joe@aztec-labs.com`), federated to Google Workspace via SAML through AWS IAM Identity Center. The existing `Aztec Enclave` sub-account `694559095512` is currently single-purpose (only the `oxide-tee-test` CloudFormation rig from `enclave/aws/stack.yaml` + org-managed `StackSet-AWS-QuickSetup-SSM-*` glue) and is **adopted as `oxide-dev`** rather than asking Joe to provision a parallel account. Discovery showed `AdministratorAccess` on this account, no existing S3/DynamoDB/KMS/ECR/OIDC, region `us-east-1`. Oxide does NOT create a parallel Org. Future asks to Joe: `oxide-staging` ahead of Phase 2, `oxide-prod` ahead of Phase 10, observability ahead of Phase 6. Oxide's `terraform/bootstrap/` module handles only the *workload-side*: state backend (S3 + DynamoDB + KMS in `oxide-dev`), per-account baseline tags + default encryption + observability role, and the GitHub OIDC provider/roles. Org root, OUs, Identity Center, and org-level CloudTrail (`aztec-ca-sentinel` in `eu-west-2`) are aztec-labs-owned and *not* in oxide's Terraform. Terraform is the tool choice on its own merits (mature AWS provider, well-trodden S3+DynamoDB state-backend story, infra layer not coupled to a Node runtime); alternatives considered and rejected: AWS CDK (Node-runtime bootstrap dependency for an infra layer that should outlive any single language stack), raw CloudFormation (composition gets painful at scale, no `plan` ergonomics). **Phase 0 scope:** onboard `oxide-dev` (= the existing `Aztec Enclave` account) only; staging/prod added later via the same `terraform/modules/oxide-account/` module. State backend bootstrap: "local-state apply, then `terraform init -migrate-state` into S3" — inside the `oxide-dev` account. **The existing `oxide-tee-test` CFN stack stays running** until Phase 4 migrates it to Terraform via the behavior-equivalence test gate.
 - **D2. CI provider: GitHub Actions.** The repo is on GitHub (per `gh` use in `~/.claude/rules`). Self-hosted runners only for the EIF reproducibility job (needs Nitro-capable hardware to run `nitro-cli build-enclave` and capture measurements). All other jobs on hosted runners. Alternative: CircleCI / BuildKite (more capable but new account/billing). Recommend GHA. USER INPUT: Approved. Use GHA.
 - **D3. CD trigger model: trunk + per-artifact tags.** `main` is the only long-lived branch. There are no `release/*` branches; staging and prod are tag-driven so each artifact's deploy semantics map cleanly to its own trigger.
   - **Dev:** every merge to `main` fans out to per-artifact dev pipelines (libs to `npm@dev`, proxy/scripts/EIF to dev ECR, infra `terraform apply` against the dev env, fresh L1+L2 bridge to `dev-<sha>` per Phase 2.5, dev TEE rolled to the ASG per Phase 3.5).
@@ -184,14 +186,14 @@ No-op guards in the helpers (and re-asserted in CI):
 
 ### 3.5.3 Where versions live
 
-| Artifact                                | Source-of-truth version                                                                                                              | Bumped by                       |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
-| npm libs + TS workspaces                | `<workspace>/package.json`                                                                                                           | Changesets                      |
-| Proxy / scripts / UI workspaces | `<workspace>/package.json` (same field; published as Docker tag, S3 key, etc. — not to npm for the non-lib ones) | Changesets                      |
+| Artifact                           | Source-of-truth version                                                                                                                                         | Bumped by                       |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| npm libs + TS workspaces           | `<workspace>/package.json`                                                                                                                                      | Changesets                      |
+| Proxy / scripts / UI workspaces    | `<workspace>/package.json` (same field; published as Docker tag, S3 key, etc. — not to npm for the non-lib ones)                                                | Changesets                      |
 | Terraform modules (`@oxide/infra`) | `terraform/package.json` (private; exists for Changesets discovery only). The Terraform code itself lives under `terraform/modules/**` and `terraform/envs/**`. | Changesets                      |
-| L1 + L2 contract deploy state           | `infra/contracts/manifests/<env>.json`                                                                                               | Human PR                        |
-| Contract release event                  | `contracts-v*` git tag                                                                                                               | `yarn release:contracts` helper |
-| EIF (per env)                           | `tee-v*` git tag + resulting PCR0 in `pcr0-registry.json`                                                                            | `yarn release:tee` helper       |
+| L1 + L2 contract deploy state      | `infra/contracts/manifests/<env>.json`                                                                                                                          | Human PR                        |
+| Contract release event             | `contracts-v*` git tag                                                                                                                                          | `yarn release:contracts` helper |
+| EIF (per env)                      | `tee-v*` git tag + resulting PCR0 in `pcr0-registry.json`                                                                                                       | `yarn release:tee` helper       |
 
 ### 3.5.4 Claude hooks (the heart of "Claude manages changesets as it works")
 
@@ -261,17 +263,17 @@ The default `/tdd` cycle is "write a failing test, make it pass, refactor, verif
 
 ### 4.1 Test layer per artifact
 
-| Artifact                        | RED layer                                                | GREEN                          | IMPROVE                   | VERIFY                                                       |
-| ------------------------------- | -------------------------------------------------------- | ------------------------------ | ------------------------- | ------------------------------------------------------------ |
+| Artifact                        | RED layer                                                                                                                      | GREEN                          | IMPROVE                   | VERIFY                                                                                                    |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ | ------------------------- | --------------------------------------------------------------------------------------------------------- |
 | Terraform module                | `terraform plan -out` JSON-parse asserts the wrong resource set; `tflint` / `tfsec` / `Checkov` / OPA-Conftest policy violates | implement module               | extract submodule         | `terraform plan` clean against a golden snapshot, all policy bundles green, `terraform validate` succeeds |
-| GHA workflow                    | `act` local run fails or workflow-syntax linter fails    | write workflow                 | extract reusable workflow | round-trip on a PR branch; verify required-checks pass       |
-| Deploy script                   | shellcheck + bats test fails                             | write script                   | extract helpers           | dry-run on dev env                                           |
-| Smoke test (post-deploy)        | smoke check returns non-zero on intentionally broken env | bring env up                   | extract assertion helper  | run against fresh deploy of every env                        |
-| HA scenario (e.g. kill enclave) | chaos test fails because no failover                     | implement ASG + warm standby   | tune drain order          | re-run chaos test, verify recovery SLO                       |
-| Dashboard widget                | metric-fixture test asserts `0 datapoints == alarm`      | wire metric publish            | tune threshold            | publish a synthetic event, watch alarm trip                  |
-| Runbook                         | tabletop exercise reveals missing step                   | author runbook                 | revise after dry-run      | annual drill                                                 |
-| Operations UI                   | playwright e2e fails on golden path                      | build pages                    | extract components        | playwright against staging                                   |
-| Multisig flow                   | hardhat fork test fails (`onlyOwner` reverts)            | propose tx to Safe, sign, exec | extract proposal helper   | mainnet fork-test of the actual proposal calldata            |
+| GHA workflow                    | `act` local run fails or workflow-syntax linter fails                                                                          | write workflow                 | extract reusable workflow | round-trip on a PR branch; verify required-checks pass                                                    |
+| Deploy script                   | shellcheck + bats test fails                                                                                                   | write script                   | extract helpers           | dry-run on dev env                                                                                        |
+| Smoke test (post-deploy)        | smoke check returns non-zero on intentionally broken env                                                                       | bring env up                   | extract assertion helper  | run against fresh deploy of every env                                                                     |
+| HA scenario (e.g. kill enclave) | chaos test fails because no failover                                                                                           | implement ASG + warm standby   | tune drain order          | re-run chaos test, verify recovery SLO                                                                    |
+| Dashboard widget                | metric-fixture test asserts `0 datapoints == alarm`                                                                            | wire metric publish            | tune threshold            | publish a synthetic event, watch alarm trip                                                               |
+| Runbook                         | tabletop exercise reveals missing step                                                                                         | author runbook                 | revise after dry-run      | annual drill                                                                                              |
+| Operations UI                   | playwright e2e fails on golden path                                                                                            | build pages                    | extract components        | playwright against staging                                                                                |
+| Multisig flow                   | hardhat fork test fails (`onlyOwner` reverts)                                                                                  | propose tx to Safe, sign, exec | extract proposal helper   | mainnet fork-test of the actual proposal calldata                                                         |
 
 ### 4.2 Coverage gates we enforce in CI
 
@@ -299,15 +301,15 @@ Each phase below is a self-contained slice. Phases that don't depend on each oth
 
 ### Phase 0 — Foundation
 
-**Goal.** AWS account topology under the shared obsidion-wallet Organization, IAM via SSO, OIDC trust to GitHub, GHA repo prerequisites, a Terraform workspace + S3/DynamoDB state backend.
+**Goal.** Onboard `oxide-dev` (the existing `Aztec Enclave` account `694559095512`, adopted in place) with a state backend, account baseline, OIDC trust to GitHub, and GHA repo prerequisites. Staging/prod sub-accounts deferred.
 
-**Dependencies.** D1–D5 ratified. Read access to obsidion-wallet's `terraform/bootstrap/` module (it's the same Org, so the module is shared, not copied).
+**Dependencies.** D1–D5 and D12 ratified. AWS CLI profile `oxide` configured for the `AdministratorAccess` SSO session into `694559095512` (already verified working). No admin coordination needed for Phase 0; Joe is looped in only when Phase 2 / Phase 10 need new sub-accounts.
 
 **Tasks (TDD-discipline).**
 
-0.1 RED: write a `terraform plan -out plan.bin` + `terraform show -json plan.bin | jq` assertion test that fails until obsidion's `terraform/bootstrap/` module has been extended to enroll oxide's new accounts (`oxide-dev`, `oxide-staging`, `oxide-prod`) into the existing Organization with the right OU placement, account tags, default-encryption-on-everything, and a `CrossAccountObservabilityViewer` role in each. GREEN: extend the obsidion bootstrap module (PR against `~/apps/obsidion-wallet`) to add the oxide accounts; consume those outputs from oxide's own `terraform/envs/<env>/main.tf` via a `terraform_remote_state` data source. IMPROVE: factor any oxide-specific account configuration into `terraform/modules/oxide-account/`.
+0.1 Setup: optionally set the account alias to `oxide-dev` (`aws iam create-account-alias --account-alias oxide-dev --profile oxide`) for cosmetic clarity in the SSO portal. RED: write a `terraform plan -out plan.bin` + `terraform show -json plan.bin | jq` assertion test that fails until oxide's `terraform/bootstrap/` module stands up *inside `oxide-dev` (`694559095512`, region `us-east-1`)*: (a) the S3 state-backend bucket (`oxide-tfstate-<account-id>`, versioned, encrypted with the KMS key from this same apply) + DynamoDB lock table (`oxide-tfstate-locks`) + KMS key; (b) account-baseline configuration via `terraform/modules/oxide-account/` (mandatory account tags, default-encryption-on-everything, regional config, `CrossAccountObservabilityViewer` role placeholder for the future observability account to assume). The module deliberately scopes itself to *workload-side* settings only — it does NOT touch the Org root, OUs, Identity Center, account creation, or org-level CloudTrail (the org-level `aztec-ca-sentinel` trail in `eu-west-2` already covers audit). GREEN: implement `terraform/bootstrap/`; do the first apply against local state using the `AWS_PROFILE=oxide` SSO session, then `terraform init -migrate-state` to move state into the S3 bucket that same apply just created. IMPROVE: parameterize `oxide-account/` on account-id so staging/prod (Phase 2 / Phase 10) reuse the same shape via the same `terraform apply`. **Existing CFN stacks to leave alone:** `oxide-tee-test` (the live test rig — Phase 4 migrates it) and `StackSet-AWS-QuickSetup-SSM-*` (managed from the Org mgmt account; not ours to modify).
 0.2 RED: write a workflow-syntax test (`actionlint`) that requires every workflow to declare `permissions: read-all` at top level and only widen per-job. GREEN: add a `.github/workflows/_meta/lint-workflows.yml` that enforces this. IMPROVE: extract to a reusable workflow.
-0.3 RED: write a bats test that calls `aws sts get-caller-identity` via the OIDC role-assumption helper and fails until the trust policy is correct. GREEN: extend the obsidion bootstrap module's `terraform/modules/github-oidc/` to mint per-(env, service) OIDC roles for the oxide repo. VERIFY: in a dummy PR, hit the role from GHA and see the identity.
+0.3 RED: write a bats test that calls `aws sts get-caller-identity` via the OIDC role-assumption helper and fails until the trust policy is correct. GREEN: add `terraform/modules/github-oidc/` to mint the GitHub OIDC provider in the `oxide-dev` sub-account and a per-service IAM role (one per pipeline that needs AWS access from CI). The module takes an account-id parameter so it can be reused as-is in staging/prod when those accounts land. The OIDC trust policy is scoped to the oxide GitHub repo + specific workflow/branch refs (not `*`). VERIFY: in a dummy PR, hit the dev role from GHA and see the identity.
 0.4 RED: write a forbid-secrets test (`gitleaks` config in CI) that fails on plaintext keys. GREEN: configure gitleaks for the repo, allow-list the known `BRIDGE_CONSTANT_SECRET_HASH = 0x1f8eff…` constant explicitly. IMPROVE: pre-commit hook locally.
 0.5 RED: write a `terraform plan` assertion test that demands a `terraform/modules/env-registry/` module emitting a JSON file (per env) that lists `local | dev | staging | prod` with their account IDs + L1 chain + L2 chain. GREEN: implement the module; the emitted JSON is published as a Terraform `output` and copied into `yarn-project/scripts/src/generated/env-registry.json` by a `terraform output -json env_registry > …` post-apply step. IMPROVE: codegen TS types for the rest of the workspace to import (`scripts/codegen/env-registry.ts`).
 0.6 Document the topology in a new `infra/README.md`. (Doc-only task; no test.)
@@ -317,8 +319,8 @@ Each phase below is a self-contained slice. Phases that don't depend on each oth
 **Deliverables.**
 
 - New `terraform/` directory at repo root with `terraform/envs/{dev,staging,prod}/`, `terraform/modules/`, and `terraform/package.json` (`@oxide/infra`, `private: true`, exists for Changesets discovery; the actual Terraform code is the artifact). Hooked into `bootstrap.sh` so `./bootstrap.sh` runs `terraform fmt -check` + `terraform validate` across all envs.
-- S3 state backend bucket + DynamoDB lock table reused from obsidion's shared account (oxide gets its own state-key prefix `oxide/<env>/terraform.tfstate`).
-- AWS Organizations layout: oxide-dev, oxide-staging, oxide-prod accounts enrolled under the existing obsidion-managed Org.
+- S3 state backend bucket + DynamoDB lock table + KMS key in `oxide-dev` (`694559095512`, `us-east-1`); state-key prefix `oxide/<env>/terraform.tfstate`. Bootstrap state migrated from local into S3 on first apply. (Plan: revisit moving the state backend into a dedicated `oxide-shared` services account in Phase 4 if/when that account is requested from aztec-labs.)
+- `oxide-dev` baselined via `terraform/modules/oxide-account/` (the account already existed as `Aztec Enclave`; this adopts it). The Org root, Identity Center, and org-level CloudTrail remain aztec-labs-owned and untouched. `oxide-staging` and `oxide-prod` requested from `joe@aztec-labs.com` and onboarded later (Phase 2 / Phase 10) using the same module.
 - OIDC role per env account, callable from GHA.
 - `.github/workflows/_meta/lint-workflows.yml` + `gitleaks.yml` running on every PR.
 - `.claude/hooks/check_changesets.sh` + `.claude/hooks/suggest_changeset.sh` + `.claude/hooks/routine_artifacts.tsv` + updated `.claude/settings.json`.
@@ -332,8 +334,10 @@ Each phase below is a self-contained slice. Phases that don't depend on each oth
 
 **Risks.**
 
-- Org-level changes require AWS billing owner involvement; allow lead time.
+- Adopting an existing account means existing resources (the `oxide-tee-test` CFN stack, its EC2/IAM role, the `StackSet-AWS-QuickSetup-SSM-*` stacks) coexist with Terraform-managed resources. Mitigation: Terraform manages only NEW resources during Phase 0–3; the pre-existing CFN stack is `terraform import`-ed in Phase 4 with the behavior-equivalence test as the gate. Until then, document the boundary in `terraform/bootstrap/README.md` so nobody manually nukes the CFN stack thinking it's stale.
+- The state-backend bootstrap is the riskiest oxide-controlled step: local state holds the *only* knowledge of the bucket+lock-table until migration succeeds. Mitigation: commit the bootstrap module's `.terraform.lock.hcl` early, keep the local `terraform.tfstate` out of git but back it up to a private location (e.g. `aws s3 cp` into a personal bucket, or encrypted to ops-team key) before running `init -migrate-state`, and document the recovery path in `terraform/bootstrap/README.md`.
 - OIDC trust policy bugs are easy to write and produce confusing "access denied" failures; the bats test in 0.3 is the only thing that catches them early.
+- aztec-labs SCPs (Org has `FeatureSet=ALL` with SCPs enabled) may silently deny actions we'd otherwise expect to succeed. Surface any unexpected `Deny` early by running 0.1's GREEN apply end-to-end before assuming the baseline module is "right"; ask Joe if anything blocks us.
 
 ---
 
@@ -480,7 +484,7 @@ This manifest is the source of truth for "what enclaves can sign for this portal
 
 3.2.1 RED: `enclave/test/reproduce.sh` builds the EIF twice and asserts byte-identical EIF + measurements. Currently fails because Dockerfile pulls `node:24-slim` without a digest pin. GREEN: pin all `FROM` statements by digest, set `SOURCE_DATE_EPOCH`, pin `nsm-attest` build tooling, freeze CRS download (already done — CRS is fetched once during build and is bit-stable). IMPROVE: capture build-arg fingerprint into `measurements.json` for forensic clarity.
 
-3.2.2 RED: two-runner build test. GREEN: schedule a matrix across two self-hosted Nitro runners; assert identical PCR0. (This requires `terraform/modules/nitro-runner-asg/` to provision a Nitro-capable self-hosted GHA runner ASG; first instance of an oxide-specific Terraform module that obsidion doesn't need.)
+3.2.2 RED: two-runner build test. GREEN: schedule a matrix across two self-hosted Nitro runners; assert identical PCR0. (This requires `terraform/modules/nitro-runner-asg/` to provision a Nitro-capable self-hosted GHA runner ASG.)
 
 3.2.3 RED: bridge-context determinism test. Build with two different bridge-context tuples and assert PCR0 differs. (This guarantees the bridge-context arg is actually flowing into PCR0.) GREEN by construction (already true per the Dockerfile design); test is a regression guard.
 
@@ -540,7 +544,7 @@ A new TEE PCR0 becomes *active* on a portal only after the multisig executes the
 
 ### Phase 4 — IaC consolidation
 
-**Goal.** Everything we run on AWS is managed by the `terraform/` modules (sharing obsidion-wallet's foundation modules where it makes sense). The old `enclave/aws/stack.yaml` CloudFormation file is migrated and removed (with a behavior-equivalence test as the gate).
+**Goal.** Everything we run on AWS is managed by the `terraform/` modules. The old `enclave/aws/stack.yaml` CloudFormation file is migrated and removed (with a behavior-equivalence test as the gate).
 
 **Dependencies.** Phase 0 (Terraform workspace + state backend + Org enrollment in place), Phase 1 (CI runs).
 
@@ -548,13 +552,13 @@ A new TEE PCR0 becomes *active* on a portal only after the multisig executes the
 
 4.1 RED: pin the current `enclave/aws/stack.yaml` deployed-state by running `terraformer import` against the live dev box and snapshotting the `terraform plan` diff. GREEN: hand-port the resources into `terraform/modules/nitro-host/` until the diff is empty (or knowingly improved with explicit before/after notes). VERIFY: `terraform apply` against a throwaway account, then run the existing `enclave/aws/deploy.sh` against it; smoke must pass.
 
-4.2 Add modules for: ECR repos (reuse if a generic obsidion module exists, otherwise add `terraform/modules/oxide-ecr/`), S3 buckets (proxy bundles, pcr0-registry, registration UI, predicate docs), CloudFront distributions, ACM certs, Route53 records, SSM Parameter Store paths, Secrets Manager entries (use obsidion's `terraform/modules/secrets` directly), the observability cross-account role.
+4.2 Add modules for: ECR repos (`terraform/modules/oxide-ecr/`), S3 buckets (proxy bundles, pcr0-registry, registration UI, predicate docs), CloudFront distributions, ACM certs, Route53 records, SSM Parameter Store paths, Secrets Manager entries (`terraform/modules/secrets/`), the observability cross-account role.
 
-4.3 RED: tflint + tfsec + Checkov + OPA-Conftest policy bundles clean across all modules (treat S3-without-encryption, IAM-wildcard-action, public-bucket, missing-VPC-flow-logs, etc. as errors — same policy set obsidion uses, imported as a shared bundle). GREEN: tighten IAM, enable bucket logging, enable CloudTrail. IMPROVE: extract `terraform/modules/secure-bucket/` and `terraform/modules/secure-role/` (or re-use obsidion's if equivalent).
+4.3 RED: tflint + tfsec + Checkov + OPA-Conftest policy bundles clean across all modules (treat S3-without-encryption, IAM-wildcard-action, public-bucket, missing-VPC-flow-logs, etc. as errors). GREEN: tighten IAM, enable bucket logging, enable CloudTrail. IMPROVE: extract `terraform/modules/secure-bucket/` and `terraform/modules/secure-role/`.
 
-4.4 Add a `terraform-plan` GHA workflow (`.github/workflows/terraform-plan.yml`) that, on every PR touching `terraform/**`, runs `terraform plan` for each affected env and posts the human-readable diff as a sticky PR comment. Use the existing obsidion approach if it has one (it almost certainly does).
+4.4 Add a `terraform-plan` GHA workflow (`.github/workflows/terraform-plan.yml`) that, on every PR touching `terraform/**`, runs `terraform plan` for each affected env and posts the human-readable diff as a sticky PR comment.
 
-**Deliverables.** Terraform-managed AWS infra rooted at `terraform/`, policy bundles clean, the old CloudFormation file removed, obsidion's shared modules referenced rather than copied.
+**Deliverables.** Terraform-managed AWS infra rooted at `terraform/`, policy bundles clean, the old CloudFormation file removed.
 
 **Verification.** Existing `enclave/aws/deploy.sh` still works against the new infra. tflint/tfsec/Checkov/OPA-Conftest clean. Diff-on-PR posts.
 
@@ -642,7 +646,7 @@ This is the per-component HA work. The matrix is in §6; the build-out per compo
 
 **Tasks.**
 
-6.1 RED: `terraform plan` JSON-snapshot test of a `terraform/modules/dashboard/` module that includes widgets for: enclave fleet health, request rate, p50/p99 latency, error rate, attestation freshness; proxy request rate + 4xx/5xx; portal `frozen` flag; cap utilization; block-lag; PCR0 registry drift; multisig pending-tx count; L1 RPC error rate; L2 sandbox-call error rate. (Reuse obsidion's `terraform/modules/dashboard` shape if it's already factored that way — the widget *contents* are oxide-specific but the module skeleton can be shared.)
+6.1 RED: `terraform plan` JSON-snapshot test of a `terraform/modules/dashboard/` module that includes widgets for: enclave fleet health, request rate, p50/p99 latency, error rate, attestation freshness; proxy request rate + 4xx/5xx; portal `frozen` flag; cap utilization; block-lag; PCR0 registry drift; multisig pending-tx count; L1 RPC error rate; L2 sandbox-call error rate.
 6.2 GREEN: implement the dashboard. Use composite alarms for "service down" rollups.
 6.3 RED: synthetic event test — publish a fake "freeze" event to the relevant log group and assert the matching alarm trips and emits a PagerDuty / Slack notification.
 6.4 GREEN: wire the alarms to whatever paging vendor is chosen (recommend PagerDuty for prod, Slack for dev/staging).
@@ -902,14 +906,17 @@ GREEN: ensure the proposal-producer CLI works end-to-end.
 terraform/                  # IaC root; `terraform/package.json` is @oxide/infra (private; Changesets discovery only)
   package.json
   README.md
+  bootstrap/                 # State backend (S3 + DynamoDB + KMS) + account baseline inside oxide-dev; first-time local-state apply. Does NOT manage Org/Identity Center (aztec-labs-owned).
   envs/
-    dev/main.tf              # composes the oxide-* modules + obsidion shared modules for dev
-    staging/main.tf
-    prod/main.tf
+    dev/main.tf              # composes the oxide-* modules for the oxide-dev sub-account
+    staging/main.tf          # added in Phase 2 when staging account is enrolled
+    prod/main.tf             # added in Phase 10 when prod account is enrolled
   modules/
     env-registry/            # emits per-env JSON consumed by yarn-project/scripts
-    oxide-account/           # account-level guardrails not covered by obsidion's bootstrap
-    oxide-ecr/               # ECR repos + lifecycle policies (or thin wrapper over obsidion-ecr)
+    oxide-account/           # reusable Organizations sub-account baseline (encryption defaults, CloudTrail, observability role)
+    github-oidc/             # GitHub OIDC provider + per-service IAM role; account-id parameterized
+    secrets/                 # AWS Secrets Manager wrapper with rotation defaults
+    oxide-ecr/               # ECR repos + lifecycle policies
     nitro-host/              # replaces enclave/aws/stack.yaml
     enclave-fleet/           # multi-AZ ASG + NLB
     nitro-runner-asg/        # self-hosted GHA runner ASG for reproducible EIF builds
@@ -919,11 +926,9 @@ terraform/                  # IaC root; `terraform/package.json` is @oxide/infra
     pcr0-registry/           # public S3 bucket + CloudFront for pcr0-registry.json
     dashboard/               # CloudWatch dashboard + alarms + paging integration
     cross-account-observability/
-  shared/                    # ad-hoc shims that point at obsidion modules
-    obsidion-bootstrap.tf    # data "terraform_remote_state" "obsidion_bootstrap" { … }
-    obsidion-secrets.tf
-    obsidion-network.tf
-  policies/                  # OPA/Conftest bundles (mirror of obsidion's)
+    secure-bucket/           # extracted in Phase 4 IMPROVE
+    secure-role/             # extracted in Phase 4 IMPROVE
+  policies/                  # OPA/Conftest bundles
     iam.rego
     s3.rego
     ...
@@ -1010,7 +1015,7 @@ Total ~52 person-days. Parallelizable to ~6 weeks with two engineers.
 
 ### Open questions (need owner answers before we start)
 
-- Q1. Account topology: do we already have AWS Organizations + SSO set up, or do we need to create them from scratch?
+- ~~Q1. Account topology: do we already have AWS Organizations + SSO set up, or do we need to create them from scratch?~~ **Answered:** aztec-labs runs Org `o-52h87hybly` (mgmt account `278380418400`, `joe@aztec-labs.com`), FeatureSet ALL, SCPs enabled, federated to Google Workspace via SAML through AWS IAM Identity Center. The existing `Aztec Enclave` sub-account `694559095512` is adopted as `oxide-dev` (was already single-purpose oxide — only the `oxide-tee-test` CFN rig + org-managed SSM glue). Region: `us-east-1`. Operator access via SSO `AdministratorAccess` permission set (mitchell@aztec-labs.com confirmed). `oxide-staging` and `oxide-prod` requested from Joe when Phase 2 / Phase 10 need them.
 - Q2. Domain: what root domain do we use? (Plan assumes `oxide.example`.)
 - Q3. Paging vendor: PagerDuty, Opsgenie, Slack-only?
 - Q4. Predicate strategy on testnet: stay with `MockPredicate(true)` or front a real Predicate fork?
@@ -1041,4 +1046,4 @@ Total ~52 person-days. Parallelizable to ~6 weeks with two engineers.
 
 ---
 
-End of plan. Owner: please ratify §3 (D1–D11) and answer §10 open questions; once those are settled the Phase 0 tasks can be turned into a task list and started.
+End of plan. Owner: please ratify §3 (D1–D12) and answer the remaining §10 open questions (Q1 answered above); once those are settled the Phase 0 tasks can be turned into a task list and started.
