@@ -1,0 +1,176 @@
+name: cd-dev
+
+# One-shot deploy of the entire dev environment for a single `dev-*` tag.
+#
+# Job order is the dependency chain that subsequent work will fill in:
+#   verify-tag        — guardrails (this job is real; everything below is stubbed)
+#   build-eif         — reproducible Nitro EIF build, capture PCR0
+#   terraform-apply   — apply terraform/envs/dev
+#   push-images       — push EIF + proxy + scripts images to ECR
+#   publish-libs      — npm publish @oxide/oxide-client + @oxide/tee-attestation
+#   deploy-bridge     — deploy a fresh L1 + L2 portal pair
+#   register-enclave  — rebuild EIF against the new portal context + register on-chain
+#   sync-static-sites — S3 sync + CloudFront invalidate
+#   update-env-registry — append the new tuple to dev.json
+#   smoke             — deposit → claim → balance check + /health
+#   notify            — release announcement
+#
+# Concurrency is serialized (cancel-in-progress: false). A half-applied
+# infrastructure or a fresh portal mid-flight is strictly worse than queueing
+# the second deploy behind the first.
+
+on:
+  push:
+    tags:
+      - 'dev-*'
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  verify-tag:
+    name: verify-tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      TAG_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history so `git merge-base --is-ancestor` can decide whether
+          # the tag commit is on origin/main.
+          fetch-depth: 0
+
+      - name: Tag name matches dev-YYYY.MM.DD[-N]
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^dev-[0-9]{4}\.[0-9]{2}\.[0-9]{2}(-[0-9]+)?$ ]]; then
+            echo "::error::Tag $TAG does not match dev-YYYY.MM.DD[-N]; refusing to deploy."
+            exit 1
+          fi
+
+      - name: Tag commit is on origin/main
+        run: |
+          set -euo pipefail
+          git fetch origin main --quiet
+          if ! git merge-base --is-ancestor "$TAG_COMMIT" origin/main; then
+            echo "::error::Tag $TAG ($TAG_COMMIT) is not on origin/main; refusing to deploy."
+            exit 1
+          fi
+
+      - name: Tag is annotated + verified by GitHub
+        # `release-dev.yml` creates tags via the Git Data API which produces
+        # an annotated tag object with `verification.verified=true`. A
+        # hand-pushed lightweight tag fails the `git/tags/<sha>` lookup
+        # (404 because the ref points directly at a commit, not a tag
+        # object); a hand-pushed annotated tag without a verified signature
+        # trips the `.verified` check.
+        run: |
+          set -euo pipefail
+          REF_JSON="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG")"
+          OBJ_TYPE="$(echo "$REF_JSON" | jq -r '.object.type')"
+          OBJ_SHA="$(echo "$REF_JSON" | jq -r '.object.sha')"
+          if [ "$OBJ_TYPE" != "tag" ]; then
+            echo "::error::Tag $TAG is lightweight (object.type=$OBJ_TYPE); annotated tag required."
+            exit 1
+          fi
+          TAG_JSON="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$OBJ_SHA")"
+          VERIFIED="$(echo "$TAG_JSON" | jq -r '.verification.verified')"
+          if [ "$VERIFIED" != "true" ]; then
+            REASON="$(echo "$TAG_JSON" | jq -r '.verification.reason')"
+            echo "::error::Tag $TAG is not verified (reason: $REASON)."
+            exit 1
+          fi
+
+      - name: ci-required is green on the tag commit
+        run: |
+          set -euo pipefail
+          LATEST="$(gh run list \
+              --commit "$TAG_COMMIT" \
+              --workflow ci-required.yml \
+              --limit 1 \
+              --json conclusion,status \
+              --jq '.[0] // {}')"
+          CONCLUSION="$(echo "$LATEST" | jq -r '.conclusion // "missing"')"
+          if [ "$CONCLUSION" != "success" ]; then
+            echo "::error::ci-required is not green on $TAG_COMMIT (latest: $LATEST)."
+            exit 1
+          fi
+
+  build-eif:
+    name: build-eif
+    needs: verify-tag
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "stub — reproducible EIF build + capture PCR0 lands in a follow-up"
+
+  terraform-apply:
+    name: terraform-apply
+    needs: build-eif
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "stub — terraform apply terraform/envs/dev lands once the modules exist"
+
+  push-images:
+    name: push-images
+    needs: terraform-apply
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "stub — push EIF + proxy + scripts images to dev ECR"
+
+  publish-libs:
+    name: publish-libs
+    needs: push-images
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "stub — npm publish @oxide/oxide-client + @oxide/tee-attestation under @dev"
+
+  deploy-bridge:
+    name: deploy-bridge
+    needs: publish-libs
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "stub — deploy a fresh portal via deploy:bridge --env dev"
+
+  register-enclave:
+    name: register-enclave
+    needs: deploy-bridge
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "stub — rebuild EIF, SSM Run Command, register-enclave on the fresh portal"
+
+  sync-static-sites:
+    name: sync-static-sites
+    needs: register-enclave
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "stub — S3 sync registration-ui + predicate-docs + CloudFront invalidate"
+
+  update-env-registry:
+    name: update-env-registry
+    needs: sync-static-sites
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "stub — append new tuple + upload dev.json behind CloudFront"
+
+  smoke:
+    name: smoke
+    needs: update-env-registry
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "stub — /health + deposit → claim → balance + attestation freshness"
+
+  notify:
+    name: notify
+    needs: smoke
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "stub — slack release note"

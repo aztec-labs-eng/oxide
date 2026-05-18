@@ -1,0 +1,144 @@
+name: release-dev
+
+# Manual dispatcher that promotes a green `main` SHA to a `dev-YYYY.MM.DD[-N]`
+# tag. The push of the tag is what triggers `cd-dev.yml`; this workflow ends
+# after the tag exists on the remote.
+#
+# Guards (mirror the defensive re-check in cd-dev.yml's `verify-tag`):
+#   1. Target SHA must be an ancestor of origin/main.
+#   2. `ci-required` must already be green on that SHA.
+#   3. A workflow annotation (non-blocking) fires if an open "Version Packages"
+#      PR exists — lib versions on the target SHA are stale relative to what
+#      the next merge of that PR would publish.
+#
+# The tag is created via the Git Data API so the resulting annotated tag
+# object is `verified` (created with the GITHUB_TOKEN actor). `cd-dev.yml`
+# rejects unverified tags, so a hand-pushed lightweight tag bypassing this
+# dispatcher will not deploy.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'SHA to tag. Leave blank to use current origin/main HEAD.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write       # create the tag ref
+  actions: read         # read ci-required run status
+  pull-requests: read   # detect open Version Packages PR
+
+concurrency:
+  group: release-dev
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: cut next dev-* tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Need full history so `git merge-base --is-ancestor` works, and
+          # `git tag --list` returns every existing dev-* tag for the
+          # next-dev-tag computation.
+          fetch-depth: 0
+
+      - name: Resolve target SHA
+        id: resolve
+        run: |
+          set -euo pipefail
+          INPUT_SHA="${{ inputs.sha }}"
+          if [ -z "$INPUT_SHA" ]; then
+            SHA="$(git rev-parse origin/main)"
+          else
+            # Disambiguate short SHAs and validate the SHA exists.
+            SHA="$(git rev-parse --verify "${INPUT_SHA}^{commit}")"
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "Target SHA: $SHA"
+
+      - name: Refuse if SHA is not an ancestor of origin/main
+        run: |
+          set -euo pipefail
+          SHA='${{ steps.resolve.outputs.sha }}'
+          if ! git merge-base --is-ancestor "$SHA" origin/main; then
+            echo "::error::SHA $SHA is not an ancestor of origin/main; refusing to tag."
+            exit 1
+          fi
+
+      - name: Refuse if ci-required is not green on the target SHA
+        run: |
+          set -euo pipefail
+          SHA='${{ steps.resolve.outputs.sha }}'
+          LATEST="$(gh run list \
+              --commit "$SHA" \
+              --workflow ci-required.yml \
+              --limit 1 \
+              --json conclusion,status \
+              --jq '.[0] // {}')"
+          CONCLUSION="$(echo "$LATEST" | jq -r '.conclusion // "missing"')"
+          if [ "$CONCLUSION" != "success" ]; then
+            echo "::error::ci-required is not green on $SHA (latest: $LATEST). Re-dispatch once it passes."
+            exit 1
+          fi
+
+      - name: Warn (non-blocking) if Version Packages PR is open
+        # Informational only. Operators may still want to cut a tag against
+        # the current main even when the Changesets bump PR is open — the
+        # warning makes the lib-version skew explicit in the workflow log.
+        run: |
+          set -euo pipefail
+          OPEN="$(gh pr list \
+            --state open \
+            --search 'in:title "Version Packages"' \
+            --json number \
+            --jq 'length')"
+          if [ "$OPEN" -gt 0 ]; then
+            echo "::warning::An open Version Packages PR exists; lib versions on this SHA may be stale."
+          fi
+
+      - name: Compute next dev-* tag
+        id: compute
+        run: |
+          set -euo pipefail
+          git fetch --tags --quiet
+          TAG="$(git tag --list 'dev-*' | bash .github/scripts/next-dev-tag.sh)"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Next tag: $TAG"
+
+      - name: Create + push annotated, verified tag via Git Data API
+        uses: actions/github-script@v7
+        env:
+          TARGET_SHA: ${{ steps.resolve.outputs.sha }}
+          TAG: ${{ steps.compute.outputs.tag }}
+        with:
+          script: |
+            const sha = process.env.TARGET_SHA;
+            const tag = process.env.TAG;
+            const message = `Dev environment release ${tag}`;
+            // Create an annotated tag object first; `cd-dev.yml`'s verify-tag
+            // job will reject lightweight tags.
+            const tagObj = await github.rest.git.createTag({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag,
+              message,
+              object: sha,
+              type: 'commit',
+            });
+            core.info(`Created tag object ${tagObj.data.sha}`);
+            await github.rest.git.createRef({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref: `refs/tags/${tag}`,
+              sha: tagObj.data.sha,
+            });
+            await core.summary
+              .addHeading(`Tag ${tag} created`)
+              .addRaw(`Points at \`${sha.slice(0, 12)}\`. \`cd-dev.yml\` should now be running.`)
+              .write();
