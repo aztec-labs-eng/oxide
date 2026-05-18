@@ -9,9 +9,9 @@ name: ci-jest
 # `ci-lint.yml` does — just yarn install. Looping the test scripts in series is
 # cheaper than spinning N matrix shards that each pay the install cost.
 #
-# Coverage upload (Codecov / CloudWatch) is deferred per devops.md §1.3;
-# `--coverage` still produces lcov that we upload as a workflow artifact for
-# inspection.
+# `--coverage` produces lcov that we upload as a workflow artifact for
+# inspection. External coverage upload (Codecov / CloudWatch) is not wired
+# up yet.
 
 on:
   pull_request:

@@ -17,13 +17,13 @@ variable "env_name" {
 }
 
 variable "region" {
-  description = "Primary region for this account. Phase 0 uses us-east-1."
+  description = "Primary region for this account. Defaults to us-east-1."
   type        = string
   default     = "us-east-1"
 }
 
 variable "observability_account_id" {
-  description = "Account ID that will own the CloudWatch cross-account observability sink. Phase 6 wires this end-to-end; for now the role is created with a placeholder principal that can be tightened later. Leave empty to disable the role entirely."
+  description = "Account ID that will own the CloudWatch cross-account observability sink. The role is created with a placeholder principal that can be tightened later. Leave empty to disable the role entirely."
   type        = string
   default     = ""
 }

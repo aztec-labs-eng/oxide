@@ -1,4 +1,4 @@
-# gitleaks config — devops.md §5 Phase 0 task 0.4.
+# gitleaks config.
 #
 # Strategy: keep the upstream default rule set (latest gitleaks ships a curated
 # bundle covering AWS, GitHub, GCP, Slack, Stripe, OpenAI, etc.) and only add an

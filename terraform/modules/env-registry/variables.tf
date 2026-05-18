@@ -6,7 +6,7 @@ variable "envs" {
 
     `account_id` is "local" for the `local` env. `l1.chain_id` is 31337 for local
     (anvil), 11155111 for sepolia, 1 for mainnet. `l2.rollup_version` is the
-    Aztec rollupVersion the bridge is bound to (see DESIGN.md §3.x).
+    Aztec rollupVersion the bridge is bound to.
   EOT
   type = map(object({
     account_id = string

@@ -1,6 +1,6 @@
 # oxide-prod
 
-Placeholder for Phase 10. Activate by:
+Placeholder. Activate by:
 
 1. Requesting the `oxide-prod` sub-account from `joe@aztec-labs.com`.
 2. Copying `terraform/envs/dev/{versions.tf,main.tf,outputs.tf}` here, replacing `account_id`, pointing the OIDC trust at the prod tag namespaces (`*-v*` without `-rc`), and adding the multisig-signer GitHub identities to the GHA `environment: prod` reviewers list.

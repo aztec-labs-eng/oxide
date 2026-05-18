@@ -1,6 +1,6 @@
 # oxide-staging
 
-Placeholder for Phase 2. Activate by:
+Placeholder. Activate by:
 
 1. Requesting the `oxide-staging` sub-account from `joe@aztec-labs.com`.
 2. Copying `terraform/envs/dev/{versions.tf,main.tf,outputs.tf}` here and updating the `account_id` (and any env-specific bits like the OIDC subject pattern).

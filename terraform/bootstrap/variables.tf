@@ -1,5 +1,5 @@
 variable "account_id" {
-  description = "AWS account ID this bootstrap targets. For Phase 0 this is 694559095512 (oxide-dev, formerly the Aztec Enclave account)."
+  description = "AWS account ID this bootstrap targets. Defaults to 694559095512 (oxide-dev, formerly the Aztec Enclave account)."
   type        = string
   default     = "694559095512"
   validation {
@@ -9,7 +9,7 @@ variable "account_id" {
 }
 
 variable "region" {
-  description = "Region for the state-backend resources. Phase 0 fixes this at us-east-1 (same region the existing oxide-tee-test CFN stack and StackSets run in)."
+  description = "Region for the state-backend resources. Defaults to us-east-1 (same region the existing oxide-tee-test CFN stack and StackSets run in)."
   type        = string
   default     = "us-east-1"
 }

@@ -7,12 +7,12 @@ One-shot stack that creates the artifacts every other env depends on:
 - KMS key + alias `alias/oxide-tfstate` (key rotation enabled, 30-day deletion window).
 - Account baseline via `../modules/oxide-account` (EBS default encryption, account-level S3 public-access block, observability viewer role placeholder).
 
-Phase 0 target: `oxide-dev` (= account `694559095512`, region `us-east-1`).
+Current target: `oxide-dev` (= account `694559095512`, region `us-east-1`).
 
 ## What is intentionally NOT here
 
 - **No Org root / OU / Identity Center / org-level CloudTrail.** aztec-labs owns those (mgmt account `278380418400`, org `o-52h87hybly`, audit trail `aztec-ca-sentinel` in `eu-west-2`). The bootstrap module never touches them.
-- **No `oxide-tee-test` CFN stack** or any `StackSet-AWS-QuickSetup-SSM-*` stack. They keep running undisturbed — Phase 4 migrates `oxide-tee-test` via behavior-equivalence test; the StackSets are managed from the Org mgmt account and aren't ours.
+- **No `oxide-tee-test` CFN stack** or any `StackSet-AWS-QuickSetup-SSM-*` stack. They keep running undisturbed; the StackSets are managed from the Org mgmt account and aren't ours.
 - **No GitHub OIDC.** That's `terraform/modules/github-oidc/`, called from `terraform/envs/dev/`.
 
 ## First-time apply (local state → S3 migration)
@@ -58,7 +58,7 @@ After migration, `terraform plan` should always show "No changes" against a clea
 
 Terraform manages only the resources declared in this module. The pre-existing CloudFormation stacks live alongside untouched:
 
-- `oxide-tee-test` (live test rig from `enclave/aws/stack.yaml`; Phase 4 imports it into Terraform).
+- `oxide-tee-test` (live test rig from `enclave/aws/stack.yaml`).
 - `StackSet-AWS-QuickSetup-SSM-*` (org-managed; not ours).
 
-If you `terraform destroy` this module, those stacks are unaffected (different resource types, no Terraform state ownership). If you `aws cloudformation delete-stack oxide-tee-test`, Terraform is unaffected. Keep the boundary clean by never editing the CFN stack through Terraform until the Phase 4 import.
+If you `terraform destroy` this module, those stacks are unaffected (different resource types, no Terraform state ownership). If you `aws cloudformation delete-stack oxide-tee-test`, Terraform is unaffected. Keep the boundary clean by never editing the CFN stack through Terraform.

@@ -12,8 +12,7 @@
 #     (missing, or contains only `README.md`).
 #   - Exit 2 with stderr feedback if any artifact is unmatched.
 #
-# Test paths skipped: **/*.test.ts, **/*.test.sol, **/__snapshots__/**, and
-# **/*.bats (devops infra has its own RED-test discipline; those aren't shipped).
+# Test paths skipped: **/*.test.ts, **/*.test.sol, **/__snapshots__/**, **/*.bats.
 
 set -u
 
@@ -45,7 +44,7 @@ if [ "$existing_md_count" -le 1 ] && [ "$non_readme_changeset_count" -eq 0 ] && 
 fi
 
 # A path is "no-changeset" if it matches one of these regexes. Two categories:
-#  - test-only: per devops.md §3.5.4, test changes don't require a bump entry.
+#  - test-only: test changes don't require a bump entry.
 #  - generated: derived artifacts (e.g. `terraform output -raw env_registry_json
 #    > yarn-project/scripts/src/generated/env-registry.json`) are downstream of
 #    something else; the upstream change carries the bump.
@@ -133,6 +132,6 @@ fi
   done
   echo ""
   echo "Run \`yarn changeset\` (or hand-author a file under .changeset/) declaring the bump kind"
-  echo "(major | minor | patch). See devops.md §3.5 for the full workflow."
+  echo "(major | minor | patch)."
 } >&2
 exit 2

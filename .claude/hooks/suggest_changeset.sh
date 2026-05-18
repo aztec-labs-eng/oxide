@@ -68,7 +68,6 @@ fi
 cat >&2 <<EOF
 [changeset-nudge] Edited a file under $pkg ($rel).
 Drop a \`.changeset/<slug>.md\` declaring the bump kind (major | minor | patch)
-when you're done. The \`Stop\` hook will block session end otherwise. See
-devops.md §3.5 for the full workflow.
+when you're done. The \`Stop\` hook will block session end otherwise.
 EOF
 exit 0

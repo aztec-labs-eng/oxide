@@ -1,8 +1,7 @@
-# routine_artifacts.tsv — devops.md §3.5.4.
+# routine_artifacts.tsv
 #
-# Shared by `.claude/hooks/check_changesets.sh` (Stop hook),
-# `.claude/hooks/suggest_changeset.sh` (PostToolUse nudge), and the
-# `ci-changesets.yml` CI gate (Phase 1.10).
+# Shared by `.claude/hooks/check_changesets.sh` (Stop hook) and
+# `.claude/hooks/suggest_changeset.sh` (PostToolUse nudge).
 #
 # Format: <path-prefix-regex>\t<package-name>
 #  - Regex is anchored at the start of the repo-relative path.

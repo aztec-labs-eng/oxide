@@ -15,7 +15,7 @@ Cross-language constants (`BRIDGE_CONSTANT_SECRET_HASH`, `FORCED_EXIT_NULLIFIER_
     > yarn-project/scripts/src/generated/env-registry.json
   ```
 
-- TS types (`scripts/codegen/env-registry.ts`, Phase 0.5 IMPROVE) — generated from the same JSON so the rest of the workspace gets autocomplete and exhaustiveness checks.
+- TS types — eventually generated from the same JSON (`scripts/codegen/env-registry.ts`) so the rest of the workspace gets autocomplete and exhaustiveness checks.
 
 ## Usage
 
