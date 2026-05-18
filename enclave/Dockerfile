@@ -33,21 +33,23 @@ COPY yarn-project/escape-door-proof/package.json /repo/yarn-project/escape-door-
 COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
-COPY yarn-project/tee-attestation/package.json /repo/yarn-project/tee-attestation/package.json
 COPY yarn-project/tee-local/package.json /repo/yarn-project/tee-local/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
+COPY yarn-project/tee-attestation /repo/yarn-project/tee-attestation
 COPY yarn-project/tee /repo/yarn-project/tee
 COPY yarn-project/tee-enclave /repo/yarn-project/tee-enclave
 
-# Install + build the two workspace packages the enclave needs, then prune `node_modules`
-# down to the runtime closure of those two workspaces. The runtime stage just COPYs the
-# pruned `node_modules` from here — no second `yarn install`, no workspace skeleton to ship.
+# Install + build the workspace packages the enclave needs (tee-attestation → tee → tee-enclave),
+# then prune `node_modules` down to the runtime closure of @oxide/tee + @oxide/tee-enclave (which
+# transitively keeps tee-attestation). The runtime stage just COPYs the pruned `node_modules` from
+# here — no second `yarn install`, no workspace skeleton to ship.
 #
 # Order matters: full install first (TS toolchain needed for `yarn build`), then `focus
 # --production` removes devDependencies of the focused workspaces AND deps of every other
 # workspace. Resolved against the same yarn.lock so versions stay pinned identically.
 RUN cd yarn-project && \
     yarn install --immutable && \
+    yarn workspace @oxide/tee-attestation build && \
     yarn workspace @oxide/tee build && \
     yarn workspace @oxide/tee-enclave build && \
     yarn workspaces focus @oxide/tee @oxide/tee-enclave --production
@@ -84,9 +86,12 @@ ENV CRS_PATH=/app/.bb-crs
 
 # Bring in the pruned dep tree + compiled JS from the builder. `node_modules` here is the
 # output of `yarn workspaces focus --production` in the builder, so it contains only the
-# runtime closure of @oxide/tee + @oxide/tee-enclave. No yarn, no workspace skeleton, no
-# package.json files for unfocused workspaces — just what Node needs to import + run.
+# runtime closure of @oxide/tee + @oxide/tee-enclave (which transitively pulls tee-attestation).
+# The three workspace dirs are then copied alongside so the workspace symlinks inside
+# `node_modules/@oxide/*` resolve at runtime. No yarn, no skeleton — just what Node needs.
 COPY --from=builder /repo/yarn-project/node_modules /app/yarn-project/node_modules
+COPY --from=builder /repo/yarn-project/tee-attestation/package.json /app/yarn-project/tee-attestation/package.json
+COPY --from=builder /repo/yarn-project/tee-attestation/dest /app/yarn-project/tee-attestation/dest
 COPY --from=builder /repo/yarn-project/tee/package.json /app/yarn-project/tee/package.json
 COPY --from=builder /repo/yarn-project/tee/dest /app/yarn-project/tee/dest
 COPY --from=builder /repo/yarn-project/tee-enclave/package.json /app/yarn-project/tee-enclave/package.json
