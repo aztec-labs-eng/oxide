@@ -50,7 +50,7 @@ jobs:
         if: steps.aztec-cache.outputs.cache-hit != 'true'
         uses: foundry-rs/foundry-toolchain@v1
         with:
-          version: v1.7.1
+          version: v1.4.1
 
       - name: Install aztec toolchain (aztec-nargo)
         if: steps.aztec-cache.outputs.cache-hit != 'true'

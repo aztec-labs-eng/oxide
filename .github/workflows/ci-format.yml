@@ -32,9 +32,15 @@ jobs:
       - name: Install foundry
         uses: foundry-rs/foundry-toolchain@v1
         with:
-          # Pinned to avoid forge fmt drift breaking PRs whenever `stable` ticks.
-          # Bump deliberately, run `forge fmt --write` locally, commit, then bump here.
-          version: v1.7.1
+          # Pinned to match aztec @4.3.0-nightly.20260513's bundled foundry
+          # (`install.aztec-labs.com/<v>/versions` -> `foundry: 1.4.1`). Aztec's
+          # TS deploy code (e.g. `forge script` in `deploy_aztec_l1_contracts`)
+          # was written against 1.4.1's CLI surface; later forge versions broke
+          # compatibility (e.g. `--batch` became required for `forge script`).
+          # forge fmt also drifts across versions, so keeping every workflow on
+          # one version keeps `forge fmt --check` deterministic. Bump together
+          # with AZTEC_VERSION (yarn-project deps + Nargo.toml tags).
+          version: v1.4.1
 
       - name: forge fmt --check
         working-directory: l1-contracts
@@ -96,7 +102,7 @@ jobs:
         if: steps.aztec-cache.outputs.cache-hit != 'true'
         uses: foundry-rs/foundry-toolchain@v1
         with:
-          version: v1.7.1
+          version: v1.4.1
 
       - name: Install aztec toolchain (aztec-nargo + bb)
         if: steps.aztec-cache.outputs.cache-hit != 'true'

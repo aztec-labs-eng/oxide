@@ -49,7 +49,7 @@ jobs:
       - name: Install foundry
         uses: foundry-rs/foundry-toolchain@v1
         with:
-          version: v1.7.1
+          version: v1.4.1
 
       - name: Restore aztec toolchain cache
         id: aztec-cache

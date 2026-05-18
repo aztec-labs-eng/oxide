@@ -48,7 +48,7 @@ jobs:
         with:
           # `anvil` lives in this install — the e2e suite boots a sidecar
           # anvil before tests via `src/anvil_global_setup.ts`.
-          version: v1.7.1
+          version: v1.4.1
 
       - name: Restore aztec toolchain cache
         id: aztec-cache
