@@ -1,13 +1,5 @@
 name: ci-lint
 
-# devops.md Phase 1.2 — eslint across every @oxide/* workspace.
-#
-# Single job. We deliberately do NOT matrix-fan-out because lint's bottleneck
-# is the setup (yarn install + forge build + noir build + yarn codegen + tsc),
-# not the eslint passes themselves. Sharing the setup once and looping the
-# lints in series is ~10× cheaper than running N install+build pipelines in
-# parallel; total wall-clock is dominated by setup either way.
-#
 # The build is required so eslint's typescript resolver can find
 # cross-workspace imports of the form `@oxide/<pkg>/<path>.js` (which the
 # workspace `exports` field maps to `./dest/<path>`) plus the codegen
@@ -41,7 +33,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: "22"
 
       - name: Enable corepack
         run: corepack enable
@@ -81,7 +73,7 @@ jobs:
             exit 1
           fi
         env:
-          NON_INTERACTIVE: '1'
+          NON_INTERACTIVE: "1"
           AZTEC_VERSION: ${{ env.AZTEC_VERSION }}
 
       - name: Add aztec to PATH

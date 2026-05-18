@@ -1,7 +1,5 @@
 name: ci-forge
 
-# devops.md Phase 1.4 — Solidity unit + fork tests for `l1-contracts/`.
-#
 # Two gates:
 #   1. `forge test -vvv` — correctness, no coverage instrumentation, all
 #      gas-regression guards intact.
@@ -11,7 +9,7 @@ name: ci-forge
 #      and would otherwise fail those asserts). lcov is filtered to
 #      `src/oxide/**` (excluding `generated/`) and gated at 80%.
 #
-# Coverage upload to Codecov / CloudWatch is deferred per devops.md §1.3;
+# Coverage upload to Codecov / CloudWatch is deferred.
 # lcov is uploaded as a workflow artifact for inspection.
 
 on:
@@ -28,7 +26,7 @@ concurrency:
 # Pinned to match yarn-project / noir-projects — bump all together.
 env:
   AZTEC_VERSION: 4.3.0-nightly.20260513
-  OXIDE_COVERAGE_MIN: '80'
+  OXIDE_COVERAGE_MIN: "80"
 
 jobs:
   forge:
@@ -41,7 +39,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: "22"
 
       - name: Enable corepack
         run: corepack enable
@@ -75,7 +73,7 @@ jobs:
             exit 1
           fi
         env:
-          NON_INTERACTIVE: '1'
+          NON_INTERACTIVE: "1"
           AZTEC_VERSION: ${{ env.AZTEC_VERSION }}
 
       - name: Add aztec to PATH
@@ -123,7 +121,7 @@ jobs:
           # Suppresses gas-regression guards in tests that would otherwise
           # fail under coverage instrumentation (see comment in
           # TEEPortal.registerTee.t.sol). Correctness assertions still run.
-          FORGE_COVERAGE: '1'
+          FORGE_COVERAGE: "1"
         # Exclude bench tests — they're not coverage-meaningful and add wall-clock.
         run: forge coverage --no-match-test "Bench" --report lcov
 

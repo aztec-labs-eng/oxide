@@ -1,7 +1,5 @@
 #!/usr/bin/env bats
 #
-# RED tests for devops.md §5 Phase 0 task 0.3.
-#
 # Asserts the github-oidc module:
 #   1. Refuses to plan when a subject pattern ends with ":*".
 #   2. Produces a trust policy whose Condition.StringLike list matches the

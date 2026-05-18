@@ -1,12 +1,7 @@
 name: ci-e2e
 
-# devops.md Phase 1.5 — end-to-end tests for `@oxide/end-to-end`.
-#
 # Boots a local anvil + an in-process Aztec node (via `@aztec/end-to-end`'s
-# `setup()` taking the external-L1 branch). Currently runs serially on a
-# stock `ubuntu-latest` runner with `continue-on-error: true` — so failures
-# are visible but don't block merges. TODO: migrate to a larger runner
-# (4-core, 16 GB) once we have one provisioned; the test budget is ~30min.
+# `setup()` taking the external-L1 branch).
 
 on:
   pull_request:
@@ -24,12 +19,8 @@ env:
 
 jobs:
   e2e:
-    name: '@oxide/end-to-end e2e suite'
+    name: "@oxide/end-to-end e2e suite"
     runs-on: ubuntu-latest
-    # TODO(devops.md §1.5 IMPROVE): drop `continue-on-error` and switch to
-    # a larger runner. Until then, failures here are informational — every
-    # other PR-validation job is the gate.
-    continue-on-error: true
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -38,7 +29,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: "22"
 
       - name: Enable corepack
         run: corepack enable
@@ -71,7 +62,7 @@ jobs:
             exit 1
           fi
         env:
-          NON_INTERACTIVE: '1'
+          NON_INTERACTIVE: "1"
           AZTEC_VERSION: ${{ env.AZTEC_VERSION }}
 
       - name: Add aztec to PATH

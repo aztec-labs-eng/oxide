@@ -5,6 +5,12 @@
 
 ---
 
+## NOTE TO CLAUDE
+
+NEVER INCLUDE MENTION OF THIS DOCUMENT OR ITS PHASES IN THE CODE YOU CREATE.
+
+THIS DOC IS TEMPORARY.
+
 ## 0. Goals (verbatim from the request)
 
 1. **Release engineering** — working/documented PR-to-prod flows for every service, including CI, IaC, deployment management. Cancelled / concurrent deployments handled. Every PR into a target branch deploys; TEE code has a per-portal-version code-hash strategy instead.

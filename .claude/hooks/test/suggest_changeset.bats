@@ -1,7 +1,5 @@
 #!/usr/bin/env bats
 #
-# RED tests for devops.md §5 Phase 0 task 0.8.
-#
 # Asserts the PostToolUse hook is purely informational (always exit 0) and
 # emits the nudge only when:
 #  - the edited path maps to a routine artifact, AND

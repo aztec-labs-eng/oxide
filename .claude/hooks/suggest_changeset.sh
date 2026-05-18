@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PostToolUse hook: nudge Claude to drop a changeset entry when a routine
-# artifact gets edited. devops.md §3.5.4.
+# artifact gets edited.
 #
 # Contract:
 #   - Reads PostToolUse JSON on stdin; extracts tool_input.file_path.

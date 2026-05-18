@@ -1,6 +1,6 @@
 name: ci-required
 
-# devops.md Phase 1.11 — umbrella check that goes green only once every
+# umbrella check that goes green only once every
 # PR-validation check on the same SHA has gone green. List this single check
 # in branch protection on `main` to gate merges (in addition to the individual
 # checks, or eventually as the only required check once we've validated it).

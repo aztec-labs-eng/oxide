@@ -1,7 +1,5 @@
 #!/usr/bin/env bats
 #
-# RED test for devops.md §5 Phase 0 task 0.1.
-#
 # Asserts that `terraform plan` against terraform/bootstrap declares the
 # resources the plan promises: KMS key + alias, S3 state bucket (versioned,
 # KMS-encrypted, public-access-blocked), DynamoDB lock table, EBS encryption-

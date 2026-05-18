@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Stop hook: enforces the "changeset accompanies the change" workflow from
-# devops.md §3.5.4.
 #
 # Inputs: JSON on stdin (Claude `Stop` hook protocol). We only care about
 # `stop_hook_active` (loop guard).

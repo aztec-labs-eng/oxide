@@ -1,7 +1,5 @@
 #!/usr/bin/env bats
 #
-# RED tests for devops.md §5 Phase 0 task 0.7.
-#
 # Each test stages a synthetic worktree under $BATS_TMPDIR, runs the hook
 # with `git status` emulated by an actual tiny git repo, and asserts the
 # expected exit code + stderr wording.

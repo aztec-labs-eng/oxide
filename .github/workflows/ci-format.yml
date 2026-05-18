@@ -72,17 +72,8 @@ jobs:
         run: yarn install --immutable
 
       - name: prettier --check
-        id: prettier
         working-directory: yarn-project
         run: ./bootstrap.sh format --check
-
-      - name: dump prettier diff (debug; only on failure)
-        if: failure() && steps.prettier.conclusion == 'failure'
-        working-directory: yarn-project
-        run: |
-          ./bootstrap.sh format
-          echo '=== prettier --write diff ==='
-          git diff --no-color | head -200
 
   nargo-fmt:
     name: nargo fmt --check (noir-projects)

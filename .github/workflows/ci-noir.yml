@@ -1,7 +1,5 @@
 name: ci-noir
 
-# devops.md Phase 1.6 — Noir typecheck + tests for `noir-projects/`.
-#
 # Two gates per project:
 #   - `aztec-nargo check` — full typecheck against the project's Nargo.toml deps.
 #   - `aztec-nargo test`  — runs any `#[test]` functions (currently zero, but the
@@ -13,13 +11,13 @@ name: ci-noir
 on:
   pull_request:
     paths:
-      - 'noir-projects/**'
-      - '.github/workflows/ci-noir.yml'
+      - "noir-projects/**"
+      - ".github/workflows/ci-noir.yml"
   push:
     branches: [main]
     paths:
-      - 'noir-projects/**'
-      - '.github/workflows/ci-noir.yml'
+      - "noir-projects/**"
+      - ".github/workflows/ci-noir.yml"
 
 permissions: read-all
 
@@ -64,7 +62,7 @@ jobs:
             exit 1
           fi
         env:
-          NON_INTERACTIVE: '1'
+          NON_INTERACTIVE: "1"
           AZTEC_VERSION: ${{ env.AZTEC_VERSION }}
 
       - name: Add aztec to PATH
