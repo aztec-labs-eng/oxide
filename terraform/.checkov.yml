@@ -1,0 +1,24 @@
+# Checkov config. Severity threshold mirrors tfsec so the two scanners agree
+# on what's a CI-blocking finding.
+
+framework:
+  - terraform
+  - terraform_plan
+
+soft-fail: false
+
+# Repo-wide skips. Empty by default. Add a rule here only with a one-line
+# comment recording the reason; per-resource skips should be inline via
+# `#checkov:skip=<rule>:<reason>` comments instead.
+skip-check: []
+
+# CKV_AWS_* rules are enabled by default. The conftest bundle under
+# terraform/policies/ is the authoritative source for our S3 + IAM
+# invariants — checkov is the second opinion that catches things outside
+# those two domains (encryption at rest for DynamoDB, RDS backup retention,
+# CloudWatch log group encryption, etc.).
+
+# Path-based excludes — generated test fixtures are intentionally minimal
+# and lint as configuration violations.
+skip-path:
+  - terraform/test/fixtures/

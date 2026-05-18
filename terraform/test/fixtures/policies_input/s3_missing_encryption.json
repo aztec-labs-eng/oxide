@@ -1,0 +1,48 @@
+{
+  "resource_changes": [
+    {
+      "address": "aws_s3_bucket.bad",
+      "type": "aws_s3_bucket",
+      "change": {
+        "actions": ["create"],
+        "after": {
+          "bucket": "oxide-bad-bucket"
+        }
+      }
+    },
+    {
+      "address": "aws_s3_bucket_versioning.bad",
+      "type": "aws_s3_bucket_versioning",
+      "change": {
+        "actions": ["create"],
+        "after": {
+          "bucket": "oxide-bad-bucket"
+        }
+      }
+    },
+    {
+      "address": "aws_s3_bucket_public_access_block.bad",
+      "type": "aws_s3_bucket_public_access_block",
+      "change": {
+        "actions": ["create"],
+        "after": {
+          "bucket": "oxide-bad-bucket",
+          "block_public_acls": true,
+          "block_public_policy": true,
+          "ignore_public_acls": true,
+          "restrict_public_buckets": true
+        }
+      }
+    },
+    {
+      "address": "aws_s3_bucket_ownership_controls.bad",
+      "type": "aws_s3_bucket_ownership_controls",
+      "change": {
+        "actions": ["create"],
+        "after": {
+          "bucket": "oxide-bad-bucket"
+        }
+      }
+    }
+  ]
+}

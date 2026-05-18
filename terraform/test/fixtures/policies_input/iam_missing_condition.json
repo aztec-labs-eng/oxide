@@ -1,0 +1,14 @@
+{
+  "resource_changes": [
+    {
+      "address": "aws_iam_role_policy.bad",
+      "type": "aws_iam_role_policy",
+      "change": {
+        "actions": ["create"],
+        "after": {
+          "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"NoCondition\",\"Effect\":\"Allow\",\"Action\":[\"s3:PutObject\"],\"Resource\":[\"arn:aws:s3:::oxide-bucket/specific.json\"]}]}"
+        }
+      }
+    }
+  ]
+}
