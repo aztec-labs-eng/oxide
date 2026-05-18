@@ -39,7 +39,6 @@ fs_permissions = [
 [fmt]
 line_length = 120
 tab_width = 2
-variable_override_spacing = false
 wrap_comments = true
 number_underscore = "thousands"
 override_spacing = false

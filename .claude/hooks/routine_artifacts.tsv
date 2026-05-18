@@ -1,0 +1,20 @@
+# routine_artifacts.tsv
+#
+# Shared by `.claude/hooks/check_changesets.sh` (Stop hook) and
+# `.claude/hooks/suggest_changeset.sh` (PostToolUse nudge).
+#
+# Format: <path-prefix-regex>\t<package-name>
+#  - Regex is anchored at the start of the repo-relative path.
+#  - Use trailing `/` semantics (a regex like `yarn-project/tee-proxy/` only matches paths under that dir).
+#  - First match wins; order is significant.
+#
+# Routine artifacts ONLY. Contracts and TEE source paths are intentionally
+# absent — those go through check_design.sh + the manual release helpers.
+#
+^yarn-project/tee-proxy/	@oxide/tee-proxy
+^yarn-project/oxide-client/	@oxide/oxide-client
+^yarn-project/tee-attestation/	@oxide/tee-attestation
+^yarn-project/scripts/	@oxide/scripts
+^terraform/	@oxide/infra
+^apps/registration-ui/	@oxide/registration-ui
+^apps/predicate-docs/	@oxide/predicate-docs

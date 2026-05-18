@@ -67,9 +67,7 @@ async function main() {
   } else {
     localCertsDir = resolveLocalCertsDir();
     const chainAlreadyOnDisk = existsSync(localCertsDir);
-    certChain = chainAlreadyOnDisk
-      ? loadCertChainFromDir(localCertsDir)
-      : generateTestCertChain({ cabundleCount: 0 });
+    certChain = chainAlreadyOnDisk ? loadCertChainFromDir(localCertsDir) : generateTestCertChain({ cabundleCount: 0 });
     console.log(
       chainAlreadyOnDisk
         ? `Reusing local TEE cert chain at ${localCertsDir}`

@@ -1,0 +1,88 @@
+name: ci-noir
+
+# Two gates per project:
+#   - `aztec-nargo check` — full typecheck against the project's Nargo.toml deps.
+#   - `aztec-nargo test`  — runs any `#[test]` functions (currently zero, but the
+#                           gate is in place for when they're added).
+#
+# Pinned to the same nightly the workspace deps + Nargo.toml `tag` use, so the
+# noir frontend can resolve `aztec = { git = …, tag = "v4.3.0-nightly.20260513" }`.
+
+on:
+  pull_request:
+    paths:
+      - "noir-projects/**"
+      - ".github/workflows/ci-noir.yml"
+  push:
+    branches: [main]
+    paths:
+      - "noir-projects/**"
+      - ".github/workflows/ci-noir.yml"
+
+permissions: read-all
+
+concurrency:
+  group: ci-noir-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AZTEC_VERSION: 4.3.0-nightly.20260513
+
+jobs:
+  noir:
+    name: noir check + test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore aztec toolchain cache
+        id: aztec-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-toolchain-${{ runner.os }}-${{ env.AZTEC_VERSION }}
+          restore-keys: |
+            aztec-toolchain-${{ runner.os }}-
+
+      - name: Install foundry (prerequisite for aztec installer)
+        if: steps.aztec-cache.outputs.cache-hit != 'true'
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.4.1
+
+      - name: Install aztec toolchain (aztec-nargo)
+        if: steps.aztec-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
+          if [ ! -x "$HOME/.aztec/current/bin/aztec-nargo" ]; then
+            echo "aztec installer did not produce ~/.aztec/current/bin/aztec-nargo" >&2
+            ls -la "$HOME/.aztec" >&2 || true
+            ls -la "$HOME/.aztec/current/bin" >&2 || true
+            exit 1
+          fi
+        env:
+          NON_INTERACTIVE: "1"
+          AZTEC_VERSION: ${{ env.AZTEC_VERSION }}
+
+      - name: Add aztec to PATH
+        run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
+
+      - name: Verify aztec-nargo
+        run: aztec-nargo --version
+
+      - name: aztec-nargo check + test (per project)
+        # Iterate every noir project alongside the bootstrap script, mirroring
+        # `noir-projects/bootstrap.sh format`. `--silence-warnings` keeps the
+        # contract's aztec-macro deprecation chatter out of the log (it's
+        # otherwise loud and irrelevant to the gate).
+        run: |
+          set -euo pipefail
+          for proj in noir-projects/*/; do
+            if [ -f "$proj/Nargo.toml" ]; then
+              echo "==> aztec-nargo check ($proj)"
+              (cd "$proj" && aztec-nargo check --silence-warnings)
+              echo "==> aztec-nargo test ($proj)"
+              (cd "$proj" && aztec-nargo test)
+            fi
+          done

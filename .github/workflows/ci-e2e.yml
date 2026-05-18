@@ -1,0 +1,92 @@
+name: ci-e2e
+
+# Boots a local anvil + an in-process Aztec node (via `@aztec/end-to-end`'s
+# `setup()` taking the external-L1 branch).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: read-all
+
+concurrency:
+  group: ci-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AZTEC_VERSION: 4.3.0-nightly.20260513
+
+jobs:
+  e2e:
+    name: "@oxide/end-to-end e2e suite"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Install foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          # `anvil` lives in this install — the e2e suite boots a sidecar
+          # anvil before tests via `src/anvil_global_setup.ts`.
+          version: v1.4.1
+
+      - name: Restore aztec toolchain cache
+        id: aztec-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-toolchain-${{ runner.os }}-${{ env.AZTEC_VERSION }}
+          restore-keys: |
+            aztec-toolchain-${{ runner.os }}-
+
+      - name: Install aztec toolchain (aztec-nargo + bb)
+        if: steps.aztec-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
+          if [ ! -x "$HOME/.aztec/current/bin/aztec-nargo" ]; then
+            echo "aztec installer did not produce ~/.aztec/current/bin/aztec-nargo" >&2
+            ls -la "$HOME/.aztec" >&2 || true
+            ls -la "$HOME/.aztec/current/bin" >&2 || true
+            exit 1
+          fi
+        env:
+          NON_INTERACTIVE: "1"
+          AZTEC_VERSION: ${{ env.AZTEC_VERSION }}
+
+      - name: Add aztec to PATH
+        run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
+
+      - name: Restore yarn cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            yarn-project/.yarn/cache
+            yarn-project/.yarn/install-state.gz
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn-project/yarn.lock') }}
+          restore-keys: |
+            yarn-${{ runner.os }}-
+
+      - name: bootstrap (forge + noir + yarn install + codegen + tsc)
+        # The e2e suite imports compiled contract bindings + codegen output,
+        # so the same full bootstrap that ci-lint runs is required here too.
+        run: ./bootstrap.sh
+
+      - name: yarn workspace @oxide/end-to-end run test:e2e
+        working-directory: yarn-project
+        env:
+          # Keep logs compact but still surface meaningful info; the test
+          # script default is `info`.
+          LOG_LEVEL: warn
+        run: yarn workspace @oxide/end-to-end run test:e2e
