@@ -3,11 +3,12 @@ name: cd-dev
 # One-shot deploy of the entire dev environment for a single `dev-*` tag.
 #
 # Job order is the dependency chain that subsequent work will fill in:
-#   verify-tag        — guardrails (this job is real; everything below is stubbed)
-#   build-eif         — reproducible Nitro EIF build, capture PCR0
-#   terraform-apply   — apply terraform/envs/dev
-#   push-images       — push EIF + proxy + scripts images to ECR
-#   publish-libs      — npm publish @oxide/oxide-client + @oxide/tee-attestation
+#   verify-tag        — guardrails
+#   build-circuits    — compile escape-door noir circuit + emit fresh VK (parallel with build-eif)
+#   build-eif         — reproducible Nitro EIF build (placeholder bridge context), capture PCR0
+#   terraform-apply   — apply terraform/envs/dev (gated on both build-* jobs)
+#   push-images       — push the EIF wrapper image to ECR (proxy/scripts pending)
+#   publish-libs      — npm publish @oxide/oxide-client + @oxide/tee-attestation under --tag dev
 #   deploy-bridge     — deploy a fresh L1 + L2 portal pair
 #   register-enclave  — rebuild EIF against the new portal context + register on-chain
 #   sync-static-sites — S3 sync + CloudFront invalidate
@@ -28,10 +29,23 @@ permissions:
   contents: read
   actions: read
   checks: read
+  # `id-token: write` is needed at the workflow level so the push-images job can
+  # mint an OIDC token to assume the `oxide-cd-dev` role for ECR; individual
+  # downstream jobs (deploy-bridge, register-enclave, …) reuse the same path.
+  id-token: write
 
 concurrency:
   group: deploy-dev
   cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+  AWS_ACCOUNT_ID: '694559095512'
+  CD_DEV_ROLE_ARN: arn:aws:iam::694559095512:role/oxide-cd-dev
+  # Aztec toolchain pin shared by ci-noir and the deploy pipeline; must match
+  # noir-projects/*/Nargo.toml tags and the SSM /oxide/dev/l2/aztec-version
+  # parameter (terraform/envs/dev/main.tf).
+  AZTEC_VERSION: 4.3.0-nightly.20260513
 
 jobs:
   verify-tag:
@@ -105,33 +119,300 @@ jobs:
             exit 1
           fi
 
+  build-circuits:
+    # Compile the escape-door circuit + emit a verification key. The VK bytes
+    # are an input to `deploy_bridge` in Batch D — the L1 EscapeDoorVerifier
+    # is auto-generated from this VK, so pinning a stale VK at the L1 layer
+    # would silently break forced-exit proofs. Runs in parallel with build-eif.
+    name: build-circuits
+    needs: verify-tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      escape_door_vk_sha256: ${{ steps.vk.outputs.escape_door_vk_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore aztec toolchain cache
+        id: aztec-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-toolchain-${{ runner.os }}-${{ env.AZTEC_VERSION }}
+          restore-keys: aztec-toolchain-${{ runner.os }}-
+
+      - name: Install foundry (prerequisite for aztec installer)
+        if: steps.aztec-cache.outputs.cache-hit != 'true'
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.4.1
+
+      - name: Install aztec toolchain
+        if: steps.aztec-cache.outputs.cache-hit != 'true'
+        env:
+          NON_INTERACTIVE: '1'
+        run: |
+          set -euo pipefail
+          curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
+
+      - name: Add aztec to PATH
+        run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
+
+      - name: Verify aztec-nargo + bb
+        run: |
+          aztec-nargo --version
+          bb --version
+
+      - name: nargo compile asserted_token_escape_door
+        run: |
+          set -euo pipefail
+          cd noir-projects/asserted_token_escape_door
+          aztec-nargo compile --silence-warnings --package asserted_token_escape_door
+          test -f target/asserted_token_escape_door.json
+
+      - name: bb write_vk (keccak oracle → Solidity-compatible)
+        id: vk
+        run: |
+          set -euo pipefail
+          cd noir-projects/asserted_token_escape_door
+          mkdir -p target/keys
+          jq -r '.bytecode' target/asserted_token_escape_door.json \
+            | base64 -d \
+            | gunzip \
+            | bb write_vk --scheme ultra_honk --oracle_hash keccak -b - -o target/keys
+          # sha256 of the raw VK bytes — emitted as a job output for the env-registry payload
+          # and to detect VK drift between runs on the same SHA (circuit determinism gate).
+          sha="$(sha256sum target/keys/vk | awk '{print $1}')"
+          echo "escape_door_vk_sha256=$sha" >> "$GITHUB_OUTPUT"
+          echo "VK sha256: $sha"
+
+      - name: Upload VK bytes
+        uses: actions/upload-artifact@v4
+        with:
+          name: escape-door-vk
+          path: noir-projects/asserted_token_escape_door/target/keys/vk
+          retention-days: 90
+          if-no-files-found: error
+
   build-eif:
+    # First-of-two EIF builds (the second is in register-enclave, with the
+    # real portal address). Builds against a placeholder bridge context here
+    # so the image bytes are a function of source only — that's what the
+    # reproducibility gate compares. The post-deploy rebuild in Batch D
+    # produces the real PCR0; until then, this job just confirms the build
+    # itself is deterministic.
     name: build-eif
     needs: verify-tag
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      image_id: ${{ steps.collect.outputs.image_id }}
+      pcr0: ${{ steps.collect.outputs.pcr0 }}
+      eif_sha256: ${{ steps.collect.outputs.eif_sha256 }}
+      measurements_json_sha256: ${{ steps.collect.outputs.measurements_json_sha256 }}
+    env:
+      # Placeholder bridge context — the EIF produced here is NOT deployable.
+      # Batch D rebuilds with the real address inside register-enclave.
+      PORTAL_ADDRESS: '0x0000000000000000000000000000000000000000'
+      L1_CHAIN_ID: '11155111'
+      L2_TOKEN_ADDRESS: '0x0000000000000000000000000000000000000000000000000000000000000000'
+      ROLLUP_VERSION: '0'
     steps:
-      - run: echo "stub — reproducible EIF build + capture PCR0 lands in a follow-up"
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Pin SOURCE_DATE_EPOCH to tag-commit timestamp
+        run: |
+          set -euo pipefail
+          ts="$(git log -1 --format=%ct HEAD)"
+          echo "SOURCE_DATE_EPOCH=$ts" >> "$GITHUB_ENV"
+          echo "Pinned SOURCE_DATE_EPOCH=$ts"
+
+      - name: Reproducibility gate (build twice, diff image ID)
+        run: enclave/test/reproduce.sh
+
+      - name: Collect outputs
+        id: collect
+        run: |
+          set -euo pipefail
+          image_id="$(cat enclave/image.id)"
+          echo "image_id=$image_id" >> "$GITHUB_OUTPUT"
+          if [ -f enclave/oxide-tee.eif ]; then
+            eif="$(sha256sum enclave/oxide-tee.eif | awk '{print $1}')"
+            echo "eif_sha256=$eif" >> "$GITHUB_OUTPUT"
+          else
+            # On non-Nitro runners reproduce.sh skips the EIF; we still surface
+            # the image ID as the canonical artifact identifier downstream.
+            echo "eif_sha256=" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -f enclave/measurements.json ]; then
+            mj="$(sha256sum enclave/measurements.json | awk '{print $1}')"
+            pcr0="$(jq -r '.Measurements.PCR0' enclave/measurements.json)"
+            echo "measurements_json_sha256=$mj" >> "$GITHUB_OUTPUT"
+            echo "pcr0=$pcr0" >> "$GITHUB_OUTPUT"
+          else
+            echo "measurements_json_sha256=" >> "$GITHUB_OUTPUT"
+            echo "pcr0=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save docker image as tarball for push-images
+        run: |
+          set -euo pipefail
+          docker save oxide-tee-enclave:latest -o /tmp/oxide-tee-enclave.tar
+          echo "Image tarball: $(du -h /tmp/oxide-tee-enclave.tar | cut -f1)"
+
+      - name: Upload image tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: oxide-tee-enclave-image
+          path: /tmp/oxide-tee-enclave.tar
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload measurements (if produced)
+        if: hashFiles('enclave/measurements.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: oxide-tee-measurements
+          path: enclave/measurements.json
+          retention-days: 90
 
   terraform-apply:
     name: terraform-apply
-    needs: build-eif
+    # Both build jobs must be green before we touch infrastructure — if the
+    # circuit or the EIF build broke, redeploying a portal that won't accept
+    # forced exits (stale VK) or won't register (drifted image) is strictly
+    # worse than queueing.
+    needs: [build-eif, build-circuits]
     runs-on: ubuntu-latest
     steps:
       - run: echo "stub — terraform apply terraform/envs/dev lands once the modules exist"
 
   push-images:
+    # v1 scope: push the oxide-tee wrapper image only. The proxy and scripts
+    # images are deferred — the proxy ships as a tarball via SSM Run Command
+    # (Batch D); the scripts package is invoked via `yarn workspace` from
+    # inside the workflow runner today. Both will become ECR images in a
+    # follow-up once their delivery model is locked.
     name: push-images
-    needs: terraform-apply
+    needs: [terraform-apply, build-eif]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TAG: ${{ github.ref_name }}
+      PCR0: ${{ needs.build-eif.outputs.pcr0 }}
     steps:
-      - run: echo "stub — push EIF + proxy + scripts images to dev ECR"
+      - name: Configure AWS credentials (OIDC → oxide-cd-dev)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ env.CD_DEV_ROLE_ARN }}
+          role-session-name: cd-dev-push-images-${{ github.run_id }}
+
+      - name: Log in to ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Download oxide-tee image tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: oxide-tee-enclave-image
+          path: /tmp
+
+      - name: Load + tag + push oxide-tee
+        # Tag format: <tag>-<pcr0-short>. When build-eif runs on a non-Nitro
+        # runner PCR0 is empty (no nitro-cli); fall back to the docker image
+        # ID's short form so the tag is still deterministic per-build.
+        run: |
+          set -euo pipefail
+          docker load -i /tmp/oxide-tee-enclave.tar
+          if [ -n "$PCR0" ]; then
+            short="${PCR0:0:12}"
+          else
+            image_id="${{ needs.build-eif.outputs.image_id }}"
+            short="${image_id#sha256:}"
+            short="${short:0:12}"
+          fi
+          uri="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/oxide-tee"
+          full="${uri}:${TAG}-${short}"
+          echo "Pushing $full"
+          docker tag oxide-tee-enclave:latest "$full"
+          docker push "$full"
 
   publish-libs:
+    # Publishes @oxide/tee-attestation and @oxide/oxide-client under `--tag dev`
+    # with a version string of `0.0.0-dev.<git-sha-short>`. The source
+    # `package.json` keeps `private: true` + `version: 0.0.0`; this job stamps
+    # both at publish time so npm accepts the upload without committing a
+    # version bump back to main on every dev tag.
+    #
+    # KNOWN LIMITATION: oxide-client has `workspace:^` deps on @oxide/tee,
+    # @oxide/escape-door-proof, @oxide/l1-contracts — none of which are
+    # published. Yarn 4 rewrites these to concrete versions at publish time
+    # so the upload itself succeeds, but downstream `npm install` will fail
+    # to resolve them. Acceptable for v1 since nothing consumes the @dev
+    # channel from outside this repo yet; revisit in Phase 5.
     name: publish-libs
     needs: push-images
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # NPM_PUBLISH_TOKEN lives in the `npm-publish` environment with required
+    # reviewers; the job pauses for approval before the publish step runs.
+    environment: npm-publish
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - '@oxide/tee-attestation'
+          - '@oxide/oxide-client'
     steps:
-      - run: echo "stub — npm publish @oxide/oxide-client + @oxide/tee-attestation under @dev"
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Enable yarn 4
+        run: corepack enable && corepack prepare yarn@4.5.2 --activate
+
+      - name: yarn install (workspace root)
+        working-directory: yarn-project
+        run: yarn install --immutable
+
+      - name: yarn workspace build
+        working-directory: yarn-project
+        run: yarn workspace ${{ matrix.package }} build
+
+      - name: Stamp version + drop private flag
+        working-directory: yarn-project
+        run: |
+          set -euo pipefail
+          sha_short="${GITHUB_SHA::8}"
+          # Resolve workspace dir from the package name (yarn workspaces info is
+          # available but jq-friendly output requires --json, which Yarn 4
+          # supports via `yarn workspaces list --json`).
+          workspace_dir="$(yarn workspaces list --json \
+            | jq -r --arg name "${{ matrix.package }}" 'select(.name == $name) | .location')"
+          test -n "$workspace_dir"
+          pkg="$workspace_dir/package.json"
+          base_version="$(jq -r '.version' "$pkg")"
+          new_version="${base_version}-dev.${sha_short}"
+          tmp="$(mktemp)"
+          jq --arg v "$new_version" '.version = $v | del(.private)' "$pkg" > "$tmp"
+          mv "$tmp" "$pkg"
+          echo "Stamped ${{ matrix.package }} → ${new_version}"
+
+      - name: yarn npm publish --tag dev
+        working-directory: yarn-project
+        env:
+          # Yarn 4 reads the auth token from YARN_NPM_AUTH_TOKEN at runtime,
+          # so no .yarnrc.yml mutation is needed.
+          YARN_NPM_AUTH_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN }}
+        run: |
+          set -euo pipefail
+          yarn workspace ${{ matrix.package }} npm publish --tag dev --access public
 
   deploy-bridge:
     name: deploy-bridge
