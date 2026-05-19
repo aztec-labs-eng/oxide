@@ -307,10 +307,7 @@ export class TEEPortalContract {
    * Pair with {@link verifyTeeAttestationSig}. Under EIP-7883 (osaka) SHA-384 + ECDSA-P384 don't
    * fit in one tx, so the COSE verify is split across two staging calls before `registerTee`.
    */
-  async verifyTeeAttestationHash(
-    attestationTbs: Buffer,
-    options: WriteOptions = {},
-  ): Promise<ContractWriteResult> {
+  async verifyTeeAttestationHash(attestationTbs: Buffer, options: WriteOptions = {}): Promise<ContractWriteResult> {
     return await this.writeToPortal(
       cw => cw.verifyTeeAttestationHash([`0x${attestationTbs.toString('hex')}`]),
       options,

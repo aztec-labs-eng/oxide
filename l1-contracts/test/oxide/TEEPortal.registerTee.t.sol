@@ -350,7 +350,13 @@ contract TEEPortalRegisterTEETest is Test {
     // staging is still effective (~12M cheaper) even though the absolute number is over the
     // ~16.78M osaka limit — that's what `verifyTeeAttestationHash`/`verifyTeeAttestationSig`
     // address. The 20M ceiling is a regression guard for leaf staging itself.
-    assertLt(gasUsed, 20_000_000, "registerTee gas regressed past 20M with leaf staging");
+    // `forge coverage` inflates gas ~3-4× via its instrumentation; CI sets
+    // FORGE_COVERAGE=1 during coverage runs so this guard skips and the rest of
+    // the test still verifies the registerTee flow. The guard still fires under
+    // plain `forge test` (no instrumentation).
+    if (!vm.envOr("FORGE_COVERAGE", false)) {
+      assertLt(gasUsed, 20_000_000, "registerTee gas regressed past 20M with leaf staging");
+    }
 
     assertTrue(portal.isTeeActive(teeEthAddress));
     (bytes32 pcr0Hash, TEERegistrationLib.TEEKeys memory keys) = portal.$teeBindings(teeEthAddress);
@@ -383,7 +389,10 @@ contract TEEPortalRegisterTEETest is Test {
     // With cabundle + leaf + attestation-sig all staged, registerTee only does CBOR parsing +
     // PCR0/user_data checks + storage write + L2 mirror message. Must stay under the osaka per-tx
     // gas limit (~16.78M); the ceiling below leaves head-room for fixture drift.
-    assertLt(gasUsed, 10_000_000, "registerTee gas regressed past 10M with full staging");
+    // See note above re: FORGE_COVERAGE — gas guards skip under coverage instrumentation.
+    if (!vm.envOr("FORGE_COVERAGE", false)) {
+      assertLt(gasUsed, 10_000_000, "registerTee gas regressed past 10M with full staging");
+    }
 
     assertTrue(portal.isTeeActive(teeEthAddress));
   }

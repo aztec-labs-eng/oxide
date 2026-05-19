@@ -1,0 +1,166 @@
+name: ci-forge
+
+# Two gates:
+#   1. `forge test -vvv` — correctness, no coverage instrumentation, all
+#      gas-regression guards intact.
+#   2. `forge coverage --report lcov` — measurement, with FORGE_COVERAGE=1
+#      set so the two gas-asserting tests in `TEEPortal.registerTee.t.sol`
+#      skip their gas bounds (coverage instrumentation inflates gas ~3-4×
+#      and would otherwise fail those asserts). lcov is filtered to
+#      `src/oxide/**` (excluding `generated/`) and gated at 80%.
+#
+# Coverage upload to Codecov / CloudWatch is deferred.
+# lcov is uploaded as a workflow artifact for inspection.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: read-all
+
+concurrency:
+  group: ci-forge-${{ github.ref }}
+  cancel-in-progress: true
+
+# Pinned to match yarn-project / noir-projects — bump all together.
+env:
+  AZTEC_VERSION: 4.3.0-nightly.20260513
+  OXIDE_COVERAGE_MIN: "80"
+
+jobs:
+  forge:
+    name: forge test + coverage (l1-contracts)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Install foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.4.1
+
+      - name: Restore aztec toolchain cache
+        id: aztec-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-toolchain-${{ runner.os }}-${{ env.AZTEC_VERSION }}
+          restore-keys: |
+            aztec-toolchain-${{ runner.os }}-
+
+      - name: Install aztec toolchain (aztec-nargo + bb)
+        if: steps.aztec-cache.outputs.cache-hit != 'true'
+        # noir-projects/bootstrap.sh needs aztec-nargo on PATH to build the
+        # escape-door circuit (whose vk feeds the Solidity verifier that
+        # l1-contracts links against).
+        run: |
+          set -euo pipefail
+          curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
+          if [ ! -x "$HOME/.aztec/current/bin/aztec-nargo" ]; then
+            echo "aztec installer did not produce ~/.aztec/current/bin/aztec-nargo" >&2
+            ls -la "$HOME/.aztec" >&2 || true
+            ls -la "$HOME/.aztec/current/bin" >&2 || true
+            exit 1
+          fi
+        env:
+          NON_INTERACTIVE: "1"
+          AZTEC_VERSION: ${{ env.AZTEC_VERSION }}
+
+      - name: Add aztec to PATH
+        run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
+
+      - name: Restore yarn cache (yarn-project)
+        uses: actions/cache@v4
+        with:
+          path: |
+            yarn-project/.yarn/cache
+            yarn-project/.yarn/install-state.gz
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn-project/yarn.lock') }}
+          restore-keys: |
+            yarn-${{ runner.os }}-
+
+      - name: yarn install (yarn-project, for bb)
+        working-directory: yarn-project
+        # noir-projects/bootstrap.sh expects bb at yarn-project/node_modules/.bin/bb
+        # and the aztec CLI at yarn-project/node_modules/@aztec/aztec/dest/bin.
+        run: yarn install --immutable
+
+      - name: yarn install (l1-contracts, for @aztec/l1-artifacts)
+        working-directory: l1-contracts
+        run: yarn install
+
+      - name: Build noir escape-door circuit (produces vk)
+        # `l1-contracts/bootstrap.sh generate` needs the vk to write
+        # `src/oxide/generated/EscapeDoorVerifier.sol`. The contract suite
+        # imports that file (TEEPortal links the verifier), so it has to
+        # exist before forge build/test.
+        run: ./noir-projects/bootstrap.sh escape_door
+
+      - name: l1-contracts bootstrap (generate verifier + forge build)
+        run: ./l1-contracts/bootstrap.sh
+
+      - name: forge test
+        working-directory: l1-contracts
+        # Plain `forge test` — no coverage instrumentation, gas guards in
+        # TEEPortal.registerTee.t.sol still enforce their bounds.
+        run: forge test -vvv
+
+      - name: forge coverage (lcov)
+        working-directory: l1-contracts
+        env:
+          # Suppresses gas-regression guards in tests that would otherwise
+          # fail under coverage instrumentation (see comment in
+          # TEEPortal.registerTee.t.sol). Correctness assertions still run.
+          FORGE_COVERAGE: "1"
+        # Exclude bench tests — they're not coverage-meaningful and add wall-clock.
+        run: forge coverage --no-match-test "Bench" --report lcov
+
+      - name: Gate oxide src coverage at ${{ env.OXIDE_COVERAGE_MIN }}%
+        working-directory: l1-contracts
+        # Filter lcov to oxide-owned source (excluding `generated/*.sol` which
+        # is bb-emitted Solidity, not hand-written). Sum DA hit/total over
+        # filtered records. Fail if below threshold.
+        run: |
+          set -euo pipefail
+          awk -v MIN="$OXIDE_COVERAGE_MIN" '
+            /^SF:/ {
+              sf = substr($0, 4)
+              keep = (sf ~ /^src\/oxide\//) && (sf !~ /\/generated\//)
+              if (keep) files++
+              next
+            }
+            keep && /^DA:/ {
+              split(substr($0, 4), parts, ",")
+              total++
+              if (parts[2] > 0) hit++
+            }
+            END {
+              if (total == 0) {
+                print "no oxide src lines found in lcov.info" > "/dev/stderr"
+                exit 1
+              }
+              pct = (hit * 100.0 / total)
+              printf "oxide src coverage: %d/%d files measured, %d/%d lines hit = %.2f%%\n", files, files, hit, total, pct
+              printf "gate: %d%%\n", MIN
+              if (pct < MIN + 0) exit 1
+            }
+          ' lcov.info
+
+      - name: Upload lcov artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-coverage
+          path: l1-contracts/lcov.info
+          if-no-files-found: ignore
+          retention-days: 7
