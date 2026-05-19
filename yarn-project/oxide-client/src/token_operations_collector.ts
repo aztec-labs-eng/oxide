@@ -54,6 +54,10 @@ const NULLIFICATION_EFFECT_LEN = 13;
 //   [4] storage_slot (Field)
 const INSERTION_EFFECT_LEN = 5;
 
+// WithdrawalEffect serialization layout (from effects.nr):
+//   [0] typ (u8), [1] recipient (EthAddress), [2] amount (u128)
+const WITHDRAWAL_EFFECT_LEN = 3;
+
 export interface NullificationEffectData {
   amount: Fr;
   owner: AztecAddress;
@@ -125,14 +129,13 @@ export function collectTokenEffects(
   tokenAddress: AztecAddress,
   offchainEffects: OffchainEffect[],
 ): CollectedTokenEffects {
-  // Offchain messages (events delivered via `self.emit(...).deliver_to(_, OFFCHAIN)` and
-  // notes delivered via `deliver_offchain_message`) go through the same `emit_offchain_effect`
-  // oracle as the token-effect serializations parsed here, but their payload is
-  // `[OFFCHAIN_MESSAGE_IDENTIFIER, recipient, ...ciphertext]` — the identifier is a poseidon
-  // hash that overflows `Fr.toNumber()` if treated as a u8 effect type. Skip them; they're
-  // consumed by the recipient's `process_message` flow, not by the token-effect collector.
+  // Offchain messages (notes delivered via `deliver_offchain_message`) and private events
+  // (`self.emit(...).deliver_to(_, OFFCHAIN)`, e.g. TransferEvent receipts) go through the
+  // same offchain-effects stream as the TEE accounting records. The TEE only signs the
+  // accounting records defined in asserted_token_contract/src/effects.nr, so filter by both
+  // discriminator and serialized length before parsing.
   const tokenOffchainEffects = offchainEffects.filter(
-    e => e.contractAddress.equals(tokenAddress) && !e.data[0]?.equals(OFFCHAIN_MESSAGE_IDENTIFIER),
+    e => e.contractAddress.equals(tokenAddress) && isTokenAccountingEffect(e.data),
   );
   if (tokenOffchainEffects.length === 0) {
     throw new Error(`No offchain effects found for contract ${tokenAddress}`);
@@ -260,6 +263,19 @@ export async function buildTokenOperation(
 }
 
 // -- Helper functions ------------------------------------------------------------
+
+function isTokenAccountingEffect(data: Fr[]): boolean {
+  if (data.length === 0 || data[0].equals(OFFCHAIN_MESSAGE_IDENTIFIER)) {
+    return false;
+  }
+
+  const typ = data[0].toNumber();
+  return (
+    (typ === NULLIFICATION_EFFECT_TYPE && data.length === NULLIFICATION_EFFECT_LEN) ||
+    (typ === INSERTION_EFFECT_TYPE && data.length === INSERTION_EFFECT_LEN) ||
+    (typ === WITHDRAWAL_EFFECT_TYPE && data.length === WITHDRAWAL_EFFECT_LEN)
+  );
+}
 
 function parseNullificationEffect(data: Fr[]): NullificationEffectData {
   if (data.length !== NULLIFICATION_EFFECT_LEN) {

@@ -1,8 +1,10 @@
 import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import type { AuthWitness } from '@aztec/aztec.js/authorization';
 import {
   BatchCall,
   type Contract,
   type ContractFunctionInteraction,
+  type OffchainMessage,
   toSimulateOptions,
 } from '@aztec/aztec.js/contracts';
 import type { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
@@ -10,7 +12,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
-import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
+import { Capsule, type OffchainEffect, type TxReceipt } from '@aztec/stdlib/tx';
 
 import { getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
 import type {
@@ -73,6 +75,33 @@ export type Operation =
       from: AztecAddress;
       l1Recipient: EthAddress;
       amount: bigint;
+    }
+  | {
+      /**
+       * Arbitrary outer-contract call that internally invokes one or more of the token's spending
+       * methods (transfer / withdraw). Use for cross-contract flows (paylink escrow deposit / claim /
+       * refund, etc.) that need to ride the same TEE choreography as a direct transfer: seed +
+       * strict-mode capsules, real / dummy signature capsules, `publish_da` with TEE-signed
+       * required-nullifiers and notes.
+       *
+       * The TEE only sees the offchain effects (insertions / nullifications) the nested token call
+       * emits; it neither knows nor cares about the outer contract. `args.contract` is still the
+       * token contract — used by `collectTokenEffects` (filtering by token address) and by capsule
+       * slot derivation. The outer call DOES NOT contribute to `deposits` / `exits`; if you need a
+       * bridge claim or withdraw, use the dedicated `claim` / `withdraw` operation kinds.
+       */
+      kind: 'outerCall';
+      interaction: ContractFunctionInteraction;
+      /** Auth witnesses for the outer call (e.g. the token transfer authwit when the outer
+       *  contract spends the sender's notes via the token's `_validate_from_private` authwit
+       *  fallback). */
+      authwits?: AuthWitness[];
+      /** Extra account scopes the simulation and real send need to resolve keys for, beyond the
+       *  batch `from`. Necessary when the outer contract owns notes / emits offchain deliveries
+       *  to itself (e.g. a paylink escrow): without the outer contract's address in scope, PXE's
+       *  key-validation oracle can't find the contract-owned keys and `simulateTx` rejects with
+       *  `Key validation request denied: no scoped account has a key with hash ...`. */
+      additionalScopes?: AztecAddress[];
     };
 
 export interface SubmitResult {
@@ -81,6 +110,11 @@ export interface SubmitResult {
   tokenOperation: TokenOperation;
   /** TEE signatures, indexed in operation order. */
   signOutput: SignTokenOperationOutput;
+  /**  We are returing these to maintain a similar interface to the AztecJS Send Method
+   Return the offchain effects */
+  offchainEffects: OffchainEffect[];
+  /** Return the offchain messages */
+  offchainMessages: OffchainMessage[];
 }
 
 function buildOperationCall(contract: Contract, op: Operation, capsules: Capsule[]): ContractFunctionInteraction {
@@ -93,6 +127,11 @@ function buildOperationCall(contract: Contract, op: Operation, capsules: Capsule
       return contract.methods.transfer_private_to_private(op.from, op.to, op.amount, 0).with({ capsules });
     case 'withdraw':
       return contract.methods.withdraw(op.from, op.l1Recipient, op.amount).with({ capsules });
+    case 'outerCall':
+      // Capsules are keyed by `contract.address` (the token) — the nested
+      // `transfer_private_to_private` inside the outer call loads them via
+      // its own `capsules::load(this.address, slot, ...)`.
+      return op.interaction.with({ capsules, authWitnesses: op.authwits ?? [] });
   }
 }
 
@@ -100,7 +139,8 @@ function buildOperationCall(contract: Contract, op: Operation, capsules: Capsule
  * Build, simulate, sign, and submit a batched operation against one token as a single tx with
  * `from` as the sender. Every `transfer`/`withdraw` in `operations` must have its `from` field
  * equal to that sender (the contract enforces `from == msg_sender()`); `claim`'s `recipient` is
- * unconstrained.
+ * unconstrained; `outerCall` carries no `from` field and is dispatched as-is — `from` only
+ * identifies the outer-call sender at the kernel level.
  *
  * Pipeline:
  *   1. `[reset_note_index, ...opSim]` is simulated.
@@ -139,6 +179,17 @@ export async function submit(
   const { wallet, node, paymentMethod } = ctx;
   const fee = paymentMethod ? { paymentMethod } : undefined;
 
+  // Collect extra account scopes the simulation + send need so PXE's key oracle can resolve
+  // contract-owned keys (e.g. a paylink escrow that emits offchain notes to itself). Without
+  // these in scope, `simulateTx` rejects with `Key validation request denied`. Only `outerCall`
+  // ops carry these today.
+  const additionalScopes: AztecAddress[] = [];
+  for (const op of operations) {
+    if (op.kind === 'outerCall' && op.additionalScopes && op.additionalScopes.length > 0) {
+      additionalScopes.push(...op.additionalScopes);
+    }
+  }
+
   const seedCapsule = buildSeedCapsule(contract.address);
   const resetCall = contract.methods.reset_note_index();
 
@@ -149,7 +200,10 @@ export async function submit(
   }
 
   const simPayload = await new BatchCall(wallet, simBatchCalls).request({ fee });
-  const simResult = await wallet.simulateTx(simPayload, toSimulateOptions({ from, fee }));
+  const simResult = await wallet.simulateTx(
+    simPayload,
+    toSimulateOptions({ from, fee, additionalScopes }),
+  );
   const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader;
   const anchorBlockHash = await anchorBlockHeader.hash();
 
@@ -266,7 +320,17 @@ export async function submit(
     }),
   );
 
-  const { receipt } = await new BatchCall(wallet, realBatchCalls).send({ from, fee });
+  const { receipt, offchainEffects, offchainMessages } = await new BatchCall(wallet, realBatchCalls).send({
+    from,
+    fee,
+    ...(additionalScopes.length > 0 ? { additionalScopes } : {}),
+  });
 
-  return { receipt, tokenOperation, signOutput };
+  return {
+    receipt,
+    tokenOperation,
+    signOutput,
+    offchainEffects,
+    offchainMessages,
+  };
 }
