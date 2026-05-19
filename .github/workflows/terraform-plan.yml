@@ -58,7 +58,10 @@ jobs:
           if [ "${{ steps.aws.outcome }}" = "success" ]; then
             terraform init -no-color
             set +e
-            terraform plan -no-color -out=plan.bin
+            # -lock=false: the readonly role can't write to the dynamodb
+            # lock table, and PR plans are read-only by design — two PRs
+            # planning concurrently can both refresh state safely.
+            terraform plan -lock=false -no-color -out=plan.bin
             echo "exit=$?" >> "$GITHUB_OUTPUT"
             set -e
             terraform show -no-color plan.bin > plan.txt
