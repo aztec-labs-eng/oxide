@@ -1,0 +1,72 @@
+name: lint-workflows
+
+# Linter for `.github/workflows/**.yml`.
+#
+# Gates:
+#   1. `actionlint` passes (catches workflow syntax + shell errors + outdated action refs).
+#   2. Every workflow declares a top-level `permissions:` block. We require either
+#      `permissions: read-all` or an explicit per-permission map at top level so
+#      individual jobs widen scope deliberately, instead of inheriting the legacy
+#      "permissive default" GITHUB_TOKEN scope.
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+      - '.github/actionlint.yaml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+      - '.github/actionlint.yaml'
+
+permissions: read-all
+
+concurrency:
+  group: lint-workflows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install actionlint
+        run: |
+          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) latest
+          echo "$PWD" >> "$GITHUB_PATH"
+
+      - name: Run actionlint
+        run: actionlint -color
+
+  permissions-gate:
+    name: top-level permissions declared
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assert every workflow declares top-level `permissions:`
+        # A workflow without `permissions:` at top level inherits the default token scope
+        # (which on this repo is "read"; but we still want intent declared explicitly so
+        # adding a new job that needs `contents: write` is a deliberate diff).
+        run: |
+          set -euo pipefail
+          missing=()
+          for f in .github/workflows/*.yml .github/workflows/*.yaml .github/workflows/_meta/*.yml .github/workflows/_meta/*.yaml; do
+            [ -f "$f" ] || continue
+            if ! awk '
+              BEGIN { in_top = 1 }
+              /^[A-Za-z]/ && $0 !~ /^name:/ && $0 !~ /^on:/ && in_top == 1 { in_top = 0 }
+              /^permissions:/ { print "yes"; exit 0 }
+            ' "$f" | grep -q yes; then
+              missing+=("$f")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            printf 'These workflows are missing a top-level `permissions:` block:\n' >&2
+            printf '  - %s\n' "${missing[@]}" >&2
+            printf 'Add `permissions: read-all` (or an explicit map) at the top of each.\n' >&2
+            exit 1
+          fi

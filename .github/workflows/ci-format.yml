@@ -1,0 +1,168 @@
+name: ci-format
+
+# Mirrors `./bootstrap.sh format --check`, but split per-toolchain so each job
+# only pays for the dependency it needs (forge / nargo / yarn / terraform) and
+# the jobs run in parallel.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: read-all
+
+concurrency:
+  group: ci-format-${{ github.ref }}
+  cancel-in-progress: true
+
+# Pinned to match `yarn-project/*/package.json` and
+# `noir-projects/*/Nargo.toml` — bump all three together.
+env:
+  AZTEC_VERSION: 4.3.0-nightly.20260513
+
+jobs:
+  forge-fmt:
+    name: forge fmt --check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          # Pinned to match aztec @4.3.0-nightly.20260513's bundled foundry
+          # (`install.aztec-labs.com/<v>/versions` -> `foundry: 1.4.1`). Aztec's
+          # TS deploy code (e.g. `forge script` in `deploy_aztec_l1_contracts`)
+          # was written against 1.4.1's CLI surface; later forge versions broke
+          # compatibility (e.g. `--batch` became required for `forge script`).
+          # forge fmt also drifts across versions, so keeping every workflow on
+          # one version keeps `forge fmt --check` deterministic. Bump together
+          # with AZTEC_VERSION (yarn-project deps + Nargo.toml tags).
+          version: v1.4.1
+
+      - name: forge fmt --check
+        working-directory: l1-contracts
+        run: forge fmt --check
+
+  prettier:
+    name: prettier --check (yarn-project)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Restore yarn cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            yarn-project/.yarn/cache
+            yarn-project/.yarn/install-state.gz
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn-project/yarn.lock') }}
+          restore-keys: |
+            yarn-${{ runner.os }}-
+
+      - name: yarn install
+        working-directory: yarn-project
+        run: yarn install --immutable
+
+      - name: prettier --check
+        working-directory: yarn-project
+        run: ./bootstrap.sh format --check
+
+  nargo-fmt:
+    name: nargo fmt --check (noir-projects)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore aztec toolchain cache
+        id: aztec-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          # Keyed on AZTEC_VERSION so cache invalidates the day we bump the
+          # toolchain to match yarn-project / noir-projects pins.
+          key: aztec-toolchain-${{ runner.os }}-${{ env.AZTEC_VERSION }}
+          restore-keys: |
+            aztec-toolchain-${{ runner.os }}-
+
+      # Foundry is a hard prerequisite of the aztec installer. Without it,
+      # the installer's `install_foundry` step retries 3× and then aborts.
+      # Pre-installing foundry via the toolchain action lets aztec finish
+      # the full install ("Installed and activated version X.Y.Z").
+      - name: Install foundry (prerequisite for aztec installer)
+        if: steps.aztec-cache.outputs.cache-hit != 'true'
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.4.1
+
+      - name: Install aztec toolchain (aztec-nargo + bb)
+        if: steps.aztec-cache.outputs.cache-hit != 'true'
+        # Pin to the same nightly the repo pins everywhere else
+        # (yarn-project/*/package.json + noir-projects/*/Nargo.toml).
+        # Stable `4.2.1` installs the binary as bare `nargo`; only this
+        # nightly creates the `aztec-nargo` shim that the rest of the
+        # tree (oxide bootstrap.sh, noir-projects/bootstrap.sh, the
+        # design-relevant tooling) expects on PATH.
+        run: |
+          set -euo pipefail
+          curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
+          if [ ! -x "$HOME/.aztec/current/bin/aztec-nargo" ]; then
+            echo "aztec installer did not produce ~/.aztec/current/bin/aztec-nargo" >&2
+            ls -la "$HOME/.aztec" >&2 || true
+            ls -la "$HOME/.aztec/current/bin" >&2 || true
+            exit 1
+          fi
+        env:
+          NON_INTERACTIVE: "1"
+          AZTEC_VERSION: ${{ env.AZTEC_VERSION }}
+
+      - name: Add aztec to PATH
+        # The installer puts versioned binaries at
+        # `~/.aztec/versions/<version>/bin/` and exposes them via
+        # `~/.aztec/current/bin/` (a symlink to whichever version is active).
+        # `~/.aztec/bin/` only contains `aztec-up` itself.
+        run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
+
+      - name: Verify aztec-nargo
+        run: aztec-nargo --version
+
+      - name: nargo fmt --check
+        run: |
+          set -euo pipefail
+          for proj in noir-projects/*/; do
+            if [ -f "$proj/Nargo.toml" ]; then
+              echo "==> aztec-nargo fmt --check ($proj)"
+              (cd "$proj" && aztec-nargo fmt --check)
+            fi
+          done
+
+  terraform-fmt:
+    name: terraform fmt --check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: terraform fmt -check -recursive
+        run: terraform fmt -check -recursive terraform
+
+      - name: terraform validate (per env, backend disabled)
+        # Mirrors `terraform_fmt()` in bootstrap.sh — staging/prod are skipped silently until
+        # they have a main.tf (the `[ -f "$d/main.tf" ] || continue` guard).
+        run: |
+          set -euo pipefail
+          for d in terraform/bootstrap terraform/envs/dev terraform/envs/staging terraform/envs/prod; do
+            [ -f "$d/main.tf" ] || continue
+            echo "==> terraform validate ($d)"
+            (cd "$d" && terraform init -backend=false -input=false -no-color >/dev/null && terraform validate -no-color)
+          done

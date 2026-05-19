@@ -14,6 +14,10 @@ import { Buffer32 } from '@aztec/foundation/buffer';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
+import { schemas, zodFor } from '@aztec/foundation/schemas';
+import { isHex } from '@aztec/foundation/string';
+
+import { z } from 'zod';
 
 /// 12 bytes ASCII. Must match `TEERegistrationLib.ATTESTATION_USER_DATA_DOMAIN`.
 export const ATTESTATION_USER_DATA_DOMAIN = Buffer.from('oxide-tee/v1', 'ascii');
@@ -51,3 +55,22 @@ export function serializeUserData(userData: UserData): Buffer {
 export function computeAttestationUserData(userData: UserData): Buffer {
   return sha256(serializeUserData(userData));
 }
+
+// TODO(alvaro): `schemas.Buffer32` upstream is `z.string().transform(Buffer32.fromString)`. `Buffer32.fromString`
+// reads `this.SIZE`, so zod calling it unbound as `effect.transform(...)` makes `this` the effect
+// descriptor and the length check always blows up with "Expected NaN characters long". Wrap the
+// static call in an arrow so the class context is preserved. Drop this and use `schemas.Buffer32`
+// once upstream switches to `Buffer32.SIZE` (or a bound reference).
+const buffer32Schema = z
+  .string()
+  .refine(isHex, 'Not a valid hex string')
+  .transform(s => Buffer32.fromString(s));
+
+export const userDataSchema = zodFor<UserData>()(
+  z.object({
+    publicKeyX: schemas.Fr,
+    publicKeyY: schemas.Fr,
+    ethAddress: EthAddress.schema,
+    encryptionPublicKey: buffer32Schema,
+  }),
+);

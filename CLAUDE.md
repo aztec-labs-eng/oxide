@@ -1,6 +1,6 @@
 # Oxide
 
-The full system design lives in [DESIGN.md](./DESIGN.md). Read it before making any non-trivial change — it covers the bridge protocol (deposit / withdraw / freeze / forced-exit, where "forced exit" is the umbrella for both the frozen-notes and unclaimed-deposit escape routes), the TEE registration & signing flow, the L1 / L2 / enclave trust model, and the per-component invariants you need to preserve (cross-language constants, storage slots, domain separators, the `FROZEN_NOTES_EXIT_NULLIFIER_COUNT`, etc.).
+The full system design lives in [DESIGN.md](./DESIGN.md). Read it before making any non-trivial change — it covers the bridge protocol (deposit / withdraw / freeze / forced-exit), the TEE registration & signing flow, and the L1 / L2 / enclave trust model.
 
 ## Workflow rule: keep DESIGN.md in lockstep with code
 
@@ -16,6 +16,28 @@ MUST be reflected in DESIGN.md in the same change. If the code change is genuine
 
 The project-level `Stop` hook (`.claude/settings.json`) checks `git status` and reminds you if any other file changed but DESIGN.md didn't. Treat that reminder as blocking until you've either updated DESIGN.md or recorded why no update is needed.
 
-## Style
+## DESIGN.md style: describe the system, not the diff
+
+DESIGN.md is read fresh by people who don't know what it used to say. Write each edit declaratively, as if the prior draft never existed.
+
+Anti-patterns (all warning signs you're narrating a transition rather than describing state):
+
+- "X is not Y — it is Z" / "rather than Y, X does Z" / "the binding is to A, not B"
+- parenthetical corrections like "(this one is actually …)", "(unlike earlier)"
+- "in practice, users should not …" used to argue against a strawman
+- explaining what changed and why; just describe what is
+
+Sniff test: if the new wording only reads naturally because you remember the wording it replaced, rewrite it from scratch.
+
+DESIGN.md is a high-level protocol spec, not an implementation handbook. Keep it at that level:
+
+- **Yes:** the protocol's actors, trust model, message flows, signature shapes (including concrete schemes — "ECDSA over secp256k1", "Schnorr over Grumpkin", "SHA-256 over the public-input layout"), validity conditions the enclave attests to, why each check exists, the freeze model, the escape door. Naming concrete standards (EIP numbers, cipher suites, RFCs) is fine where they're a real protocol-level constraint and would otherwise be vague (e.g. "exceeds the EIP-7883 per-tx gas limit", "ECDSA over secp256k1 P-384 leaf cert").
+- **No:** Solidity function signatures, storage slot numbers, file paths, capsule/log encoding specifics, library version numbers, CI/build/deploy/IaC content, test layouts, dev workflow. Concrete gas numbers and benchmarks are out; named gas constraints that shape the protocol (like an EIP-defined per-tx limit forcing a staging pipeline) are in.
+
+Tone is narrative and succinct, not exhaustive. Use full sentences and short paragraphs; lean on bullet lists for properties/checks but not for everything. Math (`$$ … $$`) and short fenced code blocks are fine when they clarify a protocol-level shape (a hash preimage, a public-input layout, a one-line conditional capturing a freeze rule). They are not fine as a substitute for prose, and never quote actual Solidity / Noir / TS code from the repo.
+
+Target audience: a reader who wants to understand the protocol's design and trust assumptions, not someone who wants to implement or modify it. If a sentence would only matter to someone working on the code, it belongs in code comments or a separate doc.
+
+## Markdown style
 
 Markdown in this repo (notably DESIGN.md) is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the editor handles soft-wrap. Preserve that style on edits.

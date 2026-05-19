@@ -18,9 +18,6 @@ import { CompleteAddress } from '@aztec/stdlib/contract';
 import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
-import type { AttestationData } from '@oxide/tee-attestation/attestation_data.js';
-import type { UserData } from '@oxide/tee-attestation/user_data.js';
-
 import { z } from 'zod';
 
 // TODO(alvaro): `schemas.Buffer32` upstream is `z.string().transform(Buffer32.fromString)`. `Buffer32.fromString`
@@ -293,22 +290,6 @@ export const BridgeContextSchema = zodFor<BridgeContext>()(
     l1ChainId: schemas.BigInt,
     l2Bridge: AztecAddress.schema,
     rollupVersion: schemas.BigInt,
-  }),
-);
-
-export const userDataSchema = zodFor<UserData>()(
-  z.object({
-    publicKeyX: schemas.Fr,
-    publicKeyY: schemas.Fr,
-    ethAddress: EthAddress.schema,
-    encryptionPublicKey: buffer32Schema,
-  }),
-);
-
-export const AttestationDataSchema = zodFor<AttestationData>()(
-  z.object({
-    attestation: schemas.Buffer,
-    userData: userDataSchema,
   }),
 );
 

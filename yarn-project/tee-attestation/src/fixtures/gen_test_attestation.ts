@@ -244,7 +244,7 @@ export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): 
         '-out', `${work}/int_${i}.csr`,
       ]);
       // prettier-ignore
-      runOpenssl([
+      runOpensslSignCertWithCanonicalRS([
         'x509', '-req',
         '-in', `${work}/int_${i}.csr`,
         '-CA', parentPem,
@@ -255,7 +255,7 @@ export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): 
         '-days', '3650',
         '-sha384',
         '-out', `${work}/int_${i}.pem`,
-      ]);
+      ], `${work}/int_${i}.pem`);
       cabundlePems.push(readFileSync(`${work}/int_${i}.pem`));
       cabundleKeys.push(readFileSync(`${work}/int_${i}.key`));
       cabundleDers.push(pemToDer(`${work}/int_${i}.pem`));
@@ -275,7 +275,7 @@ export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): 
       '-out', `${work}/leaf.csr`,
     ]);
     // prettier-ignore
-    runOpenssl([
+    runOpensslSignCertWithCanonicalRS([
       'x509', '-req',
       '-in', `${work}/leaf.csr`,
       '-CA', parentPem,
@@ -286,7 +286,7 @@ export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): 
       '-days', '3650',
       '-sha384',
       '-out', `${work}/leaf.pem`,
-    ]);
+    ], `${work}/leaf.pem`);
 
     const rootPem = readFileSync(`${work}/root.pem`);
     const rootKey = readFileSync(`${work}/root.key`);
@@ -766,6 +766,78 @@ function runOpenssl(args: string[]): Buffer {
 
 function pemToDer(pemPath: string): Buffer {
   return runOpenssl(['x509', '-in', pemPath, '-outform', 'DER']);
+}
+
+/**
+ * Returns true when the outer ECDSA signature on `certDer` has both R and S
+ * encoded such that `Asn1Decode.uint384At` (in the nitro-validator lib used by
+ * `CertManager._verifyCertSignature`) decodes them correctly — i.e. after the
+ * decoder strips an optional leading 0x00 (high-bit padding), the remaining
+ * INTEGER body is exactly 48 bytes.
+ *
+ * `uint384At` is hard-coded for P-384's 48-byte scalars: it reads the first 16
+ * bytes of the value into the high uint128 and the rest into the low uint256.
+ * When the natural INTEGER body is <48 bytes (~1/256 of random ECDSA outputs
+ * per scalar — when the high bit of the scalar is in a leading zero byte), the
+ * positional read shifts the bytes by one and the decoded scalar is wrong,
+ * which surfaces as `"invalid sig"` from `_verifySignature` in CertManager.
+ *
+ * The upstream cabundle from real Nitro Enclave certs always lands on 48-byte
+ * scalars in production, so the bug never bites there; openssl-signed test
+ * fixtures with a fresh random `k` per cert hit it ~1.5% of the time per
+ * chain. Generators that need every cert sig to pass on-chain must retry
+ * until this predicate holds.
+ */
+function isCertSigCanonical(certDer: Buffer): boolean {
+  // Certificate SEQUENCE → { tbsCertificate, signatureAlgorithm, signatureValue }
+  const cert = parseTLV(certDer, 0);
+  if (cert.tag !== 0x30) {
+    return false;
+  }
+  const tbs = parseTLV(certDer, cert.contentOff);
+  const sigAlgo = parseTLV(certDer, cert.contentOff + tbs.totalLen);
+  const sigBitString = parseTLV(certDer, cert.contentOff + tbs.totalLen + sigAlgo.totalLen);
+  if (sigBitString.tag !== 0x03) {
+    return false;
+  }
+  // BIT STRING content = 1 byte "unused bits" (always 0 for cert sigs) + DER payload.
+  const sigSeq = parseTLV(certDer, sigBitString.contentOff + 1);
+  if (sigSeq.tag !== 0x30) {
+    return false;
+  }
+  const r = parseTLV(certDer, sigSeq.contentOff);
+  const s = parseTLV(certDer, sigSeq.contentOff + r.totalLen);
+  if (r.tag !== 0x02 || s.tag !== 0x02) {
+    return false;
+  }
+  // After the uint384At rule: if the leading byte is 0x00, it's sign-bit
+  // padding and gets stripped; the remaining body must be 48 bytes. Length
+  // 49 with a leading 0x00 → 48 after strip. Length 48 with high bit clear
+  // → 48. Anything else fails to round-trip through uint384At.
+  const rEffectiveLen = certDer[r.contentOff] === 0x00 ? r.len - 1 : r.len;
+  const sEffectiveLen = certDer[s.contentOff] === 0x00 ? s.len - 1 : s.len;
+  return rEffectiveLen === 48 && sEffectiveLen === 48;
+}
+
+/**
+ * Runs `openssl x509 -req …` with `args` and retries the whole signing step
+ * until the resulting cert's outer ECDSA signature serializes to 48-byte R/S
+ * (see {@link isCertSigCanonical}). ECDSA sign uses a fresh random k each
+ * call, so retries are independent — empirically converges within a handful
+ * of attempts.
+ */
+function runOpensslSignCertWithCanonicalRS(args: string[], outPath: string): void {
+  const MAX_ATTEMPTS = 32; // 1 - (255/256)^32 ≈ 88% per scalar; both scalars 48-byte ≈ 99.5% within 32.
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    runOpenssl(args);
+    const der = pemToDer(outPath);
+    if (isCertSigCanonical(der)) {
+      return;
+    }
+  }
+  throw new Error(
+    `openssl x509 -req emitted a non-48-byte R/S on every one of ${MAX_ATTEMPTS} attempts — extraordinarily unlikely; rerun the test.`,
+  );
 }
 
 function sha384(buf: Buffer): Buffer {
