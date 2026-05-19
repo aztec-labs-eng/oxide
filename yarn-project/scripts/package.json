@@ -12,6 +12,7 @@
     "deploy:bridge": "yarn build && node ./dest/deploy/deploy_bridge.js",
     "deploy:register-enclave": "yarn build && node ./dest/deploy/register_enclave.js",
     "deploy:create-l2-account": "yarn build && node ./dest/deploy/create_l2_account.js",
+    "deploy:ensure-l2-account": "yarn build && node ./dest/deploy/ensure_l2_account.js",
     "ops:mint-and-deposit": "yarn build && node ./dest/ops/mint_and_deposit.js",
     "ops:transfer": "yarn build && node ./dest/ops/transfer.js",
     "ops:balance-of": "yarn build && node ./dest/ops/balance_of.js",
@@ -22,6 +23,8 @@
     "ops:withdraw-frozen-notes": "yarn build && node ./dest/ops/withdraw_frozen_notes.js"
   },
   "dependencies": {
+    "@aws-sdk/client-secrets-manager": "^3.1045.0",
+    "@aws-sdk/client-ssm": "^3.1045.0",
     "@aztec/accounts": "4.3.0-nightly.20260513",
     "@aztec/aztec.js": "4.3.0-nightly.20260513",
     "@aztec/ethereum": "4.3.0-nightly.20260513",
