@@ -22,10 +22,11 @@ import type { NullifierMembershipWitness } from '@aztec/stdlib/trees';
 import { EscapeDoorInputNote, generateEscapeDoorProof } from '@oxide/escape-door-proof/index.js';
 import { FORCED_EXIT_NULLIFIER_COUNT } from '@oxide/escape-door-proof/types.js';
 import type { TEEPortalContract } from '@oxide/l1-contracts';
-import type { ForcedExitFinalizationOutput, SpendValidationData, TeeSigner } from '@oxide/tee/types.js';
+import type { ForcedExitFinalizationOutput, GrumpkinPoseidonSignature, SpendValidationData, TeeSigner } from '@oxide/tee/types.js';
 
 import type { ArchiveRef } from './archive_ref.js';
 import { buildSeedCapsule } from './capsules.js';
+import { signEscapeDoorAuth } from './escape_door_signature.js';
 import {
   type NullificationEffectData,
   type SpendMetadataResolver,
@@ -192,12 +193,29 @@ export async function buildForcedExitProof(
     lowNullifierMembershipWitnesses,
   });
 
+  // Second-authorization-factor signatures, one per active note, under each owner's `tsk_m`.
+  // `provenNoteHash` is the unique note hash for settled notes (see effects.nr `proven_note_hash`
+  // docs), which is what the circuit recomputes and hashes into the auth message. Padding slots
+  // get a zero signature inside `EscapeDoorInputNote.padding()`; the circuit's `is_active` gate
+  // skips verification for them.
+  const signatures = await Promise.all(
+    args.notes.map((note, i) =>
+      signEscapeDoorAuth(
+        spendMetadata[i]!.masterTaggingSecretKey,
+        spendMetadata[i]!.ownerAddressPreimage.publicKeys.masterTaggingPublicKey,
+        note.provenNoteHash,
+        args.l1Recipient,
+      ),
+    ),
+  );
+
   const proofInputNotes = await buildEscapeDoorInputNotes(
     args.node,
     args.notes,
     operation.spentNotes,
     lowNullifierMembershipWitnesses,
     operationAnchorBlockHash,
+    signatures,
   );
 
   logger.info(`Generating real escape-door Noir proof for ${args.owner} (${operation.spentNotes.length} active notes)`);
@@ -239,6 +257,7 @@ async function buildEscapeDoorInputNotes(
   inputNotesSpendMetadata: SpendValidationData[],
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[],
   anchorBlockHash: BlockHash,
+  signatures: GrumpkinPoseidonSignature[],
 ): Promise<Tuple<EscapeDoorInputNote, typeof MAX_FORCED_EXIT_NOTES>> {
   const active = await Promise.all(
     inputNotes.map(async (n, i) => {
@@ -258,6 +277,7 @@ async function buildEscapeDoorInputNotes(
         nmw.withoutPreimage(),
         spend.ownerAddressPreimage,
         spend.masterNullifierSecretKey,
+        signatures[i]!,
       );
     }),
   );

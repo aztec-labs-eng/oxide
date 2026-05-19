@@ -227,13 +227,14 @@ Public inputs (must match `TEEPortal.withdrawFrozenNotes` layout):
 ```
 `FORCED_EXIT_NULLIFIER_COUNT = 10`. Slots beyond the prover's active note count are zero-padded; the circuit emits 0 for padded slots and the L1 portal treats the zero-padded tail as inactive.
 
-Private inputs: a `BlockHeader` + archive sibling path proving the header is in `archiveRoot`, plus `FORCED_EXIT_NULLIFIER_COUNT` `InputNote`s, each carrying `(amount, randomness, noteNonce, noteMembershipWitness, lowNullifierPreimage, lowNullifierMembershipWitness, owner, publicKeys, partialAddress, nsk_m)`. Owner can differ per note.
+Private inputs: a `BlockHeader` + archive sibling path proving the header is in `archiveRoot`, plus `FORCED_EXIT_NULLIFIER_COUNT` `InputNote`s, each carrying `(amount, randomness, noteNonce, noteMembershipWitness, lowNullifierPreimage, lowNullifierMembershipWitness, owner, publicKeys, partialAddress, nsk_m, signature)`. Owner can differ per note. `signature` is the second-factor Grumpkin-Schnorr-Poseidon2 signature under `publicKeys.tpk_m` (see below).
 
 For each active note (`amount != 0`):
 - Re-derive `owner = AztecAddress::compute(publicKeys, partialAddress)` (must equal `n.owner`), and `nsk_m * G == publicKeys.npk_m` — together these fix which `nhk_app` the prover can compute (no degree of freedom).
 - `inner = poseidon2([amount, owner, BALANCES_STORAGE_SLOT = 3, randomness], DOM_SEP__NOTE_HASH)`, `siloed = compute_siloed_note_hash(contract, inner)`, `unique = compute_unique_note_hash(noteNonce, siloed)`.
 - `nhk_app = compute_app_siloed_secret_key(nsk_m, contract, DOM_SEP__NHK_M)`, `innerNul = poseidon2([unique, nhk_app], DOM_SEP__NOTE_NULLIFIER)`, `siloedNul = compute_siloed_nullifier(contract, innerNul)`.
 - Require `check_membership(unique, witness, header.noteHashTree.root)`, `!lowNullifierPreimage.is_empty()`, and `check_non_membership(siloedNul, ..., header.nullifierTree.root)`.
+- Compute `authMessage = poseidon2([unique, l1Recipient], DOM_SEP__FORCED_EXIT_AUTH)` and require `schnorr::assert_valid_signature(publicKeys.tpk_m, signature, authMessage)` — a Grumpkin-Schnorr-Poseidon2 verification (via `noir-lang/schnorr` v0.4.0, challenge `Poseidon2(SCHNORR_CHALLENGE_DST, R.x, tpk_m.x, tpk_m.y, authMessage)`) that the holder of the owner's master tagging secret authorised this specific (note, recipient) exit. Skipped for padding slots. Mirror TS signer: `yarn-project/oxide-client/src/escape_door_signature.ts`.
 
 Active notes contribute their `siloedNul` to the returned array; padded slots return 0. Finally assert `Σamount == public.amount`.
 
@@ -254,6 +255,8 @@ sha256(TEE_SIG_DOMAIN_FORCED_EXIT(3) || publicInputs[0..15].toBytes())
 `$isForcedExitNullifierSpent` is independent of any L2 nullifier — a forced exit does not nullify the note on L2. If a user forced-exits a note and the rollup then continues operating, the original L2 note technically remains spendable on L2; the bridge cannot block that without the L2 cooperating. But the L1 nullifier guarantees the L1 portal will not pay out twice.
 
 The TEE signature exists alongside the Noir proof so that, if a bug in the verifier ever let an invalid proof through, the additional ECDSA gate would still prevent an unauthorized withdrawal — and vice-versa, if the TEE were compromised, the Noir proof still independently demands the notes exist and their nullifiers are unspent in the frozen archive. The forced exit is the only path that uses the TEE for L1 binding without trusting the rollup or the outbox.
+
+The per-note `tpk_m` signature is a defence-in-depth layer for the *prover-side* witness data: an attacker who has leaked `nhk_m` (or `nhk_app`) for a given owner can reconstruct the nullifier the contract emits, but cannot satisfy `assert_valid_signature` without also holding `tsk_m`. Since both keys sit independently in the owner's address preimage, a single-key compromise no longer drains funds during a freeze. Binding `l1Recipient` into the signed message also prevents a signature observed in transit from being redirected.
 
 ### 2.11 Caps (rate-limiting on deposit only)
 
