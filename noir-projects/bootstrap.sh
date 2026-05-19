@@ -4,6 +4,7 @@
 # Usage:
 #   ./bootstrap.sh                              # build everything (default)
 #   ./bootstrap.sh contract                     # build asserted_token_contract only
+#   ./bootstrap.sh escape_door                  # build every escape-door circuit (frozen-notes + unclaimed-deposit)
 #   ./bootstrap.sh frozen_notes_escape_door     # build asserted_token_escape_door only
 #   ./bootstrap.sh unclaimed_deposit_escape_door # build unclaimed_deposit_escape_door only
 #   ./bootstrap.sh format                       # `nargo fmt` across every noir project
@@ -112,9 +113,15 @@ clean() {
 cmd="${1:-all}"
 shift || true
 
+build_escape_door() {
+  build_frozen_notes_escape_door
+  build_unclaimed_deposit_escape_door
+}
+
 case "$cmd" in
-  all)                            build_contract; build_frozen_notes_escape_door; build_unclaimed_deposit_escape_door ;;
+  all)                            build_contract; build_escape_door ;;
   contract)                       build_contract ;;
+  escape_door)                    build_escape_door ;;
   frozen_notes_escape_door)       build_frozen_notes_escape_door ;;
   unclaimed_deposit_escape_door)  build_unclaimed_deposit_escape_door ;;
   format)                         format "$@" ;;
@@ -122,7 +129,7 @@ case "$cmd" in
   clean-lite)                     clean_lite ;;
   *)
     echo "Unknown target: $cmd" >&2
-    echo "Usage: $0 [all|contract|frozen_notes_escape_door|unclaimed_deposit_escape_door|format [--check]|clean|clean-lite]" >&2
+    echo "Usage: $0 [all|contract|escape_door|frozen_notes_escape_door|unclaimed_deposit_escape_door|format [--check]|clean|clean-lite]" >&2
     exit 1
     ;;
 esac
