@@ -32,23 +32,6 @@ module "account" {
   region     = local.region
 }
 
-# Resolve the bootstrap-owned tfstate KMS key so we can grant the PR-time
-# readonly role just enough to refresh state. AWS's managed ReadOnlyAccess
-# policy intentionally omits `kms:Decrypt` (it's a data-plane action), so
-# `terraform plan` against an SSE-KMS state bucket fails without this.
-data "aws_kms_alias" "tfstate" {
-  name = "alias/oxide-tfstate"
-}
-
-data "aws_iam_policy_document" "tfstate_decrypt" {
-  statement {
-    sid       = "DecryptTfstate"
-    effect    = "Allow"
-    actions   = ["kms:Decrypt", "kms:DescribeKey"]
-    resources = [data.aws_kms_alias.tfstate.target_key_arn]
-  }
-}
-
 module "github_oidc" {
   source     = "../../modules/github-oidc"
   account_id = local.account_id
@@ -60,9 +43,6 @@ module "github_oidc" {
       managed_policy_arns = [
         "arn:aws:iam::aws:policy/ReadOnlyAccess",
       ]
-      inline_policies = {
-        tfstate-decrypt = data.aws_iam_policy_document.tfstate_decrypt.json
-      }
     }
 
     "cd-infra-dev" = {
@@ -87,6 +67,31 @@ module "github_oidc" {
       ]
     }
   }
+}
+
+# Grant the PR-time readonly role just enough to refresh state. AWS's managed
+# ReadOnlyAccess policy intentionally omits `kms:Decrypt` (it's a data-plane
+# action), so `terraform plan` against an SSE-KMS state bucket fails without
+# this. Resource is the *alias* ARN (resolved by KMS at evaluation time) —
+# stable across key rotations and avoids a data source that wouldn't resolve
+# in the hermetic dev_env_plan.bats. Kept out of the github_oidc module's
+# `roles` map so that map stays a plan-time constant_value.
+data "aws_iam_policy_document" "tfstate_decrypt" {
+  statement {
+    sid       = "DecryptTfstate"
+    effect    = "Allow"
+    actions   = ["kms:Decrypt", "kms:DescribeKey"]
+    resources = ["arn:aws:kms:${local.region}:${local.account_id}:alias/oxide-tfstate"]
+  }
+}
+
+resource "aws_iam_role_policy" "ci_readonly_dev_tfstate_decrypt" {
+  name   = "tfstate-decrypt"
+  role   = "oxide-ci-readonly-dev"
+  policy = data.aws_iam_policy_document.tfstate_decrypt.json
+  # Role is created by module.github_oidc; depend on the module so the
+  # policy doesn't try to attach before the role exists.
+  depends_on = [module.github_oidc]
 }
 
 # ---------- Env registry (the static registry-of-deployments JSON) ----------
