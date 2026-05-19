@@ -101,8 +101,6 @@ export class EnclaveSession implements EnclaveDispatcher {
       }
       case 'signExitFinalization':
         return await this.signer.signExitFinalization(params as ExitFinalizationInput);
-      case 'signFrozenExitFinalization':
-        return await this.signer.signFrozenExitFinalization(params as ExitFinalizationInput);
       case 'signFrozenNotesExitFinalization':
         return await this.signer.signFrozenNotesExitFinalization(params as FrozenNotesExitFinalizationInput);
       case 'signUnclaimedDepositExitFinalization':
