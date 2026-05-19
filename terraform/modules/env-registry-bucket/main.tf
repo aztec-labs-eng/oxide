@@ -116,14 +116,15 @@ data "aws_iam_policy_document" "bucket" {
   }
 
   # Writer role (cd-dev) gets PutObject, with the KMS-encryption header
-  # required so writes can't sneak in unencrypted.
+  # required so writes can't sneak in unencrypted. `s3:PutObjectAcl` is
+  # deliberately omitted: the underlying secure-bucket sets
+  # BucketOwnerEnforced, which disables ACLs entirely, AND AWS rejects the
+  # SSE condition on a PutObjectAcl action since the header doesn't apply
+  # to that API call.
   statement {
-    sid    = "AllowWriterPut"
-    effect = "Allow"
-    actions = [
-      "s3:PutObject",
-      "s3:PutObjectAcl",
-    ]
+    sid     = "AllowWriterPut"
+    effect  = "Allow"
+    actions = ["s3:PutObject"]
     principals {
       type        = "AWS"
       identifiers = [var.writer_role_arn]

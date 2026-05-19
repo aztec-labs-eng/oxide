@@ -170,6 +170,18 @@ jobs:
           aztec-nargo compile --silence-warnings --package asserted_token_escape_door
           test -f target/asserted_token_escape_door.json
 
+      - name: aztec compile asserted_token_contract
+        # The Aztec contract compile is a different path from pure-noir circuit
+        # compile: it runs `nargo compile` + `bb aztec_process` and stamps the
+        # aztec_version into the artifact JSON. Output is consumed by the
+        # oxide-scripts image build (deploy_bridge + setup.ts static-import the
+        # generated AssertedToken.json artifact).
+        run: |
+          set -euo pipefail
+          cd noir-projects/asserted_token_contract
+          aztec compile --silence-warnings --inliner-aggressiveness 0 --package asserted_token_contract
+          test -f target/asserted_token_contract-AssertedToken.json
+
       - name: bb write_vk (keccak oracle → Solidity-compatible)
         id: vk
         run: |
@@ -191,6 +203,22 @@ jobs:
         with:
           name: escape-door-vk
           path: noir-projects/asserted_token_escape_door/target/keys/vk
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Upload compiled noir artifacts
+        # Consumed by push-images' oxide-scripts step. Two TS workspaces static-
+        # import compiled noir JSON with literal relative paths:
+        #   - @oxide/escape-door-proof → asserted_token_escape_door/target/*.json
+        #   - @oxide/scripts (deploy_bridge, setup) → asserted_token_contract/target/*.json
+        # so both files must exist in the docker build context for the image
+        # to compile.
+        uses: actions/upload-artifact@v4
+        with:
+          name: noir-artifacts
+          path: |
+            noir-projects/asserted_token_escape_door/target/asserted_token_escape_door.json
+            noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedToken.json
           retention-days: 90
           if-no-files-found: error
 
@@ -291,53 +319,140 @@ jobs:
       - run: echo "stub — terraform apply terraform/envs/dev lands once the modules exist"
 
   push-images:
-    # v1 scope: push the oxide-tee wrapper image only. The proxy and scripts
-    # images are deferred — the proxy ships as a tarball via SSM Run Command
-    # (Batch D); the scripts package is invoked via `yarn workspace` from
-    # inside the workflow runner today. Both will become ECR images in a
-    # follow-up once their delivery model is locked.
+    # Matrix over the three images cd-dev ships:
+    #   oxide-tee        — loaded from the build-eif tarball; tagged with the
+    #                      placeholder PCR0 (or image-ID fallback on non-Nitro
+    #                      runners). Reproducibility was already gated upstream.
+    #   oxide-tee-proxy  — built from yarn-project/tee-proxy/Dockerfile here.
+    #                      Zero-dep Node app; small image.
+    #   oxide-scripts    — built from yarn-project/scripts/Dockerfile here.
+    #                      Requires `forge build` in l1-contracts/ first so
+    #                      the gen_abis step inside the Dockerfile has typed
+    #                      ABI inputs.
     name: push-images
-    needs: [terraform-apply, build-eif]
+    needs: [terraform-apply, build-eif, build-circuits]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: oxide-tee
+            source: artifact
+          - image: oxide-tee-proxy
+            source: dockerfile
+            dockerfile: yarn-project/tee-proxy/Dockerfile
+          - image: oxide-scripts
+            source: dockerfile
+            dockerfile: yarn-project/scripts/Dockerfile
+            needs_forge: true
     env:
       TAG: ${{ github.ref_name }}
       PCR0: ${{ needs.build-eif.outputs.pcr0 }}
     steps:
+      - uses: actions/checkout@v4
+        if: matrix.source == 'dockerfile'
+
       - name: Configure AWS credentials (OIDC → oxide-cd-dev)
         uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-region: ${{ env.AWS_REGION }}
           role-to-assume: ${{ env.CD_DEV_ROLE_ARN }}
-          role-session-name: cd-dev-push-images-${{ github.run_id }}
+          role-session-name: cd-dev-push-images-${{ matrix.image }}-${{ github.run_id }}
 
       - name: Log in to ECR
         uses: aws-actions/amazon-ecr-login@v2
 
+      - name: Set up Docker Buildx
+        if: matrix.source == 'dockerfile'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Pin SOURCE_DATE_EPOCH to tag-commit timestamp
+        if: matrix.source == 'dockerfile'
+        run: |
+          set -euo pipefail
+          ts="$(git log -1 --format=%ct HEAD)"
+          echo "SOURCE_DATE_EPOCH=$ts" >> "$GITHUB_ENV"
+
+      # --- oxide-tee path: load the pre-built tarball from build-eif ---
       - name: Download oxide-tee image tarball
+        if: matrix.image == 'oxide-tee'
         uses: actions/download-artifact@v4
         with:
           name: oxide-tee-enclave-image
           path: /tmp
 
-      - name: Load + tag + push oxide-tee
-        # Tag format: <tag>-<pcr0-short>. When build-eif runs on a non-Nitro
-        # runner PCR0 is empty (no nitro-cli); fall back to the docker image
-        # ID's short form so the tag is still deterministic per-build.
+      - name: Load oxide-tee from tarball
+        if: matrix.image == 'oxide-tee'
+        run: docker load -i /tmp/oxide-tee-enclave.tar
+
+      # --- forge build path: oxide-scripts' Dockerfile reads l1-contracts/out/ ---
+      - name: Install foundry
+        if: matrix.needs_forge
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.4.1
+
+      - name: forge build (populate l1-contracts/out/ for ABI gen)
+        if: matrix.needs_forge
+        working-directory: l1-contracts
         run: |
           set -euo pipefail
-          docker load -i /tmp/oxide-tee-enclave.tar
-          if [ -n "$PCR0" ]; then
-            short="${PCR0:0:12}"
-          else
-            image_id="${{ needs.build-eif.outputs.image_id }}"
-            short="${image_id#sha256:}"
-            short="${short:0:12}"
+          forge --version
+          forge install
+          forge build
+
+      - name: Download compiled noir artifacts (escape door circuit + token contract)
+        if: matrix.needs_forge
+        uses: actions/download-artifact@v4
+        with:
+          # actions/upload-artifact preserves the upload's path structure; the
+          # artifact contains `noir-projects/asserted_token_*/target/*.json`,
+          # so downloading into the repo root restores both files in place.
+          name: noir-artifacts
+          path: .
+
+      # --- dockerfile path: build the image from source ---
+      - name: docker build
+        if: matrix.source == 'dockerfile'
+        run: |
+          set -euo pipefail
+          docker build \
+            --build-arg "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}" \
+            -t "${{ matrix.image }}:latest" \
+            -f "${{ matrix.dockerfile }}" \
+            .
+
+      # --- common: compute tag and push ---
+      - name: Tag + push
+        # oxide-tee tag pattern: <git-tag>-<pcr0-or-imageid-short>. When
+        # build-eif runs on a non-Nitro runner PCR0 is empty; fall back to
+        # the docker image ID's short form so the tag is still deterministic
+        # per-build. Other images get the plain git tag — there's nothing
+        # PCR0-equivalent to anchor them to.
+        run: |
+          set -euo pipefail
+          local_ref="${{ matrix.image }}:latest"
+          # oxide-tee was loaded from tarball as "oxide-tee-enclave:latest".
+          if [ "${{ matrix.image }}" = "oxide-tee" ]; then
+            local_ref="oxide-tee-enclave:latest"
           fi
-          uri="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/oxide-tee"
-          full="${uri}:${TAG}-${short}"
-          echo "Pushing $full"
-          docker tag oxide-tee-enclave:latest "$full"
+          if [ "${{ matrix.image }}" = "oxide-tee" ]; then
+            if [ -n "$PCR0" ]; then
+              short="${PCR0:0:12}"
+            else
+              image_id="${{ needs.build-eif.outputs.image_id }}"
+              short="${image_id#sha256:}"
+              short="${short:0:12}"
+            fi
+            tag="${TAG}-${short}"
+          else
+            tag="${TAG}"
+          fi
+          uri="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${{ matrix.image }}"
+          full="${uri}:${tag}"
+          echo "Pushing $full (from $local_ref)"
+          docker tag "$local_ref" "$full"
           docker push "$full"
 
   publish-libs:

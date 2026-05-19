@@ -126,15 +126,14 @@ data "aws_iam_policy_document" "bucket" {
   }
 
   # Writer role (cd-dev) syncs the built assets. PutObject + DeleteObject
-  # (atomic-rename-style syncs need delete) gated on KMS encryption.
+  # (atomic-rename-style syncs need delete). The SSE condition only attaches
+  # to PutObject — DeleteObject doesn't carry an SSE header, and AWS rejects
+  # the condition + action pairing if we try. `s3:PutObjectAcl` is dropped
+  # because secure-bucket sets BucketOwnerEnforced (ACLs disabled).
   statement {
-    sid    = "AllowWriterSync"
-    effect = "Allow"
-    actions = [
-      "s3:PutObject",
-      "s3:PutObjectAcl",
-      "s3:DeleteObject",
-    ]
+    sid     = "AllowWriterPut"
+    effect  = "Allow"
+    actions = ["s3:PutObject"]
     principals {
       type        = "AWS"
       identifiers = [var.writer_role_arn]
@@ -145,6 +144,17 @@ data "aws_iam_policy_document" "bucket" {
       variable = "s3:x-amz-server-side-encryption"
       values   = ["aws:kms"]
     }
+  }
+
+  statement {
+    sid     = "AllowWriterDelete"
+    effect  = "Allow"
+    actions = ["s3:DeleteObject"]
+    principals {
+      type        = "AWS"
+      identifiers = [var.writer_role_arn]
+    }
+    resources = ["${module.bucket.arn}/*"]
   }
 
   statement {

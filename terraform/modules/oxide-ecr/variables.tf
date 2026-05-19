@@ -21,6 +21,16 @@ variable "repositories" {
     ])
     error_message = "Every repository must have a non-empty description."
   }
+  validation {
+    # AWS resource tag values allow letters / digits / spaces / + - = . _ : / @.
+    # The module copies `description` into the `oxide:purpose` tag value, so any
+    # other character (semicolon, em-dash, smart quotes…) trips
+    # InvalidTagParameterException at apply time. Catch it at plan time instead.
+    condition = alltrue([
+      for _, spec in var.repositories : can(regex("^[A-Za-z0-9 +=._:/@-]+$", spec.description))
+    ])
+    error_message = "Repository descriptions must contain only [A-Za-z0-9 +=._:/@-] (AWS tag-value allowed set)."
+  }
 }
 
 variable "kms_key_arn" {

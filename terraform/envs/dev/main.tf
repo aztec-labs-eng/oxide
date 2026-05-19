@@ -130,15 +130,20 @@ resource "aws_kms_alias" "dev" {
 module "ecr" {
   source = "../../modules/oxide-ecr"
 
+  # AWS resource tag values disallow most punctuation. Allowed set: letters
+  # (Unicode) / digits / spaces / + - = . _ : / @. The oxide-ecr module
+  # copies `description` into the `oxide:purpose` tag value, so anything
+  # outside that set (semicolons, em-dashes, smart quotes…) trips
+  # InvalidTagParameterException at create time. Stick to plain ASCII.
   repositories = {
     "oxide-tee" = {
-      description = "Nitro EIF wrapper image; PCR0 appears in the tag suffix."
+      description = "Nitro EIF wrapper image. PCR0 appears in the tag suffix."
     }
     "oxide-tee-proxy" = {
       description = "HTTP-to-VSOCK proxy bundle image."
     }
     "oxide-scripts" = {
-      description = "Operator scripts image; cd-dev consumes the pinned tag for each deploy."
+      description = "Operator scripts image. cd-dev consumes the pinned tag for each deploy."
     }
   }
 

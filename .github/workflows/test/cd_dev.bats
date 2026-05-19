@@ -124,6 +124,48 @@ teardown() {
   [ "$status" -eq 0 ]
 }
 
+@test "push-images is a matrix over all three ECR images" {
+  # Catches accidental drop of an image variant when the matrix is edited.
+  images="$(jq -r '
+    .jobs["push-images"].strategy.matrix.include
+    | map(.image) | sort | join(" ")
+  ' "$JSON")"
+  [ "$images" = "oxide-scripts oxide-tee oxide-tee-proxy" ]
+}
+
+@test "push-images sources: oxide-tee from build-eif artifact, others built inline" {
+  # oxide-tee is pre-built (reproducibility gate runs upstream); the other
+  # two are built from their Dockerfiles inside this job.
+  tee_source="$(jq -r '
+    .jobs["push-images"].strategy.matrix.include[]
+    | select(.image == "oxide-tee") | .source
+  ' "$JSON")"
+  [ "$tee_source" = "artifact" ]
+
+  proxy_dockerfile="$(jq -r '
+    .jobs["push-images"].strategy.matrix.include[]
+    | select(.image == "oxide-tee-proxy") | .dockerfile
+  ' "$JSON")"
+  [ "$proxy_dockerfile" = "yarn-project/tee-proxy/Dockerfile" ]
+
+  scripts_dockerfile="$(jq -r '
+    .jobs["push-images"].strategy.matrix.include[]
+    | select(.image == "oxide-scripts") | .dockerfile
+  ' "$JSON")"
+  [ "$scripts_dockerfile" = "yarn-project/scripts/Dockerfile" ]
+}
+
+@test "push-images runs forge build for oxide-scripts (needed by ABI gen)" {
+  # The scripts Dockerfile reads l1-contracts/out/ during build; without
+  # `forge build` first, gen_abis emits nothing and tsc fails.
+  needs_forge="$(jq -r '
+    .jobs["push-images"].strategy.matrix.include[]
+    | select(.image == "oxide-scripts") | .needs_forge // false
+  ' "$JSON")"
+  [ "$needs_forge" = "true" ]
+  grep -q 'forge build' "$YAML"
+}
+
 @test "publish-libs is a matrix over the two published packages, gated by an environment" {
   # The environment gate is what lets us require manual review before any
   # @oxide/* publish lands on npm.

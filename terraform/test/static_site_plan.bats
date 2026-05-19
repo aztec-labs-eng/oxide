@@ -121,25 +121,27 @@ plan_aliases() {
   [ "$count" -eq 0 ]
 }
 
-@test "AllowWriterSync statement allows DeleteObject (sync-with-delete needs it)" {
+@test "AllowWriterDelete statement allows DeleteObject (sync-with-delete needs it)" {
+  # Split out from AllowWriterPut because AWS rejects the SSE condition on a
+  # DeleteObject action — the request doesn't carry the SSE header.
   plan_ok
   jq -e '
     .configuration.root_module.module_calls.site.module.resources[]
     | select(.type == "aws_iam_policy_document" and .name == "bucket")
     | .expressions.statement[]
-    | select(.sid.constant_value == "AllowWriterSync")
+    | select(.sid.constant_value == "AllowWriterDelete")
     | .actions.constant_value
     | index("s3:DeleteObject") != null
   ' "$PLANJSON"
 }
 
-@test "AllowWriterSync forces KMS-encrypted writes" {
+@test "AllowWriterPut forces KMS-encrypted writes" {
   plan_ok
   jq -e '
     .configuration.root_module.module_calls.site.module.resources[]
     | select(.type == "aws_iam_policy_document" and .name == "bucket")
     | .expressions.statement[]
-    | select(.sid.constant_value == "AllowWriterSync")
+    | select(.sid.constant_value == "AllowWriterPut")
     | .condition[0]
     | .test.constant_value == "StringEquals"
       and .variable.constant_value == "s3:x-amz-server-side-encryption"

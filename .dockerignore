@@ -12,5 +12,9 @@ yarn-project/*/.tsbuildinfo
 *.pem
 *.key
 
-# L1-contracts submodule + Solidity sources — the enclave never touches them.
+# L1-contracts submodule + Solidity sources. The enclave Dockerfile never
+# touches them; oxide-scripts/Dockerfile needs the forge artifacts under
+# `out/` for gen_abis. Excluding the whole tree first and re-including
+# `out/` keeps the build context small while making the artifacts visible.
 l1-contracts
+!l1-contracts/out
