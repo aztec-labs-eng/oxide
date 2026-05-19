@@ -60,3 +60,11 @@ terraform import 'module.bridge_deployer_key.aws_secretsmanager_secret.this' oxi
 ```
 
 The value (set previously via `put-secret-value`) is untouched by the import; only the metadata comes under terraform.
+
+## Ownership and rotation
+
+This module is metadata-only — it deliberately doesn't know who owns the value or when to rotate it. That policy lives next to the env runbook, per secret:
+
+- **`oxide/<env>/bridge-deployer-key`** — see [terraform/envs/README.md → Bridge deployer key — ownership and rotation](../../envs/README.md#bridge-deployer-key--ownership-and-rotation). Default cadence: 90 days, immediate on exposure.
+
+Any new secret added through this module should get a corresponding row in that section (or its own policy doc if the lifecycle is materially different).

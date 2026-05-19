@@ -590,12 +590,62 @@ export class TEEPortalContract {
     return this.client;
   }
 
-  /** Common tail for write methods: bundle the tx hash with a receipt iff the caller asked for it. */
+  /** Common tail for write methods: bundle the tx hash with a receipt iff the caller asked for it,
+   *  then poll the wallet client's RPC until its head has caught up to the receipt's block.
+   *
+   *  Load-balanced RPCs (notably `sepolia.drpc.org`) can mine the tx and return a receipt from a
+   *  replica at block N, while the next `eth_call` / `eth_estimateGas` on the same client hits a
+   *  different replica still serving block N-1 — so state written by `txHash` reads as stale and
+   *  the immediately-following contract call reverts at pre-flight simulation. The poll gives
+   *  every caller of a `waitForReceipt: true` write a read-after-write guarantee at the cost of
+   *  at most one block of latency. See GK-616. */
   private async maybeWaitForReceipt(txHash: Hex, options: WriteOptions): Promise<ContractWriteResult> {
-    const receipt = options.waitForReceipt
-      ? await this.writeClient().waitForTransactionReceipt({ hash: txHash })
-      : undefined;
+    if (!options.waitForReceipt) {
+      return { txHash, receipt: undefined };
+    }
+    const client = this.writeClient();
+    const receipt = await client.waitForTransactionReceipt({ hash: txHash });
+    await TEEPortalContract.waitForRpcHead(client, receipt.blockNumber);
     return { txHash, receipt };
+  }
+
+  /** Poll `eth_blockNumber` on `client` (bypassing viem's per-client cache) until it reports a
+   *  head ≥ `target`. Bounded by `timeoutMs` so a wedged RPC surfaces as a clear error rather
+   *  than hanging indefinitely. Static + injectable timing so the polling logic is testable
+   *  without spinning up a real RPC. */
+  static async waitForRpcHead(
+    client: Pick<ExtendedViemWalletClient, 'getBlockNumber'>,
+    target: bigint,
+    {
+      timeoutMs = 30_000,
+      initialDelayMs = 250,
+      maxDelayMs = 2_000,
+      now = Date.now,
+      sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+    }: {
+      timeoutMs?: number;
+      initialDelayMs?: number;
+      maxDelayMs?: number;
+      now?: () => number;
+      sleep?: (ms: number) => Promise<void>;
+    } = {},
+  ): Promise<void> {
+    const deadlineMs = now() + timeoutMs;
+    let delayMs = initialDelayMs;
+    while (true) {
+      const head = await client.getBlockNumber({ cacheTime: 0 });
+      if (head >= target) {
+        return;
+      }
+      if (now() >= deadlineMs) {
+        throw new Error(
+          `TEEPortalContract: RPC head ${head} still behind receipt block ${target} after ${timeoutMs}ms — ` +
+            `load-balanced replica lag? (consider a single-node RPC for read-after-write flows)`,
+        );
+      }
+      await sleep(delayMs);
+      delayMs = Math.min(delayMs * 2, maxDelayMs);
+    }
   }
 
   /** Common shell for write methods: hands the wallet-typed `write` member to `func`, captures the

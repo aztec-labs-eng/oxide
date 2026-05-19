@@ -1,6 +1,6 @@
 ---
 name: linear-issues
-description: Filing Linear issues from the oxide repo. Pins the workspace, team, project, and labels to use so issues land in the right place without re-querying. Use whenever creating or updating Linear tickets that describe work in this repo.
+description: Filing/Implementing Linear issues from the oxide repo. Pins the workspace, team, project, and labels to use so issues land in the right place without re-querying. Use whenever creating or updating Linear tickets that describe work in this repo.
 ---
 
 # Filing Linear issues from oxide
@@ -46,3 +46,9 @@ Issues filed from this skill should give the reader enough context to start work
 3. **Recommendation** — concrete next steps. When the user has flagged a shipping deadline (e.g., "we ship in two weeks"), say explicitly whether to do the work now or defer, and why.
 
 Avoid generic boilerplate. If the work is genuinely a one-line task ("flip flag X to true"), say so plainly — don't pad with sections.
+
+# Implementing Linear issues
+
+When asked to implement a Linear issue, keep the issue updated with high value, concise comments as you work.
+
+When you've finished work, include a final summary of how you left the state on the branch, and if you believe the issue can be closed, and a brief description of the follow on issues that ought to be created.

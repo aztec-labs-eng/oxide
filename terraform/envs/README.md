@@ -117,6 +117,8 @@ aws secretsmanager put-secret-value \
 
 Fund the EOA on the relevant L1 (Sepolia for dev/staging, mainnet for prod). Initial top-up should cover ~40 deploys — at current Sepolia gas, ~2 ETH. For mainnet, size to your release cadence.
 
+Once funded, fill in this env's row in [Bridge deployer key — ownership and rotation](#bridge-deployer-key--ownership-and-rotation) with the EOA public address and today's date. The policy section is what makes future rotations and compromise response possible; an empty row defeats the point.
+
 ## 7. Verify the L2 rollup-version pin
 
 Each env's `terraform/envs/<env>/main.tf` pins `/oxide/<env>/l2/rollup-version` in SSM. The Aztec testnet resets periodically; the pin will drift.
@@ -176,6 +178,60 @@ aws s3api head-object --bucket oxide-env-registry-<env> --key <env>.json --profi
 ```
 
 Then dispatch the env's `release-*.yml` against a known-good `main` SHA and watch the `cd-*.yml` run drive end-to-end.
+
+---
+
+## Bridge deployer key — ownership and rotation
+
+The L1 deployer EOA lives in Secrets Manager at `oxide/<env>/bridge-deployer-key`. Terraform owns the slot; the value is set out-of-band (step 6). Without a named human owner, a leak or offboarding turns into a silent failure — this section assigns one.
+
+### Per-env owners
+
+| Env       | Primary owner                                | Backup            | EOA public address | Last rotated |
+| --------- | -------------------------------------------- | ----------------- | ------------------ | ------------ |
+| `dev`     | Mitchell Tracy (`mitchell@aztec-labs.com`)   | _TBD_             | _fill on first `put-secret-value`_ | _fill on first `put-secret-value`_ |
+| `staging` | _assign at env bring-up_                     | _assign_          | —                  | —            |
+| `prod`    | _assign at env bring-up_ (multisig signer)   | _assign_          | —                  | —            |
+
+The primary owner is on the hook for the four lifecycle events below. The backup runs the same playbook if the primary is unavailable.
+
+### Rotation cadence
+
+- **Scheduled**: every **90 days**. Tracked by the `Last rotated` column above; the owner files a "rotate `<env>` deployer EOA" Linear issue when the date is more than 80 days old.
+- **Unscheduled (immediate)** on any of:
+  - The 32-byte key appears outside Secrets Manager (CI log, terminal scrollback on a shared box, accidental commit, screen share).
+  - An engineer with read access to the secret offboards or moves off the team.
+  - Any AWS account-level compromise indicator (root credentials, IAM user keys, suspicious `GetSecretValue` in CloudTrail).
+
+### Rotation procedure
+
+```bash
+# 1. Generate a fresh EOA. Writes the 32-byte hex to stdout; capture the public address from the same output.
+yarn workspace @oxide/scripts deploy:gen-eth-key
+
+# 2. Fund the new EOA on the env's L1 (Sepolia for dev/staging, mainnet for prod). Match the initial top-up.
+
+# 3. Roll the secret value. The cd-<env> workflow picks this up on its next run.
+aws secretsmanager put-secret-value \
+  --secret-id oxide/<env>/bridge-deployer-key \
+  --secret-string '0x<new-32-byte-hex>' \
+  --profile oxide-<env>
+
+# 4. Trigger one cd-<env> deploy and confirm the L1 tx is signed by the new address.
+
+# 5. Drain residual ETH from the old EOA back to a treasury address.
+
+# 6. Update this table: bump `Last rotated` and replace the EOA public address.
+```
+
+`put-secret-value` always writes a new version; the prior version stays retrievable until the recovery window elapses, so step 4 is reversible if cd-* breaks.
+
+### Compromise response
+
+1. Rotate immediately using the procedure above — don't wait for the post-mortem.
+2. After the new EOA is funded and proven via a cd-* run, schedule deletion of the old secret version (`update-secret-version-stage --remove-from-version-id ...`) so the leaked key can't be re-staged.
+3. Audit CloudTrail for `secretsmanager:GetSecretValue` calls on `oxide/<env>/bridge-deployer-key` outside the `oxide-cd-<env>` role's usual GitHub-Actions IPs and time windows.
+4. File an incident issue and link both the rotation tx and the CloudTrail finding.
 
 ---
 
