@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
-contract MockForcedExitVerifier is IVerifier {
+contract MockProofVerifier is IVerifier {
   bytes32 public expectedProofHash;
   bytes32 public expectedPublicInputsHash;
   bool public shouldVerify = true;

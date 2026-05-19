@@ -11,19 +11,14 @@ interface ITEEPortal {
 
   /// @notice Stage 1 of the attestation pre-verify: compute and cache SHA-384(attestationTbs).
   ///         Returns `keccak256(attestationTbs)` — pass it to `verifyTeeAttestationSig` next.
-  function verifyTeeAttestationHash(bytes calldata _attestationTbs)
-    external
-    returns (bytes32 attestationTbsKeccak);
+  function verifyTeeAttestationHash(bytes calldata _attestationTbs) external returns (bytes32 attestationTbsKeccak);
 
   /// @notice Stage 2 of the attestation pre-verify: ECDSA-P384 over the staged SHA-384 hash
   ///         against the leaf cert's pubkey. Requires `verifyTeeAttestationHash` to have run
   ///         (so `_attestationTbsKeccak`'s SHA-384 is cached) and `verifyTeeClientCert` to have
   ///         staged the leaf cert.
-  function verifyTeeAttestationSig(
-    bytes32 _attestationTbsKeccak,
-    bytes calldata _signature,
-    bytes32 _leafCertHash
-  ) external;
+  function verifyTeeAttestationSig(bytes32 _attestationTbsKeccak, bytes calldata _signature, bytes32 _leafCertHash)
+    external;
 
   /**
    * @notice Permissionlessly register a TEE by submitting its Nitro attestation.
@@ -79,13 +74,29 @@ interface ITEEPortal {
 
   /**
    * @notice Exit directly from notes proven against a frozen archive.
-   * @dev `_nullifiers` is padded by the portal to `TEEPortal.FORCED_EXIT_NULLIFIER_COUNT`
+   * @dev `_nullifiers` should be padded to `TEEPortal.FROZEN_NOTES_EXIT_NULLIFIER_COUNT`
    *      public input slots before proof verification.
    */
   function withdrawFrozenNotes(
     address _recipient,
     uint256 _amount,
     bytes32[] calldata _nullifiers,
+    bytes calldata _proof,
+    bytes calldata _teeSignature
+  ) external;
+
+  /**
+   * @notice Refund an L1 deposit whose L1->L2 message was never claimed on L2 before the portal froze.
+   * @dev The Noir proof shows the deposit's message is in the inbox at the frozen archive but its
+   *      claim nullifier is NOT in the L2 nullifier tree. `_siloedNullifier` is the value the L2
+   *      contract's `consume_l1_to_l2_message` would have emitted; it's marked spent so the same
+   *      deposit can't be refunded twice (reuses `$isForcedExitNullifierSpent` — same "funds have
+   *      now escaped" semantic as `withdrawFrozenNotes`).
+   */
+  function withdrawUnclaimedDeposit(
+    address _recipient,
+    uint256 _amount,
+    bytes32 _siloedNullifier,
     bytes calldata _proof,
     bytes calldata _teeSignature
   ) external;

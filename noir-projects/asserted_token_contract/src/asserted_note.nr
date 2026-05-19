@@ -1,4 +1,5 @@
 use super::{schnorr::Signature, strict_mode::is_strict_mode};
+use asserted_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
 use aztec::{
     context::PrivateContext,
     keys::getters::{get_nhk_app, get_public_keys, try_get_public_keys},
@@ -7,9 +8,8 @@ use aztec::{
     oracle::capsules,
     protocol::{
         address::AztecAddress,
-        constants::{DOM_SEP__NOTE_HASH, DOM_SEP__NOTE_NULLIFIER},
-        hash::{poseidon2_hash, poseidon2_hash_with_separator, sha256_to_field},
-        traits::{Deserialize, Hash, Packable, Serialize, ToField},
+        hash::{poseidon2_hash, sha256_to_field},
+        traits::{Deserialize, Hash, Packable, Serialize},
     },
 };
 
@@ -28,10 +28,7 @@ impl NoteHash for AssertedNote {
         storage_slot: Field,
         _randomness: Field, // Aztec_nr randomness: unused
     ) -> Field {
-        poseidon2_hash_with_separator(
-            [self.amount as Field, owner.to_field(), storage_slot, self.randomness],
-            DOM_SEP__NOTE_HASH,
-        )
+        compute_inner_note_hash(self.amount, owner, storage_slot, self.randomness)
     }
 
     fn compute_nullifier(
@@ -43,10 +40,7 @@ impl NoteHash for AssertedNote {
         let owner_npk_m = get_public_keys(owner).npk_m;
         let owner_npk_m_hash = owner_npk_m.hash();
         let secret = context.request_nhk_app(owner_npk_m_hash);
-        poseidon2_hash_with_separator(
-            [note_hash_for_nullification, secret],
-            DOM_SEP__NOTE_NULLIFIER,
-        )
+        compute_inner_nullifier(note_hash_for_nullification, secret)
     }
 
     unconstrained fn compute_nullifier_unconstrained(
@@ -58,10 +52,7 @@ impl NoteHash for AssertedNote {
             let owner_npk_m = public_keys.npk_m;
             let owner_npk_m_hash = owner_npk_m.hash();
             let secret = get_nhk_app(owner_npk_m_hash);
-            poseidon2_hash_with_separator(
-                [note_hash_for_nullification, secret],
-                DOM_SEP__NOTE_NULLIFIER,
-            )
+            compute_inner_nullifier(note_hash_for_nullification, secret)
         })
     }
 }

@@ -17,8 +17,9 @@ import { LocalTeeSigner } from '@oxide/tee/signer.js';
 import type {
   BridgeContext,
   ExitFinalizationInput,
-  ForcedExitFinalizationInput,
+  FrozenNotesExitFinalizationInput,
   TokenOperation,
+  UnclaimedDepositExitFinalizationInput,
 } from '@oxide/tee/types.js';
 
 import * as net from 'node:net';
@@ -102,8 +103,10 @@ export class EnclaveSession implements EnclaveDispatcher {
         return await this.signer.signExitFinalization(params as ExitFinalizationInput);
       case 'signFrozenExitFinalization':
         return await this.signer.signFrozenExitFinalization(params as ExitFinalizationInput);
-      case 'signForcedExitFinalization':
-        return await this.signer.signForcedExitFinalization(params as ForcedExitFinalizationInput);
+      case 'signFrozenNotesExitFinalization':
+        return await this.signer.signFrozenNotesExitFinalization(params as FrozenNotesExitFinalizationInput);
+      case 'signUnclaimedDepositExitFinalization':
+        return await this.signer.signUnclaimedDepositExitFinalization(params as UnclaimedDepositExitFinalizationInput);
     }
   }
 }

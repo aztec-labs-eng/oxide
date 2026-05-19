@@ -15,25 +15,18 @@ pub global DOMAIN_MAGIC: [u8; 16] = [
     0x4f, 0x58, 0x49, 0x44, 0x45, 0x5f, 0x42, 0x52, 0x49, 0x44, 0x47, 0x45, 0x5f, 0x56, 0x31, 0x00,
 ];
 
-// L1 -> L2 claim message content hash. Must match `TEEPortal.sol::deposit`, which calls
-// `sha256ToField(abi.encodeWithSignature("claim(bytes32,uint256)", recipientHash, amount))`
-// byte-for-byte: 4-byte selector || 32-byte recipient hash || 32-byte amount = 68 bytes.
-pub fn get_claim_content_hash(recipient_hash: Field, amount: u128) -> Field {
-    let mut hash_bytes = [0 as u8; 68];
-    let recipient_bytes: [u8; 32] = recipient_hash.to_be_bytes();
-    let amount_bytes: [u8; 32] = (amount as Field).to_be_bytes();
-
-    let selector = comptime { keccak256::keccak256("claim(bytes32,uint256)".as_bytes(), 22) };
-
-    for i in 0..4 {
-        hash_bytes[i] = selector[i];
-    }
-    for i in 0..32 {
-        hash_bytes[i + 4] = recipient_bytes[i];
-        hash_bytes[i + 36] = amount_bytes[i];
-    }
-
-    sha256_to_field(hash_bytes)
+// L1 -> L2 claim message content hash. Must match `TEEPortal.sol::deposit`.
+pub fn get_claim_content_hash(
+    shared_secret: Field,
+    recipient: AztecAddress,
+    portal: EthAddress,
+    l1_chain_id: Field,
+    amount: u128,
+) -> Field {
+    let recipient_hash =
+        compute_stealth_recipient_hash(shared_secret, recipient, portal, l1_chain_id);
+    let content_hash = compute_claim_content_hash(recipient_hash, amount);
+    content_hash
 }
 
 // L1 -> L2 signer-registration message content hash. Must match
@@ -94,7 +87,7 @@ pub fn get_withdraw_content_hash(l1_recipient: EthAddress, amount: u128) -> Fiel
 // Binds a shared secret to a specific recipient. The resulting tag is a public
 // commitment - it is safe for the depositor to compute on L1 and for tests or a
 // TS mirror to compute out-of-circuit.
-pub fn compute_stealth_tag(shared_secret: Field, recipient: AztecAddress) -> Field {
+fn compute_stealth_tag(shared_secret: Field, recipient: AztecAddress) -> Field {
     let mut bytes = [0 as u8; 64];
     let secret_bytes: [u8; 32] = shared_secret.to_be_bytes();
     let recipient_bytes: [u8; 32] = recipient.to_field().to_be_bytes();
@@ -109,7 +102,7 @@ pub fn compute_stealth_tag(shared_secret: Field, recipient: AztecAddress) -> Fie
 // this exact formula. The TS helper must be a byte-for-byte mirror of this,
 // pinned by a shared test vector.
 // Layout: DOMAIN_MAGIC(16) || chain_id(32) || portal(32) || stealth_tag(32) = 112 bytes.
-pub fn compute_stealth_recipient_hash(
+fn compute_stealth_recipient_hash(
     shared_secret: Field,
     recipient: AztecAddress,
     portal: EthAddress,
@@ -130,4 +123,25 @@ pub fn compute_stealth_recipient_hash(
         bytes[i + 80] = tag_bytes[i];
     }
     sha256_to_field(bytes)
+}
+
+// L1 -> L2 claim message content hash. Must match `TEEPortal.sol::deposit`, which calls
+// `sha256ToField(abi.encodeWithSignature("claim(bytes32,uint256)", recipientHash, amount))`
+// byte-for-byte: 4-byte selector || 32-byte recipient hash || 32-byte amount = 68 bytes.
+fn compute_claim_content_hash(recipient_hash: Field, amount: u128) -> Field {
+    let mut hash_bytes = [0 as u8; 68];
+    let recipient_bytes: [u8; 32] = recipient_hash.to_be_bytes();
+    let amount_bytes: [u8; 32] = (amount as Field).to_be_bytes();
+
+    let selector = comptime { keccak256::keccak256("claim(bytes32,uint256)".as_bytes(), 22) };
+
+    for i in 0..4 {
+        hash_bytes[i] = selector[i];
+    }
+    for i in 0..32 {
+        hash_bytes[i + 4] = recipient_bytes[i];
+        hash_bytes[i + 36] = amount_bytes[i];
+    }
+
+    sha256_to_field(hash_bytes)
 }

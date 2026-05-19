@@ -4,7 +4,14 @@
 // when the ABI is an `as const` literal the TS compiler can see.
 
 export { CertManagerAbi, CertManagerBytecode } from './abis/CertManager.js';
-export { EscapeDoorVerifierAbi, EscapeDoorVerifierBytecode } from './abis/EscapeDoorVerifier.js';
+export {
+  FrozenNotesEscapeDoorVerifierAbi,
+  FrozenNotesEscapeDoorVerifierBytecode,
+} from './abis/FrozenNotesEscapeDoorVerifier.js';
+export {
+  UnclaimedDepositEscapeDoorVerifierAbi,
+  UnclaimedDepositEscapeDoorVerifierBytecode,
+} from './abis/UnclaimedDepositEscapeDoorVerifier.js';
 export { MockCertManagerAbi, MockCertManagerBytecode } from './abis/MockCertManager.js';
 export { MockNitroValidatorAbi, MockNitroValidatorBytecode } from './abis/MockNitroValidator.js';
 export { MockPredicateAbi, MockPredicateBytecode } from './abis/MockPredicate.js';

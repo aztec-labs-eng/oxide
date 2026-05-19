@@ -1,10 +1,10 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import {
-  MAX_FORCED_EXIT_NOTES,
-  getForcedExitCandidates,
+  MAX_FROZEN_NOTES_PER_EXIT,
+  getFrozenNotesExitCandidates,
   isFrozenNoteWithdrawn,
-} from '@oxide/oxide-client/forced_exit.js';
+} from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 
 import { setupContext } from '../lib/setup.js';
@@ -27,14 +27,14 @@ async function main() {
   const owner = accounts[ownerAlias];
 
   if (!(await portal.isFrozen())) {
-    throw new Error(`Portal ${portal.address} is not frozen; the forced-exit path is only available after freeze.`);
+    throw new Error(`Portal ${portal.address} is not frozen; the frozen-notes path is only available after freeze.`);
   }
 
   const resolveSpendMetadata = (nullified: { creationTxHash: Parameters<typeof buildSpendMetadataFor>[1] }) =>
     buildSpendMetadataFor(ownerAlias, nullified.creationTxHash);
 
-  console.log(`Enumerating forced-exit candidates for ${ownerAlias}...`);
-  const candidates = await getForcedExitCandidates(l2Token, owner.address);
+  console.log(`Enumerating frozen-notes candidates for ${ownerAlias}...`);
+  const candidates = await getFrozenNotesExitCandidates(l2Token, owner.address);
   if (candidates.length === 0) {
     throw new Error(`${ownerAlias} has no spendable notes on ${l2Token.address.toString()}.`);
   }
@@ -51,10 +51,10 @@ async function main() {
     console.log(`  ${candidates.length - live.length} candidate note(s) already drained on L1; skipping them.`);
   }
 
-  const notes = live.slice(0, MAX_FORCED_EXIT_NOTES);
-  if (live.length > MAX_FORCED_EXIT_NOTES) {
+  const notes = live.slice(0, MAX_FROZEN_NOTES_PER_EXIT);
+  if (live.length > MAX_FROZEN_NOTES_PER_EXIT) {
     console.log(
-      `  ${live.length} live notes available; spending the first ${MAX_FORCED_EXIT_NOTES} (the per-proof cap). Re-run to drain the rest.`,
+      `  ${live.length} live notes available; spending the first ${MAX_FROZEN_NOTES_PER_EXIT} (the per-proof cap). Re-run to drain the rest.`,
     );
   }
   const amount = notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);

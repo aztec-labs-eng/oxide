@@ -19,11 +19,13 @@ import { FrameReader, frame } from '@oxide/tee/framing.js';
 import type {
   ExitFinalizationInput,
   ExitFinalizationOutput,
-  ForcedExitFinalizationInput,
-  ForcedExitFinalizationOutput,
+  FrozenNotesExitFinalizationInput,
+  FrozenNotesExitFinalizationOutput,
   SignTokenOperationOutput,
   TeeSigner,
   TokenOperation,
+  UnclaimedDepositExitFinalizationInput,
+  UnclaimedDepositExitFinalizationOutput,
 } from '@oxide/tee/types.js';
 
 export interface RemoteTeeSignerOptions {
@@ -126,8 +128,14 @@ export class RemoteTeeSigner implements TeeSigner {
     return this.call('signFrozenExitFinalization', input);
   }
 
-  signForcedExitFinalization(input: ForcedExitFinalizationInput): Promise<ForcedExitFinalizationOutput> {
-    return this.call('signForcedExitFinalization', input);
+  signFrozenNotesExitFinalization(input: FrozenNotesExitFinalizationInput): Promise<FrozenNotesExitFinalizationOutput> {
+    return this.call('signFrozenNotesExitFinalization', input);
+  }
+
+  signUnclaimedDepositExitFinalization(
+    input: UnclaimedDepositExitFinalizationInput,
+  ): Promise<UnclaimedDepositExitFinalizationOutput> {
+    return this.call('signUnclaimedDepositExitFinalization', input);
   }
 
   private async call<M extends RpcMethod>(method: M, params: RpcParams<M>): Promise<RpcResult<M>> {

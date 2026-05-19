@@ -17,7 +17,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Test} from "forge-std/Test.sol";
 import {MockPredicate} from "@oxide/mocks/MockPredicate.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
-import {MockForcedExitVerifier} from "@test/oxide/fixtures/MockForcedExitVerifier.sol";
+import {MockProofVerifier} from "@test/oxide/fixtures/MockProofVerifier.sol";
 import {MockInbox} from "@test/oxide/fixtures/MockInbox.sol";
 import {MockOutbox} from "@test/oxide/fixtures/MockOutbox.sol";
 import {MockRegistry} from "@test/oxide/fixtures/MockRegistry.sol";
@@ -66,7 +66,8 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
   MockOutbox internal outbox;
   MockRollup internal rollup;
   MockRegistry internal registry;
-  MockForcedExitVerifier internal forcedExitVerifier;
+  MockProofVerifier internal frozenNotesExitVerifier;
+  MockProofVerifier internal unclaimedDepositExitVerifier;
   MockPredicate internal predicate;
   ICertManager internal awsCertManager;
   IRealNitroValidator internal nitroValidator;
@@ -77,7 +78,8 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
     outbox = new MockOutbox();
     rollup = new MockRollup();
     registry = new MockRegistry();
-    forcedExitVerifier = new MockForcedExitVerifier();
+    frozenNotesExitVerifier = new MockProofVerifier();
+    unclaimedDepositExitVerifier = new MockProofVerifier();
     predicate = new MockPredicate(true);
     // Use the oxide-forked CertManager (Jacobian-coords ECDSA-P384 verify, ~4.5× cheaper
     // under osaka). AWS root constants are byte-for-byte preserved from upstream.
@@ -97,7 +99,8 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
         outbox: IOutbox(address(outbox)),
         rollup: IRollup(address(rollup)),
         registry: IRegistry(address(registry)),
-        forcedExitVerifier: IVerifier(address(forcedExitVerifier)),
+        frozenNotesExitVerifier: IVerifier(address(frozenNotesExitVerifier)),
+        unclaimedDepositExitVerifier: IVerifier(address(unclaimedDepositExitVerifier)),
         rollupVersion: ROLLUP_VERSION
       }),
       RATE,

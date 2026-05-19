@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Builds the L1 contracts and (re)generates the escape-door Solidity verifier.
+# Builds the L1 contracts and (re)generates the two escape-door Solidity verifiers
+# (frozen-notes-exit + unclaimed-deposit-exit).
 #
 # Usage:
 #   ./bootstrap.sh                # generate + build (default)
 #   ./bootstrap.sh build          # forge build only
-#   ./bootstrap.sh generate       # regenerate src/oxide/generated/EscapeDoorVerifier.sol only
+#   ./bootstrap.sh generate       # regenerate src/oxide/generated/*EscapeDoorVerifier.sol only
 #   ./bootstrap.sh format         # `forge fmt` — apply the [fmt] config in foundry.toml
 #   ./bootstrap.sh format --check # `forge fmt --check` — exits non-zero if anything is unformatted
 #   ./bootstrap.sh clean          # `git clean -ffdx .` — nuke every untracked path under l1-contracts/
-#   ./bootstrap.sh clean-lite     # remove forge artifacts + generated verifier (no git, no submodules)
+#   ./bootstrap.sh clean-lite     # remove forge artifacts + generated verifiers (no git, no submodules)
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -36,27 +37,27 @@ build() {
   forge build
 }
 
-# Generates the Solidity verifier for the asserted_token_escape_door circuit
-# from the vk produced by `noir-projects/bootstrap.sh escape_door`.
+# Generates a Solidity verifier for one escape-door circuit from the vk produced
+# by `noir-projects/bootstrap.sh`. Args:
+#   $1 - vk path (under noir-projects/<pkg>/target/keys/vk)
+#   $2 - output Solidity path (under src/oxide/generated/)
+#   $3 - human-readable label used in echoes
 #
-# Output:
-#   src/oxide/generated/EscapeDoorVerifier.sol
-#
-# The generated file is fully self-contained (its own libraries + abstract
+# Each generated file is fully self-contained (its own libraries + abstract
 # BaseHonkVerifier + concrete `HonkVerifier` contract). The `HonkVerifier`
 # contract exposes `verify(bytes proof, bytes32[] publicInputs) -> bool` and
-# is the contract `TEEPortal` should be wired up against.
-generate() {
-  echo "==> Generating EscapeDoorVerifier.sol"
+# is what `TEEPortal` is wired against (one for each escape route).
+generate_verifier() {
+  local VK="$1"
+  local OUT="$2"
+  local LABEL="$3"
   local BB="${BB:-$NM/.bin/bb}"
-  local VK="${VK:-$ROOT/noir-projects/asserted_token_escape_door/target/keys/vk}"
-  local OUT=src/oxide/generated/EscapeDoorVerifier.sol
 
   test -x "$BB" || { echo "bb not found at $BB; run 'yarn install' in l1-contracts/ first" >&2; exit 1; }
 
   if [ ! -f "$VK" ]; then
     echo "Error: vk not found at $VK." >&2
-    echo "Run noir-projects/bootstrap.sh escape_door first." >&2
+    echo "Run noir-projects/bootstrap.sh first to produce the $LABEL vk." >&2
     exit 1
   fi
 
@@ -66,9 +67,21 @@ generate() {
   #   --scheme ultra_honk    Matches the scheme used to write the vk.
   #   --disable_zk           No need to hide the proof from the verifier on-chain;
   #                          dropping zk shrinks the proof and the gas cost.
+  echo "==> Generating $LABEL ($OUT)"
   "$BB" write_solidity_verifier --scheme ultra_honk --disable_zk -k "$VK" -o "$OUT"
 
   echo "Wrote $OUT"
+}
+
+generate() {
+  generate_verifier \
+    "${FROZEN_NOTES_EXIT_VK:-$ROOT/noir-projects/asserted_token_escape_door/target/keys/vk}" \
+    src/oxide/generated/FrozenNotesEscapeDoorVerifier.sol \
+    FrozenNotesEscapeDoorVerifier
+  generate_verifier \
+    "${UNCLAIMED_DEPOSIT_EXIT_VK:-$ROOT/noir-projects/unclaimed_deposit_escape_door/target/keys/vk}" \
+    src/oxide/generated/UnclaimedDepositEscapeDoorVerifier.sol \
+    UnclaimedDepositEscapeDoorVerifier
 }
 
 # Runs `forge fmt` against this package. The `[fmt]` block in `foundry.toml` (2-space indent,
@@ -85,7 +98,7 @@ format() {
 }
 
 clean_lite() {
-  echo "==> Cleaning forge artifacts + generated verifier"
+  echo "==> Cleaning forge artifacts + generated verifiers"
   rm -rf out cache src/oxide/generated
 }
 
