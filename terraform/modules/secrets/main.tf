@@ -19,6 +19,7 @@ terraform {
 # tags); the operator owns the contents.
 
 resource "aws_secretsmanager_secret" "this" {
+  # checkov:skip=CKV2_AWS_57:Deployer keys are rotated by operator scripts, not by AWS-managed rotation lambdas (rotation function would need to know how to mint a funded L1 EOA — not a Secrets-Manager-native concern).
   name        = var.name
   description = var.description
   kms_key_id  = var.kms_key_arn == "" ? null : var.kms_key_arn
@@ -55,6 +56,8 @@ data "aws_iam_policy_document" "resource_policy" {
   count = length(var.allowed_reader_arns) > 0 ? 1 : 0
 
   statement {
+    # checkov:skip=CKV_AWS_108:Resource-based policy is attached to a single secret via aws_secretsmanager_secret_policy, so resources="*" expands to "this secret only" — the canonical Secrets-Manager-resource-policy idiom.
+    # checkov:skip=CKV_AWS_356:Same as CKV_AWS_108 — the policy is scoped by attachment, not by Resource.
     sid    = "OxideAllowReaders"
     effect = "Allow"
     actions = [

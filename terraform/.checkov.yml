@@ -7,10 +7,36 @@ framework:
 
 soft-fail: false
 
-# Repo-wide skips. Empty by default. Add a rule here only with a one-line
-# comment recording the reason; per-resource skips should be inline via
-# `#checkov:skip=<rule>:<reason>` comments instead.
-skip-check: []
+# Repo-wide skips. Add a rule here only with a one-line comment recording
+# the reason; per-resource skips should be inline via
+# `#checkov:skip=<rule>:<reason>` comments instead. Skips below describe
+# project-wide design decisions at the dev tier — promote any that should
+# tighten before staging/prod.
+skip-check:
+  # CloudFront WAF: no WAFv2 at dev tier. Promote to staging with a managed ACL.
+  - CKV_AWS_68
+  # CloudFront Log4j WAFv2 AMR: transitive on CKV_AWS_68.
+  - CKV2_AWS_47
+  # CloudFront access logging: no log-destination bucket wired at dev tier.
+  - CKV_AWS_86
+  # CloudFront geo restriction: registry + docs are intentionally public, no geo block.
+  - CKV_AWS_374
+  # CloudFront origin failover: single-origin S3 by design.
+  - CKV_AWS_310
+  # CloudFront viewer TLS 1.2: pending root-domain decision (O2); default cert can't enforce 1.2 alone.
+  - CKV_AWS_174
+  # CloudFront custom SSL cert: pending root-domain decision (O2); using default *.cloudfront.net cert.
+  - CKV2_AWS_42
+  # CloudFront response headers policy: not a minimum at dev tier; add with the domain cutover.
+  - CKV2_AWS_32
+  # S3 cross-region replication: single-region by design.
+  - CKV_AWS_144
+  # S3 event notifications: no event-driven workflows; explicit non-feature.
+  - CKV2_AWS_62
+  # S3 lifecycle configuration: tfstate has versioning; static-site buckets are overwritten on each deploy and need no tiering.
+  - CKV2_AWS_61
+  # S3 access logging: a log-destination bucket would itself need logging (turtles). CloudTrail data events cover access forensics.
+  - CKV_AWS_18
 
 # CKV_AWS_* rules are enabled by default. The conftest bundle under
 # terraform/policies/ is the authoritative source for our S3 + IAM

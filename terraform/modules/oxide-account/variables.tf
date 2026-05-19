@@ -16,8 +16,9 @@ variable "env_name" {
   }
 }
 
+# tflint-ignore: terraform_unused_declarations
 variable "region" {
-  description = "Primary region for this account. Defaults to us-east-1."
+  description = "Primary region for this account. Defaults to us-east-1. Currently informational — kept for caller symmetry; future region-aware resources in this module will consume it."
   type        = string
   default     = "us-east-1"
 }

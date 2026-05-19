@@ -165,9 +165,7 @@ async function main() {
   const { receipt: claimReceipt } = await l2Ops.submit({ wallet, node, paymentMethod }, operator.address, {
     contract: l2Token,
     signer: teeSigner,
-    operations: [
-      { kind: 'claim', recipient: operator.address, amount, sharedSecret, messageLeafIndex, messageKey },
-    ],
+    operations: [{ kind: 'claim', recipient: operator.address, amount, sharedSecret, messageLeafIndex, messageKey }],
   });
   console.log(`    claim tx: ${claimReceipt.txHash.toString()} (block ${claimReceipt.blockNumber})`);
 
@@ -194,7 +192,9 @@ async function main() {
   }
   const ageMs = Date.now() - Number(parsed.timestamp);
   const maxAgeMs = maxAgeMin * 60_000;
-  console.log(`  Attestation timestamp: ${new Date(Number(parsed.timestamp)).toISOString()} (age ${(ageMs / 1000).toFixed(1)}s)`);
+  console.log(
+    `  Attestation timestamp: ${new Date(Number(parsed.timestamp)).toISOString()} (age ${(ageMs / 1000).toFixed(1)}s)`,
+  );
   if (ageMs < 0) {
     throw new Error(`Attestation timestamp is in the future by ${(-ageMs / 1000).toFixed(1)}s — runner clock skew?`);
   }
@@ -203,10 +203,15 @@ async function main() {
   }
 
   console.log('\nAll checks passed.');
-  console.log(`::oxide-smoke::${JSON.stringify({ tag, portal: tuple.portal, amount: amount.toString(), attestationAgeMs: ageMs })}`);
+  console.log(
+    `::oxide-smoke::${JSON.stringify({ tag, portal: tuple.portal, amount: amount.toString(), attestationAgeMs: ageMs })}`,
+  );
 }
 
-async function balanceOf(l2Token: Awaited<ReturnType<typeof setupContext>>['l2Token'], owner: AztecAddress): Promise<bigint> {
+async function balanceOf(
+  l2Token: Awaited<ReturnType<typeof setupContext>>['l2Token'],
+  owner: AztecAddress,
+): Promise<bigint> {
   const { result } = await l2Token.methods.balance_of_private(owner).simulate({ from: owner });
   return result as bigint;
 }

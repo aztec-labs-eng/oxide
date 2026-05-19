@@ -135,6 +135,7 @@ module "envs" {
 #   - Secrets Manager secrets
 
 resource "aws_kms_key" "dev" {
+  # checkov:skip=CKV2_AWS_64:Key uses the implicit AWS default policy (kms:* to root, IAM-based delegation) which is the AWS-recommended starting point. An explicit policy here would just restate the default and obscure the lack of any caller-specific carve-out.
   description             = "Customer-managed KMS key for oxide dev workloads (S3, ECR, Secrets Manager)."
   deletion_window_in_days = 30
   enable_key_rotation     = true

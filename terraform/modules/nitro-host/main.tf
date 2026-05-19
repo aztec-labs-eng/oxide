@@ -112,6 +112,7 @@ resource "aws_security_group" "this" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "ssh" {
+  # checkov:skip=CKV_AWS_24:Default allowed_ssh_cidr is 0.0.0.0/0 because SSH is key-only on AL2023; the variable description explicitly says to override to <ip>/32 for prod-like envs. Hardening lives in caller, not here.
   security_group_id = aws_security_group.this.id
   description       = "SSH from operator. Key-only on AL2023; restrict CIDR for prod-like envs."
   ip_protocol       = "tcp"
@@ -186,6 +187,14 @@ resource "aws_instance" "this" {
   vpc_security_group_ids = [
     aws_security_group.this.id,
   ]
+
+  # CKV_AWS_135: c5/m5 family instance types are EBS-optimized by default,
+  # but checkov reads the literal attribute. Set it explicitly so the
+  # behaviour is also visible to tflint/checkov/anyone reading the plan.
+  ebs_optimized = true
+  # CKV_AWS_126: detailed (1-minute) CloudWatch metrics. Marginal cost,
+  # but useful for the single dev TEE host where any slowdown matters.
+  monitoring = true
 
   enclave_options {
     enabled = true

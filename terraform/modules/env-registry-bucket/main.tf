@@ -44,6 +44,7 @@ resource "aws_cloudfront_origin_access_control" "this" {
 # ---------- CloudFront distribution ----------
 
 resource "aws_cloudfront_distribution" "this" {
+  # checkov:skip=CKV_AWS_305:Env-registry hosts JSON via explicit path (e.g. /dev.json) — no default root object semantics. A default would mask a misconfigured client (silent 200 on /).
   enabled         = true
   is_ipv6_enabled = true
   comment         = "oxide env registry (${var.env})"

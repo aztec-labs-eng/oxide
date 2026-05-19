@@ -8,6 +8,10 @@ terraform {
   }
 }
 
+# tflint-ignore: terraform_unused_declarations
+# Postcondition asserts the assumed account matches var.account_id at plan
+# time. tflint considers postcondition-only data sources unused because
+# nothing references .account_id downstream.
 data "aws_caller_identity" "current" {
   lifecycle {
     postcondition {
