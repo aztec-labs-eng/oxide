@@ -80,10 +80,15 @@ module "role" {
   trust_policy_json = data.aws_iam_policy_document.trust.json
 
   # AmazonSSMManagedInstanceCore: covers Session Manager + Run Command + Patch
-  # Manager. No inline policies — keeps secure-role's wildcard / condition
-  # validations trivially satisfied.
+  # Manager.
+  # AmazonEC2ContainerRegistryReadOnly: the host pulls the freshly-built `oxide-tee`
+  # image from ECR during cd-dev's register-enclave step (and during the GK-603
+  # dry-run today). Read-only — the host never pushes.
+  # No inline policies — keeps secure-role's wildcard / condition validations
+  # trivially satisfied.
   managed_policy_arns = [
     "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore",
+    "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly",
   ]
 
   tags = var.tags

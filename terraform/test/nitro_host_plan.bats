@@ -103,6 +103,21 @@ plan() {
   ' "$PLANJSON"
 }
 
+@test "IAM role attaches AmazonEC2ContainerRegistryReadOnly" {
+  # The host pulls the oxide-tee image from ECR during register-enclave; without
+  # this attachment the docker pull 401s and the deploy fails after-the-fact
+  # rather than at plan time.
+  plan
+  jq -e '
+    [
+      .resource_changes[]
+      | select(.type == "aws_iam_role_policy_attachment")
+      | .change.after.policy_arn
+    ]
+    | any(. == "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly")
+  ' "$PLANJSON"
+}
+
 @test "IAM role name follows the oxide-<name>-host convention" {
   plan
   name=$(jq -r '.resource_changes[] | select(.address == "module.nitro_host.module.role.aws_iam_role.this") | .change.after.name' "$PLANJSON")
