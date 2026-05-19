@@ -87,8 +87,6 @@ export interface SubmitResult {
   offchainEffects: OffchainEffect[];
   /** Return the offchain messages */
   offchainMessages: OffchainMessage[];
-  /** Return the anchor block timestamp */
-  anchorBlockTimestamp: bigint;
 }
 
 function buildOperationCall(contract: Contract, op: Operation, capsules: Capsule[]): ContractFunctionInteraction {
@@ -282,6 +280,5 @@ export async function submit(
     signOutput, 
     offchainEffects, 
     offchainMessages, 
-    anchorBlockTimestamp: anchorBlockHeader.globalVariables.timestamp
   };
 }
