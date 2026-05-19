@@ -22,7 +22,12 @@ import type { NullifierMembershipWitness } from '@aztec/stdlib/trees';
 import { EscapeDoorInputNote, generateEscapeDoorProof } from '@oxide/escape-door-proof/index.js';
 import { FORCED_EXIT_NULLIFIER_COUNT } from '@oxide/escape-door-proof/types.js';
 import type { TEEPortalContract } from '@oxide/l1-contracts';
-import type { ForcedExitFinalizationOutput, GrumpkinPoseidonSignature, SpendValidationData, TeeSigner } from '@oxide/tee/types.js';
+import type {
+  ForcedExitFinalizationOutput,
+  GrumpkinPoseidonSignature,
+  SpendValidationData,
+  TeeSigner,
+} from '@oxide/tee/types.js';
 
 import type { ArchiveRef } from './archive_ref.js';
 import { buildSeedCapsule } from './capsules.js';

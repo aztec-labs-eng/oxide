@@ -3,9 +3,9 @@
  * noir-lang/schnorr v0.4.0 verifier logic (also in TS) to check that the in-circuit
  * `assert_valid_signature` would accept the result.
  */
+import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { Fr } from '@aztec/foundation/curves/bn254';
-import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
 import { GrumpkinScalar } from '@aztec/foundation/curves/grumpkin';
 import { EthAddress } from '@aztec/foundation/eth-address';
 

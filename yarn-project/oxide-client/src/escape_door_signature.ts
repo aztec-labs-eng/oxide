@@ -16,9 +16,9 @@
  * WARNING: do NOT swap this for `yarn-project/tee/src/grumpkin_schnorr.ts` — that signer targets a
  * different scheme (separator-based hash, no DST, multi-Field message) used by the asserted_token_contract.
  */
+import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
 import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
 import { Fr } from '@aztec/foundation/curves/bn254';
-import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
 import { GrumpkinScalar, Point } from '@aztec/foundation/curves/grumpkin';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
