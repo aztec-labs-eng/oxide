@@ -101,6 +101,12 @@ export interface SpendMetadata {
   creationTxHash: TxHash;
   ownerAddressPreimage: CompleteAddress;
   masterNullifierSecretKey: GrumpkinScalar;
+  /**
+   * Owner's master tagging secret key (`tsk_m`). Used by the escape-door client to produce the
+   * second-authorization-factor signature the circuit verifies under `tpk_m`. Not used by the TEE
+   * happy-path; live spends authorize through `nsk_m` alone.
+   */
+  masterTaggingSecretKey: GrumpkinScalar;
 }
 
 /** Callback that maps a nullification effect to the spend metadata the TEE needs to sign it. */

@@ -327,6 +327,29 @@ describe('e2e_oxide_escape', () => {
       },
       TIMEOUT,
     );
+
+    it(
+      "Escape-door proof generation fails when the spend's masterTaggingSecretKey doesn't match tpk_m",
+      async () => {
+        // Second authorization factor: the circuit also requires a Grumpkin-Schnorr signature under the owner's
+        // master tagging public key (`tpk_m`). A leak of `nhk_m` alone (which the first defense above guards against
+        // in the TEE happy-path) is no longer enough to escape a note — the prover must additionally hold `tsk_m`.
+        // Tampering `masterTaggingSecretKey` with a random scalar produces a signature that doesn't verify under
+        // the real `tpk_m`, so the proof witness solver hits the lib's `assert_valid_signature` and fails.
+        const tamperedResolver: SpendMetadataResolver = async nullified => {
+          const original = await bridgeA.resolveSpendMetadata(nullified);
+          return { ...original, masterTaggingSecretKey: GrumpkinScalar.random() };
+        };
+
+        await expect(
+          buildExitProof(bridgeA, alice, ALICE_L1_RECIPIENT, {
+            archive: frozenArchive,
+            resolveSpendMetadata: tamperedResolver,
+          }),
+        ).rejects.toThrow(/Cannot satisfy constraint/);
+      },
+      TIMEOUT,
+    );
   });
 
   describe('escape from bridge B', () => {

@@ -9,6 +9,8 @@ import { CompleteAddress } from '@aztec/stdlib/contract';
 import { NullifierLeafPreimage } from '@aztec/stdlib/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
+import type { GrumpkinPoseidonSignature } from '@oxide/tee/types.js';
+
 // Must stay in lockstep with `FROZEN_NOTES_EXIT_NULLIFIER_COUNT` in
 // `noir-projects/asserted_token_escape_door/src/main.nr` and on the L1 portal.
 export const FROZEN_NOTES_EXIT_NULLIFIER_COUNT = 10;
@@ -30,12 +32,20 @@ export class EscapeDoorInputNote {
     public readonly ownerCompleteAddress: CompleteAddress,
     /** This owner's master nullifier secret key (`nsk_m`); the circuit derives `nhk_app` from it. */
     public readonly nskM: GrumpkinScalar,
+    /**
+     * Grumpkin-Schnorr-Poseidon2 signature under the owner's `tpk_m` over the per-note auth message
+     * (see `signEscapeDoorAuth` in `@oxide/oxide-client`). Acts as a second authorization factor
+     * alongside `nskM`. Zero for padding slots; the circuit's `is_active` gate skips verification
+     * there.
+     */
+    public readonly signature: GrumpkinPoseidonSignature,
   ) {}
 
   /**
    * Padding input note. `amount === 0n` makes the circuit skip every per-note check (membership,
-   * non-membership, owner binding), so the owner-derived material can be arbitrary; we just need a
-   * `CompleteAddress` that satisfies the type, hence the `random()` call. The circuit ignores it.
+   * non-membership, owner binding, signature), so the owner-derived material and signature can be
+   * arbitrary; we just need a `CompleteAddress` that satisfies the type, hence the `random()` call.
+   * The circuit ignores all of it.
    */
   static async padding(): Promise<EscapeDoorInputNote> {
     return new EscapeDoorInputNote(
@@ -55,6 +65,7 @@ export class EscapeDoorInputNote {
       ),
       await CompleteAddress.random(),
       GrumpkinScalar.zero(),
+      { sLo: Fr.zero(), sHi: Fr.zero(), eLo: Fr.zero(), eHi: Fr.zero() },
     );
   }
 }
