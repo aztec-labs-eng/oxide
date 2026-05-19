@@ -7,7 +7,7 @@ tflint {
 plugin "aws" {
   enabled = true
   version = "0.41.0"
-  source  = "github.com/terraform-linter/tflint-ruleset-aws"
+  source  = "github.com/terraform-linters/tflint-ruleset-aws"
 }
 
 # Core rules — enable the high-signal ones explicitly so the set we run in CI
