@@ -362,6 +362,9 @@ Inside the proof, the user must show that for each active note:
 - Spending it produces the published nullifier
 - The amounts of the active notes sum to `amount`
 - The withdrawal is to `l1Recipient`
+- A Grumpkin-Schnorr-Poseidon2 signature under the owner's master tagging public key (`tpk_m`, from the address preimage) authorizes the per-note message `poseidon2([unique_note_hash, l1Recipient], DOM_SEP__FORCED_EXIT_AUTH)`
+
+Escaping a note therefore requires holding both `nsk_m` (to derive `nhk_app` and produce the published nullifier) and `tsk_m` (to satisfy the Schnorr check under `tpk_m`). The two master keys are independent fields of the address preimage, so a leak of either one alone is insufficient. Binding `l1Recipient` into the signed message also pins the destination: an observed signature can only be replayed against the recipient it was issued for.
 
 Because the frozen archive itself cannot be updated, the L1 portal keeps an extra nullifier mapping for forced-exit-spent nullifiers. The effective nullifier set is therefore:
 

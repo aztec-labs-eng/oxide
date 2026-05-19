@@ -45,6 +45,12 @@ function mapInputNote(note: EscapeDoorInputNote): Record<string, unknown> {
     public_keys: mapPublicKeys(note.ownerCompleteAddress.publicKeys),
     partial_address: { inner: fieldStr(note.ownerCompleteAddress.partialAddress) },
     nsk_m: mapGrumpkinScalar(note.nskM),
+    // Noir `(EmbeddedCurveScalar, EmbeddedCurveScalar)` deserializes from a 2-element array of
+    // `{ lo, hi }` objects.
+    signature: [
+      { lo: fieldStr(note.signature.sLo), hi: fieldStr(note.signature.sHi) },
+      { lo: fieldStr(note.signature.eLo), hi: fieldStr(note.signature.eHi) },
+    ],
   };
 }
 
