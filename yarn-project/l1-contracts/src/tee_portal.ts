@@ -17,6 +17,7 @@ import {
 
 import { TEEPortalAbi } from './artifacts.js';
 import { TEEPortalEventsAbi } from './events.js';
+import { waitForRpcHead } from './rpc_head.js';
 
 /** Caller-supplied keys committed inside the Nitro `user_data`. */
 export interface TEEKeys {
@@ -605,47 +606,8 @@ export class TEEPortalContract {
     }
     const client = this.writeClient();
     const receipt = await client.waitForTransactionReceipt({ hash: txHash });
-    await TEEPortalContract.waitForRpcHead(client, receipt.blockNumber);
+    await waitForRpcHead(client, receipt.blockNumber);
     return { txHash, receipt };
-  }
-
-  /** Poll `eth_blockNumber` on `client` (bypassing viem's per-client cache) until it reports a
-   *  head ≥ `target`. Bounded by `timeoutMs` so a wedged RPC surfaces as a clear error rather
-   *  than hanging indefinitely. Static + injectable timing so the polling logic is testable
-   *  without spinning up a real RPC. */
-  static async waitForRpcHead(
-    client: Pick<ExtendedViemWalletClient, 'getBlockNumber'>,
-    target: bigint,
-    {
-      timeoutMs = 30_000,
-      initialDelayMs = 250,
-      maxDelayMs = 2_000,
-      now = Date.now,
-      sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
-    }: {
-      timeoutMs?: number;
-      initialDelayMs?: number;
-      maxDelayMs?: number;
-      now?: () => number;
-      sleep?: (ms: number) => Promise<void>;
-    } = {},
-  ): Promise<void> {
-    const deadlineMs = now() + timeoutMs;
-    let delayMs = initialDelayMs;
-    while (true) {
-      const head = await client.getBlockNumber({ cacheTime: 0 });
-      if (head >= target) {
-        return;
-      }
-      if (now() >= deadlineMs) {
-        throw new Error(
-          `TEEPortalContract: RPC head ${head} still behind receipt block ${target} after ${timeoutMs}ms — ` +
-            `load-balanced replica lag? (consider a single-node RPC for read-after-write flows)`,
-        );
-      }
-      await sleep(delayMs);
-      delayMs = Math.min(delayMs * 2, maxDelayMs);
-    }
   }
 
   /** Common shell for write methods: hands the wallet-typed `write` member to `func`, captures the

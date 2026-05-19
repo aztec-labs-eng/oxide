@@ -2,6 +2,11 @@ import { CloudFrontClient, CreateInvalidationCommand } from '@aws-sdk/client-clo
 import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import AjvDefault, { type ValidateFunction } from 'ajv';
 import addFormatsDefault from 'ajv-formats';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 
 // ajv + ajv-formats ship CommonJS default exports; under our TS settings the default-import is
 // the actual constructor / function, but TS sometimes wraps it in a synthetic { default: … }
@@ -13,12 +18,6 @@ type AjvCtor = new (opts?: { allErrors?: boolean; strict?: boolean }) => {
 const Ajv: AjvCtor = ((AjvDefault as { default?: unknown }).default ?? AjvDefault) as AjvCtor;
 const addFormats: (ajv: unknown) => void = ((addFormatsDefault as { default?: unknown }).default ??
   addFormatsDefault) as (ajv: unknown) => void;
-
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
-
-import { parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 
 /**
  * cd-dev's `update-env-registry` step. Appends a per-tag deployment tuple to `<env>.json` in the
@@ -199,9 +198,7 @@ function loadSchema(): unknown {
       // try next
     }
   }
-  throw new Error(
-    `env-registry.schema.json not found relative to ${base}. Tried: ${SCHEMA_RELATIVE_PATHS.join(', ')}`,
-  );
+  throw new Error(`env-registry.schema.json not found relative to ${base}. Tried: ${SCHEMA_RELATIVE_PATHS.join(', ')}`);
 }
 
 function validateDeployment(validate: ValidateFunction, entry: DeploymentEntry): void {

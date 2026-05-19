@@ -1,7 +1,8 @@
+import { NO_FROM } from '@aztec/aztec.js/account';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
-import { NO_FROM } from '@aztec/aztec.js/account';
 
+import * as accountStore from '../lib/account_store.js';
 import {
   DEV_L2_OPERATOR_PARAM,
   hydrateProcessEnvForDev,
@@ -10,7 +11,6 @@ import {
   readDevL2OperatorSecret,
   writeDevL2OperatorAccount,
 } from '../lib/aws_env.js';
-import * as accountStore from '../lib/account_store.js';
 import { setupContext } from '../lib/setup.js';
 
 /**

@@ -28,6 +28,7 @@ locals {
 }
 
 resource "aws_ssm_parameter" "this" {
+  # checkov:skip=CKV2_AWS_34: Module is for non-secret config only; the SecureString precondition below rejects secret material at plan time, and secrets live in terraform/modules/secrets/ (Secrets Manager).
   for_each = var.parameters
 
   name        = local.full_names[each.key]

@@ -1,8 +1,8 @@
 import { jest } from '@jest/globals';
 
-import { TEEPortalContract } from './tee_portal.js';
+import { waitForRpcHead } from './rpc_head.js';
 
-describe('TEEPortalContract.waitForRpcHead', () => {
+describe('waitForRpcHead', () => {
   const noSleep = (): Promise<void> => Promise.resolve();
 
   function makeClient(heads: bigint[]): {
@@ -19,13 +19,13 @@ describe('TEEPortalContract.waitForRpcHead', () => {
 
   test('returns immediately when head ≥ target on the first poll', async () => {
     const client = makeClient([42n]);
-    await TEEPortalContract.waitForRpcHead(client, 42n, { sleep: noSleep });
+    await waitForRpcHead(client, 42n, { sleep: noSleep });
     expect(client.getBlockNumber).toHaveBeenCalledTimes(1);
   });
 
   test('always bypasses viem getBlockNumber cache', async () => {
     const client = makeClient([7n]);
-    await TEEPortalContract.waitForRpcHead(client, 7n, { sleep: noSleep });
+    await waitForRpcHead(client, 7n, { sleep: noSleep });
     expect(client.getBlockNumber).toHaveBeenCalledWith({ cacheTime: 0 });
   });
 
@@ -33,7 +33,7 @@ describe('TEEPortalContract.waitForRpcHead', () => {
     // Replica is two blocks behind on the first two polls, then catches up.
     const client = makeClient([100n, 100n, 102n]);
     const sleep = jest.fn((_ms: number): Promise<void> => Promise.resolve());
-    await TEEPortalContract.waitForRpcHead(client, 102n, { sleep });
+    await waitForRpcHead(client, 102n, { sleep });
     expect(client.getBlockNumber).toHaveBeenCalledTimes(3);
     expect(sleep).toHaveBeenCalledTimes(2);
   });
@@ -41,7 +41,7 @@ describe('TEEPortalContract.waitForRpcHead', () => {
   test('uses exponential backoff capped at maxDelayMs', async () => {
     const client = makeClient([0n, 0n, 0n, 0n, 0n, 5n]);
     const sleep = jest.fn((_ms: number): Promise<void> => Promise.resolve());
-    await TEEPortalContract.waitForRpcHead(client, 5n, {
+    await waitForRpcHead(client, 5n, {
       initialDelayMs: 100,
       maxDelayMs: 400,
       sleep,
@@ -59,7 +59,7 @@ describe('TEEPortalContract.waitForRpcHead', () => {
       return Promise.resolve();
     });
     await expect(
-      TEEPortalContract.waitForRpcHead(client, 15n, {
+      waitForRpcHead(client, 15n, {
         timeoutMs: 1_000,
         initialDelayMs: 250,
         maxDelayMs: 250,
@@ -73,7 +73,7 @@ describe('TEEPortalContract.waitForRpcHead', () => {
     // Edge case: a fresh chain or a tx mined at genesis-adjacent blocks. The poll should still
     // confirm via the RPC (it's the same load-balanced fan-out concern) rather than short-circuit.
     const client = makeClient([0n]);
-    await TEEPortalContract.waitForRpcHead(client, 0n, { sleep: noSleep });
+    await waitForRpcHead(client, 0n, { sleep: noSleep });
     expect(client.getBlockNumber).toHaveBeenCalledTimes(1);
   });
 });

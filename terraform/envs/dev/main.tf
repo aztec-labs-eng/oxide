@@ -32,6 +32,23 @@ module "account" {
   region     = local.region
 }
 
+# Resolve the bootstrap-owned tfstate KMS key so we can grant the PR-time
+# readonly role just enough to refresh state. AWS's managed ReadOnlyAccess
+# policy intentionally omits `kms:Decrypt` (it's a data-plane action), so
+# `terraform plan` against an SSE-KMS state bucket fails without this.
+data "aws_kms_alias" "tfstate" {
+  name = "alias/oxide-tfstate"
+}
+
+data "aws_iam_policy_document" "tfstate_decrypt" {
+  statement {
+    sid       = "DecryptTfstate"
+    effect    = "Allow"
+    actions   = ["kms:Decrypt", "kms:DescribeKey"]
+    resources = [data.aws_kms_alias.tfstate.target_key_arn]
+  }
+}
+
 module "github_oidc" {
   source     = "../../modules/github-oidc"
   account_id = local.account_id
@@ -43,6 +60,9 @@ module "github_oidc" {
       managed_policy_arns = [
         "arn:aws:iam::aws:policy/ReadOnlyAccess",
       ]
+      inline_policies = {
+        tfstate-decrypt = data.aws_iam_policy_document.tfstate_decrypt.json
+      }
     }
 
     "cd-infra-dev" = {

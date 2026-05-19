@@ -1,5 +1,5 @@
-import { GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 
 /**
  * Supported `--env` values for the deploy scripts. `local` is the historical default — config comes
@@ -181,9 +181,7 @@ export async function readDevL2OperatorAddress(): Promise<string | undefined> {
 export async function readDevL2OperatorSecret(): Promise<{ secret: string; salt: string } | undefined> {
   const ssm = new SSMClient({ region: DEV_REGION });
   try {
-    const res = await ssm.send(
-      new GetParameterCommand({ Name: DEV_L2_OPERATOR_SECRET_PARAM, WithDecryption: true }),
-    );
+    const res = await ssm.send(new GetParameterCommand({ Name: DEV_L2_OPERATOR_SECRET_PARAM, WithDecryption: true }));
     const value = res.Parameter?.Value;
     if (!value) {
       return undefined;

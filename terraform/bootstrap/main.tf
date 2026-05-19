@@ -49,6 +49,7 @@ resource "aws_kms_alias" "tfstate" {
 # ---------- S3 state bucket ----------
 
 resource "aws_s3_bucket" "tfstate" {
+  # tfsec:ignore:aws-s3-enable-bucket-logging Access logging on the tfstate bucket would require a second log-destination bucket which itself would need logging — turtles all the way down. CloudTrail data events on the org cover S3 access for forensics; we keep this bucket logging-free by design.
   bucket = local.state_bucket_name
 
   # Bucket name is durable; tearing it down requires explicit operator action.

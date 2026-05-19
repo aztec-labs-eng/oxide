@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: terraform-linter/setup-tflint@v4
+      - uses: terraform-linters/setup-tflint@v4
         with:
           tflint_version: v0.58.0
 
@@ -121,6 +121,13 @@ jobs:
   bats:
     name: bats (terraform tests)
     runs-on: ubuntu-latest
+    # The fixtures under terraform/test/fixtures/* each run `terraform init`
+    # in their own dir. Without a plugin cache, each one downloads the
+    # ~600MB AWS provider into its own `.terraform/`, which fills the
+    # runner's 14GB disk well before the suite finishes. The cache below
+    # makes every init reuse a single shared copy on disk.
+    env:
+      TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/.terraform.d/plugin-cache
     steps:
       - uses: actions/checkout@v4
 
@@ -132,6 +139,9 @@ jobs:
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_wrapper: false
+
+      - name: Prime plugin cache dir
+        run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
 
       - name: bats terraform/test
         run: bats terraform/test/
