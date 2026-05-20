@@ -23,7 +23,7 @@ The instance is tagged `Name=oxide-tee-dev-host`; everything downstream discover
 
 ## Deploy the enclave
 
-`enclave/aws/deploy.sh` is the local mirror of cd-dev's `register-enclave` job: it builds the enclave + proxy images, pushes them to ECR, then runs `enclave/aws/host_stage.sh` on the host over SSM (build EIF → install units → start services → `/health`). Both paths share `host_stage.sh` and `lib.sh`, so a green local run is real evidence the cd-dev path will work — run it to build confidence before cutting a release tag.
+`enclave/aws/deploy.sh` is the local mirror of cd-dev's `register-enclave` job: it builds the enclave + proxy images, pushes them to ECR, then runs `enclave/aws/host_stage.sh` on the host over SSM (build EIF → install units → start services → `/health`).
 
 ```bash
 # Bridge context — baked into PCR0 by enclave/build.sh

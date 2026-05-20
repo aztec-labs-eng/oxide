@@ -168,9 +168,6 @@ module "ecr" {
     "oxide-tee-proxy" = {
       description = "HTTP-to-VSOCK proxy bundle image."
     }
-    "oxide-scripts" = {
-      description = "Operator scripts image. cd-dev consumes the pinned tag for each deploy."
-    }
   }
 
   kms_key_arn = aws_kms_key.dev.arn

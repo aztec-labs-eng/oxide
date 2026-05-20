@@ -9,7 +9,7 @@ name: cd-dev
 #                       The bytes are discarded; the real-context image is
 #                       produced inside register-enclave.
 #   terraform-apply   — apply terraform/envs/dev (gated on both build-* jobs)
-#   push-images       — push oxide-tee-proxy + oxide-scripts to ECR
+#   push-images       — push oxide-tee-proxy to ECR
 #   deploy-bridge     — deploy a fresh L1 + L2 portal pair
 #   register-enclave  — rebuild oxide-tee with real bridge context, push,
 #                       SSM the nitro-host to build the EIF + register on-chain
@@ -195,7 +195,7 @@ jobs:
         # The Aztec contract compile is a different path from pure-noir circuit
         # compile: it runs `nargo compile` + `bb aztec_process` and stamps the
         # aztec_version into the artifact JSON. Output is consumed by the
-        # oxide-scripts image build (deploy_bridge + setup.ts static-import the
+        # runner-side script jobs (deploy_bridge + setup.ts static-import the
         # generated AssertedToken.json artifact).
         run: |
           set -euo pipefail
@@ -226,12 +226,12 @@ jobs:
           if-no-files-found: error
 
       - name: Upload compiled noir artifacts
-        # Consumed by push-images' oxide-scripts step. Two TS workspaces static-
-        # import compiled noir JSON with literal relative paths:
+        # Downloaded by the runner-side script jobs (deploy-bridge,
+        # register-enclave, update-env-registry, sync-static-sites). Two TS
+        # workspaces static-import compiled noir JSON with literal relative paths:
         #   - @oxide/escape-door-proof → asserted_token_escape_door/target/*.json
         #   - @oxide/scripts (deploy_bridge, setup) → asserted_token_contract/target/*.json
-        # so both files must exist in the docker build context for the image
-        # to compile.
+        # so both files must exist on disk before those workspaces build.
         uses: actions/upload-artifact@v4
         with:
           name: noir-artifacts
@@ -398,13 +398,8 @@ jobs:
             --log-events "$events"
 
   push-images:
-    # Matrix over the two images cd-dev pushes from the runner:
-    #   oxide-tee-proxy  — built from yarn-project/tee-proxy/Dockerfile.
-    #                      Zero-dep Node app; small image.
-    #   oxide-scripts    — built from yarn-project/scripts/Dockerfile.
-    #                      Requires `forge build` in l1-contracts/ first so
-    #                      the gen_abis step inside the Dockerfile has typed
-    #                      ABI inputs.
+    # Build + push the oxide-tee-proxy image (yarn-project/tee-proxy/Dockerfile,
+    # a zero-dep Node app) to ECR.
     #
     # The enclave image (oxide-tee) is deliberately NOT pushed here:
     # build-eif only proves reproducibility against a placeholder bridge
@@ -412,20 +407,13 @@ jobs:
     # once deploy-bridge has minted the portal address. Pushing the
     # placeholder bytes would just clutter ECR with an undeployable tag.
     name: push-images
-    needs: [terraform-apply, build-circuits]
+    needs: terraform-apply
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - image: oxide-tee-proxy
-            dockerfile: yarn-project/tee-proxy/Dockerfile
-          - image: oxide-scripts
-            dockerfile: yarn-project/scripts/Dockerfile
-            needs_forge: true
     env:
       TAG: ${{ github.ref_name }}
+      IMAGE: oxide-tee-proxy
+      DOCKERFILE: yarn-project/tee-proxy/Dockerfile
     steps:
       - uses: actions/checkout@v4
 
@@ -434,7 +422,7 @@ jobs:
         with:
           aws-region: ${{ env.AWS_REGION }}
           role-to-assume: ${{ env.CD_DEV_ROLE_ARN }}
-          role-session-name: cd-dev-push-images-${{ matrix.image }}-${{ github.run_id }}
+          role-session-name: cd-dev-push-images-${{ github.run_id }}
 
       - name: Log in to ECR
         uses: aws-actions/amazon-ecr-login@v2
@@ -448,47 +436,22 @@ jobs:
           ts="$(git log -1 --format=%ct HEAD)"
           echo "SOURCE_DATE_EPOCH=$ts" >> "$GITHUB_ENV"
 
-      - name: Install foundry
-        if: matrix.needs_forge
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.4.1
-
-      - name: forge build (populate l1-contracts/out/ for ABI gen)
-        if: matrix.needs_forge
-        working-directory: l1-contracts
-        run: |
-          set -euo pipefail
-          forge --version
-          forge install
-          forge build
-
-      - name: Download compiled noir artifacts (escape door circuit + token contract)
-        if: matrix.needs_forge
-        uses: actions/download-artifact@v4
-        with:
-          # actions/upload-artifact preserves the upload's path structure; the
-          # artifact contains `noir-projects/asserted_token_*/target/*.json`,
-          # so downloading into the repo root restores both files in place.
-          name: noir-artifacts
-          path: .
-
       - name: docker build
         run: |
           set -euo pipefail
           docker build \
             --build-arg "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}" \
-            -t "${{ matrix.image }}:latest" \
-            -f "${{ matrix.dockerfile }}" \
+            -t "${IMAGE}:latest" \
+            -f "${DOCKERFILE}" \
             .
 
       - name: Tag + push
         run: |
           set -euo pipefail
-          uri="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${{ matrix.image }}"
+          uri="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${IMAGE}"
           full="${uri}:${TAG}"
           echo "Pushing $full"
-          docker tag "${{ matrix.image }}:latest" "$full"
+          docker tag "${IMAGE}:latest" "$full"
           docker push "$full"
 
   deploy-bridge:
