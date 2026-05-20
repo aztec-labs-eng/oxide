@@ -44,7 +44,11 @@ import {
 } from './da_extractors.js';
 import { generateGrumpkinKeypair, grumpkinSchnorrSign, grumpkinSchnorrVerify } from './grumpkin_schnorr.js';
 import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './oxide/content_hash.js';
-import { buildForcedExitFinalDigest, buildWithdrawalFinalDigest } from './oxide/digest.js';
+import {
+  buildFrozenNotesExitFinalDigest,
+  buildUnclaimedDepositExitFinalDigest,
+  buildWithdrawalFinalDigest,
+} from './oxide/digest.js';
 import {
   APPROVED_SIGNERS_STORAGE_SLOT,
   BALANCES_STORAGE_SLOT,
@@ -53,9 +57,9 @@ import {
   BridgeContext,
   ExitFinalizationInput,
   ExitFinalizationOutput,
-  FORCED_EXIT_NULLIFIER_COUNT,
-  ForcedExitFinalizationInput,
-  ForcedExitFinalizationOutput,
+  FROZEN_NOTES_EXIT_NULLIFIER_COUNT,
+  FrozenNotesExitFinalizationInput,
+  FrozenNotesExitFinalizationOutput,
   GrumpkinPoseidonSignature,
   MAX_EXITS,
   SignTokenOperationOutput,
@@ -64,6 +68,8 @@ import {
   TeeSignedData,
   type TeeSigner,
   TokenOperation,
+  UnclaimedDepositExitFinalizationInput,
+  UnclaimedDepositExitFinalizationOutput,
 } from './types.js';
 
 export class LocalTeeSigner implements TeeSigner {
@@ -663,34 +669,38 @@ export class LocalTeeSigner implements TeeSigner {
     return { initiationDigest: withdrawalDigest, messageHash, finalDigest, signature };
   }
 
-  public async signForcedExitFinalization(input: ForcedExitFinalizationInput): Promise<ForcedExitFinalizationOutput> {
+  public async signFrozenNotesExitFinalization(
+    input: FrozenNotesExitFinalizationInput,
+  ): Promise<FrozenNotesExitFinalizationOutput> {
     if (input.operation.createdNotes.length !== 0) {
-      throw new Error('Forced exit operation must not create notes');
+      throw new Error('Frozen-notes exit operation must not create notes');
     }
     if (input.operation.deposits.length !== 0) {
-      throw new Error('Forced exit operation must not consume deposits');
+      throw new Error('Frozen-notes exit operation must not consume deposits');
     }
     if (input.operation.exits.length !== 0) {
-      throw new Error('Forced exit operation must not emit L2->L1 messages');
+      throw new Error('Frozen-notes exit operation must not emit L2->L1 messages');
     }
 
     const anchorBlockHash = await input.operation.anchorBlockHeader.hash();
     const { requiredNullifiers, amountSpent } = await this.validateSpends(input.operation, anchorBlockHash);
     if (requiredNullifiers.length === 0) {
-      throw new Error('Forced exit operation must spend at least one note');
+      throw new Error('Frozen-notes exit operation must spend at least one note');
     }
-    if (requiredNullifiers.length > FORCED_EXIT_NULLIFIER_COUNT) {
-      throw new Error(`Forced exit spends ${requiredNullifiers.length} notes, max ${FORCED_EXIT_NULLIFIER_COUNT}`);
+    if (requiredNullifiers.length > FROZEN_NOTES_EXIT_NULLIFIER_COUNT) {
+      throw new Error(
+        `Frozen-notes exit spends ${requiredNullifiers.length} notes, max ${FROZEN_NOTES_EXIT_NULLIFIER_COUNT}`,
+      );
     }
     if (amountSpent !== input.amount) {
-      throw new Error(`Forced exit amount ${input.amount} does not match spent amount ${amountSpent}`);
+      throw new Error(`Frozen-notes exit amount ${input.amount} does not match spent amount ${amountSpent}`);
     }
 
     await verifyArchiveMembership(
       anchorBlockHash.toBuffer(),
       input.anchorBlockHashMembershipWitness,
       input.archiveRoot,
-      'forced exit operation anchor block',
+      'frozen-notes exit operation anchor block',
     );
 
     await this.validateNullifiersNotInAnchorBlock(
@@ -700,7 +710,9 @@ export class LocalTeeSigner implements TeeSigner {
     );
 
     const nullifiers = requiredNullifiers.map(nullifier => nullifier);
-    const paddedNullifiers = nullifiers.concat(Array(FORCED_EXIT_NULLIFIER_COUNT - nullifiers.length).fill(Fr.zero()));
+    const paddedNullifiers = nullifiers.concat(
+      Array(FROZEN_NOTES_EXIT_NULLIFIER_COUNT - nullifiers.length).fill(Fr.zero()),
+    );
     const publicInputs = [
       new Fr(this.bridgeContext.l1ChainId),
       new Fr(this.bridgeContext.rollupVersion),
@@ -710,7 +722,7 @@ export class LocalTeeSigner implements TeeSigner {
       input.recipient.toField(),
     ].concat(paddedNullifiers);
 
-    const finalDigest = buildForcedExitFinalDigest({
+    const finalDigest = buildFrozenNotesExitFinalDigest({
       publicInputs,
     });
 
@@ -728,5 +740,90 @@ export class LocalTeeSigner implements TeeSigner {
    */
   public signFrozenExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput> {
     return this.signExitFinalization(input);
+  }
+
+  /**
+   * Sign an unclaimed-deposit escape: prove and attest that a single L1->L2 deposit message exists
+   * in the inbox at `archiveRoot` but has not been consumed on L2 yet. Pair with the matching
+   * `unclaimed_deposit_escape_door` Noir proof; the L1 portal verifies both at
+   * `withdrawUnclaimedDeposit` and refunds `amount` to `l1Recipient`.
+   *
+   * Defense-in-depth: the signer recomputes everything the circuit recomputes — the inbox
+   * membership of the message and the non-inclusion of the claim nullifier — and uses its own
+   * bound `bridgeContext.{l1Portal, l1ChainId, l2Bridge, rollupVersion}` for those derivations, so
+   * a compromised prover cannot trick the TEE into signing over a different portal's deposit.
+   */
+  public async signUnclaimedDepositExitFinalization(
+    input: UnclaimedDepositExitFinalizationInput,
+  ): Promise<UnclaimedDepositExitFinalizationOutput> {
+    const bridge = this.bridgeContext;
+
+    // 1. Recompute the deposit's L1->L2 message hash using the bound bridge context (never the
+    //    caller's claim of l1_portal — that's the implicit l1_portal binding we rely on).
+    const recipientHash = computeStealthRecipientHash(
+      input.sharedSecret,
+      input.l2Recipient,
+      bridge.l1Portal,
+      bridge.l1ChainId,
+    );
+    const contentHash = getClaimContentHash(recipientHash, input.amount);
+    const message = new L1ToL2Message(
+      new L1Actor(bridge.l1Portal, Number(bridge.l1ChainId)),
+      new L2Actor(bridge.l2Bridge, Number(bridge.rollupVersion)),
+      contentHash,
+      BRIDGE_CONSTANT_SECRET_HASH,
+      input.messageLeafIndex,
+    );
+    const messageHash = message.hash();
+
+    // 2. Verify the message is in the anchor block's L1->L2 message tree.
+    const l1ToL2Root = input.anchorBlockHeader.state.l1ToL2MessageTree.root;
+    if (input.messageMembershipWitness.siblingPath.length !== L1_TO_L2_MSG_TREE_HEIGHT) {
+      throw new Error(
+        `message siblingPath length ${input.messageMembershipWitness.siblingPath.length} != ${L1_TO_L2_MSG_TREE_HEIGHT}`,
+      );
+    }
+    const computedL1ToL2Root = Fr.fromBuffer(
+      await computeRootFromSiblingPath(
+        messageHash.toBuffer(),
+        input.messageMembershipWitness.siblingPath.map(f => f.toBuffer()),
+        Number(input.messageLeafIndex),
+      ),
+    );
+    if (!computedL1ToL2Root.equals(l1ToL2Root)) {
+      throw new Error(`deposit message hash ${messageHash} not in l1ToL2MessageTree rooted at ${l1ToL2Root}`);
+    }
+
+    // 3. Compute the siloed claim nullifier and verify non-inclusion in the anchor block's nullifier tree.
+    const siloedNullifier = await computeL1ToL2MessageNullifier(bridge.l2Bridge, messageHash, BRIDGE_CONSTANT_SECRET);
+    await this.validateNullifiersNotInAnchorBlock(
+      [siloedNullifier],
+      input.anchorBlockHeader.state.partial.nullifierTree.root,
+      [input.lowNullifierMembershipWitness],
+    );
+
+    // 4. Verify the anchor block is in the pinned freeze archive.
+    const anchorBlockHash = await input.anchorBlockHeader.hash();
+    await verifyArchiveMembership(
+      anchorBlockHash.toBuffer(),
+      input.anchorBlockHashMembershipWitness,
+      input.archiveRoot,
+      'unclaimed deposit anchor block',
+    );
+
+    // 5. Build public inputs in the layout `TEEPortal.withdrawUnclaimedDeposit` rebuilds, digest, sign.
+    const publicInputs = [
+      new Fr(bridge.l1ChainId),
+      new Fr(bridge.rollupVersion),
+      bridge.l2Bridge.toField(),
+      input.archiveRoot,
+      new Fr(input.amount),
+      input.l1Recipient.toField(),
+      siloedNullifier,
+    ];
+    const finalDigest = buildUnclaimedDepositExitFinalDigest({ publicInputs });
+    const signature = this.ecdsaSigner.sign(finalDigest);
+
+    return { siloedNullifier, publicInputs, finalDigest, signature };
   }
 }

@@ -12,13 +12,13 @@
 //
 // Public-input layout (matches `TEEPortal.withdrawFrozenNotes`):
 //   `[chain_id, rollup_version, contract_address, archive_root, amount, l1_recipient,
-//     n_0, ..., n_{FORCED_EXIT_NULLIFIER_COUNT-1}]`.
+//     n_0, ..., n_{FROZEN_NOTES_EXIT_NULLIFIER_COUNT-1}]`.
 // `chain_id`, `rollup_version`, and `contract_address` are all public so the L1 portal can bind both the proof
 // and the TEE-signed digest to a specific (chain, rollup, L2 contract) tuple; without them a proof or signature
 // could be replayed against a different chain, a different rollup, or another portal with the same frozen archive.
 //
 // The trailing `n_*` slots are siloed nullifiers (the circuit's return value). Padding slots emit 0; the L1 portal
-// receives the real nullifiers as a variable-length array and zero-pads up to `FORCED_EXIT_NULLIFIER_COUNT`.
+// receives the real nullifiers as a variable-length array and zero-pads up to `FROZEN_NOTES_EXIT_NULLIFIER_COUNT`.
 
 use std::embedded_curve_ops::{
     EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul as derive_public_key,
@@ -26,13 +26,13 @@ use std::embedded_curve_ops::{
 
 use schnorr::assert_valid_signature;
 
+use asserted_token_lib::note::{
+    BALANCES_STORAGE_SLOT, compute_inner_note_hash, compute_inner_nullifier,
+};
 use aztec::protocol::{
     abis::{block_header::BlockHeader, nullifier_leaf_preimage::NullifierLeafPreimage},
     address::{AztecAddress, EthAddress, PartialAddress},
-    constants::{
-        ARCHIVE_HEIGHT, DOM_SEP__NHK_M, DOM_SEP__NOTE_HASH, DOM_SEP__NOTE_NULLIFIER,
-        NOTE_HASH_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT,
-    },
+    constants::{ARCHIVE_HEIGHT, DOM_SEP__NHK_M, NOTE_HASH_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT},
     hash::{
         compute_app_siloed_secret_key, compute_siloed_note_hash, compute_siloed_nullifier,
         compute_unique_note_hash, poseidon2_hash_with_separator,
@@ -49,16 +49,10 @@ use aztec::protocol::{
 // scheme's challenge digest cannot be confused with any other Poseidon2 hash the protocol computes.
 pub global DOM_SEP__FORCED_EXIT_AUTH: u32 = 0xF0E1AC72;
 
-// Maximum number of notes that can be escaped in a single proof. Must match `FORCED_EXIT_NULLIFIER_COUNT` in the L1
-// portal. Slots beyond the prover's actual note count carry `amount: 0` and emit a zero siloed nullifier, which
+// Maximum number of notes that can be escaped in a single proof. Must match `FROZEN_NOTES_EXIT_NULLIFIER_COUNT` in the
+// L1 portal. Slots beyond the prover's actual note count carry `amount: 0` and emit a zero siloed nullifier, which
 // the L1 portal treats as padding.
-global FORCED_EXIT_NULLIFIER_COUNT: u32 = 10;
-
-// Storage slot of `balances` in `asserted_token_contract::Storage`. `balances` is `Owned<PrivateSet<AssertedNote>>`,
-// not a `Map<AztecAddress, _>`, so every owner's notes live at this same constant slot; owner is folded into the
-// note hash separately. Value taken from the compiled contract artifact (`outputs.globals.storage[].balances.slot`);
-// must be kept in sync if the storage layout changes.
-global BALANCES_STORAGE_SLOT: Field = 3;
+global FROZEN_NOTES_EXIT_NULLIFIER_COUNT: u32 = 10;
 
 // One asserted note to spend, plus the data to prove its membership and its nullifier's non-membership.
 //
@@ -96,7 +90,7 @@ fn main(
     // ===== Public inputs =====
     // Order must match the layout `TEEPortal.withdrawFrozenNotes` builds:
     // `[chain_id, rollup_version, contract_address, archive_root, amount, l1_recipient,
-    //   n_0..n_{FORCED_EXIT_NULLIFIER_COUNT-1}]`.
+    //   n_0..n_{FROZEN_NOTES_EXIT_NULLIFIER_COUNT-1}]`.
     // L1 chain id the portal lives on. Public so a proof or signature minted for one chain can't be replayed
     // against a portal on another chain. The circuit doesn't otherwise constrain its value.
     chain_id: pub Field,
@@ -120,8 +114,8 @@ fn main(
     block_header_archive_sibling_path: [Field; ARCHIVE_HEIGHT],
     // Notes to spend. Each note carries its own owner + owner-binding material (see `InputNote`), so a single
     // proof can escape notes belonging to different owners.
-    notes: [InputNote; FORCED_EXIT_NULLIFIER_COUNT],
-) -> pub [Field; FORCED_EXIT_NULLIFIER_COUNT] {
+    notes: [InputNote; FROZEN_NOTES_EXIT_NULLIFIER_COUNT],
+) -> pub [Field; FROZEN_NOTES_EXIT_NULLIFIER_COUNT] {
     // `pub` parameters are bound to the proof's public-input vector regardless of whether they're used in
     // constraints; these binds suppress the unused warnings. `chain_id` and `rollup_version` are only there
     // so the L1 portal's publicInputs digest covers them.
@@ -145,11 +139,11 @@ fn main(
     let note_hash_tree_root = block_header.state.partial.note_hash_tree.root;
     let nullifier_tree_root = block_header.state.partial.nullifier_tree.root;
 
-    let mut siloed_nullifiers: [Field; FORCED_EXIT_NULLIFIER_COUNT] =
-        [0; FORCED_EXIT_NULLIFIER_COUNT];
+    let mut siloed_nullifiers: [Field; FROZEN_NOTES_EXIT_NULLIFIER_COUNT] =
+        [0; FROZEN_NOTES_EXIT_NULLIFIER_COUNT];
     let mut sum: u128 = 0;
 
-    for i in 0..FORCED_EXIT_NULLIFIER_COUNT {
+    for i in 0..FROZEN_NOTES_EXIT_NULLIFIER_COUNT {
         let n = notes[i];
 
         // Bind `n.nsk_m` to `n.owner` and derive this note's `nhk_app` from it.
@@ -164,20 +158,17 @@ fn main(
         let nhk_app =
             compute_app_siloed_secret_key(n.nsk_m, contract_address, DOM_SEP__NHK_M as Field);
 
-        // Reconstruct the leaf the protocol inserted into the note hash tree.
-        // Mirrors AssertedNote::compute_note_hash, then the protocol's siloing and uniquification stages.
-        let inner_note_hash = poseidon2_hash_with_separator(
-            [n.amount as Field, n.owner.to_field(), BALANCES_STORAGE_SLOT, n.randomness],
-            DOM_SEP__NOTE_HASH,
-        );
+        // Reconstruct the leaf the protocol inserted into the note hash tree. The inner hash
+        // mirrors `AssertedNote::compute_note_hash` via `asserted_token_lib`; the protocol's
+        // siloing + uniquification stages are then layered on top.
+        let inner_note_hash =
+            compute_inner_note_hash(n.amount, n.owner, BALANCES_STORAGE_SLOT, n.randomness);
         let siloed_note_hash = compute_siloed_note_hash(contract_address, inner_note_hash);
         let unique_note_hash = compute_unique_note_hash(n.note_nonce, siloed_note_hash);
 
-        // Compute the siloed nullifier the contract would emit for this note.
-        // Mirrors AssertedNote::compute_nullifier (poseidon2 of the unique note hash and the app nullifier secret),
-        // then siloing.
-        let inner_nullifier =
-            poseidon2_hash_with_separator([unique_note_hash, nhk_app], DOM_SEP__NOTE_NULLIFIER);
+        // Compute the siloed nullifier the contract would emit for this note. Inner formula
+        // mirrors `AssertedNote::compute_nullifier` via `asserted_token_lib`; then siloed.
+        let inner_nullifier = compute_inner_nullifier(unique_note_hash, nhk_app);
         let siloed_nullifier = compute_siloed_nullifier(contract_address, inner_nullifier);
 
         // Check that the note is present in the note hash tree.

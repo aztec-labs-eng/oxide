@@ -15,7 +15,7 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {MockCertManager} from "@test/oxide/fixtures/MockCertManager.sol";
-import {MockForcedExitVerifier} from "@test/oxide/fixtures/MockForcedExitVerifier.sol";
+import {MockProofVerifier} from "@test/oxide/fixtures/MockProofVerifier.sol";
 import {MockInbox} from "@test/oxide/fixtures/MockInbox.sol";
 import {MockNitroValidator} from "@test/oxide/fixtures/MockNitroValidator.sol";
 import {MockOutbox} from "@test/oxide/fixtures/MockOutbox.sol";
@@ -29,7 +29,8 @@ abstract contract TEEPortalBase is Test {
   MockOutbox internal outbox;
   MockRollup internal rollup;
   MockRegistry internal registry;
-  MockForcedExitVerifier internal forcedExitVerifier;
+  MockProofVerifier internal frozenNotesExitVerifier;
+  MockProofVerifier internal unclaimedDepositExitVerifier;
   MockPredicate internal predicate;
   MockCertManager internal certManager;
   MockNitroValidator internal nitroValidator;
@@ -42,8 +43,8 @@ abstract contract TEEPortalBase is Test {
   uint256 internal constant RATE = 1 ether;
   uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
   uint256 internal constant TX_LIMIT = 2500 ether;
-  uint256 internal constant FORCED_EXIT_NULLIFIER_COUNT = 10;
-  uint256 internal constant FORCED_EXIT_PUBLIC_INPUT_COUNT = FORCED_EXIT_NULLIFIER_COUNT + 6;
+  uint256 internal constant FROZEN_NOTES_EXIT_NULLIFIER_COUNT = 10;
+  uint256 internal constant FROZEN_NOTES_EXIT_PUBLIC_INPUT_COUNT = FROZEN_NOTES_EXIT_NULLIFIER_COUNT + 6;
 
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
@@ -92,7 +93,8 @@ abstract contract TEEPortalBase is Test {
     outbox = new MockOutbox();
     rollup = new MockRollup();
     registry = new MockRegistry();
-    forcedExitVerifier = new MockForcedExitVerifier();
+    frozenNotesExitVerifier = new MockProofVerifier();
+    unclaimedDepositExitVerifier = new MockProofVerifier();
     predicate = new MockPredicate(true);
     certManager = new MockCertManager();
     nitroValidator = new MockNitroValidator();
@@ -112,7 +114,8 @@ abstract contract TEEPortalBase is Test {
         outbox: IOutbox(address(outbox)),
         rollup: IRollup(address(rollup)),
         registry: IRegistry(address(registry)),
-        forcedExitVerifier: IVerifier(address(forcedExitVerifier)),
+        frozenNotesExitVerifier: IVerifier(address(frozenNotesExitVerifier)),
+        unclaimedDepositExitVerifier: IVerifier(address(unclaimedDepositExitVerifier)),
         rollupVersion: ROLLUP_VERSION
       }),
       RATE,
@@ -212,13 +215,13 @@ abstract contract TEEPortalBase is Test {
     return _teeWithdrawalFinalDigest(p.archiveRoot, p.withdrawalDigest, _messageHash(p.recipient, p.amount));
   }
 
-  function _forcedExitFinalDigest(WithdrawParams memory p, bytes32[] memory _nullifiers)
+  function _frozenNotesExitFinalDigest(WithdrawParams memory p, bytes32[] memory _nullifiers)
     internal
     view
     returns (bytes32)
   {
-    bytes32[] memory publicInputs = _forcedExitPublicInputs(p.recipient, p.amount, _nullifiers);
-    return _teeForcedExitFinalDigest(publicInputs);
+    bytes32[] memory publicInputs = _frozenNotesExitPublicInputs(p.recipient, p.amount, _nullifiers);
+    return _teeFrozenNotesExitFinalDigest(publicInputs);
   }
 
   function _teeWithdrawalFinalDigest(bytes32 _archiveRoot, bytes32 _withdrawalDigest, bytes32 _exitHash)
@@ -229,8 +232,21 @@ abstract contract TEEPortalBase is Test {
     return sha256(abi.encodePacked(portal.TEE_SIG_DOMAIN_EXIT_FINALIZED(), _archiveRoot, _withdrawalDigest, _exitHash));
   }
 
-  function _teeForcedExitFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
-    return sha256(abi.encodePacked(portal.TEE_SIG_DOMAIN_FORCED_EXIT(), _publicInputs));
+  function _teeFrozenNotesExitFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
+    return sha256(abi.encodePacked(portal.TEE_SIG_DOMAIN_FROZEN_NOTES_EXIT(), _publicInputs));
+  }
+
+  function _unclaimedDepositExitFinalDigest(WithdrawParams memory p, bytes32 _siloedNullifier)
+    internal
+    view
+    returns (bytes32)
+  {
+    bytes32[] memory publicInputs = _unclaimedDepositExitPublicInputs(p.recipient, p.amount, _siloedNullifier);
+    return _teeUnclaimedDepositExitFinalDigest(publicInputs);
+  }
+
+  function _teeUnclaimedDepositExitFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
+    return sha256(abi.encodePacked(portal.TEE_SIG_DOMAIN_UNCLAIMED_DEPOSIT_EXIT(), _publicInputs));
   }
 
   function _withdraw(WithdrawParams memory p, bytes32[] memory _path, bytes memory _signature) internal {
@@ -271,12 +287,21 @@ abstract contract TEEPortalBase is Test {
     portal.withdrawFrozenNotes(p.recipient, p.amount, _nullifiers, _proof, _signature);
   }
 
-  function _forcedExitPublicInputs(address _recipient, uint256 _amount, bytes32[] memory _nullifiers)
+  function _withdrawUnclaimedDeposit(
+    WithdrawParams memory p,
+    bytes32 _siloedNullifier,
+    bytes memory _proof,
+    bytes memory _signature
+  ) internal {
+    portal.withdrawUnclaimedDeposit(p.recipient, p.amount, _siloedNullifier, _proof, _signature);
+  }
+
+  function _frozenNotesExitPublicInputs(address _recipient, uint256 _amount, bytes32[] memory _nullifiers)
     internal
     view
     returns (bytes32[] memory)
   {
-    bytes32[] memory publicInputs = new bytes32[](FORCED_EXIT_PUBLIC_INPUT_COUNT);
+    bytes32[] memory publicInputs = new bytes32[](FROZEN_NOTES_EXIT_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
     publicInputs[2] = portal.$l2Bridge();
@@ -288,6 +313,22 @@ abstract contract TEEPortalBase is Test {
       publicInputs[i + 6] = _nullifiers[i];
     }
 
+    return publicInputs;
+  }
+
+  function _unclaimedDepositExitPublicInputs(address _recipient, uint256 _amount, bytes32 _siloedNullifier)
+    internal
+    view
+    returns (bytes32[] memory)
+  {
+    bytes32[] memory publicInputs = new bytes32[](portal.UNCLAIMED_DEPOSIT_EXIT_PUBLIC_INPUT_COUNT());
+    publicInputs[0] = bytes32(block.chainid);
+    publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
+    publicInputs[2] = portal.$l2Bridge();
+    publicInputs[3] = portal.$freezeArchive();
+    publicInputs[4] = bytes32(_amount);
+    publicInputs[5] = bytes32(uint256(uint160(_recipient)));
+    publicInputs[6] = _siloedNullifier;
     return publicInputs;
   }
 

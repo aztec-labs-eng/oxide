@@ -148,8 +148,8 @@ export class TEEPortalContract {
     return EthAddress.fromString(await this.portal.read.PREDICATE());
   }
   @memoize
-  async getForcedExitVerifier(): Promise<EthAddress> {
-    return EthAddress.fromString(await this.portal.read.FORCED_EXIT_VERIFIER());
+  async getFrozenNotesExitVerifier(): Promise<EthAddress> {
+    return EthAddress.fromString(await this.portal.read.FROZEN_NOTES_EXIT_VERIFIER());
   }
   @memoize
   async getCertManager(): Promise<EthAddress> {
@@ -485,6 +485,33 @@ export class TEEPortalContract {
           recipient.toString(),
           amount,
           nullifiers.map(n => n.toString()),
+          `0x${proof.toString('hex')}`,
+          teeSignature.toString(),
+        ]),
+      options,
+    );
+  }
+
+  /**
+   * Unclaimed-deposit exit: refund an L1->L2 deposit whose claim never ran on L2 before freeze.
+   * `proof` verifies inbox-inclusion + nullifier non-inclusion at the freeze archive; `_siloedNullifier`
+   * is recorded in the shared `$isForcedExitNullifierSpent` map so the same deposit can't be refunded
+   * twice. The portal must already be frozen.
+   */
+  async withdrawUnclaimedDeposit(
+    recipient: EthAddress,
+    amount: bigint,
+    siloedNullifier: Fr,
+    proof: Buffer,
+    teeSignature: Signature,
+    options: WriteOptions = {},
+  ): Promise<ContractWriteResult> {
+    return await this.writeToPortal(
+      cw =>
+        cw.withdrawUnclaimedDeposit([
+          recipient.toString(),
+          amount,
+          siloedNullifier.toString(),
           `0x${proof.toString('hex')}`,
           teeSignature.toString(),
         ]),

@@ -1,0 +1,83 @@
+// Translates the TS-side `UnclaimedDepositExitProofInput` into the structured `InputMap` shape that
+// `@aztec/noir-noir_js`'s `Noir.execute` expects for the unclaimed_deposit_escape_door circuit.
+// Field names (snake_case) and nesting must match the noir struct layout in
+// `noir-projects/unclaimed_deposit_escape_door/src/main.nr`.
+import { Fr } from '@aztec/aztec.js/fields';
+import type { MembershipWitness } from '@aztec/foundation/trees';
+import type { BlockHeader } from '@aztec/stdlib/tx';
+
+import type { UnclaimedDepositExitProofInput } from './types.js';
+
+/* eslint-disable camelcase */
+
+export function buildUnclaimedDepositExitNoirInput(input: UnclaimedDepositExitProofInput): Record<string, unknown> {
+  return {
+    chain_id: fieldStr(new Fr(input.chainId)),
+    rollup_version: fieldStr(new Fr(input.rollupVersion)),
+    contract_address: { inner: fieldStr(input.contractAddress.toField()) },
+    archive_root: fieldStr(input.archiveRoot),
+    amount: input.amount.toString(),
+    l1_recipient: { inner: fieldStr(input.l1Recipient.toField()) },
+    block_header: mapBlockHeader(input.blockHeader),
+    block_header_archive_sibling_path: input.blockHeaderArchiveSiblingPath.map(fieldStr),
+    l1_portal: { inner: fieldStr(input.l1Portal.toField()) },
+    shared_secret: fieldStr(input.sharedSecret),
+    l2_recipient: { inner: fieldStr(input.l2Recipient.toField()) },
+    message_leaf_index: fieldStr(input.messageLeafIndex),
+    message_membership_sibling_path: input.messageMembershipSiblingPath.map(fieldStr),
+    low_nullifier_preimage: {
+      nullifier: fieldStr(input.lowNullifierPreimage.leaf.nullifier),
+      next_nullifier: fieldStr(input.lowNullifierPreimage.nextKey),
+      next_index: Number(input.lowNullifierPreimage.nextIndex).toString(),
+    },
+    low_nullifier_membership_witness: mapMembershipWitness(input.lowNullifierMembershipWitness),
+  };
+}
+
+function fieldStr(field: Fr): string {
+  return field.toString();
+}
+
+function mapMembershipWitness<N extends number>(witness: MembershipWitness<N>): Record<string, unknown> {
+  return {
+    leaf_index: witness.leafIndex.toString(),
+    sibling_path: witness.siblingPath.map(fieldStr),
+  };
+}
+
+function mapBlockHeader(header: BlockHeader): Record<string, unknown> {
+  return {
+    last_archive: mapTreeSnapshot(header.lastArchive),
+    state: {
+      l1_to_l2_message_tree: mapTreeSnapshot(header.state.l1ToL2MessageTree),
+      partial: {
+        note_hash_tree: mapTreeSnapshot(header.state.partial.noteHashTree),
+        nullifier_tree: mapTreeSnapshot(header.state.partial.nullifierTree),
+        public_data_tree: mapTreeSnapshot(header.state.partial.publicDataTree),
+      },
+    },
+    sponge_blob_hash: fieldStr(header.spongeBlobHash),
+    global_variables: {
+      chain_id: fieldStr(header.globalVariables.chainId),
+      version: fieldStr(header.globalVariables.version),
+      block_number: header.globalVariables.blockNumber.toString(),
+      slot_number: fieldStr(new Fr(header.globalVariables.slotNumber)),
+      timestamp: header.globalVariables.timestamp.toString(),
+      coinbase: { inner: fieldStr(header.globalVariables.coinbase.toField()) },
+      fee_recipient: { inner: fieldStr(header.globalVariables.feeRecipient.toField()) },
+      gas_fees: {
+        fee_per_da_gas: fieldStr(new Fr(header.globalVariables.gasFees.feePerDaGas)),
+        fee_per_l2_gas: fieldStr(new Fr(header.globalVariables.gasFees.feePerL2Gas)),
+      },
+    },
+    total_fees: fieldStr(header.totalFees),
+    total_mana_used: fieldStr(header.totalManaUsed),
+  };
+}
+
+function mapTreeSnapshot(snapshot: { root: Fr; nextAvailableLeafIndex: number }): Record<string, unknown> {
+  return {
+    root: fieldStr(snapshot.root),
+    next_available_leaf_index: fieldStr(new Fr(snapshot.nextAvailableLeafIndex)),
+  };
+}

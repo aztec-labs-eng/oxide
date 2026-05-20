@@ -2,13 +2,15 @@
 # Builds the noir projects in this directory.
 #
 # Usage:
-#   ./bootstrap.sh                # build everything (default)
-#   ./bootstrap.sh contract       # build asserted_token_contract only
-#   ./bootstrap.sh escape_door    # build asserted_token_escape_door only
-#   ./bootstrap.sh format         # `nargo fmt` across every noir project
-#   ./bootstrap.sh format --check # `nargo fmt --check` (CI mode, exits non-zero on diffs)
-#   ./bootstrap.sh clean          # `git clean -ffdx .` — nuke every untracked path under noir-projects/
-#   ./bootstrap.sh clean-lite     # remove every project's target/ dir (no git)
+#   ./bootstrap.sh                              # build everything (default)
+#   ./bootstrap.sh contract                     # build asserted_token_contract only
+#   ./bootstrap.sh escape_door                  # build every escape-door circuit (frozen-notes + unclaimed-deposit)
+#   ./bootstrap.sh frozen_notes_escape_door     # build asserted_token_escape_door only
+#   ./bootstrap.sh unclaimed_deposit_escape_door # build unclaimed_deposit_escape_door only
+#   ./bootstrap.sh format                       # `nargo fmt` across every noir project
+#   ./bootstrap.sh format --check               # `nargo fmt --check` (CI mode, exits non-zero on diffs)
+#   ./bootstrap.sh clean                        # `git clean -ffdx .` — nuke every untracked path under noir-projects/
+#   ./bootstrap.sh clean-lite                   # remove every project's target/ dir (no git)
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -35,21 +37,23 @@ build_contract() {
   )
 }
 
-# Compiles the asserted_token_escape_door pure noir circuit and generates a
-# verification key suitable for the on-chain Solidity verifier (keccak oracle
-# hash).
+# Compiles a pure-noir escape-door circuit and generates a vk suitable for the
+# on-chain Solidity verifier (keccak oracle hash).
 #
-# Outputs (under asserted_token_escape_door/):
-#   target/asserted_token_escape_door.json   - compiled circuit (ACIR + bytecode)
+# Args: $1 = noir package name (directory name + Nargo.toml `name`).
+#
+# Outputs (under <package>/):
+#   target/<package>.json                    - compiled circuit (ACIR + bytecode)
 #   target/keys/vk                           - raw vk bytes, fed to bb write_solidity_verifier
 #   target/keys/vk_hash                      - vk hash (sanity check)
-build_escape_door() {
-  echo "==> Building asserted_token_escape_door"
+build_escape_door_circuit() {
+  local PKG="$1"
+  echo "==> Building $PKG"
   (
-    cd asserted_token_escape_door
-    "$NARGO" compile --silence-warnings --package asserted_token_escape_door
+    cd "$PKG"
+    "$NARGO" compile --silence-warnings --package "$PKG"
 
-    JSON=target/asserted_token_escape_door.json
+    JSON="target/$PKG.json"
     if [ ! -f "$JSON" ]; then
       echo "Error: expected '$JSON' was not produced." >&2
       exit 1
@@ -69,6 +73,14 @@ build_escape_door() {
 
     echo "Wrote $VK_DIR/vk"
   )
+}
+
+build_frozen_notes_escape_door() {
+  build_escape_door_circuit asserted_token_escape_door
+}
+
+build_unclaimed_deposit_escape_door() {
+  build_escape_door_circuit unclaimed_deposit_escape_door
 }
 
 # Runs `nargo fmt` across every noir project alongside this script. Pass `--check` for CI mode
@@ -101,16 +113,23 @@ clean() {
 cmd="${1:-all}"
 shift || true
 
+build_escape_door() {
+  build_frozen_notes_escape_door
+  build_unclaimed_deposit_escape_door
+}
+
 case "$cmd" in
-  all)         build_contract; build_escape_door ;;
-  contract)    build_contract ;;
-  escape_door) build_escape_door ;;
-  format)      format "$@" ;;
-  clean)       clean ;;
-  clean-lite)  clean_lite ;;
+  all)                            build_contract; build_escape_door ;;
+  contract)                       build_contract ;;
+  escape_door)                    build_escape_door ;;
+  frozen_notes_escape_door)       build_frozen_notes_escape_door ;;
+  unclaimed_deposit_escape_door)  build_unclaimed_deposit_escape_door ;;
+  format)                         format "$@" ;;
+  clean)                          clean ;;
+  clean-lite)                     clean_lite ;;
   *)
     echo "Unknown target: $cmd" >&2
-    echo "Usage: $0 [all|contract|escape_door|format [--check]|clean|clean-lite]" >&2
+    echo "Usage: $0 [all|contract|escape_door|frozen_notes_escape_door|unclaimed_deposit_escape_door|format [--check]|clean|clean-lite]" >&2
     exit 1
     ;;
 esac

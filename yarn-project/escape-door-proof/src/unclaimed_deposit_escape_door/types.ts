@@ -1,0 +1,44 @@
+import type { AztecAddress } from '@aztec/aztec.js/addresses';
+import type { Fr } from '@aztec/aztec.js/fields';
+import type { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT } from '@aztec/constants';
+import type { EthAddress } from '@aztec/foundation/eth-address';
+import type { Logger } from '@aztec/foundation/log';
+import type { Tuple } from '@aztec/foundation/serialize';
+import type { MembershipWitness } from '@aztec/foundation/trees';
+import type { NullifierLeafPreimage } from '@aztec/stdlib/trees';
+import type { BlockHeader } from '@aztec/stdlib/tx';
+
+/**
+ * Witnesses + public inputs the `unclaimed_deposit_escape_door` Noir circuit needs to refund a
+ * single L1->L2 deposit that never landed on L2 before the portal froze. One message per proof.
+ * The trailing `siloed_nullifier` slot is the circuit's return value, so it isn't supplied here.
+ */
+export interface UnclaimedDepositExitProofInput {
+  // Public inputs (must match `TEEPortal.withdrawUnclaimedDeposit` layout).
+  chainId: bigint;
+  rollupVersion: bigint;
+  contractAddress: AztecAddress;
+  archiveRoot: Fr;
+  amount: bigint;
+  l1Recipient: EthAddress;
+  // Private inputs.
+  blockHeader: BlockHeader;
+  blockHeaderArchiveSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
+  /** L1 portal that originated the deposit. Private; the membership check below pins it implicitly. */
+  l1Portal: EthAddress;
+  /** Stealth secret the depositor passed at deposit time. */
+  sharedSecret: Fr;
+  /** L2 recipient bound into the deposit's stealth recipient hash. */
+  l2Recipient: AztecAddress;
+  /** Inbox leaf index of the deposit message in the anchor block's L1->L2 message tree. */
+  messageLeafIndex: Fr;
+  /** Sibling path that proves message inclusion in `blockHeader.state.l1ToL2MessageTree`. */
+  messageMembershipSiblingPath: Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>;
+  /** Low-leaf preimage + witness proving the claim nullifier is NOT in the anchor block's nullifier tree. */
+  lowNullifierPreimage: NullifierLeafPreimage;
+  lowNullifierMembershipWitness: MembershipWitness<typeof NULLIFIER_TREE_HEIGHT>;
+}
+
+export interface UnclaimedDepositExitProofOptions {
+  logger?: Logger;
+}

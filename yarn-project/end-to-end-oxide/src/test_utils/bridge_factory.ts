@@ -7,11 +7,12 @@ import type { Logger } from '@aztec/foundation/log';
 
 import {
   TEEPortalContract,
-  deployEscapeDoorVerifier,
+  deployFrozenNotesEscapeDoorVerifier,
   deployMockPredicate,
   deployNitroValidator,
   deployTeePortal,
   deployTestCertManager,
+  deployUnclaimedDepositEscapeDoorVerifier,
 } from '@oxide/l1-contracts';
 import { decodeAttestationTbs } from '@oxide/tee-attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/tee-attestation/cabundle.js';
@@ -76,7 +77,8 @@ export interface DeployedBridgeL1Contracts {
   predicateAddress: EthAddress;
   certManagerAddress: EthAddress;
   nitroValidatorAddress: EthAddress;
-  escapeDoorVerifierAddress: EthAddress;
+  frozenNotesEscapeDoorVerifierAddress: EthAddress;
+  unclaimedDepositEscapeDoorVerifierAddress: EthAddress;
   /** High-level wrapper around the deployed `TEEPortal`. */
   portal: TEEPortalContract;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
@@ -202,15 +204,16 @@ export class BridgeFactory {
     const pcr0 = fixture.summary.pcr0;
 
     logger.info(
-      'Deploying L1 contracts (TestCertManager, real NitroValidator, MockPredicate, EscapeDoor verifier, TEEPortal)',
+      'Deploying L1 contracts (TestCertManager, real NitroValidator, MockPredicate, FrozenNotes + UnclaimedDeposit escape-door verifiers, TEEPortal)',
     );
     const certManagerAddress = await deployTestCertManager(l1Client, fixture.rootArgs);
     const nitroValidatorAddress = await deployNitroValidator(l1Client, certManagerAddress);
     const predicateAddress = await deployMockPredicate(l1Client, true);
-    // Real escape-door verifier (HonkVerifier specialised for the asserted_token_escape_door
-    // circuit). Wired into the `forcedExitVerifier` slot because the L1 portal calls that verifier
-    // from `withdrawFrozenNotes`.
-    const escapeDoorVerifierAddress = await deployEscapeDoorVerifier(l1Client);
+    // Real escape-door HonkVerifiers, one per circuit. The portal calls
+    // `frozenNotesExitVerifier` from `withdrawFrozenNotes` and `unclaimedDepositExitVerifier`
+    // from `withdrawUnclaimedDeposit`.
+    const frozenNotesEscapeDoorVerifierAddress = await deployFrozenNotesEscapeDoorVerifier(l1Client);
+    const unclaimedDepositEscapeDoorVerifierAddress = await deployUnclaimedDepositEscapeDoorVerifier(l1Client);
     const portal = await deployTeePortal(l1Client, {
       owner: EthAddress.fromString(l1Client.account.address),
       certManager: certManagerAddress,
@@ -222,7 +225,8 @@ export class BridgeFactory {
         outbox: outboxAddress,
         rollup: rollupAddress,
         registry: registryAddress,
-        forcedExitVerifier: escapeDoorVerifierAddress,
+        frozenNotesExitVerifier: frozenNotesEscapeDoorVerifierAddress,
+        unclaimedDepositExitVerifier: unclaimedDepositEscapeDoorVerifierAddress,
         rollupVersion: BigInt(rollupVersion),
       },
       rate,
@@ -315,7 +319,8 @@ export class BridgeFactory {
       predicateAddress,
       certManagerAddress,
       nitroValidatorAddress,
-      escapeDoorVerifierAddress,
+      frozenNotesEscapeDoorVerifierAddress,
+      unclaimedDepositEscapeDoorVerifierAddress,
       portal,
       token,
     };

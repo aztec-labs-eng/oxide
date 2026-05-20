@@ -6,11 +6,12 @@ import { TestERC20Abi, TestERC20Bytecode } from '@aztec/l1-artifacts';
 
 import {
   deployCertManager,
-  deployEscapeDoorVerifier,
+  deployFrozenNotesEscapeDoorVerifier,
   deployMockPredicate,
   deployNitroValidator,
   deployTeePortal,
   deployTestCertManager,
+  deployUnclaimedDepositEscapeDoorVerifier,
 } from '@oxide/l1-contracts';
 import {
   type TestCertChain,
@@ -109,11 +110,16 @@ async function main() {
   const predicateAddress = await deployMockPredicate(l1Client, true);
   console.log(`  MockPredicate: ${predicateAddress}`);
 
-  // Auto-generated Honk verifier specialised for the `asserted_token_escape_door` circuit. The
-  // portal calls this from `withdrawFrozenNotes` to verify forced-exit proofs.
-  console.log('Deploying EscapeDoorVerifier...');
-  const forcedExitVerifierAddress = await deployEscapeDoorVerifier(l1Client);
-  console.log(`  EscapeDoorVerifier: ${forcedExitVerifierAddress}`);
+  // Auto-generated Honk verifiers, one per escape-door circuit. The portal calls
+  // `frozenNotesExitVerifier` from `withdrawFrozenNotes` and `unclaimedDepositExitVerifier` from
+  // `withdrawUnclaimedDeposit`.
+  console.log('Deploying FrozenNotesEscapeDoorVerifier...');
+  const frozenNotesEscapeDoorVerifierAddress = await deployFrozenNotesEscapeDoorVerifier(l1Client);
+  console.log(`  FrozenNotesEscapeDoorVerifier: ${frozenNotesEscapeDoorVerifierAddress}`);
+
+  console.log('Deploying UnclaimedDepositEscapeDoorVerifier...');
+  const unclaimedDepositEscapeDoorVerifierAddress = await deployUnclaimedDepositEscapeDoorVerifier(l1Client);
+  console.log(`  UnclaimedDepositEscapeDoorVerifier: ${unclaimedDepositEscapeDoorVerifierAddress}`);
 
   console.log('Deploying TEEPortal...');
   const portal = await deployTeePortal(l1Client, {
@@ -127,7 +133,8 @@ async function main() {
       outbox: outboxAddress,
       rollup: rollupAddress,
       registry: registryAddress,
-      forcedExitVerifier: forcedExitVerifierAddress,
+      frozenNotesExitVerifier: frozenNotesEscapeDoorVerifierAddress,
+      unclaimedDepositExitVerifier: unclaimedDepositEscapeDoorVerifierAddress,
       rollupVersion: BigInt(ctx.info.rollupVersion),
     },
     rate: RATE,
@@ -170,7 +177,8 @@ async function main() {
   console.log(`CERT_MANAGER_ADDRESS=${certManagerAddress}`);
   console.log(`NITRO_VALIDATOR_ADDRESS=${nitroValidatorAddress}`);
   console.log(`PREDICATE_ADDRESS=${predicateAddress}`);
-  console.log(`FORCED_EXIT_VERIFIER_ADDRESS=${forcedExitVerifierAddress}`);
+  console.log(`FROZEN_NOTES_EXIT_VERIFIER_ADDRESS=${frozenNotesEscapeDoorVerifierAddress}`);
+  console.log(`UNCLAIMED_DEPOSIT_EXIT_VERIFIER_ADDRESS=${unclaimedDepositEscapeDoorVerifierAddress}`);
   console.log(`PORTAL_ADDRESS=${portalAddress}`);
   console.log(`L2_TOKEN_ADDRESS=${l2Token.address.toString()}`);
   if (!productionMode) {

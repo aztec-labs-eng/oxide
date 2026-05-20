@@ -33,8 +33,14 @@ const TARGETS = {
   // Test-friendly CertManager that pre-saves the test root via its constructor — pair with a
   // real `NitroValidator` to validate fixtures from `gen_test_attestation` end-to-end.
   TestCertManager:    { root: FOUNDRY_OUT, rel: 'TestCertManager.sol/TestCertManager.json' },
-  // The HonkVerifier emitted by bb is auto-generated and named `HonkVerifier` inside the file.
-  EscapeDoorVerifier: { root: FOUNDRY_OUT, rel: 'EscapeDoorVerifier.sol/HonkVerifier.json' },
+  // The HonkVerifier emitted by bb is auto-generated and named `HonkVerifier` inside each file
+  // (one per escape-door circuit). Foundry indexes artifacts under `out/<file>.sol/<contract>.json`,
+  // so the two HonkVerifiers don't collide despite sharing the contract name.
+  FrozenNotesEscapeDoorVerifier: { root: FOUNDRY_OUT, rel: 'FrozenNotesEscapeDoorVerifier.sol/HonkVerifier.json' },
+  UnclaimedDepositEscapeDoorVerifier: {
+    root: FOUNDRY_OUT,
+    rel: 'UnclaimedDepositEscapeDoorVerifier.sol/HonkVerifier.json',
+  },
   // Oxide-forked cert manager + nitro validator under `src/oxide/lib/` — swap solarity's affine
   // P-384 verify for the Jacobian implementation (~4.5× cheaper under EIP-7883), expose
   // `getVerified` on the cert manager, and add `verifyAttestationHash` / `verifyAttestationSignature`

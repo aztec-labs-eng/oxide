@@ -12,9 +12,9 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
   {
     // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32[] memory nullifiers = _defaultForcedExitNullifiers();
+    bytes32[] memory nullifiers = _defaultFrozenNotesExitNullifiers();
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(teePk, _forcedExitFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenNotesExitFinalDigest(p, nullifiers));
 
     vm.expectRevert(TEEPortal.NotFrozen.selector);
     _withdrawFrozenNotes(p, nullifiers, proof, sig);
@@ -30,10 +30,10 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
     // it should mark the source nullifiers as spent
     // it should release escrowed tokens
     WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32[] memory nullifiers = _defaultForcedExitNullifiers();
+    bytes32[] memory nullifiers = _defaultFrozenNotesExitNullifiers();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _forcedExitPublicInputs(p.recipient, p.amount, nullifiers);
-    assertEq(publicInputs.length, FORCED_EXIT_PUBLIC_INPUT_COUNT);
+    bytes32[] memory publicInputs = _frozenNotesExitPublicInputs(p.recipient, p.amount, nullifiers);
+    assertEq(publicInputs.length, FROZEN_NOTES_EXIT_PUBLIC_INPUT_COUNT);
     assertEq(publicInputs[0], bytes32(block.chainid));
     assertEq(publicInputs[1], bytes32(portal.ROLLUP_VERSION()));
     assertEq(publicInputs[2], portal.$l2Bridge());
@@ -43,12 +43,12 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
     assertEq(publicInputs[6], nullifiers[0]);
     assertEq(publicInputs[7], nullifiers[1]);
     assertEq(publicInputs[8], bytes32(0));
-    assertEq(publicInputs[FORCED_EXIT_PUBLIC_INPUT_COUNT - 1], bytes32(0));
-    forcedExitVerifier.setExpected(proof, publicInputs);
+    assertEq(publicInputs[FROZEN_NOTES_EXIT_PUBLIC_INPUT_COUNT - 1], bytes32(0));
+    frozenNotesExitVerifier.setExpected(proof, publicInputs);
 
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _forcedExitFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenNotesExitFinalDigest(p, nullifiers));
 
     vm.expectEmit(true, true, true, true, address(portal));
     emit WithdrawFromAztec(p.recipient, p.amount);
@@ -72,14 +72,14 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
     portal.freeze();
 
     WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32[] memory nullifiers = _defaultForcedExitNullifiers();
+    bytes32[] memory nullifiers = _defaultFrozenNotesExitNullifiers();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _forcedExitPublicInputs(p.recipient, p.amount, nullifiers);
-    forcedExitVerifier.setExpected(proof, publicInputs);
+    bytes32[] memory publicInputs = _frozenNotesExitPublicInputs(p.recipient, p.amount, nullifiers);
+    frozenNotesExitVerifier.setExpected(proof, publicInputs);
 
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _forcedExitFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenNotesExitFinalDigest(p, nullifiers));
 
     _withdrawFrozenNotes(p, nullifiers, proof, sig);
 
@@ -98,9 +98,9 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = new bytes32[](0);
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(teePk, _forcedExitFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenNotesExitFinalDigest(p, nullifiers));
 
-    vm.expectRevert(TEEPortal.EmptyForcedExitNullifiers.selector);
+    vm.expectRevert(TEEPortal.EmptyFrozenNotesExitNullifiers.selector);
     _withdrawFrozenNotes(p, nullifiers, proof, sig);
   }
 
@@ -112,11 +112,11 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
   {
     // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32[] memory nullifiers = new bytes32[](FORCED_EXIT_NULLIFIER_COUNT + 1);
+    bytes32[] memory nullifiers = new bytes32[](FROZEN_NOTES_EXIT_NULLIFIER_COUNT + 1);
     bytes memory proof = hex"c0ffee";
     bytes memory sig;
 
-    vm.expectRevert(abi.encodeWithSelector(TEEPortal.TooManyForcedExitNullifiers.selector, nullifiers.length));
+    vm.expectRevert(abi.encodeWithSelector(TEEPortal.TooManyFrozenNotesExitNullifiers.selector, nullifiers.length));
     _withdrawFrozenNotes(p, nullifiers, proof, sig);
   }
 
@@ -128,10 +128,10 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
   {
     // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32[] memory nullifiers = _defaultForcedExitNullifiers();
+    bytes32[] memory nullifiers = _defaultFrozenNotesExitNullifiers();
     nullifiers[1] = bytes32(0);
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(teePk, _forcedExitFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenNotesExitFinalDigest(p, nullifiers));
 
     vm.expectRevert(TEEPortal.ZeroForcedExitNullifier.selector);
     _withdrawFrozenNotes(p, nullifiers, proof, sig);
@@ -145,7 +145,7 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
   {
     // it should revert before proof verification
     WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32[] memory nullifiers = _defaultForcedExitNullifiers();
+    bytes32[] memory nullifiers = _defaultFrozenNotesExitNullifiers();
     nullifiers[1] = nullifiers[0];
     bytes memory proof = hex"c0ffee";
     bytes memory sig;
@@ -164,14 +164,14 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
   {
     // it should revert without marking nullifiers
     WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32[] memory nullifiers = _defaultForcedExitNullifiers();
+    bytes32[] memory nullifiers = _defaultFrozenNotesExitNullifiers();
     bytes memory proof = hex"c0ffee";
-    forcedExitVerifier.setShouldVerify(false);
+    frozenNotesExitVerifier.setShouldVerify(false);
 
     underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(teePk, _forcedExitFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenNotesExitFinalDigest(p, nullifiers));
 
-    vm.expectRevert(TEEPortal.InvalidForcedExitProof.selector);
+    vm.expectRevert(TEEPortal.InvalidFrozenNotesExitProof.selector);
     _withdrawFrozenNotes(p, nullifiers, proof, sig);
 
     assertFalse(portal.$isForcedExitNullifierSpent(nullifiers[0]));
@@ -185,11 +185,11 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
     // it should revert
     (, uint256 unregisteredPk) = makeAddrAndKey("tee-forced-unregistered");
     WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32[] memory nullifiers = _defaultForcedExitNullifiers();
+    bytes32[] memory nullifiers = _defaultFrozenNotesExitNullifiers();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _forcedExitPublicInputs(p.recipient, p.amount, nullifiers);
-    forcedExitVerifier.setExpected(proof, publicInputs);
-    bytes memory sig = _signTee(unregisteredPk, _forcedExitFinalDigest(p, nullifiers));
+    bytes32[] memory publicInputs = _frozenNotesExitPublicInputs(p.recipient, p.amount, nullifiers);
+    frozenNotesExitVerifier.setExpected(proof, publicInputs);
+    bytes memory sig = _signTee(unregisteredPk, _frozenNotesExitFinalDigest(p, nullifiers));
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     _withdrawFrozenNotes(p, nullifiers, proof, sig);
@@ -209,11 +209,11 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
     portal.setApprovedTeePcr0(keccak256(TEST_TEE_PCR0), false);
 
     WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32[] memory nullifiers = _defaultForcedExitNullifiers();
+    bytes32[] memory nullifiers = _defaultFrozenNotesExitNullifiers();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _forcedExitPublicInputs(p.recipient, p.amount, nullifiers);
-    forcedExitVerifier.setExpected(proof, publicInputs);
-    bytes memory sig = _signTee(teePk, _forcedExitFinalDigest(p, nullifiers));
+    bytes32[] memory publicInputs = _frozenNotesExitPublicInputs(p.recipient, p.amount, nullifiers);
+    frozenNotesExitVerifier.setExpected(proof, publicInputs);
+    bytes memory sig = _signTee(teePk, _frozenNotesExitFinalDigest(p, nullifiers));
 
     vm.expectRevert(TEEPortal.DisabledTEE.selector);
     _withdrawFrozenNotes(p, nullifiers, proof, sig);
@@ -227,10 +227,10 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
   {
     // it should reject signatures from the normal withdrawal finalization domain
     WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32[] memory nullifiers = _defaultForcedExitNullifiers();
+    bytes32[] memory nullifiers = _defaultFrozenNotesExitNullifiers();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _forcedExitPublicInputs(p.recipient, p.amount, nullifiers);
-    forcedExitVerifier.setExpected(proof, publicInputs);
+    bytes32[] memory publicInputs = _frozenNotesExitPublicInputs(p.recipient, p.amount, nullifiers);
+    frozenNotesExitVerifier.setExpected(proof, publicInputs);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
@@ -245,20 +245,20 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
   {
     // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32[] memory nullifiers = _defaultForcedExitNullifiers();
+    bytes32[] memory nullifiers = _defaultFrozenNotesExitNullifiers();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _forcedExitPublicInputs(p.recipient, p.amount, nullifiers);
-    forcedExitVerifier.setExpected(proof, publicInputs);
+    bytes32[] memory publicInputs = _frozenNotesExitPublicInputs(p.recipient, p.amount, nullifiers);
+    frozenNotesExitVerifier.setExpected(proof, publicInputs);
 
     underlying.mint(address(portal), p.amount * 2);
-    bytes memory sig = _signTee(teePk, _forcedExitFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenNotesExitFinalDigest(p, nullifiers));
     _withdrawFrozenNotes(p, nullifiers, proof, sig);
 
     vm.expectRevert(abi.encodeWithSelector(TEEPortal.ForcedExitNullifierAlreadySpent.selector, nullifiers[0]));
     _withdrawFrozenNotes(p, nullifiers, proof, sig);
   }
 
-  function _defaultForcedExitNullifiers() internal pure returns (bytes32[] memory nullifiers) {
+  function _defaultFrozenNotesExitNullifiers() internal pure returns (bytes32[] memory nullifiers) {
     nullifiers = new bytes32[](2);
     nullifiers[0] = bytes32(uint256(0xA));
     nullifiers[1] = bytes32(uint256(0xB));

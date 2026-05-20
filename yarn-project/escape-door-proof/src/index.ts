@@ -7,20 +7,35 @@
 //      Barretenberg backend, and produces an UltraHonk proof.
 //
 // We pass `verifierTarget: 'evm-no-zk'` so the proof matches the flavour the deployed
-// `EscapeDoorVerifier.sol::HonkVerifier` accepts (`bb write_solidity_verifier --scheme ultra_honk
-// --disable_zk` was used to generate that contract from the circuit's vk).
+// `FrozenNotesEscapeDoorVerifier.sol::HonkVerifier` accepts (`bb write_solidity_verifier --scheme
+// ultra_honk --disable_zk` was used to generate that contract from the circuit's vk).
 import { Barretenberg, UltraHonkBackend } from '@aztec/bb.js';
 import { type InputMap, Noir } from '@aztec/noir-noir_js';
 
-import { EscapeDoorCircuit } from './artifact.js';
-import { buildNoirInput } from './noir_input.js';
-import type { EscapeDoorProofInput, EscapeDoorProofOptions } from './types.js';
+import { EscapeDoorCircuit } from './frozen_notes_escape_door/artifact.js';
+import { buildNoirInput } from './frozen_notes_escape_door/noir_input.js';
+import type { EscapeDoorProofInput, EscapeDoorProofOptions } from './frozen_notes_escape_door/types.js';
+import { UnclaimedDepositExitCircuit } from './unclaimed_deposit_escape_door/artifact.js';
+import { buildUnclaimedDepositExitNoirInput } from './unclaimed_deposit_escape_door/noir_input.js';
+import type {
+  UnclaimedDepositExitProofInput,
+  UnclaimedDepositExitProofOptions,
+} from './unclaimed_deposit_escape_door/types.js';
 
-export { EscapeDoorCircuit } from './artifact.js';
-export { EscapeDoorInputNote, type EscapeDoorProofInput, type EscapeDoorProofOptions } from './types.js';
+export { EscapeDoorCircuit } from './frozen_notes_escape_door/artifact.js';
+export {
+  EscapeDoorInputNote,
+  type EscapeDoorProofInput,
+  type EscapeDoorProofOptions,
+} from './frozen_notes_escape_door/types.js';
+export { UnclaimedDepositExitCircuit } from './unclaimed_deposit_escape_door/artifact.js';
+export type {
+  UnclaimedDepositExitProofInput,
+  UnclaimedDepositExitProofOptions,
+} from './unclaimed_deposit_escape_door/types.js';
 
-/** Run the circuit and return the proof bytes the L1 portal passes to `EscapeDoorVerifier.HonkVerifier.verify`. */
-export async function generateEscapeDoorProof(
+/** Run the circuit and return the proof bytes the L1 portal passes to `FrozenNotesEscapeDoorVerifier.HonkVerifier.verify`. */
+export async function generateFrozenNotesEscapeDoorProof(
   input: EscapeDoorProofInput,
   options: EscapeDoorProofOptions = {},
 ): Promise<Buffer> {
@@ -33,5 +48,20 @@ export async function generateEscapeDoorProof(
   // `proof` is a flat Uint8Array of 32-byte field elements with no public inputs prepended; the L1 portal
   // passes this straight into `HonkVerifier.verify(bytes _proof, bytes32[] _publicInputs)` and rebuilds
   // the publicInputs vector from its own arguments.
+  return Buffer.from(proof);
+}
+
+/** Run the unclaimed-deposit-exit circuit and return the proof bytes the L1 portal passes to
+ *  `UnclaimedDepositEscapeDoorVerifier.HonkVerifier.verify`. */
+export async function generateUnclaimedDepositEscapeDoorProof(
+  input: UnclaimedDepositExitProofInput,
+  options: UnclaimedDepositExitProofOptions = {},
+): Promise<Buffer> {
+  const inputMap = buildUnclaimedDepositExitNoirInput(input) as InputMap;
+  const { witness } = await new Noir(UnclaimedDepositExitCircuit).execute(inputMap);
+
+  const barretenberg = await Barretenberg.initSingleton({ logger: options.logger?.verbose });
+  const backend = new UltraHonkBackend(UnclaimedDepositExitCircuit.bytecode, barretenberg);
+  const { proof } = await backend.generateProof(witness, { verifierTarget: 'evm-no-zk' });
   return Buffer.from(proof);
 }

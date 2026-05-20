@@ -7,7 +7,6 @@ mod validation;
 mod delivery;
 mod da;
 mod balance;
-mod content_hash;
 mod withdrawal;
 mod strict_mode;
 mod utils;
@@ -16,10 +15,6 @@ mod utils;
 pub contract AssertedToken {
     use crate::{
         asserted_note::{AssertedNote, store_note_index},
-        content_hash::{
-            compute_stealth_recipient_hash, CONSTANT_SECRET, get_claim_content_hash,
-            get_register_signer_content_hash, get_withdraw_content_hash,
-        },
         da::{
             load_tee_metadata_da_capsule, prepare_tee_exit_message_hashes_da_component_logs,
             prepare_tee_notes_da_component_logs, prepare_tee_required_nullifiers_da_component_logs,
@@ -28,6 +23,10 @@ pub contract AssertedToken {
         delivery::deliver_note,
         effects::emit_nullification_effect,
         withdrawal::publish_withdrawal,
+    };
+    use asserted_token_lib::content_hash::{
+        CONSTANT_SECRET, get_claim_content_hash, get_register_signer_content_hash,
+        get_withdraw_content_hash,
     };
     use aztec::{
         authwit::auth::assert_current_call_valid_authwit,
@@ -162,14 +161,13 @@ pub contract AssertedToken {
     ) {
         let portal = self.storage.portal_address.read();
 
-        let recipient_hash = compute_stealth_recipient_hash(
+        let content_hash = get_claim_content_hash(
             shared_secret,
             recipient,
             portal,
             self.context.chain_id(),
+            amount,
         );
-
-        let content_hash = get_claim_content_hash(recipient_hash, amount);
 
         self.context.consume_l1_to_l2_message(
             content_hash,
