@@ -45,8 +45,8 @@ import {
 import { generateGrumpkinKeypair, grumpkinSchnorrSign, grumpkinSchnorrVerify } from './grumpkin_schnorr.js';
 import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './oxide/content_hash.js';
 import {
-  buildFrozenNotesExitFinalDigest,
   buildFrozenMessageExitFinalDigest,
+  buildFrozenNotesExitFinalDigest,
   buildWithdrawalFinalDigest,
 } from './oxide/digest.js';
 import {
@@ -58,6 +58,8 @@ import {
   ExitFinalizationInput,
   ExitFinalizationOutput,
   FROZEN_NOTES_EXIT_NULLIFIER_COUNT,
+  FrozenMessageExitFinalizationInput,
+  FrozenMessageExitFinalizationOutput,
   FrozenNotesExitFinalizationInput,
   FrozenNotesExitFinalizationOutput,
   GrumpkinPoseidonSignature,
@@ -68,8 +70,6 @@ import {
   TeeSignedData,
   type TeeSigner,
   TokenOperation,
-  FrozenMessageExitFinalizationInput,
-  FrozenMessageExitFinalizationOutput,
 } from './types.js';
 
 export class LocalTeeSigner implements TeeSigner {

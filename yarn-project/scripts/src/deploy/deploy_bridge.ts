@@ -6,12 +6,12 @@ import { TestERC20Abi, TestERC20Bytecode } from '@aztec/l1-artifacts';
 
 import {
   deployCertManager,
+  deployFrozenMessageEscapeDoorVerifier,
   deployFrozenNotesEscapeDoorVerifier,
   deployMockPredicate,
   deployNitroValidator,
   deployTeePortal,
   deployTestCertManager,
-  deployFrozenMessageEscapeDoorVerifier,
 } from '@oxide/l1-contracts';
 import {
   type TestCertChain,

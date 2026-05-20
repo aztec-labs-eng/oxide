@@ -7,12 +7,12 @@ import type { Logger } from '@aztec/foundation/log';
 
 import {
   TEEPortalContract,
+  deployFrozenMessageEscapeDoorVerifier,
   deployFrozenNotesEscapeDoorVerifier,
   deployMockPredicate,
   deployNitroValidator,
   deployTeePortal,
   deployTestCertManager,
-  deployFrozenMessageEscapeDoorVerifier,
 } from '@oxide/l1-contracts';
 import { decodeAttestationTbs } from '@oxide/tee-attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/tee-attestation/cabundle.js';

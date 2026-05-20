@@ -12,15 +12,12 @@
 import { Barretenberg, UltraHonkBackend } from '@aztec/bb.js';
 import { type InputMap, Noir } from '@aztec/noir-noir_js';
 
+import { FrozenMessageExitCircuit } from './frozen_message_escape_door/artifact.js';
+import { buildFrozenMessageExitNoirInput } from './frozen_message_escape_door/noir_input.js';
+import type { FrozenMessageExitProofInput, FrozenMessageExitProofOptions } from './frozen_message_escape_door/types.js';
 import { EscapeDoorCircuit } from './frozen_notes_escape_door/artifact.js';
 import { buildNoirInput } from './frozen_notes_escape_door/noir_input.js';
 import type { EscapeDoorProofInput, EscapeDoorProofOptions } from './frozen_notes_escape_door/types.js';
-import { FrozenMessageExitCircuit } from './frozen_message_escape_door/artifact.js';
-import { buildFrozenMessageExitNoirInput } from './frozen_message_escape_door/noir_input.js';
-import type {
-  FrozenMessageExitProofInput,
-  FrozenMessageExitProofOptions,
-} from './frozen_message_escape_door/types.js';
 
 export { EscapeDoorCircuit } from './frozen_notes_escape_door/artifact.js';
 export {
@@ -29,10 +26,7 @@ export {
   type EscapeDoorProofOptions,
 } from './frozen_notes_escape_door/types.js';
 export { FrozenMessageExitCircuit } from './frozen_message_escape_door/artifact.js';
-export type {
-  FrozenMessageExitProofInput,
-  FrozenMessageExitProofOptions,
-} from './frozen_message_escape_door/types.js';
+export type { FrozenMessageExitProofInput, FrozenMessageExitProofOptions } from './frozen_message_escape_door/types.js';
 
 /** Run the circuit and return the proof bytes the L1 portal passes to `FrozenNotesEscapeDoorVerifier.HonkVerifier.verify`. */
 export async function generateFrozenNotesEscapeDoorProof(

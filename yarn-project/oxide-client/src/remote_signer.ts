@@ -19,13 +19,13 @@ import { FrameReader, frame } from '@oxide/tee/framing.js';
 import type {
   ExitFinalizationInput,
   ExitFinalizationOutput,
+  FrozenMessageExitFinalizationInput,
+  FrozenMessageExitFinalizationOutput,
   FrozenNotesExitFinalizationInput,
   FrozenNotesExitFinalizationOutput,
   SignTokenOperationOutput,
   TeeSigner,
   TokenOperation,
-  FrozenMessageExitFinalizationInput,
-  FrozenMessageExitFinalizationOutput,
 } from '@oxide/tee/types.js';
 
 export interface RemoteTeeSignerOptions {

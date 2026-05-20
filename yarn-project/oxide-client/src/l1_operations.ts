@@ -23,12 +23,12 @@ import type {
 } from '@oxide/tee/types.js';
 
 import { type ArchiveRef, resolveArchive } from './archive_ref.js';
+import { buildFrozenMessageExitProof } from './frozen_message.js';
 import { buildFrozenNotesExitProof } from './frozen_notes.js';
 import { produceArchivedEffectsHints } from './produce_ancestor_effects_hints.js';
 import { fetchPublishedWithdrawal } from './published_withdrawal.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';
 import type { NullificationEffectData, SpendMetadataResolver } from './token_operations_collector.js';
-import { buildFrozenMessageExitProof } from './frozen_message.js';
 
 /**
  * Per-submission context shared by the L1 finalize helpers. `portal` is the contract being

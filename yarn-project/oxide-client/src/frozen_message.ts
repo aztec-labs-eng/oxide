@@ -23,8 +23,8 @@ import { computeStealthRecipientHash, getClaimContentHash } from '@oxide/tee/oxi
 import {
   BRIDGE_CONSTANT_SECRET,
   BRIDGE_CONSTANT_SECRET_HASH,
-  type TeeSigner,
   type FrozenMessageExitFinalizationOutput,
+  type TeeSigner,
 } from '@oxide/tee/types.js';
 
 import type { ArchiveRef } from './archive_ref.js';

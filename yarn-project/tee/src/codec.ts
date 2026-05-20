@@ -4,12 +4,12 @@ import { AttestationDataSchema } from '@oxide/tee-attestation/attestation_data.j
 import {
   ExitFinalizationInputSchema,
   ExitFinalizationOutputSchema,
+  FrozenMessageExitFinalizationInputSchema,
+  FrozenMessageExitFinalizationOutputSchema,
   FrozenNotesExitFinalizationInputSchema,
   FrozenNotesExitFinalizationOutputSchema,
   SignTokenOperationOutputSchema,
   TokenOperationSchema,
-  FrozenMessageExitFinalizationInputSchema,
-  FrozenMessageExitFinalizationOutputSchema,
 } from '@oxide/tee/types.js';
 
 import { z } from 'zod';
