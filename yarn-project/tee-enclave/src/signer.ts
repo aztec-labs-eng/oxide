@@ -58,6 +58,7 @@ import {
   MAX_EXITS,
   type SecpPublicKey,
   SignTokenOperationOutput,
+  type SpendValidationData,
   type TEEMetadata,
   TeeSigDomain,
   TeeSignedData,
@@ -422,8 +423,8 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   private async validateSpends(
-    operation: TokenOperation,
-    anchorBlockHash: BlockHash,
+    spentNotes: SpendValidationData[],
+    anchorBlockHeader: BlockHeader,
   ): Promise<{
     requiredNullifiers: Fr[];
     amountSpent: bigint;
@@ -432,7 +433,7 @@ export class LocalTeeSigner implements TeeSigner {
     const requiredNullifiers: Fr[] = [];
     let amountSpent = 0n;
 
-    for (const spend of operation.spentNotes) {
+    for (const spend of spentNotes) {
       // Validate the owner preimage we got
       await this.validateOwnerPreimage(spend.note.owner, spend.ownerAddressPreimage);
       // Validate that the master nullifier hiding key matches the one in the owner address
@@ -445,7 +446,7 @@ export class LocalTeeSigner implements TeeSigner {
       const siloedNoteHash = await siloNoteHash(this.tokenAddress, innerNoteHash);
 
       // Check that the effects passed in existed
-      await checkAncestorEffectsHints(spend.creationEffects, spend.hints, anchorBlockHash);
+      await checkAncestorEffectsHints(spend.creationEffects, spend.hints, anchorBlockHeader);
 
       const uniqueNoteHash = await this.validateSiloedVsUniqueNoteHash(siloedNoteHash, spend.creationEffects);
 
@@ -467,11 +468,11 @@ export class LocalTeeSigner implements TeeSigner {
       await this.validateSignerApproval(
         creationMetadata,
         spend.signerApprovalWitness,
-        operation.anchorBlockHeader.state.partial.publicDataTree.root,
+        anchorBlockHeader.state.partial.publicDataTree.root,
       );
       await this.validateSpendAnchorBlockHash(
         creationMetadata.anchorBlockHash,
-        operation.anchorBlockHeader,
+        anchorBlockHeader,
         spend.anchorBlockHashMembershipWitness,
       );
 
@@ -550,9 +551,13 @@ export class LocalTeeSigner implements TeeSigner {
     exitMessageHashes: Fr[];
     requiredNullifiers: Fr[];
   }> {
-    const anchorBlockHash = await operation.anchorBlockHeader.hash();
+    const anchorBlockHeader = operation.anchorBlockHeader;
+    const anchorBlockHash = await anchorBlockHeader.hash();
 
-    const { requiredNullifiers: spendNullifiers, amountSpent } = await this.validateSpends(operation, anchorBlockHash);
+    const { requiredNullifiers: spendNullifiers, amountSpent } = await this.validateSpends(
+      operation.spentNotes,
+      anchorBlockHeader,
+    );
     const { depositClaimNullifiers, amountDeposited } = await this.validateDeposits(operation);
     const { exitMessageHashes, amountExited } = this.validateExits(operation);
 
@@ -723,18 +728,8 @@ export class LocalTeeSigner implements TeeSigner {
   public async signFrozenNotesEscapeDoorFinalization(
     input: FrozenNotesEscapeDoorFinalizationInput,
   ): Promise<FrozenNotesEscapeDoorFinalizationOutput> {
-    if (input.operation.createdNotes.length !== 0) {
-      throw new Error('Frozen-notes escape-door operation must not create notes');
-    }
-    if (input.operation.deposits.length !== 0) {
-      throw new Error('Frozen-notes escape-door operation must not consume deposits');
-    }
-    if (input.operation.exits.length !== 0) {
-      throw new Error('Frozen-notes escape-door operation must not emit L2->L1 messages');
-    }
-
-    const anchorBlockHash = await input.operation.anchorBlockHeader.hash();
-    const { requiredNullifiers, amountSpent } = await this.validateSpends(input.operation, anchorBlockHash);
+    const anchorBlockHash = await input.anchorBlockHeader.hash();
+    const { requiredNullifiers, amountSpent } = await this.validateSpends(input.notes, input.anchorBlockHeader);
     if (requiredNullifiers.length === 0) {
       throw new Error('Frozen-notes escape-door operation must spend at least one note');
     }
@@ -742,9 +737,6 @@ export class LocalTeeSigner implements TeeSigner {
       throw new Error(
         `Frozen-notes escape-door spends ${requiredNullifiers.length} notes, max ${FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT}`,
       );
-    }
-    if (amountSpent !== input.amount) {
-      throw new Error(`Frozen-notes escape-door amount ${input.amount} does not match spent amount ${amountSpent}`);
     }
 
     await verifyArchiveMembership(
@@ -756,7 +748,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     await this.validateNullifiersNotInAnchorBlock(
       requiredNullifiers,
-      input.operation.anchorBlockHeader.state.partial.nullifierTree.root,
+      input.anchorBlockHeader.state.partial.nullifierTree.root,
       input.lowNullifierMembershipWitnesses,
     );
 
@@ -769,8 +761,8 @@ export class LocalTeeSigner implements TeeSigner {
       new Fr(this.bridgeContext.rollupVersion),
       this.tokenAddress.toField(),
       input.archiveRoot,
-      new Fr(input.amount),
-      input.recipient.toField(),
+      new Fr(amountSpent),
+      input.l1Recipient.toField(),
     ].concat(paddedNullifiers);
 
     const finalDigest = buildFrozenNotesEscapeDoorFinalDigest({
@@ -807,12 +799,13 @@ export class LocalTeeSigner implements TeeSigner {
       bridge.l1ChainId,
     );
     const contentHash = getClaimContentHash(recipientHash, input.amount);
+    const messageLeafIndex = new Fr(input.messageMembershipWitness.leafIndex);
     const message = new L1ToL2Message(
       new L1Actor(bridge.l1Portal, Number(bridge.l1ChainId)),
       new L2Actor(bridge.l2Bridge, Number(bridge.rollupVersion)),
       contentHash,
       BRIDGE_CONSTANT_SECRET_HASH,
-      input.messageLeafIndex,
+      messageLeafIndex,
     );
     const messageHash = message.hash();
 
@@ -827,7 +820,7 @@ export class LocalTeeSigner implements TeeSigner {
       await computeRootFromSiblingPath(
         messageHash.toBuffer(),
         input.messageMembershipWitness.siblingPath.map(f => f.toBuffer()),
-        Number(input.messageLeafIndex),
+        Number(input.messageMembershipWitness.leafIndex),
       ),
     );
     if (!computedL1ToL2Root.equals(l1ToL2Root)) {

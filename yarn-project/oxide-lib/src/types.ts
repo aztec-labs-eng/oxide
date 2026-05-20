@@ -109,13 +109,14 @@ export const TxEffectsHintsSchema = zodFor<TxEffectsHints>()(
   }),
 );
 
-/** Hints for proving that a tx's effects are in a block that is an ancestor of a given anchor block. */
+/** Hints for proving that a tx's effects are in a block that is an ancestor of a given anchor block.
+ *  The anchor block header itself is supplied by the consumer (it's a top-level field on the
+ *  enclosing operation / finalization input); the witness here is checked against its archive. */
 export interface AncestorEffectsHints {
-  /** Header of the anchor block (verified against the given anchor block hash to extract the archive root). */
-  anchorBlockHeader: BlockHeader;
   /**
-   * Merkle proof that the tx block's hash is a leaf in anchorBlockHeader.lastArchive.
-   * Undefined when the tx block IS the anchor block (equality check replaces archive membership).
+   * Merkle proof that the tx block's hash is a leaf in the consumer-supplied anchor block's
+   * `lastArchive`. Undefined when the tx block IS the anchor block (equality check replaces
+   * archive membership).
    */
   archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT> | undefined;
   txEffectsHints: TxEffectsHints;
@@ -123,17 +124,17 @@ export interface AncestorEffectsHints {
 
 export const AncestorEffectsHintsSchema = zodFor<AncestorEffectsHints>()(
   z.object({
-    anchorBlockHeader: BlockHeader.schema,
     archiveMembershipWitness: archiveMembershipWitnessSchema.optional(),
     txEffectsHints: TxEffectsHintsSchema,
   }),
 );
 
-/** Hints for proving that a tx's effects are in a block whose hash is a leaf in the given archive root. */
+/** Hints for proving that a tx's effects are in a block whose hash is a leaf in some archive root.
+ *  The archive root itself is supplied by the consumer (e.g. `ExitFinalizationInput.archiveRoot`);
+ *  the witness here is checked against that root. */
 export interface ArchivedTxEffectsHints {
-  archiveRoot: Fr;
   /**
-   * Merkle proof that the tx block's hash is a leaf in archiveRoot.
+   * Merkle proof that the tx block's hash is a leaf in the consumer-supplied archive root.
    */
   archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
 
@@ -142,7 +143,6 @@ export interface ArchivedTxEffectsHints {
 
 export const ArchivedTxEffectsHintsSchema = zodFor<ArchivedTxEffectsHints>()(
   z.object({
-    archiveRoot: Fr.schema,
     archiveMembershipWitness: archiveMembershipWitnessSchema,
     txEffectsHints: TxEffectsHintsSchema,
   }),
@@ -406,27 +406,28 @@ export const ExitFinalizationOutputSchema = zodFor<ExitFinalizationOutput>()(
 /**
  * Input to `signFrozenNotesEscapeDoorFinalization`.
  *
- * `operation` must contain the notes being exited as `spentNotes`, and must not
- * contain created notes, deposits, or L2->L1 exits. The signer validates those
- * spent notes the same way it validates a normal spend, then signs the frozen-notes
- * exit value that L1 will release.
+ * The signer validates `notes` against `anchorBlockHeader` the same way it validates a normal
+ * spend, then signs the frozen-notes exit value that L1 will release.
  */
 export interface FrozenNotesEscapeDoorFinalizationInput {
-  operation: TokenOperation;
   archiveRoot: Fr;
-  amount: bigint;
-  recipient: EthAddress;
+  /** Notes being escaped, with their per-note ancestry + signer-approval witnesses. */
+  notes: SpendValidationData[];
+  /** L1 address the portal will pay (prover-chosen). */
+  l1Recipient: EthAddress;
+  /** Anchor block whose state the spend validations run against. */
+  anchorBlockHeader: BlockHeader;
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  /** Low-nullifier witnesses, ordered by the spend nullifiers emitted by `operation.spentNotes`. */
+  /** Low-nullifier witnesses, ordered by the nullifiers emitted by `notes`. */
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[];
 }
 
 export const FrozenNotesEscapeDoorFinalizationInputSchema = zodFor<FrozenNotesEscapeDoorFinalizationInput>()(
   z.object({
-    operation: TokenOperationSchema,
     archiveRoot: schemas.Fr,
-    amount: schemas.BigInt,
-    recipient: EthAddress.schema,
+    notes: z.array(SpendValidationDataSchema),
+    l1Recipient: EthAddress.schema,
+    anchorBlockHeader: BlockHeader.schema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     lowNullifierMembershipWitnesses: z.array(NullifierMembershipWitness.schema),
   }),
@@ -473,12 +474,12 @@ export interface FrozenMessageEscapeDoorFinalizationInput {
   sharedSecret: Fr;
   /** Original deposit's L2 recipient. */
   l2Recipient: AztecAddress;
-  /** Inbox leaf index for the deposit message. */
-  messageLeafIndex: Fr;
   /** Anchor block whose roots the proof verifies against. Must be a descendant of `archiveRoot`. */
   anchorBlockHeader: BlockHeader;
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  /** Sibling path proving the deposit's message hash is in `anchorBlockHeader.state.l1ToL2MessageTree`. */
+  /** Sibling path + leaf index proving the deposit's message hash is in
+   *  `anchorBlockHeader.state.l1ToL2MessageTree`. The leaf index also feeds the L1->L2 message
+   *  hash recomputation, so the witness's `leafIndex` is the single source of truth. */
   messageMembershipWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
   /** Low-leaf witness proving the claim nullifier is NOT in `anchorBlockHeader.state.partial.nullifierTree`. */
   lowNullifierMembershipWitness: NullifierMembershipWitness;
@@ -491,7 +492,6 @@ export const FrozenMessageEscapeDoorFinalizationInputSchema = zodFor<FrozenMessa
     l1Recipient: EthAddress.schema,
     sharedSecret: schemas.Fr,
     l2Recipient: AztecAddress.schema,
-    messageLeafIndex: schemas.Fr,
     anchorBlockHeader: BlockHeader.schema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     messageMembershipWitness: MembershipWitness.schemaFor(L1_TO_L2_MSG_TREE_HEIGHT),

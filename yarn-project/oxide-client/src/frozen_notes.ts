@@ -155,14 +155,14 @@ export async function buildFrozenNotesEscapeDoorProof(
   );
 
   const spendMetadata = await Promise.all(args.notes.map(args.resolveSpendMetadata));
-  const operation = await buildTokenOperation(
+  const { spentNotes, anchorBlockHeader } = await buildTokenOperation(
     args.node,
     args.contract,
     args.archive.checkpointEndBlock.header,
     { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [] },
     spendMetadata,
   );
-  const operationAnchorBlockHash = await operation.anchorBlockHeader.hash();
+  const anchorBlockHash = await anchorBlockHeader.hash();
 
   const noteNullifiers = await Promise.all(
     args.notes.map((note, i) =>
@@ -172,7 +172,7 @@ export async function buildFrozenNotesEscapeDoorProof(
   const lowNullifierMembershipWitnesses = await Promise.all(
     noteNullifiers.map(async nullifier => {
       try {
-        const witness = await args.node.getLowNullifierMembershipWitness(operationAnchorBlockHash, nullifier);
+        const witness = await args.node.getLowNullifierMembershipWitness(anchorBlockHash, nullifier);
         if (!witness) {
           throw new Error(`Missing low-nullifier witness for frozen note nullifier ${nullifier}`);
         }
@@ -186,17 +186,17 @@ export async function buildFrozenNotesEscapeDoorProof(
   const archiveAnchorBlockHash = await args.archive.witnessReferenceBlock.hash();
   const anchorBlockHashMembershipWitness = await args.node.getBlockHashMembershipWitness(
     archiveAnchorBlockHash,
-    operationAnchorBlockHash,
+    anchorBlockHash,
   );
   if (!anchorBlockHashMembershipWitness) {
-    throw new Error(`Operation anchor block ${operationAnchorBlockHash} is not in archive ${archiveRoot}`);
+    throw new Error(`Operation anchor block ${anchorBlockHash} is not in archive ${archiveRoot}`);
   }
 
   const finalization = await args.signer.signFrozenNotesEscapeDoorFinalization({
-    operation,
     archiveRoot,
-    amount,
-    recipient: args.l1Recipient,
+    notes: spentNotes,
+    l1Recipient: args.l1Recipient,
+    anchorBlockHeader,
     anchorBlockHashMembershipWitness,
     lowNullifierMembershipWitnesses,
   });
@@ -220,13 +220,13 @@ export async function buildFrozenNotesEscapeDoorProof(
   const proofInputNotes = await buildProofInputNotes(
     args.node,
     args.notes,
-    operation.spentNotes,
+    spentNotes,
     lowNullifierMembershipWitnesses,
-    operationAnchorBlockHash,
+    anchorBlockHash,
     signatures,
   );
 
-  logger.info(`Generating real escape-door Noir proof for ${args.owner} (${operation.spentNotes.length} active notes)`);
+  logger.info(`Generating real escape-door Noir proof for ${args.owner} (${spentNotes.length} active notes)`);
   const proof = await generateFrozenNotesEscapeDoorProof(
     {
       chainId: portal.getChainId(),
@@ -235,7 +235,7 @@ export async function buildFrozenNotesEscapeDoorProof(
       archiveRoot,
       amount,
       l1Recipient: args.l1Recipient,
-      blockHeader: operation.anchorBlockHeader,
+      blockHeader: anchorBlockHeader,
       blockHeaderArchiveSiblingPath: anchorBlockHashMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
       notes: proofInputNotes,
     },

@@ -4,7 +4,7 @@ import type { ARCHIVE_HEIGHT } from '@aztec/constants';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { MembershipWitness, computeRootFromSiblingPath } from '@aztec/foundation/trees';
 import { BlockHash } from '@aztec/stdlib/block';
-import type { TxEffect } from '@aztec/stdlib/tx';
+import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
 import type { AncestorEffectsHints, ArchivedTxEffectsHints, TxEffectsHints } from '@oxide/oxide-lib/types.js';
 
@@ -26,15 +26,10 @@ import type { AncestorEffectsHints, ArchivedTxEffectsHints, TxEffectsHints } fro
 export async function checkAncestorEffectsHints(
   effects: TxEffect,
   hints: AncestorEffectsHints,
-  anchorBlockHash: BlockHash,
+  anchorBlockHeader: BlockHeader,
 ): Promise<void> {
-  // 1. Verify anchor block header hashes to the claimed anchor block hash
-  const computedAnchorHash = await hints.anchorBlockHeader.hash();
-  if (!computedAnchorHash.equals(anchorBlockHash)) {
-    throw new Error(`Anchor block header hash mismatch: computed ${computedAnchorHash}, expected ${anchorBlockHash}`);
-  }
-  const archiveRoot = hints.anchorBlockHeader.lastArchive.root;
-
+  const anchorBlockHash = await anchorBlockHeader.hash();
+  const archiveRoot = anchorBlockHeader.lastArchive.root;
   await verifyTxBlockMembership(hints, archiveRoot, anchorBlockHash);
   await verifyTxEffectsFromHints(effects, hints.txEffectsHints, archiveRoot);
 }
@@ -67,9 +62,6 @@ export async function checkAncestorEffectsHintsAtArchiveRoot(
   hints: ArchivedTxEffectsHints,
   archiveRoot: Fr,
 ): Promise<void> {
-  if (!hints.archiveRoot.equals(archiveRoot)) {
-    throw new Error(`Archive root mismatch: computed ${hints.archiveRoot}, expected ${archiveRoot}`);
-  }
   const txBlockHash = await hints.txEffectsHints.txBlockHeader.hash();
   await verifyArchiveMembership(txBlockHash.toBuffer(), hints.archiveMembershipWitness, archiveRoot, 'tx block');
   await verifyTxEffectsFromHints(effects, hints.txEffectsHints, archiveRoot);

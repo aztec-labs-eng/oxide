@@ -148,7 +148,6 @@ export async function buildFrozenMessageEscapeDoorProof(
     l1Recipient: args.l1Recipient,
     sharedSecret: args.sharedSecret,
     l2Recipient: args.l2Recipient,
-    messageLeafIndex: new Fr(args.messageLeafIndex),
     anchorBlockHeader: anchorBlock.header,
     anchorBlockHashMembershipWitness,
     messageMembershipWitness,

@@ -30,16 +30,10 @@ export async function produceAncestorEffectsHints(
     throw new Error(`Tx effect not found for hash ${txHash}`);
   }
 
-  // 2. Fetch the tx's block and anchor block header in parallel
-  const [txBlock, anchorBlockHeader] = await Promise.all([
-    node.getBlock(indexedTxEffect.l2BlockNumber),
-    node.getBlockHeader(anchorBlockHash),
-  ]);
+  // 2. Fetch the tx's block
+  const txBlock = await node.getBlock(indexedTxEffect.l2BlockNumber);
   if (!txBlock) {
     throw new Error(`Block ${indexedTxEffect.l2BlockNumber} not found`);
-  }
-  if (!anchorBlockHeader) {
-    throw new Error(`Anchor block header not found for hash ${anchorBlockHash}`);
   }
 
   // 3. Get archive membership witness proving txBlock is in the anchor block's archive.
@@ -65,7 +59,6 @@ export async function produceAncestorEffectsHints(
   return {
     effects: indexedTxEffect.data,
     hints: {
-      anchorBlockHeader,
       archiveMembershipWitness,
       txEffectsHints: {
         txBlockHeader: txBlock.header,
@@ -122,7 +115,6 @@ export async function produceArchivedEffectsHints(
   return {
     effects: indexedTxEffect.data,
     hints: {
-      archiveRoot,
       archiveMembershipWitness,
       txEffectsHints: {
         txBlockHeader: txBlock.header,
