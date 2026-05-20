@@ -13,6 +13,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { hydrateProcessEnvForDev, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
+import { shouldRenounceOwnershipAfterRegistration } from '../lib/renounce.js';
 import { getOrCreateAccount, setupContext } from '../lib/setup.js';
 import { enclaveUrlFromEnv } from '../lib/tee.js';
 
@@ -247,6 +248,30 @@ async function main() {
   console.log(
     `  consume tx: ${consumeReceipt.receipt.txHash.toString()} (block ${consumeReceipt.receipt.blockNumber})`,
   );
+
+  // ──────────────────────────────────────────────────────────────────────
+  // Step 6: finalize the owner. DESIGN.md models the portal owner as bootstrap-only — it approves
+  // PCR0s during deployment, then renounces so the acceptable-image set is locked (and the owner's
+  // emergency force-freeze power is given up). cd-dev deploys a fresh, disposable portal per
+  // `dev-*` tag, so it renounces on every release and exercises the finalized-owner model
+  // end-to-end. `--env local` is intentionally excluded: local-dev iterates against a persistent
+  // portal, and renouncing would permanently brick `setApprovedTeePcr0` on it. Mirrors the
+  // `setApprovedTeePcr0` env guard above.
+  //
+  // Nothing after PCR0 approval needs the owner — cert staging, attestation staging, `registerTee`,
+  // and the L2 consume are all permissionless — so renouncing here, last, locks the portal without
+  // stranding any later step. Renounce is irreversible, so it must only run on a fully-successful
+  // registration: every preceding L1 write goes through `expectL1Success`, `waitForL1ToL2MessageReady`
+  // throws on timeout, and the L2 consume `.send(...)` throws on revert by default — so any failure
+  // aborts the script before this point rather than renouncing on a half-finished registration.
+  // ──────────────────────────────────────────────────────────────────────
+  if (shouldRenounceOwnershipAfterRegistration(env)) {
+    console.log('Renouncing portal ownership (finalizing the approved-PCR0 set)...');
+    await expectL1Success('renounceOwnership', portal.renounceOwnership({ waitForReceipt: true }));
+    console.log(`  ownership renounced; owner is now the zero address.`);
+  } else {
+    console.log(`Skipping ownership renounce for --env ${env} (persistent portal stays owner-managed).`);
+  }
 
   // ──────────────────────────────────────────────────────────────────────
   // Output

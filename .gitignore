@@ -23,6 +23,11 @@ Prover.toml
 # never committed.
 lcov.info
 
+# jest `--coverage` output (lcov-report html + lcov.info). CI uploads it as an
+# artifact; never committed. Jest writes it under each package's `src/coverage`
+# because the jest configs set `rootDir: ./src`.
+coverage/
+
 # Terraform working dirs and per-stack state. We commit .terraform.lock.hcl for
 # the bootstrap and env stacks (provider-version pinning); reusable modules and
 # test fixtures keep their lock files local so consumers — not the module — own

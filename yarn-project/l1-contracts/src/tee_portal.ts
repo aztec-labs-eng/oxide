@@ -264,6 +264,17 @@ export class TEEPortalContract {
     return await this.writeToPortal(cw => cw.setApprovedTeePcr0([pcr0Hash.toString() as Hex, approved]), options);
   }
 
+  /**
+   * Owner-only: permanently give up ownership (OZ `Ownable.renounceOwnership`). One-shot and
+   * irreversible — `owner()` becomes the zero address, so `setApprovedTeePcr0`, `initialize`, and
+   * the owner force-freeze branch can never be called again. This finalizes the approved-PCR0 set
+   * and is how the deploy flow lands the bootstrap-only owner model from DESIGN.md. The
+   * permissionless `freeze()` path (post rollup-replacement) is unaffected.
+   */
+  async renounceOwnership(options: WriteOptions = {}): Promise<ContractWriteResult> {
+    return await this.writeToPortal(cw => cw.renounceOwnership(), options);
+  }
+
   /** Permissionlessly freeze the portal once the rollup has been replaced. Subsequent normal
    *  deposits/withdrawals revert; the escape-door path becomes the only way out. */
   async freeze(options: WriteOptions = {}): Promise<ContractWriteResult> {
