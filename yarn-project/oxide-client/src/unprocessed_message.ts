@@ -10,6 +10,7 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { ARCHIVE_HEIGHT } from '@aztec/constants';
+import { BlockNumber } from '@aztec/foundation/branded-types';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
@@ -53,7 +54,7 @@ export async function buildUnprocessedMessageEscapeDoorProof(
   },
 ): Promise<{ proof: Buffer; finalization: UnprocessedMessageEscapeDoorFinalizationOutput }> {
   // 1. Fetch the freeze block (the only acceptable anchor for this circuit).
-  const freezeBlock = await args.node.getBlock(Number(args.freezeBlockNumber));
+  const freezeBlock = await args.node.getBlock(BlockNumber(Number(args.freezeBlockNumber)));
   if (!freezeBlock) {
     throw new Error(`Freeze block ${args.freezeBlockNumber} is not on the node yet`);
   }
