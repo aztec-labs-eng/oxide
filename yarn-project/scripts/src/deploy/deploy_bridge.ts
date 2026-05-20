@@ -21,24 +21,67 @@ import {
 } from '@oxide/tee-attestation/fixtures/gen_test_attestation.js';
 
 import 'dotenv/config';
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedToken.json' with { type: 'json' };
+import { hydrateProcessEnvForDev, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { getOrCreateAccount, setupContext } from '../lib/setup.js';
 
 const RATE = 0n;
 const GLOBAL_LIMIT = 10n ** 27n;
 const TX_LIMIT = 10n ** 27n;
 
+/** Stable sentinel prefix the cd-dev workflow greps for to capture the deploy tuple. */
+const DEPLOY_OUTPUT_SENTINEL = '::oxide-deploy-output::';
+
 async function main() {
-  const productionMode = process.argv.includes('--production');
+  const env = parseEnvFlag(process.argv);
+  // `--env dev` implies `--production` (the on-chain CertManager must trust the AWS Nitro root, not
+  // a local test chain). Allow `--production` on `--env local` for the GK-603 dry-run flow.
+  const productionMode = env === 'dev' || process.argv.includes('--production');
+  const escapeDoorVkPath = parseStringFlag(process.argv, 'escape-door-vk');
+
+  let expectedRollupVersion: string | undefined;
+  if (env === 'dev') {
+    console.log('--env dev: hydrating L1/L2 config from SSM + Secrets Manager...');
+    const config = await hydrateProcessEnvForDev();
+    expectedRollupVersion = config.l2RollupVersion;
+    if (!escapeDoorVkPath) {
+      throw new Error(
+        '--env dev requires --escape-door-vk <path>. The cd-dev build-circuits job uploads the VK ' +
+          'and the deploy-bridge job drops it on disk before invoking this script.',
+      );
+    }
+  } else if (env !== 'local') {
+    // Belt-and-suspenders: parseEnvFlag already rejects unknown envs, but the assertion makes the
+    // switch behaviour explicit so a future env can't accidentally inherit the local code path.
+    throw new Error(`deploy_bridge: unsupported env ${env}`);
+  }
+
+  const escapeDoorVkSha256 = escapeDoorVkPath ? sha256OfFile(escapeDoorVkPath) : undefined;
+  if (escapeDoorVkSha256) {
+    console.log(`Escape-door VK sha256: ${escapeDoorVkSha256} (from ${escapeDoorVkPath})`);
+  }
+
   const ctx = await setupContext({ l1: true });
   const { inboxAddress, outboxAddress, registryAddress, rollupAddress } = ctx.info.l1ContractAddresses;
   console.log(
     `Registry-derived L1 addresses: registry=${registryAddress} inbox=${inboxAddress} outbox=${outboxAddress} rollup=${rollupAddress}`,
   );
+
+  // Refuse to deploy against a testnet that's drifted from the SSM pin — the L2 token deploy + the
+  // L1->L2 portal initialize message both bake `rollupVersion` into their domain separator, so a
+  // mismatch produces a portal that can't talk to its own L2 contract. Operator fix: bump
+  // `/oxide/dev/l2/rollup-version`.
+  if (expectedRollupVersion !== undefined && String(ctx.info.rollupVersion) !== expectedRollupVersion) {
+    throw new Error(
+      `Aztec testnet rollupVersion=${ctx.info.rollupVersion} ≠ SSM pin /oxide/dev/l2/rollup-version=${expectedRollupVersion}. ` +
+        'Refusing to deploy a portal bound to a stale rollup version. Update the SSM parameter, then re-run.',
+    );
+  }
 
   const l1Client = ctx.l1Client;
   const balance = await l1Client.getBalance({ address: l1Client.account.address });
@@ -184,6 +227,25 @@ async function main() {
   if (!productionMode) {
     console.log(`OXIDE_TEE_LOCAL_CERTS_DIR=${localCertsDir}`);
   }
+
+  // The structured tuple cd-dev consumes. A single JSON line behind a sentinel keeps the rest of
+  // the script's logging human-readable while remaining trivially `jq`-parseable from a workflow
+  // step (`grep "^${SENTINEL}" | sed "s|^${SENTINEL}||" | jq .`). All addresses are stringified
+  // because viem hexes / AztecAddress have inconsistent JSON.stringify behavior.
+  const deployOutput = {
+    env,
+    portal: portalAddress.toString(),
+    l2Token: l2Token.address.toString(),
+    predicate: predicateAddress.toString(),
+    forcedExitVerifier: forcedExitVerifierAddress.toString(),
+    certManager: certManagerAddress.toString(),
+    nitroValidator: nitroValidatorAddress.toString(),
+    token: tokenAddress.toString(),
+    rollupVersion: String(ctx.info.rollupVersion),
+    escapeDoorVkSha256: escapeDoorVkSha256 ?? null,
+  };
+  console.log('');
+  console.log(`${DEPLOY_OUTPUT_SENTINEL}${JSON.stringify(deployOutput)}`);
 }
 
 /**
@@ -197,6 +259,14 @@ function resolveLocalCertsDir(): string {
     return path.resolve(fromEnv);
   }
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.local-certs');
+}
+
+function sha256OfFile(filePath: string): string {
+  const resolved = path.resolve(filePath);
+  if (!existsSync(resolved)) {
+    throw new Error(`--escape-door-vk path does not exist: ${resolved}`);
+  }
+  return createHash('sha256').update(readFileSync(resolved)).digest('hex');
 }
 
 main().catch(err => {

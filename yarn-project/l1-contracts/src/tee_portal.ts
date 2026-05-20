@@ -17,6 +17,7 @@ import {
 
 import { TEEPortalAbi } from './artifacts.js';
 import { TEEPortalEventsAbi } from './events.js';
+import { waitForRpcHead } from './rpc_head.js';
 
 /** Caller-supplied keys committed inside the Nitro `user_data`. */
 export interface TEEKeys {
@@ -617,11 +618,22 @@ export class TEEPortalContract {
     return this.client;
   }
 
-  /** Common tail for write methods: bundle the tx hash with a receipt iff the caller asked for it. */
+  /** Common tail for write methods: bundle the tx hash with a receipt iff the caller asked for it,
+   *  then poll the wallet client's RPC until its head has caught up to the receipt's block.
+   *
+   *  Load-balanced RPCs (notably `sepolia.drpc.org`) can mine the tx and return a receipt from a
+   *  replica at block N, while the next `eth_call` / `eth_estimateGas` on the same client hits a
+   *  different replica still serving block N-1 — so state written by `txHash` reads as stale and
+   *  the immediately-following contract call reverts at pre-flight simulation. The poll gives
+   *  every caller of a `waitForReceipt: true` write a read-after-write guarantee at the cost of
+   *  at most one block of latency. See GK-616. */
   private async maybeWaitForReceipt(txHash: Hex, options: WriteOptions): Promise<ContractWriteResult> {
-    const receipt = options.waitForReceipt
-      ? await this.writeClient().waitForTransactionReceipt({ hash: txHash })
-      : undefined;
+    if (!options.waitForReceipt) {
+      return { txHash, receipt: undefined };
+    }
+    const client = this.writeClient();
+    const receipt = await client.waitForTransactionReceipt({ hash: txHash });
+    await waitForRpcHead(client, receipt.blockNumber);
     return { txHash, receipt };
   }
 

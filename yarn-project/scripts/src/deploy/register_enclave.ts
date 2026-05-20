@@ -12,6 +12,7 @@ import { computeAttestationUserData } from '@oxide/tee-attestation/user_data.js'
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { hydrateProcessEnvForDev, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { getOrCreateAccount, setupContext } from '../lib/setup.js';
 import { enclaveUrlFromEnv } from '../lib/tee.js';
 
@@ -33,7 +34,31 @@ async function expectL1Success<T extends ContractWriteResult>(label: string, cal
 
 const ATTESTATIONS_DIR = process.env.TEE_ATTESTATION_DIR ?? '.attestations';
 
+/** Operator account alias used on L2 by the cd-dev path. Distinct from `deployer` so the two
+ *  roles don't share key material. Local dev still uses `deployer` to avoid disturbing existing
+ *  `.accounts/` state on developer boxes. */
+const DEV_OPERATOR_ALIAS = 'operator';
+const LOCAL_DEPLOYER_ALIAS = 'deployer';
+
 async function main() {
+  const env = parseEnvFlag(process.argv);
+  const portalAddressOverride = parseStringFlag(process.argv, 'portal');
+
+  if (env === 'dev') {
+    console.log('--env dev: hydrating L1/L2 config from SSM + Secrets Manager...');
+    await hydrateProcessEnvForDev();
+  } else if (env !== 'local') {
+    throw new Error(`register_enclave: unsupported env ${env}`);
+  }
+
+  // `--portal 0x…` takes precedence over the env var so the cd-dev deploy-bridge → register-enclave
+  // handoff doesn't have to mutate process.env between steps. Falls back to PORTAL_ADDRESS for the
+  // local-dev path.
+  if (portalAddressOverride) {
+    process.env.PORTAL_ADDRESS = portalAddressOverride;
+    console.log(`Using portal address from --portal: ${portalAddressOverride}`);
+  }
+
   // ──────────────────────────────────────────────────────────────────────
   // Step 1: set up the L1 client + portal handle. This script bootstraps the binding rather
   // than consuming one, so it can't use `RemoteTeeSigner.connect` (whose binding check would
@@ -87,8 +112,15 @@ async function main() {
   // ──────────────────────────────────────────────────────────────────────
   const pcr0Hash = getPcr0Hash(attestation);
 
-  console.log('Approving PCR0 on the portal...');
-  await expectL1Success('setApprovedTeePcr0', portal.setApprovedTeePcr0(pcr0Hash, true, { waitForReceipt: true }));
+  // `setApprovedTeePcr0` is the portal-owner allowlist call. For `--env dev` it's still the deployer
+  // EOA (cd-dev's bridge-deployer-key), so we run it inline. Staging/prod will move this behind a
+  // multisig in a future env; the explicit guard makes that boundary easy to spot.
+  if (env === 'dev' || env === 'local') {
+    console.log('Approving PCR0 on the portal...');
+    await expectL1Success('setApprovedTeePcr0', portal.setApprovedTeePcr0(pcr0Hash, true, { waitForReceipt: true }));
+  } else {
+    throw new Error(`register_enclave: setApprovedTeePcr0 path not wired for env=${env}`);
+  }
 
   const { ca: caStagingEntries, client: leafStagingEntry, leafCertHash } = getCertStagingEntries(attestation);
   console.log(
@@ -194,11 +226,16 @@ async function main() {
   console.log('  ready.');
 
   // ──────────────────────────────────────────────────────────────────────
-  // Step 5: load/deploy the deployer alias and call consume_signer_registration.
+  // Step 5: load/deploy the L2 sender alias and call consume_signer_registration.
+  //
+  // cd-dev uses the cached `operator` alias (seeded by `ensure_l2_account` earlier in the same job)
+  // so the L2-side note-tag index stays stable across releases. Local dev sticks with the existing
+  // `deployer` alias to avoid disturbing existing `.accounts/` state on developer boxes.
   // ──────────────────────────────────────────────────────────────────────
-  const deployer = await getOrCreateAccount('deployer', wallet, paymentMethod);
+  const senderAlias = env === 'dev' ? DEV_OPERATOR_ALIAS : LOCAL_DEPLOYER_ALIAS;
+  const sender = await getOrCreateAccount(senderAlias, wallet, paymentMethod);
 
-  console.log('Calling consume_signer_registration on L2 (sponsored fee, real proof, ~10s)...');
+  console.log(`Calling consume_signer_registration on L2 as ${senderAlias} (sponsored fee, real proof, ~10s)...`);
   const consumeReceipt = await l2Token.methods
     .consume_signer_registration(
       EthAddress.fromString(ethAddress.toString()),
@@ -206,7 +243,7 @@ async function main() {
       publicKeyY,
       new Fr(leafIndex),
     )
-    .send({ from: deployer.address, fee: { paymentMethod } });
+    .send({ from: sender.address, fee: { paymentMethod } });
   console.log(
     `  consume tx: ${consumeReceipt.receipt.txHash.toString()} (block ${consumeReceipt.receipt.blockNumber})`,
   );

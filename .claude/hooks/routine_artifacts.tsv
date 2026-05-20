@@ -5,16 +5,14 @@
 #
 # Format: <path-prefix-regex>\t<package-name>
 #  - Regex is anchored at the start of the repo-relative path.
-#  - Use trailing `/` semantics (a regex like `yarn-project/tee-proxy/` only matches paths under that dir).
+#  - Use trailing `/` semantics (a regex like `yarn-project/oxide-client/` only matches paths under that dir).
 #  - First match wins; order is significant.
 #
-# Routine artifacts ONLY. Contracts and TEE source paths are intentionally
-# absent — those go through check_design.sh + the manual release helpers.
+# Scope: ONLY the workspaces that publish to npm and therefore benefit from
+# Changesets-driven semver + CHANGELOGs. All other workspaces (proxy, scripts,
+# infra, registration UI, predicate docs) are bundled into the repo-wide `dev-v*`
+# tag and do not participate in Changesets. Contracts + TEE source paths go
+# through check_design.sh, not this table.
 #
-^yarn-project/tee-proxy/	@oxide/tee-proxy
 ^yarn-project/oxide-client/	@oxide/oxide-client
 ^yarn-project/tee-attestation/	@oxide/tee-attestation
-^yarn-project/scripts/	@oxide/scripts
-^terraform/	@oxide/infra
-^apps/registration-ui/	@oxide/registration-ui
-^apps/predicate-docs/	@oxide/predicate-docs
