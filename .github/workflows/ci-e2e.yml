@@ -2,6 +2,14 @@ name: ci-e2e
 
 # Boots a local anvil + an in-process Aztec node (via `@aztec/end-to-end`'s
 # `setup()` taking the external-L1 branch).
+#
+# Shape: one `build` job bootstraps the repo once and publishes the resulting
+# working tree (node_modules + compiled noir/forge/codegen/tsc outputs) as a
+# single artifact. A `e2e` matrix then fans the suite out one test file per
+# runner, each downloading that artifact instead of re-running the ~3.5m
+# bootstrap. The three e2e files are independent (each boots its own
+# node+prover in `beforeAll`), so this is wall-clock parallelism without
+# paying bootstrap N times.
 
 on:
   pull_request:
@@ -18,10 +26,10 @@ env:
   AZTEC_VERSION: 4.3.0-nightly.20260513
 
 jobs:
-  e2e:
-    name: "@oxide/end-to-end e2e suite"
+  build:
+    name: e2e build (bootstrap)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,8 +45,6 @@ jobs:
       - name: Install foundry
         uses: foundry-rs/foundry-toolchain@v1
         with:
-          # `anvil` lives in this install — the e2e suite boots a sidecar
-          # anvil before tests via `src/anvil_global_setup.ts`.
           version: v1.4.1
 
       - name: Restore aztec toolchain cache
@@ -83,10 +89,96 @@ jobs:
         # so the same full bootstrap that ci-lint runs is required here too.
         run: ./bootstrap.sh
 
-      - name: yarn workspace @oxide/end-to-end run test:e2e
+      - name: Pack bootstrapped workspace
+        # Capture the whole tree (source + every build output + node_modules)
+        # so shards reproduce a byte-identical bootstrapped checkout without
+        # re-running the toolchain. `.git` and the yarn package cache are
+        # excluded — neither is needed to *run* the tests (only to install),
+        # and dropping them keeps the artifact small. anvil + the aztec bb
+        # binary live outside the tree and are re-provisioned per shard.
+        run: |
+          set -euo pipefail
+          tar --use-compress-program='zstd -T0' \
+            --exclude='./.git' \
+            --exclude='./yarn-project/.yarn/cache' \
+            -cf "$RUNNER_TEMP/e2e-workspace.tzst" .
+
+      - name: Upload bootstrapped workspace
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-workspace
+          path: ${{ runner.temp }}/e2e-workspace.tzst
+          retention-days: 1
+          if-no-files-found: error
+
+  e2e:
+    name: "e2e: ${{ matrix.suite }}"
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - e2e_oxide_bridge
+          - e2e_frozen_notes_escape_door
+          - e2e_frozen_message_escape_door
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Install foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          # `anvil` lives in this install — the e2e suite boots a sidecar
+          # anvil before tests via `src/anvil_global_setup.ts`.
+          version: v1.4.1
+
+      - name: Restore aztec toolchain cache
+        # bb (used by the prover node + escape-door client proving) lives in
+        # ~/.aztec, outside the packed tree. Same key the build job populated.
+        id: aztec-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-toolchain-${{ runner.os }}-${{ env.AZTEC_VERSION }}
+          restore-keys: |
+            aztec-toolchain-${{ runner.os }}-
+
+      - name: Install aztec toolchain (aztec-nargo + bb)
+        # No-op on the normal cached path; a safety net only on the first run
+        # of a new AZTEC_VERSION before the build job's cache save propagates.
+        if: steps.aztec-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
+        env:
+          NON_INTERACTIVE: "1"
+          AZTEC_VERSION: ${{ env.AZTEC_VERSION }}
+
+      - name: Add aztec to PATH
+        run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
+
+      - name: Download bootstrapped workspace
+        uses: actions/download-artifact@v4
+        with:
+          name: e2e-workspace
+          path: ${{ runner.temp }}
+
+      - name: Unpack bootstrapped workspace
+        run: tar --use-compress-program='zstd -d' -xf "$RUNNER_TEMP/e2e-workspace.tzst" -C .
+
+      - name: yarn workspace @oxide/end-to-end run test:e2e (${{ matrix.suite }})
         working-directory: yarn-project
         env:
           # Keep logs compact but still surface meaningful info; the test
           # script default is `info`.
           LOG_LEVEL: warn
-        run: yarn workspace @oxide/end-to-end run test:e2e
+        # Trailing positional is jest's testPathPattern — runs just this
+        # shard's file. node_modules + artifacts came from the tarball, so
+        # this neither installs nor rebuilds.
+        run: yarn workspace @oxide/end-to-end run test:e2e "${{ matrix.suite }}"
