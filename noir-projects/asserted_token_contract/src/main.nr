@@ -133,9 +133,7 @@ pub contract AssertedToken {
         self
             .storage
             .approved_signers
-            .at(
-                poseidon2_hash([pub_key_x_hi, pub_key_x_lo, pub_key_y_hi, pub_key_y_lo]),
-            )
+            .at(poseidon2_hash([pub_key_x_hi, pub_key_x_lo, pub_key_y_hi, pub_key_y_lo]))
             .write(true);
     }
 

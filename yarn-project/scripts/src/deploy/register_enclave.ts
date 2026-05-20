@@ -2,7 +2,6 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import { keccak256 } from '@aztec/foundation/crypto/keccak';
-import type { SecpPublicKey } from '@oxide/tee/types.js';
 
 import type { ContractWriteResult } from '@oxide/l1-contracts';
 import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
@@ -10,6 +9,7 @@ import { decodeAttestationTbs } from '@oxide/tee-attestation/attestation_tbs.js'
 import { getCertStagingEntries } from '@oxide/tee-attestation/cabundle.js';
 import { getPcr0Hash } from '@oxide/tee-attestation/pcr0.js';
 import { computeAttestationUserData } from '@oxide/tee-attestation/user_data.js';
+import type { SecpPublicKey } from '@oxide/tee/types.js';
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -98,7 +98,9 @@ async function main() {
   // same identifier the portal binding will be keyed by.
   const ethAddress = ethAddressFromSecpPublicKey({ x: publicKeyX, y: publicKeyY });
   const expectedUserData = computeAttestationUserData(userData);
-  console.log(`  enclave keys:     eth=${ethAddress} secp256k1X=0x${publicKeyX.toString()} secp256k1Y=0x${publicKeyY.toString()}`);
+  console.log(
+    `  enclave keys:     eth=${ethAddress} secp256k1X=0x${publicKeyX.toString()} secp256k1Y=0x${publicKeyY.toString()}`,
+  );
   console.log(`  encryption pubkey: 0x${encryptionPublicKey.toString()}`);
   console.log(`  expected userData: 0x${expectedUserData.toString('hex')}`);
   console.log(`  attestation bytes: ${attestation.length}`);

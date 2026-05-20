@@ -106,14 +106,8 @@ fn validate_signature(
     // 32-byte digest with zero ambiguity in either direction.
     let msg_hash = poseidon2_hash(signed_data.serialize());
     crate::k1_verify::safe_verify_signature(
-        [
-            da_components.metadata.pub_key_x_hi as u128,
-            da_components.metadata.pub_key_x_lo as u128,
-        ],
-        [
-            da_components.metadata.pub_key_y_hi as u128,
-            da_components.metadata.pub_key_y_lo as u128,
-        ],
+        [da_components.metadata.pub_key_x_hi as u128, da_components.metadata.pub_key_x_lo as u128],
+        [da_components.metadata.pub_key_y_hi as u128, da_components.metadata.pub_key_y_lo as u128],
         signature,
         msg_hash,
     )
@@ -240,19 +234,14 @@ pub unconstrained fn validate_note(
 
         let da_components = DAComponents::from_effect(effect);
 
+        // ugly indentation because we don't have early returns ):
         if da_components.is_none() {
             Option::none()
         } else {
             let da_components = da_components.unwrap_unchecked();
 
-            let is_valid = validate_signature(
-                note.signature,
-                TEE_SIG_DOMAIN_NOTE,
-                contract_address,
-                siloed_note_hash,
-                da_components,
-            )
-                & validate_siloed_vs_unique_note_hash(siloed_note_hash, effect)
+            // Validate everything but the signature
+            let valid_conditions = validate_siloed_vs_unique_note_hash(siloed_note_hash, effect)
                 & validate_required_nullifiers(da_components.required_nullifiers, effect)
                 & validate_siloed_note_hash_in_tee_notes(
                     siloed_note_hash,
@@ -265,8 +254,21 @@ pub unconstrained fn validate_note(
                 & validate_signer_registration(da_components.metadata)
                 & validate_anchor_block_hash_in_the_past(da_components.metadata);
 
-            if is_valid {
-                fetch_unique_note_hash(siloed_note_hash, effect)
+            if valid_conditions {
+                // Now validate the signature. We do this last because the signature verification can panic if the public key is
+                // not on the curve. However we have validated before that the public key has been registered, so validated on l1
+                // to be on the curve.
+                if validate_signature(
+                    note.signature,
+                    TEE_SIG_DOMAIN_NOTE,
+                    contract_address,
+                    siloed_note_hash,
+                    da_components,
+                ) {
+                    fetch_unique_note_hash(siloed_note_hash, effect)
+                } else {
+                    Option::none()
+                }
             } else {
                 Option::none()
             }
