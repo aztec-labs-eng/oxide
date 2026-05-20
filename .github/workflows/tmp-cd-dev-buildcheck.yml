@@ -1,0 +1,128 @@
+name: tmp-cd-dev-buildcheck
+
+# TEMPORARY / THROWAWAY. Delete before (or with) merge.
+#
+# Why this exists: cd-dev only fires on a `dev-*` tag push and then runs the
+# full deploy pipeline against real dev infra. That makes it impossible to
+# confirm the two pure-build gates (build-circuits, build-eif) without doing a
+# real deploy. This workflow lifts copies of exactly those two jobs — minus the
+# `needs: verify-tag` gate, since there's no tag on a branch push — so they run
+# on every push to the fix branch. Both jobs use no AWS creds and no secrets;
+# they only compile circuits / build the enclave image twice and diff it.
+#
+# To re-trigger: push any commit to the branch below (or hit "Run workflow").
+# Once both jobs are green, delete this file.
+
+on:
+  push:
+    branches:
+      - mitch/fix-cd-dev-bb-path-and-yarn-copy
+  workflow_dispatch:
+
+permissions: read-all
+
+concurrency:
+  group: tmp-cd-dev-buildcheck-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Must match cd-dev.yml's AZTEC_VERSION so the toolchain + Nargo.toml tags agree.
+  AZTEC_VERSION: 4.3.0-nightly.20260513
+
+jobs:
+  build-circuits:
+    name: build-circuits
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore aztec toolchain cache
+        id: aztec-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-toolchain-${{ runner.os }}-${{ env.AZTEC_VERSION }}
+          restore-keys: aztec-toolchain-${{ runner.os }}-
+
+      - name: Install foundry (prerequisite for aztec installer)
+        if: steps.aztec-cache.outputs.cache-hit != 'true'
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.4.1
+
+      - name: Install aztec toolchain
+        if: steps.aztec-cache.outputs.cache-hit != 'true'
+        env:
+          NON_INTERACTIVE: "1"
+        run: |
+          set -euo pipefail
+          curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
+
+      - name: Add aztec to PATH
+        # Mirror the three dirs the aztec installer puts on PATH: version-specific
+        # tools split across current/bin (aztec-nargo) and current/node_modules/.bin
+        # (bb), plus the shared bin. Adding only current/bin finds aztec-nargo but
+        # not bb, which `bb write_vk` below needs.
+        run: |
+          {
+            echo "$HOME/.aztec/current/bin"
+            echo "$HOME/.aztec/current/node_modules/.bin"
+            echo "$HOME/.aztec/bin"
+          } >> "$GITHUB_PATH"
+
+      - name: Verify aztec-nargo + bb
+        run: |
+          aztec-nargo --version
+          bb --version
+
+      - name: nargo compile asserted_token_escape_door
+        run: |
+          set -euo pipefail
+          cd noir-projects/asserted_token_escape_door
+          aztec-nargo compile --silence-warnings --package asserted_token_escape_door
+          test -f target/asserted_token_escape_door.json
+
+      - name: aztec compile asserted_token_contract
+        run: |
+          set -euo pipefail
+          cd noir-projects/asserted_token_contract
+          aztec compile --silence-warnings --inliner-aggressiveness 0 --package asserted_token_contract
+          test -f target/asserted_token_contract-AssertedToken.json
+
+      - name: bb write_vk (keccak oracle → Solidity-compatible)
+        run: |
+          set -euo pipefail
+          cd noir-projects/asserted_token_escape_door
+          mkdir -p target/keys
+          jq -r '.bytecode' target/asserted_token_escape_door.json \
+            | base64 -d \
+            | gunzip \
+            | bb write_vk --scheme ultra_honk --oracle_hash keccak -b - -o target/keys
+          echo "VK sha256: $(sha256sum target/keys/vk | awk '{print $1}')"
+
+  build-eif:
+    name: build-eif
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Placeholder bridge context — the EIF produced here is NOT deployable.
+      PORTAL_ADDRESS: "0x0000000000000000000000000000000000000000"
+      L1_CHAIN_ID: "11155111"
+      L2_TOKEN_ADDRESS: "0x0000000000000000000000000000000000000000000000000000000000000000"
+      ROLLUP_VERSION: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Pin SOURCE_DATE_EPOCH to tag-commit timestamp
+        run: |
+          set -euo pipefail
+          ts="$(git log -1 --format=%ct HEAD)"
+          echo "SOURCE_DATE_EPOCH=$ts" >> "$GITHUB_ENV"
+          echo "Pinned SOURCE_DATE_EPOCH=$ts"
+
+      - name: Reproducibility gate (build twice, diff image ID)
+        run: enclave/test/reproduce.sh
