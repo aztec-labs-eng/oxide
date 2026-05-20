@@ -125,8 +125,8 @@ fn main(
     // 1. We need to prove that the provided block header is the latest block in the frozen archive for the note
     //    nullifier non-inclusion proof performed below to be legitimate. We achieve this by:
     //      i.  proving the block header is a leaf in the frozen archive,
-    //      ii. proving there is zero leaf at that same index in block_header.last_archive using the same sibling path
-    //          as in point i.
+    //      ii. proving there is zero leaf at that same index in `block_header.last_archive` using the same sibling
+    //          path as in point i.
     //
     // Note: If we didn't constrain the block header to be the last header in the archive an attacker could double
     // spend the note by spending the note before the rollup got frozen and then once again withdrawing with this

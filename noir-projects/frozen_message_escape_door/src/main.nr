@@ -101,10 +101,10 @@ fn main(
     signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 ) -> pub Field {
     // 1. We need to prove that the provided block header is the latest block in the frozen archive for the message
-    //    nullifier non-inclusion proof performed in step 5 to be legitimate . We achieve this by:
+    //    nullifier non-inclusion proof performed in step 5 to be legitimate. We achieve this by:
     //      i.  proving the block header is a leaf in the frozen archive,
-    //      ii. proving there is zero leaf at that same index in block_header.last_archive using the same sibling path
-    //          as in point i.
+    //      ii. proving there is zero leaf at that same index in `block_header.last_archive` using the same sibling
+    //          path as in point i.
     //
     // Note: If we didn't constrain the block header to be the last header in the archive an attacker could double
     // spend the message by claiming the message before the rollup got frozen and then once again withdrawing with this
