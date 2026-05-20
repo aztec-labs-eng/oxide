@@ -123,7 +123,7 @@ fn main(
     let _bound_rollup_version = rollup_version;
 
     // TODO: This is broken because we need to prove that the header corresponds to the latest block and not any block
-    // in archive - if we don't constrain this then proving nullifier non-inclusion is not safe and the message can be
+    // in archive - if we don't constrain this then proving nullifier non-inclusion is not safe and the note can be
     // double spent.
     // Check that the block header is anchored to the pinned archive root.
     assert(
