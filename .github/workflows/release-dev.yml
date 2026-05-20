@@ -11,10 +11,14 @@ name: release-dev
 #      PR exists — lib versions on the target SHA are stale relative to what
 #      the next merge of that PR would publish.
 #
-# The tag is created via the Git Data API so the resulting annotated tag
-# object is `verified` (created with the GITHUB_TOKEN actor). `cd-dev.yml`
-# rejects unverified tags, so a hand-pushed lightweight tag bypassing this
-# dispatcher will not deploy.
+# The tag is created via the Git Data API using a GitHub App installation
+# token, so the resulting annotated tag object is `verified` (GitHub signs
+# objects authored by the app installation, same as it does for the Actions
+# bot). The App carries `workflows: write`, which the default GITHUB_TOKEN
+# structurally cannot hold and which is required to create a tag ref pointing
+# at a commit whose tree contains `.github/workflows/**`. `cd-dev.yml` rejects
+# unverified tags, so a hand-pushed lightweight tag bypassing this dispatcher
+# will not deploy.
 
 on:
   workflow_dispatch:
@@ -25,7 +29,7 @@ on:
         default: ''
 
 permissions:
-  contents: write       # create the tag ref
+  contents: read        # checkout + read tags (the tag ref is created via the App token below)
   actions: read         # read ci-required run status
   pull-requests: read   # detect open Version Packages PR
 
@@ -111,12 +115,23 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Next tag: $TAG"
 
+      - name: Mint a GitHub App installation token
+        # The default GITHUB_TOKEN cannot create a tag ref over a commit that
+        # contains workflow files (it cannot hold `workflows: write`). This App
+        # installation token can, and objects it authors are GitHub-verified.
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.RELEASE_DEV_APP_ID }}
+          private-key: ${{ secrets.RELEASE_DEV_APP_PRIVATE_KEY }}
+
       - name: Create + push annotated, verified tag via Git Data API
         uses: actions/github-script@v7
         env:
           TARGET_SHA: ${{ steps.resolve.outputs.sha }}
           TAG: ${{ steps.compute.outputs.tag }}
         with:
+          github-token: ${{ steps.app-token.outputs.token }}
           script: |
             const sha = process.env.TARGET_SHA;
             const tag = process.env.TAG;
