@@ -1,7 +1,7 @@
 // Translates the TS-side `EscapeDoorProofInput` into the structured `InputMap` shape that
-// `@aztec/noir-noir_js`'s `Noir.execute` expects for the asserted_token_escape_door circuit. Field
+// `@aztec/noir-noir_js`'s `Noir.execute` expects for the frozen_notes_escape_door circuit. Field
 // names (snake_case) and nesting must match the noir struct layout in
-// `noir-projects/asserted_token_escape_door/src/main.nr`.
+// `noir-projects/frozen_notes_escape_door/src/main.nr`.
 import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { MembershipWitness } from '@aztec/foundation/trees';
 import type { PublicKeys } from '@aztec/stdlib/keys';
@@ -44,7 +44,7 @@ function mapInputNote(note: EscapeDoorInputNote): Record<string, unknown> {
     owner: { inner: fieldStr(note.ownerCompleteAddress.address.toField()) },
     public_keys: mapPublicKeys(note.ownerCompleteAddress.publicKeys),
     partial_address: { inner: fieldStr(note.ownerCompleteAddress.partialAddress) },
-    nsk_m: mapGrumpkinScalar(note.nskM),
+    nhk_m: mapGrumpkinScalar(note.nhkM),
     // Noir `(EmbeddedCurveScalar, EmbeddedCurveScalar)` deserializes from a 2-element array of
     // `{ lo, hi }` objects.
     signature: [

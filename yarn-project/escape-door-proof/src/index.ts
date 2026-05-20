@@ -1,4 +1,4 @@
-// Real proof generation for the asserted_token_escape_door circuit, in-process.
+// Real proof generation for the frozen_notes_escape_door circuit, in-process.
 //
 // Pipeline:
 //   1. `Noir.execute` (from `@aztec/noir-noir_js`) runs ACVM over the circuit and returns the fully

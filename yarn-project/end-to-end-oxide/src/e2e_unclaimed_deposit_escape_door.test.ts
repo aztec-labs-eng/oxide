@@ -26,7 +26,7 @@ const ALICE_L1_RECIPIENT = EthAddress.fromString(`0x${'a11ce'.padStart(40, '0')}
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 const CAROL_L1_RECIPIENT = EthAddress.fromString(`0x${'ca401'.padStart(40, '0')}`);
 
-describe('e2e_unclaimed_deposit_exit', () => {
+describe('e2e_unclaimed_deposit_escape_door', () => {
   let rollupSetup: RollupSetup;
   let factory: BridgeFactory;
   let bridgeA: Bridge;

@@ -116,15 +116,15 @@ export class LocalTeeSigner implements TeeSigner {
     }
   }
 
-  private async validateMasterNullifierSecretKey(
-    masterNullifierSecretKey: GrumpkinScalar,
+  private async validateMasterNullifierHidingKey(
+    masterNullifierHidingKey: GrumpkinScalar,
     ownerAddressPreimage: CompleteAddress,
   ): Promise<void> {
-    const derivedNpk = await derivePublicKeyFromSecretKey(masterNullifierSecretKey);
+    const derivedNpk = await derivePublicKeyFromSecretKey(masterNullifierHidingKey);
     const committedNpk = ownerAddressPreimage.publicKeys.masterNullifierPublicKey;
     if (!derivedNpk.equals(committedNpk)) {
       throw new Error(
-        `Master nullifier secret key does not match the npk_m committed to by ${ownerAddressPreimage.publicKeys.masterNullifierPublicKey}`,
+        `Master nullifier hiding key does not match the npk_m committed to by ${ownerAddressPreimage.publicKeys.masterNullifierPublicKey}`,
       );
     }
   }
@@ -378,8 +378,8 @@ export class LocalTeeSigner implements TeeSigner {
     for (const spend of operation.spentNotes) {
       // Validate the owner preimage we got
       await this.validateOwnerPreimage(spend.note.owner, spend.ownerAddressPreimage);
-      // Validate that the master nullifier secret key matches the one in the owner address
-      await this.validateMasterNullifierSecretKey(spend.masterNullifierSecretKey, spend.ownerAddressPreimage);
+      // Validate that the master nullifier hiding key matches the one in the owner address
+      await this.validateMasterNullifierHidingKey(spend.masterNullifierHidingKey, spend.ownerAddressPreimage);
 
       const innerNoteHash = await poseidon2HashWithSeparator(
         [spend.note.amount, spend.note.owner, BALANCES_STORAGE_SLOT, spend.note.randomness],
@@ -429,8 +429,8 @@ export class LocalTeeSigner implements TeeSigner {
         creationExitMessageHashes,
       );
 
-      const appNsk = await computeAppNullifierHidingKey(spend.masterNullifierSecretKey, this.tokenAddress);
-      const innerNullifier = await poseidon2HashWithSeparator([uniqueNoteHash, appNsk], DomainSeparator.NOTE_NULLIFIER);
+      const appNhk = await computeAppNullifierHidingKey(spend.masterNullifierHidingKey, this.tokenAddress);
+      const innerNullifier = await poseidon2HashWithSeparator([uniqueNoteHash, appNhk], DomainSeparator.NOTE_NULLIFIER);
       const nullifier = await siloNullifier(this.tokenAddress, innerNullifier);
 
       // Guard against spending the same note twice within this operation.

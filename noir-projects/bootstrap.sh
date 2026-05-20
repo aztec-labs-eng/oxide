@@ -5,7 +5,7 @@
 #   ./bootstrap.sh                              # build everything (default)
 #   ./bootstrap.sh contract                     # build asserted_token_contract only
 #   ./bootstrap.sh escape_door                  # build every escape-door circuit (frozen-notes + unclaimed-deposit)
-#   ./bootstrap.sh frozen_notes_escape_door     # build asserted_token_escape_door only
+#   ./bootstrap.sh frozen_notes_escape_door     # build frozen_notes_escape_door only
 #   ./bootstrap.sh unclaimed_deposit_escape_door # build unclaimed_deposit_escape_door only
 #   ./bootstrap.sh format                       # `nargo fmt` across every noir project
 #   ./bootstrap.sh format --check               # `nargo fmt --check` (CI mode, exits non-zero on diffs)
@@ -76,7 +76,7 @@ build_escape_door_circuit() {
 }
 
 build_frozen_notes_escape_door() {
-  build_escape_door_circuit asserted_token_escape_door
+  build_escape_door_circuit frozen_notes_escape_door
 }
 
 build_unclaimed_deposit_escape_door() {

@@ -100,11 +100,11 @@ export interface CollectedTokenEffects {
 export interface SpendMetadata {
   creationTxHash: TxHash;
   ownerAddressPreimage: CompleteAddress;
-  masterNullifierSecretKey: GrumpkinScalar;
+  masterNullifierHidingKey: GrumpkinScalar;
   /**
    * Owner's master tagging secret key (`tsk_m`). Used by the escape-door client to produce the
    * second-authorization-factor signature the circuit verifies under `tpk_m`. Not used by the TEE
-   * happy-path; live spends authorize through `nsk_m` alone.
+   * happy-path; live spends authorize through `nhk_m` alone.
    */
   masterTaggingSecretKey: GrumpkinScalar;
 }
@@ -246,7 +246,7 @@ export async function buildTokenOperation(
           randomness: nullified.randomness,
         },
         ownerAddressPreimage: metadata.ownerAddressPreimage,
-        masterNullifierSecretKey: metadata.masterNullifierSecretKey,
+        masterNullifierHidingKey: metadata.masterNullifierHidingKey,
         creationEffects,
         hints,
         signature: nullified.signature,

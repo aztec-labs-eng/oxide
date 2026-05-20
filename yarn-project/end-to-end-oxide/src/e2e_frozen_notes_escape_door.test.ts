@@ -303,19 +303,19 @@ describe('e2e_oxide_escape', () => {
     );
 
     it(
-      "TEE refuses to sign when the spend's masterNullifierSecretKey doesn't derive to the owner's npk_m",
+      "TEE refuses to sign when the spend's masterNullifierHidingKey doesn't derive to the owner's npk_m",
       async () => {
         // The owner address preimage commits to `masterNullifierPublicKey`. The TEE rederives that
-        // pubkey from the supplied `masterNullifierSecretKey` and rejects the spend if the result
+        // pubkey from the supplied `masterNullifierHidingKey` and rejects the spend if the result
         // doesn't match — i.e. an attacker can't substitute their own (or any unrelated) master key
         // while keeping the rest of the spend witness honest. We exercise this by intercepting
-        // `bridge.resolveSpendMetadata` and replacing the `masterNullifierSecretKey` field with a
+        // `bridge.resolveSpendMetadata` and replacing the `masterNullifierHidingKey` field with a
         // freshly-random scalar; the rest of the metadata (owner preimage, signature, hints) stays
         // valid, so the earlier `validateOwnerPreimage` check passes and we land on the master-key
         // assertion.
         const tamperedResolver: SpendMetadataResolver = async nullified => {
           const original = await bridgeA.resolveSpendMetadata(nullified);
-          return { ...original, masterNullifierSecretKey: GrumpkinScalar.random() };
+          return { ...original, masterNullifierHidingKey: GrumpkinScalar.random() };
         };
 
         await expect(
@@ -323,7 +323,7 @@ describe('e2e_oxide_escape', () => {
             archive: frozenArchive,
             resolveSpendMetadata: tamperedResolver,
           }),
-        ).rejects.toThrow(/Master nullifier secret key does not match/);
+        ).rejects.toThrow(/Master nullifier hiding key does not match/);
       },
       TIMEOUT,
     );

@@ -75,7 +75,7 @@ generate_verifier() {
 
 generate() {
   generate_verifier \
-    "${FROZEN_NOTES_EXIT_VK:-$ROOT/noir-projects/asserted_token_escape_door/target/keys/vk}" \
+    "${FROZEN_NOTES_EXIT_VK:-$ROOT/noir-projects/frozen_notes_escape_door/target/keys/vk}" \
     src/oxide/generated/FrozenNotesEscapeDoorVerifier.sol \
     FrozenNotesEscapeDoorVerifier
   generate_verifier \

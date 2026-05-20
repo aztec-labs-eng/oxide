@@ -2,7 +2,7 @@
 // It proves, against that archive root, that:
 //
 //   1. The supplied block header is anchored to `archive_root`.
-//   2. For each active input note, the supplied master nullifier secret key is the one bound to that note's owner,
+//   2. For each active input note, the supplied master nullifier hiding key is the one bound to that note's owner,
 //      so the siloed nullifier the circuit computes is exactly the one the contract would emit.
 //   3. None of those siloed nullifiers are in the nullifier tree.
 //   4. The active AssertedNotes exist in the note hash tree, and their amounts sum to the public `amount` the L1
@@ -71,16 +71,16 @@ pub struct InputNote {
     // Owner of this specific note. Notes in a single proof may have different owners.
     pub owner: AztecAddress,
     // Owner's master public keys and partial address. Together they hash to `owner`, fixing which `npk_m`
-    // (and therefore which `nsk_m`) is valid for this note.
+    // (and therefore which `nhk_m`) is valid for this note.
     pub public_keys: PublicKeys,
     pub partial_address: PartialAddress,
-    // Owner's master nullifier secret key. The circuit derives this note's `nhk_app` from it rather than
+    // Owner's master nullifier hiding key. The circuit derives this note's `nhk_app` from it rather than
     // taking `nhk_app` directly, so the prover cannot pick a different secret to compute a different
     // nullifier for the same note. Bound to `owner` via `public_keys` and `partial_address`.
-    pub nsk_m: Scalar,
+    pub nhk_m: Scalar,
     // Grumpkin-Schnorr-Poseidon2 signature over `auth_message = poseidon2([unique_note_hash, l1_recipient],
     // DOM_SEP__FORCED_EXIT_AUTH)` under the owner's master tagging public key (`public_keys.tpk_m`). Acts as a second
-    // authorization factor alongside `nsk_m`: a leak of just one of the two master keys is no longer sufficient to
+    // authorization factor alongside `nhk_m`: a leak of just one of the two master keys is no longer sufficient to
     // escape a note. Verified inside the `is_active` gate (the schnorr library's `assert_valid_signature` panics on
     // zero scalars, so padding slots, which carry zeros, must be skipped).
     pub signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
@@ -146,17 +146,17 @@ fn main(
     for i in 0..FROZEN_NOTES_EXIT_NULLIFIER_COUNT {
         let n = notes[i];
 
-        // Bind `n.nsk_m` to `n.owner` and derive this note's `nhk_app` from it.
+        // Bind `n.nhk_m` to `n.owner` and derive this note's `nhk_app` from it.
         //  - `(n.public_keys, n.partial_address)` must hash to `n.owner`, which fixes which `npk_m` is valid (the
         //    contract's `get_public_keys` does the same check via the PXE oracle).
-        //  - `n.nsk_m * G == n.public_keys.npk_m`, so `n.nsk_m` is the master nullifier secret of `n.owner`
+        //  - `n.nhk_m * G == n.public_keys.npk_m`, so `n.nhk_m` is the master nullifier hiding key of `n.owner`
         //    (mirrors the kernel's `validate_key_validation_request`).
         //  - `compute_app_siloed_secret_key` then yields the same `nhk_app` the contract obtains via
         //    `request_nhk_app`, so the prover has no degree of freedom in choosing this note's nullifier.
         let derived_owner = AztecAddress::compute(n.public_keys, n.partial_address);
-        let derived_npk_m: Point = derive_public_key(n.nsk_m).into();
+        let derived_npk_m: Point = derive_public_key(n.nhk_m).into();
         let nhk_app =
-            compute_app_siloed_secret_key(n.nsk_m, contract_address, DOM_SEP__NHK_M as Field);
+            compute_app_siloed_secret_key(n.nhk_m, contract_address, DOM_SEP__NHK_M as Field);
 
         // Reconstruct the leaf the protocol inserted into the note hash tree. The inner hash
         // mirrors `AssertedNote::compute_note_hash` via `asserted_token_lib`; the protocol's
@@ -195,7 +195,7 @@ fn main(
             assert_eq(
                 derived_npk_m,
                 n.public_keys.npk_m.inner,
-                "nsk_m does not match owner's npk_m",
+                "nhk_m does not match owner's npk_m",
             );
             assert(note_in_tree, "note not present in note hash tree");
             assert(low_leaf_present, "low nullifier preimage is empty");
@@ -204,7 +204,7 @@ fn main(
             // Second authorization factor: a Grumpkin-Schnorr-Poseidon2 signature under `tpk_m` over a
             // digest binding the specific note (`unique_note_hash`, which bakes in amount, owner, randomness,
             // storage slot, note_nonce, and contract_address) and the destination (`l1_recipient`). Without
-            // also holding `tsk_m`, a leak of `nsk_m` alone cannot produce a valid proof; with both keys
+            // also holding `tsk_m`, a leak of `nhk_m` alone cannot produce a valid proof; with both keys
             // bound by the same address preimage, the proof retains its existing soundness.
             let auth_message = poseidon2_hash_with_separator(
                 [unique_note_hash, l1_recipient.to_field()],

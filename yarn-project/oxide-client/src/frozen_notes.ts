@@ -110,7 +110,7 @@ export async function isFrozenNoteWithdrawn(
   const nullifier = await computeNoteNullifier(
     args.note.provenNoteHash,
     args.contract,
-    spendMeta.masterNullifierSecretKey,
+    spendMeta.masterNullifierHidingKey,
   );
   return portal.isForcedExitNullifierSpent(nullifier);
 }
@@ -166,7 +166,7 @@ export async function buildFrozenNotesExitProof(
 
   const noteNullifiers = await Promise.all(
     args.notes.map((note, i) =>
-      computeNoteNullifier(note.provenNoteHash, args.contract, spendMetadata[i]!.masterNullifierSecretKey),
+      computeNoteNullifier(note.provenNoteHash, args.contract, spendMetadata[i]!.masterNullifierHidingKey),
     ),
   );
   const lowNullifierMembershipWitnesses = await Promise.all(
@@ -249,9 +249,9 @@ export async function buildFrozenNotesExitProof(
 async function computeNoteNullifier(
   provenNoteHash: Fr,
   contractAddress: AztecAddress,
-  masterNullifierSecretKey: GrumpkinScalar,
+  masterNullifierHidingKey: GrumpkinScalar,
 ): Promise<Fr> {
-  const appNullifierHidingKey = await computeAppNullifierHidingKey(masterNullifierSecretKey, contractAddress);
+  const appNullifierHidingKey = await computeAppNullifierHidingKey(masterNullifierHidingKey, contractAddress);
   const innerNullifier = await poseidon2HashWithSeparator(
     [provenNoteHash, appNullifierHidingKey],
     DomainSeparator.NOTE_NULLIFIER,
@@ -284,7 +284,7 @@ async function buildProofInputNotes(
         nmw.leafPreimage,
         nmw.withoutPreimage(),
         spend.ownerAddressPreimage,
-        spend.masterNullifierSecretKey,
+        spend.masterNullifierHidingKey,
         signatures[i]!,
       );
     }),

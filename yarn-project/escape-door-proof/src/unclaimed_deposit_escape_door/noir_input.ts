@@ -21,7 +21,7 @@ export function buildUnclaimedDepositExitNoirInput(input: UnclaimedDepositExitPr
     block_header: mapBlockHeader(input.blockHeader),
     block_header_archive_sibling_path: input.blockHeaderArchiveSiblingPath.map(fieldStr),
     l1_portal: { inner: fieldStr(input.l1Portal.toField()) },
-    shared_secret: fieldStr(input.sharedSecret),
+    message_secret: fieldStr(input.sharedSecret),
     l2_recipient: { inner: fieldStr(input.l2Recipient.toField()) },
     message_leaf_index: fieldStr(input.messageLeafIndex),
     message_membership_sibling_path: input.messageMembershipSiblingPath.map(fieldStr),

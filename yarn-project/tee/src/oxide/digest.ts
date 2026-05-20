@@ -39,7 +39,7 @@ const TEE_SIG_DOMAIN_EXIT_FINALIZED = 2;
 
 /**
  * Domain separator for the L1-verified frozen-notes forced exit (escape route via the L2 note set,
- * proven by the `asserted_token_escape_door` circuit). Must stay in lockstep with
+ * proven by the `frozen_notes_escape_door` circuit). Must stay in lockstep with
  * `TEEPortal.sol::TEE_SIG_DOMAIN_FROZEN_NOTES_EXIT`.
  */
 const TEE_SIG_DOMAIN_FROZEN_NOTES_EXIT = 3;

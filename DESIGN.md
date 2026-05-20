@@ -34,7 +34,7 @@ We also assume the AWS Nitro hardware platform and root-of-trust certificate beh
 
 - The TEE validates a specific custom token contract logic only
 - The token is purely private: no interactions with public state other than L1 deposits/withdrawals
-- Authorization of transfers on the TEE side comes from knowledge of the NSK. If the L2 is compromised, traditional account-abstracted authorization no longer applies. Any balance owned by escrow contracts / key-compromised users relying entirely on account abstraction to authorize note transfers is immediately compromised.
+- Authorization of transfers on the TEE side comes from knowledge of the NHK. If the L2 is compromised, traditional account-abstracted authorization no longer applies. Any balance owned by escrow contracts / key-compromised users relying entirely on account abstraction to authorize note transfers is immediately compromised.
 - Notes are not autonomously composable; see [the big caveat](#the-big-caveat).
 
 ## Actors
@@ -173,7 +173,7 @@ With the knowledge of what will happen, the user chooses an `anchorBlockHash` an
 - All the effects of the tx hash where the note was received
 - A membership proof of those effects → sponge blob hash → block header → archive root → `anchorBlockHash` (we'll call this a tx effects ancestor proof)
 - The preimage of the spender's account address
-- The spender's NSK
+- The spender's NHK
 - The note preimage including the signature
 - A membership proof of the spent note's signing block hash → current `anchorBlockHash`
 - A membership proof `noteSignerPublicKey` → `publicDataTreeRoot` → current `anchorBlockHash`
@@ -181,7 +181,7 @@ With the knowledge of what will happen, the user chooses an `anchorBlockHash` an
 With that information, the enclave can validate the spend, by checking:
 
 - The owner address matches the address preimage passed in
-- The NSK is the NSK of the address preimage passed in
+- The NHK is the NHK of the address preimage passed in
 - The tx effects ancestor proof is valid (the spent note's creation tx happened in the past of `anchorBlockHash`)
 - The effects of the creation tx follow the rules
   - The siloed note hash that was signed produces exactly one unique note hash in the effects following protocol uniquefying rules
@@ -364,7 +364,7 @@ Inside the proof, the user must show that for each active note:
 - The withdrawal is to `l1Recipient`
 - A Grumpkin-Schnorr-Poseidon2 signature under the owner's master tagging public key (`tpk_m`, from the address preimage) authorizes the per-note message `poseidon2([unique_note_hash, l1Recipient], DOM_SEP__FORCED_EXIT_AUTH)`
 
-Escaping a note therefore requires holding both `nsk_m` (to derive `nhk_app` and produce the published nullifier) and `tsk_m` (to satisfy the Schnorr check under `tpk_m`). The two master keys are independent fields of the address preimage, so a leak of either one alone is insufficient. Binding `l1Recipient` into the signed message also pins the destination: an observed signature can only be replayed against the recipient it was issued for.
+Escaping a note therefore requires holding both `nhk_m` (to derive `nhk_app` and produce the published nullifier) and `tsk_m` (to satisfy the Schnorr check under `tpk_m`). The two master keys are independent fields of the address preimage, so a leak of either one alone is insufficient. Binding `l1Recipient` into the signed message also pins the destination: an observed signature can only be replayed against the recipient it was issued for.
 
 Because the frozen archive itself cannot be updated, the L1 portal keeps an extra nullifier mapping for forced-exit-spent nullifiers. The effective nullifier set is therefore:
 

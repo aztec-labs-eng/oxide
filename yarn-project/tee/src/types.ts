@@ -188,7 +188,7 @@ export const NoteDataSchema = zodFor<NoteData>()(
 export interface SpendValidationData {
   note: NoteData;
   ownerAddressPreimage: CompleteAddress;
-  masterNullifierSecretKey: GrumpkinScalar;
+  masterNullifierHidingKey: GrumpkinScalar;
   creationEffects: TxEffect;
   hints: AncestorEffectsHints;
   signature: GrumpkinPoseidonSignature;
@@ -205,7 +205,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
   z.object({
     note: NoteDataSchema,
     ownerAddressPreimage: completeAddressSchema,
-    masterNullifierSecretKey: GrumpkinScalar.schema,
+    masterNullifierHidingKey: GrumpkinScalar.schema,
     creationEffects: TxEffect.schema,
     hints: AncestorEffectsHintsSchema,
     signature: GrumpkinPoseidonSignatureSchema,
