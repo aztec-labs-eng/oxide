@@ -122,20 +122,26 @@ fn main(
     let _bound_chain_id = chain_id;
     let _bound_rollup_version = rollup_version;
 
-    // TODO: This is broken because we need to prove that the header corresponds to the latest block and not any block
-    // in archive - if we don't constrain this then proving nullifier non-inclusion is not safe and the note can be
-    // double spent.
-    // Check that the block header is anchored to the pinned archive root.
+    // 1. We need to prove that the provided block header is the latest block in the frozen archive for the note
+    //    nullifier non-inclusion proof performed below to be legitimate. We achieve this by:
+    //      i.  proving the block header is a leaf in the frozen archive,
+    //      ii. proving there is zero leaf at that same index in block_header.last_archive using the same sibling path
+    //          as in point i.
+    //
+    // Note: If we didn't constrain the block header to be the last header in the archive an attacker could double
+    // spend the note by spending the note before the rollup got frozen and then once again withdrawing with this
+    // circuit by choosing an older block header that did not contain the note nullifier.
+    let archive_witness = MembershipWitness {
+        leaf_index: block_header.block_number() as Field,
+        sibling_path: block_header_archive_sibling_path,
+    };
     assert(
-        check_membership(
-            block_header.hash(),
-            MembershipWitness {
-                leaf_index: block_header.block_number() as Field,
-                sibling_path: block_header_archive_sibling_path,
-            },
-            archive_root,
-        ),
+        check_membership(block_header.hash(), archive_witness, archive_root),
         "block header is not in the archive",
+    );
+    assert(
+        check_membership(0, archive_witness, block_header.last_archive.root),
+        "block_header is not the latest block in the frozen archive",
     );
 
     let note_hash_tree_root = block_header.state.partial.note_hash_tree.root;
