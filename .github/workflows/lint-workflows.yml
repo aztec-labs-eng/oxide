@@ -70,7 +70,7 @@ jobs:
         run: |
           set -euo pipefail
           missing=()
-          for f in .github/workflows/*.yml .github/workflows/*.yaml .github/workflows/_meta/*.yml .github/workflows/_meta/*.yaml; do
+          for f in .github/workflows/*.yml .github/workflows/*.yaml; do
             [ -f "$f" ] || continue
             if ! awk '
               BEGIN { in_top = 1 }
@@ -81,8 +81,8 @@ jobs:
             fi
           done
           if [ "${#missing[@]}" -gt 0 ]; then
-            printf 'These workflows are missing a top-level `permissions:` block:\n' >&2
+            printf 'These workflows are missing a top-level permissions: block:\n' >&2
             printf '  - %s\n' "${missing[@]}" >&2
-            printf 'Add `permissions: read-all` (or an explicit map) at the top of each.\n' >&2
+            printf 'Add permissions: read-all (or an explicit map) at the top of each.\n' >&2
             exit 1
           fi

@@ -472,9 +472,11 @@ jobs:
           add="$(echo "$json"     | jq '[.resource_changes[]? | select(.change.actions | contains(["create"])) ] | length')"
           change="$(echo "$json"  | jq '[.resource_changes[]? | select(.change.actions | contains(["update"])) ] | length')"
           destroy="$(echo "$json" | jq '[.resource_changes[]? | select(.change.actions | contains(["delete"])) ] | length')"
-          echo "add=$add" >> "$GITHUB_OUTPUT"
-          echo "change=$change" >> "$GITHUB_OUTPUT"
-          echo "destroy=$destroy" >> "$GITHUB_OUTPUT"
+          {
+            echo "add=$add"
+            echo "change=$change"
+            echo "destroy=$destroy"
+          } >> "$GITHUB_OUTPUT"
           echo "Plan: $add to add, $change to change, $destroy to destroy"
 
       - name: Emit deploy event
@@ -938,10 +940,12 @@ jobs:
               exit 1
             fi
           done
-          echo "registration_ui_distribution_id=$reg_dist" >> "$GITHUB_OUTPUT"
-          echo "predicate_docs_distribution_id=$pred_dist" >> "$GITHUB_OUTPUT"
-          echo "registration_ui_url=https://${reg_domain}/" >> "$GITHUB_OUTPUT"
-          echo "predicate_docs_url=https://${pred_domain}/" >> "$GITHUB_OUTPUT"
+          {
+            echo "registration_ui_distribution_id=$reg_dist"
+            echo "predicate_docs_distribution_id=$pred_dist"
+            echo "registration_ui_url=https://${reg_domain}/"
+            echo "predicate_docs_url=https://${pred_domain}/"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Fetch dev.json from env-registry bucket
         # Copy the source-of-truth dev.json into each static-site dist before
