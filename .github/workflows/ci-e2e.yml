@@ -35,6 +35,41 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Ratchet — e2e matrix covers every test file
+        # Fail fast (before the ~3.5m bootstrap) if the static matrix has
+        # drifted from reality: every `src/*.test.*` file must be a matrix
+        # suite and vice-versa, and every suite must be gated in ci-required.
+        # This is what keeps the matrix safe to hardcode instead of going
+        # fully dynamic (which would break ci-required's name-based gating).
+        # jest's testRegex is `.*\.test\.(js|mjs|ts)$`; mirror it here.
+        run: |
+          set -euo pipefail
+          wf=.github/workflows/ci-e2e.yml
+          req=.github/workflows/ci-required.yml
+          files=$(
+            cd yarn-project/end-to-end-oxide/src || exit 1
+            for f in *.test.js *.test.mjs *.test.ts; do
+              [ -e "$f" ] || continue
+              printf '%s\n' "${f%.test.*}"
+            done | sort -u
+          )
+          matrix=$(yq '.jobs.e2e.strategy.matrix.suite[]' "$wf" | sort -u)
+          if [ "$files" != "$matrix" ]; then
+            echo "::error::ci-e2e matrix is out of sync with src/*.test.* files."
+            echo "Only in test files (add to matrix + ci-required):"
+            comm -23 <(echo "$files") <(echo "$matrix") || true
+            echo "Only in matrix (stale entry — file renamed/deleted?):"
+            comm -13 <(echo "$files") <(echo "$matrix") || true
+            exit 1
+          fi
+          rc=0
+          while IFS= read -r s; do
+            [ -n "$s" ] || continue
+            grep -qF "e2e: $s" "$req" \
+              || { echo "::error::ci-required.yml does not gate 'e2e: $s'"; rc=1; }
+          done <<< "$matrix"
+          exit $rc
+
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
