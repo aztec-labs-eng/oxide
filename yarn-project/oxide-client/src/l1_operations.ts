@@ -367,7 +367,6 @@ async function submitWithdrawal(
     archive,
     l1Recipient: args.l1Recipient,
     amount: args.amount,
-    frozen: !!args.frozen,
   });
 
   if (args.frozen) {
@@ -439,9 +438,10 @@ async function computeWithdrawalWitness(
 
 /**
  * Build the anchor + ancestry-effects witness the TEE needs to sign the exit finalisation, then
- * sign it (frozen vs normal). After signing, verifies the TEE's message hash matches what an L1
- * verifier will recompute from `(contract, portal, l1Recipient, amount)` — a mismatch means the
- * inputs were inconsistent and the on-chain call would revert.
+ * sign it. After signing, verifies the TEE's message hash matches what an L1 verifier will
+ * recompute from `(contract, portal, l1Recipient, amount)` — a mismatch means the inputs were
+ * inconsistent and the on-chain call would revert. The same digest covers both `TEEPortal.withdraw`
+ * and `TEEPortal.withdrawPendingMessage`; only the archive root differs (caller's responsibility).
  */
 async function signWithdrawFinalization(
   { portal, node, signer, contract }: L1SubmitContext,
@@ -455,8 +455,6 @@ async function signWithdrawFinalization(
     archive: ArchiveRef;
     l1Recipient: EthAddress;
     amount: bigint;
-    /** `true` to call `signFrozenExitFinalization`, `false` for `signExitFinalization`. */
-    frozen: boolean;
   },
 ): Promise<ExitFinalizationOutput> {
   const archiveAnchorBlockHash = await args.archive.witnessReferenceBlock.hash();
@@ -481,7 +479,7 @@ async function signWithdrawFinalization(
     await hints.txEffectsHints.txBlockHeader.hash(),
   );
 
-  const finalizationInput = {
+  const finalization = await signer.signExitFinalization({
     archiveRoot: args.archive.root,
     creationEffects: effects,
     hints,
@@ -489,10 +487,7 @@ async function signWithdrawFinalization(
     exit: { l1Recipient: args.l1Recipient, amount: args.amount },
     anchorBlockHashMembershipWitness,
     signerApprovalWitness,
-  };
-  const finalization = args.frozen
-    ? await signer.signFrozenExitFinalization(finalizationInput)
-    : await signer.signExitFinalization(finalizationInput);
+  });
 
   const expectedMessageHash = computeL2ToL1MessageHash({
     l2Sender: contract,

@@ -28,7 +28,6 @@ export const RPC_METHODS = {
     result: SignTokenOperationOutputSchema,
   },
   signExitFinalization: { params: ExitFinalizationInputSchema, result: ExitFinalizationOutputSchema },
-  signFrozenExitFinalization: { params: ExitFinalizationInputSchema, result: ExitFinalizationOutputSchema },
   signFrozenNotesExitFinalization: {
     params: FrozenNotesExitFinalizationInputSchema,
     result: FrozenNotesExitFinalizationOutputSchema,
