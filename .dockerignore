@@ -12,5 +12,6 @@ yarn-project/*/.tsbuildinfo
 *.pem
 *.key
 
-# L1-contracts submodule + Solidity sources — the enclave never touches them.
+# L1-contracts submodule + Solidity sources. Neither the enclave image nor the
+# proxy image touches them; keep the whole tree out of every build context.
 l1-contracts

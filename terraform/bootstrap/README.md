@@ -54,11 +54,6 @@ After migration, `terraform plan` should always show "No changes" against a clea
 - If the S3 bucket exists but state never made it in, you can re-run `terraform init -migrate-state` after restoring the backup; Terraform will overwrite the empty S3 object.
 - If the bucket itself is missing or partly created, you have to re-apply locally. `prevent_destroy = true` on the bucket + lock table makes accidental deletion hard, but a manual `aws s3 rb` will defeat it — don't.
 
-## Boundary with the existing CFN stacks
+## Boundary with org-managed CloudFormation
 
-Terraform manages only the resources declared in this module. The pre-existing CloudFormation stacks live alongside untouched:
-
-- `oxide-tee-test` (live test rig from `enclave/aws/stack.yaml`).
-- `StackSet-AWS-QuickSetup-SSM-*` (org-managed; not ours).
-
-If you `terraform destroy` this module, those stacks are unaffected (different resource types, no Terraform state ownership). If you `aws cloudformation delete-stack oxide-tee-test`, Terraform is unaffected. Keep the boundary clean by never editing the CFN stack through Terraform.
+Terraform manages only the resources declared in this module. Org-managed CloudFormation lives alongside untouched — notably `StackSet-AWS-QuickSetup-SSM-*` (not ours). A `terraform destroy` here leaves those unaffected (different resource types, no Terraform state ownership). Keep the boundary clean by never importing org-managed CFN resources into Terraform.

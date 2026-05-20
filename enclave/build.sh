@@ -33,18 +33,33 @@ SOURCE_HASH=$(
     } | sha256sum | cut -d' ' -f1
 )
 
-echo "Building oxide-tee Docker image (SOURCE_HASH=${SOURCE_HASH})"
+# SOURCE_DATE_EPOCH stamps deterministic mtimes inside the image. Default to the
+# tag-commit's timestamp when inside a git checkout; fall back to 0 otherwise.
+# cd-dev pins this explicitly via the workflow so two runs against the same SHA
+# produce byte-identical images.
+SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "${REPO_ROOT}" log -1 --format=%ct HEAD 2>/dev/null || echo 0)}"
+
+echo "Building oxide-tee Docker image (SOURCE_HASH=${SOURCE_HASH}, SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH})"
 echo "  bridge: l1Portal=${PORTAL_ADDRESS} l1ChainId=${L1_CHAIN_ID}"
 echo "  bridge: l2Bridge=${L2_TOKEN_ADDRESS} rollupVersion=${ROLLUP_VERSION}"
+# Build-args listed in stable alphabetical order — a different order can affect
+# layer-cache lookup hashes on some buildkit versions, surfacing as spurious
+# "non-reproducible" diffs even when the underlying inputs are identical.
 docker build \
-    --build-arg "SOURCE_HASH=${SOURCE_HASH}" \
-    --build-arg "PORTAL_ADDRESS=${PORTAL_ADDRESS}" \
     --build-arg "L1_CHAIN_ID=${L1_CHAIN_ID}" \
     --build-arg "L2_TOKEN_ADDRESS=${L2_TOKEN_ADDRESS}" \
+    --build-arg "PORTAL_ADDRESS=${PORTAL_ADDRESS}" \
     --build-arg "ROLLUP_VERSION=${ROLLUP_VERSION}" \
+    --build-arg "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}" \
+    --build-arg "SOURCE_HASH=${SOURCE_HASH}" \
     -t "${IMAGE_TAG}" \
     -f "${SCRIPT_DIR}/Dockerfile" \
     "${REPO_ROOT}"
+
+# Record the resolved image ID + image digest for the reproducibility test.
+IMAGE_DIGEST=$(docker image inspect "${IMAGE_TAG}" --format '{{.Id}}')
+echo "Image ID: ${IMAGE_DIGEST}"
+echo "${IMAGE_DIGEST}" > "${SCRIPT_DIR}/image.id"
 
 if ! command -v nitro-cli >/dev/null 2>&1; then
     echo "nitro-cli not found — skipping EIF build. Run on a Nitro-capable host to produce ${EIF_PATH}."

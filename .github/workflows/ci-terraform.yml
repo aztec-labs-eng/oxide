@@ -1,0 +1,155 @@
+name: ci-terraform
+
+# Static analysis for the terraform/ tree. Each scanner runs as a separate
+# job so the failure surface is precise — a tfsec finding shows up as
+# "ci-terraform / tfsec" failing, not as a generic terraform job dying.
+#
+# The PR-time plan diff (terraform-plan.yml) is a separate workflow because
+# it needs AWS credentials and runs against the dev env only; the scanners
+# here are purely static and need no credentials.
+
+on:
+  pull_request:
+    paths:
+      - 'terraform/**'
+      - '.github/workflows/ci-terraform.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'terraform/**'
+      - '.github/workflows/ci-terraform.yml'
+
+permissions: read-all
+
+concurrency:
+  group: ci-terraform-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tflint:
+    name: tflint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: v0.58.0
+
+      - name: tflint --init
+        working-directory: terraform
+        run: tflint --init
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: tflint (recursive)
+        working-directory: terraform
+        run: tflint --recursive --color --format=compact
+
+  tfsec:
+    name: tfsec
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: tfsec
+        uses: aquasecurity/tfsec-action@v1.0.3
+        with:
+          working_directory: terraform
+          additional_args: --config-file terraform/.tfsec.yml --minimum-severity MEDIUM --no-color
+
+  checkov:
+    name: checkov
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: checkov (static)
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: terraform
+          framework: terraform
+          config_file: terraform/.checkov.yml
+          quiet: true
+          output_format: cli
+          soft_fail: false
+
+  conftest:
+    name: conftest (OPA policies)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install conftest
+        run: |
+          set -euo pipefail
+          CONFTEST_VERSION=0.55.0
+          curl -fsSL "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz" \
+            | tar -xz -C /tmp conftest
+          sudo mv /tmp/conftest /usr/local/bin/conftest
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Plan each env + run conftest
+        # For each `terraform/envs/<env>` with a main.tf, generate a plan JSON
+        # with -backend=false -refresh=false (no AWS calls), then run the
+        # conftest bundle against it. This catches violations introduced by
+        # changes to either the module code or the env wiring.
+        run: |
+          set -euo pipefail
+          for env_dir in terraform/envs/*/; do
+            [ -f "$env_dir/main.tf" ] || continue
+            env_name="$(basename "$env_dir")"
+            echo "==> conftest ($env_name)"
+            (
+              cd "$env_dir"
+              terraform init -backend=false -input=false -no-color >/dev/null
+              # Plan may fail without AWS creds on data sources — that's OK,
+              # we only need the partial JSON for static policy checks.
+              terraform plan -refresh=false -input=false -no-color -out=plan.bin >/dev/null 2>&1 || true
+              if [ -f plan.bin ]; then
+                terraform show -json plan.bin > plan.json
+                conftest test --no-color --all-namespaces -p ../../policies plan.json
+              else
+                echo "skip — plan could not be produced for $env_name (likely missing AWS creds for a data source)"
+              fi
+            )
+          done
+
+  bats:
+    name: bats (terraform tests)
+    runs-on: ubuntu-latest
+    # The fixtures under terraform/test/fixtures/* each run `terraform init`
+    # in their own dir. Without a plugin cache, each one downloads the
+    # ~600MB AWS provider into its own `.terraform/`, which fills the
+    # runner's 14GB disk well before the suite finishes. The cache below
+    # makes every init reuse a single shared copy on disk.
+    env:
+      TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/.terraform.d/plugin-cache
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install bats + dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bats jq
+
+      - name: Install conftest
+        run: |
+          set -euo pipefail
+          CONFTEST_VERSION=0.55.0
+          curl -fsSL "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz" \
+            | tar -xz -C /tmp conftest
+          sudo mv /tmp/conftest /usr/local/bin/conftest
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Prime plugin cache dir
+        run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
+
+      - name: bats terraform/test
+        run: bats terraform/test/

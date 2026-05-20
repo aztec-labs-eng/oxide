@@ -7,8 +7,23 @@
 # socat bridge from VSOCK to TCP loopback. No KMS, no outbound network.
 
 # ---------- Stage 1: builder ----------
-FROM node:24-slim AS builder
+# Base image pinned by manifest-list digest so a Hub re-tag of `node:24-slim` can't
+# silently re-flow the build. To rotate: pull `node:24-slim`, take the top-level
+# `Digest:` line, paste below, run enclave/test/reproduce.sh to confirm the EIF
+# sha256 (and PCR0, on a Nitro host) still match. Last rotated 2026-05-19.
+FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS builder
 WORKDIR /repo
+
+# Reproducibility envelope. SOURCE_DATE_EPOCH is consumed by Debian's apt tooling
+# and Node's bundler outputs to stamp deterministic mtimes; the locale + TZ pins
+# keep `sort`, `find`, and any tool that prints dates/strings consistent across
+# runners. Pass SOURCE_DATE_EPOCH from build.sh (default 0 = epoch, which is good
+# enough for byte-identical builds of the same SHA).
+ARG SOURCE_DATE_EPOCH=0
+ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    TZ=UTC
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 make g++ git ca-certificates \
@@ -55,8 +70,14 @@ RUN cd yarn-project && \
     yarn workspaces focus @oxide/tee @oxide/tee-enclave --production
 
 # ---------- Stage 2: runtime ----------
-FROM node:24-slim AS runtime
+FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS runtime
 WORKDIR /app
+
+ARG SOURCE_DATE_EPOCH=0
+ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    TZ=UTC
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       socat curl ca-certificates \

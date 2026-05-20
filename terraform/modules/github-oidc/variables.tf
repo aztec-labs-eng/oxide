@@ -7,14 +7,16 @@ variable "account_id" {
   }
 }
 
+# tflint-ignore: terraform_unused_declarations
 variable "github_owner" {
-  description = "GitHub org or user that owns the repo. For oxide this is aztec-labs-eng."
+  description = "GitHub org or user that owns the repo. For oxide this is aztec-labs-eng. Currently informational — subject_patterns embed the owner directly; the var is kept for future precondition validation that subject_patterns match this owner."
   type        = string
   default     = "aztec-labs-eng"
 }
 
+# tflint-ignore: terraform_unused_declarations
 variable "github_repo" {
-  description = "Repo name (without owner). Used as the `repo:OWNER/REPO:...` prefix in the OIDC sub claim."
+  description = "Repo name (without owner). Used as the `repo:OWNER/REPO:...` prefix in the OIDC sub claim. Currently informational — see github_owner."
   type        = string
   default     = "oxide"
 }

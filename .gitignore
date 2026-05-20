@@ -24,14 +24,15 @@ Prover.toml
 lcov.info
 
 # Terraform working dirs and per-stack state. We commit .terraform.lock.hcl for
-# the bootstrap and env stacks (provider-version pinning); test fixtures keep
-# their lock files local so adding a new fixture doesn't drag dependency churn
-# into the diff.
+# the bootstrap and env stacks (provider-version pinning); reusable modules and
+# test fixtures keep their lock files local so consumers — not the module — own
+# the pinned provider versions.
 .terraform/
 *.tfstate
 *.tfstate.*
 *.tfvars
 !*.tfvars.example
+terraform/modules/**/.terraform.lock.hcl
 terraform/test/fixtures/**/.terraform.lock.hcl
 
 # Saved plan files. Ephemeral, single-state-bound, occasionally contain values
@@ -40,4 +41,11 @@ terraform/test/fixtures/**/.terraform.lock.hcl
 *.tfplan.json
 plan.bin
 plan.json
+
+enclave/image.id
+
+# Per-issue scratch directories (logs, captured artifacts, ad-hoc setup scripts)
+# used during manual ops + dry-runs. Convention: `.gk-<linear-id>/` at repo root.
+# Anything worth preserving is lifted into the tree before the dir is discarded.
+.gk-*/
 

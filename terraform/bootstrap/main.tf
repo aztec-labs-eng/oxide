@@ -23,6 +23,9 @@ module "account" {
 # ---------- KMS key for state encryption ----------
 
 data "aws_iam_policy_document" "tfstate_kms" {
+  # checkov:skip=CKV_AWS_109:KMS key policies must grant kms:* to :root so IAM-based delegation works (AWS-documented pattern). Trust is bounded by the account boundary.
+  # checkov:skip=CKV_AWS_111:Same as CKV_AWS_109 — the kms:* on :root is the canonical KMS key-policy idiom.
+  # checkov:skip=CKV_AWS_356:Same as CKV_AWS_109 — resources="*" is required because the key policy is attached to the key itself.
   statement {
     sid     = "RootAdmin"
     actions = ["kms:*"]
@@ -48,6 +51,7 @@ resource "aws_kms_alias" "tfstate" {
 
 # ---------- S3 state bucket ----------
 
+# tfsec:ignore:aws-s3-enable-bucket-logging Access logging on the tfstate bucket would require a second log-destination bucket which itself would need logging — turtles all the way down. CloudTrail data events on the org cover S3 access for forensics; we keep this bucket logging-free by design.
 resource "aws_s3_bucket" "tfstate" {
   bucket = local.state_bucket_name
 
@@ -93,6 +97,7 @@ resource "aws_s3_bucket_ownership_controls" "tfstate" {
 # ---------- DynamoDB lock table ----------
 
 resource "aws_dynamodb_table" "tfstate_locks" {
+  # checkov:skip=CKV_AWS_119:Lock table holds ephemeral lock-id markers, not data. Default AWS-owned key encryption is sufficient; the CMK overhead would obscure the simple-by-design lock contract.
   name         = var.lock_table_name
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = "LockID"

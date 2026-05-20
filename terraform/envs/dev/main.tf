@@ -2,6 +2,17 @@ locals {
   account_id = "694559095512"
   env_name   = "dev"
   region     = "us-east-1"
+
+  # The cd-dev role's ARN is constructable from account + name, so consumer
+  # modules can validate the ARN at plan time even though aws_iam_role.arn
+  # is technically computed until apply.
+  cd_dev_role_arn = "arn:aws:iam::${local.account_id}:role/oxide-cd-dev"
+
+  # Pin the existing dev TEE host EC2 key pair. Created out-of-band:
+  #   aws ec2 create-key-pair --key-name oxide-tee-dev --query KeyMaterial \
+  #     --output text > ~/.ssh/oxide-tee-dev.pem && chmod 600 ~/.ssh/oxide-tee-dev.pem
+  # If this name ever changes, the nitro-host instance forces replacement.
+  ec2_key_name = "oxide-tee-dev"
 }
 
 provider "aws" {
@@ -11,6 +22,8 @@ provider "aws" {
     tags = module.account.default_tags
   }
 }
+
+# ---------- Account baseline + OIDC roles ----------
 
 module "account" {
   source     = "../../modules/oxide-account"
@@ -39,8 +52,53 @@ module "github_oidc" {
         "arn:aws:iam::aws:policy/AdministratorAccess",
       ]
     }
+
+    # cd-dev: the role cd-dev.yml assumes for every dev-* tag push. Scope
+    # is intentionally broad (PowerUserAccess) for v1 — the role needs to
+    # talk to ECR, S3, SSM, Secrets Manager, CloudFront, and EC2 SSM Run
+    # Command. PowerUserAccess covers all of those while excluding IAM
+    # management (cd-dev should never mint a role). A future tightening
+    # to a custom least-privilege policy is tracked separately.
+    "cd-dev" = {
+      description      = "cd-dev.yml deploy role. PowerUserAccess; excludes IAM."
+      subject_patterns = ["repo:aztec-labs-eng/oxide:ref:refs/tags/dev-*"]
+      managed_policy_arns = [
+        "arn:aws:iam::aws:policy/PowerUserAccess",
+      ]
+    }
   }
 }
+
+# Grant the PR-time readonly role just enough to refresh state. AWS's managed
+# ReadOnlyAccess policy intentionally omits `kms:Decrypt` (it's a data-plane
+# action), so `terraform plan` against an SSE-KMS state bucket fails without
+# this. Resource is the *alias* ARN (resolved by KMS at evaluation time) —
+# stable across key rotations and avoids a data source that wouldn't resolve
+# at plan time without AWS credentials. Attached as a standalone
+# aws_iam_role_policy rather than inline in the github_oidc module.
+data "aws_iam_policy_document" "tfstate_decrypt" {
+  statement {
+    sid       = "DecryptTfstate"
+    effect    = "Allow"
+    actions   = ["kms:Decrypt", "kms:DescribeKey"]
+    resources = ["arn:aws:kms:${local.region}:${local.account_id}:alias/oxide-tfstate"]
+  }
+}
+
+resource "aws_iam_role_policy" "ci_readonly_dev_tfstate_decrypt" {
+  name   = "tfstate-decrypt"
+  role   = "oxide-ci-readonly-dev"
+  policy = data.aws_iam_policy_document.tfstate_decrypt.json
+  # Role is created by module.github_oidc; depend on the module so the
+  # policy doesn't try to attach before the role exists.
+  depends_on = [module.github_oidc]
+}
+
+# ---------- Env registry (the static registry-of-deployments JSON) ----------
+#
+# Static config file emitted alongside the workspace types; consumed by the
+# TS scripts via codegen. Not the same thing as the env-registry-bucket
+# below (which hosts the dev.json that cd-dev appends to per-tag).
 
 module "envs" {
   source = "../../modules/env-registry"
@@ -71,4 +129,137 @@ module "envs" {
       l2         = { chain_id = 1 }
     }
   }
+}
+
+# ---------- KMS key for app-level encryption ----------
+#
+# Distinct from terraform/bootstrap's tfstate KMS key. This one encrypts:
+#   - env-registry S3 bucket
+#   - static-site S3 buckets
+#   - ECR repos (CMK upgrade from the default alias/aws/ecr)
+#   - Secrets Manager secrets
+
+resource "aws_kms_key" "dev" {
+  # checkov:skip=CKV2_AWS_64:Key uses the implicit AWS default policy (kms:* to root, IAM-based delegation) which is the AWS-recommended starting point. An explicit policy here would just restate the default and obscure the lack of any caller-specific carve-out.
+  description             = "Customer-managed KMS key for oxide dev workloads (S3, ECR, Secrets Manager)."
+  deletion_window_in_days = 30
+  enable_key_rotation     = true
+}
+
+resource "aws_kms_alias" "dev" {
+  name          = "alias/oxide-dev"
+  target_key_id = aws_kms_key.dev.key_id
+}
+
+# ---------- Container image registries ----------
+
+module "ecr" {
+  source = "../../modules/oxide-ecr"
+
+  # AWS resource tag values disallow most punctuation. Allowed set: letters
+  # (Unicode) / digits / spaces / + - = . _ : / @. The oxide-ecr module
+  # copies `description` into the `oxide:purpose` tag value, so anything
+  # outside that set (semicolons, em-dashes, smart quotes…) trips
+  # InvalidTagParameterException at create time. Stick to plain ASCII.
+  repositories = {
+    "oxide-tee" = {
+      description = "Nitro EIF wrapper image. PCR0 appears in the tag suffix."
+    }
+    "oxide-tee-proxy" = {
+      description = "HTTP-to-VSOCK proxy bundle image."
+    }
+  }
+
+  kms_key_arn = aws_kms_key.dev.arn
+}
+
+# ---------- Deployer key (value populated out-of-band) ----------
+
+module "bridge_deployer_key" {
+  source      = "../../modules/secrets"
+  name        = "oxide/dev/bridge-deployer-key"
+  description = "Dev L1 deployer EOA private key. 32-byte hex. Funded on Sepolia. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = aws_kms_key.dev.arn
+
+  allowed_reader_arns = [
+    local.cd_dev_role_arn,
+  ]
+}
+
+# ---------- Non-secret config ----------
+
+module "dev_config" {
+  source = "../../modules/ssm-params"
+  env    = local.env_name
+
+  parameters = {
+    "l1/chain-id" = {
+      description = "L1 chain ID. Sepolia for dev."
+      value       = "11155111"
+    }
+    "l1/rpc-url" = {
+      description = "L1 RPC endpoint used by deploy:bridge + the indexer."
+      value       = "https://sepolia.drpc.org"
+    }
+    "l2/aztec-node-url" = {
+      description = "Aztec testnet RPC endpoint."
+      value       = "https://rpc.testnet.aztec-labs.com"
+    }
+    "l2/rollup-version" = {
+      description = "Aztec testnet rollup version pin (hash, not sequential). Refresh from `node_getNodeInfo.result.rollupVersion` when testnet resets."
+      value       = "4127419662"
+    }
+    "l2/sponsored-fpc-address" = {
+      description = "SponsoredFPC contract on the Aztec testnet. Lets the dev deployer skip AZT funding for L2 calls."
+      value       = "0x254082b62f9108d044b8998f212bb145619d91bfcd049461d74babb840181257"
+    }
+    "l2/aztec-version" = {
+      description = "Aztec toolchain pin. Must match yarn-project/*/package.json + noir-projects/*/Nargo.toml tags."
+      value       = "4.3.0-nightly.20260513"
+    }
+  }
+}
+
+# ---------- TEE host ----------
+
+module "nitro_host" {
+  source        = "../../modules/nitro-host"
+  name          = "tee-dev"
+  key_name      = local.ec2_key_name
+  instance_type = "c5.xlarge"
+}
+
+# ---------- Env-registry bucket + CloudFront (hosts dev.json) ----------
+
+module "env_registry_bucket" {
+  source          = "../../modules/env-registry-bucket"
+  env             = local.env_name
+  bucket_name     = "oxide-env-registry-${local.env_name}"
+  kms_key_arn     = aws_kms_key.dev.arn
+  writer_role_arn = local.cd_dev_role_arn
+}
+
+# ---------- Static sites: registration UI + predicate docs ----------
+#
+# Aliases + ACM cert are deliberately not set until the root domain
+# decision (O2) lands. Both sites currently serve from their auto-generated
+# *.cloudfront.net domains.
+
+module "registration_ui" {
+  source          = "../../modules/static-site"
+  env             = local.env_name
+  purpose         = "registration-ui"
+  bucket_name     = "oxide-registration-ui-${local.env_name}"
+  kms_key_arn     = aws_kms_key.dev.arn
+  writer_role_arn = local.cd_dev_role_arn
+}
+
+module "predicate_docs" {
+  source          = "../../modules/static-site"
+  env             = local.env_name
+  purpose         = "predicate-docs"
+  bucket_name     = "oxide-predicate-docs-${local.env_name}"
+  kms_key_arn     = aws_kms_key.dev.arn
+  writer_role_arn = local.cd_dev_role_arn
+  spa_fallback    = false
 }
