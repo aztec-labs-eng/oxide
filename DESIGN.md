@@ -93,7 +93,7 @@ The `TEEPortal` contract needs some initialization parameters:
 - A pluggable compliance contract that gates `deposit` callers (expected to be a Predicate-style allow-list)
 - A `Caps` configuration: per-tx limit, global bucket cap, and a refill rate
 - It should be bound to a specific rollup version and L2 token address
-- An auto-generated Honk verifier for the escape-door circuit
+- Auto-generated Honk verifiers for the escape-door circuits, one per forced-exit flavor
 
 Enclave approval happens on-chain. Each registration verifies a Nitro attestation end-to-end against the AWS Nitro root CA via the on-chain `NitroValidator` and `CertManager`, and only binds an enclave if its PCR0 has been allow-listed. The owner's role is bootstrap-only: they approve a set of PCR0s during deployment, then **renounce** the ability to approve any further PCR0. Once renounced, the set of acceptable enclave images is final.
 

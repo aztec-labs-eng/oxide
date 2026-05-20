@@ -42,17 +42,22 @@ async function main() {
   // `--env dev` implies `--production` (the on-chain CertManager must trust the AWS Nitro root, not
   // a local test chain). Allow `--production` on `--env local` for the GK-603 dry-run flow.
   const productionMode = env === 'dev' || process.argv.includes('--production');
-  const escapeDoorVkPath = parseStringFlag(process.argv, 'escape-door-vk');
+  // One VK per escape-door circuit; their sha256s are recorded in the env registry so a client can
+  // cross-check that the on-chain verifier it's about to trust was generated from the circuit shipped
+  // in this tag.
+  const frozenNotesEscapeDoorVkPath = parseStringFlag(process.argv, 'frozen-notes-escape-door-vk');
+  const frozenMessageEscapeDoorVkPath = parseStringFlag(process.argv, 'frozen-message-escape-door-vk');
 
   let expectedRollupVersion: string | undefined;
   if (env === 'dev') {
     console.log('--env dev: hydrating L1/L2 config from SSM + Secrets Manager...');
     const config = await hydrateProcessEnvForDev();
     expectedRollupVersion = config.l2RollupVersion;
-    if (!escapeDoorVkPath) {
+    if (!frozenNotesEscapeDoorVkPath || !frozenMessageEscapeDoorVkPath) {
       throw new Error(
-        '--env dev requires --escape-door-vk <path>. The cd-dev build-circuits job uploads the VK ' +
-          'and the deploy-bridge job drops it on disk before invoking this script.',
+        '--env dev requires --frozen-notes-escape-door-vk <path> and --frozen-message-escape-door-vk <path>. ' +
+          'The cd-dev build-circuits job writes one VK per escape-door circuit and the deploy-bridge job drops ' +
+          'both on disk before invoking this script.',
       );
     }
   } else if (env !== 'local') {
@@ -61,9 +66,21 @@ async function main() {
     throw new Error(`deploy_bridge: unsupported env ${env}`);
   }
 
-  const escapeDoorVkSha256 = escapeDoorVkPath ? sha256OfFile(escapeDoorVkPath) : undefined;
-  if (escapeDoorVkSha256) {
-    console.log(`Escape-door VK sha256: ${escapeDoorVkSha256} (from ${escapeDoorVkPath})`);
+  const frozenNotesEscapeDoorVkSha256 = frozenNotesEscapeDoorVkPath
+    ? sha256OfFile(frozenNotesEscapeDoorVkPath, 'frozen-notes-escape-door-vk')
+    : undefined;
+  const frozenMessageEscapeDoorVkSha256 = frozenMessageEscapeDoorVkPath
+    ? sha256OfFile(frozenMessageEscapeDoorVkPath, 'frozen-message-escape-door-vk')
+    : undefined;
+  if (frozenNotesEscapeDoorVkSha256) {
+    console.log(
+      `frozen_notes_escape_door VK sha256: ${frozenNotesEscapeDoorVkSha256} (from ${frozenNotesEscapeDoorVkPath})`,
+    );
+  }
+  if (frozenMessageEscapeDoorVkSha256) {
+    console.log(
+      `frozen_message_escape_door VK sha256: ${frozenMessageEscapeDoorVkSha256} (from ${frozenMessageEscapeDoorVkPath})`,
+    );
   }
 
   const ctx = await setupContext({ l1: true });
@@ -243,7 +260,8 @@ async function main() {
     nitroValidator: nitroValidatorAddress.toString(),
     token: tokenAddress.toString(),
     rollupVersion: String(ctx.info.rollupVersion),
-    escapeDoorVkSha256: escapeDoorVkSha256 ?? null,
+    frozenNotesEscapeDoorVkSha256: frozenNotesEscapeDoorVkSha256 ?? null,
+    frozenMessageEscapeDoorVkSha256: frozenMessageEscapeDoorVkSha256 ?? null,
   };
   console.log('');
   console.log(`${DEPLOY_OUTPUT_SENTINEL}${JSON.stringify(deployOutput)}`);
@@ -262,10 +280,10 @@ function resolveLocalCertsDir(): string {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.local-certs');
 }
 
-function sha256OfFile(filePath: string): string {
+function sha256OfFile(filePath: string, flagName: string): string {
   const resolved = path.resolve(filePath);
   if (!existsSync(resolved)) {
-    throw new Error(`--escape-door-vk path does not exist: ${resolved}`);
+    throw new Error(`--${flagName} path does not exist: ${resolved}`);
   }
   return createHash('sha256').update(readFileSync(resolved)).digest('hex');
 }

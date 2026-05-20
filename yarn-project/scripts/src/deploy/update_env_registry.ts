@@ -42,7 +42,8 @@ const addFormats: (ajv: unknown) => void = ((addFormatsDefault as { default?: un
  *     --pcr0 abcd…(96 hex) \
  *     --eif-sha256 abcd…(64 hex) \
  *     --rollup-version 4127419662 \
- *     --escape-door-vk-sha256 abcd…(64 hex)
+ *     --frozen-notes-escape-door-vk-sha256 abcd…(64 hex) \
+ *     --frozen-message-escape-door-vk-sha256 abcd…(64 hex)
  *
  * Hard fails on schema-validation errors (invalid input or invalid resulting document); never
  * uploads a partial / malformed payload.
@@ -65,7 +66,8 @@ interface DeploymentEntry {
   pcr0: string;
   eifSha256: string;
   rollupVersion: string;
-  escapeDoorVkSha256: string;
+  frozenNotesEscapeDoorVkSha256: string;
+  frozenMessageEscapeDoorVkSha256: string;
 }
 
 interface EnvRegistry {
@@ -100,7 +102,8 @@ async function main() {
     pcr0: requireFlag('pcr0'),
     eifSha256: parseStringFlag(process.argv, 'eif-sha256') ?? '',
     rollupVersion: requireFlag('rollup-version'),
-    escapeDoorVkSha256: requireFlag('escape-door-vk-sha256'),
+    frozenNotesEscapeDoorVkSha256: requireFlag('frozen-notes-escape-door-vk-sha256'),
+    frozenMessageEscapeDoorVkSha256: requireFlag('frozen-message-escape-door-vk-sha256'),
   };
 
   const validate = loadValidator();
