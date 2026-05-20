@@ -244,9 +244,8 @@ library TEERegistrationLib {
 
     // L2 mirror message commits the secp256k1 pubkey (`pubKeyX/Y`) — same fields user_data binds.
     // L2 doesn't need the eth address; it derives the same identity from the pubkey when needed.
-    bytes32 contentHash = Hash.sha256ToField(
-      abi.encodeWithSignature("register_signer(bytes32,bytes32)", _keys.pubKeyX, _keys.pubKeyY)
-    );
+    bytes32 contentHash =
+      Hash.sha256ToField(abi.encodeWithSignature("register_signer(bytes32,bytes32)", _keys.pubKeyX, _keys.pubKeyY));
 
     (key, index) = _ctx.inbox
       .sendL2Message(
@@ -327,9 +326,8 @@ library TEERegistrationLib {
 
   /// @dev Builds the 108-byte preimage and SHA-256s it.
   function _userDataDigest(UserDataBinding memory _binding) private pure returns (bytes32) {
-    return sha256(
-      abi.encodePacked(ATTESTATION_USER_DATA_DOMAIN, _binding.pubKeyX, _binding.pubKeyY, _binding.x25519PubKey)
-    );
+    return
+      sha256(abi.encodePacked(ATTESTATION_USER_DATA_DOMAIN, _binding.pubKeyX, _binding.pubKeyY, _binding.x25519PubKey));
   }
 
   /// @dev Calldata-bytes slicer. Submodule's `LibBytes.slice` operates on `bytes memory` (forces a

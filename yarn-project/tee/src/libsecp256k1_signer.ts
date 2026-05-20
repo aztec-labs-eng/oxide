@@ -1,9 +1,9 @@
-import { createRequire } from 'node:module';
-
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { Signature } from '@aztec/foundation/eth-signature';
+
+import { createRequire } from 'node:module';
 
 // Route through libsecp256k1's native bindings directly. The `secp256k1` package's default
 // entry silently falls back to a pure-JS `elliptic` implementation when the native addon

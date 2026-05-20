@@ -52,9 +52,8 @@ pub fn get_register_signer_content_hash(
     let y_hi_bytes: [u8; 16] = pub_key_y_hi.to_be_bytes();
     let y_lo_bytes: [u8; 16] = pub_key_y_lo.to_be_bytes();
 
-    let selector = comptime {
-        keccak256::keccak256("register_signer(bytes32,bytes32)".as_bytes(), 32)
-    };
+    let selector =
+        comptime { keccak256::keccak256("register_signer(bytes32,bytes32)".as_bytes(), 32) };
 
     for i in 0..4 {
         hash_bytes[i] = selector[i];

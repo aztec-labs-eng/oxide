@@ -169,9 +169,7 @@ abstract contract TEEPortalBase is Test {
     vm.prank(OWNER);
     portal.setApprovedTeePcr0(keccak256(TEST_TEE_PCR0), true);
     nitroValidator.setRegistrationPtrs(uint64(block.timestamp * 1000), 0, 48);
-    portal.registerTee(
-      attestationTbs, hex"1234", TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_X25519_PUBLIC_KEY
-    );
+    portal.registerTee(attestationTbs, hex"1234", TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_X25519_PUBLIC_KEY);
   }
 
   /// @dev Mirrors `TEERegistrationLib.validateUserData` so tests can compute the expected
