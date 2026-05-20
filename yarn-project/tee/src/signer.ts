@@ -9,7 +9,6 @@ import {
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { padArrayEnd } from '@aztec/foundation/collection';
 import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
-import { Secp256k1Signer, publicKeyFromPrivateKey } from '@aztec/foundation/crypto/secp256k1-signer';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { type MembershipWitness, computeRootFromSiblingPath } from '@aztec/foundation/trees';
@@ -31,8 +30,6 @@ import { L1Actor, L1ToL2Message, L2Actor } from '@aztec/stdlib/messaging';
 import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
-import { secp256k1 } from '@noble/curves/secp256k1';
-
 import {
   checkAncestorEffectsHints,
   checkAncestorEffectsHintsAtArchiveRoot,
@@ -44,6 +41,7 @@ import {
   extractRequiredNullifiers,
   extractTeeNotes,
 } from './da_extractors.js';
+import { Secp256k1Signer, publicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
 import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './oxide/content_hash.js';
 import {
   buildFrozenMessageEscapeDoorFinalDigest,
@@ -109,13 +107,13 @@ function splitPubKeyBytes(privateKey: Buffer32): SecpPublicKey {
 }
 
 /** Verify an ECDSA secp256k1 signature against a 32-byte digest under the given uncompressed
- *  pubkey. Uses `@noble/curves`; the equivalent constrained check happens inside Noir via
+ *  pubkey. The equivalent constrained check happens inside Noir via
  *  `k1_verify::safe_verify_signature`. */
 function verifyK1NoteSignature(signature: K1NoteSignature, digest: Fr, publicKey: SecpPublicKey): boolean {
   const { r, s } = k1NoteSignatureToRS(signature);
   const rs = Buffer.concat([r.toBuffer(), s.toBuffer()]);
   const pub = Buffer.concat([Buffer.from([0x04]), publicKey.x.toBuffer(), publicKey.y.toBuffer()]);
-  return secp256k1.verify(rs, digest.toBuffer(), pub);
+  return verifyEcdsa(rs, digest.toBuffer(), pub);
 }
 
 export class LocalTeeSigner implements TeeSigner {
