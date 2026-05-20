@@ -73,12 +73,23 @@ jobs:
           curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
 
       - name: Add aztec to PATH
+        # See cd-dev.yml for the rationale. bb lives in current/node_modules/.bin; the bare
+        # `nargo` that `aztec compile` spawns (process.env.NARGO ?? 'nargo') lives under the
+        # versioned toolchain (current/internal-bin), so resolve it into NARGO.
         run: |
+          set -euo pipefail
           {
             echo "$HOME/.aztec/current/bin"
             echo "$HOME/.aztec/current/node_modules/.bin"
             echo "$HOME/.aztec/bin"
           } >> "$GITHUB_PATH"
+          nargo_bin=""
+          for cand in "$HOME/.aztec/current/internal-bin/nargo" "$HOME/.aztec/current/bin/nargo"; do
+            if [ -x "$cand" ]; then nargo_bin="$cand"; break; fi
+          done
+          test -n "$nargo_bin" || { echo "could not locate a bare nargo under ~/.aztec/current" >&2; exit 1; }
+          echo "Using NARGO=$nargo_bin"
+          echo "NARGO=$nargo_bin" >> "$GITHUB_ENV"
 
       - name: Verify aztec-nargo + bb
         run: |
