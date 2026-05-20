@@ -2,15 +2,18 @@ name: cd-dev
 
 # One-shot deploy of the entire dev environment for a single `dev-*` tag.
 #
-# Job order is the dependency chain that subsequent work will fill in:
-#   verify-tag        — guardrails
-#   build-circuits    — compile escape-door noir circuit + emit fresh VK (parallel with build-eif)
-#   build-eif         — reproducible Nitro EIF build (placeholder bridge context), capture PCR0
+# Job graph:
+#   verify-tag        — guardrails (annotated tag on main, ci-required green)
+#   build-circuits    — compile escape-door noir circuit + emit fresh VK
+#   build-eif         — reproducibility gate (build twice, diff image ID).
+#                       The bytes are discarded; the real-context image is
+#                       produced inside register-enclave.
 #   terraform-apply   — apply terraform/envs/dev (gated on both build-* jobs)
-#   push-images       — push the EIF wrapper image to ECR (proxy/scripts pending)
-#   publish-libs      — npm publish @oxide/oxide-client + @oxide/tee-attestation under --tag dev
+#   push-images       — push oxide-tee-proxy + oxide-scripts to ECR
+#   publish-libs      — npm publish @oxide/tee-attestation + @oxide/oxide-client under --tag dev
 #   deploy-bridge     — deploy a fresh L1 + L2 portal pair
-#   register-enclave  — rebuild EIF against the new portal context + register on-chain
+#   register-enclave  — rebuild oxide-tee with real bridge context, push,
+#                       SSM the nitro-host to build the EIF + register on-chain
 #   sync-static-sites — S3 sync + CloudFront invalidate
 #   update-env-registry — append the new tuple to dev.json
 #   smoke             — deposit → claim → balance check + /health
@@ -114,6 +117,14 @@ jobs:
           fi
 
       - name: ci-required is green on the tag commit
+        # `--limit 1` is the most-recent run of ci-required against this SHA.
+        # Edge case: if someone re-runs ci-required on the tagged commit and
+        # the new run is still in_progress when we land here, its `conclusion`
+        # is `null`, the `// "missing"` fallback fires, and the check errors
+        # out. That's the correct failure direction — we'd rather block a
+        # deploy than race against an in-flight CI verdict — but the
+        # operator-visible error will say "missing" rather than "in progress",
+        # so don't be confused if you see it.
         run: |
           set -euo pipefail
           LATEST="$(gh run list \
@@ -130,15 +141,17 @@ jobs:
 
   build-circuits:
     # Compile the escape-door circuit + emit a verification key. The VK bytes
-    # are an input to `deploy_bridge` in Batch D — the L1 EscapeDoorVerifier
-    # is auto-generated from this VK, so pinning a stale VK at the L1 layer
-    # would silently break forced-exit proofs. Runs in parallel with build-eif.
+    # are an input to `deploy_bridge` — the L1 EscapeDoorVerifier is
+    # auto-generated from this VK, so pinning a stale VK at the L1 layer would
+    # silently break forced-exit proofs. Runs in parallel with build-eif.
+    #
+    # The VK sha256 is captured downstream off `deploy_bridge`'s sentinel
+    # (which re-hashes the same file), so we don't surface it as a job output
+    # here — that would just be a second source of truth to drift.
     name: build-circuits
     needs: verify-tag
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    outputs:
-      escape_door_vk_sha256: ${{ steps.vk.outputs.escape_door_vk_sha256 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -192,7 +205,6 @@ jobs:
           test -f target/asserted_token_contract-AssertedToken.json
 
       - name: bb write_vk (keccak oracle → Solidity-compatible)
-        id: vk
         run: |
           set -euo pipefail
           cd noir-projects/asserted_token_escape_door
@@ -201,11 +213,10 @@ jobs:
             | base64 -d \
             | gunzip \
             | bb write_vk --scheme ultra_honk --oracle_hash keccak -b - -o target/keys
-          # sha256 of the raw VK bytes — emitted as a job output for the env-registry payload
-          # and to detect VK drift between runs on the same SHA (circuit determinism gate).
-          sha="$(sha256sum target/keys/vk | awk '{print $1}')"
-          echo "escape_door_vk_sha256=$sha" >> "$GITHUB_OUTPUT"
-          echo "VK sha256: $sha"
+          # Surface the sha256 in the runner log for human cross-checking against
+          # the env-registry payload `deploy_bridge` emits — same byte string
+          # hashed in both places, so any drift will scream.
+          echo "VK sha256: $(sha256sum target/keys/vk | awk '{print $1}')"
 
       - name: Upload VK bytes
         uses: actions/upload-artifact@v4
@@ -232,24 +243,19 @@ jobs:
           if-no-files-found: error
 
   build-eif:
-    # First-of-two EIF builds (the second is in register-enclave, with the
-    # real portal address). Builds against a placeholder bridge context here
-    # so the image bytes are a function of source only — that's what the
-    # reproducibility gate compares. The post-deploy rebuild in Batch D
-    # produces the real PCR0; until then, this job just confirms the build
-    # itself is deterministic.
+    # Reproducibility gate. Builds the enclave image twice against a placeholder
+    # bridge context and diffs the image ID (and EIF/PCR0 on Nitro runners) to
+    # confirm the build process is deterministic. The bytes are discarded — the
+    # real, deployable image is produced downstream in register-enclave once
+    # the freshly-deployed portal address is known, so there's nothing useful
+    # to surface as a job output from this gate.
     name: build-eif
     needs: verify-tag
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    outputs:
-      image_id: ${{ steps.collect.outputs.image_id }}
-      pcr0: ${{ steps.collect.outputs.pcr0 }}
-      eif_sha256: ${{ steps.collect.outputs.eif_sha256 }}
-      measurements_json_sha256: ${{ steps.collect.outputs.measurements_json_sha256 }}
     env:
       # Placeholder bridge context — the EIF produced here is NOT deployable.
-      # Batch D rebuilds with the real address inside register-enclave.
+      # register-enclave rebuilds with the real address post-deploy.
       PORTAL_ADDRESS: '0x0000000000000000000000000000000000000000'
       L1_CHAIN_ID: '11155111'
       L2_TOKEN_ADDRESS: '0x0000000000000000000000000000000000000000000000000000000000000000'
@@ -269,52 +275,6 @@ jobs:
 
       - name: Reproducibility gate (build twice, diff image ID)
         run: enclave/test/reproduce.sh
-
-      - name: Collect outputs
-        id: collect
-        run: |
-          set -euo pipefail
-          image_id="$(cat enclave/image.id)"
-          echo "image_id=$image_id" >> "$GITHUB_OUTPUT"
-          if [ -f enclave/oxide-tee.eif ]; then
-            eif="$(sha256sum enclave/oxide-tee.eif | awk '{print $1}')"
-            echo "eif_sha256=$eif" >> "$GITHUB_OUTPUT"
-          else
-            # On non-Nitro runners reproduce.sh skips the EIF; we still surface
-            # the image ID as the canonical artifact identifier downstream.
-            echo "eif_sha256=" >> "$GITHUB_OUTPUT"
-          fi
-          if [ -f enclave/measurements.json ]; then
-            mj="$(sha256sum enclave/measurements.json | awk '{print $1}')"
-            pcr0="$(jq -r '.Measurements.PCR0' enclave/measurements.json)"
-            echo "measurements_json_sha256=$mj" >> "$GITHUB_OUTPUT"
-            echo "pcr0=$pcr0" >> "$GITHUB_OUTPUT"
-          else
-            echo "measurements_json_sha256=" >> "$GITHUB_OUTPUT"
-            echo "pcr0=" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Save docker image as tarball for push-images
-        run: |
-          set -euo pipefail
-          docker save oxide-tee-enclave:latest -o /tmp/oxide-tee-enclave.tar
-          echo "Image tarball: $(du -h /tmp/oxide-tee-enclave.tar | cut -f1)"
-
-      - name: Upload image tarball
-        uses: actions/upload-artifact@v4
-        with:
-          name: oxide-tee-enclave-image
-          path: /tmp/oxide-tee-enclave.tar
-          retention-days: 7
-          if-no-files-found: error
-
-      - name: Upload measurements (if produced)
-        if: hashFiles('enclave/measurements.json') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: oxide-tee-measurements
-          path: enclave/measurements.json
-          retention-days: 90
 
   terraform-apply:
     # Apply terraform/envs/dev for the tag commit. The tag itself is the approval
@@ -439,39 +399,36 @@ jobs:
             --log-events "$events"
 
   push-images:
-    # Matrix over the three images cd-dev ships:
-    #   oxide-tee        — loaded from the build-eif tarball; tagged with the
-    #                      placeholder PCR0 (or image-ID fallback on non-Nitro
-    #                      runners). Reproducibility was already gated upstream.
-    #   oxide-tee-proxy  — built from yarn-project/tee-proxy/Dockerfile here.
+    # Matrix over the two images cd-dev pushes from the runner:
+    #   oxide-tee-proxy  — built from yarn-project/tee-proxy/Dockerfile.
     #                      Zero-dep Node app; small image.
-    #   oxide-scripts    — built from yarn-project/scripts/Dockerfile here.
+    #   oxide-scripts    — built from yarn-project/scripts/Dockerfile.
     #                      Requires `forge build` in l1-contracts/ first so
     #                      the gen_abis step inside the Dockerfile has typed
     #                      ABI inputs.
+    #
+    # The enclave image (oxide-tee) is deliberately NOT pushed here:
+    # build-eif only proves reproducibility against a placeholder bridge
+    # context, and register-enclave rebuilds + pushes the real-context image
+    # once deploy-bridge has minted the portal address. Pushing the
+    # placeholder bytes would just clutter ECR with an undeployable tag.
     name: push-images
-    needs: [terraform-apply, build-eif, build-circuits]
+    needs: [terraform-apply, build-circuits]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - image: oxide-tee
-            source: artifact
           - image: oxide-tee-proxy
-            source: dockerfile
             dockerfile: yarn-project/tee-proxy/Dockerfile
           - image: oxide-scripts
-            source: dockerfile
             dockerfile: yarn-project/scripts/Dockerfile
             needs_forge: true
     env:
       TAG: ${{ github.ref_name }}
-      PCR0: ${{ needs.build-eif.outputs.pcr0 }}
     steps:
       - uses: actions/checkout@v4
-        if: matrix.source == 'dockerfile'
 
       - name: Configure AWS credentials (OIDC → oxide-cd-dev)
         uses: aws-actions/configure-aws-credentials@v4
@@ -484,29 +441,14 @@ jobs:
         uses: aws-actions/amazon-ecr-login@v2
 
       - name: Set up Docker Buildx
-        if: matrix.source == 'dockerfile'
         uses: docker/setup-buildx-action@v3
 
       - name: Pin SOURCE_DATE_EPOCH to tag-commit timestamp
-        if: matrix.source == 'dockerfile'
         run: |
           set -euo pipefail
           ts="$(git log -1 --format=%ct HEAD)"
           echo "SOURCE_DATE_EPOCH=$ts" >> "$GITHUB_ENV"
 
-      # --- oxide-tee path: load the pre-built tarball from build-eif ---
-      - name: Download oxide-tee image tarball
-        if: matrix.image == 'oxide-tee'
-        uses: actions/download-artifact@v4
-        with:
-          name: oxide-tee-enclave-image
-          path: /tmp
-
-      - name: Load oxide-tee from tarball
-        if: matrix.image == 'oxide-tee'
-        run: docker load -i /tmp/oxide-tee-enclave.tar
-
-      # --- forge build path: oxide-scripts' Dockerfile reads l1-contracts/out/ ---
       - name: Install foundry
         if: matrix.needs_forge
         uses: foundry-rs/foundry-toolchain@v1
@@ -532,9 +474,7 @@ jobs:
           name: noir-artifacts
           path: .
 
-      # --- dockerfile path: build the image from source ---
       - name: docker build
-        if: matrix.source == 'dockerfile'
         run: |
           set -euo pipefail
           docker build \
@@ -543,36 +483,13 @@ jobs:
             -f "${{ matrix.dockerfile }}" \
             .
 
-      # --- common: compute tag and push ---
       - name: Tag + push
-        # oxide-tee tag pattern: <git-tag>-<pcr0-or-imageid-short>. When
-        # build-eif runs on a non-Nitro runner PCR0 is empty; fall back to
-        # the docker image ID's short form so the tag is still deterministic
-        # per-build. Other images get the plain git tag — there's nothing
-        # PCR0-equivalent to anchor them to.
         run: |
           set -euo pipefail
-          local_ref="${{ matrix.image }}:latest"
-          # oxide-tee was loaded from tarball as "oxide-tee-enclave:latest".
-          if [ "${{ matrix.image }}" = "oxide-tee" ]; then
-            local_ref="oxide-tee-enclave:latest"
-          fi
-          if [ "${{ matrix.image }}" = "oxide-tee" ]; then
-            if [ -n "$PCR0" ]; then
-              short="${PCR0:0:12}"
-            else
-              image_id="${{ needs.build-eif.outputs.image_id }}"
-              short="${image_id#sha256:}"
-              short="${short:0:12}"
-            fi
-            tag="${TAG}-${short}"
-          else
-            tag="${TAG}"
-          fi
           uri="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${{ matrix.image }}"
-          full="${uri}:${tag}"
-          echo "Pushing $full (from $local_ref)"
-          docker tag "$local_ref" "$full"
+          full="${uri}:${TAG}"
+          echo "Pushing $full"
+          docker tag "${{ matrix.image }}:latest" "$full"
           docker push "$full"
 
   publish-libs:
@@ -612,13 +529,47 @@ jobs:
       - name: Enable yarn 4
         run: corepack enable && corepack prepare yarn@4.5.2 --activate
 
+      # @oxide/oxide-client has workspace deps on @oxide/l1-contracts,
+      # @oxide/tee, @oxide/escape-door-proof, @oxide/tee-attestation. tsc
+      # resolves those via package.json `exports → ./dest/index.js`, so each
+      # dep must be built before oxide-client compiles, and l1-contracts in
+      # turn needs forge artifacts + gen_abis to produce its src/abis/*.ts.
+      # @oxide/tee-attestation is a leaf — skip the heavy setup for it.
+      - name: Install foundry
+        if: matrix.package == '@oxide/oxide-client'
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.4.1
+
+      - name: forge build (populate l1-contracts/out/ for ABI codegen)
+        if: matrix.package == '@oxide/oxide-client'
+        working-directory: l1-contracts
+        run: |
+          set -euo pipefail
+          forge install
+          forge build
+
+      - name: Download compiled noir artifacts
+        # @oxide/escape-door-proof static-imports the asserted_token_escape_door
+        # artifact at compile time.
+        if: matrix.package == '@oxide/oxide-client'
+        uses: actions/download-artifact@v4
+        with:
+          name: noir-artifacts
+          path: .
+
       - name: yarn install (workspace root)
         working-directory: yarn-project
         run: yarn install --immutable
 
-      - name: yarn workspace build
+      - name: Generate @oxide/l1-contracts ABI bindings
+        if: matrix.package == '@oxide/oxide-client'
         working-directory: yarn-project
-        run: yarn workspace ${{ matrix.package }} build
+        run: node l1-contracts/scripts/gen_abis.mjs
+
+      - name: Build package + workspace deps topologically
+        working-directory: yarn-project
+        run: yarn workspaces foreach -Rt --from '${{ matrix.package }}' run build
 
       - name: Stamp version + drop private flag
         working-directory: yarn-project
@@ -720,9 +671,23 @@ jobs:
         working-directory: yarn-project
         run: yarn install --immutable
 
-      - name: yarn workspace @oxide/scripts build
+      - name: Generate @oxide/l1-contracts ABI bindings
+        # `gen_abis.mjs` reads forge's `l1-contracts/out/` and emits typed
+        # `as const` ABI .ts files into yarn-project/l1-contracts/src/abis/
+        # (gitignored). Without this, `tsc -p l1-contracts/tsconfig.json`
+        # fails to find its own imports.
         working-directory: yarn-project
-        run: yarn workspace @oxide/scripts build
+        run: node l1-contracts/scripts/gen_abis.mjs
+
+      - name: Build @oxide/scripts and its workspace deps topologically
+        # `yarn workspace @oxide/scripts build` only compiles scripts' own
+        # `src/`. Its workspace deps (@oxide/l1-contracts, @oxide/oxide-client,
+        # @oxide/tee, @oxide/tee-attestation, @oxide/tee-enclave) all expose
+        # `exports: { ".": "./dest/index.js" }`, so tsc resolution requires
+        # each dep's `dest/` to exist first. `foreach -Rt --from` does the
+        # topological closure rooted at @oxide/scripts.
+        working-directory: yarn-project
+        run: yarn workspaces foreach -Rt --from '@oxide/scripts' run build
 
       - name: Run deploy:bridge --env dev
         id: deploy
@@ -1011,13 +976,18 @@ jobs:
           cmd="${cmd//__IMAGE_URI__/${IMAGE_URI}}"
           cmd="${cmd//__PROXY_IMAGE_URI__/${PROXY_IMAGE_URI}}"
 
+          # Pass `--parameters` as a full JSON object rather than AWS CLI's
+          # `key=[value]` shorthand. The shorthand can mishandle JSON-escaped
+          # payloads with embedded commas / brackets / backslashes; the
+          # explicit object form has none of those parsing quirks.
+          params="$(jq -n --arg c "$cmd" '{commands:[$c]}')"
           cmd_id="$(aws ssm send-command \
             --document-name AWS-RunShellScript \
             --instance-ids "$INSTANCE_ID" \
             --comment "cd-dev register-enclave ${TAG}" \
             --cloud-watch-output-config CloudWatchOutputEnabled=true \
             --timeout-seconds 1800 \
-            --parameters "commands=[$(jq -Rs . <<<"$cmd")]" \
+            --parameters "$params" \
             --query Command.CommandId --output text)"
           echo "SSM command-id: $cmd_id"
 
@@ -1094,9 +1064,15 @@ jobs:
         working-directory: yarn-project
         run: yarn install --immutable
 
-      - name: yarn workspace @oxide/scripts build
+      - name: Generate @oxide/l1-contracts ABI bindings
         working-directory: yarn-project
-        run: yarn workspace @oxide/scripts build
+        run: node l1-contracts/scripts/gen_abis.mjs
+
+      - name: Build @oxide/scripts and its workspace deps topologically
+        # See deploy-bridge for why `foreach -Rt --from` is needed instead of
+        # a single-workspace build.
+        working-directory: yarn-project
+        run: yarn workspaces foreach -Rt --from '@oxide/scripts' run build
 
       - name: Ensure L2 operator account (idempotent)
         working-directory: yarn-project
@@ -1287,13 +1263,43 @@ jobs:
       - name: Enable yarn 4
         run: corepack enable && corepack prepare yarn@4.5.2 --activate
 
+      - name: Install foundry
+        # @oxide/scripts' src/ imports @oxide/l1-contracts. Even though
+        # update_env_registry.ts itself doesn't touch L1 ABIs, `tsc -p
+        # scripts/tsconfig.json` walks every src/ file (incl. deploy_bridge.ts)
+        # so the whole workspace closure must compile.
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.4.1
+
+      - name: forge build (populate l1-contracts/out/ for ABI codegen)
+        working-directory: l1-contracts
+        run: |
+          set -euo pipefail
+          forge install
+          forge build
+
+      - name: Download compiled noir artifacts
+        # @oxide/scripts static-imports the asserted_token_contract artifact;
+        # @oxide/escape-door-proof (a transitive dep) static-imports the
+        # asserted_token_escape_door artifact. Both must exist on disk for
+        # tsc + the resolveJsonModule import to succeed.
+        uses: actions/download-artifact@v4
+        with:
+          name: noir-artifacts
+          path: .
+
       - name: yarn install (workspace root)
         working-directory: yarn-project
         run: yarn install --immutable
 
-      - name: yarn workspace @oxide/scripts build
+      - name: Generate @oxide/l1-contracts ABI bindings
         working-directory: yarn-project
-        run: yarn workspace @oxide/scripts build
+        run: node l1-contracts/scripts/gen_abis.mjs
+
+      - name: Build @oxide/scripts and its workspace deps topologically
+        working-directory: yarn-project
+        run: yarn workspaces foreach -Rt --from '@oxide/scripts' run build
 
       - name: Discover CloudFront distribution ID
         id: cf
@@ -1392,6 +1398,18 @@ jobs:
       - name: yarn install (workspace root)
         working-directory: yarn-project
         run: yarn install --immutable
+
+      - name: Generate @oxide/l1-contracts ABI bindings
+        working-directory: yarn-project
+        run: node l1-contracts/scripts/gen_abis.mjs
+
+      - name: Build @oxide/scripts and its workspace deps topologically
+        # smoke's `yarn smoke` script also runs `yarn build` (scripts-only)
+        # as a pre-step; doing the full topological build here first means
+        # that inner build resolves @oxide/<dep> against an already-populated
+        # `dest/` instead of failing on a missing module.
+        working-directory: yarn-project
+        run: yarn workspaces foreach -Rt --from '@oxide/scripts' run build
 
       - name: Discover nitro-host public IP
         # Same tag filter as register-enclave. We re-discover instead of plumbing
