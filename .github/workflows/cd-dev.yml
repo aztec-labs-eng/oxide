@@ -3,7 +3,7 @@ name: cd-dev
 # One-shot deploy of the entire dev environment for a single `dev-*` tag.
 #
 # Job graph:
-#   verify-tag        — guardrails (annotated tag on main, ci-required green)
+#   verify-tag        — guardrails (annotated App-minted tag on main, ci-required green)
 #   build-circuits    — compile escape-door noir circuit + emit fresh VK
 #   build-eif         — reproducibility gate (build twice, diff image ID).
 #                       The bytes are discarded; the real-context image is
@@ -91,13 +91,26 @@ jobs:
             exit 1
           fi
 
-      - name: Tag is annotated + verified by GitHub
-        # `release-dev.yml` creates tags via the Git Data API which produces
-        # an annotated tag object with `verification.verified=true`. A
-        # hand-pushed lightweight tag fails the `git/tags/<sha>` lookup
-        # (404 because the ref points directly at a commit, not a tag
-        # object); a hand-pushed annotated tag without a verified signature
-        # trips the `.verified` check.
+      - name: Tag is annotated + minted by the release App
+        # `release-dev.yml` creates the tag via the Git Data API under the
+        # `oxide-ci-cd[bot]` App installation token, so the annotated tag
+        # object carries that bot as its tagger. GitHub does NOT sign tag
+        # objects created through the API (unlike commits it authors
+        # server-side), so provenance is gated on the tagger identity rather
+        # than a signature. The hard barrier against an unauthorized deploy is
+        # upstream of this check: the default GITHUB_TOKEN cannot create a tag
+        # ref over a commit whose tree contains `.github/workflows/**` (that
+        # needs `workflows: write`, which only the App holds), and the on-main
+        # + ci-required checks pin *what* code may ship. A hand-pushed
+        # lightweight tag fails the annotated check; a hand-pushed annotated
+        # tag fails the tagger check unless its author forges the bot
+        # identity, which only an actor already holding a workflow-scoped token
+        # could do.
+        env:
+          # `<numeric-app-user-id>+oxide-ci-cd[bot]@users.noreply.github.com`
+          # is the stable noreply address GitHub assigns the release App's bot
+          # user; it is the tagger on every App-minted tag.
+          EXPECTED_TAGGER_EMAIL: "286342409+oxide-ci-cd[bot]@users.noreply.github.com"
         run: |
           set -euo pipefail
           REF_JSON="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG")"
@@ -108,10 +121,9 @@ jobs:
             exit 1
           fi
           TAG_JSON="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$OBJ_SHA")"
-          VERIFIED="$(echo "$TAG_JSON" | jq -r '.verification.verified')"
-          if [ "$VERIFIED" != "true" ]; then
-            REASON="$(echo "$TAG_JSON" | jq -r '.verification.reason')"
-            echo "::error::Tag $TAG is not verified (reason: $REASON)."
+          TAGGER_EMAIL="$(echo "$TAG_JSON" | jq -r '.tagger.email')"
+          if [ "$TAGGER_EMAIL" != "$EXPECTED_TAGGER_EMAIL" ]; then
+            echo "::error::Tag $TAG tagger ($TAGGER_EMAIL) is not the release App ($EXPECTED_TAGGER_EMAIL); refusing to deploy."
             exit 1
           fi
 
@@ -277,8 +289,8 @@ jobs:
 
   terraform-apply:
     # Apply terraform/envs/dev for the tag commit. The tag itself is the approval
-    # gate — release-dev.yml already proved the tag is on main, signed, and
-    # ci-required is green on its commit. Both build jobs must be green before
+    # gate — release-dev.yml already proved the tag is on main, minted by the
+    # release App, and ci-required is green on its commit. Both build jobs must be green before
     # we touch infrastructure: redeploying a portal that won't accept forced
     # exits (stale VK) or won't register (drifted image) is strictly worse than
     # queueing.
