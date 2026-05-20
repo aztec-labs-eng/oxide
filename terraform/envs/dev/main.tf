@@ -53,15 +53,31 @@ module "github_oidc" {
       ]
     }
 
-    # cd-dev: the role cd-dev.yml assumes for every dev-* tag push. Scope
-    # is intentionally broad (PowerUserAccess) for v1 — the role needs to
-    # talk to ECR, S3, SSM, Secrets Manager, CloudFront, and EC2 SSM Run
-    # Command. PowerUserAccess covers all of those while excluding IAM
-    # management (cd-dev should never mint a role). A future tightening
-    # to a custom least-privilege policy is tracked separately.
+    # cd-dev: the role cd-dev.yml assumes to deploy the dev env. Scope is
+    # intentionally broad (PowerUserAccess) for v1 — the role needs to talk
+    # to ECR, S3, SSM, Secrets Manager, CloudFront, and EC2 SSM Run Command.
+    # PowerUserAccess covers all of those while excluding IAM management
+    # (cd-dev should never mint a role). A future tightening to a custom
+    # least-privilege policy is tracked separately.
+    #
+    # Two trusted subjects, on purpose:
+    #   - ref:refs/tags/dev-*  — the legacy tag-push path (release-dev.yml
+    #     mints a dev-* tag, the push triggers cd-dev). Jobs that don't
+    #     reference a GitHub Environment present this ref-scoped sub.
+    #   - environment:dev      — the on-demand path. cd-dev's AWS jobs
+    #     reference `environment: dev`, which makes GitHub mint the OIDC
+    #     token with sub `repo:.../oxide:environment:dev` REGARDLESS of the
+    #     triggering ref. This binds AWS deploy capability to the `dev`
+    #     GitHub Environment gate rather than to a tag-naming convention,
+    #     and is what lets `gh workflow run cd-dev.yml --ref <any-branch>`
+    #     deploy. Both are kept during the transition; the tag pattern is
+    #     dropped once dispatch is the only path (GK-632 follow-up).
     "cd-dev" = {
-      description      = "cd-dev.yml deploy role. PowerUserAccess; excludes IAM."
-      subject_patterns = ["repo:aztec-labs-eng/oxide:ref:refs/tags/dev-*"]
+      description = "cd-dev.yml deploy role. PowerUserAccess; excludes IAM."
+      subject_patterns = [
+        "repo:aztec-labs-eng/oxide:ref:refs/tags/dev-*",
+        "repo:aztec-labs-eng/oxide:environment:dev",
+      ]
       managed_policy_arns = [
         "arn:aws:iam::aws:policy/PowerUserAccess",
       ]

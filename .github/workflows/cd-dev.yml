@@ -1,9 +1,22 @@
 name: cd-dev
 
-# One-shot deploy of the entire dev environment for a single `dev-*` tag.
+# One-shot deploy of the entire dev environment, identified by a single
+# `dev-YYYY.MM.DD[-N]` version label.
+#
+# Two ways in:
+#   - push of a `dev-*` tag (release-dev.yml mints it) — deploys that tag.
+#   - workflow_dispatch (`gh workflow run cd-dev.yml --ref <branch>`) — the
+#     on-demand path. Deploys whatever ref it's dispatched from, ANY branch,
+#     and synthesizes a `dev-<UTC-date>-<run_id>` version label. Gating is the
+#     `dev` GitHub Environment (referenced by every AWS job): that environment
+#     binds the deploy IAM role via OIDC and provides a deployment record. It
+#     carries no branch policy or required reviewers — dev is meant to be
+#     deployed on demand from work-in-progress branches.
 #
 # Job graph:
-#   verify-tag        — guardrails (annotated App-minted tag on main, ci-required green)
+#   resolve-version   — compute the deploy version; for tag pushes also runs
+#                       the legacy guardrails (annotated App-minted tag on
+#                       main, ci-required green). Dispatch skips those.
 #   build-circuits    — compile escape-door noir circuit + emit fresh VK
 #   build-eif         — reproducibility gate (build twice, diff image ID).
 #                       The bytes are discarded; the real-context image is
@@ -26,6 +39,12 @@ on:
   push:
     tags:
       - "dev-*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Deploy label; must match dev-YYYY.MM.DD[-N]. Blank = auto dev-<UTC-date>-<run_id>."
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -59,10 +78,23 @@ env:
   TEE_PROXY_PORT: "8080"
 
 jobs:
-  verify-tag:
-    name: verify-tag
+  resolve-version:
+    # Compute the version label every downstream job stamps onto pushed images,
+    # the env-registry entry, and the smoke run. Two cases:
+    #   - tag push: VERSION is the tag name, and the legacy provenance guards
+    #     run (tag shape, on origin/main, App-minted tagger, ci-required green).
+    #   - workflow_dispatch: VERSION is the `version` input, else a synthesized
+    #     `dev-<UTC-date>-<run_id>` (run_id keeps it unique and collision-free
+    #     with release-dev's small per-day `-N` suffix, and matches the
+    #     env-registry schema's dev-YYYY.MM.DD[-N] pattern). The guards are
+    #     SKIPPED — a dispatch may run from ANY branch and is gated by the `dev`
+    #     GitHub Environment + repo-write on the dispatcher instead of by tag
+    #     provenance.
+    name: resolve-version
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
@@ -71,18 +103,31 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # Full history so `git merge-base --is-ancestor` can decide whether
-          # the tag commit is on origin/main.
+          # the tag commit is on origin/main (tag-push path only).
           fetch-depth: 0
 
-      - name: Tag name matches dev-YYYY.MM.DD[-N]
+      - name: Compute + validate version
+        id: resolve
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          if ! [[ "$TAG" =~ ^dev-[0-9]{4}\.[0-9]{2}\.[0-9]{2}(-[0-9]+)?$ ]]; then
-            echo "::error::Tag $TAG does not match dev-YYYY.MM.DD[-N]; refusing to deploy."
+          if [ "$EVENT" = "push" ]; then
+            VERSION="$TAG"
+          else
+            VERSION="${INPUT_VERSION:-dev-$(date -u +%Y.%m.%d)-${RUN_ID}}"
+          fi
+          if ! [[ "$VERSION" =~ ^dev-[0-9]{4}\.[0-9]{2}\.[0-9]{2}(-[0-9]+)?$ ]]; then
+            echo "::error::Version '$VERSION' does not match dev-YYYY.MM.DD[-N]; refusing to deploy."
             exit 1
           fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Deploy version: $VERSION"
 
       - name: Tag commit is on origin/main
+        if: github.event_name == 'push'
         run: |
           set -euo pipefail
           git fetch origin main --quiet
@@ -92,6 +137,7 @@ jobs:
           fi
 
       - name: Tag is annotated + minted by the release App
+        if: github.event_name == 'push'
         # `release-dev.yml` creates the tag via the Git Data API under the
         # `oxide-ci-cd[bot]` App installation token, so the annotated tag
         # object carries that bot as its tagger. GitHub does NOT sign tag
@@ -128,6 +174,7 @@ jobs:
           fi
 
       - name: ci-required is green on the tag commit
+        if: github.event_name == 'push'
         # `--limit 1` is the most-recent run of ci-required against this SHA.
         # Edge case: if someone re-runs ci-required on the tagged commit and
         # the new run is still in_progress when we land here, its `conclusion`
@@ -160,7 +207,7 @@ jobs:
     # (which re-hashes the same file), so we don't surface it as a job output
     # here — that would just be a second source of truth to drift.
     name: build-circuits
-    needs: verify-tag
+    needs: resolve-version
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -308,7 +355,7 @@ jobs:
     # the freshly-deployed portal address is known, so there's nothing useful
     # to surface as a job output from this gate.
     name: build-eif
-    needs: verify-tag
+    needs: resolve-version
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -350,7 +397,13 @@ jobs:
     # subscribe via a metric filter / Logs Insights query; nothing consumes the
     # event today.
     name: terraform-apply
-    needs: [build-eif, build-circuits]
+    needs: [resolve-version, build-eif, build-circuits]
+    # `environment: dev` makes GitHub mint this job's OIDC token with sub
+    # `repo:.../oxide:environment:dev`, which the oxide-cd-dev role trusts.
+    # No branch policy / reviewers on the env — it's the OIDC binding +
+    # deployment record. Every AWS-touching job below carries it for the
+    # same reason.
+    environment: dev
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -426,7 +479,7 @@ jobs:
 
       - name: Emit deploy event
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.resolve-version.outputs.version }}
           GIT_SHA: ${{ github.sha }}
           DURATION_MS: ${{ steps.apply.outputs.duration_ms }}
           ADD: ${{ steps.counts.outputs.add }}
@@ -466,11 +519,12 @@ jobs:
     # once deploy-bridge has minted the portal address. Pushing the
     # placeholder bytes would just clutter ECR with an undeployable tag.
     name: push-images
-    needs: terraform-apply
+    needs: [resolve-version, terraform-apply]
+    environment: dev
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ needs.resolve-version.outputs.version }}
       IMAGE: oxide-tee-proxy
       DOCKERFILE: yarn-project/tee-proxy/Dockerfile
     steps:
@@ -521,6 +575,7 @@ jobs:
     # sentinel that this job captures into outputs for downstream consumers.
     name: deploy-bridge
     needs: [push-images, build-circuits]
+    environment: dev
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -652,7 +707,8 @@ jobs:
     # emerges), restart services, and report PCR0 back. Finally, register the
     # enclave on the freshly-deployed portal via the @oxide/scripts CLI.
     name: register-enclave
-    needs: deploy-bridge
+    needs: [resolve-version, deploy-bridge]
+    environment: dev
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
@@ -660,7 +716,7 @@ jobs:
       eif_sha256: ${{ steps.host-deploy.outputs.eif_sha256 }}
       image_tag: ${{ steps.push.outputs.image_tag }}
     env:
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ needs.resolve-version.outputs.version }}
       PORTAL_ADDRESS: ${{ needs.deploy-bridge.outputs.portal }}
       L2_TOKEN_ADDRESS: ${{ needs.deploy-bridge.outputs.l2Token }}
       ROLLUP_VERSION: ${{ needs.deploy-bridge.outputs.rollupVersion }}
@@ -735,7 +791,7 @@ jobs:
         env:
           IMAGE_URI: ${{ steps.push.outputs.image_uri }}
           INSTANCE_ID: ${{ steps.host.outputs.instance_id }}
-          PROXY_IMAGE_URI: ${{ env.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/oxide-tee-proxy:${{ github.ref_name }}
+          PROXY_IMAGE_URI: ${{ env.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/oxide-tee-proxy:${{ needs.resolve-version.outputs.version }}
         run: |
           set -euo pipefail
           source enclave/aws/lib.sh
@@ -837,11 +893,12 @@ jobs:
     # custom domains lives behind GK-606 (root domain). 60s warm-up before
     # asserting absorbs CloudFront cache + invalidation propagation flake.
     name: sync-static-sites
-    needs: [register-enclave, update-env-registry]
+    needs: [resolve-version, register-enclave, update-env-registry]
+    environment: dev
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ needs.resolve-version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -976,7 +1033,8 @@ jobs:
     # a hex value that doesn't match the schema's pattern) is a hard failure;
     # the bucket never receives a partially-formed registry.
     name: update-env-registry
-    needs: [deploy-bridge, register-enclave]
+    needs: [resolve-version, deploy-bridge, register-enclave]
+    environment: dev
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -1057,7 +1115,7 @@ jobs:
       - name: Append tuple, validate, upload, invalidate
         working-directory: yarn-project
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.resolve-version.outputs.version }}
           GIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
@@ -1092,11 +1150,18 @@ jobs:
     # distinguishes "we pushed bytes" from "the system actually works".
     name: smoke
     needs:
-      [deploy-bridge, register-enclave, update-env-registry, sync-static-sites]
+      [
+        resolve-version,
+        deploy-bridge,
+        register-enclave,
+        update-env-registry,
+        sync-static-sites,
+      ]
+    environment: dev
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ needs.resolve-version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
