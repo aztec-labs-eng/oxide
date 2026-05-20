@@ -113,7 +113,8 @@ fn main(
         "block header is not the freeze block",
     );
 
-    let next_available_leaf_index = block_header.state.l1_to_l2_message_tree.next_available_leaf_index;
+    let next_available_leaf_index =
+        block_header.state.l1_to_l2_message_tree.next_available_leaf_index;
 
     // 2. Recompute the L1->L2 deposit message exactly as `TEEPortal.sol::deposit` did and assert
     //    it matches the public-input `message_hash`. Any tampering with `message_secret`,

@@ -300,14 +300,14 @@ abstract contract TEEPortalBase is Test {
 
   function _withdrawUnprocessedMessage(
     WithdrawParams memory p,
-    bytes32 _messageHash,
+    bytes32 _unprocessedMsgHash,
     uint256 _messageLeafIndex,
     bytes32[] memory _inboxSiblingPath,
     bytes memory _proof,
     bytes memory _signature
   ) internal {
     portal.withdrawUnprocessedMessage(
-      p.recipient, p.amount, _messageHash, _messageLeafIndex, _inboxSiblingPath, _proof, _signature
+      p.recipient, p.amount, _unprocessedMsgHash, _messageLeafIndex, _inboxSiblingPath, _proof, _signature
     );
   }
 
@@ -350,7 +350,7 @@ abstract contract TEEPortalBase is Test {
   function _unprocessedMessageEscapeDoorPublicInputs(
     address _recipient,
     uint256 _amount,
-    bytes32 _messageHash,
+    bytes32 _unprocessedMsgHash,
     uint256 _messageLeafIndex
   ) internal view returns (bytes32[] memory) {
     bytes32[] memory publicInputs = new bytes32[](portal.UNPROCESSED_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT());
@@ -360,7 +360,7 @@ abstract contract TEEPortalBase is Test {
     publicInputs[3] = portal.$freezeArchive();
     publicInputs[4] = bytes32(_amount);
     publicInputs[5] = bytes32(uint256(uint160(_recipient)));
-    publicInputs[6] = _messageHash;
+    publicInputs[6] = _unprocessedMsgHash;
     publicInputs[7] = bytes32(_messageLeafIndex);
     publicInputs[8] = bytes32(portal.$freezeBlockNumber());
     return publicInputs;
@@ -368,19 +368,16 @@ abstract contract TEEPortalBase is Test {
 
   function _unprocessedMessageEscapeDoorFinalDigest(
     WithdrawParams memory p,
-    bytes32 _messageHash,
+    bytes32 _unprocessedMsgHash,
     uint256 _messageLeafIndex
   ) internal view returns (bytes32) {
-    bytes32[] memory publicInputs =
-      _unprocessedMessageEscapeDoorPublicInputs(p.recipient, p.amount, _messageHash, _messageLeafIndex);
+    bytes32[] memory publicInputs = _unprocessedMessageEscapeDoorPublicInputs(
+      p.recipient, p.amount, _unprocessedMsgHash, _messageLeafIndex
+    );
     return _teeUnprocessedMessageEscapeDoorFinalDigest(publicInputs);
   }
 
-  function _teeUnprocessedMessageEscapeDoorFinalDigest(bytes32[] memory _publicInputs)
-    internal
-    view
-    returns (bytes32)
-  {
+  function _teeUnprocessedMessageEscapeDoorFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
     return sha256(abi.encodePacked(portal.TEE_SIG_DOMAIN_UNPROCESSED_MESSAGE_ESCAPE_DOOR(), _publicInputs));
   }
 

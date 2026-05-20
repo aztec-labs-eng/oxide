@@ -16,7 +16,7 @@ async function main() {
   const provenBlockNumberEnv = process.env.OXIDE_FREEZE_PROVEN_BLOCK_NUMBER;
   if (!provenBlockNumberEnv) {
     throw new Error(
-      'OXIDE_FREEZE_PROVEN_BLOCK_NUMBER env var is required. Set it to the L2 block number of the last block in the rollup\'s proven freeze checkpoint, or `0` to disable the unprocessed-message escape door.',
+      "OXIDE_FREEZE_PROVEN_BLOCK_NUMBER env var is required. Set it to the L2 block number of the last block in the rollup's proven freeze checkpoint, or `0` to disable the unprocessed-message escape door.",
     );
   }
   const provenBlockNumber = BigInt(provenBlockNumberEnv);

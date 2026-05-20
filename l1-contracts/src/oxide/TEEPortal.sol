@@ -624,18 +624,50 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require($frozen, NotFrozen());
     require($freezeBlockNumber != 0, FreezeBlockNumberNotCommitted());
     require(_messageHash != bytes32(0), ZeroUnprocessedMessageHash());
-    require(
-      !$isUnprocessedMessageRefunded[_messageHash], UnprocessedMessageAlreadyRefunded(_messageHash)
-    );
+    require(!$isUnprocessedMessageRefunded[_messageHash], UnprocessedMessageAlreadyRefunded(_messageHash));
     $isUnprocessedMessageRefunded[_messageHash] = true;
 
-    // L1-side proof: the deposit landed in the L1 inbox at a closed checkpoint.
+    _verifyInboxMembership(_messageHash, _messageLeafIndex, _inboxSiblingPath);
+
+    bytes32[] memory publicInputs =
+      _unprocessedMessageEscapeDoorPublicInputs(_recipient, _amount, _messageHash, _messageLeafIndex);
+
+    _validateUnprocessedMessageEscapeDoorTeeSignature(publicInputs, _teeSignature);
+
+    require(
+      UNPROCESSED_MESSAGE_ESCAPE_DOOR_VERIFIER.verify(_proof, publicInputs), InvalidUnprocessedMessageEscapeDoorProof()
+    );
+
+    UNDERLYING.safeTransfer(_recipient, _amount);
+
+    emit WithdrawFromAztec(_recipient, _amount);
+  }
+
+  /// @dev L1-side proof for the unprocessed-message escape door: prove the deposit landed in the
+  ///      L1 inbox at a closed checkpoint by verifying `_messageHash` is at `messageLeafIndex %
+  ///      SUBTREE_SIZE` in `INBOX.getRoot(checkpointNumber)`.
+  function _verifyInboxMembership(
+    bytes32 _messageHash,
+    uint256 _messageLeafIndex,
+    bytes32[] calldata _inboxSiblingPath
+  ) internal view {
     uint256 subtreeSize = 1 << Constants.L1_TO_L2_MSG_SUBTREE_HEIGHT;
     uint256 checkpointNumber = (_messageLeafIndex / subtreeSize) + Constants.INITIAL_CHECKPOINT_NUMBER;
-    uint256 subtreeIndex = _messageLeafIndex % subtreeSize;
     require(checkpointNumber < INBOX.getInProgress(), InboxCheckpointStillOpen(checkpointNumber));
-    MerkleLib.verifyMembership(_inboxSiblingPath, _messageHash, subtreeIndex, INBOX.getRoot(checkpointNumber));
+    MerkleLib.verifyMembership(
+      _inboxSiblingPath, _messageHash, _messageLeafIndex % subtreeSize, INBOX.getRoot(checkpointNumber)
+    );
+  }
 
+  /// @dev Build the 9-slot public-input vector the unprocessed-message Noir verifier consumes and
+  ///      the TEE signs over. Split out so `withdrawUnprocessedMessage`'s stack frame stays under
+  ///      solc's stack-depth limit.
+  function _unprocessedMessageEscapeDoorPublicInputs(
+    address _recipient,
+    uint256 _amount,
+    bytes32 _messageHash,
+    uint256 _messageLeafIndex
+  ) internal view returns (bytes32[] memory) {
     bytes32[] memory publicInputs = new bytes32[](UNPROCESSED_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(ROLLUP_VERSION);
@@ -646,19 +678,16 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     publicInputs[6] = _messageHash;
     publicInputs[7] = bytes32(_messageLeafIndex);
     publicInputs[8] = bytes32($freezeBlockNumber);
+    return publicInputs;
+  }
 
-    bytes32 finalDigest = sha256(abi.encodePacked(TEE_SIG_DOMAIN_UNPROCESSED_MESSAGE_ESCAPE_DOOR, publicInputs));
+  function _validateUnprocessedMessageEscapeDoorTeeSignature(
+    bytes32[] memory _publicInputs,
+    bytes calldata _teeSignature
+  ) internal view {
+    bytes32 finalDigest = sha256(abi.encodePacked(TEE_SIG_DOMAIN_UNPROCESSED_MESSAGE_ESCAPE_DOOR, _publicInputs));
     address signer = ECDSA.recover(finalDigest, _teeSignature);
     _assertTeeActive(signer);
-
-    require(
-      UNPROCESSED_MESSAGE_ESCAPE_DOOR_VERIFIER.verify(_proof, publicInputs),
-      InvalidUnprocessedMessageEscapeDoorProof()
-    );
-
-    UNDERLYING.safeTransfer(_recipient, _amount);
-
-    emit WithdrawFromAztec(_recipient, _amount);
   }
 
   /**

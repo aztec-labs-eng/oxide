@@ -68,9 +68,8 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
     // The unprocessed-message escape is only available after freeze.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(
-      teePk, _unprocessedMessageEscapeDoorFinalDigest(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX)
-    );
+    bytes memory sig =
+      _signTee(teePk, _unprocessedMessageEscapeDoorFinalDigest(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX));
     bytes32[] memory path = _defaultInboxSiblingPath();
 
     vm.expectRevert(TEEPortal.NotFrozen.selector);
@@ -89,9 +88,8 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
 
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(
-      teePk, _unprocessedMessageEscapeDoorFinalDigest(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX)
-    );
+    bytes memory sig =
+      _signTee(teePk, _unprocessedMessageEscapeDoorFinalDigest(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX));
     bytes32[] memory path = _defaultInboxSiblingPath();
 
     vm.expectRevert(TEEPortal.FreezeBlockNumberNotCommitted.selector);
@@ -129,9 +127,8 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
 
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(
-      teePk, _unprocessedMessageEscapeDoorFinalDigest(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX)
-    );
+    bytes memory sig =
+      _signTee(teePk, _unprocessedMessageEscapeDoorFinalDigest(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX));
 
     vm.expectEmit(true, true, true, true, address(portal));
     emit WithdrawFromAztec(p.recipient, p.amount);
@@ -151,7 +148,8 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
     // The zero message hash is the padding sentinel; it must never count as a real refund.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(teePk, _unprocessedMessageEscapeDoorFinalDigest(p, bytes32(0), DEFAULT_MESSAGE_LEAF_INDEX));
+    bytes memory sig =
+      _signTee(teePk, _unprocessedMessageEscapeDoorFinalDigest(p, bytes32(0), DEFAULT_MESSAGE_LEAF_INDEX));
     bytes32[] memory path = _defaultInboxSiblingPath();
 
     vm.expectRevert(TEEPortal.ZeroUnprocessedMessageHash.selector);
@@ -175,14 +173,11 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
     unprocessedMessageEscapeDoorVerifier.setExpected(proof, publicInputs);
 
     underlying.mint(address(portal), p.amount * 2);
-    bytes memory sig = _signTee(
-      teePk, _unprocessedMessageEscapeDoorFinalDigest(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX)
-    );
+    bytes memory sig =
+      _signTee(teePk, _unprocessedMessageEscapeDoorFinalDigest(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX));
     _withdrawUnprocessedMessage(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, inboxSiblingPath, proof, sig);
 
-    vm.expectRevert(
-      abi.encodeWithSelector(TEEPortal.UnprocessedMessageAlreadyRefunded.selector, DEFAULT_MESSAGE_HASH)
-    );
+    vm.expectRevert(abi.encodeWithSelector(TEEPortal.UnprocessedMessageAlreadyRefunded.selector, DEFAULT_MESSAGE_HASH));
     _withdrawUnprocessedMessage(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, inboxSiblingPath, proof, sig);
   }
 
@@ -201,9 +196,8 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
     inbox.setInProgress(uint64(checkpointNumber)); // checkpointNumber == inProgress: open
 
     bytes32[] memory inboxSiblingPath = _defaultInboxSiblingPath();
-    bytes memory sig = _signTee(
-      teePk, _unprocessedMessageEscapeDoorFinalDigest(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX)
-    );
+    bytes memory sig =
+      _signTee(teePk, _unprocessedMessageEscapeDoorFinalDigest(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX));
 
     vm.expectRevert(abi.encodeWithSelector(TEEPortal.InboxCheckpointStillOpen.selector, checkpointNumber));
     _withdrawUnprocessedMessage(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, inboxSiblingPath, proof, sig);
@@ -224,9 +218,8 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
     unprocessedMessageEscapeDoorVerifier.setShouldVerify(false);
 
     underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(
-      teePk, _unprocessedMessageEscapeDoorFinalDigest(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX)
-    );
+    bytes memory sig =
+      _signTee(teePk, _unprocessedMessageEscapeDoorFinalDigest(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX));
 
     vm.expectRevert(TEEPortal.InvalidUnprocessedMessageEscapeDoorProof.selector);
     _withdrawUnprocessedMessage(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, inboxSiblingPath, proof, sig);
@@ -276,6 +269,8 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
     bytes memory wrongDomainSig = _signTee(teePk, _frozenMessageEscapeDoorFinalDigest(p, DEFAULT_MESSAGE_HASH));
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
-    _withdrawUnprocessedMessage(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, inboxSiblingPath, proof, wrongDomainSig);
+    _withdrawUnprocessedMessage(
+      p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, inboxSiblingPath, proof, wrongDomainSig
+    );
   }
 }

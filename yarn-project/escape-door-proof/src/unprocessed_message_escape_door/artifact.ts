@@ -5,4 +5,5 @@ import type { CompiledCircuit } from '@aztec/noir-noir_js';
 
 import UnprocessedMessageEscapeDoorCircuitJson from '../../../../noir-projects/unprocessed_message_escape_door/target/unprocessed_message_escape_door.json' with { type: 'json' };
 
-export const UnprocessedMessageEscapeDoorCircuit = UnprocessedMessageEscapeDoorCircuitJson as unknown as CompiledCircuit;
+export const UnprocessedMessageEscapeDoorCircuit =
+  UnprocessedMessageEscapeDoorCircuitJson as unknown as CompiledCircuit;

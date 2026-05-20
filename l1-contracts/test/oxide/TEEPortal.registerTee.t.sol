@@ -73,6 +73,7 @@ contract TEEPortalRegisterTEETest is Test {
   MockRegistry internal registry;
   MockProofVerifier internal frozenNotesEscapeDoorVerifier;
   MockProofVerifier internal frozenMessageEscapeDoorVerifier;
+  MockProofVerifier internal unprocessedMessageEscapeDoorVerifier;
   MockPredicate internal predicate;
   ICertManager internal testCertManager;
   ITestNitroValidator internal nitroValidator;
@@ -113,6 +114,7 @@ contract TEEPortalRegisterTEETest is Test {
     registry = new MockRegistry();
     frozenNotesEscapeDoorVerifier = new MockProofVerifier();
     frozenMessageEscapeDoorVerifier = new MockProofVerifier();
+    unprocessedMessageEscapeDoorVerifier = new MockProofVerifier();
     predicate = new MockPredicate(true);
 
     portal = new TEEPortal(
@@ -128,6 +130,7 @@ contract TEEPortalRegisterTEETest is Test {
         registry: IRegistry(address(registry)),
         frozenNotesEscapeDoorVerifier: IVerifier(address(frozenNotesEscapeDoorVerifier)),
         frozenMessageEscapeDoorVerifier: IVerifier(address(frozenMessageEscapeDoorVerifier)),
+        unprocessedMessageEscapeDoorVerifier: IVerifier(address(unprocessedMessageEscapeDoorVerifier)),
         rollupVersion: ROLLUP_VERSION
       }),
       RATE,
