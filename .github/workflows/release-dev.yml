@@ -12,13 +12,14 @@ name: release-dev
 #      the next merge of that PR would publish.
 #
 # The tag is created via the Git Data API using a GitHub App installation
-# token, so the resulting annotated tag object is `verified` (GitHub signs
-# objects authored by the app installation, same as it does for the Actions
-# bot). The App carries `workflows: write`, which the default GITHUB_TOKEN
+# token. The App carries `workflows: write`, which the default GITHUB_TOKEN
 # structurally cannot hold and which is required to create a tag ref pointing
-# at a commit whose tree contains `.github/workflows/**`. `cd-dev.yml` rejects
-# unverified tags, so a hand-pushed lightweight tag bypassing this dispatcher
-# will not deploy.
+# at a commit whose tree contains `.github/workflows/**`. The resulting
+# annotated tag object carries the App's bot user as its tagger; GitHub does
+# not sign tag objects created through the API, so `cd-dev.yml`'s `verify-tag`
+# gates provenance on that tagger identity (not a signature) and rejects
+# lightweight tags. A hand-pushed tag bypassing this dispatcher does not
+# deploy.
 
 on:
   workflow_dispatch:
@@ -118,14 +119,15 @@ jobs:
       - name: Mint a GitHub App installation token
         # The default GITHUB_TOKEN cannot create a tag ref over a commit that
         # contains workflow files (it cannot hold `workflows: write`). This App
-        # installation token can, and objects it authors are GitHub-verified.
+        # installation token can, and tags it authors carry the App's bot user
+        # as their tagger — which is what `cd-dev.yml`'s `verify-tag` checks.
         id: app-token
         uses: actions/create-github-app-token@v2
         with:
           app-id: ${{ secrets.RELEASE_DEV_APP_ID }}
           private-key: ${{ secrets.RELEASE_DEV_APP_PRIVATE_KEY }}
 
-      - name: Create + push annotated, verified tag via Git Data API
+      - name: Create + push annotated tag via Git Data API
         uses: actions/github-script@v7
         env:
           TARGET_SHA: ${{ steps.resolve.outputs.sha }}
@@ -136,8 +138,9 @@ jobs:
             const sha = process.env.TARGET_SHA;
             const tag = process.env.TAG;
             const message = `Dev environment release ${tag}`;
-            // Create an annotated tag object first; `cd-dev.yml`'s verify-tag
-            // job will reject lightweight tags.
+            // Create an annotated tag object first (tagged by the App's bot
+            // user); `cd-dev.yml`'s verify-tag job rejects lightweight tags and
+            // tags whose tagger is not that bot.
             const tagObj = await github.rest.git.createTag({
               owner: context.repo.owner,
               repo: context.repo.repo,
