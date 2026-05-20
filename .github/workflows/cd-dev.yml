@@ -468,7 +468,8 @@ jobs:
       portal: ${{ steps.parse.outputs.portal }}
       l2Token: ${{ steps.parse.outputs.l2Token }}
       predicate: ${{ steps.parse.outputs.predicate }}
-      forcedExitVerifier: ${{ steps.parse.outputs.forcedExitVerifier }}
+      frozenNotesExitVerifier: ${{ steps.parse.outputs.frozenNotesExitVerifier }}
+      frozenMessageExitVerifier: ${{ steps.parse.outputs.frozenMessageExitVerifier }}
       certManager: ${{ steps.parse.outputs.certManager }}
       nitroValidator: ${{ steps.parse.outputs.nitroValidator }}
       token: ${{ steps.parse.outputs.token }}
@@ -568,7 +569,7 @@ jobs:
           # Emit one job output per top-level field so downstream jobs can
           # reference them as `needs.deploy-bridge.outputs.<field>` without
           # re-parsing JSON.
-          for field in portal l2Token predicate forcedExitVerifier certManager nitroValidator token rollupVersion escapeDoorVkSha256; do
+          for field in portal l2Token predicate frozenNotesExitVerifier frozenMessageExitVerifier certManager nitroValidator token rollupVersion escapeDoorVkSha256; do
             value="$(echo "$payload" | jq -r --arg f "$field" '.[$f] // empty')"
             if [ -z "$value" ]; then
               echo "::error::deploy-bridge output missing required field '$field'"
@@ -995,7 +996,8 @@ jobs:
             --portal "${{ needs.deploy-bridge.outputs.portal }}" \
             --l2-token "${{ needs.deploy-bridge.outputs.l2Token }}" \
             --predicate "${{ needs.deploy-bridge.outputs.predicate }}" \
-            --forced-exit-verifier "${{ needs.deploy-bridge.outputs.forcedExitVerifier }}" \
+            --frozen-notes-exit-verifier "${{ needs.deploy-bridge.outputs.frozenNotesExitVerifier }}" \
+            --frozen-message-exit-verifier "${{ needs.deploy-bridge.outputs.frozenMessageExitVerifier }}" \
             --cert-manager "${{ needs.deploy-bridge.outputs.certManager }}" \
             --nitro-validator "${{ needs.deploy-bridge.outputs.nitroValidator }}" \
             --token "${{ needs.deploy-bridge.outputs.token }}" \
