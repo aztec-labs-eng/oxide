@@ -4,14 +4,27 @@ name: tmp-cd-dev-buildcheck
 #
 # Why this exists: cd-dev only fires on a `dev-*` tag push and then runs the
 # full deploy pipeline against real dev infra. That makes it impossible to
-# confirm the two pure-build gates (build-circuits, build-eif) without doing a
-# real deploy. This workflow lifts copies of exactly those two jobs — minus the
-# `needs: verify-tag` gate, since there's no tag on a branch push — so they run
-# on every push to the fix branch. Both jobs use no AWS creds and no secrets;
-# they only compile circuits / build the enclave image twice and diff it.
+# confirm the build + wiring of the pipeline without doing a real deploy. This
+# workflow reproduces, on every push to the fix branch, the parts of cd-dev that
+# need NO AWS creds and NO tag:
+#
+#   build-circuits  — exact copy of cd-dev's job: compile both escape-door
+#                     circuits + asserted_token contract, write one VK per
+#                     escape-door circuit, upload the VK + noir artifacts.
+#   build-eif       — exact copy: enclave reproducibility gate.
+#   deploy-prelude  — the no-AWS prefix of deploy-bridge / update-env-registry:
+#                     download the artifacts, assert the round-trip layout the
+#                     deploy jobs depend on, forge build + gen ABIs + build the
+#                     @oxide/scripts workspace closure (compiles deploy_bridge +
+#                     update_env_registry), then run update_env_registry far
+#                     enough to prove the two VK-sha flags + JSON schema accept
+#                     the new shape — stopping at the S3 boundary.
+#
+# What this CANNOT prove (needs real infra): AWS OIDC, terraform-apply, ECR
+# push, the L1/L2 deploy, SSM to the nitro-host, S3/CloudFront, smoke.
 #
 # To re-trigger: push any commit to the branch below (or hit "Run workflow").
-# Once both jobs are green, delete this file.
+# Once green, delete this file.
 
 on:
   push:
@@ -60,10 +73,6 @@ jobs:
           curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
 
       - name: Add aztec to PATH
-        # Mirror the three dirs the aztec installer puts on PATH: version-specific
-        # tools split across current/bin (aztec-nargo) and current/node_modules/.bin
-        # (bb), plus the shared bin. Adding only current/bin finds aztec-nargo but
-        # not bb, which `bb write_vk` below needs.
         run: |
           {
             echo "$HOME/.aztec/current/bin"
@@ -76,12 +85,14 @@ jobs:
           aztec-nargo --version
           bb --version
 
-      - name: nargo compile asserted_token_escape_door
+      - name: aztec-nargo compile escape-door circuits
         run: |
           set -euo pipefail
-          cd noir-projects/asserted_token_escape_door
-          aztec-nargo compile --silence-warnings --package asserted_token_escape_door
-          test -f target/asserted_token_escape_door.json
+          for circuit in frozen_notes_escape_door frozen_message_escape_door; do
+            echo "==> aztec-nargo compile ($circuit)"
+            ( cd "noir-projects/$circuit" && aztec-nargo compile --silence-warnings --package "$circuit" )
+            test -f "noir-projects/$circuit/target/$circuit.json"
+          done
 
       - name: aztec compile asserted_token_contract
         run: |
@@ -90,23 +101,54 @@ jobs:
           aztec compile --silence-warnings --inliner-aggressiveness 0 --package asserted_token_contract
           test -f target/asserted_token_contract-AssertedToken.json
 
-      - name: bb write_vk (keccak oracle → Solidity-compatible)
+      - name: bb write_vk (keccak oracle → Solidity-compatible), one per escape-door circuit
         run: |
           set -euo pipefail
-          cd noir-projects/asserted_token_escape_door
-          mkdir -p target/keys
-          jq -r '.bytecode' target/asserted_token_escape_door.json \
-            | base64 -d \
-            | gunzip \
-            | bb write_vk --scheme ultra_honk --oracle_hash keccak -b - -o target/keys
-          echo "VK sha256: $(sha256sum target/keys/vk | awk '{print $1}')"
+          mkdir -p vk-stage
+          for circuit in frozen_notes_escape_door frozen_message_escape_door; do
+            ( cd "noir-projects/$circuit" \
+              && mkdir -p target/keys \
+              && jq -r '.bytecode' "target/$circuit.json" \
+                | base64 -d \
+                | gunzip \
+                | bb write_vk --scheme ultra_honk --oracle_hash keccak -b - -o target/keys )
+            cp "noir-projects/$circuit/target/keys/vk" "vk-stage/$circuit.vk"
+            echo "$circuit VK sha256: $(sha256sum "vk-stage/$circuit.vk" | awk '{print $1}')"
+          done
+
+      - name: Upload escape-door VKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: escape-door-vks
+          path: vk-stage
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Stage compiled noir artifacts
+        run: |
+          set -euo pipefail
+          stage=noir-artifacts-stage
+          for f in \
+            frozen_notes_escape_door/target/frozen_notes_escape_door.json \
+            frozen_message_escape_door/target/frozen_message_escape_door.json \
+            asserted_token_contract/target/asserted_token_contract-AssertedToken.json; do
+            mkdir -p "$stage/noir-projects/$(dirname "$f")"
+            cp "noir-projects/$f" "$stage/noir-projects/$f"
+          done
+
+      - name: Upload compiled noir artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: noir-artifacts
+          path: noir-artifacts-stage
+          retention-days: 1
+          if-no-files-found: error
 
   build-eif:
     name: build-eif
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      # Placeholder bridge context — the EIF produced here is NOT deployable.
       PORTAL_ADDRESS: "0x0000000000000000000000000000000000000000"
       L1_CHAIN_ID: "11155111"
       L2_TOKEN_ADDRESS: "0x0000000000000000000000000000000000000000000000000000000000000000"
@@ -126,3 +168,104 @@ jobs:
 
       - name: Reproducibility gate (build twice, diff image ID)
         run: enclave/test/reproduce.sh
+
+  deploy-prelude:
+    name: deploy-prelude (no-AWS portion of deploy-bridge + update-env-registry)
+    needs: build-circuits
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Enable yarn 4
+        run: corepack enable && corepack prepare yarn@4.5.2 --activate
+
+      - name: Install foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.4.1
+
+      - name: forge build (populate l1-contracts/out/ for ABI codegen)
+        working-directory: l1-contracts
+        run: |
+          set -euo pipefail
+          forge --version
+          forge install
+          forge build
+
+      - name: Download escape-door VKs
+        uses: actions/download-artifact@v4
+        with:
+          name: escape-door-vks
+          path: /tmp/escape-door-vks
+
+      - name: Download compiled noir artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: noir-artifacts
+          path: .
+
+      - name: Assert artifact round-trip layout (what the deploy jobs depend on)
+        run: |
+          set -euo pipefail
+          echo "=== /tmp/escape-door-vks ==="; find /tmp/escape-door-vks -type f | sort
+          echo "=== downloaded noir artifacts ==="; find noir-projects -name '*.json' -path '*target*' | sort
+          test -f /tmp/escape-door-vks/frozen_notes_escape_door.vk
+          test -f /tmp/escape-door-vks/frozen_message_escape_door.vk
+          test -f noir-projects/frozen_notes_escape_door/target/frozen_notes_escape_door.json
+          test -f noir-projects/frozen_message_escape_door/target/frozen_message_escape_door.json
+          test -f noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedToken.json
+
+      - name: yarn install (workspace root)
+        working-directory: yarn-project
+        run: yarn install --immutable
+
+      - name: Generate @oxide/l1-contracts ABI bindings
+        working-directory: yarn-project
+        run: node l1-contracts/scripts/gen_abis.mjs
+
+      - name: Build @oxide/scripts and its workspace deps topologically
+        # Compiles deploy_bridge.ts + update_env_registry.ts + @oxide/escape-door-proof
+        # (which static-imports the frozen_*_escape_door JSONs downloaded above).
+        working-directory: yarn-project
+        run: yarn workspaces foreach -Rt --from '@oxide/scripts' run build
+
+      - name: update_env_registry accepts two VK shas (schema, no AWS)
+        # Run the real script with the two new flags against a bogus bucket. It validates
+        # the entry against the JSON schema and logs "Fetching s3://…" right BEFORE the
+        # first S3 call, so seeing that line proves flag parsing + schema acceptance of the
+        # two-VK shape. The job has no AWS creds, so the run then dies at the S3 boundary —
+        # which is exactly as far as a no-AWS check can take it.
+        working-directory: yarn-project
+        run: |
+          set -euo pipefail
+          set +e
+          out="$(node scripts/dest/deploy/update_env_registry.js \
+            --env dev --bucket __nonexistent_oxide_test__ --cloudfront-distribution-id E_TEST \
+            --tag dev-2026.05.20-1 --git-sha 0000000000000000000000000000000000000000 \
+            --portal 0x1111111111111111111111111111111111111111 \
+            --l2-token 0x2222222222222222222222222222222222222222222222222222222222222222 \
+            --predicate 0x3333333333333333333333333333333333333333 \
+            --frozen-notes-escape-door-verifier 0x4444444444444444444444444444444444444444 \
+            --frozen-message-escape-door-verifier 0x8888888888888888888888888888888888888888 \
+            --cert-manager 0x5555555555555555555555555555555555555555 \
+            --nitro-validator 0x6666666666666666666666666666666666666666 \
+            --token 0x7777777777777777777777777777777777777777 \
+            --pcr0 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 \
+            --eif-sha256 1111111111111111111111111111111111111111111111111111111111111111 \
+            --rollup-version 0 \
+            --frozen-notes-escape-door-vk-sha256 0000000000000000000000000000000000000000000000000000000000000000 \
+            --frozen-message-escape-door-vk-sha256 0000000000000000000000000000000000000000000000000000000000000000 2>&1)"
+          set -e
+          echo "$out"
+          if echo "$out" | grep -qiE 'schema validation failed|Missing required'; then
+            echo "::error::update_env_registry rejected the two-VK-sha entry at validation"; exit 1
+          fi
+          if ! echo "$out" | grep -q 'Fetching s3://'; then
+            echo "::error::update_env_registry did not pass validation / reach the S3 fetch"; exit 1
+          fi
+          echo "OK: two-VK-sha entry passed schema validation and reached the S3 fetch."
