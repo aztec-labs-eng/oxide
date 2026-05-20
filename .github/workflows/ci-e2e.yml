@@ -41,15 +41,19 @@ jobs:
         # suite and vice-versa, and every suite must be gated in ci-required.
         # This is what keeps the matrix safe to hardcode instead of going
         # fully dynamic (which would break ci-required's name-based gating).
-        # jest's testRegex is `.*\.test\.(js|mjs|ts)$`; mirror it here.
+        # jest discovers recursively: testRegex `./src/.*\.test\.(js|mjs|ts)$`
+        # over rootDir `./src`, so `.*` spans subdirs. Mirror that — recurse
+        # and key each suite by its path relative to src/ minus the extension
+        # (== the basename for today's flat files). A matrix suite is the same
+        # string passed to jest as a testPathPattern.
         run: |
           set -euo pipefail
           wf=.github/workflows/ci-e2e.yml
           req=.github/workflows/ci-required.yml
           files=$(
             cd yarn-project/end-to-end-oxide/src || exit 1
-            for f in *.test.js *.test.mjs *.test.ts; do
-              [ -e "$f" ] || continue
+            shopt -s globstar nullglob
+            for f in **/*.test.js **/*.test.mjs **/*.test.ts; do
               printf '%s\n' "${f%.test.*}"
             done | sort -u
           )
