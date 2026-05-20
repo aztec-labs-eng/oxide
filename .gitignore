@@ -42,7 +42,15 @@ terraform/test/fixtures/**/.terraform.lock.hcl
 plan.bin
 plan.json
 
+# Local outputs of enclave/build.sh + enclave/test/reproduce.sh. Ephemeral build
+# artifacts (image id, EIF, measurements, and reproduce.sh's per-build copies);
+# the real values are published from a Nitro host, never committed.
 enclave/image.id
+enclave/image.id.*
+enclave/oxide-tee.eif
+enclave/measurements.json
+enclave/measurements.json.*
+enclave/eif.sha256.*
 
 # Per-issue scratch directories (logs, captured artifacts, ad-hoc setup scripts)
 # used during manual ops + dry-runs. Convention: `.gk-<linear-id>/` at repo root.

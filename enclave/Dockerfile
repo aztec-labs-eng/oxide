@@ -38,8 +38,9 @@ ARG SOURCE_HASH=dev
 RUN echo "source_hash=${SOURCE_HASH}" > /tmp/.source-hash
 
 # Copy yarn workspace skeleton. @aztec/* deps come from npm, not a submodule.
+# yarn itself comes from corepack (above); the repo commits no .yarn/ releases,
+# plugins, or file patches, so there is nothing under .yarn/ to copy.
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
-COPY yarn-project/.yarn /repo/yarn-project/.yarn
 # Every workspace's package.json must be visible so `yarn install --immutable` sees a workspace
 # tree that matches the lockfile. Source for non-enclave workspaces is intentionally NOT copied —
 # only their deps are resolved, and only @oxide/tee + @oxide/tee-enclave actually get built.
