@@ -288,9 +288,9 @@ jobs:
     # `/oxide/cd-dev/deploys`. Event shape (one log event = one stringified JSON
     # object): `{tag, gitSha, durationMs, planChanges:{add,change,destroy}}`.
     # The log group is created lazily on first run (CreateLogGroup is idempotent
-    # — `ResourceAlreadyExistsException` is swallowed). The future Phase 4
-    # dashboard subscribes via a metric filter / Logs Insights query; nothing
-    # consumes the event today.
+    # — `ResourceAlreadyExistsException` is swallowed). A future dashboard can
+    # subscribe via a metric filter / Logs Insights query; nothing consumes the
+    # event today.
     name: terraform-apply
     needs: [build-eif, build-circuits]
     runs-on: ubuntu-latest
@@ -504,7 +504,7 @@ jobs:
     # published. Yarn 4 rewrites these to concrete versions at publish time
     # so the upload itself succeeds, but downstream `npm install` will fail
     # to resolve them. Acceptable for v1 since nothing consumes the @dev
-    # channel from outside this repo yet; revisit in Phase 5.
+    # channel from outside this repo yet; revisit when an external consumer needs it.
     name: publish-libs
     needs: push-images
     runs-on: ubuntu-latest

@@ -2,10 +2,10 @@
 
 Top-level home for the two browser-facing artifacts that fall out of the dev pipeline.
 
-| App | What it is | Real content lands in |
+| App | What it is | Eventual content |
 | --- | --- | --- |
-| `registration-ui/` | Vite + React shell. Renders the title `Oxide TEE Registration (dev)` and the current portal address from `dev.json`. | Phase 5 — wallet flow, end-to-end TEE registration pipeline, archiver Lambda. |
-| `predicate-docs/`  | Plain static HTML. Renders the title `Predicate: MockPredicate(true)` and the current portal address from `dev.json`. | Phase 6 — live predicate semantics, on-chain verify status. |
+| `registration-ui/` | Vite + React shell. Renders the title `Oxide TEE Registration (dev)` and the current portal address from `dev.json`. | Wallet flow, end-to-end TEE registration pipeline, archiver Lambda. |
+| `predicate-docs/`  | Plain static HTML. Renders the title `Predicate: MockPredicate(true)` and the current portal address from `dev.json`. | Live predicate semantics, on-chain verify status. |
 
 Both ship as deployable *shells* so cd-dev's `sync-static-sites` job has something to push at the buckets provisioned by `terraform/modules/static-site/` (instantiated for both purposes in `terraform/envs/dev/main.tf`). The shells are not placeholders for visual design work — they are functional smoke targets. The portal address rendered on each page should always match the current `dev.json` entry; a wrong address is a real signal that env-registry refresh broke.
 

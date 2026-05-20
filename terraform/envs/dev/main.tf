@@ -74,8 +74,8 @@ module "github_oidc" {
 # action), so `terraform plan` against an SSE-KMS state bucket fails without
 # this. Resource is the *alias* ARN (resolved by KMS at evaluation time) —
 # stable across key rotations and avoids a data source that wouldn't resolve
-# in the hermetic dev_env_plan.bats. Kept out of the github_oidc module's
-# `roles` map so that map stays a plan-time constant_value.
+# at plan time without AWS credentials. Attached as a standalone
+# aws_iam_role_policy rather than inline in the github_oidc module.
 data "aws_iam_policy_document" "tfstate_decrypt" {
   statement {
     sid       = "DecryptTfstate"

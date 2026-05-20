@@ -118,7 +118,7 @@ COPY --from=builder /repo/yarn-project/scripts/dest /app/yarn-project/scripts/de
 WORKDIR /app/yarn-project/scripts
 
 # No ENTRYPOINT — callers pick the entry. The cd-dev deploy-bridge and
-# register-enclave jobs (Batch D) will invoke specific scripts like:
+# register-enclave jobs invoke specific scripts like:
 #   docker run … oxide-scripts:<tag> node dest/deploy/deploy_bridge.js --env dev
 # Default to a no-op so `docker run oxide-scripts` doesn't accidentally pick
 # an arbitrary script.
