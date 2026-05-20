@@ -40,6 +40,16 @@ type FrozenMessageEscapeDoorFinalDigestInput = {
   siloedNullifier: Fr;
 };
 
+type UnprocessedMessageEscapeDoorFinalDigestInput = {
+  bridge: BridgeContext;
+  archiveRoot: Fr;
+  amount: bigint;
+  l1Recipient: EthAddress;
+  messageHash: Fr;
+  messageLeafIndex: Fr;
+  freezeBlockNumber: bigint;
+};
+
 /**
  * Domain separator for the L1-verified finalization TEE attestation. Prepended
  * to the preimage so a signature produced for the finalization flow cannot
@@ -61,6 +71,13 @@ const TEE_SIG_DOMAIN_FROZEN_NOTES_ESCAPE_DOOR = 3;
  * `TEEPortal.sol::TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR`.
  */
 const TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR = 4;
+
+/**
+ * Domain separator for the L1-verified unprocessed-message (escape route for L1 deposits whose
+ * inbox messages never made it into a proven L2 block before freeze). Must stay in lockstep with
+ * `TEEPortal.sol::TEE_SIG_DOMAIN_UNPROCESSED_MESSAGE_ESCAPE_DOOR`.
+ */
+const TEE_SIG_DOMAIN_UNPROCESSED_MESSAGE_ESCAPE_DOOR = 5;
 
 export function buildWithdrawalFinalDigest(input: WithdrawalFinalDigestInput): Buffer32 {
   const preimage = Buffer.concat([
@@ -144,6 +161,39 @@ export function buildFrozenMessageEscapeDoorFinalDigest(input: FrozenMessageEsca
   ];
   const preimage = Buffer.concat([
     Buffer.of(TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR),
+    ...publicInputs.map(pi => pi.toBuffer()),
+  ]);
+  return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };
+}
+
+/**
+ * Public-input layout the L1 portal rebuilds for `TEEPortal.withdrawUnprocessedMessage`, and the
+ * same layout the `unprocessed_message_escape_door` Noir circuit exposes as `pub` parameters:
+ *
+ * ```
+ * [chainId, rollupVersion, contractAddress, archiveRoot, amount, l1Recipient,
+ *  messageHash, messageLeafIndex, freezeBlockNumber]
+ * ```
+ *
+ * One deposit per proof — the circuit is single-message by design, so no padding is involved.
+ */
+export function buildUnprocessedMessageEscapeDoorFinalDigest(input: UnprocessedMessageEscapeDoorFinalDigestInput): {
+  publicInputs: Fr[];
+  finalDigest: Buffer32;
+} {
+  const publicInputs = [
+    new Fr(input.bridge.l1ChainId),
+    new Fr(input.bridge.rollupVersion),
+    input.bridge.l2Bridge.toField(),
+    input.archiveRoot,
+    new Fr(input.amount),
+    input.l1Recipient.toField(),
+    input.messageHash,
+    input.messageLeafIndex,
+    new Fr(input.freezeBlockNumber),
+  ];
+  const preimage = Buffer.concat([
+    Buffer.of(TEE_SIG_DOMAIN_UNPROCESSED_MESSAGE_ESCAPE_DOOR),
     ...publicInputs.map(pi => pi.toBuffer()),
   ]);
   return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };

@@ -26,6 +26,8 @@ import type {
   SignTokenOperationOutput,
   TeeSigner,
   TokenOperation,
+  UnprocessedMessageEscapeDoorFinalizationInput,
+  UnprocessedMessageEscapeDoorFinalizationOutput,
 } from '@oxide/oxide-lib/types.js';
 import type { AttestationData } from '@oxide/tee-attestation/attestation_data.js';
 
@@ -151,6 +153,12 @@ export class RemoteTeeSigner implements TeeSigner {
     input: FrozenMessageEscapeDoorFinalizationInput,
   ): Promise<FrozenMessageEscapeDoorFinalizationOutput> {
     return this.call('signFrozenMessageEscapeDoorFinalization', input);
+  }
+
+  signUnprocessedMessageEscapeDoorFinalization(
+    input: UnprocessedMessageEscapeDoorFinalizationInput,
+  ): Promise<UnprocessedMessageEscapeDoorFinalizationOutput> {
+    return this.call('signUnprocessedMessageEscapeDoorFinalization', input);
   }
 
   private async call<M extends RpcMethod>(method: M, params: RpcParams<M>): Promise<RpcResult<M>> {

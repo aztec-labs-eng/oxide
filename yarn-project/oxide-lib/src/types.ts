@@ -531,6 +531,72 @@ export const FrozenMessageEscapeDoorFinalizationOutputSchema = zodFor<FrozenMess
 );
 
 /**
+ * Input to `signUnprocessedMessageEscapeDoorFinalization`. One L1->L2 deposit message that has been
+ * posted to the L1 inbox but was never absorbed into a proven L2 block before the portal froze;
+ * the TEE attests the deposit is unprocessed at the freeze block so the L1 portal can refund.
+ *
+ * `l1Portal`, `l1ChainId`, `l2Bridge`, `rollupVersion` are read from the signer's bound
+ * `bridgeContext` — the caller never supplies them, so the recomputed `messageHash` (the public
+ * input the L1 verifier checks) is implicitly bound to the right (l1Portal, l2Bridge) pair.
+ */
+export interface UnprocessedMessageEscapeDoorFinalizationInput {
+  /** Pinned freeze archive the proof + signature verify against. */
+  archiveRoot: Fr;
+  /** Refund amount; must equal the deposit's locked amount. */
+  amount: bigint;
+  /** L1 address the portal will refund (prover-chosen, same trust model as the other escape doors). */
+  l1Recipient: EthAddress;
+  /** Original deposit's stealth secret. */
+  sharedSecret: Fr;
+  /** Original deposit's L2 recipient. */
+  l2Recipient: AztecAddress;
+  /** Inbox leaf index for the deposit message. */
+  messageLeafIndex: Fr;
+  /** Freeze block number. Anchor block's `block_number` must equal this. */
+  freezeBlockNumber: bigint;
+  /** Anchor block whose `next_available_leaf_index` the boundary check reads. Must be the freeze block. */
+  anchorBlockHeader: BlockHeader;
+  anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
+}
+
+export const UnprocessedMessageEscapeDoorFinalizationInputSchema =
+  zodFor<UnprocessedMessageEscapeDoorFinalizationInput>()(
+    z.object({
+      archiveRoot: schemas.Fr,
+      amount: schemas.BigInt,
+      l1Recipient: EthAddress.schema,
+      sharedSecret: schemas.Fr,
+      l2Recipient: AztecAddress.schema,
+      messageLeafIndex: schemas.Fr,
+      freezeBlockNumber: schemas.BigInt,
+      anchorBlockHeader: BlockHeader.schema,
+      anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
+    }),
+  );
+
+export interface UnprocessedMessageEscapeDoorFinalizationOutput {
+  /** Recomputed L1->L2 message hash. The L1 portal also passes this directly to the Noir verifier. */
+  messageHash: Fr;
+  /** Public inputs the L1 verifier receives. Order: [l1ChainId, rollupVersion, l2Bridge,
+   *  archiveRoot, amount, l1Recipient, messageHash, messageLeafIndex, freezeBlockNumber]. */
+  publicInputs: Fr[];
+  /** 32-byte ECDSA preimage hash `TEEPortal.withdrawUnprocessedMessage` recomputes. */
+  finalDigest: Buffer32;
+  /** ECDSA signature the portal recovers. */
+  signature: Signature;
+}
+
+export const UnprocessedMessageEscapeDoorFinalizationOutputSchema =
+  zodFor<UnprocessedMessageEscapeDoorFinalizationOutput>()(
+    z.object({
+      messageHash: schemas.Fr,
+      publicInputs: z.array(schemas.Fr),
+      finalDigest: buffer32Schema,
+      signature: Signature.schema,
+    }),
+  );
+
+/**
  * Domain separator for TEE signatures. Prepended to the signed preimage so a
  * signature produced for a note attestation cannot be reused as an exit
  * attestation (or vice versa) even if the remaining fields collide.
@@ -622,6 +688,9 @@ export interface TeeSigner {
   signFrozenMessageEscapeDoorFinalization(
     input: FrozenMessageEscapeDoorFinalizationInput,
   ): Promise<FrozenMessageEscapeDoorFinalizationOutput>;
+  signUnprocessedMessageEscapeDoorFinalization(
+    input: UnprocessedMessageEscapeDoorFinalizationInput,
+  ): Promise<UnprocessedMessageEscapeDoorFinalizationOutput>;
 }
 
 /**

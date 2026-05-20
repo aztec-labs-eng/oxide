@@ -13,6 +13,8 @@ import {
   FrozenNotesEscapeDoorFinalizationOutputSchema,
   SignTokenOperationOutputSchema,
   TokenOperationSchema,
+  UnprocessedMessageEscapeDoorFinalizationInputSchema,
+  UnprocessedMessageEscapeDoorFinalizationOutputSchema,
 } from './types.js';
 
 /**
@@ -36,6 +38,10 @@ export const RPC_METHODS = {
   signFrozenMessageEscapeDoorFinalization: {
     params: FrozenMessageEscapeDoorFinalizationInputSchema,
     result: FrozenMessageEscapeDoorFinalizationOutputSchema,
+  },
+  signUnprocessedMessageEscapeDoorFinalization: {
+    params: UnprocessedMessageEscapeDoorFinalizationInputSchema,
+    result: UnprocessedMessageEscapeDoorFinalizationOutputSchema,
   },
 } as const;
 

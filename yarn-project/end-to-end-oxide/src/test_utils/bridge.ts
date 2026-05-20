@@ -63,6 +63,7 @@ export class Bridge {
   readonly predicateAddress: EthAddress;
   readonly frozenNotesEscapeDoorVerifierAddress: EthAddress;
   readonly frozenMessageEscapeDoorVerifierAddress: EthAddress;
+  readonly unprocessedMessageEscapeDoorVerifierAddress: EthAddress;
   readonly portal: TEEPortalContract;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly resolveSpendMetadata: SpendMetadataResolver;
@@ -88,6 +89,7 @@ export class Bridge {
     this.predicateAddress = l1Contracts.predicateAddress;
     this.frozenNotesEscapeDoorVerifierAddress = l1Contracts.frozenNotesEscapeDoorVerifierAddress;
     this.frozenMessageEscapeDoorVerifierAddress = l1Contracts.frozenMessageEscapeDoorVerifierAddress;
+    this.unprocessedMessageEscapeDoorVerifierAddress = l1Contracts.unprocessedMessageEscapeDoorVerifierAddress;
     this.portal = l1Contracts.portal;
     this.token = l1Contracts.token;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.context.initialFundedAccounts);
@@ -217,10 +219,32 @@ export class Bridge {
   /**
    * Freeze the L1 portal: subsequent deposits/claims revert and an escape-door withdrawal becomes the
    * only way out. Returns the freeze archive root the portal captured.
+   *
+   * The portal also records `provenBlockNumber` (the L2 block number of the last block in the
+   * proven freeze checkpoint), used by `withdrawUnprocessedMessage` to pin the Noir circuit's
+   * anchor block. Tests that don't exercise the unprocessed-message path can pass any non-zero
+   * value; tests that do should derive it from the freeze archive (see `getProvenBlockNumber`).
    */
-  async freeze(): Promise<Fr> {
-    await this.portal.freeze({ waitForReceipt: true });
+  async freeze(provenBlockNumber?: bigint): Promise<Fr> {
+    const blockNumber = provenBlockNumber ?? (await this.getProvenBlockNumber());
+    await this.portal.freeze(blockNumber, { waitForReceipt: true });
     return await this.getFrozenArchiveRoot();
+  }
+
+  /**
+   * Read the L2 block number of the last block in the rollup's currently proven checkpoint.
+   * This is the value `freeze()` should record so `withdrawUnprocessedMessage` can pin its
+   * Noir circuit's anchor block.
+   */
+  async getProvenBlockNumber(): Promise<bigint> {
+    const { aztecNode } = this.rollupSetup.context;
+    const provenCheckpointNumber = await this.rollupSetup.rollup.getProvenCheckpointNumber();
+    const provenArchive = await this.rollupSetup.rollup.archiveAt(provenCheckpointNumber);
+    const provenBlock = await aztecNode.getBlockByArchive(provenArchive);
+    if (!provenBlock) {
+      throw new Error(`No L2 block matches proven archive ${provenArchive}`);
+    }
+    return BigInt(provenBlock.number);
   }
 
   /** Read the frozen archive root from the portal. */

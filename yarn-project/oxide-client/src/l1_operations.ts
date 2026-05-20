@@ -30,6 +30,7 @@ import { produceArchivedEffectsHints } from './produce_ancestor_effects_hints.js
 import { fetchPublishedWithdrawal } from './published_withdrawal.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';
 import type { NullificationEffectData, SpendMetadataResolver } from './token_operations_collector.js';
+import { buildUnprocessedMessageEscapeDoorProof } from './unprocessed_message.js';
 
 /**
  * Per-submission context shared by the L1 finalize helpers. `portal` is the contract being
@@ -297,6 +298,70 @@ export async function withdrawFrozenMessage(
     args.l1Recipient,
     args.amount,
     finalization.siloedNullifier,
+    proof,
+    finalization.signature,
+    options,
+  );
+}
+
+/**
+ * Unprocessed-deposit exit on the already-frozen portal. Builds the TEE-signed finalisation +
+ * real Noir proof for a single L1->L2 deposit that landed in the L1 inbox but was never
+ * absorbed into a proven L2 block before freeze, and submits
+ * `TEEPortal.withdrawUnprocessedMessage`. On success the portal verifies inbox membership of
+ * `messageHash` against `INBOX.getRoot(checkpoint)`, recovers the TEE signature, verifies the
+ * proof, marks `messageHash` refunded in `$isUnprocessedMessageRefunded`, and transfers
+ * `amount` of underlying ERC20 to `l1Recipient`.
+ *
+ * `inboxSiblingPath` is the Merkle path proving `messageHash` is at `(messageLeafIndex %
+ * SUBTREE_SIZE)` in the L1 Inbox's per-checkpoint tree. The L1 Inbox does not expose a
+ * sibling-path query on its own ABI; callers must reconstruct it from `MessageSent` events on
+ * the inbox contract (one tree per checkpoint, height 10, sha256ToField hashing). This is
+ * deliberately left to the caller so this helper stays viem-agnostic.
+ */
+export async function withdrawUnprocessedMessage(
+  ctx: L1SubmitContext,
+  args: {
+    /** Refund target on L1. */
+    l1Recipient: EthAddress;
+    /** Original deposit's locked amount. */
+    amount: bigint;
+    /** Stealth secret the depositor passed at deposit time. */
+    sharedSecret: Fr;
+    /** L2 recipient bound into the deposit's stealth recipient hash. */
+    l2Recipient: AztecAddress;
+    /** `leafIndex` from the deposit's `Deposit` event. */
+    messageLeafIndex: bigint;
+    /** Merkle sibling path against `INBOX.getRoot(checkpoint)`. Caller-reconstructed from L1 events. */
+    inboxSiblingPath: Fr[];
+  },
+  options: WriteOptions = {},
+): Promise<ContractWriteResult> {
+  const archiveRoot = await ctx.portal.getFreezeArchive();
+  const freezeBlockNumber = await ctx.portal.getFreezeBlockNumber();
+  if (freezeBlockNumber === 0n) {
+    throw new Error(
+      'Portal does not have a committed freeze block number; withdrawUnprocessedMessage is disabled until the freezer records one.',
+    );
+  }
+  const { proof, finalization } = await buildUnprocessedMessageEscapeDoorProof(ctx.portal, {
+    node: ctx.node,
+    signer: ctx.signer,
+    contract: ctx.contract,
+    archiveRoot,
+    freezeBlockNumber,
+    l1Recipient: args.l1Recipient,
+    amount: args.amount,
+    sharedSecret: args.sharedSecret,
+    l2Recipient: args.l2Recipient,
+    messageLeafIndex: args.messageLeafIndex,
+  });
+  return await ctx.portal.withdrawUnprocessedMessage(
+    args.l1Recipient,
+    args.amount,
+    finalization.messageHash,
+    args.messageLeafIndex,
+    args.inboxSiblingPath,
     proof,
     finalization.signature,
     options,

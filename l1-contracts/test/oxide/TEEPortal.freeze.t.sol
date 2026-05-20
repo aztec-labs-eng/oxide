@@ -10,7 +10,7 @@ contract TEEPortalFreezeTest is TEEPortalBase {
     // it should revert
     vm.expectRevert(TEEPortal.Uninitialized.selector);
     vm.prank(OWNER);
-    portal.freeze();
+    portal.freeze(DEFAULT_FREEZE_BLOCK_NUMBER);
   }
 
   function test_GivenCallerIsOwner_WhenFreezeIsCalled() external givenPortalIsInitialized {
@@ -23,7 +23,7 @@ contract TEEPortalFreezeTest is TEEPortalBase {
     emit Frozen(DEFAULT_CHECKPOINT_NUMBER, 4, DEFAULT_ARCHIVE_ROOT, outHash);
 
     vm.prank(OWNER);
-    portal.freeze();
+    portal.freeze(DEFAULT_FREEZE_BLOCK_NUMBER);
 
     assertTrue(portal.$frozen());
     assertEq(portal.$freezeCheckpointNumber(), DEFAULT_CHECKPOINT_NUMBER);
@@ -36,7 +36,7 @@ contract TEEPortalFreezeTest is TEEPortalBase {
     // it should revert
     vm.expectRevert(TEEPortal.RollupStillCanonical.selector);
     vm.prank(USER);
-    portal.freeze();
+    portal.freeze(DEFAULT_FREEZE_BLOCK_NUMBER);
   }
 
   function test_GivenCallerIsNotOwnerAndRollupIsNonCanonical_WhenFreezeIsCalled()
@@ -46,7 +46,7 @@ contract TEEPortalFreezeTest is TEEPortalBase {
   {
     // it should freeze
     vm.prank(USER);
-    portal.freeze();
+    portal.freeze(DEFAULT_FREEZE_BLOCK_NUMBER);
 
     assertTrue(portal.$frozen());
   }
@@ -57,6 +57,6 @@ contract TEEPortalFreezeTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.AlreadyFrozen.selector);
     vm.prank(USER);
-    portal.freeze();
+    portal.freeze(DEFAULT_FREEZE_BLOCK_NUMBER);
   }
 }

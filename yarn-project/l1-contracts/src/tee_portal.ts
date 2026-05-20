@@ -214,6 +214,12 @@ export class TEEPortalContract {
   async getFreezeEpochOutHash(): Promise<Buffer32> {
     return Buffer32.fromString(await this.portal.read.$freezeEpochOutHash());
   }
+  /** L2 block number of the last block in the proven freeze checkpoint, as recorded by the
+   *  freezer. `0n` if the freezer passed `0n` (the unprocessed-message escape door is disabled
+   *  in that case). */
+  async getFreezeBlockNumber(): Promise<bigint> {
+    return await this.portal.read.$freezeBlockNumber();
+  }
 
   // ─── TEE bindings ──────────────────────────────────────────────────────────────────────────
 
@@ -267,9 +273,15 @@ export class TEEPortalContract {
   }
 
   /** Permissionlessly freeze the portal once the rollup has been replaced. Subsequent normal
-   *  deposits/withdrawals revert; the escape-door path becomes the only way out. */
-  async freeze(options: WriteOptions = {}): Promise<ContractWriteResult> {
-    return await this.writeToPortal(cw => cw.freeze(), options);
+   *  deposits/withdrawals revert; the escape-door path becomes the only way out.
+   *
+   *  `provenBlockNumber` is the L2 block number of the last block in the proven freeze
+   *  checkpoint. Only consumed by `withdrawUnprocessedMessage` (to pin the Noir circuit's anchor
+   *  block); other escape doors do not depend on it. Pass `0n` if the unprocessed-message path
+   *  won't be used. There is no on-chain accessor for this value today, so the freezer must
+   *  supply it - see DESIGN.md. */
+  async freeze(provenBlockNumber: bigint, options: WriteOptions = {}): Promise<ContractWriteResult> {
+    return await this.writeToPortal(cw => cw.freeze([provenBlockNumber]), options);
   }
 
   /**
@@ -512,6 +524,40 @@ export class TEEPortalContract {
           recipient.toString(),
           amount,
           siloedNullifier.toString(),
+          `0x${proof.toString('hex')}`,
+          teeSignature.toString(),
+        ]),
+      options,
+    );
+  }
+
+  /**
+   * Unprocessed-deposit exit: refund an L1->L2 deposit whose message landed in the L1 inbox
+   * but was never absorbed into a proven L2 block before freeze. `inboxSiblingPath` is the
+   * Merkle path proving `messageHash` is in the L1 Inbox's per-checkpoint tree at
+   * `messageLeafIndex % SUBTREE_SIZE`; `proof` is the Noir proof over the boundary against
+   * the freeze block; `messageHash` is recorded in `$isUnprocessedMessageRefunded` so the same
+   * deposit can't be refunded twice. The portal must already be frozen and the freezer must
+   * have recorded a non-zero freeze block number.
+   */
+  async withdrawUnprocessedMessage(
+    recipient: EthAddress,
+    amount: bigint,
+    messageHash: Fr,
+    messageLeafIndex: bigint,
+    inboxSiblingPath: Fr[],
+    proof: Buffer,
+    teeSignature: Signature,
+    options: WriteOptions = {},
+  ): Promise<ContractWriteResult> {
+    return await this.writeToPortal(
+      cw =>
+        cw.withdrawUnprocessedMessage([
+          recipient.toString(),
+          amount,
+          messageHash.toString(),
+          messageLeafIndex,
+          inboxSiblingPath.map(s => s.toString() as Hex),
           `0x${proof.toString('hex')}`,
           teeSignature.toString(),
         ]),

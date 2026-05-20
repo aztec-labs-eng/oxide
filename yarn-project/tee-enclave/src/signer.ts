@@ -67,6 +67,8 @@ import {
   TeeSignedData,
   type TeeSigner,
   TokenOperation,
+  UnprocessedMessageEscapeDoorFinalizationInput,
+  UnprocessedMessageEscapeDoorFinalizationOutput,
   splitSecpCoord,
 } from '@oxide/oxide-lib/types.js';
 
@@ -74,6 +76,7 @@ import { checkAncestorEffectsHints, checkAncestorEffectsHintsAtArchiveRoot } fro
 import {
   buildFrozenMessageEscapeDoorFinalDigest,
   buildFrozenNotesEscapeDoorFinalDigest,
+  buildUnprocessedMessageEscapeDoorFinalDigest,
   buildWithdrawalFinalDigest,
 } from './digest.js';
 import { Secp256k1Signer, publicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
@@ -770,5 +773,73 @@ export class LocalTeeSigner implements TeeSigner {
     const signature = this.ecdsaSigner.sign(finalDigest);
 
     return { siloedNullifier, publicInputs, finalDigest, signature };
+  }
+
+  /**
+   * Sign an unprocessed-message escape: prove and attest that a single L1->L2 deposit message is
+   * in the L1 inbox at `archiveRoot` (verified on-chain by the L1 portal against
+   * `INBOX.getRoot(checkpoint)`) but its leaf index is beyond what the rollup absorbed into a
+   * proven L2 block before freezing. Pair with the matching `unprocessed_message_escape_door`
+   * Noir proof; the L1 portal verifies both at `withdrawUnprocessedMessage` and refunds `amount`
+   * to `l1Recipient`.
+   *
+   * Defense-in-depth: the signer recomputes the message hash from its own bound bridge context,
+   * so a compromised prover cannot trick the TEE into signing over a different portal's deposit.
+   * The boundary check is also re-verified TS-side against `anchorBlockHeader.state.l1ToL2MessageTree.nextAvailableLeafIndex`.
+   */
+  public async signUnprocessedMessageEscapeDoorFinalization(
+    input: UnprocessedMessageEscapeDoorFinalizationInput,
+  ): Promise<UnprocessedMessageEscapeDoorFinalizationOutput> {
+    const bridge = this.bridgeContext;
+
+    // 1. Recompute the deposit's L1->L2 message hash using the bound bridge context (never the
+    //    caller's claim of l1_portal — that's the implicit l1_portal binding we rely on).
+    const messageHash = computeClaimMessageHash(bridge, {
+      sharedSecret: input.sharedSecret,
+      recipient: input.l2Recipient,
+      amount: input.amount,
+      messageLeafIndex: input.messageLeafIndex,
+    });
+
+    // 2. The anchor block must be the freeze block. Without this pin, a prover could supply an
+    //    earlier block whose `next_available_leaf_index` is smaller, trivially satisfying the
+    //    boundary check below for messages the rollup actually absorbed before freezing.
+    if (BigInt(input.anchorBlockHeader.globalVariables.blockNumber) !== input.freezeBlockNumber) {
+      throw new Error(
+        `Anchor block ${input.anchorBlockHeader.globalVariables.blockNumber} is not the freeze block ${input.freezeBlockNumber}`,
+      );
+    }
+
+    // 3. Boundary check: the L2 L1->L2 message tree at freeze time had not grown to include this
+    //    deposit's leaf index.
+    const nextAvailable = BigInt(input.anchorBlockHeader.state.l1ToL2MessageTree.nextAvailableLeafIndex);
+    if (input.messageLeafIndex.toBigInt() < nextAvailable) {
+      throw new Error(
+        `messageLeafIndex ${input.messageLeafIndex} < freeze nextAvailableLeafIndex ${nextAvailable}: deposit was already absorbed into a proven L2 block`,
+      );
+    }
+
+    // 4. Verify the anchor block is in the pinned freeze archive.
+    const anchorBlockHash = await input.anchorBlockHeader.hash();
+    await verifyArchiveMembership({
+      blockHash: anchorBlockHash,
+      witness: input.anchorBlockHashMembershipWitness,
+      expectedRoot: input.archiveRoot,
+      label: 'unprocessed message anchor block',
+    });
+
+    // 5. Build public inputs in the layout `TEEPortal.withdrawUnprocessedMessage` rebuilds, digest, sign.
+    const { publicInputs, finalDigest } = buildUnprocessedMessageEscapeDoorFinalDigest({
+      bridge,
+      archiveRoot: input.archiveRoot,
+      amount: input.amount,
+      l1Recipient: input.l1Recipient,
+      messageHash,
+      messageLeafIndex: input.messageLeafIndex,
+      freezeBlockNumber: input.freezeBlockNumber,
+    });
+    const signature = this.ecdsaSigner.sign(finalDigest);
+
+    return { messageHash, publicInputs, finalDigest, signature };
   }
 }

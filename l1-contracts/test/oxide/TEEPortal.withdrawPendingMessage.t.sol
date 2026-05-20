@@ -57,7 +57,7 @@ contract TEEPortalWithdrawPendingMessageTest is TEEPortalBase {
     _setCheckpoint(p.epochNumber, messageHash);
 
     vm.prank(USER);
-    portal.freeze();
+    portal.freeze(DEFAULT_FREEZE_BLOCK_NUMBER);
 
     bytes32[] memory path = new bytes32[](0);
     underlying.mint(address(portal), p.amount);

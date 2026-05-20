@@ -31,6 +31,7 @@ abstract contract TEEPortalBase is Test {
   MockRegistry internal registry;
   MockProofVerifier internal frozenNotesEscapeDoorVerifier;
   MockProofVerifier internal frozenMessageEscapeDoorVerifier;
+  MockProofVerifier internal unprocessedMessageEscapeDoorVerifier;
   MockPredicate internal predicate;
   MockCertManager internal certManager;
   MockNitroValidator internal nitroValidator;
@@ -38,6 +39,7 @@ abstract contract TEEPortalBase is Test {
   bytes32 internal constant L2_BRIDGE = bytes32(uint256(0xB12D6E));
   uint256 internal constant ROLLUP_VERSION = 7;
   uint256 internal constant DEFAULT_CHECKPOINT_NUMBER = 11;
+  uint256 internal constant DEFAULT_FREEZE_BLOCK_NUMBER = 42;
   bytes32 internal constant DEFAULT_ARCHIVE_ROOT = bytes32(uint256(0xA11CE));
 
   uint256 internal constant RATE = 1 ether;
@@ -95,6 +97,7 @@ abstract contract TEEPortalBase is Test {
     registry = new MockRegistry();
     frozenNotesEscapeDoorVerifier = new MockProofVerifier();
     frozenMessageEscapeDoorVerifier = new MockProofVerifier();
+    unprocessedMessageEscapeDoorVerifier = new MockProofVerifier();
     predicate = new MockPredicate(true);
     certManager = new MockCertManager();
     nitroValidator = new MockNitroValidator();
@@ -116,6 +119,7 @@ abstract contract TEEPortalBase is Test {
         registry: IRegistry(address(registry)),
         frozenNotesEscapeDoorVerifier: IVerifier(address(frozenNotesEscapeDoorVerifier)),
         frozenMessageEscapeDoorVerifier: IVerifier(address(frozenMessageEscapeDoorVerifier)),
+        unprocessedMessageEscapeDoorVerifier: IVerifier(address(unprocessedMessageEscapeDoorVerifier)),
         rollupVersion: ROLLUP_VERSION
       }),
       RATE,
@@ -157,7 +161,7 @@ abstract contract TEEPortalBase is Test {
 
   function _freezeAsOwner() internal {
     vm.prank(OWNER);
-    portal.freeze();
+    portal.freeze(DEFAULT_FREEZE_BLOCK_NUMBER);
   }
 
   function _registerSigner() internal {
@@ -294,6 +298,19 @@ abstract contract TEEPortalBase is Test {
     portal.withdrawFrozenMessage(p.recipient, p.amount, _siloedNullifier, _proof, _signature);
   }
 
+  function _withdrawUnprocessedMessage(
+    WithdrawParams memory p,
+    bytes32 _messageHash,
+    uint256 _messageLeafIndex,
+    bytes32[] memory _inboxSiblingPath,
+    bytes memory _proof,
+    bytes memory _signature
+  ) internal {
+    portal.withdrawUnprocessedMessage(
+      p.recipient, p.amount, _messageHash, _messageLeafIndex, _inboxSiblingPath, _proof, _signature
+    );
+  }
+
   function _frozenNotesEscapeDoorPublicInputs(address _recipient, uint256 _amount, bytes32[] memory _nullifiers)
     internal
     view
@@ -328,6 +345,43 @@ abstract contract TEEPortalBase is Test {
     publicInputs[5] = bytes32(uint256(uint160(_recipient)));
     publicInputs[6] = _siloedNullifier;
     return publicInputs;
+  }
+
+  function _unprocessedMessageEscapeDoorPublicInputs(
+    address _recipient,
+    uint256 _amount,
+    bytes32 _messageHash,
+    uint256 _messageLeafIndex
+  ) internal view returns (bytes32[] memory) {
+    bytes32[] memory publicInputs = new bytes32[](portal.UNPROCESSED_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT());
+    publicInputs[0] = bytes32(block.chainid);
+    publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
+    publicInputs[2] = portal.$l2Bridge();
+    publicInputs[3] = portal.$freezeArchive();
+    publicInputs[4] = bytes32(_amount);
+    publicInputs[5] = bytes32(uint256(uint160(_recipient)));
+    publicInputs[6] = _messageHash;
+    publicInputs[7] = bytes32(_messageLeafIndex);
+    publicInputs[8] = bytes32(portal.$freezeBlockNumber());
+    return publicInputs;
+  }
+
+  function _unprocessedMessageEscapeDoorFinalDigest(
+    WithdrawParams memory p,
+    bytes32 _messageHash,
+    uint256 _messageLeafIndex
+  ) internal view returns (bytes32) {
+    bytes32[] memory publicInputs =
+      _unprocessedMessageEscapeDoorPublicInputs(p.recipient, p.amount, _messageHash, _messageLeafIndex);
+    return _teeUnprocessedMessageEscapeDoorFinalDigest(publicInputs);
+  }
+
+  function _teeUnprocessedMessageEscapeDoorFinalDigest(bytes32[] memory _publicInputs)
+    internal
+    view
+    returns (bytes32)
+  {
+    return sha256(abi.encodePacked(portal.TEE_SIG_DOMAIN_UNPROCESSED_MESSAGE_ESCAPE_DOOR(), _publicInputs));
   }
 
   function _signTee(uint256 _pk, bytes32 _digest) internal pure returns (bytes memory) {

@@ -308,7 +308,7 @@ After the portal is frozen, normal operation stops. In particular, the regular `
 
 Freeze itself is permissionless **once the registry has switched to a new canonical rollup**: anyone can call it. The owner can also force a freeze, used to handle emergencies (mint/transfer vulnerabilities discovered, etc.). Freeze is one-shot — there is no unfreeze.
 
-There are then three recovery paths.
+There are then four recovery paths.
 
 ### `withdrawPendingMessage`
 
@@ -404,18 +404,46 @@ Refunding a frozen message therefore requires holding both the deposit transcrip
 
 The returned `siloedNullifier` is the value the portal records as spent. It joins the same per-nullifier replay map `withdrawFrozenNotes` uses; sharing the map is just simpler than maintaining two parallel ones — the two routes never write the same value because note nullifiers and L1→L2 claim nullifiers come from cryptographically disjoint poseidon domains, and the two routes are structurally mutually exclusive per underlying deposit (claimed-then-frozen-note-escape-door vs unclaimed-then-frozen-message-escape-door; never both).
 
-### Why the three paths do not overlap unsafely
+### `withdrawUnprocessedMessage` (escape door)
+
+This covers a third asymmetric stuck-fund case, separate from `withdrawFrozenMessage`: an L1 `deposit` happened and the L1→L2 message hit the L1 inbox, but the rollup never absorbed that inbox message into a proven L2 block before freezing. The funds sit in the portal's escrow; the message hash is at its global leaf index in the L1 inbox under a closed inbox checkpoint, but the corresponding leaf in the frozen archive's `l1_to_l2_message_tree` is empty — the rollup never grew its L2 message tree that far before freeze. `withdrawFrozenMessage` cannot help: its circuit requires *membership* in the frozen archive's L2 message tree. `withdrawFrozenNotes` cannot help: no L2 note exists.
+
+Same belt-and-suspenders shape as the other two escape doors: a Noir proof and a TEE signature, plus a third independent layer — an L1-side Merkle membership check against `INBOX.getRoot(checkpoint)` so the portal does not have to take the prover's word for the deposit existing.
+
+The Noir circuit takes one deposit per proof, with public inputs:
+
+```
+[chainId, rollupVersion, contractAddress, archiveRoot, amount, l1Recipient,
+ messageHash, messageLeafIndex, freezeBlockNumber]
+```
+
+Inside the proof, the user must show that:
+
+- The supplied block header is the freeze block: its `block_number` equals the public-input `freezeBlockNumber`, and its hash sits at that index in the pinned archive. This pin matters because the L2 message tree is append-only; an earlier anchor in the archive would carry a smaller `next_available_leaf_index` and let any deposit trivially clear the boundary check below. Pinning the freeze block forces the prover to use the maximum reachable boundary under `archiveRoot`.
+- Recomputing the deposit's stealth-recipient hash, content hash, and full L1→L2 message hash from `(l1Portal, l2Recipient, amount, sharedSecret, messageLeafIndex)` matches the public-input `messageHash`. As in `withdrawFrozenMessage`, `l1Portal` is a private witness — the recomputation pins it.
+- `messageLeafIndex >= block.state.l1_to_l2_message_tree.next_available_leaf_index`. Combined with the freeze-block-pin above, this proves the rollup's L2 message tree never reached this deposit's slot before freezing.
+
+Independently, the L1 portal verifies the *same* `messageHash` is at `(messageLeafIndex mod SUBTREE_SIZE)` in `INBOX.getRoot(checkpointNumber)`, where `checkpointNumber = (messageLeafIndex / SUBTREE_SIZE) + INITIAL_CHECKPOINT_NUMBER`. The portal rejects in-progress checkpoints — only `checkpointNumber < INBOX.getInProgress()` is accepted, because the in-progress tree's root can still move as other senders submit messages.
+
+Pinning the freeze block requires the L1 portal to know the L2 block number of the last block in the proven freeze checkpoint. `IRollup` does not expose this directly, so the freezer supplies it as `_provenBlockNumber` to `freeze`. A wrong value disables only the unprocessed-message path (the other escape doors do not depend on it). The freezer's choice is publicly verifiable off-chain against the proven archive.
+
+No nullifier is computed. The deposit was never consumed on L2, so there is no L2 nullifier to silo. Replay protection lives in a dedicated `$isUnprocessedMessageRefunded` map keyed by `messageHash`. The map is disjoint from the `$isForcedExitNullifierSpent` map by construction: a message hash and a siloed claim nullifier come from different poseidon/sha256 domains, and a given deposit is structurally exclusive between `withdrawFrozenMessage` and `withdrawUnprocessedMessage` — either its message hash is at `messageLeafIndex` in the frozen archive's L2 message tree (frozen-message path) or that slot is empty (unprocessed-message path), never both.
+
+### Why the four paths do not overlap unsafely
+
+The four paths are separated by what was proven at freeze time. The leaf at the deposit's `messageLeafIndex` in the frozen archive's `l1_to_l2_message_tree` is either populated with `messageHash` (the rollup absorbed this deposit) or empty (it did not). Within those two cases, the claim nullifier's presence in the frozen archive's nullifier tree separates the remaining routes.
 
 If a user already initiated an L2 withdrawal before the freeze, then the withdrawal transaction consumed their source notes on L2. Those nullifiers are part of the proven archive if the withdrawal is accepted by the frozen recovery path. The same notes cannot also be used through `withdrawFrozenNotes`, because the proof must show they were not already nullified in the frozen archive.
 
 If the withdrawal happened after the frozen proven checkpoint, then it is outside the frozen archive boundary and should not be accepted by `withdrawPendingMessage`.
 
-For an L1 deposit, the same proven nullifier tree separates the two L1-side recoveries from each other. If the deposit was claimed on L2 before the freeze, the claim nullifier is in the frozen archive's nullifier tree, so `withdrawFrozenMessage` cannot produce a proof of non-membership; only `withdrawFrozenNotes` on the resulting note applies. If the deposit was *not* claimed, the L2 contract never minted a note, so `withdrawFrozenNotes` has nothing to spend; only `withdrawFrozenMessage` applies.
+For an L1 deposit, the proven L2 message tree and nullifier tree separate the three L1-side recoveries from each other. If the deposit's message hash is not in the frozen L2 message tree at `messageLeafIndex`, only `withdrawUnprocessedMessage` applies — `withdrawFrozenMessage` requires that leaf to *be* the message hash, and `withdrawFrozenNotes` requires an L2 note that has never existed. If the message hash *is* in the frozen L2 message tree, then `withdrawUnprocessedMessage` cannot satisfy its boundary check; whether `withdrawFrozenMessage` or `withdrawFrozenNotes` applies then depends on the claim nullifier: present means the L2 contract minted a note (only `withdrawFrozenNotes` applies, against that note's nullifier), absent means it didn't (only `withdrawFrozenMessage` applies).
 
 So the paths are separated by what was proven at freeze time:
 
 - already-proven L2 withdrawal message → `withdrawPendingMessage`
 - still-spendable frozen note → `withdrawFrozenNotes`
-- unclaimed L1 deposit → `withdrawFrozenMessage`
+- unclaimed L1 deposit, message absorbed by L2 → `withdrawFrozenMessage`
+- L1 deposit, message never absorbed by L2 → `withdrawUnprocessedMessage`
 
-All three paths rely on the same frozen archive boundary, and normal withdrawals are disabled after freeze. This gives users a way out without requiring the old rollup to keep producing blocks.
+All four paths rely on the same frozen archive boundary, and normal withdrawals are disabled after freeze. This gives users a way out without requiring the old rollup to keep producing blocks.

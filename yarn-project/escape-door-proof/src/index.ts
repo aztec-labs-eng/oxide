@@ -21,6 +21,12 @@ import type {
 import { EscapeDoorCircuit } from './frozen_notes_escape_door/artifact.js';
 import { buildNoirInput } from './frozen_notes_escape_door/noir_input.js';
 import type { EscapeDoorProofInput, EscapeDoorProofOptions } from './frozen_notes_escape_door/types.js';
+import { UnprocessedMessageEscapeDoorCircuit } from './unprocessed_message_escape_door/artifact.js';
+import { buildUnprocessedMessageEscapeDoorNoirInput } from './unprocessed_message_escape_door/noir_input.js';
+import type {
+  UnprocessedMessageEscapeDoorProofInput,
+  UnprocessedMessageEscapeDoorProofOptions,
+} from './unprocessed_message_escape_door/types.js';
 
 export { EscapeDoorCircuit } from './frozen_notes_escape_door/artifact.js';
 export {
@@ -33,6 +39,11 @@ export type {
   FrozenMessageEscapeDoorProofInput,
   FrozenMessageEscapeDoorProofOptions,
 } from './frozen_message_escape_door/types.js';
+export { UnprocessedMessageEscapeDoorCircuit } from './unprocessed_message_escape_door/artifact.js';
+export type {
+  UnprocessedMessageEscapeDoorProofInput,
+  UnprocessedMessageEscapeDoorProofOptions,
+} from './unprocessed_message_escape_door/types.js';
 
 /** Run the circuit and return the proof bytes the L1 portal passes to `FrozenNotesEscapeDoorVerifier.HonkVerifier.verify`. */
 export async function generateFrozenNotesEscapeDoorProof(
@@ -62,6 +73,21 @@ export async function generateFrozenMessageEscapeDoorProof(
 
   const barretenberg = await Barretenberg.initSingleton({ logger: options.logger?.verbose });
   const backend = new UltraHonkBackend(FrozenMessageEscapeDoorCircuit.bytecode, barretenberg);
+  const { proof } = await backend.generateProof(witness, { verifierTarget: 'evm-no-zk' });
+  return Buffer.from(proof);
+}
+
+/** Run the unprocessed-message-escape-door circuit and return the proof bytes the L1 portal passes
+ *  to `UnprocessedMessageEscapeDoorVerifier.HonkVerifier.verify`. */
+export async function generateUnprocessedMessageEscapeDoorProof(
+  input: UnprocessedMessageEscapeDoorProofInput,
+  options: UnprocessedMessageEscapeDoorProofOptions = {},
+): Promise<Buffer> {
+  const inputMap = buildUnprocessedMessageEscapeDoorNoirInput(input) as InputMap;
+  const { witness } = await new Noir(UnprocessedMessageEscapeDoorCircuit).execute(inputMap);
+
+  const barretenberg = await Barretenberg.initSingleton({ logger: options.logger?.verbose });
+  const backend = new UltraHonkBackend(UnprocessedMessageEscapeDoorCircuit.bytecode, barretenberg);
   const { proof } = await backend.generateProof(witness, { verifierTarget: 'evm-no-zk' });
   return Buffer.from(proof);
 }

@@ -75,7 +75,7 @@ contract TEEPortalWithdrawFrozenMessageTest is TEEPortalBase {
   {
     // it should allow frozen-message withdrawals against the permissionlessly-frozen archive
     vm.prank(USER);
-    portal.freeze();
+    portal.freeze(DEFAULT_FREEZE_BLOCK_NUMBER);
 
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";

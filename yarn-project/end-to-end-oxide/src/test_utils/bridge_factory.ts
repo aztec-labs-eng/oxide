@@ -13,6 +13,7 @@ import {
   deployNitroValidator,
   deployTeePortal,
   deployTestCertManager,
+  deployUnprocessedMessageEscapeDoorVerifier,
 } from '@oxide/l1-contracts';
 import { type BridgeContext, type TeeSigner, splitSecpCoord } from '@oxide/oxide-lib/types.js';
 import { decodeAttestationTbs } from '@oxide/tee-attestation/attestation_tbs.js';
@@ -79,6 +80,7 @@ export interface DeployedBridgeL1Contracts {
   nitroValidatorAddress: EthAddress;
   frozenNotesEscapeDoorVerifierAddress: EthAddress;
   frozenMessageEscapeDoorVerifierAddress: EthAddress;
+  unprocessedMessageEscapeDoorVerifierAddress: EthAddress;
   /** High-level wrapper around the deployed `TEEPortal`. */
   portal: TEEPortalContract;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
@@ -203,16 +205,18 @@ export class BridgeFactory {
     const pcr0 = fixture.summary.pcr0;
 
     logger.info(
-      'Deploying L1 contracts (TestCertManager, real NitroValidator, MockPredicate, FrozenNotes + FrozenMessage escape-door verifiers, TEEPortal)',
+      'Deploying L1 contracts (TestCertManager, real NitroValidator, MockPredicate, FrozenNotes + FrozenMessage + UnprocessedMessage escape-door verifiers, TEEPortal)',
     );
     const certManagerAddress = await deployTestCertManager(l1Client, fixture.rootArgs);
     const nitroValidatorAddress = await deployNitroValidator(l1Client, certManagerAddress);
     const predicateAddress = await deployMockPredicate(l1Client, true);
     // Real escape-door HonkVerifiers, one per circuit. The portal calls
-    // `frozenNotesEscapeDoorVerifier` from `withdrawFrozenNotes` and `frozenMessageEscapeDoorVerifier`
-    // from `withdrawFrozenMessage`.
+    // `frozenNotesEscapeDoorVerifier` from `withdrawFrozenNotes`, `frozenMessageEscapeDoorVerifier`
+    // from `withdrawFrozenMessage`, and `unprocessedMessageEscapeDoorVerifier` from
+    // `withdrawUnprocessedMessage`.
     const frozenNotesEscapeDoorVerifierAddress = await deployFrozenNotesEscapeDoorVerifier(l1Client);
     const frozenMessageEscapeDoorVerifierAddress = await deployFrozenMessageEscapeDoorVerifier(l1Client);
+    const unprocessedMessageEscapeDoorVerifierAddress = await deployUnprocessedMessageEscapeDoorVerifier(l1Client);
     const portal = await deployTeePortal(l1Client, {
       owner: EthAddress.fromString(l1Client.account.address),
       certManager: certManagerAddress,
@@ -226,6 +230,7 @@ export class BridgeFactory {
         registry: registryAddress,
         frozenNotesEscapeDoorVerifier: frozenNotesEscapeDoorVerifierAddress,
         frozenMessageEscapeDoorVerifier: frozenMessageEscapeDoorVerifierAddress,
+        unprocessedMessageEscapeDoorVerifier: unprocessedMessageEscapeDoorVerifierAddress,
         rollupVersion: BigInt(rollupVersion),
       },
       rate,
@@ -316,6 +321,7 @@ export class BridgeFactory {
       nitroValidatorAddress,
       frozenNotesEscapeDoorVerifierAddress,
       frozenMessageEscapeDoorVerifierAddress,
+      unprocessedMessageEscapeDoorVerifierAddress,
       portal,
       token,
     };

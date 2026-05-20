@@ -12,6 +12,7 @@ import {
   deployNitroValidator,
   deployTeePortal,
   deployTestCertManager,
+  deployUnprocessedMessageEscapeDoorVerifier,
 } from '@oxide/l1-contracts';
 import {
   type TestCertChain,
@@ -171,8 +172,9 @@ async function main() {
   console.log(`  MockPredicate: ${predicateAddress}`);
 
   // Auto-generated Honk verifiers, one per escape-door circuit. The portal calls
-  // `frozenNotesEscapeDoorVerifier` from `withdrawFrozenNotes` and `frozenMessageEscapeDoorVerifier` from
-  // `withdrawFrozenMessage`.
+  // `frozenNotesEscapeDoorVerifier` from `withdrawFrozenNotes`, `frozenMessageEscapeDoorVerifier`
+  // from `withdrawFrozenMessage`, and `unprocessedMessageEscapeDoorVerifier` from
+  // `withdrawUnprocessedMessage`.
   console.log('Deploying FrozenNotesEscapeDoorVerifier...');
   const frozenNotesEscapeDoorVerifierAddress = await deployFrozenNotesEscapeDoorVerifier(l1Client);
   console.log(`  FrozenNotesEscapeDoorVerifier: ${frozenNotesEscapeDoorVerifierAddress}`);
@@ -180,6 +182,10 @@ async function main() {
   console.log('Deploying FrozenMessageEscapeDoorVerifier...');
   const frozenMessageEscapeDoorVerifierAddress = await deployFrozenMessageEscapeDoorVerifier(l1Client);
   console.log(`  FrozenMessageEscapeDoorVerifier: ${frozenMessageEscapeDoorVerifierAddress}`);
+
+  console.log('Deploying UnprocessedMessageEscapeDoorVerifier...');
+  const unprocessedMessageEscapeDoorVerifierAddress = await deployUnprocessedMessageEscapeDoorVerifier(l1Client);
+  console.log(`  UnprocessedMessageEscapeDoorVerifier: ${unprocessedMessageEscapeDoorVerifierAddress}`);
 
   console.log('Deploying TEEPortal...');
   const portal = await deployTeePortal(l1Client, {
@@ -195,6 +201,7 @@ async function main() {
       registry: registryAddress,
       frozenNotesEscapeDoorVerifier: frozenNotesEscapeDoorVerifierAddress,
       frozenMessageEscapeDoorVerifier: frozenMessageEscapeDoorVerifierAddress,
+      unprocessedMessageEscapeDoorVerifier: unprocessedMessageEscapeDoorVerifierAddress,
       rollupVersion: BigInt(ctx.info.rollupVersion),
     },
     rate: RATE,
@@ -239,6 +246,7 @@ async function main() {
   console.log(`PREDICATE_ADDRESS=${predicateAddress}`);
   console.log(`FROZEN_NOTES_ESCAPE_DOOR_VERIFIER_ADDRESS=${frozenNotesEscapeDoorVerifierAddress}`);
   console.log(`FROZEN_MESSAGE_ESCAPE_DOOR_VERIFIER_ADDRESS=${frozenMessageEscapeDoorVerifierAddress}`);
+  console.log(`UNPROCESSED_MESSAGE_ESCAPE_DOOR_VERIFIER_ADDRESS=${unprocessedMessageEscapeDoorVerifierAddress}`);
   console.log(`PORTAL_ADDRESS=${portalAddress}`);
   console.log(`L2_TOKEN_ADDRESS=${l2Token.address.toString()}`);
   if (!productionMode) {

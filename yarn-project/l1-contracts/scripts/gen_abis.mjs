@@ -41,6 +41,10 @@ const TARGETS = {
     root: FOUNDRY_OUT,
     rel: 'FrozenMessageEscapeDoorVerifier.sol/HonkVerifier.json',
   },
+  UnprocessedMessageEscapeDoorVerifier: {
+    root: FOUNDRY_OUT,
+    rel: 'UnprocessedMessageEscapeDoorVerifier.sol/HonkVerifier.json',
+  },
   // Oxide-forked cert manager + nitro validator under `src/oxide/lib/` — swap solarity's affine
   // P-384 verify for the Jacobian implementation (~4.5× cheaper under EIP-7883), expose
   // `getVerified` on the cert manager, and add `verifyAttestationHash` / `verifyAttestationSignature`
