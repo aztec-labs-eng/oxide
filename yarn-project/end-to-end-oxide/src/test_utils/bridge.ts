@@ -4,11 +4,12 @@
 // so the production wire-up (reset_note_index, strict-mode capsule, BatchCall layout) is what's tested.
 import { InitialAccountData } from '@aztec/accounts/testing';
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
-import type { TxHash, TxReceipt } from '@aztec/stdlib/tx';
+import type { CompleteAddress } from '@aztec/stdlib/contract';
+import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
 import type { TEEPortalContract } from '@oxide/l1-contracts';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
@@ -305,9 +306,11 @@ export class Bridge {
   }
 
   /**
-   * Unclaimed-deposit exit on the (already-frozen) L1 portal. Builds the TEE-signed finalisation
+   * Frozen-message exit on the (already-frozen) L1 portal. Builds the TEE-signed finalisation
    * + Noir proof for a single L1->L2 deposit that never landed on L2 before freeze and submits
-   * `TEEPortal.withdrawFrozenMessage` to refund `amount` to `l1Recipient`.
+   * `TEEPortal.withdrawFrozenMessage` to refund `amount` to `l1Recipient`. Resolves the
+   * `l2Recipient`'s address preimage + master tagging secret key from `initialFundedAccounts` for
+   * the second-factor Schnorr signature the circuit verifies under `tpk_m`.
    */
   async withdrawFrozenMessage(args: {
     l1Recipient: EthAddress;
@@ -318,7 +321,42 @@ export class Bridge {
     messageLeafIndex: bigint;
   }): Promise<void> {
     await this.ensureFreezeArchiveResolvable();
-    await l1Ops.withdrawFrozenMessage(this.l1Ctx(), args, { waitForReceipt: true });
+    const recipient = await this.resolveFrozenMessageRecipient(args.l2Recipient);
+    await l1Ops.withdrawFrozenMessage(
+      this.l1Ctx(),
+      {
+        ...args,
+        l2RecipientAddressPreimage: recipient.addressPreimage,
+        l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+      },
+      { waitForReceipt: true },
+    );
+  }
+
+  /**
+   * Resolve a funded account's address preimage and master tagging secret key by address. Used by
+   * {@link withdrawFrozenMessage} to feed the frozen-message escape-door circuit's second-factor
+   * signature. Delegates to oxide-client's {@link buildSpendMetadata} so the key derivation matches
+   * the production code path; `creationTxHash` isn't used by the frozen-message route, so any
+   * placeholder works there.
+   */
+  private async resolveFrozenMessageRecipient(
+    l2Recipient: AztecAddress,
+  ): Promise<{ addressPreimage: CompleteAddress; masterTaggingSecretKey: GrumpkinScalar }> {
+    const entry = this.rollupSetup.context.initialFundedAccounts.find(a => a.address.equals(l2Recipient));
+    if (!entry) {
+      throw new Error(`No initialFundedAccounts entry for l2Recipient ${l2Recipient}`);
+    }
+    const meta = await buildSpendMetadata({
+      secret: entry.secret,
+      salt: entry.salt,
+      signingKey: entry.signingKey,
+      creationTxHash: TxHash.zero(),
+    });
+    return {
+      addressPreimage: meta.ownerAddressPreimage,
+      masterTaggingSecretKey: meta.masterTaggingSecretKey,
+    };
   }
 
   /** Read `owner`'s private bridged-token balance by simulating `balance_of_private` as `owner`. */

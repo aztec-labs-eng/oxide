@@ -1,18 +1,41 @@
 /**
- * Self-consistency test for the escape-door tag signer. Signs a message in TS and replays the
+ * Self-consistency tests for the escape-door tag signers. Sign a message in TS and replay the
  * noir-lang/schnorr v0.4.0 verifier logic (also in TS) to check that the in-circuit
  * `assert_valid_signature` would accept the result.
  */
 import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { Fr } from '@aztec/foundation/curves/bn254';
-import { GrumpkinScalar } from '@aztec/foundation/curves/grumpkin';
+import { GrumpkinScalar, Point } from '@aztec/foundation/curves/grumpkin';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { computeEscapeDoorAuthMessage, signEscapeDoorAuth } from './escape_door_signature.js';
+import type { GrumpkinPoseidonSignature } from '@oxide/tee/types.js';
+
+import {
+  computeEscapeDoorAuthMessage,
+  computeFrozenMessageExitAuthMessage,
+  signEscapeDoorAuth,
+  signFrozenMessageExitAuth,
+} from './escape_door_signature.js';
 
 const SCHNORR_CHALLENGE_DST = Fr.fromString('0x024c76938ed06b8ec1d9094b1013d190baa4011372f0604643bda812a63b832e');
 const TWO_POW_128 = 1n << 128n;
+
+async function verifyNoirSchnorr(pk: Point, sig: GrumpkinPoseidonSignature, authMessage: Fr): Promise<bigint> {
+  // Verifier replay: R = s*G + e*PK; e' = poseidon2([DST, R.x, PK.x, PK.y, message]); expect e' == e.
+  const sBig = sig.sLo.toBigInt() + sig.sHi.toBigInt() * TWO_POW_128;
+  const eBig = sig.eLo.toBigInt() + sig.eHi.toBigInt() * TWO_POW_128;
+  const sigS = new GrumpkinScalar(sBig);
+  const sigE = new GrumpkinScalar(eBig);
+
+  const sG = await Grumpkin.mul(Grumpkin.generator, sigS);
+  const ePK = await Grumpkin.mul(pk, sigE);
+  const R = await Grumpkin.add(sG, ePK);
+
+  const ePrime = await poseidon2Hash([SCHNORR_CHALLENGE_DST, R.x, pk.x, pk.y, authMessage]);
+  expect(ePrime.toBigInt()).toEqual(eBig);
+  return eBig;
+}
 
 describe('signEscapeDoorAuth', () => {
   it('produces a signature that verifies under the noir-lang/schnorr v0.4.0 algorithm', async () => {
@@ -25,20 +48,33 @@ describe('signEscapeDoorAuth', () => {
 
     const sig = await signEscapeDoorAuth(sk, pk, uniqueNoteHash, l1Recipient);
     const authMessage = await computeEscapeDoorAuthMessage(uniqueNoteHash, l1Recipient);
+    await verifyNoirSchnorr(pk, sig, authMessage);
+  });
+});
 
-    // Verifier replay: R = s*G + e*PK
-    const sBig = sig.sLo.toBigInt() + sig.sHi.toBigInt() * TWO_POW_128;
-    const eBig = sig.eLo.toBigInt() + sig.eHi.toBigInt() * TWO_POW_128;
-    const sigS = new GrumpkinScalar(sBig);
-    const sigE = new GrumpkinScalar(eBig);
+describe('signFrozenMessageExitAuth', () => {
+  it('produces a signature that verifies under the noir-lang/schnorr v0.4.0 algorithm', async () => {
+    // Deterministic inputs so the same signature can be replayed into the Noir regression test
+    // `ts_signature_verifies` in `frozen_message_escape_door/src/main.nr`.
+    const sk = GrumpkinScalar.fromString('0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
+    const pk = await Grumpkin.mul(Grumpkin.generator, sk);
+    const messageHash = Fr.fromString('0x2345');
+    const l1Recipient = EthAddress.fromString(`0x${'b'.repeat(40)}`);
 
-    const sG = await Grumpkin.mul(Grumpkin.generator, sigS);
-    const ePK = await Grumpkin.mul(pk, sigE);
-    const R = await Grumpkin.add(sG, ePK);
+    const sig = await signFrozenMessageExitAuth(sk, pk, messageHash, l1Recipient);
+    const authMessage = await computeFrozenMessageExitAuthMessage(messageHash, l1Recipient);
+    await verifyNoirSchnorr(pk, sig, authMessage);
+  });
 
-    // e' = poseidon2Hash([DST, R.x, PK.x, PK.y, message])
-    const ePrime = await poseidon2Hash([SCHNORR_CHALLENGE_DST, R.x, pk.x, pk.y, authMessage]);
+  it('uses a domain separator distinct from the frozen-notes flow', async () => {
+    // A signature minted with the frozen-message DST must NOT verify when the verifier rebuilds
+    // the auth message with the frozen-notes DST (and vice versa). Otherwise an attacker could
+    // replay a per-note signature in the frozen-message route or vice versa.
+    const hash = Fr.fromString('0x42');
+    const l1Recipient = EthAddress.fromString(`0x${'c'.repeat(40)}`);
 
-    expect(ePrime.toBigInt()).toEqual(eBig);
+    const frozenMessageMsg = await computeFrozenMessageExitAuthMessage(hash, l1Recipient);
+    const frozenNotesMsg = await computeEscapeDoorAuthMessage(hash, l1Recipient);
+    expect(frozenMessageMsg.toBigInt()).not.toEqual(frozenNotesMsg.toBigInt());
   });
 });
