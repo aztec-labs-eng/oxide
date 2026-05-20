@@ -26,7 +26,7 @@ variable "instance_type" {
 }
 
 variable "vpc_id" {
-  description = "VPC ID. Default empty = use the region's default VPC (matches the legacy stack.yaml behavior)."
+  description = "VPC ID. Default empty = use the region's default VPC."
   type        = string
   default     = ""
 }

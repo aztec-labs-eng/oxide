@@ -8,8 +8,8 @@ terraform {
   }
 }
 
-# Single Nitro-Enclaves-capable EC2 instance for the oxide-tee enclave. Ports
-# the legacy `enclave/aws/stack.yaml` CloudFormation with three improvements:
+# Single Nitro-Enclaves-capable EC2 instance for the oxide-tee enclave. Notable
+# choices:
 #
 #   1. Wraps the EC2 IAM role in module.secure-role so the role name is
 #      `oxide-<name>-host` (grep-friendly) and the policy validations apply
@@ -23,10 +23,11 @@ terraform {
 #      preserved (egress to anywhere on any protocol) but visible in code.
 #
 # What this module does NOT do:
-#  - Bootstrap the EIF or the proxy. That's `enclave/aws/deploy.sh` today and
-#    becomes SSM Run Command in the cd-dev `register-enclave` step.
-#  - Provision a VPC. Uses the default VPC of the region (matches the legacy
-#    stack); pass `vpc_id` / `subnet_id` to override.
+#  - Bootstrap the EIF or the proxy. That's done over SSM by
+#    enclave/aws/host_stage.sh, driven by both cd-dev's register-enclave job
+#    and the local enclave/aws/deploy.sh.
+#  - Provision a VPC. Uses the region's default VPC; pass `vpc_id` /
+#    `subnet_id` to override.
 #  - Manage DNS. Plug the EIP into a Route53 record from the calling module
 #    if you want a stable hostname.
 

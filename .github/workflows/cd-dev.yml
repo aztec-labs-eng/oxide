@@ -10,12 +10,11 @@ name: cd-dev
 #                       produced inside register-enclave.
 #   terraform-apply   — apply terraform/envs/dev (gated on both build-* jobs)
 #   push-images       — push oxide-tee-proxy + oxide-scripts to ECR
-#   publish-libs      — npm publish @oxide/tee-attestation + @oxide/oxide-client under --tag dev
 #   deploy-bridge     — deploy a fresh L1 + L2 portal pair
 #   register-enclave  — rebuild oxide-tee with real bridge context, push,
 #                       SSM the nitro-host to build the EIF + register on-chain
-#   sync-static-sites — S3 sync + CloudFront invalidate
 #   update-env-registry — append the new tuple to dev.json
+#   sync-static-sites — S3 sync (incl. the fresh dev.json) + CloudFront invalidate
 #   smoke             — deposit → claim → balance check + /health
 #   notify            — release announcement
 #
@@ -26,7 +25,7 @@ name: cd-dev
 on:
   push:
     tags:
-      - 'dev-*'
+      - "dev-*"
 
 permissions:
   contents: read
@@ -43,7 +42,7 @@ concurrency:
 
 env:
   AWS_REGION: us-east-1
-  AWS_ACCOUNT_ID: '694559095512'
+  AWS_ACCOUNT_ID: "694559095512"
   CD_DEV_ROLE_ARN: arn:aws:iam::694559095512:role/oxide-cd-dev
   # Aztec toolchain pin shared by ci-noir and the deploy pipeline; must match
   # noir-projects/*/Nargo.toml tags and the SSM /oxide/dev/l2/aztec-version
@@ -57,7 +56,7 @@ env:
   NITRO_HOST_NAME_TAG: oxide-tee-dev-host
   # HTTP port the proxy listens on. Must agree with
   # `terraform/modules/nitro-host` proxy_port + enclave/systemd/oxide-tee-proxy.service.
-  TEE_PROXY_PORT: '8080'
+  TEE_PROXY_PORT: "8080"
 
 jobs:
   verify-tag:
@@ -172,7 +171,7 @@ jobs:
       - name: Install aztec toolchain
         if: steps.aztec-cache.outputs.cache-hit != 'true'
         env:
-          NON_INTERACTIVE: '1'
+          NON_INTERACTIVE: "1"
         run: |
           set -euo pipefail
           curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
@@ -256,10 +255,10 @@ jobs:
     env:
       # Placeholder bridge context — the EIF produced here is NOT deployable.
       # register-enclave rebuilds with the real address post-deploy.
-      PORTAL_ADDRESS: '0x0000000000000000000000000000000000000000'
-      L1_CHAIN_ID: '11155111'
-      L2_TOKEN_ADDRESS: '0x0000000000000000000000000000000000000000000000000000000000000000'
-      ROLLUP_VERSION: '0'
+      PORTAL_ADDRESS: "0x0000000000000000000000000000000000000000"
+      L1_CHAIN_ID: "11155111"
+      L2_TOKEN_ADDRESS: "0x0000000000000000000000000000000000000000000000000000000000000000"
+      ROLLUP_VERSION: "0"
     steps:
       - uses: actions/checkout@v4
 
@@ -296,10 +295,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      TF_IN_AUTOMATION: '1'
+      TF_IN_AUTOMATION: "1"
       # tflint/tfsec/checkov in ci-terraform.yml gate PRs; here we only need
       # the no-input flag so a missing var prompt doesn't hang the runner.
-      TF_INPUT: '0'
+      TF_INPUT: "0"
       DEPLOY_LOG_GROUP: /oxide/cd-dev/deploys
     steps:
       - uses: actions/checkout@v4
@@ -492,114 +491,6 @@ jobs:
           docker tag "${{ matrix.image }}:latest" "$full"
           docker push "$full"
 
-  publish-libs:
-    # Publishes @oxide/tee-attestation and @oxide/oxide-client under `--tag dev`
-    # with a version string of `0.0.0-dev.<git-sha-short>`. The source
-    # `package.json` keeps `private: true` + `version: 0.0.0`; this job stamps
-    # both at publish time so npm accepts the upload without committing a
-    # version bump back to main on every dev tag.
-    #
-    # KNOWN LIMITATION: oxide-client has `workspace:^` deps on @oxide/tee,
-    # @oxide/escape-door-proof, @oxide/l1-contracts — none of which are
-    # published. Yarn 4 rewrites these to concrete versions at publish time
-    # so the upload itself succeeds, but downstream `npm install` will fail
-    # to resolve them. Acceptable for v1 since nothing consumes the @dev
-    # channel from outside this repo yet; revisit when an external consumer needs it.
-    name: publish-libs
-    needs: push-images
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # NPM_PUBLISH_TOKEN lives in the `npm-publish` environment with required
-    # reviewers; the job pauses for approval before the publish step runs.
-    environment: npm-publish
-    strategy:
-      fail-fast: false
-      matrix:
-        package:
-          - '@oxide/tee-attestation'
-          - '@oxide/oxide-client'
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
-
-      - name: Enable yarn 4
-        run: corepack enable && corepack prepare yarn@4.5.2 --activate
-
-      # @oxide/oxide-client has workspace deps on @oxide/l1-contracts,
-      # @oxide/tee, @oxide/escape-door-proof, @oxide/tee-attestation. tsc
-      # resolves those via package.json `exports → ./dest/index.js`, so each
-      # dep must be built before oxide-client compiles, and l1-contracts in
-      # turn needs forge artifacts + gen_abis to produce its src/abis/*.ts.
-      # @oxide/tee-attestation is a leaf — skip the heavy setup for it.
-      - name: Install foundry
-        if: matrix.package == '@oxide/oxide-client'
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.4.1
-
-      - name: forge build (populate l1-contracts/out/ for ABI codegen)
-        if: matrix.package == '@oxide/oxide-client'
-        working-directory: l1-contracts
-        run: |
-          set -euo pipefail
-          forge install
-          forge build
-
-      - name: Download compiled noir artifacts
-        # @oxide/escape-door-proof static-imports the asserted_token_escape_door
-        # artifact at compile time.
-        if: matrix.package == '@oxide/oxide-client'
-        uses: actions/download-artifact@v4
-        with:
-          name: noir-artifacts
-          path: .
-
-      - name: yarn install (workspace root)
-        working-directory: yarn-project
-        run: yarn install --immutable
-
-      - name: Generate @oxide/l1-contracts ABI bindings
-        if: matrix.package == '@oxide/oxide-client'
-        working-directory: yarn-project
-        run: node l1-contracts/scripts/gen_abis.mjs
-
-      - name: Build package + workspace deps topologically
-        working-directory: yarn-project
-        run: yarn workspaces foreach -Rt --from '${{ matrix.package }}' run build
-
-      - name: Stamp version + drop private flag
-        working-directory: yarn-project
-        run: |
-          set -euo pipefail
-          sha_short="${GITHUB_SHA::8}"
-          # Resolve workspace dir from the package name (yarn workspaces info is
-          # available but jq-friendly output requires --json, which Yarn 4
-          # supports via `yarn workspaces list --json`).
-          workspace_dir="$(yarn workspaces list --json \
-            | jq -r --arg name "${{ matrix.package }}" 'select(.name == $name) | .location')"
-          test -n "$workspace_dir"
-          pkg="$workspace_dir/package.json"
-          base_version="$(jq -r '.version' "$pkg")"
-          new_version="${base_version}-dev.${sha_short}"
-          tmp="$(mktemp)"
-          jq --arg v "$new_version" '.version = $v | del(.private)' "$pkg" > "$tmp"
-          mv "$tmp" "$pkg"
-          echo "Stamped ${{ matrix.package }} → ${new_version}"
-
-      - name: yarn npm publish --tag dev
-        working-directory: yarn-project
-        env:
-          # Yarn 4 reads the auth token from YARN_NPM_AUTH_TOKEN at runtime,
-          # so no .yarnrc.yml mutation is needed.
-          YARN_NPM_AUTH_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN }}
-        run: |
-          set -euo pipefail
-          yarn workspace ${{ matrix.package }} npm publish --tag dev --access public
-
   deploy-bridge:
     # Deploy a fresh L1 portal + L2 token via `deploy:bridge --env dev`. The script forces
     # `--production` (real CertManager with AWS Nitro root), reads config + deployer key from
@@ -607,7 +498,7 @@ jobs:
     # from /oxide/dev/l2/rollup-version, and emits a structured `::oxide-deploy-output::` JSON
     # sentinel that this job captures into outputs for downstream consumers.
     name: deploy-bridge
-    needs: [publish-libs, build-circuits]
+    needs: [push-images, build-circuits]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -632,7 +523,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: "24"
 
       - name: Enable yarn 4
         run: corepack enable && corepack prepare yarn@4.5.2 --activate
@@ -702,7 +593,7 @@ jobs:
             --escape-door-vk /tmp/escape-door-vk/vk \
             | tee /tmp/deploy-bridge.out
 
-      - name: 'Parse ::oxide-deploy-output:: sentinel'
+      - name: "Parse ::oxide-deploy-output:: sentinel"
         id: parse
         run: |
           set -euo pipefail
@@ -729,9 +620,6 @@ jobs:
     # to pull, build the EIF via nitro-cli (which is where the real PCR0
     # emerges), restart services, and report PCR0 back. Finally, register the
     # enclave on the freshly-deployed portal via the @oxide/scripts CLI.
-    #
-    # build-eif is intentionally NOT in `needs`: the placeholder image it
-    # built no longer matters once we rebuild with real bridge context here.
     name: register-enclave
     needs: deploy-bridge
     runs-on: ubuntu-latest
@@ -745,7 +633,7 @@ jobs:
       PORTAL_ADDRESS: ${{ needs.deploy-bridge.outputs.portal }}
       L2_TOKEN_ADDRESS: ${{ needs.deploy-bridge.outputs.l2Token }}
       ROLLUP_VERSION: ${{ needs.deploy-bridge.outputs.rollupVersion }}
-      L1_CHAIN_ID: '11155111'
+      L1_CHAIN_ID: "11155111"
     steps:
       - uses: actions/checkout@v4
 
@@ -793,229 +681,39 @@ jobs:
           echo "image_tag=$tag" >> "$GITHUB_OUTPUT"
           echo "image_uri=$uri" >> "$GITHUB_OUTPUT"
 
-      - name: Discover nitro-host instance ID
+      - name: Discover nitro-host instance
         id: host
         # Tag-based discovery rather than a hardcoded ID: the terraform
         # `nitro-host` module owns the instance lifecycle, and an instance
-        # replacement (e.g. AMI bump) gives us a new ID. Filter on Name tag
-        # + running state to skip any in-flight terminations.
+        # replacement (e.g. AMI bump) gives us a new ID. Shared with the local
+        # enclave/aws/deploy.sh via enclave/aws/lib.sh.
         run: |
           set -euo pipefail
-          instance_id="$(aws ec2 describe-instances \
-            --filters "Name=tag:Name,Values=${NITRO_HOST_NAME_TAG}" "Name=instance-state-name,Values=running" \
-            --query 'Reservations[*].Instances[*].InstanceId' \
-            --output text)"
-          if [ -z "$instance_id" ] || [ "$instance_id" = "None" ]; then
-            echo "::error::No running EC2 instance found tagged Name=${NITRO_HOST_NAME_TAG}"
-            exit 1
-          fi
-          if [ "$(echo "$instance_id" | wc -w)" -gt 1 ]; then
-            echo "::error::Multiple running instances tagged Name=${NITRO_HOST_NAME_TAG}: $instance_id"
-            exit 1
-          fi
-          # The host's public IP is what /health is polled against from the
-          # runner. EIP attaches via the nitro-host module.
-          public_ip="$(aws ec2 describe-instances --instance-ids "$instance_id" \
-            --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)"
+          source enclave/aws/lib.sh
+          instance_id="$(oxide::discover_instance_id "$NITRO_HOST_NAME_TAG")"
+          public_ip="$(oxide::discover_public_ip "$instance_id")"
           echo "instance_id=$instance_id" >> "$GITHUB_OUTPUT"
           echo "public_ip=$public_ip" >> "$GITHUB_OUTPUT"
 
-      - name: SSM Run Command — pull + build EIF + restart services
+      - name: Stage enclave on the Nitro host (SSM)
         id: host-deploy
+        # The host-side staging (pull → build EIF → install units → start →
+        # /health) lives in enclave/aws/host_stage.sh, shipped + run over SSM by
+        # enclave/aws/lib.sh. The exact same code path the local deploy.sh runs,
+        # so a green local deploy is real evidence this step works.
         env:
           IMAGE_URI: ${{ steps.push.outputs.image_uri }}
           INSTANCE_ID: ${{ steps.host.outputs.instance_id }}
           PROXY_IMAGE_URI: ${{ env.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/oxide-tee-proxy:${{ github.ref_name }}
         run: |
           set -euo pipefail
-
-          # The host-side shell. Heredoc-rendered systemd units mirror
-          # enclave/systemd/*.service one-for-one — keep them in lockstep with
-          # the source files on every change here. (Follow-up: ship the units
-          # from S3 instead of inlining; tracked in the cd-dev follow-up issue.)
-          cmd=$(cat <<'REMOTE'
-          set -euxo pipefail
-
-          export AWS_DEFAULT_REGION="__AWS_REGION__"
-          IMAGE_URI="__IMAGE_URI__"
-          PROXY_IMAGE_URI="__PROXY_IMAGE_URI__"
-
-          # ECR login uses the instance profile creds (GK-617 attached
-          # AmazonEC2ContainerRegistryReadOnly to the host role).
-          aws ecr get-login-password \
-            | sudo docker login --username AWS --password-stdin "${IMAGE_URI%%/*}"
-
-          sudo docker pull "$IMAGE_URI"
-          sudo docker tag "$IMAGE_URI" oxide-tee-enclave:latest
-          sudo docker pull "$PROXY_IMAGE_URI"
-
-          # Stop services + free hugepages so nitro-cli build-enclave has
-          # contiguous memory for the EIF assembly. Same dance as
-          # enclave/aws/deploy.sh step 4.
-          sudo systemctl stop oxide-tee-proxy oxide-tee-vsock-bridge oxide-tee-enclave 2>/dev/null || true
-          sudo nitro-cli terminate-enclave --all 2>/dev/null || true
-          sudo systemctl stop nitro-enclaves-allocator 2>/dev/null || true
-          for f in /sys/kernel/mm/hugepages/hugepages-*kB/nr_hugepages; do
-            echo 0 | sudo tee "$f" >/dev/null
-          done
-          sudo systemctl start nitro-enclaves-allocator
-
-          # Build EIF — measurements.json is where PCR0 falls out.
-          sudo mkdir -p /var/lib/oxide-tee
-          sudo nitro-cli build-enclave \
-            --docker-uri oxide-tee-enclave:latest \
-            --output-file /var/lib/oxide-tee/oxide-tee.eif \
-            | sudo tee /var/lib/oxide-tee/measurements.json
-
-          PCR0="$(sudo jq -r '.Measurements.PCR0' /var/lib/oxide-tee/measurements.json)"
-          EIF_SHA="$(sudo sha256sum /var/lib/oxide-tee/oxide-tee.eif | awk '{print $1}')"
-
-          # Extract proxy bundle from the docker image into /opt/oxide-tee-proxy.
-          # `docker create` doesn't run the entrypoint, just allocates the
-          # layered filesystem so `docker cp` can read it.
-          sudo rm -rf /opt/oxide-tee-proxy
-          sudo mkdir -p /opt/oxide-tee-proxy
-          cid="$(sudo docker create "$PROXY_IMAGE_URI")"
-          sudo docker cp "${cid}:/app/dest" /opt/oxide-tee-proxy/dest
-          sudo docker cp "${cid}:/app/package.json" /opt/oxide-tee-proxy/package.json
-          sudo docker rm "$cid"
-
-          # Render env files for the proxy + vsock bridge. Matches the values
-          # enclave/aws/deploy.sh produces.
-          sudo tee /etc/default/oxide-tee-proxy >/dev/null <<EOF
-          OXIDE_PROXY_HTTP_PORT=8080
-          OXIDE_PROXY_TCP_HOST=127.0.0.1
-          OXIDE_PROXY_TCP_PORT=5001
-          EOF
-          sudo tee /etc/default/oxide-tee-vsock-bridge >/dev/null <<EOF
-          OXIDE_BRIDGE_TCP_PORT=5001
-          OXIDE_BRIDGE_VSOCK_CID=16
-          OXIDE_BRIDGE_VSOCK_PORT=5000
-          EOF
-
-          # Render systemd units inline. Kept in lockstep with
-          # enclave/systemd/*.service — any change to one MUST be mirrored.
-          sudo tee /etc/systemd/system/oxide-tee-enclave.service >/dev/null <<'EOF'
-          [Unit]
-          Description=oxide-tee Nitro Enclave
-          After=nitro-enclaves-allocator.service docker.service
-          Requires=nitro-enclaves-allocator.service
-
-          [Service]
-          Type=simple
-          ExecStartPre=-/usr/bin/nitro-cli terminate-enclave --all
-          ExecStart=/usr/bin/nitro-cli run-enclave --eif-path /var/lib/oxide-tee/oxide-tee.eif --cpu-count 2 --memory 4096 --enclave-cid 16 --attach-console
-          ExecStopPost=-/usr/bin/nitro-cli terminate-enclave --all
-          Restart=on-failure
-          RestartSec=30s
-          StandardOutput=journal
-          StandardError=journal
-
-          [Install]
-          WantedBy=multi-user.target
-          EOF
-
-          sudo tee /etc/systemd/system/oxide-tee-vsock-bridge.service >/dev/null <<'EOF'
-          [Unit]
-          Description=Host-side VSOCK<->TCP bridge for oxide-tee
-          After=oxide-tee-enclave.service network-online.target
-          Wants=oxide-tee-enclave.service network-online.target
-
-          [Service]
-          Type=simple
-          EnvironmentFile=/etc/default/oxide-tee-vsock-bridge
-          ExecStart=/usr/bin/socat TCP-LISTEN:${OXIDE_BRIDGE_TCP_PORT},reuseaddr,fork VSOCK-CONNECT:${OXIDE_BRIDGE_VSOCK_CID}:${OXIDE_BRIDGE_VSOCK_PORT}
-          Restart=on-failure
-          RestartSec=10s
-
-          [Install]
-          WantedBy=multi-user.target
-          EOF
-
-          sudo tee /etc/systemd/system/oxide-tee-proxy.service >/dev/null <<'EOF'
-          [Unit]
-          Description=oxide-tee HTTP <-> TCP proxy
-          After=oxide-tee-vsock-bridge.service network-online.target
-          Wants=oxide-tee-vsock-bridge.service network-online.target
-
-          [Service]
-          Type=simple
-          EnvironmentFile=/etc/default/oxide-tee-proxy
-          ExecStart=/usr/bin/node /opt/oxide-tee-proxy/dest/proxy.js
-          Restart=on-failure
-          RestartSec=10s
-
-          [Install]
-          WantedBy=multi-user.target
-          EOF
-
-          sudo systemctl daemon-reload
-          sudo systemctl enable oxide-tee-enclave oxide-tee-vsock-bridge oxide-tee-proxy
-          sudo systemctl start oxide-tee-enclave
-          # Slight delay so the enclave is alive before the VSOCK bridge dials it.
-          sleep 5
-          sudo systemctl start oxide-tee-vsock-bridge oxide-tee-proxy
-
-          # Wait for /health locally before declaring victory.
-          for i in $(seq 1 60); do
-            if curl -sf http://127.0.0.1:8080/health | grep -q OK; then
-              break
-            fi
-            sleep 5
-          done
-          curl -sf http://127.0.0.1:8080/health || (echo "::error::proxy /health never came up"; exit 1)
-
-          echo "::oxide-host-deploy::{\"pcr0\":\"${PCR0}\",\"eifSha256\":\"${EIF_SHA}\"}"
-          REMOTE
-          )
-
-          # Substitute opaque placeholders rather than embedding the env vars
-          # inside the heredoc — keeps the heredoc safe to copy-paste while
-          # still parameterising the values the GH runner knows.
-          cmd="${cmd//__AWS_REGION__/${AWS_REGION}}"
-          cmd="${cmd//__IMAGE_URI__/${IMAGE_URI}}"
-          cmd="${cmd//__PROXY_IMAGE_URI__/${PROXY_IMAGE_URI}}"
-
-          # Pass `--parameters` as a full JSON object rather than AWS CLI's
-          # `key=[value]` shorthand. The shorthand can mishandle JSON-escaped
-          # payloads with embedded commas / brackets / backslashes; the
-          # explicit object form has none of those parsing quirks.
-          params="$(jq -n --arg c "$cmd" '{commands:[$c]}')"
-          cmd_id="$(aws ssm send-command \
-            --document-name AWS-RunShellScript \
-            --instance-ids "$INSTANCE_ID" \
-            --comment "cd-dev register-enclave ${TAG}" \
-            --cloud-watch-output-config CloudWatchOutputEnabled=true \
-            --timeout-seconds 1800 \
-            --parameters "$params" \
-            --query Command.CommandId --output text)"
-          echo "SSM command-id: $cmd_id"
-
-          # SSM doesn't have a wait verb that polls forever; loop manually so
-          # the workflow surfaces partial progress and we can bail with a
-          # specific error when the command times out.
-          for _ in $(seq 1 240); do
-            status="$(aws ssm get-command-invocation \
-              --command-id "$cmd_id" --instance-id "$INSTANCE_ID" \
-              --query Status --output text 2>/dev/null || echo Pending)"
-            case "$status" in
-              Success) break ;;
-              Failed|Cancelled|TimedOut) echo "::error::SSM command $cmd_id status=$status"; exit 1 ;;
-            esac
-            sleep 10
-          done
-
-          out="$(aws ssm get-command-invocation \
-            --command-id "$cmd_id" --instance-id "$INSTANCE_ID" \
-            --query StandardOutputContent --output text)"
+          source enclave/aws/lib.sh
+          out="$(oxide::ssm_run_host_stage "$INSTANCE_ID" "$IMAGE_URI" "$PROXY_IMAGE_URI" "cd-dev register-enclave ${TAG}")"
           echo "── host stdout ──"
           echo "$out"
-          line="$(echo "$out" | grep -m1 '^::oxide-host-deploy::')"
-          payload="${line#::oxide-host-deploy::}"
-          pcr0="$(echo "$payload" | jq -r .pcr0)"
-          eif_sha256="$(echo "$payload" | jq -r .eifSha256)"
-          echo "pcr0=$pcr0" >> "$GITHUB_OUTPUT"
-          echo "eif_sha256=$eif_sha256" >> "$GITHUB_OUTPUT"
+          payload="$(oxide::parse_host_deploy "$out")"
+          echo "pcr0=$(echo "$payload" | jq -r .pcr0)" >> "$GITHUB_OUTPUT"
+          echo "eif_sha256=$(echo "$payload" | jq -r .eifSha256)" >> "$GITHUB_OUTPUT"
 
       - name: Poll /health from the runner side
         env:
@@ -1037,7 +735,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: "24"
 
       - name: Enable yarn 4
         run: corepack enable && corepack prepare yarn@4.5.2 --activate
@@ -1121,7 +819,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: "24"
 
       - name: Enable yarn 4
         run: corepack enable && corepack prepare yarn@4.5.2 --activate
@@ -1258,7 +956,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: "24"
 
       - name: Enable yarn 4
         run: corepack enable && corepack prepare yarn@4.5.2 --activate
@@ -1352,7 +1050,8 @@ jobs:
     # Any failure exits nonzero and fails the workflow — this is the gate that
     # distinguishes "we pushed bytes" from "the system actually works".
     name: smoke
-    needs: [deploy-bridge, register-enclave, update-env-registry, sync-static-sites]
+    needs:
+      [deploy-bridge, register-enclave, update-env-registry, sync-static-sites]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -1369,7 +1068,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: "24"
 
       - name: Enable yarn 4
         run: corepack enable && corepack prepare yarn@4.5.2 --activate
@@ -1440,60 +1139,3 @@ jobs:
             --l2-token "${{ needs.deploy-bridge.outputs.l2Token }}" \
             --token "${{ needs.deploy-bridge.outputs.token }}" \
             --nitro-validator "${{ needs.deploy-bridge.outputs.nitroValidator }}"
-
-  notify:
-    # Release announcement. GK-605 is the open decision on the destination
-    # (workspace + channel + bot). Until it lands, the job posts to Slack only
-    # when both `SLACK_BOT_TOKEN` and `SLACK_NOTIFY_CHANNEL` are configured;
-    # otherwise it echoes the tuple to the Actions log. Either way the deploy
-    # tuple is on dev.json and in the GitHub Actions UI, so observability is
-    # mildly worse without Slack but nothing breaks.
-    name: notify
-    needs: [deploy-bridge, register-enclave, smoke]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    env:
-      TAG: ${{ github.ref_name }}
-      PORTAL: ${{ needs.deploy-bridge.outputs.portal }}
-      L2_TOKEN: ${{ needs.deploy-bridge.outputs.l2Token }}
-      PCR0: ${{ needs.register-enclave.outputs.pcr0 }}
-      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
-      SLACK_NOTIFY_CHANNEL: ${{ vars.SLACK_NOTIFY_CHANNEL }}
-    steps:
-      - name: Compose release tuple
-        id: tuple
-        run: |
-          set -euo pipefail
-          text="oxide cd-dev ${TAG} → portal ${PORTAL} | l2Token ${L2_TOKEN} | pcr0 ${PCR0:0:16}… | <${RUN_URL}|run>"
-          # Surface the same line on the Actions UI either way — even if Slack
-          # is wired, having the tuple in the workflow log makes post-mortems
-          # easier than digging through Slack search.
-          echo "::notice title=cd-dev release::${text}"
-          # Quote the text for the next step; preserve special chars with a delimiter.
-          {
-            echo "text<<EOF"
-            echo "${text}"
-            echo EOF
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Post to Slack
-        if: ${{ env.SLACK_BOT_TOKEN != '' && env.SLACK_NOTIFY_CHANNEL != '' }}
-        # chat.postMessage. We deliberately don't use a third-party action here —
-        # the API surface is one POST and the fewer untrusted GHA actions in a
-        # role-with-cloud-credentials job, the smaller the supply-chain blast
-        # radius.
-        run: |
-          set -euo pipefail
-          payload="$(jq -nc --arg channel "$SLACK_NOTIFY_CHANNEL" --arg text "${{ steps.tuple.outputs.text }}" \
-            '{channel:$channel, text:$text, mrkdwn:true}')"
-          resp="$(curl -sS -X POST https://slack.com/api/chat.postMessage \
-            -H "Authorization: Bearer ${SLACK_BOT_TOKEN}" \
-            -H 'Content-Type: application/json; charset=utf-8' \
-            -d "$payload")"
-          ok="$(echo "$resp" | jq -r '.ok')"
-          if [ "$ok" != "true" ]; then
-            err="$(echo "$resp" | jq -r '.error // "unknown"')"
-            echo "::error::Slack chat.postMessage failed: $err"
-            exit 1
-          fi

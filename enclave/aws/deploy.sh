@@ -1,190 +1,89 @@
 #!/usr/bin/env bash
-# Build the enclave Docker image + the HTTP→VSOCK proxy locally, push both to the Nitro EC2,
-# install systemd units enabled-for-boot, build a fresh EIF, then reboot. After the reboot,
-# the host comes up clean: allocator reserves hugepages from a fresh, unfragmented memory
-# pool, the enclave starts with the new EIF, the bridge forwards VSOCK, the proxy listens.
-# Operator scripts run on the dev box (this machine) and reach the enclave via the proxy.
+# Manually deploy the oxide-tee enclave to the terraform-provisioned dev Nitro
+# host, using the same ECR + SSM path as cd-dev's register-enclave job. This is
+# the local mirror of that flow — build the enclave + proxy images, push them to
+# ECR, then SSM the host to build the EIF and bring the services up — so a green
+# run here is real evidence the cd-dev path will work before you cut a release.
 #
-# A reboot is required (not just service restart): the 4 GB contiguous hugepage reservation
-# only reliably succeeds against a fresh memory pool. Stopping the allocator after a deploy
-# leaves the kernel reporting hugepages as in-use, and the next allocator run hits
-# fragmentation when re-reserving 4 GB.
+# Prereqs:
+#   - aws CLI v2 authenticated to the oxide-dev account (default profile: oxide)
+#   - docker running locally
+#   - bridge context exported so enclave/build.sh can bake it into PCR0:
+#       set -a; source yarn-project/scripts/.env; set +a
+#     (provides PORTAL_ADDRESS, L1_CHAIN_ID, L2_TOKEN_ADDRESS, ROLLUP_VERSION)
 #
 # Usage:
-#   set -a; source yarn-project/scripts/.env; set +a   # bridge context (PORTAL_ADDRESS, ...)
-#   export TEE_HOST=ec2-user@<your-eip>                # required
-#   export TEE_KEY=~/.ssh/oxide-tee-test.pem           # default if unset
 #   ./enclave/aws/deploy.sh
+#   AWS_PROFILE=other ./enclave/aws/deploy.sh
+#   NITRO_HOST_NAME_TAG=oxide-tee-dev-host ./enclave/aws/deploy.sh
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ENCLAVE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-REPO_ROOT="$(cd "${ENCLAVE_DIR}/.." && pwd)"
-PROXY_DIR="${REPO_ROOT}/yarn-project/tee-proxy"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+# shellcheck source=enclave/aws/lib.sh
+source "${SCRIPT_DIR}/lib.sh"
 
-: "${TEE_HOST:?TEE_HOST is required (e.g. ec2-user@1.2.3.4)}"
-TEE_KEY="${TEE_KEY:-$HOME/.ssh/oxide-tee-test.pem}"
-SSH_OPTS=(-i "${TEE_KEY}" -o StrictHostKeyChecking=accept-new)
-SCP_OPTS=(-i "${TEE_KEY}" -o StrictHostKeyChecking=accept-new)
+export AWS_PROFILE="${AWS_PROFILE:-oxide}"
+export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+NAME_TAG="${NITRO_HOST_NAME_TAG:-oxide-tee-dev-host}"
+PROXY_HTTP_PORT="${TEE_PROXY_PORT:-8080}"
 
-IMAGE_TAG="${IMAGE_TAG:-oxide-tee-enclave:latest}"
-PROXY_HTTP_PORT="${PROXY_HTTP_PORT:-8080}"
-# VSOCK params for the host-side socat bridge (NOT the proxy — the proxy is HTTP↔TCP only).
-BRIDGE_VSOCK_CID="${BRIDGE_VSOCK_CID:-16}"
-BRIDGE_VSOCK_PORT="${BRIDGE_VSOCK_PORT:-5000}"
-REBOOT_DEADLINE_SEC=300
-HEALTH_DEADLINE_SEC=180
+# Bridge context — enclave/build.sh enforces these too, but fail early + loud.
+: "${PORTAL_ADDRESS:?bridge context missing: source yarn-project/scripts/.env first}"
+: "${L1_CHAIN_ID:?L1_CHAIN_ID required}"
+: "${L2_TOKEN_ADDRESS:?L2_TOKEN_ADDRESS required}"
+: "${ROLLUP_VERSION:?ROLLUP_VERSION required}"
 
-echo "──────────────────────────────────────────────────────────────"
-echo " 1/7  Building enclave Docker image (${IMAGE_TAG})"
-echo "──────────────────────────────────────────────────────────────"
-( cd "${ENCLAVE_DIR}" && ./build.sh )
+account_id="$(aws sts get-caller-identity --query Account --output text)"
+registry="${account_id}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com"
+tag="manual-$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
+image_uri="${registry}/oxide-tee:${tag}"
+proxy_uri="${registry}/oxide-tee-proxy:${tag}"
 
-echo "──────────────────────────────────────────────────────────────"
-echo " 2/7  Building proxy"
-echo "──────────────────────────────────────────────────────────────"
-# `@oxide/tee-proxy` is a yarn workspace member; deps are hoisted to yarn-project root.
-( cd "${REPO_ROOT}/yarn-project" && yarn workspace @oxide/tee-proxy build )
+echo "── 1/5  Build enclave image (bridge context → PCR0) ──"
+"${REPO_ROOT}/enclave/build.sh"
 
-echo "──────────────────────────────────────────────────────────────"
-echo " 3/7  Packaging proxy tarball"
-echo "──────────────────────────────────────────────────────────────"
-# Ship only the built artifact + its package.json. The proxy has zero runtime deps so it's
-# fully self-contained — no `yarn install` needed on the EC2.
-PROXY_TARBALL="$(mktemp -t oxide-tee-proxy-XXXXXX.tar.gz)"
-trap 'rm -f "${PROXY_TARBALL}"' EXIT
-tar -C "${PROXY_DIR}" -czf "${PROXY_TARBALL}" \
-    dest \
-    package.json
-echo "  -> ${PROXY_TARBALL} ($(du -h "${PROXY_TARBALL}" | cut -f1))"
+echo "── 2/5  Build proxy image ──"
+docker build -f "${REPO_ROOT}/yarn-project/tee-proxy/Dockerfile" \
+  -t oxide-tee-proxy:latest "${REPO_ROOT}"
 
-echo "──────────────────────────────────────────────────────────────"
-echo " 4/7  Stop services on EC2 (free RAM for image load + EIF build)"
-echo "──────────────────────────────────────────────────────────────"
-# Must precede docker load: the running enclave holds 4 GB of allocator hugepages, leaving
-# ~4 GB on an 8 GB c5.xlarge. docker load expanding ~700 MB of layers into overlay storage
-# plus linuxkit later peaking at several GB during EIF assembly does NOT fit in 4 GB, so we
-# stop the allocator to free the hugepages first. Reboot below also defragments the memory
-# pool for the next reservation.
-ssh "${SSH_OPTS[@]}" "${TEE_HOST}" '
-    set -euxo pipefail
-    sudo systemctl stop oxide-tee-proxy oxide-tee-vsock-bridge oxide-tee-enclave 2>/dev/null || true
-    sudo systemctl reset-failed oxide-tee-vsock-bridge.service 2>/dev/null || true
-    sudo nitro-cli terminate-enclave --all || true
-    sudo systemctl stop nitro-enclaves-allocator
-    # Stopping the allocator does not always reclaim the hugepages it reserved (kernel
-    # reports them as in-use even with no userland holding them). Force the kernel to
-    # drop the reservations by writing 0 to nr_hugepages for each pool size. The boot
-    # invocation of the allocator after reboot will reserve fresh contiguous pages.
-    for f in /sys/kernel/mm/hugepages/hugepages-*kB/nr_hugepages; do
-        echo 0 | sudo tee "$f" >/dev/null
-    done
-    free -h | head -2
-'
+echo "── 3/5  Push both images to ECR (${tag}) ──"
+aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+docker tag oxide-tee-enclave:latest "$image_uri"
+docker push "$image_uri"
+docker tag oxide-tee-proxy:latest "$proxy_uri"
+docker push "$proxy_uri"
 
-echo "──────────────────────────────────────────────────────────────"
-echo " 5/7  Stream Docker image + SCP artifacts"
-echo "──────────────────────────────────────────────────────────────"
-docker save "${IMAGE_TAG}" | gzip --fast | ssh "${SSH_OPTS[@]}" "${TEE_HOST}" 'gunzip | sudo docker load'
+echo "── 4/5  Stage on the Nitro host via SSM ──"
+instance_id="$(oxide::discover_instance_id "$NAME_TAG")"
+public_ip="$(oxide::discover_public_ip "$instance_id")"
+echo "  instance=${instance_id} ip=${public_ip}"
+host_out="$(oxide::ssm_run_host_stage "$instance_id" "$image_uri" "$proxy_uri" "manual deploy ${tag}")"
+echo "$host_out"
+payload="$(oxide::parse_host_deploy "$host_out")"
+pcr0="$(printf '%s' "$payload" | jq -r .pcr0)"
+eif_sha="$(printf '%s' "$payload" | jq -r .eifSha256)"
 
-scp "${SCP_OPTS[@]}" "${PROXY_TARBALL}" "${TEE_HOST}:/tmp/oxide-tee-proxy.tar.gz"
-scp "${SCP_OPTS[@]}" "${ENCLAVE_DIR}/systemd/oxide-tee-enclave.service" \
-                     "${ENCLAVE_DIR}/systemd/oxide-tee-proxy.service" \
-                     "${ENCLAVE_DIR}/systemd/oxide-tee-vsock-bridge.service" \
-                     "${TEE_HOST}:/tmp/"
-
-echo "──────────────────────────────────────────────────────────────"
-echo " 6/7  Stage on host, build EIF"
-echo "──────────────────────────────────────────────────────────────"
-ssh "${SSH_OPTS[@]}" "${TEE_HOST}" \
-    "PROXY_HTTP_PORT='${PROXY_HTTP_PORT}' BRIDGE_VSOCK_CID='${BRIDGE_VSOCK_CID}' \
-     BRIDGE_VSOCK_PORT='${BRIDGE_VSOCK_PORT}' IMAGE_TAG='${IMAGE_TAG}' bash -s" <<'REMOTE'
-set -euxo pipefail
-
-# Extract proxy bundle
-sudo mkdir -p /opt/oxide-tee-proxy
-sudo tar -C /opt/oxide-tee-proxy -xzf /tmp/oxide-tee-proxy.tar.gz
-sudo chown -R root:root /opt/oxide-tee-proxy
-
-# Env files (overwritten every deploy — values come from the local script's vars).
-sudo tee /etc/default/oxide-tee-proxy >/dev/null <<EOF
-OXIDE_PROXY_HTTP_PORT=${PROXY_HTTP_PORT}
-OXIDE_PROXY_TCP_HOST=127.0.0.1
-OXIDE_PROXY_TCP_PORT=5001
-EOF
-sudo tee /etc/default/oxide-tee-vsock-bridge >/dev/null <<EOF
-OXIDE_BRIDGE_TCP_PORT=5001
-OXIDE_BRIDGE_VSOCK_CID=${BRIDGE_VSOCK_CID}
-OXIDE_BRIDGE_VSOCK_PORT=${BRIDGE_VSOCK_PORT}
-EOF
-
-# Install all three systemd units, enable for boot, daemon-reload.
-sudo install -m 0644 /tmp/oxide-tee-enclave.service     /etc/systemd/system/
-sudo install -m 0644 /tmp/oxide-tee-proxy.service       /etc/systemd/system/
-sudo install -m 0644 /tmp/oxide-tee-vsock-bridge.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable oxide-tee-enclave oxide-tee-vsock-bridge oxide-tee-proxy
-
-# Build EIF — services are already stopped (step 4) and allocator already released its
-# hugepages, so all 8 GB (on a c5.xlarge) are available to linuxkit.
-sudo mkdir -p /var/lib/oxide-tee
-sudo nitro-cli build-enclave \
-    --docker-uri "${IMAGE_TAG}" \
-    --output-file /var/lib/oxide-tee/oxide-tee.eif | sudo tee /var/lib/oxide-tee/measurements.json
-
-echo "── PCR0 (publish this so clients can verify the attestation out-of-band):"
-sudo jq -r '.Measurements.PCR0' /var/lib/oxide-tee/measurements.json
-
-# Cleanup tmp artifacts before the reboot.
-rm -f /tmp/oxide-tee-proxy.tar.gz \
-      /tmp/oxide-tee-enclave.service \
-      /tmp/oxide-tee-proxy.service \
-      /tmp/oxide-tee-vsock-bridge.service
-
-echo "── staging complete; reboot will be triggered by the local deploy script"
-REMOTE
-
-echo "──────────────────────────────────────────────────────────────"
-echo " 7/7  Rebooting and waiting for services to come up"
-echo "──────────────────────────────────────────────────────────────"
-# Detached reboot inside SSH so the local script doesn't see a propagated SIGTERM.
-ssh "${SSH_OPTS[@]}" "${TEE_HOST}" \
-    "sudo nohup bash -c 'sleep 2 && reboot' >/dev/null 2>&1 &" || true
-
-echo "  reboot triggered; waiting for SSH to come back..."
-sleep 15
-deadline=$(( $(date +%s) + REBOOT_DEADLINE_SEC ))
-while [ "$(date +%s)" -lt "$deadline" ]; do
-    if ssh "${SSH_OPTS[@]}" -o ConnectTimeout=5 -o BatchMode=yes "${TEE_HOST}" 'true' 2>/dev/null; then
-        echo "  SSH is back."
-        break
-    fi
-    sleep 5
+echo "── 5/5  External /health check ──"
+health="http://${public_ip}:${PROXY_HTTP_PORT}/health"
+ok=
+for _ in $(seq 1 60); do
+  if curl -sf "$health" | grep -q OK; then ok=1; break; fi
+  sleep 5
 done
+test -n "$ok" || { echo "/health on ${health} never returned OK" >&2; exit 1; }
 
-echo "  waiting for /health to return OK (allocator + enclave + bridge + proxy boot order)..."
-deadline=$(( $(date +%s) + HEALTH_DEADLINE_SEC ))
-while [ "$(date +%s)" -lt "$deadline" ]; do
-    if ssh "${SSH_OPTS[@]}" -o ConnectTimeout=5 "${TEE_HOST}" \
-        'curl -sf http://localhost:8080/health' 2>/dev/null | grep -q OK; then
-        echo "  /health OK."
-        break
-    fi
-    sleep 5
-done
+cat <<DONE
 
-ssh "${SSH_OPTS[@]}" "${TEE_HOST}" '
-    echo "── service status ──"
-    sudo systemctl is-active nitro-enclaves-allocator oxide-tee-enclave oxide-tee-vsock-bridge oxide-tee-proxy
-    echo "── enclave summary ──"
-    sudo nitro-cli describe-enclaves | jq ".[0] | {State, MemoryMiB, EnclaveCID}"
-'
+Enclave deployed.
+  image:      ${image_uri}
+  proxy:      ${proxy_uri}
+  PCR0:       ${pcr0}
+  EIF sha256: ${eif_sha}
+  proxy URL:  http://${public_ip}:${PROXY_HTTP_PORT}/rpc
 
-echo
-echo "──────────────────────────────────────────────────────────────"
-echo " Done. Drop this into yarn-project/scripts/.env on your dev box:"
-echo
-echo "   TEE_ENCLAVE_HTTP_URL=http://${TEE_HOST#*@}:${PROXY_HTTP_PORT}/rpc"
-echo
-echo " Then: cd yarn-project && yarn workspace @oxide/scripts deploy:register-enclave"
-echo "──────────────────────────────────────────────────────────────"
+Next: register the enclave on the portal:
+  cd yarn-project && \\
+  TEE_ENCLAVE_HTTP_URL=http://${public_ip}:${PROXY_HTTP_PORT}/rpc \\
+  yarn workspace @oxide/scripts deploy:register-enclave --env dev --portal "${PORTAL_ADDRESS}"
+DONE
