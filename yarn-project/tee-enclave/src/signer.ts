@@ -40,14 +40,8 @@ import {
   extractMetadata,
   extractRequiredNullifiers,
   extractTeeNotes,
-} from './da_extractors.js';
-import { Secp256k1Signer, publicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
-import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './oxide/content_hash.js';
-import {
-  buildFrozenMessageEscapeDoorFinalDigest,
-  buildFrozenNotesEscapeDoorFinalDigest,
-  buildWithdrawalFinalDigest,
-} from './oxide/digest.js';
+} from '@oxide/oxide-lib/da_extractors.js';
+import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import {
   APPROVED_SIGNERS_STORAGE_SLOT,
   BALANCES_STORAGE_SLOT,
@@ -71,7 +65,14 @@ import {
   type TeeSigner,
   TokenOperation,
   splitSecpCoord,
-} from './types.js';
+} from '@oxide/oxide-lib/types.js';
+
+import {
+  buildFrozenMessageEscapeDoorFinalDigest,
+  buildFrozenNotesEscapeDoorFinalDigest,
+  buildWithdrawalFinalDigest,
+} from './digest.js';
+import { Secp256k1Signer, publicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
 
 /**
  * Convert a `(r, s)` ECDSA `Signature` (32-byte big-endian halves) into the field-pair shape

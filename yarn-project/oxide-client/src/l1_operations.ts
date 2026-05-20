@@ -13,14 +13,14 @@ import { computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 import type { TxHash, TxReceipt } from '@aztec/stdlib/tx';
 
 import type { ContractWriteResult, DepositEvent, TEEPortalContract, WriteOptions } from '@oxide/l1-contracts';
-import { computeStealthRecipientHash, getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
+import { computeStealthRecipientHash, getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import type {
   ExitFinalizationOutput,
   K1NoteSignature,
   SignTokenOperationOutput,
   TeeSigner,
   TokenOperation,
-} from '@oxide/tee/types.js';
+} from '@oxide/oxide-lib/types.js';
 
 import { type ArchiveRef, resolveArchive } from './archive_ref.js';
 import { buildFrozenMessageEscapeDoorProof } from './frozen_message.js';

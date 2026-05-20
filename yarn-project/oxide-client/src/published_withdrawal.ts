@@ -4,8 +4,8 @@ import type { BlockHash } from '@aztec/stdlib/block';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import type { TxHash } from '@aztec/stdlib/tx';
 
-import { extractMetadata } from '@oxide/tee/da_extractors.js';
-import type { K1NoteSignature } from '@oxide/tee/types.js';
+import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
+import type { K1NoteSignature } from '@oxide/oxide-lib/types.js';
 
 /**
  * Tag that `publish_withdrawal` (asserted_token_contract/src/withdrawal.nr) places at the start

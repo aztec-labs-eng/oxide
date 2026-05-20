@@ -10,7 +10,7 @@ import {
   FrozenNotesEscapeDoorFinalizationOutputSchema,
   SignTokenOperationOutputSchema,
   TokenOperationSchema,
-} from '@oxide/tee/types.js';
+} from './types.js';
 
 import { z } from 'zod';
 

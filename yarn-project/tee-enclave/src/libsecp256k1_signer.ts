@@ -3,6 +3,7 @@ import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { Signature } from '@aztec/foundation/eth-signature';
 
+import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 
 // Route through libsecp256k1's native bindings directly. The `secp256k1` package's default
@@ -11,6 +12,12 @@ import { createRequire } from 'node:module';
 // so loading the bindings subpath instead fails loudly if the addon is missing.
 const requireCjs = createRequire(import.meta.url);
 const secp: typeof import('secp256k1') = requireCjs('secp256k1/bindings.js');
+
+// Randomize libsecp256k1's projective-coordinate blinding factor. Each scalar mult scrambles
+// its intermediate (X, Y, Z) values with this λ, frustrating differential side-channel
+// attacks (power/EM/microarchitectural) that combine traces across signings. Orthogonal to
+// the constant-time guarantees libsecp256k1 already provides.
+secp.contextRandomize(randomBytes(32));
 
 function publicKeyToAddress(publicKey: Buffer): EthAddress {
   const hash = keccak256(publicKey.subarray(1));

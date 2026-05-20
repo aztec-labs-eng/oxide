@@ -3,7 +3,7 @@ name: ci-jest
 # TypeScript unit tests for every workspace that has a `test` script in
 # yarn-project/<pkg>/package.json.
 #
-# Single job. The two current jest workspaces (@oxide/tee, @oxide/tee-attestation)
+# Single job. The two current jest workspaces (@oxide/oxide-lib, @oxide/tee-attestation)
 # both transform sources on the fly with @swc/jest and do not depend on `dest/`
 # nor on cross-workspace imports, so jest doesn't need the full bootstrap that
 # `ci-lint.yml` does — just yarn install. Looping the test scripts in series is

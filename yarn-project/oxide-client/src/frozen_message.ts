@@ -19,13 +19,13 @@ import { L1Actor, L1ToL2Message, L2Actor } from '@aztec/stdlib/messaging';
 
 import { generateFrozenMessageEscapeDoorProof } from '@oxide/escape-door-proof/index.js';
 import type { TEEPortalContract } from '@oxide/l1-contracts';
-import { computeStealthRecipientHash, getClaimContentHash } from '@oxide/tee/oxide/content_hash.js';
+import { computeStealthRecipientHash, getClaimContentHash } from '@oxide/oxide-lib/content_hash.js';
 import {
   BRIDGE_CONSTANT_SECRET,
   BRIDGE_CONSTANT_SECRET_HASH,
   type FrozenMessageEscapeDoorFinalizationOutput,
   type TeeSigner,
-} from '@oxide/tee/types.js';
+} from '@oxide/oxide-lib/types.js';
 
 import type { ArchiveRef } from './archive_ref.js';
 

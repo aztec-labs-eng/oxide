@@ -13,7 +13,7 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@oxide/tee": "workspace:^",
+    "@oxide/oxide-lib": "workspace:^",
     "@oxide/tee-attestation": "workspace:^",
     "@oxide/tee-enclave": "workspace:^"
   },

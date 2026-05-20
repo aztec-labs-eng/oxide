@@ -6,8 +6,8 @@ import { Barretenberg } from '@aztec/bb.js';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { EthAddress } from '@aztec/stdlib/block';
 
-import type { AttestationProvider } from '@oxide/tee/attestation.js';
-import type { BridgeContext } from '@oxide/tee/types.js';
+import type { AttestationProvider } from '@oxide/oxide-lib/attestation.js';
+import type { BridgeContext } from '@oxide/oxide-lib/types.js';
 
 import { EnclaveSession, startRpcServer } from './rpc.js';
 

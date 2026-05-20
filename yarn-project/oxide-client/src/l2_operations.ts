@@ -12,15 +12,15 @@ import type { Wallet } from '@aztec/aztec.js/wallet';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
 
-import { getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
+import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import type {
   DepositClaim,
   OutboxExit,
   SignTokenOperationOutput,
   TeeSigner,
   TokenOperation,
-} from '@oxide/tee/types.js';
-import { TEEMetadata } from '@oxide/tee/types.js';
+} from '@oxide/oxide-lib/types.js';
+import { TEEMetadata } from '@oxide/oxide-lib/types.js';
 
 import {
   NOTE_SIGNATURE_CAPSULE_SLOT,

@@ -7,7 +7,7 @@ import type { CompleteAddress } from '@aztec/stdlib/contract';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { type BlockHeader, OFFCHAIN_MESSAGE_IDENTIFIER, type OffchainEffect, TxHash } from '@aztec/stdlib/tx';
 
-import { extractMetadata } from '@oxide/tee/da_extractors.js';
+import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
 import type {
   DepositClaim,
   K1NoteSignature,
@@ -15,7 +15,7 @@ import type {
   OutboxExit,
   SpendValidationData,
   TokenOperation,
-} from '@oxide/tee/types.js';
+} from '@oxide/oxide-lib/types.js';
 
 import { produceAncestorEffectsHints } from './produce_ancestor_effects_hints.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';

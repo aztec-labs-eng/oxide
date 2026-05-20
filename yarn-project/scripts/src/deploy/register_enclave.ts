@@ -9,7 +9,7 @@ import { decodeAttestationTbs } from '@oxide/tee-attestation/attestation_tbs.js'
 import { getCertStagingEntries } from '@oxide/tee-attestation/cabundle.js';
 import { getPcr0Hash } from '@oxide/tee-attestation/pcr0.js';
 import { computeAttestationUserData } from '@oxide/tee-attestation/user_data.js';
-import type { SecpPublicKey } from '@oxide/tee/types.js';
+import type { SecpPublicKey } from '@oxide/oxide-lib/types.js';
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

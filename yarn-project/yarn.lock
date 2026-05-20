@@ -4884,8 +4884,9 @@ __metadata:
     "@oxide/escape-door-proof": "workspace:^"
     "@oxide/l1-contracts": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
-    "@oxide/tee": "workspace:^"
+    "@oxide/oxide-lib": "workspace:^"
     "@oxide/tee-attestation": "workspace:^"
+    "@oxide/tee-enclave": "workspace:^"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"
     "@types/jest": "npm:^30.0.0"
@@ -4907,7 +4908,7 @@ __metadata:
     "@aztec/foundation": "npm:4.3.0-nightly.20260513"
     "@aztec/noir-noir_js": "npm:4.3.0-nightly.20260513"
     "@aztec/stdlib": "npm:4.3.0-nightly.20260513"
-    "@oxide/tee": "workspace:^"
+    "@oxide/oxide-lib": "workspace:^"
     "@types/node": "npm:^22.15.17"
     typescript: "npm:^5.3.3"
   languageName: unknown
@@ -4945,10 +4946,33 @@ __metadata:
     "@aztec/stdlib": "npm:4.3.0-nightly.20260513"
     "@oxide/escape-door-proof": "workspace:^"
     "@oxide/l1-contracts": "workspace:^"
-    "@oxide/tee": "workspace:^"
+    "@oxide/oxide-lib": "workspace:^"
     "@oxide/tee-attestation": "workspace:^"
     "@types/node": "npm:^22.15.17"
     typescript: "npm:^5.3.3"
+  languageName: unknown
+  linkType: soft
+
+"@oxide/oxide-lib@workspace:^, @oxide/oxide-lib@workspace:oxide-lib":
+  version: 0.0.0-use.local
+  resolution: "@oxide/oxide-lib@workspace:oxide-lib"
+  dependencies:
+    "@aztec/aztec.js": "npm:4.3.0-nightly.20260513"
+    "@aztec/blob-lib": "npm:4.3.0-nightly.20260513"
+    "@aztec/constants": "npm:4.3.0-nightly.20260513"
+    "@aztec/foundation": "npm:4.3.0-nightly.20260513"
+    "@aztec/stdlib": "npm:4.3.0-nightly.20260513"
+    "@hpke/chacha20poly1305": "npm:^1.8.0"
+    "@hpke/core": "npm:^1.9.0"
+    "@jest/globals": "npm:^30.0.0"
+    "@oxide/tee-attestation": "workspace:^"
+    "@swc/core": "npm:^1.10.12"
+    "@swc/jest": "npm:^0.2.36"
+    "@types/jest": "npm:^30.0.0"
+    "@types/node": "npm:^22.15.17"
+    jest: "npm:^30.0.0"
+    typescript: "npm:^5.3.3"
+    zod: "npm:^3.23.8"
   languageName: unknown
   linkType: soft
 
@@ -4970,7 +4994,7 @@ __metadata:
     "@aztec/wallets": "npm:4.3.0-nightly.20260513"
     "@oxide/l1-contracts": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
-    "@oxide/tee": "workspace:^"
+    "@oxide/oxide-lib": "workspace:^"
     "@oxide/tee-attestation": "workspace:^"
     "@oxide/tee-enclave": "workspace:^"
     "@types/node": "npm:^22.15.17"
@@ -5004,11 +5028,15 @@ __metadata:
   dependencies:
     "@aztec/aztec.js": "npm:4.3.0-nightly.20260513"
     "@aztec/bb.js": "npm:4.3.0-nightly.20260513"
+    "@aztec/blob-lib": "npm:4.3.0-nightly.20260513"
+    "@aztec/constants": "npm:4.3.0-nightly.20260513"
     "@aztec/foundation": "npm:4.3.0-nightly.20260513"
     "@aztec/stdlib": "npm:4.3.0-nightly.20260513"
-    "@oxide/tee": "workspace:^"
+    "@oxide/oxide-lib": "workspace:^"
     "@oxide/tee-attestation": "workspace:^"
     "@types/node": "npm:^22.15.17"
+    "@types/secp256k1": "npm:^4.0.7"
+    secp256k1: "npm:=5.0.1"
     typescript: "npm:^5.3.3"
   languageName: unknown
   linkType: soft
@@ -5017,7 +5045,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/tee-local@workspace:tee-local"
   dependencies:
-    "@oxide/tee": "workspace:^"
+    "@oxide/oxide-lib": "workspace:^"
     "@oxide/tee-attestation": "workspace:^"
     "@oxide/tee-enclave": "workspace:^"
     "@types/node": "npm:^22.15.17"
@@ -5031,31 +5059,6 @@ __metadata:
   dependencies:
     "@types/node": "npm:^22.15.17"
     typescript: "npm:^5.3.3"
-  languageName: unknown
-  linkType: soft
-
-"@oxide/tee@workspace:^, @oxide/tee@workspace:tee":
-  version: 0.0.0-use.local
-  resolution: "@oxide/tee@workspace:tee"
-  dependencies:
-    "@aztec/aztec.js": "npm:4.3.0-nightly.20260513"
-    "@aztec/blob-lib": "npm:4.3.0-nightly.20260513"
-    "@aztec/constants": "npm:4.3.0-nightly.20260513"
-    "@aztec/foundation": "npm:4.3.0-nightly.20260513"
-    "@aztec/stdlib": "npm:4.3.0-nightly.20260513"
-    "@hpke/chacha20poly1305": "npm:^1.8.0"
-    "@hpke/core": "npm:^1.9.0"
-    "@jest/globals": "npm:^30.0.0"
-    "@oxide/tee-attestation": "workspace:^"
-    "@swc/core": "npm:^1.10.12"
-    "@swc/jest": "npm:^0.2.36"
-    "@types/jest": "npm:^30.0.0"
-    "@types/node": "npm:^22.15.17"
-    "@types/secp256k1": "npm:^4.0.7"
-    jest: "npm:^30.0.0"
-    secp256k1: "npm:=5.0.1"
-    typescript: "npm:^5.3.3"
-    zod: "npm:^3.23.8"
   languageName: unknown
   linkType: soft
 

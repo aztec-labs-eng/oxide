@@ -18,7 +18,7 @@
     "@aztec/foundation": "4.3.0-nightly.20260513",
     "@aztec/noir-noir_js": "4.3.0-nightly.20260513",
     "@aztec/stdlib": "4.3.0-nightly.20260513",
-    "@oxide/tee": "workspace:^"
+    "@oxide/oxide-lib": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "^22.15.17",

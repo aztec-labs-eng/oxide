@@ -6,7 +6,7 @@ import { MembershipWitness, computeRootFromSiblingPath } from '@aztec/foundation
 import { BlockHash } from '@aztec/stdlib/block';
 import type { TxEffect } from '@aztec/stdlib/tx';
 
-import type { AncestorEffectsHints, ArchivedTxEffectsHints, TxEffectsHints } from './types.js';
+import type { AncestorEffectsHints, ArchivedTxEffectsHints, TxEffectsHints } from '@oxide/oxide-lib/types.js';
 
 /**
  * Verifies that the given tx effects belong to a block that is an ancestor of the anchor block.

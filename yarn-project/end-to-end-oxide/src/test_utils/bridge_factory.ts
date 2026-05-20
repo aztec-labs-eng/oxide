@@ -18,8 +18,8 @@ import { decodeAttestationTbs } from '@oxide/tee-attestation/attestation_tbs.js'
 import { getCertStagingEntries } from '@oxide/tee-attestation/cabundle.js';
 import { generateTestAttestation } from '@oxide/tee-attestation/fixtures/gen_test_attestation.js';
 import { hashPcr0 } from '@oxide/tee-attestation/pcr0.js';
-import { LocalTeeSigner } from '@oxide/tee/signer.js';
-import { type BridgeContext, type TeeSigner, splitSecpCoord } from '@oxide/tee/types.js';
+import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
+import { type BridgeContext, type TeeSigner, splitSecpCoord } from '@oxide/oxide-lib/types.js';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 

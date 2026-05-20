@@ -4,7 +4,7 @@ import {
   loadCertChainFromDir,
   signCoseAttestation,
 } from '@oxide/tee-attestation/fixtures/gen_test_attestation.js';
-import type { AttestationProvider } from '@oxide/tee/attestation.js';
+import type { AttestationProvider } from '@oxide/oxide-lib/attestation.js';
 
 /**
  * Dev attestation provider used outside of a real Nitro enclave (no /dev/nsm). Produces a

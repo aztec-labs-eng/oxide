@@ -21,7 +21,7 @@
     "@aztec/stdlib": "4.3.0-nightly.20260513",
     "@oxide/escape-door-proof": "workspace:^",
     "@oxide/l1-contracts": "workspace:^",
-    "@oxide/tee": "workspace:^",
+    "@oxide/oxide-lib": "workspace:^",
     "@oxide/tee-attestation": "workspace:^"
   },
   "devDependencies": {

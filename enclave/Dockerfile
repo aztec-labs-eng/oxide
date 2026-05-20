@@ -1,6 +1,6 @@
 # Build context = repo root. The repo's .dockerignore keeps the context small (no node_modules).
 #
-# Multi-stage: builder runs yarn install + tee package build under Linux/glibc
+# Multi-stage: builder runs yarn install + oxide-lib/tee-enclave package build under Linux/glibc
 # (Debian-slim — Alpine/musl breaks @crate-crypto/node-eth-kzg, which is pulled in
 # transitively via @aztec/stdlib → @aztec/blob-lib and only ships glibc binaries);
 # runtime is a slim image that hosts the compiled JS, the NSM helper, and a
@@ -33,7 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 
 # Cache-busting hash over enclave-relevant source. Pass as:
-#   --build-arg SOURCE_HASH=$(find yarn-project/tee/src enclave -type f | sort | xargs sha256sum | sha256sum | cut -d' ' -f1)
+#   --build-arg SOURCE_HASH=$(find yarn-project/oxide-lib/src yarn-project/tee-enclave/src enclave -type f | sort | xargs sha256sum | sha256sum | cut -d' ' -f1)
 ARG SOURCE_HASH=dev
 RUN echo "source_hash=${SOURCE_HASH}" > /tmp/.source-hash
 
@@ -42,7 +42,7 @@ COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml y
 COPY yarn-project/.yarn /repo/yarn-project/.yarn
 # Every workspace's package.json must be visible so `yarn install --immutable` sees a workspace
 # tree that matches the lockfile. Source for non-enclave workspaces is intentionally NOT copied —
-# only their deps are resolved, and only @oxide/tee + @oxide/tee-enclave actually get built.
+# only their deps are resolved, and only @oxide/oxide-lib + @oxide/tee-enclave actually get built.
 COPY yarn-project/end-to-end-oxide/package.json /repo/yarn-project/end-to-end-oxide/package.json
 COPY yarn-project/escape-door-proof/package.json /repo/yarn-project/escape-door-proof/package.json
 COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
@@ -51,11 +51,11 @@ COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/tee-local/package.json /repo/yarn-project/tee-local/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
 COPY yarn-project/tee-attestation /repo/yarn-project/tee-attestation
-COPY yarn-project/tee /repo/yarn-project/tee
+COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
 COPY yarn-project/tee-enclave /repo/yarn-project/tee-enclave
 
-# Install + build the workspace packages the enclave needs (tee-attestation → tee → tee-enclave),
-# then prune `node_modules` down to the runtime closure of @oxide/tee + @oxide/tee-enclave (which
+# Install + build the workspace packages the enclave needs (tee-attestation → oxide-lib → tee-enclave),
+# then prune `node_modules` down to the runtime closure of @oxide/oxide-lib + @oxide/tee-enclave (which
 # transitively keeps tee-attestation). The runtime stage just COPYs the pruned `node_modules` from
 # here — no second `yarn install`, no workspace skeleton to ship.
 #
@@ -65,9 +65,9 @@ COPY yarn-project/tee-enclave /repo/yarn-project/tee-enclave
 RUN cd yarn-project && \
     yarn install --immutable && \
     yarn workspace @oxide/tee-attestation build && \
-    yarn workspace @oxide/tee build && \
+    yarn workspace @oxide/oxide-lib build && \
     yarn workspace @oxide/tee-enclave build && \
-    yarn workspaces focus @oxide/tee @oxide/tee-enclave --production
+    yarn workspaces focus @oxide/oxide-lib @oxide/tee-enclave --production
 
 # ---------- Stage 2: runtime ----------
 FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS runtime
@@ -107,14 +107,14 @@ ENV CRS_PATH=/app/.bb-crs
 
 # Bring in the pruned dep tree + compiled JS from the builder. `node_modules` here is the
 # output of `yarn workspaces focus --production` in the builder, so it contains only the
-# runtime closure of @oxide/tee + @oxide/tee-enclave (which transitively pulls tee-attestation).
+# runtime closure of @oxide/oxide-lib + @oxide/tee-enclave (which transitively pulls tee-attestation).
 # The three workspace dirs are then copied alongside so the workspace symlinks inside
 # `node_modules/@oxide/*` resolve at runtime. No yarn, no skeleton — just what Node needs.
 COPY --from=builder /repo/yarn-project/node_modules /app/yarn-project/node_modules
 COPY --from=builder /repo/yarn-project/tee-attestation/package.json /app/yarn-project/tee-attestation/package.json
 COPY --from=builder /repo/yarn-project/tee-attestation/dest /app/yarn-project/tee-attestation/dest
-COPY --from=builder /repo/yarn-project/tee/package.json /app/yarn-project/tee/package.json
-COPY --from=builder /repo/yarn-project/tee/dest /app/yarn-project/tee/dest
+COPY --from=builder /repo/yarn-project/oxide-lib/package.json /app/yarn-project/oxide-lib/package.json
+COPY --from=builder /repo/yarn-project/oxide-lib/dest /app/yarn-project/oxide-lib/dest
 COPY --from=builder /repo/yarn-project/tee-enclave/package.json /app/yarn-project/tee-enclave/package.json
 COPY --from=builder /repo/yarn-project/tee-enclave/dest /app/yarn-project/tee-enclave/dest
 
@@ -144,7 +144,7 @@ ENV OXIDE_TEE_VSOCK_LISTEN_PORT=5000
 # the enclave reads these at boot to construct the BridgeContext it generates keys against.
 # Each bridge gets its own EIF (its own PCR0); rebuilds to switch bridges are required.
 # Names match scripts/.env so a single .env can drive both the enclave and the operator.
-# The protocol-wide constant secret is hardcoded in @oxide/tee/types.ts (not a build arg).
+# The protocol-wide constant secret is hardcoded in @oxide/oxide-lib/types.ts (not a build arg).
 ARG PORTAL_ADDRESS
 ARG L1_CHAIN_ID
 ARG L2_TOKEN_ADDRESS

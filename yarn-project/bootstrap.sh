@@ -48,7 +48,7 @@ function build {
   # those files exist on a fresh checkout.
   echo "→ Generating @oxide/l1-contracts ABI bindings"
   (cd l1-contracts && yarn generate)
-  echo "→ Building @oxide/tee, @oxide/escape-door-proof, @oxide/oxide-client, @oxide/scripts, @oxide/end-to-end"
+  echo "→ Building @oxide/oxide-lib, @oxide/tee-enclave, @oxide/escape-door-proof, @oxide/oxide-client, @oxide/scripts, @oxide/end-to-end"
   yarn workspaces foreach -At --include '@oxide/*' run build
 }
 

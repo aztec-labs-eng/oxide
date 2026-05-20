@@ -5,7 +5,7 @@ import { computePublicDataTreeLeafSlot, deriveStorageSlotInMap } from '@aztec/st
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import type { PublicDataWitness } from '@aztec/stdlib/trees';
 
-import { APPROVED_SIGNERS_STORAGE_SLOT, type SecpPublicKey, splitSecpCoord } from '@oxide/tee/types.js';
+import { APPROVED_SIGNERS_STORAGE_SLOT, type SecpPublicKey, splitSecpCoord } from '@oxide/oxide-lib/types.js';
 
 /**
  * Fetches the public-data inclusion proof showing that the TEE signer with secp256k1 pubkey

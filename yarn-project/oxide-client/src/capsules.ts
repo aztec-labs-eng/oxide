@@ -5,7 +5,7 @@ import { padArrayEnd } from '@aztec/foundation/collection';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { Capsule } from '@aztec/stdlib/tx';
 
-import { MAX_EXITS, TEEMetadata } from '@oxide/tee/types.js';
+import { MAX_EXITS, TEEMetadata } from '@oxide/oxide-lib/types.js';
 
 export const SEED_CAPSULE_SLOT = sha256ToField([Buffer.from('ASSERTED_TOKEN::RANDOMNESS_SEED')]);
 export const NOTE_SIGNATURE_CAPSULE_SLOT = sha256ToField([Buffer.from('ASSERTED_TOKEN::NOTE_SIGNATURE')]);

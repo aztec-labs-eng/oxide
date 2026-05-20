@@ -13,9 +13,9 @@ import {
   encodeEncryptedRequest,
   encodeRequest,
   parseInnerResult,
-} from '@oxide/tee/codec.js';
-import { sealRequest } from '@oxide/tee/encryption.js';
-import { FrameReader, frame } from '@oxide/tee/framing.js';
+} from '@oxide/oxide-lib/codec.js';
+import { sealRequest } from '@oxide/oxide-lib/encryption.js';
+import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 import type {
   ExitFinalizationInput,
   ExitFinalizationOutput,
@@ -27,7 +27,7 @@ import type {
   SignTokenOperationOutput,
   TeeSigner,
   TokenOperation,
-} from '@oxide/tee/types.js';
+} from '@oxide/oxide-lib/types.js';
 
 export interface RemoteTeeSignerOptions {
   timeoutMs?: number;
