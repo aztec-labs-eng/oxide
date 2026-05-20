@@ -1,5 +1,5 @@
 // A single bridge instance: one set of L1 contracts (TestERC20 + TEEPortal +
-// FrozenNotes/UnclaimedDeposit escape-door verifiers), one
+// FrozenNotes/FrozenMessage escape-door verifiers), one
 // L2 `AssertedTokenContract`, and one TEE signer. Token operations delegate to `@oxide/oxide-client/operations`
 // so the production wire-up (reset_note_index, strict-mode capsule, BatchCall layout) is what's tested.
 import { InitialAccountData } from '@aztec/accounts/testing';
@@ -55,13 +55,13 @@ export interface FreezeResult {
 
 /**
  * A single bridge instance produced by `BridgeFactory.deployBridge(...)`. Bound to one set of L1 contracts
- * (TestERC20 + TEEPortal + FrozenNotes/UnclaimedDeposit escape-door verifiers), one L2 `AssertedTokenContract`,
+ * (TestERC20 + TEEPortal + FrozenNotes/FrozenMessage escape-door verifiers), one L2 `AssertedTokenContract`,
  * and one TEE signer; uses the supplied `RollupSetup` for shared rollup/accounts/wallet/aztecNode access.
  */
 export class Bridge {
   readonly predicateAddress: EthAddress;
   readonly frozenNotesEscapeDoorVerifierAddress: EthAddress;
-  readonly unclaimedDepositEscapeDoorVerifierAddress: EthAddress;
+  readonly frozenMessageEscapeDoorVerifierAddress: EthAddress;
   readonly portal: TEEPortalContract;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly resolveSpendMetadata: SpendMetadataResolver;
@@ -86,7 +86,7 @@ export class Bridge {
   ) {
     this.predicateAddress = l1Contracts.predicateAddress;
     this.frozenNotesEscapeDoorVerifierAddress = l1Contracts.frozenNotesEscapeDoorVerifierAddress;
-    this.unclaimedDepositEscapeDoorVerifierAddress = l1Contracts.unclaimedDepositEscapeDoorVerifierAddress;
+    this.frozenMessageEscapeDoorVerifierAddress = l1Contracts.frozenMessageEscapeDoorVerifierAddress;
     this.portal = l1Contracts.portal;
     this.token = l1Contracts.token;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.context.initialFundedAccounts);
@@ -307,9 +307,9 @@ export class Bridge {
   /**
    * Unclaimed-deposit exit on the (already-frozen) L1 portal. Builds the TEE-signed finalisation
    * + Noir proof for a single L1->L2 deposit that never landed on L2 before freeze and submits
-   * `TEEPortal.withdrawUnclaimedDeposit` to refund `amount` to `l1Recipient`.
+   * `TEEPortal.withdrawFrozenMessage` to refund `amount` to `l1Recipient`.
    */
-  async withdrawUnclaimedDeposit(args: {
+  async withdrawFrozenMessage(args: {
     l1Recipient: EthAddress;
     amount: bigint;
     sharedSecret: Fr;
@@ -318,7 +318,7 @@ export class Bridge {
     messageLeafIndex: bigint;
   }): Promise<void> {
     await this.ensureFreezeArchiveResolvable();
-    await l1Ops.withdrawUnclaimedDeposit(this.l1Ctx(), args, { waitForReceipt: true });
+    await l1Ops.withdrawFrozenMessage(this.l1Ctx(), args, { waitForReceipt: true });
   }
 
   /** Read `owner`'s private bridged-token balance by simulating `balance_of_private` as `owner`. */

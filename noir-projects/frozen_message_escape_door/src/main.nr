@@ -13,7 +13,7 @@
 //      message is NOT yet present in `block.state.partial.nullifier_tree`. Once it appears (i.e. the
 //      deposit has been claimed on L2), this proof can no longer be minted.
 //
-// One message per proof. Public-input layout (mirrors `TEEPortal.withdrawUnclaimedDeposit`):
+// One message per proof. Public-input layout (mirrors `TEEPortal.withdrawFrozenMessage`):
 //   `[chain_id, rollup_version, contract_address, archive_root, amount, l1_recipient, siloed_nullifier]`.
 //
 // `chain_id`, `rollup_version`, and `contract_address` bind the proof + TEE-signed digest to a specific
@@ -41,7 +41,7 @@ use aztec::{
 
 fn main(
     // ===== Public inputs =====
-    // Order must match the layout `TEEPortal.withdrawUnclaimedDeposit` builds:
+    // Order must match the layout `TEEPortal.withdrawFrozenMessage` builds:
     // `[chain_id, rollup_version, contract_address, archive_root, amount, l1_recipient, siloed_nullifier]`.
     chain_id: pub Field,
     rollup_version: pub Field,

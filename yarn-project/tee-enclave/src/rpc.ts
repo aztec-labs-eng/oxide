@@ -19,7 +19,7 @@ import type {
   ExitFinalizationInput,
   FrozenNotesExitFinalizationInput,
   TokenOperation,
-  UnclaimedDepositExitFinalizationInput,
+  FrozenMessageExitFinalizationInput,
 } from '@oxide/tee/types.js';
 
 import * as net from 'node:net';
@@ -105,8 +105,8 @@ export class EnclaveSession implements EnclaveDispatcher {
         return await this.signer.signFrozenExitFinalization(params as ExitFinalizationInput);
       case 'signFrozenNotesExitFinalization':
         return await this.signer.signFrozenNotesExitFinalization(params as FrozenNotesExitFinalizationInput);
-      case 'signUnclaimedDepositExitFinalization':
-        return await this.signer.signUnclaimedDepositExitFinalization(params as UnclaimedDepositExitFinalizationInput);
+      case 'signFrozenMessageExitFinalization':
+        return await this.signer.signFrozenMessageExitFinalization(params as FrozenMessageExitFinalizationInput);
     }
   }
 }

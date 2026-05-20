@@ -1,7 +1,7 @@
 // Frozen-notes forced-exit client helpers: enumerate an owner's frozen-notes escape candidate
 // notes, build the TEE-signed finalisation + real Noir escape-door proof for those notes, and
 // check whether a given frozen note has already been withdrawn on L1. This is the L2-note flavor
-// of the forced-exit umbrella; the unclaimed-deposit flavor (escape route for L1 deposits stuck
+// of the forced-exit umbrella; the frozen-message flavor (escape route for L1 deposits stuck
 // before they could be claimed on L2) lives elsewhere.
 // `l1Ops.withdrawFrozenNotes` uses `buildFrozenNotesExitProof` internally; the build is also
 // exported standalone so callers that need to inspect or replay the same artifacts across
@@ -94,7 +94,7 @@ export async function getFrozenNotesExitCandidates(
  * Has `note` already been spent via `TEEPortal.withdrawFrozenNotes` on this portal? Resolves
  * the note's spend metadata (for the master nullifier key), computes the L1 nullifier the way
  * the contract recorded it, and reads `$isForcedExitNullifierSpent` (the shared umbrella map
- * also used by `withdrawUnclaimedDeposit`). Use it to filter the output of
+ * also used by `withdrawFrozenMessage`). Use it to filter the output of
  * {@link getFrozenNotesExitCandidates} down to notes that haven't been drained yet, or to confirm
  * that a prior `withdrawFrozenNotes` actually landed.
  */

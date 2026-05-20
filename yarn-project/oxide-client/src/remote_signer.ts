@@ -24,8 +24,8 @@ import type {
   SignTokenOperationOutput,
   TeeSigner,
   TokenOperation,
-  UnclaimedDepositExitFinalizationInput,
-  UnclaimedDepositExitFinalizationOutput,
+  FrozenMessageExitFinalizationInput,
+  FrozenMessageExitFinalizationOutput,
 } from '@oxide/tee/types.js';
 
 export interface RemoteTeeSignerOptions {
@@ -132,10 +132,10 @@ export class RemoteTeeSigner implements TeeSigner {
     return this.call('signFrozenNotesExitFinalization', input);
   }
 
-  signUnclaimedDepositExitFinalization(
-    input: UnclaimedDepositExitFinalizationInput,
-  ): Promise<UnclaimedDepositExitFinalizationOutput> {
-    return this.call('signUnclaimedDepositExitFinalization', input);
+  signFrozenMessageExitFinalization(
+    input: FrozenMessageExitFinalizationInput,
+  ): Promise<FrozenMessageExitFinalizationOutput> {
+    return this.call('signFrozenMessageExitFinalization', input);
   }
 
   private async call<M extends RpcMethod>(method: M, params: RpcParams<M>): Promise<RpcResult<M>> {

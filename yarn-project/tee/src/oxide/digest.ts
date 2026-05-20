@@ -23,7 +23,7 @@ type FrozenNotesExitFinalDigestInput = {
   publicInputs: Fr[];
 };
 
-type UnclaimedDepositExitFinalDigestInput = {
+type FrozenMessageExitFinalDigestInput = {
   /** Unclaimed-deposit verifier public inputs: chainId, rollupVersion, l2Bridge, archive, amount,
    *  l1Recipient, siloedNullifier. */
   publicInputs: Fr[];
@@ -45,11 +45,11 @@ const TEE_SIG_DOMAIN_EXIT_FINALIZED = 2;
 const TEE_SIG_DOMAIN_FROZEN_NOTES_EXIT = 3;
 
 /**
- * Domain separator for the L1-verified unclaimed-deposit (escape route for L1 deposits stuck on a
+ * Domain separator for the L1-verified frozen-message (escape route for L1 deposits stuck on a
  * frozen portal before they could be claimed on L2). Must stay in lockstep with
- * `TEEPortal.sol::TEE_SIG_DOMAIN_UNCLAIMED_DEPOSIT_EXIT`.
+ * `TEEPortal.sol::TEE_SIG_DOMAIN_FROZEN_MESSAGE_EXIT`.
  */
-const TEE_SIG_DOMAIN_UNCLAIMED_DEPOSIT_EXIT = 4;
+const TEE_SIG_DOMAIN_FROZEN_MESSAGE_EXIT = 4;
 
 export function buildWithdrawalFinalDigest(input: WithdrawalFinalDigestInput): Buffer32 {
   const preimage = Buffer.concat([
@@ -69,9 +69,9 @@ export function buildFrozenNotesExitFinalDigest(input: FrozenNotesExitFinalDiges
   return new Buffer32(sha256(preimage));
 }
 
-export function buildUnclaimedDepositExitFinalDigest(input: UnclaimedDepositExitFinalDigestInput): Buffer32 {
+export function buildFrozenMessageExitFinalDigest(input: FrozenMessageExitFinalDigestInput): Buffer32 {
   const preimage = Buffer.concat([
-    Buffer.of(TEE_SIG_DOMAIN_UNCLAIMED_DEPOSIT_EXIT),
+    Buffer.of(TEE_SIG_DOMAIN_FROZEN_MESSAGE_EXIT),
     ...input.publicInputs.map(pi => pi.toBuffer()),
   ]);
   return new Buffer32(sha256(preimage));

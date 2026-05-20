@@ -8,8 +8,8 @@ import {
   FrozenNotesExitFinalizationOutputSchema,
   SignTokenOperationOutputSchema,
   TokenOperationSchema,
-  UnclaimedDepositExitFinalizationInputSchema,
-  UnclaimedDepositExitFinalizationOutputSchema,
+  FrozenMessageExitFinalizationInputSchema,
+  FrozenMessageExitFinalizationOutputSchema,
 } from '@oxide/tee/types.js';
 
 import { z } from 'zod';
@@ -33,9 +33,9 @@ export const RPC_METHODS = {
     params: FrozenNotesExitFinalizationInputSchema,
     result: FrozenNotesExitFinalizationOutputSchema,
   },
-  signUnclaimedDepositExitFinalization: {
-    params: UnclaimedDepositExitFinalizationInputSchema,
-    result: UnclaimedDepositExitFinalizationOutputSchema,
+  signFrozenMessageExitFinalization: {
+    params: FrozenMessageExitFinalizationInputSchema,
+    result: FrozenMessageExitFinalizationOutputSchema,
   },
 } as const;
 

@@ -1,8 +1,8 @@
 // Unclaimed-deposit-exit client helpers: for an L1->L2 deposit whose claim never ran on L2 before
 // the portal froze, build the TEE-signed finalisation + real Noir proof and submit
-// `TEEPortal.withdrawUnclaimedDeposit` to refund the locked ERC20 on L1.
+// `TEEPortal.withdrawFrozenMessage` to refund the locked ERC20 on L1.
 //
-// `l1Ops.withdrawUnclaimedDeposit` uses `buildUnclaimedDepositExitProof` internally; the build is
+// `l1Ops.withdrawFrozenMessage` uses `buildFrozenMessageExitProof` internally; the build is
 // also exported standalone so callers that need to inspect / replay the artifacts across portal
 // states (pre-freeze rejection, post-freeze submission, etc.) can split the build step from the
 // submission step.
@@ -17,30 +17,30 @@ import { MembershipWitness } from '@aztec/foundation/trees';
 import { computeL1ToL2MessageNullifier } from '@aztec/stdlib/hash';
 import { L1Actor, L1ToL2Message, L2Actor } from '@aztec/stdlib/messaging';
 
-import { generateUnclaimedDepositEscapeDoorProof } from '@oxide/escape-door-proof/index.js';
+import { generateFrozenMessageEscapeDoorProof } from '@oxide/escape-door-proof/index.js';
 import type { TEEPortalContract } from '@oxide/l1-contracts';
 import { computeStealthRecipientHash, getClaimContentHash } from '@oxide/tee/oxide/content_hash.js';
 import {
   BRIDGE_CONSTANT_SECRET,
   BRIDGE_CONSTANT_SECRET_HASH,
   type TeeSigner,
-  type UnclaimedDepositExitFinalizationOutput,
+  type FrozenMessageExitFinalizationOutput,
 } from '@oxide/tee/types.js';
 
 import type { ArchiveRef } from './archive_ref.js';
 
-const logger = createLogger('oxide-client:unclaimed_deposit');
+const logger = createLogger('oxide-client:frozen_message');
 
 /**
- * Build the TEE-signed `finalization` and the real unclaimed-deposit-exit Noir proof against
+ * Build the TEE-signed `finalization` and the real frozen-message-exit Noir proof against
  * `archive` (the freeze archive). Pure client-side — no L1 calls. Pair with
- * `portal.withdrawUnclaimedDeposit(...)` (or `l1Ops.withdrawUnclaimedDeposit`) to submit.
+ * `portal.withdrawFrozenMessage(...)` (or `l1Ops.withdrawFrozenMessage`) to submit.
  *
  * The caller supplies the original deposit's `(sharedSecret, l2Recipient, amount, messageKey,
  * messageLeafIndex)`; the helper looks up the inbox membership witness and the low-nullifier
  * non-inclusion witness at the freeze archive's anchor block, then signs and proves.
  */
-export async function buildUnclaimedDepositExitProof(
+export async function buildFrozenMessageExitProof(
   portal: TEEPortalContract,
   args: {
     node: AztecNode;
@@ -62,12 +62,12 @@ export async function buildUnclaimedDepositExitProof(
     /** `leafIndex` from the deposit's `Deposit` event. */
     messageLeafIndex: bigint;
   },
-): Promise<{ proof: Buffer; finalization: UnclaimedDepositExitFinalizationOutput }> {
+): Promise<{ proof: Buffer; finalization: FrozenMessageExitFinalizationOutput }> {
   const anchorBlock = args.archive.checkpointEndBlock;
   const anchorBlockHash = await anchorBlock.hash();
 
   logger.info(
-    `Building unclaimed-deposit-exit witness for deposit messageKey=${args.messageKey}, leafIndex=${args.messageLeafIndex}, amount=${args.amount} against archive ${args.archive.root}`,
+    `Building frozen-message-exit witness for deposit messageKey=${args.messageKey}, leafIndex=${args.messageLeafIndex}, amount=${args.amount} against archive ${args.archive.root}`,
   );
 
   // 1. L1->L2 message membership witness at the anchor block.
@@ -124,7 +124,7 @@ export async function buildUnclaimedDepositExitProof(
 
   // 4. TEE attestation. The signer rebinds {l1Portal, l2Bridge, chainId, rollupVersion} from its
   //    bound bridge context, so the digest is implicitly bound to the right portal.
-  const finalization = await args.signer.signUnclaimedDepositExitFinalization({
+  const finalization = await args.signer.signFrozenMessageExitFinalization({
     archiveRoot: args.archive.root,
     amount: args.amount,
     l1Recipient: args.l1Recipient,
@@ -138,8 +138,8 @@ export async function buildUnclaimedDepositExitProof(
   });
 
   // 5. Noir proof over the same witness set.
-  logger.info(`Generating real unclaimed-deposit-exit Noir proof`);
-  const proof = await generateUnclaimedDepositEscapeDoorProof(
+  logger.info(`Generating real frozen-message-exit Noir proof`);
+  const proof = await generateFrozenMessageEscapeDoorProof(
     {
       chainId: portal.getChainId(),
       rollupVersion: await portal.getRollupVersion(),
@@ -159,13 +159,13 @@ export async function buildUnclaimedDepositExitProof(
     },
     { logger },
   );
-  logger.info(`Generated unclaimed-deposit-exit proof (${proof.length} bytes)`);
+  logger.info(`Generated frozen-message-exit proof (${proof.length} bytes)`);
 
   return { proof, finalization };
 }
 
 /** Recompute the siloed L1->L2 claim nullifier that `consume_l1_to_l2_message` would emit on L2.
- *  Matches the recomputation inside `LocalTeeSigner.signUnclaimedDepositExitFinalization` and the
+ *  Matches the recomputation inside `LocalTeeSigner.signFrozenMessageExitFinalization` and the
  *  Noir circuit. */
 async function computeSiloedClaimNullifier(args: {
   portal: TEEPortalContract;

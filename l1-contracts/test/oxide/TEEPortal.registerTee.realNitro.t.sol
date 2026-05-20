@@ -67,7 +67,7 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
   MockRollup internal rollup;
   MockRegistry internal registry;
   MockProofVerifier internal frozenNotesExitVerifier;
-  MockProofVerifier internal unclaimedDepositExitVerifier;
+  MockProofVerifier internal frozenMessageExitVerifier;
   MockPredicate internal predicate;
   ICertManager internal awsCertManager;
   IRealNitroValidator internal nitroValidator;
@@ -79,7 +79,7 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
     rollup = new MockRollup();
     registry = new MockRegistry();
     frozenNotesExitVerifier = new MockProofVerifier();
-    unclaimedDepositExitVerifier = new MockProofVerifier();
+    frozenMessageExitVerifier = new MockProofVerifier();
     predicate = new MockPredicate(true);
     // Use the oxide-forked CertManager (Jacobian-coords ECDSA-P384 verify, ~4.5× cheaper
     // under osaka). AWS root constants are byte-for-byte preserved from upstream.
@@ -100,7 +100,7 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
         rollup: IRollup(address(rollup)),
         registry: IRegistry(address(registry)),
         frozenNotesExitVerifier: IVerifier(address(frozenNotesExitVerifier)),
-        unclaimedDepositExitVerifier: IVerifier(address(unclaimedDepositExitVerifier)),
+        frozenMessageExitVerifier: IVerifier(address(frozenMessageExitVerifier)),
         rollupVersion: ROLLUP_VERSION
       }),
       RATE,

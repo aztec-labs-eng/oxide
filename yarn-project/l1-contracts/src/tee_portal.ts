@@ -498,7 +498,7 @@ export class TEEPortalContract {
    * is recorded in the shared `$isForcedExitNullifierSpent` map so the same deposit can't be refunded
    * twice. The portal must already be frozen.
    */
-  async withdrawUnclaimedDeposit(
+  async withdrawFrozenMessage(
     recipient: EthAddress,
     amount: bigint,
     siloedNullifier: Fr,
@@ -508,7 +508,7 @@ export class TEEPortalContract {
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
       cw =>
-        cw.withdrawUnclaimedDeposit([
+        cw.withdrawFrozenMessage([
           recipient.toString(),
           amount,
           siloedNullifier.toString(),

@@ -4,34 +4,34 @@ pragma solidity >=0.8.27;
 import {TEEPortal} from "@oxide/TEEPortal.sol";
 import {TEEPortalBase} from "@test/oxide/TEEPortalBase.t.sol";
 
-contract TEEPortalWithdrawUnclaimedDepositTest is TEEPortalBase {
+contract TEEPortalWithdrawFrozenMessageTest is TEEPortalBase {
   bytes32 internal constant DEFAULT_SILOED_NULLIFIER = bytes32(uint256(0xC1A1));
 
-  function test_GivenPortalIsUninitialized_WhenWithdrawUnclaimedDepositIsCalled() external {
+  function test_GivenPortalIsUninitialized_WhenWithdrawFrozenMessageIsCalled() external {
     // The Uninitialized guard fires before any other check.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes memory sig;
 
     vm.expectRevert(TEEPortal.Uninitialized.selector);
-    _withdrawUnclaimedDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
+    _withdrawFrozenMessage(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
   }
 
-  function test_GivenPortalIsNotFrozen_WhenWithdrawUnclaimedDepositIsCalled()
+  function test_GivenPortalIsNotFrozen_WhenWithdrawFrozenMessageIsCalled()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unclaimed-not-frozen")
   {
-    // The unclaimed-deposit escape is only available after freeze.
+    // The frozen-message escape is only available after freeze.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(teePk, _unclaimedDepositExitFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes memory sig = _signTee(teePk, _frozenMessageExitFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
     vm.expectRevert(TEEPortal.NotFrozen.selector);
-    _withdrawUnclaimedDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
+    _withdrawFrozenMessage(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
   }
 
-  function test_GivenValidUnclaimedDepositWithdrawal_WhenWithdrawUnclaimedDepositIsCalled()
+  function test_GivenValidFrozenMessageWithdrawal_WhenWithdrawFrozenMessageIsCalled()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unclaimed")
@@ -42,8 +42,8 @@ contract TEEPortalWithdrawUnclaimedDepositTest is TEEPortalBase {
     // it should release escrowed tokens
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _unclaimedDepositExitPublicInputs(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER);
-    assertEq(publicInputs.length, portal.UNCLAIMED_DEPOSIT_EXIT_PUBLIC_INPUT_COUNT());
+    bytes32[] memory publicInputs = _frozenMessageExitPublicInputs(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER);
+    assertEq(publicInputs.length, portal.FROZEN_MESSAGE_EXIT_PUBLIC_INPUT_COUNT());
     assertEq(publicInputs[0], bytes32(block.chainid));
     assertEq(publicInputs[1], bytes32(portal.ROLLUP_VERSION()));
     assertEq(publicInputs[2], portal.$l2Bridge());
@@ -51,47 +51,47 @@ contract TEEPortalWithdrawUnclaimedDepositTest is TEEPortalBase {
     assertEq(publicInputs[4], bytes32(p.amount));
     assertEq(publicInputs[5], bytes32(uint256(uint160(p.recipient))));
     assertEq(publicInputs[6], DEFAULT_SILOED_NULLIFIER);
-    unclaimedDepositExitVerifier.setExpected(proof, publicInputs);
+    frozenMessageExitVerifier.setExpected(proof, publicInputs);
 
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _unclaimedDepositExitFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes memory sig = _signTee(teePk, _frozenMessageExitFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
     vm.expectEmit(true, true, true, true, address(portal));
     emit WithdrawFromAztec(p.recipient, p.amount);
 
-    _withdrawUnclaimedDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
+    _withdrawFrozenMessage(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
     assertTrue(portal.$isForcedExitNullifierSpent(DEFAULT_SILOED_NULLIFIER));
   }
 
-  function test_GivenPortalWasFrozenAfterRollupReplacement_WhenWithdrawUnclaimedDepositIsCalled()
+  function test_GivenPortalWasFrozenAfterRollupReplacement_WhenWithdrawFrozenMessageIsCalled()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unclaimed-replaced-rollup")
     givenRollupIsNonCanonical
   {
-    // it should allow unclaimed-deposit withdrawals against the permissionlessly-frozen archive
+    // it should allow frozen-message withdrawals against the permissionlessly-frozen archive
     vm.prank(USER);
     portal.freeze();
 
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _unclaimedDepositExitPublicInputs(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER);
-    unclaimedDepositExitVerifier.setExpected(proof, publicInputs);
+    bytes32[] memory publicInputs = _frozenMessageExitPublicInputs(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER);
+    frozenMessageExitVerifier.setExpected(proof, publicInputs);
 
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _unclaimedDepositExitFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes memory sig = _signTee(teePk, _frozenMessageExitFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
-    _withdrawUnclaimedDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
+    _withdrawFrozenMessage(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
     assertTrue(portal.$isForcedExitNullifierSpent(DEFAULT_SILOED_NULLIFIER));
   }
 
-  function test_GivenZeroNullifier_WhenWithdrawUnclaimedDepositIsCalled()
+  function test_GivenZeroNullifier_WhenWithdrawFrozenMessageIsCalled()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unclaimed-zero")
@@ -100,13 +100,13 @@ contract TEEPortalWithdrawUnclaimedDepositTest is TEEPortalBase {
     // The zero nullifier is the padding sentinel; it must never count as a real spend.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(teePk, _unclaimedDepositExitFinalDigest(p, bytes32(0)));
+    bytes memory sig = _signTee(teePk, _frozenMessageExitFinalDigest(p, bytes32(0)));
 
     vm.expectRevert(TEEPortal.ZeroForcedExitNullifier.selector);
-    _withdrawUnclaimedDeposit(p, bytes32(0), proof, sig);
+    _withdrawFrozenMessage(p, bytes32(0), proof, sig);
   }
 
-  function test_GivenNullifierIsAlreadySpent_WhenWithdrawUnclaimedDepositIsCalled()
+  function test_GivenNullifierIsAlreadySpent_WhenWithdrawFrozenMessageIsCalled()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unclaimed-replay")
@@ -115,20 +115,20 @@ contract TEEPortalWithdrawUnclaimedDepositTest is TEEPortalBase {
     // it should revert on the second call against the same siloed nullifier
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _unclaimedDepositExitPublicInputs(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER);
-    unclaimedDepositExitVerifier.setExpected(proof, publicInputs);
+    bytes32[] memory publicInputs = _frozenMessageExitPublicInputs(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER);
+    frozenMessageExitVerifier.setExpected(proof, publicInputs);
 
     underlying.mint(address(portal), p.amount * 2);
-    bytes memory sig = _signTee(teePk, _unclaimedDepositExitFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
-    _withdrawUnclaimedDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
+    bytes memory sig = _signTee(teePk, _frozenMessageExitFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    _withdrawFrozenMessage(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
 
     vm.expectRevert(
       abi.encodeWithSelector(TEEPortal.ForcedExitNullifierAlreadySpent.selector, DEFAULT_SILOED_NULLIFIER)
     );
-    _withdrawUnclaimedDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
+    _withdrawFrozenMessage(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
   }
 
-  function test_GivenVerifierRejectsProof_WhenWithdrawUnclaimedDepositIsCalled()
+  function test_GivenVerifierRejectsProof_WhenWithdrawFrozenMessageIsCalled()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unclaimed-invalid-proof")
@@ -139,18 +139,18 @@ contract TEEPortalWithdrawUnclaimedDepositTest is TEEPortalBase {
     // then rejects, the require() reverts the whole tx, including the nullifier write.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    unclaimedDepositExitVerifier.setShouldVerify(false);
+    frozenMessageExitVerifier.setShouldVerify(false);
 
     underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(teePk, _unclaimedDepositExitFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes memory sig = _signTee(teePk, _frozenMessageExitFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
-    vm.expectRevert(TEEPortal.InvalidUnclaimedDepositExitProof.selector);
-    _withdrawUnclaimedDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
+    vm.expectRevert(TEEPortal.InvalidFrozenMessageExitProof.selector);
+    _withdrawFrozenMessage(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
 
     assertFalse(portal.$isForcedExitNullifierSpent(DEFAULT_SILOED_NULLIFIER));
   }
 
-  function test_GivenTeeSignerIsUnregistered_WhenWithdrawUnclaimedDepositIsCalled()
+  function test_GivenTeeSignerIsUnregistered_WhenWithdrawFrozenMessageIsCalled()
     external
     givenPortalIsInitialized
     givenPortalIsFrozen
@@ -159,15 +159,15 @@ contract TEEPortalWithdrawUnclaimedDepositTest is TEEPortalBase {
     (, uint256 unregisteredPk) = makeAddrAndKey("tee-unclaimed-unregistered");
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _unclaimedDepositExitPublicInputs(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER);
-    unclaimedDepositExitVerifier.setExpected(proof, publicInputs);
-    bytes memory sig = _signTee(unregisteredPk, _unclaimedDepositExitFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes32[] memory publicInputs = _frozenMessageExitPublicInputs(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER);
+    frozenMessageExitVerifier.setExpected(proof, publicInputs);
+    bytes memory sig = _signTee(unregisteredPk, _frozenMessageExitFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
-    _withdrawUnclaimedDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
+    _withdrawFrozenMessage(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
   }
 
-  function test_GivenTeePcr0IsRevoked_WhenWithdrawUnclaimedDepositIsCalled()
+  function test_GivenTeePcr0IsRevoked_WhenWithdrawFrozenMessageIsCalled()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unclaimed-revoked")
@@ -181,58 +181,58 @@ contract TEEPortalWithdrawUnclaimedDepositTest is TEEPortalBase {
 
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _unclaimedDepositExitPublicInputs(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER);
-    unclaimedDepositExitVerifier.setExpected(proof, publicInputs);
-    bytes memory sig = _signTee(teePk, _unclaimedDepositExitFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes32[] memory publicInputs = _frozenMessageExitPublicInputs(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER);
+    frozenMessageExitVerifier.setExpected(proof, publicInputs);
+    bytes memory sig = _signTee(teePk, _frozenMessageExitFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
     vm.expectRevert(TEEPortal.DisabledTEE.selector);
-    _withdrawUnclaimedDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
+    _withdrawFrozenMessage(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
   }
 
-  function test_GivenFrozenNotesExitDigest_WhenWithdrawUnclaimedDepositIsCalled()
+  function test_GivenFrozenNotesExitDigest_WhenWithdrawFrozenMessageIsCalled()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unclaimed-wrong-domain")
     givenPortalIsFrozen
   {
     // Cross-domain signature replay: a frozen-notes-exit signature must NOT validate for the
-    // unclaimed-deposit-exit. The two domains pad with different `TEE_SIG_DOMAIN_*` bytes, so
-    // ECDSA recovery against the unclaimed-deposit digest yields a junk address that isn't in
+    // frozen-message-exit. The two domains pad with different `TEE_SIG_DOMAIN_*` bytes, so
+    // ECDSA recovery against the frozen-message digest yields a junk address that isn't in
     // `$teeBindings`.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _unclaimedDepositExitPublicInputs(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER);
-    unclaimedDepositExitVerifier.setExpected(proof, publicInputs);
+    bytes32[] memory publicInputs = _frozenMessageExitPublicInputs(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER);
+    frozenMessageExitVerifier.setExpected(proof, publicInputs);
 
     // Construct a sig over the frozen-notes-exit digest, then submit it through the
-    // unclaimed-deposit path. The portal must reject.
+    // frozen-message path. The portal must reject.
     bytes32[] memory pretendNullifiers = new bytes32[](1);
     pretendNullifiers[0] = DEFAULT_SILOED_NULLIFIER;
     bytes memory wrongDomainSig = _signTee(teePk, _frozenNotesExitFinalDigest(p, pretendNullifiers));
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
-    _withdrawUnclaimedDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, wrongDomainSig);
+    _withdrawFrozenMessage(p, DEFAULT_SILOED_NULLIFIER, proof, wrongDomainSig);
   }
 
-  function test_GivenWithdrawalSignature_WhenWithdrawUnclaimedDepositIsCalled()
+  function test_GivenWithdrawalSignature_WhenWithdrawFrozenMessageIsCalled()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unclaimed-withdraw-domain")
     givenPortalIsFrozen
   {
     // Same idea as the frozen-notes-exit test for the normal withdrawal domain: a sig produced
-    // for the `TEE_SIG_DOMAIN_EXIT_FINALIZED` digest must not unlock the unclaimed-deposit path.
+    // for the `TEE_SIG_DOMAIN_EXIT_FINALIZED` digest must not unlock the frozen-message path.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _unclaimedDepositExitPublicInputs(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER);
-    unclaimedDepositExitVerifier.setExpected(proof, publicInputs);
+    bytes32[] memory publicInputs = _frozenMessageExitPublicInputs(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER);
+    frozenMessageExitVerifier.setExpected(proof, publicInputs);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
-    _withdrawUnclaimedDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
+    _withdrawFrozenMessage(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
   }
 
-  function test_GivenAmountOrRecipientMutated_WhenWithdrawUnclaimedDepositIsCalled()
+  function test_GivenAmountOrRecipientMutated_WhenWithdrawFrozenMessageIsCalled()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unclaimed-mutated-inputs")
@@ -242,10 +242,10 @@ contract TEEPortalWithdrawUnclaimedDepositTest is TEEPortalBase {
     // wire, ECDSA recovery against the mutated public inputs yields a junk address.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(teePk, _unclaimedDepositExitFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes memory sig = _signTee(teePk, _frozenMessageExitFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
     p.amount = p.amount + 1;
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
-    _withdrawUnclaimedDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
+    _withdrawFrozenMessage(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
   }
 }

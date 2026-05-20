@@ -93,7 +93,7 @@ interface ITEEPortal {
    *      deposit can't be refunded twice (reuses `$isForcedExitNullifierSpent` — same "funds have
    *      now escaped" semantic as `withdrawFrozenNotes`).
    */
-  function withdrawUnclaimedDeposit(
+  function withdrawFrozenMessage(
     address _recipient,
     uint256 _amount,
     bytes32 _siloedNullifier,

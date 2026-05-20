@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the L1 contracts and (re)generates the two escape-door Solidity verifiers
-# (frozen-notes-exit + unclaimed-deposit-exit).
+# (frozen-notes-exit + frozen-message-exit).
 #
 # Usage:
 #   ./bootstrap.sh                # generate + build (default)
@@ -79,9 +79,9 @@ generate() {
     src/oxide/generated/FrozenNotesEscapeDoorVerifier.sol \
     FrozenNotesEscapeDoorVerifier
   generate_verifier \
-    "${UNCLAIMED_DEPOSIT_EXIT_VK:-$ROOT/noir-projects/unclaimed_deposit_escape_door/target/keys/vk}" \
-    src/oxide/generated/UnclaimedDepositEscapeDoorVerifier.sol \
-    UnclaimedDepositEscapeDoorVerifier
+    "${FROZEN_MESSAGE_EXIT_VK:-$ROOT/noir-projects/frozen_message_escape_door/target/keys/vk}" \
+    src/oxide/generated/FrozenMessageEscapeDoorVerifier.sol \
+    FrozenMessageEscapeDoorVerifier
 }
 
 # Runs `forge fmt` against this package. The `[fmt]` block in `foundry.toml` (2-space indent,

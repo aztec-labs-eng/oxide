@@ -9,9 +9,9 @@ export {
   FrozenNotesEscapeDoorVerifierBytecode,
 } from './abis/FrozenNotesEscapeDoorVerifier.js';
 export {
-  UnclaimedDepositEscapeDoorVerifierAbi,
-  UnclaimedDepositEscapeDoorVerifierBytecode,
-} from './abis/UnclaimedDepositEscapeDoorVerifier.js';
+  FrozenMessageEscapeDoorVerifierAbi,
+  FrozenMessageEscapeDoorVerifierBytecode,
+} from './abis/FrozenMessageEscapeDoorVerifier.js';
 export { MockCertManagerAbi, MockCertManagerBytecode } from './abis/MockCertManager.js';
 export { MockNitroValidatorAbi, MockNitroValidatorBytecode } from './abis/MockNitroValidator.js';
 export { MockPredicateAbi, MockPredicateBytecode } from './abis/MockPredicate.js';

@@ -31,7 +31,7 @@ deploys `AssertedTokenContract` on L2 and wires the portal to the L2 token addre
 yarn workspace @oxide/scripts deploy:bridge
 ```
 
-Copy the printed `TOKEN_ADDRESS` / `PREDICATE_ADDRESS` / `FROZEN_NOTES_EXIT_VERIFIER_ADDRESS` / `UNCLAIMED_DEPOSIT_EXIT_VERIFIER_ADDRESS`
+Copy the printed `TOKEN_ADDRESS` / `PREDICATE_ADDRESS` / `FROZEN_NOTES_EXIT_VERIFIER_ADDRESS` / `FROZEN_MESSAGE_EXIT_VERIFIER_ADDRESS`
 / `PORTAL_ADDRESS` / `L2_TOKEN_ADDRESS` into `.env`.
 
 ## 2. Register the TEE enclave

@@ -46,7 +46,7 @@ import { generateGrumpkinKeypair, grumpkinSchnorrSign, grumpkinSchnorrVerify } f
 import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './oxide/content_hash.js';
 import {
   buildFrozenNotesExitFinalDigest,
-  buildUnclaimedDepositExitFinalDigest,
+  buildFrozenMessageExitFinalDigest,
   buildWithdrawalFinalDigest,
 } from './oxide/digest.js';
 import {
@@ -68,8 +68,8 @@ import {
   TeeSignedData,
   type TeeSigner,
   TokenOperation,
-  UnclaimedDepositExitFinalizationInput,
-  UnclaimedDepositExitFinalizationOutput,
+  FrozenMessageExitFinalizationInput,
+  FrozenMessageExitFinalizationOutput,
 } from './types.js';
 
 export class LocalTeeSigner implements TeeSigner {
@@ -743,19 +743,19 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   /**
-   * Sign an unclaimed-deposit escape: prove and attest that a single L1->L2 deposit message exists
+   * Sign an frozen-message escape: prove and attest that a single L1->L2 deposit message exists
    * in the inbox at `archiveRoot` but has not been consumed on L2 yet. Pair with the matching
-   * `unclaimed_deposit_escape_door` Noir proof; the L1 portal verifies both at
-   * `withdrawUnclaimedDeposit` and refunds `amount` to `l1Recipient`.
+   * `frozen_message_escape_door` Noir proof; the L1 portal verifies both at
+   * `withdrawFrozenMessage` and refunds `amount` to `l1Recipient`.
    *
    * Defense-in-depth: the signer recomputes everything the circuit recomputes — the inbox
    * membership of the message and the non-inclusion of the claim nullifier — and uses its own
    * bound `bridgeContext.{l1Portal, l1ChainId, l2Bridge, rollupVersion}` for those derivations, so
    * a compromised prover cannot trick the TEE into signing over a different portal's deposit.
    */
-  public async signUnclaimedDepositExitFinalization(
-    input: UnclaimedDepositExitFinalizationInput,
-  ): Promise<UnclaimedDepositExitFinalizationOutput> {
+  public async signFrozenMessageExitFinalization(
+    input: FrozenMessageExitFinalizationInput,
+  ): Promise<FrozenMessageExitFinalizationOutput> {
     const bridge = this.bridgeContext;
 
     // 1. Recompute the deposit's L1->L2 message hash using the bound bridge context (never the
@@ -808,10 +808,10 @@ export class LocalTeeSigner implements TeeSigner {
       anchorBlockHash.toBuffer(),
       input.anchorBlockHashMembershipWitness,
       input.archiveRoot,
-      'unclaimed deposit anchor block',
+      'frozen message anchor block',
     );
 
-    // 5. Build public inputs in the layout `TEEPortal.withdrawUnclaimedDeposit` rebuilds, digest, sign.
+    // 5. Build public inputs in the layout `TEEPortal.withdrawFrozenMessage` rebuilds, digest, sign.
     const publicInputs = [
       new Fr(bridge.l1ChainId),
       new Fr(bridge.rollupVersion),
@@ -821,7 +821,7 @@ export class LocalTeeSigner implements TeeSigner {
       input.l1Recipient.toField(),
       siloedNullifier,
     ];
-    const finalDigest = buildUnclaimedDepositExitFinalDigest({ publicInputs });
+    const finalDigest = buildFrozenMessageExitFinalDigest({ publicInputs });
     const signature = this.ecdsaSigner.sign(finalDigest);
 
     return { siloedNullifier, publicInputs, finalDigest, signature };

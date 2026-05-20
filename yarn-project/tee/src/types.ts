@@ -436,7 +436,7 @@ export const FrozenNotesExitFinalizationOutputSchema = zodFor<FrozenNotesExitFin
 );
 
 /**
- * Input to `signUnclaimedDepositExitFinalization`. One L1->L2 deposit message that is on chain in the
+ * Input to `signFrozenMessageExitFinalization`. One L1->L2 deposit message that is on chain in the
  * inbox but hasn't been consumed by the L2 contract before the portal froze; the TEE attests that
  * the deposit is unclaimed at `archiveRoot` so the L1 portal can refund the locked ERC20.
  *
@@ -444,7 +444,7 @@ export const FrozenNotesExitFinalizationOutputSchema = zodFor<FrozenNotesExitFin
  * `bridgeContext` — the caller never supplies them, so the signed digest is implicitly bound to
  * the right (l1Portal, l2Bridge) pair without making `l1Portal` a circuit public input.
  */
-export interface UnclaimedDepositExitFinalizationInput {
+export interface FrozenMessageExitFinalizationInput {
   /** Pinned freeze archive the proof + signature verify against. */
   archiveRoot: Fr;
   /** Refund amount; must equal the deposit's locked amount. */
@@ -467,7 +467,7 @@ export interface UnclaimedDepositExitFinalizationInput {
   lowNullifierMembershipWitness: NullifierMembershipWitness;
 }
 
-export const UnclaimedDepositExitFinalizationInputSchema = zodFor<UnclaimedDepositExitFinalizationInput>()(
+export const FrozenMessageExitFinalizationInputSchema = zodFor<FrozenMessageExitFinalizationInput>()(
   z.object({
     archiveRoot: schemas.Fr,
     amount: schemas.BigInt,
@@ -482,19 +482,19 @@ export const UnclaimedDepositExitFinalizationInputSchema = zodFor<UnclaimedDepos
   }),
 );
 
-export interface UnclaimedDepositExitFinalizationOutput {
+export interface FrozenMessageExitFinalizationOutput {
   /** The siloed claim nullifier the L1 portal marks spent and the verifier carries in public inputs. */
   siloedNullifier: Fr;
   /** Public inputs the L1 verifier receives. Order:
    *  [l1ChainId, rollupVersion, l2Bridge, archiveRoot, amount, l1Recipient, siloedNullifier]. */
   publicInputs: Fr[];
-  /** 32-byte ECDSA preimage hash `TEEPortal.withdrawUnclaimedDeposit` recomputes. */
+  /** 32-byte ECDSA preimage hash `TEEPortal.withdrawFrozenMessage` recomputes. */
   finalDigest: Buffer32;
   /** ECDSA signature the portal recovers. */
   signature: Signature;
 }
 
-export const UnclaimedDepositExitFinalizationOutputSchema = zodFor<UnclaimedDepositExitFinalizationOutput>()(
+export const FrozenMessageExitFinalizationOutputSchema = zodFor<FrozenMessageExitFinalizationOutput>()(
   z.object({
     siloedNullifier: schemas.Fr,
     publicInputs: z.array(schemas.Fr),
@@ -562,9 +562,9 @@ export interface TeeSigner {
   signExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput>;
   signFrozenExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput>;
   signFrozenNotesExitFinalization(input: FrozenNotesExitFinalizationInput): Promise<FrozenNotesExitFinalizationOutput>;
-  signUnclaimedDepositExitFinalization(
-    input: UnclaimedDepositExitFinalizationInput,
-  ): Promise<UnclaimedDepositExitFinalizationOutput>;
+  signFrozenMessageExitFinalization(
+    input: FrozenMessageExitFinalizationInput,
+  ): Promise<FrozenMessageExitFinalizationOutput>;
 }
 
 export class TEEMetadata {

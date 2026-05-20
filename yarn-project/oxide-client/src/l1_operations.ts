@@ -28,7 +28,7 @@ import { produceArchivedEffectsHints } from './produce_ancestor_effects_hints.js
 import { fetchPublishedWithdrawal } from './published_withdrawal.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';
 import type { NullificationEffectData, SpendMetadataResolver } from './token_operations_collector.js';
-import { buildUnclaimedDepositExitProof } from './unclaimed_deposit.js';
+import { buildFrozenMessageExitProof } from './frozen_message.js';
 
 /**
  * Per-submission context shared by the L1 finalize helpers. `portal` is the contract being
@@ -245,14 +245,14 @@ export async function withdrawFrozenNotes(
 /**
  * Unclaimed-deposit exit on the already-frozen portal. Self-contained: builds the TEE-signed
  * finalisation + real Noir proof for a single L1->L2 deposit that never landed on L2 before the
- * portal froze, and submits `TEEPortal.withdrawUnclaimedDeposit`. On success the portal recovers
+ * portal froze, and submits `TEEPortal.withdrawFrozenMessage`. On success the portal recovers
  * the TEE signature, verifies the proof, marks the claim nullifier spent in the shared
  * `$isForcedExitNullifierSpent` map, and transfers `amount` of underlying ERC20 to `l1Recipient`.
  *
  * `archiveRoot` defaults to `portal.getFreezeArchive()`. The caller must supply the original
  * deposit's `(sharedSecret, l2Recipient, amount, messageKey, messageLeafIndex)`.
  */
-export async function withdrawUnclaimedDeposit(
+export async function withdrawFrozenMessage(
   ctx: L1SubmitContext,
   args: {
     /** Root of the archive the proof verifies against. Defaults to `portal.getFreezeArchive()`. */
@@ -273,7 +273,7 @@ export async function withdrawUnclaimedDeposit(
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   const archive = await resolveArchive(ctx.node, await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot));
-  const { proof, finalization } = await buildUnclaimedDepositExitProof(ctx.portal, {
+  const { proof, finalization } = await buildFrozenMessageExitProof(ctx.portal, {
     node: ctx.node,
     signer: ctx.signer,
     contract: ctx.contract,
@@ -285,7 +285,7 @@ export async function withdrawUnclaimedDeposit(
     messageKey: args.messageKey,
     messageLeafIndex: args.messageLeafIndex,
   });
-  return await ctx.portal.withdrawUnclaimedDeposit(
+  return await ctx.portal.withdrawFrozenMessage(
     args.l1Recipient,
     args.amount,
     finalization.siloedNullifier,
