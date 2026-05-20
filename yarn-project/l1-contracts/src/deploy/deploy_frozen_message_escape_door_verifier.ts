@@ -10,7 +10,7 @@ import {
 /**
  * Deploys the auto-generated Honk verifier specialised for the
  * `frozen_message_escape_door` circuit. This is the verifier the portal calls from
- * `withdrawFrozenMessage`; pass its address as `frozenMessageExitVerifier` in the
+ * `withdrawFrozenMessage`; pass its address as `frozenMessageEscapeDoorVerifier` in the
  * TEEPortal constructor.
  */
 export async function deployFrozenMessageEscapeDoorVerifier(client: ExtendedViemWalletClient): Promise<EthAddress> {

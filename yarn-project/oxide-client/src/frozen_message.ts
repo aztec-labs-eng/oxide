@@ -2,7 +2,7 @@
 // the portal froze, build the TEE-signed finalisation + real Noir proof and submit
 // `TEEPortal.withdrawFrozenMessage` to refund the locked ERC20 on L1.
 //
-// `l1Ops.withdrawFrozenMessage` uses `buildFrozenMessageExitProof` internally; the build is
+// `l1Ops.withdrawFrozenMessage` uses `buildFrozenMessageEscapeDoorProof` internally; the build is
 // also exported standalone so callers that need to inspect / replay the artifacts across portal
 // states (pre-freeze rejection, post-freeze submission, etc.) can split the build step from the
 // submission step.
@@ -23,7 +23,7 @@ import { computeStealthRecipientHash, getClaimContentHash } from '@oxide/tee/oxi
 import {
   BRIDGE_CONSTANT_SECRET,
   BRIDGE_CONSTANT_SECRET_HASH,
-  type FrozenMessageExitFinalizationOutput,
+  type FrozenMessageEscapeDoorFinalizationOutput,
   type TeeSigner,
 } from '@oxide/tee/types.js';
 
@@ -32,7 +32,7 @@ import type { ArchiveRef } from './archive_ref.js';
 const logger = createLogger('oxide-client:frozen_message');
 
 /**
- * Build the TEE-signed `finalization` and the real frozen-message-exit Noir proof against
+ * Build the TEE-signed `finalization` and the real frozen-message-escape-door Noir proof against
  * `archive` (the freeze archive). Pure client-side — no L1 calls. Pair with
  * `portal.withdrawFrozenMessage(...)` (or `l1Ops.withdrawFrozenMessage`) to submit.
  *
@@ -40,7 +40,7 @@ const logger = createLogger('oxide-client:frozen_message');
  * messageLeafIndex)`; the helper looks up the inbox membership witness and the low-nullifier
  * non-inclusion witness at the freeze archive's anchor block, then signs and proves.
  */
-export async function buildFrozenMessageExitProof(
+export async function buildFrozenMessageEscapeDoorProof(
   portal: TEEPortalContract,
   args: {
     node: AztecNode;
@@ -62,12 +62,12 @@ export async function buildFrozenMessageExitProof(
     /** `leafIndex` from the deposit's `Deposit` event. */
     messageLeafIndex: bigint;
   },
-): Promise<{ proof: Buffer; finalization: FrozenMessageExitFinalizationOutput }> {
+): Promise<{ proof: Buffer; finalization: FrozenMessageEscapeDoorFinalizationOutput }> {
   const anchorBlock = args.archive.checkpointEndBlock;
   const anchorBlockHash = await anchorBlock.hash();
 
   logger.info(
-    `Building frozen-message-exit witness for deposit messageKey=${args.messageKey}, leafIndex=${args.messageLeafIndex}, amount=${args.amount} against archive ${args.archive.root}`,
+    `Building frozen-message-escape-door witness for deposit messageKey=${args.messageKey}, leafIndex=${args.messageLeafIndex}, amount=${args.amount} against archive ${args.archive.root}`,
   );
 
   // 1. L1->L2 message membership witness at the anchor block.
@@ -124,7 +124,7 @@ export async function buildFrozenMessageExitProof(
 
   // 4. TEE attestation. The signer rebinds {l1Portal, l2Bridge, chainId, rollupVersion} from its
   //    bound bridge context, so the digest is implicitly bound to the right portal.
-  const finalization = await args.signer.signFrozenMessageExitFinalization({
+  const finalization = await args.signer.signFrozenMessageEscapeDoorFinalization({
     archiveRoot: args.archive.root,
     amount: args.amount,
     l1Recipient: args.l1Recipient,
@@ -138,7 +138,7 @@ export async function buildFrozenMessageExitProof(
   });
 
   // 5. Noir proof over the same witness set.
-  logger.info(`Generating real frozen-message-exit Noir proof`);
+  logger.info(`Generating real frozen-message-escape-door Noir proof`);
   const proof = await generateFrozenMessageEscapeDoorProof(
     {
       chainId: portal.getChainId(),
@@ -159,13 +159,13 @@ export async function buildFrozenMessageExitProof(
     },
     { logger },
   );
-  logger.info(`Generated frozen-message-exit proof (${proof.length} bytes)`);
+  logger.info(`Generated frozen-message-escape-door proof (${proof.length} bytes)`);
 
   return { proof, finalization };
 }
 
 /** Recompute the siloed L1->L2 claim nullifier that `consume_l1_to_l2_message` would emit on L2.
- *  Matches the recomputation inside `LocalTeeSigner.signFrozenMessageExitFinalization` and the
+ *  Matches the recomputation inside `LocalTeeSigner.signFrozenMessageEscapeDoorFinalization` and the
  *  Noir circuit. */
 async function computeSiloedClaimNullifier(args: {
   portal: TEEPortalContract;

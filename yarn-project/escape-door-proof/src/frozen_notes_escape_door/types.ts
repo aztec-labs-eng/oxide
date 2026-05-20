@@ -11,9 +11,9 @@ import type { BlockHeader } from '@aztec/stdlib/tx';
 
 import type { GrumpkinPoseidonSignature } from '@oxide/tee/types.js';
 
-// Must stay in lockstep with `FROZEN_NOTES_EXIT_NULLIFIER_COUNT` in
+// Must stay in lockstep with `FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT` in
 // `noir-projects/frozen_notes_escape_door/src/main.nr` and on the L1 portal.
-export const FROZEN_NOTES_EXIT_NULLIFIER_COUNT = 10;
+export const FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT = 10;
 
 /**
  * Per-note witness fed into the escape-door circuit. `amount === 0n` marks the slot as padding.
@@ -79,7 +79,7 @@ export interface EscapeDoorProofInput {
   l1Recipient: EthAddress;
   blockHeader: BlockHeader;
   blockHeaderArchiveSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
-  notes: Tuple<EscapeDoorInputNote, typeof FROZEN_NOTES_EXIT_NULLIFIER_COUNT>;
+  notes: Tuple<EscapeDoorInputNote, typeof FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT>;
 }
 
 export interface EscapeDoorProofOptions {

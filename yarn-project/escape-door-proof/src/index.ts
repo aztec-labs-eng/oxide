@@ -12,9 +12,12 @@
 import { Barretenberg, UltraHonkBackend } from '@aztec/bb.js';
 import { type InputMap, Noir } from '@aztec/noir-noir_js';
 
-import { FrozenMessageExitCircuit } from './frozen_message_escape_door/artifact.js';
-import { buildFrozenMessageExitNoirInput } from './frozen_message_escape_door/noir_input.js';
-import type { FrozenMessageExitProofInput, FrozenMessageExitProofOptions } from './frozen_message_escape_door/types.js';
+import { FrozenMessageEscapeDoorCircuit } from './frozen_message_escape_door/artifact.js';
+import { buildFrozenMessageEscapeDoorNoirInput } from './frozen_message_escape_door/noir_input.js';
+import type {
+  FrozenMessageEscapeDoorProofInput,
+  FrozenMessageEscapeDoorProofOptions,
+} from './frozen_message_escape_door/types.js';
 import { EscapeDoorCircuit } from './frozen_notes_escape_door/artifact.js';
 import { buildNoirInput } from './frozen_notes_escape_door/noir_input.js';
 import type { EscapeDoorProofInput, EscapeDoorProofOptions } from './frozen_notes_escape_door/types.js';
@@ -25,8 +28,11 @@ export {
   type EscapeDoorProofInput,
   type EscapeDoorProofOptions,
 } from './frozen_notes_escape_door/types.js';
-export { FrozenMessageExitCircuit } from './frozen_message_escape_door/artifact.js';
-export type { FrozenMessageExitProofInput, FrozenMessageExitProofOptions } from './frozen_message_escape_door/types.js';
+export { FrozenMessageEscapeDoorCircuit } from './frozen_message_escape_door/artifact.js';
+export type {
+  FrozenMessageEscapeDoorProofInput,
+  FrozenMessageEscapeDoorProofOptions,
+} from './frozen_message_escape_door/types.js';
 
 /** Run the circuit and return the proof bytes the L1 portal passes to `FrozenNotesEscapeDoorVerifier.HonkVerifier.verify`. */
 export async function generateFrozenNotesEscapeDoorProof(
@@ -45,17 +51,17 @@ export async function generateFrozenNotesEscapeDoorProof(
   return Buffer.from(proof);
 }
 
-/** Run the frozen-message-exit circuit and return the proof bytes the L1 portal passes to
+/** Run the frozen-message-escape-door circuit and return the proof bytes the L1 portal passes to
  *  `FrozenMessageEscapeDoorVerifier.HonkVerifier.verify`. */
 export async function generateFrozenMessageEscapeDoorProof(
-  input: FrozenMessageExitProofInput,
-  options: FrozenMessageExitProofOptions = {},
+  input: FrozenMessageEscapeDoorProofInput,
+  options: FrozenMessageEscapeDoorProofOptions = {},
 ): Promise<Buffer> {
-  const inputMap = buildFrozenMessageExitNoirInput(input) as InputMap;
-  const { witness } = await new Noir(FrozenMessageExitCircuit).execute(inputMap);
+  const inputMap = buildFrozenMessageEscapeDoorNoirInput(input) as InputMap;
+  const { witness } = await new Noir(FrozenMessageEscapeDoorCircuit).execute(inputMap);
 
   const barretenberg = await Barretenberg.initSingleton({ logger: options.logger?.verbose });
-  const backend = new UltraHonkBackend(FrozenMessageExitCircuit.bytecode, barretenberg);
+  const backend = new UltraHonkBackend(FrozenMessageEscapeDoorCircuit.bytecode, barretenberg);
   const { proof } = await backend.generateProof(witness, { verifierTarget: 'evm-no-zk' });
   return Buffer.from(proof);
 }

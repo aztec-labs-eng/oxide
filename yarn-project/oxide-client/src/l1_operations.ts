@@ -23,8 +23,8 @@ import type {
 } from '@oxide/tee/types.js';
 
 import { type ArchiveRef, resolveArchive } from './archive_ref.js';
-import { buildFrozenMessageExitProof } from './frozen_message.js';
-import { buildFrozenNotesExitProof } from './frozen_notes.js';
+import { buildFrozenMessageEscapeDoorProof } from './frozen_message.js';
+import { buildFrozenNotesEscapeDoorProof } from './frozen_notes.js';
 import { produceArchivedEffectsHints } from './produce_ancestor_effects_hints.js';
 import { fetchPublishedWithdrawal } from './published_withdrawal.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';
@@ -198,11 +198,11 @@ export async function withdrawPublishedPendingMessage(
 /**
  * Frozen-notes forced exit on the already-frozen portal. Self-contained: builds the TEE-signed
  * finalisation + real escape-door Noir proof for `owner`'s chosen `notes` (see
- * {@link buildFrozenNotesExitProof}) and submits `TEEPortal.withdrawFrozenNotes`. On success the
+ * {@link buildFrozenNotesEscapeDoorProof}) and submits `TEEPortal.withdrawFrozenNotes`. On success the
  * portal recovers the TEE signature, verifies the proof, and transfers the spent amount of
  * underlying ERC20 to `l1Recipient`.
  *
- * Callers pick which notes to escape — enumerate via `getFrozenNotesExitCandidates` and optionally
+ * Callers pick which notes to escape — enumerate via `getFrozenNotesEscapeDoorCandidates` and optionally
  * filter — and supply the per-note spend-metadata resolver. `archiveRoot` defaults to
  * `portal.getFreezeArchive()`.
  */
@@ -214,14 +214,14 @@ export async function withdrawFrozenNotes(
     /** L2 account whose notes are being escaped. */
     owner: AztecAddress;
     l1Recipient: EthAddress;
-    /** Notes to escape, in spend order. Enumerate via `getFrozenNotesExitCandidates`. */
+    /** Notes to escape, in spend order. Enumerate via `getFrozenNotesEscapeDoorCandidates`. */
     notes: NullificationEffectData[];
     resolveSpendMetadata: SpendMetadataResolver;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   const archive = await resolveArchive(ctx.node, await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot));
-  const { proof, finalization } = await buildFrozenNotesExitProof(ctx.portal, {
+  const { proof, finalization } = await buildFrozenNotesEscapeDoorProof(ctx.portal, {
     node: ctx.node,
     signer: ctx.signer,
     contract: ctx.contract,
@@ -273,7 +273,7 @@ export async function withdrawFrozenMessage(
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   const archive = await resolveArchive(ctx.node, await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot));
-  const { proof, finalization } = await buildFrozenMessageExitProof(ctx.portal, {
+  const { proof, finalization } = await buildFrozenMessageEscapeDoorProof(ctx.portal, {
     node: ctx.node,
     signer: ctx.signer,
     contract: ctx.contract,

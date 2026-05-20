@@ -1,4 +1,4 @@
-// End-to-end test for the frozen-message-exit escape route. Exercises the *real*
+// End-to-end test for the frozen-message-escape-door escape route. Exercises the *real*
 // `FrozenMessageEscapeDoorVerifier.sol::HonkVerifier` against a frozen archive:
 // a depositor whose L1->L2 deposit message was never claimed on L2 before freeze should be
 // able to recover their locked L1 ERC20 via `TEEPortal.withdrawFrozenMessage`. A depositor
@@ -18,7 +18,7 @@ import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 
-const ALICE_DEPOSIT_AMOUNT = 1500n; // Alice claims hers on L2 → not eligible for frozen-message-exit.
+const ALICE_DEPOSIT_AMOUNT = 1500n; // Alice claims hers on L2 → not eligible for frozen-message-escape-door.
 const BOB_DEPOSIT_AMOUNT = 700n; // Bob never claims → eligible.
 const CAROL_DEPOSIT_AMOUNT = 250n; // Carol's deposit on bridge B; never claimed → eligible.
 
@@ -152,7 +152,7 @@ describe('e2e_frozen_message_escape_door', () => {
   );
 
   it(
-    'Bob cannot replay the same frozen-message exit to drain twice',
+    'Bob cannot replay the same frozen-message escape-door to drain twice',
     async () => {
       // The previous test already burned Bob's claim-nullifier slot in `$isForcedExitNullifierSpent`.
       // A second submission with the same (sharedSecret, l2Recipient, amount, messageLeafIndex)
@@ -177,7 +177,7 @@ describe('e2e_frozen_message_escape_door', () => {
   );
 
   it(
-    'Alice cannot use frozen-message-exit because her deposit was already claimed on L2',
+    'Alice cannot use frozen-message-escape-door because her deposit was already claimed on L2',
     async () => {
       // Alice's deposit was claimed in the test setup — her claim nullifier lives in the L2
       // nullifier tree at the freeze archive. The escape circuit requires a *non*-inclusion

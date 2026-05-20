@@ -234,7 +234,7 @@ export class Bridge {
   /**
    * Read the frozen archive from the portal as a full `ArchiveRef` — it's the rollup's current
    * proven checkpoint at freeze time and what `withdrawFrozenNotes` will verify against. Used by
-   * the escape-door test that drives `buildFrozenNotesExitProof` directly; the regular bridge helpers
+   * the escape-door test that drives `buildFrozenNotesEscapeDoorProof` directly; the regular bridge helpers
    * only need the root and route through `ensureFreezeArchiveResolvable` instead.
    */
   async getFrozenArchive(): Promise<ArchiveRef> {
@@ -284,7 +284,7 @@ export class Bridge {
   /**
    * Frozen-notes forced exit on the (already-frozen) L1 portal. Builds the TEE-signed finalisation
    * + escape-door proof for `notes` internally, then submits TEEPortal.withdrawFrozenNotes. Caller
-   * picks which notes to escape — enumerate via `getFrozenNotesExitCandidates` and optionally filter.
+   * picks which notes to escape — enumerate via `getFrozenNotesEscapeDoorCandidates` and optionally filter.
    */
   async withdrawFrozenNotes(
     owner: AztecAddress,

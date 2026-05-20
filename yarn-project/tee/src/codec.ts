@@ -4,10 +4,10 @@ import { AttestationDataSchema } from '@oxide/tee-attestation/attestation_data.j
 import {
   ExitFinalizationInputSchema,
   ExitFinalizationOutputSchema,
-  FrozenMessageExitFinalizationInputSchema,
-  FrozenMessageExitFinalizationOutputSchema,
-  FrozenNotesExitFinalizationInputSchema,
-  FrozenNotesExitFinalizationOutputSchema,
+  FrozenMessageEscapeDoorFinalizationInputSchema,
+  FrozenMessageEscapeDoorFinalizationOutputSchema,
+  FrozenNotesEscapeDoorFinalizationInputSchema,
+  FrozenNotesEscapeDoorFinalizationOutputSchema,
   SignTokenOperationOutputSchema,
   TokenOperationSchema,
 } from '@oxide/tee/types.js';
@@ -28,13 +28,13 @@ export const RPC_METHODS = {
     result: SignTokenOperationOutputSchema,
   },
   signExitFinalization: { params: ExitFinalizationInputSchema, result: ExitFinalizationOutputSchema },
-  signFrozenNotesExitFinalization: {
-    params: FrozenNotesExitFinalizationInputSchema,
-    result: FrozenNotesExitFinalizationOutputSchema,
+  signFrozenNotesEscapeDoorFinalization: {
+    params: FrozenNotesEscapeDoorFinalizationInputSchema,
+    result: FrozenNotesEscapeDoorFinalizationOutputSchema,
   },
-  signFrozenMessageExitFinalization: {
-    params: FrozenMessageExitFinalizationInputSchema,
-    result: FrozenMessageExitFinalizationOutputSchema,
+  signFrozenMessageEscapeDoorFinalization: {
+    params: FrozenMessageEscapeDoorFinalizationInputSchema,
+    result: FrozenMessageEscapeDoorFinalizationOutputSchema,
   },
 } as const;
 

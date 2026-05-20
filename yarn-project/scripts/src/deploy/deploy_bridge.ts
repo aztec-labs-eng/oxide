@@ -154,7 +154,7 @@ async function main() {
   console.log(`  MockPredicate: ${predicateAddress}`);
 
   // Auto-generated Honk verifiers, one per escape-door circuit. The portal calls
-  // `frozenNotesExitVerifier` from `withdrawFrozenNotes` and `frozenMessageExitVerifier` from
+  // `frozenNotesEscapeDoorVerifier` from `withdrawFrozenNotes` and `frozenMessageEscapeDoorVerifier` from
   // `withdrawFrozenMessage`.
   console.log('Deploying FrozenNotesEscapeDoorVerifier...');
   const frozenNotesEscapeDoorVerifierAddress = await deployFrozenNotesEscapeDoorVerifier(l1Client);
@@ -176,8 +176,8 @@ async function main() {
       outbox: outboxAddress,
       rollup: rollupAddress,
       registry: registryAddress,
-      frozenNotesExitVerifier: frozenNotesEscapeDoorVerifierAddress,
-      frozenMessageExitVerifier: frozenMessageEscapeDoorVerifierAddress,
+      frozenNotesEscapeDoorVerifier: frozenNotesEscapeDoorVerifierAddress,
+      frozenMessageEscapeDoorVerifier: frozenMessageEscapeDoorVerifierAddress,
       rollupVersion: BigInt(ctx.info.rollupVersion),
     },
     rate: RATE,
@@ -220,8 +220,8 @@ async function main() {
   console.log(`CERT_MANAGER_ADDRESS=${certManagerAddress}`);
   console.log(`NITRO_VALIDATOR_ADDRESS=${nitroValidatorAddress}`);
   console.log(`PREDICATE_ADDRESS=${predicateAddress}`);
-  console.log(`FROZEN_NOTES_EXIT_VERIFIER_ADDRESS=${frozenNotesEscapeDoorVerifierAddress}`);
-  console.log(`FROZEN_MESSAGE_EXIT_VERIFIER_ADDRESS=${frozenMessageEscapeDoorVerifierAddress}`);
+  console.log(`FROZEN_NOTES_ESCAPE_DOOR_VERIFIER_ADDRESS=${frozenNotesEscapeDoorVerifierAddress}`);
+  console.log(`FROZEN_MESSAGE_ESCAPE_DOOR_VERIFIER_ADDRESS=${frozenMessageEscapeDoorVerifierAddress}`);
   console.log(`PORTAL_ADDRESS=${portalAddress}`);
   console.log(`L2_TOKEN_ADDRESS=${l2Token.address.toString()}`);
   if (!productionMode) {
@@ -237,8 +237,8 @@ async function main() {
     portal: portalAddress.toString(),
     l2Token: l2Token.address.toString(),
     predicate: predicateAddress.toString(),
-    frozenNotesExitVerifier: frozenNotesEscapeDoorVerifierAddress.toString(),
-    frozenMessageExitVerifier: frozenMessageEscapeDoorVerifierAddress.toString(),
+    frozenNotesEscapeDoorVerifier: frozenNotesEscapeDoorVerifierAddress.toString(),
+    frozenMessageEscapeDoorVerifier: frozenMessageEscapeDoorVerifierAddress.toString(),
     certManager: certManagerAddress.toString(),
     nitroValidator: nitroValidatorAddress.toString(),
     token: tokenAddress.toString(),

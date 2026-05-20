@@ -350,7 +350,7 @@ The Noir circuit takes fixed public inputs:
 
 ```
 [chainId, rollupVersion, contractAddress, archiveRoot, amount, l1Recipient,
- nullifier_0, ..., nullifier_{FROZEN_NOTES_EXIT_NULLIFIER_COUNT-1}]
+ nullifier_0, ..., nullifier_{FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT-1}]
 ```
 
 The number of nullifier slots is fixed. Active nullifiers are placed first, padded slots are zero, and the L1 portal treats the zero-padded tail as inactive.
@@ -400,7 +400,7 @@ Inside the proof, the user must show that:
 - Recomputing the deposit's stealth-recipient hash, content hash, and full L1→L2 message hash matches a leaf of the inbox tree at the supplied leaf index — this pins the prover to the exact `(l2Recipient, amount, sharedSecret)` the L1 portal sealed at deposit time; tampering with any of those flips the recomputed message hash and breaks the membership check
 - The siloed nullifier the L2 contract *would* emit if it ever ran `consume_l1_to_l2_message` for this message is NOT in the frozen archive's nullifier tree. Once it appears (i.e. the deposit gets claimed on L2), this proof can no longer be minted.
 
-The returned `siloedNullifier` is the value the portal records as spent. It joins the same per-nullifier replay map `withdrawFrozenNotes` uses; sharing the map is just simpler than maintaining two parallel ones — the two routes never write the same value because note nullifiers and L1→L2 claim nullifiers come from cryptographically disjoint poseidon domains, and the two routes are structurally mutually exclusive per underlying deposit (claimed-then-frozen-note-exit vs unclaimed-then-frozen-message-exit; never both).
+The returned `siloedNullifier` is the value the portal records as spent. It joins the same per-nullifier replay map `withdrawFrozenNotes` uses; sharing the map is just simpler than maintaining two parallel ones — the two routes never write the same value because note nullifiers and L1→L2 claim nullifiers come from cryptographically disjoint poseidon domains, and the two routes are structurally mutually exclusive per underlying deposit (claimed-then-frozen-note-escape-door vs unclaimed-then-frozen-message-escape-door; never both).
 
 ### Why the three paths do not overlap unsafely
 

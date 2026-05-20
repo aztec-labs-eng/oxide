@@ -210,7 +210,7 @@ export class BridgeFactory {
     const nitroValidatorAddress = await deployNitroValidator(l1Client, certManagerAddress);
     const predicateAddress = await deployMockPredicate(l1Client, true);
     // Real escape-door HonkVerifiers, one per circuit. The portal calls
-    // `frozenNotesExitVerifier` from `withdrawFrozenNotes` and `frozenMessageExitVerifier`
+    // `frozenNotesEscapeDoorVerifier` from `withdrawFrozenNotes` and `frozenMessageEscapeDoorVerifier`
     // from `withdrawFrozenMessage`.
     const frozenNotesEscapeDoorVerifierAddress = await deployFrozenNotesEscapeDoorVerifier(l1Client);
     const frozenMessageEscapeDoorVerifierAddress = await deployFrozenMessageEscapeDoorVerifier(l1Client);
@@ -225,8 +225,8 @@ export class BridgeFactory {
         outbox: outboxAddress,
         rollup: rollupAddress,
         registry: registryAddress,
-        frozenNotesExitVerifier: frozenNotesEscapeDoorVerifierAddress,
-        frozenMessageExitVerifier: frozenMessageEscapeDoorVerifierAddress,
+        frozenNotesEscapeDoorVerifier: frozenNotesEscapeDoorVerifierAddress,
+        frozenMessageEscapeDoorVerifier: frozenMessageEscapeDoorVerifierAddress,
         rollupVersion: BigInt(rollupVersion),
       },
       rate,

@@ -1,4 +1,4 @@
-// Translates the TS-side `FrozenMessageExitProofInput` into the structured `InputMap` shape that
+// Translates the TS-side `FrozenMessageEscapeDoorProofInput` into the structured `InputMap` shape that
 // `@aztec/noir-noir_js`'s `Noir.execute` expects for the frozen_message_escape_door circuit.
 // Field names (snake_case) and nesting must match the noir struct layout in
 // `noir-projects/frozen_message_escape_door/src/main.nr`.
@@ -6,11 +6,13 @@ import { Fr } from '@aztec/aztec.js/fields';
 import type { MembershipWitness } from '@aztec/foundation/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
-import type { FrozenMessageExitProofInput } from './types.js';
+import type { FrozenMessageEscapeDoorProofInput } from './types.js';
 
 /* eslint-disable camelcase */
 
-export function buildFrozenMessageExitNoirInput(input: FrozenMessageExitProofInput): Record<string, unknown> {
+export function buildFrozenMessageEscapeDoorNoirInput(
+  input: FrozenMessageEscapeDoorProofInput,
+): Record<string, unknown> {
   return {
     chain_id: fieldStr(new Fr(input.chainId)),
     rollup_version: fieldStr(new Fr(input.rollupVersion)),

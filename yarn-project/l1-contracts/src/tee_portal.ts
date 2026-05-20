@@ -149,8 +149,8 @@ export class TEEPortalContract {
     return EthAddress.fromString(await this.portal.read.PREDICATE());
   }
   @memoize
-  async getFrozenNotesExitVerifier(): Promise<EthAddress> {
-    return EthAddress.fromString(await this.portal.read.FROZEN_NOTES_EXIT_VERIFIER());
+  async getFrozenNotesEscapeDoorVerifier(): Promise<EthAddress> {
+    return EthAddress.fromString(await this.portal.read.FROZEN_NOTES_ESCAPE_DOOR_VERIFIER());
   }
   @memoize
   async getCertManager(): Promise<EthAddress> {

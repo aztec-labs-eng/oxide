@@ -18,12 +18,12 @@ type WithdrawalFinalDigestInput = {
   messageHash: Fr;
 };
 
-type FrozenNotesExitFinalDigestInput = {
+type FrozenNotesEscapeDoorFinalDigestInput = {
   /** Frozen-notes verifier public inputs: archive, amount, recipient, padded nullifiers. */
   publicInputs: Fr[];
 };
 
-type FrozenMessageExitFinalDigestInput = {
+type FrozenMessageEscapeDoorFinalDigestInput = {
   /** Unclaimed-deposit verifier public inputs: chainId, rollupVersion, l2Bridge, archive, amount,
    *  l1Recipient, siloedNullifier. */
   publicInputs: Fr[];
@@ -40,16 +40,16 @@ const TEE_SIG_DOMAIN_EXIT_FINALIZED = 2;
 /**
  * Domain separator for the L1-verified frozen-notes forced exit (escape route via the L2 note set,
  * proven by the `frozen_notes_escape_door` circuit). Must stay in lockstep with
- * `TEEPortal.sol::TEE_SIG_DOMAIN_FROZEN_NOTES_EXIT`.
+ * `TEEPortal.sol::TEE_SIG_DOMAIN_FROZEN_NOTES_ESCAPE_DOOR`.
  */
-const TEE_SIG_DOMAIN_FROZEN_NOTES_EXIT = 3;
+const TEE_SIG_DOMAIN_FROZEN_NOTES_ESCAPE_DOOR = 3;
 
 /**
  * Domain separator for the L1-verified frozen-message (escape route for L1 deposits stuck on a
  * frozen portal before they could be claimed on L2). Must stay in lockstep with
- * `TEEPortal.sol::TEE_SIG_DOMAIN_FROZEN_MESSAGE_EXIT`.
+ * `TEEPortal.sol::TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR`.
  */
-const TEE_SIG_DOMAIN_FROZEN_MESSAGE_EXIT = 4;
+const TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR = 4;
 
 export function buildWithdrawalFinalDigest(input: WithdrawalFinalDigestInput): Buffer32 {
   const preimage = Buffer.concat([
@@ -61,17 +61,17 @@ export function buildWithdrawalFinalDigest(input: WithdrawalFinalDigestInput): B
   return new Buffer32(sha256(preimage));
 }
 
-export function buildFrozenNotesExitFinalDigest(input: FrozenNotesExitFinalDigestInput): Buffer32 {
+export function buildFrozenNotesEscapeDoorFinalDigest(input: FrozenNotesEscapeDoorFinalDigestInput): Buffer32 {
   const preimage = Buffer.concat([
-    Buffer.of(TEE_SIG_DOMAIN_FROZEN_NOTES_EXIT),
+    Buffer.of(TEE_SIG_DOMAIN_FROZEN_NOTES_ESCAPE_DOOR),
     ...input.publicInputs.map(pi => pi.toBuffer()),
   ]);
   return new Buffer32(sha256(preimage));
 }
 
-export function buildFrozenMessageExitFinalDigest(input: FrozenMessageExitFinalDigestInput): Buffer32 {
+export function buildFrozenMessageEscapeDoorFinalDigest(input: FrozenMessageEscapeDoorFinalDigestInput): Buffer32 {
   const preimage = Buffer.concat([
-    Buffer.of(TEE_SIG_DOMAIN_FROZEN_MESSAGE_EXIT),
+    Buffer.of(TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR),
     ...input.publicInputs.map(pi => pi.toBuffer()),
   ]);
   return new Buffer32(sha256(preimage));

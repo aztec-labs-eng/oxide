@@ -34,8 +34,8 @@ const addFormats: (ajv: unknown) => void = ((addFormatsDefault as { default?: un
  *     --portal 0x… \
  *     --l2-token 0x… \
  *     --predicate 0x… \
- *     --frozen-notes-exit-verifier 0x… \
- *     --frozen-message-exit-verifier 0x… \
+ *     --frozen-notes-escape-door-verifier 0x… \
+ *     --frozen-message-escape-door-verifier 0x… \
  *     --cert-manager 0x… \
  *     --nitro-validator 0x… \
  *     --token 0x… \
@@ -57,8 +57,8 @@ interface DeploymentEntry {
   portal: string;
   l2Token: string;
   predicate: string;
-  frozenNotesExitVerifier: string;
-  frozenMessageExitVerifier: string;
+  frozenNotesEscapeDoorVerifier: string;
+  frozenMessageEscapeDoorVerifier: string;
   certManager: string;
   nitroValidator: string;
   token: string;
@@ -92,8 +92,8 @@ async function main() {
     portal: requireFlag('portal'),
     l2Token: requireFlag('l2-token'),
     predicate: requireFlag('predicate'),
-    frozenNotesExitVerifier: requireFlag('frozen-notes-exit-verifier'),
-    frozenMessageExitVerifier: requireFlag('frozen-message-exit-verifier'),
+    frozenNotesEscapeDoorVerifier: requireFlag('frozen-notes-escape-door-verifier'),
+    frozenMessageEscapeDoorVerifier: requireFlag('frozen-message-escape-door-verifier'),
     certManager: requireFlag('cert-manager'),
     nitroValidator: requireFlag('nitro-validator'),
     token: requireFlag('token'),

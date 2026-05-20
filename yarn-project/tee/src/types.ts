@@ -152,7 +152,7 @@ export const ArchivedTxEffectsHintsSchema = zodFor<ArchivedTxEffectsHints>()(
 // signed preimage today (Noir side still verifies the 5-field shape); these bound how
 // many deposits / exits a caller may assert off-chain.
 export const MAX_EXITS = 1;
-export const FROZEN_NOTES_EXIT_NULLIFIER_COUNT = 10;
+export const FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT = 10;
 
 /** Grumpkin Schnorr signature (s, e) split into 128-bit halves to fit BN254 Fields. */
 export interface GrumpkinPoseidonSignature {
@@ -387,14 +387,14 @@ export const ExitFinalizationOutputSchema = zodFor<ExitFinalizationOutput>()(
 );
 
 /**
- * Input to `signFrozenNotesExitFinalization`.
+ * Input to `signFrozenNotesEscapeDoorFinalization`.
  *
  * `operation` must contain the notes being exited as `spentNotes`, and must not
  * contain created notes, deposits, or L2->L1 exits. The signer validates those
  * spent notes the same way it validates a normal spend, then signs the frozen-notes
  * exit value that L1 will release.
  */
-export interface FrozenNotesExitFinalizationInput {
+export interface FrozenNotesEscapeDoorFinalizationInput {
   operation: TokenOperation;
   archiveRoot: Fr;
   amount: bigint;
@@ -404,7 +404,7 @@ export interface FrozenNotesExitFinalizationInput {
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[];
 }
 
-export const FrozenNotesExitFinalizationInputSchema = zodFor<FrozenNotesExitFinalizationInput>()(
+export const FrozenNotesEscapeDoorFinalizationInputSchema = zodFor<FrozenNotesEscapeDoorFinalizationInput>()(
   z.object({
     operation: TokenOperationSchema,
     archiveRoot: schemas.Fr,
@@ -415,7 +415,7 @@ export const FrozenNotesExitFinalizationInputSchema = zodFor<FrozenNotesExitFina
   }),
 );
 
-export interface FrozenNotesExitFinalizationOutput {
+export interface FrozenNotesEscapeDoorFinalizationOutput {
   /** Active source nullifiers to pass to `TEEPortal.withdrawFrozenNotes`. */
   nullifiers: Fr[];
   /** Public inputs signed for L1 and passed to the Noir verifier. */
@@ -426,7 +426,7 @@ export interface FrozenNotesExitFinalizationOutput {
   signature: Signature;
 }
 
-export const FrozenNotesExitFinalizationOutputSchema = zodFor<FrozenNotesExitFinalizationOutput>()(
+export const FrozenNotesEscapeDoorFinalizationOutputSchema = zodFor<FrozenNotesEscapeDoorFinalizationOutput>()(
   z.object({
     nullifiers: z.array(schemas.Fr),
     publicInputs: z.array(schemas.Fr),
@@ -436,7 +436,7 @@ export const FrozenNotesExitFinalizationOutputSchema = zodFor<FrozenNotesExitFin
 );
 
 /**
- * Input to `signFrozenMessageExitFinalization`. One L1->L2 deposit message that is on chain in the
+ * Input to `signFrozenMessageEscapeDoorFinalization`. One L1->L2 deposit message that is on chain in the
  * inbox but hasn't been consumed by the L2 contract before the portal froze; the TEE attests that
  * the deposit is unclaimed at `archiveRoot` so the L1 portal can refund the locked ERC20.
  *
@@ -444,7 +444,7 @@ export const FrozenNotesExitFinalizationOutputSchema = zodFor<FrozenNotesExitFin
  * `bridgeContext` — the caller never supplies them, so the signed digest is implicitly bound to
  * the right (l1Portal, l2Bridge) pair without making `l1Portal` a circuit public input.
  */
-export interface FrozenMessageExitFinalizationInput {
+export interface FrozenMessageEscapeDoorFinalizationInput {
   /** Pinned freeze archive the proof + signature verify against. */
   archiveRoot: Fr;
   /** Refund amount; must equal the deposit's locked amount. */
@@ -467,7 +467,7 @@ export interface FrozenMessageExitFinalizationInput {
   lowNullifierMembershipWitness: NullifierMembershipWitness;
 }
 
-export const FrozenMessageExitFinalizationInputSchema = zodFor<FrozenMessageExitFinalizationInput>()(
+export const FrozenMessageEscapeDoorFinalizationInputSchema = zodFor<FrozenMessageEscapeDoorFinalizationInput>()(
   z.object({
     archiveRoot: schemas.Fr,
     amount: schemas.BigInt,
@@ -482,7 +482,7 @@ export const FrozenMessageExitFinalizationInputSchema = zodFor<FrozenMessageExit
   }),
 );
 
-export interface FrozenMessageExitFinalizationOutput {
+export interface FrozenMessageEscapeDoorFinalizationOutput {
   /** The siloed claim nullifier the L1 portal marks spent and the verifier carries in public inputs. */
   siloedNullifier: Fr;
   /** Public inputs the L1 verifier receives. Order:
@@ -494,7 +494,7 @@ export interface FrozenMessageExitFinalizationOutput {
   signature: Signature;
 }
 
-export const FrozenMessageExitFinalizationOutputSchema = zodFor<FrozenMessageExitFinalizationOutput>()(
+export const FrozenMessageEscapeDoorFinalizationOutputSchema = zodFor<FrozenMessageEscapeDoorFinalizationOutput>()(
   z.object({
     siloedNullifier: schemas.Fr,
     publicInputs: z.array(schemas.Fr),
@@ -564,10 +564,12 @@ export interface TeeSigner {
    *  (when `archiveRoot` is the freeze archive) — the digest shape is identical, only the caller
    *  changes which archive root they bind. */
   signExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput>;
-  signFrozenNotesExitFinalization(input: FrozenNotesExitFinalizationInput): Promise<FrozenNotesExitFinalizationOutput>;
-  signFrozenMessageExitFinalization(
-    input: FrozenMessageExitFinalizationInput,
-  ): Promise<FrozenMessageExitFinalizationOutput>;
+  signFrozenNotesEscapeDoorFinalization(
+    input: FrozenNotesEscapeDoorFinalizationInput,
+  ): Promise<FrozenNotesEscapeDoorFinalizationOutput>;
+  signFrozenMessageEscapeDoorFinalization(
+    input: FrozenMessageEscapeDoorFinalizationInput,
+  ): Promise<FrozenMessageEscapeDoorFinalizationOutput>;
 }
 
 export class TEEMetadata {

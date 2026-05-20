@@ -15,9 +15,9 @@ export interface AztecWiring {
   rollup: EthAddress;
   registry: EthAddress;
   /** Honk verifier called from `withdrawFrozenNotes` — the `FrozenNotesEscapeDoorVerifier`. */
-  frozenNotesExitVerifier: EthAddress;
+  frozenNotesEscapeDoorVerifier: EthAddress;
   /** Honk verifier called from `withdrawFrozenMessage` — the `FrozenMessageEscapeDoorVerifier`. */
-  frozenMessageExitVerifier: EthAddress;
+  frozenMessageEscapeDoorVerifier: EthAddress;
   /** Aztec rollup version this portal will be paired with. */
   rollupVersion: bigint | number;
 }
@@ -57,8 +57,8 @@ export async function deployTeePortal(
       outbox: args.aztec.outbox.toString(),
       rollup: args.aztec.rollup.toString(),
       registry: args.aztec.registry.toString(),
-      frozenNotesExitVerifier: args.aztec.frozenNotesExitVerifier.toString(),
-      frozenMessageExitVerifier: args.aztec.frozenMessageExitVerifier.toString(),
+      frozenNotesEscapeDoorVerifier: args.aztec.frozenNotesEscapeDoorVerifier.toString(),
+      frozenMessageEscapeDoorVerifier: args.aztec.frozenMessageEscapeDoorVerifier.toString(),
       rollupVersion: BigInt(args.aztec.rollupVersion),
     },
     args.rate,

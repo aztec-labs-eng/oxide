@@ -45,8 +45,8 @@ import {
 import { generateGrumpkinKeypair, grumpkinSchnorrSign, grumpkinSchnorrVerify } from './grumpkin_schnorr.js';
 import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './oxide/content_hash.js';
 import {
-  buildFrozenMessageExitFinalDigest,
-  buildFrozenNotesExitFinalDigest,
+  buildFrozenMessageEscapeDoorFinalDigest,
+  buildFrozenNotesEscapeDoorFinalDigest,
   buildWithdrawalFinalDigest,
 } from './oxide/digest.js';
 import {
@@ -57,11 +57,11 @@ import {
   BridgeContext,
   ExitFinalizationInput,
   ExitFinalizationOutput,
-  FROZEN_NOTES_EXIT_NULLIFIER_COUNT,
-  FrozenMessageExitFinalizationInput,
-  FrozenMessageExitFinalizationOutput,
-  FrozenNotesExitFinalizationInput,
-  FrozenNotesExitFinalizationOutput,
+  FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT,
+  FrozenMessageEscapeDoorFinalizationInput,
+  FrozenMessageEscapeDoorFinalizationOutput,
+  FrozenNotesEscapeDoorFinalizationInput,
+  FrozenNotesEscapeDoorFinalizationOutput,
   GrumpkinPoseidonSignature,
   MAX_EXITS,
   SignTokenOperationOutput,
@@ -669,38 +669,38 @@ export class LocalTeeSigner implements TeeSigner {
     return { initiationDigest: withdrawalDigest, messageHash, finalDigest, signature };
   }
 
-  public async signFrozenNotesExitFinalization(
-    input: FrozenNotesExitFinalizationInput,
-  ): Promise<FrozenNotesExitFinalizationOutput> {
+  public async signFrozenNotesEscapeDoorFinalization(
+    input: FrozenNotesEscapeDoorFinalizationInput,
+  ): Promise<FrozenNotesEscapeDoorFinalizationOutput> {
     if (input.operation.createdNotes.length !== 0) {
-      throw new Error('Frozen-notes exit operation must not create notes');
+      throw new Error('Frozen-notes escape-door operation must not create notes');
     }
     if (input.operation.deposits.length !== 0) {
-      throw new Error('Frozen-notes exit operation must not consume deposits');
+      throw new Error('Frozen-notes escape-door operation must not consume deposits');
     }
     if (input.operation.exits.length !== 0) {
-      throw new Error('Frozen-notes exit operation must not emit L2->L1 messages');
+      throw new Error('Frozen-notes escape-door operation must not emit L2->L1 messages');
     }
 
     const anchorBlockHash = await input.operation.anchorBlockHeader.hash();
     const { requiredNullifiers, amountSpent } = await this.validateSpends(input.operation, anchorBlockHash);
     if (requiredNullifiers.length === 0) {
-      throw new Error('Frozen-notes exit operation must spend at least one note');
+      throw new Error('Frozen-notes escape-door operation must spend at least one note');
     }
-    if (requiredNullifiers.length > FROZEN_NOTES_EXIT_NULLIFIER_COUNT) {
+    if (requiredNullifiers.length > FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT) {
       throw new Error(
-        `Frozen-notes exit spends ${requiredNullifiers.length} notes, max ${FROZEN_NOTES_EXIT_NULLIFIER_COUNT}`,
+        `Frozen-notes escape-door spends ${requiredNullifiers.length} notes, max ${FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT}`,
       );
     }
     if (amountSpent !== input.amount) {
-      throw new Error(`Frozen-notes exit amount ${input.amount} does not match spent amount ${amountSpent}`);
+      throw new Error(`Frozen-notes escape-door amount ${input.amount} does not match spent amount ${amountSpent}`);
     }
 
     await verifyArchiveMembership(
       anchorBlockHash.toBuffer(),
       input.anchorBlockHashMembershipWitness,
       input.archiveRoot,
-      'frozen-notes exit operation anchor block',
+      'frozen-notes escape-door operation anchor block',
     );
 
     await this.validateNullifiersNotInAnchorBlock(
@@ -711,7 +711,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     const nullifiers = requiredNullifiers.map(nullifier => nullifier);
     const paddedNullifiers = nullifiers.concat(
-      Array(FROZEN_NOTES_EXIT_NULLIFIER_COUNT - nullifiers.length).fill(Fr.zero()),
+      Array(FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT - nullifiers.length).fill(Fr.zero()),
     );
     const publicInputs = [
       new Fr(this.bridgeContext.l1ChainId),
@@ -722,7 +722,7 @@ export class LocalTeeSigner implements TeeSigner {
       input.recipient.toField(),
     ].concat(paddedNullifiers);
 
-    const finalDigest = buildFrozenNotesExitFinalDigest({
+    const finalDigest = buildFrozenNotesEscapeDoorFinalDigest({
       publicInputs,
     });
 
@@ -742,9 +742,9 @@ export class LocalTeeSigner implements TeeSigner {
    * bound `bridgeContext.{l1Portal, l1ChainId, l2Bridge, rollupVersion}` for those derivations, so
    * a compromised prover cannot trick the TEE into signing over a different portal's deposit.
    */
-  public async signFrozenMessageExitFinalization(
-    input: FrozenMessageExitFinalizationInput,
-  ): Promise<FrozenMessageExitFinalizationOutput> {
+  public async signFrozenMessageEscapeDoorFinalization(
+    input: FrozenMessageEscapeDoorFinalizationInput,
+  ): Promise<FrozenMessageEscapeDoorFinalizationOutput> {
     const bridge = this.bridgeContext;
 
     // 1. Recompute the deposit's L1->L2 message hash using the bound bridge context (never the
@@ -810,7 +810,7 @@ export class LocalTeeSigner implements TeeSigner {
       input.l1Recipient.toField(),
       siloedNullifier,
     ];
-    const finalDigest = buildFrozenMessageExitFinalDigest({ publicInputs });
+    const finalDigest = buildFrozenMessageEscapeDoorFinalDigest({ publicInputs });
     const signature = this.ecdsaSigner.sign(finalDigest);
 
     return { siloedNullifier, publicInputs, finalDigest, signature };

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the L1 contracts and (re)generates the two escape-door Solidity verifiers
-# (frozen-notes-exit + frozen-message-exit).
+# (frozen-notes-escape-door + frozen-message-escape-door).
 #
 # Usage:
 #   ./bootstrap.sh                # generate + build (default)
@@ -75,11 +75,11 @@ generate_verifier() {
 
 generate() {
   generate_verifier \
-    "${FROZEN_NOTES_EXIT_VK:-$ROOT/noir-projects/frozen_notes_escape_door/target/keys/vk}" \
+    "${FROZEN_NOTES_ESCAPE_DOOR_VK:-$ROOT/noir-projects/frozen_notes_escape_door/target/keys/vk}" \
     src/oxide/generated/FrozenNotesEscapeDoorVerifier.sol \
     FrozenNotesEscapeDoorVerifier
   generate_verifier \
-    "${FROZEN_MESSAGE_EXIT_VK:-$ROOT/noir-projects/frozen_message_escape_door/target/keys/vk}" \
+    "${FROZEN_MESSAGE_ESCAPE_DOOR_VK:-$ROOT/noir-projects/frozen_message_escape_door/target/keys/vk}" \
     src/oxide/generated/FrozenMessageEscapeDoorVerifier.sol \
     FrozenMessageEscapeDoorVerifier
 }

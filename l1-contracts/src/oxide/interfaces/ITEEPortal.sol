@@ -74,7 +74,7 @@ interface ITEEPortal {
 
   /**
    * @notice Exit directly from notes proven against a frozen archive.
-   * @dev `_nullifiers` should be padded to `TEEPortal.FROZEN_NOTES_EXIT_NULLIFIER_COUNT`
+   * @dev `_nullifiers` should be padded to `TEEPortal.FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT`
    *      public input slots before proof verification.
    */
   function withdrawFrozenNotes(

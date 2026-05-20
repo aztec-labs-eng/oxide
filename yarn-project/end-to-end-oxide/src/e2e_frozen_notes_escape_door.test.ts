@@ -11,12 +11,12 @@ import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
-  buildFrozenNotesExitProof,
-  getFrozenNotesExitCandidates,
+  buildFrozenNotesEscapeDoorProof,
+  getFrozenNotesEscapeDoorCandidates,
   isFrozenNoteWithdrawn,
 } from '@oxide/oxide-client/frozen_notes.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
-import type { FrozenNotesExitFinalizationOutput, TeeSigner } from '@oxide/tee/types.js';
+import type { FrozenNotesEscapeDoorFinalizationOutput, TeeSigner } from '@oxide/tee/types.js';
 
 import { jest } from '@jest/globals';
 
@@ -49,7 +49,7 @@ describe('e2e_oxide_escape', () => {
   // both the inner tests AND the cross-bridge replay test that runs at the outer level after
   // bridge B is frozen — so they live at the outer scope.
   let aliceProofForBridgeA: Buffer;
-  let aliceFinalizationForBridgeA: FrozenNotesExitFinalizationOutput;
+  let aliceFinalizationForBridgeA: FrozenNotesEscapeDoorFinalizationOutput;
   // Bob's bridge-B proof is saved out of his escape test so a later test can submit it paired with
   // an unrelated finalization to exercise the verifier rejection path in isolation.
   let bobProofForBridgeB: Buffer;
@@ -62,7 +62,7 @@ describe('e2e_oxide_escape', () => {
 
   /** Build a frozen-notes forced-exit proof + finalization through `oxide-client`. Resolves the
    *  archive (default: bridge's freeze archive) and notes (default: all of `owner`'s spendable
-   *  notes) before delegating to `buildFrozenNotesExitProof`. */
+   *  notes) before delegating to `buildFrozenNotesEscapeDoorProof`. */
   async function buildExitProof(
     bridge: Bridge,
     owner: AztecAddress,
@@ -74,14 +74,14 @@ describe('e2e_oxide_escape', () => {
       resolveSpendMetadata?: SpendMetadataResolver;
       expectedAmount?: bigint;
     } = {},
-  ): Promise<{ proof: Buffer; finalization: FrozenNotesExitFinalizationOutput }> {
+  ): Promise<{ proof: Buffer; finalization: FrozenNotesEscapeDoorFinalizationOutput }> {
     const archive = opts.archive ?? (await bridge.getFrozenArchive());
-    const notes = opts.notes ?? (await getFrozenNotesExitCandidates(bridge.contract, owner));
+    const notes = opts.notes ?? (await getFrozenNotesEscapeDoorCandidates(bridge.contract, owner));
     const amount = notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
     if (opts.expectedAmount !== undefined && opts.expectedAmount !== amount) {
       throw new Error(`Expected escape amount ${opts.expectedAmount}, but spent notes sum to ${amount}`);
     }
-    return buildFrozenNotesExitProof(bridge.portal, {
+    return buildFrozenNotesEscapeDoorProof(bridge.portal, {
       node: aztecNode,
       signer: opts.signer ?? bridge.signer,
       contract: bridge.contract.address,
@@ -101,7 +101,7 @@ describe('e2e_oxide_escape', () => {
     bridge: Bridge,
     l1Recipient: EthAddress,
     amount: bigint,
-    finalization: FrozenNotesExitFinalizationOutput,
+    finalization: FrozenNotesEscapeDoorFinalizationOutput,
     proof: Buffer,
   ): Promise<void> {
     await bridge.portal.withdrawFrozenNotes(
@@ -177,7 +177,7 @@ describe('e2e_oxide_escape', () => {
 
     // Capture Alice's spendable note on bridge B *before* the transfer nullifies it, so the test
     // below can attempt to build an escape proof with the (now-nullified) original deposit note.
-    const aliceNotesBeforeTransfer = await getFrozenNotesExitCandidates(bridgeB.contract, alice);
+    const aliceNotesBeforeTransfer = await getFrozenNotesEscapeDoorCandidates(bridgeB.contract, alice);
     expect(aliceNotesBeforeTransfer).toHaveLength(1);
     aliceOriginalDepositOnBridgeB = aliceNotesBeforeTransfer[0];
 
@@ -395,16 +395,16 @@ describe('e2e_oxide_escape', () => {
     it("Alice's original full deposit on bridge B is no longer spendable after the transfer", async () => {
       // Alice's original `ALICE_DEPOSIT_AMOUNT_B` note on bridge B was nullified by the 600 transfer
       // to Bob in beforeAll; her only remaining bridge-B note is the change worth
-      // `ALICE_DEPOSIT_AMOUNT_B - TRANSFER_AMOUNT`. `getFrozenNotesExitCandidates` is the only path the escape
+      // `ALICE_DEPOSIT_AMOUNT_B - TRANSFER_AMOUNT`. `getFrozenNotesEscapeDoorCandidates` is the only path the escape
       // flow has to pick notes (the contract enforces spendability inside the `withdraw` simulation),
       // so anything that's been nullified is structurally absent from the result — there's no API
       // to ask for it.
-      const frozenNotesExitCandidates = await getFrozenNotesExitCandidates(bridgeB.contract, alice);
-      expect(frozenNotesExitCandidates).toHaveLength(1);
-      expect(frozenNotesExitCandidates[0].amount.toBigInt()).toBe(ALICE_DEPOSIT_AMOUNT_B - TRANSFER_AMOUNT);
+      const frozenNotesEscapeDoorCandidates = await getFrozenNotesEscapeDoorCandidates(bridgeB.contract, alice);
+      expect(frozenNotesEscapeDoorCandidates).toHaveLength(1);
+      expect(frozenNotesEscapeDoorCandidates[0].amount.toBigInt()).toBe(ALICE_DEPOSIT_AMOUNT_B - TRANSFER_AMOUNT);
 
-      // A test harness that bypasses `getFrozenNotesExitCandidates` and feeds the original (nullified) deposit
-      // note straight into `buildFrozenNotesExitProof` must still fail: the transfer wrote that note's
+      // A test harness that bypasses `getFrozenNotesEscapeDoorCandidates` and feeds the original (nullified) deposit
+      // note straight into `buildFrozenNotesEscapeDoorProof` must still fail: the transfer wrote that note's
       // nullifier into the L2 nullifier tree, so `aztecNode.getLowNullifierMembershipWitness` can't
       // produce a non-membership witness for it.
       await expect(
@@ -419,10 +419,10 @@ describe('e2e_oxide_escape', () => {
         expect(await bridgeB.getBridgeBalance()).toBe(ALICE_DEPOSIT_AMOUNT_B + BOB_DEPOSIT_AMOUNT_B);
 
         // Snapshot Bob's spendable notes so we can verify the per-note L1 withdrawn state once
-        // the escape lands. The frozen-notes path doesn't nullify on L2, so `getFrozenNotesExitCandidates`
+        // the escape lands. The frozen-notes path doesn't nullify on L2, so `getFrozenNotesEscapeDoorCandidates`
         // would still return them after the escape too — the snapshot just keeps the comparison
         // tidy and lets us assert the pre-escape state up front.
-        const bobNotes = await getFrozenNotesExitCandidates(bridgeB.contract, bob);
+        const bobNotes = await getFrozenNotesEscapeDoorCandidates(bridgeB.contract, bob);
         expect(bobNotes).toHaveLength(2);
         for (const note of bobNotes) {
           expect(
@@ -480,14 +480,14 @@ describe('e2e_oxide_escape', () => {
 
         // Build a fresh proof for just one of Bob's already-spent notes (the deposit). Both notes'
         // nullifiers are in `$isWithdrawalSpent`, so any subset triggers the same rejection. We pick
-        // the specific note to spend by enumerating with `getFrozenNotesExitCandidates` and filtering — the
+        // the specific note to spend by enumerating with `getFrozenNotesEscapeDoorCandidates` and filtering — the
         // contract walks notes greedily inside `_subtract_balance`, so without a subset override the
         // proof would cover both notes and the test wouldn't be exercising the per-note replay path.
-        const frozenNotesExitCandidates = await getFrozenNotesExitCandidates(bridgeB.contract, bob);
-        const depositNote = frozenNotesExitCandidates.find(n => n.amount.toBigInt() === BOB_DEPOSIT_AMOUNT_B);
+        const frozenNotesEscapeDoorCandidates = await getFrozenNotesEscapeDoorCandidates(bridgeB.contract, bob);
+        const depositNote = frozenNotesEscapeDoorCandidates.find(n => n.amount.toBigInt() === BOB_DEPOSIT_AMOUNT_B);
         if (!depositNote) {
           throw new Error(
-            `Could not locate Bob's ${BOB_DEPOSIT_AMOUNT_B} deposit note among ${frozenNotesExitCandidates.length}`,
+            `Could not locate Bob's ${BOB_DEPOSIT_AMOUNT_B} deposit note among ${frozenNotesEscapeDoorCandidates.length}`,
           );
         }
         const { proof, finalization } = await buildExitProof(bridgeB, bob, BOB_L1_RECIPIENT, {
@@ -522,7 +522,7 @@ describe('e2e_oxide_escape', () => {
         // The portal calls the verifier as `require(VERIFIER.verify(_proof, publicInputs), ...)`.
         // For a clean public-inputs mismatch the verifier reverts internally with `SumcheckFailed()`
         // (selector `0x9fc3a218`) instead of returning false, so that error bubbles up through the
-        // require rather than the portal's `InvalidFrozenNotesExitProof()` wrapper. The selector isn't
+        // require rather than the portal's `InvalidFrozenNotesEscapeDoorProof()` wrapper. The selector isn't
         // on TEEPortal's ABI, so viem surfaces it as raw bytes — match either form.
         const aliceAmount = ALICE_DEPOSIT_AMOUNT_B - TRANSFER_AMOUNT;
         const { finalization } = await buildExitProof(bridgeB, alice, ALICE_L1_RECIPIENT, {
@@ -534,7 +534,7 @@ describe('e2e_oxide_escape', () => {
 
         await expect(
           submitFrozenExit(bridgeB, ALICE_L1_RECIPIENT, aliceAmount, finalization, bobProofForBridgeB),
-        ).rejects.toThrow(/SumcheckFailed|0x9fc3a218|InvalidFrozenNotesExitProof/);
+        ).rejects.toThrow(/SumcheckFailed|0x9fc3a218|InvalidFrozenNotesEscapeDoorProof/);
 
         // The revert rolled back the per-nullifier `$isForcedExitNullifierSpent` writes — no funds
         // moved, and Alice's note remains escapable in principle.
