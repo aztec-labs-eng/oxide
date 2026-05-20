@@ -45,7 +45,8 @@
         "pcr0",
         "eifSha256",
         "rollupVersion",
-        "escapeDoorVkSha256"
+        "frozenNotesEscapeDoorVkSha256",
+        "frozenMessageEscapeDoorVkSha256"
       ],
       "properties": {
         "tag": {
@@ -118,8 +119,13 @@
           "type": "string",
           "pattern": "^[0-9]+$"
         },
-        "escapeDoorVkSha256": {
-          "description": "SHA-256 of the escape-door circuit verification key bytes. Used to cross-check that the on-chain EscapeDoorVerifier matches the circuit shipped in this tag.",
+        "frozenNotesEscapeDoorVkSha256": {
+          "description": "SHA-256 of the frozen_notes_escape_door circuit verification key bytes. Used to cross-check that the on-chain frozenNotesEscapeDoorVerifier matches the circuit shipped in this tag.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "frozenMessageEscapeDoorVkSha256": {
+          "description": "SHA-256 of the frozen_message_escape_door circuit verification key bytes. Used to cross-check that the on-chain frozenMessageEscapeDoorVerifier matches the circuit shipped in this tag.",
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         }

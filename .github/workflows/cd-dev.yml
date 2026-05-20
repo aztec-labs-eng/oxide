@@ -205,12 +205,16 @@ jobs:
           aztec-nargo --version
           bb --version
 
-      - name: nargo compile asserted_token_escape_door
+      - name: aztec-nargo compile escape-door circuits
+        # Both escape-door circuits: @oxide/escape-door-proof static-imports each one's
+        # compiled JSON, and each gets its own auto-generated L1 Honk verifier.
         run: |
           set -euo pipefail
-          cd noir-projects/asserted_token_escape_door
-          aztec-nargo compile --silence-warnings --package asserted_token_escape_door
-          test -f target/asserted_token_escape_door.json
+          for circuit in frozen_notes_escape_door frozen_message_escape_door; do
+            echo "==> aztec-nargo compile ($circuit)"
+            ( cd "noir-projects/$circuit" && aztec-nargo compile --silence-warnings --package "$circuit" )
+            test -f "noir-projects/$circuit/target/$circuit.json"
+          done
 
       - name: aztec compile asserted_token_contract
         # The Aztec contract compile is a different path from pure-noir circuit
@@ -224,41 +228,62 @@ jobs:
           aztec compile --silence-warnings --inliner-aggressiveness 0 --package asserted_token_contract
           test -f target/asserted_token_contract-AssertedToken.json
 
-      - name: bb write_vk (keccak oracle → Solidity-compatible)
+      - name: bb write_vk (keccak oracle → Solidity-compatible), one per escape-door circuit
+        # One VK per escape-door circuit. The L1 Frozen{Notes,Message}EscapeDoorVerifier
+        # contracts are generated from these VKs; deploy_bridge records each VK's sha256 in
+        # the env registry so a client can cross-check the on-chain verifier against the
+        # circuit shipped in this tag. Both VKs are staged flat under vk-stage/ for upload.
         run: |
           set -euo pipefail
-          cd noir-projects/asserted_token_escape_door
-          mkdir -p target/keys
-          jq -r '.bytecode' target/asserted_token_escape_door.json \
-            | base64 -d \
-            | gunzip \
-            | bb write_vk --scheme ultra_honk --oracle_hash keccak -b - -o target/keys
-          # Surface the sha256 in the runner log for human cross-checking against
-          # the env-registry payload `deploy_bridge` emits — same byte string
-          # hashed in both places, so any drift will scream.
-          echo "VK sha256: $(sha256sum target/keys/vk | awk '{print $1}')"
+          mkdir -p vk-stage
+          for circuit in frozen_notes_escape_door frozen_message_escape_door; do
+            ( cd "noir-projects/$circuit" \
+              && mkdir -p target/keys \
+              && jq -r '.bytecode' "target/$circuit.json" \
+                | base64 -d \
+                | gunzip \
+                | bb write_vk --scheme ultra_honk --oracle_hash keccak -b - -o target/keys )
+            cp "noir-projects/$circuit/target/keys/vk" "vk-stage/$circuit.vk"
+            echo "$circuit VK sha256: $(sha256sum "vk-stage/$circuit.vk" | awk '{print $1}')"
+          done
 
-      - name: Upload VK bytes
+      - name: Upload escape-door VKs
+        # Single-directory upload: the artifact root is the *contents* of vk-stage/,
+        # i.e. the two flat .vk files, so deploy-bridge references them by bare name.
         uses: actions/upload-artifact@v4
         with:
-          name: escape-door-vk
-          path: noir-projects/asserted_token_escape_door/target/keys/vk
+          name: escape-door-vks
+          path: vk-stage
           retention-days: 90
           if-no-files-found: error
 
+      - name: Stage compiled noir artifacts
+        # Stage under a noir-projects/ tree so the single-directory upload below roots the
+        # artifact at noir-projects/…; downloading to `.` then reproduces the repo-root
+        # layout the TS static-imports resolve against. (A multi-path upload would root the
+        # artifact at the paths' least-common-ancestor and drop the noir-projects/ prefix.)
+        run: |
+          set -euo pipefail
+          stage=noir-artifacts-stage
+          for f in \
+            frozen_notes_escape_door/target/frozen_notes_escape_door.json \
+            frozen_message_escape_door/target/frozen_message_escape_door.json \
+            asserted_token_contract/target/asserted_token_contract-AssertedToken.json; do
+            mkdir -p "$stage/noir-projects/$(dirname "$f")"
+            cp "noir-projects/$f" "$stage/noir-projects/$f"
+          done
+
       - name: Upload compiled noir artifacts
-        # Downloaded by the runner-side script jobs (deploy-bridge,
-        # register-enclave, update-env-registry, sync-static-sites). Two TS
-        # workspaces static-import compiled noir JSON with literal relative paths:
-        #   - @oxide/escape-door-proof → asserted_token_escape_door/target/*.json
+        # Downloaded (to `.`) by the runner-side script jobs (deploy-bridge,
+        # register-enclave, update-env-registry, sync-static-sites). TS workspaces
+        # static-import compiled noir JSON with literal relative paths:
+        #   - @oxide/escape-door-proof → frozen_{notes,message}_escape_door/target/*.json
         #   - @oxide/scripts (deploy_bridge, setup) → asserted_token_contract/target/*.json
-        # so both files must exist on disk before those workspaces build.
+        # so all three must exist at noir-projects/…/target/ before those workspaces build.
         uses: actions/upload-artifact@v4
         with:
           name: noir-artifacts
-          path: |
-            noir-projects/asserted_token_escape_door/target/asserted_token_escape_door.json
-            noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedToken.json
+          path: noir-artifacts-stage
           retention-days: 90
           if-no-files-found: error
 
@@ -495,7 +520,8 @@ jobs:
       nitroValidator: ${{ steps.parse.outputs.nitroValidator }}
       token: ${{ steps.parse.outputs.token }}
       rollupVersion: ${{ steps.parse.outputs.rollupVersion }}
-      escapeDoorVkSha256: ${{ steps.parse.outputs.escapeDoorVkSha256 }}
+      frozenNotesEscapeDoorVkSha256: ${{ steps.parse.outputs.frozenNotesEscapeDoorVkSha256 }}
+      frozenMessageEscapeDoorVkSha256: ${{ steps.parse.outputs.frozenMessageEscapeDoorVkSha256 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -530,11 +556,11 @@ jobs:
           forge install
           forge build
 
-      - name: Download escape-door VK (from build-circuits)
+      - name: Download escape-door VKs (from build-circuits)
         uses: actions/download-artifact@v4
         with:
-          name: escape-door-vk
-          path: /tmp/escape-door-vk
+          name: escape-door-vks
+          path: /tmp/escape-door-vks
 
       - name: Download compiled noir artifacts
         # deploy_bridge static-imports the asserted_token_contract artifact.
@@ -575,7 +601,8 @@ jobs:
           # output from a deeply-nested-shell pipe is fragile.
           yarn workspace @oxide/scripts deploy:bridge \
             --env dev \
-            --escape-door-vk /tmp/escape-door-vk/vk \
+            --frozen-notes-escape-door-vk /tmp/escape-door-vks/frozen_notes_escape_door.vk \
+            --frozen-message-escape-door-vk /tmp/escape-door-vks/frozen_message_escape_door.vk \
             | tee /tmp/deploy-bridge.out
 
       - name: "Parse ::oxide-deploy-output:: sentinel"
@@ -590,7 +617,7 @@ jobs:
           # Emit one job output per top-level field so downstream jobs can
           # reference them as `needs.deploy-bridge.outputs.<field>` without
           # re-parsing JSON.
-          for field in portal l2Token predicate frozenNotesEscapeDoorVerifier frozenMessageEscapeDoorVerifier certManager nitroValidator token rollupVersion escapeDoorVkSha256; do
+          for field in portal l2Token predicate frozenNotesEscapeDoorVerifier frozenMessageEscapeDoorVerifier certManager nitroValidator token rollupVersion frozenNotesEscapeDoorVkSha256 frozenMessageEscapeDoorVkSha256; do
             value="$(echo "$payload" | jq -r --arg f "$field" '.[$f] // empty')"
             if [ -z "$value" ]; then
               echo "::error::deploy-bridge output missing required field '$field'"
@@ -965,8 +992,8 @@ jobs:
       - name: Download compiled noir artifacts
         # @oxide/scripts static-imports the asserted_token_contract artifact;
         # @oxide/escape-door-proof (a transitive dep) static-imports the
-        # asserted_token_escape_door artifact. Both must exist on disk for
-        # tsc + the resolveJsonModule import to succeed.
+        # frozen_{notes,message}_escape_door artifacts. All must exist on disk
+        # for tsc + the resolveJsonModule import to succeed.
         uses: actions/download-artifact@v4
         with:
           name: noir-artifacts
@@ -1025,7 +1052,8 @@ jobs:
             --pcr0 "${{ needs.register-enclave.outputs.pcr0 }}" \
             --eif-sha256 "${{ needs.register-enclave.outputs.eif_sha256 }}" \
             --rollup-version "${{ needs.deploy-bridge.outputs.rollupVersion }}" \
-            --escape-door-vk-sha256 "${{ needs.deploy-bridge.outputs.escapeDoorVkSha256 }}"
+            --frozen-notes-escape-door-vk-sha256 "${{ needs.deploy-bridge.outputs.frozenNotesEscapeDoorVkSha256 }}" \
+            --frozen-message-escape-door-vk-sha256 "${{ needs.deploy-bridge.outputs.frozenMessageEscapeDoorVkSha256 }}"
 
   smoke:
     # Post-deploy verification of the just-deployed bridge:
