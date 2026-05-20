@@ -88,16 +88,22 @@ module "github_oidc" {
 # Grant the PR-time readonly role just enough to refresh state. AWS's managed
 # ReadOnlyAccess policy intentionally omits `kms:Decrypt` (it's a data-plane
 # action), so `terraform plan` against an SSE-KMS state bucket fails without
-# this. Resource is the *alias* ARN (resolved by KMS at evaluation time) —
-# stable across key rotations and avoids a data source that wouldn't resolve
-# at plan time without AWS credentials. Attached as a standalone
-# aws_iam_role_policy rather than inline in the github_oidc module.
+# this. KMS evaluates IAM permissions against the *key* ARN, never the alias
+# ARN, so the resource must be the key ARN — resolve it from the alias (created
+# in terraform/bootstrap) rather than pinning a raw key ID. The data source
+# runs at plan time under the same credentials and stays correct across alias
+# re-points. Attached as a standalone aws_iam_role_policy rather than inline in
+# the github_oidc module.
+data "aws_kms_alias" "tfstate" {
+  name = "alias/oxide-tfstate"
+}
+
 data "aws_iam_policy_document" "tfstate_decrypt" {
   statement {
     sid       = "DecryptTfstate"
     effect    = "Allow"
     actions   = ["kms:Decrypt", "kms:DescribeKey"]
-    resources = ["arn:aws:kms:${local.region}:${local.account_id}:alias/oxide-tfstate"]
+    resources = [data.aws_kms_alias.tfstate.target_key_arn]
   }
 }
 
