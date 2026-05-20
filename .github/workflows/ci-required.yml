@@ -8,7 +8,7 @@ name: ci-required
 # Implementation: a polling job that uses the GitHub checks API to inspect
 # every required check run on the PR head SHA. Skips missing checks that are
 # expected to be absent (path-filtered workflows like `ci-noir` and the
-# `_meta/lint-workflows` jobs).
+# `lint-workflows` jobs).
 #
 # Deliberately excluded:
 #   - ci-required itself (self-deadlock).

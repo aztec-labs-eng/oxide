@@ -4,7 +4,7 @@ name: release-dev
 # tag. The push of the tag is what triggers `cd-dev.yml`; this workflow ends
 # after the tag exists on the remote.
 #
-# Guards (mirror the defensive re-check in cd-dev.yml's `verify-tag`):
+# Guards (mirror the defensive re-check in cd-dev.yml's `resolve-version`):
 #   1. Target SHA must be an ancestor of origin/main.
 #   2. `ci-required` must already be green on that SHA.
 #   3. A workflow annotation (non-blocking) fires if an open "Version Packages"
@@ -16,7 +16,7 @@ name: release-dev
 # structurally cannot hold and which is required to create a tag ref pointing
 # at a commit whose tree contains `.github/workflows/**`. The resulting
 # annotated tag object carries the App's bot user as its tagger; GitHub does
-# not sign tag objects created through the API, so `cd-dev.yml`'s `verify-tag`
+# not sign tag objects created through the API, so `cd-dev.yml`'s `resolve-version`
 # gates provenance on that tagger identity (not a signature) and rejects
 # lightweight tags. A hand-pushed tag bypassing this dispatcher does not
 # deploy.
@@ -120,7 +120,7 @@ jobs:
         # The default GITHUB_TOKEN cannot create a tag ref over a commit that
         # contains workflow files (it cannot hold `workflows: write`). This App
         # installation token can, and tags it authors carry the App's bot user
-        # as their tagger — which is what `cd-dev.yml`'s `verify-tag` checks.
+        # as their tagger — which is what `cd-dev.yml`'s `resolve-version` checks.
         id: app-token
         uses: actions/create-github-app-token@v2
         with:
@@ -139,7 +139,7 @@ jobs:
             const tag = process.env.TAG;
             const message = `Dev environment release ${tag}`;
             // Create an annotated tag object first (tagged by the App's bot
-            // user); `cd-dev.yml`'s verify-tag job rejects lightweight tags and
+            // user); `cd-dev.yml`'s resolve-version job rejects lightweight tags and
             // tags whose tagger is not that bot.
             const tagObj = await github.rest.git.createTag({
               owner: context.repo.owner,
