@@ -100,6 +100,9 @@ fn main(
     // transcript alone is no longer sufficient to mint a refund proof.
     signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 ) -> pub Field {
+    // TODO: This is broken because we need to prove that the header corresponds to the latest block and not any block
+    // in archive - if we don't constrain this then proving nullifier non-inclusion is not safe and the message can be
+    // double spent.
     // 1. Block header is in the pinned archive.
     assert(
         check_membership(
@@ -160,7 +163,7 @@ fn main(
     assert_valid_signature(tag_pk, signature, auth_message);
 
     // 5. Now we constrain that the l1_l2_message was never claimed by proving the corresponding nullifier does not
-    // exist in the nullifier tree at the
+    // exist in the nullifier tree in the latest block header of archive.
     let inner_nullifier = compute_l1_to_l2_message_nullifier(message_hash, CONSTANT_SECRET);
     let siloed_nullifier = compute_siloed_nullifier(contract_address, inner_nullifier);
 
