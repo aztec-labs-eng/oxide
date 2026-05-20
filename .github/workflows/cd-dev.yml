@@ -566,8 +566,14 @@ jobs:
         run: |
           set -euo pipefail
           forge --version
-          forge install
-          forge build
+          # The nitro-validator submodule (remapped @nitro-validator/ + @solarity/, and its
+          # out/ is deployCode'd at runtime) is absent on a bare checkout; init it, then
+          # bootstrap.sh build installs l1-contracts node deps (@aztec/l1-artifacts, bb) and
+          # forge-builds the submodule + parent — the same path ci-forge uses. (`forge
+          # install` is wrong here: foundry.toml's libs=['empty-lib'] is a deliberate no-op
+          # and `forge install` tries to git-submodule it and fails.)
+          git -C "$GITHUB_WORKSPACE" submodule update --init --recursive l1-contracts/lib/nitro-validator
+          ./bootstrap.sh build
 
       - name: Download escape-door VKs (from build-circuits)
         uses: actions/download-artifact@v4
@@ -774,8 +780,12 @@ jobs:
         working-directory: l1-contracts
         run: |
           set -euo pipefail
-          forge install
-          forge build
+          # See deploy-bridge: init the nitro-validator submodule, then bootstrap.sh build
+          # (installs l1-contracts node deps + forge-builds submodule + parent). Not `forge
+          # install` — foundry.toml's libs=['empty-lib'] is a deliberate no-op it would try
+          # to git-submodule.
+          git -C "$GITHUB_WORKSPACE" submodule update --init --recursive l1-contracts/lib/nitro-validator
+          ./bootstrap.sh build
 
       - name: Download compiled noir artifacts
         uses: actions/download-artifact@v4
@@ -999,8 +1009,12 @@ jobs:
         working-directory: l1-contracts
         run: |
           set -euo pipefail
-          forge install
-          forge build
+          # See deploy-bridge: init the nitro-validator submodule, then bootstrap.sh build
+          # (installs l1-contracts node deps + forge-builds submodule + parent). Not `forge
+          # install` — foundry.toml's libs=['empty-lib'] is a deliberate no-op it would try
+          # to git-submodule.
+          git -C "$GITHUB_WORKSPACE" submodule update --init --recursive l1-contracts/lib/nitro-validator
+          ./bootstrap.sh build
 
       - name: Download compiled noir artifacts
         # @oxide/scripts static-imports the asserted_token_contract artifact;
@@ -1111,8 +1125,12 @@ jobs:
         working-directory: l1-contracts
         run: |
           set -euo pipefail
-          forge install
-          forge build
+          # See deploy-bridge: init the nitro-validator submodule, then bootstrap.sh build
+          # (installs l1-contracts node deps + forge-builds submodule + parent). Not `forge
+          # install` — foundry.toml's libs=['empty-lib'] is a deliberate no-op it would try
+          # to git-submodule.
+          git -C "$GITHUB_WORKSPACE" submodule update --init --recursive l1-contracts/lib/nitro-validator
+          ./bootstrap.sh build
 
       - name: Download compiled noir artifacts
         # @oxide/scripts static-imports the asserted_token_contract artifact.

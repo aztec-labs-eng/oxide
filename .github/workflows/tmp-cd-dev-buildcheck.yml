@@ -205,8 +205,12 @@ jobs:
         run: |
           set -euo pipefail
           forge --version
-          forge install
-          forge build
+          # Mirror cd-dev's deploy jobs (and ci-forge): init the nitro-validator submodule,
+          # then bootstrap.sh build (installs l1-contracts node deps + forge-builds submodule
+          # + parent). Not `forge install` — foundry.toml libs=['empty-lib'] is a no-op it
+          # would try to git-submodule.
+          git -C "$GITHUB_WORKSPACE" submodule update --init --recursive l1-contracts/lib/nitro-validator
+          ./bootstrap.sh build
 
       - name: Download escape-door VKs
         uses: actions/download-artifact@v4
