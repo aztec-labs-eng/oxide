@@ -1,6 +1,8 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
+import { keccak256 } from '@aztec/foundation/crypto/keccak';
+import type { SecpPublicKey } from '@oxide/tee/types.js';
 
 import type { ContractWriteResult } from '@oxide/l1-contracts';
 import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
@@ -33,6 +35,14 @@ async function expectL1Success<T extends ContractWriteResult>(label: string, cal
 }
 
 const ATTESTATIONS_DIR = process.env.TEE_ATTESTATION_DIR ?? '.attestations';
+
+/** Mirror `TEEPortal.sol::registerTee`'s on-chain derivation of the enclave's L1 eth address from
+ *  its secp256k1 signing pubkey. The on-chain storage key for the registration binding is exactly
+ *  this value, so logs and on-disk attestation artifacts must use the same address. */
+function ethAddressFromSecpPublicKey(publicKey: SecpPublicKey): EthAddress {
+  const hash = keccak256(Buffer.concat([publicKey.x.toBuffer(), publicKey.y.toBuffer()]));
+  return new EthAddress(hash.subarray(12));
+}
 
 /** Operator account alias used on L2 by the cd-dev path. Distinct from `deployer` so the two
  *  roles don't share key material. Local dev still uses `deployer` to avoid disturbing existing
@@ -82,9 +92,13 @@ async function main() {
   // ──────────────────────────────────────────────────────────────────────
   console.log('Fetching boot attestation from enclave...');
   const { attestation, userData } = await RemoteTeeSigner.getAttestation(url);
-  const { publicKeyX, publicKeyY, ethAddress, encryptionPublicKey } = userData;
+  const { publicKeyX, publicKeyY, encryptionPublicKey } = userData;
+  // L1 derives the enclave's eth address from `(publicKeyX || publicKeyY)` at registration time,
+  // so we don't pass it in. Mirror the same derivation locally so logs / on-disk artifacts use the
+  // same identifier the portal binding will be keyed by.
+  const ethAddress = ethAddressFromSecpPublicKey({ x: publicKeyX, y: publicKeyY });
   const expectedUserData = computeAttestationUserData(userData);
-  console.log(`  enclave keys:     eth=${ethAddress} grumpkinX=${publicKeyX} grumpkinY=${publicKeyY}`);
+  console.log(`  enclave keys:     eth=${ethAddress} secp256k1X=0x${publicKeyX.toString()} secp256k1Y=0x${publicKeyY.toString()}`);
   console.log(`  encryption pubkey: 0x${encryptionPublicKey.toString()}`);
   console.log(`  expected userData: 0x${expectedUserData.toString('hex')}`);
   console.log(`  attestation bytes: ${attestation.length}`);
@@ -181,7 +195,7 @@ async function main() {
     event: teeAddedEvent,
   } = await expectL1Success(
     'registerTee',
-    portal.registerTee(attestationTbs, signature, publicKeyX, publicKeyY, ethAddress, encryptionPublicKey, {
+    portal.registerTee(attestationTbs, signature, publicKeyX, publicKeyY, encryptionPublicKey, {
       waitForReceipt: true,
     }),
   );
@@ -197,10 +211,9 @@ async function main() {
         [
           `0x${attestationTbs.toString('hex')}`,
           `0x${signature.toString('hex')}`,
-          publicKeyX.toString(),
-          publicKeyY.toString(),
-          ethAddress.toString(),
-          encryptionPublicKey.toString(),
+          publicKeyX.toString() as `0x${string}`,
+          publicKeyY.toString() as `0x${string}`,
+          encryptionPublicKey.toString() as `0x${string}`,
         ],
         { blockNumber: receipt!.blockNumber },
       );
@@ -236,13 +249,15 @@ async function main() {
   const sender = await getOrCreateAccount(senderAlias, wallet, paymentMethod);
 
   console.log(`Calling consume_signer_registration on L2 as ${senderAlias} (sponsored fee, real proof, ~10s)...`);
+  // The L2 contract takes each secp256k1 coordinate as a (hi, lo) field pair — big-endian halves
+  // of the 32-byte coordinate — to match the on-wire shape used by the L1->L2 mirror message and
+  // the in-circuit `[u128; 2]` layout that `k1_verify::safe_verify_signature` consumes.
+  const xHi = Fr.fromBuffer(Buffer.concat([Buffer.alloc(16), publicKeyX.toBuffer().subarray(0, 16)]));
+  const xLo = Fr.fromBuffer(Buffer.concat([Buffer.alloc(16), publicKeyX.toBuffer().subarray(16, 32)]));
+  const yHi = Fr.fromBuffer(Buffer.concat([Buffer.alloc(16), publicKeyY.toBuffer().subarray(0, 16)]));
+  const yLo = Fr.fromBuffer(Buffer.concat([Buffer.alloc(16), publicKeyY.toBuffer().subarray(16, 32)]));
   const consumeReceipt = await l2Token.methods
-    .consume_signer_registration(
-      EthAddress.fromString(ethAddress.toString()),
-      publicKeyX,
-      publicKeyY,
-      new Fr(leafIndex),
-    )
+    .consume_signer_registration(xHi, xLo, yHi, yLo, new Fr(leafIndex))
     .send({ from: sender.address, fee: { paymentMethod } });
   console.log(
     `  consume tx: ${consumeReceipt.receipt.txHash.toString()} (block ${consumeReceipt.receipt.blockNumber})`,

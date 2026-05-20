@@ -54,12 +54,11 @@ export class EnclaveSession implements EnclaveDispatcher {
   ) {}
 
   static async create(bridgeContext: BridgeContext, attestationProvider: AttestationProvider): Promise<EnclaveSession> {
-    const signer = await LocalTeeSigner.random(bridgeContext);
+    const signer = LocalTeeSigner.random(bridgeContext);
     const encryptionKeypair = await generateEncryptionKeypair();
     const userData = {
       publicKeyX: signer.publicKey.x,
       publicKeyY: signer.publicKey.y,
-      ethAddress: signer.ethAddress,
       encryptionPublicKey: Buffer32.fromBuffer(encryptionKeypair.publicKey),
     };
     const attestationUserData = computeAttestationUserData(userData);

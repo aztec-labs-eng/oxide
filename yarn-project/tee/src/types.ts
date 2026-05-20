@@ -1,4 +1,4 @@
-import { Fr, GrumpkinScalar, type Point } from '@aztec/aztec.js/fields';
+import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { Poseidon2Sponge, SpongeBlob } from '@aztec/blob-lib';
 import {
   ARCHIVE_HEIGHT,
@@ -154,20 +154,24 @@ export const ArchivedTxEffectsHintsSchema = zodFor<ArchivedTxEffectsHints>()(
 export const MAX_EXITS = 1;
 export const FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT = 10;
 
-/** Grumpkin Schnorr signature (s, e) split into 128-bit halves to fit BN254 Fields. */
-export interface GrumpkinPoseidonSignature {
+/**
+ * Secp256k1 ECDSA signature `(r, s)` split into two big-endian 128-bit halves apiece, matching
+ * `k1_verify::Signature` in `asserted_token_contract`. Each half is carried as an `Fr` whose value
+ * is bounded to `[0, 2^128)`, so it serialises into one Noir `u128` field per slot.
+ */
+export interface K1NoteSignature {
   sLo: Fr;
   sHi: Fr;
-  eLo: Fr;
-  eHi: Fr;
+  rLo: Fr;
+  rHi: Fr;
 }
 
-export const GrumpkinPoseidonSignatureSchema = zodFor<GrumpkinPoseidonSignature>()(
+export const K1NoteSignatureSchema = zodFor<K1NoteSignature>()(
   z.object({
     sLo: schemas.Fr,
     sHi: schemas.Fr,
-    eLo: schemas.Fr,
-    eHi: schemas.Fr,
+    rLo: schemas.Fr,
+    rHi: schemas.Fr,
   }),
 );
 
@@ -191,10 +195,10 @@ export interface SpendValidationData {
   masterNullifierHidingKey: GrumpkinScalar;
   creationEffects: TxEffect;
   hints: AncestorEffectsHints;
-  signature: GrumpkinPoseidonSignature;
+  signature: K1NoteSignature;
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   /**
-   * Public-data inclusion proof that the TEE signer's grumpkin pubkey is in `approved_signers`
+   * Public-data inclusion proof that the TEE signer's secp256k1 pubkey is in `approved_signers`
    * (value == 1) at the operation's anchor block. Authenticates the signer against the L1->L2
    * registration message that wrote the entry on L2.
    */
@@ -208,7 +212,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
     masterNullifierHidingKey: GrumpkinScalar.schema,
     creationEffects: TxEffect.schema,
     hints: AncestorEffectsHintsSchema,
-    signature: GrumpkinPoseidonSignatureSchema,
+    signature: K1NoteSignatureSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     signerApprovalWitness: PublicDataWitness.schema,
   }),
@@ -316,8 +320,8 @@ export const TokenOperationSchema = zodFor<TokenOperation>()(
  * directly as `initiation` without the caller having to spread the fields.
  */
 export interface SignTokenOperationOutput {
-  signatures: GrumpkinPoseidonSignature[];
-  exitSignatures: GrumpkinPoseidonSignature[];
+  signatures: K1NoteSignature[];
+  exitSignatures: K1NoteSignature[];
   requiredNullifiers: Fr[];
   teeNotes: Fr[];
   exitMessageHashes: Fr[];
@@ -325,8 +329,8 @@ export interface SignTokenOperationOutput {
 
 export const SignTokenOperationOutputSchema = zodFor<SignTokenOperationOutput>()(
   z.object({
-    signatures: z.array(GrumpkinPoseidonSignatureSchema),
-    exitSignatures: z.array(GrumpkinPoseidonSignatureSchema),
+    signatures: z.array(K1NoteSignatureSchema),
+    exitSignatures: z.array(K1NoteSignatureSchema),
     requiredNullifiers: z.array(schemas.Fr),
     teeNotes: z.array(schemas.Fr),
     exitMessageHashes: z.array(schemas.Fr),
@@ -337,13 +341,13 @@ export interface ExitFinalizationInput {
   archiveRoot: Fr;
   creationEffects: TxEffect;
   hints: ArchivedTxEffectsHints;
-  signature: GrumpkinPoseidonSignature;
+  signature: K1NoteSignature;
   exit: OutboxExit;
   // Path to check that the tx.anchorBlockHash in metadata is a member of archive root
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   /**
-   * Public-data inclusion proof that the TEE signer's grumpkin pubkey is approved at the burn tx's
-   * block. Verified against `hints.txBlockHeader.state.partial.publicDataTree.root`, which is
+   * Public-data inclusion proof that the TEE signer's secp256k1 pubkey is approved at the burn
+   * tx's block. Verified against `hints.txBlockHeader.state.partial.publicDataTree.root`, which is
    * already authenticated by `checkAncestorEffectsHintsAtArchiveRoot` (txBlockHeader's hash is
    * proven to be a leaf of `archiveRoot`).
    */
@@ -355,7 +359,7 @@ export const ExitFinalizationInputSchema = zodFor<ExitFinalizationInput>()(
     archiveRoot: schemas.Fr,
     creationEffects: TxEffect.schema,
     hints: ArchivedTxEffectsHintsSchema,
-    signature: GrumpkinPoseidonSignatureSchema,
+    signature: K1NoteSignatureSchema,
     exit: OutboxExitSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     signerApprovalWitness: PublicDataWitness.schema,
@@ -548,12 +552,37 @@ export class TeeSignedData {
 }
 
 /**
+ * Uncompressed secp256k1 public key as a pair of 32-byte big-endian coordinates. Each coordinate
+ * is wider than a BN254 field, so anything that has to feed the pubkey into a Noir/poseidon
+ * digest must split each coordinate into two big-endian `u128` halves first — see
+ * `secpPubKeyToFieldHalves` and the `TEEMetadata` mirror on the Noir side.
+ */
+export interface SecpPublicKey {
+  x: Buffer32;
+  y: Buffer32;
+}
+
+/**
+ * Split a 32-byte big-endian secp256k1 coordinate into a pair of `Fr`s each holding the high
+ * (bytes 0..16) and low (bytes 16..32) 128 bits. Mirrors the (hi, lo) field-pair layout the
+ * L2 contract uses for `TEEMetadata` and for `approved_signers` keying.
+ */
+export function splitSecpCoord(coord: Buffer32): { hi: Fr; lo: Fr } {
+  const buf = coord.toBuffer();
+  const hiBuf = Buffer.alloc(32);
+  buf.copy(hiBuf, 16, 0, 16);
+  const loBuf = Buffer.alloc(32);
+  buf.copy(loBuf, 16, 16, 32);
+  return { hi: Fr.fromBuffer(hiBuf), lo: Fr.fromBuffer(loBuf) };
+}
+
+/**
  * Surface a TEE signer implementation must expose to the rest of the system.
  * Lets consumers (oxide-client operations, bridge fixtures) depend only on this contract so
  * the local in-process signer can be swapped for e.g. a remote TEE attestation service.
  */
 export interface TeeSigner {
-  readonly publicKey: Point;
+  readonly publicKey: SecpPublicKey;
   readonly ethAddress: EthAddress;
   /** X25519 encryption pubkey published in the TEE's user_data — bound at registration time. */
   readonly encryptionPublicKey: Buffer32;
@@ -572,14 +601,43 @@ export interface TeeSigner {
   ): Promise<FrozenMessageEscapeDoorFinalizationOutput>;
 }
 
+/**
+ * On-wire shape of `da::TEEMetadata` in the L2 token contract: each secp256k1 coordinate of the
+ * enclave's signing pubkey is split into a (hi, lo) pair of 128-bit-bounded fields (big-endian
+ * halves of the 32-byte coordinate). The capsule carries the 5 fields in this struct's order, and
+ * `validation.nr` feeds the (hi, lo) pairs into `k1_verify::safe_verify_signature` as `[u128; 2]`.
+ */
 export class TEEMetadata {
   constructor(
-    public readonly pubKeyX: Fr,
-    public readonly pubKeyY: Fr,
+    public readonly pubKeyXHi: Fr,
+    public readonly pubKeyXLo: Fr,
+    public readonly pubKeyYHi: Fr,
+    public readonly pubKeyYLo: Fr,
     public readonly anchorBlockHash: BlockHash,
   ) {}
 
-  toFields(): Fr[] {
-    return [this.pubKeyX, this.pubKeyY, this.anchorBlockHash.toField()];
+  static fromPublicKey(publicKey: SecpPublicKey, anchorBlockHash: BlockHash): TEEMetadata {
+    const x = splitSecpCoord(publicKey.x);
+    const y = splitSecpCoord(publicKey.y);
+    return new TEEMetadata(x.hi, x.lo, y.hi, y.lo, anchorBlockHash);
   }
+
+  /** Reassemble the enclave's k1 pubkey from the four `(hi, lo)` field halves. Inverse of
+   *  `fromPublicKey`. */
+  publicKey(): SecpPublicKey {
+    return {
+      x: joinSecpCoord(this.pubKeyXHi, this.pubKeyXLo),
+      y: joinSecpCoord(this.pubKeyYHi, this.pubKeyYLo),
+    };
+  }
+
+  toFields(): Fr[] {
+    return [this.pubKeyXHi, this.pubKeyXLo, this.pubKeyYHi, this.pubKeyYLo, this.anchorBlockHash.toField()];
+  }
+}
+
+function joinSecpCoord(hi: Fr, lo: Fr): Buffer32 {
+  const hiBuf = hi.toBuffer().subarray(16, 32);
+  const loBuf = lo.toBuffer().subarray(16, 32);
+  return Buffer32.fromBuffer(Buffer.concat([hiBuf, loBuf]));
 }

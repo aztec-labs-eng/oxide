@@ -1,6 +1,6 @@
 use aztec::macros::aztec;
 
-mod schnorr;
+mod k1_verify;
 mod asserted_note;
 mod effects;
 mod validation;
@@ -97,25 +97,31 @@ pub contract AssertedToken {
             .call(self.context)
     }
 
-    // Consumes an L1 -> L2 registration message emitted by `TEEPortal.sol::addTee` and writes
-    // the approved-signer entry on L2. The caller supplies the `(tee, pub_key_x, pub_key_y)`
-    // tuple that was stored on L1; this function rebuilds the content hash from it and asks
-    // `consume_l1_to_l2_message` to prove the message exists. If the tuple has been tampered
-    // with, the content hash will not match any inbox leaf and consumption reverts.
+    // Consumes an L1 -> L2 registration message emitted by `TEEPortal.sol::registerTee` and writes
+    // the approved-signer entry on L2. The caller supplies the secp256k1 pubkey coordinates split
+    // into (hi, lo) halves (each a u128-bounded field, big-endian halves of the 32-byte coordinate);
+    // this function rebuilds the content hash from them and asks `consume_l1_to_l2_message` to
+    // prove the message exists. If the tuple has been tampered with, the content hash will not
+    // match any inbox leaf and consumption reverts.
     //
-    // `tee` is only used to bind the content hash to the same Secp256k1 identity the L1
-    // portal registered; the L2 contract itself only needs the Grumpkin pubkey to populate
-    // `approved_signers`.
+    // The L1 storage key is the enclave's eth address, which is derived from the same pubkey by
+    // L1 at registration time. L2 only needs the pubkey itself to populate `approved_signers`.
     #[external("public")]
     fn consume_signer_registration(
-        tee: EthAddress,
-        pub_key_x: Field,
-        pub_key_y: Field,
+        pub_key_x_hi: Field,
+        pub_key_x_lo: Field,
+        pub_key_y_hi: Field,
+        pub_key_y_lo: Field,
         message_leaf_index: Field,
     ) {
         let portal = self.storage.portal_address.read();
 
-        let content_hash = get_register_signer_content_hash(tee, pub_key_x, pub_key_y);
+        let content_hash = get_register_signer_content_hash(
+            pub_key_x_hi,
+            pub_key_x_lo,
+            pub_key_y_hi,
+            pub_key_y_lo,
+        );
 
         self.context.consume_l1_to_l2_message(
             content_hash,
@@ -124,7 +130,13 @@ pub contract AssertedToken {
             message_leaf_index,
         );
 
-        self.storage.approved_signers.at(poseidon2_hash([pub_key_x, pub_key_y])).write(true);
+        self
+            .storage
+            .approved_signers
+            .at(
+                poseidon2_hash([pub_key_x_hi, pub_key_x_lo, pub_key_y_hi, pub_key_y_lo]),
+            )
+            .write(true);
     }
 
     #[external("utility")]

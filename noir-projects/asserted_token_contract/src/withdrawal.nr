@@ -1,4 +1,4 @@
-use super::{effects::emit_withdrawal_effect, schnorr::Signature, strict_mode::is_strict_mode};
+use super::{effects::emit_withdrawal_effect, k1_verify::Signature, strict_mode::is_strict_mode};
 use aztec::{
     context::PrivateContext,
     oracle::capsules,

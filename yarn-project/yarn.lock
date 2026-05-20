@@ -5046,6 +5046,7 @@ __metadata:
     "@hpke/chacha20poly1305": "npm:^1.8.0"
     "@hpke/core": "npm:^1.9.0"
     "@jest/globals": "npm:^30.0.0"
+    "@noble/curves": "npm:=1.7.0"
     "@oxide/tee-attestation": "workspace:^"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"

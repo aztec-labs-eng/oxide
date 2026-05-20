@@ -130,7 +130,9 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
   function test_GivenRealNitroFixture_WhenRegisterTeeIsCalled_ThenUserDataMismatchReverts() external {
     // End-to-end through `registerTee` with the real fixture. If any caller-supplied key material
     // differs from what the enclave committed to `user_data`, the portal computes a different
-    // sha256 preimage and the call reverts with InvalidTEERegistrationUserData.
+    // sha256 preimage and the call reverts with `InvalidTEERegistrationUserData`. To exercise that
+    // specific revert path we feed the secp256k1 generator `(Gx, Gy)` — a known on-curve point
+    // that satisfies the earlier on-curve gate but does not match what the attestation committed.
     //
     // This still gates *every* check ahead of user_data validation on real Nitro plumbing — COSE
     // signature, certificate chain, PCR0 lookup, and attestation freshness — so the negative case
@@ -145,15 +147,11 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
     vm.prank(OWNER);
     portal.setApprovedTeePcr0(keccak256(FIXTURE_PCR0), true);
 
+    bytes32 generatorX = bytes32(0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798);
+    bytes32 generatorY = bytes32(0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8);
+
     vm.expectRevert(TEERegistrationLib.InvalidTEERegistrationUserData.selector);
-    portal.registerTee(
-      attestationTbs,
-      signature,
-      FIXTURE_PUBLIC_KEY_X,
-      FIXTURE_PUBLIC_KEY_Y,
-      FIXTURE_REPORTED_TEE,
-      FIXTURE_X25519_PUBLIC_KEY
-    );
+    portal.registerTee(attestationTbs, signature, generatorX, generatorY, FIXTURE_X25519_PUBLIC_KEY);
   }
 
   function _slice(bytes memory _data, uint256 _start, uint256 _length) internal pure returns (bytes memory out) {

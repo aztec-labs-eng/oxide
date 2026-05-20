@@ -5,7 +5,7 @@ use super::{
         extract_tee_notes_da_component, extract_tee_required_nullifiers_da_component, MAX_EXITS,
         TEEMetadata,
     },
-    schnorr::Signature,
+    k1_verify::Signature,
     utils::is_block_in_archive,
 };
 use aztec::{
@@ -90,17 +90,32 @@ fn validate_signature(
     aztec::protocol::logging::debug_log("Validating signature");
 
     aztec::protocol::logging::debug_log_format(
-        "Public key: {0}, {1}",
-        [da_components.metadata.pub_key_x, da_components.metadata.pub_key_y],
+        "Public key x: {0}, {1}",
+        [da_components.metadata.pub_key_x_hi, da_components.metadata.pub_key_x_lo],
+    );
+    aztec::protocol::logging::debug_log_format(
+        "Public key y: {0}, {1}",
+        [da_components.metadata.pub_key_y_hi, da_components.metadata.pub_key_y_lo],
     );
     aztec::protocol::logging::debug_log_format("Signature: {}", signature.serialize());
     aztec::protocol::logging::debug_log_format("Signed data: {}", signed_data.serialize());
 
-    crate::schnorr::verify(
-        da_components.metadata.pub_key_x,
-        da_components.metadata.pub_key_y,
+    // Hash the same TeeSignedData layout the Grumpkin signer used and feed the resulting field
+    // into ECDSA-secp256k1 verification. The k1_verify wrapper does `.to_be_bytes()` on
+    // `message_hash` before handing it to the blackbox, so the field commitment doubles as a
+    // 32-byte digest with zero ambiguity in either direction.
+    let msg_hash = poseidon2_hash(signed_data.serialize());
+    crate::k1_verify::safe_verify_signature(
+        [
+            da_components.metadata.pub_key_x_hi as u128,
+            da_components.metadata.pub_key_x_lo as u128,
+        ],
+        [
+            da_components.metadata.pub_key_y_hi as u128,
+            da_components.metadata.pub_key_y_lo as u128,
+        ],
         signature,
-        signed_data.serialize(),
+        msg_hash,
     )
 }
 
@@ -180,7 +195,12 @@ unconstrained fn validate_signer_registration(metadata: TEEMetadata) -> bool {
     let util_ctx = UtilityContext::new();
     let approved_signers: Map<Field, PublicMutable<bool, UtilityContext>, UtilityContext> =
         Map::new(util_ctx, APPROVED_SIGNERS_SLOT);
-    let signer_key = poseidon2_hash([metadata.pub_key_x, metadata.pub_key_y]);
+    let signer_key = poseidon2_hash([
+        metadata.pub_key_x_hi,
+        metadata.pub_key_x_lo,
+        metadata.pub_key_y_hi,
+        metadata.pub_key_y_lo,
+    ]);
     approved_signers.at(signer_key).read()
 }
 

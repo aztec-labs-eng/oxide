@@ -10,7 +10,7 @@ export interface TeeAttestationVerificationInput {
    */
   trustedRootCertificates: Buffer[];
   /**
-   * Caller-known TEE user data. The function recomputes the canonical 128-byte `user_data` SHA-256
+   * Caller-known TEE user data. The function recomputes the canonical `user_data` SHA-256
    * commitment from these and asserts the parsed attestation's `user_data` matches it. Used to
    * confirm an attestation was produced by an enclave the caller already trusts the keys of.
    */
@@ -25,7 +25,7 @@ export interface TeeAttestationVerificationInput {
  * Higher-level wrapper around `verifyNitroAttestation`: recomputes the canonical
  * `user_data` SHA-256 commitment from `keys` and asserts the document binds it before returning
  * the parsed payload. Use when the caller knows which keys an attestation should commit to —
- * e.g. registering a TEE whose pubkey/eth-address/X25519 are already established off-chain.
+ * e.g. registering a TEE whose secp256k1 pubkey and X25519 key are already established off-chain.
  */
 export function verifyTeeAttestation(input: TeeAttestationVerificationInput): ParsedNitroAttestation {
   const expectedUserData = computeAttestationUserData(input.userData);

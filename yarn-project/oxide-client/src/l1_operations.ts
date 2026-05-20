@@ -16,7 +16,7 @@ import type { ContractWriteResult, DepositEvent, TEEPortalContract, WriteOptions
 import { computeStealthRecipientHash, getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
 import type {
   ExitFinalizationOutput,
-  GrumpkinPoseidonSignature,
+  K1NoteSignature,
   SignTokenOperationOutput,
   TeeSigner,
   TokenOperation,
@@ -305,7 +305,7 @@ export async function withdrawFrozenMessage(
 interface WithdrawalInputs {
   txHash: TxHash;
   anchorBlockHash: BlockHash;
-  exitSignature: GrumpkinPoseidonSignature;
+  exitSignature: K1NoteSignature;
   l1Recipient: EthAddress;
   amount: bigint;
 }
@@ -451,7 +451,7 @@ async function signWithdrawFinalization(
     /** Hash of the burn-side anchor block (operation anchor). */
     anchorBlockHash: BlockHash;
     /** TEE exit signature. */
-    exitSignature: GrumpkinPoseidonSignature;
+    exitSignature: K1NoteSignature;
     archive: ArchiveRef;
     l1Recipient: EthAddress;
     amount: bigint;
@@ -474,8 +474,7 @@ async function signWithdrawFinalization(
   const signerApprovalWitness = await fetchSignerApprovalWitness(
     node,
     contract,
-    signer.publicKey.x,
-    signer.publicKey.y,
+    signer.publicKey,
     await hints.txEffectsHints.txBlockHeader.hash(),
   );
 

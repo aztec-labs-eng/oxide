@@ -216,7 +216,7 @@ export async function submit(
     tokenOperation.createdNotes.map(async (note, j) => {
       const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, note.randomness]);
       const sig = signatures[j];
-      return new Capsule(contract.address, slot, [sig.sLo, sig.sHi, sig.eLo, sig.eHi]);
+      return new Capsule(contract.address, slot, [sig.sLo, sig.sHi, sig.rLo, sig.rHi]);
     }),
   );
   const dummyCapsules = await Promise.all(
@@ -236,7 +236,7 @@ export async function submit(
       const contentHash = getWithdrawContentHash(op.l1Recipient, op.amount);
       const slot = await poseidon2Hash([WITHDRAWAL_SIGNATURE_CAPSULE_SLOT, contentHash]);
       const sig = signOutput.exitSignatures[k];
-      return new Capsule(contract.address, slot, [sig.sLo, sig.sHi, sig.eLo, sig.eHi]);
+      return new Capsule(contract.address, slot, [sig.sLo, sig.sHi, sig.rLo, sig.rHi]);
     }),
   );
 
@@ -259,7 +259,7 @@ export async function submit(
         buildTeeRequiredNullifiersCapsule(contract.address, requiredNullifiers),
         buildTeeMetadataCapsule(
           contract.address,
-          new TEEMetadata(signer.publicKey.x, signer.publicKey.y, await tokenOperation.anchorBlockHeader.hash()),
+          TEEMetadata.fromPublicKey(signer.publicKey, await tokenOperation.anchorBlockHeader.hash()),
         ),
         buildTeeExitMessageHashesCapsule(contract.address, exitMessageHashes),
       ],

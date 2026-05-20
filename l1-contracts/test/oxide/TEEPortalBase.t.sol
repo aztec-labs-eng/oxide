@@ -161,29 +161,29 @@ abstract contract TEEPortalBase is Test {
   }
 
   function _registerSigner() internal {
-    bytes32 userData =
-      _registrationUserData(TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_TEE_SIGNER, TEST_X25519_PUBLIC_KEY);
+    bytes32 userData = _registrationUserData(TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_X25519_PUBLIC_KEY);
     // Mock attestation layout: PCR0 (48 bytes) || user_data (32 bytes). The signing pubkey and
-    // X25519 key live in `user_data` now and are passed to `registerTee` directly, not embedded.
+    // X25519 key live in `user_data` and are passed to `registerTee` directly, not embedded.
     bytes memory attestationTbs = bytes.concat(TEST_TEE_PCR0, abi.encodePacked(userData));
 
     vm.prank(OWNER);
     portal.setApprovedTeePcr0(keccak256(TEST_TEE_PCR0), true);
     nitroValidator.setRegistrationPtrs(uint64(block.timestamp * 1000), 0, 48);
     portal.registerTee(
-      attestationTbs, hex"1234", TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_TEE_SIGNER, TEST_X25519_PUBLIC_KEY
+      attestationTbs, hex"1234", TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_X25519_PUBLIC_KEY
     );
   }
 
   /// @dev Mirrors `TEERegistrationLib.validateUserData` so tests can compute the expected
-  ///      `user_data` for a given signing pubkey + eth address + X25519 key. Bridge-context
-  ///      fields are NOT part of the preimage — see `TEERegistrationLib.UserDataBinding`.
-  function _registrationUserData(bytes32 _pubKeyX, bytes32 _pubKeyY, address _tee, bytes32 _x25519PubKey)
+  ///      `user_data` for a given signing pubkey + X25519 key. The L1 eth address is derived from
+  ///      the pubkey on registration and is NOT part of the preimage — see
+  ///      `TEERegistrationLib.UserDataBinding`.
+  function _registrationUserData(bytes32 _pubKeyX, bytes32 _pubKeyY, bytes32 _x25519PubKey)
     internal
     pure
     returns (bytes32)
   {
-    return sha256(abi.encodePacked(bytes12("oxide-tee/v1"), _pubKeyX, _pubKeyY, _tee, _x25519PubKey));
+    return sha256(abi.encodePacked(bytes12("oxide-tee/v1"), _pubKeyX, _pubKeyY, _x25519PubKey));
   }
 
   function _setCheckpoint(uint256 _epochNumber, bytes32 _outHash) internal {

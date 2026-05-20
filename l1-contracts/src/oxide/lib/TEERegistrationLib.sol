@@ -51,10 +51,10 @@ library TEERegistrationLib {
   bytes12 internal constant ATTESTATION_USER_DATA_DOMAIN = bytes12("oxide-tee/v1");
 
   /// @notice Caller-supplied keys committed inside the Nitro `user_data`. `pubKeyX/Y` is the
-  ///         enclave-generated Grumpkin pubkey — bound in user_data and mirrored to L2 by
-  ///         `registerTee`. `x25519PubKey` is the enclave's encryption key. The TEE's L1 eth
-  ///         address (`tee`) is tracked separately so it can serve as the registration storage key
-  ///         and ECDSA withdrawal signer identity without being duplicated inside the keys struct.
+  ///         enclave's secp256k1 signing pubkey — bound in `user_data`, mirrored to L2 by
+  ///         `registerTee`, and used both to derive the L1 storage key (`address tee`) via keccak
+  ///         and as the public key against which note / exit / withdrawal signatures verify.
+  ///         `x25519PubKey` is the enclave's encryption key.
   struct TEEKeys {
     bytes32 pubKeyX;
     bytes32 pubKeyY;
@@ -86,12 +86,12 @@ library TEERegistrationLib {
 
   /// @notice Inputs to the Nitro `user_data` SHA-256 commitment. Deployment-context fields
   ///         (portal, chainId, l2Bridge, rollupVersion, etc.) are intentionally absent — those are
-  ///         hard-coded into the enclave image, so PCR0 already commits to them. Approving a
-  ///         specific PCR0 implicitly fixes the deployment context that enclave code serves.
+  ///         hard-coded into the enclave image, so PCR0 already commits to them. The L1 eth address
+  ///         is intentionally absent too: it's a deterministic keccak of `(pubKeyX || pubKeyY)`,
+  ///         derived on registration, so binding it separately would be redundant.
   struct UserDataBinding {
     bytes32 pubKeyX;
     bytes32 pubKeyY;
-    address tee;
     bytes32 x25519PubKey;
   }
 
@@ -109,6 +109,11 @@ library TEERegistrationLib {
 
   /// @notice Raised when the derived TEE eth address is the zero address.
   error ZeroTEE();
+  /// @notice Raised when the supplied `(pubKeyX, pubKeyY)` is not on the secp256k1 curve.
+  ///         `k1_verify::safe_verify_signature` assumes the registered pubkey is on-curve, so this
+  ///         check guards the L2 verification path from undefined ECDSA behaviour against an
+  ///         off-curve point.
+  error OffCurveTEEPubKey();
   /// @notice Raised when registering a TEE that's already in `$teeBindings`.
   error AlreadyRegistered();
   /// @notice Raised when the Nitro attestation does not include PCR0.
@@ -189,6 +194,9 @@ library TEERegistrationLib {
   /**
    * @notice Run the full attestation pipeline + record the TEE binding + send the L2 mirror
    *         message + emit `TEEAdded`. The portal's `registerTee` is a thin wrapper around this.
+   * @dev The L1 storage key for the binding is derived from `_keys.pubKeyX/Y` via keccak, so the
+   *      caller does NOT supply an eth address. This keeps the attestation user_data preimage
+   *      smaller and matches the secp256k1-recover identity used by L1 withdrawal signatures.
    */
   function registerTee(
     bytes calldata _attestationTbs,
@@ -196,11 +204,12 @@ library TEERegistrationLib {
     mapping(bytes32 pcr0Hash => bool approved) storage _approvedPcr0,
     mapping(address tee => TEEBinding binding) storage _bindings,
     PortalContext memory _ctx,
-    address _tee,
     TEEKeys memory _keys
-  ) internal returns (bytes32 key, uint256 index) {
-    bytes32 pcr0Hash = _validateAttestation(_attestationTbs, _signature, _approvedPcr0, _ctx, _tee, _keys);
-    return _recordBinding(_bindings, _ctx, _tee, _keys, pcr0Hash);
+  ) internal returns (address tee, bytes32 key, uint256 index) {
+    require(isOnCurveSecp256k1(_keys.pubKeyX, _keys.pubKeyY), OffCurveTEEPubKey());
+    tee = address(uint160(uint256(keccak256(abi.encodePacked(_keys.pubKeyX, _keys.pubKeyY)))));
+    bytes32 pcr0Hash = _validateAttestation(_attestationTbs, _signature, _approvedPcr0, _ctx, _keys);
+    (key, index) = _recordBinding(_bindings, _ctx, tee, _keys, pcr0Hash);
   }
 
   /// @dev The attestation half of `registerTee`. Split out so via_ir doesn't have to keep the
@@ -210,7 +219,6 @@ library TEERegistrationLib {
     bytes calldata _signature,
     mapping(bytes32 pcr0Hash => bool approved) storage _approvedPcr0,
     PortalContext memory _ctx,
-    address _tee,
     TEEKeys memory _keys
   ) private returns (bytes32 pcr0Hash) {
     INitroValidator.Ptrs memory ptrs = _ctx.validator.validateAttestation(_attestationTbs, _signature);
@@ -218,7 +226,7 @@ library TEERegistrationLib {
     validateUserData(
       _attestationTbs,
       ptrs,
-      UserDataBinding({pubKeyX: _keys.pubKeyX, pubKeyY: _keys.pubKeyY, tee: _tee, x25519PubKey: _keys.x25519PubKey})
+      UserDataBinding({pubKeyX: _keys.pubKeyX, pubKeyY: _keys.pubKeyY, x25519PubKey: _keys.x25519PubKey})
     );
   }
 
@@ -234,9 +242,10 @@ library TEERegistrationLib {
     require(_bindings[_tee].pcr0Hash == bytes32(0), AlreadyRegistered());
     _bindings[_tee] = TEEBinding({pcr0Hash: _pcr0Hash, keys: _keys});
 
-    // L2 mirror message commits the Grumpkin pubkey (`pubKeyX/Y`) — same field user_data binds.
+    // L2 mirror message commits the secp256k1 pubkey (`pubKeyX/Y`) — same fields user_data binds.
+    // L2 doesn't need the eth address; it derives the same identity from the pubkey when needed.
     bytes32 contentHash = Hash.sha256ToField(
-      abi.encodeWithSignature("register_signer(address,bytes32,bytes32)", _tee, _keys.pubKeyX, _keys.pubKeyY)
+      abi.encodeWithSignature("register_signer(bytes32,bytes32)", _keys.pubKeyX, _keys.pubKeyY)
     );
 
     (key, index) = _ctx.inbox
@@ -247,6 +256,30 @@ library TEERegistrationLib {
       );
 
     emit TEEAdded(_tee, _keys.pubKeyX, _keys.pubKeyY, _keys.x25519PubKey, key, index);
+  }
+
+  /// @notice secp256k1 prime: 2**256 - 2**32 - 2**9 - 2**8 - 2**7 - 2**6 - 2**4 - 1.
+  uint256 internal constant SECP256K1_P = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f;
+
+  /**
+   * @notice Check that `(x, y)` lies on the secp256k1 curve `y^2 = x^3 + 7 (mod p)`, with both
+   *         coordinates < p. The on-curve invariant is what `k1_verify` relies on inside the L2
+   *         circuit, so registration is the right place to enforce it.
+   */
+  function isOnCurveSecp256k1(bytes32 _x, bytes32 _y) internal pure returns (bool) {
+    uint256 x = uint256(_x);
+    uint256 y = uint256(_y);
+    if (x >= SECP256K1_P || y >= SECP256K1_P) {
+      return false;
+    }
+    // Excluding the point at infinity (0, 0) keeps the on-curve set free of an element that
+    // wouldn't be a meaningful pubkey anyway.
+    if (x == 0 && y == 0) {
+      return false;
+    }
+    uint256 lhs = mulmod(y, y, SECP256K1_P);
+    uint256 rhs = addmod(mulmod(x, mulmod(x, x, SECP256K1_P), SECP256K1_P), 7, SECP256K1_P);
+    return lhs == rhs;
   }
 
   function validatePcr0(
@@ -267,14 +300,15 @@ library TEERegistrationLib {
   /**
    * @notice Recompute the Nitro `user_data` SHA-256 commitment and compare it to the one in the
    *         attestation document.
-   * @dev The preimage is exactly the 128-byte layout the enclave hashes:
+   * @dev The preimage is exactly the 108-byte layout the enclave hashes:
    *
-   *        domain (12) || pubKeyX (32) || pubKeyY (32) || ethAddress (20) || x25519PubKey (32)
+   *        domain (12) || pubKeyX (32) || pubKeyY (32) || x25519PubKey (32)
    *
    *      Deployment-context fields (portal, chainId, l2Bridge, rollupVersion, etc.) are NOT bound
    *      here — they're hard-coded into the enclave image, so PCR0 already commits to which
    *      deployment the enclave was built for. Approving a specific PCR0 implicitly fixes the
-   *      deployment context.
+   *      deployment context. The L1 eth address is intentionally absent: it's a deterministic
+   *      keccak of `(pubKeyX || pubKeyY)`, so binding it here would be redundant.
    */
   function validateUserData(
     bytes calldata _attestationTbs,
@@ -291,12 +325,10 @@ library TEERegistrationLib {
     require(actualUserData == expectedUserData, InvalidTEERegistrationUserData());
   }
 
-  /// @dev Builds the 128-byte preimage and SHA-256s it.
+  /// @dev Builds the 108-byte preimage and SHA-256s it.
   function _userDataDigest(UserDataBinding memory _binding) private pure returns (bytes32) {
     return sha256(
-      abi.encodePacked(
-        ATTESTATION_USER_DATA_DOMAIN, _binding.pubKeyX, _binding.pubKeyY, _binding.tee, _binding.x25519PubKey
-      )
+      abi.encodePacked(ATTESTATION_USER_DATA_DOMAIN, _binding.pubKeyX, _binding.pubKeyY, _binding.x25519PubKey)
     );
   }
 

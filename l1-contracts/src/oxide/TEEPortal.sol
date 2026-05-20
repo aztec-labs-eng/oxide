@@ -312,22 +312,21 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /**
    * @notice Permissionlessly register a TEE whose Nitro attestation proves an approved PCR0.
    * @dev See `TEERegistrationLib.registerTee` for the full pipeline (PCR0 / user_data binding /
-   *      L2 mirror message). The portal owns the storage + immutables and delegates everything
-   *      else to the lib.
+   *      on-curve check / address derivation / L2 mirror message). The portal owns the storage +
+   *      immutables and delegates everything else to the lib.
    */
   function registerTee(
     bytes calldata _attestationTbs,
     bytes calldata _signature,
     bytes32 _teePubKeyX,
     bytes32 _teePubKeyY,
-    address _tee,
     bytes32 _x25519PubKey
   ) external override(ITEEPortal) returns (bytes32 key, uint256 index) {
     require($initialized, Uninitialized());
     TEERegistrationLib.TEEKeys memory keys =
       TEERegistrationLib.TEEKeys({pubKeyX: _teePubKeyX, pubKeyY: _teePubKeyY, x25519PubKey: _x25519PubKey});
-    return TEERegistrationLib.registerTee(
-      _attestationTbs, _signature, $approvedTeePcr0, $teeBindings, _portalContext(), _tee, keys
+    (, key, index) = TEERegistrationLib.registerTee(
+      _attestationTbs, _signature, $approvedTeePcr0, $teeBindings, _portalContext(), keys
     );
   }
 

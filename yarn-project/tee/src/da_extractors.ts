@@ -20,7 +20,8 @@ const TEE_EXIT_MESSAGE_HASHES_DA_TAG = sha256ToField([Buffer.from('oxideTeeExitM
 const DA_TAG_INDEX = 1;
 const DA_PAYLOAD_OFFSET = 2;
 
-const METADATA_SERIALIZED_LEN = 3;
+// TEEMetadata: pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash — see types.ts.
+const METADATA_SERIALIZED_LEN = 5;
 
 /**
  * Finds the unique private log in `effect` tagged with `daTag`. Throws if zero or more than one
@@ -71,13 +72,15 @@ export function extractExitMessageHashes(effect: TxEffect): Fr[] {
   return allExitMessageHashes.slice(0, MAX_EXITS);
 }
 
-/** Deserializes the TEEMetadata struct (pubKeyX, pubKeyY, anchorBlockHash) from the metadata log. */
+/** Deserialises the TEEMetadata struct from its metadata DA log. Field order matches `TEEMetadata`
+ *  in `types.ts` and `da::TEEMetadata` in the L2 contract: each k1 coordinate is split into a
+ *  (hi, lo) pair of 128-bit-bounded fields, followed by the anchor block hash. */
 export function extractMetadata(effect: TxEffect): TEEMetadata {
   const index = findTaggedDaComponentIndex(effect, TEE_METADATA_DA_TAG);
   const fields = effect.privateLogs[index].fields;
-  const [pubKeyX, pubKeyY, anchorBlockHash] = fields.slice(
+  const [pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash] = fields.slice(
     DA_PAYLOAD_OFFSET,
     DA_PAYLOAD_OFFSET + METADATA_SERIALIZED_LEN,
   );
-  return new TEEMetadata(pubKeyX, pubKeyY, new BlockHash(anchorBlockHash));
+  return new TEEMetadata(pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, new BlockHash(anchorBlockHash));
 }

@@ -1,7 +1,5 @@
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { readFileSync } from 'node:fs';
 
@@ -85,14 +83,13 @@ describe('nitro_fixtures', () => {
     ).toThrow(/Nitro user_data does not match expected binding/);
   });
 
-  test('computeAttestationUserData reproduces the canonical 128-byte SHA-256 preimage', () => {
+  test('computeAttestationUserData reproduces the canonical 108-byte SHA-256 preimage', () => {
     // Sanity-check vector: deterministic inputs → known SHA-256 output. The preimage layout must
     // match `TEERegistrationLib._userDataDigest` byte-for-byte; if either side ever drifts, this
     // assertion catches the divergence before an enclave deployment fails on-chain.
     const keys = {
-      publicKeyX: Fr.fromBuffer(Buffer.alloc(32, 0x11)),
-      publicKeyY: Fr.fromBuffer(Buffer.alloc(32, 0x22)),
-      ethAddress: new EthAddress(Buffer.alloc(20, 0x33)),
+      publicKeyX: new Buffer32(Buffer.alloc(32, 0x11)),
+      publicKeyY: new Buffer32(Buffer.alloc(32, 0x22)),
       encryptionPublicKey: new Buffer32(Buffer.alloc(32, 0x44)),
     };
 
@@ -101,7 +98,6 @@ describe('nitro_fixtures', () => {
         ATTESTATION_USER_DATA_DOMAIN,
         keys.publicKeyX.toBuffer(),
         keys.publicKeyY.toBuffer(),
-        keys.ethAddress.toBuffer(),
         keys.encryptionPublicKey.toBuffer(),
       ]),
     );

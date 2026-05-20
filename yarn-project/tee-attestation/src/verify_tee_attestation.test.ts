@@ -4,8 +4,6 @@
 // the wrapper recomputes the preimage from the supplied `UserData` and compares it to the parsed
 // attestation byte-for-byte.
 import { Buffer32 } from '@aztec/foundation/buffer';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { readFileSync } from 'node:fs';
 
@@ -37,9 +35,8 @@ function fromHex(s: string): Buffer {
 }
 function summaryUserData(s: Summary): UserData {
   return {
-    publicKeyX: Fr.fromBuffer(fromHex(s.teePubKeyX)),
-    publicKeyY: Fr.fromBuffer(fromHex(s.teePubKeyY)),
-    ethAddress: EthAddress.fromString(s.teeEthAddress),
+    publicKeyX: Buffer32.fromBuffer(fromHex(s.teePubKeyX)),
+    publicKeyY: Buffer32.fromBuffer(fromHex(s.teePubKeyY)),
     encryptionPublicKey: Buffer32.fromBuffer(fromHex(s.x25519PubKey)),
   };
 }
@@ -72,7 +69,7 @@ describe('verifyTeeAttestation', () => {
       verifyTeeAttestation({
         attestationDocument: fixture('attestation.cose'),
         trustedRootCertificates: [fixture('root.der')],
-        userData: { ...summaryUserData(s), publicKeyX: new Fr(1n) },
+        userData: { ...summaryUserData(s), publicKeyX: new Buffer32(Buffer.alloc(32, 0x01)) },
       }),
     ).toThrow(/Nitro user_data does not match expected binding/);
   });

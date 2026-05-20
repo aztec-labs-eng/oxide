@@ -19,7 +19,7 @@ import { getCertStagingEntries } from '@oxide/tee-attestation/cabundle.js';
 import { generateTestAttestation } from '@oxide/tee-attestation/fixtures/gen_test_attestation.js';
 import { hashPcr0 } from '@oxide/tee-attestation/pcr0.js';
 import { LocalTeeSigner } from '@oxide/tee/signer.js';
-import type { BridgeContext, TeeSigner } from '@oxide/tee/types.js';
+import { type BridgeContext, type TeeSigner, splitSecpCoord } from '@oxide/tee/types.js';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
@@ -186,7 +186,7 @@ export class BridgeFactory {
       l2Bridge: AztecAddress.ZERO,
       rollupVersion: BigInt(rollupVersion),
     };
-    const draftSigner = existingSigner ?? (await LocalTeeSigner.random(draftBridgeContext));
+    const draftSigner = existingSigner ?? LocalTeeSigner.random(draftBridgeContext);
 
     logger.info('Generating Nitro attestation fixture pinned to the TEE signer keys');
     // Use L1 chain time, not wall clock. The rollup setup warps L1 forward (advanceToNextEpoch on
@@ -196,7 +196,6 @@ export class BridgeFactory {
     const fixture = generateTestAttestation({
       pubKeyX: draftSigner.publicKey.x,
       pubKeyY: draftSigner.publicKey.y,
-      ethAddress: draftSigner.ethAddress,
       x25519PubKey: draftSigner.encryptionPublicKey,
       timestampMillis: Number(l1Block.timestamp) * 1000,
       cabundleCount: 1,
@@ -285,7 +284,6 @@ export class BridgeFactory {
       signature,
       signer.publicKey.x,
       signer.publicKey.y,
-      signer.ethAddress,
       signer.encryptionPublicKey,
       { waitForReceipt: true },
     );
@@ -299,13 +297,10 @@ export class BridgeFactory {
     await this.rollupSetup.makeInboxMessageConsumable(registrationMessageKey);
 
     logger.info('Consuming registration message on L2');
+    const { hi: xHi, lo: xLo } = splitSecpCoord(signer.publicKey.x);
+    const { hi: yHi, lo: yLo } = splitSecpCoord(signer.publicKey.y);
     await contract.methods
-      .consume_signer_registration(
-        signer.ethAddress,
-        signer.publicKey.x,
-        signer.publicKey.y,
-        new Fr(registrationLeafIndex),
-      )
+      .consume_signer_registration(xHi, xLo, yHi, yLo, new Fr(registrationLeafIndex))
       .send({ from: deployer });
 
     if (mintAmount > 0n) {

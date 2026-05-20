@@ -9,7 +9,18 @@ import { CompleteAddress } from '@aztec/stdlib/contract';
 import { NullifierLeafPreimage } from '@aztec/stdlib/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
-import type { GrumpkinPoseidonSignature } from '@oxide/tee/types.js';
+/**
+ * Grumpkin-Schnorr-Poseidon2 signature `(s, e)` split into 128-bit halves. Used by the
+ * frozen-notes escape-door circuit, which verifies the owner's signature under `tpk_m`. Distinct
+ * from the enclave's secp256k1 `K1NoteSignature` — the escape door is a user-side second
+ * authorization factor, not a TEE attestation.
+ */
+export interface EscapeDoorSignature {
+  sLo: Fr;
+  sHi: Fr;
+  eLo: Fr;
+  eHi: Fr;
+}
 
 // Must stay in lockstep with `FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT` in
 // `noir-projects/frozen_notes_escape_door/src/main.nr` and on the L1 portal.
@@ -38,7 +49,7 @@ export class EscapeDoorInputNote {
      * alongside `nhkM`. Zero for padding slots; the circuit's `is_active` gate skips verification
      * there.
      */
-    public readonly signature: GrumpkinPoseidonSignature,
+    public readonly signature: EscapeDoorSignature,
   ) {}
 
   /**

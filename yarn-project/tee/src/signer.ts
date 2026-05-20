@@ -1,4 +1,4 @@
-import { Fr, GrumpkinScalar, Point } from '@aztec/aztec.js/fields';
+import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import {
   ARCHIVE_HEIGHT,
   DomainSeparator,
@@ -9,7 +9,7 @@ import {
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { padArrayEnd } from '@aztec/foundation/collection';
 import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
-import { Secp256k1Signer } from '@aztec/foundation/crypto/secp256k1-signer';
+import { Secp256k1Signer, publicKeyFromPrivateKey } from '@aztec/foundation/crypto/secp256k1-signer';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { type MembershipWitness, computeRootFromSiblingPath } from '@aztec/foundation/trees';
@@ -31,6 +31,8 @@ import { L1Actor, L1ToL2Message, L2Actor } from '@aztec/stdlib/messaging';
 import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
+import { secp256k1 } from '@noble/curves/secp256k1';
+
 import {
   checkAncestorEffectsHints,
   checkAncestorEffectsHintsAtArchiveRoot,
@@ -42,7 +44,6 @@ import {
   extractRequiredNullifiers,
   extractTeeNotes,
 } from './da_extractors.js';
-import { generateGrumpkinKeypair, grumpkinSchnorrSign, grumpkinSchnorrVerify } from './grumpkin_schnorr.js';
 import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './oxide/content_hash.js';
 import {
   buildFrozenMessageEscapeDoorFinalDigest,
@@ -62,23 +63,72 @@ import {
   FrozenMessageEscapeDoorFinalizationOutput,
   FrozenNotesEscapeDoorFinalizationInput,
   FrozenNotesEscapeDoorFinalizationOutput,
-  GrumpkinPoseidonSignature,
+  type K1NoteSignature,
   MAX_EXITS,
+  type SecpPublicKey,
   SignTokenOperationOutput,
   type TEEMetadata,
   TeeSigDomain,
   TeeSignedData,
   type TeeSigner,
   TokenOperation,
+  splitSecpCoord,
 } from './types.js';
 
+/**
+ * Convert a `(r, s)` ECDSA `Signature` (32-byte big-endian halves) into the field-pair shape
+ * the L2 contract reads from a capsule. Each 32-byte scalar splits into a `Fr`-wrapped pair of
+ * 128-bit halves (high = bytes 0..16, low = bytes 16..32, big-endian); the corresponding Noir
+ * struct deserialises these four fields as `Signature { s_lo, s_hi, r_lo, r_hi }`.
+ */
+export function k1SignatureToK1NoteSignature(signature: { r: Buffer32; s: Buffer32 }): K1NoteSignature {
+  const { hi: rHi, lo: rLo } = splitSecpCoord(signature.r);
+  const { hi: sHi, lo: sLo } = splitSecpCoord(signature.s);
+  return { rHi, rLo, sHi, sLo };
+}
+
+/** Inverse of `k1SignatureToK1NoteSignature`: reassemble the `(r, s)` 32-byte halves from the
+ *  field-pair shape (e.g. when reading a published exit signature back from a private log). */
+export function k1NoteSignatureToRS(sig: K1NoteSignature): { r: Buffer32; s: Buffer32 } {
+  return { r: joinHalves(sig.rHi, sig.rLo), s: joinHalves(sig.sHi, sig.sLo) };
+}
+
+function joinHalves(hi: Fr, lo: Fr): Buffer32 {
+  const hiBuf = hi.toBuffer().subarray(16, 32);
+  const loBuf = lo.toBuffer().subarray(16, 32);
+  return Buffer32.fromBuffer(Buffer.concat([hiBuf, loBuf]));
+}
+
+function splitPubKeyBytes(privateKey: Buffer32): SecpPublicKey {
+  // `publicKeyFromPrivateKey` returns the 65-byte uncompressed pubkey (`0x04 || X(32) || Y(32)`).
+  const full = publicKeyFromPrivateKey(privateKey.buffer);
+  return {
+    x: Buffer32.fromBuffer(full.subarray(1, 33)),
+    y: Buffer32.fromBuffer(full.subarray(33, 65)),
+  };
+}
+
+/** Verify an ECDSA secp256k1 signature against a 32-byte digest under the given uncompressed
+ *  pubkey. Uses `@noble/curves`; the equivalent constrained check happens inside Noir via
+ *  `k1_verify::safe_verify_signature`. */
+function verifyK1NoteSignature(signature: K1NoteSignature, digest: Fr, publicKey: SecpPublicKey): boolean {
+  const { r, s } = k1NoteSignatureToRS(signature);
+  const rs = Buffer.concat([r.toBuffer(), s.toBuffer()]);
+  const pub = Buffer.concat([Buffer.from([0x04]), publicKey.x.toBuffer(), publicKey.y.toBuffer()]);
+  return secp256k1.verify(rs, digest.toBuffer(), pub);
+}
+
 export class LocalTeeSigner implements TeeSigner {
+  public readonly publicKey: SecpPublicKey;
+  private readonly ecdsaSigner: Secp256k1Signer;
+
   constructor(
-    private readonly privateKey: GrumpkinScalar,
-    public readonly publicKey: Point,
-    private readonly ecdsaSigner: Secp256k1Signer,
+    private readonly privateKey: Buffer32,
     private readonly bridgeContext: BridgeContext,
-  ) {}
+  ) {
+    this.ecdsaSigner = new Secp256k1Signer(privateKey);
+    this.publicKey = splitPubKeyBytes(privateKey);
+  }
 
   get ethAddress(): EthAddress {
     return this.ecdsaSigner.address;
@@ -95,18 +145,17 @@ export class LocalTeeSigner implements TeeSigner {
     return this.bridgeContext.l2Bridge;
   }
 
-  static async random(bridgeContext: BridgeContext): Promise<LocalTeeSigner> {
-    const { privateKey, publicKey } = await generateGrumpkinKeypair();
-    return new LocalTeeSigner(privateKey, publicKey, Secp256k1Signer.random(), bridgeContext);
+  static random(bridgeContext: BridgeContext): LocalTeeSigner {
+    return new LocalTeeSigner(Buffer32.random(), bridgeContext);
   }
 
   /**
    * Returns a new `LocalTeeSigner` with the same key material but a different `BridgeContext`.
-   * Used when a TEE is shared across multiple bridges so the same `(ethAddress, grumpkin pubkey)` can
-   * be registered on each bridge's portal.
+   * Used when a TEE is shared across multiple bridges so the same secp256k1 identity (eth address
+   * + pubkey) can be registered on each bridge's portal.
    */
   withBridgeContext(bridgeContext: BridgeContext): LocalTeeSigner {
-    return new LocalTeeSigner(this.privateKey, this.publicKey, this.ecdsaSigner, bridgeContext);
+    return new LocalTeeSigner(this.privateKey, bridgeContext);
   }
 
   private async validateOwnerPreimage(owner: AztecAddress, ownerAddressPreimage: CompleteAddress): Promise<void> {
@@ -130,7 +179,7 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   private async validateSignature(
-    signature: GrumpkinPoseidonSignature,
+    signature: K1NoteSignature,
     domain: TeeSigDomain,
     tokenAddress: AztecAddress,
     signedCommitment: Fr,
@@ -148,9 +197,9 @@ export class LocalTeeSigner implements TeeSigner {
       padArrayEnd(teeNotes, Fr.zero(), MAX_NOTE_HASHES_PER_TX),
       padArrayEnd(exitMessageHashes, Fr.zero(), MAX_EXITS),
     );
-    const publicKey = new Point(metadata.pubKeyX, metadata.pubKeyY, false);
-    const ok = await grumpkinSchnorrVerify(publicKey, signature, signedData.toFields());
-    if (!ok) {
+    const digest = await poseidon2Hash(signedData.toFields());
+    const publicKey = metadata.publicKey();
+    if (!verifyK1NoteSignature(signature, digest, publicKey)) {
       throw new Error(`Signature verification failed for signed commitment ${signedCommitment}`);
     }
   }
@@ -193,7 +242,12 @@ export class LocalTeeSigner implements TeeSigner {
     witness: PublicDataWitness,
     publicDataTreeRoot: Fr,
   ): Promise<void> {
-    const signerKey = await poseidon2Hash([metadata.pubKeyX, metadata.pubKeyY]);
+    const signerKey = await poseidon2Hash([
+      metadata.pubKeyXHi,
+      metadata.pubKeyXLo,
+      metadata.pubKeyYHi,
+      metadata.pubKeyYLo,
+    ]);
     const innerStorageSlot = await deriveStorageSlotInMap(APPROVED_SIGNERS_STORAGE_SLOT, signerKey);
     const expectedLeafSlot = await computePublicDataTreeLeafSlot(this.tokenAddress, innerStorageSlot);
 
@@ -201,13 +255,13 @@ export class LocalTeeSigner implements TeeSigner {
     if (!leaf.slot.equals(expectedLeafSlot)) {
       throw new Error(
         `Signer approval witness slot mismatch: expected ${expectedLeafSlot}, got ${leaf.slot}` +
-          ` (signer pubkey ${metadata.pubKeyX}, ${metadata.pubKeyY})`,
+          ` (signer pubkey x=${metadata.pubKeyXHi}|${metadata.pubKeyXLo}, y=${metadata.pubKeyYHi}|${metadata.pubKeyYLo})`,
       );
     }
     if (!leaf.value.equals(new Fr(1n))) {
       throw new Error(
-        `Signer pubkey (${metadata.pubKeyX}, ${metadata.pubKeyY}) is not approved` +
-          ` (approved_signers value=${leaf.value})`,
+        `Signer pubkey x=${metadata.pubKeyXHi}|${metadata.pubKeyXLo}, y=${metadata.pubKeyYHi}|${metadata.pubKeyYLo}` +
+          ` is not approved (approved_signers value=${leaf.value})`,
       );
     }
 
@@ -567,24 +621,18 @@ export class LocalTeeSigner implements TeeSigner {
         padArrayEnd(commitments.exitMessageHashes, Fr.zero(), MAX_EXITS),
       );
 
+    const signNote = async (domain: TeeSigDomain, signedCommitment: Fr): Promise<K1NoteSignature> => {
+      const digest = await poseidon2Hash(buildSignedData(domain, signedCommitment).toFields());
+      const ethSig = this.ecdsaSigner.sign(Buffer32.fromBuffer(digest.toBuffer()));
+      return k1SignatureToK1NoteSignature(ethSig);
+    };
+
     const signatures = await Promise.all(
-      commitments.siloedNoteHashes.map(siloedNoteHash =>
-        grumpkinSchnorrSign(
-          this.privateKey,
-          this.publicKey,
-          buildSignedData(TeeSigDomain.NOTE, siloedNoteHash).toFields(),
-        ),
-      ),
+      commitments.siloedNoteHashes.map(siloedNoteHash => signNote(TeeSigDomain.NOTE, siloedNoteHash)),
     );
 
     const exitSignatures = await Promise.all(
-      commitments.exitMessageHashes.map(exitMessageHash =>
-        grumpkinSchnorrSign(
-          this.privateKey,
-          this.publicKey,
-          buildSignedData(TeeSigDomain.EXIT, exitMessageHash).toFields(),
-        ),
-      ),
+      commitments.exitMessageHashes.map(exitMessageHash => signNote(TeeSigDomain.EXIT, exitMessageHash)),
     );
 
     return {

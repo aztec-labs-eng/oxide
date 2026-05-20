@@ -1,4 +1,4 @@
-use crate::{asserted_note::{AssertedNote, note_creation_tx_hash_slot}, schnorr::Signature};
+use crate::{asserted_note::{AssertedNote, note_creation_tx_hash_slot}, k1_verify::Signature};
 use aztec::{
     note::{ConfirmedNote, note_metadata::NoteMetadata},
     oracle::{capsules, offchain_effect::emit_offchain_effect},

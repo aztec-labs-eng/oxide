@@ -20,6 +20,7 @@
     "@aztec/stdlib": "4.3.0-nightly.20260513",
     "@hpke/chacha20poly1305": "^1.8.0",
     "@hpke/core": "^1.9.0",
+    "@noble/curves": "=1.7.0",
     "@oxide/tee-attestation": "workspace:^",
     "zod": "^3.23.8"
   },
