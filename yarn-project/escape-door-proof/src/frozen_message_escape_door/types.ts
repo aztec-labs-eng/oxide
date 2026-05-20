@@ -9,12 +9,12 @@ import type { NullifierLeafPreimage } from '@aztec/stdlib/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
 /**
- * Witnesses + public inputs the `unclaimed_deposit_escape_door` Noir circuit needs to refund a
+ * Witnesses + public inputs the `frozen_message_escape_door` Noir circuit needs to refund a
  * single L1->L2 deposit that never landed on L2 before the portal froze. One message per proof.
  * The trailing `siloed_nullifier` slot is the circuit's return value, so it isn't supplied here.
  */
-export interface UnclaimedDepositExitProofInput {
-  // Public inputs (must match `TEEPortal.withdrawUnclaimedDeposit` layout).
+export interface FrozenMessageEscapeDoorProofInput {
+  // Public inputs (must match `TEEPortal.withdrawFrozenMessage` layout).
   chainId: bigint;
   rollupVersion: bigint;
   contractAddress: AztecAddress;
@@ -39,6 +39,6 @@ export interface UnclaimedDepositExitProofInput {
   lowNullifierMembershipWitness: MembershipWitness<typeof NULLIFIER_TREE_HEIGHT>;
 }
 
-export interface UnclaimedDepositExitProofOptions {
+export interface FrozenMessageEscapeDoorProofOptions {
   logger?: Logger;
 }

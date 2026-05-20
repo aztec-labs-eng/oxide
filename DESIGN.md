@@ -34,7 +34,7 @@ We also assume the AWS Nitro hardware platform and root-of-trust certificate beh
 
 - The TEE validates a specific custom token contract logic only
 - The token is purely private: no interactions with public state other than L1 deposits/withdrawals
-- Authorization of transfers on the TEE side comes from knowledge of the NSK. If the L2 is compromised, traditional account-abstracted authorization no longer applies. Any balance owned by escrow contracts / key-compromised users relying entirely on account abstraction to authorize note transfers is immediately compromised.
+- Authorization of transfers on the TEE side comes from knowledge of the NHK. If the L2 is compromised, traditional account-abstracted authorization no longer applies. Any balance owned by escrow contracts / key-compromised users relying entirely on account abstraction to authorize note transfers is immediately compromised.
 - Notes are not autonomously composable; see [the big caveat](#the-big-caveat).
 
 ## Actors
@@ -173,7 +173,7 @@ With the knowledge of what will happen, the user chooses an `anchorBlockHash` an
 - All the effects of the tx hash where the note was received
 - A membership proof of those effects → sponge blob hash → block header → archive root → `anchorBlockHash` (we'll call this a tx effects ancestor proof)
 - The preimage of the spender's account address
-- The spender's NSK
+- The spender's NHK
 - The note preimage including the signature
 - A membership proof of the spent note's signing block hash → current `anchorBlockHash`
 - A membership proof `noteSignerPublicKey` → `publicDataTreeRoot` → current `anchorBlockHash`
@@ -181,7 +181,7 @@ With the knowledge of what will happen, the user chooses an `anchorBlockHash` an
 With that information, the enclave can validate the spend, by checking:
 
 - The owner address matches the address preimage passed in
-- The NSK is the NSK of the address preimage passed in
+- The NHK is the NHK of the address preimage passed in
 - The tx effects ancestor proof is valid (the spent note's creation tx happened in the past of `anchorBlockHash`)
 - The effects of the creation tx follow the rules
   - The siloed note hash that was signed produces exactly one unique note hash in the effects following protocol uniquefying rules
@@ -350,7 +350,7 @@ The Noir circuit takes fixed public inputs:
 
 ```
 [chainId, rollupVersion, contractAddress, archiveRoot, amount, l1Recipient,
- nullifier_0, ..., nullifier_{FROZEN_NOTES_EXIT_NULLIFIER_COUNT-1}]
+ nullifier_0, ..., nullifier_{FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT-1}]
 ```
 
 The number of nullifier slots is fixed. Active nullifiers are placed first, padded slots are zero, and the L1 portal treats the zero-padded tail as inactive.
@@ -364,7 +364,7 @@ Inside the proof, the user must show that for each active note:
 - The withdrawal is to `l1Recipient`
 - A Grumpkin-Schnorr-Poseidon2 signature under the owner's master tagging public key (`tpk_m`, from the address preimage) authorizes the per-note message `poseidon2([unique_note_hash, l1Recipient], DOM_SEP__FORCED_EXIT_AUTH)`
 
-Escaping a note therefore requires holding both `nsk_m` (to derive `nhk_app` and produce the published nullifier) and `tsk_m` (to satisfy the Schnorr check under `tpk_m`). The two master keys are independent fields of the address preimage, so a leak of either one alone is insufficient. Binding `l1Recipient` into the signed message also pins the destination: an observed signature can only be replayed against the recipient it was issued for.
+Escaping a note therefore requires holding both `nhk_m` (to derive `nhk_app` and produce the published nullifier) and `tsk_m` (to satisfy the Schnorr check under `tpk_m`). The two master keys are independent fields of the address preimage, so a leak of either one alone is insufficient. Binding `l1Recipient` into the signed message also pins the destination: an observed signature can only be replayed against the recipient it was issued for.
 
 Because the frozen archive itself cannot be updated, the L1 portal keeps an extra nullifier mapping for forced-exit-spent nullifiers. The effective nullifier set is therefore:
 
@@ -380,9 +380,9 @@ The TEE also signs this frozen-note withdrawal. The signed digest is intentional
 
 Note that `withdrawFrozenNotes` does not nullify the note on the (now-frozen) L2. If the old rollup ever continues to operate, the L2 note technically remains spendable on L2; the bridge cannot block that without the L2 cooperating. But the L1 nullifier guarantees the L1 portal will not pay out twice.
 
-### `withdrawUnclaimedDeposit` (escape door)
+### `withdrawFrozenMessage` (escape door)
 
-This covers an asymmetric stuck-fund case: an L1 `deposit` happened, the L1→L2 message landed in the inbox tree, but the L2 `claim` was never executed before the portal froze. The funds are sitting in the portal's escrow and the corresponding L1→L2 message is in the inbox tree under the frozen archive, but its claim nullifier is *not* in the L2 nullifier tree. `withdrawFrozenNotes` cannot help — that circuit proves an L2 *note* exists and is unnullified, but for an unclaimed deposit the L2 contract never minted a note. So there is a second escape-door circuit dedicated to this case.
+This covers an asymmetric stuck-fund case: an L1 `deposit` happened, the L1→L2 message landed in the inbox tree, but the L2 `claim` was never executed before the portal froze. The funds are sitting in the portal's escrow and the corresponding L1→L2 message is in the inbox tree under the frozen archive, but its claim nullifier is *not* in the L2 nullifier tree. `withdrawFrozenNotes` cannot help — that circuit proves an L2 *note* exists and is unnullified, but a frozen message has no note to spend: the L2 contract never minted one. So there is a second escape-door circuit dedicated to this case.
 
 Same belt-and-suspenders shape as `withdrawFrozenNotes`: a Noir proof and a TEE signature, each independently sufficient against the other being compromised.
 
@@ -400,7 +400,7 @@ Inside the proof, the user must show that:
 - Recomputing the deposit's stealth-recipient hash, content hash, and full L1→L2 message hash matches a leaf of the inbox tree at the supplied leaf index — this pins the prover to the exact `(l2Recipient, amount, sharedSecret)` the L1 portal sealed at deposit time; tampering with any of those flips the recomputed message hash and breaks the membership check
 - The siloed nullifier the L2 contract *would* emit if it ever ran `consume_l1_to_l2_message` for this message is NOT in the frozen archive's nullifier tree. Once it appears (i.e. the deposit gets claimed on L2), this proof can no longer be minted.
 
-The returned `siloedNullifier` is the value the portal records as spent. It joins the same per-nullifier replay map `withdrawFrozenNotes` uses; sharing the map is just simpler than maintaining two parallel ones — the two routes never write the same value because note nullifiers and L1→L2 claim nullifiers come from cryptographically disjoint poseidon domains, and the two routes are structurally mutually exclusive per underlying deposit (claimed-then-frozen-note-exit vs unclaimed-then-unclaimed-deposit-exit; never both).
+The returned `siloedNullifier` is the value the portal records as spent. It joins the same per-nullifier replay map `withdrawFrozenNotes` uses; sharing the map is just simpler than maintaining two parallel ones — the two routes never write the same value because note nullifiers and L1→L2 claim nullifiers come from cryptographically disjoint poseidon domains, and the two routes are structurally mutually exclusive per underlying deposit (claimed-then-frozen-note-escape-door vs unclaimed-then-frozen-message-escape-door; never both).
 
 ### Why the three paths do not overlap unsafely
 
@@ -408,12 +408,12 @@ If a user already initiated an L2 withdrawal before the freeze, then the withdra
 
 If the withdrawal happened after the frozen proven checkpoint, then it is outside the frozen archive boundary and should not be accepted by `withdrawPendingMessage`.
 
-For an L1 deposit, the same proven nullifier tree separates the two L1-side recoveries from each other. If the deposit was claimed on L2 before the freeze, the claim nullifier is in the frozen archive's nullifier tree, so `withdrawUnclaimedDeposit` cannot produce a proof of non-membership; only `withdrawFrozenNotes` on the resulting note applies. If the deposit was *not* claimed, the L2 contract never minted a note, so `withdrawFrozenNotes` has nothing to spend; only `withdrawUnclaimedDeposit` applies.
+For an L1 deposit, the same proven nullifier tree separates the two L1-side recoveries from each other. If the deposit was claimed on L2 before the freeze, the claim nullifier is in the frozen archive's nullifier tree, so `withdrawFrozenMessage` cannot produce a proof of non-membership; only `withdrawFrozenNotes` on the resulting note applies. If the deposit was *not* claimed, the L2 contract never minted a note, so `withdrawFrozenNotes` has nothing to spend; only `withdrawFrozenMessage` applies.
 
 So the paths are separated by what was proven at freeze time:
 
 - already-proven L2 withdrawal message → `withdrawPendingMessage`
 - still-spendable frozen note → `withdrawFrozenNotes`
-- unclaimed L1 deposit → `withdrawUnclaimedDeposit`
+- unclaimed L1 deposit → `withdrawFrozenMessage`
 
 All three paths rely on the same frozen archive boundary, and normal withdrawals are disabled after freeze. This gives users a way out without requiring the old rollup to keep producing blocks.

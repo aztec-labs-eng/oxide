@@ -1,9 +1,9 @@
 // Frozen-notes forced-exit client helpers: enumerate an owner's frozen-notes escape candidate
 // notes, build the TEE-signed finalisation + real Noir escape-door proof for those notes, and
 // check whether a given frozen note has already been withdrawn on L1. This is the L2-note flavor
-// of the forced-exit umbrella; the unclaimed-deposit flavor (escape route for L1 deposits stuck
+// of the forced-exit umbrella; the frozen-message flavor (escape route for L1 deposits stuck
 // before they could be claimed on L2) lives elsewhere.
-// `l1Ops.withdrawFrozenNotes` uses `buildFrozenNotesExitProof` internally; the build is also
+// `l1Ops.withdrawFrozenNotes` uses `buildFrozenNotesEscapeDoorProof` internally; the build is also
 // exported standalone so callers that need to inspect or replay the same artifacts across
 // portal states (pre-freeze rejection, post-freeze submission, etc.) can split the build step
 // from the submission step.
@@ -21,11 +21,11 @@ import type { BlockHash } from '@aztec/stdlib/block';
 import { siloNullifier } from '@aztec/stdlib/hash';
 import type { NullifierMembershipWitness } from '@aztec/stdlib/trees';
 
-import { FROZEN_NOTES_EXIT_NULLIFIER_COUNT } from '@oxide/escape-door-proof/frozen_notes_escape_door/types.js';
+import { FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT } from '@oxide/escape-door-proof/frozen_notes_escape_door/types.js';
 import { EscapeDoorInputNote, generateFrozenNotesEscapeDoorProof } from '@oxide/escape-door-proof/index.js';
 import type { TEEPortalContract } from '@oxide/l1-contracts';
 import type {
-  FrozenNotesExitFinalizationOutput,
+  FrozenNotesEscapeDoorFinalizationOutput,
   GrumpkinPoseidonSignature,
   SpendValidationData,
   TeeSigner,
@@ -43,11 +43,11 @@ import {
 
 /**
  * Hard cap on how many notes a single frozen-notes (escape-door) proof can spend. Pick at most
- * this many from the candidates returned by {@link getFrozenNotesExitCandidates} when calling
- * {@link buildFrozenNotesExitProof} or `l1Ops.withdrawFrozenNotes`. Mirrors the underlying circuit
- * constant `FROZEN_NOTES_EXIT_NULLIFIER_COUNT` (which is also the on-chain `TEEPortal.FROZEN_NOTES_EXIT_NULLIFIER_COUNT`).
+ * this many from the candidates returned by {@link getFrozenNotesEscapeDoorCandidates} when calling
+ * {@link buildFrozenNotesEscapeDoorProof} or `l1Ops.withdrawFrozenNotes`. Mirrors the underlying circuit
+ * constant `FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT` (which is also the on-chain `TEEPortal.FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT`).
  */
-export const MAX_FROZEN_NOTES_PER_EXIT = FROZEN_NOTES_EXIT_NULLIFIER_COUNT;
+export const MAX_FROZEN_NOTES_PER_ESCAPE_DOOR = FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT;
 
 const logger = createLogger('oxide-client:frozen_notes');
 
@@ -68,7 +68,7 @@ const logger = createLogger('oxide-client:frozen_notes');
  * `NoteDao`, not `NullificationEffectData`, and isn't part of the wallet contract), so we
  * route through the contract simulation.
  */
-export async function getFrozenNotesExitCandidates(
+export async function getFrozenNotesEscapeDoorCandidates(
   contract: Contract,
   owner: AztecAddress,
 ): Promise<NullificationEffectData[]> {
@@ -94,8 +94,8 @@ export async function getFrozenNotesExitCandidates(
  * Has `note` already been spent via `TEEPortal.withdrawFrozenNotes` on this portal? Resolves
  * the note's spend metadata (for the master nullifier key), computes the L1 nullifier the way
  * the contract recorded it, and reads `$isForcedExitNullifierSpent` (the shared umbrella map
- * also used by `withdrawUnclaimedDeposit`). Use it to filter the output of
- * {@link getFrozenNotesExitCandidates} down to notes that haven't been drained yet, or to confirm
+ * also used by `withdrawFrozenMessage`). Use it to filter the output of
+ * {@link getFrozenNotesEscapeDoorCandidates} down to notes that haven't been drained yet, or to confirm
  * that a prior `withdrawFrozenNotes` actually landed.
  */
 export async function isFrozenNoteWithdrawn(
@@ -110,7 +110,7 @@ export async function isFrozenNoteWithdrawn(
   const nullifier = await computeNoteNullifier(
     args.note.provenNoteHash,
     args.contract,
-    spendMeta.masterNullifierSecretKey,
+    spendMeta.masterNullifierHidingKey,
   );
   return portal.isForcedExitNullifierSpent(nullifier);
 }
@@ -124,7 +124,7 @@ export async function isFrozenNoteWithdrawn(
  * The proof's `amount` public input is the sum of the spent notes' amounts; pass
  * `expectedAmount` to sanity-check that sum matches what you intended.
  */
-export async function buildFrozenNotesExitProof(
+export async function buildFrozenNotesEscapeDoorProof(
   portal: TEEPortalContract,
   args: {
     node: AztecNode;
@@ -135,16 +135,16 @@ export async function buildFrozenNotesExitProof(
     /** L2 account whose notes are being escaped. */
     owner: AztecAddress;
     l1Recipient: EthAddress;
-    /** Notes to escape, in spend order. Enumerate via `getFrozenNotesExitCandidates`. */
+    /** Notes to escape, in spend order. Enumerate via `getFrozenNotesEscapeDoorCandidates`. */
     notes: NullificationEffectData[];
     resolveSpendMetadata: SpendMetadataResolver;
   },
-): Promise<{ proof: Buffer; finalization: FrozenNotesExitFinalizationOutput }> {
+): Promise<{ proof: Buffer; finalization: FrozenNotesEscapeDoorFinalizationOutput }> {
   if (args.notes.some(n => n.amount.toBigInt() === 0n)) {
     throw new Error(`Cannot spend notes with amount 0`);
   }
-  if (args.notes.length > MAX_FROZEN_NOTES_PER_EXIT) {
-    throw new Error(`Cannot withdraw more than ${MAX_FROZEN_NOTES_PER_EXIT} notes in a single proof`);
+  if (args.notes.length > MAX_FROZEN_NOTES_PER_ESCAPE_DOOR) {
+    throw new Error(`Cannot withdraw more than ${MAX_FROZEN_NOTES_PER_ESCAPE_DOOR} notes in a single proof`);
   }
 
   const amount = args.notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
@@ -166,7 +166,7 @@ export async function buildFrozenNotesExitProof(
 
   const noteNullifiers = await Promise.all(
     args.notes.map((note, i) =>
-      computeNoteNullifier(note.provenNoteHash, args.contract, spendMetadata[i]!.masterNullifierSecretKey),
+      computeNoteNullifier(note.provenNoteHash, args.contract, spendMetadata[i]!.masterNullifierHidingKey),
     ),
   );
   const lowNullifierMembershipWitnesses = await Promise.all(
@@ -192,7 +192,7 @@ export async function buildFrozenNotesExitProof(
     throw new Error(`Operation anchor block ${operationAnchorBlockHash} is not in archive ${archiveRoot}`);
   }
 
-  const finalization = await args.signer.signFrozenNotesExitFinalization({
+  const finalization = await args.signer.signFrozenNotesEscapeDoorFinalization({
     operation,
     archiveRoot,
     amount,
@@ -249,9 +249,9 @@ export async function buildFrozenNotesExitProof(
 async function computeNoteNullifier(
   provenNoteHash: Fr,
   contractAddress: AztecAddress,
-  masterNullifierSecretKey: GrumpkinScalar,
+  masterNullifierHidingKey: GrumpkinScalar,
 ): Promise<Fr> {
-  const appNullifierHidingKey = await computeAppNullifierHidingKey(masterNullifierSecretKey, contractAddress);
+  const appNullifierHidingKey = await computeAppNullifierHidingKey(masterNullifierHidingKey, contractAddress);
   const innerNullifier = await poseidon2HashWithSeparator(
     [provenNoteHash, appNullifierHidingKey],
     DomainSeparator.NOTE_NULLIFIER,
@@ -266,7 +266,7 @@ async function buildProofInputNotes(
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[],
   anchorBlockHash: BlockHash,
   signatures: GrumpkinPoseidonSignature[],
-): Promise<Tuple<EscapeDoorInputNote, typeof MAX_FROZEN_NOTES_PER_EXIT>> {
+): Promise<Tuple<EscapeDoorInputNote, typeof MAX_FROZEN_NOTES_PER_ESCAPE_DOOR>> {
   const active = await Promise.all(
     inputNotes.map(async (n, i) => {
       const noteMembershipWitness = await node.getNoteHashMembershipWitness(anchorBlockHash, n.provenNoteHash);
@@ -284,7 +284,7 @@ async function buildProofInputNotes(
         nmw.leafPreimage,
         nmw.withoutPreimage(),
         spend.ownerAddressPreimage,
-        spend.masterNullifierSecretKey,
+        spend.masterNullifierHidingKey,
         signatures[i]!,
       );
     }),
@@ -293,6 +293,6 @@ async function buildProofInputNotes(
   // Reuse a single padding instance for every empty slot — the circuit ignores them since
   // `amount === 0n`.
   const padding = await EscapeDoorInputNote.padding();
-  const padded = [...active, ...Array(MAX_FROZEN_NOTES_PER_EXIT - active.length).fill(padding)];
-  return padded as Tuple<EscapeDoorInputNote, typeof MAX_FROZEN_NOTES_PER_EXIT>;
+  const padded = [...active, ...Array(MAX_FROZEN_NOTES_PER_ESCAPE_DOOR - active.length).fill(padding)];
+  return padded as Tuple<EscapeDoorInputNote, typeof MAX_FROZEN_NOTES_PER_ESCAPE_DOOR>;
 }

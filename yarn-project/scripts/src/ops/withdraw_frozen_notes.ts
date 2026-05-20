@@ -1,8 +1,8 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import {
-  MAX_FROZEN_NOTES_PER_EXIT,
-  getFrozenNotesExitCandidates,
+  MAX_FROZEN_NOTES_PER_ESCAPE_DOOR,
+  getFrozenNotesEscapeDoorCandidates,
   isFrozenNoteWithdrawn,
 } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
@@ -34,7 +34,7 @@ async function main() {
     buildSpendMetadataFor(ownerAlias, nullified.creationTxHash);
 
   console.log(`Enumerating frozen-notes candidates for ${ownerAlias}...`);
-  const candidates = await getFrozenNotesExitCandidates(l2Token, owner.address);
+  const candidates = await getFrozenNotesEscapeDoorCandidates(l2Token, owner.address);
   if (candidates.length === 0) {
     throw new Error(`${ownerAlias} has no spendable notes on ${l2Token.address.toString()}.`);
   }
@@ -51,10 +51,10 @@ async function main() {
     console.log(`  ${candidates.length - live.length} candidate note(s) already drained on L1; skipping them.`);
   }
 
-  const notes = live.slice(0, MAX_FROZEN_NOTES_PER_EXIT);
-  if (live.length > MAX_FROZEN_NOTES_PER_EXIT) {
+  const notes = live.slice(0, MAX_FROZEN_NOTES_PER_ESCAPE_DOOR);
+  if (live.length > MAX_FROZEN_NOTES_PER_ESCAPE_DOOR) {
     console.log(
-      `  ${live.length} live notes available; spending the first ${MAX_FROZEN_NOTES_PER_EXIT} (the per-proof cap). Re-run to drain the rest.`,
+      `  ${live.length} live notes available; spending the first ${MAX_FROZEN_NOTES_PER_ESCAPE_DOOR} (the per-proof cap). Re-run to drain the rest.`,
     );
   }
   const amount = notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);

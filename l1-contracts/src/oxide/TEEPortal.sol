@@ -44,24 +44,24 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Domain byte for final L1 withdrawal attestations; must match `oxide/digest.ts`.
   uint8 public constant TEE_SIG_DOMAIN_EXIT_FINALIZED = 2;
 
-  /// @notice Domain byte for frozen-notes-exit attestations; must match `oxide/digest.ts`.
-  uint8 public constant TEE_SIG_DOMAIN_FROZEN_NOTES_EXIT = 3;
+  /// @notice Domain byte for frozen-notes-escape-door attestations; must match `oxide/digest.ts`.
+  uint8 public constant TEE_SIG_DOMAIN_FROZEN_NOTES_ESCAPE_DOOR = 3;
 
-  /// @notice Domain byte for unclaimed-deposit-exit attestations; must match `oxide/digest.ts`.
-  uint8 public constant TEE_SIG_DOMAIN_UNCLAIMED_DEPOSIT_EXIT = 4;
+  /// @notice Domain byte for frozen-message-escape-door attestations; must match `oxide/digest.ts`.
+  uint8 public constant TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR = 4;
 
   /// @notice Number of source nullifier slots exposed by the frozen-notes-escape-door Noir circuit.
-  uint256 public constant FROZEN_NOTES_EXIT_NULLIFIER_COUNT = 10;
+  uint256 public constant FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT = 10;
 
-  /// @notice Number of public inputs passed to the frozen-notes-exit Noir verifier.
+  /// @notice Number of public inputs passed to the frozen-notes-escape-door Noir verifier.
   /// @dev Layout: [chain_id, rollup_version, l2_contract_address, archive_root, amount, recipient,
   ///       n_0..n_{NULLIFIER_COUNT-1}].
-  uint256 public constant FROZEN_NOTES_EXIT_PUBLIC_INPUT_COUNT = FROZEN_NOTES_EXIT_NULLIFIER_COUNT + 6;
+  uint256 public constant FROZEN_NOTES_ESCAPE_DOOR_PUBLIC_INPUT_COUNT = FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT + 6;
 
-  /// @notice Number of public inputs passed to the unclaimed-deposit Noir verifier.
+  /// @notice Number of public inputs passed to the frozen-message Noir verifier.
   /// @dev Layout: [chain_id, rollup_version, l2_contract_address, archive_root, amount, recipient,
   ///       siloed_nullifier]. One deposit per proof.
-  uint256 public constant UNCLAIMED_DEPOSIT_EXIT_PUBLIC_INPUT_COUNT = 7;
+  uint256 public constant FROZEN_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT = 7;
 
   /// @notice Maximum accepted age for a Nitro attestation document.
   uint256 public constant TEE_ATTESTATION_MAX_AGE = 1 hours;
@@ -88,11 +88,11 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Registry used to check whether `ROLLUP` is still canonical.
   IRegistry public immutable REGISTRY;
 
-  /// @notice Noir verifier for frozen archive note exits.
-  IVerifier public immutable FROZEN_NOTES_EXIT_VERIFIER;
+  /// @notice Noir verifier for frozen archive note escape doors.
+  IVerifier public immutable FROZEN_NOTES_ESCAPE_DOOR_VERIFIER;
 
-  /// @notice Noir verifier for unclaimed-deposit refunds on a frozen archive.
-  IVerifier public immutable UNCLAIMED_DEPOSIT_EXIT_VERIFIER;
+  /// @notice Noir verifier for frozen-message refunds on a frozen archive.
+  IVerifier public immutable FROZEN_MESSAGE_ESCAPE_DOOR_VERIFIER;
 
   /// @notice Nitro certificate manager used to stage expensive CA certificate verification.
   ICertManager public immutable TEE_CERT_MANAGER;
@@ -119,13 +119,13 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @dev This replay guard is independent of outbox leaf consumption.
   mapping(bytes32 digest => bool spent) public $isWithdrawalSpent;
 
-  /// @notice Nullifiers already spent through a forced exit (frozen-notes or unclaimed-deposit).
+  /// @notice Nullifiers already spent through a forced exit (frozen-notes or frozen-message).
   /// @dev Per-nullifier replay protection for both escape routes — an `AssertedNote` siloed
   ///      nullifier proven via the frozen-notes circuit lands here, and so does the siloed L1->L2
-  ///      message nullifier proven via the unclaimed-deposit circuit. A given deposit can only
+  ///      message nullifier proven via the frozen-message circuit. A given deposit can only
   ///      ever use one of the two routes (it was either claimed on L2 before freeze, in which case
-  ///      only the resulting note's frozen-note-exit applies, or it was not claimed, in which case
-  ///      only the unclaimed-deposit-exit applies), and the two nullifier domains are
+  ///      only the resulting note's frozen-note-escape-door applies, or it was not claimed, in which case
+  ///      only the frozen-message-escape-door applies), and the two nullifier domains are
   ///      cryptographically disjoint (different poseidon domain separators), so a single shared
   ///      map is simpler than two parallel maps without weakening any guarantee.
   mapping(bytes32 nullifier => bool spent) public $isForcedExitNullifierSpent;
@@ -193,20 +193,20 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   error EpochAfterFreeze();
   /// @notice Raised when frozen and current outbox paths do not identify the same occurrence.
   error FrozenPathLengthMismatch();
-  /// @notice Raised when a frozen-notes exit does not publish any note nullifier.
-  error EmptyFrozenNotesExitNullifiers();
-  /// @notice Raised when a frozen-notes exit publishes more nullifiers than the Noir circuit accepts.
-  error TooManyFrozenNotesExitNullifiers(uint256 count);
-  /// @notice Raised when a forced exit (frozen-notes or unclaimed-deposit) includes the zero padding value as an active
+  /// @notice Raised when a frozen-notes escape-door does not publish any note nullifier.
+  error EmptyFrozenNotesEscapeDoorNullifiers();
+  /// @notice Raised when a frozen-notes escape-door publishes more nullifiers than the Noir circuit accepts.
+  error TooManyFrozenNotesEscapeDoorNullifiers(uint256 count);
+  /// @notice Raised when a forced exit (frozen-notes or frozen-message) includes the zero padding value as an active
   /// nullifier.
   error ZeroForcedExitNullifier();
-  /// @notice Raised when a forced exit (frozen-notes or unclaimed-deposit) tries to reuse an already spent nullifier.
+  /// @notice Raised when a forced exit (frozen-notes or frozen-message) tries to reuse an already spent nullifier.
   error ForcedExitNullifierAlreadySpent(bytes32 nullifier);
   /// @notice Raised when the Noir frozen-notes verifier rejects the proof.
-  error InvalidFrozenNotesExitProof();
+  error InvalidFrozenNotesEscapeDoorProof();
 
-  /// @notice Raised when the Noir unclaimed-deposit verifier rejects the proof.
-  error InvalidUnclaimedDepositExitProof();
+  /// @notice Raised when the Noir frozen-message verifier rejects the proof.
+  error InvalidFrozenMessageEscapeDoorProof();
 
   /// @notice Aztec-side wiring passed to the constructor as a struct so the constructor stays
   ///         under solc's stack-depth limit.
@@ -215,8 +215,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     IOutbox outbox;
     IRollup rollup;
     IRegistry registry;
-    IVerifier frozenNotesExitVerifier;
-    IVerifier unclaimedDepositExitVerifier;
+    IVerifier frozenNotesEscapeDoorVerifier;
+    IVerifier frozenMessageEscapeDoorVerifier;
     uint256 rollupVersion;
   }
 
@@ -239,8 +239,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     OUTBOX = _aztec.outbox;
     ROLLUP = _aztec.rollup;
     REGISTRY = _aztec.registry;
-    FROZEN_NOTES_EXIT_VERIFIER = _aztec.frozenNotesExitVerifier;
-    UNCLAIMED_DEPOSIT_EXIT_VERIFIER = _aztec.unclaimedDepositExitVerifier;
+    FROZEN_NOTES_ESCAPE_DOOR_VERIFIER = _aztec.frozenNotesEscapeDoorVerifier;
+    FROZEN_MESSAGE_ESCAPE_DOOR_VERIFIER = _aztec.frozenMessageEscapeDoorVerifier;
     ROLLUP_VERSION = _aztec.rollupVersion;
   }
 
@@ -464,12 +464,13 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   ) external override(ITEEPortal) {
     require($initialized, Uninitialized());
     require($frozen, NotFrozen());
-    require(_nullifiers.length > 0, EmptyFrozenNotesExitNullifiers());
+    require(_nullifiers.length > 0, EmptyFrozenNotesEscapeDoorNullifiers());
     require(
-      _nullifiers.length <= FROZEN_NOTES_EXIT_NULLIFIER_COUNT, TooManyFrozenNotesExitNullifiers(_nullifiers.length)
+      _nullifiers.length <= FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT,
+      TooManyFrozenNotesEscapeDoorNullifiers(_nullifiers.length)
     );
 
-    bytes32[] memory publicInputs = new bytes32[](FROZEN_NOTES_EXIT_PUBLIC_INPUT_COUNT);
+    bytes32[] memory publicInputs = new bytes32[](FROZEN_NOTES_ESCAPE_DOOR_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(ROLLUP_VERSION);
     publicInputs[2] = $l2Bridge;
@@ -485,11 +486,11 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
       $isForcedExitNullifierSpent[nullifier] = true;
     }
 
-    bytes32 finalDigest = sha256(abi.encodePacked(TEE_SIG_DOMAIN_FROZEN_NOTES_EXIT, publicInputs));
+    bytes32 finalDigest = sha256(abi.encodePacked(TEE_SIG_DOMAIN_FROZEN_NOTES_ESCAPE_DOOR, publicInputs));
     address signer = ECDSA.recover(finalDigest, _teeSignature);
     _assertTeeActive(signer);
 
-    require(FROZEN_NOTES_EXIT_VERIFIER.verify(_proof, publicInputs), InvalidFrozenNotesExitProof());
+    require(FROZEN_NOTES_ESCAPE_DOOR_VERIFIER.verify(_proof, publicInputs), InvalidFrozenNotesEscapeDoorProof());
 
     UNDERLYING.safeTransfer(_recipient, _amount);
 
@@ -502,9 +503,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    *      `[chain_id, rollup_version, l2_bridge, archive, amount, recipient, siloed_nullifier]`.
    *      One deposit per proof (the circuit is bound to a single message). `_siloedNullifier` is the
    *      L2 nullifier `consume_l1_to_l2_message` would emit for this deposit; marking it spent in
-   *      `$isForcedExitNullifierSpent` prevents the same unclaimed deposit from being refunded twice.
+   *      `$isForcedExitNullifierSpent` prevents the same frozen message from being refunded twice.
    */
-  function withdrawUnclaimedDeposit(
+  function withdrawFrozenMessage(
     address _recipient,
     uint256 _amount,
     bytes32 _siloedNullifier,
@@ -517,7 +518,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(!$isForcedExitNullifierSpent[_siloedNullifier], ForcedExitNullifierAlreadySpent(_siloedNullifier));
     $isForcedExitNullifierSpent[_siloedNullifier] = true;
 
-    bytes32[] memory publicInputs = new bytes32[](UNCLAIMED_DEPOSIT_EXIT_PUBLIC_INPUT_COUNT);
+    bytes32[] memory publicInputs = new bytes32[](FROZEN_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(ROLLUP_VERSION);
     publicInputs[2] = $l2Bridge;
@@ -526,11 +527,11 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     publicInputs[5] = bytes32(uint256(uint160(_recipient)));
     publicInputs[6] = _siloedNullifier;
 
-    bytes32 finalDigest = sha256(abi.encodePacked(TEE_SIG_DOMAIN_UNCLAIMED_DEPOSIT_EXIT, publicInputs));
+    bytes32 finalDigest = sha256(abi.encodePacked(TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR, publicInputs));
     address signer = ECDSA.recover(finalDigest, _teeSignature);
     _assertTeeActive(signer);
 
-    require(UNCLAIMED_DEPOSIT_EXIT_VERIFIER.verify(_proof, publicInputs), InvalidUnclaimedDepositExitProof());
+    require(FROZEN_MESSAGE_ESCAPE_DOOR_VERIFIER.verify(_proof, publicInputs), InvalidFrozenMessageEscapeDoorProof());
 
     UNDERLYING.safeTransfer(_recipient, _amount);
 

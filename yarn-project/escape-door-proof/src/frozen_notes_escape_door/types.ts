@@ -11,9 +11,9 @@ import type { BlockHeader } from '@aztec/stdlib/tx';
 
 import type { GrumpkinPoseidonSignature } from '@oxide/tee/types.js';
 
-// Must stay in lockstep with `FROZEN_NOTES_EXIT_NULLIFIER_COUNT` in
-// `noir-projects/asserted_token_escape_door/src/main.nr` and on the L1 portal.
-export const FROZEN_NOTES_EXIT_NULLIFIER_COUNT = 10;
+// Must stay in lockstep with `FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT` in
+// `noir-projects/frozen_notes_escape_door/src/main.nr` and on the L1 portal.
+export const FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT = 10;
 
 /**
  * Per-note witness fed into the escape-door circuit. `amount === 0n` marks the slot as padding.
@@ -30,12 +30,12 @@ export class EscapeDoorInputNote {
     public readonly lowNullifierMembershipWitness: MembershipWitness<typeof NULLIFIER_TREE_HEIGHT>,
     /** Owner address, plus the `(public_keys, partial_address)` preimage that hashes to it. */
     public readonly ownerCompleteAddress: CompleteAddress,
-    /** This owner's master nullifier secret key (`nsk_m`); the circuit derives `nhk_app` from it. */
-    public readonly nskM: GrumpkinScalar,
+    /** This owner's master nullifier hiding key (`nhk_m`); the circuit derives `nhk_app` from it. */
+    public readonly nhkM: GrumpkinScalar,
     /**
      * Grumpkin-Schnorr-Poseidon2 signature under the owner's `tpk_m` over the per-note auth message
      * (see `signEscapeDoorAuth` in `@oxide/oxide-client`). Acts as a second authorization factor
-     * alongside `nskM`. Zero for padding slots; the circuit's `is_active` gate skips verification
+     * alongside `nhkM`. Zero for padding slots; the circuit's `is_active` gate skips verification
      * there.
      */
     public readonly signature: GrumpkinPoseidonSignature,
@@ -79,7 +79,7 @@ export interface EscapeDoorProofInput {
   l1Recipient: EthAddress;
   blockHeader: BlockHeader;
   blockHeaderArchiveSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
-  notes: Tuple<EscapeDoorInputNote, typeof FROZEN_NOTES_EXIT_NULLIFIER_COUNT>;
+  notes: Tuple<EscapeDoorInputNote, typeof FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT>;
 }
 
 export interface EscapeDoorProofOptions {

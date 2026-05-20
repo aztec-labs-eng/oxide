@@ -1,6 +1,6 @@
 export { deployCertManager } from './deploy_cert_manager.js';
 export { deployFrozenNotesEscapeDoorVerifier } from './deploy_frozen_notes_escape_door_verifier.js';
-export { deployUnclaimedDepositEscapeDoorVerifier } from './deploy_unclaimed_deposit_escape_door_verifier.js';
+export { deployFrozenMessageEscapeDoorVerifier } from './deploy_frozen_message_escape_door_verifier.js';
 export { deployMockCertManager } from './deploy_mock_cert_manager.js';
 export { deployMockProofVerifier } from './deploy_mock_proof_verifier.js';
 export { deployMockNitroValidator } from './deploy_mock_nitro_validator.js';

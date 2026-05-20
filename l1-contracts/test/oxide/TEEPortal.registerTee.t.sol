@@ -71,8 +71,8 @@ contract TEEPortalRegisterTEETest is Test {
   MockOutbox internal outbox;
   MockRollup internal rollup;
   MockRegistry internal registry;
-  MockProofVerifier internal frozenNotesExitVerifier;
-  MockProofVerifier internal unclaimedDepositExitVerifier;
+  MockProofVerifier internal frozenNotesEscapeDoorVerifier;
+  MockProofVerifier internal frozenMessageEscapeDoorVerifier;
   MockPredicate internal predicate;
   ICertManager internal testCertManager;
   ITestNitroValidator internal nitroValidator;
@@ -111,8 +111,8 @@ contract TEEPortalRegisterTEETest is Test {
     outbox = new MockOutbox();
     rollup = new MockRollup();
     registry = new MockRegistry();
-    frozenNotesExitVerifier = new MockProofVerifier();
-    unclaimedDepositExitVerifier = new MockProofVerifier();
+    frozenNotesEscapeDoorVerifier = new MockProofVerifier();
+    frozenMessageEscapeDoorVerifier = new MockProofVerifier();
     predicate = new MockPredicate(true);
 
     portal = new TEEPortal(
@@ -126,8 +126,8 @@ contract TEEPortalRegisterTEETest is Test {
         outbox: IOutbox(address(outbox)),
         rollup: IRollup(address(rollup)),
         registry: IRegistry(address(registry)),
-        frozenNotesExitVerifier: IVerifier(address(frozenNotesExitVerifier)),
-        unclaimedDepositExitVerifier: IVerifier(address(unclaimedDepositExitVerifier)),
+        frozenNotesEscapeDoorVerifier: IVerifier(address(frozenNotesEscapeDoorVerifier)),
+        frozenMessageEscapeDoorVerifier: IVerifier(address(frozenMessageEscapeDoorVerifier)),
         rollupVersion: ROLLUP_VERSION
       }),
       RATE,

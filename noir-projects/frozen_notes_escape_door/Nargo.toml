@@ -1,5 +1,5 @@
 [package]
-name = "asserted_token_escape_door"
+name = "frozen_notes_escape_door"
 type = "bin"
 authors = [""]
 compiler_version = ">=0.25.0"

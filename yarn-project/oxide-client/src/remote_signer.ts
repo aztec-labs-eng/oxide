@@ -19,13 +19,13 @@ import { FrameReader, frame } from '@oxide/tee/framing.js';
 import type {
   ExitFinalizationInput,
   ExitFinalizationOutput,
-  FrozenNotesExitFinalizationInput,
-  FrozenNotesExitFinalizationOutput,
+  FrozenMessageEscapeDoorFinalizationInput,
+  FrozenMessageEscapeDoorFinalizationOutput,
+  FrozenNotesEscapeDoorFinalizationInput,
+  FrozenNotesEscapeDoorFinalizationOutput,
   SignTokenOperationOutput,
   TeeSigner,
   TokenOperation,
-  UnclaimedDepositExitFinalizationInput,
-  UnclaimedDepositExitFinalizationOutput,
 } from '@oxide/tee/types.js';
 
 export interface RemoteTeeSignerOptions {
@@ -124,14 +124,16 @@ export class RemoteTeeSigner implements TeeSigner {
     return this.call('signExitFinalization', input);
   }
 
-  signFrozenNotesExitFinalization(input: FrozenNotesExitFinalizationInput): Promise<FrozenNotesExitFinalizationOutput> {
-    return this.call('signFrozenNotesExitFinalization', input);
+  signFrozenNotesEscapeDoorFinalization(
+    input: FrozenNotesEscapeDoorFinalizationInput,
+  ): Promise<FrozenNotesEscapeDoorFinalizationOutput> {
+    return this.call('signFrozenNotesEscapeDoorFinalization', input);
   }
 
-  signUnclaimedDepositExitFinalization(
-    input: UnclaimedDepositExitFinalizationInput,
-  ): Promise<UnclaimedDepositExitFinalizationOutput> {
-    return this.call('signUnclaimedDepositExitFinalization', input);
+  signFrozenMessageEscapeDoorFinalization(
+    input: FrozenMessageEscapeDoorFinalizationInput,
+  ): Promise<FrozenMessageEscapeDoorFinalizationOutput> {
+    return this.call('signFrozenMessageEscapeDoorFinalization', input);
   }
 
   private async call<M extends RpcMethod>(method: M, params: RpcParams<M>): Promise<RpcResult<M>> {

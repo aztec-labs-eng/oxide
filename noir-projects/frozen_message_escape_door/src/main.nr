@@ -2,18 +2,18 @@
 // It proves, against that archive root, that a single L1->L2 deposit message is on chain but has not yet
 // been consumed by the L2 token contract, so the locked L1 funds can be refunded without ever crossing L2.
 //
-// Concretely, for one (`shared_secret`, `l2_recipient`, `amount`, `message_leaf_index`) tuple:
+// Concretely, for one (`message_secret`, `l2_recipient`, `amount`, `message_leaf_index`) tuple:
 //
 //   1. The supplied block header is anchored to `archive_root`.
 //   2. Recomputing the deposit's `recipient_hash`, `content_hash`, and full L1->L2 message hash matches a
 //      leaf in `block.state.l1_to_l2_message_tree` at `message_leaf_index`. This pins the prover to the
-//      exact (l2_recipient, amount, shared_secret) the L1 portal sealed at deposit time - picking any
+//      exact (l2_recipient, amount, message_secret) the L1 portal sealed at deposit time - picking any
 //      other tuple flips the recomputed message hash and breaks the membership check.
 //   3. The siloed nullifier the L2 contract would emit if it ran `consume_l1_to_l2_message` for this
 //      message is NOT yet present in `block.state.partial.nullifier_tree`. Once it appears (i.e. the
 //      deposit has been claimed on L2), this proof can no longer be minted.
 //
-// One message per proof. Public-input layout (mirrors `TEEPortal.withdrawUnclaimedDeposit`):
+// One message per proof. Public-input layout (mirrors `TEEPortal.withdrawFrozenMessage`):
 //   `[chain_id, rollup_version, contract_address, archive_root, amount, l1_recipient, siloed_nullifier]`.
 //
 // `chain_id`, `rollup_version`, and `contract_address` bind the proof + TEE-signed digest to a specific
@@ -41,7 +41,7 @@ use aztec::{
 
 fn main(
     // ===== Public inputs =====
-    // Order must match the layout `TEEPortal.withdrawUnclaimedDeposit` builds:
+    // Order must match the layout `TEEPortal.withdrawFrozenMessage` builds:
     // `[chain_id, rollup_version, contract_address, archive_root, amount, l1_recipient, siloed_nullifier]`.
     chain_id: pub Field,
     rollup_version: pub Field,
@@ -60,7 +60,7 @@ fn main(
     l1_portal: EthAddress,
     // The original deposit's stealth-recipient inputs. Together with `l1_portal` + `chain_id` they must
     // re-derive the exact `recipient_hash` the L1 portal hashed at deposit time.
-    shared_secret: Field,
+    message_secret: Field,
     l2_recipient: AztecAddress,
     // Inbox leaf index for the deposit message.
     message_leaf_index: Field,
@@ -92,10 +92,10 @@ fn main(
 
     // 2. Recompute the L1->L2 deposit message exactly as `TEEPortal.sol::deposit` did and prove it's in
     //    the inbox tree at `message_leaf_index`. The `recipient_hash` is the stealth tag the depositor
-    //    passed on L1; any tampering with `shared_secret`, `l2_recipient`, `l1_portal`, `chain_id`, or
+    //    passed on L1; any tampering with `message_secret`, `l2_recipient`, `l1_portal`, `chain_id`, or
     //    `amount` flips the recomputed message hash and breaks this check.
     let content_hash =
-        get_claim_content_hash(shared_secret, l2_recipient, l1_portal, chain_id, amount);
+        get_claim_content_hash(message_secret, l2_recipient, l1_portal, chain_id, amount);
     let secret_hash = compute_secret_hash(CONSTANT_SECRET);
     let message_hash = compute_l1_to_l2_message_hash(
         l1_portal,

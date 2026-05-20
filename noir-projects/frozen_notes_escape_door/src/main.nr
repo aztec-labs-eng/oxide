@@ -2,7 +2,7 @@
 // It proves, against that archive root, that:
 //
 //   1. The supplied block header is anchored to `archive_root`.
-//   2. For each active input note, the supplied master nullifier secret key is the one bound to that note's owner,
+//   2. For each active input note, the supplied master nullifier hiding key is the one bound to that note's owner,
 //      so the siloed nullifier the circuit computes is exactly the one the contract would emit.
 //   3. None of those siloed nullifiers are in the nullifier tree.
 //   4. The active AssertedNotes exist in the note hash tree, and their amounts sum to the public `amount` the L1
@@ -12,13 +12,13 @@
 //
 // Public-input layout (matches `TEEPortal.withdrawFrozenNotes`):
 //   `[chain_id, rollup_version, contract_address, archive_root, amount, l1_recipient,
-//     n_0, ..., n_{FROZEN_NOTES_EXIT_NULLIFIER_COUNT-1}]`.
+//     n_0, ..., n_{FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT-1}]`.
 // `chain_id`, `rollup_version`, and `contract_address` are all public so the L1 portal can bind both the proof
 // and the TEE-signed digest to a specific (chain, rollup, L2 contract) tuple; without them a proof or signature
 // could be replayed against a different chain, a different rollup, or another portal with the same frozen archive.
 //
 // The trailing `n_*` slots are siloed nullifiers (the circuit's return value). Padding slots emit 0; the L1 portal
-// receives the real nullifiers as a variable-length array and zero-pads up to `FROZEN_NOTES_EXIT_NULLIFIER_COUNT`.
+// receives the real nullifiers as a variable-length array and zero-pads up to `FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT`.
 
 use std::embedded_curve_ops::{
     EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul as derive_public_key,
@@ -49,10 +49,10 @@ use aztec::protocol::{
 // scheme's challenge digest cannot be confused with any other Poseidon2 hash the protocol computes.
 pub global DOM_SEP__FORCED_EXIT_AUTH: u32 = 0xF0E1AC72;
 
-// Maximum number of notes that can be escaped in a single proof. Must match `FROZEN_NOTES_EXIT_NULLIFIER_COUNT` in the
+// Maximum number of notes that can be escaped in a single proof. Must match `FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT` in the
 // L1 portal. Slots beyond the prover's actual note count carry `amount: 0` and emit a zero siloed nullifier, which
 // the L1 portal treats as padding.
-global FROZEN_NOTES_EXIT_NULLIFIER_COUNT: u32 = 10;
+global FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT: u32 = 10;
 
 // One asserted note to spend, plus the data to prove its membership and its nullifier's non-membership.
 //
@@ -71,16 +71,16 @@ pub struct InputNote {
     // Owner of this specific note. Notes in a single proof may have different owners.
     pub owner: AztecAddress,
     // Owner's master public keys and partial address. Together they hash to `owner`, fixing which `npk_m`
-    // (and therefore which `nsk_m`) is valid for this note.
+    // (and therefore which `nhk_m`) is valid for this note.
     pub public_keys: PublicKeys,
     pub partial_address: PartialAddress,
-    // Owner's master nullifier secret key. The circuit derives this note's `nhk_app` from it rather than
+    // Owner's master nullifier hiding key. The circuit derives this note's `nhk_app` from it rather than
     // taking `nhk_app` directly, so the prover cannot pick a different secret to compute a different
     // nullifier for the same note. Bound to `owner` via `public_keys` and `partial_address`.
-    pub nsk_m: Scalar,
+    pub nhk_m: Scalar,
     // Grumpkin-Schnorr-Poseidon2 signature over `auth_message = poseidon2([unique_note_hash, l1_recipient],
     // DOM_SEP__FORCED_EXIT_AUTH)` under the owner's master tagging public key (`public_keys.tpk_m`). Acts as a second
-    // authorization factor alongside `nsk_m`: a leak of just one of the two master keys is no longer sufficient to
+    // authorization factor alongside `nhk_m`: a leak of just one of the two master keys is no longer sufficient to
     // escape a note. Verified inside the `is_active` gate (the schnorr library's `assert_valid_signature` panics on
     // zero scalars, so padding slots, which carry zeros, must be skipped).
     pub signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
@@ -90,7 +90,7 @@ fn main(
     // ===== Public inputs =====
     // Order must match the layout `TEEPortal.withdrawFrozenNotes` builds:
     // `[chain_id, rollup_version, contract_address, archive_root, amount, l1_recipient,
-    //   n_0..n_{FROZEN_NOTES_EXIT_NULLIFIER_COUNT-1}]`.
+    //   n_0..n_{FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT-1}]`.
     // L1 chain id the portal lives on. Public so a proof or signature minted for one chain can't be replayed
     // against a portal on another chain. The circuit doesn't otherwise constrain its value.
     chain_id: pub Field,
@@ -114,8 +114,8 @@ fn main(
     block_header_archive_sibling_path: [Field; ARCHIVE_HEIGHT],
     // Notes to spend. Each note carries its own owner + owner-binding material (see `InputNote`), so a single
     // proof can escape notes belonging to different owners.
-    notes: [InputNote; FROZEN_NOTES_EXIT_NULLIFIER_COUNT],
-) -> pub [Field; FROZEN_NOTES_EXIT_NULLIFIER_COUNT] {
+    notes: [InputNote; FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT],
+) -> pub [Field; FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT] {
     // `pub` parameters are bound to the proof's public-input vector regardless of whether they're used in
     // constraints; these binds suppress the unused warnings. `chain_id` and `rollup_version` are only there
     // so the L1 portal's publicInputs digest covers them.
@@ -139,24 +139,24 @@ fn main(
     let note_hash_tree_root = block_header.state.partial.note_hash_tree.root;
     let nullifier_tree_root = block_header.state.partial.nullifier_tree.root;
 
-    let mut siloed_nullifiers: [Field; FROZEN_NOTES_EXIT_NULLIFIER_COUNT] =
-        [0; FROZEN_NOTES_EXIT_NULLIFIER_COUNT];
+    let mut siloed_nullifiers: [Field; FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT] =
+        [0; FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT];
     let mut sum: u128 = 0;
 
-    for i in 0..FROZEN_NOTES_EXIT_NULLIFIER_COUNT {
+    for i in 0..FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT {
         let n = notes[i];
 
-        // Bind `n.nsk_m` to `n.owner` and derive this note's `nhk_app` from it.
+        // Bind `n.nhk_m` to `n.owner` and derive this note's `nhk_app` from it.
         //  - `(n.public_keys, n.partial_address)` must hash to `n.owner`, which fixes which `npk_m` is valid (the
         //    contract's `get_public_keys` does the same check via the PXE oracle).
-        //  - `n.nsk_m * G == n.public_keys.npk_m`, so `n.nsk_m` is the master nullifier secret of `n.owner`
+        //  - `n.nhk_m * G == n.public_keys.npk_m`, so `n.nhk_m` is the master nullifier hiding key of `n.owner`
         //    (mirrors the kernel's `validate_key_validation_request`).
         //  - `compute_app_siloed_secret_key` then yields the same `nhk_app` the contract obtains via
         //    `request_nhk_app`, so the prover has no degree of freedom in choosing this note's nullifier.
         let derived_owner = AztecAddress::compute(n.public_keys, n.partial_address);
-        let derived_npk_m: Point = derive_public_key(n.nsk_m).into();
+        let derived_npk_m: Point = derive_public_key(n.nhk_m).into();
         let nhk_app =
-            compute_app_siloed_secret_key(n.nsk_m, contract_address, DOM_SEP__NHK_M as Field);
+            compute_app_siloed_secret_key(n.nhk_m, contract_address, DOM_SEP__NHK_M as Field);
 
         // Reconstruct the leaf the protocol inserted into the note hash tree. The inner hash
         // mirrors `AssertedNote::compute_note_hash` via `asserted_token_lib`; the protocol's
@@ -195,7 +195,7 @@ fn main(
             assert_eq(
                 derived_npk_m,
                 n.public_keys.npk_m.inner,
-                "nsk_m does not match owner's npk_m",
+                "nhk_m does not match owner's npk_m",
             );
             assert(note_in_tree, "note not present in note hash tree");
             assert(low_leaf_present, "low nullifier preimage is empty");
@@ -204,7 +204,7 @@ fn main(
             // Second authorization factor: a Grumpkin-Schnorr-Poseidon2 signature under `tpk_m` over a
             // digest binding the specific note (`unique_note_hash`, which bakes in amount, owner, randomness,
             // storage slot, note_nonce, and contract_address) and the destination (`l1_recipient`). Without
-            // also holding `tsk_m`, a leak of `nsk_m` alone cannot produce a valid proof; with both keys
+            // also holding `tsk_m`, a leak of `nhk_m` alone cannot produce a valid proof; with both keys
             // bound by the same address preimage, the proof retains its existing soundness.
             let auth_message = poseidon2_hash_with_separator(
                 [unique_note_hash, l1_recipient.to_field()],

@@ -149,8 +149,8 @@ export class TEEPortalContract {
     return EthAddress.fromString(await this.portal.read.PREDICATE());
   }
   @memoize
-  async getFrozenNotesExitVerifier(): Promise<EthAddress> {
-    return EthAddress.fromString(await this.portal.read.FROZEN_NOTES_EXIT_VERIFIER());
+  async getFrozenNotesEscapeDoorVerifier(): Promise<EthAddress> {
+    return EthAddress.fromString(await this.portal.read.FROZEN_NOTES_ESCAPE_DOOR_VERIFIER());
   }
   @memoize
   async getCertManager(): Promise<EthAddress> {
@@ -499,7 +499,7 @@ export class TEEPortalContract {
    * is recorded in the shared `$isForcedExitNullifierSpent` map so the same deposit can't be refunded
    * twice. The portal must already be frozen.
    */
-  async withdrawUnclaimedDeposit(
+  async withdrawFrozenMessage(
     recipient: EthAddress,
     amount: bigint,
     siloedNullifier: Fr,
@@ -509,7 +509,7 @@ export class TEEPortalContract {
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
       cw =>
-        cw.withdrawUnclaimedDeposit([
+        cw.withdrawFrozenMessage([
           recipient.toString(),
           amount,
           siloedNullifier.toString(),

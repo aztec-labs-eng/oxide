@@ -6,12 +6,12 @@ import { TestERC20Abi, TestERC20Bytecode } from '@aztec/l1-artifacts';
 
 import {
   deployCertManager,
+  deployFrozenMessageEscapeDoorVerifier,
   deployFrozenNotesEscapeDoorVerifier,
   deployMockPredicate,
   deployNitroValidator,
   deployTeePortal,
   deployTestCertManager,
-  deployUnclaimedDepositEscapeDoorVerifier,
 } from '@oxide/l1-contracts';
 import {
   type TestCertChain,
@@ -154,15 +154,15 @@ async function main() {
   console.log(`  MockPredicate: ${predicateAddress}`);
 
   // Auto-generated Honk verifiers, one per escape-door circuit. The portal calls
-  // `frozenNotesExitVerifier` from `withdrawFrozenNotes` and `unclaimedDepositExitVerifier` from
-  // `withdrawUnclaimedDeposit`.
+  // `frozenNotesEscapeDoorVerifier` from `withdrawFrozenNotes` and `frozenMessageEscapeDoorVerifier` from
+  // `withdrawFrozenMessage`.
   console.log('Deploying FrozenNotesEscapeDoorVerifier...');
   const frozenNotesEscapeDoorVerifierAddress = await deployFrozenNotesEscapeDoorVerifier(l1Client);
   console.log(`  FrozenNotesEscapeDoorVerifier: ${frozenNotesEscapeDoorVerifierAddress}`);
 
-  console.log('Deploying UnclaimedDepositEscapeDoorVerifier...');
-  const unclaimedDepositEscapeDoorVerifierAddress = await deployUnclaimedDepositEscapeDoorVerifier(l1Client);
-  console.log(`  UnclaimedDepositEscapeDoorVerifier: ${unclaimedDepositEscapeDoorVerifierAddress}`);
+  console.log('Deploying FrozenMessageEscapeDoorVerifier...');
+  const frozenMessageEscapeDoorVerifierAddress = await deployFrozenMessageEscapeDoorVerifier(l1Client);
+  console.log(`  FrozenMessageEscapeDoorVerifier: ${frozenMessageEscapeDoorVerifierAddress}`);
 
   console.log('Deploying TEEPortal...');
   const portal = await deployTeePortal(l1Client, {
@@ -176,8 +176,8 @@ async function main() {
       outbox: outboxAddress,
       rollup: rollupAddress,
       registry: registryAddress,
-      frozenNotesExitVerifier: frozenNotesEscapeDoorVerifierAddress,
-      unclaimedDepositExitVerifier: unclaimedDepositEscapeDoorVerifierAddress,
+      frozenNotesEscapeDoorVerifier: frozenNotesEscapeDoorVerifierAddress,
+      frozenMessageEscapeDoorVerifier: frozenMessageEscapeDoorVerifierAddress,
       rollupVersion: BigInt(ctx.info.rollupVersion),
     },
     rate: RATE,
@@ -220,8 +220,8 @@ async function main() {
   console.log(`CERT_MANAGER_ADDRESS=${certManagerAddress}`);
   console.log(`NITRO_VALIDATOR_ADDRESS=${nitroValidatorAddress}`);
   console.log(`PREDICATE_ADDRESS=${predicateAddress}`);
-  console.log(`FROZEN_NOTES_EXIT_VERIFIER_ADDRESS=${frozenNotesEscapeDoorVerifierAddress}`);
-  console.log(`UNCLAIMED_DEPOSIT_EXIT_VERIFIER_ADDRESS=${unclaimedDepositEscapeDoorVerifierAddress}`);
+  console.log(`FROZEN_NOTES_ESCAPE_DOOR_VERIFIER_ADDRESS=${frozenNotesEscapeDoorVerifierAddress}`);
+  console.log(`FROZEN_MESSAGE_ESCAPE_DOOR_VERIFIER_ADDRESS=${frozenMessageEscapeDoorVerifierAddress}`);
   console.log(`PORTAL_ADDRESS=${portalAddress}`);
   console.log(`L2_TOKEN_ADDRESS=${l2Token.address.toString()}`);
   if (!productionMode) {
@@ -237,8 +237,8 @@ async function main() {
     portal: portalAddress.toString(),
     l2Token: l2Token.address.toString(),
     predicate: predicateAddress.toString(),
-    frozenNotesExitVerifier: frozenNotesEscapeDoorVerifierAddress.toString(),
-    unclaimedDepositExitVerifier: unclaimedDepositEscapeDoorVerifierAddress.toString(),
+    frozenNotesEscapeDoorVerifier: frozenNotesEscapeDoorVerifierAddress.toString(),
+    frozenMessageEscapeDoorVerifier: frozenMessageEscapeDoorVerifierAddress.toString(),
     certManager: certManagerAddress.toString(),
     nitroValidator: nitroValidatorAddress.toString(),
     token: tokenAddress.toString(),

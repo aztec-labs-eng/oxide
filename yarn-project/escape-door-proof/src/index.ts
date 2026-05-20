@@ -1,4 +1,4 @@
-// Real proof generation for the asserted_token_escape_door circuit, in-process.
+// Real proof generation for the frozen_notes_escape_door circuit, in-process.
 //
 // Pipeline:
 //   1. `Noir.execute` (from `@aztec/noir-noir_js`) runs ACVM over the circuit and returns the fully
@@ -12,15 +12,15 @@
 import { Barretenberg, UltraHonkBackend } from '@aztec/bb.js';
 import { type InputMap, Noir } from '@aztec/noir-noir_js';
 
+import { FrozenMessageEscapeDoorCircuit } from './frozen_message_escape_door/artifact.js';
+import { buildFrozenMessageEscapeDoorNoirInput } from './frozen_message_escape_door/noir_input.js';
+import type {
+  FrozenMessageEscapeDoorProofInput,
+  FrozenMessageEscapeDoorProofOptions,
+} from './frozen_message_escape_door/types.js';
 import { EscapeDoorCircuit } from './frozen_notes_escape_door/artifact.js';
 import { buildNoirInput } from './frozen_notes_escape_door/noir_input.js';
 import type { EscapeDoorProofInput, EscapeDoorProofOptions } from './frozen_notes_escape_door/types.js';
-import { UnclaimedDepositExitCircuit } from './unclaimed_deposit_escape_door/artifact.js';
-import { buildUnclaimedDepositExitNoirInput } from './unclaimed_deposit_escape_door/noir_input.js';
-import type {
-  UnclaimedDepositExitProofInput,
-  UnclaimedDepositExitProofOptions,
-} from './unclaimed_deposit_escape_door/types.js';
 
 export { EscapeDoorCircuit } from './frozen_notes_escape_door/artifact.js';
 export {
@@ -28,11 +28,11 @@ export {
   type EscapeDoorProofInput,
   type EscapeDoorProofOptions,
 } from './frozen_notes_escape_door/types.js';
-export { UnclaimedDepositExitCircuit } from './unclaimed_deposit_escape_door/artifact.js';
+export { FrozenMessageEscapeDoorCircuit } from './frozen_message_escape_door/artifact.js';
 export type {
-  UnclaimedDepositExitProofInput,
-  UnclaimedDepositExitProofOptions,
-} from './unclaimed_deposit_escape_door/types.js';
+  FrozenMessageEscapeDoorProofInput,
+  FrozenMessageEscapeDoorProofOptions,
+} from './frozen_message_escape_door/types.js';
 
 /** Run the circuit and return the proof bytes the L1 portal passes to `FrozenNotesEscapeDoorVerifier.HonkVerifier.verify`. */
 export async function generateFrozenNotesEscapeDoorProof(
@@ -51,17 +51,17 @@ export async function generateFrozenNotesEscapeDoorProof(
   return Buffer.from(proof);
 }
 
-/** Run the unclaimed-deposit-exit circuit and return the proof bytes the L1 portal passes to
- *  `UnclaimedDepositEscapeDoorVerifier.HonkVerifier.verify`. */
-export async function generateUnclaimedDepositEscapeDoorProof(
-  input: UnclaimedDepositExitProofInput,
-  options: UnclaimedDepositExitProofOptions = {},
+/** Run the frozen-message-escape-door circuit and return the proof bytes the L1 portal passes to
+ *  `FrozenMessageEscapeDoorVerifier.HonkVerifier.verify`. */
+export async function generateFrozenMessageEscapeDoorProof(
+  input: FrozenMessageEscapeDoorProofInput,
+  options: FrozenMessageEscapeDoorProofOptions = {},
 ): Promise<Buffer> {
-  const inputMap = buildUnclaimedDepositExitNoirInput(input) as InputMap;
-  const { witness } = await new Noir(UnclaimedDepositExitCircuit).execute(inputMap);
+  const inputMap = buildFrozenMessageEscapeDoorNoirInput(input) as InputMap;
+  const { witness } = await new Noir(FrozenMessageEscapeDoorCircuit).execute(inputMap);
 
   const barretenberg = await Barretenberg.initSingleton({ logger: options.logger?.verbose });
-  const backend = new UltraHonkBackend(UnclaimedDepositExitCircuit.bytecode, barretenberg);
+  const backend = new UltraHonkBackend(FrozenMessageEscapeDoorCircuit.bytecode, barretenberg);
   const { proof } = await backend.generateProof(witness, { verifierTarget: 'evm-no-zk' });
   return Buffer.from(proof);
 }

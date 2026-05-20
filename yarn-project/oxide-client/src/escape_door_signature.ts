@@ -1,7 +1,7 @@
 /**
  * Grumpkin-Schnorr-Poseidon2 signer for the escape-door circuit's second authorization factor.
  *
- * The escape-door Noir circuit (asserted_token_escape_door/src/main.nr) requires, per active note,
+ * The escape-door Noir circuit (frozen_notes_escape_door/src/main.nr) requires, per active note,
  * a signature under the note owner's master tagging public key (`tpk_m`) over a digest binding the
  * specific note and the L1 recipient. This module mirrors the in-circuit challenge construction
  * exactly so that signatures generated here verify under `noir-lang/schnorr` v0.4.0's
@@ -29,7 +29,7 @@ const TWO_POW_128 = 1n << 128n;
 /**
  * Domain separator for the per-note authorization message that gets signed under `tpk_m`. Must
  * stay in lockstep with `DOM_SEP__FORCED_EXIT_AUTH` in
- * `noir-projects/asserted_token_escape_door/src/main.nr`.
+ * `noir-projects/frozen_notes_escape_door/src/main.nr`.
  */
 export const DOM_SEP__FORCED_EXIT_AUTH = 0xf0e1ac72;
 

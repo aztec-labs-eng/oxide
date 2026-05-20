@@ -8,7 +8,7 @@ import type { SpendMetadata } from './token_operations_collector.js';
 
 /**
  * Builds the metadata the TEE signer needs to validate a spent note: the owner's
- * address-preimage and master nullifier secret key, plus the creation tx hash.
+ * address-preimage and master nullifier hiding key, plus the creation tx hash.
  *
  * Callers are responsible for resolving `(secret, salt, signingKey)` from their
  * own account source (persistent store, test fixture, etc.) before calling this.
@@ -38,7 +38,7 @@ export async function buildSpendMetadata(input: {
   return {
     creationTxHash: input.creationTxHash,
     ownerAddressPreimage,
-    masterNullifierSecretKey: keys.masterNullifierHidingKey,
+    masterNullifierHidingKey: keys.masterNullifierHidingKey,
     masterTaggingSecretKey: keys.masterTaggingSecretKey,
   };
 }

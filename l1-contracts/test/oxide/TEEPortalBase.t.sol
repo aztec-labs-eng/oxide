@@ -29,8 +29,8 @@ abstract contract TEEPortalBase is Test {
   MockOutbox internal outbox;
   MockRollup internal rollup;
   MockRegistry internal registry;
-  MockProofVerifier internal frozenNotesExitVerifier;
-  MockProofVerifier internal unclaimedDepositExitVerifier;
+  MockProofVerifier internal frozenNotesEscapeDoorVerifier;
+  MockProofVerifier internal frozenMessageEscapeDoorVerifier;
   MockPredicate internal predicate;
   MockCertManager internal certManager;
   MockNitroValidator internal nitroValidator;
@@ -43,8 +43,8 @@ abstract contract TEEPortalBase is Test {
   uint256 internal constant RATE = 1 ether;
   uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
   uint256 internal constant TX_LIMIT = 2500 ether;
-  uint256 internal constant FROZEN_NOTES_EXIT_NULLIFIER_COUNT = 10;
-  uint256 internal constant FROZEN_NOTES_EXIT_PUBLIC_INPUT_COUNT = FROZEN_NOTES_EXIT_NULLIFIER_COUNT + 6;
+  uint256 internal constant FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT = 10;
+  uint256 internal constant FROZEN_NOTES_ESCAPE_DOOR_PUBLIC_INPUT_COUNT = FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT + 6;
 
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
@@ -93,8 +93,8 @@ abstract contract TEEPortalBase is Test {
     outbox = new MockOutbox();
     rollup = new MockRollup();
     registry = new MockRegistry();
-    frozenNotesExitVerifier = new MockProofVerifier();
-    unclaimedDepositExitVerifier = new MockProofVerifier();
+    frozenNotesEscapeDoorVerifier = new MockProofVerifier();
+    frozenMessageEscapeDoorVerifier = new MockProofVerifier();
     predicate = new MockPredicate(true);
     certManager = new MockCertManager();
     nitroValidator = new MockNitroValidator();
@@ -114,8 +114,8 @@ abstract contract TEEPortalBase is Test {
         outbox: IOutbox(address(outbox)),
         rollup: IRollup(address(rollup)),
         registry: IRegistry(address(registry)),
-        frozenNotesExitVerifier: IVerifier(address(frozenNotesExitVerifier)),
-        unclaimedDepositExitVerifier: IVerifier(address(unclaimedDepositExitVerifier)),
+        frozenNotesEscapeDoorVerifier: IVerifier(address(frozenNotesEscapeDoorVerifier)),
+        frozenMessageEscapeDoorVerifier: IVerifier(address(frozenMessageEscapeDoorVerifier)),
         rollupVersion: ROLLUP_VERSION
       }),
       RATE,
@@ -215,13 +215,13 @@ abstract contract TEEPortalBase is Test {
     return _teeWithdrawalFinalDigest(p.archiveRoot, p.withdrawalDigest, _messageHash(p.recipient, p.amount));
   }
 
-  function _frozenNotesExitFinalDigest(WithdrawParams memory p, bytes32[] memory _nullifiers)
+  function _frozenNotesEscapeDoorFinalDigest(WithdrawParams memory p, bytes32[] memory _nullifiers)
     internal
     view
     returns (bytes32)
   {
-    bytes32[] memory publicInputs = _frozenNotesExitPublicInputs(p.recipient, p.amount, _nullifiers);
-    return _teeFrozenNotesExitFinalDigest(publicInputs);
+    bytes32[] memory publicInputs = _frozenNotesEscapeDoorPublicInputs(p.recipient, p.amount, _nullifiers);
+    return _teeFrozenNotesEscapeDoorFinalDigest(publicInputs);
   }
 
   function _teeWithdrawalFinalDigest(bytes32 _archiveRoot, bytes32 _withdrawalDigest, bytes32 _exitHash)
@@ -232,21 +232,21 @@ abstract contract TEEPortalBase is Test {
     return sha256(abi.encodePacked(portal.TEE_SIG_DOMAIN_EXIT_FINALIZED(), _archiveRoot, _withdrawalDigest, _exitHash));
   }
 
-  function _teeFrozenNotesExitFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
-    return sha256(abi.encodePacked(portal.TEE_SIG_DOMAIN_FROZEN_NOTES_EXIT(), _publicInputs));
+  function _teeFrozenNotesEscapeDoorFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
+    return sha256(abi.encodePacked(portal.TEE_SIG_DOMAIN_FROZEN_NOTES_ESCAPE_DOOR(), _publicInputs));
   }
 
-  function _unclaimedDepositExitFinalDigest(WithdrawParams memory p, bytes32 _siloedNullifier)
+  function _frozenMessageEscapeDoorFinalDigest(WithdrawParams memory p, bytes32 _siloedNullifier)
     internal
     view
     returns (bytes32)
   {
-    bytes32[] memory publicInputs = _unclaimedDepositExitPublicInputs(p.recipient, p.amount, _siloedNullifier);
-    return _teeUnclaimedDepositExitFinalDigest(publicInputs);
+    bytes32[] memory publicInputs = _frozenMessageEscapeDoorPublicInputs(p.recipient, p.amount, _siloedNullifier);
+    return _teeFrozenMessageEscapeDoorFinalDigest(publicInputs);
   }
 
-  function _teeUnclaimedDepositExitFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
-    return sha256(abi.encodePacked(portal.TEE_SIG_DOMAIN_UNCLAIMED_DEPOSIT_EXIT(), _publicInputs));
+  function _teeFrozenMessageEscapeDoorFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
+    return sha256(abi.encodePacked(portal.TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR(), _publicInputs));
   }
 
   function _withdraw(WithdrawParams memory p, bytes32[] memory _path, bytes memory _signature) internal {
@@ -287,21 +287,21 @@ abstract contract TEEPortalBase is Test {
     portal.withdrawFrozenNotes(p.recipient, p.amount, _nullifiers, _proof, _signature);
   }
 
-  function _withdrawUnclaimedDeposit(
+  function _withdrawFrozenMessage(
     WithdrawParams memory p,
     bytes32 _siloedNullifier,
     bytes memory _proof,
     bytes memory _signature
   ) internal {
-    portal.withdrawUnclaimedDeposit(p.recipient, p.amount, _siloedNullifier, _proof, _signature);
+    portal.withdrawFrozenMessage(p.recipient, p.amount, _siloedNullifier, _proof, _signature);
   }
 
-  function _frozenNotesExitPublicInputs(address _recipient, uint256 _amount, bytes32[] memory _nullifiers)
+  function _frozenNotesEscapeDoorPublicInputs(address _recipient, uint256 _amount, bytes32[] memory _nullifiers)
     internal
     view
     returns (bytes32[] memory)
   {
-    bytes32[] memory publicInputs = new bytes32[](FROZEN_NOTES_EXIT_PUBLIC_INPUT_COUNT);
+    bytes32[] memory publicInputs = new bytes32[](FROZEN_NOTES_ESCAPE_DOOR_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
     publicInputs[2] = portal.$l2Bridge();
@@ -316,12 +316,12 @@ abstract contract TEEPortalBase is Test {
     return publicInputs;
   }
 
-  function _unclaimedDepositExitPublicInputs(address _recipient, uint256 _amount, bytes32 _siloedNullifier)
+  function _frozenMessageEscapeDoorPublicInputs(address _recipient, uint256 _amount, bytes32 _siloedNullifier)
     internal
     view
     returns (bytes32[] memory)
   {
-    bytes32[] memory publicInputs = new bytes32[](portal.UNCLAIMED_DEPOSIT_EXIT_PUBLIC_INPUT_COUNT());
+    bytes32[] memory publicInputs = new bytes32[](portal.FROZEN_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT());
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
     publicInputs[2] = portal.$l2Bridge();

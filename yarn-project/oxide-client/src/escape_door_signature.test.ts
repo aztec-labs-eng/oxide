@@ -17,7 +17,7 @@ const TWO_POW_128 = 1n << 128n;
 describe('signEscapeDoorAuth', () => {
   it('produces a signature that verifies under the noir-lang/schnorr v0.4.0 algorithm', async () => {
     // Deterministic inputs so the same signature can be replayed into the Noir regression test
-    // `ts_signature_verifies` in `asserted_token_escape_door/src/main.nr`.
+    // `ts_signature_verifies` in `frozen_notes_escape_door/src/main.nr`.
     const sk = GrumpkinScalar.fromString('0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
     const pk = await Grumpkin.mul(Grumpkin.generator, sk);
     const uniqueNoteHash = Fr.fromString('0x1234');

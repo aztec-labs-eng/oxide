@@ -1,7 +1,7 @@
-// End-to-end test for the unclaimed-deposit-exit escape route. Exercises the *real*
-// `UnclaimedDepositEscapeDoorVerifier.sol::HonkVerifier` against a frozen archive:
+// End-to-end test for the frozen-message-escape-door escape route. Exercises the *real*
+// `FrozenMessageEscapeDoorVerifier.sol::HonkVerifier` against a frozen archive:
 // a depositor whose L1->L2 deposit message was never claimed on L2 before freeze should be
-// able to recover their locked L1 ERC20 via `TEEPortal.withdrawUnclaimedDeposit`. A depositor
+// able to recover their locked L1 ERC20 via `TEEPortal.withdrawFrozenMessage`. A depositor
 // whose deposit *was* claimed on L2 cannot use this route — the claim nullifier is in the L2
 // nullifier tree at the freeze archive, so proof generation fails before any L1 call.
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
@@ -18,7 +18,7 @@ import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 
-const ALICE_DEPOSIT_AMOUNT = 1500n; // Alice claims hers on L2 → not eligible for unclaimed-deposit-exit.
+const ALICE_DEPOSIT_AMOUNT = 1500n; // Alice claims hers on L2 → not eligible for frozen-message-escape-door.
 const BOB_DEPOSIT_AMOUNT = 700n; // Bob never claims → eligible.
 const CAROL_DEPOSIT_AMOUNT = 250n; // Carol's deposit on bridge B; never claimed → eligible.
 
@@ -26,7 +26,7 @@ const ALICE_L1_RECIPIENT = EthAddress.fromString(`0x${'a11ce'.padStart(40, '0')}
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 const CAROL_L1_RECIPIENT = EthAddress.fromString(`0x${'ca401'.padStart(40, '0')}`);
 
-describe('e2e_unclaimed_deposit_exit', () => {
+describe('e2e_frozen_message_escape_door', () => {
   let rollupSetup: RollupSetup;
   let factory: BridgeFactory;
   let bridgeA: Bridge;
@@ -67,7 +67,7 @@ describe('e2e_unclaimed_deposit_exit', () => {
 
     // Pull all three deposit messages into the L2 inbox tree so the freeze archive (once we wait
     // for proving) contains them. Bob's and Carol's stay in the tree forever — those are the
-    // unclaimed deposits the test is about. Alice's gets consumed below when she claims.
+    // frozen messages the test is about. Alice's gets consumed below when she claims.
     await rollupSetup.makeInboxMessageConsumable(
       aliceDepositOnA.event!.messageKey,
       bobDepositOnA.event!.messageKey,
@@ -99,14 +99,14 @@ describe('e2e_unclaimed_deposit_exit', () => {
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'Bob cannot withdrawUnclaimedDeposit from bridge A before it is frozen',
+    'Bob cannot withdrawFrozenMessage from bridge A before it is frozen',
     async () => {
       // Pre-freeze the L1 portal must reject with `NotFrozen()` — the escape route only opens after
       // `freeze()`. Building a proof against the rollup's current archive isn't useful pre-freeze
-      // because `withdrawUnclaimedDeposit` always verifies against `$freezeArchive`, which is zero
+      // because `withdrawFrozenMessage` always verifies against `$freezeArchive`, which is zero
       // before freeze; submission via the bridge helper would hit the guard first.
       await expect(
-        bridgeA.withdrawUnclaimedDeposit({
+        bridgeA.withdrawFrozenMessage({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: BOB_DEPOSIT_AMOUNT,
           sharedSecret: bobDepositOnA.sharedSecret,
@@ -124,7 +124,7 @@ describe('e2e_unclaimed_deposit_exit', () => {
   );
 
   it(
-    'Bob recovers his unclaimed deposit from bridge A via withdrawUnclaimedDeposit once it freezes',
+    'Bob recovers his frozen message from bridge A via withdrawFrozenMessage once it freezes',
     async () => {
       // Freeze bridge A. The freeze captures the rollup's current proven archive — which includes
       // Bob's deposit message (`makeInboxMessageConsumable` merged it pre-proving) but not the
@@ -134,8 +134,8 @@ describe('e2e_unclaimed_deposit_exit', () => {
       expect(await bridgeA.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
       expect(await bridgeA.getBridgeBalance()).toBe(ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT);
 
-      logger.info('Submitting withdrawUnclaimedDeposit for Bob with a real proof + signature');
-      await bridgeA.withdrawUnclaimedDeposit({
+      logger.info('Submitting withdrawFrozenMessage for Bob with a real proof + signature');
+      await bridgeA.withdrawFrozenMessage({
         l1Recipient: BOB_L1_RECIPIENT,
         amount: BOB_DEPOSIT_AMOUNT,
         sharedSecret: bobDepositOnA.sharedSecret,
@@ -152,14 +152,14 @@ describe('e2e_unclaimed_deposit_exit', () => {
   );
 
   it(
-    'Bob cannot replay the same unclaimed-deposit exit to drain twice',
+    'Bob cannot replay the same frozen-message escape-door to drain twice',
     async () => {
       // The previous test already burned Bob's claim-nullifier slot in `$isForcedExitNullifierSpent`.
       // A second submission with the same (sharedSecret, l2Recipient, amount, messageLeafIndex)
       // recomputes the same siloed nullifier, and the L1 portal rejects with
       // `ForcedExitNullifierAlreadySpent`.
       await expect(
-        bridgeA.withdrawUnclaimedDeposit({
+        bridgeA.withdrawFrozenMessage({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: BOB_DEPOSIT_AMOUNT,
           sharedSecret: bobDepositOnA.sharedSecret,
@@ -177,7 +177,7 @@ describe('e2e_unclaimed_deposit_exit', () => {
   );
 
   it(
-    'Alice cannot use unclaimed-deposit-exit because her deposit was already claimed on L2',
+    'Alice cannot use frozen-message-escape-door because her deposit was already claimed on L2',
     async () => {
       // Alice's deposit was claimed in the test setup — her claim nullifier lives in the L2
       // nullifier tree at the freeze archive. The escape circuit requires a *non*-inclusion
@@ -186,7 +186,7 @@ describe('e2e_unclaimed_deposit_exit', () => {
       // helper rejects client-side — there's no proof an attacker could mint that the L1 verifier
       // would accept.
       await expect(
-        bridgeA.withdrawUnclaimedDeposit({
+        bridgeA.withdrawFrozenMessage({
           l1Recipient: ALICE_L1_RECIPIENT,
           amount: ALICE_DEPOSIT_AMOUNT,
           sharedSecret: aliceDepositOnA.sharedSecret,
@@ -204,9 +204,9 @@ describe('e2e_unclaimed_deposit_exit', () => {
   );
 
   it(
-    'Carol recovers her unclaimed deposit from bridge B independently of bridge A',
+    'Carol recovers her frozen message from bridge B independently of bridge A',
     async () => {
-      // Independent bridge: freeze bridge B (which has only Carol's unclaimed deposit) and refund.
+      // Independent bridge: freeze bridge B (which has only Carol's frozen message) and refund.
       // Same flow as Bob on bridge A; this also confirms the helper isn't accidentally bound to
       // bridge-A-specific state.
       await bridgeB.freeze();
@@ -214,7 +214,7 @@ describe('e2e_unclaimed_deposit_exit', () => {
       expect(await bridgeB.getPublicTokenBalance(CAROL_L1_RECIPIENT)).toBe(0n);
       expect(await bridgeB.getBridgeBalance()).toBe(CAROL_DEPOSIT_AMOUNT);
 
-      await bridgeB.withdrawUnclaimedDeposit({
+      await bridgeB.withdrawFrozenMessage({
         l1Recipient: CAROL_L1_RECIPIENT,
         amount: CAROL_DEPOSIT_AMOUNT,
         sharedSecret: carolDepositOnB.sharedSecret,
@@ -238,7 +238,7 @@ describe('e2e_unclaimed_deposit_exit', () => {
       // freeze archive. The helper rejects client-side; an attacker can't construct a witness.
       const wrongAmount = BOB_DEPOSIT_AMOUNT + 1n;
       await expect(
-        bridgeA.withdrawUnclaimedDeposit({
+        bridgeA.withdrawFrozenMessage({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: wrongAmount, // mutated
           sharedSecret: bobDepositOnA.sharedSecret,
