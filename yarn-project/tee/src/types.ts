@@ -559,8 +559,11 @@ export interface TeeSigner {
   readonly encryptionPublicKey: Buffer32;
 
   signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput>;
+  /** Sign the L1 finalization digest for a withdrawal. Drives both `TEEPortal.withdraw` (when
+   *  `archiveRoot` is the rollup's current proven archive) and `TEEPortal.withdrawPendingMessage`
+   *  (when `archiveRoot` is the freeze archive) — the digest shape is identical, only the caller
+   *  changes which archive root they bind. */
   signExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput>;
-  signFrozenExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput>;
   signFrozenNotesExitFinalization(input: FrozenNotesExitFinalizationInput): Promise<FrozenNotesExitFinalizationOutput>;
   signUnclaimedDepositExitFinalization(
     input: UnclaimedDepositExitFinalizationInput,

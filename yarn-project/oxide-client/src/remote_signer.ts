@@ -124,10 +124,6 @@ export class RemoteTeeSigner implements TeeSigner {
     return this.call('signExitFinalization', input);
   }
 
-  signFrozenExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput> {
-    return this.call('signFrozenExitFinalization', input);
-  }
-
   signFrozenNotesExitFinalization(input: FrozenNotesExitFinalizationInput): Promise<FrozenNotesExitFinalizationOutput> {
     return this.call('signFrozenNotesExitFinalization', input);
   }

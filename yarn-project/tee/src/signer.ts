@@ -732,17 +732,6 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   /**
-   * Second-phase L1 attestation for `TEEPortal.withdrawPendingMessage`.
-   *
-   * The digest shape is intentionally identical to `signExitFinalization`; the
-   * difference is that L1 verifies it against the archive captured by
-   * `TEEPortal.freeze`, so callers must pass that frozen archive as `archiveRoot`.
-   */
-  public signFrozenExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput> {
-    return this.signExitFinalization(input);
-  }
-
-  /**
    * Sign an unclaimed-deposit escape: prove and attest that a single L1->L2 deposit message exists
    * in the inbox at `archiveRoot` but has not been consumed on L2 yet. Pair with the matching
    * `unclaimed_deposit_escape_door` Noir proof; the L1 portal verifies both at
