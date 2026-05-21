@@ -76,33 +76,13 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
     _withdrawUnprocessedMessage(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, path, proof, sig);
   }
 
-  function test_GivenFreezeBlockNumberIsZero_WhenWithdrawUnprocessedMessageIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-unprocessed-no-block-number")
-  {
-    // Freeze with provenBlockNumber=0 (permissionless-freeze emergency path): the
-    // unprocessed-message escape door must reject until the block number is recorded.
-    vm.prank(OWNER);
-    portal.freeze(0);
-
-    WithdrawParams memory p = _defaultWithdrawParams();
-    bytes memory proof = hex"c0ffee";
-    bytes memory sig =
-      _signTee(teePk, _unprocessedMessageEscapeDoorFinalDigest(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX));
-    bytes32[] memory path = _defaultInboxSiblingPath();
-
-    vm.expectRevert(TEEPortal.FreezeBlockNumberNotCommitted.selector);
-    _withdrawUnprocessedMessage(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, path, proof, sig);
-  }
-
   function test_GivenValidUnprocessedMessageWithdrawal_WhenWithdrawUnprocessedMessageIsCalled()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed")
     givenPortalIsFrozen
   {
-    // it should verify the Noir proof against the freeze archive + freeze block public inputs
+    // it should verify the Noir proof against the freeze archive public inputs
     // it should mark the message hash as refunded
     // it should release escrowed tokens
     WithdrawParams memory p = _defaultWithdrawParams();
@@ -122,7 +102,6 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
     assertEq(publicInputs[5], bytes32(uint256(uint160(p.recipient))));
     assertEq(publicInputs[6], DEFAULT_MESSAGE_HASH);
     assertEq(publicInputs[7], bytes32(DEFAULT_MESSAGE_LEAF_INDEX));
-    assertEq(publicInputs[8], bytes32(portal.$freezeBlockNumber()));
     unprocessedMessageEscapeDoorVerifier.setExpected(proof, publicInputs);
 
     underlying.mint(address(portal), p.amount);

@@ -801,25 +801,18 @@ export class LocalTeeSigner implements TeeSigner {
       messageLeafIndex: input.messageLeafIndex,
     });
 
-    // 2. The anchor block must be the freeze block. Without this pin, a prover could supply an
-    //    earlier block whose `next_available_leaf_index` is smaller, trivially satisfying the
-    //    boundary check below for messages the rollup actually absorbed before freezing.
-    if (BigInt(input.anchorBlockHeader.globalVariables.blockNumber) !== input.freezeBlockNumber) {
-      throw new Error(
-        `Anchor block ${input.anchorBlockHeader.globalVariables.blockNumber} is not the freeze block ${input.freezeBlockNumber}`,
-      );
-    }
-
-    // 3. Boundary check: the L2 L1->L2 message tree at freeze time had not grown to include this
-    //    deposit's leaf index.
+    // 2. Boundary check: the L2 L1->L2 message tree at the anchor block had not grown to include
+    //    this deposit's leaf index. The Noir circuit independently anchors the supplied header to
+    //    the rightmost leaf of the frozen archive, so the `nextAvailableLeafIndex` we read here
+    //    is the freeze-time maximum.
     const nextAvailable = BigInt(input.anchorBlockHeader.state.l1ToL2MessageTree.nextAvailableLeafIndex);
     if (input.messageLeafIndex.toBigInt() < nextAvailable) {
       throw new Error(
-        `messageLeafIndex ${input.messageLeafIndex} < freeze nextAvailableLeafIndex ${nextAvailable}: deposit was already absorbed into a proven L2 block`,
+        `messageLeafIndex ${input.messageLeafIndex} < nextAvailableLeafIndex ${nextAvailable}: deposit was already absorbed into a proven L2 block`,
       );
     }
 
-    // 4. Verify the anchor block is in the pinned freeze archive.
+    // 3. Verify the anchor block is in the pinned freeze archive.
     const anchorBlockHash = await input.anchorBlockHeader.hash();
     await verifyArchiveMembership({
       blockHash: anchorBlockHash,
@@ -828,7 +821,7 @@ export class LocalTeeSigner implements TeeSigner {
       label: 'unprocessed message anchor block',
     });
 
-    // 5. Build public inputs in the layout `TEEPortal.withdrawUnprocessedMessage` rebuilds, digest, sign.
+    // 4. Build public inputs in the layout `TEEPortal.withdrawUnprocessedMessage` rebuilds, digest, sign.
     const { publicInputs, finalDigest } = buildUnprocessedMessageEscapeDoorFinalDigest({
       bridge,
       archiveRoot: input.archiveRoot,
@@ -836,7 +829,6 @@ export class LocalTeeSigner implements TeeSigner {
       l1Recipient: input.l1Recipient,
       messageHash,
       messageLeafIndex: input.messageLeafIndex,
-      freezeBlockNumber: input.freezeBlockNumber,
     });
     const signature = this.ecdsaSigner.sign(finalDigest);
 

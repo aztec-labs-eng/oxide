@@ -69,7 +69,7 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
   {
     // it should allow frozen-note withdrawals against the frozen archive
     vm.prank(USER);
-    portal.freeze(DEFAULT_FREEZE_BLOCK_NUMBER);
+    portal.freeze();
 
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = _defaultFrozenNotesEscapeDoorNullifiers();

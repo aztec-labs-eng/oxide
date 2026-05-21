@@ -322,6 +322,8 @@ export async function withdrawFrozenMessage(
 export async function withdrawUnprocessedMessage(
   ctx: L1SubmitContext,
   args: {
+    /** Root of the archive the proof verifies against. Defaults to `portal.getFreezeArchive()`. */
+    archiveRoot?: Fr;
     /** Refund target on L1. */
     l1Recipient: EthAddress;
     /** Original deposit's locked amount. */
@@ -337,19 +339,12 @@ export async function withdrawUnprocessedMessage(
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
-  const archiveRoot = await ctx.portal.getFreezeArchive();
-  const freezeBlockNumber = await ctx.portal.getFreezeBlockNumber();
-  if (freezeBlockNumber === 0n) {
-    throw new Error(
-      'Portal does not have a committed freeze block number; withdrawUnprocessedMessage is disabled until the freezer records one.',
-    );
-  }
+  const archive = await resolveArchive(ctx.node, await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot));
   const { proof, finalization } = await buildUnprocessedMessageEscapeDoorProof(ctx.portal, {
     node: ctx.node,
     signer: ctx.signer,
     contract: ctx.contract,
-    archiveRoot,
-    freezeBlockNumber,
+    archive,
     l1Recipient: args.l1Recipient,
     amount: args.amount,
     sharedSecret: args.sharedSecret,

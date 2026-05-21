@@ -533,7 +533,8 @@ export const FrozenMessageEscapeDoorFinalizationOutputSchema = zodFor<FrozenMess
 /**
  * Input to `signUnprocessedMessageEscapeDoorFinalization`. One L1->L2 deposit message that has been
  * posted to the L1 inbox but was never absorbed into a proven L2 block before the portal froze;
- * the TEE attests the deposit is unprocessed at the freeze block so the L1 portal can refund.
+ * the TEE attests the deposit is unprocessed at the rightmost block in the frozen archive so the
+ * L1 portal can refund.
  *
  * `l1Portal`, `l1ChainId`, `l2Bridge`, `rollupVersion` are read from the signer's bound
  * `bridgeContext` — the caller never supplies them, so the recomputed `messageHash` (the public
@@ -552,9 +553,7 @@ export interface UnprocessedMessageEscapeDoorFinalizationInput {
   l2Recipient: AztecAddress;
   /** Inbox leaf index for the deposit message. */
   messageLeafIndex: Fr;
-  /** Freeze block number. Anchor block's `block_number` must equal this. */
-  freezeBlockNumber: bigint;
-  /** Anchor block whose `next_available_leaf_index` the boundary check reads. Must be the freeze block. */
+  /** Anchor block (rightmost in the frozen archive) whose `next_available_leaf_index` the boundary check reads. */
   anchorBlockHeader: BlockHeader;
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
 }
@@ -568,7 +567,6 @@ export const UnprocessedMessageEscapeDoorFinalizationInputSchema =
       sharedSecret: schemas.Fr,
       l2Recipient: AztecAddress.schema,
       messageLeafIndex: schemas.Fr,
-      freezeBlockNumber: schemas.BigInt,
       anchorBlockHeader: BlockHeader.schema,
       anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     }),
@@ -578,7 +576,7 @@ export interface UnprocessedMessageEscapeDoorFinalizationOutput {
   /** Recomputed L1->L2 message hash. The L1 portal also passes this directly to the Noir verifier. */
   messageHash: Fr;
   /** Public inputs the L1 verifier receives. Order: [l1ChainId, rollupVersion, l2Bridge,
-   *  archiveRoot, amount, l1Recipient, messageHash, messageLeafIndex, freezeBlockNumber]. */
+   *  archiveRoot, amount, l1Recipient, messageHash, messageLeafIndex]. */
   publicInputs: Fr[];
   /** 32-byte ECDSA preimage hash `TEEPortal.withdrawUnprocessedMessage` recomputes. */
   finalDigest: Buffer32;

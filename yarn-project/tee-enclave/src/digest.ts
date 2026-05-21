@@ -47,7 +47,6 @@ type UnprocessedMessageEscapeDoorFinalDigestInput = {
   l1Recipient: EthAddress;
   messageHash: Fr;
   messageLeafIndex: Fr;
-  freezeBlockNumber: bigint;
 };
 
 /**
@@ -172,7 +171,7 @@ export function buildFrozenMessageEscapeDoorFinalDigest(input: FrozenMessageEsca
  *
  * ```
  * [chainId, rollupVersion, contractAddress, archiveRoot, amount, l1Recipient,
- *  messageHash, messageLeafIndex, freezeBlockNumber]
+ *  messageHash, messageLeafIndex]
  * ```
  *
  * One deposit per proof — the circuit is single-message by design, so no padding is involved.
@@ -190,7 +189,6 @@ export function buildUnprocessedMessageEscapeDoorFinalDigest(input: UnprocessedM
     input.l1Recipient.toField(),
     input.messageHash,
     input.messageLeafIndex,
-    new Fr(input.freezeBlockNumber),
   ];
   const preimage = Buffer.concat([
     Buffer.of(TEE_SIG_DOMAIN_UNPROCESSED_MESSAGE_ESCAPE_DOOR),

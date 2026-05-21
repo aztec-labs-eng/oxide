@@ -39,7 +39,6 @@ abstract contract TEEPortalBase is Test {
   bytes32 internal constant L2_BRIDGE = bytes32(uint256(0xB12D6E));
   uint256 internal constant ROLLUP_VERSION = 7;
   uint256 internal constant DEFAULT_CHECKPOINT_NUMBER = 11;
-  uint256 internal constant DEFAULT_FREEZE_BLOCK_NUMBER = 42;
   bytes32 internal constant DEFAULT_ARCHIVE_ROOT = bytes32(uint256(0xA11CE));
 
   uint256 internal constant RATE = 1 ether;
@@ -161,7 +160,7 @@ abstract contract TEEPortalBase is Test {
 
   function _freezeAsOwner() internal {
     vm.prank(OWNER);
-    portal.freeze(DEFAULT_FREEZE_BLOCK_NUMBER);
+    portal.freeze();
   }
 
   function _registerSigner() internal {
@@ -362,7 +361,6 @@ abstract contract TEEPortalBase is Test {
     publicInputs[5] = bytes32(uint256(uint160(_recipient)));
     publicInputs[6] = _unprocessedMsgHash;
     publicInputs[7] = bytes32(_messageLeafIndex);
-    publicInputs[8] = bytes32(portal.$freezeBlockNumber());
     return publicInputs;
   }
 

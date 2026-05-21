@@ -69,8 +69,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
   /// @notice Number of public inputs passed to the unprocessed-message Noir verifier.
   /// @dev Layout: [chain_id, rollup_version, l2_contract_address, archive_root, amount, recipient,
-  ///       message_hash, message_leaf_index, freeze_block_number]. One deposit per proof.
-  uint256 public constant UNPROCESSED_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT = 9;
+  ///       message_hash, message_leaf_index]. One deposit per proof.
+  uint256 public constant UNPROCESSED_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT = 8;
 
   /// @notice Maximum accepted age for a Nitro attestation document.
   uint256 public constant TEE_ATTESTATION_MAX_AGE = 1 hours;
@@ -167,15 +167,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Accumulated epoch out hash captured when the portal was frozen.
   bytes32 public $freezeEpochOutHash;
 
-  /// @notice L2 block number of the last block in the proven freeze checkpoint.
-  /// @dev Supplied by the freezer (no `IRollup` accessor exposes this today - see DESIGN.md).
-  ///      Only consumed by `withdrawUnprocessedMessage`, which uses it to pin the Noir circuit's
-  ///      anchor block to the freeze block so the `next_available_leaf_index` boundary the circuit
-  ///      reads is the maximum reachable under `$freezeArchive`. Other escape doors do not depend
-  ///      on this value, so a wrong/zero entry from a malicious freezer disables the
-  ///      unprocessed-message path but does not affect the rest.
-  uint256 public $freezeBlockNumber;
-
   /// @notice Emitted once when the portal is bound to its L2 counterpart.
   event Initialized(bytes32 l2Bridge);
 
@@ -248,9 +239,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Raised when an unprocessed-message refund targets the L1 inbox's still-in-progress
   ///         checkpoint, whose root can still move as other portals submit messages.
   error InboxCheckpointStillOpen(uint256 checkpointNumber);
-  /// @notice Raised when an unprocessed-message refund is attempted before the freeze block
-  ///         number has been recorded (e.g. permissionless freeze ran with `_provenBlockNumber=0`).
-  error FreezeBlockNumberNotCommitted();
 
   /// @notice Aztec-side wiring passed to the constructor as a struct so the constructor stays
   ///         under solc's stack-depth limit.
@@ -469,16 +457,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /**
    * @notice Freeze normal portal operation and snapshot the old rollup's proven outbox boundary.
    * @dev The owner may freeze explicitly. Otherwise the old rollup must already be non-canonical.
-   *      `_provenBlockNumber` is the L2 block number of the last block in the proven freeze
-   *      checkpoint. It is consumed only by `withdrawUnprocessedMessage` (to pin the Noir
-   *      circuit's anchor block); other escape doors do not depend on it. There is no `IRollup`
-   *      accessor for this value today, so the freezer supplies it - the value is publicly
-   *      verifiable off-chain against the rollup's archive. A wrong/zero entry disables only
-   *      the unprocessed-message escape door; pass `0` if that path is not needed (e.g. quick
-   *      permissionless freeze where the unprocessed-message recovery will run later via an
-   *      owner-driven redeploy).
    */
-  function freeze(uint256 _provenBlockNumber) external override(ITEEPortal) {
+  function freeze() external override(ITEEPortal) {
     require($initialized, Uninitialized());
     require(!$frozen, AlreadyFrozen());
 
@@ -499,7 +479,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     $freezeEpochNumber = epochNumber;
     $freezeArchive = archiveRoot;
     $freezeEpochOutHash = checkpoint.outHash;
-    $freezeBlockNumber = _provenBlockNumber;
 
     emit Frozen(checkpointNumber, epochNumber, archiveRoot, checkpoint.outHash);
   }
@@ -602,12 +581,12 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    *        (`checkpointNumber < INBOX.getInProgress()`). Proves the deposit actually landed
    *        on L1 - the in-progress checkpoint's root can still move as other senders submit
    *        messages, so it is rejected.
-   *      - Noir: `_messageLeafIndex >= freezeBlock.state.l1_to_l2_message_tree.next_available_leaf_index`,
-   *        proven against the freeze block (pinned by `$freezeBlockNumber`). Proves the rollup
-   *        never absorbed this deposit into the L2 message tree before freezing.
+   *      - Noir: `_messageLeafIndex >= tipBlock.state.l1_to_l2_message_tree.next_available_leaf_index`,
+   *        proven against the rightmost block in the frozen archive. Proves the rollup never
+   *        absorbed this deposit into the L2 message tree before freezing.
    *      Public inputs are encoded for the Noir verifier as
    *      `[chain_id, rollup_version, l2_bridge, archive, amount, recipient, messageHash,
-   *        messageLeafIndex, freezeBlockNumber]`. One deposit per proof.
+   *        messageLeafIndex]`. One deposit per proof.
    *      Replay protection uses a dedicated `$isUnprocessedMessageRefunded` map keyed by
    *      `_messageHash` (the L1->L2 message hash is globally unique per deposit).
    */
@@ -622,7 +601,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   ) external override(ITEEPortal) {
     require($initialized, Uninitialized());
     require($frozen, NotFrozen());
-    require($freezeBlockNumber != 0, FreezeBlockNumberNotCommitted());
     require(_messageHash != bytes32(0), ZeroUnprocessedMessageHash());
     require(!$isUnprocessedMessageRefunded[_messageHash], UnprocessedMessageAlreadyRefunded(_messageHash));
     $isUnprocessedMessageRefunded[_messageHash] = true;
@@ -659,7 +637,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     );
   }
 
-  /// @dev Build the 9-slot public-input vector the unprocessed-message Noir verifier consumes and
+  /// @dev Build the 8-slot public-input vector the unprocessed-message Noir verifier consumes and
   ///      the TEE signs over. Split out so `withdrawUnprocessedMessage`'s stack frame stays under
   ///      solc's stack-depth limit.
   function _unprocessedMessageEscapeDoorPublicInputs(
@@ -677,7 +655,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     publicInputs[5] = bytes32(uint256(uint160(_recipient)));
     publicInputs[6] = _messageHash;
     publicInputs[7] = bytes32(_messageLeafIndex);
-    publicInputs[8] = bytes32($freezeBlockNumber);
     return publicInputs;
   }
 

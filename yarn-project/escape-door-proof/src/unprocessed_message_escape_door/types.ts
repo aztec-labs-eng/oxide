@@ -12,7 +12,7 @@ import type { BlockHeader } from '@aztec/stdlib/tx';
  * block before the portal froze. One message per proof.
  *
  * No nullifier and no L1->L2 tree sibling path: the circuit only does a boundary check against
- * the freeze block's `next_available_leaf_index` plus a message-hash recomputation. The L1
+ * the freeze-archive tip's `next_available_leaf_index` plus a message-hash recomputation. The L1
  * portal independently verifies inbox membership against `INBOX.getRoot(checkpoint)`.
  */
 export interface UnprocessedMessageEscapeDoorProofInput {
@@ -27,10 +27,8 @@ export interface UnprocessedMessageEscapeDoorProofInput {
   messageHash: Fr;
   /** Inbox leaf index assigned at deposit time. The L1 portal derives the inbox checkpoint and subtree index from this. */
   messageLeafIndex: Fr;
-  /** L2 block number of the last block in the proven freeze checkpoint. Pins the Noir anchor block. */
-  freezeBlockNumber: bigint;
   // Private inputs.
-  /** The freeze block's header (block_number must equal `freezeBlockNumber`). */
+  /** Rightmost block header in the frozen archive. The circuit constrains tip-ness via a shared sibling-path trick against `block_header.last_archive`. */
   blockHeader: BlockHeader;
   blockHeaderArchiveSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
   /** L1 portal that originated the deposit. Private; the recomputed `messageHash` pins it implicitly. */

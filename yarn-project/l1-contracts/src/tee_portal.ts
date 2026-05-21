@@ -214,12 +214,6 @@ export class TEEPortalContract {
   async getFreezeEpochOutHash(): Promise<Buffer32> {
     return Buffer32.fromString(await this.portal.read.$freezeEpochOutHash());
   }
-  /** L2 block number of the last block in the proven freeze checkpoint, as recorded by the
-   *  freezer. `0n` if the freezer passed `0n` (the unprocessed-message escape door is disabled
-   *  in that case). */
-  async getFreezeBlockNumber(): Promise<bigint> {
-    return await this.portal.read.$freezeBlockNumber();
-  }
 
   // ─── TEE bindings ──────────────────────────────────────────────────────────────────────────
 
@@ -273,15 +267,9 @@ export class TEEPortalContract {
   }
 
   /** Permissionlessly freeze the portal once the rollup has been replaced. Subsequent normal
-   *  deposits/withdrawals revert; the escape-door path becomes the only way out.
-   *
-   *  `provenBlockNumber` is the L2 block number of the last block in the proven freeze
-   *  checkpoint. Only consumed by `withdrawUnprocessedMessage` (to pin the Noir circuit's anchor
-   *  block); other escape doors do not depend on it. Pass `0n` if the unprocessed-message path
-   *  won't be used. There is no on-chain accessor for this value today, so the freezer must
-   *  supply it - see DESIGN.md. */
-  async freeze(provenBlockNumber: bigint, options: WriteOptions = {}): Promise<ContractWriteResult> {
-    return await this.writeToPortal(cw => cw.freeze([provenBlockNumber]), options);
+   *  deposits/withdrawals revert; the escape-door path becomes the only way out. */
+  async freeze(options: WriteOptions = {}): Promise<ContractWriteResult> {
+    return await this.writeToPortal(cw => cw.freeze(), options);
   }
 
   /**

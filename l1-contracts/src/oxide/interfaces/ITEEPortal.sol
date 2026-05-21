@@ -48,7 +48,7 @@ interface ITEEPortal {
     external
     returns (bytes32 key, uint256 index);
 
-  function freeze(uint256 _provenBlockNumber) external;
+  function freeze() external;
 
   function withdraw(
     address _recipient,
@@ -106,7 +106,7 @@ interface ITEEPortal {
    *         absorbed into a proven L2 block before the portal froze.
    * @dev The L1-side check verifies the message is in `INBOX.getRoot(checkpointNumber)` for a
    *      closed checkpoint; the Noir proof checks `messageLeafIndex >= next_available_leaf_index`
-   *      at the freeze block pinned by `$freezeBlockNumber`.
+   *      at the rightmost block in the frozen archive.
    */
   function withdrawUnprocessedMessage(
     address _recipient,

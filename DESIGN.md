@@ -414,18 +414,16 @@ The Noir circuit takes one deposit per proof, with public inputs:
 
 ```
 [chainId, rollupVersion, contractAddress, archiveRoot, amount, l1Recipient,
- messageHash, messageLeafIndex, freezeBlockNumber]
+ messageHash, messageLeafIndex]
 ```
 
 Inside the proof, the user must show that:
 
-- The supplied block header is the freeze block: its `block_number` equals the public-input `freezeBlockNumber`, and its hash sits at that index in the pinned archive. This pin matters because the L2 message tree is append-only; an earlier anchor in the archive would carry a smaller `next_available_leaf_index` and let any deposit trivially clear the boundary check below. Pinning the freeze block forces the prover to use the maximum reachable boundary under `archiveRoot`.
+- The supplied block header is the **tip** of the frozen archive — the last block appended before freeze. The L2 message tree is append-only, so the tip's `next_available_leaf_index` is the maximum reachable under `archiveRoot`; an earlier anchor would carry a smaller boundary and let any deposit trivially clear the check below. The tip is established the same way `withdrawFrozenMessage` does it: a single sibling path serves both an inclusion proof of the header in `archiveRoot` and a zero-inclusion proof at the same index in `block_header.last_archive`.
 - Recomputing the deposit's stealth-recipient hash, content hash, and full L1→L2 message hash from `(l1Portal, l2Recipient, amount, sharedSecret, messageLeafIndex)` matches the public-input `messageHash`. As in `withdrawFrozenMessage`, `l1Portal` is a private witness — the recomputation pins it.
-- `messageLeafIndex >= block.state.l1_to_l2_message_tree.next_available_leaf_index`. Combined with the freeze-block-pin above, this proves the rollup's L2 message tree never reached this deposit's slot before freezing.
+- `messageLeafIndex >= block.state.l1_to_l2_message_tree.next_available_leaf_index`. Combined with the tip anchor above, this proves the rollup's L2 message tree never reached this deposit's slot before freezing.
 
 Independently, the L1 portal verifies the *same* `messageHash` is at `(messageLeafIndex mod SUBTREE_SIZE)` in `INBOX.getRoot(checkpointNumber)`, where `checkpointNumber = (messageLeafIndex / SUBTREE_SIZE) + INITIAL_CHECKPOINT_NUMBER`. The portal rejects in-progress checkpoints — only `checkpointNumber < INBOX.getInProgress()` is accepted, because the in-progress tree's root can still move as other senders submit messages.
-
-Pinning the freeze block requires the L1 portal to know the L2 block number of the last block in the proven freeze checkpoint. `IRollup` does not expose this directly, so the freezer supplies it as `_provenBlockNumber` to `freeze`. A wrong value disables only the unprocessed-message path (the other escape doors do not depend on it). The freezer's choice is publicly verifiable off-chain against the proven archive.
 
 No nullifier is computed. The deposit was never consumed on L2, so there is no L2 nullifier to silo. Replay protection lives in a dedicated `$isUnprocessedMessageRefunded` map keyed by `messageHash`. The map is disjoint from the `$isForcedExitNullifierSpent` map by construction: a message hash and a siloed claim nullifier come from different poseidon/sha256 domains, and a given deposit is structurally exclusive between `withdrawFrozenMessage` and `withdrawUnprocessedMessage` — either its message hash is at `messageLeafIndex` in the frozen archive's L2 message tree (frozen-message path) or that slot is empty (unprocessed-message path), never both.
 

@@ -21,7 +21,6 @@ export function buildUnprocessedMessageEscapeDoorNoirInput(
     l1_recipient: { inner: fieldStr(input.l1Recipient.toField()) },
     message_hash: fieldStr(input.messageHash),
     message_leaf_index: fieldStr(input.messageLeafIndex),
-    freeze_block_number: fieldStr(new Fr(input.freezeBlockNumber)),
     block_header: mapBlockHeader(input.blockHeader),
     block_header_archive_sibling_path: input.blockHeaderArchiveSiblingPath.map(fieldStr),
     l1_portal: { inner: fieldStr(input.l1Portal.toField()) },

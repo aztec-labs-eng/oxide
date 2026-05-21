@@ -3,14 +3,13 @@
 // inbox lag" edge case, GK-593), build the TEE-signed finalisation + real Noir proof and submit
 // `TEEPortal.withdrawUnprocessedMessage` to refund the locked ERC20 on L1.
 //
-// The L1 portal's two-layer check (inbox membership + Noir boundary against the freeze block's
-// `next_available_leaf_index`) needs both an L1 inbox sibling path and a Noir witness; the
+// The L1 portal's two-layer check (inbox membership + Noir boundary against the freeze-archive
+// tip's `next_available_leaf_index`) needs both an L1 inbox sibling path and a Noir witness; the
 // helper builds both and bundles them.
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { ARCHIVE_HEIGHT } from '@aztec/constants';
-import { BlockNumber } from '@aztec/foundation/branded-types';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
@@ -18,6 +17,8 @@ import type { Tuple } from '@aztec/foundation/serialize';
 import { generateUnprocessedMessageEscapeDoorProof } from '@oxide/escape-door-proof/index.js';
 import type { TEEPortalContract } from '@oxide/l1-contracts';
 import type { TeeSigner, UnprocessedMessageEscapeDoorFinalizationOutput } from '@oxide/oxide-lib/types.js';
+
+import type { ArchiveRef } from './archive_ref.js';
 
 const logger = createLogger('oxide-client:unprocessed_message');
 
@@ -27,8 +28,8 @@ const logger = createLogger('oxide-client:unprocessed_message');
  * `portal.withdrawUnprocessedMessage(...)` (or `l1Ops.withdrawUnprocessedMessage`) to submit.
  *
  * The caller supplies the original deposit's `(sharedSecret, l2Recipient, amount,
- * messageLeafIndex)` and the freeze block info; the helper looks up the freeze block header,
- * computes the message hash, builds the TEE attestation, and runs the Noir prover.
+ * messageLeafIndex)` and the resolved freeze archive; the helper anchors at the archive's tip
+ * block, computes the message hash, builds the TEE attestation, and runs the Noir prover.
  */
 export async function buildUnprocessedMessageEscapeDoorProof(
   portal: TEEPortalContract,
@@ -37,10 +38,8 @@ export async function buildUnprocessedMessageEscapeDoorProof(
     signer: TeeSigner;
     /** L2 token contract address. Bound into the deposit's L1->L2 message hash. */
     contract: AztecAddress;
-    /** Pinned freeze archive root the proof + signature verify against. */
-    archiveRoot: Fr;
-    /** L2 block number of the last block in the proven freeze checkpoint (= `portal.$freezeBlockNumber()`). */
-    freezeBlockNumber: bigint;
+    /** Pinned freeze archive the proof + signature verify against. */
+    archive: ArchiveRef;
     /** L1 address that will be refunded. */
     l1Recipient: EthAddress;
     /** Original deposit's locked amount. Must equal what the L1 portal escrowed. */
@@ -53,61 +52,51 @@ export async function buildUnprocessedMessageEscapeDoorProof(
     messageLeafIndex: bigint;
   },
 ): Promise<{ proof: Buffer; finalization: UnprocessedMessageEscapeDoorFinalizationOutput }> {
-  // 1. Fetch the freeze block (the only acceptable anchor for this circuit).
-  const freezeBlock = await args.node.getBlock(BlockNumber(Number(args.freezeBlockNumber)));
-  if (!freezeBlock) {
-    throw new Error(`Freeze block ${args.freezeBlockNumber} is not on the node yet`);
-  }
-  const freezeBlockHash = await freezeBlock.hash();
+  const anchorBlock = args.archive.checkpointEndBlock;
+  const anchorBlockHash = await anchorBlock.hash();
 
   logger.info(
-    `Building unprocessed-message-exit witness for deposit leafIndex=${args.messageLeafIndex}, amount=${args.amount} against freeze archive ${args.archiveRoot} (block ${args.freezeBlockNumber})`,
+    `Building unprocessed-message-exit witness for deposit leafIndex=${args.messageLeafIndex}, amount=${args.amount} against freeze archive ${args.archive.root}`,
   );
 
-  // 2. Freeze block must be in the freeze archive. Find the witness-reference block: the block
-  //    whose `lastArchive.root == archiveRoot`. The witness-reference block sits immediately
-  //    after the freeze block in checkpoint order.
-  const witnessReferenceBlock = await args.node.getBlockByArchive(args.archiveRoot);
-  if (!witnessReferenceBlock) {
-    throw new Error(`No L2 block found whose archive matches ${args.archiveRoot}`);
-  }
-  // The freeze block's hash must be a leaf of the freeze archive.
+  // Anchor block must be the rightmost leaf of the freeze archive. The witness-reference block
+  // (whose `lastArchive.root == archive.root`) carries that witness; the Noir circuit additionally
+  // proves the anchor is the tip via the shared-sibling-path trick.
+  const archiveAnchorBlockHash = await args.archive.witnessReferenceBlock.hash();
   const anchorBlockHashMembershipWitness = await args.node.getBlockHashMembershipWitness(
-    await witnessReferenceBlock.hash(),
-    freezeBlockHash,
+    archiveAnchorBlockHash,
+    anchorBlockHash,
   );
   if (!anchorBlockHashMembershipWitness) {
-    throw new Error(`Freeze block ${freezeBlockHash} is not in archive ${args.archiveRoot}`);
+    throw new Error(`Anchor block ${anchorBlockHash} is not in archive ${args.archive.root}`);
   }
 
-  // 3. TEE attestation. The signer rebinds {l1Portal, l2Bridge, chainId, rollupVersion} from its
-  //    bound bridge context, recomputes message_hash, and re-checks the boundary condition.
+  // TEE attestation. The signer rebinds {l1Portal, l2Bridge, chainId, rollupVersion} from its
+  // bound bridge context, recomputes message_hash, and re-checks the boundary condition.
   const finalization = await args.signer.signUnprocessedMessageEscapeDoorFinalization({
-    archiveRoot: args.archiveRoot,
+    archiveRoot: args.archive.root,
     amount: args.amount,
     l1Recipient: args.l1Recipient,
     sharedSecret: args.sharedSecret,
     l2Recipient: args.l2Recipient,
     messageLeafIndex: new Fr(args.messageLeafIndex),
-    freezeBlockNumber: args.freezeBlockNumber,
-    anchorBlockHeader: freezeBlock.header,
+    anchorBlockHeader: anchorBlock.header,
     anchorBlockHashMembershipWitness,
   });
 
-  // 4. Noir proof over the same witness set.
+  // Noir proof over the same witness set.
   logger.info(`Generating real unprocessed-message-exit Noir proof`);
   const proof = await generateUnprocessedMessageEscapeDoorProof(
     {
       chainId: portal.getChainId(),
       rollupVersion: await portal.getRollupVersion(),
       contractAddress: args.contract,
-      archiveRoot: args.archiveRoot,
+      archiveRoot: args.archive.root,
       amount: args.amount,
       l1Recipient: args.l1Recipient,
       messageHash: finalization.messageHash,
       messageLeafIndex: new Fr(args.messageLeafIndex),
-      freezeBlockNumber: args.freezeBlockNumber,
-      blockHeader: freezeBlock.header,
+      blockHeader: anchorBlock.header,
       blockHeaderArchiveSiblingPath: anchorBlockHashMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
       l1Portal: portal.address,
       sharedSecret: args.sharedSecret,
