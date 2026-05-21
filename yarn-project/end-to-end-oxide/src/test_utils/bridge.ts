@@ -11,7 +11,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
-import { type TEEPortalContract, OxideTestERC20Abi } from '@oxide/l1-contracts';
+import { OxideTestERC20Abi, type TEEPortalContract } from '@oxide/l1-contracts';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';

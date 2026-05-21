@@ -74,12 +74,7 @@ pub contract AssertedToken {
 
     #[external("public")]
     #[initializer]
-    fn constructor(
-        portal_address: EthAddress,
-        name: str<31>,
-        symbol: str<31>,
-        decimals: u8,
-    ) {
+    fn constructor(portal_address: EthAddress, name: str<31>, symbol: str<31>, decimals: u8) {
         self.storage.portal_address.initialize(portal_address);
         self.storage.name.initialize(FieldCompressedString::from_string(name));
         self.storage.symbol.initialize(FieldCompressedString::from_string(symbol));
