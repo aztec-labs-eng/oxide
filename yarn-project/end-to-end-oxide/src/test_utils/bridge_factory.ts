@@ -6,6 +6,8 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 
 import {
+  OxideTestERC20Abi,
+  OxideTestERC20Bytecode,
   TEEPortalContract,
   deployFrozenMessageEscapeDoorVerifier,
   deployFrozenNotesEscapeDoorVerifier,
@@ -24,12 +26,11 @@ import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
 import { AssertedTokenContract } from '../../artifacts/AssertedToken.js';
-import { TestERC20Abi, TestERC20Bytecode } from '../../artifacts/l1_artifacts.js';
 import { Bridge } from './bridge.js';
 import type { RollupSetup } from './rollup_setup.js';
 
 /**
- * Deploys the TestERC20 used as the bridge's underlying L1 asset and mints `mintAmount` to `recipient`.
+ * Deploys the OxideTestERC20 used as the bridge's underlying L1 asset and mints `mintAmount` to `recipient`.
  * Skips the mint step when `mintAmount` is 0n. The caller is responsible for any subsequent `approve`
  * once the spender (typically the TEEPortal) has been deployed.
  */
@@ -50,16 +51,16 @@ async function deployTestToken(
     mintAmount?: bigint;
     logger?: Logger;
   },
-): Promise<GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>> {
-  logger?.info(`Deploying TestERC20: ${name} (${symbol})`);
-  const { address: tokenAddress } = await deployL1Contract(l1Client, TestERC20Abi, TestERC20Bytecode, [
+): Promise<GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>> {
+  logger?.info(`Deploying OxideTestERC20: ${name} (${symbol})`);
+  const { address: tokenAddress } = await deployL1Contract(l1Client, OxideTestERC20Abi, OxideTestERC20Bytecode, [
     name,
     symbol,
     l1Client.account.address,
   ]);
   const token = getContract({
     address: tokenAddress.toString() as Hex,
-    abi: TestERC20Abi,
+    abi: OxideTestERC20Abi,
     client: l1Client,
   });
 
@@ -81,12 +82,12 @@ export interface DeployedBridgeL1Contracts {
   frozenMessageEscapeDoorVerifierAddress: EthAddress;
   /** High-level wrapper around the deployed `TEEPortal`. */
   portal: TEEPortalContract;
-  token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
+  token: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>;
 }
 
 /**
  * Produces independent bridges on top of a shared `RollupSetup`. Each bridge has its own L1 deployments
- * (TestERC20, MockPredicate, EscapeDoor HonkVerifier, TEEPortal), its own L2 `AssertedTokenContract`,
+ * (OxideTestERC20, MockPredicate, EscapeDoor HonkVerifier, TEEPortal), its own L2 `AssertedTokenContract`,
  * and its own TEE signer; bridges share the rollup, accounts, wallet, and aztecNode owned by the
  * `RollupSetup`.
  *
@@ -116,7 +117,7 @@ export class BridgeFactory {
 
   /**
    * Deploys a fresh, fully-initialised bridge against the shared environment:
-   *   1. Deploys L1 bridge contracts (TestERC20, MockPredicate, real EscapeDoor HonkVerifier, TEEPortal).
+   *   1. Deploys L1 bridge contracts (OxideTestERC20, MockPredicate, real EscapeDoor HonkVerifier, TEEPortal).
    *   2. Deploys the L2 `AssertedTokenContract` bound to the freshly-deployed portal.
    *   3. Calls `portal.initialize` with the L2 bridge address.
    *   4. Constructs a fresh TEE signer, registers it on L1 (`portal.registerTee`), waits for the L1 -> L2
@@ -148,7 +149,7 @@ export class BridgeFactory {
      * instead of deploying a fresh one. When set, `mintAmount` mints from the shared token rather
      * than deploying. Used to validate per-bridge proof binding when only the L2 contract differs.
      */
-    token?: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
+    token?: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>;
     /**
      * Optionally reuse an existing TEE signer (e.g. another bridge's `bridge.signer`). The new bridge
      * registers the *same* `(ethAddress, grumpkin pubkey)` on its portal, so a forced-exit proof's
@@ -164,11 +165,11 @@ export class BridgeFactory {
       context.deployL1ContractsValues.l1ContractAddresses;
     const deployer = context.accounts[deployerIndex];
 
-    let token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
+    let token: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>;
     if (existingToken) {
       token = existingToken;
       if (mintAmount > 0n) {
-        logger.info(`Minting ${mintAmount} from shared TestERC20 to the L1 deployer`);
+        logger.info(`Minting ${mintAmount} from shared OxideTestERC20 to the L1 deployer`);
         await l1Client.waitForTransactionReceipt({
           hash: await token.write.mint([l1Client.account.address, mintAmount]),
         });
@@ -240,7 +241,7 @@ export class BridgeFactory {
       portal.address,
       'AssertedToken',
       'ATK',
-      18,
+      6,
       deployer,
       deployer,
     ).send({
@@ -304,7 +305,7 @@ export class BridgeFactory {
       .send({ from: deployer });
 
     if (mintAmount > 0n) {
-      logger.info(`Approving portal to spend ${mintAmount} TestERC20 from the L1 deployer`);
+      logger.info(`Approving portal to spend ${mintAmount} OxideTestERC20 from the L1 deployer`);
       await l1Client.waitForTransactionReceipt({
         hash: await token.write.approve([portal.address.toString(), mintAmount]),
       });

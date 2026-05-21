@@ -11,6 +11,8 @@ export {
   MockNitroValidatorBytecode,
   MockPredicateAbi,
   MockPredicateBytecode,
+  OxideTestERC20Abi,
+  OxideTestERC20Bytecode,
   NitroValidatorAbi,
   NitroValidatorBytecode,
   TEEPortalAbi,
