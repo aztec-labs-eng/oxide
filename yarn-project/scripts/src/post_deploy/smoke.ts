@@ -1,8 +1,8 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
-import { TestERC20Abi } from '@aztec/l1-artifacts';
 
+import { TestUSDCAbi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 
@@ -120,11 +120,11 @@ async function main() {
   // ──────────────────────────────────────────────────────────────────────
   console.log(`\n[2/2] deposit → claim → balance (amount=${amount})...`);
 
-  console.log(`  Minting ${amount} TST to ${l1Client.account.address}`);
+  console.log(`  Minting ${amount} USDC to ${l1Client.account.address}`);
   await l1Client.waitForTransactionReceipt({
     hash: await l1Client.writeContract({
       address: tokenAddr,
-      abi: TestERC20Abi,
+      abi: TestUSDCAbi,
       functionName: 'mint',
       args: [l1Client.account.address, amount],
     }),
@@ -134,7 +134,7 @@ async function main() {
   await l1Client.waitForTransactionReceipt({
     hash: await l1Client.writeContract({
       address: tokenAddr,
-      abi: TestERC20Abi,
+      abi: TestUSDCAbi,
       functionName: 'approve',
       args: [portal.address.toString(), amount],
     }),

@@ -1,4 +1,4 @@
-// A single bridge instance: one set of L1 contracts (TestERC20 + TEEPortal +
+// A single bridge instance: one set of L1 contracts (TestUSDC + TEEPortal +
 // FrozenNotes/FrozenMessage escape-door verifiers), one
 // L2 `AssertedTokenContract`, and one TEE signer. Token operations delegate to `@oxide/oxide-client/operations`
 // so the production wire-up (reset_note_index, strict-mode capsule, BatchCall layout) is what's tested.
@@ -11,7 +11,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
-import type { TEEPortalContract } from '@oxide/l1-contracts';
+import { type TEEPortalContract, TestUSDCAbi } from '@oxide/l1-contracts';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
@@ -22,7 +22,6 @@ import type { BridgeContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 import type { GetContractReturnType } from 'viem';
 
 import { AssertedTokenContract } from '../../artifacts/AssertedToken.js';
-import { TestERC20Abi } from '../../artifacts/l1_artifacts.js';
 import type { DeployedBridgeL1Contracts } from './bridge_factory.js';
 import type { RollupSetup } from './rollup_setup.js';
 
@@ -56,7 +55,7 @@ export interface FreezeResult {
 
 /**
  * A single bridge instance produced by `BridgeFactory.deployBridge(...)`. Bound to one set of L1 contracts
- * (TestERC20 + TEEPortal + FrozenNotes/FrozenMessage escape-door verifiers), one L2 `AssertedTokenContract`,
+ * (TestUSDC + TEEPortal + FrozenNotes/FrozenMessage escape-door verifiers), one L2 `AssertedTokenContract`,
  * and one TEE signer; uses the supplied `RollupSetup` for shared rollup/accounts/wallet/aztecNode access.
  */
 export class Bridge {
@@ -64,7 +63,7 @@ export class Bridge {
   readonly frozenNotesEscapeDoorVerifierAddress: EthAddress;
   readonly frozenMessageEscapeDoorVerifierAddress: EthAddress;
   readonly portal: TEEPortalContract;
-  readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
+  readonly token: GetContractReturnType<typeof TestUSDCAbi, ExtendedViemWalletClient>;
   readonly resolveSpendMetadata: SpendMetadataResolver;
   /**
    * Buffer of operations staged by {@link claimOps}/{@link transferOps}/{@link withdrawOps},

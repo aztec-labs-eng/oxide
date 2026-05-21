@@ -30,6 +30,8 @@ const TARGETS = {
   MockCertManager:    { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
   MockNitroValidator: { root: FOUNDRY_OUT, rel: 'MockNitroValidator.sol/MockNitroValidator.json' },
   MockPredicate:      { root: FOUNDRY_OUT, rel: 'MockPredicate.sol/MockPredicate.json' },
+  // 6-decimal USDC-style ERC20 used as the bridge's underlying L1 asset on dev/testnet.
+  TestUSDC:           { root: FOUNDRY_OUT, rel: 'TestUSDC.sol/TestUSDC.json' },
   // Test-friendly CertManager that pre-saves the test root via its constructor — pair with a
   // real `NitroValidator` to validate fixtures from `gen_test_attestation` end-to-end.
   TestCertManager:    { root: FOUNDRY_OUT, rel: 'TestCertManager.sol/TestCertManager.json' },

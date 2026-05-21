@@ -15,6 +15,8 @@ export {
   NitroValidatorBytecode,
   TEEPortalAbi,
   TEEPortalBytecode,
+  TestUSDCAbi,
+  TestUSDCBytecode,
 } from './artifacts.js';
 export {
   type AztecWiring,

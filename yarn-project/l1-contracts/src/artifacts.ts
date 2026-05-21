@@ -17,3 +17,4 @@ export { MockNitroValidatorAbi, MockNitroValidatorBytecode } from './abis/MockNi
 export { MockPredicateAbi, MockPredicateBytecode } from './abis/MockPredicate.js';
 export { NitroValidatorAbi, NitroValidatorBytecode } from './abis/NitroValidator.js';
 export { TEEPortalAbi, TEEPortalBytecode } from './abis/TEEPortal.js';
+export { TestUSDCAbi, TestUSDCBytecode } from './abis/TestUSDC.js';

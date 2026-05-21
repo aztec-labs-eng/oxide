@@ -2,9 +2,10 @@ import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { ContractDeployer } from '@aztec/aztec.js/deployment';
 import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
-import { TestERC20Abi, TestERC20Bytecode } from '@aztec/l1-artifacts';
 
 import {
+  TestUSDCAbi,
+  TestUSDCBytecode,
   deployCertManager,
   deployFrozenMessageEscapeDoorVerifier,
   deployFrozenNotesEscapeDoorVerifier,
@@ -33,6 +34,11 @@ import { getOrCreateAccount, setupContext } from '../lib/setup.js';
 const RATE = 0n;
 const GLOBAL_LIMIT = 10n ** 27n;
 const TX_LIMIT = 10n ** 27n;
+
+// Decimals for both the L1 underlying (TestUSDC) and the L2 AssertedToken bound to it, kept in
+// lockstep at a USDC-style 6. Deposits/withdrawals move raw units 1:1, so this is cosmetic
+// metadata rather than a value-affecting parameter, but matching the two keeps UIs consistent.
+const TOKEN_DECIMALS = 6;
 
 /** Stable sentinel prefix the cd-dev workflow greps for to capture the deploy tuple. */
 const DEPLOY_OUTPUT_SENTINEL = '::oxide-deploy-output::';
@@ -143,13 +149,13 @@ async function main() {
   // ──────────────────────────────────────────────────────────────────────
   // Stage 1: L1 deploys (Sepolia)
   // ──────────────────────────────────────────────────────────────────────
-  console.log('Deploying TestERC20...');
-  const { address: tokenAddress } = await deployL1Contract(l1Client, TestERC20Abi, TestERC20Bytecode, [
-    'Test',
-    'TST',
+  console.log('Deploying TestUSDC (6-decimal underlying)...');
+  const { address: tokenAddress } = await deployL1Contract(l1Client, TestUSDCAbi, TestUSDCBytecode, [
+    'Test USDC',
+    'USDC',
     l1Client.account.address,
   ]);
-  console.log(`  TestERC20: ${tokenAddress}`);
+  console.log(`  TestUSDC: ${tokenAddress}`);
 
   let certManagerAddress;
   if (productionMode) {
@@ -215,7 +221,7 @@ async function main() {
   const assertedTokenDeployer = new ContractDeployer(assertedTokenArtifact, ctx.wallet);
   const portalEthAddress = EthAddress.fromString(portalAddress.toString());
   const { contract: l2Token, receipt: l2TokenReceipt } = await assertedTokenDeployer
-    .deploy([portalEthAddress, 'Test', 'TST', 18, AztecAddress.ZERO, AztecAddress.ZERO])
+    .deploy([portalEthAddress, 'Test', 'TST', TOKEN_DECIMALS, AztecAddress.ZERO, AztecAddress.ZERO])
     .send({ from: deployer.address, fee: { paymentMethod: ctx.paymentMethod } });
   console.log(`  L2 AssertedTokenContract: ${l2Token.address.toString()}`);
   console.log(`  deploy tx: ${l2TokenReceipt.txHash.toString()} (block ${l2TokenReceipt.blockNumber})`);
