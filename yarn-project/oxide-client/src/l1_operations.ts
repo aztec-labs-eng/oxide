@@ -9,12 +9,12 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { BlockHash } from '@aztec/stdlib/block';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
-import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 import type { TxHash, TxReceipt } from '@aztec/stdlib/tx';
 
 import type { ContractWriteResult, DepositEvent, TEEPortalContract, WriteOptions } from '@oxide/l1-contracts';
-import { computeStealthRecipientHash, getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeStealthRecipientHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 import type {
   ExitFinalizationOutput,
   K1NoteSignature,
@@ -423,13 +423,15 @@ async function computeWithdrawalWitness(
     amount: bigint;
   },
 ) {
-  const expectedContent = getWithdrawContentHash(args.l1Recipient, args.amount);
-  const expectedMessageHash = computeL2ToL1MessageHash({
-    l2Sender: args.contract,
-    l1Recipient: portal.address,
-    content: expectedContent,
-    rollupVersion: new Fr(await portal.getRollupVersion()),
-    chainId: new Fr(portal.getChainId()),
+  const bridge = {
+    l2Bridge: args.contract,
+    l1Portal: portal.address,
+    rollupVersion: await portal.getRollupVersion(),
+    l1ChainId: portal.getChainId(),
+  };
+  const expectedMessageHash = computeWithdrawMessageHash(bridge, {
+    l1Recipient: args.l1Recipient,
+    amount: args.amount,
   });
   const witness = await computeL2ToL1MembershipWitness(args.node, expectedMessageHash, args.txHash);
   if (!witness) {
@@ -496,12 +498,15 @@ async function signWithdrawFinalization(
     signerApprovalWitness,
   });
 
-  const expectedMessageHash = computeL2ToL1MessageHash({
-    l2Sender: contract,
-    l1Recipient: portal.address,
-    content: getWithdrawContentHash(args.l1Recipient, args.amount),
-    rollupVersion: new Fr(await portal.getRollupVersion()),
-    chainId: new Fr(portal.getChainId()),
+  const bridge = {
+    l2Bridge: contract,
+    l1Portal: portal.address,
+    rollupVersion: await portal.getRollupVersion(),
+    l1ChainId: portal.getChainId(),
+  };
+  const expectedMessageHash = computeWithdrawMessageHash(bridge, {
+    l1Recipient: args.l1Recipient,
+    amount: args.amount,
   });
   if (!finalization.messageHash.equals(expectedMessageHash)) {
     throw new Error('Finalization message hash does not match expected L2→L1 message hash.');
