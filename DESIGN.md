@@ -93,7 +93,7 @@ The `TEEPortal` contract needs some initialization parameters:
 - A pluggable compliance contract that gates `deposit` callers (expected to be a Predicate-style allow-list)
 - A `Caps` configuration: per-tx limit, global bucket cap, and a refill rate
 - It should be bound to a specific rollup version and L2 token address
-- An auto-generated Honk verifier for the escape-door circuit
+- Auto-generated Honk verifiers for the escape-door circuits, one per forced-exit flavor
 
 Enclave approval happens on-chain. Each registration verifies a Nitro attestation end-to-end against the AWS Nitro root CA via the on-chain `NitroValidator` and `CertManager`, and only binds an enclave if its PCR0 has been allow-listed. The owner's role is bootstrap-only: they approve a set of PCR0s during deployment, then **renounce** the ability to approve any further PCR0. Once renounced, the set of acceptable enclave images is final.
 
@@ -398,6 +398,9 @@ Inside the proof, the user must show that:
 - The supplied block header is anchored to the frozen archive
 - Recomputing the deposit's stealth-recipient hash, content hash, and full L1→L2 message hash matches a leaf of the inbox tree at the supplied leaf index — this pins the prover to the exact `(l2Recipient, amount, sharedSecret)` the L1 portal sealed at deposit time; tampering with any of those flips the recomputed message hash and breaks the membership check
 - The siloed nullifier the L2 contract *would* emit if it ever ran `consume_l1_to_l2_message` for this message is NOT in the frozen archive's nullifier tree. Once it appears (i.e. the deposit gets claimed on L2), this proof can no longer be minted.
+- A Grumpkin-Schnorr-Poseidon2 signature under the `l2Recipient`'s master tagging public key (`tpk_m`, from its address preimage) authorizes the per-deposit digest `poseidon2([messageHash, l1Recipient], DOM_SEP__FROZEN_MESSAGE_AUTH)`. The circuit checks that the supplied `(publicKeys, partialAddress)` preimage hashes to `l2Recipient`, fixing which `tpk_m` is valid.
+
+Refunding a frozen message therefore requires holding both the deposit transcript `(messageSecret, l2Recipient, amount, messageLeafIndex)` *and* the `l2Recipient`'s master tagging secret key `tsk_m`. A leak of the transcript alone — e.g. via a third party who observed the L1 `deposit` event and guessed or stole the off-chain `sharedSecret` — is no longer sufficient. Binding `l1Recipient` into the signed digest also pins the destination: an observed signature can only be replayed against the L1 address it was issued for. The signing domain separator `DOM_SEP__FROZEN_MESSAGE_AUTH` is distinct from `DOM_SEP__FORCED_EXIT_AUTH` so a per-note signature minted for `withdrawFrozenNotes` cannot be replayed in this route.
 
 The returned `siloedNullifier` is the value the portal records as spent. It joins the same per-nullifier replay map `withdrawFrozenNotes` uses; sharing the map is just simpler than maintaining two parallel ones — the two routes never write the same value because note nullifiers and L1→L2 claim nullifiers come from cryptographically disjoint poseidon domains, and the two routes are structurally mutually exclusive per underlying deposit (claimed-then-frozen-note-escape-door vs unclaimed-then-frozen-message-escape-door; never both).
 

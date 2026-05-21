@@ -4,10 +4,11 @@
 // `WriteOptions` (forwarded to the portal) and returns the portal's `ContractWriteResult` so
 // the caller can grab the L1 tx hash / receipt if they passed `waitForReceipt: true`.
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { BlockHash } from '@aztec/stdlib/block';
+import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 import type { TxHash, TxReceipt } from '@aztec/stdlib/tx';
@@ -243,14 +244,15 @@ export async function withdrawFrozenNotes(
 }
 
 /**
- * Unclaimed-deposit exit on the already-frozen portal. Self-contained: builds the TEE-signed
+ * Frozen-message exit on the already-frozen portal. Self-contained: builds the TEE-signed
  * finalisation + real Noir proof for a single L1->L2 deposit that never landed on L2 before the
  * portal froze, and submits `TEEPortal.withdrawFrozenMessage`. On success the portal recovers
  * the TEE signature, verifies the proof, marks the claim nullifier spent in the shared
  * `$isForcedExitNullifierSpent` map, and transfers `amount` of underlying ERC20 to `l1Recipient`.
  *
  * `archiveRoot` defaults to `portal.getFreezeArchive()`. The caller must supply the original
- * deposit's `(sharedSecret, l2Recipient, amount, messageKey, messageLeafIndex)`.
+ * deposit's `(sharedSecret, l2Recipient, amount, messageKey, messageLeafIndex)` plus the
+ * `l2Recipient`'s address preimage and master tagging secret key for the second-factor signature.
  */
 export async function withdrawFrozenMessage(
   ctx: L1SubmitContext,
@@ -265,6 +267,10 @@ export async function withdrawFrozenMessage(
     sharedSecret: Fr;
     /** L2 recipient bound into the deposit's stealth recipient hash. */
     l2Recipient: AztecAddress;
+    /** `l2Recipient`'s full address preimage. The circuit asserts it hashes to `l2Recipient`. */
+    l2RecipientAddressPreimage: CompleteAddress;
+    /** `l2Recipient`'s master tagging secret key (`tsk_m`). Used to sign the second-factor digest. */
+    l2RecipientMasterTaggingSecretKey: GrumpkinScalar;
     /** `messageKey` from the deposit's `Deposit` event. */
     messageKey: Fr;
     /** `leafIndex` from the deposit's `Deposit` event. */
@@ -282,6 +288,8 @@ export async function withdrawFrozenMessage(
     amount: args.amount,
     sharedSecret: args.sharedSecret,
     l2Recipient: args.l2Recipient,
+    l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
+    l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
     messageKey: args.messageKey,
     messageLeafIndex: args.messageLeafIndex,
   });

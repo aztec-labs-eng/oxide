@@ -4,17 +4,22 @@ name: release-dev
 # tag. The push of the tag is what triggers `cd-dev.yml`; this workflow ends
 # after the tag exists on the remote.
 #
-# Guards (mirror the defensive re-check in cd-dev.yml's `verify-tag`):
+# Guards (mirror the defensive re-check in cd-dev.yml's `resolve-version`):
 #   1. Target SHA must be an ancestor of origin/main.
 #   2. `ci-required` must already be green on that SHA.
 #   3. A workflow annotation (non-blocking) fires if an open "Version Packages"
 #      PR exists — lib versions on the target SHA are stale relative to what
 #      the next merge of that PR would publish.
 #
-# The tag is created via the Git Data API so the resulting annotated tag
-# object is `verified` (created with the GITHUB_TOKEN actor). `cd-dev.yml`
-# rejects unverified tags, so a hand-pushed lightweight tag bypassing this
-# dispatcher will not deploy.
+# The tag is created via the Git Data API using a GitHub App installation
+# token. The App carries `workflows: write`, which the default GITHUB_TOKEN
+# structurally cannot hold and which is required to create a tag ref pointing
+# at a commit whose tree contains `.github/workflows/**`. The resulting
+# annotated tag object carries the App's bot user as its tagger; GitHub does
+# not sign tag objects created through the API, so `cd-dev.yml`'s `resolve-version`
+# gates provenance on that tagger identity (not a signature) and rejects
+# lightweight tags. A hand-pushed tag bypassing this dispatcher does not
+# deploy.
 
 on:
   workflow_dispatch:
@@ -25,7 +30,7 @@ on:
         default: ''
 
 permissions:
-  contents: write       # create the tag ref
+  contents: read        # checkout + read tags (the tag ref is created via the App token below)
   actions: read         # read ci-required run status
   pull-requests: read   # detect open Version Packages PR
 
@@ -111,18 +116,31 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Next tag: $TAG"
 
-      - name: Create + push annotated, verified tag via Git Data API
+      - name: Mint a GitHub App installation token
+        # The default GITHUB_TOKEN cannot create a tag ref over a commit that
+        # contains workflow files (it cannot hold `workflows: write`). This App
+        # installation token can, and tags it authors carry the App's bot user
+        # as their tagger — which is what `cd-dev.yml`'s `resolve-version` checks.
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.RELEASE_DEV_APP_ID }}
+          private-key: ${{ secrets.RELEASE_DEV_APP_PRIVATE_KEY }}
+
+      - name: Create + push annotated tag via Git Data API
         uses: actions/github-script@v7
         env:
           TARGET_SHA: ${{ steps.resolve.outputs.sha }}
           TAG: ${{ steps.compute.outputs.tag }}
         with:
+          github-token: ${{ steps.app-token.outputs.token }}
           script: |
             const sha = process.env.TARGET_SHA;
             const tag = process.env.TAG;
             const message = `Dev environment release ${tag}`;
-            // Create an annotated tag object first; `cd-dev.yml`'s verify-tag
-            // job will reject lightweight tags.
+            // Create an annotated tag object first (tagged by the App's bot
+            // user); `cd-dev.yml`'s resolve-version job rejects lightweight tags and
+            // tags whose tagger is not that bot.
             const tagObj = await github.rest.git.createTag({
               owner: context.repo.owner,
               repo: context.repo.repo,

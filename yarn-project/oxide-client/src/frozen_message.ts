@@ -1,5 +1,5 @@
-// Unclaimed-deposit-exit client helpers: for an L1->L2 deposit whose claim never ran on L2 before
-// the portal froze, build the TEE-signed finalisation + real Noir proof and submit
+// Frozen-message escape-door client helpers: for an L1->L2 deposit whose claim never ran on L2
+// before the portal froze, build the TEE-signed finalisation + real Noir proof and submit
 // `TEEPortal.withdrawFrozenMessage` to refund the locked ERC20 on L1.
 //
 // `l1Ops.withdrawFrozenMessage` uses `buildFrozenMessageEscapeDoorProof` internally; the build is
@@ -7,13 +7,14 @@
 // states (pre-freeze rejection, post-freeze submission, etc.) can split the build step from the
 // submission step.
 import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
 import { MembershipWitness } from '@aztec/foundation/trees';
+import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { computeL1ToL2MessageNullifier } from '@aztec/stdlib/hash';
 import { L1Actor, L1ToL2Message, L2Actor } from '@aztec/stdlib/messaging';
 
@@ -28,6 +29,7 @@ import {
 } from '@oxide/oxide-lib/types.js';
 
 import type { ArchiveRef } from './archive_ref.js';
+import { signFrozenMessageExitAuth } from './escape_door_signature.js';
 
 const logger = createLogger('oxide-client:frozen_message');
 
@@ -57,12 +59,28 @@ export async function buildFrozenMessageEscapeDoorProof(
     sharedSecret: Fr;
     /** L2 recipient bound into the deposit's stealth recipient hash. */
     l2Recipient: AztecAddress;
+    /**
+     * `l2Recipient`'s full address preimage (publicKeys + partialAddress). The circuit asserts
+     * `compute(publicKeys, partialAddress) == l2Recipient`. Must match `l2Recipient`.
+     */
+    l2RecipientAddressPreimage: CompleteAddress;
+    /**
+     * `l2Recipient`'s master tagging secret key (`tsk_m`). Used to produce the second-factor
+     * Schnorr signature the circuit verifies under `tpk_m`.
+     */
+    l2RecipientMasterTaggingSecretKey: GrumpkinScalar;
     /** `messageKey` from the deposit's `Deposit` event. */
     messageKey: Fr;
     /** `leafIndex` from the deposit's `Deposit` event. */
     messageLeafIndex: bigint;
   },
 ): Promise<{ proof: Buffer; finalization: FrozenMessageEscapeDoorFinalizationOutput }> {
+  if (!args.l2RecipientAddressPreimage.address.equals(args.l2Recipient)) {
+    throw new Error(
+      `l2RecipientAddressPreimage.address ${args.l2RecipientAddressPreimage.address} does not match l2Recipient ${args.l2Recipient}`,
+    );
+  }
+
   const anchorBlock = args.archive.checkpointEndBlock;
   const anchorBlockHash = await anchorBlock.hash();
 
@@ -88,12 +106,12 @@ export async function buildFrozenMessageEscapeDoorProof(
     msgSiblingPathTuple,
   );
 
-  // 2. Recompute the siloed claim nullifier exactly as the TEE signer + Noir circuit will, then
-  //    query the low-leaf non-inclusion witness at the anchor block. If the deposit was already
-  //    claimed on L2 before freeze, this query fails (the nullifier IS in the tree) and the
-  //    refund correctly can't proceed.
+  // 2. Recompute the L1->L2 message hash (used both for the siloed claim nullifier and for the
+  //    second-factor signature), then query the low-leaf non-inclusion witness for the nullifier
+  //    at the anchor block. If the deposit was already claimed on L2 before freeze, this query
+  //    fails (the nullifier IS in the tree) and the refund correctly can't proceed.
   const l2Bridge = AztecAddress.fromField(await portal.getL2Bridge());
-  const siloedNullifier = await computeSiloedClaimNullifier({
+  const { messageHash, siloedNullifier } = await recomputeClaimWitness({
     portal,
     l2Bridge,
     sharedSecret: args.sharedSecret,
@@ -137,7 +155,18 @@ export async function buildFrozenMessageEscapeDoorProof(
     lowNullifierMembershipWitness,
   });
 
-  // 5. Noir proof over the same witness set.
+  // 5. Second-authorization-factor signature under the L2 recipient's `tpk_m`. The Noir circuit
+  //    recomputes the same `messageHash` and the same `auth_message`, then verifies this signature.
+  //    Without `tsk_m`, knowledge of the deposit transcript alone is no longer sufficient to mint
+  //    a refund proof.
+  const signature = await signFrozenMessageExitAuth(
+    args.l2RecipientMasterTaggingSecretKey,
+    args.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey,
+    messageHash,
+    args.l1Recipient,
+  );
+
+  // 6. Noir proof over the same witness set.
   logger.info(`Generating real frozen-message-escape-door Noir proof`);
   const proof = await generateFrozenMessageEscapeDoorProof(
     {
@@ -152,10 +181,12 @@ export async function buildFrozenMessageEscapeDoorProof(
       l1Portal: portal.address,
       sharedSecret: args.sharedSecret,
       l2Recipient: args.l2Recipient,
+      l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
       messageLeafIndex: new Fr(args.messageLeafIndex),
       messageMembershipSiblingPath: msgSiblingPathTuple,
       lowNullifierPreimage: lowNullifierMembershipWitness.leafPreimage,
       lowNullifierMembershipWitness: lowNullifierMembershipWitness.withoutPreimage(),
+      signature,
     },
     { logger },
   );
@@ -164,17 +195,17 @@ export async function buildFrozenMessageEscapeDoorProof(
   return { proof, finalization };
 }
 
-/** Recompute the siloed L1->L2 claim nullifier that `consume_l1_to_l2_message` would emit on L2.
- *  Matches the recomputation inside `LocalTeeSigner.signFrozenMessageEscapeDoorFinalization` and the
- *  Noir circuit. */
-async function computeSiloedClaimNullifier(args: {
+/** Recompute the L1->L2 message hash + the siloed claim nullifier that `consume_l1_to_l2_message`
+ *  would emit on L2. Matches the recomputation inside `LocalTeeSigner.signFrozenMessageEscapeDoorFinalization`
+ *  and the Noir circuit. */
+async function recomputeClaimWitness(args: {
   portal: TEEPortalContract;
   l2Bridge: AztecAddress;
   sharedSecret: Fr;
   l2Recipient: AztecAddress;
   amount: bigint;
   messageLeafIndex: bigint;
-}): Promise<Fr> {
+}): Promise<{ messageHash: Fr; siloedNullifier: Fr }> {
   const chainId = args.portal.getChainId();
   const rollupVersion = await args.portal.getRollupVersion();
   const recipientHash = computeStealthRecipientHash(args.sharedSecret, args.l2Recipient, args.portal.address, chainId);
@@ -187,5 +218,6 @@ async function computeSiloedClaimNullifier(args: {
     new Fr(args.messageLeafIndex),
   );
   const messageHash = message.hash();
-  return computeL1ToL2MessageNullifier(args.l2Bridge, messageHash, BRIDGE_CONSTANT_SECRET);
+  const siloedNullifier = await computeL1ToL2MessageNullifier(args.l2Bridge, messageHash, BRIDGE_CONSTANT_SECRET);
+  return { messageHash, siloedNullifier };
 }

@@ -4,6 +4,7 @@
 // `noir-projects/frozen_message_escape_door/src/main.nr`.
 import { Fr } from '@aztec/aztec.js/fields';
 import type { MembershipWitness } from '@aztec/foundation/trees';
+import type { PublicKeys } from '@aztec/stdlib/keys';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
 import type { FrozenMessageEscapeDoorProofInput } from './types.js';
@@ -17,7 +18,7 @@ export function buildFrozenMessageEscapeDoorNoirInput(
     chain_id: fieldStr(new Fr(input.chainId)),
     rollup_version: fieldStr(new Fr(input.rollupVersion)),
     contract_address: { inner: fieldStr(input.contractAddress.toField()) },
-    archive_root: fieldStr(input.archiveRoot),
+    frozen_archive_root: fieldStr(input.archiveRoot),
     amount: input.amount.toString(),
     l1_recipient: { inner: fieldStr(input.l1Recipient.toField()) },
     block_header: mapBlockHeader(input.blockHeader),
@@ -25,6 +26,8 @@ export function buildFrozenMessageEscapeDoorNoirInput(
     l1_portal: { inner: fieldStr(input.l1Portal.toField()) },
     message_secret: fieldStr(input.sharedSecret),
     l2_recipient: { inner: fieldStr(input.l2Recipient.toField()) },
+    l2_recipient_public_keys: mapPublicKeys(input.l2RecipientAddressPreimage.publicKeys),
+    l2_recipient_partial_address: { inner: fieldStr(input.l2RecipientAddressPreimage.partialAddress) },
     message_leaf_index: fieldStr(input.messageLeafIndex),
     message_membership_sibling_path: input.messageMembershipSiblingPath.map(fieldStr),
     low_nullifier_preimage: {
@@ -33,6 +36,29 @@ export function buildFrozenMessageEscapeDoorNoirInput(
       next_index: Number(input.lowNullifierPreimage.nextIndex).toString(),
     },
     low_nullifier_membership_witness: mapMembershipWitness(input.lowNullifierMembershipWitness),
+    // Noir `(EmbeddedCurveScalar, EmbeddedCurveScalar)` deserializes from a 2-element array of
+    // `{ lo, hi }` objects.
+    signature: [
+      { lo: fieldStr(input.signature.sLo), hi: fieldStr(input.signature.sHi) },
+      { lo: fieldStr(input.signature.eLo), hi: fieldStr(input.signature.eHi) },
+    ],
+  };
+}
+
+function mapPublicKeys(publicKeys: PublicKeys): Record<string, unknown> {
+  return {
+    npk_m: { inner: mapPoint(publicKeys.masterNullifierPublicKey) },
+    ivpk_m: { inner: mapPoint(publicKeys.masterIncomingViewingPublicKey) },
+    ovpk_m: { inner: mapPoint(publicKeys.masterOutgoingViewingPublicKey) },
+    tpk_m: { inner: mapPoint(publicKeys.masterTaggingPublicKey) },
+  };
+}
+
+function mapPoint(point: { x: Fr; y: Fr; isInfinite: boolean }): Record<string, unknown> {
+  return {
+    x: fieldStr(point.x),
+    y: fieldStr(point.y),
+    is_infinite: point.isInfinite,
   };
 }
 

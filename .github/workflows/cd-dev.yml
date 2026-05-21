@@ -1,9 +1,22 @@
 name: cd-dev
 
-# One-shot deploy of the entire dev environment for a single `dev-*` tag.
+# One-shot deploy of the entire dev environment, identified by a single
+# `dev-YYYY.MM.DD[-N]` version label.
+#
+# Two ways in:
+#   - push of a `dev-*` tag (release-dev.yml mints it) — deploys that tag.
+#   - workflow_dispatch (`gh workflow run cd-dev.yml --ref <branch>`) — the
+#     on-demand path. Deploys whatever ref it's dispatched from, ANY branch,
+#     and synthesizes a `dev-<UTC-date>-<run_id>` version label. Gating is the
+#     `dev` GitHub Environment (referenced by every AWS job): that environment
+#     binds the deploy IAM role via OIDC and provides a deployment record. It
+#     carries no branch policy or required reviewers — dev is meant to be
+#     deployed on demand from work-in-progress branches.
 #
 # Job graph:
-#   verify-tag        — guardrails (annotated tag on main, ci-required green)
+#   resolve-version   — compute the deploy version; for tag pushes also runs
+#                       the legacy guardrails (annotated App-minted tag on
+#                       main, ci-required green). Dispatch skips those.
 #   build-circuits    — compile escape-door noir circuit + emit fresh VK
 #   build-eif         — reproducibility gate (build twice, diff image ID).
 #                       The bytes are discarded; the real-context image is
@@ -26,6 +39,12 @@ on:
   push:
     tags:
       - "dev-*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Deploy label; must match dev-YYYY.MM.DD[-N]. Blank = auto dev-<UTC-date>-<run_id>."
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -59,10 +78,23 @@ env:
   TEE_PROXY_PORT: "8080"
 
 jobs:
-  verify-tag:
-    name: verify-tag
+  resolve-version:
+    # Compute the version label every downstream job stamps onto pushed images,
+    # the env-registry entry, and the smoke run. Two cases:
+    #   - tag push: VERSION is the tag name, and the legacy provenance guards
+    #     run (tag shape, on origin/main, App-minted tagger, ci-required green).
+    #   - workflow_dispatch: VERSION is the `version` input, else a synthesized
+    #     `dev-<UTC-date>-<run_id>` (run_id keeps it unique and collision-free
+    #     with release-dev's small per-day `-N` suffix, and matches the
+    #     env-registry schema's dev-YYYY.MM.DD[-N] pattern). The guards are
+    #     SKIPPED — a dispatch may run from ANY branch and is gated by the `dev`
+    #     GitHub Environment + repo-write on the dispatcher instead of by tag
+    #     provenance.
+    name: resolve-version
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
@@ -71,18 +103,31 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # Full history so `git merge-base --is-ancestor` can decide whether
-          # the tag commit is on origin/main.
+          # the tag commit is on origin/main (tag-push path only).
           fetch-depth: 0
 
-      - name: Tag name matches dev-YYYY.MM.DD[-N]
+      - name: Compute + validate version
+        id: resolve
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          if ! [[ "$TAG" =~ ^dev-[0-9]{4}\.[0-9]{2}\.[0-9]{2}(-[0-9]+)?$ ]]; then
-            echo "::error::Tag $TAG does not match dev-YYYY.MM.DD[-N]; refusing to deploy."
+          if [ "$EVENT" = "push" ]; then
+            VERSION="$TAG"
+          else
+            VERSION="${INPUT_VERSION:-dev-$(date -u +%Y.%m.%d)-${RUN_ID}}"
+          fi
+          if ! [[ "$VERSION" =~ ^dev-[0-9]{4}\.[0-9]{2}\.[0-9]{2}(-[0-9]+)?$ ]]; then
+            echo "::error::Version '$VERSION' does not match dev-YYYY.MM.DD[-N]; refusing to deploy."
             exit 1
           fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Deploy version: $VERSION"
 
       - name: Tag commit is on origin/main
+        if: github.event_name == 'push'
         run: |
           set -euo pipefail
           git fetch origin main --quiet
@@ -91,13 +136,27 @@ jobs:
             exit 1
           fi
 
-      - name: Tag is annotated + verified by GitHub
-        # `release-dev.yml` creates tags via the Git Data API which produces
-        # an annotated tag object with `verification.verified=true`. A
-        # hand-pushed lightweight tag fails the `git/tags/<sha>` lookup
-        # (404 because the ref points directly at a commit, not a tag
-        # object); a hand-pushed annotated tag without a verified signature
-        # trips the `.verified` check.
+      - name: Tag is annotated + minted by the release App
+        if: github.event_name == 'push'
+        # `release-dev.yml` creates the tag via the Git Data API under the
+        # `oxide-ci-cd[bot]` App installation token, so the annotated tag
+        # object carries that bot as its tagger. GitHub does NOT sign tag
+        # objects created through the API (unlike commits it authors
+        # server-side), so provenance is gated on the tagger identity rather
+        # than a signature. The hard barrier against an unauthorized deploy is
+        # upstream of this check: the default GITHUB_TOKEN cannot create a tag
+        # ref over a commit whose tree contains `.github/workflows/**` (that
+        # needs `workflows: write`, which only the App holds), and the on-main
+        # + ci-required checks pin *what* code may ship. A hand-pushed
+        # lightweight tag fails the annotated check; a hand-pushed annotated
+        # tag fails the tagger check unless its author forges the bot
+        # identity, which only an actor already holding a workflow-scoped token
+        # could do.
+        env:
+          # `<numeric-app-user-id>+oxide-ci-cd[bot]@users.noreply.github.com`
+          # is the stable noreply address GitHub assigns the release App's bot
+          # user; it is the tagger on every App-minted tag.
+          EXPECTED_TAGGER_EMAIL: "286342409+oxide-ci-cd[bot]@users.noreply.github.com"
         run: |
           set -euo pipefail
           REF_JSON="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG")"
@@ -108,14 +167,14 @@ jobs:
             exit 1
           fi
           TAG_JSON="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$OBJ_SHA")"
-          VERIFIED="$(echo "$TAG_JSON" | jq -r '.verification.verified')"
-          if [ "$VERIFIED" != "true" ]; then
-            REASON="$(echo "$TAG_JSON" | jq -r '.verification.reason')"
-            echo "::error::Tag $TAG is not verified (reason: $REASON)."
+          TAGGER_EMAIL="$(echo "$TAG_JSON" | jq -r '.tagger.email')"
+          if [ "$TAGGER_EMAIL" != "$EXPECTED_TAGGER_EMAIL" ]; then
+            echo "::error::Tag $TAG tagger ($TAGGER_EMAIL) is not the release App ($EXPECTED_TAGGER_EMAIL); refusing to deploy."
             exit 1
           fi
 
       - name: ci-required is green on the tag commit
+        if: github.event_name == 'push'
         # `--limit 1` is the most-recent run of ci-required against this SHA.
         # Edge case: if someone re-runs ci-required on the tagged commit and
         # the new run is still in_progress when we land here, its `conclusion`
@@ -148,7 +207,7 @@ jobs:
     # (which re-hashes the same file), so we don't surface it as a job output
     # here — that would just be a second source of truth to drift.
     name: build-circuits
-    needs: verify-tag
+    needs: resolve-version
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -177,19 +236,45 @@ jobs:
           curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
 
       - name: Add aztec to PATH
-        run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
+        # Mirror the three dirs the aztec installer puts on PATH: version-specific tools
+        # split across current/bin (aztec-nargo) and current/node_modules/.bin (bb), plus
+        # the shared bin. Adding only current/bin finds aztec-nargo but not bb, which
+        # `bb write_vk` below needs.
+        #
+        # Also resolve a bare `nargo`: `aztec compile` shells out to `process.env.NARGO ??
+        # 'nargo'`, and the installer puts only the `aztec-nargo` wrapper on PATH. The bare
+        # binary ships under the versioned toolchain (current/internal-bin on current
+        # builds, current/bin on older ones), so point NARGO at it.
+        run: |
+          set -euo pipefail
+          {
+            echo "$HOME/.aztec/current/bin"
+            echo "$HOME/.aztec/current/node_modules/.bin"
+            echo "$HOME/.aztec/bin"
+          } >> "$GITHUB_PATH"
+          nargo_bin=""
+          for cand in "$HOME/.aztec/current/internal-bin/nargo" "$HOME/.aztec/current/bin/nargo"; do
+            if [ -x "$cand" ]; then nargo_bin="$cand"; break; fi
+          done
+          test -n "$nargo_bin" || { echo "could not locate a bare nargo under ~/.aztec/current" >&2; exit 1; }
+          echo "Using NARGO=$nargo_bin"
+          echo "NARGO=$nargo_bin" >> "$GITHUB_ENV"
 
       - name: Verify aztec-nargo + bb
         run: |
           aztec-nargo --version
           bb --version
 
-      - name: nargo compile asserted_token_escape_door
+      - name: aztec-nargo compile escape-door circuits
+        # Both escape-door circuits: @oxide/escape-door-proof static-imports each one's
+        # compiled JSON, and each gets its own auto-generated L1 Honk verifier.
         run: |
           set -euo pipefail
-          cd noir-projects/asserted_token_escape_door
-          aztec-nargo compile --silence-warnings --package asserted_token_escape_door
-          test -f target/asserted_token_escape_door.json
+          for circuit in frozen_notes_escape_door frozen_message_escape_door; do
+            echo "==> aztec-nargo compile ($circuit)"
+            ( cd "noir-projects/$circuit" && aztec-nargo compile --silence-warnings --package "$circuit" )
+            test -f "noir-projects/$circuit/target/$circuit.json"
+          done
 
       - name: aztec compile asserted_token_contract
         # The Aztec contract compile is a different path from pure-noir circuit
@@ -203,41 +288,62 @@ jobs:
           aztec compile --silence-warnings --inliner-aggressiveness 0 --package asserted_token_contract
           test -f target/asserted_token_contract-AssertedToken.json
 
-      - name: bb write_vk (keccak oracle → Solidity-compatible)
+      - name: bb write_vk (keccak oracle → Solidity-compatible), one per escape-door circuit
+        # One VK per escape-door circuit. The L1 Frozen{Notes,Message}EscapeDoorVerifier
+        # contracts are generated from these VKs; deploy_bridge records each VK's sha256 in
+        # the env registry so a client can cross-check the on-chain verifier against the
+        # circuit shipped in this tag. Both VKs are staged flat under vk-stage/ for upload.
         run: |
           set -euo pipefail
-          cd noir-projects/asserted_token_escape_door
-          mkdir -p target/keys
-          jq -r '.bytecode' target/asserted_token_escape_door.json \
-            | base64 -d \
-            | gunzip \
-            | bb write_vk --scheme ultra_honk --oracle_hash keccak -b - -o target/keys
-          # Surface the sha256 in the runner log for human cross-checking against
-          # the env-registry payload `deploy_bridge` emits — same byte string
-          # hashed in both places, so any drift will scream.
-          echo "VK sha256: $(sha256sum target/keys/vk | awk '{print $1}')"
+          mkdir -p vk-stage
+          for circuit in frozen_notes_escape_door frozen_message_escape_door; do
+            ( cd "noir-projects/$circuit" \
+              && mkdir -p target/keys \
+              && jq -r '.bytecode' "target/$circuit.json" \
+                | base64 -d \
+                | gunzip \
+                | bb write_vk --scheme ultra_honk --oracle_hash keccak -b - -o target/keys )
+            cp "noir-projects/$circuit/target/keys/vk" "vk-stage/$circuit.vk"
+            echo "$circuit VK sha256: $(sha256sum "vk-stage/$circuit.vk" | awk '{print $1}')"
+          done
 
-      - name: Upload VK bytes
+      - name: Upload escape-door VKs
+        # Single-directory upload: the artifact root is the *contents* of vk-stage/,
+        # i.e. the two flat .vk files, so deploy-bridge references them by bare name.
         uses: actions/upload-artifact@v4
         with:
-          name: escape-door-vk
-          path: noir-projects/asserted_token_escape_door/target/keys/vk
+          name: escape-door-vks
+          path: vk-stage
           retention-days: 90
           if-no-files-found: error
 
+      - name: Stage compiled noir artifacts
+        # Stage under a noir-projects/ tree so the single-directory upload below roots the
+        # artifact at noir-projects/…; downloading to `.` then reproduces the repo-root
+        # layout the TS static-imports resolve against. (A multi-path upload would root the
+        # artifact at the paths' least-common-ancestor and drop the noir-projects/ prefix.)
+        run: |
+          set -euo pipefail
+          stage=noir-artifacts-stage
+          for f in \
+            frozen_notes_escape_door/target/frozen_notes_escape_door.json \
+            frozen_message_escape_door/target/frozen_message_escape_door.json \
+            asserted_token_contract/target/asserted_token_contract-AssertedToken.json; do
+            mkdir -p "$stage/noir-projects/$(dirname "$f")"
+            cp "noir-projects/$f" "$stage/noir-projects/$f"
+          done
+
       - name: Upload compiled noir artifacts
-        # Downloaded by the runner-side script jobs (deploy-bridge,
-        # register-enclave, update-env-registry, sync-static-sites). Two TS
-        # workspaces static-import compiled noir JSON with literal relative paths:
-        #   - @oxide/escape-door-proof → asserted_token_escape_door/target/*.json
+        # Downloaded (to `.`) by the runner-side script jobs (deploy-bridge,
+        # register-enclave, update-env-registry, sync-static-sites). TS workspaces
+        # static-import compiled noir JSON with literal relative paths:
+        #   - @oxide/escape-door-proof → frozen_{notes,message}_escape_door/target/*.json
         #   - @oxide/scripts (deploy_bridge, setup) → asserted_token_contract/target/*.json
-        # so both files must exist on disk before those workspaces build.
+        # so all three must exist at noir-projects/…/target/ before those workspaces build.
         uses: actions/upload-artifact@v4
         with:
           name: noir-artifacts
-          path: |
-            noir-projects/asserted_token_escape_door/target/asserted_token_escape_door.json
-            noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedToken.json
+          path: noir-artifacts-stage
           retention-days: 90
           if-no-files-found: error
 
@@ -249,7 +355,7 @@ jobs:
     # the freshly-deployed portal address is known, so there's nothing useful
     # to surface as a job output from this gate.
     name: build-eif
-    needs: verify-tag
+    needs: resolve-version
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -277,8 +383,8 @@ jobs:
 
   terraform-apply:
     # Apply terraform/envs/dev for the tag commit. The tag itself is the approval
-    # gate — release-dev.yml already proved the tag is on main, signed, and
-    # ci-required is green on its commit. Both build jobs must be green before
+    # gate — release-dev.yml already proved the tag is on main, minted by the
+    # release App, and ci-required is green on its commit. Both build jobs must be green before
     # we touch infrastructure: redeploying a portal that won't accept forced
     # exits (stale VK) or won't register (drifted image) is strictly worse than
     # queueing.
@@ -291,7 +397,13 @@ jobs:
     # subscribe via a metric filter / Logs Insights query; nothing consumes the
     # event today.
     name: terraform-apply
-    needs: [build-eif, build-circuits]
+    needs: [resolve-version, build-eif, build-circuits]
+    # `environment: dev` makes GitHub mint this job's OIDC token with sub
+    # `repo:.../oxide:environment:dev`, which the oxide-cd-dev role trusts.
+    # No branch policy / reviewers on the env — it's the OIDC binding +
+    # deployment record. Every AWS-touching job below carries it for the
+    # same reason.
+    environment: dev
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -360,14 +472,16 @@ jobs:
           add="$(echo "$json"     | jq '[.resource_changes[]? | select(.change.actions | contains(["create"])) ] | length')"
           change="$(echo "$json"  | jq '[.resource_changes[]? | select(.change.actions | contains(["update"])) ] | length')"
           destroy="$(echo "$json" | jq '[.resource_changes[]? | select(.change.actions | contains(["delete"])) ] | length')"
-          echo "add=$add" >> "$GITHUB_OUTPUT"
-          echo "change=$change" >> "$GITHUB_OUTPUT"
-          echo "destroy=$destroy" >> "$GITHUB_OUTPUT"
+          {
+            echo "add=$add"
+            echo "change=$change"
+            echo "destroy=$destroy"
+          } >> "$GITHUB_OUTPUT"
           echo "Plan: $add to add, $change to change, $destroy to destroy"
 
       - name: Emit deploy event
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.resolve-version.outputs.version }}
           GIT_SHA: ${{ github.sha }}
           DURATION_MS: ${{ steps.apply.outputs.duration_ms }}
           ADD: ${{ steps.counts.outputs.add }}
@@ -407,11 +521,12 @@ jobs:
     # once deploy-bridge has minted the portal address. Pushing the
     # placeholder bytes would just clutter ECR with an undeployable tag.
     name: push-images
-    needs: terraform-apply
+    needs: [resolve-version, terraform-apply]
+    environment: dev
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ needs.resolve-version.outputs.version }}
       IMAGE: oxide-tee-proxy
       DOCKERFILE: yarn-project/tee-proxy/Dockerfile
     steps:
@@ -462,6 +577,7 @@ jobs:
     # sentinel that this job captures into outputs for downstream consumers.
     name: deploy-bridge
     needs: [push-images, build-circuits]
+    environment: dev
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -474,7 +590,8 @@ jobs:
       nitroValidator: ${{ steps.parse.outputs.nitroValidator }}
       token: ${{ steps.parse.outputs.token }}
       rollupVersion: ${{ steps.parse.outputs.rollupVersion }}
-      escapeDoorVkSha256: ${{ steps.parse.outputs.escapeDoorVkSha256 }}
+      frozenNotesEscapeDoorVkSha256: ${{ steps.parse.outputs.frozenNotesEscapeDoorVkSha256 }}
+      frozenMessageEscapeDoorVkSha256: ${{ steps.parse.outputs.frozenMessageEscapeDoorVkSha256 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -506,14 +623,20 @@ jobs:
         run: |
           set -euo pipefail
           forge --version
-          forge install
-          forge build
+          # The nitro-validator submodule (remapped @nitro-validator/ + @solarity/, and its
+          # out/ is deployCode'd at runtime) is absent on a bare checkout; init it, then
+          # bootstrap.sh build installs l1-contracts node deps (@aztec/l1-artifacts, bb) and
+          # forge-builds the submodule + parent — the same path ci-forge uses. (`forge
+          # install` is wrong here: foundry.toml's libs=['empty-lib'] is a deliberate no-op
+          # and `forge install` tries to git-submodule it and fails.)
+          git -C "$GITHUB_WORKSPACE" submodule update --init --recursive l1-contracts/lib/nitro-validator
+          ./bootstrap.sh build
 
-      - name: Download escape-door VK (from build-circuits)
+      - name: Download escape-door VKs (from build-circuits)
         uses: actions/download-artifact@v4
         with:
-          name: escape-door-vk
-          path: /tmp/escape-door-vk
+          name: escape-door-vks
+          path: /tmp/escape-door-vks
 
       - name: Download compiled noir artifacts
         # deploy_bridge static-imports the asserted_token_contract artifact.
@@ -554,7 +677,8 @@ jobs:
           # output from a deeply-nested-shell pipe is fragile.
           yarn workspace @oxide/scripts deploy:bridge \
             --env dev \
-            --escape-door-vk /tmp/escape-door-vk/vk \
+            --frozen-notes-escape-door-vk /tmp/escape-door-vks/frozen_notes_escape_door.vk \
+            --frozen-message-escape-door-vk /tmp/escape-door-vks/frozen_message_escape_door.vk \
             | tee /tmp/deploy-bridge.out
 
       - name: "Parse ::oxide-deploy-output:: sentinel"
@@ -569,7 +693,7 @@ jobs:
           # Emit one job output per top-level field so downstream jobs can
           # reference them as `needs.deploy-bridge.outputs.<field>` without
           # re-parsing JSON.
-          for field in portal l2Token predicate frozenNotesEscapeDoorVerifier frozenMessageEscapeDoorVerifier certManager nitroValidator token rollupVersion escapeDoorVkSha256; do
+          for field in portal l2Token predicate frozenNotesEscapeDoorVerifier frozenMessageEscapeDoorVerifier certManager nitroValidator token rollupVersion frozenNotesEscapeDoorVkSha256 frozenMessageEscapeDoorVkSha256; do
             value="$(echo "$payload" | jq -r --arg f "$field" '.[$f] // empty')"
             if [ -z "$value" ]; then
               echo "::error::deploy-bridge output missing required field '$field'"
@@ -585,7 +709,8 @@ jobs:
     # emerges), restart services, and report PCR0 back. Finally, register the
     # enclave on the freshly-deployed portal via the @oxide/scripts CLI.
     name: register-enclave
-    needs: deploy-bridge
+    needs: [resolve-version, deploy-bridge]
+    environment: dev
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
@@ -593,7 +718,7 @@ jobs:
       eif_sha256: ${{ steps.host-deploy.outputs.eif_sha256 }}
       image_tag: ${{ steps.push.outputs.image_tag }}
     env:
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ needs.resolve-version.outputs.version }}
       PORTAL_ADDRESS: ${{ needs.deploy-bridge.outputs.portal }}
       L2_TOKEN_ADDRESS: ${{ needs.deploy-bridge.outputs.l2Token }}
       ROLLUP_VERSION: ${{ needs.deploy-bridge.outputs.rollupVersion }}
@@ -668,7 +793,7 @@ jobs:
         env:
           IMAGE_URI: ${{ steps.push.outputs.image_uri }}
           INSTANCE_ID: ${{ steps.host.outputs.instance_id }}
-          PROXY_IMAGE_URI: ${{ env.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/oxide-tee-proxy:${{ github.ref_name }}
+          PROXY_IMAGE_URI: ${{ env.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/oxide-tee-proxy:${{ needs.resolve-version.outputs.version }}
         run: |
           set -euo pipefail
           source enclave/aws/lib.sh
@@ -713,8 +838,12 @@ jobs:
         working-directory: l1-contracts
         run: |
           set -euo pipefail
-          forge install
-          forge build
+          # See deploy-bridge: init the nitro-validator submodule, then bootstrap.sh build
+          # (installs l1-contracts node deps + forge-builds submodule + parent). Not `forge
+          # install` — foundry.toml's libs=['empty-lib'] is a deliberate no-op it would try
+          # to git-submodule.
+          git -C "$GITHUB_WORKSPACE" submodule update --init --recursive l1-contracts/lib/nitro-validator
+          ./bootstrap.sh build
 
       - name: Download compiled noir artifacts
         uses: actions/download-artifact@v4
@@ -766,11 +895,12 @@ jobs:
     # custom domains lives behind GK-606 (root domain). 60s warm-up before
     # asserting absorbs CloudFront cache + invalidation propagation flake.
     name: sync-static-sites
-    needs: [register-enclave, update-env-registry]
+    needs: [resolve-version, register-enclave, update-env-registry]
+    environment: dev
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ needs.resolve-version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -810,10 +940,12 @@ jobs:
               exit 1
             fi
           done
-          echo "registration_ui_distribution_id=$reg_dist" >> "$GITHUB_OUTPUT"
-          echo "predicate_docs_distribution_id=$pred_dist" >> "$GITHUB_OUTPUT"
-          echo "registration_ui_url=https://${reg_domain}/" >> "$GITHUB_OUTPUT"
-          echo "predicate_docs_url=https://${pred_domain}/" >> "$GITHUB_OUTPUT"
+          {
+            echo "registration_ui_distribution_id=$reg_dist"
+            echo "predicate_docs_distribution_id=$pred_dist"
+            echo "registration_ui_url=https://${reg_domain}/"
+            echo "predicate_docs_url=https://${pred_domain}/"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Fetch dev.json from env-registry bucket
         # Copy the source-of-truth dev.json into each static-site dist before
@@ -905,7 +1037,8 @@ jobs:
     # a hex value that doesn't match the schema's pattern) is a hard failure;
     # the bucket never receives a partially-formed registry.
     name: update-env-registry
-    needs: [deploy-bridge, register-enclave]
+    needs: [resolve-version, deploy-bridge, register-enclave]
+    environment: dev
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -938,14 +1071,18 @@ jobs:
         working-directory: l1-contracts
         run: |
           set -euo pipefail
-          forge install
-          forge build
+          # See deploy-bridge: init the nitro-validator submodule, then bootstrap.sh build
+          # (installs l1-contracts node deps + forge-builds submodule + parent). Not `forge
+          # install` — foundry.toml's libs=['empty-lib'] is a deliberate no-op it would try
+          # to git-submodule.
+          git -C "$GITHUB_WORKSPACE" submodule update --init --recursive l1-contracts/lib/nitro-validator
+          ./bootstrap.sh build
 
       - name: Download compiled noir artifacts
         # @oxide/scripts static-imports the asserted_token_contract artifact;
         # @oxide/escape-door-proof (a transitive dep) static-imports the
-        # asserted_token_escape_door artifact. Both must exist on disk for
-        # tsc + the resolveJsonModule import to succeed.
+        # frozen_{notes,message}_escape_door artifacts. All must exist on disk
+        # for tsc + the resolveJsonModule import to succeed.
         uses: actions/download-artifact@v4
         with:
           name: noir-artifacts
@@ -982,7 +1119,7 @@ jobs:
       - name: Append tuple, validate, upload, invalidate
         working-directory: yarn-project
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.resolve-version.outputs.version }}
           GIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
@@ -1004,7 +1141,8 @@ jobs:
             --pcr0 "${{ needs.register-enclave.outputs.pcr0 }}" \
             --eif-sha256 "${{ needs.register-enclave.outputs.eif_sha256 }}" \
             --rollup-version "${{ needs.deploy-bridge.outputs.rollupVersion }}" \
-            --escape-door-vk-sha256 "${{ needs.deploy-bridge.outputs.escapeDoorVkSha256 }}"
+            --frozen-notes-escape-door-vk-sha256 "${{ needs.deploy-bridge.outputs.frozenNotesEscapeDoorVkSha256 }}" \
+            --frozen-message-escape-door-vk-sha256 "${{ needs.deploy-bridge.outputs.frozenMessageEscapeDoorVkSha256 }}"
 
   smoke:
     # Post-deploy verification of the just-deployed bridge:
@@ -1016,11 +1154,18 @@ jobs:
     # distinguishes "we pushed bytes" from "the system actually works".
     name: smoke
     needs:
-      [deploy-bridge, register-enclave, update-env-registry, sync-static-sites]
+      [
+        resolve-version,
+        deploy-bridge,
+        register-enclave,
+        update-env-registry,
+        sync-static-sites,
+      ]
+    environment: dev
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ needs.resolve-version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -1049,8 +1194,12 @@ jobs:
         working-directory: l1-contracts
         run: |
           set -euo pipefail
-          forge install
-          forge build
+          # See deploy-bridge: init the nitro-validator submodule, then bootstrap.sh build
+          # (installs l1-contracts node deps + forge-builds submodule + parent). Not `forge
+          # install` — foundry.toml's libs=['empty-lib'] is a deliberate no-op it would try
+          # to git-submodule.
+          git -C "$GITHUB_WORKSPACE" submodule update --init --recursive l1-contracts/lib/nitro-validator
+          ./bootstrap.sh build
 
       - name: Download compiled noir artifacts
         # @oxide/scripts static-imports the asserted_token_contract artifact.

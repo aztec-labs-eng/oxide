@@ -5,8 +5,11 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
 import type { MembershipWitness } from '@aztec/foundation/trees';
+import type { CompleteAddress } from '@aztec/stdlib/contract';
 import type { NullifierLeafPreimage } from '@aztec/stdlib/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
+
+import type { GrumpkinPoseidonSignature } from '@oxide/tee/types.js';
 
 /**
  * Witnesses + public inputs the `frozen_message_escape_door` Noir circuit needs to refund a
@@ -30,6 +33,12 @@ export interface FrozenMessageEscapeDoorProofInput {
   sharedSecret: Fr;
   /** L2 recipient bound into the deposit's stealth recipient hash. */
   l2Recipient: AztecAddress;
+  /**
+   * `l2Recipient`'s full address preimage (publicKeys + partialAddress that hash to `l2Recipient`).
+   * The circuit asserts `AztecAddress::compute(publicKeys, partialAddress) == l2Recipient`, fixing
+   * which `tpk_m` is valid for the signature below.
+   */
+  l2RecipientAddressPreimage: CompleteAddress;
   /** Inbox leaf index of the deposit message in the anchor block's L1->L2 message tree. */
   messageLeafIndex: Fr;
   /** Sibling path that proves message inclusion in `blockHeader.state.l1ToL2MessageTree`. */
@@ -37,6 +46,13 @@ export interface FrozenMessageEscapeDoorProofInput {
   /** Low-leaf preimage + witness proving the claim nullifier is NOT in the anchor block's nullifier tree. */
   lowNullifierPreimage: NullifierLeafPreimage;
   lowNullifierMembershipWitness: MembershipWitness<typeof NULLIFIER_TREE_HEIGHT>;
+  /**
+   * Grumpkin-Schnorr-Poseidon2 signature under `l2RecipientAddressPreimage.publicKeys.tpk_m` over
+   * the per-deposit auth message (see `signFrozenMessageExitAuth` in `@oxide/oxide-client`). Second
+   * authorization factor: a leak of the deposit witness alone is not sufficient to mint a refund
+   * proof - the prover must also hold the `l2Recipient`'s master tagging secret key.
+   */
+  signature: GrumpkinPoseidonSignature;
 }
 
 export interface FrozenMessageEscapeDoorProofOptions {

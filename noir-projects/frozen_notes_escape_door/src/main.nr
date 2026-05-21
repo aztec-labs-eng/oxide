@@ -119,10 +119,12 @@ fn main(
     // `pub` parameters are bound to the proof's public-input vector regardless of whether they're used in
     // constraints; these binds suppress the unused warnings. `chain_id` and `rollup_version` are only there
     // so the L1 portal's publicInputs digest covers them.
-    let _bound_recipient = l1_recipient.to_field();
     let _bound_chain_id = chain_id;
     let _bound_rollup_version = rollup_version;
 
+    // TODO: This is broken because we need to prove that the header corresponds to the latest block and not any block
+    // in archive - if we don't constrain this then proving nullifier non-inclusion is not safe and the note can be
+    // double spent.
     // Check that the block header is anchored to the pinned archive root.
     assert(
         check_membership(
