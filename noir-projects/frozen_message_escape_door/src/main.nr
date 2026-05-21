@@ -1,36 +1,3 @@
-// Pure Noir circuit used by the L1 portal once it has entered escape mode and pinned an archive root.
-// It proves, against that archive root, that a single L1->L2 deposit message is on chain but has not yet
-// been consumed by the L2 token contract, so the locked L1 funds can be refunded without ever crossing L2.
-//
-// Concretely, for one (`message_secret`, `l2_recipient`, `amount`, `message_leaf_index`) tuple:
-//
-//   1. The supplied block header is anchored to `frozen_archive_root`.
-//   2. Recomputing the deposit's `recipient_hash`, `content_hash`, and full L1->L2 message hash matches a
-//      leaf in `block.state.l1_to_l2_message_tree` at `message_leaf_index`. This pins the prover to the
-//      exact (l2_recipient, amount, message_secret) the L1 portal sealed at deposit time - picking any
-//      other tuple flips the recomputed message hash and breaks the membership check.
-//   3. The siloed nullifier the L2 contract would emit if it ran `consume_l1_to_l2_message` for this
-//      message is NOT yet present in `block.state.partial.nullifier_tree`. Once it appears (i.e. the
-//      deposit has been claimed on L2), this proof can no longer be minted.
-//   4. The `l2_recipient` address preimage (`PublicKeys` + `PartialAddress`) hashes to `l2_recipient`,
-//      and a Grumpkin-Schnorr-Poseidon2 signature under that preimage's `tpk_m` authorizes the per-message
-//      digest `poseidon2([message_hash, l1_recipient], DOM_SEP__FROZEN_MESSAGE_AUTH)`. Acts as a second
-//      authorization factor: knowledge of the deposit transcript alone is no longer sufficient to mint a
-//      refund proof - the prover must also hold the `l2_recipient`'s master tagging secret key `tsk_m`.
-//
-// One message per proof. Public-input layout (mirrors `TEEPortal.withdrawFrozenMessage`):
-//   `[chain_id, rollup_version, contract_address, frozen_archive_root, amount, l1_recipient, siloed_nullifier]`.
-//
-// `chain_id`, `rollup_version`, and `contract_address` bind the proof + TEE-signed digest to a specific
-// (chain, rollup, L2 contract). The portal recovers from cross-portal replay implicitly: by construction
-// each L1 portal pairs 1-to-1 with one L2 contract, so binding `contract_address` is enough - the TEE's
-// signing routine independently uses its bound `bridgeContext.l1_portal` when recomputing the expected
-// `siloed_nullifier`, so a signature carries the right L1 portal binding via that path.
-//
-// The trailing `siloed_nullifier` slot is the circuit's return value: the L1 portal stores it in
-// `$isForcedExitNullifierSpent` (shared with the L2-note forced-exit map - same "amount has now escaped"
-// semantic) so the same deposit can never be refunded twice.
-
 use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 
 use schnorr::assert_valid_signature;
@@ -101,14 +68,33 @@ fn main(
     signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 ) -> pub Field {
     // 1. We need to prove that the provided block header is the latest block in the frozen archive for the message
-    //    nullifier non-inclusion proof performed in step 5 to be legitimate. We achieve this by:
+    //    nullifier non-inclusion proof performed in step 5 to be legitimate. If we didn't constrain the block header
+    //    to be the last header in the archive an attacker could double spend the message by claiming the message
+    //    before the rollup got frozen and then once again withdrawing with this circuit by choosing an older block
+    //    header that did not contain the message nullifier.
+    //
+    // We constrain the provided header to be the right-most header in archive by:
     //      i.  proving the block header is a leaf in the frozen archive,
     //      ii. proving there is zero leaf at that same index in `block_header.last_archive` using the same sibling
     //          path as in point i.
     //
-    // Note: If we didn't constrain the block header to be the last header in the archive an attacker could double
-    // spend the message by claiming the message before the rollup got frozen and then once again withdrawing with this
-    // circuit by choosing an older block header that did not contain the message nullifier.
+    // Sketch: the two proofs share one sibling path. Height-3 archive shown for brevity (real depth = ARCHIVE_HEIGHT);
+    // block header lives at idx N=4, with sibling-path nodes labelled [S0], [S1], [S2]:
+    //
+    //       Frozen archive  R_F                          block_header.last_archive  R_LA
+    //       (H is the latest entry)                      (snapshot just before H was appended)
+    //
+    //                R_F                                            R_LA
+    //               /   \                                          /    \
+    //            [S2]    N1                                     [S2]    N1'
+    //                   /  \                                            /  \
+    //                  M2  [S1]                                       M2'  [S1]
+    //                  / \                                            / \
+    //                 H  [S0]                                        0  [S0]
+    //
+    // If H was not the right-most leaf in the tree then `block_header.last_archive` would need to have some leaves
+    // modified right of H which would result in S0 or S1 to be different and the merkle proof could not pass with
+    // the same sibling path.
     let archive_witness = MembershipWitness {
         leaf_index: block_header.block_number() as Field,
         sibling_path: block_header_archive_sibling_path,

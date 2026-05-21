@@ -1,25 +1,3 @@
-// Pure Noir circuit used by the L1 portal once it has entered escape mode and pinned an archive root.
-// It proves, against that archive root, that:
-//
-//   1. The supplied block header is anchored to `archive_root`.
-//   2. For each active input note, the supplied master nullifier hiding key is the one bound to that note's owner,
-//      so the siloed nullifier the circuit computes is exactly the one the contract would emit.
-//   3. None of those siloed nullifiers are in the nullifier tree.
-//   4. The active AssertedNotes exist in the note hash tree, and their amounts sum to the public `amount` the L1
-//      will pay out.
-//
-// Notes in a single proof may be owned by different addresses; per-note owner-binding material lives on `InputNote`.
-//
-// Public-input layout (matches `TEEPortal.withdrawFrozenNotes`):
-//   `[chain_id, rollup_version, contract_address, archive_root, amount, l1_recipient,
-//     n_0, ..., n_{FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT-1}]`.
-// `chain_id`, `rollup_version`, and `contract_address` are all public so the L1 portal can bind both the proof
-// and the TEE-signed digest to a specific (chain, rollup, L2 contract) tuple; without them a proof or signature
-// could be replayed against a different chain, a different rollup, or another portal with the same frozen archive.
-//
-// The trailing `n_*` slots are siloed nullifiers (the circuit's return value). Padding slots emit 0; the L1 portal
-// receives the real nullifiers as a variable-length array and zero-pads up to `FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT`.
-
 use std::embedded_curve_ops::{
     EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul as derive_public_key,
 };
@@ -89,7 +67,7 @@ pub struct InputNote {
 fn main(
     // ===== Public inputs =====
     // Order must match the layout `TEEPortal.withdrawFrozenNotes` builds:
-    // `[chain_id, rollup_version, contract_address, archive_root, amount, l1_recipient,
+    // `[chain_id, rollup_version, contract_address, frozen_archive_root, amount, l1_recipient,
     //   n_0..n_{FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT-1}]`.
     // L1 chain id the portal lives on. Public so a proof or signature minted for one chain can't be replayed
     // against a portal on another chain. The circuit doesn't otherwise constrain its value.
@@ -102,13 +80,13 @@ fn main(
     // the circuit for note-hash and nullifier siloing.
     contract_address: pub AztecAddress,
     // The archive root the L1 portal pinned when escape mode was enabled.
-    archive_root: pub Field,
+    frozen_archive_root: pub Field,
     // Total amount to withdraw; must equal the sum of all active input note amounts.
     amount: pub u128,
     // The L1 address the portal will pay. Bound to the proof so a third party cannot redirect a stolen proof.
     l1_recipient: pub EthAddress,
     // ===== Private inputs =====
-    // Block header anchored to `archive_root`. Carries the note hash and nullifier tree roots we verify against.
+    // Block header anchored to `frozen_archive_root`. Carries the note hash and nullifier tree roots we verify against.
     // Shared by all notes.
     block_header: BlockHeader,
     block_header_archive_sibling_path: [Field; ARCHIVE_HEIGHT],
@@ -123,20 +101,39 @@ fn main(
     let _bound_rollup_version = rollup_version;
 
     // 1. We need to prove that the provided block header is the latest block in the frozen archive for the note
-    //    nullifier non-inclusion proof performed below to be legitimate. We achieve this by:
+    //    nullifier non-inclusion proof performed below to be legitimate. If we didn't constrain the block header to be
+    //    the last header in the archive an attacker could double spend the note by spending the note before the rollup
+    //    got frozen and then once again withdrawing with this circuit by choosing an older block header that did not
+    //    contain the note nullifier.
+    //
+    // We constrain the provided header to be the right-most header in archive by:
     //      i.  proving the block header is a leaf in the frozen archive,
     //      ii. proving there is zero leaf at that same index in `block_header.last_archive` using the same sibling
     //          path as in point i.
     //
-    // Note: If we didn't constrain the block header to be the last header in the archive an attacker could double
-    // spend the note by spending the note before the rollup got frozen and then once again withdrawing with this
-    // circuit by choosing an older block header that did not contain the note nullifier.
+    // Sketch: the two proofs share one sibling path. Height-3 archive shown for brevity (real depth = ARCHIVE_HEIGHT);
+    // block header lives at idx N=4, with sibling-path nodes labelled [S0], [S1], [S2]:
+    //
+    //       Frozen archive  R_F                          block_header.last_archive  R_LA
+    //       (H is the latest entry)                      (snapshot just before H was appended)
+    //
+    //                R_F                                            R_LA
+    //               /   \                                          /    \
+    //            [S2]    N1                                     [S2]    N1'
+    //                   /  \                                            /  \
+    //                  M2  [S1]                                       M2'  [S1]
+    //                  / \                                            / \
+    //                 H  [S0]                                        0  [S0]
+    //
+    // If H was not the right-most leaf in the tree then `block_header.last_archive` would need to have some leaves
+    // modified right of H which would result in S0 or S1 to be different and the merkle proof could not pass with
+    // the same sibling path.
     let archive_witness = MembershipWitness {
         leaf_index: block_header.block_number() as Field,
         sibling_path: block_header_archive_sibling_path,
     };
     assert(
-        check_membership(block_header.hash(), archive_witness, archive_root),
+        check_membership(block_header.hash(), archive_witness, frozen_archive_root),
         "block header is not in the archive",
     );
     assert(
