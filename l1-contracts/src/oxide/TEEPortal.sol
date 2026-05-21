@@ -520,7 +520,12 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     bytes32[] memory publicInputs = new bytes32[](FROZEN_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(ROLLUP_VERSION);
-    publicInputs[2] = $l2Bridge;
+    // The L1 portal pins `l1_portal = address(this)`; the verifier rejects any proof generated
+    // against a different L1 portal's inbox leaf. The L2 bridge address (`$l2Bridge`) is implicitly
+    // bound by the circuit's L1->L2 membership check, because the only inbox messages with
+    // `l1Actor == address(this)` are the ones this portal's `deposit()` enqueues, which always set
+    // `l2Actor = $l2Bridge`.
+    publicInputs[2] = bytes32(uint256(uint160(address(this))));
     publicInputs[3] = $freezeArchive;
     publicInputs[4] = bytes32(_amount);
     publicInputs[5] = bytes32(uint256(uint160(_recipient)));
