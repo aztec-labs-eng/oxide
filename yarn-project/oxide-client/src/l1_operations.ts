@@ -85,7 +85,7 @@ export async function deposit(
   options: WriteOptions = {},
 ): Promise<DepositResult> {
   const sharedSecret = args.sharedSecret ?? Fr.random();
-  const recipientHash = computeStealthRecipientHash(sharedSecret, args.recipient, portal.address, portal.getChainId());
+  const recipientHash = computeStealthRecipientHash(sharedSecret, args.recipient);
   const result = await portal.deposit(recipientHash, args.amount, Buffer.alloc(0), options);
   return { sharedSecret, ...result };
 }

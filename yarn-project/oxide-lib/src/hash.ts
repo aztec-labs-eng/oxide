@@ -50,12 +50,7 @@ export function computeWithdrawMessageHash(bridge: BridgeContext, exit: ExitPrei
  * frozen-message-escape-door flows to pin a proof / signature to the exact deposit they refer to.
  */
 export function computeClaimMessageHash(bridge: BridgeContext, claim: ClaimPreimage): Fr {
-  const recipientHash = computeStealthRecipientHash(
-    claim.sharedSecret,
-    claim.recipient,
-    bridge.l1Portal,
-    bridge.l1ChainId,
-  );
+  const recipientHash = computeStealthRecipientHash(claim.sharedSecret, claim.recipient);
   const contentHash = getClaimContentHash(recipientHash, claim.amount);
   const message = new L1ToL2Message(
     new L1Actor(bridge.l1Portal, Number(bridge.l1ChainId)),
