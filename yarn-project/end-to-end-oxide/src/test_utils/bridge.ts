@@ -5,6 +5,7 @@
 import { InitialAccountData } from '@aztec/accounts/testing';
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
+import { InboxContract } from '@aztec/ethereum/contracts';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
@@ -24,6 +25,7 @@ import type { GetContractReturnType } from 'viem';
 import { AssertedTokenContract } from '../../artifacts/AssertedToken.js';
 import { TestERC20Abi } from '../../artifacts/l1_artifacts.js';
 import type { DeployedBridgeL1Contracts } from './bridge_factory.js';
+import { buildInboxSiblingPath } from './inbox_sibling_path.js';
 import type { RollupSetup } from './rollup_setup.js';
 
 /**
@@ -333,6 +335,42 @@ export class Bridge {
       },
       { waitForReceipt: true },
     );
+  }
+
+  /**
+   * Unprocessed-message exit on the (already-frozen) L1 portal. Builds the inbox sibling path
+   * from `MessageSent` events on the L1 inbox, then delegates to `l1Ops.withdrawUnprocessedMessage`
+   * to build the TEE-signed finalisation + Noir proof and submit `TEEPortal.withdrawUnprocessedMessage`.
+   * Refunds `amount` to `l1Recipient` for a deposit whose L1->L2 message landed in the L1 inbox
+   * but was never absorbed into a proven L2 block before the portal froze.
+   */
+  async withdrawUnprocessedMessage(args: {
+    l1Recipient: EthAddress;
+    amount: bigint;
+    sharedSecret: Fr;
+    l2Recipient: AztecAddress;
+    messageLeafIndex: bigint;
+  }): Promise<void> {
+    await this.ensureFreezeArchiveResolvable();
+    const inbox = this.inboxContract();
+    const inboxSiblingPath = await buildInboxSiblingPath(inbox, args.messageLeafIndex);
+    await l1Ops.withdrawUnprocessedMessage(this.l1Ctx(), { ...args, inboxSiblingPath }, { waitForReceipt: true });
+  }
+
+  /**
+   * Read the L1 Inbox's `inProgress` checkpoint number — the open subtree that still accepts
+   * incoming `sendL2Message` calls. `withdrawUnprocessedMessage` requires the deposit's checkpoint
+   * to be *closed* (`checkpointNumber < inProgress`), so tests that need to drive an unprocessed
+   * deposit's checkpoint past the boundary use this to poll.
+   */
+  async getInboxInProgress(): Promise<bigint> {
+    return (await this.inboxContract().getState()).treeInProgress;
+  }
+
+  /** Build an `InboxContract` wrapper bound to the rollup setup's L1 Inbox. */
+  private inboxContract(): InboxContract {
+    const { l1Client, l1ContractAddresses } = this.rollupSetup.context.deployL1ContractsValues;
+    return new InboxContract(l1Client, l1ContractAddresses.inboxAddress);
   }
 
   /**
