@@ -200,6 +200,9 @@ resource "aws_kms_alias" "dev" {
 # statement is retained — dropping it would lock IAM-based access (ECR, Secrets Manager, the writer
 # roles) out of the key.
 data "aws_iam_policy_document" "dev_kms" {
+  # checkov:skip=CKV_AWS_109:KMS key policies must grant kms:* to :root so IAM-based delegation works (AWS-documented pattern). Trust is bounded by the account boundary.
+  # checkov:skip=CKV_AWS_111:Same as CKV_AWS_109 — the kms:* on :root is the canonical KMS key-policy idiom.
+  # checkov:skip=CKV_AWS_356:KMS key-policy statements attach to the key itself, so resources="*" means "this key"; the CloudFront grant is additionally scoped by an aws:SourceArn condition.
   statement {
     sid       = "EnableIAMUserPermissions"
     actions   = ["kms:*"]
