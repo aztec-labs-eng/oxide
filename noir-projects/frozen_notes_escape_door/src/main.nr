@@ -19,8 +19,9 @@ use aztec::protocol::{
     point::Point,
     public_keys::PublicKeys,
     scalar::Scalar,
-    traits::{Hash, ToField},
+    traits::ToField,
 };
+use escape_door_lib::assert_block_header_is_frozen_archive_tip;
 
 // Domain separator for the per-note authorization message that gets signed under `tpk_m`.
 // Hand-picked 32-bit value distinct from every upstream `DOM_SEP__*` in `aztec::protocol::constants`; chosen so this
@@ -100,45 +101,13 @@ fn main(
     let _bound_chain_id = chain_id;
     let _bound_rollup_version = rollup_version;
 
-    // 1. We need to prove that the provided block header is the latest block in the frozen archive for the note
-    //    nullifier non-inclusion proof performed below to be legitimate. If we didn't constrain the block header to be
-    //    the last header in the archive an attacker could double spend the note by spending the note before the rollup
-    //    got frozen and then once again withdrawing with this circuit by choosing an older block header that did not
-    //    contain the note nullifier.
-    //
-    // We constrain the provided header to be the right-most header in archive by:
-    //      i.  proving the block header is a leaf in the frozen archive,
-    //      ii. proving there is zero leaf at that same index in `block_header.last_archive` using the same sibling
-    //          path as in point i.
-    //
-    // Sketch: the two proofs share one sibling path. Height-3 archive shown for brevity (real depth = ARCHIVE_HEIGHT);
-    // block header lives at idx N=4, with sibling-path nodes labelled [S0], [S1], [S2]:
-    //
-    //       Frozen archive  R_F                          block_header.last_archive  R_LA
-    //       (H is the latest entry)                      (snapshot just before H was appended)
-    //
-    //                R_F                                            R_LA
-    //               /   \                                          /    \
-    //            [S2]    N1                                     [S2]    N1'
-    //                   /  \                                            /  \
-    //                  M2  [S1]                                       M2'  [S1]
-    //                  / \                                            / \
-    //                 H  [S0]                                        0  [S0]
-    //
-    // If H was not the right-most leaf in the tree then `block_header.last_archive` would need to have some leaves
-    // modified right of H which would result in S0 or S1 to be different and the merkle proof could not pass with
-    // the same sibling path.
-    let archive_witness = MembershipWitness {
-        leaf_index: block_header.block_number() as Field,
-        sibling_path: block_header_archive_sibling_path,
-    };
-    assert(
-        check_membership(block_header.hash(), archive_witness, frozen_archive_root),
-        "block header is not in the archive",
-    );
-    assert(
-        check_membership(0, archive_witness, block_header.last_archive.root),
-        "block_header is not the latest block in the frozen archive",
+    // Anchor `block_header` to the rightmost leaf of the frozen archive. Without this, an attacker could double-spend
+    // a note by spending it before the rollup got frozen and then re-escaping it here against an older block header
+    // whose nullifier tree predates the original spend.
+    assert_block_header_is_frozen_archive_tip(
+        block_header,
+        block_header_archive_sibling_path,
+        frozen_archive_root,
     );
 
     let note_hash_tree_root = block_header.state.partial.note_hash_tree.root;
