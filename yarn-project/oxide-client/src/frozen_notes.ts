@@ -79,7 +79,7 @@ export async function getFrozenNotesEscapeDoorCandidates(
 
   // Withdraw the full balance so the contract spends every note with no change. The L1 recipient
   // is a sentinel — we never `.send` the simulation, so its value never reaches L1. No
-  // `reset_note_index` here: with `amount == balance` the contract's `change > 0` branch never
+  // `reset_randomness_index` here: with `amount == balance` the contract's `change > 0` branch never
   // fires, so `AssertedNote::create` isn't called and the randomness-seed capsule isn't read.
   const seedCapsule = buildSeedCapsule(contract.address);
   const simulation = await contract.methods

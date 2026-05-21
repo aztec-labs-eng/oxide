@@ -164,8 +164,8 @@ admin: {
     /** publish_da() */
     publish_da: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** reset_note_index() */
-    reset_note_index: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** reset_randomness_index() */
+    reset_randomness_index: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** symbol() */
     symbol: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

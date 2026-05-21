@@ -1,7 +1,7 @@
 // A single bridge instance: one set of L1 contracts (TestERC20 + TEEPortal +
 // FrozenNotes/FrozenMessage escape-door verifiers), one
 // L2 `AssertedTokenContract`, and one TEE signer. Token operations delegate to `@oxide/oxide-client/operations`
-// so the production wire-up (reset_note_index, strict-mode capsule, BatchCall layout) is what's tested.
+// so the production wire-up (reset_randomness_index, strict-mode capsule, BatchCall layout) is what's tested.
 import { InitialAccountData } from '@aztec/accounts/testing';
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';

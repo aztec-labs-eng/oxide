@@ -103,11 +103,11 @@ function buildOperationCall(contract: Contract, op: Operation, capsules: Capsule
  * unconstrained.
  *
  * Pipeline:
- *   1. `[reset_note_index, ...opSim]` is simulated.
+ *   1. `[reset_randomness_index, ...opSim]` is simulated.
  *   2. `collectTokenEffects` squashes same-tx / same-phase create+nullify pairs. Squashed
  *      insertions need dummy signature capsules so strict-mode `load_signature` doesn't trip.
  *   3. `buildTokenOperation` + TEE sign.
- *   4. `[reset_note_index, ...opReal, publish_da]` is sent. Calls carry the seed capsule,
+ *   4. `[reset_randomness_index, ...opReal, publish_da]` is sent. Calls carry the seed capsule,
  *      strict-mode capsule, real signature capsules, dummy capsules for transient insertions,
  *      and (for `withdraw` operations) a per-withdraw signature capsule keyed by content hash
  *      so `publish_withdrawal` can emit the exit signature.
@@ -140,7 +140,7 @@ export async function submit(
   const fee = paymentMethod ? { paymentMethod } : undefined;
 
   const seedCapsule = buildSeedCapsule(contract.address);
-  const resetCall = contract.methods.reset_note_index();
+  const resetCall = contract.methods.reset_randomness_index();
 
   // 1. Build + run simulation.
   const simBatchCalls: ContractFunctionInteraction[] = [resetCall];
