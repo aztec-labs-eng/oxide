@@ -6,7 +6,7 @@
 // also exported standalone so callers that need to inspect / replay the artifacts across portal
 // states (pre-freeze rejection, post-freeze submission, etc.) can split the build step from the
 // submission step.
-import { AztecAddress } from '@aztec/aztec.js/addresses';
+import { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
@@ -14,19 +14,11 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
 import { MembershipWitness } from '@aztec/foundation/trees';
-import type { CompleteAddress } from '@aztec/stdlib/contract';
-import { computeL1ToL2MessageNullifier } from '@aztec/stdlib/hash';
-import { L1Actor, L1ToL2Message, L2Actor } from '@aztec/stdlib/messaging';
 
 import { generateFrozenMessageEscapeDoorProof } from '@oxide/escape-door-proof/index.js';
 import type { TEEPortalContract } from '@oxide/l1-contracts';
-import { computeStealthRecipientHash, getClaimContentHash } from '@oxide/oxide-lib/content_hash.js';
-import {
-  BRIDGE_CONSTANT_SECRET,
-  BRIDGE_CONSTANT_SECRET_HASH,
-  type FrozenMessageEscapeDoorFinalizationOutput,
-  type TeeSigner,
-} from '@oxide/oxide-lib/types.js';
+import { computeClaimMessageHash, computeClaimMessageNullifier } from '@oxide/oxide-lib/hash.js';
+import type { FrozenMessageEscapeDoorFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import type { ArchiveRef } from './archive_ref.js';
 import { signFrozenMessageExitAuth } from './escape_door_signature.js';
@@ -111,21 +103,26 @@ export async function buildFrozenMessageEscapeDoorProof(
   //    at the anchor block. If the deposit was already claimed on L2 before freeze, this query
   //    fails (the nullifier IS in the tree) and the refund correctly can't proceed.
   const l2Bridge = AztecAddress.fromField(await portal.getL2Bridge());
-  const { messageHash, siloedNullifier } = await recomputeClaimWitness({
-    portal,
+  const bridge = {
+    l1Portal: portal.address,
+    l1ChainId: portal.getChainId(),
     l2Bridge,
+    rollupVersion: await portal.getRollupVersion(),
+  };
+  const messageHash = computeClaimMessageHash(bridge, {
     sharedSecret: args.sharedSecret,
-    l2Recipient: args.l2Recipient,
+    recipient: args.l2Recipient,
     amount: args.amount,
-    messageLeafIndex: args.messageLeafIndex,
+    messageLeafIndex: new Fr(args.messageLeafIndex),
   });
+  const claimNullifier = await computeClaimMessageNullifier(bridge.l2Bridge, messageHash);
   const lowNullifierMembershipWitness = await args.node.getLowNullifierMembershipWitness(
     anchorBlockHash,
-    siloedNullifier,
+    claimNullifier,
   );
   if (!lowNullifierMembershipWitness) {
     throw new Error(
-      `Could not compute low-nullifier witness for claim nullifier ${siloedNullifier} - the deposit may have already been claimed on L2.`,
+      `Could not compute low-nullifier witness for claim nullifier ${claimNullifier} - the deposit may have already been claimed on L2.`,
     );
   }
 
@@ -192,31 +189,4 @@ export async function buildFrozenMessageEscapeDoorProof(
   logger.info(`Generated frozen-message-escape-door proof (${proof.length} bytes)`);
 
   return { proof, finalization };
-}
-
-/** Recompute the L1->L2 message hash + the siloed claim nullifier that `consume_l1_to_l2_message`
- *  would emit on L2. Matches the recomputation inside `LocalTeeSigner.signFrozenMessageEscapeDoorFinalization`
- *  and the Noir circuit. */
-async function recomputeClaimWitness(args: {
-  portal: TEEPortalContract;
-  l2Bridge: AztecAddress;
-  sharedSecret: Fr;
-  l2Recipient: AztecAddress;
-  amount: bigint;
-  messageLeafIndex: bigint;
-}): Promise<{ messageHash: Fr; siloedNullifier: Fr }> {
-  const chainId = args.portal.getChainId();
-  const rollupVersion = await args.portal.getRollupVersion();
-  const recipientHash = computeStealthRecipientHash(args.sharedSecret, args.l2Recipient, args.portal.address, chainId);
-  const contentHash = getClaimContentHash(recipientHash, args.amount);
-  const message = new L1ToL2Message(
-    new L1Actor(args.portal.address, Number(chainId)),
-    new L2Actor(args.l2Bridge, Number(rollupVersion)),
-    contentHash,
-    BRIDGE_CONSTANT_SECRET_HASH,
-    new Fr(args.messageLeafIndex),
-  );
-  const messageHash = message.hash();
-  const siloedNullifier = await computeL1ToL2MessageNullifier(args.l2Bridge, messageHash, BRIDGE_CONSTANT_SECRET);
-  return { messageHash, siloedNullifier };
 }

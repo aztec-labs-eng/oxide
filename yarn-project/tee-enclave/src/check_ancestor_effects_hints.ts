@@ -1,11 +1,10 @@
 import { SpongeBlob } from '@aztec/blob-lib';
 import { type BlockBlobData, encodeBlockBlobData } from '@aztec/blob-lib/encoding';
-import type { ARCHIVE_HEIGHT } from '@aztec/constants';
 import { Fr } from '@aztec/foundation/curves/bn254';
-import { MembershipWitness, computeRootFromSiblingPath } from '@aztec/foundation/trees';
 import { BlockHash } from '@aztec/stdlib/block';
 import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
+import { verifyArchiveMembership } from '@oxide/oxide-lib/membership.js';
 import type { AncestorEffectsHints, ArchivedTxEffectsHints, TxEffectsHints } from '@oxide/oxide-lib/types.js';
 
 /**
@@ -49,7 +48,12 @@ async function verifyTxBlockMembership(
   if (!hints.archiveMembershipWitness) {
     throw new Error('Missing archive membership witness for tx block');
   }
-  await verifyArchiveMembership(txBlockHash.toBuffer(), hints.archiveMembershipWitness, archiveRoot, 'tx block');
+  await verifyArchiveMembership({
+    blockHash: txBlockHash,
+    witness: hints.archiveMembershipWitness,
+    expectedRoot: archiveRoot,
+    label: 'tx block',
+  });
 }
 
 /**
@@ -63,7 +67,12 @@ export async function checkAncestorEffectsHintsAtArchiveRoot(
   archiveRoot: Fr,
 ): Promise<void> {
   const txBlockHash = await hints.txEffectsHints.txBlockHeader.hash();
-  await verifyArchiveMembership(txBlockHash.toBuffer(), hints.archiveMembershipWitness, archiveRoot, 'tx block');
+  await verifyArchiveMembership({
+    blockHash: txBlockHash,
+    witness: hints.archiveMembershipWitness,
+    expectedRoot: archiveRoot,
+    label: 'tx block',
+  });
   await verifyTxEffectsFromHints(effects, hints.txEffectsHints, archiveRoot);
 }
 
@@ -98,12 +107,12 @@ async function verifyTxEffectsFromHints(effects: TxEffect, hints: TxEffectsHints
 async function verifyPreviousBlockEndSponge(hints: TxEffectsHints, archiveRoot: Fr): Promise<boolean> {
   // Authenticate the previous block header via archive membership against the same anchor.
   const previousBlockHash = await hints.previousBlockHeader.hash();
-  await verifyArchiveMembership(
-    previousBlockHash.toBuffer(),
-    hints.previousBlockArchiveMembershipWitness,
-    archiveRoot,
-    'previous block',
-  );
+  await verifyArchiveMembership({
+    blockHash: previousBlockHash,
+    witness: hints.previousBlockArchiveMembershipWitness,
+    expectedRoot: archiveRoot,
+    label: 'previous block',
+  });
 
   // Previous block must be the immediate predecessor by block number.
   const prevBlockNumber = hints.previousBlockHeader.getBlockNumber();
@@ -141,24 +150,6 @@ async function verifyPreviousBlockEndSponge(hints: TxEffectsHints, archiveRoot: 
   }
 
   return isFirstBlockInCheckpoint;
-}
-
-/** Verifies a Merkle membership proof against the given root. */
-export async function verifyArchiveMembership(
-  leaf: Buffer,
-  witness: MembershipWitness<typeof ARCHIVE_HEIGHT>,
-  expectedRoot: Fr,
-  label: string,
-): Promise<void> {
-  const { leafIndex, siblingPath } = witness;
-  const computedRoot = await computeRootFromSiblingPath(
-    leaf,
-    siblingPath.map(f => f.toBuffer()),
-    Number(leafIndex),
-  );
-  if (!Fr.fromBuffer(computedRoot).equals(expectedRoot)) {
-    throw new Error(`Archive membership witness verification failed for ${label}`);
-  }
 }
 
 /**

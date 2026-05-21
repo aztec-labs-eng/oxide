@@ -329,8 +329,10 @@ export const TokenOperationSchema = zodFor<TokenOperation>()(
 );
 
 /**
- * Output of `signTokenOperation`. Named so `signExitFinalization` can accept it
- * directly as `initiation` without the caller having to spread the fields.
+ * Output of `signTokenOperation`: one per-note Schnorr signature per created note (in
+ * `signatures`), one per-exit Schnorr signature per L2->L1 exit (in `exitSignatures`), and the
+ * three field arrays the L2 contract needs in DA capsules / the L1 finalizer needs to re-bind
+ * (`requiredNullifiers`, `teeNotes`, `exitMessageHashes`).
  */
 export interface SignTokenOperationOutput {
   signatures: K1NoteSignature[];
@@ -404,31 +406,46 @@ export const ExitFinalizationOutputSchema = zodFor<ExitFinalizationOutput>()(
 );
 
 /**
- * Input to `signFrozenNotesEscapeDoorFinalization`.
- *
- * The signer validates `notes` against `anchorBlockHeader` the same way it validates a normal
- * spend, then signs the frozen-notes exit value that L1 will release.
+ * Common anchor-binding inputs every post-freeze finalization carries. Both escape-door routes
+ * pin themselves to the same shape: the freeze archive root, the anchor block whose state roots
+ * the witness checks run against, and the membership proof that the anchor block sits in that
+ * archive. Kept as a shared shape so the two finalization inputs and their zod schemas can't
+ * drift on the common fields.
  */
-export interface FrozenNotesEscapeDoorFinalizationInput {
+export interface FrozenAnchorInput {
+  /** Pinned freeze archive the proof + signature verify against. */
   archiveRoot: Fr;
+  /** Anchor block whose state roots the per-witness checks run against. Must be a descendant of `archiveRoot`. */
+  anchorBlockHeader: BlockHeader;
+  /** Membership proof that `anchorBlockHeader.hash()` is a leaf of `archiveRoot`. */
+  anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
+}
+
+const frozenAnchorInputSchemaShape = {
+  archiveRoot: schemas.Fr,
+  anchorBlockHeader: BlockHeader.schema,
+  anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
+} as const;
+
+/**
+ * Input to `signFrozenNotesEscapeDoorFinalization`. The signer validates `notes` against the
+ * `FrozenAnchorInput`'s anchor block the same way it validates a normal spend, then signs the
+ * frozen-notes exit value that L1 will release.
+ */
+export interface FrozenNotesEscapeDoorFinalizationInput extends FrozenAnchorInput {
   /** Notes being escaped, with their per-note ancestry + signer-approval witnesses. */
   notes: SpendValidationData[];
   /** L1 address the portal will pay (prover-chosen). */
   l1Recipient: EthAddress;
-  /** Anchor block whose state the spend validations run against. */
-  anchorBlockHeader: BlockHeader;
-  anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   /** Low-nullifier witnesses, ordered by the nullifiers emitted by `notes`. */
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[];
 }
 
 export const FrozenNotesEscapeDoorFinalizationInputSchema = zodFor<FrozenNotesEscapeDoorFinalizationInput>()(
   z.object({
-    archiveRoot: schemas.Fr,
+    ...frozenAnchorInputSchemaShape,
     notes: z.array(SpendValidationDataSchema),
     l1Recipient: EthAddress.schema,
-    anchorBlockHeader: BlockHeader.schema,
-    anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     lowNullifierMembershipWitnesses: z.array(NullifierMembershipWitness.schema),
   }),
 );
@@ -462,9 +479,7 @@ export const FrozenNotesEscapeDoorFinalizationOutputSchema = zodFor<FrozenNotesE
  * `bridgeContext` — the caller never supplies them, so the signed digest is implicitly bound to
  * the right (l1Portal, l2Bridge) pair without making `l1Portal` a circuit public input.
  */
-export interface FrozenMessageEscapeDoorFinalizationInput {
-  /** Pinned freeze archive the proof + signature verify against. */
-  archiveRoot: Fr;
+export interface FrozenMessageEscapeDoorFinalizationInput extends FrozenAnchorInput {
   /** Refund amount; must equal the deposit's locked amount. */
   amount: bigint;
   /** L1 address the portal will refund (prover-chosen, same trust model as the frozen-notes route). */
@@ -474,9 +489,6 @@ export interface FrozenMessageEscapeDoorFinalizationInput {
   sharedSecret: Fr;
   /** Original deposit's L2 recipient. */
   l2Recipient: AztecAddress;
-  /** Anchor block whose roots the proof verifies against. Must be a descendant of `archiveRoot`. */
-  anchorBlockHeader: BlockHeader;
-  anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   /** Sibling path + leaf index proving the deposit's message hash is in
    *  `anchorBlockHeader.state.l1ToL2MessageTree`. The leaf index also feeds the L1->L2 message
    *  hash recomputation, so the witness's `leafIndex` is the single source of truth. */
@@ -487,13 +499,11 @@ export interface FrozenMessageEscapeDoorFinalizationInput {
 
 export const FrozenMessageEscapeDoorFinalizationInputSchema = zodFor<FrozenMessageEscapeDoorFinalizationInput>()(
   z.object({
-    archiveRoot: schemas.Fr,
+    ...frozenAnchorInputSchemaShape,
     amount: schemas.BigInt,
     l1Recipient: EthAddress.schema,
     sharedSecret: schemas.Fr,
     l2Recipient: AztecAddress.schema,
-    anchorBlockHeader: BlockHeader.schema,
-    anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     messageMembershipWitness: MembershipWitness.schemaFor(L1_TO_L2_MSG_TREE_HEIGHT),
     lowNullifierMembershipWitness: NullifierMembershipWitness.schema,
   }),
