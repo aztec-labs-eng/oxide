@@ -38,6 +38,21 @@ Tone is narrative and succinct, not exhaustive. Use full sentences and short par
 
 Target audience: a reader who wants to understand the protocol's design and trust assumptions, not someone who wants to implement or modify it. If a sentence would only matter to someone working on the code, it belongs in code comments or a separate doc.
 
+## Code comments: describe current state, not history
+
+The DESIGN.md "describe the system, not the diff" principle applies to code comments too. A comment is read by someone who has never seen the prior version of the code — write it as if no prior version existed.
+
+Anti-patterns to avoid when writing or editing comments:
+
+- "X used to do Y" / "the old signer hashed it as Z" / "previously this returned …" — refers to deleted code that a future reader cannot see.
+- "now calls into X instead of Y" / "we switched from X to Y" / "rather than X, this does Y" — narrates a transition rather than the current behavior. (Exception: fork-divergence docs that contrast with an upstream that still exists.)
+- "TODO: not necessary for now" / "for now we skip …" — "for now" hides an unsupported case behind temporal language. Say what is missing, not what is temporary.
+- References to functions, types, or fields that no longer exist (e.g. `Grumpkin signer`, `signTokenOperation` after a rename) — every named identifier in a comment is a claim that it exists today.
+
+When editing code, check that the surrounding comments still describe what the code now does. If a comment names something that was renamed or removed, fix or delete the comment in the same change — stale comments are worse than missing ones.
+
+Sniff test: if the comment only makes sense to someone who remembers the prior implementation, rewrite it to describe what the code does now.
+
 ## Markdown style
 
 Markdown in this repo (notably DESIGN.md) is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the editor handles soft-wrap. Preserve that style on edits.

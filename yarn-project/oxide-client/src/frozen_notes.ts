@@ -25,7 +25,11 @@ import { FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT } from '@oxide/escape-door-pro
 import type { EscapeDoorSignature } from '@oxide/escape-door-proof/frozen_notes_escape_door/types.js';
 import { EscapeDoorInputNote, generateFrozenNotesEscapeDoorProof } from '@oxide/escape-door-proof/index.js';
 import type { TEEPortalContract } from '@oxide/l1-contracts';
-import type { FrozenNotesEscapeDoorFinalizationOutput, SpendValidationData, TeeSigner } from '@oxide/oxide-lib/types.js';
+import type {
+  FrozenNotesEscapeDoorFinalizationOutput,
+  SpendValidationData,
+  TeeSigner,
+} from '@oxide/oxide-lib/types.js';
 
 import type { ArchiveRef } from './archive_ref.js';
 import { buildSeedCapsule } from './capsules.js';

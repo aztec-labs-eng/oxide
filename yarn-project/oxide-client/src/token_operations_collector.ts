@@ -167,7 +167,7 @@ export function collectTokenEffects(
         break;
       }
       case WITHDRAWAL_EFFECT_TYPE:
-        // TODO: Not necessary to collect withdrawal effects for now.
+        // TODO: Collect withdrawal effects.
         break;
       default:
         throw new Error(`Unknown effect type ${typ}`);

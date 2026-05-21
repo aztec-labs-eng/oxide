@@ -170,9 +170,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Raised when the TEE signature recovers a signer that was never registered via
   ///         `registerTee` (no binding exists for the recovered address).
   error UnregisteredTEE();
-  /// @notice Raised when the recovered signer *was* registered, but its PCR0 has since been
-  ///         removed from `$approvedTeePcr0`. Revoking a PCR0 disables every binding minted under
-  ///         it instantly, without having to walk the bindings map.
+  /// @notice Raised when the recovered signer is registered but its PCR0 is not in
+  ///         `$approvedTeePcr0`. Revoking a PCR0 disables every binding minted under it instantly,
+  ///         without having to walk the bindings map.
   error DisabledTEE();
   /// @notice Raised when a deposit amount exceeds `type(uint128).max`, which is the
   /// largest value the L2 `claim` path (taking `u128`) can accept.

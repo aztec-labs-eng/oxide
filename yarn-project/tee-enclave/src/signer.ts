@@ -31,17 +31,16 @@ import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdli
 import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
 import {
-  checkAncestorEffectsHints,
-  checkAncestorEffectsHintsAtArchiveRoot,
-  verifyArchiveMembership,
-} from './check_ancestor_effects_hints.js';
+  computeStealthRecipientHash,
+  getClaimContentHash,
+  getWithdrawContentHash,
+} from '@oxide/oxide-lib/content_hash.js';
 import {
   extractExitMessageHashes,
   extractMetadata,
   extractRequiredNullifiers,
   extractTeeNotes,
 } from '@oxide/oxide-lib/da_extractors.js';
-import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import {
   APPROVED_SIGNERS_STORAGE_SLOT,
   BALANCES_STORAGE_SLOT,
@@ -67,6 +66,11 @@ import {
   splitSecpCoord,
 } from '@oxide/oxide-lib/types.js';
 
+import {
+  checkAncestorEffectsHints,
+  checkAncestorEffectsHintsAtArchiveRoot,
+  verifyArchiveMembership,
+} from './check_ancestor_effects_hints.js';
 import {
   buildFrozenMessageEscapeDoorFinalDigest,
   buildFrozenNotesEscapeDoorFinalDigest,

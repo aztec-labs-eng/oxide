@@ -1,6 +1,9 @@
 import { jsonStringify } from '@aztec/foundation/json-rpc';
 
 import { AttestationDataSchema } from '@oxide/tee-attestation/attestation_data.js';
+
+import { z } from 'zod';
+
 import {
   ExitFinalizationInputSchema,
   ExitFinalizationOutputSchema,
@@ -11,8 +14,6 @@ import {
   SignTokenOperationOutputSchema,
   TokenOperationSchema,
 } from './types.js';
-
-import { z } from 'zod';
 
 /**
  * Per-method param + result schemas. The dispatcher on the enclave side re-parses params with

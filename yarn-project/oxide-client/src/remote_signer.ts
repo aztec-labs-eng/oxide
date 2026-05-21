@@ -3,7 +3,6 @@ import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { EthAddress } from '@aztec/stdlib/block';
 
 import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
-import type { AttestationData } from '@oxide/tee-attestation/attestation_data.js';
 import {
   type RpcMethod,
   type RpcParams,
@@ -28,6 +27,7 @@ import type {
   TeeSigner,
   TokenOperation,
 } from '@oxide/oxide-lib/types.js';
+import type { AttestationData } from '@oxide/tee-attestation/attestation_data.js';
 
 export interface RemoteTeeSignerOptions {
   timeoutMs?: number;

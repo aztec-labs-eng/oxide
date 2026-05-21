@@ -100,10 +100,8 @@ fn validate_signature(
     aztec::protocol::logging::debug_log_format("Signature: {}", signature.serialize());
     aztec::protocol::logging::debug_log_format("Signed data: {}", signed_data.serialize());
 
-    // Hash the same TeeSignedData layout the Grumpkin signer used and feed the resulting field
-    // into ECDSA-secp256k1 verification. The k1_verify wrapper does `.to_be_bytes()` on
-    // `message_hash` before handing it to the blackbox, so the field commitment doubles as a
-    // 32-byte digest with zero ambiguity in either direction.
+    // Poseidon2-hash the serialized TeeSignedData and verify the ECDSA-secp256k1 signature over
+    // the resulting field with the registered public key.
     let msg_hash = poseidon2_hash(signed_data.serialize());
     crate::k1_verify::safe_verify_signature(
         [da_components.metadata.pub_key_x_hi as u128, da_components.metadata.pub_key_x_lo as u128],

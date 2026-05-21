@@ -9,9 +9,9 @@ type WithdrawalFinalDigestInput = {
    */
   archiveRoot: Fr;
   /**
-   * Per-operation, per-exit L1 nullifier key produced by the first-phase TEE
-   * Grumpkin Schnorr attestation (`TeeSigner.signExitFinalization` derives it as
-   * `sha256(TeeSignedData(EXIT, ...).toFields())`). L1 treats it as opaque.
+   * Per-exit L1 nullifier key, computed as `sha256(creation_tx_hash || message_hash)`. L1 stores
+   * it in `$isWithdrawalSpent` to prevent replay of the same exit and otherwise treats it as
+   * opaque.
    */
   withdrawalDigest: Buffer32;
   /** Outbox leaf hash for this exit. L1 rebuilds this from the withdraw params. */

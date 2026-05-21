@@ -1,7 +1,5 @@
 import { Buffer32 } from '@aztec/foundation/buffer';
 
-import type { AttestationData } from '@oxide/tee-attestation/attestation_data.js';
-import { computeAttestationUserData } from '@oxide/tee-attestation/user_data.js';
 import type { AttestationProvider } from '@oxide/oxide-lib/attestation.js';
 import {
   type RpcMethod,
@@ -13,7 +11,6 @@ import {
 } from '@oxide/oxide-lib/codec.js';
 import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
-import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 import type {
   BridgeContext,
   ExitFinalizationInput,
@@ -21,6 +18,9 @@ import type {
   FrozenNotesEscapeDoorFinalizationInput,
   TokenOperation,
 } from '@oxide/oxide-lib/types.js';
+import type { AttestationData } from '@oxide/tee-attestation/attestation_data.js';
+import { computeAttestationUserData } from '@oxide/tee-attestation/user_data.js';
+import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import * as net from 'node:net';
 
