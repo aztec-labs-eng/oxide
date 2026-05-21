@@ -354,10 +354,10 @@ The Noir circuit takes fixed public inputs:
 
 The number of nullifier slots is fixed. Active nullifiers are placed first, padded slots are zero, and the L1 portal treats the zero-padded tail as inactive.
 
-Inside the proof, the user must show that for each active note:
+Inside the proof, the user must show that the supplied block header is the **tip** of the frozen archive — the last block appended before freeze. Any earlier block's nullifier tree is a strict subset of the tip's, so anchoring to an older block would let a prover treat a nullifier already inserted between that block and the tip as non-existent and double-spend. Per-note checks then run against the tip's note-hash and nullifier trees:
 
-- The note existed in the note hash tree under the frozen archive
-- It was not already nullified in the frozen archive
+- The note existed in the tip's note hash tree
+- It was not already nullified in the tip's nullifier tree
 - Spending it produces the published nullifier
 - The amounts of the active notes sum to `amount`
 - The withdrawal is to `l1Recipient`
@@ -395,9 +395,9 @@ The Noir circuit takes one deposit per proof, with public inputs:
 
 Inside the proof, the user must show that:
 
-- The supplied block header is anchored to the frozen archive
+- The supplied block header is the **tip** of the frozen archive — the last block appended before freeze. Any earlier block's nullifier tree is a strict subset of the tip's, so anchoring to an older block would let a prover treat a claim nullifier inserted between that block and the tip as non-existent and double-refund.
 - Recomputing the deposit's stealth-recipient hash, content hash, and full L1→L2 message hash matches a leaf of the inbox tree at the supplied leaf index — this pins the prover to the exact `(l2Recipient, amount, sharedSecret)` the L1 portal sealed at deposit time; tampering with any of those flips the recomputed message hash and breaks the membership check
-- The siloed nullifier the L2 contract *would* emit if it ever ran `consume_l1_to_l2_message` for this message is NOT in the frozen archive's nullifier tree. Once it appears (i.e. the deposit gets claimed on L2), this proof can no longer be minted.
+- The siloed nullifier the L2 contract *would* emit if it ever ran `consume_l1_to_l2_message` for this message is NOT in the tip's nullifier tree. Once it appears (i.e. the deposit gets claimed on L2), this proof can no longer be minted.
 - A Grumpkin-Schnorr-Poseidon2 signature under the `l2Recipient`'s master tagging public key (`tpk_m`, from its address preimage) authorizes the per-deposit digest `poseidon2([messageHash, l1Recipient], DOM_SEP__FROZEN_MESSAGE_AUTH)`. The circuit checks that the supplied `(publicKeys, partialAddress)` preimage hashes to `l2Recipient`, fixing which `tpk_m` is valid.
 
 Refunding a frozen message therefore requires holding both the deposit transcript `(messageSecret, l2Recipient, amount, messageLeafIndex)` *and* the `l2Recipient`'s master tagging secret key `tsk_m`. A leak of the transcript alone — e.g. via a third party who observed the L1 `deposit` event and guessed or stole the off-chain `sharedSecret` — is no longer sufficient. Binding `l1Recipient` into the signed digest also pins the destination: an observed signature can only be replayed against the L1 address it was issued for. The signing domain separator `DOM_SEP__FROZEN_MESSAGE_AUTH` is distinct from `DOM_SEP__FORCED_EXIT_AUTH` so a per-note signature minted for `withdrawFrozenNotes` cannot be replayed in this route.

@@ -54,12 +54,12 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   uint256 public constant FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT = 10;
 
   /// @notice Number of public inputs passed to the frozen-notes-escape-door Noir verifier.
-  /// @dev Layout: [chain_id, rollup_version, l2_contract_address, archive_root, amount, recipient,
+  /// @dev Layout: [chain_id, rollup_version, l2_contract_address, frozen_archive_root, amount, recipient,
   ///       n_0..n_{NULLIFIER_COUNT-1}].
   uint256 public constant FROZEN_NOTES_ESCAPE_DOOR_PUBLIC_INPUT_COUNT = FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT + 6;
 
   /// @notice Number of public inputs passed to the frozen-message Noir verifier.
-  /// @dev Layout: [chain_id, rollup_version, l2_contract_address, archive_root, amount, recipient,
+  /// @dev Layout: [chain_id, rollup_version, l2_contract_address, frozen_archive_root, amount, recipient,
   ///       siloed_nullifier]. One deposit per proof.
   uint256 public constant FROZEN_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT = 7;
 
