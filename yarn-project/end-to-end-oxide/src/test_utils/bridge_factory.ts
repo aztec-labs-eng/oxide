@@ -242,8 +242,6 @@ export class BridgeFactory {
       'AssertedToken',
       'ATK',
       6,
-      deployer,
-      deployer,
     ).send({
       from: deployer,
     });
