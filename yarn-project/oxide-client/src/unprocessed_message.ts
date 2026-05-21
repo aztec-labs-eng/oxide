@@ -72,7 +72,9 @@ export async function buildUnprocessedMessageEscapeDoorProof(
   }
 
   // TEE attestation. The signer rebinds {l1Portal, l2Bridge, chainId, rollupVersion} from its
-  // bound bridge context, recomputes message_hash, and re-checks the boundary condition.
+  // bound bridge context, recomputes message_hash, and re-checks the boundary condition. `l1Portal`
+  // also rides in the public-input vector the signer signs, so the L1 portal pins it to
+  // `address(this)` at withdrawal time.
   const finalization = await args.signer.signUnprocessedMessageEscapeDoorFinalization({
     archiveRoot: args.archive.root,
     amount: args.amount,

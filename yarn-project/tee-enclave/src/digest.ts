@@ -170,9 +170,13 @@ export function buildFrozenMessageEscapeDoorFinalDigest(input: FrozenMessageEsca
  * same layout the `unprocessed_message_escape_door` Noir circuit exposes as `pub` parameters:
  *
  * ```
- * [chainId, rollupVersion, contractAddress, archiveRoot, amount, l1Recipient,
+ * [chainId, rollupVersion, l1Portal, archiveRoot, amount, l1Recipient,
  *  messageHash, messageLeafIndex]
  * ```
+ *
+ * `l1Portal` is the originating L1 portal — only that portal can write inbox messages tagged with
+ * its own address, so pinning it as a public input ties the proof to a specific deposit flow. The
+ * L2 token contract is bound transitively via the message-hash recomputation inside the circuit.
  *
  * One deposit per proof — the circuit is single-message by design, so no padding is involved.
  */
@@ -183,7 +187,7 @@ export function buildUnprocessedMessageEscapeDoorFinalDigest(input: UnprocessedM
   const publicInputs = [
     new Fr(input.bridge.l1ChainId),
     new Fr(input.bridge.rollupVersion),
-    input.bridge.l2Bridge.toField(),
+    input.bridge.l1Portal.toField(),
     input.archiveRoot,
     new Fr(input.amount),
     input.l1Recipient.toField(),

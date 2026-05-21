@@ -413,14 +413,16 @@ Same belt-and-suspenders shape as the other two escape doors: a Noir proof and a
 The Noir circuit takes one deposit per proof, with public inputs:
 
 ```
-[chainId, rollupVersion, contractAddress, archiveRoot, amount, l1Recipient,
+[chainId, rollupVersion, l1Portal, archiveRoot, amount, l1Recipient,
  messageHash, messageLeafIndex]
 ```
+
+`l1Portal` is the originating L1 portal. Only that portal can write inbox messages tagged with its own address, so binding `l1Portal` as a public input — which the L1 portal pins to `address(this)` when rebuilding the vector — ties the proof to a specific deposit flow. The L2 token contract is bound transitively via the message-hash recomputation: each L1 portal pairs 1-to-1 with one L2 contract by construction.
 
 Inside the proof, the user must show that:
 
 - The supplied block header is the **tip** of the frozen archive — the last block appended before freeze. The L2 message tree is append-only, so the tip's `next_available_leaf_index` is the maximum reachable under `archiveRoot`; an earlier anchor would carry a smaller boundary and let any deposit trivially clear the check below. The tip is established the same way `withdrawFrozenMessage` does it: a single sibling path serves both an inclusion proof of the header in `archiveRoot` and a zero-inclusion proof at the same index in `block_header.last_archive`.
-- Recomputing the deposit's stealth-recipient hash, content hash, and full L1→L2 message hash from `(l1Portal, l2Recipient, amount, sharedSecret, messageLeafIndex)` matches the public-input `messageHash`. As in `withdrawFrozenMessage`, `l1Portal` is a private witness — the recomputation pins it.
+- Recomputing the deposit's stealth-recipient hash, content hash, and full L1→L2 message hash from `(l1Portal, l2Recipient, amount, sharedSecret, messageLeafIndex)` matches the public-input `messageHash`. The L2 token contract is a private witness — the recomputation pins it against the on-chain message hash.
 - `messageLeafIndex >= block.state.l1_to_l2_message_tree.next_available_leaf_index`. Combined with the tip anchor above, this proves the rollup's L2 message tree never reached this deposit's slot before freezing.
 
 Independently, the L1 portal verifies the *same* `messageHash` is at `(messageLeafIndex mod SUBTREE_SIZE)` in `INBOX.getRoot(checkpointNumber)`, where `checkpointNumber = (messageLeafIndex / SUBTREE_SIZE) + INITIAL_CHECKPOINT_NUMBER`. The portal rejects in-progress checkpoints — only `checkpointNumber < INBOX.getInProgress()` is accepted, because the in-progress tree's root can still move as other senders submit messages.

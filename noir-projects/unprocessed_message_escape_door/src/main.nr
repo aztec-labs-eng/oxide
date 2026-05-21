@@ -13,29 +13,40 @@ use escape_door_lib::assert_block_header_is_frozen_archive_tip;
 fn main(
     // ===== Public inputs =====
     // Order must match the layout `TEEPortal.withdrawUnprocessedMessage` builds: `[chain_id, rollup_version,
-    //   contract_address, frozen_archive_root, amount, l1_recipient, message_hash, message_leaf_index]`.
+    //   l1_portal, frozen_archive_root, amount, l1_recipient, message_hash, message_leaf_index]`.
     chain_id: pub Field,
     rollup_version: pub Field,
-    contract_address: pub AztecAddress,
+    // The originating L1 portal. Public so the L1 portal can constrain it to `address(this)` when
+    // rebuilding the public-input vector: only the portal itself can write messages tagged with its
+    // own address to the inbox, so binding `l1_portal` to the calling contract is the simplest way
+    // to pin the proof to a specific deposit flow. `contract_address` (the L2 token contract) stays
+    // private - it's still recomputed into the message hash below, but is bound transitively via
+    // `l1_portal` (each L1 portal pairs 1-to-1 with one L2 contract by construction).
+    l1_portal: pub EthAddress,
     frozen_archive_root: pub Field,
     amount: pub u128,
+    // The L1 refund target. Public so the L1 portal binds it byte-for-byte: without this an
+    // observer could lift the proof out of the mempool and resubmit it with their own
+    // `l1_recipient` to redirect the refund.
     l1_recipient: pub EthAddress,
     message_hash: pub Field,
     message_leaf_index: pub Field,
     // ===== Private inputs =====
+    // L2 token contract bound into the L1->L2 message hash. Private - the on-chain message hash a
+    // valid witness must match was constructed with the real L2 contract, so any other value flips
+    // the recomputed hash and breaks the equality check below.
+    contract_address: AztecAddress,
     // Block header anchored to `frozen_archive_root`. Step 1 constrains it to be the rightmost leaf in the
     // archive, which makes its `state.l1_to_l2_message_tree.next_available_leaf_index` the maximum reachable
     // under `frozen_archive_root` - the boundary step 3 reads.
     block_header: BlockHeader,
     block_header_archive_sibling_path: [Field; ARCHIVE_HEIGHT],
-    // L1 portal that originated the deposit.
-    l1_portal: EthAddress,
     shared_secret: Field,
     l2_recipient: AztecAddress,
 ) -> pub () {
-    // Bind `l1_recipient` into the public-input vector (the circuit doesn't otherwise constrain its value - the L1
-    // portal uses it as the refund target).
-    let _bound_recipient = l1_recipient.to_field();
+    // `l1_recipient` is in the public-input vector via `pub` above; the reference here just
+    // silences the unused-parameter warning, since the circuit only needs the binding.
+    let _ = l1_recipient.to_field();
 
     // 1. Anchor `block_header` to the rightmost leaf of the frozen archive. The append-only L1->L2 message tree means
     //    its `next_available_leaf_index` only ever grows, so the tip's value is the maximum reachable under

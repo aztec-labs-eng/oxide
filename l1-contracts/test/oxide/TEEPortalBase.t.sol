@@ -355,7 +355,7 @@ abstract contract TEEPortalBase is Test {
     bytes32[] memory publicInputs = new bytes32[](portal.UNPROCESSED_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT());
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
-    publicInputs[2] = portal.$l2Bridge();
+    publicInputs[2] = bytes32(uint256(uint160(address(portal))));
     publicInputs[3] = portal.$freezeArchive();
     publicInputs[4] = bytes32(_amount);
     publicInputs[5] = bytes32(uint256(uint160(_recipient)));

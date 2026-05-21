@@ -585,8 +585,13 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    *        proven against the rightmost block in the frozen archive. Proves the rollup never
    *        absorbed this deposit into the L2 message tree before freezing.
    *      Public inputs are encoded for the Noir verifier as
-   *      `[chain_id, rollup_version, l2_bridge, archive, amount, recipient, messageHash,
-   *        messageLeafIndex]`. One deposit per proof.
+   *      `[chain_id, rollup_version, l1_portal, archive, amount, recipient, messageHash,
+   *        messageLeafIndex]`. `l1_portal` is `address(this)` - only this portal can write
+   *        inbox messages tagged with its own address, so binding it as a public input is the
+   *        simplest pin from the proof to this specific deposit flow. The L2 token contract is
+   *        bound transitively via the message-hash recomputation (each L1 portal pairs 1-to-1
+   *        with one L2 contract by construction).
+   *        One deposit per proof.
    *      Replay protection uses a dedicated `$isUnprocessedMessageRefunded` map keyed by
    *      `_messageHash` (the L1->L2 message hash is globally unique per deposit).
    */
@@ -649,7 +654,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     bytes32[] memory publicInputs = new bytes32[](UNPROCESSED_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(ROLLUP_VERSION);
-    publicInputs[2] = $l2Bridge;
+    publicInputs[2] = bytes32(uint256(uint160(address(this))));
     publicInputs[3] = $freezeArchive;
     publicInputs[4] = bytes32(_amount);
     publicInputs[5] = bytes32(uint256(uint160(_recipient)));

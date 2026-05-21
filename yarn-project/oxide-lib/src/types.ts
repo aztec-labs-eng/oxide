@@ -537,8 +537,9 @@ export const FrozenMessageEscapeDoorFinalizationOutputSchema = zodFor<FrozenMess
  * L1 portal can refund.
  *
  * `l1Portal`, `l1ChainId`, `l2Bridge`, `rollupVersion` are read from the signer's bound
- * `bridgeContext` — the caller never supplies them, so the recomputed `messageHash` (the public
- * input the L1 verifier checks) is implicitly bound to the right (l1Portal, l2Bridge) pair.
+ * `bridgeContext` — the caller never supplies them. `l1Portal` and `l1ChainId` ride in the public
+ * inputs the L1 verifier checks (`l1Portal` is constrained to `address(this)` when the portal
+ * rebuilds the vector), and the recomputed `messageHash` carries `l2Bridge` transitively.
  */
 export interface UnprocessedMessageEscapeDoorFinalizationInput {
   /** Pinned freeze archive the proof + signature verify against. */
@@ -575,7 +576,7 @@ export const UnprocessedMessageEscapeDoorFinalizationInputSchema =
 export interface UnprocessedMessageEscapeDoorFinalizationOutput {
   /** Recomputed L1->L2 message hash. The L1 portal also passes this directly to the Noir verifier. */
   messageHash: Fr;
-  /** Public inputs the L1 verifier receives. Order: [l1ChainId, rollupVersion, l2Bridge,
+  /** Public inputs the L1 verifier receives. Order: [l1ChainId, rollupVersion, l1Portal,
    *  archiveRoot, amount, l1Recipient, messageHash, messageLeafIndex]. */
   publicInputs: Fr[];
   /** 32-byte ECDSA preimage hash `TEEPortal.withdrawUnprocessedMessage` recomputes. */
