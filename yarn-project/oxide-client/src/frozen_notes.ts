@@ -22,11 +22,11 @@ import { siloNullifier } from '@aztec/stdlib/hash';
 import type { NullifierMembershipWitness } from '@aztec/stdlib/trees';
 
 import { FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT } from '@oxide/escape-door-proof/frozen_notes_escape_door/types.js';
-import type { EscapeDoorSignature } from '@oxide/escape-door-proof/frozen_notes_escape_door/types.js';
 import { EscapeDoorInputNote, generateFrozenNotesEscapeDoorProof } from '@oxide/escape-door-proof/index.js';
 import type { TEEPortalContract } from '@oxide/l1-contracts';
 import type {
   FrozenNotesEscapeDoorFinalizationOutput,
+  GrumpkinPoseidonSignature,
   SpendValidationData,
   TeeSigner,
 } from '@oxide/oxide-lib/types.js';
@@ -265,7 +265,7 @@ async function buildProofInputNotes(
   inputNotesSpendMetadata: SpendValidationData[],
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[],
   anchorBlockHash: BlockHash,
-  signatures: EscapeDoorSignature[],
+  signatures: GrumpkinPoseidonSignature[],
 ): Promise<Tuple<EscapeDoorInputNote, typeof MAX_FROZEN_NOTES_PER_ESCAPE_DOOR>> {
   const active = await Promise.all(
     inputNotes.map(async (n, i) => {

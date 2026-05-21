@@ -9,7 +9,7 @@ import type { CompleteAddress } from '@aztec/stdlib/contract';
 import type { NullifierLeafPreimage } from '@aztec/stdlib/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
-import type { GrumpkinPoseidonSignature } from '@oxide/tee/types.js';
+import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
 
 /**
  * Witnesses + public inputs the `frozen_message_escape_door` Noir circuit needs to refund a

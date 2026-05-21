@@ -175,6 +175,19 @@ export const K1NoteSignatureSchema = zodFor<K1NoteSignature>()(
   }),
 );
 
+/**
+ * Grumpkin-Schnorr-Poseidon2 signature `(s, e)` split into 128-bit halves. Used by the
+ * frozen-notes escape-door circuit, which verifies the owner's signature under `tpk_m`. Distinct
+ * from the enclave's secp256k1 `K1NoteSignature` — the escape door is a user-side second
+ * authorization factor, not a TEE attestation.
+ */
+export interface GrumpkinPoseidonSignature {
+  sLo: Fr;
+  sHi: Fr;
+  eLo: Fr;
+  eHi: Fr;
+}
+
 export interface NoteData {
   amount: Fr;
   owner: AztecAddress;

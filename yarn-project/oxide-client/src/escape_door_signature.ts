@@ -28,9 +28,7 @@ import { Fr } from '@aztec/foundation/curves/bn254';
 import { GrumpkinScalar, Point } from '@aztec/foundation/curves/grumpkin';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { EscapeDoorSignature } from '@oxide/escape-door-proof/frozen_notes_escape_door/types.js';
-
-export type { EscapeDoorSignature };
+import { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
 
 const TWO_POW_128 = 1n << 128n;
 
@@ -92,7 +90,7 @@ export async function signEscapeDoorAuth(
   publicKey: Point,
   uniqueNoteHash: Fr,
   l1Recipient: EthAddress,
-): Promise<EscapeDoorSignature> {
+): Promise<GrumpkinPoseidonSignature> {
   const authMessage = await computeEscapeDoorAuthMessage(uniqueNoteHash, l1Recipient);
   return signGrumpkinSchnorrPoseidon(privateKey, publicKey, authMessage);
 }
