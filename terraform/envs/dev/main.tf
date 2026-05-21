@@ -181,7 +181,6 @@ module "envs" {
 #   - Secrets Manager secrets
 
 resource "aws_kms_key" "dev" {
-  # checkov:skip=CKV2_AWS_64:Key uses the implicit AWS default policy (kms:* to root, IAM-based delegation) which is the AWS-recommended starting point. An explicit policy here would just restate the default and obscure the lack of any caller-specific carve-out.
   description             = "Customer-managed KMS key for oxide dev workloads (S3, ECR, Secrets Manager)."
   deletion_window_in_days = 30
   enable_key_rotation     = true
@@ -190,6 +189,50 @@ resource "aws_kms_key" "dev" {
 resource "aws_kms_alias" "dev" {
   name          = "alias/oxide-dev"
   target_key_id = aws_kms_key.dev.key_id
+}
+
+# CloudFront serves the static-site + env-registry objects, which are SSE-KMS encrypted under this
+# key. Its OAC reaches S3 as the `cloudfront.amazonaws.com` service principal, which the default
+# root-only key policy doesn't cover — so every KMS-encrypted object 403s at the edge. Grant
+# Decrypt to CloudFront, scoped by SourceArn to exactly the distributions fronting this key's
+# buckets. Attached as a standalone aws_kms_key_policy (not inline on the key) so it can reference
+# the distribution ARNs without a create cycle: key → buckets/distributions → this policy. The root
+# statement is retained — dropping it would lock IAM-based access (ECR, Secrets Manager, the writer
+# roles) out of the key.
+data "aws_iam_policy_document" "dev_kms" {
+  statement {
+    sid       = "EnableIAMUserPermissions"
+    actions   = ["kms:*"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${local.account_id}:root"]
+    }
+  }
+
+  statement {
+    sid       = "AllowCloudFrontDecrypt"
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceArn"
+      values = [
+        module.registration_ui.cloudfront_distribution_arn,
+        module.predicate_docs.cloudfront_distribution_arn,
+        module.env_registry_bucket.cloudfront_distribution_arn,
+      ]
+    }
+  }
+}
+
+resource "aws_kms_key_policy" "dev" {
+  key_id = aws_kms_key.dev.key_id
+  policy = data.aws_iam_policy_document.dev_kms.json
 }
 
 # ---------- Container image registries ----------
