@@ -16,12 +16,9 @@ fn main(
     //   l1_portal, frozen_archive_root, amount, l1_recipient, message_hash, message_leaf_index]`.
     chain_id: pub Field,
     rollup_version: pub Field,
-    // The originating L1 portal. Public so the L1 portal can constrain it to `address(this)` when
-    // rebuilding the public-input vector: only the portal itself can write messages tagged with its
-    // own address to the inbox, so binding `l1_portal` to the calling contract is the simplest way
-    // to pin the proof to a specific deposit flow. `contract_address` (the L2 token contract) stays
-    // private - it's still recomputed into the message hash below, but is bound transitively via
-    // `l1_portal` (each L1 portal pairs 1-to-1 with one L2 contract by construction).
+    // This could technically be a private input as as we verify TEE signed the message (and our TEE would not sign
+    // a message from a different portal) but we inject it as a public input here to make it more obvious that it's
+    // legit.
     l1_portal: pub EthAddress,
     frozen_archive_root: pub Field,
     amount: pub u128,
