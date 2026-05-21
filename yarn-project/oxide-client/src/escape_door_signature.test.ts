@@ -14,8 +14,10 @@ import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
 import {
   computeEscapeDoorAuthMessage,
   computeFrozenMessageExitAuthMessage,
+  computeUnprocessedMessageExitAuthMessage,
   signEscapeDoorAuth,
   signFrozenMessageExitAuth,
+  signUnprocessedMessageExitAuth,
 } from './escape_door_signature.js';
 
 const SCHNORR_CHALLENGE_DST = Fr.fromString('0x024c76938ed06b8ec1d9094b1013d190baa4011372f0604643bda812a63b832e');
@@ -76,5 +78,33 @@ describe('signFrozenMessageExitAuth', () => {
     const frozenMessageMsg = await computeFrozenMessageExitAuthMessage(hash, l1Recipient);
     const frozenNotesMsg = await computeEscapeDoorAuthMessage(hash, l1Recipient);
     expect(frozenMessageMsg.toBigInt()).not.toEqual(frozenNotesMsg.toBigInt());
+  });
+});
+
+describe('signUnprocessedMessageExitAuth', () => {
+  it('produces a signature that verifies under the noir-lang/schnorr v0.4.0 algorithm', async () => {
+    // Deterministic inputs so the same signature can be replayed into the Noir regression test
+    // `ts_signature_verifies` in `unprocessed_message_escape_door/src/main.nr`.
+    const sk = GrumpkinScalar.fromString('0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
+    const pk = await Grumpkin.mul(Grumpkin.generator, sk);
+    const messageHash = Fr.fromString('0x3456');
+    const l1Recipient = EthAddress.fromString(`0x${'d'.repeat(40)}`);
+
+    const sig = await signUnprocessedMessageExitAuth(sk, pk, messageHash, l1Recipient);
+    const authMessage = await computeUnprocessedMessageExitAuthMessage(messageHash, l1Recipient);
+    await verifyNoirSchnorr(pk, sig, authMessage);
+  });
+
+  it('uses a domain separator distinct from the other escape-door flows', async () => {
+    // The unprocessed-message DST must not match either of the other two routes, otherwise an
+    // attacker could replay a signature minted for one route in another.
+    const hash = Fr.fromString('0x42');
+    const l1Recipient = EthAddress.fromString(`0x${'e'.repeat(40)}`);
+
+    const unprocessedMsg = await computeUnprocessedMessageExitAuthMessage(hash, l1Recipient);
+    const frozenMessageMsg = await computeFrozenMessageExitAuthMessage(hash, l1Recipient);
+    const frozenNotesMsg = await computeEscapeDoorAuthMessage(hash, l1Recipient);
+    expect(unprocessedMsg.toBigInt()).not.toEqual(frozenMessageMsg.toBigInt());
+    expect(unprocessedMsg.toBigInt()).not.toEqual(frozenNotesMsg.toBigInt());
   });
 });

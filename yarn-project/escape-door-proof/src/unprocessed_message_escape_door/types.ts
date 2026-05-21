@@ -4,7 +4,10 @@ import type { ARCHIVE_HEIGHT } from '@aztec/constants';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
+import type { CompleteAddress } from '@aztec/stdlib/contract';
 import type { BlockHeader } from '@aztec/stdlib/tx';
+
+import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
 
 /**
  * Witnesses + public inputs the `unprocessed_message_escape_door` Noir circuit needs to refund a
@@ -39,6 +42,19 @@ export interface UnprocessedMessageEscapeDoorProofInput {
   sharedSecret: Fr;
   /** L2 recipient bound into the deposit's stealth recipient hash. */
   l2Recipient: AztecAddress;
+  /**
+   * `l2Recipient`'s full address preimage (publicKeys + partialAddress that hash to `l2Recipient`).
+   * The circuit asserts `AztecAddress::compute(publicKeys, partialAddress) == l2Recipient`, fixing
+   * which `tpk_m` is valid for the signature below.
+   */
+  l2RecipientAddressPreimage: CompleteAddress;
+  /**
+   * Grumpkin-Schnorr-Poseidon2 signature under `l2RecipientAddressPreimage.publicKeys.tpk_m` over
+   * the per-deposit auth message (see `signUnprocessedMessageExitAuth` in `@oxide/oxide-client`).
+   * Second authorization factor: a leak of the deposit transcript alone is not sufficient to mint
+   * a refund proof - the prover must also hold the `l2Recipient`'s master tagging secret key.
+   */
+  signature: GrumpkinPoseidonSignature;
 }
 
 export interface UnprocessedMessageEscapeDoorProofOptions {

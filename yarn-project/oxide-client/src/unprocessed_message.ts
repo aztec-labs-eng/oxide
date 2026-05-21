@@ -6,8 +6,8 @@
 // The L1 portal's two-layer check (inbox membership + Noir boundary against the freeze-archive
 // tip's `next_available_leaf_index`) needs both an L1 inbox sibling path and a Noir witness; the
 // helper builds both and bundles them.
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
+import { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
+import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { ARCHIVE_HEIGHT } from '@aztec/constants';
 import type { EthAddress } from '@aztec/foundation/eth-address';
@@ -19,6 +19,7 @@ import type { TEEPortalContract } from '@oxide/l1-contracts';
 import type { TeeSigner, UnprocessedMessageEscapeDoorFinalizationOutput } from '@oxide/oxide-lib/types.js';
 
 import type { ArchiveRef } from './archive_ref.js';
+import { signUnprocessedMessageExitAuth } from './escape_door_signature.js';
 
 const logger = createLogger('oxide-client:unprocessed_message');
 
@@ -28,8 +29,10 @@ const logger = createLogger('oxide-client:unprocessed_message');
  * `portal.withdrawUnprocessedMessage(...)` (or `l1Ops.withdrawUnprocessedMessage`) to submit.
  *
  * The caller supplies the original deposit's `(sharedSecret, l2Recipient, amount,
- * messageLeafIndex)` and the resolved freeze archive; the helper anchors at the archive's tip
- * block, computes the message hash, builds the TEE attestation, and runs the Noir prover.
+ * messageLeafIndex)` plus the `l2Recipient`'s address preimage and master tagging secret key for
+ * the second-factor signature; the helper anchors at the archive's tip block, computes the
+ * message hash, builds the TEE attestation, signs the auth message under `tsk_m`, and runs the
+ * Noir prover.
  */
 export async function buildUnprocessedMessageEscapeDoorProof(
   portal: TEEPortalContract,
@@ -48,10 +51,26 @@ export async function buildUnprocessedMessageEscapeDoorProof(
     sharedSecret: Fr;
     /** L2 recipient bound into the deposit's stealth recipient hash. */
     l2Recipient: AztecAddress;
+    /**
+     * `l2Recipient`'s full address preimage. The circuit asserts
+     * `compute(publicKeys, partialAddress) == l2Recipient`. Must match `l2Recipient`.
+     */
+    l2RecipientAddressPreimage: CompleteAddress;
+    /**
+     * `l2Recipient`'s master tagging secret key (`tsk_m`). Used to produce the second-factor
+     * Schnorr signature the circuit verifies under `tpk_m`.
+     */
+    l2RecipientMasterTaggingSecretKey: GrumpkinScalar;
     /** `leafIndex` from the deposit's `Deposit` event. */
     messageLeafIndex: bigint;
   },
 ): Promise<{ proof: Buffer; finalization: UnprocessedMessageEscapeDoorFinalizationOutput }> {
+  if (!args.l2RecipientAddressPreimage.address.equals(args.l2Recipient)) {
+    throw new Error(
+      `l2RecipientAddressPreimage.address ${args.l2RecipientAddressPreimage.address} does not match l2Recipient ${args.l2Recipient}`,
+    );
+  }
+
   const anchorBlock = args.archive.checkpointEndBlock;
   const anchorBlockHash = await anchorBlock.hash();
 
@@ -86,6 +105,17 @@ export async function buildUnprocessedMessageEscapeDoorProof(
     anchorBlockHashMembershipWitness,
   });
 
+  // Second-authorization-factor signature under the L2 recipient's `tpk_m`. The Noir circuit
+  // recomputes the same `messageHash` and the same `auth_message`, then verifies this signature.
+  // Without `tsk_m`, knowledge of the deposit transcript alone is not sufficient to mint a refund
+  // proof.
+  const signature = await signUnprocessedMessageExitAuth(
+    args.l2RecipientMasterTaggingSecretKey,
+    args.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey,
+    finalization.messageHash,
+    args.l1Recipient,
+  );
+
   // Noir proof over the same witness set.
   logger.info(`Generating real unprocessed-message-exit Noir proof`);
   const proof = await generateUnprocessedMessageEscapeDoorProof(
@@ -103,6 +133,8 @@ export async function buildUnprocessedMessageEscapeDoorProof(
       l1Portal: portal.address,
       sharedSecret: args.sharedSecret,
       l2Recipient: args.l2Recipient,
+      l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
+      signature,
     },
     { logger },
   );

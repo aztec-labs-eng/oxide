@@ -3,6 +3,7 @@
 // circuit. Field names (snake_case) and nesting must match the noir struct layout in
 // `noir-projects/unprocessed_message_escape_door/src/main.nr`.
 import { Fr } from '@aztec/aztec.js/fields';
+import type { PublicKeys } from '@aztec/stdlib/keys';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
 import type { UnprocessedMessageEscapeDoorProofInput } from './types.js';
@@ -26,6 +27,31 @@ export function buildUnprocessedMessageEscapeDoorNoirInput(
     l1_portal: { inner: fieldStr(input.l1Portal.toField()) },
     shared_secret: fieldStr(input.sharedSecret),
     l2_recipient: { inner: fieldStr(input.l2Recipient.toField()) },
+    l2_recipient_public_keys: mapPublicKeys(input.l2RecipientAddressPreimage.publicKeys),
+    l2_recipient_partial_address: { inner: fieldStr(input.l2RecipientAddressPreimage.partialAddress) },
+    // Noir `(EmbeddedCurveScalar, EmbeddedCurveScalar)` deserializes from a 2-element array of
+    // `{ lo, hi }` objects.
+    signature: [
+      { lo: fieldStr(input.signature.sLo), hi: fieldStr(input.signature.sHi) },
+      { lo: fieldStr(input.signature.eLo), hi: fieldStr(input.signature.eHi) },
+    ],
+  };
+}
+
+function mapPublicKeys(publicKeys: PublicKeys): Record<string, unknown> {
+  return {
+    npk_m: { inner: mapPoint(publicKeys.masterNullifierPublicKey) },
+    ivpk_m: { inner: mapPoint(publicKeys.masterIncomingViewingPublicKey) },
+    ovpk_m: { inner: mapPoint(publicKeys.masterOutgoingViewingPublicKey) },
+    tpk_m: { inner: mapPoint(publicKeys.masterTaggingPublicKey) },
+  };
+}
+
+function mapPoint(point: { x: Fr; y: Fr; isInfinite: boolean }): Record<string, unknown> {
+  return {
+    x: fieldStr(point.x),
+    y: fieldStr(point.y),
+    is_infinite: point.isInfinite,
   };
 }
 

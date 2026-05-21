@@ -325,7 +325,7 @@ export class Bridge {
     messageLeafIndex: bigint;
   }): Promise<void> {
     await this.ensureFreezeArchiveResolvable();
-    const recipient = await this.resolveFrozenMessageRecipient(args.l2Recipient);
+    const recipient = await this.resolveEscapeDoorRecipient(args.l2Recipient);
     await l1Ops.withdrawFrozenMessage(
       this.l1Ctx(),
       {
@@ -342,7 +342,9 @@ export class Bridge {
    * from `MessageSent` events on the L1 inbox, then delegates to `l1Ops.withdrawUnprocessedMessage`
    * to build the TEE-signed finalisation + Noir proof and submit `TEEPortal.withdrawUnprocessedMessage`.
    * Refunds `amount` to `l1Recipient` for a deposit whose L1->L2 message landed in the L1 inbox
-   * but was never absorbed into a proven L2 block before the portal froze.
+   * but was never absorbed into a proven L2 block before the portal froze. Resolves the
+   * `l2Recipient`'s address preimage + master tagging secret key from `initialFundedAccounts` for
+   * the second-factor Schnorr signature the circuit verifies under `tpk_m`.
    */
   async withdrawUnprocessedMessage(args: {
     l1Recipient: EthAddress;
@@ -352,9 +354,19 @@ export class Bridge {
     messageLeafIndex: bigint;
   }): Promise<void> {
     await this.ensureFreezeArchiveResolvable();
+    const recipient = await this.resolveEscapeDoorRecipient(args.l2Recipient);
     const inbox = this.inboxContract();
     const inboxSiblingPath = await buildInboxSiblingPath(inbox, args.messageLeafIndex);
-    await l1Ops.withdrawUnprocessedMessage(this.l1Ctx(), { ...args, inboxSiblingPath }, { waitForReceipt: true });
+    await l1Ops.withdrawUnprocessedMessage(
+      this.l1Ctx(),
+      {
+        ...args,
+        l2RecipientAddressPreimage: recipient.addressPreimage,
+        l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+        inboxSiblingPath,
+      },
+      { waitForReceipt: true },
+    );
   }
 
   /**
@@ -375,12 +387,12 @@ export class Bridge {
 
   /**
    * Resolve a funded account's address preimage and master tagging secret key by address. Used by
-   * {@link withdrawFrozenMessage} to feed the frozen-message escape-door circuit's second-factor
-   * signature. Delegates to oxide-client's {@link buildSpendMetadata} so the key derivation matches
-   * the production code path; `creationTxHash` isn't used by the frozen-message route, so any
-   * placeholder works there.
+   * {@link withdrawFrozenMessage} and {@link withdrawUnprocessedMessage} to feed each escape door's
+   * second-factor signature. Delegates to oxide-client's {@link buildSpendMetadata} so the key
+   * derivation matches the production code path; `creationTxHash` isn't used by the message routes,
+   * so any placeholder works there.
    */
-  private async resolveFrozenMessageRecipient(
+  private async resolveEscapeDoorRecipient(
     l2Recipient: AztecAddress,
   ): Promise<{ addressPreimage: CompleteAddress; masterTaggingSecretKey: GrumpkinScalar }> {
     const entry = this.rollupSetup.context.initialFundedAccounts.find(a => a.address.equals(l2Recipient));

@@ -1,7 +1,7 @@
 /**
  * Grumpkin-Schnorr-Poseidon2 signer for the escape-door circuits' second authorization factor.
  *
- * Both escape-door Noir circuits require, alongside their main witness, a signature under the
+ * All three escape-door Noir circuits require, alongside their main witness, a signature under the
  * relevant address's master tagging public key (`tpk_m`) over a digest binding the asset being
  * escaped and the L1 recipient:
  *
@@ -9,6 +9,8 @@
  *     note owner's `tpk_m`, with separator `DOM_SEP__FORCED_EXIT_AUTH`.
  *   - `frozen_message_escape_door/src/main.nr` signs `[messageHash, l1Recipient]` under the deposit
  *     recipient's `tpk_m`, with separator `DOM_SEP__FROZEN_MESSAGE_AUTH`.
+ *   - `unprocessed_message_escape_door/src/main.nr` signs `[messageHash, l1Recipient]` under the
+ *     deposit recipient's `tpk_m`, with separator `DOM_SEP__UNPROCESSED_MESSAGE_AUTH`.
  *
  * This module mirrors the in-circuit challenge construction exactly so that signatures generated
  * here verify under `noir-lang/schnorr` v0.4.0's `assert_valid_signature`.
@@ -48,6 +50,15 @@ export const DOM_SEP__FORCED_EXIT_AUTH = 0xf0e1ac72;
 export const DOM_SEP__FROZEN_MESSAGE_AUTH = 0xf302e55a;
 
 /**
+ * Domain separator for the per-deposit authorization message that gets signed under `tpk_m` for the
+ * unprocessed-message escape door. Must stay in lockstep with `DOM_SEP__UNPROCESSED_MESSAGE_AUTH` in
+ * `noir-projects/unprocessed_message_escape_door/src/main.nr`. Distinct from
+ * `DOM_SEP__FORCED_EXIT_AUTH` and `DOM_SEP__FROZEN_MESSAGE_AUTH` so that a signature minted for one
+ * escape route cannot be replayed in another.
+ */
+export const DOM_SEP__UNPROCESSED_MESSAGE_AUTH = 0xf40c5d55;
+
+/**
  * Domain-separation tag baked into the noir-lang/schnorr v0.4.0 challenge hash. Pinned in the lib
  * as `poseidon2_hash_bytes("schnorr_grumpkin_poseidon2")`; mirror the same constant byte-for-byte
  * here so signatures we produce verify in-circuit.
@@ -75,6 +86,18 @@ export function computeEscapeDoorAuthMessage(uniqueNoteHash: Fr, l1Recipient: Et
  */
 export function computeFrozenMessageExitAuthMessage(messageHash: Fr, l1Recipient: EthAddress): Promise<Fr> {
   return poseidon2HashWithSeparator([messageHash, l1Recipient.toField()], DOM_SEP__FROZEN_MESSAGE_AUTH);
+}
+
+/**
+ * Build the per-deposit authorization message the unprocessed-message escape-door circuit signs over.
+ *
+ * `messageHash` is the full L1->L2 message hash that the circuit recomputes from
+ * `(l1Portal, l2Recipient, amount, sharedSecret, messageLeafIndex)` and asserts against the public
+ * input; it uniquely identifies this deposit across all bridges/chains. Binding `l1Recipient`
+ * prevents an attacker holding the signature from redirecting the refund.
+ */
+export function computeUnprocessedMessageExitAuthMessage(messageHash: Fr, l1Recipient: EthAddress): Promise<Fr> {
+  return poseidon2HashWithSeparator([messageHash, l1Recipient.toField()], DOM_SEP__UNPROCESSED_MESSAGE_AUTH);
 }
 
 /**
@@ -111,6 +134,25 @@ export async function signFrozenMessageExitAuth(
   l1Recipient: EthAddress,
 ): Promise<GrumpkinPoseidonSignature> {
   const authMessage = await computeFrozenMessageExitAuthMessage(messageHash, l1Recipient);
+  return signGrumpkinSchnorrPoseidon(privateKey, publicKey, authMessage);
+}
+
+/**
+ * Sign an unprocessed-message per-deposit authorization message with the L2 recipient's master
+ * tagging secret key.
+ *
+ * @param privateKey - The L2 recipient's master tagging secret key (`tsk_m`).
+ * @param publicKey  - The L2 recipient's master tagging public key (`tpk_m`), used in the challenge hash.
+ * @param messageHash - The deposit's L1->L2 message hash (matches what the circuit recomputes).
+ * @param l1Recipient - The L1 address the refund will pay out to.
+ */
+export async function signUnprocessedMessageExitAuth(
+  privateKey: GrumpkinScalar,
+  publicKey: Point,
+  messageHash: Fr,
+  l1Recipient: EthAddress,
+): Promise<GrumpkinPoseidonSignature> {
+  const authMessage = await computeUnprocessedMessageExitAuthMessage(messageHash, l1Recipient);
   return signGrumpkinSchnorrPoseidon(privateKey, publicKey, authMessage);
 }
 
