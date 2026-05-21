@@ -227,6 +227,22 @@ module "bridge_deployer_key" {
   ]
 }
 
+# Dev L1 (Sepolia) RPC URL. It carries a provider API key, so it lives in Secrets Manager rather
+# than the plaintext ssm-params module. A single-node provider (Alchemy) is required, not a
+# load-balanced endpoint: drpc's replicas served a just-staged attestation hash as still-unstaged on
+# the next pre-flight read, reverting register-enclave's `verifyTeeAttestationSig` (GK-616). Value
+# populated out-of-band via `aws secretsmanager put-secret-value`.
+module "l1_rpc_url" {
+  source      = "../../modules/secrets"
+  name        = "oxide/dev/l1-rpc-url"
+  description = "Dev L1 (Sepolia) JSON-RPC endpoint URL, including the provider API key. Single-node provider (not load-balanced). Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = aws_kms_key.dev.arn
+
+  allowed_reader_arns = [
+    local.cd_dev_role_arn,
+  ]
+}
+
 # ---------- Non-secret config ----------
 
 module "dev_config" {
@@ -237,10 +253,6 @@ module "dev_config" {
     "l1/chain-id" = {
       description = "L1 chain ID. Sepolia for dev."
       value       = "11155111"
-    }
-    "l1/rpc-url" = {
-      description = "L1 RPC endpoint used by deploy:bridge + the indexer."
-      value       = "https://sepolia.drpc.org"
     }
     "l2/aztec-node-url" = {
       description = "Aztec testnet RPC endpoint."

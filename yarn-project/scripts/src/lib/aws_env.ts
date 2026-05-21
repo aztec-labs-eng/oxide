@@ -15,6 +15,10 @@ const SUPPORTED_ENVS: readonly DeployEnv[] = ['local', 'dev'];
 
 const DEV_REGION = 'us-east-1';
 const DEV_DEPLOYER_KEY_SECRET = 'oxide/dev/bridge-deployer-key';
+// L1 RPC URL lives in Secrets Manager (not the plaintext ssm-params) because it embeds a provider
+// API key. Must point at a single-node provider — load-balanced endpoints serve stale post-staging
+// reads that revert register-enclave's attestation verify (GK-616). See terraform/envs/dev/main.tf.
+const DEV_L1_RPC_URL_SECRET = 'oxide/dev/l1-rpc-url';
 const DEV_SSM_PREFIX = '/oxide/dev';
 
 /**
@@ -57,9 +61,9 @@ export function parseStringFlag(argv: readonly string[], name: string): string |
 }
 
 /**
- * Per-env SSM parameter map. Centralised so deploy/register/ensure-l2-account all read the same
- * keys. The values come from the `dev_config` ssm-params module in terraform/envs/dev/main.tf;
- * the rollup-version pin in particular gets refreshed when Aztec testnet resets (see GK-599).
+ * Per-env config. `l1RpcUrl` comes from Secrets Manager (it embeds an API key); the rest come from
+ * the `dev_config` ssm-params module in terraform/envs/dev/main.tf — the rollup-version pin in
+ * particular gets refreshed when Aztec testnet resets (see GK-599).
  */
 export interface DevConfig {
   l1ChainId: string;
@@ -69,22 +73,25 @@ export interface DevConfig {
   l2SponsoredFpcAddress: string;
 }
 
+/** SSM-sourced subset of {@link DevConfig}. `l1RpcUrl` is excluded — it's read from Secrets Manager
+ *  by {@link fetchDevL1RpcUrl} and merged in by {@link hydrateProcessEnvForDev}. */
+type DevSsmConfig = Omit<DevConfig, 'l1RpcUrl'>;
+
 const DEV_SSM_PARAMS = {
   l1ChainId: 'l1/chain-id',
-  l1RpcUrl: 'l1/rpc-url',
   l2NodeUrl: 'l2/aztec-node-url',
   l2RollupVersion: 'l2/rollup-version',
   l2SponsoredFpcAddress: 'l2/sponsored-fpc-address',
 } as const;
 
 /**
- * Fetch the five dev SSM parameters in one shot. Sequential rather than parallel — five GetParameter
- * calls land in well under a second from us-east-1, and surfacing errors one at a time is easier to
- * diagnose than a batched failure.
+ * Fetch the dev SSM parameters in one shot. Sequential rather than parallel — a handful of
+ * GetParameter calls land in well under a second from us-east-1, and surfacing errors one at a time
+ * is easier to diagnose than a batched failure.
  */
-async function fetchDevConfig(ssm: SSMClient): Promise<DevConfig> {
-  const out: Partial<DevConfig> = {};
-  for (const [field, suffix] of Object.entries(DEV_SSM_PARAMS) as [keyof DevConfig, string][]) {
+async function fetchDevConfig(ssm: SSMClient): Promise<DevSsmConfig> {
+  const out: Partial<DevSsmConfig> = {};
+  for (const [field, suffix] of Object.entries(DEV_SSM_PARAMS) as [keyof DevSsmConfig, string][]) {
     const name = `${DEV_SSM_PREFIX}/${suffix}`;
     const res = await ssm.send(new GetParameterCommand({ Name: name }));
     const value = res.Parameter?.Value;
@@ -93,7 +100,25 @@ async function fetchDevConfig(ssm: SSMClient): Promise<DevConfig> {
     }
     out[field] = value;
   }
-  return out as DevConfig;
+  return out as DevSsmConfig;
+}
+
+/**
+ * Read the L1 RPC URL from Secrets Manager. Kept out of SSM because it carries a provider API key.
+ * Must resolve to a single-node provider endpoint — see the constant's note and GK-616.
+ */
+async function fetchDevL1RpcUrl(secrets: SecretsManagerClient): Promise<string> {
+  const res = await secrets.send(new GetSecretValueCommand({ SecretId: DEV_L1_RPC_URL_SECRET }));
+  const value = res.SecretString?.trim();
+  if (!value) {
+    throw new Error(
+      `Secret ${DEV_L1_RPC_URL_SECRET} has no SecretString. Seed via \`aws secretsmanager put-secret-value\`.`,
+    );
+  }
+  if (!/^https?:\/\//.test(value)) {
+    throw new Error(`Secret ${DEV_L1_RPC_URL_SECRET} is not an http(s) URL.`);
+  }
+  return value;
 }
 
 async function fetchDevDeployerKey(secrets: SecretsManagerClient): Promise<string> {
@@ -124,7 +149,12 @@ export async function hydrateProcessEnvForDev(): Promise<DevConfig> {
   const ssm = new SSMClient({ region: DEV_REGION });
   const secrets = new SecretsManagerClient({ region: DEV_REGION });
 
-  const [config, deployerKey] = await Promise.all([fetchDevConfig(ssm), fetchDevDeployerKey(secrets)]);
+  const [ssmConfig, l1RpcUrl, deployerKey] = await Promise.all([
+    fetchDevConfig(ssm),
+    fetchDevL1RpcUrl(secrets),
+    fetchDevDeployerKey(secrets),
+  ]);
+  const config: DevConfig = { ...ssmConfig, l1RpcUrl };
 
   // Set rather than overwrite if the caller already exported a value — useful for local testing
   // against staged AWS state without putting a real key on disk.
