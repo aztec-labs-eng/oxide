@@ -1,0 +1,150 @@
+// Merkle membership-witness verification helpers.
+import { Fr } from '@aztec/aztec.js/fields';
+import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
+import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
+import { type MembershipWitness, computeRootFromSiblingPath } from '@aztec/foundation/trees';
+import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
+
+/**
+ * A tree-agnostic primitive to verify that `leaf` is the leaf at `leafIndex` of a Merkle tree of
+ * height `N` rooted at `expectedRoot`, by hashing it up the supplied `siblingPath`. Throws with
+ * a `label`-tagged error on mismatch so the caller can tell which check failed when multiple are
+ * in play.
+ *
+ * `N` is inferred from `siblingPath: Tuple<Fr, N>`, so a witness of the wrong height fails to
+ * type-check at the call site.
+ */
+async function verifyMembership<N extends number>({
+  leaf,
+  witness,
+  expectedRoot,
+  label,
+}: {
+  leaf: Fr;
+  witness: MembershipWitness<N>;
+  expectedRoot: Fr;
+  label: string;
+}): Promise<void> {
+  const computedRoot = await computeRootFromSiblingPath(
+    leaf.toBuffer(),
+    witness.siblingPath.map(f => f.toBuffer()),
+    Number(witness.leafIndex),
+  );
+  if (!Fr.fromBuffer(computedRoot).equals(expectedRoot)) {
+    throw new Error(`Membership witness verification failed for ${label}`);
+  }
+}
+
+/** Verify `blockHash` is at `witness.leafIndex` of the archive tree rooted at `expectedRoot`. */
+export async function verifyArchiveMembership({
+  blockHash,
+  witness,
+  expectedRoot,
+  label,
+}: {
+  blockHash: Fr;
+  witness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
+  expectedRoot: Fr;
+  label: string;
+}): Promise<void> {
+  await verifyMembership<typeof ARCHIVE_HEIGHT>({
+    leaf: blockHash,
+    witness,
+    expectedRoot,
+    label,
+  });
+}
+
+/**
+ * Verify `messageHash` is the leaf at `witness.leafIndex` of the L1->L2 message tree rooted at
+ * `expectedRoot`. The sibling-path height is enforced at the type level by
+ * `MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>`.
+ */
+export async function verifyL1ToL2MessageMembership({
+  messageHash,
+  witness,
+  expectedRoot,
+  label,
+}: {
+  messageHash: Fr;
+  witness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
+  expectedRoot: Fr;
+  label: string;
+}): Promise<void> {
+  await verifyMembership<typeof L1_TO_L2_MSG_TREE_HEIGHT>({
+    leaf: messageHash,
+    witness,
+    expectedRoot,
+    label,
+  });
+}
+
+/**
+ * Verify a `PublicDataWitness` against `expectedRoot`. The leaf is the
+ * `poseidon2(leafPreimage.toHashInputs())` the public-data tree stores; sibling-path height is
+ * pinned to `PUBLIC_DATA_TREE_HEIGHT` by the witness type.
+ */
+export async function verifyPublicDataMembership(args: {
+  witness: PublicDataWitness;
+  expectedRoot: Fr;
+  label: string;
+}): Promise<void> {
+  const leafHash = await poseidon2Hash(args.witness.leafPreimage.toHashInputs());
+  await verifyMembership({
+    leaf: leafHash,
+    witness: args.witness.withoutPreimage(),
+    expectedRoot: args.expectedRoot,
+    label: args.label,
+  });
+}
+
+/**
+ * Prove that `nullifier` is NOT a leaf in the nullifier tree rooted at `nullifierRoot`, using the
+ * low-leaf witness.
+ */
+export async function verifyNullifierNonMembership({
+  nullifier,
+  lowLeafWitness,
+  nullifierRoot,
+  label = `low-nullifier for ${nullifier}`,
+}: {
+  nullifier: Fr;
+  lowLeafWitness: NullifierMembershipWitness;
+  nullifierRoot: Fr;
+  label?: string;
+}): Promise<void> {
+  // 1. `nullifier != 0` — `Fr.zero()` is the canonical empty-slot sentinel and cannot be proven absent,
+  if (nullifier.isZero()) {
+    throw new Error('Cannot prove non-inclusion for zero nullifier');
+  }
+
+  // 2. the low leaf is non-empty — empty leaves are padding occupying the tree's untouched indices
+  //    and have `nullifier == 0` with `nextKey == 0`, so they would vacuously satisfy the bound
+  //    checks below and let any target slip through; they are never a valid low leaf,
+  const leafPreimage = lowLeafWitness.leafPreimage;
+  if (leafPreimage.leaf.isEmpty()) {
+    throw new Error('Low-nullifier leaf is empty');
+  }
+
+  // 3. `lowLeaf.nullifier < nullifier` (low leaf is strictly below the target),
+  const lowNullifier = leafPreimage.leaf.nullifier;
+  if (!lowNullifier.lt(nullifier)) {
+    throw new Error(`Low-nullifier witness ${lowNullifier} is not below nullifier ${nullifier}`);
+  }
+
+  // 4. either the low leaf is the rightmost (`nextIndex == 0`) or `nullifier < lowLeaf.nextKey`
+  //    (the target falls in the gap the low leaf skips over),
+  const nextNullifier = leafPreimage.nextKey;
+  if (leafPreimage.nextIndex !== 0n && !nullifier.lt(nextNullifier)) {
+    throw new Error(`Low-nullifier witness for ${nullifier} does not skip over it`);
+  }
+
+  // 5. the low leaf is actually in the tree (membership proof of its `poseidon2(toHashInputs())`).
+  const leafHash = await poseidon2Hash(leafPreimage.toHashInputs());
+  await verifyMembership({
+    leaf: leafHash,
+    witness: lowLeafWitness.withoutPreimage(),
+    expectedRoot: nullifierRoot,
+    label,
+  });
+}

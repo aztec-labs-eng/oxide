@@ -1,0 +1,78 @@
+// Bridge-message + claim-nullifier hash helpers.
+//
+// These rebuild the exact L2->L1 (withdraw) and L1->L2 (deposit-claim) messages a Bridge
+// `BridgeContext` would emit, plus the siloed L2 claim nullifier `consume_l1_to_l2_message`
+// would push. They live here so the signer, the Noir-side recomputations, and the oxide-client
+// helpers all agree byte-for-byte on the formulas. Drift between any of those sites is a
+// signature-verification or nullifier-replay bug, so there is exactly one source of truth.
+import type { AztecAddress } from '@aztec/aztec.js/addresses';
+import { Fr } from '@aztec/aztec.js/fields';
+import type { EthAddress } from '@aztec/foundation/eth-address';
+import { computeL1ToL2MessageNullifier, computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
+import { L1Actor, L1ToL2Message, L2Actor } from '@aztec/stdlib/messaging';
+
+import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './content_hash.js';
+import { BRIDGE_CONSTANT_SECRET, BRIDGE_CONSTANT_SECRET_HASH, type BridgeContext } from './types.js';
+
+/** Caller-supplied claim preimage for an L1->L2 deposit message: everything the L1 portal
+ *  hashed into `recipientHash` at deposit time, plus the inbox leaf index. */
+export interface ClaimPreimage {
+  sharedSecret: Fr;
+  recipient: AztecAddress;
+  amount: bigint;
+  messageLeafIndex: Fr;
+}
+
+/** Caller-supplied L2->L1 exit values: the L1 destination and the amount the portal will release. */
+export interface ExitPreimage {
+  l1Recipient: EthAddress;
+  amount: bigint;
+}
+
+/**
+ * Recompute the L2->L1 withdraw message hash this bridge would emit for `exit`. The signer uses
+ * this to verify a burn tx's emitted L2->L1 messages cover the exit it's about to attest, and to
+ * derive the outbox leaf the L1 portal will rebuild at finalization.
+ */
+export function computeWithdrawMessageHash(bridge: BridgeContext, exit: ExitPreimage): Fr {
+  return computeL2ToL1MessageHash({
+    l2Sender: bridge.l2Bridge,
+    l1Recipient: bridge.l1Portal,
+    content: getWithdrawContentHash(exit.l1Recipient, exit.amount),
+    rollupVersion: new Fr(bridge.rollupVersion),
+    chainId: new Fr(bridge.l1ChainId),
+  });
+}
+
+/**
+ * Recompute the L1->L2 deposit message hash this bridge would have inserted into the inbox when
+ * the depositor called `TEEPortal.deposit(recipientHash, amount)`. Used by the deposit-claim and
+ * frozen-message-escape-door flows to pin a proof / signature to the exact deposit they refer to.
+ */
+export function computeClaimMessageHash(bridge: BridgeContext, claim: ClaimPreimage): Fr {
+  const recipientHash = computeStealthRecipientHash(
+    claim.sharedSecret,
+    claim.recipient,
+    bridge.l1Portal,
+    bridge.l1ChainId,
+  );
+  const contentHash = getClaimContentHash(recipientHash, claim.amount);
+  const message = new L1ToL2Message(
+    new L1Actor(bridge.l1Portal, Number(bridge.l1ChainId)),
+    new L2Actor(bridge.l2Bridge, Number(bridge.rollupVersion)),
+    contentHash,
+    BRIDGE_CONSTANT_SECRET_HASH,
+    claim.messageLeafIndex,
+  );
+  return message.hash();
+}
+
+/**
+ * Recompute the siloed L2 claim nullifier that `AssertedTokenContract::claim` would emit if it
+ * ever consumed `claim`'s L1->L2 message. The L2 nullifier-tree value the frozen-message-escape-
+ * door circuit's non-membership check is taken against, and the value the deposit-claim flow folds
+ * into `requiredNullifiers` so the operation's signature is bound to the exact deposit consumed.
+ */
+export async function computeClaimMessageNullifier(l2Bridge: AztecAddress, messageHash: Fr): Promise<Fr> {
+  return await computeL1ToL2MessageNullifier(l2Bridge, messageHash, BRIDGE_CONSTANT_SECRET);
+}

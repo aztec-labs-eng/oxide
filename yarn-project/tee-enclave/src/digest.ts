@@ -1,6 +1,9 @@
+import { Fr } from '@aztec/aztec.js/fields';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
-import { Fr } from '@aztec/foundation/schemas';
+import type { EthAddress } from '@aztec/foundation/eth-address';
+
+import type { BridgeContext } from '@oxide/oxide-lib/types.js';
 
 type WithdrawalFinalDigestInput = {
   /**
@@ -19,14 +22,22 @@ type WithdrawalFinalDigestInput = {
 };
 
 type FrozenNotesEscapeDoorFinalDigestInput = {
-  /** Frozen-notes verifier public inputs: archive, amount, recipient, padded nullifiers. */
-  publicInputs: Fr[];
+  bridge: BridgeContext;
+  archiveRoot: Fr;
+  amount: bigint;
+  l1Recipient: EthAddress;
+  nullifiers: Fr[];
+  // The number of nullifiers that can be escaped in a single proof. The size of the above `nullifiers`
+  // array must be less than or equal to this number.
+  nullifierCount: number;
 };
 
 type FrozenMessageEscapeDoorFinalDigestInput = {
-  /** Unclaimed-deposit verifier public inputs: chainId, rollupVersion, l2Bridge, archive, amount,
-   *  l1Recipient, siloedNullifier. */
-  publicInputs: Fr[];
+  bridge: BridgeContext;
+  archiveRoot: Fr;
+  amount: bigint;
+  l1Recipient: EthAddress;
+  siloedNullifier: Fr;
 };
 
 /**
@@ -61,18 +72,79 @@ export function buildWithdrawalFinalDigest(input: WithdrawalFinalDigestInput): B
   return new Buffer32(sha256(preimage));
 }
 
-export function buildFrozenNotesEscapeDoorFinalDigest(input: FrozenNotesEscapeDoorFinalDigestInput): Buffer32 {
+// ---------------------------------------------------------------------------
+// Escape-door digest builders.
+//
+// The public-input arrays below are baked-in three places that must agree byte-for-byte: this
+// builder, the `TEEPortal.withdraw{FrozenNotes,FrozenMessage}` Solidity code that rebuilds
+// publicInputs at finalization, and the Noir circuit's `pub` parameter ordering. The digest is
+// `sha256(domain_byte || publicInputs)` — same domain byte the L1 portal prepends.
+// ---------------------------------------------------------------------------
+
+/**
+ * Public-input layout the L1 portal rebuilds for `TEEPortal.withdrawFrozenNotes`, and the same
+ * layout the `frozen_notes_escape_door` Noir circuit exposes as `pub` parameters:
+ *
+ * ```
+ * [chainId, rollupVersion, contractAddress, archiveRoot, amount, l1Recipient,
+ *  n_0, ..., n_{nullifierCount - 1}]
+ * ```
+ *
+ * `nullifiers` is padded with `Fr.zero()` to `nullifierCount` slots — `0` is the canonical padding
+ * sentinel (the L1 portal treats trailing zeros as inactive and the circuit emits 0 for unused slots).
+ */
+export function buildFrozenNotesEscapeDoorFinalDigest(input: FrozenNotesEscapeDoorFinalDigestInput): {
+  publicInputs: Fr[];
+  finalDigest: Buffer32;
+} {
+  if (input.nullifiers.length > input.nullifierCount) {
+    throw new Error(
+      `Frozen-notes public inputs: ${input.nullifiers.length} nullifiers exceeds slot count ${input.nullifierCount}`,
+    );
+  }
+  const padded = input.nullifiers.concat(Array(input.nullifierCount - input.nullifiers.length).fill(Fr.zero()));
+  const publicInputs = [
+    new Fr(input.bridge.l1ChainId),
+    new Fr(input.bridge.rollupVersion),
+    input.bridge.l2Bridge.toField(),
+    input.archiveRoot,
+    new Fr(input.amount),
+    input.l1Recipient.toField(),
+    ...padded,
+  ];
   const preimage = Buffer.concat([
     Buffer.of(TEE_SIG_DOMAIN_FROZEN_NOTES_ESCAPE_DOOR),
-    ...input.publicInputs.map(pi => pi.toBuffer()),
+    ...publicInputs.map(pi => pi.toBuffer()),
   ]);
-  return new Buffer32(sha256(preimage));
+  return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };
 }
 
-export function buildFrozenMessageEscapeDoorFinalDigest(input: FrozenMessageEscapeDoorFinalDigestInput): Buffer32 {
+/**
+ * Public-input layout the L1 portal rebuilds for `TEEPortal.withdrawFrozenMessage`, and the same
+ * layout the `frozen_message_escape_door` Noir circuit exposes as `pub` parameters:
+ *
+ * ```
+ * [chainId, rollupVersion, contractAddress, archiveRoot, amount, l1Recipient, siloedNullifier]
+ * ```
+ *
+ * One deposit per proof — the circuit is single-message by design, so no padding is involved.
+ */
+export function buildFrozenMessageEscapeDoorFinalDigest(input: FrozenMessageEscapeDoorFinalDigestInput): {
+  publicInputs: Fr[];
+  finalDigest: Buffer32;
+} {
+  const publicInputs = [
+    new Fr(input.bridge.l1ChainId),
+    new Fr(input.bridge.rollupVersion),
+    input.bridge.l2Bridge.toField(),
+    input.archiveRoot,
+    new Fr(input.amount),
+    input.l1Recipient.toField(),
+    input.siloedNullifier,
+  ];
   const preimage = Buffer.concat([
     Buffer.of(TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR),
-    ...input.publicInputs.map(pi => pi.toBuffer()),
+    ...publicInputs.map(pi => pi.toBuffer()),
   ]);
-  return new Buffer32(sha256(preimage));
+  return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };
 }
