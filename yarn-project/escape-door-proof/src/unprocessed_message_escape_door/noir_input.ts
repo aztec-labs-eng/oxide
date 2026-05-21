@@ -24,7 +24,7 @@ export function buildUnprocessedMessageEscapeDoorNoirInput(
     block_header: mapBlockHeader(input.blockHeader),
     block_header_archive_sibling_path: input.blockHeaderArchiveSiblingPath.map(fieldStr),
     l1_portal: { inner: fieldStr(input.l1Portal.toField()) },
-    message_secret: fieldStr(input.sharedSecret),
+    shared_secret: fieldStr(input.sharedSecret),
     l2_recipient: { inner: fieldStr(input.l2Recipient.toField()) },
   };
 }

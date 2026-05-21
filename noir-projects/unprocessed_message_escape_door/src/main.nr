@@ -30,18 +30,18 @@ fn main(
     block_header_archive_sibling_path: [Field; ARCHIVE_HEIGHT],
     // L1 portal that originated the deposit.
     l1_portal: EthAddress,
-    message_secret: Field,
+    shared_secret: Field,
     l2_recipient: AztecAddress,
 ) -> pub () {
     // Bind `l1_recipient` into the public-input vector (the circuit doesn't otherwise constrain its value - the L1
     // portal uses it as the refund target).
     let _bound_recipient = l1_recipient.to_field();
 
-    // 1. Anchor `block_header` to the rightmost leaf of the frozen archive. The append-only L1->L2 message tree
-    //    means its `next_available_leaf_index` only ever grows, so the tip's value is the maximum reachable
-    //    under `frozen_archive_root`. Without this anchor a prover could pick an earlier block with a smaller
-    //    `next_available_leaf_index` and trivially clear the boundary check in step 3, refunding deposits the
-    //    rollup did absorb before freezing.
+    // 1. Anchor `block_header` to the rightmost leaf of the frozen archive. The append-only L1->L2 message tree means
+    //    its `next_available_leaf_index` only ever grows, so the tip's value is the maximum reachable under
+    //    `frozen_archive_root`. Without this anchor a prover could pick an earlier block with a smaller
+    //    `next_available_leaf_index` and trivially clear the boundary check in step 3, refunding deposits the rollup
+    //    did absorb before freezing.
     assert_block_header_is_frozen_archive_tip(
         block_header,
         block_header_archive_sibling_path,
@@ -51,12 +51,10 @@ fn main(
     let next_available_leaf_index =
         block_header.state.l1_to_l2_message_tree.next_available_leaf_index;
 
-    // 2. Recompute the L1->L2 deposit message exactly as `TEEPortal.sol::deposit` did and assert
-    //    it matches the public-input `message_hash`. Any tampering with `message_secret`,
-    //    `l2_recipient`, `l1_portal`, `chain_id`, `amount`, or `message_leaf_index` flips the
-    //    recomputed hash and breaks this equality.
+    // 2. Recompute the L1->L2 deposit message exactly as `TEEPortal.sol::deposit` did and assert it matches
+    //    the public-input `message_hash`.
     let content_hash =
-        get_claim_content_hash(message_secret, l2_recipient, l1_portal, chain_id, amount);
+        get_claim_content_hash(shared_secret, l2_recipient, l1_portal, chain_id, amount);
     let secret_hash = compute_secret_hash(CONSTANT_SECRET);
     let recomputed_message_hash = compute_l1_to_l2_message_hash(
         l1_portal,

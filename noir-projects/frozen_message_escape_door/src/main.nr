@@ -49,7 +49,7 @@ fn main(
     l1_portal: EthAddress,
     // The original deposit's stealth-recipient inputs. Together with `l1_portal` + `chain_id` they must
     // re-derive the exact `recipient_hash` the L1 portal hashed at deposit time.
-    message_secret: Field,
+    shared_secret: Field,
     l2_recipient: AztecAddress,
     // `l2_recipient`'s address preimage. Together `(public_keys, partial_address)` hash to `l2_recipient`,
     // fixing which `tpk_m` is valid for the second-factor signature.
@@ -64,7 +64,7 @@ fn main(
     low_nullifier_membership_witness: MembershipWitness<NULLIFIER_TREE_HEIGHT>,
     // Grumpkin-Schnorr-Poseidon2 signature over `auth_message = poseidon2([message_hash, l1_recipient],
     // DOM_SEP__FROZEN_MESSAGE_AUTH)` under `l2_recipient_public_keys.tpk_m`. Second authorization factor:
-    // without `tsk_m`, knowledge of the deposit's `(message_secret, l2_recipient, amount, message_leaf_index)`
+    // without `tsk_m`, knowledge of the deposit's `(shared_secret, l2_recipient, amount, message_leaf_index)`
     // transcript alone is no longer sufficient to mint a refund proof.
     signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 ) -> pub Field {
@@ -82,10 +82,10 @@ fn main(
 
     // 2. Recompute the L1->L2 deposit message exactly as `TEEPortal.sol::deposit` did and prove it's in
     //    the inbox tree at `message_leaf_index`. The `recipient_hash` is the stealth tag the depositor
-    //    passed on L1; any tampering with `message_secret`, `l2_recipient`, `l1_portal`, `chain_id`, or
+    //    passed on L1; any tampering with `shared_secret`, `l2_recipient`, `l1_portal`, `chain_id`, or
     //    `amount` flips the recomputed message hash and breaks this check.
     let content_hash =
-        get_claim_content_hash(message_secret, l2_recipient, l1_portal, chain_id, amount);
+        get_claim_content_hash(shared_secret, l2_recipient, l1_portal, chain_id, amount);
     let secret_hash = compute_secret_hash(CONSTANT_SECRET);
     let message_hash = compute_l1_to_l2_message_hash(
         l1_portal,
