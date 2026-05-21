@@ -23,11 +23,12 @@ interface ITEEPortal {
   /**
    * @notice Permissionlessly register a TEE by submitting its Nitro attestation.
    * @dev The attestation's `user_data` is a SHA-256 commitment to:
-   *        domain || teePubKeyX || teePubKeyY || teeEthAddress || x25519PubKey
-   *      `_teePubKeyX/Y` is the enclave-generated Grumpkin public key that gets mirrored to L2.
-   *      `_tee` is the enclave's secp256k1-derived L1 eth address used for ECDSA recovery of
-   *      TEE-attested withdrawal signatures. These are distinct keys, and both are caller-supplied
-   *      here only because Nitro exposes the commitment digest, not the preimage.
+   *        domain || teePubKeyX || teePubKeyY || x25519PubKey
+   *      `_teePubKeyX/Y` is the enclave's secp256k1 signing public key (single key for everything
+   *      the enclave signs — per-note attestations verified on L2 via `k1_verify` and L1
+   *      withdrawal finalisation signatures recovered via `ECDSA.recover`). The L1 eth address
+   *      used as the registration storage key and as the ECDSA-recover identity is derived from
+   *      `(pubKeyX || pubKeyY)` via keccak; the caller does not supply it.
    *
    *      Deployment context (portal address, chain id, L2 bridge, rollup version, etc.) is not
    *      repeated in `user_data`; it is hard-coded into the enclave image and therefore committed
@@ -38,7 +39,6 @@ interface ITEEPortal {
     bytes calldata _signature,
     bytes32 _teePubKeyX,
     bytes32 _teePubKeyY,
-    address _tee,
     bytes32 _x25519PubKey
   ) external returns (bytes32 key, uint256 index);
 

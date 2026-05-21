@@ -1,4 +1,4 @@
-use super::{schnorr::Signature, strict_mode::is_strict_mode};
+use super::{k1_verify::Signature, strict_mode::is_strict_mode};
 use asserted_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
 use aztec::{
     context::PrivateContext,

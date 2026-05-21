@@ -1,20 +1,20 @@
 // TS mirror of `TEERegistrationLib._userDataDigest` in
-// `l1-contracts/src/oxide/lib/TEERegistrationLib.sol`. Both sides hash the same 128-byte
-// preimage so an enclave's COSE `user_data` field commits to the exact `(signing key, eth
-// address, encryption key)` tuple the L1 contract recomputes when validating a `registerTee`
-// call.
+// `l1-contracts/src/oxide/lib/TEERegistrationLib.sol`. Both sides hash the same 108-byte
+// preimage so an enclave's COSE `user_data` field commits to the exact
+// `(secp256k1 signing pubkey, encryption pubkey)` tuple the L1 contract recomputes when validating
+// a `registerTee` call. The enclave's eth address is *not* in the preimage: it's a deterministic
+// keccak of `(publicKeyX || publicKeyY)`, so the on-chain storage key derives from the same fields
+// the attestation binds, and nobody has to carry it through user_data redundantly.
 //
-// Layout (128 bytes total, no separators):
+// Layout (108 bytes total, no separators):
 //
-//   domain prefix (12)  || pubKeyX (32) || pubKeyY (32) || ethAddress (20) || x25519PubKey (32)
+//   domain prefix (12)  || publicKeyX (32) || publicKeyY (32) || x25519PubKey (32)
 //
 // Bridge-context fields (portal, chainId, l2Bridge, rollupVersion) are intentionally absent —
 // they're compiled into the enclave image, so PCR0 already commits to them.
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { schemas, zodFor } from '@aztec/foundation/schemas';
+import { zodFor } from '@aztec/foundation/schemas';
 import { isHex } from '@aztec/foundation/string';
 
 import { z } from 'zod';
@@ -23,16 +23,10 @@ import { z } from 'zod';
 export const ATTESTATION_USER_DATA_DOMAIN = Buffer.from('oxide-tee/v1', 'ascii');
 
 export interface UserData {
-  /** Grumpkin X coordinate. Mirrored to L2 by `registerTee`. */
-  publicKeyX: Fr;
-  /** Grumpkin Y coordinate. Mirrored to L2 by `registerTee`. */
-  publicKeyY: Fr;
-  /**
-   * L1 eth address used for ECDSA recovery of TEE-attested withdraw signatures. Derived from a
-   * *separate* secp256k1 keypair the enclave holds — independent of `publicKeyX/Y`, which is
-   * the Grumpkin pubkey on a different curve.
-   */
-  ethAddress: EthAddress;
+  /** Secp256k1 pubkey X coordinate (32 bytes BE). */
+  publicKeyX: Buffer32;
+  /** Secp256k1 pubkey Y coordinate (32 bytes BE). */
+  publicKeyY: Buffer32;
   /** Raw X25519 (Curve25519) public key (RFC 7748). */
   encryptionPublicKey: Buffer32;
 }
@@ -42,7 +36,6 @@ export function serializeUserData(userData: UserData): Buffer {
     ATTESTATION_USER_DATA_DOMAIN,
     userData.publicKeyX.toBuffer(),
     userData.publicKeyY.toBuffer(),
-    userData.ethAddress.toBuffer(),
     userData.encryptionPublicKey.toBuffer(),
   ]);
 }
@@ -68,9 +61,8 @@ const buffer32Schema = z
 
 export const userDataSchema = zodFor<UserData>()(
   z.object({
-    publicKeyX: schemas.Fr,
-    publicKeyY: schemas.Fr,
-    ethAddress: EthAddress.schema,
+    publicKeyX: buffer32Schema,
+    publicKeyY: buffer32Schema,
     encryptionPublicKey: buffer32Schema,
   }),
 );

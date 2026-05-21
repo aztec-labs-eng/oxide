@@ -17,7 +17,7 @@ import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
-import type { BridgeContext, TeeSigner } from '@oxide/tee/types.js';
+import type { BridgeContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import type { GetContractReturnType } from 'viem';
 

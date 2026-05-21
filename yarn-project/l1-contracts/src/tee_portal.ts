@@ -21,10 +21,12 @@ import { waitForRpcHead } from './rpc_head.js';
 
 /** Caller-supplied keys committed inside the Nitro `user_data`. */
 export interface TEEKeys {
-  /** Grumpkin pubkey X coordinate. */
-  pubKeyX: Fr;
-  /** Grumpkin pubkey Y coordinate. */
-  pubKeyY: Fr;
+  /** Secp256k1 signing pubkey X coordinate (32 bytes BE). The L1 storage key is the eth address
+   *  derived from `(pubKeyX || pubKeyY)`, so the L2 mirror message and L1 binding both bind to
+   *  this exact pair. */
+  pubKeyX: Buffer32;
+  /** Secp256k1 signing pubkey Y coordinate (32 bytes BE). */
+  pubKeyY: Buffer32;
   /** Raw X25519 (Curve25519) encryption pubkey. */
   x25519PubKey: Buffer32;
 }
@@ -41,8 +43,8 @@ export interface TEEBinding {
 
 export interface TEEAddedEvent {
   tee: EthAddress;
-  pubKeyX: Fr;
-  pubKeyY: Fr;
+  pubKeyX: Buffer32;
+  pubKeyY: Buffer32;
   x25519PubKey: Buffer32;
   /** Inbox L1->L2 message key for the registration mirror message. */
   messageKey: Fr;
@@ -221,8 +223,8 @@ export class TEEPortalContract {
     return {
       pcr0Hash: Buffer32.fromString(pcr0Hash),
       keys: {
-        pubKeyX: Fr.fromHexString(keys.pubKeyX),
-        pubKeyY: Fr.fromHexString(keys.pubKeyY),
+        pubKeyX: Buffer32.fromString(keys.pubKeyX),
+        pubKeyY: Buffer32.fromString(keys.pubKeyY),
         x25519PubKey: Buffer32.fromString(keys.x25519PubKey),
       },
     };
@@ -350,12 +352,10 @@ export class TEEPortalContract {
     /** COSE signature over `attestationTbs`; `validateAttestation`'s second arg. Pass empty bytes
      *  for fixtures whose signature is embedded in `attestationTbs` (mock validator). */
     signature: Buffer,
-    /** Grumpkin pubkey X coordinate. */
-    pubKeyX: Fr,
-    /** Grumpkin pubkey Y coordinate. */
-    pubKeyY: Fr,
-    /** L1 eth address derived from the enclave's secp256k1 keypair. */
-    tee: EthAddress,
+    /** Enclave secp256k1 signing pubkey X coordinate (32 bytes BE). */
+    pubKeyX: Buffer32,
+    /** Enclave secp256k1 signing pubkey Y coordinate (32 bytes BE). */
+    pubKeyY: Buffer32,
     /** Raw X25519 (Curve25519) encryption pubkey. */
     x25519PubKey: Buffer32,
     options: WriteOptions = {},
@@ -370,9 +370,8 @@ export class TEEPortalContract {
         cw.registerTee([
           `0x${attestationTbs.toString('hex')}`,
           `0x${signature.toString('hex')}`,
-          pubKeyX.toString(),
-          pubKeyY.toString(),
-          tee.toString(),
+          pubKeyX.toString() as Hex,
+          pubKeyY.toString() as Hex,
           x25519PubKey.toString() as Hex,
         ]),
       options,
@@ -554,8 +553,8 @@ export class TEEPortalContract {
       });
       return {
         tee: EthAddress.fromString(decoded.args.tee),
-        pubKeyX: Fr.fromHexString(decoded.args.pubKeyX),
-        pubKeyY: Fr.fromHexString(decoded.args.pubKeyY),
+        pubKeyX: Buffer32.fromString(decoded.args.pubKeyX),
+        pubKeyY: Buffer32.fromString(decoded.args.pubKeyY),
         x25519PubKey: Buffer32.fromString(decoded.args.x25519PubKey),
         messageKey: Fr.fromHexString(decoded.args.messageKey),
         leafIndex: decoded.args.index,

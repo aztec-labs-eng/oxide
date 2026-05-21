@@ -297,7 +297,7 @@ contract TEEPortalRegisterTEETest is Test {
     bogusSig[0] = bytes1(uint8(bogusSig[0]) ^ 0x01);
 
     vm.expectRevert("invalid sig");
-    portal.registerTee(tbs, bogusSig, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+    portal.registerTee(tbs, bogusSig, teePubKeyX, teePubKeyY, x25519PubKey);
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -317,7 +317,7 @@ contract TEEPortalRegisterTEETest is Test {
     emit TEEAdded(teeEthAddress, teePubKeyX, teePubKeyY, x25519PubKey, bytes32(0), 0);
 
     vm.prank(USER);
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
 
     assertTrue(portal.isTeeActive(teeEthAddress));
     assertFalse(portal.isTeeActive(address(0xB12)));
@@ -347,7 +347,7 @@ contract TEEPortalRegisterTEETest is Test {
 
     vm.prank(USER);
     uint256 gasBefore = gasleft();
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
     uint256 gasUsed = gasBefore - gasleft();
     // Under Jacobian+osaka: cabundle-only baseline ~30M; cabundle + leaf staged ~18M. Leaf
     // staging is still effective (~12M cheaper) even though the absolute number is over the
@@ -387,7 +387,7 @@ contract TEEPortalRegisterTEETest is Test {
 
     vm.prank(USER);
     uint256 gasBefore = gasleft();
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
     uint256 gasUsed = gasBefore - gasleft();
     // With cabundle + leaf + attestation-sig all staged, registerTee only does CBOR parsing +
     // PCR0/user_data checks + storage write + L2 mirror message. Must stay under the osaka per-tx
@@ -410,7 +410,7 @@ contract TEEPortalRegisterTEETest is Test {
     _approvePcr0();
 
     (bytes memory tbs, bytes memory signature) = _attestation();
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
 
     assertTrue(portal.isTeeActive(teeEthAddress));
     (bytes32 pcr0Hash, TEERegistrationLib.TEEKeys memory keys) = portal.$teeBindings(teeEthAddress);
@@ -425,7 +425,7 @@ contract TEEPortalRegisterTEETest is Test {
     // cabundle or approve PCR0 here.
     (bytes memory tbs, bytes memory signature) = _attestation();
     vm.expectRevert(TEEPortal.Uninitialized.selector);
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
   }
 
   function test_GivenPcr0IsNotApproved_WhenRegisterTeeIsCalled() external {
@@ -434,7 +434,7 @@ contract TEEPortalRegisterTEETest is Test {
 
     (bytes memory tbs, bytes memory signature) = _attestation();
     vm.expectRevert(abi.encodeWithSelector(TEERegistrationLib.UnapprovedTEEPcr0.selector, keccak256(pcr0)));
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
   }
 
   function test_GivenAttestationIsStale_WhenRegisterTeeIsCalled() external {
@@ -449,13 +449,14 @@ contract TEEPortalRegisterTEETest is Test {
 
     (bytes memory tbs, bytes memory signature) = _attestation();
     vm.expectRevert(TEERegistrationLib.StaleTEEAttestation.selector);
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
   }
 
-  function test_GivenPubKeyDoesNotMatchUserData_WhenRegisterTeeIsCalled() external {
-    // The Grumpkin pubkey passed to `registerTee` is committed inside `user_data`. Submitting an
-    // attestation that commits to one Grumpkin key while passing a different key must fail at
-    // user_data validation: the recomputed sha256 won't match what's in the attestation.
+  function test_GivenTamperedPubKey_WhenRegisterTeeIsCalled() external {
+    // Flipping a bit of an on-curve X almost always produces a coordinate that is not on the
+    // secp256k1 curve, so registration rejects it at the on-curve gate before reaching user_data
+    // validation. Either failure mode rejects the registration; the on-curve check is the earlier
+    // line of defence and is what this test pins.
     _initialize();
     _approvePcr0();
     _stageCabundle();
@@ -463,22 +464,26 @@ contract TEEPortalRegisterTEETest is Test {
     (bytes memory tbs, bytes memory signature) = _attestation();
     bytes32 wrongPubKeyX = bytes32(uint256(teePubKeyX) ^ 1);
 
-    vm.expectRevert(TEERegistrationLib.InvalidTEERegistrationUserData.selector);
-    portal.registerTee(tbs, signature, wrongPubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+    vm.expectRevert(TEERegistrationLib.OffCurveTEEPubKey.selector);
+    portal.registerTee(tbs, signature, wrongPubKeyX, teePubKeyY, x25519PubKey);
   }
 
-  function test_GivenEthAddressDoesNotMatchUserData_WhenRegisterTeeIsCalled() external {
-    // Same shape as the wrong-pubKey case, but tampering the eth address. user_data binds
-    // `(domain, pubKeyX, pubKeyY, tee, x25519PubKey)` — any field off → digest mismatch.
+  function test_GivenWrongOnCurvePubKey_WhenRegisterTeeIsCalled() external {
+    // Distinct from `test_GivenTamperedPubKey...`: pass a pubkey that IS on-curve but is NOT the
+    // one the attestation committed to. Registration must then fall through to the user_data
+    // check and revert with `InvalidTEERegistrationUserData`. We use the secp256k1 generator
+    // `(Gx, Gy)` as a known on-curve point distinct from the fixture's pubkey.
     _initialize();
     _approvePcr0();
     _stageCabundle();
 
+    bytes32 generatorX = bytes32(0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798);
+    bytes32 generatorY = bytes32(0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8);
+
     (bytes memory tbs, bytes memory signature) = _attestation();
-    address wrongTee = address(uint160(teeEthAddress) ^ uint160(1));
 
     vm.expectRevert(TEERegistrationLib.InvalidTEERegistrationUserData.selector);
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, wrongTee, x25519PubKey);
+    portal.registerTee(tbs, signature, generatorX, generatorY, x25519PubKey);
   }
 
   function test_GivenTeeIsAlreadyRegistered_WhenRegisterTeeIsCalled() external {
@@ -487,10 +492,10 @@ contract TEEPortalRegisterTEETest is Test {
     _stageCabundle();
 
     (bytes memory tbs, bytes memory signature) = _attestation();
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
 
     vm.expectRevert(TEERegistrationLib.AlreadyRegistered.selector);
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
   }
 
   function test_GivenPcr0IsRevoked_WhenIsTeeActiveIsCalled() external {
@@ -503,7 +508,7 @@ contract TEEPortalRegisterTEETest is Test {
     _stageCabundle();
 
     (bytes memory tbs, bytes memory signature) = _attestation();
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, teeEthAddress, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
     assertTrue(portal.isTeeActive(teeEthAddress));
 
     vm.prank(OWNER);

@@ -22,7 +22,7 @@ MEASUREMENTS_PATH="${SCRIPT_DIR}/measurements.json"
 SOURCE_HASH=$(
     {
         find \
-            "${REPO_ROOT}/yarn-project/tee/src" \
+            "${REPO_ROOT}/yarn-project/oxide-lib/src" \
             "${REPO_ROOT}/yarn-project/tee-enclave/src" \
             "${REPO_ROOT}/enclave" \
             -type f \

@@ -30,32 +30,39 @@ pub fn get_claim_content_hash(
 }
 
 // L1 -> L2 signer-registration message content hash. Must match
-// `TEEPortal.sol::addTee`, which calls
-// `sha256ToField(abi.encodeWithSignature("register_signer(address,bytes32,bytes32)", tee, x, y))`
-// byte-for-byte: 4-byte selector || 32-byte left-padded tee address || 32-byte x || 32-byte y = 100 bytes.
-// `EthAddress.to_field().to_be_bytes::<32>()` left-pads the 20-byte address with zeros, matching
-// Solidity ABI encoding of `address` into a 32-byte slot.
+// `TEEPortal.sol::registerTee`, which calls
+// `sha256ToField(abi.encodeWithSignature("register_signer(bytes32,bytes32)", x, y))`
+// byte-for-byte: 4-byte selector || 32-byte x || 32-byte y = 68 bytes.
+//
+// Each secp256k1 coordinate is wider than a BN254 field, so callers pass each as a (hi, lo)
+// u128-bounded field pair: hi holds bytes [0..16] and lo holds bytes [16..32] of the 32-byte
+// coordinate, big-endian.
 pub fn get_register_signer_content_hash(
-    tee: EthAddress,
-    pub_key_x: Field,
-    pub_key_y: Field,
+    pub_key_x_hi: Field,
+    pub_key_x_lo: Field,
+    pub_key_y_hi: Field,
+    pub_key_y_lo: Field,
 ) -> Field {
-    let mut hash_bytes = [0 as u8; 100];
-    let tee_bytes: [u8; 32] = tee.to_field().to_be_bytes();
-    let x_bytes: [u8; 32] = pub_key_x.to_be_bytes();
-    let y_bytes: [u8; 32] = pub_key_y.to_be_bytes();
+    let mut hash_bytes = [0 as u8; 68];
+    // Each half is bounded to fit in a u128 (16 bytes). `Field::to_be_bytes::<16>` returns the
+    // big-endian 16-byte encoding; bytes above 2^128 would silently truncate, so callers must
+    // ensure each half is in range.
+    let x_hi_bytes: [u8; 16] = pub_key_x_hi.to_be_bytes();
+    let x_lo_bytes: [u8; 16] = pub_key_x_lo.to_be_bytes();
+    let y_hi_bytes: [u8; 16] = pub_key_y_hi.to_be_bytes();
+    let y_lo_bytes: [u8; 16] = pub_key_y_lo.to_be_bytes();
 
-    let selector = comptime {
-        keccak256::keccak256("register_signer(address,bytes32,bytes32)".as_bytes(), 40)
-    };
+    let selector =
+        comptime { keccak256::keccak256("register_signer(bytes32,bytes32)".as_bytes(), 32) };
 
     for i in 0..4 {
         hash_bytes[i] = selector[i];
     }
-    for i in 0..32 {
-        hash_bytes[i + 4] = tee_bytes[i];
-        hash_bytes[i + 36] = x_bytes[i];
-        hash_bytes[i + 68] = y_bytes[i];
+    for i in 0..16 {
+        hash_bytes[i + 4] = x_hi_bytes[i];
+        hash_bytes[i + 20] = x_lo_bytes[i];
+        hash_bytes[i + 36] = y_hi_bytes[i];
+        hash_bytes[i + 52] = y_lo_bytes[i];
     }
 
     sha256_to_field(hash_bytes)

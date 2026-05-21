@@ -1,4 +1,4 @@
-import type { AttestationProvider } from '@oxide/tee/attestation.js';
+import type { AttestationProvider } from '@oxide/oxide-lib/attestation.js';
 
 import { spawn } from 'node:child_process';
 

@@ -13,7 +13,7 @@ import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
-import type { TeeSigner } from '@oxide/tee/types.js';
+import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedToken.json' with { type: 'json' };
 import sponsoredFpcJson from '../../artifacts/sponsored_fpc_v4.2.0.json' with { type: 'json' };

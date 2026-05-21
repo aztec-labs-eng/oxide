@@ -1,5 +1,5 @@
 {
-  "name": "@oxide/tee",
+  "name": "@oxide/oxide-lib",
   "version": "0.0.0",
   "private": true,
   "type": "module",

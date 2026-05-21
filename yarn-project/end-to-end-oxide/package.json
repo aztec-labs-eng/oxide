@@ -31,8 +31,9 @@
     "@oxide/escape-door-proof": "workspace:^",
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/oxide-client": "workspace:^",
-    "@oxide/tee": "workspace:^",
-    "@oxide/tee-attestation": "workspace:^"
+    "@oxide/oxide-lib": "workspace:^",
+    "@oxide/tee-attestation": "workspace:^",
+    "@oxide/tee-enclave": "workspace:^"
   },
   "devDependencies": {
     "@jest/globals": "^30.0.0",

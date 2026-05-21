@@ -9,7 +9,7 @@ import { CompleteAddress } from '@aztec/stdlib/contract';
 import { NullifierLeafPreimage } from '@aztec/stdlib/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
-import type { GrumpkinPoseidonSignature } from '@oxide/tee/types.js';
+import { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
 
 // Must stay in lockstep with `FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT` in
 // `noir-projects/frozen_notes_escape_door/src/main.nr` and on the L1 portal.

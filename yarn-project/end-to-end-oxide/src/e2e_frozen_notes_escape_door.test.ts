@@ -16,7 +16,7 @@ import {
   isFrozenNoteWithdrawn,
 } from '@oxide/oxide-client/frozen_notes.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
-import type { FrozenNotesEscapeDoorFinalizationOutput, TeeSigner } from '@oxide/tee/types.js';
+import type { FrozenNotesEscapeDoorFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import { jest } from '@jest/globals';
 

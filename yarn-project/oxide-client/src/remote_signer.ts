@@ -1,9 +1,8 @@
-import { Point } from '@aztec/aztec.js/fields';
 import { Buffer32 } from '@aztec/foundation/buffer';
-import type { EthAddress } from '@aztec/stdlib/block';
+import { keccak256 } from '@aztec/foundation/crypto/keccak';
+import { EthAddress } from '@aztec/stdlib/block';
 
 import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
-import type { AttestationData } from '@oxide/tee-attestation/attestation_data.js';
 import {
   type RpcMethod,
   type RpcParams,
@@ -13,9 +12,9 @@ import {
   encodeEncryptedRequest,
   encodeRequest,
   parseInnerResult,
-} from '@oxide/tee/codec.js';
-import { sealRequest } from '@oxide/tee/encryption.js';
-import { FrameReader, frame } from '@oxide/tee/framing.js';
+} from '@oxide/oxide-lib/codec.js';
+import { sealRequest } from '@oxide/oxide-lib/encryption.js';
+import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 import type {
   ExitFinalizationInput,
   ExitFinalizationOutput,
@@ -23,13 +22,25 @@ import type {
   FrozenMessageEscapeDoorFinalizationOutput,
   FrozenNotesEscapeDoorFinalizationInput,
   FrozenNotesEscapeDoorFinalizationOutput,
+  SecpPublicKey,
   SignTokenOperationOutput,
   TeeSigner,
   TokenOperation,
-} from '@oxide/tee/types.js';
+} from '@oxide/oxide-lib/types.js';
+import type { AttestationData } from '@oxide/tee-attestation/attestation_data.js';
 
 export interface RemoteTeeSignerOptions {
   timeoutMs?: number;
+}
+
+/**
+ * Derive an enclave's L1 eth address from its secp256k1 pubkey. Mirrors the on-chain derivation
+ * `address(uint160(uint256(keccak256(abi.encodePacked(pubKeyX, pubKeyY)))))` in `TEEPortal.sol`,
+ * which is how the registration storage key is computed without trusting a caller-supplied address.
+ */
+function ethAddressFromSecpPublicKey(publicKey: SecpPublicKey): EthAddress {
+  const hash = keccak256(Buffer.concat([publicKey.x.toBuffer(), publicKey.y.toBuffer()]));
+  return new EthAddress(hash.subarray(12));
 }
 
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -65,10 +76,11 @@ export class RemoteTeeSigner implements TeeSigner {
   }
 
   /**
-   * Fetch the enclave's boot attestation, look up the on-chain TEE binding the portal has for
-   * its eth address, and assert (a) the binding exists, (b) its PCR0 is in the approved set,
-   * and (c) the attestation's `(grumpkin pubkey, x25519 pubkey)` match the binding's keys.
-   * Throws on any mismatch — never returns a signer pointing at unverified key material.
+   * Fetch the enclave's boot attestation, derive the enclave's L1 eth address from the attested
+   * secp256k1 pubkey, look up the on-chain TEE binding under that address, and assert (a) the
+   * binding exists, (b) its PCR0 is in the approved set, and (c) the attestation's
+   * `(secp256k1 pubkey, x25519 pubkey)` match the binding's keys. Throws on any mismatch — never
+   * returns a signer pointing at unverified key material.
    */
   static async connect(
     url: string,
@@ -76,7 +88,9 @@ export class RemoteTeeSigner implements TeeSigner {
     options: RemoteTeeSignerOptions = {},
   ): Promise<RemoteTeeSigner> {
     const attestation = await RemoteTeeSigner.getAttestation(url, options.timeoutMs);
-    const { publicKeyX, publicKeyY, ethAddress, encryptionPublicKey } = attestation.userData;
+    const { publicKeyX, publicKeyY, encryptionPublicKey } = attestation.userData;
+
+    const ethAddress = ethAddressFromSecpPublicKey({ x: publicKeyX, y: publicKeyY });
 
     const binding = await portal.getTeeBinding(ethAddress);
     if (!binding || binding.pcr0Hash.isZero()) {
@@ -104,12 +118,15 @@ export class RemoteTeeSigner implements TeeSigner {
     return await decodeResponse('getAttestation', respJson);
   }
 
-  get publicKey(): Point {
-    return new Point(this.attestation.userData.publicKeyX, this.attestation.userData.publicKeyY, false);
+  get publicKey(): SecpPublicKey {
+    return {
+      x: this.attestation.userData.publicKeyX,
+      y: this.attestation.userData.publicKeyY,
+    };
   }
 
   get ethAddress(): EthAddress {
-    return this.attestation.userData.ethAddress;
+    return ethAddressFromSecpPublicKey(this.publicKey);
   }
 
   get encryptionPublicKey(): Buffer32 {

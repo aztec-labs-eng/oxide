@@ -12,25 +12,25 @@ After `yarn-project/bootstrap.sh build` (so the script is compiled to
 ```sh
 rm -rf src/fixtures/generated
 node dest/fixtures/gen_test_attestation.js \
-  --cabundleCount 2 \
+  --cabundleCount 1 \
   --out src/fixtures/generated
 ```
 
-`--cabundleCount 2` mints 2 intermediate CAs between the test root and the leaf so the test
+`--cabundleCount 1` mints 1 intermediate CA between the test root and the leaf so the test
 exercises the `verifyTeeCACert` staging path. Keep in sync with whatever the test loops over
 (`cabundleCount` is recorded in `summary.json` and read back by the test).
 
-The signing pubkey (`teePubKeyX/Y`), eth address (`teeEthAddress`), X25519 encryption key, and
-PCR0 default to fresh values on each run; pass `--pubKeyX`/`--pubKeyY`/`--ethAddress`/
-`--x25519PubKey`/`--pcr0` to pin them.
+The signing pubkey (`teePubKeyX/Y`), X25519 encryption key, and PCR0 default to fresh values on
+each run; pass `--pubKeyX`/`--pubKeyY`/`--x25519PubKey`/`--pcr0` to pin them. The L1 eth address
+(`teeEthAddress`) is always derived from the signing pubkey via keccak.
 
-The generated `user_data` only commits to `(domain, pubKeyX, pubKeyY, ethAddress, x25519PubKey)`
-— bridge-context fields (portal, chainId, l2Bridge, rollupVersion) are intentionally NOT bound,
-because the enclave bakes them into its image and PCR0 already commits to them. As a result the
-test deploys the portal with arbitrary bridge wiring; only the PCR0 hash + signing keys need to
-match the fixture.
+The generated `user_data` only commits to `(domain, pubKeyX, pubKeyY, x25519PubKey)` — bridge-
+context fields (portal, chainId, l2Bridge, rollupVersion) are intentionally NOT bound, because the
+enclave bakes them into its image and PCR0 already commits to them. As a result the test deploys
+the portal with arbitrary bridge wiring; only the PCR0 hash + signing keys need to match the
+fixture.
 
-Requires `openssl` and `cast` (foundry) on `PATH`.
+Requires `openssl` on `PATH`.
 
 ## Files
 
@@ -39,7 +39,6 @@ Requires `openssl` and `cast` (foundry) on `PATH`.
 | `attestation.cose`  | Self-issued COSE_Sign1 document, CBOR-encoded — the input to `registerTee`|
 | `root.der`          | Test root CA cert (P-384, self-signed). Pre-saved by `TestCertManager`    |
 | `cabundle/00.der`   | Intermediate CA, signed by root                                           |
-| `cabundle/01.der`   | Intermediate CA, signed by `cabundle/00.der`                              |
 | `leaf.der`          | Leaf cert that signed the COSE_Sign1, signed by the last intermediate     |
 | `root_args.json`    | `TestCertManager` constructor args (root cert hash / notAfter / pubkey)   |
 | `summary.json`      | Signing keys, PCR0, timestamp, user_data, root cert hash, cabundle count  |

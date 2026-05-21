@@ -7,15 +7,15 @@ import type { CompleteAddress } from '@aztec/stdlib/contract';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { type BlockHeader, OFFCHAIN_MESSAGE_IDENTIFIER, type OffchainEffect, TxHash } from '@aztec/stdlib/tx';
 
-import { extractMetadata } from '@oxide/tee/da_extractors.js';
+import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
 import type {
   DepositClaim,
-  GrumpkinPoseidonSignature,
+  K1NoteSignature,
   NoteData,
   OutboxExit,
   SpendValidationData,
   TokenOperation,
-} from '@oxide/tee/types.js';
+} from '@oxide/oxide-lib/types.js';
 
 import { produceAncestorEffectsHints } from './produce_ancestor_effects_hints.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';
@@ -45,7 +45,7 @@ export const NoteStage = {
 //   [0] typ (u8), [1] amount (u128), [2] owner (AztecAddress), [3] randomness (Field),
 //   [4] storage_slot (Field), [5] proven_note_hash (Field), [6] metadata.stage (u8),
 //   [7] metadata.maybe_note_nonce (Field),
-//   [8..12] signature (s_lo, s_hi, e_lo, e_hi),
+//   [8..12] signature (s_lo, s_hi, r_lo, r_hi),
 //   [12] creation_tx_hash (Field)
 const NULLIFICATION_EFFECT_LEN = 13;
 
@@ -62,7 +62,7 @@ export interface NullificationEffectData {
   provenNoteHash: Fr;
   metadataStage: number;
   metadataMaybeNoteNonce: Fr;
-  signature: GrumpkinPoseidonSignature;
+  signature: K1NoteSignature;
   /**
    * Hash of the tx that created the note being nullified. Recorded by the recipient's
    * `note_handler` during sync (see asserted_token_contract/src/delivery.nr) and read
@@ -167,7 +167,7 @@ export function collectTokenEffects(
         break;
       }
       case WITHDRAWAL_EFFECT_TYPE:
-        // TODO: Not necessary to collect withdrawal effects for now.
+        // TODO: Collect withdrawal effects.
         break;
       default:
         throw new Error(`Unknown effect type ${typ}`);
@@ -234,8 +234,7 @@ export async function buildTokenOperation(
       const signerApprovalWitness = await fetchSignerApprovalWitness(
         node,
         tokenAddress,
-        creationMetadata.pubKeyX,
-        creationMetadata.pubKeyY,
+        creationMetadata.publicKey(),
         anchorBlockHash,
       );
 
@@ -279,11 +278,12 @@ function parseNullificationEffect(data: Fr[]): NullificationEffectData {
     provenNoteHash: data[5],
     metadataStage: Number(data[6].toBigInt()),
     metadataMaybeNoteNonce: data[7],
+    // Wire order matches Noir `k1_verify::Signature { s_lo, s_hi, r_lo, r_hi }`.
     signature: {
       sLo: data[8],
       sHi: data[9],
-      eLo: data[10],
-      eHi: data[11],
+      rLo: data[10],
+      rHi: data[11],
     },
     creationTxHash: TxHash.fromField(data[12]),
   };

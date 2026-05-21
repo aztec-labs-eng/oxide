@@ -6,8 +6,8 @@ import { Barretenberg } from '@aztec/bb.js';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { EthAddress } from '@aztec/stdlib/block';
 
-import type { AttestationProvider } from '@oxide/tee/attestation.js';
-import type { BridgeContext } from '@oxide/tee/types.js';
+import type { AttestationProvider } from '@oxide/oxide-lib/attestation.js';
+import type { BridgeContext } from '@oxide/oxide-lib/types.js';
 
 import { EnclaveSession, startRpcServer } from './rpc.js';
 
@@ -52,7 +52,10 @@ export async function startEnclave(attestationProvider: AttestationProvider): Pr
   );
 
   const session = await EnclaveSession.create(bridgeContext, attestationProvider);
-  console.log(`[oxide-tee enclave] generated keys eth=${session.bootAttestation.userData.ethAddress}`);
+  console.log(
+    `[oxide-tee enclave] generated keys ` +
+      `secp256k1Pub=(0x${session.bootAttestation.userData.publicKeyX.toString()}, 0x${session.bootAttestation.userData.publicKeyY.toString()})`,
+  );
 
   const server = startRpcServer(session, { host: '127.0.0.1', port: LISTEN_PORT }, err =>
     console.error('[oxide-tee enclave] socket error:', err),

@@ -143,8 +143,8 @@ admin: {
     /** constructor(portal_address: struct, name: string, symbol: string, decimals: integer, minter: struct, admin: struct) */
     constructor: ((portal_address: EthAddressLike, name: string, symbol: string, decimals: (bigint | number), minter: AztecAddressLike, admin: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** consume_signer_registration(tee: struct, pub_key_x: field, pub_key_y: field, message_leaf_index: field) */
-    consume_signer_registration: ((tee: EthAddressLike, pub_key_x: FieldLike, pub_key_y: FieldLike, message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** consume_signer_registration(pub_key_x_hi: field, pub_key_x_lo: field, pub_key_y_hi: field, pub_key_y_lo: field, message_leaf_index: field) */
+    consume_signer_registration: ((pub_key_x_hi: FieldLike, pub_key_x_lo: FieldLike, pub_key_y_hi: FieldLike, pub_key_y_lo: FieldLike, message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** decimals() */
     decimals: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

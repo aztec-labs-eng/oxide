@@ -9,7 +9,7 @@ import {LibBytes} from "@nitro-validator/LibBytes.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 
 // Forked from lib/nitro-validator/src/CertManager.sol. Bodies of every function are byte-for-byte
-// equivalent to upstream — the ONLY divergence is `_verifySignature`, which now calls into
+// equivalent to upstream — the ONLY divergence is `_verifySignature`, which calls into
 // `ECDSA384Jacobian.verify` instead of solarity's affine `ECDSA384.verify`. Under EIP-7883 (osaka
 // modexp repricing) this cuts one P-384 verify from ~50.9M to ~11.5M gas.
 //

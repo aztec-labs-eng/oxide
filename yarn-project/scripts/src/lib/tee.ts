@@ -1,6 +1,6 @@
 import { TEEPortalContract } from '@oxide/l1-contracts';
 import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
-import type { TeeSigner } from '@oxide/tee/types.js';
+import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 /**
  * Resolve the enclave HTTP endpoint from env. Local dev runs the enclave + proxy on the dev

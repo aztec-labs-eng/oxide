@@ -20,22 +20,21 @@
 //
 //   node ../yarn-project/tee-attestation/dest/fixtures/gen_test_attestation.js \
 //     [--cabundleCount N]               (default: 0; produces a chain root → int_0 → … → int_{N-1} → leaf)
-//     [--pubKeyX 0x...32-byte...]       (default: random Grumpkin-pubkey-shaped Fr — mirrored to L2)
-//     [--pubKeyY 0x...32-byte...]       (default: random; must be supplied together with --pubKeyX)
-//     [--ethAddress 0x...20-byte...]    (default: derived from a fresh, independent secp256k1 keypair)
+//     [--pubKeyX 0x...32-byte...]       (default: X from a fresh secp256k1 keypair; mirrored to L2)
+//     [--pubKeyY 0x...32-byte...]       (default: paired Y; must be supplied together with --pubKeyX)
 //     [--x25519PubKey 0x...32-byte...]  (default: random 32 bytes)
 //     [--pcr0 0x...96 hex chars...]     (default: SHA-384 of "oxide-test-pcr0" / 48 bytes)
 //     [--out <dir>]                     (omit → no disk writes; the CLI prints summary.json to stdout)
 //
 // The user_data hash is computed via `computeAttestationUserData` so the script and the
-// on-chain validator (and the TS verifier) bind the exact same 128-byte preimage. Bridge-context
+// on-chain validator (and the TS verifier) bind the exact same 108-byte preimage. Bridge-context
 // fields (portal, chainId, l2Bridge, rollupVersion) are intentionally absent — they're compiled
-// into the enclave image, so PCR0 already commits to them.
+// into the enclave image, so PCR0 already commits to them. The L1 eth address used as the
+// `$teeBindings` storage key is derived from `(pubKeyX || pubKeyY)` via keccak on registration.
 //
 // Requires: `openssl` on PATH.
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { keccak256 } from '@aztec/foundation/crypto/keccak';
-import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { execFileSync } from 'node:child_process';
@@ -102,14 +101,12 @@ keyUsage = critical, digitalSignature, cRLSign, keyCertSign
 export interface TestAttestationOptions {
   /** Number of intermediate CAs between root and leaf. Default 0. */
   cabundleCount?: number;
-  /** Grumpkin-pubkey X. Default `Fr.random()`. Must be supplied together with `pubKeyY`. */
-  pubKeyX?: Fr;
-  /** Grumpkin-pubkey Y. Default `Fr.random()`. */
-  pubKeyY?: Fr;
-  /** L1 eth address. Default derived from a fresh secp256k1 keypair so it looks like a real
-   *  L1 ECDSA-recoverable identity. */
-  ethAddress?: EthAddress;
-  /** Raw X25519 (Curve25519) encryption pubkey. Default `Fr.random().toBuffer()` wrapped. */
+  /** Secp256k1 pubkey X (32 bytes big-endian). Defaults to a coordinate from a fresh secp256k1
+   *  keypair so the fixture has a real on-curve point. Must be supplied together with `pubKeyY`. */
+  pubKeyX?: Buffer32;
+  /** Secp256k1 pubkey Y (32 bytes big-endian). Default: paired with the auto-generated `pubKeyX`. */
+  pubKeyY?: Buffer32;
+  /** Raw X25519 (Curve25519) encryption pubkey. Default `Buffer32.random()`. */
   x25519PubKey?: Buffer32;
   /** 48-byte PCR0 measurement. Default SHA-384 of `"oxide-test-pcr0"`. (Foundation has no
    *  `Buffer48`, so this stays as a raw `Buffer`.) */
@@ -140,8 +137,10 @@ export interface Summary {
   timestampMillis: number;
   moduleId: string;
   pcr0: Buffer;
-  teePubKeyX: Fr;
-  teePubKeyY: Fr;
+  teePubKeyX: Buffer32;
+  teePubKeyY: Buffer32;
+  /** Derived from `(teePubKeyX || teePubKeyY)` via the same keccak shape `TEEPortal.sol::registerTee`
+   *  uses on L1. Kept in the summary for human-readable test fixtures. */
   teeEthAddress: EthAddress;
   x25519PubKey: Buffer32;
   userData: Buffer32;
@@ -470,10 +469,18 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
     throw new Error('pubKeyX and pubKeyY must be supplied together');
   }
 
-  const publicKeyX = opts.pubKeyX ?? Fr.random();
-  const publicKeyY = opts.pubKeyY ?? Fr.random();
+  let publicKeyX: Buffer32;
+  let publicKeyY: Buffer32;
+  if (opts.pubKeyX && opts.pubKeyY) {
+    publicKeyX = opts.pubKeyX;
+    publicKeyY = opts.pubKeyY;
+  } else {
+    const fresh = freshSecpPubKey();
+    publicKeyX = fresh.x;
+    publicKeyY = fresh.y;
+  }
   const x25519PubKey = opts.x25519PubKey ?? Buffer32.random();
-  const ethAddress = opts.ethAddress ?? freshEthAddress();
+  const ethAddress = ethAddressFromSecpPubKey(publicKeyX, publicKeyY);
   const pcr0 = opts.pcr0 ?? LOCAL_DEV_PCR0;
   const timestampMillis = opts.timestampMillis ?? Date.now();
 
@@ -482,7 +489,6 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
   const userData = computeAttestationUserData({
     publicKeyX,
     publicKeyY,
-    ethAddress,
     encryptionPublicKey: x25519PubKey,
   });
 
@@ -625,15 +631,15 @@ ${flagLines}
 exercises the \`verifyTeeCACert\` staging path. Keep in sync with whatever the test loops over
 (\`cabundleCount\` is recorded in \`summary.json\` and read back by the test).
 
-The signing pubkey (\`teePubKeyX/Y\`), eth address (\`teeEthAddress\`), X25519 encryption key, and
-PCR0 default to fresh values on each run; pass \`--pubKeyX\`/\`--pubKeyY\`/\`--ethAddress\`/
-\`--x25519PubKey\`/\`--pcr0\` to pin them.
+The signing pubkey (\`teePubKeyX/Y\`), X25519 encryption key, and PCR0 default to fresh values on
+each run; pass \`--pubKeyX\`/\`--pubKeyY\`/\`--x25519PubKey\`/\`--pcr0\` to pin them. The L1 eth address
+(\`teeEthAddress\`) is always derived from the signing pubkey via keccak.
 
-The generated \`user_data\` only commits to \`(domain, pubKeyX, pubKeyY, ethAddress, x25519PubKey)\`
-— bridge-context fields (portal, chainId, l2Bridge, rollupVersion) are intentionally NOT bound,
-because the enclave bakes them into its image and PCR0 already commits to them. As a result the
-test deploys the portal with arbitrary bridge wiring; only the PCR0 hash + signing keys need to
-match the fixture.
+The generated \`user_data\` only commits to \`(domain, pubKeyX, pubKeyY, x25519PubKey)\` — bridge-
+context fields (portal, chainId, l2Bridge, rollupVersion) are intentionally NOT bound, because the
+enclave bakes them into its image and PCR0 already commits to them. As a result the test deploys
+the portal with arbitrary bridge wiring; only the PCR0 hash + signing keys need to match the
+fixture.
 
 Requires \`openssl\` on \`PATH\`.
 
@@ -692,9 +698,8 @@ function main(): void {
   const args = parseArgs(argv.slice(2));
   const opts: TestAttestationOptions = {
     cabundleCount: args.cabundleCount ? parseInt(args.cabundleCount, 10) : undefined,
-    pubKeyX: args.pubKeyX ? Fr.fromBuffer(parseHex(args.pubKeyX, 32, '--pubKeyX')) : undefined,
-    pubKeyY: args.pubKeyY ? Fr.fromBuffer(parseHex(args.pubKeyY, 32, '--pubKeyY')) : undefined,
-    ethAddress: args.ethAddress ? new EthAddress(parseHex(args.ethAddress, 20, '--ethAddress')) : undefined,
+    pubKeyX: args.pubKeyX ? Buffer32.fromBuffer(parseHex(args.pubKeyX, 32, '--pubKeyX')) : undefined,
+    pubKeyY: args.pubKeyY ? Buffer32.fromBuffer(parseHex(args.pubKeyY, 32, '--pubKeyY')) : undefined,
     x25519PubKey: args.x25519PubKey ? new Buffer32(parseHex(args.x25519PubKey, 32, '--x25519PubKey')) : undefined,
     pcr0: args.pcr0 ? parseHex(args.pcr0, 48, '--pcr0') : undefined,
   };
@@ -844,16 +849,22 @@ function sha384(buf: Buffer): Buffer {
   return createHash('sha384').update(buf).digest();
 }
 
-/** Mint a fresh secp256k1 keypair via openssl and derive an eth address from its pubkey. */
-function freshEthAddress(): EthAddress {
+/** Mint a fresh secp256k1 keypair via openssl and return the pubkey as 32-byte (X, Y). */
+function freshSecpPubKey(): { x: Buffer32; y: Buffer32 } {
   const work = mkdtempSync(join(tmpdir(), 'oxide-tee-'));
   try {
     runOpenssl(['ecparam', '-name', 'secp256k1', '-genkey', '-noout', '-out', `${work}/tee.pem`]);
     const ethPub = pemPubXYFromPriv(`${work}/tee.pem`);
-    return new EthAddress(ethAddressFromPubXY(ethPub.x, ethPub.y));
+    return { x: Buffer32.fromBuffer(ethPub.x), y: Buffer32.fromBuffer(ethPub.y) };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+/** Derive an L1 eth address from a secp256k1 pubkey. Mirrors `TEEPortal.sol::registerTee`'s
+ *  on-chain derivation. */
+function ethAddressFromSecpPubKey(x: Buffer32, y: Buffer32): EthAddress {
+  return new EthAddress(ethAddressFromPubXY(x.toBuffer(), y.toBuffer()));
 }
 
 // ──────────────────────────────────────────────────────────────────────────────

@@ -4,8 +4,8 @@ import type { BlockHash } from '@aztec/stdlib/block';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import type { TxHash } from '@aztec/stdlib/tx';
 
-import { extractMetadata } from '@oxide/tee/da_extractors.js';
-import type { GrumpkinPoseidonSignature } from '@oxide/tee/types.js';
+import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
+import type { K1NoteSignature } from '@oxide/oxide-lib/types.js';
 
 /**
  * Tag that `publish_withdrawal` (asserted_token_contract/src/withdrawal.nr) places at the start
@@ -20,7 +20,7 @@ const WITHDRAWAL_PUBLISHING_TAG = sha256ToField([Buffer.from('withdrawalPublishi
  *   fields[1]: WITHDRAWAL_PUBLISHING_TAG
  *   fields[2]: l1Recipient (as Field)
  *   fields[3]: amount (as Field)
- *   fields[4..8]: signature (sLo, sHi, eLo, eHi)
+ *   fields[4..8]: signature (sLo, sHi, rLo, rHi)  -- Noir `k1_verify::Signature` field order
  */
 const TAG_INDEX = 1;
 const L1_RECIPIENT_INDEX = 2;
@@ -30,7 +30,7 @@ const SIGNATURE_OFFSET = 4;
 export interface PublishedWithdrawal {
   l1Recipient: EthAddress;
   amount: bigint;
-  signature: GrumpkinPoseidonSignature;
+  signature: K1NoteSignature;
   anchorBlockHash: BlockHash;
 }
 
@@ -53,11 +53,11 @@ export async function fetchPublishedWithdrawal(node: AztecNode, txHash: TxHash):
 
   const l1Recipient = EthAddress.fromField(fields[L1_RECIPIENT_INDEX]);
   const amount = fields[AMOUNT_INDEX].toBigInt();
-  const signature: GrumpkinPoseidonSignature = {
+  const signature: K1NoteSignature = {
     sLo: fields[SIGNATURE_OFFSET],
     sHi: fields[SIGNATURE_OFFSET + 1],
-    eLo: fields[SIGNATURE_OFFSET + 2],
-    eHi: fields[SIGNATURE_OFFSET + 3],
+    rLo: fields[SIGNATURE_OFFSET + 2],
+    rHi: fields[SIGNATURE_OFFSET + 3],
   };
 
   const metadata = extractMetadata(effect);

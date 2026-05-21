@@ -11,7 +11,7 @@
 //
 // The bridge context (l1Portal, chainId, l2Bridge, rollupVersion) is read from env at boot.
 // In production these env vars are baked into the EIF via Dockerfile ARGs so they end up inside
-// PCR0; the protocol-wide constant secret is hardcoded in `@oxide/tee/types.ts`.
+// PCR0; the protocol-wide constant secret is hardcoded in `@oxide/oxide-lib/types.ts`.
 import { NsmAttestationProvider } from './attestation.js';
 import { startEnclave } from './start.js';
 

@@ -660,7 +660,7 @@ jobs:
       - name: Build @oxide/scripts and its workspace deps topologically
         # `yarn workspace @oxide/scripts build` only compiles scripts' own
         # `src/`. Its workspace deps (@oxide/l1-contracts, @oxide/oxide-client,
-        # @oxide/tee, @oxide/tee-attestation, @oxide/tee-enclave) all expose
+        # @oxide/oxide-lib, @oxide/tee-attestation, @oxide/tee-enclave) all expose
         # `exports: { ".": "./dest/index.js" }`, so tsc resolution requires
         # each dep's `dest/` to exist first. `foreach -Rt --from` does the
         # topological closure rooted at @oxide/scripts.

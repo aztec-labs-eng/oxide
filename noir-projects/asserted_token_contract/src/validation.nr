@@ -5,7 +5,7 @@ use super::{
         extract_tee_notes_da_component, extract_tee_required_nullifiers_da_component, MAX_EXITS,
         TEEMetadata,
     },
-    schnorr::Signature,
+    k1_verify::Signature,
     utils::is_block_in_archive,
 };
 use aztec::{
@@ -90,17 +90,24 @@ fn validate_signature(
     aztec::protocol::logging::debug_log("Validating signature");
 
     aztec::protocol::logging::debug_log_format(
-        "Public key: {0}, {1}",
-        [da_components.metadata.pub_key_x, da_components.metadata.pub_key_y],
+        "Public key x: {0}, {1}",
+        [da_components.metadata.pub_key_x_hi, da_components.metadata.pub_key_x_lo],
+    );
+    aztec::protocol::logging::debug_log_format(
+        "Public key y: {0}, {1}",
+        [da_components.metadata.pub_key_y_hi, da_components.metadata.pub_key_y_lo],
     );
     aztec::protocol::logging::debug_log_format("Signature: {}", signature.serialize());
     aztec::protocol::logging::debug_log_format("Signed data: {}", signed_data.serialize());
 
-    crate::schnorr::verify(
-        da_components.metadata.pub_key_x,
-        da_components.metadata.pub_key_y,
+    // Poseidon2-hash the serialized TeeSignedData and verify the ECDSA-secp256k1 signature over
+    // the resulting field with the registered public key.
+    let msg_hash = poseidon2_hash(signed_data.serialize());
+    crate::k1_verify::safe_verify_signature(
+        [da_components.metadata.pub_key_x_hi as u128, da_components.metadata.pub_key_x_lo as u128],
+        [da_components.metadata.pub_key_y_hi as u128, da_components.metadata.pub_key_y_lo as u128],
         signature,
-        signed_data.serialize(),
+        msg_hash,
     )
 }
 
@@ -180,7 +187,12 @@ unconstrained fn validate_signer_registration(metadata: TEEMetadata) -> bool {
     let util_ctx = UtilityContext::new();
     let approved_signers: Map<Field, PublicMutable<bool, UtilityContext>, UtilityContext> =
         Map::new(util_ctx, APPROVED_SIGNERS_SLOT);
-    let signer_key = poseidon2_hash([metadata.pub_key_x, metadata.pub_key_y]);
+    let signer_key = poseidon2_hash([
+        metadata.pub_key_x_hi,
+        metadata.pub_key_x_lo,
+        metadata.pub_key_y_hi,
+        metadata.pub_key_y_lo,
+    ]);
     approved_signers.at(signer_key).read()
 }
 
@@ -220,19 +232,14 @@ pub unconstrained fn validate_note(
 
         let da_components = DAComponents::from_effect(effect);
 
+        // ugly indentation because we don't have early returns ):
         if da_components.is_none() {
             Option::none()
         } else {
             let da_components = da_components.unwrap_unchecked();
 
-            let is_valid = validate_signature(
-                note.signature,
-                TEE_SIG_DOMAIN_NOTE,
-                contract_address,
-                siloed_note_hash,
-                da_components,
-            )
-                & validate_siloed_vs_unique_note_hash(siloed_note_hash, effect)
+            // Validate everything but the signature
+            let valid_conditions = validate_siloed_vs_unique_note_hash(siloed_note_hash, effect)
                 & validate_required_nullifiers(da_components.required_nullifiers, effect)
                 & validate_siloed_note_hash_in_tee_notes(
                     siloed_note_hash,
@@ -245,8 +252,21 @@ pub unconstrained fn validate_note(
                 & validate_signer_registration(da_components.metadata)
                 & validate_anchor_block_hash_in_the_past(da_components.metadata);
 
-            if is_valid {
-                fetch_unique_note_hash(siloed_note_hash, effect)
+            if valid_conditions {
+                // Now validate the signature. We do this last because the signature verification can panic if the public key is
+                // not on the curve. However we have validated before that the public key has been registered, so validated on l1
+                // to be on the curve.
+                if validate_signature(
+                    note.signature,
+                    TEE_SIG_DOMAIN_NOTE,
+                    contract_address,
+                    siloed_note_hash,
+                    da_components,
+                ) {
+                    fetch_unique_note_hash(siloed_note_hash, effect)
+                } else {
+                    Option::none()
+                }
             } else {
                 Option::none()
             }

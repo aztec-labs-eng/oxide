@@ -14,14 +14,14 @@ import { computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 import type { TxHash, TxReceipt } from '@aztec/stdlib/tx';
 
 import type { ContractWriteResult, DepositEvent, TEEPortalContract, WriteOptions } from '@oxide/l1-contracts';
-import { computeStealthRecipientHash, getWithdrawContentHash } from '@oxide/tee/oxide/content_hash.js';
+import { computeStealthRecipientHash, getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import type {
   ExitFinalizationOutput,
-  GrumpkinPoseidonSignature,
+  K1NoteSignature,
   SignTokenOperationOutput,
   TeeSigner,
   TokenOperation,
-} from '@oxide/tee/types.js';
+} from '@oxide/oxide-lib/types.js';
 
 import { type ArchiveRef, resolveArchive } from './archive_ref.js';
 import { buildFrozenMessageEscapeDoorProof } from './frozen_message.js';
@@ -313,7 +313,7 @@ export async function withdrawFrozenMessage(
 interface WithdrawalInputs {
   txHash: TxHash;
   anchorBlockHash: BlockHash;
-  exitSignature: GrumpkinPoseidonSignature;
+  exitSignature: K1NoteSignature;
   l1Recipient: EthAddress;
   amount: bigint;
 }
@@ -459,7 +459,7 @@ async function signWithdrawFinalization(
     /** Hash of the burn-side anchor block (operation anchor). */
     anchorBlockHash: BlockHash;
     /** TEE exit signature. */
-    exitSignature: GrumpkinPoseidonSignature;
+    exitSignature: K1NoteSignature;
     archive: ArchiveRef;
     l1Recipient: EthAddress;
     amount: bigint;
@@ -482,8 +482,7 @@ async function signWithdrawFinalization(
   const signerApprovalWitness = await fetchSignerApprovalWitness(
     node,
     contract,
-    signer.publicKey.x,
-    signer.publicKey.y,
+    signer.publicKey,
     await hints.txEffectsHints.txBlockHeader.hash(),
   );
 

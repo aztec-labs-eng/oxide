@@ -29,7 +29,7 @@ import type {
   GrumpkinPoseidonSignature,
   SpendValidationData,
   TeeSigner,
-} from '@oxide/tee/types.js';
+} from '@oxide/oxide-lib/types.js';
 
 import type { ArchiveRef } from './archive_ref.js';
 import { buildSeedCapsule } from './capsules.js';

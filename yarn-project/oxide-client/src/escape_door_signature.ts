@@ -28,7 +28,7 @@ import { Fr } from '@aztec/foundation/curves/bn254';
 import { GrumpkinScalar, Point } from '@aztec/foundation/curves/grumpkin';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { GrumpkinPoseidonSignature } from '@oxide/tee/types.js';
+import { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
 
 const TWO_POW_128 = 1n << 128n;
 
