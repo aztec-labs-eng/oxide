@@ -45,9 +45,28 @@ module "github_oidc" {
       ]
     }
 
+    # cd-infra-dev: the role cd-dev.yml's terraform-apply job assumes. It owns
+    # the whole `terraform/envs/dev` config, which includes IAM resources — the
+    # OIDC provider, these very roles, and the nitro-host instance role. Reading
+    # and writing those is exactly what PowerUserAccess (cd-dev) is denied, so
+    # the apply runs under AdministratorAccess here. Keeping infra apply on a
+    # distinct role preserves the cd-dev invariant that the app-deploy role can
+    # never mint a role.
+    #
+    # Two trusted subjects, mirroring cd-dev:
+    #   - environment:dev      — the live path. terraform-apply references the
+    #     `dev` GitHub Environment, so its OIDC token carries sub
+    #     `repo:.../oxide:environment:dev` for BOTH triggers (tag push and
+    #     `gh workflow run cd-dev.yml --ref <branch>`). This is what the job
+    #     actually presents.
+    #   - ref:refs/heads/main  — reserved for a future merge-to-main infra
+    #     pipeline; no workflow assumes it via this subject today.
     "cd-infra-dev" = {
-      description      = "terraform apply against the dev env on every merge to main."
-      subject_patterns = ["repo:aztec-labs-eng/oxide:ref:refs/heads/main"]
+      description = "cd-dev.yml terraform-apply role. AdministratorAccess; owns dev infra incl. IAM."
+      subject_patterns = [
+        "repo:aztec-labs-eng/oxide:environment:dev",
+        "repo:aztec-labs-eng/oxide:ref:refs/heads/main",
+      ]
       managed_policy_arns = [
         "arn:aws:iam::aws:policy/AdministratorAccess",
       ]
