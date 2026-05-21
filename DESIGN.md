@@ -146,10 +146,10 @@ On L2, anyone can then consume that L1→L2 message into the `approved_signers` 
 To deposit, a user first derives a `recipientHash` which commits to the L2 recipient address in a way that is hiding to people seeing it on L1. The `sharedSecret` here may be derived using fancy tricks from stealth addresses and ENS.
 
 $$
-\texttt{recipientHash} = \mathcal{H}(\texttt{DOMAIN} \,||\, \texttt{chainId} \,||\, \texttt{portal} \,||\, \mathcal{H}(\texttt{sharedSecret} \,||\, \texttt{recipient}))
+\texttt{recipientHash} = \mathcal{H}(\texttt{DOMAIN} \,||\, \texttt{sharedSecret} \,||\, \texttt{recipient})
 $$
 
-The `recipientHash` and `amount` are added as a cross-chain message to the L1 inbox. The `amount` is restricted by both a per-tx limit and a token-bucket global limit (`Caps`), which protect against unbounded escrow drainage on the deposit side. Withdrawals are intentionally uncapped.
+The `recipientHash` and `amount` are added as a cross-chain message to the L1 inbox. Per-portal-per-chain binding is carried by the L1→L2 message envelope itself (which embeds the L1 portal address, the L1 chain id, the L2 bridge address, and the rollup version), so the same `recipientHash` on a different portal or chain produces a different message hash and cannot be claimed cross-bridge. The `amount` is restricted by both a per-tx limit and a token-bucket global limit (`Caps`), which protect against unbounded escrow drainage on the deposit side. Withdrawals are intentionally uncapped.
 
 Furthermore, the transaction is only accepted at the L1 contract if the depositor passes a pluggable compliance check, expected to be Predicate-style.
 

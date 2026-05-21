@@ -1,4 +1,8 @@
-use aztec::protocol::{address::{AztecAddress, EthAddress}, hash::sha256_to_field, traits::ToField};
+use aztec::protocol::{
+    address::{AztecAddress, EthAddress},
+    hash::sha256_to_field,
+    traits::{FromField, ToField},
+};
 
 // Oxide deposit/withdraw uses a constant zero-secret since there is no per-deposit secret
 // to exchange. `compute_secret_hash(CONSTANT_SECRET)` must equal the TEEPortal.sol
@@ -19,12 +23,9 @@ pub global DOMAIN_MAGIC: [u8; 16] = [
 pub fn get_claim_content_hash(
     shared_secret: Field,
     recipient: AztecAddress,
-    portal: EthAddress,
-    l1_chain_id: Field,
     amount: u128,
 ) -> Field {
-    let recipient_hash =
-        compute_stealth_recipient_hash(shared_secret, recipient, portal, l1_chain_id);
+    let recipient_hash = compute_stealth_recipient_hash(shared_secret, recipient);
     let content_hash = compute_claim_content_hash(recipient_hash, amount);
     content_hash
 }
@@ -43,7 +44,6 @@ pub fn get_register_signer_content_hash(
     pub_key_y_hi: Field,
     pub_key_y_lo: Field,
 ) -> Field {
-    let mut hash_bytes = [0 as u8; 68];
     // Each half is bounded to fit in a u128 (16 bytes). `Field::to_be_bytes::<16>` returns the
     // big-endian 16-byte encoding; bytes above 2^128 would silently truncate, so callers must
     // ensure each half is in range.
@@ -52,19 +52,12 @@ pub fn get_register_signer_content_hash(
     let y_hi_bytes: [u8; 16] = pub_key_y_hi.to_be_bytes();
     let y_lo_bytes: [u8; 16] = pub_key_y_lo.to_be_bytes();
 
-    let selector =
-        comptime { keccak256::keccak256("register_signer(bytes32,bytes32)".as_bytes(), 32) };
-
-    for i in 0..4 {
-        hash_bytes[i] = selector[i];
-    }
-    for i in 0..16 {
-        hash_bytes[i + 4] = x_hi_bytes[i];
-        hash_bytes[i + 20] = x_lo_bytes[i];
-        hash_bytes[i + 36] = y_hi_bytes[i];
-        hash_bytes[i + 52] = y_lo_bytes[i];
-    }
-
+    let selector: [u8; 4] = comptime {
+        let h: [u8; 32] = keccak256::keccak256("register_signer(bytes32,bytes32)".as_bytes(), 32);
+        [h[0], h[1], h[2], h[3]]
+    };
+    let hash_bytes =
+        selector.concat(x_hi_bytes).concat(x_lo_bytes).concat(y_hi_bytes).concat(y_lo_bytes);
     sha256_to_field(hash_bytes)
 }
 
@@ -74,81 +67,102 @@ pub fn get_register_signer_content_hash(
 // EthAddress is 20 bytes but `to_field().to_be_bytes::<32>()` left-pads with zeros, which is exactly
 // how Solidity ABI-encodes `address` into a 32-byte slot.
 pub fn get_withdraw_content_hash(l1_recipient: EthAddress, amount: u128) -> Field {
-    let mut hash_bytes = [0 as u8; 68];
+    let selector: [u8; 4] = comptime {
+        let h: [u8; 32] = keccak256::keccak256("withdraw(address,uint256)".as_bytes(), 25);
+        [h[0], h[1], h[2], h[3]]
+    };
     let recipient_bytes: [u8; 32] = l1_recipient.to_field().to_be_bytes();
     let amount_bytes: [u8; 32] = (amount as Field).to_be_bytes();
-
-    let selector = comptime { keccak256::keccak256("withdraw(address,uint256)".as_bytes(), 25) };
-
-    for i in 0..4 {
-        hash_bytes[i] = selector[i];
-    }
-    for i in 0..32 {
-        hash_bytes[i + 4] = recipient_bytes[i];
-        hash_bytes[i + 36] = amount_bytes[i];
-    }
-
+    let hash_bytes = selector.concat(recipient_bytes).concat(amount_bytes);
     sha256_to_field(hash_bytes)
-}
-
-// Binds a shared secret to a specific recipient. The resulting tag is a public
-// commitment - it is safe for the depositor to compute on L1 and for tests or a
-// TS mirror to compute out-of-circuit.
-fn compute_stealth_tag(shared_secret: Field, recipient: AztecAddress) -> Field {
-    let mut bytes = [0 as u8; 64];
-    let secret_bytes: [u8; 32] = shared_secret.to_be_bytes();
-    let recipient_bytes: [u8; 32] = recipient.to_field().to_be_bytes();
-    for i in 0..32 {
-        bytes[i] = secret_bytes[i];
-        bytes[i + 32] = recipient_bytes[i];
-    }
-    sha256_to_field(bytes)
 }
 
 // The `recipientHash` the depositor passes to TEEPortal.sol must be derived from
 // this exact formula. The TS helper must be a byte-for-byte mirror of this,
 // pinned by a shared test vector.
-// Layout: DOMAIN_MAGIC(16) || chain_id(32) || portal(32) || stealth_tag(32) = 112 bytes.
-fn compute_stealth_recipient_hash(
-    shared_secret: Field,
-    recipient: AztecAddress,
-    portal: EthAddress,
-    l1_chain_id: Field,
-) -> Field {
-    let stealth_tag = compute_stealth_tag(shared_secret, recipient);
-
-    let mut bytes = [0 as u8; 112];
-    let chain_bytes: [u8; 32] = l1_chain_id.to_be_bytes();
-    let portal_bytes: [u8; 32] = portal.to_field().to_be_bytes();
-    let tag_bytes: [u8; 32] = stealth_tag.to_be_bytes();
-    for i in 0..16 {
-        bytes[i] = DOMAIN_MAGIC[i];
-    }
-    for i in 0..32 {
-        bytes[i + 16] = chain_bytes[i];
-        bytes[i + 48] = portal_bytes[i];
-        bytes[i + 80] = tag_bytes[i];
-    }
-    sha256_to_field(bytes)
+// Layout: DOMAIN_MAGIC(16) || shared_secret(32) || recipient(32) = 80 bytes.
+fn compute_stealth_recipient_hash(shared_secret: Field, recipient: AztecAddress) -> Field {
+    let secret_bytes: [u8; 32] = shared_secret.to_be_bytes();
+    let recipient_bytes: [u8; 32] = recipient.to_field().to_be_bytes();
+    let hash_bytes = DOMAIN_MAGIC.concat(secret_bytes).concat(recipient_bytes);
+    sha256_to_field(hash_bytes)
 }
 
 // L1 -> L2 claim message content hash. Must match `TEEPortal.sol::deposit`, which calls
 // `sha256ToField(abi.encodeWithSignature("claim(bytes32,uint256)", recipientHash, amount))`
 // byte-for-byte: 4-byte selector || 32-byte recipient hash || 32-byte amount = 68 bytes.
 fn compute_claim_content_hash(recipient_hash: Field, amount: u128) -> Field {
-    let mut hash_bytes = [0 as u8; 68];
+    let selector: [u8; 4] = comptime {
+        let h: [u8; 32] = keccak256::keccak256("claim(bytes32,uint256)".as_bytes(), 22);
+        [h[0], h[1], h[2], h[3]]
+    };
     let recipient_bytes: [u8; 32] = recipient_hash.to_be_bytes();
     let amount_bytes: [u8; 32] = (amount as Field).to_be_bytes();
-
-    let selector = comptime { keccak256::keccak256("claim(bytes32,uint256)".as_bytes(), 22) };
-
-    for i in 0..4 {
-        hash_bytes[i] = selector[i];
-    }
-    for i in 0..32 {
-        hash_bytes[i + 4] = recipient_bytes[i];
-        hash_bytes[i + 36] = amount_bytes[i];
-    }
-
+    let hash_bytes = selector.concat(recipient_bytes).concat(amount_bytes);
     sha256_to_field(hash_bytes)
+}
+
+// Cross-implementation parity test. The `expected_*` values are written by the TS test at
+// `yarn-project/oxide-lib/src/content_hash.test.ts` via `updateInlineTestData`. Regenerate after
+// touching either implementation:
+//   OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash
+#[test]
+fn ts_parity() {
+    // Fixtures must match content_hash.test.ts.
+    let fixture_shared_secret: Field =
+        0x1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff;
+    let fixture_l2_recipient: Field =
+        0x0ead00000000000000000000000000000000000000000000000000000000bee0;
+    let fixture_l1_recipient: Field = 0xaabbccddeeff00112233445566778899aabbccdd;
+    let fixture_amount: u128 = 1234567890;
+
+    // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash`.
+    let expected_stealth_recipient_hash: Field =
+        0x00338fb3abc488b18b3091a03d1ca239a88f909e53bffa88a59e3cae0509cf16;
+    let expected_claim_content_hash: Field =
+        0x008b31f5bf0957047c627717223328f9a2e3a58ae1aeac006280dfeaac6024c7;
+    let expected_withdraw_content_hash: Field =
+        0x00327a8408cba50ee61dd243732ca648fae32b7e8c089477cdf487c3e71bcb1e;
+
+    let recipient = AztecAddress::from_field(fixture_l2_recipient);
+    let l1_recipient = EthAddress::from_field(fixture_l1_recipient);
+
+    let stealth = compute_stealth_recipient_hash(fixture_shared_secret, recipient);
+    assert_eq(stealth, expected_stealth_recipient_hash);
+
+    let claim = compute_claim_content_hash(stealth, fixture_amount);
+    assert_eq(claim, expected_claim_content_hash);
+
+    let withdraw = get_withdraw_content_hash(l1_recipient, fixture_amount);
+    assert_eq(withdraw, expected_withdraw_content_hash);
+}
+
+// `get_withdraw_content_hash` takes `amount: u128`, so any caller-supplied Field above the u128
+// range silently truncates on the cast. The TS side has no such bound check -- it packs the full
+// 32-byte big-endian encoding of the bigint. This test recomputes the hash with the truncated
+// amount and asserts it equals the TS hash computed from the pre-truncated bigint, while
+// diverging from the TS hash computed from the full over-u128 value. Caller bugs that overflow
+// u128 land in the gap between these two pinned values.
+#[test]
+fn withdraw_u128_boundary() {
+    // Fixtures must match content_hash.test.ts.
+    let fixture_l1_recipient: Field = 0xaabbccddeeff00112233445566778899aabbccdd;
+    // 2^128 | (full lower-128 bits). Bit 128 is above the u128 boundary; the lower 128 bits are
+    // what `as u128` keeps.
+    let fixture_over_u128_amount: Field = 0x1deadbeefcafebabe1234567890abcdef;
+
+    // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash`.
+    let expected_withdraw_over_u128_hash: Field =
+        0x00a743f918e80ee37a3232384512eb03e1e444bc83c4c3c0bfc9b914ab0c2c7b;
+    let expected_withdraw_truncated_hash: Field =
+        0x0043ecd2bf5100c81e97638b12ef626c32922e9ae049473d12134ee5c7e18a9e;
+
+    let l1_recipient = EthAddress::from_field(fixture_l1_recipient);
+    let truncated_amount: u128 = fixture_over_u128_amount as u128;
+    let computed = get_withdraw_content_hash(l1_recipient, truncated_amount);
+
+    // Truncated form: matches TS's hash with the pre-truncated bigint.
+    assert_eq(computed, expected_withdraw_truncated_hash);
+    // Diverges from TS's hash with the full over-u128 bigint.
+    assert(computed != expected_withdraw_over_u128_hash);
 }

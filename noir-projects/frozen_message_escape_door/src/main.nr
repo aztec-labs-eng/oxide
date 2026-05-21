@@ -47,8 +47,8 @@ fn main(
     // membership check (lying about `l1_portal` changes the recomputed message hash, so the witness
     // fails to validate against any inbox leaf actually issued by a *different* portal).
     l1_portal: EthAddress,
-    // The original deposit's stealth-recipient inputs. Together with `l1_portal` + `chain_id` they must
-    // re-derive the exact `recipient_hash` the L1 portal hashed at deposit time.
+    // The original deposit's stealth-recipient inputs that must re-derive the exact `recipient_hash`
+    // the L1 portal hashed at deposit time.
     message_secret: Field,
     l2_recipient: AztecAddress,
     // `l2_recipient`'s address preimage. Together `(public_keys, partial_address)` hash to `l2_recipient`,
@@ -84,8 +84,7 @@ fn main(
     //    the inbox tree at `message_leaf_index`. The `recipient_hash` is the stealth tag the depositor
     //    passed on L1; any tampering with `message_secret`, `l2_recipient`, `l1_portal`, `chain_id`, or
     //    `amount` flips the recomputed message hash and breaks this check.
-    let content_hash =
-        get_claim_content_hash(message_secret, l2_recipient, l1_portal, chain_id, amount);
+    let content_hash = get_claim_content_hash(message_secret, l2_recipient, amount);
     let secret_hash = compute_secret_hash(CONSTANT_SECRET);
     let message_hash = compute_l1_to_l2_message_hash(
         l1_portal,

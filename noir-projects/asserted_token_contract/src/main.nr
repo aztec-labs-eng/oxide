@@ -171,13 +171,7 @@ pub contract AssertedToken {
     ) {
         let portal = self.storage.portal_address.read();
 
-        let content_hash = get_claim_content_hash(
-            shared_secret,
-            recipient,
-            portal,
-            self.context.chain_id(),
-            amount,
-        );
+        let content_hash = get_claim_content_hash(shared_secret, recipient, amount);
 
         self.context.consume_l1_to_l2_message(
             content_hash,
