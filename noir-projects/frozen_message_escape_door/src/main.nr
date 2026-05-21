@@ -1,36 +1,3 @@
-// Pure Noir circuit used by the L1 portal once it has entered escape mode and pinned an archive root.
-// It proves, against that archive root, that a single L1->L2 deposit message is on chain but has not yet
-// been consumed by the L2 token contract, so the locked L1 funds can be refunded without ever crossing L2.
-//
-// Concretely, for one (`message_secret`, `l2_recipient`, `amount`, `message_leaf_index`) tuple:
-//
-//   1. The supplied block header is anchored to `frozen_archive_root`.
-//   2. Recomputing the deposit's `recipient_hash`, `content_hash`, and full L1->L2 message hash matches a
-//      leaf in `block.state.l1_to_l2_message_tree` at `message_leaf_index`. This pins the prover to the
-//      exact (l2_recipient, amount, message_secret) the L1 portal sealed at deposit time - picking any
-//      other tuple flips the recomputed message hash and breaks the membership check.
-//   3. The siloed nullifier the L2 contract would emit if it ran `consume_l1_to_l2_message` for this
-//      message is NOT yet present in `block.state.partial.nullifier_tree`. Once it appears (i.e. the
-//      deposit has been claimed on L2), this proof can no longer be minted.
-//   4. The `l2_recipient` address preimage (`PublicKeys` + `PartialAddress`) hashes to `l2_recipient`,
-//      and a Grumpkin-Schnorr-Poseidon2 signature under that preimage's `tpk_m` authorizes the per-message
-//      digest `poseidon2([message_hash, l1_recipient], DOM_SEP__FROZEN_MESSAGE_AUTH)`. Acts as a second
-//      authorization factor: knowledge of the deposit transcript alone is no longer sufficient to mint a
-//      refund proof - the prover must also hold the `l2_recipient`'s master tagging secret key `tsk_m`.
-//
-// One message per proof. Public-input layout (mirrors `TEEPortal.withdrawFrozenMessage`):
-//   `[chain_id, rollup_version, contract_address, frozen_archive_root, amount, l1_recipient, siloed_nullifier]`.
-//
-// `chain_id`, `rollup_version`, and `contract_address` bind the proof + TEE-signed digest to a specific
-// (chain, rollup, L2 contract). The portal recovers from cross-portal replay implicitly: by construction
-// each L1 portal pairs 1-to-1 with one L2 contract, so binding `contract_address` is enough - the TEE's
-// signing routine independently uses its bound `bridgeContext.l1_portal` when recomputing the expected
-// `siloed_nullifier`, so a signature carries the right L1 portal binding via that path.
-//
-// The trailing `siloed_nullifier` slot is the circuit's return value: the L1 portal stores it in
-// `$isForcedExitNullifierSpent` (shared with the L2-note forced-exit map - same "amount has now escaped"
-// semantic) so the same deposit can never be refunded twice.
-
 use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 
 use schnorr::assert_valid_signature;
@@ -45,9 +12,10 @@ use aztec::{
         hash::{compute_siloed_nullifier, poseidon2_hash_with_separator},
         merkle_tree::{check_membership, check_non_membership, MembershipWitness},
         public_keys::PublicKeys,
-        traits::{Hash, ToField},
+        traits::ToField,
     },
 };
+use escape_door_lib::assert_block_header_is_frozen_archive_tip;
 
 // Domain separator for the per-message authorization signature under `tpk_m`.
 // Hand-picked 32-bit value distinct from every upstream `DOM_SEP__*` in `aztec::protocol::constants` and from
@@ -100,20 +68,13 @@ fn main(
     // transcript alone is no longer sufficient to mint a refund proof.
     signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 ) -> pub Field {
-    // TODO: This is broken because we need to prove that the header corresponds to the latest block and not any block
-    // in archive - if we don't constrain this then proving nullifier non-inclusion is not safe and the message can be
-    // double spent.
-    // 1. Block header is in the pinned archive.
-    assert(
-        check_membership(
-            block_header.hash(),
-            MembershipWitness {
-                leaf_index: block_header.block_number() as Field,
-                sibling_path: block_header_archive_sibling_path,
-            },
-            frozen_archive_root,
-        ),
-        "block header is not in the archive",
+    // 1. Anchor `block_header` to the rightmost leaf of the frozen archive. Without this, an attacker could
+    //    double-claim a deposit by claiming it before the rollup got frozen and then re-claiming it here against
+    //    an older block header whose nullifier tree predates the original claim.
+    assert_block_header_is_frozen_archive_tip(
+        block_header,
+        block_header_archive_sibling_path,
+        frozen_archive_root,
     );
 
     let l1_to_l2_root = block_header.state.l1_to_l2_message_tree.root;

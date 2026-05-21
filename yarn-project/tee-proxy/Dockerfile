@@ -32,8 +32,9 @@ RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 # `yarn install --immutable` agrees with the lockfile. Only tee-proxy's source
 # is copied in full; the other workspaces contribute their package.json so
 # yarn resolves a consistent workspace graph.
+# yarn itself comes from corepack (above); the repo commits no .yarn/ releases,
+# plugins, or file patches, so there is nothing under .yarn/ to copy.
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
-COPY yarn-project/.yarn /repo/yarn-project/.yarn
 COPY yarn-project/end-to-end-oxide/package.json /repo/yarn-project/end-to-end-oxide/package.json
 COPY yarn-project/escape-door-proof/package.json /repo/yarn-project/escape-door-proof/package.json
 COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json

@@ -30,16 +30,10 @@ export async function produceAncestorEffectsHints(
     throw new Error(`Tx effect not found for hash ${txHash}`);
   }
 
-  // 2. Fetch the tx's block and anchor block header in parallel
-  const [txBlock, anchorBlockHeader] = await Promise.all([
-    node.getBlock(indexedTxEffect.l2BlockNumber),
-    node.getBlockHeader(anchorBlockHash),
-  ]);
+  // 2. Fetch the tx's block
+  const txBlock = await node.getBlock(indexedTxEffect.l2BlockNumber);
   if (!txBlock) {
     throw new Error(`Block ${indexedTxEffect.l2BlockNumber} not found`);
-  }
-  if (!anchorBlockHeader) {
-    throw new Error(`Anchor block header not found for hash ${anchorBlockHash}`);
   }
 
   // 3. Get archive membership witness proving txBlock is in the anchor block's archive.
@@ -65,7 +59,6 @@ export async function produceAncestorEffectsHints(
   return {
     effects: indexedTxEffect.data,
     hints: {
-      anchorBlockHeader,
       archiveMembershipWitness,
       txEffectsHints: {
         txBlockHeader: txBlock.header,
@@ -122,7 +115,6 @@ export async function produceArchivedEffectsHints(
   return {
     effects: indexedTxEffect.data,
     hints: {
-      archiveRoot,
       archiveMembershipWitness,
       txEffectsHints: {
         txBlockHeader: txBlock.header,
@@ -164,12 +156,10 @@ async function computePreviousBlockHints(
   if (txBlock.number === 0) {
     throw new Error('Target block is genesis block, which is not supported as a target.');
   }
+
   // Compute the sponge state at the start of the target block
-  let sponge: SpongeBlob;
-  if (txBlock.indexWithinCheckpoint === 0) {
-    // Target is the first block in its checkpoint → sponge is fresh (even though a prev block exists in a prior checkpoint)
-    sponge = SpongeBlob.init();
-  } else {
+  const sponge = SpongeBlob.init();
+  if (txBlock.indexWithinCheckpoint > 0) {
     // Target is not first in its checkpoint → replay the sponge through all prior blocks in the same checkpoint
     const firstBlockInCheckpoint = BlockNumber(txBlock.number - txBlock.indexWithinCheckpoint);
     const previousBlocks = await node.getBlocks(firstBlockInCheckpoint, txBlock.indexWithinCheckpoint);
@@ -178,7 +168,6 @@ async function computePreviousBlockHints(
         `Expected ${txBlock.indexWithinCheckpoint} previous blocks in the checkpoint, got ${previousBlocks.length}`,
       );
     }
-    sponge = SpongeBlob.init();
     for (const block of previousBlocks) {
       await sponge.absorb(encodeBlockBlobData(block.toBlockBlobData()));
     }

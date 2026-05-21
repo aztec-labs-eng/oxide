@@ -119,7 +119,16 @@ async function main() {
   try {
     const res = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
     const body = await res.Body!.transformToString('utf8');
-    registry = JSON.parse(body) as EnvRegistry;
+    const parsed = JSON.parse(body) as Partial<EnvRegistry>;
+    // An object that predates this schema (e.g. a hand-seeded placeholder without a `deployments`
+    // map) carries no deployments to preserve, so treat it like a missing object and seed fresh
+    // rather than crashing on `registry.deployments[...]`. A conforming object is used as-is.
+    if (parsed && typeof parsed === 'object' && parsed.deployments) {
+      registry = parsed as EnvRegistry;
+    } else {
+      console.log('  existing object predates the registry schema — seeding a fresh registry.');
+      registry = { schemaVersion: '1', current: entry.tag, deployments: {} };
+    }
   } catch (err: unknown) {
     if (err instanceof NoSuchKey) {
       console.log('  no existing object — seeding a fresh registry.');
