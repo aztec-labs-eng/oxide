@@ -24,7 +24,7 @@ yarn workspace @oxide/scripts deploy:gen-eth-key
 
 ## 1. Deploy the bridge
 
-Deploys `TestERC20`, `MockPredicate`, `MockVerifier`, and `TEEPortal` on Sepolia, then
+Deploys `OxideTestERC20`, `MockPredicate`, `MockVerifier`, and `TEEPortal` on Sepolia, then
 deploys `AssertedTokenContract` on L2 and wires the portal to the L2 token address.
 
 ```bash

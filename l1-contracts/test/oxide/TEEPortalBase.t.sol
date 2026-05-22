@@ -5,7 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
 import {IPredicate} from "@oxide/IPredicate.sol";
 import {MockPredicate} from "@oxide/mocks/MockPredicate.sol";
-import {TestERC20} from "@aztec/mock/TestERC20.sol";
+import {OxideTestERC20} from "@oxide/mocks/OxideTestERC20.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
@@ -24,7 +24,7 @@ import {MockRollup} from "@test/oxide/fixtures/MockRollup.sol";
 
 abstract contract TEEPortalBase is Test {
   TEEPortal internal portal;
-  TestERC20 internal underlying;
+  OxideTestERC20 internal underlying;
   MockInbox internal inbox;
   MockOutbox internal outbox;
   MockRollup internal rollup;
@@ -88,7 +88,7 @@ abstract contract TEEPortalBase is Test {
   }
 
   function setUp() public virtual {
-    underlying = new TestERC20("Test", "TST", address(this));
+    underlying = new OxideTestERC20("Test", "TST", address(this));
     inbox = new MockInbox();
     outbox = new MockOutbox();
     rollup = new MockRollup();
