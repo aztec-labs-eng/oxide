@@ -8,7 +8,7 @@ Any change to:
 
 - `l1-contracts/src/oxide/**` (TEEPortal, CertManager/NitroValidator forks, escape-door verifier, Caps, TEERegistrationLib)
 - `noir-projects/**` (asserted_token_contract, asserted_token_lib, frozen_notes_escape_door, frozen_message_escape_door)
-- `yarn-project/tee/**`, `yarn-project/oxide-client/**` (protocol library + client flows)
+- `yarn-project/oxide-lib/**`, `yarn-project/oxide-client/**` (protocol library + client flows)
 - `yarn-project/tee-enclave/**`, `yarn-project/tee-local/**`, `yarn-project/tee-attestation/**`, `yarn-project/tee-proxy/**` (enclave runtime, attestation verification, proxy)
 - `enclave/**` (Dockerfile, build/deploy scripts, systemd units, CloudFormation)
 
