@@ -391,7 +391,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   function withdraw(
     address _recipient,
     uint256 _amount,
-    bytes32 _randomness,
+    uint256 _randomness,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _path,
@@ -547,7 +547,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   function withdrawPendingMessage(
     address _recipient,
     uint256 _amount,
-    bytes32 _randomness,
+    uint256 _randomness,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _frozenPath,
@@ -596,7 +596,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require($approvedTeePcr0[pcr0Hash], DisabledTEE());
   }
 
-  function _buildWithdrawalMessage(address _recipient, uint256 _amount, bytes32 _randomness)
+  function _buildWithdrawalMessage(address _recipient, uint256 _amount, uint256 _randomness)
     internal
     view
     returns (DataStructures.L2ToL1Msg memory)
@@ -605,7 +605,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
       sender: DataStructures.L2Actor({actor: $l2Bridge, version: ROLLUP_VERSION}),
       recipient: DataStructures.L1Actor({actor: address(this), chainId: block.chainid}),
       content: Hash.sha256ToField(
-        abi.encodeWithSignature("withdraw(address,uint256,bytes32)", _recipient, _amount, _randomness)
+        abi.encodeWithSignature("withdraw(address,uint256,uint256)", _recipient, _amount, _randomness)
       )
     });
   }

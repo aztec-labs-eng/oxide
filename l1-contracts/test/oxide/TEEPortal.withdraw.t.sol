@@ -11,7 +11,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     bytes32[] memory path = new bytes32[](0);
 
     vm.expectRevert(TEEPortal.Uninitialized.selector);
-    portal.withdraw(USER, 1 ether, 0, 0, path, 0, bytes32(0), "");
+    portal.withdraw(USER, 1 ether, 0, 0, 0, path, 0, bytes32(0), "");
   }
 
   function test_GivenValidWithdrawal_WhenWithdrawIsCalled()
@@ -51,8 +51,9 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     assertEq(senderVersion, ROLLUP_VERSION);
     assertEq(recipientActor, address(portal));
     assertEq(recipientChainId, block.chainid);
-    bytes32 expectedContent =
-      Hash.sha256ToField(abi.encodeWithSignature("withdraw(address,uint256)", p.recipient, p.amount));
+    bytes32 expectedContent = Hash.sha256ToField(
+      abi.encodeWithSignature("withdraw(address,uint256,uint256)", p.recipient, p.amount, p.randomness)
+    );
     assertEq(content, expectedContent);
     assertEq(epoch, p.epochNumber);
     assertEq(calledLeafIndex, p.leafIndex);
@@ -101,7 +102,15 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     portal.withdraw(
-      address(0xBEEF), p.amount, p.epochNumber, p.leafIndex, path, p.checkpointNumber, p.withdrawalDigest, sig
+      address(0xBEEF),
+      p.amount,
+      p.randomness,
+      p.epochNumber,
+      p.leafIndex,
+      path,
+      p.checkpointNumber,
+      p.withdrawalDigest,
+      sig
     );
   }
 
@@ -118,7 +127,15 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     portal.withdraw(
-      p.recipient, p.amount + 1, p.epochNumber, p.leafIndex, path, p.checkpointNumber, p.withdrawalDigest, sig
+      p.recipient,
+      p.amount + 1,
+      p.randomness,
+      p.epochNumber,
+      p.leafIndex,
+      path,
+      p.checkpointNumber,
+      p.withdrawalDigest,
+      sig
     );
   }
 
@@ -135,7 +152,15 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     portal.withdraw(
-      p.recipient, p.amount, p.epochNumber, p.leafIndex, path, p.checkpointNumber, bytes32(uint256(0xFEEDFACE)), sig
+      p.recipient,
+      p.amount,
+      p.randomness,
+      p.epochNumber,
+      p.leafIndex,
+      path,
+      p.checkpointNumber,
+      bytes32(uint256(0xFEEDFACE)),
+      sig
     );
   }
 

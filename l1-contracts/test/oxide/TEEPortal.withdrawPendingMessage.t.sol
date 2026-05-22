@@ -11,7 +11,7 @@ contract TEEPortalWithdrawPendingMessageTest is TEEPortalBase {
     bytes32[] memory path = new bytes32[](0);
 
     vm.expectRevert(TEEPortal.NotFrozen.selector);
-    portal.withdrawPendingMessage(USER, 1 ether, 0, 0, path, path, bytes32(0), "");
+    portal.withdrawPendingMessage(USER, 1 ether, 0, 0, 0, path, path, bytes32(0), "");
   }
 
   function test_GivenMessageIsInFreezeEpoch_WhenWithdrawPendingMessageIsCalled()
@@ -23,7 +23,7 @@ contract TEEPortalWithdrawPendingMessageTest is TEEPortalBase {
     // it should consume through the outbox
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
-    bytes32 messageHash = _messageHash(p.recipient, p.amount);
+    bytes32 messageHash = _messageHash(p.recipient, p.amount, p.randomness);
     _setCheckpoint(p.epochNumber, messageHash);
     _freezeAsOwner();
 
@@ -53,7 +53,7 @@ contract TEEPortalWithdrawPendingMessageTest is TEEPortalBase {
     // it should allow already-initiated withdrawals through the frozen outbox path
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
-    bytes32 messageHash = _messageHash(p.recipient, p.amount);
+    bytes32 messageHash = _messageHash(p.recipient, p.amount, p.randomness);
     _setCheckpoint(p.epochNumber, messageHash);
 
     vm.prank(USER);
@@ -113,7 +113,7 @@ contract TEEPortalWithdrawPendingMessageTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    bytes32 messageHash = _messageHash(p.recipient, p.amount);
+    bytes32 messageHash = _messageHash(p.recipient, p.amount, p.randomness);
     vm.expectRevert(
       abi.encodeWithSelector(Errors.MerkleLib__InvalidRoot.selector, frozenOutHash, messageHash, messageHash, 0)
     );
@@ -128,7 +128,7 @@ contract TEEPortalWithdrawPendingMessageTest is TEEPortalBase {
     // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
-    bytes32 messageHash = _messageHash(p.recipient, p.amount);
+    bytes32 messageHash = _messageHash(p.recipient, p.amount, p.randomness);
     _setCheckpoint(p.epochNumber, messageHash);
     _freezeAsOwner();
 
@@ -167,7 +167,7 @@ contract TEEPortalWithdrawPendingMessageTest is TEEPortalBase {
     // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 4;
-    bytes32 messageHash = _messageHash(p.recipient, p.amount);
+    bytes32 messageHash = _messageHash(p.recipient, p.amount, p.randomness);
     _setCheckpoint(p.epochNumber, messageHash);
     _freezeAsOwner();
 

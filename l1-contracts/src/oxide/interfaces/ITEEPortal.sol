@@ -53,7 +53,7 @@ interface ITEEPortal {
   function withdraw(
     address _recipient,
     uint256 _amount,
-    bytes32 _randomness,
+    uint256 _randomness,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _path,
@@ -65,7 +65,7 @@ interface ITEEPortal {
   function withdrawPendingMessage(
     address _recipient,
     uint256 _amount,
-    bytes32 _randomness,
+    uint256 _randomness,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _frozenPath,
