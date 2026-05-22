@@ -477,7 +477,8 @@ export const FrozenNotesEscapeDoorFinalizationOutputSchema = zodFor<FrozenNotesE
  *
  * `l1Portal`, `l1ChainId`, `l2Bridge`, `rollupVersion` are read from the signer's bound
  * `bridgeContext` — the caller never supplies them, so the signed digest is implicitly bound to
- * the right (l1Portal, l2Bridge) pair without making `l1Portal` a circuit public input.
+ * the right (l1Portal, l2Bridge) pair. `l1Portal` appears as a circuit public input so the L1
+ * portal can pin it to `address(this)` at withdrawal time.
  */
 export interface FrozenMessageEscapeDoorFinalizationInput extends FrozenAnchorInput {
   /** Refund amount; must equal the deposit's locked amount. */

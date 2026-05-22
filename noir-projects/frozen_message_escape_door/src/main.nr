@@ -27,10 +27,20 @@ pub global DOM_SEP__FROZEN_MESSAGE_AUTH: u32 = 0xF302E55A;
 fn main(
     // ===== Public inputs =====
     // Order must match the layout `TEEPortal.withdrawFrozenMessage` builds:
-    // `[chain_id, rollup_version, contract_address, frozen_archive_root, amount, l1_recipient, siloed_nullifier]`.
+    // `[chain_id, rollup_version, l1_portal, frozen_archive_root, amount, l1_recipient, siloed_nullifier]`.
     chain_id: pub Field,
     rollup_version: pub Field,
-    contract_address: pub AztecAddress,
+    // L1 portal that originated the deposit. MUST be a public input: the on-chain verifier
+    // populates this slot with `address(this)` so the proof is bound to the portal calling
+    // `withdrawFrozenMessage`. Without this binding, an attacker could deploy a contract that calls
+    // `Inbox.sendL2Message(L2Actor(<victim portal's l2 bridge>, version), <attacker content>)`,
+    // generate a proof whose (private) `l1_portal` is the attacker's contract and whose membership
+    // witness is the attacker's never-claimable inbox leaf, and submit that proof against the
+    // victim portal to drain its escrow. Pinning `l1_portal` here closes that door: only the
+    // victim portal's own `deposit()` produces inbox leaves under `l1Actor == victim portal`, and
+    // it always sends with its own `$l2Bridge` as `l2Actor` -- so `contract_address` (private
+    // below) is implicitly pinned by the membership check to the portal's actual L2 bridge.
+    l1_portal: pub EthAddress,
     // Archive root the L1 portal pinned at freeze time. The prover never gets to choose this value:
     // `TEEPortal.withdrawFrozenMessage` populates this public input directly from its `$freezeArchive`
     // storage slot (written once inside `freeze()` from `ROLLUP.archiveAt(...)`), so the verifier
@@ -43,10 +53,9 @@ fn main(
     // inclusion against and the nullifier tree root we verify non-inclusion against.
     block_header: BlockHeader,
     block_header_archive_sibling_path: [Field; ARCHIVE_HEIGHT],
-    // L1 portal that originated the deposit. Private - bound implicitly via the L1->L2 message hash
-    // membership check (lying about `l1_portal` changes the recomputed message hash, so the witness
-    // fails to validate against any inbox leaf actually issued by a *different* portal).
-    l1_portal: EthAddress,
+    // L2 token contract. Can be private as any wrong value affects the recomputed message hash and fails the equality
+    // check below.
+    contract_address: AztecAddress,
     // The original deposit's stealth-recipient inputs that must re-derive the exact `recipient_hash`
     // the L1 portal hashed at deposit time.
     message_secret: Field,
