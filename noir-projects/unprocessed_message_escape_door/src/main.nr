@@ -25,17 +25,14 @@ pub global DOM_SEP__UNPROCESSED_MESSAGE_AUTH: u32 = 0xF40C5D55;
 
 fn main(
     // ===== Public inputs =====
-    // Order must match the layout `TEEPortal.withdrawUnprocessedMessage` builds: `[chain_id, rollup_version,
-    //   l1_portal, frozen_archive_root, amount, l1_recipient, message_hash, message_leaf_index]`.
     chain_id: pub Field,
     rollup_version: pub Field,
-    // This could technically be a private input as as we verify TEE signed the message (and our TEE would not sign
-    // a message from a different portal) but we inject it as a public input here to make it more obvious that it's
-    // legit.
+    // Could technically be a private input, since the portal verifies the TEE signed the message and our TEE would not
+    // sign an illegitimate one. We pass it as a public input anyway to make the security of it more obvious.
     l1_portal: pub EthAddress,
     frozen_archive_root: pub Field,
     amount: pub u128,
-    // The L1 refund target. Public so the L1 portal binds it byte-for-byte: without this an
+    // Recipient of the funds. Public so the L1 portal binds it byte-for-byte: without this an
     // observer could lift the proof out of the mempool and resubmit it with their own
     // `l1_recipient` to redirect the refund. Also bound into the signed auth message below so
     // an observed signature cannot be replayed against a different L1 address.
@@ -43,25 +40,18 @@ fn main(
     message_hash: pub Field,
     message_leaf_index: pub Field,
     // ===== Private inputs =====
-    // L2 token contract bound into the L1->L2 message hash. Private - the on-chain message hash a
-    // valid witness must match was constructed with the real L2 contract, so any other value flips
-    // the recomputed hash and breaks the equality check below.
-    contract_address: AztecAddress,
-    // Block header anchored to `frozen_archive_root`. Step 1 constrains it to be the rightmost leaf in the
-    // archive, which makes its `state.l1_to_l2_message_tree.next_available_leaf_index` the maximum reachable
-    // under `frozen_archive_root` - the boundary step 5 reads.
+    // Can be private as any wrong value affects the recomputed message hash and fails the equality check below.
+    l2_token: AztecAddress,
+    // Tip of the chain at the time of `frozen_archive`. Can be private as below we constrain it's the tip.
     block_header: BlockHeader,
     block_header_archive_sibling_path: [Field; ARCHIVE_HEIGHT],
+    // Message secret. Not called `message_secret`
     shared_secret: Field,
     l2_recipient: AztecAddress,
-    // `l2_recipient`'s address preimage. Together `(public_keys, partial_address)` hash to `l2_recipient`,
-    // fixing which `tpk_m` is valid for the second-factor signature.
     l2_recipient_public_keys: PublicKeys,
     l2_recipient_partial_address: PartialAddress,
-    // Grumpkin-Schnorr-Poseidon2 signature over `auth_message = poseidon2([message_hash, l1_recipient],
-    // DOM_SEP__UNPROCESSED_MESSAGE_AUTH)` under `l2_recipient_public_keys.tpk_m`. Second authorization factor:
-    // without `tsk_m`, knowledge of the deposit's `(shared_secret, l2_recipient, amount, message_leaf_index)`
-    // transcript alone is no longer sufficient to mint a refund proof.
+    // Signature constructed over the message and `l1_recipient` using l`2_recipient`'s `tsk` (usage of `tsk` is
+    // arbitrary - we just needed to use some key from the `l2_recipient`s address preimage)
     signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 ) -> pub () {
     // 1. Anchor `block_header` to the rightmost leaf of the frozen archive. The append-only L1->L2 message tree means
@@ -86,7 +76,7 @@ fn main(
     let recomputed_message_hash = compute_l1_to_l2_message_hash(
         l1_portal,
         chain_id,
-        contract_address,
+        l2_token,
         rollup_version,
         content_hash,
         secret_hash,
