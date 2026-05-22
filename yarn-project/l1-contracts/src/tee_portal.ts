@@ -408,6 +408,7 @@ export class TEEPortalContract {
   async withdraw(
     recipient: EthAddress,
     amount: bigint,
+    randomness: Fr,
     epochNumber: EpochNumber,
     leafIndex: bigint,
     siblingPath: Fr[],
@@ -421,6 +422,7 @@ export class TEEPortalContract {
         cw.withdraw([
           recipient.toString(),
           amount,
+          randomness.toBigInt(),
           BigInt(epochNumber),
           leafIndex,
           siblingPath.map(p => p.toString()),
@@ -441,6 +443,7 @@ export class TEEPortalContract {
   async withdrawPendingMessage(
     recipient: EthAddress,
     amount: bigint,
+    randomness: Fr,
     epochNumber: EpochNumber,
     leafIndex: bigint,
     frozenPath: Fr[],
@@ -454,6 +457,7 @@ export class TEEPortalContract {
         cw.withdrawPendingMessage([
           recipient.toString(),
           amount,
+          randomness.toBigInt(),
           BigInt(epochNumber),
           leafIndex,
           frozenPath.map(p => p.toString()),

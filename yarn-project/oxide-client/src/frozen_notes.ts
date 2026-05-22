@@ -159,7 +159,7 @@ export async function buildFrozenNotesEscapeDoorProof(
     args.node,
     args.contract,
     args.archive.checkpointEndBlock.header,
-    { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [] },
+    { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [], withdrawals: [] },
     spendMetadata,
   );
   const anchorBlockHash = await anchorBlockHeader.hash();

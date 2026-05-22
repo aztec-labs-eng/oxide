@@ -74,7 +74,7 @@ export function getClaimContentHash(recipientHash: Fr, amount: bigint): Fr {
 }
 
 export function getWithdrawContentHash(l1Recipient: EthAddress, amount: bigint, randomness: Fr): Fr {
-  const selector = keccak256(Buffer.from('withdraw(address,uint256,bytes32)')).subarray(0, 4);
+  const selector = keccak256(Buffer.from('withdraw(address,uint256,uint256)')).subarray(0, 4);
   const bytes = new Uint8Array(100);
   bytes.set(selector, 0);
   bytes.set(frToBe32(l1Recipient.toField()), 4);
