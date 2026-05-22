@@ -128,7 +128,7 @@ fn ts_parity() {
     let expected_claim_content_hash: Field =
         0x008b31f5bf0957047c627717223328f9a2e3a58ae1aeac006280dfeaac6024c7;
     let expected_withdraw_content_hash: Field =
-        0x00327a8408cba50ee61dd243732ca648fae32b7e8c089477cdf487c3e71bcb1e;
+        0x009a45a8cfeb0a2fe708a231b18825d3adfbdfc6bb9e64999b874790d7aa678d;
 
     let recipient = AztecAddress::from_field(fixture_l2_recipient);
     let l1_recipient = EthAddress::from_field(fixture_l1_recipient);
@@ -161,9 +161,9 @@ fn withdraw_u128_boundary() {
 
     // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash`.
     let expected_withdraw_over_u128_hash: Field =
-        0x00a743f918e80ee37a3232384512eb03e1e444bc83c4c3c0bfc9b914ab0c2c7b;
+        0x008af4b7d7f5c6243f0034feb693ba7428b9749c706c0513f8ca53d567ed8ffc;
     let expected_withdraw_truncated_hash: Field =
-        0x0043ecd2bf5100c81e97638b12ef626c32922e9ae049473d12134ee5c7e18a9e;
+        0x00d0b93a76d0db44fe7ec319bf64385e98398502aaca30378a8628ea610b8d3c;
 
     let l1_recipient = EthAddress::from_field(fixture_l1_recipient);
     let truncated_amount: u128 = fixture_over_u128_amount as u128;
