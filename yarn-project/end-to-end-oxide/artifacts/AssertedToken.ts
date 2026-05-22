@@ -53,13 +53,13 @@ export class AssertedTokenContract extends ContractBase {
    * @param instantiation - Optional address-affecting parameters (salt, deployer / universalDeploy, publicKeys).
    *                       Salt defaults to a random value; the deployer is locked lazily from the first send-time `from`.
    */
-  public static deploy(wallet: Wallet, portal_address: EthAddressLike, name: string, symbol: string, decimals: (bigint | number), minter: AztecAddressLike, admin: AztecAddressLike, instantiation?: DeployInstantiationOptions) {
+  public static deploy(wallet: Wallet, portal_address: EthAddressLike, name: string, symbol: string, decimals: (bigint | number), instantiation?: DeployInstantiationOptions) {
     return DeployMethod.create<AssertedTokenContract>(
       wallet,
       {
         artifact: AssertedTokenContractArtifact,
         postDeployCtor: (instance, wallet) => AssertedTokenContract.at(instance.address, wallet),
-        args: [portal_address, name, symbol, decimals, minter, admin],
+        args: [portal_address, name, symbol, decimals],
       },
       instantiation,
     );
@@ -101,7 +101,7 @@ export class AssertedTokenContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'portal_address' | 'balances' | 'approved_signers' | 'name' | 'symbol' | 'decimals' | 'minter' | 'admin'> {
+  public static get storage(): ContractStorageLayout<'portal_address' | 'balances' | 'approved_signers' | 'name' | 'symbol' | 'decimals'> {
       return {
         portal_address: {
       slot: new Fr(1n),
@@ -120,14 +120,8 @@ symbol: {
     },
 decimals: {
       slot: new Fr(9n),
-    },
-minter: {
-      slot: new Fr(11n),
-    },
-admin: {
-      slot: new Fr(13n),
     }
-      } as ContractStorageLayout<'portal_address' | 'balances' | 'approved_signers' | 'name' | 'symbol' | 'decimals' | 'minter' | 'admin'>;
+      } as ContractStorageLayout<'portal_address' | 'balances' | 'approved_signers' | 'name' | 'symbol' | 'decimals'>;
     }
     
 
@@ -140,17 +134,14 @@ admin: {
     /** claim(recipient: struct, amount: integer, shared_secret: field, message_leaf_index: field) */
     claim: ((recipient: AztecAddressLike, amount: (bigint | number), shared_secret: FieldLike, message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** constructor(portal_address: struct, name: string, symbol: string, decimals: integer, minter: struct, admin: struct) */
-    constructor: ((portal_address: EthAddressLike, name: string, symbol: string, decimals: (bigint | number), minter: AztecAddressLike, admin: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** constructor(portal_address: struct, name: string, symbol: string, decimals: integer) */
+    constructor: ((portal_address: EthAddressLike, name: string, symbol: string, decimals: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** consume_signer_registration(pub_key_x_hi: field, pub_key_x_lo: field, pub_key_y_hi: field, pub_key_y_lo: field, message_leaf_index: field) */
     consume_signer_registration: ((pub_key_x_hi: FieldLike, pub_key_x_lo: FieldLike, pub_key_y_hi: FieldLike, pub_key_y_lo: FieldLike, message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** decimals() */
     decimals: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
-
-    /** mint_to_private(to: struct, amount: integer) */
-    mint_to_private: ((to: AztecAddressLike, amount: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** name() */
     name: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

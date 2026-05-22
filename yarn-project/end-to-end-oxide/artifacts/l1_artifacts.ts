@@ -2,4 +2,4 @@
 // contracts live in `@oxide/l1-contracts` (auto-generated `as const` literals); import them from
 // there directly.
 
-export { MockVerifierAbi, MockVerifierBytecode, TestERC20Abi, TestERC20Bytecode } from '@aztec/l1-artifacts';
+export { MockVerifierAbi, MockVerifierBytecode } from '@aztec/l1-artifacts';

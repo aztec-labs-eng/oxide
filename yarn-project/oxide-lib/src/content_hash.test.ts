@@ -1,0 +1,79 @@
+// Cross-implementation parity test for the bridge content hashes. Computes each hash on the TS
+// side and pins the expected value into `asserted_token_lib/src/content_hash.nr`'s `#[test]` body.
+// The Noir test asserts the same input → same output, so the two implementations drift only when
+// this test is re-run with `OXIDE_GENERATE_TEST_DATA=1`.
+//
+// Regenerate after touching either implementation:
+//   OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash
+//
+// Then `cd noir-projects/asserted_token_lib && aztec-nargo test` to verify the Noir side matches.
+import { Fr } from '@aztec/foundation/curves/bn254';
+import { EthAddress } from '@aztec/foundation/eth-address';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
+
+import { describe, expect, it } from '@jest/globals';
+
+import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './content_hash.js';
+import { updateInlineTestData } from './testing/files.js';
+
+const NOIR_TEST_FILE = 'noir-projects/asserted_token_lib/src/content_hash.nr';
+
+// Arbitrary-but-fixed fixtures. Must match the `let fixture_*` values in the Noir #[test].
+const FIXTURE_SHARED_SECRET = Fr.fromHexString('0x1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff');
+const FIXTURE_L2_RECIPIENT = AztecAddress.fromField(
+  Fr.fromHexString('0x0ead00000000000000000000000000000000000000000000000000000000bee0'),
+);
+const FIXTURE_L1_RECIPIENT = EthAddress.fromString('0xaabbccddeeff00112233445566778899aabbccdd');
+const FIXTURE_AMOUNT = 1234567890n;
+const FIXTURE_RANDOMNESS = Fr.fromHexString('0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff');
+
+describe('content_hash TS ↔ Noir parity', () => {
+  it('pins expected hashes for the Noir #[test]', () => {
+    const stealth = computeStealthRecipientHash(FIXTURE_SHARED_SECRET, FIXTURE_L2_RECIPIENT);
+    const claim = getClaimContentHash(stealth, FIXTURE_AMOUNT);
+    const withdraw = getWithdrawContentHash(FIXTURE_L1_RECIPIENT, FIXTURE_AMOUNT, FIXTURE_RANDOMNESS);
+
+    // If any of the hashes change for a valid reason, update the inline snapshot and rerun the test
+    // with `OXIDE_GENERATE_TEST_DATA=1` to regenerate the expected values on the noir side.
+    expect(stealth.toString()).toMatchInlineSnapshot(
+      '"0x00338fb3abc488b18b3091a03d1ca239a88f909e53bffa88a59e3cae0509cf16"',
+    );
+    expect(claim.toString()).toMatchInlineSnapshot(
+      '"0x008b31f5bf0957047c627717223328f9a2e3a58ae1aeac006280dfeaac6024c7"',
+    );
+    expect(withdraw.toString()).toMatchInlineSnapshot(
+      '"0x00327a8408cba50ee61dd243732ca648fae32b7e8c089477cdf487c3e71bcb1e"',
+    );
+
+    updateInlineTestData(NOIR_TEST_FILE, 'expected_stealth_recipient_hash', stealth.toString());
+    updateInlineTestData(NOIR_TEST_FILE, 'expected_claim_content_hash', claim.toString());
+    updateInlineTestData(NOIR_TEST_FILE, 'expected_withdraw_content_hash', withdraw.toString());
+  });
+
+  // The Noir withdraw-content-hash takes `amount: u128`, so any caller-supplied Field outside the
+  // u128 range silently truncates on the cast. The TS side has no such bound check — it just packs
+  // the full 32-byte big-endian encoding of the bigint into the preimage. This test pins both
+  // forms: the Noir #[test] then casts the same Field to u128, recomputes the hash, and asserts
+  // (a) it matches the TS hash computed from the pre-truncated bigint, and (b) it does NOT match
+  // the TS hash computed from the full over-u128 bigint — making the truncation observable.
+  it('diverges from Noir when amount exceeds u128', () => {
+    // 2^128 | (full lower-128 bits), so the top bit above u128 is set and the lower 128 bits are
+    // the entire u128 range. Truncating to u128 keeps only the lower half.
+    const OVER_U128_AMOUNT = 0x1deadbeefcafebabe1234567890abcdefn;
+    const TRUNCATED_AMOUNT = OVER_U128_AMOUNT & ((1n << 128n) - 1n);
+
+    const overU128Hash = getWithdrawContentHash(FIXTURE_L1_RECIPIENT, OVER_U128_AMOUNT, FIXTURE_RANDOMNESS);
+    const truncatedHash = getWithdrawContentHash(FIXTURE_L1_RECIPIENT, TRUNCATED_AMOUNT, FIXTURE_RANDOMNESS);
+    expect(overU128Hash.equals(truncatedHash)).toBe(false);
+
+    expect(overU128Hash.toString()).toMatchInlineSnapshot(
+      `"0x00a743f918e80ee37a3232384512eb03e1e444bc83c4c3c0bfc9b914ab0c2c7b"`,
+    );
+    expect(truncatedHash.toString()).toMatchInlineSnapshot(
+      `"0x0043ecd2bf5100c81e97638b12ef626c32922e9ae049473d12134ee5c7e18a9e"`,
+    );
+
+    updateInlineTestData(NOIR_TEST_FILE, 'expected_withdraw_over_u128_hash', overU128Hash.toString());
+    updateInlineTestData(NOIR_TEST_FILE, 'expected_withdraw_truncated_hash', truncatedHash.toString());
+  });
+});
