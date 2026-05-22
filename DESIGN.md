@@ -388,10 +388,10 @@ Same belt-and-suspenders shape as `withdrawFrozenNotes`: a Noir proof and a TEE 
 The Noir circuit takes one deposit per proof, with public inputs:
 
 ```
-[chainId, rollupVersion, contractAddress, archiveRoot, amount, l1Recipient, siloedNullifier]
+[chainId, rollupVersion, l1Portal, archiveRoot, amount, l1Recipient, siloedNullifier]
 ```
 
-`l1Portal` is deliberately *not* in the public inputs. Each portal pairs 1-to-1 with one L2 contract by construction, so binding `contractAddress` is enough for the L1 verifier. The TEE separately re-derives the message hash from its own bound L1 portal address when checking the witness, so a signature implicitly binds to the right portal too.
+`l1Portal` is a public input the L1 verifier pins to `address(this)`. The L2 token contract address is private and is implicitly bound by the L1→L2 membership check: only the portal sitting at `l1Portal`'s `deposit()` can produce inbox leaves under `l1Actor == l1Portal`, and it always sends with its own `$l2Bridge` as `l2Actor`.
 
 Inside the proof, the user must show that:
 
