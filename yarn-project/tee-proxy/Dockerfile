@@ -43,7 +43,7 @@ COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/tee-attestation/package.json /repo/yarn-project/tee-attestation/package.json
 COPY yarn-project/tee-enclave/package.json /repo/yarn-project/tee-enclave/package.json
 COPY yarn-project/tee-local/package.json /repo/yarn-project/tee-local/package.json
-COPY yarn-project/tee/package.json /repo/yarn-project/tee/package.json
+COPY yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
 COPY yarn-project/tee-proxy /repo/yarn-project/tee-proxy
 
 RUN cd yarn-project && \
