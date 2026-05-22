@@ -27,7 +27,7 @@ import { type ArchiveRef, resolveArchive } from './archive_ref.js';
 import { buildFrozenMessageEscapeDoorProof } from './frozen_message.js';
 import { buildFrozenNotesEscapeDoorProof } from './frozen_notes.js';
 import { produceArchivedEffectsHints } from './produce_ancestor_effects_hints.js';
-import { fetchPublishedWithdrawal } from './published_withdrawal.js';
+import { fetchPublishedWithdrawals } from './published_withdrawal.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';
 import type { NullificationEffectData, SpendMetadataResolver } from './token_operations_collector.js';
 
@@ -105,23 +105,24 @@ export async function withdraw(
     initiation: WithdrawInitiation;
     /** Archive root the burn block belongs to (e.g. the rollup's current proven checkpoint). */
     archiveRoot: Fr;
-    l1Recipient: EthAddress;
-    amount: bigint;
+    /** Index of the exit to finalize within `initiation.tokenOperation.exits`. Defaults to 0. */
+    exitIndex?: number;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   return await submitWithdrawal(
     ctx,
-    { ...(await fromInitiation(args.initiation, args)), archiveRoot: args.archiveRoot },
+    { ...(await fromInitiation(args.initiation, args.exitIndex ?? 0)), archiveRoot: args.archiveRoot },
     options,
   );
 }
 
 /**
  * L1 finalize for the normal (non-frozen) withdraw path, when the caller only has the burn tx
- * hash. The burn tx must contain exactly one published withdrawal log (`publish_withdrawal`) and
- * its epoch must already be proven on L1 so the outbox witness is available; the caller resolves
- * the archive that contains the burn (typically `rollup.archiveAt(burnCheckpoint)`).
+ * hash. The burn tx's epoch must already be proven on L1 so the outbox witness is available; the
+ * caller resolves the archive that contains the burn (typically `rollup.archiveAt(burnCheckpoint)`).
+ * `exitIndex` selects which `publish_withdrawal` log entry to finalize (defaults to 0; the burn tx
+ * may emit up to `MAX_L2_TO_L1_MSGS_PER_TX` of them).
  */
 export async function withdrawPublished(
   ctx: L1SubmitContext,
@@ -130,12 +131,14 @@ export async function withdrawPublished(
     txHash: TxHash;
     /** Archive root the burn block belongs to (e.g. the rollup's current proven checkpoint). */
     archiveRoot: Fr;
+    /** Index of the published withdrawal entry to finalize. Defaults to 0. */
+    exitIndex?: number;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   return await submitWithdrawal(
     ctx,
-    { ...(await fromPublished(ctx.node, args.txHash)), archiveRoot: args.archiveRoot },
+    { ...(await fromPublished(ctx.node, args.txHash, args.exitIndex ?? 0)), archiveRoot: args.archiveRoot },
     options,
   );
 }
@@ -153,15 +156,15 @@ export async function withdrawPendingMessage(
     initiation: WithdrawInitiation;
     /** Root of the archive captured by the frozen portal. Defaults to `portal.getFreezeArchive()`. */
     archiveRoot?: Fr;
-    l1Recipient: EthAddress;
-    amount: bigint;
+    /** Index of the exit to finalize within `initiation.tokenOperation.exits`. Defaults to 0. */
+    exitIndex?: number;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   return await submitWithdrawal(
     ctx,
     {
-      ...(await fromInitiation(args.initiation, args)),
+      ...(await fromInitiation(args.initiation, args.exitIndex ?? 0)),
       archiveRoot: await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot),
       frozen: true,
     },
@@ -171,9 +174,8 @@ export async function withdrawPendingMessage(
 
 /**
  * L1 finalize for the frozen-withdraw path, when the caller only has the burn tx hash. The burn
- * tx must contain exactly one published withdrawal log (`publish_withdrawal`), and the burn must
- * have been proven before the portal froze so its message is present in the frozen outbox
- * boundary.
+ * must have been proven before the portal froze so its message is present in the frozen outbox
+ * boundary. `exitIndex` selects which published withdrawal entry to finalize.
  */
 export async function withdrawPublishedPendingMessage(
   ctx: L1SubmitContext,
@@ -182,13 +184,15 @@ export async function withdrawPublishedPendingMessage(
     txHash: TxHash;
     /** Root of the archive captured by the frozen portal. Defaults to `portal.getFreezeArchive()`. */
     archiveRoot?: Fr;
+    /** Index of the published withdrawal entry to finalize. Defaults to 0. */
+    exitIndex?: number;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   return await submitWithdrawal(
     ctx,
     {
-      ...(await fromPublished(ctx.node, args.txHash)),
+      ...(await fromPublished(ctx.node, args.txHash, args.exitIndex ?? 0)),
       archiveRoot: await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot),
       frozen: true,
     },
@@ -308,7 +312,7 @@ export async function withdrawFrozenMessage(
 /**
  * Normalized input shape for {@link submitWithdrawal} — the fields a withdrawal finalization
  * needs regardless of whether they came from the in-memory {@link WithdrawInitiation} or the
- * on-chain {@link fetchPublishedWithdrawal} parse.
+ * on-chain {@link fetchPublishedWithdrawals} parse.
  */
 interface WithdrawalInputs {
   txHash: TxHash;
@@ -316,32 +320,44 @@ interface WithdrawalInputs {
   exitSignature: K1NoteSignature;
   l1Recipient: EthAddress;
   amount: bigint;
+  randomness: Fr;
 }
 
-/** Pulls the normalized inputs out of an in-memory `WithdrawInitiation` plus the caller-passed
- *  `(l1Recipient, amount)`. */
-async function fromInitiation(
-  initiation: WithdrawInitiation,
-  args: { l1Recipient: EthAddress; amount: bigint },
-): Promise<WithdrawalInputs> {
+/** Pulls the normalized inputs from `initiation.tokenOperation.exits[exitIndex]` and the matching
+ *  exit signature at the same index. */
+async function fromInitiation(initiation: WithdrawInitiation, exitIndex: number): Promise<WithdrawalInputs> {
+  const exit = initiation.tokenOperation.exits[exitIndex];
+  if (!exit) {
+    throw new Error(`exitIndex ${exitIndex} out of range (operation has ${initiation.tokenOperation.exits.length} exits)`);
+  }
+  const exitSignature = initiation.signOutput.exitSignatures[exitIndex];
+  if (!exitSignature) {
+    throw new Error(`No exit signature at index ${exitIndex}`);
+  }
   return {
     txHash: initiation.receipt.txHash,
     anchorBlockHash: await initiation.tokenOperation.anchorBlockHeader.hash(),
-    exitSignature: initiation.signOutput.exitSignatures[0],
-    l1Recipient: args.l1Recipient,
-    amount: args.amount,
+    exitSignature,
+    l1Recipient: exit.l1Recipient,
+    amount: exit.amount,
+    randomness: exit.randomness,
   };
 }
 
-/** Pulls the normalized inputs out of the published-withdrawal log on the burn tx. */
-async function fromPublished(node: AztecNode, txHash: TxHash): Promise<WithdrawalInputs> {
-  const published = await fetchPublishedWithdrawal(node, txHash);
+/** Pulls the normalized inputs out of the published-withdrawal log at `exitIndex` on the burn tx. */
+async function fromPublished(node: AztecNode, txHash: TxHash, exitIndex: number): Promise<WithdrawalInputs> {
+  const { withdrawals, anchorBlockHash } = await fetchPublishedWithdrawals(node, txHash);
+  const entry = withdrawals[exitIndex];
+  if (!entry) {
+    throw new Error(`exitIndex ${exitIndex} out of range (tx ${txHash} has ${withdrawals.length} published withdrawals)`);
+  }
   return {
     txHash,
-    anchorBlockHash: published.anchorBlockHash,
-    exitSignature: published.signature,
-    l1Recipient: published.l1Recipient,
-    amount: published.amount,
+    anchorBlockHash,
+    exitSignature: entry.signature,
+    l1Recipient: entry.l1Recipient,
+    amount: entry.amount,
+    randomness: entry.randomness,
   };
 }
 
@@ -367,6 +383,7 @@ async function submitWithdrawal(
     txHash: args.txHash,
     l1Recipient: args.l1Recipient,
     amount: args.amount,
+    randomness: args.randomness,
   });
   const finalization = await signWithdrawFinalization(ctx, {
     txHash: args.txHash,
@@ -375,6 +392,7 @@ async function submitWithdrawal(
     archive,
     l1Recipient: args.l1Recipient,
     amount: args.amount,
+    randomness: args.randomness,
   });
 
   if (args.frozen) {
@@ -384,6 +402,7 @@ async function submitWithdrawal(
     return await ctx.portal.withdrawPendingMessage(
       args.l1Recipient,
       args.amount,
+      args.randomness,
       witness.epochNumber,
       witness.leafIndex,
       witness.siblingPath,
@@ -396,6 +415,7 @@ async function submitWithdrawal(
   return await ctx.portal.withdraw(
     args.l1Recipient,
     args.amount,
+    args.randomness,
     witness.epochNumber,
     witness.leafIndex,
     witness.siblingPath,
@@ -421,6 +441,7 @@ async function computeWithdrawalWitness(
     txHash: TxHash;
     l1Recipient: EthAddress;
     amount: bigint;
+    randomness: Fr;
   },
 ) {
   const bridge = {
@@ -432,6 +453,7 @@ async function computeWithdrawalWitness(
   const expectedMessageHash = computeWithdrawMessageHash(bridge, {
     l1Recipient: args.l1Recipient,
     amount: args.amount,
+    randomness: args.randomness,
   });
   const witness = await computeL2ToL1MembershipWitness(args.node, expectedMessageHash, args.txHash);
   if (!witness) {
@@ -465,6 +487,7 @@ async function signWithdrawFinalization(
     archive: ArchiveRef;
     l1Recipient: EthAddress;
     amount: bigint;
+    randomness: Fr;
   },
 ): Promise<ExitFinalizationOutput> {
   const archiveAnchorBlockHash = await args.archive.witnessReferenceBlock.hash();
@@ -493,7 +516,7 @@ async function signWithdrawFinalization(
     creationEffects: effects,
     hints,
     signature: args.exitSignature,
-    exit: { l1Recipient: args.l1Recipient, amount: args.amount },
+    exit: { l1Recipient: args.l1Recipient, amount: args.amount, randomness: args.randomness },
     anchorBlockHashMembershipWitness,
     signerApprovalWitness,
   });
@@ -507,6 +530,7 @@ async function signWithdrawFinalization(
   const expectedMessageHash = computeWithdrawMessageHash(bridge, {
     l1Recipient: args.l1Recipient,
     amount: args.amount,
+    randomness: args.randomness,
   });
   if (!finalization.messageHash.equals(expectedMessageHash)) {
     throw new Error('Finalization message hash does not match expected L2→L1 message hash.');

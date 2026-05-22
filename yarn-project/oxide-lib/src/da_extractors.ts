@@ -1,10 +1,10 @@
 import { Fr } from '@aztec/aztec.js/fields';
-import { MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX } from '@aztec/constants';
+import { MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX } from '@aztec/constants';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { BlockHash } from '@aztec/stdlib/block';
 import type { TxEffect } from '@aztec/stdlib/tx';
 
-import { MAX_EXITS, TEEMetadata } from './types.js';
+import { TEEMetadata } from './types.js';
 
 /** DA tags: must match those in `contracts/app/asserted_token_contract/src/da.nr`. */
 const TEE_NOTES_DA_TAG = sha256ToField([Buffer.from('oxideTeeNotes')]);
@@ -66,10 +66,10 @@ export function extractRequiredNullifiers(effect: TxEffect): Fr[] {
   return allRequiredNullifiers.slice(0, MAX_NULLIFIERS_PER_TX);
 }
 
-/** Returns up to MAX_EXITS exit message hashes from the effect. */
+/** Returns up to MAX_L2_TO_L1_MSGS_PER_TX exit message hashes from the effect. */
 export function extractExitMessageHashes(effect: TxEffect): Fr[] {
   const allExitMessageHashes = findAllTaggedDaComponents(effect, TEE_EXIT_MESSAGE_HASHES_DA_TAG);
-  return allExitMessageHashes.slice(0, MAX_EXITS);
+  return allExitMessageHashes.slice(0, MAX_L2_TO_L1_MSGS_PER_TX);
 }
 
 /** Deserialises the TEEMetadata struct from its metadata DA log. Field order matches `TEEMetadata`

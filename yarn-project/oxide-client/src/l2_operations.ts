@@ -15,7 +15,6 @@ import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import type {
   DepositClaim,
-  OutboxExit,
   SignTokenOperationOutput,
   TeeSigner,
   TokenOperation,
@@ -156,10 +155,10 @@ export async function submit(
   // 2. Effects collection (filters offchain effects by contract address).
   const collected = collectTokenEffects(contract.address, simResult.offchainEffects);
 
-  // Bridge assertions: claims need an inbox membership witness; withdraws flatten straight
-  // into the exit list.
+  // Bridge assertions: claims need an inbox membership witness fetched from the node. Exits
+  // flow through the offchain `WithdrawalEffect` the collector already parsed (with the
+  // contract-derived per-exit randomness), so no handrolled exits accumulator here.
   const deposits: DepositClaim[] = [];
-  const exits: OutboxExit[] = [];
   for (const op of operations) {
     if (op.kind === 'claim') {
       const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, op.messageKey);
@@ -179,8 +178,6 @@ export async function submit(
         messageLeafIndex: op.messageLeafIndex,
         siblingPath: siblingPath.toTuple(),
       });
-    } else if (op.kind === 'withdraw') {
-      exits.push({ l1Recipient: op.l1Recipient, amount: op.amount });
     }
   }
 
@@ -202,10 +199,7 @@ export async function submit(
     anchorBlockHeader,
     collected,
     spendMetadata,
-    {
-      deposits,
-      exits,
-    },
+    { deposits },
   );
   const signOutput = await signer.signTokenOperation(tokenOperation);
   const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } = signOutput;
@@ -226,14 +220,14 @@ export async function submit(
     }),
   );
 
-  // `publish_withdrawal` (called from `withdraw`) reads the exit signature from a capsule
-  // keyed by the withdraw content hash and emits it in the public withdrawal log, so a third
-  // party can finalize on L1 from just the burn tx hash. Exit signatures are emitted by the
-  // TEE in the same order as the withdraw operations in `operations`.
-  const withdrawOps = operations.filter((op): op is Extract<Operation, { kind: 'withdraw' }> => op.kind === 'withdraw');
+  // `publish_withdrawal` (called from `withdraw`) reads the exit signature from a capsule keyed
+  // by the withdraw content hash and emits it in the published withdrawal log, so a third party
+  // can finalize on L1 from just the burn tx hash. Source `randomness` from the collected
+  // withdrawal effects (in contract-walk order) so the slot the client picks here is the slot
+  // the contract's submit-pass `next_randomness` sequence lands on.
   const withdrawalSigCapsules = await Promise.all(
-    withdrawOps.map(async (op, k) => {
-      const contentHash = getWithdrawContentHash(op.l1Recipient, op.amount);
+    tokenOperation.exits.map(async (exit, k) => {
+      const contentHash = getWithdrawContentHash(exit.l1Recipient, exit.amount, exit.randomness);
       const slot = await poseidon2Hash([WITHDRAWAL_SIGNATURE_CAPSULE_SLOT, contentHash]);
       const sig = signOutput.exitSignatures[k];
       return new Capsule(contract.address, slot, [sig.sLo, sig.sHi, sig.rLo, sig.rHi]);

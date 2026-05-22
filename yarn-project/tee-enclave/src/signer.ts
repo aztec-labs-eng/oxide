@@ -3,6 +3,7 @@ import {
   ARCHIVE_HEIGHT,
   DomainSeparator,
   L1_TO_L2_MSG_TREE_HEIGHT,
+  MAX_L2_TO_L1_MSGS_PER_TX,
   MAX_NOTE_HASHES_PER_TX,
   MAX_NULLIFIERS_PER_TX,
 } from '@aztec/constants';
@@ -57,7 +58,6 @@ import {
   FrozenNotesEscapeDoorFinalizationInput,
   FrozenNotesEscapeDoorFinalizationOutput,
   type K1NoteSignature,
-  MAX_EXITS,
   type OutboxExit,
   type SecpPublicKey,
   SignTokenOperationOutput,
@@ -198,7 +198,7 @@ export class LocalTeeSigner implements TeeSigner {
       signedCommitment,
       padArrayEnd(requiredNullifiers, Fr.zero(), MAX_NULLIFIERS_PER_TX),
       padArrayEnd(teeNotes, Fr.zero(), MAX_NOTE_HASHES_PER_TX),
-      padArrayEnd(exitMessageHashes, Fr.zero(), MAX_EXITS),
+      padArrayEnd(exitMessageHashes, Fr.zero(), MAX_L2_TO_L1_MSGS_PER_TX),
     );
     const digest = await poseidon2Hash(signedData.toFields());
     const publicKey = metadata.publicKey();
@@ -377,8 +377,8 @@ export class LocalTeeSigner implements TeeSigner {
     if (exits.length === 0) {
       return { exitMessageHashes: [], amountExited: 0n };
     }
-    if (exits.length > MAX_EXITS) {
-      throw new Error(`Too many exits: got ${exits.length}, max ${MAX_EXITS}`);
+    if (exits.length > MAX_L2_TO_L1_MSGS_PER_TX) {
+      throw new Error(`Too many exits: got ${exits.length}, max ${MAX_L2_TO_L1_MSGS_PER_TX}`);
     }
     const bridge = this.bridgeContext;
 
@@ -576,7 +576,7 @@ export class LocalTeeSigner implements TeeSigner {
         signedCommitment,
         padArrayEnd(commitments.requiredNullifiers, Fr.zero(), MAX_NULLIFIERS_PER_TX),
         padArrayEnd(commitments.siloedNoteHashes, Fr.zero(), MAX_NOTE_HASHES_PER_TX),
-        padArrayEnd(commitments.exitMessageHashes, Fr.zero(), MAX_EXITS),
+        padArrayEnd(commitments.exitMessageHashes, Fr.zero(), MAX_L2_TO_L1_MSGS_PER_TX),
       );
 
     const signNote = async (domain: TeeSigDomain, signedCommitment: Fr): Promise<K1NoteSignature> => {

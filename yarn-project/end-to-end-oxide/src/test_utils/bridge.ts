@@ -176,7 +176,7 @@ export class Bridge {
    * Caller MUST have already run `rollupSetup.waitForReceiptProven(initiation.receipt)` so the withdraw block's archive
    * is committed on L1 — otherwise the outbox witness lookup spins until it times out.
    */
-  async completeWithdraw(initiation: l1Ops.WithdrawInitiation, l1Recipient: EthAddress, amount: bigint): Promise<void> {
+  async completeWithdraw(initiation: l1Ops.WithdrawInitiation, exitIndex = 0): Promise<void> {
     const { aztecNode } = this.rollupSetup.context;
 
     // The outbox membership witness l1Ops.withdraw looks up is only available once the burn
@@ -190,7 +190,7 @@ export class Bridge {
     await this.rollupSetup.ensureArchiveForBlock(withdrawBlock.number);
     const archiveRoot = await this.rollupSetup.rollup.archiveAt(withdrawBlock.checkpointNumber);
 
-    await l1Ops.withdraw(this.l1Ctx(), { initiation, archiveRoot, l1Recipient, amount }, { waitForReceipt: true });
+    await l1Ops.withdraw(this.l1Ctx(), { initiation, archiveRoot, exitIndex }, { waitForReceipt: true });
   }
 
   /**
@@ -268,18 +268,14 @@ export class Bridge {
    * `l1Ops.withdrawPendingMessage` reads the freeze archive root directly from the portal; this
    * helper only nudges the sequencer so its `resolveArchive` succeeds.
    */
-  async completeFrozenWithdraw(
-    initiation: l1Ops.WithdrawInitiation,
-    l1Recipient: EthAddress,
-    amount: bigint,
-  ): Promise<void> {
+  async completeFrozenWithdraw(initiation: l1Ops.WithdrawInitiation, exitIndex = 0): Promise<void> {
     // The outbox membership witness l1Ops.withdrawPendingMessage looks up is only available
     // once the burn epoch is proven (which must have happened BEFORE the freeze so the freeze
     // archive includes the burn).
     await this.rollupSetup.assertReceiptProven(initiation.receipt);
     await this.ensureFreezeArchiveResolvable();
 
-    await l1Ops.withdrawPendingMessage(this.l1Ctx(), { initiation, l1Recipient, amount }, { waitForReceipt: true });
+    await l1Ops.withdrawPendingMessage(this.l1Ctx(), { initiation, exitIndex }, { waitForReceipt: true });
   }
 
   /**

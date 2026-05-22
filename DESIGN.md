@@ -233,15 +233,15 @@ The co-signature is bound to a specific archive root. The L1 bridge only validat
 
 ### Step 1: L2 exit
 
-This L2 exit is similar to transfers; in fact, it shares the same signing entry point. When asked to sign a withdrawal, the enclave receives a set of input notes, optionally a change output note, and the withdrawal details (`amount`, `l1Recipient`).
+This L2 exit is similar to transfers; in fact, it shares the same signing entry point. When asked to sign a withdrawal, the enclave receives a set of input notes, optionally a change output note, and the withdrawal details — for each exit, `(amount, l1Recipient)`. An operation may emit up to one L2→L1 message per protocol-allowed slot.
 
 For each input note, the enclave performs **the same verification as transfers**.
 
-The enclave checks value conservation: `sum(input amounts) == change amount + exit amount`.
+The enclave checks value conservation: `sum(input amounts) == change amount + sum(exit amounts)`.
 
-The enclave computes the L2-to-L1 message hash from the withdrawal parameters and includes it in `exitMessageHashes`. If there is a change note, it computes its siloed note hash and includes it in `teeNotes`.
+For each exit, the L2 contract folds a contract-derived per-exit randomness into the withdraw content hash so that two exits sharing `(l1Recipient, amount)` in the same tx still produce distinct L2→L1 message hashes. The randomness is drawn from the same seeded counter the contract uses for note randomness, so it is reproducible across simulate and submit but unique within a tx by construction. The enclave receives `(l1Recipient, amount, randomness)` per exit, computes the message hash, and adds it to `exitMessageHashes`. Change notes' siloed note hashes go in `teeNotes`.
 
-It then produces one standard NOTE-domain signature per change note, and one EXIT-domain signature for the exit, which includes:
+It then produces one standard NOTE-domain signature per change note, and one EXIT-domain signature per exit, each of which includes:
 
 - `anchorBlockHash`
 - `tokenAddress`
@@ -249,6 +249,8 @@ It then produces one standard NOTE-domain signature per change note, and one EXI
 - `requiredNullifiers`
 - `teeNotes`
 - `exitMessageHashes`
+
+Per-exit signatures share the operation-binding tail (`requiredNullifiers`, `teeNotes`, `exitMessageHashes`); only `messageHash` differs, so the operation is atomically bound to its full exit set.
 
 The user submits the L2 transaction the same way as a transfer, publishing `requiredNullifiers`, `teeNotes`, and `exitMessageHashes` as DA components.
 
@@ -264,13 +266,13 @@ After the transaction is included, the user collects data from an L2 node to con
 
 With that, an enclave can be convinced that the tx was executed faithfully, with the right required nullifiers, binding itself to the right `teeNotes` and `exitMessageHashes`, and that another registered enclave signed the operation, inside a given archive root.
 
-The enclave signs an ECDSA digest over (domain = EXIT_FINALIZED):
+The enclave signs an ECDSA digest over (domain = EXIT_FINALIZED), once per exit being finalized:
 
 - `archiveRoot`
 - A `withdrawalDigest` that uniquely names this (operation, exit) pair
-- The L2-to-L1 message hash
+- The L2-to-L1 message hash (which already folds in the per-exit randomness)
 
-The user can now submit that signature to L1. (The `withdrawalDigest` is also what the L1 portal uses as a replay key, independent of the outbox's own per-leaf consumption tracking.)
+The user submits each signature to L1 in a separate `withdraw` call, carrying the matching randomness in the calldata so the portal can reconstruct the exact L2→L1 message hash the outbox holds. (The `withdrawalDigest` is also what the L1 portal uses as a replay key, independent of the outbox's own per-leaf consumption tracking.)
 
 ### L1 bridge verification
 

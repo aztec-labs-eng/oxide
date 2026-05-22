@@ -5,16 +5,16 @@ use aztec::{
         abis::block_header::BlockHeader,
         address::AztecAddress,
         blob_data::TxEffect,
-        constants::{MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX, PRIVATE_LOG_CIPHERTEXT_LEN},
+        constants::{
+            MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX,
+            PRIVATE_LOG_CIPHERTEXT_LEN,
+        },
         hash::sha256_to_field,
         traits::{Deserialize, Hash, Serialize},
     },
     utils::array::subarray,
 };
 
-// Mirrors MAX_EXITS in yarn-project/end-to-end/src/tee/types.ts. Keep in sync.
-// TODO: Support multiple exits and move this to max l2l1msgs per tx.
-pub global MAX_EXITS: u32 = 1;
 // We need to subtract 1 for the DA tag.
 global DA_COMPONENT_LOG_PAYLOAD_LENGTH: u32 = PRIVATE_LOG_CIPHERTEXT_LEN - 1;
 global MAX_NOTE_HASH_PRIVATE_LOGS: u32 = (
@@ -24,7 +24,7 @@ global MAX_NOTE_HASH_PRIVATE_LOGS: u32 = (
 global MAX_NULLIFIER_PRIVATE_LOGS: u32 =
     (MAX_NULLIFIERS_PER_TX + DA_COMPONENT_LOG_PAYLOAD_LENGTH - 1) / DA_COMPONENT_LOG_PAYLOAD_LENGTH;
 global MAX_EXIT_MESSAGE_HASH_PRIVATE_LOGS: u32 =
-    (MAX_EXITS + DA_COMPONENT_LOG_PAYLOAD_LENGTH - 1) / DA_COMPONENT_LOG_PAYLOAD_LENGTH;
+    (MAX_L2_TO_L1_MSGS_PER_TX + DA_COMPONENT_LOG_PAYLOAD_LENGTH - 1) / DA_COMPONENT_LOG_PAYLOAD_LENGTH;
 
 global TEE_NOTES_DA_COMPONENT_CAPSULE_KEY: Field =
     sha256_to_field("oxideTeeNotesCapsuleKey".as_bytes());
@@ -89,7 +89,7 @@ pub unconstrained fn prepare_tee_exit_message_hashes_da_component_logs(
 
 unconstrained fn load_tee_exit_message_hashes_da_capsule(
     address: AztecAddress,
-) -> BoundedVec<Field, MAX_EXITS> {
+) -> BoundedVec<Field, MAX_L2_TO_L1_MSGS_PER_TX> {
     capsules::load(
         address,
         TEE_EXIT_MESSAGE_HASHES_DA_COMPONENT_CAPSULE_KEY,
@@ -144,7 +144,7 @@ pub fn extract_tee_required_nullifiers_da_component(
 
 pub fn extract_tee_exit_message_hashes_da_component(
     tx_effect: TxEffect,
-) -> BoundedVec<Field, MAX_EXITS> {
+) -> BoundedVec<Field, MAX_L2_TO_L1_MSGS_PER_TX> {
     fill_with_tagged_da_component(tx_effect, TEE_EXIT_MESSAGE_HASHES_DA_TAG)
 }
 

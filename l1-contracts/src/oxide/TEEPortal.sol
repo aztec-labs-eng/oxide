@@ -391,6 +391,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   function withdraw(
     address _recipient,
     uint256 _amount,
+    bytes32 _randomness,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _path,
@@ -403,7 +404,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(!$isWithdrawalSpent[_withdrawalDigest], WithdrawalAlreadyClaimed());
     $isWithdrawalSpent[_withdrawalDigest] = true;
 
-    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_recipient, _amount);
+    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_recipient, _amount, _randomness);
 
     bytes32 archiveRoot = ROLLUP.archiveAt(_checkpointNumber);
     require(archiveRoot != bytes32(0), UnknownCheckpoint());
@@ -546,6 +547,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   function withdrawPendingMessage(
     address _recipient,
     uint256 _amount,
+    bytes32 _randomness,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _frozenPath,
@@ -559,7 +561,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(!$isWithdrawalSpent[_withdrawalDigest], WithdrawalAlreadyClaimed());
     $isWithdrawalSpent[_withdrawalDigest] = true;
 
-    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_recipient, _amount);
+    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_recipient, _amount, _randomness);
     bytes32 messageHash = Hash.sha256ToField(message);
 
     _validateWithdrawalTeeSignature($freezeArchive, _withdrawalDigest, messageHash, _teeSignature);
@@ -594,7 +596,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require($approvedTeePcr0[pcr0Hash], DisabledTEE());
   }
 
-  function _buildWithdrawalMessage(address _recipient, uint256 _amount)
+  function _buildWithdrawalMessage(address _recipient, uint256 _amount, bytes32 _randomness)
     internal
     view
     returns (DataStructures.L2ToL1Msg memory)
@@ -602,7 +604,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     return DataStructures.L2ToL1Msg({
       sender: DataStructures.L2Actor({actor: $l2Bridge, version: ROLLUP_VERSION}),
       recipient: DataStructures.L1Actor({actor: address(this), chainId: block.chainid}),
-      content: Hash.sha256ToField(abi.encodeWithSignature("withdraw(address,uint256)", _recipient, _amount))
+      content: Hash.sha256ToField(
+        abi.encodeWithSignature("withdraw(address,uint256,bytes32)", _recipient, _amount, _randomness)
+      )
     });
   }
 

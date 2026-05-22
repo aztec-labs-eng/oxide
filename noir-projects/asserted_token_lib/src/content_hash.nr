@@ -69,16 +69,21 @@ pub fn get_register_signer_content_hash(
 }
 
 // L2 -> L1 withdraw message content hash. Must match the Solidity decode on the
-// portal side: `sha256ToField(abi.encodeWithSignature("withdraw(address,uint256)", recipient, amount))`
-// byte-for-byte. Layout: 4-byte selector || 32-byte left-padded address || 32-byte amount = 68 bytes.
-// EthAddress is 20 bytes but `to_field().to_be_bytes::<32>()` left-pads with zeros, which is exactly
-// how Solidity ABI-encodes `address` into a 32-byte slot.
-pub fn get_withdraw_content_hash(l1_recipient: EthAddress, amount: u128) -> Field {
-    let mut hash_bytes = [0 as u8; 68];
+// portal side: `sha256ToField(abi.encodeWithSignature("withdraw(address,uint256,bytes32)",
+// recipient, amount, randomness))` byte-for-byte. Layout: 4-byte selector || 32-byte left-padded
+// address || 32-byte amount || 32-byte randomness = 100 bytes. EthAddress is 20 bytes but
+// `to_field().to_be_bytes::<32>()` left-pads with zeros, matching Solidity's ABI encoding of
+// `address`. `randomness` discriminates between exits in the same tx that share `(l1_recipient,
+// amount)` — without it, two such exits would produce identical message hashes and the L1 portal
+// would only release one payout.
+pub fn get_withdraw_content_hash(l1_recipient: EthAddress, amount: u128, randomness: Field) -> Field {
+    let mut hash_bytes = [0 as u8; 100];
     let recipient_bytes: [u8; 32] = l1_recipient.to_field().to_be_bytes();
     let amount_bytes: [u8; 32] = (amount as Field).to_be_bytes();
+    let randomness_bytes: [u8; 32] = randomness.to_be_bytes();
 
-    let selector = comptime { keccak256::keccak256("withdraw(address,uint256)".as_bytes(), 25) };
+    let selector =
+        comptime { keccak256::keccak256("withdraw(address,uint256,bytes32)".as_bytes(), 33) };
 
     for i in 0..4 {
         hash_bytes[i] = selector[i];
@@ -86,6 +91,7 @@ pub fn get_withdraw_content_hash(l1_recipient: EthAddress, amount: u128) -> Fiel
     for i in 0..32 {
         hash_bytes[i + 4] = recipient_bytes[i];
         hash_bytes[i + 36] = amount_bytes[i];
+        hash_bytes[i + 68] = randomness_bytes[i];
     }
 
     sha256_to_field(hash_bytes)

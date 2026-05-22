@@ -213,9 +213,13 @@ pub contract AssertedToken {
             );
         }
 
-        let content_hash = get_withdraw_content_hash(l1_recipient, amount);
+        // Safety: Randomness is a prover-chosen value; uniqueness across exits in this tx is
+        // structurally guaranteed by `next_randomness` advancing its index counter each call.
+        let randomness = unsafe { next_randomness(self.context.this_address()) };
+
+        let content_hash = get_withdraw_content_hash(l1_recipient, amount, randomness);
         self.context.message_portal(portal, content_hash);
-        publish_withdrawal(self.context, content_hash, l1_recipient, amount);
+        publish_withdrawal(self.context, content_hash, l1_recipient, amount, randomness);
     }
 
     #[external("private")]
