@@ -85,7 +85,7 @@ export async function verifyAnchorBlockIsFrozenArchiveTip({
     blockHash: Fr.zero(),
     witness,
     expectedRoot: anchorBlockHeader.lastArchive.root,
-    label: 'frozen archive tip last-archive zero (proves no later blocks existed at append time)',
+    label: 'frozen archive tip was previously zero',
   });
 }
 
