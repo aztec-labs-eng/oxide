@@ -4,6 +4,11 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { TEEPortalAbi, TEEPortalBytecode } from '../abis/TEEPortal.js';
 import { TEEPortalContract } from '../tee_portal.js';
+import { recordContract } from '../verify/recorder.js';
+import type { DeploymentRecorder } from '../verify/types.js';
+
+/** Foundry fully-qualified name for `forge verify-contract`. */
+const TEE_PORTAL_FQN = 'src/oxide/TEEPortal.sol:TEEPortal';
 
 /**
  * Aztec rollup wiring forwarded into the TEEPortal constructor as the `_aztec` tuple.
@@ -45,8 +50,9 @@ export interface DeployTEEPortalArgs {
 export async function deployTeePortal(
   client: ExtendedViemWalletClient,
   args: DeployTEEPortalArgs,
+  record?: DeploymentRecorder,
 ): Promise<TEEPortalContract> {
-  const { address } = await deployL1Contract(client, TEEPortalAbi, TEEPortalBytecode, [
+  const constructorArgs = [
     args.owner.toString(),
     args.certManager.toString(),
     args.nitroValidator.toString(),
@@ -64,6 +70,14 @@ export async function deployTeePortal(
     args.rate,
     args.globalLimit,
     args.txLimit,
-  ]);
+  ];
+  const { address } = await deployL1Contract(client, TEEPortalAbi, TEEPortalBytecode, constructorArgs);
+  recordContract(record, {
+    name: 'TEEPortal',
+    fqn: TEE_PORTAL_FQN,
+    address,
+    abi: TEEPortalAbi,
+    args: constructorArgs,
+  });
   return new TEEPortalContract(client, address);
 }

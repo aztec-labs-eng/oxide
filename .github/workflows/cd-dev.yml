@@ -707,6 +707,31 @@ jobs:
             echo "$field=$value" >> "$GITHUB_OUTPUT"
           done
 
+      - name: Verify deployed contracts on Etherscan
+        # Source-verify every L1 contract deploy_bridge just deployed (TEEPortal, both escape-door
+        # verifiers, CertManager, NitroValidator, predicate, token) so a user can read the deployed
+        # source on Sepolia Etherscan and confirm it matches this tag's code, rather than trusting
+        # opaque bytecode. Reads the `::oxide-verification-manifest::` sentinel deploy_bridge emitted
+        # (name + FQN + ABI-encoded constructor args per contract) and runs `forge verify-contract`
+        # from the l1-contracts foundry project (already built above, so compiler settings match).
+        #
+        # Non-fatal first iteration: `continue-on-error` plus the script's non-strict exit means a
+        # verification hiccup never breaks the deploy. Once it's proven reliable across every
+        # contract type, drop `continue-on-error` and pass `--strict` to gate the deploy on it.
+        continue-on-error: true
+        working-directory: yarn-project
+        env:
+          # Provision as a `dev`-environment (or repo) secret. Absent → the script skips, non-fatal.
+          ETHERSCAN_API_KEY: ${{ secrets.ETHERSCAN_API_KEY }}
+        run: |
+          set -euo pipefail
+          line="$(grep -m1 '^::oxide-verification-manifest::' /tmp/deploy-bridge.out)"
+          printf '%s' "${line#::oxide-verification-manifest::}" > /tmp/verification-manifest.json
+          yarn workspace @oxide/scripts post-deploy:verify-contracts \
+            --manifest /tmp/verification-manifest.json \
+            --chain sepolia \
+            --foundry-root "$GITHUB_WORKSPACE/l1-contracts"
+
   register-enclave:
     # Rebuild the oxide-tee Docker image with the real bridge context from
     # deploy-bridge, push it to ECR, then SSM-Run-Command the dev nitro-host

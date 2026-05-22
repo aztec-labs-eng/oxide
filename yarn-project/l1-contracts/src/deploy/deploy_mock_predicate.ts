@@ -3,6 +3,8 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { MockPredicateAbi, MockPredicateBytecode } from '../abis/MockPredicate.js';
+import { recordContract } from '../verify/recorder.js';
+import type { DeploymentRecorder } from '../verify/types.js';
 
 /**
  * Deploys `MockPredicate(bool succeeds)`. `succeeds` controls whether the predicate accepts every
@@ -11,7 +13,16 @@ import { MockPredicateAbi, MockPredicateBytecode } from '../abis/MockPredicate.j
 export async function deployMockPredicate(
   client: ExtendedViemWalletClient,
   succeeds: boolean = true,
+  record?: DeploymentRecorder,
 ): Promise<EthAddress> {
-  const { address } = await deployL1Contract(client, MockPredicateAbi, MockPredicateBytecode, [succeeds]);
+  const constructorArgs = [succeeds];
+  const { address } = await deployL1Contract(client, MockPredicateAbi, MockPredicateBytecode, constructorArgs);
+  recordContract(record, {
+    name: 'MockPredicate',
+    fqn: 'src/oxide/mocks/MockPredicate.sol:MockPredicate',
+    address,
+    abi: MockPredicateAbi,
+    args: constructorArgs,
+  });
   return address;
 }

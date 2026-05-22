@@ -6,6 +6,7 @@ import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import {
   OxideTestERC20Abi,
   OxideTestERC20Bytecode,
+  createDeploymentRecorder,
   deployCertManager,
   deployFrozenMessageEscapeDoorVerifier,
   deployFrozenNotesEscapeDoorVerifier,
@@ -13,6 +14,7 @@ import {
   deployNitroValidator,
   deployTeePortal,
   deployTestCertManager,
+  recordContract,
 } from '@oxide/l1-contracts';
 import {
   type TestCertChain,
@@ -37,6 +39,13 @@ const TX_LIMIT = 10n ** 27n;
 
 /** Stable sentinel prefix the cd-dev workflow greps for to capture the deploy tuple. */
 const DEPLOY_OUTPUT_SENTINEL = '::oxide-deploy-output::';
+
+/**
+ * Stable sentinel prefix the cd-dev `verify-contracts` step greps for to capture the list of L1
+ * contracts deployed this run (name + FQN + address + ABI-encoded constructor args), so each can be
+ * source-verified on Etherscan. One JSON array on a single line, like the deploy tuple above.
+ */
+const VERIFICATION_MANIFEST_SENTINEL = '::oxide-verification-manifest::';
 
 async function main() {
   const env = parseEnvFlag(process.argv);
@@ -144,64 +153,81 @@ async function main() {
   // ──────────────────────────────────────────────────────────────────────
   // Stage 1: L1 deploys (Sepolia)
   // ──────────────────────────────────────────────────────────────────────
+  // Each deploy helper appends a record (name + FQN + ABI-encoded constructor args + address) to
+  // this recorder; the manifest is emitted at the end for the cd-dev `verify-contracts` step.
+  const { recorder, deployments } = createDeploymentRecorder();
+
   console.log('Deploying OxideTestERC20...');
-  const { address: tokenAddress } = await deployL1Contract(l1Client, OxideTestERC20Abi, OxideTestERC20Bytecode, [
-    'Test',
-    'TST',
-    l1Client.account.address,
-  ]);
+  const tokenConstructorArgs = ['Test', 'TST', l1Client.account.address];
+  const { address: tokenAddress } = await deployL1Contract(
+    l1Client,
+    OxideTestERC20Abi,
+    OxideTestERC20Bytecode,
+    tokenConstructorArgs,
+  );
+  recordContract(recorder, {
+    name: 'OxideTestERC20',
+    fqn: 'src/oxide/mocks/OxideTestERC20.sol:OxideTestERC20',
+    address: tokenAddress,
+    abi: OxideTestERC20Abi,
+    args: tokenConstructorArgs,
+  });
   console.log(`  OxideTestERC20: ${tokenAddress}`);
 
   let certManagerAddress;
   if (productionMode) {
     console.log('Deploying CertManager (AWS Nitro root, production)...');
-    certManagerAddress = await deployCertManager(l1Client);
+    certManagerAddress = await deployCertManager(l1Client, recorder);
     console.log(`  CertManager: ${certManagerAddress}`);
   } else {
     console.log('Deploying TestCertManager (bound to local cert chain root)...');
-    certManagerAddress = await deployTestCertManager(l1Client, certChain!.rootArgs);
+    certManagerAddress = await deployTestCertManager(l1Client, certChain!.rootArgs, recorder);
     console.log(`  TestCertManager: ${certManagerAddress}`);
   }
 
   console.log('Deploying NitroValidator...');
-  const nitroValidatorAddress = await deployNitroValidator(l1Client, certManagerAddress);
+  const nitroValidatorAddress = await deployNitroValidator(l1Client, certManagerAddress, recorder);
   console.log(`  NitroValidator: ${nitroValidatorAddress}`);
 
   console.log('Deploying MockPredicate...');
-  const predicateAddress = await deployMockPredicate(l1Client, true);
+  const predicateAddress = await deployMockPredicate(l1Client, true, recorder);
   console.log(`  MockPredicate: ${predicateAddress}`);
 
   // Auto-generated Honk verifiers, one per escape-door circuit. The portal calls
   // `frozenNotesEscapeDoorVerifier` from `withdrawFrozenNotes` and `frozenMessageEscapeDoorVerifier` from
   // `withdrawFrozenMessage`.
   console.log('Deploying FrozenNotesEscapeDoorVerifier...');
-  const frozenNotesEscapeDoorVerifierAddress = await deployFrozenNotesEscapeDoorVerifier(l1Client);
+  const frozenNotesEscapeDoorVerifierAddress = await deployFrozenNotesEscapeDoorVerifier(l1Client, recorder);
   console.log(`  FrozenNotesEscapeDoorVerifier: ${frozenNotesEscapeDoorVerifierAddress}`);
 
   console.log('Deploying FrozenMessageEscapeDoorVerifier...');
-  const frozenMessageEscapeDoorVerifierAddress = await deployFrozenMessageEscapeDoorVerifier(l1Client);
+  const frozenMessageEscapeDoorVerifierAddress = await deployFrozenMessageEscapeDoorVerifier(l1Client, recorder);
   console.log(`  FrozenMessageEscapeDoorVerifier: ${frozenMessageEscapeDoorVerifierAddress}`);
 
   console.log('Deploying TEEPortal...');
-  const portal = await deployTeePortal(l1Client, {
-    owner: EthAddress.fromString(l1Client.account.address),
-    certManager: certManagerAddress,
-    nitroValidator: nitroValidatorAddress,
-    predicate: predicateAddress,
-    underlying: EthAddress.fromString(tokenAddress.toString()),
-    aztec: {
-      inbox: inboxAddress,
-      outbox: outboxAddress,
-      rollup: rollupAddress,
-      registry: registryAddress,
-      frozenNotesEscapeDoorVerifier: frozenNotesEscapeDoorVerifierAddress,
-      frozenMessageEscapeDoorVerifier: frozenMessageEscapeDoorVerifierAddress,
-      rollupVersion: BigInt(ctx.info.rollupVersion),
+  const portal = await deployTeePortal(
+    l1Client,
+    {
+      owner: EthAddress.fromString(l1Client.account.address),
+      certManager: certManagerAddress,
+      nitroValidator: nitroValidatorAddress,
+      predicate: predicateAddress,
+      underlying: EthAddress.fromString(tokenAddress.toString()),
+      aztec: {
+        inbox: inboxAddress,
+        outbox: outboxAddress,
+        rollup: rollupAddress,
+        registry: registryAddress,
+        frozenNotesEscapeDoorVerifier: frozenNotesEscapeDoorVerifierAddress,
+        frozenMessageEscapeDoorVerifier: frozenMessageEscapeDoorVerifierAddress,
+        rollupVersion: BigInt(ctx.info.rollupVersion),
+      },
+      rate: RATE,
+      globalLimit: GLOBAL_LIMIT,
+      txLimit: TX_LIMIT,
     },
-    rate: RATE,
-    globalLimit: GLOBAL_LIMIT,
-    txLimit: TX_LIMIT,
-  });
+    recorder,
+  );
   const portalAddress = portal.address;
   console.log(`  TEEPortal: ${portalAddress}`);
 
@@ -266,6 +292,10 @@ async function main() {
   };
   console.log('');
   console.log(`${DEPLOY_OUTPUT_SENTINEL}${JSON.stringify(deployOutput)}`);
+
+  // Verification manifest: every L1 contract deployed above, with its foundry FQN and ABI-encoded
+  // constructor args, so the cd-dev `verify-contracts` step can source-verify each on Etherscan.
+  console.log(`${VERIFICATION_MANIFEST_SENTINEL}${JSON.stringify(deployments)}`);
 }
 
 /**

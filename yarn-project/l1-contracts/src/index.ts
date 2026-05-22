@@ -35,6 +35,20 @@ export {
 } from './deploy/index.js';
 export { TEEPortalEventsAbi } from './events.js';
 export {
+  type ContractDeployment,
+  type ContractSourceKind,
+  type DeploymentRecorder,
+  type DeploymentRecorderHandle,
+  type ForgeVerifyOptions,
+  type RecordContractSpec,
+  buildVerifyArgs,
+  createDeploymentRecorder,
+  encodeConstructorArgs,
+  explorerAddressUrl,
+  isAlreadyVerified,
+  recordContract,
+} from './verify/index.js';
+export {
   type ContractWriteResult,
   type DepositEvent,
   type TEEAddedEvent,

@@ -7,6 +7,8 @@ import type { RootArgs } from '@oxide/tee-attestation/fixtures/gen_test_attestat
 import type { Hex } from 'viem';
 
 import { TestCertManagerAbi, TestCertManagerBytecode } from '../abis/TestCertManager.js';
+import { recordContract } from '../verify/recorder.js';
+import type { DeploymentRecorder } from '../verify/types.js';
 
 export type TestCertManagerRootArgs = RootArgs;
 
@@ -18,8 +20,9 @@ export type TestCertManagerRootArgs = RootArgs;
 export async function deployTestCertManager(
   client: ExtendedViemWalletClient,
   rootArgs: TestCertManagerRootArgs,
+  record?: DeploymentRecorder,
 ): Promise<EthAddress> {
-  const { address } = await deployL1Contract(client, TestCertManagerAbi, TestCertManagerBytecode, [
+  const constructorArgs = [
     {
       certHash: rootArgs.certHash.toString() as Hex,
       notAfter: BigInt(rootArgs.notAfter),
@@ -27,6 +30,14 @@ export async function deployTestCertManager(
       subjectHash: rootArgs.subjectHash.toString() as Hex,
       pubKey: ('0x' + rootArgs.pubKey.toString('hex')) as Hex,
     },
-  ]);
+  ];
+  const { address } = await deployL1Contract(client, TestCertManagerAbi, TestCertManagerBytecode, constructorArgs);
+  recordContract(record, {
+    name: 'TestCertManager',
+    fqn: 'test/oxide/fixtures/TestCertManager.sol:TestCertManager',
+    address,
+    abi: TestCertManagerAbi,
+    args: constructorArgs,
+  });
   return address;
 }
