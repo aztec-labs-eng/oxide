@@ -2,8 +2,9 @@
 import { Fr } from '@aztec/aztec.js/fields';
 import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
-import { type MembershipWitness, computeRootFromSiblingPath } from '@aztec/foundation/trees';
+import { MembershipWitness, computeRootFromSiblingPath } from '@aztec/foundation/trees';
 import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
+import type { BlockHeader } from '@aztec/stdlib/tx';
 
 /**
  * A tree-agnostic primitive to verify that `leaf` is the leaf at `leafIndex` of a Merkle tree of
@@ -52,6 +53,39 @@ export async function verifyArchiveMembership({
     witness,
     expectedRoot,
     label,
+  });
+}
+
+/**
+ * TS-side mirror of `escape_door_lib::assert_block_header_is_frozen_archive_tip`. Constrains
+ * `anchorBlockHeader` to be the right-most leaf of the archive whose root is `frozenArchiveRoot`.
+ */
+export async function verifyAnchorBlockIsFrozenArchiveTip({
+  anchorBlockHeader,
+  archiveMembershipWitness,
+  frozenArchiveRoot,
+}: {
+  anchorBlockHeader: BlockHeader;
+  archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
+  frozenArchiveRoot: Fr;
+}): Promise<void> {
+  const blockHash = await anchorBlockHeader.hash();
+  const witness = new MembershipWitness<typeof ARCHIVE_HEIGHT>(
+    ARCHIVE_HEIGHT,
+    BigInt(anchorBlockHeader.getBlockNumber()),
+    archiveMembershipWitness.siblingPath,
+  );
+  await verifyArchiveMembership({
+    blockHash,
+    witness,
+    expectedRoot: frozenArchiveRoot,
+    label: 'frozen archive tip',
+  });
+  await verifyArchiveMembership({
+    blockHash: Fr.zero(),
+    witness,
+    expectedRoot: anchorBlockHeader.lastArchive.root,
+    label: 'frozen archive tip last-archive zero (proves no later blocks existed at append time)',
   });
 }
 
