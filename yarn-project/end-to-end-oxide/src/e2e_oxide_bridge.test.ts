@@ -261,7 +261,9 @@ describe('e2e_oxide_bridge', () => {
             .submit(bob);
 
           expect(initiation.tokenOperation.exits.length).toBe(2);
-          expect(initiation.tokenOperation.exits[0].randomness.equals(initiation.tokenOperation.exits[1].randomness)).toBe(false);
+          expect(
+            initiation.tokenOperation.exits[0].randomness.equals(initiation.tokenOperation.exits[1].randomness),
+          ).toBe(false);
 
           await rollupSetup.waitForReceiptProven(initiation.receipt);
 

@@ -69,7 +69,11 @@ pub fn get_register_signer_content_hash(
 // `address` into a 32-byte slot. `randomness` discriminates between exits in the same tx that share
 // `(l1_recipient, amount)`. Without it, two such exits would produce identical message hashes and
 // the L1 portal would only release one payout.
-pub fn get_withdraw_content_hash(l1_recipient: EthAddress, amount: u128, randomness: Field) -> Field {
+pub fn get_withdraw_content_hash(
+    l1_recipient: EthAddress,
+    amount: u128,
+    randomness: Field,
+) -> Field {
     let selector: [u8; 4] = comptime {
         let h: [u8; 32] = keccak256::keccak256("withdraw(address,uint256,uint256)".as_bytes(), 33);
         [h[0], h[1], h[2], h[3]]

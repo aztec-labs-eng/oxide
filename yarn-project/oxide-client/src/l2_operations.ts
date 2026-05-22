@@ -13,12 +13,7 @@ import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
 
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
-import type {
-  DepositClaim,
-  SignTokenOperationOutput,
-  TeeSigner,
-  TokenOperation,
-} from '@oxide/oxide-lib/types.js';
+import type { DepositClaim, SignTokenOperationOutput, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
 import { TEEMetadata } from '@oxide/oxide-lib/types.js';
 
 import {

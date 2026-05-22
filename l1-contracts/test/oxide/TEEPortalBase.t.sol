@@ -214,7 +214,8 @@ abstract contract TEEPortalBase is Test {
   }
 
   function _finalDigest(WithdrawParams memory p) internal view returns (bytes32) {
-    return _teeWithdrawalFinalDigest(p.archiveRoot, p.withdrawalDigest, _messageHash(p.recipient, p.amount, p.randomness));
+    return
+      _teeWithdrawalFinalDigest(p.archiveRoot, p.withdrawalDigest, _messageHash(p.recipient, p.amount, p.randomness));
   }
 
   function _frozenNotesEscapeDoorFinalDigest(WithdrawParams memory p, bytes32[] memory _nullifiers)

@@ -328,7 +328,9 @@ interface WithdrawalInputs {
 async function fromInitiation(initiation: WithdrawInitiation, exitIndex: number): Promise<WithdrawalInputs> {
   const exit = initiation.tokenOperation.exits[exitIndex];
   if (!exit) {
-    throw new Error(`exitIndex ${exitIndex} out of range (operation has ${initiation.tokenOperation.exits.length} exits)`);
+    throw new Error(
+      `exitIndex ${exitIndex} out of range (operation has ${initiation.tokenOperation.exits.length} exits)`,
+    );
   }
   const exitSignature = initiation.signOutput.exitSignatures[exitIndex];
   if (!exitSignature) {
@@ -349,7 +351,9 @@ async function fromPublished(node: AztecNode, txHash: TxHash, exitIndex: number)
   const { withdrawals, anchorBlockHash } = await fetchPublishedWithdrawals(node, txHash);
   const entry = withdrawals[exitIndex];
   if (!entry) {
-    throw new Error(`exitIndex ${exitIndex} out of range (tx ${txHash} has ${withdrawals.length} published withdrawals)`);
+    throw new Error(
+      `exitIndex ${exitIndex} out of range (tx ${txHash} has ${withdrawals.length} published withdrawals)`,
+    );
   }
   return {
     txHash,

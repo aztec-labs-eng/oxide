@@ -94,6 +94,10 @@ impl WithdrawalEffect {
     }
 }
 
-pub unconstrained fn emit_withdrawal_effect(recipient: EthAddress, amount: u128, randomness: Field) {
+pub unconstrained fn emit_withdrawal_effect(
+    recipient: EthAddress,
+    amount: u128,
+    randomness: Field,
+) {
     emit_offchain_effect(WithdrawalEffect::new(recipient, amount, randomness));
 }
