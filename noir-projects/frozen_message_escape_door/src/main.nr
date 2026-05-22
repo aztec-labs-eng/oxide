@@ -53,10 +53,8 @@ fn main(
     // inclusion against and the nullifier tree root we verify non-inclusion against.
     block_header: BlockHeader,
     block_header_archive_sibling_path: [Field; ARCHIVE_HEIGHT],
-    // L2 token contract the deposit is bound to. Private -- implicitly pinned by the membership
-    // check: the only inbox leaf with `l1Actor == public l1_portal` was produced by that portal's
-    // `deposit()`, which always sends `l2Actor == its own $l2Bridge`. Any other `contract_address`
-    // value flips the recomputed message hash and the witness fails to validate.
+    // L2 token contract. Can be private as any wrong value affects the recomputed message hash and fails the equality
+    // check below.
     contract_address: AztecAddress,
     // The original deposit's stealth-recipient inputs that must re-derive the exact `recipient_hash`
     // the L1 portal hashed at deposit time.
