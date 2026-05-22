@@ -314,7 +314,7 @@ module "dev_config" {
     }
     "l2/aztec-version" = {
       description = "Aztec toolchain pin. Must match yarn-project/*/package.json + noir-projects/*/Nargo.toml tags."
-      value       = "4.3.0-nightly.20260513"
+      value       = "5.0.0-nightly.20260521"
     }
   }
 }

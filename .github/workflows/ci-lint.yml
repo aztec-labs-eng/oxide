@@ -20,7 +20,7 @@ concurrency:
 # Pinned to match `yarn-project/*/package.json` and
 # `noir-projects/*/Nargo.toml` — bump all three together.
 env:
-  AZTEC_VERSION: 4.3.0-nightly.20260513
+  AZTEC_VERSION: 5.0.0-nightly.20260521
 
 jobs:
   lint:

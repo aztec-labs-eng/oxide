@@ -1,7 +1,8 @@
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { BlockNumber, type CheckpointNumber } from '@aztec/foundation/branded-types';
-import type { L2Block } from '@aztec/stdlib/block';
+import { L2Block } from '@aztec/stdlib/block';
+import type { BlockResponse } from '@aztec/stdlib/interfaces/client';
 
 /**
  * Minimum archive info every TEE-signed L1 finalization / forced-exit proof needs: the archive
@@ -31,25 +32,33 @@ export async function resolveArchive(node: AztecNode, archiveRoot: Fr): Promise<
   if (archiveRoot.equals(Fr.ZERO)) {
     throw new Error('resolveArchive called with zero archive root.');
   }
-  const checkpointEndBlock = await node.getBlockByArchive(archiveRoot);
-  if (!checkpointEndBlock) {
+  const checkpointEndResp = await node.getBlock({ archive: archiveRoot }, { includeTransactions: true });
+  if (!checkpointEndResp) {
     throw new Error(`No L2 block found whose archive matches ${archiveRoot}.`);
   }
-  const witnessReferenceBlock = await node.getBlock(BlockNumber(checkpointEndBlock.number + 1));
-  if (!witnessReferenceBlock) {
+  const witnessReferenceResp = await node.getBlock(BlockNumber(checkpointEndResp.number + 1), {
+    includeTransactions: true,
+  });
+  if (!witnessReferenceResp) {
     throw new Error(
-      `No L2 block ${checkpointEndBlock.number + 1} available yet; the witness-reference block needed for archive ${archiveRoot} has not been produced.`,
+      `No L2 block ${checkpointEndResp.number + 1} available yet; the witness-reference block needed for archive ${archiveRoot} has not been produced.`,
     );
   }
-  if (!witnessReferenceBlock.header.lastArchive.root.equals(archiveRoot)) {
+  if (!witnessReferenceResp.header.lastArchive.root.equals(archiveRoot)) {
     throw new Error(
-      `Witness-reference block ${witnessReferenceBlock.hash} lastArchive ${witnessReferenceBlock.header.lastArchive.root} does not match archive ${archiveRoot}.`,
+      `Witness-reference block ${witnessReferenceResp.hash} lastArchive ${witnessReferenceResp.header.lastArchive.root} does not match archive ${archiveRoot}.`,
     );
   }
   return {
     root: archiveRoot,
-    checkpointNumber: checkpointEndBlock.checkpointNumber,
-    checkpointEndBlock,
-    witnessReferenceBlock,
+    checkpointNumber: checkpointEndResp.checkpointNumber,
+    checkpointEndBlock: blockResponseToL2Block(checkpointEndResp),
+    witnessReferenceBlock: blockResponseToL2Block(witnessReferenceResp),
   };
+}
+
+/** Wraps an `includeTransactions: true` block response in an `L2Block` so callers can use its
+ *  `.hash()` / `.toBlockBlobData()` helpers. */
+export function blockResponseToL2Block(r: BlockResponse<{ includeTransactions: true }>): L2Block {
+  return new L2Block(r.archive, r.header, r.body, r.checkpointNumber, r.indexWithinCheckpoint);
 }

@@ -15,7 +15,9 @@ use aztec::protocol::{
         compute_app_siloed_secret_key, compute_siloed_note_hash, compute_siloed_nullifier,
         compute_unique_note_hash, poseidon2_hash_with_separator,
     },
-    merkle_tree::{check_membership, check_non_membership, MembershipWitness},
+    merkle_tree::{
+        check_membership, check_non_membership_with_hasher, MembershipWitness, nullifier_merkle_hash,
+    },
     point::Point,
     public_keys::PublicKeys,
     scalar::Scalar,
@@ -154,12 +156,15 @@ fn main(
         // Empty preimages pad nullifier batches and would trivially satisfy the low-leaf check, so the prover must
         // supply a real low-leaf for active notes.
         let low_leaf_present = !n.low_nullifier_preimage.is_empty();
-        // Check that the nullifier is not in the nullifier tree.
-        let (nullifier_not_in_tree, _, _) = check_non_membership(
+        // Check that the nullifier is not in the nullifier tree. The nullifier tree is hashed
+        // with `nullifier_merkle_hash` (poseidon2 + DOM_SEP__NULLIFIER_MERKLE), distinct from the
+        // default `merkle_hash` used for the note-hash and archive trees.
+        let (nullifier_not_in_tree, _, _) = check_non_membership_with_hasher(
             siloed_nullifier,
             n.low_nullifier_preimage,
             n.low_nullifier_membership_witness,
             nullifier_tree_root,
+            nullifier_merkle_hash,
         );
 
         // Active notes (amount != 0) must satisfy all checks; padding bypasses them and contributes nothing.

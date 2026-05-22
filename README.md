@@ -5,6 +5,6 @@
 Install aztec tooling via aztec-up:
 
 ```bash
-aztec-up install 4.3.0-nightly.20260513
-aztec-up use 4.3.0-nightly.20260513
+aztec-up install 5.0.0-nightly.20260521
+aztec-up use 5.0.0-nightly.20260521
 ```

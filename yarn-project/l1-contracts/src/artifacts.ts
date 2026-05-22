@@ -7,11 +7,18 @@ export { CertManagerAbi, CertManagerBytecode } from './abis/CertManager.js';
 export {
   FrozenNotesEscapeDoorVerifierAbi,
   FrozenNotesEscapeDoorVerifierBytecode,
+  FrozenNotesEscapeDoorVerifierLinkReferences,
 } from './abis/FrozenNotesEscapeDoorVerifier.js';
 export {
   FrozenMessageEscapeDoorVerifierAbi,
   FrozenMessageEscapeDoorVerifierBytecode,
+  FrozenMessageEscapeDoorVerifierLinkReferences,
 } from './abis/FrozenMessageEscapeDoorVerifier.js';
+export { FrozenNotesRelationsLibAbi, FrozenNotesRelationsLibBytecode } from './abis/FrozenNotesRelationsLib.js';
+export {
+  FrozenMessageRelationsLibAbi,
+  FrozenMessageRelationsLibBytecode,
+} from './abis/FrozenMessageRelationsLib.js';
 export { MockCertManagerAbi, MockCertManagerBytecode } from './abis/MockCertManager.js';
 export { MockNitroValidatorAbi, MockNitroValidatorBytecode } from './abis/MockNitroValidator.js';
 export { MockPredicateAbi, MockPredicateBytecode } from './abis/MockPredicate.js';

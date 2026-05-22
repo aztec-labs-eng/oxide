@@ -13,15 +13,15 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec/aztec.js": "4.3.0-nightly.20260513",
-    "@aztec/blob-lib": "4.3.0-nightly.20260513",
-    "@aztec/constants": "4.3.0-nightly.20260513",
-    "@aztec/foundation": "4.3.0-nightly.20260513",
-    "@aztec/stdlib": "4.3.0-nightly.20260513",
+    "@aztec/aztec.js": "5.0.0-nightly.20260521",
+    "@aztec/blob-lib": "5.0.0-nightly.20260521",
+    "@aztec/constants": "5.0.0-nightly.20260521",
+    "@aztec/foundation": "5.0.0-nightly.20260521",
+    "@aztec/stdlib": "5.0.0-nightly.20260521",
     "@hpke/chacha20poly1305": "^1.8.0",
     "@hpke/core": "^1.9.0",
     "@oxide/tee-attestation": "workspace:^",
-    "zod": "^3.23.8"
+    "zod": "^4.0.0"
   },
   "devDependencies": {
     "@jest/globals": "^30.0.0",

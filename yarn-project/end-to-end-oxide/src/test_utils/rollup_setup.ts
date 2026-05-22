@@ -64,11 +64,16 @@ export class RollupSetup {
    * message can be consumed by an L2 contract call.Ø
    */
   async makeInboxMessageConsumable(...messageKeys: Fr[]): Promise<void> {
+    // `getL1ToL2MessageCheckpoint` returns the checkpoint the message becomes available at, or
+    // undefined if the archiver hasn't indexed it yet. Polling for non-undefined matches the
+    // semantics of the removed `isL1ToL2MessageSynced` flag.
     await retryUntil(
       async () =>
-        (await Promise.all(messageKeys.map(mk => this.context.aztecNode.isL1ToL2MessageSynced(mk)))).every(
-          synced => synced,
-        ),
+        (
+          await Promise.all(
+            messageKeys.map(mk => this.context.aztecNode.getL1ToL2MessageCheckpoint(mk)),
+          )
+        ).every(checkpoint => checkpoint !== undefined),
       'inbox message sync',
       60,
       1,

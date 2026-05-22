@@ -10,7 +10,10 @@ use aztec::{
         address::{AztecAddress, EthAddress, PartialAddress},
         constants::{ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT},
         hash::{compute_siloed_nullifier, poseidon2_hash_with_separator},
-        merkle_tree::{check_membership, check_non_membership, MembershipWitness},
+        merkle_tree::{
+            check_membership, check_non_membership_with_hasher, MembershipWitness,
+            nullifier_merkle_hash,
+        },
         public_keys::PublicKeys,
         traits::ToField,
     },
@@ -130,11 +133,14 @@ fn main(
     // Empty preimages pad nullifier batches and would trivially satisfy the low-leaf check, so the prover must supply
     // a real low-leaf for this active claim.
     assert(!low_nullifier_preimage.is_empty(), "low nullifier preimage is empty");
-    let (nullifier_not_in_tree, _, _) = check_non_membership(
+    // The nullifier tree is hashed with `nullifier_merkle_hash` (poseidon2 + DOM_SEP__NULLIFIER_MERKLE),
+    // distinct from the default `merkle_hash` used for the note-hash and archive trees.
+    let (nullifier_not_in_tree, _, _) = check_non_membership_with_hasher(
         siloed_nullifier,
         low_nullifier_preimage,
         low_nullifier_membership_witness,
         nullifier_tree_root,
+        nullifier_merkle_hash,
     );
     assert(
         nullifier_not_in_tree,

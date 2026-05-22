@@ -212,11 +212,11 @@ describe('e2e_oxide_escape', () => {
       // verifies on L1.
       const provenCheckpointNumber = await rollupSetup.rollup.getProvenCheckpointNumber();
       const provenArchiveRoot = await rollupSetup.rollup.archiveAt(provenCheckpointNumber);
-      const checkpointEndBlock = await rollupSetup.context.aztecNode.getBlockByArchive(provenArchiveRoot);
+      const checkpointEndBlock = await rollupSetup.context.aztecNode.getBlockData({ archive: provenArchiveRoot });
       if (!checkpointEndBlock) {
         throw new Error(`No L2 block matches proven archive ${provenArchiveRoot}`);
       }
-      await rollupSetup.ensureArchiveForBlock(checkpointEndBlock.number);
+      await rollupSetup.ensureArchiveForBlock(checkpointEndBlock.header.getBlockNumber());
       frozenArchive = await resolveArchive(rollupSetup.context.aztecNode, provenArchiveRoot);
 
       const { proof, finalization } = await buildExitProof(bridgeA, alice, ALICE_L1_RECIPIENT, {
