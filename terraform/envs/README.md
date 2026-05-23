@@ -90,17 +90,7 @@ terraform apply plan.bin
 
 The first apply takes ~5 minutes. The nitro-host EC2 instance is the slow piece.
 
-## 5. Refresh the in-repo env registry
-
-```bash
-terraform -chdir=terraform/envs/<env> output -raw env_registry_json \
-  > yarn-project/scripts/src/generated/env-registry.json
-git diff yarn-project/scripts/src/generated/env-registry.json
-```
-
-Commit any diff. If there's no diff, the TS env-registry already matches.
-
-## 6. Seed Secrets Manager values
+## 5. Seed Secrets Manager values
 
 Terraform creates the secret slot; the value goes in out-of-band so private keys never touch state or plan output.
 
@@ -119,7 +109,7 @@ Fund the EOA on the relevant L1 (Sepolia for dev/staging, mainnet for prod). Ini
 
 Once funded, fill in this env's row in [Bridge deployer key — ownership and rotation](#bridge-deployer-key--ownership-and-rotation) with the EOA public address and today's date. The policy section is what makes future rotations and compromise response possible; an empty row defeats the point.
 
-## 7. Verify the L2 rollup-version pin
+## 6. Verify the L2 rollup-version pin
 
 Each env's `terraform/envs/<env>/main.tf` pins `/oxide/<env>/l2/rollup-version` in SSM. The Aztec testnet resets periodically; the pin will drift.
 
@@ -144,7 +134,7 @@ aws ssm put-parameter --name /oxide/<env>/l2/rollup-version \
 
 If the Aztec **toolchain** version (`aztec-version` in the same node info response) differs from the value in `yarn-project/*/package.json` and `noir-projects/*/Nargo.toml`, that's a larger change — bump the toolchain pin everywhere in lockstep and re-test. Tracked separately.
 
-## 8. Seed the env-registry bucket
+## 7. Seed the env-registry bucket
 
 The `update-env-registry` cd-* job expects `<env>.json` to exist in the env-registry bucket.
 
@@ -155,7 +145,7 @@ echo '{"entries":[],"current":null}' \
     --profile oxide-<env>
 ```
 
-## 9. Configure GitHub OIDC + secrets
+## 8. Configure GitHub OIDC + secrets
 
 In `aztec-labs-eng/oxide` repository Settings:
 
@@ -164,7 +154,7 @@ In `aztec-labs-eng/oxide` repository Settings:
 
 The OIDC roles themselves (`oxide-cd-<env>`) are minted by Terraform in step 4; no clickops needed for those.
 
-## 10. Smoke test
+## 9. Smoke test
 
 ```bash
 # From the new env directory.
@@ -183,7 +173,7 @@ Then dispatch the env's `release-*.yml` against a known-good `main` SHA and watc
 
 ## Bridge deployer key — ownership and rotation
 
-The L1 deployer EOA lives in Secrets Manager at `oxide/<env>/bridge-deployer-key`. Terraform owns the slot; the value is set out-of-band (step 6). Without a named human owner, a leak or offboarding turns into a silent failure — this section assigns one.
+The L1 deployer EOA lives in Secrets Manager at `oxide/<env>/bridge-deployer-key`. Terraform owns the slot; the value is set out-of-band (step 5). Without a named human owner, a leak or offboarding turns into a silent failure — this section assigns one.
 
 ### Per-env owners
 

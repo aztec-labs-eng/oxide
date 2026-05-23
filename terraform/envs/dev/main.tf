@@ -135,43 +135,6 @@ resource "aws_iam_role_policy" "ci_readonly_dev_tfstate_decrypt" {
   depends_on = [module.github_oidc]
 }
 
-# ---------- Env registry (the static registry-of-deployments JSON) ----------
-#
-# Static config file emitted alongside the workspace types; consumed by the
-# TS scripts via codegen. Not the same thing as the env-registry-bucket
-# below (which hosts the dev.json that cd-dev appends to per-tag).
-
-module "envs" {
-  source = "../../modules/env-registry"
-
-  envs = {
-    local = {
-      account_id = "local"
-      aws_region = "us-east-1"
-      l1         = { chain_id = 31337 }
-      l2         = { chain_id = 31337 }
-    }
-    dev = {
-      account_id = local.account_id
-      aws_region = local.region
-      l1         = { chain_id = 11155111 }
-      l2         = { chain_id = 11155111 }
-    }
-    staging = {
-      account_id = "TBD"
-      aws_region = "us-east-1"
-      l1         = { chain_id = 11155111 }
-      l2         = { chain_id = 11155111 }
-    }
-    prod = {
-      account_id = "TBD"
-      aws_region = "us-east-1"
-      l1         = { chain_id = 1 }
-      l2         = { chain_id = 1 }
-    }
-  }
-}
-
 # ---------- KMS key for app-level encryption ----------
 #
 # Distinct from terraform/bootstrap's tfstate KMS key. This one encrypts:

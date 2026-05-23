@@ -11,14 +11,6 @@ output "oidc_role_arns" {
   value       = module.github_oidc.role_arns
 }
 
-output "env_registry" {
-  value = module.envs.env_registry
-}
-
-output "env_registry_json" {
-  value = module.envs.env_registry_json
-}
-
 # ---------- KMS ----------
 
 output "dev_kms_key_arn" {
