@@ -61,19 +61,20 @@ pub fn get_register_signer_content_hash(
     sha256_to_field(hash_bytes)
 }
 
-// L2 -> L1 withdraw message content hash. Must match the Solidity decode on the
-// portal side: `sha256ToField(abi.encodeWithSignature("withdraw(address,uint256)", recipient, amount))`
-// byte-for-byte. Layout: 4-byte selector || 32-byte left-padded address || 32-byte amount = 68 bytes.
-// EthAddress is 20 bytes but `to_field().to_be_bytes::<32>()` left-pads with zeros, which is exactly
-// how Solidity ABI-encodes `address` into a 32-byte slot.
-pub fn get_withdraw_content_hash(l1_recipient: EthAddress, amount: u128) -> Field {
+// L2 -> L1 withdraw message content hash. Must match the Solidity decode on the portal side.
+pub fn get_withdraw_content_hash(
+    l1_recipient: EthAddress,
+    amount: u128,
+    randomness: Field,
+) -> Field {
     let selector: [u8; 4] = comptime {
-        let h: [u8; 32] = keccak256::keccak256("withdraw(address,uint256)".as_bytes(), 25);
+        let h: [u8; 32] = keccak256::keccak256("withdraw(address,uint256,uint256)".as_bytes(), 33);
         [h[0], h[1], h[2], h[3]]
     };
     let recipient_bytes: [u8; 32] = l1_recipient.to_field().to_be_bytes();
     let amount_bytes: [u8; 32] = (amount as Field).to_be_bytes();
-    let hash_bytes = selector.concat(recipient_bytes).concat(amount_bytes);
+    let randomness_bytes: [u8; 32] = randomness.to_be_bytes();
+    let hash_bytes = selector.concat(recipient_bytes).concat(amount_bytes).concat(randomness_bytes);
     sha256_to_field(hash_bytes)
 }
 
@@ -115,6 +116,8 @@ fn ts_parity() {
         0x0ead00000000000000000000000000000000000000000000000000000000bee0;
     let fixture_l1_recipient: Field = 0xaabbccddeeff00112233445566778899aabbccdd;
     let fixture_amount: u128 = 1234567890;
+    let fixture_randomness: Field =
+        0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff;
 
     // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash`.
     let expected_stealth_recipient_hash: Field =
@@ -122,7 +125,7 @@ fn ts_parity() {
     let expected_claim_content_hash: Field =
         0x008b31f5bf0957047c627717223328f9a2e3a58ae1aeac006280dfeaac6024c7;
     let expected_withdraw_content_hash: Field =
-        0x00327a8408cba50ee61dd243732ca648fae32b7e8c089477cdf487c3e71bcb1e;
+        0x009a45a8cfeb0a2fe708a231b18825d3adfbdfc6bb9e64999b874790d7aa678d;
 
     let recipient = AztecAddress::from_field(fixture_l2_recipient);
     let l1_recipient = EthAddress::from_field(fixture_l1_recipient);
@@ -133,7 +136,7 @@ fn ts_parity() {
     let claim = compute_claim_content_hash(stealth, fixture_amount);
     assert_eq(claim, expected_claim_content_hash);
 
-    let withdraw = get_withdraw_content_hash(l1_recipient, fixture_amount);
+    let withdraw = get_withdraw_content_hash(l1_recipient, fixture_amount, fixture_randomness);
     assert_eq(withdraw, expected_withdraw_content_hash);
 }
 
@@ -150,16 +153,18 @@ fn withdraw_u128_boundary() {
     // 2^128 | (full lower-128 bits). Bit 128 is above the u128 boundary; the lower 128 bits are
     // what `as u128` keeps.
     let fixture_over_u128_amount: Field = 0x1deadbeefcafebabe1234567890abcdef;
+    let fixture_randomness: Field =
+        0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff;
 
     // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash`.
     let expected_withdraw_over_u128_hash: Field =
-        0x00a743f918e80ee37a3232384512eb03e1e444bc83c4c3c0bfc9b914ab0c2c7b;
+        0x008af4b7d7f5c6243f0034feb693ba7428b9749c706c0513f8ca53d567ed8ffc;
     let expected_withdraw_truncated_hash: Field =
-        0x0043ecd2bf5100c81e97638b12ef626c32922e9ae049473d12134ee5c7e18a9e;
+        0x00d0b93a76d0db44fe7ec319bf64385e98398502aaca30378a8628ea610b8d3c;
 
     let l1_recipient = EthAddress::from_field(fixture_l1_recipient);
     let truncated_amount: u128 = fixture_over_u128_amount as u128;
-    let computed = get_withdraw_content_hash(l1_recipient, truncated_amount);
+    let computed = get_withdraw_content_hash(l1_recipient, truncated_amount, fixture_randomness);
 
     // Truncated form: matches TS's hash with the pre-truncated bigint.
     assert_eq(computed, expected_withdraw_truncated_hash);

@@ -8,6 +8,7 @@
 #   ./bootstrap.sh generate       # regenerate src/oxide/generated/*EscapeDoorVerifier.sol only
 #   ./bootstrap.sh format         # `forge fmt` — apply the [fmt] config in foundry.toml
 #   ./bootstrap.sh format --check # `forge fmt --check` — exits non-zero if anything is unformatted
+#   ./bootstrap.sh test           # `forge test` — runs every Solidity test under test/
 #   ./bootstrap.sh clean          # `git clean -ffdx .` — nuke every untracked path under l1-contracts/
 #   ./bootstrap.sh clean-lite     # remove forge artifacts + generated verifiers (no git, no submodules)
 set -euo pipefail
@@ -100,6 +101,12 @@ format() {
   fi
 }
 
+# Runs the full Solidity test suite. `forge test` resolves test paths via foundry.toml.
+test_cmd() {
+  echo "==> forge test"
+  forge test "$@"
+}
+
 clean_lite() {
   echo "==> Cleaning forge artifacts + generated verifiers"
   rm -rf out cache src/oxide/generated
@@ -118,11 +125,12 @@ case "$cmd" in
   build)      build ;;
   generate)   generate ;;
   format)     format "$@" ;;
+  test)       test_cmd "$@" ;;
   clean)      clean ;;
   clean-lite) clean_lite ;;
   *)
     echo "Unknown target: $cmd" >&2
-    echo "Usage: $0 [all|build|generate|format [--check]|clean|clean-lite]" >&2
+    echo "Usage: $0 [all|build|generate|format [--check]|test|clean|clean-lite]" >&2
     exit 1
     ;;
 esac

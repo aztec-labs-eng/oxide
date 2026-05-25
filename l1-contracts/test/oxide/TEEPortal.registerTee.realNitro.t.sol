@@ -148,7 +148,7 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
     (bytes memory attestationTbs, bytes memory signature) = nitroValidator.decodeAttestationTbs(attestation);
 
     vm.prank(OWNER);
-    portal.setApprovedTeePcr0(keccak256(FIXTURE_PCR0), true);
+    portal.approveTeePcr0(keccak256(FIXTURE_PCR0));
 
     bytes32 generatorX = bytes32(0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798);
     bytes32 generatorY = bytes32(0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8);

@@ -25,7 +25,7 @@ export interface AztecWiring {
 }
 
 export interface DeployTEEPortalArgs {
-  /** L1 owner — only address allowed to call `initialize`, `setApprovedTeePcr0`, `freeze`. */
+  /** L1 owner — only address allowed to call `initialize`, `approveTeePcr0`, `freeze`. */
   owner: EthAddress;
   certManager: EthAddress;
   nitroValidator: EthAddress;

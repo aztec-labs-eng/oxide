@@ -257,13 +257,9 @@ export class TEEPortalContract {
     return await this.writeToPortal(cw => cw.initialize([l2Bridge.toString()]), options);
   }
 
-  /** Owner-only: toggle a Nitro PCR0 measurement in the allow-list. */
-  async setApprovedTeePcr0(
-    pcr0Hash: Buffer32,
-    approved: boolean,
-    options: WriteOptions = {},
-  ): Promise<ContractWriteResult> {
-    return await this.writeToPortal(cw => cw.setApprovedTeePcr0([pcr0Hash.toString() as Hex, approved]), options);
+  /** Owner-only: add a Nitro PCR0 measurement to the allow-list. The list is append-only. */
+  async approveTeePcr0(pcr0Hash: Buffer32, options: WriteOptions = {}): Promise<ContractWriteResult> {
+    return await this.writeToPortal(cw => cw.approveTeePcr0([pcr0Hash.toString() as Hex]), options);
   }
 
   /** Permissionlessly freeze the portal once the rollup has been replaced. Subsequent normal
@@ -408,6 +404,7 @@ export class TEEPortalContract {
   async withdraw(
     recipient: EthAddress,
     amount: bigint,
+    randomness: Fr,
     epochNumber: EpochNumber,
     leafIndex: bigint,
     siblingPath: Fr[],
@@ -419,8 +416,7 @@ export class TEEPortalContract {
     return await this.writeToPortal(
       cw =>
         cw.withdraw([
-          recipient.toString(),
-          amount,
+          { recipient: recipient.toString(), amount, randomness: randomness.toBigInt() },
           BigInt(epochNumber),
           leafIndex,
           siblingPath.map(p => p.toString()),
@@ -441,6 +437,7 @@ export class TEEPortalContract {
   async withdrawPendingMessage(
     recipient: EthAddress,
     amount: bigint,
+    randomness: Fr,
     epochNumber: EpochNumber,
     leafIndex: bigint,
     frozenPath: Fr[],
@@ -452,8 +449,7 @@ export class TEEPortalContract {
     return await this.writeToPortal(
       cw =>
         cw.withdrawPendingMessage([
-          recipient.toString(),
-          amount,
+          { recipient: recipient.toString(), amount, randomness: randomness.toBigInt() },
           BigInt(epochNumber),
           leafIndex,
           frozenPath.map(p => p.toString()),

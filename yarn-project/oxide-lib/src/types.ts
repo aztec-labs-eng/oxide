@@ -3,6 +3,7 @@ import { Poseidon2Sponge, SpongeBlob } from '@aztec/blob-lib';
 import {
   ARCHIVE_HEIGHT,
   L1_TO_L2_MSG_TREE_HEIGHT,
+  MAX_L2_TO_L1_MSGS_PER_TX,
   MAX_NOTE_HASHES_PER_TX,
   MAX_NULLIFIERS_PER_TX,
 } from '@aztec/constants';
@@ -148,10 +149,9 @@ export const ArchivedTxEffectsHintsSchema = zodFor<ArchivedTxEffectsHints>()(
   }),
 );
 
-// TEE-side caps on the bridge primitives we accept per TokenOperation. Not part of the
-// signed preimage today (Noir side still verifies the 5-field shape); these bound how
-// many deposits / exits a caller may assert off-chain.
-export const MAX_EXITS = 1;
+// TEE-side cap on bridge primitives we accept per TokenOperation. Not part of the signed preimage
+// today (Noir side still verifies the 5-field shape); bounds how many deposits a caller may
+// assert off-chain. Exits are bounded by the protocol-wide `MAX_L2_TO_L1_MSGS_PER_TX`.
 export const FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT = 10;
 
 /**
@@ -270,18 +270,22 @@ export const DepositClaimSchema = zodFor<DepositClaim>()(
 );
 
 /**
- * An L2 -> L1 exit the TEE attests the operation emitted. The TEE derives the content
- * hash from (l1Recipient, amount) internally; callers only need to pass the preimage.
+ * An L2 -> L1 exit the TEE attests the operation emitted. The TEE recomputes the content hash
+ * from `(l1Recipient, amount, randomness)`. `randomness` is contract-derived via `next_randomness`
+ * inside `AssertedToken.withdraw` and surfaced to the client through the offchain
+ * `WithdrawalEffect`; it discriminates exits in the same tx that share `(l1Recipient, amount)`.
  */
 export interface OutboxExit {
   l1Recipient: EthAddress;
   amount: bigint;
+  randomness: Fr;
 }
 
 export const OutboxExitSchema = zodFor<OutboxExit>()(
   z.object({
     l1Recipient: EthAddress.schema,
     amount: schemas.BigInt,
+    randomness: schemas.Fr,
   }),
 );
 
@@ -639,7 +643,7 @@ export class TeeSignedData {
     public readonly signedCommitment: Fr,
     public readonly requiredNullifiers: Tuple<Fr, typeof MAX_NULLIFIERS_PER_TX>,
     public readonly committedSiloedNoteHashes: Tuple<Fr, typeof MAX_NOTE_HASHES_PER_TX>,
-    public readonly exitMessageHashes: Tuple<Fr, typeof MAX_EXITS>,
+    public readonly exitMessageHashes: Tuple<Fr, typeof MAX_L2_TO_L1_MSGS_PER_TX>,
   ) {}
 
   toFields(): Fr[] {

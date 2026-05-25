@@ -30,7 +30,7 @@ interface ITestNitroValidator is INitroValidator {
 }
 
 /**
- * @notice End-to-end coverage of `setApprovedTeePcr0`, `verifyTeeCACert`, and `registerTee` driven
+ * @notice End-to-end coverage of `approveTeePcr0`, `verifyTeeCACert`, and `registerTee` driven
  *         by the *real* `NitroValidator` + a self-issued cert chain produced by
  *         `gen_test_attestation.ts`. Failure modes are exercised by varying the inputs the
  *         caller passes to `registerTee` (wrong pubkey, wrong eth address, stale clock, etc.) so
@@ -61,7 +61,7 @@ contract TEEPortalRegisterTEETest is Test {
   event TEEAdded(
     address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 x25519PubKey, bytes32 messageKey, uint256 index
   );
-  event TEEPcr0ApprovalUpdated(bytes32 indexed pcr0Hash, bool approved);
+  event TEEPcr0Approved(bytes32 indexed pcr0Hash);
   event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
   event TEEClientCertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
 
@@ -140,7 +140,7 @@ contract TEEPortalRegisterTEETest is Test {
   }
 
   // ──────────────────────────────────────────────────────────────────────────
-  // setApprovedTeePcr0 / verifyTeeCACert
+  // approveTeePcr0 / verifyTeeCACert
   // ──────────────────────────────────────────────────────────────────────────
 
   function test_GivenCertIsSubmitted_WhenVerifyTeeCACertIsCalled() external {
@@ -182,13 +182,19 @@ contract TEEPortalRegisterTEETest is Test {
   function test_GivenOwnerApprovesPcr0() external {
     bytes32 pcr0Hash = bytes32(uint256(0xCAFE));
 
-    vm.expectEmit(true, false, false, true, address(portal));
-    emit TEEPcr0ApprovalUpdated(pcr0Hash, true);
+    vm.expectEmit(true, false, false, false, address(portal));
+    emit TEEPcr0Approved(pcr0Hash);
 
     vm.prank(OWNER);
-    portal.setApprovedTeePcr0(pcr0Hash, true);
+    portal.approveTeePcr0(pcr0Hash);
 
     assertTrue(portal.$approvedTeePcr0(pcr0Hash));
+  }
+
+  function test_GivenZeroPcr0Hash_WhenApproveTeePcr0IsCalled() external {
+    vm.expectRevert(TEERegistrationLib.ZeroTEEPcr0Hash.selector);
+    vm.prank(OWNER);
+    portal.approveTeePcr0(bytes32(0));
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -501,28 +507,6 @@ contract TEEPortalRegisterTEETest is Test {
     portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
   }
 
-  function test_GivenPcr0IsRevoked_WhenIsTeeActiveIsCalled() external {
-    // The binding records the PCR0 hash, and `isTeeActive` consults `$approvedTeePcr0[..]`
-    // live, so removing the PCR0 from the allow-list flips the TEE to "not registered" without
-    // touching `$teeBindings`. Re-approving the same PCR0 brings it back. This is what lets the
-    // owner kill-switch a buggy enclave image without iterating bindings.
-    _initialize();
-    _approvePcr0();
-    _stageCabundle();
-
-    (bytes memory tbs, bytes memory signature) = _attestation();
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
-    assertTrue(portal.isTeeActive(teeEthAddress));
-
-    vm.prank(OWNER);
-    portal.setApprovedTeePcr0(keccak256(pcr0), false);
-    assertFalse(portal.isTeeActive(teeEthAddress));
-
-    vm.prank(OWNER);
-    portal.setApprovedTeePcr0(keccak256(pcr0), true);
-    assertTrue(portal.isTeeActive(teeEthAddress));
-  }
-
   // ──────────────────────────────────────────────────────────────────────────
   // helpers
   // ──────────────────────────────────────────────────────────────────────────
@@ -534,7 +518,7 @@ contract TEEPortalRegisterTEETest is Test {
 
   function _approvePcr0() internal {
     vm.prank(OWNER);
-    portal.setApprovedTeePcr0(keccak256(pcr0), true);
+    portal.approveTeePcr0(keccak256(pcr0));
   }
 
   /// @dev Pre-cache each cabundle entry via `verifyTeeCACert` so the eventual `registerTee` call

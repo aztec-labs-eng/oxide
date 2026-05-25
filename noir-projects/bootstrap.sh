@@ -10,6 +10,7 @@
 #   ./bootstrap.sh unprocessed_message_escape_door # build unprocessed_message_escape_door only
 #   ./bootstrap.sh format                       # `nargo fmt` across every noir project
 #   ./bootstrap.sh format --check               # `nargo fmt --check` (CI mode, exits non-zero on diffs)
+#   ./bootstrap.sh test                         # `aztec-nargo test` across every noir project
 #   ./bootstrap.sh clean                        # `git clean -ffdx .` — nuke every untracked path under noir-projects/
 #   ./bootstrap.sh clean-lite                   # remove every project's target/ dir (no git)
 set -euo pipefail
@@ -103,6 +104,25 @@ format() {
   done
 }
 
+# Fans `aztec-nargo test` out across every package alongside this script. Continues across
+# packages on failure so one circuit's broken test doesn't hide failures in the others, then
+# exits non-zero if any package failed.
+test_cmd() {
+  local failed=()
+  for proj in */; do
+    if [ -f "$proj/Nargo.toml" ]; then
+      echo "==> $NARGO test ($proj)"
+      if ! (cd "$proj" && "$NARGO" test "$@"); then
+        failed+=("$proj")
+      fi
+    fi
+  done
+  if [ "${#failed[@]}" -gt 0 ]; then
+    echo "noir test failures in: ${failed[*]}" >&2
+    return 1
+  fi
+}
+
 clean_lite() {
   echo "==> Cleaning noir target/ dirs"
   # Each project's nargo build output lives under its own `target/`. The glob keeps the script
@@ -132,11 +152,12 @@ case "$cmd" in
   frozen_message_escape_door)     build_frozen_message_escape_door ;;
   unprocessed_message_escape_door) build_unprocessed_message_escape_door ;;
   format)                         format "$@" ;;
+  test)                           test_cmd "$@" ;;
   clean)                          clean ;;
   clean-lite)                     clean_lite ;;
   *)
     echo "Unknown target: $cmd" >&2
-    echo "Usage: $0 [all|contract|escape_door|frozen_notes_escape_door|frozen_message_escape_door|unprocessed_message_escape_door|format [--check]|clean|clean-lite]" >&2
+    echo "Usage: $0 [all|contract|escape_door|frozen_notes_escape_door|frozen_message_escape_door|unprocessed_message_escape_door|format [--check]|test|clean|clean-lite]" >&2
     exit 1
     ;;
 esac
