@@ -366,7 +366,6 @@ export class Bridge {
     return (await this.inboxContract().getState()).treeInProgress;
   }
 
-  /** Build an `InboxContract` wrapper bound to the rollup setup's L1 Inbox. */
   private inboxContract(): InboxContract {
     const { l1Client, l1ContractAddresses } = this.rollupSetup.context.deployL1ContractsValues;
     return new InboxContract(l1Client, l1ContractAddresses.inboxAddress);

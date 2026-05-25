@@ -327,12 +327,12 @@ export async function withdrawUnprocessedMessage(
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
-  const archive = await resolveArchive(ctx.node, await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot));
+  const frozenArchive = await resolveArchive(ctx.node, await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot));
   const { proof, finalization } = await buildUnprocessedMessageEscapeDoorProof(ctx.portal, {
     node: ctx.node,
     signer: ctx.signer,
     l2Token: ctx.contract,
-    archive,
+    frozenArchive,
     l1Recipient: args.l1Recipient,
     amount: args.amount,
     messageSecret: args.messageSecret,
