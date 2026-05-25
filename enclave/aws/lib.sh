@@ -1,33 +1,15 @@
 # shellcheck shell=bash
 # Shared orchestration helpers for deploying the oxide-tee enclave over SSM.
-# Sourced by enclave/aws/deploy.sh (local; aws --profile oxide) and by cd-dev's
-# register-enclave job (CI; OIDC role). CI-agnostic — every `aws` call inherits
-# credentials + region from the environment (AWS_PROFILE / AWS_DEFAULT_REGION),
-# so the same code path runs from a laptop and from the runner.
+# Sourced by the per-version enclave step (deploy/03-enclave.sh). CI-agnostic —
+# every `aws` call inherits credentials + region from the environment
+# (AWS_PROFILE / AWS_DEFAULT_REGION), so the same code path runs from a laptop and
+# from the deploy workflow runner.
 #
 # Convention: functions print their result to stdout and all diagnostics to
 # stderr, so a caller can capture a clean value with `x="$(oxide::fn …)"`.
 
 _OXIDE_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _OXIDE_REPO_ROOT="$(cd "${_OXIDE_LIB_DIR}/../.." && pwd)"
-
-# Echo the id of the single running instance tagged Name=<name_tag>.
-# Fails (returns 1) on zero or multiple matches.
-oxide::discover_instance_id() {
-  local name_tag="$1" ids
-  ids="$(aws ec2 describe-instances \
-    --filters "Name=tag:Name,Values=${name_tag}" "Name=instance-state-name,Values=running" \
-    --query 'Reservations[*].Instances[*].InstanceId' --output text)"
-  if [ -z "$ids" ] || [ "$ids" = "None" ]; then
-    echo "No running EC2 instance tagged Name=${name_tag}" >&2
-    return 1
-  fi
-  if [ "$(echo "$ids" | wc -w)" -gt 1 ]; then
-    echo "Multiple running instances tagged Name=${name_tag}: ${ids}" >&2
-    return 1
-  fi
-  echo "$ids"
-}
 
 # Echo the public IP of an instance.
 oxide::discover_public_ip() {

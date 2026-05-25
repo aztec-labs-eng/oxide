@@ -69,7 +69,6 @@ format() {
   ./noir-projects/bootstrap.sh format "$@"
   ./l1-contracts/bootstrap.sh format "$@"
   (cd yarn-project && ./bootstrap.sh format "$@")
-  terraform_fmt "$@"
 }
 
 # Fans out to each subdir's `test` target. Excludes the e2e jest suite (see CLI banner) — those
@@ -85,25 +84,6 @@ test_cmd() {
     echo "test failures in: ${failed[*]}" >&2
     return 1
   fi
-}
-
-# Terraform format + validate. `--check` makes fmt CI-friendly; validate always runs (it's cheap
-# and surfaces typos that fmt won't catch). Skips silently when terraform isn't installed so the
-# top-level `format` target doesn't break on machines without an infra toolchain.
-terraform_fmt() {
-  if ! command -v terraform >/dev/null 2>&1; then
-    echo "terraform not installed, skipping terraform fmt/validate" >&2
-    return 0
-  fi
-  local check_flag=""
-  for arg in "$@"; do
-    [ "$arg" = "--check" ] && check_flag="-check"
-  done
-  terraform fmt $check_flag -recursive terraform
-  for d in terraform/bootstrap terraform/envs/dev terraform/envs/staging terraform/envs/prod; do
-    [ -f "$d/main.tf" ] || continue
-    (cd "$d" && terraform init -backend=false -input=false -no-color >/dev/null && terraform validate -no-color)
-  done
 }
 
 cmd="${1:-}"

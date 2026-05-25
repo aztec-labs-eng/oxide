@@ -1,0 +1,320 @@
+import { GetSecretValueCommand, type SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { DeleteParameterCommand, GetParameterCommand, PutParameterCommand, type SSMClient } from '@aws-sdk/client-ssm';
+import { describe, expect, it } from '@jest/globals';
+
+import {
+  HOST_OUTPUT_KEYS,
+  L1_L2_OUTPUT_KEYS,
+  L2_OPERATOR_KEYS,
+  VersionState,
+  isParameterNotFound,
+  isSecretNotFound,
+} from './state.js';
+
+/**
+ * In-memory SSM stand-in. Inspects each command by class and input, so the same code path the real
+ * client drives (GetParameter/PutParameter/DeleteParameter) is exercised. Records every put so tests
+ * can assert on Type (String vs SecureString) and Overwrite.
+ */
+class FakeSsm {
+  readonly store = new Map<string, { value: string; type: string }>();
+  readonly puts: Array<{ name: string; value: string; type: string; overwrite: boolean | undefined }> = [];
+
+  send(cmd: unknown): Promise<unknown> {
+    if (cmd instanceof GetParameterCommand) {
+      const name = cmd.input.Name!;
+      const entry = this.store.get(name);
+      if (!entry) {
+        return Promise.reject(named('ParameterNotFound', `no such parameter ${name}`));
+      }
+      return Promise.resolve({ Parameter: { Value: entry.value } });
+    }
+    if (cmd instanceof PutParameterCommand) {
+      const name = cmd.input.Name!;
+      if (cmd.input.Overwrite === false && this.store.has(name)) {
+        return Promise.reject(named('ParameterAlreadyExists', `${name} already exists`));
+      }
+      this.store.set(name, { value: cmd.input.Value!, type: cmd.input.Type ?? 'String' });
+      this.puts.push({
+        name,
+        value: cmd.input.Value!,
+        type: cmd.input.Type ?? 'String',
+        overwrite: cmd.input.Overwrite,
+      });
+      return Promise.resolve({});
+    }
+    if (cmd instanceof DeleteParameterCommand) {
+      const name = cmd.input.Name!;
+      if (!this.store.delete(name)) {
+        return Promise.reject(named('ParameterNotFound', `no such parameter ${name}`));
+      }
+      return Promise.resolve({});
+    }
+    return Promise.reject(new Error(`unexpected command ${(cmd as object).constructor.name}`));
+  }
+
+  seed(name: string, value: string): void {
+    this.store.set(name, { value, type: 'String' });
+  }
+}
+
+/**
+ * In-memory Secrets Manager stand-in. A missing secret rejects with `ResourceNotFoundException`,
+ * matching the real SDK (which throws rather than resolving an empty `SecretString`).
+ */
+class FakeSecrets {
+  readonly store = new Map<string, string>();
+  send(cmd: unknown): Promise<unknown> {
+    if (cmd instanceof GetSecretValueCommand) {
+      const id = cmd.input.SecretId!;
+      if (!this.store.has(id)) {
+        return Promise.reject(named('ResourceNotFoundException', `no such secret ${id}`));
+      }
+      return Promise.resolve({ SecretString: this.store.get(id) });
+    }
+    return Promise.reject(new Error('unexpected secrets command'));
+  }
+  seed(id: string, value: string): void {
+    this.store.set(id, value);
+  }
+}
+
+function named(name: string, message: string): Error {
+  const err = new Error(message);
+  err.name = name;
+  return err;
+}
+
+function newState(version = 'v9'): { st: VersionState; ssm: FakeSsm; secrets: FakeSecrets } {
+  const ssm = new FakeSsm();
+  const secrets = new FakeSecrets();
+  const st = new VersionState(version, ssm as unknown as SSMClient, secrets as unknown as SecretsManagerClient, 'dev');
+  return { st, ssm, secrets };
+}
+
+describe('VersionState param naming', () => {
+  const { st } = newState('v9');
+  it('builds version/l1/shared parameter paths', () => {
+    expect(st.versionParam('portal')).toBe('/oxide/dev/versions/v9/portal');
+    expect(st.l1Param('chain-id')).toBe('/oxide/dev/l1/chain-id');
+    expect(st.sharedParam('deploy-role-arn')).toBe('/oxide/dev/shared/deploy-role-arn');
+    expect(st.l2OperatorParam()).toBe('/oxide/dev/versions/v9/l2-operator-account');
+    expect(st.l2OperatorSecretParam()).toBe('/oxide/dev/versions/v9/l2-operator-account-secret');
+  });
+});
+
+describe('VersionState outputs round-trip', () => {
+  it('writes and reads back the portal', async () => {
+    const { st } = newState();
+    expect(await st.getPortal()).toBeUndefined();
+    expect(await st.hasPortal()).toBe(false);
+    await st.setPortal('0xabc');
+    expect(await st.getPortal()).toBe('0xabc');
+    expect(await st.hasPortal()).toBe(true);
+  });
+
+  it('round-trips the verifiers JSON', async () => {
+    const { st } = newState();
+    await st.setVerifiers({ frozenNotes: '0x01', frozenMessage: '0x02', unprocessedMessage: '0x03' });
+    expect(await st.getVerifiers()).toEqual({ frozenNotes: '0x01', frozenMessage: '0x02', unprocessedMessage: '0x03' });
+  });
+
+  it('round-trips the aztec wiring JSON', async () => {
+    const { st } = newState();
+    const wiring = { inbox: '0xa', outbox: '0xb', rollup: '0xc', registry: '0xd', rollupVersion: '7' };
+    await st.setAztecWiring(wiring);
+    expect(await st.getAztecWiring()).toEqual(wiring);
+  });
+
+  it('round-trips l2-token / pcr0 / enclave-url and their predicates', async () => {
+    const { st } = newState();
+    expect(await st.hasL2Token()).toBe(false);
+    expect(await st.hasEnclave()).toBe(false);
+    await st.setL2Token('0xtoken');
+    await st.setPcr0('pcr');
+    await st.setEnclaveUrl('http://h:8080/rpc');
+    expect(await st.getL2Token()).toBe('0xtoken');
+    expect(await st.getPcr0()).toBe('pcr');
+    expect(await st.getEnclaveUrl()).toBe('http://h:8080/rpc');
+    expect(await st.hasL2Token()).toBe(true);
+    expect(await st.hasEnclave()).toBe(true);
+  });
+
+  it('overwrites outputs as String with Overwrite=true', async () => {
+    const { st, ssm } = newState();
+    await st.setPortal('0x1');
+    await st.setPortal('0x2');
+    expect(await st.getPortal()).toBe('0x2');
+    expect(ssm.puts.every(p => p.name.endsWith('/portal') && p.type === 'String' && p.overwrite === true)).toBe(true);
+  });
+});
+
+describe('VersionState L2 operator', () => {
+  it('writes address (String) + secret (SecureString) with Overwrite=false and reads them back', async () => {
+    const { st, ssm } = newState();
+    await st.writeL2Operator({ address: '0xop', secret: '0xsec', salt: '0xsalt' });
+
+    expect(await st.getL2OperatorAddress()).toBe('0xop');
+    expect(await st.getL2OperatorSecret()).toEqual({ secret: '0xsec', salt: '0xsalt' });
+    expect(await st.hasL2Operator()).toBe(true);
+
+    const addrPut = ssm.puts.find(p => p.name.endsWith('/l2-operator-account'));
+    const secPut = ssm.puts.find(p => p.name.endsWith('/l2-operator-account-secret'));
+    expect(addrPut).toMatchObject({ type: 'String', overwrite: false });
+    expect(secPut).toMatchObject({ type: 'SecureString', overwrite: false });
+  });
+
+  it('fails loudly on a second writer (Overwrite=false race)', async () => {
+    const { st } = newState();
+    await st.writeL2Operator({ address: '0xop', secret: '0xsec', salt: '0xsalt' });
+    await expect(st.writeL2Operator({ address: '0xother', secret: '0xs2', salt: '0xt2' })).rejects.toThrow(
+      /already exists/,
+    );
+  });
+
+  it('rejects a secret blob missing the salt field', async () => {
+    const { st, ssm } = newState();
+    ssm.seed(st.l2OperatorSecretParam(), JSON.stringify({ secret: '0xsec' }));
+    await expect(st.getL2OperatorSecret()).rejects.toThrow(/missing secret\/salt/);
+  });
+});
+
+describe('VersionState required reads + deletes', () => {
+  it('throws a pointed error on a missing required value', async () => {
+    const { st } = newState();
+    await expect(st.aztecNodeUrl()).rejects.toThrow(/empty or missing/);
+  });
+
+  it('throws a bootstrap pointer on a missing shared handle', async () => {
+    const { st } = newState();
+    await expect(st.chainId()).rejects.toThrow(/oxide-infra/);
+  });
+
+  it('deleteVersionParam returns true when present and false when absent', async () => {
+    const { st } = newState();
+    await st.setPortal('0x1');
+    expect(await st.deleteVersionParam('portal')).toBe(true);
+    expect(await st.deleteVersionParam('portal')).toBe(false);
+    expect(await st.getPortal()).toBeUndefined();
+  });
+
+  it('clearVersionParams removes the present keys and reports the full names', async () => {
+    const { st } = newState('v9');
+    await st.setEnclaveUrl('http://h/rpc');
+    await st.setPcr0('pcr');
+    // l2-operator not set → not reported as cleared.
+    const cleared = await st.clearVersionParams([...HOST_OUTPUT_KEYS, ...L2_OPERATOR_KEYS]);
+    expect(cleared).toEqual(['/oxide/dev/versions/v9/enclave-url', '/oxide/dev/versions/v9/pcr0']);
+    expect(await st.getEnclaveUrl()).toBeUndefined();
+    expect(await st.getPcr0()).toBeUndefined();
+  });
+
+  it('a complete teardown also clears the L1/L2 outputs', async () => {
+    const { st } = newState('v9');
+    await st.setPortal('0xp');
+    await st.setL2Token('0xt');
+    await st.setVerifiers({ frozenNotes: '0xn', frozenMessage: '0xm', unprocessedMessage: '0xu' });
+    await st.setAztecWiring({ inbox: '0xi', outbox: '0xo', rollup: '0xr', registry: '0xg', rollupVersion: '1' });
+    const cleared = await st.clearVersionParams([...L1_L2_OUTPUT_KEYS]);
+    expect(cleared.sort()).toEqual(
+      [
+        '/oxide/dev/versions/v9/aztec-wiring',
+        '/oxide/dev/versions/v9/l2-token',
+        '/oxide/dev/versions/v9/portal',
+        '/oxide/dev/versions/v9/verifiers',
+      ].sort(),
+    );
+    expect(await st.hasPortal()).toBe(false);
+    expect(await st.hasL2Token()).toBe(false);
+  });
+});
+
+describe('VersionState secrets', () => {
+  it('reads and validates the L1 RPC URL', async () => {
+    const { st, secrets } = newState();
+    secrets.seed('oxide/dev/l1-rpc-url', '  https://node.example/key  ');
+    expect(await st.l1RpcUrl()).toBe('https://node.example/key');
+  });
+
+  it('rejects a non-http L1 RPC URL', async () => {
+    const { st, secrets } = newState();
+    secrets.seed('oxide/dev/l1-rpc-url', 'ftp://nope');
+    await expect(st.l1RpcUrl()).rejects.toThrow(/http/);
+  });
+
+  it('reads and validates the deployer key', async () => {
+    const { st, secrets } = newState();
+    const key = '0x' + 'a'.repeat(64);
+    secrets.seed('oxide/dev/bridge-deployer-key', key + '\n');
+    expect(await st.deployerKey()).toBe(key);
+  });
+
+  it('rejects a malformed deployer key', async () => {
+    const { st, secrets } = newState();
+    secrets.seed('oxide/dev/bridge-deployer-key', '0xdeadbeef');
+    await expect(st.deployerKey()).rejects.toThrow(/private key/);
+  });
+
+  it('returns undefined for an absent optional etherscan key', async () => {
+    const { st } = newState();
+    expect(await st.etherscanApiKey()).toBeUndefined();
+  });
+
+  it('surfaces a pointed error (not a raw SDK throw) for an absent required secret', async () => {
+    const { st } = newState();
+    await expect(st.l1RpcUrl()).rejects.toThrow(/Seed via/);
+  });
+});
+
+describe('VersionState.readDeployment', () => {
+  it('aggregates version outputs + shared L1 handles into one tuple', async () => {
+    const { st, ssm } = newState('v9');
+    ssm.seed(st.versionParam('portal'), '0xportal');
+    ssm.seed(st.versionParam('l2-token'), '0xl2');
+    ssm.seed(
+      st.versionParam('verifiers'),
+      JSON.stringify({ frozenNotes: '0xfn', frozenMessage: '0xfm', unprocessedMessage: '0xfu' }),
+    );
+    ssm.seed(st.versionParam('pcr0'), 'pcr0val');
+    ssm.seed(st.versionParam('enclave-url'), 'http://h/rpc');
+    ssm.seed(
+      st.versionParam('aztec-wiring'),
+      JSON.stringify({ inbox: '0xi', outbox: '0xo', rollup: '0xr', registry: '0xg', rollupVersion: '42' }),
+    );
+    ssm.seed(st.l1Param('test-token-address'), '0xtoken');
+    ssm.seed(st.l1Param('cert-manager'), '0xcert');
+    ssm.seed(st.l1Param('nitro-validator'), '0xnitro');
+    ssm.seed(st.l1Param('predicate'), '0xpred');
+
+    expect(await st.readDeployment()).toEqual({
+      portal: '0xportal',
+      l2Token: '0xl2',
+      frozenNotesEscapeDoorVerifier: '0xfn',
+      frozenMessageEscapeDoorVerifier: '0xfm',
+      unprocessedMessageEscapeDoorVerifier: '0xfu',
+      pcr0: 'pcr0val',
+      enclaveUrl: 'http://h/rpc',
+      rollupVersion: '42',
+      token: '0xtoken',
+      certManager: '0xcert',
+      nitroValidator: '0xnitro',
+      predicate: '0xpred',
+    });
+  });
+});
+
+describe('isParameterNotFound', () => {
+  it('matches the SDK ParameterNotFound shape only', () => {
+    expect(isParameterNotFound(named('ParameterNotFound', 'x'))).toBe(true);
+    expect(isParameterNotFound(named('ThrottlingException', 'x'))).toBe(false);
+    expect(isParameterNotFound(null)).toBe(false);
+  });
+});
+
+describe('isSecretNotFound', () => {
+  it('matches the SDK ResourceNotFoundException shape only', () => {
+    expect(isSecretNotFound(named('ResourceNotFoundException', 'x'))).toBe(true);
+    expect(isSecretNotFound(named('ThrottlingException', 'x'))).toBe(false);
+    expect(isSecretNotFound(null)).toBe(false);
+  });
+});

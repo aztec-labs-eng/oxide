@@ -1,7 +1,7 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -53,6 +53,16 @@ export function listAll(): string[] {
   return readdirSync(ACCOUNTS_DIR)
     .filter(f => f.endsWith('.json'))
     .map(f => f.slice(0, -'.json'.length));
+}
+
+/** Remove a stored alias if present. Returns true when a file was deleted. */
+export function remove(alias: string): boolean {
+  const file = pathFor(alias);
+  if (!existsSync(file)) {
+    return false;
+  }
+  rmSync(file);
+  return true;
 }
 
 export function save(alias: string, secret: Fr, salt: Fr, address: AztecAddress): void {

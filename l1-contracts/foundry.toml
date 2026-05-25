@@ -15,6 +15,12 @@ allow_paths = ['node_modules/@aztec/l1-artifacts/l1-contracts']
 remappings = [
   "@oz/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/contracts/",
   "@oxide/=src/oxide/",
+  # Shared, version-independent L1 contracts (token, cert manager / validator forks,
+  # predicate) live in the oxide-infra repo, which owns them. They are consumed here
+  # only as test fixtures, from the oxide-infra submodule, and reference their own
+  # siblings relatively, so a single path remap resolves the whole cluster. The portal
+  # and DeployPortal script depend on interfaces only, so nothing in src/ references these.
+  "@shared-l1/=lib/oxide-infra/shared-l1/src/oxide/",
   "@aztec/=node_modules/@aztec/l1-artifacts/l1-contracts/src/",
   # Reached transitively from @aztec/ sources (e.g. FeeLib, ProposeLib import BlobLib;
   # rollup contracts import @zkpassport types) — required even though we never import
@@ -34,7 +40,16 @@ remappings = [
 fs_permissions = [
   { access = "read", path = "./test/oxide/fixtures" },
   { access = "read", path = "./lib/nitro-validator/out" },
+  # DeployPortal.s.sol writes its address manifest here for the orchestrator to read back.
+  { access = "write", path = "./out" },
 ]
+
+# Named L1 endpoint so deploy scripts pass `--rpc-url l1` and the URL (which
+# embeds a provider API key) comes from the L1_RPC_URL env var rather than argv.
+# Must resolve to a single-node provider — load-balanced endpoints serve stale
+# post-staging reads that revert register-enclave's attestation verify (GK-616).
+[rpc_endpoints]
+l1 = "${L1_RPC_URL}"
 
 [fmt]
 line_length = 120

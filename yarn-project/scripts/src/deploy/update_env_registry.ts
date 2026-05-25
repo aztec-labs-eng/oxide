@@ -2,11 +2,17 @@ import { CloudFrontClient, CreateInvalidationCommand } from '@aws-sdk/client-clo
 import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import AjvDefault, { type ValidateFunction } from 'ajv';
 import addFormatsDefault from 'ajv-formats';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
+import { cliCredentialProvider } from '../lib/credentials.js';
+import { runAsScript } from '../lib/entrypoint.js';
+import { VersionState } from '../lib/state.js';
+import type { StepOpts } from './cli_args.js';
 
 // ajv + ajv-formats ship CommonJS default exports; under our TS settings the default-import is
 // the actual constructor / function, but TS sometimes wraps it in a synthetic { default: … }
@@ -20,39 +26,47 @@ const addFormats: (ajv: unknown) => void = ((addFormatsDefault as { default?: un
   addFormatsDefault) as (ajv: unknown) => void;
 
 /**
- * cd-dev's `update-env-registry` step. Appends a per-tag deployment tuple to `<env>.json` in the
- * env-registry bucket (CloudFront-fronted, read-only to the public), validates the result against
- * the bundled JSON schema, uploads, then invalidates the matching CloudFront path.
+ * The per-version deploy's env-registry step. Publishes one version's deployment tuple to
+ * `<env>.json` in the env-registry bucket (CloudFront-fronted, read-only to the public) under
+ * `versions.<version>.current`, preserving the prior `current` in `versions.<version>.history`.
+ * Validates against the bundled JSON schema, uploads, then invalidates the CloudFront path.
  *
- * Invocation:
+ * The addresses come from version SSM (written by the earlier deploy steps). The provenance fields
+ * the deploy can't read back from chain are derived here: the git sha from `git rev-parse HEAD`, the
+ * two escape-door VK sha256s from the built circuit keys, and the env-registry bucket + CloudFront
+ * distribution from shared SSM. Each is overridable by the matching flag for local testing:
  *
- *   yarn workspace @oxide/scripts deploy:update-env-registry --env dev \
- *     --bucket oxide-env-registry-dev \
- *     --cloudfront-distribution-id E123ABC \
- *     --tag dev-2026.05.19 \
- *     --git-sha 1f67dd8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
- *     --portal 0x… \
- *     --l2-token 0x… \
- *     --predicate 0x… \
- *     --frozen-notes-escape-door-verifier 0x… \
- *     --frozen-message-escape-door-verifier 0x… \
- *     --cert-manager 0x… \
- *     --nitro-validator 0x… \
- *     --token 0x… \
- *     --pcr0 abcd…(96 hex) \
- *     --eif-sha256 abcd…(64 hex) \
- *     --rollup-version 4127419662 \
- *     --frozen-notes-escape-door-vk-sha256 abcd…(64 hex) \
- *     --frozen-message-escape-door-vk-sha256 abcd…(64 hex)
+ *   --env dev --version v4 [--git-sha <40-hex>] [--bucket <name>] [--cloudfront-distribution-id <id>]
+ *     [--frozen-notes-escape-door-vk-sha256 <64-hex>] [--frozen-message-escape-door-vk-sha256 <64-hex>]
  *
- * Hard fails on schema-validation errors (invalid input or invalid resulting document); never
- * uploads a partial / malformed payload.
+ * Hard fails on schema-validation errors; never uploads a partial / malformed payload.
  */
+
+/** Repo root, resolved from this module's location (scripts/dest/deploy/*.js → up four). */
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
+
+/** sha256 (hex) of a built escape-door verification key, for clients to confirm the on-chain
+ *  verifier was generated from the shipped circuit. */
+function vkSha256(circuit: 'frozen_notes_escape_door' | 'frozen_message_escape_door'): string {
+  const vkPath = path.join(REPO_ROOT, 'noir-projects', circuit, 'target', 'keys', 'vk');
+  let buf: Buffer;
+  try {
+    buf = readFileSync(vkPath);
+  } catch {
+    throw new Error(`VK not found at ${vkPath} — run the build first.`);
+  }
+  return createHash('sha256').update(buf).digest('hex');
+}
+
+/** The deployed commit. */
+function gitHead(): string {
+  return execFileSync('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD']).toString().trim();
+}
 
 const SCHEMA_RELATIVE_PATHS = ['../generated/env-registry.schema.json'];
 
 interface DeploymentEntry {
-  tag: string;
+  version: string;
   gitSha: string;
   timestamp: string;
   portal: string;
@@ -65,56 +79,70 @@ interface DeploymentEntry {
   nitroValidator: string;
   token: string;
   pcr0: string;
-  eifSha256: string;
+  enclaveUrl: string;
   rollupVersion: string;
   frozenNotesEscapeDoorVkSha256: string;
   frozenMessageEscapeDoorVkSha256: string;
 }
 
-interface EnvRegistry {
-  schemaVersion: '1';
-  current: string;
-  deployments: Record<string, DeploymentEntry>;
+interface VersionRecord {
+  current: DeploymentEntry;
+  history: DeploymentEntry[];
 }
 
-async function main() {
-  const env = parseEnvFlag(process.argv);
+interface EnvRegistry {
+  schemaVersion: '2';
+  versions: Record<string, VersionRecord>;
+}
+
+export async function run(opts?: StepOpts): Promise<void> {
+  const env = opts?.env ?? parseEnvFlag(process.argv);
   if (env !== 'dev') {
     throw new Error(`update_env_registry: only --env dev is wired today (got --env ${env}).`);
   }
-
-  const bucket = requireFlag('bucket');
-  const distributionId = requireFlag('cloudfront-distribution-id');
+  const version = opts?.version ?? requireFlag('version');
+  const state = VersionState.forDev(version);
   const region = parseStringFlag(process.argv, 'region') ?? 'us-east-1';
   const key = parseStringFlag(process.argv, 'key') ?? `${env}.json`;
 
+  // Provenance fields the deploy can't read back from chain: derived here, overridable by flag.
+  const bucket = parseStringFlag(process.argv, 'bucket') ?? (await state.envRegistryBucket());
+  const distributionId =
+    parseStringFlag(process.argv, 'cloudfront-distribution-id') ?? (await state.envRegistryCloudfrontId());
+  const gitSha = parseStringFlag(process.argv, 'git-sha') ?? gitHead();
+  const frozenNotesEscapeDoorVkSha256 =
+    parseStringFlag(process.argv, 'frozen-notes-escape-door-vk-sha256') ?? vkSha256('frozen_notes_escape_door');
+  const frozenMessageEscapeDoorVkSha256 =
+    parseStringFlag(process.argv, 'frozen-message-escape-door-vk-sha256') ?? vkSha256('frozen_message_escape_door');
+
+  // The bulk of the entry is the on-chain tuple, read back from version SSM.
+  const tuple = await state.readDeployment();
   const entry: DeploymentEntry = {
-    tag: requireFlag('tag'),
-    gitSha: requireFlag('git-sha'),
+    version,
+    gitSha,
     timestamp: new Date().toISOString(),
-    portal: requireFlag('portal'),
-    l2Token: requireFlag('l2-token'),
-    predicate: requireFlag('predicate'),
-    frozenNotesEscapeDoorVerifier: requireFlag('frozen-notes-escape-door-verifier'),
-    frozenMessageEscapeDoorVerifier: requireFlag('frozen-message-escape-door-verifier'),
-    unprocessedMessageEscapeDoorVerifier: requireFlag('unprocessed-message-escape-door-verifier'),
-    certManager: requireFlag('cert-manager'),
-    nitroValidator: requireFlag('nitro-validator'),
-    token: requireFlag('token'),
-    pcr0: requireFlag('pcr0'),
-    eifSha256: parseStringFlag(process.argv, 'eif-sha256') ?? '',
-    rollupVersion: requireFlag('rollup-version'),
-    frozenNotesEscapeDoorVkSha256: requireFlag('frozen-notes-escape-door-vk-sha256'),
-    frozenMessageEscapeDoorVkSha256: requireFlag('frozen-message-escape-door-vk-sha256'),
+    portal: tuple.portal,
+    l2Token: tuple.l2Token,
+    predicate: tuple.predicate,
+    frozenNotesEscapeDoorVerifier: tuple.frozenNotesEscapeDoorVerifier,
+    frozenMessageEscapeDoorVerifier: tuple.frozenMessageEscapeDoorVerifier,
+    unprocessedMessageEscapeDoorVerifier: tuple.unprocessedMessageEscapeDoorVerifier,
+    certManager: tuple.certManager,
+    nitroValidator: tuple.nitroValidator,
+    token: tuple.token,
+    pcr0: tuple.pcr0,
+    enclaveUrl: tuple.enclaveUrl,
+    rollupVersion: tuple.rollupVersion,
+    frozenNotesEscapeDoorVkSha256,
+    frozenMessageEscapeDoorVkSha256,
   };
 
   const validate = loadValidator();
+  validateEntry(validate, entry);
 
-  // Pre-validate the standalone entry too, surfaces a bad input before we round-trip through S3.
-  validateDeployment(validate, entry);
-
-  const s3 = new S3Client({ region });
-  const cloudfront = new CloudFrontClient({ region: 'us-east-1' });
+  const credentials = cliCredentialProvider();
+  const s3 = new S3Client({ region, credentials });
+  const cloudfront = new CloudFrontClient({ region: 'us-east-1', credentials });
 
   console.log(`Fetching s3://${bucket}/${key}...`);
   let registry: EnvRegistry;
@@ -122,32 +150,28 @@ async function main() {
     const res = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
     const body = await res.Body!.transformToString('utf8');
     const parsed = JSON.parse(body) as Partial<EnvRegistry>;
-    // An object that predates this schema (e.g. a hand-seeded placeholder without a `deployments`
-    // map) carries no deployments to preserve, so treat it like a missing object and seed fresh
-    // rather than crashing on `registry.deployments[...]`. A conforming object is used as-is.
-    if (parsed && typeof parsed === 'object' && parsed.deployments) {
+    // A conforming v2 object is used as-is; anything else (a hand-seeded placeholder, or an older
+    // tag-indexed document) carries nothing to preserve for this versions map, so seed fresh rather
+    // than crash. This also tolerates the bootstrap's `{"lanes":{}}`/`{}` placeholder seed.
+    if (parsed && parsed.schemaVersion === '2' && parsed.versions) {
       registry = parsed as EnvRegistry;
     } else {
-      console.log('  existing object predates the registry schema — seeding a fresh registry.');
-      registry = { schemaVersion: '1', current: entry.tag, deployments: {} };
+      console.log('  existing object is not a v2 registry — seeding a fresh one.');
+      registry = { schemaVersion: '2', versions: {} };
     }
   } catch (err: unknown) {
     if (err instanceof NoSuchKey) {
       console.log('  no existing object — seeding a fresh registry.');
-      registry = { schemaVersion: '1', current: entry.tag, deployments: {} };
+      registry = { schemaVersion: '2', versions: {} };
     } else {
       throw err;
     }
   }
 
-  // Append-only: never delete prior entries. If the same tag is somehow being re-deployed,
-  // overwriting is the right call (cd-dev concurrency: false prevents two writers racing on the
-  // same tag).
-  if (registry.deployments[entry.tag]) {
-    console.log(`  overwriting existing entry for ${entry.tag} (re-deploy)`);
-  }
-  registry.deployments[entry.tag] = entry;
-  registry.current = entry.tag;
+  // Roll the prior current (if any) into history; never delete it (audit trail + rollback context).
+  const prior = registry.versions[version];
+  const history = prior ? [prior.current, ...prior.history] : [];
+  registry.versions[version] = { current: entry, history };
 
   console.log('Validating full registry payload against schema...');
   if (!validate(registry)) {
@@ -173,17 +197,14 @@ async function main() {
     new CreateInvalidationCommand({
       DistributionId: distributionId,
       InvalidationBatch: {
-        // CallerReference must be unique per request; use the tag plus timestamp so a retried
-        // invocation against the same tag gets a fresh reference instead of failing with the
-        // SDK's "duplicate caller reference" error.
-        CallerReference: `${entry.tag}-${Date.now()}`,
+        CallerReference: `${version}-${Date.now()}`,
         Paths: { Quantity: 1, Items: [`/${key}`] },
       },
     }),
   );
 
   console.log('');
-  console.log(`::oxide-env-registry-output::${JSON.stringify({ bucket, key, tag: entry.tag })}`);
+  console.log(`Published versions.${version}.current to s3://${bucket}/${key}.`);
 }
 
 function requireFlag(name: string): string {
@@ -197,15 +218,13 @@ function requireFlag(name: string): string {
 function loadValidator(): ValidateFunction {
   const ajv = new Ajv({ allErrors: true, strict: false });
   addFormats(ajv);
-  const schema = loadSchema();
-  return ajv.compile(schema);
+  return ajv.compile(loadSchema());
 }
 
 function loadSchema(): unknown {
-  // The schema lives at `src/generated/env-registry.schema.json` and is copied to
-  // `dest/generated/` by the package's `build` script. Resolving relative to `import.meta.url`
-  // works for both the compiled `dest/deploy/*.js` (→ `dest/generated/*.json`) and ts-node-style
-  // execution of `src/deploy/*.ts` (→ `src/generated/*.json`).
+  // The schema lives at `src/generated/env-registry.schema.json` and is copied to `dest/generated/`
+  // by the package's `build` script. Resolving relative to `import.meta.url` works for both the
+  // compiled `dest/deploy/*.js` and ts-node-style execution of `src/deploy/*.ts`.
   const base = path.dirname(fileURLToPath(import.meta.url));
   for (const rel of SCHEMA_RELATIVE_PATHS) {
     const candidate = path.resolve(base, rel);
@@ -218,15 +237,12 @@ function loadSchema(): unknown {
   throw new Error(`env-registry.schema.json not found relative to ${base}. Tried: ${SCHEMA_RELATIVE_PATHS.join(', ')}`);
 }
 
-function validateDeployment(validate: ValidateFunction, entry: DeploymentEntry): void {
-  // Pull the deployment-shape subschema out of the top-level schema so we can validate one entry
-  // in isolation. This is a defensive check — the full-payload validation later would also catch
-  // a malformed `entry`, but failing on the pre-check is much easier to debug than a failure
-  // buried inside a `patternProperties` mismatch.
+function validateEntry(validate: ValidateFunction, entry: DeploymentEntry): void {
+  // Validate one entry in isolation first — a failure here is far easier to debug than one buried
+  // inside the full-payload `patternProperties` mismatch.
   const wrapped: EnvRegistry = {
-    schemaVersion: '1',
-    current: entry.tag,
-    deployments: { [entry.tag]: entry },
+    schemaVersion: '2',
+    versions: { [entry.version]: { current: entry, history: [] } },
   };
   if (!validate(wrapped)) {
     throw new Error(
@@ -235,7 +251,4 @@ function validateDeployment(validate: ValidateFunction, entry: DeploymentEntry):
   }
 }
 
-main().catch(err => {
-  console.error(err);
-  process.exit(1);
-});
+runAsScript(import.meta.url, run);

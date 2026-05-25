@@ -13,14 +13,14 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Test, stdJson} from "forge-std/Test.sol";
-import {MockPredicate} from "@oxide/mocks/MockPredicate.sol";
-import {OxideTestERC20} from "@oxide/mocks/OxideTestERC20.sol";
+import {MockPredicate} from "@shared-l1/mocks/MockPredicate.sol";
+import {OxideTestERC20} from "@shared-l1/mocks/OxideTestERC20.sol";
 import {MockProofVerifier} from "@test/oxide/fixtures/MockProofVerifier.sol";
 import {MockInbox} from "@test/oxide/fixtures/MockInbox.sol";
 import {MockOutbox} from "@test/oxide/fixtures/MockOutbox.sol";
 import {MockRegistry} from "@test/oxide/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/oxide/fixtures/MockRollup.sol";
-import {NitroValidator as OxideNitroValidator} from "@oxide/lib/NitroValidator.sol";
+import {NitroValidator as OxideNitroValidator} from "@shared-l1/lib/NitroValidator.sol";
 
 interface ITestNitroValidator is INitroValidator {
   function decodeAttestationTbs(bytes memory attestation)

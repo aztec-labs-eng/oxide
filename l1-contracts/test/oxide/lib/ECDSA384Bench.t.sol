@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 import {Test, stdJson} from "forge-std/Test.sol";
 import {ECDSA384} from "@solarity/libs/crypto/ECDSA384.sol";
 import {ECDSA384Curve} from "@nitro-validator/ECDSA384Curve.sol";
-import {ECDSA384Jacobian} from "@oxide/lib/ECDSA384Jacobian.sol";
+import {ECDSA384Jacobian} from "@shared-l1/lib/ECDSA384Jacobian.sol";
 import {Asn1Decode, Asn1Ptr, LibAsn1Ptr} from "@nitro-validator/Asn1Decode.sol";
 import {Sha2Ext} from "@nitro-validator/Sha2Ext.sol";
 

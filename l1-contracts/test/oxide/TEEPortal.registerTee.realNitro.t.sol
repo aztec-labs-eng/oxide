@@ -2,8 +2,8 @@
 pragma solidity >=0.8.27;
 
 import {TEEPortal} from "@oxide/TEEPortal.sol";
-import {CertManager} from "@oxide/lib/CertManager.sol";
-import {NitroValidator} from "@oxide/lib/NitroValidator.sol";
+import {CertManager} from "@shared-l1/lib/CertManager.sol";
+import {NitroValidator} from "@shared-l1/lib/NitroValidator.sol";
 import {CborElement, LibCborElement} from "@nitro-validator/CborDecode.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {INitroValidator, TEERegistrationLib} from "@oxide/lib/TEERegistrationLib.sol";
@@ -15,8 +15,8 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Test} from "forge-std/Test.sol";
-import {MockPredicate} from "@oxide/mocks/MockPredicate.sol";
-import {OxideTestERC20} from "@oxide/mocks/OxideTestERC20.sol";
+import {MockPredicate} from "@shared-l1/mocks/MockPredicate.sol";
+import {OxideTestERC20} from "@shared-l1/mocks/OxideTestERC20.sol";
 import {MockProofVerifier} from "@test/oxide/fixtures/MockProofVerifier.sol";
 import {MockInbox} from "@test/oxide/fixtures/MockInbox.sol";
 import {MockOutbox} from "@test/oxide/fixtures/MockOutbox.sol";

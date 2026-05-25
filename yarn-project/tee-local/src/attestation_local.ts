@@ -9,9 +9,9 @@ import {
 /**
  * Dev attestation provider used outside of a real Nitro enclave (no /dev/nsm). Produces a
  * real-shaped COSE_Sign1 Nitro attestation signed by a synthetic CA chain — same one the e2e
- * suite uses against `TestCertManager`. The chain is generated once by
- * `yarn workspace @oxide/scripts deploy:bridge` (writes to `$OXIDE_TEE_LOCAL_CERTS_DIR`); this
- * provider loads it at construction and signs a fresh COSE doc per `attest()` call so downstream
+ * suite uses against `TestCertManager`. The chain is read from `$OXIDE_TEE_LOCAL_CERTS_DIR`
+ * (a directory written by `writeCertChainToDir`); this provider loads it at construction and
+ * signs a fresh COSE doc per `attest()` call so downstream
  * consumers (`getPcr0`, `verifyNitroAttestation`, the on-chain `INitroValidator`) all round-trip
  * the way they would against a real Nitro doc.
  *
@@ -42,8 +42,8 @@ function requireLocalCertsDir(): string {
   if (!dir) {
     throw new Error(
       'OXIDE_TEE_LOCAL_CERTS_DIR is required for local-attestation mode. ' +
-        'Run `yarn workspace @oxide/scripts deploy:bridge` first — it provisions the test cert chain ' +
-        'and prints the path to add to scripts/.env.',
+        'Point it at a cert-chain directory written by writeCertChainToDir (@oxide/tee-attestation); ' +
+        'the end-to-end-oxide suite generates equivalent chains in-process.',
     );
   }
   return dir;
