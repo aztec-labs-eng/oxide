@@ -48,7 +48,9 @@ fn main(
     // arbitrary - we just needed to use some key from the `l2_recipient`s address preimage)
     signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 ) -> pub () {
-    // 1. Anchor `block_header` to the rightmost leaf of the frozen archive. The append-only L1->L2 message tree means
+    // 1. CONSTRAINING MESSAGE WAS NOT PROCESSED
+
+    // 1.1 Anchor `block_header` to the rightmost leaf of the frozen archive. The append-only L1->L2 message tree means
     //    its `next_available_leaf_index` only ever grows, so the tip's value is the maximum reachable under
     //    `frozen_archive_root`. Without this anchor a prover could pick an earlier block with a smaller
     //    `next_available_leaf_index` and trivially clear the boundary check in step 5, refunding deposits the rollup
@@ -62,7 +64,24 @@ fn main(
     let next_available_leaf_index =
         block_header.state.l1_to_l2_message_tree.next_available_leaf_index;
 
-    // 2. Recompute the L1->L2 deposit message exactly as `TEEPortal.sol::deposit` did and assert it matches
+    // 1.2 `message_leaf_index >= next_available_leaf_index_at_tip` proves the rollup's
+    //    append-only L1->L2 message tree never absorbed this deposit before freezing. Equality
+    //    counts as "unprocessed" (the leaf at exactly that index is also not yet populated).
+    //    Cast both to u64 - the L1->L2 message tree is bounded to height 64 by
+    //    `insert_subtree_root_to_snapshot`, so the indices comfortably fit. The tip anchor
+    //    above guarantees `next_available_leaf_index` is the freeze block's value,
+    //    and the L1 inbox formula `(checkpointNumber - INITIAL_CHECKPOINT_NUMBER) * SIZE + j`
+    //    keeps `message_leaf_index` in the same u64 range.
+    let next_available = next_available_leaf_index as u64;
+    let message_index = message_leaf_index as u64;
+    assert(
+        message_index >= next_available,
+        "message leaf index is below the freeze block's l1_to_l2_message_tree next available leaf index",
+    );
+
+    // 2. VERIFYING L2_RECIPIENT SIGNATURE
+
+    // 2.1 Recompute the L1->L2 deposit message exactly as `TEEPortal.sol::deposit` did and assert it matches
     //    the public-input `message_hash`.
     let content_hash = get_claim_content_hash(shared_secret, l2_recipient, amount);
     let secret_hash = compute_secret_hash(CONSTANT_SECRET);
@@ -80,12 +99,12 @@ fn main(
         "recomputed message hash does not match public input",
     );
 
-    // 3. Constrain that the provided public keys correspond to the `l2_recipient`.
+    // 2.2 Constrain that the provided public keys correspond to the `l2_recipient`.
     let derived_recipient =
         AztecAddress::compute(l2_recipient_public_keys, l2_recipient_partial_address);
     assert_eq(l2_recipient, derived_recipient, "public keys do not match l2_recipient");
 
-    // 4. Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to
+    // 2.3 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to
     //    `message_hash` (the deposit identity) and `l1_recipient` (the refund target), so a signature minted
     //    for one refund cannot be replayed against a different L1 address.
     let auth_message = poseidon2_hash_with_separator(
@@ -94,21 +113,6 @@ fn main(
     );
     let tag_pk: EmbeddedCurvePoint = l2_recipient_public_keys.tpk_m.inner.to_embedded();
     assert_valid_signature(tag_pk, signature, auth_message);
-
-    // 5. `message_leaf_index >= next_available_leaf_index_at_tip` proves the rollup's
-    //    append-only L1->L2 message tree never absorbed this deposit before freezing. Equality
-    //    counts as "unprocessed" (the leaf at exactly that index is also not yet populated).
-    //    Cast both to u64 - the L1->L2 message tree is bounded to height 64 by
-    //    `insert_subtree_root_to_snapshot`, so the indices comfortably fit. The tip anchor
-    //    above guarantees `next_available_leaf_index` is the freeze block's value,
-    //    and the L1 inbox formula `(checkpointNumber - INITIAL_CHECKPOINT_NUMBER) * SIZE + j`
-    //    keeps `message_leaf_index` in the same u64 range.
-    let next_available = next_available_leaf_index as u64;
-    let message_index = message_leaf_index as u64;
-    assert(
-        message_index >= next_available,
-        "message leaf index is below the freeze block's l1_to_l2_message_tree next available leaf index",
-    );
 }
 
 #[test]
