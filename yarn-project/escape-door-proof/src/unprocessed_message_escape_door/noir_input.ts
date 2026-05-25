@@ -16,7 +16,7 @@ export function buildUnprocessedMessageEscapeDoorNoirInput(
   return {
     chain_id: fieldStr(new Fr(input.chainId)),
     rollup_version: fieldStr(new Fr(input.rollupVersion)),
-    contract_address: { inner: fieldStr(input.contractAddress.toField()) },
+    l2_token: { inner: fieldStr(input.contractAddress.toField()) },
     frozen_archive_root: fieldStr(input.archiveRoot),
     amount: input.amount.toString(),
     l1_recipient: { inner: fieldStr(input.l1Recipient.toField()) },

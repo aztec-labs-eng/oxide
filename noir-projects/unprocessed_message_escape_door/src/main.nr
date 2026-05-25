@@ -28,10 +28,8 @@ fn main(
     l1_portal: pub EthAddress,
     frozen_archive_root: pub Field,
     amount: pub u128,
-    // Recipient of the funds. Public so the L1 portal binds it byte-for-byte: without this an
-    // observer could lift the proof out of the mempool and resubmit it with their own
-    // `l1_recipient` to redirect the refund. Also bound into the signed auth message below so
-    // an observed signature cannot be replayed against a different L1 address.
+    // Recipient of the funds. Public so the L1 portal binds it and an attacker cannot replay the proof with
+    // a different recipient.
     l1_recipient: pub EthAddress,
     message_hash: pub Field,
     message_leaf_index: pub Field,
@@ -66,8 +64,7 @@ fn main(
 
     // 2. Recompute the L1->L2 deposit message exactly as `TEEPortal.sol::deposit` did and assert it matches
     //    the public-input `message_hash`.
-    let content_hash =
-        get_claim_content_hash(shared_secret, l2_recipient, l1_portal, chain_id, amount);
+    let content_hash = get_claim_content_hash(shared_secret, l2_recipient, amount);
     let secret_hash = compute_secret_hash(CONSTANT_SECRET);
     let recomputed_message_hash = compute_l1_to_l2_message_hash(
         l1_portal,
@@ -83,9 +80,7 @@ fn main(
         "recomputed message hash does not match public input",
     );
 
-    // 3. Bind `l2_recipient` to its address preimage. Together with step 2 (which pins `l2_recipient` into
-    //    `message_hash` via the stealth recipient hash) this fixes which `tpk_m` is allowed to sign the
-    //    auth message below.
+    // 3. Constrain that the provided public keys correspond to the `l2_recipient`.
     let derived_recipient =
         AztecAddress::compute(l2_recipient_public_keys, l2_recipient_partial_address);
     assert_eq(l2_recipient, derived_recipient, "public keys do not match l2_recipient");
