@@ -175,7 +175,7 @@ export class Bridge {
    * Caller MUST have already run `rollupSetup.waitForReceiptProven(initiation.receipt)` so the withdraw block's archive
    * is committed on L1 — otherwise the outbox witness lookup spins until it times out.
    */
-  async completeWithdraw(initiation: l1Ops.WithdrawInitiation, exitIndex = 0): Promise<void> {
+  async completeWithdraw(initiation: l1Ops.WithdrawInitiation, exitIndex: number): Promise<void> {
     const { aztecNode } = this.rollupSetup.context;
 
     // The outbox membership witness l1Ops.withdraw looks up is only available once the burn
@@ -198,7 +198,7 @@ export class Bridge {
    * burn checkpoint, and submits TEEPortal.withdraw via `l1Ops.withdrawPublished`. Same on-chain
    * effect as `completeWithdraw` but exercises the path a third-party finalizer would use.
    */
-  async completeWithdrawPublished(burnTxHash: TxHash): Promise<void> {
+  async completeWithdrawPublished(burnTxHash: TxHash, exitIndex: number): Promise<void> {
     const { aztecNode } = this.rollupSetup.context;
     const burnReceipt = await aztecNode.getTxReceipt(burnTxHash);
     await this.rollupSetup.assertReceiptProven(burnReceipt);
@@ -210,7 +210,11 @@ export class Bridge {
     await this.rollupSetup.ensureArchiveForBlock(burnBlock.number);
     const archiveRoot = await this.rollupSetup.rollup.archiveAt(burnBlock.checkpointNumber);
 
-    await l1Ops.withdrawPublished(this.l1Ctx(), { txHash: burnTxHash, archiveRoot }, { waitForReceipt: true });
+    await l1Ops.withdrawPublished(
+      this.l1Ctx(),
+      { txHash: burnTxHash, archiveRoot, exitIndex },
+      { waitForReceipt: true },
+    );
   }
 
   /**
@@ -267,7 +271,7 @@ export class Bridge {
    * `l1Ops.withdrawPendingMessage` reads the freeze archive root directly from the portal; this
    * helper only nudges the sequencer so its `resolveArchive` succeeds.
    */
-  async completeFrozenWithdraw(initiation: l1Ops.WithdrawInitiation, exitIndex = 0): Promise<void> {
+  async completeFrozenWithdraw(initiation: l1Ops.WithdrawInitiation, exitIndex: number): Promise<void> {
     // The outbox membership witness l1Ops.withdrawPendingMessage looks up is only available
     // once the burn epoch is proven (which must have happened BEFORE the freeze so the freeze
     // archive includes the burn).

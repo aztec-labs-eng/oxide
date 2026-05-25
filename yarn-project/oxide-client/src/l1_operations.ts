@@ -105,14 +105,15 @@ export async function withdraw(
     initiation: WithdrawInitiation;
     /** Archive root the burn block belongs to (e.g. the rollup's current proven checkpoint). */
     archiveRoot: Fr;
-    /** Index of the exit to finalize within `initiation.tokenOperation.exits`. Defaults to 0. */
-    exitIndex?: number;
+    /** Index of the exit to finalize within `initiation.tokenOperation.exits`. A burn tx may emit
+     *  multiple withdrawals; the caller must pick one explicitly. */
+    exitIndex: number;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   return await submitWithdrawal(
     ctx,
-    { ...(await fromInitiation(args.initiation, args.exitIndex ?? 0)), archiveRoot: args.archiveRoot },
+    { ...(await fromInitiation(args.initiation, args.exitIndex)), archiveRoot: args.archiveRoot },
     options,
   );
 }
@@ -121,8 +122,8 @@ export async function withdraw(
  * L1 finalize for the normal (non-frozen) withdraw path, when the caller only has the burn tx
  * hash. The burn tx's epoch must already be proven on L1 so the outbox witness is available; the
  * caller resolves the archive that contains the burn (typically `rollup.archiveAt(burnCheckpoint)`).
- * `exitIndex` selects which `publish_withdrawal` log entry to finalize (defaults to 0; the burn tx
- * may emit up to `MAX_L2_TO_L1_MSGS_PER_TX` of them).
+ * `exitIndex` selects which `publish_withdrawal` log entry to finalize (the burn tx may emit up
+ * to `MAX_L2_TO_L1_MSGS_PER_TX` of them).
  */
 export async function withdrawPublished(
   ctx: L1SubmitContext,
@@ -131,14 +132,15 @@ export async function withdrawPublished(
     txHash: TxHash;
     /** Archive root the burn block belongs to (e.g. the rollup's current proven checkpoint). */
     archiveRoot: Fr;
-    /** Index of the published withdrawal entry to finalize. Defaults to 0. */
-    exitIndex?: number;
+    /** Index of the published withdrawal entry to finalize. A burn tx may emit multiple
+     *  withdrawals; the caller must pick one explicitly. */
+    exitIndex: number;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   return await submitWithdrawal(
     ctx,
-    { ...(await fromPublished(ctx.node, args.txHash, args.exitIndex ?? 0)), archiveRoot: args.archiveRoot },
+    { ...(await fromPublished(ctx.node, args.txHash, args.exitIndex)), archiveRoot: args.archiveRoot },
     options,
   );
 }
@@ -156,15 +158,16 @@ export async function withdrawPendingMessage(
     initiation: WithdrawInitiation;
     /** Root of the archive captured by the frozen portal. Defaults to `portal.getFreezeArchive()`. */
     archiveRoot?: Fr;
-    /** Index of the exit to finalize within `initiation.tokenOperation.exits`. Defaults to 0. */
-    exitIndex?: number;
+    /** Index of the exit to finalize within `initiation.tokenOperation.exits`. A burn tx may emit
+     *  multiple withdrawals; the caller must pick one explicitly. */
+    exitIndex: number;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   return await submitWithdrawal(
     ctx,
     {
-      ...(await fromInitiation(args.initiation, args.exitIndex ?? 0)),
+      ...(await fromInitiation(args.initiation, args.exitIndex)),
       archiveRoot: await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot),
       frozen: true,
     },
@@ -184,15 +187,16 @@ export async function withdrawPublishedPendingMessage(
     txHash: TxHash;
     /** Root of the archive captured by the frozen portal. Defaults to `portal.getFreezeArchive()`. */
     archiveRoot?: Fr;
-    /** Index of the published withdrawal entry to finalize. Defaults to 0. */
-    exitIndex?: number;
+    /** Index of the published withdrawal entry to finalize. A burn tx may emit multiple
+     *  withdrawals; the caller must pick one explicitly. */
+    exitIndex: number;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   return await submitWithdrawal(
     ctx,
     {
-      ...(await fromPublished(ctx.node, args.txHash, args.exitIndex ?? 0)),
+      ...(await fromPublished(ctx.node, args.txHash, args.exitIndex)),
       archiveRoot: await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot),
       frozen: true,
     },

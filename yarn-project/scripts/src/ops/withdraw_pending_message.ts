@@ -6,10 +6,19 @@ import { setupContext } from '../lib/setup.js';
 
 async function main() {
   const burnTxHashStr = process.argv[2];
-  if (!burnTxHashStr) {
-    throw new Error('Usage: yarn workspace @oxide/scripts ops:withdraw-pending-message <burn-tx-hash>');
+  const exitIndexStr = process.argv[3];
+  if (!burnTxHashStr || exitIndexStr === undefined) {
+    throw new Error(
+      'Usage: yarn workspace @oxide/scripts ops:withdraw-pending-message <burn-tx-hash> <exit-index>\n' +
+        '  <exit-index> selects which `publish_withdrawal` entry to finalize on a burn tx that ' +
+        'emitted multiple withdrawals. Use 0 for the only/first exit.',
+    );
   }
   const burnTxHash = TxHash.fromString(burnTxHashStr);
+  const exitIndex = Number.parseInt(exitIndexStr, 10);
+  if (!Number.isInteger(exitIndex) || exitIndex < 0) {
+    throw new Error(`exit-index must be a non-negative integer, got: ${exitIndexStr}`);
+  }
 
   const { node, teeSigner, portal, l2Token } = await setupContext({ tee: true, portal: true, l2Token: true });
 
@@ -38,10 +47,10 @@ async function main() {
     );
   }
 
-  console.log('Submitting portal.withdrawPendingMessage on L1...');
+  console.log(`Submitting portal.withdrawPendingMessage on L1 (exit index ${exitIndex})...`);
   const { txHash } = await l1Ops.withdrawPublishedPendingMessage(
     { portal, node, signer: teeSigner, contract: l2Token.address },
-    { txHash: burnTxHash },
+    { txHash: burnTxHash, exitIndex },
     { waitForReceipt: true },
   );
   console.log(`Done. L1 withdrawPendingMessage tx: ${txHash}`);
