@@ -61,9 +61,6 @@ fn main(
         frozen_archive_root,
     );
 
-    let next_available_leaf_index =
-        block_header.state.l1_to_l2_message_tree.next_available_leaf_index;
-
     // 1.2 `message_leaf_index >= next_available_leaf_index_at_tip` proves the rollup's
     //    append-only L1->L2 message tree never absorbed this deposit before freezing. Equality
     //    counts as "unprocessed" (the leaf at exactly that index is also not yet populated).
@@ -72,10 +69,9 @@ fn main(
     //    above guarantees `next_available_leaf_index` is the freeze block's value,
     //    and the L1 inbox formula `(checkpointNumber - INITIAL_CHECKPOINT_NUMBER) * SIZE + j`
     //    keeps `message_leaf_index` in the same u64 range.
-    let next_available = next_available_leaf_index as u64;
-    let message_index = message_leaf_index as u64;
     assert(
-        message_index >= next_available,
+        message_leaf_index as u128
+            >= block_header.state.l1_to_l2_message_tree.next_available_leaf_index as u128,
         "message leaf index is below the freeze block's l1_to_l2_message_tree next available leaf index",
     );
 
