@@ -3,7 +3,7 @@
 pragma solidity >=0.8.27;
 
 interface ITEEPortal {
-  function setApprovedTeePcr0(bytes32 _pcr0Hash, bool _approved) external;
+  function approveTeePcr0(bytes32 _pcr0Hash) external;
 
   function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash) external returns (bytes32 certHash);
 

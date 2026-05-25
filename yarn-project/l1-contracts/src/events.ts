@@ -18,11 +18,8 @@ export const TEEPortalEventsAbi = [
   },
   {
     type: 'event',
-    name: 'TEEPcr0ApprovalUpdated',
-    inputs: [
-      { name: 'pcr0Hash', type: 'bytes32', indexed: true },
-      { name: 'approved', type: 'bool', indexed: false },
-    ],
+    name: 'TEEPcr0Approved',
+    inputs: [{ name: 'pcr0Hash', type: 'bytes32', indexed: true }],
   },
   {
     type: 'event',

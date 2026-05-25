@@ -257,13 +257,9 @@ export class TEEPortalContract {
     return await this.writeToPortal(cw => cw.initialize([l2Bridge.toString()]), options);
   }
 
-  /** Owner-only: toggle a Nitro PCR0 measurement in the allow-list. */
-  async setApprovedTeePcr0(
-    pcr0Hash: Buffer32,
-    approved: boolean,
-    options: WriteOptions = {},
-  ): Promise<ContractWriteResult> {
-    return await this.writeToPortal(cw => cw.setApprovedTeePcr0([pcr0Hash.toString() as Hex, approved]), options);
+  /** Owner-only: add a Nitro PCR0 measurement to the allow-list. The list is append-only. */
+  async approveTeePcr0(pcr0Hash: Buffer32, options: WriteOptions = {}): Promise<ContractWriteResult> {
+    return await this.writeToPortal(cw => cw.approveTeePcr0([pcr0Hash.toString() as Hex]), options);
   }
 
   /** Permissionlessly freeze the portal once the rollup has been replaced. Subsequent normal
