@@ -233,15 +233,15 @@ The co-signature is bound to a specific archive root. The L1 bridge only validat
 
 ### Step 1: L2 exit
 
-This L2 exit is similar to transfers; in fact, it shares the same signing entry point. When asked to sign a withdrawal, the enclave receives a set of input notes, optionally a change output note, and the withdrawal details (`amount`, `l1Recipient`).
+This L2 exit is similar to transfers; in fact, it shares the same signing entry point. When asked to sign a withdrawal, the enclave receives a set of input notes, optionally a change output note, and the withdrawal details — for each exit, `(amount, l1Recipient)`. An operation may emit up to one L2→L1 message per protocol-allowed slot.
 
 For each input note, the enclave performs **the same verification as transfers**.
 
-The enclave checks value conservation: `sum(input amounts) == change amount + exit amount`.
+The enclave checks value conservation: `sum(input amounts) == change amount + sum(exit amounts)`.
 
-The enclave computes the L2-to-L1 message hash from the withdrawal parameters and includes it in `exitMessageHashes`. If there is a change note, it computes its siloed note hash and includes it in `teeNotes`.
+For each exit, the L2 contract folds a per-exit `randomness` field into the withdraw content hash, alongside `(l1Recipient, amount)`. The value is prover-chosen and unconstrained by the circuit — the protocol only requires that two exits in the same tx sharing `(l1Recipient, amount)` carry different `randomness`, so that each gets its own L2→L1 message hash and the L1 portal can release every payout. A prover who picks colliding `randomness` for two such exits loses one of the payouts. The enclave receives `(l1Recipient, amount, randomness)` per exit, computes the message hash, and adds it to `exitMessageHashes`. Change notes' siloed note hashes go in `teeNotes`.
 
-It then produces one standard NOTE-domain signature per change note, and one EXIT-domain signature for the exit, which includes:
+It then produces one standard NOTE-domain signature per change note, and one EXIT-domain signature per exit, each of which includes:
 
 - `anchorBlockHash`
 - `tokenAddress`
@@ -249,6 +249,8 @@ It then produces one standard NOTE-domain signature per change note, and one EXI
 - `requiredNullifiers`
 - `teeNotes`
 - `exitMessageHashes`
+
+Per-exit signatures share the operation-binding tail (`requiredNullifiers`, `teeNotes`, `exitMessageHashes`); only `messageHash` differs, so the operation is atomically bound to its full exit set.
 
 The user submits the L2 transaction the same way as a transfer, publishing `requiredNullifiers`, `teeNotes`, and `exitMessageHashes` as DA components.
 
@@ -264,13 +266,13 @@ After the transaction is included, the user collects data from an L2 node to con
 
 With that, an enclave can be convinced that the tx was executed faithfully, with the right required nullifiers, binding itself to the right `teeNotes` and `exitMessageHashes`, and that another registered enclave signed the operation, inside a given archive root.
 
-The enclave signs an ECDSA digest over (domain = EXIT_FINALIZED):
+The enclave signs an ECDSA digest over (domain = EXIT_FINALIZED), once per exit being finalized:
 
 - `archiveRoot`
 - A `withdrawalDigest` that uniquely names this (operation, exit) pair
-- The L2-to-L1 message hash
+- The L2-to-L1 message hash (which already folds in the per-exit randomness)
 
-The user can now submit that signature to L1. (The `withdrawalDigest` is also what the L1 portal uses as a replay key, independent of the outbox's own per-leaf consumption tracking.)
+The user submits each signature to L1 in a separate `withdraw` call, carrying the matching randomness in the calldata so the portal can reconstruct the exact L2→L1 message hash the outbox holds. (The `withdrawalDigest` is also what the L1 portal uses as a replay key, independent of the outbox's own per-leaf consumption tracking.)
 
 ### L1 bridge verification
 
@@ -381,7 +383,7 @@ Note that `withdrawFrozenNotes` does not nullify the note on the (now-frozen) L2
 
 ### `withdrawFrozenMessage` (escape door)
 
-This covers an asymmetric stuck-fund case: an L1 `deposit` happened, the L1→L2 message landed in the inbox tree, but the L2 `claim` was never executed before the portal froze. The funds are sitting in the portal's escrow and the corresponding L1→L2 message is in the inbox tree under the frozen archive, but its claim nullifier is *not* in the L2 nullifier tree. `withdrawFrozenNotes` cannot help — that circuit proves an L2 *note* exists and is unnullified, but a frozen message has no note to spend: the L2 contract never minted one. So there is a second escape-door circuit dedicated to this case.
+This covers an asymmetric stuck-fund case: an L1 `deposit` happened, the L1→L2 message landed in the inbox tree, but the L2 `claim` was never executed before the portal froze. The funds are sitting in the portal's escrow and the corresponding L1→L2 message is in the inbox tree under the frozen archive, but its claim nullifier is _not_ in the L2 nullifier tree. `withdrawFrozenNotes` cannot help — that circuit proves an L2 _note_ exists and is unnullified, but a frozen message has no note to spend: the L2 contract never minted one. So there is a second escape-door circuit dedicated to this case.
 
 Same belt-and-suspenders shape as `withdrawFrozenNotes`: a Noir proof and a TEE signature, each independently sufficient against the other being compromised.
 
@@ -397,10 +399,10 @@ Inside the proof, the user must show that:
 
 - The supplied block header is the **tip** of the frozen archive — the last block appended before freeze. Any earlier block's nullifier tree is a strict subset of the tip's, so anchoring to an older block would let a prover treat a claim nullifier inserted between that block and the tip as non-existent and double-refund.
 - Recomputing the deposit's stealth-recipient hash, content hash, and full L1→L2 message hash matches a leaf of the inbox tree at the supplied leaf index — this pins the prover to the exact `(l2Recipient, amount, sharedSecret)` the L1 portal sealed at deposit time; tampering with any of those flips the recomputed message hash and breaks the membership check
-- The siloed nullifier the L2 contract *would* emit if it ever ran `consume_l1_to_l2_message` for this message is NOT in the tip's nullifier tree. Once it appears (i.e. the deposit gets claimed on L2), this proof can no longer be minted.
+- The siloed nullifier the L2 contract _would_ emit if it ever ran `consume_l1_to_l2_message` for this message is NOT in the tip's nullifier tree. Once it appears (i.e. the deposit gets claimed on L2), this proof can no longer be minted.
 - A Grumpkin-Schnorr-Poseidon2 signature under the `l2Recipient`'s master tagging public key (`tpk_m`, from its address preimage) authorizes the per-deposit digest `poseidon2([messageHash, l1Recipient], DOM_SEP__FROZEN_MESSAGE_AUTH)`. The circuit checks that the supplied `(publicKeys, partialAddress)` preimage hashes to `l2Recipient`, fixing which `tpk_m` is valid.
 
-Refunding a frozen message therefore requires holding both the deposit transcript `(messageSecret, l2Recipient, amount, messageLeafIndex)` *and* the `l2Recipient`'s master tagging secret key `tsk_m`. A leak of the transcript alone — e.g. via a third party who observed the L1 `deposit` event and guessed or stole the off-chain `sharedSecret` — is no longer sufficient. Binding `l1Recipient` into the signed digest also pins the destination: an observed signature can only be replayed against the L1 address it was issued for. The signing domain separator `DOM_SEP__FROZEN_MESSAGE_AUTH` is distinct from `DOM_SEP__FORCED_EXIT_AUTH` so a per-note signature minted for `withdrawFrozenNotes` cannot be replayed in this route.
+Refunding a frozen message therefore requires holding both the deposit transcript `(messageSecret, l2Recipient, amount, messageLeafIndex)` _and_ the `l2Recipient`'s master tagging secret key `tsk_m`. A leak of the transcript alone — e.g. via a third party who observed the L1 `deposit` event and guessed or stole the off-chain `sharedSecret` — is no longer sufficient. Binding `l1Recipient` into the signed digest also pins the destination: an observed signature can only be replayed against the L1 address it was issued for. The signing domain separator `DOM_SEP__FROZEN_MESSAGE_AUTH` is distinct from `DOM_SEP__FORCED_EXIT_AUTH` so a per-note signature minted for `withdrawFrozenNotes` cannot be replayed in this route.
 
 The returned `siloedNullifier` is the value the portal records as spent. It joins the same per-nullifier replay map `withdrawFrozenNotes` uses; sharing the map is just simpler than maintaining two parallel ones — the two routes never write the same value because note nullifiers and L1→L2 claim nullifiers come from cryptographically disjoint poseidon domains, and the two routes are structurally mutually exclusive per underlying deposit (claimed-then-frozen-note-escape-door vs unclaimed-then-frozen-message-escape-door; never both).
 
@@ -410,7 +412,7 @@ If a user already initiated an L2 withdrawal before the freeze, then the withdra
 
 If the withdrawal happened after the frozen proven checkpoint, then it is outside the frozen archive boundary and should not be accepted by `withdrawPendingMessage`.
 
-For an L1 deposit, the same proven nullifier tree separates the two L1-side recoveries from each other. If the deposit was claimed on L2 before the freeze, the claim nullifier is in the frozen archive's nullifier tree, so `withdrawFrozenMessage` cannot produce a proof of non-membership; only `withdrawFrozenNotes` on the resulting note applies. If the deposit was *not* claimed, the L2 contract never minted a note, so `withdrawFrozenNotes` has nothing to spend; only `withdrawFrozenMessage` applies.
+For an L1 deposit, the same proven nullifier tree separates the two L1-side recoveries from each other. If the deposit was claimed on L2 before the freeze, the claim nullifier is in the frozen archive's nullifier tree, so `withdrawFrozenMessage` cannot produce a proof of non-membership; only `withdrawFrozenNotes` on the resulting note applies. If the deposit was _not_ claimed, the L2 contract never minted a note, so `withdrawFrozenNotes` has nothing to spend; only `withdrawFrozenMessage` applies.
 
 So the paths are separated by what was proven at freeze time:
 

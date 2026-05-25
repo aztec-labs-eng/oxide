@@ -2,8 +2,7 @@ use super::{
     asserted_note::AssertedNote,
     da::{
         extract_metadata_da_component, extract_tee_exit_message_hashes_da_component,
-        extract_tee_notes_da_component, extract_tee_required_nullifiers_da_component, MAX_EXITS,
-        TEEMetadata,
+        extract_tee_notes_da_component, extract_tee_required_nullifiers_da_component, TEEMetadata,
     },
     k1_verify::Signature,
     utils::is_block_in_archive,
@@ -14,7 +13,7 @@ use aztec::{
     protocol::{
         address::AztecAddress,
         blob_data::TxEffect,
-        constants::{MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX},
+        constants::{MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX},
         hash::{
             compute_note_hash_nonce, compute_siloed_note_hash, compute_unique_note_hash,
             poseidon2_hash,
@@ -38,13 +37,13 @@ struct TeeSignedData {
     signed_commitment: Field,
     required_nullifiers: [Field; MAX_NULLIFIERS_PER_TX],
     tee_notes: [Field; MAX_NOTE_HASHES_PER_TX],
-    exit_message_hashes: [Field; MAX_EXITS],
+    exit_message_hashes: [Field; MAX_L2_TO_L1_MSGS_PER_TX],
 }
 
 struct DAComponents {
     tee_notes: BoundedVec<Field, MAX_NOTE_HASHES_PER_TX>,
     required_nullifiers: BoundedVec<Field, MAX_NULLIFIERS_PER_TX>,
-    exit_message_hashes: BoundedVec<Field, MAX_EXITS>,
+    exit_message_hashes: BoundedVec<Field, MAX_L2_TO_L1_MSGS_PER_TX>,
     metadata: TEEMetadata,
 }
 

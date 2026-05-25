@@ -25,12 +25,13 @@ const FIXTURE_L2_RECIPIENT = AztecAddress.fromField(
 );
 const FIXTURE_L1_RECIPIENT = EthAddress.fromString('0xaabbccddeeff00112233445566778899aabbccdd');
 const FIXTURE_AMOUNT = 1234567890n;
+const FIXTURE_RANDOMNESS = Fr.fromHexString('0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff');
 
 describe('content_hash TS ↔ Noir parity', () => {
   it('pins expected hashes for the Noir #[test]', () => {
     const stealth = computeStealthRecipientHash(FIXTURE_SHARED_SECRET, FIXTURE_L2_RECIPIENT);
     const claim = getClaimContentHash(stealth, FIXTURE_AMOUNT);
-    const withdraw = getWithdrawContentHash(FIXTURE_L1_RECIPIENT, FIXTURE_AMOUNT);
+    const withdraw = getWithdrawContentHash(FIXTURE_L1_RECIPIENT, FIXTURE_AMOUNT, FIXTURE_RANDOMNESS);
 
     // If any of the hashes change for a valid reason, update the inline snapshot and rerun the test
     // with `OXIDE_GENERATE_TEST_DATA=1` to regenerate the expected values on the noir side.
@@ -41,7 +42,7 @@ describe('content_hash TS ↔ Noir parity', () => {
       '"0x008b31f5bf0957047c627717223328f9a2e3a58ae1aeac006280dfeaac6024c7"',
     );
     expect(withdraw.toString()).toMatchInlineSnapshot(
-      '"0x00327a8408cba50ee61dd243732ca648fae32b7e8c089477cdf487c3e71bcb1e"',
+      `"0x009a45a8cfeb0a2fe708a231b18825d3adfbdfc6bb9e64999b874790d7aa678d"`,
     );
 
     updateInlineTestData(NOIR_TEST_FILE, 'expected_stealth_recipient_hash', stealth.toString());
@@ -61,15 +62,15 @@ describe('content_hash TS ↔ Noir parity', () => {
     const OVER_U128_AMOUNT = 0x1deadbeefcafebabe1234567890abcdefn;
     const TRUNCATED_AMOUNT = OVER_U128_AMOUNT & ((1n << 128n) - 1n);
 
-    const overU128Hash = getWithdrawContentHash(FIXTURE_L1_RECIPIENT, OVER_U128_AMOUNT);
-    const truncatedHash = getWithdrawContentHash(FIXTURE_L1_RECIPIENT, TRUNCATED_AMOUNT);
+    const overU128Hash = getWithdrawContentHash(FIXTURE_L1_RECIPIENT, OVER_U128_AMOUNT, FIXTURE_RANDOMNESS);
+    const truncatedHash = getWithdrawContentHash(FIXTURE_L1_RECIPIENT, TRUNCATED_AMOUNT, FIXTURE_RANDOMNESS);
     expect(overU128Hash.equals(truncatedHash)).toBe(false);
 
     expect(overU128Hash.toString()).toMatchInlineSnapshot(
-      `"0x00a743f918e80ee37a3232384512eb03e1e444bc83c4c3c0bfc9b914ab0c2c7b"`,
+      `"0x008af4b7d7f5c6243f0034feb693ba7428b9749c706c0513f8ca53d567ed8ffc"`,
     );
     expect(truncatedHash.toString()).toMatchInlineSnapshot(
-      `"0x0043ecd2bf5100c81e97638b12ef626c32922e9ae049473d12134ee5c7e18a9e"`,
+      `"0x00d0b93a76d0db44fe7ec319bf64385e98398502aaca30378a8628ea610b8d3c"`,
     );
 
     updateInlineTestData(NOIR_TEST_FILE, 'expected_withdraw_over_u128_hash', overU128Hash.toString());

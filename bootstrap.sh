@@ -4,6 +4,10 @@
 #   ./bootstrap.sh format         — fan out format to noir-projects (`nargo fmt`), l1-contracts
 #                                   (`forge fmt`), yarn-project (`prettier`). Writes in place.
 #   ./bootstrap.sh format --check — same fan-out, check-only (CI mode, exits non-zero on diffs).
+#   ./bootstrap.sh test        — fan out tests to noir-projects (`aztec-nargo test`), l1-contracts
+#                                (`forge test`), and yarn-project (jest in every @oxide workspace
+#                                that defines a `test` script). Excludes @oxide/end-to-end — those
+#                                tests run via `yarn-project/end-to-end-oxide/scripts/run_e2e_serial.sh`.
 #   ./bootstrap.sh clean       — `git clean -ffdx`: nuke everything not tracked by git, including
 #                                node_modules/, dest/, foundry's out/, and contents inside
 #                                submodules. Heavy hammer — recovers ~zero state.
@@ -68,6 +72,21 @@ format() {
   terraform_fmt "$@"
 }
 
+# Fans out to each subdir's `test` target. Excludes the e2e jest suite (see CLI banner) — those
+# tests need a per-file anvil/sandbox lifecycle and live behind
+# `yarn-project/end-to-end-oxide/scripts/run_e2e_serial.sh`. Runs each subdir even if an earlier one
+# fails so a single broken suite doesn't hide the rest, then exits non-zero if any subdir failed.
+test_cmd() {
+  local failed=()
+  ./noir-projects/bootstrap.sh test "$@"               || failed+=("noir-projects")
+  ./l1-contracts/bootstrap.sh test "$@"                || failed+=("l1-contracts")
+  (cd yarn-project && ./bootstrap.sh test "$@")        || failed+=("yarn-project")
+  if [ "${#failed[@]}" -gt 0 ]; then
+    echo "test failures in: ${failed[*]}" >&2
+    return 1
+  fi
+}
+
 # Terraform format + validate. `--check` makes fmt CI-friendly; validate always runs (it's cheap
 # and surfaces typos that fmt won't catch). Skips silently when terraform isn't installed so the
 # top-level `format` target doesn't break on machines without an infra toolchain.
@@ -93,11 +112,12 @@ shift || true
 case "$cmd" in
   "")         build ;;
   format)     format "$@" ;;
+  test)       test_cmd "$@" ;;
   clean)      clean ;;
   clean-lite) clean_lite ;;
   *)
     echo "Unknown command: $cmd" >&2
-    echo "Usage: $0 [format [--check]|clean|clean-lite]" >&2
+    echo "Usage: $0 [format [--check]|test|clean|clean-lite]" >&2
     exit 1
     ;;
 esac
