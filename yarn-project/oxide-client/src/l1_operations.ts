@@ -304,44 +304,17 @@ export async function withdrawFrozenMessage(
   );
 }
 
-/**
- * Unprocessed-deposit exit on the already-frozen portal. Builds the TEE-signed finalisation +
- * real Noir proof for a single L1->L2 deposit that landed in the L1 inbox but was never
- * absorbed into a proven L2 block before freeze, and submits
- * `TEEPortal.withdrawUnprocessedMessage`. On success the portal verifies inbox membership of
- * `messageHash` against `INBOX.getRoot(checkpoint)`, recovers the TEE signature, verifies the
- * proof, marks `messageHash` refunded in `$isUnprocessedMessageRefunded`, and transfers
- * `amount` of underlying ERC20 to `l1Recipient`.
- *
- * The caller also supplies the `l2Recipient`'s address preimage and master tagging secret key
- * for the second-factor Schnorr signature the circuit verifies under `tpk_m`.
- *
- * `inboxSiblingPath` is the Merkle path proving `messageHash` is at `(messageLeafIndex %
- * SUBTREE_SIZE)` in the L1 Inbox's per-checkpoint tree. The L1 Inbox does not expose a
- * sibling-path query on its own ABI; callers must reconstruct it from `MessageSent` events on
- * the inbox contract (one tree per checkpoint, height 10, sha256ToField hashing). This is
- * deliberately left to the caller so this helper stays viem-agnostic.
- */
 export async function withdrawUnprocessedMessage(
   ctx: L1SubmitContext,
   args: {
-    /** Root of the archive the proof verifies against. Defaults to `portal.getFreezeArchive()`. */
     archiveRoot?: Fr;
-    /** Refund target on L1. */
     l1Recipient: EthAddress;
-    /** Original deposit's locked amount. */
     amount: bigint;
-    /** Stealth secret the depositor passed at deposit time. */
     messageSecret: Fr;
-    /** L2 recipient bound into the deposit's stealth recipient hash. */
     l2Recipient: AztecAddress;
-    /** `l2Recipient`'s full address preimage. The circuit asserts it hashes to `l2Recipient`. */
     l2RecipientAddressPreimage: CompleteAddress;
-    /** `l2Recipient`'s master tagging secret key (`tsk_m`). Used to sign the second-factor digest. */
     l2RecipientMasterTaggingSecretKey: GrumpkinScalar;
-    /** `leafIndex` from the deposit's `Deposit` event. */
     messageLeafIndex: bigint;
-    /** Merkle sibling path against `INBOX.getRoot(checkpoint)`. Caller-reconstructed from L1 events. */
     inboxSiblingPath: Fr[];
   },
   options: WriteOptions = {},

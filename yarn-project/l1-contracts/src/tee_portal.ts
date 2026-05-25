@@ -519,15 +519,6 @@ export class TEEPortalContract {
     );
   }
 
-  /**
-   * Unprocessed-deposit exit: refund an L1->L2 deposit whose message landed in the L1 inbox
-   * but was never absorbed into a proven L2 block before freeze. `inboxSiblingPath` is the
-   * Merkle path proving `messageHash` is in the L1 Inbox's per-checkpoint tree at
-   * `messageLeafIndex % SUBTREE_SIZE`; `proof` is the Noir proof over the boundary against
-   * the freeze block; `messageHash` is recorded in `$isUnprocessedMessageRefunded` so the same
-   * deposit can't be refunded twice. The portal must already be frozen and the freezer must
-   * have recorded a non-zero freeze block number.
-   */
   async withdrawUnprocessedMessage(
     recipient: EthAddress,
     amount: bigint,

@@ -714,6 +714,9 @@ export class LocalTeeSigner implements TeeSigner {
     });
     const signature = this.ecdsaSigner.sign(finalDigest);
 
+    // TODO(GK-637): Verify the auth signature here
+    // https://linear.app/aztec-labs/issue/GK-637/verify-auth-message-tsk-signature-in-tee-as-well
+
     return { nullifiers, publicInputs, finalDigest, signature };
   }
 
@@ -772,6 +775,9 @@ export class LocalTeeSigner implements TeeSigner {
       siloedNullifier,
     });
     const signature = this.ecdsaSigner.sign(finalDigest);
+
+    // TODO(GK-637): Verify the auth signature here
+    // https://linear.app/aztec-labs/issue/GK-637/verify-auth-message-tsk-signature-in-tee-as-well
 
     return { siloedNullifier, publicInputs, finalDigest, signature };
   }

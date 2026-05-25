@@ -8,10 +8,9 @@ import {
 } from '../abis/UnprocessedMessageEscapeDoorVerifier.js';
 
 /**
- * Deploys the auto-generated Honk verifier specialised for the
- * `unprocessed_message_escape_door` circuit. This is the verifier the portal calls from
- * `withdrawUnprocessedMessage`; pass its address as `unprocessedMessageEscapeDoorVerifier` in the
- * TEEPortal constructor.
+ * Deploys the auto-generated Honk verifier specialized for the `unprocessed_message_escape_door` circuit. This is
+ * the verifier the portal calls from `withdrawUnprocessedMessage`; pass its address as
+ * `unprocessedMessageEscapeDoorVerifier` in the TEEPortal constructor.
  */
 export async function deployUnprocessedMessageEscapeDoorVerifier(
   client: ExtendedViemWalletClient,

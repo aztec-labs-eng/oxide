@@ -590,16 +590,19 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(!$isUnprocessedMessageRefunded[_messageHash], UnprocessedMessageAlreadyRefunded(_messageHash));
     $isUnprocessedMessageRefunded[_messageHash] = true;
 
+    // Verify the message landed in the Inbox.
     _verifyInboxMembership(_messageHash, _messageLeafIndex, _inboxSiblingPath);
 
+    // In the circuit we verify the message was not processed before the rollup got frozen (not included in a block
+    // before frozen archive) and we verify that the owner of the funds initiated the withdraw (by verifying
+    // a signature and checking message secret).
     bytes32[] memory publicInputs =
       _unprocessedMessageEscapeDoorPublicInputs(_recipient, _amount, _messageHash, _messageLeafIndex);
-
-    _validateUnprocessedMessageEscapeDoorTeeSignature(publicInputs, _teeSignature);
-
     require(
       UNPROCESSED_MESSAGE_ESCAPE_DOOR_VERIFIER.verify(_proof, publicInputs), InvalidUnprocessedMessageEscapeDoorProof()
     );
+
+    _validateUnprocessedMessageEscapeDoorTeeSignature(publicInputs, _teeSignature);
 
     UNDERLYING.safeTransfer(_recipient, _amount);
 

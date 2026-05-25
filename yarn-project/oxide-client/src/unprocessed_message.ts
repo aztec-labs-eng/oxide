@@ -1,11 +1,3 @@
-// Unprocessed-deposit-exit client helpers: for an L1->L2 deposit whose message hit the L1 inbox
-// but was never absorbed into a proven L2 block before the portal froze (the "frozen rollup
-// inbox lag" edge case, GK-593), build the TEE-signed finalisation + real Noir proof and submit
-// `TEEPortal.withdrawUnprocessedMessage` to refund the locked ERC20 on L1.
-//
-// The L1 portal's two-layer check (inbox membership + Noir boundary against the freeze-archive
-// tip's `next_available_leaf_index`) needs both an L1 inbox sibling path and a Noir witness; the
-// helper builds both and bundles them.
 import { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
