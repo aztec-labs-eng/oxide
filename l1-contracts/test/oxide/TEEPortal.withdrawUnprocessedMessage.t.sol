@@ -205,15 +205,15 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
     );
   }
 
-  function test_GivenFrozenMessageDomain_WhenWithdrawUnprocessedMessageIsCalled()
+  function test_cannotReplayAuthSignatureFromFrozenMessagePath()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-wrong-domain")
     givenPortalIsFrozen
   {
-    // Cross-domain signature replay: a frozen-message signature must NOT validate for the
-    // unprocessed-message path. The two domains pad with different `TEE_SIG_DOMAIN_*` bytes, so
-    // ECDSA recovery against the unprocessed-message digest yields a junk address.
+    // Cross-domain signature replay: a frozen-message signature must NOT validate for the unprocessed-message path.
+    // The two domains pad with different `TEE_SIG_DOMAIN_*` bytes, so ECDSA recovery against the unprocessed-message
+    // digest yields a junk address.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     (, bytes32[] memory inboxSiblingPath) = _primeInbox(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX);
