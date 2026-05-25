@@ -24,7 +24,7 @@ export function buildFrozenMessageEscapeDoorNoirInput(
     block_header: mapBlockHeader(input.blockHeader),
     block_header_archive_sibling_path: input.blockHeaderArchiveSiblingPath.map(fieldStr),
     l1_portal: { inner: fieldStr(input.l1Portal.toField()) },
-    shared_secret: fieldStr(input.sharedSecret),
+    message_secret: fieldStr(input.sharedSecret),
     l2_recipient: { inner: fieldStr(input.l2Recipient.toField()) },
     l2_recipient_public_keys: mapPublicKeys(input.l2RecipientAddressPreimage.publicKeys),
     l2_recipient_partial_address: { inner: fieldStr(input.l2RecipientAddressPreimage.partialAddress) },

@@ -13,7 +13,7 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec/foundation": "4.3.0-nightly.20260513",
+    "@aztec/foundation": "4.3.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {

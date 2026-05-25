@@ -39,6 +39,7 @@ import {
   computeWithdrawMessageHash,
 } from '@oxide/oxide-lib/hash.js';
 import {
+  verifyAnchorBlockIsFrozenArchiveTip,
   verifyArchiveMembership,
   verifyL1ToL2MessageMembership,
   verifyNullifierNonMembership,
@@ -476,9 +477,14 @@ export class LocalTeeSigner implements TeeSigner {
     return { requiredNullifiers, amountSpent };
   }
 
-  private async validateNullifiersNotInAnchorBlock(
+  /**
+   * Assert that none of `nullifiers` are spent at the frozen archive's final state.
+   */
+  private async validateNullifiersUnspentInFrozenArchive(
     nullifiers: Fr[],
-    nullifierRoot: Fr,
+    anchorBlockHeader: BlockHeader,
+    archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>,
+    frozenArchiveRoot: Fr,
     lowNullifierMembershipWitnesses: NullifierMembershipWitness[],
   ): Promise<void> {
     if (lowNullifierMembershipWitnesses.length !== nullifiers.length) {
@@ -486,6 +492,12 @@ export class LocalTeeSigner implements TeeSigner {
         `Expected ${nullifiers.length} low-nullifier witnesses, got ${lowNullifierMembershipWitnesses.length}`,
       );
     }
+    await verifyAnchorBlockIsFrozenArchiveTip({
+      anchorBlockHeader,
+      archiveMembershipWitness,
+      frozenArchiveRoot,
+    });
+    const nullifierRoot = anchorBlockHeader.state.partial.nullifierTree.root;
     for (let i = 0; i < nullifiers.length; i++) {
       await verifyNullifierNonMembership({
         nullifier: nullifiers[i]!,
@@ -673,7 +685,6 @@ export class LocalTeeSigner implements TeeSigner {
   public async signFrozenNotesEscapeDoorFinalization(
     input: FrozenNotesEscapeDoorFinalizationInput,
   ): Promise<FrozenNotesEscapeDoorFinalizationOutput> {
-    const anchorBlockHash = await input.anchorBlockHeader.hash();
     const { requiredNullifiers, amountSpent } = await this.validateSpends(input.notes, input.anchorBlockHeader);
     if (requiredNullifiers.length === 0) {
       throw new Error('Frozen-notes escape-door operation must spend at least one note');
@@ -684,16 +695,11 @@ export class LocalTeeSigner implements TeeSigner {
       );
     }
 
-    await verifyArchiveMembership({
-      blockHash: anchorBlockHash,
-      witness: input.anchorBlockHashMembershipWitness,
-      expectedRoot: input.archiveRoot,
-      label: 'frozen-notes escape-door operation anchor block',
-    });
-
-    await this.validateNullifiersNotInAnchorBlock(
+    await this.validateNullifiersUnspentInFrozenArchive(
       requiredNullifiers,
-      input.anchorBlockHeader.state.partial.nullifierTree.root,
+      input.anchorBlockHeader,
+      input.anchorBlockHashMembershipWitness,
+      input.archiveRoot,
       input.lowNullifierMembershipWitnesses,
     );
 
@@ -745,24 +751,19 @@ export class LocalTeeSigner implements TeeSigner {
       label: 'frozen message',
     });
 
-    // 3. Compute the siloed claim nullifier and verify non-inclusion in the anchor block's nullifier tree.
+    // 3. Compute the siloed claim nullifier and verify it is unspent in the frozen archive's
+    //    final nullifier state. This both pins the anchor block as the frozen-archive tip and
+    //    checks non-inclusion against that tip's nullifier tree.
     const siloedNullifier = await computeClaimMessageNullifier(bridge.l2Bridge, messageHash);
-    await this.validateNullifiersNotInAnchorBlock(
+    await this.validateNullifiersUnspentInFrozenArchive(
       [siloedNullifier],
-      input.anchorBlockHeader.state.partial.nullifierTree.root,
+      input.anchorBlockHeader,
+      input.anchorBlockHashMembershipWitness,
+      input.archiveRoot,
       [input.lowNullifierMembershipWitness],
     );
 
-    // 4. Verify the anchor block is in the pinned freeze archive.
-    const anchorBlockHash = await input.anchorBlockHeader.hash();
-    await verifyArchiveMembership({
-      blockHash: anchorBlockHash,
-      witness: input.anchorBlockHashMembershipWitness,
-      expectedRoot: input.archiveRoot,
-      label: 'frozen message anchor block',
-    });
-
-    // 5. Build public inputs in the layout `TEEPortal.withdrawFrozenMessage` rebuilds, digest, sign.
+    // 4. Build public inputs in the layout `TEEPortal.withdrawFrozenMessage` rebuilds, digest, sign.
     const { publicInputs, finalDigest } = buildFrozenMessageEscapeDoorFinalDigest({
       bridge,
       archiveRoot: input.archiveRoot,

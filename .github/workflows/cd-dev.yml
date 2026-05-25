@@ -63,10 +63,15 @@ env:
   AWS_REGION: us-east-1
   AWS_ACCOUNT_ID: "694559095512"
   CD_DEV_ROLE_ARN: arn:aws:iam::694559095512:role/oxide-cd-dev
+  # terraform-apply assumes this admin role instead of cd-dev: applying
+  # terraform/envs/dev touches IAM (the OIDC provider, the deploy roles, the
+  # nitro-host role), which PowerUserAccess (cd-dev) cannot read or write.
+  # cd-dev stays IAM-free so the app-deploy jobs can never mint a role.
+  CD_INFRA_DEV_ROLE_ARN: arn:aws:iam::694559095512:role/oxide-cd-infra-dev
   # Aztec toolchain pin shared by ci-noir and the deploy pipeline; must match
   # noir-projects/*/Nargo.toml tags and the SSM /oxide/dev/l2/aztec-version
   # parameter (terraform/envs/dev/main.tf).
-  AZTEC_VERSION: 4.3.0-nightly.20260513
+  AZTEC_VERSION: 4.3.0
   # Pinned dev env-registry bucket — terraform manages the slot
   # (envs/dev/main.tf module.env_registry_bucket).
   ENV_REGISTRY_BUCKET: oxide-env-registry-dev
@@ -399,10 +404,10 @@ jobs:
     name: terraform-apply
     needs: [resolve-version, build-eif, build-circuits]
     # `environment: dev` makes GitHub mint this job's OIDC token with sub
-    # `repo:.../oxide:environment:dev`, which the oxide-cd-dev role trusts.
+    # `repo:.../oxide:environment:dev`, which the oxide-cd-infra-dev role trusts.
     # No branch policy / reviewers on the env — it's the OIDC binding +
     # deployment record. Every AWS-touching job below carries it for the
-    # same reason.
+    # same reason (the app-deploy jobs assume oxide-cd-dev instead).
     environment: dev
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -415,11 +420,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Configure AWS credentials (OIDC → oxide-cd-dev)
+      - name: Configure AWS credentials (OIDC → oxide-cd-infra-dev)
         uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-region: ${{ env.AWS_REGION }}
-          role-to-assume: ${{ env.CD_DEV_ROLE_ARN }}
+          role-to-assume: ${{ env.CD_INFRA_DEV_ROLE_ARN }}
           role-session-name: cd-dev-terraform-apply-${{ github.run_id }}
 
       - uses: hashicorp/setup-terraform@v3
@@ -986,18 +991,21 @@ jobs:
       - name: s3 sync registration-ui
         # `--sse aws:kms` is required by the static-site bucket policy
         # (`s3:x-amz-server-side-encryption == aws:kms` condition on PutObject).
-        # Omitting it causes 403s. The bucket's SSE config picks the KMS key
-        # automatically — no --sse-kms-key-id needed.
+        # `--sse-kms-key-id` MUST name the dev CMK: `--sse aws:kms` on its own
+        # makes S3 fall back to the aws/s3 managed key, not the bucket-default
+        # CMK, and CloudFront's OAC can't be granted Decrypt on an AWS-managed
+        # key — so those objects 403 at the edge. The CMK's key policy grants
+        # cloudfront.amazonaws.com Decrypt (terraform/envs/dev/main.tf).
         run: |
           set -euo pipefail
           aws s3 sync apps/registration-ui/dist/ s3://oxide-registration-ui-dev/ \
-            --delete --sse aws:kms --no-progress
+            --delete --sse aws:kms --sse-kms-key-id alias/oxide-dev --no-progress
 
       - name: s3 sync predicate-docs
         run: |
           set -euo pipefail
           aws s3 sync apps/predicate-docs/dist/ s3://oxide-predicate-docs-dev/ \
-            --delete --sse aws:kms --no-progress
+            --delete --sse aws:kms --sse-kms-key-id alias/oxide-dev --no-progress
 
       - name: CloudFront invalidate (both distributions)
         run: |

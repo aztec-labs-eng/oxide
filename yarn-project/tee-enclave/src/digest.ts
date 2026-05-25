@@ -140,7 +140,7 @@ export function buildFrozenNotesEscapeDoorFinalDigest(input: FrozenNotesEscapeDo
  * layout the `frozen_message_escape_door` Noir circuit exposes as `pub` parameters:
  *
  * ```
- * [chainId, rollupVersion, contractAddress, archiveRoot, amount, l1Recipient, siloedNullifier]
+ * [chainId, rollupVersion, l1Portal, archiveRoot, amount, l1Recipient, siloedNullifier]
  * ```
  *
  * One deposit per proof — the circuit is single-message by design, so no padding is involved.
@@ -152,7 +152,7 @@ export function buildFrozenMessageEscapeDoorFinalDigest(input: FrozenMessageEsca
   const publicInputs = [
     new Fr(input.bridge.l1ChainId),
     new Fr(input.bridge.rollupVersion),
-    input.bridge.l2Bridge.toField(),
+    input.bridge.l1Portal.toField(),
     input.archiveRoot,
     new Fr(input.amount),
     input.l1Recipient.toField(),

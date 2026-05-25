@@ -20,9 +20,6 @@
  *   R = k * G                                  (k random, nonzero)
  *   e = poseidon2_hash([SCHNORR_CHALLENGE_DST, R.x, PK.x, PK.y, auth_message])
  *   s = k - e * sk   (mod grumpkin scalar order)
- *
- * WARNING: do NOT swap this for `yarn-project/tee/src/grumpkin_schnorr.ts` — that signer targets a
- * different scheme (separator-based hash, no DST, multi-Field message) used by the asserted_token_contract.
  */
 import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
 import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';

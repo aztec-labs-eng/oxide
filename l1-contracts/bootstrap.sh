@@ -19,11 +19,10 @@ NM="$PWD/node_modules"
 
 # @aztec/l1-artifacts (Solidity sources + transitive OZ/forge-std) and @aztec/bb.js
 # (provides ./node_modules/.bin/bb) are declared in package.json and pulled in via
-# `yarn install`. Auto-run on cold checkouts; warm runs are a no-op for yarn.
-if [ ! -d "$NM/@aztec/l1-artifacts" ] || [ ! -x "$NM/.bin/bb" ]; then
-  echo "==> yarn install (populating node_modules for @aztec/l1-artifacts + bb)"
-  yarn install
-fi
+# `yarn install`. Always invoked: yarn itself short-circuits warm runs and re-resolves
+# when package.json and yarn.lock drift.
+echo "==> yarn install (populating node_modules for @aztec/l1-artifacts + bb)"
+yarn install
 
 build() {
   # The parent build skips lib/nitro-validator/** (see foundry.toml), but the realNitro

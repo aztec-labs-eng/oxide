@@ -70,26 +70,15 @@ pub contract AssertedToken {
         name: PublicImmutable<FieldCompressedString, Context>,
         symbol: PublicImmutable<FieldCompressedString, Context>,
         decimals: PublicImmutable<u8, Context>,
-        minter: PublicImmutable<AztecAddress, Context>,
-        admin: PublicImmutable<AztecAddress, Context>,
     }
 
     #[external("public")]
     #[initializer]
-    fn constructor(
-        portal_address: EthAddress,
-        name: str<31>,
-        symbol: str<31>,
-        decimals: u8,
-        minter: AztecAddress,
-        admin: AztecAddress,
-    ) {
+    fn constructor(portal_address: EthAddress, name: str<31>, symbol: str<31>, decimals: u8) {
         self.storage.portal_address.initialize(portal_address);
         self.storage.name.initialize(FieldCompressedString::from_string(name));
         self.storage.symbol.initialize(FieldCompressedString::from_string(symbol));
         self.storage.decimals.initialize(decimals);
-        self.storage.minter.initialize(minter);
-        self.storage.admin.initialize(admin);
         ContractInstanceRegistry::at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS)
             .set_update_delay(
                 60 * 60 * 24 * 365 * 10, // 10 years.
@@ -171,13 +160,7 @@ pub contract AssertedToken {
     ) {
         let portal = self.storage.portal_address.read();
 
-        let content_hash = get_claim_content_hash(
-            shared_secret,
-            recipient,
-            portal,
-            self.context.chain_id(),
-            amount,
-        );
+        let content_hash = get_claim_content_hash(shared_secret, recipient, amount);
 
         self.context.consume_l1_to_l2_message(
             content_hash,
@@ -244,15 +227,6 @@ pub contract AssertedToken {
         // peer) cross-check a signed transfer envelope against on-chain
         // state via `getPrivateEvents` after the tx mines.
         self.emit(TransferEvent { from, to, amount }).deliver_to(to, MessageDelivery.OFFCHAIN);
-    }
-
-    #[external("private")]
-    fn mint_to_private(to: AztecAddress, amount: u128) {
-        assert(self.msg_sender().eq(self.storage.minter.read()), "caller is not minter");
-        deliver_note(
-            self.context,
-            self.storage.balances.at(to).insert(AssertedNote::create(self.context, amount)),
-        );
     }
 
     #[external("public")]

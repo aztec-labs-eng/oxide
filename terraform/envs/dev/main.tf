@@ -45,9 +45,28 @@ module "github_oidc" {
       ]
     }
 
+    # cd-infra-dev: the role cd-dev.yml's terraform-apply job assumes. It owns
+    # the whole `terraform/envs/dev` config, which includes IAM resources — the
+    # OIDC provider, these very roles, and the nitro-host instance role. Reading
+    # and writing those is exactly what PowerUserAccess (cd-dev) is denied, so
+    # the apply runs under AdministratorAccess here. Keeping infra apply on a
+    # distinct role preserves the cd-dev invariant that the app-deploy role can
+    # never mint a role.
+    #
+    # Two trusted subjects, mirroring cd-dev:
+    #   - environment:dev      — the live path. terraform-apply references the
+    #     `dev` GitHub Environment, so its OIDC token carries sub
+    #     `repo:.../oxide:environment:dev` for BOTH triggers (tag push and
+    #     `gh workflow run cd-dev.yml --ref <branch>`). This is what the job
+    #     actually presents.
+    #   - ref:refs/heads/main  — reserved for a future merge-to-main infra
+    #     pipeline; no workflow assumes it via this subject today.
     "cd-infra-dev" = {
-      description      = "terraform apply against the dev env on every merge to main."
-      subject_patterns = ["repo:aztec-labs-eng/oxide:ref:refs/heads/main"]
+      description = "cd-dev.yml terraform-apply role. AdministratorAccess; owns dev infra incl. IAM."
+      subject_patterns = [
+        "repo:aztec-labs-eng/oxide:environment:dev",
+        "repo:aztec-labs-eng/oxide:ref:refs/heads/main",
+      ]
       managed_policy_arns = [
         "arn:aws:iam::aws:policy/AdministratorAccess",
       ]
@@ -162,7 +181,6 @@ module "envs" {
 #   - Secrets Manager secrets
 
 resource "aws_kms_key" "dev" {
-  # checkov:skip=CKV2_AWS_64:Key uses the implicit AWS default policy (kms:* to root, IAM-based delegation) which is the AWS-recommended starting point. An explicit policy here would just restate the default and obscure the lack of any caller-specific carve-out.
   description             = "Customer-managed KMS key for oxide dev workloads (S3, ECR, Secrets Manager)."
   deletion_window_in_days = 30
   enable_key_rotation     = true
@@ -171,6 +189,53 @@ resource "aws_kms_key" "dev" {
 resource "aws_kms_alias" "dev" {
   name          = "alias/oxide-dev"
   target_key_id = aws_kms_key.dev.key_id
+}
+
+# CloudFront serves the static-site + env-registry objects, which are SSE-KMS encrypted under this
+# key. Its OAC reaches S3 as the `cloudfront.amazonaws.com` service principal, which the default
+# root-only key policy doesn't cover — so every KMS-encrypted object 403s at the edge. Grant
+# Decrypt to CloudFront, scoped by SourceArn to exactly the distributions fronting this key's
+# buckets. Attached as a standalone aws_kms_key_policy (not inline on the key) so it can reference
+# the distribution ARNs without a create cycle: key → buckets/distributions → this policy. The root
+# statement is retained — dropping it would lock IAM-based access (ECR, Secrets Manager, the writer
+# roles) out of the key.
+data "aws_iam_policy_document" "dev_kms" {
+  # checkov:skip=CKV_AWS_109:KMS key policies must grant kms:* to :root so IAM-based delegation works (AWS-documented pattern). Trust is bounded by the account boundary.
+  # checkov:skip=CKV_AWS_111:Same as CKV_AWS_109 — the kms:* on :root is the canonical KMS key-policy idiom.
+  # checkov:skip=CKV_AWS_356:KMS key-policy statements attach to the key itself, so resources="*" means "this key"; the CloudFront grant is additionally scoped by an aws:SourceArn condition.
+  statement {
+    sid       = "EnableIAMUserPermissions"
+    actions   = ["kms:*"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${local.account_id}:root"]
+    }
+  }
+
+  statement {
+    sid       = "AllowCloudFrontDecrypt"
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceArn"
+      values = [
+        module.registration_ui.cloudfront_distribution_arn,
+        module.predicate_docs.cloudfront_distribution_arn,
+        module.env_registry_bucket.cloudfront_distribution_arn,
+      ]
+    }
+  }
+}
+
+resource "aws_kms_key_policy" "dev" {
+  key_id = aws_kms_key.dev.key_id
+  policy = data.aws_iam_policy_document.dev_kms.json
 }
 
 # ---------- Container image registries ----------
@@ -208,6 +273,22 @@ module "bridge_deployer_key" {
   ]
 }
 
+# Dev L1 (Sepolia) RPC URL. It carries a provider API key, so it lives in Secrets Manager rather
+# than the plaintext ssm-params module. A single-node provider (Alchemy) is required, not a
+# load-balanced endpoint: drpc's replicas served a just-staged attestation hash as still-unstaged on
+# the next pre-flight read, reverting register-enclave's `verifyTeeAttestationSig` (GK-616). Value
+# populated out-of-band via `aws secretsmanager put-secret-value`.
+module "l1_rpc_url" {
+  source      = "../../modules/secrets"
+  name        = "oxide/dev/l1-rpc-url"
+  description = "Dev L1 (Sepolia) JSON-RPC endpoint URL, including the provider API key. Single-node provider (not load-balanced). Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = aws_kms_key.dev.arn
+
+  allowed_reader_arns = [
+    local.cd_dev_role_arn,
+  ]
+}
+
 # ---------- Non-secret config ----------
 
 module "dev_config" {
@@ -218,10 +299,6 @@ module "dev_config" {
     "l1/chain-id" = {
       description = "L1 chain ID. Sepolia for dev."
       value       = "11155111"
-    }
-    "l1/rpc-url" = {
-      description = "L1 RPC endpoint used by deploy:bridge + the indexer."
-      value       = "https://sepolia.drpc.org"
     }
     "l2/aztec-node-url" = {
       description = "Aztec testnet RPC endpoint."
@@ -237,7 +314,7 @@ module "dev_config" {
     }
     "l2/aztec-version" = {
       description = "Aztec toolchain pin. Must match yarn-project/*/package.json + noir-projects/*/Nargo.toml tags."
-      value       = "4.3.0-nightly.20260513"
+      value       = "4.3.0"
     }
   }
 }

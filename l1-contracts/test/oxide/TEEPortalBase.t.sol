@@ -5,7 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
 import {IPredicate} from "@oxide/IPredicate.sol";
 import {MockPredicate} from "@oxide/mocks/MockPredicate.sol";
-import {TestERC20} from "@aztec/mock/TestERC20.sol";
+import {OxideTestERC20} from "@oxide/mocks/OxideTestERC20.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
@@ -24,7 +24,7 @@ import {MockRollup} from "@test/oxide/fixtures/MockRollup.sol";
 
 abstract contract TEEPortalBase is Test {
   TEEPortal internal portal;
-  TestERC20 internal underlying;
+  OxideTestERC20 internal underlying;
   MockInbox internal inbox;
   MockOutbox internal outbox;
   MockRollup internal rollup;
@@ -89,7 +89,7 @@ abstract contract TEEPortalBase is Test {
   }
 
   function setUp() public virtual {
-    underlying = new TestERC20("Test", "TST", address(this));
+    underlying = new OxideTestERC20("Test", "TST", address(this));
     inbox = new MockInbox();
     outbox = new MockOutbox();
     rollup = new MockRollup();
@@ -338,7 +338,7 @@ abstract contract TEEPortalBase is Test {
     bytes32[] memory publicInputs = new bytes32[](portal.FROZEN_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT());
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
-    publicInputs[2] = portal.$l2Bridge();
+    publicInputs[2] = bytes32(uint256(uint160(address(portal))));
     publicInputs[3] = portal.$freezeArchive();
     publicInputs[4] = bytes32(_amount);
     publicInputs[5] = bytes32(uint256(uint160(_recipient)));

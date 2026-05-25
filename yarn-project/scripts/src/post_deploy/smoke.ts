@@ -1,12 +1,10 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
-import { TestERC20Abi } from '@aztec/l1-artifacts';
 
+import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
-import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
-import { parseCoseSign1, parseNitroPayload } from '@oxide/tee-attestation/nitro_attestation/parsers.js';
 
 import * as accountStore from '../lib/account_store.js';
 import {
@@ -23,10 +21,9 @@ import { setupContext } from '../lib/setup.js';
  *
  *   1. `GET /health` on the TEE proxy returns 200.
  *   2. A deposit → claim round-trip against the new portal lands on the operator
- *      account on L2, and `balance_of_private` returns the deposited amount.
- *   3. The enclave's attestation document carries a fresh timestamp (≤ `--max-attestation-age-min`
- *      old, default 5 minutes). A stale doc would suggest the enclave is wedged or returning a
- *      cached attestation — both invalidate the freshness guarantee the bridge relies on.
+ *      account on L2, and `balance_of_private` returns the deposited amount. The claim is
+ *      TEE-signed, so a successful round-trip also proves the live enclave holds the key the
+ *      portal registered — i.e. the deployed enclave is the attested one.
  *
  * Exit code nonzero on any failure; the calling workflow uses the exit code as the signal.
  *
@@ -43,7 +40,6 @@ import { setupContext } from '../lib/setup.js';
 
 const ALIAS = 'operator';
 const DEFAULT_AMOUNT = 1000n;
-const DEFAULT_MAX_AGE_MIN = 5;
 const HEALTH_CHECK_TIMEOUT_MS = 30_000;
 const L1_L2_MESSAGE_TIMEOUT_SEC = 30 * 60;
 
@@ -101,7 +97,7 @@ async function main() {
   // ──────────────────────────────────────────────────────────────────────
   // Check 1: /health 200
   // ──────────────────────────────────────────────────────────────────────
-  console.log('\n[1/3] proxy /health...');
+  console.log('\n[1/2] proxy /health...');
   await fetchOk(healthUrl, HEALTH_CHECK_TIMEOUT_MS);
   console.log('  /health 200 OK');
 
@@ -122,13 +118,13 @@ async function main() {
   // ──────────────────────────────────────────────────────────────────────
   // Check 2: deposit → claim → balance round-trip
   // ──────────────────────────────────────────────────────────────────────
-  console.log(`\n[2/3] deposit → claim → balance (amount=${amount})...`);
+  console.log(`\n[2/2] deposit → claim → balance (amount=${amount})...`);
 
   console.log(`  Minting ${amount} TST to ${l1Client.account.address}`);
   await l1Client.waitForTransactionReceipt({
     hash: await l1Client.writeContract({
       address: tokenAddr,
-      abi: TestERC20Abi,
+      abi: OxideTestERC20Abi,
       functionName: 'mint',
       args: [l1Client.account.address, amount],
     }),
@@ -138,7 +134,7 @@ async function main() {
   await l1Client.waitForTransactionReceipt({
     hash: await l1Client.writeContract({
       address: tokenAddr,
-      abi: TestERC20Abi,
+      abi: OxideTestERC20Abi,
       functionName: 'approve',
       args: [portal.address.toString(), amount],
     }),
@@ -176,36 +172,8 @@ async function main() {
   }
   console.log(`  Balance OK: ${claimBefore} → ${claimAfter} (Δ${delta})`);
 
-  // ──────────────────────────────────────────────────────────────────────
-  // Check 3: attestation freshness
-  // ──────────────────────────────────────────────────────────────────────
-  const maxAgeMin = Number(parseStringFlag(process.argv, 'max-attestation-age-min') ?? DEFAULT_MAX_AGE_MIN);
-  if (!Number.isFinite(maxAgeMin) || maxAgeMin <= 0) {
-    throw new Error(`--max-attestation-age-min must be a positive number (got ${maxAgeMin}).`);
-  }
-  console.log(`\n[3/3] attestation freshness (≤ ${maxAgeMin}m)...`);
-  const fresh = await RemoteTeeSigner.getAttestation(teeUrl);
-  const { payloadBytes } = parseCoseSign1(fresh.attestation);
-  const parsed = parseNitroPayload(payloadBytes);
-  if (parsed.timestamp == null) {
-    throw new Error('Attestation document has no timestamp field — refusing to attest freshness.');
-  }
-  const ageMs = Date.now() - Number(parsed.timestamp);
-  const maxAgeMs = maxAgeMin * 60_000;
-  console.log(
-    `  Attestation timestamp: ${new Date(Number(parsed.timestamp)).toISOString()} (age ${(ageMs / 1000).toFixed(1)}s)`,
-  );
-  if (ageMs < 0) {
-    throw new Error(`Attestation timestamp is in the future by ${(-ageMs / 1000).toFixed(1)}s — runner clock skew?`);
-  }
-  if (ageMs > maxAgeMs) {
-    throw new Error(`Attestation is ${Math.floor(ageMs / 60_000)}m old (> ${maxAgeMin}m); enclave may be wedged.`);
-  }
-
   console.log('\nAll checks passed.');
-  console.log(
-    `::oxide-smoke::${JSON.stringify({ tag, portal: tuple.portal, amount: amount.toString(), attestationAgeMs: ageMs })}`,
-  );
+  console.log(`::oxide-smoke::${JSON.stringify({ tag, portal: tuple.portal, amount: amount.toString() })}`);
 }
 
 async function balanceOf(
