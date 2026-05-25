@@ -2,9 +2,29 @@
 import { Fr } from '@aztec/aztec.js/fields';
 import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
-import { MembershipWitness, computeRootFromSiblingPath } from '@aztec/foundation/trees';
+import { MembershipWitness } from '@aztec/foundation/trees';
 import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
+
+/**
+ * Bigint-safe forward walk of a sibling path. Rejects out-of-range `leafIndex` as a precondition
+ * of the walk, since otherwise bits beyond `siblingPath.length` are silently discarded and the
+ * same path verifies the same leaf at `index` and `index + k·2^N` — the L1 (`MerkleLib`) and
+ * Noir (`to_le_bits::<N>()`) counterparts enforce the same bound.
+ */
+async function computeRootFromSiblingPath(leaf: Fr, siblingPath: readonly Fr[], leafIndex: bigint): Promise<Fr> {
+  const pathLength = siblingPath.length;
+  if (leafIndex < 0n || leafIndex >= 1n << BigInt(pathLength)) {
+    throw new Error(`leafIndex ${leafIndex} out of range for path length ${pathLength}`);
+  }
+  let result = leaf;
+  let index = leafIndex;
+  for (const sibling of siblingPath) {
+    result = (index & 1n) === 1n ? await poseidon2Hash([sibling, result]) : await poseidon2Hash([result, sibling]);
+    index >>= 1n;
+  }
+  return result;
+}
 
 /**
  * A tree-agnostic primitive to verify that `leaf` is the leaf at `leafIndex` of a Merkle tree of
@@ -26,12 +46,8 @@ async function verifyMembership<N extends number>({
   expectedRoot: Fr;
   label: string;
 }): Promise<void> {
-  const computedRoot = await computeRootFromSiblingPath(
-    leaf.toBuffer(),
-    witness.siblingPath.map(f => f.toBuffer()),
-    Number(witness.leafIndex),
-  );
-  if (!Fr.fromBuffer(computedRoot).equals(expectedRoot)) {
+  const computedRoot = await computeRootFromSiblingPath(leaf, witness.siblingPath, witness.leafIndex);
+  if (!computedRoot.equals(expectedRoot)) {
     throw new Error(`Membership witness verification failed for ${label}`);
   }
 }
