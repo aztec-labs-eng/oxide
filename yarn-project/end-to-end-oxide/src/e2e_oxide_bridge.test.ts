@@ -99,14 +99,14 @@ describe('e2e_oxide_bridge', () => {
         if (scenario === BridgeExitScenario.FrozenWithdraw) {
           logger.info('Freezing TEEPortal');
           await bridge.freeze();
-          await bridge.completeFrozenWithdraw(initiation, 0);
+          await bridge.completeFrozenWithdraw(initiation, 0 /* exit_index */);
         } else if (scenario === BridgeExitScenario.PublishedWithdraw) {
           // Only the burn tx hash is passed through — `completeWithdrawPublished` rebuilds everything
           // else from on-chain state, including the exit signature.
           logger.info('Finalising via withdrawPublished (burn tx hash only)');
-          await bridge.completeWithdrawPublished(initiation.receipt.txHash, 0);
+          await bridge.completeWithdrawPublished(initiation.receipt.txHash, 0 /* exit_index */);
         } else {
-          await bridge.completeWithdraw(initiation, 0);
+          await bridge.completeWithdraw(initiation, 0 /* exit_index */);
         }
 
         // Verify the L1 balance of the recipient and the bridge balance after the withdrawal.
@@ -222,7 +222,7 @@ describe('e2e_oxide_bridge', () => {
 
         await rollupSetup.waitForReceiptProven(initiation.receipt);
 
-        await bridge.completeWithdraw(initiation, 0);
+        await bridge.completeWithdraw(initiation, 0 /* exit_index */);
 
         expect(await bridge.getBridgeBalance()).toBe(DEPOSIT_AMOUNT - WITHDRAW_AMOUNT);
       });
@@ -267,8 +267,8 @@ describe('e2e_oxide_bridge', () => {
 
           await rollupSetup.waitForReceiptProven(initiation.receipt);
 
-          await bridge.completeWithdraw(initiation, 0);
-          await bridge.completeWithdraw(initiation, 1);
+          await bridge.completeWithdraw(initiation, 0 /* exit_index */);
+          await bridge.completeWithdraw(initiation, 1 /* exit_index */);
 
           expect((await bridge.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(DEPOSIT_AMOUNT_MULTI);
           expect(await bridge.getBridgeBalance()).toBe(0n);

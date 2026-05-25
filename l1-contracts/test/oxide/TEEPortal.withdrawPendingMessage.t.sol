@@ -13,7 +13,7 @@ contract TEEPortalWithdrawPendingMessageTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.NotFrozen.selector);
     portal.withdrawPendingMessage(
-      ITEEPortal.WithdrawalContent({recipient: USER, amount: 1 ether, randomness: 0}), 0, 0, path, path, bytes32(0), ""
+      ITEEPortal.WithdrawContent({recipient: USER, amount: 1 ether, randomness: 0}), 0, 0, path, path, bytes32(0), ""
     );
   }
 

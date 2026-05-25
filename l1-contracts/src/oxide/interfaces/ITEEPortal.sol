@@ -6,7 +6,7 @@ interface ITEEPortal {
   /// @notice Tuple bound by every L2->L1 withdrawal: `(recipient, amount, randomness)` is what the
   ///         L2 bridge hashes into the outbox message content as
   ///         `sha256ToField(abi.encodeWithSignature("withdraw(address,uint256,uint256)", ...))`.
-  struct WithdrawalContent {
+  struct WithdrawContent {
     address recipient;
     uint256 amount;
     uint256 randomness;
@@ -60,7 +60,7 @@ interface ITEEPortal {
   function freeze() external;
 
   function withdraw(
-    WithdrawalContent calldata _content,
+    WithdrawContent calldata _content,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _path,
@@ -70,7 +70,7 @@ interface ITEEPortal {
   ) external;
 
   function withdrawPendingMessage(
-    WithdrawalContent calldata _content,
+    WithdrawContent calldata _content,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _frozenPath,

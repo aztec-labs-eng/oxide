@@ -19,7 +19,7 @@ pub unconstrained fn next_randomness(contract_address: AztecAddress) -> Field {
     poseidon2_hash([seed, randomness_index as Field])
 }
 
-// A nonce for creating randomness for notes, that can be repeatable by setting the randomness index manually.
+// A nonce for creating randomness for notes or withdrawal messages, that can be repeatable by setting the randomness index manually.
 global ASSERTED_TOKEN_RANDOMNESS_INDEX_CAPSULE_SLOT: Field =
     sha256_to_field("ASSERTED_TOKEN::RANDOMNESS_INDEX".as_bytes());
 

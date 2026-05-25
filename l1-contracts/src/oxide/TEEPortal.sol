@@ -389,7 +389,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    *      `OUTBOX.consume` is the source of truth for membership and leaf consumption.
    */
   function withdraw(
-    WithdrawalContent calldata _content,
+    WithdrawContent calldata _content,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _path,
@@ -543,7 +543,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    *      outbox nullifier remains the source of truth for replay protection.
    */
   function withdrawPendingMessage(
-    WithdrawalContent calldata _content,
+    WithdrawContent calldata _content,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _frozenPath,
@@ -592,7 +592,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require($approvedTeePcr0[pcr0Hash], DisabledTEE());
   }
 
-  function _buildWithdrawalMessage(WithdrawalContent calldata _content)
+  function _buildWithdrawalMessage(WithdrawContent calldata _content)
     internal
     view
     returns (DataStructures.L2ToL1Msg memory)

@@ -61,14 +61,7 @@ pub fn get_register_signer_content_hash(
     sha256_to_field(hash_bytes)
 }
 
-// L2 -> L1 withdraw message content hash. Must match the Solidity decode on the
-// portal side: `sha256ToField(abi.encodeWithSignature("withdraw(address,uint256,uint256)",
-// recipient, amount, randomness))` byte-for-byte. Layout: 4-byte selector || 32-byte left-padded
-// address || 32-byte amount || 32-byte randomness = 100 bytes. EthAddress is 20 bytes but
-// `to_field().to_be_bytes::<32>()` left-pads with zeros, which is exactly how Solidity ABI-encodes
-// `address` into a 32-byte slot. `randomness` discriminates between exits in the same tx that share
-// `(l1_recipient, amount)`. Without it, two such exits would produce identical message hashes and
-// the L1 portal would only release one payout.
+// L2 -> L1 withdraw message content hash. Must match the Solidity decode on the portal side.
 pub fn get_withdraw_content_hash(
     l1_recipient: EthAddress,
     amount: u128,

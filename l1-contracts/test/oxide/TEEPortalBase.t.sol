@@ -253,8 +253,8 @@ abstract contract TEEPortalBase is Test {
     return sha256(abi.encodePacked(portal.TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR(), _publicInputs));
   }
 
-  function _content(WithdrawParams memory p) internal pure returns (ITEEPortal.WithdrawalContent memory) {
-    return ITEEPortal.WithdrawalContent({recipient: p.recipient, amount: p.amount, randomness: p.randomness});
+  function _content(WithdrawParams memory p) internal pure returns (ITEEPortal.WithdrawContent memory) {
+    return ITEEPortal.WithdrawContent({recipient: p.recipient, amount: p.amount, randomness: p.randomness});
   }
 
   function _withdraw(WithdrawParams memory p, bytes32[] memory _path, bytes memory _signature) internal {
