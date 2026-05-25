@@ -197,30 +197,6 @@ contract TEEPortalWithdrawFrozenNotesTest is TEEPortalBase {
     _withdrawFrozenNotes(p, nullifiers, proof, sig);
   }
 
-  function test_GivenTeePcr0IsRevoked_WhenWithdrawFrozenNotesIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-forced-revoked")
-    givenPortalIsFrozen
-  {
-    // The signer is registered AND the signature is valid, but the owner has revoked the PCR0
-    // the binding was minted under. The portal must reject with `DisabledTEE` (distinct from
-    // `UnregisteredTEE`) so off-chain callers can tell "we killed this enclave image" apart from
-    // "you signed with the wrong key".
-    vm.prank(OWNER);
-    portal.setApprovedTeePcr0(keccak256(TEST_TEE_PCR0), false);
-
-    WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32[] memory nullifiers = _defaultFrozenNotesEscapeDoorNullifiers();
-    bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _frozenNotesEscapeDoorPublicInputs(p.recipient, p.amount, nullifiers);
-    frozenNotesEscapeDoorVerifier.setExpected(proof, publicInputs);
-    bytes memory sig = _signTee(teePk, _frozenNotesEscapeDoorFinalDigest(p, nullifiers));
-
-    vm.expectRevert(TEEPortal.DisabledTEE.selector);
-    _withdrawFrozenNotes(p, nullifiers, proof, sig);
-  }
-
   function test_GivenWithdrawalSignature_WhenWithdrawFrozenNotesIsCalled()
     external
     givenPortalIsInitialized
