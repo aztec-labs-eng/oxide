@@ -16,11 +16,7 @@ use aztec::{
 };
 use escape_door_lib::assert_block_header_is_frozen_archive_tip;
 
-// Domain separator for the per-deposit authorization signature under `tpk_m`. Hand-picked 32-bit value
-// distinct from every upstream `DOM_SEP__*` in `aztec::protocol::constants` and from the other escape doors'
-// separators (`DOM_SEP__FORCED_EXIT_AUTH` in `frozen_notes_escape_door`, `DOM_SEP__FROZEN_MESSAGE_AUTH` in
-// `frozen_message_escape_door`), so a signature minted for one escape route cannot be replayed in another
-// and so this scheme's challenge digest cannot be confused with any other Poseidon2 hash the protocol computes.
+// Domain separator for the per-deposit authorization signature under `tpk_m`.
 pub global DOM_SEP__UNPROCESSED_MESSAGE_AUTH: u32 = 0xF40C5D55;
 
 fn main(
@@ -45,7 +41,7 @@ fn main(
     // Tip of the chain at the time of `frozen_archive`. Can be private as below we constrain it's the tip.
     block_header: BlockHeader,
     block_header_archive_sibling_path: [Field; ARCHIVE_HEIGHT],
-    // Message secret. Not called `message_secret`
+    // Message secret.
     shared_secret: Field,
     l2_recipient: AztecAddress,
     l2_recipient_public_keys: PublicKeys,
