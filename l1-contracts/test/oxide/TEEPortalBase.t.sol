@@ -72,7 +72,7 @@ abstract contract TEEPortalBase is Test {
   event TEEAdded(
     address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 x25519PubKey, bytes32 messageKey, uint256 index
   );
-  event TEEPcr0ApprovalUpdated(bytes32 indexed pcr0Hash, bool approved);
+  event TEEPcr0Approved(bytes32 indexed pcr0Hash);
   event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
 
   address internal teeSigner;
@@ -169,7 +169,7 @@ abstract contract TEEPortalBase is Test {
     bytes memory attestationTbs = bytes.concat(TEST_TEE_PCR0, abi.encodePacked(userData));
 
     vm.prank(OWNER);
-    portal.setApprovedTeePcr0(keccak256(TEST_TEE_PCR0), true);
+    portal.approveTeePcr0(keccak256(TEST_TEE_PCR0));
     nitroValidator.setRegistrationPtrs(uint64(block.timestamp * 1000), 0, 48);
     portal.registerTee(attestationTbs, hex"1234", TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_X25519_PUBLIC_KEY);
   }
