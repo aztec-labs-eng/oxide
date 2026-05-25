@@ -42,7 +42,7 @@ type FrozenMessageEscapeDoorFinalDigestInput = {
 
 type UnprocessedMessageEscapeDoorFinalDigestInput = {
   bridge: BridgeContext;
-  archiveRoot: Fr;
+  frozenArchiveRoot: Fr;
   amount: bigint;
   l1Recipient: EthAddress;
   messageHash: Fr;
@@ -170,7 +170,7 @@ export function buildFrozenMessageEscapeDoorFinalDigest(input: FrozenMessageEsca
  * same layout the `unprocessed_message_escape_door` Noir circuit exposes as `pub` parameters:
  *
  * ```
- * [chainId, rollupVersion, l1Portal, archiveRoot, amount, l1Recipient,
+ * [chainId, rollupVersion, l1Portal, frozenArchiveRoot, amount, l1Recipient,
  *  messageHash, messageLeafIndex]
  * ```
  *
@@ -188,7 +188,7 @@ export function buildUnprocessedMessageEscapeDoorFinalDigest(input: UnprocessedM
     new Fr(input.bridge.l1ChainId),
     new Fr(input.bridge.rollupVersion),
     input.bridge.l1Portal.toField(),
-    input.archiveRoot,
+    input.frozenArchiveRoot,
     new Fr(input.amount),
     input.l1Recipient.toField(),
     input.messageHash,

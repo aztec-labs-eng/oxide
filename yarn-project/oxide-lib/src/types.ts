@@ -544,33 +544,33 @@ export const FrozenMessageEscapeDoorFinalizationOutputSchema = zodFor<FrozenMess
  */
 export interface UnprocessedMessageEscapeDoorFinalizationInput {
   /** Pinned freeze archive the proof + signature verify against. */
-  archiveRoot: Fr;
+  frozenArchiveRoot: Fr;
   /** Refund amount; must equal the deposit's locked amount. */
   amount: bigint;
   /** L1 address the portal will refund (prover-chosen, same trust model as the other escape doors). */
   l1Recipient: EthAddress;
   /** Original deposit's stealth secret. */
-  sharedSecret: Fr;
+  messageSecret: Fr;
   /** Original deposit's L2 recipient. */
   l2Recipient: AztecAddress;
   /** Inbox leaf index for the deposit message. */
   messageLeafIndex: Fr;
-  /** Anchor block (rightmost in the frozen archive) whose `next_available_leaf_index` the boundary check reads. */
-  anchorBlockHeader: BlockHeader;
-  anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
+  /** Rightmost block in the frozen archive, whose `next_available_leaf_index` the boundary check reads. */
+  blockHeader: BlockHeader;
+  blockHeaderArchiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
 }
 
 export const UnprocessedMessageEscapeDoorFinalizationInputSchema =
   zodFor<UnprocessedMessageEscapeDoorFinalizationInput>()(
     z.object({
-      archiveRoot: schemas.Fr,
+      frozenArchiveRoot: schemas.Fr,
       amount: schemas.BigInt,
       l1Recipient: EthAddress.schema,
-      sharedSecret: schemas.Fr,
+      messageSecret: schemas.Fr,
       l2Recipient: AztecAddress.schema,
       messageLeafIndex: schemas.Fr,
-      anchorBlockHeader: BlockHeader.schema,
-      anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
+      blockHeader: BlockHeader.schema,
+      blockHeaderArchiveMembershipWitness: archiveMembershipWitnessSchema,
     }),
   );
 

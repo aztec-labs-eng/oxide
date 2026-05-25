@@ -74,11 +74,11 @@ export async function buildUnprocessedMessageEscapeDoorProof(
   // (whose `lastArchive.root == archive.root`) carries that witness; the Noir circuit additionally
   // proves the anchor is the tip via the shared-sibling-path trick.
   const archiveAnchorBlockHash = await args.archive.witnessReferenceBlock.hash();
-  const anchorBlockHashMembershipWitness = await args.node.getBlockHashMembershipWitness(
+  const blockHeaderArchiveMembershipWitness = await args.node.getBlockHashMembershipWitness(
     archiveAnchorBlockHash,
     anchorBlockHash,
   );
-  if (!anchorBlockHashMembershipWitness) {
+  if (!blockHeaderArchiveMembershipWitness) {
     throw new Error(`Anchor block ${anchorBlockHash} is not in archive ${args.archive.root}`);
   }
 
@@ -87,14 +87,14 @@ export async function buildUnprocessedMessageEscapeDoorProof(
   // also rides in the public-input vector the signer signs, so the L1 portal pins it to
   // `address(this)` at withdrawal time.
   const finalization = await args.signer.signUnprocessedMessageEscapeDoorFinalization({
-    archiveRoot: args.archive.root,
+    frozenArchiveRoot: args.archive.root,
     amount: args.amount,
     l1Recipient: args.l1Recipient,
-    sharedSecret: args.messageSecret,
+    messageSecret: args.messageSecret,
     l2Recipient: args.l2Recipient,
     messageLeafIndex: new Fr(args.messageLeafIndex),
-    anchorBlockHeader: anchorBlock.header,
-    anchorBlockHashMembershipWitness,
+    blockHeader: anchorBlock.header,
+    blockHeaderArchiveMembershipWitness,
   });
 
   // Second-authorization-factor signature under the L2 recipient's `tpk_m`. The Noir circuit
@@ -121,7 +121,10 @@ export async function buildUnprocessedMessageEscapeDoorProof(
       messageHash: finalization.messageHash,
       messageLeafIndex: new Fr(args.messageLeafIndex),
       blockHeader: anchorBlock.header,
-      blockHeaderArchiveSiblingPath: anchorBlockHashMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
+      blockHeaderArchiveSiblingPath: blockHeaderArchiveMembershipWitness.siblingPath as Tuple<
+        Fr,
+        typeof ARCHIVE_HEIGHT
+      >,
       l1Portal: portal.address,
       messageSecret: args.messageSecret,
       l2Recipient: args.l2Recipient,

@@ -2,8 +2,10 @@
 //! 1. Prove the message was not processed (not included in a block before the rollup got frozen),
 //! 2. ensure that the "message owner" (`l2_recipient`) initiated the withdraw by verifying a signature.
 //!
-//! Note that message inclusion proof is performed in Solidity because the message is unprocessed and hence is not in
+//! Note 1: Message inclusion proof is performed in Solidity because the message is unprocessed and hence is not in
 //! the `frozen_archive`.
+//! Note 2: We need to perform 1. because if we didn't do so then a frozen message could be double spend via both
+//!         the frozen message and the unprocessed message paths.
 
 use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 
@@ -70,7 +72,7 @@ fn main(
     assert(
         message_leaf_index as u128
             >= block_header.state.l1_to_l2_message_tree.next_available_leaf_index as u128,
-        "message leaf index is below the freeze block's l1_to_l2_message_tree next available leaf index",
+        "attempting to claim a processed message via the unprocessed message escape door",
     );
 
     // 2. VERIFYING L2_RECIPIENT SIGNATURE
