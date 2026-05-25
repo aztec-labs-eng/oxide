@@ -27,7 +27,13 @@ import { Fr } from '@aztec/foundation/curves/bn254';
 import { GrumpkinScalar, Point } from '@aztec/foundation/curves/grumpkin';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
+import {
+  DOM_SEP__UNPROCESSED_MESSAGE_AUTH,
+  computeUnprocessedMessageExitAuthMessage,
+} from '@oxide/oxide-lib/escape_door_auth.js';
 import { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
+
+export { DOM_SEP__UNPROCESSED_MESSAGE_AUTH, computeUnprocessedMessageExitAuthMessage };
 
 const TWO_POW_128 = 1n << 128n;
 
@@ -45,15 +51,6 @@ export const DOM_SEP__FORCED_EXIT_AUTH = 0xf0e1ac72;
  * so that a signature minted for one escape route cannot be replayed in the other.
  */
 export const DOM_SEP__FROZEN_MESSAGE_AUTH = 0xf302e55a;
-
-/**
- * Domain separator for the per-deposit authorization message that gets signed under `tpk_m` for the
- * unprocessed-message escape door. Must stay in lockstep with `DOM_SEP__UNPROCESSED_MESSAGE_AUTH` in
- * `noir-projects/unprocessed_message_escape_door/src/main.nr`. Distinct from
- * `DOM_SEP__FORCED_EXIT_AUTH` and `DOM_SEP__FROZEN_MESSAGE_AUTH` so that a signature minted for one
- * escape route cannot be replayed in another.
- */
-export const DOM_SEP__UNPROCESSED_MESSAGE_AUTH = 0xf40c5d55;
 
 /**
  * Domain-separation tag baked into the noir-lang/schnorr v0.4.0 challenge hash. Pinned in the lib
@@ -83,18 +80,6 @@ export function computeEscapeDoorAuthMessage(uniqueNoteHash: Fr, l1Recipient: Et
  */
 export function computeFrozenMessageExitAuthMessage(messageHash: Fr, l1Recipient: EthAddress): Promise<Fr> {
   return poseidon2HashWithSeparator([messageHash, l1Recipient.toField()], DOM_SEP__FROZEN_MESSAGE_AUTH);
-}
-
-/**
- * Build the per-deposit authorization message the unprocessed-message escape-door circuit signs over.
- *
- * `messageHash` is the full L1->L2 message hash that the circuit recomputes from
- * `(l1Portal, l2Recipient, amount, sharedSecret, messageLeafIndex)` and asserts against the public
- * input; it uniquely identifies this deposit across all bridges/chains. Binding `l1Recipient`
- * prevents an attacker holding the signature from redirecting the refund.
- */
-export function computeUnprocessedMessageExitAuthMessage(messageHash: Fr, l1Recipient: EthAddress): Promise<Fr> {
-  return poseidon2HashWithSeparator([messageHash, l1Recipient.toField()], DOM_SEP__UNPROCESSED_MESSAGE_AUTH);
 }
 
 /**

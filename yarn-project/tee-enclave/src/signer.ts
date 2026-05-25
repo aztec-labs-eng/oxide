@@ -34,6 +34,10 @@ import {
   extractTeeNotes,
 } from '@oxide/oxide-lib/da_extractors.js';
 import {
+  computeUnprocessedMessageExitAuthMessage,
+  verifyGrumpkinPoseidonSignature,
+} from '@oxide/oxide-lib/escape_door_auth.js';
+import {
   computeClaimMessageHash,
   computeClaimMessageNullifier,
   computeWithdrawMessageHash,
@@ -783,20 +787,17 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   /**
-   * Sign an unprocessed-message escape: prove and attest that a single L1->L2 deposit message is
-   * in the L1 inbox at `archiveRoot` (verified on-chain by the L1 portal against
-   * `INBOX.getRoot(checkpoint)`) but its leaf index is beyond what the rollup absorbed into a
-   * proven L2 block before freezing. Pair with the matching `unprocessed_message_escape_door`
-   * Noir proof; the L1 portal verifies both at `withdrawUnprocessedMessage` and refunds `amount`
-   * to `l1Recipient`.
+   * Mirror the checks in `noir-projects/unprocessed_message_escape_door/src/main.nr`, and if they all pass, sign
+   * the unprocessed message.
    *
-   * Defense-in-depth: the signer recomputes the message hash from its own bound bridge context,
-   * so a compromised prover cannot trick the TEE into signing over a different portal's deposit.
-   * The boundary check is also re-verified TS-side against `blockHeader.state.l1ToL2MessageTree.nextAvailableLeafIndex`.
+   * Note: We re-run the linked circuit's checks because the TEE acts as a backup not only for L2's private side but
+   * for standard Noir circuits as well.
    */
   public async signUnprocessedMessageEscapeDoorFinalization(
     input: UnprocessedMessageEscapeDoorFinalizationInput,
   ): Promise<UnprocessedMessageEscapeDoorFinalizationOutput> {
+    const bridge = this.bridgeContext;
+
     // 1. CONSTRAINING MESSAGE WAS NOT PROCESSED
 
     // 1.1 Anchor `block_header` to the rightmost leaf of the frozen archive.
@@ -820,10 +821,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 2. VERIFYING L2_RECIPIENT SIGNATURE
 
-    // 3. CONSTRUCT TEE SIGNATURE
-    const bridge = this.bridgeContext;
-
-    // 3.1 Recompute the deposit's L1->L2 message hash using the bound bridge context (never the caller's claim of
+    // 2.1 Recompute the deposit's L1->L2 message hash using the bound bridge context (never the caller's claim of
     // `l1_portal` — that's the implicit l1_portal binding we rely on).
     const messageHash = computeClaimMessageHash(bridge, {
       sharedSecret: input.messageSecret,
@@ -832,7 +830,22 @@ export class LocalTeeSigner implements TeeSigner {
       messageLeafIndex: input.messageLeafIndex,
     });
 
-    // 3.2 Build public inputs in the layout `TEEPortal.withdrawUnprocessedMessage` rebuilds, digest, sign.
+    // 2.2 Constrain that the provided public keys + partial address correspond to `l2Recipient`.
+    await this.validateOwnerPreimage(input.l2Recipient, input.l2RecipientAddressPreimage);
+
+    // 2.3 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to both
+    // `messageHash` and `l1Recipient` so the the signature cannot be replayed.
+    const authMessage = await computeUnprocessedMessageExitAuthMessage(messageHash, input.l1Recipient);
+    const tpkM = input.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey;
+    if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignature, authMessage))) {
+      throw new Error(
+        `Unprocessed-message escape-door auth signature does not verify under tpk_m for ${input.l2Recipient}`,
+      );
+    }
+
+    // 3. CONSTRUCT TEE SIGNATURE
+
+    // 3.1 Build public inputs in the layout `TEEPortal.withdrawUnprocessedMessage` rebuilds, digest, sign.
     const { publicInputs, finalDigest } = buildUnprocessedMessageEscapeDoorFinalDigest({
       bridge,
       frozenArchiveRoot: input.frozenArchiveRoot,

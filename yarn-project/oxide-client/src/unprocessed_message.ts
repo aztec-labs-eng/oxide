@@ -8,6 +8,7 @@ import type { Tuple } from '@aztec/foundation/serialize';
 
 import { generateUnprocessedMessageEscapeDoorProof } from '@oxide/escape-door-proof/index.js';
 import type { TEEPortalContract } from '@oxide/l1-contracts';
+import { computeClaimMessageHash } from '@oxide/oxide-lib/hash.js';
 import type { TeeSigner, UnprocessedMessageEscapeDoorFinalizationOutput } from '@oxide/oxide-lib/types.js';
 
 import type { ArchiveRef } from './archive_ref.js';
@@ -82,8 +83,38 @@ export async function buildUnprocessedMessageEscapeDoorProof(
     throw new Error(`Anchor block ${anchorBlockHash} is not in archive ${args.archive.root}`);
   }
 
+  // Recompute the deposit's L1->L2 message hash using the same bridge context the TEE will rebind
+  // from. Both the Noir circuit and the TEE recompute this hash from their own inputs and assert
+  // it matches what we sign over; if any of the bridge-context fields disagree, the auth signature
+  // will not verify in either layer.
+  const l2Bridge = AztecAddress.fromField(await portal.getL2Bridge());
+  const bridge = {
+    l1Portal: portal.address,
+    l1ChainId: portal.getChainId(),
+    l2Bridge,
+    rollupVersion: await portal.getRollupVersion(),
+  };
+  const messageHash = computeClaimMessageHash(bridge, {
+    sharedSecret: args.messageSecret,
+    recipient: args.l2Recipient,
+    amount: args.amount,
+    messageLeafIndex: new Fr(args.messageLeafIndex),
+  });
+
+  // Second-authorization-factor signature under the L2 recipient's `tpk_m`. Both the TEE and the
+  // Noir circuit recompute the same `messageHash` and the same `auth_message`, then verify this
+  // same signature — the two checks are intentionally redundant so neither a compromised prover
+  // nor a compromised TEE alone can mint a refund without `tsk_m`.
+  const authSignature = await signUnprocessedMessageExitAuth(
+    args.l2RecipientMasterTaggingSecretKey,
+    args.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey,
+    messageHash,
+    args.l1Recipient,
+  );
+
   // TEE attestation. The signer rebinds {l1Portal, l2Bridge, chainId, rollupVersion} from its
-  // bound bridge context, recomputes message_hash, and re-checks the boundary condition. `l1Portal`
+  // bound bridge context, recomputes message_hash, re-checks the boundary condition, and verifies
+  // `authSignature` under `l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey`. `l1Portal`
   // also rides in the public-input vector the signer signs, so the L1 portal pins it to
   // `address(this)` at withdrawal time.
   const finalization = await args.signer.signUnprocessedMessageEscapeDoorFinalization({
@@ -92,21 +123,12 @@ export async function buildUnprocessedMessageEscapeDoorProof(
     l1Recipient: args.l1Recipient,
     messageSecret: args.messageSecret,
     l2Recipient: args.l2Recipient,
+    l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
     messageLeafIndex: new Fr(args.messageLeafIndex),
     blockHeader: anchorBlock.header,
     blockHeaderArchiveMembershipWitness,
+    authSignature,
   });
-
-  // Second-authorization-factor signature under the L2 recipient's `tpk_m`. The Noir circuit
-  // recomputes the same `messageHash` and the same `auth_message`, then verifies this signature.
-  // Without `tsk_m`, knowledge of the deposit transcript alone is not sufficient to mint a refund
-  // proof.
-  const signature = await signUnprocessedMessageExitAuth(
-    args.l2RecipientMasterTaggingSecretKey,
-    args.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey,
-    finalization.messageHash,
-    args.l1Recipient,
-  );
 
   // Noir proof over the same witness set.
   logger.info(`Generating real unprocessed-message-exit Noir proof`);
@@ -129,7 +151,7 @@ export async function buildUnprocessedMessageEscapeDoorProof(
       messageSecret: args.messageSecret,
       l2Recipient: args.l2Recipient,
       l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-      signature,
+      signature: authSignature,
     },
     { logger },
   );

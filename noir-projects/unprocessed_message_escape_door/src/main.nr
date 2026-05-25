@@ -101,7 +101,7 @@ fn main(
     assert_eq(l2_recipient, derived_recipient, "public keys do not match l2_recipient");
 
     // 2.3 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to both
-    //    `message_hash` and `l1_recipient` such the the proof cannot be replayed.
+    //    `message_hash` and `l1_recipient` so that the signature cannot be replayed.
     let auth_message = poseidon2_hash_with_separator(
         [message_hash, l1_recipient.to_field()],
         DOM_SEP__UNPROCESSED_MESSAGE_AUTH,
