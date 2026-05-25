@@ -28,7 +28,7 @@ const logger = createLogger('oxide-client:unprocessed_message');
  * `archive` (the freeze archive). Pure client-side - no L1 calls. Pair with
  * `portal.withdrawUnprocessedMessage(...)` (or `l1Ops.withdrawUnprocessedMessage`) to submit.
  *
- * The caller supplies the original deposit's `(sharedSecret, l2Recipient, amount,
+ * The caller supplies the original deposit's `(messageSecret, l2Recipient, amount,
  * messageLeafIndex)` plus the `l2Recipient`'s address preimage and master tagging secret key for
  * the second-factor signature; the helper anchors at the archive's tip block, computes the
  * message hash, builds the TEE attestation, signs the auth message under `tsk_m`, and runs the
@@ -40,7 +40,7 @@ export async function buildUnprocessedMessageEscapeDoorProof(
     node: AztecNode;
     signer: TeeSigner;
     /** L2 token contract address. Bound into the deposit's L1->L2 message hash. */
-    contract: AztecAddress;
+    l2Token: AztecAddress;
     /** Pinned freeze archive the proof + signature verify against. */
     archive: ArchiveRef;
     /** L1 address that will be refunded. */
@@ -48,7 +48,7 @@ export async function buildUnprocessedMessageEscapeDoorProof(
     /** Original deposit's locked amount. Must equal what the L1 portal escrowed. */
     amount: bigint;
     /** Stealth secret the depositor passed at deposit time. */
-    sharedSecret: Fr;
+    messageSecret: Fr;
     /** L2 recipient bound into the deposit's stealth recipient hash. */
     l2Recipient: AztecAddress;
     /**
@@ -98,7 +98,7 @@ export async function buildUnprocessedMessageEscapeDoorProof(
     archiveRoot: args.archive.root,
     amount: args.amount,
     l1Recipient: args.l1Recipient,
-    sharedSecret: args.sharedSecret,
+    sharedSecret: args.messageSecret,
     l2Recipient: args.l2Recipient,
     messageLeafIndex: new Fr(args.messageLeafIndex),
     anchorBlockHeader: anchorBlock.header,
@@ -122,8 +122,8 @@ export async function buildUnprocessedMessageEscapeDoorProof(
     {
       chainId: portal.getChainId(),
       rollupVersion: await portal.getRollupVersion(),
-      contractAddress: args.contract,
-      archiveRoot: args.archive.root,
+      l2Token: args.l2Token,
+      frozenArchiveRoot: args.archive.root,
       amount: args.amount,
       l1Recipient: args.l1Recipient,
       messageHash: finalization.messageHash,
@@ -131,7 +131,7 @@ export async function buildUnprocessedMessageEscapeDoorProof(
       blockHeader: anchorBlock.header,
       blockHeaderArchiveSiblingPath: anchorBlockHashMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
       l1Portal: portal.address,
-      sharedSecret: args.sharedSecret,
+      messageSecret: args.messageSecret,
       l2Recipient: args.l2Recipient,
       l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
       signature,

@@ -1,3 +1,10 @@
+//! The purpose of this circuit is twofold:
+//! 1. Prove the message was not processed (not included in a block before the rollup got frozen),
+//! 2. ensure that the "message owner" (`l2_recipient`) initiated the withdraw by verifying a signature.
+//!
+//! Note that message inclusion proof is performed in Solidity because the message is unprocessed and hence is not in
+//! the `frozen_archive`.
+
 use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 
 use schnorr::assert_valid_signature;
@@ -39,8 +46,7 @@ fn main(
     // Tip of the chain at the time of `frozen_archive`. Can be private as below we constrain it's the tip.
     block_header: BlockHeader,
     block_header_archive_sibling_path: [Field; ARCHIVE_HEIGHT],
-    // Message secret.
-    shared_secret: Field,
+    message_secret: Field,
     l2_recipient: AztecAddress,
     l2_recipient_public_keys: PublicKeys,
     l2_recipient_partial_address: PartialAddress,
@@ -50,25 +56,17 @@ fn main(
 ) -> pub () {
     // 1. CONSTRAINING MESSAGE WAS NOT PROCESSED
 
-    // 1.1 Anchor `block_header` to the rightmost leaf of the frozen archive. The append-only L1->L2 message tree means
-    //    its `next_available_leaf_index` only ever grows, so the tip's value is the maximum reachable under
-    //    `frozen_archive_root`. Without this anchor a prover could pick an earlier block with a smaller
-    //    `next_available_leaf_index` and trivially clear the boundary check in step 5, refunding deposits the rollup
-    //    did absorb before freezing.
+    // 1.1 Anchor `block_header` to the rightmost leaf of the frozen archive.
     assert_block_header_is_frozen_archive_tip(
         block_header,
         block_header_archive_sibling_path,
         frozen_archive_root,
     );
 
-    // 1.2 `message_leaf_index >= next_available_leaf_index_at_tip` proves the rollup's
-    //    append-only L1->L2 message tree never absorbed this deposit before freezing. Equality
-    //    counts as "unprocessed" (the leaf at exactly that index is also not yet populated).
-    //    Cast both to u64 - the L1->L2 message tree is bounded to height 64 by
-    //    `insert_subtree_root_to_snapshot`, so the indices comfortably fit. The tip anchor
-    //    above guarantees `next_available_leaf_index` is the freeze block's value,
-    //    and the L1 inbox formula `(checkpointNumber - INITIAL_CHECKPOINT_NUMBER) * SIZE + j`
-    //    keeps `message_leaf_index` in the same u64 range.
+    // 1.2 Prove the rollup has never absorbed the message and hence that the message is unprocessed.
+    //
+    // We use ">=" and not ">" as next_available_leaf_index corresponds to the next smallest unused leaf index in
+    // the tree of the provided block header.
     assert(
         message_leaf_index as u128
             >= block_header.state.l1_to_l2_message_tree.next_available_leaf_index as u128,
@@ -79,7 +77,7 @@ fn main(
 
     // 2.1 Recompute the L1->L2 deposit message exactly as `TEEPortal.sol::deposit` did and assert it matches
     //    the public-input `message_hash`.
-    let content_hash = get_claim_content_hash(shared_secret, l2_recipient, amount);
+    let content_hash = get_claim_content_hash(message_secret, l2_recipient, amount);
     let secret_hash = compute_secret_hash(CONSTANT_SECRET);
     let recomputed_message_hash = compute_l1_to_l2_message_hash(
         l1_portal,
@@ -100,9 +98,8 @@ fn main(
         AztecAddress::compute(l2_recipient_public_keys, l2_recipient_partial_address);
     assert_eq(l2_recipient, derived_recipient, "public keys do not match l2_recipient");
 
-    // 2.3 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to
-    //    `message_hash` (the deposit identity) and `l1_recipient` (the refund target), so a signature minted
-    //    for one refund cannot be replayed against a different L1 address.
+    // 2.3 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to both
+    //    `message_hash` and `l1_recipient` such the the proof cannot be replayed.
     let auth_message = poseidon2_hash_with_separator(
         [message_hash, l1_recipient.to_field()],
         DOM_SEP__UNPROCESSED_MESSAGE_AUTH,

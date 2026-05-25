@@ -332,7 +332,7 @@ export async function withdrawUnprocessedMessage(
     /** Original deposit's locked amount. */
     amount: bigint;
     /** Stealth secret the depositor passed at deposit time. */
-    sharedSecret: Fr;
+    messageSecret: Fr;
     /** L2 recipient bound into the deposit's stealth recipient hash. */
     l2Recipient: AztecAddress;
     /** `l2Recipient`'s full address preimage. The circuit asserts it hashes to `l2Recipient`. */
@@ -350,11 +350,11 @@ export async function withdrawUnprocessedMessage(
   const { proof, finalization } = await buildUnprocessedMessageEscapeDoorProof(ctx.portal, {
     node: ctx.node,
     signer: ctx.signer,
-    contract: ctx.contract,
+    l2Token: ctx.contract,
     archive,
     l1Recipient: args.l1Recipient,
     amount: args.amount,
-    sharedSecret: args.sharedSecret,
+    messageSecret: args.messageSecret,
     l2Recipient: args.l2Recipient,
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
     l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,

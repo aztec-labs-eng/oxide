@@ -572,28 +572,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   }
 
   /**
-   * @notice Refund an L1 deposit whose L1->L2 message landed in the L1 inbox but was never
-   *         absorbed into a proven L2 block before the portal froze (the "frozen rollup inbox lag"
-   *         edge case).
-   * @dev Two-layer check, neither sufficient alone:
-   *      - L1: the supplied `_messageHash` is at `(_messageLeafIndex % SUBTREE_SIZE)` in
-   *        `INBOX.getRoot(checkpointNumber)` for a closed inbox checkpoint
-   *        (`checkpointNumber < INBOX.getInProgress()`). Proves the deposit actually landed
-   *        on L1 - the in-progress checkpoint's root can still move as other senders submit
-   *        messages, so it is rejected.
-   *      - Noir: `_messageLeafIndex >= tipBlock.state.l1_to_l2_message_tree.next_available_leaf_index`,
-   *        proven against the rightmost block in the frozen archive. Proves the rollup never
-   *        absorbed this deposit into the L2 message tree before freezing.
-   *      Public inputs are encoded for the Noir verifier as
-   *      `[chain_id, rollup_version, l1_portal, archive, amount, recipient, messageHash,
-   *        messageLeafIndex]`. `l1_portal` is `address(this)` - only this portal can write
-   *        inbox messages tagged with its own address, so binding it as a public input is the
-   *        simplest pin from the proof to this specific deposit flow. The L2 token contract is
-   *        bound transitively via the message-hash recomputation (each L1 portal pairs 1-to-1
-   *        with one L2 contract by construction).
-   *        One deposit per proof.
-   *      Replay protection uses a dedicated `$isUnprocessedMessageRefunded` map keyed by
-   *      `_messageHash` (the L1->L2 message hash is globally unique per deposit).
+   * @notice Withdraw an L1 deposit whose L1->L2 message landed in the L1 inbox but was never absorbed into a proven L2
+   * block before the portal froze.
    */
   function withdrawUnprocessedMessage(
     address _recipient,

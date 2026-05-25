@@ -20,26 +20,26 @@ import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
  */
 export interface UnprocessedMessageEscapeDoorProofInput {
   // Public inputs (must match `TEEPortal.withdrawUnprocessedMessage` layout:
-  //   [chainId, rollupVersion, l1Portal, archiveRoot, amount, l1Recipient, messageHash, messageLeafIndex]).
+  //   [chainId, rollupVersion, l1Portal, frozenArchiveRoot, amount, l1Recipient, messageHash, messageLeafIndex]).
   chainId: bigint;
   rollupVersion: bigint;
   /** Originating L1 portal. Public; the L1 portal constrains it to `address(this)` when rebuilding the vector. */
   l1Portal: EthAddress;
-  archiveRoot: Fr;
+  frozenArchiveRoot: Fr;
   amount: bigint;
   l1Recipient: EthAddress;
-  /** Pre-computed L1->L2 message hash. The circuit recomputes from `(l1Portal, contractAddress, ..., messageLeafIndex)` and asserts equality. */
+  /** Pre-computed L1->L2 message hash. The circuit recomputes from `(l1Portal, l2Token, ..., messageLeafIndex)` and asserts equality. */
   messageHash: Fr;
   /** Inbox leaf index assigned at deposit time. The L1 portal derives the inbox checkpoint and subtree index from this. */
   messageLeafIndex: Fr;
   // Private inputs.
   /** L2 token contract. Private; bound into the recomputed `messageHash`. */
-  contractAddress: AztecAddress;
+  l2Token: AztecAddress;
   /** Rightmost block header in the frozen archive. The circuit constrains tip-ness via a shared sibling-path trick against `block_header.last_archive`. */
   blockHeader: BlockHeader;
   blockHeaderArchiveSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
   /** Stealth secret the depositor passed at deposit time. */
-  sharedSecret: Fr;
+  messageSecret: Fr;
   /** L2 recipient bound into the deposit's stealth recipient hash. */
   l2Recipient: AztecAddress;
   /**

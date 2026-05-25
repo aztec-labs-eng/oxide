@@ -132,7 +132,7 @@ describe('e2e_unprocessed_message_escape_door', () => {
         bridgeA.withdrawUnprocessedMessage({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: BOB_DEPOSIT_AMOUNT,
-          sharedSecret: bobDepositOnA.sharedSecret,
+          messageSecret: bobDepositOnA.sharedSecret,
           l2Recipient: bob,
           messageLeafIndex: bobDepositOnA.event!.leafIndex,
         }),
@@ -164,7 +164,7 @@ describe('e2e_unprocessed_message_escape_door', () => {
       await bridgeA.withdrawUnprocessedMessage({
         l1Recipient: BOB_L1_RECIPIENT,
         amount: BOB_DEPOSIT_AMOUNT,
-        sharedSecret: bobDepositOnA.sharedSecret,
+        messageSecret: bobDepositOnA.sharedSecret,
         l2Recipient: bob,
         messageLeafIndex: bobDepositOnA.event!.leafIndex,
       });
@@ -180,14 +180,14 @@ describe('e2e_unprocessed_message_escape_door', () => {
     'Bob cannot replay the same unprocessed-message escape-door to drain twice',
     async () => {
       // The previous test recorded Bob's message hash in `$isUnprocessedMessageRefunded`. A
-      // second submission against the same `(sharedSecret, l2Recipient, amount, messageLeafIndex)`
+      // second submission against the same `(messageSecret, l2Recipient, amount, messageLeafIndex)`
       // tuple rebuilds the same `messageHash` and the portal rejects with
       // `UnprocessedMessageAlreadyRefunded`.
       await expect(
         bridgeA.withdrawUnprocessedMessage({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: BOB_DEPOSIT_AMOUNT,
-          sharedSecret: bobDepositOnA.sharedSecret,
+          messageSecret: bobDepositOnA.sharedSecret,
           l2Recipient: bob,
           messageLeafIndex: bobDepositOnA.event!.leafIndex,
         }),
@@ -212,7 +212,7 @@ describe('e2e_unprocessed_message_escape_door', () => {
         bridgeA.withdrawUnprocessedMessage({
           l1Recipient: ALICE_L1_RECIPIENT,
           amount: ALICE_DEPOSIT_AMOUNT,
-          sharedSecret: aliceDepositOnA.sharedSecret,
+          messageSecret: aliceDepositOnA.sharedSecret,
           l2Recipient: alice,
           messageLeafIndex: aliceDepositOnA.event!.leafIndex,
         }),
@@ -241,7 +241,7 @@ describe('e2e_unprocessed_message_escape_door', () => {
       await bridgeB.withdrawUnprocessedMessage({
         l1Recipient: CAROL_L1_RECIPIENT,
         amount: CAROL_DEPOSIT_AMOUNT,
-        sharedSecret: carolDepositOnB.sharedSecret,
+        messageSecret: carolDepositOnB.sharedSecret,
         l2Recipient: carol,
         messageLeafIndex: carolDepositOnB.event!.leafIndex,
       });
@@ -253,9 +253,9 @@ describe('e2e_unprocessed_message_escape_door', () => {
   );
 
   it(
-    'a wrong (amount, sharedSecret) tuple recomputes to a different message and is rejected',
+    'a wrong (amount, messageSecret) tuple recomputes to a different message and is rejected',
     async () => {
-      // The bond between `(sharedSecret, l2Recipient, amount, messageLeafIndex)` and the L1->L2
+      // The bond between `(messageSecret, l2Recipient, amount, messageLeafIndex)` and the L1->L2
       // message hash gates this route: tampering with any of them recomputes a different
       // recipient hash + content hash + message hash, which is then NOT a leaf of the L1 inbox
       // subtree at that index. The TEE signer / circuit fail to produce a valid attestation,
@@ -267,7 +267,7 @@ describe('e2e_unprocessed_message_escape_door', () => {
         bridgeA.withdrawUnprocessedMessage({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: wrongAmount, // mutated
-          sharedSecret: bobDepositOnA.sharedSecret,
+          messageSecret: bobDepositOnA.sharedSecret,
           l2Recipient: bob,
           messageLeafIndex: bobDepositOnA.event!.leafIndex,
         }),

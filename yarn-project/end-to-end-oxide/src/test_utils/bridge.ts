@@ -348,7 +348,7 @@ export class Bridge {
   async withdrawUnprocessedMessage(args: {
     l1Recipient: EthAddress;
     amount: bigint;
-    sharedSecret: Fr;
+    messageSecret: Fr;
     l2Recipient: AztecAddress;
     messageLeafIndex: bigint;
   }): Promise<void> {
