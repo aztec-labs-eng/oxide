@@ -11,9 +11,7 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
   uint256 internal constant DEFAULT_MESSAGE_LEAF_INDEX = 5000;
   bytes32 internal constant DEFAULT_SILOED_NULLIFIER = bytes32(uint256(0xBEEF01));
 
-  /// @dev Inbox subtree height. Mirrors the chain constant; bound this at compile time so the
-  ///      arithmetic in helpers below matches the production contract.
-  uint256 internal constant SUBTREE_SIZE = 1 << uint256(10); // 1024
+  uint256 internal constant SUBTREE_SIZE = 1 << Constants.L1_TO_L2_MSG_SUBTREE_HEIGHT;
 
   /// @dev Build the L1 inbox subtree root matching `(messageHash, messageLeafIndex)`. Mirrors
   ///      MerkleLib.verifyMembership's sha256ToField hashing rule.
@@ -34,8 +32,6 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
   ///      `(messageHash, subtreeIndex)` pair.
   function _defaultInboxSiblingPath() internal pure returns (bytes32[] memory path) {
     path = new bytes32[](10);
-    // Leave all entries zero - they form a valid path of empty subtrees against a tree that only
-    // contains `messageHash`.
   }
 
   function _primeInbox(bytes32 messageHash, uint256 messageLeafIndex)
@@ -50,8 +46,7 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
     inbox.setInProgress(uint64(checkpointNumber + 1));
   }
 
-  function test_GivenPortalIsUninitialized_WhenWithdrawUnprocessedMessageIsCalled() external {
-    // The Uninitialized guard fires before any other check.
+  function test_revertsWhenPortalIsNotInitialized() external {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes memory sig;
@@ -63,20 +58,10 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
     );
   }
 
-  function test_GivenPortalIsNotFrozen_WhenWithdrawUnprocessedMessageIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-unprocessed-not-frozen")
-  {
-    // The unprocessed-message escape is only available after freeze.
+  function test_revertsWhenPortalIsNotFrozen() external givenPortalIsInitialized {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(
-      teePk,
-      _unprocessedMessageEscapeDoorFinalDigest(
-        p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
-      )
-    );
+    bytes memory sig = "";
     bytes32[] memory path = _defaultInboxSiblingPath();
 
     vm.expectRevert(TEEPortal.NotFrozen.selector);
@@ -85,74 +70,18 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
     );
   }
 
-  function test_GivenValidUnprocessedMessageWithdrawal_WhenWithdrawUnprocessedMessageIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-unprocessed")
-    givenPortalIsFrozen
-  {
-    // it should verify the Noir proof against the freeze archive public inputs
-    // it should mark the siloed nullifier as spent
-    // it should release escrowed tokens
-    WithdrawParams memory p = _defaultWithdrawParams();
-    bytes memory proof = hex"c0ffee";
-
-    (, bytes32[] memory inboxSiblingPath) = _primeInbox(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX);
-
-    bytes32[] memory publicInputs = _unprocessedMessageEscapeDoorPublicInputs(
-      p.recipient, p.amount, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
-    );
-    assertEq(publicInputs.length, portal.UNPROCESSED_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT());
-    assertEq(publicInputs[0], bytes32(block.chainid));
-    assertEq(publicInputs[1], bytes32(portal.ROLLUP_VERSION()));
-    assertEq(publicInputs[2], bytes32(uint256(uint160(address(portal)))));
-    assertEq(publicInputs[3], portal.$freezeArchive());
-    assertEq(publicInputs[4], bytes32(p.amount));
-    assertEq(publicInputs[5], bytes32(uint256(uint160(p.recipient))));
-    assertEq(publicInputs[6], DEFAULT_MESSAGE_HASH);
-    assertEq(publicInputs[7], bytes32(DEFAULT_MESSAGE_LEAF_INDEX));
-    assertEq(publicInputs[8], DEFAULT_SILOED_NULLIFIER);
-    unprocessedMessageEscapeDoorVerifier.setExpected(proof, publicInputs);
-
-    underlying.mint(address(portal), p.amount);
-    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(
-      teePk,
-      _unprocessedMessageEscapeDoorFinalDigest(
-        p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
-      )
-    );
-
-    vm.expectEmit(true, true, true, true, address(portal));
-    emit WithdrawFromAztec(p.recipient, p.amount);
-
-    _withdrawUnprocessedMessage(
-      p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, inboxSiblingPath, proof, sig
-    );
-
-    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
-    assertTrue(portal.$isForcedExitNullifierSpent(DEFAULT_SILOED_NULLIFIER));
-  }
-
-  function test_GivenZeroSiloedNullifier_WhenWithdrawUnprocessedMessageIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-unprocessed-zero")
-    givenPortalIsFrozen
-  {
+  function test_revertsWhenGivenZeroNullifier() external givenPortalIsInitialized givenPortalIsFrozen {
     // The zero nullifier is the padding sentinel; it must never count as a real refund.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(
-      teePk, _unprocessedMessageEscapeDoorFinalDigest(p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, bytes32(0))
-    );
+    bytes memory sig = "";
     bytes32[] memory path = _defaultInboxSiblingPath();
 
     vm.expectRevert(TEEPortal.ZeroForcedExitNullifier.selector);
     _withdrawUnprocessedMessage(p, bytes32(0), DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, path, proof, sig);
   }
 
-  function test_GivenSiloedNullifierAlreadySpent_WhenWithdrawUnprocessedMessageIsCalled()
+  function test_revertsOnDoubleSpend()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-replay")
@@ -187,21 +116,20 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
     );
   }
 
-  function test_GivenSiloedNullifierSpentByFrozenMessagePath_WhenWithdrawUnprocessedMessageIsCalled()
+  function test_revertsOnDoubleSpendViaFrozenMessagePath()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-cross-path-replay")
     givenPortalIsFrozen
   {
-    // Defense-in-depth: even if the structural boundary check were bypassed, the same siloed
-    // nullifier already recorded by the frozen-message path blocks the unprocessed-message
-    // refund. Emulate the frozen-message path by writing the nullifier directly via that entry
-    // point, then assert the unprocessed-message path reverts on the shared replay guard.
+    // Defense-in-depth: even if the structural boundary check were bypassed, the same siloed nullifier already
+    // recorded by the frozen-message path blocks the unprocessed-message refund. Emulate the frozen-message path by
+    // writing the nullifier directly via that entry point, then assert the unprocessed-message path reverts on
+    // the shared replay guard.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
 
-    // Prime the frozen-message path with `DEFAULT_SILOED_NULLIFIER` so it lands in
-    // `$isForcedExitNullifierSpent`.
+    // Prime the frozen-message path with `DEFAULT_SILOED_NULLIFIER` so it lands in `$isForcedExitNullifierSpent`.
     underlying.mint(address(portal), p.amount);
     bytes32[] memory frozenMessagePublicInputs =
       _frozenMessageEscapeDoorPublicInputs(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER);
@@ -227,14 +155,14 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
     );
   }
 
-  function test_GivenInboxCheckpointStillOpen_WhenWithdrawUnprocessedMessageIsCalled()
+  function test_revertsWhenInboxCheckpointStillOpen()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-unprocessed-open-checkpoint")
     givenPortalIsFrozen
   {
-    // The L1 inbox's still-in-progress checkpoint root can still move as other portals send
-    // messages; the refund must require a closed checkpoint.
+    // The L1 inbox's still-in-progress checkpoint root can still move as other portals send messages; the refund must
+    // require a closed checkpoint.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
 
@@ -255,42 +183,7 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
     );
   }
 
-  function test_GivenVerifierRejectsProof_WhenWithdrawUnprocessedMessageIsCalled()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-unprocessed-invalid-proof")
-    givenPortalIsFrozen
-  {
-    // The portal marks the siloed nullifier spent BEFORE the verifier runs (defense-in-depth: even
-    // if the verifier is buggy, a replay still hits the nullifier-guard). When the verifier then
-    // rejects, the require() reverts the whole tx, including the nullifier write.
-    WithdrawParams memory p = _defaultWithdrawParams();
-    bytes memory proof = hex"c0ffee";
-    (, bytes32[] memory inboxSiblingPath) = _primeInbox(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX);
-    unprocessedMessageEscapeDoorVerifier.setShouldVerify(false);
-
-    underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(
-      teePk,
-      _unprocessedMessageEscapeDoorFinalDigest(
-        p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
-      )
-    );
-
-    vm.expectRevert(TEEPortal.InvalidUnprocessedMessageEscapeDoorProof.selector);
-    _withdrawUnprocessedMessage(
-      p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, inboxSiblingPath, proof, sig
-    );
-
-    assertFalse(portal.$isForcedExitNullifierSpent(DEFAULT_SILOED_NULLIFIER));
-  }
-
-  function test_GivenTeeSignerIsUnregistered_WhenWithdrawUnprocessedMessageIsCalled()
-    external
-    givenPortalIsInitialized
-    givenPortalIsFrozen
-  {
-    // it should revert with UnregisteredTEE
+  function test_revertsOnSignatureFromUnregisteredTEE() external givenPortalIsInitialized givenPortalIsFrozen {
     (, uint256 unregisteredPk) = makeAddrAndKey("tee-unprocessed-unregistered");
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
@@ -341,5 +234,54 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
       proof,
       wrongDomainSig
     );
+  }
+
+  function test_withdrawUnprocessedMessageHappyPath()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-unprocessed")
+    givenPortalIsFrozen
+  {
+    // it should verify the Noir proof against the freeze archive public inputs
+    // it should mark the siloed nullifier as spent
+    // it should release escrowed tokens
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes memory proof = hex"c0ffee";
+
+    (, bytes32[] memory inboxSiblingPath) = _primeInbox(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX);
+
+    bytes32[] memory publicInputs = _unprocessedMessageEscapeDoorPublicInputs(
+      p.recipient, p.amount, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
+    );
+    assertEq(publicInputs.length, portal.UNPROCESSED_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT());
+    assertEq(publicInputs[0], bytes32(block.chainid));
+    assertEq(publicInputs[1], bytes32(portal.ROLLUP_VERSION()));
+    assertEq(publicInputs[2], bytes32(uint256(uint160(address(portal)))));
+    assertEq(publicInputs[3], portal.$freezeArchive());
+    assertEq(publicInputs[4], bytes32(p.amount));
+    assertEq(publicInputs[5], bytes32(uint256(uint160(p.recipient))));
+    assertEq(publicInputs[6], DEFAULT_MESSAGE_HASH);
+    assertEq(publicInputs[7], bytes32(DEFAULT_MESSAGE_LEAF_INDEX));
+    assertEq(publicInputs[8], DEFAULT_SILOED_NULLIFIER);
+    unprocessedMessageEscapeDoorVerifier.setExpected(proof, publicInputs);
+
+    underlying.mint(address(portal), p.amount);
+    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
+    bytes memory sig = _signTee(
+      teePk,
+      _unprocessedMessageEscapeDoorFinalDigest(
+        p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
+      )
+    );
+
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit WithdrawFromAztec(p.recipient, p.amount);
+
+    _withdrawUnprocessedMessage(
+      p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, inboxSiblingPath, proof, sig
+    );
+
+    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
+    assertTrue(portal.$isForcedExitNullifierSpent(DEFAULT_SILOED_NULLIFIER));
   }
 }

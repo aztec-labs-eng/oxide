@@ -213,8 +213,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
   /// @notice Raised when the Noir unprocessed-message verifier rejects the proof.
   error InvalidUnprocessedMessageEscapeDoorProof();
-  /// @notice Raised when an unprocessed-message refund targets the L1 inbox's still-in-progress
-  ///         checkpoint, whose root can still move as other portals submit messages.
+  /// @notice Raised when an unprocessed-message refund targets the L1 inbox's still-in-progress checkpoint, whose root
+  ///         can still move as other portals submit messages.
   error InboxCheckpointStillOpen(uint256 checkpointNumber);
 
   /// @notice Aztec-side wiring passed to the constructor as a struct so the constructor stays
@@ -566,9 +566,10 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     // Verify the message landed in the Inbox.
     _verifyInboxMembership(_messageHash, _messageLeafIndex, _inboxSiblingPath);
 
-    // In the circuit we verify the message was not processed before the rollup got frozen (not included in a block
-    // before frozen archive), we verify that the owner of the funds initiated the withdraw (by verifying a signature
-    // and checking message secret), and we check the in-circuit computed nullifier matches the input value.
+    // In the circuit we verify:
+    // 1. the message was not processed before the rollup got frozen,
+    // 2. the owner of the funds initiated the withdrawal (by verifying a signature,
+    // 3. the in-circuit computed nullifier matches the input value.
     bytes32[] memory publicInputs =
       _unprocessedMessageEscapeDoorPublicInputs(_recipient, _amount, _messageHash, _messageLeafIndex, _siloedNullifier);
     require(
