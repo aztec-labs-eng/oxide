@@ -575,7 +575,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     emit WithdrawFromAztec(_recipient, _amount);
   }
 
-  /// @dev A TEE counts as active iff it has been registered (`pcr0Hash != 0`). Registration
+  /// @dev A TEE counts as active if it has been registered (`pcr0Hash != 0`). Registration
   ///      requires an approved PCR0, and the allow-list is append-only, so a non-zero binding
   ///      implies an approved measurement.
   function isTeeActive(address _tee) external view override(ITEEPortal) returns (bool) {
