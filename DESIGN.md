@@ -120,13 +120,13 @@ Two consequences fall out of this: a single enclave image can only sign for one 
 Each enclave instance generates two keypairs once, at boot:
 
 - a secp256k1 ECDSA keypair the enclave signs everything with — the per-note and per-exit attestations the L2 token contract verifies inside the note handler, and the final L1 withdrawal / escape-door signatures the L1 portal recovers via ECDSA. Per-note signing uses Poseidon2 over the signed payload as the 32-byte ECDSA digest (cheap to recompute inside Noir); L1 finalisation signing uses SHA-256 over the finalisation preimage. The Noir verifier is a panic-free wrapper around the secp256k1 ECDSA blackbox, gated by an on-curve check at registration so the wrapper's preconditions hold.
-- an X25519 keypair used as the long-lived recipient key of the sealed RPC channel (see below).
+- a P-256 keypair used as the long-lived HPKE recipient key of the sealed RPC channel (see below). The enclave runs all secret-dependent crypto through WebCrypto (OpenSSL) so timing-observable code paths stay out of the JS engine.
 
 Both public keys are committed in the Nitro `user_data` field of the attestation as a single SHA-256 hash, so registration binds every key the enclave will ever use together. The enclave's L1 eth address is derivable from the secp256k1 pubkey via keccak and is therefore not separately bound.
 
 ### Sealed RPC channel
 
-Because the enclave operator is untrusted, every client-to-enclave message is HPKE-sealed (RFC 9180 mode_base, DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, ChaCha20-Poly1305) to the enclave's X25519 public key. The operator-side proxy is a pure passthrough; it only ever sees ciphertext.
+Because the enclave operator is untrusted, every client-to-enclave message is HPKE-sealed (RFC 9180 mode_base, DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-128-GCM) to the enclave's P-256 public key. The operator-side proxy is a pure passthrough; it only ever sees ciphertext.
 
 There is exactly one RPC the enclave answers in plaintext: `getAttestation`, which returns the COSE-Sign1 Nitro attestation containing the two pubkeys and PCR0. A fresh attestation only proves that some PCR0 enclave generated a given set of keys, so the source of truth for whether the bridge trusts a given signer is the L1 portal's binding map: only enclaves whose registration succeeded on L1 appear there. Users look up signers there before sealing requests to them.
 
@@ -381,7 +381,7 @@ Note that `withdrawFrozenNotes` does not nullify the note on the (now-frozen) L2
 
 ### `withdrawFrozenMessage` (escape door)
 
-This covers an asymmetric stuck-fund case: an L1 `deposit` happened, the L1→L2 message landed in the inbox tree, but the L2 `claim` was never executed before the portal froze. The funds are sitting in the portal's escrow and the corresponding L1→L2 message is in the inbox tree under the frozen archive, but its claim nullifier is *not* in the L2 nullifier tree. `withdrawFrozenNotes` cannot help — that circuit proves an L2 *note* exists and is unnullified, but a frozen message has no note to spend: the L2 contract never minted one. So there is a second escape-door circuit dedicated to this case.
+This covers an asymmetric stuck-fund case: an L1 `deposit` happened, the L1→L2 message landed in the inbox tree, but the L2 `claim` was never executed before the portal froze. The funds are sitting in the portal's escrow and the corresponding L1→L2 message is in the inbox tree under the frozen archive, but its claim nullifier is _not_ in the L2 nullifier tree. `withdrawFrozenNotes` cannot help — that circuit proves an L2 _note_ exists and is unnullified, but a frozen message has no note to spend: the L2 contract never minted one. So there is a second escape-door circuit dedicated to this case.
 
 Same belt-and-suspenders shape as `withdrawFrozenNotes`: a Noir proof and a TEE signature, each independently sufficient against the other being compromised.
 
@@ -397,10 +397,10 @@ Inside the proof, the user must show that:
 
 - The supplied block header is the **tip** of the frozen archive — the last block appended before freeze. Any earlier block's nullifier tree is a strict subset of the tip's, so anchoring to an older block would let a prover treat a claim nullifier inserted between that block and the tip as non-existent and double-refund.
 - Recomputing the deposit's stealth-recipient hash, content hash, and full L1→L2 message hash matches a leaf of the inbox tree at the supplied leaf index — this pins the prover to the exact `(l2Recipient, amount, sharedSecret)` the L1 portal sealed at deposit time; tampering with any of those flips the recomputed message hash and breaks the membership check
-- The siloed nullifier the L2 contract *would* emit if it ever ran `consume_l1_to_l2_message` for this message is NOT in the tip's nullifier tree. Once it appears (i.e. the deposit gets claimed on L2), this proof can no longer be minted.
+- The siloed nullifier the L2 contract _would_ emit if it ever ran `consume_l1_to_l2_message` for this message is NOT in the tip's nullifier tree. Once it appears (i.e. the deposit gets claimed on L2), this proof can no longer be minted.
 - A Grumpkin-Schnorr-Poseidon2 signature under the `l2Recipient`'s master tagging public key (`tpk_m`, from its address preimage) authorizes the per-deposit digest `poseidon2([messageHash, l1Recipient], DOM_SEP__FROZEN_MESSAGE_AUTH)`. The circuit checks that the supplied `(publicKeys, partialAddress)` preimage hashes to `l2Recipient`, fixing which `tpk_m` is valid.
 
-Refunding a frozen message therefore requires holding both the deposit transcript `(messageSecret, l2Recipient, amount, messageLeafIndex)` *and* the `l2Recipient`'s master tagging secret key `tsk_m`. A leak of the transcript alone — e.g. via a third party who observed the L1 `deposit` event and guessed or stole the off-chain `sharedSecret` — is no longer sufficient. Binding `l1Recipient` into the signed digest also pins the destination: an observed signature can only be replayed against the L1 address it was issued for. The signing domain separator `DOM_SEP__FROZEN_MESSAGE_AUTH` is distinct from `DOM_SEP__FORCED_EXIT_AUTH` so a per-note signature minted for `withdrawFrozenNotes` cannot be replayed in this route.
+Refunding a frozen message therefore requires holding both the deposit transcript `(messageSecret, l2Recipient, amount, messageLeafIndex)` _and_ the `l2Recipient`'s master tagging secret key `tsk_m`. A leak of the transcript alone — e.g. via a third party who observed the L1 `deposit` event and guessed or stole the off-chain `sharedSecret` — is no longer sufficient. Binding `l1Recipient` into the signed digest also pins the destination: an observed signature can only be replayed against the L1 address it was issued for. The signing domain separator `DOM_SEP__FROZEN_MESSAGE_AUTH` is distinct from `DOM_SEP__FORCED_EXIT_AUTH` so a per-note signature minted for `withdrawFrozenNotes` cannot be replayed in this route.
 
 The returned `siloedNullifier` is the value the portal records as spent. It joins the same per-nullifier replay map `withdrawFrozenNotes` uses; sharing the map is just simpler than maintaining two parallel ones — the two routes never write the same value because note nullifiers and L1→L2 claim nullifiers come from cryptographically disjoint poseidon domains, and the two routes are structurally mutually exclusive per underlying deposit (claimed-then-frozen-note-escape-door vs unclaimed-then-frozen-message-escape-door; never both).
 
@@ -410,7 +410,7 @@ If a user already initiated an L2 withdrawal before the freeze, then the withdra
 
 If the withdrawal happened after the frozen proven checkpoint, then it is outside the frozen archive boundary and should not be accepted by `withdrawPendingMessage`.
 
-For an L1 deposit, the same proven nullifier tree separates the two L1-side recoveries from each other. If the deposit was claimed on L2 before the freeze, the claim nullifier is in the frozen archive's nullifier tree, so `withdrawFrozenMessage` cannot produce a proof of non-membership; only `withdrawFrozenNotes` on the resulting note applies. If the deposit was *not* claimed, the L2 contract never minted a note, so `withdrawFrozenNotes` has nothing to spend; only `withdrawFrozenMessage` applies.
+For an L1 deposit, the same proven nullifier tree separates the two L1-side recoveries from each other. If the deposit was claimed on L2 before the freeze, the claim nullifier is in the frozen archive's nullifier tree, so `withdrawFrozenMessage` cannot produce a proof of non-membership; only `withdrawFrozenNotes` on the resulting note applies. If the deposit was _not_ claimed, the L2 contract never minted a note, so `withdrawFrozenNotes` has nothing to spend; only `withdrawFrozenMessage` applies.
 
 So the paths are separated by what was proven at freeze time:
 

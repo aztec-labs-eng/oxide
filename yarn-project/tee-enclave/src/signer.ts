@@ -138,11 +138,12 @@ export class LocalTeeSigner implements TeeSigner {
     return this.ecdsaSigner.address;
   }
 
-  /** Placeholder X25519 pubkey published in `user_data`. The local signer doesn't actually
-   *  hold an encryption keypair — fixtures and tests just need a deterministic non-secret
-   *  bytes32 to bind. The real enclave supplies a freshly-generated Curve25519 pubkey here. */
-  get encryptionPublicKey(): Buffer32 {
-    return Buffer32.ZERO;
+  /** Placeholder P-256 encryption pubkey published in `user_data`. The local signer doesn't
+   *  actually hold an encryption keypair — fixtures and tests just need a deterministic
+   *  non-secret `(X, Y)` to bind. The real enclave supplies a freshly-generated P-256 pubkey
+   *  here. */
+  get encryptionPublicKey(): { x: Buffer32; y: Buffer32 } {
+    return { x: Buffer32.ZERO, y: Buffer32.ZERO };
   }
 
   get tokenAddress(): AztecAddress {

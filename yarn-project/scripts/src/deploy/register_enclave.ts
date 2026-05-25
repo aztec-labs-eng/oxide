@@ -88,11 +88,11 @@ async function main() {
   // ──────────────────────────────────────────────────────────────────────
   // Step 2: fetch boot (publicKeys, attestation). The bridge context is baked into the enclave
   // image and therefore committed by PCR0. The Nitro user_data separately binds the exact
-  // gx/gy + eth address + X25519 key tuple we are about to register.
+  // gx/gy + eth address + P-256 encryption key tuple we are about to register.
   // ──────────────────────────────────────────────────────────────────────
   console.log('Fetching boot attestation from enclave...');
   const { attestation, userData } = await RemoteTeeSigner.getAttestation(url);
-  const { publicKeyX, publicKeyY, encryptionPublicKey } = userData;
+  const { publicKeyX, publicKeyY, encPubKeyX, encPubKeyY } = userData;
   // L1 derives the enclave's eth address from `(publicKeyX || publicKeyY)` at registration time,
   // so we don't pass it in. Mirror the same derivation locally so logs / on-disk artifacts use the
   // same identifier the portal binding will be keyed by.
@@ -101,7 +101,7 @@ async function main() {
   console.log(
     `  enclave keys:     eth=${ethAddress} secp256k1X=0x${publicKeyX.toString()} secp256k1Y=0x${publicKeyY.toString()}`,
   );
-  console.log(`  encryption pubkey: 0x${encryptionPublicKey.toString()}`);
+  console.log(`  encryption pubkey: X=0x${encPubKeyX.toString()} Y=0x${encPubKeyY.toString()}`);
   console.log(`  expected userData: 0x${expectedUserData.toString('hex')}`);
   console.log(`  attestation bytes: ${attestation.length}`);
 
@@ -197,7 +197,7 @@ async function main() {
     event: teeAddedEvent,
   } = await expectL1Success(
     'registerTee',
-    portal.registerTee(attestationTbs, signature, publicKeyX, publicKeyY, encryptionPublicKey, {
+    portal.registerTee(attestationTbs, signature, publicKeyX, publicKeyY, encPubKeyX, encPubKeyY, {
       waitForReceipt: true,
     }),
   );
@@ -215,7 +215,8 @@ async function main() {
           `0x${signature.toString('hex')}`,
           publicKeyX.toString() as `0x${string}`,
           publicKeyY.toString() as `0x${string}`,
-          encryptionPublicKey.toString() as `0x${string}`,
+          encPubKeyX.toString() as `0x${string}`,
+          encPubKeyY.toString() as `0x${string}`,
         ],
         { blockNumber: receipt!.blockNumber },
       );

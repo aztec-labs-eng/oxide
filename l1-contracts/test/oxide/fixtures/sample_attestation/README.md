@@ -48,7 +48,15 @@ a deterministic preimage that binds the enclave's keys to the bridge it serves.
 Both the enclave (when calling NSM) and the verifier (when checking the
 attestation) recompute the exact same preimage and compare.
 
-### Preimage layout (244 bytes total, no separators)
+### Preimage layout used by the captured enclave (244 bytes total, no separators)
+
+> The schema below is what the enclave at capture time used. The current
+> `TEERegistrationLib._userDataDigest` produces a different preimage (no bridge-context
+> fields, P-256 encryption pubkey split into X/Y) — see `yarn-project/tee-attestation/src/user_data.ts`
+> for the live shape. This sample is retained for the
+> `TEEPortal.registerTee.realNitro.t.sol` regression test, which deliberately exercises the
+> user_data-mismatch revert path against a real captured Nitro document.
+
 
 | Field                   | Size      | Notes                                              |
 |-------------------------|-----------|----------------------------------------------------|
@@ -124,5 +132,5 @@ key in `user_data`, so step 5 is what makes the rest of the protocol safe.
 - Module ID: `i-0c6b0e6130507e41f-enc019dfd691b19d9c5`
 - Timestamp: `2026-05-06T13:11:01.362Z`
 - Signing eth address: `0x8d8394e7678a1d627ef7332feae92e49aeb06fae`
-- X25519 encryption pubkey (b64): `7pVpg6qAmMmozYe28nQ3q3c2Ato4kCQANxoobwpmf1w=`
+- Encryption pubkey at capture time (X25519, b64): `7pVpg6qAmMmozYe28nQ3q3c2Ato4kCQANxoobwpmf1w=`
 - `user_data` (hex): `dd4e525c798b4cb7a89f0f32301fa78bc5cd29a6f5f55ed411c8e59f4e5f530a`

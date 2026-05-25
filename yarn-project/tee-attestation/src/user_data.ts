@@ -1,14 +1,18 @@
 // TS mirror of `TEERegistrationLib._userDataDigest` in
-// `l1-contracts/src/oxide/lib/TEERegistrationLib.sol`. Both sides hash the same 108-byte
+// `l1-contracts/src/oxide/lib/TEERegistrationLib.sol`. Both sides hash the same 140-byte
 // preimage so an enclave's COSE `user_data` field commits to the exact
-// `(secp256k1 signing pubkey, encryption pubkey)` tuple the L1 contract recomputes when validating
-// a `registerTee` call. The enclave's eth address is *not* in the preimage: it's a deterministic
-// keccak of `(publicKeyX || publicKeyY)`, so the on-chain storage key derives from the same fields
-// the attestation binds, and nobody has to carry it through user_data redundantly.
+// `(secp256k1 signing pubkey, P-256 encryption pubkey)` tuple the L1 contract recomputes when
+// validating a `registerTee` call. The enclave's eth address is *not* in the preimage: it's a
+// deterministic keccak of `(publicKeyX || publicKeyY)`, so the on-chain storage key derives from
+// the same fields the attestation binds, and nobody has to carry it through user_data redundantly.
 //
-// Layout (108 bytes total, no separators):
+// Layout (140 bytes total, no separators):
 //
-//   domain prefix (12)  || publicKeyX (32) || publicKeyY (32) || x25519PubKey (32)
+//   domain prefix (12) || publicKeyX (32) || publicKeyY (32) || encPubKeyX (32) || encPubKeyY (32)
+//
+// The encryption pubkey is HPKE's DHKEM(P-256) recipient key — split into its affine coordinates
+// so the on-chain storage matches the secp256k1 `pubKeyX / pubKeyY` shape. Clients reassemble it
+// into the 65-byte uncompressed SEC1 encoding (`0x04 || X || Y`) before passing it to HPKE.
 //
 // Bridge-context fields (portal, chainId, l2Bridge, rollupVersion) are intentionally absent —
 // they're compiled into the enclave image, so PCR0 already commits to them.
@@ -27,8 +31,10 @@ export interface UserData {
   publicKeyX: Buffer32;
   /** Secp256k1 pubkey Y coordinate (32 bytes BE). */
   publicKeyY: Buffer32;
-  /** Raw X25519 (Curve25519) public key (RFC 7748). */
-  encryptionPublicKey: Buffer32;
+  /** P-256 encryption pubkey X coordinate (32 bytes BE). */
+  encPubKeyX: Buffer32;
+  /** P-256 encryption pubkey Y coordinate (32 bytes BE). */
+  encPubKeyY: Buffer32;
 }
 
 export function serializeUserData(userData: UserData): Buffer {
@@ -36,7 +42,8 @@ export function serializeUserData(userData: UserData): Buffer {
     ATTESTATION_USER_DATA_DOMAIN,
     userData.publicKeyX.toBuffer(),
     userData.publicKeyY.toBuffer(),
-    userData.encryptionPublicKey.toBuffer(),
+    userData.encPubKeyX.toBuffer(),
+    userData.encPubKeyY.toBuffer(),
   ]);
 }
 
@@ -63,6 +70,7 @@ export const userDataSchema = zodFor<UserData>()(
   z.object({
     publicKeyX: buffer32Schema,
     publicKeyY: buffer32Schema,
-    encryptionPublicKey: buffer32Schema,
+    encPubKeyX: buffer32Schema,
+    encPubKeyY: buffer32Schema,
   }),
 );

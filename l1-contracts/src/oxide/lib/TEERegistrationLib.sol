@@ -54,11 +54,14 @@ library TEERegistrationLib {
   ///         enclave's secp256k1 signing pubkey — bound in `user_data`, mirrored to L2 by
   ///         `registerTee`, and used both to derive the L1 storage key (`address tee`) via keccak
   ///         and as the public key against which note / exit / withdrawal signatures verify.
-  ///         `x25519PubKey` is the enclave's encryption key.
+  ///         `encPubKeyX/Y` is the enclave's P-256 encryption key, split into its affine
+  ///         coordinates so it lives in two `bytes32` slots like the secp256k1 pubkey above; the
+  ///         HPKE wire form is the 65-byte uncompressed SEC1 encoding `0x04 || X || Y`.
   struct TEEKeys {
     bytes32 pubKeyX;
     bytes32 pubKeyY;
-    bytes32 x25519PubKey;
+    bytes32 encPubKeyX;
+    bytes32 encPubKeyY;
   }
 
   /**
@@ -92,14 +95,21 @@ library TEERegistrationLib {
   struct UserDataBinding {
     bytes32 pubKeyX;
     bytes32 pubKeyY;
-    bytes32 x25519PubKey;
+    bytes32 encPubKeyX;
+    bytes32 encPubKeyY;
   }
 
   /// @notice Emitted by `registerTee` and `verifyCACert` / `setApprovedPcr0`. Declared on the lib
   ///         so the registration lifecycle lives in one place; emitted from the calling contract's
   ///         address (i.e. the portal).
   event TEEAdded(
-    address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 x25519PubKey, bytes32 messageKey, uint256 index
+    address indexed tee,
+    bytes32 pubKeyX,
+    bytes32 pubKeyY,
+    bytes32 encPubKeyX,
+    bytes32 encPubKeyY,
+    bytes32 messageKey,
+    uint256 index
   );
   event TEEPcr0ApprovalUpdated(bytes32 indexed pcr0Hash, bool approved);
   event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
@@ -226,7 +236,9 @@ library TEERegistrationLib {
     validateUserData(
       _attestationTbs,
       ptrs,
-      UserDataBinding({pubKeyX: _keys.pubKeyX, pubKeyY: _keys.pubKeyY, x25519PubKey: _keys.x25519PubKey})
+      UserDataBinding({
+        pubKeyX: _keys.pubKeyX, pubKeyY: _keys.pubKeyY, encPubKeyX: _keys.encPubKeyX, encPubKeyY: _keys.encPubKeyY
+      })
     );
   }
 
@@ -254,7 +266,7 @@ library TEERegistrationLib {
         _ctx.constantSecretHash
       );
 
-    emit TEEAdded(_tee, _keys.pubKeyX, _keys.pubKeyY, _keys.x25519PubKey, key, index);
+    emit TEEAdded(_tee, _keys.pubKeyX, _keys.pubKeyY, _keys.encPubKeyX, _keys.encPubKeyY, key, index);
   }
 
   /// @notice secp256k1 prime: 2**256 - 2**32 - 2**9 - 2**8 - 2**7 - 2**6 - 2**4 - 1.
@@ -299,9 +311,9 @@ library TEERegistrationLib {
   /**
    * @notice Recompute the Nitro `user_data` SHA-256 commitment and compare it to the one in the
    *         attestation document.
-   * @dev The preimage is exactly the 108-byte layout the enclave hashes:
+   * @dev The preimage is exactly the 140-byte layout the enclave hashes:
    *
-   *        domain (12) || pubKeyX (32) || pubKeyY (32) || x25519PubKey (32)
+   *        domain (12) || pubKeyX (32) || pubKeyY (32) || encPubKeyX (32) || encPubKeyY (32)
    *
    *      Deployment-context fields (portal, chainId, l2Bridge, rollupVersion, etc.) are NOT bound
    *      here — they're hard-coded into the enclave image, so PCR0 already commits to which
@@ -324,10 +336,13 @@ library TEERegistrationLib {
     require(actualUserData == expectedUserData, InvalidTEERegistrationUserData());
   }
 
-  /// @dev Builds the 108-byte preimage and SHA-256s it.
+  /// @dev Builds the 140-byte preimage and SHA-256s it.
   function _userDataDigest(UserDataBinding memory _binding) private pure returns (bytes32) {
-    return
-      sha256(abi.encodePacked(ATTESTATION_USER_DATA_DOMAIN, _binding.pubKeyX, _binding.pubKeyY, _binding.x25519PubKey));
+    return sha256(
+      abi.encodePacked(
+        ATTESTATION_USER_DATA_DOMAIN, _binding.pubKeyX, _binding.pubKeyY, _binding.encPubKeyX, _binding.encPubKeyY
+      )
+    );
   }
 
   /// @dev Calldata-bytes slicer. Submodule's `LibBytes.slice` operates on `bytes memory` (forces a

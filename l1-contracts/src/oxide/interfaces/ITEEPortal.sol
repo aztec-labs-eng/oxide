@@ -23,12 +23,15 @@ interface ITEEPortal {
   /**
    * @notice Permissionlessly register a TEE by submitting its Nitro attestation.
    * @dev The attestation's `user_data` is a SHA-256 commitment to:
-   *        domain || teePubKeyX || teePubKeyY || x25519PubKey
+   *        domain || teePubKeyX || teePubKeyY || encPubKeyX || encPubKeyY
    *      `_teePubKeyX/Y` is the enclave's secp256k1 signing public key (single key for everything
    *      the enclave signs — per-note attestations verified on L2 via `k1_verify` and L1
-   *      withdrawal finalisation signatures recovered via `ECDSA.recover`). The L1 eth address
-   *      used as the registration storage key and as the ECDSA-recover identity is derived from
-   *      `(pubKeyX || pubKeyY)` via keccak; the caller does not supply it.
+   *      withdrawal finalisation signatures recovered via `ECDSA.recover`). `_encPubKeyX/Y` are
+   *      the affine coordinates of the enclave's P-256 HPKE recipient key — clients reassemble
+   *      them into the 65-byte uncompressed SEC1 encoding (`0x04 || X || Y`) before sealing.
+   *      The L1 eth address used as the registration storage key and as the ECDSA-recover
+   *      identity is derived from `(pubKeyX || pubKeyY)` via keccak; the caller does not supply
+   *      it.
    *
    *      Deployment context (portal address, chain id, L2 bridge, rollup version, etc.) is not
    *      repeated in `user_data`; it is hard-coded into the enclave image and therefore committed
@@ -39,7 +42,8 @@ interface ITEEPortal {
     bytes calldata _signature,
     bytes32 _teePubKeyX,
     bytes32 _teePubKeyY,
-    bytes32 _x25519PubKey
+    bytes32 _encPubKeyX,
+    bytes32 _encPubKeyY
   ) external returns (bytes32 key, uint256 index);
 
   function initialize(bytes32 _l2Bridge) external;

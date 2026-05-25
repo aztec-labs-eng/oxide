@@ -59,8 +59,13 @@ abstract contract TEEPortalBase is Test {
     bytes32(0xea87d1bfc99f43744acc3ca0214a1ef7490186d03d92456224981469c432dfc5);
   bytes internal constant TEST_TEE_PUBLIC_KEY =
     hex"f079ac6591f2736317e9e0ab6a723e25e29950c7a02a66bc96c4ae68044f42f5ea87d1bfc99f43744acc3ca0214a1ef7490186d03d92456224981469c432dfc5";
-  bytes32 internal constant TEST_X25519_PUBLIC_KEY =
+  // Test P-256 encryption pubkey, split into its affine coordinates. The bytes are arbitrary for
+  // the mock-validator path used by these tests — they only flow through the `user_data` digest
+  // and the registered binding, never through actual HPKE.
+  bytes32 internal constant TEST_ENC_PUB_KEY_X =
     bytes32(0xee9569836aa098c9a8cd87b6f27437ab7736022da38902400371a286f0a667f5);
+  bytes32 internal constant TEST_ENC_PUB_KEY_Y =
+    bytes32(0x5d3b9c0e4f7a2bd14e96f8c7a25b3df9e8c0a162b574d3f80a91cb3a78e6f124);
   bytes internal constant TEST_TEE_PCR0 =
     hex"0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30";
 
@@ -69,7 +74,13 @@ abstract contract TEEPortalBase is Test {
   event Deposit(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
   event TEEAdded(
-    address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 x25519PubKey, bytes32 messageKey, uint256 index
+    address indexed tee,
+    bytes32 pubKeyX,
+    bytes32 pubKeyY,
+    bytes32 encPubKeyX,
+    bytes32 encPubKeyY,
+    bytes32 messageKey,
+    uint256 index
   );
   event TEEPcr0ApprovalUpdated(bytes32 indexed pcr0Hash, bool approved);
   event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
@@ -161,27 +172,30 @@ abstract contract TEEPortalBase is Test {
   }
 
   function _registerSigner() internal {
-    bytes32 userData = _registrationUserData(TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_X25519_PUBLIC_KEY);
+    bytes32 userData =
+      _registrationUserData(TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y);
     // Mock attestation layout: PCR0 (48 bytes) || user_data (32 bytes). The signing pubkey and
-    // X25519 key live in `user_data` and are passed to `registerTee` directly, not embedded.
+    // encryption pubkey live in `user_data` and are passed to `registerTee` directly, not embedded.
     bytes memory attestationTbs = bytes.concat(TEST_TEE_PCR0, abi.encodePacked(userData));
 
     vm.prank(OWNER);
     portal.setApprovedTeePcr0(keccak256(TEST_TEE_PCR0), true);
     nitroValidator.setRegistrationPtrs(uint64(block.timestamp * 1000), 0, 48);
-    portal.registerTee(attestationTbs, hex"1234", TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_X25519_PUBLIC_KEY);
+    portal.registerTee(
+      attestationTbs, hex"1234", TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y
+    );
   }
 
   /// @dev Mirrors `TEERegistrationLib.validateUserData` so tests can compute the expected
-  ///      `user_data` for a given signing pubkey + X25519 key. The L1 eth address is derived from
-  ///      the pubkey on registration and is NOT part of the preimage — see
+  ///      `user_data` for a given signing pubkey + P-256 encryption pubkey. The L1 eth address is
+  ///      derived from the pubkey on registration and is NOT part of the preimage — see
   ///      `TEERegistrationLib.UserDataBinding`.
-  function _registrationUserData(bytes32 _pubKeyX, bytes32 _pubKeyY, bytes32 _x25519PubKey)
+  function _registrationUserData(bytes32 _pubKeyX, bytes32 _pubKeyY, bytes32 _encPubKeyX, bytes32 _encPubKeyY)
     internal
     pure
     returns (bytes32)
   {
-    return sha256(abi.encodePacked(bytes12("oxide-tee/v1"), _pubKeyX, _pubKeyY, _x25519PubKey));
+    return sha256(abi.encodePacked(bytes12("oxide-tee/v1"), _pubKeyX, _pubKeyY, _encPubKeyX, _encPubKeyY));
   }
 
   function _setCheckpoint(uint256 _epochNumber, bytes32 _outHash) internal {

@@ -20,12 +20,13 @@ node ../yarn-project/tee-attestation/dest/fixtures/gen_test_attestation.js \
 exercises the `verifyTeeCACert` staging path. Keep in sync with whatever the test loops over
 (`cabundleCount` is recorded in `summary.json` and read back by the test).
 
-The signing pubkey (`teePubKeyX/Y`), X25519 encryption key, and PCR0 default to fresh values on
-each run; pass `--pubKeyX`/`--pubKeyY`/`--x25519PubKey`/`--pcr0` to pin them. The L1 eth address
-(`teeEthAddress`) is always derived from the signing pubkey via keccak.
+The signing pubkey (`teePubKeyX/Y`), P-256 encryption key (`encPubKeyX/Y`), and PCR0 default to
+fresh values on each run; pass `--pubKeyX`/`--pubKeyY`/`--encPubKeyX`/`--encPubKeyY`/`--pcr0` to
+pin them. The L1 eth address (`teeEthAddress`) is always derived from the signing pubkey via
+keccak.
 
-The generated `user_data` only commits to `(domain, pubKeyX, pubKeyY, x25519PubKey)` — bridge-
-context fields (portal, chainId, l2Bridge, rollupVersion) are intentionally NOT bound, because the
+The generated `user_data` only commits to `(domain, pubKeyX, pubKeyY, encPubKeyX, encPubKeyY)` —
+bridge-context fields (portal, chainId, l2Bridge, rollupVersion) are intentionally NOT bound, because the
 enclave bakes them into its image and PCR0 already commits to them. As a result the test deploys
 the portal with arbitrary bridge wiring; only the PCR0 hash + signing keys need to match the
 fixture.

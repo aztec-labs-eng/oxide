@@ -1,5 +1,3 @@
-import { Buffer32 } from '@aztec/foundation/buffer';
-
 import type { AttestationProvider } from '@oxide/oxide-lib/attestation.js';
 import {
   type RpcMethod,
@@ -59,7 +57,8 @@ export class EnclaveSession implements EnclaveDispatcher {
     const userData = {
       publicKeyX: signer.publicKey.x,
       publicKeyY: signer.publicKey.y,
-      encryptionPublicKey: Buffer32.fromBuffer(encryptionKeypair.publicKey),
+      encPubKeyX: encryptionKeypair.publicKey.x,
+      encPubKeyY: encryptionKeypair.publicKey.y,
     };
     const attestationUserData = computeAttestationUserData(userData);
     const attestation = await attestationProvider.attest(attestationUserData);

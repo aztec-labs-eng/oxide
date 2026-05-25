@@ -3181,15 +3181,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@hpke/chacha20poly1305@npm:^1.8.0":
-  version: 1.8.0
-  resolution: "@hpke/chacha20poly1305@npm:1.8.0"
-  dependencies:
-    "@hpke/common": "npm:^1.10.0"
-  checksum: 10c0/bf85857e64f5fbe4d84ade3b6140dac852f05096498e9055b7a85bb854f8c9142dfe8b93cd95934c1402267a40a50ab52311feb76d46457250292dfbe7f39a81
-  languageName: node
-  linkType: hard
-
 "@hpke/common@npm:^1.10.0":
   version: 1.10.1
   resolution: "@hpke/common@npm:1.10.1"
@@ -4962,7 +4953,6 @@ __metadata:
     "@aztec/constants": "npm:4.3.0"
     "@aztec/foundation": "npm:4.3.0"
     "@aztec/stdlib": "npm:4.3.0"
-    "@hpke/chacha20poly1305": "npm:^1.8.0"
     "@hpke/core": "npm:^1.9.0"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/tee-attestation": "workspace:^"
