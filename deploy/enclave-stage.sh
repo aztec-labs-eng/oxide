@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Genuinely-shell half of the per-version enclave step (steps/03_enclave.ts wraps this). Builds the
+# Genuinely-shell half of the per-version enclave step (steps/enclave.ts wraps this). Builds the
 # oxide-tee + proxy images with this version's bridge context baked in (committed by PCR0), pushes
 # them to ECR, launches-or-reuses the per-version Nitro host, stages the EIF on it over SSM, and
 # health-gates the proxy. Emits the result as one JSON line on stdout:

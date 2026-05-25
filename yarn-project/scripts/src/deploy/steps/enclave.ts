@@ -8,7 +8,7 @@ import { VersionState } from '../../lib/state.js';
 import type { StepOpts } from '../cli_args.js';
 
 /**
- * Step 03 — enclave. The TS owns the version state: it resolves the bridge context (portal, l2-token,
+ * The `03-enclave` step. The TS owns the version state: it resolves the bridge context (portal, l2-token,
  * chain id, rollup version) and the shared ECR + launch-template handles from SSM, gates on
  * idempotency, then hands them to `deploy/enclave-stage.sh` — the genuinely-shell host orchestration
  * (docker build + ECR push, EC2 launch/reuse, EIF build on the Nitro host over SSM, /health gate).

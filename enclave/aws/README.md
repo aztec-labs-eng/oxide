@@ -16,7 +16,7 @@ This directory is the host-side staging toolkit the deploy drives over SSM: `lib
 
 There is no standing host. The oxide-infra account bootstrap provisions only a **launch template** (+ security group, host IAM role, instance profile); no instance runs until a deploy needs one.
 
-The 03-enclave step of `deploy/deploy` (`steps/03_enclave.ts`, whose host orchestration lives in `deploy/enclave-stage.sh`) owns the per-version host lifecycle:
+The 03-enclave step of `deploy/deploy` (`steps/enclave.ts`, whose host orchestration lives in `deploy/enclave-stage.sh`) owns the per-version host lifecycle:
 
 1. Build the `oxide-tee` + `oxide-tee-proxy` images with this version's bridge context baked into PCR0 (portal, L1 chain id, L2 token, rollup version), push to ECR.
 2. Launch-or-reuse a host from the shared launch template, tagged `Name=oxide-tee-<env>-<version>-host` + `oxide:tier=tee-host`, and wait for SSM registration + cloud-init.

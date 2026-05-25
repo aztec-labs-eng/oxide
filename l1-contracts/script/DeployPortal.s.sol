@@ -24,15 +24,15 @@ import {HonkVerifier as UnprocessedMessageEscapeDoorVerifier} from "@oxide/gener
 /**
  * @title DeployPortal
  * @notice Deploy ONE version's L1 tuple — the three escape-door verifiers plus the `TEEPortal` —
- *         entirely in forge. The per-version deploy's 01-l1 step (steps/01_l1.ts) drives this script
+ *         entirely in forge. The per-version deploy's l1 step (steps/l1.ts) drives this script
  *         and reads the deployed addresses back from the manifest JSON this writes (see `run`).
  *
  * @dev Layering:
  *      - Shared, version-independent deps are INPUTS, not deployed here: the test token
  *        (`OXIDE_TOKEN`), `OXIDE_CERT_MANAGER`, `OXIDE_NITRO_VALIDATOR`, `OXIDE_PREDICATE`. The
- *        shared-L1 forge script deploys those once per account and publishes them to SSM; W3 reads
- *        them back as env vars.
- *      - The escape-door verifiers ARE per-version (bound to this branch's circuit/VK build), so
+ *        shared-L1 forge script deploys those once per account and publishes them to SSM; the 01-l1
+ *        step reads them back as env vars.
+ *      - The escape-door verifiers ARE per-version (bound to the version's circuit/VK build), so
  *        they are deployed here and fed into the portal's `AztecWiring`.
  *      - The Aztec L1 wiring (`OXIDE_INBOX/OUTBOX/ROLLUP/REGISTRY` + `OXIDE_ROLLUP_VERSION`) is
  *        per-version: it is the rollup contract set of the targeted Aztec network. These are

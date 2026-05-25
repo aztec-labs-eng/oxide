@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Shared orchestration helpers for deploying the oxide-tee enclave over SSM.
-# Sourced by the per-version enclave step (deploy/03-enclave.sh). CI-agnostic —
+# Sourced by the per-version enclave step (deploy/enclave-stage.sh). CI-agnostic —
 # every `aws` call inherits credentials + region from the environment
 # (AWS_PROFILE / AWS_DEFAULT_REGION), so the same code path runs from a laptop and
 # from the deploy workflow runner.

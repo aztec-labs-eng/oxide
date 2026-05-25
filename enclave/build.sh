@@ -34,9 +34,8 @@ SOURCE_HASH=$(
 )
 
 # SOURCE_DATE_EPOCH stamps deterministic mtimes inside the image. Default to the
-# tag-commit's timestamp when inside a git checkout; fall back to 0 otherwise.
-# cd-dev pins this explicitly via the workflow so two runs against the same SHA
-# produce byte-identical images.
+# HEAD commit's timestamp when inside a git checkout; fall back to 0 otherwise, so
+# two builds of the same commit produce byte-identical images.
 SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "${REPO_ROOT}" log -1 --format=%ct HEAD 2>/dev/null || echo 0)}"
 
 echo "Building oxide-tee Docker image (SOURCE_HASH=${SOURCE_HASH}, SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH})"

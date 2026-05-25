@@ -1,14 +1,14 @@
 import { type CachedL2Operator, type DeployEnv, type VersionDeployment, VersionState } from './state.js';
 
 /**
- * CLI-flag parsing plus the legacy `process.env` hydration that lets the existing `env.ts` getters
- * resolve a version's config without threading addresses on argv. The SSM/Secrets state itself lives
- * in {@link VersionState} (state.ts) — this module is the thin shim that pours one version's state
- * into `process.env` for the steps that still read it that way.
+ * CLI-flag parsing plus the `process.env` hydration that lets the `env.ts` getters resolve a
+ * version's config without threading addresses on argv. The SSM/Secrets state itself lives in
+ * {@link VersionState} (state.ts) — this module is the thin shim that pours one version's state into
+ * `process.env` for the steps that read their config that way.
  *
- * `local` is the historical default (config from `dotenv/config` + `scripts/.env`); `dev` pulls
- * every input from AWS. `staging` / `prod` are intentionally rejected so a half-finished env mode
- * can't slip into cd-dev by accident.
+ * `local` is the default (config from `dotenv/config` + `scripts/.env`); `dev` pulls every input
+ * from AWS. `staging` / `prod` are rejected so a half-finished env mode can't reach a real deploy
+ * by accident.
  */
 
 export type { CachedL2Operator, DeployEnv, VersionDeployment };
@@ -66,7 +66,7 @@ export interface DevConfig {
 }
 
 /**
- * Inject a version's config + the deployer key into `process.env` so the existing `env.ts` getters
+ * Inject a version's config + the deployer key into `process.env` so the `env.ts` getters
  * (`ethereumHost()`, `l1PrivateKey()`, `nodeUrl()`, `sponsoredFpcAddress()`, `portalAddress()`, …)
  * resolve without threading addresses on argv. Inputs come from `/oxide/<env>/versions/<version>/*`
  * plus the shared `/oxide/<env>/l1/*` handles, and that version's outputs (portal, l2-token,
@@ -131,7 +131,7 @@ function setIfUnset(name: string, value: string): void {
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
-// Thin function wrappers over VersionState, preserving the call shapes the deploy steps use.
+// Thin function wrappers over VersionState, matching the call shapes the deploy steps use.
 // ──────────────────────────────────────────────────────────────────────────────
 
 export function devL2OperatorParam(version: string): string {

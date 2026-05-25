@@ -731,7 +731,7 @@ export class TEEPortalContract {
    *  different replica still serving block N-1 — so state written by `txHash` reads as stale and
    *  the immediately-following contract call reverts at pre-flight simulation. The poll gives
    *  every caller of a `waitForReceipt: true` write a read-after-write guarantee at the cost of
-   *  at most one block of latency. See GK-616. */
+   *  at most one block of latency. */
   private async maybeWaitForReceipt(txHash: Hex, options: WriteOptions): Promise<ContractWriteResult> {
     if (!options.waitForReceipt) {
       return { txHash, receipt: undefined };

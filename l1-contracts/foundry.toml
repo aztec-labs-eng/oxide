@@ -47,7 +47,7 @@ fs_permissions = [
 # Named L1 endpoint so deploy scripts pass `--rpc-url l1` and the URL (which
 # embeds a provider API key) comes from the L1_RPC_URL env var rather than argv.
 # Must resolve to a single-node provider — load-balanced endpoints serve stale
-# post-staging reads that revert register-enclave's attestation verify (GK-616).
+# post-staging reads that revert register-enclave's attestation verify.
 [rpc_endpoints]
 l1 = "${L1_RPC_URL}"
 

@@ -10,7 +10,7 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
  *  same client hits a different replica still serving block N-1 — so state written by `txHash`
  *  reads as stale and the immediately-following contract call reverts at pre-flight simulation.
  *  Polling for head ≥ receipt.blockNumber gives any caller of a `waitForReceipt: true` write a
- *  read-after-write guarantee at the cost of at most one block of latency. See GK-616.
+ *  read-after-write guarantee at the cost of at most one block of latency.
  */
 export async function waitForRpcHead(
   client: Pick<ExtendedViemWalletClient, 'getBlockNumber'>,

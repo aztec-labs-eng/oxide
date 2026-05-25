@@ -11,8 +11,8 @@ import { run as ensureL2Account } from './ensure_l2_account.js';
 import { accountGuard, requireTools } from './guards.js';
 import { run as registerEnclave } from './register_enclave.js';
 import { seed } from './seed.js';
-import { run as step01L1 } from './steps/01_l1.js';
-import { run as step03Enclave } from './steps/03_enclave.js';
+import { run as enclaveStep } from './steps/enclave.js';
+import { run as l1Step } from './steps/l1.js';
 import { teardown } from './teardown.js';
 import { run as updateEnvRegistry } from './update_env_registry.js';
 
@@ -58,13 +58,13 @@ async function runStep(step: Step, a: DeployArgs, state: VersionState): Promise<
       runShellStep('build.sh', []);
       break;
     case '01-l1':
-      await step01L1(opts);
+      await l1Step(opts);
       break;
     case '02-l2':
       await deployL2Token(opts);
       break;
     case '03-enclave':
-      await step03Enclave(opts);
+      await enclaveStep(opts);
       break;
     case '04-register':
       await requireEnclave(state);

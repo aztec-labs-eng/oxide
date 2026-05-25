@@ -41,7 +41,7 @@ into `.env` (the values are in SSM after a deploy).
 
 ## 2. Register the TEE enclave
 
-Generates TEE keys (secp256k1 + Grumpkin), calls `addTee` on the L1 portal, waits for
+Generates TEE keys (secp256k1), calls `addTee` on the L1 portal, waits for
 the L1→L2 message, and consumes it on L2 via `consume_signer_registration`.
 
 ```bash

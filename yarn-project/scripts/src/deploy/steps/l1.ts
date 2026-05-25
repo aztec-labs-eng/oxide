@@ -14,7 +14,7 @@ import { importDeployerKeystore } from '../keystore.js';
 import { resolveAztecWiring } from '../resolve_aztec_wiring.js';
 
 /**
- * Step 01 — L1 tuple. Deploy one version's escape-door verifiers + TEEPortal in forge
+ * The `01-l1` step — one version's L1 tuple. Deploy its escape-door verifiers + TEEPortal in forge
  * (DeployPortal.s.sol), then record their addresses in version SSM.
  *
  * The TS owns input resolution (shared L1 handles + the version's seed inputs + secrets, all from
