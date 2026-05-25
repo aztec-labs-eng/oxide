@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
+import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
 import {IPredicate} from "@oxide/IPredicate.sol";
 import {MockPredicate} from "@oxide/mocks/MockPredicate.sol";
 import {OxideTestERC20} from "@oxide/mocks/OxideTestERC20.sol";
@@ -252,18 +253,12 @@ abstract contract TEEPortalBase is Test {
     return sha256(abi.encodePacked(portal.TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR(), _publicInputs));
   }
 
+  function _content(WithdrawParams memory p) internal pure returns (ITEEPortal.WithdrawalContent memory) {
+    return ITEEPortal.WithdrawalContent({recipient: p.recipient, amount: p.amount, randomness: p.randomness});
+  }
+
   function _withdraw(WithdrawParams memory p, bytes32[] memory _path, bytes memory _signature) internal {
-    portal.withdraw(
-      p.recipient,
-      p.amount,
-      p.randomness,
-      p.epochNumber,
-      p.leafIndex,
-      _path,
-      p.checkpointNumber,
-      p.withdrawalDigest,
-      _signature
-    );
+    portal.withdraw(_content(p), p.epochNumber, p.leafIndex, _path, p.checkpointNumber, p.withdrawalDigest, _signature);
   }
 
   function _withdrawWithCheckpoint(
@@ -272,17 +267,7 @@ abstract contract TEEPortalBase is Test {
     uint256 _checkpointNumber,
     bytes memory _signature
   ) internal {
-    portal.withdraw(
-      p.recipient,
-      p.amount,
-      p.randomness,
-      p.epochNumber,
-      p.leafIndex,
-      _path,
-      _checkpointNumber,
-      p.withdrawalDigest,
-      _signature
-    );
+    portal.withdraw(_content(p), p.epochNumber, p.leafIndex, _path, _checkpointNumber, p.withdrawalDigest, _signature);
   }
 
   function _withdrawPendingMessage(
@@ -293,15 +278,7 @@ abstract contract TEEPortalBase is Test {
     bytes memory _signature
   ) internal {
     portal.withdrawPendingMessage(
-      p.recipient,
-      p.amount,
-      p.randomness,
-      p.epochNumber,
-      _leafIndex,
-      _frozenPath,
-      _currentPath,
-      p.withdrawalDigest,
-      _signature
+      _content(p), p.epochNumber, _leafIndex, _frozenPath, _currentPath, p.withdrawalDigest, _signature
     );
   }
 

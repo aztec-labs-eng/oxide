@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {TEEPortal} from "@oxide/TEEPortal.sol";
+import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {TEEPortalBase} from "@test/oxide/TEEPortalBase.t.sol";
 
@@ -11,7 +12,9 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     bytes32[] memory path = new bytes32[](0);
 
     vm.expectRevert(TEEPortal.Uninitialized.selector);
-    portal.withdraw(USER, 1 ether, 0, 0, 0, path, 0, bytes32(0), "");
+    portal.withdraw(
+      ITEEPortal.WithdrawalContent({recipient: USER, amount: 1 ether, randomness: 0}), 0, 0, path, 0, bytes32(0), ""
+    );
   }
 
   function test_GivenValidWithdrawal_WhenWithdrawIsCalled()
@@ -102,9 +105,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     portal.withdraw(
-      address(0xBEEF),
-      p.amount,
-      p.randomness,
+      ITEEPortal.WithdrawalContent({recipient: address(0xBEEF), amount: p.amount, randomness: p.randomness}),
       p.epochNumber,
       p.leafIndex,
       path,
@@ -127,9 +128,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     portal.withdraw(
-      p.recipient,
-      p.amount + 1,
-      p.randomness,
+      ITEEPortal.WithdrawalContent({recipient: p.recipient, amount: p.amount + 1, randomness: p.randomness}),
       p.epochNumber,
       p.leafIndex,
       path,
@@ -152,9 +151,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     portal.withdraw(
-      p.recipient,
-      p.amount,
-      p.randomness,
+      ITEEPortal.WithdrawalContent({recipient: p.recipient, amount: p.amount, randomness: p.randomness}),
       p.epochNumber,
       p.leafIndex,
       path,

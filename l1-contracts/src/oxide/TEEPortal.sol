@@ -389,9 +389,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    *      `OUTBOX.consume` is the source of truth for membership and leaf consumption.
    */
   function withdraw(
-    address _recipient,
-    uint256 _amount,
-    uint256 _randomness,
+    WithdrawalContent calldata _content,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _path,
@@ -404,7 +402,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(!$isWithdrawalSpent[_withdrawalDigest], WithdrawalAlreadyClaimed());
     $isWithdrawalSpent[_withdrawalDigest] = true;
 
-    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_recipient, _amount, _randomness);
+    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_content);
 
     bytes32 archiveRoot = ROLLUP.archiveAt(_checkpointNumber);
     require(archiveRoot != bytes32(0), UnknownCheckpoint());
@@ -416,9 +414,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
     OUTBOX.consume(message, Epoch.wrap(_epochNumber), _leafIndex, _path);
 
-    UNDERLYING.safeTransfer(_recipient, _amount);
+    UNDERLYING.safeTransfer(_content.recipient, _content.amount);
 
-    emit WithdrawFromAztec(_recipient, _amount);
+    emit WithdrawFromAztec(_content.recipient, _content.amount);
   }
 
   /**
@@ -545,9 +543,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    *      outbox nullifier remains the source of truth for replay protection.
    */
   function withdrawPendingMessage(
-    address _recipient,
-    uint256 _amount,
-    uint256 _randomness,
+    WithdrawalContent calldata _content,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _frozenPath,
@@ -561,7 +557,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(!$isWithdrawalSpent[_withdrawalDigest], WithdrawalAlreadyClaimed());
     $isWithdrawalSpent[_withdrawalDigest] = true;
 
-    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_recipient, _amount, _randomness);
+    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_content);
     bytes32 messageHash = Hash.sha256ToField(message);
 
     _validateWithdrawalTeeSignature($freezeArchive, _withdrawalDigest, messageHash, _teeSignature);
@@ -573,9 +569,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
     OUTBOX.consume(message, Epoch.wrap(_epochNumber), _leafIndex, _currentPath);
 
-    UNDERLYING.safeTransfer(_recipient, _amount);
+    UNDERLYING.safeTransfer(_content.recipient, _content.amount);
 
-    emit WithdrawFromAztec(_recipient, _amount);
+    emit WithdrawFromAztec(_content.recipient, _content.amount);
   }
 
   /// @dev A TEE counts as active iff it has been registered (`pcr0Hash != 0`) AND that PCR0 is
@@ -596,7 +592,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require($approvedTeePcr0[pcr0Hash], DisabledTEE());
   }
 
-  function _buildWithdrawalMessage(address _recipient, uint256 _amount, uint256 _randomness)
+  function _buildWithdrawalMessage(WithdrawalContent calldata _content)
     internal
     view
     returns (DataStructures.L2ToL1Msg memory)
@@ -605,7 +601,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
       sender: DataStructures.L2Actor({actor: $l2Bridge, version: ROLLUP_VERSION}),
       recipient: DataStructures.L1Actor({actor: address(this), chainId: block.chainid}),
       content: Hash.sha256ToField(
-        abi.encodeWithSignature("withdraw(address,uint256,uint256)", _recipient, _amount, _randomness)
+        abi.encodeWithSignature(
+          "withdraw(address,uint256,uint256)", _content.recipient, _content.amount, _content.randomness
+        )
       )
     });
   }

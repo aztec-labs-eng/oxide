@@ -420,9 +420,7 @@ export class TEEPortalContract {
     return await this.writeToPortal(
       cw =>
         cw.withdraw([
-          recipient.toString(),
-          amount,
-          randomness.toBigInt(),
+          { recipient: recipient.toString(), amount, randomness: randomness.toBigInt() },
           BigInt(epochNumber),
           leafIndex,
           siblingPath.map(p => p.toString()),
@@ -455,9 +453,7 @@ export class TEEPortalContract {
     return await this.writeToPortal(
       cw =>
         cw.withdrawPendingMessage([
-          recipient.toString(),
-          amount,
-          randomness.toBigInt(),
+          { recipient: recipient.toString(), amount, randomness: randomness.toBigInt() },
           BigInt(epochNumber),
           leafIndex,
           frozenPath.map(p => p.toString()),

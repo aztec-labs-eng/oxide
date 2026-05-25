@@ -3,6 +3,15 @@
 pragma solidity >=0.8.27;
 
 interface ITEEPortal {
+  /// @notice Tuple bound by every L2->L1 withdrawal: `(recipient, amount, randomness)` is what the
+  ///         L2 bridge hashes into the outbox message content as
+  ///         `sha256ToField(abi.encodeWithSignature("withdraw(address,uint256,uint256)", ...))`.
+  struct WithdrawalContent {
+    address recipient;
+    uint256 amount;
+    uint256 randomness;
+  }
+
   function setApprovedTeePcr0(bytes32 _pcr0Hash, bool _approved) external;
 
   function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash) external returns (bytes32 certHash);
@@ -51,9 +60,7 @@ interface ITEEPortal {
   function freeze() external;
 
   function withdraw(
-    address _recipient,
-    uint256 _amount,
-    uint256 _randomness,
+    WithdrawalContent calldata _content,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _path,
@@ -63,9 +70,7 @@ interface ITEEPortal {
   ) external;
 
   function withdrawPendingMessage(
-    address _recipient,
-    uint256 _amount,
-    uint256 _randomness,
+    WithdrawalContent calldata _content,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _frozenPath,

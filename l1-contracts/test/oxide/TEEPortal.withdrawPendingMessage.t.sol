@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {TEEPortal} from "@oxide/TEEPortal.sol";
+import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
 import {Errors} from "@aztec/core/libraries/Errors.sol";
 import {TEEPortalBase} from "@test/oxide/TEEPortalBase.t.sol";
 
@@ -11,7 +12,9 @@ contract TEEPortalWithdrawPendingMessageTest is TEEPortalBase {
     bytes32[] memory path = new bytes32[](0);
 
     vm.expectRevert(TEEPortal.NotFrozen.selector);
-    portal.withdrawPendingMessage(USER, 1 ether, 0, 0, 0, path, path, bytes32(0), "");
+    portal.withdrawPendingMessage(
+      ITEEPortal.WithdrawalContent({recipient: USER, amount: 1 ether, randomness: 0}), 0, 0, path, path, bytes32(0), ""
+    );
   }
 
   function test_GivenMessageIsInFreezeEpoch_WhenWithdrawPendingMessageIsCalled()
