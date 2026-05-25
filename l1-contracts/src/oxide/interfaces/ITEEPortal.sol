@@ -102,15 +102,13 @@ interface ITEEPortal {
   ) external;
 
   /**
-   * @notice Refund an L1 deposit whose L1->L2 message landed in the L1 inbox but was never
-   *         absorbed into a proven L2 block before the portal froze.
-   * @dev The L1-side check verifies the message is in `INBOX.getRoot(checkpointNumber)` for a
-   *      closed checkpoint; the Noir proof checks `messageLeafIndex >= next_available_leaf_index`
-   *      at the rightmost block in the frozen archive.
+   * @notice Withdraw an L1 deposit whose L1->L2 message landed in the L1 inbox but was never absorbed into a proven L2
+   * block before the rollup got frozen.
    */
   function withdrawUnprocessedMessage(
     address _recipient,
     uint256 _amount,
+    bytes32 _siloedNullifier,
     bytes32 _messageHash,
     uint256 _messageLeafIndex,
     bytes32[] calldata _inboxSiblingPath,

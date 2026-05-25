@@ -299,6 +299,7 @@ abstract contract TEEPortalBase is Test {
 
   function _withdrawUnprocessedMessage(
     WithdrawParams memory p,
+    bytes32 _siloedNullifier,
     bytes32 _unprocessedMsgHash,
     uint256 _messageLeafIndex,
     bytes32[] memory _inboxSiblingPath,
@@ -306,7 +307,14 @@ abstract contract TEEPortalBase is Test {
     bytes memory _signature
   ) internal {
     portal.withdrawUnprocessedMessage(
-      p.recipient, p.amount, _unprocessedMsgHash, _messageLeafIndex, _inboxSiblingPath, _proof, _signature
+      p.recipient,
+      p.amount,
+      _siloedNullifier,
+      _unprocessedMsgHash,
+      _messageLeafIndex,
+      _inboxSiblingPath,
+      _proof,
+      _signature
     );
   }
 
@@ -350,7 +358,8 @@ abstract contract TEEPortalBase is Test {
     address _recipient,
     uint256 _amount,
     bytes32 _unprocessedMsgHash,
-    uint256 _messageLeafIndex
+    uint256 _messageLeafIndex,
+    bytes32 _siloedNullifier
   ) internal view returns (bytes32[] memory) {
     bytes32[] memory publicInputs = new bytes32[](portal.UNPROCESSED_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT());
     publicInputs[0] = bytes32(block.chainid);
@@ -361,16 +370,18 @@ abstract contract TEEPortalBase is Test {
     publicInputs[5] = bytes32(uint256(uint160(_recipient)));
     publicInputs[6] = _unprocessedMsgHash;
     publicInputs[7] = bytes32(_messageLeafIndex);
+    publicInputs[8] = _siloedNullifier;
     return publicInputs;
   }
 
   function _unprocessedMessageEscapeDoorFinalDigest(
     WithdrawParams memory p,
     bytes32 _unprocessedMsgHash,
-    uint256 _messageLeafIndex
+    uint256 _messageLeafIndex,
+    bytes32 _siloedNullifier
   ) internal view returns (bytes32) {
     bytes32[] memory publicInputs = _unprocessedMessageEscapeDoorPublicInputs(
-      p.recipient, p.amount, _unprocessedMsgHash, _messageLeafIndex
+      p.recipient, p.amount, _unprocessedMsgHash, _messageLeafIndex, _siloedNullifier
     );
     return _teeUnprocessedMessageEscapeDoorFinalDigest(publicInputs);
   }

@@ -336,6 +336,7 @@ export async function withdrawUnprocessedMessage(
   return await ctx.portal.withdrawUnprocessedMessage(
     args.l1Recipient,
     args.amount,
+    finalization.siloedNullifier,
     finalization.messageHash,
     args.messageLeafIndex,
     args.inboxSiblingPath,

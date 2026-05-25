@@ -13,12 +13,12 @@ use schnorr::assert_valid_signature;
 
 use asserted_token_lib::content_hash::{CONSTANT_SECRET, get_claim_content_hash};
 use aztec::{
-    hash::{compute_l1_to_l2_message_hash, compute_secret_hash},
+    hash::{compute_l1_to_l2_message_hash, compute_l1_to_l2_message_nullifier, compute_secret_hash},
     protocol::{
         abis::block_header::BlockHeader,
         address::{AztecAddress, EthAddress, PartialAddress},
         constants::ARCHIVE_HEIGHT,
-        hash::poseidon2_hash_with_separator,
+        hash::{compute_siloed_nullifier, poseidon2_hash_with_separator},
         public_keys::PublicKeys,
         traits::ToField,
     },
@@ -55,7 +55,7 @@ fn main(
     // Signature constructed over the message and `l1_recipient` using l`2_recipient`'s `tsk` (usage of `tsk` is
     // arbitrary - we just needed to use some key from the `l2_recipient`s address preimage)
     signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
-) -> pub () {
+) -> pub Field {
     // 1. CONSTRAINING MESSAGE WAS NOT PROCESSED
 
     // 1.1 Anchor `block_header` to the rightmost leaf of the frozen archive.
@@ -108,6 +108,14 @@ fn main(
     );
     let tag_pk: EmbeddedCurvePoint = l2_recipient_public_keys.tpk_m.inner.to_embedded();
     assert_valid_signature(tag_pk, signature, auth_message);
+
+    // 3. RETURN THE SILOED CLAIM NULLIFIER
+    //
+    // 3.1 We could use the message hash directly as the TEEPortal nullifier, but computing the siloed message
+    // nullifier and sharing the nullifier set with the frozen-message path guarantees the two paths cannot
+    // double-spend the same deposit.
+    let inner_nullifier = compute_l1_to_l2_message_nullifier(message_hash, CONSTANT_SECRET);
+    compute_siloed_nullifier(l2_token, inner_nullifier)
 }
 
 #[test]

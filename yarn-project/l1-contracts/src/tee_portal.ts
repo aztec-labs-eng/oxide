@@ -522,6 +522,7 @@ export class TEEPortalContract {
   async withdrawUnprocessedMessage(
     recipient: EthAddress,
     amount: bigint,
+    siloedNullifier: Fr,
     messageHash: Fr,
     messageLeafIndex: bigint,
     inboxSiblingPath: Fr[],
@@ -534,6 +535,7 @@ export class TEEPortalContract {
         cw.withdrawUnprocessedMessage([
           recipient.toString(),
           amount,
+          siloedNullifier.toString(),
           messageHash.toString(),
           messageLeafIndex,
           inboxSiblingPath.map(s => s.toString() as Hex),

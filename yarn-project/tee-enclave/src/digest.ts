@@ -47,6 +47,7 @@ type UnprocessedMessageEscapeDoorFinalDigestInput = {
   l1Recipient: EthAddress;
   messageHash: Fr;
   messageLeafIndex: Fr;
+  siloedNullifier: Fr;
 };
 
 /**
@@ -165,21 +166,6 @@ export function buildFrozenMessageEscapeDoorFinalDigest(input: FrozenMessageEsca
   return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };
 }
 
-/**
- * Public-input layout the L1 portal rebuilds for `TEEPortal.withdrawUnprocessedMessage`, and the
- * same layout the `unprocessed_message_escape_door` Noir circuit exposes as `pub` parameters:
- *
- * ```
- * [chainId, rollupVersion, l1Portal, frozenArchiveRoot, amount, l1Recipient,
- *  messageHash, messageLeafIndex]
- * ```
- *
- * `l1Portal` is the originating L1 portal — only that portal can write inbox messages tagged with
- * its own address, so pinning it as a public input ties the proof to a specific deposit flow. The
- * L2 token contract is bound transitively via the message-hash recomputation inside the circuit.
- *
- * One deposit per proof — the circuit is single-message by design, so no padding is involved.
- */
 export function buildUnprocessedMessageEscapeDoorFinalDigest(input: UnprocessedMessageEscapeDoorFinalDigestInput): {
   publicInputs: Fr[];
   finalDigest: Buffer32;
@@ -193,6 +179,7 @@ export function buildUnprocessedMessageEscapeDoorFinalDigest(input: UnprocessedM
     input.l1Recipient.toField(),
     input.messageHash,
     input.messageLeafIndex,
+    input.siloedNullifier,
   ];
   const preimage = Buffer.concat([
     Buffer.of(TEE_SIG_DOMAIN_UNPROCESSED_MESSAGE_ESCAPE_DOOR),

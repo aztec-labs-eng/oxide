@@ -179,10 +179,10 @@ describe('e2e_unprocessed_message_escape_door', () => {
   it(
     'Bob cannot replay the same unprocessed-message escape-door to drain twice',
     async () => {
-      // The previous test recorded Bob's message hash in `$isUnprocessedMessageRefunded`. A
-      // second submission against the same `(messageSecret, l2Recipient, amount, messageLeafIndex)`
-      // tuple rebuilds the same `messageHash` and the portal rejects with
-      // `UnprocessedMessageAlreadyRefunded`.
+      // The previous test recorded Bob's siloed claim nullifier in `$isForcedExitNullifierSpent`.
+      // A second submission against the same `(messageSecret, l2Recipient, amount,
+      // messageLeafIndex)` tuple rebuilds the same `messageHash`, which the TEE silos into the
+      // same nullifier, and the portal rejects with `ForcedExitNullifierAlreadySpent`.
       await expect(
         bridgeA.withdrawUnprocessedMessage({
           l1Recipient: BOB_L1_RECIPIENT,
@@ -191,7 +191,7 @@ describe('e2e_unprocessed_message_escape_door', () => {
           l2Recipient: bob,
           messageLeafIndex: bobDepositOnA.event!.leafIndex,
         }),
-      ).rejects.toThrow(/UnprocessedMessageAlreadyRefunded/);
+      ).rejects.toThrow(/ForcedExitNullifierAlreadySpent/);
 
       // Bob's L1 balance unchanged; portal escrow unchanged.
       expect(await bridgeA.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(BOB_DEPOSIT_AMOUNT);

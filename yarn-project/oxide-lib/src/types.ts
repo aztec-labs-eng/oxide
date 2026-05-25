@@ -593,14 +593,10 @@ export const UnprocessedMessageEscapeDoorFinalizationInputSchema =
   );
 
 export interface UnprocessedMessageEscapeDoorFinalizationOutput {
-  /** Recomputed L1->L2 message hash. The L1 portal also passes this directly to the Noir verifier. */
   messageHash: Fr;
-  /** Public inputs the L1 verifier receives. Order: [l1ChainId, rollupVersion, l1Portal,
-   *  archiveRoot, amount, l1Recipient, messageHash, messageLeafIndex]. */
+  siloedNullifier: Fr;
   publicInputs: Fr[];
-  /** 32-byte ECDSA preimage hash `TEEPortal.withdrawUnprocessedMessage` recomputes. */
   finalDigest: Buffer32;
-  /** ECDSA signature the portal recovers. */
   signature: Signature;
 }
 
@@ -608,6 +604,7 @@ export const UnprocessedMessageEscapeDoorFinalizationOutputSchema =
   zodFor<UnprocessedMessageEscapeDoorFinalizationOutput>()(
     z.object({
       messageHash: schemas.Fr,
+      siloedNullifier: schemas.Fr,
       publicInputs: z.array(schemas.Fr),
       finalDigest: buffer32Schema,
       signature: Signature.schema,

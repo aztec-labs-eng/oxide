@@ -845,7 +845,12 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 3. CONSTRUCT TEE SIGNATURE
 
-    // 3.1 Build public inputs in the layout `TEEPortal.withdrawUnprocessedMessage` rebuilds, digest, sign.
+    // 3.1 We could use the message hash directly as the TEEPortal nullifier, but computing the siloed message
+    // nullifier and sharing the nullifier set with the frozen-message path guarantees the two paths cannot
+    // double-spend the same deposit.
+    const siloedNullifier = await computeClaimMessageNullifier(bridge.l2Bridge, messageHash);
+
+    // 3.2 Build public inputs in the layout `TEEPortal.withdrawUnprocessedMessage` rebuilds, digest, sign.
     const { publicInputs, finalDigest } = buildUnprocessedMessageEscapeDoorFinalDigest({
       bridge,
       frozenArchiveRoot: input.frozenArchiveRoot,
@@ -853,10 +858,11 @@ export class LocalTeeSigner implements TeeSigner {
       l1Recipient: input.l1Recipient,
       messageHash,
       messageLeafIndex: input.messageLeafIndex,
+      siloedNullifier,
     });
 
     const signature = this.ecdsaSigner.sign(finalDigest);
 
-    return { messageHash, publicInputs, finalDigest, signature };
+    return { messageHash, siloedNullifier, publicInputs, finalDigest, signature };
   }
 }

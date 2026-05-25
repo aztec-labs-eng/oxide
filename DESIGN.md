@@ -402,7 +402,7 @@ Inside the proof, the user must show that:
 
 Refunding a frozen message therefore requires holding both the deposit transcript `(sharedSecret, l2Recipient, amount, messageLeafIndex)` *and* the `l2Recipient`'s master tagging secret key `tsk_m`. A leak of the transcript alone — e.g. via a third party who observed the L1 `deposit` event and guessed or stole the off-chain `sharedSecret` — is no longer sufficient. Binding `l1Recipient` into the signed digest also pins the destination: an observed signature can only be replayed against the L1 address it was issued for. The signing domain separator `DOM_SEP__FROZEN_MESSAGE_AUTH` is distinct from `DOM_SEP__FORCED_EXIT_AUTH` so a per-note signature minted for `withdrawFrozenNotes` cannot be replayed in this route.
 
-The returned `siloedNullifier` is the value the portal records as spent. It joins the same per-nullifier replay map `withdrawFrozenNotes` uses; sharing the map is just simpler than maintaining two parallel ones — the two routes never write the same value because note nullifiers and L1→L2 claim nullifiers come from cryptographically disjoint poseidon domains, and the two routes are structurally mutually exclusive per underlying deposit (claimed-then-frozen-note-escape-door vs unclaimed-then-frozen-message-escape-door; never both).
+The returned `siloedNullifier` is the value the portal records as spent. It joins the same per-nullifier replay map `withdrawFrozenNotes` and `withdrawUnprocessedMessage` use. Note nullifiers and L1→L2 claim nullifiers come from cryptographically disjoint poseidon domains, so a frozen-notes spend and a message-side spend can never write the same key. The two message-side paths *can* derive the same key — both silo `compute_l1_to_l2_message_nullifier(messageHash, CONSTANT_SECRET)` under the L2 bridge — and that is intentional: the shared key makes per-deposit replay protection a structural invariant of the storage map, independent of each circuit's boundary check. Even a soundness bug in either message-side circuit cannot mint a second refund for a deposit whose nullifier is already recorded.
 
 ### `withdrawUnprocessedMessage` (escape door)
 
@@ -414,10 +414,10 @@ The Noir circuit takes one deposit per proof, with public inputs:
 
 ```
 [chainId, rollupVersion, l1Portal, archiveRoot, amount, l1Recipient,
- messageHash, messageLeafIndex]
+ messageHash, messageLeafIndex, siloedNullifier]
 ```
 
-`l1Portal` is the originating L1 portal. Only that portal can write inbox messages tagged with its own address, so binding `l1Portal` as a public input — which the L1 portal pins to `address(this)` when rebuilding the vector — ties the proof to a specific deposit flow. The L2 token contract is bound transitively via the message-hash recomputation: each L1 portal pairs 1-to-1 with one L2 contract by construction.
+`l1Portal` is the originating L1 portal. Only that portal can write inbox messages tagged with its own address, so binding `l1Portal` as a public input — which the L1 portal pins to `address(this)` when rebuilding the vector — ties the proof to a specific deposit flow. The L2 token contract is bound transitively via the message-hash recomputation: each L1 portal pairs 1-to-1 with one L2 contract by construction. The final slot, `siloedNullifier`, is the circuit's public output — the same value `consume_l1_to_l2_message` would emit if the message had ever been claimed on L2.
 
 Inside the proof, the user must show that:
 
@@ -430,7 +430,7 @@ Refunding an unprocessed deposit therefore requires holding both the deposit tra
 
 Independently, the L1 portal verifies the *same* `messageHash` is at `(messageLeafIndex mod SUBTREE_SIZE)` in `INBOX.getRoot(checkpointNumber)`, where `checkpointNumber = (messageLeafIndex / SUBTREE_SIZE) + INITIAL_CHECKPOINT_NUMBER`. The portal rejects in-progress checkpoints — only `checkpointNumber < INBOX.getInProgress()` is accepted, because the in-progress tree's root can still move as other senders submit messages.
 
-No nullifier is computed. The deposit was never consumed on L2, so there is no L2 nullifier to silo. Replay protection lives in a dedicated `$isUnprocessedMessageRefunded` map keyed by `messageHash`. The map is disjoint from the `$isForcedExitNullifierSpent` map by construction: a message hash and a siloed claim nullifier come from different poseidon/sha256 domains, and a given deposit is structurally exclusive between `withdrawFrozenMessage` and `withdrawUnprocessedMessage` — either its message hash is at `messageLeafIndex` in the frozen archive's L2 message tree (frozen-message path) or that slot is empty (unprocessed-message path), never both.
+Replay protection uses the siloed claim nullifier the circuit returns and the portal writes into the same `$isForcedExitNullifierSpent` map `withdrawFrozenMessage` writes to. The two message-side paths derive the nullifier from the same `(messageHash, CONSTANT_SECRET, l2Bridge)` triple, so a deposit's nullifier is identical regardless of which path mints the refund. That makes per-deposit replay protection a structural invariant of the storage map: each circuit's boundary check (frozen-message: leaf present at `messageLeafIndex`; unprocessed-message: `messageLeafIndex >= next_available_leaf_index`) selects which path applies, but even a soundness bug that lets both circuits accept the same deposit cannot mint a second refund.
 
 ### Why the four paths do not overlap unsafely
 

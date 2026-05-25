@@ -68,9 +68,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   uint256 public constant FROZEN_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT = 7;
 
   /// @notice Number of public inputs passed to the unprocessed-message Noir verifier.
-  /// @dev Layout: [chain_id, rollup_version, l2_contract_address, archive_root, amount, recipient,
-  ///       message_hash, message_leaf_index]. One deposit per proof.
-  uint256 public constant UNPROCESSED_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT = 8;
+  uint256 public constant UNPROCESSED_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT = 9;
 
   /// @notice Maximum accepted age for a Nitro attestation document.
   uint256 public constant TEE_ATTESTATION_MAX_AGE = 1 hours;
@@ -132,25 +130,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @dev This replay guard is independent of outbox leaf consumption.
   mapping(bytes32 digest => bool spent) public $isWithdrawalSpent;
 
-  /// @notice Nullifiers already spent through a forced exit (frozen-notes or frozen-message).
-  /// @dev Per-nullifier replay protection for both escape routes — an `AssertedNote` siloed
-  ///      nullifier proven via the frozen-notes circuit lands here, and so does the siloed L1->L2
-  ///      message nullifier proven via the frozen-message circuit. A given deposit can only
-  ///      ever use one of the two routes (it was either claimed on L2 before freeze, in which case
-  ///      only the resulting note's frozen-note-escape-door applies, or it was not claimed, in which case
-  ///      only the frozen-message-escape-door applies), and the two nullifier domains are
-  ///      cryptographically disjoint (different poseidon domain separators), so a single shared
-  ///      map is simpler than two parallel maps without weakening any guarantee.
+  /// @notice Nullifiers already spent through a forced exit (frozen-notes, frozen-message, or unprocessed-message).
   mapping(bytes32 nullifier => bool spent) public $isForcedExitNullifierSpent;
-
-  /// @notice L1->L2 message hashes already refunded through `withdrawUnprocessedMessage`.
-  /// @dev Replay protection for the unprocessed-message escape door. Disjoint from
-  ///      `$isForcedExitNullifierSpent` (different value domain - L1->L2 message hashes vs
-  ///      siloed L2 nullifiers - and a given deposit is structurally exclusive between the two
-  ///      routes: either its message hash is at `messageLeafIndex` in the frozen archive's
-  ///      `l1_to_l2_message_tree` (frozen-message path) or that slot is empty (unprocessed-message
-  ///      path), never both).
-  mapping(bytes32 messageHash => bool refunded) public $isUnprocessedMessageRefunded;
 
   /// @notice Whether the portal has been frozen for old-rollup recovery.
   bool public $frozen;
@@ -232,10 +213,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
   /// @notice Raised when the Noir unprocessed-message verifier rejects the proof.
   error InvalidUnprocessedMessageEscapeDoorProof();
-  /// @notice Raised when an unprocessed-message refund supplies the zero message hash.
-  error ZeroUnprocessedMessageHash();
-  /// @notice Raised when an unprocessed-message refund tries to reuse an already-refunded message hash.
-  error UnprocessedMessageAlreadyRefunded(bytes32 messageHash);
   /// @notice Raised when an unprocessed-message refund targets the L1 inbox's still-in-progress
   ///         checkpoint, whose root can still move as other portals submit messages.
   error InboxCheckpointStillOpen(uint256 checkpointNumber);
@@ -571,13 +548,10 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     emit WithdrawFromAztec(_recipient, _amount);
   }
 
-  /**
-   * @notice Withdraw an L1 deposit whose L1->L2 message landed in the L1 inbox but was never absorbed into a proven L2
-   * block before the portal froze.
-   */
   function withdrawUnprocessedMessage(
     address _recipient,
     uint256 _amount,
+    bytes32 _siloedNullifier,
     bytes32 _messageHash,
     uint256 _messageLeafIndex,
     bytes32[] calldata _inboxSiblingPath,
@@ -586,32 +560,32 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   ) external override(ITEEPortal) {
     require($initialized, Uninitialized());
     require($frozen, NotFrozen());
-    require(_messageHash != bytes32(0), ZeroUnprocessedMessageHash());
-    require(!$isUnprocessedMessageRefunded[_messageHash], UnprocessedMessageAlreadyRefunded(_messageHash));
-    $isUnprocessedMessageRefunded[_messageHash] = true;
+    require(_siloedNullifier != bytes32(0), ZeroForcedExitNullifier());
+    require(!$isForcedExitNullifierSpent[_siloedNullifier], ForcedExitNullifierAlreadySpent(_siloedNullifier));
 
     // Verify the message landed in the Inbox.
     _verifyInboxMembership(_messageHash, _messageLeafIndex, _inboxSiblingPath);
 
     // In the circuit we verify the message was not processed before the rollup got frozen (not included in a block
-    // before frozen archive) and we verify that the owner of the funds initiated the withdraw (by verifying
-    // a signature and checking message secret).
+    // before frozen archive), we verify that the owner of the funds initiated the withdraw (by verifying a signature
+    // and checking message secret), and we check the in-circuit computed nullifier matches the input value.
     bytes32[] memory publicInputs =
-      _unprocessedMessageEscapeDoorPublicInputs(_recipient, _amount, _messageHash, _messageLeafIndex);
+      _unprocessedMessageEscapeDoorPublicInputs(_recipient, _amount, _messageHash, _messageLeafIndex, _siloedNullifier);
     require(
       UNPROCESSED_MESSAGE_ESCAPE_DOOR_VERIFIER.verify(_proof, publicInputs), InvalidUnprocessedMessageEscapeDoorProof()
     );
 
     _validateUnprocessedMessageEscapeDoorTeeSignature(publicInputs, _teeSignature);
 
+    // All the checks passed so we add the message nullifier to the nullifier set and transfer the funds.
+    $isForcedExitNullifierSpent[_siloedNullifier] = true;
+
     UNDERLYING.safeTransfer(_recipient, _amount);
 
     emit WithdrawFromAztec(_recipient, _amount);
   }
 
-  /// @dev L1-side proof for the unprocessed-message escape door: prove the deposit landed in the
-  ///      L1 inbox at a closed checkpoint by verifying `_messageHash` is at `messageLeafIndex %
-  ///      SUBTREE_SIZE` in `INBOX.getRoot(checkpointNumber)`.
+  /// @notice Prove the `_messageHash` landed in the L1 inbox at a checkpoint derived from `_messageLeafIndex`.
   function _verifyInboxMembership(
     bytes32 _messageHash,
     uint256 _messageLeafIndex,
@@ -625,14 +599,13 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     );
   }
 
-  /// @dev Build the 8-slot public-input vector the unprocessed-message Noir verifier consumes and
-  ///      the TEE signs over. Split out so `withdrawUnprocessedMessage`'s stack frame stays under
-  ///      solc's stack-depth limit.
+  /// @dev Build the public-input vector the unprocessed-message Noir verifier consumes and the TEE signs over.
   function _unprocessedMessageEscapeDoorPublicInputs(
     address _recipient,
     uint256 _amount,
     bytes32 _messageHash,
-    uint256 _messageLeafIndex
+    uint256 _messageLeafIndex,
+    bytes32 _siloedNullifier
   ) internal view returns (bytes32[] memory) {
     bytes32[] memory publicInputs = new bytes32[](UNPROCESSED_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
@@ -643,6 +616,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     publicInputs[5] = bytes32(uint256(uint160(_recipient)));
     publicInputs[6] = _messageHash;
     publicInputs[7] = bytes32(_messageLeafIndex);
+    publicInputs[8] = _siloedNullifier;
     return publicInputs;
   }
 
