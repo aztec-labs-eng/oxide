@@ -5,6 +5,7 @@ import {CheckpointLog, IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
+import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {MerkleLib} from "@aztec/core/libraries/crypto/MerkleLib.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
@@ -50,6 +51,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Domain byte for frozen-message-escape-door attestations; must match `oxide/digest.ts`.
   uint8 public constant TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR = 4;
 
+  /// @notice Domain byte for unprocessed-message-escape-door attestations; must match `oxide/digest.ts`.
+  uint8 public constant TEE_SIG_DOMAIN_UNPROCESSED_MESSAGE_ESCAPE_DOOR = 5;
+
   /// @notice Number of source nullifier slots exposed by the frozen-notes-escape-door Noir circuit.
   uint256 public constant FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT = 10;
 
@@ -62,6 +66,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @dev Layout: [chain_id, rollup_version, l2_contract_address, frozen_archive_root, amount, recipient,
   ///       siloed_nullifier]. One deposit per proof.
   uint256 public constant FROZEN_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT = 7;
+
+  /// @notice Number of public inputs passed to the unprocessed-message Noir verifier.
+  uint256 public constant UNPROCESSED_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT = 9;
 
   /// @notice Maximum accepted age for a Nitro attestation document.
   uint256 public constant TEE_ATTESTATION_MAX_AGE = 1 hours;
@@ -94,6 +101,10 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Noir verifier for frozen-message refunds on a frozen archive.
   IVerifier public immutable FROZEN_MESSAGE_ESCAPE_DOOR_VERIFIER;
 
+  /// @notice Noir verifier for unprocessed-message refunds (deposit posted to L1 inbox but never
+  ///         absorbed into a proven L2 block before freeze).
+  IVerifier public immutable UNPROCESSED_MESSAGE_ESCAPE_DOOR_VERIFIER;
+
   /// @notice Nitro certificate manager used to stage expensive CA certificate verification.
   ICertManager public immutable TEE_CERT_MANAGER;
 
@@ -119,15 +130,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @dev This replay guard is independent of outbox leaf consumption.
   mapping(bytes32 digest => bool spent) public $isWithdrawalSpent;
 
-  /// @notice Nullifiers already spent through a forced exit (frozen-notes or frozen-message).
-  /// @dev Per-nullifier replay protection for both escape routes — an `AssertedNote` siloed
-  ///      nullifier proven via the frozen-notes circuit lands here, and so does the siloed L1->L2
-  ///      message nullifier proven via the frozen-message circuit. A given deposit can only
-  ///      ever use one of the two routes (it was either claimed on L2 before freeze, in which case
-  ///      only the resulting note's frozen-note-escape-door applies, or it was not claimed, in which case
-  ///      only the frozen-message-escape-door applies), and the two nullifier domains are
-  ///      cryptographically disjoint (different poseidon domain separators), so a single shared
-  ///      map is simpler than two parallel maps without weakening any guarantee.
+  /// @notice Nullifiers already spent through a forced exit (frozen-notes, frozen-message, or unprocessed-message).
   mapping(bytes32 nullifier => bool spent) public $isForcedExitNullifierSpent;
 
   /// @notice Whether the portal has been frozen for old-rollup recovery.
@@ -204,6 +207,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Raised when the Noir frozen-message verifier rejects the proof.
   error InvalidFrozenMessageEscapeDoorProof();
 
+  /// @notice Raised when the Noir unprocessed-message verifier rejects the proof.
+  error InvalidUnprocessedMessageEscapeDoorProof();
+
   /// @notice Aztec-side wiring passed to the constructor as a struct so the constructor stays
   ///         under solc's stack-depth limit.
   struct AztecWiring {
@@ -213,6 +219,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     IRegistry registry;
     IVerifier frozenNotesEscapeDoorVerifier;
     IVerifier frozenMessageEscapeDoorVerifier;
+    IVerifier unprocessedMessageEscapeDoorVerifier;
     uint256 rollupVersion;
   }
 
@@ -237,6 +244,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     REGISTRY = _aztec.registry;
     FROZEN_NOTES_ESCAPE_DOOR_VERIFIER = _aztec.frozenNotesEscapeDoorVerifier;
     FROZEN_MESSAGE_ESCAPE_DOOR_VERIFIER = _aztec.frozenMessageEscapeDoorVerifier;
+    UNPROCESSED_MESSAGE_ESCAPE_DOOR_VERIFIER = _aztec.unprocessedMessageEscapeDoorVerifier;
     ROLLUP_VERSION = _aztec.rollupVersion;
   }
 
@@ -535,6 +543,86 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     UNDERLYING.safeTransfer(_recipient, _amount);
 
     emit WithdrawFromAztec(_recipient, _amount);
+  }
+
+  function withdrawUnprocessedMessage(
+    address _recipient,
+    uint256 _amount,
+    bytes32 _siloedNullifier,
+    bytes32 _messageHash,
+    uint256 _messageLeafIndex,
+    bytes32[] calldata _inboxSiblingPath,
+    bytes calldata _proof,
+    bytes calldata _teeSignature
+  ) external override(ITEEPortal) {
+    require($initialized, Uninitialized());
+    require($frozen, NotFrozen());
+    require(_siloedNullifier != bytes32(0), ZeroForcedExitNullifier());
+    require(!$isForcedExitNullifierSpent[_siloedNullifier], ForcedExitNullifierAlreadySpent(_siloedNullifier));
+
+    // Verify the message landed in the Inbox.
+    _verifyInboxMembership(_messageHash, _messageLeafIndex, _inboxSiblingPath);
+
+    // In the circuit we verify:
+    // 1. the message was not processed before the rollup got frozen,
+    // 2. the owner of the funds initiated the withdrawal (by verifying a signature,
+    // 3. the in-circuit computed nullifier matches the input value.
+    bytes32[] memory publicInputs =
+      _unprocessedMessageEscapeDoorPublicInputs(_recipient, _amount, _messageHash, _messageLeafIndex, _siloedNullifier);
+    require(
+      UNPROCESSED_MESSAGE_ESCAPE_DOOR_VERIFIER.verify(_proof, publicInputs), InvalidUnprocessedMessageEscapeDoorProof()
+    );
+
+    _validateUnprocessedMessageEscapeDoorTeeSignature(publicInputs, _teeSignature);
+
+    // All the checks passed so we add the message nullifier to the nullifier set and transfer the funds.
+    $isForcedExitNullifierSpent[_siloedNullifier] = true;
+
+    UNDERLYING.safeTransfer(_recipient, _amount);
+
+    emit WithdrawFromAztec(_recipient, _amount);
+  }
+
+  function _verifyInboxMembership(
+    bytes32 _messageHash,
+    uint256 _messageLeafIndex,
+    bytes32[] calldata _inboxSiblingPath
+  ) internal view {
+    uint256 subtreeSize = 1 << Constants.L1_TO_L2_MSG_SUBTREE_HEIGHT;
+    uint256 checkpointNumber = (_messageLeafIndex / subtreeSize) + Constants.INITIAL_CHECKPOINT_NUMBER;
+    MerkleLib.verifyMembership(
+      _inboxSiblingPath, _messageHash, _messageLeafIndex % subtreeSize, INBOX.getRoot(checkpointNumber)
+    );
+  }
+
+  /// @dev Build the public-input vector the unprocessed-message Noir verifier consumes and the TEE signs over.
+  function _unprocessedMessageEscapeDoorPublicInputs(
+    address _recipient,
+    uint256 _amount,
+    bytes32 _messageHash,
+    uint256 _messageLeafIndex,
+    bytes32 _siloedNullifier
+  ) internal view returns (bytes32[] memory) {
+    bytes32[] memory publicInputs = new bytes32[](UNPROCESSED_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT);
+    publicInputs[0] = bytes32(block.chainid);
+    publicInputs[1] = bytes32(ROLLUP_VERSION);
+    publicInputs[2] = bytes32(uint256(uint160(address(this))));
+    publicInputs[3] = $freezeArchive;
+    publicInputs[4] = bytes32(_amount);
+    publicInputs[5] = bytes32(uint256(uint160(_recipient)));
+    publicInputs[6] = _messageHash;
+    publicInputs[7] = bytes32(_messageLeafIndex);
+    publicInputs[8] = _siloedNullifier;
+    return publicInputs;
+  }
+
+  function _validateUnprocessedMessageEscapeDoorTeeSignature(
+    bytes32[] memory _publicInputs,
+    bytes calldata _teeSignature
+  ) internal view {
+    bytes32 finalDigest = sha256(abi.encodePacked(TEE_SIG_DOMAIN_UNPROCESSED_MESSAGE_ESCAPE_DOOR, _publicInputs));
+    address signer = ECDSA.recover(finalDigest, _teeSignature);
+    _assertTeeActive(signer);
   }
 
   /**

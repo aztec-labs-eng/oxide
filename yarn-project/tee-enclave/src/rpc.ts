@@ -15,6 +15,7 @@ import type {
   FrozenMessageEscapeDoorFinalizationInput,
   FrozenNotesEscapeDoorFinalizationInput,
   TokenOperation,
+  UnprocessedMessageEscapeDoorFinalizationInput,
 } from '@oxide/oxide-lib/types.js';
 import type { AttestationData } from '@oxide/tee-attestation/attestation_data.js';
 import { computeAttestationUserData } from '@oxide/tee-attestation/user_data.js';
@@ -106,6 +107,10 @@ export class EnclaveSession implements EnclaveDispatcher {
       case 'signFrozenMessageEscapeDoorFinalization':
         return await this.signer.signFrozenMessageEscapeDoorFinalization(
           params as FrozenMessageEscapeDoorFinalizationInput,
+        );
+      case 'signUnprocessedMessageEscapeDoorFinalization':
+        return await this.signer.signUnprocessedMessageEscapeDoorFinalization(
+          params as UnprocessedMessageEscapeDoorFinalizationInput,
         );
     }
   }

@@ -5,6 +5,7 @@
 import { InitialAccountData } from '@aztec/accounts/testing';
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
+import { InboxContract } from '@aztec/ethereum/contracts';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
@@ -23,6 +24,7 @@ import type { GetContractReturnType } from 'viem';
 
 import { AssertedTokenContract } from '../../artifacts/AssertedToken.js';
 import type { DeployedBridgeL1Contracts } from './bridge_factory.js';
+import { buildInboxSiblingPath } from './inbox_sibling_path.js';
 import type { RollupSetup } from './rollup_setup.js';
 
 /**
@@ -62,6 +64,7 @@ export class Bridge {
   readonly predicateAddress: EthAddress;
   readonly frozenNotesEscapeDoorVerifierAddress: EthAddress;
   readonly frozenMessageEscapeDoorVerifierAddress: EthAddress;
+  readonly unprocessedMessageEscapeDoorVerifierAddress: EthAddress;
   readonly portal: TEEPortalContract;
   readonly token: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>;
   readonly resolveSpendMetadata: SpendMetadataResolver;
@@ -87,6 +90,7 @@ export class Bridge {
     this.predicateAddress = l1Contracts.predicateAddress;
     this.frozenNotesEscapeDoorVerifierAddress = l1Contracts.frozenNotesEscapeDoorVerifierAddress;
     this.frozenMessageEscapeDoorVerifierAddress = l1Contracts.frozenMessageEscapeDoorVerifierAddress;
+    this.unprocessedMessageEscapeDoorVerifierAddress = l1Contracts.unprocessedMessageEscapeDoorVerifierAddress;
     this.portal = l1Contracts.portal;
     this.token = l1Contracts.token;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.context.initialFundedAccounts);
@@ -320,7 +324,7 @@ export class Bridge {
     messageLeafIndex: bigint;
   }): Promise<void> {
     await this.ensureFreezeArchiveResolvable();
-    const recipient = await this.resolveFrozenMessageRecipient(args.l2Recipient);
+    const recipient = await this.getFundedAccountsCompleteAddressAndTsk(args.l2Recipient);
     await l1Ops.withdrawFrozenMessage(
       this.l1Ctx(),
       {
@@ -332,14 +336,42 @@ export class Bridge {
     );
   }
 
+  async withdrawUnprocessedMessage(args: {
+    l1Recipient: EthAddress;
+    amount: bigint;
+    messageSecret: Fr;
+    l2Recipient: AztecAddress;
+    messageLeafIndex: bigint;
+  }): Promise<void> {
+    await this.ensureFreezeArchiveResolvable();
+    const recipient = await this.getFundedAccountsCompleteAddressAndTsk(args.l2Recipient);
+    const inbox = this.inboxContract();
+    const inboxSiblingPath = await buildInboxSiblingPath(inbox, args.messageLeafIndex);
+    await l1Ops.withdrawUnprocessedMessage(
+      this.l1Ctx(),
+      {
+        ...args,
+        l2RecipientAddressPreimage: recipient.addressPreimage,
+        l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+        inboxSiblingPath,
+      },
+      { waitForReceipt: true },
+    );
+  }
+
   /**
-   * Resolve a funded account's address preimage and master tagging secret key by address. Used by
-   * {@link withdrawFrozenMessage} to feed the frozen-message escape-door circuit's second-factor
-   * signature. Delegates to oxide-client's {@link buildSpendMetadata} so the key derivation matches
-   * the production code path; `creationTxHash` isn't used by the frozen-message route, so any
-   * placeholder works there.
+   * Read the L1 Inbox's `inProgress` checkpoint number.
    */
-  private async resolveFrozenMessageRecipient(
+  async getInboxInProgress(): Promise<bigint> {
+    return (await this.inboxContract().getState()).treeInProgress;
+  }
+
+  private inboxContract(): InboxContract {
+    const { l1Client, l1ContractAddresses } = this.rollupSetup.context.deployL1ContractsValues;
+    return new InboxContract(l1Client, l1ContractAddresses.inboxAddress);
+  }
+
+  private async getFundedAccountsCompleteAddressAndTsk(
     l2Recipient: AztecAddress,
   ): Promise<{ addressPreimage: CompleteAddress; masterTaggingSecretKey: GrumpkinScalar }> {
     const entry = this.rollupSetup.context.initialFundedAccounts.find(a => a.address.equals(l2Recipient));

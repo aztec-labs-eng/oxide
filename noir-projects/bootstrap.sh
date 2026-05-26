@@ -4,9 +4,10 @@
 # Usage:
 #   ./bootstrap.sh                              # build everything (default)
 #   ./bootstrap.sh contract                     # build asserted_token_contract only
-#   ./bootstrap.sh escape_door                  # build every escape-door circuit (frozen-notes + frozen-message)
+#   ./bootstrap.sh escape_door                  # build every escape-door circuit (frozen-notes + frozen-message + unprocessed-message)
 #   ./bootstrap.sh frozen_notes_escape_door     # build frozen_notes_escape_door only
 #   ./bootstrap.sh frozen_message_escape_door # build frozen_message_escape_door only
+#   ./bootstrap.sh unprocessed_message_escape_door # build unprocessed_message_escape_door only
 #   ./bootstrap.sh format                       # `nargo fmt` across every noir project
 #   ./bootstrap.sh format --check               # `nargo fmt --check` (CI mode, exits non-zero on diffs)
 #   ./bootstrap.sh test                         # `aztec-nargo test` across every noir project
@@ -84,6 +85,10 @@ build_frozen_message_escape_door() {
   build_escape_door_circuit frozen_message_escape_door
 }
 
+build_unprocessed_message_escape_door() {
+  build_escape_door_circuit unprocessed_message_escape_door
+}
+
 # Runs `nargo fmt` across every noir project alongside this script. Pass `--check` for CI mode
 # (exits non-zero on diffs without writing).
 format() {
@@ -136,6 +141,7 @@ shift || true
 build_escape_door() {
   build_frozen_notes_escape_door
   build_frozen_message_escape_door
+  build_unprocessed_message_escape_door
 }
 
 case "$cmd" in
@@ -143,14 +149,15 @@ case "$cmd" in
   contract)                       build_contract ;;
   escape_door)                    build_escape_door ;;
   frozen_notes_escape_door)       build_frozen_notes_escape_door ;;
-  frozen_message_escape_door)  build_frozen_message_escape_door ;;
+  frozen_message_escape_door)     build_frozen_message_escape_door ;;
+  unprocessed_message_escape_door) build_unprocessed_message_escape_door ;;
   format)                         format "$@" ;;
   test)                           test_cmd "$@" ;;
   clean)                          clean ;;
   clean-lite)                     clean_lite ;;
   *)
     echo "Unknown target: $cmd" >&2
-    echo "Usage: $0 [all|contract|escape_door|frozen_notes_escape_door|frozen_message_escape_door|format [--check]|test|clean|clean-lite]" >&2
+    echo "Usage: $0 [all|contract|escape_door|frozen_notes_escape_door|frozen_message_escape_door|unprocessed_message_escape_door|format [--check]|test|clean|clean-lite]" >&2
     exit 1
     ;;
 esac

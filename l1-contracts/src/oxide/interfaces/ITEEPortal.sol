@@ -112,5 +112,20 @@ interface ITEEPortal {
     bytes calldata _teeSignature
   ) external;
 
+  /**
+   * @notice Withdraw an L1 deposit whose L1->L2 message landed in the L1 inbox but was never absorbed into a proven L2
+   * block before the rollup got frozen.
+   */
+  function withdrawUnprocessedMessage(
+    address _recipient,
+    uint256 _amount,
+    bytes32 _siloedNullifier,
+    bytes32 _messageHash,
+    uint256 _messageLeafIndex,
+    bytes32[] calldata _inboxSiblingPath,
+    bytes calldata _proof,
+    bytes calldata _teeSignature
+  ) external;
+
   function isTeeActive(address _tee) external view returns (bool);
 }

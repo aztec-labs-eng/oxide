@@ -35,6 +35,10 @@ import {
   extractTeeNotes,
 } from '@oxide/oxide-lib/da_extractors.js';
 import {
+  computeUnprocessedMessageExitAuthMessage,
+  verifyGrumpkinPoseidonSignature,
+} from '@oxide/oxide-lib/escape_door_auth.js';
+import {
   computeClaimMessageHash,
   computeClaimMessageNullifier,
   computeWithdrawMessageHash,
@@ -69,6 +73,8 @@ import {
   TeeSignedData,
   type TeeSigner,
   TokenOperation,
+  UnprocessedMessageEscapeDoorFinalizationInput,
+  UnprocessedMessageEscapeDoorFinalizationOutput,
   splitSecpCoord,
 } from '@oxide/oxide-lib/types.js';
 
@@ -76,6 +82,7 @@ import { checkAncestorEffectsHints, checkAncestorEffectsHintsAtArchiveRoot } fro
 import {
   buildFrozenMessageEscapeDoorFinalDigest,
   buildFrozenNotesEscapeDoorFinalDigest,
+  buildUnprocessedMessageEscapeDoorFinalDigest,
   buildWithdrawalFinalDigest,
 } from './digest.js';
 import { Secp256k1Signer, publicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
@@ -713,6 +720,9 @@ export class LocalTeeSigner implements TeeSigner {
     });
     const signature = this.ecdsaSigner.sign(finalDigest);
 
+    // TODO(GK-637): Verify the auth signature here
+    // https://linear.app/aztec-labs/issue/GK-637/verify-auth-message-tsk-signature-in-tee-as-well
+
     return { nullifiers, publicInputs, finalDigest, signature };
   }
 
@@ -772,6 +782,89 @@ export class LocalTeeSigner implements TeeSigner {
     });
     const signature = this.ecdsaSigner.sign(finalDigest);
 
+    // TODO(GK-637): Verify the auth signature here
+    // https://linear.app/aztec-labs/issue/GK-637/verify-auth-message-tsk-signature-in-tee-as-well
+
     return { siloedNullifier, publicInputs, finalDigest, signature };
+  }
+
+  /**
+   * Mirror the checks in `noir-projects/unprocessed_message_escape_door/src/main.nr`, and if they all pass, sign
+   * the unprocessed message.
+   *
+   * Note: We re-run the linked circuit's checks because the TEE acts as a backup not only for L2's private side but
+   * for standard Noir circuits as well.
+   */
+  public async signUnprocessedMessageEscapeDoorFinalization(
+    input: UnprocessedMessageEscapeDoorFinalizationInput,
+  ): Promise<UnprocessedMessageEscapeDoorFinalizationOutput> {
+    const bridge = this.bridgeContext;
+
+    // 1. CONSTRAINING MESSAGE WAS NOT PROCESSED
+
+    // 1.1 Anchor `block_header` to the rightmost leaf of the frozen archive.
+    await verifyAnchorBlockIsFrozenArchiveTip({
+      anchorBlockHeader: input.blockHeader,
+      archiveMembershipWitness: input.blockHeaderArchiveMembershipWitness,
+      frozenArchiveRoot: input.frozenArchiveRoot,
+    });
+
+    // 1.2 Prove the rollup has never absorbed the message and hence that the message is unprocessed.
+    //
+    // We use ">=" and not ">" as next_available_leaf_index corresponds to the next smallest unused leaf index in
+    // the tree of the provided block header.
+
+    const nextAvailableLeafIndex = BigInt(input.blockHeader.state.l1ToL2MessageTree.nextAvailableLeafIndex);
+    if (input.messageLeafIndex.toBigInt() < nextAvailableLeafIndex) {
+      throw new Error(
+        `attempting to claim a processed message via the unprocessed message escape door: (messageLeafIndex ${input.messageLeafIndex} < nextAvailableLeafIndex ${nextAvailableLeafIndex})`,
+      );
+    }
+
+    // 2. VERIFYING L2_RECIPIENT SIGNATURE
+
+    // 2.1 Recompute the deposit's L1->L2 message hash using the bound bridge context (never the caller's claim of
+    // `l1_portal` — that's the implicit l1_portal binding we rely on).
+    const messageHash = computeClaimMessageHash(bridge, {
+      sharedSecret: input.messageSecret,
+      recipient: input.l2Recipient,
+      amount: input.amount,
+      messageLeafIndex: input.messageLeafIndex,
+    });
+
+    // 2.2 Constrain that the provided public keys + partial address correspond to `l2Recipient`.
+    await this.validateOwnerPreimage(input.l2Recipient, input.l2RecipientAddressPreimage);
+
+    // 2.3 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to both
+    // `messageHash` and `l1Recipient` so the the signature cannot be replayed.
+    const authMessage = await computeUnprocessedMessageExitAuthMessage(messageHash, input.l1Recipient);
+    const tpkM = input.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey;
+    if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignature, authMessage))) {
+      throw new Error(
+        `Unprocessed-message escape-door auth signature does not verify under tpk_m for ${input.l2Recipient}`,
+      );
+    }
+
+    // 3. CONSTRUCT TEE SIGNATURE
+
+    // 3.1 We could use the message hash directly as the TEEPortal nullifier, but computing the siloed message
+    // nullifier and sharing the nullifier set with the frozen-message path acts as a secondary check that the two
+    // paths cannot double-spend the same deposit.
+    const siloedNullifier = await computeClaimMessageNullifier(bridge.l2Bridge, messageHash);
+
+    // 3.2 Build public inputs in the layout `TEEPortal.withdrawUnprocessedMessage` rebuilds, digest, sign.
+    const { publicInputs, finalDigest } = buildUnprocessedMessageEscapeDoorFinalDigest({
+      bridge,
+      frozenArchiveRoot: input.frozenArchiveRoot,
+      amount: input.amount,
+      l1Recipient: input.l1Recipient,
+      messageHash,
+      messageLeafIndex: input.messageLeafIndex,
+      siloedNullifier,
+    });
+
+    const signature = this.ecdsaSigner.sign(finalDigest);
+
+    return { messageHash, siloedNullifier, publicInputs, finalDigest, signature };
   }
 }

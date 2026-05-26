@@ -30,6 +30,7 @@ import { produceArchivedEffectsHints } from './produce_ancestor_effects_hints.js
 import { fetchPublishedWithdrawals } from './published_withdrawal.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';
 import type { NullificationEffectData, SpendMetadataResolver } from './token_operations_collector.js';
+import { buildUnprocessedMessageEscapeDoorProof } from './unprocessed_message.js';
 
 /**
  * Per-submission context shared by the L1 finalize helpers. `portal` is the contract being
@@ -305,6 +306,48 @@ export async function withdrawFrozenMessage(
     args.l1Recipient,
     args.amount,
     finalization.siloedNullifier,
+    proof,
+    finalization.signature,
+    options,
+  );
+}
+
+export async function withdrawUnprocessedMessage(
+  ctx: L1SubmitContext,
+  args: {
+    archiveRoot?: Fr;
+    l1Recipient: EthAddress;
+    amount: bigint;
+    messageSecret: Fr;
+    l2Recipient: AztecAddress;
+    l2RecipientAddressPreimage: CompleteAddress;
+    l2RecipientMasterTaggingSecretKey: GrumpkinScalar;
+    messageLeafIndex: bigint;
+    inboxSiblingPath: Fr[];
+  },
+  options: WriteOptions = {},
+): Promise<ContractWriteResult> {
+  const frozenArchive = await resolveArchive(ctx.node, await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot));
+  const { proof, finalization } = await buildUnprocessedMessageEscapeDoorProof(ctx.portal, {
+    node: ctx.node,
+    signer: ctx.signer,
+    l2Token: ctx.contract,
+    frozenArchive,
+    l1Recipient: args.l1Recipient,
+    amount: args.amount,
+    messageSecret: args.messageSecret,
+    l2Recipient: args.l2Recipient,
+    l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
+    l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
+    messageLeafIndex: args.messageLeafIndex,
+  });
+  return await ctx.portal.withdrawUnprocessedMessage(
+    args.l1Recipient,
+    args.amount,
+    finalization.siloedNullifier,
+    finalization.messageHash,
+    args.messageLeafIndex,
+    args.inboxSiblingPath,
     proof,
     finalization.signature,
     options,

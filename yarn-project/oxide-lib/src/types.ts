@@ -179,18 +179,21 @@ export const K1NoteSignatureSchema = zodFor<K1NoteSignature>()(
   }),
 );
 
-/**
- * Grumpkin-Schnorr-Poseidon2 signature `(s, e)` split into 128-bit halves. Used by the
- * frozen-notes escape-door circuit, which verifies the owner's signature under `tpk_m`. Distinct
- * from the enclave's secp256k1 `K1NoteSignature` — the escape door is a user-side second
- * authorization factor, not a TEE attestation.
- */
 export interface GrumpkinPoseidonSignature {
   sLo: Fr;
   sHi: Fr;
   eLo: Fr;
   eHi: Fr;
 }
+
+export const GrumpkinPoseidonSignatureSchema = zodFor<GrumpkinPoseidonSignature>()(
+  z.object({
+    sLo: schemas.Fr,
+    sHi: schemas.Fr,
+    eLo: schemas.Fr,
+    eHi: schemas.Fr,
+  }),
+);
 
 export interface NoteData {
   amount: Fr;
@@ -539,6 +542,54 @@ export const FrozenMessageEscapeDoorFinalizationOutputSchema = zodFor<FrozenMess
   }),
 );
 
+export interface UnprocessedMessageEscapeDoorFinalizationInput {
+  frozenArchiveRoot: Fr;
+  amount: bigint;
+  l1Recipient: EthAddress;
+  messageSecret: Fr;
+  l2Recipient: AztecAddress;
+  l2RecipientAddressPreimage: CompleteAddress;
+  messageLeafIndex: Fr;
+  blockHeader: BlockHeader;
+  blockHeaderArchiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
+  authSignature: GrumpkinPoseidonSignature;
+}
+
+export const UnprocessedMessageEscapeDoorFinalizationInputSchema =
+  zodFor<UnprocessedMessageEscapeDoorFinalizationInput>()(
+    z.object({
+      frozenArchiveRoot: schemas.Fr,
+      amount: schemas.BigInt,
+      l1Recipient: EthAddress.schema,
+      messageSecret: schemas.Fr,
+      l2Recipient: AztecAddress.schema,
+      l2RecipientAddressPreimage: completeAddressSchema,
+      messageLeafIndex: schemas.Fr,
+      blockHeader: BlockHeader.schema,
+      blockHeaderArchiveMembershipWitness: archiveMembershipWitnessSchema,
+      authSignature: GrumpkinPoseidonSignatureSchema,
+    }),
+  );
+
+export interface UnprocessedMessageEscapeDoorFinalizationOutput {
+  messageHash: Fr;
+  siloedNullifier: Fr;
+  publicInputs: Fr[];
+  finalDigest: Buffer32;
+  signature: Signature;
+}
+
+export const UnprocessedMessageEscapeDoorFinalizationOutputSchema =
+  zodFor<UnprocessedMessageEscapeDoorFinalizationOutput>()(
+    z.object({
+      messageHash: schemas.Fr,
+      siloedNullifier: schemas.Fr,
+      publicInputs: z.array(schemas.Fr),
+      finalDigest: buffer32Schema,
+      signature: Signature.schema,
+    }),
+  );
+
 /**
  * Domain separator for TEE signatures. Prepended to the signed preimage so a
  * signature produced for a note attestation cannot be reused as an exit
@@ -630,6 +681,9 @@ export interface TeeSigner {
   signFrozenMessageEscapeDoorFinalization(
     input: FrozenMessageEscapeDoorFinalizationInput,
   ): Promise<FrozenMessageEscapeDoorFinalizationOutput>;
+  signUnprocessedMessageEscapeDoorFinalization(
+    input: UnprocessedMessageEscapeDoorFinalizationInput,
+  ): Promise<UnprocessedMessageEscapeDoorFinalizationOutput>;
 }
 
 /**

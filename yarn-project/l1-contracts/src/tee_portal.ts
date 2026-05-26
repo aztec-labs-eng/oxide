@@ -523,6 +523,33 @@ export class TEEPortalContract {
     );
   }
 
+  async withdrawUnprocessedMessage(
+    recipient: EthAddress,
+    amount: bigint,
+    siloedNullifier: Fr,
+    messageHash: Fr,
+    messageLeafIndex: bigint,
+    inboxSiblingPath: Fr[],
+    proof: Buffer,
+    teeSignature: Signature,
+    options: WriteOptions = {},
+  ): Promise<ContractWriteResult> {
+    return await this.writeToPortal(
+      cw =>
+        cw.withdrawUnprocessedMessage([
+          recipient.toString(),
+          amount,
+          siloedNullifier.toString(),
+          messageHash.toString(),
+          messageLeafIndex,
+          inboxSiblingPath.map(s => s.toString() as Hex),
+          `0x${proof.toString('hex')}`,
+          teeSignature.toString(),
+        ]),
+      options,
+    );
+  }
+
   // ─── event decoding ────────────────────────────────────────────────────────────────────────
 
   /**

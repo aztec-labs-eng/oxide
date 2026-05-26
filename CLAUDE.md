@@ -53,6 +53,14 @@ When editing code, check that the surrounding comments still describe what the c
 
 Sniff test: if the comment only makes sense to someone who remembers the prior implementation, rewrite it to describe what the code does now.
 
+## Doc-comment style: what and why, not how
+
+Doc comments should say what the thing is for and why it exists. Skip step-by-step implementation walkthroughs, formula reproductions, and verbatim restatements of constants.
+
+### Style
+
+- **Line width**: 120 characters (`printWidth: 120` in `.prettierrc.json`). Wrap comments and code at 120, not 80.
+
 ## Markdown style
 
 Markdown in this repo (notably DESIGN.md) is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the editor handles soft-wrap. Preserve that style on edits.

@@ -60,6 +60,7 @@ interface DeploymentEntry {
   predicate: string;
   frozenNotesEscapeDoorVerifier: string;
   frozenMessageEscapeDoorVerifier: string;
+  unprocessedMessageEscapeDoorVerifier: string;
   certManager: string;
   nitroValidator: string;
   token: string;
@@ -96,6 +97,7 @@ async function main() {
     predicate: requireFlag('predicate'),
     frozenNotesEscapeDoorVerifier: requireFlag('frozen-notes-escape-door-verifier'),
     frozenMessageEscapeDoorVerifier: requireFlag('frozen-message-escape-door-verifier'),
+    unprocessedMessageEscapeDoorVerifier: requireFlag('unprocessed-message-escape-door-verifier'),
     certManager: requireFlag('cert-manager'),
     nitroValidator: requireFlag('nitro-validator'),
     token: requireFlag('token'),

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds the L1 contracts and (re)generates the two escape-door Solidity verifiers
-# (frozen-notes-escape-door + frozen-message-escape-door).
+# Builds the L1 contracts and (re)generates the three escape-door Solidity verifiers
+# (frozen-notes-escape-door + frozen-message-escape-door + unprocessed-message-escape-door).
 #
 # Usage:
 #   ./bootstrap.sh                # generate + build (default)
@@ -82,6 +82,10 @@ generate() {
     "${FROZEN_MESSAGE_ESCAPE_DOOR_VK:-$ROOT/noir-projects/frozen_message_escape_door/target/keys/vk}" \
     src/oxide/generated/FrozenMessageEscapeDoorVerifier.sol \
     FrozenMessageEscapeDoorVerifier
+  generate_verifier \
+    "${UNPROCESSED_MESSAGE_ESCAPE_DOOR_VK:-$ROOT/noir-projects/unprocessed_message_escape_door/target/keys/vk}" \
+    src/oxide/generated/UnprocessedMessageEscapeDoorVerifier.sol \
+    UnprocessedMessageEscapeDoorVerifier
 }
 
 # Runs `forge fmt` against this package. The `[fmt]` block in `foundry.toml` (2-space indent,

@@ -12,6 +12,10 @@ export {
   FrozenMessageEscapeDoorVerifierAbi,
   FrozenMessageEscapeDoorVerifierBytecode,
 } from './abis/FrozenMessageEscapeDoorVerifier.js';
+export {
+  UnprocessedMessageEscapeDoorVerifierAbi,
+  UnprocessedMessageEscapeDoorVerifierBytecode,
+} from './abis/UnprocessedMessageEscapeDoorVerifier.js';
 export { MockCertManagerAbi, MockCertManagerBytecode } from './abis/MockCertManager.js';
 export { MockNitroValidatorAbi, MockNitroValidatorBytecode } from './abis/MockNitroValidator.js';
 export { MockPredicateAbi, MockPredicateBytecode } from './abis/MockPredicate.js';

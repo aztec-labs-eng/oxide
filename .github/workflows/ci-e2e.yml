@@ -162,6 +162,7 @@ jobs:
           - e2e_oxide_bridge
           - e2e_frozen_notes_escape_door
           - e2e_frozen_message_escape_door
+          - e2e_unprocessed_message_escape_door
     steps:
       - uses: actions/setup-node@v4
         with:

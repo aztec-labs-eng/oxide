@@ -51,7 +51,7 @@ jobs:
               { name: 'lint @oxide/* workspaces' },
               { name: 'jest @oxide/* workspaces with a `test` script' },
               { name: 'forge test + coverage (l1-contracts)' },
-              // ci-e2e: a build job bootstraps once, then a 3-way matrix runs
+              // ci-e2e: a build job bootstraps once, then a 4-way matrix runs
               // one e2e file per shard. The build check must be listed too —
               // a failed `build` skips the shards, and a skipped shard counts
               // as passing, so without this a broken bootstrap would slip
@@ -60,6 +60,7 @@ jobs:
               { name: 'e2e: e2e_oxide_bridge' },
               { name: 'e2e: e2e_frozen_notes_escape_door' },
               { name: 'e2e: e2e_frozen_message_escape_door' },
+              { name: 'e2e: e2e_unprocessed_message_escape_door' },
               { name: 'gitleaks scan' },
               // Path-filtered: only runs when `noir-projects/**` changes.
               // Treat its absence on this SHA as a non-blocking skip.
