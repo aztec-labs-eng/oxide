@@ -23,10 +23,13 @@ export interface ClaimPreimage {
   messageLeafIndex: Fr;
 }
 
-/** Caller-supplied L2->L1 exit values: the L1 destination and the amount the portal will release. */
+/** Caller-supplied L2->L1 exit values: the L1 destination, the amount the portal will release, and
+ *  the per-exit randomness the contract folded into the content hash. The randomness discriminates
+ *  exits in the same tx that share `(l1Recipient, amount)` so each gets a distinct message hash. */
 export interface ExitPreimage {
   l1Recipient: EthAddress;
   amount: bigint;
+  randomness: Fr;
 }
 
 /**
@@ -38,7 +41,7 @@ export function computeWithdrawMessageHash(bridge: BridgeContext, exit: ExitPrei
   return computeL2ToL1MessageHash({
     l2Sender: bridge.l2Bridge,
     l1Recipient: bridge.l1Portal,
-    content: getWithdrawContentHash(exit.l1Recipient, exit.amount),
+    content: getWithdrawContentHash(exit.l1Recipient, exit.amount, exit.randomness),
     rollupVersion: new Fr(bridge.rollupVersion),
     chainId: new Fr(bridge.l1ChainId),
   });

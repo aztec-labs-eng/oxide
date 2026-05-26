@@ -1,6 +1,7 @@
 use aztec::macros::aztec;
 
 mod k1_verify;
+mod randomness;
 mod asserted_note;
 mod effects;
 mod validation;
@@ -14,7 +15,7 @@ mod utils;
 #[aztec(::aztec::macros::AztecConfig::new().custom_message_handler(crate::delivery::note_handler))]
 pub contract AssertedToken {
     use crate::{
-        asserted_note::{AssertedNote, store_note_index},
+        asserted_note::AssertedNote,
         da::{
             load_tee_metadata_da_capsule, prepare_tee_exit_message_hashes_da_component_logs,
             prepare_tee_notes_da_component_logs, prepare_tee_required_nullifiers_da_component_logs,
@@ -22,6 +23,7 @@ pub contract AssertedToken {
         },
         delivery::deliver_note,
         effects::emit_nullification_effect,
+        randomness::{next_randomness, store_randomness_index},
         withdrawal::publish_withdrawal,
     };
     use asserted_token_lib::content_hash::{
@@ -131,14 +133,14 @@ pub contract AssertedToken {
         crate::balance::balance_of_with_offset(self.storage.balances.at(owner), 0)
     }
 
-    /// Resets the persistent note-index capsule to 0. Intended to be the first call in any
+    /// Resets the persistent randomness-index capsule to 0. Intended to be the first call in any
     /// BatchCall that creates notes, so that every simulation pass lands on
     /// the same randomness sequence.
     /// We'd be able to remove this if we had transient storage in the simulator (we only have read only transient storage).
     #[external("private")]
-    fn reset_note_index() {
+    fn reset_randomness_index() {
         // Safety: capsule writes are PXE-local and unconstrained.
-        unsafe { store_note_index(self.context.this_address(), 0) };
+        unsafe { store_randomness_index(self.context.this_address(), 0) };
     }
 
     // Consumes one L1 -> L2 claim message and credits `amount` into `recipient`'s
@@ -194,9 +196,13 @@ pub contract AssertedToken {
             );
         }
 
-        let content_hash = get_withdraw_content_hash(l1_recipient, amount);
+        // Safety: Randomness is a prover-chosen value; uniqueness across exits in this tx is
+        // structurally guaranteed by `next_randomness` advancing its index counter each call.
+        let randomness = unsafe { next_randomness(self.context.this_address()) };
+
+        let content_hash = get_withdraw_content_hash(l1_recipient, amount, randomness);
         self.context.message_portal(portal, content_hash);
-        publish_withdrawal(self.context, content_hash, l1_recipient, amount);
+        publish_withdrawal(self.context, content_hash, l1_recipient, amount, randomness);
     }
 
     #[external("private")]

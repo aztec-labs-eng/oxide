@@ -67,9 +67,7 @@ library TEERegistrationLib {
   /**
    * @notice Binding stored under `mapping(address tee => TEEBinding) $teeBindings`. The eth
    *         address is the storage key. `pcr0Hash` doubles as the registered flag (zero => never
-   *         registered) and as a live link into `$approvedTeePcr0`: the portal treats a TEE as
-   *         disabled the moment its PCR0 leaves the allow-list, without having to walk every
-   *         binding when the owner revokes a measurement.
+   *         registered) and records which approved measurement attested this TEE.
    */
   struct TEEBinding {
     bytes32 pcr0Hash;
@@ -99,7 +97,7 @@ library TEERegistrationLib {
     bytes32 encPubKeyY;
   }
 
-  /// @notice Emitted by `registerTee` and `verifyCACert` / `setApprovedPcr0`. Declared on the lib
+  /// @notice Emitted by `registerTee` and `verifyCACert` / `approvePcr0`. Declared on the lib
   ///         so the registration lifecycle lives in one place; emitted from the calling contract's
   ///         address (i.e. the portal).
   event TEEAdded(
@@ -111,7 +109,7 @@ library TEERegistrationLib {
     bytes32 messageKey,
     uint256 index
   );
-  event TEEPcr0ApprovalUpdated(bytes32 indexed pcr0Hash, bool approved);
+  event TEEPcr0Approved(bytes32 indexed pcr0Hash);
   event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
   event TEEClientCertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
   event TEEAttestationHashStaged(bytes32 indexed attestationTbsKeccak);
@@ -126,6 +124,9 @@ library TEERegistrationLib {
   error OffCurveTEEPubKey();
   /// @notice Raised when registering a TEE that's already in `$teeBindings`.
   error AlreadyRegistered();
+  /// @notice Raised when the owner tries to approve `bytes32(0)`. `pcr0Hash == 0` is the sentinel
+  ///         for "no binding" in `$teeBindings`; refusing it on input keeps that meaning intact.
+  error ZeroTEEPcr0Hash();
   /// @notice Raised when the Nitro attestation does not include PCR0.
   error MissingTEEPcr0();
   /// @notice Raised when the Nitro attestation PCR0 is not approved for registration.
@@ -136,16 +137,14 @@ library TEERegistrationLib {
   error InvalidTEERegistrationUserData();
 
   /**
-   * @notice Toggle a Nitro PCR0 measurement in the portal's allow-list and emit the corresponding
-   *         event from the portal address.
+   * @notice Add a Nitro PCR0 measurement to the portal's allow-list and emit the corresponding
+   *         event from the portal address. The allow-list is append-only: once a PCR0 is approved,
+   *         every TEE bound under it remains active for the lifetime of the portal.
    */
-  function setApprovedPcr0(
-    mapping(bytes32 pcr0Hash => bool approved) storage _approvedPcr0,
-    bytes32 _pcr0Hash,
-    bool _approved
-  ) internal {
-    _approvedPcr0[_pcr0Hash] = _approved;
-    emit TEEPcr0ApprovalUpdated(_pcr0Hash, _approved);
+  function approvePcr0(mapping(bytes32 pcr0Hash => bool approved) storage _approvedPcr0, bytes32 _pcr0Hash) internal {
+    require(_pcr0Hash != bytes32(0), ZeroTEEPcr0Hash());
+    _approvedPcr0[_pcr0Hash] = true;
+    emit TEEPcr0Approved(_pcr0Hash);
   }
 
   /**

@@ -170,10 +170,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Raised when the TEE signature recovers a signer that was never registered via
   ///         `registerTee` (no binding exists for the recovered address).
   error UnregisteredTEE();
-  /// @notice Raised when the recovered signer is registered but its PCR0 is not in
-  ///         `$approvedTeePcr0`. Revoking a PCR0 disables every binding minted under it instantly,
-  ///         without having to walk the bindings map.
-  error DisabledTEE();
   /// @notice Raised when a deposit amount exceeds `type(uint128).max`, which is the
   /// largest value the L2 `claim` path (taking `u128`) can accept.
   error AmountTooLarge();
@@ -244,9 +240,12 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     ROLLUP_VERSION = _aztec.rollupVersion;
   }
 
-  /// @notice Add or remove a Nitro PCR0 measurement that may register TEEs permissionlessly.
-  function setApprovedTeePcr0(bytes32 _pcr0Hash, bool _approved) external override(ITEEPortal) onlyOwner {
-    TEERegistrationLib.setApprovedPcr0($approvedTeePcr0, _pcr0Hash, _approved);
+  /// @notice Add a Nitro PCR0 measurement to the allow-list of images that may register TEEs
+  ///         permissionlessly. The allow-list is append-only: once approved, a PCR0 remains
+  ///         approved for the lifetime of the portal. To stop trusting a measurement after the
+  ///         fact, the owner must `freeze` the portal and let users exit through the escape door.
+  function approveTeePcr0(bytes32 _pcr0Hash) external override(ITEEPortal) onlyOwner {
+    TEERegistrationLib.approvePcr0($approvedTeePcr0, _pcr0Hash);
   }
 
   /**
@@ -391,8 +390,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    *      `OUTBOX.consume` is the source of truth for membership and leaf consumption.
    */
   function withdraw(
-    address _recipient,
-    uint256 _amount,
+    WithdrawContent calldata _content,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _path,
@@ -405,7 +403,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(!$isWithdrawalSpent[_withdrawalDigest], WithdrawalAlreadyClaimed());
     $isWithdrawalSpent[_withdrawalDigest] = true;
 
-    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_recipient, _amount);
+    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_content);
 
     bytes32 archiveRoot = ROLLUP.archiveAt(_checkpointNumber);
     require(archiveRoot != bytes32(0), UnknownCheckpoint());
@@ -417,9 +415,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
     OUTBOX.consume(message, Epoch.wrap(_epochNumber), _leafIndex, _path);
 
-    UNDERLYING.safeTransfer(_recipient, _amount);
+    UNDERLYING.safeTransfer(_content.recipient, _content.amount);
 
-    emit WithdrawFromAztec(_recipient, _amount);
+    emit WithdrawFromAztec(_content.recipient, _content.amount);
   }
 
   /**
@@ -546,8 +544,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    *      outbox nullifier remains the source of truth for replay protection.
    */
   function withdrawPendingMessage(
-    address _recipient,
-    uint256 _amount,
+    WithdrawContent calldata _content,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _frozenPath,
@@ -561,7 +558,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(!$isWithdrawalSpent[_withdrawalDigest], WithdrawalAlreadyClaimed());
     $isWithdrawalSpent[_withdrawalDigest] = true;
 
-    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_recipient, _amount);
+    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_content);
     bytes32 messageHash = Hash.sha256ToField(message);
 
     _validateWithdrawalTeeSignature($freezeArchive, _withdrawalDigest, messageHash, _teeSignature);
@@ -573,30 +570,26 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
     OUTBOX.consume(message, Epoch.wrap(_epochNumber), _leafIndex, _currentPath);
 
-    UNDERLYING.safeTransfer(_recipient, _amount);
+    UNDERLYING.safeTransfer(_content.recipient, _content.amount);
 
-    emit WithdrawFromAztec(_recipient, _amount);
+    emit WithdrawFromAztec(_content.recipient, _content.amount);
   }
 
-  /// @dev A TEE counts as active iff it has been registered (`pcr0Hash != 0`) AND that PCR0 is
-  ///      still in the approved set. Removing the PCR0 from `$approvedTeePcr0` instantly disables
-  ///      every binding minted under it.
+  /// @dev A TEE counts as active if it has been registered (`pcr0Hash != 0`). Registration
+  ///      requires an approved PCR0, and the allow-list is append-only, so a non-zero binding
+  ///      implies an approved measurement.
   function isTeeActive(address _tee) external view override(ITEEPortal) returns (bool) {
-    bytes32 pcr0Hash = $teeBindings[_tee].pcr0Hash;
-    return pcr0Hash != bytes32(0) && $approvedTeePcr0[pcr0Hash];
+    return $teeBindings[_tee].pcr0Hash != bytes32(0);
   }
 
-  /// @dev Like `isTeeActive`, but reverts with the precise reason — `UnregisteredTEE` for an
-  ///      unknown signer, `DisabledTEE` for a known signer whose PCR0 has been revoked. Use at
-  ///      TEE-signature gates so callers can distinguish "you signed with the wrong key" from
-  ///      "we revoked this enclave image."
+  /// @dev Like `isTeeActive`, but reverts with `UnregisteredTEE` for an unknown signer. Use at
+  ///      TEE-signature gates so callers get an explicit "you signed with the wrong key" error
+  ///      instead of a generic revert.
   function _assertTeeActive(address _tee) internal view {
-    bytes32 pcr0Hash = $teeBindings[_tee].pcr0Hash;
-    require(pcr0Hash != bytes32(0), UnregisteredTEE());
-    require($approvedTeePcr0[pcr0Hash], DisabledTEE());
+    require($teeBindings[_tee].pcr0Hash != bytes32(0), UnregisteredTEE());
   }
 
-  function _buildWithdrawalMessage(address _recipient, uint256 _amount)
+  function _buildWithdrawalMessage(WithdrawContent calldata _content)
     internal
     view
     returns (DataStructures.L2ToL1Msg memory)
@@ -604,7 +597,11 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     return DataStructures.L2ToL1Msg({
       sender: DataStructures.L2Actor({actor: $l2Bridge, version: ROLLUP_VERSION}),
       recipient: DataStructures.L1Actor({actor: address(this), chainId: block.chainid}),
-      content: Hash.sha256ToField(abi.encodeWithSignature("withdraw(address,uint256)", _recipient, _amount))
+      content: Hash.sha256ToField(
+        abi.encodeWithSignature(
+          "withdraw(address,uint256,uint256)", _content.recipient, _content.amount, _content.randomness
+        )
+      )
     });
   }
 

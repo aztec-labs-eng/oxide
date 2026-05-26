@@ -1,4 +1,4 @@
-use super::{k1_verify::Signature, strict_mode::is_strict_mode};
+use super::{k1_verify::Signature, randomness::next_randomness, strict_mode::is_strict_mode};
 use asserted_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
 use aztec::{
     context::PrivateContext,
@@ -67,48 +67,6 @@ impl AssertedNote {
 
         Self { amount, randomness, signature }
     }
-}
-
-// A nonce for creating randomness for notes, that can be repeatable by setting the note index manually.
-global ASSERTED_TOKEN_NOTE_INDEX_CAPSULE_SLOT: Field =
-    sha256_to_field("ASSERTED_TOKEN::NOTE_INDEX".as_bytes());
-
-unconstrained fn next_note_index(contract_address: AztecAddress) -> Field {
-    let current_index = capsules::load(
-        contract_address,
-        ASSERTED_TOKEN_NOTE_INDEX_CAPSULE_SLOT,
-        AztecAddress::zero(),
-    )
-        .unwrap_or(0);
-
-    store_note_index(contract_address, current_index + 1);
-
-    current_index
-}
-
-pub unconstrained fn store_note_index(contract_address: AztecAddress, note_index: Field) {
-    capsules::store(
-        contract_address,
-        ASSERTED_TOKEN_NOTE_INDEX_CAPSULE_SLOT,
-        note_index,
-        AztecAddress::zero(),
-    )
-}
-
-pub global ASSERTED_TOKEN_SEED_CAPSULE_SLOT: Field =
-    sha256_to_field("ASSERTED_TOKEN::RANDOMNESS_SEED".as_bytes());
-
-unconstrained fn next_randomness(contract_address: AztecAddress) -> Field {
-    let seed = capsules::load(
-        contract_address,
-        ASSERTED_TOKEN_SEED_CAPSULE_SLOT,
-        AztecAddress::zero(),
-    )
-        .unwrap();
-
-    let note_index = next_note_index(contract_address);
-
-    poseidon2_hash([seed, note_index as Field])
 }
 
 /// Slot under which we record the creation tx hash of a discovered note, keyed by the

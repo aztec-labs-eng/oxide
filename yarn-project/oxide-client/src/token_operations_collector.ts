@@ -1,6 +1,7 @@
 import { ARCHIVE_HEIGHT } from '@aztec/constants';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { GrumpkinScalar } from '@aztec/foundation/curves/grumpkin';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
@@ -54,6 +55,10 @@ const NULLIFICATION_EFFECT_LEN = 13;
 //   [4] storage_slot (Field)
 const INSERTION_EFFECT_LEN = 5;
 
+// WithdrawalEffect serialization layout (from effects.nr):
+//   [0] typ (u8), [1] recipient (EthAddress as Field), [2] amount (u128), [3] randomness (Field)
+const WITHDRAWAL_EFFECT_LEN = 4;
+
 export interface NullificationEffectData {
   amount: Fr;
   owner: AztecAddress;
@@ -82,6 +87,13 @@ export interface InsertionEffectData {
 export interface CollectedTokenEffects {
   nullifiedNotes: NullificationEffectData[];
   createdNotes: NoteData[];
+  /**
+   * L2->L1 exits the burn tx emitted, in contract-walk order. Each carries the
+   * `(l1Recipient, amount, randomness)` triple the L1 portal needs to reconstruct the message hash
+   * and release funds. `randomness` is contract-derived via `next_randomness` so duplicates within
+   * a tx are structurally impossible.
+   */
+  withdrawals: OutboxExit[];
   /**
    * Notes whose insertion was squashed against a same-tx, same-phase nullification. The kernel
    * makes these transient (never lands them in the note hash tree), but the contract still
@@ -146,6 +158,7 @@ export function collectTokenEffects(
 
   const nullifiedNotes: NullificationEffectData[] = [];
   const createdNotes: NoteData[] = [];
+  const withdrawals: OutboxExit[] = [];
 
   for (const effect of tokenOffchainEffects) {
     if (effect.data.length === 0) {
@@ -167,14 +180,14 @@ export function collectTokenEffects(
         break;
       }
       case WITHDRAWAL_EFFECT_TYPE:
-        // TODO: Collect withdrawal effects.
+        withdrawals.push(parseWithdrawalEffect(effect.data));
         break;
       default:
         throw new Error(`Unknown effect type ${typ}`);
     }
   }
 
-  return squashTransientPairs(nullifiedNotes, createdNotes);
+  return squashTransientPairs(nullifiedNotes, createdNotes, withdrawals);
 }
 
 /**
@@ -189,7 +202,6 @@ export function collectTokenEffects(
  */
 export interface BridgeAssertions {
   deposits: DepositClaim[];
-  exits: OutboxExit[];
 }
 
 export async function buildTokenOperation(
@@ -260,7 +272,7 @@ export async function buildTokenOperation(
     spentNotes,
     createdNotes: collected.createdNotes,
     deposits: bridge?.deposits ?? [],
-    exits: bridge?.exits ?? [],
+    exits: collected.withdrawals,
   };
 }
 
@@ -301,6 +313,17 @@ function parseInsertionEffect(data: Fr[]): InsertionEffectData {
   };
 }
 
+function parseWithdrawalEffect(data: Fr[]): OutboxExit {
+  if (data.length !== WITHDRAWAL_EFFECT_LEN) {
+    throw new Error(`Expected ${WITHDRAWAL_EFFECT_LEN} fields for WithdrawalEffect, got ${data.length}`);
+  }
+  return {
+    l1Recipient: EthAddress.fromField(data[1]),
+    amount: data[2].toBigInt(),
+    randomness: data[3],
+  };
+}
+
 /**
  * Drop create+nullify pairs that target a note created in this same tx in the same execution
  * phase. See `collectTokenEffects` for the predicate.
@@ -312,6 +335,7 @@ function parseInsertionEffect(data: Fr[]): InsertionEffectData {
 function squashTransientPairs(
   nullifiedNotes: NullificationEffectData[],
   createdNotes: NoteData[],
+  withdrawals: OutboxExit[],
 ): CollectedTokenEffects {
   const insertionsByKey = new Map<string, number[]>();
   createdNotes.forEach((note, i) => {
@@ -355,7 +379,12 @@ function squashTransientPairs(
   createdNotes.forEach((note, i) => {
     (squashedInsertionIndices.has(i) ? squashedTransientNotes : remainingCreated).push(note);
   });
-  return { nullifiedNotes: remainingNullified, createdNotes: remainingCreated, squashedTransientNotes };
+  return {
+    nullifiedNotes: remainingNullified,
+    createdNotes: remainingCreated,
+    withdrawals,
+    squashedTransientNotes,
+  };
 }
 
 function noteKey({ owner, randomness, amount }: { owner: AztecAddress; randomness: Fr; amount: Fr }): string {

@@ -128,14 +128,14 @@ async function main() {
   // ──────────────────────────────────────────────────────────────────────
   const pcr0Hash = getPcr0Hash(attestation);
 
-  // `setApprovedTeePcr0` is the portal-owner allowlist call. For `--env dev` it's still the deployer
+  // `approveTeePcr0` is the portal-owner allowlist call. For `--env dev` it's still the deployer
   // EOA (cd-dev's bridge-deployer-key), so we run it inline. Staging/prod will move this behind a
   // multisig in a future env; the explicit guard makes that boundary easy to spot.
   if (env === 'dev' || env === 'local') {
     console.log('Approving PCR0 on the portal...');
-    await expectL1Success('setApprovedTeePcr0', portal.setApprovedTeePcr0(pcr0Hash, true, { waitForReceipt: true }));
+    await expectL1Success('approveTeePcr0', portal.approveTeePcr0(pcr0Hash, { waitForReceipt: true }));
   } else {
-    throw new Error(`register_enclave: setApprovedTeePcr0 path not wired for env=${env}`);
+    throw new Error(`register_enclave: approveTeePcr0 path not wired for env=${env}`);
   }
 
   const { ca: caStagingEntries, client: leafStagingEntry, leafCertHash } = getCertStagingEntries(attestation);

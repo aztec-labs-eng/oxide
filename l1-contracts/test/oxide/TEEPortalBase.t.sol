@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
+import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
 import {IPredicate} from "@oxide/IPredicate.sol";
 import {MockPredicate} from "@oxide/mocks/MockPredicate.sol";
 import {OxideTestERC20} from "@oxide/mocks/OxideTestERC20.sol";
@@ -82,7 +83,7 @@ abstract contract TEEPortalBase is Test {
     bytes32 messageKey,
     uint256 index
   );
-  event TEEPcr0ApprovalUpdated(bytes32 indexed pcr0Hash, bool approved);
+  event TEEPcr0Approved(bytes32 indexed pcr0Hash);
   event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
 
   address internal teeSigner;
@@ -91,6 +92,7 @@ abstract contract TEEPortalBase is Test {
   struct WithdrawParams {
     address recipient;
     uint256 amount;
+    uint256 randomness;
     uint256 epochNumber;
     uint256 leafIndex;
     uint256 checkpointNumber;
@@ -179,7 +181,7 @@ abstract contract TEEPortalBase is Test {
     bytes memory attestationTbs = bytes.concat(TEST_TEE_PCR0, abi.encodePacked(userData));
 
     vm.prank(OWNER);
-    portal.setApprovedTeePcr0(keccak256(TEST_TEE_PCR0), true);
+    portal.approveTeePcr0(keccak256(TEST_TEE_PCR0));
     nitroValidator.setRegistrationPtrs(uint64(block.timestamp * 1000), 0, 48);
     portal.registerTee(
       attestationTbs, hex"1234", TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y
@@ -206,6 +208,7 @@ abstract contract TEEPortalBase is Test {
     p = WithdrawParams({
       recipient: USER,
       amount: 75 ether,
+      randomness: 0xDEC0DE,
       epochNumber: 9,
       leafIndex: 3,
       checkpointNumber: DEFAULT_CHECKPOINT_NUMBER,
@@ -214,17 +217,20 @@ abstract contract TEEPortalBase is Test {
     });
   }
 
-  function _messageHash(address _recipient, uint256 _amount) internal view returns (bytes32) {
+  function _messageHash(address _recipient, uint256 _amount, uint256 _randomness) internal view returns (bytes32) {
     DataStructures.L2ToL1Msg memory message = DataStructures.L2ToL1Msg({
       sender: DataStructures.L2Actor({actor: L2_BRIDGE, version: ROLLUP_VERSION}),
       recipient: DataStructures.L1Actor({actor: address(portal), chainId: block.chainid}),
-      content: Hash.sha256ToField(abi.encodeWithSignature("withdraw(address,uint256)", _recipient, _amount))
+      content: Hash.sha256ToField(
+        abi.encodeWithSignature("withdraw(address,uint256,uint256)", _recipient, _amount, _randomness)
+      )
     });
     return Hash.sha256ToField(message);
   }
 
   function _finalDigest(WithdrawParams memory p) internal view returns (bytes32) {
-    return _teeWithdrawalFinalDigest(p.archiveRoot, p.withdrawalDigest, _messageHash(p.recipient, p.amount));
+    return
+      _teeWithdrawalFinalDigest(p.archiveRoot, p.withdrawalDigest, _messageHash(p.recipient, p.amount, p.randomness));
   }
 
   function _frozenNotesEscapeDoorFinalDigest(WithdrawParams memory p, bytes32[] memory _nullifiers)
@@ -261,10 +267,12 @@ abstract contract TEEPortalBase is Test {
     return sha256(abi.encodePacked(portal.TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR(), _publicInputs));
   }
 
+  function _content(WithdrawParams memory p) internal pure returns (ITEEPortal.WithdrawContent memory) {
+    return ITEEPortal.WithdrawContent({recipient: p.recipient, amount: p.amount, randomness: p.randomness});
+  }
+
   function _withdraw(WithdrawParams memory p, bytes32[] memory _path, bytes memory _signature) internal {
-    portal.withdraw(
-      p.recipient, p.amount, p.epochNumber, p.leafIndex, _path, p.checkpointNumber, p.withdrawalDigest, _signature
-    );
+    portal.withdraw(_content(p), p.epochNumber, p.leafIndex, _path, p.checkpointNumber, p.withdrawalDigest, _signature);
   }
 
   function _withdrawWithCheckpoint(
@@ -273,9 +281,7 @@ abstract contract TEEPortalBase is Test {
     uint256 _checkpointNumber,
     bytes memory _signature
   ) internal {
-    portal.withdraw(
-      p.recipient, p.amount, p.epochNumber, p.leafIndex, _path, _checkpointNumber, p.withdrawalDigest, _signature
-    );
+    portal.withdraw(_content(p), p.epochNumber, p.leafIndex, _path, _checkpointNumber, p.withdrawalDigest, _signature);
   }
 
   function _withdrawPendingMessage(
@@ -286,7 +292,7 @@ abstract contract TEEPortalBase is Test {
     bytes memory _signature
   ) internal {
     portal.withdrawPendingMessage(
-      p.recipient, p.amount, p.epochNumber, _leafIndex, _frozenPath, _currentPath, p.withdrawalDigest, _signature
+      _content(p), p.epochNumber, _leafIndex, _frozenPath, _currentPath, p.withdrawalDigest, _signature
     );
   }
 

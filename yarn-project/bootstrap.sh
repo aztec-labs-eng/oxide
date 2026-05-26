@@ -7,6 +7,8 @@
 #   ./bootstrap.sh format <pkg> [<pkg>…]  — restrict to specific workspace dirs (e.g. `format end-to-end-oxide`)
 #   ./bootstrap.sh lint            — eslint across every @oxide workspace's `src/`
 #   ./bootstrap.sh lint:fix        — eslint --fix across every @oxide workspace's `src/`
+#   ./bootstrap.sh test            — `yarn run test` in every @oxide workspace that defines one;
+#                                    excludes @oxide/end-to-end (those tests live behind `test:e2e`)
 #   ./bootstrap.sh clean           — `git clean -ffdx .` — nuke every untracked path under yarn-project/
 #                                    (incl. node_modules/, dest/, src/abis/)
 #   ./bootstrap.sh clean-lite      — remove only what `build` produces (dest/, codegen, src/abis, relinks);
@@ -107,6 +109,33 @@ function lint_fix {
   yarn workspaces foreach -A --include '@oxide/*' run lint:fix
 }
 
+# Runs the `test` script of every @oxide workspace that defines one, skipping @oxide/end-to-end
+# (those tests live behind `test:e2e` and need their own anvil/sandbox lifecycle — see
+# `end-to-end-oxide/scripts/run_e2e_serial.sh`). Continues across workspaces on failure so a
+# broken package doesn't hide failures in the others, then exits non-zero if any package failed.
+function test_cmd {
+  local failed=()
+  # `yarn workspaces list --json` emits one `{location, name}` object per line. We want every
+  # @oxide/* workspace whose package.json has a `scripts.test` entry, except end-to-end.
+  while IFS= read -r line; do
+    local loc name
+    loc=$(echo "$line"   | sed -n 's/.*"location":"\([^"]*\)".*/\1/p')
+    name=$(echo "$line"  | sed -n 's/.*"name":"\([^"]*\)".*/\1/p')
+    case "$name" in @oxide/*) ;; *) continue ;; esac
+    [ "$name" = "@oxide/end-to-end" ] && continue
+    # Skip packages without a `test` script — quieter than letting yarn print "Command not found".
+    node -e "process.exit(require('./$loc/package.json').scripts?.test?0:1)" || continue
+    echo "==> test $name"
+    if ! yarn workspace "$name" run test; then
+      failed+=("$name")
+    fi
+  done < <(yarn workspaces list --json)
+  if [ "${#failed[@]}" -gt 0 ]; then
+    echo "yarn test failures in: ${failed[*]}" >&2
+    return 1
+  fi
+}
+
 # Reverses `build` build outputs only — does NOT touch `node_modules/` (that's a `yarn install`
 # artifact, recovered cheaply on the next `build`), and does NOT touch hand-authored files like
 # `end-to-end-oxide/artifacts/l1_artifacts.ts` or `scripts/artifacts/sponsored_fpc_v4.2.0.json`.
@@ -148,6 +177,9 @@ case "$cmd" in
   lint:fix)
     lint_fix
     ;;
+  test)
+    test_cmd
+    ;;
   clean)
     clean
     ;;
@@ -156,7 +188,7 @@ case "$cmd" in
     ;;
   *)
     echo "Unknown command: $cmd" >&2
-    echo "Usage: $0 [build|format [--check] [<pkg>...]|lint|lint:fix|clean|clean-lite]" >&2
+    echo "Usage: $0 [build|format [--check] [<pkg>...]|lint|lint:fix|test|clean|clean-lite]" >&2
     exit 1
     ;;
 esac

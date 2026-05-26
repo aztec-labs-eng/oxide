@@ -265,7 +265,7 @@ export class BridgeFactory {
     // map key in pure TS. Mirrors `NitroValidator.decodeAttestationTbs` byte-for-byte.
     const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(fixture.attestationCose);
 
-    await portal.setApprovedTeePcr0(hashPcr0(pcr0), true, { waitForReceipt: true });
+    await portal.approveTeePcr0(hashPcr0(pcr0), { waitForReceipt: true });
 
     // Stage Nitro CA intermediates + leaf cert + COSE-Sign1 verify (SHA-384, then ECDSA) in the
     // cert manager / validator so `registerTee` only does CBOR parsing + storage writes. Under

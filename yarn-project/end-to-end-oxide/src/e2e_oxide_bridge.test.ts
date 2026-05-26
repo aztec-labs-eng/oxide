@@ -99,14 +99,14 @@ describe('e2e_oxide_bridge', () => {
         if (scenario === BridgeExitScenario.FrozenWithdraw) {
           logger.info('Freezing TEEPortal');
           await bridge.freeze();
-          await bridge.completeFrozenWithdraw(initiation, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT);
+          await bridge.completeFrozenWithdraw(initiation, 0 /* exit_index */);
         } else if (scenario === BridgeExitScenario.PublishedWithdraw) {
           // Only the burn tx hash is passed through — `completeWithdrawPublished` rebuilds everything
           // else from on-chain state, including the exit signature.
           logger.info('Finalising via withdrawPublished (burn tx hash only)');
-          await bridge.completeWithdrawPublished(initiation.receipt.txHash);
+          await bridge.completeWithdrawPublished(initiation.receipt.txHash, 0 /* exit_index */);
         } else {
-          await bridge.completeWithdraw(initiation, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT);
+          await bridge.completeWithdraw(initiation, 0 /* exit_index */);
         }
 
         // Verify the L1 balance of the recipient and the bridge balance after the withdrawal.
@@ -222,10 +222,59 @@ describe('e2e_oxide_bridge', () => {
 
         await rollupSetup.waitForReceiptProven(initiation.receipt);
 
-        await bridge.completeWithdraw(initiation, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT);
+        await bridge.completeWithdraw(initiation, 0 /* exit_index */);
 
         expect(await bridge.getBridgeBalance()).toBe(DEPOSIT_AMOUNT - WITHDRAW_AMOUNT);
       });
+    });
+
+    describe('multi-exit withdraw with (recipient, amount) collision', () => {
+      let bridge: Bridge;
+
+      // Two withdraws to the same L1 recipient for the same amount in one tx. Without the
+      // contract-derived per-exit randomness folded into the withdraw content hash, both would
+      // produce identical outbox leaves and only one could ever be finalized on L1.
+      const WITHDRAW_AMOUNT = 200n;
+      const DEPOSIT_AMOUNT_MULTI = WITHDRAW_AMOUNT * 2n;
+
+      beforeAll(async () => {
+        bridge = await factory.deployBridge({ mintAmount: DEPOSIT_AMOUNT_MULTI });
+      });
+
+      it(
+        'Bob withdraws to L1 Bob twice in one tx with identical (recipient, amount), both finalize on L1',
+        async () => {
+          // Deposit + claim to give Bob enough balance for two equal withdraws.
+          const { sharedSecret, event } = await bridge.deposit(bob, DEPOSIT_AMOUNT_MULTI);
+          const { leafIndex: messageLeafIndex, messageKey } = event!;
+          await rollupSetup.makeInboxMessageConsumable(messageKey);
+          await bridge.claim(bob, DEPOSIT_AMOUNT_MULTI, sharedSecret, messageLeafIndex, messageKey);
+
+          const bobBalanceBefore = await bridge.getPublicTokenBalance(BOB_L1_RECIPIENT);
+
+          // Two exits, identical (recipient, amount). The contract's `next_randomness` makes the
+          // resulting L2->L1 message hashes distinct, so each can land its own outbox leaf and be
+          // finalized independently.
+          const initiation = await bridge
+            .withdrawOps(bob, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT)
+            .withdrawOps(bob, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT)
+            .submit(bob);
+
+          expect(initiation.tokenOperation.exits.length).toBe(2);
+          expect(
+            initiation.tokenOperation.exits[0].randomness.equals(initiation.tokenOperation.exits[1].randomness),
+          ).toBe(false);
+
+          await rollupSetup.waitForReceiptProven(initiation.receipt);
+
+          await bridge.completeWithdraw(initiation, 0 /* exit_index */);
+          await bridge.completeWithdraw(initiation, 1 /* exit_index */);
+
+          expect((await bridge.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(DEPOSIT_AMOUNT_MULTI);
+          expect(await bridge.getBridgeBalance()).toBe(0n);
+        },
+        TIMEOUT,
+      );
     });
   });
 });
