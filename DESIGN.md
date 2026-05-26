@@ -319,6 +319,26 @@ There are then four refund paths for the stuck funds laid out in the following g
 
 #### 1. Unprocessed Deposit Refund
 
+This is for deposits whose L1→L2 message was posted to the inbox but never absorbed into an L2 block before the freeze. The message has no L2 record, and the normal or the frozen deposit (see next section) flow can never run.
+
+This refund flow must ensure that the message exists, that it was never absorbed, and that the L2 recipient — the only party who can prove ownership — has authorized this refund. Three checks combine to do that:
+
+1. **Inbox membership.** The portal verifies a merkle proof that the message exists in the L1 inbox at the claimed leaf index, against the inbox root for the checkpoint containing that leaf. This is checked directly on L1 because the message is, by definition, not in the frozen archive.
+
+2. **Non-absorption.** A Noir circuit anchors a block header to the rightmost leaf of the frozen archive (the tip of the proven chain at freeze time) and asserts that the message's leaf index sits at or beyond the `next_available_leaf_index` of that header's L1→L2 message tree:
+
+   ```
+   messageLeafIndex >= blockHeader.l1ToL2MessageTree.nextAvailableLeafIndex
+   ```
+
+   Any message at or beyond that index had not yet been pulled into L2 at freeze time and therefore could never have been claimed there.
+
+3. **Recipient authorization.** The same circuit recomputes the deposit's content hash from `(messageSecret, recipient, amount)`, derives the L1→L2 message hash from it, and asserts it equals the public-input `messageHash`. It then verifies a Schnorr signature under a key from the L2 recipient's address preimage over $(\texttt{messageHash}, \texttt{l1Recipient})$. Binding `l1Recipient` into the signed payload prevents anyone who later sees the proof from replaying it to a different L1 destination.
+
+The portal then validates a TEE co-signature over the same public inputs and releases the escrowed funds to `l1Recipient`.
+
+The unprocessed-message and frozen-deposit refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier the L2 claim would have emitted. That prevents a deposit absorbed in the last block before the freeze from being refunded twice, once as unprocessed and once as frozen.
+
 #### 2. Frozen Deposit Refund
 
 #### 3. Frozen Notes Refund
@@ -353,5 +373,3 @@ OUTBOX.consume(message, epoch, leafIndex, currentPath);
 The TEE signature is checked against the frozen archive root. This ensures the withdrawal operation itself was anchored in the proven frozen archive.
 
 For epochs after the frozen epoch, we simply revert.
-
-TODO: DESCRIBE EDGE CASES
