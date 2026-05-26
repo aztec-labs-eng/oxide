@@ -172,10 +172,6 @@ async function main() {
   const predicateAddress = await deployMockPredicate(l1Client, true);
   console.log(`  MockPredicate: ${predicateAddress}`);
 
-  // Auto-generated Honk verifiers, one per escape-door circuit. The portal calls
-  // `frozenNotesEscapeDoorVerifier` from `withdrawFrozenNotes`, `frozenMessageEscapeDoorVerifier`
-  // from `withdrawFrozenMessage`, and `unprocessedMessageEscapeDoorVerifier` from
-  // `withdrawUnprocessedMessage`.
   console.log('Deploying FrozenNotesEscapeDoorVerifier...');
   const frozenNotesEscapeDoorVerifierAddress = await deployFrozenNotesEscapeDoorVerifier(l1Client);
   console.log(`  FrozenNotesEscapeDoorVerifier: ${frozenNotesEscapeDoorVerifierAddress}`);

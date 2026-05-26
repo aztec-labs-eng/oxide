@@ -175,12 +175,6 @@ export const K1NoteSignatureSchema = zodFor<K1NoteSignature>()(
   }),
 );
 
-/**
- * Grumpkin-Schnorr-Poseidon2 signature `(s, e)` split into 128-bit halves. Used by the
- * escape-door circuits (and re-verified by the TEE) as a second authorization factor under the
- * asset owner's master tagging public key `tpk_m`. Distinct from the enclave's secp256k1
- * `K1NoteSignature` — the escape door signature is user-minted, not a TEE attestation.
- */
 export interface GrumpkinPoseidonSignature {
   sLo: Fr;
   sHi: Fr;
@@ -544,39 +538,16 @@ export const FrozenMessageEscapeDoorFinalizationOutputSchema = zodFor<FrozenMess
   }),
 );
 
-/**
- * Input to `signUnprocessedMessageEscapeDoorFinalization`. One L1->L2 deposit message that has been
- * posted to the L1 inbox but was never absorbed into a proven L2 block before the portal froze;
- * the TEE attests the deposit is unprocessed at the rightmost block in the frozen archive so the
- * L1 portal can refund.
- *
- * `l1Portal`, `l1ChainId`, `l2Bridge`, `rollupVersion` are read from the signer's bound
- * `bridgeContext` — the caller never supplies them. `l1Portal` and `l1ChainId` ride in the public
- * inputs the L1 verifier checks (`l1Portal` is constrained to `address(this)` when the portal
- * rebuilds the vector), and the recomputed `messageHash` carries `l2Bridge` transitively.
- */
 export interface UnprocessedMessageEscapeDoorFinalizationInput {
-  /** Pinned freeze archive the proof + signature verify against. */
   frozenArchiveRoot: Fr;
-  /** Refund amount; must equal the deposit's locked amount. */
   amount: bigint;
-  /** L1 address the portal will refund (prover-chosen, same trust model as the other escape doors). */
   l1Recipient: EthAddress;
-  /** Original deposit's stealth secret. */
   messageSecret: Fr;
-  /** Original deposit's L2 recipient. */
   l2Recipient: AztecAddress;
-  /** `l2Recipient`'s full address preimage. The TEE asserts `compute(publicKeys, partialAddress)
-   *  == l2Recipient` and uses `publicKeys.masterTaggingPublicKey` as `tpk_m` for the Schnorr check. */
   l2RecipientAddressPreimage: CompleteAddress;
-  /** Inbox leaf index for the deposit message. */
   messageLeafIndex: Fr;
-  /** Rightmost block in the frozen archive, whose `next_available_leaf_index` the boundary check reads. */
   blockHeader: BlockHeader;
   blockHeaderArchiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
-  /** Grumpkin-Schnorr-Poseidon2 signature under `tpk_m` over
-   *  `poseidon2([messageHash, l1Recipient], DOM_SEP__UNPROCESSED_MESSAGE_AUTH)`. Same signature
-   *  the matching Noir circuit verifies. */
   authSignature: GrumpkinPoseidonSignature;
 }
 

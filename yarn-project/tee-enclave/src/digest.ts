@@ -51,32 +51,11 @@ type UnprocessedMessageEscapeDoorFinalDigestInput = {
 };
 
 /**
- * Domain separator for the L1-verified finalization TEE attestation. Prepended
- * to the preimage so a signature produced for the finalization flow cannot
- * collide with any other SHA256-based digest the TEE emits. Must stay in
- * lockstep with `TEEPortal.sol::TEE_SIG_DOMAIN_EXIT_FINALIZED`.
+ * Domain separator for different kinds of TEE signatures.
  */
 const TEE_SIG_DOMAIN_EXIT_FINALIZED = 2;
-
-/**
- * Domain separator for the L1-verified frozen-notes forced exit (escape route via the L2 note set,
- * proven by the `frozen_notes_escape_door` circuit). Must stay in lockstep with
- * `TEEPortal.sol::TEE_SIG_DOMAIN_FROZEN_NOTES_ESCAPE_DOOR`.
- */
 const TEE_SIG_DOMAIN_FROZEN_NOTES_ESCAPE_DOOR = 3;
-
-/**
- * Domain separator for the L1-verified frozen-message (escape route for L1 deposits stuck on a
- * frozen portal before they could be claimed on L2). Must stay in lockstep with
- * `TEEPortal.sol::TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR`.
- */
 const TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR = 4;
-
-/**
- * Domain separator for the L1-verified unprocessed-message (escape route for L1 deposits whose
- * inbox messages never made it into a proven L2 block before freeze). Must stay in lockstep with
- * `TEEPortal.sol::TEE_SIG_DOMAIN_UNPROCESSED_MESSAGE_ESCAPE_DOOR`.
- */
 const TEE_SIG_DOMAIN_UNPROCESSED_MESSAGE_ESCAPE_DOOR = 5;
 
 export function buildWithdrawalFinalDigest(input: WithdrawalFinalDigestInput): Buffer32 {
