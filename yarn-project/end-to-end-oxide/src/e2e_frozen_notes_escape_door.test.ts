@@ -154,14 +154,14 @@ describe('e2e_oxide_escape', () => {
     await bridgeA.claim(
       alice,
       ALICE_DEPOSIT_AMOUNT_A,
-      depositA.sharedSecret,
+      depositA.messageSecret,
       depositA.event!.leafIndex,
       depositA.event!.messageKey,
     );
     await bridgeB.claim(
       alice,
       ALICE_DEPOSIT_AMOUNT_B,
-      depositBAlice.sharedSecret,
+      depositBAlice.messageSecret,
       depositBAlice.event!.leafIndex,
       depositBAlice.event!.messageKey,
     );
@@ -170,7 +170,7 @@ describe('e2e_oxide_escape', () => {
     const claimBBobReceipt = await bridgeB.claim(
       bob,
       BOB_DEPOSIT_AMOUNT_B,
-      depositBBob.sharedSecret,
+      depositBBob.messageSecret,
       depositBBob.event!.leafIndex,
       depositBBob.event!.messageKey,
     );

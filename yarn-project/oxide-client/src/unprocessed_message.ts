@@ -62,7 +62,7 @@ export async function buildUnprocessedMessageEscapeDoorProof(
     rollupVersion: await portal.getRollupVersion(),
   };
   const messageHash = computeClaimMessageHash(bridge, {
-    sharedSecret: args.messageSecret,
+    messageSecret: args.messageSecret,
     recipient: args.l2Recipient,
     amount: args.amount,
     messageLeafIndex: new Fr(args.messageLeafIndex),

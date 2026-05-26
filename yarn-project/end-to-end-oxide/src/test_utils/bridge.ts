@@ -100,19 +100,23 @@ export class Bridge {
    * L1 deposit: lock `amount` of underlying ERC20 in the portal, addressed (via stealth recipient
    * hash) to `recipient`. Delegates to `oxide-client::l1Ops.deposit`.
    */
-  async deposit(recipient: AztecAddress, amount: bigint, sharedSecret: Fr = Fr.random()): Promise<l1Ops.DepositResult> {
-    return await l1Ops.deposit(this.portal, { recipient, amount, sharedSecret }, { waitForReceipt: true });
+  async deposit(
+    recipient: AztecAddress,
+    amount: bigint,
+    messageSecret: Fr = Fr.random(),
+  ): Promise<l1Ops.DepositResult> {
+    return await l1Ops.deposit(this.portal, { recipient, amount, messageSecret }, { waitForReceipt: true });
   }
 
   /** L2 claim of an L1 -> L2 deposit message. Delegates to `oxide-client::l2Ops.submit`. */
   async claim(
     recipient: AztecAddress,
     amount: bigint,
-    sharedSecret: Fr,
+    messageSecret: Fr,
     messageLeafIndex: bigint,
     messageKey: Fr,
   ): Promise<TxReceipt> {
-    const { receipt } = await this.claimOps(recipient, amount, sharedSecret, messageLeafIndex, messageKey).submit(
+    const { receipt } = await this.claimOps(recipient, amount, messageSecret, messageLeafIndex, messageKey).submit(
       recipient,
     );
     return receipt;
@@ -136,8 +140,8 @@ export class Bridge {
   // ---------- batch builder: stage ops, then flush with `submit` ----------
 
   /** Stage an L1 -> L2 deposit claim onto the pending-ops buffer. Send with {@link submit}. */
-  claimOps(recipient: AztecAddress, amount: bigint, sharedSecret: Fr, messageLeafIndex: bigint, messageKey: Fr): this {
-    this.pendingOperations.push({ kind: 'claim', recipient, amount, sharedSecret, messageLeafIndex, messageKey });
+  claimOps(recipient: AztecAddress, amount: bigint, messageSecret: Fr, messageLeafIndex: bigint, messageKey: Fr): this {
+    this.pendingOperations.push({ kind: 'claim', recipient, amount, messageSecret, messageLeafIndex, messageKey });
     return this;
   }
 
@@ -318,7 +322,7 @@ export class Bridge {
   async withdrawFrozenMessage(args: {
     l1Recipient: EthAddress;
     amount: bigint;
-    sharedSecret: Fr;
+    messageSecret: Fr;
     l2Recipient: AztecAddress;
     messageKey: Fr;
     messageLeafIndex: bigint;

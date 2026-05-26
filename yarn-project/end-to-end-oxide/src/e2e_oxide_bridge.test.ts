@@ -68,10 +68,10 @@ describe('e2e_oxide_bridge', () => {
         expect(await bridge.getBridgeBalance()).toBe(0n);
 
         logger.info('Alice deposits and claims');
-        const { sharedSecret, event } = await bridge.deposit(alice, DEPOSIT_AMOUNT);
+        const { messageSecret, event } = await bridge.deposit(alice, DEPOSIT_AMOUNT);
         const { leafIndex: messageLeafIndex, messageKey } = event!;
         await rollupSetup.makeInboxMessageConsumable(messageKey);
-        await bridge.claim(alice, DEPOSIT_AMOUNT, sharedSecret, messageLeafIndex, messageKey);
+        await bridge.claim(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex, messageKey);
         expect(await bridge.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT);
         expect(await bridge.getPrivateBalance(bob)).toBe(0n);
         expect(await bridge.getBridgeBalance()).toBe(DEPOSIT_AMOUNT);
@@ -141,14 +141,14 @@ describe('e2e_oxide_bridge', () => {
           .claimOps(
             alice,
             DEPOSIT_AMOUNT_0,
-            deposit0.sharedSecret,
+            deposit0.messageSecret,
             deposit0.event!.leafIndex,
             deposit0.event!.messageKey,
           )
           .claimOps(
             alice,
             DEPOSIT_AMOUNT_1,
-            deposit1.sharedSecret,
+            deposit1.messageSecret,
             deposit1.event!.leafIndex,
             deposit1.event!.messageKey,
           )
@@ -172,7 +172,7 @@ describe('e2e_oxide_bridge', () => {
       it(
         'L1 Alice deposits, then claims + transfers to Bob in one tx — a transient pair is squashed',
         async () => {
-          const { sharedSecret, event } = await bridge.deposit(alice, ALICE_DEPOSIT_AMOUNT);
+          const { messageSecret, event } = await bridge.deposit(alice, ALICE_DEPOSIT_AMOUNT);
           const { leafIndex: messageLeafIndex, messageKey } = event!;
           await rollupSetup.makeInboxMessageConsumable(messageKey);
 
@@ -181,7 +181,7 @@ describe('e2e_oxide_bridge', () => {
           // insertion so `claim`'s strict-mode `load_signature` still finds something — the note
           // never lands in anyone's PXE so `validate_note` never runs.
           await bridge
-            .claimOps(alice, ALICE_DEPOSIT_AMOUNT, sharedSecret, messageLeafIndex, messageKey)
+            .claimOps(alice, ALICE_DEPOSIT_AMOUNT, messageSecret, messageLeafIndex, messageKey)
             .transferOps(alice, bob, TRANSFER_AMOUNT)
             .submit(alice);
 
@@ -202,7 +202,7 @@ describe('e2e_oxide_bridge', () => {
       it('follow-up: Bob can claim the deposit and spend the two new notes', async () => {
         const WITHDRAW_AMOUNT = 123n;
 
-        const { sharedSecret, event } = await bridge.deposit(bob, BOB_DEPOSIT_AMOUNT);
+        const { messageSecret, event } = await bridge.deposit(bob, BOB_DEPOSIT_AMOUNT);
         const { leafIndex: messageLeafIndex, messageKey } = event!;
         await rollupSetup.makeInboxMessageConsumable(messageKey);
 
@@ -210,7 +210,7 @@ describe('e2e_oxide_bridge', () => {
 
         const initiation = await bridge
           // After claiming the deposit, Bob has a total balance of DEPOSIT_AMOUNT (ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT)
-          .claimOps(bob, BOB_DEPOSIT_AMOUNT, sharedSecret, messageLeafIndex, messageKey)
+          .claimOps(bob, BOB_DEPOSIT_AMOUNT, messageSecret, messageLeafIndex, messageKey)
           // The above deposited note will be destroyed (squashed) immediately for the withdraw or transfer below.
           .withdrawOps(bob, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT)
           .transferOps(bob, alice, DEPOSIT_AMOUNT - WITHDRAW_AMOUNT)
@@ -245,10 +245,10 @@ describe('e2e_oxide_bridge', () => {
         'Bob withdraws to L1 Bob twice in one tx with identical (recipient, amount), both finalize on L1',
         async () => {
           // Deposit + claim to give Bob enough balance for two equal withdraws.
-          const { sharedSecret, event } = await bridge.deposit(bob, DEPOSIT_AMOUNT_MULTI);
+          const { messageSecret, event } = await bridge.deposit(bob, DEPOSIT_AMOUNT_MULTI);
           const { leafIndex: messageLeafIndex, messageKey } = event!;
           await rollupSetup.makeInboxMessageConsumable(messageKey);
-          await bridge.claim(bob, DEPOSIT_AMOUNT_MULTI, sharedSecret, messageLeafIndex, messageKey);
+          await bridge.claim(bob, DEPOSIT_AMOUNT_MULTI, messageSecret, messageLeafIndex, messageKey);
 
           const bobBalanceBefore = await bridge.getPublicTokenBalance(BOB_L1_RECIPIENT);
 

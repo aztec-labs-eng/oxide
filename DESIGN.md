@@ -143,22 +143,23 @@ On L2, anyone can then consume that L1→L2 message into the `approved_signers` 
 
 ## Deposit
 
-To deposit, a user first derives a `recipientHash` which commits to the L2 recipient address in a way that is hiding to people seeing it on L1. The `sharedSecret` here may be derived using fancy tricks from stealth addresses and ENS.
+To deposit, a user first derives a `recipientHash` which commits to the L2 recipient address in a way that is hiding to people seeing it on L1. The `messageSecret` here may be derived using fancy tricks from stealth addresses and ENS.
 
 $$
-\texttt{recipientHash} = \mathcal{H}(\texttt{DOMAIN} \,||\, \texttt{sharedSecret} \,||\, \texttt{recipient})
+\texttt{recipientHash} = \mathcal{H}(\texttt{DOMAIN} \,||\, \texttt{messageSecret} \,||\, \texttt{recipient})
 $$
 
 The `recipientHash` and `amount` are added as a cross-chain message to the L1 inbox. Per-portal-per-chain binding is carried by the L1→L2 message envelope itself (which embeds the L1 portal address, the L1 chain id, the L2 bridge address, and the rollup version), so the same `recipientHash` on a different portal or chain produces a different message hash and cannot be claimed cross-bridge. The `amount` is restricted by both a per-tx limit and a token-bucket global limit (`Caps`), which protect against unbounded escrow drainage on the deposit side. Withdrawals are intentionally uncapped.
 
 Furthermore, the transaction is only accepted at the L1 contract if the depositor passes a pluggable compliance check, expected to be Predicate-style.
 
-Cross-chain messages on Aztec require a `secretHash` to consume; for Oxide we use a **protocol-wide constant** `BRIDGE_CONSTANT_SECRET = 0`, hashed once. There is no per-deposit secret to coordinate between L1 and L2.
+Cross-chain messages on Aztec require a `secretHash` to consume (it's param of the Inbox contract); for Oxide we use a **protocol-wide constant** `BRIDGE_CONSTANT_SECRET = 0`, hashed once.
+The `secretHash` is normally consumed by proving knowledge of its preimage on L2, but we don't need that mechanism here because a secret is already folded into the `recipientHash` preimage.
 
 When the user wants to claim the deposit, they request a signature from a TEE. The user provides:
 
 - An anchor block hash where the L1L2 message is present
-- The `sharedSecret`, the `recipient`, and the `amount`
+- The `messageSecret`, the `recipient`, and the `amount`
 - A membership proof for the L1L2 message into the L1L2Message tree root of the anchor block hash
 
 The TEE recomputes `recipientHash` and the message content hash, validates inclusion via the merkle proof, and derives the message's nullifier. It adds that nullifier to `requiredNullifiers` (preventing double-claim) and the deposited amount to a local `amountBridged` accumulator that will be matched against created notes in the same operation. See the next section for how the TEE signs over the resulting notes.
@@ -308,11 +309,11 @@ This frozen archive becomes the trust anchor for recovery.
 
 After the portal is frozen, normal operation stops. In particular, the regular `withdraw` and `deposit` paths are no longer accepted, because accepting normal and recovery paths simultaneously without a clear boundary can make the portal unbacked.
 
-Freeze itself is permissionless **once the registry has switched to a new canonical rollup**: anyone can call it. The owner can also force a freeze, used to handle emergencies (mint/transfer vulnerabilities discovered, etc.). Freeze is one-shot — there is no unfreeze.
+Freezing itself is permissionless **once the registry has switched to a new canonical rollup**: anyone can call it. The owner can also force a freeze, used to handle emergencies (mint/transfer vulnerabilities discovered, etc.). Freeze is one-shot — there is no unfreeze.
 
 There are then four recovery paths.
 
-### `withdrawPendingMessage`
+### `refundWithdrawal`
 
 This is for withdrawals that were already initiated on L2 before the freeze, but were not yet claimed on L1.
 

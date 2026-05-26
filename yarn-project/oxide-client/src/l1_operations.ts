@@ -62,17 +62,17 @@ export interface WithdrawInitiation {
 
 /** Returned from {@link deposit}. Carries the portal's full `ContractWriteResult` (`txHash`,
  *  `receipt`), the decoded `Deposit` event when `waitForReceipt: true` (otherwise `undefined`),
- *  and the freshly-generated `sharedSecret` the matching L2 claim must present. */
+ *  and the freshly-generated `messageSecret` the matching L2 claim must present. */
 export type DepositResult = {
   /** Random secret bound to the L1 stealth-recipient hash; the L2 claim must present the same value. */
-  sharedSecret: Fr;
+  messageSecret: Fr;
   /** Decoded Deposit event — undefined when `options.waitForReceipt` was not set. */
   event: DepositEvent | undefined;
 } & ContractWriteResult;
 
 /**
  * L1 deposit: locks `amount` of the underlying ERC20 in the portal, addressed (via stealth
- * recipient hash) to `recipient` on L2. `sharedSecret` defaults to a fresh random value and is
+ * recipient hash) to `recipient` on L2. `messageSecret` defaults to a fresh random value and is
  * returned so the matching L2 claim can present it.
  */
 export async function deposit(
@@ -81,14 +81,14 @@ export async function deposit(
     recipient: AztecAddress;
     amount: bigint;
     /** Defaults to `Fr.random()`. */
-    sharedSecret?: Fr;
+    messageSecret?: Fr;
   },
   options: WriteOptions = {},
 ): Promise<DepositResult> {
-  const sharedSecret = args.sharedSecret ?? Fr.random();
-  const recipientHash = computeStealthRecipientHash(sharedSecret, args.recipient);
+  const messageSecret = args.messageSecret ?? Fr.random();
+  const recipientHash = computeStealthRecipientHash(messageSecret, args.recipient);
   const result = await portal.deposit(recipientHash, args.amount, Buffer.alloc(0), options);
-  return { sharedSecret, ...result };
+  return { messageSecret, ...result };
 }
 
 /**
@@ -260,7 +260,7 @@ export async function withdrawFrozenNotes(
  * `$isForcedExitNullifierSpent` map, and transfers `amount` of underlying ERC20 to `l1Recipient`.
  *
  * `archiveRoot` defaults to `portal.getFreezeArchive()`. The caller must supply the original
- * deposit's `(sharedSecret, l2Recipient, amount, messageKey, messageLeafIndex)` plus the
+ * deposit's `(messageSecret, l2Recipient, amount, messageKey, messageLeafIndex)` plus the
  * `l2Recipient`'s address preimage and master tagging secret key for the second-factor signature.
  */
 export async function withdrawFrozenMessage(
@@ -273,7 +273,7 @@ export async function withdrawFrozenMessage(
     /** Original deposit's locked amount. */
     amount: bigint;
     /** Stealth secret the depositor passed at deposit time. */
-    sharedSecret: Fr;
+    messageSecret: Fr;
     /** L2 recipient bound into the deposit's stealth recipient hash. */
     l2Recipient: AztecAddress;
     /** `l2Recipient`'s full address preimage. The circuit asserts it hashes to `l2Recipient`. */
@@ -295,7 +295,7 @@ export async function withdrawFrozenMessage(
     archive,
     l1Recipient: args.l1Recipient,
     amount: args.amount,
-    sharedSecret: args.sharedSecret,
+    messageSecret: args.messageSecret,
     l2Recipient: args.l2Recipient,
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
     l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,

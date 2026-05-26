@@ -642,6 +642,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   ) external override(ITEEPortal) {
     require($initialized, Uninitialized());
     require($frozen, NotFrozen());
+    // Withdrawal messages emitted after the frozen epochs are not refundable via this path - from the POV of this
+    // portal no withdrawal happened as the state from that epoch is discarded. Users can withdraw via the frozen notes
+    // refund path.
     require(_epochNumber <= $freezeEpochNumber, EpochAfterFreeze());
     require(!$isWithdrawalSpent[_withdrawalDigest], WithdrawalAlreadyClaimed());
     $isWithdrawalSpent[_withdrawalDigest] = true;

@@ -21,11 +21,11 @@ pub global DOMAIN_MAGIC: [u8; 16] = [
 
 // L1 -> L2 claim message content hash. Must match `TEEPortal.sol::deposit`.
 pub fn get_claim_content_hash(
-    shared_secret: Field,
+    message_secret: Field,
     recipient: AztecAddress,
     amount: u128,
 ) -> Field {
-    let recipient_hash = compute_stealth_recipient_hash(shared_secret, recipient);
+    let recipient_hash = compute_stealth_recipient_hash(message_secret, recipient);
     let content_hash = compute_claim_content_hash(recipient_hash, amount);
     content_hash
 }
@@ -81,9 +81,9 @@ pub fn get_withdraw_content_hash(
 // The `recipientHash` the depositor passes to TEEPortal.sol must be derived from
 // this exact formula. The TS helper must be a byte-for-byte mirror of this,
 // pinned by a shared test vector.
-// Layout: DOMAIN_MAGIC(16) || shared_secret(32) || recipient(32) = 80 bytes.
-fn compute_stealth_recipient_hash(shared_secret: Field, recipient: AztecAddress) -> Field {
-    let secret_bytes: [u8; 32] = shared_secret.to_be_bytes();
+// Layout: DOMAIN_MAGIC(16) || message_secret(32) || recipient(32) = 80 bytes.
+fn compute_stealth_recipient_hash(message_secret: Field, recipient: AztecAddress) -> Field {
+    let secret_bytes: [u8; 32] = message_secret.to_be_bytes();
     let recipient_bytes: [u8; 32] = recipient.to_field().to_be_bytes();
     let hash_bytes = DOMAIN_MAGIC.concat(secret_bytes).concat(recipient_bytes);
     sha256_to_field(hash_bytes)
@@ -110,7 +110,7 @@ fn compute_claim_content_hash(recipient_hash: Field, amount: u128) -> Field {
 #[test]
 fn ts_parity() {
     // Fixtures must match content_hash.test.ts.
-    let fixture_shared_secret: Field =
+    let fixture_message_secret: Field =
         0x1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff;
     let fixture_l2_recipient: Field =
         0x0ead00000000000000000000000000000000000000000000000000000000bee0;
@@ -130,7 +130,7 @@ fn ts_parity() {
     let recipient = AztecAddress::from_field(fixture_l2_recipient);
     let l1_recipient = EthAddress::from_field(fixture_l1_recipient);
 
-    let stealth = compute_stealth_recipient_hash(fixture_shared_secret, recipient);
+    let stealth = compute_stealth_recipient_hash(fixture_message_secret, recipient);
     assert_eq(stealth, expected_stealth_recipient_hash);
 
     let claim = compute_claim_content_hash(stealth, fixture_amount);
