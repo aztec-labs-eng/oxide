@@ -311,9 +311,19 @@ After the portal is frozen, normal operation stops. In particular, the regular `
 
 Freezing itself is permissionless **once the registry has switched to a new canonical rollup**: anyone can call it. The owner can also force a freeze, used to handle emergencies (mint/transfer vulnerabilities discovered, etc.). Freeze is one-shot — there is no unfreeze.
 
-There are then four recovery paths.
+### Recovering stuck funds
 
-### `refundWithdrawal`
+There are then four refund paths for the stuck funds laid out in the following graphic:
+
+![Flows of funds](./flows_of_funds.svg)
+
+#### 1. Unprocessed Deposit Refund
+
+#### 2. Frozen Deposit Refund
+
+#### 3. Frozen Notes Refund
+
+#### 4. Withdrawal Refund
 
 This is for withdrawals that were already initiated on L2 before the freeze, but were not yet claimed on L1.
 
