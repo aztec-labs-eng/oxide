@@ -28,6 +28,7 @@ describe('parseDeployArgs', () => {
     expect(parseDeployArgs(['--version', 'v4'])).toEqual({
       version: 'v4',
       from: undefined,
+      to: undefined,
       only: undefined,
       plan: false,
       force: false,
@@ -43,18 +44,39 @@ describe('parseDeployArgs', () => {
     });
   });
 
+  it('parses --to', () => {
+    expect(parseDeployArgs(['--version', 'v4', '--to', '05-registry'])).toMatchObject({ to: '05-registry' });
+  });
+
+  it('parses --from with --to', () => {
+    expect(parseDeployArgs(['--version', 'v4', '--from', '03-enclave', '--to', '05-registry'])).toMatchObject({
+      from: '03-enclave',
+      to: '05-registry',
+    });
+  });
+
   it('requires --version', () => {
     expect(() => parseDeployArgs([])).toThrow(/--version is required/);
   });
 
-  it('rejects --from and --only together', () => {
+  it('rejects --only with --from / --to', () => {
     expect(() => parseDeployArgs(['--version', 'v4', '--from', '01-l1', '--only', '02-l2'])).toThrow(
+      /mutually exclusive/,
+    );
+    expect(() => parseDeployArgs(['--version', 'v4', '--to', '01-l1', '--only', '02-l2'])).toThrow(
       /mutually exclusive/,
     );
   });
 
-  it('rejects an unknown --only step', () => {
+  it('rejects an unknown --only / --to step', () => {
     expect(() => parseDeployArgs(['--version', 'v4', '--only', 'bogus'])).toThrow(/unknown --only/);
+    expect(() => parseDeployArgs(['--version', 'v4', '--to', 'bogus'])).toThrow(/unknown --to/);
+  });
+
+  it('rejects --from after --to in the sequence', () => {
+    expect(() => parseDeployArgs(['--version', 'v4', '--from', '05-registry', '--to', '03-enclave'])).toThrow(
+      /comes after --to/,
+    );
   });
 });
 
@@ -65,6 +87,16 @@ describe('selectSteps', () => {
   });
   it('runs from a step to the end', () => {
     expect(selectSteps({ ...base, from: '04-register' })).toEqual(['04-register', '05-registry', '06-smoke']);
+  });
+  it('runs from the start through --to (inclusive)', () => {
+    expect(selectSteps({ ...base, to: '02-l2' })).toEqual(['build', '01-l1', '02-l2']);
+  });
+  it('runs the inclusive range bounded by --from and --to', () => {
+    expect(selectSteps({ ...base, from: '03-enclave', to: '05-registry' })).toEqual([
+      '03-enclave',
+      '04-register',
+      '05-registry',
+    ]);
   });
   it('runs a single step with --only', () => {
     expect(selectSteps({ ...base, only: '02-l2' })).toEqual(['02-l2']);

@@ -8,12 +8,11 @@ import { VersionState } from '../../lib/state.js';
 import type { StepOpts } from '../cli_args.js';
 
 /**
- * The `03-enclave` step. The TS owns the version state: it resolves the bridge context (portal, l2-token,
- * chain id, rollup version) and the shared ECR + launch-template handles from SSM, gates on
- * idempotency, then hands them to `deploy/enclave-stage.sh` — the genuinely-shell host orchestration
- * (docker build + ECR push, EC2 launch/reuse, EIF build on the Nitro host over SSM, /health gate).
- * The stage script emits `{pcr0, enclaveUrl, eifSha256, instanceId}` as JSON, which this parses and
- * writes back to version SSM.
+ * The TS owns the version state: it resolves the bridge context (portal, l2-token, chain id, rollup
+ * version) and the shared ECR + launch-template handles from SSM, gates on idempotency, then hands
+ * them to `deploy/enclave-stage.sh` — the genuinely-shell host orchestration (docker build + ECR
+ * push, EC2 launch/reuse, EIF build on the Nitro host over SSM, /health gate). The stage script emits
+ * `{pcr0, enclaveUrl, eifSha256, instanceId}` as JSON, which this parses and writes back to version SSM.
  *
  * Idempotent on `enclave-url`: re-running is a no-op unless --force (which rebuilds the image and
  * re-stages the existing host).

@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
 #
-# Thin entrypoint for the per-version portal deploy. Sets region and execs the typed TS orchestrator
-# (yarn-project/scripts/dest/deploy/cli.js) — every deploy decision lives there. A laptop run and the
-# GitHub Action run this exact entrypoint; CI adds only authentication + a clean toolchain.
-#
-# Credentials: the orchestrator's SDK clients resolve creds through one source — `aws configure
-# export-credentials` — and refresh off it as the deploy runs, so it stays on a single credential
-# path and survives a deploy that outlives a single role-credential window. Nothing to bridge here.
+# Thin entrypoint for the per-version portal deploy: sets the AWS region env vars and execs the
+# typed TS orchestrator (yarn-project/scripts/dest/deploy/cli.js), which owns every deploy
+# decision. A laptop run and the GitHub Action invoke this same entrypoint; CI adds only
+# authentication (OIDC → oxide-deploy role) and a clean toolchain.
 #
 # Usage:
-#   deploy/deploy --version v4 [--from <step>] [--only <step>] [--plan] [--force] [--yes]
+#   deploy/deploy --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan] [--force] [--yes]
 #   deploy/deploy seed --version v4 --aztec-node-url <url> --sponsored-fpc 0x… [--rollup-version N]
 #   deploy/deploy teardown --version v4 [--complete] [--yes]
 #

@@ -22,6 +22,10 @@ build() {
     git submodule update --init --recursive l1-contracts/lib/nitro-validator
   fi
 
+  if [ ! -d l1-contracts/lib/oxide-infra/shared-l1 ]; then
+    git submodule update --init --recursive l1-contracts/lib/oxide-infra
+  fi
+
   # `yarn install` first so noir-projects can call bb/aztec CLIs from yarn-project/node_modules/.bin.
   # l1-contracts has its own package.json + node_modules (for @aztec/l1-artifacts and bb), so its
   # bootstrap is self-contained. yarn-project's full bootstrap (codegen + workspace build) runs at

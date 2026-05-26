@@ -17,12 +17,12 @@ import { teardown } from './teardown.js';
 import { run as updateEnvRegistry } from './update_env_registry.js';
 
 /**
- * The per-version deploy orchestrator. Owns the step sequence, the guards (run once), and the
+ * The per-version deploy orchestrator. Owns the step sequence, the idempotency checks, and the
  * seed/teardown subcommands. The TS steps run in-process through the typed `VersionState`; the
- * genuinely-shell steps (build, 01-l1 forge broadcast, 03-enclave host staging) are spawned from
- * `deploy/`. Invoked by the thin `deploy/deploy` entrypoint, which bridges CLI creds into the env.
+ * genuinely-shell steps (build, forge broadcast, enclave host staging) are spawned from
+ * `deploy/`. This script is invoked by the thin `deploy/deploy` entrypoint.
  *
- *   deploy/deploy --version v4 [--from <step>] [--only <step>] [--plan] [--force] [--yes]
+ *   deploy/deploy --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan] [--force] [--yes]
  *   deploy/deploy seed --version v4 --aztec-node-url <url> --sponsored-fpc 0x… [--rollup-version N]
  *   deploy/deploy teardown --version v4 [--complete] [--yes]
  */
