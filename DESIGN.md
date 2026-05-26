@@ -347,6 +347,28 @@ This acts as a defense-in-depth secondary check preventing double spend across t
 
 #### 2. Frozen Deposit Refund
 
+This is for deposits whose L1→L2 message was absorbed into the L2 state before the freeze, but whose claim never ran on L2.
+The message sits in the frozen archive's L1→L2 message tree, and the user can no longer submit an L2 claim to credit themselves with notes.
+
+This refund flow must ensure that the message is in the frozen archive, that no L2 claim ever consumed it, and that the L2 recipient — the only party who can prove ownership — has authorized this refund. A single Noir circuit anchored to the frozen archive tip combines all three:
+
+1. **Message inclusion.** The circuit recomputes the L1→L2 message hash from `(messageSecret, recipient, amount, l1Portal, chainId, l2Token, rollupVersion, messageLeafIndex)` and proves it sits at `messageLeafIndex` in the L1→L2 message tree of the frozen tip block header.
+
+2. **Non-claim.** The circuit derives the per-deposit siloed nullifier that an L2 claim would emit and proves it is absent from the frozen tip's nullifier tree.
+If the deposit had been claimed on L2 before the freeze, that nullifier would exist and the proof would fail.
+
+3. **Recipient authorization.** The circuit verifies a signature under a key from the L2 recipient's address preimage over $(\texttt{messageHash}, \texttt{l1Recipient})$.
+Binding `l1Recipient` into the signed payload prevents anyone who sees the signature from replaying it to a different L1 destination, so a leak of the full deposit message preimage is not enough to steal the funds.
+
+The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover for them. Pinning `l1Portal` to `address(this)` is what closes the cross-portal drain attack: without it, anyone could deploy a contract that pushes a deposit-shaped leaf into the inbox under their own L1 actor, then submit the resulting proof against a victim portal whose escrow they want to drain.
+
+TEE performs these same 3 checks and if they pass it signs over the public inputs
+
+Once the portal verifies both the Noir proof and the TEE signature it releases the escrowed funds to `l1Recipient`.
+
+The frozen-deposit and unprocessed-message refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier the L2 claim would have emitted.
+This acts as a defense-in-depth secondary check preventing double spend across the 2 paths.
+
 #### 3. Frozen Notes Refund
 
 #### 4. Withdrawal Refund
