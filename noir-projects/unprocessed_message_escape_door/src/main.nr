@@ -114,8 +114,8 @@ fn main(
     // 3. RETURN THE SILOED CLAIM NULLIFIER
     //
     // 3.1 We could use the message hash directly as the TEEPortal nullifier, but computing the siloed message
-    // nullifier and sharing the nullifier set with the frozen-message path guarantees the two paths cannot
-    // double-spend the same deposit.
+    // nullifier and sharing the nullifier set with the frozen-message path acts as a secondary check that the two
+    // paths cannot double-spend the same deposit.
     let inner_nullifier = compute_l1_to_l2_message_nullifier(message_hash, CONSTANT_SECRET);
     compute_siloed_nullifier(l2_token, inner_nullifier)
 }

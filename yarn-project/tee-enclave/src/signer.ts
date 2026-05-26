@@ -846,8 +846,8 @@ export class LocalTeeSigner implements TeeSigner {
     // 3. CONSTRUCT TEE SIGNATURE
 
     // 3.1 We could use the message hash directly as the TEEPortal nullifier, but computing the siloed message
-    // nullifier and sharing the nullifier set with the frozen-message path guarantees the two paths cannot
-    // double-spend the same deposit.
+    // nullifier and sharing the nullifier set with the frozen-message path acts as a secondary check that the two
+    // paths cannot double-spend the same deposit.
     const siloedNullifier = await computeClaimMessageNullifier(bridge.l2Bridge, messageHash);
 
     // 3.2 Build public inputs in the layout `TEEPortal.withdrawUnprocessedMessage` rebuilds, digest, sign.
