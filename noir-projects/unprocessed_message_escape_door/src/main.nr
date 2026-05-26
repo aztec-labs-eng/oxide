@@ -34,13 +34,10 @@ fn main(
     // ===== Public inputs =====
     chain_id: pub Field,
     rollup_version: pub Field,
-    // Could technically be a private input, since the portal verifies the TEE signed the message and our TEE would not
-    // sign an illegitimate one. We pass it as a public input anyway to make the security of it more obvious.
     l1_portal: pub EthAddress,
     frozen_archive_root: pub Field,
     amount: pub u128,
-    // Recipient of the funds. Public so the L1 portal binds it and an attacker cannot replay the proof with
-    // a different recipient.
+    // Recipient of the funds. Public so that an attacker cannot replay the proof with a different recipient.
     l1_recipient: pub EthAddress,
     message_hash: pub Field,
     message_leaf_index: pub Field,
