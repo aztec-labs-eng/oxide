@@ -155,34 +155,6 @@ contract TEEPortalWithdrawUnprocessedMessageTest is TEEPortalBase {
     );
   }
 
-  function test_revertsWhenInboxCheckpointStillOpen()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-unprocessed-open-checkpoint")
-    givenPortalIsFrozen
-  {
-    // The L1 inbox's still-in-progress checkpoint root can still move as other portals send messages; the refund must
-    // require a closed checkpoint.
-    WithdrawParams memory p = _defaultWithdrawParams();
-    bytes memory proof = hex"c0ffee";
-
-    uint256 checkpointNumber = (DEFAULT_MESSAGE_LEAF_INDEX / SUBTREE_SIZE) + Constants.INITIAL_CHECKPOINT_NUMBER;
-    inbox.setInProgress(uint64(checkpointNumber)); // checkpointNumber == inProgress: open
-
-    bytes32[] memory inboxSiblingPath = _defaultInboxSiblingPath();
-    bytes memory sig = _signTee(
-      teePk,
-      _unprocessedMessageEscapeDoorFinalDigest(
-        p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
-      )
-    );
-
-    vm.expectRevert(abi.encodeWithSelector(TEEPortal.InboxCheckpointStillOpen.selector, checkpointNumber));
-    _withdrawUnprocessedMessage(
-      p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, inboxSiblingPath, proof, sig
-    );
-  }
-
   function test_revertsOnSignatureFromUnregisteredTEE() external givenPortalIsInitialized givenPortalIsFrozen {
     (, uint256 unregisteredPk) = makeAddrAndKey("tee-unprocessed-unregistered");
     WithdrawParams memory p = _defaultWithdrawParams();

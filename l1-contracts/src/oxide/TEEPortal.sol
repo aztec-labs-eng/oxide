@@ -209,9 +209,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
   /// @notice Raised when the Noir unprocessed-message verifier rejects the proof.
   error InvalidUnprocessedMessageEscapeDoorProof();
-  /// @notice Raised when an unprocessed-message refund targets the L1 inbox's still-in-progress checkpoint, whose root
-  ///         can still move as other portals submit messages.
-  error InboxCheckpointStillOpen(uint256 checkpointNumber);
 
   /// @notice Aztec-side wiring passed to the constructor as a struct so the constructor stays
   ///         under solc's stack-depth limit.
@@ -584,7 +581,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     emit WithdrawFromAztec(_recipient, _amount);
   }
 
-  /// @notice Prove the `_messageHash` landed in the L1 inbox at a checkpoint derived from `_messageLeafIndex`.
   function _verifyInboxMembership(
     bytes32 _messageHash,
     uint256 _messageLeafIndex,
@@ -592,7 +588,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   ) internal view {
     uint256 subtreeSize = 1 << Constants.L1_TO_L2_MSG_SUBTREE_HEIGHT;
     uint256 checkpointNumber = (_messageLeafIndex / subtreeSize) + Constants.INITIAL_CHECKPOINT_NUMBER;
-    require(checkpointNumber < INBOX.getInProgress(), InboxCheckpointStillOpen(checkpointNumber));
     MerkleLib.verifyMembership(
       _inboxSiblingPath, _messageHash, _messageLeafIndex % subtreeSize, INBOX.getRoot(checkpointNumber)
     );
