@@ -51,7 +51,7 @@ type UnprocessedMessageEscapeDoorFinalDigestInput = {
 };
 
 /**
- * Domain separator for different kinds of TEE signatures.
+ * Domain separators for different kinds of TEE signatures.
  */
 const TEE_SIG_DOMAIN_EXIT_FINALIZED = 2;
 const TEE_SIG_DOMAIN_FROZEN_NOTES_ESCAPE_DOOR = 3;
