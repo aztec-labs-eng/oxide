@@ -319,11 +319,13 @@ This is for withdrawals that were already initiated on L2 before the freeze, but
 
 In this case the user already has an L2-to-L1 withdrawal message. The L1 portal still consumes that message through the normal outbox, because the outbox already gives us the right replay protection for that message occurrence.
 
-The extra frozen logic is only needed to make sure we are not accepting messages that appeared after the freeze boundary.
+This extra logic is necessary on top of the standard withdraw flow because Outbox works on a per-epoch basis but the rollup freeze mechanism works on per-checkpoint basis.
 
-For messages in epochs before the frozen epoch, the outbox consume is enough.
+For this reason we need to do an extra check for the messages that landed within the frozen epoch - we need to verify that the message landed in the frozen checkpoint or before.
 
-For messages in the frozen epoch, the caller must also prove the same message against the frozen epoch's outbox hash. The check uses the same `leafIndex` for both paths. The sibling paths may differ because the live outbox state can continue changing after the freeze, but the path lengths must match. That gives us the same occurrence under the frozen boundary, while still letting `OUTBOX.consume` mark the message consumed in the usual way.
+Doing so is straightforward as we simply perform a merkle proof against the frozen checkpoint's _out hash_.
+
+This check uses the same `leafIndex` for both paths but the sibling paths may differ because the live outbox state can continue changing after the freeze. That gives us the same occurrence under the frozen boundary, while still letting `OUTBOX.consume` mark the message consumed in the usual way.
 
 So the shape is roughly:
 
@@ -332,13 +334,13 @@ require(epoch <= freezeEpoch);
 
 if (epoch == freezeEpoch) {
   require(frozenPath.length == currentPath.length);
-  MerkleVerify(messageHash, leafIndex, frozenPath, freezeEpochOutHash);
+  MerkleVerify(messageHash, leafIndex, frozenPath, freezeArchiveOutHash);
 }
 
 OUTBOX.consume(message, epoch, leafIndex, currentPath);
 ```
 
-The TEE finalization signature is checked against the frozen archive root. This ensures the withdrawal operation itself was anchored in the proven frozen archive.
+The TEE signature is checked against the frozen archive root. This ensures the withdrawal operation itself was anchored in the proven frozen archive.
 
 For epochs after the frozen epoch, we simply revert.
 
