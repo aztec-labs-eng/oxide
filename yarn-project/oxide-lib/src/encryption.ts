@@ -102,26 +102,26 @@ export interface SealedRequest {
 export async function sealRequest(recipientPublicKey: P256PublicKey, plaintext: Buffer): Promise<SealedRequest> {
   const recipientSec1 = assembleSec1Uncompressed(recipientPublicKey);
   const recipient = await suite().kem.deserializePublicKey(toArrayBuffer(recipientSec1));
-  const sender = await suite().createSenderContext({ recipientPublicKey: recipient });
-  const ct = await sender.seal(toArrayBuffer(plaintext), REQUEST_AAD);
+  const senderCtx = await suite().createSenderContext({ recipientPublicKey: recipient });
+  const ciphertext = await senderCtx.seal(toArrayBuffer(plaintext), REQUEST_AAD);
 
-  const enc = Buffer.from(sender.enc);
+  const enc = Buffer.from(senderCtx.enc);
   if (enc.length !== KEM_PUBKEY_BYTES) {
     throw new Error(`unexpected KEM enc size: ${enc.length}`);
   }
-  const wirePayload = Buffer.concat([enc, Buffer.from(ct)]);
+  const wirePayload = Buffer.concat([enc, Buffer.from(ciphertext)]);
 
-  const responseKeyBytes = Buffer.from(await sender.export(RESPONSE_EXPORT_LABEL, RESPONSE_KEY_BYTES));
+  const responseKeyBytes = Buffer.from(await senderCtx.export(RESPONSE_EXPORT_LABEL, RESPONSE_KEY_BYTES));
   return {
     wirePayload,
-    openResponse: ct => openResponseWithKey(responseKeyBytes, ct),
+    openResponse: responseCiphertext => openResponseWithKey(responseKeyBytes, responseCiphertext),
   };
 }
 
 /** Output of `openRequest`. Dispatcher uses `innerPlaintext` to handle, then `sealResponse` to encode. */
 export interface OpenedRequest {
   innerPlaintext: Buffer;
-  sealResponse: (innerPlaintext: Buffer) => Promise<Buffer>;
+  sealResponse: (responsePlaintext: Buffer) => Promise<Buffer>;
 }
 
 /** Enclave side: open the wire payload, return inner plaintext + a sealer for the response. */
@@ -130,16 +130,16 @@ export async function openRequest(keypair: EnclaveEncryptionKeypair, wirePayload
     throw new Error('encrypted payload too short');
   }
   const enc = wirePayload.subarray(0, KEM_PUBKEY_BYTES);
-  const ct = wirePayload.subarray(KEM_PUBKEY_BYTES);
-  const recipient = await suite().createRecipientContext({
+  const ciphertext = wirePayload.subarray(KEM_PUBKEY_BYTES);
+  const recipientCtx = await suite().createRecipientContext({
     recipientKey: keypair.privateKey,
     enc: toArrayBuffer(enc),
   });
-  const pt = await recipient.open(toArrayBuffer(ct), REQUEST_AAD);
-  const responseKeyBytes = Buffer.from(await recipient.export(RESPONSE_EXPORT_LABEL, RESPONSE_KEY_BYTES));
+  const plaintext = await recipientCtx.open(toArrayBuffer(ciphertext), REQUEST_AAD);
+  const responseKeyBytes = Buffer.from(await recipientCtx.export(RESPONSE_EXPORT_LABEL, RESPONSE_KEY_BYTES));
   return {
-    innerPlaintext: Buffer.from(pt),
-    sealResponse: pt => sealResponseWithKey(responseKeyBytes, pt),
+    innerPlaintext: Buffer.from(plaintext),
+    sealResponse: responsePlaintext => sealResponseWithKey(responseKeyBytes, responsePlaintext),
   };
 }
 
