@@ -121,8 +121,8 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
     assertEq(ptrs.timestamp, FIXTURE_TIMESTAMP_MILLIS);
     assertEq(ptrs.pcrs.length, 16);
     assertEq(_slice(attestationTbs, ptrs.pcrs[0].start(), ptrs.pcrs[0].length()), FIXTURE_PCR0);
-    // The Grumpkin, secp256k1 eth address, and P-256 encryption keys are committed inside
-    // `user_data`, so the top-level Nitro `publicKey` is intentionally null.
+    // The secp256k1 signing key and P-256 encryption key are committed inside `user_data`,
+    // so the top-level Nitro `publicKey` is intentionally null.
     assertTrue(ptrs.publicKey.isNull());
     assertEq(ptrs.userData.length(), 32);
     assertEq(_slice(attestationTbs, ptrs.userData.start(), 32), abi.encodePacked(FIXTURE_USER_DATA));
