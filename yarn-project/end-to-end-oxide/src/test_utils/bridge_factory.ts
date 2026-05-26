@@ -197,7 +197,8 @@ export class BridgeFactory {
     const fixture = generateTestAttestation({
       pubKeyX: draftSigner.publicKey.x,
       pubKeyY: draftSigner.publicKey.y,
-      x25519PubKey: draftSigner.encryptionPublicKey,
+      encPubKeyX: draftSigner.encryptionPublicKey.x,
+      encPubKeyY: draftSigner.encryptionPublicKey.y,
       timestampMillis: Number(l1Block.timestamp) * 1000,
       cabundleCount: 1,
     });
@@ -283,7 +284,8 @@ export class BridgeFactory {
       signature,
       signer.publicKey.x,
       signer.publicKey.y,
-      signer.encryptionPublicKey,
+      signer.encryptionPublicKey.x,
+      signer.encryptionPublicKey.y,
       { waitForReceipt: true },
     );
     if (!teeAddedEvent) {

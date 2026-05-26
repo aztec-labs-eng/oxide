@@ -50,7 +50,7 @@ export type RpcResult<M extends RpcMethod> = z.output<(typeof RPC_METHODS)[M]['r
  * Outer envelope. `getAttestation` is the bootstrap RPC and goes plaintext (the response is the
  * public attestation that the client verifies before encrypting anything else). Every other
  * method ships under `{ method: "encrypted", payload: <base64> }` — the inner request + response
- * are HPKE-sealed to the enclave's X25519 pubkey, so the operator only ever sees ciphertext.
+ * are HPKE-sealed to the enclave's P-256 pubkey, so the operator only ever sees ciphertext.
  */
 const ENCRYPTED_OUTER_METHOD = 'encrypted';
 

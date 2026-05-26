@@ -18,7 +18,6 @@
     "@aztec/constants": "4.3.0",
     "@aztec/foundation": "4.3.0",
     "@aztec/stdlib": "4.3.0",
-    "@hpke/chacha20poly1305": "^1.8.0",
     "@hpke/core": "^1.9.0",
     "@oxide/tee-attestation": "workspace:^",
     "zod": "^3.23.8"

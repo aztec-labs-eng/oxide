@@ -27,8 +27,11 @@ export interface TEEKeys {
   pubKeyX: Buffer32;
   /** Secp256k1 signing pubkey Y coordinate (32 bytes BE). */
   pubKeyY: Buffer32;
-  /** Raw X25519 (Curve25519) encryption pubkey. */
-  x25519PubKey: Buffer32;
+  /** P-256 encryption pubkey X coordinate (32 bytes BE). Reassembled with `encPubKeyY` into the
+   *  65-byte uncompressed SEC1 form HPKE consumes. */
+  encPubKeyX: Buffer32;
+  /** P-256 encryption pubkey Y coordinate (32 bytes BE). */
+  encPubKeyY: Buffer32;
 }
 
 /**
@@ -45,7 +48,8 @@ export interface TEEAddedEvent {
   tee: EthAddress;
   pubKeyX: Buffer32;
   pubKeyY: Buffer32;
-  x25519PubKey: Buffer32;
+  encPubKeyX: Buffer32;
+  encPubKeyY: Buffer32;
   /** Inbox L1->L2 message key for the registration mirror message. */
   messageKey: Fr;
   /** Leaf index of that message in the inbox tree. */
@@ -225,7 +229,8 @@ export class TEEPortalContract {
       keys: {
         pubKeyX: Buffer32.fromString(keys.pubKeyX),
         pubKeyY: Buffer32.fromString(keys.pubKeyY),
-        x25519PubKey: Buffer32.fromString(keys.x25519PubKey),
+        encPubKeyX: Buffer32.fromString(keys.encPubKeyX),
+        encPubKeyY: Buffer32.fromString(keys.encPubKeyY),
       },
     };
   }
@@ -352,8 +357,10 @@ export class TEEPortalContract {
     pubKeyX: Buffer32,
     /** Enclave secp256k1 signing pubkey Y coordinate (32 bytes BE). */
     pubKeyY: Buffer32,
-    /** Raw X25519 (Curve25519) encryption pubkey. */
-    x25519PubKey: Buffer32,
+    /** Enclave P-256 encryption pubkey X coordinate (32 bytes BE). */
+    encPubKeyX: Buffer32,
+    /** Enclave P-256 encryption pubkey Y coordinate (32 bytes BE). */
+    encPubKeyY: Buffer32,
     options: WriteOptions = {},
   ): Promise<
     {
@@ -368,7 +375,8 @@ export class TEEPortalContract {
           `0x${signature.toString('hex')}`,
           pubKeyX.toString() as Hex,
           pubKeyY.toString() as Hex,
-          x25519PubKey.toString() as Hex,
+          encPubKeyX.toString() as Hex,
+          encPubKeyY.toString() as Hex,
         ]),
       options,
     );
@@ -551,7 +559,8 @@ export class TEEPortalContract {
         tee: EthAddress.fromString(decoded.args.tee),
         pubKeyX: Buffer32.fromString(decoded.args.pubKeyX),
         pubKeyY: Buffer32.fromString(decoded.args.pubKeyY),
-        x25519PubKey: Buffer32.fromString(decoded.args.x25519PubKey),
+        encPubKeyX: Buffer32.fromString(decoded.args.encPubKeyX),
+        encPubKeyY: Buffer32.fromString(decoded.args.encPubKeyY),
         messageKey: Fr.fromHexString(decoded.args.messageKey),
         leafIndex: decoded.args.index,
       };

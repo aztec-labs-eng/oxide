@@ -59,7 +59,13 @@ contract TEEPortalRegisterTEETest is Test {
 
   // Mirror of `TEERegistrationLib`'s events so vm.expectEmit can match by topic.
   event TEEAdded(
-    address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 x25519PubKey, bytes32 messageKey, uint256 index
+    address indexed tee,
+    bytes32 pubKeyX,
+    bytes32 pubKeyY,
+    bytes32 encPubKeyX,
+    bytes32 encPubKeyY,
+    bytes32 messageKey,
+    uint256 index
   );
   event TEEPcr0Approved(bytes32 indexed pcr0Hash);
   event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
@@ -81,7 +87,8 @@ contract TEEPortalRegisterTEETest is Test {
   bytes32 internal teePubKeyX;
   bytes32 internal teePubKeyY;
   address internal teeEthAddress;
-  bytes32 internal x25519PubKey;
+  bytes32 internal encPubKeyX;
+  bytes32 internal encPubKeyY;
   bytes internal pcr0;
   uint256 internal timestampMillis;
   uint256 internal cabundleCount;
@@ -92,7 +99,8 @@ contract TEEPortalRegisterTEETest is Test {
     teePubKeyX = summary.readBytes32(".teePubKeyX");
     teePubKeyY = summary.readBytes32(".teePubKeyY");
     teeEthAddress = summary.readAddress(".teeEthAddress");
-    x25519PubKey = summary.readBytes32(".x25519PubKey");
+    encPubKeyX = summary.readBytes32(".encPubKeyX");
+    encPubKeyY = summary.readBytes32(".encPubKeyY");
     pcr0 = summary.readBytes(".pcr0");
     timestampMillis = vm.parseUint(summary.readString(".timestampMillis"));
     cabundleCount = summary.readUint(".cabundleCount");
@@ -303,7 +311,7 @@ contract TEEPortalRegisterTEETest is Test {
     bogusSig[0] = bytes1(uint8(bogusSig[0]) ^ 0x01);
 
     vm.expectRevert("invalid sig");
-    portal.registerTee(tbs, bogusSig, teePubKeyX, teePubKeyY, x25519PubKey);
+    portal.registerTee(tbs, bogusSig, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -320,10 +328,10 @@ contract TEEPortalRegisterTEETest is Test {
     (bytes memory tbs, bytes memory signature) = _attestation();
 
     vm.expectEmit(true, false, false, false, address(portal));
-    emit TEEAdded(teeEthAddress, teePubKeyX, teePubKeyY, x25519PubKey, bytes32(0), 0);
+    emit TEEAdded(teeEthAddress, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY, bytes32(0), 0);
 
     vm.prank(USER);
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
 
     assertTrue(portal.isTeeActive(teeEthAddress));
     assertFalse(portal.isTeeActive(address(0xB12)));
@@ -331,7 +339,8 @@ contract TEEPortalRegisterTEETest is Test {
     assertEq(pcr0Hash, keccak256(pcr0));
     assertEq(keys.pubKeyX, teePubKeyX);
     assertEq(keys.pubKeyY, teePubKeyY);
-    assertEq(keys.x25519PubKey, x25519PubKey);
+    assertEq(keys.encPubKeyX, encPubKeyX);
+    assertEq(keys.encPubKeyY, encPubKeyY);
   }
 
   function test_GivenCabundleAndLeafStaged_WhenRegisterTeeIsCalled() external {
@@ -349,11 +358,11 @@ contract TEEPortalRegisterTEETest is Test {
     (bytes memory tbs, bytes memory signature) = _attestation();
 
     vm.expectEmit(true, false, false, false, address(portal));
-    emit TEEAdded(teeEthAddress, teePubKeyX, teePubKeyY, x25519PubKey, bytes32(0), 0);
+    emit TEEAdded(teeEthAddress, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY, bytes32(0), 0);
 
     vm.prank(USER);
     uint256 gasBefore = gasleft();
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
     uint256 gasUsed = gasBefore - gasleft();
     // Under Jacobian+osaka: cabundle-only baseline ~30M; cabundle + leaf staged ~18M. Leaf
     // staging is still effective (~12M cheaper) even though the absolute number is over the
@@ -372,7 +381,8 @@ contract TEEPortalRegisterTEETest is Test {
     assertEq(pcr0Hash, keccak256(pcr0));
     assertEq(keys.pubKeyX, teePubKeyX);
     assertEq(keys.pubKeyY, teePubKeyY);
-    assertEq(keys.x25519PubKey, x25519PubKey);
+    assertEq(keys.encPubKeyX, encPubKeyX);
+    assertEq(keys.encPubKeyY, encPubKeyY);
   }
 
   function test_GivenAllStagedIncludingAttestationSig_WhenRegisterTeeIsCalled() external {
@@ -389,11 +399,11 @@ contract TEEPortalRegisterTEETest is Test {
     (bytes memory tbs, bytes memory signature) = _attestation();
 
     vm.expectEmit(true, false, false, false, address(portal));
-    emit TEEAdded(teeEthAddress, teePubKeyX, teePubKeyY, x25519PubKey, bytes32(0), 0);
+    emit TEEAdded(teeEthAddress, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY, bytes32(0), 0);
 
     vm.prank(USER);
     uint256 gasBefore = gasleft();
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
     uint256 gasUsed = gasBefore - gasleft();
     // With cabundle + leaf + attestation-sig all staged, registerTee only does CBOR parsing +
     // PCR0/user_data checks + storage write + L2 mirror message. Must stay under the osaka per-tx
@@ -416,14 +426,15 @@ contract TEEPortalRegisterTEETest is Test {
     _approvePcr0();
 
     (bytes memory tbs, bytes memory signature) = _attestation();
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
 
     assertTrue(portal.isTeeActive(teeEthAddress));
     (bytes32 pcr0Hash, TEERegistrationLib.TEEKeys memory keys) = portal.$teeBindings(teeEthAddress);
     assertEq(pcr0Hash, keccak256(pcr0));
     assertEq(keys.pubKeyX, teePubKeyX);
     assertEq(keys.pubKeyY, teePubKeyY);
-    assertEq(keys.x25519PubKey, x25519PubKey);
+    assertEq(keys.encPubKeyX, encPubKeyX);
+    assertEq(keys.encPubKeyY, encPubKeyY);
   }
 
   function test_GivenPortalIsUninitialized_WhenRegisterTeeIsCalled() external {
@@ -431,7 +442,7 @@ contract TEEPortalRegisterTEETest is Test {
     // cabundle or approve PCR0 here.
     (bytes memory tbs, bytes memory signature) = _attestation();
     vm.expectRevert(TEEPortal.Uninitialized.selector);
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
   }
 
   function test_GivenPcr0IsNotApproved_WhenRegisterTeeIsCalled() external {
@@ -440,7 +451,7 @@ contract TEEPortalRegisterTEETest is Test {
 
     (bytes memory tbs, bytes memory signature) = _attestation();
     vm.expectRevert(abi.encodeWithSelector(TEERegistrationLib.UnapprovedTEEPcr0.selector, keccak256(pcr0)));
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
   }
 
   function test_GivenAttestationIsStale_WhenRegisterTeeIsCalled() external {
@@ -455,7 +466,7 @@ contract TEEPortalRegisterTEETest is Test {
 
     (bytes memory tbs, bytes memory signature) = _attestation();
     vm.expectRevert(TEERegistrationLib.StaleTEEAttestation.selector);
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
   }
 
   function test_GivenTamperedPubKey_WhenRegisterTeeIsCalled() external {
@@ -471,7 +482,7 @@ contract TEEPortalRegisterTEETest is Test {
     bytes32 wrongPubKeyX = bytes32(uint256(teePubKeyX) ^ 1);
 
     vm.expectRevert(TEERegistrationLib.OffCurveTEEPubKey.selector);
-    portal.registerTee(tbs, signature, wrongPubKeyX, teePubKeyY, x25519PubKey);
+    portal.registerTee(tbs, signature, wrongPubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
   }
 
   function test_GivenWrongOnCurvePubKey_WhenRegisterTeeIsCalled() external {
@@ -489,7 +500,7 @@ contract TEEPortalRegisterTEETest is Test {
     (bytes memory tbs, bytes memory signature) = _attestation();
 
     vm.expectRevert(TEERegistrationLib.InvalidTEERegistrationUserData.selector);
-    portal.registerTee(tbs, signature, generatorX, generatorY, x25519PubKey);
+    portal.registerTee(tbs, signature, generatorX, generatorY, encPubKeyX, encPubKeyY);
   }
 
   function test_GivenTeeIsAlreadyRegistered_WhenRegisterTeeIsCalled() external {
@@ -498,10 +509,10 @@ contract TEEPortalRegisterTEETest is Test {
     _stageCabundle();
 
     (bytes memory tbs, bytes memory signature) = _attestation();
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
 
     vm.expectRevert(TEERegistrationLib.AlreadyRegistered.selector);
-    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, x25519PubKey);
+    portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
   }
 
   // ──────────────────────────────────────────────────────────────────────────

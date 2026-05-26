@@ -18,7 +18,8 @@ interface Summary {
   teePubKeyX: string;
   teePubKeyY: string;
   teeEthAddress: string;
-  x25519PubKey: string;
+  encPubKeyX: string;
+  encPubKeyY: string;
   userData: string;
   rootCertHash: string;
   cabundleCount: number;
@@ -37,7 +38,8 @@ function summaryUserData(s: Summary): UserData {
   return {
     publicKeyX: Buffer32.fromBuffer(fromHex(s.teePubKeyX)),
     publicKeyY: Buffer32.fromBuffer(fromHex(s.teePubKeyY)),
-    encryptionPublicKey: Buffer32.fromBuffer(fromHex(s.x25519PubKey)),
+    encPubKeyX: Buffer32.fromBuffer(fromHex(s.encPubKeyX)),
+    encPubKeyY: Buffer32.fromBuffer(fromHex(s.encPubKeyY)),
   };
 }
 

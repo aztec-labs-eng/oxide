@@ -25,7 +25,7 @@ export interface TeeAttestationVerificationInput {
  * Higher-level wrapper around `verifyNitroAttestation`: recomputes the canonical
  * `user_data` SHA-256 commitment from `keys` and asserts the document binds it before returning
  * the parsed payload. Use when the caller knows which keys an attestation should commit to —
- * e.g. registering a TEE whose secp256k1 pubkey and X25519 key are already established off-chain.
+ * e.g. registering a TEE whose secp256k1 pubkey and P-256 encryption key are already established off-chain.
  */
 export function verifyTeeAttestation(input: TeeAttestationVerificationInput): ParsedNitroAttestation {
   const expectedUserData = computeAttestationUserData(input.userData);

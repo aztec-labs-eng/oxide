@@ -319,11 +319,13 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     bytes calldata _signature,
     bytes32 _teePubKeyX,
     bytes32 _teePubKeyY,
-    bytes32 _x25519PubKey
+    bytes32 _encPubKeyX,
+    bytes32 _encPubKeyY
   ) external override(ITEEPortal) returns (bytes32 key, uint256 index) {
     require($initialized, Uninitialized());
-    TEERegistrationLib.TEEKeys memory keys =
-      TEERegistrationLib.TEEKeys({pubKeyX: _teePubKeyX, pubKeyY: _teePubKeyY, x25519PubKey: _x25519PubKey});
+    TEERegistrationLib.TEEKeys memory keys = TEERegistrationLib.TEEKeys({
+      pubKeyX: _teePubKeyX, pubKeyY: _teePubKeyY, encPubKeyX: _encPubKeyX, encPubKeyY: _encPubKeyY
+    });
     (, key, index) = TEERegistrationLib.registerTee(
       _attestationTbs, _signature, $approvedTeePcr0, $teeBindings, _portalContext(), keys
     );
