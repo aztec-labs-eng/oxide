@@ -2,13 +2,7 @@ import { Buffer32 } from '@aztec/foundation/buffer';
 
 import { describe, expect, it } from '@jest/globals';
 
-import {
-  assembleSec1Uncompressed,
-  generateEncryptionKeypair,
-  openRequest,
-  sealRequest,
-  splitSec1Uncompressed,
-} from './encryption.js';
+import { P256PublicKey, generateEncryptionKeypair, openRequest, sealRequest } from './encryption.js';
 
 describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
   it('round-trips request and response plaintexts', async () => {
@@ -37,23 +31,23 @@ describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
     await expect(openRequest(enclave, tampered)).rejects.toThrow();
   });
 
-  it('round-trips through assembleSec1Uncompressed / splitSec1Uncompressed', () => {
-    const key = {
+  it('round-trips through toSec1Uncompressed / fromSec1Uncompressed', () => {
+    const key = P256PublicKey.fromCoordinates({
       x: Buffer32.fromBuffer(Buffer.alloc(32, 0xa1)),
       y: Buffer32.fromBuffer(Buffer.alloc(32, 0xb2)),
-    };
-    const sec1 = assembleSec1Uncompressed(key);
+    });
+    const sec1 = key.toSec1Uncompressed();
     expect(sec1.length).toBe(65);
     expect(sec1[0]).toBe(0x04);
-    const split = splitSec1Uncompressed(sec1);
+    const split = P256PublicKey.fromSec1Uncompressed(sec1);
     expect(split.x.toBuffer()).toEqual(key.x.toBuffer());
     expect(split.y.toBuffer()).toEqual(key.y.toBuffer());
   });
 
-  it('splitSec1Uncompressed rejects wrong length or prefix', () => {
-    expect(() => splitSec1Uncompressed(Buffer.alloc(32))).toThrow(/65-byte/);
+  it('fromSec1Uncompressed rejects wrong length or prefix', () => {
+    expect(() => P256PublicKey.fromSec1Uncompressed(Buffer.alloc(32))).toThrow(/65-byte/);
     const bad = Buffer.alloc(65);
     bad[0] = 0x02;
-    expect(() => splitSec1Uncompressed(bad)).toThrow(/prefix 0x04/);
+    expect(() => P256PublicKey.fromSec1Uncompressed(bad)).toThrow(/prefix 0x04/);
   });
 });

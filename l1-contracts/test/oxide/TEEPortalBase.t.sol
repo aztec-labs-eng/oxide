@@ -60,9 +60,6 @@ abstract contract TEEPortalBase is Test {
     bytes32(0xea87d1bfc99f43744acc3ca0214a1ef7490186d03d92456224981469c432dfc5);
   bytes internal constant TEST_TEE_PUBLIC_KEY =
     hex"f079ac6591f2736317e9e0ab6a723e25e29950c7a02a66bc96c4ae68044f42f5ea87d1bfc99f43744acc3ca0214a1ef7490186d03d92456224981469c432dfc5";
-  // Test P-256 encryption pubkey, split into its affine coordinates. The bytes are arbitrary for
-  // the mock-validator path used by these tests — they only flow through the `user_data` digest
-  // and the registered binding, never through actual HPKE.
   bytes32 internal constant TEST_ENC_PUB_KEY_X =
     bytes32(0xee9569836aa098c9a8cd87b6f27437ab7736022da38902400371a286f0a667f5);
   bytes32 internal constant TEST_ENC_PUB_KEY_Y =

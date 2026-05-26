@@ -1,21 +1,5 @@
 // TS mirror of `TEERegistrationLib._userDataDigest` in
-// `l1-contracts/src/oxide/lib/TEERegistrationLib.sol`. Both sides hash the same 140-byte
-// preimage so an enclave's COSE `user_data` field commits to the exact
-// `(secp256k1 signing pubkey, P-256 encryption pubkey)` tuple the L1 contract recomputes when
-// validating a `registerTee` call. The enclave's eth address is *not* in the preimage: it's a
-// deterministic keccak of `(publicKeyX || publicKeyY)`, so the on-chain storage key derives from
-// the same fields the attestation binds, and nobody has to carry it through user_data redundantly.
-//
-// Layout (140 bytes total, no separators):
-//
-//   domain prefix (12) || publicKeyX (32) || publicKeyY (32) || encPubKeyX (32) || encPubKeyY (32)
-//
-// The encryption pubkey is HPKE's DHKEM(P-256) recipient key — split into its affine coordinates
-// so the on-chain storage matches the secp256k1 `pubKeyX / pubKeyY` shape. Clients reassemble it
-// into the 65-byte uncompressed SEC1 encoding (`0x04 || X || Y`) before passing it to HPKE.
-//
-// Bridge-context fields (portal, chainId, l2Bridge, rollupVersion) are intentionally absent —
-// they're compiled into the enclave image, so PCR0 already commits to them.
+// `l1-contracts/src/oxide/lib/TEERegistrationLib.sol`.
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
 import { zodFor } from '@aztec/foundation/schemas';

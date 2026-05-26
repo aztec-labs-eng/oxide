@@ -21,9 +21,9 @@ import { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
 import { z } from 'zod';
 
-import type { P256PublicKey } from './encryption.js';
+import { P256PublicKey } from './encryption.js';
 
-export type { P256PublicKey } from './encryption.js';
+export { P256PublicKey } from './encryption.js';
 
 // TODO(alvaro): `schemas.Buffer32` upstream is `z.string().transform(Buffer32.fromString)`. `Buffer32.fromString`
 // reads `this.SIZE`, so zod calling it unbound as `effect.transform(...)` makes `this` the effect
@@ -616,9 +616,6 @@ export function splitSecpCoord(coord: Buffer32): { hi: Fr; lo: Fr } {
 export interface TeeSigner {
   readonly publicKey: SecpPublicKey;
   readonly ethAddress: EthAddress;
-  /** P-256 encryption pubkey published in the TEE's user_data — bound at registration time.
-   *  Stored as `(X, Y)` so it round-trips into the on-chain `(encPubKeyX, encPubKeyY)` tuple
-   *  without reshaping. */
   readonly encryptionPublicKey: P256PublicKey;
 
   signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput>;

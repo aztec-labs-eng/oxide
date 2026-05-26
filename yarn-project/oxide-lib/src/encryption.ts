@@ -1,12 +1,6 @@
 // HPKE wrapper for E2E encryption between client and enclave.
 //
-// Suite: DHKEM(P-256, HKDF-SHA256) + HKDF-SHA256 + AES-128-GCM (RFC 9180), mode_base. All three
-// primitives route through Node's WebCrypto (OpenSSL), so secret-dependent operations stay out of
-// V8 — important against an adversary with timing observability of the enclave process.
-// The client encrypts the request to the enclave's static P-256 pubkey (which is committed in
-// the attestation user_data, so a tampered key is detected before any traffic is sent). The
-// response uses an exporter-derived AEAD key from the same HPKE context — both sides derive it
-// independently, so the operator can't read it either.
+// Suite: DHKEM(P-256, HKDF-SHA256) + HKDF-SHA256 + AES-128-GCM (RFC 9180), mode_base.
 //
 // One round-trip per HPKE context: per-request ephemeral sender keys give per-request forward
 // secrecy. The response key is fresh too (it depends on the per-request encapsulation), so
@@ -44,13 +38,33 @@ function suite(): CipherSuite {
   return cachedSuite;
 }
 
-/** Raw P-256 public key, split into its big-endian affine coordinates. Mirrors the on-chain
- *  `(encPubKeyX, encPubKeyY)` pair the TEE binding stores and what attestation `user_data`
- *  commits to. The 65-byte uncompressed SEC1 form HPKE consumes is reassembled inside this
- *  module (`assembleSec1Uncompressed`). */
-export interface P256PublicKey {
-  x: Buffer32;
-  y: Buffer32;
+/** Raw P-256 public key, split into its big-endian affine coordinates. */
+export class P256PublicKey {
+  constructor(
+    public readonly x: Buffer32,
+    public readonly y: Buffer32,
+  ) {}
+
+  static fromCoordinates({ x, y }: { x: Buffer32; y: Buffer32 }): P256PublicKey {
+    return new P256PublicKey(x, y);
+  }
+
+  static fromSec1Uncompressed(sec1: Buffer): P256PublicKey {
+    if (sec1.length !== KEM_PUBKEY_BYTES) {
+      throw new Error(`expected ${KEM_PUBKEY_BYTES}-byte uncompressed SEC1 point, got ${sec1.length}`);
+    }
+    if (sec1[0] !== SEC1_UNCOMPRESSED_PREFIX) {
+      throw new Error(`expected SEC1 uncompressed prefix 0x04, got 0x${sec1[0].toString(16)}`);
+    }
+    return P256PublicKey.fromCoordinates({
+      x: Buffer32.fromBuffer(sec1.subarray(1, 33)),
+      y: Buffer32.fromBuffer(sec1.subarray(33, 65)),
+    });
+  }
+
+  toSec1Uncompressed(): Buffer {
+    return Buffer.concat([Buffer.from([SEC1_UNCOMPRESSED_PREFIX]), this.x.toBuffer(), this.y.toBuffer()]);
+  }
 }
 
 /** P-256 keypair held by the enclave for the lifetime of the process. */
@@ -61,32 +75,11 @@ export interface EnclaveEncryptionKeypair {
   privateKey: CryptoKey;
 }
 
-/** Assemble a P-256 `(X, Y)` pair into the 65-byte uncompressed SEC1 encoding `0x04 || X || Y`
- *  that DHKEM(P-256) consumes when (de)serializing public keys. */
-export function assembleSec1Uncompressed(pubKey: P256PublicKey): Buffer {
-  return Buffer.concat([Buffer.from([SEC1_UNCOMPRESSED_PREFIX]), pubKey.x.toBuffer(), pubKey.y.toBuffer()]);
-}
-
-/** Inverse of `assembleSec1Uncompressed`: split a 65-byte uncompressed SEC1 encoding back into
- *  `(X, Y)`. Throws if the input is the wrong length or missing the `0x04` prefix. */
-export function splitSec1Uncompressed(sec1: Buffer): P256PublicKey {
-  if (sec1.length !== KEM_PUBKEY_BYTES) {
-    throw new Error(`expected ${KEM_PUBKEY_BYTES}-byte uncompressed SEC1 point, got ${sec1.length}`);
-  }
-  if (sec1[0] !== SEC1_UNCOMPRESSED_PREFIX) {
-    throw new Error(`expected SEC1 uncompressed prefix 0x04, got 0x${sec1[0].toString(16)}`);
-  }
-  return {
-    x: Buffer32.fromBuffer(sec1.subarray(1, 33)),
-    y: Buffer32.fromBuffer(sec1.subarray(33, 65)),
-  };
-}
-
 /** Generate a fresh P-256 keypair for the enclave. */
 export async function generateEncryptionKeypair(): Promise<EnclaveEncryptionKeypair> {
   const kp = await suite().kem.generateKeyPair();
   const rawPub = Buffer.from(await suite().kem.serializePublicKey(kp.publicKey));
-  return { publicKey: splitSec1Uncompressed(rawPub), privateKey: kp.privateKey };
+  return { publicKey: P256PublicKey.fromSec1Uncompressed(rawPub), privateKey: kp.privateKey };
 }
 
 /** Output of `sealRequest`. Caller frames `wirePayload` and sends it; on response, calls `openResponse`. */
@@ -100,7 +93,7 @@ export interface SealedRequest {
  * Wire layout: [enc (65 bytes) ‖ AEAD ciphertext+tag].
  */
 export async function sealRequest(recipientPublicKey: P256PublicKey, plaintext: Buffer): Promise<SealedRequest> {
-  const recipientSec1 = assembleSec1Uncompressed(recipientPublicKey);
+  const recipientSec1 = recipientPublicKey.toSec1Uncompressed();
   const recipient = await suite().kem.deserializePublicKey(toArrayBuffer(recipientSec1));
   const senderCtx = await suite().createSenderContext({ recipientPublicKey: recipient });
   const ciphertext = await senderCtx.seal(toArrayBuffer(plaintext), REQUEST_AAD);
@@ -159,9 +152,7 @@ async function openResponseWithKey(rawKey: Buffer, ciphertext: Buffer): Promise<
   return Buffer.from(pt);
 }
 
-// Web Crypto wants a plain `ArrayBuffer` view in some Node versions. We also unconditionally
-// copy here: this function carries key material and plaintext, and the saved memcpy isn't worth
-// the aliasing risk of handing out the caller's backing store.
+// Defensively copies the input.
 function toArrayBuffer(buf: Uint8Array): ArrayBuffer {
   const out = new ArrayBuffer(buf.byteLength);
   new Uint8Array(out).set(buf);

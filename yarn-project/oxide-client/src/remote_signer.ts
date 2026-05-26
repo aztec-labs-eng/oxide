@@ -12,7 +12,7 @@ import {
   encodeRequest,
   parseInnerResult,
 } from '@oxide/oxide-lib/codec.js';
-import { type P256PublicKey, sealRequest } from '@oxide/oxide-lib/encryption.js';
+import { P256PublicKey, sealRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 import type {
   ExitFinalizationInput,
@@ -130,10 +130,10 @@ export class RemoteTeeSigner implements TeeSigner {
   }
 
   get encryptionPublicKey(): P256PublicKey {
-    return {
+    return P256PublicKey.fromCoordinates({
       x: this.attestation.userData.encPubKeyX,
       y: this.attestation.userData.encPubKeyY,
-    };
+    });
   }
 
   signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
