@@ -371,6 +371,26 @@ This acts as a defense-in-depth secondary check preventing double spend across t
 
 #### 3. Frozen Notes Refund
 
+This is for notes that were created on L2 before the freeze and never spent.
+The rollup is frozen so the owner can no longer submit an L2 withdrawal, but the note's siloed hash sits in the frozen archive and its nullifier does not.
+
+This refund flow must ensure that the note was created under the same value-conservation rules an enclave enforces on spend, that it has not already been nullified, and that the note owner — has authorized this refund. A single Noir circuit anchored to the frozen archive tip combines all three:
+
+1. **Valid creation.** The circuit runs the same per-input-note verification an enclave runs on transfers and withdrawals: it checks the siloed note hash appears in the tx effects of an ancestor of the frozen tip, that the creation tx committed to its `requiredNullifiers`, `teeNotes`, and `exitMessageHashes`, that an enclave signed the note against an `anchorBlockHash` ancestor of the frozen tip, and that the signer's public key is in the public data tree at that anchor.
+   This is what guarantees the note represents real escrowed value rather than a forgery from a compromised kernel.
+
+2. **Non-spend.** The circuit derives the note's nullifier and proves it is absent from the frozen tip's nullifier tree.
+   If the note had been spent before the freeze, that nullifier would exist and the proof would fail.
+
+3. **Owner authorization.** The circuit verifies a signature under a key from the note owner's address preimage over $(\texttt{siloedNoteHash}, \texttt{l1Recipient})$.
+   Binding `l1Recipient` into the signed payload prevents anyone who learns the note preimage from replaying the refund to a different L1 destination, so a leak of note material is not enough to steal the funds.
+
+The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover, closing the same cross-portal drain attack described in the frozen deposit refund path.
+
+The TEE performs these same three checks and signs over the public inputs.
+
+Once the portal verifies both the Noir proof and the TEE signature it releases the note's amount to `l1Recipient`. The portal records the consumed per-note nullifier so the same note cannot be refunded twice.
+
 #### 4. Withdrawal Refund
 
 This is for withdrawals that were already initiated on L2 before the freeze, but were not yet claimed on L1.
