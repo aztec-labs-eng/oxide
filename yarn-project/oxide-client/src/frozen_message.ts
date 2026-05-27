@@ -137,7 +137,18 @@ export async function buildFrozenMessageEscapeDoorProof(
     throw new Error(`Anchor block ${anchorBlockHash} is not in archive ${args.archive.root}`);
   }
 
-  // 4. TEE attestation. The signer rebinds {l1Portal, l2Bridge, chainId, rollupVersion} from its
+  // 4. Second-authorization-factor signature under the L2 recipient's `tpk_m`. The TEE and the
+  //    Noir circuit each recompute the same `messageHash` and the same `auth_message`, then verify
+  //    this signature. Without `tsk_m`, knowledge of the deposit transcript alone is not enough to
+  //    mint a refund proof.
+  const signature = await signFrozenMessageExitAuth(
+    args.l2RecipientMasterTaggingSecretKey,
+    args.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey,
+    messageHash,
+    args.l1Recipient,
+  );
+
+  // 5. TEE attestation. The signer rebinds {l1Portal, l2Bridge, chainId, rollupVersion} from its
   //    bound bridge context, so the digest is implicitly bound to the right portal.
   const finalization = await args.signer.signFrozenMessageEscapeDoorFinalization({
     archiveRoot: args.archive.root,
@@ -145,22 +156,13 @@ export async function buildFrozenMessageEscapeDoorProof(
     l1Recipient: args.l1Recipient,
     messageSecret: args.messageSecret,
     l2Recipient: args.l2Recipient,
+    l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
     anchorBlockHeader: anchorBlock.header,
     anchorBlockHashMembershipWitness,
     messageMembershipWitness,
     lowNullifierMembershipWitness,
+    authSignature: signature,
   });
-
-  // 5. Second-authorization-factor signature under the L2 recipient's `tpk_m`. The Noir circuit
-  //    recomputes the same `messageHash` and the same `auth_message`, then verifies this signature.
-  //    Without `tsk_m`, knowledge of the deposit transcript alone is no longer sufficient to mint
-  //    a refund proof.
-  const signature = await signFrozenMessageExitAuth(
-    args.l2RecipientMasterTaggingSecretKey,
-    args.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey,
-    messageHash,
-    args.l1Recipient,
-  );
 
   // 6. Noir proof over the same witness set.
   logger.info(`Generating real frozen-message-escape-door Noir proof`);

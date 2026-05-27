@@ -188,20 +188,11 @@ export async function buildFrozenNotesEscapeDoorProof(
     throw new Error(`Operation anchor block ${anchorBlockHash} is not in archive ${archiveRoot}`);
   }
 
-  const finalization = await args.signer.signFrozenNotesEscapeDoorFinalization({
-    archiveRoot,
-    notes: spentNotes,
-    l1Recipient: args.l1Recipient,
-    anchorBlockHeader,
-    anchorBlockHashMembershipWitness,
-    lowNullifierMembershipWitnesses,
-  });
-
   // Second-authorization-factor signatures, one per active note, under each owner's `tsk_m`.
   // `provenNoteHash` is the unique note hash for settled notes (see effects.nr `proven_note_hash`
-  // docs), which is what the circuit recomputes and hashes into the auth message. Padding slots
-  // get a zero signature inside `EscapeDoorInputNote.padding()`; the circuit's `is_active` gate
-  // skips verification for them.
+  // docs), which is what the TEE and the circuit each recompute and hash into the auth message.
+  // Padding slots get a zero signature inside `EscapeDoorInputNote.padding()`; the circuit's
+  // `is_active` gate skips verification for them.
   const signatures = await Promise.all(
     args.notes.map((note, i) =>
       signEscapeDoorAuth(
@@ -212,6 +203,16 @@ export async function buildFrozenNotesEscapeDoorProof(
       ),
     ),
   );
+
+  const finalization = await args.signer.signFrozenNotesEscapeDoorFinalization({
+    archiveRoot,
+    notes: spentNotes,
+    l1Recipient: args.l1Recipient,
+    anchorBlockHeader,
+    anchorBlockHashMembershipWitness,
+    lowNullifierMembershipWitnesses,
+    authSignatures: signatures,
+  });
 
   const proofInputNotes = await buildProofInputNotes(
     args.node,

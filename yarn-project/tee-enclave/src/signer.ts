@@ -35,6 +35,8 @@ import {
   extractTeeNotes,
 } from '@oxide/oxide-lib/da_extractors.js';
 import {
+  computeEscapeDoorAuthMessage,
+  computeFrozenMessageExitAuthMessage,
   computeUnprocessedMessageExitAuthMessage,
   verifyGrumpkinPoseidonSignature,
 } from '@oxide/oxide-lib/escape_door_auth.js';
@@ -406,10 +408,12 @@ export class LocalTeeSigner implements TeeSigner {
     anchorBlockHeader: BlockHeader,
   ): Promise<{
     requiredNullifiers: Fr[];
+    uniqueNoteHashes: Fr[];
     amountSpent: bigint;
   }> {
     const localNullifierSet = new Set<bigint>();
     const requiredNullifiers: Fr[] = [];
+    const uniqueNoteHashes: Fr[] = [];
     let amountSpent = 0n;
 
     for (const spend of spentNotes) {
@@ -477,10 +481,11 @@ export class LocalTeeSigner implements TeeSigner {
       localNullifierSet.add(nullifier.toBigInt());
 
       requiredNullifiers.push(nullifier);
+      uniqueNoteHashes.push(uniqueNoteHash);
       amountSpent += spend.note.amount.toBigInt();
     }
 
-    return { requiredNullifiers, amountSpent };
+    return { requiredNullifiers, uniqueNoteHashes, amountSpent };
   }
 
   /**
@@ -691,7 +696,10 @@ export class LocalTeeSigner implements TeeSigner {
   public async signFrozenNotesEscapeDoorFinalization(
     input: FrozenNotesEscapeDoorFinalizationInput,
   ): Promise<FrozenNotesEscapeDoorFinalizationOutput> {
-    const { requiredNullifiers, amountSpent } = await this.validateSpends(input.notes, input.anchorBlockHeader);
+    const { requiredNullifiers, uniqueNoteHashes, amountSpent } = await this.validateSpends(
+      input.notes,
+      input.anchorBlockHeader,
+    );
     if (requiredNullifiers.length === 0) {
       throw new Error('Frozen-notes escape-door operation must spend at least one note');
     }
@@ -709,6 +717,24 @@ export class LocalTeeSigner implements TeeSigner {
       input.lowNullifierMembershipWitnesses,
     );
 
+    // Verify the per-note auth signature under each note owner's `tpk_m`. The auth message commits
+    // to the unique note hash and `l1Recipient` so neither the note material nor the signature
+    // alone is enough to redirect the refund.
+    if (input.authSignatures.length !== input.notes.length) {
+      throw new Error(
+        `Frozen-notes escape-door expected ${input.notes.length} auth signatures, got ${input.authSignatures.length}`,
+      );
+    }
+    for (let i = 0; i < input.notes.length; i++) {
+      const authMessage = await computeEscapeDoorAuthMessage(uniqueNoteHashes[i]!, input.l1Recipient);
+      const tpkM = input.notes[i]!.ownerAddressPreimage.publicKeys.masterTaggingPublicKey;
+      if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignatures[i]!, authMessage))) {
+        throw new Error(
+          `Frozen-notes escape-door auth signature ${i} does not verify under tpk_m for ${input.notes[i]!.note.owner}`,
+        );
+      }
+    }
+
     const nullifiers = requiredNullifiers.map(nullifier => nullifier);
     const { publicInputs, finalDigest } = buildFrozenNotesEscapeDoorFinalDigest({
       bridge: this.bridgeContext,
@@ -719,9 +745,6 @@ export class LocalTeeSigner implements TeeSigner {
       nullifierCount: FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT,
     });
     const signature = this.ecdsaSigner.sign(finalDigest);
-
-    // TODO(GK-637): Verify the auth signature here
-    // https://linear.app/aztec-labs/issue/GK-637/verify-auth-message-tsk-signature-in-tee-as-well
 
     return { nullifiers, publicInputs, finalDigest, signature };
   }
@@ -772,7 +795,20 @@ export class LocalTeeSigner implements TeeSigner {
       [input.lowNullifierMembershipWitness],
     );
 
-    // 4. Build public inputs in the layout `TEEPortal.withdrawFrozenMessage` rebuilds, digest, sign.
+    // 4. Constrain that the provided public keys + partial address correspond to `l2Recipient`,
+    //    then verify the L2 recipient signed the auth message with their own `tsk_m`. The auth
+    //    message commits to both `messageHash` and `l1Recipient` so the signature cannot be
+    //    replayed to a different L1 destination.
+    await this.validateOwnerPreimage(input.l2Recipient, input.l2RecipientAddressPreimage);
+    const authMessage = await computeFrozenMessageExitAuthMessage(messageHash, input.l1Recipient);
+    const tpkM = input.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey;
+    if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignature, authMessage))) {
+      throw new Error(
+        `Frozen-message escape-door auth signature does not verify under tpk_m for ${input.l2Recipient}`,
+      );
+    }
+
+    // 5. Build public inputs in the layout `TEEPortal.withdrawFrozenMessage` rebuilds, digest, sign.
     const { publicInputs, finalDigest } = buildFrozenMessageEscapeDoorFinalDigest({
       bridge,
       archiveRoot: input.archiveRoot,
@@ -781,9 +817,6 @@ export class LocalTeeSigner implements TeeSigner {
       siloedNullifier,
     });
     const signature = this.ecdsaSigner.sign(finalDigest);
-
-    // TODO(GK-637): Verify the auth signature here
-    // https://linear.app/aztec-labs/issue/GK-637/verify-auth-message-tsk-signature-in-tee-as-well
 
     return { siloedNullifier, publicInputs, finalDigest, signature };
   }

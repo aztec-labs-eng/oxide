@@ -24,10 +24,45 @@ const SCHNORR_CHALLENGE_DST = Fr.fromString('0x024c76938ed06b8ec1d9094b1013d190b
 export const DOM_SEP__UNPROCESSED_MESSAGE_AUTH = 0xf40c5d55;
 
 /**
- * Build the authorization message that is signed over.
+ * Domain separator for the per-note authorization message that gets signed under `tpk_m`. Mirrors
+ * `DOM_SEP__FORCED_EXIT_AUTH` in `noir-projects/frozen_notes_escape_door/src/main.nr`. Distinct
+ * from the other escape-door separators so a per-note signature cannot be replayed in a
+ * per-deposit refund route (or vice versa).
+ */
+export const DOM_SEP__FORCED_EXIT_AUTH = 0xf0e1ac72;
+
+/**
+ * Domain separator for the per-deposit authorization message that gets signed under `tpk_m`.
+ * Mirrors `DOM_SEP__FROZEN_MESSAGE_AUTH` in `noir-projects/frozen_message_escape_door/src/main.nr`.
+ * Distinct from the other escape-door separators so a frozen-message signature cannot be replayed
+ * in the unprocessed-message or frozen-notes routes.
+ */
+export const DOM_SEP__FROZEN_MESSAGE_AUTH = 0xf302e55a;
+
+/**
+ * Build the unprocessed-message escape door's per-deposit authorization message.
  */
 export function computeUnprocessedMessageExitAuthMessage(messageHash: Fr, l1Recipient: EthAddress): Promise<Fr> {
   return poseidon2HashWithSeparator([messageHash, l1Recipient.toField()], DOM_SEP__UNPROCESSED_MESSAGE_AUTH);
+}
+
+/**
+ * Build the frozen-notes escape door's per-note authorization message. `uniqueNoteHash` is the
+ * post-uniquification note hash (equal to `provenNoteHash` for settled notes) and so uniquely
+ * identifies the note across all bridges/chains; binding `l1Recipient` prevents an attacker
+ * holding the signature from redirecting the refund.
+ */
+export function computeEscapeDoorAuthMessage(uniqueNoteHash: Fr, l1Recipient: EthAddress): Promise<Fr> {
+  return poseidon2HashWithSeparator([uniqueNoteHash, l1Recipient.toField()], DOM_SEP__FORCED_EXIT_AUTH);
+}
+
+/**
+ * Build the frozen-message escape door's per-deposit authorization message. `messageHash` is the
+ * full L1->L2 message hash the circuit recomputes and proves membership for; binding `l1Recipient`
+ * prevents an attacker holding the signature from redirecting the refund.
+ */
+export function computeFrozenMessageExitAuthMessage(messageHash: Fr, l1Recipient: EthAddress): Promise<Fr> {
+  return poseidon2HashWithSeparator([messageHash, l1Recipient.toField()], DOM_SEP__FROZEN_MESSAGE_AUTH);
 }
 
 /**
