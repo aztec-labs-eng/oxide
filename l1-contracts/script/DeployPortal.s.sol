@@ -19,7 +19,9 @@ import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 // All three generated files declare a `HonkVerifier`; alias them apart.
 import {HonkVerifier as FrozenNotesEscapeDoorVerifier} from "@oxide/generated/FrozenNotesEscapeDoorVerifier.sol";
 import {HonkVerifier as FrozenMessageEscapeDoorVerifier} from "@oxide/generated/FrozenMessageEscapeDoorVerifier.sol";
-import {HonkVerifier as UnprocessedMessageEscapeDoorVerifier} from "@oxide/generated/UnprocessedMessageEscapeDoorVerifier.sol";
+import {
+  HonkVerifier as UnprocessedMessageEscapeDoorVerifier
+} from "@oxide/generated/UnprocessedMessageEscapeDoorVerifier.sol";
 
 /**
  * @title DeployPortal
@@ -30,7 +32,7 @@ import {HonkVerifier as UnprocessedMessageEscapeDoorVerifier} from "@oxide/gener
  * @dev Layering:
  *      - Shared, version-independent deps are INPUTS, not deployed here: the test token
  *        (`OXIDE_TOKEN`), `OXIDE_CERT_MANAGER`, `OXIDE_NITRO_VALIDATOR`, `OXIDE_PREDICATE`. The
- *        shared-L1 forge script deploys those once per account and publishes them to SSM; the 01-l1
+ *        shared-L1 forge script deploys those once per account and publishes them to SSM; the l1
  *        step reads them back as env vars.
  *      - The escape-door verifiers ARE per-version (bound to the version's circuit/VK build), so
  *        they are deployed here and fed into the portal's `AztecWiring`.
