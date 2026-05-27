@@ -73,7 +73,7 @@ interface ITEEPortal {
     bytes calldata _teeSignature
   ) external;
 
-  function withdrawPendingMessage(
+  function refundWithdrawal(
     WithdrawContent calldata _content,
     uint256 _epochNumber,
     uint256 _leafIndex,
@@ -85,10 +85,10 @@ interface ITEEPortal {
 
   /**
    * @notice Exit directly from notes proven against a frozen archive.
-   * @dev `_nullifiers` should be padded to `TEEPortal.FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT`
+   * @dev `_nullifiers` should be padded to `TEEPortal.FROZEN_NOTES_REFUND_NULLIFIER_COUNT`
    *      public input slots before proof verification.
    */
-  function withdrawFrozenNotes(
+  function refundFrozenNotes(
     address _recipient,
     uint256 _amount,
     bytes32[] calldata _nullifiers,
@@ -101,10 +101,10 @@ interface ITEEPortal {
    * @dev The Noir proof shows the deposit's message is in the inbox at the frozen archive but its
    *      claim nullifier is NOT in the L2 nullifier tree. `_siloedNullifier` is the value the L2
    *      contract's `consume_l1_to_l2_message` would have emitted; it's marked spent so the same
-   *      deposit can't be refunded twice (reuses `$isForcedExitNullifierSpent` — same "funds have
-   *      now escaped" semantic as `withdrawFrozenNotes`).
+   *      deposit can't be refunded twice (reuses `$isRefundNullifierSpent` — same "funds have
+   *      now escaped" semantic as `refundFrozenNotes`).
    */
-  function withdrawFrozenMessage(
+  function refundFrozenDeposit(
     address _recipient,
     uint256 _amount,
     bytes32 _siloedNullifier,
@@ -116,7 +116,7 @@ interface ITEEPortal {
    * @notice Withdraw an L1 deposit whose L1->L2 message landed in the L1 inbox but was never absorbed into a proven L2
    * block before the rollup got frozen.
    */
-  function withdrawUnprocessedMessage(
+  function refundUnprocessedDeposit(
     address _recipient,
     uint256 _amount,
     bytes32 _siloedNullifier,

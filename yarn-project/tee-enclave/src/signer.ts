@@ -35,12 +35,6 @@ import {
   extractTeeNotes,
 } from '@oxide/oxide-lib/da_extractors.js';
 import {
-  computeFrozenMessageRefundAuthMessage,
-  computeFrozenNotesRefundAuthMessage,
-  computeUnprocessedMessageRefundAuthMessage,
-  verifyGrumpkinPoseidonSignature,
-} from '@oxide/oxide-lib/escape_door_auth.js';
-import {
   computeClaimMessageHash,
   computeClaimMessageNullifier,
   computeWithdrawMessageHash,
@@ -53,17 +47,23 @@ import {
   verifyPublicDataMembership,
 } from '@oxide/oxide-lib/membership.js';
 import {
+  computeFrozenDepositRefundAuthMessage,
+  computeFrozenNotesRefundAuthMessage,
+  computeUnprocessedDepositRefundAuthMessage,
+  verifyGrumpkinPoseidonSignature,
+} from '@oxide/oxide-lib/refund_auth.js';
+import {
   APPROVED_SIGNERS_STORAGE_SLOT,
   BALANCES_STORAGE_SLOT,
   BridgeContext,
   type DepositClaim,
   ExitFinalizationInput,
   ExitFinalizationOutput,
-  FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT,
-  FrozenMessageEscapeDoorFinalizationInput,
-  FrozenMessageEscapeDoorFinalizationOutput,
-  FrozenNotesEscapeDoorFinalizationInput,
-  FrozenNotesEscapeDoorFinalizationOutput,
+  FROZEN_NOTES_REFUND_NULLIFIER_COUNT,
+  FrozenDepositRefundFinalizationInput,
+  FrozenDepositRefundFinalizationOutput,
+  FrozenNotesRefundFinalizationInput,
+  FrozenNotesRefundFinalizationOutput,
   type K1NoteSignature,
   type OutboxExit,
   P256PublicKey,
@@ -75,16 +75,16 @@ import {
   TeeSignedData,
   type TeeSigner,
   TokenOperation,
-  UnprocessedMessageEscapeDoorFinalizationInput,
-  UnprocessedMessageEscapeDoorFinalizationOutput,
+  UnprocessedDepositRefundFinalizationInput,
+  UnprocessedDepositRefundFinalizationOutput,
   splitSecpCoord,
 } from '@oxide/oxide-lib/types.js';
 
 import { checkAncestorEffectsHints, checkAncestorEffectsHintsAtArchiveRoot } from './check_ancestor_effects_hints.js';
 import {
-  buildFrozenMessageEscapeDoorFinalDigest,
-  buildFrozenNotesEscapeDoorFinalDigest,
-  buildUnprocessedMessageEscapeDoorFinalDigest,
+  buildFrozenDepositRefundFinalDigest,
+  buildFrozenNotesRefundFinalDigest,
+  buildUnprocessedDepositRefundFinalDigest,
   buildWithdrawalFinalDigest,
 } from './digest.js';
 import { Secp256k1Signer, publicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
@@ -693,19 +693,19 @@ export class LocalTeeSigner implements TeeSigner {
     return { initiationDigest: withdrawalDigest, messageHash, finalDigest, signature };
   }
 
-  public async signFrozenNotesEscapeDoorFinalization(
-    input: FrozenNotesEscapeDoorFinalizationInput,
-  ): Promise<FrozenNotesEscapeDoorFinalizationOutput> {
+  public async signFrozenNotesRefundFinalization(
+    input: FrozenNotesRefundFinalizationInput,
+  ): Promise<FrozenNotesRefundFinalizationOutput> {
     const { requiredNullifiers, uniqueNoteHashes, amountSpent } = await this.validateSpends(
       input.notes,
       input.anchorBlockHeader,
     );
     if (requiredNullifiers.length === 0) {
-      throw new Error('Frozen-notes escape-door operation must spend at least one note');
+      throw new Error('Frozen-notes refund operation must spend at least one note');
     }
-    if (requiredNullifiers.length > FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT) {
+    if (requiredNullifiers.length > FROZEN_NOTES_REFUND_NULLIFIER_COUNT) {
       throw new Error(
-        `Frozen-notes escape-door spends ${requiredNullifiers.length} notes, max ${FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT}`,
+        `Frozen-notes refund spends ${requiredNullifiers.length} notes, max ${FROZEN_NOTES_REFUND_NULLIFIER_COUNT}`,
       );
     }
 
@@ -720,7 +720,7 @@ export class LocalTeeSigner implements TeeSigner {
     // Verify the auth signature for each note.
     if (input.authSignatures.length !== input.notes.length) {
       throw new Error(
-        `Frozen-notes escape-door expected ${input.notes.length} auth signatures, got ${input.authSignatures.length}`,
+        `Frozen-notes refund expected ${input.notes.length} auth signatures, got ${input.authSignatures.length}`,
       );
     }
     for (let i = 0; i < input.notes.length; i++) {
@@ -728,19 +728,19 @@ export class LocalTeeSigner implements TeeSigner {
       const tpkM = input.notes[i]!.ownerAddressPreimage.publicKeys.masterTaggingPublicKey;
       if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignatures[i]!, authMessage))) {
         throw new Error(
-          `Frozen-notes escape-door auth signature ${i} does not verify under tpk_m for ${input.notes[i]!.note.owner}`,
+          `Frozen-notes refund auth signature ${i} does not verify under tpk_m for ${input.notes[i]!.note.owner}`,
         );
       }
     }
 
     const nullifiers = requiredNullifiers.map(nullifier => nullifier);
-    const { publicInputs, finalDigest } = buildFrozenNotesEscapeDoorFinalDigest({
+    const { publicInputs, finalDigest } = buildFrozenNotesRefundFinalDigest({
       bridge: this.bridgeContext,
       archiveRoot: input.archiveRoot,
       amount: amountSpent,
       l1Recipient: input.l1Recipient,
       nullifiers,
-      nullifierCount: FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT,
+      nullifierCount: FROZEN_NOTES_REFUND_NULLIFIER_COUNT,
     });
     const signature = this.ecdsaSigner.sign(finalDigest);
 
@@ -748,19 +748,19 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   /**
-   * Sign an frozen-message escape: prove and attest that a single L1->L2 deposit message exists
+   * Sign an frozen-deposit escape: prove and attest that a single L1->L2 deposit message exists
    * in the inbox at `archiveRoot` but has not been consumed on L2 yet. Pair with the matching
-   * `frozen_message_escape_door` Noir proof; the L1 portal verifies both at
-   * `withdrawFrozenMessage` and refunds `amount` to `l1Recipient`.
+   * `frozen_deposit_refund` Noir proof; the L1 portal verifies both at
+   * `refundFrozenDeposit` and refunds `amount` to `l1Recipient`.
    *
    * Defense-in-depth: the signer recomputes everything the circuit recomputes — the inbox
    * membership of the message and the non-inclusion of the claim nullifier — and uses its own
    * bound `bridgeContext.{l1Portal, l1ChainId, l2Bridge, rollupVersion}` for those derivations, so
    * a compromised prover cannot trick the TEE into signing over a different portal's deposit.
    */
-  public async signFrozenMessageEscapeDoorFinalization(
-    input: FrozenMessageEscapeDoorFinalizationInput,
-  ): Promise<FrozenMessageEscapeDoorFinalizationOutput> {
+  public async signFrozenDepositRefundFinalization(
+    input: FrozenDepositRefundFinalizationInput,
+  ): Promise<FrozenDepositRefundFinalizationOutput> {
     const bridge = this.bridgeContext;
     const claim = {
       messageSecret: input.messageSecret,
@@ -778,7 +778,7 @@ export class LocalTeeSigner implements TeeSigner {
       messageHash,
       witness: input.messageMembershipWitness,
       expectedRoot: input.anchorBlockHeader.state.l1ToL2MessageTree.root,
-      label: 'frozen message',
+      label: 'frozen deposit',
     });
 
     // 3. Compute the siloed claim nullifier and verify it is unspent in the frozen archive's
@@ -795,14 +795,14 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 4. Verify the l2 recipient authorized this refund
     await this.validateOwnerPreimage(input.l2Recipient, input.l2RecipientAddressPreimage);
-    const authMessage = await computeFrozenMessageRefundAuthMessage(messageHash, input.l1Recipient);
+    const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, input.l1Recipient);
     const tpkM = input.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey;
     if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignature, authMessage))) {
       throw new Error(`Frozen-message refund auth signature does not verify under tpk_m for ${input.l2Recipient}`);
     }
 
-    // 5. Build public inputs in the layout `TEEPortal.withdrawFrozenMessage` rebuilds, digest, sign.
-    const { publicInputs, finalDigest } = buildFrozenMessageEscapeDoorFinalDigest({
+    // 5. Build public inputs in the layout `TEEPortal.refundFrozenDeposit` rebuilds, digest, sign.
+    const { publicInputs, finalDigest } = buildFrozenDepositRefundFinalDigest({
       bridge,
       archiveRoot: input.archiveRoot,
       amount: input.amount,
@@ -815,15 +815,15 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   /**
-   * Mirror the checks in `noir-projects/unprocessed_message_escape_door/src/main.nr`, and if they all pass, sign
-   * the unprocessed message.
+   * Mirror the checks in `noir-projects/unprocessed_deposit_refund/src/main.nr`, and if they all pass, sign
+   * the unprocessed deposit.
    *
    * Note: We re-run the linked circuit's checks because the TEE acts as a backup not only for L2's private side but
    * for standard Noir circuits as well.
    */
-  public async signUnprocessedMessageEscapeDoorFinalization(
-    input: UnprocessedMessageEscapeDoorFinalizationInput,
-  ): Promise<UnprocessedMessageEscapeDoorFinalizationOutput> {
+  public async signUnprocessedDepositRefundFinalization(
+    input: UnprocessedDepositRefundFinalizationInput,
+  ): Promise<UnprocessedDepositRefundFinalizationOutput> {
     const bridge = this.bridgeContext;
 
     // 1. CONSTRAINING MESSAGE WAS NOT PROCESSED
@@ -843,7 +843,7 @@ export class LocalTeeSigner implements TeeSigner {
     const nextAvailableLeafIndex = BigInt(input.blockHeader.state.l1ToL2MessageTree.nextAvailableLeafIndex);
     if (input.messageLeafIndex.toBigInt() < nextAvailableLeafIndex) {
       throw new Error(
-        `attempting to claim a processed message via the unprocessed message escape door: (messageLeafIndex ${input.messageLeafIndex} < nextAvailableLeafIndex ${nextAvailableLeafIndex})`,
+        `attempting to claim a processed message via the unprocessed deposit refund: (messageLeafIndex ${input.messageLeafIndex} < nextAvailableLeafIndex ${nextAvailableLeafIndex})`,
       );
     }
 
@@ -863,23 +863,21 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 2.3 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to both
     // `messageHash` and `l1Recipient` so the the signature cannot be replayed.
-    const authMessage = await computeUnprocessedMessageRefundAuthMessage(messageHash, input.l1Recipient);
+    const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, input.l1Recipient);
     const tpkM = input.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey;
     if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignature, authMessage))) {
-      throw new Error(
-        `Unprocessed-message escape-door auth signature does not verify under tpk_m for ${input.l2Recipient}`,
-      );
+      throw new Error(`Unprocessed-message refund auth signature does not verify under tpk_m for ${input.l2Recipient}`);
     }
 
     // 3. CONSTRUCT TEE SIGNATURE
 
     // 3.1 We could use the message hash directly as the TEEPortal nullifier, but computing the siloed message
-    // nullifier and sharing the nullifier set with the frozen-message path acts as a secondary check that the two
+    // nullifier and sharing the nullifier set with the frozen-deposit path acts as a secondary check that the two
     // paths cannot double-spend the same deposit.
     const siloedNullifier = await computeClaimMessageNullifier(bridge.l2Bridge, messageHash);
 
-    // 3.2 Build public inputs in the layout `TEEPortal.withdrawUnprocessedMessage` rebuilds, digest, sign.
-    const { publicInputs, finalDigest } = buildUnprocessedMessageEscapeDoorFinalDigest({
+    // 3.2 Build public inputs in the layout `TEEPortal.refundUnprocessedDeposit` rebuilds, digest, sign.
+    const { publicInputs, finalDigest } = buildUnprocessedDepositRefundFinalDigest({
       bridge,
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount: input.amount,

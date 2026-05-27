@@ -43,16 +43,16 @@
         "portal",
         "l2Token",
         "predicate",
-        "frozenNotesEscapeDoorVerifier",
-        "frozenMessageEscapeDoorVerifier",
+        "frozenNotesRefundVerifier",
+        "frozenDepositRefundVerifier",
         "certManager",
         "nitroValidator",
         "token",
         "pcr0",
         "enclaveUrl",
         "rollupVersion",
-        "frozenNotesEscapeDoorVkSha256",
-        "frozenMessageEscapeDoorVkSha256"
+        "frozenNotesRefundVkSha256",
+        "frozenDepositRefundVkSha256"
       ],
       "properties": {
         "version": {
@@ -77,18 +77,18 @@
           "pattern": "^0x[0-9a-fA-F]{64}$"
         },
         "predicate": { "description": "L1 predicate address.", "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
-        "frozenNotesEscapeDoorVerifier": {
-          "description": "L1 frozen-notes escape-door Honk verifier.",
+        "frozenNotesRefundVerifier": {
+          "description": "L1 frozen-notes refund Honk verifier.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
-        "frozenMessageEscapeDoorVerifier": {
-          "description": "L1 frozen-message escape-door Honk verifier.",
+        "frozenDepositRefundVerifier": {
+          "description": "L1 frozen-deposit refund Honk verifier.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
-        "unprocessedMessageEscapeDoorVerifier": {
-          "description": "L1 unprocessed-message escape-door Honk verifier. Optional for historical records: portals deployed before the unprocessed-message escape-door circuit existed don't have one.",
+        "unprocessedDepositRefundVerifier": {
+          "description": "L1 unprocessed-deposit refund Honk verifier. Optional for historical records: portals deployed before the unprocessed-deposit refund circuit existed don't have one.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
@@ -118,13 +118,13 @@
           "type": "string",
           "pattern": "^[0-9]+$"
         },
-        "frozenNotesEscapeDoorVkSha256": {
-          "description": "SHA-256 of the frozen-notes circuit VK the on-chain verifier was generated from.",
+        "frozenNotesRefundVkSha256": {
+          "description": "SHA-256 of the frozen-notes refund circuit VK the on-chain verifier was generated from.",
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         },
-        "frozenMessageEscapeDoorVkSha256": {
-          "description": "SHA-256 of the frozen-message circuit VK the on-chain verifier was generated from.",
+        "frozenDepositRefundVkSha256": {
+          "description": "SHA-256 of the frozen-deposit refund circuit VK the on-chain verifier was generated from.",
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         }

@@ -24,13 +24,13 @@ import type {
 } from '@oxide/oxide-lib/types.js';
 
 import { type ArchiveRef, resolveArchive } from './archive_ref.js';
-import { buildFrozenMessageEscapeDoorProof } from './frozen_message.js';
-import { buildFrozenNotesEscapeDoorProof } from './frozen_notes.js';
+import { buildFrozenDepositRefundProof } from './frozen_deposit.js';
+import { buildFrozenNotesRefundProof } from './frozen_notes.js';
 import { produceArchivedEffectsHints } from './produce_ancestor_effects_hints.js';
 import { fetchPublishedWithdrawals } from './published_withdrawal.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';
 import type { NullificationEffectData, SpendMetadataResolver } from './token_operations_collector.js';
-import { buildUnprocessedMessageEscapeDoorProof } from './unprocessed_message.js';
+import { buildUnprocessedDepositRefundProof } from './unprocessed_deposit.js';
 
 /**
  * Per-submission context shared by the L1 finalize helpers. `portal` is the contract being
@@ -50,9 +50,9 @@ export interface L1SubmitContext {
 /**
  * Output of an L2 burn: the receipt, the signed `TokenOperation`, and the TEE sign
  * output (whose `exitSignatures[0]` the L1 finalize signs over). Passed to {@link withdraw} /
- * {@link withdrawPendingMessage} when the caller still has these artifacts on hand from the
+ * {@link refundWithdrawal} when the caller still has these artifacts on hand from the
  * burn-side process. A third-party finalizer with only the burn tx hash should use
- * {@link withdrawPublished} / {@link withdrawPublishedPendingMessage} instead.
+ * {@link withdrawPublished} / {@link refundPublishedWithdrawal} instead.
  */
 export interface WithdrawInitiation {
   receipt: TxReceipt;
@@ -148,12 +148,12 @@ export async function withdrawPublished(
 
 /**
  * L1 finalize for the frozen-withdraw path. Self-contained: computes the L2 -> L1 membership
- * witness, signs the frozen exit finalisation, and submits `TEEPortal.withdrawPendingMessage`.
+ * witness, signs the frozen exit finalisation, and submits `TEEPortal.refundWithdrawal`.
  *
  * Caller must have already frozen the portal AND proven the burn block before the freeze so
  * the freeze archive includes the burn. `archiveRoot` defaults to `portal.getFreezeArchive()`.
  */
-export async function withdrawPendingMessage(
+export async function refundWithdrawal(
   ctx: L1SubmitContext,
   args: {
     initiation: WithdrawInitiation;
@@ -181,7 +181,7 @@ export async function withdrawPendingMessage(
  * must have been proven before the portal froze so its message is present in the frozen outbox
  * boundary. `exitIndex` selects which published withdrawal entry to finalize.
  */
-export async function withdrawPublishedPendingMessage(
+export async function refundPublishedWithdrawal(
   ctx: L1SubmitContext,
   args: {
     /** Hash of the L2 transaction that published and burned the withdrawal. */
@@ -206,17 +206,17 @@ export async function withdrawPublishedPendingMessage(
 }
 
 /**
- * Frozen-notes forced exit on the already-frozen portal. Self-contained: builds the TEE-signed
- * finalisation + real escape-door Noir proof for `owner`'s chosen `notes` (see
- * {@link buildFrozenNotesEscapeDoorProof}) and submits `TEEPortal.withdrawFrozenNotes`. On success the
+ * Frozen-notes refund on the already-frozen portal. Self-contained: builds the TEE-signed
+ * finalisation + real refund Noir proof for `owner`'s chosen `notes` (see
+ * {@link buildFrozenNotesRefundProof}) and submits `TEEPortal.refundFrozenNotes`. On success the
  * portal recovers the TEE signature, verifies the proof, and transfers the spent amount of
  * underlying ERC20 to `l1Recipient`.
  *
- * Callers pick which notes to escape — enumerate via `getFrozenNotesEscapeDoorCandidates` and optionally
+ * Callers pick which notes to escape — enumerate via `getFrozenNotesRefundCandidates` and optionally
  * filter — and supply the per-note spend-metadata resolver. `archiveRoot` defaults to
  * `portal.getFreezeArchive()`.
  */
-export async function withdrawFrozenNotes(
+export async function refundFrozenNotes(
   ctx: L1SubmitContext,
   args: {
     /** Root of the archive the proof verifies against. Defaults to `portal.getFreezeArchive()`. */
@@ -224,14 +224,14 @@ export async function withdrawFrozenNotes(
     /** L2 account whose notes are being escaped. */
     owner: AztecAddress;
     l1Recipient: EthAddress;
-    /** Notes to escape, in spend order. Enumerate via `getFrozenNotesEscapeDoorCandidates`. */
+    /** Notes to escape, in spend order. Enumerate via `getFrozenNotesRefundCandidates`. */
     notes: NullificationEffectData[];
     resolveSpendMetadata: SpendMetadataResolver;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   const archive = await resolveArchive(ctx.node, await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot));
-  const { proof, finalization } = await buildFrozenNotesEscapeDoorProof(ctx.portal, {
+  const { proof, finalization } = await buildFrozenNotesRefundProof(ctx.portal, {
     node: ctx.node,
     signer: ctx.signer,
     contract: ctx.contract,
@@ -242,7 +242,7 @@ export async function withdrawFrozenNotes(
     resolveSpendMetadata: args.resolveSpendMetadata,
   });
   const amount = args.notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
-  return await ctx.portal.withdrawFrozenNotes(
+  return await ctx.portal.refundFrozenNotes(
     args.l1Recipient,
     amount,
     finalization.nullifiers,
@@ -255,15 +255,15 @@ export async function withdrawFrozenNotes(
 /**
  * Frozen-message exit on the already-frozen portal. Self-contained: builds the TEE-signed
  * finalisation + real Noir proof for a single L1->L2 deposit that never landed on L2 before the
- * portal froze, and submits `TEEPortal.withdrawFrozenMessage`. On success the portal recovers
+ * portal froze, and submits `TEEPortal.refundFrozenDeposit`. On success the portal recovers
  * the TEE signature, verifies the proof, marks the claim nullifier spent in the shared
- * `$isForcedExitNullifierSpent` map, and transfers `amount` of underlying ERC20 to `l1Recipient`.
+ * `$isRefundNullifierSpent` map, and transfers `amount` of underlying ERC20 to `l1Recipient`.
  *
  * `archiveRoot` defaults to `portal.getFreezeArchive()`. The caller must supply the original
  * deposit's `(messageSecret, l2Recipient, amount, messageKey, messageLeafIndex)` plus the
  * `l2Recipient`'s address preimage and master tagging secret key for the second-factor signature.
  */
-export async function withdrawFrozenMessage(
+export async function refundFrozenDeposit(
   ctx: L1SubmitContext,
   args: {
     /** Root of the archive the proof verifies against. Defaults to `portal.getFreezeArchive()`. */
@@ -288,7 +288,7 @@ export async function withdrawFrozenMessage(
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   const archive = await resolveArchive(ctx.node, await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot));
-  const { proof, finalization } = await buildFrozenMessageEscapeDoorProof(ctx.portal, {
+  const { proof, finalization } = await buildFrozenDepositRefundProof(ctx.portal, {
     node: ctx.node,
     signer: ctx.signer,
     contract: ctx.contract,
@@ -302,7 +302,7 @@ export async function withdrawFrozenMessage(
     messageKey: args.messageKey,
     messageLeafIndex: args.messageLeafIndex,
   });
-  return await ctx.portal.withdrawFrozenMessage(
+  return await ctx.portal.refundFrozenDeposit(
     args.l1Recipient,
     args.amount,
     finalization.siloedNullifier,
@@ -312,7 +312,7 @@ export async function withdrawFrozenMessage(
   );
 }
 
-export async function withdrawUnprocessedMessage(
+export async function refundUnprocessedDeposit(
   ctx: L1SubmitContext,
   args: {
     archiveRoot?: Fr;
@@ -328,7 +328,7 @@ export async function withdrawUnprocessedMessage(
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   const frozenArchive = await resolveArchive(ctx.node, await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot));
-  const { proof, finalization } = await buildUnprocessedMessageEscapeDoorProof(ctx.portal, {
+  const { proof, finalization } = await buildUnprocessedDepositRefundProof(ctx.portal, {
     node: ctx.node,
     signer: ctx.signer,
     l2Token: ctx.contract,
@@ -341,7 +341,7 @@ export async function withdrawUnprocessedMessage(
     l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
     messageLeafIndex: args.messageLeafIndex,
   });
-  return await ctx.portal.withdrawUnprocessedMessage(
+  return await ctx.portal.refundUnprocessedDeposit(
     args.l1Recipient,
     args.amount,
     finalization.siloedNullifier,
@@ -420,7 +420,7 @@ async function resolveFreezeArchiveRoot(portal: TEEPortalContract, override: Fr 
 /**
  * Workhorse for the four withdraw wrappers. Resolves the archive, computes the L2->L1 outbox
  * membership witness, signs the exit finalisation, then dispatches to the right portal method
- * (`withdraw` for `frozen: false`, `withdrawPendingMessage` for `frozen: true`).
+ * (`withdraw` for `frozen: false`, `refundWithdrawal` for `frozen: true`).
  */
 async function submitWithdrawal(
   ctx: L1SubmitContext,
@@ -447,10 +447,10 @@ async function submitWithdrawal(
   });
 
   if (args.frozen) {
-    // `withdrawPendingMessage` takes the sibling path twice — once for the outbox membership
+    // `refundWithdrawal` takes the sibling path twice — once for the outbox membership
     // proof, once for the freeze archive — per the portal ABI. They're equal when the message
     // lives at the freeze epoch.
-    return await ctx.portal.withdrawPendingMessage(
+    return await ctx.portal.refundWithdrawal(
       args.l1Recipient,
       args.amount,
       args.randomness,
@@ -524,7 +524,7 @@ async function computeWithdrawalWitness(
  * sign it. After signing, verifies the TEE's message hash matches what an L1 verifier will
  * recompute from `(contract, portal, l1Recipient, amount)` — a mismatch means the inputs were
  * inconsistent and the on-chain call would revert. The same digest covers both `TEEPortal.withdraw`
- * and `TEEPortal.withdrawPendingMessage`; only the archive root differs (caller's responsibility).
+ * and `TEEPortal.refundWithdrawal`; only the archive root differs (caller's responsibility).
  */
 async function signWithdrawFinalization(
   { portal, node, signer, contract }: L1SubmitContext,

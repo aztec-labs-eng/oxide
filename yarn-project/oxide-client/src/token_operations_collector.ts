@@ -114,7 +114,7 @@ export interface SpendMetadata {
   ownerAddressPreimage: CompleteAddress;
   masterNullifierHidingKey: GrumpkinScalar;
   /**
-   * Owner's master tagging secret key (`tsk_m`). Used by the escape-door client to produce the
+   * Owner's master tagging secret key (`tsk_m`). Used by the refund client to produce the
    * second-authorization-factor signature the circuit verifies under `tpk_m`. Not used by the TEE
    * happy-path; live spends authorize through `nhk_m` alone.
    */

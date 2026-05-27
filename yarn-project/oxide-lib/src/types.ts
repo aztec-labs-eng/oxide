@@ -156,7 +156,7 @@ export const ArchivedTxEffectsHintsSchema = zodFor<ArchivedTxEffectsHints>()(
 // TEE-side cap on bridge primitives we accept per TokenOperation. Not part of the signed preimage
 // today (Noir side still verifies the 5-field shape); bounds how many deposits a caller may
 // assert off-chain. Exits are bounded by the protocol-wide `MAX_L2_TO_L1_MSGS_PER_TX`.
-export const FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT = 10;
+export const FROZEN_NOTES_REFUND_NULLIFIER_COUNT = 10;
 
 /**
  * Secp256k1 ECDSA signature `(r, s)` split into two big-endian 128-bit halves apiece, matching
@@ -417,7 +417,7 @@ export const ExitFinalizationOutputSchema = zodFor<ExitFinalizationOutput>()(
 );
 
 /**
- * Common anchor-binding inputs every post-freeze finalization carries. Both escape-door routes
+ * Common anchor-binding inputs every post-freeze finalization carries. Both refund routes
  * pin themselves to the same shape: the freeze archive root, the anchor block whose state roots
  * the witness checks run against, and the membership proof that the anchor block sits in that
  * archive. Kept as a shared shape so the two finalization inputs and their zod schemas can't
@@ -439,11 +439,11 @@ const frozenAnchorInputSchemaShape = {
 } as const;
 
 /**
- * Input to `signFrozenNotesEscapeDoorFinalization`. The signer validates `notes` against the
+ * Input to `signFrozenNotesRefundFinalization`. The signer validates `notes` against the
  * `FrozenAnchorInput`'s anchor block the same way it validates a normal spend, then signs the
  * frozen-notes exit value that L1 will release.
  */
-export interface FrozenNotesEscapeDoorFinalizationInput extends FrozenAnchorInput {
+export interface FrozenNotesRefundFinalizationInput extends FrozenAnchorInput {
   /** Notes being escaped, with their per-note ancestry + signer-approval witnesses. */
   notes: SpendValidationData[];
   /** L1 address the portal will pay (prover-chosen). */
@@ -456,7 +456,7 @@ export interface FrozenNotesEscapeDoorFinalizationInput extends FrozenAnchorInpu
   authSignatures: GrumpkinPoseidonSignature[];
 }
 
-export const FrozenNotesEscapeDoorFinalizationInputSchema = zodFor<FrozenNotesEscapeDoorFinalizationInput>()(
+export const FrozenNotesRefundFinalizationInputSchema = zodFor<FrozenNotesRefundFinalizationInput>()(
   z.object({
     ...frozenAnchorInputSchemaShape,
     notes: z.array(SpendValidationDataSchema),
@@ -466,18 +466,18 @@ export const FrozenNotesEscapeDoorFinalizationInputSchema = zodFor<FrozenNotesEs
   }),
 );
 
-export interface FrozenNotesEscapeDoorFinalizationOutput {
-  /** Active source nullifiers to pass to `TEEPortal.withdrawFrozenNotes`. */
+export interface FrozenNotesRefundFinalizationOutput {
+  /** Active source nullifiers to pass to `TEEPortal.refundFrozenNotes`. */
   nullifiers: Fr[];
   /** Public inputs signed for L1 and passed to the Noir verifier. */
   publicInputs: Fr[];
-  /** 32-byte ECDSA preimage hash `TEEPortal.withdrawFrozenNotes` recomputes. */
+  /** 32-byte ECDSA preimage hash `TEEPortal.refundFrozenNotes` recomputes. */
   finalDigest: Buffer32;
   /** ECDSA signature the portal recovers. */
   signature: Signature;
 }
 
-export const FrozenNotesEscapeDoorFinalizationOutputSchema = zodFor<FrozenNotesEscapeDoorFinalizationOutput>()(
+export const FrozenNotesRefundFinalizationOutputSchema = zodFor<FrozenNotesRefundFinalizationOutput>()(
   z.object({
     nullifiers: z.array(schemas.Fr),
     publicInputs: z.array(schemas.Fr),
@@ -487,7 +487,7 @@ export const FrozenNotesEscapeDoorFinalizationOutputSchema = zodFor<FrozenNotesE
 );
 
 /**
- * Input to `signFrozenMessageEscapeDoorFinalization`. One L1->L2 deposit message that is on chain in the
+ * Input to `signFrozenDepositRefundFinalization`. One L1->L2 deposit message that is on chain in the
  * inbox but hasn't been consumed by the L2 contract before the portal froze; the TEE attests that
  * the deposit is unclaimed at `archiveRoot` so the L1 portal can refund the locked ERC20.
  *
@@ -496,7 +496,7 @@ export const FrozenNotesEscapeDoorFinalizationOutputSchema = zodFor<FrozenNotesE
  * the right (l1Portal, l2Bridge) pair. `l1Portal` appears as a circuit public input so the L1
  * portal can pin it to `address(this)` at withdrawal time.
  */
-export interface FrozenMessageEscapeDoorFinalizationInput extends FrozenAnchorInput {
+export interface FrozenDepositRefundFinalizationInput extends FrozenAnchorInput {
   /** Refund amount; must equal the deposit's locked amount. */
   amount: bigint;
   /** L1 address the portal will refund (prover-chosen, same trust model as the frozen-notes route). */
@@ -517,11 +517,11 @@ export interface FrozenMessageEscapeDoorFinalizationInput extends FrozenAnchorIn
   /** Low-leaf witness proving the claim nullifier is NOT in `anchorBlockHeader.state.partial.nullifierTree`. */
   lowNullifierMembershipWitness: NullifierMembershipWitness;
   /** Grumpkin-Schnorr-Poseidon2 signature under `l2Recipient`'s `tpk_m` over
-   *  `H(messageHash, l1Recipient)` with the frozen-message domain separator. */
+   *  `H(messageHash, l1Recipient)` with the frozen-deposit domain separator. */
   authSignature: GrumpkinPoseidonSignature;
 }
 
-export const FrozenMessageEscapeDoorFinalizationInputSchema = zodFor<FrozenMessageEscapeDoorFinalizationInput>()(
+export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRefundFinalizationInput>()(
   z.object({
     ...frozenAnchorInputSchemaShape,
     amount: schemas.BigInt,
@@ -535,19 +535,19 @@ export const FrozenMessageEscapeDoorFinalizationInputSchema = zodFor<FrozenMessa
   }),
 );
 
-export interface FrozenMessageEscapeDoorFinalizationOutput {
+export interface FrozenDepositRefundFinalizationOutput {
   /** The siloed claim nullifier the L1 portal marks spent and the verifier carries in public inputs. */
   siloedNullifier: Fr;
   /** Public inputs the L1 verifier receives. Order:
    *  [l1ChainId, rollupVersion, l2Bridge, archiveRoot, amount, l1Recipient, siloedNullifier]. */
   publicInputs: Fr[];
-  /** 32-byte ECDSA preimage hash `TEEPortal.withdrawFrozenMessage` recomputes. */
+  /** 32-byte ECDSA preimage hash `TEEPortal.refundFrozenDeposit` recomputes. */
   finalDigest: Buffer32;
   /** ECDSA signature the portal recovers. */
   signature: Signature;
 }
 
-export const FrozenMessageEscapeDoorFinalizationOutputSchema = zodFor<FrozenMessageEscapeDoorFinalizationOutput>()(
+export const FrozenDepositRefundFinalizationOutputSchema = zodFor<FrozenDepositRefundFinalizationOutput>()(
   z.object({
     siloedNullifier: schemas.Fr,
     publicInputs: z.array(schemas.Fr),
@@ -556,7 +556,7 @@ export const FrozenMessageEscapeDoorFinalizationOutputSchema = zodFor<FrozenMess
   }),
 );
 
-export interface UnprocessedMessageEscapeDoorFinalizationInput {
+export interface UnprocessedDepositRefundFinalizationInput {
   frozenArchiveRoot: Fr;
   amount: bigint;
   l1Recipient: EthAddress;
@@ -569,23 +569,22 @@ export interface UnprocessedMessageEscapeDoorFinalizationInput {
   authSignature: GrumpkinPoseidonSignature;
 }
 
-export const UnprocessedMessageEscapeDoorFinalizationInputSchema =
-  zodFor<UnprocessedMessageEscapeDoorFinalizationInput>()(
-    z.object({
-      frozenArchiveRoot: schemas.Fr,
-      amount: schemas.BigInt,
-      l1Recipient: EthAddress.schema,
-      messageSecret: schemas.Fr,
-      l2Recipient: AztecAddress.schema,
-      l2RecipientAddressPreimage: completeAddressSchema,
-      messageLeafIndex: schemas.Fr,
-      blockHeader: BlockHeader.schema,
-      blockHeaderArchiveMembershipWitness: archiveMembershipWitnessSchema,
-      authSignature: GrumpkinPoseidonSignatureSchema,
-    }),
-  );
+export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<UnprocessedDepositRefundFinalizationInput>()(
+  z.object({
+    frozenArchiveRoot: schemas.Fr,
+    amount: schemas.BigInt,
+    l1Recipient: EthAddress.schema,
+    messageSecret: schemas.Fr,
+    l2Recipient: AztecAddress.schema,
+    l2RecipientAddressPreimage: completeAddressSchema,
+    messageLeafIndex: schemas.Fr,
+    blockHeader: BlockHeader.schema,
+    blockHeaderArchiveMembershipWitness: archiveMembershipWitnessSchema,
+    authSignature: GrumpkinPoseidonSignatureSchema,
+  }),
+);
 
-export interface UnprocessedMessageEscapeDoorFinalizationOutput {
+export interface UnprocessedDepositRefundFinalizationOutput {
   messageHash: Fr;
   siloedNullifier: Fr;
   publicInputs: Fr[];
@@ -593,16 +592,15 @@ export interface UnprocessedMessageEscapeDoorFinalizationOutput {
   signature: Signature;
 }
 
-export const UnprocessedMessageEscapeDoorFinalizationOutputSchema =
-  zodFor<UnprocessedMessageEscapeDoorFinalizationOutput>()(
-    z.object({
-      messageHash: schemas.Fr,
-      siloedNullifier: schemas.Fr,
-      publicInputs: z.array(schemas.Fr),
-      finalDigest: buffer32Schema,
-      signature: Signature.schema,
-    }),
-  );
+export const UnprocessedDepositRefundFinalizationOutputSchema = zodFor<UnprocessedDepositRefundFinalizationOutput>()(
+  z.object({
+    messageHash: schemas.Fr,
+    siloedNullifier: schemas.Fr,
+    publicInputs: z.array(schemas.Fr),
+    finalDigest: buffer32Schema,
+    signature: Signature.schema,
+  }),
+);
 
 /**
  * Domain separator for TEE signatures. Prepended to the signed preimage so a
@@ -685,19 +683,19 @@ export interface TeeSigner {
 
   signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput>;
   /** Sign the L1 finalization digest for a withdrawal. Drives both `TEEPortal.withdraw` (when
-   *  `archiveRoot` is the rollup's current proven archive) and `TEEPortal.withdrawPendingMessage`
+   *  `archiveRoot` is the rollup's current proven archive) and `TEEPortal.refundWithdrawal`
    *  (when `archiveRoot` is the freeze archive) — the digest shape is identical, only the caller
    *  changes which archive root they bind. */
   signExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput>;
-  signFrozenNotesEscapeDoorFinalization(
-    input: FrozenNotesEscapeDoorFinalizationInput,
-  ): Promise<FrozenNotesEscapeDoorFinalizationOutput>;
-  signFrozenMessageEscapeDoorFinalization(
-    input: FrozenMessageEscapeDoorFinalizationInput,
-  ): Promise<FrozenMessageEscapeDoorFinalizationOutput>;
-  signUnprocessedMessageEscapeDoorFinalization(
-    input: UnprocessedMessageEscapeDoorFinalizationInput,
-  ): Promise<UnprocessedMessageEscapeDoorFinalizationOutput>;
+  signFrozenNotesRefundFinalization(
+    input: FrozenNotesRefundFinalizationInput,
+  ): Promise<FrozenNotesRefundFinalizationOutput>;
+  signFrozenDepositRefundFinalization(
+    input: FrozenDepositRefundFinalizationInput,
+  ): Promise<FrozenDepositRefundFinalizationOutput>;
+  signUnprocessedDepositRefundFinalization(
+    input: UnprocessedDepositRefundFinalizationInput,
+  ): Promise<UnprocessedDepositRefundFinalizationOutput>;
 }
 
 /**

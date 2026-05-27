@@ -46,7 +46,7 @@ We also assume the AWS Nitro hardware platform and root-of-trust certificate beh
 | **Enclave operator** | The EC2 host running an enclave. Untrusted: only sees ciphertext on requests and a single plaintext "fetch attestation" RPC.                                                                       |
 | **L1 Bridge**        | Smart contract on Ethereum (`TEEPortal`) that escrows deposited funds, processes withdrawals, allow-lists enclave measurements, registers enclave signers, and exposes post-freeze recovery paths. |
 | **Asserted Token**   | L2 token contract. Integrated bridging logic for simplicity.                                                                                                                                       |
-| **Escape door**      | Standalone Noir circuits + Honk verifiers on L1 — one per forced-exit flavor — that let users recover funds directly from a frozen archive without any L2 cooperation.                             |
+| **Refund circuits**  | Standalone Noir circuits + Honk verifiers on L1 — one per refund flow — that let users recover funds directly from a frozen archive without any L2 cooperation.                                  |
 
 ## Core idea
 
@@ -93,7 +93,7 @@ The `TEEPortal` contract needs some initialization parameters:
 - A pluggable compliance contract that gates `deposit` callers (expected to be a Predicate-style allow-list)
 - A `Caps` configuration: per-tx limit, global bucket cap, and a refill rate
 - It should be bound to a specific rollup version and L2 token address
-- Auto-generated Honk verifiers for the escape-door circuits, one per forced-exit flavor
+- Auto-generated Honk verifiers for the refund circuits, one per refund flow
 
 Enclave approval happens on-chain. Each registration verifies a Nitro attestation end-to-end against the AWS Nitro root CA via the on-chain `NitroValidator` and `CertManager`, and only binds an enclave if its PCR0 has been allow-listed. The owner's role is bootstrap-only: they approve a set of PCR0s during deployment, then **renounce** the ability to approve any further PCR0. Once renounced, the set of acceptable enclave images is final.
 
@@ -119,7 +119,7 @@ Two consequences fall out of this: a single enclave image can only sign for one 
 
 Each enclave instance generates two keypairs once, at boot:
 
-- a secp256k1 ECDSA keypair the enclave signs everything with — the per-note and per-exit attestations the L2 token contract verifies inside the note handler, and the final L1 withdrawal / escape-door signatures the L1 portal recovers via ECDSA. Per-note signing uses Poseidon2 over the signed payload as the 32-byte ECDSA digest (cheap to recompute inside Noir); L1 finalisation signing uses SHA-256 over the finalisation preimage. The Noir verifier is a panic-free wrapper around the secp256k1 ECDSA blackbox, gated by an on-curve check at registration so the wrapper's preconditions hold.
+- a secp256k1 ECDSA keypair the enclave signs everything with — the per-note and per-exit attestations the L2 token contract verifies inside the note handler, and the final L1 withdrawal / refund signatures the L1 portal recovers via ECDSA. Per-note signing uses Poseidon2 over the signed payload as the 32-byte ECDSA digest (cheap to recompute inside Noir); L1 finalisation signing uses SHA-256 over the finalisation preimage. The Noir verifier is a panic-free wrapper around the secp256k1 ECDSA blackbox, gated by an on-curve check at registration so the wrapper's preconditions hold.
 - a P-256 keypair used as the long-lived HPKE recipient key of the sealed RPC channel (see below). The enclave runs all secret-dependent crypto through WebCrypto (OpenSSL) so timing-observable code paths stay out of the JS engine.
 
 Both public keys are committed in the Nitro `user_data` field of the attestation as a single SHA-256 hash, so registration binds every key the enclave will ever use together. The enclave's L1 eth address is derivable from the secp256k1 pubkey via keccak and is therefore not separately bound.
@@ -145,7 +145,7 @@ On L2, anyone can then consume that L1→L2 message into the `approved_signers` 
 
 Every L1-bound TEE signature is an ECDSA signature over a SHA-256 digest.
 The portal rebuilds the digest preimage from its public inputs (always including a 1-byte `domain` tag naming the flow and, where the flow is anchored to L2 state, an `archiveRoot`), recovers the signer's L1 eth address via `ecrecover`, and asserts that address sits in the registered-enclave set populated by `registerTee`.
-The `domain` tag (`EXIT_FINALIZED` for normal withdrawal finalisation, distinct values for each escape-door refund flow) prevents a signature constructed for one operation from being replayed against another.
+The `domain` tag (`EXIT_FINALIZED` for normal withdrawal finalisation, distinct values for each refund flow) prevents a signature constructed for one operation from being replayed against another.
 
 ```text
    ╔══════════════════════════════════════════════════════╗
@@ -164,7 +164,7 @@ The `domain` tag (`EXIT_FINALIZED` for normal withdrawal finalisation, distinct 
                             registered-enclave set
 ```
 
-This recipe applies uniformly to every L1 co-signature the portal checks: the per-exit `EXIT_FINALIZED` signature at normal withdrawal finalisation, and the per-flow refund signatures the portal checks alongside each escape-door Noir proof.
+This recipe applies uniformly to every L1 co-signature the portal checks: the per-exit `EXIT_FINALIZED` signature at normal withdrawal finalisation, and the per-flow refund signatures the portal checks alongside each refund circuit's Noir proof.
 The per-flow diagrams later in this document show only how each flow rebuilds its digest preimage from its own public inputs.
 
 ## Deposit
@@ -368,7 +368,7 @@ With this authorization check a leak of the full message preimage is not enough 
 
 Once the portal verifies the Noir proof and the TEE signature (both over the same public inputs, the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases the escrowed funds to `l1Recipient`.
 
-The unprocessed-message and frozen-deposit refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier the L2 claim would have emitted.
+The unprocessed-deposit and frozen-deposit refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier the L2 claim would have emitted.
 This acts as a defense-in-depth secondary check preventing double spend across the 2 paths.
 
 ##### Visualization of derivation up to the "root of trust"
@@ -461,7 +461,7 @@ Pinning `l1Portal` to `address(this)` is what closes the cross-portal drain atta
 
 Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases the escrowed funds to `l1Recipient`.
 
-The frozen-deposit and unprocessed-message refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier the L2 claim would have emitted.
+The frozen-deposit and unprocessed-deposit refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier the L2 claim would have emitted.
 This acts as a defense-in-depth secondary check preventing double spend across the 2 paths.
 
 ##### Visualization of derivation up to the "root of trust"

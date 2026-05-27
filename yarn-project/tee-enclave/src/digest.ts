@@ -21,7 +21,7 @@ type WithdrawalFinalDigestInput = {
   messageHash: Fr;
 };
 
-type FrozenNotesEscapeDoorFinalDigestInput = {
+type FrozenNotesRefundFinalDigestInput = {
   bridge: BridgeContext;
   archiveRoot: Fr;
   amount: bigint;
@@ -32,7 +32,7 @@ type FrozenNotesEscapeDoorFinalDigestInput = {
   nullifierCount: number;
 };
 
-type FrozenMessageEscapeDoorFinalDigestInput = {
+type FrozenDepositRefundFinalDigestInput = {
   bridge: BridgeContext;
   archiveRoot: Fr;
   amount: bigint;
@@ -40,7 +40,7 @@ type FrozenMessageEscapeDoorFinalDigestInput = {
   siloedNullifier: Fr;
 };
 
-type UnprocessedMessageEscapeDoorFinalDigestInput = {
+type UnprocessedDepositRefundFinalDigestInput = {
   bridge: BridgeContext;
   frozenArchiveRoot: Fr;
   amount: bigint;
@@ -54,9 +54,9 @@ type UnprocessedMessageEscapeDoorFinalDigestInput = {
  * Domain separators for different kinds of TEE signatures.
  */
 const TEE_SIG_DOMAIN_EXIT_FINALIZED = 2;
-const TEE_SIG_DOMAIN_FROZEN_NOTES_ESCAPE_DOOR = 3;
-const TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR = 4;
-const TEE_SIG_DOMAIN_UNPROCESSED_MESSAGE_ESCAPE_DOOR = 5;
+const TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND = 3;
+const TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND = 4;
+const TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND = 5;
 
 export function buildWithdrawalFinalDigest(input: WithdrawalFinalDigestInput): Buffer32 {
   const preimage = Buffer.concat([
@@ -72,14 +72,14 @@ export function buildWithdrawalFinalDigest(input: WithdrawalFinalDigestInput): B
 // Escape-door digest builders.
 //
 // The public-input arrays below are baked-in three places that must agree byte-for-byte: this
-// builder, the `TEEPortal.withdraw{FrozenNotes,FrozenMessage}` Solidity code that rebuilds
+// builder, the `TEEPortal.withdraw{FrozenNotes,FrozenDeposit}` Solidity code that rebuilds
 // publicInputs at finalization, and the Noir circuit's `pub` parameter ordering. The digest is
 // `sha256(domain_byte || publicInputs)` — same domain byte the L1 portal prepends.
 // ---------------------------------------------------------------------------
 
 /**
- * Public-input layout the L1 portal rebuilds for `TEEPortal.withdrawFrozenNotes`, and the same
- * layout the `frozen_notes_escape_door` Noir circuit exposes as `pub` parameters:
+ * Public-input layout the L1 portal rebuilds for `TEEPortal.refundFrozenNotes`, and the same
+ * layout the `frozen_notes_refund` Noir circuit exposes as `pub` parameters:
  *
  * ```
  * [chainId, rollupVersion, contractAddress, archiveRoot, amount, l1Recipient,
@@ -89,7 +89,7 @@ export function buildWithdrawalFinalDigest(input: WithdrawalFinalDigestInput): B
  * `nullifiers` is padded with `Fr.zero()` to `nullifierCount` slots — `0` is the canonical padding
  * sentinel (the L1 portal treats trailing zeros as inactive and the circuit emits 0 for unused slots).
  */
-export function buildFrozenNotesEscapeDoorFinalDigest(input: FrozenNotesEscapeDoorFinalDigestInput): {
+export function buildFrozenNotesRefundFinalDigest(input: FrozenNotesRefundFinalDigestInput): {
   publicInputs: Fr[];
   finalDigest: Buffer32;
 } {
@@ -109,15 +109,15 @@ export function buildFrozenNotesEscapeDoorFinalDigest(input: FrozenNotesEscapeDo
     ...padded,
   ];
   const preimage = Buffer.concat([
-    Buffer.of(TEE_SIG_DOMAIN_FROZEN_NOTES_ESCAPE_DOOR),
+    Buffer.of(TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND),
     ...publicInputs.map(pi => pi.toBuffer()),
   ]);
   return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };
 }
 
 /**
- * Public-input layout the L1 portal rebuilds for `TEEPortal.withdrawFrozenMessage`, and the same
- * layout the `frozen_message_escape_door` Noir circuit exposes as `pub` parameters:
+ * Public-input layout the L1 portal rebuilds for `TEEPortal.refundFrozenDeposit`, and the same
+ * layout the `frozen_deposit_refund` Noir circuit exposes as `pub` parameters:
  *
  * ```
  * [chainId, rollupVersion, l1Portal, archiveRoot, amount, l1Recipient, siloedNullifier]
@@ -125,7 +125,7 @@ export function buildFrozenNotesEscapeDoorFinalDigest(input: FrozenNotesEscapeDo
  *
  * One deposit per proof — the circuit is single-message by design, so no padding is involved.
  */
-export function buildFrozenMessageEscapeDoorFinalDigest(input: FrozenMessageEscapeDoorFinalDigestInput): {
+export function buildFrozenDepositRefundFinalDigest(input: FrozenDepositRefundFinalDigestInput): {
   publicInputs: Fr[];
   finalDigest: Buffer32;
 } {
@@ -139,13 +139,13 @@ export function buildFrozenMessageEscapeDoorFinalDigest(input: FrozenMessageEsca
     input.siloedNullifier,
   ];
   const preimage = Buffer.concat([
-    Buffer.of(TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR),
+    Buffer.of(TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND),
     ...publicInputs.map(pi => pi.toBuffer()),
   ]);
   return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };
 }
 
-export function buildUnprocessedMessageEscapeDoorFinalDigest(input: UnprocessedMessageEscapeDoorFinalDigestInput): {
+export function buildUnprocessedDepositRefundFinalDigest(input: UnprocessedDepositRefundFinalDigestInput): {
   publicInputs: Fr[];
   finalDigest: Buffer32;
 } {
@@ -161,7 +161,7 @@ export function buildUnprocessedMessageEscapeDoorFinalDigest(input: UnprocessedM
     input.siloedNullifier,
   ];
   const preimage = Buffer.concat([
-    Buffer.of(TEE_SIG_DOMAIN_UNPROCESSED_MESSAGE_ESCAPE_DOOR),
+    Buffer.of(TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND),
     ...publicInputs.map(pi => pi.toBuffer()),
   ]);
   return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };

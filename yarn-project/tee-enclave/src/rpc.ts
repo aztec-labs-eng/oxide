@@ -14,10 +14,10 @@ import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 import type {
   BridgeContext,
   ExitFinalizationInput,
-  FrozenMessageEscapeDoorFinalizationInput,
-  FrozenNotesEscapeDoorFinalizationInput,
+  FrozenDepositRefundFinalizationInput,
+  FrozenNotesRefundFinalizationInput,
   TokenOperation,
-  UnprocessedMessageEscapeDoorFinalizationInput,
+  UnprocessedDepositRefundFinalizationInput,
 } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
@@ -100,17 +100,13 @@ export class EnclaveSession implements EnclaveDispatcher {
       }
       case 'signExitFinalization':
         return await this.signer.signExitFinalization(params as ExitFinalizationInput);
-      case 'signFrozenNotesEscapeDoorFinalization':
-        return await this.signer.signFrozenNotesEscapeDoorFinalization(
-          params as FrozenNotesEscapeDoorFinalizationInput,
-        );
-      case 'signFrozenMessageEscapeDoorFinalization':
-        return await this.signer.signFrozenMessageEscapeDoorFinalization(
-          params as FrozenMessageEscapeDoorFinalizationInput,
-        );
-      case 'signUnprocessedMessageEscapeDoorFinalization':
-        return await this.signer.signUnprocessedMessageEscapeDoorFinalization(
-          params as UnprocessedMessageEscapeDoorFinalizationInput,
+      case 'signFrozenNotesRefundFinalization':
+        return await this.signer.signFrozenNotesRefundFinalization(params as FrozenNotesRefundFinalizationInput);
+      case 'signFrozenDepositRefundFinalization':
+        return await this.signer.signFrozenDepositRefundFinalization(params as FrozenDepositRefundFinalizationInput);
+      case 'signUnprocessedDepositRefundFinalization':
+        return await this.signer.signUnprocessedDepositRefundFinalization(
+          params as UnprocessedDepositRefundFinalizationInput,
         );
     }
   }

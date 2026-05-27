@@ -17,15 +17,15 @@ import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
 // All three generated files declare a `HonkVerifier`; alias them apart.
-import {HonkVerifier as FrozenNotesEscapeDoorVerifier} from "@oxide/generated/FrozenNotesEscapeDoorVerifier.sol";
-import {HonkVerifier as FrozenMessageEscapeDoorVerifier} from "@oxide/generated/FrozenMessageEscapeDoorVerifier.sol";
+import {HonkVerifier as FrozenNotesRefundVerifier} from "@oxide/generated/FrozenNotesRefundVerifier.sol";
+import {HonkVerifier as FrozenDepositRefundVerifier} from "@oxide/generated/FrozenDepositRefundVerifier.sol";
 import {
-  HonkVerifier as UnprocessedMessageEscapeDoorVerifier
-} from "@oxide/generated/UnprocessedMessageEscapeDoorVerifier.sol";
+  HonkVerifier as UnprocessedDepositRefundVerifier
+} from "@oxide/generated/UnprocessedDepositRefundVerifier.sol";
 
 /**
  * @title DeployPortal
- * @notice Deploy ONE version's L1 tuple — the three escape-door verifiers plus the `TEEPortal` —
+ * @notice Deploy ONE version's L1 tuple — the three refund verifiers plus the `TEEPortal` —
  *         entirely in forge. The per-version deploy's l1 step (steps/l1.ts) drives this script
  *         and reads the deployed addresses back from the manifest JSON this writes (see `run`).
  *
@@ -34,7 +34,7 @@ import {
  *        (`OXIDE_TOKEN`), `OXIDE_CERT_MANAGER`, `OXIDE_NITRO_VALIDATOR`, `OXIDE_PREDICATE`. The
  *        shared-L1 forge script deploys those once per account and publishes them to SSM; the l1
  *        step reads them back as env vars.
- *      - The escape-door verifiers ARE per-version (bound to the version's circuit/VK build), so
+ *      - The refund verifiers ARE per-version (bound to the version's circuit/VK build), so
  *        they are deployed here and fed into the portal's `AztecWiring`.
  *      - The Aztec L1 wiring (`OXIDE_INBOX/OUTBOX/ROLLUP/REGISTRY` + `OXIDE_ROLLUP_VERSION`) is
  *        per-version: it is the rollup contract set of the targeted Aztec network. These are
@@ -95,17 +95,17 @@ contract DeployPortal is Script {
     returns (
       TEEPortal portal,
       address frozenNotesVerifier,
-      address frozenMessageVerifier,
-      address unprocessedMessageVerifier
+      address frozenDepositVerifier,
+      address unprocessedDepositVerifier
     )
   {
     PortalInputs memory i = _readInputs();
 
     vm.startBroadcast();
 
-    FrozenNotesEscapeDoorVerifier notesVerifier = new FrozenNotesEscapeDoorVerifier();
-    FrozenMessageEscapeDoorVerifier messageVerifier = new FrozenMessageEscapeDoorVerifier();
-    UnprocessedMessageEscapeDoorVerifier unprocessedVerifier = new UnprocessedMessageEscapeDoorVerifier();
+    FrozenNotesRefundVerifier notesVerifier = new FrozenNotesRefundVerifier();
+    FrozenDepositRefundVerifier depositVerifier = new FrozenDepositRefundVerifier();
+    UnprocessedDepositRefundVerifier unprocessedVerifier = new UnprocessedDepositRefundVerifier();
 
     portal = new TEEPortal(
       i.owner,
@@ -118,9 +118,9 @@ contract DeployPortal is Script {
         outbox: i.outbox,
         rollup: i.rollup,
         registry: i.registry,
-        frozenNotesEscapeDoorVerifier: IVerifier(address(notesVerifier)),
-        frozenMessageEscapeDoorVerifier: IVerifier(address(messageVerifier)),
-        unprocessedMessageEscapeDoorVerifier: IVerifier(address(unprocessedVerifier)),
+        frozenNotesRefundVerifier: IVerifier(address(notesVerifier)),
+        frozenDepositRefundVerifier: IVerifier(address(depositVerifier)),
+        unprocessedDepositRefundVerifier: IVerifier(address(unprocessedVerifier)),
         rollupVersion: i.rollupVersion
       }),
       i.rate,
@@ -131,13 +131,13 @@ contract DeployPortal is Script {
     vm.stopBroadcast();
 
     frozenNotesVerifier = address(notesVerifier);
-    frozenMessageVerifier = address(messageVerifier);
-    unprocessedMessageVerifier = address(unprocessedVerifier);
+    frozenDepositVerifier = address(depositVerifier);
+    unprocessedDepositVerifier = address(unprocessedVerifier);
 
-    console.log("FrozenNotesEscapeDoorVerifier        ", frozenNotesVerifier);
-    console.log("FrozenMessageEscapeDoorVerifier      ", frozenMessageVerifier);
-    console.log("UnprocessedMessageEscapeDoorVerifier ", unprocessedMessageVerifier);
-    console.log("TEEPortal                            ", address(portal));
+    console.log("FrozenNotesRefundVerifier        ", frozenNotesVerifier);
+    console.log("FrozenDepositRefundVerifier      ", frozenDepositVerifier);
+    console.log("UnprocessedDepositRefundVerifier ", unprocessedDepositVerifier);
+    console.log("TEEPortal                        ", address(portal));
 
     // Write a typed deploy manifest keyed by role, so the orchestrator reads the addresses from a
     // file instead of grepping console output (the three verifiers all compile to `HonkVerifier`, so
@@ -146,8 +146,8 @@ contract DeployPortal is Script {
     string memory obj = "oxideDeployManifest";
     vm.serializeAddress(obj, "portal", address(portal));
     vm.serializeAddress(obj, "frozenNotes", frozenNotesVerifier);
-    vm.serializeAddress(obj, "frozenMessage", frozenMessageVerifier);
-    string memory json = vm.serializeAddress(obj, "unprocessedMessage", unprocessedMessageVerifier);
+    vm.serializeAddress(obj, "frozenDeposit", frozenDepositVerifier);
+    string memory json = vm.serializeAddress(obj, "unprocessedDeposit", unprocessedDepositVerifier);
     vm.writeJson(json, manifestPath);
   }
 }
