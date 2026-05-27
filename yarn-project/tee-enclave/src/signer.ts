@@ -717,9 +717,7 @@ export class LocalTeeSigner implements TeeSigner {
       input.lowNullifierMembershipWitnesses,
     );
 
-    // Verify the per-note auth signature under each note owner's `tpk_m`. The auth message commits
-    // to the unique note hash and `l1Recipient` so neither the note material nor the signature
-    // alone is enough to redirect the refund.
+    // Verify the auth signature for each note.
     if (input.authSignatures.length !== input.notes.length) {
       throw new Error(
         `Frozen-notes escape-door expected ${input.notes.length} auth signatures, got ${input.authSignatures.length}`,
@@ -795,15 +793,12 @@ export class LocalTeeSigner implements TeeSigner {
       [input.lowNullifierMembershipWitness],
     );
 
-    // 4. Constrain that the provided public keys + partial address correspond to `l2Recipient`,
-    //    then verify the L2 recipient signed the auth message with their own `tsk_m`. The auth
-    //    message commits to both `messageHash` and `l1Recipient` so the signature cannot be
-    //    replayed to a different L1 destination.
+    // 4. Verify the l2 recipient authorized this refund
     await this.validateOwnerPreimage(input.l2Recipient, input.l2RecipientAddressPreimage);
     const authMessage = await computeFrozenMessageRefundAuthMessage(messageHash, input.l1Recipient);
     const tpkM = input.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey;
     if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignature, authMessage))) {
-      throw new Error(`Frozen-message escape-door auth signature does not verify under tpk_m for ${input.l2Recipient}`);
+      throw new Error(`Frozen-message refund auth signature does not verify under tpk_m for ${input.l2Recipient}`);
     }
 
     // 5. Build public inputs in the layout `TEEPortal.withdrawFrozenMessage` rebuilds, digest, sign.
