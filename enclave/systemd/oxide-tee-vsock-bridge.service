@@ -13,7 +13,7 @@ EnvironmentFile=-/etc/default/oxide-tee-vsock-bridge
 Environment=OXIDE_BRIDGE_TCP_PORT=5001
 Environment=OXIDE_BRIDGE_VSOCK_CID=16
 Environment=OXIDE_BRIDGE_VSOCK_PORT=5000
-ExecStart=/usr/bin/socat TCP-LISTEN:${OXIDE_BRIDGE_TCP_PORT},reuseaddr,fork VSOCK-CONNECT:${OXIDE_BRIDGE_VSOCK_CID}:${OXIDE_BRIDGE_VSOCK_PORT}
+ExecStart=/usr/bin/socat TCP-LISTEN:${OXIDE_BRIDGE_TCP_PORT},reuseaddr,fork,bind=127.0.0.1 VSOCK-CONNECT:${OXIDE_BRIDGE_VSOCK_CID}:${OXIDE_BRIDGE_VSOCK_PORT}
 Restart=on-failure
 RestartSec=2s
 

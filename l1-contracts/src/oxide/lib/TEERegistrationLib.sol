@@ -50,6 +50,11 @@ library TEERegistrationLib {
   ///         enclave-side `ATTESTATION_USER_DATA_DOMAIN`.
   bytes12 internal constant ATTESTATION_USER_DATA_DOMAIN = bytes12("oxide-tee/v1");
 
+  /// @notice `keccak256` of 48 zero bytes, the PCR0 every Nitro enclave reports when booted in
+  ///         debug mode. Approving this hash would trust *any* debug-mode enclave
+  ///         running *any* code, fully bypassing the measurement chain. Approval refuses it.
+  bytes32 internal constant DEBUG_MODE_PCR0_HASH = 0xc980e59163ce244bb4bb6211f48c7b46f88a4f40943e84eb99bdc41e129bd293;
+
   /// @notice Caller-supplied keys committed inside the Nitro `user_data`. `pubKeyX/Y` is the
   ///         enclave's secp256k1 signing pubkey — bound in `user_data`, mirrored to L2 by
   ///         `registerTee`, and used both to derive the L1 storage key (`address tee`) via keccak
@@ -127,6 +132,11 @@ library TEERegistrationLib {
   /// @notice Raised when the owner tries to approve `bytes32(0)`. `pcr0Hash == 0` is the sentinel
   ///         for "no binding" in `$teeBindings`; refusing it on input keeps that meaning intact.
   error ZeroTEEPcr0Hash();
+  /// @notice Raised when the owner tries to approve the debug-mode PCR0 hash. A Nitro enclave
+  ///         booted in debug mode reports all-zero PCRs in its attestation, so approving the
+  ///         `keccak256` of 48 zero bytes would trust any debug-mode enclave on any image;
+  ///         fully bypassing the measurement chain.
+  error DebugModeTEEPcr0Hash();
   /// @notice Raised when the Nitro attestation does not include PCR0.
   error MissingTEEPcr0();
   /// @notice Raised when the Nitro attestation PCR0 is not approved for registration.
@@ -143,6 +153,7 @@ library TEERegistrationLib {
    */
   function approvePcr0(mapping(bytes32 pcr0Hash => bool approved) storage _approvedPcr0, bytes32 _pcr0Hash) internal {
     require(_pcr0Hash != bytes32(0), ZeroTEEPcr0Hash());
+    require(_pcr0Hash != DEBUG_MODE_PCR0_HASH, DebugModeTEEPcr0Hash());
     _approvedPcr0[_pcr0Hash] = true;
     emit TEEPcr0Approved(_pcr0Hash);
   }

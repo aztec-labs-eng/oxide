@@ -11,7 +11,7 @@ import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
 import type { SecpPublicKey } from '@oxide/oxide-lib/types.js';
 import { decodeAttestationTbs } from '@oxide/tee-attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/tee-attestation/cabundle.js';
-import { getPcr0Hash } from '@oxide/tee-attestation/pcr0.js';
+import { getPcr0, getPcr0Hash } from '@oxide/tee-attestation/pcr0.js';
 import { computeAttestationUserData } from '@oxide/tee-attestation/user_data.js';
 
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -21,6 +21,7 @@ import { hydrateProcessEnvForDev, parseEnvFlag, parseStringFlag } from '../lib/a
 import { runAsScript } from '../lib/entrypoint.js';
 import { expectL1Success } from '../lib/l1_tx.js';
 import { getOrCreateAccount, setupContext } from '../lib/setup.js';
+import { VersionState } from '../lib/state.js';
 import { enclaveUrlFromEnv } from '../lib/tee.js';
 import type { StepOpts } from './cli_args.js';
 
@@ -152,6 +153,27 @@ export async function run(opts?: StepOpts): Promise<void> {
   // messageKey and go straight to the consume. This makes the whole step idempotent / resumable.
   // ──────────────────────────────────────────────────────────────────────
   const pcr0Hash = getPcr0Hash(attestation);
+
+  // Cross-check the attestation's PCR0 against the EIF-time measurement captured during host
+  // staging (03-enclave wrote it to SSM at `/oxide/<env>/versions/<version>/pcr0`).
+  if (env === 'dev' && version) {
+    const expectedPcr0Hex = await VersionState.forDev(version).getPcr0();
+    if (!expectedPcr0Hex) {
+      throw new Error(
+        `register_enclave: no EIF-time pcr0 in SSM for version '${version}'. Run the 03-enclave step first.`,
+      );
+    }
+    const expectedPcr0 = Buffer.from(expectedPcr0Hex.replace(/^0x/, ''), 'hex');
+    const actualPcr0 = getPcr0(attestation);
+    if (!expectedPcr0.equals(actualPcr0)) {
+      throw new Error(
+        `register_enclave: attestation PCR0 does not match the EIF-time measurement for '${version}'. ` +
+          `Expected 0x${expectedPcr0.toString('hex')} (from describe-eif at host stage time), ` +
+          `got 0x${actualPcr0.toString('hex')} (from the live attestation). `,
+      );
+    }
+  }
+
   const existingBinding = await portal.getTeeBinding(ethAddress);
 
   let messageKey: Fr;

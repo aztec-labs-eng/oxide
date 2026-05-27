@@ -205,6 +205,15 @@ contract TEEPortalRegisterTEETest is Test {
     portal.approveTeePcr0(bytes32(0));
   }
 
+  function test_GivenDebugModePcr0Hash_WhenApproveTeePcr0IsCalled() external {
+    // A Nitro enclave booted in debug mode emits 48 zero bytes as every PCR; approving
+    // `keccak256(48 zero bytes)` would trust any debug-mode enclave on any image.
+    bytes32 debugPcr0Hash = keccak256(new bytes(48));
+    vm.expectRevert(TEERegistrationLib.DebugModeTEEPcr0Hash.selector);
+    vm.prank(OWNER);
+    portal.approveTeePcr0(debugPcr0Hash);
+  }
+
   // ──────────────────────────────────────────────────────────────────────────
   // verifyTeeAttestationHash / verifyTeeAttestationSig
   //
