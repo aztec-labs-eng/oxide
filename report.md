@@ -292,11 +292,12 @@ The enclave calls `nsm-attest` to generate the boot attestation but never issues
 
 ## Response
 
-**Status:** Defense-in-depth check added
+**Status:** Not actionable enclave-side; recommend dropping
+**Severity (revised):** INFORMATIONAL
 
-`nsm-attest` now issues a `DescribePCR` NSM request for indices 0/1/2 before generating the boot attestation, parses the `lock` boolean out of the CBOR response, and aborts on `lock != true` (or any missing/malformed field). Same shape as the entropy and clocksource checks in `enclave/start.sh`: catches a hypothetical AWS-side regression that would otherwise be invisible. No security boundary depends on this today — AWS already locks PCRs 0..2 automatically, and the attestation document already binds the boot-time PCR values regardless of post-boot mutability — but the check is cheap and runs before any key material is generated.
+A defense-in-depth `DescribePCR` check was attempted in `nsm-attest.c`. The NSM hypervisor returns zero-byte responses to `DescribePCR` requests issued from inside an enclave (verified empirically: `Attestation` succeeds against the same `/dev/nsm` fd in the same boot, ruling out any kernel-driver, CBOR-encoding, or struct-layout issue). DescribePCR is exposed for host-side tooling like `nitro-cli describe-pcr`, but the in-guest NSM device drops the request silently. The check was therefore removed and the recommendation reverts to the analysis the original audit framed it as: AWS already locks PCRs 0..2 automatically before the enclave begins executing, and the attestation document binds the boot-time PCR values regardless of post-boot mutability, so no security boundary depends on a runtime re-check.
 
-**Action:** PCR-lock assertions added in `nsm-attest.c::check_pcr_locked`, called for indices 0/1/2 from `main()` right after `/dev/nsm` is opened.
+**Action:** drop the finding. No code change ships for this one.
 
 ---
 

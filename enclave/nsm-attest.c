@@ -128,107 +128,6 @@ static int cbor_find_bytes_in_map(const unsigned char *buf, int len, const char 
     return -1;
 }
 
-/* Hex-dump up to `cap` bytes of `buf` to stderr with a single-line label. Diagnostic-only;
- * keeps the error paths in `check_pcr_locked` self-describing. */
-static void dump_hex(const char *label, const unsigned char *buf, unsigned int len, unsigned int cap) {
-    unsigned int n = len < cap ? len : cap;
-    fprintf(stderr, "%s (len=%u): ", label, len);
-    for (unsigned int i = 0; i < n; i++) fprintf(stderr, "%02x", buf[i]);
-    if (len > cap) fprintf(stderr, "...");
-    fprintf(stderr, "\n");
-}
-
-/*
- * Issue DescribePCR(index) and assert the PCR is locked. AWS automatically locks PCRs 0-2
- * before the enclave begins executing; an explicit check catches any NSM-side regression
- * that would otherwise let in-enclave code mutate the measurement after boot.
- *
- * Request:  {"DescribePCR": {"index": <uint>}}
- * Response: {"DescribePCR": {"lock": <bool>, "data": <bytes>}}
- *
- * Returns 0 if locked, -1 otherwise (and writes to stderr).
- */
-static int check_pcr_locked(int fd, unsigned int index) {
-    unsigned char req[32];
-    int off = 0;
-    off += cbor_enc_map(req + off, 1);
-    off += cbor_enc_text(req + off, "DescribePCR");
-    off += cbor_enc_map(req + off, 1);
-    off += cbor_enc_text(req + off, "index");
-    /* PCR indices 0..15 fit in CBOR's single-byte small-uint encoding. */
-    req[off++] = (unsigned char)(index & 0x1f);
-
-    unsigned char resp[256];
-    memset(resp, 0, sizeof(resp));
-    struct nsm_raw msg = {
-        .request  = { .addr = (uint64_t)(uintptr_t)req,  .len = (uint64_t)off },
-        .response = { .addr = (uint64_t)(uintptr_t)resp, .len = sizeof(resp) },
-    };
-    if (ioctl(fd, NSM_IOCTL_REQUEST, &msg) < 0) {
-        fprintf(stderr, "nsm-attest: DescribePCR(%u) ioctl: %s\n", index, strerror(errno));
-        dump_hex("  request",  req,  off, 64);
-        return -1;
-    }
-    unsigned int response_len = (unsigned int)msg.response.len;
-    if (response_len == 0) {
-        fprintf(stderr, "nsm-attest: DescribePCR(%u): empty response\n", index);
-        dump_hex("  request",  req,  off, 64);
-        return -1;
-    }
-
-    /* Outer: {"DescribePCR": <innermap>} — skip the single key. */
-    unsigned int outer_len;
-    int ohdr = cbor_decode_uint(resp, response_len, &outer_len);
-    if (ohdr < 0 || (resp[0] >> 5) != 5) {
-        fprintf(stderr, "nsm-attest: DescribePCR(%u): outer not a map\n", index);
-        dump_hex("  request",  req,  off, 64);
-        dump_hex("  response", resp, response_len, 96);
-        return -1;
-    }
-    int pos = ohdr;
-    int ks = cbor_skip(resp + pos, response_len - pos);
-    if (ks < 0) { fprintf(stderr, "nsm-attest: DescribePCR(%u): bad outer key\n", index); return -1; }
-    pos += ks;
-
-    /* Inner: {"lock": <bool>, "data": <bytes>} — find "lock" by linear scan. CBOR bools are
-     * 0xf4 (false) / 0xf5 (true) per RFC 8949 (major 7, simple values 20/21). */
-    if ((resp[pos] >> 5) != 5) {
-        fprintf(stderr, "nsm-attest: DescribePCR(%u): inner not a map\n", index);
-        return -1;
-    }
-    unsigned int inner_len;
-    int ihdr = cbor_decode_uint(resp + pos, response_len - pos, &inner_len);
-    if (ihdr < 0) return -1;
-    int ipos = pos + ihdr;
-    for (unsigned i = 0; i < inner_len; i++) {
-        int key_start = ipos;
-        int kskip = cbor_skip(resp + ipos, response_len - ipos);
-        if (kskip < 0) return -1;
-        int is_lock = 0;
-        if ((resp[key_start] >> 5) == 3) {
-            unsigned int klen;
-            int khdr = cbor_decode_uint(resp + key_start, response_len - key_start, &klen);
-            if (khdr > 0 && klen == 4 && key_start + khdr + 4 <= (int)response_len) {
-                is_lock = (memcmp(resp + key_start + khdr, "lock", 4) == 0);
-            }
-        }
-        ipos += kskip;
-        if (is_lock) {
-            if (ipos >= (int)response_len) return -1;
-            unsigned char b = resp[ipos];
-            if (b == 0xf5) return 0;
-            if (b == 0xf4) { fprintf(stderr, "nsm-attest: PCR%u not locked\n", index); return -1; }
-            fprintf(stderr, "nsm-attest: PCR%u 'lock' not a bool (0x%02x)\n", index, b);
-            return -1;
-        }
-        int vskip = cbor_skip(resp + ipos, response_len - ipos);
-        if (vskip < 0) return -1;
-        ipos += vskip;
-    }
-    fprintf(stderr, "nsm-attest: DescribePCR(%u): 'lock' field not found\n", index);
-    return -1;
-}
-
 static int hex_decode(const char *hex, unsigned char *out, int max_len) {
     int len = strlen(hex);
     if (len % 2 != 0 || len / 2 > max_len) return -1;
@@ -268,12 +167,6 @@ int main(int argc, char **argv) {
 
     int fd = open("/dev/nsm", O_RDWR);
     if (fd < 0) { fprintf(stderr, "nsm-attest: /dev/nsm: %s\n", strerror(errno)); return 1; }
-
-    /* Defense-in-depth: assert PCRs 0..2 are locked before the attestation is generated.
-     * AWS guarantees this automatically; the explicit check catches any regression. */
-    for (unsigned i = 0; i <= 2; i++) {
-        if (check_pcr_locked(fd, i) < 0) { close(fd); return 1; }
-    }
 
     unsigned char resp[NSM_RESPONSE_MAX_SIZE];
     memset(resp, 0, sizeof(resp));
