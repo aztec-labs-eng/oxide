@@ -120,6 +120,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Approved Nitro PCR0 hashes. Values are `keccak256(PCR0 bytes)` as exposed by NitroValidator.
   mapping(bytes32 pcr0Hash => bool approved) public $approvedTeePcr0;
 
+  // TODO: align naming with l2 token from circuits.
   /// @notice Address of the paired L2 `OxideBridge` contract.
   bytes32 public $l2Bridge;
 
@@ -641,7 +642,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   ) external override(ITEEPortal) {
     require($initialized, Uninitialized());
     require($frozen, NotFrozen());
-    // Withdrawal messages emitted after the frozen epochs are not refundable via this path - from the POV of this
+    // Withdrawal messages emitted after the frozen epoch are not refundable via this path - from the POV of this
     // portal no withdrawal happened as the state from that epoch is discarded. Users can withdraw via the frozen notes
     // refund path.
     require(_epochNumber <= $freezeEpochNumber, EpochAfterFreeze());

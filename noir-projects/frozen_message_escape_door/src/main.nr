@@ -34,7 +34,7 @@ fn main(
     // Recipient of the funds. Public so that an attacker cannot replay the proof with a different recipient.
     l1_recipient: pub EthAddress,
     // ===== Private inputs =====
-    // Can be private as any wrong value affects the recomputed message hash and fails the equality check below.
+    // Can be private as we trust TEEPortal to not create a message for a different L2 token.
     l2_token: AztecAddress,
     // Tip of the chain at the time of `frozen_archive`. Can be private as below we constrain it's the tip.
     block_header: BlockHeader,
