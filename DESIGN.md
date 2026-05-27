@@ -326,7 +326,7 @@ This refund flow must ensure that the message exists, that it was never absorbed
 
 1. **Inbox membership.** The portal verifies a merkle proof that the message exists in the L1 inbox at the claimed leaf index, against the inbox root for the checkpoint containing that leaf. This is checked directly in Solidity because the message is, by definition, not in the frozen archive.
 
-2. **Non-absorption.** The circuit and the TEE verifies that provided block header is the right-most block header in the frozen archive and then asserts that the message's leaf index sits at or beyond the `next_available_leaf_index` of that header's L1→L2 message tree:
+2. **Non-absorption.** The circuit and the TEE verify that provided block header is the right-most block header in the frozen archive and then assert that the message's leaf index sits at or beyond the `next_available_leaf_index` of that header's L1→L2 message tree:
 
    ```
    messageLeafIndex >= blockHeader.l1ToL2MessageTree.nextAvailableLeafIndex
@@ -334,7 +334,7 @@ This refund flow must ensure that the message exists, that it was never absorbed
 
    Any message at or beyond that index had not yet been pulled into L2 at freeze time.
 
-3. **Recipient authorization.** The TEE and the circuit recomputes the deposit's content hash from `(messageSecret, recipient, amount)`, derives the L1→L2 message hash from it, and asserts it equals the public-input `messageHash`.
+3. **Recipient authorization.** The TEE and the circuit recompute the deposit's content hash from `(messageSecret, recipient, amount)`, derives the L1→L2 message hash from it, and assert it equals the public-input `messageHash`.
 It then verifies a signature under a key from the L2 recipient's address preimage over $(\texttt{messageHash}, \texttt{l1Recipient})$.
 Binding `l1Recipient` into the signed payload prevents anyone who sees the signature from replaying it to a different L1 destination.
 
@@ -407,7 +407,7 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
         H(messageHash, l1Recipient°)
 ```
 
-Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations.
+> _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
 The two chains descend from different roots. The left chain proves the message exists in the L1 inbox.
 The right chain proves non-absorption.
@@ -428,9 +428,10 @@ If the deposit had been claimed on L2 before the freeze, that nullifier would ex
 3. **Recipient authorization.** The circuit verifies a signature under a key from the L2 recipient's address preimage over $(\texttt{messageHash}, \texttt{l1Recipient})$.
 Binding `l1Recipient` into the signed payload prevents anyone who sees the signature from replaying it to a different L1 destination, so a leak of the full deposit message preimage is not enough to steal the funds.
 
-The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover for them. Pinning `l1Portal` to `address(this)` is what closes the cross-portal drain attack: without it, anyone could deploy a contract that pushes a deposit-shaped leaf into the inbox under their own L1 actor, then submit the resulting proof against a victim portal whose escrow they want to drain.
+The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover for them.
+Pinning `l1Portal` to `address(this)` is what closes the cross-portal drain attack: without it, anyone could deploy a contract that pushes a deposit-shaped leaf into the inbox under their own L1 actor, then submit the resulting proof against a victim portal whose escrow they want to drain.
 
-TEE performs these same 3 checks and if they pass it signs over the public inputs
+TEE performs these same 3 checks and if they pass it signs over the public inputs.
 
 Once the portal verifies both the Noir proof and the TEE signature it releases the escrowed funds to `l1Recipient`.
 
@@ -496,7 +497,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
             H(messageHash, l1Recipient°)
 ```
 
-Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations.
+> _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
 The two parallel chains (left: the message sits in the L1→L2 message tree at `messageLeafIndex`; right: its derived nullifier is absent from the nullifier tree) both descend from `blockHeader` and meet at `messageHash`, since the nullifier is just a silo of the same `messageHash` the left chain verified. The signature branch ties the L2 `recipient` opened from the message preimage to `TPK`, with `l1Recipient` pinned as a public input so the proof cannot be replayed to a different L1 destination.
 
@@ -505,7 +506,7 @@ The two parallel chains (left: the message sits in the L1→L2 message tree at `
 This is for notes that were created on L2 before the freeze and never spent.
 The rollup is frozen so the owner can no longer submit an L2 withdrawal, but the note's siloed hash sits in the frozen archive and its nullifier does not.
 
-This refund flow must ensure that the note was created under the same value-conservation rules an enclave enforces on spend, that it has not already been nullified, and that the note owner — has authorized this refund. A single Noir circuit anchored to the frozen archive tip combines all three:
+This refund flow must ensure that each note was created following the rules an enclave enforces on spend, that none have already been nullified, that their amounts sum to the refund the portal will release, and that the note owner has authorized this refund. A single Noir circuit anchored to the frozen archive tip combines all four:
 
 1. **Valid creation.** The circuit runs the same per-input-note verification an enclave runs on transfers and withdrawals: it checks the siloed note hash appears in the tx effects of an ancestor of the frozen tip, that the creation tx committed to its `requiredNullifiers`, `teeNotes`, and `exitMessageHashes`, that an enclave signed the note against an `anchorBlockHash` ancestor of the frozen tip, and that the signer's public key is in the public data tree at that anchor.
    This is what guarantees the note represents real escrowed value rather than a forgery from a compromised kernel.
@@ -513,12 +514,14 @@ This refund flow must ensure that the note was created under the same value-cons
 2. **Non-spend.** The circuit derives the note's nullifier and proves it is absent from the frozen tip's nullifier tree.
    If the note had been spent before the freeze, that nullifier would exist and the proof would fail.
 
-3. **Owner authorization.** The circuit verifies a signature under a key from the note owner's address preimage over $(\texttt{siloedNoteHash}, \texttt{l1Recipient})$.
+3. **Value conservation.** A single proof can refund several of the owner's notes at once.
+   The circuit sums the verified notes' amounts and asserts the result equals an `amount` public input.
+   That is the figure the portal releases, so recomputing it inside the circuit prevents a prover from inflating the payout beyond the face value of the notes actually checked.
+
+4. **Owner authorization.** The circuit verifies a signature under a key from the note owner's address preimage over $(\texttt{siloedNoteHash}, \texttt{l1Recipient})$.
    Binding `l1Recipient` into the signed payload prevents anyone who learns the note preimage from replaying the refund to a different L1 destination, so a leak of note material is not enough to steal the funds.
 
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover, closing the same cross-portal drain attack described in the frozen deposit refund path.
-
-A single proof can refund several of the owner's notes at once. The circuit sums the verified notes' amounts and asserts the result equals an `amount` public input. That is the figure the portal releases, so recomputing it inside the circuit prevents a prover from inflating the payout beyond the face value of the notes actually checked.
 
 The TEE performs these same checks and signs over the public inputs.
 
@@ -581,7 +584,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
               H(siloedNoteHash, l1Recipient°)
 ```
 
-Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations.
+> _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
 `amount` is additionally constrained to equal the sum of the input notes' amounts. `chainId` and `rollupVersion` are bound to the proof only for cross-chain / cross-rollup replay protection and do not feed any derivation, so they do not appear in the chain above.
 
@@ -656,7 +659,7 @@ Every piece of input data the portal and TEE consume anchors back to one of two 
                                                        registered-enclave set
 ```
 
-Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations.
+> _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
 `frozenEpoch`, `epoch`, and `leafIndex` are folded in via the `epoch == frozenEpoch` gate and the two outbox-path verifications rather than as standalone derivation steps. `withdrawalDigest` doubles as the portal's replay key, independent of the outbox's own per-leaf consumption tracking.
 

@@ -34,19 +34,15 @@ pub global DOM_SEP__FORCED_EXIT_AUTH: u32 = 0xF0E1AC72;
 // `FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT` on the L1 portal.
 global FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT: u32 = 10;
 
-// One note to spend, plus the data to prove its membership and its nullifier's non-membership. `amount == 0`
-// marks the slot as padding: per-note checks are skipped and the slot emits a zero siloed nullifier.
+// One note to spend, plus hints and signature.
 pub struct InputNote {
     pub amount: u128,
     pub randomness: Field,
-    // Note nonce assigned by the protocol when the note was inserted.
     pub note_nonce: Field,
     pub note_membership_witness: MembershipWitness<NOTE_HASH_TREE_HEIGHT>,
     pub low_nullifier_preimage: NullifierLeafPreimage,
     pub low_nullifier_membership_witness: MembershipWitness<NULLIFIER_TREE_HEIGHT>,
     pub owner: AztecAddress,
-    // Owner's master public keys and partial address; together they hash to `owner`, fixing which `npk_m`
-    // (and therefore which `nhk_m`) is valid for this note.
     pub public_keys: PublicKeys,
     pub partial_address: PartialAddress,
     pub nhk_m: Scalar,
