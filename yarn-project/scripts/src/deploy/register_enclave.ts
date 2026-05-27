@@ -361,18 +361,17 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   // ──────────────────────────────────────────────────────────────────────
-  // Step 6 (dev only): renounce portal ownership to finalize the trust model.
+  // Step 6: renounce portal ownership to finalize the trust model.
   //
   // DESIGN.md models the portal owner as bootstrap-only — it approves PCR0(s) during deployment,
-  // then renounces, locking the acceptable-image set (and giving up the emergency force-freeze). In
-  // `--env dev` we exercise that finalized-owner model on every deploy. It stays compatible with
-  // host rebuilds: re-registration at an already-approved PCR0 (Step 3) needs no owner, and
+  // then renounces, locking the acceptable-image set (and giving up the emergency force-freeze).
+  // If the host rebuilds, re-registration at an already-approved PCR0 (Step 3) needs no owner, and
   // cert-staging + registerTee are permissionless — so a teardown + fresh host at the same commit
   // still works post-renounce. A code/context change (new PCR0) on a renounced portal correctly
   // requires a fresh portal (i.e. a new version). Idempotent: skip if already renounced. `--env
   // local` keeps the owner so iteration against a persistent local portal isn't bricked.
   // ──────────────────────────────────────────────────────────────────────
-  if (env === 'dev') {
+  if (env !== 'local') {
     const currentOwner = await portal.getOwner();
     if (currentOwner.equals(EthAddress.fromString(l1Client.account.address))) {
       console.log('Renouncing portal ownership (finalizes the approved-PCR0 set)...');
