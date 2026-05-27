@@ -20,7 +20,7 @@ export interface FrozenMessageEscapeDoorProofInput {
   // Public inputs (must match `TEEPortal.withdrawFrozenMessage` layout).
   chainId: bigint;
   rollupVersion: bigint;
-  contractAddress: AztecAddress;
+  l2Token: AztecAddress;
   archiveRoot: Fr;
   amount: bigint;
   l1Recipient: EthAddress;

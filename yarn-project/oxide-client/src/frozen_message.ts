@@ -168,7 +168,7 @@ export async function buildFrozenMessageEscapeDoorProof(
     {
       chainId: portal.getChainId(),
       rollupVersion: await portal.getRollupVersion(),
-      contractAddress: args.contract,
+      l2Token: args.contract,
       archiveRoot: args.archive.root,
       amount: args.amount,
       l1Recipient: args.l1Recipient,

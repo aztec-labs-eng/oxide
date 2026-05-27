@@ -117,7 +117,7 @@ export async function isFrozenNoteWithdrawn(
  * client-side — no L1 calls. Pair with `portal.withdrawFrozenNotes(...)` (or the wrapping
  * `l1Ops.withdrawFrozenNotes`) to submit.
  *
- * The proof's `amount` public input is the sum of the spent notes' amounts; pass
+ * The proof's `total_note_amount` public input is the sum of the spent notes' amounts; pass
  * `expectedAmount` to sanity-check that sum matches what you intended.
  */
 export async function buildFrozenNotesEscapeDoorProof(
@@ -143,11 +143,11 @@ export async function buildFrozenNotesEscapeDoorProof(
     throw new Error(`Cannot withdraw more than ${MAX_FROZEN_NOTES_PER_ESCAPE_DOOR} notes in a single proof`);
   }
 
-  const amount = args.notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
+  const totalNoteAmount = args.notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
 
   const archiveRoot = args.archive.root;
   logger.info(
-    `Building ${args.owner} escape-door spend witness against archive ${archiveRoot} (${args.notes.length} notes, total ${amount})`,
+    `Building ${args.owner} escape-door spend witness against archive ${archiveRoot} (${args.notes.length} notes, total ${totalNoteAmount})`,
   );
 
   const spendMetadata = await Promise.all(args.notes.map(args.resolveSpendMetadata));
@@ -227,9 +227,9 @@ export async function buildFrozenNotesEscapeDoorProof(
     {
       chainId: portal.getChainId(),
       rollupVersion: await portal.getRollupVersion(),
-      contractAddress: args.contract,
+      l2Token: args.contract,
       archiveRoot,
-      amount,
+      totalNoteAmount,
       l1Recipient: args.l1Recipient,
       blockHeader: anchorBlockHeader,
       blockHeaderArchiveSiblingPath: anchorBlockHashMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,

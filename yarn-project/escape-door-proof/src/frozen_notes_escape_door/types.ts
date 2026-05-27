@@ -73,9 +73,9 @@ export class EscapeDoorInputNote {
 export interface EscapeDoorProofInput {
   chainId: bigint;
   rollupVersion: bigint;
-  contractAddress: AztecAddress;
+  l2Token: AztecAddress;
   archiveRoot: Fr;
-  amount: bigint;
+  totalNoteAmount: bigint;
   l1Recipient: EthAddress;
   blockHeader: BlockHeader;
   blockHeaderArchiveSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
