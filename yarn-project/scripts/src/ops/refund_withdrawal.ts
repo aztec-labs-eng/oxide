@@ -6,18 +6,18 @@ import { setupContext } from '../lib/setup.js';
 
 async function main() {
   const burnTxHashStr = process.argv[2];
-  const exitIndexStr = process.argv[3];
-  if (!burnTxHashStr || exitIndexStr === undefined) {
+  const withdrawalIndexStr = process.argv[3];
+  if (!burnTxHashStr || withdrawalIndexStr === undefined) {
     throw new Error(
-      'Usage: yarn workspace @oxide/scripts ops:withdraw-pending-message <burn-tx-hash> <exit-index>\n' +
-        '  <exit-index> selects which `publish_withdrawal` entry to finalize on a burn tx that ' +
-        'emitted multiple withdrawals. Use 0 for the only/first exit.',
+      'Usage: yarn workspace @oxide/scripts ops:withdraw-pending-message <burn-tx-hash> <withdrawal-index>\n' +
+        '  <withdrawal-index> selects which `publish_withdrawal` entry to finalize on a burn tx that ' +
+        'emitted multiple withdrawals. Use 0 for the only/first withdrawal.',
     );
   }
   const burnTxHash = TxHash.fromString(burnTxHashStr);
-  const exitIndex = Number.parseInt(exitIndexStr, 10);
-  if (!Number.isInteger(exitIndex) || exitIndex < 0) {
-    throw new Error(`exit-index must be a non-negative integer, got: ${exitIndexStr}`);
+  const withdrawalIndex = Number.parseInt(withdrawalIndexStr, 10);
+  if (!Number.isInteger(withdrawalIndex) || withdrawalIndex < 0) {
+    throw new Error(`withdrawal-index must be a non-negative integer, got: ${withdrawalIndexStr}`);
   }
 
   const { node, teeSigner, portal, l2Token } = await setupContext({ tee: true, portal: true, l2Token: true });
@@ -47,10 +47,10 @@ async function main() {
     );
   }
 
-  console.log(`Submitting portal.refundWithdrawal on L1 (exit index ${exitIndex})...`);
+  console.log(`Submitting portal.refundWithdrawal on L1 (withdrawal index ${withdrawalIndex})...`);
   const { txHash } = await l1Ops.refundPublishedWithdrawal(
     { portal, node, signer: teeSigner, contract: l2Token.address },
-    { txHash: burnTxHash, exitIndex },
+    { txHash: burnTxHash, withdrawalIndex },
     { waitForReceipt: true },
   );
   console.log(`Done. L1 refundWithdrawal tx: ${txHash}`);

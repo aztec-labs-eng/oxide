@@ -1,8 +1,9 @@
 use super::{
     asserted_note::AssertedNote,
     da::{
-        extract_metadata_da_component, extract_tee_exit_message_hashes_da_component,
-        extract_tee_notes_da_component, extract_tee_required_nullifiers_da_component, TEEMetadata,
+        extract_metadata_da_component, extract_tee_notes_da_component,
+        extract_tee_required_nullifiers_da_component,
+        extract_tee_withdrawal_message_hashes_da_component, TEEMetadata,
     },
     k1_verify::Signature,
     utils::is_block_in_archive,
@@ -24,10 +25,10 @@ use aztec::{
 };
 
 // Domain separator for TEE signatures. Prepended to the signed preimage so a signature produced
-// for a note attestation cannot be reused as an exit attestation (or vice versa). Mirrors
+// for a note attestation cannot be reused as an withdrawal attestation (or vice versa). Mirrors
 // TeeSigDomain in yarn-project/end-to-end/src/tee/types.ts - keep in sync.
 pub global TEE_SIG_DOMAIN_NOTE: Field = 0;
-pub global TEE_SIG_DOMAIN_EXIT: Field = 1;
+pub global TEE_SIG_DOMAIN_WITHDRAWAL: Field = 1;
 
 #[derive(Deserialize, Eq, Serialize)]
 struct TeeSignedData {
@@ -37,13 +38,13 @@ struct TeeSignedData {
     signed_commitment: Field,
     required_nullifiers: [Field; MAX_NULLIFIERS_PER_TX],
     tee_notes: [Field; MAX_NOTE_HASHES_PER_TX],
-    exit_message_hashes: [Field; MAX_L2_TO_L1_MSGS_PER_TX],
+    withdrawal_message_hashes: [Field; MAX_L2_TO_L1_MSGS_PER_TX],
 }
 
 struct DAComponents {
     tee_notes: BoundedVec<Field, MAX_NOTE_HASHES_PER_TX>,
     required_nullifiers: BoundedVec<Field, MAX_NULLIFIERS_PER_TX>,
-    exit_message_hashes: BoundedVec<Field, MAX_L2_TO_L1_MSGS_PER_TX>,
+    withdrawal_message_hashes: BoundedVec<Field, MAX_L2_TO_L1_MSGS_PER_TX>,
     metadata: TEEMetadata,
 }
 
@@ -52,7 +53,7 @@ impl DAComponents {
         let tee_notes = extract_tee_notes_da_component(effect);
         let metadata = extract_metadata_da_component(effect);
         let required_nullifiers = extract_tee_required_nullifiers_da_component(effect);
-        let exit_message_hashes = extract_tee_exit_message_hashes_da_component(effect);
+        let withdrawal_message_hashes = extract_tee_withdrawal_message_hashes_da_component(effect);
 
         if metadata.is_none() {
             Option::none()
@@ -62,7 +63,7 @@ impl DAComponents {
                     tee_notes,
                     metadata: metadata.unwrap_unchecked(),
                     required_nullifiers,
-                    exit_message_hashes,
+                    withdrawal_message_hashes,
                 },
             )
         }
@@ -83,7 +84,7 @@ fn validate_signature(
         signed_commitment,
         required_nullifiers: da_components.required_nullifiers.storage(),
         tee_notes: da_components.tee_notes.storage(),
-        exit_message_hashes: da_components.exit_message_hashes.storage(),
+        withdrawal_message_hashes: da_components.withdrawal_message_hashes.storage(),
     };
 
     aztec::protocol::logging::debug_log("Validating signature");
@@ -164,18 +165,19 @@ fn validate_siloed_note_hash_in_tee_notes<let N: u32>(
     count_appearances_in_array(tee_notes, siloed_note_hash) == 1
 }
 
-// Mirrors validateExitMessageHashesInL2ToL1Msgs in yarn-project/end-to-end/src/tee/signer.ts.
+// Mirrors validateWithdrawalMessageHashesInL2ToL1Msgs in yarn-project/end-to-end/src/tee/signer.ts.
 // We do the whole TEE dance because we can't fully trust the outbox - it inherits trust from
-// circuits that may be buggy. So independently verify that every exit the TEE attested in the
+// circuits that may be buggy. So independently verify that every withdrawal the TEE attested in the
 // creation preimage actually shows up as an L2->L1 message in the creation tx's effects.
-fn validate_exit_message_hashes_in_l2_to_l1_msgs<let N: u32>(
-    exit_message_hashes: BoundedVec<Field, N>,
+fn validate_withdrawal_message_hashes_in_l2_to_l1_msgs<let N: u32>(
+    withdrawal_message_hashes: BoundedVec<Field, N>,
     effect: TxEffect,
 ) -> bool {
     let mut valid = true;
-    for i in 0..exit_message_hashes.len() {
-        let exit_message_hash = exit_message_hashes.get_unchecked(i);
-        valid = valid & (count_appearances_in_array(effect.l2_to_l1_msgs, exit_message_hash) == 1);
+    for i in 0..withdrawal_message_hashes.len() {
+        let withdrawal_message_hash = withdrawal_message_hashes.get_unchecked(i);
+        valid = valid
+            & (count_appearances_in_array(effect.l2_to_l1_msgs, withdrawal_message_hash) == 1);
     }
     valid
 }
@@ -244,8 +246,8 @@ pub unconstrained fn validate_note(
                     siloed_note_hash,
                     da_components.tee_notes.storage(),
                 )
-                & validate_exit_message_hashes_in_l2_to_l1_msgs(
-                    da_components.exit_message_hashes,
+                & validate_withdrawal_message_hashes_in_l2_to_l1_msgs(
+                    da_components.withdrawal_message_hashes,
                     effect,
                 )
                 & validate_signer_registration(da_components.metadata)

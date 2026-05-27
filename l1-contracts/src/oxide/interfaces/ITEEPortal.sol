@@ -84,7 +84,7 @@ interface ITEEPortal {
   ) external;
 
   /**
-   * @notice Exit directly from notes proven against a frozen archive.
+   * @notice Refund directly from notes proven against a frozen archive.
    * @dev `_nullifiers` should be padded to `TEEPortal.FROZEN_NOTES_REFUND_NULLIFIER_COUNT`
    *      public input slots before proof verification.
    */

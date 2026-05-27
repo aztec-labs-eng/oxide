@@ -16,8 +16,6 @@ import {
 import { P256PublicKey, sealRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 import type {
-  ExitFinalizationInput,
-  ExitFinalizationOutput,
   FrozenDepositRefundFinalizationInput,
   FrozenDepositRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
@@ -28,6 +26,8 @@ import type {
   TokenOperation,
   UnprocessedDepositRefundFinalizationInput,
   UnprocessedDepositRefundFinalizationOutput,
+  WithdrawalFinalizationInput,
+  WithdrawalFinalizationOutput,
 } from '@oxide/oxide-lib/types.js';
 
 export interface RemoteTeeSignerOptions {
@@ -142,8 +142,8 @@ export class RemoteTeeSigner implements TeeSigner {
     return this.call('signTokenOperation', operation);
   }
 
-  signExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput> {
-    return this.call('signExitFinalization', input);
+  signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
+    return this.call('signWithdrawalFinalization', input);
   }
 
   signFrozenNotesRefundFinalization(

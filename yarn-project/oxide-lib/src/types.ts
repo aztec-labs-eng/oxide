@@ -135,7 +135,7 @@ export const AncestorEffectsHintsSchema = zodFor<AncestorEffectsHints>()(
 );
 
 /** Hints for proving that a tx's effects are in a block whose hash is a leaf in some archive root.
- *  The archive root itself is supplied by the consumer (e.g. `ExitFinalizationInput.archiveRoot`);
+ *  The archive root itself is supplied by the consumer (e.g. `WithdrawalFinalizationInput.archiveRoot`);
  *  the witness here is checked against that root. */
 export interface ArchivedTxEffectsHints {
   /**
@@ -155,7 +155,7 @@ export const ArchivedTxEffectsHintsSchema = zodFor<ArchivedTxEffectsHints>()(
 
 // TEE-side cap on bridge primitives we accept per TokenOperation. Not part of the signed preimage
 // today (Noir side still verifies the 5-field shape); bounds how many deposits a caller may
-// assert off-chain. Exits are bounded by the protocol-wide `MAX_L2_TO_L1_MSGS_PER_TX`.
+// assert off-chain. Withdrawals are bounded by the protocol-wide `MAX_L2_TO_L1_MSGS_PER_TX`.
 export const FROZEN_NOTES_REFUND_NULLIFIER_COUNT = 10;
 
 /**
@@ -268,18 +268,18 @@ export const DepositClaimSchema = zodFor<DepositClaim>()(
 );
 
 /**
- * An L2 -> L1 exit the TEE attests the operation emitted. The TEE recomputes the content hash
+ * An L2 -> L1 withdrawal the TEE attests the operation emitted. The TEE recomputes the content hash
  * from `(l1Recipient, amount, randomness)`. `randomness` is contract-derived via `next_randomness`
  * inside `AssertedToken.withdraw` and surfaced to the client through the offchain
- * `WithdrawalEffect`; it discriminates exits in the same tx that share `(l1Recipient, amount)`.
+ * `WithdrawalEffect`; it discriminates withdrawals in the same tx that share `(l1Recipient, amount)`.
  */
-export interface OutboxExit {
+export interface OutboxWithdrawal {
   l1Recipient: EthAddress;
   amount: bigint;
   randomness: Fr;
 }
 
-export const OutboxExitSchema = zodFor<OutboxExit>()(
+export const OutboxWithdrawalSchema = zodFor<OutboxWithdrawal>()(
   z.object({
     l1Recipient: EthAddress.schema,
     amount: schemas.BigInt,
@@ -326,7 +326,7 @@ export interface TokenOperation {
   spentNotes: SpendValidationData[];
   createdNotes: NoteData[];
   deposits: DepositClaim[];
-  exits: OutboxExit[];
+  withdrawals: OutboxWithdrawal[];
 }
 
 export const TokenOperationSchema = zodFor<TokenOperation>()(
@@ -335,40 +335,40 @@ export const TokenOperationSchema = zodFor<TokenOperation>()(
     spentNotes: z.array(SpendValidationDataSchema),
     createdNotes: z.array(NoteDataSchema),
     deposits: z.array(DepositClaimSchema),
-    exits: z.array(OutboxExitSchema),
+    withdrawals: z.array(OutboxWithdrawalSchema),
   }),
 );
 
 /**
  * Output of `signTokenOperation`: one per-note Schnorr signature per created note (in
- * `signatures`), one per-exit Schnorr signature per L2->L1 exit (in `exitSignatures`), and the
+ * `signatures`), one per-withdrawal Schnorr signature per L2->L1 withdrawal (in `withdrawalSignatures`), and the
  * three field arrays the L2 contract needs in DA capsules / the L1 finalizer needs to re-bind
- * (`requiredNullifiers`, `teeNotes`, `exitMessageHashes`).
+ * (`requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`).
  */
 export interface SignTokenOperationOutput {
   signatures: K1NoteSignature[];
-  exitSignatures: K1NoteSignature[];
+  withdrawalSignatures: K1NoteSignature[];
   requiredNullifiers: Fr[];
   teeNotes: Fr[];
-  exitMessageHashes: Fr[];
+  withdrawalMessageHashes: Fr[];
 }
 
 export const SignTokenOperationOutputSchema = zodFor<SignTokenOperationOutput>()(
   z.object({
     signatures: z.array(K1NoteSignatureSchema),
-    exitSignatures: z.array(K1NoteSignatureSchema),
+    withdrawalSignatures: z.array(K1NoteSignatureSchema),
     requiredNullifiers: z.array(schemas.Fr),
     teeNotes: z.array(schemas.Fr),
-    exitMessageHashes: z.array(schemas.Fr),
+    withdrawalMessageHashes: z.array(schemas.Fr),
   }),
 );
 
-export interface ExitFinalizationInput {
+export interface WithdrawalFinalizationInput {
   archiveRoot: Fr;
   creationEffects: TxEffect;
   hints: ArchivedTxEffectsHints;
   signature: K1NoteSignature;
-  exit: OutboxExit;
+  withdrawal: OutboxWithdrawal;
   // Path to check that the tx.anchorBlockHash in metadata is a member of archive root
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   /**
@@ -380,26 +380,26 @@ export interface ExitFinalizationInput {
   signerApprovalWitness: PublicDataWitness;
 }
 
-export const ExitFinalizationInputSchema = zodFor<ExitFinalizationInput>()(
+export const WithdrawalFinalizationInputSchema = zodFor<WithdrawalFinalizationInput>()(
   z.object({
     archiveRoot: schemas.Fr,
     creationEffects: TxEffect.schema,
     hints: ArchivedTxEffectsHintsSchema,
     signature: K1NoteSignatureSchema,
-    exit: OutboxExitSchema,
+    withdrawal: OutboxWithdrawalSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     signerApprovalWitness: PublicDataWitness.schema,
   }),
 );
 
-export interface ExitFinalizationOutput {
+export interface WithdrawalFinalizationOutput {
   /**
    * Opaque 32-byte nullifier key L1 uses via `$isWithdrawalSpent`. Derived as
-   * `sha256(TeeSignedData(EXIT, ...).toFields())` so it is unique per
-   * (operation, exitIndex) - the first TEE binding.
+   * `sha256(TeeSignedData(WITHDRAWAL, ...).toFields())` so it is unique per
+   * (operation, withdrawalIndex) - the first TEE binding.
    */
   initiationDigest: Buffer32;
-  /** L2->L1 message hash for the exit, same value L1 rebuilds from the withdraw params. */
+  /** L2->L1 message hash for the withdrawal, same value L1 rebuilds from the withdraw params. */
   messageHash: Fr;
   /** 32-byte ECDSA preimage hash `TEEPortal.withdraw` recomputes. */
   finalDigest: Buffer32;
@@ -407,7 +407,7 @@ export interface ExitFinalizationOutput {
   signature: Signature;
 }
 
-export const ExitFinalizationOutputSchema = zodFor<ExitFinalizationOutput>()(
+export const WithdrawalFinalizationOutputSchema = zodFor<WithdrawalFinalizationOutput>()(
   z.object({
     initiationDigest: buffer32Schema,
     messageHash: schemas.Fr,
@@ -441,10 +441,10 @@ const frozenAnchorInputSchemaShape = {
 /**
  * Input to `signFrozenNotesRefundFinalization`. The signer validates `notes` against the
  * `FrozenAnchorInput`'s anchor block the same way it validates a normal spend, then signs the
- * frozen-notes exit value that L1 will release.
+ * frozen-notes refund value that L1 will release.
  */
 export interface FrozenNotesRefundFinalizationInput extends FrozenAnchorInput {
-  /** Notes being escaped, with their per-note ancestry + signer-approval witnesses. */
+  /** Notes being refunded, with their per-note ancestry + signer-approval witnesses. */
   notes: SpendValidationData[];
   /** L1 address the portal will pay (prover-chosen). */
   l1Recipient: EthAddress;
@@ -604,21 +604,21 @@ export const UnprocessedDepositRefundFinalizationOutputSchema = zodFor<Unprocess
 
 /**
  * Domain separator for TEE signatures. Prepended to the signed preimage so a
- * signature produced for a note attestation cannot be reused as an exit
+ * signature produced for a note attestation cannot be reused as a withdrawal
  * attestation (or vice versa) even if the remaining fields collide.
  */
 export enum TeeSigDomain {
   NOTE = 0,
-  EXIT = 1,
+  WITHDRAWAL = 1,
 }
 
 /**
- * Preimage the TEE signs per (created-note | exit-message) in a TokenOperation.
+ * Preimage the TEE signs per (created-note | withdrawal-message) in a TokenOperation.
  *
  * The `signedCommitment` slot carries a siloed note hash for a per-note signature,
- * or an L2->L1 message hash for a per-exit signature. `exitMessageHashes` is the
- * full padded set of exits the operation produces, so every signature (note or exit)
- * binds to the same exit set - a verifier rebuilding the preimage from DA must
+ * or an L2->L1 message hash for a per-withdrawal signature. `withdrawalMessageHashes` is the
+ * full padded set of withdrawals the operation produces, so every signature (note or withdrawal)
+ * binds to the same withdrawal set - a verifier rebuilding the preimage from DA must
  * recover this array too. `domain` separates the two signature types so they
  * cannot be cross-used.
  */
@@ -630,7 +630,7 @@ export class TeeSignedData {
     public readonly signedCommitment: Fr,
     public readonly requiredNullifiers: Tuple<Fr, typeof MAX_NULLIFIERS_PER_TX>,
     public readonly committedSiloedNoteHashes: Tuple<Fr, typeof MAX_NOTE_HASHES_PER_TX>,
-    public readonly exitMessageHashes: Tuple<Fr, typeof MAX_L2_TO_L1_MSGS_PER_TX>,
+    public readonly withdrawalMessageHashes: Tuple<Fr, typeof MAX_L2_TO_L1_MSGS_PER_TX>,
   ) {}
 
   toFields(): Fr[] {
@@ -641,7 +641,7 @@ export class TeeSignedData {
       this.signedCommitment,
       ...this.requiredNullifiers,
       ...this.committedSiloedNoteHashes,
-      ...this.exitMessageHashes,
+      ...this.withdrawalMessageHashes,
     ];
   }
 }
@@ -686,7 +686,7 @@ export interface TeeSigner {
    *  `archiveRoot` is the rollup's current proven archive) and `TEEPortal.refundWithdrawal`
    *  (when `archiveRoot` is the freeze archive) — the digest shape is identical, only the caller
    *  changes which archive root they bind. */
-  signExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput>;
+  signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput>;
   signFrozenNotesRefundFinalization(
     input: FrozenNotesRefundFinalizationInput,
   ): Promise<FrozenNotesRefundFinalizationOutput>;

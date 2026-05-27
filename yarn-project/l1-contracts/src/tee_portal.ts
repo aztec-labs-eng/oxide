@@ -538,7 +538,7 @@ export class TEEPortalContract {
   }
 
   /**
-   * Forced-exit (refund) withdrawal: the verifier checks `proof` against the supplied
+   * Frozen-notes refund: the verifier checks `proof` against the supplied
    * nullifiers + amount + recipient, the portal recovers the TEE signature from `teeSignature`,
    * and on success transfers `amount` of underlying ERC20 to `recipient`. The portal must
    * already be frozen.
@@ -565,7 +565,7 @@ export class TEEPortalContract {
   }
 
   /**
-   * Unclaimed-deposit exit: refund an L1->L2 deposit whose claim never ran on L2 before freeze.
+   * Unclaimed-deposit refund: refund an L1->L2 deposit whose claim never ran on L2 before freeze.
    * `proof` verifies inbox-inclusion + nullifier non-inclusion at the freeze archive; `_siloedNullifier`
    * is recorded in the shared `$isRefundNullifierSpent` map so the same deposit can't be refunded
    * twice. The portal must already be frozen.

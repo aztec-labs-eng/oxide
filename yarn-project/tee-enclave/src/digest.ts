@@ -12,12 +12,12 @@ type WithdrawalFinalDigestInput = {
    */
   archiveRoot: Fr;
   /**
-   * Per-exit L1 nullifier key, computed as `sha256(creation_tx_hash || message_hash)`. L1 stores
-   * it in `$isWithdrawalSpent` to prevent replay of the same exit and otherwise treats it as
+   * Per-withdrawal L1 nullifier key, computed as `sha256(creation_tx_hash || message_hash)`. L1 stores
+   * it in `$isWithdrawalSpent` to prevent replay of the same withdrawal and otherwise treats it as
    * opaque.
    */
   withdrawalDigest: Buffer32;
-  /** Outbox leaf hash for this exit. L1 rebuilds this from the withdraw params. */
+  /** Outbox leaf hash for this withdrawal. L1 rebuilds this from the withdraw params. */
   messageHash: Fr;
 };
 
@@ -53,14 +53,14 @@ type UnprocessedDepositRefundFinalDigestInput = {
 /**
  * Domain separators for different kinds of TEE signatures.
  */
-const TEE_SIG_DOMAIN_EXIT_FINALIZED = 2;
+const TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED = 2;
 const TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND = 3;
 const TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND = 4;
 const TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND = 5;
 
 export function buildWithdrawalFinalDigest(input: WithdrawalFinalDigestInput): Buffer32 {
   const preimage = Buffer.concat([
-    Buffer.of(TEE_SIG_DOMAIN_EXIT_FINALIZED),
+    Buffer.of(TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED),
     input.archiveRoot.toBuffer(),
     input.withdrawalDigest.toBuffer(),
     input.messageHash.toBuffer(),
@@ -69,7 +69,7 @@ export function buildWithdrawalFinalDigest(input: WithdrawalFinalDigestInput): B
 }
 
 // ---------------------------------------------------------------------------
-// Escape-door digest builders.
+// Refund digest builders.
 //
 // The public-input arrays below are baked-in three places that must agree byte-for-byte: this
 // builder, the `TEEPortal.withdraw{FrozenNotes,FrozenDeposit}` Solidity code that rebuilds

@@ -244,12 +244,14 @@ abstract contract TEEPortalBase is Test {
     return _teeFrozenNotesRefundFinalDigest(publicInputs);
   }
 
-  function _teeWithdrawalFinalDigest(bytes32 _archiveRoot, bytes32 _withdrawalDigest, bytes32 _exitHash)
+  function _teeWithdrawalFinalDigest(bytes32 _archiveRoot, bytes32 _withdrawalDigest, bytes32 _withdrawalHash)
     internal
     view
     returns (bytes32)
   {
-    return sha256(abi.encodePacked(portal.TEE_SIG_DOMAIN_EXIT_FINALIZED(), _archiveRoot, _withdrawalDigest, _exitHash));
+    return sha256(
+      abi.encodePacked(portal.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED(), _archiveRoot, _withdrawalDigest, _withdrawalHash)
+    );
   }
 
   function _teeFrozenNotesRefundFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {

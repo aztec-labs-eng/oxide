@@ -13,11 +13,11 @@ import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest }
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 import type {
   BridgeContext,
-  ExitFinalizationInput,
   FrozenDepositRefundFinalizationInput,
   FrozenNotesRefundFinalizationInput,
   TokenOperation,
   UnprocessedDepositRefundFinalizationInput,
+  WithdrawalFinalizationInput,
 } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
@@ -98,8 +98,8 @@ export class EnclaveSession implements EnclaveDispatcher {
       case 'signTokenOperation': {
         return await this.signer.signTokenOperation(params as TokenOperation);
       }
-      case 'signExitFinalization':
-        return await this.signer.signExitFinalization(params as ExitFinalizationInput);
+      case 'signWithdrawalFinalization':
+        return await this.signer.signWithdrawalFinalization(params as WithdrawalFinalizationInput);
       case 'signFrozenNotesRefundFinalization':
         return await this.signer.signFrozenNotesRefundFinalization(params as FrozenNotesRefundFinalizationInput);
       case 'signFrozenDepositRefundFinalization':

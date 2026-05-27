@@ -35,7 +35,7 @@ async function main() {
   console.log('');
   console.log('Once the burn epoch is proven on L1 (testnet: minutes to an hour), finalize with:');
   console.log('');
-  // `withdraw-finalize` requires the exit index because a burn tx may emit multiple `publish_withdrawal`
+  // `withdraw-finalize` requires the withdrawal index because a burn tx may emit multiple `publish_withdrawal`
   // entries. This script only submitted one, so the index is 0.
   console.log(`  yarn workspace @oxide/scripts ops:withdraw-finalize ${receipt.txHash.toString()} 0`);
 }

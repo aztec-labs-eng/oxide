@@ -10,7 +10,7 @@ import { TEEMetadata } from './types.js';
 const TEE_NOTES_DA_TAG = sha256ToField([Buffer.from('oxideTeeNotes')]);
 const TEE_REQUIRED_NULLIFIERS_DA_TAG = sha256ToField([Buffer.from('oxideTeeRequiredNullifiers')]);
 const TEE_METADATA_DA_TAG = sha256ToField([Buffer.from('oxideTeeMetadata')]);
-const TEE_EXIT_MESSAGE_HASHES_DA_TAG = sha256ToField([Buffer.from('oxideTeeExitMessageHashes')]);
+const TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG = sha256ToField([Buffer.from('oxideTeeWithdrawalMessageHashes')]);
 
 /** Layout of each private log carrying a DA component (mirrors da.nr):
  *   fields[0]: note tagging (unused here)
@@ -66,10 +66,10 @@ export function extractRequiredNullifiers(effect: TxEffect): Fr[] {
   return allRequiredNullifiers.slice(0, MAX_NULLIFIERS_PER_TX);
 }
 
-/** Returns up to MAX_L2_TO_L1_MSGS_PER_TX exit message hashes from the effect. */
-export function extractExitMessageHashes(effect: TxEffect): Fr[] {
-  const allExitMessageHashes = findAllTaggedDaComponents(effect, TEE_EXIT_MESSAGE_HASHES_DA_TAG);
-  return allExitMessageHashes.slice(0, MAX_L2_TO_L1_MSGS_PER_TX);
+/** Returns up to MAX_L2_TO_L1_MSGS_PER_TX withdrawal message hashes from the effect. */
+export function extractWithdrawalMessageHashes(effect: TxEffect): Fr[] {
+  const allWithdrawalMessageHashes = findAllTaggedDaComponents(effect, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG);
+  return allWithdrawalMessageHashes.slice(0, MAX_L2_TO_L1_MSGS_PER_TX);
 }
 
 /** Deserialises the TEEMetadata struct from its metadata DA log. Field order matches `TEEMetadata`

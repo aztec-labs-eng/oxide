@@ -22,8 +22,8 @@ const WITHDRAWAL_PUBLISHING_TAG = sha256ToField([Buffer.from('withdrawalPublishi
  *   fields[1]: WITHDRAWAL_PUBLISHING_TAG
  *   fields[2]: l1Recipient (as Field)
  *   fields[3]: amount (as Field)
- *   fields[4]: randomness (Field) — the contract-derived per-exit nonce folded into the
- *              withdraw content hash so two same-(recipient, amount) exits in one tx produce
+ *   fields[4]: randomness (Field) — the contract-derived per-withdrawal nonce folded into the
+ *              withdraw content hash so two same-(recipient, amount) withdrawals in one tx produce
  *              distinct message hashes.
  *   fields[5..9]: signature (sLo, sHi, rLo, rHi)  -- Noir `k1_verify::Signature` field order
  */
@@ -41,10 +41,10 @@ export interface PublishedWithdrawal {
 }
 
 /**
- * Reads the per-exit data emitted by `publish_withdrawal` on L2 (plus the anchor block hash from
+ * Reads the per-withdrawal data emitted by `publish_withdrawal` on L2 (plus the anchor block hash from
  * the TEE metadata DA log). With this, an L1 finalizer needs only the burn tx hash to recover the
  * `(l1Recipient, amount, randomness, signature)` it needs for `TEEPortal.withdraw`. The result is
- * indexed in contract-walk order; callers pick the exit they want to finalize.
+ * indexed in contract-walk order; callers pick the withdrawal they want to finalize.
  */
 export async function fetchPublishedWithdrawals(
   node: AztecNode,

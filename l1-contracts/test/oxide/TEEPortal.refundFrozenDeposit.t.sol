@@ -197,7 +197,7 @@ contract TEEPortalRefundFrozenDepositTest is TEEPortalBase {
     givenPortalIsFrozen
   {
     // Same idea as the frozen-notes-refund test for the normal withdrawal domain: a sig produced
-    // for the `TEE_SIG_DOMAIN_EXIT_FINALIZED` digest must not unlock the frozen-deposit path.
+    // for the `TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED` digest must not unlock the frozen-deposit path.
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs = _frozenDepositRefundPublicInputs(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER);

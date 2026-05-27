@@ -129,7 +129,7 @@ export class Bridge {
   }
 
   /**
-   * L2 -> L1 withdraw initiation: burns notes on L2 and emits the L2 -> L1 exit message. The L1
+   * L2 -> L1 withdraw initiation: burns notes on L2 and emits the L2 -> L1 withdrawal message. The L1
    * finalize step is `completeWithdraw` (normal) or `completeFrozenWithdraw` (after a freeze).
    * Delegates to `oxide-client::l2Ops.submit`.
    */
@@ -179,11 +179,11 @@ export class Bridge {
 
   /**
    * L1 finalize for the normal (non-frozen) withdraw path: fetches the L2 -> L1 outbox witness,
-   * signs the exit finalization, and submits TEEPortal.withdraw.
+   * signs the withdrawal finalization, and submits TEEPortal.withdraw.
    * Caller MUST have already run `rollupSetup.waitForReceiptProven(initiation.receipt)` so the withdraw block's archive
    * is committed on L1 — otherwise the outbox witness lookup spins until it times out.
    */
-  async completeWithdraw(initiation: l1Ops.WithdrawInitiation, exitIndex: number): Promise<void> {
+  async completeWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
     const { aztecNode } = this.rollupSetup.context;
 
     // The outbox membership witness l1Ops.withdraw looks up is only available once the burn
@@ -197,7 +197,7 @@ export class Bridge {
     await this.rollupSetup.ensureArchiveForBlock(withdrawBlock.number);
     const archiveRoot = await this.rollupSetup.rollup.archiveAt(withdrawBlock.checkpointNumber);
 
-    await l1Ops.withdraw(this.l1Ctx(), { initiation, archiveRoot, exitIndex }, { waitForReceipt: true });
+    await l1Ops.withdraw(this.l1Ctx(), { initiation, archiveRoot, withdrawalIndex }, { waitForReceipt: true });
   }
 
   /**
@@ -206,7 +206,7 @@ export class Bridge {
    * burn checkpoint, and submits TEEPortal.withdraw via `l1Ops.withdrawPublished`. Same on-chain
    * effect as `completeWithdraw` but exercises the path a third-party finalizer would use.
    */
-  async completeWithdrawPublished(burnTxHash: TxHash, exitIndex: number): Promise<void> {
+  async completeWithdrawPublished(burnTxHash: TxHash, withdrawalIndex: number): Promise<void> {
     const { aztecNode } = this.rollupSetup.context;
     const burnReceipt = await aztecNode.getTxReceipt(burnTxHash);
     await this.rollupSetup.assertReceiptProven(burnReceipt);
@@ -220,7 +220,7 @@ export class Bridge {
 
     await l1Ops.withdrawPublished(
       this.l1Ctx(),
-      { txHash: burnTxHash, archiveRoot, exitIndex },
+      { txHash: burnTxHash, archiveRoot, withdrawalIndex },
       { waitForReceipt: true },
     );
   }
@@ -274,19 +274,19 @@ export class Bridge {
   /**
    * L1 finalize for the frozen withdraw path: assumes `freeze()` has already been called AND that
    * the burn block has been proven (caller is responsible for `rollupSetup.waitForReceiptProven`
-   * BEFORE freezing — otherwise the freeze archive won't include the burn). Signs a frozen-exit
+   * BEFORE freezing — otherwise the freeze archive won't include the burn). Signs a frozen-withdrawal
    * finalization against the freeze archive and submits TEEPortal.refundWithdrawal.
    * `l1Ops.refundWithdrawal` reads the freeze archive root directly from the portal; this
    * helper only nudges the sequencer so its `resolveArchive` succeeds.
    */
-  async completeFrozenWithdraw(initiation: l1Ops.WithdrawInitiation, exitIndex: number): Promise<void> {
+  async completeFrozenWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
     // The outbox membership witness l1Ops.refundWithdrawal looks up is only available
     // once the burn epoch is proven (which must have happened BEFORE the freeze so the freeze
     // archive includes the burn).
     await this.rollupSetup.assertReceiptProven(initiation.receipt);
     await this.ensureFreezeArchiveResolvable();
 
-    await l1Ops.refundWithdrawal(this.l1Ctx(), { initiation, exitIndex }, { waitForReceipt: true });
+    await l1Ops.refundWithdrawal(this.l1Ctx(), { initiation, withdrawalIndex }, { waitForReceipt: true });
   }
 
   /**
@@ -313,7 +313,7 @@ export class Bridge {
   }
 
   /**
-   * Frozen-message exit on the (already-frozen) L1 portal. Builds the TEE-signed finalisation
+   * Frozen-deposit refund on the (already-frozen) L1 portal. Builds the TEE-signed finalisation
    * + Noir proof for a single L1->L2 deposit that never landed on L2 before freeze and submits
    * `TEEPortal.refundFrozenDeposit` to refund `amount` to `l1Recipient`. Resolves the
    * `l2Recipient`'s address preimage + master tagging secret key from `initialFundedAccounts` for

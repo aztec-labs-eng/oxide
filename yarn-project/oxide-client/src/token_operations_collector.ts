@@ -13,7 +13,7 @@ import type {
   DepositClaim,
   K1NoteSignature,
   NoteData,
-  OutboxExit,
+  OutboxWithdrawal,
   SpendValidationData,
   TokenOperation,
 } from '@oxide/oxide-lib/types.js';
@@ -88,12 +88,12 @@ export interface CollectedTokenEffects {
   nullifiedNotes: NullificationEffectData[];
   createdNotes: NoteData[];
   /**
-   * L2->L1 exits the burn tx emitted, in contract-walk order. Each carries the
+   * L2->L1 withdrawals the burn tx emitted, in contract-walk order. Each carries the
    * `(l1Recipient, amount, randomness)` triple the L1 portal needs to reconstruct the message hash
    * and release funds. `randomness` is contract-derived via `next_randomness` so duplicates within
    * a tx are structurally impossible.
    */
-  withdrawals: OutboxExit[];
+  withdrawals: OutboxWithdrawal[];
   /**
    * Notes whose insertion was squashed against a same-tx, same-phase nullification. The kernel
    * makes these transient (never lands them in the note hash tree), but the contract still
@@ -158,7 +158,7 @@ export function collectTokenEffects(
 
   const nullifiedNotes: NullificationEffectData[] = [];
   const createdNotes: NoteData[] = [];
-  const withdrawals: OutboxExit[] = [];
+  const withdrawals: OutboxWithdrawal[] = [];
 
   for (const effect of tokenOffchainEffects) {
     if (effect.data.length === 0) {
@@ -272,7 +272,7 @@ export async function buildTokenOperation(
     spentNotes,
     createdNotes: collected.createdNotes,
     deposits: bridge?.deposits ?? [],
-    exits: collected.withdrawals,
+    withdrawals: collected.withdrawals,
   };
 }
 
@@ -313,7 +313,7 @@ function parseInsertionEffect(data: Fr[]): InsertionEffectData {
   };
 }
 
-function parseWithdrawalEffect(data: Fr[]): OutboxExit {
+function parseWithdrawalEffect(data: Fr[]): OutboxWithdrawal {
   if (data.length !== WITHDRAWAL_EFFECT_LEN) {
     throw new Error(`Expected ${WITHDRAWAL_EFFECT_LEN} fields for WithdrawalEffect, got ${data.length}`);
   }
@@ -335,7 +335,7 @@ function parseWithdrawalEffect(data: Fr[]): OutboxExit {
 function squashTransientPairs(
   nullifiedNotes: NullificationEffectData[],
   createdNotes: NoteData[],
-  withdrawals: OutboxExit[],
+  withdrawals: OutboxWithdrawal[],
 ): CollectedTokenEffects {
   const insertionsByKey = new Map<string, number[]>();
   createdNotes.forEach((note, i) => {

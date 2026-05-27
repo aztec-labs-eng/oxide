@@ -29,10 +29,10 @@ import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdli
 import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
 import {
-  extractExitMessageHashes,
   extractMetadata,
   extractRequiredNullifiers,
   extractTeeNotes,
+  extractWithdrawalMessageHashes,
 } from '@oxide/oxide-lib/da_extractors.js';
 import {
   computeClaimMessageHash,
@@ -57,15 +57,13 @@ import {
   BALANCES_STORAGE_SLOT,
   BridgeContext,
   type DepositClaim,
-  ExitFinalizationInput,
-  ExitFinalizationOutput,
   FROZEN_NOTES_REFUND_NULLIFIER_COUNT,
   FrozenDepositRefundFinalizationInput,
   FrozenDepositRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
   FrozenNotesRefundFinalizationOutput,
   type K1NoteSignature,
-  type OutboxExit,
+  type OutboxWithdrawal,
   P256PublicKey,
   type SecpPublicKey,
   SignTokenOperationOutput,
@@ -77,6 +75,8 @@ import {
   TokenOperation,
   UnprocessedDepositRefundFinalizationInput,
   UnprocessedDepositRefundFinalizationOutput,
+  WithdrawalFinalizationInput,
+  WithdrawalFinalizationOutput,
   splitSecpCoord,
 } from '@oxide/oxide-lib/types.js';
 
@@ -102,7 +102,7 @@ export function k1SignatureToK1NoteSignature(signature: { r: Buffer32; s: Buffer
 }
 
 /** Inverse of `k1SignatureToK1NoteSignature`: reassemble the `(r, s)` 32-byte halves from the
- *  field-pair shape (e.g. when reading a published exit signature back from a private log). */
+ *  field-pair shape (e.g. when reading a published withdrawal signature back from a private log). */
 export function k1NoteSignatureToRS(sig: K1NoteSignature): { r: Buffer32; s: Buffer32 } {
   return { r: joinHalves(sig.rHi, sig.rLo), s: joinHalves(sig.sHi, sig.sLo) };
 }
@@ -201,7 +201,7 @@ export class LocalTeeSigner implements TeeSigner {
     metadata: TEEMetadata,
     requiredNullifiers: Fr[],
     teeNotes: Fr[],
-    exitMessageHashes: Fr[],
+    withdrawalMessageHashes: Fr[],
   ): Promise<void> {
     const signedData = new TeeSignedData(
       domain,
@@ -210,7 +210,7 @@ export class LocalTeeSigner implements TeeSigner {
       signedCommitment,
       padArrayEnd(requiredNullifiers, Fr.zero(), MAX_NULLIFIERS_PER_TX),
       padArrayEnd(teeNotes, Fr.zero(), MAX_NOTE_HASHES_PER_TX),
-      padArrayEnd(exitMessageHashes, Fr.zero(), MAX_L2_TO_L1_MSGS_PER_TX),
+      padArrayEnd(withdrawalMessageHashes, Fr.zero(), MAX_L2_TO_L1_MSGS_PER_TX),
     );
     const digest = await poseidon2Hash(signedData.toFields());
     const publicKey = metadata.publicKey();
@@ -318,10 +318,12 @@ export class LocalTeeSigner implements TeeSigner {
     }
   }
 
-  private validateExitMessageHashesInL2ToL1Msgs(exitMessageHashes: Fr[], creationEffects: TxEffect): void {
-    for (const exitMessageHash of exitMessageHashes) {
-      if (!creationEffects.l2ToL1Msgs.some(msg => msg.equals(exitMessageHash))) {
-        throw new Error(`Attested exit message hash ${exitMessageHash} not found in creation tx l2ToL1Msgs`);
+  private validateWithdrawalMessageHashesInL2ToL1Msgs(withdrawalMessageHashes: Fr[], creationEffects: TxEffect): void {
+    for (const withdrawalMessageHash of withdrawalMessageHashes) {
+      if (!creationEffects.l2ToL1Msgs.some(msg => msg.equals(withdrawalMessageHash))) {
+        throw new Error(
+          `Attested withdrawal message hash ${withdrawalMessageHash} not found in creation tx l2ToL1Msgs`,
+        );
       }
     }
   }
@@ -378,29 +380,32 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   /**
-   * For each exit, compute the full L2->L1 message hash that the tx would emit
+   * For each withdrawal, compute the full L2->L1 message hash that the tx would emit
    * (`l2Sender = bridge.l2Bridge`, `l1Recipient = bridge.l1Portal`, content built from
-   * `(exit.l1Recipient, exit.amount)`). The caller asserts these hashes appear in the
-   * creation tx's outgoing messages, which is how exits are bound to the signature
-   * today - the TeeSignedData preimage does not yet carry an exit slot, so this
-   * offchain check is the only thing tying the signed operation to the specific exits.
+   * `(withdrawal.l1Recipient, withdrawal.amount)`). The caller asserts these hashes appear in the
+   * creation tx's outgoing messages, which is how withdrawals are bound to the signature
+   * today - the TeeSignedData preimage does not yet carry a withdrawal slot, so this
+   * offchain check is the only thing tying the signed operation to the specific withdrawals.
    */
-  private validateExits(exits: OutboxExit[]): { exitMessageHashes: Fr[]; amountExited: bigint } {
-    if (exits.length === 0) {
-      return { exitMessageHashes: [], amountExited: 0n };
+  private validateWithdrawals(withdrawals: OutboxWithdrawal[]): {
+    withdrawalMessageHashes: Fr[];
+    amountWithdrawn: bigint;
+  } {
+    if (withdrawals.length === 0) {
+      return { withdrawalMessageHashes: [], amountWithdrawn: 0n };
     }
-    if (exits.length > MAX_L2_TO_L1_MSGS_PER_TX) {
-      throw new Error(`Too many exits: got ${exits.length}, max ${MAX_L2_TO_L1_MSGS_PER_TX}`);
+    if (withdrawals.length > MAX_L2_TO_L1_MSGS_PER_TX) {
+      throw new Error(`Too many withdrawals: got ${withdrawals.length}, max ${MAX_L2_TO_L1_MSGS_PER_TX}`);
     }
     const bridge = this.bridgeContext;
 
-    const exitMessageHashes: Fr[] = [];
-    let amountExited = 0n;
-    for (const exit of exits) {
-      exitMessageHashes.push(computeWithdrawMessageHash(bridge, exit));
-      amountExited += exit.amount;
+    const withdrawalMessageHashes: Fr[] = [];
+    let amountWithdrawn = 0n;
+    for (const withdrawal of withdrawals) {
+      withdrawalMessageHashes.push(computeWithdrawMessageHash(bridge, withdrawal));
+      amountWithdrawn += withdrawal.amount;
     }
-    return { exitMessageHashes, amountExited };
+    return { withdrawalMessageHashes, amountWithdrawn };
   }
 
   private async validateSpends(
@@ -439,13 +444,13 @@ export class LocalTeeSigner implements TeeSigner {
       const creationRequiredNullifiers = extractRequiredNullifiers(spend.creationEffects);
       this.validateRequiredNullifiers(creationRequiredNullifiers, spend.creationEffects);
 
-      const creationExitMessageHashes = extractExitMessageHashes(spend.creationEffects);
+      const creationWithdrawalMessageHashes = extractWithdrawalMessageHashes(spend.creationEffects);
       // We do the whole TEE dance because we can't fully trust the outbox - it inherits
-      // trust from circuits that may be buggy. So independently verify that every exit
+      // trust from circuits that may be buggy. So independently verify that every withdrawal
       // the TEE attested in the creation preimage actually shows up as an L2->L1 message
-      // in the creation tx's effects. A rogue-or-broken TEE that signed a phantom exit
+      // in the creation tx's effects. A rogue-or-broken TEE that signed a phantom withdrawal
       // gets caught here, at the first spend of any note produced by that tx.
-      this.validateExitMessageHashesInL2ToL1Msgs(creationExitMessageHashes, spend.creationEffects);
+      this.validateWithdrawalMessageHashesInL2ToL1Msgs(creationWithdrawalMessageHashes, spend.creationEffects);
 
       const creationMetadata = extractMetadata(spend.creationEffects);
       await this.validateSignerApproval(
@@ -467,7 +472,7 @@ export class LocalTeeSigner implements TeeSigner {
         creationMetadata,
         creationRequiredNullifiers,
         creationTeeNotes,
-        creationExitMessageHashes,
+        creationWithdrawalMessageHashes,
       );
 
       const appNhk = await computeAppNullifierHidingKey(spend.masterNullifierHidingKey, this.tokenAddress);
@@ -521,7 +526,7 @@ export class LocalTeeSigner implements TeeSigner {
   private async buildOperationCommitments(operation: TokenOperation): Promise<{
     anchorBlockHash: BlockHash;
     siloedNoteHashes: Fr[];
-    exitMessageHashes: Fr[];
+    withdrawalMessageHashes: Fr[];
     requiredNullifiers: Fr[];
   }> {
     const anchorBlockHeader = operation.anchorBlockHeader;
@@ -535,7 +540,7 @@ export class LocalTeeSigner implements TeeSigner {
       operation.deposits,
       anchorBlockHeader,
     );
-    const { exitMessageHashes, amountExited } = this.validateExits(operation.exits);
+    const { withdrawalMessageHashes, amountWithdrawn } = this.validateWithdrawals(operation.withdrawals);
 
     // Deposits bind into the signature via the existing `requiredNullifiers` preimage
     // slot - the claim nullifier is deterministic from the message hash, so including
@@ -543,10 +548,10 @@ export class LocalTeeSigner implements TeeSigner {
     const requiredNullifiers = [...spendNullifiers, ...depositClaimNullifiers];
 
     const amountCreated = operation.createdNotes.reduce((acc, createdNote) => acc + createdNote.amount.toBigInt(), 0n);
-    // Unified balance invariant: sum(spent) + sum(deposits) == sum(created) + sum(exits).
-    if (amountSpent + amountDeposited !== amountCreated + amountExited) {
+    // Unified balance invariant: sum(spent) + sum(deposits) == sum(created) + sum(withdrawals).
+    if (amountSpent + amountDeposited !== amountCreated + amountWithdrawn) {
       throw new Error(
-        `Balance mismatch: spent=${amountSpent} deposited=${amountDeposited} created=${amountCreated} exited=${amountExited}`,
+        `Balance mismatch: spent=${amountSpent} deposited=${amountDeposited} created=${amountCreated} withdrawn=${amountWithdrawn}`,
       );
     }
 
@@ -572,15 +577,16 @@ export class LocalTeeSigner implements TeeSigner {
     }
 
     if (
-      new Set(exitMessageHashes.map(exitMessageHash => exitMessageHash.toBigInt())).size !== exitMessageHashes.length
+      new Set(withdrawalMessageHashes.map(withdrawalMessageHash => withdrawalMessageHash.toBigInt())).size !==
+      withdrawalMessageHashes.length
     ) {
-      throw new Error(`Duplicate exit message hashes found in operation`);
+      throw new Error(`Duplicate withdrawal message hashes found in operation`);
     }
 
     return {
       anchorBlockHash,
       siloedNoteHashes,
-      exitMessageHashes,
+      withdrawalMessageHashes,
       requiredNullifiers,
     };
   }
@@ -588,12 +594,12 @@ export class LocalTeeSigner implements TeeSigner {
   public async signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
     const commitments = await this.buildOperationCommitments(operation);
 
-    // Every TEE attestation for this operation (one per created note, one per exit)
-    // shares the same preimage tail (requiredNullifiers, teeNotes, exitMessageHashes),
+    // Every TEE attestation for this operation (one per created note, one per withdrawal)
+    // shares the same preimage tail (requiredNullifiers, teeNotes, withdrawalMessageHashes),
     // differing in which specific commitment lives in the `signedCommitment` slot
-    // and in the `domain` discriminator. Per-exit signatures are what TEEPortal
+    // and in the `domain` discriminator. Per-withdrawal signatures are what TEEPortal
     // will verify at withdrawal-start time on L1 - together with outbox membership
-    // of the message hash, they bind the exit to this exact operation.
+    // of the message hash, they bind the withdrawal to this exact operation.
     const buildSignedData = (domain: TeeSigDomain, signedCommitment: Fr) =>
       new TeeSignedData(
         domain,
@@ -602,7 +608,7 @@ export class LocalTeeSigner implements TeeSigner {
         signedCommitment,
         padArrayEnd(commitments.requiredNullifiers, Fr.zero(), MAX_NULLIFIERS_PER_TX),
         padArrayEnd(commitments.siloedNoteHashes, Fr.zero(), MAX_NOTE_HASHES_PER_TX),
-        padArrayEnd(commitments.exitMessageHashes, Fr.zero(), MAX_L2_TO_L1_MSGS_PER_TX),
+        padArrayEnd(commitments.withdrawalMessageHashes, Fr.zero(), MAX_L2_TO_L1_MSGS_PER_TX),
       );
 
     const signNote = async (domain: TeeSigDomain, signedCommitment: Fr): Promise<K1NoteSignature> => {
@@ -615,37 +621,39 @@ export class LocalTeeSigner implements TeeSigner {
       commitments.siloedNoteHashes.map(siloedNoteHash => signNote(TeeSigDomain.NOTE, siloedNoteHash)),
     );
 
-    const exitSignatures = await Promise.all(
-      commitments.exitMessageHashes.map(exitMessageHash => signNote(TeeSigDomain.EXIT, exitMessageHash)),
+    const withdrawalSignatures = await Promise.all(
+      commitments.withdrawalMessageHashes.map(withdrawalMessageHash =>
+        signNote(TeeSigDomain.WITHDRAWAL, withdrawalMessageHash),
+      ),
     );
 
     return {
       signatures,
-      exitSignatures,
+      withdrawalSignatures,
       requiredNullifiers: commitments.requiredNullifiers,
       teeNotes: commitments.siloedNoteHashes,
-      exitMessageHashes: commitments.exitMessageHashes,
+      withdrawalMessageHashes: commitments.withdrawalMessageHashes,
     };
   }
 
-  private validateMessageHashInExitMessageHashes(messageHash: Fr, exitMessageHashes: Fr[]): void {
-    if (!exitMessageHashes.some(exitMessageHash => exitMessageHash.equals(messageHash))) {
-      throw new Error(`Message hash ${messageHash} not found in exit message hashes`);
+  private validateMessageHashInWithdrawalMessageHashes(messageHash: Fr, withdrawalMessageHashes: Fr[]): void {
+    if (!withdrawalMessageHashes.some(withdrawalMessageHash => withdrawalMessageHash.equals(messageHash))) {
+      throw new Error(`Message hash ${messageHash} not found in withdrawal message hashes`);
     }
   }
 
-  public async signExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput> {
-    const messageHash = computeWithdrawMessageHash(this.bridgeContext, input.exit);
+  public async signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
+    const messageHash = computeWithdrawMessageHash(this.bridgeContext, input.withdrawal);
 
     await checkAncestorEffectsHintsAtArchiveRoot(input.creationEffects, input.hints, input.archiveRoot);
 
-    const creationExitMessageHashes = extractExitMessageHashes(input.creationEffects);
-    this.validateMessageHashInExitMessageHashes(messageHash, creationExitMessageHashes);
+    const creationWithdrawalMessageHashes = extractWithdrawalMessageHashes(input.creationEffects);
+    this.validateMessageHashInWithdrawalMessageHashes(messageHash, creationWithdrawalMessageHashes);
 
     const creationRequiredNullifiers = extractRequiredNullifiers(input.creationEffects);
     this.validateRequiredNullifiers(creationRequiredNullifiers, input.creationEffects);
 
-    this.validateExitMessageHashesInL2ToL1Msgs(creationExitMessageHashes, input.creationEffects);
+    this.validateWithdrawalMessageHashesInL2ToL1Msgs(creationWithdrawalMessageHashes, input.creationEffects);
 
     const creationTeeNotes = extractTeeNotes(input.creationEffects);
 
@@ -668,13 +676,13 @@ export class LocalTeeSigner implements TeeSigner {
 
     await this.validateSignature(
       input.signature,
-      TeeSigDomain.EXIT,
+      TeeSigDomain.WITHDRAWAL,
       this.tokenAddress,
       messageHash,
       creationMetadata,
       creationRequiredNullifiers,
       creationTeeNotes,
-      creationExitMessageHashes,
+      creationWithdrawalMessageHashes,
     );
 
     // Check this is correct, this is to prevent replays of the withdrawal.

@@ -43,7 +43,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     bytes32(0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250);
 
   /// @notice Domain byte for final L1 withdrawal attestations; must match `oxide/digest.ts`.
-  uint8 public constant TEE_SIG_DOMAIN_EXIT_FINALIZED = 2;
+  uint8 public constant TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED = 2;
 
   /// @notice Domain byte for frozen-notes-refund attestations; must match `oxide/digest.ts`.
   uint8 public constant TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND = 3;
@@ -254,7 +254,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Add a Nitro PCR0 measurement to the allow-list of images that may register TEEs
   ///         permissionlessly. The allow-list is append-only: once approved, a PCR0 remains
   ///         approved for the lifetime of the portal. To stop trusting a measurement after the
-  ///         fact, the owner must `freeze` the portal and let users exit through the refund.
+  ///         fact, the owner must `freeze` the portal and let users recover funds through the refund.
   function approveTeePcr0(bytes32 _pcr0Hash) external override(ITEEPortal) onlyOwner {
     TEERegistrationLib.approvePcr0($approvedTeePcr0, _pcr0Hash);
   }
@@ -461,7 +461,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   }
 
   /**
-   * @notice Exit directly from notes proven against the frozen archive.
+   * @notice Refund directly from notes proven against the frozen archive.
    * @dev Public inputs are encoded for the Noir verifier as
    *      `[chain_id, rollup_version, l2_bridge, archive, amount, recipient, nullifier_0, ..., nullifier_n]`.
    */
@@ -702,7 +702,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     bytes calldata _teeSignature
   ) internal view {
     bytes32 finalDigest = sha256(
-      abi.encodePacked(TEE_SIG_DOMAIN_EXIT_FINALIZED, _archiveRoot, _withdrawalDigest, _messageHash)
+      abi.encodePacked(TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED, _archiveRoot, _withdrawalDigest, _messageHash)
     );
     address signer = ECDSA.recover(finalDigest, _teeSignature);
     _assertTeeActive(signer);

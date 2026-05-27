@@ -4,8 +4,6 @@ import { z } from 'zod';
 
 import { AttestationDataSchema } from './attestation/attestation_data.js';
 import {
-  ExitFinalizationInputSchema,
-  ExitFinalizationOutputSchema,
   FrozenDepositRefundFinalizationInputSchema,
   FrozenDepositRefundFinalizationOutputSchema,
   FrozenNotesRefundFinalizationInputSchema,
@@ -14,6 +12,8 @@ import {
   TokenOperationSchema,
   UnprocessedDepositRefundFinalizationInputSchema,
   UnprocessedDepositRefundFinalizationOutputSchema,
+  WithdrawalFinalizationInputSchema,
+  WithdrawalFinalizationOutputSchema,
 } from './types.js';
 
 /**
@@ -29,7 +29,7 @@ export const RPC_METHODS = {
     params: TokenOperationSchema,
     result: SignTokenOperationOutputSchema,
   },
-  signExitFinalization: { params: ExitFinalizationInputSchema, result: ExitFinalizationOutputSchema },
+  signWithdrawalFinalization: { params: WithdrawalFinalizationInputSchema, result: WithdrawalFinalizationOutputSchema },
   signFrozenNotesRefundFinalization: {
     params: FrozenNotesRefundFinalizationInputSchema,
     result: FrozenNotesRefundFinalizationOutputSchema,

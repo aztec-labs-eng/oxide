@@ -19,9 +19,7 @@ import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 // All three generated files declare a `HonkVerifier`; alias them apart.
 import {HonkVerifier as FrozenNotesRefundVerifier} from "@oxide/generated/FrozenNotesRefundVerifier.sol";
 import {HonkVerifier as FrozenDepositRefundVerifier} from "@oxide/generated/FrozenDepositRefundVerifier.sol";
-import {
-  HonkVerifier as UnprocessedDepositRefundVerifier
-} from "@oxide/generated/UnprocessedDepositRefundVerifier.sol";
+import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@oxide/generated/UnprocessedDepositRefundVerifier.sol";
 
 /**
  * @title DeployPortal
