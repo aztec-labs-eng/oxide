@@ -1,7 +1,6 @@
-// Shared enclave-runtime entry point. Both `@oxide/tee-enclave` (production, NSM provider) and
-// `@oxide/tee-local` (dev, synthetic-CA provider) call `startEnclave(provider)` from their thin
-// `main.ts` wrappers. The provider is the only thing that varies between flavours; everything
-// else (env reading, bridge-context derivation, session creation, RPC server) is shared.
+// Enclave-runtime entry point. `main.ts` wires `NsmAttestationProvider` and calls
+// `startEnclave(provider)` to set up env reading, bridge-context derivation, session creation,
+// and the RPC server.
 import { Barretenberg } from '@aztec/bb.js';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { EthAddress } from '@aztec/stdlib/block';

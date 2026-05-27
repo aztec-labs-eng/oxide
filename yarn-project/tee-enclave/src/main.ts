@@ -1,7 +1,5 @@
-// Production enclave entry point. Always uses `NsmAttestationProvider` — runs inside a real
-// Nitro enclave and shells out to /dev/nsm for attestation. The local-dev variant
-// (synthetic CA chain, no Nitro hardware) lives in `@oxide/tee-local`, which depends on this
-// package only for the shared `startEnclave` helper.
+// Enclave entry point. Uses `NsmAttestationProvider` — runs inside a Nitro enclave and shells
+// out to /dev/nsm for attestation.
 //
 // Transport: this process always listens on plain TCP loopback (default 127.0.0.1:5001). The
 // HTTP front end is the standalone proxy in `yarn-project/tee-proxy/`, run alongside this

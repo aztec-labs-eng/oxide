@@ -8,11 +8,11 @@ import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { deriveStorageSlotInMap } from '@aztec/stdlib/hash';
 
 import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
+import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
+import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
+import { getPcr0Hash } from '@oxide/oxide-lib/attestation/pcr0.js';
+import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
 import type { SecpPublicKey } from '@oxide/oxide-lib/types.js';
-import { decodeAttestationTbs } from '@oxide/tee-attestation/attestation_tbs.js';
-import { getCertStagingEntries } from '@oxide/tee-attestation/cabundle.js';
-import { getPcr0Hash } from '@oxide/tee-attestation/pcr0.js';
-import { computeAttestationUserData } from '@oxide/tee-attestation/user_data.js';
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

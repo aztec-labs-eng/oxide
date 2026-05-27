@@ -349,8 +349,8 @@ export class TEEPortalContract {
 
   /**
    * Stage one Nitro intermediate CA certificate in the portal's cert manager. Most callers should
-   * iterate `getCertStagingEntries(attestation)` from `@oxide/tee-attestation/cabundle.js`, which
-   * skips the already-pinned root and supplies the correct parent hash for each intermediate.
+   * iterate `getCertStagingEntries(attestation)` from `@oxide/oxide-lib/attestation/cabundle.js`,
+   * which skips the already-pinned root and supplies the correct parent hash for each intermediate.
    */
   async verifyTeeCACert(
     cert: Buffer,

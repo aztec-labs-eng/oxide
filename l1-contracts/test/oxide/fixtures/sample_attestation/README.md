@@ -71,7 +71,7 @@ without doing keccak.
 ### Reference implementation
 
 ```ts
-// yarn-project/tee-attestation/src/user_data.ts
+// yarn-project/oxide-lib/src/attestation/user_data.ts
 export const ATTESTATION_USER_DATA_DOMAIN = Buffer.from('oxide-tee/v1');
 
 export function buildAttestationUserData(
