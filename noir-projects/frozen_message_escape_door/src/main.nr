@@ -1,3 +1,5 @@
+//! See [Frozen Deposit Refund](../../../DESIGN.md#2-frozen-deposit-refund) in DESIGN.md.
+
 mod tests;
 
 use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};

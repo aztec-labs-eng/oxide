@@ -1,3 +1,5 @@
+//! See [Frozen Notes Refund](../../../DESIGN.md#3-frozen-notes-refund) in DESIGN.md.
+
 mod tests;
 
 use std::embedded_curve_ops::{

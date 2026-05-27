@@ -1,11 +1,4 @@
-//! The purpose of this circuit is twofold:
-//! 1. Prove the message was not processed (not included in a block before the rollup got frozen),
-//! 2. ensure that the "message owner" (`l2_recipient`) initiated the withdraw by verifying a signature.
-//!
-//! Note 1: Message inclusion proof is performed in Solidity because the message is unprocessed and hence is not in
-//! the `frozen_archive`.
-//! Note 2: We need to perform 1. because if we didn't do so then a frozen message could be double spend via both
-//!         the frozen message and the unprocessed message paths.
+//! See [Unprocessed Deposit Refund](../../../DESIGN.md#1-unprocessed-deposit-refund) in DESIGN.md.
 
 mod tests;
 
