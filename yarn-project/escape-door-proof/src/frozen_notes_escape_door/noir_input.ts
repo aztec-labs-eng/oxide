@@ -17,7 +17,7 @@ export function buildNoirInput(input: EscapeDoorProofInput): Record<string, unkn
     rollup_version: fieldStr(new Fr(input.rollupVersion)),
     l2_token: { inner: fieldStr(input.l2Token.toField()) },
     frozen_archive_root: fieldStr(input.archiveRoot),
-    total_note_amount: input.totalNoteAmount.toString(),
+    amount: input.amount.toString(),
     l1_recipient: { inner: fieldStr(input.l1Recipient.toField()) },
     block_header: mapBlockHeader(input.blockHeader),
     block_header_archive_sibling_path: input.blockHeaderArchiveSiblingPath.map(fieldStr),

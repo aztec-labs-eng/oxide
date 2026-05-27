@@ -60,7 +60,7 @@ fn main(
     rollup_version: pub Field,
     l2_token: pub AztecAddress,
     frozen_archive_root: pub Field,
-    total_note_amount: pub u128,
+    amount: pub u128,
     // Recipient of the funds. Public so that an attacker cannot replay the proof with a different recipient.
     l1_recipient: pub EthAddress,
     // ===== Private inputs =====
@@ -91,7 +91,7 @@ fn main(
 
     let mut siloed_nullifiers: [Field; FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT] =
         [0; FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT];
-    let mut recomputed_total_note_amount: u128 = 0;
+    let mut sum: u128 = 0;
 
     for i in 0..FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT {
         let n = notes[i];
@@ -153,10 +153,10 @@ fn main(
         } else {
             0
         };
-        recomputed_total_note_amount += n.amount;
+        sum += n.amount;
     }
 
-    assert_eq(recomputed_total_note_amount, total_note_amount, "total_note_amount does not match");
+    assert_eq(sum, amount, "amount does not match sum of notes");
 
     siloed_nullifiers
 }

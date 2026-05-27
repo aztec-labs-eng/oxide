@@ -387,9 +387,11 @@ This refund flow must ensure that the note was created under the same value-cons
 
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover, closing the same cross-portal drain attack described in the frozen deposit refund path.
 
-The TEE performs these same three checks and signs over the public inputs.
+A single proof can refund several of the owner's notes at once. The circuit sums the verified notes' amounts and asserts the result equals an `amount` public input. That is the figure the portal releases, so recomputing it inside the circuit prevents a prover from inflating the payout beyond the face value of the notes actually checked.
 
-Once the portal verifies both the Noir proof and the TEE signature it releases the note's amount to `l1Recipient`. The portal records the consumed per-note nullifier so the same note cannot be refunded twice.
+The TEE performs these same checks and signs over the public inputs.
+
+Once the portal verifies both the Noir proof and the TEE signature it releases `amount` to `l1Recipient`. The portal records each consumed per-note nullifier so the same note cannot be refunded twice.
 
 #### 4. Withdrawal Refund
 

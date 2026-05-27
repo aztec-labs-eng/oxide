@@ -75,7 +75,7 @@ export interface EscapeDoorProofInput {
   rollupVersion: bigint;
   l2Token: AztecAddress;
   archiveRoot: Fr;
-  totalNoteAmount: bigint;
+  amount: bigint;
   l1Recipient: EthAddress;
   blockHeader: BlockHeader;
   blockHeaderArchiveSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;

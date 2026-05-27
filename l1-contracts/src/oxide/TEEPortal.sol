@@ -462,7 +462,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /**
    * @notice Exit directly from notes proven against the frozen archive.
    * @dev Public inputs are encoded for the Noir verifier as
-   *      `[chain_id, rollup_version, l2_bridge, archive, total_note_amount, recipient, nullifier_0, ..., nullifier_n]`.
+   *      `[chain_id, rollup_version, l2_bridge, archive, amount, recipient, nullifier_0, ..., nullifier_n]`.
    */
   function withdrawFrozenNotes(
     address _recipient,
