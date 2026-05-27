@@ -24,19 +24,24 @@ yarn workspace @oxide/scripts deploy:gen-eth-key
 
 ## 1. Deploy the bridge
 
-Deploys `OxideTestERC20`, `MockPredicate`, `MockVerifier`, and `TEEPortal` on Sepolia, then
-deploys `AssertedTokenContract` on L2 and wires the portal to the L2 token address.
+Bridge deployment lives in the `deploy/` orchestrator at the repo root. It deploys the
+per-version tuple — the two escape-door verifiers + `TEEPortal` on L1 (forge), then
+`AssertedTokenContract` on L2 wired to the portal — and writes every address to
+version-scoped SSM (`/oxide/<env>/versions/<version>/*`):
 
 ```bash
-yarn workspace @oxide/scripts deploy:bridge
+deploy/deploy seed --version v4 --aztec-node-url https://<node>/ --sponsored-fpc 0x…
+deploy/deploy --version v4
 ```
 
-Copy the printed `TOKEN_ADDRESS` / `PREDICATE_ADDRESS` / `FROZEN_NOTES_ESCAPE_DOOR_VERIFIER_ADDRESS` / `FROZEN_MESSAGE_ESCAPE_DOOR_VERIFIER_ADDRESS`
-/ `PORTAL_ADDRESS` / `L2_TOKEN_ADDRESS` into `.env`.
+The demo ops below read the tuple from `.env`. Copy the deployed
+`TOKEN_ADDRESS` / `PREDICATE_ADDRESS` / `FROZEN_NOTES_ESCAPE_DOOR_VERIFIER_ADDRESS` /
+`FROZEN_MESSAGE_ESCAPE_DOOR_VERIFIER_ADDRESS` / `PORTAL_ADDRESS` / `L2_TOKEN_ADDRESS`
+into `.env` (the values are in SSM after a deploy).
 
 ## 2. Register the TEE enclave
 
-Generates TEE keys (secp256k1 + Grumpkin), calls `addTee` on the L1 portal, waits for
+Generates TEE keys (secp256k1), calls `addTee` on the L1 portal, waits for
 the L1→L2 message, and consumes it on L2 via `consume_signer_registration`.
 
 ```bash

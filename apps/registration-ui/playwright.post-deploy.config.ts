@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// Post-deploy smoke. Hits live CloudFront FQDNs from cd-dev's sync-static-sites
-// job (and a developer can run it locally against any URL set in env). No
+// Post-deploy smoke. Hits the live CloudFront FQDNs of the synced static sites
+// (and a developer can run it locally against any URL set in env). No
 // `webServer` block — we're testing what's already deployed, not building.
 export default defineConfig({
   testDir: './tests',

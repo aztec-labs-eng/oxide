@@ -29,7 +29,7 @@ The Linear MCP tool to call is `mcp__claude_ai_Linear__save_issue`. Notable fiel
 Use these defaults silently when:
 
 - The user says "create a Linear issue for X" or "file a ticket" while working in the oxide repo.
-- The work being described is part of the oxide product (TEE bridge, Nitro enclave, cd-dev pipeline, contracts, frontends).
+- The work being described is part of the oxide product (TEE bridge, Nitro enclave, deploy pipeline, contracts, frontends).
 
 Re-query before defaulting when:
 

@@ -4,69 +4,76 @@ import { Fr } from '@aztec/aztec.js/fields';
 
 import * as accountStore from '../lib/account_store.js';
 import {
-  DEV_L2_OPERATOR_PARAM,
+  devL2OperatorParam,
   hydrateProcessEnvForDev,
   parseEnvFlag,
+  parseStringFlag,
   readDevL2OperatorAddress,
   readDevL2OperatorSecret,
   writeDevL2OperatorAccount,
 } from '../lib/aws_env.js';
+import { runAsScript } from '../lib/entrypoint.js';
 import { setupContext } from '../lib/setup.js';
+import type { StepOpts } from './cli_args.js';
 
 /**
- * Idempotent L2 operator account provisioning for cd-dev.
+ * Idempotent L2 operator account provisioning, scoped to one version.
  *
  * `register_enclave` calls `consume_signer_registration` on L2, which needs a funded L2 account. We
- * want exactly one such account per dev environment — minting a fresh one on every tag would leak
- * aliases into the wallet, drift the L2-side note-tag index for that env, and complicate later
- * reconciliation against the env-registry tuple.
+ * want exactly one such account per version — minting a fresh one each run would leak aliases into
+ * the wallet, drift the L2-side note-tag index, and complicate reconciliation against the registry.
  *
- * The keypair lives in two SSM parameters:
- *   - `/oxide/dev/l2/operator-account` (String): the AztecAddress, queryable by ops.
- *   - `/oxide/dev/l2/operator-account-secret` (SecureString): JSON `{secret, salt}` for re-deriving
- *     the schnorr account on a fresh runner. KMS-encrypted; cd-dev's IAM policy gates decrypt.
+ * The keypair lives in two version-scoped SSM parameters:
+ *   - `/oxide/<env>/versions/<version>/l2-operator-account` (String): the AztecAddress.
+ *   - `/oxide/<env>/versions/<version>/l2-operator-account-secret` (SecureString): JSON
+ *     `{secret, salt}` for re-deriving the schnorr account on a fresh runner. KMS-encrypted.
  *
  * Flow:
- *   1. Read SSM. If both params are present, hydrate `.accounts/operator.json` from them and exit.
+ *   1. Read SSM. If both params are present, hydrate `.accounts/operator-<version>.json` and exit.
  *   2. If neither is present, generate a fresh keypair, deploy via SponsoredFPC, write both back to
- *      SSM (Overwrite=false) and persist `.accounts/operator.json` so the same job's
- *      `register_enclave` step can pick it up.
- *   3. Partial state (one of the two params set) is a hard error — surfaces a bad manual edit
- *      instead of silently re-creating a divergent account.
+ *      SSM (Overwrite=false), and persist the local alias for the same run's register step.
+ *   3. Partial state (one param set) is a hard error — surfaces a bad manual edit instead of
+ *      silently re-creating a divergent account.
  *
- * The alias used is `operator` — kept distinct from the `deployer` alias `deploy_bridge` uses, so
- * the two roles don't share key material.
+ * The alias is `operator-<version>`, distinct from the `deployer` alias the L2 token deploy uses and
+ * from other versions' operators, so no two roles or versions share key material.
  */
 
-const ALIAS = 'operator';
-
-async function main() {
-  const env = parseEnvFlag(process.argv);
+export async function run(opts?: StepOpts): Promise<void> {
+  const env = opts?.env ?? parseEnvFlag(process.argv);
   if (env !== 'dev') {
     throw new Error(`ensure_l2_account: only --env dev is wired today (got --env ${env}).`);
   }
+  const version = opts?.version ?? parseStringFlag(process.argv, 'version');
+  if (!version) {
+    throw new Error('--env dev requires --version <v> (per-version SSM scope, e.g. --version v4).');
+  }
+  const alias = `operator-${version}`;
+  const operatorParam = devL2OperatorParam(version);
 
-  console.log('--env dev: hydrating L2 config from SSM...');
-  await hydrateProcessEnvForDev();
+  console.log(`--env dev: hydrating version '${version}' config from SSM...`);
+  await hydrateProcessEnvForDev(version);
 
-  const [cachedAddress, cachedSecret] = await Promise.all([readDevL2OperatorAddress(), readDevL2OperatorSecret()]);
+  const [cachedAddress, cachedSecret] = await Promise.all([
+    readDevL2OperatorAddress(version),
+    readDevL2OperatorSecret(version),
+  ]);
 
   if (cachedAddress && cachedSecret) {
     AztecAddress.fromString(cachedAddress);
     Fr.fromHexString(cachedSecret.secret);
     Fr.fromHexString(cachedSecret.salt);
-    console.log(`L2 operator already cached at ${DEV_L2_OPERATOR_PARAM}: ${cachedAddress}`);
+    console.log(`L2 operator already cached at ${operatorParam}: ${cachedAddress}`);
 
-    // Mirror to .accounts/ so the next step in the same cd-dev job (register_enclave) can use the
+    // Mirror to .accounts/ so the next step in the same deploy (register_enclave) can use the
     // existing `getOrCreateAccount` codepath without an AWS-aware fork.
     accountStore.save(
-      ALIAS,
+      alias,
       Fr.fromHexString(cachedSecret.secret),
       Fr.fromHexString(cachedSecret.salt),
       AztecAddress.fromString(cachedAddress),
     );
-    console.log(`Mirrored cached keypair to .accounts/${ALIAS}.json`);
-    emit({ alias: ALIAS, address: cachedAddress, created: false });
+    console.log(`Mirrored cached keypair to .accounts/${alias}.json`);
     return;
   }
 
@@ -78,14 +85,14 @@ async function main() {
     );
   }
 
-  console.log(`No cached L2 operator account at ${DEV_L2_OPERATOR_PARAM}; creating a fresh one.`);
+  console.log(`No cached L2 operator account at ${operatorParam}; creating a fresh one.`);
 
-  if (accountStore.exists(ALIAS)) {
-    // Local stale state would shadow the freshly-deployed account and confuse the cd-dev output.
-    const local = accountStore.load(ALIAS);
+  if (accountStore.exists(alias)) {
+    // Local stale state would shadow the freshly-deployed account and confuse the output.
+    const local = accountStore.load(alias);
     throw new Error(
-      `Local .accounts/${ALIAS}.json already exists at ${local.address.toString()} but SSM ${DEV_L2_OPERATOR_PARAM} is empty. ` +
-        'Refusing to overwrite cd-dev state from a stale local account. Either delete the local file or seed SSM manually.',
+      `Local .accounts/${alias}.json already exists at ${local.address.toString()} but SSM ${operatorParam} is empty. ` +
+        'Refusing to overwrite deploy state from a stale local account. Either delete the local file or seed SSM manually.',
     );
   }
 
@@ -97,38 +104,22 @@ async function main() {
   const secret = Fr.random();
   const salt = Fr.random();
   const account = await ctx.wallet.createSchnorrAccount(secret, salt);
-  console.log(`Generated ${ALIAS} → ${account.address.toString()}, deploying (sponsored, real proof, ~10s)...`);
+  console.log(`Generated ${alias} → ${account.address.toString()}, deploying (sponsored, real proof, ~10s)...`);
   const deployMethod = await account.getDeployMethod();
   const { receipt } = await deployMethod.send({ from: NO_FROM, fee: { paymentMethod: ctx.paymentMethod } });
-  console.log(`  ${ALIAS} deploy tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
+  console.log(`  ${alias} deploy tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
 
   // SSM PutParameter with Overwrite=false: if a concurrent runner already pinned a different
   // operator, this throws ParameterAlreadyExists and we surface the race instead of overwriting.
-  await writeDevL2OperatorAccount({
+  await writeDevL2OperatorAccount(version, {
     address: account.address.toString(),
     secret: secret.toString(),
     salt: salt.toString(),
   });
-  console.log(`Pinned new L2 operator to SSM (${DEV_L2_OPERATOR_PARAM} + ${DEV_L2_OPERATOR_PARAM}-secret).`);
+  console.log(`Pinned new L2 operator to SSM (${operatorParam} + -secret).`);
 
-  accountStore.save(ALIAS, secret, salt, account.address);
-  console.log(`Persisted .accounts/${ALIAS}.json`);
-
-  emit({ alias: ALIAS, address: account.address.toString(), created: true });
+  accountStore.save(alias, secret, salt, account.address);
+  console.log(`Persisted .accounts/${alias}.json`);
 }
 
-interface EnsureOutput {
-  alias: string;
-  address: string;
-  created: boolean;
-}
-
-function emit(out: EnsureOutput): void {
-  console.log('');
-  console.log(`::oxide-l2-account::${JSON.stringify(out)}`);
-}
-
-main().catch(err => {
-  console.error(err);
-  process.exit(1);
-});
+runAsScript(import.meta.url, run);

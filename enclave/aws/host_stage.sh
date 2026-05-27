@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Host-side enclave staging — the single source of truth for turning a pushed
 # oxide-tee image into a running enclave on a Nitro host. Shipped to the host and
-# run over SSM by both cd-dev's register-enclave job and the local
-# enclave/aws/deploy.sh. Idempotent: safe to re-run on a live host.
+# run over SSM by the per-version enclave step (deploy/enclave-stage.sh, via
+# enclave/aws/lib.sh). Idempotent: safe to re-run on a live host.
 #
 # Inputs (env):
 #   IMAGE_URI           full ECR URI of the oxide-tee enclave image   (required)

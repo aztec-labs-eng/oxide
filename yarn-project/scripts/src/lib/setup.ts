@@ -19,6 +19,7 @@ import assertedTokenJson from '../../../../noir-projects/asserted_token_contract
 import sponsoredFpcJson from '../../artifacts/sponsored_fpc_v4.2.0.json' with { type: 'json' };
 import * as accountStore from './account_store.js';
 import * as env from './env.js';
+import { withResilientReads } from './resilient_node.js';
 import { loadTeeSigner } from './tee.js';
 
 export interface ScriptContext {
@@ -51,7 +52,9 @@ export interface SetupOptions {
 export async function setupContext(opts: SetupOptions = {}): Promise<ScriptContext> {
   const nodeUrl = env.nodeUrl();
   console.log(`Aztec node: ${nodeUrl}`);
-  const node = createAztecNodeClient(nodeUrl);
+  // Wrap the node so every downstream wait (the wallet's internal waitForTx,
+  // waitForL1ToL2MessageReady) tolerates transient RPC blips against the public testnet.
+  const node = withResilientReads(createAztecNodeClient(nodeUrl));
   await waitForNode(node);
   const info = await node.getNodeInfo();
   console.log(`  version=${info.nodeVersion} l1ChainId=${info.l1ChainId} rollupVersion=${info.rollupVersion}`);

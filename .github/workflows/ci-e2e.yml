@@ -31,9 +31,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
-          submodules: recursive
+          submodules: false
+      - uses: ./.github/actions/init-private-submodules
+        with:
+          ssh-key: ${{ secrets.OXIDE_INFRA_DEPLOY_KEY }}
 
       - name: Ratchet — e2e matrix covers every test file
         # Fail fast (before the ~3.5m bootstrap) if the static matrix has
@@ -74,9 +77,9 @@ jobs:
           done <<< "$matrix"
           exit $rc
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: "22"
+          node-version: "24"
 
       - name: Enable corepack
         run: corepack enable
@@ -88,7 +91,7 @@ jobs:
 
       - name: Restore aztec toolchain cache
         id: aztec-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.aztec
           key: aztec-toolchain-${{ runner.os }}-${{ env.AZTEC_VERSION }}
@@ -114,7 +117,7 @@ jobs:
         run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
 
       - name: Restore yarn cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             yarn-project/.yarn/cache
@@ -143,7 +146,7 @@ jobs:
             -cf "$RUNNER_TEMP/e2e-workspace.tzst" .
 
       - name: Upload bootstrapped workspace
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-workspace
           path: ${{ runner.temp }}/e2e-workspace.tzst
@@ -164,9 +167,9 @@ jobs:
           - e2e_frozen_message_escape_door
           - e2e_unprocessed_message_escape_door
     steps:
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: "22"
+          node-version: "24"
 
       - name: Enable corepack
         run: corepack enable
@@ -182,7 +185,7 @@ jobs:
         # bb (used by the prover node + escape-door client proving) lives in
         # ~/.aztec, outside the packed tree. Same key the build job populated.
         id: aztec-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.aztec
           key: aztec-toolchain-${{ runner.os }}-${{ env.AZTEC_VERSION }}
@@ -204,7 +207,7 @@ jobs:
         run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
 
       - name: Download bootstrapped workspace
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: e2e-workspace
           path: ${{ runner.temp }}

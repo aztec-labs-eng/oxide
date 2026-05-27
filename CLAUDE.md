@@ -64,3 +64,16 @@ Doc comments should say what the thing is for and why it exists. Skip step-by-st
 ## Markdown style
 
 Markdown in this repo (notably DESIGN.md) is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the editor handles soft-wrap. Preserve that style on edits.
+
+## Pre-push checks: run format + lint before every push
+
+CI gates are split across three toolchains (`forge fmt`, `nargo fmt`, `prettier`, plus `eslint`), and a single unformatted Solidity import or stray Noir whitespace turns the whole PR red. Before any `git push` (including a force-push after a rebase), run:
+
+```
+./bootstrap.sh format            # writes fixes in place across noir-projects, l1-contracts, yarn-project
+(cd yarn-project && ./bootstrap.sh lint)   # eslint across every @oxide workspace
+```
+
+If anything was reformatted or auto-fixed, commit it (`git commit --amend` if the change should belong to the last commit; a separate `chore: format` commit otherwise) BEFORE pushing. The check-only equivalents are `./bootstrap.sh format --check` and `(cd yarn-project && ./bootstrap.sh lint)` — use them when you only want to confirm the tree is clean. Pushing without this step is what turns `ci-format` / `ci-required` red and forces a follow-up commit.
+
+The CI checks themselves are listed in `.github/workflows/ci-format.yml` and `.github/workflows/ci-lint.yml`; keep this section aligned with whatever those jobs actually run.

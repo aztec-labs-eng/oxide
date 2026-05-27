@@ -246,6 +246,74 @@ export class TEEPortalContract {
     return this.portal.read.$approvedTeePcr0([pcr0Hash.toString() as Hex]);
   }
 
+  /**
+   * Fetch the `TEEAdded` event bound to `tee` straight from chain logs (the event's `tee` field is
+   * indexed, so the filter is applied RPC-side). Recovers the registration message coordinates —
+   * `messageKey` + inbox `leafIndex` — for an enclave already bound on L1, e.g. when resuming a
+   * registration whose `registerTee` landed but whose L2 consume did not (where re-issuing
+   * `registerTee` would revert `AlreadyRegistered`).
+   *
+   * Walks in `window`-sized chunks so it tolerates RPCs that cap `eth_getLogs` ranges — the default
+   * window stays within the 10-block ceiling free-tier providers (e.g. Alchemy) impose. When
+   * `fromBlock` is given (the registration block is known) it scans *forward* from there, finding
+   * the event in the first chunk; otherwise it scans *backward* from the chain head up to
+   * `maxLookback` blocks and returns the most recent match, or `undefined` if none is found (pass
+   * `fromBlock` to reach a registration older than the lookback window).
+   */
+  async getTeeAddedEventOnChain(
+    tee: EthAddress,
+    opts: { fromBlock?: bigint; maxLookback?: bigint; window?: bigint } = {},
+  ): Promise<TEEAddedEvent | undefined> {
+    // Inclusive [lo, lo+window] spans window+1 blocks; 9 keeps that at the free-tier 10-block cap.
+    const window = opts.window ?? 9n;
+    const head = await this.client.getBlockNumber();
+
+    const scan = async (lo: bigint, hi: bigint): Promise<TEEAddedEvent | undefined> => {
+      const logs = await this.client.getContractEvents({
+        address: this.address.toString(),
+        abi: TEEPortalEventsAbi,
+        eventName: 'TEEAdded',
+        args: { tee: tee.toString() },
+        fromBlock: lo,
+        toBlock: hi,
+      });
+      for (let i = logs.length - 1; i >= 0; i--) {
+        const decoded = TEEPortalContract.tryDecodeTeeAdded(logs[i] as unknown as Log);
+        if (decoded) {
+          return decoded;
+        }
+      }
+      return undefined;
+    };
+
+    if (opts.fromBlock !== undefined) {
+      for (let lo = opts.fromBlock; lo <= head; lo += window + 1n) {
+        const hi = lo + window > head ? head : lo + window;
+        const found = await scan(lo, hi);
+        if (found) {
+          return found;
+        }
+      }
+      return undefined;
+    }
+
+    const maxLookback = opts.maxLookback ?? 5_000n;
+    const floor = head > maxLookback ? head - maxLookback : 0n;
+    let toBlock = head;
+    while (toBlock >= floor) {
+      const fromBlock = toBlock > floor + window ? toBlock - window : floor;
+      const found = await scan(fromBlock, toBlock);
+      if (found) {
+        return found;
+      }
+      if (fromBlock === floor) {
+        break;
+      }
+      toBlock = fromBlock - 1n;
+    }
+    return undefined;
+  }
+
   // ─── replay guards ─────────────────────────────────────────────────────────────────────────
 
   isWithdrawalSpent(digest: Buffer32): Promise<boolean> {
@@ -271,6 +339,12 @@ export class TEEPortalContract {
    *  deposits/withdrawals revert; the escape-door path becomes the only way out. */
   async freeze(options: WriteOptions = {}): Promise<ContractWriteResult> {
     return await this.writeToPortal(cw => cw.freeze(), options);
+  }
+
+  /** Owner-only: give up ownership (owner -> address(0)), finalizing the approved-PCR0 set and
+   *  relinquishing the emergency force-freeze. Irreversible. */
+  async renounceOwnership(options: WriteOptions = {}): Promise<ContractWriteResult> {
+    return await this.writeToPortal(cw => cw.renounceOwnership(), options);
   }
 
   /**
@@ -657,7 +731,7 @@ export class TEEPortalContract {
    *  different replica still serving block N-1 — so state written by `txHash` reads as stale and
    *  the immediately-following contract call reverts at pre-flight simulation. The poll gives
    *  every caller of a `waitForReceipt: true` write a read-after-write guarantee at the cost of
-   *  at most one block of latency. See GK-616. */
+   *  at most one block of latency. */
   private async maybeWaitForReceipt(txHash: Hex, options: WriteOptions): Promise<ContractWriteResult> {
     if (!options.waitForReceipt) {
       return { txHash, receipt: undefined };

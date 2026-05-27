@@ -14,7 +14,7 @@ import {Sha2Ext} from "@nitro-validator/Sha2Ext.sol";
 import {Asn1Decode, Asn1Ptr, LibAsn1Ptr} from "@nitro-validator/Asn1Decode.sol";
 import {ECDSA384} from "@solarity/libs/crypto/ECDSA384.sol";
 import {ECDSA384Curve} from "@nitro-validator/ECDSA384Curve.sol";
-import {ECDSA384Jacobian} from "@oxide/lib/ECDSA384Jacobian.sol";
+import {ECDSA384Jacobian} from "@shared-l1/lib/ECDSA384Jacobian.sol";
 import {LibBytes} from "@nitro-validator/LibBytes.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 

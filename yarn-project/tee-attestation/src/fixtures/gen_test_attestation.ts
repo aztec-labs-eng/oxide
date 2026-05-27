@@ -203,7 +203,7 @@ export interface GenerateTestCertChainOptions {
  * no disk side effects past a transient tmpdir that's cleaned up before return.
  *
  * Use {@link writeCertChainToDir} to persist for re-use across processes (e.g. dev-box
- * `deploy:bridge` → local enclave handoff), and {@link loadCertChainFromDir} to read it back.
+ * → local enclave handoff), and {@link loadCertChainFromDir} to read it back.
  */
 export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): TestCertChain {
   const cabundleCount = opts.cabundleCount ?? 0;
@@ -377,8 +377,8 @@ export function signCoseAttestation(chain: TestCertChain, opts: SignCoseAttestat
 
 /**
  * Persist a {@link TestCertChain} to `dir` so a later process can rehydrate it via
- * {@link loadCertChainFromDir}. Used by `deploy:bridge` to hand the chain off to the local
- * enclave on the same dev box.
+ * {@link loadCertChainFromDir}. Hands the chain off to the local enclave (`@oxide/tee-local`)
+ * on the same dev box.
  *
  * Layout:
  *   dir/root.{pem,key,der}
@@ -408,15 +408,14 @@ export function writeCertChainToDir(dir: string, chain: TestCertChain): void {
 }
 
 /**
- * Inverse of {@link writeCertChainToDir}. Throws a clear "run deploy:bridge first" error if the
- * directory is missing, so the local enclave fails fast at startup rather than later during
- * signing.
+ * Inverse of {@link writeCertChainToDir}. Throws a clear error if the directory is missing, so
+ * the local enclave fails fast at startup rather than later during signing.
  */
 export function loadCertChainFromDir(dir: string): TestCertChain {
   if (!existsSync(dir)) {
     throw new Error(
-      `local TEE cert chain not found at ${dir} — run \`yarn workspace @oxide/scripts deploy:bridge\` first ` +
-        `to provision it, or point OXIDE_TEE_LOCAL_CERTS_DIR at an existing one.`,
+      `local TEE cert chain not found at ${dir} — write one with writeCertChainToDir, ` +
+        `or point OXIDE_TEE_LOCAL_CERTS_DIR at an existing chain.`,
     );
   }
   const rootPem = readFileSync(join(dir, 'root.pem'));
