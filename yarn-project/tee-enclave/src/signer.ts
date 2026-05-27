@@ -35,9 +35,9 @@ import {
   extractTeeNotes,
 } from '@oxide/oxide-lib/da_extractors.js';
 import {
-  computeEscapeDoorAuthMessage,
-  computeFrozenMessageExitAuthMessage,
-  computeUnprocessedMessageExitAuthMessage,
+  computeFrozenMessageRefundAuthMessage,
+  computeFrozenNotesRefundAuthMessage,
+  computeUnprocessedMessageRefundAuthMessage,
   verifyGrumpkinPoseidonSignature,
 } from '@oxide/oxide-lib/escape_door_auth.js';
 import {
@@ -726,7 +726,7 @@ export class LocalTeeSigner implements TeeSigner {
       );
     }
     for (let i = 0; i < input.notes.length; i++) {
-      const authMessage = await computeEscapeDoorAuthMessage(uniqueNoteHashes[i]!, input.l1Recipient);
+      const authMessage = await computeFrozenNotesRefundAuthMessage(uniqueNoteHashes[i]!, input.l1Recipient);
       const tpkM = input.notes[i]!.ownerAddressPreimage.publicKeys.masterTaggingPublicKey;
       if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignatures[i]!, authMessage))) {
         throw new Error(
@@ -800,12 +800,10 @@ export class LocalTeeSigner implements TeeSigner {
     //    message commits to both `messageHash` and `l1Recipient` so the signature cannot be
     //    replayed to a different L1 destination.
     await this.validateOwnerPreimage(input.l2Recipient, input.l2RecipientAddressPreimage);
-    const authMessage = await computeFrozenMessageExitAuthMessage(messageHash, input.l1Recipient);
+    const authMessage = await computeFrozenMessageRefundAuthMessage(messageHash, input.l1Recipient);
     const tpkM = input.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey;
     if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignature, authMessage))) {
-      throw new Error(
-        `Frozen-message escape-door auth signature does not verify under tpk_m for ${input.l2Recipient}`,
-      );
+      throw new Error(`Frozen-message escape-door auth signature does not verify under tpk_m for ${input.l2Recipient}`);
     }
 
     // 5. Build public inputs in the layout `TEEPortal.withdrawFrozenMessage` rebuilds, digest, sign.
@@ -870,7 +868,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 2.3 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to both
     // `messageHash` and `l1Recipient` so the the signature cannot be replayed.
-    const authMessage = await computeUnprocessedMessageExitAuthMessage(messageHash, input.l1Recipient);
+    const authMessage = await computeUnprocessedMessageRefundAuthMessage(messageHash, input.l1Recipient);
     const tpkM = input.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey;
     if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignature, authMessage))) {
       throw new Error(

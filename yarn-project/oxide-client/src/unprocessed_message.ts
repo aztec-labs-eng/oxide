@@ -12,7 +12,7 @@ import { computeClaimMessageHash } from '@oxide/oxide-lib/hash.js';
 import type { TeeSigner, UnprocessedMessageEscapeDoorFinalizationOutput } from '@oxide/oxide-lib/types.js';
 
 import type { ArchiveRef } from './archive_ref.js';
-import { signUnprocessedMessageExitAuth } from './escape_door_signature.js';
+import { signUnprocessedMessageRefundAuth } from './escape_door_signature.js';
 
 const logger = createLogger('oxide-client:unprocessed_message');
 
@@ -68,7 +68,7 @@ export async function buildUnprocessedMessageEscapeDoorProof(
     messageLeafIndex: new Fr(args.messageLeafIndex),
   });
 
-  const signature = await signUnprocessedMessageExitAuth(
+  const signature = await signUnprocessedMessageRefundAuth(
     args.l2RecipientMasterTaggingSecretKey,
     args.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey,
     messageHash,

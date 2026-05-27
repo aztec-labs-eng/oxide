@@ -21,7 +21,7 @@ import { computeClaimMessageHash, computeClaimMessageNullifier } from '@oxide/ox
 import type { FrozenMessageEscapeDoorFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import type { ArchiveRef } from './archive_ref.js';
-import { signFrozenMessageExitAuth } from './escape_door_signature.js';
+import { signFrozenMessageRefundAuth } from './escape_door_signature.js';
 
 const logger = createLogger('oxide-client:frozen_message');
 
@@ -141,7 +141,7 @@ export async function buildFrozenMessageEscapeDoorProof(
   //    Noir circuit each recompute the same `messageHash` and the same `auth_message`, then verify
   //    this signature. Without `tsk_m`, knowledge of the deposit transcript alone is not enough to
   //    mint a refund proof.
-  const signature = await signFrozenMessageExitAuth(
+  const signature = await signFrozenMessageRefundAuth(
     args.l2RecipientMasterTaggingSecretKey,
     args.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey,
     messageHash,

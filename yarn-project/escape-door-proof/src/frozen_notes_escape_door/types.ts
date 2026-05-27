@@ -34,7 +34,7 @@ export class EscapeDoorInputNote {
     public readonly nhkM: GrumpkinScalar,
     /**
      * Grumpkin-Schnorr-Poseidon2 signature under the owner's `tpk_m` over the per-note auth message
-     * (see `signEscapeDoorAuth` in `@oxide/oxide-client`). Acts as a second authorization factor
+     * (see `signFrozenNotesRefundAuth` in `@oxide/oxide-client`). Acts as a second authorization factor
      * alongside `nhkM`. Zero for padding slots; the circuit's `is_active` gate skips verification
      * there.
      */

@@ -48,7 +48,7 @@ export interface FrozenMessageEscapeDoorProofInput {
   lowNullifierMembershipWitness: MembershipWitness<typeof NULLIFIER_TREE_HEIGHT>;
   /**
    * Grumpkin-Schnorr-Poseidon2 signature under `l2RecipientAddressPreimage.publicKeys.tpk_m` over
-   * the per-deposit auth message (see `signFrozenMessageExitAuth` in `@oxide/oxide-client`). Second
+   * the per-deposit auth message (see `signFrozenMessageRefundAuth` in `@oxide/oxide-client`). Second
    * authorization factor: a leak of the deposit witness alone is not sufficient to mint a refund
    * proof - the prover must also hold the `l2Recipient`'s master tagging secret key.
    */

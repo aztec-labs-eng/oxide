@@ -33,7 +33,7 @@ import type {
 
 import type { ArchiveRef } from './archive_ref.js';
 import { buildSeedCapsule } from './capsules.js';
-import { signEscapeDoorAuth } from './escape_door_signature.js';
+import { signFrozenNotesRefundAuth } from './escape_door_signature.js';
 import {
   type NullificationEffectData,
   type SpendMetadataResolver,
@@ -195,7 +195,7 @@ export async function buildFrozenNotesEscapeDoorProof(
   // `is_active` gate skips verification for them.
   const signatures = await Promise.all(
     args.notes.map((note, i) =>
-      signEscapeDoorAuth(
+      signFrozenNotesRefundAuth(
         spendMetadata[i]!.masterTaggingSecretKey,
         spendMetadata[i]!.ownerAddressPreimage.publicKeys.masterTaggingPublicKey,
         note.provenNoteHash,
