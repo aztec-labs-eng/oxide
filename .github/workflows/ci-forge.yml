@@ -64,7 +64,7 @@ jobs:
       - name: Install aztec toolchain (aztec-nargo + bb)
         if: steps.aztec-cache.outputs.cache-hit != 'true'
         # noir-projects/bootstrap.sh needs aztec-nargo on PATH to build the
-        # escape-door circuit (whose vk feeds the Solidity verifier that
+        # refund circuit (whose vk feeds the Solidity verifier that
         # l1-contracts links against).
         run: |
           set -euo pipefail
@@ -102,12 +102,12 @@ jobs:
         working-directory: l1-contracts
         run: yarn install
 
-      - name: Build noir escape-door circuit (produces vk)
+      - name: Build noir refund circuit (produces vk)
         # `l1-contracts/bootstrap.sh generate` needs the vk to write
-        # `src/oxide/generated/EscapeDoorVerifier.sol`. The contract suite
+        # `src/oxide/generated/RefundVerifier.sol`. The contract suite
         # imports that file (TEEPortal links the verifier), so it has to
         # exist before forge build/test.
-        run: ./noir-projects/bootstrap.sh escape_door
+        run: ./noir-projects/bootstrap.sh refund
 
       - name: l1-contracts bootstrap (generate verifier + forge build)
         run: ./l1-contracts/bootstrap.sh

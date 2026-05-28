@@ -36,7 +36,7 @@ RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 # plugins, or file patches, so there is nothing under .yarn/ to copy.
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
 COPY yarn-project/end-to-end-oxide/package.json /repo/yarn-project/end-to-end-oxide/package.json
-COPY yarn-project/escape-door-proof/package.json /repo/yarn-project/escape-door-proof/package.json
+COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
 COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
 COPY yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json

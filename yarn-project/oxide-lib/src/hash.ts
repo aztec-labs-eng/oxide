@@ -23,25 +23,25 @@ export interface ClaimPreimage {
   messageLeafIndex: Fr;
 }
 
-/** Caller-supplied L2->L1 exit values: the L1 destination, the amount the portal will release, and
- *  the per-exit randomness the contract folded into the content hash. The randomness discriminates
- *  exits in the same tx that share `(l1Recipient, amount)` so each gets a distinct message hash. */
-export interface ExitPreimage {
+/** Caller-supplied L2->L1 withdrawal values: the L1 destination, the amount the portal will release, and
+ *  the per-withdrawal randomness the contract folded into the content hash. The randomness discriminates
+ *  withdrawals in the same tx that share `(l1Recipient, amount)` so each gets a distinct message hash. */
+export interface WithdrawalPreimage {
   l1Recipient: EthAddress;
   amount: bigint;
   randomness: Fr;
 }
 
 /**
- * Recompute the L2->L1 withdraw message hash this bridge would emit for `exit`. The signer uses
- * this to verify a burn tx's emitted L2->L1 messages cover the exit it's about to attest, and to
+ * Recompute the L2->L1 withdraw message hash this bridge would emit for `withdrawal`. The signer uses
+ * this to verify a burn tx's emitted L2->L1 messages cover the withdrawal it's about to attest, and to
  * derive the outbox leaf the L1 portal will rebuild at finalization.
  */
-export function computeWithdrawMessageHash(bridge: BridgeContext, exit: ExitPreimage): Fr {
+export function computeWithdrawMessageHash(bridge: BridgeContext, withdrawal: WithdrawalPreimage): Fr {
   return computeL2ToL1MessageHash({
     l2Sender: bridge.l2Bridge,
     l1Recipient: bridge.l1Portal,
-    content: getWithdrawContentHash(exit.l1Recipient, exit.amount, exit.randomness),
+    content: getWithdrawContentHash(withdrawal.l1Recipient, withdrawal.amount, withdrawal.randomness),
     rollupVersion: new Fr(bridge.rollupVersion),
     chainId: new Fr(bridge.l1ChainId),
   });
@@ -50,7 +50,7 @@ export function computeWithdrawMessageHash(bridge: BridgeContext, exit: ExitPrei
 /**
  * Recompute the L1->L2 deposit message hash this bridge would have inserted into the inbox when
  * the depositor called `TEEPortal.deposit(recipientHash, amount)`. Used by the deposit-claim and
- * frozen-message-escape-door flows to pin a proof / signature to the exact deposit they refer to.
+ * frozen-deposit-refund flows to pin a proof / signature to the exact deposit they refer to.
  */
 export function computeClaimMessageHash(bridge: BridgeContext, claim: ClaimPreimage): Fr {
   const recipientHash = computeStealthRecipientHash(claim.messageSecret, claim.recipient);
@@ -67,7 +67,7 @@ export function computeClaimMessageHash(bridge: BridgeContext, claim: ClaimPreim
 
 /**
  * Recompute the siloed L2 claim nullifier that `AssertedTokenContract::claim` would emit if it
- * ever consumed `claim`'s L1->L2 message. The L2 nullifier-tree value the frozen-message-escape-
+ * ever consumed `claim`'s L1->L2 message. The L2 nullifier-tree value the frozen-deposit-escape-
  * door circuit's non-membership check is taken against, and the value the deposit-claim flow folds
  * into `requiredNullifiers` so the operation's signature is bound to the exact deposit consumed.
  */

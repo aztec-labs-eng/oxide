@@ -23,7 +23,7 @@ global MAX_NOTE_HASH_PRIVATE_LOGS: u32 = (
     / DA_COMPONENT_LOG_PAYLOAD_LENGTH;
 global MAX_NULLIFIER_PRIVATE_LOGS: u32 =
     (MAX_NULLIFIERS_PER_TX + DA_COMPONENT_LOG_PAYLOAD_LENGTH - 1) / DA_COMPONENT_LOG_PAYLOAD_LENGTH;
-global MAX_EXIT_MESSAGE_HASH_PRIVATE_LOGS: u32 = (
+global MAX_WITHDRAWAL_MESSAGE_HASH_PRIVATE_LOGS: u32 = (
     MAX_L2_TO_L1_MSGS_PER_TX + DA_COMPONENT_LOG_PAYLOAD_LENGTH - 1
 )
     / DA_COMPONENT_LOG_PAYLOAD_LENGTH;
@@ -41,10 +41,10 @@ global TEE_METADATA_DA_COMPONENT_CAPSULE_KEY: Field =
     sha256_to_field("oxideTeeMetadataCapsuleKey".as_bytes());
 pub global TEE_METADATA_DA_TAG: Field = sha256_to_field("oxideTeeMetadata".as_bytes());
 
-global TEE_EXIT_MESSAGE_HASHES_DA_COMPONENT_CAPSULE_KEY: Field =
-    sha256_to_field("oxideTeeExitMessageHashesCapsuleKey".as_bytes());
-pub global TEE_EXIT_MESSAGE_HASHES_DA_TAG: Field =
-    sha256_to_field("oxideTeeExitMessageHashes".as_bytes());
+global TEE_WITHDRAWAL_MESSAGE_HASHES_DA_COMPONENT_CAPSULE_KEY: Field =
+    sha256_to_field("oxideTeeWithdrawalMessageHashesCapsuleKey".as_bytes());
+pub global TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG: Field =
+    sha256_to_field("oxideTeeWithdrawalMessageHashes".as_bytes());
 
 pub unconstrained fn prepare_tee_notes_da_component_logs(
     address: AztecAddress,
@@ -82,19 +82,22 @@ unconstrained fn load_tee_required_nullifiers_da_capsule(
         .unwrap()
 }
 
-pub unconstrained fn prepare_tee_exit_message_hashes_da_component_logs(
+pub unconstrained fn prepare_tee_withdrawal_message_hashes_da_component_logs(
     address: AztecAddress,
-) -> BoundedVec<BoundedVec<Field, PRIVATE_LOG_CIPHERTEXT_LEN>, MAX_EXIT_MESSAGE_HASH_PRIVATE_LOGS> {
-    let tee_exit_message_hashes = load_tee_exit_message_hashes_da_capsule(address);
-    chunk_to_log_payloads(tee_exit_message_hashes, TEE_EXIT_MESSAGE_HASHES_DA_TAG)
+    ) -> BoundedVec<BoundedVec<Field, PRIVATE_LOG_CIPHERTEXT_LEN>, MAX_WITHDRAWAL_MESSAGE_HASH_PRIVATE_LOGS> {
+    let tee_withdrawal_message_hashes = load_tee_withdrawal_message_hashes_da_capsule(address);
+    chunk_to_log_payloads(
+        tee_withdrawal_message_hashes,
+        TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
+    )
 }
 
-unconstrained fn load_tee_exit_message_hashes_da_capsule(
+unconstrained fn load_tee_withdrawal_message_hashes_da_capsule(
     address: AztecAddress,
 ) -> BoundedVec<Field, MAX_L2_TO_L1_MSGS_PER_TX> {
     capsules::load(
         address,
-        TEE_EXIT_MESSAGE_HASHES_DA_COMPONENT_CAPSULE_KEY,
+        TEE_WITHDRAWAL_MESSAGE_HASHES_DA_COMPONENT_CAPSULE_KEY,
         AztecAddress::zero(),
     )
         .unwrap()
@@ -144,10 +147,10 @@ pub fn extract_tee_required_nullifiers_da_component(
     fill_with_tagged_da_component(tx_effect, TEE_REQUIRED_NULLIFIERS_DA_TAG)
 }
 
-pub fn extract_tee_exit_message_hashes_da_component(
+pub fn extract_tee_withdrawal_message_hashes_da_component(
     tx_effect: TxEffect,
 ) -> BoundedVec<Field, MAX_L2_TO_L1_MSGS_PER_TX> {
-    fill_with_tagged_da_component(tx_effect, TEE_EXIT_MESSAGE_HASHES_DA_TAG)
+    fill_with_tagged_da_component(tx_effect, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG)
 }
 
 fn fill_with_tagged_da_component<let N: u32>(

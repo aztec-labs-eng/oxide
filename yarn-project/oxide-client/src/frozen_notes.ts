@@ -1,9 +1,9 @@
-// Frozen-notes forced-exit client helpers: enumerate an owner's frozen-notes escape candidate
-// notes, build the TEE-signed finalisation + real Noir escape-door proof for those notes, and
+// Frozen-notes refund client helpers: enumerate an owner's frozen-notes escape candidate
+// notes, build the TEE-signed finalisation + real Noir refund proof for those notes, and
 // check whether a given frozen note has already been withdrawn on L1. This is the L2-note flavor
-// of the forced-exit umbrella; the frozen-message flavor (escape route for L1 deposits stuck
+// of the refund umbrella; the frozen-deposit flavor (escape route for L1 deposits stuck
 // before they could be claimed on L2) lives elsewhere.
-// `l1Ops.withdrawFrozenNotes` uses `buildFrozenNotesEscapeDoorProof` internally; the build is also
+// `l1Ops.refundFrozenNotes` uses `buildFrozenNotesRefundProof` internally; the build is also
 // exported standalone so callers that need to inspect or replay the same artifacts across
 // portal states (pre-freeze rejection, post-freeze submission, etc.) can split the build step
 // from the submission step.
@@ -21,19 +21,19 @@ import type { BlockHash } from '@aztec/stdlib/block';
 import { siloNullifier } from '@aztec/stdlib/hash';
 import type { NullifierMembershipWitness } from '@aztec/stdlib/trees';
 
-import { FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT } from '@oxide/escape-door-proof/frozen_notes_escape_door/types.js';
-import { EscapeDoorInputNote, generateFrozenNotesEscapeDoorProof } from '@oxide/escape-door-proof/index.js';
 import type { TEEPortalContract } from '@oxide/l1-contracts';
 import type {
-  FrozenNotesEscapeDoorFinalizationOutput,
+  FrozenNotesRefundFinalizationOutput,
   GrumpkinPoseidonSignature,
   SpendValidationData,
   TeeSigner,
 } from '@oxide/oxide-lib/types.js';
+import { FROZEN_NOTES_REFUND_NULLIFIER_COUNT } from '@oxide/refund-proof/frozen_notes_refund/types.js';
+import { RefundInputNote, generateFrozenNotesRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
 import { buildSeedCapsule } from './capsules.js';
-import { signFrozenNotesRefundAuth } from './escape_door_signature.js';
+import { signFrozenNotesRefundAuth } from './refund_signature.js';
 import {
   type NullificationEffectData,
   type SpendMetadataResolver,
@@ -42,20 +42,20 @@ import {
 } from './token_operations_collector.js';
 
 /**
- * Hard cap on how many notes a single frozen-notes (escape-door) proof can spend. Pick at most
- * this many from the candidates returned by {@link getFrozenNotesEscapeDoorCandidates} when calling
- * {@link buildFrozenNotesEscapeDoorProof} or `l1Ops.withdrawFrozenNotes`. Mirrors the underlying circuit
- * constant `FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT` (which is also the on-chain `TEEPortal.FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT`).
+ * Hard cap on how many notes a single frozen-notes (refund) proof can spend. Pick at most
+ * this many from the candidates returned by {@link getFrozenNotesRefundCandidates} when calling
+ * {@link buildFrozenNotesRefundProof} or `l1Ops.refundFrozenNotes`. Mirrors the underlying circuit
+ * constant `FROZEN_NOTES_REFUND_NULLIFIER_COUNT` (which is also the on-chain `TEEPortal.FROZEN_NOTES_REFUND_NULLIFIER_COUNT`).
  */
-export const MAX_FROZEN_NOTES_PER_ESCAPE_DOOR = FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT;
+export const MAX_FROZEN_NOTES_PER_REFUND = FROZEN_NOTES_REFUND_NULLIFIER_COUNT;
 
 const logger = createLogger('oxide-client:frozen_notes');
 
 /**
  * Enumerate the notes `owner` could potentially escape through `contract` via the frozen-notes
  * route: every note that hasn't been nullified on L2. Whether each note is *actually* withdrawable
- * on L1 is a separate question — a prior `withdrawFrozenNotes` records the per-note nullifier in
- * `$isForcedExitNullifierSpent` without nullifying the note on L2, so this enumeration will
+ * on L1 is a separate question — a prior `refundFrozenNotes` records the per-note nullifier in
+ * `$isRefundNullifierSpent` without nullifying the note on L2, so this enumeration will
  * still include such notes. Pair with {@link isFrozenNoteWithdrawn} to filter out the ones
  * already drained on L1.
  *
@@ -68,7 +68,7 @@ const logger = createLogger('oxide-client:frozen_notes');
  * `NoteDao`, not `NullificationEffectData`, and isn't part of the wallet contract), so we
  * route through the contract simulation.
  */
-export async function getFrozenNotesEscapeDoorCandidates(
+export async function getFrozenNotesRefundCandidates(
   contract: Contract,
   owner: AztecAddress,
 ): Promise<NullificationEffectData[]> {
@@ -87,12 +87,12 @@ export async function getFrozenNotesEscapeDoorCandidates(
 }
 
 /**
- * Has `note` already been spent via `TEEPortal.withdrawFrozenNotes` on this portal? Resolves
+ * Has `note` already been spent via `TEEPortal.refundFrozenNotes` on this portal? Resolves
  * the note's spend metadata (for the master nullifier key), computes the L1 nullifier the way
- * the contract recorded it, and reads `$isForcedExitNullifierSpent` (the shared umbrella map
- * also used by `withdrawFrozenMessage`). Use it to filter the output of
- * {@link getFrozenNotesEscapeDoorCandidates} down to notes that haven't been drained yet, or to confirm
- * that a prior `withdrawFrozenNotes` actually landed.
+ * the contract recorded it, and reads `$isRefundNullifierSpent` (the shared umbrella map
+ * also used by `refundFrozenDeposit`). Use it to filter the output of
+ * {@link getFrozenNotesRefundCandidates} down to notes that haven't been drained yet, or to confirm
+ * that a prior `refundFrozenNotes` actually landed.
  */
 export async function isFrozenNoteWithdrawn(
   portal: TEEPortalContract,
@@ -108,19 +108,19 @@ export async function isFrozenNoteWithdrawn(
     args.contract,
     spendMeta.masterNullifierHidingKey,
   );
-  return portal.isForcedExitNullifierSpent(nullifier);
+  return portal.isRefundNullifierSpent(nullifier);
 }
 
 /**
- * Build the TEE-signed `finalization` and the real Noir escape-door proof for `owner`'s
+ * Build the TEE-signed `finalization` and the real Noir refund proof for `owner`'s
  * `notes` against `archive` (the archive the L1 portal will check the proof against). Pure
- * client-side — no L1 calls. Pair with `portal.withdrawFrozenNotes(...)` (or the wrapping
- * `l1Ops.withdrawFrozenNotes`) to submit.
+ * client-side — no L1 calls. Pair with `portal.refundFrozenNotes(...)` (or the wrapping
+ * `l1Ops.refundFrozenNotes`) to submit.
  *
  * The proof's `amount` public input is the sum of the spent notes' amounts; pass
  * `expectedAmount` to sanity-check that sum matches what you intended.
  */
-export async function buildFrozenNotesEscapeDoorProof(
+export async function buildFrozenNotesRefundProof(
   portal: TEEPortalContract,
   args: {
     node: AztecNode;
@@ -131,23 +131,23 @@ export async function buildFrozenNotesEscapeDoorProof(
     /** L2 account whose notes are being escaped. */
     owner: AztecAddress;
     l1Recipient: EthAddress;
-    /** Notes to escape, in spend order. Enumerate via `getFrozenNotesEscapeDoorCandidates`. */
+    /** Notes to escape, in spend order. Enumerate via `getFrozenNotesRefundCandidates`. */
     notes: NullificationEffectData[];
     resolveSpendMetadata: SpendMetadataResolver;
   },
-): Promise<{ proof: Buffer; finalization: FrozenNotesEscapeDoorFinalizationOutput }> {
+): Promise<{ proof: Buffer; finalization: FrozenNotesRefundFinalizationOutput }> {
   if (args.notes.some(n => n.amount.toBigInt() === 0n)) {
     throw new Error(`Cannot spend notes with amount 0`);
   }
-  if (args.notes.length > MAX_FROZEN_NOTES_PER_ESCAPE_DOOR) {
-    throw new Error(`Cannot withdraw more than ${MAX_FROZEN_NOTES_PER_ESCAPE_DOOR} notes in a single proof`);
+  if (args.notes.length > MAX_FROZEN_NOTES_PER_REFUND) {
+    throw new Error(`Cannot withdraw more than ${MAX_FROZEN_NOTES_PER_REFUND} notes in a single proof`);
   }
 
   const amount = args.notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
 
   const archiveRoot = args.archive.root;
   logger.info(
-    `Building ${args.owner} escape-door spend witness against archive ${archiveRoot} (${args.notes.length} notes, total ${amount})`,
+    `Building ${args.owner} refund spend witness against archive ${archiveRoot} (${args.notes.length} notes, total ${amount})`,
   );
 
   const spendMetadata = await Promise.all(args.notes.map(args.resolveSpendMetadata));
@@ -191,7 +191,7 @@ export async function buildFrozenNotesEscapeDoorProof(
   // Second-authorization-factor signatures, one per active note, under each owner's `tsk_m`.
   // `provenNoteHash` is the unique note hash for settled notes (see effects.nr `proven_note_hash`
   // docs), which is what the TEE and the circuit each recompute and hash into the auth message.
-  // Padding slots get a zero signature inside `EscapeDoorInputNote.padding()`; the circuit's
+  // Padding slots get a zero signature inside `RefundInputNote.padding()`; the circuit's
   // `is_active` gate skips verification for them.
   const signatures = await Promise.all(
     args.notes.map((note, i) =>
@@ -204,7 +204,7 @@ export async function buildFrozenNotesEscapeDoorProof(
     ),
   );
 
-  const finalization = await args.signer.signFrozenNotesEscapeDoorFinalization({
+  const finalization = await args.signer.signFrozenNotesRefundFinalization({
     archiveRoot,
     notes: spentNotes,
     l1Recipient: args.l1Recipient,
@@ -223,8 +223,8 @@ export async function buildFrozenNotesEscapeDoorProof(
     signatures,
   );
 
-  logger.info(`Generating real escape-door Noir proof for ${args.owner} (${spentNotes.length} active notes)`);
-  const proof = await generateFrozenNotesEscapeDoorProof(
+  logger.info(`Generating real refund Noir proof for ${args.owner} (${spentNotes.length} active notes)`);
+  const proof = await generateFrozenNotesRefundProof(
     {
       chainId: portal.getChainId(),
       rollupVersion: await portal.getRollupVersion(),
@@ -238,7 +238,7 @@ export async function buildFrozenNotesEscapeDoorProof(
     },
     { logger },
   );
-  logger.info(`Generated escape-door proof (${proof.length} bytes)`);
+  logger.info(`Generated refund proof (${proof.length} bytes)`);
 
   return { proof, finalization };
 }
@@ -263,7 +263,7 @@ async function buildProofInputNotes(
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[],
   anchorBlockHash: BlockHash,
   signatures: GrumpkinPoseidonSignature[],
-): Promise<Tuple<EscapeDoorInputNote, typeof MAX_FROZEN_NOTES_PER_ESCAPE_DOOR>> {
+): Promise<Tuple<RefundInputNote, typeof MAX_FROZEN_NOTES_PER_REFUND>> {
   const active = await Promise.all(
     inputNotes.map(async (n, i) => {
       const noteMembershipWitness = await node.getNoteHashMembershipWitness(anchorBlockHash, n.provenNoteHash);
@@ -273,7 +273,7 @@ async function buildProofInputNotes(
 
       const spend = inputNotesSpendMetadata[i];
       const nmw = lowNullifierMembershipWitnesses[i];
-      return new EscapeDoorInputNote(
+      return new RefundInputNote(
         n.amount.toBigInt(),
         n.randomness,
         n.metadataMaybeNoteNonce,
@@ -289,7 +289,7 @@ async function buildProofInputNotes(
 
   // Reuse a single padding instance for every empty slot — the circuit ignores them since
   // `amount === 0n`.
-  const padding = await EscapeDoorInputNote.padding();
-  const padded = [...active, ...Array(MAX_FROZEN_NOTES_PER_ESCAPE_DOOR - active.length).fill(padding)];
-  return padded as Tuple<EscapeDoorInputNote, typeof MAX_FROZEN_NOTES_PER_ESCAPE_DOOR>;
+  const padding = await RefundInputNote.padding();
+  const padded = [...active, ...Array(MAX_FROZEN_NOTES_PER_REFUND - active.length).fill(padding)];
+  return padded as Tuple<RefundInputNote, typeof MAX_FROZEN_NOTES_PER_REFUND>;
 }

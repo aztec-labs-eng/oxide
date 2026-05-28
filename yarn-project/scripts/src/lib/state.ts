@@ -23,18 +23,18 @@ const DEFAULT_REGION = 'us-east-1';
 /** Per-version deploy outputs that downstream steps consume. Each is optional until its step runs. */
 export interface VersionOutputs {
   portal?: string;
-  verifiers?: EscapeDoorVerifiers;
+  verifiers?: RefundVerifiers;
   aztecWiring?: AztecWiring;
   l2Token?: string;
   pcr0?: string;
   enclaveUrl?: string;
 }
 
-/** The three escape-door Solidity verifier addresses (all compile to `HonkVerifier`). */
-export interface EscapeDoorVerifiers {
+/** The three refund Solidity verifier addresses (all compile to `HonkVerifier`). */
+export interface RefundVerifiers {
   frozenNotes: string;
-  frozenMessage: string;
-  unprocessedMessage: string;
+  frozenDeposit: string;
+  unprocessedDeposit: string;
 }
 
 /** The Aztec L1 wiring the portal was bound to, cached so later steps don't re-resolve and drift. */
@@ -68,9 +68,9 @@ export interface CachedL2Operator {
 export interface VersionDeployment {
   portal: string;
   l2Token: string;
-  frozenNotesEscapeDoorVerifier: string;
-  frozenMessageEscapeDoorVerifier: string;
-  unprocessedMessageEscapeDoorVerifier: string;
+  frozenNotesRefundVerifier: string;
+  frozenDepositRefundVerifier: string;
+  unprocessedDepositRefundVerifier: string;
   pcr0: string;
   enclaveUrl: string;
   rollupVersion: string;
@@ -324,11 +324,11 @@ export class VersionState {
     return this.put(this.versionParam('portal'), address);
   }
 
-  async getVerifiers(): Promise<EscapeDoorVerifiers | undefined> {
+  async getVerifiers(): Promise<RefundVerifiers | undefined> {
     const raw = await this.getOptional(this.versionParam('verifiers'));
-    return raw ? (JSON.parse(raw) as EscapeDoorVerifiers) : undefined;
+    return raw ? (JSON.parse(raw) as RefundVerifiers) : undefined;
   }
-  setVerifiers(v: EscapeDoorVerifiers): Promise<void> {
+  setVerifiers(v: RefundVerifiers): Promise<void> {
     return this.put(this.versionParam('verifiers'), JSON.stringify(v));
   }
 
@@ -432,14 +432,14 @@ export class VersionState {
         this.nitroValidator(),
         this.predicate(),
       ]);
-    const v = JSON.parse(verifiers) as EscapeDoorVerifiers;
+    const v = JSON.parse(verifiers) as RefundVerifiers;
     const w = JSON.parse(wiring) as AztecWiring;
     return {
       portal,
       l2Token,
-      frozenNotesEscapeDoorVerifier: v.frozenNotes,
-      frozenMessageEscapeDoorVerifier: v.frozenMessage,
-      unprocessedMessageEscapeDoorVerifier: v.unprocessedMessage,
+      frozenNotesRefundVerifier: v.frozenNotes,
+      frozenDepositRefundVerifier: v.frozenDeposit,
+      unprocessedDepositRefundVerifier: v.unprocessedDeposit,
       pcr0,
       enclaveUrl,
       rollupVersion: w.rollupVersion,

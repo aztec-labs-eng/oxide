@@ -22,8 +22,8 @@
     "ops:withdraw-initiate": "yarn build && node ./dest/ops/withdraw_initiate.js",
     "ops:withdraw-finalize": "yarn build && node ./dest/ops/withdraw_finalize.js",
     "ops:freeze": "yarn build && node ./dest/ops/freeze.js",
-    "ops:withdraw-pending-message": "yarn build && node ./dest/ops/withdraw_pending_message.js",
-    "ops:withdraw-frozen-notes": "yarn build && node ./dest/ops/withdraw_frozen_notes.js"
+    "ops:withdraw-pending-message": "yarn build && node ./dest/ops/refund_withdrawal.js",
+    "ops:withdraw-frozen-notes": "yarn build && node ./dest/ops/refund_frozen_notes.js"
   },
   "dependencies": {
     "@aws-sdk/client-cloudfront": "^3.1045.0",

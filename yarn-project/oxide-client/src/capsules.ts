@@ -16,8 +16,8 @@ export const TEE_REQUIRED_NULLIFIERS_DA_CAPSULE_KEY = sha256ToField([
   Buffer.from('oxideTeeRequiredNullifiersCapsuleKey'),
 ]);
 export const TEE_METADATA_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeMetadataCapsuleKey')]);
-export const TEE_EXIT_MESSAGE_HASHES_DA_CAPSULE_KEY = sha256ToField([
-  Buffer.from('oxideTeeExitMessageHashesCapsuleKey'),
+export const TEE_WITHDRAWAL_MESSAGE_HASHES_DA_CAPSULE_KEY = sha256ToField([
+  Buffer.from('oxideTeeWithdrawalMessageHashesCapsuleKey'),
 ]);
 
 export function buildSeedCapsule(contractAddress: AztecAddress): Capsule {
@@ -52,9 +52,12 @@ export function buildTeeMetadataCapsule(contractAddress: AztecAddress, metadata:
   return new Capsule(contractAddress, TEE_METADATA_DA_CAPSULE_KEY, metadata.toFields());
 }
 
-export function buildTeeExitMessageHashesCapsule(contractAddress: AztecAddress, exitMessageHashes: Fr[]): Capsule {
-  return new Capsule(contractAddress, TEE_EXIT_MESSAGE_HASHES_DA_CAPSULE_KEY, [
-    ...padArrayEnd(exitMessageHashes, Fr.zero(), MAX_L2_TO_L1_MSGS_PER_TX),
-    new Fr(exitMessageHashes.length),
+export function buildTeeWithdrawalMessageHashesCapsule(
+  contractAddress: AztecAddress,
+  withdrawalMessageHashes: Fr[],
+): Capsule {
+  return new Capsule(contractAddress, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_CAPSULE_KEY, [
+    ...padArrayEnd(withdrawalMessageHashes, Fr.zero(), MAX_L2_TO_L1_MSGS_PER_TX),
+    new Fr(withdrawalMessageHashes.length),
   ]);
 }

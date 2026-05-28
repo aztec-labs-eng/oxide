@@ -75,7 +75,7 @@ COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml y
 # tree that matches the lockfile. Source for non-enclave workspaces is intentionally NOT copied —
 # only their deps are resolved, and only @oxide/oxide-lib + @oxide/tee-enclave actually get built.
 COPY yarn-project/end-to-end-oxide/package.json /repo/yarn-project/end-to-end-oxide/package.json
-COPY yarn-project/escape-door-proof/package.json /repo/yarn-project/escape-door-proof/package.json
+COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
 COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json

@@ -155,8 +155,8 @@ export class TEEPortalContract {
     return EthAddress.fromString(await this.portal.read.PREDICATE());
   }
   @memoize
-  async getFrozenNotesEscapeDoorVerifier(): Promise<EthAddress> {
-    return EthAddress.fromString(await this.portal.read.FROZEN_NOTES_ESCAPE_DOOR_VERIFIER());
+  async getFrozenNotesRefundVerifier(): Promise<EthAddress> {
+    return EthAddress.fromString(await this.portal.read.FROZEN_NOTES_REFUND_VERIFIER());
   }
   @memoize
   async getCertManager(): Promise<EthAddress> {
@@ -319,8 +319,8 @@ export class TEEPortalContract {
   isWithdrawalSpent(digest: Buffer32): Promise<boolean> {
     return this.portal.read.$isWithdrawalSpent([digest.toString() as Hex]);
   }
-  isForcedExitNullifierSpent(nullifier: Fr): Promise<boolean> {
-    return this.portal.read.$isForcedExitNullifierSpent([nullifier.toString()]);
+  isRefundNullifierSpent(nullifier: Fr): Promise<boolean> {
+    return this.portal.read.$isRefundNullifierSpent([nullifier.toString()]);
   }
 
   // ─── writes ────────────────────────────────────────────────────────────────────────────────
@@ -336,7 +336,7 @@ export class TEEPortalContract {
   }
 
   /** Permissionlessly freeze the portal once the rollup has been replaced. Subsequent normal
-   *  deposits/withdrawals revert; the escape-door path becomes the only way out. */
+   *  deposits/withdrawals revert; the refund path becomes the only way out. */
   async freeze(options: WriteOptions = {}): Promise<ContractWriteResult> {
     return await this.writeToPortal(cw => cw.freeze(), options);
   }
@@ -510,7 +510,7 @@ export class TEEPortalContract {
     );
   }
 
-  async withdrawPendingMessage(
+  async refundWithdrawal(
     recipient: EthAddress,
     amount: bigint,
     randomness: Fr,
@@ -524,7 +524,7 @@ export class TEEPortalContract {
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
       cw =>
-        cw.withdrawPendingMessage([
+        cw.refundWithdrawal([
           { recipient: recipient.toString(), amount, randomness: randomness.toBigInt() },
           BigInt(epochNumber),
           leafIndex,
@@ -538,12 +538,12 @@ export class TEEPortalContract {
   }
 
   /**
-   * Forced-exit (escape-door) withdrawal: the verifier checks `proof` against the supplied
+   * Frozen-notes refund: the verifier checks `proof` against the supplied
    * nullifiers + amount + recipient, the portal recovers the TEE signature from `teeSignature`,
    * and on success transfers `amount` of underlying ERC20 to `recipient`. The portal must
    * already be frozen.
    */
-  async withdrawFrozenNotes(
+  async refundFrozenNotes(
     recipient: EthAddress,
     amount: bigint,
     nullifiers: Fr[],
@@ -553,7 +553,7 @@ export class TEEPortalContract {
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
       cw =>
-        cw.withdrawFrozenNotes([
+        cw.refundFrozenNotes([
           recipient.toString(),
           amount,
           nullifiers.map(n => n.toString()),
@@ -565,12 +565,12 @@ export class TEEPortalContract {
   }
 
   /**
-   * Unclaimed-deposit exit: refund an L1->L2 deposit whose claim never ran on L2 before freeze.
+   * Unclaimed-deposit refund: refund an L1->L2 deposit whose claim never ran on L2 before freeze.
    * `proof` verifies inbox-inclusion + nullifier non-inclusion at the freeze archive; `_siloedNullifier`
-   * is recorded in the shared `$isForcedExitNullifierSpent` map so the same deposit can't be refunded
+   * is recorded in the shared `$isRefundNullifierSpent` map so the same deposit can't be refunded
    * twice. The portal must already be frozen.
    */
-  async withdrawFrozenMessage(
+  async refundFrozenDeposit(
     recipient: EthAddress,
     amount: bigint,
     siloedNullifier: Fr,
@@ -580,7 +580,7 @@ export class TEEPortalContract {
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
       cw =>
-        cw.withdrawFrozenMessage([
+        cw.refundFrozenDeposit([
           recipient.toString(),
           amount,
           siloedNullifier.toString(),
@@ -591,7 +591,7 @@ export class TEEPortalContract {
     );
   }
 
-  async withdrawUnprocessedMessage(
+  async refundUnprocessedDeposit(
     recipient: EthAddress,
     amount: bigint,
     siloedNullifier: Fr,
@@ -604,7 +604,7 @@ export class TEEPortalContract {
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
       cw =>
-        cw.withdrawUnprocessedMessage([
+        cw.refundUnprocessedDeposit([
           recipient.toString(),
           amount,
           siloedNullifier.toString(),

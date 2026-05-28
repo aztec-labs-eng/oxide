@@ -17,9 +17,9 @@ pub contract AssertedToken {
     use crate::{
         asserted_note::AssertedNote,
         da::{
-            load_tee_metadata_da_capsule, prepare_tee_exit_message_hashes_da_component_logs,
-            prepare_tee_notes_da_component_logs, prepare_tee_required_nullifiers_da_component_logs,
-            TEE_METADATA_DA_TAG,
+            load_tee_metadata_da_capsule, prepare_tee_notes_da_component_logs,
+            prepare_tee_required_nullifiers_da_component_logs,
+            prepare_tee_withdrawal_message_hashes_da_component_logs, TEE_METADATA_DA_TAG,
         },
         delivery::deliver_note,
         effects::emit_nullification_effect,
@@ -196,7 +196,7 @@ pub contract AssertedToken {
             );
         }
 
-        // Safety: Randomness is a prover-chosen value; uniqueness across exits in this tx is
+        // Safety: Randomness is a prover-chosen value; uniqueness across withdrawals in this tx is
         // structurally guaranteed by `next_randomness` advancing its index counter each call.
         let randomness = unsafe { next_randomness(self.context.this_address()) };
 
@@ -280,15 +280,15 @@ pub contract AssertedToken {
             }
         }
         // Safety: DA components are unconstrained.
-        let exit_message_payloads = unsafe {
-            prepare_tee_exit_message_hashes_da_component_logs(self.context.this_address())
+        let withdrawal_message_payloads = unsafe {
+            prepare_tee_withdrawal_message_hashes_da_component_logs(self.context.this_address())
         };
 
-        for i in 0..exit_message_payloads.max_len() {
-            if i < exit_message_payloads.len() {
+        for i in 0..withdrawal_message_payloads.max_len() {
+            if i < withdrawal_message_payloads.len() {
                 self.context.emit_private_log_vec_unsafe(
                     0, // We don't use note tags
-                    exit_message_payloads.get_unchecked(i),
+                    withdrawal_message_payloads.get_unchecked(i),
                 );
             }
         }

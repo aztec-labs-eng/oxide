@@ -57,9 +57,9 @@ jobs:
               // through.
               { name: 'e2e build (bootstrap)' },
               { name: 'e2e: e2e_oxide_bridge' },
-              { name: 'e2e: e2e_frozen_notes_escape_door' },
-              { name: 'e2e: e2e_frozen_message_escape_door' },
-              { name: 'e2e: e2e_unprocessed_message_escape_door' },
+              { name: 'e2e: e2e_frozen_notes_refund' },
+              { name: 'e2e: e2e_frozen_deposit_refund' },
+              { name: 'e2e: e2e_unprocessed_deposit_refund' },
               { name: 'gitleaks scan' },
               // Path-filtered: only runs when `noir-projects/**` changes.
               // Treat its absence on this SHA as a non-blocking skip.

@@ -4,16 +4,16 @@ import { z } from 'zod';
 
 import { AttestationDataSchema } from './attestation/attestation_data.js';
 import {
-  ExitFinalizationInputSchema,
-  ExitFinalizationOutputSchema,
-  FrozenMessageEscapeDoorFinalizationInputSchema,
-  FrozenMessageEscapeDoorFinalizationOutputSchema,
-  FrozenNotesEscapeDoorFinalizationInputSchema,
-  FrozenNotesEscapeDoorFinalizationOutputSchema,
+  FrozenDepositRefundFinalizationInputSchema,
+  FrozenDepositRefundFinalizationOutputSchema,
+  FrozenNotesRefundFinalizationInputSchema,
+  FrozenNotesRefundFinalizationOutputSchema,
   SignTokenOperationOutputSchema,
   TokenOperationSchema,
-  UnprocessedMessageEscapeDoorFinalizationInputSchema,
-  UnprocessedMessageEscapeDoorFinalizationOutputSchema,
+  UnprocessedDepositRefundFinalizationInputSchema,
+  UnprocessedDepositRefundFinalizationOutputSchema,
+  WithdrawalFinalizationInputSchema,
+  WithdrawalFinalizationOutputSchema,
 } from './types.js';
 
 /**
@@ -29,18 +29,18 @@ export const RPC_METHODS = {
     params: TokenOperationSchema,
     result: SignTokenOperationOutputSchema,
   },
-  signExitFinalization: { params: ExitFinalizationInputSchema, result: ExitFinalizationOutputSchema },
-  signFrozenNotesEscapeDoorFinalization: {
-    params: FrozenNotesEscapeDoorFinalizationInputSchema,
-    result: FrozenNotesEscapeDoorFinalizationOutputSchema,
+  signWithdrawalFinalization: { params: WithdrawalFinalizationInputSchema, result: WithdrawalFinalizationOutputSchema },
+  signFrozenNotesRefundFinalization: {
+    params: FrozenNotesRefundFinalizationInputSchema,
+    result: FrozenNotesRefundFinalizationOutputSchema,
   },
-  signFrozenMessageEscapeDoorFinalization: {
-    params: FrozenMessageEscapeDoorFinalizationInputSchema,
-    result: FrozenMessageEscapeDoorFinalizationOutputSchema,
+  signFrozenDepositRefundFinalization: {
+    params: FrozenDepositRefundFinalizationInputSchema,
+    result: FrozenDepositRefundFinalizationOutputSchema,
   },
-  signUnprocessedMessageEscapeDoorFinalization: {
-    params: UnprocessedMessageEscapeDoorFinalizationInputSchema,
-    result: UnprocessedMessageEscapeDoorFinalizationOutputSchema,
+  signUnprocessedDepositRefundFinalization: {
+    params: UnprocessedDepositRefundFinalizationInputSchema,
+    result: UnprocessedDepositRefundFinalizationOutputSchema,
   },
 } as const;
 

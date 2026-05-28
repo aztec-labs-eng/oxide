@@ -46,14 +46,14 @@ We also assume the AWS Nitro hardware platform and root-of-trust certificate beh
 | **Enclave operator** | The EC2 host running an enclave. Untrusted: only sees ciphertext on requests and a single plaintext "fetch attestation" RPC.                                                                       |
 | **L1 Bridge**        | Smart contract on Ethereum (`TEEPortal`) that escrows deposited funds, processes withdrawals, allow-lists enclave measurements, registers enclave signers, and exposes post-freeze recovery paths. |
 | **Asserted Token**   | L2 token contract. Integrated bridging logic for simplicity.                                                                                                                                       |
-| **Escape door**      | Standalone Noir circuits + Honk verifiers on L1 — one per forced-exit flavor — that let users recover funds directly from a frozen archive without any L2 cooperation.                             |
+| **Refund circuits**  | Standalone Noir circuits + Honk verifiers on L1 — one per refund flow — that let users recover funds directly from a frozen archive without any L2 cooperation.                                  |
 
 ## Core idea
 
 The enclave checks conservation of value in token operations and prevents double spends. In order to do that, it:
 
 - Validates spent notes and deposits
-- Validates newly created notes against spends and exits
+- Validates newly created notes against spends and withdrawals
 
 The enclave is truly stateless. It doesn't communicate with the exterior, other than to receive user requests and answer them. It does not read state from L1 or L2. Due to those limitations, the enclave can't verify the validity by itself of spent notes or created notes. What it does, instead, is to include in the signature _validity conditions_ that downstream enclaves or, in the end, the L1 portal, need to verify.
 
@@ -62,7 +62,7 @@ The validity conditions the enclave signatures contain are:
 - `anchorBlockHash`: the output we're signing over is only spendable if this anchor block hash is an ancestor to the current chain
 - `requiredNullifiers`: the output is only spendable if it was created in a tx that included all these required nullifiers. Used for avoiding double spends cross-tx.
 - `teeNotes`: the output is only spendable if it was created in a tx that bound itself to this set of notes. Used for avoiding double spends within one tx.
-- `exitMessageHashes`: the output is only spendable if it was created in a tx that bound itself to this set of exits. Used for avoiding double spends within one tx.
+- `withdrawalMessageHashes`: the output is only spendable if it was created in a tx that bound itself to this set of withdrawals. Used for avoiding double spends within one tx.
 
 The enclave uses `anchorBlockHash` to read data. For example, in order to validate the signature of previous enclaves over the notes being spent, it needs to be able to check that the public keys are in one of the parts of L2 state considered safe, like the public data tree (provided it's written by a public function with no trust on the private side).
 
@@ -72,7 +72,7 @@ The enclave will produce that signature for note B based on some validations on 
 
 - A was produced in a TX ancestor to `anchorBlockHash`
 - The requester presented a signature from another approved enclave (checked in the public data tree at `anchorBlockHash`)
-- The TX that produced it fulfilled all requisites about its own `anchorBlockHash` (via membership proof), `requiredNullifiers`, `teeNotes` and `exitMessageHashes` (by looking at the tx effects)
+- The TX that produced it fulfilled all requisites about its own `anchorBlockHash` (via membership proof), `requiredNullifiers`, `teeNotes` and `withdrawalMessageHashes` (by looking at the tx effects)
 
 Note here that there are two `anchorBlockHash` at play. The one that note A was signed over, and the one note B will be signed over. The enclave checks that A's `anchorBlockHash` is an ancestor to B's `anchorBlockHash`, chaining the events.
 
@@ -93,7 +93,7 @@ The `TEEPortal` contract needs some initialization parameters:
 - A pluggable compliance contract that gates `deposit` callers (expected to be a Predicate-style allow-list)
 - A `Caps` configuration: per-tx limit, global bucket cap, and a refill rate
 - It should be bound to a specific rollup version and L2 token address
-- Auto-generated Honk verifiers for the escape-door circuits, one per forced-exit flavor
+- Auto-generated Honk verifiers for the refund circuits, one per refund flow
 
 Enclave approval happens on-chain. Each registration verifies a Nitro attestation end-to-end against the AWS Nitro root CA via the on-chain `NitroValidator` and `CertManager`, and only binds an enclave if its PCR0 has been allow-listed. The owner's role is bootstrap-only: they approve a set of PCR0s during deployment, then **renounce** the ability to approve any further PCR0. Once renounced, the set of acceptable enclave images is final.
 
@@ -119,7 +119,7 @@ Two consequences fall out of this: a single enclave image can only sign for one 
 
 Each enclave instance generates two keypairs once, at boot:
 
-- a secp256k1 ECDSA keypair the enclave signs everything with — the per-note and per-exit attestations the L2 token contract verifies inside the note handler, and the final L1 withdrawal / escape-door signatures the L1 portal recovers via ECDSA. Per-note signing uses Poseidon2 over the signed payload as the 32-byte ECDSA digest (cheap to recompute inside Noir); L1 finalisation signing uses SHA-256 over the finalisation preimage. The Noir verifier is a panic-free wrapper around the secp256k1 ECDSA blackbox, gated by an on-curve check at registration so the wrapper's preconditions hold.
+- a secp256k1 ECDSA keypair the enclave signs everything with — the per-note and per-withdrawal attestations the L2 token contract verifies inside the note handler, and the final L1 withdrawal / refund signatures the L1 portal recovers via ECDSA. Per-note signing uses Poseidon2 over the signed payload as the 32-byte ECDSA digest (cheap to recompute inside Noir); L1 finalisation signing uses SHA-256 over the finalisation preimage. The Noir verifier is a panic-free wrapper around the secp256k1 ECDSA blackbox, gated by an on-curve check at registration so the wrapper's preconditions hold.
 - a P-256 keypair used as the long-lived HPKE recipient key of the sealed RPC channel (see below). The enclave runs all secret-dependent crypto through WebCrypto (OpenSSL) so timing-observable code paths stay out of the JS engine.
 
 Both public keys are committed in the Nitro `user_data` field of the attestation as a single SHA-256 hash, so registration binds every key the enclave will ever use together. The enclave's L1 eth address is derivable from the secp256k1 pubkey via keccak and is therefore not separately bound.
@@ -145,7 +145,7 @@ On L2, anyone can then consume that L1→L2 message into the `approved_signers` 
 
 Every L1-bound TEE signature is an ECDSA signature over a SHA-256 digest.
 The portal rebuilds the digest preimage from its public inputs (always including a 1-byte `domain` tag naming the flow and, where the flow is anchored to L2 state, an `archiveRoot`), recovers the signer's L1 eth address via `ecrecover`, and asserts that address sits in the registered-enclave set populated by `registerTee`.
-The `domain` tag (`EXIT_FINALIZED` for normal withdrawal finalisation, distinct values for each escape-door refund flow) prevents a signature constructed for one operation from being replayed against another.
+The `domain` tag (`WITHDRAWAL_FINALIZED` for normal withdrawal finalisation, distinct values for each refund flow) prevents a signature constructed for one operation from being replayed against another.
 
 ```text
    ╔══════════════════════════════════════════════════════╗
@@ -164,7 +164,7 @@ The `domain` tag (`EXIT_FINALIZED` for normal withdrawal finalisation, distinct 
                             registered-enclave set
 ```
 
-This recipe applies uniformly to every L1 co-signature the portal checks: the per-exit `EXIT_FINALIZED` signature at normal withdrawal finalisation, and the per-flow refund signatures the portal checks alongside each escape-door Noir proof.
+This recipe applies uniformly to every L1 co-signature the portal checks: the per-withdrawal `WITHDRAWAL_FINALIZED` signature at normal withdrawal finalisation, and the per-flow refund signatures the portal checks alongside each refund circuit's Noir proof.
 The per-flow diagrams later in this document show only how each flow rebuilds its digest preimage from its own public inputs.
 
 ## Deposit
@@ -213,19 +213,19 @@ With that information, the enclave can validate the spend, by checking:
   - The siloed note hash that was signed produces exactly one unique note hash in the effects following protocol uniquefying rules
   - All logs prefixed by the known selector for `teeNotes` are collected, and their union contains the siloed note hash being spent
   - All logs prefixed by the known selector for `requiredNullifiers` are collected, and their union covers nullifiers all emitted in the tx
-  - All logs prefixed by the known selector for `exitMessageHashes` are collected, and their union is the set of L2→L1 messages emitted in the tx
+  - All logs prefixed by the known selector for `withdrawalMessageHashes` are collected, and their union is the set of L2→L1 messages emitted in the tx
   - Exactly one log prefixed by the known selector for `teeMetadata` carries the signer's public key and the `anchorBlockHash` it signed against
 - The `teeMetadata.anchorBlockHash` of the note being spent is an ancestor of the current `anchorBlockHash`
 - The spend signature is valid
 - The public key of the signer is one of the L1-validated signers (by looking inside the public data tree at the operation's `anchorBlockHash`)
 
-The check that `exitMessageHashes` entries also appear as L2→L1 messages in the creation tx is important because the outbox tree inherits trust from the rollup circuits; if a circuit bug let someone fake an L2→L1 message, the TEE would still demand we have independently observed every exit it has previously attested.
+The check that `withdrawalMessageHashes` entries also appear as L2→L1 messages in the creation tx is important because the outbox tree inherits trust from the rollup circuits; if a circuit bug let someone fake an L2→L1 message, the TEE would still demand we have independently observed every withdrawal it has previously attested.
 
 The enclave then performs the following flow:
 
 - For each spend: validate as above, compute the nullifier and add it to a local set of `requiredNullifiers`, add the amount to `amountSpent`
 - For each new note created: compute `amountCreated` and its `siloedNoteHash`
-- Check `amountCreated == amountSpent` (extended to `amountCreated + amountExited == amountSpent + amountBridged` once deposits/exits are in the picture)
+- Check `amountCreated == amountSpent` (extended to `amountCreated + amountWithdrawn == amountSpent + amountBridged` once deposits/withdrawals are in the picture)
 - Compute the siloed note hashes of new notes. For simplicity, `teeNotes` = `siloedNoteHashes`. If multiple TEE-signed token contracts shared a tx, `teeNotes` would be the union.
 - For each new note, sign over (domain = NOTE):
   - `anchorBlockHash`
@@ -233,14 +233,14 @@ The enclave then performs the following flow:
   - `siloedNoteHash`
   - `requiredNullifiers`
   - `teeNotes`
-  - `exitMessageHashes`
+  - `withdrawalMessageHashes`
 
-The TEE returns `signatures`, `requiredNullifiers`, `teeNotes`, `exitMessageHashes`, and its own `publicKey`.
+The TEE returns `signatures`, `requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`, and its own `publicKey`.
 
 The user attaches:
 
 - For every created note, a signature by an enclave (embedded in the delivered note)
-- Shared by all created notes: the **DA components** — `requiredNullifiers`, `teeNotes`, `exitMessageHashes`, and `teeMetadata = (publicKey, anchorBlockHash)`. These are the per-tx commitments that future enclaves need when validating spends of the notes created here, so they must be available to anyone, hence unencrypted. We call them DA (data-availability) components because they are made publicly available alongside the tx.
+- Shared by all created notes: the **DA components** — `requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`, and `teeMetadata = (publicKey, anchorBlockHash)`. These are the per-tx commitments that future enclaves need when validating spends of the notes created here, so they must be available to anyone, hence unencrypted. We call them DA (data-availability) components because they are made publicly available alongside the tx.
 
 The user puts capsules in for the per-note signatures so the contract can include them in the delivered note. The user also creates a multicall that emits the DA components as unencrypted private logs at the end of the tx.
 
@@ -250,7 +250,7 @@ The user sends the tx. The recipient, on receiving the notes, runs sync code tha
 
 ### Signature domain separation
 
-A single per-note signature commits to the operation shape (`requiredNullifiers`, `teeNotes`, `exitMessageHashes`) shared by every other signature in the same operation. Swap any of those arrays and every signature is invalid. A 1-byte `domain` field distinguishes note signatures (`NOTE = 0`) from exit signatures (`EXIT = 1`), so an attacker cannot replay a note signature as an exit signature or vice versa, and the `tokenAddress` slot prevents replay across deployments.
+A single per-note signature commits to the operation shape (`requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`) shared by every other signature in the same operation. Swap any of those arrays and every signature is invalid. A 1-byte `domain` field distinguishes note signatures (`NOTE = 0`) from withdrawal signatures (`WITHDRAWAL = 1`), so an attacker cannot replay a note signature as a withdrawal signature or vice versa, and the `tokenAddress` slot prevents replay across deployments.
 
 ## Withdrawal
 
@@ -258,28 +258,28 @@ Withdrawals are a two-step process. In the first step, the enclave creates signa
 
 The co-signature is bound to a specific archive root. The L1 bridge only validates the co-signature if that archive root is in a proven L2 checkpoint.
 
-### Step 1: L2 exit
+### Step 1: L2 withdrawal
 
-This L2 exit is similar to transfers; in fact, it shares the same signing entry point. When asked to sign a withdrawal, the enclave receives a set of input notes, optionally a change output note, and the withdrawal details — for each exit, `(amount, l1Recipient)`. An operation may emit up to one L2→L1 message per protocol-allowed slot.
+This L2 withdrawal is similar to transfers; in fact, it shares the same signing entry point. When asked to sign a withdrawal, the enclave receives a set of input notes, optionally a change output note, and the withdrawal details — for each withdrawal, `(amount, l1Recipient)`. An operation may emit up to one L2→L1 message per protocol-allowed slot.
 
 For each input note, the enclave performs **the same verification as transfers**.
 
-The enclave checks value conservation: `sum(input amounts) == change amount + sum(exit amounts)`.
+The enclave checks value conservation: `sum(input amounts) == change amount + sum(withdrawal amounts)`.
 
-For each exit, the L2 contract folds a per-exit `randomness` field into the withdraw content hash, alongside `(l1Recipient, amount)`. The value is prover-chosen and unconstrained by the circuit — the protocol only requires that two exits in the same tx sharing `(l1Recipient, amount)` carry different `randomness`, so that each gets its own L2→L1 message hash and the L1 portal can release every payout. A prover who picks colliding `randomness` for two such exits loses one of the payouts. The enclave receives `(l1Recipient, amount, randomness)` per exit, computes the message hash, and adds it to `exitMessageHashes`. Change notes' siloed note hashes go in `teeNotes`.
+For each withdrawal, the L2 contract folds a per-withdrawal `randomness` field into the withdraw content hash, alongside `(l1Recipient, amount)`. The value is prover-chosen and unconstrained by the circuit — the protocol only requires that two withdrawals in the same tx sharing `(l1Recipient, amount)` carry different `randomness`, so that each gets its own L2→L1 message hash and the L1 portal can release every payout. A prover who picks colliding `randomness` for two such withdrawals loses one of the payouts. The enclave receives `(l1Recipient, amount, randomness)` per withdrawal, computes the message hash, and adds it to `withdrawalMessageHashes`. Change notes' siloed note hashes go in `teeNotes`.
 
-It then produces one standard NOTE-domain signature per change note, and one EXIT-domain signature per exit, each of which includes:
+It then produces one standard NOTE-domain signature per change note, and one WITHDRAWAL-domain signature per withdrawal, each of which includes:
 
 - `anchorBlockHash`
 - `tokenAddress`
 - `messageHash`
 - `requiredNullifiers`
 - `teeNotes`
-- `exitMessageHashes`
+- `withdrawalMessageHashes`
 
-Per-exit signatures share the operation-binding tail (`requiredNullifiers`, `teeNotes`, `exitMessageHashes`); only `messageHash` differs, so the operation is atomically bound to its full exit set.
+Per-withdrawal signatures share the operation-binding tail (`requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`); only `messageHash` differs, so the operation is atomically bound to its full withdrawal set.
 
-The user submits the L2 transaction the same way as a transfer, publishing `requiredNullifiers`, `teeNotes`, and `exitMessageHashes` as DA components.
+The user submits the L2 transaction the same way as a transfer, publishing `requiredNullifiers`, `teeNotes`, and `withdrawalMessageHashes` as DA components.
 
 ### Step 2: L1 co-signature
 
@@ -289,15 +289,15 @@ After the transaction is included, the user collects data from an L2 node to con
 - An ancestor tx-effects proof relative to `archiveRoot`
 - The signature of the withdrawal
 - For validating that signature, a proof that `signature.anchorBlockHash` is in `archiveRoot`
-- A membership proof for `exitSignerPublicKey` in the public data tree at `archiveRoot`
+- A membership proof for `withdrawalSignerPublicKey` in the public data tree at `archiveRoot`
 
-With that, an enclave can be convinced that the tx was executed faithfully, with the right required nullifiers, binding itself to the right `teeNotes` and `exitMessageHashes`, and that another registered enclave signed the operation, inside a given archive root.
+With that, an enclave can be convinced that the tx was executed faithfully, with the right required nullifiers, binding itself to the right `teeNotes` and `withdrawalMessageHashes`, and that another registered enclave signed the operation, inside a given archive root.
 
-The enclave signs an ECDSA digest over (domain = EXIT_FINALIZED), once per exit being finalized:
+The enclave signs an ECDSA digest over (domain = WITHDRAWAL_FINALIZED), once per withdrawal being finalized:
 
 - `archiveRoot`
-- A `withdrawalDigest` that uniquely names this (operation, exit) pair
-- The L2-to-L1 message hash (which already folds in the per-exit randomness)
+- A `withdrawalDigest` that uniquely names this (operation, withdrawal) pair
+- The L2-to-L1 message hash (which already folds in the per-withdrawal randomness)
 
 The user submits each signature to L1 in a separate `withdraw` call, carrying the matching randomness in the calldata so the portal can reconstruct the exact L2→L1 message hash the outbox holds. (The `withdrawalDigest` is also what the L1 portal uses as a replay key, independent of the outbox's own per-leaf consumption tracking.)
 
@@ -306,7 +306,7 @@ The user submits each signature to L1 in a separate `withdraw` call, carrying th
 When processing a withdrawal, the L1 bridge performs four checks:
 
 1. **Outbox check.** Verifies the L2→L1 message exists in the rollup's outbox. This is the rollup's own guarantee that the message was produced on L2.
-2. **Enclave co-signature.** Verified using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1), with `EXIT_FINALIZED` as the `domain` tag.
+2. **Enclave co-signature.** Verified using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1), with `WITHDRAWAL_FINALIZED` as the `domain` tag.
 3. **Archive root.** Checks that the enclave signed over an archive root that has been proven. This inherently verifies the whole history of funds that led to this withdrawal: enclaves sign over block hashes, chaining with previous ones, finally landing on an archive root the rollup has proven.
 4. **Replay protection.** Checks that `withdrawalDigest` has not been consumed before, then marks it as consumed. Without this, an attacker who could inject L2→L1 messages on a compromised L2 could spend them multiple times by reusing the same signature against duplicate outbox leaves.
 
@@ -316,7 +316,7 @@ All must pass. The bridge then transfers the withdrawal amount to the destinatio
 
 As part of the design, we need a migration path for when a new rollup replaces an old one.
 
-The migration model is still explicit: users exit from the old rollup and deposit into the new one. The problem is that the old rollup might no longer be producing blocks. In that case users cannot rely on sending a new L2 transaction to withdraw in the usual way.
+The migration model is still explicit: users withdraw from the old rollup and deposit into the new one. The problem is that the old rollup might no longer be producing blocks. In that case users cannot rely on sending a new L2 transaction to withdraw in the usual way.
 
 We decided not to solve this by keeping the old rollup alive with a committee. Instead, once the old rollup is no longer the one we want users to rely on, the L1 portal can be frozen and users can withdraw from L1 using data proven against the old rollup's last proven state.
 
@@ -368,7 +368,7 @@ With this authorization check a leak of the full message preimage is not enough 
 
 Once the portal verifies the Noir proof and the TEE signature (both over the same public inputs, the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases the escrowed funds to `l1Recipient`.
 
-The unprocessed-message and frozen-deposit refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier the L2 claim would have emitted.
+The unprocessed-deposit and frozen-deposit refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier the L2 claim would have emitted.
 This acts as a defense-in-depth secondary check preventing double spend across the 2 paths.
 
 ##### Visualization of derivation up to the "root of trust"
@@ -461,7 +461,7 @@ Pinning `l1Portal` to `address(this)` is what closes the cross-portal drain atta
 
 Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases the escrowed funds to `l1Recipient`.
 
-The frozen-deposit and unprocessed-message refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier the L2 claim would have emitted.
+The frozen-deposit and unprocessed-deposit refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier the L2 claim would have emitted.
 This acts as a defense-in-depth secondary check preventing double spend across the 2 paths.
 
 ##### Visualization of derivation up to the "root of trust"
@@ -535,7 +535,7 @@ The rollup is frozen so the owner can no longer submit an L2 withdrawal, but the
 This refund flow must ensure that each note was created following the rules an enclave enforces on spend, that none have already been nullified, that their amounts sum to the refund the portal will release, and that the note owner has authorized this refund.
 A Noir circuit and the TEE together perform these four checks (both are anchored to the frozen archive tip):
 
-1. **Valid creation.** The TEE runs the same per-input-note verification it does on transfers and withdrawals: the siloed note hash appears in the tx effects of an ancestor of the frozen tip, the creation tx committed to its `requiredNullifiers`, `teeNotes`, and `exitMessageHashes`, an enclave signed the note against an `anchorBlockHash` ancestor of the frozen tip, and that signer's public key is in the public data tree at that anchor.
+1. **Valid creation.** The TEE runs the same per-input-note verification it does on transfers and withdrawals: the siloed note hash appears in the tx effects of an ancestor of the frozen tip, the creation tx committed to its `requiredNullifiers`, `teeNotes`, and `withdrawalMessageHashes`, an enclave signed the note against an `anchorBlockHash` ancestor of the frozen tip, and that signer's public key is in the public data tree at that anchor.
    The circuit proves the note's unique hash sits in the frozen tip's note hash tree.
 
 2. **Non-spend.** The circuit and the TEE each derive every note's nullifier and prove it is absent from the frozen tip's nullifier tree.
@@ -669,7 +669,7 @@ Every piece of input data the portal and TEE consume anchors back to one of two 
             ▼                                                    │
    (l1Recipient°, amount°, randomness)                           │
                                                                  ▼
-                                                       H(EXIT_FINALIZED,
+                                                       H(WITHDRAWAL_FINALIZED,
                                                          archiveRoot°,
                                                          withdrawalDigest°,
                                                          messageHash°)

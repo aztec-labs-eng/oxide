@@ -33,11 +33,11 @@ const addFormats: (ajv: unknown) => void = ((addFormatsDefault as { default?: un
  *
  * The addresses come from version SSM (written by the earlier deploy steps). The provenance fields
  * the deploy can't read back from chain are derived here: the git sha from `git rev-parse HEAD`, the
- * two escape-door VK sha256s from the built circuit keys, and the env-registry bucket + CloudFront
+ * two refund VK sha256s from the built circuit keys, and the env-registry bucket + CloudFront
  * distribution from shared SSM. Each is overridable by the matching flag for local testing:
  *
  *   --env dev --version v4 [--git-sha <40-hex>] [--bucket <name>] [--cloudfront-distribution-id <id>]
- *     [--frozen-notes-escape-door-vk-sha256 <64-hex>] [--frozen-message-escape-door-vk-sha256 <64-hex>]
+ *     [--frozen-notes-refund-vk-sha256 <64-hex>] [--frozen-deposit-refund-vk-sha256 <64-hex>]
  *
  * Hard fails on schema-validation errors; never uploads a partial / malformed payload.
  */
@@ -45,9 +45,9 @@ const addFormats: (ajv: unknown) => void = ((addFormatsDefault as { default?: un
 /** Repo root, resolved from this module's location (scripts/dest/deploy/*.js → up four). */
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 
-/** sha256 (hex) of a built escape-door verification key, for clients to confirm the on-chain
+/** sha256 (hex) of a built refund verification key, for clients to confirm the on-chain
  *  verifier was generated from the shipped circuit. */
-function vkSha256(circuit: 'frozen_notes_escape_door' | 'frozen_message_escape_door'): string {
+function vkSha256(circuit: 'frozen_notes_refund' | 'frozen_deposit_refund'): string {
   const vkPath = path.join(REPO_ROOT, 'noir-projects', circuit, 'target', 'keys', 'vk');
   let buf: Buffer;
   try {
@@ -72,17 +72,17 @@ interface DeploymentEntry {
   portal: string;
   l2Token: string;
   predicate: string;
-  frozenNotesEscapeDoorVerifier: string;
-  frozenMessageEscapeDoorVerifier: string;
-  unprocessedMessageEscapeDoorVerifier: string;
+  frozenNotesRefundVerifier: string;
+  frozenDepositRefundVerifier: string;
+  unprocessedDepositRefundVerifier: string;
   certManager: string;
   nitroValidator: string;
   token: string;
   pcr0: string;
   enclaveUrl: string;
   rollupVersion: string;
-  frozenNotesEscapeDoorVkSha256: string;
-  frozenMessageEscapeDoorVkSha256: string;
+  frozenNotesRefundVkSha256: string;
+  frozenDepositRefundVkSha256: string;
 }
 
 interface VersionRecord {
@@ -110,10 +110,10 @@ export async function run(opts?: StepOpts): Promise<void> {
   const distributionId =
     parseStringFlag(process.argv, 'cloudfront-distribution-id') ?? (await state.envRegistryCloudfrontId());
   const gitSha = parseStringFlag(process.argv, 'git-sha') ?? gitHead();
-  const frozenNotesEscapeDoorVkSha256 =
-    parseStringFlag(process.argv, 'frozen-notes-escape-door-vk-sha256') ?? vkSha256('frozen_notes_escape_door');
-  const frozenMessageEscapeDoorVkSha256 =
-    parseStringFlag(process.argv, 'frozen-message-escape-door-vk-sha256') ?? vkSha256('frozen_message_escape_door');
+  const frozenNotesRefundVkSha256 =
+    parseStringFlag(process.argv, 'frozen-notes-refund-vk-sha256') ?? vkSha256('frozen_notes_refund');
+  const frozenDepositRefundVkSha256 =
+    parseStringFlag(process.argv, 'frozen-deposit-refund-vk-sha256') ?? vkSha256('frozen_deposit_refund');
 
   // The bulk of the entry is the on-chain tuple, read back from version SSM.
   const tuple = await state.readDeployment();
@@ -124,17 +124,17 @@ export async function run(opts?: StepOpts): Promise<void> {
     portal: tuple.portal,
     l2Token: tuple.l2Token,
     predicate: tuple.predicate,
-    frozenNotesEscapeDoorVerifier: tuple.frozenNotesEscapeDoorVerifier,
-    frozenMessageEscapeDoorVerifier: tuple.frozenMessageEscapeDoorVerifier,
-    unprocessedMessageEscapeDoorVerifier: tuple.unprocessedMessageEscapeDoorVerifier,
+    frozenNotesRefundVerifier: tuple.frozenNotesRefundVerifier,
+    frozenDepositRefundVerifier: tuple.frozenDepositRefundVerifier,
+    unprocessedDepositRefundVerifier: tuple.unprocessedDepositRefundVerifier,
     certManager: tuple.certManager,
     nitroValidator: tuple.nitroValidator,
     token: tuple.token,
     pcr0: tuple.pcr0,
     enclaveUrl: tuple.enclaveUrl,
     rollupVersion: tuple.rollupVersion,
-    frozenNotesEscapeDoorVkSha256,
-    frozenMessageEscapeDoorVkSha256,
+    frozenNotesRefundVkSha256,
+    frozenDepositRefundVkSha256,
   };
 
   const validate = loadValidator();

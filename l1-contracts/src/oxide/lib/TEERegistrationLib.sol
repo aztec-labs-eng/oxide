@@ -58,7 +58,7 @@ library TEERegistrationLib {
   /// @notice Caller-supplied keys committed inside the Nitro `user_data`. `pubKeyX/Y` is the
   ///         enclave's secp256k1 signing pubkey — bound in `user_data`, mirrored to L2 by
   ///         `registerTee`, and used both to derive the L1 storage key (`address tee`) via keccak
-  ///         and as the public key against which note / exit / withdrawal signatures verify.
+  ///         and as the public key against which note / withdrawal / withdrawal-finalization signatures verify.
   ///         `encPubKeyX/Y` is the enclave's P-256 encryption key, split into its affine
   ///         coordinates so it lives in two `bytes32` slots like the secp256k1 pubkey above; the
   ///         HPKE wire form is the 65-byte uncompressed SEC1 encoding `0x04 || X || Y`.

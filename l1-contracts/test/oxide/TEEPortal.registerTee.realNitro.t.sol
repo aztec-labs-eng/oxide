@@ -64,9 +64,9 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
   MockOutbox internal outbox;
   MockRollup internal rollup;
   MockRegistry internal registry;
-  MockProofVerifier internal frozenNotesEscapeDoorVerifier;
-  MockProofVerifier internal frozenMessageEscapeDoorVerifier;
-  MockProofVerifier internal unprocessedMessageEscapeDoorVerifier;
+  MockProofVerifier internal frozenNotesRefundVerifier;
+  MockProofVerifier internal frozenDepositRefundVerifier;
+  MockProofVerifier internal unprocessedDepositRefundVerifier;
   MockPredicate internal predicate;
   ICertManager internal awsCertManager;
   IRealNitroValidator internal nitroValidator;
@@ -77,9 +77,9 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
     outbox = new MockOutbox();
     rollup = new MockRollup();
     registry = new MockRegistry();
-    frozenNotesEscapeDoorVerifier = new MockProofVerifier();
-    frozenMessageEscapeDoorVerifier = new MockProofVerifier();
-    unprocessedMessageEscapeDoorVerifier = new MockProofVerifier();
+    frozenNotesRefundVerifier = new MockProofVerifier();
+    frozenDepositRefundVerifier = new MockProofVerifier();
+    unprocessedDepositRefundVerifier = new MockProofVerifier();
     predicate = new MockPredicate(true);
     // Use the oxide-forked CertManager (Jacobian-coords ECDSA-P384 verify, ~4.5× cheaper
     // under osaka). AWS root constants are byte-for-byte preserved from upstream.
@@ -99,9 +99,9 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
         outbox: IOutbox(address(outbox)),
         rollup: IRollup(address(rollup)),
         registry: IRegistry(address(registry)),
-        frozenNotesEscapeDoorVerifier: IVerifier(address(frozenNotesEscapeDoorVerifier)),
-        frozenMessageEscapeDoorVerifier: IVerifier(address(frozenMessageEscapeDoorVerifier)),
-        unprocessedMessageEscapeDoorVerifier: IVerifier(address(unprocessedMessageEscapeDoorVerifier)),
+        frozenNotesRefundVerifier: IVerifier(address(frozenNotesRefundVerifier)),
+        frozenDepositRefundVerifier: IVerifier(address(frozenDepositRefundVerifier)),
+        unprocessedDepositRefundVerifier: IVerifier(address(unprocessedDepositRefundVerifier)),
         rollupVersion: ROLLUP_VERSION
       }),
       RATE,

@@ -16,18 +16,18 @@ import {
 import { P256PublicKey, sealRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 import type {
-  ExitFinalizationInput,
-  ExitFinalizationOutput,
-  FrozenMessageEscapeDoorFinalizationInput,
-  FrozenMessageEscapeDoorFinalizationOutput,
-  FrozenNotesEscapeDoorFinalizationInput,
-  FrozenNotesEscapeDoorFinalizationOutput,
+  FrozenDepositRefundFinalizationInput,
+  FrozenDepositRefundFinalizationOutput,
+  FrozenNotesRefundFinalizationInput,
+  FrozenNotesRefundFinalizationOutput,
   SecpPublicKey,
   SignTokenOperationOutput,
   TeeSigner,
   TokenOperation,
-  UnprocessedMessageEscapeDoorFinalizationInput,
-  UnprocessedMessageEscapeDoorFinalizationOutput,
+  UnprocessedDepositRefundFinalizationInput,
+  UnprocessedDepositRefundFinalizationOutput,
+  WithdrawalFinalizationInput,
+  WithdrawalFinalizationOutput,
 } from '@oxide/oxide-lib/types.js';
 
 export interface RemoteTeeSignerOptions {
@@ -142,26 +142,26 @@ export class RemoteTeeSigner implements TeeSigner {
     return this.call('signTokenOperation', operation);
   }
 
-  signExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput> {
-    return this.call('signExitFinalization', input);
+  signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
+    return this.call('signWithdrawalFinalization', input);
   }
 
-  signFrozenNotesEscapeDoorFinalization(
-    input: FrozenNotesEscapeDoorFinalizationInput,
-  ): Promise<FrozenNotesEscapeDoorFinalizationOutput> {
-    return this.call('signFrozenNotesEscapeDoorFinalization', input);
+  signFrozenNotesRefundFinalization(
+    input: FrozenNotesRefundFinalizationInput,
+  ): Promise<FrozenNotesRefundFinalizationOutput> {
+    return this.call('signFrozenNotesRefundFinalization', input);
   }
 
-  signFrozenMessageEscapeDoorFinalization(
-    input: FrozenMessageEscapeDoorFinalizationInput,
-  ): Promise<FrozenMessageEscapeDoorFinalizationOutput> {
-    return this.call('signFrozenMessageEscapeDoorFinalization', input);
+  signFrozenDepositRefundFinalization(
+    input: FrozenDepositRefundFinalizationInput,
+  ): Promise<FrozenDepositRefundFinalizationOutput> {
+    return this.call('signFrozenDepositRefundFinalization', input);
   }
 
-  signUnprocessedMessageEscapeDoorFinalization(
-    input: UnprocessedMessageEscapeDoorFinalizationInput,
-  ): Promise<UnprocessedMessageEscapeDoorFinalizationOutput> {
-    return this.call('signUnprocessedMessageEscapeDoorFinalization', input);
+  signUnprocessedDepositRefundFinalization(
+    input: UnprocessedDepositRefundFinalizationInput,
+  ): Promise<UnprocessedDepositRefundFinalizationOutput> {
+    return this.call('signUnprocessedDepositRefundFinalization', input);
   }
 
   private async call<M extends RpcMethod>(method: M, params: RpcParams<M>): Promise<RpcResult<M>> {
