@@ -14,7 +14,7 @@ import { importDeployerKeystore } from '../keystore.js';
 import { resolveAztecWiring } from '../resolve_aztec_wiring.js';
 
 /**
- * The `01-l1` step — one version's L1 tuple. Deploy its escape-door verifiers + TEEPortal in forge
+ * The `01-l1` step — one version's L1 tuple. Deploy its refund verifiers + TEEPortal in forge
  * (DeployPortal.s.sol), then record their addresses in version SSM.
  *
  * The TS owns input resolution (shared L1 handles + the version's seed inputs + secrets, all from
@@ -35,8 +35,8 @@ const MANIFEST_REL = 'out/oxide-deploy-manifest.json';
 interface DeployManifest {
   portal: string;
   frozenNotes: string;
-  frozenMessage: string;
-  unprocessedMessage: string;
+  frozenDeposit: string;
+  unprocessedDeposit: string;
 }
 
 export async function run(opts?: StepOpts): Promise<void> {
@@ -164,8 +164,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.setPortal(manifest.portal);
     await state.setVerifiers({
       frozenNotes: manifest.frozenNotes,
-      frozenMessage: manifest.frozenMessage,
-      unprocessedMessage: manifest.unprocessedMessage,
+      frozenDeposit: manifest.frozenDeposit,
+      unprocessedDeposit: manifest.unprocessedDeposit,
     });
     // Cache the resolved Aztec wiring the portal was bound to, so later steps read the rollup version
     // from here rather than re-resolving and risking mid-deploy drift.
@@ -173,8 +173,8 @@ export async function run(opts?: StepOpts): Promise<void> {
 
     console.error(
       `\nL1 tuple deployed for '${version}': portal=${manifest.portal} ` +
-        `frozenNotes=${manifest.frozenNotes} frozenMessage=${manifest.frozenMessage} ` +
-        `unprocessedMessage=${manifest.unprocessedMessage}`,
+        `frozenNotes=${manifest.frozenNotes} frozenDeposit=${manifest.frozenDeposit} ` +
+        `unprocessedDeposit=${manifest.unprocessedDeposit}`,
     );
 
     if (etherscanKey) {
@@ -188,7 +188,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 }
 
 function ensureBuilt(): void {
-  const generated = path.join(L1_DIR, 'src/oxide/generated/FrozenNotesEscapeDoorVerifier.sol');
+  const generated = path.join(L1_DIR, 'src/oxide/generated/FrozenNotesRefundVerifier.sol');
   if (!existsSync(generated)) {
     throw new Error('generated verifiers missing — run the build first.');
   }
@@ -205,7 +205,7 @@ function readManifest(): DeployManifest {
   } catch (err: unknown) {
     throw new Error(`could not read deploy manifest at ${manifestPath}: ${(err as Error).message}`);
   }
-  for (const field of ['portal', 'frozenNotes', 'frozenMessage', 'unprocessedMessage'] as const) {
+  for (const field of ['portal', 'frozenNotes', 'frozenDeposit', 'unprocessedDeposit'] as const) {
     if (!parsed[field] || !/^0x[0-9a-fA-F]{40}$/.test(parsed[field]!)) {
       throw new Error(`deploy manifest ${manifestPath} missing/invalid '${field}': ${parsed[field]}`);
     }
@@ -218,9 +218,9 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
   console.error('== Verify (best-effort; re-run this step to retry) ==');
   const targets: Array<[string, string]> = [
     [manifest.portal, 'src/oxide/TEEPortal.sol:TEEPortal'],
-    [manifest.frozenNotes, 'src/oxide/generated/FrozenNotesEscapeDoorVerifier.sol:HonkVerifier'],
-    [manifest.frozenMessage, 'src/oxide/generated/FrozenMessageEscapeDoorVerifier.sol:HonkVerifier'],
-    [manifest.unprocessedMessage, 'src/oxide/generated/UnprocessedMessageEscapeDoorVerifier.sol:HonkVerifier'],
+    [manifest.frozenNotes, 'src/oxide/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
+    [manifest.frozenDeposit, 'src/oxide/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],
+    [manifest.unprocessedDeposit, 'src/oxide/generated/UnprocessedDepositRefundVerifier.sol:HonkVerifier'],
   ];
   for (const [address, contract] of targets) {
     try {

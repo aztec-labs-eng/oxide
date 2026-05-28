@@ -73,7 +73,7 @@ export async function verifyArchiveMembership({
 }
 
 /**
- * TS-side mirror of `escape_door_lib::assert_block_header_is_frozen_archive_tip`. Constrains
+ * TS-side mirror of `refund_lib::assert_block_header_is_frozen_archive_tip`. Constrains
  * `anchorBlockHeader` to be the right-most leaf of the archive whose root is `frozenArchiveRoot`.
  */
 export async function verifyAnchorBlockIsFrozenArchiveTip({

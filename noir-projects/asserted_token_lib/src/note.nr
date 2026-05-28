@@ -1,4 +1,4 @@
-// Note-hash + nullifier formulas the L2 contract emits and the escape-door circuits recompute.
+// Note-hash + nullifier formulas the L2 contract emits and the refund circuits recompute.
 // The two must match byte-for-byte or the circuits' note-membership / nullifier-non-inclusion
 // checks fail; this module is the single source of truth for both sides.
 
@@ -17,7 +17,7 @@ use aztec::protocol::{
 /// storage layout in `asserted_token_contract::Storage` changes.
 pub global BALANCES_STORAGE_SLOT: Field = 3;
 
-/// Inner note hash the L2 contract emits via `AssertedNote::compute_note_hash` and the escape-door
+/// Inner note hash the L2 contract emits via `AssertedNote::compute_note_hash` and the refund
 /// circuit recomputes when proving membership. The protocol siloes + uniquifies this further before
 /// it lands in the note-hash tree - both call sites apply the same protocol-side post-processing.
 pub fn compute_inner_note_hash(
@@ -32,7 +32,7 @@ pub fn compute_inner_note_hash(
     )
 }
 
-/// Inner nullifier the L2 contract emits via `AssertedNote::compute_nullifier` and the escape-door
+/// Inner nullifier the L2 contract emits via `AssertedNote::compute_nullifier` and the refund
 /// circuit recomputes for non-inclusion proofs. `note_hash_for_nullification` is the protocol's
 /// unique note hash; `secret` is the owner's app-siloed nullifier key. The protocol siloes the
 /// result under the contract address before insertion into the nullifier tree.

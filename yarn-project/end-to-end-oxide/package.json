@@ -28,10 +28,10 @@
     "@aztec/stdlib": "4.3.0",
     "@aztec/wallet-sdk": "4.3.0",
     "@aztec/wallets": "4.3.0",
-    "@oxide/escape-door-proof": "workspace:^",
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/oxide-client": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",
+    "@oxide/refund-proof": "workspace:^",
     "@oxide/tee-enclave": "workspace:^"
   },
   "devDependencies": {

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Builds the L1 contracts and (re)generates the three escape-door Solidity verifiers
-# (frozen-notes-escape-door + frozen-message-escape-door + unprocessed-message-escape-door).
+# Builds the L1 contracts and (re)generates the three refund Solidity verifiers
+# (frozen-notes-refund + frozen-deposit-refund + unprocessed-deposit-refund).
 #
 # Usage:
 #   ./bootstrap.sh                # generate + build (default)
 #   ./bootstrap.sh build          # forge build only
-#   ./bootstrap.sh generate       # regenerate src/oxide/generated/*EscapeDoorVerifier.sol only
+#   ./bootstrap.sh generate       # regenerate src/oxide/generated/*RefundVerifier.sol only
 #   ./bootstrap.sh format         # `forge fmt` — apply the [fmt] config in foundry.toml
 #   ./bootstrap.sh format --check # `forge fmt --check` — exits non-zero if anything is unformatted
 #   ./bootstrap.sh test           # `forge test` — runs every Solidity test under test/
@@ -37,7 +37,7 @@ build() {
   forge build
 }
 
-# Generates a Solidity verifier for one escape-door circuit from the vk produced
+# Generates a Solidity verifier for one refund circuit from the vk produced
 # by `noir-projects/bootstrap.sh`. Args:
 #   $1 - vk path (under noir-projects/<pkg>/target/keys/vk)
 #   $2 - output Solidity path (under src/oxide/generated/)
@@ -75,17 +75,17 @@ generate_verifier() {
 
 generate() {
   generate_verifier \
-    "${FROZEN_NOTES_ESCAPE_DOOR_VK:-$ROOT/noir-projects/frozen_notes_escape_door/target/keys/vk}" \
-    src/oxide/generated/FrozenNotesEscapeDoorVerifier.sol \
-    FrozenNotesEscapeDoorVerifier
+    "${FROZEN_NOTES_REFUND_VK:-$ROOT/noir-projects/frozen_notes_refund/target/keys/vk}" \
+    src/oxide/generated/FrozenNotesRefundVerifier.sol \
+    FrozenNotesRefundVerifier
   generate_verifier \
-    "${FROZEN_MESSAGE_ESCAPE_DOOR_VK:-$ROOT/noir-projects/frozen_message_escape_door/target/keys/vk}" \
-    src/oxide/generated/FrozenMessageEscapeDoorVerifier.sol \
-    FrozenMessageEscapeDoorVerifier
+    "${FROZEN_DEPOSIT_REFUND_VK:-$ROOT/noir-projects/frozen_deposit_refund/target/keys/vk}" \
+    src/oxide/generated/FrozenDepositRefundVerifier.sol \
+    FrozenDepositRefundVerifier
   generate_verifier \
-    "${UNPROCESSED_MESSAGE_ESCAPE_DOOR_VK:-$ROOT/noir-projects/unprocessed_message_escape_door/target/keys/vk}" \
-    src/oxide/generated/UnprocessedMessageEscapeDoorVerifier.sol \
-    UnprocessedMessageEscapeDoorVerifier
+    "${UNPROCESSED_DEPOSIT_REFUND_VK:-$ROOT/noir-projects/unprocessed_deposit_refund/target/keys/vk}" \
+    src/oxide/generated/UnprocessedDepositRefundVerifier.sol \
+    UnprocessedDepositRefundVerifier
 }
 
 # Runs `forge fmt` against this package. The `[fmt]` block in `foundry.toml` (2-space indent,

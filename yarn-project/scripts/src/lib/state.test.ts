@@ -115,8 +115,8 @@ describe('VersionState outputs round-trip', () => {
 
   it('round-trips the verifiers JSON', async () => {
     const { st } = newState();
-    await st.setVerifiers({ frozenNotes: '0x01', frozenMessage: '0x02', unprocessedMessage: '0x03' });
-    expect(await st.getVerifiers()).toEqual({ frozenNotes: '0x01', frozenMessage: '0x02', unprocessedMessage: '0x03' });
+    await st.setVerifiers({ frozenNotes: '0x01', frozenDeposit: '0x02', unprocessedDeposit: '0x03' });
+    expect(await st.getVerifiers()).toEqual({ frozenNotes: '0x01', frozenDeposit: '0x02', unprocessedDeposit: '0x03' });
   });
 
   it('round-trips the aztec wiring JSON', async () => {
@@ -213,7 +213,7 @@ describe('VersionState required reads + deletes', () => {
     const { st } = newState('v9');
     await st.setPortal('0xp');
     await st.setL2Token('0xt');
-    await st.setVerifiers({ frozenNotes: '0xn', frozenMessage: '0xm', unprocessedMessage: '0xu' });
+    await st.setVerifiers({ frozenNotes: '0xn', frozenDeposit: '0xm', unprocessedDeposit: '0xu' });
     await st.setAztecWiring({ inbox: '0xi', outbox: '0xo', rollup: '0xr', registry: '0xg', rollupVersion: '1' });
     const cleared = await st.clearVersionParams([...L1_L2_OUTPUT_KEYS]);
     expect(cleared.sort()).toEqual(
@@ -273,7 +273,7 @@ describe('VersionState.readDeployment', () => {
     ssm.seed(st.versionParam('l2-token'), '0xl2');
     ssm.seed(
       st.versionParam('verifiers'),
-      JSON.stringify({ frozenNotes: '0xfn', frozenMessage: '0xfm', unprocessedMessage: '0xfu' }),
+      JSON.stringify({ frozenNotes: '0xfn', frozenDeposit: '0xfm', unprocessedDeposit: '0xfu' }),
     );
     ssm.seed(st.versionParam('pcr0'), 'pcr0val');
     ssm.seed(st.versionParam('enclave-url'), 'http://h/rpc');
@@ -289,9 +289,9 @@ describe('VersionState.readDeployment', () => {
     expect(await st.readDeployment()).toEqual({
       portal: '0xportal',
       l2Token: '0xl2',
-      frozenNotesEscapeDoorVerifier: '0xfn',
-      frozenMessageEscapeDoorVerifier: '0xfm',
-      unprocessedMessageEscapeDoorVerifier: '0xfu',
+      frozenNotesRefundVerifier: '0xfn',
+      frozenDepositRefundVerifier: '0xfm',
+      unprocessedDepositRefundVerifier: '0xfu',
       pcr0: 'pcr0val',
       enclaveUrl: 'http://h/rpc',
       rollupVersion: '42',

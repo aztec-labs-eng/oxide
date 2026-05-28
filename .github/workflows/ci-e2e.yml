@@ -163,9 +163,9 @@ jobs:
       matrix:
         suite:
           - e2e_oxide_bridge
-          - e2e_frozen_notes_escape_door
-          - e2e_frozen_message_escape_door
-          - e2e_unprocessed_message_escape_door
+          - e2e_frozen_notes_refund
+          - e2e_frozen_deposit_refund
+          - e2e_unprocessed_deposit_refund
     steps:
       - uses: actions/setup-node@v5
         with:
@@ -182,7 +182,7 @@ jobs:
           version: v1.4.1
 
       - name: Restore aztec toolchain cache
-        # bb (used by the prover node + escape-door client proving) lives in
+        # bb (used by the prover node + refund client proving) lives in
         # ~/.aztec, outside the packed tree. Same key the build job populated.
         id: aztec-cache
         uses: actions/cache@v5

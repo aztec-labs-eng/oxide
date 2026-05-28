@@ -5131,10 +5131,10 @@ __metadata:
     "@aztec/wallet-sdk": "npm:4.3.0"
     "@aztec/wallets": "npm:4.3.0"
     "@jest/globals": "npm:^30.0.0"
-    "@oxide/escape-door-proof": "workspace:^"
     "@oxide/l1-contracts": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
     "@oxide/oxide-lib": "workspace:^"
+    "@oxide/refund-proof": "workspace:^"
     "@oxide/tee-enclave": "workspace:^"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"
@@ -5144,22 +5144,6 @@ __metadata:
     jest-extended: "npm:^6.0.0"
     typescript: "npm:^5.3.3"
     viem: "npm:@aztec/viem@2.38.2"
-  languageName: unknown
-  linkType: soft
-
-"@oxide/escape-door-proof@workspace:^, @oxide/escape-door-proof@workspace:escape-door-proof":
-  version: 0.0.0-use.local
-  resolution: "@oxide/escape-door-proof@workspace:escape-door-proof"
-  dependencies:
-    "@aztec/aztec.js": "npm:4.3.0"
-    "@aztec/bb.js": "npm:4.3.0"
-    "@aztec/constants": "npm:4.3.0"
-    "@aztec/foundation": "npm:4.3.0"
-    "@aztec/noir-noir_js": "npm:4.3.0"
-    "@aztec/stdlib": "npm:4.3.0"
-    "@oxide/oxide-lib": "workspace:^"
-    "@types/node": "npm:^22.15.17"
-    typescript: "npm:^5.3.3"
   languageName: unknown
   linkType: soft
 
@@ -5192,9 +5176,9 @@ __metadata:
     "@aztec/ethereum": "npm:4.3.0"
     "@aztec/foundation": "npm:4.3.0"
     "@aztec/stdlib": "npm:4.3.0"
-    "@oxide/escape-door-proof": "workspace:^"
     "@oxide/l1-contracts": "workspace:^"
     "@oxide/oxide-lib": "workspace:^"
+    "@oxide/refund-proof": "workspace:^"
     "@types/node": "npm:^22.15.17"
     typescript: "npm:^5.3.3"
   languageName: unknown
@@ -5218,6 +5202,22 @@ __metadata:
     jest: "npm:^30.0.0"
     typescript: "npm:^5.3.3"
     zod: "npm:^3.23.8"
+  languageName: unknown
+  linkType: soft
+
+"@oxide/refund-proof@workspace:^, @oxide/refund-proof@workspace:refund-proof":
+  version: 0.0.0-use.local
+  resolution: "@oxide/refund-proof@workspace:refund-proof"
+  dependencies:
+    "@aztec/aztec.js": "npm:4.3.0"
+    "@aztec/bb.js": "npm:4.3.0"
+    "@aztec/constants": "npm:4.3.0"
+    "@aztec/foundation": "npm:4.3.0"
+    "@aztec/noir-noir_js": "npm:4.3.0"
+    "@aztec/stdlib": "npm:4.3.0"
+    "@oxide/oxide-lib": "workspace:^"
+    "@types/node": "npm:^22.15.17"
+    typescript: "npm:^5.3.3"
   languageName: unknown
   linkType: soft
 

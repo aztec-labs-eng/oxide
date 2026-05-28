@@ -25,7 +25,7 @@ yarn workspace @oxide/scripts deploy:gen-eth-key
 ## 1. Deploy the bridge
 
 Bridge deployment lives in the `deploy/` orchestrator at the repo root. It deploys the
-per-version tuple — the two escape-door verifiers + `TEEPortal` on L1 (forge), then
+per-version tuple — the two refund verifiers + `TEEPortal` on L1 (forge), then
 `AssertedTokenContract` on L2 wired to the portal — and writes every address to
 version-scoped SSM (`/oxide/<env>/versions/<version>/*`):
 
@@ -35,8 +35,8 @@ deploy/deploy --version v4
 ```
 
 The demo ops below read the tuple from `.env`. Copy the deployed
-`TOKEN_ADDRESS` / `PREDICATE_ADDRESS` / `FROZEN_NOTES_ESCAPE_DOOR_VERIFIER_ADDRESS` /
-`FROZEN_MESSAGE_ESCAPE_DOOR_VERIFIER_ADDRESS` / `PORTAL_ADDRESS` / `L2_TOKEN_ADDRESS`
+`TOKEN_ADDRESS` / `PREDICATE_ADDRESS` / `FROZEN_NOTES_REFUND_VERIFIER_ADDRESS` /
+`FROZEN_DEPOSIT_REFUND_VERIFIER_ADDRESS` / `PORTAL_ADDRESS` / `L2_TOKEN_ADDRESS`
 into `.env` (the values are in SSM after a deploy).
 
 ## 2. Register the TEE enclave
