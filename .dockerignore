@@ -5,6 +5,9 @@
 yarn-project/*/dest
 yarn-project/*/.tsbuildinfo
 
+# Rust build outputs for the nsm-attest helper — rebuilt by the Rust stage.
+enclave/nsm-attest/target
+
 # Repo-level junk
 .git
 .github

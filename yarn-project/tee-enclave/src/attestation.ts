@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 const NSM_ATTEST_BIN = process.env.NSM_ATTEST_BIN ?? '/usr/bin/nsm-attest';
 
 /**
- * Attestation provider: shells out to the C helper that talks /dev/nsm via ioctl and prints the
+ * Attestation provider: shells out to the Rust helper that talks /dev/nsm via aws-nitro-enclaves-nsm-api and prints the
  * COSE_Sign1 document on stdout. The helper accepts the user_data hex on stdin.
  */
 export class NsmAttestationProvider implements AttestationProvider {
