@@ -292,12 +292,13 @@ The enclave calls `nsm-attest` to generate the boot attestation but never issues
 
 ## Response
 
-**Status:** Not actionable enclave-side; recommend dropping
-**Severity (revised):** INFORMATIONAL
+**Status:** Fix applied
 
-A defense-in-depth `DescribePCR` check was attempted in `nsm-attest.c`. The NSM hypervisor returns zero-byte responses to `DescribePCR` requests issued from inside an enclave (verified empirically: `Attestation` succeeds against the same `/dev/nsm` fd in the same boot, ruling out any kernel-driver, CBOR-encoding, or struct-layout issue). DescribePCR is exposed for host-side tooling like `nitro-cli describe-pcr`, but the in-guest NSM device drops the request silently. The check was therefore removed and the recommendation reverts to the analysis the original audit framed it as: AWS already locks PCRs 0..2 automatically before the enclave begins executing, and the attestation document binds the boot-time PCR values regardless of post-boot mutability, so no security boundary depends on a runtime re-check.
+`enclave/start.sh` invokes `/usr/bin/nsm-describe-pcrs` before the Node app generates its keypairs. The helper issues NSM `DescribePCR` for indices 0..2 via the `aws-nitro-enclaves-nsm-api` crate; a non-zero exit (any PCR returning `lock=false`, or an NSM error / unexpected response) aborts `start.sh` and the enclave never reaches the signing path. The lock bit is set by the hypervisor before user code runs and is independent of `--debug-mode`: only the PCR _data_ is zeroed in debug, the lock state is the same in both modes.
 
-**Action:** drop the finding. No code change ships for this one.
+The check is defense-in-depth — it fires only on a kernel/hypervisor regression where post-boot PCR mutation became possible, ruling out a class of attacks where in-enclave code could otherwise extend a PCR to mask its presence in a subsequent attestation.
+
+**Action:** `enclave/nsm-attest/src/bin/nsm-describe-pcrs.rs` ships as a statically-linked musl binary alongside `nsm-attest`; `enclave/start.sh` invokes it as a fatal pre-flight. DESIGN.md describes the boot-time guarantee.
 
 ---
 
