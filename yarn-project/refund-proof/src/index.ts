@@ -17,7 +17,7 @@ import { buildFrozenDepositRefundNoirInput } from './frozen_deposit_refund/noir_
 import type { FrozenDepositRefundProofInput, FrozenDepositRefundProofOptions } from './frozen_deposit_refund/types.js';
 import { RefundCircuit } from './frozen_notes_refund/artifact.js';
 import { buildNoirInput } from './frozen_notes_refund/noir_input.js';
-import type { RefundProofInput, RefundProofOptions } from './frozen_notes_refund/types.js';
+import type { FrozenNotesRefundProofInput, FrozenNotesRefundProofOptions } from './frozen_notes_refund/types.js';
 import { UnprocessedDepositRefundCircuit } from './unprocessed_deposit_refund/artifact.js';
 import { buildUnprocessedDepositRefundNoirInput } from './unprocessed_deposit_refund/noir_input.js';
 import type {
@@ -26,7 +26,11 @@ import type {
 } from './unprocessed_deposit_refund/types.js';
 
 export { RefundCircuit } from './frozen_notes_refund/artifact.js';
-export { RefundInputNote, type RefundProofInput, type RefundProofOptions } from './frozen_notes_refund/types.js';
+export {
+  RefundInputNote,
+  type FrozenNotesRefundProofInput,
+  type FrozenNotesRefundProofOptions,
+} from './frozen_notes_refund/types.js';
 export { FrozenDepositRefundCircuit } from './frozen_deposit_refund/artifact.js';
 export type { FrozenDepositRefundProofInput, FrozenDepositRefundProofOptions } from './frozen_deposit_refund/types.js';
 export { UnprocessedDepositRefundCircuit } from './unprocessed_deposit_refund/artifact.js';
@@ -37,8 +41,8 @@ export type {
 
 /** Run the circuit and return the proof bytes the L1 portal passes to `FrozenNotesRefundVerifier.HonkVerifier.verify`. */
 export async function generateFrozenNotesRefundProof(
-  input: RefundProofInput,
-  options: RefundProofOptions = {},
+  input: FrozenNotesRefundProofInput,
+  options: FrozenNotesRefundProofOptions = {},
 ): Promise<Buffer> {
   const inputMap = buildNoirInput(input) as InputMap;
   const { witness } = await new Noir(RefundCircuit).execute(inputMap);

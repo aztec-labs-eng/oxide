@@ -70,7 +70,7 @@ export class RefundInputNote {
   }
 }
 
-export interface RefundProofInput {
+export interface FrozenNotesRefundProofInput {
   chainId: bigint;
   rollupVersion: bigint;
   l2Token: AztecAddress;
@@ -82,6 +82,6 @@ export interface RefundProofInput {
   notes: Tuple<RefundInputNote, typeof FROZEN_NOTES_REFUND_NULLIFIER_COUNT>;
 }
 
-export interface RefundProofOptions {
+export interface FrozenNotesRefundProofOptions {
   logger?: Logger;
 }

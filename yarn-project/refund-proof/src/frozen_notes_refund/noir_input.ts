@@ -1,4 +1,4 @@
-// Translates the TS-side `RefundProofInput` into the structured `InputMap` shape that
+// Translates the TS-side `FrozenNotesRefundProofInput` into the structured `InputMap` shape that
 // `@aztec/noir-noir_js`'s `Noir.execute` expects for the frozen_notes_refund circuit. Field
 // names (snake_case) and nesting must match the noir struct layout in
 // `noir-projects/frozen_notes_refund/src/main.nr`.
@@ -7,11 +7,11 @@ import type { MembershipWitness } from '@aztec/foundation/trees';
 import type { PublicKeys } from '@aztec/stdlib/keys';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
-import type { RefundInputNote, RefundProofInput } from './types.js';
+import type { FrozenNotesRefundProofInput, RefundInputNote } from './types.js';
 
 /* eslint-disable camelcase */
 
-export function buildNoirInput(input: RefundProofInput): Record<string, unknown> {
+export function buildNoirInput(input: FrozenNotesRefundProofInput): Record<string, unknown> {
   return {
     chain_id: fieldStr(new Fr(input.chainId)),
     rollup_version: fieldStr(new Fr(input.rollupVersion)),
