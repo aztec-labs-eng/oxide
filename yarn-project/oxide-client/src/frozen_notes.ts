@@ -227,7 +227,7 @@ export async function buildFrozenNotesEscapeDoorProof(
     {
       chainId: portal.getChainId(),
       rollupVersion: await portal.getRollupVersion(),
-      contractAddress: args.contract,
+      l2Token: args.contract,
       archiveRoot,
       amount,
       l1Recipient: args.l1Recipient,

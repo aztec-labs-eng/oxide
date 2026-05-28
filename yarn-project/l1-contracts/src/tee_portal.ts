@@ -215,8 +215,8 @@ export class TEEPortalContract {
   async getFreezeArchive(): Promise<Fr> {
     return Fr.fromHexString(await this.portal.read.$freezeArchive());
   }
-  async getFreezeEpochOutHash(): Promise<Buffer32> {
-    return Buffer32.fromString(await this.portal.read.$freezeEpochOutHash());
+  async getFreezeCheckpointOutHash(): Promise<Buffer32> {
+    return Buffer32.fromString(await this.portal.read.$freezeCheckpointOutHash());
   }
 
   // ─── TEE bindings ──────────────────────────────────────────────────────────────────────────
@@ -510,12 +510,6 @@ export class TEEPortalContract {
     );
   }
 
-  /**
-   * Frozen L2->L1 withdraw finalisation: same shape as `withdraw` but takes both the freeze-time
-   * sibling path (`frozenPath`) and the live-outbox path (`currentPath`). Pass them equal when
-   * the message lives at the freeze epoch — the contract only checks the frozen path against
-   * the freeze epoch out hash in that case.
-   */
   async withdrawPendingMessage(
     recipient: EthAddress,
     amount: bigint,

@@ -78,7 +78,7 @@ describe('e2e_frozen_message_escape_door', () => {
     const aliceClaimReceipt = await bridgeA.claim(
       alice,
       ALICE_DEPOSIT_AMOUNT,
-      aliceDepositOnA.sharedSecret,
+      aliceDepositOnA.messageSecret,
       aliceDepositOnA.event!.leafIndex,
       aliceDepositOnA.event!.messageKey,
     );
@@ -109,7 +109,7 @@ describe('e2e_frozen_message_escape_door', () => {
         bridgeA.withdrawFrozenMessage({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: BOB_DEPOSIT_AMOUNT,
-          sharedSecret: bobDepositOnA.sharedSecret,
+          messageSecret: bobDepositOnA.messageSecret,
           l2Recipient: bob,
           messageKey: bobDepositOnA.event!.messageKey,
           messageLeafIndex: bobDepositOnA.event!.leafIndex,
@@ -138,7 +138,7 @@ describe('e2e_frozen_message_escape_door', () => {
       await bridgeA.withdrawFrozenMessage({
         l1Recipient: BOB_L1_RECIPIENT,
         amount: BOB_DEPOSIT_AMOUNT,
-        sharedSecret: bobDepositOnA.sharedSecret,
+        messageSecret: bobDepositOnA.messageSecret,
         l2Recipient: bob,
         messageKey: bobDepositOnA.event!.messageKey,
         messageLeafIndex: bobDepositOnA.event!.leafIndex,
@@ -155,14 +155,14 @@ describe('e2e_frozen_message_escape_door', () => {
     'Bob cannot replay the same frozen-message escape-door to drain twice',
     async () => {
       // The previous test already burned Bob's claim-nullifier slot in `$isForcedExitNullifierSpent`.
-      // A second submission with the same (sharedSecret, l2Recipient, amount, messageLeafIndex)
+      // A second submission with the same (messageSecret, l2Recipient, amount, messageLeafIndex)
       // recomputes the same siloed nullifier, and the L1 portal rejects with
       // `ForcedExitNullifierAlreadySpent`.
       await expect(
         bridgeA.withdrawFrozenMessage({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: BOB_DEPOSIT_AMOUNT,
-          sharedSecret: bobDepositOnA.sharedSecret,
+          messageSecret: bobDepositOnA.messageSecret,
           l2Recipient: bob,
           messageKey: bobDepositOnA.event!.messageKey,
           messageLeafIndex: bobDepositOnA.event!.leafIndex,
@@ -189,7 +189,7 @@ describe('e2e_frozen_message_escape_door', () => {
         bridgeA.withdrawFrozenMessage({
           l1Recipient: ALICE_L1_RECIPIENT,
           amount: ALICE_DEPOSIT_AMOUNT,
-          sharedSecret: aliceDepositOnA.sharedSecret,
+          messageSecret: aliceDepositOnA.messageSecret,
           l2Recipient: alice,
           messageKey: aliceDepositOnA.event!.messageKey,
           messageLeafIndex: aliceDepositOnA.event!.leafIndex,
@@ -217,7 +217,7 @@ describe('e2e_frozen_message_escape_door', () => {
       await bridgeB.withdrawFrozenMessage({
         l1Recipient: CAROL_L1_RECIPIENT,
         amount: CAROL_DEPOSIT_AMOUNT,
-        sharedSecret: carolDepositOnB.sharedSecret,
+        messageSecret: carolDepositOnB.messageSecret,
         l2Recipient: carol,
         messageKey: carolDepositOnB.event!.messageKey,
         messageLeafIndex: carolDepositOnB.event!.leafIndex,
@@ -230,9 +230,9 @@ describe('e2e_frozen_message_escape_door', () => {
   );
 
   it(
-    'a wrong (amount, sharedSecret) tuple recomputes to a different message and is rejected',
+    'a wrong (amount, messageSecret) tuple recomputes to a different message and is rejected',
     async () => {
-      // The bond between (sharedSecret, l2Recipient, amount, messageLeafIndex) and the message
+      // The bond between (messageSecret, l2Recipient, amount, messageLeafIndex) and the message
       // hash is what gates this route: tampering with any of them recomputes a different
       // recipient hash + content hash + message hash, which is then NOT in the inbox tree at the
       // freeze archive. The helper rejects client-side; an attacker can't construct a witness.
@@ -241,7 +241,7 @@ describe('e2e_frozen_message_escape_door', () => {
         bridgeA.withdrawFrozenMessage({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: wrongAmount, // mutated
-          sharedSecret: bobDepositOnA.sharedSecret,
+          messageSecret: bobDepositOnA.messageSecret,
           l2Recipient: bob,
           messageKey: bobDepositOnA.event!.messageKey,
           messageLeafIndex: bobDepositOnA.event!.leafIndex,

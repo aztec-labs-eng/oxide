@@ -151,7 +151,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const {
     receipt: depositReceipt,
     txHash: depositTxHash,
-    sharedSecret,
+    messageSecret,
     event: depositEvent,
   } = await l1Ops.deposit(portal, { recipient: operator.address, amount }, { waitForReceipt: true });
   console.log(`    deposit tx: ${depositTxHash} (block ${depositReceipt!.blockNumber})`);
@@ -168,7 +168,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const { receipt: claimReceipt } = await l2Ops.submit({ wallet, node, paymentMethod }, operator.address, {
     contract: l2Token,
     signer: teeSigner,
-    operations: [{ kind: 'claim', recipient: operator.address, amount, sharedSecret, messageLeafIndex, messageKey }],
+    operations: [{ kind: 'claim', recipient: operator.address, amount, messageSecret, messageLeafIndex, messageKey }],
   });
   console.log(`    claim tx: ${claimReceipt.txHash.toString()} (block ${claimReceipt.blockNumber})`);
 

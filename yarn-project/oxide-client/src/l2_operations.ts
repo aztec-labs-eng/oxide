@@ -48,7 +48,7 @@ export type Operation =
       /** L2 account that receives the minted note. */
       recipient: AztecAddress;
       amount: bigint;
-      sharedSecret: Fr;
+      messageSecret: Fr;
       /** Index of the L1 -> L2 message leaf returned by the inbox. */
       messageLeafIndex: bigint;
       /** Message-key hash the inbox emitted; used to fetch the membership witness. */
@@ -81,7 +81,7 @@ function buildOperationCall(contract: Contract, op: Operation, capsules: Capsule
   switch (op.kind) {
     case 'claim':
       return contract.methods
-        .claim(op.recipient, op.amount, op.sharedSecret, new Fr(op.messageLeafIndex))
+        .claim(op.recipient, op.amount, op.messageSecret, new Fr(op.messageLeafIndex))
         .with({ capsules });
     case 'transfer':
       return contract.methods.transfer_private_to_private(op.from, op.to, op.amount, 0).with({ capsules });
@@ -169,7 +169,7 @@ export async function submit(
       deposits.push({
         recipient: op.recipient,
         amount: op.amount,
-        sharedSecret: op.sharedSecret,
+        messageSecret: op.messageSecret,
         messageLeafIndex: op.messageLeafIndex,
         siblingPath: siblingPath.toTuple(),
       });

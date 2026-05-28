@@ -17,7 +17,7 @@ import { BRIDGE_CONSTANT_SECRET, BRIDGE_CONSTANT_SECRET_HASH, type BridgeContext
 /** Caller-supplied claim preimage for an L1->L2 deposit message: everything the L1 portal
  *  hashed into `recipientHash` at deposit time, plus the inbox leaf index. */
 export interface ClaimPreimage {
-  sharedSecret: Fr;
+  messageSecret: Fr;
   recipient: AztecAddress;
   amount: bigint;
   messageLeafIndex: Fr;
@@ -53,7 +53,7 @@ export function computeWithdrawMessageHash(bridge: BridgeContext, exit: ExitPrei
  * frozen-message-escape-door flows to pin a proof / signature to the exact deposit they refer to.
  */
 export function computeClaimMessageHash(bridge: BridgeContext, claim: ClaimPreimage): Fr {
-  const recipientHash = computeStealthRecipientHash(claim.sharedSecret, claim.recipient);
+  const recipientHash = computeStealthRecipientHash(claim.messageSecret, claim.recipient);
   const contentHash = getClaimContentHash(recipientHash, claim.amount);
   const message = new L1ToL2Message(
     new L1Actor(bridge.l1Portal, Number(bridge.l1ChainId)),

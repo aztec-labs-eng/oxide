@@ -241,7 +241,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
 /**
  * An L1 -> L2 deposit the TEE is asked to credit into a created note.
  *
- * `recipient`/`amount`/`sharedSecret` are the claim() preimage; the TEE rebuilds the
+ * `recipient`/`amount`/`messageSecret` are the claim() preimage; the TEE rebuilds the
  * stealth recipient hash + claim content hash from them and proves the resulting
  * message hash was inserted into the inbox via membership in the L1->L2 message tree
  * rooted in the operation's anchor block header.
@@ -249,7 +249,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
 export interface DepositClaim {
   recipient: AztecAddress;
   amount: bigint;
-  sharedSecret: Fr;
+  messageSecret: Fr;
   messageLeafIndex: bigint;
   siblingPath: Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>;
 }
@@ -258,7 +258,7 @@ export const DepositClaimSchema = zodFor<DepositClaim>()(
   z.object({
     recipient: AztecAddress.schema,
     amount: schemas.BigInt,
-    sharedSecret: schemas.Fr,
+    messageSecret: schemas.Fr,
     messageLeafIndex: schemas.BigInt,
     siblingPath: z
       .array(schemas.Fr)
@@ -498,7 +498,7 @@ export interface FrozenMessageEscapeDoorFinalizationInput extends FrozenAnchorIn
   l1Recipient: EthAddress;
   /** Original deposit's stealth secret. Combined with `l2Recipient` and the bound bridge context,
    *  must reconstruct the exact `recipientHash` the L1 portal hashed at deposit time. */
-  sharedSecret: Fr;
+  messageSecret: Fr;
   /** Original deposit's L2 recipient. */
   l2Recipient: AztecAddress;
   /** Sibling path + leaf index proving the deposit's message hash is in
@@ -514,7 +514,7 @@ export const FrozenMessageEscapeDoorFinalizationInputSchema = zodFor<FrozenMessa
     ...frozenAnchorInputSchemaShape,
     amount: schemas.BigInt,
     l1Recipient: EthAddress.schema,
-    sharedSecret: schemas.Fr,
+    messageSecret: schemas.Fr,
     l2Recipient: AztecAddress.schema,
     messageMembershipWitness: MembershipWitness.schemaFor(L1_TO_L2_MSG_TREE_HEIGHT),
     lowNullifierMembershipWitness: NullifierMembershipWitness.schema,

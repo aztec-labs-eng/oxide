@@ -144,8 +144,8 @@ pub contract AssertedToken {
     }
 
     // Consumes one L1 -> L2 claim message and credits `amount` into `recipient`'s
-    // private balance. The caller must know `shared_secret` - the L1 depositor
-    // derived `recipientHash` from the same shared_secret, so supplying the wrong
+    // private balance. The caller must know `message_secret` - the L1 depositor
+    // derived `recipientHash` from the same message_secret, so supplying the wrong
     // one produces a content hash that does not match any message in the inbox and
     // the `consume_l1_to_l2_message` call below reverts.
     //
@@ -157,12 +157,12 @@ pub contract AssertedToken {
     fn claim(
         recipient: AztecAddress,
         amount: u128,
-        shared_secret: Field,
+        message_secret: Field,
         message_leaf_index: Field,
     ) {
         let portal = self.storage.portal_address.read();
 
-        let content_hash = get_claim_content_hash(shared_secret, recipient, amount);
+        let content_hash = get_claim_content_hash(message_secret, recipient, amount);
 
         self.context.consume_l1_to_l2_message(
             content_hash,

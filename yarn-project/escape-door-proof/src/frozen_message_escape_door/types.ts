@@ -20,7 +20,7 @@ export interface FrozenMessageEscapeDoorProofInput {
   // Public inputs (must match `TEEPortal.withdrawFrozenMessage` layout).
   chainId: bigint;
   rollupVersion: bigint;
-  contractAddress: AztecAddress;
+  l2Token: AztecAddress;
   archiveRoot: Fr;
   amount: bigint;
   l1Recipient: EthAddress;
@@ -30,7 +30,7 @@ export interface FrozenMessageEscapeDoorProofInput {
   /** L1 portal that originated the deposit. Private; the membership check below pins it implicitly. */
   l1Portal: EthAddress;
   /** Stealth secret the depositor passed at deposit time. */
-  sharedSecret: Fr;
+  messageSecret: Fr;
   /** L2 recipient bound into the deposit's stealth recipient hash. */
   l2Recipient: AztecAddress;
   /**

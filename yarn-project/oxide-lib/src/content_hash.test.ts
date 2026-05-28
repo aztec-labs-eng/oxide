@@ -19,7 +19,7 @@ import { updateInlineTestData } from './testing/files.js';
 const NOIR_TEST_FILE = 'noir-projects/asserted_token_lib/src/content_hash.nr';
 
 // Arbitrary-but-fixed fixtures. Must match the `let fixture_*` values in the Noir #[test].
-const FIXTURE_SHARED_SECRET = Fr.fromHexString('0x1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff');
+const FIXTURE_MESSAGE_SECRET = Fr.fromHexString('0x1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff');
 const FIXTURE_L2_RECIPIENT = AztecAddress.fromField(
   Fr.fromHexString('0x0ead00000000000000000000000000000000000000000000000000000000bee0'),
 );
@@ -29,7 +29,7 @@ const FIXTURE_RANDOMNESS = Fr.fromHexString('0x222233334444555566667777888899990
 
 describe('content_hash TS ↔ Noir parity', () => {
   it('pins expected hashes for the Noir #[test]', () => {
-    const stealth = computeStealthRecipientHash(FIXTURE_SHARED_SECRET, FIXTURE_L2_RECIPIENT);
+    const stealth = computeStealthRecipientHash(FIXTURE_MESSAGE_SECRET, FIXTURE_L2_RECIPIENT);
     const claim = getClaimContentHash(stealth, FIXTURE_AMOUNT);
     const withdraw = getWithdrawContentHash(FIXTURE_L1_RECIPIENT, FIXTURE_AMOUNT, FIXTURE_RANDOMNESS);
 

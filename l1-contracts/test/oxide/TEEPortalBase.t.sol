@@ -69,7 +69,9 @@ abstract contract TEEPortalBase is Test {
     hex"0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30";
 
   event Initialized(bytes32 l2Bridge);
-  event Frozen(uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, bytes32 epochOutHash);
+  event Frozen(
+    uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, bytes32 checkpointOutHash
+  );
   event Deposit(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
   event TEEAdded(

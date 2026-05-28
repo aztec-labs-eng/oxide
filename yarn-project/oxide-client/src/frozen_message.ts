@@ -30,7 +30,7 @@ const logger = createLogger('oxide-client:frozen_message');
  * `archive` (the freeze archive). Pure client-side — no L1 calls. Pair with
  * `portal.withdrawFrozenMessage(...)` (or `l1Ops.withdrawFrozenMessage`) to submit.
  *
- * The caller supplies the original deposit's `(sharedSecret, l2Recipient, amount, messageKey,
+ * The caller supplies the original deposit's `(messageSecret, l2Recipient, amount, messageKey,
  * messageLeafIndex)`; the helper looks up the inbox membership witness and the low-nullifier
  * non-inclusion witness at the freeze archive's anchor block, then signs and proves.
  */
@@ -48,7 +48,7 @@ export async function buildFrozenMessageEscapeDoorProof(
     /** Original deposit's locked amount. Must equal what the L1 portal escrowed. */
     amount: bigint;
     /** Stealth secret the depositor passed at deposit time. */
-    sharedSecret: Fr;
+    messageSecret: Fr;
     /** L2 recipient bound into the deposit's stealth recipient hash. */
     l2Recipient: AztecAddress;
     /**
@@ -110,7 +110,7 @@ export async function buildFrozenMessageEscapeDoorProof(
     rollupVersion: await portal.getRollupVersion(),
   };
   const messageHash = computeClaimMessageHash(bridge, {
-    sharedSecret: args.sharedSecret,
+    messageSecret: args.messageSecret,
     recipient: args.l2Recipient,
     amount: args.amount,
     messageLeafIndex: new Fr(args.messageLeafIndex),
@@ -143,7 +143,7 @@ export async function buildFrozenMessageEscapeDoorProof(
     archiveRoot: args.archive.root,
     amount: args.amount,
     l1Recipient: args.l1Recipient,
-    sharedSecret: args.sharedSecret,
+    messageSecret: args.messageSecret,
     l2Recipient: args.l2Recipient,
     anchorBlockHeader: anchorBlock.header,
     anchorBlockHashMembershipWitness,
@@ -168,14 +168,14 @@ export async function buildFrozenMessageEscapeDoorProof(
     {
       chainId: portal.getChainId(),
       rollupVersion: await portal.getRollupVersion(),
-      contractAddress: args.contract,
+      l2Token: args.contract,
       archiveRoot: args.archive.root,
       amount: args.amount,
       l1Recipient: args.l1Recipient,
       blockHeader: anchorBlock.header,
       blockHeaderArchiveSiblingPath: anchorBlockHashMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
       l1Portal: portal.address,
-      sharedSecret: args.sharedSecret,
+      messageSecret: args.messageSecret,
       l2Recipient: args.l2Recipient,
       l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
       messageLeafIndex: new Fr(args.messageLeafIndex),

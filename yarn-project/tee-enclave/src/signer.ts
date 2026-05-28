@@ -347,7 +347,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     for (const deposit of deposits) {
       const claim = {
-        sharedSecret: deposit.sharedSecret,
+        messageSecret: deposit.messageSecret,
         recipient: deposit.recipient,
         amount: deposit.amount,
         messageLeafIndex: new Fr(deposit.messageLeafIndex),
@@ -742,7 +742,7 @@ export class LocalTeeSigner implements TeeSigner {
   ): Promise<FrozenMessageEscapeDoorFinalizationOutput> {
     const bridge = this.bridgeContext;
     const claim = {
-      sharedSecret: input.sharedSecret,
+      messageSecret: input.messageSecret,
       recipient: input.l2Recipient,
       amount: input.amount,
       messageLeafIndex: new Fr(input.messageMembershipWitness.leafIndex),
@@ -826,7 +826,7 @@ export class LocalTeeSigner implements TeeSigner {
     // 2.1 Recompute the deposit's L1->L2 message hash using the bound bridge context (never the caller's claim of
     // `l1_portal` — that's the implicit l1_portal binding we rely on).
     const messageHash = computeClaimMessageHash(bridge, {
-      sharedSecret: input.messageSecret,
+      messageSecret: input.messageSecret,
       recipient: input.l2Recipient,
       amount: input.amount,
       messageLeafIndex: input.messageLeafIndex,
