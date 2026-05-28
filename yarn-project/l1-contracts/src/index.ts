@@ -1,10 +1,12 @@
 export {
   CertManagerAbi,
   CertManagerBytecode,
-  FrozenNotesEscapeDoorVerifierAbi,
-  FrozenNotesEscapeDoorVerifierBytecode,
-  FrozenMessageEscapeDoorVerifierAbi,
-  FrozenMessageEscapeDoorVerifierBytecode,
+  FrozenNotesRefundVerifierAbi,
+  FrozenNotesRefundVerifierBytecode,
+  FrozenDepositRefundVerifierAbi,
+  FrozenDepositRefundVerifierBytecode,
+  UnprocessedDepositRefundVerifierAbi,
+  UnprocessedDepositRefundVerifierBytecode,
   MockCertManagerAbi,
   MockCertManagerBytecode,
   MockNitroValidatorAbi,
@@ -17,21 +19,18 @@ export {
   NitroValidatorBytecode,
   TEEPortalAbi,
   TEEPortalBytecode,
+  TestCertManagerAbi,
+  TestCertManagerBytecode,
 } from './artifacts.js';
 export {
   type AztecWiring,
   type DeployTEEPortalArgs,
-  type TestCertManagerRootArgs,
-  deployCertManager,
-  deployFrozenNotesEscapeDoorVerifier,
-  deployFrozenMessageEscapeDoorVerifier,
-  deployMockCertManager,
-  deployMockProofVerifier,
-  deployMockNitroValidator,
+  deployFrozenNotesRefundVerifier,
+  deployFrozenDepositRefundVerifier,
+  deployUnprocessedDepositRefundVerifier,
   deployMockPredicate,
   deployNitroValidator,
   deployTeePortal,
-  deployTestCertManager,
 } from './deploy/index.js';
 export { TEEPortalEventsAbi } from './events.js';
 export {

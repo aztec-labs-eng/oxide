@@ -1,10 +1,11 @@
 // A single bridge instance: one set of L1 contracts (OxideTestERC20 + TEEPortal +
-// FrozenNotes/FrozenMessage escape-door verifiers), one
+// FrozenNotes/FrozenDeposit refund verifiers), one
 // L2 `AssertedTokenContract`, and one TEE signer. Token operations delegate to `@oxide/oxide-client/operations`
-// so the production wire-up (reset_note_index, strict-mode capsule, BatchCall layout) is what's tested.
+// so the production wire-up (reset_randomness_index, strict-mode capsule, BatchCall layout) is what's tested.
 import { InitialAccountData } from '@aztec/accounts/testing';
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
+import { InboxContract } from '@aztec/ethereum/contracts';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
@@ -23,6 +24,7 @@ import type { GetContractReturnType } from 'viem';
 
 import { AssertedTokenContract } from '../../artifacts/AssertedToken.js';
 import type { DeployedBridgeL1Contracts } from './bridge_factory.js';
+import { buildInboxSiblingPath } from './inbox_sibling_path.js';
 import type { RollupSetup } from './rollup_setup.js';
 
 /**
@@ -49,19 +51,20 @@ export function makeSpendMetadataResolver(initialFundedAccounts: InitialAccountD
 export interface FreezeResult {
   /** Checkpoint at which the portal froze; used to look up the matching archive on the rollup. */
   checkpointNumber: CheckpointNumber;
-  /** Archive root the portal captured at freeze time; the escape-door proof must verify against this. */
+  /** Archive root the portal captured at freeze time; the refund proof must verify against this. */
   archiveRoot: Fr;
 }
 
 /**
  * A single bridge instance produced by `BridgeFactory.deployBridge(...)`. Bound to one set of L1 contracts
- * (OxideTestERC20 + TEEPortal + FrozenNotes/FrozenMessage escape-door verifiers), one L2 `AssertedTokenContract`,
+ * (OxideTestERC20 + TEEPortal + FrozenNotes/FrozenDeposit refund verifiers), one L2 `AssertedTokenContract`,
  * and one TEE signer; uses the supplied `RollupSetup` for shared rollup/accounts/wallet/aztecNode access.
  */
 export class Bridge {
   readonly predicateAddress: EthAddress;
-  readonly frozenNotesEscapeDoorVerifierAddress: EthAddress;
-  readonly frozenMessageEscapeDoorVerifierAddress: EthAddress;
+  readonly frozenNotesRefundVerifierAddress: EthAddress;
+  readonly frozenDepositRefundVerifierAddress: EthAddress;
+  readonly unprocessedDepositRefundVerifierAddress: EthAddress;
   readonly portal: TEEPortalContract;
   readonly token: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>;
   readonly resolveSpendMetadata: SpendMetadataResolver;
@@ -85,8 +88,9 @@ export class Bridge {
     public readonly deployer: AztecAddress,
   ) {
     this.predicateAddress = l1Contracts.predicateAddress;
-    this.frozenNotesEscapeDoorVerifierAddress = l1Contracts.frozenNotesEscapeDoorVerifierAddress;
-    this.frozenMessageEscapeDoorVerifierAddress = l1Contracts.frozenMessageEscapeDoorVerifierAddress;
+    this.frozenNotesRefundVerifierAddress = l1Contracts.frozenNotesRefundVerifierAddress;
+    this.frozenDepositRefundVerifierAddress = l1Contracts.frozenDepositRefundVerifierAddress;
+    this.unprocessedDepositRefundVerifierAddress = l1Contracts.unprocessedDepositRefundVerifierAddress;
     this.portal = l1Contracts.portal;
     this.token = l1Contracts.token;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.context.initialFundedAccounts);
@@ -96,19 +100,23 @@ export class Bridge {
    * L1 deposit: lock `amount` of underlying ERC20 in the portal, addressed (via stealth recipient
    * hash) to `recipient`. Delegates to `oxide-client::l1Ops.deposit`.
    */
-  async deposit(recipient: AztecAddress, amount: bigint, sharedSecret: Fr = Fr.random()): Promise<l1Ops.DepositResult> {
-    return await l1Ops.deposit(this.portal, { recipient, amount, sharedSecret }, { waitForReceipt: true });
+  async deposit(
+    recipient: AztecAddress,
+    amount: bigint,
+    messageSecret: Fr = Fr.random(),
+  ): Promise<l1Ops.DepositResult> {
+    return await l1Ops.deposit(this.portal, { recipient, amount, messageSecret }, { waitForReceipt: true });
   }
 
   /** L2 claim of an L1 -> L2 deposit message. Delegates to `oxide-client::l2Ops.submit`. */
   async claim(
     recipient: AztecAddress,
     amount: bigint,
-    sharedSecret: Fr,
+    messageSecret: Fr,
     messageLeafIndex: bigint,
     messageKey: Fr,
   ): Promise<TxReceipt> {
-    const { receipt } = await this.claimOps(recipient, amount, sharedSecret, messageLeafIndex, messageKey).submit(
+    const { receipt } = await this.claimOps(recipient, amount, messageSecret, messageLeafIndex, messageKey).submit(
       recipient,
     );
     return receipt;
@@ -121,7 +129,7 @@ export class Bridge {
   }
 
   /**
-   * L2 -> L1 withdraw initiation: burns notes on L2 and emits the L2 -> L1 exit message. The L1
+   * L2 -> L1 withdraw initiation: burns notes on L2 and emits the L2 -> L1 withdrawal message. The L1
    * finalize step is `completeWithdraw` (normal) or `completeFrozenWithdraw` (after a freeze).
    * Delegates to `oxide-client::l2Ops.submit`.
    */
@@ -132,8 +140,8 @@ export class Bridge {
   // ---------- batch builder: stage ops, then flush with `submit` ----------
 
   /** Stage an L1 -> L2 deposit claim onto the pending-ops buffer. Send with {@link submit}. */
-  claimOps(recipient: AztecAddress, amount: bigint, sharedSecret: Fr, messageLeafIndex: bigint, messageKey: Fr): this {
-    this.pendingOperations.push({ kind: 'claim', recipient, amount, sharedSecret, messageLeafIndex, messageKey });
+  claimOps(recipient: AztecAddress, amount: bigint, messageSecret: Fr, messageLeafIndex: bigint, messageKey: Fr): this {
+    this.pendingOperations.push({ kind: 'claim', recipient, amount, messageSecret, messageLeafIndex, messageKey });
     return this;
   }
 
@@ -171,11 +179,11 @@ export class Bridge {
 
   /**
    * L1 finalize for the normal (non-frozen) withdraw path: fetches the L2 -> L1 outbox witness,
-   * signs the exit finalization, and submits TEEPortal.withdraw.
+   * signs the withdrawal finalization, and submits TEEPortal.withdraw.
    * Caller MUST have already run `rollupSetup.waitForReceiptProven(initiation.receipt)` so the withdraw block's archive
    * is committed on L1 — otherwise the outbox witness lookup spins until it times out.
    */
-  async completeWithdraw(initiation: l1Ops.WithdrawInitiation, l1Recipient: EthAddress, amount: bigint): Promise<void> {
+  async completeWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
     const { aztecNode } = this.rollupSetup.context;
 
     // The outbox membership witness l1Ops.withdraw looks up is only available once the burn
@@ -189,7 +197,7 @@ export class Bridge {
     await this.rollupSetup.ensureArchiveForBlock(withdrawBlock.number);
     const archiveRoot = await this.rollupSetup.rollup.archiveAt(withdrawBlock.checkpointNumber);
 
-    await l1Ops.withdraw(this.l1Ctx(), { initiation, archiveRoot, l1Recipient, amount }, { waitForReceipt: true });
+    await l1Ops.withdraw(this.l1Ctx(), { initiation, archiveRoot, withdrawalIndex }, { waitForReceipt: true });
   }
 
   /**
@@ -198,7 +206,7 @@ export class Bridge {
    * burn checkpoint, and submits TEEPortal.withdraw via `l1Ops.withdrawPublished`. Same on-chain
    * effect as `completeWithdraw` but exercises the path a third-party finalizer would use.
    */
-  async completeWithdrawPublished(burnTxHash: TxHash): Promise<void> {
+  async completeWithdrawPublished(burnTxHash: TxHash, withdrawalIndex: number): Promise<void> {
     const { aztecNode } = this.rollupSetup.context;
     const burnReceipt = await aztecNode.getTxReceipt(burnTxHash);
     await this.rollupSetup.assertReceiptProven(burnReceipt);
@@ -210,11 +218,15 @@ export class Bridge {
     await this.rollupSetup.ensureArchiveForBlock(burnBlock.number);
     const archiveRoot = await this.rollupSetup.rollup.archiveAt(burnBlock.checkpointNumber);
 
-    await l1Ops.withdrawPublished(this.l1Ctx(), { txHash: burnTxHash, archiveRoot }, { waitForReceipt: true });
+    await l1Ops.withdrawPublished(
+      this.l1Ctx(),
+      { txHash: burnTxHash, archiveRoot, withdrawalIndex },
+      { waitForReceipt: true },
+    );
   }
 
   /**
-   * Freeze the L1 portal: subsequent deposits/claims revert and an escape-door withdrawal becomes the
+   * Freeze the L1 portal: subsequent deposits/claims revert and an refund withdrawal becomes the
    * only way out. Returns the freeze archive root the portal captured.
    */
   async freeze(): Promise<Fr> {
@@ -233,8 +245,8 @@ export class Bridge {
 
   /**
    * Read the frozen archive from the portal as a full `ArchiveRef` — it's the rollup's current
-   * proven checkpoint at freeze time and what `withdrawFrozenNotes` will verify against. Used by
-   * the escape-door test that drives `buildFrozenNotesEscapeDoorProof` directly; the regular bridge helpers
+   * proven checkpoint at freeze time and what `refundFrozenNotes` will verify against. Used by
+   * the refund test that drives `buildFrozenNotesRefundProof` directly; the regular bridge helpers
    * only need the root and route through `ensureFreezeArchiveResolvable` instead.
    */
   async getFrozenArchive(): Promise<ArchiveRef> {
@@ -244,8 +256,8 @@ export class Bridge {
 
   /**
    * Nudge the test sequencer until the freeze archive's witness-reference block is on chain, then
-   * return the freeze archive root. Required before any `l1Ops.withdraw*PendingMessage` /
-   * `withdrawFrozenNotes` call in this fixture — those APIs read the freeze archive root directly
+   * return the freeze archive root. Required before any `l1Ops.refundWithdrawal` /
+   * `refundFrozenNotes` call in this fixture — those APIs read the freeze archive root directly
    * from the portal and resolve it once internally, which fails in this test env if no block has
    * been produced after the freeze checkpoint.
    */
@@ -262,37 +274,33 @@ export class Bridge {
   /**
    * L1 finalize for the frozen withdraw path: assumes `freeze()` has already been called AND that
    * the burn block has been proven (caller is responsible for `rollupSetup.waitForReceiptProven`
-   * BEFORE freezing — otherwise the freeze archive won't include the burn). Signs a frozen-exit
-   * finalization against the freeze archive and submits TEEPortal.withdrawPendingMessage.
-   * `l1Ops.withdrawPendingMessage` reads the freeze archive root directly from the portal; this
+   * BEFORE freezing — otherwise the freeze archive won't include the burn). Signs a frozen-withdrawal
+   * finalization against the freeze archive and submits TEEPortal.refundWithdrawal.
+   * `l1Ops.refundWithdrawal` reads the freeze archive root directly from the portal; this
    * helper only nudges the sequencer so its `resolveArchive` succeeds.
    */
-  async completeFrozenWithdraw(
-    initiation: l1Ops.WithdrawInitiation,
-    l1Recipient: EthAddress,
-    amount: bigint,
-  ): Promise<void> {
-    // The outbox membership witness l1Ops.withdrawPendingMessage looks up is only available
+  async completeFrozenWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
+    // The outbox membership witness l1Ops.refundWithdrawal looks up is only available
     // once the burn epoch is proven (which must have happened BEFORE the freeze so the freeze
     // archive includes the burn).
     await this.rollupSetup.assertReceiptProven(initiation.receipt);
     await this.ensureFreezeArchiveResolvable();
 
-    await l1Ops.withdrawPendingMessage(this.l1Ctx(), { initiation, l1Recipient, amount }, { waitForReceipt: true });
+    await l1Ops.refundWithdrawal(this.l1Ctx(), { initiation, withdrawalIndex }, { waitForReceipt: true });
   }
 
   /**
-   * Frozen-notes forced exit on the (already-frozen) L1 portal. Builds the TEE-signed finalisation
-   * + escape-door proof for `notes` internally, then submits TEEPortal.withdrawFrozenNotes. Caller
-   * picks which notes to escape — enumerate via `getFrozenNotesEscapeDoorCandidates` and optionally filter.
+   * Frozen-notes refund on the (already-frozen) L1 portal. Builds the TEE-signed finalisation
+   * + refund proof for `notes` internally, then submits TEEPortal.refundFrozenNotes. Caller
+   * picks which notes to escape — enumerate via `getFrozenNotesRefundCandidates` and optionally filter.
    */
-  async withdrawFrozenNotes(
+  async refundFrozenNotes(
     owner: AztecAddress,
     l1Recipient: EthAddress,
     notes: NullificationEffectData[],
   ): Promise<void> {
     await this.ensureFreezeArchiveResolvable();
-    await l1Ops.withdrawFrozenNotes(
+    await l1Ops.refundFrozenNotes(
       this.l1Ctx(),
       {
         owner,
@@ -305,23 +313,23 @@ export class Bridge {
   }
 
   /**
-   * Frozen-message exit on the (already-frozen) L1 portal. Builds the TEE-signed finalisation
+   * Frozen-deposit refund on the (already-frozen) L1 portal. Builds the TEE-signed finalisation
    * + Noir proof for a single L1->L2 deposit that never landed on L2 before freeze and submits
-   * `TEEPortal.withdrawFrozenMessage` to refund `amount` to `l1Recipient`. Resolves the
+   * `TEEPortal.refundFrozenDeposit` to refund `amount` to `l1Recipient`. Resolves the
    * `l2Recipient`'s address preimage + master tagging secret key from `initialFundedAccounts` for
    * the second-factor Schnorr signature the circuit verifies under `tpk_m`.
    */
-  async withdrawFrozenMessage(args: {
+  async refundFrozenDeposit(args: {
     l1Recipient: EthAddress;
     amount: bigint;
-    sharedSecret: Fr;
+    messageSecret: Fr;
     l2Recipient: AztecAddress;
     messageKey: Fr;
     messageLeafIndex: bigint;
   }): Promise<void> {
     await this.ensureFreezeArchiveResolvable();
-    const recipient = await this.resolveFrozenMessageRecipient(args.l2Recipient);
-    await l1Ops.withdrawFrozenMessage(
+    const recipient = await this.getFundedAccountsCompleteAddressAndTsk(args.l2Recipient);
+    await l1Ops.refundFrozenDeposit(
       this.l1Ctx(),
       {
         ...args,
@@ -332,14 +340,42 @@ export class Bridge {
     );
   }
 
+  async refundUnprocessedDeposit(args: {
+    l1Recipient: EthAddress;
+    amount: bigint;
+    messageSecret: Fr;
+    l2Recipient: AztecAddress;
+    messageLeafIndex: bigint;
+  }): Promise<void> {
+    await this.ensureFreezeArchiveResolvable();
+    const recipient = await this.getFundedAccountsCompleteAddressAndTsk(args.l2Recipient);
+    const inbox = this.inboxContract();
+    const inboxSiblingPath = await buildInboxSiblingPath(inbox, args.messageLeafIndex);
+    await l1Ops.refundUnprocessedDeposit(
+      this.l1Ctx(),
+      {
+        ...args,
+        l2RecipientAddressPreimage: recipient.addressPreimage,
+        l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+        inboxSiblingPath,
+      },
+      { waitForReceipt: true },
+    );
+  }
+
   /**
-   * Resolve a funded account's address preimage and master tagging secret key by address. Used by
-   * {@link withdrawFrozenMessage} to feed the frozen-message escape-door circuit's second-factor
-   * signature. Delegates to oxide-client's {@link buildSpendMetadata} so the key derivation matches
-   * the production code path; `creationTxHash` isn't used by the frozen-message route, so any
-   * placeholder works there.
+   * Read the L1 Inbox's `inProgress` checkpoint number.
    */
-  private async resolveFrozenMessageRecipient(
+  async getInboxInProgress(): Promise<bigint> {
+    return (await this.inboxContract().getState()).treeInProgress;
+  }
+
+  private inboxContract(): InboxContract {
+    const { l1Client, l1ContractAddresses } = this.rollupSetup.context.deployL1ContractsValues;
+    return new InboxContract(l1Client, l1ContractAddresses.inboxAddress);
+  }
+
+  private async getFundedAccountsCompleteAddressAndTsk(
     l2Recipient: AztecAddress,
   ): Promise<{ addressPreimage: CompleteAddress; masterTaggingSecretKey: GrumpkinScalar }> {
     const entry = this.rollupSetup.context.initialFundedAccounts.find(a => a.address.equals(l2Recipient));
@@ -370,7 +406,7 @@ export class Bridge {
 
   /**
    * Read the L1 portal's underlying ERC20 balance — the total amount currently locked in this bridge.
-   * Increases on `deposit`, decreases on `completeWithdraw` / `completeFrozenWithdraw` / `withdrawFrozenNotes`.
+   * Increases on `deposit`, decreases on `completeWithdraw` / `completeFrozenWithdraw` / `refundFrozenNotes`.
    */
   async getBridgeBalance(): Promise<bigint> {
     return (await this.token.read.balanceOf([this.portal.address.toString()])) as bigint;
@@ -384,8 +420,8 @@ export class Bridge {
     return { wallet, node: aztecNode };
   }
 
-  /** L1SubmitContext shape oxide-client `l1Ops.*` (withdraw / withdrawPendingMessage /
-   *  withdrawFrozenNotes) expects. */
+  /** L1SubmitContext shape oxide-client `l1Ops.*` (withdraw / refundWithdrawal /
+   *  refundFrozenNotes) expects. */
   private l1Ctx(): l1Ops.L1SubmitContext {
     return {
       portal: this.portal,

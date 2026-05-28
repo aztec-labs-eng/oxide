@@ -5,7 +5,7 @@ import { L2Block } from '@aztec/stdlib/block';
 import type { BlockResponse } from '@aztec/stdlib/interfaces/client';
 
 /**
- * Minimum archive info every TEE-signed L1 finalization / forced-exit proof needs: the archive
+ * Minimum archive info every TEE-signed L1 finalization / refund proof needs: the archive
  * root (the public input the on-chain verifier checks against), the checkpoint it was committed
  * at, and the two surrounding L2 blocks (the operation anchor on one side, the membership-witness
  * reference on the other). Bundling them up here lets downstream helpers derive ancestry +
@@ -14,7 +14,7 @@ import type { BlockResponse } from '@aztec/stdlib/interfaces/client';
 export interface ArchiveRef {
   root: Fr;
   checkpointNumber: CheckpointNumber;
-  /** Last L2 block of the checkpoint; used as the operation anchor by the forced-exit proof. */
+  /** Last L2 block of the checkpoint; used as the operation anchor by the refund proof. */
   checkpointEndBlock: L2Block;
   /** Block whose `lastArchive.root` equals `root`; used as the membership witness reference. */
   witnessReferenceBlock: L2Block;

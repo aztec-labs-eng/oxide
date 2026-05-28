@@ -12,8 +12,8 @@ const DOMAIN_MAGIC: Buffer = Buffer.from([
   0x4f, 0x58, 0x49, 0x44, 0x45, 0x5f, 0x42, 0x52, 0x49, 0x44, 0x47, 0x45, 0x5f, 0x56, 0x31, 0x00,
 ]);
 
-export function computeStealthRecipientHash(sharedSecret: Fr, recipient: AztecAddress): Fr {
-  const bytes = Buffer.concat([DOMAIN_MAGIC, sharedSecret.toBuffer(), recipient.toField().toBuffer()]);
+export function computeStealthRecipientHash(messageSecret: Fr, recipient: AztecAddress): Fr {
+  const bytes = Buffer.concat([DOMAIN_MAGIC, messageSecret.toBuffer(), recipient.toField().toBuffer()]);
   return sha256ToField([bytes]);
 }
 
@@ -23,8 +23,13 @@ export function getClaimContentHash(recipientHash: Fr, amount: bigint): Fr {
   return sha256ToField([bytes]);
 }
 
-export function getWithdrawContentHash(l1Recipient: EthAddress, amount: bigint): Fr {
-  const selector = keccak256(Buffer.from('withdraw(address,uint256)')).subarray(0, 4);
-  const bytes = Buffer.concat([selector, l1Recipient.toField().toBuffer(), new Fr(amount).toBuffer()]);
+export function getWithdrawContentHash(l1Recipient: EthAddress, amount: bigint, randomness: Fr): Fr {
+  const selector = keccak256(Buffer.from('withdraw(address,uint256,uint256)')).subarray(0, 4);
+  const bytes = Buffer.concat([
+    selector,
+    l1Recipient.toField().toBuffer(),
+    new Fr(amount).toBuffer(),
+    randomness.toBuffer(),
+  ]);
   return sha256ToField([bytes]);
 }

@@ -8,10 +8,19 @@ import { setupContext } from '../lib/setup.js';
 
 async function main() {
   const burnTxHashStr = process.argv[2];
-  if (!burnTxHashStr) {
-    throw new Error('Usage: yarn workspace @oxide/scripts ops:withdraw-finalize <burn-tx-hash>');
+  const withdrawalIndexStr = process.argv[3];
+  if (!burnTxHashStr || withdrawalIndexStr === undefined) {
+    throw new Error(
+      'Usage: yarn workspace @oxide/scripts ops:withdraw-finalize <burn-tx-hash> <withdrawal-index>\n' +
+        '  <withdrawal-index> selects which `publish_withdrawal` entry to finalize on a burn tx that ' +
+        'emitted multiple withdrawals. Use 0 for the only/first withdrawal.',
+    );
   }
   const burnTxHash = TxHash.fromString(burnTxHashStr);
+  const withdrawalIndex = Number.parseInt(withdrawalIndexStr, 10);
+  if (!Number.isInteger(withdrawalIndex) || withdrawalIndex < 0) {
+    throw new Error(`withdrawal-index must be a non-negative integer, got: ${withdrawalIndexStr}`);
+  }
 
   const { node, info, l1Client, teeSigner, portal, l2Token } = await setupContext({
     tee: true,
@@ -40,10 +49,10 @@ async function main() {
     throw new Error(`Archive for checkpoint ${burnCheckpoint} not yet committed on L1`);
   }
 
-  console.log('Submitting portal.withdraw on L1...');
+  console.log(`Submitting portal.withdraw on L1 (withdrawal index ${withdrawalIndex})...`);
   const { txHash } = await l1Ops.withdrawPublished(
     { portal, node, signer: teeSigner, contract: l2Token.address },
-    { txHash: burnTxHash, archiveRoot },
+    { txHash: burnTxHash, archiveRoot, withdrawalIndex },
     { waitForReceipt: true },
   );
   console.log(`Done. L1 withdraw tx: ${txHash}`);

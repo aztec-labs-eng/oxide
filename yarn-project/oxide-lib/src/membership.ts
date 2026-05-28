@@ -3,8 +3,9 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { ARCHIVE_HEIGHT, DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
 import type { BaseFr } from '@aztec/foundation/curves/bn254';
 import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
-import { type MembershipWitness, computeRootFromSiblingPath } from '@aztec/foundation/trees';
+import { MembershipWitness, computeRootFromSiblingPath } from '@aztec/foundation/trees';
 import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
+import type { BlockHeader } from '@aztec/stdlib/tx';
 
 type BufHasher = (left: Buffer, right: Buffer) => Promise<Buffer>;
 
@@ -79,6 +80,39 @@ export async function verifyArchiveMembership({
     expectedRoot,
     label,
     hasher: merkleHashBuffers,
+  });
+}
+
+/**
+ * TS-side mirror of `refund_lib::assert_block_header_is_frozen_archive_tip`. Constrains
+ * `anchorBlockHeader` to be the right-most leaf of the archive whose root is `frozenArchiveRoot`.
+ */
+export async function verifyAnchorBlockIsFrozenArchiveTip({
+  anchorBlockHeader,
+  archiveMembershipWitness,
+  frozenArchiveRoot,
+}: {
+  anchorBlockHeader: BlockHeader;
+  archiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
+  frozenArchiveRoot: Fr;
+}): Promise<void> {
+  const blockHash = await anchorBlockHeader.hash();
+  const witness = new MembershipWitness<typeof ARCHIVE_HEIGHT>(
+    ARCHIVE_HEIGHT,
+    BigInt(anchorBlockHeader.getBlockNumber()),
+    archiveMembershipWitness.siblingPath,
+  );
+  await verifyArchiveMembership({
+    blockHash,
+    witness,
+    expectedRoot: frozenArchiveRoot,
+    label: 'frozen archive tip',
+  });
+  await verifyArchiveMembership({
+    blockHash: Fr.zero(),
+    witness,
+    expectedRoot: anchorBlockHeader.lastArchive.root,
+    label: 'frozen archive tip was previously zero',
   });
 }
 

@@ -13,13 +13,7 @@ import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
 
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
-import type {
-  DepositClaim,
-  OutboxExit,
-  SignTokenOperationOutput,
-  TeeSigner,
-  TokenOperation,
-} from '@oxide/oxide-lib/types.js';
+import type { DepositClaim, SignTokenOperationOutput, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
 import { TEEMetadata } from '@oxide/oxide-lib/types.js';
 
 import {
@@ -27,10 +21,10 @@ import {
   WITHDRAWAL_SIGNATURE_CAPSULE_SLOT,
   buildSeedCapsule,
   buildStrictModeCapsule,
-  buildTeeExitMessageHashesCapsule,
   buildTeeMetadataCapsule,
   buildTeeNotesCapsule,
   buildTeeRequiredNullifiersCapsule,
+  buildTeeWithdrawalMessageHashesCapsule,
 } from './capsules.js';
 import { type SpendMetadataResolver, buildTokenOperation, collectTokenEffects } from './token_operations_collector.js';
 
@@ -45,7 +39,7 @@ export interface L2SubmitContext {
 
 /**
  * One contract call within a submission's operation list. Each variant maps to exactly one
- * `AssertedTokenContract` method; the bridge assertions (deposits, exits) the TEE balance
+ * `AssertedTokenContract` method; the bridge assertions (deposits, withdrawals) the TEE balance
  * invariant checks are inferred from the variants present.
  */
 export type Operation =
@@ -54,7 +48,7 @@ export type Operation =
       /** L2 account that receives the minted note. */
       recipient: AztecAddress;
       amount: bigint;
-      sharedSecret: Fr;
+      messageSecret: Fr;
       /** Index of the L1 -> L2 message leaf returned by the inbox. */
       messageLeafIndex: bigint;
       /** Message-key hash the inbox emitted; used to fetch the membership witness. */
@@ -77,7 +71,7 @@ export type Operation =
 
 export interface SubmitResult {
   receipt: TxReceipt;
-  /** Fully hydrated and signed operation for this token (notes, exits, deposits, etc.). */
+  /** Fully hydrated and signed operation for this token (notes, withdrawals, deposits, etc.). */
   tokenOperation: TokenOperation;
   /** TEE signatures, indexed in operation order. */
   signOutput: SignTokenOperationOutput;
@@ -87,7 +81,7 @@ function buildOperationCall(contract: Contract, op: Operation, capsules: Capsule
   switch (op.kind) {
     case 'claim':
       return contract.methods
-        .claim(op.recipient, op.amount, op.sharedSecret, new Fr(op.messageLeafIndex))
+        .claim(op.recipient, op.amount, op.messageSecret, new Fr(op.messageLeafIndex))
         .with({ capsules });
     case 'transfer':
       return contract.methods.transfer_private_to_private(op.from, op.to, op.amount, 0).with({ capsules });
@@ -103,14 +97,14 @@ function buildOperationCall(contract: Contract, op: Operation, capsules: Capsule
  * unconstrained.
  *
  * Pipeline:
- *   1. `[reset_note_index, ...opSim]` is simulated.
+ *   1. `[reset_randomness_index, ...opSim]` is simulated.
  *   2. `collectTokenEffects` squashes same-tx / same-phase create+nullify pairs. Squashed
  *      insertions need dummy signature capsules so strict-mode `load_signature` doesn't trip.
  *   3. `buildTokenOperation` + TEE sign.
- *   4. `[reset_note_index, ...opReal, publish_da]` is sent. Calls carry the seed capsule,
+ *   4. `[reset_randomness_index, ...opReal, publish_da]` is sent. Calls carry the seed capsule,
  *      strict-mode capsule, real signature capsules, dummy capsules for transient insertions,
  *      and (for `withdraw` operations) a per-withdraw signature capsule keyed by content hash
- *      so `publish_withdrawal` can emit the exit signature.
+ *      so `publish_withdrawal` can emit the withdrawal signature.
  */
 export async function submit(
   ctx: L2SubmitContext,
@@ -140,7 +134,7 @@ export async function submit(
   const fee = paymentMethod ? { paymentMethod } : undefined;
 
   const seedCapsule = buildSeedCapsule(contract.address);
-  const resetCall = contract.methods.reset_note_index();
+  const resetCall = contract.methods.reset_randomness_index();
 
   // 1. Build + run simulation.
   const simBatchCalls: ContractFunctionInteraction[] = [resetCall];
@@ -156,10 +150,10 @@ export async function submit(
   // 2. Effects collection (filters offchain effects by contract address).
   const collected = collectTokenEffects(contract.address, simResult.offchainEffects);
 
-  // Bridge assertions: claims need an inbox membership witness; withdraws flatten straight
-  // into the exit list.
+  // Bridge assertions: claims need an inbox membership witness fetched from the node. Withdrawals
+  // flow through the offchain `WithdrawalEffect` the collector already parsed (with the
+  // contract-derived per-withdrawal randomness), so no handrolled withdrawals accumulator here.
   const deposits: DepositClaim[] = [];
-  const exits: OutboxExit[] = [];
   for (const op of operations) {
     if (op.kind === 'claim') {
       const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, op.messageKey);
@@ -175,12 +169,10 @@ export async function submit(
       deposits.push({
         recipient: op.recipient,
         amount: op.amount,
-        sharedSecret: op.sharedSecret,
+        messageSecret: op.messageSecret,
         messageLeafIndex: op.messageLeafIndex,
         siblingPath: siblingPath.toTuple(),
       });
-    } else if (op.kind === 'withdraw') {
-      exits.push({ l1Recipient: op.l1Recipient, amount: op.amount });
     }
   }
 
@@ -202,13 +194,10 @@ export async function submit(
     anchorBlockHeader,
     collected,
     spendMetadata,
-    {
-      deposits,
-      exits,
-    },
+    { deposits },
   );
   const signOutput = await signer.signTokenOperation(tokenOperation);
-  const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } = signOutput;
+  const { signatures, requiredNullifiers, teeNotes, withdrawalMessageHashes } = signOutput;
 
   // 4. Build + run the real send.
   // Real signature capsules cover post-squash insertions; dummies cover transient pairs.
@@ -226,16 +215,16 @@ export async function submit(
     }),
   );
 
-  // `publish_withdrawal` (called from `withdraw`) reads the exit signature from a capsule
-  // keyed by the withdraw content hash and emits it in the public withdrawal log, so a third
-  // party can finalize on L1 from just the burn tx hash. Exit signatures are emitted by the
-  // TEE in the same order as the withdraw operations in `operations`.
-  const withdrawOps = operations.filter((op): op is Extract<Operation, { kind: 'withdraw' }> => op.kind === 'withdraw');
+  // `publish_withdrawal` (called from `withdraw`) reads the withdrawal signature from a capsule keyed
+  // by the withdraw content hash and emits it in the published withdrawal log, so a third party
+  // can finalize on L1 from just the burn tx hash. Source `randomness` from the collected
+  // withdrawal effects (in contract-walk order) so the slot the client picks here is the slot
+  // the contract's submit-pass `next_randomness` sequence lands on.
   const withdrawalSigCapsules = await Promise.all(
-    withdrawOps.map(async (op, k) => {
-      const contentHash = getWithdrawContentHash(op.l1Recipient, op.amount);
+    tokenOperation.withdrawals.map(async (withdrawal, k) => {
+      const contentHash = getWithdrawContentHash(withdrawal.l1Recipient, withdrawal.amount, withdrawal.randomness);
       const slot = await poseidon2Hash([WITHDRAWAL_SIGNATURE_CAPSULE_SLOT, contentHash]);
-      const sig = signOutput.exitSignatures[k];
+      const sig = signOutput.withdrawalSignatures[k];
       return new Capsule(contract.address, slot, [sig.sLo, sig.sHi, sig.rLo, sig.rHi]);
     }),
   );
@@ -261,7 +250,7 @@ export async function submit(
           contract.address,
           TEEMetadata.fromPublicKey(signer.publicKey, await tokenOperation.anchorBlockHeader.hash()),
         ),
-        buildTeeExitMessageHashesCapsule(contract.address, exitMessageHashes),
+        buildTeeWithdrawalMessageHashesCapsule(contract.address, withdrawalMessageHashes),
       ],
     }),
   );

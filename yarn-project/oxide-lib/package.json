@@ -18,9 +18,7 @@
     "@aztec/constants": "5.0.0-nightly.20260528",
     "@aztec/foundation": "5.0.0-nightly.20260528",
     "@aztec/stdlib": "5.0.0-nightly.20260528",
-    "@hpke/chacha20poly1305": "^1.8.0",
     "@hpke/core": "^1.9.0",
-    "@oxide/tee-attestation": "workspace:^",
     "zod": "^4.0.0"
   },
   "devDependencies": {

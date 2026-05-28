@@ -1,49 +1,85 @@
 // HPKE wrapper for E2E encryption between client and enclave.
 //
-// Suite: DHKEM(X25519, HKDF-SHA256) + HKDF-SHA256 + ChaCha20-Poly1305 (RFC 9180), mode_base.
-// The client encrypts the request to the enclave's static X25519 pubkey (which is committed in
-// the attestation user_data, so a tampered key is detected before any traffic is sent). The
-// response uses an exporter-derived AEAD key from the same HPKE context — both sides derive it
-// independently, so the operator can't read it either.
+// Suite: DHKEM(P-256, HKDF-SHA256) + HKDF-SHA256 + AES-128-GCM (RFC 9180), mode_base.
 //
 // One round-trip per HPKE context: per-request ephemeral sender keys give per-request forward
 // secrecy. The response key is fresh too (it depends on the per-request encapsulation), so
 // using a fixed-zero nonce for the single response is safe.
-import { Chacha20Poly1305 } from '@hpke/chacha20poly1305';
-import { type CipherSuite, CipherSuite as CipherSuiteImpl, DhkemX25519HkdfSha256, HkdfSha256 } from '@hpke/core';
+import { Buffer32 } from '@aztec/foundation/buffer';
+
+import {
+  Aes128Gcm,
+  type CipherSuite,
+  CipherSuite as CipherSuiteImpl,
+  DhkemP256HkdfSha256,
+  HkdfSha256,
+} from '@hpke/core';
 
 const REQUEST_AAD = new TextEncoder().encode('oxide-tee/v1/req');
 const RESPONSE_EXPORT_LABEL = new TextEncoder().encode('oxide-tee/v1/response');
 const RESPONSE_AAD = new TextEncoder().encode('oxide-tee/v1/resp');
-const RESPONSE_KEY_BYTES = 32;
-const X25519_PUBKEY_BYTES = 32;
+// AES-128-GCM key size.
+const RESPONSE_KEY_BYTES = 16;
+// DHKEM(P-256) Npk = Nenc = 65 (uncompressed SEC1: 0x04 || X(32) || Y(32)).
+const KEM_PUBKEY_BYTES = 65;
+// SEC1 uncompressed-point prefix byte.
+const SEC1_UNCOMPRESSED_PREFIX = 0x04;
 
 let cachedSuite: CipherSuite | undefined;
 
 function suite(): CipherSuite {
   if (!cachedSuite) {
     cachedSuite = new CipherSuiteImpl({
-      kem: new DhkemX25519HkdfSha256(),
+      kem: new DhkemP256HkdfSha256(),
       kdf: new HkdfSha256(),
-      aead: new Chacha20Poly1305(),
+      aead: new Aes128Gcm(),
     });
   }
   return cachedSuite;
 }
 
-/** Ephemeral X25519 keypair held by the enclave for the lifetime of the process. */
+/** Raw P-256 public key, split into its big-endian affine coordinates. */
+export class P256PublicKey {
+  constructor(
+    public readonly x: Buffer32,
+    public readonly y: Buffer32,
+  ) {}
+
+  static fromCoordinates({ x, y }: { x: Buffer32; y: Buffer32 }): P256PublicKey {
+    return new P256PublicKey(x, y);
+  }
+
+  static fromSec1Uncompressed(sec1: Buffer): P256PublicKey {
+    if (sec1.length !== KEM_PUBKEY_BYTES) {
+      throw new Error(`expected ${KEM_PUBKEY_BYTES}-byte uncompressed SEC1 point, got ${sec1.length}`);
+    }
+    if (sec1[0] !== SEC1_UNCOMPRESSED_PREFIX) {
+      throw new Error(`expected SEC1 uncompressed prefix 0x04, got 0x${sec1[0].toString(16)}`);
+    }
+    return P256PublicKey.fromCoordinates({
+      x: Buffer32.fromBuffer(sec1.subarray(1, 33)),
+      y: Buffer32.fromBuffer(sec1.subarray(33, 65)),
+    });
+  }
+
+  toSec1Uncompressed(): Buffer {
+    return Buffer.concat([Buffer.from([SEC1_UNCOMPRESSED_PREFIX]), this.x.toBuffer(), this.y.toBuffer()]);
+  }
+}
+
+/** P-256 keypair held by the enclave for the lifetime of the process. */
 export interface EnclaveEncryptionKeypair {
-  /** Raw 32-byte X25519 public key (the bytes committed into attestation user_data). */
-  publicKey: Buffer;
+  /** P-256 public key as `(X, Y)` — what gets committed into attestation user_data. */
+  publicKey: P256PublicKey;
   /** Opaque private key handle — never serialized, lives only in this process. */
   privateKey: CryptoKey;
 }
 
-/** Generate a fresh X25519 keypair for the enclave. Returns the raw pubkey + opaque sk handle. */
+/** Generate a fresh P-256 keypair for the enclave. */
 export async function generateEncryptionKeypair(): Promise<EnclaveEncryptionKeypair> {
   const kp = await suite().kem.generateKeyPair();
-  const rawPub = await suite().kem.serializePublicKey(kp.publicKey);
-  return { publicKey: Buffer.from(rawPub), privateKey: kp.privateKey };
+  const rawPub = Buffer.from(await suite().kem.serializePublicKey(kp.publicKey));
+  return { publicKey: P256PublicKey.fromSec1Uncompressed(rawPub), privateKey: kp.privateKey };
 }
 
 /** Output of `sealRequest`. Caller frames `wirePayload` and sends it; on response, calls `openResponse`. */
@@ -54,51 +90,49 @@ export interface SealedRequest {
 
 /**
  * Client side: seal an inner JSON-RPC request to the enclave's pubkey.
- * Wire layout: [enc (32 bytes) ‖ AEAD ciphertext+tag].
+ * Wire layout: [enc (65 bytes) ‖ AEAD ciphertext+tag].
  */
-export async function sealRequest(recipientPublicKey: Buffer, plaintext: Buffer): Promise<SealedRequest> {
-  if (recipientPublicKey.length !== X25519_PUBKEY_BYTES) {
-    throw new Error(`expected ${X25519_PUBKEY_BYTES}-byte X25519 pubkey, got ${recipientPublicKey.length}`);
-  }
-  const recipient = await suite().kem.deserializePublicKey(toArrayBuffer(recipientPublicKey));
-  const sender = await suite().createSenderContext({ recipientPublicKey: recipient });
-  const ct = await sender.seal(toArrayBuffer(plaintext), REQUEST_AAD);
+export async function sealRequest(recipientPublicKey: P256PublicKey, plaintext: Buffer): Promise<SealedRequest> {
+  const recipientSec1 = recipientPublicKey.toSec1Uncompressed();
+  const recipient = await suite().kem.deserializePublicKey(toArrayBuffer(recipientSec1));
+  const senderCtx = await suite().createSenderContext({ recipientPublicKey: recipient });
+  const ciphertext = await senderCtx.seal(toArrayBuffer(plaintext), REQUEST_AAD);
 
-  const enc = Buffer.from(sender.enc);
-  if (enc.length !== X25519_PUBKEY_BYTES) {
+  const enc = Buffer.from(senderCtx.enc);
+  if (enc.length !== KEM_PUBKEY_BYTES) {
     throw new Error(`unexpected KEM enc size: ${enc.length}`);
   }
-  const wirePayload = Buffer.concat([enc, Buffer.from(ct)]);
+  const wirePayload = Buffer.concat([enc, Buffer.from(ciphertext)]);
 
-  const responseKeyBytes = Buffer.from(await sender.export(RESPONSE_EXPORT_LABEL, RESPONSE_KEY_BYTES));
+  const responseKeyBytes = Buffer.from(await senderCtx.export(RESPONSE_EXPORT_LABEL, RESPONSE_KEY_BYTES));
   return {
     wirePayload,
-    openResponse: ct => openResponseWithKey(responseKeyBytes, ct),
+    openResponse: responseCiphertext => openResponseWithKey(responseKeyBytes, responseCiphertext),
   };
 }
 
 /** Output of `openRequest`. Dispatcher uses `innerPlaintext` to handle, then `sealResponse` to encode. */
 export interface OpenedRequest {
   innerPlaintext: Buffer;
-  sealResponse: (innerPlaintext: Buffer) => Promise<Buffer>;
+  sealResponse: (responsePlaintext: Buffer) => Promise<Buffer>;
 }
 
 /** Enclave side: open the wire payload, return inner plaintext + a sealer for the response. */
 export async function openRequest(keypair: EnclaveEncryptionKeypair, wirePayload: Buffer): Promise<OpenedRequest> {
-  if (wirePayload.length < X25519_PUBKEY_BYTES) {
+  if (wirePayload.length < KEM_PUBKEY_BYTES) {
     throw new Error('encrypted payload too short');
   }
-  const enc = wirePayload.subarray(0, X25519_PUBKEY_BYTES);
-  const ct = wirePayload.subarray(X25519_PUBKEY_BYTES);
-  const recipient = await suite().createRecipientContext({
+  const enc = wirePayload.subarray(0, KEM_PUBKEY_BYTES);
+  const ciphertext = wirePayload.subarray(KEM_PUBKEY_BYTES);
+  const recipientCtx = await suite().createRecipientContext({
     recipientKey: keypair.privateKey,
     enc: toArrayBuffer(enc),
   });
-  const pt = await recipient.open(toArrayBuffer(ct), REQUEST_AAD);
-  const responseKeyBytes = Buffer.from(await recipient.export(RESPONSE_EXPORT_LABEL, RESPONSE_KEY_BYTES));
+  const plaintext = await recipientCtx.open(toArrayBuffer(ciphertext), REQUEST_AAD);
+  const responseKeyBytes = Buffer.from(await recipientCtx.export(RESPONSE_EXPORT_LABEL, RESPONSE_KEY_BYTES));
   return {
-    innerPlaintext: Buffer.from(pt),
-    sealResponse: pt => sealResponseWithKey(responseKeyBytes, pt),
+    innerPlaintext: Buffer.from(plaintext),
+    sealResponse: responsePlaintext => sealResponseWithKey(responseKeyBytes, responsePlaintext),
   };
 }
 
@@ -107,23 +141,19 @@ export async function openRequest(keypair: EnclaveEncryptionKeypair, wirePayload
 const RESPONSE_NONCE = new Uint8Array(12);
 
 async function sealResponseWithKey(rawKey: Buffer, plaintext: Buffer): Promise<Buffer> {
-  const aead = suite().aead.createEncryptionContext(toArrayBuffer(rawKey));
-  const ct = await aead.seal(RESPONSE_NONCE, toArrayBuffer(plaintext), RESPONSE_AAD);
+  const aeadCtx = suite().aead.createEncryptionContext(toArrayBuffer(rawKey));
+  const ct = await aeadCtx.seal(RESPONSE_NONCE, toArrayBuffer(plaintext), RESPONSE_AAD);
   return Buffer.from(ct);
 }
 
 async function openResponseWithKey(rawKey: Buffer, ciphertext: Buffer): Promise<Buffer> {
-  const aead = suite().aead.createEncryptionContext(toArrayBuffer(rawKey));
-  const pt = await aead.open(RESPONSE_NONCE, toArrayBuffer(ciphertext), RESPONSE_AAD);
+  const aeadCtx = suite().aead.createEncryptionContext(toArrayBuffer(rawKey));
+  const pt = await aeadCtx.open(RESPONSE_NONCE, toArrayBuffer(ciphertext), RESPONSE_AAD);
   return Buffer.from(pt);
 }
 
-// Avoid passing SharedArrayBuffer-backed buffers to Web Crypto, which insists on a plain
-// ArrayBuffer view in some Node versions.
+// Defensively copies the input.
 function toArrayBuffer(buf: Uint8Array): ArrayBuffer {
-  if (buf.byteOffset === 0 && buf.byteLength === buf.buffer.byteLength && buf.buffer instanceof ArrayBuffer) {
-    return buf.buffer;
-  }
   const out = new ArrayBuffer(buf.byteLength);
   new Uint8Array(out).set(buf);
   return out;

@@ -5,6 +5,7 @@ import {CheckpointLog, IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
+import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {MerkleLib} from "@aztec/core/libraries/crypto/MerkleLib.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
@@ -42,26 +43,32 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     bytes32(0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250);
 
   /// @notice Domain byte for final L1 withdrawal attestations; must match `oxide/digest.ts`.
-  uint8 public constant TEE_SIG_DOMAIN_EXIT_FINALIZED = 2;
+  uint8 public constant TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED = 2;
 
-  /// @notice Domain byte for frozen-notes-escape-door attestations; must match `oxide/digest.ts`.
-  uint8 public constant TEE_SIG_DOMAIN_FROZEN_NOTES_ESCAPE_DOOR = 3;
+  /// @notice Domain byte for frozen-notes-refund attestations; must match `oxide/digest.ts`.
+  uint8 public constant TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND = 3;
 
-  /// @notice Domain byte for frozen-message-escape-door attestations; must match `oxide/digest.ts`.
-  uint8 public constant TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR = 4;
+  /// @notice Domain byte for frozen-deposit-refund attestations; must match `oxide/digest.ts`.
+  uint8 public constant TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND = 4;
 
-  /// @notice Number of source nullifier slots exposed by the frozen-notes-escape-door Noir circuit.
-  uint256 public constant FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT = 10;
+  /// @notice Domain byte for unprocessed-deposit-refund attestations; must match `oxide/digest.ts`.
+  uint8 public constant TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND = 5;
 
-  /// @notice Number of public inputs passed to the frozen-notes-escape-door Noir verifier.
+  /// @notice Number of source nullifier slots exposed by the frozen-notes-refund Noir circuit.
+  uint256 public constant FROZEN_NOTES_REFUND_NULLIFIER_COUNT = 10;
+
+  /// @notice Number of public inputs passed to the frozen-notes-refund Noir verifier.
   /// @dev Layout: [chain_id, rollup_version, l2_contract_address, frozen_archive_root, amount, recipient,
   ///       n_0..n_{NULLIFIER_COUNT-1}].
-  uint256 public constant FROZEN_NOTES_ESCAPE_DOOR_PUBLIC_INPUT_COUNT = FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT + 6;
+  uint256 public constant FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT = FROZEN_NOTES_REFUND_NULLIFIER_COUNT + 6;
 
-  /// @notice Number of public inputs passed to the frozen-message Noir verifier.
+  /// @notice Number of public inputs passed to the frozen-deposit Noir verifier.
   /// @dev Layout: [chain_id, rollup_version, l2_contract_address, frozen_archive_root, amount, recipient,
   ///       siloed_nullifier]. One deposit per proof.
-  uint256 public constant FROZEN_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT = 7;
+  uint256 public constant FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT = 7;
+
+  /// @notice Number of public inputs passed to the unprocessed-deposit Noir verifier.
+  uint256 public constant UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT = 9;
 
   /// @notice Maximum accepted age for a Nitro attestation document.
   uint256 public constant TEE_ATTESTATION_MAX_AGE = 1 hours;
@@ -88,11 +95,15 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Registry used to check whether `ROLLUP` is still canonical.
   IRegistry public immutable REGISTRY;
 
-  /// @notice Noir verifier for frozen archive note escape doors.
-  IVerifier public immutable FROZEN_NOTES_ESCAPE_DOOR_VERIFIER;
+  /// @notice Noir verifier for frozen archive note refunds.
+  IVerifier public immutable FROZEN_NOTES_REFUND_VERIFIER;
 
-  /// @notice Noir verifier for frozen-message refunds on a frozen archive.
-  IVerifier public immutable FROZEN_MESSAGE_ESCAPE_DOOR_VERIFIER;
+  /// @notice Noir verifier for frozen-deposit refunds on a frozen archive.
+  IVerifier public immutable FROZEN_DEPOSIT_REFUND_VERIFIER;
+
+  /// @notice Noir verifier for unprocessed-deposit refunds (deposit posted to L1 inbox but never
+  ///         absorbed into a proven L2 block before freeze).
+  IVerifier public immutable UNPROCESSED_DEPOSIT_REFUND_VERIFIER;
 
   /// @notice Nitro certificate manager used to stage expensive CA certificate verification.
   ICertManager public immutable TEE_CERT_MANAGER;
@@ -109,6 +120,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Approved Nitro PCR0 hashes. Values are `keccak256(PCR0 bytes)` as exposed by NitroValidator.
   mapping(bytes32 pcr0Hash => bool approved) public $approvedTeePcr0;
 
+  // TODO: align naming with l2 token from circuits.
   /// @notice Address of the paired L2 `OxideBridge` contract.
   bytes32 public $l2Bridge;
 
@@ -119,16 +131,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @dev This replay guard is independent of outbox leaf consumption.
   mapping(bytes32 digest => bool spent) public $isWithdrawalSpent;
 
-  /// @notice Nullifiers already spent through a forced exit (frozen-notes or frozen-message).
-  /// @dev Per-nullifier replay protection for both escape routes — an `AssertedNote` siloed
-  ///      nullifier proven via the frozen-notes circuit lands here, and so does the siloed L1->L2
-  ///      message nullifier proven via the frozen-message circuit. A given deposit can only
-  ///      ever use one of the two routes (it was either claimed on L2 before freeze, in which case
-  ///      only the resulting note's frozen-note-escape-door applies, or it was not claimed, in which case
-  ///      only the frozen-message-escape-door applies), and the two nullifier domains are
-  ///      cryptographically disjoint (different poseidon domain separators), so a single shared
-  ///      map is simpler than two parallel maps without weakening any guarantee.
-  mapping(bytes32 nullifier => bool spent) public $isForcedExitNullifierSpent;
+  /// @notice Nullifiers already spent through a refund (frozen-notes, frozen-deposit, or unprocessed-deposit).
+  mapping(bytes32 nullifier => bool spent) public $isRefundNullifierSpent;
 
   /// @notice Whether the portal has been frozen for old-rollup recovery.
   bool public $frozen;
@@ -142,14 +146,16 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Proven archive captured when the portal was frozen.
   bytes32 public $freezeArchive;
 
-  /// @notice Accumulated epoch out hash captured when the portal was frozen.
-  bytes32 public $freezeEpochOutHash;
+  /// @notice Out hash at the freeze checkpoint.
+  bytes32 public $freezeCheckpointOutHash;
 
   /// @notice Emitted once when the portal is bound to its L2 counterpart.
   event Initialized(bytes32 l2Bridge);
 
   /// @notice Emitted when the portal freezes normal operation for old-rollup recovery.
-  event Frozen(uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, bytes32 epochOutHash);
+  event Frozen(
+    uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, bytes32 checkpointOutHash
+  );
 
   /// @notice Emitted when a deposit enqueues an L1 -> L2 claim message.
   event Deposit(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
@@ -170,10 +176,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Raised when the TEE signature recovers a signer that was never registered via
   ///         `registerTee` (no binding exists for the recovered address).
   error UnregisteredTEE();
-  /// @notice Raised when the recovered signer is registered but its PCR0 is not in
-  ///         `$approvedTeePcr0`. Revoking a PCR0 disables every binding minted under it instantly,
-  ///         without having to walk the bindings map.
-  error DisabledTEE();
   /// @notice Raised when a deposit amount exceeds `type(uint128).max`, which is the
   /// largest value the L2 `claim` path (taking `u128`) can accept.
   error AmountTooLarge();
@@ -193,20 +195,23 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   error EpochAfterFreeze();
   /// @notice Raised when frozen and current outbox paths do not identify the same occurrence.
   error FrozenPathLengthMismatch();
-  /// @notice Raised when a frozen-notes escape-door does not publish any note nullifier.
-  error EmptyFrozenNotesEscapeDoorNullifiers();
-  /// @notice Raised when a frozen-notes escape-door publishes more nullifiers than the Noir circuit accepts.
-  error TooManyFrozenNotesEscapeDoorNullifiers(uint256 count);
-  /// @notice Raised when a forced exit (frozen-notes or frozen-message) includes the zero padding value as an active
+  /// @notice Raised when a frozen-notes refund does not publish any note nullifier.
+  error EmptyFrozenNotesRefundNullifiers();
+  /// @notice Raised when a frozen-notes refund publishes more nullifiers than the Noir circuit accepts.
+  error TooManyFrozenNotesRefundNullifiers(uint256 count);
+  /// @notice Raised when a refund (frozen-notes or frozen-deposit) includes the zero padding value as an active
   /// nullifier.
-  error ZeroForcedExitNullifier();
-  /// @notice Raised when a forced exit (frozen-notes or frozen-message) tries to reuse an already spent nullifier.
-  error ForcedExitNullifierAlreadySpent(bytes32 nullifier);
+  error ZeroRefundNullifier();
+  /// @notice Raised when a refund (frozen-notes or frozen-deposit) tries to reuse an already spent nullifier.
+  error RefundNullifierAlreadySpent(bytes32 nullifier);
   /// @notice Raised when the Noir frozen-notes verifier rejects the proof.
-  error InvalidFrozenNotesEscapeDoorProof();
+  error InvalidFrozenNotesRefundProof();
 
-  /// @notice Raised when the Noir frozen-message verifier rejects the proof.
-  error InvalidFrozenMessageEscapeDoorProof();
+  /// @notice Raised when the Noir frozen-deposit verifier rejects the proof.
+  error InvalidFrozenDepositRefundProof();
+
+  /// @notice Raised when the Noir unprocessed-deposit verifier rejects the proof.
+  error InvalidUnprocessedDepositRefundProof();
 
   /// @notice Aztec-side wiring passed to the constructor as a struct so the constructor stays
   ///         under solc's stack-depth limit.
@@ -215,8 +220,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     IOutbox outbox;
     IRollup rollup;
     IRegistry registry;
-    IVerifier frozenNotesEscapeDoorVerifier;
-    IVerifier frozenMessageEscapeDoorVerifier;
+    IVerifier frozenNotesRefundVerifier;
+    IVerifier frozenDepositRefundVerifier;
+    IVerifier unprocessedDepositRefundVerifier;
     uint256 rollupVersion;
   }
 
@@ -239,14 +245,18 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     OUTBOX = _aztec.outbox;
     ROLLUP = _aztec.rollup;
     REGISTRY = _aztec.registry;
-    FROZEN_NOTES_ESCAPE_DOOR_VERIFIER = _aztec.frozenNotesEscapeDoorVerifier;
-    FROZEN_MESSAGE_ESCAPE_DOOR_VERIFIER = _aztec.frozenMessageEscapeDoorVerifier;
+    FROZEN_NOTES_REFUND_VERIFIER = _aztec.frozenNotesRefundVerifier;
+    FROZEN_DEPOSIT_REFUND_VERIFIER = _aztec.frozenDepositRefundVerifier;
+    UNPROCESSED_DEPOSIT_REFUND_VERIFIER = _aztec.unprocessedDepositRefundVerifier;
     ROLLUP_VERSION = _aztec.rollupVersion;
   }
 
-  /// @notice Add or remove a Nitro PCR0 measurement that may register TEEs permissionlessly.
-  function setApprovedTeePcr0(bytes32 _pcr0Hash, bool _approved) external override(ITEEPortal) onlyOwner {
-    TEERegistrationLib.setApprovedPcr0($approvedTeePcr0, _pcr0Hash, _approved);
+  /// @notice Add a Nitro PCR0 measurement to the allow-list of images that may register TEEs
+  ///         permissionlessly. The allow-list is append-only: once approved, a PCR0 remains
+  ///         approved for the lifetime of the portal. To stop trusting a measurement after the
+  ///         fact, the owner must `freeze` the portal and let users recover funds through the refund.
+  function approveTeePcr0(bytes32 _pcr0Hash) external override(ITEEPortal) onlyOwner {
+    TEERegistrationLib.approvePcr0($approvedTeePcr0, _pcr0Hash);
   }
 
   /**
@@ -320,11 +330,13 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     bytes calldata _signature,
     bytes32 _teePubKeyX,
     bytes32 _teePubKeyY,
-    bytes32 _x25519PubKey
+    bytes32 _encPubKeyX,
+    bytes32 _encPubKeyY
   ) external override(ITEEPortal) returns (bytes32 key, uint256 index) {
     require($initialized, Uninitialized());
-    TEERegistrationLib.TEEKeys memory keys =
-      TEERegistrationLib.TEEKeys({pubKeyX: _teePubKeyX, pubKeyY: _teePubKeyY, x25519PubKey: _x25519PubKey});
+    TEERegistrationLib.TEEKeys memory keys = TEERegistrationLib.TEEKeys({
+      pubKeyX: _teePubKeyX, pubKeyY: _teePubKeyY, encPubKeyX: _encPubKeyX, encPubKeyY: _encPubKeyY
+    });
     (, key, index) = TEERegistrationLib.registerTee(
       _attestationTbs, _signature, $approvedTeePcr0, $teeBindings, _portalContext(), keys
     );
@@ -389,8 +401,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    *      `OUTBOX.consume` is the source of truth for membership and leaf consumption.
    */
   function withdraw(
-    address _recipient,
-    uint256 _amount,
+    WithdrawContent calldata _content,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _path,
@@ -403,7 +414,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(!$isWithdrawalSpent[_withdrawalDigest], WithdrawalAlreadyClaimed());
     $isWithdrawalSpent[_withdrawalDigest] = true;
 
-    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_recipient, _amount);
+    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_content);
 
     bytes32 archiveRoot = ROLLUP.archiveAt(_checkpointNumber);
     require(archiveRoot != bytes32(0), UnknownCheckpoint());
@@ -415,9 +426,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
     OUTBOX.consume(message, Epoch.wrap(_epochNumber), _leafIndex, _path);
 
-    UNDERLYING.safeTransfer(_recipient, _amount);
+    UNDERLYING.safeTransfer(_content.recipient, _content.amount);
 
-    emit WithdrawFromAztec(_recipient, _amount);
+    emit WithdrawFromAztec(_content.recipient, _content.amount);
   }
 
   /**
@@ -444,17 +455,17 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     $freezeCheckpointNumber = checkpointNumber;
     $freezeEpochNumber = epochNumber;
     $freezeArchive = archiveRoot;
-    $freezeEpochOutHash = checkpoint.outHash;
+    $freezeCheckpointOutHash = checkpoint.outHash;
 
     emit Frozen(checkpointNumber, epochNumber, archiveRoot, checkpoint.outHash);
   }
 
   /**
-   * @notice Exit directly from notes proven against the frozen archive.
+   * @notice Refund directly from notes proven against the frozen archive.
    * @dev Public inputs are encoded for the Noir verifier as
    *      `[chain_id, rollup_version, l2_bridge, archive, amount, recipient, nullifier_0, ..., nullifier_n]`.
    */
-  function withdrawFrozenNotes(
+  function refundFrozenNotes(
     address _recipient,
     uint256 _amount,
     bytes32[] calldata _nullifiers,
@@ -463,13 +474,12 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   ) external override(ITEEPortal) {
     require($initialized, Uninitialized());
     require($frozen, NotFrozen());
-    require(_nullifiers.length > 0, EmptyFrozenNotesEscapeDoorNullifiers());
+    require(_nullifiers.length > 0, EmptyFrozenNotesRefundNullifiers());
     require(
-      _nullifiers.length <= FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT,
-      TooManyFrozenNotesEscapeDoorNullifiers(_nullifiers.length)
+      _nullifiers.length <= FROZEN_NOTES_REFUND_NULLIFIER_COUNT, TooManyFrozenNotesRefundNullifiers(_nullifiers.length)
     );
 
-    bytes32[] memory publicInputs = new bytes32[](FROZEN_NOTES_ESCAPE_DOOR_PUBLIC_INPUT_COUNT);
+    bytes32[] memory publicInputs = new bytes32[](FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(ROLLUP_VERSION);
     publicInputs[2] = $l2Bridge;
@@ -479,17 +489,17 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
     for (uint256 i = 0; i < _nullifiers.length; i++) {
       bytes32 nullifier = _nullifiers[i];
-      require(nullifier != bytes32(0), ZeroForcedExitNullifier());
+      require(nullifier != bytes32(0), ZeroRefundNullifier());
       publicInputs[i + 6] = nullifier;
-      require(!$isForcedExitNullifierSpent[nullifier], ForcedExitNullifierAlreadySpent(nullifier));
-      $isForcedExitNullifierSpent[nullifier] = true;
+      require(!$isRefundNullifierSpent[nullifier], RefundNullifierAlreadySpent(nullifier));
+      $isRefundNullifierSpent[nullifier] = true;
     }
 
-    bytes32 finalDigest = sha256(abi.encodePacked(TEE_SIG_DOMAIN_FROZEN_NOTES_ESCAPE_DOOR, publicInputs));
+    bytes32 finalDigest = sha256(abi.encodePacked(TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, publicInputs));
     address signer = ECDSA.recover(finalDigest, _teeSignature);
     _assertTeeActive(signer);
 
-    require(FROZEN_NOTES_ESCAPE_DOOR_VERIFIER.verify(_proof, publicInputs), InvalidFrozenNotesEscapeDoorProof());
+    require(FROZEN_NOTES_REFUND_VERIFIER.verify(_proof, publicInputs), InvalidFrozenNotesRefundProof());
 
     UNDERLYING.safeTransfer(_recipient, _amount);
 
@@ -502,9 +512,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    *      `[chain_id, rollup_version, l2_bridge, archive, amount, recipient, siloed_nullifier]`.
    *      One deposit per proof (the circuit is bound to a single message). `_siloedNullifier` is the
    *      L2 nullifier `consume_l1_to_l2_message` would emit for this deposit; marking it spent in
-   *      `$isForcedExitNullifierSpent` prevents the same frozen message from being refunded twice.
+   *      `$isRefundNullifierSpent` prevents the same frozen deposit from being refunded twice.
    */
-  function withdrawFrozenMessage(
+  function refundFrozenDeposit(
     address _recipient,
     uint256 _amount,
     bytes32 _siloedNullifier,
@@ -513,39 +523,113 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   ) external override(ITEEPortal) {
     require($initialized, Uninitialized());
     require($frozen, NotFrozen());
-    require(_siloedNullifier != bytes32(0), ZeroForcedExitNullifier());
-    require(!$isForcedExitNullifierSpent[_siloedNullifier], ForcedExitNullifierAlreadySpent(_siloedNullifier));
-    $isForcedExitNullifierSpent[_siloedNullifier] = true;
+    require(_siloedNullifier != bytes32(0), ZeroRefundNullifier());
+    require(!$isRefundNullifierSpent[_siloedNullifier], RefundNullifierAlreadySpent(_siloedNullifier));
+    $isRefundNullifierSpent[_siloedNullifier] = true;
 
-    bytes32[] memory publicInputs = new bytes32[](FROZEN_MESSAGE_ESCAPE_DOOR_PUBLIC_INPUT_COUNT);
+    bytes32[] memory publicInputs = new bytes32[](FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(ROLLUP_VERSION);
-    publicInputs[2] = $l2Bridge;
+    publicInputs[2] = bytes32(uint256(uint160(address(this))));
     publicInputs[3] = $freezeArchive;
     publicInputs[4] = bytes32(_amount);
     publicInputs[5] = bytes32(uint256(uint160(_recipient)));
     publicInputs[6] = _siloedNullifier;
 
-    bytes32 finalDigest = sha256(abi.encodePacked(TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR, publicInputs));
+    bytes32 finalDigest = sha256(abi.encodePacked(TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND, publicInputs));
     address signer = ECDSA.recover(finalDigest, _teeSignature);
     _assertTeeActive(signer);
 
-    require(FROZEN_MESSAGE_ESCAPE_DOOR_VERIFIER.verify(_proof, publicInputs), InvalidFrozenMessageEscapeDoorProof());
+    require(FROZEN_DEPOSIT_REFUND_VERIFIER.verify(_proof, publicInputs), InvalidFrozenDepositRefundProof());
 
     UNDERLYING.safeTransfer(_recipient, _amount);
 
     emit WithdrawFromAztec(_recipient, _amount);
   }
 
-  /**
-   * @notice Recover a proven pre-freeze L2 -> L1 withdrawal after normal operation has stopped.
-   * @dev For the freeze epoch, `_frozenPath` proves the same occurrence against the frozen
-   *      epoch out hash. `_currentPath` is then consumed through the outbox so the normal
-   *      outbox nullifier remains the source of truth for replay protection.
-   */
-  function withdrawPendingMessage(
+  function refundUnprocessedDeposit(
     address _recipient,
     uint256 _amount,
+    bytes32 _siloedNullifier,
+    bytes32 _messageHash,
+    uint256 _messageLeafIndex,
+    bytes32[] calldata _inboxSiblingPath,
+    bytes calldata _proof,
+    bytes calldata _teeSignature
+  ) external override(ITEEPortal) {
+    require($initialized, Uninitialized());
+    require($frozen, NotFrozen());
+    require(_siloedNullifier != bytes32(0), ZeroRefundNullifier());
+    require(!$isRefundNullifierSpent[_siloedNullifier], RefundNullifierAlreadySpent(_siloedNullifier));
+
+    // Verify the message landed in the Inbox.
+    _verifyInboxMembership(_messageHash, _messageLeafIndex, _inboxSiblingPath);
+
+    // In the circuit we verify:
+    // 1. the message was not processed before the rollup got frozen,
+    // 2. the owner of the funds initiated the withdrawal (by verifying a signature,
+    // 3. the in-circuit computed nullifier matches the input value.
+    bytes32[] memory publicInputs =
+      _unprocessedDepositRefundPublicInputs(_recipient, _amount, _messageHash, _messageLeafIndex, _siloedNullifier);
+    require(UNPROCESSED_DEPOSIT_REFUND_VERIFIER.verify(_proof, publicInputs), InvalidUnprocessedDepositRefundProof());
+
+    _validateUnprocessedDepositRefundTeeSignature(publicInputs, _teeSignature);
+
+    // All the checks passed so we add the message nullifier to the nullifier set and transfer the funds.
+    $isRefundNullifierSpent[_siloedNullifier] = true;
+
+    UNDERLYING.safeTransfer(_recipient, _amount);
+
+    emit WithdrawFromAztec(_recipient, _amount);
+  }
+
+  function _verifyInboxMembership(
+    bytes32 _messageHash,
+    uint256 _messageLeafIndex,
+    bytes32[] calldata _inboxSiblingPath
+  ) internal view {
+    uint256 subtreeSize = 1 << Constants.L1_TO_L2_MSG_SUBTREE_HEIGHT;
+    uint256 checkpointNumber = (_messageLeafIndex / subtreeSize) + Constants.INITIAL_CHECKPOINT_NUMBER;
+    MerkleLib.verifyMembership(
+      _inboxSiblingPath, _messageHash, _messageLeafIndex % subtreeSize, INBOX.getRoot(checkpointNumber)
+    );
+  }
+
+  /// @dev Build the public-input vector the unprocessed-deposit Noir verifier consumes and the TEE signs over.
+  function _unprocessedDepositRefundPublicInputs(
+    address _recipient,
+    uint256 _amount,
+    bytes32 _messageHash,
+    uint256 _messageLeafIndex,
+    bytes32 _siloedNullifier
+  ) internal view returns (bytes32[] memory) {
+    bytes32[] memory publicInputs = new bytes32[](UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
+    publicInputs[0] = bytes32(block.chainid);
+    publicInputs[1] = bytes32(ROLLUP_VERSION);
+    publicInputs[2] = bytes32(uint256(uint160(address(this))));
+    publicInputs[3] = $freezeArchive;
+    publicInputs[4] = bytes32(_amount);
+    publicInputs[5] = bytes32(uint256(uint160(_recipient)));
+    publicInputs[6] = _messageHash;
+    publicInputs[7] = bytes32(_messageLeafIndex);
+    publicInputs[8] = _siloedNullifier;
+    return publicInputs;
+  }
+
+  function _validateUnprocessedDepositRefundTeeSignature(bytes32[] memory _publicInputs, bytes calldata _teeSignature)
+    internal
+    view
+  {
+    bytes32 finalDigest = sha256(abi.encodePacked(TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND, _publicInputs));
+    address signer = ECDSA.recover(finalDigest, _teeSignature);
+    _assertTeeActive(signer);
+  }
+
+  /**
+   * @notice Refund a proven pre-freeze L2 -> L1 withdrawal after the rollup got frozen.
+   */
+  function refundWithdrawal(
+    WithdrawContent calldata _content,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _frozenPath,
@@ -555,46 +639,47 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   ) external override(ITEEPortal) {
     require($initialized, Uninitialized());
     require($frozen, NotFrozen());
+    // Withdrawal messages emitted after the frozen epoch are not refundable via this path - from the POV of this
+    // portal no withdrawal happened as the state from that epoch is discarded. Users can withdraw via the frozen notes
+    // refund path.
     require(_epochNumber <= $freezeEpochNumber, EpochAfterFreeze());
     require(!$isWithdrawalSpent[_withdrawalDigest], WithdrawalAlreadyClaimed());
     $isWithdrawalSpent[_withdrawalDigest] = true;
 
-    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_recipient, _amount);
+    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_content);
     bytes32 messageHash = Hash.sha256ToField(message);
 
     _validateWithdrawalTeeSignature($freezeArchive, _withdrawalDigest, messageHash, _teeSignature);
 
     if (_epochNumber == $freezeEpochNumber) {
+      // The message originates from the frozen epoch so we need to verify that it landed in a checkpoint up to
+      // the freeze checkpoint - we do so by doing a merkle proof against the freeze checkpoint.
       require(_frozenPath.length == _currentPath.length, FrozenPathLengthMismatch());
-      MerkleLib.verifyMembership(_frozenPath, messageHash, _leafIndex, $freezeEpochOutHash);
+      MerkleLib.verifyMembership(_frozenPath, messageHash, _leafIndex, $freezeCheckpointOutHash);
     }
 
     OUTBOX.consume(message, Epoch.wrap(_epochNumber), _leafIndex, _currentPath);
 
-    UNDERLYING.safeTransfer(_recipient, _amount);
+    UNDERLYING.safeTransfer(_content.recipient, _content.amount);
 
-    emit WithdrawFromAztec(_recipient, _amount);
+    emit WithdrawFromAztec(_content.recipient, _content.amount);
   }
 
-  /// @dev A TEE counts as active iff it has been registered (`pcr0Hash != 0`) AND that PCR0 is
-  ///      still in the approved set. Removing the PCR0 from `$approvedTeePcr0` instantly disables
-  ///      every binding minted under it.
+  /// @dev A TEE counts as active if it has been registered (`pcr0Hash != 0`). Registration
+  ///      requires an approved PCR0, and the allow-list is append-only, so a non-zero binding
+  ///      implies an approved measurement.
   function isTeeActive(address _tee) external view override(ITEEPortal) returns (bool) {
-    bytes32 pcr0Hash = $teeBindings[_tee].pcr0Hash;
-    return pcr0Hash != bytes32(0) && $approvedTeePcr0[pcr0Hash];
+    return $teeBindings[_tee].pcr0Hash != bytes32(0);
   }
 
-  /// @dev Like `isTeeActive`, but reverts with the precise reason — `UnregisteredTEE` for an
-  ///      unknown signer, `DisabledTEE` for a known signer whose PCR0 has been revoked. Use at
-  ///      TEE-signature gates so callers can distinguish "you signed with the wrong key" from
-  ///      "we revoked this enclave image."
+  /// @dev Like `isTeeActive`, but reverts with `UnregisteredTEE` for an unknown signer. Use at
+  ///      TEE-signature gates so callers get an explicit "you signed with the wrong key" error
+  ///      instead of a generic revert.
   function _assertTeeActive(address _tee) internal view {
-    bytes32 pcr0Hash = $teeBindings[_tee].pcr0Hash;
-    require(pcr0Hash != bytes32(0), UnregisteredTEE());
-    require($approvedTeePcr0[pcr0Hash], DisabledTEE());
+    require($teeBindings[_tee].pcr0Hash != bytes32(0), UnregisteredTEE());
   }
 
-  function _buildWithdrawalMessage(address _recipient, uint256 _amount)
+  function _buildWithdrawalMessage(WithdrawContent calldata _content)
     internal
     view
     returns (DataStructures.L2ToL1Msg memory)
@@ -602,7 +687,11 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     return DataStructures.L2ToL1Msg({
       sender: DataStructures.L2Actor({actor: $l2Bridge, version: ROLLUP_VERSION}),
       recipient: DataStructures.L1Actor({actor: address(this), chainId: block.chainid}),
-      content: Hash.sha256ToField(abi.encodeWithSignature("withdraw(address,uint256)", _recipient, _amount))
+      content: Hash.sha256ToField(
+        abi.encodeWithSignature(
+          "withdraw(address,uint256,uint256)", _content.recipient, _content.amount, _content.randomness
+        )
+      )
     });
   }
 
@@ -613,7 +702,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     bytes calldata _teeSignature
   ) internal view {
     bytes32 finalDigest = sha256(
-      abi.encodePacked(TEE_SIG_DOMAIN_EXIT_FINALIZED, _archiveRoot, _withdrawalDigest, _messageHash)
+      abi.encodePacked(TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED, _archiveRoot, _withdrawalDigest, _messageHash)
     );
     address signer = ECDSA.recover(finalDigest, _teeSignature);
     _assertTeeActive(signer);

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 const PORTAL_RE = /^0x[0-9a-fA-F]{40}$/;
 
-// Two cases, each gated on its env var. cd-dev sets both; running a single one
+// Two cases, each gated on its env var. The post-deploy run sets both; running a single one
 // locally is `REGISTRATION_UI_URL=... yarn playwright test --config=playwright.post-deploy.config.ts -g registration-ui`.
 //
 // The asserted invariant is the same for both surfaces: data-testid="portal-address"

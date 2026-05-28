@@ -40,11 +40,11 @@
     </main>
     <script>
       // Reads `dev.json` from the env-registry. Default URL is relative so it
-      // resolves against whatever origin serves this page; cd-dev's
-      // sync-static-sites job (GK-615) decides how to wire this — either by
-      // syncing `dev.json` into the predicate-docs bucket alongside this file,
-      // or by setting `window.__ENV_REGISTRY_URL__` to an absolute URL via a
-      // generated config snippet.
+      // resolves against whatever origin serves this page; the static-site sync
+      // decides how to wire this — either by syncing `dev.json` into the
+      // predicate-docs bucket alongside this file, or by setting
+      // `window.__ENV_REGISTRY_URL__` to an absolute URL via a generated config
+      // snippet.
       (async () => {
         const url = window.__ENV_REGISTRY_URL__ || '/dev.json';
         const portalEl = document.querySelector('[data-testid="portal-address-loading"]');

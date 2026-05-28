@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Wait for all required PR-validation checks
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           # github-script gives us a paginated octokit + core + context out of
           # the box; no extra deps.
@@ -47,19 +47,19 @@ jobs:
               { name: 'forge fmt --check' },
               { name: 'prettier --check (yarn-project)' },
               { name: 'nargo fmt --check (noir-projects)' },
-              { name: 'terraform fmt --check' },
               { name: 'lint @oxide/* workspaces' },
               { name: 'jest @oxide/* workspaces with a `test` script' },
               { name: 'forge test + coverage (l1-contracts)' },
-              // ci-e2e: a build job bootstraps once, then a 3-way matrix runs
+              // ci-e2e: a build job bootstraps once, then a 4-way matrix runs
               // one e2e file per shard. The build check must be listed too —
               // a failed `build` skips the shards, and a skipped shard counts
               // as passing, so without this a broken bootstrap would slip
               // through.
               { name: 'e2e build (bootstrap)' },
               { name: 'e2e: e2e_oxide_bridge' },
-              { name: 'e2e: e2e_frozen_notes_escape_door' },
-              { name: 'e2e: e2e_frozen_message_escape_door' },
+              { name: 'e2e: e2e_frozen_notes_refund' },
+              { name: 'e2e: e2e_frozen_deposit_refund' },
+              { name: 'e2e: e2e_unprocessed_deposit_refund' },
               { name: 'gitleaks scan' },
               // Path-filtered: only runs when `noir-projects/**` changes.
               // Treat its absence on this SHA as a non-blocking skip.

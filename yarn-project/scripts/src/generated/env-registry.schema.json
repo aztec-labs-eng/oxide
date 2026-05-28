@@ -1,27 +1,33 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://oxide.aztec-labs/env-registry.schema.json",
-  "title": "Oxide env registry (per-env deployment log)",
-  "description": "Shape of `<env>.json` (e.g. `dev.json`) produced by cd-dev's update-env-registry job. Append-only log of `dev-*` tag deployments. The CloudFront-fronted bucket exposes the current revision at the env-registry URL.",
+  "title": "Oxide env registry (per-version deployment record)",
+  "description": "Shape of `<env>.json` (e.g. `dev.json`) published by the per-version deploy's env-registry step. Version-indexed: `versions.<version>.current` is the live tuple clients resolve, `versions.<version>.history` is the append-only record of prior deployments of that version. The CloudFront-fronted bucket exposes the current revision at the env-registry URL.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "current", "deployments"],
+  "required": ["schemaVersion", "versions"],
   "properties": {
     "schemaVersion": {
       "description": "Bump on breaking changes; readers should reject unknown values rather than guess.",
-      "const": "1"
+      "const": "2"
     },
-    "current": {
-      "description": "Tag name of the deployment clients should default to. Must be a key in `deployments`.",
-      "type": "string",
-      "pattern": "^dev-[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}(-[0-9]+)?$"
-    },
-    "deployments": {
-      "description": "All deployments produced by cd-dev, indexed by tag name. Append-only: cd-dev never deletes prior entries (audit trail + rollback context).",
+    "versions": {
+      "description": "All deployed versions, keyed by version label (e.g. `v4`). Each has a live `current` and append-only `history`.",
       "type": "object",
       "minProperties": 1,
       "patternProperties": {
-        "^dev-[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}(-[0-9]+)?$": { "$ref": "#/definitions/deployment" }
+        "^[a-z][a-z0-9-]{0,30}$": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["current", "history"],
+          "properties": {
+            "current": { "$ref": "#/definitions/deployment" },
+            "history": {
+              "type": "array",
+              "items": { "$ref": "#/definitions/deployment" }
+            }
+          }
+        }
       },
       "additionalProperties": false
     }
@@ -31,101 +37,94 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "tag",
+        "version",
         "gitSha",
         "timestamp",
         "portal",
         "l2Token",
         "predicate",
-        "frozenNotesEscapeDoorVerifier",
-        "frozenMessageEscapeDoorVerifier",
+        "frozenNotesRefundVerifier",
+        "frozenDepositRefundVerifier",
         "certManager",
         "nitroValidator",
         "token",
         "pcr0",
-        "eifSha256",
+        "enclaveUrl",
         "rollupVersion",
-        "frozenNotesEscapeDoorVkSha256",
-        "frozenMessageEscapeDoorVkSha256"
+        "frozenNotesRefundVkSha256",
+        "frozenDepositRefundVkSha256"
       ],
       "properties": {
-        "tag": {
-          "description": "Git tag this deployment came from. Must match the parent key.",
+        "version": {
+          "description": "Version label this deployment belongs to. Must match the parent key.",
           "type": "string",
-          "pattern": "^dev-[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}(-[0-9]+)?$"
+          "pattern": "^[a-z][a-z0-9-]{0,30}$"
         },
         "gitSha": {
-          "description": "Full 40-char commit SHA the tag pointed at.",
+          "description": "Full 40-char commit SHA the deploy ran from.",
           "type": "string",
           "pattern": "^[0-9a-f]{40}$"
         },
         "timestamp": {
-          "description": "ISO 8601 UTC instant the update-env-registry job committed this entry.",
+          "description": "ISO-8601 UTC timestamp the entry was published.",
           "type": "string",
           "format": "date-time"
         },
-        "portal": {
-          "description": "L1 TEEPortal address (Sepolia for dev).",
-          "type": "string",
-          "pattern": "^0x[0-9a-fA-F]{40}$"
-        },
+        "portal": { "description": "L1 TEEPortal address.", "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
         "l2Token": {
-          "description": "L2 AssertedTokenContract address bound to the portal.",
+          "description": "L2 AssertedToken AztecAddress (32 bytes).",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{64}$"
         },
-        "predicate": {
-          "description": "MockPredicate(true) L1 address.",
+        "predicate": { "description": "L1 predicate address.", "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
+        "frozenNotesRefundVerifier": {
+          "description": "L1 frozen-notes refund Honk verifier.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
-        "frozenNotesEscapeDoorVerifier": {
-          "description": "Auto-generated Honk verifier for the frozen_notes_escape_door circuit. Called by TEEPortal.withdrawFrozenNotes.",
+        "frozenDepositRefundVerifier": {
+          "description": "L1 frozen-deposit refund Honk verifier.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
-        "frozenMessageEscapeDoorVerifier": {
-          "description": "Auto-generated Honk verifier for the frozen_message_escape_door circuit. Called by TEEPortal.withdrawFrozenMessage.",
+        "unprocessedDepositRefundVerifier": {
+          "description": "L1 unprocessed-deposit refund Honk verifier. Optional for historical records: portals deployed before the unprocessed-deposit refund circuit existed don't have one.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
-        "certManager": {
-          "description": "CertManager (AWS Nitro root) L1 address.",
-          "type": "string",
-          "pattern": "^0x[0-9a-fA-F]{40}$"
-        },
+        "certManager": { "description": "Shared L1 CertManager.", "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
         "nitroValidator": {
-          "description": "NitroValidator L1 address pointing at the certManager.",
+          "description": "Shared L1 NitroValidator.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
         "token": {
-          "description": "Underlying OxideTestERC20 the portal escrows.",
+          "description": "Shared L1 bridge underlying (OxideTestERC20).",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
         "pcr0": {
-          "description": "Nitro PCR0 measurement of the EIF deployed for this tag. Lowercase hex, no 0x prefix.",
+          "description": "Enclave PCR0 (SHA-384, 48 bytes) measured on the Nitro host.",
           "type": "string",
           "pattern": "^[0-9a-f]{96}$"
         },
-        "eifSha256": {
-          "description": "SHA-256 of the EIF bytes (the actual file nitro-cli build-enclave produced). Empty string when build-eif ran on a non-Nitro runner and produced no EIF.",
+        "enclaveUrl": {
+          "description": "Public TEE proxy /rpc endpoint for this version's enclave.",
           "type": "string",
-          "pattern": "^([0-9a-f]{64})?$"
+          "format": "uri"
         },
         "rollupVersion": {
-          "description": "Aztec rollupVersion (decimal string) the portal was constructed against.",
+          "description": "Aztec rollup version the portal + L2 token are bound to.",
           "type": "string",
           "pattern": "^[0-9]+$"
         },
-        "frozenNotesEscapeDoorVkSha256": {
-          "description": "SHA-256 of the frozen_notes_escape_door circuit verification key bytes. Used to cross-check that the on-chain frozenNotesEscapeDoorVerifier matches the circuit shipped in this tag.",
+        "frozenNotesRefundVkSha256": {
+          "description": "SHA-256 of the frozen-notes refund circuit VK the on-chain verifier was generated from.",
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         },
-        "frozenMessageEscapeDoorVkSha256": {
-          "description": "SHA-256 of the frozen_message_escape_door circuit verification key bytes. Used to cross-check that the on-chain frozenMessageEscapeDoorVerifier matches the circuit shipped in this tag.",
+        "frozenDepositRefundVkSha256": {
+          "description": "SHA-256 of the frozen-deposit refund circuit VK the on-chain verifier was generated from.",
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         }

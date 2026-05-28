@@ -12,16 +12,16 @@ type WithdrawalFinalDigestInput = {
    */
   archiveRoot: Fr;
   /**
-   * Per-exit L1 nullifier key, computed as `sha256(creation_tx_hash || message_hash)`. L1 stores
-   * it in `$isWithdrawalSpent` to prevent replay of the same exit and otherwise treats it as
+   * Per-withdrawal L1 nullifier key, computed as `sha256(creation_tx_hash || message_hash)`. L1 stores
+   * it in `$isWithdrawalSpent` to prevent replay of the same withdrawal and otherwise treats it as
    * opaque.
    */
   withdrawalDigest: Buffer32;
-  /** Outbox leaf hash for this exit. L1 rebuilds this from the withdraw params. */
+  /** Outbox leaf hash for this withdrawal. L1 rebuilds this from the withdraw params. */
   messageHash: Fr;
 };
 
-type FrozenNotesEscapeDoorFinalDigestInput = {
+type FrozenNotesRefundFinalDigestInput = {
   bridge: BridgeContext;
   archiveRoot: Fr;
   amount: bigint;
@@ -32,7 +32,7 @@ type FrozenNotesEscapeDoorFinalDigestInput = {
   nullifierCount: number;
 };
 
-type FrozenMessageEscapeDoorFinalDigestInput = {
+type FrozenDepositRefundFinalDigestInput = {
   bridge: BridgeContext;
   archiveRoot: Fr;
   amount: bigint;
@@ -40,31 +40,27 @@ type FrozenMessageEscapeDoorFinalDigestInput = {
   siloedNullifier: Fr;
 };
 
-/**
- * Domain separator for the L1-verified finalization TEE attestation. Prepended
- * to the preimage so a signature produced for the finalization flow cannot
- * collide with any other SHA256-based digest the TEE emits. Must stay in
- * lockstep with `TEEPortal.sol::TEE_SIG_DOMAIN_EXIT_FINALIZED`.
- */
-const TEE_SIG_DOMAIN_EXIT_FINALIZED = 2;
+type UnprocessedDepositRefundFinalDigestInput = {
+  bridge: BridgeContext;
+  frozenArchiveRoot: Fr;
+  amount: bigint;
+  l1Recipient: EthAddress;
+  messageHash: Fr;
+  messageLeafIndex: Fr;
+  siloedNullifier: Fr;
+};
 
 /**
- * Domain separator for the L1-verified frozen-notes forced exit (escape route via the L2 note set,
- * proven by the `frozen_notes_escape_door` circuit). Must stay in lockstep with
- * `TEEPortal.sol::TEE_SIG_DOMAIN_FROZEN_NOTES_ESCAPE_DOOR`.
+ * Domain separators for different kinds of TEE signatures.
  */
-const TEE_SIG_DOMAIN_FROZEN_NOTES_ESCAPE_DOOR = 3;
-
-/**
- * Domain separator for the L1-verified frozen-message (escape route for L1 deposits stuck on a
- * frozen portal before they could be claimed on L2). Must stay in lockstep with
- * `TEEPortal.sol::TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR`.
- */
-const TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR = 4;
+const TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED = 2;
+const TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND = 3;
+const TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND = 4;
+const TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND = 5;
 
 export function buildWithdrawalFinalDigest(input: WithdrawalFinalDigestInput): Buffer32 {
   const preimage = Buffer.concat([
-    Buffer.of(TEE_SIG_DOMAIN_EXIT_FINALIZED),
+    Buffer.of(TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED),
     input.archiveRoot.toBuffer(),
     input.withdrawalDigest.toBuffer(),
     input.messageHash.toBuffer(),
@@ -73,17 +69,17 @@ export function buildWithdrawalFinalDigest(input: WithdrawalFinalDigestInput): B
 }
 
 // ---------------------------------------------------------------------------
-// Escape-door digest builders.
+// Refund digest builders.
 //
 // The public-input arrays below are baked-in three places that must agree byte-for-byte: this
-// builder, the `TEEPortal.withdraw{FrozenNotes,FrozenMessage}` Solidity code that rebuilds
+// builder, the `TEEPortal.withdraw{FrozenNotes,FrozenDeposit}` Solidity code that rebuilds
 // publicInputs at finalization, and the Noir circuit's `pub` parameter ordering. The digest is
 // `sha256(domain_byte || publicInputs)` — same domain byte the L1 portal prepends.
 // ---------------------------------------------------------------------------
 
 /**
- * Public-input layout the L1 portal rebuilds for `TEEPortal.withdrawFrozenNotes`, and the same
- * layout the `frozen_notes_escape_door` Noir circuit exposes as `pub` parameters:
+ * Public-input layout the L1 portal rebuilds for `TEEPortal.refundFrozenNotes`, and the same
+ * layout the `frozen_notes_refund` Noir circuit exposes as `pub` parameters:
  *
  * ```
  * [chainId, rollupVersion, contractAddress, archiveRoot, amount, l1Recipient,
@@ -93,7 +89,7 @@ export function buildWithdrawalFinalDigest(input: WithdrawalFinalDigestInput): B
  * `nullifiers` is padded with `Fr.zero()` to `nullifierCount` slots — `0` is the canonical padding
  * sentinel (the L1 portal treats trailing zeros as inactive and the circuit emits 0 for unused slots).
  */
-export function buildFrozenNotesEscapeDoorFinalDigest(input: FrozenNotesEscapeDoorFinalDigestInput): {
+export function buildFrozenNotesRefundFinalDigest(input: FrozenNotesRefundFinalDigestInput): {
   publicInputs: Fr[];
   finalDigest: Buffer32;
 } {
@@ -113,37 +109,59 @@ export function buildFrozenNotesEscapeDoorFinalDigest(input: FrozenNotesEscapeDo
     ...padded,
   ];
   const preimage = Buffer.concat([
-    Buffer.of(TEE_SIG_DOMAIN_FROZEN_NOTES_ESCAPE_DOOR),
+    Buffer.of(TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND),
     ...publicInputs.map(pi => pi.toBuffer()),
   ]);
   return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };
 }
 
 /**
- * Public-input layout the L1 portal rebuilds for `TEEPortal.withdrawFrozenMessage`, and the same
- * layout the `frozen_message_escape_door` Noir circuit exposes as `pub` parameters:
+ * Public-input layout the L1 portal rebuilds for `TEEPortal.refundFrozenDeposit`, and the same
+ * layout the `frozen_deposit_refund` Noir circuit exposes as `pub` parameters:
  *
  * ```
- * [chainId, rollupVersion, contractAddress, archiveRoot, amount, l1Recipient, siloedNullifier]
+ * [chainId, rollupVersion, l1Portal, archiveRoot, amount, l1Recipient, siloedNullifier]
  * ```
  *
  * One deposit per proof — the circuit is single-message by design, so no padding is involved.
  */
-export function buildFrozenMessageEscapeDoorFinalDigest(input: FrozenMessageEscapeDoorFinalDigestInput): {
+export function buildFrozenDepositRefundFinalDigest(input: FrozenDepositRefundFinalDigestInput): {
   publicInputs: Fr[];
   finalDigest: Buffer32;
 } {
   const publicInputs = [
     new Fr(input.bridge.l1ChainId),
     new Fr(input.bridge.rollupVersion),
-    input.bridge.l2Bridge.toField(),
+    input.bridge.l1Portal.toField(),
     input.archiveRoot,
     new Fr(input.amount),
     input.l1Recipient.toField(),
     input.siloedNullifier,
   ];
   const preimage = Buffer.concat([
-    Buffer.of(TEE_SIG_DOMAIN_FROZEN_MESSAGE_ESCAPE_DOOR),
+    Buffer.of(TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND),
+    ...publicInputs.map(pi => pi.toBuffer()),
+  ]);
+  return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };
+}
+
+export function buildUnprocessedDepositRefundFinalDigest(input: UnprocessedDepositRefundFinalDigestInput): {
+  publicInputs: Fr[];
+  finalDigest: Buffer32;
+} {
+  const publicInputs = [
+    new Fr(input.bridge.l1ChainId),
+    new Fr(input.bridge.rollupVersion),
+    input.bridge.l1Portal.toField(),
+    input.frozenArchiveRoot,
+    new Fr(input.amount),
+    input.l1Recipient.toField(),
+    input.messageHash,
+    input.messageLeafIndex,
+    input.siloedNullifier,
+  ];
+  const preimage = Buffer.concat([
+    Buffer.of(TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND),
     ...publicInputs.map(pi => pi.toBuffer()),
   ]);
   return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };

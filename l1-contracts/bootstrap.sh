@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Builds the L1 contracts and (re)generates the two escape-door Solidity verifiers
-# (frozen-notes-escape-door + frozen-message-escape-door).
+# Builds the L1 contracts and (re)generates the three refund Solidity verifiers
+# (frozen-notes-refund + frozen-deposit-refund + unprocessed-deposit-refund).
 #
 # Usage:
 #   ./bootstrap.sh                # generate + build (default)
 #   ./bootstrap.sh build          # forge build only
-#   ./bootstrap.sh generate       # regenerate src/oxide/generated/*EscapeDoorVerifier.sol only
+#   ./bootstrap.sh generate       # regenerate src/oxide/generated/*RefundVerifier.sol only
 #   ./bootstrap.sh format         # `forge fmt` — apply the [fmt] config in foundry.toml
 #   ./bootstrap.sh format --check # `forge fmt --check` — exits non-zero if anything is unformatted
+#   ./bootstrap.sh test           # `forge test` — runs every Solidity test under test/
 #   ./bootstrap.sh clean          # `git clean -ffdx .` — nuke every untracked path under l1-contracts/
 #   ./bootstrap.sh clean-lite     # remove forge artifacts + generated verifiers (no git, no submodules)
 set -euo pipefail
@@ -19,7 +20,8 @@ NM="$PWD/node_modules"
 
 # @aztec/l1-artifacts (Solidity sources + transitive OZ/forge-std) and @aztec/bb.js
 # (provides ./node_modules/.bin/bb) are declared in package.json and pulled in via
-# `yarn install`. Auto-run on cold checkouts; warm runs are a no-op for yarn.
+# `yarn install`. Always invoked: yarn itself short-circuits warm runs and re-resolves
+# when package.json and yarn.lock drift.
 echo "==> yarn install (populating node_modules for @aztec/l1-artifacts + bb)"
 yarn install
 
@@ -35,7 +37,7 @@ build() {
   forge build
 }
 
-# Generates a Solidity verifier for one escape-door circuit from the vk produced
+# Generates a Solidity verifier for one refund circuit from the vk produced
 # by `noir-projects/bootstrap.sh`. Args:
 #   $1 - vk path (under noir-projects/<pkg>/target/keys/vk)
 #   $2 - output Solidity path (under src/oxide/generated/)
@@ -73,13 +75,17 @@ generate_verifier() {
 
 generate() {
   generate_verifier \
-    "${FROZEN_NOTES_ESCAPE_DOOR_VK:-$ROOT/noir-projects/frozen_notes_escape_door/target/keys/vk}" \
-    src/oxide/generated/FrozenNotesEscapeDoorVerifier.sol \
-    FrozenNotesEscapeDoorVerifier
+    "${FROZEN_NOTES_REFUND_VK:-$ROOT/noir-projects/frozen_notes_refund/target/keys/vk}" \
+    src/oxide/generated/FrozenNotesRefundVerifier.sol \
+    FrozenNotesRefundVerifier
   generate_verifier \
-    "${FROZEN_MESSAGE_ESCAPE_DOOR_VK:-$ROOT/noir-projects/frozen_message_escape_door/target/keys/vk}" \
-    src/oxide/generated/FrozenMessageEscapeDoorVerifier.sol \
-    FrozenMessageEscapeDoorVerifier
+    "${FROZEN_DEPOSIT_REFUND_VK:-$ROOT/noir-projects/frozen_deposit_refund/target/keys/vk}" \
+    src/oxide/generated/FrozenDepositRefundVerifier.sol \
+    FrozenDepositRefundVerifier
+  generate_verifier \
+    "${UNPROCESSED_DEPOSIT_REFUND_VK:-$ROOT/noir-projects/unprocessed_deposit_refund/target/keys/vk}" \
+    src/oxide/generated/UnprocessedDepositRefundVerifier.sol \
+    UnprocessedDepositRefundVerifier
 }
 
 # Runs `forge fmt` against this package. The `[fmt]` block in `foundry.toml` (2-space indent,
@@ -93,6 +99,12 @@ format() {
     echo "==> forge fmt"
     forge fmt
   fi
+}
+
+# Runs the full Solidity test suite. `forge test` resolves test paths via foundry.toml.
+test_cmd() {
+  echo "==> forge test"
+  forge test "$@"
 }
 
 clean_lite() {
@@ -113,11 +125,12 @@ case "$cmd" in
   build)      build ;;
   generate)   generate ;;
   format)     format "$@" ;;
+  test)       test_cmd "$@" ;;
   clean)      clean ;;
   clean-lite) clean_lite ;;
   *)
     echo "Unknown target: $cmd" >&2
-    echo "Usage: $0 [all|build|generate|format [--check]|clean|clean-lite]" >&2
+    echo "Usage: $0 [all|build|generate|format [--check]|test|clean|clean-lite]" >&2
     exit 1
     ;;
 esac

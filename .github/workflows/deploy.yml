@@ -1,0 +1,94 @@
+name: deploy
+
+# Per-version portal deploy. A thin wrapper around deploy/deploy — the exact
+# entrypoint a laptop runs. workflow_dispatch picks the version + ref; the `dev` GitHub
+# Environment gates the run and binds the OIDC token to the scoped `oxide-deploy`
+# role. CI adds only authentication + a clean toolchain; every deploy decision lives
+# in the typed orchestrator (yarn-project/scripts/dest/deploy/cli.js) behind deploy/deploy.
+#
+# Prerequisite: the version must already be seeded once via
+#   deploy/deploy seed --version <v> --aztec-node-url … --sponsored-fpc …
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version label to deploy (e.g. v4)"
+        required: true
+        type: string
+      ref:
+        description: "Git ref to deploy"
+        required: false
+        default: main
+        type: string
+
+permissions:
+  id-token: write # OIDC token to assume oxide-deploy
+  contents: read
+
+concurrency:
+  # Serialize deploys of the same version; let different versions run concurrently.
+  group: deploy-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+  # Must match the @aztec/* major the workspaces pin (yarn-project/*/package.json).
+  AZTEC_VERSION: "4.3.0"
+
+jobs:
+  deploy:
+    name: deploy ${{ inputs.version }}
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+          submodules: false
+      - uses: ./.github/actions/init-private-submodules
+        with:
+          ssh-key: ${{ secrets.OXIDE_INFRA_DEPLOY_KEY }}
+
+      # Bare `forge`/`cast` for l1-contracts (the aztec bundle only ships prefixed names).
+      # Pinned to match aztec @4.3.0's bundled foundry (1.4.1) so the deploy broadcasts with the
+      # same forge the rest of CI tested against.
+      - name: Install foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.4.1
+
+      - name: Set up Node + yarn
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: corepack enable
+
+      - name: Install aztec toolchain (aztec-nargo + bb)
+        run: curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
+        env:
+          NON_INTERACTIVE: "1"
+
+      - name: Add aztec to PATH
+        run: |
+          {
+            echo "$HOME/.aztec/current/bin"
+            echo "$HOME/.aztec/current/node_modules/.bin"
+            echo "$HOME/.aztec/bin"
+          } >> "$GITHUB_PATH"
+          # `aztec compile` shells out to a bare `nargo`; the installer only ships the
+          # `aztec-nargo` wrapper, so resolve a bare `nargo` symlink for it.
+          for cand in "$HOME/.aztec/current/internal-bin/nargo" "$HOME/.aztec/current/bin/nargo"; do
+            [ -x "$cand" ] && ln -sf "$cand" "$HOME/.aztec/bin/nargo" && break
+          done
+
+      # OIDC -> the scoped, non-admin oxide-deploy role. Set the repo/environment
+      # variable AWS_DEPLOY_ROLE_ARN to /oxide/<env>/shared/deploy-role-arn's value.
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+
+      - name: Deploy
+        run: ./deploy/deploy --version "${{ inputs.version }}" --yes

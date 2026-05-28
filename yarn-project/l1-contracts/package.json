@@ -18,7 +18,6 @@
     "@aztec/ethereum": "5.0.0-nightly.20260528",
     "@aztec/foundation": "5.0.0-nightly.20260528",
     "@aztec/l1-artifacts": "5.0.0-nightly.20260528",
-    "@oxide/tee-attestation": "workspace:^",
     "viem": "npm:@aztec/viem@2.38.2"
   },
   "devDependencies": {

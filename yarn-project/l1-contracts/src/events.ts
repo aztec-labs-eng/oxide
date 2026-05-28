@@ -11,18 +11,16 @@ export const TEEPortalEventsAbi = [
       { name: 'tee', type: 'address', indexed: true },
       { name: 'pubKeyX', type: 'bytes32', indexed: false },
       { name: 'pubKeyY', type: 'bytes32', indexed: false },
-      { name: 'x25519PubKey', type: 'bytes32', indexed: false },
+      { name: 'encPubKeyX', type: 'bytes32', indexed: false },
+      { name: 'encPubKeyY', type: 'bytes32', indexed: false },
       { name: 'messageKey', type: 'bytes32', indexed: false },
       { name: 'index', type: 'uint256', indexed: false },
     ],
   },
   {
     type: 'event',
-    name: 'TEEPcr0ApprovalUpdated',
-    inputs: [
-      { name: 'pcr0Hash', type: 'bytes32', indexed: true },
-      { name: 'approved', type: 'bool', indexed: false },
-    ],
+    name: 'TEEPcr0Approved',
+    inputs: [{ name: 'pcr0Hash', type: 'bytes32', indexed: true }],
   },
   {
     type: 'event',

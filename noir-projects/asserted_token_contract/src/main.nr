@@ -1,6 +1,7 @@
 use aztec::macros::aztec;
 
 mod k1_verify;
+mod randomness;
 mod asserted_note;
 mod effects;
 mod validation;
@@ -14,14 +15,15 @@ mod utils;
 #[aztec(::aztec::macros::AztecConfig::new().custom_message_handler(crate::delivery::note_handler))]
 pub contract AssertedToken {
     use crate::{
-        asserted_note::{AssertedNote, store_note_index},
+        asserted_note::AssertedNote,
         da::{
-            load_tee_metadata_da_capsule, prepare_tee_exit_message_hashes_da_component_logs,
-            prepare_tee_notes_da_component_logs, prepare_tee_required_nullifiers_da_component_logs,
-            TEE_METADATA_DA_TAG,
+            load_tee_metadata_da_capsule, prepare_tee_notes_da_component_logs,
+            prepare_tee_required_nullifiers_da_component_logs,
+            prepare_tee_withdrawal_message_hashes_da_component_logs, TEE_METADATA_DA_TAG,
         },
         delivery::deliver_note,
         effects::emit_nullification_effect,
+        randomness::{next_randomness, store_randomness_index},
         withdrawal::publish_withdrawal,
     };
     use asserted_token_lib::content_hash::{
@@ -131,19 +133,19 @@ pub contract AssertedToken {
         crate::balance::balance_of_with_offset(self.storage.balances.at(owner), 0)
     }
 
-    /// Resets the persistent note-index capsule to 0. Intended to be the first call in any
+    /// Resets the persistent randomness-index capsule to 0. Intended to be the first call in any
     /// BatchCall that creates notes, so that every simulation pass lands on
     /// the same randomness sequence.
     /// We'd be able to remove this if we had transient storage in the simulator (we only have read only transient storage).
     #[external("private")]
-    fn reset_note_index() {
+    fn reset_randomness_index() {
         // Safety: capsule writes are PXE-local and unconstrained.
-        unsafe { store_note_index(self.context.this_address(), 0) };
+        unsafe { store_randomness_index(self.context.this_address(), 0) };
     }
 
     // Consumes one L1 -> L2 claim message and credits `amount` into `recipient`'s
-    // private balance. The caller must know `shared_secret` - the L1 depositor
-    // derived `recipientHash` from the same shared_secret, so supplying the wrong
+    // private balance. The caller must know `message_secret` - the L1 depositor
+    // derived `recipientHash` from the same message_secret, so supplying the wrong
     // one produces a content hash that does not match any message in the inbox and
     // the `consume_l1_to_l2_message` call below reverts.
     //
@@ -155,12 +157,12 @@ pub contract AssertedToken {
     fn claim(
         recipient: AztecAddress,
         amount: u128,
-        shared_secret: Field,
+        message_secret: Field,
         message_leaf_index: Field,
     ) {
         let portal = self.storage.portal_address.read();
 
-        let content_hash = get_claim_content_hash(shared_secret, recipient, amount);
+        let content_hash = get_claim_content_hash(message_secret, recipient, amount);
 
         self.context.consume_l1_to_l2_message(
             content_hash,
@@ -194,9 +196,13 @@ pub contract AssertedToken {
             );
         }
 
-        let content_hash = get_withdraw_content_hash(l1_recipient, amount);
+        // Safety: Randomness is a prover-chosen value; uniqueness across withdrawals in this tx is
+        // structurally guaranteed by `next_randomness` advancing its index counter each call.
+        let randomness = unsafe { next_randomness(self.context.this_address()) };
+
+        let content_hash = get_withdraw_content_hash(l1_recipient, amount, randomness);
         self.context.message_portal(portal, content_hash);
-        publish_withdrawal(self.context, content_hash, l1_recipient, amount);
+        publish_withdrawal(self.context, content_hash, l1_recipient, amount, randomness);
     }
 
     #[external("private")]
@@ -223,10 +229,11 @@ pub contract AssertedToken {
             self.storage.balances.at(to).insert(AssertedNote::create(self.context, amount)),
         );
 
-        // Offchain receipt for the recipient. Lets a receiver (e.g. an XMTP
-        // peer) cross-check a signed transfer envelope against on-chain
-        // state via `getPrivateEvents` after the tx mines.
-        self.emit(TransferEvent { from, to, amount }).deliver_to(to, MessageDelivery.OFFCHAIN);
+        // Emit an onchain event to the recipient for discovery
+        self.emit(TransferEvent { from, to, amount }).deliver_to(
+            to,
+            MessageDelivery.ONCHAIN_UNCONSTRAINED,
+        );
     }
 
     #[external("public")]
@@ -273,15 +280,15 @@ pub contract AssertedToken {
             }
         }
         // Safety: DA components are unconstrained.
-        let exit_message_payloads = unsafe {
-            prepare_tee_exit_message_hashes_da_component_logs(self.context.this_address())
+        let withdrawal_message_payloads = unsafe {
+            prepare_tee_withdrawal_message_hashes_da_component_logs(self.context.this_address())
         };
 
-        for i in 0..exit_message_payloads.max_len() {
-            if i < exit_message_payloads.len() {
+        for i in 0..withdrawal_message_payloads.max_len() {
+            if i < withdrawal_message_payloads.len() {
                 self.context.emit_private_log_vec_unsafe(
                     0, // We don't use note tags
-                    exit_message_payloads.get_unchecked(i),
+                    withdrawal_message_payloads.get_unchecked(i),
                 );
             }
         }

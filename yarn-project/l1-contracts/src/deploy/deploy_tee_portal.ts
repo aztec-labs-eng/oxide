@@ -14,16 +14,18 @@ export interface AztecWiring {
   outbox: EthAddress;
   rollup: EthAddress;
   registry: EthAddress;
-  /** Honk verifier called from `withdrawFrozenNotes` — the `FrozenNotesEscapeDoorVerifier`. */
-  frozenNotesEscapeDoorVerifier: EthAddress;
-  /** Honk verifier called from `withdrawFrozenMessage` — the `FrozenMessageEscapeDoorVerifier`. */
-  frozenMessageEscapeDoorVerifier: EthAddress;
+  /** Honk verifier called from `refundFrozenNotes` — the `FrozenNotesRefundVerifier`. */
+  frozenNotesRefundVerifier: EthAddress;
+  /** Honk verifier called from `refundFrozenDeposit` — the `FrozenDepositRefundVerifier`. */
+  frozenDepositRefundVerifier: EthAddress;
+  /** Honk verifier called from `refundUnprocessedDeposit` — the `UnprocessedDepositRefundVerifier`. */
+  unprocessedDepositRefundVerifier: EthAddress;
   /** Aztec rollup version this portal will be paired with. */
   rollupVersion: bigint | number;
 }
 
 export interface DeployTEEPortalArgs {
-  /** L1 owner — only address allowed to call `initialize`, `setApprovedTeePcr0`, `freeze`. */
+  /** L1 owner — only address allowed to call `initialize`, `approveTeePcr0`, `freeze`. */
   owner: EthAddress;
   certManager: EthAddress;
   nitroValidator: EthAddress;
@@ -57,8 +59,9 @@ export async function deployTeePortal(
       outbox: args.aztec.outbox.toString(),
       rollup: args.aztec.rollup.toString(),
       registry: args.aztec.registry.toString(),
-      frozenNotesEscapeDoorVerifier: args.aztec.frozenNotesEscapeDoorVerifier.toString(),
-      frozenMessageEscapeDoorVerifier: args.aztec.frozenMessageEscapeDoorVerifier.toString(),
+      frozenNotesRefundVerifier: args.aztec.frozenNotesRefundVerifier.toString(),
+      frozenDepositRefundVerifier: args.aztec.frozenDepositRefundVerifier.toString(),
+      unprocessedDepositRefundVerifier: args.aztec.unprocessedDepositRefundVerifier.toString(),
       rollupVersion: BigInt(args.aztec.rollupVersion),
     },
     args.rate,

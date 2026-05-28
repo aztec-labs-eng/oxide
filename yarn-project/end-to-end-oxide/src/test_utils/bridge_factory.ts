@@ -9,24 +9,25 @@ import {
   OxideTestERC20Abi,
   OxideTestERC20Bytecode,
   TEEPortalContract,
-  deployFrozenMessageEscapeDoorVerifier,
-  deployFrozenNotesEscapeDoorVerifier,
+  deployFrozenDepositRefundVerifier,
+  deployFrozenNotesRefundVerifier,
   deployMockPredicate,
   deployNitroValidator,
   deployTeePortal,
-  deployTestCertManager,
+  deployUnprocessedDepositRefundVerifier,
 } from '@oxide/l1-contracts';
+import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
+import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
+import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import { type BridgeContext, type TeeSigner, splitSecpCoord } from '@oxide/oxide-lib/types.js';
-import { decodeAttestationTbs } from '@oxide/tee-attestation/attestation_tbs.js';
-import { getCertStagingEntries } from '@oxide/tee-attestation/cabundle.js';
-import { generateTestAttestation } from '@oxide/tee-attestation/fixtures/gen_test_attestation.js';
-import { hashPcr0 } from '@oxide/tee-attestation/pcr0.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
 import { AssertedTokenContract } from '../../artifacts/AssertedToken.js';
 import { Bridge } from './bridge.js';
+import { deployTestCertManager } from './deploy_test_cert_manager.js';
+import { generateTestAttestation } from './gen_test_attestation.js';
 import type { RollupSetup } from './rollup_setup.js';
 
 /**
@@ -78,8 +79,9 @@ export interface DeployedBridgeL1Contracts {
   predicateAddress: EthAddress;
   certManagerAddress: EthAddress;
   nitroValidatorAddress: EthAddress;
-  frozenNotesEscapeDoorVerifierAddress: EthAddress;
-  frozenMessageEscapeDoorVerifierAddress: EthAddress;
+  frozenNotesRefundVerifierAddress: EthAddress;
+  frozenDepositRefundVerifierAddress: EthAddress;
+  unprocessedDepositRefundVerifierAddress: EthAddress;
   /** High-level wrapper around the deployed `TEEPortal`. */
   portal: TEEPortalContract;
   token: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>;
@@ -87,7 +89,7 @@ export interface DeployedBridgeL1Contracts {
 
 /**
  * Produces independent bridges on top of a shared `RollupSetup`. Each bridge has its own L1 deployments
- * (OxideTestERC20, MockPredicate, EscapeDoor HonkVerifier, TEEPortal), its own L2 `AssertedTokenContract`,
+ * (OxideTestERC20, MockPredicate, Refund HonkVerifier, TEEPortal), its own L2 `AssertedTokenContract`,
  * and its own TEE signer; bridges share the rollup, accounts, wallet, and aztecNode owned by the
  * `RollupSetup`.
  *
@@ -117,7 +119,7 @@ export class BridgeFactory {
 
   /**
    * Deploys a fresh, fully-initialised bridge against the shared environment:
-   *   1. Deploys L1 bridge contracts (OxideTestERC20, MockPredicate, real EscapeDoor HonkVerifier, TEEPortal).
+   *   1. Deploys L1 bridge contracts (OxideTestERC20, MockPredicate, real Refund HonkVerifier, TEEPortal).
    *   2. Deploys the L2 `AssertedTokenContract` bound to the freshly-deployed portal.
    *   3. Calls `portal.initialize` with the L2 bridge address.
    *   4. Constructs a fresh TEE signer, registers it on L1 (`portal.registerTee`), waits for the L1 -> L2
@@ -152,7 +154,7 @@ export class BridgeFactory {
     token?: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>;
     /**
      * Optionally reuse an existing TEE signer (e.g. another bridge's `bridge.signer`). The new bridge
-     * registers the *same* `(ethAddress, grumpkin pubkey)` on its portal, so a forced-exit proof's
+     * registers the *same* `(ethAddress, grumpkin pubkey)` on its portal, so a refund proof's
      * TEE signature is recognised across bridges — letting tests isolate proof-verifier rejection
      * from `UnregisteredTEE` rejection in cross-bridge replay scenarios.
      */
@@ -197,23 +199,23 @@ export class BridgeFactory {
     const fixture = generateTestAttestation({
       pubKeyX: draftSigner.publicKey.x,
       pubKeyY: draftSigner.publicKey.y,
-      x25519PubKey: draftSigner.encryptionPublicKey,
+      encPubKeyX: draftSigner.encryptionPublicKey.x,
+      encPubKeyY: draftSigner.encryptionPublicKey.y,
       timestampMillis: Number(l1Block.timestamp) * 1000,
       cabundleCount: 1,
     });
     const pcr0 = fixture.summary.pcr0;
 
     logger.info(
-      'Deploying L1 contracts (TestCertManager, real NitroValidator, MockPredicate, FrozenNotes + FrozenMessage escape-door verifiers, TEEPortal)',
+      'Deploying L1 contracts (TestCertManager, real NitroValidator, MockPredicate, FrozenNotes + FrozenDeposit + UnprocessedDeposit refund verifiers, TEEPortal)',
     );
     const certManagerAddress = await deployTestCertManager(l1Client, fixture.rootArgs);
     const nitroValidatorAddress = await deployNitroValidator(l1Client, certManagerAddress);
     const predicateAddress = await deployMockPredicate(l1Client, true);
-    // Real escape-door HonkVerifiers, one per circuit. The portal calls
-    // `frozenNotesEscapeDoorVerifier` from `withdrawFrozenNotes` and `frozenMessageEscapeDoorVerifier`
-    // from `withdrawFrozenMessage`.
-    const frozenNotesEscapeDoorVerifierAddress = await deployFrozenNotesEscapeDoorVerifier(l1Client);
-    const frozenMessageEscapeDoorVerifierAddress = await deployFrozenMessageEscapeDoorVerifier(l1Client);
+
+    const frozenNotesRefundVerifierAddress = await deployFrozenNotesRefundVerifier(l1Client);
+    const frozenDepositRefundVerifierAddress = await deployFrozenDepositRefundVerifier(l1Client);
+    const unprocessedDepositRefundVerifierAddress = await deployUnprocessedDepositRefundVerifier(l1Client);
     const portal = await deployTeePortal(l1Client, {
       owner: EthAddress.fromString(l1Client.account.address),
       certManager: certManagerAddress,
@@ -225,8 +227,9 @@ export class BridgeFactory {
         outbox: outboxAddress,
         rollup: rollupAddress,
         registry: registryAddress,
-        frozenNotesEscapeDoorVerifier: frozenNotesEscapeDoorVerifierAddress,
-        frozenMessageEscapeDoorVerifier: frozenMessageEscapeDoorVerifierAddress,
+        frozenNotesRefundVerifier: frozenNotesRefundVerifierAddress,
+        frozenDepositRefundVerifier: frozenDepositRefundVerifierAddress,
+        unprocessedDepositRefundVerifier: unprocessedDepositRefundVerifierAddress,
         rollupVersion: BigInt(rollupVersion),
       },
       rate,
@@ -264,7 +267,7 @@ export class BridgeFactory {
     // map key in pure TS. Mirrors `NitroValidator.decodeAttestationTbs` byte-for-byte.
     const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(fixture.attestationCose);
 
-    await portal.setApprovedTeePcr0(hashPcr0(pcr0), true, { waitForReceipt: true });
+    await portal.approveTeePcr0(hashPcr0(pcr0), { waitForReceipt: true });
 
     // Stage Nitro CA intermediates + leaf cert + COSE-Sign1 verify (SHA-384, then ECDSA) in the
     // cert manager / validator so `registerTee` only does CBOR parsing + storage writes. Under
@@ -283,7 +286,8 @@ export class BridgeFactory {
       signature,
       signer.publicKey.x,
       signer.publicKey.y,
-      signer.encryptionPublicKey,
+      signer.encryptionPublicKey.x,
+      signer.encryptionPublicKey.y,
       { waitForReceipt: true },
     );
     if (!teeAddedEvent) {
@@ -313,8 +317,9 @@ export class BridgeFactory {
       predicateAddress,
       certManagerAddress,
       nitroValidatorAddress,
-      frozenNotesEscapeDoorVerifierAddress,
-      frozenMessageEscapeDoorVerifierAddress,
+      frozenNotesRefundVerifierAddress,
+      frozenDepositRefundVerifierAddress,
+      unprocessedDepositRefundVerifierAddress,
       portal,
       token,
     };

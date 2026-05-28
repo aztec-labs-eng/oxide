@@ -1,10 +1,6 @@
-export { deployCertManager } from './deploy_cert_manager.js';
-export { deployFrozenNotesEscapeDoorVerifier } from './deploy_frozen_notes_escape_door_verifier.js';
-export { deployFrozenMessageEscapeDoorVerifier } from './deploy_frozen_message_escape_door_verifier.js';
-export { deployMockCertManager } from './deploy_mock_cert_manager.js';
-export { deployMockProofVerifier } from './deploy_mock_proof_verifier.js';
-export { deployMockNitroValidator } from './deploy_mock_nitro_validator.js';
+export { deployFrozenNotesRefundVerifier } from './deploy_frozen_notes_refund_verifier.js';
+export { deployFrozenDepositRefundVerifier } from './deploy_frozen_deposit_refund_verifier.js';
+export { deployUnprocessedDepositRefundVerifier } from './deploy_unprocessed_deposit_refund_verifier.js';
 export { deployMockPredicate } from './deploy_mock_predicate.js';
 export { deployNitroValidator } from './deploy_nitro_validator.js';
 export { type AztecWiring, type DeployTEEPortalArgs, deployTeePortal } from './deploy_tee_portal.js';
-export { type TestCertManagerRootArgs, deployTestCertManager } from './deploy_test_cert_manager.js';

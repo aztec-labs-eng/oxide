@@ -1,0 +1,460 @@
+import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { DeleteParameterCommand, GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
+
+import { cliCredentialProvider } from './credentials.js';
+
+/**
+ * The single SSM-backed state repository for the per-version deploy. Every parameter name, read, and
+ * write goes through here, so a laptop run and a CI run touch byte-identical state and the deploy's
+ * idempotency model lives in one typed place.
+ *
+ * Layout (env defaults to `dev`, the only wired env):
+ *   /oxide/<env>/l1/*            shared L1 handles, read-only here (written by oxide-infra)
+ *   /oxide/<env>/shared/*        shared infra handles, read-only here
+ *   /oxide/<env>/versions/<v>/*  this version's seed inputs (read) + deploy outputs (read/write)
+ *
+ * Secrets (Secrets Manager): the L1 RPC URL (embeds a provider API key) and the bridge deployer key.
+ */
+
+export type DeployEnv = 'local' | 'dev';
+
+const DEFAULT_REGION = 'us-east-1';
+
+/** Per-version deploy outputs that downstream steps consume. Each is optional until its step runs. */
+export interface VersionOutputs {
+  portal?: string;
+  verifiers?: RefundVerifiers;
+  aztecWiring?: AztecWiring;
+  l2Token?: string;
+  pcr0?: string;
+  enclaveUrl?: string;
+}
+
+/** The three refund Solidity verifier addresses (all compile to `HonkVerifier`). */
+export interface RefundVerifiers {
+  frozenNotes: string;
+  frozenDeposit: string;
+  unprocessedDeposit: string;
+}
+
+/** The Aztec L1 wiring the portal was bound to, cached so later steps don't re-resolve and drift. */
+export interface AztecWiring {
+  inbox: string;
+  outbox: string;
+  rollup: string;
+  registry: string;
+  rollupVersion: string;
+}
+
+/**
+ * Version output keys grouped by what a teardown clears. Host-derived outputs + the L2 operator are
+ * cleared on a standard teardown (so the next deploy re-launches the host and redeploys a fresh
+ * operator); the L1/L2 outputs are host-independent and only cleared by a `--complete` teardown.
+ */
+export const HOST_OUTPUT_KEYS = ['enclave-url', 'pcr0'] as const;
+export const L2_OPERATOR_KEYS = ['l2-operator-account', 'l2-operator-account-secret'] as const;
+export const L1_L2_OUTPUT_KEYS = ['portal', 'verifiers', 'aztec-wiring', 'l2-token'] as const;
+
+/** A version's L2 operator keypair, pinned so every run of that version reuses one account. */
+export interface CachedL2Operator {
+  address: string;
+  /** Hex-encoded Fr. */
+  secret: string;
+  /** Hex-encoded Fr. */
+  salt: string;
+}
+
+/** The full deployment tuple the env-registry step publishes (version outputs + shared L1 handles). */
+export interface VersionDeployment {
+  portal: string;
+  l2Token: string;
+  frozenNotesRefundVerifier: string;
+  frozenDepositRefundVerifier: string;
+  unprocessedDepositRefundVerifier: string;
+  pcr0: string;
+  enclaveUrl: string;
+  rollupVersion: string;
+  token: string;
+  certManager: string;
+  nitroValidator: string;
+  predicate: string;
+}
+
+/**
+ * Typed view of one version's deploy state. Construct with {@link VersionState.forDev} (real AWS
+ * clients) or directly with injected clients for tests. Reads validate required values and throw a
+ * pointed error rather than letting a downstream tool fail on an empty string.
+ */
+export class VersionState {
+  readonly env: DeployEnv;
+  readonly version: string;
+  private readonly ssm: SSMClient;
+  private readonly secrets: SecretsManagerClient;
+
+  constructor(version: string, ssm: SSMClient, secrets: SecretsManagerClient, env: DeployEnv = 'dev') {
+    this.version = version;
+    this.ssm = ssm;
+    this.secrets = secrets;
+    this.env = env;
+  }
+
+  /** Build a `VersionState` with real `dev` AWS clients in us-east-1. */
+  static forDev(version: string): VersionState {
+    const credentials = cliCredentialProvider();
+    return new VersionState(
+      version,
+      new SSMClient({ region: DEFAULT_REGION, credentials }),
+      new SecretsManagerClient({ region: DEFAULT_REGION, credentials }),
+      'dev',
+    );
+  }
+
+  // ── Parameter-name helpers ──────────────────────────────────────────────────
+
+  private get prefix(): string {
+    return `/oxide/${this.env}`;
+  }
+  /** /oxide/<env>/versions/<version>/<key> */
+  versionParam(key: string): string {
+    return `${this.prefix}/versions/${this.version}/${key}`;
+  }
+  /** /oxide/<env>/l1/<key> */
+  l1Param(key: string): string {
+    return `${this.prefix}/l1/${key}`;
+  }
+  /** /oxide/<env>/shared/<key> */
+  sharedParam(key: string): string {
+    return `${this.prefix}/shared/${key}`;
+  }
+  private secretId(key: string): string {
+    return `oxide/${this.env}/${key}`;
+  }
+
+  // ── SSM primitives ──────────────────────────────────────────────────────────
+
+  private async getOptional(name: string): Promise<string | undefined> {
+    try {
+      const res = await this.ssm.send(new GetParameterCommand({ Name: name, WithDecryption: true }));
+      return res.Parameter?.Value ?? undefined;
+    } catch (err: unknown) {
+      if (isParameterNotFound(err)) {
+        return undefined;
+      }
+      throw err;
+    }
+  }
+
+  private async getRequired(name: string): Promise<string> {
+    const value = await this.getOptional(name);
+    if (!value) {
+      throw new Error(`SSM parameter ${name} is empty or missing`);
+    }
+    return value;
+  }
+
+  /** Read a required shared handle, pointing at the bootstrap step that writes it on a miss. */
+  private async getRequiredShared(name: string): Promise<string> {
+    const value = await this.getOptional(name);
+    if (!value) {
+      throw new Error(
+        `missing shared handle ${name} — run the oxide-infra account bootstrap / shared L1 deploy first.`,
+      );
+    }
+    return value;
+  }
+
+  private async put(name: string, value: string, secure = false, overwrite = true): Promise<void> {
+    await this.ssm.send(
+      new PutParameterCommand({
+        Name: name,
+        Value: value,
+        Type: secure ? 'SecureString' : 'String',
+        Overwrite: overwrite,
+      }),
+    );
+  }
+
+  /** Delete a version-scoped parameter. Tolerates an already-absent parameter (returns false). */
+  async deleteVersionParam(key: string): Promise<boolean> {
+    try {
+      await this.ssm.send(new DeleteParameterCommand({ Name: this.versionParam(key) }));
+      return true;
+    } catch (err: unknown) {
+      if (isParameterNotFound(err)) {
+        return false;
+      }
+      throw err;
+    }
+  }
+
+  /** Delete each version-scoped key in turn, returning the full parameter names actually removed. */
+  async clearVersionParams(keys: readonly string[]): Promise<string[]> {
+    const cleared: string[] = [];
+    for (const key of keys) {
+      if (await this.deleteVersionParam(key)) {
+        cleared.push(this.versionParam(key));
+      }
+    }
+    return cleared;
+  }
+
+  // ── Shared L1 handles (read-only here) ──────────────────────────────────────
+
+  chainId(): Promise<string> {
+    return this.getRequiredShared(this.l1Param('chain-id'));
+  }
+  token(): Promise<string> {
+    return this.getRequiredShared(this.l1Param('test-token-address'));
+  }
+  certManager(): Promise<string> {
+    return this.getRequiredShared(this.l1Param('cert-manager'));
+  }
+  nitroValidator(): Promise<string> {
+    return this.getRequiredShared(this.l1Param('nitro-validator'));
+  }
+  predicate(): Promise<string> {
+    return this.getRequiredShared(this.l1Param('predicate'));
+  }
+  /** Optional read of a shared L1 handle by key. */
+  optionalL1(key: string): Promise<string | undefined> {
+    return this.getOptional(this.l1Param(key));
+  }
+
+  // ── Shared infra handles (read-only here) ───────────────────────────────────
+
+  deployRoleArn(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('deploy-role-arn'));
+  }
+  ecrTeeUri(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('ecr/oxide-tee-uri'));
+  }
+  ecrProxyUri(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('ecr/oxide-tee-proxy-uri'));
+  }
+  launchTemplateId(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('host/launch-template-id'));
+  }
+  envRegistryBucket(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('env-registry-bucket'));
+  }
+  envRegistryCloudfrontId(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('env-registry-cloudfront-id'));
+  }
+
+  // ── Version seed inputs (read-only here; written by `seed`) ──────────────────
+
+  aztecNodeUrl(): Promise<string> {
+    return this.getRequired(this.versionParam('aztec-node-url'));
+  }
+  sponsoredFpc(): Promise<string> {
+    return this.getRequired(this.versionParam('sponsored-fpc-address'));
+  }
+  /** The optional rollup-version drift pin. Empty string = no pin (track live). */
+  async rollupVersionPin(): Promise<string> {
+    return (await this.getOptional(this.versionParam('rollup-version'))) ?? '';
+  }
+  async seedInputs(): Promise<{ aztecNodeUrl?: string; sponsoredFpc?: string }> {
+    const [aztecNodeUrl, sponsoredFpc] = await Promise.all([
+      this.getOptional(this.versionParam('aztec-node-url')),
+      this.getOptional(this.versionParam('sponsored-fpc-address')),
+    ]);
+    return { aztecNodeUrl, sponsoredFpc };
+  }
+  async writeSeedInputs(input: { aztecNodeUrl: string; sponsoredFpc: string; rollupVersion?: string }): Promise<void> {
+    await this.put(this.versionParam('aztec-node-url'), input.aztecNodeUrl);
+    await this.put(this.versionParam('sponsored-fpc-address'), input.sponsoredFpc);
+    if (input.rollupVersion) {
+      await this.put(this.versionParam('rollup-version'), input.rollupVersion);
+    }
+  }
+
+  // ── Secrets ─────────────────────────────────────────────────────────────────
+
+  async l1RpcUrl(): Promise<string> {
+    const id = this.secretId('l1-rpc-url');
+    const value = (await this.getSecret(id))?.trim();
+    if (!value) {
+      throw new Error(`Secret ${id} has no SecretString. Seed via \`aws secretsmanager put-secret-value\`.`);
+    }
+    if (!/^https?:\/\//.test(value)) {
+      throw new Error(`Secret ${id} is not an http(s) URL.`);
+    }
+    return value;
+  }
+
+  async deployerKey(): Promise<string> {
+    const id = this.secretId('bridge-deployer-key');
+    const value = (await this.getSecret(id))?.trim();
+    if (!value) {
+      throw new Error(`Secret ${id} has no SecretString (binary secrets are not supported here)`);
+    }
+    if (!/^0x[0-9a-fA-F]{64}$/.test(value)) {
+      throw new Error(
+        `Secret ${id} is not a 32-byte 0x-prefixed hex private key. Re-seed via \`aws secretsmanager put-secret-value\`.`,
+      );
+    }
+    return value;
+  }
+
+  async etherscanApiKey(): Promise<string | undefined> {
+    return (await this.getSecret(this.secretId('etherscan-api-key')))?.trim() || undefined;
+  }
+
+  private async getSecret(id: string): Promise<string | undefined> {
+    try {
+      const res = await this.secrets.send(new GetSecretValueCommand({ SecretId: id }));
+      return res.SecretString ?? undefined;
+    } catch (err: unknown) {
+      // An unprovisioned secret resolves to undefined, so optional reads (etherscan key) degrade
+      // gracefully and required reads surface their own pointed "seed this" error rather than a raw
+      // SDK throw. Mirrors getOptional's ParameterNotFound handling on the SSM side.
+      if (isSecretNotFound(err)) {
+        return undefined;
+      }
+      throw err;
+    }
+  }
+
+  // ── Version outputs (read/write) ────────────────────────────────────────────
+
+  getPortal(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('portal'));
+  }
+  setPortal(address: string): Promise<void> {
+    return this.put(this.versionParam('portal'), address);
+  }
+
+  async getVerifiers(): Promise<RefundVerifiers | undefined> {
+    const raw = await this.getOptional(this.versionParam('verifiers'));
+    return raw ? (JSON.parse(raw) as RefundVerifiers) : undefined;
+  }
+  setVerifiers(v: RefundVerifiers): Promise<void> {
+    return this.put(this.versionParam('verifiers'), JSON.stringify(v));
+  }
+
+  async getAztecWiring(): Promise<AztecWiring | undefined> {
+    const raw = await this.getOptional(this.versionParam('aztec-wiring'));
+    return raw ? (JSON.parse(raw) as AztecWiring) : undefined;
+  }
+  setAztecWiring(w: AztecWiring): Promise<void> {
+    return this.put(this.versionParam('aztec-wiring'), JSON.stringify(w));
+  }
+
+  getL2Token(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('l2-token'));
+  }
+  setL2Token(address: string): Promise<void> {
+    return this.put(this.versionParam('l2-token'), address);
+  }
+
+  getPcr0(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('pcr0'));
+  }
+  setPcr0(pcr0: string): Promise<void> {
+    return this.put(this.versionParam('pcr0'), pcr0);
+  }
+
+  getEnclaveUrl(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('enclave-url'));
+  }
+  setEnclaveUrl(url: string): Promise<void> {
+    return this.put(this.versionParam('enclave-url'), url);
+  }
+
+  // ── L2 operator account (address + secret pair) ─────────────────────────────
+
+  l2OperatorParam(): string {
+    return this.versionParam('l2-operator-account');
+  }
+  l2OperatorSecretParam(): string {
+    return this.versionParam('l2-operator-account-secret');
+  }
+
+  getL2OperatorAddress(): Promise<string | undefined> {
+    return this.getOptional(this.l2OperatorParam());
+  }
+
+  async getL2OperatorSecret(): Promise<{ secret: string; salt: string } | undefined> {
+    const value = await this.getOptional(this.l2OperatorSecretParam());
+    if (!value) {
+      return undefined;
+    }
+    const parsed = JSON.parse(value) as { secret?: string; salt?: string };
+    if (!parsed.secret || !parsed.salt) {
+      throw new Error(`SSM ${this.l2OperatorSecretParam()} JSON missing secret/salt fields`);
+    }
+    return { secret: parsed.secret, salt: parsed.salt };
+  }
+
+  /**
+   * Pin a freshly-deployed L2 operator. Address first (plain String), then the secret material
+   * (SecureString). Both with Overwrite=false so a concurrent-init race fails loudly on the second
+   * writer rather than silently blessing whichever runner got there last.
+   */
+  async writeL2Operator(operator: CachedL2Operator): Promise<void> {
+    await this.put(this.l2OperatorParam(), operator.address, false, false);
+    await this.put(
+      this.l2OperatorSecretParam(),
+      JSON.stringify({ secret: operator.secret, salt: operator.salt }),
+      true,
+      false,
+    );
+  }
+
+  // ── Predicates (the idempotency model) ──────────────────────────────────────
+
+  async hasPortal(): Promise<boolean> {
+    return Boolean(await this.getPortal());
+  }
+  async hasL2Token(): Promise<boolean> {
+    return Boolean(await this.getL2Token());
+  }
+  async hasEnclave(): Promise<boolean> {
+    return Boolean(await this.getEnclaveUrl());
+  }
+  async hasL2Operator(): Promise<boolean> {
+    return Boolean(await this.getL2OperatorAddress());
+  }
+
+  // ── Aggregate deployment tuple (for the env-registry step) ───────────────────
+
+  async readDeployment(): Promise<VersionDeployment> {
+    const [portal, l2Token, verifiers, pcr0, enclaveUrl, wiring, token, certManager, nitroValidator, predicate] =
+      await Promise.all([
+        this.getRequired(this.versionParam('portal')),
+        this.getRequired(this.versionParam('l2-token')),
+        this.getRequired(this.versionParam('verifiers')),
+        this.getRequired(this.versionParam('pcr0')),
+        this.getRequired(this.versionParam('enclave-url')),
+        this.getRequired(this.versionParam('aztec-wiring')),
+        this.token(),
+        this.certManager(),
+        this.nitroValidator(),
+        this.predicate(),
+      ]);
+    const v = JSON.parse(verifiers) as RefundVerifiers;
+    const w = JSON.parse(wiring) as AztecWiring;
+    return {
+      portal,
+      l2Token,
+      frozenNotesRefundVerifier: v.frozenNotes,
+      frozenDepositRefundVerifier: v.frozenDeposit,
+      unprocessedDepositRefundVerifier: v.unprocessedDeposit,
+      pcr0,
+      enclaveUrl,
+      rollupVersion: w.rollupVersion,
+      token,
+      certManager,
+      nitroValidator,
+      predicate,
+    };
+  }
+}
+
+export function isParameterNotFound(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { name?: string }).name === 'ParameterNotFound';
+}
+
+export function isSecretNotFound(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { name?: string }).name === 'ResourceNotFoundException';
+}

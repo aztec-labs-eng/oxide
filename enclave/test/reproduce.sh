@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Asserts that two consecutive enclave builds against the same source produce
-# byte-identical artifacts. cd-dev's build-eif job invokes this; a clean failure
-# here is the long-pole signal that something in the Dockerfile, the apt mirror,
-# or the workspace install picked up nondeterminism.
+# byte-identical artifacts. A clean failure here is the long-pole signal that
+# something in the Dockerfile, the apt mirror, or the workspace install picked up
+# nondeterminism.
 #
 # What we diff:
 #   1. Docker image ID (`docker image inspect --format '{{.Id}}'`) — the cheap
@@ -28,10 +28,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENCLAVE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-# Placeholders match the values cd-dev uses for the initial placeholder build
-# in the build-eif job. They DO NOT produce a deployable EIF; they only let the
-# byte-equality check run in isolation. The real bridge context is supplied
-# downstream in register-enclave (the post-deploy rebuild).
+# Placeholders are valid-shaped but not a real bridge context. They DO NOT produce
+# a deployable EIF; they only let the byte-equality check run in isolation. A real
+# deploy bakes the actual bridge context (portal, chain id, L2 token, rollup
+# version) into the image at the 03-enclave step.
 export PORTAL_ADDRESS="${PORTAL_ADDRESS:-0x0000000000000000000000000000000000000000}"
 export L1_CHAIN_ID="${L1_CHAIN_ID:-11155111}"
 export L2_TOKEN_ADDRESS="${L2_TOKEN_ADDRESS:-0x0000000000000000000000000000000000000000000000000000000000000000}"

@@ -1,18 +1,19 @@
 import { jsonStringify } from '@aztec/foundation/json-rpc';
 
-import { AttestationDataSchema } from '@oxide/tee-attestation/attestation_data.js';
-
 import { z } from 'zod';
 
+import { AttestationDataSchema } from './attestation/attestation_data.js';
 import {
-  ExitFinalizationInputSchema,
-  ExitFinalizationOutputSchema,
-  FrozenMessageEscapeDoorFinalizationInputSchema,
-  FrozenMessageEscapeDoorFinalizationOutputSchema,
-  FrozenNotesEscapeDoorFinalizationInputSchema,
-  FrozenNotesEscapeDoorFinalizationOutputSchema,
+  FrozenDepositRefundFinalizationInputSchema,
+  FrozenDepositRefundFinalizationOutputSchema,
+  FrozenNotesRefundFinalizationInputSchema,
+  FrozenNotesRefundFinalizationOutputSchema,
   SignTokenOperationOutputSchema,
   TokenOperationSchema,
+  UnprocessedDepositRefundFinalizationInputSchema,
+  UnprocessedDepositRefundFinalizationOutputSchema,
+  WithdrawalFinalizationInputSchema,
+  WithdrawalFinalizationOutputSchema,
 } from './types.js';
 
 /**
@@ -28,14 +29,18 @@ export const RPC_METHODS = {
     params: TokenOperationSchema,
     result: SignTokenOperationOutputSchema,
   },
-  signExitFinalization: { params: ExitFinalizationInputSchema, result: ExitFinalizationOutputSchema },
-  signFrozenNotesEscapeDoorFinalization: {
-    params: FrozenNotesEscapeDoorFinalizationInputSchema,
-    result: FrozenNotesEscapeDoorFinalizationOutputSchema,
+  signWithdrawalFinalization: { params: WithdrawalFinalizationInputSchema, result: WithdrawalFinalizationOutputSchema },
+  signFrozenNotesRefundFinalization: {
+    params: FrozenNotesRefundFinalizationInputSchema,
+    result: FrozenNotesRefundFinalizationOutputSchema,
   },
-  signFrozenMessageEscapeDoorFinalization: {
-    params: FrozenMessageEscapeDoorFinalizationInputSchema,
-    result: FrozenMessageEscapeDoorFinalizationOutputSchema,
+  signFrozenDepositRefundFinalization: {
+    params: FrozenDepositRefundFinalizationInputSchema,
+    result: FrozenDepositRefundFinalizationOutputSchema,
+  },
+  signUnprocessedDepositRefundFinalization: {
+    params: UnprocessedDepositRefundFinalizationInputSchema,
+    result: UnprocessedDepositRefundFinalizationOutputSchema,
   },
 } as const;
 
@@ -50,7 +55,7 @@ export type RpcResult<M extends RpcMethod> = z.output<(typeof RPC_METHODS)[M]['r
  * Outer envelope. `getAttestation` is the bootstrap RPC and goes plaintext (the response is the
  * public attestation that the client verifies before encrypting anything else). Every other
  * method ships under `{ method: "encrypted", payload: <base64> }` — the inner request + response
- * are HPKE-sealed to the enclave's X25519 pubkey, so the operator only ever sees ciphertext.
+ * are HPKE-sealed to the enclave's P-256 pubkey, so the operator only ever sees ciphertext.
  */
 const ENCRYPTED_OUTER_METHOD = 'encrypted';
 

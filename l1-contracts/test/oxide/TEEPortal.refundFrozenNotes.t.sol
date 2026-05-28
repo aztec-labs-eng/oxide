@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: Apache-2.0
+pragma solidity >=0.8.27;
+
+import {TEEPortal} from "@oxide/TEEPortal.sol";
+import {TEEPortalBase} from "@test/oxide/TEEPortalBase.t.sol";
+
+contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
+  function test_GivenPortalIsNotFrozen_WhenRefundFrozenNotesIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-forced-not-frozen")
+  {
+    // it should revert
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
+    bytes memory proof = hex"c0ffee";
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+
+    vm.expectRevert(TEEPortal.NotFrozen.selector);
+    _refundFrozenNotes(p, nullifiers, proof, sig);
+  }
+
+  function test_GivenValidFrozenNotesWithdrawal_WhenRefundFrozenNotesIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-forced")
+    givenPortalIsFrozen
+  {
+    // it should verify the Noir proof against the frozen archive public inputs
+    // it should mark the source nullifiers as spent
+    // it should release escrowed tokens
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
+    bytes memory proof = hex"c0ffee";
+    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, nullifiers);
+    assertEq(publicInputs.length, FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT);
+    assertEq(publicInputs[0], bytes32(block.chainid));
+    assertEq(publicInputs[1], bytes32(portal.ROLLUP_VERSION()));
+    assertEq(publicInputs[2], portal.$l2Bridge());
+    assertEq(publicInputs[3], portal.$freezeArchive());
+    assertEq(publicInputs[4], bytes32(p.amount));
+    assertEq(publicInputs[5], bytes32(uint256(uint160(p.recipient))));
+    assertEq(publicInputs[6], nullifiers[0]);
+    assertEq(publicInputs[7], nullifiers[1]);
+    assertEq(publicInputs[8], bytes32(0));
+    assertEq(publicInputs[FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT - 1], bytes32(0));
+    frozenNotesRefundVerifier.setExpected(proof, publicInputs);
+
+    underlying.mint(address(portal), p.amount);
+    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit WithdrawFromAztec(p.recipient, p.amount);
+
+    _refundFrozenNotes(p, nullifiers, proof, sig);
+
+    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
+    assertTrue(portal.$isRefundNullifierSpent(nullifiers[0]));
+    assertTrue(portal.$isRefundNullifierSpent(nullifiers[1]));
+    assertFalse(portal.$isRefundNullifierSpent(bytes32(0)));
+  }
+
+  function test_GivenPortalWasFrozenAfterRollupReplacement_WhenRefundFrozenNotesIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-forced-replaced-rollup")
+    givenRollupIsNonCanonical
+  {
+    // it should allow frozen-note withdrawals against the frozen archive
+    vm.prank(USER);
+    portal.freeze();
+
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
+    bytes memory proof = hex"c0ffee";
+    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, nullifiers);
+    frozenNotesRefundVerifier.setExpected(proof, publicInputs);
+
+    underlying.mint(address(portal), p.amount);
+    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+
+    _refundFrozenNotes(p, nullifiers, proof, sig);
+
+    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
+    assertTrue(portal.$isRefundNullifierSpent(nullifiers[0]));
+    assertTrue(portal.$isRefundNullifierSpent(nullifiers[1]));
+  }
+
+  function test_GivenNoNullifiers_WhenRefundFrozenNotesIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-forced-empty")
+    givenPortalIsFrozen
+  {
+    // it should revert
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32[] memory nullifiers = new bytes32[](0);
+    bytes memory proof = hex"c0ffee";
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+
+    vm.expectRevert(TEEPortal.EmptyFrozenNotesRefundNullifiers.selector);
+    _refundFrozenNotes(p, nullifiers, proof, sig);
+  }
+
+  function test_GivenTooManyNullifiers_WhenRefundFrozenNotesIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-forced-too-many")
+    givenPortalIsFrozen
+  {
+    // it should revert
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32[] memory nullifiers = new bytes32[](FROZEN_NOTES_REFUND_NULLIFIER_COUNT + 1);
+    bytes memory proof = hex"c0ffee";
+    bytes memory sig;
+
+    vm.expectRevert(abi.encodeWithSelector(TEEPortal.TooManyFrozenNotesRefundNullifiers.selector, nullifiers.length));
+    _refundFrozenNotes(p, nullifiers, proof, sig);
+  }
+
+  function test_GivenZeroNullifier_WhenRefundFrozenNotesIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-forced-zero")
+    givenPortalIsFrozen
+  {
+    // it should revert
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
+    nullifiers[1] = bytes32(0);
+    bytes memory proof = hex"c0ffee";
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+
+    vm.expectRevert(TEEPortal.ZeroRefundNullifier.selector);
+    _refundFrozenNotes(p, nullifiers, proof, sig);
+  }
+
+  function test_GivenDuplicateNullifier_WhenRefundFrozenNotesIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-forced-duplicate")
+    givenPortalIsFrozen
+  {
+    // it should revert before proof verification
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
+    nullifiers[1] = nullifiers[0];
+    bytes memory proof = hex"c0ffee";
+    bytes memory sig;
+
+    vm.expectRevert(abi.encodeWithSelector(TEEPortal.RefundNullifierAlreadySpent.selector, nullifiers[0]));
+    _refundFrozenNotes(p, nullifiers, proof, sig);
+
+    assertFalse(portal.$isRefundNullifierSpent(nullifiers[0]));
+  }
+
+  function test_GivenVerifierRejectsProof_WhenRefundFrozenNotesIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-forced-invalid-proof")
+    givenPortalIsFrozen
+  {
+    // it should revert without marking nullifiers
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
+    bytes memory proof = hex"c0ffee";
+    frozenNotesRefundVerifier.setShouldVerify(false);
+
+    underlying.mint(address(portal), p.amount);
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+
+    vm.expectRevert(TEEPortal.InvalidFrozenNotesRefundProof.selector);
+    _refundFrozenNotes(p, nullifiers, proof, sig);
+
+    assertFalse(portal.$isRefundNullifierSpent(nullifiers[0]));
+  }
+
+  function test_GivenTeeSignatureIsInvalid_WhenRefundFrozenNotesIsCalled()
+    external
+    givenPortalIsInitialized
+    givenPortalIsFrozen
+  {
+    // it should revert
+    (, uint256 unregisteredPk) = makeAddrAndKey("tee-forced-unregistered");
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
+    bytes memory proof = hex"c0ffee";
+    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, nullifiers);
+    frozenNotesRefundVerifier.setExpected(proof, publicInputs);
+    bytes memory sig = _signTee(unregisteredPk, _frozenNotesRefundFinalDigest(p, nullifiers));
+
+    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
+    _refundFrozenNotes(p, nullifiers, proof, sig);
+  }
+
+  function test_GivenWithdrawalSignature_WhenRefundFrozenNotesIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-forced-wrong-domain")
+    givenPortalIsFrozen
+  {
+    // it should reject signatures from the normal withdrawal finalization domain
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
+    bytes memory proof = hex"c0ffee";
+    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, nullifiers);
+    frozenNotesRefundVerifier.setExpected(proof, publicInputs);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
+    _refundFrozenNotes(p, nullifiers, proof, sig);
+  }
+
+  function test_GivenNullifierIsAlreadySpent_WhenRefundFrozenNotesIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-forced-replay")
+    givenPortalIsFrozen
+  {
+    // it should revert
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
+    bytes memory proof = hex"c0ffee";
+    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, nullifiers);
+    frozenNotesRefundVerifier.setExpected(proof, publicInputs);
+
+    underlying.mint(address(portal), p.amount * 2);
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+    _refundFrozenNotes(p, nullifiers, proof, sig);
+
+    vm.expectRevert(abi.encodeWithSelector(TEEPortal.RefundNullifierAlreadySpent.selector, nullifiers[0]));
+    _refundFrozenNotes(p, nullifiers, proof, sig);
+  }
+
+  function _defaultFrozenNotesRefundNullifiers() internal pure returns (bytes32[] memory nullifiers) {
+    nullifiers = new bytes32[](2);
+    nullifiers[0] = bytes32(uint256(0xA));
+    nullifiers[1] = bytes32(uint256(0xB));
+  }
+}

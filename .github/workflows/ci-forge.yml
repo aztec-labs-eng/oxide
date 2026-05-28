@@ -33,13 +33,16 @@ jobs:
     name: forge test + coverage (l1-contracts)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
-          submodules: recursive
+          submodules: false
+      - uses: ./.github/actions/init-private-submodules
+        with:
+          ssh-key: ${{ secrets.OXIDE_INFRA_DEPLOY_KEY }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: "22"
+          node-version: "24"
 
       - name: Enable corepack
         run: corepack enable
@@ -51,7 +54,7 @@ jobs:
 
       - name: Restore aztec toolchain cache
         id: aztec-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.aztec
           key: aztec-toolchain-${{ runner.os }}-${{ env.AZTEC_VERSION }}
@@ -61,7 +64,7 @@ jobs:
       - name: Install aztec toolchain (aztec-nargo + bb)
         if: steps.aztec-cache.outputs.cache-hit != 'true'
         # noir-projects/bootstrap.sh needs aztec-nargo on PATH to build the
-        # escape-door circuit (whose vk feeds the Solidity verifier that
+        # refund circuit (whose vk feeds the Solidity verifier that
         # l1-contracts links against).
         run: |
           set -euo pipefail
@@ -80,7 +83,7 @@ jobs:
         run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
 
       - name: Restore yarn cache (yarn-project)
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             yarn-project/.yarn/cache
@@ -99,15 +102,31 @@ jobs:
         working-directory: l1-contracts
         run: yarn install
 
-      - name: Build noir escape-door circuit (produces vk)
+      - name: Build noir refund circuit (produces vk)
         # `l1-contracts/bootstrap.sh generate` needs the vk to write
-        # `src/oxide/generated/EscapeDoorVerifier.sol`. The contract suite
+        # `src/oxide/generated/RefundVerifier.sol`. The contract suite
         # imports that file (TEEPortal links the verifier), so it has to
         # exist before forge build/test.
-        run: ./noir-projects/bootstrap.sh escape_door
+        run: ./noir-projects/bootstrap.sh refund
 
       - name: l1-contracts bootstrap (generate verifier + forge build)
         run: ./l1-contracts/bootstrap.sh
+
+      - name: Assert generated verifiers match their circuits
+        # The bootstrap step just regenerated src/oxide/generated/*EscapeDoorVerifier.sol
+        # from the freshly-compiled circuit vks. A diff means a circuit changed without
+        # its Solidity verifier being regenerated — the on-chain verifier would no longer
+        # match the shipped circuit (this caught us once: #46 changed the frozen-message
+        # circuit but left a stale verifier). Fail loudly with the diff.
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet -- l1-contracts/src/oxide/generated/; then
+            echo "::error::Generated escape-door verifier(s) are stale. Run ./l1-contracts/bootstrap.sh generate and commit." >&2
+            git --no-pager diff --stat -- l1-contracts/src/oxide/generated/ >&2
+            git --no-pager diff -- l1-contracts/src/oxide/generated/ >&2
+            exit 1
+          fi
+          echo "Generated verifiers are in sync with their circuits."
 
       - name: forge test
         working-directory: l1-contracts
@@ -158,7 +177,7 @@ jobs:
 
       - name: Upload lcov artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: forge-coverage
           path: l1-contracts/lcov.info

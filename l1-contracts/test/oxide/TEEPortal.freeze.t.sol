@@ -16,7 +16,7 @@ contract TEEPortalFreezeTest is TEEPortalBase {
   function test_GivenCallerIsOwner_WhenFreezeIsCalled() external givenPortalIsInitialized {
     // it should snapshot the proven checkpoint
     WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32 outHash = _messageHash(p.recipient, p.amount);
+    bytes32 outHash = _messageHash(p.recipient, p.amount, p.randomness);
     _setCheckpoint(4, outHash);
 
     vm.expectEmit(true, true, true, true, address(portal));
@@ -29,7 +29,7 @@ contract TEEPortalFreezeTest is TEEPortalBase {
     assertEq(portal.$freezeCheckpointNumber(), DEFAULT_CHECKPOINT_NUMBER);
     assertEq(portal.$freezeEpochNumber(), 4);
     assertEq(portal.$freezeArchive(), DEFAULT_ARCHIVE_ROOT);
-    assertEq(portal.$freezeEpochOutHash(), outHash);
+    assertEq(portal.$freezeCheckpointOutHash(), outHash);
   }
 
   function test_GivenCallerIsNotOwnerAndRollupIsCanonical_WhenFreezeIsCalled() external givenPortalIsInitialized {

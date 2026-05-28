@@ -27,8 +27,11 @@ export interface TEEKeys {
   pubKeyX: Buffer32;
   /** Secp256k1 signing pubkey Y coordinate (32 bytes BE). */
   pubKeyY: Buffer32;
-  /** Raw X25519 (Curve25519) encryption pubkey. */
-  x25519PubKey: Buffer32;
+  /** P-256 encryption pubkey X coordinate (32 bytes BE). Reassembled with `encPubKeyY` into the
+   *  65-byte uncompressed SEC1 form HPKE consumes. */
+  encPubKeyX: Buffer32;
+  /** P-256 encryption pubkey Y coordinate (32 bytes BE). */
+  encPubKeyY: Buffer32;
 }
 
 /**
@@ -45,7 +48,8 @@ export interface TEEAddedEvent {
   tee: EthAddress;
   pubKeyX: Buffer32;
   pubKeyY: Buffer32;
-  x25519PubKey: Buffer32;
+  encPubKeyX: Buffer32;
+  encPubKeyY: Buffer32;
   /** Inbox L1->L2 message key for the registration mirror message. */
   messageKey: Fr;
   /** Leaf index of that message in the inbox tree. */
@@ -151,8 +155,8 @@ export class TEEPortalContract {
     return EthAddress.fromString(await this.portal.read.PREDICATE());
   }
   @memoize
-  async getFrozenNotesEscapeDoorVerifier(): Promise<EthAddress> {
-    return EthAddress.fromString(await this.portal.read.FROZEN_NOTES_ESCAPE_DOOR_VERIFIER());
+  async getFrozenNotesRefundVerifier(): Promise<EthAddress> {
+    return EthAddress.fromString(await this.portal.read.FROZEN_NOTES_REFUND_VERIFIER());
   }
   @memoize
   async getCertManager(): Promise<EthAddress> {
@@ -211,8 +215,8 @@ export class TEEPortalContract {
   async getFreezeArchive(): Promise<Fr> {
     return Fr.fromHexString(await this.portal.read.$freezeArchive());
   }
-  async getFreezeEpochOutHash(): Promise<Buffer32> {
-    return Buffer32.fromString(await this.portal.read.$freezeEpochOutHash());
+  async getFreezeCheckpointOutHash(): Promise<Buffer32> {
+    return Buffer32.fromString(await this.portal.read.$freezeCheckpointOutHash());
   }
 
   // ─── TEE bindings ──────────────────────────────────────────────────────────────────────────
@@ -225,7 +229,8 @@ export class TEEPortalContract {
       keys: {
         pubKeyX: Buffer32.fromString(keys.pubKeyX),
         pubKeyY: Buffer32.fromString(keys.pubKeyY),
-        x25519PubKey: Buffer32.fromString(keys.x25519PubKey),
+        encPubKeyX: Buffer32.fromString(keys.encPubKeyX),
+        encPubKeyY: Buffer32.fromString(keys.encPubKeyY),
       },
     };
   }
@@ -241,13 +246,81 @@ export class TEEPortalContract {
     return this.portal.read.$approvedTeePcr0([pcr0Hash.toString() as Hex]);
   }
 
+  /**
+   * Fetch the `TEEAdded` event bound to `tee` straight from chain logs (the event's `tee` field is
+   * indexed, so the filter is applied RPC-side). Recovers the registration message coordinates —
+   * `messageKey` + inbox `leafIndex` — for an enclave already bound on L1, e.g. when resuming a
+   * registration whose `registerTee` landed but whose L2 consume did not (where re-issuing
+   * `registerTee` would revert `AlreadyRegistered`).
+   *
+   * Walks in `window`-sized chunks so it tolerates RPCs that cap `eth_getLogs` ranges — the default
+   * window stays within the 10-block ceiling free-tier providers (e.g. Alchemy) impose. When
+   * `fromBlock` is given (the registration block is known) it scans *forward* from there, finding
+   * the event in the first chunk; otherwise it scans *backward* from the chain head up to
+   * `maxLookback` blocks and returns the most recent match, or `undefined` if none is found (pass
+   * `fromBlock` to reach a registration older than the lookback window).
+   */
+  async getTeeAddedEventOnChain(
+    tee: EthAddress,
+    opts: { fromBlock?: bigint; maxLookback?: bigint; window?: bigint } = {},
+  ): Promise<TEEAddedEvent | undefined> {
+    // Inclusive [lo, lo+window] spans window+1 blocks; 9 keeps that at the free-tier 10-block cap.
+    const window = opts.window ?? 9n;
+    const head = await this.client.getBlockNumber();
+
+    const scan = async (lo: bigint, hi: bigint): Promise<TEEAddedEvent | undefined> => {
+      const logs = await this.client.getContractEvents({
+        address: this.address.toString(),
+        abi: TEEPortalEventsAbi,
+        eventName: 'TEEAdded',
+        args: { tee: tee.toString() },
+        fromBlock: lo,
+        toBlock: hi,
+      });
+      for (let i = logs.length - 1; i >= 0; i--) {
+        const decoded = TEEPortalContract.tryDecodeTeeAdded(logs[i] as unknown as Log);
+        if (decoded) {
+          return decoded;
+        }
+      }
+      return undefined;
+    };
+
+    if (opts.fromBlock !== undefined) {
+      for (let lo = opts.fromBlock; lo <= head; lo += window + 1n) {
+        const hi = lo + window > head ? head : lo + window;
+        const found = await scan(lo, hi);
+        if (found) {
+          return found;
+        }
+      }
+      return undefined;
+    }
+
+    const maxLookback = opts.maxLookback ?? 5_000n;
+    const floor = head > maxLookback ? head - maxLookback : 0n;
+    let toBlock = head;
+    while (toBlock >= floor) {
+      const fromBlock = toBlock > floor + window ? toBlock - window : floor;
+      const found = await scan(fromBlock, toBlock);
+      if (found) {
+        return found;
+      }
+      if (fromBlock === floor) {
+        break;
+      }
+      toBlock = fromBlock - 1n;
+    }
+    return undefined;
+  }
+
   // ─── replay guards ─────────────────────────────────────────────────────────────────────────
 
   isWithdrawalSpent(digest: Buffer32): Promise<boolean> {
     return this.portal.read.$isWithdrawalSpent([digest.toString() as Hex]);
   }
-  isForcedExitNullifierSpent(nullifier: Fr): Promise<boolean> {
-    return this.portal.read.$isForcedExitNullifierSpent([nullifier.toString()]);
+  isRefundNullifierSpent(nullifier: Fr): Promise<boolean> {
+    return this.portal.read.$isRefundNullifierSpent([nullifier.toString()]);
   }
 
   // ─── writes ────────────────────────────────────────────────────────────────────────────────
@@ -257,25 +330,27 @@ export class TEEPortalContract {
     return await this.writeToPortal(cw => cw.initialize([l2Bridge.toString()]), options);
   }
 
-  /** Owner-only: toggle a Nitro PCR0 measurement in the allow-list. */
-  async setApprovedTeePcr0(
-    pcr0Hash: Buffer32,
-    approved: boolean,
-    options: WriteOptions = {},
-  ): Promise<ContractWriteResult> {
-    return await this.writeToPortal(cw => cw.setApprovedTeePcr0([pcr0Hash.toString() as Hex, approved]), options);
+  /** Owner-only: add a Nitro PCR0 measurement to the allow-list. The list is append-only. */
+  async approveTeePcr0(pcr0Hash: Buffer32, options: WriteOptions = {}): Promise<ContractWriteResult> {
+    return await this.writeToPortal(cw => cw.approveTeePcr0([pcr0Hash.toString() as Hex]), options);
   }
 
   /** Permissionlessly freeze the portal once the rollup has been replaced. Subsequent normal
-   *  deposits/withdrawals revert; the escape-door path becomes the only way out. */
+   *  deposits/withdrawals revert; the refund path becomes the only way out. */
   async freeze(options: WriteOptions = {}): Promise<ContractWriteResult> {
     return await this.writeToPortal(cw => cw.freeze(), options);
   }
 
+  /** Owner-only: give up ownership (owner -> address(0)), finalizing the approved-PCR0 set and
+   *  relinquishing the emergency force-freeze. Irreversible. */
+  async renounceOwnership(options: WriteOptions = {}): Promise<ContractWriteResult> {
+    return await this.writeToPortal(cw => cw.renounceOwnership(), options);
+  }
+
   /**
    * Stage one Nitro intermediate CA certificate in the portal's cert manager. Most callers should
-   * iterate `getCertStagingEntries(attestation)` from `@oxide/tee-attestation/cabundle.js`, which
-   * skips the already-pinned root and supplies the correct parent hash for each intermediate.
+   * iterate `getCertStagingEntries(attestation)` from `@oxide/oxide-lib/attestation/cabundle.js`,
+   * which skips the already-pinned root and supplies the correct parent hash for each intermediate.
    */
   async verifyTeeCACert(
     cert: Buffer,
@@ -356,8 +431,10 @@ export class TEEPortalContract {
     pubKeyX: Buffer32,
     /** Enclave secp256k1 signing pubkey Y coordinate (32 bytes BE). */
     pubKeyY: Buffer32,
-    /** Raw X25519 (Curve25519) encryption pubkey. */
-    x25519PubKey: Buffer32,
+    /** Enclave P-256 encryption pubkey X coordinate (32 bytes BE). */
+    encPubKeyX: Buffer32,
+    /** Enclave P-256 encryption pubkey Y coordinate (32 bytes BE). */
+    encPubKeyY: Buffer32,
     options: WriteOptions = {},
   ): Promise<
     {
@@ -372,7 +449,8 @@ export class TEEPortalContract {
           `0x${signature.toString('hex')}`,
           pubKeyX.toString() as Hex,
           pubKeyY.toString() as Hex,
-          x25519PubKey.toString() as Hex,
+          encPubKeyX.toString() as Hex,
+          encPubKeyY.toString() as Hex,
         ]),
       options,
     );
@@ -408,6 +486,7 @@ export class TEEPortalContract {
   async withdraw(
     recipient: EthAddress,
     amount: bigint,
+    randomness: Fr,
     epochNumber: EpochNumber,
     leafIndex: bigint,
     siblingPath: Fr[],
@@ -419,8 +498,7 @@ export class TEEPortalContract {
     return await this.writeToPortal(
       cw =>
         cw.withdraw([
-          recipient.toString(),
-          amount,
+          { recipient: recipient.toString(), amount, randomness: randomness.toBigInt() },
           BigInt(epochNumber),
           leafIndex,
           siblingPath.map(p => p.toString()),
@@ -432,15 +510,10 @@ export class TEEPortalContract {
     );
   }
 
-  /**
-   * Frozen L2->L1 withdraw finalisation: same shape as `withdraw` but takes both the freeze-time
-   * sibling path (`frozenPath`) and the live-outbox path (`currentPath`). Pass them equal when
-   * the message lives at the freeze epoch — the contract only checks the frozen path against
-   * the freeze epoch out hash in that case.
-   */
-  async withdrawPendingMessage(
+  async refundWithdrawal(
     recipient: EthAddress,
     amount: bigint,
+    randomness: Fr,
     epochNumber: EpochNumber,
     leafIndex: bigint,
     frozenPath: Fr[],
@@ -451,9 +524,8 @@ export class TEEPortalContract {
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
       cw =>
-        cw.withdrawPendingMessage([
-          recipient.toString(),
-          amount,
+        cw.refundWithdrawal([
+          { recipient: recipient.toString(), amount, randomness: randomness.toBigInt() },
           BigInt(epochNumber),
           leafIndex,
           frozenPath.map(p => p.toString()),
@@ -466,12 +538,12 @@ export class TEEPortalContract {
   }
 
   /**
-   * Forced-exit (escape-door) withdrawal: the verifier checks `proof` against the supplied
+   * Frozen-notes refund: the verifier checks `proof` against the supplied
    * nullifiers + amount + recipient, the portal recovers the TEE signature from `teeSignature`,
    * and on success transfers `amount` of underlying ERC20 to `recipient`. The portal must
    * already be frozen.
    */
-  async withdrawFrozenNotes(
+  async refundFrozenNotes(
     recipient: EthAddress,
     amount: bigint,
     nullifiers: Fr[],
@@ -481,7 +553,7 @@ export class TEEPortalContract {
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
       cw =>
-        cw.withdrawFrozenNotes([
+        cw.refundFrozenNotes([
           recipient.toString(),
           amount,
           nullifiers.map(n => n.toString()),
@@ -493,12 +565,12 @@ export class TEEPortalContract {
   }
 
   /**
-   * Unclaimed-deposit exit: refund an L1->L2 deposit whose claim never ran on L2 before freeze.
+   * Unclaimed-deposit refund: refund an L1->L2 deposit whose claim never ran on L2 before freeze.
    * `proof` verifies inbox-inclusion + nullifier non-inclusion at the freeze archive; `_siloedNullifier`
-   * is recorded in the shared `$isForcedExitNullifierSpent` map so the same deposit can't be refunded
+   * is recorded in the shared `$isRefundNullifierSpent` map so the same deposit can't be refunded
    * twice. The portal must already be frozen.
    */
-  async withdrawFrozenMessage(
+  async refundFrozenDeposit(
     recipient: EthAddress,
     amount: bigint,
     siloedNullifier: Fr,
@@ -508,10 +580,37 @@ export class TEEPortalContract {
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
       cw =>
-        cw.withdrawFrozenMessage([
+        cw.refundFrozenDeposit([
           recipient.toString(),
           amount,
           siloedNullifier.toString(),
+          `0x${proof.toString('hex')}`,
+          teeSignature.toString(),
+        ]),
+      options,
+    );
+  }
+
+  async refundUnprocessedDeposit(
+    recipient: EthAddress,
+    amount: bigint,
+    siloedNullifier: Fr,
+    messageHash: Fr,
+    messageLeafIndex: bigint,
+    inboxSiblingPath: Fr[],
+    proof: Buffer,
+    teeSignature: Signature,
+    options: WriteOptions = {},
+  ): Promise<ContractWriteResult> {
+    return await this.writeToPortal(
+      cw =>
+        cw.refundUnprocessedDeposit([
+          recipient.toString(),
+          amount,
+          siloedNullifier.toString(),
+          messageHash.toString(),
+          messageLeafIndex,
+          inboxSiblingPath.map(s => s.toString() as Hex),
           `0x${proof.toString('hex')}`,
           teeSignature.toString(),
         ]),
@@ -555,7 +654,8 @@ export class TEEPortalContract {
         tee: EthAddress.fromString(decoded.args.tee),
         pubKeyX: Buffer32.fromString(decoded.args.pubKeyX),
         pubKeyY: Buffer32.fromString(decoded.args.pubKeyY),
-        x25519PubKey: Buffer32.fromString(decoded.args.x25519PubKey),
+        encPubKeyX: Buffer32.fromString(decoded.args.encPubKeyX),
+        encPubKeyY: Buffer32.fromString(decoded.args.encPubKeyY),
         messageKey: Fr.fromHexString(decoded.args.messageKey),
         leafIndex: decoded.args.index,
       };
@@ -625,7 +725,7 @@ export class TEEPortalContract {
    *  different replica still serving block N-1 — so state written by `txHash` reads as stale and
    *  the immediately-following contract call reverts at pre-flight simulation. The poll gives
    *  every caller of a `waitForReceipt: true` write a read-after-write guarantee at the cost of
-   *  at most one block of latency. See GK-616. */
+   *  at most one block of latency. */
   private async maybeWaitForReceipt(txHash: Hex, options: WriteOptions): Promise<ContractWriteResult> {
     if (!options.waitForReceipt) {
       return { txHash, receipt: undefined };

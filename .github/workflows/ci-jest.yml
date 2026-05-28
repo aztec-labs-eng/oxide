@@ -3,10 +3,13 @@ name: ci-jest
 # TypeScript unit tests for every workspace that has a `test` script in
 # yarn-project/<pkg>/package.json.
 #
-# Single job. The two current jest workspaces (@oxide/oxide-lib, @oxide/tee-attestation)
-# both transform sources on the fly with @swc/jest and do not depend on `dest/`
-# nor on cross-workspace imports, so jest doesn't need the full bootstrap that
-# `ci-lint.yml` does — just yarn install. Looping the test scripts in series is
+# Single job. Most jest workspaces (e.g. @oxide/oxide-lib) transform sources on
+# the fly with @swc/jest and need only `yarn install`.
+# @oxide/l1-contracts is the exception: its tests can import the generated ABI
+# tree (src/abis/*.ts, produced by gen_abis.mjs from `forge build` output), so
+# this job first runs a strict subset of ./bootstrap.sh — foundry + the
+# nitro-validator submodule + `forge build` + `yarn generate` (no noir/bb, since
+# the escape-door verifiers are committed). Looping the test scripts in series is
 # cheaper than spinning N matrix shards that each pay the install cost.
 #
 # `--coverage` produces lcov that we upload as a workflow artifact for
@@ -29,17 +32,27 @@ jobs:
     name: jest @oxide/* workspaces with a `test` script
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
         with:
-          node-version: "22"
+          submodules: false
+      - uses: ./.github/actions/init-private-submodules
+        with:
+          ssh-key: ${{ secrets.OXIDE_INFRA_DEPLOY_KEY }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
 
       - name: Enable corepack
         run: corepack enable
 
+      - name: Install foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.4.1
+
       - name: Restore yarn cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             yarn-project/.yarn/cache
@@ -51,6 +64,17 @@ jobs:
       - name: yarn install
         working-directory: yarn-project
         run: yarn install --immutable
+
+      - name: Generate l1-contracts ABIs (its jest tests may import the ABI tree)
+        # @oxide/l1-contracts's artifacts.ts re-exports src/abis/*.ts — gitignored,
+        # produced by gen_abis.mjs from `forge build` output. This job runs jest in
+        # that workspace, so the ABIs must exist first. Strict subset of
+        # ./bootstrap.sh: foundry + submodule + forge build + generate, no noir/bb
+        # (the escape-door verifiers are committed).
+        run: |
+          set -euo pipefail
+          ./l1-contracts/bootstrap.sh build
+          (cd yarn-project && yarn workspace @oxide/l1-contracts generate)
 
       - name: Enumerate workspaces with a `test` script
         id: list
@@ -84,7 +108,7 @@ jobs:
 
       - name: Upload lcov artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: jest-coverage
           path: yarn-project/*/coverage/lcov.info

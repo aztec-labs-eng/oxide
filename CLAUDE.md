@@ -1,15 +1,15 @@
 # Oxide
 
-The full system design lives in [DESIGN.md](./DESIGN.md). Read it before making any non-trivial change — it covers the bridge protocol (deposit / withdraw / freeze / forced-exit), the TEE registration & signing flow, and the L1 / L2 / enclave trust model.
+The full system design lives in [DESIGN.md](./DESIGN.md). Read it before making any non-trivial change — it covers the bridge protocol (deposit / withdraw / freeze / refund), the TEE registration & signing flow, and the L1 / L2 / enclave trust model.
 
 ## Workflow rule: keep DESIGN.md in lockstep with code
 
 Any change to:
 
-- `l1-contracts/src/oxide/**` (TEEPortal, CertManager/NitroValidator forks, escape-door verifier, Caps, TEERegistrationLib)
-- `noir-projects/**` (asserted_token_contract, asserted_token_lib, frozen_notes_escape_door, frozen_message_escape_door)
-- `yarn-project/tee/**`, `yarn-project/oxide-client/**` (protocol library + client flows)
-- `yarn-project/tee-enclave/**`, `yarn-project/tee-local/**`, `yarn-project/tee-attestation/**`, `yarn-project/tee-proxy/**` (enclave runtime, attestation verification, proxy)
+- `l1-contracts/src/oxide/**` (TEEPortal, CertManager/NitroValidator forks, refund verifier, Caps, TEERegistrationLib)
+- `noir-projects/**` (asserted_token_contract, asserted_token_lib, frozen_notes_refund, frozen_deposit_refund)
+- `yarn-project/oxide-lib/**`, `yarn-project/oxide-client/**` (protocol library + client flows)
+- `yarn-project/tee-enclave/**`, `yarn-project/tee-proxy/**` (enclave runtime, proxy), `yarn-project/oxide-lib/src/attestation/**` (attestation verification)
 - `enclave/**` (Dockerfile, build/deploy scripts, systemd units, CloudFormation)
 
 MUST be reflected in DESIGN.md in the same change. If the code change is genuinely doc-irrelevant (typo fix, comment-only, test-only with no protocol impact), explicitly note that and skip the DESIGN.md update — but make it a deliberate decision, not an omission.
@@ -31,7 +31,7 @@ Sniff test: if the new wording only reads naturally because you remember the wor
 
 DESIGN.md is a high-level protocol spec, not an implementation handbook. Keep it at that level:
 
-- **Yes:** the protocol's actors, trust model, message flows, signature shapes (including concrete schemes — "ECDSA over secp256k1", "Schnorr over Grumpkin", "SHA-256 over the public-input layout"), validity conditions the enclave attests to, why each check exists, the freeze model, the escape door. Naming concrete standards (EIP numbers, cipher suites, RFCs) is fine where they're a real protocol-level constraint and would otherwise be vague (e.g. "exceeds the EIP-7883 per-tx gas limit", "ECDSA over secp256k1 P-384 leaf cert").
+- **Yes:** the protocol's actors, trust model, message flows, signature shapes (including concrete schemes — "ECDSA over secp256k1", "Schnorr over Grumpkin", "SHA-256 over the public-input layout"), validity conditions the enclave attests to, why each check exists, the freeze model, the refund flows. Naming concrete standards (EIP numbers, cipher suites, RFCs) is fine where they're a real protocol-level constraint and would otherwise be vague (e.g. "exceeds the EIP-7883 per-tx gas limit", "ECDSA over secp256k1 P-384 leaf cert").
 - **No:** Solidity function signatures, storage slot numbers, file paths, capsule/log encoding specifics, library version numbers, CI/build/deploy/IaC content, test layouts, dev workflow. Concrete gas numbers and benchmarks are out; named gas constraints that shape the protocol (like an EIP-defined per-tx limit forcing a staging pipeline) are in.
 
 Tone is narrative and succinct, not exhaustive. Use full sentences and short paragraphs; lean on bullet lists for properties/checks but not for everything. Math (`$$ … $$`) and short fenced code blocks are fine when they clarify a protocol-level shape (a hash preimage, a public-input layout, a one-line conditional capturing a freeze rule). They are not fine as a substitute for prose, and never quote actual Solidity / Noir / TS code from the repo.
@@ -53,6 +53,27 @@ When editing code, check that the surrounding comments still describe what the c
 
 Sniff test: if the comment only makes sense to someone who remembers the prior implementation, rewrite it to describe what the code does now.
 
+## Doc-comment style: what and why, not how
+
+Doc comments should say what the thing is for and why it exists. Skip step-by-step implementation walkthroughs, formula reproductions, and verbatim restatements of constants.
+
+### Style
+
+- **Line width**: 120 characters (`printWidth: 120` in `.prettierrc.json`). Wrap comments and code at 120, not 80.
+
 ## Markdown style
 
 Markdown in this repo (notably DESIGN.md) is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the editor handles soft-wrap. Preserve that style on edits.
+
+## Pre-push checks: run format + lint before every push
+
+CI gates are split across three toolchains (`forge fmt`, `nargo fmt`, `prettier`, plus `eslint`), and a single unformatted Solidity import or stray Noir whitespace turns the whole PR red. Before any `git push` (including a force-push after a rebase), run:
+
+```
+./bootstrap.sh format            # writes fixes in place across noir-projects, l1-contracts, yarn-project
+(cd yarn-project && ./bootstrap.sh lint)   # eslint across every @oxide workspace
+```
+
+If anything was reformatted or auto-fixed, commit it (`git commit --amend` if the change should belong to the last commit; a separate `chore: format` commit otherwise) BEFORE pushing. The check-only equivalents are `./bootstrap.sh format --check` and `(cd yarn-project && ./bootstrap.sh lint)` — use them when you only want to confirm the tree is clean. Pushing without this step is what turns `ci-format` / `ci-required` red and forces a follow-up commit.
+
+The CI checks themselves are listed in `.github/workflows/ci-format.yml` and `.github/workflows/ci-lint.yml`; keep this section aligned with whatever those jobs actually run.

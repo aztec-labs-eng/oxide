@@ -13,13 +13,11 @@ on:
   pull_request:
     paths:
       - '.github/workflows/**'
-      - '.github/scripts/**'
       - '.github/actionlint.yaml'
   push:
     branches: [main]
     paths:
       - '.github/workflows/**'
-      - '.github/scripts/**'
       - '.github/actionlint.yaml'
 
 permissions: read-all
@@ -33,7 +31,7 @@ jobs:
     name: actionlint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install actionlint
         run: |
@@ -43,25 +41,11 @@ jobs:
       - name: Run actionlint
         run: actionlint -color
 
-  scripts-bats:
-    name: bats (.github/scripts)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install bats
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq bats
-
-      - name: bats .github/workflows/test
-        run: bats .github/workflows/test/
-
   permissions-gate:
     name: top-level permissions declared
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Assert every workflow declares top-level `permissions:`
         # A workflow without `permissions:` at top level inherits the default token scope

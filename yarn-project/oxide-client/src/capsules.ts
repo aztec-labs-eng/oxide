@@ -1,11 +1,11 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
-import { MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX } from '@aztec/constants';
+import { MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX } from '@aztec/constants';
 import { padArrayEnd } from '@aztec/foundation/collection';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { Capsule } from '@aztec/stdlib/tx';
 
-import { MAX_EXITS, TEEMetadata } from '@oxide/oxide-lib/types.js';
+import { TEEMetadata } from '@oxide/oxide-lib/types.js';
 
 export const SEED_CAPSULE_SLOT = sha256ToField([Buffer.from('ASSERTED_TOKEN::RANDOMNESS_SEED')]);
 export const NOTE_SIGNATURE_CAPSULE_SLOT = sha256ToField([Buffer.from('ASSERTED_TOKEN::NOTE_SIGNATURE')]);
@@ -16,8 +16,8 @@ export const TEE_REQUIRED_NULLIFIERS_DA_CAPSULE_KEY = sha256ToField([
   Buffer.from('oxideTeeRequiredNullifiersCapsuleKey'),
 ]);
 export const TEE_METADATA_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeMetadataCapsuleKey')]);
-export const TEE_EXIT_MESSAGE_HASHES_DA_CAPSULE_KEY = sha256ToField([
-  Buffer.from('oxideTeeExitMessageHashesCapsuleKey'),
+export const TEE_WITHDRAWAL_MESSAGE_HASHES_DA_CAPSULE_KEY = sha256ToField([
+  Buffer.from('oxideTeeWithdrawalMessageHashesCapsuleKey'),
 ]);
 
 export function buildSeedCapsule(contractAddress: AztecAddress): Capsule {
@@ -52,9 +52,12 @@ export function buildTeeMetadataCapsule(contractAddress: AztecAddress, metadata:
   return new Capsule(contractAddress, TEE_METADATA_DA_CAPSULE_KEY, metadata.toFields());
 }
 
-export function buildTeeExitMessageHashesCapsule(contractAddress: AztecAddress, exitMessageHashes: Fr[]): Capsule {
-  return new Capsule(contractAddress, TEE_EXIT_MESSAGE_HASHES_DA_CAPSULE_KEY, [
-    ...padArrayEnd(exitMessageHashes, Fr.zero(), MAX_EXITS),
-    new Fr(exitMessageHashes.length),
+export function buildTeeWithdrawalMessageHashesCapsule(
+  contractAddress: AztecAddress,
+  withdrawalMessageHashes: Fr[],
+): Capsule {
+  return new Capsule(contractAddress, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_CAPSULE_KEY, [
+    ...padArrayEnd(withdrawalMessageHashes, Fr.zero(), MAX_L2_TO_L1_MSGS_PER_TX),
+    new Fr(withdrawalMessageHashes.length),
   ]);
 }

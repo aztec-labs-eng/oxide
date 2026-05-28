@@ -35,12 +35,16 @@ const TARGETS = {
   // real `NitroValidator` to validate fixtures from `gen_test_attestation` end-to-end.
   TestCertManager:    { root: FOUNDRY_OUT, rel: 'TestCertManager.sol/TestCertManager.json' },
   // The HonkVerifier emitted by bb is auto-generated and named `HonkVerifier` inside each file
-  // (one per escape-door circuit). Foundry indexes artifacts under `out/<file>.sol/<contract>.json`,
+  // (one per refund circuit). Foundry indexes artifacts under `out/<file>.sol/<contract>.json`,
   // so the two HonkVerifiers don't collide despite sharing the contract name.
-  FrozenNotesEscapeDoorVerifier: { root: FOUNDRY_OUT, rel: 'FrozenNotesEscapeDoorVerifier.sol/HonkVerifier.json' },
-  FrozenMessageEscapeDoorVerifier: {
+  FrozenNotesRefundVerifier: { root: FOUNDRY_OUT, rel: 'FrozenNotesRefundVerifier.sol/HonkVerifier.json' },
+  FrozenDepositRefundVerifier: {
     root: FOUNDRY_OUT,
-    rel: 'FrozenMessageEscapeDoorVerifier.sol/HonkVerifier.json',
+    rel: 'FrozenDepositRefundVerifier.sol/HonkVerifier.json',
+  },
+  UnprocessedDepositRefundVerifier: {
+    root: FOUNDRY_OUT,
+    rel: 'UnprocessedDepositRefundVerifier.sol/HonkVerifier.json',
   },
   // Each verifier declares `accumulateRelationEvaluations` as `external pure` on a `RelationsLib`
   // co-located in the same .sol file. The Solidity compiler emits the library as a separately

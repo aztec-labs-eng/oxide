@@ -36,30 +36,30 @@ describe('e2e_oxide_bridge', () => {
   afterAll(() => rollupSetup.teardown());
 
   describe('One action at a time: deposit -> claim -> transfer -> withdraw', () => {
-    const BridgeExitScenario = {
+    const BridgeWithdrawalScenario = {
       NormalWithdraw: 'normal-withdraw',
       PublishedWithdraw: 'published-withdraw',
       FrozenWithdraw: 'frozen-withdraw',
     } as const;
 
-    type BridgeExitScenario = (typeof BridgeExitScenario)[keyof typeof BridgeExitScenario];
+    type BridgeWithdrawalScenario = (typeof BridgeWithdrawalScenario)[keyof typeof BridgeWithdrawalScenario];
 
-    const bridgeExitCases: { name: string; scenario: BridgeExitScenario }[] = [
+    const bridgeWithdrawalCases: { name: string; scenario: BridgeWithdrawalScenario }[] = [
       {
         name: 'withdraws to L1 Bob',
-        scenario: BridgeExitScenario.NormalWithdraw,
+        scenario: BridgeWithdrawalScenario.NormalWithdraw,
       },
       {
         name: 'withdraws to L1 Bob via published withdrawal',
-        scenario: BridgeExitScenario.PublishedWithdraw,
+        scenario: BridgeWithdrawalScenario.PublishedWithdraw,
       },
       {
         name: 'claims after freeze',
-        scenario: BridgeExitScenario.FrozenWithdraw,
+        scenario: BridgeWithdrawalScenario.FrozenWithdraw,
       },
     ];
 
-    it.each(bridgeExitCases)(
+    it.each(bridgeWithdrawalCases)(
       'L1 Alice deposits to L2 Alice, transfers to L2 Bob, then Bob $name',
       async ({ scenario }) => {
         // Each scenario gets its own bridge so the freeze/withdraw paths don't bleed across tests.
@@ -68,10 +68,10 @@ describe('e2e_oxide_bridge', () => {
         expect(await bridge.getBridgeBalance()).toBe(0n);
 
         logger.info('Alice deposits and claims');
-        const { sharedSecret, event } = await bridge.deposit(alice, DEPOSIT_AMOUNT);
+        const { messageSecret, event } = await bridge.deposit(alice, DEPOSIT_AMOUNT);
         const { leafIndex: messageLeafIndex, messageKey } = event!;
         await rollupSetup.makeInboxMessageConsumable(messageKey);
-        await bridge.claim(alice, DEPOSIT_AMOUNT, sharedSecret, messageLeafIndex, messageKey);
+        await bridge.claim(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex, messageKey);
         expect(await bridge.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT);
         expect(await bridge.getPrivateBalance(bob)).toBe(0n);
         expect(await bridge.getBridgeBalance()).toBe(DEPOSIT_AMOUNT);
@@ -96,17 +96,17 @@ describe('e2e_oxide_bridge', () => {
         expect(await bridge.getPrivateBalance(bob)).toBe(0n);
         expect(await bridge.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(bobBalanceBefore);
 
-        if (scenario === BridgeExitScenario.FrozenWithdraw) {
+        if (scenario === BridgeWithdrawalScenario.FrozenWithdraw) {
           logger.info('Freezing TEEPortal');
           await bridge.freeze();
-          await bridge.completeFrozenWithdraw(initiation, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT);
-        } else if (scenario === BridgeExitScenario.PublishedWithdraw) {
+          await bridge.completeFrozenWithdraw(initiation, 0 /* withdrawal_index */);
+        } else if (scenario === BridgeWithdrawalScenario.PublishedWithdraw) {
           // Only the burn tx hash is passed through — `completeWithdrawPublished` rebuilds everything
-          // else from on-chain state, including the exit signature.
+          // else from on-chain state, including the withdrawal signature.
           logger.info('Finalising via withdrawPublished (burn tx hash only)');
-          await bridge.completeWithdrawPublished(initiation.receipt.txHash);
+          await bridge.completeWithdrawPublished(initiation.receipt.txHash, 0 /* withdrawal_index */);
         } else {
-          await bridge.completeWithdraw(initiation, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT);
+          await bridge.completeWithdraw(initiation, 0 /* withdrawal_index */);
         }
 
         // Verify the L1 balance of the recipient and the bridge balance after the withdrawal.
@@ -141,14 +141,14 @@ describe('e2e_oxide_bridge', () => {
           .claimOps(
             alice,
             DEPOSIT_AMOUNT_0,
-            deposit0.sharedSecret,
+            deposit0.messageSecret,
             deposit0.event!.leafIndex,
             deposit0.event!.messageKey,
           )
           .claimOps(
             alice,
             DEPOSIT_AMOUNT_1,
-            deposit1.sharedSecret,
+            deposit1.messageSecret,
             deposit1.event!.leafIndex,
             deposit1.event!.messageKey,
           )
@@ -172,7 +172,7 @@ describe('e2e_oxide_bridge', () => {
       it(
         'L1 Alice deposits, then claims + transfers to Bob in one tx — a transient pair is squashed',
         async () => {
-          const { sharedSecret, event } = await bridge.deposit(alice, ALICE_DEPOSIT_AMOUNT);
+          const { messageSecret, event } = await bridge.deposit(alice, ALICE_DEPOSIT_AMOUNT);
           const { leafIndex: messageLeafIndex, messageKey } = event!;
           await rollupSetup.makeInboxMessageConsumable(messageKey);
 
@@ -181,7 +181,7 @@ describe('e2e_oxide_bridge', () => {
           // insertion so `claim`'s strict-mode `load_signature` still finds something — the note
           // never lands in anyone's PXE so `validate_note` never runs.
           await bridge
-            .claimOps(alice, ALICE_DEPOSIT_AMOUNT, sharedSecret, messageLeafIndex, messageKey)
+            .claimOps(alice, ALICE_DEPOSIT_AMOUNT, messageSecret, messageLeafIndex, messageKey)
             .transferOps(alice, bob, TRANSFER_AMOUNT)
             .submit(alice);
 
@@ -202,7 +202,7 @@ describe('e2e_oxide_bridge', () => {
       it('follow-up: Bob can claim the deposit and spend the two new notes', async () => {
         const WITHDRAW_AMOUNT = 123n;
 
-        const { sharedSecret, event } = await bridge.deposit(bob, BOB_DEPOSIT_AMOUNT);
+        const { messageSecret, event } = await bridge.deposit(bob, BOB_DEPOSIT_AMOUNT);
         const { leafIndex: messageLeafIndex, messageKey } = event!;
         await rollupSetup.makeInboxMessageConsumable(messageKey);
 
@@ -210,7 +210,7 @@ describe('e2e_oxide_bridge', () => {
 
         const initiation = await bridge
           // After claiming the deposit, Bob has a total balance of DEPOSIT_AMOUNT (ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT)
-          .claimOps(bob, BOB_DEPOSIT_AMOUNT, sharedSecret, messageLeafIndex, messageKey)
+          .claimOps(bob, BOB_DEPOSIT_AMOUNT, messageSecret, messageLeafIndex, messageKey)
           // The above deposited note will be destroyed (squashed) immediately for the withdraw or transfer below.
           .withdrawOps(bob, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT)
           .transferOps(bob, alice, DEPOSIT_AMOUNT - WITHDRAW_AMOUNT)
@@ -222,10 +222,61 @@ describe('e2e_oxide_bridge', () => {
 
         await rollupSetup.waitForReceiptProven(initiation.receipt);
 
-        await bridge.completeWithdraw(initiation, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT);
+        await bridge.completeWithdraw(initiation, 0 /* withdrawal_index */);
 
         expect(await bridge.getBridgeBalance()).toBe(DEPOSIT_AMOUNT - WITHDRAW_AMOUNT);
       });
+    });
+
+    describe('multi-withdrawal withdraw with (recipient, amount) collision', () => {
+      let bridge: Bridge;
+
+      // Two withdraws to the same L1 recipient for the same amount in one tx. Without the
+      // contract-derived per-withdrawal randomness folded into the withdraw content hash, both would
+      // produce identical outbox leaves and only one could ever be finalized on L1.
+      const WITHDRAW_AMOUNT = 200n;
+      const DEPOSIT_AMOUNT_MULTI = WITHDRAW_AMOUNT * 2n;
+
+      beforeAll(async () => {
+        bridge = await factory.deployBridge({ mintAmount: DEPOSIT_AMOUNT_MULTI });
+      });
+
+      it(
+        'Bob withdraws to L1 Bob twice in one tx with identical (recipient, amount), both finalize on L1',
+        async () => {
+          // Deposit + claim to give Bob enough balance for two equal withdraws.
+          const { messageSecret, event } = await bridge.deposit(bob, DEPOSIT_AMOUNT_MULTI);
+          const { leafIndex: messageLeafIndex, messageKey } = event!;
+          await rollupSetup.makeInboxMessageConsumable(messageKey);
+          await bridge.claim(bob, DEPOSIT_AMOUNT_MULTI, messageSecret, messageLeafIndex, messageKey);
+
+          const bobBalanceBefore = await bridge.getPublicTokenBalance(BOB_L1_RECIPIENT);
+
+          // Two withdrawals, identical (recipient, amount). The contract's `next_randomness` makes the
+          // resulting L2->L1 message hashes distinct, so each can land its own outbox leaf and be
+          // finalized independently.
+          const initiation = await bridge
+            .withdrawOps(bob, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT)
+            .withdrawOps(bob, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT)
+            .submit(bob);
+
+          expect(initiation.tokenOperation.withdrawals.length).toBe(2);
+          expect(
+            initiation.tokenOperation.withdrawals[0].randomness.equals(
+              initiation.tokenOperation.withdrawals[1].randomness,
+            ),
+          ).toBe(false);
+
+          await rollupSetup.waitForReceiptProven(initiation.receipt);
+
+          await bridge.completeWithdraw(initiation, 0 /* withdrawal_index */);
+          await bridge.completeWithdraw(initiation, 1 /* withdrawal_index */);
+
+          expect((await bridge.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(DEPOSIT_AMOUNT_MULTI);
+          expect(await bridge.getBridgeBalance()).toBe(0n);
+        },
+        TIMEOUT,
+      );
     });
   });
 });

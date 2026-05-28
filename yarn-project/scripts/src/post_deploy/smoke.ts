@@ -6,6 +6,7 @@ import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 
+import type { StepOpts } from '../deploy/cli_args.js';
 import * as accountStore from '../lib/account_store.js';
 import {
   hydrateProcessEnvForDev,
@@ -14,59 +15,65 @@ import {
   readDevL2OperatorAddress,
   readDevL2OperatorSecret,
 } from '../lib/aws_env.js';
+import { runAsScript } from '../lib/entrypoint.js';
+import { requireEnv } from '../lib/env.js';
 import { setupContext } from '../lib/setup.js';
 
 /**
- * Post-deploy smoke for cd-dev. Verifies the just-deployed bridge end-to-end:
+ * Post-deploy smoke for one version. Verifies the just-deployed bridge end-to-end:
  *
  *   1. `GET /health` on the TEE proxy returns 200.
- *   2. A deposit → claim round-trip against the new portal lands on the operator
- *      account on L2, and `balance_of_private` returns the deposited amount. The claim is
- *      TEE-signed, so a successful round-trip also proves the live enclave holds the key the
- *      portal registered — i.e. the deployed enclave is the attested one.
+ *   2. A deposit → claim round-trip against the new portal lands on the version's operator account
+ *      on L2, and `balance_of_private` returns the deposited amount. The claim is TEE-signed, so a
+ *      successful round-trip also proves the live enclave holds the key the portal registered — i.e.
+ *      the deployed enclave is the attested one.
  *
  * Exit code nonzero on any failure; the calling workflow uses the exit code as the signal.
  *
  * Invocation:
- *
- *   yarn workspace @oxide/scripts smoke --env dev --tag dev-2026.05.19 \
- *     --portal 0x… --l2-token 0x… --token 0x… --tee-url http://<host-ip>:8080/rpc
- *
- * In cd-dev, `--portal` / `--l2-token` / `--token` / `--tee-url` are passed from upstream job
- * outputs. Locally a developer can fetch the same tuple from the env-registry JSON
- * (`https://<env-registry-cf>/dev.json`) — `--env-registry-url` does that lookup automatically
- * given a `--tag`.
+ *   --env dev --version v4
+ *       resolves the whole tuple + enclave URL from /oxide/<env>/versions/v4/* via hydrate.
+ *   --env local --version v4 --portal 0x… --l2-token 0x… --token 0x… --nitro-validator 0x… --tee-url …
+ *       (or --env-registry-url <url> to look up versions.v4.current).
  */
 
-const ALIAS = 'operator';
 const DEFAULT_AMOUNT = 1000n;
 const HEALTH_CHECK_TIMEOUT_MS = 30_000;
 const L1_L2_MESSAGE_TIMEOUT_SEC = 30 * 60;
 
-interface DeploymentEntry {
-  tag: string;
+interface DeploymentTuple {
   portal: string;
   l2Token: string;
   token: string;
   nitroValidator: string;
 }
 
-async function main() {
-  const env = parseEnvFlag(process.argv);
-  const tag = parseStringFlag(process.argv, 'tag');
-  if (!tag) {
-    throw new Error('Missing required --tag flag (e.g. --tag dev-2026.05.19).');
+export async function run(opts?: StepOpts): Promise<void> {
+  const env = opts?.env ?? parseEnvFlag(process.argv);
+  const version = opts?.version ?? parseStringFlag(process.argv, 'version');
+  if (!version) {
+    throw new Error('Missing required --version flag (e.g. --version v4).');
   }
 
+  let alias: string;
+  let tuple: DeploymentTuple;
   if (env === 'dev') {
-    console.log('--env dev: hydrating L1/L2 config from SSM + Secrets Manager...');
-    await hydrateProcessEnvForDev();
+    console.log(`--env dev: hydrating version '${version}' from SSM + Secrets Manager...`);
+    await hydrateProcessEnvForDev(version);
+    // hydrate exported the version outputs + shared handles into process.env.
+    tuple = {
+      portal: requireEnv('PORTAL_ADDRESS'),
+      l2Token: requireEnv('L2_TOKEN_ADDRESS'),
+      token: requireEnv('TOKEN_ADDRESS'),
+      nitroValidator: requireEnv('NITRO_VALIDATOR_ADDRESS'),
+    };
+    alias = `operator-${version}`;
+  } else {
+    tuple = await resolveDeploymentTuple(version);
+    alias = 'operator';
   }
 
-  // Resolve the bridge tuple. CLI flags win; --env-registry-url is the
-  // local-dev convenience for "just look it up by --tag".
-  const tuple = await resolveDeploymentTuple(tag);
-  console.log(`Resolved deployment tuple for ${tag}:`);
+  console.log(`Resolved deployment tuple for ${version}:`);
   console.log(`  portal:         ${tuple.portal}`);
   console.log(`  l2Token:        ${tuple.l2Token}`);
   console.log(`  token:          ${tuple.token}`);
@@ -79,7 +86,8 @@ async function main() {
   const teeUrl = parseStringFlag(process.argv, 'tee-url') ?? process.env.TEE_ENCLAVE_HTTP_URL;
   if (!teeUrl) {
     throw new Error(
-      'Missing TEE enclave URL. Pass --tee-url http://<host-ip>:8080/rpc or export TEE_ENCLAVE_HTTP_URL.',
+      'Missing TEE enclave URL. For --env dev it comes from /oxide/<env>/versions/<version>/enclave-url; ' +
+        'otherwise pass --tee-url http://<host-ip>:8080/rpc or export TEE_ENCLAVE_HTTP_URL.',
     );
   }
   process.env.TEE_ENCLAVE_HTTP_URL = teeUrl;
@@ -87,11 +95,10 @@ async function main() {
   console.log(`Enclave RPC:    ${teeUrl}`);
   console.log(`Enclave health: ${healthUrl}`);
 
-  // The L2 operator account is the same one `ensure_l2_account` pinned in SSM. Mirror it into
-  // .accounts/ so setupContext's standard load path picks it up. Idempotent — overwrites a stale
-  // local copy from a prior run with the same SSM-pinned address.
+  // The L2 operator account is the same one `ensure_l2_account` pinned in version SSM. Mirror it
+  // into .accounts/ so setupContext's standard load path picks it up. Idempotent.
   if (env === 'dev') {
-    await mirrorOperatorFromSsm();
+    await mirrorOperatorFromSsm(version, alias);
   }
 
   // ──────────────────────────────────────────────────────────────────────
@@ -106,12 +113,12 @@ async function main() {
   // connects the TEE signer — which itself validates the on-chain binding + PCR0 approval).
   // ──────────────────────────────────────────────────────────────────────
   const { node, wallet, paymentMethod, accounts, teeSigner, l1Client, portal, l2Token } = await setupContext({
-    aliases: [ALIAS],
+    aliases: [alias],
     tee: true,
     portal: true,
     l2Token: true,
   });
-  const operator = accounts[ALIAS];
+  const operator = accounts[alias];
   const tokenAddr = tuple.token as `0x${string}`;
   const amount = DEFAULT_AMOUNT;
 
@@ -144,7 +151,7 @@ async function main() {
   const {
     receipt: depositReceipt,
     txHash: depositTxHash,
-    sharedSecret,
+    messageSecret,
     event: depositEvent,
   } = await l1Ops.deposit(portal, { recipient: operator.address, amount }, { waitForReceipt: true });
   console.log(`    deposit tx: ${depositTxHash} (block ${depositReceipt!.blockNumber})`);
@@ -161,7 +168,7 @@ async function main() {
   const { receipt: claimReceipt } = await l2Ops.submit({ wallet, node, paymentMethod }, operator.address, {
     contract: l2Token,
     signer: teeSigner,
-    operations: [{ kind: 'claim', recipient: operator.address, amount, sharedSecret, messageLeafIndex, messageKey }],
+    operations: [{ kind: 'claim', recipient: operator.address, amount, messageSecret, messageLeafIndex, messageKey }],
   });
   console.log(`    claim tx: ${claimReceipt.txHash.toString()} (block ${claimReceipt.blockNumber})`);
 
@@ -173,7 +180,7 @@ async function main() {
   console.log(`  Balance OK: ${claimBefore} → ${claimAfter} (Δ${delta})`);
 
   console.log('\nAll checks passed.');
-  console.log(`::oxide-smoke::${JSON.stringify({ tag, portal: tuple.portal, amount: amount.toString() })}`);
+  console.log(`Smoke passed for ${version}: deposit → claim → balance round-trip against ${tuple.portal}.`);
 }
 
 async function balanceOf(
@@ -215,23 +222,25 @@ function deriveHealthUrl(rpcUrl: string): string {
     u.search = '';
     return u.toString();
   } catch {
-    throw new Error(`Invalid --tee-url: ${rpcUrl}`);
+    throw new Error(`Invalid tee-url: ${rpcUrl}`);
   }
 }
 
-async function resolveDeploymentTuple(tag: string): Promise<DeploymentEntry> {
+/** Local/non-hydrate tuple resolution: CLI flags win; --env-registry-url looks up versions.<version>.current. */
+async function resolveDeploymentTuple(version: string): Promise<DeploymentTuple> {
   const portal = parseStringFlag(process.argv, 'portal');
   const l2Token = parseStringFlag(process.argv, 'l2-token');
   const token = parseStringFlag(process.argv, 'token');
   const nitroValidator = parseStringFlag(process.argv, 'nitro-validator');
   if (portal && l2Token && token && nitroValidator) {
-    return { tag, portal, l2Token, token, nitroValidator };
+    return { portal, l2Token, token, nitroValidator };
   }
 
   const envRegistryUrl = parseStringFlag(process.argv, 'env-registry-url');
   if (!envRegistryUrl) {
     throw new Error(
-      'Missing deployment tuple. Pass --portal / --l2-token / --token / --nitro-validator, or --env-registry-url <url> to look up by --tag.',
+      'Missing deployment tuple. Pass --portal / --l2-token / --token / --nitro-validator, ' +
+        'or --env-registry-url <url> to look up versions.<version>.current.',
     );
   }
   const res = await fetch(envRegistryUrl, { cache: 'no-store' });
@@ -239,38 +248,36 @@ async function resolveDeploymentTuple(tag: string): Promise<DeploymentEntry> {
     throw new Error(`env-registry fetch ${envRegistryUrl} returned HTTP ${res.status}`);
   }
   const body = (await res.json()) as {
-    deployments?: Record<string, Partial<DeploymentEntry>>;
+    versions?: Record<string, { current?: Partial<DeploymentTuple> }>;
   };
-  const entry = body.deployments?.[tag];
-  if (!entry) {
-    throw new Error(`env-registry has no entry for tag ${tag} (checked ${envRegistryUrl}).`);
+  const current = body.versions?.[version]?.current;
+  if (!current) {
+    throw new Error(`env-registry has no versions.${version}.current entry (checked ${envRegistryUrl}).`);
   }
   for (const field of ['portal', 'l2Token', 'token', 'nitroValidator'] as const) {
-    if (!entry[field]) {
-      throw new Error(`env-registry entry for ${tag} missing required field '${field}'.`);
+    if (!current[field]) {
+      throw new Error(`env-registry versions.${version}.current missing required field '${field}'.`);
     }
   }
-  return { tag, ...(entry as Omit<DeploymentEntry, 'tag'>) };
+  return current as DeploymentTuple;
 }
 
-async function mirrorOperatorFromSsm(): Promise<void> {
-  const [address, secret] = await Promise.all([readDevL2OperatorAddress(), readDevL2OperatorSecret()]);
+async function mirrorOperatorFromSsm(version: string, alias: string): Promise<void> {
+  const [address, secret] = await Promise.all([readDevL2OperatorAddress(version), readDevL2OperatorSecret(version)]);
   if (!address || !secret) {
     throw new Error(
-      'SSM has no cached L2 operator account. Run `deploy:ensure-l2-account --env dev` first (cd-dev does this in register-enclave).',
+      `SSM has no cached L2 operator for ${version}. Run the 04-register step ` +
+        `(deploy/deploy --only 04-register --version ${version}, or deploy:ensure-l2-account --env dev --version ${version}) first.`,
     );
   }
-  // Overwrite any stale local file — SSM is the source of truth for cd-dev.
+  // Overwrite any stale local file — SSM is the source of truth.
   accountStore.save(
-    ALIAS,
+    alias,
     Fr.fromHexString(secret.secret),
     Fr.fromHexString(secret.salt),
     AztecAddress.fromString(address),
   );
-  console.log(`Mirrored SSM-cached ${ALIAS} → .accounts/${ALIAS}.json (${address}).`);
+  console.log(`Mirrored SSM-cached operator → .accounts/${alias}.json (${address}).`);
 }
 
-main().catch(err => {
-  console.error(err);
-  process.exit(1);
-});
+runAsScript(import.meta.url, run);

@@ -1,0 +1,30 @@
+import { fileURLToPath } from 'node:url';
+
+/**
+ * True when `metaUrl` (a module's `import.meta.url`) is the process entry point — i.e. the module was
+ * run directly (`node foo.js`), not imported by another module. Lets a step file stay runnable
+ * standalone (the `yarn deploy:*` / `yarn smoke` local flows) while also exporting its run function
+ * for `cli.ts` to call in-process without triggering a second execution on import.
+ */
+export function isMainModule(metaUrl: string): boolean {
+  const entry = process.argv[1];
+  return entry !== undefined && entry === fileURLToPath(metaUrl);
+}
+
+/** Run `fn` only when `metaUrl`'s module is the process entry point, with the standard error tail. */
+export function runAsScript(metaUrl: string, fn: () => Promise<void>): void {
+  if (!isMainModule(metaUrl)) {
+    return;
+  }
+  // Fail hard on a detached rejection too. Some deps (the aztec.js wallet) surface a tx-submission
+  // failure on a background promise rather than the awaited one; without this the deploy would log
+  // the error, drain the event loop, and exit 0 — a failed deploy masquerading as success.
+  process.on('unhandledRejection', (reason: unknown) => {
+    console.error('Unhandled rejection:', reason);
+    process.exit(1);
+  });
+  fn().catch((err: unknown) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

@@ -3,7 +3,16 @@
 pragma solidity >=0.8.27;
 
 interface ITEEPortal {
-  function setApprovedTeePcr0(bytes32 _pcr0Hash, bool _approved) external;
+  /// @notice Tuple bound by every L2->L1 withdrawal: `(recipient, amount, randomness)` is what the
+  ///         L2 bridge hashes into the outbox message content as
+  ///         `sha256ToField(abi.encodeWithSignature("withdraw(address,uint256,uint256)", ...))`.
+  struct WithdrawContent {
+    address recipient;
+    uint256 amount;
+    uint256 randomness;
+  }
+
+  function approveTeePcr0(bytes32 _pcr0Hash) external;
 
   function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash) external returns (bytes32 certHash);
 
@@ -23,12 +32,15 @@ interface ITEEPortal {
   /**
    * @notice Permissionlessly register a TEE by submitting its Nitro attestation.
    * @dev The attestation's `user_data` is a SHA-256 commitment to:
-   *        domain || teePubKeyX || teePubKeyY || x25519PubKey
+   *        domain || teePubKeyX || teePubKeyY || encPubKeyX || encPubKeyY
    *      `_teePubKeyX/Y` is the enclave's secp256k1 signing public key (single key for everything
    *      the enclave signs — per-note attestations verified on L2 via `k1_verify` and L1
-   *      withdrawal finalisation signatures recovered via `ECDSA.recover`). The L1 eth address
-   *      used as the registration storage key and as the ECDSA-recover identity is derived from
-   *      `(pubKeyX || pubKeyY)` via keccak; the caller does not supply it.
+   *      withdrawal finalisation signatures recovered via `ECDSA.recover`). `_encPubKeyX/Y` are
+   *      the affine coordinates of the enclave's P-256 HPKE recipient key — clients reassemble
+   *      them into the 65-byte uncompressed SEC1 encoding (`0x04 || X || Y`) before sealing.
+   *      The L1 eth address used as the registration storage key and as the ECDSA-recover
+   *      identity is derived from `(pubKeyX || pubKeyY)` via keccak; the caller does not supply
+   *      it.
    *
    *      Deployment context (portal address, chain id, L2 bridge, rollup version, etc.) is not
    *      repeated in `user_data`; it is hard-coded into the enclave image and therefore committed
@@ -39,7 +51,8 @@ interface ITEEPortal {
     bytes calldata _signature,
     bytes32 _teePubKeyX,
     bytes32 _teePubKeyY,
-    bytes32 _x25519PubKey
+    bytes32 _encPubKeyX,
+    bytes32 _encPubKeyY
   ) external returns (bytes32 key, uint256 index);
 
   function initialize(bytes32 _l2Bridge) external;
@@ -51,8 +64,7 @@ interface ITEEPortal {
   function freeze() external;
 
   function withdraw(
-    address _recipient,
-    uint256 _amount,
+    WithdrawContent calldata _content,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _path,
@@ -61,9 +73,8 @@ interface ITEEPortal {
     bytes calldata _teeSignature
   ) external;
 
-  function withdrawPendingMessage(
-    address _recipient,
-    uint256 _amount,
+  function refundWithdrawal(
+    WithdrawContent calldata _content,
     uint256 _epochNumber,
     uint256 _leafIndex,
     bytes32[] calldata _frozenPath,
@@ -73,11 +84,11 @@ interface ITEEPortal {
   ) external;
 
   /**
-   * @notice Exit directly from notes proven against a frozen archive.
-   * @dev `_nullifiers` should be padded to `TEEPortal.FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT`
+   * @notice Refund directly from notes proven against a frozen archive.
+   * @dev `_nullifiers` should be padded to `TEEPortal.FROZEN_NOTES_REFUND_NULLIFIER_COUNT`
    *      public input slots before proof verification.
    */
-  function withdrawFrozenNotes(
+  function refundFrozenNotes(
     address _recipient,
     uint256 _amount,
     bytes32[] calldata _nullifiers,
@@ -90,13 +101,28 @@ interface ITEEPortal {
    * @dev The Noir proof shows the deposit's message is in the inbox at the frozen archive but its
    *      claim nullifier is NOT in the L2 nullifier tree. `_siloedNullifier` is the value the L2
    *      contract's `consume_l1_to_l2_message` would have emitted; it's marked spent so the same
-   *      deposit can't be refunded twice (reuses `$isForcedExitNullifierSpent` — same "funds have
-   *      now escaped" semantic as `withdrawFrozenNotes`).
+   *      deposit can't be refunded twice (reuses `$isRefundNullifierSpent` — same "funds have
+   *      now escaped" semantic as `refundFrozenNotes`).
    */
-  function withdrawFrozenMessage(
+  function refundFrozenDeposit(
     address _recipient,
     uint256 _amount,
     bytes32 _siloedNullifier,
+    bytes calldata _proof,
+    bytes calldata _teeSignature
+  ) external;
+
+  /**
+   * @notice Withdraw an L1 deposit whose L1->L2 message landed in the L1 inbox but was never absorbed into a proven L2
+   * block before the rollup got frozen.
+   */
+  function refundUnprocessedDeposit(
+    address _recipient,
+    uint256 _amount,
+    bytes32 _siloedNullifier,
+    bytes32 _messageHash,
+    uint256 _messageLeafIndex,
+    bytes32[] calldata _inboxSiblingPath,
     bytes calldata _proof,
     bytes calldata _teeSignature
   ) external;

@@ -1,8 +1,8 @@
-import { Buffer32 } from '@aztec/foundation/buffer';
 import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { EthAddress } from '@aztec/stdlib/block';
 
 import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
+import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import {
   type RpcMethod,
   type RpcParams,
@@ -13,21 +13,22 @@ import {
   encodeRequest,
   parseInnerResult,
 } from '@oxide/oxide-lib/codec.js';
-import { sealRequest } from '@oxide/oxide-lib/encryption.js';
+import { P256PublicKey, sealRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 import type {
-  ExitFinalizationInput,
-  ExitFinalizationOutput,
-  FrozenMessageEscapeDoorFinalizationInput,
-  FrozenMessageEscapeDoorFinalizationOutput,
-  FrozenNotesEscapeDoorFinalizationInput,
-  FrozenNotesEscapeDoorFinalizationOutput,
+  FrozenDepositRefundFinalizationInput,
+  FrozenDepositRefundFinalizationOutput,
+  FrozenNotesRefundFinalizationInput,
+  FrozenNotesRefundFinalizationOutput,
   SecpPublicKey,
   SignTokenOperationOutput,
   TeeSigner,
   TokenOperation,
+  UnprocessedDepositRefundFinalizationInput,
+  UnprocessedDepositRefundFinalizationOutput,
+  WithdrawalFinalizationInput,
+  WithdrawalFinalizationOutput,
 } from '@oxide/oxide-lib/types.js';
-import type { AttestationData } from '@oxide/tee-attestation/attestation_data.js';
 
 export interface RemoteTeeSignerOptions {
   timeoutMs?: number;
@@ -56,7 +57,7 @@ const DEFAULT_TIMEOUT_MS = 60_000;
  * framed response verbatim.
  *
  * Confidentiality: by default every RPC except `getAttestation` is HPKE-sealed to the
- * enclave's static X25519 pubkey (committed in attestation user_data). The proxy host
+ * enclave's static P-256 pubkey (committed in attestation user_data). The proxy host
  * (operator) only ever sees ciphertext + the plaintext getAttestation exchange.
  *
  * Construction: use the static {@link connect} for the normal case — it fetches the
@@ -79,8 +80,8 @@ export class RemoteTeeSigner implements TeeSigner {
    * Fetch the enclave's boot attestation, derive the enclave's L1 eth address from the attested
    * secp256k1 pubkey, look up the on-chain TEE binding under that address, and assert (a) the
    * binding exists, (b) its PCR0 is in the approved set, and (c) the attestation's
-   * `(secp256k1 pubkey, x25519 pubkey)` match the binding's keys. Throws on any mismatch — never
-   * returns a signer pointing at unverified key material.
+   * `(secp256k1 pubkey, P-256 encryption pubkey)` match the binding's keys. Throws on any
+   * mismatch — never returns a signer pointing at unverified key material.
    */
   static async connect(
     url: string,
@@ -88,7 +89,7 @@ export class RemoteTeeSigner implements TeeSigner {
     options: RemoteTeeSignerOptions = {},
   ): Promise<RemoteTeeSigner> {
     const attestation = await RemoteTeeSigner.getAttestation(url, options.timeoutMs);
-    const { publicKeyX, publicKeyY, encryptionPublicKey } = attestation.userData;
+    const { publicKeyX, publicKeyY, encPubKeyX, encPubKeyY } = attestation.userData;
 
     const ethAddress = ethAddressFromSecpPublicKey({ x: publicKeyX, y: publicKeyY });
 
@@ -105,7 +106,8 @@ export class RemoteTeeSigner implements TeeSigner {
     if (
       !publicKeyX.equals(binding.keys.pubKeyX) ||
       !publicKeyY.equals(binding.keys.pubKeyY) ||
-      !encryptionPublicKey.equals(binding.keys.x25519PubKey)
+      !encPubKeyX.equals(binding.keys.encPubKeyX) ||
+      !encPubKeyY.equals(binding.keys.encPubKeyY)
     ) {
       throw new Error(`TEE ${ethAddress} attestation does not match the data registered in the portal`);
     }
@@ -129,34 +131,42 @@ export class RemoteTeeSigner implements TeeSigner {
     return ethAddressFromSecpPublicKey(this.publicKey);
   }
 
-  get encryptionPublicKey(): Buffer32 {
-    return this.attestation.userData.encryptionPublicKey;
+  get encryptionPublicKey(): P256PublicKey {
+    return P256PublicKey.fromCoordinates({
+      x: this.attestation.userData.encPubKeyX,
+      y: this.attestation.userData.encPubKeyY,
+    });
   }
 
   signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
     return this.call('signTokenOperation', operation);
   }
 
-  signExitFinalization(input: ExitFinalizationInput): Promise<ExitFinalizationOutput> {
-    return this.call('signExitFinalization', input);
+  signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
+    return this.call('signWithdrawalFinalization', input);
   }
 
-  signFrozenNotesEscapeDoorFinalization(
-    input: FrozenNotesEscapeDoorFinalizationInput,
-  ): Promise<FrozenNotesEscapeDoorFinalizationOutput> {
-    return this.call('signFrozenNotesEscapeDoorFinalization', input);
+  signFrozenNotesRefundFinalization(
+    input: FrozenNotesRefundFinalizationInput,
+  ): Promise<FrozenNotesRefundFinalizationOutput> {
+    return this.call('signFrozenNotesRefundFinalization', input);
   }
 
-  signFrozenMessageEscapeDoorFinalization(
-    input: FrozenMessageEscapeDoorFinalizationInput,
-  ): Promise<FrozenMessageEscapeDoorFinalizationOutput> {
-    return this.call('signFrozenMessageEscapeDoorFinalization', input);
+  signFrozenDepositRefundFinalization(
+    input: FrozenDepositRefundFinalizationInput,
+  ): Promise<FrozenDepositRefundFinalizationOutput> {
+    return this.call('signFrozenDepositRefundFinalization', input);
+  }
+
+  signUnprocessedDepositRefundFinalization(
+    input: UnprocessedDepositRefundFinalizationInput,
+  ): Promise<UnprocessedDepositRefundFinalizationOutput> {
+    return this.call('signUnprocessedDepositRefundFinalization', input);
   }
 
   private async call<M extends RpcMethod>(method: M, params: RpcParams<M>): Promise<RpcResult<M>> {
-    const recipient = this.encryptionPublicKey.toBuffer();
     const innerJson = encodeRequest(method, params);
-    const sealed = await sealRequest(recipient, Buffer.from(innerJson, 'utf8'));
+    const sealed = await sealRequest(this.encryptionPublicKey, Buffer.from(innerJson, 'utf8'));
     const respJson = await roundTrip(this.url, encodeEncryptedRequest(sealed.wirePayload), this.timeoutMs);
     const env = await decodeResponseEnvelope(respJson);
     if (env.kind === 'error') {

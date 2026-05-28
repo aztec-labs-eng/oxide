@@ -1,7 +1,7 @@
 name: ci-format
 
 # Mirrors `./bootstrap.sh format --check`, but split per-toolchain so each job
-# only pays for the dependency it needs (forge / nargo / yarn / terraform) and
+# only pays for the dependency it needs (forge / nargo / yarn) and
 # the jobs run in parallel.
 
 on:
@@ -25,7 +25,7 @@ jobs:
     name: forge fmt --check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install foundry
         uses: foundry-rs/foundry-toolchain@v1
@@ -48,17 +48,17 @@ jobs:
     name: prettier --check (yarn-project)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: "22"
+          node-version: "24"
 
       - name: Enable corepack
         run: corepack enable
 
       - name: Restore yarn cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             yarn-project/.yarn/cache
@@ -79,11 +79,11 @@ jobs:
     name: nargo fmt --check (noir-projects)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Restore aztec toolchain cache
         id: aztec-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.aztec
           # Keyed on AZTEC_VERSION so cache invalidates the day we bump the
@@ -143,26 +143,3 @@ jobs:
             fi
           done
 
-  terraform-fmt:
-    name: terraform fmt --check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_wrapper: false
-
-      - name: terraform fmt -check -recursive
-        run: terraform fmt -check -recursive terraform
-
-      - name: terraform validate (per env, backend disabled)
-        # Mirrors `terraform_fmt()` in bootstrap.sh — staging/prod are skipped silently until
-        # they have a main.tf (the `[ -f "$d/main.tf" ] || continue` guard).
-        run: |
-          set -euo pipefail
-          for d in terraform/bootstrap terraform/envs/dev terraform/envs/staging terraform/envs/prod; do
-            [ -f "$d/main.tf" ] || continue
-            echo "==> terraform validate ($d)"
-            (cd "$d" && terraform init -backend=false -input=false -no-color >/dev/null && terraform validate -no-color)
-          done

@@ -45,8 +45,7 @@ fi
 
 # A path is "no-changeset" if it matches one of these regexes. Two categories:
 #  - test-only: test changes don't require a bump entry.
-#  - generated: derived artifacts (e.g. `terraform output -raw env_registry_json
-#    > yarn-project/scripts/src/generated/env-registry.json`) are downstream of
+#  - generated: derived artifacts under a `generated/` dir are downstream of
 #    something else; the upstream change carries the bump.
 TEST_ONLY_REGEX='(\.test\.ts$|\.test\.sol$|/__snapshots__/|/generated/|\.bats$|\.bats\.[a-z]+$)'
 

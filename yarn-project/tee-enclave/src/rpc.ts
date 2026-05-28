@@ -1,6 +1,6 @@
-import { Buffer32 } from '@aztec/foundation/buffer';
-
 import type { AttestationProvider } from '@oxide/oxide-lib/attestation.js';
+import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
+import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
 import {
   type RpcMethod,
   decodeRequest,
@@ -13,13 +13,12 @@ import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest }
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 import type {
   BridgeContext,
-  ExitFinalizationInput,
-  FrozenMessageEscapeDoorFinalizationInput,
-  FrozenNotesEscapeDoorFinalizationInput,
+  FrozenDepositRefundFinalizationInput,
+  FrozenNotesRefundFinalizationInput,
   TokenOperation,
+  UnprocessedDepositRefundFinalizationInput,
+  WithdrawalFinalizationInput,
 } from '@oxide/oxide-lib/types.js';
-import type { AttestationData } from '@oxide/tee-attestation/attestation_data.js';
-import { computeAttestationUserData } from '@oxide/tee-attestation/user_data.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import * as net from 'node:net';
@@ -59,7 +58,8 @@ export class EnclaveSession implements EnclaveDispatcher {
     const userData = {
       publicKeyX: signer.publicKey.x,
       publicKeyY: signer.publicKey.y,
-      encryptionPublicKey: Buffer32.fromBuffer(encryptionKeypair.publicKey),
+      encPubKeyX: encryptionKeypair.publicKey.x,
+      encPubKeyY: encryptionKeypair.publicKey.y,
     };
     const attestationUserData = computeAttestationUserData(userData);
     const attestation = await attestationProvider.attest(attestationUserData);
@@ -98,15 +98,15 @@ export class EnclaveSession implements EnclaveDispatcher {
       case 'signTokenOperation': {
         return await this.signer.signTokenOperation(params as TokenOperation);
       }
-      case 'signExitFinalization':
-        return await this.signer.signExitFinalization(params as ExitFinalizationInput);
-      case 'signFrozenNotesEscapeDoorFinalization':
-        return await this.signer.signFrozenNotesEscapeDoorFinalization(
-          params as FrozenNotesEscapeDoorFinalizationInput,
-        );
-      case 'signFrozenMessageEscapeDoorFinalization':
-        return await this.signer.signFrozenMessageEscapeDoorFinalization(
-          params as FrozenMessageEscapeDoorFinalizationInput,
+      case 'signWithdrawalFinalization':
+        return await this.signer.signWithdrawalFinalization(params as WithdrawalFinalizationInput);
+      case 'signFrozenNotesRefundFinalization':
+        return await this.signer.signFrozenNotesRefundFinalization(params as FrozenNotesRefundFinalizationInput);
+      case 'signFrozenDepositRefundFinalization':
+        return await this.signer.signFrozenDepositRefundFinalization(params as FrozenDepositRefundFinalizationInput);
+      case 'signUnprocessedDepositRefundFinalization':
+        return await this.signer.signUnprocessedDepositRefundFinalization(
+          params as UnprocessedDepositRefundFinalizationInput,
         );
     }
   }
