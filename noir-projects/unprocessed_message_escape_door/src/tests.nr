@@ -4,7 +4,7 @@ use schnorr::assert_valid_signature;
 
 #[test]
 fn ts_signature_verifies() {
-    // Pinned regression vector: a signature produced by `signUnprocessedMessageExitAuth` (see
+    // Pinned regression vector: a signature produced by `signUnprocessedMessageRefundAuth` (see
     // `yarn-project/oxide-client/src/escape_door_signature.ts`) for a fixed deterministic input
     // (captured in `escape_door_signature.test.ts`). If this test fails, the TS signer and this
     // Noir lib disagree on the challenge construction or the DST constant.

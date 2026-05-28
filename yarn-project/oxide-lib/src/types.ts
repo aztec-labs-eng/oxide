@@ -241,7 +241,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
 /**
  * An L1 -> L2 deposit the TEE is asked to credit into a created note.
  *
- * `recipient`/`amount`/`sharedSecret` are the claim() preimage; the TEE rebuilds the
+ * `recipient`/`amount`/`messageSecret` are the claim() preimage; the TEE rebuilds the
  * stealth recipient hash + claim content hash from them and proves the resulting
  * message hash was inserted into the inbox via membership in the L1->L2 message tree
  * rooted in the operation's anchor block header.
@@ -249,7 +249,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
 export interface DepositClaim {
   recipient: AztecAddress;
   amount: bigint;
-  sharedSecret: Fr;
+  messageSecret: Fr;
   messageLeafIndex: bigint;
   siblingPath: Tuple<Fr, typeof L1_TO_L2_MSG_TREE_HEIGHT>;
 }
@@ -258,7 +258,7 @@ export const DepositClaimSchema = zodFor<DepositClaim>()(
   z.object({
     recipient: AztecAddress.schema,
     amount: schemas.BigInt,
-    sharedSecret: schemas.Fr,
+    messageSecret: schemas.Fr,
     messageLeafIndex: schemas.BigInt,
     siblingPath: z
       .array(schemas.Fr)
@@ -450,6 +450,10 @@ export interface FrozenNotesEscapeDoorFinalizationInput extends FrozenAnchorInpu
   l1Recipient: EthAddress;
   /** Low-nullifier witnesses, ordered by the nullifiers emitted by `notes`. */
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[];
+  /** Per-note Grumpkin-Schnorr-Poseidon2 signatures aligned 1:1 with `notes`. Each one is signed
+   *  under the corresponding note owner's `tpk_m` over `H(uniqueNoteHash, l1Recipient)` with the
+   *  frozen-notes domain separator. */
+  authSignatures: GrumpkinPoseidonSignature[];
 }
 
 export const FrozenNotesEscapeDoorFinalizationInputSchema = zodFor<FrozenNotesEscapeDoorFinalizationInput>()(
@@ -458,6 +462,7 @@ export const FrozenNotesEscapeDoorFinalizationInputSchema = zodFor<FrozenNotesEs
     notes: z.array(SpendValidationDataSchema),
     l1Recipient: EthAddress.schema,
     lowNullifierMembershipWitnesses: z.array(NullifierMembershipWitness.schema),
+    authSignatures: z.array(GrumpkinPoseidonSignatureSchema),
   }),
 );
 
@@ -498,15 +503,22 @@ export interface FrozenMessageEscapeDoorFinalizationInput extends FrozenAnchorIn
   l1Recipient: EthAddress;
   /** Original deposit's stealth secret. Combined with `l2Recipient` and the bound bridge context,
    *  must reconstruct the exact `recipientHash` the L1 portal hashed at deposit time. */
-  sharedSecret: Fr;
+  messageSecret: Fr;
   /** Original deposit's L2 recipient. */
   l2Recipient: AztecAddress;
+  /** `l2Recipient`'s full address preimage (publicKeys + partialAddress). The TEE asserts
+   *  `compute(publicKeys, partialAddress) == l2Recipient` and reads `tpk_m` from `publicKeys` to
+   *  verify `authSignature`. */
+  l2RecipientAddressPreimage: CompleteAddress;
   /** Sibling path + leaf index proving the deposit's message hash is in
    *  `anchorBlockHeader.state.l1ToL2MessageTree`. The leaf index also feeds the L1->L2 message
    *  hash recomputation, so the witness's `leafIndex` is the single source of truth. */
   messageMembershipWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
   /** Low-leaf witness proving the claim nullifier is NOT in `anchorBlockHeader.state.partial.nullifierTree`. */
   lowNullifierMembershipWitness: NullifierMembershipWitness;
+  /** Grumpkin-Schnorr-Poseidon2 signature under `l2Recipient`'s `tpk_m` over
+   *  `H(messageHash, l1Recipient)` with the frozen-message domain separator. */
+  authSignature: GrumpkinPoseidonSignature;
 }
 
 export const FrozenMessageEscapeDoorFinalizationInputSchema = zodFor<FrozenMessageEscapeDoorFinalizationInput>()(
@@ -514,10 +526,12 @@ export const FrozenMessageEscapeDoorFinalizationInputSchema = zodFor<FrozenMessa
     ...frozenAnchorInputSchemaShape,
     amount: schemas.BigInt,
     l1Recipient: EthAddress.schema,
-    sharedSecret: schemas.Fr,
+    messageSecret: schemas.Fr,
     l2Recipient: AztecAddress.schema,
+    l2RecipientAddressPreimage: completeAddressSchema,
     messageMembershipWitness: MembershipWitness.schemaFor(L1_TO_L2_MSG_TREE_HEIGHT),
     lowNullifierMembershipWitness: NullifierMembershipWitness.schema,
+    authSignature: GrumpkinPoseidonSignatureSchema,
   }),
 );
 

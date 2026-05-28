@@ -63,11 +63,8 @@ Then `user_data = SHA-256(preimage)`.
 ### Reference implementation
 
 ```ts
-// yarn-project/tee-attestation/src/user_data.ts
-export const ATTESTATION_USER_DATA_DOMAIN = Buffer.from(
-  "oxide-tee/v1",
-  "ascii",
-);
+// yarn-project/oxide-lib/src/attestation/user_data.ts
+export const ATTESTATION_USER_DATA_DOMAIN = Buffer.from("oxide-tee/v1");
 
 export function serializeUserData(userData: UserData): Buffer {
   return Buffer.concat([

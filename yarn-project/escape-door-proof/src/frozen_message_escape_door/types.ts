@@ -20,7 +20,7 @@ export interface FrozenMessageEscapeDoorProofInput {
   // Public inputs (must match `TEEPortal.withdrawFrozenMessage` layout).
   chainId: bigint;
   rollupVersion: bigint;
-  contractAddress: AztecAddress;
+  l2Token: AztecAddress;
   archiveRoot: Fr;
   amount: bigint;
   l1Recipient: EthAddress;
@@ -30,7 +30,7 @@ export interface FrozenMessageEscapeDoorProofInput {
   /** L1 portal that originated the deposit. Private; the membership check below pins it implicitly. */
   l1Portal: EthAddress;
   /** Stealth secret the depositor passed at deposit time. */
-  sharedSecret: Fr;
+  messageSecret: Fr;
   /** L2 recipient bound into the deposit's stealth recipient hash. */
   l2Recipient: AztecAddress;
   /**
@@ -48,7 +48,7 @@ export interface FrozenMessageEscapeDoorProofInput {
   lowNullifierMembershipWitness: MembershipWitness<typeof NULLIFIER_TREE_HEIGHT>;
   /**
    * Grumpkin-Schnorr-Poseidon2 signature under `l2RecipientAddressPreimage.publicKeys.tpk_m` over
-   * the per-deposit auth message (see `signFrozenMessageExitAuth` in `@oxide/oxide-client`). Second
+   * the per-deposit auth message (see `signFrozenMessageRefundAuth` in `@oxide/oxide-client`). Second
    * authorization factor: a leak of the deposit witness alone is not sufficient to mint a refund
    * proof - the prover must also hold the `l2Recipient`'s master tagging secret key.
    */

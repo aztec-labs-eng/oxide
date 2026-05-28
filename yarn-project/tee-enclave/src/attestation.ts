@@ -5,12 +5,8 @@ import { spawn } from 'node:child_process';
 const NSM_ATTEST_BIN = process.env.NSM_ATTEST_BIN ?? '/usr/bin/nsm-attest';
 
 /**
- * Production provider: shells out to the Rust `nsm-attest` helper, which talks /dev/nsm via the
- * `aws-nitro-enclaves-nsm-api` crate and writes the COSE_Sign1 attestation document to stdout.
- * The helper reads user_data as raw bytes from stdin.
- *
- * The local-attestation variant (synthetic CA chain) lives in `@oxide/tee-local` so its code +
- * `@oxide/tee-attestation` dep never reach the production EIF.
+ * Attestation provider: shells out to the Rust helper that talks /dev/nsm via aws-nitro-enclaves-nsm-api and prints the
+ * COSE_Sign1 document on stdout. The helper accepts the user_data hex on stdin.
  */
 export class NsmAttestationProvider implements AttestationProvider {
   constructor(private readonly bin: string = NSM_ATTEST_BIN) {}

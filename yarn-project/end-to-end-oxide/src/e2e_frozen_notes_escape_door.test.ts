@@ -154,14 +154,14 @@ describe('e2e_oxide_escape', () => {
     await bridgeA.claim(
       alice,
       ALICE_DEPOSIT_AMOUNT_A,
-      depositA.sharedSecret,
+      depositA.messageSecret,
       depositA.event!.leafIndex,
       depositA.event!.messageKey,
     );
     await bridgeB.claim(
       alice,
       ALICE_DEPOSIT_AMOUNT_B,
-      depositBAlice.sharedSecret,
+      depositBAlice.messageSecret,
       depositBAlice.event!.leafIndex,
       depositBAlice.event!.messageKey,
     );
@@ -170,7 +170,7 @@ describe('e2e_oxide_escape', () => {
     const claimBBobReceipt = await bridgeB.claim(
       bob,
       BOB_DEPOSIT_AMOUNT_B,
-      depositBBob.sharedSecret,
+      depositBBob.messageSecret,
       depositBBob.event!.leafIndex,
       depositBBob.event!.messageKey,
     );
@@ -329,13 +329,13 @@ describe('e2e_oxide_escape', () => {
     );
 
     it(
-      "Escape-door proof generation fails when the spend's masterTaggingSecretKey doesn't match tpk_m",
+      "TEE refuses to sign when the spend's masterTaggingSecretKey doesn't match tpk_m",
       async () => {
-        // Second authorization factor: the circuit also requires a Grumpkin-Schnorr signature under the owner's
-        // master tagging public key (`tpk_m`). A leak of `nhk_m` alone (which the first defense above guards against
-        // in the TEE happy-path) is no longer enough to escape a note — the prover must additionally hold `tsk_m`.
-        // Tampering `masterTaggingSecretKey` with a random scalar produces a signature that doesn't verify under
-        // the real `tpk_m`, so the proof witness solver hits the lib's `assert_valid_signature` and fails.
+        // Second authorization factor: the TEE also requires a Grumpkin-Schnorr signature under the owner's
+        // master tagging public key (`tpk_m`) for each spent note. A leak of `nhk_m` alone (which the first
+        // defense above guards against) is not enough to escape a note — the prover must additionally hold
+        // `tsk_m`. Tampering `masterTaggingSecretKey` with a random scalar produces a signature that doesn't
+        // verify under the real `tpk_m`, so the TEE rejects the finalization before signing.
         const tamperedResolver: SpendMetadataResolver = async nullified => {
           const original = await bridgeA.resolveSpendMetadata(nullified);
           return { ...original, masterTaggingSecretKey: GrumpkinScalar.random() };
@@ -346,7 +346,7 @@ describe('e2e_oxide_escape', () => {
             archive: frozenArchive,
             resolveSpendMetadata: tamperedResolver,
           }),
-        ).rejects.toThrow(/Cannot satisfy constraint/);
+        ).rejects.toThrow(/auth signature .* does not verify under tpk_m/);
       },
       TIMEOUT,
     );

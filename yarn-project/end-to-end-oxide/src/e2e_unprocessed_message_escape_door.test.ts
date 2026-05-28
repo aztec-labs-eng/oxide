@@ -73,7 +73,7 @@ describe('e2e_unprocessed_message_escape_door', () => {
     const aliceClaimReceipt = await bridge.claim(
       alice,
       ALICE_DEPOSIT_AMOUNT,
-      aliceDeposit.sharedSecret,
+      aliceDeposit.messageSecret,
       aliceDeposit.event!.leafIndex,
       aliceDeposit.event!.messageKey,
     );
@@ -107,7 +107,7 @@ describe('e2e_unprocessed_message_escape_door', () => {
       await bridge.withdrawUnprocessedMessage({
         l1Recipient: BOB_L1_RECIPIENT,
         amount: BOB_DEPOSIT_AMOUNT,
-        messageSecret: bobDeposit.sharedSecret,
+        messageSecret: bobDeposit.messageSecret,
         l2Recipient: bob,
         messageLeafIndex: bobDeposit.event!.leafIndex,
       });
@@ -128,7 +128,7 @@ describe('e2e_unprocessed_message_escape_door', () => {
         bridge.withdrawUnprocessedMessage({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: BOB_DEPOSIT_AMOUNT,
-          messageSecret: bobDeposit.sharedSecret,
+          messageSecret: bobDeposit.messageSecret,
           l2Recipient: bob,
           messageLeafIndex: bobDeposit.event!.leafIndex,
         }),
@@ -150,7 +150,7 @@ describe('e2e_unprocessed_message_escape_door', () => {
         bridge.withdrawUnprocessedMessage({
           l1Recipient: ALICE_L1_RECIPIENT,
           amount: ALICE_DEPOSIT_AMOUNT,
-          messageSecret: aliceDeposit.sharedSecret,
+          messageSecret: aliceDeposit.messageSecret,
           l2Recipient: alice,
           messageLeafIndex: aliceDeposit.event!.leafIndex,
         }),

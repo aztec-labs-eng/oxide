@@ -35,7 +35,9 @@ import {
   extractTeeNotes,
 } from '@oxide/oxide-lib/da_extractors.js';
 import {
-  computeUnprocessedMessageExitAuthMessage,
+  computeFrozenMessageRefundAuthMessage,
+  computeFrozenNotesRefundAuthMessage,
+  computeUnprocessedMessageRefundAuthMessage,
   verifyGrumpkinPoseidonSignature,
 } from '@oxide/oxide-lib/escape_door_auth.js';
 import {
@@ -347,7 +349,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     for (const deposit of deposits) {
       const claim = {
-        sharedSecret: deposit.sharedSecret,
+        messageSecret: deposit.messageSecret,
         recipient: deposit.recipient,
         amount: deposit.amount,
         messageLeafIndex: new Fr(deposit.messageLeafIndex),
@@ -406,10 +408,12 @@ export class LocalTeeSigner implements TeeSigner {
     anchorBlockHeader: BlockHeader,
   ): Promise<{
     requiredNullifiers: Fr[];
+    uniqueNoteHashes: Fr[];
     amountSpent: bigint;
   }> {
     const localNullifierSet = new Set<bigint>();
     const requiredNullifiers: Fr[] = [];
+    const uniqueNoteHashes: Fr[] = [];
     let amountSpent = 0n;
 
     for (const spend of spentNotes) {
@@ -477,10 +481,11 @@ export class LocalTeeSigner implements TeeSigner {
       localNullifierSet.add(nullifier.toBigInt());
 
       requiredNullifiers.push(nullifier);
+      uniqueNoteHashes.push(uniqueNoteHash);
       amountSpent += spend.note.amount.toBigInt();
     }
 
-    return { requiredNullifiers, amountSpent };
+    return { requiredNullifiers, uniqueNoteHashes, amountSpent };
   }
 
   /**
@@ -691,7 +696,10 @@ export class LocalTeeSigner implements TeeSigner {
   public async signFrozenNotesEscapeDoorFinalization(
     input: FrozenNotesEscapeDoorFinalizationInput,
   ): Promise<FrozenNotesEscapeDoorFinalizationOutput> {
-    const { requiredNullifiers, amountSpent } = await this.validateSpends(input.notes, input.anchorBlockHeader);
+    const { requiredNullifiers, uniqueNoteHashes, amountSpent } = await this.validateSpends(
+      input.notes,
+      input.anchorBlockHeader,
+    );
     if (requiredNullifiers.length === 0) {
       throw new Error('Frozen-notes escape-door operation must spend at least one note');
     }
@@ -709,6 +717,22 @@ export class LocalTeeSigner implements TeeSigner {
       input.lowNullifierMembershipWitnesses,
     );
 
+    // Verify the auth signature for each note.
+    if (input.authSignatures.length !== input.notes.length) {
+      throw new Error(
+        `Frozen-notes escape-door expected ${input.notes.length} auth signatures, got ${input.authSignatures.length}`,
+      );
+    }
+    for (let i = 0; i < input.notes.length; i++) {
+      const authMessage = await computeFrozenNotesRefundAuthMessage(uniqueNoteHashes[i]!, input.l1Recipient);
+      const tpkM = input.notes[i]!.ownerAddressPreimage.publicKeys.masterTaggingPublicKey;
+      if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignatures[i]!, authMessage))) {
+        throw new Error(
+          `Frozen-notes escape-door auth signature ${i} does not verify under tpk_m for ${input.notes[i]!.note.owner}`,
+        );
+      }
+    }
+
     const nullifiers = requiredNullifiers.map(nullifier => nullifier);
     const { publicInputs, finalDigest } = buildFrozenNotesEscapeDoorFinalDigest({
       bridge: this.bridgeContext,
@@ -719,9 +743,6 @@ export class LocalTeeSigner implements TeeSigner {
       nullifierCount: FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT,
     });
     const signature = this.ecdsaSigner.sign(finalDigest);
-
-    // TODO(GK-637): Verify the auth signature here
-    // https://linear.app/aztec-labs/issue/GK-637/verify-auth-message-tsk-signature-in-tee-as-well
 
     return { nullifiers, publicInputs, finalDigest, signature };
   }
@@ -742,7 +763,7 @@ export class LocalTeeSigner implements TeeSigner {
   ): Promise<FrozenMessageEscapeDoorFinalizationOutput> {
     const bridge = this.bridgeContext;
     const claim = {
-      sharedSecret: input.sharedSecret,
+      messageSecret: input.messageSecret,
       recipient: input.l2Recipient,
       amount: input.amount,
       messageLeafIndex: new Fr(input.messageMembershipWitness.leafIndex),
@@ -772,7 +793,15 @@ export class LocalTeeSigner implements TeeSigner {
       [input.lowNullifierMembershipWitness],
     );
 
-    // 4. Build public inputs in the layout `TEEPortal.withdrawFrozenMessage` rebuilds, digest, sign.
+    // 4. Verify the l2 recipient authorized this refund
+    await this.validateOwnerPreimage(input.l2Recipient, input.l2RecipientAddressPreimage);
+    const authMessage = await computeFrozenMessageRefundAuthMessage(messageHash, input.l1Recipient);
+    const tpkM = input.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey;
+    if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignature, authMessage))) {
+      throw new Error(`Frozen-message refund auth signature does not verify under tpk_m for ${input.l2Recipient}`);
+    }
+
+    // 5. Build public inputs in the layout `TEEPortal.withdrawFrozenMessage` rebuilds, digest, sign.
     const { publicInputs, finalDigest } = buildFrozenMessageEscapeDoorFinalDigest({
       bridge,
       archiveRoot: input.archiveRoot,
@@ -781,9 +810,6 @@ export class LocalTeeSigner implements TeeSigner {
       siloedNullifier,
     });
     const signature = this.ecdsaSigner.sign(finalDigest);
-
-    // TODO(GK-637): Verify the auth signature here
-    // https://linear.app/aztec-labs/issue/GK-637/verify-auth-message-tsk-signature-in-tee-as-well
 
     return { siloedNullifier, publicInputs, finalDigest, signature };
   }
@@ -826,7 +852,7 @@ export class LocalTeeSigner implements TeeSigner {
     // 2.1 Recompute the deposit's L1->L2 message hash using the bound bridge context (never the caller's claim of
     // `l1_portal` — that's the implicit l1_portal binding we rely on).
     const messageHash = computeClaimMessageHash(bridge, {
-      sharedSecret: input.messageSecret,
+      messageSecret: input.messageSecret,
       recipient: input.l2Recipient,
       amount: input.amount,
       messageLeafIndex: input.messageLeafIndex,
@@ -837,7 +863,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 2.3 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to both
     // `messageHash` and `l1Recipient` so the the signature cannot be replayed.
-    const authMessage = await computeUnprocessedMessageExitAuthMessage(messageHash, input.l1Recipient);
+    const authMessage = await computeUnprocessedMessageRefundAuthMessage(messageHash, input.l1Recipient);
     const tpkM = input.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey;
     if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignature, authMessage))) {
       throw new Error(

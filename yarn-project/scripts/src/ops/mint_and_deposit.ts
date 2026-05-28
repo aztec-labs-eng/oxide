@@ -49,7 +49,7 @@ async function main() {
   const {
     receipt: depositReceipt,
     txHash: depositTxHash,
-    sharedSecret,
+    messageSecret,
     event: depositEvent,
   } = await l1Ops.deposit(portal, { recipient: account.address, amount }, { waitForReceipt: true });
   console.log(`  deposit tx: ${depositTxHash} (block ${depositReceipt!.blockNumber})`);
@@ -76,7 +76,7 @@ async function main() {
         kind: 'claim',
         recipient: account.address,
         amount,
-        sharedSecret,
+        messageSecret,
         messageLeafIndex,
         messageKey,
       },

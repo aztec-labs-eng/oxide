@@ -18,16 +18,22 @@ const TWO_POW_128 = 1n << 128n;
 const SCHNORR_CHALLENGE_DST = Fr.fromString('0x024c76938ed06b8ec1d9094b1013d190baa4011372f0604643bda812a63b832e');
 
 /**
- * Domain separator for the unprocessed-message escape door's authorization signature. Mirrors
- * `DOM_SEP__UNPROCESSED_MESSAGE_AUTH` in `noir-projects/unprocessed_message_escape_door/src/main.nr`.
+ * Domain separators for different kinds of auth messages of different refund flows.
  */
 export const DOM_SEP__UNPROCESSED_MESSAGE_AUTH = 0xf40c5d55;
+export const DOM_SEP__FROZEN_NOTES_AUTH = 0xf0e1ac72;
+export const DOM_SEP__FROZEN_MESSAGE_AUTH = 0xf302e55a;
 
-/**
- * Build the authorization message that is signed over.
- */
-export function computeUnprocessedMessageExitAuthMessage(messageHash: Fr, l1Recipient: EthAddress): Promise<Fr> {
+export function computeUnprocessedMessageRefundAuthMessage(messageHash: Fr, l1Recipient: EthAddress): Promise<Fr> {
   return poseidon2HashWithSeparator([messageHash, l1Recipient.toField()], DOM_SEP__UNPROCESSED_MESSAGE_AUTH);
+}
+
+export function computeFrozenNotesRefundAuthMessage(uniqueNoteHash: Fr, l1Recipient: EthAddress): Promise<Fr> {
+  return poseidon2HashWithSeparator([uniqueNoteHash, l1Recipient.toField()], DOM_SEP__FROZEN_NOTES_AUTH);
+}
+
+export function computeFrozenMessageRefundAuthMessage(messageHash: Fr, l1Recipient: EthAddress): Promise<Fr> {
+  return poseidon2HashWithSeparator([messageHash, l1Recipient.toField()], DOM_SEP__FROZEN_MESSAGE_AUTH);
 }
 
 /**

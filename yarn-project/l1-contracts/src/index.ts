@@ -19,18 +19,18 @@ export {
   NitroValidatorBytecode,
   TEEPortalAbi,
   TEEPortalBytecode,
+  TestCertManagerAbi,
+  TestCertManagerBytecode,
 } from './artifacts.js';
 export {
   type AztecWiring,
   type DeployTEEPortalArgs,
-  type TestCertManagerRootArgs,
   deployFrozenNotesEscapeDoorVerifier,
   deployFrozenMessageEscapeDoorVerifier,
   deployUnprocessedMessageEscapeDoorVerifier,
   deployMockPredicate,
   deployNitroValidator,
   deployTeePortal,
-  deployTestCertManager,
 } from './deploy/index.js';
 export { TEEPortalEventsAbi } from './events.js';
 export {

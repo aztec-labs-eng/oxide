@@ -120,6 +120,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Approved Nitro PCR0 hashes. Values are `keccak256(PCR0 bytes)` as exposed by NitroValidator.
   mapping(bytes32 pcr0Hash => bool approved) public $approvedTeePcr0;
 
+  // TODO: align naming with l2 token from circuits.
   /// @notice Address of the paired L2 `OxideBridge` contract.
   bytes32 public $l2Bridge;
 
@@ -145,14 +146,16 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Proven archive captured when the portal was frozen.
   bytes32 public $freezeArchive;
 
-  /// @notice Accumulated epoch out hash captured when the portal was frozen.
-  bytes32 public $freezeEpochOutHash;
+  /// @notice Out hash at the freeze checkpoint.
+  bytes32 public $freezeCheckpointOutHash;
 
   /// @notice Emitted once when the portal is bound to its L2 counterpart.
   event Initialized(bytes32 l2Bridge);
 
   /// @notice Emitted when the portal freezes normal operation for old-rollup recovery.
-  event Frozen(uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, bytes32 epochOutHash);
+  event Frozen(
+    uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, bytes32 checkpointOutHash
+  );
 
   /// @notice Emitted when a deposit enqueues an L1 -> L2 claim message.
   event Deposit(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
@@ -452,7 +455,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     $freezeCheckpointNumber = checkpointNumber;
     $freezeEpochNumber = epochNumber;
     $freezeArchive = archiveRoot;
-    $freezeEpochOutHash = checkpoint.outHash;
+    $freezeCheckpointOutHash = checkpoint.outHash;
 
     emit Frozen(checkpointNumber, epochNumber, archiveRoot, checkpoint.outHash);
   }
@@ -626,10 +629,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   }
 
   /**
-   * @notice Recover a proven pre-freeze L2 -> L1 withdrawal after normal operation has stopped.
-   * @dev For the freeze epoch, `_frozenPath` proves the same occurrence against the frozen
-   *      epoch out hash. `_currentPath` is then consumed through the outbox so the normal
-   *      outbox nullifier remains the source of truth for replay protection.
+   * @notice Refund a proven pre-freeze L2 -> L1 withdrawal after the rollup got frozen.
    */
   function withdrawPendingMessage(
     WithdrawContent calldata _content,
@@ -642,6 +642,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   ) external override(ITEEPortal) {
     require($initialized, Uninitialized());
     require($frozen, NotFrozen());
+    // Withdrawal messages emitted after the frozen epoch are not refundable via this path - from the POV of this
+    // portal no withdrawal happened as the state from that epoch is discarded. Users can withdraw via the frozen notes
+    // refund path.
     require(_epochNumber <= $freezeEpochNumber, EpochAfterFreeze());
     require(!$isWithdrawalSpent[_withdrawalDigest], WithdrawalAlreadyClaimed());
     $isWithdrawalSpent[_withdrawalDigest] = true;
@@ -652,8 +655,10 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     _validateWithdrawalTeeSignature($freezeArchive, _withdrawalDigest, messageHash, _teeSignature);
 
     if (_epochNumber == $freezeEpochNumber) {
+      // The message originates from the frozen epoch so we need to verify that it landed in a checkpoint up to
+      // the freeze checkpoint - we do so by doing a merkle proof against the freeze checkpoint.
       require(_frozenPath.length == _currentPath.length, FrozenPathLengthMismatch());
-      MerkleLib.verifyMembership(_frozenPath, messageHash, _leafIndex, $freezeEpochOutHash);
+      MerkleLib.verifyMembership(_frozenPath, messageHash, _leafIndex, $freezeCheckpointOutHash);
     }
 
     OUTBOX.consume(message, Epoch.wrap(_epochNumber), _leafIndex, _currentPath);
