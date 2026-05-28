@@ -6,6 +6,7 @@ import type { Logger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
 import type { MembershipWitness } from '@aztec/foundation/trees';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
+import type { PublicKey } from '@aztec/stdlib/keys';
 import type { NullifierLeafPreimage } from '@aztec/stdlib/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
@@ -47,10 +48,16 @@ export interface FrozenDepositRefundProofInput {
   lowNullifierPreimage: NullifierLeafPreimage;
   lowNullifierMembershipWitness: MembershipWitness<typeof NULLIFIER_TREE_HEIGHT>;
   /**
-   * Grumpkin-Schnorr-Poseidon2 signature under `l2RecipientAddressPreimage.publicKeys.tpk_m` over
-   * the per-deposit auth message (see `signFrozenDepositRefundAuth` in `@oxide/oxide-client`). Second
-   * authorization factor: a leak of the deposit witness alone is not sufficient to mint a refund
-   * proof - the prover must also hold the `l2Recipient`'s master tagging secret key.
+   * `l2Recipient`'s master tagging public key (`tpk_m`) in raw point form. `PublicKeys` only carries
+   * `tpkMHash`; the circuit verifies `hash_public_key(tpkM) == tpkMHash` and then uses this point as
+   * the schnorr verifying key for `signature` below.
+   */
+  tpkM: PublicKey;
+  /**
+   * Grumpkin-Schnorr-Poseidon2 signature under `tpkM` over the per-deposit auth message (see
+   * `signFrozenDepositRefundAuth` in `@oxide/oxide-client`). Second authorization factor: a leak of
+   * the deposit witness alone is not sufficient to mint a refund proof - the prover must also hold
+   * the `l2Recipient`'s master tagging secret key.
    */
   signature: GrumpkinPoseidonSignature;
 }

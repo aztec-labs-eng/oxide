@@ -24,7 +24,12 @@ import {
   siloNoteHash,
   siloNullifier,
 } from '@aztec/stdlib/hash';
-import { computeAddress, computeAppNullifierHidingKey, derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
+import {
+  computeAddress,
+  computeAppNullifierHidingKey,
+  derivePublicKeyFromSecretKey,
+  hashPublicKey,
+} from '@aztec/stdlib/keys';
 import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
@@ -185,10 +190,11 @@ export class LocalTeeSigner implements TeeSigner {
     ownerAddressPreimage: CompleteAddress,
   ): Promise<void> {
     const derivedNpk = await derivePublicKeyFromSecretKey(masterNullifierHidingKey);
-    const committedNpk = ownerAddressPreimage.publicKeys.masterNullifierPublicKey;
-    if (!derivedNpk.equals(committedNpk)) {
+    const derivedNpkHash = await hashPublicKey(derivedNpk);
+    const committedNpkHash = ownerAddressPreimage.publicKeys.npkMHash;
+    if (!derivedNpkHash.equals(committedNpkHash)) {
       throw new Error(
-        `Master nullifier hiding key does not match the npk_m committed to by ${ownerAddressPreimage.publicKeys.masterNullifierPublicKey}`,
+        `Master nullifier hiding key does not hash to the npk_m_hash committed to by ${committedNpkHash}`,
       );
     }
   }
@@ -731,9 +737,19 @@ export class LocalTeeSigner implements TeeSigner {
         `Frozen-notes refund expected ${input.notes.length} auth signatures, got ${input.authSignatures.length}`,
       );
     }
+    if (input.tpkMs.length !== input.notes.length) {
+      throw new Error(`Frozen-notes refund expected ${input.notes.length} tpkMs, got ${input.tpkMs.length}`);
+    }
     for (let i = 0; i < input.notes.length; i++) {
+      const tpkM = input.tpkMs[i]!;
+      const expectedTpkMHash = input.notes[i]!.ownerAddressPreimage.publicKeys.tpkMHash;
+      const actualTpkMHash = await hashPublicKey(tpkM);
+      if (!actualTpkMHash.equals(expectedTpkMHash)) {
+        throw new Error(
+          `Frozen-notes refund tpk_m for ${input.notes[i]!.note.owner} does not hash to its address-bound tpk_m_hash`,
+        );
+      }
       const authMessage = await computeFrozenNotesRefundAuthMessage(uniqueNoteHashes[i]!, input.l1Recipient);
-      const tpkM = input.notes[i]!.ownerAddressPreimage.publicKeys.masterTaggingPublicKey;
       if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignatures[i]!, authMessage))) {
         throw new Error(
           `Frozen-notes refund auth signature ${i} does not verify under tpk_m for ${input.notes[i]!.note.owner}`,
@@ -803,9 +819,13 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 4. Verify the l2 recipient authorized this refund
     await this.validateOwnerPreimage(input.l2Recipient, input.l2RecipientAddressPreimage);
+    const expectedTpkMHash = input.l2RecipientAddressPreimage.publicKeys.tpkMHash;
+    const actualTpkMHash = await hashPublicKey(input.tpkM);
+    if (!actualTpkMHash.equals(expectedTpkMHash)) {
+      throw new Error(`Frozen-deposit refund tpk_m for ${input.l2Recipient} does not hash to its address-bound tpk_m_hash`);
+    }
     const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, input.l1Recipient);
-    const tpkM = input.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey;
-    if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignature, authMessage))) {
+    if (!(await verifyGrumpkinPoseidonSignature(input.tpkM, input.authSignature, authMessage))) {
       throw new Error(`Frozen-message refund auth signature does not verify under tpk_m for ${input.l2Recipient}`);
     }
 
@@ -871,9 +891,15 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 2.3 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to both
     // `messageHash` and `l1Recipient` so the the signature cannot be replayed.
+    const expectedTpkMHash = input.l2RecipientAddressPreimage.publicKeys.tpkMHash;
+    const actualTpkMHash = await hashPublicKey(input.tpkM);
+    if (!actualTpkMHash.equals(expectedTpkMHash)) {
+      throw new Error(
+        `Unprocessed-deposit refund tpk_m for ${input.l2Recipient} does not hash to its address-bound tpk_m_hash`,
+      );
+    }
     const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, input.l1Recipient);
-    const tpkM = input.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey;
-    if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignature, authMessage))) {
+    if (!(await verifyGrumpkinPoseidonSignature(input.tpkM, input.authSignature, authMessage))) {
       throw new Error(`Unprocessed-message refund auth signature does not verify under tpk_m for ${input.l2Recipient}`);
     }
 

@@ -5,6 +5,7 @@ import { ARCHIVE_HEIGHT } from '@aztec/constants';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
+import { derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
 
 import type { TEEPortalContract } from '@oxide/l1-contracts';
 import { computeClaimMessageHash } from '@oxide/oxide-lib/hash.js';
@@ -68,9 +69,10 @@ export async function buildUnprocessedDepositRefundProof(
     messageLeafIndex: new Fr(args.messageLeafIndex),
   });
 
+  const tpkM = await derivePublicKeyFromSecretKey(args.l2RecipientMasterTaggingSecretKey);
   const signature = await signUnprocessedDepositRefundAuth(
     args.l2RecipientMasterTaggingSecretKey,
-    args.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey,
+    tpkM,
     messageHash,
     args.l1Recipient,
   );
@@ -82,6 +84,7 @@ export async function buildUnprocessedDepositRefundProof(
     messageSecret: args.messageSecret,
     l2Recipient: args.l2Recipient,
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
+    tpkM,
     messageLeafIndex: new Fr(args.messageLeafIndex),
     blockHeader: anchorBlock.header,
     blockHeaderArchiveMembershipWitness,
@@ -108,6 +111,7 @@ export async function buildUnprocessedDepositRefundProof(
       messageSecret: args.messageSecret,
       l2Recipient: args.l2Recipient,
       l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
+      tpkM,
       signature,
     },
     { logger },

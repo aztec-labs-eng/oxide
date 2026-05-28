@@ -34,6 +34,7 @@ export function buildFrozenDepositRefundNoirInput(input: FrozenDepositRefundProo
       next_index: Number(input.lowNullifierPreimage.nextIndex).toString(),
     },
     low_nullifier_membership_witness: mapMembershipWitness(input.lowNullifierMembershipWitness),
+    tpk_m: mapPoint(input.tpkM),
     // Noir `(EmbeddedCurveScalar, EmbeddedCurveScalar)` deserializes from a 2-element array of
     // `{ lo, hi }` objects.
     signature: [
@@ -45,10 +46,10 @@ export function buildFrozenDepositRefundNoirInput(input: FrozenDepositRefundProo
 
 function mapPublicKeys(publicKeys: PublicKeys): Record<string, unknown> {
   return {
-    npk_m: { inner: mapPoint(publicKeys.masterNullifierPublicKey) },
-    ivpk_m: { inner: mapPoint(publicKeys.masterIncomingViewingPublicKey) },
-    ovpk_m: { inner: mapPoint(publicKeys.masterOutgoingViewingPublicKey) },
-    tpk_m: { inner: mapPoint(publicKeys.masterTaggingPublicKey) },
+    npk_m_hash: fieldStr(publicKeys.npkMHash),
+    ivpk_m: { inner: mapPoint(publicKeys.ivpkM) },
+    ovpk_m_hash: fieldStr(publicKeys.ovpkMHash),
+    tpk_m_hash: fieldStr(publicKeys.tpkMHash),
   };
 }
 

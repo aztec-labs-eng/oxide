@@ -5,6 +5,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
+import type { PublicKey } from '@aztec/stdlib/keys';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
 import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
@@ -24,6 +25,12 @@ export interface UnprocessedDepositRefundProofInput {
   messageSecret: Fr;
   l2Recipient: AztecAddress;
   l2RecipientAddressPreimage: CompleteAddress;
+  /**
+   * `l2Recipient`'s master tagging public key (`tpk_m`) in raw point form. `PublicKeys` only carries
+   * `tpkMHash`; the circuit verifies `hash_public_key(tpkM) == tpkMHash` and then uses this point as
+   * the schnorr verifying key for `signature` below.
+   */
+  tpkM: PublicKey;
   signature: GrumpkinPoseidonSignature;
 }
 

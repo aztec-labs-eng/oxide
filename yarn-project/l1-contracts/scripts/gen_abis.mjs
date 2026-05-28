@@ -36,7 +36,7 @@ const TARGETS = {
   TestCertManager:    { root: FOUNDRY_OUT, rel: 'TestCertManager.sol/TestCertManager.json' },
   // The HonkVerifier emitted by bb is auto-generated and named `HonkVerifier` inside each file
   // (one per refund circuit). Foundry indexes artifacts under `out/<file>.sol/<contract>.json`,
-  // so the two HonkVerifiers don't collide despite sharing the contract name.
+  // so the three HonkVerifiers don't collide despite sharing the contract name.
   FrozenNotesRefundVerifier: { root: FOUNDRY_OUT, rel: 'FrozenNotesRefundVerifier.sol/HonkVerifier.json' },
   FrozenDepositRefundVerifier: {
     root: FOUNDRY_OUT,
@@ -50,10 +50,14 @@ const TARGETS = {
   // co-located in the same .sol file. The Solidity compiler emits the library as a separately
   // deployable contract and leaves a `__$<hash>$__` placeholder in the verifier bytecode that must
   // be replaced with the library's deployment address before sending the verifier deploy tx.
-  // The two libraries are compiled from textually identical sources but live in different files,
+  // The three libraries are compiled from textually identical sources but live in different files,
   // so foundry indexes them under distinct paths and the placeholder hashes differ.
-  FrozenNotesRelationsLib: { root: FOUNDRY_OUT, rel: 'FrozenNotesEscapeDoorVerifier.sol/RelationsLib.json' },
-  FrozenMessageRelationsLib: { root: FOUNDRY_OUT, rel: 'FrozenMessageEscapeDoorVerifier.sol/RelationsLib.json' },
+  FrozenNotesRelationsLib: { root: FOUNDRY_OUT, rel: 'FrozenNotesRefundVerifier.sol/RelationsLib.json' },
+  FrozenDepositRelationsLib: { root: FOUNDRY_OUT, rel: 'FrozenDepositRefundVerifier.sol/RelationsLib.json' },
+  UnprocessedDepositRelationsLib: {
+    root: FOUNDRY_OUT,
+    rel: 'UnprocessedDepositRefundVerifier.sol/RelationsLib.json',
+  },
   // Oxide-forked cert manager + nitro validator under `src/oxide/lib/` — swap solarity's affine
   // P-384 verify for the Jacobian implementation (~4.5× cheaper under EIP-7883), expose
   // `getVerified` on the cert manager, and add `verifyAttestationHash` / `verifyAttestationSignature`

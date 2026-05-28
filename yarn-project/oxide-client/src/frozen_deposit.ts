@@ -14,6 +14,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
 import { MembershipWitness } from '@aztec/foundation/trees';
+import { derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
 
 import type { TEEPortalContract } from '@oxide/l1-contracts';
 import { computeClaimMessageHash, computeClaimMessageNullifier } from '@oxide/oxide-lib/hash.js';
@@ -141,9 +142,10 @@ export async function buildFrozenDepositRefundProof(
   //    Noir circuit each recompute the same `messageHash` and the same `auth_message`, then verify
   //    this signature. Without `tsk_m`, knowledge of the deposit transcript alone is not enough to
   //    mint a refund proof.
+  const tpkM = await derivePublicKeyFromSecretKey(args.l2RecipientMasterTaggingSecretKey);
   const signature = await signFrozenDepositRefundAuth(
     args.l2RecipientMasterTaggingSecretKey,
-    args.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey,
+    tpkM,
     messageHash,
     args.l1Recipient,
   );
@@ -157,6 +159,7 @@ export async function buildFrozenDepositRefundProof(
     messageSecret: args.messageSecret,
     l2Recipient: args.l2Recipient,
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
+    tpkM,
     anchorBlockHeader: anchorBlock.header,
     anchorBlockHashMembershipWitness,
     messageMembershipWitness,
@@ -184,6 +187,7 @@ export async function buildFrozenDepositRefundProof(
       messageMembershipSiblingPath: msgSiblingPathTuple,
       lowNullifierPreimage: lowNullifierMembershipWitness.leafPreimage,
       lowNullifierMembershipWitness: lowNullifierMembershipWitness.withoutPreimage(),
+      tpkM,
       signature,
     },
     { logger },

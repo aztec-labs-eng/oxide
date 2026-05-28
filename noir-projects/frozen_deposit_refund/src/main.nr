@@ -14,8 +14,10 @@ use aztec::{
         address::{AztecAddress, EthAddress, PartialAddress},
         constants::{ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT},
         hash::{compute_siloed_nullifier, poseidon2_hash_with_separator},
-        merkle_tree::{check_membership, check_non_membership, MembershipWitness},
-        public_keys::PublicKeys,
+        merkle_tree::{
+            check_membership, check_non_membership_with_hasher, MembershipWitness, nullifier_merkle_hash,
+        },
+        public_keys::{hash_public_key, PublicKeys},
         traits::ToField,
     },
 };
@@ -47,6 +49,10 @@ fn main(
     message_membership_sibling_path: [Field; L1_TO_L2_MSG_TREE_HEIGHT],
     low_nullifier_preimage: NullifierLeafPreimage,
     low_nullifier_membership_witness: MembershipWitness<NULLIFIER_TREE_HEIGHT>,
+    // `l2_recipient`'s `tpk_m` in raw point form. `PublicKeys` only carries the hash digest `tpk_m_hash`,
+    // so the raw point is supplied separately and constrained to match via `hash_public_key`. Used as the
+    // verifying key for `signature` below.
+    tpk_m: EmbeddedCurvePoint,
     // Signature constructed over the message and `l1_recipient` using `l2_recipient`'s `tsk` (usage of `tsk` is
     // arbitrary - we just needed to use some key from the `l2_recipient`s address preimage)
     signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
@@ -96,11 +102,14 @@ fn main(
     // Empty preimages pad nullifier batches and would trivially satisfy the low-leaf check, so the prover must supply
     // a real low-leaf for this active claim.
     assert(!low_nullifier_preimage.is_empty(), "low nullifier preimage is empty");
-    let (nullifier_not_in_tree, _, _) = check_non_membership(
+    // The nullifier tree is hashed with `nullifier_merkle_hash` (poseidon2 + DOM_SEP__NULLIFIER_MERKLE),
+    // distinct from the default `merkle_hash` used for the note-hash and archive trees.
+    let (nullifier_not_in_tree, _, _) = check_non_membership_with_hasher(
         siloed_nullifier,
         low_nullifier_preimage,
         low_nullifier_membership_witness,
         nullifier_tree_root,
+        nullifier_merkle_hash,
     );
     assert(
         nullifier_not_in_tree,
@@ -120,8 +129,12 @@ fn main(
         [message_hash, l1_recipient.to_field()],
         DOM_SEP__FROZEN_DEPOSIT_AUTH,
     );
-    let tag_pk: EmbeddedCurvePoint = l2_recipient_public_keys.tpk_m.inner.to_embedded();
-    assert_valid_signature(tag_pk, signature, auth_message);
+    assert_eq(
+        hash_public_key(tpk_m),
+        l2_recipient_public_keys.tpk_m_hash,
+        "tpk_m does not match l2_recipient's tpk_m_hash",
+    );
+    assert_valid_signature(tpk_m, signature, auth_message);
 
     // 3. RETURN THE SILOED CLAIM NULLIFIER
 

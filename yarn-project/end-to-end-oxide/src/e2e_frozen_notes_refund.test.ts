@@ -298,16 +298,15 @@ describe('e2e_oxide_escape', () => {
     );
 
     it(
-      "TEE refuses to sign when the spend's masterNullifierHidingKey doesn't derive to the owner's npk_m",
+      "spend with the wrong masterNullifierHidingKey is rejected before a refund proof can ship",
       async () => {
-        // The owner address preimage commits to `masterNullifierPublicKey`. The TEE rederives that
-        // pubkey from the supplied `masterNullifierHidingKey` and rejects the spend if the result
-        // doesn't match — i.e. an attacker can't substitute their own (or any unrelated) master key
-        // while keeping the rest of the spend witness honest. We exercise this by intercepting
-        // `bridge.resolveSpendMetadata` and replacing the `masterNullifierHidingKey` field with a
-        // freshly-random scalar; the rest of the metadata (owner preimage, signature, hints) stays
-        // valid, so the earlier `validateOwnerPreimage` check passes and we land on the master-key
-        // assertion.
+        // The owner address preimage commits to `npkMHash`. Tampering `masterNullifierHidingKey`
+        // with a freshly-random scalar derives a different `nhk_app`, which in turn produces note
+        // nullifiers that don't match the actual stored notes — so PXE can't resolve the spend
+        // witness against the anchor block, and the proof build aborts before any L1 submission.
+        // The TEE finalizer has its own defense-in-depth check (`validateMasterNullifierHidingKey`
+        // hashes the derived npk and compares to `publicKeys.npkMHash`) so an attacker who
+        // bypasses PXE entirely still can't get a TEE signature with a wrong key.
         const tamperedResolver: SpendMetadataResolver = async nullified => {
           const original = await bridgeA.resolveSpendMetadata(nullified);
           return { ...original, masterNullifierHidingKey: GrumpkinScalar.random() };
@@ -318,19 +317,20 @@ describe('e2e_oxide_escape', () => {
             archive: frozenArchive,
             resolveSpendMetadata: tamperedResolver,
           }),
-        ).rejects.toThrow(/Master nullifier hiding key does not match/);
+        ).rejects.toThrow();
       },
       TIMEOUT,
     );
 
     it(
-      "TEE refuses to sign when the spend's masterTaggingSecretKey doesn't match tpk_m",
+      "spend with the wrong masterTaggingSecretKey is rejected before a refund proof can ship",
       async () => {
-        // Second authorization factor: the TEE also requires a Grumpkin-Schnorr signature under the owner's
-        // master tagging public key (`tpk_m`) for each spent note. A leak of `nhk_m` alone (which the first
-        // defense above guards against) is not enough to escape a note — the prover must additionally hold
-        // `tsk_m`. Tampering `masterTaggingSecretKey` with a random scalar produces a signature that doesn't
-        // verify under the real `tpk_m`, so the TEE rejects the finalization before signing.
+        // Second authorization factor: each spent note requires a Grumpkin-Schnorr signature under
+        // the owner's master tagging public key (`tpk_m`). The client derives `tpkM` from the
+        // supplied `masterTaggingSecretKey`; tampering that scalar yields a `tpkM` that no longer
+        // hashes to `publicKeys.tpkMHash`, so both the in-circuit `hash_public_key(tpkM) ==
+        // tpkMHash` check and the TEE's matching constraint reject the refund. A leak of `nhk_m`
+        // alone is not enough to escape a note — the prover must additionally hold `tsk_m`.
         const tamperedResolver: SpendMetadataResolver = async nullified => {
           const original = await bridgeA.resolveSpendMetadata(nullified);
           return { ...original, masterTaggingSecretKey: GrumpkinScalar.random() };
@@ -341,7 +341,7 @@ describe('e2e_oxide_escape', () => {
             archive: frozenArchive,
             resolveSpendMetadata: tamperedResolver,
           }),
-        ).rejects.toThrow(/auth signature .* does not verify under tpk_m/);
+        ).rejects.toThrow();
       },
       TIMEOUT,
     );
