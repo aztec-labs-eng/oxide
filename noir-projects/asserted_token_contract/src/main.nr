@@ -88,15 +88,8 @@ pub contract AssertedToken {
             .call(self.context)
     }
 
-    // Consumes an L1 -> L2 registration message emitted by `TEEPortal.sol::registerTee` and writes
-    // the approved-signer entry on L2. The caller supplies the secp256k1 pubkey coordinates split
-    // into (hi, lo) halves (each a u128-bounded field, big-endian halves of the 32-byte coordinate);
-    // this function rebuilds the content hash from them and asks `consume_l1_to_l2_message` to
-    // prove the message exists. If the tuple has been tampered with, the content hash will not
-    // match any inbox leaf and consumption reverts.
-    //
-    // The L1 storage key is the enclave's eth address, which is derived from the same pubkey by
-    // L1 at registration time. L2 only needs the pubkey itself to populate `approved_signers`.
+    // Finish TEE/signer registration by consuming the corresponding message emitted by the portal and storing the TEE
+    // id in public storage.
     #[external("public")]
     fn consume_signer_registration(
         pub_key_x_hi: Field,

@@ -68,7 +68,7 @@ export async function buildUnprocessedDepositRefundProof(
     messageLeafIndex: new Fr(args.messageLeafIndex),
   });
 
-  const signature = await signUnprocessedDepositRefundAuth(
+  const authSignature = await signUnprocessedDepositRefundAuth(
     args.l2RecipientMasterTaggingSecretKey,
     args.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey,
     messageHash,
@@ -85,7 +85,7 @@ export async function buildUnprocessedDepositRefundProof(
     messageLeafIndex: new Fr(args.messageLeafIndex),
     blockHeader: anchorBlock.header,
     blockHeaderArchiveMembershipWitness,
-    authSignature: signature,
+    authSignature,
   });
 
   logger.info(`Generating real unprocessed-deposit-refund Noir proof`);
@@ -108,7 +108,7 @@ export async function buildUnprocessedDepositRefundProof(
       messageSecret: args.messageSecret,
       l2Recipient: args.l2Recipient,
       l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-      signature,
+      authSignature,
     },
     { logger },
   );

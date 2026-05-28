@@ -318,6 +318,9 @@ export class LocalTeeSigner implements TeeSigner {
     }
   }
 
+  /**
+   * Validates that withdrawal messages are included in the tx effect of the tx corresponding to the current operation.
+   */
   private validateWithdrawalMessageHashesInL2ToL1Msgs(withdrawalMessageHashes: Fr[], creationEffects: TxEffect): void {
     for (const withdrawalMessageHash of withdrawalMessageHashes) {
       if (!creationEffects.l2ToL1Msgs.some(msg => msg.equals(withdrawalMessageHash))) {

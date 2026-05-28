@@ -47,9 +47,9 @@ function mapInputNote(note: RefundInputNote): Record<string, unknown> {
     nhk_m: mapGrumpkinScalar(note.nhkM),
     // Noir `(EmbeddedCurveScalar, EmbeddedCurveScalar)` deserializes from a 2-element array of
     // `{ lo, hi }` objects.
-    signature: [
-      { lo: fieldStr(note.signature.sLo), hi: fieldStr(note.signature.sHi) },
-      { lo: fieldStr(note.signature.eLo), hi: fieldStr(note.signature.eHi) },
+    auth_signature: [
+      { lo: fieldStr(note.authSignature.sLo), hi: fieldStr(note.authSignature.sHi) },
+      { lo: fieldStr(note.authSignature.eLo), hi: fieldStr(note.authSignature.eHi) },
     ],
   };
 }

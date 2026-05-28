@@ -215,8 +215,8 @@ export class TEEPortalContract {
   async getFreezeArchive(): Promise<Fr> {
     return Fr.fromHexString(await this.portal.read.$freezeArchive());
   }
-  async getFreezeCheckpointOutHash(): Promise<Buffer32> {
-    return Buffer32.fromString(await this.portal.read.$freezeCheckpointOutHash());
+  async getEpochOutHashAtFreezeTime(): Promise<Buffer32> {
+    return Buffer32.fromString(await this.portal.read.$epochOutHashAtFreezeTime());
   }
 
   // ─── TEE bindings ──────────────────────────────────────────────────────────────────────────

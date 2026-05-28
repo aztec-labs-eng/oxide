@@ -24,7 +24,7 @@ export interface UnprocessedDepositRefundProofInput {
   messageSecret: Fr;
   l2Recipient: AztecAddress;
   l2RecipientAddressPreimage: CompleteAddress;
-  signature: GrumpkinPoseidonSignature;
+  authSignature: GrumpkinPoseidonSignature;
 }
 
 export interface UnprocessedDepositRefundProofOptions {
