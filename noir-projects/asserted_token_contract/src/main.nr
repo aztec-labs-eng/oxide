@@ -229,10 +229,11 @@ pub contract AssertedToken {
             self.storage.balances.at(to).insert(AssertedNote::create(self.context, amount)),
         );
 
-        // Offchain receipt for the recipient. Lets a receiver (e.g. an XMTP
-        // peer) cross-check a signed transfer envelope against on-chain
-        // state via `getPrivateEvents` after the tx mines.
-        self.emit(TransferEvent { from, to, amount }).deliver_to(to, MessageDelivery.OFFCHAIN);
+        // Emit an onchain event to the recipient for discovery
+        self.emit(TransferEvent { from, to, amount }).deliver_to(
+            to,
+            MessageDelivery.ONCHAIN_UNCONSTRAINED,
+        );
     }
 
     #[external("public")]
