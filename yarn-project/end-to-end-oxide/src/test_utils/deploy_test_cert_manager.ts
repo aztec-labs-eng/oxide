@@ -2,18 +2,18 @@ import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { RootArgs } from '@oxide/tee-attestation/fixtures/gen_test_attestation.js';
+import { TestCertManagerAbi, TestCertManagerBytecode } from '@oxide/l1-contracts';
 
 import type { Hex } from 'viem';
 
-import { TestCertManagerAbi, TestCertManagerBytecode } from '../abis/TestCertManager.js';
+import type { RootArgs } from './gen_test_attestation.js';
 
 export type TestCertManagerRootArgs = RootArgs;
 
 /**
- * Deploys `TestCertManager(rootArgs)`. Pair with a real `NitroValidator` (also from this
- * package's deploy helpers) to validate self-issued test attestation chains end-to-end —
- * `TestCertManager` knows the test root, so it accepts cabundle entries signed by it.
+ * Deploys `TestCertManager(rootArgs)`. Pair with a real `NitroValidator` (also from
+ * `@oxide/l1-contracts`'s deploy helpers) to validate self-issued test attestation chains
+ * end-to-end — `TestCertManager` knows the test root, so it accepts cabundle entries signed by it.
  */
 export async function deployTestCertManager(
   client: ExtendedViemWalletClient,

@@ -43,7 +43,6 @@
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/oxide-client": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",
-    "@oxide/tee-attestation": "workspace:^",
     "@oxide/tee-enclave": "workspace:^",
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",

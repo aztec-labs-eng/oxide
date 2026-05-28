@@ -3,8 +3,8 @@ name: ci-jest
 # TypeScript unit tests for every workspace that has a `test` script in
 # yarn-project/<pkg>/package.json.
 #
-# Single job. Most jest workspaces (@oxide/oxide-lib, @oxide/tee-attestation)
-# transform sources on the fly with @swc/jest and need only `yarn install`.
+# Single job. Most jest workspaces (e.g. @oxide/oxide-lib) transform sources on
+# the fly with @swc/jest and need only `yarn install`.
 # @oxide/l1-contracts is the exception: its tests can import the generated ABI
 # tree (src/abis/*.ts, produced by gen_abis.mjs from `forge build` output), so
 # this job first runs a strict subset of ./bootstrap.sh — foundry + the

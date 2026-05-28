@@ -21,8 +21,7 @@
     "@aztec/stdlib": "4.3.0",
     "@oxide/escape-door-proof": "workspace:^",
     "@oxide/l1-contracts": "workspace:^",
-    "@oxide/oxide-lib": "workspace:^",
-    "@oxide/tee-attestation": "workspace:^"
+    "@oxide/oxide-lib": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "^22.15.17",

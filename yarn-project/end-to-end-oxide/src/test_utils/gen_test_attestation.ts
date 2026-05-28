@@ -7,7 +7,7 @@
 //   (a) Library: `generateTestAttestation(opts)` returns buffers + JSON-shaped objects in memory.
 //       Use this from tests / scripts that need a fresh attestation without polluting the disk.
 //   (b) CLI: pass `--out <dir>` to additionally serialise the same content to disk in the layout
-//       the Solidity test fixtures and the in-package `src/fixtures/generated/` expect:
+//       the Solidity test fixtures and `@oxide/oxide-lib/src/attestation/fixtures/generated/` expect:
 //
 //         <out>/attestation.cose       — COSE_Sign1 ready to feed to NitroValidator.validateAttestation
 //         <out>/root.der               — Test root CA cert (P-384 self-signed)
@@ -16,9 +16,10 @@
 //         <out>/root_args.json         — TestCertManager constructor args (constants of the test root)
 //         <out>/summary.json           — Signing keys + PCR0 + timestamp + user_data + cabundleCount
 //
-// Compiled to `dest/fixtures/gen_test_attestation.js`. From `l1-contracts/`:
+// Compiled to `dest/src/test_utils/gen_test_attestation.js` (inside @oxide/end-to-end-oxide).
+// From `yarn-project/end-to-end-oxide/`:
 //
-//   node ../yarn-project/tee-attestation/dest/fixtures/gen_test_attestation.js \
+//   node dest/src/test_utils/gen_test_attestation.js \
 //     [--cabundleCount N]               (default: 0; produces a chain root → int_0 → … → int_{N-1} → leaf)
 //     [--pubKeyX 0x...32-byte...]       (default: X from a fresh secp256k1 keypair; mirrored to L2)
 //     [--pubKeyY 0x...32-byte...]       (default: paired Y; must be supplied together with --pubKeyX)
@@ -38,6 +39,9 @@ import { Buffer32 } from '@aztec/foundation/buffer';
 import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
+import { cborArray, cborBytes, cborText, cborUint } from '@oxide/oxide-lib/attestation/nitro_attestation/parsers.js';
+import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
+
 import { execFileSync } from 'node:child_process';
 import { createHash, createSign } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -45,9 +49,6 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { argv, exit } from 'node:process';
 import { fileURLToPath } from 'node:url';
-
-import { cborArray, cborBytes, cborText, cborUint } from '../nitro_attestation/parsers.js';
-import { computeAttestationUserData } from '../user_data.js';
 
 // ──────────────────────────────────────────────────────────────────────────────
 // OpenSSL config templates — declared up here so the helpers below can reference them.
@@ -377,8 +378,7 @@ export function signCoseAttestation(chain: TestCertChain, opts: SignCoseAttestat
 
 /**
  * Persist a {@link TestCertChain} to `dir` so a later process can rehydrate it via
- * {@link loadCertChainFromDir}. Hands the chain off to the local enclave (`@oxide/tee-local`)
- * on the same dev box.
+ * {@link loadCertChainFromDir}.
  *
  * Layout:
  *   dir/root.{pem,key,der}
@@ -545,7 +545,7 @@ export interface WriteTestAttestationOptions {
   extraFlags?: { name: string; value: string }[];
   /** Working directory the regenerate command should be run from, displayed in the README.
    *  Defaults to `process.cwd()` — the CLI passes this so the README mirrors the actual
-   *  invocation (e.g. running from `tee-attestation/` writes "From `yarn-project/tee-attestation`"). */
+   *  invocation. */
   cwd?: string;
   /** Literal `--out` argument to display in the README's regenerate command. Defaults to `out`
    *  itself; the CLI passes the user's exact typed string so things like `./src/fixtures/generated`
@@ -580,8 +580,7 @@ export function writeTestAttestation(
 
 /** Render the human-readable README that ships alongside the generated fixture. The regenerate
  *  command faithfully echoes the cwd, `--out` argument, and any extra flags the caller supplied,
- *  so it's copy-pasteable regardless of where the script was invoked from (l1-contracts,
- *  tee-attestation, …). */
+ *  so it's copy-pasteable regardless of where the script was invoked from. */
 function buildReadme(
   fixture: TestAttestationFixture,
   ctx: { extraFlags: { name: string; value: string }[]; cwd: string; outArg: string },

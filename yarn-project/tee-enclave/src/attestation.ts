@@ -5,11 +5,8 @@ import { spawn } from 'node:child_process';
 const NSM_ATTEST_BIN = process.env.NSM_ATTEST_BIN ?? '/usr/bin/nsm-attest';
 
 /**
- * Production provider: shells out to the C helper that talks /dev/nsm via ioctl and prints the
+ * Attestation provider: shells out to the C helper that talks /dev/nsm via ioctl and prints the
  * COSE_Sign1 document on stdout. The helper accepts the user_data hex on stdin.
- *
- * The local-attestation variant (synthetic CA chain) lives in `@oxide/tee-local` so its code +
- * `@oxide/tee-attestation` dep never reach the production EIF.
  */
 export class NsmAttestationProvider implements AttestationProvider {
   constructor(private readonly bin: string = NSM_ATTEST_BIN) {}

@@ -3,7 +3,9 @@
   "compilerOptions": {
     "outDir": "dest",
     "rootDir": ".",
-    "noEmit": true
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true
   },
   "include": ["src", "artifacts"]
 }

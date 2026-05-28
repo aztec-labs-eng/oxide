@@ -1,4 +1,6 @@
 import type { AttestationProvider } from '@oxide/oxide-lib/attestation.js';
+import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
+import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
 import {
   type RpcMethod,
   decodeRequest,
@@ -17,8 +19,6 @@ import type {
   TokenOperation,
   UnprocessedMessageEscapeDoorFinalizationInput,
 } from '@oxide/oxide-lib/types.js';
-import type { AttestationData } from '@oxide/tee-attestation/attestation_data.js';
-import { computeAttestationUserData } from '@oxide/tee-attestation/user_data.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import * as net from 'node:net';
