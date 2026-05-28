@@ -143,7 +143,7 @@ export async function buildFrozenDepositRefundProof(
   //    this signature. Without `tsk_m`, knowledge of the deposit transcript alone is not enough to
   //    mint a refund proof.
   const tpkM = await derivePublicKeyFromSecretKey(args.l2RecipientMasterTaggingSecretKey);
-  const signature = await signFrozenDepositRefundAuth(
+  const authSignature = await signFrozenDepositRefundAuth(
     args.l2RecipientMasterTaggingSecretKey,
     tpkM,
     messageHash,
@@ -164,7 +164,7 @@ export async function buildFrozenDepositRefundProof(
     anchorBlockHashMembershipWitness,
     messageMembershipWitness,
     lowNullifierMembershipWitness,
-    authSignature: signature,
+    authSignature,
   });
 
   // 6. Noir proof over the same witness set.
@@ -188,7 +188,7 @@ export async function buildFrozenDepositRefundProof(
       lowNullifierPreimage: lowNullifierMembershipWitness.leafPreimage,
       lowNullifierMembershipWitness: lowNullifierMembershipWitness.withoutPreimage(),
       tpkM,
-      signature,
+      authSignature,
     },
     { logger },
   );

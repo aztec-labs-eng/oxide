@@ -146,15 +146,16 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Proven archive captured when the portal was frozen.
   bytes32 public $freezeArchive;
 
-  /// @notice Out hash at the freeze checkpoint.
-  bytes32 public $freezeCheckpointOutHash;
+  /// @notice Epoch out hash accumulated up to the freeze checkpoint. Membership proofs for messages
+  ///         from the freeze epoch are verified against this value.
+  bytes32 public $epochOutHashAtFreezeTime;
 
   /// @notice Emitted once when the portal is bound to its L2 counterpart.
   event Initialized(bytes32 l2Bridge);
 
   /// @notice Emitted when the portal freezes normal operation for old-rollup recovery.
   event Frozen(
-    uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, bytes32 checkpointOutHash
+    uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, bytes32 epochOutHashAtFreezeTime
   );
 
   /// @notice Emitted when a deposit enqueues an L1 -> L2 claim message.
@@ -455,7 +456,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     $freezeCheckpointNumber = checkpointNumber;
     $freezeEpochNumber = epochNumber;
     $freezeArchive = archiveRoot;
-    $freezeCheckpointOutHash = checkpoint.outHash;
+    $epochOutHashAtFreezeTime = checkpoint.outHash;
 
     emit Frozen(checkpointNumber, epochNumber, archiveRoot, checkpoint.outHash);
   }
@@ -627,6 +628,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
   /**
    * @notice Refund a proven pre-freeze L2 -> L1 withdrawal after the rollup got frozen.
+   * @dev For messages from the freeze epoch, `_frozenPath` proves membership against the epoch out hash pinned at
+   *      freeze time; for messages from earlier epochs the outbox still holds the proven out hash and `OUTBOX.consume`
+   *      does the membership check via `_currentPath`.
    */
   function refundWithdrawal(
     WithdrawContent calldata _content,
@@ -652,10 +656,10 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     _validateWithdrawalTeeSignature($freezeArchive, _withdrawalDigest, messageHash, _teeSignature);
 
     if (_epochNumber == $freezeEpochNumber) {
-      // The message originates from the frozen epoch so we need to verify that it landed in a checkpoint up to
-      // the freeze checkpoint - we do so by doing a merkle proof against the freeze checkpoint.
+      // Freeze-epoch messages: prove membership against the epoch out hash pinned at freeze time, so only the messages
+      // accumulated up to the freeze time count.
       require(_frozenPath.length == _currentPath.length, FrozenPathLengthMismatch());
-      MerkleLib.verifyMembership(_frozenPath, messageHash, _leafIndex, $freezeCheckpointOutHash);
+      MerkleLib.verifyMembership(_frozenPath, messageHash, _leafIndex, $epochOutHashAtFreezeTime);
     }
 
     OUTBOX.consume(message, Epoch.wrap(_epochNumber), _leafIndex, _currentPath);

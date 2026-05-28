@@ -29,7 +29,7 @@ contract TEEPortalFreezeTest is TEEPortalBase {
     assertEq(portal.$freezeCheckpointNumber(), DEFAULT_CHECKPOINT_NUMBER);
     assertEq(portal.$freezeEpochNumber(), 4);
     assertEq(portal.$freezeArchive(), DEFAULT_ARCHIVE_ROOT);
-    assertEq(portal.$freezeCheckpointOutHash(), outHash);
+    assertEq(portal.$epochOutHashAtFreezeTime(), outHash);
   }
 
   function test_GivenCallerIsNotOwnerAndRollupIsCanonical_WhenFreezeIsCalled() external givenPortalIsInitialized {

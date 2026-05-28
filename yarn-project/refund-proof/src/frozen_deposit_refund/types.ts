@@ -37,7 +37,7 @@ export interface FrozenDepositRefundProofInput {
   /**
    * `l2Recipient`'s full address preimage (publicKeys + partialAddress that hash to `l2Recipient`).
    * The circuit asserts `AztecAddress::compute(publicKeys, partialAddress) == l2Recipient`, fixing
-   * which `tpk_m` is valid for the signature below.
+   * which `tpk_m` is valid for the auth signature below.
    */
   l2RecipientAddressPreimage: CompleteAddress;
   /** Inbox leaf index of the deposit message in the anchor block's L1->L2 message tree. */
@@ -59,7 +59,7 @@ export interface FrozenDepositRefundProofInput {
    * the deposit witness alone is not sufficient to mint a refund proof - the prover must also hold
    * the `l2Recipient`'s master tagging secret key.
    */
-  signature: GrumpkinPoseidonSignature;
+  authSignature: GrumpkinPoseidonSignature;
 }
 
 export interface FrozenDepositRefundProofOptions {

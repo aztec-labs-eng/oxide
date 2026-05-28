@@ -23,7 +23,7 @@ NARGO="${NARGO:-$(command -v aztec-nargo || true)}"
 BB="${BB:-$YARN_NM/.bin/bb}"
 AZTEC_CLI="$YARN_NM/@aztec/aztec/dest/bin/index.js"
 
-test -x "$NARGO" || { echo "aztec-nargo not found on PATH; install via 'aztec-up' (https://install.aztec.network) or set NARGO=" >&2; exit 1; }
+test -x "$NARGO" || { echo "aztec-nargo not found on PATH; install via 'aztec-up' (if you don't have 'aztec-up' installed see https://docs.aztec.network/developers/getting_started_on_testnet#install-the-aztec-toolchain) or set NARGO=" >&2; exit 1; }
 test -x "$BB" || { echo "bb not found at $BB; run 'yarn install' in yarn-project/ first" >&2; exit 1; }
 test -f "$AZTEC_CLI" || { echo "aztec CLI not found at $AZTEC_CLI; run 'yarn install' in yarn-project/ first" >&2; exit 1; }
 

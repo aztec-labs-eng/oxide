@@ -26,7 +26,9 @@ SOURCE_HASH=$(
             "${REPO_ROOT}/yarn-project/tee-enclave/src" \
             "${REPO_ROOT}/enclave" \
             -type f \
-            \( -name '*.ts' -o -name '*.c' -o -name '*.sh' -o -name 'Dockerfile' -o -name 'package.json' \) \
+            -not -path "${REPO_ROOT}/enclave/nsm-attest/target/*" \
+            \( -name '*.ts' -o -name '*.rs' -o -name '*.sh' -o -name 'Dockerfile' -o -name 'package.json' \
+               -o -name 'Cargo.toml' -o -name 'Cargo.lock' -o -name 'rust-toolchain.toml' \) \
             | sort \
             | xargs sha256sum
         echo "bridge=${PORTAL_ADDRESS}/${L1_CHAIN_ID}/${L2_TOKEN_ADDRESS}/${ROLLUP_VERSION}"

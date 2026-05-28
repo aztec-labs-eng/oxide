@@ -28,10 +28,10 @@ export interface UnprocessedDepositRefundProofInput {
   /**
    * `l2Recipient`'s master tagging public key (`tpk_m`) in raw point form. `PublicKeys` only carries
    * `tpkMHash`; the circuit verifies `hash_public_key(tpkM) == tpkMHash` and then uses this point as
-   * the schnorr verifying key for `signature` below.
+   * the schnorr verifying key for `authSignature` below.
    */
   tpkM: PublicKey;
-  signature: GrumpkinPoseidonSignature;
+  authSignature: GrumpkinPoseidonSignature;
 }
 
 export interface UnprocessedDepositRefundProofOptions {

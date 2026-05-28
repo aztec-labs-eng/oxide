@@ -1,12 +1,42 @@
 # Build context = repo root. The repo's .dockerignore keeps the context small (no node_modules).
 #
-# Multi-stage: builder runs yarn install + oxide-lib/tee-enclave package build under Linux/glibc
-# (Debian-slim — Alpine/musl breaks @crate-crypto/node-eth-kzg, which is pulled in
-# transitively via @aztec/stdlib → @aztec/blob-lib and only ships glibc binaries);
-# runtime is a slim image that hosts the compiled JS, the NSM helper, and a
-# socat bridge from VSOCK to TCP loopback. No KMS, no outbound network.
+# Three stages:
+#   1. nsm-attest-builder: compiles the Rust NSM attestation helper to a static
+#      musl binary that the runtime stage COPYs into /usr/bin/nsm-attest.
+#   2. builder: runs yarn install + oxide-lib/tee-enclave build under Linux/glibc
+#      (Debian-slim — Alpine/musl breaks @crate-crypto/node-eth-kzg, which is
+#      pulled in transitively via @aztec/stdlib → @aztec/blob-lib and only ships
+#      glibc binaries).
+#   3. runtime: slim image hosting the compiled JS, the NSM helper, and a socat
+#      bridge from VSOCK to TCP loopback. No KMS, no outbound network.
 
-# ---------- Stage 1: builder ----------
+# ---------- Stage 1: nsm-attest builder (Rust → static musl binary) ----------
+# Rust base image pinned by tag here (digest can be added the same way as the node
+# pin below — pull `rust:1.83-slim-bookworm`, copy the `Digest:` line, paste over
+# the tag). The toolchain channel is *also* pinned in enclave/nsm-attest/rust-toolchain.toml;
+# the tag is the floor and rustup may resolve to the toolchain file. Keep the two
+# in lockstep so `cargo` doesn't fetch an unexpected nightly mid-build.
+FROM rust:1.83-slim-bookworm AS nsm-attest-builder
+WORKDIR /build
+ARG SOURCE_DATE_EPOCH=0
+ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
+    CARGO_NET_OFFLINE=false \
+    CARGO_TERM_COLOR=never
+
+# musl-tools provides the musl-gcc linker the x86_64-unknown-linux-musl target uses.
+RUN apt-get update && apt-get install -y --no-install-recommends musl-tools \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup target add x86_64-unknown-linux-musl
+
+# Copy crate sources (Cargo.lock is committed for deterministic dependency resolution).
+COPY enclave/nsm-attest /build/
+
+# --locked refuses to update Cargo.lock; --frozen additionally refuses to access the
+# network for resolution. We let cargo fetch crates from crates.io against the locked
+# versions, but never resolve a different version than what's pinned.
+RUN cargo build --release --target x86_64-unknown-linux-musl --locked
+
+# ---------- Stage 2: workspace builder (Node) ----------
 # Base image pinned by manifest-list digest so a Hub re-tag of `node:24-slim` can't
 # silently re-flow the build. To rotate: pull `node:24-slim`, take the top-level
 # `Digest:` line, paste below, run enclave/test/reproduce.sh to confirm the EIF
@@ -67,7 +97,7 @@ RUN cd yarn-project && \
     yarn workspace @oxide/tee-enclave build && \
     yarn workspaces focus @oxide/oxide-lib @oxide/tee-enclave --production
 
-# ---------- Stage 2: runtime ----------
+# ---------- Stage 3: runtime ----------
 FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS runtime
 WORKDIR /app
 
@@ -85,12 +115,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # internal socat can't connect to 127.0.0.1:5001 (the Node app), so the operator's request
 # vanishes silently — "Network is unreachable".
 
-# Build nsm-attest in a throwaway gcc layer.
-COPY enclave/nsm-attest.c /tmp/nsm-attest.c
-RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev \
-    && gcc -static -O2 -o /usr/bin/nsm-attest /tmp/nsm-attest.c \
-    && apt-get purge -y gcc libc6-dev && apt-get autoremove -y \
-    && rm /tmp/nsm-attest.c && rm -rf /var/lib/apt/lists/*
+# nsm-attest + nsm-describe-pcrs are built in the Rust stage as statically linked
+# musl binaries and COPYed in here. No toolchain ships in the runtime image.
+# nsm-attest:          produces the boot attestation document on stdin/stdout.
+# nsm-describe-pcrs:   defense-in-depth check that PCRs 0..2 are locked at boot.
+COPY --from=nsm-attest-builder /build/target/x86_64-unknown-linux-musl/release/nsm-attest /usr/bin/nsm-attest
+COPY --from=nsm-attest-builder /build/target/x86_64-unknown-linux-musl/release/nsm-describe-pcrs /usr/bin/nsm-describe-pcrs
 
 # Pre-download Barretenberg CRS data so bb.js WASM has no runtime network dependency.
 # 128 bytes of BN254 G1 (the minimum bb.js will accept once getDefaultSrsSize is overridden

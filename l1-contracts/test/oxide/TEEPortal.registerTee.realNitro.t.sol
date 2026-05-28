@@ -39,18 +39,15 @@ interface IRealNitroValidator is INitroValidator {
  */
 contract TEEPortalRegisterTEERealNitroTest is Test {
   // Live values from `sample_attestation/rpc_result.json` + `payload.json`.
-  uint64 internal constant FIXTURE_TIMESTAMP_MILLIS = 1_778_073_061_362;
+  uint64 internal constant FIXTURE_TIMESTAMP_MILLIS = 1_779_963_864_046;
   bytes internal constant FIXTURE_PCR0 =
-    hex"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
-  bytes32 internal constant FIXTURE_USER_DATA = 0xdd4e525c798b4cb7a89f0f32301fa78bc5cd29a6f5f55ed411c8e59f4e5f530a;
-  bytes32 internal constant FIXTURE_PUBLIC_KEY_X = 0x259ca59f54de7965026c083b01863e7531300736fbf8529651b9b06c7d32e884;
-  bytes32 internal constant FIXTURE_PUBLIC_KEY_Y = 0x2556eb0cd67f73c66a201f164393531f3cde46dfcc62ebd038c263722dd6a946;
-  // Eth address as reported by the enclave in `rpc_result.json::ethAddress`. This is the TEE's
-  // secp256k1-derived L1 signer identity and is distinct from the Grumpkin key above.
-  address internal constant FIXTURE_REPORTED_TEE = 0x8D8394E7678A1d627ef7332fEAe92E49AEB06FaE;
-  // P-256 encryption pubkey split into (X, Y). The values are arbitrary — this test only exercises
-  // the user_data-mismatch revert path, where the caller-supplied keys deliberately differ from
-  // what the attestation committed, so neither coordinate flows into a verified-key code path.
+    hex"25f70b2d696c015bd27f375c802265804a55ab185487e3f2a0f99fdeb16f71d17e5cd99eceb6b089bf5d39bced50bf3d";
+  bytes32 internal constant FIXTURE_USER_DATA = 0x2b524bb4a746675d462c482e415f9dea60bc0e0c31ef85cc7207f890134c5fd1;
+  bytes32 internal constant FIXTURE_PUBLIC_KEY_X = 0xcb449a55ad97779f408279211fd70a82f9cf501f487a2681804ac3346b5d1d46;
+  bytes32 internal constant FIXTURE_PUBLIC_KEY_Y = 0xf62abe09400b2c39a4dcf583ed170378e25b5f5316968599ab6da7b055a5c0f9;
+  // Eth address derived from the signing pubkey above as `keccak256(pubKeyX || pubKeyY)[12:]`.
+  address internal constant FIXTURE_TEE = 0x63cFD76CdA78c8b4b77541e6962343BC5c96c8AE;
+  // P-256 encryption pubkey split into (X, Y).
   bytes32 internal constant FIXTURE_ENC_PUB_KEY_X = 0xee9569836aa098c9a8cd87b6f27437ab7736022da38902400371a286f0a667f5;
   bytes32 internal constant FIXTURE_ENC_PUB_KEY_Y = 0x5d3b9c0e4f7a2bd14e96f8c7a25b3df9e8c0a162b574d3f80a91cb3a78e6f124;
 
