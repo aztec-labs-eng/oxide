@@ -4,7 +4,8 @@ After=nitro-enclaves-allocator.service
 Requires=nitro-enclaves-allocator.service
 
 [Service]
-Type=simple
+Type=oneshot
+RemainAfterExit=yes
 ExecStartPre=/usr/bin/nitro-cli terminate-enclave --all
 ExecStart=/usr/bin/nitro-cli run-enclave \
     --eif-path /var/lib/oxide-tee/oxide-tee.eif \
@@ -12,6 +13,7 @@ ExecStart=/usr/bin/nitro-cli run-enclave \
     --memory 4096 \
     --enclave-cid 16
 ExecStop=/usr/bin/nitro-cli terminate-enclave --all
+TimeoutStartSec=120
 Restart=on-failure
 RestartSec=30s
 
