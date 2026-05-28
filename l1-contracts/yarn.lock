@@ -5,9 +5,9 @@ __metadata:
   version: 8
   cacheKey: 10c0
 
-"@aztec/bb.js@npm:5.0.0-nightly.20260521":
-  version: 5.0.0-nightly.20260521
-  resolution: "@aztec/bb.js@npm:5.0.0-nightly.20260521"
+"@aztec/bb.js@npm:5.0.0-nightly.20260528":
+  version: 5.0.0-nightly.20260528
+  resolution: "@aztec/bb.js@npm:5.0.0-nightly.20260528"
   dependencies:
     comlink: "npm:^4.4.1"
     commander: "npm:^12.1.0"
@@ -17,16 +17,16 @@ __metadata:
     tslib: "npm:^2.4.0"
   bin:
     bb: dest/node/bin/index.js
-  checksum: 10c0/90824487694bb8486f9481bdae60d155a2e134d0f7d373c24309f4146d2e28fec7a057874a38b57d5bd3802f558f19a40568d98a1c5e164f1496c30bf2478baf
+  checksum: 10c0/b145c23a55077f310adfed0200e86eba16cf42d8145e5cc082088b9235789b145ba39d9894f07cfa21e7f8f6154cf6b14ccde9e3bb56f694bc534017df6a0379
   languageName: node
   linkType: hard
 
-"@aztec/l1-artifacts@npm:5.0.0-nightly.20260521":
-  version: 5.0.0-nightly.20260521
-  resolution: "@aztec/l1-artifacts@npm:5.0.0-nightly.20260521"
+"@aztec/l1-artifacts@npm:5.0.0-nightly.20260528":
+  version: 5.0.0-nightly.20260528
+  resolution: "@aztec/l1-artifacts@npm:5.0.0-nightly.20260528"
   dependencies:
     tslib: "npm:^2.4.0"
-  checksum: 10c0/964dee3d3e2869ad7184320eed0c0b1b9e86f9d4d0050865be576f9503bf12e1619f5838addc8b16969719ea82f0325ffa6539c9d5713a3fd4bbc0ef32fd8113
+  checksum: 10c0/8843d02d1938e77ce482d6945e08d5f92fa5e03177cb639194b41da98f1bb215e0d23c1fbbdcc8263931fade461447da502c9da904db3a3a0cbba20ba3aa2b6c
   languageName: node
   linkType: hard
 
@@ -270,8 +270,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "oxide-l1-contracts@workspace:."
   dependencies:
-    "@aztec/bb.js": "npm:5.0.0-nightly.20260521"
-    "@aztec/l1-artifacts": "npm:5.0.0-nightly.20260521"
+    "@aztec/bb.js": "npm:5.0.0-nightly.20260528"
+    "@aztec/l1-artifacts": "npm:5.0.0-nightly.20260528"
   languageName: unknown
   linkType: soft
 

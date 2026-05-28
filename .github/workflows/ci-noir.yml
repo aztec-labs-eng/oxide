@@ -6,7 +6,7 @@ name: ci-noir
 #                           gate is in place for when they're added).
 #
 # Pinned to the same nightly the workspace deps + Nargo.toml `tag` use, so the
-# noir frontend can resolve `aztec = { git = …, tag = "v5.0.0-nightly.20260521" }`.
+# noir frontend can resolve `aztec = { git = …, tag = "v5.0.0-nightly.20260528" }`.
 
 on:
   pull_request:
@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  AZTEC_VERSION: 5.0.0-nightly.20260521
+  AZTEC_VERSION: 5.0.0-nightly.20260528
 
 jobs:
   noir:

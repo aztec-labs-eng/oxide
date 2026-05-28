@@ -71,7 +71,7 @@ env:
   # Aztec toolchain pin shared by ci-noir and the deploy pipeline; must match
   # noir-projects/*/Nargo.toml tags and the SSM /oxide/dev/l2/aztec-version
   # parameter (terraform/envs/dev/main.tf).
-  AZTEC_VERSION: 5.0.0-nightly.20260521
+  AZTEC_VERSION: 5.0.0-nightly.20260528
   # Pinned dev env-registry bucket — terraform manages the slot
   # (envs/dev/main.tf module.env_registry_bucket).
   ENV_REGISTRY_BUCKET: oxide-env-registry-dev
