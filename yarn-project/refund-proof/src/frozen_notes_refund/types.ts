@@ -38,14 +38,14 @@ export class RefundInputNote {
      * alongside `nhkM`. Zero for padding slots; the circuit's `is_active` gate skips verification
      * there.
      */
-    public readonly signature: GrumpkinPoseidonSignature,
+    public readonly authSignature: GrumpkinPoseidonSignature,
   ) {}
 
   /**
    * Padding input note. `amount === 0n` makes the circuit skip every per-note check (membership,
-   * non-membership, owner binding, signature), so the owner-derived material and signature can be
-   * arbitrary; we just need a `CompleteAddress` that satisfies the type, hence the `random()` call.
-   * The circuit ignores all of it.
+   * non-membership, owner binding, auth signature), so the owner-derived material and auth signature
+   * can be arbitrary; we just need a `CompleteAddress` that satisfies the type, hence the `random()`
+   * call. The circuit ignores all of it.
    */
   static async padding(): Promise<RefundInputNote> {
     return new RefundInputNote(

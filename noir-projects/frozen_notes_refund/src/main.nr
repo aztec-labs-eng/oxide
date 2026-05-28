@@ -34,7 +34,7 @@ pub global DOM_SEP__FROZEN_NOTES_AUTH: u32 = 0xF0E1AC72;
 // `FROZEN_NOTES_REFUND_NULLIFIER_COUNT` on the L1 portal.
 global FROZEN_NOTES_REFUND_NULLIFIER_COUNT: u32 = 10;
 
-// One note to spend, plus hints and signature.
+// One note to spend, plus hints and the owner's auth signature.
 pub struct InputNote {
     pub amount: u128,
     pub randomness: Field,
@@ -49,7 +49,7 @@ pub struct InputNote {
     // Signature constructed over the unique note hash and `l1_recipient` using `owner`'s `tsk_m` (usage of
     // `tsk_m` is arbitrary - we just needed to use some key from the `owner`'s address preimage). Acts as a
     // second authorization factor alongside `nhk_m`.
-    pub signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
+    pub auth_signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 }
 
 fn main(
@@ -122,7 +122,7 @@ fn main(
 
         // The note owner signed the auth message with its own `tsk_m`. The auth message commits to both
         // `unique_note_hash` (which bakes in amount, owner, randomness, storage slot, note nonce, and `l2_token`) and
-        // `l1_recipient` so that the signature cannot be replayed.
+        // `l1_recipient` so that the auth signature cannot be replayed.
         let auth_message = poseidon2_hash_with_separator(
             [unique_note_hash, l1_recipient.to_field()],
             DOM_SEP__FROZEN_NOTES_AUTH,
@@ -141,7 +141,7 @@ fn main(
             assert(note_in_tree, "note not present in note hash tree");
             assert(low_leaf_present, "low nullifier preimage is empty");
             assert(nullifier_not_in_tree, "nullifier already exists in nullifier tree");
-            assert_valid_signature(tag_pk, n.signature, auth_message);
+            assert_valid_signature(tag_pk, n.auth_signature, auth_message);
         }
 
         // 2.7 Active notes contribute their nullifier; padding emits 0 (matching the L1 padding layout).

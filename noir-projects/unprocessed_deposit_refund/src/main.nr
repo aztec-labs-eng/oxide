@@ -46,7 +46,7 @@ fn main(
     l2_recipient_partial_address: PartialAddress,
     // Signature constructed over the message and `l1_recipient` using l`2_recipient`'s `tsk` (usage of `tsk` is
     // arbitrary - we just needed to use some key from the `l2_recipient`s address preimage)
-    signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
+    auth_signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 ) -> pub Field {
     // 1. CONSTRAINING MESSAGE WAS NOT PROCESSED
 
@@ -93,13 +93,13 @@ fn main(
     assert_eq(l2_recipient, derived_recipient, "public keys do not match l2_recipient");
 
     // 2.3 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to both
-    //    `message_hash` and `l1_recipient` so that the signature cannot be replayed.
+    //    `message_hash` and `l1_recipient` so that the auth signature cannot be replayed.
     let auth_message = poseidon2_hash_with_separator(
         [message_hash, l1_recipient.to_field()],
         DOM_SEP__UNPROCESSED_DEPOSIT_AUTH,
     );
     let tag_pk: EmbeddedCurvePoint = l2_recipient_public_keys.tpk_m.inner.to_embedded();
-    assert_valid_signature(tag_pk, signature, auth_message);
+    assert_valid_signature(tag_pk, auth_signature, auth_message);
 
     // 3. RETURN THE SILOED CLAIM NULLIFIER
     //

@@ -191,9 +191,9 @@ export async function buildFrozenNotesRefundProof(
   // Second-authorization-factor signatures, one per active note, under each owner's `tsk_m`.
   // `provenNoteHash` is the unique note hash for settled notes (see effects.nr `proven_note_hash`
   // docs), which is what the TEE and the circuit each recompute and hash into the auth message.
-  // Padding slots get a zero signature inside `RefundInputNote.padding()`; the circuit's
+  // Padding slots get a zero auth signature inside `RefundInputNote.padding()`; the circuit's
   // `is_active` gate skips verification for them.
-  const signatures = await Promise.all(
+  const authSignatures = await Promise.all(
     args.notes.map((note, i) =>
       signFrozenNotesRefundAuth(
         spendMetadata[i]!.masterTaggingSecretKey,
@@ -211,7 +211,7 @@ export async function buildFrozenNotesRefundProof(
     anchorBlockHeader,
     anchorBlockHashMembershipWitness,
     lowNullifierMembershipWitnesses,
-    authSignatures: signatures,
+    authSignatures,
   });
 
   const proofInputNotes = await buildProofInputNotes(
@@ -220,7 +220,7 @@ export async function buildFrozenNotesRefundProof(
     spentNotes,
     lowNullifierMembershipWitnesses,
     anchorBlockHash,
-    signatures,
+    authSignatures,
   );
 
   logger.info(`Generating real refund Noir proof for ${args.owner} (${spentNotes.length} active notes)`);
@@ -262,7 +262,7 @@ async function buildProofInputNotes(
   inputNotesSpendMetadata: SpendValidationData[],
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[],
   anchorBlockHash: BlockHash,
-  signatures: GrumpkinPoseidonSignature[],
+  authSignatures: GrumpkinPoseidonSignature[],
 ): Promise<Tuple<RefundInputNote, typeof MAX_FROZEN_NOTES_PER_REFUND>> {
   const active = await Promise.all(
     inputNotes.map(async (n, i) => {
@@ -282,7 +282,7 @@ async function buildProofInputNotes(
         nmw.withoutPreimage(),
         spend.ownerAddressPreimage,
         spend.masterNullifierHidingKey,
-        signatures[i]!,
+        authSignatures[i]!,
       );
     }),
   );

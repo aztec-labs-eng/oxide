@@ -31,9 +31,9 @@ export function buildUnprocessedDepositRefundNoirInput(
     l2_recipient_partial_address: { inner: fieldStr(input.l2RecipientAddressPreimage.partialAddress) },
     // Noir `(EmbeddedCurveScalar, EmbeddedCurveScalar)` deserializes from a 2-element array of
     // `{ lo, hi }` objects.
-    signature: [
-      { lo: fieldStr(input.signature.sLo), hi: fieldStr(input.signature.sHi) },
-      { lo: fieldStr(input.signature.eLo), hi: fieldStr(input.signature.eHi) },
+    auth_signature: [
+      { lo: fieldStr(input.authSignature.sLo), hi: fieldStr(input.authSignature.sHi) },
+      { lo: fieldStr(input.authSignature.eLo), hi: fieldStr(input.authSignature.eHi) },
     ],
   };
 }
