@@ -31,6 +31,9 @@ if [ "$CLOCK" != "kvm-clock" ]; then
     exit 1
 fi
 
+# Defense-in-depth: assert PCRs 0..2 are locked before boot.
+/usr/bin/nsm-describe-pcrs
+
 VSOCK_PORT="${OXIDE_TEE_VSOCK_LISTEN_PORT:-5000}"
 TCP_PORT="${OXIDE_TEE_LISTEN_PORT:-5001}"
 

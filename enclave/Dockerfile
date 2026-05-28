@@ -118,9 +118,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # internal socat can't connect to 127.0.0.1:5001 (the Node app), so the operator's request
 # vanishes silently — "Network is unreachable".
 
-# nsm-attest is built in the Rust stage as a statically linked musl binary and
-# COPYed in here. No toolchain ships in the runtime image.
+# nsm-attest + nsm-describe-pcrs are built in the Rust stage as statically linked
+# musl binaries and COPYed in here. No toolchain ships in the runtime image.
+# nsm-attest:          produces the boot attestation document on stdin/stdout.
+# nsm-describe-pcrs:   defense-in-depth check that PCRs 0..2 are locked at boot.
 COPY --from=nsm-attest-builder /build/target/x86_64-unknown-linux-musl/release/nsm-attest /usr/bin/nsm-attest
+COPY --from=nsm-attest-builder /build/target/x86_64-unknown-linux-musl/release/nsm-describe-pcrs /usr/bin/nsm-describe-pcrs
 
 # Pre-download Barretenberg CRS data so bb.js WASM has no runtime network dependency.
 # 128 bytes of BN254 G1 (the minimum bb.js will accept once getDefaultSrsSize is overridden
