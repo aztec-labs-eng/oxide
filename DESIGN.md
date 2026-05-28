@@ -50,10 +50,10 @@ We also assume the AWS Nitro hardware platform and root-of-trust certificate beh
 
 ## Core idea
 
-The enclave checks conservation of value in token operations and prevents double spends. In order to do that, it:
+The enclave enforces value conservation and prevents double spends in token operations. For each operation, it:
 
-- Validates spent notes and deposits
-- Validates newly created notes against spends and withdrawals
+- Validates the inputs: each spent note carries a valid prior enclave signature, and each claimed deposit corresponds to a real L1→L2 message
+- Validates the outputs: the sum of amounts on newly created notes and withdrawals equals the sum of amounts on spent notes and claimed deposits
 
 The enclave is truly stateless. It doesn't communicate with the exterior, other than to receive user requests and answer them. It does not read state from L1 or L2. Due to those limitations, the enclave can't verify the validity by itself of spent notes or created notes. What it does, instead, is to include in the signature _validity conditions_ that downstream enclaves or, in the end, the L1 portal, need to verify.
 
@@ -64,13 +64,15 @@ The validity conditions the enclave signatures contain are:
 - `teeNotes`: the output is only spendable if it was created in a tx that bound itself to this set of notes. Used for avoiding double spends within one tx.
 - `withdrawalMessageHashes`: the output is only spendable if it was created in a tx that bound itself to this set of withdrawals. Used for avoiding double spends within one tx.
 
+(All of this will be more thoroughly described in sections below.)
+
 The enclave uses `anchorBlockHash` to read data. For example, in order to validate the signature of previous enclaves over the notes being spent, it needs to be able to check that the public keys are in one of the parts of L2 state considered safe, like the public data tree (provided it's written by a public function with no trust on the private side).
 
 As a simple example, consider a token transfer, where you are spending one note A and creating a note B. The enclave you contact will produce a signature that validates that note B is valid if a given `anchorBlockHash` is on the current chain, if the nullifier for note A is emitted in the tx, and the tx binds itself to the new note B only.
 
 The enclave will produce that signature for note B based on some validations on note A:
 
-- A was produced in a TX ancestor to `anchorBlockHash`
+- A was produced in a TX included in the state of `anchorBlockHash`
 - The requester presented a signature from another approved enclave (checked in the public data tree at `anchorBlockHash`)
 - The TX that produced it fulfilled all requisites about its own `anchorBlockHash` (via membership proof), `requiredNullifiers`, `teeNotes` and `withdrawalMessageHashes` (by looking at the tx effects)
 
