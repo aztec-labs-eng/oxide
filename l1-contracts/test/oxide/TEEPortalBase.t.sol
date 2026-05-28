@@ -70,7 +70,7 @@ abstract contract TEEPortalBase is Test {
 
   event Initialized(bytes32 l2Bridge);
   event Frozen(
-    uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, bytes32 checkpointOutHash
+    uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, bytes32 epochOutHashAtFreezeTime
   );
   event Deposit(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
   event WithdrawFromAztec(address indexed recipient, uint256 amount);

@@ -624,7 +624,8 @@ This is for withdrawals that were already initiated on L2 before the freeze, but
 
 In this case the L1 portal still consumes that message through the normal outbox but we need to add some extra logic on top of the standard withdraw flow because Outbox works on a per-epoch basis but the rollup freeze mechanism works on per-checkpoint basis. So we add an extra check for the messages that landed within the frozen epoch - we need to verify that the message landed in the frozen checkpoint or before.
 
-Doing so is straightforward as we simply perform a merkle proof against the frozen checkpoint's _out hash_.
+We do so by a merkle proof against the epoch out hash accumulated up to and including the freeze checkpoint (the portal records that accumulated value at freeze time and we refer to it as `epochOutHashAtFreezeTime`).
+If the merkle proof passes the withdrawal managed to get included in the Outbox before the freeze happened.
 
 This check uses the same `leafIndex` for both paths but the sibling paths may differ because the live outbox state can continue changing after the freeze. That gives us the same occurrence under the frozen boundary, while still letting `OUTBOX.consume` mark the message consumed in the usual way.
 
@@ -635,7 +636,7 @@ require(epoch <= frozenEpoch);
 
 if (epoch == frozenEpoch) {
   require(frozenPath.length == currentPath.length);
-  MerkleVerify(messageHash, leafIndex, frozenPath, frozenArchiveOutHash);
+  MerkleVerify(messageHash, leafIndex, frozenPath, epochOutHashAtFreezeTime);
 }
 
 OUTBOX.consume(message, epoch, leafIndex, currentPath);
@@ -645,36 +646,36 @@ The TEE signature is checked against the frozen archive root. This ensures the w
 
 ##### Visualization of derivation up to the "root of trust"
 
-Every piece of input data the portal and TEE consume anchors back to one of two pinned snapshots: `frozenArchiveOutHash` and `frozenArchiveRoot` (both recorded by the portal at freeze time), together with `currentOutHash` (the live outbox state for the consumed epoch, read from the rollup at consume time):
+Every piece of input data the portal and TEE consume anchors back to one of two pinned snapshots: `epochOutHashAtFreezeTime` and `frozenArchiveRoot` (both recorded by the portal at freeze time), together with `currentOutHash` (the live outbox state for the consumed epoch, read from the rollup at consume time):
 
 ```text
    ╔══════════════════════════════════════════════════════╗
    ║  Public inputs  (pinned by L1 portal / outbox):      ║
-   ║    frozenArchiveRoot, frozenArchiveOutHash,          ║
+   ║    frozenArchiveRoot, epochOutHashAtFreezeTime,      ║
    ║    frozenEpoch, currentOutHash, epoch, leafIndex,    ║
    ║    l1Recipient, amount, randomness, withdrawalDigest ║
    ║                                                      ║
    ║  Replay key:  withdrawalDigest                       ║
    ╚══════════════════════════════════════════════════════╝
 
-   ╔═════════════════╗   ╔════════════════════════╗   ╔═════════════════════╗
-   ║  currentOutHash ║   ║  frozenArchiveOutHash  ║   ║  frozenArchiveRoot  ║
-   ╚════════╤════════╝   ╚═══════════╤════════════╝   ╚══════════╤══════════╝
-            │ currentPath at         │ frozenPath at             │
-            │ leafIndex°             │ leafIndex°                │  used as
-            │                        │ (only when                │  archiveRoot°
-            │                        │  epoch° == frozenEpoch)   │
-            ▼                        ▼                           │
-        messageHash ◄────────── messageHash                      │
-            ║                                                    │
-            ║  H(l1Recipient°, amount°, randomness)              │
-            ▼                                                    │
-   (l1Recipient°, amount°, randomness)                           │
-                                                                 ▼
-                                                       H(WITHDRAWAL_FINALIZED,
-                                                         archiveRoot°,
-                                                         withdrawalDigest°,
-                                                         messageHash°)
+   ╔═════════════════╗   ╔════════════════════════════╗   ╔═════════════════════╗
+   ║  currentOutHash ║   ║  epochOutHashAtFreezeTime  ║   ║  frozenArchiveRoot  ║
+   ╚════════╤════════╝   ╚═══════════╤════════════════╝   ╚══════════╤══════════╝
+            │ currentPath at         │ frozenPath at                 │
+            │ leafIndex°             │ leafIndex°                    │  used as
+            │                        │ (only when                    │  archiveRoot°
+            │                        │  epoch° == frozenEpoch)       │
+            ▼                        ▼                               │
+        messageHash ◄────────── messageHash                          │
+            ║                                                        │
+            ║  H(l1Recipient°, amount°, randomness)                  │
+            ▼                                                        │
+   (l1Recipient°, amount°, randomness)                               │
+                                                                     ▼
+                                                           H(WITHDRAWAL_FINALIZED,
+                                                             archiveRoot°,
+                                                             withdrawalDigest°,
+                                                             messageHash°)
 ```
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
@@ -682,7 +683,7 @@ Every piece of input data the portal and TEE consume anchors back to one of two 
 `frozenEpoch`, `epoch`, and `leafIndex` are folded in via the `epoch == frozenEpoch` gate and the two outbox-path verifications rather than as standalone derivation steps. `withdrawalDigest` doubles as the portal's replay key, independent of the outbox's own per-leaf consumption tracking.
 
 Three chains descend from the three roots. The left chain is the standard outbox consume: a sibling path under `currentOutHash` at `leafIndex` lands on `messageHash`, which the portal rebuilds from `(l1Recipient, amount, randomness)`.
-The middle chain is the frozen-boundary check, active only when `epoch == frozenEpoch`: a sibling path under `frozenArchiveOutHash` at the same `leafIndex` must also land on the same `messageHash`, guaranteeing the message occurrence existed at the frozen checkpoint and was not injected into a live post-freeze outbox state.
+The middle chain is the frozen-boundary check, active only when `epoch == frozenEpoch`: a sibling path under `epochOutHashAtFreezeTime` at the same `leafIndex` must also land on the same `messageHash`, guaranteeing the message occurrence existed at the frozen checkpoint and was not injected into a live post-freeze outbox state.
 The right chain ties the withdrawal to the frozen archive itself: the enclave's ECDSA digest binds `frozenArchiveRoot` as the `archiveRoot` field. The portal then verifies the signature using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1).
 
 For epochs after the frozen epoch, we simply revert.
