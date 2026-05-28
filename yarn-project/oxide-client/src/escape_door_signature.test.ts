@@ -12,12 +12,12 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
 
 import {
-  computeEscapeDoorAuthMessage,
-  computeFrozenMessageExitAuthMessage,
-  computeUnprocessedMessageExitAuthMessage,
-  signEscapeDoorAuth,
-  signFrozenMessageExitAuth,
-  signUnprocessedMessageExitAuth,
+  computeFrozenMessageRefundAuthMessage,
+  computeFrozenNotesRefundAuthMessage,
+  computeUnprocessedMessageRefundAuthMessage,
+  signFrozenMessageRefundAuth,
+  signFrozenNotesRefundAuth,
+  signUnprocessedMessageRefundAuth,
 } from './escape_door_signature.js';
 
 const SCHNORR_CHALLENGE_DST = Fr.fromString('0x024c76938ed06b8ec1d9094b1013d190baa4011372f0604643bda812a63b832e');
@@ -39,7 +39,7 @@ async function verifyNoirSchnorr(pk: Point, sig: GrumpkinPoseidonSignature, auth
   return eBig;
 }
 
-describe('signEscapeDoorAuth', () => {
+describe('signFrozenNotesRefundAuth', () => {
   it('produces a signature that verifies under the noir-lang/schnorr v0.4.0 algorithm', async () => {
     // Deterministic inputs so the same signature can be replayed into the Noir regression test
     // `ts_signature_verifies` in `frozen_notes_escape_door/src/main.nr`.
@@ -48,13 +48,13 @@ describe('signEscapeDoorAuth', () => {
     const uniqueNoteHash = Fr.fromString('0x1234');
     const l1Recipient = EthAddress.fromString(`0x${'a'.repeat(40)}`);
 
-    const sig = await signEscapeDoorAuth(sk, pk, uniqueNoteHash, l1Recipient);
-    const authMessage = await computeEscapeDoorAuthMessage(uniqueNoteHash, l1Recipient);
+    const sig = await signFrozenNotesRefundAuth(sk, pk, uniqueNoteHash, l1Recipient);
+    const authMessage = await computeFrozenNotesRefundAuthMessage(uniqueNoteHash, l1Recipient);
     await verifyNoirSchnorr(pk, sig, authMessage);
   });
 });
 
-describe('signFrozenMessageExitAuth', () => {
+describe('signFrozenMessageRefundAuth', () => {
   it('produces a signature that verifies under the noir-lang/schnorr v0.4.0 algorithm', async () => {
     // Deterministic inputs so the same signature can be replayed into the Noir regression test
     // `ts_signature_verifies` in `frozen_message_escape_door/src/main.nr`.
@@ -63,8 +63,8 @@ describe('signFrozenMessageExitAuth', () => {
     const messageHash = Fr.fromString('0x2345');
     const l1Recipient = EthAddress.fromString(`0x${'b'.repeat(40)}`);
 
-    const sig = await signFrozenMessageExitAuth(sk, pk, messageHash, l1Recipient);
-    const authMessage = await computeFrozenMessageExitAuthMessage(messageHash, l1Recipient);
+    const sig = await signFrozenMessageRefundAuth(sk, pk, messageHash, l1Recipient);
+    const authMessage = await computeFrozenMessageRefundAuthMessage(messageHash, l1Recipient);
     await verifyNoirSchnorr(pk, sig, authMessage);
   });
 
@@ -75,13 +75,13 @@ describe('signFrozenMessageExitAuth', () => {
     const hash = Fr.fromString('0x42');
     const l1Recipient = EthAddress.fromString(`0x${'c'.repeat(40)}`);
 
-    const frozenMessageMsg = await computeFrozenMessageExitAuthMessage(hash, l1Recipient);
-    const frozenNotesMsg = await computeEscapeDoorAuthMessage(hash, l1Recipient);
+    const frozenMessageMsg = await computeFrozenMessageRefundAuthMessage(hash, l1Recipient);
+    const frozenNotesMsg = await computeFrozenNotesRefundAuthMessage(hash, l1Recipient);
     expect(frozenMessageMsg.toBigInt()).not.toEqual(frozenNotesMsg.toBigInt());
   });
 });
 
-describe('signUnprocessedMessageExitAuth', () => {
+describe('signUnprocessedMessageRefundAuth', () => {
   it('produces a signature that verifies under the noir-lang/schnorr v0.4.0 algorithm', async () => {
     // Deterministic inputs so the same signature can be replayed into the Noir regression test
     // `ts_signature_verifies` in `unprocessed_message_escape_door/src/main.nr`.
@@ -90,8 +90,8 @@ describe('signUnprocessedMessageExitAuth', () => {
     const messageHash = Fr.fromString('0x3456');
     const l1Recipient = EthAddress.fromString(`0x${'d'.repeat(40)}`);
 
-    const sig = await signUnprocessedMessageExitAuth(sk, pk, messageHash, l1Recipient);
-    const authMessage = await computeUnprocessedMessageExitAuthMessage(messageHash, l1Recipient);
+    const sig = await signUnprocessedMessageRefundAuth(sk, pk, messageHash, l1Recipient);
+    const authMessage = await computeUnprocessedMessageRefundAuthMessage(messageHash, l1Recipient);
     await verifyNoirSchnorr(pk, sig, authMessage);
   });
 
@@ -101,9 +101,9 @@ describe('signUnprocessedMessageExitAuth', () => {
     const hash = Fr.fromString('0x42');
     const l1Recipient = EthAddress.fromString(`0x${'e'.repeat(40)}`);
 
-    const unprocessedMsg = await computeUnprocessedMessageExitAuthMessage(hash, l1Recipient);
-    const frozenMessageMsg = await computeFrozenMessageExitAuthMessage(hash, l1Recipient);
-    const frozenNotesMsg = await computeEscapeDoorAuthMessage(hash, l1Recipient);
+    const unprocessedMsg = await computeUnprocessedMessageRefundAuthMessage(hash, l1Recipient);
+    const frozenMessageMsg = await computeFrozenMessageRefundAuthMessage(hash, l1Recipient);
+    const frozenNotesMsg = await computeFrozenNotesRefundAuthMessage(hash, l1Recipient);
     expect(unprocessedMsg.toBigInt()).not.toEqual(frozenMessageMsg.toBigInt());
     expect(unprocessedMsg.toBigInt()).not.toEqual(frozenNotesMsg.toBigInt());
   });

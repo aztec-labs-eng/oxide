@@ -28,7 +28,7 @@ use aztec::protocol::{
 use escape_door_lib::assert_block_header_is_frozen_archive_tip;
 
 // Domain separator for the per-note authorization signature under `tpk_m`.
-pub global DOM_SEP__FORCED_EXIT_AUTH: u32 = 0xF0E1AC72;
+pub global DOM_SEP__FROZEN_NOTES_AUTH: u32 = 0xF0E1AC72;
 
 // Maximum number of notes that can be escaped in a single proof. Must match
 // `FROZEN_NOTES_ESCAPE_DOOR_NULLIFIER_COUNT` on the L1 portal.
@@ -125,7 +125,7 @@ fn main(
         // `l1_recipient` so that the signature cannot be replayed.
         let auth_message = poseidon2_hash_with_separator(
             [unique_note_hash, l1_recipient.to_field()],
-            DOM_SEP__FORCED_EXIT_AUTH,
+            DOM_SEP__FROZEN_NOTES_AUTH,
         );
         let tag_pk: EmbeddedCurvePoint = n.public_keys.tpk_m.inner.to_embedded();
 

@@ -6,7 +6,7 @@
  * escaped and the L1 recipient:
  *
  *   - `frozen_notes_escape_door/src/main.nr` signs `[unique_note_hash, l1Recipient]` under each
- *     note owner's `tpk_m`, with separator `DOM_SEP__FORCED_EXIT_AUTH`.
+ *     note owner's `tpk_m`, with separator `DOM_SEP__FROZEN_NOTES_AUTH`.
  *   - `frozen_message_escape_door/src/main.nr` signs `[messageHash, l1Recipient]` under the deposit
  *     recipient's `tpk_m`, with separator `DOM_SEP__FROZEN_MESSAGE_AUTH`.
  *   - `unprocessed_message_escape_door/src/main.nr` signs `[messageHash, l1Recipient]` under the
@@ -22,35 +22,31 @@
  *   s = k - e * sk   (mod grumpkin scalar order)
  */
 import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
-import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
+import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { GrumpkinScalar, Point } from '@aztec/foundation/curves/grumpkin';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import {
+  DOM_SEP__FROZEN_MESSAGE_AUTH,
+  DOM_SEP__FROZEN_NOTES_AUTH,
   DOM_SEP__UNPROCESSED_MESSAGE_AUTH,
-  computeUnprocessedMessageExitAuthMessage,
+  computeFrozenMessageRefundAuthMessage,
+  computeFrozenNotesRefundAuthMessage,
+  computeUnprocessedMessageRefundAuthMessage,
 } from '@oxide/oxide-lib/escape_door_auth.js';
 import { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
 
-export { DOM_SEP__UNPROCESSED_MESSAGE_AUTH, computeUnprocessedMessageExitAuthMessage };
+export {
+  DOM_SEP__FROZEN_MESSAGE_AUTH,
+  DOM_SEP__FROZEN_NOTES_AUTH,
+  DOM_SEP__UNPROCESSED_MESSAGE_AUTH,
+  computeFrozenNotesRefundAuthMessage,
+  computeFrozenMessageRefundAuthMessage,
+  computeUnprocessedMessageRefundAuthMessage,
+};
 
 const TWO_POW_128 = 1n << 128n;
-
-/**
- * Domain separator for the per-note authorization message that gets signed under `tpk_m`. Must
- * stay in lockstep with `DOM_SEP__FORCED_EXIT_AUTH` in
- * `noir-projects/frozen_notes_escape_door/src/main.nr`.
- */
-export const DOM_SEP__FORCED_EXIT_AUTH = 0xf0e1ac72;
-
-/**
- * Domain separator for the per-deposit authorization message that gets signed under `tpk_m`. Must
- * stay in lockstep with `DOM_SEP__FROZEN_MESSAGE_AUTH` in
- * `noir-projects/frozen_message_escape_door/src/main.nr`. Distinct from `DOM_SEP__FORCED_EXIT_AUTH`
- * so that a signature minted for one escape route cannot be replayed in the other.
- */
-export const DOM_SEP__FROZEN_MESSAGE_AUTH = 0xf302e55a;
 
 /**
  * Domain-separation tag baked into the noir-lang/schnorr v0.4.0 challenge hash. Pinned in the lib
@@ -60,43 +56,20 @@ export const DOM_SEP__FROZEN_MESSAGE_AUTH = 0xf302e55a;
 const SCHNORR_CHALLENGE_DST = Fr.fromString('0x024c76938ed06b8ec1d9094b1013d190baa4011372f0604643bda812a63b832e');
 
 /**
- * Build the per-note authorization message the frozen-notes escape-door circuit signs over.
- *
- * `uniqueNoteHash` already bakes in (amount, owner, randomness, storage slot, note_nonce,
- * contract_address) via siloing + uniquification, so it uniquely identifies the note across all
- * bridges/chains. Binding `l1Recipient` prevents an attacker holding the signature from redirecting
- * funds.
- */
-export function computeEscapeDoorAuthMessage(uniqueNoteHash: Fr, l1Recipient: EthAddress): Promise<Fr> {
-  return poseidon2HashWithSeparator([uniqueNoteHash, l1Recipient.toField()], DOM_SEP__FORCED_EXIT_AUTH);
-}
-
-/**
- * Build the per-deposit authorization message the frozen-message escape-door circuit signs over.
- *
- * `messageHash` is the full L1->L2 message hash that the circuit recomputes and proves membership
- * for; it uniquely identifies this deposit across all bridges/chains. Binding `l1Recipient` prevents
- * an attacker holding the signature from redirecting the refund.
- */
-export function computeFrozenMessageExitAuthMessage(messageHash: Fr, l1Recipient: EthAddress): Promise<Fr> {
-  return poseidon2HashWithSeparator([messageHash, l1Recipient.toField()], DOM_SEP__FROZEN_MESSAGE_AUTH);
-}
-
-/**
  * Sign a frozen-notes per-note authorization message with the owner's master tagging secret key.
  *
  * @param privateKey - The owner's master tagging secret key (`tsk_m`).
  * @param publicKey  - The owner's master tagging public key (`tpk_m`), used in the challenge hash.
  * @param uniqueNoteHash - The note's unique note hash (== `provenNoteHash` for settled notes).
- * @param l1Recipient - The L1 address the escape will pay out to.
+ * @param l1Recipient - The L1 address the refund will pay out to.
  */
-export async function signEscapeDoorAuth(
+export async function signFrozenNotesRefundAuth(
   privateKey: GrumpkinScalar,
   publicKey: Point,
   uniqueNoteHash: Fr,
   l1Recipient: EthAddress,
 ): Promise<GrumpkinPoseidonSignature> {
-  const authMessage = await computeEscapeDoorAuthMessage(uniqueNoteHash, l1Recipient);
+  const authMessage = await computeFrozenNotesRefundAuthMessage(uniqueNoteHash, l1Recipient);
   return signGrumpkinSchnorrPoseidon(privateKey, publicKey, authMessage);
 }
 
@@ -109,13 +82,13 @@ export async function signEscapeDoorAuth(
  * @param messageHash - The deposit's L1->L2 message hash (matches what the circuit recomputes).
  * @param l1Recipient - The L1 address the refund will pay out to.
  */
-export async function signFrozenMessageExitAuth(
+export async function signFrozenMessageRefundAuth(
   privateKey: GrumpkinScalar,
   publicKey: Point,
   messageHash: Fr,
   l1Recipient: EthAddress,
 ): Promise<GrumpkinPoseidonSignature> {
-  const authMessage = await computeFrozenMessageExitAuthMessage(messageHash, l1Recipient);
+  const authMessage = await computeFrozenMessageRefundAuthMessage(messageHash, l1Recipient);
   return signGrumpkinSchnorrPoseidon(privateKey, publicKey, authMessage);
 }
 
@@ -128,13 +101,13 @@ export async function signFrozenMessageExitAuth(
  * @param messageHash - The deposit's L1->L2 message hash (matches what the circuit recomputes).
  * @param l1Recipient - The L1 address the refund will pay out to.
  */
-export async function signUnprocessedMessageExitAuth(
+export async function signUnprocessedMessageRefundAuth(
   privateKey: GrumpkinScalar,
   publicKey: Point,
   messageHash: Fr,
   l1Recipient: EthAddress,
 ): Promise<GrumpkinPoseidonSignature> {
-  const authMessage = await computeUnprocessedMessageExitAuthMessage(messageHash, l1Recipient);
+  const authMessage = await computeUnprocessedMessageRefundAuthMessage(messageHash, l1Recipient);
   return signGrumpkinSchnorrPoseidon(privateKey, publicKey, authMessage);
 }
 
