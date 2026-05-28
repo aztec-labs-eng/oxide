@@ -230,7 +230,10 @@ pub contract AssertedToken {
         );
 
         // Emit an onchain event to the recipient for discovery
-        self.emit(TransferEvent { from, to, amount }).deliver_to(to, MessageDelivery.ONCHAIN_UNCONSTRAINED);
+        self.emit(TransferEvent { from, to, amount }).deliver_to(
+            to,
+            MessageDelivery.ONCHAIN_UNCONSTRAINED,
+        );
     }
 
     #[external("public")]
