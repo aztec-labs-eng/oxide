@@ -346,7 +346,7 @@ describe('e2e_oxide_escape', () => {
             archive: frozenArchive,
             resolveSpendMetadata: tamperedResolver,
           }),
-        ).rejects.toThrow(/tpk_m for .* does not hash to its address-bound tpk_m_hash/);
+        ).rejects.toThrow(/tpk_m does not hash to its address-bound tpk_m_hash/);
       },
       TIMEOUT,
     );
