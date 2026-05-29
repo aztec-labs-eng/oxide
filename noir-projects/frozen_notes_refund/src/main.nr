@@ -20,7 +20,8 @@ use aztec::protocol::{
         compute_unique_note_hash, poseidon2_hash_with_separator,
     },
     merkle_tree::{
-        check_membership, check_non_membership_with_hasher, MembershipWitness, nullifier_merkle_hash,
+        check_membership, check_non_membership_with_hasher, MembershipWitness,
+        nullifier_merkle_hash,
     },
     public_keys::{hash_public_key, PublicKeys},
     scalar::Scalar,

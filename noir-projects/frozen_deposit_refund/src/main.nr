@@ -15,7 +15,8 @@ use aztec::{
         constants::{ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT, NULLIFIER_TREE_HEIGHT},
         hash::{compute_siloed_nullifier, poseidon2_hash_with_separator},
         merkle_tree::{
-            check_membership, check_non_membership_with_hasher, MembershipWitness, nullifier_merkle_hash,
+            check_membership, check_non_membership_with_hasher, MembershipWitness,
+            nullifier_merkle_hash,
         },
         public_keys::{hash_public_key, PublicKeys},
         traits::ToField,
