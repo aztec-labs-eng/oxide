@@ -101,8 +101,6 @@ fn main(
     // Empty preimages pad nullifier batches and would trivially satisfy the low-leaf check, so the prover must supply
     // a real low-leaf for this active claim.
     assert(!low_nullifier_preimage.is_empty(), "low nullifier preimage is empty");
-    // The nullifier tree is hashed with `nullifier_merkle_hash` (poseidon2 + DOM_SEP__NULLIFIER_MERKLE),
-    // distinct from the default `merkle_hash` used for the note-hash and archive trees.
     let (nullifier_not_in_tree, _, _) = check_non_membership_with_hasher(
         siloed_nullifier,
         low_nullifier_preimage,

@@ -64,9 +64,6 @@ export class RollupSetup {
    * message can be consumed by an L2 contract call.Ø
    */
   async makeInboxMessageConsumable(...messageKeys: Fr[]): Promise<void> {
-    // `getL1ToL2MessageCheckpoint` returns the checkpoint the message becomes available at, or
-    // undefined if the archiver hasn't indexed it yet. Polling for non-undefined matches the
-    // semantics of the removed `isL1ToL2MessageSynced` flag.
     await retryUntil(
       async () =>
         (
