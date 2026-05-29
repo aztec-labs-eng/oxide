@@ -7,10 +7,7 @@ import {
   FrozenDepositRefundVerifierBytecode,
   FrozenDepositRefundVerifierLinkReferences,
 } from '../abis/FrozenDepositRefundVerifier.js';
-import {
-  FrozenDepositRelationsLibAbi,
-  FrozenDepositRelationsLibBytecode,
-} from '../abis/FrozenDepositRelationsLib.js';
+import { FrozenDepositRelationsLibAbi, FrozenDepositRelationsLibBytecode } from '../abis/FrozenDepositRelationsLib.js';
 
 /**
  * Deploys the auto-generated Honk verifier specialised for the

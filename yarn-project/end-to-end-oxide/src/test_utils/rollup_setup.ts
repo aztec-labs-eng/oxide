@@ -66,11 +66,9 @@ export class RollupSetup {
   async makeInboxMessageConsumable(...messageKeys: Fr[]): Promise<void> {
     await retryUntil(
       async () =>
-        (
-          await Promise.all(
-            messageKeys.map(mk => this.context.aztecNode.getL1ToL2MessageCheckpoint(mk)),
-          )
-        ).every(checkpoint => checkpoint !== undefined),
+        (await Promise.all(messageKeys.map(mk => this.context.aztecNode.getL1ToL2MessageCheckpoint(mk)))).every(
+          checkpoint => checkpoint !== undefined,
+        ),
       'inbox message sync',
       60,
       1,

@@ -25,11 +25,11 @@ import {
   siloNullifier,
 } from '@aztec/stdlib/hash';
 import {
+  type PublicKey,
   computeAddress,
   computeAppNullifierHidingKey,
   derivePublicKeyFromSecretKey,
   hashPublicKey,
-  type PublicKey,
 } from '@aztec/stdlib/keys';
 import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';

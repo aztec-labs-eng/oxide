@@ -194,9 +194,7 @@ export async function buildFrozenNotesRefundProof(
   // docs), which is what the TEE and the circuit each recompute and hash into the auth message.
   // Padding slots get a zero auth signature inside `RefundInputNote.padding()`; the circuit's
   // `is_active` gate skips verification for them.
-  const tpkMs = await Promise.all(
-    spendMetadata.map(meta => derivePublicKeyFromSecretKey(meta.masterTaggingSecretKey)),
-  );
+  const tpkMs = await Promise.all(spendMetadata.map(meta => derivePublicKeyFromSecretKey(meta.masterTaggingSecretKey)));
   const authSignatures = await Promise.all(
     args.notes.map((note, i) =>
       signFrozenNotesRefundAuth(
