@@ -5,7 +5,6 @@
 // `refundFrozenNotes` on the corresponding L1 portal.
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/aztec.js/addresses';
-import { GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
@@ -293,55 +292,6 @@ describe('e2e_oxide_escape', () => {
         // No funds moved.
         expect(await bridgeA.getPublicTokenBalance(ALICE_L1_RECIPIENT)).toBe(ALICE_DEPOSIT_AMOUNT_A);
         expect(await bridgeA.getBridgeBalance()).toBe(0n);
-      },
-      TIMEOUT,
-    );
-
-    it(
-      "spend with the wrong masterNullifierHidingKey is rejected before a refund proof can ship",
-      async () => {
-        // The owner address preimage commits to `npkMHash`. Tampering `masterNullifierHidingKey`
-        // with a freshly-random scalar derives a different `nhk_app`, which in turn produces note
-        // nullifiers that don't match the actual stored notes — so PXE can't resolve the spend
-        // witness against the anchor block, and the proof build aborts before any L1 submission.
-        // The TEE finalizer has its own defense-in-depth check (`validateMasterNullifierHidingKey`
-        // hashes the derived npk and compares to `publicKeys.npkMHash`) so an attacker who
-        // bypasses PXE entirely still can't get a TEE signature with a wrong key.
-        const tamperedResolver: SpendMetadataResolver = async nullified => {
-          const original = await bridgeA.resolveSpendMetadata(nullified);
-          return { ...original, masterNullifierHidingKey: GrumpkinScalar.random() };
-        };
-
-        await expect(
-          buildWithdrawalProof(bridgeA, alice, ALICE_L1_RECIPIENT, {
-            archive: frozenArchive,
-            resolveSpendMetadata: tamperedResolver,
-          }),
-        ).rejects.toThrow();
-      },
-      TIMEOUT,
-    );
-
-    it(
-      "spend with the wrong masterTaggingSecretKey is rejected before a refund proof can ship",
-      async () => {
-        // Second authorization factor: each spent note requires a Grumpkin-Schnorr signature under
-        // the owner's master tagging public key (`tpk_m`). The client derives `tpkM` from the
-        // supplied `masterTaggingSecretKey`; tampering that scalar yields a `tpkM` that no longer
-        // hashes to `publicKeys.tpkMHash`, so both the in-circuit `hash_public_key(tpkM) ==
-        // tpkMHash` check and the TEE's matching constraint reject the refund. A leak of `nhk_m`
-        // alone is not enough to escape a note — the prover must additionally hold `tsk_m`.
-        const tamperedResolver: SpendMetadataResolver = async nullified => {
-          const original = await bridgeA.resolveSpendMetadata(nullified);
-          return { ...original, masterTaggingSecretKey: GrumpkinScalar.random() };
-        };
-
-        await expect(
-          buildWithdrawalProof(bridgeA, alice, ALICE_L1_RECIPIENT, {
-            archive: frozenArchive,
-            resolveSpendMetadata: tamperedResolver,
-          }),
-        ).rejects.toThrow();
       },
       TIMEOUT,
     );

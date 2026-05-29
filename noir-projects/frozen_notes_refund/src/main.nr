@@ -100,7 +100,7 @@ fn main(
 
         // Verify the note exists in the note hash tree and that it has not been spent (nullifier non-inclusion)
         let derived_owner = AztecAddress::compute(n.public_keys, n.partial_address);
-        let derived_npk_m: EmbeddedCurvePoint = derive_public_key(n.nhk_m);
+        let derived_npk_m = derive_public_key(n.nhk_m);
         let nhk_app = compute_app_siloed_secret_key(n.nhk_m, l2_token, DOM_SEP__NHK_M as Field);
 
         let inner_note_hash =
