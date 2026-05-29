@@ -34,9 +34,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    * @notice Secret hash shared by Oxide L1 -> L2 messages.
    * @dev The L2 side consumes these messages with the zero secret preimage. Changing this
    *      breaks both deposits and signer-registration messages.
-   *      Mirrored in `yarn-project/tee/src/types.ts` as `BRIDGE_CONSTANT_SECRET_HASH`
+   *      Mirrored in `yarn-project/tee/src/constants.ts` as `BRIDGE_CONSTANT_SECRET_HASH`
    *      (and `BRIDGE_CONSTANT_SECRET = Fr.ZERO`). The jest test in
-   *      `yarn-project/tee/src/types.test.ts` asserts computeSecretHash(secret) equals the
+   *      `yarn-project/tee/src/constants.test.ts` asserts computeSecretHash(secret) equals the
    *      hardcoded hash; keep this value in sync with that file when changing.
    */
   bytes32 public constant CONSTANT_SECRET_HASH =
@@ -127,9 +127,10 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Whether `initialize` has been called.
   bool public $initialized;
 
-  /// @notice Withdrawal digests already finalized on L1.
-  /// @dev This replay guard is independent of outbox leaf consumption.
-  mapping(bytes32 digest => bool spent) public $isWithdrawalSpent;
+  /// @notice Tracks withdrawal ids already finalized on L1.
+  /// @dev Independent of outbox leaf consumption; prevents replaying the same TEE-approved
+  ///      withdrawal through another outbox leaf/path.
+  mapping(bytes32 withdrawalId => bool spent) public $isWithdrawalSpent;
 
   /// @notice Nullifiers already spent through a refund (frozen-notes, frozen-deposit, or unprocessed-deposit).
   mapping(bytes32 nullifier => bool spent) public $isRefundNullifierSpent;
@@ -407,13 +408,13 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     uint256 _leafIndex,
     bytes32[] calldata _path,
     uint256 _checkpointNumber,
-    bytes32 _withdrawalDigest,
+    bytes32 _withdrawalId,
     bytes calldata _teeSignature
   ) external override(ITEEPortal) {
     require($initialized, Uninitialized());
     require(!$frozen, FrozenPortal());
-    require(!$isWithdrawalSpent[_withdrawalDigest], WithdrawalAlreadyClaimed());
-    $isWithdrawalSpent[_withdrawalDigest] = true;
+    require(!$isWithdrawalSpent[_withdrawalId], WithdrawalAlreadyClaimed());
+    $isWithdrawalSpent[_withdrawalId] = true;
 
     DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_content);
 
@@ -423,7 +424,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(_checkpointNumber <= ROLLUP.getProvenCheckpointNumber(), UnprovenCheckpoint());
 
     bytes32 messageHash = Hash.sha256ToField(message);
-    _validateWithdrawalTeeSignature(archiveRoot, _withdrawalDigest, messageHash, _teeSignature);
+    _validateWithdrawalTeeSignature(archiveRoot, _withdrawalId, messageHash, _teeSignature);
 
     OUTBOX.consume(message, Epoch.wrap(_epochNumber), _leafIndex, _path);
 
@@ -638,7 +639,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     uint256 _leafIndex,
     bytes32[] calldata _frozenPath,
     bytes32[] calldata _currentPath,
-    bytes32 _withdrawalDigest,
+    bytes32 _withdrawalId,
     bytes calldata _teeSignature
   ) external override(ITEEPortal) {
     require($initialized, Uninitialized());
@@ -647,13 +648,13 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     // portal no withdrawal happened as the state from that epoch is discarded. Users can withdraw via the frozen notes
     // refund path.
     require(_epochNumber <= $freezeEpochNumber, EpochAfterFreeze());
-    require(!$isWithdrawalSpent[_withdrawalDigest], WithdrawalAlreadyClaimed());
-    $isWithdrawalSpent[_withdrawalDigest] = true;
+    require(!$isWithdrawalSpent[_withdrawalId], WithdrawalAlreadyClaimed());
+    $isWithdrawalSpent[_withdrawalId] = true;
 
     DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_content);
     bytes32 messageHash = Hash.sha256ToField(message);
 
-    _validateWithdrawalTeeSignature($freezeArchive, _withdrawalDigest, messageHash, _teeSignature);
+    _validateWithdrawalTeeSignature($freezeArchive, _withdrawalId, messageHash, _teeSignature);
 
     if (_epochNumber == $freezeEpochNumber) {
       // Freeze-epoch messages: prove membership against the epoch out hash pinned at freeze time, so only the messages
@@ -701,12 +702,12 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
   function _validateWithdrawalTeeSignature(
     bytes32 _archiveRoot,
-    bytes32 _withdrawalDigest,
+    bytes32 _withdrawalId,
     bytes32 _messageHash,
     bytes calldata _teeSignature
   ) internal view {
     bytes32 finalDigest = sha256(
-      abi.encodePacked(TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED, _archiveRoot, _withdrawalDigest, _messageHash)
+      abi.encodePacked(TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED, _archiveRoot, _withdrawalId, _messageHash)
     );
     address signer = ECDSA.recover(finalDigest, _teeSignature);
     _assertTeeActive(signer);

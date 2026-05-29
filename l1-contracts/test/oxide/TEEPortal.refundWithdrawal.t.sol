@@ -38,7 +38,7 @@ contract TEEPortalRefundWithdrawalTest is TEEPortalBase {
     _refundWithdrawal(p, 0, path, path, sig);
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
-    assertTrue(portal.$isWithdrawalSpent(p.withdrawalDigest));
+    assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
 
     assertEq(outbox.callCount(), 1);
     (,,,,, uint256 epoch, uint256 calledLeafIndex, uint256 pathLength) = outbox.calls(0);
@@ -70,7 +70,7 @@ contract TEEPortalRefundWithdrawalTest is TEEPortalBase {
     _refundWithdrawal(p, 0, path, path, sig);
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
-    assertTrue(portal.$isWithdrawalSpent(p.withdrawalDigest));
+    assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
     assertEq(outbox.callCount(), 1);
   }
 

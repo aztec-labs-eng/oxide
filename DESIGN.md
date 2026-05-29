@@ -298,10 +298,10 @@ With that, an enclave can be convinced that the tx was executed faithfully, with
 The enclave signs an ECDSA digest over (domain = WITHDRAWAL_FINALIZED), once per withdrawal being finalized:
 
 - `archiveRoot`
-- A `withdrawalDigest` that uniquely names this (operation, withdrawal) pair
+- A `withdrawalId` that uniquely names this (operation, withdrawal) pair
 - The L2-to-L1 message hash (which already folds in the per-withdrawal randomness)
 
-The user submits each signature to L1 in a separate `withdraw` call, carrying the matching randomness in the calldata so the portal can reconstruct the exact L2→L1 message hash the outbox holds. (The `withdrawalDigest` is also what the L1 portal uses as a replay key, independent of the outbox's own per-leaf consumption tracking.)
+The user submits each signature to L1 in a separate `withdraw` call, carrying the matching randomness in the calldata so the portal can reconstruct the exact L2→L1 message hash the outbox holds. (The `withdrawalId` is also what the L1 portal uses as a replay key, independent of the outbox's own per-leaf consumption tracking.)
 
 ### L1 bridge verification
 
@@ -310,7 +310,7 @@ When processing a withdrawal, the L1 bridge performs four checks:
 1. **Outbox check.** Verifies the L2→L1 message exists in the rollup's outbox. This is the rollup's own guarantee that the message was produced on L2.
 2. **Enclave co-signature.** Verified using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1), with `WITHDRAWAL_FINALIZED` as the `domain` tag.
 3. **Archive root.** Checks that the enclave signed over an archive root that has been proven. This inherently verifies the whole history of funds that led to this withdrawal: enclaves sign over block hashes, chaining with previous ones, finally landing on an archive root the rollup has proven.
-4. **Replay protection.** Checks that `withdrawalDigest` has not been consumed before, then marks it as consumed. Without this, an attacker who could inject L2→L1 messages on a compromised L2 could spend them multiple times by reusing the same signature against duplicate outbox leaves.
+4. **Replay protection.** Checks that `withdrawalId` has not been consumed before, then marks it as consumed. Without this, an attacker who could inject L2→L1 messages on a compromised L2 could spend them multiple times by reusing the same signature against duplicate outbox leaves.
 
 All must pass. The bridge then transfers the withdrawal amount to the destination address.
 
@@ -653,9 +653,9 @@ Every piece of input data the portal and TEE consume anchors back to one of two 
    ║  Public inputs  (pinned by L1 portal / outbox):      ║
    ║    frozenArchiveRoot, epochOutHashAtFreezeTime,      ║
    ║    frozenEpoch, currentOutHash, epoch, leafIndex,    ║
-   ║    l1Recipient, amount, randomness, withdrawalDigest ║
+   ║    l1Recipient, amount, randomness, withdrawalId     ║
    ║                                                      ║
-   ║  Replay key:  withdrawalDigest                       ║
+   ║  Replay key:  withdrawalId                           ║
    ╚══════════════════════════════════════════════════════╝
 
    ╔═════════════════╗   ╔════════════════════════════╗   ╔═════════════════════╗
@@ -674,13 +674,13 @@ Every piece of input data the portal and TEE consume anchors back to one of two 
                                                                      ▼
                                                            H(WITHDRAWAL_FINALIZED,
                                                              archiveRoot°,
-                                                             withdrawalDigest°,
+                                                             withdrawalId°,
                                                              messageHash°)
 ```
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
-`frozenEpoch`, `epoch`, and `leafIndex` are folded in via the `epoch == frozenEpoch` gate and the two outbox-path verifications rather than as standalone derivation steps. `withdrawalDigest` doubles as the portal's replay key, independent of the outbox's own per-leaf consumption tracking.
+`frozenEpoch`, `epoch`, and `leafIndex` are folded in via the `epoch == frozenEpoch` gate and the two outbox-path verifications rather than as standalone derivation steps. `withdrawalId` doubles as the portal's replay key, independent of the outbox's own per-leaf consumption tracking.
 
 Three chains descend from the three roots. The left chain is the standard outbox consume: a sibling path under `currentOutHash` at `leafIndex` lands on `messageHash`, which the portal rebuilds from `(l1Recipient, amount, randomness)`.
 The middle chain is the frozen-boundary check, active only when `epoch == frozenEpoch`: a sibling path under `epochOutHashAtFreezeTime` at the same `leafIndex` must also land on the same `messageHash`, guaranteeing the message occurrence existed at the frozen checkpoint and was not injected into a live post-freeze outbox state.

@@ -1,33 +1,18 @@
 import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import {
-  ARCHIVE_HEIGHT,
-  DomainSeparator,
-  L1_TO_L2_MSG_TREE_HEIGHT,
-  MAX_L2_TO_L1_MSGS_PER_TX,
-  MAX_NOTE_HASHES_PER_TX,
-  MAX_NULLIFIERS_PER_TX,
-} from '@aztec/constants';
+import { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT, MAX_L2_TO_L1_MSGS_PER_TX } from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
-import { padArrayEnd } from '@aztec/foundation/collection';
-import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import { MembershipWitness } from '@aztec/foundation/trees';
 import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { BlockHash } from '@aztec/stdlib/block';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
-import {
-  computeNoteHashNonce,
-  computePublicDataTreeLeafSlot,
-  computeUniqueNoteHash,
-  deriveStorageSlotInMap,
-  siloNoteHash,
-  siloNullifier,
-} from '@aztec/stdlib/hash';
-import { computeAddress, computeAppNullifierHidingKey, derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
+import { computeNoteHashNonce, computeUniqueNoteHash } from '@aztec/stdlib/hash';
+import { computeAddress, derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
 import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
+import { FROZEN_NOTES_REFUND_NULLIFIER_COUNT } from '@oxide/oxide-lib/constants.js';
 import {
   extractMetadata,
   extractRequiredNullifiers,
@@ -37,6 +22,9 @@ import {
 import {
   computeClaimMessageHash,
   computeClaimMessageNullifier,
+  computeNoteNullifier,
+  computeSignerApprovalLeafSlot,
+  computeSiloedNoteHash,
   computeWithdrawMessageHash,
 } from '@oxide/oxide-lib/hash.js';
 import {
@@ -53,11 +41,8 @@ import {
   verifyGrumpkinPoseidonSignature,
 } from '@oxide/oxide-lib/refund_auth.js';
 import {
-  APPROVED_SIGNERS_STORAGE_SLOT,
-  BALANCES_STORAGE_SLOT,
   BridgeContext,
   type DepositClaim,
-  FROZEN_NOTES_REFUND_NULLIFIER_COUNT,
   FrozenDepositRefundFinalizationInput,
   FrozenDepositRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
@@ -69,8 +54,6 @@ import {
   SignTokenOperationOutput,
   type SpendValidationData,
   type TEEMetadata,
-  TeeSigDomain,
-  TeeSignedData,
   type TeeSigner,
   TokenOperation,
   UnprocessedDepositRefundFinalizationInput,
@@ -84,8 +67,10 @@ import { checkAncestorEffectsHints, checkAncestorEffectsHintsAtArchiveRoot } fro
 import {
   buildFrozenDepositRefundFinalDigest,
   buildFrozenNotesRefundFinalDigest,
+  buildNoteOperationDigest,
   buildUnprocessedDepositRefundFinalDigest,
   buildWithdrawalFinalDigest,
+  buildWithdrawalOperationDigest,
 } from './digest.js';
 import { Secp256k1Signer, publicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
 
@@ -193,32 +178,6 @@ export class LocalTeeSigner implements TeeSigner {
     }
   }
 
-  private async validateSignature(
-    signature: K1NoteSignature,
-    domain: TeeSigDomain,
-    tokenAddress: AztecAddress,
-    signedCommitment: Fr,
-    metadata: TEEMetadata,
-    requiredNullifiers: Fr[],
-    teeNotes: Fr[],
-    withdrawalMessageHashes: Fr[],
-  ): Promise<void> {
-    const signedData = new TeeSignedData(
-      domain,
-      metadata.anchorBlockHash,
-      tokenAddress,
-      signedCommitment,
-      padArrayEnd(requiredNullifiers, Fr.zero(), MAX_NULLIFIERS_PER_TX),
-      padArrayEnd(teeNotes, Fr.zero(), MAX_NOTE_HASHES_PER_TX),
-      padArrayEnd(withdrawalMessageHashes, Fr.zero(), MAX_L2_TO_L1_MSGS_PER_TX),
-    );
-    const digest = await poseidon2Hash(signedData.toFields());
-    const publicKey = metadata.publicKey();
-    if (!verifyK1NoteSignature(signature, digest, publicKey)) {
-      throw new Error(`Signature verification failed for signed commitment ${signedCommitment}`);
-    }
-  }
-
   /**
    * Mirrors validate_anchor_block_hash_in_the_past: the spend's anchor block hash must either
    * equal the operation's anchor block header hash, or be a leaf in that header's archive
@@ -253,14 +212,7 @@ export class LocalTeeSigner implements TeeSigner {
     witness: PublicDataWitness,
     publicDataTreeRoot: Fr,
   ): Promise<void> {
-    const signerKey = await poseidon2Hash([
-      metadata.pubKeyXHi,
-      metadata.pubKeyXLo,
-      metadata.pubKeyYHi,
-      metadata.pubKeyYLo,
-    ]);
-    const innerStorageSlot = await deriveStorageSlotInMap(APPROVED_SIGNERS_STORAGE_SLOT, signerKey);
-    const expectedLeafSlot = await computePublicDataTreeLeafSlot(this.tokenAddress, innerStorageSlot);
+    const expectedLeafSlot = await computeSignerApprovalLeafSlot(this.tokenAddress, metadata.publicKey());
 
     const { leaf } = witness.leafPreimage;
     if (!leaf.slot.equals(expectedLeafSlot)) {
@@ -430,11 +382,7 @@ export class LocalTeeSigner implements TeeSigner {
       // Validate that the master nullifier hiding key matches the one in the owner address
       await this.validateMasterNullifierHidingKey(spend.masterNullifierHidingKey, spend.ownerAddressPreimage);
 
-      const innerNoteHash = await poseidon2HashWithSeparator(
-        [spend.note.amount, spend.note.owner, BALANCES_STORAGE_SLOT, spend.note.randomness],
-        DomainSeparator.NOTE_HASH,
-      );
-      const siloedNoteHash = await siloNoteHash(this.tokenAddress, innerNoteHash);
+      const siloedNoteHash = await computeSiloedNoteHash({ ...spend.note, l2Bridge: this.tokenAddress });
 
       // Check that the effects passed in existed
       await checkAncestorEffectsHints(spend.creationEffects, spend.hints, anchorBlockHeader);
@@ -467,20 +415,20 @@ export class LocalTeeSigner implements TeeSigner {
         spend.anchorBlockHashMembershipWitness,
       );
 
-      await this.validateSignature(
-        spend.signature,
-        TeeSigDomain.NOTE,
-        this.tokenAddress,
+      const digest = await buildNoteOperationDigest({
+        anchorBlockHash: creationMetadata.anchorBlockHash,
+        tokenAddress: this.tokenAddress,
         siloedNoteHash,
-        creationMetadata,
-        creationRequiredNullifiers,
-        creationTeeNotes,
-        creationWithdrawalMessageHashes,
-      );
+        requiredNullifiers: creationRequiredNullifiers,
+        siloedNoteHashes: creationTeeNotes,
+        withdrawalMessageHashes: creationWithdrawalMessageHashes,
+      });
+      const publicKey = creationMetadata.publicKey();
+      if (!verifyK1NoteSignature(spend.signature, digest, publicKey)) {
+        throw new Error(`Signature verification failed for note ${siloedNoteHash}`);
+      }
 
-      const appNhk = await computeAppNullifierHidingKey(spend.masterNullifierHidingKey, this.tokenAddress);
-      const innerNullifier = await poseidon2HashWithSeparator([uniqueNoteHash, appNhk], DomainSeparator.NOTE_NULLIFIER);
-      const nullifier = await siloNullifier(this.tokenAddress, innerNullifier);
+      const nullifier = await computeNoteNullifier(uniqueNoteHash, this.tokenAddress, spend.masterNullifierHidingKey);
 
       // Guard against spending the same note twice within this operation.
       if (localNullifierSet.has(nullifier.toBigInt())) {
@@ -560,11 +508,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     const siloedNoteHashes = await Promise.all(
       operation.createdNotes.map(async createdNote => {
-        const innerNoteHash = await poseidon2HashWithSeparator(
-          [createdNote.amount, createdNote.owner, BALANCES_STORAGE_SLOT, createdNote.randomness],
-          DomainSeparator.NOTE_HASH,
-        );
-        return siloNoteHash(this.tokenAddress, innerNoteHash);
+        return await computeSiloedNoteHash({ ...createdNote, l2Bridge: this.tokenAddress });
       }),
     );
 
@@ -594,48 +538,54 @@ export class LocalTeeSigner implements TeeSigner {
     };
   }
 
+  // Sign a digest. The signature will be verified on L2.
+  private signForL2(digest: Fr): K1NoteSignature {
+    const ethSig = this.ecdsaSigner.sign(Buffer32.fromBuffer(digest.toBuffer()));
+    return k1SignatureToK1NoteSignature(ethSig);
+  }
+
   public async signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
-    const commitments = await this.buildOperationCommitments(operation);
+    const { anchorBlockHash, siloedNoteHashes, withdrawalMessageHashes, requiredNullifiers } =
+      await this.buildOperationCommitments(operation);
 
-    // Every TEE attestation for this operation (one per created note, one per withdrawal)
-    // shares the same preimage tail (requiredNullifiers, teeNotes, withdrawalMessageHashes),
-    // differing in which specific commitment lives in the `signedCommitment` slot
-    // and in the `domain` discriminator. Per-withdrawal signatures are what TEEPortal
-    // will verify at withdrawal-start time on L1 - together with outbox membership
-    // of the message hash, they bind the withdrawal to this exact operation.
-    const buildSignedData = (domain: TeeSigDomain, signedCommitment: Fr) =>
-      new TeeSignedData(
-        domain,
-        commitments.anchorBlockHash,
-        this.tokenAddress,
-        signedCommitment,
-        padArrayEnd(commitments.requiredNullifiers, Fr.zero(), MAX_NULLIFIERS_PER_TX),
-        padArrayEnd(commitments.siloedNoteHashes, Fr.zero(), MAX_NOTE_HASHES_PER_TX),
-        padArrayEnd(commitments.withdrawalMessageHashes, Fr.zero(), MAX_L2_TO_L1_MSGS_PER_TX),
-      );
-
-    const signNote = async (domain: TeeSigDomain, signedCommitment: Fr): Promise<K1NoteSignature> => {
-      const digest = await poseidon2Hash(buildSignedData(domain, signedCommitment).toFields());
-      const ethSig = this.ecdsaSigner.sign(Buffer32.fromBuffer(digest.toBuffer()));
-      return k1SignatureToK1NoteSignature(ethSig);
+    // This operation produces one TEE signature per created note and one per withdrawal. Every
+    // such signature is built over the same operation-level preimage tail — `anchorBlockHash`,
+    // `tokenAddress`, `requiredNullifiers`, all `siloedNoteHashes`, all `withdrawalMessageHashes`
+    // and differs only in:
+    //  (a) which single commitment is being signed (one specific note hash, or one specific
+    //      withdrawal message hash) and
+    //  (b) a domain byte the digest builder prepends.
+    // We hoist the shared tail into `digestInput` so each `build*OperationDigest` call below can
+    // splat it in alongside the one varying field.
+    const digestInput = {
+      anchorBlockHash,
+      tokenAddress: this.tokenAddress,
+      requiredNullifiers,
+      siloedNoteHashes,
+      withdrawalMessageHashes,
     };
 
-    const signatures = await Promise.all(
-      commitments.siloedNoteHashes.map(siloedNoteHash => signNote(TeeSigDomain.NOTE, siloedNoteHash)),
-    );
+    // These per-note / per-withdrawal signatures are L2-side attestations: they are what a
+    // later TEE call checks before signing for that note's spend or that withdrawal's
+    // finalization.
+    const signatures = (
+      await Promise.all(
+        siloedNoteHashes.map(siloedNoteHash => buildNoteOperationDigest({ ...digestInput, siloedNoteHash })),
+      )
+    ).map(digest => this.signForL2(digest));
 
-    const withdrawalSignatures = await Promise.all(
-      commitments.withdrawalMessageHashes.map(withdrawalMessageHash =>
-        signNote(TeeSigDomain.WITHDRAWAL, withdrawalMessageHash),
-      ),
-    );
+    const withdrawalSignatures = (
+      await Promise.all(
+        withdrawalMessageHashes.map(messageHash => buildWithdrawalOperationDigest({ ...digestInput, messageHash })),
+      )
+    ).map(digest => this.signForL2(digest));
 
     return {
       signatures,
       withdrawalSignatures,
-      requiredNullifiers: commitments.requiredNullifiers,
-      teeNotes: commitments.siloedNoteHashes,
-      withdrawalMessageHashes: commitments.withdrawalMessageHashes,
+      requiredNullifiers,
+      teeNotes: siloedNoteHashes,
+      withdrawalMessageHashes,
     };
   }
 
@@ -677,31 +627,34 @@ export class LocalTeeSigner implements TeeSigner {
       label: 'operation anchor block',
     });
 
-    await this.validateSignature(
-      input.signature,
-      TeeSigDomain.WITHDRAWAL,
-      this.tokenAddress,
+    // Verify that the creation of the message was signed by the TEE.
+    const digest = await buildWithdrawalOperationDigest({
+      anchorBlockHash: creationMetadata.anchorBlockHash,
+      tokenAddress: this.tokenAddress,
+      requiredNullifiers: creationRequiredNullifiers,
+      siloedNoteHashes: creationTeeNotes,
+      withdrawalMessageHashes: creationWithdrawalMessageHashes,
       messageHash,
-      creationMetadata,
-      creationRequiredNullifiers,
-      creationTeeNotes,
-      creationWithdrawalMessageHashes,
-    );
+    });
+    const publicKey = creationMetadata.publicKey();
+    if (!verifyK1NoteSignature(input.signature, digest, publicKey)) {
+      throw new Error(`Signature verification failed for withdrawal ${messageHash}`);
+    }
 
-    // Check this is correct, this is to prevent replays of the withdrawal.
-    const withdrawalDigest = new Buffer32(
+    // L1 stores this opaque id in `$isWithdrawalSpent` to prevent replay of the same withdrawal.
+    const withdrawalId = new Buffer32(
       sha256(Buffer.concat([input.creationEffects.txHash, messageHash].map(f => f.toBuffer()))),
     );
 
     const finalDigest = buildWithdrawalFinalDigest({
       archiveRoot: input.archiveRoot,
-      withdrawalDigest,
+      withdrawalId,
       messageHash,
     });
 
     const signature = this.ecdsaSigner.sign(finalDigest);
 
-    return { initiationDigest: withdrawalDigest, messageHash, finalDigest, signature };
+    return { withdrawalId, messageHash, finalDigest, signature };
   }
 
   public async signFrozenNotesRefundFinalization(

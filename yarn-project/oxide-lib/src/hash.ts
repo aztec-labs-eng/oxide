@@ -6,13 +6,29 @@
 // helpers all agree byte-for-byte on the formulas. Drift between any of those sites is a
 // signature-verification or nullifier-replay bug, so there is exactly one source of truth.
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
+import { DomainSeparator } from '@aztec/constants';
+import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
 import type { EthAddress } from '@aztec/foundation/eth-address';
-import { computeL1ToL2MessageNullifier, computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
+import {
+  computeL1ToL2MessageNullifier,
+  computeL2ToL1MessageHash,
+  computePublicDataTreeLeafSlot,
+  deriveStorageSlotInMap,
+  siloNoteHash,
+  siloNullifier,
+} from '@aztec/stdlib/hash';
+import { computeAppNullifierHidingKey } from '@aztec/stdlib/keys';
 import { L1Actor, L1ToL2Message, L2Actor } from '@aztec/stdlib/messaging';
 
+import {
+  APPROVED_SIGNERS_STORAGE_SLOT,
+  BALANCES_STORAGE_SLOT,
+  BRIDGE_CONSTANT_SECRET,
+  BRIDGE_CONSTANT_SECRET_HASH,
+} from './constants.js';
 import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './content_hash.js';
-import { BRIDGE_CONSTANT_SECRET, BRIDGE_CONSTANT_SECRET_HASH, type BridgeContext } from './types.js';
+import { type BridgeContext, type SecpPublicKey, splitSecpCoord } from './types.js';
 
 /** Caller-supplied claim preimage for an L1->L2 deposit message: everything the L1 portal
  *  hashed into `recipientHash` at deposit time, plus the inbox leaf index. */
@@ -73,4 +89,38 @@ export function computeClaimMessageHash(bridge: BridgeContext, claim: ClaimPreim
  */
 export async function computeClaimMessageNullifier(l2Bridge: AztecAddress, messageHash: Fr): Promise<Fr> {
   return await computeL1ToL2MessageNullifier(l2Bridge, messageHash, BRIDGE_CONSTANT_SECRET);
+}
+
+export async function computeSiloedNoteHash(args: {
+  amount: Fr;
+  owner: AztecAddress;
+  randomness: Fr;
+  l2Bridge: AztecAddress;
+}) {
+  const innerNoteHash = await poseidon2HashWithSeparator(
+    [args.amount, args.owner, BALANCES_STORAGE_SLOT, args.randomness],
+    DomainSeparator.NOTE_HASH,
+  );
+  return siloNoteHash(args.l2Bridge, innerNoteHash);
+}
+
+export async function computeNoteNullifier(
+  provenNoteHash: Fr,
+  contractAddress: AztecAddress,
+  masterNullifierHidingKey: GrumpkinScalar,
+): Promise<Fr> {
+  const appNullifierHidingKey = await computeAppNullifierHidingKey(masterNullifierHidingKey, contractAddress);
+  const innerNullifier = await poseidon2HashWithSeparator(
+    [provenNoteHash, appNullifierHidingKey],
+    DomainSeparator.NOTE_NULLIFIER,
+  );
+  return await siloNullifier(contractAddress, innerNullifier);
+}
+
+export async function computeSignerApprovalLeafSlot(tokenAddress: AztecAddress, publicKey: SecpPublicKey) {
+  const x = splitSecpCoord(publicKey.x);
+  const y = splitSecpCoord(publicKey.y);
+  const signerKey = await poseidon2Hash([x.hi, x.lo, y.hi, y.lo]);
+  const innerStorageSlot = await deriveStorageSlotInMap(APPROVED_SIGNERS_STORAGE_SLOT, signerKey);
+  return await computePublicDataTreeLeafSlot(tokenAddress, innerStorageSlot);
 }

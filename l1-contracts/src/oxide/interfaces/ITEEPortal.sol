@@ -69,7 +69,7 @@ interface ITEEPortal {
     uint256 _leafIndex,
     bytes32[] calldata _path,
     uint256 _checkpointNumber,
-    bytes32 _withdrawalDigest,
+    bytes32 _withdrawalId,
     bytes calldata _teeSignature
   ) external;
 
@@ -79,7 +79,7 @@ interface ITEEPortal {
     uint256 _leafIndex,
     bytes32[] calldata _frozenPath,
     bytes32[] calldata _currentPath,
-    bytes32 _withdrawalDigest,
+    bytes32 _withdrawalId,
     bytes calldata _teeSignature
   ) external;
 

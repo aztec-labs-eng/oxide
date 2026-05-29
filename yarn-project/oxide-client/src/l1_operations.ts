@@ -458,7 +458,7 @@ async function submitWithdrawal(
       witness.leafIndex,
       witness.siblingPath,
       witness.siblingPath,
-      finalization.initiationDigest,
+      finalization.withdrawalId,
       finalization.signature,
       options,
     );
@@ -471,7 +471,7 @@ async function submitWithdrawal(
     witness.leafIndex,
     witness.siblingPath,
     archive.checkpointNumber,
-    finalization.initiationDigest,
+    finalization.withdrawalId,
     finalization.signature,
     options,
   );

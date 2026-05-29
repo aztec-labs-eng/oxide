@@ -37,7 +37,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
     assertEq(underlying.balanceOf(address(portal)), 0);
-    assertTrue(portal.$isWithdrawalSpent(p.withdrawalDigest));
+    assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
 
     assertEq(outbox.callCount(), 1);
     (
@@ -110,7 +110,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
       p.leafIndex,
       path,
       p.checkpointNumber,
-      p.withdrawalDigest,
+      p.withdrawalId,
       sig
     );
   }
@@ -133,7 +133,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
       p.leafIndex,
       path,
       p.checkpointNumber,
-      p.withdrawalDigest,
+      p.withdrawalId,
       sig
     );
   }

@@ -26,7 +26,7 @@ use aztec::{
 
 // Domain separator for TEE signatures. Prepended to the signed preimage so a signature produced
 // for a note attestation cannot be reused as an withdrawal attestation (or vice versa). Mirrors
-// TeeSigDomain in yarn-project/end-to-end/src/tee/types.ts - keep in sync.
+// TEE_SIG_DOMAIN_[NOTE|WITHDRAWAL] in yarn-project/tee-enclave/src/digest.ts - keep in sync.
 pub global TEE_SIG_DOMAIN_NOTE: Field = 0;
 pub global TEE_SIG_DOMAIN_WITHDRAWAL: Field = 1;
 
