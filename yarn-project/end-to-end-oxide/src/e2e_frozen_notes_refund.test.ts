@@ -5,6 +5,7 @@
 // `refundFrozenNotes` on the corresponding L1 portal.
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/aztec.js/addresses';
+import { GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
@@ -292,6 +293,60 @@ describe('e2e_oxide_escape', () => {
         // No funds moved.
         expect(await bridgeA.getPublicTokenBalance(ALICE_L1_RECIPIENT)).toBe(ALICE_DEPOSIT_AMOUNT_A);
         expect(await bridgeA.getBridgeBalance()).toBe(0n);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      "TEE refuses to sign when the spend's masterNullifierHidingKey doesn't hash to the owner's npk_m_hash",
+      async () => {
+        // The owner address preimage commits to `npkMHash`. The TEE rederives `npk_m` from the
+        // supplied `masterNullifierHidingKey`, hashes it, and rejects the spend if the result
+        // doesn't match `publicKeys.npkMHash` — so an attacker can't substitute their own (or any
+        // unrelated) master key while keeping the rest of the spend witness honest. The upstream
+        // proof-build steps don't catch this: `getFrozenNotesRefundCandidates` simulates `withdraw`
+        // under the real owner's PXE, and the tampered nullifier still admits a non-inclusion
+        // witness because it's not in the tree. We exercise the TEE check by intercepting
+        // `bridge.resolveSpendMetadata` and replacing `masterNullifierHidingKey` with a
+        // freshly-random scalar; the rest of the metadata (owner preimage, signature, hints) stays
+        // valid, so the earlier `validateOwnerPreimage` check passes and we land on the
+        // npk_m_hash assertion.
+        const tamperedResolver: SpendMetadataResolver = async nullified => {
+          const original = await bridgeA.resolveSpendMetadata(nullified);
+          return { ...original, masterNullifierHidingKey: GrumpkinScalar.random() };
+        };
+
+        await expect(
+          buildWithdrawalProof(bridgeA, alice, ALICE_L1_RECIPIENT, {
+            archive: frozenArchive,
+            resolveSpendMetadata: tamperedResolver,
+          }),
+        ).rejects.toThrow(/Master nullifier hiding key does not hash to the npk_m_hash/);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      "TEE refuses to sign when the spend's masterTaggingSecretKey doesn't derive a tpk_m that matches tpk_m_hash",
+      async () => {
+        // Second authorization factor: each spent note requires a Grumpkin-Schnorr signature under
+        // the owner's master tagging public key (`tpk_m`). The client derives `tpkM` from the
+        // supplied `masterTaggingSecretKey` and threads it through to the TEE; tampering that
+        // scalar yields a `tpkM` that no longer hashes to `publicKeys.tpkMHash`, so the TEE's
+        // matching constraint rejects the refund before the signature verification step. A leak of
+        // `nhk_m` alone is not enough to escape a note — the prover must additionally hold
+        // `tsk_m`.
+        const tamperedResolver: SpendMetadataResolver = async nullified => {
+          const original = await bridgeA.resolveSpendMetadata(nullified);
+          return { ...original, masterTaggingSecretKey: GrumpkinScalar.random() };
+        };
+
+        await expect(
+          buildWithdrawalProof(bridgeA, alice, ALICE_L1_RECIPIENT, {
+            archive: frozenArchive,
+            resolveSpendMetadata: tamperedResolver,
+          }),
+        ).rejects.toThrow(/tpk_m for .* does not hash to its address-bound tpk_m_hash/);
       },
       TIMEOUT,
     );

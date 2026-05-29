@@ -452,10 +452,7 @@ export interface FrozenNotesRefundFinalizationInput extends FrozenAnchorInput {
   l1Recipient: EthAddress;
   /** Low-nullifier witnesses, ordered by the nullifiers emitted by `notes`. */
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[];
-  /** Per-note `tpk_m` points (raw Grumpkin point form), aligned 1:1 with `notes`. v5 `PublicKeys`
-   *  only carries `tpkMHash`, so the raw point is supplied here and the signer verifies
-   *  `hashPublicKey(tpkMs[i]) == notes[i].ownerAddressPreimage.publicKeys.tpkMHash` before using
-   *  it as the schnorr verifying key for `authSignatures[i]`. */
+  /** Per-note `tpk_m` points used to verify auth signatures, aligned 1:1 with `notes`. */
   tpkMs: PublicKey[];
   /** Per-note Grumpkin-Schnorr-Poseidon2 signatures aligned 1:1 with `notes`. Each one is signed
    *  under the corresponding note owner's `tpk_m` over `H(uniqueNoteHash, l1Recipient)` with the
