@@ -49,12 +49,12 @@ export interface FrozenDepositRefundProofInput {
   lowNullifierMembershipWitness: MembershipWitness<typeof NULLIFIER_TREE_HEIGHT>;
   /**
    * `l2Recipient`'s master tagging public key (`tpk_m`) in raw point form. `PublicKeys` only carries
-   * `tpkMHash`; the circuit verifies `hash_public_key(tpkM) == tpkMHash` and then uses this point as
-   * the schnorr verifying key for `signature` below.
+   * `tpkMHash`; the circuit verifies `hash_public_key(l2RecipientTpkM) == tpkMHash` and then uses this
+   * point as the schnorr verifying key for `signature` below.
    */
-  tpkM: PublicKey;
+  l2RecipientTpkM: PublicKey;
   /**
-   * Grumpkin-Schnorr-Poseidon2 signature under `tpkM` over the per-deposit auth message (see
+   * Grumpkin-Schnorr-Poseidon2 signature under `l2RecipientTpkM` over the per-deposit auth message (see
    * `signFrozenDepositRefundAuth` in `@oxide/oxide-client`). Second authorization factor: a leak of
    * the deposit witness alone is not sufficient to mint a refund proof - the prover must also hold
    * the `l2Recipient`'s master tagging secret key.

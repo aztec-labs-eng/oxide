@@ -69,10 +69,10 @@ export async function buildUnprocessedDepositRefundProof(
     messageLeafIndex: new Fr(args.messageLeafIndex),
   });
 
-  const tpkM = await derivePublicKeyFromSecretKey(args.l2RecipientMasterTaggingSecretKey);
+  const l2RecipientTpkM = await derivePublicKeyFromSecretKey(args.l2RecipientMasterTaggingSecretKey);
   const authSignature = await signUnprocessedDepositRefundAuth(
     args.l2RecipientMasterTaggingSecretKey,
-    tpkM,
+    l2RecipientTpkM,
     messageHash,
     args.l1Recipient,
   );
@@ -84,7 +84,7 @@ export async function buildUnprocessedDepositRefundProof(
     messageSecret: args.messageSecret,
     l2Recipient: args.l2Recipient,
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-    tpkM,
+    l2RecipientTpkM,
     messageLeafIndex: new Fr(args.messageLeafIndex),
     blockHeader: anchorBlock.header,
     blockHeaderArchiveMembershipWitness,
@@ -111,7 +111,7 @@ export async function buildUnprocessedDepositRefundProof(
       messageSecret: args.messageSecret,
       l2Recipient: args.l2Recipient,
       l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-      tpkM,
+      l2RecipientTpkM,
       authSignature,
     },
     { logger },

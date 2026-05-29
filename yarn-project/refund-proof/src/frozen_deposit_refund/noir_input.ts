@@ -26,7 +26,7 @@ export function buildFrozenDepositRefundNoirInput(input: FrozenDepositRefundProo
     l2_recipient: { inner: fieldStr(input.l2Recipient.toField()) },
     l2_recipient_public_keys: mapPublicKeys(input.l2RecipientAddressPreimage.publicKeys),
     l2_recipient_partial_address: { inner: fieldStr(input.l2RecipientAddressPreimage.partialAddress) },
-    l2_recipient_tpk_m: mapPoint(input.tpkM),
+    l2_recipient_tpk_m: mapPoint(input.l2RecipientTpkM),
     message_leaf_index: fieldStr(input.messageLeafIndex),
     message_membership_sibling_path: input.messageMembershipSiblingPath.map(fieldStr),
     low_nullifier_preimage: {

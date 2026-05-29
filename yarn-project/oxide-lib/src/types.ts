@@ -512,14 +512,14 @@ export interface FrozenDepositRefundFinalizationInput extends FrozenAnchorInput 
   /** Original deposit's L2 recipient. */
   l2Recipient: AztecAddress;
   /** `l2Recipient`'s full address preimage (publicKeys + partialAddress). The TEE asserts
-   *  `compute(publicKeys, partialAddress) == l2Recipient` and verifies that `tpkM` below hashes to
-   *  `publicKeys.tpkMHash` before using it to check `authSignature`. */
+   *  `compute(publicKeys, partialAddress) == l2Recipient` and verifies that `l2RecipientTpkM` below
+   *  hashes to `publicKeys.tpkMHash` before using it to check `authSignature`. */
   l2RecipientAddressPreimage: CompleteAddress;
   /** `l2Recipient`'s master tagging public key (`tpk_m`) in raw Grumpkin point form. v5
    *  `PublicKeys` only carries `tpkMHash`; the signer constrains
-   *  `hashPublicKey(tpkM) == l2RecipientAddressPreimage.publicKeys.tpkMHash` and then uses this
-   *  point as the schnorr verifying key for `authSignature`. */
-  tpkM: PublicKey;
+   *  `hashPublicKey(l2RecipientTpkM) == l2RecipientAddressPreimage.publicKeys.tpkMHash` and then
+   *  uses this point as the schnorr verifying key for `authSignature`. */
+  l2RecipientTpkM: PublicKey;
   /** Sibling path + leaf index proving the deposit's message hash is in
    *  `anchorBlockHeader.state.l1ToL2MessageTree`. The leaf index also feeds the L1->L2 message
    *  hash recomputation, so the witness's `leafIndex` is the single source of truth. */
@@ -539,7 +539,7 @@ export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRe
     messageSecret: schemas.Fr,
     l2Recipient: AztecAddress.schema,
     l2RecipientAddressPreimage: completeAddressSchema,
-    tpkM: GrumpkinPoint.schema,
+    l2RecipientTpkM: GrumpkinPoint.schema,
     messageMembershipWitness: MembershipWitness.schemaFor(L1_TO_L2_MSG_TREE_HEIGHT),
     lowNullifierMembershipWitness: NullifierMembershipWitness.schema,
     authSignature: GrumpkinPoseidonSignatureSchema,
@@ -576,9 +576,9 @@ export interface UnprocessedDepositRefundFinalizationInput {
   l2RecipientAddressPreimage: CompleteAddress;
   /** `l2Recipient`'s master tagging public key (`tpk_m`) in raw Grumpkin point form. v5
    *  `PublicKeys` only carries `tpkMHash`; the signer constrains
-   *  `hashPublicKey(tpkM) == l2RecipientAddressPreimage.publicKeys.tpkMHash` and then uses this
-   *  point as the schnorr verifying key for `authSignature`. */
-  tpkM: PublicKey;
+   *  `hashPublicKey(l2RecipientTpkM) == l2RecipientAddressPreimage.publicKeys.tpkMHash` and then
+   *  uses this point as the schnorr verifying key for `authSignature`. */
+  l2RecipientTpkM: PublicKey;
   messageLeafIndex: Fr;
   blockHeader: BlockHeader;
   blockHeaderArchiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
@@ -593,7 +593,7 @@ export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<Unprocesse
     messageSecret: schemas.Fr,
     l2Recipient: AztecAddress.schema,
     l2RecipientAddressPreimage: completeAddressSchema,
-    tpkM: GrumpkinPoint.schema,
+    l2RecipientTpkM: GrumpkinPoint.schema,
     messageLeafIndex: schemas.Fr,
     blockHeader: BlockHeader.schema,
     blockHeaderArchiveMembershipWitness: archiveMembershipWitnessSchema,
