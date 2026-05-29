@@ -35,9 +35,6 @@ const buffer32Schema = z
   .refine(isHex, 'Not a valid hex string')
   .transform(s => Buffer32.fromString(s));
 
-export const BALANCES_STORAGE_SLOT = 3;
-export const APPROVED_SIGNERS_STORAGE_SLOT = new Fr(4);
-
 // ---------------------------------------------------------------------------
 // Zod schema helpers used to encode the types below for the enclave RPC.
 // Composed with `jsonStringify` (operator) and `jsonParseWithSchema` /
@@ -152,11 +149,6 @@ export const ArchivedTxEffectsHintsSchema = zodFor<ArchivedTxEffectsHints>()(
     txEffectsHints: TxEffectsHintsSchema,
   }),
 );
-
-// TEE-side cap on bridge primitives we accept per TokenOperation. Not part of the signed preimage
-// today (Noir side still verifies the 5-field shape); bounds how many deposits a caller may
-// assert off-chain. Withdrawals are bounded by the protocol-wide `MAX_L2_TO_L1_MSGS_PER_TX`.
-export const FROZEN_NOTES_REFUND_NULLIFIER_COUNT = 10;
 
 /**
  * Secp256k1 ECDSA signature `(r, s)` split into two big-endian 128-bit halves apiece, matching
@@ -288,17 +280,6 @@ export const OutboxWithdrawalSchema = zodFor<OutboxWithdrawal>()(
 );
 
 /**
- * Bridge-protocol-wide constant secret used by the L1 -> L2 deposit / signer-registration
- * messages. Single source of truth in TS; mirrored on L1 as `TEEPortal.CONSTANT_SECRET_HASH`
- * which holds `computeSecretHash(BRIDGE_CONSTANT_SECRET)`. Changing either requires a
- * coordinated update on L1, L2, and here. `check_constants.ts` asserts the hash matches.
- */
-export const BRIDGE_CONSTANT_SECRET = Fr.ZERO;
-export const BRIDGE_CONSTANT_SECRET_HASH = Fr.fromHexString(
-  '0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250',
-);
-
-/**
  * Bridge identity bound at signer construction time: every operation this signer
  * attests to is implicitly tied to this bridge, so callers cannot smuggle in a
  * different `l2Bridge`/`l1Portal`/etc. per operation. `l2Bridge` doubles as the
@@ -394,11 +375,11 @@ export const WithdrawalFinalizationInputSchema = zodFor<WithdrawalFinalizationIn
 
 export interface WithdrawalFinalizationOutput {
   /**
-   * Opaque 32-byte nullifier key L1 uses via `$isWithdrawalSpent`. Derived as
-   * `sha256(TeeSignedData(WITHDRAWAL, ...).toFields())` so it is unique per
-   * (operation, withdrawalIndex) - the first TEE binding.
+   * Opaque 32-byte withdrawal identifier L1 stores in `$isWithdrawalSpent`. Derived as
+   * `sha256(creation_tx_hash || message_hash)`, so it uniquely identifies this withdrawal
+   * finalization independently of the outbox leaf used to prove message membership.
    */
-  initiationDigest: Buffer32;
+  withdrawalId: Buffer32;
   /** L2->L1 message hash for the withdrawal, same value L1 rebuilds from the withdraw params. */
   messageHash: Fr;
   /** 32-byte ECDSA preimage hash `TEEPortal.withdraw` recomputes. */
@@ -409,7 +390,7 @@ export interface WithdrawalFinalizationOutput {
 
 export const WithdrawalFinalizationOutputSchema = zodFor<WithdrawalFinalizationOutput>()(
   z.object({
-    initiationDigest: buffer32Schema,
+    withdrawalId: buffer32Schema,
     messageHash: schemas.Fr,
     finalDigest: buffer32Schema,
     signature: Signature.schema,
@@ -603,16 +584,6 @@ export const UnprocessedDepositRefundFinalizationOutputSchema = zodFor<Unprocess
 );
 
 /**
- * Domain separator for TEE signatures. Prepended to the signed preimage so a
- * signature produced for a note attestation cannot be reused as a withdrawal
- * attestation (or vice versa) even if the remaining fields collide.
- */
-export enum TeeSigDomain {
-  NOTE = 0,
-  WITHDRAWAL = 1,
-}
-
-/**
  * Preimage the TEE signs per (created-note | withdrawal-message) in a TokenOperation.
  *
  * The `signedCommitment` slot carries a siloed note hash for a per-note signature,
@@ -624,7 +595,7 @@ export enum TeeSigDomain {
  */
 export class TeeSignedData {
   constructor(
-    public readonly domain: TeeSigDomain,
+    public readonly domain: number,
     public readonly anchorBlockHash: BlockHash,
     public readonly tokenAddress: AztecAddress,
     public readonly signedCommitment: Fr,

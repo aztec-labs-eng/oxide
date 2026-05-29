@@ -9,19 +9,17 @@
 // from the submission step.
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { Contract } from '@aztec/aztec.js/contracts';
-import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { computeAppNullifierHidingKey } from '@aztec/aztec.js/keys';
+import type { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
-import { ARCHIVE_HEIGHT, DomainSeparator } from '@aztec/constants';
-import { poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
+import { ARCHIVE_HEIGHT } from '@aztec/constants';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
 import type { BlockHash } from '@aztec/stdlib/block';
-import { siloNullifier } from '@aztec/stdlib/hash';
 import type { NullifierMembershipWitness } from '@aztec/stdlib/trees';
 
 import type { TEEPortalContract } from '@oxide/l1-contracts';
+import { computeNoteNullifier } from '@oxide/oxide-lib/hash.js';
 import type {
   FrozenNotesRefundFinalizationOutput,
   GrumpkinPoseidonSignature,
@@ -241,19 +239,6 @@ export async function buildFrozenNotesRefundProof(
   logger.info(`Generated refund proof (${proof.length} bytes)`);
 
   return { proof, finalization };
-}
-
-async function computeNoteNullifier(
-  provenNoteHash: Fr,
-  contractAddress: AztecAddress,
-  masterNullifierHidingKey: GrumpkinScalar,
-): Promise<Fr> {
-  const appNullifierHidingKey = await computeAppNullifierHidingKey(masterNullifierHidingKey, contractAddress);
-  const innerNullifier = await poseidon2HashWithSeparator(
-    [provenNoteHash, appNullifierHidingKey],
-    DomainSeparator.NOTE_NULLIFIER,
-  );
-  return await siloNullifier(contractAddress, innerNullifier);
 }
 
 async function buildProofInputNotes(

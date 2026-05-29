@@ -9,11 +9,10 @@ import { CompleteAddress } from '@aztec/stdlib/contract';
 import { NullifierLeafPreimage } from '@aztec/stdlib/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
+import { FROZEN_NOTES_REFUND_NULLIFIER_COUNT } from '@oxide/oxide-lib/constants.js';
 import { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
 
-// Must stay in lockstep with `FROZEN_NOTES_REFUND_NULLIFIER_COUNT` in
-// `noir-projects/frozen_notes_refund/src/main.nr` and on the L1 portal.
-export const FROZEN_NOTES_REFUND_NULLIFIER_COUNT = 10;
+export { FROZEN_NOTES_REFUND_NULLIFIER_COUNT };
 
 /**
  * Per-note witness fed into the refund circuit. `amount === 0n` marks the slot as padding.

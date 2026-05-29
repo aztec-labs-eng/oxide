@@ -316,8 +316,8 @@ export class TEEPortalContract {
 
   // ─── replay guards ─────────────────────────────────────────────────────────────────────────
 
-  isWithdrawalSpent(digest: Buffer32): Promise<boolean> {
-    return this.portal.read.$isWithdrawalSpent([digest.toString() as Hex]);
+  isWithdrawalSpent(withdrawalId: Buffer32): Promise<boolean> {
+    return this.portal.read.$isWithdrawalSpent([withdrawalId.toString() as Hex]);
   }
   isRefundNullifierSpent(nullifier: Fr): Promise<boolean> {
     return this.portal.read.$isRefundNullifierSpent([nullifier.toString()]);
@@ -481,7 +481,7 @@ export class TEEPortalContract {
   /**
    * Normal (non-frozen) L2->L1 withdraw finalisation. Caller must provide the outbox membership
    * witness (`epochNumber` + `leafIndex` + `siblingPath`), the proven checkpoint number, and the
-   * TEE-signed `withdrawalDigest` / `teeSignature`.
+   * TEE-signed `withdrawalId` / `teeSignature`.
    */
   async withdraw(
     recipient: EthAddress,
@@ -491,7 +491,7 @@ export class TEEPortalContract {
     leafIndex: bigint,
     siblingPath: Fr[],
     checkpointNumber: CheckpointNumber,
-    withdrawalDigest: Buffer32,
+    withdrawalId: Buffer32,
     teeSignature: Signature,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
@@ -503,7 +503,7 @@ export class TEEPortalContract {
           leafIndex,
           siblingPath.map(p => p.toString()),
           BigInt(checkpointNumber),
-          withdrawalDigest.toString(),
+          withdrawalId.toString(),
           teeSignature.toString(),
         ]),
       options,
@@ -518,7 +518,7 @@ export class TEEPortalContract {
     leafIndex: bigint,
     frozenPath: Fr[],
     currentPath: Fr[],
-    withdrawalDigest: Buffer32,
+    withdrawalId: Buffer32,
     teeSignature: Signature,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
@@ -530,7 +530,7 @@ export class TEEPortalContract {
           leafIndex,
           frozenPath.map(p => p.toString()),
           currentPath.map(p => p.toString()),
-          withdrawalDigest.toString(),
+          withdrawalId.toString(),
           teeSignature.toString(),
         ]),
       options,

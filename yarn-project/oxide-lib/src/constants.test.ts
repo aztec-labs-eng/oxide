@@ -5,7 +5,7 @@ import { computeSecretHash } from '@aztec/stdlib/hash';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { BRIDGE_CONSTANT_SECRET, BRIDGE_CONSTANT_SECRET_HASH } from './types.js';
+import { BRIDGE_CONSTANT_SECRET, BRIDGE_CONSTANT_SECRET_HASH } from './constants.js';
 
 describe('BRIDGE_CONSTANT_SECRET_HASH', () => {
   it('equals computeSecretHash(BRIDGE_CONSTANT_SECRET)', async () => {

@@ -97,7 +97,7 @@ abstract contract TEEPortalBase is Test {
     uint256 leafIndex;
     uint256 checkpointNumber;
     bytes32 archiveRoot;
-    bytes32 withdrawalDigest;
+    bytes32 withdrawalId;
   }
 
   function setUp() public virtual {
@@ -215,7 +215,7 @@ abstract contract TEEPortalBase is Test {
       leafIndex: 3,
       checkpointNumber: DEFAULT_CHECKPOINT_NUMBER,
       archiveRoot: DEFAULT_ARCHIVE_ROOT,
-      withdrawalDigest: bytes32(uint256(0xDEADBEEF))
+      withdrawalId: bytes32(uint256(0xDEADBEEF))
     });
   }
 
@@ -231,8 +231,7 @@ abstract contract TEEPortalBase is Test {
   }
 
   function _finalDigest(WithdrawParams memory p) internal view returns (bytes32) {
-    return
-      _teeWithdrawalFinalDigest(p.archiveRoot, p.withdrawalDigest, _messageHash(p.recipient, p.amount, p.randomness));
+    return _teeWithdrawalFinalDigest(p.archiveRoot, p.withdrawalId, _messageHash(p.recipient, p.amount, p.randomness));
   }
 
   function _frozenNotesRefundFinalDigest(WithdrawParams memory p, bytes32[] memory _nullifiers)
@@ -244,13 +243,13 @@ abstract contract TEEPortalBase is Test {
     return _teeFrozenNotesRefundFinalDigest(publicInputs);
   }
 
-  function _teeWithdrawalFinalDigest(bytes32 _archiveRoot, bytes32 _withdrawalDigest, bytes32 _withdrawalHash)
+  function _teeWithdrawalFinalDigest(bytes32 _archiveRoot, bytes32 _withdrawalId, bytes32 _withdrawalHash)
     internal
     view
     returns (bytes32)
   {
     return sha256(
-      abi.encodePacked(portal.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED(), _archiveRoot, _withdrawalDigest, _withdrawalHash)
+      abi.encodePacked(portal.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED(), _archiveRoot, _withdrawalId, _withdrawalHash)
     );
   }
 
@@ -276,7 +275,7 @@ abstract contract TEEPortalBase is Test {
   }
 
   function _withdraw(WithdrawParams memory p, bytes32[] memory _path, bytes memory _signature) internal {
-    portal.withdraw(_content(p), p.epochNumber, p.leafIndex, _path, p.checkpointNumber, p.withdrawalDigest, _signature);
+    portal.withdraw(_content(p), p.epochNumber, p.leafIndex, _path, p.checkpointNumber, p.withdrawalId, _signature);
   }
 
   function _withdrawWithCheckpoint(
@@ -285,7 +284,7 @@ abstract contract TEEPortalBase is Test {
     uint256 _checkpointNumber,
     bytes memory _signature
   ) internal {
-    portal.withdraw(_content(p), p.epochNumber, p.leafIndex, _path, _checkpointNumber, p.withdrawalDigest, _signature);
+    portal.withdraw(_content(p), p.epochNumber, p.leafIndex, _path, _checkpointNumber, p.withdrawalId, _signature);
   }
 
   function _refundWithdrawal(
@@ -296,7 +295,7 @@ abstract contract TEEPortalBase is Test {
     bytes memory _signature
   ) internal {
     portal.refundWithdrawal(
-      _content(p), p.epochNumber, _leafIndex, _frozenPath, _currentPath, p.withdrawalDigest, _signature
+      _content(p), p.epochNumber, _leafIndex, _frozenPath, _currentPath, p.withdrawalId, _signature
     );
   }
 

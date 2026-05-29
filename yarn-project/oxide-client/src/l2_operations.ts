@@ -9,22 +9,20 @@ import type { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
-import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
 import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
 
-import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import type { DepositClaim, SignTokenOperationOutput, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
 import { TEEMetadata } from '@oxide/oxide-lib/types.js';
 
 import {
-  NOTE_SIGNATURE_CAPSULE_SLOT,
-  WITHDRAWAL_SIGNATURE_CAPSULE_SLOT,
+  buildNoteSignatureCapsule,
   buildSeedCapsule,
   buildStrictModeCapsule,
   buildTeeMetadataCapsule,
   buildTeeNotesCapsule,
   buildTeeRequiredNullifiersCapsule,
   buildTeeWithdrawalMessageHashesCapsule,
+  buildWithdrawalSignatureCapsule,
 } from './capsules.js';
 import { type SpendMetadataResolver, buildTokenOperation, collectTokenEffects } from './token_operations_collector.js';
 
@@ -202,17 +200,19 @@ export async function submit(
   // 4. Build + run the real send.
   // Real signature capsules cover post-squash insertions; dummies cover transient pairs.
   const sigCapsules = await Promise.all(
-    tokenOperation.createdNotes.map(async (note, j) => {
-      const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, note.randomness]);
-      const sig = signatures[j];
-      return new Capsule(contract.address, slot, [sig.sLo, sig.sHi, sig.rLo, sig.rHi]);
-    }),
+    tokenOperation.createdNotes.map((note, j) =>
+      buildNoteSignatureCapsule(contract.address, note.randomness, signatures[j]),
+    ),
   );
   const dummyCapsules = await Promise.all(
-    collected.squashedTransientNotes.map(async note => {
-      const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, note.randomness]);
-      return new Capsule(contract.address, slot, [Fr.zero(), Fr.zero(), Fr.zero(), Fr.zero()]);
-    }),
+    collected.squashedTransientNotes.map(note =>
+      buildNoteSignatureCapsule(contract.address, note.randomness, {
+        sLo: Fr.zero(),
+        sHi: Fr.zero(),
+        rLo: Fr.zero(),
+        rHi: Fr.zero(),
+      }),
+    ),
   );
 
   // `publish_withdrawal` (called from `withdraw`) reads the withdrawal signature from a capsule keyed
@@ -221,12 +221,9 @@ export async function submit(
   // withdrawal effects (in contract-walk order) so the slot the client picks here is the slot
   // the contract's submit-pass `next_randomness` sequence lands on.
   const withdrawalSigCapsules = await Promise.all(
-    tokenOperation.withdrawals.map(async (withdrawal, k) => {
-      const contentHash = getWithdrawContentHash(withdrawal.l1Recipient, withdrawal.amount, withdrawal.randomness);
-      const slot = await poseidon2Hash([WITHDRAWAL_SIGNATURE_CAPSULE_SLOT, contentHash]);
-      const sig = signOutput.withdrawalSignatures[k];
-      return new Capsule(contract.address, slot, [sig.sLo, sig.sHi, sig.rLo, sig.rHi]);
-    }),
+    tokenOperation.withdrawals.map((withdrawal, k) =>
+      buildWithdrawalSignatureCapsule(contract.address, withdrawal, signOutput.withdrawalSignatures[k]),
+    ),
   );
 
   const realCallCapsules = [
