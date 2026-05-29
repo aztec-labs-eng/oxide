@@ -4,7 +4,6 @@ use aztec::{
     oracle::capsules,
     protocol::{
         address::{AztecAddress, EthAddress},
-        constants::PRIVATE_LOG_CIPHERTEXT_LEN,
         hash::{poseidon2_hash, sha256_to_field},
         traits::{Serialize, ToField},
     },
@@ -24,7 +23,7 @@ pub fn publish_withdrawal(
 
     // Send an unencrypted private log, so a third-party finaliser using only publicly available information
     // can recover the exact preimage the L1 portal will need.
-    let mut serialized: BoundedVec<Field, PRIVATE_LOG_CIPHERTEXT_LEN> = BoundedVec::new();
+    let mut serialized = BoundedVec::new();
     serialized.push(WITHDRAWAL_PUBLISHING_TAG);
     serialized.push(l1_recipient.to_field());
     serialized.push(amount.to_field());

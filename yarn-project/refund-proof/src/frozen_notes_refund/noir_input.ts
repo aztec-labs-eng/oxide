@@ -45,7 +45,7 @@ function mapInputNote(note: RefundInputNote): Record<string, unknown> {
     public_keys: mapPublicKeys(note.ownerCompleteAddress.publicKeys),
     partial_address: { inner: fieldStr(note.ownerCompleteAddress.partialAddress) },
     nhk_m: mapGrumpkinScalar(note.nhkM),
-    tpk_m: mapPoint(note.tpkM),
+    owner_tpk_m: mapPoint(note.tpkM),
     // Noir `(EmbeddedCurveScalar, EmbeddedCurveScalar)` deserializes from a 2-element array of
     // `{ lo, hi }` objects.
     auth_signature: [

@@ -29,7 +29,7 @@ use aztec::protocol::{
 };
 use refund_lib::assert_block_header_is_frozen_archive_tip;
 
-// Domain separator for the per-note authorization signature under `tpk_m`.
+// Domain separator for the per-note authorization signature under `owner_tpk_m`.
 pub global DOM_SEP__FROZEN_NOTES_AUTH: u32 = 0xF0E1AC72;
 
 // Maximum number of notes that can be escaped in a single proof. Must match
@@ -48,10 +48,8 @@ pub struct InputNote {
     pub public_keys: PublicKeys,
     pub partial_address: PartialAddress,
     pub nhk_m: Scalar,
-    // `owner`'s `tpk_m` in raw point form. `PublicKeys` only carries the hash digest `tpk_m_hash`, so the
-    // raw point is supplied separately and constrained to match via `hash_public_key`. Used as the verifying
-    // key for `signature` below.
-    pub tpk_m: EmbeddedCurvePoint,
+    // `PublicKeys` contains only `tpk_m_hash` so we need to feed in the full point as well.
+    pub owner_tpk_m: EmbeddedCurvePoint,
     // Signature constructed over the unique note hash and `l1_recipient` using `owner`'s `tsk_m` (usage of
     // `tsk_m` is arbitrary - we just needed to use some key from the `owner`'s address preimage). Acts as a
     // second authorization factor alongside `nhk_m`.
@@ -147,14 +145,14 @@ fn main(
                 "nhk_m does not match owner's npk_m",
             );
             assert_eq(
-                hash_public_key(n.tpk_m),
+                hash_public_key(n.owner_tpk_m),
                 n.public_keys.tpk_m_hash,
-                "tpk_m does not match owner's tpk_m_hash",
+                "owner_tpk_m does not match owner's tpk_m_hash",
             );
             assert(note_in_tree, "note not present in note hash tree");
             assert(low_leaf_present, "low nullifier preimage is empty");
             assert(nullifier_not_in_tree, "nullifier already exists in nullifier tree");
-            assert_valid_signature(n.tpk_m, n.auth_signature, auth_message);
+            assert_valid_signature(n.owner_tpk_m, n.auth_signature, auth_message);
         }
 
         // 2.7 Active notes contribute their nullifier; padding emits 0 (matching the L1 padding layout).

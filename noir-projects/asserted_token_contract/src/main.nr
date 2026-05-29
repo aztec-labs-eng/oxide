@@ -42,7 +42,7 @@ pub contract AssertedToken {
         note::{lifecycle::destroy_note, note_getter_options::NoteGetterOptions},
         protocol::{
             address::{AztecAddress, EthAddress},
-            constants::{CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS, PRIVATE_LOG_CIPHERTEXT_LEN},
+            constants::CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS,
             hash::poseidon2_hash,
             traits::Serialize,
         },
@@ -293,8 +293,7 @@ pub contract AssertedToken {
                 self.context.anchor_block_header,
             )
         };
-        let mut tee_metadata_payload: BoundedVec<Field, PRIVATE_LOG_CIPHERTEXT_LEN> =
-            BoundedVec::new();
+        let mut tee_metadata_payload = BoundedVec::new();
         tee_metadata_payload.push(TEE_METADATA_DA_TAG);
         tee_metadata_payload.extend_from_array(tee_metadata.serialize());
         self

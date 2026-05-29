@@ -29,7 +29,7 @@ export function buildUnprocessedDepositRefundNoirInput(
     l2_recipient: { inner: fieldStr(input.l2Recipient.toField()) },
     l2_recipient_public_keys: mapPublicKeys(input.l2RecipientAddressPreimage.publicKeys),
     l2_recipient_partial_address: { inner: fieldStr(input.l2RecipientAddressPreimage.partialAddress) },
-    tpk_m: mapPoint(input.tpkM),
+    l2_recipient_tpk_m: mapPoint(input.tpkM),
     // Noir `(EmbeddedCurveScalar, EmbeddedCurveScalar)` deserializes from a 2-element array of
     // `{ lo, hi }` objects.
     auth_signature: [

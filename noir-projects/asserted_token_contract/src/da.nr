@@ -116,10 +116,9 @@ unconstrained fn chunk_to_log_payloads<let TOTAL_LEN: u32, let MAX_LOGS: u32>(
         (DA_COMPONENT_LOG_PAYLOAD_LENGTH * (MAX_LOGS - 1)) < TOTAL_LEN,
         "DA_COMPONENT_LOG_PAYLOAD_LENGTH * (MAX_LOGS - 1) must be < TOTAL_LEN",
     );
-    let mut logs: BoundedVec<BoundedVec<Field, PRIVATE_LOG_CIPHERTEXT_LEN>, MAX_LOGS> =
-        BoundedVec::new();
+    let mut logs = BoundedVec::new();
 
-    let mut current_log: BoundedVec<Field, PRIVATE_LOG_CIPHERTEXT_LEN> = BoundedVec::new();
+    let mut current_log = BoundedVec::new();
     current_log.push(da_tag);
 
     for i in 0..items.len() {

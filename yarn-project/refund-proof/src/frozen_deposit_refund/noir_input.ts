@@ -26,6 +26,7 @@ export function buildFrozenDepositRefundNoirInput(input: FrozenDepositRefundProo
     l2_recipient: { inner: fieldStr(input.l2Recipient.toField()) },
     l2_recipient_public_keys: mapPublicKeys(input.l2RecipientAddressPreimage.publicKeys),
     l2_recipient_partial_address: { inner: fieldStr(input.l2RecipientAddressPreimage.partialAddress) },
+    l2_recipient_tpk_m: mapPoint(input.tpkM),
     message_leaf_index: fieldStr(input.messageLeafIndex),
     message_membership_sibling_path: input.messageMembershipSiblingPath.map(fieldStr),
     low_nullifier_preimage: {
@@ -34,7 +35,6 @@ export function buildFrozenDepositRefundNoirInput(input: FrozenDepositRefundProo
       next_index: Number(input.lowNullifierPreimage.nextIndex).toString(),
     },
     low_nullifier_membership_witness: mapMembershipWitness(input.lowNullifierMembershipWitness),
-    tpk_m: mapPoint(input.tpkM),
     // Noir `(EmbeddedCurveScalar, EmbeddedCurveScalar)` deserializes from a 2-element array of
     // `{ lo, hi }` objects.
     auth_signature: [
