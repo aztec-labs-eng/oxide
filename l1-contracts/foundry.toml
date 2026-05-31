@@ -15,11 +15,11 @@ allow_paths = ['node_modules/@aztec/l1-artifacts/l1-contracts']
 remappings = [
   "@oz/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/contracts/",
   "@oxide/=src/oxide/",
-  # Shared, version-independent L1 contracts (token, cert manager / validator forks,
-  # predicate) live in the oxide-infra repo, which owns them. They are consumed here
-  # only as test fixtures, from the oxide-infra submodule, and reference their own
-  # siblings relatively, so a single path remap resolves the whole cluster. The portal
-  # and DeployPortal script depend on interfaces only, so nothing in src/ references these.
+  # Shared, version-independent L1 contracts (token, cert manager / validator forks)
+  # live in the oxide-infra repo, which owns them. They are consumed here only as test
+  # fixtures, from the oxide-infra submodule, and reference their own siblings
+  # relatively, so a single path remap resolves the whole cluster. Nothing in src/
+  # references these.
   "@shared-l1/=lib/oxide-infra/shared-l1/src/oxide/",
   "@aztec/=node_modules/@aztec/l1-artifacts/l1-contracts/src/",
   # Reached transitively from @aztec/ sources (e.g. FeeLib, ProposeLib import BlobLib;

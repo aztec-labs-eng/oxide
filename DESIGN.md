@@ -92,7 +92,6 @@ Since all these validations occur "after the fact", **this token is not composab
 
 The `TEEPortal` contract needs some initialization parameters:
 
-- A pluggable compliance contract that gates `deposit` callers (expected to be a Predicate-style allow-list)
 - A `Caps` configuration: per-tx limit, global bucket cap, and a refill rate
 - It should be bound to a specific rollup version and L2 token address
 - Auto-generated Honk verifiers for the refund circuits, one per refund flow
@@ -178,8 +177,6 @@ $$
 $$
 
 The `recipientHash` and `amount` are added as a cross-chain message to the L1 inbox. Per-portal-per-chain binding is carried by the L1→L2 message envelope itself (which embeds the L1 portal address, the L1 chain id, the L2 bridge address, and the rollup version), so the same `recipientHash` on a different portal or chain produces a different message hash and cannot be claimed cross-bridge. The `amount` is restricted by both a per-tx limit and a token-bucket global limit (`Caps`), which protect against unbounded escrow drainage on the deposit side. Withdrawals are intentionally uncapped.
-
-Furthermore, the transaction is only accepted at the L1 contract if the depositor passes a pluggable compliance check, expected to be Predicate-style.
 
 Cross-chain messages on Aztec require a `secretHash` to consume (it's param of the Inbox contract); for Oxide we use a **protocol-wide constant** `BRIDGE_CONSTANT_SECRET = 0`, hashed once.
 The `secretHash` is normally consumed by proving knowledge of its preimage on L2, but we don't need that mechanism here because a secret is already folded into the `recipientHash` preimage.

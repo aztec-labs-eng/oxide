@@ -4,8 +4,6 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
 import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
-import {IPredicate} from "@oxide/IPredicate.sol";
-import {MockPredicate} from "@shared-l1/mocks/MockPredicate.sol";
 import {OxideTestERC20} from "@shared-l1/mocks/OxideTestERC20.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
@@ -33,7 +31,6 @@ abstract contract TEEPortalBase is Test {
   MockProofVerifier internal frozenNotesRefundVerifier;
   MockProofVerifier internal frozenDepositRefundVerifier;
   MockProofVerifier internal unprocessedDepositRefundVerifier;
-  MockPredicate internal predicate;
   MockCertManager internal certManager;
   MockNitroValidator internal nitroValidator;
 
@@ -109,7 +106,6 @@ abstract contract TEEPortalBase is Test {
     frozenNotesRefundVerifier = new MockProofVerifier();
     frozenDepositRefundVerifier = new MockProofVerifier();
     unprocessedDepositRefundVerifier = new MockProofVerifier();
-    predicate = new MockPredicate(true);
     certManager = new MockCertManager();
     nitroValidator = new MockNitroValidator();
 
@@ -121,7 +117,6 @@ abstract contract TEEPortalBase is Test {
       OWNER,
       certManager,
       nitroValidator,
-      IPredicate(address(predicate)),
       IERC20(address(underlying)),
       TEEPortal.AztecWiring({
         inbox: IInbox(address(inbox)),

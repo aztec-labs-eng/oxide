@@ -17,7 +17,6 @@ import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {Caps} from "./Caps.sol";
 import {ITEEPortal} from "./interfaces/ITEEPortal.sol";
-import {IPredicate} from "./IPredicate.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {INitroValidator, TEERegistrationLib} from "./lib/TEERegistrationLib.sol";
 
@@ -72,9 +71,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
   /// @notice Maximum accepted age for a Nitro attestation document.
   uint256 public constant TEE_ATTESTATION_MAX_AGE = 1 hours;
-
-  /// @notice Authorisation predicate gating deposits.
-  IPredicate public immutable PREDICATE;
 
   /**
    * @notice ERC20 escrowed by this portal.
@@ -171,8 +167,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   error Uninitialized();
   /// @notice Raised if `initialize` is passed the zero address for the L2 bridge.
   error ZeroL2Bridge();
-  /// @notice Raised when the deposit predicate rejects the caller.
-  error PredicateFailed();
   /// @notice Raised when a withdrawal digest has already been consumed.
   error WithdrawalAlreadyClaimed();
   /// @notice Raised when the TEE signature recovers a signer that was never registered via
@@ -232,7 +226,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     address _owner,
     ICertManager _certManager,
     INitroValidator _nitroValidator,
-    IPredicate _predicate,
     IERC20 _underlying,
     AztecWiring memory _aztec,
     uint256 _rate,
@@ -241,7 +234,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   ) Caps(_rate, _globalLimit, _txLimit) Ownable(_owner) {
     TEE_CERT_MANAGER = _certManager;
     TEE_NITRO_VALIDATOR = _nitroValidator;
-    PREDICATE = _predicate;
     UNDERLYING = _underlying;
     INBOX = _aztec.inbox;
     OUTBOX = _aztec.outbox;
@@ -373,7 +365,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    * @dev The claim content hash is `claim(bytes32,uint256)`. The recipient hash hides the
    *      L2 recipient until claim time; the amount remains public and must fit the L2 `u128`.
    */
-  function deposit(bytes32 _recipientHash, uint256 _amount, bytes calldata _predicateAuth)
+  function deposit(bytes32 _recipientHash, uint256 _amount)
     external
     override(ITEEPortal)
     returns (bytes32 key, uint256 index)
@@ -381,7 +373,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require($initialized, Uninitialized());
     require(!$frozen, FrozenPortal());
     require(_amount <= type(uint128).max, AmountTooLarge());
-    require(PREDICATE.verify(msg.sender, _predicateAuth), PredicateFailed());
     _markUsage(_amount);
 
     bytes32 contentHash = Hash.sha256ToField(abi.encodeWithSignature("claim(bytes32,uint256)", _recipientHash, _amount));

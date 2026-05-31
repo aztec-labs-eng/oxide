@@ -10,7 +10,7 @@
 #
 # Scope: ONLY the workspaces that publish to npm and therefore benefit from
 # Changesets-driven semver + CHANGELOGs. All other workspaces (proxy, scripts,
-# infra, registration UI, predicate docs) are bundled into the repo-wide `dev-v*`
+# infra, registration UI) are bundled into the repo-wide `dev-v*`
 # tag and do not participate in Changesets. Contracts + TEE source paths go
 # through check_design.sh, not this table.
 #

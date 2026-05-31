@@ -11,7 +11,6 @@ import {
   TEEPortalContract,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
-  deployMockPredicate,
   deployNitroValidator,
   deployTeePortal,
   deployUnprocessedDepositRefundVerifier,
@@ -76,7 +75,6 @@ async function deployTestToken(
 }
 
 export interface DeployedBridgeL1Contracts {
-  predicateAddress: EthAddress;
   certManagerAddress: EthAddress;
   nitroValidatorAddress: EthAddress;
   frozenNotesRefundVerifierAddress: EthAddress;
@@ -89,7 +87,7 @@ export interface DeployedBridgeL1Contracts {
 
 /**
  * Produces independent bridges on top of a shared `RollupSetup`. Each bridge has its own L1 deployments
- * (OxideTestERC20, MockPredicate, Refund HonkVerifier, TEEPortal), its own L2 `AssertedTokenContract`,
+ * (OxideTestERC20, Refund HonkVerifier, TEEPortal), its own L2 `AssertedTokenContract`,
  * and its own TEE signer; bridges share the rollup, accounts, wallet, and aztecNode owned by the
  * `RollupSetup`.
  *
@@ -119,7 +117,7 @@ export class BridgeFactory {
 
   /**
    * Deploys a fresh, fully-initialised bridge against the shared environment:
-   *   1. Deploys L1 bridge contracts (OxideTestERC20, MockPredicate, real Refund HonkVerifier, TEEPortal).
+   *   1. Deploys L1 bridge contracts (OxideTestERC20, real Refund HonkVerifier, TEEPortal).
    *   2. Deploys the L2 `AssertedTokenContract` bound to the freshly-deployed portal.
    *   3. Calls `portal.initialize` with the L2 bridge address.
    *   4. Constructs a fresh TEE signer, registers it on L1 (`portal.registerTee`), waits for the L1 -> L2
@@ -207,11 +205,10 @@ export class BridgeFactory {
     const pcr0 = fixture.summary.pcr0;
 
     logger.info(
-      'Deploying L1 contracts (TestCertManager, real NitroValidator, MockPredicate, FrozenNotes + FrozenDeposit + UnprocessedDeposit refund verifiers, TEEPortal)',
+      'Deploying L1 contracts (TestCertManager, real NitroValidator, FrozenNotes + FrozenDeposit + UnprocessedDeposit refund verifiers, TEEPortal)',
     );
     const certManagerAddress = await deployTestCertManager(l1Client, fixture.rootArgs);
     const nitroValidatorAddress = await deployNitroValidator(l1Client, certManagerAddress);
-    const predicateAddress = await deployMockPredicate(l1Client, true);
 
     const frozenNotesRefundVerifierAddress = await deployFrozenNotesRefundVerifier(l1Client);
     const frozenDepositRefundVerifierAddress = await deployFrozenDepositRefundVerifier(l1Client);
@@ -220,7 +217,6 @@ export class BridgeFactory {
       owner: EthAddress.fromString(l1Client.account.address),
       certManager: certManagerAddress,
       nitroValidator: nitroValidatorAddress,
-      predicate: predicateAddress,
       underlying: EthAddress.fromString(token.address),
       aztec: {
         inbox: inboxAddress,
@@ -314,7 +310,6 @@ export class BridgeFactory {
     }
 
     const l1Contracts: DeployedBridgeL1Contracts = {
-      predicateAddress,
       certManagerAddress,
       nitroValidatorAddress,
       frozenNotesRefundVerifierAddress,

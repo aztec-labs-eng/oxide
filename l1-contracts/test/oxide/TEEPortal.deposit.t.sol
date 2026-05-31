@@ -11,23 +11,14 @@ contract TEEPortalDepositTest is TEEPortalBase {
     // it should revert
     vm.expectRevert(TEEPortal.Uninitialized.selector);
     vm.prank(USER);
-    portal.deposit(bytes32(uint256(1)), 10 ether, "");
-  }
-
-  function test_GivenPredicateRejectsCaller_WhenDepositIsCalled() external givenPortalIsInitialized {
-    // it should revert
-    predicate.setShouldPass(false);
-
-    vm.expectRevert(TEEPortal.PredicateFailed.selector);
-    vm.prank(USER);
-    portal.deposit(bytes32(uint256(1)), 10 ether, "");
+    portal.deposit(bytes32(uint256(1)), 10 ether);
   }
 
   function test_GivenAmountExceedsTxLimit_WhenDepositIsCalled() external givenPortalIsInitialized {
     // it should revert
     vm.expectRevert(Caps.TxLimitSurpassed.selector);
     vm.prank(USER);
-    portal.deposit(bytes32(uint256(1)), TX_LIMIT + 1, "");
+    portal.deposit(bytes32(uint256(1)), TX_LIMIT + 1);
   }
 
   function test_GivenPortalIsInitialized_WhenDepositIsCalled() external givenPortalIsInitialized {
@@ -47,7 +38,7 @@ contract TEEPortalDepositTest is TEEPortalBase {
     emit Deposit(recipientHash, amount, primedKey, primedIndex);
 
     vm.prank(USER);
-    (bytes32 key, uint256 index) = portal.deposit(recipientHash, amount, "");
+    (bytes32 key, uint256 index) = portal.deposit(recipientHash, amount);
 
     assertEq(key, primedKey);
     assertEq(index, primedIndex);
@@ -67,6 +58,6 @@ contract TEEPortalDepositTest is TEEPortalBase {
     // it should revert
     vm.expectRevert(TEEPortal.FrozenPortal.selector);
     vm.prank(USER);
-    portal.deposit(bytes32(uint256(1)), 10 ether, "");
+    portal.deposit(bytes32(uint256(1)), 10 ether);
   }
 }

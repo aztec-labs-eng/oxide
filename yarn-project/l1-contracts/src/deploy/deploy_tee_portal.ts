@@ -29,7 +29,6 @@ export interface DeployTEEPortalArgs {
   owner: EthAddress;
   certManager: EthAddress;
   nitroValidator: EthAddress;
-  predicate: EthAddress;
   /** ERC20 the portal escrows. Fee-on-transfer / rebasing tokens are unsupported. */
   underlying: EthAddress;
   aztec: AztecWiring;
@@ -52,7 +51,6 @@ export async function deployTeePortal(
     args.owner.toString(),
     args.certManager.toString(),
     args.nitroValidator.toString(),
-    args.predicate.toString(),
     args.underlying.toString(),
     {
       inbox: args.aztec.inbox.toString(),

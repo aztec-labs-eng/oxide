@@ -29,7 +29,6 @@ const TARGETS = {
   TEEPortal:          { root: FOUNDRY_OUT, rel: 'TEEPortal.sol/TEEPortal.json' },
   MockCertManager:    { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
   MockNitroValidator: { root: FOUNDRY_OUT, rel: 'MockNitroValidator.sol/MockNitroValidator.json' },
-  MockPredicate:      { root: FOUNDRY_OUT, rel: 'MockPredicate.sol/MockPredicate.json' },
   OxideTestERC20:     { root: FOUNDRY_OUT, rel: 'OxideTestERC20.sol/OxideTestERC20.json' },
   // Test-friendly CertManager that pre-saves the test root via its constructor — pair with a
   // real `NitroValidator` to validate fixtures from `gen_test_attestation` end-to-end.

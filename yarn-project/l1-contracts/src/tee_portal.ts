@@ -151,10 +151,6 @@ export class TEEPortalContract {
     return EthAddress.fromString(await this.portal.read.REGISTRY());
   }
   @memoize
-  async getPredicate(): Promise<EthAddress> {
-    return EthAddress.fromString(await this.portal.read.PREDICATE());
-  }
-  @memoize
   async getFrozenNotesRefundVerifier(): Promise<EthAddress> {
     return EthAddress.fromString(await this.portal.read.FROZEN_NOTES_REFUND_VERIFIER());
   }
@@ -461,19 +457,14 @@ export class TEEPortalContract {
   /**
    * Lock `amount` of underlying ERC20 in the portal under stealth recipient `recipientHash` and
    * enqueue an L1 -> L2 claim message. The decoded `Deposit` event is returned only when
-   * `waitForReceipt: true`. `predicateAuth` could be empty bytes for tests; production may pass
-   * an authorisation blob the predicate consumes.
+   * `waitForReceipt: true`.
    */
   async deposit(
     recipientHash: Fr,
     amount: bigint,
-    predicateAuth: Buffer,
     options: WriteOptions = {},
   ): Promise<{ event: DepositEvent | undefined } & ContractWriteResult> {
-    const base = await this.writeToPortal(
-      cw => cw.deposit([recipientHash.toString(), amount, `0x${predicateAuth.toString('hex')}`]),
-      options,
-    );
+    const base = await this.writeToPortal(cw => cw.deposit([recipientHash.toString(), amount]), options);
     const event = base.receipt ? TEEPortalContract.parseDepositEvent(base.receipt, this.address) : undefined;
     return { ...base, event };
   }
