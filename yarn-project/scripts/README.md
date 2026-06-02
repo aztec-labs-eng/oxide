@@ -35,7 +35,7 @@ deploy/deploy --version v4
 ```
 
 The demo ops below read the tuple from `.env`. Copy the deployed
-`TOKEN_ADDRESS` / `PREDICATE_ADDRESS` / `FROZEN_NOTES_REFUND_VERIFIER_ADDRESS` /
+`TOKEN_ADDRESS` / `FROZEN_NOTES_REFUND_VERIFIER_ADDRESS` /
 `FROZEN_DEPOSIT_REFUND_VERIFIER_ADDRESS` / `PORTAL_ADDRESS` / `L2_TOKEN_ADDRESS`
 into `.env` (the values are in SSM after a deploy).
 

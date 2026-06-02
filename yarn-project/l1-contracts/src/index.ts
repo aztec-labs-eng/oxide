@@ -11,8 +11,6 @@ export {
   MockCertManagerBytecode,
   MockNitroValidatorAbi,
   MockNitroValidatorBytecode,
-  MockPredicateAbi,
-  MockPredicateBytecode,
   OxideTestERC20Abi,
   OxideTestERC20Bytecode,
   NitroValidatorAbi,
@@ -28,7 +26,6 @@ export {
   deployFrozenNotesRefundVerifier,
   deployFrozenDepositRefundVerifier,
   deployUnprocessedDepositRefundVerifier,
-  deployMockPredicate,
   deployNitroValidator,
   deployTeePortal,
 } from './deploy/index.js';

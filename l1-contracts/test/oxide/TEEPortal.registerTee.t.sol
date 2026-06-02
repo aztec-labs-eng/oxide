@@ -5,7 +5,6 @@ import {TEEPortal} from "@oxide/TEEPortal.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {INitroValidator, TEERegistrationLib} from "@oxide/lib/TEERegistrationLib.sol";
 import {TestCertManager} from "@test/oxide/fixtures/TestCertManager.sol";
-import {IPredicate} from "@oxide/IPredicate.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
@@ -13,7 +12,6 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Test, stdJson} from "forge-std/Test.sol";
-import {MockPredicate} from "@shared-l1/mocks/MockPredicate.sol";
 import {OxideTestERC20} from "@shared-l1/mocks/OxideTestERC20.sol";
 import {MockProofVerifier} from "@test/oxide/fixtures/MockProofVerifier.sol";
 import {MockInbox} from "@test/oxide/fixtures/MockInbox.sol";
@@ -80,7 +78,6 @@ contract TEEPortalRegisterTEETest is Test {
   MockProofVerifier internal frozenNotesRefundVerifier;
   MockProofVerifier internal frozenDepositRefundVerifier;
   MockProofVerifier internal unprocessedDepositRefundVerifier;
-  MockPredicate internal predicate;
   ICertManager internal testCertManager;
   ITestNitroValidator internal nitroValidator;
 
@@ -123,13 +120,11 @@ contract TEEPortalRegisterTEETest is Test {
     frozenNotesRefundVerifier = new MockProofVerifier();
     frozenDepositRefundVerifier = new MockProofVerifier();
     unprocessedDepositRefundVerifier = new MockProofVerifier();
-    predicate = new MockPredicate(true);
 
     portal = new TEEPortal(
       OWNER,
       testCertManager,
       INitroValidator(address(nitroValidator)),
-      IPredicate(address(predicate)),
       IERC20(address(underlying)),
       TEEPortal.AztecWiring({
         inbox: IInbox(address(inbox)),

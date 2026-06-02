@@ -77,7 +77,6 @@ export interface VersionDeployment {
   token: string;
   certManager: string;
   nitroValidator: string;
-  predicate: string;
 }
 
 /**
@@ -211,9 +210,6 @@ export class VersionState {
   }
   nitroValidator(): Promise<string> {
     return this.getRequiredShared(this.l1Param('nitro-validator'));
-  }
-  predicate(): Promise<string> {
-    return this.getRequiredShared(this.l1Param('predicate'));
   }
   /** Optional read of a shared L1 handle by key. */
   optionalL1(key: string): Promise<string | undefined> {
@@ -419,7 +415,7 @@ export class VersionState {
   // ── Aggregate deployment tuple (for the env-registry step) ───────────────────
 
   async readDeployment(): Promise<VersionDeployment> {
-    const [portal, l2Token, verifiers, pcr0, enclaveUrl, wiring, token, certManager, nitroValidator, predicate] =
+    const [portal, l2Token, verifiers, pcr0, enclaveUrl, wiring, token, certManager, nitroValidator] =
       await Promise.all([
         this.getRequired(this.versionParam('portal')),
         this.getRequired(this.versionParam('l2-token')),
@@ -430,7 +426,6 @@ export class VersionState {
         this.token(),
         this.certManager(),
         this.nitroValidator(),
-        this.predicate(),
       ]);
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const w = JSON.parse(wiring) as AztecWiring;
@@ -446,7 +441,6 @@ export class VersionState {
       token,
       certManager,
       nitroValidator,
-      predicate,
     };
   }
 }

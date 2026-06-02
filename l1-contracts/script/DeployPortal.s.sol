@@ -5,7 +5,6 @@ import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 
 import {TEEPortal} from "@oxide/TEEPortal.sol";
-import {IPredicate} from "@oxide/IPredicate.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {INitroValidator} from "@oxide/lib/TEERegistrationLib.sol";
 
@@ -29,9 +28,9 @@ import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@oxide/generated
  *
  * @dev Layering:
  *      - Shared, version-independent deps are INPUTS, not deployed here: the test token
- *        (`OXIDE_TOKEN`), `OXIDE_CERT_MANAGER`, `OXIDE_NITRO_VALIDATOR`, `OXIDE_PREDICATE`. The
- *        shared-L1 forge script deploys those once per account and publishes them to SSM; the l1
- *        step reads them back as env vars.
+ *        (`OXIDE_TOKEN`), `OXIDE_CERT_MANAGER`, `OXIDE_NITRO_VALIDATOR`. The shared-L1 forge script
+ *        deploys those once per account and publishes them to SSM; the l1 step reads them back as
+ *        env vars.
  *      - The refund verifiers ARE per-version (bound to the version's circuit/VK build), so
  *        they are deployed here and fed into the portal's `AztecWiring`.
  *      - The Aztec L1 wiring (`OXIDE_INBOX/OUTBOX/ROLLUP/REGISTRY` + `OXIDE_ROLLUP_VERSION`) is
@@ -42,7 +41,7 @@ import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@oxide/generated
  *
  *      Real deploy:
  *        OXIDE_OWNER=0x.. OXIDE_TOKEN=0x.. OXIDE_CERT_MANAGER=0x.. OXIDE_NITRO_VALIDATOR=0x.. \
- *        OXIDE_PREDICATE=0x.. OXIDE_INBOX=0x.. OXIDE_OUTBOX=0x.. OXIDE_ROLLUP=0x.. \
+ *        OXIDE_INBOX=0x.. OXIDE_OUTBOX=0x.. OXIDE_ROLLUP=0x.. \
  *        OXIDE_REGISTRY=0x.. OXIDE_ROLLUP_VERSION=N \
  *        forge script script/DeployPortal.s.sol:DeployPortal \
  *          --rpc-url "$L1_RPC_URL" --account oxide-deployer --broadcast
@@ -59,7 +58,6 @@ contract DeployPortal is Script {
     IERC20 token;
     ICertManager certManager;
     INitroValidator nitroValidator;
-    IPredicate predicate;
     IInbox inbox;
     IOutbox outbox;
     IRollup rollup;
@@ -76,7 +74,6 @@ contract DeployPortal is Script {
     i.token = IERC20(vm.envOr("OXIDE_TOKEN", address(0x70CE)));
     i.certManager = ICertManager(vm.envOr("OXIDE_CERT_MANAGER", address(0xCE27)));
     i.nitroValidator = INitroValidator(vm.envOr("OXIDE_NITRO_VALIDATOR", address(0x07A1)));
-    i.predicate = IPredicate(vm.envOr("OXIDE_PREDICATE", address(0x9DEC)));
     i.inbox = IInbox(vm.envOr("OXIDE_INBOX", address(0x1B)));
     i.outbox = IOutbox(vm.envOr("OXIDE_OUTBOX", address(0x0B)));
     i.rollup = IRollup(vm.envOr("OXIDE_ROLLUP", address(0x401)));
@@ -109,7 +106,6 @@ contract DeployPortal is Script {
       i.owner,
       i.certManager,
       i.nitroValidator,
-      i.predicate,
       i.token,
       TEEPortal.AztecWiring({
         inbox: i.inbox,

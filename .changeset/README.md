@@ -18,6 +18,5 @@ Valid package keys (mirrored in `.claude/hooks/routine_artifacts.tsv`):
 - `@oxide/scripts`
 - `@oxide/infra`
 - `@oxide/registration-ui`
-- `@oxide/predicate-docs`
 
 The `Stop` hook (`.claude/hooks/check_changesets.sh`) grep these files to figure out which routine artifacts have a pending bump entry. A lone `README.md` here means "no real changesets yet, don't block".

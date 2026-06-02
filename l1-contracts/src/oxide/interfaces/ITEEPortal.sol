@@ -57,9 +57,7 @@ interface ITEEPortal {
 
   function initialize(bytes32 _l2Bridge) external;
 
-  function deposit(bytes32 _recipientHash, uint256 _amount, bytes calldata _predicateAuth)
-    external
-    returns (bytes32 key, uint256 index);
+  function deposit(bytes32 _recipientHash, uint256 _amount) external returns (bytes32 key, uint256 index);
 
   function freeze() external;
 

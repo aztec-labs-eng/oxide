@@ -71,7 +71,6 @@ interface DeploymentEntry {
   timestamp: string;
   portal: string;
   l2Token: string;
-  predicate: string;
   frozenNotesRefundVerifier: string;
   frozenDepositRefundVerifier: string;
   unprocessedDepositRefundVerifier: string;
@@ -123,7 +122,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     timestamp: new Date().toISOString(),
     portal: tuple.portal,
     l2Token: tuple.l2Token,
-    predicate: tuple.predicate,
     frozenNotesRefundVerifier: tuple.frozenNotesRefundVerifier,
     frozenDepositRefundVerifier: tuple.frozenDepositRefundVerifier,
     unprocessedDepositRefundVerifier: tuple.unprocessedDepositRefundVerifier,

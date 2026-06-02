@@ -15,7 +15,6 @@ export {
 } from './abis/UnprocessedDepositRefundVerifier.js';
 export { MockCertManagerAbi, MockCertManagerBytecode } from './abis/MockCertManager.js';
 export { MockNitroValidatorAbi, MockNitroValidatorBytecode } from './abis/MockNitroValidator.js';
-export { MockPredicateAbi, MockPredicateBytecode } from './abis/MockPredicate.js';
 export { OxideTestERC20Abi, OxideTestERC20Bytecode } from './abis/OxideTestERC20.js';
 export { NitroValidatorAbi, NitroValidatorBytecode } from './abis/NitroValidator.js';
 export { TEEPortalAbi, TEEPortalBytecode } from './abis/TEEPortal.js';

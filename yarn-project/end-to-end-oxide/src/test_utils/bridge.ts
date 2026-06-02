@@ -61,7 +61,6 @@ export interface FreezeResult {
  * and one TEE signer; uses the supplied `RollupSetup` for shared rollup/accounts/wallet/aztecNode access.
  */
 export class Bridge {
-  readonly predicateAddress: EthAddress;
   readonly frozenNotesRefundVerifierAddress: EthAddress;
   readonly frozenDepositRefundVerifierAddress: EthAddress;
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
@@ -87,7 +86,6 @@ export class Bridge {
     /** Aztec address that deployed the L2 contract and consumed the TEE registration. */
     public readonly deployer: AztecAddress,
   ) {
-    this.predicateAddress = l1Contracts.predicateAddress;
     this.frozenNotesRefundVerifierAddress = l1Contracts.frozenNotesRefundVerifierAddress;
     this.frozenDepositRefundVerifierAddress = l1Contracts.frozenDepositRefundVerifierAddress;
     this.unprocessedDepositRefundVerifierAddress = l1Contracts.unprocessedDepositRefundVerifierAddress;

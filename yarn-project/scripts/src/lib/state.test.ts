@@ -284,7 +284,6 @@ describe('VersionState.readDeployment', () => {
     ssm.seed(st.l1Param('test-token-address'), '0xtoken');
     ssm.seed(st.l1Param('cert-manager'), '0xcert');
     ssm.seed(st.l1Param('nitro-validator'), '0xnitro');
-    ssm.seed(st.l1Param('predicate'), '0xpred');
 
     expect(await st.readDeployment()).toEqual({
       portal: '0xportal',
@@ -298,7 +297,6 @@ describe('VersionState.readDeployment', () => {
       token: '0xtoken',
       certManager: '0xcert',
       nitroValidator: '0xnitro',
-      predicate: '0xpred',
     });
   });
 });
