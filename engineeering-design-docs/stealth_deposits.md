@@ -257,3 +257,16 @@ contract Token {
 ```
 
 Later, when consuming notes for transfer or withdrawal, the Token will not only look at unspent notes, but also at persistent storage looking for unclaimed deposits to claim to consume the required balance.
+
+## Weak points
+
+- Nonces can be exhausted. But if we remove nonce and day, then it's impossible for the deposit to be recovered if the resolver doesn't publish.
+- Resolvers make unpaid work (monitoring, l2 publishing, etc)
+  - Griefing
+- If we pick a to high MAX_NONCE, then is it really feasible for recovering deposits if the resolver fails to publish?
+- Relayers can be frontrun, or race among themselves.
+- How will portalForToken in the registry be updated? by whom?
+- How will user entries be updated in the registry? using a k1 signature from the public key?
+- How will resolver entries be updated in the registry? using a k1 signature from the public key?
+- Should we remove recipientHash and instead do everything with the recoveryAddress?
+  - Probably more expensive to claim on l2, since it requires a signature. But removes L2 address from the registry.
