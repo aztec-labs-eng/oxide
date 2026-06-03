@@ -4,7 +4,7 @@
 
 This document defines the Oxide withdrawal system with built-in tipping to incentivise:
 
-- **Processors** to execute L2 → L1 withdrawals
+- **Processors** to finish claiming the L2 → L1 message on L1
 - **Provers** to submit proofs early
 
 The system is designed such that:
@@ -77,7 +77,7 @@ contentHash = sha256ToField(
 
 ### Discoverability
 
-L2 emits a private log containing:
+Upon withdraw a user emits a private **unencrypted** log containing:
 
 ```text
 prefix
