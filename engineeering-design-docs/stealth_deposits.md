@@ -24,9 +24,9 @@ let sharedSecret = derive_sh(recipientPublicKey, resolverPrivateKey, day, nonce)
 let recipientHash = hash(sharedSecret || recipientL2Address);
 ```
 
-Day and nonce are rate limiters, meant to create a set of ephemeral resolver addresses to mix create the shared secret. This rate limit allows the recipient to discover by himself his own deposits, in case the resolver fails to communicate the resolution.
+Day and nonce are rate limiters, meant to create a bounded set of ephemeral resolver addresses uses to create the shared secret. This rate limit allows the recipient to discover by himself his own deposits, in case the resolver fails to communicate the resolution.
 
-The resulting `recipientHash` can only be associated with the `recipientL2Address` by the resolver and the recipient.
+The resulting `recipientHash` can only be associated with the `recipientL2Address` by the resolver, the recipient, the sender, the sender wallet and the l2 node the sender wallet contacts with during name resolution.
 
 We will also have a more typical stealth address derivation on top of `recipientHash` for the funds recovery address:
 
