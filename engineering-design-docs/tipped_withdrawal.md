@@ -1,6 +1,6 @@
-# Oxide Tipped Withdrawal Design
+# Atlatl - Tipped Withdrawal
 
-## 1. Summary
+## Summary
 
 This document defines the Oxide withdrawal system with built-in tipping to incentivise:
 
@@ -15,28 +15,45 @@ The system is designed such that:
 
 ---
 
-## 2. Design Principles
+## Components
 
-- **Single canonical withdrawal format** (no legacy paths)
-- **Permissionless execution** via Pool
-- **Deterministic reward attribution**
-- **Clear separation of concerns**:
+The system is split into three components with distinct responsibilities:
 
-```
-Pool = accounting + batching + claim verification
-Portal = custody + message/signature/proof verification + token release
-Governance/SubsidyManager = reward policy
-```
+### 1. Pool = accounting + batching + claim verification
 
-Terminology:
+The Pool coordinates processor and prover rewards. It never verifies withdrawal messages itself and never holds custody of user funds.
 
-- **Tip**: user-funded amount deducted from the withdrawal/refund amount.
-- **Subsidy**: funded amount paid by the SubsidyManager.
-- **Reward**: total amount earned by a processor or prover, i.e. `tip + subsidy`.
+### 2. Portal = custody + message/signature/proof verification + token release
+
+The Portal remains the source of truth for withdrawal validity and token custody.
+
+The Portal does not determine reward policy and does not track prover claims.
+
+### 3. Governance/SubsidyManager = reward policy
+
+Governance controls reward policy through the SubsidyManager.
+
+The SubsidyManager does not verify withdrawals and does not hold user funds.
 
 ---
 
-## 3. Data Model
+## Terminology
+
+- **Processor**: permissionless actor that submits withdrawal/refund finalisation transactions through the Pool.
+- **Prover**: actor that submits epoch or partial epoch proofs, making withdrawals consumable and potentially earning prover rewards.
+- **Tip**: user-funded amount deducted from the withdrawal/refund amount.
+- **Subsidy**: funded amount paid by the SubsidyManager.
+- **Reward**: total amount earned, i.e. `tip + subsidy`.
+  - **Processor reward**: processorTip + processorSubsidy.
+  - **Prover reward**: proverTip + proverSubsidy.
+- **Reward target**: governance-configured target used by subsidy policy.
+- **Processor minimum reward**: processor-supplied per-withdrawal floor passed to Pool processing APIs.
+- **Portal escrow**: user withdrawal funds held by the Portal, including user-funded tips until released.
+- **Subsidy reserve**: funds held by the SubsidyManager for subsidy payouts.
+
+---
+
+## Data Model
 
 ### Canonical withdrawal format
 
@@ -103,7 +120,7 @@ This enables:
 
 ---
 
-## 4. L2 Flow
+## L2 Flow
 
 1. User selects:
    - recipient
@@ -120,13 +137,13 @@ This enables:
 
 ---
 
-## 5. Prover Flow
+## Prover Flow
 
 For each epoch, a prover estimates the maximum claimable prover reward that would become available if they submitted a proof for a given sub-epoch length. If the expected reward exceeds the proof submission and reward claim costs, the prover submits a (partial) epoch proof containing consecutive checkpoints up to the latest checkpoint they want to prove.
 
-After the proof is accepted, the prover can claim rewards for withdrawals that became consumable because of that proof.
+After the epoch is proven, the prover can claim rewards for withdrawals that became consumable because of that proof.
 
-See [Prover Economics](#18-prover-economics) for how profitability is estimated.
+See [Prover Economics](#prover-economics) for how profitability is estimated.
 
 ### Claim API
 
@@ -171,24 +188,32 @@ Later proofs that also contain the withdrawal do not receive the withdrawal’s 
 
 ### Eligibility Verification
 
-1. Derive the checkpoint position `P` from the message's `messageLeafIndex` within the epoch tree:
+1. Confirm the epoch is closed:
+
+```solidity
+Rollup.getCurrentEpoch() > epoch
+```
+
+This ensures the set of provers that submitted the eligible proof length is final, so the Pool can compute each prover’s proportional share using a stable summedShares.
+
+2. Derive the checkpoint position `P` from the message's `messageLeafIndex` within the epoch tree:
 
 ```solidity
 checkpointIndex = messageLeafIndex >> (path.length - OUT_HASH_TREE_HEIGHT);
 P = checkpointIndex + 1;
 ```
 
-2. Prove that the withdrawal message `M` is included in the Outbox by providing a Merkle proof against `Outbox.epochs[epoch].roots[L - 1]`
+3. Prove that the withdrawal message `M` is included in the Outbox by providing a Merkle proof against `Outbox.epochs[epoch].roots[L - 1]`
 
-3. Establish `L` is the smallest submitted length covering it:
+4. Establish `L` is the smallest submitted length covering it:
 
 - check `subEpoch[L].summedShares > 0`,
 - and `Outbox.epochs[epoch].roots[L' - 1] == 0` for every `L'` in `[P, L-1]`
 
-> **Why is `Outbox.roots[L' - 1] == 0` ignored?**
-> `subEpoch[length]` is updated for every accepted proof submission of that length. However, `Outbox.roots[length - 1]` is only written when the proof extends the currently proven tip of the epoch. As a result, a proof may contribute shares to subEpoch[length] without making the withdrawals consumable earlier than a longer proof.
+> **Why checking `Outbox.epochs[epoch].roots[L' - 1] == 0`?**
+> `subEpoch[length]` is updated for every accepted proof submission of that length. However, `Outbox.epochs[epoch].roots[length - 1]` is only written when the proof extends the currently proven tip of the epoch. So if a shorter proof is submitted after a longer proof, subEpoch[length] will record the prover id, but roots[length - 1] in the Outbox will remain zero.
 
-4. Verify that the prover is in the set:
+5. Verify that the prover is in the set:
 
 ```solidity
 getHasSubmitted(epoch, L, prover)
@@ -226,7 +251,7 @@ This prevents the same prover from claiming the same withdrawal reward more than
 
 ---
 
-## 6. Processor Flow
+## Processor Flow
 
 Processors monitor withdrawal logs and wait until the relevant message becomes consumable from the Outbox.
 
@@ -238,7 +263,7 @@ For each candidate withdrawal, the processor:
 4. estimates processor reward and gas cost
 5. submits a batch to the Pool once processing is profitable
 
-See [Processor Economics](#17-processor-economics) for how profitability is estimated.
+See [Processor Economics](#processor-economics) for how profitability is estimated.
 
 ### Pool APIs
 
@@ -268,16 +293,10 @@ function processWithdrawalsAllowingSkip(
 ) external returns (ProcessResult[] memory results);
 ```
 
-`minProcessorReward` is a per-withdrawal minimum. For each successfully processed withdrawal:
+`minProcessorReward` is the processor's per-withdrawal minimum. For each successfully processed withdrawal:
 
 ```text
 processorReward >= minProcessorReward
-```
-
-The Pool also enforces the protocol minimum:
-
-```text
-processorReward >= minProcessorTip[token]
 ```
 
 If a processor wants to process withdrawals for multiple tokens, it calls the Pool once per Portal/token.
@@ -289,17 +308,19 @@ For each withdrawal:
 1. Query subsidy from the SubsidyManager:
 
 ```solidity
-extraProcessorSubsidy =
-  subsidyManager.withdrawalSubsidy(
-    portal,
-    content,
-    totalProcessorSubsidy
-  );
+struct WithdrawalSubsidyContext {
+  IERC20 token;
+  uint256 epochNumber;
+  uint256 checkpointNumber;
+  uint256 accumulatedBatchSubsidy;
+}
+
+extraProcessorSubsidy = subsidyManager.withdrawalSubsidy(WithdrawalSubsidyContext context, withdrawal.content);
 ```
 
 The Pool maintains totalProcessorSubsidy (step 5) while processing the batch and passes the current accumulated subsidy amount to the SubsidyManager.
 
-The SubsidyManager uses this value to determine whether enough budget remains for the current withdrawal. If the remaining budget is not enough to pay the full configured subsidy, it returns zero rather than a partial subsidy.
+The SubsidyManager uses the context values to determine the subsidy amount. See [Subsidy Model](#subsidy-model) for policy details.
 
 2. Compute processor reward:
 
@@ -307,11 +328,10 @@ The SubsidyManager uses this value to determine whether enough budget remains fo
 processorReward = content.processorTip + extraProcessorSubsidy
 ```
 
-3. Enforce per-withdrawal minimums:
+3. Enforce the processor's per-withdrawal minimum:
 
 ```solidity
 require(processorReward >= minProcessorReward);
-require(processorReward >= minProcessorTip[token]);
 ```
 
 For `processWithdrawals`, failure reverts the whole batch.
@@ -353,7 +373,7 @@ Semantically, the processor reward is calculated per successfully processed with
 
 ---
 
-## 7. Portal Responsibilities
+## Portal Responsibilities
 
 Withdrawal verification remains the same:
 
@@ -399,7 +419,7 @@ This allows subsidy-only processing through the Pool while preventing direct cal
 
 ---
 
-## 8. Subsidy Model
+## Subsidy Model
 
 ### Funding
 
@@ -407,27 +427,30 @@ Subsidies are funded by a governance-controlled SubsidyManager.
 
 Subsidy funds are held in the SubsidyManager, not in the Portal. This keeps Portal accounting focused on custody and user-funded tips.
 
-### Responsibilities
-
-```text
-Governance/SubsidyManager = reward policy
-```
-
 Governance configures:
 
-- `minProcessorTip[token]`
 - subsidy policy per token / Portal / operation type
 - subsidy budgets and caps
 
-### Default Subsidy Policy
+### Subsidy Allocation
 
-The recommended initial subsidy policy is a top-up to the minimum processor reward:
+Subsidy allocation is coordinated by the Pool during batch processing. The Pool provides withdrawal context to the SubsidyManager, but subsidy release still happens only after the Portal successfully accepts the withdrawal.
 
-```text
-targetReward = minProcessorTip[token]
-```
+The Pool maintains the running total subsidy already allocated in the current batch:
 
 ```solidity
+uint256 totalProcessorSubsidy;
+```
+
+The SubsidyManager uses `totalProcessorSubsidy` to determine how much budget remains for the current batch. It may also use `epochNumber` and `checkpointNumber` for contextual policy, such as age-based subsidies, migration support, or incident response for a known checkpoint range. These values are policy inputs, not independent validity proofs. If the remaining budget is not enough to pay the full configured subsidy for the current withdrawal, it returns zero rather than a partial subsidy.
+
+### Default Subsidy Policy
+
+The recommended initial subsidy policy is a top-up to a governance-configured target processor reward:
+
+```solidity
+targetReward = targetProcessorReward[token][operationType]
+
 extraProcessorSubsidy =
   min(
     max(0, targetReward - processorTip),
@@ -437,29 +460,19 @@ extraProcessorSubsidy =
 
 This means the SubsidyManager only pays what is needed to bring the processor reward up to the target, subject to a configured cap.
 
-This also handles the case where governance increases `minProcessorTip[token]` after a withdrawal was created. Older withdrawals can still be processed if the SubsidyManager funds the difference.
+If governance increases the target after a withdrawal was created, older withdrawals can receive a higher subsidy if budget and caps allow it. If the SubsidyManager does not fund the difference, the withdrawal is still processable by any processor willing to accept the lower reward.
 
-For prover rewards, the same model can be used:
+For prover rewards, subsidies top up the withdrawal’s total prover reward bucket, not each prover individually. The resulting reward is split pro-rata using the same shares / summedShares ratio (`proverShareFraction`) as the user-funded prover tip:
 
 ```solidity
-extraProverSubsidy =
+proverSubsidy =
   min(
-    configuredProverSubsidy[token][operationType],
-    availableBudget
+    max(0, targetProverReward - proverTip),
+    maxProverSubsidy[token][operationType]
   )
+
+claimable = proverSubsidy * proverShareFraction
 ```
-
-### Subsidy Allocation
-
-Subsidy allocation is coordinated by the Pool during batch processing.
-
-The Pool maintains the running total subsidy already allocated in the current batch:
-
-```solidity
-uint256 totalProcessorSubsidy;
-```
-
-The SubsidyManager uses `totalProcessorSubsidy` to determine how much budget remains for the current batch. If the remaining budget is not enough to pay the full configured subsidy for the current withdrawal, it returns zero rather than a partial subsidy.
 
 ### Guarantees
 
@@ -467,21 +480,17 @@ The SubsidyManager uses `totalProcessorSubsidy` to determine how much budget rem
 - Subsidies are optional and depend on available SubsidyManager budget.
 - Processors can enforce their minimum acceptable reward through `minProcessorReward`.
 
-### minProcessorTip Handling
+### Processor Reward Target Handling
 
-The Pool checks the total processor reward against `minProcessorTip[token]`:
+Processor reward targets are subsidy-policy inputs, not Pool-level validity rules.
 
-```solidity
-require(
-  content.processorTip + extraProcessorSubsidy >= minProcessorTip[token]
-);
-```
+The Pool asks the SubsidyManager for the extra subsidy, then enforces only the processor's chosen `minProcessorReward`. If the user-funded tip plus returned subsidy is below the target, the Pool still allows the withdrawal to be processed as long as it satisfies `minProcessorReward`.
 
-This allows governance to raise `minProcessorTip[token]` without permanently stranding already-created withdrawals, as long as the SubsidyManager funds the difference.
+This avoids stranding low-tip withdrawals. Governance can refuse to subsidize them by returning zero subsidy, but it does not prevent a processor from processing them voluntarily.
 
 ---
 
-## 9. Refund Flows
+## Refund Flows
 
 All refund flows are supported by Atlatl:
 
@@ -537,7 +546,7 @@ A future component can provide a marketplace or relay layer where users publish 
 
 ---
 
-## 10. Processor Economics
+## Processor Economics
 
 For a processor to profit from processing withdrawals, the expected processor reward should exceed the batch processing cost.
 
@@ -550,8 +559,7 @@ processorReward = processorTip + extraProcessorSubsidy
 For a batch:
 
 ```text
-expectedReward =
-  sum(processorTip + extraProcessorSubsidy)
+expectedReward = sum(processorTip + extraProcessorSubsidy)
 ```
 
 The batch is profitable when:
@@ -580,39 +588,35 @@ minProcessorReward
 
 ---
 
-## 11. Prover Economics
+## Prover Economics
 
 For a prover to profit from submitting an early partial proof, the expected reward should exceed the proof submission and claim costs.
+
+For a candidate proof length `L`, the prover first determines which withdrawals would become eligible for rewards if that proof were submitted.
+
+Withdrawals that are already covered by an earlier eligible proof length do not contribute reward to length `L`.
 
 The maximum claimable reward for a proof length is:
 
 ```text
-maximumClaimableReward =
-  sum(proverTip + extraProverSubsidy)
+maximumClaimableReward = sum(proverTip + extraProverSubsidy)
 ```
 
-over withdrawals that would become consumable because of that proof.
+over withdrawals whose eligible reward bucket would be `L`.
 
-However, the exact claim amount cannot be known at submission time because the final share distribution depends on all accepted contributors to the eligible reward bucket.
+The prover should then estimate its share of that reward:
 
-A prover should estimate:
-
-```text
-expectedReward =
-  expectedShareFraction * maximumClaimableReward
-```
-
-where:
-
-```text
-0 < expectedShareFraction <= 1
+```test
+existingShares = RewardLib.subEpoch[L].summedShares
+myShares = shares contributed by the new proof
+expectedShareFraction = myShares / (existingShares + myShares)
+expectedReward = expectedShareFraction * maximumClaimableReward
 ```
 
 The proof is profitable when:
 
 ```text
-expectedReward >
-  proofSubmissionCost + claimCost
+expectedReward > proofSubmissionCost + claimCost
 ```
 
 where:
@@ -629,9 +633,11 @@ Rollup.submitEpochRootProof ≈ 1.8M gas
 Pool.claimProverRewards = TBD
 ```
 
+Note that the exact claim amount cannot be known in advance. Additional provers may submit proofs of the same eligible length before the epoch closes, increasing `summedShares` and reducing each prover's eventual reward share.
+
 ---
 
-## 12. Setup
+## Setup
 
 Deployment order:
 
@@ -674,20 +680,20 @@ The `portal.tipPool() == address(this)` check is only required at registration. 
 
 Governance initiates Portal registration and configures subsidy policy:
 
-- `minProcessorTip[token][operationType]`
+- `targetProcessorReward[token][operationType]`
 - `maxProcessorSubsidy[token][operationType]`
-- `minProverTip[token][operationType]`
+- `targetProverReward[token][operationType]`
 - `maxProverSubsidy[token][operationType]`
 
 ---
 
-## 13. Tasks
+## Tasks
 
 - Update withdrawal content and message encoding.
 - Update Portal withdrawal handling.
-- Implement SubsidyManager.
 - Implement Pool registration.
 - Implement Pool batch withdrawal processing.
+- Implement SubsidyManager.
 - Implement prover reward claims.
 - Add batch tipped refunds support.
 - Add processor script.
