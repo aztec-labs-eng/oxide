@@ -46,6 +46,7 @@ For a given ENS domain name, like zk.money, a registry contract is deployed. Thi
 ```solidity
 struct User {
     l2Address: L2Address,
+    rollupVersion: uint32, // To be updated in tandem with l2Address
     publicKey: K1Point,
     resolver: address,
     relayerTipBps: uint32,
@@ -53,12 +54,12 @@ struct User {
 
 struct Resolver {
     publicKey: K1Point,
-    url: string
+    url: string,
+    portalRegistry: address, // Maps token => portal
 }
 
 mapping(NameHash => User) public users;
 mapping(address => Resolver) public resolvers;
-mapping(address => address) public portalForToken;
 
 ```
 
@@ -92,6 +93,9 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
     User storage user = this.users[nameHash];
     Resolver storage resolver = this.resolvers[user.resolver];
 
+    // The user has not yet migrated to the version that the portals support
+    assert(resolver.portalRegistry.rollupVersion() == user.rollupVersion);
+
     (Proof proof, PublicInputs publicInputs) = decodeResponse(response);
 
     (bytes32 recipientHash, address recoveryAddress, uint32 day, K1Point userPublicKey, K1Point resolverPublicKey, L2Address userL2Address) = decodePublicInputs(publicInputs);
@@ -104,7 +108,7 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
     assert(userL2Address = user.l2Address);
 
     // Predict the create2 address
-    address derived = deriveDepositAddress(recipientHash, recoveryAddress, user.relayerTipBps, this);
+    address derived = deriveDepositAddress(recipientHash, recoveryAddress, user.relayerTipBps, resolver.portalRegistry);
 
     return abi.encode(derived);
 }
@@ -192,13 +196,15 @@ contract StealthDeposit {
     bytes32 public immutable recipientHash;
     address public immutable recoveryAddress;
     uint32 public immutable tipBps;
-    address public immutable registry;
+    address public immutable portalRegistry;
+    mapping(bytes32 => bool) usedNonces;
 
-    constructor(bytes32 _recipientHash, address _recoveryAddress, uint32 _tipBps, address _registry) {
+    constructor(bytes32 _recipientHash, address _recoveryAddress, uint32 _tipBps, address _portalRegistry) {
         recipientHash = _recipientHash;
+        rollupVersion = _rollupVersion;
         recoveryAddress = _recoveryAddress;
         tipBps = _tipBps;
-        registry = _registry;
+        portalRegistry = _portalRegistry;
     }
 
     function sweep(address token, address relayer) {
@@ -207,8 +213,9 @@ contract StealthDeposit {
 
         uint256 tip = computeTip(balance);
         uint256 deposit = balance - tip;
+        // Might need some subsidy here using the same mechanism as withdrawals
 
-        uint256 portal = registry.portalForToken(token);
+        uint256 portal = portalRegistry.portalForToken(token);
         token.approve(portal, deposit);
         let inbox_index = portal.deposit(this.recipientHash, deposit);
 
@@ -217,12 +224,13 @@ contract StealthDeposit {
         token.transfer(relayer, tip);
     }
 
-    function recover(bytes signature, address target, address token) {
+    function recover(bytes signature, address target, address token, bytes32 nonce) {
         uint256 balance = ERC20(token).balanceOf(this);
         assert(balance > 0);
+        assert(!usedNonces[nonce]);
 
-        // Maybe we need to prevent signature reuse with a nonce
-        assert(this.recoveryAddress == recover_signer(signature, target, token));
+        assert(this.recoveryAddress == recover_signer(signature, target, token, nonce));
+        usedNonces[nonce] = true;
 
         token.transfer(target, balance);
     }
@@ -258,15 +266,75 @@ contract Token {
 
 Later, when consuming notes for transfer or withdrawal, the Token will not only look at unspent notes, but also at persistent storage looking for unclaimed deposits to claim to consume the required balance.
 
-## Weak points
+## Weak points and possible answers
 
-- Nonces can be exhausted. But if we remove nonce and day, then it's impossible for the deposit to be recovered if the resolver doesn't publish.
+- MAX_NONCE
+  - See explorations below
 - Resolvers make unpaid work (monitoring, l2 publishing, etc)
-  - Griefing
-- If we pick a to high MAX_NONCE, then is it really feasible for recovering deposits if the resolver fails to publish?
+  - Initially we'll run a resolver, so it's fine. For third party resolvers maybe the user has to pay them?
 - Relayers can be frontrun, or race among themselves.
-- How will portalForToken in the registry be updated? by whom?
-- How will user entries be updated in the registry? using a k1 signature from the public key?
-- How will resolver entries be updated in the registry? using a k1 signature from the public key?
-- Should we remove recipientHash and instead do everything with the recoveryAddress?
-  - Probably more expensive to claim on l2, since it requires a signature. But removes L2 address from the registry.
+  - Pretty much unavoidable i think.
+- How will user entries be created in the registry?
+  - Up to the domain owner to decide. Orthogonal to deposit design.
+- How will user entries be updated in the registry?
+  - using a k1 signature from the public key?
+- How will resolver entries be created in the registry?
+  - I'd say anybody can input an entry, given that resolvers should be permissionless and users can choose.
+- How will resolver entries be updated in the registry?
+  - using a k1 signature from the public key?
+
+## Explorations
+
+### MAX_NONCE
+
+Computing the expected address for all nonces possible in a day is the heavy part of brute force discovery. We can do around 4k nonces per core per second in wasm, and up to 10k nonces per core per second if we don't care about constant time computations.
+
+Checking the balance of those addresses after is pretty much a non issue compared with computing the addresses: we can check 1.5M balances per second on alchemy with the free tier with a bespoke multicall implementation for balance checks.
+
+That means that we can realistically check 1M nonces every 30 seconds. A MAX_NONCE of around 1M should strike a good balance of feasible brute force recovery and enough space to avoid somebody exhausting your nonces (provided the resolver rate limits ips, etc).
+
+## Units of work
+
+### 1. Stealth deposit contract
+
+Development of the stealth deposit contract to be used by the name registry.
+Needs to also consider:
+
+- Swapping tokens before portalling
+- Tip subsidy (probably syncing with the withdrawals team)
+- Interfacing with the deposit portals
+
+### 2. Name registry and core resolver logic
+
+The ENS compatible name registry and the resolution logic as a library. Do not consider resolver infra or the honk proof. Use a mock verifier initially, to paralellize work.
+
+### 3. Resolution circuit
+
+The honk circuit that verifies correct resolution of recipient hash and the stealth address.
+
+### 4. Resolver infra
+
+Everything around the core resolution logic. Rate limiting, orchestrating proof generation, DB for nonces, publishing L2 contract and interfacing with it. Chain monitoring for funds arriving to addresses generated and publishing when funds arrive.
+
+### 5. Relayer software
+
+Depends on 1 and 4 to have defined interfaces for sweeping and event formats. The relayer software must corroborate the data in the event and consider if profitable to sweep. If so, do so in a way that minimizes frontrunning if possible. Maybe private mempools?
+
+### 6. Lazy claiming
+
+The oxide token needs to support lazy claiming of deposits, a utility function to record unspent deposits, etc.
+
+### 7. App integration
+
+Depends on 4 and 6. Notifications notes will be discovered from the work in 4, and a new token API appears after unit of work 6 to add the deposit to the token.
+
+### 8. Recovery kit - Deposits
+
+The recovery kit must allow users to find stealth deposits without collaboration from the resolver. It should be able to allow users to recover funds stuck in any state, however the execution time will vary depending on the task. Some possible states:
+
+- I have a reminder note for a deposit address that hasn't been swept or that can't be swept.
+- Somebody sent funds to me, resolver didn't publish, but I know the deposit address
+- Somebody sent funds to me, resolver didn't publish, i don't know to which address but i know when
+- Somebody sent funds to me, resolver didn't publish, i don't know to which address nor exactly when
+
+The UI should be flexible enough to accommodate all states.
