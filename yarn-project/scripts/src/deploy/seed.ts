@@ -1,3 +1,4 @@
+import { parseEnvFlag } from '../lib/aws_env.js';
 import { VersionState } from '../lib/state.js';
 import { type SeedArgs, parseSeedArgs } from './cli_args.js';
 import { accountGuard } from './guards.js';
@@ -37,7 +38,8 @@ export function validateSeedInputs(a: SeedArgs): { aztecNodeUrl: string; sponsor
 
 export async function seed(args: readonly string[]): Promise<void> {
   const a = parseSeedArgs(args);
-  const state = VersionState.forDev(a.version);
+  const env = parseEnvFlag(args);
+  const state = VersionState.forEnv(env, a.version);
   process.stderr.write(`\noxide seed-version: env=${state.env} version=${a.version}\n`);
   await accountGuard(state);
 

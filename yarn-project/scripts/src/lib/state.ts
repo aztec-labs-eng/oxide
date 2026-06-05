@@ -8,7 +8,7 @@ import { cliCredentialProvider } from './credentials.js';
  * write goes through here, so a laptop run and a CI run touch byte-identical state and the deploy's
  * idempotency model lives in one typed place.
  *
- * Layout (env defaults to `dev`, the only wired env):
+ * Layout (env is one of `local` / `dev` / `mitch`):
  *   /oxide/<env>/l1/*            shared L1 handles, read-only here (written by oxide-infra)
  *   /oxide/<env>/shared/*        shared infra handles, read-only here
  *   /oxide/<env>/versions/<v>/*  this version's seed inputs (read) + deploy outputs (read/write)
@@ -16,7 +16,7 @@ import { cliCredentialProvider } from './credentials.js';
  * Secrets (Secrets Manager): the L1 RPC URL (embeds a provider API key) and the bridge deployer key.
  */
 
-export type DeployEnv = 'local' | 'dev';
+export type DeployEnv = 'local' | 'dev' | 'mitch';
 
 const DEFAULT_REGION = 'us-east-1';
 
@@ -97,15 +97,21 @@ export class VersionState {
     this.env = env;
   }
 
-  /** Build a `VersionState` with real `dev` AWS clients in us-east-1. */
-  static forDev(version: string): VersionState {
+  /** Build a `VersionState` with real AWS clients in us-east-1 for the given env (SSM/Secrets under
+   * `/oxide/<env>/…` and `oxide/<env>/…`). */
+  static forEnv(env: DeployEnv, version: string): VersionState {
     const credentials = cliCredentialProvider();
     return new VersionState(
       version,
       new SSMClient({ region: DEFAULT_REGION, credentials }),
       new SecretsManagerClient({ region: DEFAULT_REGION, credentials }),
-      'dev',
+      env,
     );
+  }
+
+  /** Build a `VersionState` with real `dev` AWS clients in us-east-1. */
+  static forDev(version: string): VersionState {
+    return VersionState.forEnv('dev', version);
   }
 
   // ── Parameter-name helpers ──────────────────────────────────────────────────

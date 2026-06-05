@@ -2,7 +2,9 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { parseEnvFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
+import type { DeployEnv } from '../lib/state.js';
 import { VersionState } from '../lib/state.js';
 import { run as smoke } from '../post_deploy/smoke.js';
 import { type DeployArgs, type Step, parseDeployArgs, selectSteps } from './cli_args.js';
@@ -29,7 +31,6 @@ import { run as updateEnvRegistry } from './update_env_registry.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
-const DEV_ENV = 'dev' as const;
 
 function log(msg: string): void {
   process.stderr.write(`${msg}\n`);
@@ -51,8 +52,8 @@ async function requireEnclave(state: VersionState): Promise<void> {
   }
 }
 
-async function runStep(step: Step, a: DeployArgs, state: VersionState): Promise<void> {
-  const opts = { env: DEV_ENV, version: a.version, force: a.force, plan: a.plan };
+async function runStep(step: Step, a: DeployArgs, state: VersionState, env: DeployEnv): Promise<void> {
+  const opts = { env, version: a.version, force: a.force, plan: a.plan };
   switch (step) {
     case 'build':
       runShellStep('build.sh', []);
@@ -105,10 +106,11 @@ function toolsFor(steps: readonly Step[]): string[] {
 
 async function deploy(args: readonly string[]): Promise<void> {
   const a = parseDeployArgs(args);
-  const state = VersionState.forDev(a.version);
+  const env = parseEnvFlag(args);
+  const state = VersionState.forEnv(env, a.version);
   const steps = selectSteps(a);
 
-  log(`\noxide per-version deploy: env=${DEV_ENV} version=${a.version} region=${region()} steps=${steps.join(',')}`);
+  log(`\noxide per-version deploy: env=${env} version=${a.version} region=${region()} steps=${steps.join(',')}`);
 
   requireTools(toolsFor(steps));
   // The account guard needs AWS; a build-only run doesn't.
@@ -119,7 +121,7 @@ async function deploy(args: readonly string[]): Promise<void> {
 
   for (const step of steps) {
     log(`\n════════ ${step} ════════`);
-    await runStep(step, a, state);
+    await runStep(step, a, state, env);
   }
 
   if (!a.plan && !a.only) {

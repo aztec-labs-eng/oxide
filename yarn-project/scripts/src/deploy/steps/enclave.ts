@@ -33,13 +33,13 @@ export async function run(opts?: StepOpts): Promise<void> {
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   const force = opts?.force ?? process.argv.includes('--force');
 
-  if (env !== 'dev') {
-    throw new Error(`03-enclave: only --env dev is wired today (got --env ${env}).`);
+  if (env !== 'dev' && env !== 'mitch') {
+    throw new Error(`03-enclave: only the AWS envs (dev, mitch) are wired today (got --env ${env}).`);
   }
   if (!version) {
-    throw new Error('--env dev requires --version <v> (per-version SSM scope, e.g. --version v4).');
+    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
-  const state = VersionState.forDev(version);
+  const state = VersionState.forEnv(env, version);
 
   if (!force && (await state.hasEnclave())) {
     console.log(`Enclave for '${version}' already staged: ${await state.getEnclaveUrl()}`);

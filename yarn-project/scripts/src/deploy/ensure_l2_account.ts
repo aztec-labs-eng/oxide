@@ -5,7 +5,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import * as accountStore from '../lib/account_store.js';
 import {
   devL2OperatorParam,
-  hydrateProcessEnvForDev,
+  hydrateProcessEnvFor,
   parseEnvFlag,
   parseStringFlag,
   readDevL2OperatorAddress,
@@ -41,22 +41,22 @@ import type { StepOpts } from './cli_args.js';
 
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
-  if (env !== 'dev') {
-    throw new Error(`ensure_l2_account: only --env dev is wired today (got --env ${env}).`);
+  if (env !== 'dev' && env !== 'mitch') {
+    throw new Error(`ensure_l2_account: only the AWS envs (dev, mitch) are wired today (got --env ${env}).`);
   }
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   if (!version) {
-    throw new Error('--env dev requires --version <v> (per-version SSM scope, e.g. --version v4).');
+    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
   const alias = `operator-${version}`;
-  const operatorParam = devL2OperatorParam(version);
+  const operatorParam = devL2OperatorParam(env, version);
 
-  console.log(`--env dev: hydrating version '${version}' config from SSM...`);
-  await hydrateProcessEnvForDev(version);
+  console.log(`--env ${env}: hydrating version '${version}' config from SSM...`);
+  await hydrateProcessEnvFor(env, version);
 
   const [cachedAddress, cachedSecret] = await Promise.all([
-    readDevL2OperatorAddress(version),
-    readDevL2OperatorSecret(version),
+    readDevL2OperatorAddress(env, version),
+    readDevL2OperatorSecret(env, version),
   ]);
 
   if (cachedAddress && cachedSecret) {
@@ -111,7 +111,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // SSM PutParameter with Overwrite=false: if a concurrent runner already pinned a different
   // operator, this throws ParameterAlreadyExists and we surface the race instead of overwriting.
-  await writeDevL2OperatorAccount(version, {
+  await writeDevL2OperatorAccount(env, version, {
     address: account.address.toString(),
     secret: secret.toString(),
     salt: salt.toString(),
