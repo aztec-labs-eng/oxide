@@ -322,6 +322,36 @@ SubsidyManager releases prover subsidies:
 subsidyManager.release(token, totalSubsidy, prover);
 ```
 
+### Optional First-Prover Capture
+
+A prover can optionally prove that it was the first prover to submit a proof for a given epoch and proof length. This is an atomic route that uses transient storage, so both calls must happen in the same transaction as the proof submission:
+
+```text
+Pool.prepareFirstProver(epoch, L, prover)
+Rollup.submitEpochRootProof(...)
+Pool.recordFirstProver(epoch, L, prover)
+```
+
+`prepareFirstProver` checks that no proof of length `L` has been submitted yet:
+
+```solidity
+require(subEpoch[L].summedShares == 0);
+tstore(firstProverKey(epoch, L, prover), true);
+```
+
+`recordFirstProver` checks that the transient flag was set, that the prover submitted the proof, and that no first prover has already been recorded:
+
+```solidity
+require(tload(firstProverKey(epoch, L, prover)) == true);
+require(getHasSubmitted(epoch, L, prover));
+require(firstProvers[epoch][L] == 0);
+firstProvers[epoch][L] = prover;
+```
+
+If `firstProvers[epoch][L]` is set, that prover is entitled to the full prover tip and prover subsidy for withdrawals whose eligible reward bucket is `L`. Other provers at the same length cannot claim a share of those rewards.
+
+This route is optional. If the first prover does not use it before submitting the proof, later provers cannot retroactively mark themselves as first because `subEpoch[L].summedShares` is already non-zero. In that case, prover rewards for length `L` fall back to the normal pro-rata split by shares.
+
 ---
 
 ## Processor Flow
