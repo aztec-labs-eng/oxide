@@ -2,6 +2,8 @@
 
 ## Summary
 
+Quick excalidraw: https://excalidraw.com/#json=wx71hN1SeG52_48eBbzzW,GHhQXJefreCBdpR6WmEptg
+
 This document defines the Oxide stealth deposit system, to achieve:
 
 - ENS-CCIP resolution of deposit addresses
