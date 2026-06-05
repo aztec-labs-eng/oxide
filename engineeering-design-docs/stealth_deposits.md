@@ -165,16 +165,10 @@ Whenever the resolver creates a recipient_hash and recovery_address, he predicts
 contract Publisher {
 
     #[private]
-    fn publish_resolution_and_create_reminder(recipient: AztecAddress, shared_secret: Field, recovery_address: Field, tip_bps: Field, registry: EthAddress) {
-        create_reminder_note(recipient, shared_secret, tip_bps, registry);
+    fn publish_resolution_and_create_reminder(recipient: AztecAddress, shared_secret: Field, recovery_address: Field, tip_bps: Field, portal_registry: EthAddress) {
+        create_reminder_note(recipient, shared_secret, tip_bps, portal_registry);
         let recipient_hash = compute_recipient_hash(recipient, shared_secret);
-        self.publish_resolution(recipient_hash, recovery_address, tip_bps, registry);
-    }
-
-    #[public]
-    #[only_self]
-    fn publish_resolution(recipient_hash: Field, recovery_address: Field, tip_bps: Field, registry: EthAddress) {
-        self.context.emit_public_log([recipient_hash, recovery_address, tip_bps, registry]);
+        emit_private_unencrypted_log(self.context, [recipient_hash, recovery_address, tip_bps, portal_registry]);
     }
 
 }
