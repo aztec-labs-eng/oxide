@@ -5,7 +5,7 @@ import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode, NodeInfo } from '@aztec/aztec.js/node';
 import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
-import type { AccountManager } from '@aztec/aztec.js/wallet';
+import { type AccountManager, ContractInitializationStatus } from '@aztec/aztec.js/wallet';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
@@ -147,6 +147,31 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
     portal: portal!,
     l2Token: l2Token!,
   };
+}
+
+/**
+ * Deploy a Schnorr account on the live rollup via the sponsored fee, but only when it is not already
+ * initialized there. A persisted keypair does not imply the account contract is live on the rollup the
+ * node currently serves: a clean-room run rebuilds the rollup while the `.accounts/` store survives, so an
+ * account deployed against the prior rollup is a stale handle whose constructor — which emits the Schnorr
+ * signing-key note the entrypoint reads — never ran on the fresh rollup. Sending any tx from it then fails
+ * private execution with `Failed to get a note`. Gating on `getContractMetadata().initializationStatus`
+ * keeps provisioning idempotent: deploy when UNINITIALIZED, no-op when already INITIALIZED.
+ */
+export async function ensureAccountDeployed(
+  alias: string,
+  account: AccountManager,
+  wallet: EmbeddedWallet,
+  paymentMethod: SponsoredFeePaymentMethod,
+): Promise<void> {
+  const { initializationStatus } = await wallet.getContractMetadata(account.address);
+  if (initializationStatus === ContractInitializationStatus.INITIALIZED) {
+    return;
+  }
+  console.log(`  ${alias} not initialized on the live rollup; deploying (sponsored, real proof, ~10s)...`);
+  const deployMethod = await account.getDeployMethod();
+  const { receipt } = await deployMethod.send({ from: NO_FROM, fee: { paymentMethod } });
+  console.log(`  ${alias} deploy tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
 }
 
 /**
