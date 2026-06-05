@@ -289,6 +289,8 @@ That means that we can realistically check 1M nonces every 30 seconds. A MAX_NON
 
 ## Units of work
 
+I pulled some time estimations out of nowhere, take them with a kilogram of salt.
+
 ### 1. Stealth deposit contract
 
 Development of the stealth deposit contract to be used by the name registry.
@@ -298,29 +300,43 @@ Needs to also consider:
 - Tip subsidy (probably syncing with the withdrawals team)
 - Interfacing with the deposit portals
 
+2-3 days
+
 ### 2. Name registry and core resolver logic
 
 The ENS compatible name registry and the resolution logic as a library. Do not consider resolver infra or the honk proof. Use a mock verifier initially, to paralellize work.
+
+one week
 
 ### 3. Resolution circuit
 
 The honk circuit that verifies correct resolution of recipient hash and the stealth address.
 
+2-3 days
+
 ### 4. Resolver infra
 
 Everything around the core resolution logic. Rate limiting, orchestrating proof generation, DB for nonces, publishing L2 contract and interfacing with it. Chain monitoring for funds arriving to addresses generated and publishing when funds arrive.
+
+two weeks
 
 ### 5. Relayer software
 
 Depends on 1 and 4 to have defined interfaces for sweeping and event formats. The relayer software must corroborate the data in the event and consider if profitable to sweep. If so, do so in a way that minimizes frontrunning if possible. Maybe private mempools?
 
+two weeks
+
 ### 6. Lazy claiming
 
 The oxide token needs to support lazy claiming of deposits, a utility function to record unspent deposits, etc.
 
+3 days
+
 ### 7. App integration
 
 Depends on 4 and 6. Notifications notes will be discovered from the work in 4, and a new token API appears after unit of work 6 to add the deposit to the token.
+
+if everything goes well, a week?
 
 ### 8. Recovery kit - Deposits
 
@@ -332,3 +348,5 @@ The recovery kit must allow users to find stealth deposits without collaboration
 - Somebody sent funds to me, resolver didn't publish, i don't know to which address nor exactly when
 
 The UI should be flexible enough to accommodate all states.
+
+Two weeks
