@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {TEEPortal} from "@oxide/TEEPortal.sol";
+import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
 import {TEEPortalBase} from "@test/oxide/TEEPortalBase.t.sol";
 
 contract TEEPortalRefundFrozenDepositTest is TEEPortalBase {
@@ -223,5 +224,42 @@ contract TEEPortalRefundFrozenDepositTest is TEEPortalBase {
     p.amount = p.amount + 1;
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
+  }
+
+  function test_GivenPoolDispatchesRefundFrozenDeposit_WhenProcessWithdrawalIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-pool-dispatch-frozen-deposit")
+    givenPortalIsFrozen
+  {
+    // it should route the operation through the Pool dispatcher and return a context anchored
+    // to the freeze snapshot with a zero processor tip
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes memory proof = hex"c0ffee";
+    bytes32[] memory publicInputs = _frozenDepositRefundPublicInputs(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER);
+    frozenDepositRefundVerifier.setExpected(proof, publicInputs);
+
+    underlying.mint(address(portal), p.amount);
+    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
+    bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+
+    bytes memory processData = abi.encodePacked(
+      ITEEPortal.refundFrozenDeposit.selector, abi.encode(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER, proof, sig)
+    );
+
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit WithdrawFromAztec(p.recipient, p.amount);
+
+    vm.prank(address(pool));
+    ITEEPortal.ProcessorRewardContext memory ctx = portal.processWithdrawal(processData);
+
+    assertEq(ctx.operationSelector, ITEEPortal.refundFrozenDeposit.selector);
+    assertEq(ctx.epochNumber, portal.$freezeEpochNumber());
+    assertEq(ctx.checkpointNumber, portal.$freezeCheckpointNumber());
+    assertEq(ctx.messageLeafIndex, 0);
+    assertEq(ctx.processorTip, 0);
+
+    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
+    assertTrue(portal.$isRefundNullifierSpent(DEFAULT_SILOED_NULLIFIER));
   }
 }

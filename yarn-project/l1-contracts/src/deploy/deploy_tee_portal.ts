@@ -27,6 +27,7 @@ export interface AztecWiring {
 export interface DeployTEEPortalArgs {
   /** L1 owner — only address allowed to call `initialize`, `approveTeePcr0`, `freeze`. */
   owner: EthAddress;
+  pool: EthAddress;
   certManager: EthAddress;
   nitroValidator: EthAddress;
   /** ERC20 the portal escrows. Fee-on-transfer / rebasing tokens are unsupported. */
@@ -49,6 +50,7 @@ export async function deployTeePortal(
 ): Promise<TEEPortalContract> {
   const { address } = await deployL1Contract(client, TEEPortalAbi, TEEPortalBytecode, [
     args.owner.toString(),
+    args.pool.toString(),
     args.certManager.toString(),
     args.nitroValidator.toString(),
     args.underlying.toString(),

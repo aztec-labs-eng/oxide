@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
+import {Pool} from "@oxide/Pool.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
 import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
 import {OxideTestERC20} from "@shared-l1/mocks/OxideTestERC20.sol";
@@ -23,6 +24,7 @@ import {MockRollup} from "@test/oxide/fixtures/MockRollup.sol";
 
 abstract contract TEEPortalBase is Test {
   TEEPortal internal portal;
+  Pool internal pool;
   OxideTestERC20 internal underlying;
   MockInbox internal inbox;
   MockOutbox internal outbox;
@@ -71,6 +73,7 @@ abstract contract TEEPortalBase is Test {
   );
   event Deposit(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
+  event TipReleased(address indexed to, uint256 amount);
   event TEEAdded(
     address indexed tee,
     bytes32 pubKeyX,
@@ -115,8 +118,10 @@ abstract contract TEEPortalBase is Test {
     rollup.setProvenCheckpointNumber(DEFAULT_CHECKPOINT_NUMBER);
     registry.setCanonicalRollup(IHaveVersion(address(rollup)));
 
+    pool = new Pool();
     portal = new TEEPortal(
       OWNER,
+      address(pool),
       certManager,
       nitroValidator,
       IERC20(address(underlying)),

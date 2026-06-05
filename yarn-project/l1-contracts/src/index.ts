@@ -15,6 +15,8 @@ export {
   OxideTestERC20Bytecode,
   NitroValidatorAbi,
   NitroValidatorBytecode,
+  PoolAbi,
+  PoolBytecode,
   TEEPortalAbi,
   TEEPortalBytecode,
   TestCertManagerAbi,
@@ -27,6 +29,7 @@ export {
   deployFrozenDepositRefundVerifier,
   deployUnprocessedDepositRefundVerifier,
   deployNitroValidator,
+  deployPool,
   deployTeePortal,
 } from './deploy/index.js';
 export { TEEPortalEventsAbi } from './events.js';

@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 
+import {Pool} from "@oxide/Pool.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {INitroValidator} from "@oxide/lib/TEERegistrationLib.sol";
@@ -89,6 +90,7 @@ contract DeployPortal is Script {
     external
     returns (
       TEEPortal portal,
+      address pool,
       address frozenNotesVerifier,
       address frozenDepositVerifier,
       address unprocessedDepositVerifier
@@ -98,12 +100,14 @@ contract DeployPortal is Script {
 
     vm.startBroadcast();
 
+    Pool poolContract = new Pool();
     FrozenNotesRefundVerifier notesVerifier = new FrozenNotesRefundVerifier();
     FrozenDepositRefundVerifier depositVerifier = new FrozenDepositRefundVerifier();
     UnprocessedDepositRefundVerifier unprocessedVerifier = new UnprocessedDepositRefundVerifier();
 
     portal = new TEEPortal(
       i.owner,
+      address(poolContract),
       i.certManager,
       i.nitroValidator,
       i.token,
@@ -124,10 +128,12 @@ contract DeployPortal is Script {
 
     vm.stopBroadcast();
 
+    pool = address(poolContract);
     frozenNotesVerifier = address(notesVerifier);
     frozenDepositVerifier = address(depositVerifier);
     unprocessedDepositVerifier = address(unprocessedVerifier);
 
+    console.log("Pool                             ", pool);
     console.log("FrozenNotesRefundVerifier        ", frozenNotesVerifier);
     console.log("FrozenDepositRefundVerifier      ", frozenDepositVerifier);
     console.log("UnprocessedDepositRefundVerifier ", unprocessedDepositVerifier);
@@ -139,6 +145,7 @@ contract DeployPortal is Script {
     string memory manifestPath = vm.envOr("OXIDE_MANIFEST_PATH", string("out/oxide-deploy-manifest.json"));
     string memory obj = "oxideDeployManifest";
     vm.serializeAddress(obj, "portal", address(portal));
+    vm.serializeAddress(obj, "pool", pool);
     vm.serializeAddress(obj, "frozenNotes", frozenNotesVerifier);
     vm.serializeAddress(obj, "frozenDeposit", frozenDepositVerifier);
     string memory json = vm.serializeAddress(obj, "unprocessedDeposit", unprocessedDepositVerifier);

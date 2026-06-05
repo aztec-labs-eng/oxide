@@ -17,5 +17,6 @@ export { MockCertManagerAbi, MockCertManagerBytecode } from './abis/MockCertMana
 export { MockNitroValidatorAbi, MockNitroValidatorBytecode } from './abis/MockNitroValidator.js';
 export { OxideTestERC20Abi, OxideTestERC20Bytecode } from './abis/OxideTestERC20.js';
 export { NitroValidatorAbi, NitroValidatorBytecode } from './abis/NitroValidator.js';
+export { PoolAbi, PoolBytecode } from './abis/Pool.js';
 export { TEEPortalAbi, TEEPortalBytecode } from './abis/TEEPortal.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';

@@ -189,4 +189,119 @@ contract TEEPortalRefundWithdrawalTest is TEEPortalBase {
     vm.expectRevert(TEEPortal.WithdrawalAlreadyClaimed.selector);
     _refundWithdrawal(p, 0, path, path, sig);
   }
+
+  function test_GivenDirectCallerSubmitsProcessorTip_WhenRefundWithdrawalIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-frozen-direct-processor-tip")
+  {
+    // it should reject the direct call so processor-tipped frozen-withdraw refunds go through the Pool
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.epochNumber = 4;
+    p.processorTip = 1 ether;
+    bytes32 messageHash = _messageHash(p);
+    _setCheckpoint(p.epochNumber, messageHash);
+    _freezeAsOwner();
+
+    bytes32[] memory path = new bytes32[](0);
+    underlying.mint(address(portal), p.amount);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    vm.expectRevert(TEEPortal.DirectCallTipped.selector);
+    _refundWithdrawal(p, 0, path, path, sig);
+  }
+
+  function test_GivenDirectCallerSubmitsProverTip_WhenRefundWithdrawalIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-frozen-direct-prover-tip")
+  {
+    // it should accept the direct call and leave the prover tip in escrow for eligible provers
+    // to claim through the Pool
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.epochNumber = 4;
+    p.proverTip = 2 ether;
+    uint256 expectedRecipientAmount = p.amount - p.proverTip;
+    bytes32 messageHash = _messageHash(p);
+    _setCheckpoint(p.epochNumber, messageHash);
+    _freezeAsOwner();
+
+    bytes32[] memory path = new bytes32[](0);
+    underlying.mint(address(portal), p.amount);
+    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit WithdrawFromAztec(p.recipient, expectedRecipientAmount);
+
+    _refundWithdrawal(p, 0, path, path, sig);
+
+    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
+    assertEq(underlying.balanceOf(address(portal)), p.proverTip);
+    assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
+  }
+
+  function test_GivenPoolCallsRefundDirectly_WhenRefundWithdrawalIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-frozen-pool-direct-bypass")
+  {
+    // it should reject the call so the Pool can only finalize refunds via `processWithdrawal`
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.epochNumber = 4;
+    bytes32 messageHash = _messageHash(p);
+    _setCheckpoint(p.epochNumber, messageHash);
+    _freezeAsOwner();
+
+    bytes32[] memory path = new bytes32[](0);
+    underlying.mint(address(portal), p.amount);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    vm.expectRevert(TEEPortal.PoolMustUseDispatch.selector);
+    vm.prank(address(pool));
+    _refundWithdrawal(p, 0, path, path, sig);
+  }
+
+  function test_GivenPoolDispatchesRefundWithdrawal_WhenProcessWithdrawalIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-frozen-pool-dispatch")
+  {
+    // it should run the refund path and return the context pinned to the freeze checkpoint
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.epochNumber = 4;
+    p.processorTip = 1 ether;
+    p.proverTip = 2 ether;
+    uint256 expectedRecipientAmount = p.amount - p.processorTip - p.proverTip;
+    bytes32 messageHash = _messageHash(p);
+    _setCheckpoint(p.epochNumber, messageHash);
+    _freezeAsOwner();
+    uint256 freezeCheckpointNumber = portal.$freezeCheckpointNumber();
+
+    bytes32[] memory path = new bytes32[](0);
+    underlying.mint(address(portal), p.amount);
+    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    bytes memory processData = abi.encodePacked(
+      ITEEPortal.refundWithdrawal.selector,
+      abi.encode(_content(p), p.epochNumber, uint256(0), path, path, p.withdrawalId, sig)
+    );
+
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit WithdrawFromAztec(p.recipient, expectedRecipientAmount);
+
+    vm.prank(address(pool));
+    ITEEPortal.ProcessorRewardContext memory ctx = portal.processWithdrawal(processData);
+
+    assertEq(ctx.operationSelector, ITEEPortal.refundWithdrawal.selector);
+    assertEq(ctx.epochNumber, p.epochNumber);
+    assertEq(ctx.checkpointNumber, freezeCheckpointNumber);
+    assertEq(ctx.messageLeafIndex, 0);
+    assertEq(ctx.processorTip, p.processorTip);
+
+    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
+    assertEq(underlying.balanceOf(address(portal)), p.processorTip + p.proverTip);
+    assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
+  }
 }

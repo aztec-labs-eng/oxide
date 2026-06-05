@@ -12,6 +12,7 @@ import {
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
+  deployPool,
   deployTeePortal,
   deployUnprocessedDepositRefundVerifier,
 } from '@oxide/l1-contracts';
@@ -213,8 +214,10 @@ export class BridgeFactory {
     const frozenNotesRefundVerifierAddress = await deployFrozenNotesRefundVerifier(l1Client);
     const frozenDepositRefundVerifierAddress = await deployFrozenDepositRefundVerifier(l1Client);
     const unprocessedDepositRefundVerifierAddress = await deployUnprocessedDepositRefundVerifier(l1Client);
+    const poolAddress = await deployPool(l1Client);
     const portal = await deployTeePortal(l1Client, {
       owner: EthAddress.fromString(l1Client.account.address),
+      pool: poolAddress,
       certManager: certManagerAddress,
       nitroValidator: nitroValidatorAddress,
       underlying: EthAddress.fromString(token.address),

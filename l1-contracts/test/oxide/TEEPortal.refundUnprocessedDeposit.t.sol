@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
+import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
 import {TEEPortalBase} from "@test/oxide/TEEPortalBase.t.sol";
 
 contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
@@ -248,6 +249,62 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
     _refundUnprocessedDeposit(
       p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, inboxSiblingPath, proof, sig
     );
+
+    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
+    assertTrue(portal.$isRefundNullifierSpent(DEFAULT_SILOED_NULLIFIER));
+  }
+
+  function test_GivenPoolDispatchesRefundUnprocessedDeposit_WhenProcessWithdrawalIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-pool-dispatch-unprocessed")
+    givenPortalIsFrozen
+  {
+    // it should route the operation through the Pool dispatcher; the returned context carries the
+    // L1 inbox messageLeafIndex (anchored at the freeze snapshot) and a zero processor tip
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes memory proof = hex"c0ffee";
+
+    (, bytes32[] memory inboxSiblingPath) = _primeInbox(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX);
+    bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
+      p.recipient, p.amount, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
+    );
+    unprocessedDepositRefundVerifier.setExpected(proof, publicInputs);
+
+    underlying.mint(address(portal), p.amount);
+    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
+    bytes memory sig = _signTee(
+      teePk,
+      _unprocessedDepositRefundFinalDigest(
+        p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
+      )
+    );
+
+    bytes memory processData = abi.encodePacked(
+      ITEEPortal.refundUnprocessedDeposit.selector,
+      abi.encode(
+        p.recipient,
+        p.amount,
+        DEFAULT_SILOED_NULLIFIER,
+        DEFAULT_MESSAGE_HASH,
+        DEFAULT_MESSAGE_LEAF_INDEX,
+        inboxSiblingPath,
+        proof,
+        sig
+      )
+    );
+
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit WithdrawFromAztec(p.recipient, p.amount);
+
+    vm.prank(address(pool));
+    ITEEPortal.ProcessorRewardContext memory ctx = portal.processWithdrawal(processData);
+
+    assertEq(ctx.operationSelector, ITEEPortal.refundUnprocessedDeposit.selector);
+    assertEq(ctx.epochNumber, portal.$freezeEpochNumber());
+    assertEq(ctx.checkpointNumber, portal.$freezeCheckpointNumber());
+    assertEq(ctx.messageLeafIndex, DEFAULT_MESSAGE_LEAF_INDEX);
+    assertEq(ctx.processorTip, 0);
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
     assertTrue(portal.$isRefundNullifierSpent(DEFAULT_SILOED_NULLIFIER));
