@@ -16,7 +16,7 @@ import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedToken.json' with { type: 'json' };
-import sponsoredFpcJson from '../../artifacts/sponsored_fpc_v4.2.0.json' with { type: 'json' };
+import sponsoredFpcJson from '../../artifacts/sponsored_fpc_5.0.0-nightly.20260528.json' with { type: 'json' };
 import * as accountStore from './account_store.js';
 import * as env from './env.js';
 import { withResilientReads } from './resilient_node.js';

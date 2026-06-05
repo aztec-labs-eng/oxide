@@ -9,10 +9,10 @@ import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import 'dotenv/config';
 
-import sponsoredFpcArtifactJson from '../../artifacts/sponsored_fpc_v4.2.0.json' with { type: 'json' };
+import sponsoredFpcArtifactJson from '../../artifacts/sponsored_fpc_5.0.0-nightly.20260528.json' with { type: 'json' };
 
 const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
-const DEFAULT_TESTNET_SPONSORED_FPC = '0x254082b62f9108d044b8998f212bb145619d91bfcd049461d74babb840181257';
+const DEFAULT_TESTNET_SPONSORED_FPC = '0x1a983c88b348d2e4505e78d41c022cebb82f7bcf70d072f8ea497a16614ea280';
 
 async function main() {
   const nodeUrl = process.env.AZTEC_NODE_URL ?? DEFAULT_TESTNET_NODE;
