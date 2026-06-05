@@ -1,6 +1,5 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
-import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 
 import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
@@ -19,6 +18,7 @@ import {
 import { runAsScript } from '../lib/entrypoint.js';
 import { requireEnv } from '../lib/env.js';
 import { setupContext } from '../lib/setup.js';
+import { driveUntilL1ToL2Ready } from '../lib/wait_l1_to_l2.js';
 
 /**
  * Post-deploy smoke for one version. Verifies the just-deployed bridge end-to-end:
@@ -161,8 +161,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   const { leafIndex: messageLeafIndex, messageKey } = depositEvent;
 
-  console.log('  Waiting for L1→L2 message to become consumable...');
-  await waitForL1ToL2MessageReady(node, messageKey, { timeoutSeconds: L1_L2_MESSAGE_TIMEOUT_SEC });
+  console.log('  Waiting for L1→L2 message to become consumable (self-driving filler blocks)...');
+  await driveUntilL1ToL2Ready(node, wallet, paymentMethod, messageKey, { timeoutSeconds: L1_L2_MESSAGE_TIMEOUT_SEC });
 
   console.log('  Claiming on L2 (sponsored fee, real proof)...');
   const claimBefore = await balanceOf(l2Token, operator.address);

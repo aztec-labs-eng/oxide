@@ -1,7 +1,6 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import type { Contract } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
-import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
@@ -23,6 +22,7 @@ import { expectL1Success } from '../lib/l1_tx.js';
 import { getOrCreateAccount, setupContext } from '../lib/setup.js';
 import { VersionState } from '../lib/state.js';
 import { enclaveUrlFromEnv } from '../lib/tee.js';
+import { driveUntilL1ToL2Ready } from '../lib/wait_l1_to_l2.js';
 import type { StepOpts } from './cli_args.js';
 
 const ATTESTATIONS_DIR = process.env.TEE_ATTESTATION_DIR ?? '.attestations';
@@ -367,8 +367,8 @@ export async function run(opts?: StepOpts): Promise<void> {
       'Signer already approved on L2 (registration message already consumed); skipping L1->L2 wait + consume.',
     );
   } else {
-    console.log('Waiting for L1->L2 message to become consumable...');
-    await waitForL1ToL2MessageReady(node, messageKey, { timeoutSeconds: 30 * 60 });
+    console.log('Waiting for L1->L2 message to become consumable (self-driving filler blocks)...');
+    await driveUntilL1ToL2Ready(node, wallet, paymentMethod, messageKey, { timeoutSeconds: 30 * 60 });
     console.log('  ready.');
 
     const senderAlias = env === 'dev' || env === 'mitch' ? `operator-${version}` : LOCAL_DEPLOYER_ALIAS;
