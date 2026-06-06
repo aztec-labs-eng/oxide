@@ -175,8 +175,9 @@ export async function ensureAccountDeployed(
 }
 
 /**
- * If `alias` is already in `.accounts/`, register it with the wallet and return.
- * Otherwise, generate fresh keys, register, deploy via sponsored fee, persist, and return.
+ * Resolve `alias` to a deployed Schnorr account. Reuses the persisted keypair when present, generates
+ * a fresh one otherwise, and in both cases deploys it on the live rollup if it is not already
+ * initialized there (see {@link ensureAccountDeployed}). Returns once the account is usable.
  */
 export async function getOrCreateAccount(
   alias: string,
@@ -187,16 +188,15 @@ export async function getOrCreateAccount(
     const stored = accountStore.load(alias);
     const account = await wallet.createSchnorrAccount(stored.secret, stored.salt);
     console.log(`  loaded ${alias} → ${stored.address.toString()}`);
+    await ensureAccountDeployed(alias, account, wallet, paymentMethod);
     return account;
   }
 
   const secret = Fr.random();
   const salt = Fr.random();
   const account = await wallet.createSchnorrAccount(secret, salt);
-  console.log(`  generated ${alias} → ${account.address.toString()}, deploying (sponsored, real proof, ~10s)...`);
-  const deployMethod = await account.getDeployMethod();
-  const { receipt } = await deployMethod.send({ from: NO_FROM, fee: { paymentMethod } });
-  console.log(`  ${alias} deploy tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
+  console.log(`  generated ${alias} → ${account.address.toString()}`);
+  await ensureAccountDeployed(alias, account, wallet, paymentMethod);
   accountStore.save(alias, secret, salt, account.address);
   return account;
 }
