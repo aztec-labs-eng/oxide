@@ -1,0 +1,35 @@
+# CODEOWNERS — required reviewers by path.
+#
+# GitHub applies the LAST matching pattern, so the generic default comes first
+# and the protocol-critical overrides follow and win.
+#
+# This becomes enforcing only once the branch ruleset enables
+# "Require review from Code Owners". Until then it is advisory (GitHub still
+# auto-requests these reviewers on matching PRs).
+#
+# Every team referenced here must have at least read access to this repo, or
+# GitHub silently drops the rule. Teams that exist in the org today: security,
+# engineering. Split into finer-grained teams (e.g. oxide-circuits) later by
+# adding rows below — no other change needed.
+
+# Default owner for any change not matched more specifically.
+*                                            @aztec-labs-eng/engineering
+
+# --- Protocol-critical paths (mirror of the blast-radius map in CLAUDE.md) ---
+# These touch the bridge trust model: L1 contracts, circuits, the TEE runtime
+# and attestation verification, and the protocol libraries/clients. A change
+# here requires a security-owner review in addition to CI.
+/l1-contracts/src/oxide/                     @aztec-labs-eng/security
+/noir-projects/                              @aztec-labs-eng/security
+/yarn-project/oxide-lib/                     @aztec-labs-eng/security
+/yarn-project/oxide-client/                  @aztec-labs-eng/security
+/yarn-project/oxide-lib/src/attestation/     @aztec-labs-eng/security
+/yarn-project/tee-enclave/                   @aztec-labs-eng/security
+/yarn-project/tee-proxy/                     @aztec-labs-eng/security
+/enclave/                                    @aztec-labs-eng/security
+
+# The protocol spec must stay in lockstep with the code above.
+/DESIGN.md                                   @aztec-labs-eng/security
+
+# CI, release plumbing, and the AI-review configuration itself.
+/.github/                                    @aztec-labs-eng/engineering

@@ -1,0 +1,199 @@
+name: ci-ai-review
+
+# Risk-tiered AI code review.
+#
+# A `classify` job inspects the changed paths and selects which specialist
+# reviewers are relevant (mirroring the blast-radius map in CLAUDE.md). A
+# `review` matrix then runs one focused reviewer per selected specialist, each
+# posting findings as a PR comment.
+#
+# ADVISORY BY DESIGN: this workflow is intentionally NOT listed in
+# `ci-required.yml`, so it can never block a merge. Run it advisory for a few
+# weeks, measure precision, then graduate individual high-signal checks into
+# the required gate once you trust them.
+#
+# Prerequisites:
+#   1. Repo secret ANTHROPIC_API_KEY (or swap to the Claude GitHub App / Bedrock
+#      auth supported by the action — see the action README).
+#   2. Confirm the input names (`prompt`, `claude_args`) against the pinned
+#      action version; the action's surface changes between majors.
+#
+# Cost control: docs/general TS use cheaper models; protocol-consistency (the
+# highest-stakes lens) uses the strongest model.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ci-ai-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  classify:
+    name: classify changed paths
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    outputs:
+      specialists: ${{ steps.pick.outputs.specialists }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: pick
+        name: select specialist reviewers
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          files="$(git diff --name-only "$BASE" "$HEAD")"
+          echo "Changed files:"; echo "$files"
+
+          specialists=()
+          match() { grep -qE "$1" <<<"$files"; }
+
+          # L1 bridge contracts → Solidity security review.
+          match '^l1-contracts/src/oxide/' && specialists+=("solidity-security")
+
+          # Circuits → Noir soundness review.
+          match '^noir-projects/' && specialists+=("noir-soundness")
+
+          # Enclave runtime, proxy, and attestation verification → TEE review.
+          match '^(yarn-project/tee-enclave/|yarn-project/tee-proxy/|yarn-project/oxide-lib/src/attestation/|enclave/)' \
+            && specialists+=("tee-attestation")
+
+          # Anything that can move the protocol/trust model → consistency vs DESIGN.md.
+          match '^(l1-contracts/src/oxide/|noir-projects/|yarn-project/oxide-lib/|yarn-project/oxide-client/|DESIGN\.md)' \
+            && specialists+=("protocol-consistency")
+
+          # General TS outside the protocol-critical packages → light quality pass.
+          if match '^yarn-project/' && ! match '^yarn-project/(oxide-lib/|oxide-client/|tee-enclave/|tee-proxy/)'; then
+            specialists+=("ts-quality")
+          fi
+
+          # Empty (docs-only, test-only, changeset-only) → no review job runs.
+          if [ ${#specialists[@]} -eq 0 ]; then
+            json='[]'
+          else
+            json="$(printf '%s\n' "${specialists[@]}" | jq -R . | jq -cs .)"
+          fi
+          echo "Selected: $json"
+          echo "specialists=$json" >> "$GITHUB_OUTPUT"
+
+  review:
+    name: ${{ matrix.specialist }}
+    needs: classify
+    if: needs.classify.outputs.specialists != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        specialist: ${{ fromJson(needs.classify.outputs.specialists) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: prep
+        name: build prompt for ${{ matrix.specialist }}
+        run: |
+          set -euo pipefail
+          case "${{ matrix.specialist }}" in
+            solidity-security)
+              MODEL="claude-sonnet-4-6"
+              TITLE="Solidity security"
+              FOCUS="Review the Solidity diff in l1-contracts/src/oxide for EXPLOITABLE issues only:
+          - reentrancy and external-call ordering (TEEPortal, refund verifier)
+          - access control / missing authorization on state-changing functions
+          - unchecked return values, arithmetic over/underflow, unsafe casts
+          - signature-replay / nonce handling in refund and registration flows
+          Ignore style, gas micro-optimizations, and theoretical/defense-in-depth notes."
+              ;;
+            noir-soundness)
+              MODEL="claude-sonnet-4-6"
+              TITLE="Noir circuit soundness"
+              FOCUS="Review the Noir diff in noir-projects for SOUNDNESS issues only:
+          - under-constrained witnesses (values used but never constrained)
+          - missing range checks / boundary assertions
+          - nullifier or commitment computations that could allow double-spend or forgery
+          - public-input layout mismatches vs the verifier
+          Ignore style and naming."
+              ;;
+            tee-attestation)
+              MODEL="claude-sonnet-4-6"
+              TITLE="TEE / attestation"
+              FOCUS="Review the enclave/proxy/attestation diff for trust-model issues only:
+          - certificate-chain validation gaps (expiry, chain-to-root, leaf-cert constraints)
+          - signature-verification assumptions over the attestation document
+          - measurement/PCR or nonce handling that could let an unattested enclave sign
+          - secret handling inside the enclave boundary
+          Ignore style."
+              ;;
+            protocol-consistency)
+              MODEL="claude-opus-4-8"
+              TITLE="Protocol consistency vs DESIGN.md"
+              FOCUS="Compare the diff against DESIGN.md (the protocol spec). Flag ONLY:
+          - behavior that contradicts a documented invariant, trust assumption, or message flow
+          - protocol-affecting changes (deposit/withdraw/freeze/refund, signature shapes,
+            validity conditions) where DESIGN.md was NOT updated in the same PR
+          - new actors or trust edges not reflected in the spec
+          If code and spec agree, say so briefly. Do not review implementation style."
+              ;;
+            ts-quality)
+              MODEL="claude-haiku-4-5-20251001"
+              TITLE="TypeScript quality"
+              FOCUS="Light correctness pass on the changed TypeScript outside the protocol packages:
+          - unhandled promise rejections / swallowed errors
+          - obvious logic bugs and incorrect error handling at boundaries
+          - missing input validation on external data
+          Keep it short; skip anything eslint/prettier already covers."
+              ;;
+            *)
+              echo "Unknown specialist: ${{ matrix.specialist }}"; exit 1 ;;
+          esac
+
+          echo "model=$MODEL" >> "$GITHUB_OUTPUT"
+
+          # Emit the prompt as a multiline step output.
+          {
+            echo "prompt<<PROMPT_EOF"
+            cat <<EOF
+          You are the "$TITLE" reviewer for pull request #${{ github.event.pull_request.number }} of aztec-labs-eng/oxide.
+
+          Get the diff with: gh pr diff ${{ github.event.pull_request.number }}
+          Read surrounding files as needed to judge correctness.
+
+          $FOCUS
+
+          Classify each finding as:
+            - critical  (exploitable / outage / soundness break — must fix before merge)
+            - warning   (likely bug or measurable regression)
+            - suggestion (optional improvement)
+
+          Post ONE PR comment titled "🤖 $TITLE review". If you find nothing, post a
+          single line saying no $TITLE issues found. Be specific: cite file and line,
+          explain the concrete risk, and propose a fix. Do not approve or block — this
+          review is advisory. Post with:
+            gh pr comment ${{ github.event.pull_request.number }} --body-file <file>
+          EOF
+            echo "PROMPT_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: run ${{ matrix.specialist }} review
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: ${{ steps.prep.outputs.prompt }}
+          claude_args: >-
+            --model ${{ steps.prep.outputs.model }}
+            --max-turns 25
+            --allowedTools "Bash(gh pr diff:*),Bash(gh pr comment:*),Read,Grep,Glob"
