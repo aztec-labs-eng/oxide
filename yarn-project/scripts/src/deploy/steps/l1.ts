@@ -174,10 +174,10 @@ export async function run(opts?: StepOpts): Promise<void> {
         `unprocessedDeposit=${manifest.unprocessedDeposit}`,
     );
 
-    if (etherscanKey) {
+    if (etherscanKey && chainId !== '31337') {
       verifyContracts(forgeEnv, chainId, manifest);
     } else {
-      console.error('No Etherscan key — skipping source verification.');
+      console.error('No Etherscan key or local dev chain — skipping source verification.');
     }
   } finally {
     ks.cleanup();
