@@ -13,11 +13,18 @@ import { createLogger } from '@aztec/foundation/log';
 import { FeeJuiceContract } from '@aztec/noir-contracts.js/FeeJuice';
 import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
 import { ProtocolContractAddress } from '@aztec/protocol-contracts';
+import { GasFees } from '@aztec/stdlib/gas';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import 'dotenv/config';
 
 const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
+
+// A freshly-started local rollup carries an elevated L2 base fee that decays over its first minutes.
+// The wallet's own fee prediction can land below that early-life base fee, so the node rejects the tx
+// (maxFeesPerGas.feePerL2Gas < gasFees.feePerL2Gas). Cap maxFeesPerGas at the node's current min fees
+// scaled by this factor so a sponsored tx clears whether it runs early or late in the rollup's life.
+const FEE_HEADROOM_MULTIPLIER = 3n;
 
 /**
  * Credit a public fee-juice balance to the pinned SponsoredFPC so it can sponsor oxide's deploy txs.
@@ -50,6 +57,18 @@ async function main() {
   await waitForNode(node);
   const info = await node.getNodeInfo();
 
+  // Bound maxFeesPerGas above the rollup's current base fee so the sponsored claim/deploy txs clear
+  // even against an elevated early-life base fee. Re-read per tx would be tighter, but the rollup only
+  // decays, so a single up-front headroom snapshot stays valid for the whole flow.
+  const minFees = await node.getCurrentMinFees();
+  const maxFeesPerGas = new GasFees(
+    minFees.feePerDaGas * FEE_HEADROOM_MULTIPLIER,
+    minFees.feePerL2Gas * FEE_HEADROOM_MULTIPLIER,
+  );
+  console.log(
+    `Current min fees feePerL2Gas=${minFees.feePerL2Gas}; capping maxFeesPerGas.feePerL2Gas=${maxFeesPerGas.feePerL2Gas}`,
+  );
+
   const before = await getFeeJuiceBalance(pinnedFpcAddress, node);
   console.log(`Current fee-juice balance: ${before}`);
   if (before > 0n && before >= minFeeJuice) {
@@ -75,7 +94,10 @@ async function main() {
   // A deployed account is needed as the entrypoint for the (multi-call) claim tx.
   const account = await wallet.createSchnorrAccount(Fr.random(), Fr.random());
   const accountDeploy = await account.getDeployMethod();
-  const { receipt: ar } = await accountDeploy.send({ from: NO_FROM, fee: { paymentMethod } });
+  const { receipt: ar } = await accountDeploy.send({
+    from: NO_FROM,
+    fee: { paymentMethod, gasSettings: { maxFeesPerGas } },
+  });
   console.log(`Funder account ${account.address.toString()} deployed (block ${ar.blockNumber}).`);
 
   // Bridge fee juice from L1 to the pinned FPC's address (public), minting the L1 token first.
@@ -102,7 +124,10 @@ async function main() {
     }
     const filler = await wallet.createSchnorrAccount(Fr.random(), Fr.random());
     const fillerDeploy = await filler.getDeployMethod();
-    const { receipt: fr } = await fillerDeploy.send({ from: NO_FROM, fee: { paymentMethod } });
+    const { receipt: fr } = await fillerDeploy.send({
+      from: NO_FROM,
+      fee: { paymentMethod, gasSettings: { maxFeesPerGas } },
+    });
     console.log(`  drove L2 block ${fr.blockNumber} (ready=${await isL1ToL2MessageReady(node, msgHash)})`);
   }
   await waitForL1ToL2MessageReady(node, msgHash, { timeoutSeconds: 120 });
@@ -113,7 +138,7 @@ async function main() {
   console.log('Claiming bridged fee juice into the pinned FPC public balance...');
   const { receipt: claimReceipt } = await feeJuice.methods
     .claim(pinnedFpcAddress, claim.claimAmount, claim.claimSecret, new Fr(claim.messageLeafIndex))
-    .send({ from: account.address, fee: { paymentMethod } });
+    .send({ from: account.address, fee: { paymentMethod, gasSettings: { maxFeesPerGas } } });
   console.log(`Claim tx ${claimReceipt.txHash.toString()} mined (block ${claimReceipt.blockNumber}).`);
 
   const after = await getFeeJuiceBalance(pinnedFpcAddress, node);
