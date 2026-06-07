@@ -45,6 +45,7 @@ function mapInputNote(note: RefundInputNote): Record<string, unknown> {
     public_keys: mapPublicKeys(note.ownerCompleteAddress.publicKeys),
     partial_address: { inner: fieldStr(note.ownerCompleteAddress.partialAddress) },
     nhk_m: mapGrumpkinScalar(note.nhkM),
+    owner_tpk_m: mapPoint(note.tpkM),
     // Noir `(EmbeddedCurveScalar, EmbeddedCurveScalar)` deserializes from a 2-element array of
     // `{ lo, hi }` objects.
     auth_signature: [
@@ -100,10 +101,10 @@ function mapTreeSnapshot(snapshot: { root: Fr; nextAvailableLeafIndex: number })
 
 function mapPublicKeys(publicKeys: PublicKeys): Record<string, unknown> {
   return {
-    npk_m: { inner: mapPoint(publicKeys.masterNullifierPublicKey) },
-    ivpk_m: { inner: mapPoint(publicKeys.masterIncomingViewingPublicKey) },
-    ovpk_m: { inner: mapPoint(publicKeys.masterOutgoingViewingPublicKey) },
-    tpk_m: { inner: mapPoint(publicKeys.masterTaggingPublicKey) },
+    npk_m_hash: fieldStr(publicKeys.npkMHash),
+    ivpk_m: { inner: mapPoint(publicKeys.ivpkM) },
+    ovpk_m_hash: fieldStr(publicKeys.ovpkMHash),
+    tpk_m_hash: fieldStr(publicKeys.tpkMHash),
   };
 }
 

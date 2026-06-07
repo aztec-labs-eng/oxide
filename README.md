@@ -5,12 +5,12 @@
 Install aztec tooling via aztec-up:
 
 ```bash
-aztec-up install 4.3.0
-aztec-up use 4.3.0
+aztec-up install 5.0.0-nightly.20260528
+aztec-up use 5.0.0-nightly.20260528
 ```
 
 If you don't have aztec-up available run:
 
 ```bash
-VERSION=4.3.0 bash -i <(curl -sL https://install.aztec.network/4.3.0)
+VERSION=5.0.0-nightly.20260528 bash -i <(curl -sL https://install.aztec.network/5.0.0-nightly.20260528)
 ```

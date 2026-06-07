@@ -25,7 +25,7 @@ concurrency:
 
 # Pinned to match yarn-project / noir-projects — bump all together.
 env:
-  AZTEC_VERSION: 4.3.0
+  AZTEC_VERSION: 5.0.0-nightly.20260528
   OXIDE_COVERAGE_MIN: "80"
 
 jobs:

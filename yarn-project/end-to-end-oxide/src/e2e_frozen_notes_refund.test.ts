@@ -207,11 +207,11 @@ describe('e2e_oxide_escape', () => {
       // verifies on L1.
       const provenCheckpointNumber = await rollupSetup.rollup.getProvenCheckpointNumber();
       const provenArchiveRoot = await rollupSetup.rollup.archiveAt(provenCheckpointNumber);
-      const checkpointEndBlock = await rollupSetup.context.aztecNode.getBlockByArchive(provenArchiveRoot);
+      const checkpointEndBlock = await rollupSetup.context.aztecNode.getBlockData({ archive: provenArchiveRoot });
       if (!checkpointEndBlock) {
         throw new Error(`No L2 block matches proven archive ${provenArchiveRoot}`);
       }
-      await rollupSetup.ensureArchiveForBlock(checkpointEndBlock.number);
+      await rollupSetup.ensureArchiveForBlock(checkpointEndBlock.header.getBlockNumber());
       frozenArchive = await resolveArchive(rollupSetup.context.aztecNode, provenArchiveRoot);
 
       const { proof, finalization } = await buildWithdrawalProof(bridgeA, alice, ALICE_L1_RECIPIENT, {
@@ -298,16 +298,19 @@ describe('e2e_oxide_escape', () => {
     );
 
     it(
-      "TEE refuses to sign when the spend's masterNullifierHidingKey doesn't derive to the owner's npk_m",
+      "TEE refuses to sign when the spend's masterNullifierHidingKey doesn't hash to the owner's npk_m_hash",
       async () => {
-        // The owner address preimage commits to `masterNullifierPublicKey`. The TEE rederives that
-        // pubkey from the supplied `masterNullifierHidingKey` and rejects the spend if the result
-        // doesn't match — i.e. an attacker can't substitute their own (or any unrelated) master key
-        // while keeping the rest of the spend witness honest. We exercise this by intercepting
-        // `bridge.resolveSpendMetadata` and replacing the `masterNullifierHidingKey` field with a
+        // The owner address preimage commits to `npkMHash`. The TEE rederives `npk_m` from the
+        // supplied `masterNullifierHidingKey`, hashes it, and rejects the spend if the result
+        // doesn't match `publicKeys.npkMHash` — so an attacker can't substitute their own (or any
+        // unrelated) master key while keeping the rest of the spend witness honest. The upstream
+        // proof-build steps don't catch this: `getFrozenNotesRefundCandidates` simulates `withdraw`
+        // under the real owner's PXE, and the tampered nullifier still admits a non-inclusion
+        // witness because it's not in the tree. We exercise the TEE check by intercepting
+        // `bridge.resolveSpendMetadata` and replacing `masterNullifierHidingKey` with a
         // freshly-random scalar; the rest of the metadata (owner preimage, signature, hints) stays
-        // valid, so the earlier `validateOwnerPreimage` check passes and we land on the master-key
-        // assertion.
+        // valid, so the earlier `validateOwnerPreimage` check passes and we land on the
+        // npk_m_hash assertion.
         const tamperedResolver: SpendMetadataResolver = async nullified => {
           const original = await bridgeA.resolveSpendMetadata(nullified);
           return { ...original, masterNullifierHidingKey: GrumpkinScalar.random() };
@@ -318,19 +321,21 @@ describe('e2e_oxide_escape', () => {
             archive: frozenArchive,
             resolveSpendMetadata: tamperedResolver,
           }),
-        ).rejects.toThrow(/Master nullifier hiding key does not match/);
+        ).rejects.toThrow(/Master nullifier hiding key does not hash to the npk_m_hash/);
       },
       TIMEOUT,
     );
 
     it(
-      "TEE refuses to sign when the spend's masterTaggingSecretKey doesn't match tpk_m",
+      "TEE refuses to sign when the spend's masterTaggingSecretKey doesn't derive a tpk_m that matches tpk_m_hash",
       async () => {
-        // Second authorization factor: the TEE also requires a Grumpkin-Schnorr signature under the owner's
-        // master tagging public key (`tpk_m`) for each spent note. A leak of `nhk_m` alone (which the first
-        // defense above guards against) is not enough to escape a note — the prover must additionally hold
-        // `tsk_m`. Tampering `masterTaggingSecretKey` with a random scalar produces a signature that doesn't
-        // verify under the real `tpk_m`, so the TEE rejects the finalization before signing.
+        // Second authorization factor: each spent note requires a Grumpkin-Schnorr signature under
+        // the owner's master tagging public key (`tpk_m`). The client derives `tpkM` from the
+        // supplied `masterTaggingSecretKey` and threads it through to the TEE; tampering that
+        // scalar yields a `tpkM` that no longer hashes to `publicKeys.tpkMHash`, so the TEE's
+        // matching constraint rejects the refund before the signature verification step. A leak of
+        // `nhk_m` alone is not enough to escape a note — the prover must additionally hold
+        // `tsk_m`.
         const tamperedResolver: SpendMetadataResolver = async nullified => {
           const original = await bridgeA.resolveSpendMetadata(nullified);
           return { ...original, masterTaggingSecretKey: GrumpkinScalar.random() };
@@ -341,7 +346,7 @@ describe('e2e_oxide_escape', () => {
             archive: frozenArchive,
             resolveSpendMetadata: tamperedResolver,
           }),
-        ).rejects.toThrow(/auth signature .* does not verify under tpk_m/);
+        ).rejects.toThrow(/tpk_m does not hash to its address-bound tpk_m_hash/);
       },
       TIMEOUT,
     );

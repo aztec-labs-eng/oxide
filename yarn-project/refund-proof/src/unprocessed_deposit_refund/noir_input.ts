@@ -29,6 +29,7 @@ export function buildUnprocessedDepositRefundNoirInput(
     l2_recipient: { inner: fieldStr(input.l2Recipient.toField()) },
     l2_recipient_public_keys: mapPublicKeys(input.l2RecipientAddressPreimage.publicKeys),
     l2_recipient_partial_address: { inner: fieldStr(input.l2RecipientAddressPreimage.partialAddress) },
+    l2_recipient_tpk_m: mapPoint(input.l2RecipientTpkM),
     // Noir `(EmbeddedCurveScalar, EmbeddedCurveScalar)` deserializes from a 2-element array of
     // `{ lo, hi }` objects.
     auth_signature: [
@@ -40,10 +41,10 @@ export function buildUnprocessedDepositRefundNoirInput(
 
 function mapPublicKeys(publicKeys: PublicKeys): Record<string, unknown> {
   return {
-    npk_m: { inner: mapPoint(publicKeys.masterNullifierPublicKey) },
-    ivpk_m: { inner: mapPoint(publicKeys.masterIncomingViewingPublicKey) },
-    ovpk_m: { inner: mapPoint(publicKeys.masterOutgoingViewingPublicKey) },
-    tpk_m: { inner: mapPoint(publicKeys.masterTaggingPublicKey) },
+    npk_m_hash: fieldStr(publicKeys.npkMHash),
+    ivpk_m: { inner: mapPoint(publicKeys.ivpkM) },
+    ovpk_m_hash: fieldStr(publicKeys.ovpkMHash),
+    tpk_m_hash: fieldStr(publicKeys.tpkMHash),
   };
 }
 

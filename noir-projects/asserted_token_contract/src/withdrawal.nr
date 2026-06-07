@@ -31,7 +31,7 @@ pub fn publish_withdrawal(
     serialized.extend_from_array(signature.serialize());
 
     context
-        .emit_private_log_vec_unsafe(
+        .emit_private_log_unsafe(
             0, // We don't use tags
             serialized,
         );

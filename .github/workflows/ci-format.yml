@@ -18,7 +18,7 @@ concurrency:
 # Pinned to match `yarn-project/*/package.json` and
 # `noir-projects/*/Nargo.toml` — bump all three together.
 env:
-  AZTEC_VERSION: 4.3.0
+  AZTEC_VERSION: 5.0.0-nightly.20260528
 
 jobs:
   forge-fmt:
@@ -30,7 +30,7 @@ jobs:
       - name: Install foundry
         uses: foundry-rs/foundry-toolchain@v1
         with:
-          # Pinned to match aztec @4.3.0's bundled foundry
+          # Pinned to match aztec @5.0.0-nightly.20260528's bundled foundry
           # (`install.aztec-labs.com/<v>/versions` -> `foundry: 1.4.1`). Aztec's
           # TS deploy code (e.g. `forge script` in `deploy_aztec_l1_contracts`)
           # was written against 1.4.1's CLI surface; later forge versions broke

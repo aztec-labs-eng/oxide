@@ -5,6 +5,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
+import type { PublicKey } from '@aztec/stdlib/keys';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
 import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
@@ -24,6 +25,7 @@ export interface UnprocessedDepositRefundProofInput {
   messageSecret: Fr;
   l2Recipient: AztecAddress;
   l2RecipientAddressPreimage: CompleteAddress;
+  l2RecipientTpkM: PublicKey;
   authSignature: GrumpkinPoseidonSignature;
 }
 
