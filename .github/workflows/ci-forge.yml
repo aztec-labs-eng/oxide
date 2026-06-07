@@ -24,6 +24,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  AZTEC_VERSION: 5.0.0-nightly.20260528
   OXIDE_COVERAGE_MIN: "80"
 
 jobs:

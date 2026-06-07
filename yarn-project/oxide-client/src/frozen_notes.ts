@@ -16,6 +16,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
 import type { BlockHash } from '@aztec/stdlib/block';
+import { type PublicKey, derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys';
 import type { NullifierMembershipWitness } from '@aztec/stdlib/trees';
 
 import type { TEEPortalContract } from '@oxide/l1-contracts';
@@ -193,11 +194,12 @@ export async function buildFrozenNotesRefundProof(
   // docs), which is what the TEE and the circuit each recompute and hash into the auth message.
   // Padding slots get a zero auth signature inside `RefundInputNote.padding()`; the circuit's
   // `is_active` gate skips verification for them.
+  const tpkMs = await Promise.all(spendMetadata.map(meta => derivePublicKeyFromSecretKey(meta.masterTaggingSecretKey)));
   const authSignatures = await Promise.all(
     args.notes.map((note, i) =>
       signFrozenNotesRefundAuth(
         spendMetadata[i]!.masterTaggingSecretKey,
-        spendMetadata[i]!.ownerAddressPreimage.publicKeys.masterTaggingPublicKey,
+        tpkMs[i]!,
         note.provenNoteHash,
         args.l1Recipient,
       ),
@@ -212,6 +214,7 @@ export async function buildFrozenNotesRefundProof(
     anchorBlockHeader,
     anchorBlockHashMembershipWitness,
     lowNullifierMembershipWitnesses,
+    tpkMs,
     authSignatures,
   });
 
@@ -221,6 +224,7 @@ export async function buildFrozenNotesRefundProof(
     spentNotes,
     lowNullifierMembershipWitnesses,
     anchorBlockHash,
+    tpkMs,
     authSignatures,
   );
 
@@ -251,6 +255,7 @@ async function buildProofInputNotes(
   inputNotesSpendMetadata: SpendValidationData[],
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[],
   anchorBlockHash: BlockHash,
+  tpkMs: PublicKey[],
   authSignatures: GrumpkinPoseidonSignature[],
 ): Promise<Tuple<RefundInputNote, typeof MAX_FROZEN_NOTES_PER_REFUND>> {
   const active = await Promise.all(
@@ -271,6 +276,7 @@ async function buildProofInputNotes(
         nmw.withoutPreimage(),
         spend.ownerAddressPreimage,
         spend.masterNullifierHidingKey,
+        tpkMs[i]!,
         authSignatures[i]!,
       );
     }),

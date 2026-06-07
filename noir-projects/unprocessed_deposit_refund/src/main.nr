@@ -14,13 +14,13 @@ use aztec::{
         address::{AztecAddress, EthAddress, PartialAddress},
         constants::ARCHIVE_HEIGHT,
         hash::{compute_siloed_nullifier, poseidon2_hash_with_separator},
-        public_keys::PublicKeys,
+        public_keys::{hash_public_key, PublicKeys},
         traits::ToField,
     },
 };
 use refund_lib::assert_block_header_is_frozen_archive_tip;
 
-// Domain separator for the per-deposit authorization signature under `tpk_m`.
+// Domain separator for the per-deposit authorization signature under `l2_recipient_tpk_m`.
 pub global DOM_SEP__UNPROCESSED_DEPOSIT_AUTH: u32 = 0xF40C5D55;
 
 fn main(
@@ -46,6 +46,8 @@ fn main(
     l2_recipient: AztecAddress,
     l2_recipient_public_keys: PublicKeys,
     l2_recipient_partial_address: PartialAddress,
+    // `PublicKeys` contains only `tpk_m_hash` so we need to feed in the full point as well
+    l2_recipient_tpk_m: EmbeddedCurvePoint,
     // Signature constructed over the message and `l1_recipient` using l`2_recipient`'s `tsk` (usage of `tsk` is
     // arbitrary - we just needed to use some key from the `l2_recipient`s address preimage)
     auth_signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
@@ -102,8 +104,12 @@ fn main(
         [message_hash, l1_recipient.to_field()],
         DOM_SEP__UNPROCESSED_DEPOSIT_AUTH,
     );
-    let tag_pk: EmbeddedCurvePoint = l2_recipient_public_keys.tpk_m.inner.to_embedded();
-    assert_valid_signature(tag_pk, auth_signature, auth_message);
+    assert_eq(
+        hash_public_key(l2_recipient_tpk_m),
+        l2_recipient_public_keys.tpk_m_hash,
+        "l2_recipient_tpk_m does not match l2_recipient's tpk_m_hash",
+    );
+    assert_valid_signature(l2_recipient_tpk_m, auth_signature, auth_message);
 
     // 3. RETURN THE SILOED CLAIM NULLIFIER
     //

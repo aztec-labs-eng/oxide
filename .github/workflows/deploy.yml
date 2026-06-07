@@ -43,8 +43,8 @@ concurrency:
 
 env:
   AWS_REGION: us-east-1
-  # Must match the @aztec/* major the workspaces pin (yarn-project/*/package.json).
-  AZTEC_VERSION: "4.3.0"
+  # Must match the @aztec/* version the workspaces pin (yarn-project/*/package.json).
+  AZTEC_VERSION: "5.0.0-nightly.20260528"
 
 jobs:
   deploy:
@@ -58,8 +58,8 @@ jobs:
           submodules: recursive
 
       # Bare `forge`/`cast` for l1-contracts (the aztec bundle only ships prefixed names).
-      # Pinned to match aztec @4.3.0's bundled foundry (1.4.1) so the deploy broadcasts with the
-      # same forge the rest of CI tested against.
+      # Pinned to match the aztec toolchain's bundled foundry (1.4.1) so the deploy broadcasts with
+      # the same forge the rest of CI tested against.
       - name: Install foundry
         uses: foundry-rs/foundry-toolchain@v1
         with:

@@ -8,6 +8,7 @@ import {
   MAX_NULLIFIERS_PER_TX,
 } from '@aztec/constants';
 import { Buffer32 } from '@aztec/foundation/buffer';
+import { Point as GrumpkinPoint } from '@aztec/foundation/curves/grumpkin';
 import { Signature } from '@aztec/foundation/eth-signature';
 import { type ZodFor, schemas, zodFor } from '@aztec/foundation/schemas';
 import type { Tuple } from '@aztec/foundation/serialize';
@@ -16,6 +17,7 @@ import { MembershipWitness } from '@aztec/foundation/trees';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { type BlockHash, EthAddress } from '@aztec/stdlib/block';
 import { CompleteAddress } from '@aztec/stdlib/contract';
+import type { PublicKey } from '@aztec/stdlib/keys';
 import { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
@@ -435,6 +437,8 @@ export interface FrozenNotesRefundFinalizationInput extends FrozenAnchorInput {
   processorTip: bigint;
   /** Low-nullifier witnesses, ordered by the nullifiers emitted by `notes`. */
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[];
+  /** Per-note `tpk_m` points used to verify auth signatures, aligned 1:1 with `notes`. */
+  tpkMs: PublicKey[];
   /** Per-note Grumpkin-Schnorr-Poseidon2 signatures aligned 1:1 with `notes`. Each one is signed
    *  under the corresponding note owner's `tpk_m` over `H(uniqueNoteHash, l1Recipient)` with the
    *  frozen-notes domain separator. */
@@ -448,6 +452,7 @@ export const FrozenNotesRefundFinalizationInputSchema = zodFor<FrozenNotesRefund
     l1Recipient: EthAddress.schema,
     processorTip: schemas.BigInt,
     lowNullifierMembershipWitnesses: z.array(NullifierMembershipWitness.schema),
+    tpkMs: z.array(GrumpkinPoint.schema),
     authSignatures: z.array(GrumpkinPoseidonSignatureSchema),
   }),
 );
@@ -495,9 +500,14 @@ export interface FrozenDepositRefundFinalizationInput extends FrozenAnchorInput 
   /** Original deposit's L2 recipient. */
   l2Recipient: AztecAddress;
   /** `l2Recipient`'s full address preimage (publicKeys + partialAddress). The TEE asserts
-   *  `compute(publicKeys, partialAddress) == l2Recipient` and reads `tpk_m` from `publicKeys` to
-   *  verify `authSignature`. */
+   *  `compute(publicKeys, partialAddress) == l2Recipient` and verifies that `l2RecipientTpkM` below
+   *  hashes to `publicKeys.tpkMHash` before using it to check `authSignature`. */
   l2RecipientAddressPreimage: CompleteAddress;
+  /** `l2Recipient`'s master tagging public key (`tpk_m`) in raw Grumpkin point form. v5
+   *  `PublicKeys` only carries `tpkMHash`; the signer constrains
+   *  `hashPublicKey(l2RecipientTpkM) == l2RecipientAddressPreimage.publicKeys.tpkMHash` and then
+   *  uses this point as the schnorr verifying key for `authSignature`. */
+  l2RecipientTpkM: PublicKey;
   /** Sibling path + leaf index proving the deposit's message hash is in
    *  `anchorBlockHeader.state.l1ToL2MessageTree`. The leaf index also feeds the L1->L2 message
    *  hash recomputation, so the witness's `leafIndex` is the single source of truth. */
@@ -518,6 +528,7 @@ export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRe
     messageSecret: schemas.Fr,
     l2Recipient: AztecAddress.schema,
     l2RecipientAddressPreimage: completeAddressSchema,
+    l2RecipientTpkM: GrumpkinPoint.schema,
     messageMembershipWitness: MembershipWitness.schemaFor(L1_TO_L2_MSG_TREE_HEIGHT),
     lowNullifierMembershipWitness: NullifierMembershipWitness.schema,
     authSignature: GrumpkinPoseidonSignatureSchema,
@@ -552,6 +563,11 @@ export interface UnprocessedDepositRefundFinalizationInput {
   messageSecret: Fr;
   l2Recipient: AztecAddress;
   l2RecipientAddressPreimage: CompleteAddress;
+  /** `l2Recipient`'s master tagging public key (`tpk_m`) in raw Grumpkin point form. v5
+   *  `PublicKeys` only carries `tpkMHash`; the signer constrains
+   *  `hashPublicKey(l2RecipientTpkM) == l2RecipientAddressPreimage.publicKeys.tpkMHash` and then
+   *  uses this point as the schnorr verifying key for `authSignature`. */
+  l2RecipientTpkM: PublicKey;
   messageLeafIndex: Fr;
   blockHeader: BlockHeader;
   blockHeaderArchiveMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
@@ -567,6 +583,7 @@ export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<Unprocesse
     messageSecret: schemas.Fr,
     l2Recipient: AztecAddress.schema,
     l2RecipientAddressPreimage: completeAddressSchema,
+    l2RecipientTpkM: GrumpkinPoint.schema,
     messageLeafIndex: schemas.Fr,
     blockHeader: BlockHeader.schema,
     blockHeaderArchiveMembershipWitness: archiveMembershipWitnessSchema,
@@ -616,7 +633,7 @@ export class TeeSignedData {
   toFields(): Fr[] {
     return [
       new Fr(this.domain),
-      this.anchorBlockHash.toField(),
+      new Fr(this.anchorBlockHash.toBuffer()),
       this.tokenAddress.toField(),
       this.signedCommitment,
       ...this.requiredNullifiers,
@@ -709,7 +726,7 @@ export class TEEMetadata {
   }
 
   toFields(): Fr[] {
-    return [this.pubKeyXHi, this.pubKeyXLo, this.pubKeyYHi, this.pubKeyYLo, this.anchorBlockHash.toField()];
+    return [this.pubKeyXHi, this.pubKeyXLo, this.pubKeyYHi, this.pubKeyYLo, new Fr(this.anchorBlockHash.toBuffer())];
   }
 }
 

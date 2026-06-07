@@ -17,6 +17,11 @@ concurrency:
   group: ci-lint-${{ github.ref }}
   cancel-in-progress: true
 
+# Pinned to match `yarn-project/*/package.json` and
+# `noir-projects/*/Nargo.toml` — bump all three together.
+env:
+  AZTEC_VERSION: 5.0.0-nightly.20260528
+
 jobs:
   lint:
     name: lint @oxide/* workspaces
