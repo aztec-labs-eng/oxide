@@ -260,14 +260,14 @@ export const DepositClaimSchema = zodFor<DepositClaim>()(
 );
 
 /**
- * An L2 -> L1 withdrawal the TEE attests the operation emitted. The TEE recomputes the content hash
- * from `(l1Recipient, amount, randomness)`. `randomness` is contract-derived via `next_randomness`
- * inside `AssertedToken.withdraw` and surfaced to the client through the offchain
- * `WithdrawalEffect`; it discriminates withdrawals in the same tx that share `(l1Recipient, amount)`.
+ * An L2 -> L1 withdrawal the TEE attests the operation emitted.
+ * The content hash is computed from these values.
  */
 export interface OutboxWithdrawal {
   l1Recipient: EthAddress;
   amount: bigint;
+  processorTip: bigint;
+  proverTip: bigint;
   randomness: Fr;
 }
 
@@ -275,6 +275,8 @@ export const OutboxWithdrawalSchema = zodFor<OutboxWithdrawal>()(
   z.object({
     l1Recipient: EthAddress.schema,
     amount: schemas.BigInt,
+    processorTip: schemas.BigInt,
+    proverTip: schemas.BigInt,
     randomness: schemas.Fr,
   }),
 );

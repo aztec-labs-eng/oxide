@@ -77,7 +77,7 @@ export async function getFrozenNotesRefundCandidates(
 
   const seedCapsule = buildSeedCapsule(contract.address);
   const simulation = await contract.methods
-    .withdraw(owner, EthAddress.ZERO, balance)
+    .withdraw(owner, EthAddress.ZERO, balance, 0n, 0n)
     .with({ capsules: [seedCapsule] })
     .simulate({ from: owner });
 

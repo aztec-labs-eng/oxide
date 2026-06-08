@@ -131,8 +131,14 @@ export class Bridge {
    * finalize step is `completeWithdraw` (normal) or `completeFrozenWithdraw` (after a freeze).
    * Delegates to `oxide-client::l2Ops.submit`.
    */
-  async withdraw(from: AztecAddress, l1Recipient: EthAddress, amount: bigint): Promise<l1Ops.WithdrawInitiation> {
-    return await this.withdrawOps(from, l1Recipient, amount).submit(from);
+  async withdraw(
+    from: AztecAddress,
+    l1Recipient: EthAddress,
+    amount: bigint,
+    processorTip: bigint = 0n,
+    proverTip: bigint = 0n,
+  ): Promise<l1Ops.WithdrawInitiation> {
+    return await this.withdrawOps(from, l1Recipient, amount, processorTip, proverTip).submit(from);
   }
 
   // ---------- batch builder: stage ops, then flush with `submit` ----------
@@ -150,8 +156,14 @@ export class Bridge {
   }
 
   /** Stage an L2 -> L1 withdraw initiation onto the pending-ops buffer. Send with {@link submit}. */
-  withdrawOps(from: AztecAddress, l1Recipient: EthAddress, amount: bigint): this {
-    this.pendingOperations.push({ kind: 'withdraw', from, l1Recipient, amount });
+  withdrawOps(
+    from: AztecAddress,
+    l1Recipient: EthAddress,
+    amount: bigint,
+    processorTip: bigint = 0n,
+    proverTip: bigint = 0n,
+  ): this {
+    this.pendingOperations.push({ kind: 'withdraw', from, l1Recipient, amount, processorTip, proverTip });
     return this;
   }
 

@@ -85,19 +85,42 @@ struct WithdrawalEffect {
     typ: u8,
     recipient: EthAddress,
     amount: u128,
+    processor_tip: u128,
+    prover_tip: u128,
     randomness: Field,
 }
 
 impl WithdrawalEffect {
-    fn new(recipient: EthAddress, amount: u128, randomness: Field) -> Self {
-        Self { typ: WITHDRAWAL_EFFECT_TYPE, recipient, amount, randomness }
+    fn new(
+        recipient: EthAddress,
+        amount: u128,
+        processor_tip: u128,
+        prover_tip: u128,
+        randomness: Field,
+    ) -> Self {
+        Self {
+            typ: WITHDRAWAL_EFFECT_TYPE,
+            recipient,
+            amount,
+            processor_tip,
+            prover_tip,
+            randomness,
+        }
     }
 }
 
 pub unconstrained fn emit_withdrawal_effect(
     recipient: EthAddress,
     amount: u128,
+    processor_tip: u128,
+    prover_tip: u128,
     randomness: Field,
 ) {
-    emit_offchain_effect(WithdrawalEffect::new(recipient, amount, randomness));
+    emit_offchain_effect(WithdrawalEffect::new(
+        recipient,
+        amount,
+        processor_tip,
+        prover_tip,
+        randomness,
+    ));
 }

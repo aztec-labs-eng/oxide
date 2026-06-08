@@ -65,16 +65,28 @@ pub fn get_register_signer_content_hash(
 pub fn get_withdraw_content_hash(
     l1_recipient: EthAddress,
     amount: u128,
+    processor_tip: u128,
+    prover_tip: u128,
     randomness: Field,
 ) -> Field {
     let selector: [u8; 4] = comptime {
-        let h: [u8; 32] = keccak256::keccak256("withdraw(address,uint256,uint256)".as_bytes(), 33);
+        let h: [u8; 32] = keccak256::keccak256(
+            "tippedWithdraw(address,uint256,uint256,uint256,uint256)".as_bytes(),
+            55,
+        );
         [h[0], h[1], h[2], h[3]]
     };
     let recipient_bytes: [u8; 32] = l1_recipient.to_field().to_be_bytes();
     let amount_bytes: [u8; 32] = (amount as Field).to_be_bytes();
+    let processor_tip_bytes: [u8; 32] = (processor_tip as Field).to_be_bytes();
+    let prover_tip_bytes: [u8; 32] = (prover_tip as Field).to_be_bytes();
     let randomness_bytes: [u8; 32] = randomness.to_be_bytes();
-    let hash_bytes = selector.concat(recipient_bytes).concat(amount_bytes).concat(randomness_bytes);
+    let hash_bytes = selector
+        .concat(recipient_bytes)
+        .concat(amount_bytes)
+        .concat(processor_tip_bytes)
+        .concat(prover_tip_bytes)
+        .concat(randomness_bytes);
     sha256_to_field(hash_bytes)
 }
 
@@ -116,6 +128,8 @@ fn ts_parity() {
         0x0ead00000000000000000000000000000000000000000000000000000000bee0;
     let fixture_l1_recipient: Field = 0xaabbccddeeff00112233445566778899aabbccdd;
     let fixture_amount: u128 = 1234567890;
+    let fixture_processor_tip: u128 = 225588;
+    let fixture_prover_tip: u128 = 75317531;
     let fixture_randomness: Field =
         0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff;
 
@@ -125,7 +139,7 @@ fn ts_parity() {
     let expected_claim_content_hash: Field =
         0x008b31f5bf0957047c627717223328f9a2e3a58ae1aeac006280dfeaac6024c7;
     let expected_withdraw_content_hash: Field =
-        0x009a45a8cfeb0a2fe708a231b18825d3adfbdfc6bb9e64999b874790d7aa678d;
+        0x00ac3bc2951310a614dc2a9eb6c37b9ccafb69225a61b09d34207f693d944ec1;
 
     let recipient = AztecAddress::from_field(fixture_l2_recipient);
     let l1_recipient = EthAddress::from_field(fixture_l1_recipient);
@@ -136,7 +150,13 @@ fn ts_parity() {
     let claim = compute_claim_content_hash(stealth, fixture_amount);
     assert_eq(claim, expected_claim_content_hash);
 
-    let withdraw = get_withdraw_content_hash(l1_recipient, fixture_amount, fixture_randomness);
+    let withdraw = get_withdraw_content_hash(
+        l1_recipient,
+        fixture_amount,
+        fixture_processor_tip,
+        fixture_prover_tip,
+        fixture_randomness,
+    );
     assert_eq(withdraw, expected_withdraw_content_hash);
 }
 
@@ -153,18 +173,26 @@ fn withdraw_u128_boundary() {
     // 2^128 | (full lower-128 bits). Bit 128 is above the u128 boundary; the lower 128 bits are
     // what `as u128` keeps.
     let fixture_over_u128_amount: Field = 0x1deadbeefcafebabe1234567890abcdef;
+    let fixture_processor_tip: u128 = 225588;
+    let fixture_prover_tip: u128 = 75317531;
     let fixture_randomness: Field =
         0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff;
 
     // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash`.
     let expected_withdraw_over_u128_hash: Field =
-        0x008af4b7d7f5c6243f0034feb693ba7428b9749c706c0513f8ca53d567ed8ffc;
+        0x00a9ca39e9d740945adad841435c69241a1567d2f165338a16d1e9b7e26b68ed;
     let expected_withdraw_truncated_hash: Field =
-        0x00d0b93a76d0db44fe7ec319bf64385e98398502aaca30378a8628ea610b8d3c;
+        0x002960a2e2dbfe4656475382d14fd1e00cfbc390f67ecf257b7e1a80c7b2ab61;
 
     let l1_recipient = EthAddress::from_field(fixture_l1_recipient);
     let truncated_amount: u128 = fixture_over_u128_amount as u128;
-    let computed = get_withdraw_content_hash(l1_recipient, truncated_amount, fixture_randomness);
+    let computed = get_withdraw_content_hash(
+        l1_recipient,
+        truncated_amount,
+        fixture_processor_tip,
+        fixture_prover_tip,
+        fixture_randomness,
+    );
 
     // Truncated form: matches TS's hash with the pre-truncated bigint.
     assert_eq(computed, expected_withdraw_truncated_hash);

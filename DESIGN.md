@@ -259,13 +259,13 @@ The co-signature is bound to a specific archive root. The L1 bridge only validat
 
 ### Step 1: L2 withdrawal
 
-This L2 withdrawal is similar to transfers; in fact, it shares the same signing entry point. When asked to sign a withdrawal, the enclave receives a set of input notes, optionally a change output note, and the withdrawal details — for each withdrawal, `(amount, l1Recipient)`. An operation may emit up to one L2→L1 message per protocol-allowed slot.
+This L2 withdrawal is similar to transfers; in fact, it shares the same signing entry point. When asked to sign a withdrawal, the enclave receives a set of input notes, optionally a change output note, and the withdrawal details — for each withdrawal, `(l1Recipient, amount, processorTip, proverTip)`. An operation may emit up to one L2→L1 message per protocol-allowed slot.
 
 For each input note, the enclave performs **the same verification as transfers**.
 
-The enclave checks value conservation: `sum(input amounts) == change amount + sum(withdrawal amounts)`.
+The enclave checks value conservation: `sum(input amounts) == change amount + sum(withdrawal amounts)`. `processorTip` and `proverTip` are user-funded amounts the L1 portal deducts from `amount` at settlement to pay the parties that move the withdrawal forward; they live inside `amount`, so value conservation is checked against the gross figure.
 
-For each withdrawal, the L2 contract folds a per-withdrawal `randomness` field into the withdraw content hash, alongside `(l1Recipient, amount)`. The value is prover-chosen and unconstrained by the circuit — the protocol only requires that two withdrawals in the same tx sharing `(l1Recipient, amount)` carry different `randomness`, so that each gets its own L2→L1 message hash and the L1 portal can release every payout. A prover who picks colliding `randomness` for two such withdrawals loses one of the payouts. The enclave receives `(l1Recipient, amount, randomness)` per withdrawal, computes the message hash, and adds it to `withdrawalMessageHashes`. Change notes' siloed note hashes go in `teeNotes`.
+For each withdrawal, the L2 contract folds a per-withdrawal `randomness` field into the withdraw content hash, alongside `(l1Recipient, amount, processorTip, proverTip)`. The value is prover-chosen and unconstrained by the circuit — the protocol only requires that two withdrawals in the same tx sharing the other four fields carry different `randomness`, so that each gets its own L2→L1 message hash and the L1 portal can release every payout. A prover who picks colliding `randomness` for two such withdrawals loses one of the payouts. The enclave receives `(l1Recipient, amount, processorTip, proverTip, randomness)` per withdrawal, computes the message hash, and adds it to `withdrawalMessageHashes`. Change notes' siloed note hashes go in `teeNotes`.
 
 It then produces one standard NOTE-domain signature per change note, and one WITHDRAWAL-domain signature per withdrawal, each of which includes:
 
@@ -298,7 +298,7 @@ The enclave signs an ECDSA digest over (domain = WITHDRAWAL_FINALIZED), once per
 - A `withdrawalId` that uniquely names this (operation, withdrawal) pair
 - The L2-to-L1 message hash (which already folds in the per-withdrawal randomness)
 
-The user submits each signature to L1 in a separate `withdraw` call, carrying the matching randomness in the calldata so the portal can reconstruct the exact L2→L1 message hash the outbox holds. (The `withdrawalId` is also what the L1 portal uses as a replay key, independent of the outbox's own per-leaf consumption tracking.)
+The user submits each signature to L1 in a separate `withdraw` call, carrying the matching `(amount, processorTip, proverTip, randomness)` in the calldata so the portal can reconstruct the exact L2→L1 message hash the outbox holds. (The `withdrawalId` is also what the L1 portal uses as a replay key, independent of the outbox's own per-leaf consumption tracking.)
 
 ### L1 bridge verification
 
@@ -646,14 +646,15 @@ The TEE signature is checked against the frozen archive root. This ensures the w
 Every piece of input data the portal and TEE consume anchors back to one of two pinned snapshots: `epochOutHashAtFreezeTime` and `frozenArchiveRoot` (both recorded by the portal at freeze time), together with `currentOutHash` (the live outbox state for the consumed epoch, read from the rollup at consume time):
 
 ```text
-   ╔══════════════════════════════════════════════════════╗
-   ║  Public inputs  (pinned by L1 portal / outbox):      ║
-   ║    frozenArchiveRoot, epochOutHashAtFreezeTime,      ║
-   ║    frozenEpoch, currentOutHash, epoch, leafIndex,    ║
-   ║    l1Recipient, amount, randomness, withdrawalId     ║
-   ║                                                      ║
-   ║  Replay key:  withdrawalId                           ║
-   ╚══════════════════════════════════════════════════════╝
+   ╔════════════════════════════════════════════════════════════╗
+   ║  Public inputs  (pinned by L1 portal / outbox):            ║
+   ║    frozenArchiveRoot, epochOutHashAtFreezeTime,            ║
+   ║    frozenEpoch, currentOutHash, epoch, leafIndex,          ║
+   ║    l1Recipient, amount, processorTip, proverTip,           ║
+   ║    randomness, withdrawalId                                ║
+   ║                                                            ║
+   ║  Replay key:  withdrawalId                                 ║
+   ╚════════════════════════════════════════════════════════════╝
 
    ╔═════════════════╗   ╔════════════════════════════╗   ╔═════════════════════╗
    ║  currentOutHash ║   ║  epochOutHashAtFreezeTime  ║   ║  frozenArchiveRoot  ║
@@ -665,9 +666,10 @@ Every piece of input data the portal and TEE consume anchors back to one of two 
             ▼                        ▼                               │
         messageHash ◄────────── messageHash                          │
             ║                                                        │
-            ║  H(l1Recipient°, amount°, randomness)                  │
+            ║  H(l1Recipient°, amount°,                              │
+            ║    processorTip°, proverTip°, randomness)              │
             ▼                                                        │
-   (l1Recipient°, amount°, randomness)                               │
+   (l1Recipient°, amount°, processorTip°, proverTip°, randomness)    │
                                                                      ▼
                                                            H(WITHDRAWAL_FINALIZED,
                                                              archiveRoot°,
@@ -679,7 +681,7 @@ Every piece of input data the portal and TEE consume anchors back to one of two 
 
 `frozenEpoch`, `epoch`, and `leafIndex` are folded in via the `epoch == frozenEpoch` gate and the two outbox-path verifications rather than as standalone derivation steps. `withdrawalId` doubles as the portal's replay key, independent of the outbox's own per-leaf consumption tracking.
 
-Three chains descend from the three roots. The left chain is the standard outbox consume: a sibling path under `currentOutHash` at `leafIndex` lands on `messageHash`, which the portal rebuilds from `(l1Recipient, amount, randomness)`.
+Three chains descend from the three roots. The left chain is the standard outbox consume: a sibling path under `currentOutHash` at `leafIndex` lands on `messageHash`, which the portal rebuilds from `(l1Recipient, amount, processorTip, proverTip, randomness)`.
 The middle chain is the frozen-boundary check, active only when `epoch == frozenEpoch`: a sibling path under `epochOutHashAtFreezeTime` at the same `leafIndex` must also land on the same `messageHash`, guaranteeing the message occurrence existed at the frozen checkpoint and was not injected into a live post-freeze outbox state.
 The right chain ties the withdrawal to the frozen archive itself: the enclave's ECDSA digest binds `frozenArchiveRoot` as the `archiveRoot` field. The portal then verifies the signature using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1).
 

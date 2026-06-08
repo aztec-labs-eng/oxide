@@ -680,14 +680,20 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     view
     returns (DataStructures.L2ToL1Msg memory)
   {
+    bytes32 content = Hash.sha256ToField(
+      abi.encodeWithSignature(
+        "tippedWithdraw(address,uint256,uint256,uint256,uint256)",
+        _content.recipient,
+        _content.amount,
+        _content.processorTip,
+        _content.proverTip,
+        _content.randomness
+      )
+    );
     return DataStructures.L2ToL1Msg({
       sender: DataStructures.L2Actor({actor: $l2Bridge, version: ROLLUP_VERSION}),
       recipient: DataStructures.L1Actor({actor: address(this), chainId: block.chainid}),
-      content: Hash.sha256ToField(
-        abi.encodeWithSignature(
-          "withdraw(address,uint256,uint256)", _content.recipient, _content.amount, _content.randomness
-        )
-      )
+      content: content
     });
   }
 

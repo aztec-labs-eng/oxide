@@ -3,12 +3,14 @@
 pragma solidity >=0.8.27;
 
 interface ITEEPortal {
-  /// @notice Tuple bound by every L2->L1 withdrawal: `(recipient, amount, randomness)` is what the
-  ///         L2 bridge hashes into the outbox message content as
-  ///         `sha256ToField(abi.encodeWithSignature("withdraw(address,uint256,uint256)", ...))`.
+  /// @notice Tuple bound by every L2->L1 withdrawal: `(recipient, amount, processorTip, proverTip,
+  ///         randomness)` is what the L2 bridge hashes into the outbox message content as
+  ///         `sha256ToField(abi.encodeWithSignature("tippedWithdraw(address,uint256,uint256,uint256,uint256)", ...))`.
   struct WithdrawContent {
     address recipient;
     uint256 amount;
+    uint256 processorTip;
+    uint256 proverTip;
     uint256 randomness;
   }
 

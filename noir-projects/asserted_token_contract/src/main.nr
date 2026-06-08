@@ -171,12 +171,24 @@ pub contract AssertedToken {
     }
 
     // Debits `amount` from `from`'s private balance and emits an L2 -> L1 message the
-    // L1 `TEEPortal.withdraw` will consume. The caller's PXE must own enough notes under
-    // `from` to cover `amount` - `_subtract_balance` will fail to find spendable notes
-    // otherwise.
+    // L1 `TEEPortal.withdraw` will consume. `processor_tip` and `prover_tip` are user-funded
+    // amounts the L1 portal deducts from `amount` at settlement to pay the withdrawal
+    // processor and prover; the recipient receives `amount - processor_tip - prover_tip`.
+    // The caller's PXE must own enough notes under `from` to cover `amount` -
+    // `_subtract_balance` will fail to find spendable notes otherwise.
     #[external("private")]
-    fn withdraw(from: AztecAddress, l1_recipient: EthAddress, amount: u128) {
+    fn withdraw(
+        from: AztecAddress,
+        l1_recipient: EthAddress,
+        amount: u128,
+        processor_tip: u128,
+        prover_tip: u128,
+    ) {
         assert(from == self.msg_sender(), "caller must be sender");
+        // The L1 portal transfers `amount - processor_tip - prover_tip` to the recipient and
+        // reverts on underflow, so a tipped withdrawal that violates this bound can never
+        // finalise: the user would burn their notes for a stuck message. Reject up front.
+        assert(processor_tip + prover_tip <= amount, "tips exceed amount");
 
         let portal = self.storage.portal_address.read();
 
@@ -193,9 +205,18 @@ pub contract AssertedToken {
         // structurally guaranteed by `next_randomness` advancing its index counter each call.
         let randomness = unsafe { next_randomness(self.context.this_address()) };
 
-        let content_hash = get_withdraw_content_hash(l1_recipient, amount, randomness);
+        let content_hash =
+            get_withdraw_content_hash(l1_recipient, amount, processor_tip, prover_tip, randomness);
         self.context.message_portal(portal, content_hash);
-        publish_withdrawal(self.context, content_hash, l1_recipient, amount, randomness);
+        publish_withdrawal(
+            self.context,
+            content_hash,
+            l1_recipient,
+            amount,
+            processor_tip,
+            prover_tip,
+            randomness,
+        );
     }
 
     #[external("private")]

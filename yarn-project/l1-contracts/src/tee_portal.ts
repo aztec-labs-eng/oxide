@@ -477,6 +477,8 @@ export class TEEPortalContract {
   async withdraw(
     recipient: EthAddress,
     amount: bigint,
+    processorTip: bigint,
+    proverTip: bigint,
     randomness: Fr,
     epochNumber: EpochNumber,
     leafIndex: bigint,
@@ -489,7 +491,13 @@ export class TEEPortalContract {
     return await this.writeToPortal(
       cw =>
         cw.withdraw([
-          { recipient: recipient.toString(), amount, randomness: randomness.toBigInt() },
+          {
+            recipient: recipient.toString(),
+            amount,
+            processorTip,
+            proverTip,
+            randomness: randomness.toBigInt(),
+          },
           BigInt(epochNumber),
           leafIndex,
           siblingPath.map(p => p.toString()),
@@ -504,6 +512,8 @@ export class TEEPortalContract {
   async refundWithdrawal(
     recipient: EthAddress,
     amount: bigint,
+    processorTip: bigint,
+    proverTip: bigint,
     randomness: Fr,
     epochNumber: EpochNumber,
     leafIndex: bigint,
@@ -516,7 +526,13 @@ export class TEEPortalContract {
     return await this.writeToPortal(
       cw =>
         cw.refundWithdrawal([
-          { recipient: recipient.toString(), amount, randomness: randomness.toBigInt() },
+          {
+            recipient: recipient.toString(),
+            amount,
+            processorTip,
+            proverTip,
+            randomness: randomness.toBigInt(),
+          },
           BigInt(epochNumber),
           leafIndex,
           frozenPath.map(p => p.toString()),

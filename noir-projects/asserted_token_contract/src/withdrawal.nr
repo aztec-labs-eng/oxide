@@ -16,6 +16,8 @@ pub fn publish_withdrawal(
     content_hash: Field,
     l1_recipient: EthAddress,
     amount: u128,
+    processor_tip: u128,
+    prover_tip: u128,
     randomness: Field,
 ) {
     // Safety: Signature is not enforced by the protocol.
@@ -27,6 +29,8 @@ pub fn publish_withdrawal(
     serialized.push(WITHDRAWAL_PUBLISHING_TAG);
     serialized.push(l1_recipient.to_field());
     serialized.push(amount.to_field());
+    serialized.push(processor_tip.to_field());
+    serialized.push(prover_tip.to_field());
     serialized.push(randomness);
     serialized.extend_from_array(signature.serialize());
 
@@ -37,7 +41,7 @@ pub fn publish_withdrawal(
         );
 
     // Safety: Offchain effects are by definition unconstrained.
-    unsafe { emit_withdrawal_effect(l1_recipient, amount, randomness) };
+    unsafe { emit_withdrawal_effect(l1_recipient, amount, processor_tip, prover_tip, randomness) };
 }
 
 global ASSERTED_TOKEN_WITHDRAWAL_SIGNATURE_CAPSULE_SLOT: Field =

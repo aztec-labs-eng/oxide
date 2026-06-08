@@ -89,6 +89,8 @@ abstract contract TEEPortalBase is Test {
   struct WithdrawParams {
     address recipient;
     uint256 amount;
+    uint256 processorTip;
+    uint256 proverTip;
     uint256 randomness;
     uint256 epochNumber;
     uint256 leafIndex;
@@ -205,6 +207,8 @@ abstract contract TEEPortalBase is Test {
     p = WithdrawParams({
       recipient: USER,
       amount: 75 ether,
+      processorTip: 0,
+      proverTip: 0,
       randomness: 0xDEC0DE,
       epochNumber: 9,
       leafIndex: 3,
@@ -214,19 +218,30 @@ abstract contract TEEPortalBase is Test {
     });
   }
 
-  function _messageHash(address _recipient, uint256 _amount, uint256 _randomness) internal view returns (bytes32) {
+  function _contentHash(WithdrawParams memory p) internal pure returns (bytes32) {
+    return Hash.sha256ToField(
+      abi.encodeWithSignature(
+        "tippedWithdraw(address,uint256,uint256,uint256,uint256)",
+        p.recipient,
+        p.amount,
+        p.processorTip,
+        p.proverTip,
+        p.randomness
+      )
+    );
+  }
+
+  function _messageHash(WithdrawParams memory p) internal view returns (bytes32) {
     DataStructures.L2ToL1Msg memory message = DataStructures.L2ToL1Msg({
       sender: DataStructures.L2Actor({actor: L2_BRIDGE, version: ROLLUP_VERSION}),
       recipient: DataStructures.L1Actor({actor: address(portal), chainId: block.chainid}),
-      content: Hash.sha256ToField(
-        abi.encodeWithSignature("withdraw(address,uint256,uint256)", _recipient, _amount, _randomness)
-      )
+      content: _contentHash(p)
     });
     return Hash.sha256ToField(message);
   }
 
   function _finalDigest(WithdrawParams memory p) internal view returns (bytes32) {
-    return _teeWithdrawalFinalDigest(p.archiveRoot, p.withdrawalId, _messageHash(p.recipient, p.amount, p.randomness));
+    return _teeWithdrawalFinalDigest(p.archiveRoot, p.withdrawalId, _messageHash(p));
   }
 
   function _frozenNotesRefundFinalDigest(WithdrawParams memory p, bytes32[] memory _nullifiers)
@@ -266,7 +281,13 @@ abstract contract TEEPortalBase is Test {
   }
 
   function _content(WithdrawParams memory p) internal pure returns (ITEEPortal.WithdrawContent memory) {
-    return ITEEPortal.WithdrawContent({recipient: p.recipient, amount: p.amount, randomness: p.randomness});
+    return ITEEPortal.WithdrawContent({
+      recipient: p.recipient,
+      amount: p.amount,
+      processorTip: p.processorTip,
+      proverTip: p.proverTip,
+      randomness: p.randomness
+    });
   }
 
   function _withdraw(WithdrawParams memory p, bytes32[] memory _path, bytes memory _signature) internal {

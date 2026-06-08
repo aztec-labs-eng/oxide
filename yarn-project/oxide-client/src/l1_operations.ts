@@ -367,6 +367,8 @@ interface WithdrawalInputs {
   withdrawalSignature: K1NoteSignature;
   l1Recipient: EthAddress;
   amount: bigint;
+  processorTip: bigint;
+  proverTip: bigint;
   randomness: Fr;
 }
 
@@ -389,6 +391,8 @@ async function fromInitiation(initiation: WithdrawInitiation, withdrawalIndex: n
     withdrawalSignature,
     l1Recipient: withdrawal.l1Recipient,
     amount: withdrawal.amount,
+    processorTip: withdrawal.processorTip,
+    proverTip: withdrawal.proverTip,
     randomness: withdrawal.randomness,
   };
 }
@@ -408,6 +412,8 @@ async function fromPublished(node: AztecNode, txHash: TxHash, withdrawalIndex: n
     withdrawalSignature: entry.signature,
     l1Recipient: entry.l1Recipient,
     amount: entry.amount,
+    processorTip: entry.processorTip,
+    proverTip: entry.proverTip,
     randomness: entry.randomness,
   };
 }
@@ -434,6 +440,8 @@ async function submitWithdrawal(
     txHash: args.txHash,
     l1Recipient: args.l1Recipient,
     amount: args.amount,
+    processorTip: args.processorTip,
+    proverTip: args.proverTip,
     randomness: args.randomness,
   });
   const finalization = await signWithdrawFinalization(ctx, {
@@ -443,6 +451,8 @@ async function submitWithdrawal(
     archive,
     l1Recipient: args.l1Recipient,
     amount: args.amount,
+    processorTip: args.processorTip,
+    proverTip: args.proverTip,
     randomness: args.randomness,
   });
 
@@ -453,6 +463,8 @@ async function submitWithdrawal(
     return await ctx.portal.refundWithdrawal(
       args.l1Recipient,
       args.amount,
+      args.processorTip,
+      args.proverTip,
       args.randomness,
       witness.epochNumber,
       witness.leafIndex,
@@ -466,6 +478,8 @@ async function submitWithdrawal(
   return await ctx.portal.withdraw(
     args.l1Recipient,
     args.amount,
+    args.processorTip,
+    args.proverTip,
     args.randomness,
     witness.epochNumber,
     witness.leafIndex,
@@ -492,6 +506,8 @@ async function computeWithdrawalWitness(
     txHash: TxHash;
     l1Recipient: EthAddress;
     amount: bigint;
+    processorTip: bigint;
+    proverTip: bigint;
     randomness: Fr;
   },
 ) {
@@ -504,6 +520,8 @@ async function computeWithdrawalWitness(
   const expectedMessageHash = computeWithdrawMessageHash(bridge, {
     l1Recipient: args.l1Recipient,
     amount: args.amount,
+    processorTip: args.processorTip,
+    proverTip: args.proverTip,
     randomness: args.randomness,
   });
   const witness = await computeL2ToL1MembershipWitness(args.node, expectedMessageHash, args.txHash);
@@ -538,6 +556,8 @@ async function signWithdrawFinalization(
     archive: ArchiveRef;
     l1Recipient: EthAddress;
     amount: bigint;
+    processorTip: bigint;
+    proverTip: bigint;
     randomness: Fr;
   },
 ): Promise<WithdrawalFinalizationOutput> {
@@ -567,7 +587,13 @@ async function signWithdrawFinalization(
     creationEffects: effects,
     hints,
     signature: args.withdrawalSignature,
-    withdrawal: { l1Recipient: args.l1Recipient, amount: args.amount, randomness: args.randomness },
+    withdrawal: {
+      l1Recipient: args.l1Recipient,
+      amount: args.amount,
+      processorTip: args.processorTip,
+      proverTip: args.proverTip,
+      randomness: args.randomness,
+    },
     anchorBlockHashMembershipWitness,
     signerApprovalWitness,
   });
@@ -581,6 +607,8 @@ async function signWithdrawFinalization(
   const expectedMessageHash = computeWithdrawMessageHash(bridge, {
     l1Recipient: args.l1Recipient,
     amount: args.amount,
+    processorTip: args.processorTip,
+    proverTip: args.proverTip,
     randomness: args.randomness,
   });
   if (!finalization.messageHash.equals(expectedMessageHash)) {
