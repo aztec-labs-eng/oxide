@@ -9,18 +9,17 @@
 //! The registry's `resolveWithProof` callback verifies this proof on L1 and then checks
 //! `day == block.timestamp / SECONDS_PER_DAY` against EVM state (the circuit itself has no view
 //! of `block.timestamp`).
-//!
-//! See `engineeering-design-docs/stealth_deposits.md` on branch `arv/stealth_deposits_doc`.
 
 mod helpers;
 
+use asserted_token_lib::content_hash::compute_stealth_recipient_hash;
 use aztec::protocol::{address::{AztecAddress, EthAddress}, traits::ToField};
 use bigcurve::{BigCurve, curves::secp256k1::{Secp256k1, Secp256k1Scalar}};
 use bignum::Secp256k1_Fr;
 
 use crate::helpers::{
-    concat_be_bytes, DOM_SEP__STEALTH_K, fields_to_be_bytes, hash, hash_to_scalar,
-    point_to_be_bytes, scalar_to_be_bytes, secp256k1_point_to_eth_address,
+    DOM_SEP__STEALTH_K, field_digest_to_scalar, fields_to_be_bytes, hash, point_to_be_bytes,
+    scalar_to_field, secp256k1_point_to_eth_address,
 };
 
 // Upper bound on nonces per (resolver, recipient, day).
@@ -51,12 +50,12 @@ fn main(
     //
     // Prove that `resolver_private_key` is the discrete log of `resolver_public_key`.
     let derived_resolver_pk: Secp256k1 = Secp256k1::one().mul(resolver_private_key);
-    assert(derived_resolver_pk == resolver_public_key, "resolver pk mismatch");
+    assert(derived_resolver_pk.eq(resolver_public_key), "resolver pk mismatch");
 
     // 3. SHARED-SECRET SCALAR
     //
-    // k = hash(DOM_SEP || day || nonce), reduced into the K1 scalar field (mod n).
-    let k: Secp256k1Scalar = hash_to_scalar(hash(fields_to_be_bytes([
+    // k = hash(DOM_SEP || day || nonce), folded into the K1 scalar field.
+    let k: Secp256k1Scalar = field_digest_to_scalar(hash(fields_to_be_bytes([
         DOM_SEP__STEALTH_K,
         day as Field,
         nonce as Field,
@@ -64,22 +63,30 @@ fn main(
 
     // 4. SHARED-POINT AND SHARED-SECRET
     //
+    // assert user_public_key is on curve
     // shared_point = user_public_key * (resolver_private_key * k)
-    // shared_secret = hash_to_scalar(hash(shared_point.x || shared_point.y))
+    // shared_secret = field_digest_to_scalar(hash(shared_point.x || shared_point.y))
+    user_public_key.validate_on_curve();
     let resolver_priv_fr: Secp256k1_Fr = resolver_private_key.into_bignum();
     let k_fr: Secp256k1_Fr = k.into_bignum();
     let combined_scalar: Secp256k1Scalar = Secp256k1Scalar::from_bignum(resolver_priv_fr * k_fr);
     let shared_point: Secp256k1 = user_public_key.mul(combined_scalar);
-    let shared_secret: Secp256k1Scalar = hash_to_scalar(hash(point_to_be_bytes(shared_point)));
+    let shared_secret: Secp256k1Scalar =
+        field_digest_to_scalar(hash(point_to_be_bytes(shared_point)));
 
     // 5. RECIPIENT HASH
     //
-    // recipient_hash = hash(shared_secret || user_l2_address).
-    let recipient_hash_preimage: [u8; 64] = concat_be_bytes(
-        scalar_to_be_bytes(shared_secret),
-        user_l2_address.to_field().to_be_bytes(),
+    // recipient_hash = compute_stealth_recipient_hash(shared_secret, user_l2_address), the same
+    // formula the L2 claim path uses. That hash takes the secret as a BN254 field, so the K1
+    // shared secret is reduced mod p first; the L1-visible commitment is its 32-byte encoding.
+    let field_secret: Field = scalar_to_field(shared_secret);
+    let expected_recipient_hash: Field =
+        compute_stealth_recipient_hash(field_secret, user_l2_address);
+    assert_eq(
+        expected_recipient_hash.to_be_bytes::<32>(),
+        recipient_hash,
+        "recipient_hash mismatch",
     );
-    assert_eq(hash(recipient_hash_preimage), recipient_hash, "recipient_hash mismatch");
 
     // 6. RECOVERY ADDRESS
     //
