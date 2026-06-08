@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
+import {ITippedPortal} from "@atlatl/interfaces/ITippedPortal.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
 import {Decoder} from "@oxide/lib/Decoder.sol";
 import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
@@ -301,13 +302,13 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
     emit WithdrawFromAztec(p.recipient, p.amount);
 
     vm.prank(address(pool));
-    ITEEPortal.ProcessorRewardContext memory ctx = portal.processWithdrawal(processData);
+    ITippedPortal.RewardContext memory ctx = portal.processWithdrawal(processData);
 
     assertEq(ctx.operationSelector, ITEEPortal.refundUnprocessedDeposit.selector);
     assertEq(ctx.epochNumber, portal.$freezeEpochNumber());
     assertEq(ctx.checkpointNumber, portal.$freezeCheckpointNumber());
     assertEq(ctx.messageLeafIndex, DEFAULT_MESSAGE_LEAF_INDEX);
-    assertEq(ctx.processorTip, 0);
+    assertEq(ctx.tip, 0);
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
     assertTrue(portal.$isRefundNullifierSpent(DEFAULT_SILOED_NULLIFIER));

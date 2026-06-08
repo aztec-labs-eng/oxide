@@ -4,7 +4,8 @@ pragma solidity >=0.8.27;
 import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 
-import {Pool} from "@oxide/Pool.sol";
+import {Pool} from "@atlatl/Pool.sol";
+import {ITippedPortal} from "@atlatl/interfaces/ITippedPortal.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {INitroValidator} from "@oxide/lib/TEERegistrationLib.sol";
@@ -100,7 +101,7 @@ contract DeployPortal is Script {
 
     vm.startBroadcast();
 
-    Pool poolContract = new Pool();
+    Pool poolContract = new Pool(i.owner);
     FrozenNotesRefundVerifier notesVerifier = new FrozenNotesRefundVerifier();
     FrozenDepositRefundVerifier depositVerifier = new FrozenDepositRefundVerifier();
     UnprocessedDepositRefundVerifier unprocessedVerifier = new UnprocessedDepositRefundVerifier();
@@ -126,6 +127,8 @@ contract DeployPortal is Script {
       i.txLimit
     );
 
+    poolContract.registerPortal(ITippedPortal(address(portal)));
+
     vm.stopBroadcast();
 
     pool = address(poolContract);
@@ -139,16 +142,27 @@ contract DeployPortal is Script {
     console.log("UnprocessedDepositRefundVerifier ", unprocessedDepositVerifier);
     console.log("TEEPortal                        ", address(portal));
 
-    // Write a typed deploy manifest keyed by role, so the orchestrator reads the addresses from a
-    // file instead of grepping console output (the three verifiers all compile to `HonkVerifier`, so
-    // an order/label-based parse was fragile). Path is overridable for the driver's control.
+    _writeManifest(address(portal), pool, frozenNotesVerifier, frozenDepositVerifier, unprocessedDepositVerifier);
+  }
+
+  /// @dev Write the deploy manifest in a separate function so `run` stays under solc's stack-depth
+  ///      limit. The orchestrator reads the addresses from this file instead of grepping console
+  ///      output (the three verifiers all compile to `HonkVerifier`, so an order/label-based
+  ///      parse was fragile). Path is overridable for the driver's control.
+  function _writeManifest(
+    address _portal,
+    address _pool,
+    address _frozenNotes,
+    address _frozenDeposit,
+    address _unprocessedDeposit
+  ) internal {
     string memory manifestPath = vm.envOr("OXIDE_MANIFEST_PATH", string("out/oxide-deploy-manifest.json"));
     string memory obj = "oxideDeployManifest";
-    vm.serializeAddress(obj, "portal", address(portal));
-    vm.serializeAddress(obj, "pool", pool);
-    vm.serializeAddress(obj, "frozenNotes", frozenNotesVerifier);
-    vm.serializeAddress(obj, "frozenDeposit", frozenDepositVerifier);
-    string memory json = vm.serializeAddress(obj, "unprocessedDeposit", unprocessedDepositVerifier);
+    vm.serializeAddress(obj, "portal", _portal);
+    vm.serializeAddress(obj, "pool", _pool);
+    vm.serializeAddress(obj, "frozenNotes", _frozenNotes);
+    vm.serializeAddress(obj, "frozenDeposit", _frozenDeposit);
+    string memory json = vm.serializeAddress(obj, "unprocessedDeposit", _unprocessedDeposit);
     vm.writeJson(json, manifestPath);
   }
 }

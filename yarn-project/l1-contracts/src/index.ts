@@ -42,3 +42,4 @@ export {
   type WriteOptions,
   TEEPortalContract,
 } from './tee_portal.js';
+export { PoolContract } from './pool.js';

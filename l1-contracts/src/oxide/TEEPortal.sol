@@ -16,6 +16,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {Caps} from "./Caps.sol";
+import {ITippedPortal} from "@atlatl/interfaces/ITippedPortal.sol";
 import {ITEEPortal} from "./interfaces/ITEEPortal.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {Decoder} from "./lib/Decoder.sol";
@@ -229,6 +230,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Raised when `processWithdrawal` is invoked with a selector this Portal does not
   ///         route. The selector echoes back the unrecognised 4-byte tag.
   error UnsupportedOperation(bytes4 selector);
+  /// @notice Raised by `validateProverClaim` while the Outbox-membership verification path is
+  ///         pending. The prover-claim flow stays disabled at the Portal until the check lands.
+  error ValidateProverClaimNotImplemented();
 
   /// @notice Aztec-side wiring passed to the constructor as a struct so the constructor stays
   ///         under solc's stack-depth limit.
@@ -700,8 +704,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Pool-only entrypoint for finalizing a tipped withdrawal-shaped operation.
   function processWithdrawal(bytes calldata _processData)
     external
-    override(ITEEPortal)
-    returns (ProcessorRewardContext memory portalContext)
+    override(ITippedPortal)
+    returns (ITippedPortal.RewardContext memory portalContext)
   {
     require(msg.sender == POOL, NotPool());
     bytes4 selector = Decoder.selectorOf(_processData);
@@ -709,12 +713,12 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     if (selector == ITEEPortal.withdraw.selector) {
       ITEEPortal.WithdrawArgs calldata args = Decoder.parseWithdraw(_processData);
       _runWithdraw(args);
-      return ProcessorRewardContext({
+      return ITippedPortal.RewardContext({
         operationSelector: selector,
         epochNumber: args.epochNumber,
         checkpointNumber: args.checkpointNumber,
         messageLeafIndex: args.leafIndex,
-        processorTip: args.content.processorTip
+        tip: args.content.processorTip
       });
     }
 
@@ -723,12 +727,12 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
       _runRefundWithdrawal(args);
       // The refund path is anchored to the freeze snapshot, so the proven checkpoint the Pool
       // attributes the processor reward to is the freeze checkpoint.
-      return ProcessorRewardContext({
+      return ITippedPortal.RewardContext({
         operationSelector: selector,
         epochNumber: args.epochNumber,
         checkpointNumber: $freezeCheckpointNumber,
         messageLeafIndex: args.leafIndex,
-        processorTip: args.content.processorTip
+        tip: args.content.processorTip
       });
     }
 
@@ -739,50 +743,66 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     if (selector == ITEEPortal.refundFrozenNotes.selector) {
       ITEEPortal.RefundFrozenNotesArgs calldata args = Decoder.parseRefundFrozenNotes(_processData);
       _runRefundFrozenNotes(args);
-      return ProcessorRewardContext({
+      return ITippedPortal.RewardContext({
         operationSelector: selector,
         epochNumber: $freezeEpochNumber,
         checkpointNumber: $freezeCheckpointNumber,
         messageLeafIndex: 0,
         // TODO(processor-tip): replace with `args.processorTip` once the field is added.
-        processorTip: 0
+        tip: 0
       });
     }
 
     if (selector == ITEEPortal.refundFrozenDeposit.selector) {
       ITEEPortal.RefundFrozenDepositArgs calldata args = Decoder.parseRefundFrozenDeposit(_processData);
       _runRefundFrozenDeposit(args);
-      return ProcessorRewardContext({
+      return ITippedPortal.RewardContext({
         operationSelector: selector,
         epochNumber: $freezeEpochNumber,
         checkpointNumber: $freezeCheckpointNumber,
         messageLeafIndex: 0,
         // TODO(processor-tip): replace with `args.processorTip` once the field is added.
-        processorTip: 0
+        tip: 0
       });
     }
 
     if (selector == ITEEPortal.refundUnprocessedDeposit.selector) {
       ITEEPortal.RefundUnprocessedDepositArgs calldata args = Decoder.parseRefundUnprocessedDeposit(_processData);
       _runRefundUnprocessedDeposit(args);
-      return ProcessorRewardContext({
+      return ITippedPortal.RewardContext({
         operationSelector: selector,
         epochNumber: $freezeEpochNumber,
         checkpointNumber: $freezeCheckpointNumber,
         messageLeafIndex: args.messageLeafIndex,
         // TODO(processor-tip): replace with `args.processorTip` once the field is added.
-        processorTip: 0
+        tip: 0
       });
     }
 
     revert UnsupportedOperation(selector);
   }
 
+  /// @notice Pool-only view: confirm that the prover-claim payload anchors to an outbox insertion
+  ///         from the specified checkpoint and return the unique claim id plus the Portal-
+  ///         confirmed reward context.
+  /// @dev Stubbed pending the Outbox-membership precondition the Atlatl spec requires. Reverts so
+  ///      the prover-claim path fails closed until the verification is wired up.
+  function validateProverClaim(
+    bytes calldata /* _claimData */
+  )
+    external
+    view
+    override(ITippedPortal)
+    returns (bytes32, ITippedPortal.RewardContext memory)
+  {
+    revert ValidateProverClaimNotImplemented();
+  }
+
   /// @notice Release `_amount` of escrowed underlying to `_to`. Restricted to the Pool — the only
   ///         address allowed to drain accrued processor/prover tips. The Portal does no further
   ///         accounting here; the Pool is responsible for tracking what each processor/prover is
   ///         owed and calling `release` for the right amount.
-  function release(uint256 _amount, address _to) external override(ITEEPortal) {
+  function release(uint256 _amount, address _to) external override(ITippedPortal) {
     require(msg.sender == POOL, NotPool());
     UNDERLYING.safeTransfer(_to, _amount);
     emit TipReleased(_to, _amount);
