@@ -6,20 +6,21 @@ use bigcurve::curves::secp256k1::{Secp256k1, Secp256k1Scalar};
 use bignum::{BigNum, Secp256k1_Fr};
 use keccak256::keccak256;
 
+/// Magic domain separator for the "nonce" hash. MUST match the value in the resolver/recipient TS.
 pub global DOM_SEP__STEALTH_K: Field = 0x3133767;
 
-// sha256 over a byte array, reduced into the BN254 field.
+/// sha256 over a byte array, reduced into the BN254 field.
 pub fn hash<let N: u32>(bytes: [u8; N]) -> Field {
     sha256_to_field(bytes)
 }
 
-// Reinterpret a BN254 field digest as a secp256k1 scalar. The field modulus is smaller than the K1
-// group order, so every field value is already a fully reduced scalar - no mod-n reduction needed.
+/// Reinterpret a BN254 field digest as a secp256k1 scalar. The field modulus is smaller than the K1
+/// group order, so every field value is already a fully reduced scalar - no mod-n reduction needed.
 pub fn field_digest_to_scalar(digest: Field) -> Secp256k1Scalar {
     Secp256k1Scalar::from_bignum(Secp256k1_Fr::from(digest))
 }
 
-// Narrow a K1 scalar into the BN254 field by reducing its integer value mod p.
+/// Narrow a K1 scalar into the BN254 field by reducing its integer value mod p.
 pub fn scalar_to_field(s: Secp256k1Scalar) -> Field {
     // Limb weights for the base-2^120 bignum.
     let two_pow_120: Field = 0x1000000000000000000000000000000;
@@ -29,7 +30,7 @@ pub fn scalar_to_field(s: Secp256k1Scalar) -> Field {
     limbs[0] as Field + (limbs[1] as Field) * two_pow_120 + (limbs[2] as Field) * two_pow_240
 }
 
-// Concatenate two 32-byte arrays into a 64-byte array (left || right).
+/// Concatenate two 32-byte arrays into a 64-byte array (left || right).
 pub fn concat_be_bytes(left: [u8; 32], right: [u8; 32]) -> [u8; 64] {
     let mut out: [u8; 64] = [0; 64];
     for i in 0..32 {
@@ -39,7 +40,7 @@ pub fn concat_be_bytes(left: [u8; 32], right: [u8; 32]) -> [u8; 64] {
     out
 }
 
-// Serialize Field elements to 32-byte big-endian words and concatenate.
+/// Serialize Field elements to 32-byte big-endian words and concatenate.
 pub fn fields_to_be_bytes<let N: u32>(fields: [Field; N]) -> [u8; N * 32] {
     let mut bytes: [u8; N * 32] = [0; N * 32];
     for i in 0..N {
@@ -51,12 +52,12 @@ pub fn fields_to_be_bytes<let N: u32>(fields: [Field; N]) -> [u8; N * 32] {
     bytes
 }
 
-// Serialize a Secp256k1 point to 64 uncompressed big-endian bytes (x || y).
+/// Serialize a Secp256k1 point to 64 uncompressed big-endian bytes (x || y).
 pub fn point_to_be_bytes(p: Secp256k1) -> [u8; 64] {
     concat_be_bytes(p.x.to_be_bytes(), p.y.to_be_bytes())
 }
 
-// Ethereum address derivation: keccak256(x || y as 64 uncompressed bytes), keep the last 20 bytes.
+/// Ethereum address derivation: keccak256(x || y as 64 uncompressed bytes), keep the last 20 bytes.
 pub fn secp256k1_point_to_eth_address(p: Secp256k1) -> EthAddress {
     let digest: [u8; 32] = keccak256(point_to_be_bytes(p), 64);
     let mut addr: Field = 0;

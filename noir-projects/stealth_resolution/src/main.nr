@@ -22,7 +22,7 @@ use crate::helpers::{
     scalar_to_field, secp256k1_point_to_eth_address,
 };
 
-// Upper bound on nonces per (resolver, recipient, day).
+/// Upper bound on nonces per (resolver, recipient, day).
 pub global MAX_NONCE: u32 = 1_000_000;
 
 /// Proves the resolver's commitment to a StealthDeposit contract.
