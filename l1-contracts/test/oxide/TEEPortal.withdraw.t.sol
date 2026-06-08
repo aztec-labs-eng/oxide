@@ -13,13 +13,17 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.Uninitialized.selector);
     portal.withdraw(
-      ITEEPortal.WithdrawContent({recipient: USER, amount: 1 ether, processorTip: 0, proverTip: 0, randomness: 0}),
-      0,
-      0,
-      path,
-      0,
-      bytes32(0),
-      ""
+      ITEEPortal.WithdrawArgs({
+        content: ITEEPortal.WithdrawContent({
+          recipient: USER, amount: 1 ether, processorTip: 0, proverTip: 0, randomness: 0
+        }),
+        epochNumber: 0,
+        leafIndex: 0,
+        path: path,
+        checkpointNumber: 0,
+        withdrawalId: bytes32(0),
+        teeSignature: ""
+      })
     );
   }
 
@@ -108,19 +112,21 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     portal.withdraw(
-      ITEEPortal.WithdrawContent({
-        recipient: address(0xBEEF),
-        amount: p.amount,
-        processorTip: p.processorTip,
-        proverTip: p.proverTip,
-        randomness: p.randomness
-      }),
-      p.epochNumber,
-      p.leafIndex,
-      path,
-      p.checkpointNumber,
-      p.withdrawalId,
-      sig
+      ITEEPortal.WithdrawArgs({
+        content: ITEEPortal.WithdrawContent({
+          recipient: address(0xBEEF),
+          amount: p.amount,
+          processorTip: p.processorTip,
+          proverTip: p.proverTip,
+          randomness: p.randomness
+        }),
+        epochNumber: p.epochNumber,
+        leafIndex: p.leafIndex,
+        path: path,
+        checkpointNumber: p.checkpointNumber,
+        withdrawalId: p.withdrawalId,
+        teeSignature: sig
+      })
     );
   }
 
@@ -137,19 +143,21 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     portal.withdraw(
-      ITEEPortal.WithdrawContent({
-        recipient: p.recipient,
-        amount: p.amount + 1,
-        processorTip: p.processorTip,
-        proverTip: p.proverTip,
-        randomness: p.randomness
-      }),
-      p.epochNumber,
-      p.leafIndex,
-      path,
-      p.checkpointNumber,
-      p.withdrawalId,
-      sig
+      ITEEPortal.WithdrawArgs({
+        content: ITEEPortal.WithdrawContent({
+          recipient: p.recipient,
+          amount: p.amount + 1,
+          processorTip: p.processorTip,
+          proverTip: p.proverTip,
+          randomness: p.randomness
+        }),
+        epochNumber: p.epochNumber,
+        leafIndex: p.leafIndex,
+        path: path,
+        checkpointNumber: p.checkpointNumber,
+        withdrawalId: p.withdrawalId,
+        teeSignature: sig
+      })
     );
   }
 
@@ -166,19 +174,21 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     portal.withdraw(
-      ITEEPortal.WithdrawContent({
-        recipient: p.recipient,
-        amount: p.amount,
-        processorTip: p.processorTip,
-        proverTip: p.proverTip,
-        randomness: p.randomness
-      }),
-      p.epochNumber,
-      p.leafIndex,
-      path,
-      p.checkpointNumber,
-      bytes32(uint256(0xFEEDFACE)),
-      sig
+      ITEEPortal.WithdrawArgs({
+        content: ITEEPortal.WithdrawContent({
+          recipient: p.recipient,
+          amount: p.amount,
+          processorTip: p.processorTip,
+          proverTip: p.proverTip,
+          randomness: p.randomness
+        }),
+        epochNumber: p.epochNumber,
+        leafIndex: p.leafIndex,
+        path: path,
+        checkpointNumber: p.checkpointNumber,
+        withdrawalId: bytes32(uint256(0xFEEDFACE)),
+        teeSignature: sig
+      })
     );
   }
 
@@ -383,7 +393,17 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
 
     bytes memory processData = abi.encodePacked(
       ITEEPortal.withdraw.selector,
-      abi.encode(_content(p), p.epochNumber, p.leafIndex, path, p.checkpointNumber, p.withdrawalId, sig)
+      abi.encode(
+        ITEEPortal.WithdrawArgs({
+          content: _content(p),
+          epochNumber: p.epochNumber,
+          leafIndex: p.leafIndex,
+          path: path,
+          checkpointNumber: p.checkpointNumber,
+          withdrawalId: p.withdrawalId,
+          teeSignature: sig
+        })
+      )
     );
 
     vm.expectEmit(true, true, true, true, address(portal));

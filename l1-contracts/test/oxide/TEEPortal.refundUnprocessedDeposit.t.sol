@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
+import {Decoder} from "@oxide/lib/Decoder.sol";
 import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
 import {TEEPortalBase} from "@test/oxide/TEEPortalBase.t.sol";
 
@@ -283,14 +284,16 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
     bytes memory processData = abi.encodePacked(
       ITEEPortal.refundUnprocessedDeposit.selector,
       abi.encode(
-        p.recipient,
-        p.amount,
-        DEFAULT_SILOED_NULLIFIER,
-        DEFAULT_MESSAGE_HASH,
-        DEFAULT_MESSAGE_LEAF_INDEX,
-        inboxSiblingPath,
-        proof,
-        sig
+        ITEEPortal.RefundUnprocessedDepositArgs({
+          recipient: p.recipient,
+          amount: p.amount,
+          siloedNullifier: DEFAULT_SILOED_NULLIFIER,
+          messageHash: DEFAULT_MESSAGE_HASH,
+          messageLeafIndex: DEFAULT_MESSAGE_LEAF_INDEX,
+          inboxSiblingPath: inboxSiblingPath,
+          proof: proof,
+          teeSignature: sig
+        })
       )
     );
 

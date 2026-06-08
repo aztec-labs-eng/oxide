@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {TEEPortal} from "@oxide/TEEPortal.sol";
+import {Decoder} from "@oxide/lib/Decoder.sol";
 import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
 import {Errors} from "@aztec/core/libraries/Errors.sol";
 import {TEEPortalBase} from "@test/oxide/TEEPortalBase.t.sol";
@@ -13,13 +14,17 @@ contract TEEPortalRefundWithdrawalTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.NotFrozen.selector);
     portal.refundWithdrawal(
-      ITEEPortal.WithdrawContent({recipient: USER, amount: 1 ether, processorTip: 0, proverTip: 0, randomness: 0}),
-      0,
-      0,
-      path,
-      path,
-      bytes32(0),
-      ""
+      ITEEPortal.RefundWithdrawalArgs({
+        content: ITEEPortal.WithdrawContent({
+          recipient: USER, amount: 1 ether, processorTip: 0, proverTip: 0, randomness: 0
+        }),
+        epochNumber: 0,
+        leafIndex: 0,
+        frozenPath: path,
+        currentPath: path,
+        withdrawalId: bytes32(0),
+        teeSignature: ""
+      })
     );
   }
 
@@ -285,7 +290,17 @@ contract TEEPortalRefundWithdrawalTest is TEEPortalBase {
 
     bytes memory processData = abi.encodePacked(
       ITEEPortal.refundWithdrawal.selector,
-      abi.encode(_content(p), p.epochNumber, uint256(0), path, path, p.withdrawalId, sig)
+      abi.encode(
+        ITEEPortal.RefundWithdrawalArgs({
+          content: _content(p),
+          epochNumber: p.epochNumber,
+          leafIndex: uint256(0),
+          frozenPath: path,
+          currentPath: path,
+          withdrawalId: p.withdrawalId,
+          teeSignature: sig
+        })
+      )
     );
 
     vm.expectEmit(true, true, true, true, address(portal));

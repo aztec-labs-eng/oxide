@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {Pool} from "@oxide/Pool.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
+import {Decoder} from "@oxide/lib/Decoder.sol";
 import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
 import {OxideTestERC20} from "@shared-l1/mocks/OxideTestERC20.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
@@ -296,7 +297,17 @@ abstract contract TEEPortalBase is Test {
   }
 
   function _withdraw(WithdrawParams memory p, bytes32[] memory _path, bytes memory _signature) internal {
-    portal.withdraw(_content(p), p.epochNumber, p.leafIndex, _path, p.checkpointNumber, p.withdrawalId, _signature);
+    portal.withdraw(
+      ITEEPortal.WithdrawArgs({
+        content: _content(p),
+        epochNumber: p.epochNumber,
+        leafIndex: p.leafIndex,
+        path: _path,
+        checkpointNumber: p.checkpointNumber,
+        withdrawalId: p.withdrawalId,
+        teeSignature: _signature
+      })
+    );
   }
 
   function _withdrawWithCheckpoint(
@@ -305,7 +316,17 @@ abstract contract TEEPortalBase is Test {
     uint256 _checkpointNumber,
     bytes memory _signature
   ) internal {
-    portal.withdraw(_content(p), p.epochNumber, p.leafIndex, _path, _checkpointNumber, p.withdrawalId, _signature);
+    portal.withdraw(
+      ITEEPortal.WithdrawArgs({
+        content: _content(p),
+        epochNumber: p.epochNumber,
+        leafIndex: p.leafIndex,
+        path: _path,
+        checkpointNumber: _checkpointNumber,
+        withdrawalId: p.withdrawalId,
+        teeSignature: _signature
+      })
+    );
   }
 
   function _refundWithdrawal(
@@ -316,7 +337,15 @@ abstract contract TEEPortalBase is Test {
     bytes memory _signature
   ) internal {
     portal.refundWithdrawal(
-      _content(p), p.epochNumber, _leafIndex, _frozenPath, _currentPath, p.withdrawalId, _signature
+      ITEEPortal.RefundWithdrawalArgs({
+        content: _content(p),
+        epochNumber: p.epochNumber,
+        leafIndex: _leafIndex,
+        frozenPath: _frozenPath,
+        currentPath: _currentPath,
+        withdrawalId: p.withdrawalId,
+        teeSignature: _signature
+      })
     );
   }
 
@@ -326,7 +355,11 @@ abstract contract TEEPortalBase is Test {
     bytes memory _proof,
     bytes memory _signature
   ) internal {
-    portal.refundFrozenNotes(p.recipient, p.amount, _nullifiers, _proof, _signature);
+    portal.refundFrozenNotes(
+      ITEEPortal.RefundFrozenNotesArgs({
+        recipient: p.recipient, amount: p.amount, nullifiers: _nullifiers, proof: _proof, teeSignature: _signature
+      })
+    );
   }
 
   function _refundFrozenDeposit(
@@ -335,7 +368,15 @@ abstract contract TEEPortalBase is Test {
     bytes memory _proof,
     bytes memory _signature
   ) internal {
-    portal.refundFrozenDeposit(p.recipient, p.amount, _siloedNullifier, _proof, _signature);
+    portal.refundFrozenDeposit(
+      ITEEPortal.RefundFrozenDepositArgs({
+        recipient: p.recipient,
+        amount: p.amount,
+        siloedNullifier: _siloedNullifier,
+        proof: _proof,
+        teeSignature: _signature
+      })
+    );
   }
 
   function _refundUnprocessedDeposit(
@@ -348,14 +389,16 @@ abstract contract TEEPortalBase is Test {
     bytes memory _signature
   ) internal {
     portal.refundUnprocessedDeposit(
-      p.recipient,
-      p.amount,
-      _siloedNullifier,
-      _unprocessedMsgHash,
-      _messageLeafIndex,
-      _inboxSiblingPath,
-      _proof,
-      _signature
+      ITEEPortal.RefundUnprocessedDepositArgs({
+        recipient: p.recipient,
+        amount: p.amount,
+        siloedNullifier: _siloedNullifier,
+        messageHash: _unprocessedMsgHash,
+        messageLeafIndex: _messageLeafIndex,
+        inboxSiblingPath: _inboxSiblingPath,
+        proof: _proof,
+        teeSignature: _signature
+      })
     );
   }
 

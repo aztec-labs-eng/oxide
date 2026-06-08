@@ -416,52 +416,36 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    *      cannot choose an uncommitted root. The outbox path is intentionally excluded:
    *      `OUTBOX.consume` is the source of truth for membership and leaf consumption.
    */
-  function withdraw(
-    WithdrawContent calldata _content,
-    uint256 _epochNumber,
-    uint256 _leafIndex,
-    bytes32[] calldata _path,
-    uint256 _checkpointNumber,
-    bytes32 _withdrawalId,
-    bytes calldata _teeSignature
-  ) external override(ITEEPortal) {
-    _enforceDirectCallRule(_content);
-    _runWithdraw(_content, _epochNumber, _leafIndex, _path, _checkpointNumber, _withdrawalId, _teeSignature);
+  function withdraw(ITEEPortal.WithdrawArgs calldata _args) external override(ITEEPortal) {
+    _enforceDirectCallRule(_args.content);
+    _runWithdraw(_args);
   }
 
   /// @dev Body shared by the public `withdraw` (direct path) and `processWithdrawal` (Pool path).
   ///      The direct-call rule is enforced at each external entrypoint, not here, so callers reach
   ///      this helper only after the rule has been checked or bypassed by the Pool.
-  function _runWithdraw(
-    WithdrawContent calldata _content,
-    uint256 _epochNumber,
-    uint256 _leafIndex,
-    bytes32[] calldata _path,
-    uint256 _checkpointNumber,
-    bytes32 _withdrawalId,
-    bytes calldata _teeSignature
-  ) internal {
+  function _runWithdraw(ITEEPortal.WithdrawArgs calldata _args) internal {
     require($initialized, Uninitialized());
     require(!$frozen, FrozenPortal());
-    require(!$isWithdrawalSpent[_withdrawalId], WithdrawalAlreadyClaimed());
-    $isWithdrawalSpent[_withdrawalId] = true;
+    require(!$isWithdrawalSpent[_args.withdrawalId], WithdrawalAlreadyClaimed());
+    $isWithdrawalSpent[_args.withdrawalId] = true;
 
-    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_content);
+    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_args.content);
 
-    bytes32 archiveRoot = ROLLUP.archiveAt(_checkpointNumber);
+    bytes32 archiveRoot = ROLLUP.archiveAt(_args.checkpointNumber);
     require(archiveRoot != bytes32(0), UnknownCheckpoint());
     // If not proven we should be failing at the OUTBOX anyway, but fails earlier and more explicit here.
-    require(_checkpointNumber <= ROLLUP.getProvenCheckpointNumber(), UnprovenCheckpoint());
+    require(_args.checkpointNumber <= ROLLUP.getProvenCheckpointNumber(), UnprovenCheckpoint());
 
     bytes32 messageHash = Hash.sha256ToField(message);
-    _validateWithdrawalTeeSignature(archiveRoot, _withdrawalId, messageHash, _teeSignature);
+    _validateWithdrawalTeeSignature(archiveRoot, _args.withdrawalId, messageHash, _args.teeSignature);
 
-    OUTBOX.consume(message, Epoch.wrap(_epochNumber), _leafIndex, _path);
+    OUTBOX.consume(message, Epoch.wrap(_args.epochNumber), _args.leafIndex, _args.path);
 
-    uint256 recipientAmount = _content.amount - _content.processorTip - _content.proverTip;
-    UNDERLYING.safeTransfer(_content.recipient, recipientAmount);
+    uint256 recipientAmount = _args.content.amount - _args.content.processorTip - _args.content.proverTip;
+    UNDERLYING.safeTransfer(_args.content.recipient, recipientAmount);
 
-    emit WithdrawFromAztec(_content.recipient, recipientAmount);
+    emit WithdrawFromAztec(_args.content.recipient, recipientAmount);
   }
 
   /**
@@ -498,31 +482,20 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    * @dev Public inputs are encoded for the Noir verifier as
    *      `[chain_id, rollup_version, l2_bridge, archive, amount, recipient, nullifier_0, ..., nullifier_n]`.
    */
-  function refundFrozenNotes(
-    address _recipient,
-    uint256 _amount,
-    bytes32[] calldata _nullifiers,
-    bytes calldata _proof,
-    bytes calldata _teeSignature
-  ) external override(ITEEPortal) {
+  function refundFrozenNotes(ITEEPortal.RefundFrozenNotesArgs calldata _args) external override(ITEEPortal) {
     // TODO(processor-tip): add `_enforceDirectCallRule(...)` once this operation gains a
-    // `processorTip` field (signature + noir public inputs + `Decoder.RefundFrozenNotesArgs`).
-    _runRefundFrozenNotes(_recipient, _amount, _nullifiers, _proof, _teeSignature);
+    // `processorTip` field (signature + noir public inputs + `ITEEPortal.RefundFrozenNotesArgs`).
+    _runRefundFrozenNotes(_args);
   }
 
   /// @dev Body shared by the public `refundFrozenNotes` (direct path) and `processWithdrawal` (Pool path).
-  function _runRefundFrozenNotes(
-    address _recipient,
-    uint256 _amount,
-    bytes32[] calldata _nullifiers,
-    bytes calldata _proof,
-    bytes calldata _teeSignature
-  ) internal {
+  function _runRefundFrozenNotes(ITEEPortal.RefundFrozenNotesArgs calldata _args) internal {
     require($initialized, Uninitialized());
     require($frozen, NotFrozen());
-    require(_nullifiers.length > 0, EmptyFrozenNotesRefundNullifiers());
+    require(_args.nullifiers.length > 0, EmptyFrozenNotesRefundNullifiers());
     require(
-      _nullifiers.length <= FROZEN_NOTES_REFUND_NULLIFIER_COUNT, TooManyFrozenNotesRefundNullifiers(_nullifiers.length)
+      _args.nullifiers.length <= FROZEN_NOTES_REFUND_NULLIFIER_COUNT,
+      TooManyFrozenNotesRefundNullifiers(_args.nullifiers.length)
     );
 
     bytes32[] memory publicInputs = new bytes32[](FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT);
@@ -530,11 +503,11 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     publicInputs[1] = bytes32(ROLLUP_VERSION);
     publicInputs[2] = $l2Bridge;
     publicInputs[3] = $freezeArchive;
-    publicInputs[4] = bytes32(_amount);
-    publicInputs[5] = bytes32(uint256(uint160(_recipient)));
+    publicInputs[4] = bytes32(_args.amount);
+    publicInputs[5] = bytes32(uint256(uint160(_args.recipient)));
 
-    for (uint256 i = 0; i < _nullifiers.length; i++) {
-      bytes32 nullifier = _nullifiers[i];
+    for (uint256 i = 0; i < _args.nullifiers.length; i++) {
+      bytes32 nullifier = _args.nullifiers[i];
       require(nullifier != bytes32(0), ZeroRefundNullifier());
       publicInputs[i + 6] = nullifier;
       require(!$isRefundNullifierSpent[nullifier], RefundNullifierAlreadySpent(nullifier));
@@ -542,16 +515,16 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     }
 
     bytes32 finalDigest = sha256(abi.encodePacked(TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, publicInputs));
-    address signer = ECDSA.recover(finalDigest, _teeSignature);
+    address signer = ECDSA.recover(finalDigest, _args.teeSignature);
     _assertTeeActive(signer);
 
-    require(FROZEN_NOTES_REFUND_VERIFIER.verify(_proof, publicInputs), InvalidFrozenNotesRefundProof());
+    require(FROZEN_NOTES_REFUND_VERIFIER.verify(_args.proof, publicInputs), InvalidFrozenNotesRefundProof());
 
     // TODO(processor-tip): transfer `_amount - processorTip` and emit the net amount in the event,
     // mirroring `_runWithdraw`. The tip stays in escrow for the Pool to drain via `release`.
-    UNDERLYING.safeTransfer(_recipient, _amount);
+    UNDERLYING.safeTransfer(_args.recipient, _args.amount);
 
-    emit WithdrawFromAztec(_recipient, _amount);
+    emit WithdrawFromAztec(_args.recipient, _args.amount);
   }
 
   /**
@@ -562,108 +535,82 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    *      L2 nullifier `consume_l1_to_l2_message` would emit for this deposit; marking it spent in
    *      `$isRefundNullifierSpent` prevents the same frozen deposit from being refunded twice.
    */
-  function refundFrozenDeposit(
-    address _recipient,
-    uint256 _amount,
-    bytes32 _siloedNullifier,
-    bytes calldata _proof,
-    bytes calldata _teeSignature
-  ) external override(ITEEPortal) {
+  function refundFrozenDeposit(ITEEPortal.RefundFrozenDepositArgs calldata _args) external override(ITEEPortal) {
     // TODO(processor-tip): add `_enforceDirectCallRule(...)` once this operation gains a
-    // `processorTip` field (signature + noir public inputs + `Decoder.RefundFrozenDepositArgs`).
-    _runRefundFrozenDeposit(_recipient, _amount, _siloedNullifier, _proof, _teeSignature);
+    // `processorTip` field (signature + noir public inputs + `ITEEPortal.RefundFrozenDepositArgs`).
+    _runRefundFrozenDeposit(_args);
   }
 
   /// @dev Body shared by the public `refundFrozenDeposit` (direct path) and `processWithdrawal` (Pool path).
-  function _runRefundFrozenDeposit(
-    address _recipient,
-    uint256 _amount,
-    bytes32 _siloedNullifier,
-    bytes calldata _proof,
-    bytes calldata _teeSignature
-  ) internal {
+  function _runRefundFrozenDeposit(ITEEPortal.RefundFrozenDepositArgs calldata _args) internal {
     require($initialized, Uninitialized());
     require($frozen, NotFrozen());
-    require(_siloedNullifier != bytes32(0), ZeroRefundNullifier());
-    require(!$isRefundNullifierSpent[_siloedNullifier], RefundNullifierAlreadySpent(_siloedNullifier));
-    $isRefundNullifierSpent[_siloedNullifier] = true;
+    require(_args.siloedNullifier != bytes32(0), ZeroRefundNullifier());
+    require(!$isRefundNullifierSpent[_args.siloedNullifier], RefundNullifierAlreadySpent(_args.siloedNullifier));
+    $isRefundNullifierSpent[_args.siloedNullifier] = true;
 
     bytes32[] memory publicInputs = new bytes32[](FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(ROLLUP_VERSION);
     publicInputs[2] = bytes32(uint256(uint160(address(this))));
     publicInputs[3] = $freezeArchive;
-    publicInputs[4] = bytes32(_amount);
-    publicInputs[5] = bytes32(uint256(uint160(_recipient)));
-    publicInputs[6] = _siloedNullifier;
+    publicInputs[4] = bytes32(_args.amount);
+    publicInputs[5] = bytes32(uint256(uint160(_args.recipient)));
+    publicInputs[6] = _args.siloedNullifier;
 
     bytes32 finalDigest = sha256(abi.encodePacked(TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND, publicInputs));
-    address signer = ECDSA.recover(finalDigest, _teeSignature);
+    address signer = ECDSA.recover(finalDigest, _args.teeSignature);
     _assertTeeActive(signer);
 
-    require(FROZEN_DEPOSIT_REFUND_VERIFIER.verify(_proof, publicInputs), InvalidFrozenDepositRefundProof());
+    require(FROZEN_DEPOSIT_REFUND_VERIFIER.verify(_args.proof, publicInputs), InvalidFrozenDepositRefundProof());
 
     // TODO(processor-tip): transfer `_amount - processorTip` and emit the net amount in the event,
     // mirroring `_runWithdraw`. The tip stays in escrow for the Pool to drain via `release`.
-    UNDERLYING.safeTransfer(_recipient, _amount);
+    UNDERLYING.safeTransfer(_args.recipient, _args.amount);
 
-    emit WithdrawFromAztec(_recipient, _amount);
+    emit WithdrawFromAztec(_args.recipient, _args.amount);
   }
 
-  function refundUnprocessedDeposit(
-    address _recipient,
-    uint256 _amount,
-    bytes32 _siloedNullifier,
-    bytes32 _messageHash,
-    uint256 _messageLeafIndex,
-    bytes32[] calldata _inboxSiblingPath,
-    bytes calldata _proof,
-    bytes calldata _teeSignature
-  ) external override(ITEEPortal) {
+  function refundUnprocessedDeposit(ITEEPortal.RefundUnprocessedDepositArgs calldata _args)
+    external
+    override(ITEEPortal)
+  {
     // TODO(processor-tip): add `_enforceDirectCallRule(...)` once this operation gains a
-    // `processorTip` field (signature + noir public inputs + `Decoder.RefundUnprocessedDepositArgs`).
-    _runRefundUnprocessedDeposit(
-      _recipient, _amount, _siloedNullifier, _messageHash, _messageLeafIndex, _inboxSiblingPath, _proof, _teeSignature
-    );
+    // `processorTip` field (signature + noir public inputs + `ITEEPortal.RefundUnprocessedDepositArgs`).
+    _runRefundUnprocessedDeposit(_args);
   }
 
   /// @dev Body shared by the public `refundUnprocessedDeposit` (direct path) and `processWithdrawal` (Pool path).
-  function _runRefundUnprocessedDeposit(
-    address _recipient,
-    uint256 _amount,
-    bytes32 _siloedNullifier,
-    bytes32 _messageHash,
-    uint256 _messageLeafIndex,
-    bytes32[] calldata _inboxSiblingPath,
-    bytes calldata _proof,
-    bytes calldata _teeSignature
-  ) internal {
+  function _runRefundUnprocessedDeposit(ITEEPortal.RefundUnprocessedDepositArgs calldata _args) internal {
     require($initialized, Uninitialized());
     require($frozen, NotFrozen());
-    require(_siloedNullifier != bytes32(0), ZeroRefundNullifier());
-    require(!$isRefundNullifierSpent[_siloedNullifier], RefundNullifierAlreadySpent(_siloedNullifier));
+    require(_args.siloedNullifier != bytes32(0), ZeroRefundNullifier());
+    require(!$isRefundNullifierSpent[_args.siloedNullifier], RefundNullifierAlreadySpent(_args.siloedNullifier));
 
     // Verify the message landed in the Inbox.
-    _verifyInboxMembership(_messageHash, _messageLeafIndex, _inboxSiblingPath);
+    _verifyInboxMembership(_args.messageHash, _args.messageLeafIndex, _args.inboxSiblingPath);
 
     // In the circuit we verify:
     // 1. the message was not processed before the rollup got frozen,
     // 2. the owner of the funds initiated the withdrawal (by verifying a signature,
     // 3. the in-circuit computed nullifier matches the input value.
-    bytes32[] memory publicInputs =
-      _unprocessedDepositRefundPublicInputs(_recipient, _amount, _messageHash, _messageLeafIndex, _siloedNullifier);
-    require(UNPROCESSED_DEPOSIT_REFUND_VERIFIER.verify(_proof, publicInputs), InvalidUnprocessedDepositRefundProof());
+    bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
+      _args.recipient, _args.amount, _args.messageHash, _args.messageLeafIndex, _args.siloedNullifier
+    );
+    require(
+      UNPROCESSED_DEPOSIT_REFUND_VERIFIER.verify(_args.proof, publicInputs), InvalidUnprocessedDepositRefundProof()
+    );
 
-    _validateUnprocessedDepositRefundTeeSignature(publicInputs, _teeSignature);
+    _validateUnprocessedDepositRefundTeeSignature(publicInputs, _args.teeSignature);
 
     // All the checks passed so we add the message nullifier to the nullifier set and transfer the funds.
-    $isRefundNullifierSpent[_siloedNullifier] = true;
+    $isRefundNullifierSpent[_args.siloedNullifier] = true;
 
     // TODO(processor-tip): transfer `_amount - processorTip` and emit the net amount in the event,
     // mirroring `_runWithdraw`. The tip stays in escrow for the Pool to drain via `release`.
-    UNDERLYING.safeTransfer(_recipient, _amount);
+    UNDERLYING.safeTransfer(_args.recipient, _args.amount);
 
-    emit WithdrawFromAztec(_recipient, _amount);
+    emit WithdrawFromAztec(_args.recipient, _args.amount);
   }
 
   function _verifyInboxMembership(
@@ -714,56 +661,40 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    *      freeze time; for messages from earlier epochs the outbox still holds the proven out hash and `OUTBOX.consume`
    *      does the membership check via `_currentPath`.
    */
-  function refundWithdrawal(
-    WithdrawContent calldata _content,
-    uint256 _epochNumber,
-    uint256 _leafIndex,
-    bytes32[] calldata _frozenPath,
-    bytes32[] calldata _currentPath,
-    bytes32 _withdrawalId,
-    bytes calldata _teeSignature
-  ) external override(ITEEPortal) {
-    _enforceDirectCallRule(_content);
-    _runRefundWithdrawal(_content, _epochNumber, _leafIndex, _frozenPath, _currentPath, _withdrawalId, _teeSignature);
+  function refundWithdrawal(ITEEPortal.RefundWithdrawalArgs calldata _args) external override(ITEEPortal) {
+    _enforceDirectCallRule(_args.content);
+    _runRefundWithdrawal(_args);
   }
 
   /// @dev Body shared by the public `refundWithdrawal` (direct path) and `processWithdrawal` (Pool path).
-  function _runRefundWithdrawal(
-    WithdrawContent calldata _content,
-    uint256 _epochNumber,
-    uint256 _leafIndex,
-    bytes32[] calldata _frozenPath,
-    bytes32[] calldata _currentPath,
-    bytes32 _withdrawalId,
-    bytes calldata _teeSignature
-  ) internal {
+  function _runRefundWithdrawal(ITEEPortal.RefundWithdrawalArgs calldata _args) internal {
     require($initialized, Uninitialized());
     require($frozen, NotFrozen());
     // Withdrawal messages emitted after the frozen epoch are not refundable via this path - from the POV of this
     // portal no withdrawal happened as the state from that epoch is discarded. Users can withdraw via the frozen notes
     // refund path.
-    require(_epochNumber <= $freezeEpochNumber, EpochAfterFreeze());
-    require(!$isWithdrawalSpent[_withdrawalId], WithdrawalAlreadyClaimed());
-    $isWithdrawalSpent[_withdrawalId] = true;
+    require(_args.epochNumber <= $freezeEpochNumber, EpochAfterFreeze());
+    require(!$isWithdrawalSpent[_args.withdrawalId], WithdrawalAlreadyClaimed());
+    $isWithdrawalSpent[_args.withdrawalId] = true;
 
-    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_content);
+    DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_args.content);
     bytes32 messageHash = Hash.sha256ToField(message);
 
-    _validateWithdrawalTeeSignature($freezeArchive, _withdrawalId, messageHash, _teeSignature);
+    _validateWithdrawalTeeSignature($freezeArchive, _args.withdrawalId, messageHash, _args.teeSignature);
 
-    if (_epochNumber == $freezeEpochNumber) {
+    if (_args.epochNumber == $freezeEpochNumber) {
       // Freeze-epoch messages: prove membership against the epoch out hash pinned at freeze time, so only the messages
       // accumulated up to the freeze time count.
-      require(_frozenPath.length == _currentPath.length, FrozenPathLengthMismatch());
-      MerkleLib.verifyMembership(_frozenPath, messageHash, _leafIndex, $epochOutHashAtFreezeTime);
+      require(_args.frozenPath.length == _args.currentPath.length, FrozenPathLengthMismatch());
+      MerkleLib.verifyMembership(_args.frozenPath, messageHash, _args.leafIndex, $epochOutHashAtFreezeTime);
     }
 
-    OUTBOX.consume(message, Epoch.wrap(_epochNumber), _leafIndex, _currentPath);
+    OUTBOX.consume(message, Epoch.wrap(_args.epochNumber), _args.leafIndex, _args.currentPath);
 
-    uint256 recipientAmount = _content.amount - _content.processorTip - _content.proverTip;
-    UNDERLYING.safeTransfer(_content.recipient, recipientAmount);
+    uint256 recipientAmount = _args.content.amount - _args.content.processorTip - _args.content.proverTip;
+    UNDERLYING.safeTransfer(_args.content.recipient, recipientAmount);
 
-    emit WithdrawFromAztec(_content.recipient, recipientAmount);
+    emit WithdrawFromAztec(_args.content.recipient, recipientAmount);
   }
 
   /// @notice Pool-only entrypoint for finalizing a tipped withdrawal-shaped operation.
@@ -776,16 +707,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     bytes4 selector = Decoder.selectorOf(_processData);
 
     if (selector == ITEEPortal.withdraw.selector) {
-      Decoder.WithdrawArgs calldata args = Decoder.parseWithdraw(_processData);
-      _runWithdraw(
-        args.content,
-        args.epochNumber,
-        args.leafIndex,
-        args.path,
-        args.checkpointNumber,
-        args.withdrawalId,
-        args.teeSignature
-      );
+      ITEEPortal.WithdrawArgs calldata args = Decoder.parseWithdraw(_processData);
+      _runWithdraw(args);
       return ProcessorRewardContext({
         operationSelector: selector,
         epochNumber: args.epochNumber,
@@ -796,16 +719,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     }
 
     if (selector == ITEEPortal.refundWithdrawal.selector) {
-      Decoder.RefundWithdrawalArgs calldata args = Decoder.parseRefundWithdrawal(_processData);
-      _runRefundWithdrawal(
-        args.content,
-        args.epochNumber,
-        args.leafIndex,
-        args.frozenPath,
-        args.currentPath,
-        args.withdrawalId,
-        args.teeSignature
-      );
+      ITEEPortal.RefundWithdrawalArgs calldata args = Decoder.parseRefundWithdrawal(_processData);
+      _runRefundWithdrawal(args);
       // The refund path is anchored to the freeze snapshot, so the proven checkpoint the Pool
       // attributes the processor reward to is the freeze checkpoint.
       return ProcessorRewardContext({
@@ -822,8 +737,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     // checkpoint.
 
     if (selector == ITEEPortal.refundFrozenNotes.selector) {
-      Decoder.RefundFrozenNotesArgs calldata args = Decoder.parseRefundFrozenNotes(_processData);
-      _runRefundFrozenNotes(args.recipient, args.amount, args.nullifiers, args.proof, args.teeSignature);
+      ITEEPortal.RefundFrozenNotesArgs calldata args = Decoder.parseRefundFrozenNotes(_processData);
+      _runRefundFrozenNotes(args);
       return ProcessorRewardContext({
         operationSelector: selector,
         epochNumber: $freezeEpochNumber,
@@ -835,8 +750,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     }
 
     if (selector == ITEEPortal.refundFrozenDeposit.selector) {
-      Decoder.RefundFrozenDepositArgs calldata args = Decoder.parseRefundFrozenDeposit(_processData);
-      _runRefundFrozenDeposit(args.recipient, args.amount, args.siloedNullifier, args.proof, args.teeSignature);
+      ITEEPortal.RefundFrozenDepositArgs calldata args = Decoder.parseRefundFrozenDeposit(_processData);
+      _runRefundFrozenDeposit(args);
       return ProcessorRewardContext({
         operationSelector: selector,
         epochNumber: $freezeEpochNumber,
@@ -848,17 +763,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     }
 
     if (selector == ITEEPortal.refundUnprocessedDeposit.selector) {
-      Decoder.RefundUnprocessedDepositArgs calldata args = Decoder.parseRefundUnprocessedDeposit(_processData);
-      _runRefundUnprocessedDeposit(
-        args.recipient,
-        args.amount,
-        args.siloedNullifier,
-        args.messageHash,
-        args.messageLeafIndex,
-        args.inboxSiblingPath,
-        args.proof,
-        args.teeSignature
-      );
+      ITEEPortal.RefundUnprocessedDepositArgs calldata args = Decoder.parseRefundUnprocessedDeposit(_processData);
+      _runRefundUnprocessedDeposit(args);
       return ProcessorRewardContext({
         operationSelector: selector,
         epochNumber: $freezeEpochNumber,

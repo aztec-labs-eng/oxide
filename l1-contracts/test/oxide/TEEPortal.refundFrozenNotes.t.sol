@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {TEEPortal} from "@oxide/TEEPortal.sol";
+import {Decoder} from "@oxide/lib/Decoder.sol";
 import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
 import {TEEPortalBase} from "@test/oxide/TEEPortalBase.t.sol";
 
@@ -254,7 +255,12 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
 
     bytes memory processData = abi.encodePacked(
-      ITEEPortal.refundFrozenNotes.selector, abi.encode(p.recipient, p.amount, nullifiers, proof, sig)
+      ITEEPortal.refundFrozenNotes.selector,
+      abi.encode(
+        ITEEPortal.RefundFrozenNotesArgs({
+          recipient: p.recipient, amount: p.amount, nullifiers: nullifiers, proof: proof, teeSignature: sig
+        })
+      )
     );
 
     vm.expectEmit(true, true, true, true, address(portal));
