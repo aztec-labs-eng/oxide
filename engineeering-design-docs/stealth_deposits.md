@@ -1,0 +1,354 @@
+# Oxide stealth deposit design
+
+## Summary
+
+Quick excalidraw: https://excalidraw.com/#json=wx71hN1SeG52_48eBbzzW,GHhQXJefreCBdpR6WmEptg
+
+This document defines the Oxide stealth deposit system, to achieve:
+
+- ENS-CCIP resolution of deposit addresses
+- Deposit addresses should be hiding the L2 recipient from L1 observers
+
+The system is designed such that:
+
+- Users don't need to submit L1 transactions
+- Incentives for relayers are embedded in the deposit itself
+- Name resolvers are trustless and permissionless
+- Deposit executors (relayers) are trustless and permissionless
+
+## Deposit stealth address cryptography
+
+Deposit addresses are create2 contracts associated with a `recipientHash`, which hides the L2 recipient from L1 observers.
+In order to achieve the hiding property, the resolver and the recipient perform some stealth address tricks:
+
+```rust
+let sharedSecret = derive_sh(recipientPublicKey, resolverPrivateKey, day, nonce);
+let recipientHash = hash(sharedSecret || recipientL2Address);
+```
+
+Day and nonce are rate limiters, meant to create a bounded set of ephemeral resolver addresses uses to create the shared secret. This rate limit allows the recipient to discover by himself his own deposits, in case the resolver fails to communicate the resolution.
+
+The resulting `recipientHash` can only be associated with the `recipientL2Address` by the resolver, the recipient, the sender, the sender wallet and the L1 node the sender wallet contacts with during name resolution.
+
+We will also have a more typical stealth address derivation on top of `recipientHash` for the funds recovery address:
+
+```rust
+let recoveryAddress = to_address(recipientPublicKey + sharedSecret * G);
+```
+
+The stealth deposit contract can be constructed with knowledge of this `recipientHash` and `recoveryAddress`.
+A relayer looking to bridge funds for the recipient needs to construct the deposit contract and call `sweep(token)` with a token where the contract holds funds.
+
+## Entities
+
+### Registry
+
+For a given ENS domain name, like zk.money, a registry contract is deployed. This registry contract stores information about `users` and `resolvers`.
+
+```solidity
+struct User {
+    l2Address: L2Address,
+    rollupVersion: uint32, // To be updated in tandem with l2Address
+    publicKey: K1Point,
+    resolver: address,
+    relayerTipBps: uint32,
+}
+
+struct Resolver {
+    publicKey: K1Point,
+    url: string,
+    portalRegistry: address, // Maps token => portal
+}
+
+mapping(NameHash => User) public users;
+mapping(address => Resolver) public resolvers;
+
+```
+
+The registry contract performs CCIP name resolution:
+
+```solidity
+function resolve(bytes calldata name, bytes calldata data) returns(bytes memory) {
+    bytes nameHash = extractNameHash(data);
+    User storage user = this.users[nameHash];
+    Resolver storage resolver = this.resolvers[user.resolver];
+
+    bytes memory callData = abi.encodeWithSelector(IResolverService.resolve.selector, name, data);
+    string[] memory urls = new string[](1);
+    urls[0] = resolver.url;
+    revert OffchainLookup(
+        address(this),
+        urls,
+        callData,
+        Registry.resolveWithProof.selector,
+        callData
+    );
+}
+
+```
+
+Which triggers the sender to call the resolver url, and the sender comes back with resolution + proof
+
+```solidity
+function resolveWithProof(bytes calldata response, bytes calldata extraData) external view returns(bytes memory) {
+    bytes nameHash = extractNameHash(data);
+    User storage user = this.users[nameHash];
+    Resolver storage resolver = this.resolvers[user.resolver];
+
+    // The user has not yet migrated to the version that the portals support
+    assert(resolver.portalRegistry.rollupVersion() == user.rollupVersion);
+
+    (Proof proof, PublicInputs publicInputs) = decodeResponse(response);
+
+    (bytes32 recipientHash, address recoveryAddress, uint32 day, K1Point userPublicKey, K1Point resolverPublicKey, L2Address userL2Address) = decodePublicInputs(publicInputs);
+
+    // Validate recipientHash and recoveryAddress
+    verify(proof, publicInputs);
+    assert(day == (block.timestamp / SECONDS_PER_DAY));
+    assert(userPublicKey == user.publicKey);
+    assert(resolverPublicKey == resolver.publicKey);
+    assert(userL2Address = user.l2Address);
+
+    // Predict the create2 address
+    address derived = deriveDepositAddress(recipientHash, recoveryAddress, user.relayerTipBps, resolver.portalRegistry);
+
+    return abi.encode(derived);
+}
+
+```
+
+### Resolver
+
+#### Resolution
+
+The resolver will receive a request with the registry parameters, and its job is to derive recipientHash and recoveryAddress, and generate a honk proof for it:
+
+```rust
+
+fn resolve(&mut self, Vec<u8> data, Vec<u8> name) {
+    let name_hash = extract_name_hash(data);
+    let user_public_key = contract.users[name_hash].public_key.read();
+    let user_l2_address = contract.users[name_hash].l2_address.read();
+    let nonce = self.db.next_nonce_for(name_hash);
+    assert(nonce < MAX_NONCE);
+    let shared_secret = self.derive_shared_secret(user_public_key, self.private_key, current_day(), nonce);
+
+    let recovery_address = to_address(user_public_key + G * shared_secret);
+    let recipient_hash = hash([shared_secret, user_l2_address].serialize());
+
+    let proof = generate_resolution_honk_proof(shared_secret, recovery_address, day, user_public_key, user_l2_address, self.private_key, nonce);
+
+
+    encode_response(
+        proof,
+        // Public inputs
+        [recipient_hash, recovery_address, day, user_public_key, self.public_key, user_l2_address],
+    )
+}
+
+fn derive_shared_secret(user_public_key: K1Point, private_key: Vec<u8>, day: u32, nonce: u32) {
+    let k = hash([day, nonce].serialize());
+    let shared_point = user_public_key * to_scalar(private_key) * to_scalar(k);
+    return hash(shared_point.serialize())
+}
+
+```
+
+With that, requesters (senders) can verify that the resolver actually created a proper stealth address for the recipient. In practice, they'll delegate that verification to the registry CCIP callback.
+
+#### Publishing
+
+The second job of the resolver is to publish resolutions. Publishing of resolutions happens on an L2 contracts. In practice, if the resolver published all resolutions, they'd be open to griefing attacks, since anybody can ask them to resolve. So the resolver only publishes resolutions that actually ended up in deposits of funds by senders.
+
+Whenever the resolver creates a recipient_hash and recovery_address, he predicts what the stealth_deposit_address would result when deploying the counterfactual deposit contract. The resolver watches token transfers to the deposit contract, and whenever he sees that some sender made a transfer to one of the deposit contracts resolved, he calls a l2 function of a Publisher contract:
+
+```rust
+
+contract Publisher {
+
+    #[private]
+    fn publish_resolution_and_create_reminder(recipient: AztecAddress, shared_secret: Field, recovery_address: Field, tip_bps: Field, portal_registry: EthAddress) {
+        create_reminder_note(recipient, shared_secret, tip_bps, portal_registry);
+        let recipient_hash = compute_recipient_hash(recipient, shared_secret);
+        emit_private_unencrypted_log(self.context, [recipient_hash, recovery_address, tip_bps, portal_registry]);
+    }
+
+}
+
+```
+
+With that operation, the recipient will receive a reminder note about a successful resolution and any relayer watching l2 can fulfill the deposit to L2 on behalf of the user.
+
+The resolver can't possibly wait forever until a token transfer happens for the addresses he's watching. He'll wait a configurable time and after that any funds sent will need to be discovered via brute force trial and error by the recipient using `day` and exploring `nonce`s.
+
+Since there is a possible griefing vector still, an entity passing as a sender exhausts all the nonces for a recipient on a given day, or just generating watching work for the resolver, the resolver should rate limit requester ips, and MAX_NONCE should be carefully chosen to strike a balance between possibility of self discovery and avoiding griefing attacks.
+
+### Stealth deposit contract
+
+It's a counterfactual contract predicted by the resolver and deployed and swept by a relayer:
+
+```solidity
+contract StealthDeposit {
+    bytes32 public immutable recipientHash;
+    address public immutable recoveryAddress;
+    uint32 public immutable tipBps;
+    address public immutable portalRegistry;
+    mapping(bytes32 => bool) usedNonces;
+
+    constructor(bytes32 _recipientHash, address _recoveryAddress, uint32 _tipBps, address _portalRegistry) {
+        recipientHash = _recipientHash;
+        rollupVersion = _rollupVersion;
+        recoveryAddress = _recoveryAddress;
+        tipBps = _tipBps;
+        portalRegistry = _portalRegistry;
+    }
+
+    function sweep(address token, address relayer) {
+        uint256 balance = ERC20(token).balanceOf(this);
+        assert(balance > 0);
+
+        uint256 tip = computeTip(balance);
+        uint256 deposit = balance - tip;
+        // Might need some subsidy here using the same mechanism as withdrawals
+
+        uint256 portal = portalRegistry.portalForToken(token);
+        token.approve(portal, deposit);
+        let inbox_index = portal.deposit(this.recipientHash, deposit);
+
+        emit Deposit(portal.l2Token, deposit, inbox_index);
+
+        token.transfer(relayer, tip);
+    }
+
+    function recover(bytes signature, address target, address token, bytes32 nonce) {
+        uint256 balance = ERC20(token).balanceOf(this);
+        assert(balance > 0);
+        assert(!usedNonces[nonce]);
+
+        assert(this.recoveryAddress == recover_signer(signature, target, token, nonce));
+        usedNonces[nonce] = true;
+
+        token.transfer(target, balance);
+    }
+}
+
+```
+
+### Relayer
+
+The relayer entity watches the L2 network for new public logs of the Publisher contract. When a new log is discovered, corroborates on L1 that the resulting create2 address from the (recipient_hash, recovery_address, tip_bps, registry) does actually hold funds in one of the tokens associated with portals in the registry.
+
+If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then sweeps, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
+
+### Recipient
+
+The recipient syncs the chain normally, and eventually sees that a new reminder note has been created for him in the Publisher contract. He then searches for logs of the counterfactual deposit contract until a Deposit event has been emitted.
+
+When the deposit event has been emitted, he waits until the specified inbox_index is mirrored on L2 state. When the message is ready to consume in the inbox, he makes a utility call to the concrete token contract:
+
+```rust
+contract Token {
+    #[utility]
+    fn store_unclaimed_deposit(inbox_index: u32, shared_secret: Field, recipient: AztecAddress) {
+        // Persistent storage
+        CapsuleArray::at(UNCLAIMED_DEPOSITS_SLOT).push(UnclaimedDeposit {
+            inbox_index,
+            shared_secret,
+            recipient
+        });
+    }
+}
+```
+
+Later, when consuming notes for transfer or withdrawal, the Token will not only look at unspent notes, but also at persistent storage looking for unclaimed deposits to claim to consume the required balance.
+
+## Weak points and possible answers
+
+- MAX_NONCE
+  - See explorations below
+- Resolvers make unpaid work (monitoring, l2 publishing, etc)
+  - Initially we'll run a resolver, so it's fine. For third party resolvers maybe the user has to pay them?
+- Relayers can be frontrun, or race among themselves.
+  - Pretty much unavoidable i think.
+- How will user entries be created in the registry?
+  - Up to the domain owner to decide. Orthogonal to deposit design.
+- How will user entries be updated in the registry?
+  - using a k1 signature from the public key?
+- How will resolver entries be created in the registry?
+  - I'd say anybody can input an entry, given that resolvers should be permissionless and users can choose.
+- How will resolver entries be updated in the registry?
+  - using a k1 signature from the public key?
+
+## Explorations
+
+### MAX_NONCE
+
+Computing the expected address for all nonces possible in a day is the heavy part of brute force discovery. We can do around 4k nonces per core per second in wasm, and up to 10k nonces per core per second if we don't care about constant time computations.
+
+Checking the balance of those addresses after is pretty much a non issue compared with computing the addresses: we can check 1.5M balances per second on alchemy with the free tier with a bespoke multicall implementation for balance checks.
+
+That means that we can realistically check 1M nonces every 30 seconds. A MAX_NONCE of around 1M should strike a good balance of feasible brute force recovery and enough space to avoid somebody exhausting your nonces (provided the resolver rate limits ips, etc).
+
+## Units of work
+
+I pulled some time estimations out of nowhere, take them with a kilogram of salt.
+
+### 1. Stealth deposit contract
+
+Development of the stealth deposit contract to be used by the name registry.
+Needs to also consider:
+
+- Swapping tokens before portalling
+- Tip subsidy (probably syncing with the withdrawals team)
+- Interfacing with the deposit portals
+
+2-3 days
+
+### 2. Name registry and core resolver logic
+
+The ENS compatible name registry and the resolution logic as a library. Do not consider resolver infra or the honk proof. Use a mock verifier initially, to paralellize work.
+
+one week
+
+### 3. Resolution circuit
+
+The honk circuit that verifies correct resolution of recipient hash and the stealth address.
+
+2-3 days
+
+### 4. Resolver infra
+
+Everything around the core resolution logic. Rate limiting, orchestrating proof generation, DB for nonces, publishing L2 contract and interfacing with it. Chain monitoring for funds arriving to addresses generated and publishing when funds arrive.
+
+two weeks
+
+### 5. Relayer software
+
+Depends on 1 and 4 to have defined interfaces for sweeping and event formats. The relayer software must corroborate the data in the event and consider if profitable to sweep. If so, do so in a way that minimizes frontrunning if possible. Maybe private mempools?
+
+two weeks
+
+### 6. Lazy claiming
+
+The oxide token needs to support lazy claiming of deposits, a utility function to record unspent deposits, etc.
+
+3 days
+
+### 7. App integration
+
+Depends on 4 and 6. Notifications notes will be discovered from the work in 4, and a new token API appears after unit of work 6 to add the deposit to the token.
+
+if everything goes well, a week?
+
+### 8. Recovery kit - Deposits
+
+The recovery kit must allow users to find stealth deposits without collaboration from the resolver. It should be able to allow users to recover funds stuck in any state, however the execution time will vary depending on the task. Some possible states:
+
+- I have a reminder note for a deposit address that hasn't been swept or that can't be swept.
+- Somebody sent funds to me, resolver didn't publish, but I know the deposit address
+- Somebody sent funds to me, resolver didn't publish, i don't know to which address but i know when
+- Somebody sent funds to me, resolver didn't publish, i don't know to which address nor exactly when
+
+The UI should be flexible enough to accommodate all states.
+
+Two weeks
