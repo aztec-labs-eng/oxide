@@ -13,7 +13,7 @@ pub fn hash<let N: u32>(bytes: [u8; N]) -> Field {
     sha256_to_field(bytes)
 }
 
-/// Reinterpret a BN254 field digest as a secp256k1 scalar. 
+/// Reinterpret a BN254 field digest as a secp256k1 scalar.
 pub fn field_digest_to_scalar(digest: Field) -> Secp256k1Scalar {
     Secp256k1Scalar::from_bignum(Secp256k1_Fr::from(digest))
 }
