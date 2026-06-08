@@ -1,5 +1,4 @@
-//! Hash + Ethereum-address helpers used by `main.nr`. K1 (secp256k1) curve and scalar ops come
-//! from `noir-bigcurve` directly; everything left here is what bigcurve doesn't give us.
+//! Hash + Ethereum-address helpers used by `main.nr`.
 
 use aztec::protocol::{address::EthAddress, hash::sha256_to_field};
 use bigcurve::curves::secp256k1::{Secp256k1, Secp256k1Scalar};
@@ -14,13 +13,12 @@ pub fn hash<let N: u32>(bytes: [u8; N]) -> Field {
     sha256_to_field(bytes)
 }
 
-/// Reinterpret a BN254 field digest as a secp256k1 scalar. The field modulus is smaller than the K1
-/// group order, so every field value is already a fully reduced scalar - no mod-n reduction needed.
+/// Reinterpret a BN254 field digest as a secp256k1 scalar. 
 pub fn field_digest_to_scalar(digest: Field) -> Secp256k1Scalar {
     Secp256k1Scalar::from_bignum(Secp256k1_Fr::from(digest))
 }
 
-/// Narrow a K1 scalar into the BN254 field by reducing its integer value mod p.
+/// DANGEROUS: Convert a secp256k1 scalar to a BN254 field, reducing it mod p.
 pub fn scalar_to_field(s: Secp256k1Scalar) -> Field {
     // Limb weights for the base-2^120 bignum.
     let two_pow_120: Field = 0x1000000000000000000000000000000;
@@ -92,8 +90,7 @@ mod test {
 
     // A scalar below the BN254 modulus survives a scalar -> field -> scalar roundtrip:
     // `scalar_to_field` reduces mod p (a no-op while in range) and `field_digest_to_scalar`
-    // reinterprets the field as a scalar. `from` builds the scalar from a Field, so it is always
-    // in range here; the value spans all three bignum limbs.
+    // reinterprets the field as a scalar.
     #[test]
     fn scalar_field_roundtrip() {
         let s = Secp256k1Scalar::from(
