@@ -41,9 +41,6 @@ fn main(
     nonce: u32,
 ) {
     // 1. NONCE BOUND
-    //
-    // Out-of-range nonces would let the resolver mint resolutions the recipient cannot
-    // self-discover, defeating the censorship-resistance argument for MAX_NONCE.
     assert(nonce < MAX_NONCE, "nonce out of range");
 
     // 2. RESOLVER KEY BINDING
@@ -76,9 +73,7 @@ fn main(
 
     // 5. RECIPIENT HASH
     //
-    // recipient_hash = compute_stealth_recipient_hash(shared_secret, user_l2_address), the same
-    // formula the L2 claim path uses. That hash takes the secret as a BN254 field, so the K1
-    // shared secret is reduced mod p first; the L1-visible commitment is its 32-byte encoding.
+    // recipient_hash = compute_stealth_recipient_hash(shared_secret, user_l2_address), assert it equals the expected value.
     let field_secret: Field = scalar_to_field(shared_secret);
     let expected_recipient_hash: Field =
         compute_stealth_recipient_hash(field_secret, user_l2_address);
@@ -90,7 +85,7 @@ fn main(
 
     // 6. RECOVERY ADDRESS
     //
-    // recovery_address = eth_address(user_public_key + G * shared_secret).
+    // recovery_address = eth_address(user_public_key + G * shared_secret), assert it equals the expected value.
     let recovery_point: Secp256k1 = Secp256k1::evaluate_linear_expression(
         [Secp256k1::one()],
         [shared_secret],
