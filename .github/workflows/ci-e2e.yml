@@ -166,6 +166,7 @@ jobs:
           - e2e_frozen_notes_refund
           - e2e_frozen_deposit_refund
           - e2e_unprocessed_deposit_refund
+          - e2e_tipped_withdrawal
     steps:
       - uses: actions/setup-node@v5
         with:

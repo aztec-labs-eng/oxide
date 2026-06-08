@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {Pool} from "@atlatl/Pool.sol";
+import {SubsidyManager} from "@atlatl/SubsidyManager.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {INitroValidator, TEERegistrationLib} from "@oxide/lib/TEERegistrationLib.sol";
@@ -124,7 +125,7 @@ contract TEEPortalRegisterTEETest is Test {
 
     portal = new TEEPortal(
       OWNER,
-      address(new Pool(OWNER)),
+      address(new Pool(new SubsidyManager(), OWNER)),
       testCertManager,
       INitroValidator(address(nitroValidator)),
       IERC20(address(underlying)),

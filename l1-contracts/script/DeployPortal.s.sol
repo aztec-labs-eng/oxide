@@ -5,6 +5,7 @@ import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 
 import {Pool} from "@atlatl/Pool.sol";
+import {SubsidyManager} from "@atlatl/SubsidyManager.sol";
 import {ITippedPortal} from "@atlatl/interfaces/ITippedPortal.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
@@ -92,6 +93,7 @@ contract DeployPortal is Script {
     returns (
       TEEPortal portal,
       address pool,
+      address subsidyManager,
       address frozenNotesVerifier,
       address frozenDepositVerifier,
       address unprocessedDepositVerifier
@@ -101,7 +103,8 @@ contract DeployPortal is Script {
 
     vm.startBroadcast();
 
-    Pool poolContract = new Pool(i.owner);
+    SubsidyManager subsidyManagerContract = new SubsidyManager();
+    Pool poolContract = new Pool(subsidyManagerContract, i.owner);
     FrozenNotesRefundVerifier notesVerifier = new FrozenNotesRefundVerifier();
     FrozenDepositRefundVerifier depositVerifier = new FrozenDepositRefundVerifier();
     UnprocessedDepositRefundVerifier unprocessedVerifier = new UnprocessedDepositRefundVerifier();
@@ -132,17 +135,21 @@ contract DeployPortal is Script {
     vm.stopBroadcast();
 
     pool = address(poolContract);
+    subsidyManager = address(subsidyManagerContract);
     frozenNotesVerifier = address(notesVerifier);
     frozenDepositVerifier = address(depositVerifier);
     unprocessedDepositVerifier = address(unprocessedVerifier);
 
+    console.log("SubsidyManager                   ", subsidyManager);
     console.log("Pool                             ", pool);
     console.log("FrozenNotesRefundVerifier        ", frozenNotesVerifier);
     console.log("FrozenDepositRefundVerifier      ", frozenDepositVerifier);
     console.log("UnprocessedDepositRefundVerifier ", unprocessedDepositVerifier);
     console.log("TEEPortal                        ", address(portal));
 
-    _writeManifest(address(portal), pool, frozenNotesVerifier, frozenDepositVerifier, unprocessedDepositVerifier);
+    _writeManifest(
+      address(portal), pool, subsidyManager, frozenNotesVerifier, frozenDepositVerifier, unprocessedDepositVerifier
+    );
   }
 
   /// @dev Write the deploy manifest in a separate function so `run` stays under solc's stack-depth
@@ -152,6 +159,7 @@ contract DeployPortal is Script {
   function _writeManifest(
     address _portal,
     address _pool,
+    address _subsidyManager,
     address _frozenNotes,
     address _frozenDeposit,
     address _unprocessedDeposit
@@ -160,6 +168,7 @@ contract DeployPortal is Script {
     string memory obj = "oxideDeployManifest";
     vm.serializeAddress(obj, "portal", _portal);
     vm.serializeAddress(obj, "pool", _pool);
+    vm.serializeAddress(obj, "subsidyManager", _subsidyManager);
     vm.serializeAddress(obj, "frozenNotes", _frozenNotes);
     vm.serializeAddress(obj, "frozenDeposit", _frozenDeposit);
     string memory json = vm.serializeAddress(obj, "unprocessedDeposit", _unprocessedDeposit);

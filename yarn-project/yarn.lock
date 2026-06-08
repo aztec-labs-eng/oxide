@@ -5181,6 +5181,7 @@ __metadata:
     "@oxide/refund-proof": "workspace:^"
     "@types/node": "npm:^22.15.17"
     typescript: "npm:^5.3.3"
+    viem: "npm:@aztec/viem@2.38.2"
   languageName: unknown
   linkType: soft
 
