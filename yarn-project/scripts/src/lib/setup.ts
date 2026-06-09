@@ -5,7 +5,7 @@ import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode, NodeInfo } from '@aztec/aztec.js/node';
 import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
-import type { AccountManager } from '@aztec/aztec.js/wallet';
+import { type AccountManager, ContractInitializationStatus } from '@aztec/aztec.js/wallet';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
@@ -150,8 +150,35 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
 }
 
 /**
- * If `alias` is already in `.accounts/`, register it with the wallet and return.
- * Otherwise, generate fresh keys, register, deploy via sponsored fee, persist, and return.
+ * Deploy a Schnorr account on the live rollup via the sponsored fee, but only when it is not already
+ * initialized there. The `.accounts/` store and SSM cache hold key material — a persisted keypair does
+ * not imply the account contract is live on the rollup the node currently serves. A clean-room run
+ * rebuilds anvil and the rollup while those caches survive, so an account deployed against the prior
+ * rollup is a stale handle: its constructor (which emits the Schnorr signing-key note the entrypoint
+ * reads) never ran on the fresh rollup. Sending any tx from it then fails private execution with
+ * `Failed to get a note`. Gating on `getContractMetadata().initializationStatus` keeps provisioning
+ * idempotent against the live rollup: deploy when UNINITIALIZED, no-op when already INITIALIZED.
+ */
+export async function ensureAccountDeployed(
+  alias: string,
+  account: AccountManager,
+  wallet: EmbeddedWallet,
+  paymentMethod: SponsoredFeePaymentMethod,
+): Promise<void> {
+  const { initializationStatus } = await wallet.getContractMetadata(account.address);
+  if (initializationStatus === ContractInitializationStatus.INITIALIZED) {
+    return;
+  }
+  console.log(`  ${alias} not initialized on the live rollup; deploying (sponsored, real proof, ~10s)...`);
+  const deployMethod = await account.getDeployMethod();
+  const { receipt } = await deployMethod.send({ from: NO_FROM, fee: { paymentMethod } });
+  console.log(`  ${alias} deploy tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
+}
+
+/**
+ * Resolve `alias` to a deployed Schnorr account. Reuses the persisted keypair when present, generates
+ * a fresh one otherwise, and in both cases deploys it on the live rollup if it is not already
+ * initialized there (see {@link ensureAccountDeployed}). Returns once the account is usable.
  */
 export async function getOrCreateAccount(
   alias: string,
@@ -162,16 +189,15 @@ export async function getOrCreateAccount(
     const stored = accountStore.load(alias);
     const account = await wallet.createSchnorrAccount(stored.secret, stored.salt);
     console.log(`  loaded ${alias} → ${stored.address.toString()}`);
+    await ensureAccountDeployed(alias, account, wallet, paymentMethod);
     return account;
   }
 
   const secret = Fr.random();
   const salt = Fr.random();
   const account = await wallet.createSchnorrAccount(secret, salt);
-  console.log(`  generated ${alias} → ${account.address.toString()}, deploying (sponsored, real proof, ~10s)...`);
-  const deployMethod = await account.getDeployMethod();
-  const { receipt } = await deployMethod.send({ from: NO_FROM, fee: { paymentMethod } });
-  console.log(`  ${alias} deploy tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
+  console.log(`  generated ${alias} → ${account.address.toString()}`);
+  await ensureAccountDeployed(alias, account, wallet, paymentMethod);
   accountStore.save(alias, secret, salt, account.address);
   return account;
 }

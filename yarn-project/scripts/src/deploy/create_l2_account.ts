@@ -1,5 +1,5 @@
 import { exists as accountExists, load as loadAccount } from '../lib/account_store.js';
-import { getOrCreateAccount, setupContext } from '../lib/setup.js';
+import { ensureAccountDeployed, getOrCreateAccount, setupContext } from '../lib/setup.js';
 
 async function main() {
   const alias = process.argv[2];
@@ -8,8 +8,15 @@ async function main() {
   }
 
   if (accountExists(alias)) {
-    const existing = loadAccount(alias);
-    console.log(`Account '${alias}' already exists at ${existing.address.toString()}`);
+    // A persisted keypair does not imply the account contract is live on the rollup the node currently
+    // serves: a clean-room run rebuilds the rollup while `.accounts/` survives, so the constructor that
+    // emits the Schnorr signing-key note never ran on the fresh chain. Deploy it now if it is not already
+    // initialized, otherwise acting as this alias later fails private execution with `Failed to get a note`.
+    const stored = loadAccount(alias);
+    console.log(`Account '${alias}' already exists at ${stored.address.toString()}`);
+    const ctx = await setupContext();
+    const account = await ctx.wallet.createSchnorrAccount(stored.secret, stored.salt);
+    await ensureAccountDeployed(alias, account, ctx.wallet, ctx.paymentMethod);
     return;
   }
 

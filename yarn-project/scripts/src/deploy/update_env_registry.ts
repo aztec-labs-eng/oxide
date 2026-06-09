@@ -96,11 +96,11 @@ interface EnvRegistry {
 
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
-  if (env !== 'dev') {
-    throw new Error(`update_env_registry: only --env dev is wired today (got --env ${env}).`);
+  if (env !== 'dev' && env !== 'mitch') {
+    throw new Error(`update_env_registry: only the AWS envs (dev, mitch) are wired today (got --env ${env}).`);
   }
   const version = opts?.version ?? requireFlag('version');
-  const state = VersionState.forDev(version);
+  const state = VersionState.forEnv(env, version);
   const region = parseStringFlag(process.argv, 'region') ?? 'us-east-1';
   const key = parseStringFlag(process.argv, 'key') ?? `${env}.json`;
 

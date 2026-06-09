@@ -31,6 +31,9 @@ async function main() {
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
   });
   console.log(`  burn tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
+  // Machine-parseable sentinel so orchestrators capture the burn tx hash unambiguously, rather than
+  // scraping the first 0x… token from stdout (which would match an account address logged at setup).
+  console.log(`BURN_TX_HASH=${receipt.txHash.toString()}`);
 
   console.log('');
   console.log('Once the burn epoch is proven on L1 (testnet: minutes to an hour), finalize with:');

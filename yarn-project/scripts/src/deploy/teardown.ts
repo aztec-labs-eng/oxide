@@ -7,6 +7,7 @@ import {
 import { createInterface } from 'node:readline/promises';
 
 import * as accountStore from '../lib/account_store.js';
+import { parseEnvFlag } from '../lib/aws_env.js';
 import { cliCredentialProvider } from '../lib/credentials.js';
 import { HOST_OUTPUT_KEYS, L1_L2_OUTPUT_KEYS, L2_OPERATOR_KEYS, VersionState } from '../lib/state.js';
 import { type TeardownArgs, parseTeardownArgs } from './cli_args.js';
@@ -30,7 +31,8 @@ const DEFAULT_REGION = 'us-east-1';
  */
 export async function teardown(args: readonly string[]): Promise<void> {
   const a = parseTeardownArgs(args);
-  const state = VersionState.forDev(a.version);
+  const env = parseEnvFlag(args);
+  const state = VersionState.forEnv(env, a.version);
   process.stderr.write(`\noxide teardown: env=${state.env} version=${a.version}${a.complete ? ' (complete)' : ''}\n`);
   await accountGuard(state);
 
