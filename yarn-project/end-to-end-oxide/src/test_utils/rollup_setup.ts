@@ -115,6 +115,22 @@ export class RollupSetup {
   }
 
   /**
+   * Resolve the archive root that contains `receipt`'s block. Asserts the receipt is proven,
+   * nudges the sequencer so the witness-reference successor block exists, then reads the
+   * archive at the receipt's checkpoint off the rollup. Returns a root that downstream L1
+   * withdraw / refund helpers can pass to `resolveArchive` and the outbox witness lookup.
+   */
+  async ensureArchiveRootForReceipt(receipt: TxReceipt): Promise<Fr> {
+    await this.assertReceiptProven(receipt);
+    const block = await this.context.aztecNode.getBlock(receipt.blockNumber!);
+    if (!block) {
+      throw new Error(`Could not fetch block ${receipt.blockNumber}`);
+    }
+    await this.ensureArchiveForBlock(block.number);
+    return await this.rollup.archiveAt(block.checkpointNumber);
+  }
+
+  /**
    * Assert (synchronously, no waiting) that `receipt`'s block sits in an already-proven
    * checkpoint. Throws a helpful error if not — pointer to {@link waitForReceiptProven}.
    * Use this from L1-side helpers to fail fast when their precondition isn't met.

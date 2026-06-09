@@ -21,7 +21,8 @@
     "@aztec/stdlib": "4.3.0",
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",
-    "@oxide/refund-proof": "workspace:^"
+    "@oxide/refund-proof": "workspace:^",
+    "viem": "npm:@aztec/viem@2.38.2"
   },
   "devDependencies": {
     "@types/node": "^22.15.17",

@@ -28,6 +28,7 @@ const NITRO_OUT = join(L1_CONTRACTS, 'lib', 'nitro-validator', 'out');
 const TARGETS = {
   TEEPortal:          { root: FOUNDRY_OUT, rel: 'TEEPortal.sol/TEEPortal.json' },
   Pool:               { root: FOUNDRY_OUT, rel: 'Pool.sol/Pool.json' },
+  SubsidyManager:     { root: FOUNDRY_OUT, rel: 'SubsidyManager.sol/SubsidyManager.json' },
   MockCertManager:    { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
   MockNitroValidator: { root: FOUNDRY_OUT, rel: 'MockNitroValidator.sol/MockNitroValidator.json' },
   OxideTestERC20:     { root: FOUNDRY_OUT, rel: 'OxideTestERC20.sol/OxideTestERC20.json' },
