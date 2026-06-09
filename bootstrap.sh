@@ -22,8 +22,8 @@ build() {
     git submodule update --init --recursive l1-contracts/lib/nitro-validator
   fi
 
-  if [ ! -d l1-contracts/lib/oxide-infra/shared-l1 ]; then
-    git submodule update --init --recursive l1-contracts/lib/oxide-infra
+  if [ ! -d oxide-infra/shared-l1 ]; then
+    git submodule update --init --recursive oxide-infra
   fi
 
   # `yarn install` first so noir-projects can call bb/aztec CLIs from yarn-project/node_modules/.bin.
