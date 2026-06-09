@@ -16,7 +16,7 @@ contract TEEPortalFreezeTest is TEEPortalBase {
   function test_GivenCallerIsOwner_WhenFreezeIsCalled() external givenPortalIsInitialized {
     // it should snapshot the proven checkpoint
     WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32 outHash = _messageHash(p.recipient, p.amount, p.randomness);
+    bytes32 outHash = _messageHash(p);
     _setCheckpoint(4, outHash);
 
     vm.expectEmit(true, true, true, true, address(portal));

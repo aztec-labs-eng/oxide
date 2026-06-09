@@ -38,7 +38,13 @@ export async function buildWithdrawalSignatureCapsule(
   withdrawal: OutboxWithdrawal,
   signature: K1NoteSignature,
 ): Promise<Capsule> {
-  const contentHash = getWithdrawContentHash(withdrawal.l1Recipient, withdrawal.amount, withdrawal.randomness);
+  const contentHash = getWithdrawContentHash(
+    withdrawal.l1Recipient,
+    withdrawal.amount,
+    withdrawal.processorTip,
+    withdrawal.proverTip,
+    withdrawal.randomness,
+  );
   const slot = await poseidon2Hash([WITHDRAWAL_SIGNATURE_CAPSULE_SLOT, contentHash]);
   return new Capsule(contractAddress, slot, [signature.sLo, signature.sHi, signature.rLo, signature.rHi]);
 }

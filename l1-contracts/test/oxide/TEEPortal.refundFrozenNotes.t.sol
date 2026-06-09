@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {ITippedPortal} from "@atlatl/interfaces/ITippedPortal.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
+import {Decoder} from "@oxide/lib/Decoder.sol";
+import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
 import {TEEPortalBase} from "@test/oxide/TEEPortalBase.t.sol";
 
 contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
@@ -232,6 +235,50 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
 
     vm.expectRevert(abi.encodeWithSelector(TEEPortal.RefundNullifierAlreadySpent.selector, nullifiers[0]));
     _refundFrozenNotes(p, nullifiers, proof, sig);
+  }
+
+  function test_GivenPoolDispatchesRefundFrozenNotes_WhenProcessWithdrawalIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-pool-dispatch-frozen-notes")
+    givenPortalIsFrozen
+  {
+    // it should route the operation through the Pool dispatcher and return a context anchored
+    // to the freeze snapshot with a zero processor tip (tip not yet wired through public inputs)
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
+    bytes memory proof = hex"c0ffee";
+    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, nullifiers);
+    frozenNotesRefundVerifier.setExpected(proof, publicInputs);
+
+    underlying.mint(address(portal), p.amount);
+    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+
+    bytes memory processData = abi.encodePacked(
+      ITEEPortal.refundFrozenNotes.selector,
+      abi.encode(
+        ITEEPortal.RefundFrozenNotesArgs({
+          recipient: p.recipient, amount: p.amount, nullifiers: nullifiers, proof: proof, teeSignature: sig
+        })
+      )
+    );
+
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit WithdrawFromAztec(p.recipient, p.amount);
+
+    vm.prank(address(pool));
+    ITippedPortal.RewardContext memory ctx = portal.processWithdrawal(processData);
+
+    assertEq(ctx.operationSelector, ITEEPortal.refundFrozenNotes.selector);
+    assertEq(ctx.epochNumber, portal.$freezeEpochNumber());
+    assertEq(ctx.checkpointNumber, portal.$freezeCheckpointNumber());
+    assertEq(ctx.messageLeafIndex, 0);
+    assertEq(ctx.tip, 0);
+
+    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
+    assertTrue(portal.$isRefundNullifierSpent(nullifiers[0]));
+    assertTrue(portal.$isRefundNullifierSpent(nullifiers[1]));
   }
 
   function _defaultFrozenNotesRefundNullifiers() internal pure returns (bytes32[] memory nullifiers) {

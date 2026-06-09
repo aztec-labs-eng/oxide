@@ -27,7 +27,7 @@ async function main() {
   const { receipt } = await ops.submit({ wallet, node, paymentMethod }, from.address, {
     contract: l2Token,
     signer: teeSigner,
-    operations: [{ kind: 'withdraw', from: from.address, l1Recipient, amount }],
+    operations: [{ kind: 'withdraw', from: from.address, l1Recipient, amount, processorTip: 0n, proverTip: 0n }],
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
   });
   console.log(`  burn tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);

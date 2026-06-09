@@ -65,6 +65,11 @@ export type Operation =
       from: AztecAddress;
       l1Recipient: EthAddress;
       amount: bigint;
+      /** User-funded amount deducted from `amount` at L1 settlement to pay the withdrawal processor. */
+      processorTip: bigint;
+      /** User-funded amount deducted from `amount` at L1 settlement to pay the prover whose proof
+       *  first made the withdrawal consumable. */
+      proverTip: bigint;
     };
 
 export interface SubmitResult {
@@ -84,7 +89,9 @@ function buildOperationCall(contract: Contract, op: Operation, capsules: Capsule
     case 'transfer':
       return contract.methods.transfer_private_to_private(op.from, op.to, op.amount, 0).with({ capsules });
     case 'withdraw':
-      return contract.methods.withdraw(op.from, op.l1Recipient, op.amount).with({ capsules });
+      return contract.methods
+        .withdraw(op.from, op.l1Recipient, op.amount, op.processorTip, op.proverTip)
+        .with({ capsules });
   }
 }
 

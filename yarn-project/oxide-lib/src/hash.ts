@@ -9,7 +9,6 @@ import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { DomainSeparator } from '@aztec/constants';
 import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
-import type { EthAddress } from '@aztec/foundation/eth-address';
 import {
   computeL1ToL2MessageNullifier,
   computeL2ToL1MessageHash,
@@ -28,7 +27,7 @@ import {
   BRIDGE_CONSTANT_SECRET_HASH,
 } from './constants.js';
 import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './content_hash.js';
-import { type BridgeContext, type SecpPublicKey, splitSecpCoord } from './types.js';
+import { type BridgeContext, OutboxWithdrawal, type SecpPublicKey, splitSecpCoord } from './types.js';
 
 /** Caller-supplied claim preimage for an L1->L2 deposit message: everything the L1 portal
  *  hashed into `recipientHash` at deposit time, plus the inbox leaf index. */
@@ -39,25 +38,22 @@ export interface ClaimPreimage {
   messageLeafIndex: Fr;
 }
 
-/** Caller-supplied L2->L1 withdrawal values: the L1 destination, the amount the portal will release, and
- *  the per-withdrawal randomness the contract folded into the content hash. The randomness discriminates
- *  withdrawals in the same tx that share `(l1Recipient, amount)` so each gets a distinct message hash. */
-export interface WithdrawalPreimage {
-  l1Recipient: EthAddress;
-  amount: bigint;
-  randomness: Fr;
-}
-
 /**
  * Recompute the L2->L1 withdraw message hash this bridge would emit for `withdrawal`. The signer uses
  * this to verify a burn tx's emitted L2->L1 messages cover the withdrawal it's about to attest, and to
  * derive the outbox leaf the L1 portal will rebuild at finalization.
  */
-export function computeWithdrawMessageHash(bridge: BridgeContext, withdrawal: WithdrawalPreimage): Fr {
+export function computeWithdrawMessageHash(bridge: BridgeContext, withdrawal: OutboxWithdrawal): Fr {
   return computeL2ToL1MessageHash({
     l2Sender: bridge.l2Bridge,
     l1Recipient: bridge.l1Portal,
-    content: getWithdrawContentHash(withdrawal.l1Recipient, withdrawal.amount, withdrawal.randomness),
+    content: getWithdrawContentHash(
+      withdrawal.l1Recipient,
+      withdrawal.amount,
+      withdrawal.processorTip,
+      withdrawal.proverTip,
+      withdrawal.randomness,
+    ),
     rollupVersion: new Fr(bridge.rollupVersion),
     chainId: new Fr(bridge.l1ChainId),
   });

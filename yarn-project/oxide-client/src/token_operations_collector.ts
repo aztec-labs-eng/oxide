@@ -56,8 +56,9 @@ const NULLIFICATION_EFFECT_LEN = 13;
 const INSERTION_EFFECT_LEN = 5;
 
 // WithdrawalEffect serialization layout (from effects.nr):
-//   [0] typ (u8), [1] recipient (EthAddress as Field), [2] amount (u128), [3] randomness (Field)
-const WITHDRAWAL_EFFECT_LEN = 4;
+//   [0] typ (u8), [1] recipient (EthAddress as Field), [2] amount (u128),
+//   [3] processor_tip (u128), [4] prover_tip (u128), [5] randomness (Field)
+const WITHDRAWAL_EFFECT_LEN = 6;
 
 export interface NullificationEffectData {
   amount: Fr;
@@ -88,10 +89,7 @@ export interface CollectedTokenEffects {
   nullifiedNotes: NullificationEffectData[];
   createdNotes: NoteData[];
   /**
-   * L2->L1 withdrawals the burn tx emitted, in contract-walk order. Each carries the
-   * `(l1Recipient, amount, randomness)` triple the L1 portal needs to reconstruct the message hash
-   * and release funds. `randomness` is contract-derived via `next_randomness` so duplicates within
-   * a tx are structurally impossible.
+   * L2->L1 withdrawals the burn tx emitted, in contract-walk order.
    */
   withdrawals: OutboxWithdrawal[];
   /**
@@ -320,7 +318,9 @@ function parseWithdrawalEffect(data: Fr[]): OutboxWithdrawal {
   return {
     l1Recipient: EthAddress.fromField(data[1]),
     amount: data[2].toBigInt(),
-    randomness: data[3],
+    processorTip: data[3].toBigInt(),
+    proverTip: data[4].toBigInt(),
+    randomness: data[5],
   };
 }
 

@@ -167,8 +167,8 @@ decimals: {
     /** transfer_private_to_private(from: struct, to: struct, amount: integer, _nonce: field) */
     transfer_private_to_private: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** withdraw(from: struct, l1_recipient: struct, amount: integer) */
-    withdraw: ((from: AztecAddressLike, l1_recipient: EthAddressLike, amount: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** withdraw(from: struct, l1_recipient: struct, amount: integer, processor_tip: integer, prover_tip: integer) */
+    withdraw: ((from: AztecAddressLike, l1_recipient: EthAddressLike, amount: (bigint | number), processor_tip: (bigint | number), prover_tip: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
   };
 
   

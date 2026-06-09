@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {ITippedPortal} from "@atlatl/interfaces/ITippedPortal.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
 import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
-import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
+import {Decoder} from "@oxide/lib/Decoder.sol";
 import {TEEPortalBase} from "@test/oxide/TEEPortalBase.t.sol";
 
 contract TEEPortalWithdrawTest is TEEPortalBase {
@@ -13,7 +14,17 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.Uninitialized.selector);
     portal.withdraw(
-      ITEEPortal.WithdrawContent({recipient: USER, amount: 1 ether, randomness: 0}), 0, 0, path, 0, bytes32(0), ""
+      ITEEPortal.WithdrawArgs({
+        content: ITEEPortal.WithdrawContent({
+          recipient: USER, amount: 1 ether, processorTip: 0, proverTip: 0, randomness: 0
+        }),
+        epochNumber: 0,
+        leafIndex: 0,
+        path: path,
+        checkpointNumber: 0,
+        withdrawalId: bytes32(0),
+        teeSignature: ""
+      })
     );
   }
 
@@ -54,10 +65,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     assertEq(senderVersion, ROLLUP_VERSION);
     assertEq(recipientActor, address(portal));
     assertEq(recipientChainId, block.chainid);
-    bytes32 expectedContent = Hash.sha256ToField(
-      abi.encodeWithSignature("withdraw(address,uint256,uint256)", p.recipient, p.amount, p.randomness)
-    );
-    assertEq(content, expectedContent);
+    assertEq(content, _contentHash(p));
     assertEq(epoch, p.epochNumber);
     assertEq(calledLeafIndex, p.leafIndex);
     assertEq(pathLength, path.length);
@@ -105,13 +113,21 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     portal.withdraw(
-      ITEEPortal.WithdrawContent({recipient: address(0xBEEF), amount: p.amount, randomness: p.randomness}),
-      p.epochNumber,
-      p.leafIndex,
-      path,
-      p.checkpointNumber,
-      p.withdrawalId,
-      sig
+      ITEEPortal.WithdrawArgs({
+        content: ITEEPortal.WithdrawContent({
+          recipient: address(0xBEEF),
+          amount: p.amount,
+          processorTip: p.processorTip,
+          proverTip: p.proverTip,
+          randomness: p.randomness
+        }),
+        epochNumber: p.epochNumber,
+        leafIndex: p.leafIndex,
+        path: path,
+        checkpointNumber: p.checkpointNumber,
+        withdrawalId: p.withdrawalId,
+        teeSignature: sig
+      })
     );
   }
 
@@ -128,13 +144,21 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     portal.withdraw(
-      ITEEPortal.WithdrawContent({recipient: p.recipient, amount: p.amount + 1, randomness: p.randomness}),
-      p.epochNumber,
-      p.leafIndex,
-      path,
-      p.checkpointNumber,
-      p.withdrawalId,
-      sig
+      ITEEPortal.WithdrawArgs({
+        content: ITEEPortal.WithdrawContent({
+          recipient: p.recipient,
+          amount: p.amount + 1,
+          processorTip: p.processorTip,
+          proverTip: p.proverTip,
+          randomness: p.randomness
+        }),
+        epochNumber: p.epochNumber,
+        leafIndex: p.leafIndex,
+        path: path,
+        checkpointNumber: p.checkpointNumber,
+        withdrawalId: p.withdrawalId,
+        teeSignature: sig
+      })
     );
   }
 
@@ -151,13 +175,21 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
     portal.withdraw(
-      ITEEPortal.WithdrawContent({recipient: p.recipient, amount: p.amount, randomness: p.randomness}),
-      p.epochNumber,
-      p.leafIndex,
-      path,
-      p.checkpointNumber,
-      bytes32(uint256(0xFEEDFACE)),
-      sig
+      ITEEPortal.WithdrawArgs({
+        content: ITEEPortal.WithdrawContent({
+          recipient: p.recipient,
+          amount: p.amount,
+          processorTip: p.processorTip,
+          proverTip: p.proverTip,
+          randomness: p.randomness
+        }),
+        epochNumber: p.epochNumber,
+        leafIndex: p.leafIndex,
+        path: path,
+        checkpointNumber: p.checkpointNumber,
+        withdrawalId: bytes32(uint256(0xFEEDFACE)),
+        teeSignature: sig
+      })
     );
   }
 
@@ -237,5 +269,158 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.FrozenPortal.selector);
     _withdraw(p, path, "");
+  }
+
+  function test_GivenDirectCallerSubmitsProcessorTip_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-direct-processor-tip")
+  {
+    // it should reject the direct call so tipped withdrawals must go through the Pool
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.processorTip = 1 ether;
+    bytes32[] memory path = _dummyPath();
+    underlying.mint(address(portal), p.amount);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    vm.expectRevert(TEEPortal.DirectCallTipped.selector);
+    _withdraw(p, path, sig);
+  }
+
+  function test_GivenDirectCallerSubmitsProverTip_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-direct-prover-tip")
+  {
+    // it should accept the direct call and leave the prover tip in escrow for eligible provers
+    // to claim through the Pool
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.proverTip = 2 ether;
+    uint256 expectedRecipientAmount = p.amount - p.proverTip;
+    bytes32[] memory path = _dummyPath();
+    underlying.mint(address(portal), p.amount);
+    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit WithdrawFromAztec(p.recipient, expectedRecipientAmount);
+
+    _withdraw(p, path, sig);
+
+    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
+    assertEq(underlying.balanceOf(address(portal)), p.proverTip);
+    assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
+  }
+
+  function test_GivenPoolCallsWithdrawDirectly_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-pool-direct-bypass")
+  {
+    // it should reject the call so the Pool can only finalize withdrawals via `processWithdrawal`
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32[] memory path = _dummyPath();
+    underlying.mint(address(portal), p.amount);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    vm.expectRevert(TEEPortal.PoolMustUseDispatch.selector);
+    vm.prank(address(pool));
+    _withdraw(p, path, sig);
+  }
+
+  function test_GivenPoolCallsRelease_WhenReleaseIsCalled() external givenPortalIsInitialized {
+    // it should transfer underlying out of escrow and emit TipReleased
+    address payee = address(0xBEEF);
+    uint256 amount = 7 ether;
+    underlying.mint(address(portal), amount);
+
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit TipReleased(payee, amount);
+
+    vm.prank(address(pool));
+    portal.release(amount, payee);
+
+    assertEq(underlying.balanceOf(payee), amount);
+    assertEq(underlying.balanceOf(address(portal)), 0);
+  }
+
+  function test_GivenNonPoolCallerCallsRelease_WhenReleaseIsCalled() external givenPortalIsInitialized {
+    // it should reject the call so only the Pool can drain accrued tips
+    address payee = address(0xBEEF);
+    underlying.mint(address(portal), 1 ether);
+
+    vm.expectRevert(TEEPortal.NotPool.selector);
+    vm.prank(USER);
+    portal.release(1 ether, payee);
+  }
+
+  function test_GivenNonPoolCaller_WhenProcessWithdrawalIsCalled() external givenPortalIsInitialized {
+    // it should reject the call so only the Pool can route through the dispatcher
+    bytes memory processData = abi.encodePacked(ITEEPortal.withdraw.selector, bytes(""));
+    vm.expectRevert(TEEPortal.NotPool.selector);
+    vm.prank(USER);
+    portal.processWithdrawal(processData);
+  }
+
+  function test_GivenEmptyProcessData_WhenProcessWithdrawalIsCalled() external givenPortalIsInitialized {
+    // it should reject the call since there is no selector to dispatch on
+    vm.expectRevert(Decoder.ProcessDataTooShort.selector);
+    vm.prank(address(pool));
+    portal.processWithdrawal(hex"");
+  }
+
+  function test_GivenUnknownSelector_WhenProcessWithdrawalIsCalled() external givenPortalIsInitialized {
+    // it should revert with the unrecognised selector echoed back
+    bytes4 fake = bytes4(0xDEADBEEF);
+    vm.expectRevert(abi.encodeWithSelector(TEEPortal.UnsupportedOperation.selector, fake));
+    vm.prank(address(pool));
+    portal.processWithdrawal(abi.encodePacked(fake));
+  }
+
+  function test_GivenPoolDispatchesWithdraw_WhenProcessWithdrawalIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-pool-dispatch-withdraw")
+  {
+    // it should run the withdraw path and return the Portal-confirmed processor reward context
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.processorTip = 1 ether;
+    p.proverTip = 2 ether;
+    uint256 expectedRecipientAmount = p.amount - p.processorTip - p.proverTip;
+    bytes32[] memory path = _dummyPath();
+    underlying.mint(address(portal), p.amount);
+    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    bytes memory processData = abi.encodePacked(
+      ITEEPortal.withdraw.selector,
+      abi.encode(
+        ITEEPortal.WithdrawArgs({
+          content: _content(p),
+          epochNumber: p.epochNumber,
+          leafIndex: p.leafIndex,
+          path: path,
+          checkpointNumber: p.checkpointNumber,
+          withdrawalId: p.withdrawalId,
+          teeSignature: sig
+        })
+      )
+    );
+
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit WithdrawFromAztec(p.recipient, expectedRecipientAmount);
+
+    vm.prank(address(pool));
+    ITippedPortal.RewardContext memory ctx = portal.processWithdrawal(processData);
+
+    assertEq(ctx.operationSelector, ITEEPortal.withdraw.selector);
+    assertEq(ctx.epochNumber, p.epochNumber);
+    assertEq(ctx.checkpointNumber, p.checkpointNumber);
+    assertEq(ctx.messageLeafIndex, p.leafIndex);
+    assertEq(ctx.tip, p.processorTip);
+
+    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
+    assertEq(underlying.balanceOf(address(portal)), p.processorTip + p.proverTip);
+    assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
   }
 }

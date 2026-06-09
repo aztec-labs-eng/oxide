@@ -477,6 +477,8 @@ export class TEEPortalContract {
   async withdraw(
     recipient: EthAddress,
     amount: bigint,
+    processorTip: bigint,
+    proverTip: bigint,
     randomness: Fr,
     epochNumber: EpochNumber,
     leafIndex: bigint,
@@ -489,13 +491,21 @@ export class TEEPortalContract {
     return await this.writeToPortal(
       cw =>
         cw.withdraw([
-          { recipient: recipient.toString(), amount, randomness: randomness.toBigInt() },
-          BigInt(epochNumber),
-          leafIndex,
-          siblingPath.map(p => p.toString()),
-          BigInt(checkpointNumber),
-          withdrawalId.toString(),
-          teeSignature.toString(),
+          {
+            content: {
+              recipient: recipient.toString(),
+              amount,
+              processorTip,
+              proverTip,
+              randomness: randomness.toBigInt(),
+            },
+            epochNumber: BigInt(epochNumber),
+            leafIndex,
+            path: siblingPath.map(p => p.toString()),
+            checkpointNumber: BigInt(checkpointNumber),
+            withdrawalId: withdrawalId.toString(),
+            teeSignature: teeSignature.toString(),
+          },
         ]),
       options,
     );
@@ -504,6 +514,8 @@ export class TEEPortalContract {
   async refundWithdrawal(
     recipient: EthAddress,
     amount: bigint,
+    processorTip: bigint,
+    proverTip: bigint,
     randomness: Fr,
     epochNumber: EpochNumber,
     leafIndex: bigint,
@@ -516,13 +528,21 @@ export class TEEPortalContract {
     return await this.writeToPortal(
       cw =>
         cw.refundWithdrawal([
-          { recipient: recipient.toString(), amount, randomness: randomness.toBigInt() },
-          BigInt(epochNumber),
-          leafIndex,
-          frozenPath.map(p => p.toString()),
-          currentPath.map(p => p.toString()),
-          withdrawalId.toString(),
-          teeSignature.toString(),
+          {
+            content: {
+              recipient: recipient.toString(),
+              amount,
+              processorTip,
+              proverTip,
+              randomness: randomness.toBigInt(),
+            },
+            epochNumber: BigInt(epochNumber),
+            leafIndex,
+            frozenPath: frozenPath.map(p => p.toString()),
+            currentPath: currentPath.map(p => p.toString()),
+            withdrawalId: withdrawalId.toString(),
+            teeSignature: teeSignature.toString(),
+          },
         ]),
       options,
     );
@@ -545,11 +565,13 @@ export class TEEPortalContract {
     return await this.writeToPortal(
       cw =>
         cw.refundFrozenNotes([
-          recipient.toString(),
-          amount,
-          nullifiers.map(n => n.toString()),
-          `0x${proof.toString('hex')}`,
-          teeSignature.toString(),
+          {
+            recipient: recipient.toString(),
+            amount,
+            nullifiers: nullifiers.map(n => n.toString()),
+            proof: `0x${proof.toString('hex')}`,
+            teeSignature: teeSignature.toString(),
+          },
         ]),
       options,
     );
@@ -572,11 +594,13 @@ export class TEEPortalContract {
     return await this.writeToPortal(
       cw =>
         cw.refundFrozenDeposit([
-          recipient.toString(),
-          amount,
-          siloedNullifier.toString(),
-          `0x${proof.toString('hex')}`,
-          teeSignature.toString(),
+          {
+            recipient: recipient.toString(),
+            amount,
+            siloedNullifier: siloedNullifier.toString(),
+            proof: `0x${proof.toString('hex')}`,
+            teeSignature: teeSignature.toString(),
+          },
         ]),
       options,
     );
@@ -596,14 +620,16 @@ export class TEEPortalContract {
     return await this.writeToPortal(
       cw =>
         cw.refundUnprocessedDeposit([
-          recipient.toString(),
-          amount,
-          siloedNullifier.toString(),
-          messageHash.toString(),
-          messageLeafIndex,
-          inboxSiblingPath.map(s => s.toString() as Hex),
-          `0x${proof.toString('hex')}`,
-          teeSignature.toString(),
+          {
+            recipient: recipient.toString(),
+            amount,
+            siloedNullifier: siloedNullifier.toString(),
+            messageHash: messageHash.toString(),
+            messageLeafIndex,
+            inboxSiblingPath: inboxSiblingPath.map(s => s.toString() as Hex),
+            proof: `0x${proof.toString('hex')}`,
+            teeSignature: teeSignature.toString(),
+          },
         ]),
       options,
     );
