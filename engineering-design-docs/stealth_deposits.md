@@ -12,7 +12,6 @@ This document defines the Oxide stealth deposit system, to achieve:
 The system is designed such that:
 
 - Users don't need to submit L1 transactions
-- Incentives for relayers are embedded in the deposit itself
 - Name resolvers are trustless and permissionless
 - Deposit executors (relayers) are trustless and permissionless
 
@@ -51,13 +50,12 @@ struct User {
     rollupVersion: uint32, // To be updated in tandem with l2Address
     publicKey: K1Point,
     resolver: address,
-    relayerTipBps: uint32,
 }
 
 struct Resolver {
     publicKey: K1Point,
     url: string,
-    portalRegistry: address, // Maps token => portal
+    depositPool: address, // Subsidizes relayer tips and routes deposits into the per-token portals
 }
 
 mapping(NameHash => User) public users;
@@ -96,7 +94,7 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
     Resolver storage resolver = this.resolvers[user.resolver];
 
     // The user has not yet migrated to the version that the portals support
-    assert(resolver.portalRegistry.rollupVersion() == user.rollupVersion);
+    assert(resolver.depositPool.rollupVersion() == user.rollupVersion);
 
     (Proof proof, PublicInputs publicInputs) = decodeResponse(response);
 
@@ -110,7 +108,7 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
     assert(userL2Address = user.l2Address);
 
     // Predict the create2 address
-    address derived = deriveDepositAddress(recipientHash, recoveryAddress, user.relayerTipBps, resolver.portalRegistry);
+    address derived = deriveDepositAddress(recipientHash, recoveryAddress, user.rollupVersion, resolver.depositPool);
 
     return abi.encode(derived);
 }
@@ -167,10 +165,10 @@ Whenever the resolver creates a recipient_hash and recovery_address, he predicts
 contract Publisher {
 
     #[private]
-    fn publish_resolution_and_create_reminder(recipient: AztecAddress, shared_secret: Field, recovery_address: Field, tip_bps: Field, portal_registry: EthAddress) {
-        create_reminder_note(recipient, shared_secret, tip_bps, portal_registry);
+    fn publish_resolution_and_create_reminder(recipient: AztecAddress, shared_secret: Field, recovery_address: Field, rollup_version: Field, deposit_pool: EthAddress) {
+        create_reminder_note(recipient, shared_secret, rollup_version, deposit_pool);
         let recipient_hash = compute_recipient_hash(recipient, shared_secret);
-        emit_private_unencrypted_log(self.context, [recipient_hash, recovery_address, tip_bps, portal_registry]);
+        emit_private_unencrypted_log(self.context, [recipient_hash, recovery_address, rollup_version, deposit_pool]);
     }
 
 }
@@ -183,6 +181,28 @@ The resolver can't possibly wait forever until a token transfer happens for the 
 
 Since there is a possible griefing vector still, an entity passing as a sender exhausts all the nonces for a recipient on a given day, or just generating watching work for the resolver, the resolver should rate limit requester ips, and MAX_NONCE should be carefully chosen to strike a balance between possibility of self discovery and avoiding griefing attacks.
 
+### Deposit pool
+
+The deposit pool owns relayer incentives and the routing of swept funds into the L2 portals. A pool is pinned to a single rollup version and, per token, configures two amounts:
+
+- a **deposit fee** — deducted from the swept balance; the sender's flat cost of bridging,
+- a **minimum tip** — what a relayer is guaranteed to receive for submitting the L1 transaction.
+
+A deposit contract hands its entire balance to the pool's `tippedDeposit`:
+
+```solidity
+interface IDepositPool {
+    // Reject if amount < deposit fee for the token.
+    // Pay the relayer at least the minimum tip for the token.
+    // The pool covers the difference between the minimum tip and the deposit fee.
+    // Forward the remaining amount to the token's portal; return the inbox key and index.
+    function tippedDeposit(address token, address relayer, uint256 amount, bytes32 recipientHash)
+        external returns (bytes32 key, uint256 index);
+
+    function rollupVersion() external view returns (uint32);
+}
+```
+
 ### Stealth deposit contract
 
 It's a counterfactual contract predicted by the resolver and deployed and swept by a relayer:
@@ -191,33 +211,26 @@ It's a counterfactual contract predicted by the resolver and deployed and swept 
 contract StealthDeposit {
     bytes32 public immutable recipientHash;
     address public immutable recoveryAddress;
-    uint32 public immutable tipBps;
-    address public immutable portalRegistry;
+    uint32 public immutable rollupVersion;
+    IDepositPool public immutable depositPool;
     mapping(bytes32 => bool) usedNonces;
 
-    constructor(bytes32 _recipientHash, address _recoveryAddress, uint32 _tipBps, address _portalRegistry) {
+    constructor(bytes32 _recipientHash, address _recoveryAddress, uint32 _rollupVersion, address _depositPool) {
         recipientHash = _recipientHash;
         rollupVersion = _rollupVersion;
         recoveryAddress = _recoveryAddress;
-        tipBps = _tipBps;
-        portalRegistry = _portalRegistry;
+        depositPool = IDepositPool(_depositPool);
     }
 
     function sweep(address token, address relayer) {
         uint256 balance = ERC20(token).balanceOf(this);
         assert(balance > 0);
 
-        uint256 tip = computeTip(balance);
-        uint256 deposit = balance - tip;
-        // Might need some subsidy here using the same mechanism as withdrawals
+        // The pool must still target the rollup version the recipient registered for.
+        assert(depositPool.rollupVersion() == rollupVersion);
 
-        uint256 portal = portalRegistry.portalForToken(token);
-        token.approve(portal, deposit);
-        let inbox_index = portal.deposit(this.recipientHash, deposit);
-
-        emit Deposit(portal.l2Token, deposit, inbox_index);
-
-        token.transfer(relayer, tip);
+        token.approve(address(depositPool), balance);
+        depositPool.tippedDeposit(token, relayer, balance, recipientHash);
     }
 
     function recover(bytes signature, address target, address token, bytes32 nonce) {
@@ -236,7 +249,7 @@ contract StealthDeposit {
 
 ### Relayer
 
-The relayer entity watches the L2 network for new public logs of the Publisher contract. When a new log is discovered, corroborates on L1 that the resulting create2 address from the (recipient_hash, recovery_address, tip_bps, registry) does actually hold funds in one of the tokens associated with portals in the registry.
+The relayer entity watches the L2 network for new public logs of the Publisher contract. When a new log is discovered, corroborates on L1 that the resulting create2 address from the (recipient_hash, recovery_address, rollup_version, deposit_pool) does actually hold funds in one of the tokens the deposit pool supports.
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then sweeps, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
@@ -299,8 +312,7 @@ Development of the stealth deposit contract to be used by the name registry.
 Needs to also consider:
 
 - Swapping tokens before portalling
-- Tip subsidy (probably syncing with the withdrawals team)
-- Interfacing with the deposit portals
+- The deposit pool: per-token deposit fee and minimum tip, the tip subsidy (probably syncing with the withdrawals team on the subsidy mechanism), and interfacing with the deposit portals
 
 2-3 days
 
