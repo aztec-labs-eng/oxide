@@ -12,7 +12,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
-import { OxideTestERC20Abi, type TEEPortalContract } from '@oxide/l1-contracts';
+import { OxideTestERC20Abi, type PoolContract, type TEEPortalContract } from '@oxide/l1-contracts';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
@@ -65,6 +65,7 @@ export class Bridge {
   readonly frozenDepositRefundVerifierAddress: EthAddress;
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
   readonly portal: TEEPortalContract;
+  readonly pool: PoolContract;
   readonly token: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>;
   readonly resolveSpendMetadata: SpendMetadataResolver;
   /**
@@ -90,6 +91,7 @@ export class Bridge {
     this.frozenDepositRefundVerifierAddress = l1Contracts.frozenDepositRefundVerifierAddress;
     this.unprocessedDepositRefundVerifierAddress = l1Contracts.unprocessedDepositRefundVerifierAddress;
     this.portal = l1Contracts.portal;
+    this.pool = l1Contracts.pool;
     this.token = l1Contracts.token;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.context.initialFundedAccounts);
   }
@@ -194,19 +196,7 @@ export class Bridge {
    * is committed on L1 — otherwise the outbox witness lookup spins until it times out.
    */
   async completeWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
-    const { aztecNode } = this.rollupSetup.context;
-
-    // The outbox membership witness l1Ops.withdraw looks up is only available once the burn
-    // epoch is proven. Fail fast here rather than letting the witness lookup return undefined.
-    await this.rollupSetup.assertReceiptProven(initiation.receipt);
-
-    const withdrawBlock = await aztecNode.getBlock(initiation.receipt.blockNumber!);
-    if (!withdrawBlock) {
-      throw new Error(`Could not fetch withdraw block ${initiation.receipt.blockNumber}`);
-    }
-    await this.rollupSetup.ensureArchiveForBlock(withdrawBlock.number);
-    const archiveRoot = await this.rollupSetup.rollup.archiveAt(withdrawBlock.checkpointNumber);
-
+    const archiveRoot = await this.rollupSetup.ensureArchiveRootForReceipt(initiation.receipt);
     await l1Ops.withdraw(this.l1Ctx(), { initiation, archiveRoot, withdrawalIndex }, { waitForReceipt: true });
   }
 
@@ -217,17 +207,8 @@ export class Bridge {
    * effect as `completeWithdraw` but exercises the path a third-party finalizer would use.
    */
   async completeWithdrawPublished(burnTxHash: TxHash, withdrawalIndex: number): Promise<void> {
-    const { aztecNode } = this.rollupSetup.context;
-    const burnReceipt = await aztecNode.getTxReceipt(burnTxHash);
-    await this.rollupSetup.assertReceiptProven(burnReceipt);
-
-    const burnBlock = await aztecNode.getBlock(burnReceipt.blockNumber!);
-    if (!burnBlock) {
-      throw new Error(`Could not fetch burn block ${burnReceipt.blockNumber}`);
-    }
-    await this.rollupSetup.ensureArchiveForBlock(burnBlock.number);
-    const archiveRoot = await this.rollupSetup.rollup.archiveAt(burnBlock.checkpointNumber);
-
+    const burnReceipt = await this.rollupSetup.context.aztecNode.getTxReceipt(burnTxHash);
+    const archiveRoot = await this.rollupSetup.ensureArchiveRootForReceipt(burnReceipt);
     await l1Ops.withdrawPublished(
       this.l1Ctx(),
       { txHash: burnTxHash, archiveRoot, withdrawalIndex },

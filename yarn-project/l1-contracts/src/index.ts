@@ -15,6 +15,10 @@ export {
   OxideTestERC20Bytecode,
   NitroValidatorAbi,
   NitroValidatorBytecode,
+  PoolAbi,
+  PoolBytecode,
+  SubsidyManagerAbi,
+  SubsidyManagerBytecode,
   TEEPortalAbi,
   TEEPortalBytecode,
   TestCertManagerAbi,
@@ -27,6 +31,8 @@ export {
   deployFrozenDepositRefundVerifier,
   deployUnprocessedDepositRefundVerifier,
   deployNitroValidator,
+  deployPool,
+  deploySubsidyManager,
   deployTeePortal,
 } from './deploy/index.js';
 export { TEEPortalEventsAbi } from './events.js';
@@ -39,3 +45,4 @@ export {
   type WriteOptions,
   TEEPortalContract,
 } from './tee_portal.js';
+export { type ProcessWithdrawalRequest, type RewardContext, PoolContract } from './pool.js';

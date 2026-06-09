@@ -2,7 +2,9 @@
 // Copyright 2025 Aztec Labs.
 pragma solidity >=0.8.27;
 
-interface ITEEPortal {
+import {ITippedPortal} from "@atlatl/interfaces/ITippedPortal.sol";
+
+interface ITEEPortal is ITippedPortal {
   /// @notice Tuple bound by every L2->L1 withdrawal: `(recipient, amount, processorTip, proverTip,
   ///         randomness)` is what the L2 bridge hashes into the outbox message content as
   ///         `sha256ToField(abi.encodeWithSignature("tippedWithdraw(address,uint256,uint256,uint256,uint256)", ...))`.
@@ -12,6 +14,64 @@ interface ITEEPortal {
     uint256 processorTip;
     uint256 proverTip;
     uint256 randomness;
+  }
+
+  /// @notice Arguments for the `withdraw` operation.
+  struct WithdrawArgs {
+    WithdrawContent content;
+    uint256 epochNumber;
+    uint256 leafIndex;
+    bytes32[] path;
+    uint256 checkpointNumber;
+    bytes32 withdrawalId;
+    bytes teeSignature;
+  }
+
+  /// @notice Arguments for the `refundWithdrawal` operation.
+  struct RefundWithdrawalArgs {
+    WithdrawContent content;
+    uint256 epochNumber;
+    uint256 leafIndex;
+    bytes32[] frozenPath;
+    bytes32[] currentPath;
+    bytes32 withdrawalId;
+    bytes teeSignature;
+  }
+
+  /// @notice Arguments for the `refundFrozenNotes` operation.
+  // TODO(processor-tip): add `uint256 processorTip;` when the field is added to the public function
+  // signature and the noir-circuit public inputs. Keep field order in sync with `refundFrozenNotes`.
+  struct RefundFrozenNotesArgs {
+    address recipient;
+    uint256 amount;
+    bytes32[] nullifiers;
+    bytes proof;
+    bytes teeSignature;
+  }
+
+  /// @notice Arguments for the `refundFrozenDeposit` operation.
+  // TODO(processor-tip): add `uint256 processorTip;` when the field is added to the public function
+  // signature and the noir-circuit public inputs. Keep field order in sync with `refundFrozenDeposit`.
+  struct RefundFrozenDepositArgs {
+    address recipient;
+    uint256 amount;
+    bytes32 siloedNullifier;
+    bytes proof;
+    bytes teeSignature;
+  }
+
+  /// @notice Arguments for the `refundUnprocessedDeposit` operation.
+  // TODO(processor-tip): add `uint256 processorTip;` when the field is added to the public function
+  // signature and the noir-circuit public inputs. Keep field order in sync with `refundUnprocessedDeposit`.
+  struct RefundUnprocessedDepositArgs {
+    address recipient;
+    uint256 amount;
+    bytes32 siloedNullifier;
+    bytes32 messageHash;
+    uint256 messageLeafIndex;
+    bytes32[] inboxSiblingPath;
+    bytes proof;
+    bytes teeSignature;
   }
 
   function approveTeePcr0(bytes32 _pcr0Hash) external;
@@ -63,38 +123,16 @@ interface ITEEPortal {
 
   function freeze() external;
 
-  function withdraw(
-    WithdrawContent calldata _content,
-    uint256 _epochNumber,
-    uint256 _leafIndex,
-    bytes32[] calldata _path,
-    uint256 _checkpointNumber,
-    bytes32 _withdrawalId,
-    bytes calldata _teeSignature
-  ) external;
+  function withdraw(WithdrawArgs calldata _args) external;
 
-  function refundWithdrawal(
-    WithdrawContent calldata _content,
-    uint256 _epochNumber,
-    uint256 _leafIndex,
-    bytes32[] calldata _frozenPath,
-    bytes32[] calldata _currentPath,
-    bytes32 _withdrawalId,
-    bytes calldata _teeSignature
-  ) external;
+  function refundWithdrawal(RefundWithdrawalArgs calldata _args) external;
 
   /**
    * @notice Refund directly from notes proven against a frozen archive.
    * @dev `_nullifiers` should be padded to `TEEPortal.FROZEN_NOTES_REFUND_NULLIFIER_COUNT`
    *      public input slots before proof verification.
    */
-  function refundFrozenNotes(
-    address _recipient,
-    uint256 _amount,
-    bytes32[] calldata _nullifiers,
-    bytes calldata _proof,
-    bytes calldata _teeSignature
-  ) external;
+  function refundFrozenNotes(RefundFrozenNotesArgs calldata _args) external;
 
   /**
    * @notice Refund an L1 deposit whose L1->L2 message was never claimed on L2 before the portal froze.
@@ -104,28 +142,13 @@ interface ITEEPortal {
    *      deposit can't be refunded twice (reuses `$isRefundNullifierSpent` — same "funds have
    *      now escaped" semantic as `refundFrozenNotes`).
    */
-  function refundFrozenDeposit(
-    address _recipient,
-    uint256 _amount,
-    bytes32 _siloedNullifier,
-    bytes calldata _proof,
-    bytes calldata _teeSignature
-  ) external;
+  function refundFrozenDeposit(RefundFrozenDepositArgs calldata _args) external;
 
   /**
    * @notice Withdraw an L1 deposit whose L1->L2 message landed in the L1 inbox but was never absorbed into a proven L2
    * block before the rollup got frozen.
    */
-  function refundUnprocessedDeposit(
-    address _recipient,
-    uint256 _amount,
-    bytes32 _siloedNullifier,
-    bytes32 _messageHash,
-    uint256 _messageLeafIndex,
-    bytes32[] calldata _inboxSiblingPath,
-    bytes calldata _proof,
-    bytes calldata _teeSignature
-  ) external;
+  function refundUnprocessedDeposit(RefundUnprocessedDepositArgs calldata _args) external;
 
   function isTeeActive(address _tee) external view returns (bool);
 }

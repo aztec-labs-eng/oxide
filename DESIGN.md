@@ -45,6 +45,7 @@ We also assume the AWS Nitro hardware platform and root-of-trust certificate beh
 | **Enclave**          | An AWS Nitro Enclave TEE that verifies operations and signs assertions. Stateless, processes one request at a time, retains nothing other than its signing keys. Anyone can run one.               |
 | **Enclave operator** | The EC2 host running an enclave. Untrusted: only sees ciphertext on requests and a single plaintext "fetch attestation" RPC.                                                                       |
 | **L1 Bridge**        | Smart contract on Ethereum (`TEEPortal`) that escrows deposited funds, processes withdrawals, allow-lists enclave measurements, registers enclave signers, and exposes post-freeze recovery paths. |
+| **Reward Pool**      | Smart contract on Ethereum pinned by the L1 Bridge as the only caller allowed to submit tipped withdrawals and to drain accrued processor / prover tips from the bridge's escrow.                 |
 | **Asserted Token**   | L2 token contract. Integrated bridging logic for simplicity.                                                                                                                                       |
 | **Refund circuits**  | Standalone Noir circuits + Honk verifiers on L1 — one per refund flow — that let users recover funds directly from a frozen archive without any L2 cooperation.                                  |
 
@@ -309,7 +310,7 @@ When processing a withdrawal, the L1 bridge performs four checks:
 3. **Archive root.** Checks that the enclave signed over an archive root that has been proven. This inherently verifies the whole history of funds that led to this withdrawal: enclaves sign over block hashes, chaining with previous ones, finally landing on an archive root the rollup has proven.
 4. **Replay protection.** Checks that `withdrawalId` has not been consumed before, then marks it as consumed. Without this, an attacker who could inject L2→L1 messages on a compromised L2 could spend them multiple times by reusing the same signature against duplicate outbox leaves.
 
-All must pass. The bridge then transfers the withdrawal amount to the destination address.
+All must pass. The bridge then transfers `amount - processorTip - proverTip` to the destination address. The two tip amounts stay in the bridge's escrow and are paid out to the parties that moved the withdrawal forward — the processor that submitted the finalisation transaction and the prover whose proof first made the message consumable.
 
 ## Forced Rollup Migration
 
