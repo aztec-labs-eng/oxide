@@ -15,6 +15,7 @@ allow_paths = ['node_modules/@aztec/l1-artifacts/l1-contracts']
 remappings = [
   "@oz/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/contracts/",
   "@oxide/=src/oxide/",
+  "@atlatl/=src/atlatl/",
   # Shared, version-independent L1 contracts (token, cert manager / validator forks)
   # live in the oxide-infra repo, which owns them. They are consumed here only as test
   # fixtures, from the oxide-infra submodule, and reference their own siblings

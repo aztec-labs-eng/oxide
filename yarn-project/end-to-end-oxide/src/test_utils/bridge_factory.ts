@@ -8,11 +8,13 @@ import type { Logger } from '@aztec/foundation/log';
 import {
   OxideTestERC20Abi,
   OxideTestERC20Bytecode,
+  PoolContract,
   TEEPortalContract,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployPool,
+  deploySubsidyManager,
   deployTeePortal,
   deployUnprocessedDepositRefundVerifier,
 } from '@oxide/l1-contracts';
@@ -83,6 +85,8 @@ export interface DeployedBridgeL1Contracts {
   unprocessedDepositRefundVerifierAddress: EthAddress;
   /** High-level wrapper around the deployed `TEEPortal`. */
   portal: TEEPortalContract;
+  /** High-level wrapper around the deployed `Pool`. Already has the Portal registered. */
+  pool: PoolContract;
   token: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>;
 }
 
@@ -214,9 +218,12 @@ export class BridgeFactory {
     const frozenNotesRefundVerifierAddress = await deployFrozenNotesRefundVerifier(l1Client);
     const frozenDepositRefundVerifierAddress = await deployFrozenDepositRefundVerifier(l1Client);
     const unprocessedDepositRefundVerifierAddress = await deployUnprocessedDepositRefundVerifier(l1Client);
-    const poolAddress = await deployPool(l1Client);
+
+    const owner = EthAddress.fromString(l1Client.account.address);
+    const subsidyManagerAddress = await deploySubsidyManager(l1Client);
+    const poolAddress = await deployPool(l1Client, subsidyManagerAddress, owner);
     const portal = await deployTeePortal(l1Client, {
-      owner: EthAddress.fromString(l1Client.account.address),
+      owner,
       pool: poolAddress,
       certManager: certManagerAddress,
       nitroValidator: nitroValidatorAddress,
@@ -236,6 +243,10 @@ export class BridgeFactory {
       txLimit,
     });
     logger.info(`Deployed portal: ${portal.address}`);
+
+    const pool = new PoolContract(l1Client, poolAddress);
+    await pool.registerPortal(portal.address, { waitForReceipt: true });
+    logger.info(`Registered portal ${portal.address} on pool ${pool.address}`);
 
     logger.info('Deploying L2 AssertedTokenContract bound to the L1 portal');
     const { contract } = await AssertedTokenContract.deploy(
@@ -319,6 +330,7 @@ export class BridgeFactory {
       frozenDepositRefundVerifierAddress,
       unprocessedDepositRefundVerifierAddress,
       portal,
+      pool,
       token,
     };
     const bridge = new Bridge(this.rollupSetup, l1Contracts, contract, bridgeContext, signer, deployer);

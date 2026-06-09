@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {ITippedPortal} from "@atlatl/interfaces/ITippedPortal.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
 import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
 import {Decoder} from "@oxide/lib/Decoder.sol";
@@ -410,13 +411,13 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     emit WithdrawFromAztec(p.recipient, expectedRecipientAmount);
 
     vm.prank(address(pool));
-    ITEEPortal.ProcessorRewardContext memory ctx = portal.processWithdrawal(processData);
+    ITippedPortal.RewardContext memory ctx = portal.processWithdrawal(processData);
 
     assertEq(ctx.operationSelector, ITEEPortal.withdraw.selector);
     assertEq(ctx.epochNumber, p.epochNumber);
     assertEq(ctx.checkpointNumber, p.checkpointNumber);
     assertEq(ctx.messageLeafIndex, p.leafIndex);
-    assertEq(ctx.processorTip, p.processorTip);
+    assertEq(ctx.tip, p.processorTip);
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
     assertEq(underlying.balanceOf(address(portal)), p.processorTip + p.proverTip);

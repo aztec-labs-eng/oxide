@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {ITippedPortal} from "@atlatl/interfaces/ITippedPortal.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
 import {Decoder} from "@oxide/lib/Decoder.sol";
 import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
@@ -267,13 +268,13 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     emit WithdrawFromAztec(p.recipient, p.amount);
 
     vm.prank(address(pool));
-    ITEEPortal.ProcessorRewardContext memory ctx = portal.processWithdrawal(processData);
+    ITippedPortal.RewardContext memory ctx = portal.processWithdrawal(processData);
 
     assertEq(ctx.operationSelector, ITEEPortal.refundFrozenNotes.selector);
     assertEq(ctx.epochNumber, portal.$freezeEpochNumber());
     assertEq(ctx.checkpointNumber, portal.$freezeCheckpointNumber());
     assertEq(ctx.messageLeafIndex, 0);
-    assertEq(ctx.processorTip, 0);
+    assertEq(ctx.tip, 0);
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
     assertTrue(portal.$isRefundNullifierSpent(nullifiers[0]));

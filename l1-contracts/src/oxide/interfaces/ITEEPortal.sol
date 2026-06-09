@@ -2,7 +2,9 @@
 // Copyright 2025 Aztec Labs.
 pragma solidity >=0.8.27;
 
-interface ITEEPortal {
+import {ITippedPortal} from "@atlatl/interfaces/ITippedPortal.sol";
+
+interface ITEEPortal is ITippedPortal {
   /// @notice Tuple bound by every L2->L1 withdrawal: `(recipient, amount, processorTip, proverTip,
   ///         randomness)` is what the L2 bridge hashes into the outbox message content as
   ///         `sha256ToField(abi.encodeWithSignature("tippedWithdraw(address,uint256,uint256,uint256,uint256)", ...))`.
@@ -72,15 +74,6 @@ interface ITEEPortal {
     bytes teeSignature;
   }
 
-  /// @notice Portal-confirmed processor reward context returned by `processWithdrawal`.
-  struct ProcessorRewardContext {
-    bytes4 operationSelector;
-    uint256 epochNumber;
-    uint256 checkpointNumber;
-    uint256 messageLeafIndex;
-    uint256 processorTip;
-  }
-
   function approveTeePcr0(bytes32 _pcr0Hash) external;
 
   function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash) external returns (bytes32 certHash);
@@ -133,21 +126,6 @@ interface ITEEPortal {
   function withdraw(WithdrawArgs calldata _args) external;
 
   function refundWithdrawal(RefundWithdrawalArgs calldata _args) external;
-
-  /**
-   * @notice Pool-only entrypoint for finalizing a tipped withdrawal-shaped operation. The Portal
-   *         validates the operation described by `_processData` and returns the processor reward
-   *         context the Pool checks against the processor-supplied subsidy context.
-   *         `_processData` is opaque at this interface — its layout is agreed between the Pool's
-   *         processor caller and the specific Portal implementation.
-   */
-  function processWithdrawal(bytes calldata _processData) external returns (ProcessorRewardContext memory portalContext);
-
-  /**
-   * @notice Release `_amount` of escrowed underlying to `_to`. Restricted to the Pool — this is
-   *         the rail processors / provers receive their accrued tips through.
-   */
-  function release(uint256 _amount, address _to) external;
 
   /**
    * @notice Refund directly from notes proven against a frozen archive.

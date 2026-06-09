@@ -2,7 +2,9 @@
 pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
-import {Pool} from "@oxide/Pool.sol";
+import {Pool} from "@atlatl/Pool.sol";
+import {SubsidyManager} from "@atlatl/SubsidyManager.sol";
+import {ITippedPortal} from "@atlatl/interfaces/ITippedPortal.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
 import {Decoder} from "@oxide/lib/Decoder.sol";
 import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
@@ -26,6 +28,7 @@ import {MockRollup} from "@test/oxide/fixtures/MockRollup.sol";
 abstract contract TEEPortalBase is Test {
   TEEPortal internal portal;
   Pool internal pool;
+  SubsidyManager internal subsidyManager;
   OxideTestERC20 internal underlying;
   MockInbox internal inbox;
   MockOutbox internal outbox;
@@ -119,7 +122,8 @@ abstract contract TEEPortalBase is Test {
     rollup.setProvenCheckpointNumber(DEFAULT_CHECKPOINT_NUMBER);
     registry.setCanonicalRollup(IHaveVersion(address(rollup)));
 
-    pool = new Pool();
+    subsidyManager = new SubsidyManager();
+    pool = new Pool(subsidyManager, OWNER);
     portal = new TEEPortal(
       OWNER,
       address(pool),
@@ -140,6 +144,9 @@ abstract contract TEEPortalBase is Test {
       GLOBAL_LIMIT,
       TX_LIMIT
     );
+
+    vm.prank(OWNER);
+    pool.registerPortal(ITippedPortal(address(portal)));
 
     underlying.mint(USER, TX_LIMIT * 10);
     vm.prank(USER);
