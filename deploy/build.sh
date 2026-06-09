@@ -7,7 +7,7 @@
 #
 # Order is load-bearing:
 #   1. Submodules — TEEPortal imports ICertManager from lib/nitro-validator; the
-#      forge test fixtures import the shared contracts from lib/oxide-infra.
+#      forge test fixtures import the shared contracts from the oxide-infra submodule.
 #   2. yarn install — noir-projects + the codegen below call bb / aztec / builder
 #      from yarn-project/node_modules/.bin.
 #   3. noir-projects — compile the asserted-token contract + both escape-door
@@ -37,8 +37,8 @@ if [ ! -f l1-contracts/lib/nitro-validator/foundry.toml ]; then
 fi
 # The forge test suite imports the shared L1 contracts from the oxide-infra
 # submodule (@shared-l1 remap); `forge build` compiles test/, so it must be present.
-if [ ! -d l1-contracts/lib/oxide-infra/shared-l1 ]; then
-  git submodule update --init --recursive l1-contracts/lib/oxide-infra
+if [ ! -d oxide-infra/shared-l1 ]; then
+  git submodule update --init --recursive oxide-infra
 fi
 
 echo "== 2/6  yarn install (bb + aztec + builder for codegen) =="

@@ -11,17 +11,19 @@ auto_detect_remappings = false
 # @aztec/* sources (and their transitive OZ + forge-std deps) come from the
 # @aztec/l1-artifacts npm package, installed into ./node_modules via yarn.
 # Run `yarn install` in this directory before `forge build`.
-allow_paths = ['node_modules/@aztec/l1-artifacts/l1-contracts']
+# The @shared-l1 fixtures resolve to ../oxide-infra (the submodule lives at the repo
+# root, outside this foundry project), so that tree must be readable too.
+allow_paths = ['node_modules/@aztec/l1-artifacts/l1-contracts', '../oxide-infra']
 remappings = [
   "@oz/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/contracts/",
   "@oxide/=src/oxide/",
   "@atlatl/=src/atlatl/",
   # Shared, version-independent L1 contracts (token, cert manager / validator forks)
   # live in the oxide-infra repo, which owns them. They are consumed here only as test
-  # fixtures, from the oxide-infra submodule, and reference their own siblings
-  # relatively, so a single path remap resolves the whole cluster. Nothing in src/
-  # references these.
-  "@shared-l1/=lib/oxide-infra/shared-l1/src/oxide/",
+  # fixtures, from the oxide-infra submodule at the repo root, and reference their own
+  # siblings relatively, so a single path remap resolves the whole cluster. Nothing in
+  # src/ references these.
+  "@shared-l1/=../oxide-infra/shared-l1/src/oxide/",
   "@aztec/=node_modules/@aztec/l1-artifacts/l1-contracts/src/",
   # Reached transitively from @aztec/ sources (e.g. FeeLib, ProposeLib import BlobLib;
   # rollup contracts import @zkpassport types) — required even though we never import

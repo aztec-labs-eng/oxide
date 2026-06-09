@@ -1,6 +1,6 @@
 [submodule "l1-contracts/lib/nitro-validator"]
 	path = l1-contracts/lib/nitro-validator
 	url = https://github.com/base/nitro-validator
-[submodule "l1-contracts/lib/oxide-infra"]
-	path = l1-contracts/lib/oxide-infra
+[submodule "oxide-infra"]
+	path = oxide-infra
 	url = https://github.com/aztec-labs-eng/oxide-infra.git
