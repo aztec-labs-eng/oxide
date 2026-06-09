@@ -36,8 +36,6 @@ jobs:
       - uses: actions/checkout@v5
         with:
           submodules: false
-      # asserted_token_lib path-depends on oxide-infra/noir-projects/oxide_lib, so
-      # `aztec-nargo check` resolves the dep graph and needs the submodule present.
       - uses: ./.github/actions/init-private-submodules
         with:
           ssh-key: ${{ secrets.OXIDE_INFRA_DEPLOY_KEY }}
