@@ -1,33 +1,55 @@
 # Lazy claiming PendingDeposit note approach
 
-- refactor this such that there is no amount in the pending deposit
-- return balance of only after the message can actually be claimed, until then it doesn't exist
-- have stealth address preimage in the Deposit note
-- refactor transfer to actually spend the funds (kernel is 100k and inclusion proof is cheap)
+The StealthDepositNote is the note that will be created in the announcement tx sent by the resolver and it defines a StealthDeposit contract that can be re-used and can be used with multiple asset.
+Its content form constructor args of StealthDeposit contract and hence can be used to recreate its address:
 
-The Deposit note is the note that will be created in the announcement tx sent by the resolver.
-It will look as follows:
 
 ```rust
-struct Deposit {
-    stealth_deposit_address: EthAddress,
-    amount: u128,
+struct StealthDepositNote {
+    recovery_address: EthAddress,
+    rollup_version: u32,
+    deposit_pool: EthAddress,
+    message_secret: Field,
+    // recipient_hash: Field, - not needed as the auto-injected note owner is the recipient and we explicitly send shared_secret
 }
 ```
 
-Then on the zk.money side:
-1. `balance_of_including_pending` utility call returns sum of `PendingDeposit` notes and standard notes - this results in the user seeing the balance in the UI immediately,
-2. when a user initiates transfer, zk.money queries `guarantee_transfer_amount_available(amount: u128) -> BoundedVec<Field, MAX_DEPOSITS_PER_PAGE>` that returns smallest amount of stealth addresses whose deposits need to be claimed. If there is enough of claimed balance nothing is returned.
-3. zk.money obtains the actual l1l2 messages based on the stealth addresses from events on-chain and does creates a `BatchCall` with call to `claim` for each of these deposits. The notes created by claim will get squashed in the same tx because we need them for the `amount`.
+Then on the zk.money side for a given l2 token:
+1. Fetch all the reminder notes and compute the `stealth_address`es,
+2. fetch all the `Deposit` events on the `TEEPortal` and filter by `from` = `stealth_address`
+
+TODO: Change deposit event on the portal:
+
+```diff
+- event Deposit(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
++ event Deposit(bytes32 indexed from, uint256 amount, uint256 index);
+```
+
+with this info and the reminder note we can recreate the message hash.
 
 
-Note 1: We preferentially spend claimed funds as delaying spending of the pending funds is good for privacy
-Note 2: Point 1 assumes that the relayers will be fast enough for the balance to be spendable fast enough - if they don't relay fast enough then the displayed balance might not be spendable. I would initially not handle this explicitly in the UI and I would focus on making sure relayers are fast.
-Note 3: I decided to use `BatchCall` instead of having `transfer_private_to_private` handle the claiming because I don't think it really makes sense for `transfer_private_to_private` to handle it because:
-1. it makes the function more expensive and complicated,
-2. the flow is already non-standard so I don't think there is much value in cutifying the API,
-3. In the next section is a proposal how I imagine we should refactor messaging such that no extra work would be needed by zk.money.
+3. then for each found deposit call:
 
+```rust
+contract Token {
+    #[utility]
+    fn store_unclaimed_deposit(inbox_index: u32, amount: u128, note: StealthDepositNote) {
+        // Persistent storage
+        CapsuleArray::at(UNCLAIMED_DEPOSITS_SLOT).push(UnclaimedDeposit {
+            inbox_index,
+            amount,
+            note,
+        });
+    }
+}
+```
+
+4. then `balance_of` returns a sum of both actual notes and the unclaimed deposits.
+
+
+Note that in step 3. we don't verify the message is real as we want to delay fetching of sibling paths to improve privacy.
+This means that zk.money can mess up with the contract's balance.
+I think this is an ok tradeoff (especially when in the future we will hopefully streamline this for devs with the proposal at the end of this document.)
 
 # Rough sketch of my messaging refactor proposal
 I think we designed messages incorrectly and we should make them more similar to notes and standardize them.
