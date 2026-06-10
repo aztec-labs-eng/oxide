@@ -183,10 +183,14 @@ Since there is a possible griefing vector still, an entity passing as a sender e
 
 ### Deposit pool
 
-The deposit pool owns relayer incentives and the routing of swept funds into the L2 portals. A pool is pinned to a single rollup version and, per token, configures two amounts:
+The deposit pool is an L1 contract that owns relayer incentives and the routing of swept funds into the L2 portals. A pool is pinned to a single rollup version and, per token, configures two independent amounts:
 
-- a **deposit fee** — deducted from the swept balance; the sender's flat cost of bridging,
-- a **minimum tip** — what a relayer is guaranteed to receive for submitting the L1 transaction.
+- a **deposit fee** — what the pool deducts from the swept balance; the sender's flat cost of bridging. Senders have no fee parameter of their own — the fee is purely a pool setting, and a sender's only action is transferring tokens to the deposit address.
+- a **minimum tip** — what the pool pays the relayer for submitting the sweep transaction, paid on L1 in the swept token.
+
+The fee is the pool's income and the tip is the pool's cost, and decoupling them is what lets the pool subsidize relaying: the relayer always receives the minimum tip, funded first by the deposit fee, with the pool covering any shortfall (subsidy = minimum tip − deposit fee, when positive).
+A pool that sets fee = minimum tip passes the full relaying cost to senders (subsidy 0); a pool that sets fee = 0 makes bridging free for senders and pays the entire tip itself (subsidy = minimum tip).
+This is the same subsidy mechanism used for tipped withdrawals.
 
 A deposit contract hands its entire balance to the pool's `tippedDeposit`:
 
