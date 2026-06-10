@@ -45,30 +45,43 @@ A relayer looking to bridge funds for the recipient needs to construct the depos
 For a given ENS domain name, like zk.money, a registry contract is deployed. This registry contract stores information about `users` and `resolvers`.
 
 ```solidity
+struct AuthKey {
+    R1Point key,
+    bytes metadata, // arbitrary, data availability only
+}
+
 struct User {
+    nameHash: NameHash,
     l2Address: L2Address,
     rollupVersion: uint32, // To be updated in tandem with l2Address
-    publicKey: K1Point,
+    publicKey: K1Point, // used for stealth address derivation
+    keys: AuthKey[], // R1 keys authorized to update this entry
     resolver: address,
 }
 
 struct Resolver {
     publicKey: K1Point,
     url: string,
-    depositPool: address, // Subsidizes relayer tips and routes deposits into the per-token portals
+    depositPool: address, // Routes deposits into the per-token portals and pays relayer tips
+    subsidyManager: address, // Funds the tip subsidy; baked into the deposit contract and passed to the pool
 }
 
-mapping(NameHash => User) public users;
+// `userIdentifier` is an arbitrary, non-repeating bytes32 chosen at entry creation. It is the
+// permanent handle for a user entry: the entry's nameHash can change, but the userIdentifier never does.
+mapping(bytes32 => User) public users; // userIdentifier => User
+mapping(NameHash => bytes32) public userIdentifiers; // nameHash => userIdentifier
 mapping(address => Resolver) public resolvers;
 
 ```
+
+The `userIdentifier` exists to decouple the three things a user entry would otherwise conflate: the `nameHash`, which the user can switch as they change names; the auth keys, of which a user can hold several and add or remove over time; and a single stable handle for the entry itself. The identifier is derived from a master secret and used for nothing else, so the user keeps one durable, cross-device reference to their entry that survives any change to its name or its key set.
 
 The registry contract performs CCIP name resolution:
 
 ```solidity
 function resolve(bytes calldata name, bytes calldata data) returns(bytes memory) {
     bytes nameHash = extractNameHash(data);
-    User storage user = this.users[nameHash];
+    User storage user = this.users[this.userIdentifiers[nameHash]];
     Resolver storage resolver = this.resolvers[user.resolver];
 
     bytes memory callData = abi.encodeWithSelector(IResolverService.resolve.selector, name, data);
@@ -90,7 +103,7 @@ Which triggers the sender to call the resolver url, and the sender comes back wi
 ```solidity
 function resolveWithProof(bytes calldata response, bytes calldata extraData) external view returns(bytes memory) {
     bytes nameHash = extractNameHash(data);
-    User storage user = this.users[nameHash];
+    User storage user = this.users[this.userIdentifiers[nameHash]];
     Resolver storage resolver = this.resolvers[user.resolver];
 
     // The user has not yet migrated to the version that the portals support
@@ -105,10 +118,10 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
     assert(day == (block.timestamp / SECONDS_PER_DAY));
     assert(userPublicKey == user.publicKey);
     assert(resolverPublicKey == resolver.publicKey);
-    assert(userL2Address = user.l2Address);
+    assert(userL2Address == user.l2Address);
 
     // Predict the create2 address
-    address derived = deriveDepositAddress(recipientHash, recoveryAddress, user.rollupVersion, resolver.depositPool);
+    address derived = deriveDepositAddress(recipientHash, recoveryAddress, user.rollupVersion, resolver.depositPool, resolver.subsidyManager);
 
     return abi.encode(derived);
 }
@@ -125,9 +138,10 @@ The resolver will receive a request with the registry parameters, and its job is
 
 fn resolve(&mut self, Vec<u8> data, Vec<u8> name) {
     let name_hash = extract_name_hash(data);
-    let user_public_key = contract.users[name_hash].public_key.read();
-    let user_l2_address = contract.users[name_hash].l2_address.read();
-    let nonce = self.db.next_nonce_for(name_hash);
+    let user_identifier = contract.user_identifiers[name_hash].read();
+    let user_public_key = contract.users[user_identifier].public_key.read();
+    let user_l2_address = contract.users[user_identifier].l2_address.read();
+    let nonce = self.db.next_nonce_for(user_identifier);
     assert(nonce < MAX_NONCE);
     let shared_secret = self.derive_shared_secret(user_public_key, self.private_key, current_day(), nonce);
 
@@ -165,10 +179,10 @@ Whenever the resolver creates a recipient_hash and recovery_address, he predicts
 contract Publisher {
 
     #[private]
-    fn publish_resolution_and_create_reminder(recipient: AztecAddress, shared_secret: Field, recovery_address: Field, rollup_version: Field, deposit_pool: EthAddress) {
-        create_reminder_note(recipient, shared_secret, rollup_version, deposit_pool);
+    fn publish_resolution_and_create_reminder(recipient: AztecAddress, shared_secret: Field, recovery_address: Field, rollup_version: Field, deposit_pool: EthAddress, subsidy_manager: EthAddress) {
+        create_reminder_note(recipient, shared_secret, rollup_version, deposit_pool, subsidy_manager);
         let recipient_hash = compute_recipient_hash(recipient, shared_secret);
-        emit_private_unencrypted_log(self.context, [recipient_hash, recovery_address, rollup_version, deposit_pool]);
+        emit_private_unencrypted_log(self.context, [recipient_hash, recovery_address, rollup_version, deposit_pool, subsidy_manager]);
     }
 
 }
@@ -183,10 +197,14 @@ Since there is a possible griefing vector still, an entity passing as a sender e
 
 ### Deposit pool
 
-The deposit pool owns relayer incentives and the routing of swept funds into the L2 portals. A pool is pinned to a single rollup version and, per token, configures two amounts:
+The deposit pool is an L1 contract that owns relayer incentives and the routing of swept funds into the L2 portals. A pool is pinned to a single rollup version and, per token, configures two independent amounts:
 
-- a **deposit fee** — deducted from the swept balance; the sender's flat cost of bridging,
-- a **minimum tip** — what a relayer is guaranteed to receive for submitting the L1 transaction.
+- a **deposit fee** — what the pool deducts from the swept balance; the sender's flat cost of bridging. Senders have no fee parameter of their own — the fee is purely a pool setting, and a sender's only action is transferring tokens to the deposit address.
+- a **minimum tip** — what the pool pays the relayer for submitting the sweep transaction, paid on L1 in the swept token.
+
+The fee is the pool's income and the tip is the relayer's payment; decoupling them is what lets relaying be subsidized. The relayer always receives the minimum tip, funded first by the deposit fee, with any shortfall (subsidy = minimum tip − deposit fee, when positive) covered by a **subsidy manager** chosen by the resolver.
+
+A pool that sets fee = minimum tip passes the full relaying cost to senders (subsidy 0); a pool that sets fee = 0 makes bridging free for senders and charges the entire tip to the subsidy manager (subsidy = minimum tip). This is the same subsidy mechanism used for tipped withdrawals.
 
 A deposit contract hands its entire balance to the pool's `tippedDeposit`:
 
@@ -194,9 +212,9 @@ A deposit contract hands its entire balance to the pool's `tippedDeposit`:
 interface IDepositPool {
     // Reject if amount < deposit fee for the token.
     // Pay the relayer at least the minimum tip for the token.
-    // The pool covers the difference between the minimum tip and the deposit fee.
+    // The subsidyManager covers the difference between the minimum tip and the deposit fee.
     // Forward the remaining amount to the token's portal; return the inbox key and index.
-    function tippedDeposit(address token, address relayer, uint256 amount, bytes32 recipientHash)
+    function tippedDeposit(address token, address relayer, uint256 amount, bytes32 recipientHash, address subsidyManager)
         external returns (bytes32 key, uint256 index);
 
     function rollupVersion() external view returns (uint32);
@@ -213,13 +231,15 @@ contract StealthDeposit {
     address public immutable recoveryAddress;
     uint32 public immutable rollupVersion;
     IDepositPool public immutable depositPool;
+    address public immutable subsidyManager;
     mapping(bytes32 => bool) usedNonces;
 
-    constructor(bytes32 _recipientHash, address _recoveryAddress, uint32 _rollupVersion, address _depositPool) {
+    constructor(bytes32 _recipientHash, address _recoveryAddress, uint32 _rollupVersion, address _depositPool, address _subsidyManager) {
         recipientHash = _recipientHash;
         rollupVersion = _rollupVersion;
         recoveryAddress = _recoveryAddress;
         depositPool = IDepositPool(_depositPool);
+        subsidyManager = _subsidyManager;
     }
 
     function sweep(address token, address relayer) {
@@ -230,7 +250,7 @@ contract StealthDeposit {
         assert(depositPool.rollupVersion() == rollupVersion);
 
         token.approve(address(depositPool), balance);
-        depositPool.tippedDeposit(token, relayer, balance, recipientHash);
+        depositPool.tippedDeposit(token, relayer, balance, recipientHash, subsidyManager);
     }
 
     function recover(bytes signature, address target, address token, bytes32 nonce) {
@@ -249,7 +269,7 @@ contract StealthDeposit {
 
 ### Relayer
 
-The relayer entity watches the L2 network for new public logs of the Publisher contract. When a new log is discovered, corroborates on L1 that the resulting create2 address from the (recipient_hash, recovery_address, rollup_version, deposit_pool) does actually hold funds in one of the tokens the deposit pool supports.
+The relayer entity watches the L2 network for new public logs of the Publisher contract. When a new log is discovered, corroborates on L1 that the resulting create2 address from the (recipient_hash, recovery_address, rollup_version, deposit_pool, subsidy_manager) does actually hold funds in one of the tokens the deposit pool supports.
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then sweeps, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
@@ -283,10 +303,6 @@ Later, when consuming notes for transfer or withdrawal, the Token will not only 
   - Initially we'll run a resolver, so it's fine. For third party resolvers maybe the user has to pay them?
 - Relayers can be frontrun, or race among themselves.
   - Pretty much unavoidable i think.
-- How will user entries be created in the registry?
-  - Up to the domain owner to decide. Orthogonal to deposit design.
-- How will user entries be updated in the registry?
-  - using a k1 signature from the public key?
 - How will resolver entries be created in the registry?
   - I'd say anybody can input an entry, given that resolvers should be permissionless and users can choose.
 - How will resolver entries be updated in the registry?
