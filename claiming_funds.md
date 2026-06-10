@@ -11,13 +11,14 @@ struct PendingDeposit {
 ```
 
 Then on the zk.money side:
-1. `balance_of_including_pending` utility call returns sum of `PendingDeposit` notes and standard notes - this results in the user seeing the balance in the UI immediately (will the relayers be fast enough for the balance to be spendable fast enough or shall we handle this edge case and display it in UI?),
+1. `balance_of_including_pending` utility call returns sum of `PendingDeposit` notes and standard notes - this results in the user seeing the balance in the UI immediately,
 2. when a user initiates transfer, zk.money queries `guarantee_transfer_amount_available(amount: u128) -> BoundedVec<Field, MAX_DEPOSITS_PER_PAGE>` that returns smallest amount of stealth addresses whose deposits need to be claimed. If there is enough of claimed balance nothing is returned.
 3. zk.money obtains the actual l1l2 messages based on the stealth addresses from events on-chain and does creates a `BatchCall` with call to `claim` for each of these deposits. The notes created by claim will get squashed in the same tx because we need them for the `amount`.
 
 
 Note 1: We preferentially spend claimed funds as delaying spending of the pending funds is good for privacy
-Note 2: I decided to use `BatchCall` instead of having `transfer_private_to_private` handle the claiming because I don't think it really makes sense for `transfer_private_to_private` to handle it because:
+Note 2: Point 1 assumes that the relayers will be fast enough for the balance to be spendable fast enough - if they don't relay fast enough then the displayed balance might not be spendable. I would initially not handle this explicitly in the UI and I would focus on making sure relayers are fast.
+Note 3: I decided to use `BatchCall` instead of having `transfer_private_to_private` handle the claiming because I don't think it really makes sense for `transfer_private_to_private` to handle it because:
 1. it makes the function more expensive and complicated,
 2. the flow is already non-standard so I don't think there is much value in cutifying the API,
 3. In the next section is a proposal how I imagine we should refactor messaging such that no extra work would be needed by zk.money.
