@@ -62,7 +62,8 @@ struct User {
 struct Resolver {
     publicKey: K1Point,
     url: string,
-    depositPool: address, // Subsidizes relayer tips and routes deposits into the per-token portals
+    depositPool: address, // Routes deposits into the per-token portals and pays relayer tips
+    subsidyManager: address, // Funds the tip subsidy; baked into the deposit contract and passed to the pool
 }
 
 // `userIdentifier` is an arbitrary, non-repeating bytes32 chosen at entry creation. It is the
@@ -118,7 +119,7 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
     assert(userL2Address == user.l2Address);
 
     // Predict the create2 address
-    address derived = deriveDepositAddress(recipientHash, recoveryAddress, user.rollupVersion, resolver.depositPool);
+    address derived = deriveDepositAddress(recipientHash, recoveryAddress, user.rollupVersion, resolver.depositPool, resolver.subsidyManager);
 
     return abi.encode(derived);
 }
@@ -176,10 +177,10 @@ Whenever the resolver creates a recipient_hash and recovery_address, he predicts
 contract Publisher {
 
     #[private]
-    fn publish_resolution_and_create_reminder(recipient: AztecAddress, shared_secret: Field, recovery_address: Field, rollup_version: Field, deposit_pool: EthAddress) {
-        create_reminder_note(recipient, shared_secret, rollup_version, deposit_pool);
+    fn publish_resolution_and_create_reminder(recipient: AztecAddress, shared_secret: Field, recovery_address: Field, rollup_version: Field, deposit_pool: EthAddress, subsidy_manager: EthAddress) {
+        create_reminder_note(recipient, shared_secret, rollup_version, deposit_pool, subsidy_manager);
         let recipient_hash = compute_recipient_hash(recipient, shared_secret);
-        emit_private_unencrypted_log(self.context, [recipient_hash, recovery_address, rollup_version, deposit_pool]);
+        emit_private_unencrypted_log(self.context, [recipient_hash, recovery_address, rollup_version, deposit_pool, subsidy_manager]);
     }
 
 }
@@ -199,15 +200,17 @@ The deposit pool owns relayer incentives and the routing of swept funds into the
 - a **deposit fee** — deducted from the swept balance; the sender's flat cost of bridging,
 - a **minimum tip** — what a relayer is guaranteed to receive for submitting the L1 transaction.
 
+The difference between the minimum tip and the deposit fee is subsidized. Rather than sourcing that subsidy from the pool itself, it is drawn from a **subsidy manager** chosen by the resolver: the deposit contract carries the subsidy manager address (set in the resolver entry) and passes it to the pool, so the pool knows which budget to charge the subsidy against. This lets different resolvers back their deposits with different subsidy budgets while sharing one pool.
+
 A deposit contract hands its entire balance to the pool's `tippedDeposit`:
 
 ```solidity
 interface IDepositPool {
     // Reject if amount < deposit fee for the token.
     // Pay the relayer at least the minimum tip for the token.
-    // The pool covers the difference between the minimum tip and the deposit fee.
+    // The subsidyManager covers the difference between the minimum tip and the deposit fee.
     // Forward the remaining amount to the token's portal; return the inbox key and index.
-    function tippedDeposit(address token, address relayer, uint256 amount, bytes32 recipientHash)
+    function tippedDeposit(address token, address relayer, uint256 amount, bytes32 recipientHash, address subsidyManager)
         external returns (bytes32 key, uint256 index);
 
     function rollupVersion() external view returns (uint32);
@@ -224,13 +227,15 @@ contract StealthDeposit {
     address public immutable recoveryAddress;
     uint32 public immutable rollupVersion;
     IDepositPool public immutable depositPool;
+    address public immutable subsidyManager;
     mapping(bytes32 => bool) usedNonces;
 
-    constructor(bytes32 _recipientHash, address _recoveryAddress, uint32 _rollupVersion, address _depositPool) {
+    constructor(bytes32 _recipientHash, address _recoveryAddress, uint32 _rollupVersion, address _depositPool, address _subsidyManager) {
         recipientHash = _recipientHash;
         rollupVersion = _rollupVersion;
         recoveryAddress = _recoveryAddress;
         depositPool = IDepositPool(_depositPool);
+        subsidyManager = _subsidyManager;
     }
 
     function sweep(address token, address relayer) {
@@ -241,7 +246,7 @@ contract StealthDeposit {
         assert(depositPool.rollupVersion() == rollupVersion);
 
         token.approve(address(depositPool), balance);
-        depositPool.tippedDeposit(token, relayer, balance, recipientHash);
+        depositPool.tippedDeposit(token, relayer, balance, recipientHash, subsidyManager);
     }
 
     function recover(bytes signature, address target, address token, bytes32 nonce) {
@@ -260,7 +265,7 @@ contract StealthDeposit {
 
 ### Relayer
 
-The relayer entity watches the L2 network for new public logs of the Publisher contract. When a new log is discovered, corroborates on L1 that the resulting create2 address from the (recipient_hash, recovery_address, rollup_version, deposit_pool) does actually hold funds in one of the tokens the deposit pool supports.
+The relayer entity watches the L2 network for new public logs of the Publisher contract. When a new log is discovered, corroborates on L1 that the resulting create2 address from the (recipient_hash, recovery_address, rollup_version, deposit_pool, subsidy_manager) does actually hold funds in one of the tokens the deposit pool supports.
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then sweeps, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
