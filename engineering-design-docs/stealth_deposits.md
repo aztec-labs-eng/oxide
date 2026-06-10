@@ -74,6 +74,8 @@ mapping(address => Resolver) public resolvers;
 
 ```
 
+The `userIdentifier` exists to decouple the three things a user entry would otherwise conflate: the `nameHash`, which the user can switch as they change names; the auth keys, of which a user can hold several and add or remove over time; and a single stable handle for the entry itself. The identifier is derived from a master secret and used for nothing else, so the user keeps one durable, cross-device reference to their entry that survives any change to its name or its key set.
+
 The registry contract performs CCIP name resolution:
 
 ```solidity
@@ -195,12 +197,14 @@ Since there is a possible griefing vector still, an entity passing as a sender e
 
 ### Deposit pool
 
-The deposit pool owns relayer incentives and the routing of swept funds into the L2 portals. A pool is pinned to a single rollup version and, per token, configures two amounts:
+The deposit pool is an L1 contract that owns relayer incentives and the routing of swept funds into the L2 portals. A pool is pinned to a single rollup version and, per token, configures two independent amounts:
 
-- a **deposit fee** — deducted from the swept balance; the sender's flat cost of bridging,
-- a **minimum tip** — what a relayer is guaranteed to receive for submitting the L1 transaction.
+- a **deposit fee** — what the pool deducts from the swept balance; the sender's flat cost of bridging. Senders have no fee parameter of their own — the fee is purely a pool setting, and a sender's only action is transferring tokens to the deposit address.
+- a **minimum tip** — what the pool pays the relayer for submitting the sweep transaction, paid on L1 in the swept token.
 
-The difference between the minimum tip and the deposit fee is subsidized. Rather than sourcing that subsidy from the pool itself, it is drawn from a **subsidy manager** chosen by the resolver: the deposit contract carries the subsidy manager address (set in the resolver entry) and passes it to the pool, so the pool knows which budget to charge the subsidy against. This lets different resolvers back their deposits with different subsidy budgets while sharing one pool.
+The fee is the pool's income and the tip is the relayer's payment; decoupling them is what lets relaying be subsidized. The relayer always receives the minimum tip, funded first by the deposit fee, with any shortfall (subsidy = minimum tip − deposit fee, when positive) covered by a **subsidy manager** chosen by the resolver.
+
+A pool that sets fee = minimum tip passes the full relaying cost to senders (subsidy 0); a pool that sets fee = 0 makes bridging free for senders and charges the entire tip to the subsidy manager (subsidy = minimum tip). This is the same subsidy mechanism used for tipped withdrawals.
 
 A deposit contract hands its entire balance to the pool's `tippedDeposit`:
 
