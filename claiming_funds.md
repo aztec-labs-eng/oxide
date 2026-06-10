@@ -1,10 +1,15 @@
 # Lazy claiming PendingDeposit note approach
 
-The PendingDeposit note is the note that will be created in the announcement tx sent by the resolver.
+- refactor this such that there is no amount in the pending deposit
+- return balance of only after the message can actually be claimed, until then it doesn't exist
+- have stealth address preimage in the Deposit note
+- refactor transfer to actually spend the funds (kernel is 100k and inclusion proof is cheap)
+
+The Deposit note is the note that will be created in the announcement tx sent by the resolver.
 It will look as follows:
 
 ```rust
-struct PendingDeposit {
+struct Deposit {
     stealth_deposit_address: EthAddress,
     amount: u128,
 }
