@@ -36,7 +36,7 @@ let recoveryAddress = to_address(recipientPublicKey + sharedSecret * G);
 ```
 
 The stealth deposit contract can be constructed with knowledge of this `recipientHash` and `recoveryAddress`.
-A relayer looking to bridge funds for the recipient needs to construct the deposit contract and call `sweep(token)` with a token where the contract holds funds.
+A relayer looking to bridge funds for the recipient needs to construct the deposit contract and call `sweep(relayer)` once the contract holds funds in one of the supported input tokens (USDC, USDT or DAI).
 
 ## Entities
 
@@ -223,7 +223,9 @@ interface IDepositPool {
 
 ### Stealth deposit contract
 
-It's a counterfactual contract predicted by the resolver and deployed and swept by a relayer:
+It's a counterfactual contract predicted by the resolver and deployed and swept by a relayer.
+
+The contract accepts USDC, USDT and DAI on the input and bridges everything as DAI.
 
 ```solidity
 contract StealthDeposit {
@@ -233,6 +235,21 @@ contract StealthDeposit {
     IDepositPool public immutable depositPool;
     address public immutable subsidyManager;
     mapping(bytes32 => bool) usedNonces;
+
+    // Input stablecoins; DAI is the bridged token.
+    address constant DAI = ...;
+    address constant USDC = ...;
+    address constant USDT = ...;
+
+    // Curve 3pool (DAI/USDC/USDT), coins: (0) DAI, (1) USDC, (2) USDT.
+    ICurvePool constant CURVE_3POOL = ...;
+    int128 constant DAI_IDX = 0;
+    int128 constant USDC_IDX = 1;
+    int128 constant USDT_IDX = 2;
+
+    uint256 constant MIN_STABLE_6DEC = ...; // dust floor: below this a swap doesn't amortize its gas
+    uint256 constant SLIPPAGE_BPS = 50; // 0.5% per swap
+    uint256 constant SIX_TO_EIGHTEEN = 1e12; // USDC/USDT are 6-decimal, DAI is 18-decimal
 
     // Lets the recipient discover the inbox index and bridged amount of each deposit from L1 logs
     // alone — see "Lazy claiming" under Recipient.
@@ -246,15 +263,32 @@ contract StealthDeposit {
         subsidyManager = _subsidyManager;
     }
 
-    function sweep(address token, address relayer) {
-        uint256 balance = ERC20(token).balanceOf(this);
-        assert(balance > 0);
-
+    function sweep(address relayer) {
         // The pool must still target the rollup version the recipient registered for.
         assert(depositPool.rollupVersion() == rollupVersion);
 
-        token.approve(address(depositPool), balance);
-        (, uint256 index, uint256 forwardedAmount) = depositPool.tippedDeposit(token, relayer, balance, recipientHash, subsidyManager);
+        // USDC leg — swap to DAI via the 3pool.
+        uint256 usdcBalance = ERC20(USDC).balanceOf(this);
+        if (usdcBalance >= MIN_STABLE_6DEC) {
+            uint256 minDai = usdcBalance * SIX_TO_EIGHTEEN * (10_000 - SLIPPAGE_BPS) / 10_000;
+            ERC20(USDC).approve(address(CURVE_3POOL), usdcBalance);
+            CURVE_3POOL.exchange(USDC_IDX, DAI_IDX, usdcBalance, minDai);
+        }
+
+        // USDT leg — swap to DAI via the 3pool.
+        uint256 usdtBalance = ERC20(USDT).balanceOf(this);
+        if (usdtBalance >= MIN_STABLE_6DEC) {
+            uint256 minDai = usdtBalance * SIX_TO_EIGHTEEN * (10_000 - SLIPPAGE_BPS) / 10_000;
+            ERC20(USDT).approve(address(CURVE_3POOL), usdtBalance);
+            CURVE_3POOL.exchange(USDT_IDX, DAI_IDX, usdtBalance, minDai);
+        }
+
+        // DAI leg — pre-existing DAI plus both swap outputs, deposited in a single call.
+        uint256 daiBalance = ERC20(DAI).balanceOf(this);
+        assert(daiBalance > 0);
+
+        ERC20(DAI).approve(address(depositPool), daiBalance);
+        (, uint256 index, uint256 forwardedAmount) = depositPool.tippedDeposit(DAI, relayer, daiBalance, recipientHash, subsidyManager);
 
         emit Sweep(index, forwardedAmount);
     }
@@ -275,7 +309,7 @@ contract StealthDeposit {
 
 ### Relayer
 
-The relayer entity watches the L2 network for new public logs of the Publisher contract. When a new log is discovered, corroborates on L1 that the resulting create2 address from the (recipient_hash, recovery_address, rollup_version, deposit_pool, subsidy_manager) does actually hold funds in one of the tokens the deposit pool supports.
+The relayer entity watches the L2 network for new public logs of the Publisher contract. When a new log is discovered, corroborates on L1 that the resulting create2 address from the (recipient_hash, recovery_address, rollup_version, deposit_pool, subsidy_manager) does actually hold funds in one of the input tokens the deposit contract accepts (USDC, USDT or DAI).
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then sweeps, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
