@@ -179,8 +179,8 @@ Whenever the resolver creates a recipient_hash and recovery_address, he predicts
 contract Publisher {
 
     #[private]
-    fn publish_resolution_and_create_reminder(recipient: AztecAddress, shared_secret: Field, recovery_address: Field, rollup_version: Field, deposit_pool: EthAddress, subsidy_manager: EthAddress) {
-        create_reminder_note(recipient, shared_secret, rollup_version, deposit_pool, subsidy_manager);
+    fn publish_resolution_and_create_note(recipient: AztecAddress, shared_secret: Field, recovery_address: Field, rollup_version: Field, deposit_pool: EthAddress, subsidy_manager: EthAddress) {
+        create_stealth_deposit_note(recipient, shared_secret);
         let recipient_hash = compute_recipient_hash(recipient, shared_secret);
         emit_private_unencrypted_log(self.context, [recipient_hash, recovery_address, rollup_version, deposit_pool, subsidy_manager]);
     }
@@ -189,7 +189,7 @@ contract Publisher {
 
 ```
 
-With that operation, the recipient will receive a reminder note about a successful resolution and any relayer watching l2 can fulfill the deposit to L2 on behalf of the user.
+With that operation, the recipient will receive a stealth deposit note about a successful resolution and any relayer watching l2 can fulfill the deposit to L2 on behalf of the user.
 
 The resolver can't possibly wait forever until a token transfer happens for the addresses he's watching. He'll wait a configurable time and after that any funds sent will need to be discovered via brute force trial and error by the recipient using `day` and exploring `nonce`s.
 
@@ -213,9 +213,9 @@ interface IDepositPool {
     // Reject if amount < deposit fee for the token.
     // Pay the relayer at least the minimum tip for the token.
     // The subsidyManager covers the difference between the minimum tip and the deposit fee.
-    // Forward the remaining amount to the token's portal; return the inbox key and index.
+    // Forward the remaining amount to the token's portal; return the inbox key, index, and forwarded amount.
     function tippedDeposit(address token, address relayer, uint256 amount, bytes32 recipientHash, address subsidyManager)
-        external returns (bytes32 key, uint256 index);
+        external returns (bytes32 key, uint256 index, uint256 forwardedAmount);
 
     function rollupVersion() external view returns (uint32);
 }
@@ -234,6 +234,10 @@ contract StealthDeposit {
     address public immutable subsidyManager;
     mapping(bytes32 => bool) usedNonces;
 
+    // Lets the recipient discover the inbox index and bridged amount of each deposit from L1 logs
+    // alone — see "Lazy claiming" under Recipient.
+    event Sweep(uint256 index, uint256 amount);
+
     constructor(bytes32 _recipientHash, address _recoveryAddress, uint32 _rollupVersion, address _depositPool, address _subsidyManager) {
         recipientHash = _recipientHash;
         rollupVersion = _rollupVersion;
@@ -250,7 +254,9 @@ contract StealthDeposit {
         assert(depositPool.rollupVersion() == rollupVersion);
 
         token.approve(address(depositPool), balance);
-        depositPool.tippedDeposit(token, relayer, balance, recipientHash, subsidyManager);
+        (, uint256 index, uint256 forwardedAmount) = depositPool.tippedDeposit(token, relayer, balance, recipientHash, subsidyManager);
+
+        emit Sweep(index, forwardedAmount);
     }
 
     function recover(bytes signature, address target, address token, bytes32 nonce) {
@@ -275,25 +281,72 @@ If the relayer is convinced by the tip to cover l1 submission cost, he makes a m
 
 ### Recipient
 
-The recipient syncs the chain normally, and eventually sees that a new reminder note has been created for him in the Publisher contract. He then searches for logs of the counterfactual deposit contract until a Deposit event has been emitted.
+The recipient syncs the chain normally, and eventually sees that a new stealth deposit note (`StealthDepositNote`) has been created for him in the Publisher contract.
+The note only carries the message secret — every other constructor arg of the StealthDeposit contract is derivable by the recipient, so the note stays minimal:
 
-When the deposit event has been emitted, he waits until the specified inbox_index is mirrored on L2 state. When the message is ready to consume in the inbox, he makes a utility call to the concrete token contract:
+```rust
+struct StealthDepositNote {
+    message_secret: Field, // the secret shared between resolver and recipient using our "stealth address" derivation scheme
+}
+```
+
+The recipient recomputes the StealthDeposit contract's create2 address by reconstructing its five constructor args:
+
+- `recipient_hash = hash(message_secret || recipient_l2_address)` — the note's owner is the recipient, so the L2 address is known.
+- `recovery_address = to_address(recipient_public_key + message_secret * G)` — the recipient holds the private key behind `recipient_public_key`.
+- `rollup_version` — implicit in where the note was emitted: it is the version of the rollup instance the recipient synced the note from.
+- `deposit_pool` and `subsidy_manager` — read from the resolver's entry in the L1 registry; the recipient's own registry entry points at the resolver.
+
+These five values, together with the fixed deployer and init code, determine the create2 address (the same `deriveDepositAddress` computation the registry performs during resolution).
+
+#### Lazy claiming
+
+For a given L2 token, the wallet discovers claimable deposits as follows:
+
+1. Fetch all stealth deposit notes and compute the corresponding stealth deposit addresses.
+2. Fetch all `Sweep` events emitted by those StealthDeposit contracts. Each event carries the inbox index and the bridged amount, which together with the stealth deposit note is enough to recreate the L1-to-L2 message hash.
+3. For each discovered deposit, once its message is mirrored into L2 state, make a utility call on the token contract to record it:
 
 ```rust
 contract Token {
     #[utility]
-    fn store_unclaimed_deposit(inbox_index: u32, shared_secret: Field, recipient: AztecAddress) {
+    fn store_unclaimed_deposit(
+        inbox_index: u32,
+        amount: u128,
+        recipient: AztecAddress, // owner of the StealthDepositNote
+        note: StealthDepositNote,
+    ) {
+        // Recompute the message nullifier exactly as `claim` -> `consume_l1_to_l2_message` will emit it,
+        // and revert if the message was already consumed.
+        let content_hash = get_claim_content_hash(note.message_secret, recipient, amount);
+        let message_hash = compute_l1_to_l2_message_hash(
+            self.storage.portal_address.read(), // L1 sender, same as `claim` passes to `consume_l1_to_l2_message`
+            self.context.chain_id(),
+            self.context.this_address(),
+            self.context.version(),
+            content_hash,
+            compute_secret_hash(CONSTANT_SECRET),
+            inbox_index as Field,
+        );
+        let inner_nullifier = compute_l1_to_l2_message_nullifier(message_hash, CONSTANT_SECRET);
+        // `check_nullifier_exists` (aztec::oracle::nullifiers) silos the inner nullifier with the current
+        // contract address — the same siloing the kernel applies to the nullifier `claim` emits.
+        assert(!check_nullifier_exists(inner_nullifier), "deposit already claimed");
+
         // Persistent storage
         CapsuleArray::at(UNCLAIMED_DEPOSITS_SLOT).push(UnclaimedDeposit {
             inbox_index,
-            shared_secret,
-            recipient
+            amount,
+            note,
         });
     }
 }
 ```
 
-Later, when consuming notes for transfer or withdrawal, the Token will not only look at unspent notes, but also at persistent storage looking for unclaimed deposits to claim to consume the required balance.
+4. `balance_of` returns the sum of actual notes and unclaimed deposits.
+5. `transfer_private_to_private` preferentially spends real notes, and starts claiming deposits when the note balance is insufficient.
+
+`store_unclaimed_deposit` checks that the message has not already been consumed, but does not verify that the message exists in the inbox tree: fetching sibling paths is deliberately deferred to claim time to improve privacy. This is an acceptable tradeoff — a fabricated deposit only pollutes the caller's own local storage and fails at claim time.
 
 ## Weak points and possible answers
 
@@ -364,7 +417,7 @@ The oxide token needs to support lazy claiming of deposits, a utility function t
 
 ### 7. App integration
 
-Depends on 4 and 6. Notifications notes will be discovered from the work in 4, and a new token API appears after unit of work 6 to add the deposit to the token.
+Depends on 4 and 6. Stealth deposit notes will be discovered from the work in 4, and a new token API appears after unit of work 6 to add the deposit to the token.
 
 if everything goes well, a week?
 
@@ -372,7 +425,7 @@ if everything goes well, a week?
 
 The recovery kit must allow users to find stealth deposits without collaboration from the resolver. It should be able to allow users to recover funds stuck in any state, however the execution time will vary depending on the task. Some possible states:
 
-- I have a reminder note for a deposit address that hasn't been swept or that can't be swept.
+- I have a stealth deposit note for a deposit address that hasn't been swept or that can't be swept.
 - Somebody sent funds to me, resolver didn't publish, but I know the deposit address
 - Somebody sent funds to me, resolver didn't publish, i don't know to which address but i know when
 - Somebody sent funds to me, resolver didn't publish, i don't know to which address nor exactly when
