@@ -41,14 +41,14 @@ interface ITestNitroValidator is INitroValidator {
  *         --cabundleCount 2 --out test/oxide/fixtures/test_attestation`
  *      (See `test/oxide/fixtures/test_attestation/README.md` for the canonical command.)
  *   2. Tests load the committed fixture, deploy TestCertManager with the recorded root args,
- *      deploy the portal under arbitrary bridge wiring (this test fixture's PCR0 is not
+ *      deploy the portal under arbitrary portal wiring (this test fixture's PCR0 is not
  *      deployment-specific), warp to within the cert validity window, and exercise the
  *      registration entry points.
  */
 contract TEEPortalRegisterTEETest is Test {
   using stdJson for string;
 
-  bytes32 internal constant L2_BRIDGE = bytes32(uint256(0xb12d));
+  bytes32 internal constant L2_PORTAL = bytes32(uint256(0xb12d));
   uint256 internal constant ROLLUP_VERSION = 7;
 
   address internal constant OWNER = address(0x0FFE);
@@ -531,7 +531,7 @@ contract TEEPortalRegisterTEETest is Test {
 
   function _initialize() internal {
     vm.prank(OWNER);
-    portal.initialize(L2_BRIDGE);
+    portal.initialize(L2_PORTAL);
   }
 
   function _approvePcr0() internal {

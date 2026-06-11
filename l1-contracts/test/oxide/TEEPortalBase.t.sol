@@ -40,7 +40,7 @@ abstract contract TEEPortalBase is Test {
   MockCertManager internal certManager;
   MockNitroValidator internal nitroValidator;
 
-  bytes32 internal constant L2_BRIDGE = bytes32(uint256(0xB12D6E));
+  bytes32 internal constant L2_PORTAL = bytes32(uint256(0xB12D6E));
   uint256 internal constant ROLLUP_VERSION = 7;
   uint256 internal constant DEFAULT_CHECKPOINT_NUMBER = 11;
   bytes32 internal constant DEFAULT_ARCHIVE_ROOT = bytes32(uint256(0xA11CE));
@@ -71,7 +71,7 @@ abstract contract TEEPortalBase is Test {
   bytes internal constant TEST_TEE_PCR0 =
     hex"0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30";
 
-  event Initialized(bytes32 l2Bridge);
+  event Initialized(bytes32 l2Portal);
   event Frozen(
     uint256 indexed checkpointNumber, uint256 indexed epochNumber, bytes32 archive, bytes32 epochOutHashAtFreezeTime
   );
@@ -177,7 +177,7 @@ abstract contract TEEPortalBase is Test {
 
   function _initialize() internal {
     vm.prank(OWNER);
-    portal.initialize(L2_BRIDGE);
+    portal.initialize(L2_PORTAL);
   }
 
   function _freezeAsOwner() internal {
@@ -246,7 +246,7 @@ abstract contract TEEPortalBase is Test {
 
   function _messageHash(WithdrawParams memory p) internal view returns (bytes32) {
     DataStructures.L2ToL1Msg memory message = DataStructures.L2ToL1Msg({
-      sender: DataStructures.L2Actor({actor: L2_BRIDGE, version: ROLLUP_VERSION}),
+      sender: DataStructures.L2Actor({actor: L2_PORTAL, version: ROLLUP_VERSION}),
       recipient: DataStructures.L1Actor({actor: address(portal), chainId: block.chainid}),
       content: _contentHash(p)
     });
@@ -417,7 +417,7 @@ abstract contract TEEPortalBase is Test {
     bytes32[] memory publicInputs = new bytes32[](FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
-    publicInputs[2] = portal.$l2Bridge();
+    publicInputs[2] = portal.$l2Portal();
     publicInputs[3] = portal.$freezeArchive();
     publicInputs[4] = bytes32(_amount);
     publicInputs[5] = bytes32(uint256(uint160(_recipient)));

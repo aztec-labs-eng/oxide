@@ -7,14 +7,14 @@ import {TEEPortalBase} from "@test/oxide/TEEPortalBase.t.sol";
 
 contract TEEPortalInitializeTest is TEEPortalBase {
   function test_GivenPortalIsUninitialized_WhenOwnerInitializes() external {
-    // it should bind the L2 bridge
+    // it should bind the L2 portal
     // it should emit Initialized
     vm.expectEmit(true, true, true, true, address(portal));
-    emit Initialized(L2_BRIDGE);
+    emit Initialized(L2_PORTAL);
 
     _initialize();
 
-    assertEq(portal.$l2Bridge(), L2_BRIDGE);
+    assertEq(portal.$l2Portal(), L2_PORTAL);
     assertTrue(portal.$initialized());
   }
 
@@ -22,12 +22,12 @@ contract TEEPortalInitializeTest is TEEPortalBase {
     // it should revert
     vm.expectRevert(TEEPortal.AlreadyInitialized.selector);
     vm.prank(OWNER);
-    portal.initialize(L2_BRIDGE);
+    portal.initialize(L2_PORTAL);
   }
 
-  function test_GivenZeroBridge_WhenOwnerInitializes() external {
+  function test_GivenZeroPortal_WhenOwnerInitializes() external {
     // it should revert
-    vm.expectRevert(TEEPortal.ZeroL2Bridge.selector);
+    vm.expectRevert(TEEPortal.ZeroL2Portal.selector);
     vm.prank(OWNER);
     portal.initialize(bytes32(0));
   }
@@ -36,6 +36,6 @@ contract TEEPortalInitializeTest is TEEPortalBase {
     // it should revert
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, USER));
     vm.prank(USER);
-    portal.initialize(L2_BRIDGE);
+    portal.initialize(L2_PORTAL);
   }
 }

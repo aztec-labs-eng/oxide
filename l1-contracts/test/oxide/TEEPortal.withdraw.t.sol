@@ -61,7 +61,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
       uint256 calledLeafIndex,
       uint256 pathLength
     ) = outbox.calls(0);
-    assertEq(senderActor, L2_BRIDGE);
+    assertEq(senderActor, L2_PORTAL);
     assertEq(senderVersion, ROLLUP_VERSION);
     assertEq(recipientActor, address(portal));
     assertEq(recipientChainId, block.chainid);

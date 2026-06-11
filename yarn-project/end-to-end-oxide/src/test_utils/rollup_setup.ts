@@ -1,7 +1,7 @@
 // Owns the upstream Aztec environment (`EndToEndContext`) plus the helpers that touch the rollup
 // directly: advancing L2 blocks, waiting for inbox messages to be consumable, and resolving the
 // archive root that was committed at a given checkpoint. Built once per test suite; both the
-// `BridgeFactory` and individual tests are wired against the same instance.
+// `PortalFactory` and individual tests are wired against the same instance.
 import { waitForProven } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import { type EndToEndContext, type SetupOptions, setup } from '@aztec/end-to-end/fixtures/utils.js';
@@ -99,7 +99,7 @@ export class RollupSetup {
    * Advance L1 to the epoch after `receipt`'s block and wait for the prover to publish that block's
    * proof on L1. Idempotent: returns immediately if the block is already proven.
    *
-   * Used before `bridge.freeze()` so the freeze captures a proven archive that includes the
+   * Used before `portal.freeze()` so the freeze captures a proven archive that includes the
    * receipt's block — without this, an operation's anchor block won't be in the freeze archive
    * and `signWithdrawFinalization` rejects.
    */

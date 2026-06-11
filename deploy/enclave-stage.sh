@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Genuinely-shell half of the per-version enclave step (steps/enclave.ts wraps this). Builds the
-# oxide-tee + proxy images with this version's bridge context baked in (committed by PCR0), pushes
+# oxide-tee + proxy images with this version's portal context baked in (committed by PCR0), pushes
 # them to ECR, launches-or-reuses the per-version Nitro host, stages the EIF on it over SSM, and
 # health-gates the proxy. Emits the result as one JSON line on stdout:
 #
@@ -11,7 +11,7 @@
 # single stdout line is clean JSON. Inputs:
 #   VERSION                 the per-version slot id (e.g. v4)
 #   ENV_NAME                env name (default dev)
-#   PORTAL_ADDRESS L2_TOKEN_ADDRESS L1_CHAIN_ID ROLLUP_VERSION   bridge context baked into PCR0
+#   PORTAL_ADDRESS L2_TOKEN_ADDRESS L1_CHAIN_ID ROLLUP_VERSION   portal context baked into PCR0
 #   TEE_URI PROXY_URI       ECR repo URIs for the two images
 #   LAUNCH_TEMPLATE_ID      per-version host launch template
 #   FORCE                   "true" rebuilds the image + re-stages an existing host
@@ -44,14 +44,14 @@ export PORTAL_ADDRESS L2_TOKEN_ADDRESS L1_CHAIN_ID ROLLUP_VERSION
 
 # ---------- ECR image URIs ----------
 
-# Tag images by version + commit + a hash of the bridge context. The bridge context (portal, chain,
+# Tag images by version + commit + a hash of the portal context. The portal context (portal, chain,
 # L2 token, rollup version) is baked into the image as build args and committed by PCR0, so the tag
 # must include it: redeploying the same version at the same commit with a *different* portal (e.g.
 # after `teardown --complete`) must rebuild, not reuse the stale image. Same inputs ⇒ same tag ⇒
 # reuse (the build is deterministic). FORCE pushes under a fresh tag instead of failing on the
 # immutable-tag overwrite.
-BRIDGE_HASH="$(printf '%s' "${PORTAL_ADDRESS}/${L1_CHAIN_ID}/${L2_TOKEN_ADDRESS}/${ROLLUP_VERSION}" | sha256sum | cut -c1-12)"
-TAG="${VERSION}-$(git -C "$REPO_ROOT" rev-parse --short HEAD)-${BRIDGE_HASH}"
+PORTAL_HASH="$(printf '%s' "${PORTAL_ADDRESS}/${L1_CHAIN_ID}/${L2_TOKEN_ADDRESS}/${ROLLUP_VERSION}" | sha256sum | cut -c1-12)"
+TAG="${VERSION}-$(git -C "$REPO_ROOT" rev-parse --short HEAD)-${PORTAL_HASH}"
 TEE_REPO="${TEE_URI##*/}"
 PROXY_REPO="${PROXY_URI##*/}"
 
@@ -84,7 +84,7 @@ IMAGE_URI="${TEE_URI}:${TAG}"
 PROXY_IMAGE_URI="${PROXY_URI}:${TAG}"
 
 cat >&2 <<EOF
-Bridge context for '${VERSION}' (baked into PCR0):
+Portal context for '${VERSION}' (baked into PCR0):
   portal     : ${PORTAL_ADDRESS}
   l2 token   : ${L2_TOKEN_ADDRESS}
   l1 chain   : ${L1_CHAIN_ID}
@@ -93,7 +93,7 @@ Bridge context for '${VERSION}' (baked into PCR0):
   proxy image: ${PROXY_IMAGE_URI}
 EOF
 
-# ---------- Build images (bridge context -> PCR0) + push to ECR ----------
+# ---------- Build images (portal context -> PCR0) + push to ECR ----------
 
 if [ "$need_build" = true ]; then
   log "== Build enclave image =="

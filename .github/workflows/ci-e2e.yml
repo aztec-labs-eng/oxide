@@ -162,7 +162,7 @@ jobs:
       fail-fast: false
       matrix:
         suite:
-          - e2e_oxide_bridge
+          - e2e_oxide_portal
           - e2e_frozen_notes_refund
           - e2e_frozen_deposit_refund
           - e2e_unprocessed_deposit_refund

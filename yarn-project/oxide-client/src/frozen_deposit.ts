@@ -102,20 +102,20 @@ export async function buildFrozenDepositRefundProof(
   //    second-factor signature), then query the low-leaf non-inclusion witness for the nullifier
   //    at the anchor block. If the deposit was already claimed on L2 before freeze, this query
   //    fails (the nullifier IS in the tree) and the refund correctly can't proceed.
-  const l2Bridge = AztecAddress.fromField(await portal.getL2Bridge());
-  const bridge = {
+  const l2Portal = AztecAddress.fromField(await portal.getL2Portal());
+  const portalContext = {
     l1Portal: portal.address,
     l1ChainId: portal.getChainId(),
-    l2Bridge,
+    l2Portal,
     rollupVersion: await portal.getRollupVersion(),
   };
-  const messageHash = computeClaimMessageHash(bridge, {
+  const messageHash = computeClaimMessageHash(portalContext, {
     messageSecret: args.messageSecret,
     recipient: args.l2Recipient,
     amount: args.amount,
     messageLeafIndex: new Fr(args.messageLeafIndex),
   });
-  const claimNullifier = await computeClaimMessageNullifier(bridge.l2Bridge, messageHash);
+  const claimNullifier = await computeClaimMessageNullifier(portalContext.l2Portal, messageHash);
   const lowNullifierMembershipWitness = await args.node.getLowNullifierMembershipWitness(
     anchorBlockHash,
     claimNullifier,
@@ -148,8 +148,8 @@ export async function buildFrozenDepositRefundProof(
     args.l1Recipient,
   );
 
-  // 5. TEE attestation. The signer rebinds {l1Portal, l2Bridge, chainId, rollupVersion} from its
-  //    bound bridge context, so the digest is implicitly bound to the right portal.
+  // 5. TEE attestation. The signer rebinds {l1Portal, l2Portal, chainId, rollupVersion} from its
+  //    bound portal context, so the digest is implicitly bound to the right portal.
   const finalization = await args.signer.signFrozenDepositRefundFinalization({
     archiveRoot: args.archive.root,
     amount: args.amount,

@@ -5,7 +5,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 // TS mirror of `asserted_token_contract/src/content_hash.nr`. Must stay byte-for-byte
-// with the Noir side - the bridge e2e pins this by driving the claim flow through it.
+// with the Noir side - the portal e2e pins this by driving the claim flow through it.
 
 // "OXIDE_BRIDGE_V1\0" - matches `DOMAIN_MAGIC` in content_hash.nr.
 const DOMAIN_MAGIC: Buffer = Buffer.from([

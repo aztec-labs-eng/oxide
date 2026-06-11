@@ -8,7 +8,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { BlockHash } from '@aztec/stdlib/block';
 
-import { type BridgeContext, TeeSignedData } from '@oxide/oxide-lib/types.js';
+import { type PortalContext, TeeSignedData } from '@oxide/oxide-lib/types.js';
 
 /**
  * Domain separators for different kinds of TEE signatures.
@@ -118,7 +118,7 @@ export function buildWithdrawalFinalDigest(input: {
  * sentinel (the L1 portal treats trailing zeros as inactive and the circuit emits 0 for unused slots).
  */
 export function buildFrozenNotesRefundFinalDigest(input: {
-  bridge: BridgeContext;
+  portal: PortalContext;
   archiveRoot: Fr;
   amount: bigint;
   l1Recipient: EthAddress;
@@ -137,9 +137,9 @@ export function buildFrozenNotesRefundFinalDigest(input: {
   }
   const padded = input.nullifiers.concat(Array(input.nullifierCount - input.nullifiers.length).fill(Fr.zero()));
   const publicInputs = [
-    new Fr(input.bridge.l1ChainId),
-    new Fr(input.bridge.rollupVersion),
-    input.bridge.l2Bridge.toField(),
+    new Fr(input.portal.l1ChainId),
+    new Fr(input.portal.rollupVersion),
+    input.portal.l2Portal.toField(),
     input.archiveRoot,
     new Fr(input.amount),
     input.l1Recipient.toField(),
@@ -163,7 +163,7 @@ export function buildFrozenNotesRefundFinalDigest(input: {
  * One deposit per proof — the circuit is single-message by design, so no padding is involved.
  */
 export function buildFrozenDepositRefundFinalDigest(input: {
-  bridge: BridgeContext;
+  portal: PortalContext;
   archiveRoot: Fr;
   amount: bigint;
   l1Recipient: EthAddress;
@@ -173,9 +173,9 @@ export function buildFrozenDepositRefundFinalDigest(input: {
   finalDigest: Buffer32;
 } {
   const publicInputs = [
-    new Fr(input.bridge.l1ChainId),
-    new Fr(input.bridge.rollupVersion),
-    input.bridge.l1Portal.toField(),
+    new Fr(input.portal.l1ChainId),
+    new Fr(input.portal.rollupVersion),
+    input.portal.l1Portal.toField(),
     input.archiveRoot,
     new Fr(input.amount),
     input.l1Recipient.toField(),
@@ -189,7 +189,7 @@ export function buildFrozenDepositRefundFinalDigest(input: {
 }
 
 export function buildUnprocessedDepositRefundFinalDigest(input: {
-  bridge: BridgeContext;
+  portal: PortalContext;
   frozenArchiveRoot: Fr;
   amount: bigint;
   l1Recipient: EthAddress;
@@ -201,9 +201,9 @@ export function buildUnprocessedDepositRefundFinalDigest(input: {
   finalDigest: Buffer32;
 } {
   const publicInputs = [
-    new Fr(input.bridge.l1ChainId),
-    new Fr(input.bridge.rollupVersion),
-    input.bridge.l1Portal.toField(),
+    new Fr(input.portal.l1ChainId),
+    new Fr(input.portal.rollupVersion),
+    input.portal.l1Portal.toField(),
     input.frozenArchiveRoot,
     new Fr(input.amount),
     input.l1Recipient.toField(),

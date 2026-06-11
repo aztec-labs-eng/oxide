@@ -39,7 +39,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     assertEq(publicInputs.length, FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT);
     assertEq(publicInputs[0], bytes32(block.chainid));
     assertEq(publicInputs[1], bytes32(portal.ROLLUP_VERSION()));
-    assertEq(publicInputs[2], portal.$l2Bridge());
+    assertEq(publicInputs[2], portal.$l2Portal());
     assertEq(publicInputs[3], portal.$freezeArchive());
     assertEq(publicInputs[4], bytes32(p.amount));
     assertEq(publicInputs[5], bytes32(uint256(uint160(p.recipient))));

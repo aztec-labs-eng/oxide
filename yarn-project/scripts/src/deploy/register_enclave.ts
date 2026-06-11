@@ -110,7 +110,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.log(`Enclave URL: ${url}`);
 
   // ──────────────────────────────────────────────────────────────────────
-  // Step 2: fetch boot (publicKeys, attestation). The bridge context is baked into the enclave
+  // Step 2: fetch boot (publicKeys, attestation). The portal context is baked into the enclave
   // image and therefore committed by PCR0. The Nitro user_data separately binds the exact
   // gx/gy + eth address + P-256 encryption key tuple we are about to register.
   // ──────────────────────────────────────────────────────────────────────

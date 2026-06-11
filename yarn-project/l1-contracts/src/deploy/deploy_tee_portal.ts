@@ -41,7 +41,7 @@ export interface DeployTEEPortalArgs {
 
 /**
  * Deploys the `TEEPortal` and returns a ready-to-use `TEEPortalContract` wrapper bound to the
- * deployed address. Does **not** call `initialize` — callers do that once the L2 bridge address
+ * deployed address. Does **not** call `initialize` — callers do that once the L2 portal address
  * is known. Does **not** register a TEE.
  */
 export async function deployTeePortal(

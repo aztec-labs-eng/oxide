@@ -1,4 +1,4 @@
-// Cross-implementation parity test for the bridge content hashes. Computes each hash on the TS
+// Cross-implementation parity test for the portal content hashes. Computes each hash on the TS
 // side and pins the expected value into `asserted_token_lib/src/content_hash.nr`'s `#[test]` body.
 // The Noir test asserts the same input → same output, so the two implementations drift only when
 // this test is re-run with `OXIDE_GENERATE_TEST_DATA=1`.

@@ -29,8 +29,8 @@
 //     [--out <dir>]                     (omit → no disk writes; the CLI prints summary.json to stdout)
 //
 // The user_data hash is computed via `computeAttestationUserData` so the script and the
-// on-chain validator (and the TS verifier) bind the exact same 140-byte preimage. Bridge-context
-// fields (portal, chainId, l2Bridge, rollupVersion) are intentionally absent — they're compiled
+// on-chain validator (and the TS verifier) bind the exact same 140-byte preimage. Portal-context
+// fields (portal, chainId, l2Portal, rollupVersion) are intentionally absent — they're compiled
 // into the enclave image, so PCR0 already commits to them. The L1 eth address used as the
 // `$teeBindings` storage key is derived from `(pubKeyX || pubKeyY)` via keccak on registration.
 //
@@ -464,7 +464,7 @@ export function loadCertChainFromDir(dir: string): TestCertChain {
  * fields (e.g. for "same TEE, foreign root" tests) via `opts`.
  *
  * Thin wrapper over {@link generateTestCertChain} + {@link signCoseAttestation} for callers that
- * want both in one shot — fixture generation, e2e bridge factories. Callers that re-use a
+ * want both in one shot — fixture generation, e2e portal factories. Callers that re-use a
  * persistent chain (the local enclave) should call those two directly.
  */
 export function generateTestAttestation(opts: TestAttestationOptions = {}): TestAttestationFixture {
@@ -646,9 +646,9 @@ pin them. The L1 eth address (\`teeEthAddress\`) is always derived from the sign
 keccak.
 
 The generated \`user_data\` only commits to \`(domain, pubKeyX, pubKeyY, encPubKeyX, encPubKeyY)\` —
-bridge-context fields (portal, chainId, l2Bridge, rollupVersion) are intentionally NOT bound, because the
+portal-context fields (portal, chainId, l2Portal, rollupVersion) are intentionally NOT bound, because the
 enclave bakes them into its image and PCR0 already commits to them. As a result the test deploys
-the portal with arbitrary bridge wiring; only the PCR0 hash + signing keys need to match the
+the portal with arbitrary portal wiring; only the PCR0 hash + signing keys need to match the
 fixture.
 
 Requires \`openssl\` on \`PATH\`.

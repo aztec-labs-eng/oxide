@@ -245,13 +245,13 @@ describe('VersionState secrets', () => {
   it('reads and validates the deployer key', async () => {
     const { st, secrets } = newState();
     const key = '0x' + 'a'.repeat(64);
-    secrets.seed('oxide/dev/bridge-deployer-key', key + '\n');
+    secrets.seed('oxide/dev/portal-deployer-key', key + '\n');
     expect(await st.deployerKey()).toBe(key);
   });
 
   it('rejects a malformed deployer key', async () => {
     const { st, secrets } = newState();
-    secrets.seed('oxide/dev/bridge-deployer-key', '0xdeadbeef');
+    secrets.seed('oxide/dev/portal-deployer-key', '0xdeadbeef');
     await expect(st.deployerKey()).rejects.toThrow(/private key/);
   });
 

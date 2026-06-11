@@ -198,7 +198,7 @@ export function collectTokenEffects(
  *
  * `spendMetadata` MUST be in the same order and have the same length as `collected.nullifiedNotes`.
  */
-export interface BridgeAssertions {
+export interface PortalAssertions {
   deposits: DepositClaim[];
 }
 
@@ -208,7 +208,7 @@ export async function buildTokenOperation(
   anchorBlockHeader: BlockHeader,
   collected: CollectedTokenEffects,
   spendMetadata: SpendMetadata[],
-  bridge?: BridgeAssertions,
+  portal?: PortalAssertions,
 ): Promise<TokenOperation> {
   if (spendMetadata.length !== collected.nullifiedNotes.length) {
     throw new Error(
@@ -269,7 +269,7 @@ export async function buildTokenOperation(
     anchorBlockHeader,
     spentNotes,
     createdNotes: collected.createdNotes,
-    deposits: bridge?.deposits ?? [],
+    deposits: portal?.deposits ?? [],
     withdrawals: collected.withdrawals,
   };
 }

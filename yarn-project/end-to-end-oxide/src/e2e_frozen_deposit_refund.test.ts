@@ -12,15 +12,15 @@ import type { DepositResult } from '@oxide/oxide-client/l1_operations.js';
 
 import { jest } from '@jest/globals';
 
-import type { Bridge } from './test_utils/bridge.js';
-import { BridgeFactory } from './test_utils/bridge_factory.js';
+import type { Portal } from './test_utils/portal.js';
+import { PortalFactory } from './test_utils/portal_factory.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 
 const ALICE_DEPOSIT_AMOUNT = 1500n; // Alice claims hers on L2 → not eligible for frozen-deposit-refund.
 const BOB_DEPOSIT_AMOUNT = 700n; // Bob never claims → eligible.
-const CAROL_DEPOSIT_AMOUNT = 250n; // Carol's deposit on bridge B; never claimed → eligible.
+const CAROL_DEPOSIT_AMOUNT = 250n; // Carol's deposit on portal B; never claimed → eligible.
 
 const ALICE_L1_RECIPIENT = EthAddress.fromString(`0x${'a11ce'.padStart(40, '0')}`);
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
@@ -28,9 +28,9 @@ const CAROL_L1_RECIPIENT = EthAddress.fromString(`0x${'ca401'.padStart(40, '0')}
 
 describe('e2e_frozen_deposit_refund', () => {
   let rollupSetup: RollupSetup;
-  let factory: BridgeFactory;
-  let bridgeA: Bridge;
-  let bridgeB: Bridge;
+  let factory: PortalFactory;
+  let portalA: Portal;
+  let portalB: Portal;
   let accounts: AztecAddress[];
   let alice: AztecAddress;
   let bob: AztecAddress;
@@ -46,24 +46,24 @@ describe('e2e_frozen_deposit_refund', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    // 3 funded accounts: Alice (claims), Bob (leaves unclaimed on bridge A), Carol (leaves unclaimed on bridge B).
+    // 3 funded accounts: Alice (claims), Bob (leaves unclaimed on portal A), Carol (leaves unclaimed on portal B).
     rollupSetup = await RollupSetup.create({ numberOfAccounts: 3 });
-    factory = new BridgeFactory(rollupSetup);
+    factory = new PortalFactory(rollupSetup);
 
-    // Bridge A holds Alice + Bob; bridge B is independent and holds Carol. The two bridges share
-    // the same TEE signer so the cross-bridge attack tests aren't trivially gated by per-bridge
+    // Portal A holds Alice + Bob; portal B is independent and holds Carol. The two portals share
+    // the same TEE signer so the cross-portal attack tests aren't trivially gated by per-portal
     // TEE registration (same shape as `e2e_oxide_escape`).
-    bridgeA = await factory.deployBridge({ mintAmount: ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT });
-    bridgeB = await factory.deployBridge({ mintAmount: CAROL_DEPOSIT_AMOUNT, signer: bridgeA.signer });
+    portalA = await factory.deployPortal({ mintAmount: ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT });
+    portalB = await factory.deployPortal({ mintAmount: CAROL_DEPOSIT_AMOUNT, signer: portalA.signer });
     ({ accounts } = rollupSetup.context);
     [alice, bob, carol] = accounts;
 
-    logger.info('Alice deposits to bridge A (will be claimed)');
-    aliceDepositOnA = await bridgeA.deposit(alice, ALICE_DEPOSIT_AMOUNT);
-    logger.info('Bob deposits to bridge A (will be left unclaimed)');
-    bobDepositOnA = await bridgeA.deposit(bob, BOB_DEPOSIT_AMOUNT);
-    logger.info('Carol deposits to bridge B (will be left unclaimed)');
-    carolDepositOnB = await bridgeB.deposit(carol, CAROL_DEPOSIT_AMOUNT);
+    logger.info('Alice deposits to portal A (will be claimed)');
+    aliceDepositOnA = await portalA.deposit(alice, ALICE_DEPOSIT_AMOUNT);
+    logger.info('Bob deposits to portal A (will be left unclaimed)');
+    bobDepositOnA = await portalA.deposit(bob, BOB_DEPOSIT_AMOUNT);
+    logger.info('Carol deposits to portal B (will be left unclaimed)');
+    carolDepositOnB = await portalB.deposit(carol, CAROL_DEPOSIT_AMOUNT);
 
     // Pull all three deposit messages into the L2 inbox tree so the freeze archive (once we wait
     // for proving) contains them. Bob's and Carol's stay in the tree forever — those are the
@@ -74,8 +74,8 @@ describe('e2e_frozen_deposit_refund', () => {
       carolDepositOnB.event!.messageKey,
     );
 
-    logger.info('Alice claims her bridge A deposit on L2 (so her claim nullifier lands in the L2 nullifier tree)');
-    const aliceClaimReceipt = await bridgeA.claim(
+    logger.info('Alice claims her portal A deposit on L2 (so her claim nullifier lands in the L2 nullifier tree)');
+    const aliceClaimReceipt = await portalA.claim(
       alice,
       ALICE_DEPOSIT_AMOUNT,
       aliceDepositOnA.messageSecret,
@@ -85,9 +85,9 @@ describe('e2e_frozen_deposit_refund', () => {
 
     // Sanity: L1 escrow holds everything; the L2 contract paid Alice's note out (its public-side
     // balance check is irrelevant here — what matters is the L2 nullifier tree state).
-    expect(await bridgeA.getBridgeBalance()).toBe(ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT);
-    expect(await bridgeB.getBridgeBalance()).toBe(CAROL_DEPOSIT_AMOUNT);
-    expect(await bridgeA.getPrivateBalance(alice)).toBe(ALICE_DEPOSIT_AMOUNT);
+    expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT);
+    expect(await portalB.getPortalBalance()).toBe(CAROL_DEPOSIT_AMOUNT);
+    expect(await portalA.getPrivateBalance(alice)).toBe(ALICE_DEPOSIT_AMOUNT);
 
     // Wait until Alice's L2 claim is in a proven checkpoint — this also proves all earlier blocks,
     // including the ones the message-tree update for every deposit message landed in. The freeze
@@ -99,14 +99,14 @@ describe('e2e_frozen_deposit_refund', () => {
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'Bob cannot refundFrozenDeposit from bridge A before it is frozen',
+    'Bob cannot refundFrozenDeposit from portal A before it is frozen',
     async () => {
       // Pre-freeze the L1 portal must reject with `NotFrozen()` — the escape route only opens after
       // `freeze()`. Building a proof against the rollup's current archive isn't useful pre-freeze
       // because `refundFrozenDeposit` always verifies against `$freezeArchive`, which is zero
-      // before freeze; submission via the bridge helper would hit the guard first.
+      // before freeze; submission via the portal helper would hit the guard first.
       await expect(
-        bridgeA.refundFrozenDeposit({
+        portalA.refundFrozenDeposit({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: BOB_DEPOSIT_AMOUNT,
           messageSecret: bobDepositOnA.messageSecret,
@@ -114,28 +114,28 @@ describe('e2e_frozen_deposit_refund', () => {
           messageKey: bobDepositOnA.event!.messageKey,
           messageLeafIndex: bobDepositOnA.event!.leafIndex,
         }),
-      ).rejects.toThrow(/NotFrozen|Bridge not frozen/);
+      ).rejects.toThrow(/NotFrozen|Portal not frozen/);
 
       // L1 escrow untouched.
-      expect(await bridgeA.getBridgeBalance()).toBe(ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT);
-      expect(await bridgeA.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
+      expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT);
+      expect(await portalA.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
     },
     TIMEOUT,
   );
 
   it(
-    'Bob recovers his frozen deposit from bridge A via refundFrozenDeposit once it freezes',
+    'Bob recovers his frozen deposit from portal A via refundFrozenDeposit once it freezes',
     async () => {
-      // Freeze bridge A. The freeze captures the rollup's current proven archive — which includes
+      // Freeze portal A. The freeze captures the rollup's current proven archive — which includes
       // Bob's deposit message (`makeInboxMessageConsumable` merged it pre-proving) but not the
       // claim nullifier (Bob never called `claim`).
-      await bridgeA.freeze();
+      await portalA.freeze();
 
-      expect(await bridgeA.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
-      expect(await bridgeA.getBridgeBalance()).toBe(ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT);
+      expect(await portalA.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
+      expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT);
 
       logger.info('Submitting refundFrozenDeposit for Bob with a real proof + signature');
-      await bridgeA.refundFrozenDeposit({
+      await portalA.refundFrozenDeposit({
         l1Recipient: BOB_L1_RECIPIENT,
         amount: BOB_DEPOSIT_AMOUNT,
         messageSecret: bobDepositOnA.messageSecret,
@@ -145,8 +145,8 @@ describe('e2e_frozen_deposit_refund', () => {
       });
 
       // Bob's L1 recipient received the locked amount; the portal's balance dropped by exactly that.
-      expect(await bridgeA.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(BOB_DEPOSIT_AMOUNT);
-      expect(await bridgeA.getBridgeBalance()).toBe(ALICE_DEPOSIT_AMOUNT);
+      expect(await portalA.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(BOB_DEPOSIT_AMOUNT);
+      expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT);
     },
     TIMEOUT,
   );
@@ -159,7 +159,7 @@ describe('e2e_frozen_deposit_refund', () => {
       // recomputes the same siloed nullifier, and the L1 portal rejects with
       // `RefundNullifierAlreadySpent`.
       await expect(
-        bridgeA.refundFrozenDeposit({
+        portalA.refundFrozenDeposit({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: BOB_DEPOSIT_AMOUNT,
           messageSecret: bobDepositOnA.messageSecret,
@@ -170,8 +170,8 @@ describe('e2e_frozen_deposit_refund', () => {
       ).rejects.toThrow(/RefundNullifierAlreadySpent/);
 
       // Bob's L1 balance unchanged; portal escrow unchanged.
-      expect(await bridgeA.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(BOB_DEPOSIT_AMOUNT);
-      expect(await bridgeA.getBridgeBalance()).toBe(ALICE_DEPOSIT_AMOUNT);
+      expect(await portalA.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(BOB_DEPOSIT_AMOUNT);
+      expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT);
     },
     TIMEOUT,
   );
@@ -186,7 +186,7 @@ describe('e2e_frozen_deposit_refund', () => {
       // helper rejects client-side — there's no proof an attacker could mint that the L1 verifier
       // would accept.
       await expect(
-        bridgeA.refundFrozenDeposit({
+        portalA.refundFrozenDeposit({
           l1Recipient: ALICE_L1_RECIPIENT,
           amount: ALICE_DEPOSIT_AMOUNT,
           messageSecret: aliceDepositOnA.messageSecret,
@@ -197,24 +197,24 @@ describe('e2e_frozen_deposit_refund', () => {
       ).rejects.toThrow();
 
       // No funds moved — Alice's L1 recipient is still empty.
-      expect(await bridgeA.getPublicTokenBalance(ALICE_L1_RECIPIENT)).toBe(0n);
-      expect(await bridgeA.getBridgeBalance()).toBe(ALICE_DEPOSIT_AMOUNT);
+      expect(await portalA.getPublicTokenBalance(ALICE_L1_RECIPIENT)).toBe(0n);
+      expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT);
     },
     TIMEOUT,
   );
 
   it(
-    'Carol recovers her frozen deposit from bridge B independently of bridge A',
+    'Carol recovers her frozen deposit from portal B independently of portal A',
     async () => {
-      // Independent bridge: freeze bridge B (which has only Carol's frozen deposit) and refund.
-      // Same flow as Bob on bridge A; this also confirms the helper isn't accidentally bound to
-      // bridge-A-specific state.
-      await bridgeB.freeze();
+      // Independent portal: freeze portal B (which has only Carol's frozen deposit) and refund.
+      // Same flow as Bob on portal A; this also confirms the helper isn't accidentally bound to
+      // portal-A-specific state.
+      await portalB.freeze();
 
-      expect(await bridgeB.getPublicTokenBalance(CAROL_L1_RECIPIENT)).toBe(0n);
-      expect(await bridgeB.getBridgeBalance()).toBe(CAROL_DEPOSIT_AMOUNT);
+      expect(await portalB.getPublicTokenBalance(CAROL_L1_RECIPIENT)).toBe(0n);
+      expect(await portalB.getPortalBalance()).toBe(CAROL_DEPOSIT_AMOUNT);
 
-      await bridgeB.refundFrozenDeposit({
+      await portalB.refundFrozenDeposit({
         l1Recipient: CAROL_L1_RECIPIENT,
         amount: CAROL_DEPOSIT_AMOUNT,
         messageSecret: carolDepositOnB.messageSecret,
@@ -223,8 +223,8 @@ describe('e2e_frozen_deposit_refund', () => {
         messageLeafIndex: carolDepositOnB.event!.leafIndex,
       });
 
-      expect(await bridgeB.getPublicTokenBalance(CAROL_L1_RECIPIENT)).toBe(CAROL_DEPOSIT_AMOUNT);
-      expect(await bridgeB.getBridgeBalance()).toBe(0n);
+      expect(await portalB.getPublicTokenBalance(CAROL_L1_RECIPIENT)).toBe(CAROL_DEPOSIT_AMOUNT);
+      expect(await portalB.getPortalBalance()).toBe(0n);
     },
     TIMEOUT,
   );
@@ -238,7 +238,7 @@ describe('e2e_frozen_deposit_refund', () => {
       // freeze archive. The helper rejects client-side; an attacker can't construct a witness.
       const wrongAmount = BOB_DEPOSIT_AMOUNT + 1n;
       await expect(
-        bridgeA.refundFrozenDeposit({
+        portalA.refundFrozenDeposit({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: wrongAmount, // mutated
           messageSecret: bobDepositOnA.messageSecret,

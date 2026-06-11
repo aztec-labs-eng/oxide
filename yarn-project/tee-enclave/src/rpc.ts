@@ -12,9 +12,9 @@ import {
 import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 import type {
-  BridgeContext,
   FrozenDepositRefundFinalizationInput,
   FrozenNotesRefundFinalizationInput,
+  PortalContext,
   TokenOperation,
   UnprocessedDepositRefundFinalizationInput,
   WithdrawalFinalizationInput,
@@ -35,7 +35,7 @@ export interface EnclaveDispatcher {
 /**
  * In-memory state of an enclave instance: ephemeral signer + boot attestation.
  *
- * The bridge context is supplied to `create()` at boot from process env vars baked into the EIF
+ * The portal context is supplied to `create()` at boot from process env vars baked into the EIF
  * at build time, so it ends up inside PCR0. There is no `init` RPC; clients only see
  * `getAttestation` + the four `sign*` methods.
  */
@@ -52,8 +52,8 @@ export class EnclaveSession implements EnclaveDispatcher {
     private readonly attestation: AttestationData,
   ) {}
 
-  static async create(bridgeContext: BridgeContext, attestationProvider: AttestationProvider): Promise<EnclaveSession> {
-    const signer = LocalTeeSigner.random(bridgeContext);
+  static async create(portalContext: PortalContext, attestationProvider: AttestationProvider): Promise<EnclaveSession> {
+    const signer = LocalTeeSigner.random(portalContext);
     const encryptionKeypair = await generateEncryptionKeypair();
     const userData = {
       publicKeyX: signer.publicKey.x,

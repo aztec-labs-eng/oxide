@@ -9,7 +9,7 @@ IMAGE_TAG="oxide-tee-enclave:latest"
 EIF_PATH="${SCRIPT_DIR}/oxide-tee.eif"
 MEASUREMENTS_PATH="${SCRIPT_DIR}/measurements.json"
 
-# Bridge context is baked into PCR0 — must be supplied via env, no defaults.
+# Portal context is baked into PCR0 — must be supplied via env, no defaults.
 # Names match scripts/.env so the operator can `source scripts/.env` and run this directly.
 : "${PORTAL_ADDRESS:?PORTAL_ADDRESS is required (e.g. 0xabc...)}"
 : "${L1_CHAIN_ID:?L1_CHAIN_ID is required (e.g. 11155111)}"
@@ -17,7 +17,7 @@ MEASUREMENTS_PATH="${SCRIPT_DIR}/measurements.json"
 : "${ROLLUP_VERSION:?ROLLUP_VERSION is required}"
 
 # Source hash to bust Docker layer cache only when enclave-relevant files change.
-# Bridge context fields are intentionally folded in so a different bridge gets a different
+# Portal context fields are intentionally folded in so a different portal gets a different
 # layer hash even if the source is identical.
 SOURCE_HASH=$(
     {
@@ -31,7 +31,7 @@ SOURCE_HASH=$(
                -o -name 'Cargo.toml' -o -name 'Cargo.lock' -o -name 'rust-toolchain.toml' \) \
             | sort \
             | xargs sha256sum
-        echo "bridge=${PORTAL_ADDRESS}/${L1_CHAIN_ID}/${L2_TOKEN_ADDRESS}/${ROLLUP_VERSION}"
+        echo "portal=${PORTAL_ADDRESS}/${L1_CHAIN_ID}/${L2_TOKEN_ADDRESS}/${ROLLUP_VERSION}"
     } | sha256sum | cut -d' ' -f1
 )
 
@@ -41,8 +41,8 @@ SOURCE_HASH=$(
 SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "${REPO_ROOT}" log -1 --format=%ct HEAD 2>/dev/null || echo 0)}"
 
 echo "Building oxide-tee Docker image (SOURCE_HASH=${SOURCE_HASH}, SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH})"
-echo "  bridge: l1Portal=${PORTAL_ADDRESS} l1ChainId=${L1_CHAIN_ID}"
-echo "  bridge: l2Bridge=${L2_TOKEN_ADDRESS} rollupVersion=${ROLLUP_VERSION}"
+echo "  portal: l1Portal=${PORTAL_ADDRESS} l1ChainId=${L1_CHAIN_ID}"
+echo "  portal: l2Portal=${L2_TOKEN_ADDRESS} rollupVersion=${ROLLUP_VERSION}"
 # Build-args listed in stable alphabetical order — a different order can affect
 # layer-cache lookup hashes on some buildkit versions, surfacing as spurious
 # "non-reproducible" diffs even when the underlying inputs are identical.
