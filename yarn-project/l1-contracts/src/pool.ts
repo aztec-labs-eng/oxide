@@ -27,6 +27,18 @@ export interface ProcessWithdrawalRequest {
   subsidyContext: RewardContext;
 }
 
+/** Per-claim input to `Pool.processProverClaims`. `claimData` is opaque to the Pool and forwarded
+ *  to the Portal's `validateProverClaimContext` dispatcher. `path` is the Outbox membership proof
+ *  for `subsidyContext.messageLeafIndex` under `subsidyContext.epochNumber`. `proofLength` is the
+ *  (1-indexed) sub-epoch proof length the prover submitted in this epoch and is claiming as the
+ *  shortest one covering the message's checkpoint. */
+export interface ProverClaim {
+  claimData: Hex;
+  path: Hex[];
+  proofLength: bigint;
+  subsidyContext: RewardContext;
+}
+
 export class PoolContract {
   public readonly address: EthAddress;
   private readonly pool: GetContractReturnType<typeof PoolAbi, ViemClient>;
@@ -60,7 +72,8 @@ export class PoolContract {
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
-      cw => cw.processWithdrawals([portal.toString(), withdrawals.map(toViemArgs), minProcessorReward]),
+      cw =>
+        cw.processWithdrawals([portal.toString(), withdrawals.map(toProcessWithdrawalRequestArgs), minProcessorReward]),
       options,
     );
   }
@@ -73,7 +86,48 @@ export class PoolContract {
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
-      cw => cw.processWithdrawalsAllowingSkip([portal.toString(), withdrawals.map(toViemArgs), minProcessorReward]),
+      cw =>
+        cw.processWithdrawalsAllowingSkip([
+          portal.toString(),
+          withdrawals.map(toProcessWithdrawalRequestArgs),
+          minProcessorReward,
+        ]),
+      options,
+    );
+  }
+
+  /** Strict batch of prover claims. Reverts on any per-claim failure. Rewards ship to `prover`,
+   *  not `msg.sender`, so anyone can relay the transaction. */
+  async processProverClaims(
+    portal: EthAddress,
+    prover: EthAddress,
+    claims: ProverClaim[],
+    minProverReward: bigint,
+    options: WriteOptions = {},
+  ): Promise<ContractWriteResult> {
+    return await this._writeToPool(
+      cw =>
+        cw.processProverClaims([portal.toString(), prover.toString(), claims.map(toProverClaimArgs), minProverReward]),
+      options,
+    );
+  }
+
+  /** Best-effort batch of prover claims. Skips per-claim failures, settles the successful ones. */
+  async processProverClaimsAllowingSkip(
+    portal: EthAddress,
+    prover: EthAddress,
+    claims: ProverClaim[],
+    minProverReward: bigint,
+    options: WriteOptions = {},
+  ): Promise<ContractWriteResult> {
+    return await this._writeToPool(
+      cw =>
+        cw.processProverClaimsAllowingSkip([
+          portal.toString(),
+          prover.toString(),
+          claims.map(toProverClaimArgs),
+          minProverReward,
+        ]),
       options,
     );
   }
@@ -103,15 +157,28 @@ export class PoolContract {
   }
 }
 
-function toViemArgs(w: ProcessWithdrawalRequest) {
+function toProcessWithdrawalRequestArgs(w: ProcessWithdrawalRequest) {
   return {
     processData: w.processData,
-    subsidyContext: {
-      operationSelector: w.subsidyContext.operationSelector,
-      epochNumber: BigInt(w.subsidyContext.epochNumber),
-      checkpointNumber: BigInt(w.subsidyContext.checkpointNumber),
-      messageLeafIndex: w.subsidyContext.messageLeafIndex,
-      tip: w.subsidyContext.tip,
-    },
+    subsidyContext: toRewardContextArgs(w.subsidyContext),
+  };
+}
+
+function toProverClaimArgs(c: ProverClaim) {
+  return {
+    claimData: c.claimData,
+    path: c.path,
+    proofLength: c.proofLength,
+    subsidyContext: toRewardContextArgs(c.subsidyContext),
+  };
+}
+
+function toRewardContextArgs(ctx: RewardContext) {
+  return {
+    operationSelector: ctx.operationSelector,
+    epochNumber: BigInt(ctx.epochNumber),
+    checkpointNumber: BigInt(ctx.checkpointNumber),
+    messageLeafIndex: ctx.messageLeafIndex,
+    tip: ctx.tip,
   };
 }

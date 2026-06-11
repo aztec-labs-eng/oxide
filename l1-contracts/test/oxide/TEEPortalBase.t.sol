@@ -120,10 +120,11 @@ abstract contract TEEPortalBase is Test {
 
     _setCheckpoint(2, bytes32(uint256(0xF3EE5E)));
     rollup.setProvenCheckpointNumber(DEFAULT_CHECKPOINT_NUMBER);
+    rollup.setOutbox(IOutbox(address(outbox)));
     registry.setCanonicalRollup(IHaveVersion(address(rollup)));
 
     subsidyManager = new SubsidyManager();
-    pool = new Pool(subsidyManager, OWNER);
+    pool = new Pool(subsidyManager, IRollup(address(rollup)), OWNER);
     portal = new TEEPortal(
       OWNER,
       address(pool),

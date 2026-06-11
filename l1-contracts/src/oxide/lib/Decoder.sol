@@ -80,4 +80,31 @@ library Decoder {
       args := add(payload.offset, calldataload(payload.offset))
     }
   }
+
+  /// @notice Reinterpret `_claimData[4:]` as the calldata-encoded arguments of a withdraw-shape
+  ///         prover claim.
+  function parseProverClaimWithdraw(bytes calldata _claimData)
+    internal
+    pure
+    returns (ITEEPortal.ProverClaimArgs calldata args)
+  {
+    bytes calldata payload = _claimData[4:];
+    assembly {
+      args := add(payload.offset, calldataload(payload.offset))
+    }
+  }
+
+  /// @notice Reinterpret `_claimData[4:]` as the calldata-encoded arguments of a refundWithdrawal-
+  ///         shape prover claim. Carries a `frozenPath` so the Portal can verify membership
+  ///         against the freeze-time epoch out-hash for messages from the freeze epoch.
+  function parseProverClaimRefundWithdrawal(bytes calldata _claimData)
+    internal
+    pure
+    returns (ITEEPortal.ProverClaimRefundWithdrawalArgs calldata args)
+  {
+    bytes calldata payload = _claimData[4:];
+    assembly {
+      args := add(payload.offset, calldataload(payload.offset))
+    }
+  }
 }

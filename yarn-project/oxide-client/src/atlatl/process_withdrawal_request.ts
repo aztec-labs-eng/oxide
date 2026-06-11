@@ -13,6 +13,8 @@ import { computeWithdrawalWitness, fromPublished, signWithdrawFinalization } fro
 
 const WITHDRAW_ABI_ITEM = getAbiItem({ abi: TEEPortalAbi, name: 'withdraw' });
 const WITHDRAW_OPERATION_SELECTOR = toFunctionSelector(WITHDRAW_ABI_ITEM);
+const REFUND_WITHDRAWAL_ABI_ITEM = getAbiItem({ abi: TEEPortalAbi, name: 'refundWithdrawal' });
+const REFUND_WITHDRAWAL_OPERATION_SELECTOR = toFunctionSelector(REFUND_WITHDRAWAL_ABI_ITEM);
 
 /** Build a `Pool.processWithdrawals` request for a single withdrawal published in `txHash`'s
  *  burn tx. `archiveRoot` must point at a proven L1 checkpoint that includes the burn block.
@@ -99,4 +101,96 @@ function encodeWithdrawProcessData(args: {
     teeSignature: args.teeSignature,
   };
   return (WITHDRAW_OPERATION_SELECTOR + encodeAbiParameters(WITHDRAW_ABI_ITEM.inputs, [callArgs]).slice(2)) as Hex;
+}
+
+/** Build a `Pool.processWithdrawals` request for the refund branch — used after the Portal has
+ *  been frozen. */
+export async function buildProcessRefundWithdrawalRequest(
+  ctx: L1SubmitContext,
+  args: { txHash: TxHash; archiveRoot: Fr; withdrawalIndex: number; frozenPath?: Hex[] },
+): Promise<ProcessWithdrawalRequest> {
+  const inputs = await fromPublished(ctx.node, args.txHash, args.withdrawalIndex);
+  const archive = await resolveArchive(ctx.node, args.archiveRoot);
+  const witness = await computeWithdrawalWitness(ctx.portal, {
+    node: ctx.node,
+    contract: ctx.contract,
+    txHash: inputs.txHash,
+    l1Recipient: inputs.l1Recipient,
+    amount: inputs.amount,
+    processorTip: inputs.processorTip,
+    proverTip: inputs.proverTip,
+    randomness: inputs.randomness,
+  });
+  const finalization = await signWithdrawFinalization(ctx, {
+    txHash: inputs.txHash,
+    anchorBlockHash: inputs.anchorBlockHash,
+    withdrawalSignature: inputs.withdrawalSignature,
+    archive,
+    l1Recipient: inputs.l1Recipient,
+    amount: inputs.amount,
+    processorTip: inputs.processorTip,
+    proverTip: inputs.proverTip,
+    randomness: inputs.randomness,
+  });
+
+  const currentPath = witness.siblingPath.map(p => p.toString() as Hex);
+  const frozenPath = args.frozenPath ?? currentPath;
+
+  const processData = encodeRefundWithdrawalProcessData({
+    l1Recipient: inputs.l1Recipient,
+    amount: inputs.amount,
+    processorTip: inputs.processorTip,
+    proverTip: inputs.proverTip,
+    randomness: inputs.randomness,
+    epochNumber: BigInt(witness.epochNumber),
+    leafIndex: witness.leafIndex,
+    currentPath,
+    frozenPath,
+    withdrawalId: finalization.withdrawalId.toString() as Hex,
+    teeSignature: finalization.signature.toString() as Hex,
+  });
+
+  // The Pool stamps the freeze checkpoint into the Portal-returned context for refund operations,
+  // not the burn-block checkpoint — mirror that here so `_assertContextsMatch` succeeds.
+  const subsidyContext: RewardContext = {
+    operationSelector: REFUND_WITHDRAWAL_OPERATION_SELECTOR,
+    epochNumber: witness.epochNumber,
+    checkpointNumber: archive.checkpointNumber,
+    messageLeafIndex: witness.leafIndex,
+    tip: inputs.processorTip,
+  };
+
+  return { processData, subsidyContext };
+}
+
+function encodeRefundWithdrawalProcessData(args: {
+  l1Recipient: EthAddress;
+  amount: bigint;
+  processorTip: bigint;
+  proverTip: bigint;
+  randomness: Fr;
+  epochNumber: bigint;
+  leafIndex: bigint;
+  currentPath: Hex[];
+  frozenPath: Hex[];
+  withdrawalId: Hex;
+  teeSignature: Hex;
+}): Hex {
+  const callArgs = {
+    content: {
+      recipient: args.l1Recipient.toString() as Hex,
+      amount: args.amount,
+      processorTip: args.processorTip,
+      proverTip: args.proverTip,
+      randomness: args.randomness.toBigInt(),
+    },
+    epochNumber: args.epochNumber,
+    leafIndex: args.leafIndex,
+    currentPath: args.currentPath,
+    frozenPath: args.frozenPath,
+    withdrawalId: args.withdrawalId,
+    teeSignature: args.teeSignature,
+  };
+  return (REFUND_WITHDRAWAL_OPERATION_SELECTOR +
+    encodeAbiParameters(REFUND_WITHDRAWAL_ABI_ITEM.inputs, [callArgs]).slice(2)) as Hex;
 }

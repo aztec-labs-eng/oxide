@@ -232,9 +232,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Raised when `processWithdrawal` is invoked with a selector this Portal does not
   ///         route. The selector echoes back the unrecognised 4-byte tag.
   error UnsupportedOperation(bytes4 selector);
-  /// @notice Raised by `validateProverClaim` while the Outbox-membership verification path is
-  ///         pending. The prover-claim flow stays disabled at the Portal until the check lands.
-  error ValidateProverClaimNotImplemented();
 
   /// @notice Aztec-side wiring passed to the constructor as a struct so the constructor stays
   ///         under solc's stack-depth limit.
@@ -387,6 +384,10 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     $l2Portal = _l2Portal;
     $initialized = true;
     emit Initialized(_l2Portal);
+  }
+
+  function L2_PORTAL() external view override(ITippedPortal) returns (bytes32) {
+    return $l2Portal;
   }
 
   /**
@@ -785,20 +786,77 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     revert UnsupportedOperation(selector);
   }
 
-  /// @notice Pool-only view: confirm that the prover-claim payload anchors to an outbox insertion
-  ///         from the specified checkpoint and return the unique claim id plus the Portal-
-  ///         confirmed reward context.
-  /// @dev Stubbed pending the Outbox-membership precondition the Atlatl spec requires. Reverts so
-  ///      the prover-claim path fails closed until the verification is wired up.
-  function validateProverClaim(
-    bytes calldata /* _claimData */
-  )
+  /// @notice Validate Portal-specific prover-claim data and return the message content + a
+  ///         Portal-confirmed `RewardContext`. Dispatches on the 4-byte selector that prefixes
+  ///         `_claimData`: `withdraw` for pre-freeze TEE signatures, `refundWithdrawal` for
+  ///         freeze-archive TEE signatures.
+  function validateProverClaimContext(bytes calldata _claimData)
     external
     view
     override(ITippedPortal)
-    returns (bytes32, ITippedPortal.RewardContext memory)
+    returns (bytes32 messageContent, ITippedPortal.RewardContext memory portalContext)
   {
-    revert ValidateProverClaimNotImplemented();
+    bytes4 selector = Decoder.selectorOf(_claimData);
+
+    if (selector == ITEEPortal.withdraw.selector) {
+      ITEEPortal.ProverClaimArgs calldata args = Decoder.parseProverClaimWithdraw(_claimData);
+      return _validateWithdrawProverClaim(args);
+    }
+    if (selector == ITEEPortal.refundWithdrawal.selector) {
+      ITEEPortal.ProverClaimRefundWithdrawalArgs calldata args = Decoder.parseProverClaimRefundWithdrawal(_claimData);
+      return _validateRefundWithdrawalProverClaim(args);
+    }
+    revert UnsupportedOperation(selector);
+  }
+
+  function _validateWithdrawProverClaim(ITEEPortal.ProverClaimArgs calldata _args)
+    internal
+    view
+    returns (bytes32 messageContent, ITippedPortal.RewardContext memory portalContext)
+  {
+    // The withdraw branch covers messages whose TEE signature is over the per-checkpoint archive.
+    // After freeze, freeze-epoch messages have to go through `refundWithdrawal` so the snapshot
+    // membership check can run, hence strict `<`.
+    require(!$frozen || _args.epochNumber < $freezeEpochNumber, EpochAfterFreeze());
+
+    bytes32 archiveRoot = ROLLUP.archiveAt(_args.checkpointNumber);
+    require(archiveRoot != bytes32(0), UnknownCheckpoint());
+    bytes32 messageHash = Hash.sha256ToField(_buildWithdrawalMessage(_args.content));
+    _validateWithdrawalTeeSignature(archiveRoot, _args.withdrawalId, messageHash, _args.teeSignature);
+
+    messageContent = _withdrawalContentHash(_args.content);
+    portalContext = ITippedPortal.RewardContext({
+      operationSelector: ITEEPortal.withdraw.selector,
+      epochNumber: _args.epochNumber,
+      checkpointNumber: _args.checkpointNumber,
+      messageLeafIndex: _args.leafIndex,
+      tip: _args.content.proverTip
+    });
+  }
+
+  function _validateRefundWithdrawalProverClaim(ITEEPortal.ProverClaimRefundWithdrawalArgs calldata _args)
+    internal
+    view
+    returns (bytes32 messageContent, ITippedPortal.RewardContext memory portalContext)
+  {
+    require($frozen, NotFrozen());
+    // For epoch < freeze epoch, the check in _validateWithdrawProverClaim path is sufficient.
+    require(_args.epochNumber == $freezeEpochNumber, EpochAfterFreeze());
+
+    bytes32 messageHash = Hash.sha256ToField(_buildWithdrawalMessage(_args.content));
+    _validateWithdrawalTeeSignature($freezeArchive, _args.withdrawalId, messageHash, _args.teeSignature);
+
+    // Prove that the message sits under the out-hash captured at freeze time.
+    MerkleLib.verifyMembership(_args.frozenPath, messageHash, _args.leafIndex, $epochOutHashAtFreezeTime);
+
+    messageContent = _withdrawalContentHash(_args.content);
+    portalContext = ITippedPortal.RewardContext({
+      operationSelector: ITEEPortal.refundWithdrawal.selector,
+      epochNumber: _args.epochNumber,
+      checkpointNumber: _args.checkpointNumber,
+      messageLeafIndex: _args.leafIndex,
+      tip: _args.content.proverTip
+    });
   }
 
   /// @notice Release `_amount` of escrowed underlying to `_to`. Restricted to the Pool — the only
@@ -836,12 +894,20 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require($teeBindings[_tee].pcr0Hash != bytes32(0), UnregisteredTEE());
   }
 
-  function _buildWithdrawalMessage(WithdrawContent calldata _content)
+  function _buildWithdrawalMessage(WithdrawContent memory _content)
     internal
     view
     returns (DataStructures.L2ToL1Msg memory)
   {
-    bytes32 content = Hash.sha256ToField(
+    return DataStructures.L2ToL1Msg({
+      sender: DataStructures.L2Actor({actor: $l2Portal, version: ROLLUP_VERSION}),
+      recipient: DataStructures.L1Actor({actor: address(this), chainId: block.chainid}),
+      content: _withdrawalContentHash(_content)
+    });
+  }
+
+  function _withdrawalContentHash(WithdrawContent memory _content) internal pure returns (bytes32) {
+    return Hash.sha256ToField(
       abi.encodeWithSignature(
         "tippedWithdraw(address,uint256,uint256,uint256,uint256)",
         _content.recipient,
@@ -851,11 +917,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
         _content.randomness
       )
     );
-    return DataStructures.L2ToL1Msg({
-      sender: DataStructures.L2Actor({actor: $l2Portal, version: ROLLUP_VERSION}),
-      recipient: DataStructures.L1Actor({actor: address(this), chainId: block.chainid}),
-      content: content
-    });
   }
 
   function _validateWithdrawalTeeSignature(

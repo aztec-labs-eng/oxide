@@ -134,22 +134,25 @@ See [Prover Economics](#prover-economics) for how profitability is estimated.
 ### Pool APIs
 
 ```solidity
-struct ProverRewardContext {
+struct RewardContext {
   bytes4 operationSelector;
   uint256 epochNumber;
   uint256 checkpointNumber;
   uint256 messageLeafIndex;
-  uint256 proverTip;
+  uint256 tip;
 }
 
 struct ProverClaim {
   bytes claimData;
-  ProverRewardContext subsidyContext;
+  RewardContext subsidyContext;
+  uint256 proofLength;
+  bytes32[] path;
 }
 
 function claimProverRewards(
   address portal,
   address subsidyManager,
+  address prover,
   ProverClaim[] calldata claims,
   uint256 minProverReward
 ) external;
@@ -157,6 +160,7 @@ function claimProverRewards(
 function claimProverRewardsAllowingSkip(
   address portal,
   address subsidyManager,
+  address prover,
   ProverClaim[] calldata claims,
   uint256 minProverReward
 ) external;
@@ -164,22 +168,26 @@ function claimProverRewardsAllowingSkip(
 
 All claims in a batch target the same Portal/token and use the same caller-selected SubsidyManager. If a prover wants to claim rewards for multiple tokens or through multiple SubsidyManagers, it calls the Pool once per Portal/token/SubsidyManager combination.
 
-`claimData` is interpreted only by the Portal.
+The reward is always paid to `prover`. Any address may submit the transaction on behalf of the prover.
+
+`claimData` is interpreted only by the Portal. The caller-supplied `subsidyContext`, `proofLength`, and path are used by the Pool for early subsidy checks and prover-eligibility checks.
 
 `minProverReward` is the prover's per-claim minimum acceptable reward.
 
 ### Prover Reward Precheck
 
-Before running the generic eligibility checks or calling the Portal, the Pool uses the prover-supplied subsidy context to query the caller-selected SubsidyManager and enforce the prover's minimum acceptable reward.
+Before calling the Portal, the Pool uses Pool-visible proof state to derive `L` and `proverShareFraction`, then uses the caller-supplied `subsidyContext` to query the selected SubsidyManager and enforce the prover's minimum acceptable reward.
 
-The Pool maintains the running `totalSubsidy` while processing the batch and passes the current accumulated subsidy amount to the SubsidyManager.
+The Pool maintains the running `totalSubsidy` while processing the batch and passes the current accumulated subsidy amount to the selected SubsidyManager.
 
 ```solidity
-extraProverSubsidy = subsidyManager.proverSubsidy(subsidyContext, totalSubsidy);
+subEpoch = RewardLib.subEpoch[claim.proofLength];
+
+extraProverSubsidy = subsidyManager.proverSubsidy(claim.subsidyContext, totalSubsidy);
 
 proverShareFraction = subEpoch.shares[prover] / subEpoch.summedShares;
 
-expectedClaim = (subsidyContext.proverTip + extraProverSubsidy) * proverShareFraction;
+expectedClaim = (claim.subsidyContext.tip + extraProverSubsidy) * proverShareFraction;
 
 require(expectedClaim >= minProverReward);
 ```
@@ -188,7 +196,7 @@ For `claimProverRewards`, failure reverts the whole batch.
 
 For `claimProverRewardsAllowingSkip`, failure skips the current claim and continues processing the rest of the batch without calling the Portal.
 
-The Pool later checks the prover-supplied context against the values returned by `portal.validateProverClaim` and reverts the whole batch if they do not match.
+The caller-supplied context is only an early profitability and subsidy-policy input. Before tracking the claim or releasing rewards, the Pool calls the Portal, reconstructs the authoritative context, and checks that it matches `claim.subsidyContext`.
 
 ### Eligibility Rule
 
@@ -219,28 +227,32 @@ L = 12
 
 Later proofs that also contain the withdrawal do not receive the withdrawal's prover tip, because they did not make the withdrawal consumable earlier.
 
+The claimant supplies `proofLength` explicitly because the eligible proof length can be greater than the checkpoint position `P` that emitted the message. The Pool validates that this supplied length is the first submitted length covering `P`.
+
 ### Eligibility Verification
 
 1. Confirm the epoch is closed:
 
 ```solidity
-epoch = subsidyContext.epochNumber;
+epoch = claim.subsidyContext.epochNumber;
 Rollup.getCurrentEpoch() > epoch
 ```
 
 This ensures the set of provers that submitted the eligible proof length is final, so the Pool can compute each prover's proportional share using a stable `subEpoch[L]`.
 
-2. Derive the checkpoint position `P` from `subsidyContext.messageLeafIndex` within the epoch tree:
+2. Derive the checkpoint position `P` from `claim.subsidyContext.messageLeafIndex` within the epoch tree:
 
 ```solidity
-checkpointIndex = subsidyContext.messageLeafIndex >> (path.length - OUT_HASH_TREE_HEIGHT);
+checkpointIndex = claim.subsidyContext.messageLeafIndex >> (claim.path.length - OUT_HASH_TREE_HEIGHT);
 P = checkpointIndex + 1;
 ```
 
-3. Establish `L` is the smallest submitted length covering it:
+3. Validate that the supplied `proofLength` is the smallest submitted length covering `P`:
 
-- check `subEpoch[L].summedShares > 0`
-- check `Outbox.epochs[epoch].roots[L' - 1] == 0` for every `L'` in `[P, L-1]`
+- check `claim.proofLength <= MAX_CHECKPOINTS_PER_EPOCH`
+- check `claim.proofLength >= P`
+- check `subEpoch[claim.proofLength].summedShares > 0`
+- check `Outbox.epochs[epoch].roots[L' - 1] == 0` for every `L'` in `[P, claim.proofLength - 1]`
 
 > **Why check `Outbox.epochs[epoch].roots[L' - 1] == 0`?**
 > `subEpoch[length]` is updated for every accepted proof submission of that length. However, `Outbox.epochs[epoch].roots[length - 1]` is only written when the proof extends the currently proven tip of the epoch. So if a shorter proof is submitted after a longer proof, subEpoch[length] will record the prover id, but roots[length - 1] in the Outbox will remain zero.
@@ -248,21 +260,36 @@ P = checkpointIndex + 1;
 4. Verify that the prover is in the set:
 
 ```solidity
-getHasSubmitted(subsidyContext.epochNumber, L, prover)
+getHasSubmitted(epoch, claim.proofLength, prover)
 ```
 
-5. Ask the Portal to validate the Portal-specific message:
+5. Ask the Portal to validate the prover-claim context:
 
 ```solidity
-(claimId, portalContext) = portal.validateProverClaim(claimData);
+(messageContent, portalContext) = portal.validateProverClaimContext(claim.claimData);
 ```
 
-The Portal checks that the message was inserted into the Outbox from the specified checkpoint, then returns `claimId` and the Portal-confirmed `ProverRewardContext`.
+For an Oxide-style Portal, this validation includes verifying the TEE signature associated with the withdrawal.
 
-6. Enforce that the Portal-confirmed facts match the subsidy context:
+The Portal parses the Portal-specific claim data and returns the message content and the prover reward context.
+
+The Pool reconstructs the standard `L2ToL1Msg` envelope from registered Portal metadata, then checks the Portal-confirmed reward context:
 
 ```solidity
-require(portalContext == subsidyContext);
+message = L2ToL1Msg({
+  sender: L2Actor({actor: portal.l2Bridge, version: ROLLUP_VERSION}),
+  recipient: L1Actor({actor: portal, chainId: block.chainid}),
+  content: messageContent
+});
+
+require(portalContext == claim.subsidyContext);
+```
+
+6. Verify that the reconstructed message was inserted into the Outbox at the claimed epoch and leaf, and that the leaf belongs to the claimed checkpoint:
+
+```solidity
+OUTBOX.verifyMembership(message, Epoch.wrap(epoch), claim.subsidyContext.messageLeafIndex, claim.path);
+require(checkpointNumberForLeaf(claim.subsidyContext.messageLeafIndex) == claim.subsidyContext.checkpointNumber);
 ```
 
 ### Reward Attribution
@@ -270,7 +297,7 @@ require(portalContext == subsidyContext);
 1. Retrieve the reward bucket:
 
 ```solidity
-subEpoch = RewardLib.subEpoch[L]
+subEpoch = RewardLib.subEpoch[claim.proofLength]
 ```
 
 2. Compute prover's share:
@@ -282,21 +309,25 @@ proverShareFraction = subEpoch.shares[prover] / subEpoch.summedShares;
 3. Split the reward proportionally:
 
 ```text
-claimableTip = totalProverTip * proverShareFraction
-claimableSubsidy = totalProverSubsidy * proverShareFraction
+claimableTip = proverTip * proverShareFraction
+claimableSubsidy = extraProverSubsidy * proverShareFraction
 ```
 
 ### Claim Tracking
 
-The Pool tracks claims per `(portal, epoch, claimId, prover)`:
+The Pool is tied to a specific Rollup/Outbox version, so it can compute the same leaf id as the Outbox, which is unique within an epoch:
 
 ```solidity
-mapping(address portal => mapping(uint256 epoch => mapping(bytes32 claimId => mapping(address prover => bool)))) claimed;
+leafId = computeLeafId(message, claim.subsidyContext.messageLeafIndex);
 ```
 
-This prevents the same prover from claiming the same withdrawal reward more than once, while still allowing multiple provers with shares in the eligible reward bucket to claim their proportional rewards. Including `portal` prevents one Portal from invalidating another Portal's message or colliding with another Portal's `claimId`.
+The Pool tracks claims per `(portal, epoch, leafId, prover)`:
 
-The Portal is responsible for creating a unique `claimId` for each withdrawal.
+```solidity
+mapping(address portal => mapping(uint256 epoch => mapping(bytes32 leafId => mapping(address prover => bool)))) claimed;
+```
+
+This prevents the same prover from claiming the same withdrawal reward more than once, while still allowing multiple provers with shares in the eligible reward bucket to claim their proportional rewards. Including `portal` prevents one Portal from invalidating another Portal's message or colliding with another Portal's `leafId`.
 
 Prover reward claims are independent of the withdrawal finalization path. If the owner finalizes directly through the Portal, eligible provers can still claim the prover tip because the proof already made the withdrawal consumable.
 
@@ -374,17 +405,17 @@ See [Processor Economics](#processor-economics) for how profitability is estimat
 ### Pool APIs
 
 ```solidity
-struct ProcessorRewardContext {
+struct RewardContext {
   bytes4 operationSelector;
   uint256 epochNumber;
   uint256 checkpointNumber;
   uint256 messageLeafIndex;
-  uint256 processorTip;
+  uint256 tip;
 }
 
 struct ProcessWithdrawalRequest {
   bytes processData;
-  ProcessorRewardContext subsidyContext;
+  RewardContext subsidyContext;
 }
 
 function processWithdrawals(
@@ -425,7 +456,7 @@ The SubsidyManager uses the context to determine the subsidy amount. See [Subsid
 2. Pre-check the processor's per-withdrawal minimum using the context tip:
 
 ```text
-expectedProcessorReward = subsidyContext.processorTip + extraProcessorSubsidy
+expectedProcessorReward = subsidyContext.tip + extraProcessorSubsidy
 ```
 
 ```solidity
@@ -455,7 +486,7 @@ require(portalContext == subsidyContext);
 5. Accumulate processor tips and subsidies separately:
 
 ```solidity
-totalProcessorTip += portalContext.processorTip;
+totalProcessorTip += portalContext.tip;
 totalProcessorSubsidy += extraProcessorSubsidy;
 ```
 
@@ -485,15 +516,18 @@ The Pool talks to each Portal through a generic tipped-Portal interface:
 
 ```solidity
 interface ITippedPortal {
-  function processWithdrawal(bytes calldata processData) external returns (ProcessorRewardContext memory portalContext);
-  function validateProverClaim(bytes calldata claimData) external view returns (bytes32 claimId, ProverRewardContext memory portalContext);
+  function token() external view returns (IERC20);
+  function l2Bridge() external view returns (bytes32);
+  function pool() external view returns (address);
+  function processWithdrawal(bytes calldata processData) external returns (RewardContext memory portalContext);
+  function validateProverClaimContext(bytes calldata claimData) external view returns (bytes32 messageContent, RewardContext memory portalContext);
   function release(uint256 amount, address to) external;
 }
 ```
 
-Withdrawal processing and prover claim validation are Portal-specific. `processWithdrawal` returns a Portal-confirmed `ProcessorRewardContext`, and `validateProverClaim` returns a Portal-confirmed `ProverRewardContext`.
+Withdrawal processing and prover-claim context construction are Portal-specific. Both return a Portal-confirmed `RewardContext`. `validateProverClaimContext` validates Portal-specific claim data and returns the message content.
 
-For an Oxide-style Portal, `processWithdrawal` dispatches based on the first 4 bytes of `processData`, decodes the remaining bytes, and calls the corresponding function. In contrast, `validateProverClaim` only verifies that the message was inserted into the Outbox from the specified checkpoint.
+For an Oxide-style Portal, `processWithdrawal` dispatches based on the first 4 bytes of `processData`, decodes the remaining bytes, and calls the corresponding function. `validateProverClaimContext` returns the same message content the Portal uses for normal withdrawal processing.
 
 The Portal transfers the recipient amount with tips deducted:
 
@@ -542,6 +576,8 @@ Note that direct execution does not entitle the caller to the prover tip. Prover
 Subsidies are funded by SubsidyManager contracts. The Pool is not bound to a single SubsidyManager; processors and provers choose which SubsidyManager to use for each batch.
 
 Subsidy funds are held in the selected SubsidyManager, not in the Portal or Pool. This keeps Portal accounting focused on custody and user-funded tips and lets different subsidy providers coexist.
+
+The Pool does not guarantee the correctness, solvency, or behavior of a selected SubsidyManager. Callers are responsible for selecting a SubsidyManager they trust to calculate and release subsidies correctly.
 
 ### Subsidy Allocation
 
@@ -714,16 +750,18 @@ Deployment order:
 
 During Portal registration, the Pool enforces the one-Portal-per-token invariant.
 
-The Pool reads the Portal's underlying token:
+The Pool reads the Portal's underlying token and L2 bridge:
 
 ```solidity
 IERC20 token = portal.token();
+bytes32 l2Bridge = portal.l2Bridge();
 ```
 
 Then it verifies:
 
 ```solidity
 require(address(token) != address(0), InvalidToken());
+require(l2Bridge != bytes32(0), InvalidL2Bridge());
 require(address(portalFor[token]) == address(0), PortalAlreadyRegisteredForToken());
 require(portal.tipPool() == address(this), WrongTipPool());
 ```
@@ -733,6 +771,7 @@ If these checks pass, the Pool caches:
 ```solidity
 portalFor[token] = portal;
 tokenOf[portal] = token;
+l2BridgeOf[portal] = l2Bridge;
 isRegistered[portal] = true;
 ```
 
@@ -740,6 +779,7 @@ This gives the system the invariant:
 
 - token -> at most one registered Portal
 - Portal -> exactly one underlying token
+- Portal -> exactly one registered L2 bridge
 
 The `portal.tipPool() == address(this)` check is only required at registration. During processing, the Portal itself enforces that only its configured Pool can call privileged functions.
 
@@ -792,11 +832,13 @@ A component can provide a marketplace or relay layer where users publish prepare
   - Support `refundWithdrawal`.
   - Support refunds with Noir proofs: `refundFrozenNotes`, `refundFrozenDeposit`, and `refundUnprocessedDeposit`
     - Add processor tip to the public inputs.
-- Implement Portal prover claim handling.
-  - Validate the message is inserted to the Outbox from the specific checkpoint.
+- Implement Portal prover claim dispatch.
+  - Support regular withdrawals and `refundWithdrawal`.
+  - Check the TEE signature required by those flows.
+  - Return message content and the Portal-confirmed `RewardContext`.
 - Implement Pool registration.
   - Register one Portal per token.
-  - Cache token-to-Portal and Portal-to-token mappings.
+  - Cache token-to-Portal, Portal-to-token, and Portal-to-L2-bridge mappings.
   - Check that the Portal points back to the Pool.
 - Implement Pool batch withdrawal processing.
   - Query processor subsidies before calling the Portal.
@@ -804,10 +846,11 @@ A component can provide a marketplace or relay layer where users publish prepare
   - Compare Portal-returned context against processor-supplied context.
   - Batch-release processor tips and subsidies after successful processing.
 - Implement Pool batch prover claims.
-  - Query prover subsidies before calling the Portal.
-  - Enforce `minProverReward` before Portal calls.
+  - Query prover subsidies and enforce `minProverReward` before continuing.
+  - Call `validateProverClaimContext`, reconstruct the `L2ToL1Msg`, and compare the returned `RewardContext` against the caller-supplied context.
+  - Verify the `L2ToL1Msg` is included in the claimed Outbox leaf/checkpoint.
   - Validate shortest-proof eligibility and prover shares.
-  - Track claims by `(portal, epoch, claimId, prover)`.
+  - Compute `leafId` and track claims by `(portal, epoch, leafId, prover)`.
   - Batch-release prover tips and subsidies after successful claims.
 - Create an example SubsidyManager.
   - Support processor and prover reward targets.

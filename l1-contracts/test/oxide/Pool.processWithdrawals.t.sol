@@ -72,7 +72,7 @@ contract PoolProcessWithdrawalsTest is TEEPortalBase {
   {
     // Build a sibling Pool that never registered the default portal. Calling its
     // processWithdrawals must reject.
-    Pool fresh = new Pool(subsidyManager, OWNER);
+    Pool fresh = new Pool(subsidyManager, IRollup(address(rollup)), OWNER);
     Pool.ProcessWithdrawalRequest[] memory batch = new Pool.ProcessWithdrawalRequest[](0);
 
     vm.expectRevert(Pool.PortalNotRegistered.selector);

@@ -1,11 +1,19 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import type { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
+import type { TxReceipt } from '@aztec/stdlib/tx';
 
-import { buildProcessWithdrawalRequest } from '@oxide/oxide-client/atlatl/index.js';
+import {
+  buildProcessRefundWithdrawalRequest,
+  buildProcessWithdrawalRequest,
+  buildProverClaim,
+  buildRefundProverClaim,
+} from '@oxide/oxide-client/atlatl/index.js';
 import { getFrozenNotesRefundCandidates } from '@oxide/oxide-client/frozen_notes.js';
 
 import { jest } from '@jest/globals';
 
+import { Portal } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
@@ -39,66 +47,169 @@ describe('e2e_tipped_withdrawal', () => {
 
   afterAll(() => rollupSetup.teardown());
 
-  it(
-    'pays L1 recipient the amount minus tips and leaves prover tip in the Portal escrow',
-    async () => {
-      const portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
-      expect(await portal.getPortalBalance()).toBe(0n);
+  describe('Regular withdrawal', () => {
+    let portal: Portal;
+    let receipt: TxReceipt;
+    let archiveRoot: Awaited<ReturnType<RollupSetup['ensureArchiveRootForReceipt']>>;
+    let bobBalanceBefore: bigint;
+    let processorBalanceBefore: bigint;
+
+    beforeAll(async () => {
+      portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
       logger.info('Alice deposits and claims');
       const { messageSecret, event } = await portal.deposit(alice, DEPOSIT_AMOUNT);
       const { leafIndex: messageLeafIndex, messageKey } = event!;
       await rollupSetup.makeInboxMessageConsumable(messageKey);
       await portal.claim(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex, messageKey);
-      expect(await portal.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT);
-      expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT);
 
-      logger.info('Alice transfers to Bob on L2');
-      await portal.transfer(alice, bob, DEPOSIT_AMOUNT);
-      expect(await portal.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT);
-
-      const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
-      const processorBalanceBefore = await portal.getPublicTokenBalance(processorAddress);
+      bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
+      processorBalanceBefore = await portal.getPublicTokenBalance(processorAddress);
 
       logger.info(
-        `Bob initiates a withdraw of ${DEPOSIT_AMOUNT} with processorTip=${PROCESSOR_TIP}, proverTip=${PROVER_TIP}`,
+        `Alice initiates a withdraw of ${DEPOSIT_AMOUNT} with processorTip=${PROCESSOR_TIP}, proverTip=${PROVER_TIP}`,
       );
-      const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
+      const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
+      receipt = initiation.receipt;
+      archiveRoot = await rollupSetup.ensureArchiveRootForReceipt(receipt);
+    }, TIMEOUT);
 
-      expect(await portal.getPrivateBalance(bob)).toBe(0n);
-      expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(bobBalanceBefore);
+    it(
+      'pays L1 recipient the amount minus tips and releases the escrowed processor tip through Pool',
+      async () => {
+        logger.info('Finalising on L1 through Pool.processWithdrawals');
+        const request = await buildProcessWithdrawalRequest(
+          {
+            portal: portal.portal,
+            node: rollupSetup.context.aztecNode,
+            signer: portal.signer,
+            contract: portal.contract.address,
+          },
+          { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0 },
+        );
 
-      logger.info('Finalising on L1 through Pool.processWithdrawals');
-      const archiveRoot = await rollupSetup.ensureArchiveRootForReceipt(initiation.receipt);
-      const request = await buildProcessWithdrawalRequest(
-        {
-          portal: portal.portal,
-          node: rollupSetup.context.aztecNode,
-          signer: portal.signer,
-          contract: portal.contract.address,
-        },
-        { txHash: initiation.receipt.txHash, archiveRoot, withdrawalIndex: 0 },
+        await portal.pool.processWithdrawals(portal.portal.address, [request], 0n, { waitForReceipt: true });
+
+        expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NET_AMOUNT);
+        expect((await portal.getPublicTokenBalance(processorAddress)) - processorBalanceBefore).toBe(PROCESSOR_TIP);
+        expect(await portal.getPortalBalance()).toBe(PROVER_TIP);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'releases the escrowed prover tip through Pool',
+      async () => {
+        logger.info('Resolving prover address + proof length from rollup events / hasSubmitted');
+        const { prover, proofLength } = await rollupSetup.findProverSubmissionForReceipt(receipt);
+        const proverBalanceBefore = await portal.getPublicTokenBalance(prover);
+
+        logger.info(`Claiming prover tip on behalf of ${prover.toString()} (proofLength=${proofLength})`);
+        const proverClaim = await buildProverClaim(
+          {
+            portal: portal.portal,
+            node: rollupSetup.context.aztecNode,
+            signer: portal.signer,
+            contract: portal.contract.address,
+          },
+          { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0, prover, proofLength },
+        );
+        await portal.pool.processProverClaims(portal.portal.address, prover, [proverClaim], 0n, {
+          waitForReceipt: true,
+        });
+
+        expect((await portal.getPublicTokenBalance(prover)) - proverBalanceBefore).toBe(PROVER_TIP);
+        expect(await portal.getPortalBalance()).toBe(0n);
+      },
+      TIMEOUT,
+    );
+  });
+
+  describe('Refund withdrawal', () => {
+    let portal: Portal;
+    let receipt: TxReceipt;
+    let freezeArchiveRoot: Fr;
+    let bobBalanceBefore: bigint;
+    let processorBalanceBefore: bigint;
+
+    beforeAll(async () => {
+      portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
+
+      logger.info('Alice deposits and claims');
+      const { messageSecret, event } = await portal.deposit(alice, DEPOSIT_AMOUNT);
+      const { leafIndex: messageLeafIndex, messageKey } = event!;
+      await rollupSetup.makeInboxMessageConsumable(messageKey);
+      await portal.claim(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex, messageKey);
+
+      bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
+      processorBalanceBefore = await portal.getPublicTokenBalance(processorAddress);
+
+      logger.info(
+        `Alice initiates a withdraw of ${DEPOSIT_AMOUNT} with processorTip=${PROCESSOR_TIP}, proverTip=${PROVER_TIP}`,
       );
+      const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
+      await rollupSetup.waitForReceiptProven(initiation.receipt);
+      receipt = initiation.receipt;
 
-      await portal.pool.processWithdrawals(portal.portal.address, [request], 0n, { waitForReceipt: true });
+      logger.info('Freezing the Portal — refund branch becomes the only path for this epoch');
+      freezeArchiveRoot = await portal.freeze();
+      // Freeze captures the current proven checkpoint without producing an L2 block, so no
+      // witness-reference successor exists yet. Nudge the sequencer before `resolveArchive` in
+      // the refund builders runs.
+      await portal.ensureFreezeArchiveResolvable();
+    }, TIMEOUT);
 
-      // Recipient gets `amount - tips`; processor gets the processor tip; the prover tip stays
-      // in escrow waiting for the future prover-claim flow.
-      expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NET_AMOUNT);
-      expect((await portal.getPublicTokenBalance(processorAddress)) - processorBalanceBefore).toBe(PROCESSOR_TIP);
-      expect(await portal.getPortalBalance()).toBe(PROVER_TIP);
-    },
-    TIMEOUT,
-  );
+    it(
+      'pays L1 recipient the amount minus tips and releases the escrowed processor tip through Pool',
+      async () => {
+        logger.info('Finalising on L1 through Pool.processWithdrawals (refund branch)');
+        const request = await buildProcessRefundWithdrawalRequest(
+          {
+            portal: portal.portal,
+            node: rollupSetup.context.aztecNode,
+            signer: portal.signer,
+            contract: portal.contract.address,
+          },
+          { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0 },
+        );
 
-  // The three refund flows below each dispatch through `Pool.processWithdrawals` rather than
-  // calling the portal directly: with a non-zero `processorTip` the portal's
-  // `_enforceDirectCallRule` rejects direct calls, so the Pool dispatch path is the only way to
-  // finalize a tipped refund. Each test asserts the same accounting shape as the tipped-withdrawal
-  // test above: the L1 recipient receives `amount - processorTip`, the Pool ships the processor
-  // tip to `msg.sender` out of the Portal's escrow via `release`, and the residual escrow equals
-  // whatever was left unmoved.
+        await portal.pool.processWithdrawals(portal.portal.address, [request], 0n, { waitForReceipt: true });
+
+        expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NET_AMOUNT);
+        expect((await portal.getPublicTokenBalance(processorAddress)) - processorBalanceBefore).toBe(PROCESSOR_TIP);
+        expect(await portal.getPortalBalance()).toBe(PROVER_TIP);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'releases the escrowed prover tip through Pool',
+      async () => {
+        logger.info('Resolving prover address + proof length from rollup events / hasSubmitted');
+        const { prover, proofLength } = await rollupSetup.findProverSubmissionForReceipt(receipt);
+        const proverBalanceBefore = await portal.getPublicTokenBalance(prover);
+
+        logger.info(`Building refund prover claim for ${prover.toString()} (proofLength=${proofLength})`);
+        const proverClaim = await buildRefundProverClaim(
+          {
+            portal: portal.portal,
+            node: rollupSetup.context.aztecNode,
+            signer: portal.signer,
+            contract: portal.contract.address,
+          },
+          { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, prover, proofLength },
+        );
+        await portal.pool.processProverClaims(portal.portal.address, prover, [proverClaim], 0n, {
+          waitForReceipt: true,
+        });
+
+        expect((await portal.getPublicTokenBalance(prover)) - proverBalanceBefore).toBe(PROVER_TIP);
+        expect(await portal.getPortalBalance()).toBe(0n);
+      },
+      TIMEOUT,
+    );
+  });
 
   it(
     'frozen-notes refund with processor tip: recipient nets amount minus tip, processor receives the tip',

@@ -104,7 +104,7 @@ contract DeployPortal is Script {
     vm.startBroadcast();
 
     SubsidyManager subsidyManagerContract = new SubsidyManager();
-    Pool poolContract = new Pool(subsidyManagerContract, i.owner);
+    Pool poolContract = new Pool(subsidyManagerContract, i.rollup, i.owner);
     FrozenNotesRefundVerifier notesVerifier = new FrozenNotesRefundVerifier();
     FrozenDepositRefundVerifier depositVerifier = new FrozenDepositRefundVerifier();
     UnprocessedDepositRefundVerifier unprocessedVerifier = new UnprocessedDepositRefundVerifier();

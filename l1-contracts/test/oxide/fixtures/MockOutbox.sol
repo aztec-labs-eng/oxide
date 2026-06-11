@@ -20,10 +20,16 @@ contract MockOutbox is IOutbox {
   Call[] public calls;
   bool public shouldRevert;
   bytes public revertData;
+  mapping(uint256 epoch => bytes32 root) internal roots;
+  uint256 public VERSION = 7;
 
   function primeRevert(bytes calldata _data) external {
     shouldRevert = true;
     revertData = _data;
+  }
+
+  function setRoot(uint256 _epoch, bytes32 _root) external {
+    roots[_epoch] = _root;
   }
 
   function consume(
@@ -62,7 +68,7 @@ contract MockOutbox is IOutbox {
     return false;
   }
 
-  function getRootData(Epoch) external pure returns (bytes32) {
-    return bytes32(0);
+  function getRootData(Epoch _epoch) external view returns (bytes32) {
+    return roots[Epoch.unwrap(_epoch)];
   }
 }

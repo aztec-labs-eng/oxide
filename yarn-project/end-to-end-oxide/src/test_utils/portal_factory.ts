@@ -221,7 +221,12 @@ export class PortalFactory {
 
     const owner = EthAddress.fromString(l1Client.account.address);
     const subsidyManagerAddress = await deploySubsidyManager(l1Client);
-    const poolAddress = await deployPool(l1Client, subsidyManagerAddress, owner);
+    const poolAddress = await deployPool(
+      l1Client,
+      subsidyManagerAddress,
+      EthAddress.fromString(rollupAddress.toString()),
+      owner,
+    );
     const portal = await deployTeePortal(l1Client, {
       owner,
       pool: poolAddress,

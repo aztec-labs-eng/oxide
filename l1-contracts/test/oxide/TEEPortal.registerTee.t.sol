@@ -118,6 +118,7 @@ contract TEEPortalRegisterTEETest is Test {
     inbox = new MockInbox();
     outbox = new MockOutbox();
     rollup = new MockRollup();
+    rollup.setOutbox(IOutbox(address(outbox)));
     registry = new MockRegistry();
     frozenNotesRefundVerifier = new MockProofVerifier();
     frozenDepositRefundVerifier = new MockProofVerifier();
@@ -125,7 +126,7 @@ contract TEEPortalRegisterTEETest is Test {
 
     portal = new TEEPortal(
       OWNER,
-      address(new Pool(new SubsidyManager(), OWNER)),
+      address(new Pool(new SubsidyManager(), IRollup(address(rollup)), OWNER)),
       testCertManager,
       INitroValidator(address(nitroValidator)),
       IERC20(address(underlying)),
