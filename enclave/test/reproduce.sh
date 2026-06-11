@@ -28,9 +28,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENCLAVE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-# Placeholders are valid-shaped but not a real bridge context. They DO NOT produce
+# Placeholders are valid-shaped but not a real portal context. They DO NOT produce
 # a deployable EIF; they only let the byte-equality check run in isolation. A real
-# deploy bakes the actual bridge context (portal, chain id, L2 token, rollup
+# deploy bakes the actual portal context (portal, chain id, L2 token, rollup
 # version) into the image at the 03-enclave step.
 export PORTAL_ADDRESS="${PORTAL_ADDRESS:-0x0000000000000000000000000000000000000000}"
 export L1_CHAIN_ID="${L1_CHAIN_ID:-11155111}"

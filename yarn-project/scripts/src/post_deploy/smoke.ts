@@ -20,7 +20,7 @@ import { requireEnv } from '../lib/env.js';
 import { setupContext } from '../lib/setup.js';
 
 /**
- * Post-deploy smoke for one version. Verifies the just-deployed bridge end-to-end:
+ * Post-deploy smoke for one version. Verifies the just-deployed portal end-to-end:
  *
  *   1. `GET /health` on the TEE proxy returns 200.
  *   2. A deposit → claim round-trip against the new portal lands on the version's operator account

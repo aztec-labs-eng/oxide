@@ -1,4 +1,4 @@
-// A single bridge instance: one set of L1 contracts (OxideTestERC20 + TEEPortal +
+// A single portal instance: one set of L1 contracts (OxideTestERC20 + TEEPortal +
 // FrozenNotes/FrozenDeposit refund verifiers), one
 // L2 `AssertedTokenContract`, and one TEE signer. Token operations delegate to `@oxide/oxide-client/operations`
 // so the production wire-up (reset_randomness_index, strict-mode capsule, BatchCall layout) is what's tested.
@@ -18,17 +18,17 @@ import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
-import type { BridgeContext, TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import type { GetContractReturnType } from 'viem';
 
 import { AssertedTokenContract } from '../../artifacts/AssertedToken.js';
-import type { DeployedBridgeL1Contracts } from './bridge_factory.js';
 import { buildInboxSiblingPath } from './inbox_sibling_path.js';
+import type { DeployedPortalL1Contracts } from './portal_factory.js';
 import type { RollupSetup } from './rollup_setup.js';
 
 /**
- * Build the `(nullified) => SpendMetadata` callback the bridge ops + helpers expect. Looks the
+ * Build the `(nullified) => SpendMetadata` callback the portal ops + helpers expect. Looks the
  * note's owner up in `initialFundedAccounts` and delegates to oxide-client's `buildSpendMetadata`
  * with the nullification effect's `creationTxHash`. Bound to a fixed account list so tests just
  * pass the resolver around without re-doing the lookup boilerplate per call site.
@@ -56,11 +56,11 @@ export interface FreezeResult {
 }
 
 /**
- * A single bridge instance produced by `BridgeFactory.deployBridge(...)`. Bound to one set of L1 contracts
+ * A single portal instance produced by `PortalFactory.deployPortal(...)`. Bound to one set of L1 contracts
  * (OxideTestERC20 + TEEPortal + FrozenNotes/FrozenDeposit refund verifiers), one L2 `AssertedTokenContract`,
  * and one TEE signer; uses the supplied `RollupSetup` for shared rollup/accounts/wallet/aztecNode access.
  */
-export class Bridge {
+export class Portal {
   readonly frozenNotesRefundVerifierAddress: EthAddress;
   readonly frozenDepositRefundVerifierAddress: EthAddress;
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
@@ -70,19 +70,19 @@ export class Bridge {
   readonly resolveSpendMetadata: SpendMetadataResolver;
   /**
    * Buffer of operations staged by {@link claimOps}/{@link transferOps}/{@link withdrawOps},
-   * to be flushed in one tx by {@link submit}. The buffer is per-bridge so a single test can
+   * to be flushed in one tx by {@link submit}. The buffer is per-portal so a single test can
    * mix calls without a per-batch builder object — call `submit` to drain it.
    */
   private pendingOperations: l2Ops.Operation[] = [];
 
   constructor(
     private readonly rollupSetup: RollupSetup,
-    l1Contracts: DeployedBridgeL1Contracts,
+    l1Contracts: DeployedPortalL1Contracts,
     /** Deployed L2 token contract bound to the L1 portal. */
     public readonly contract: AssertedTokenContract,
-    /** Bridge identity bound at signer construction time. */
-    public readonly bridgeContext: BridgeContext,
-    /** TEE signer paired with the bridge, already registered on L1 and consumed on L2. */
+    /** Portal identity bound at signer construction time. */
+    public readonly portalContext: PortalContext,
+    /** TEE signer paired with the portal, already registered on L1 and consumed on L2. */
     public readonly signer: TeeSigner,
     /** Aztec address that deployed the L2 contract and consumed the TEE registration. */
     public readonly deployer: AztecAddress,
@@ -177,7 +177,7 @@ export class Bridge {
    */
   async submit(from: AztecAddress): Promise<l2Ops.SubmitResult> {
     if (this.pendingOperations.length === 0) {
-      throw new Error('Bridge.submit: no operations staged - call claimOps/transferOps/withdrawOps first');
+      throw new Error('Portal.submit: no operations staged - call claimOps/transferOps/withdrawOps first');
     }
     const operations = this.pendingOperations;
     this.pendingOperations = [];
@@ -229,7 +229,7 @@ export class Bridge {
   async getFrozenArchiveRoot(): Promise<Fr> {
     const root = await this.portal.getFreezeArchive();
     if (root.equals(Fr.ZERO)) {
-      throw new Error('Bridge not frozen');
+      throw new Error('Portal not frozen');
     }
     return root;
   }
@@ -237,7 +237,7 @@ export class Bridge {
   /**
    * Read the frozen archive from the portal as a full `ArchiveRef` — it's the rollup's current
    * proven checkpoint at freeze time and what `refundFrozenNotes` will verify against. Used by
-   * the refund test that drives `buildFrozenNotesRefundProof` directly; the regular bridge helpers
+   * the refund test that drives `buildFrozenNotesRefundProof` directly; the regular portal helpers
    * only need the root and route through `ensureFreezeArchiveResolvable` instead.
    */
   async getFrozenArchive(): Promise<ArchiveRef> {
@@ -385,7 +385,7 @@ export class Bridge {
     };
   }
 
-  /** Read `owner`'s private bridged-token balance by simulating `balance_of_private` as `owner`. */
+  /** Read `owner`'s private portal-token balance by simulating `balance_of_private` as `owner`. */
   async getPrivateBalance(owner: AztecAddress): Promise<bigint> {
     return (await this.contract.methods.balance_of_private(owner).simulate({ from: owner })).result;
   }
@@ -396,10 +396,10 @@ export class Bridge {
   }
 
   /**
-   * Read the L1 portal's underlying ERC20 balance — the total amount currently locked in this bridge.
+   * Read the L1 portal's underlying ERC20 balance — the total amount currently locked in this portal.
    * Increases on `deposit`, decreases on `completeWithdraw` / `completeFrozenWithdraw` / `refundFrozenNotes`.
    */
-  async getBridgeBalance(): Promise<bigint> {
+  async getPortalBalance(): Promise<bigint> {
     return (await this.token.read.balanceOf([this.portal.address.toString()])) as bigint;
   }
 

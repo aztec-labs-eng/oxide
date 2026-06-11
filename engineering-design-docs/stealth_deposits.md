@@ -36,7 +36,7 @@ let recoveryAddress = to_address(recipientPublicKey + sharedSecret * G);
 ```
 
 The stealth deposit contract can be constructed with knowledge of this `recipientHash` and `recoveryAddress`.
-A relayer looking to bridge funds for the recipient needs to construct the deposit contract and call `sweep(token)` with a token where the contract holds funds.
+A relayer looking to deposit funds for the recipient needs to construct the deposit contract and call `sweep(token)` with a token where the contract holds funds.
 
 ## Entities
 
@@ -199,12 +199,12 @@ Since there is a possible griefing vector still, an entity passing as a sender e
 
 The deposit pool is an L1 contract that owns relayer incentives and the routing of swept funds into the L2 portals. A pool is pinned to a single rollup version and, per token, configures two independent amounts:
 
-- a **deposit fee** — what the pool deducts from the swept balance; the sender's flat cost of bridging. Senders have no fee parameter of their own — the fee is purely a pool setting, and a sender's only action is transferring tokens to the deposit address.
+- a **deposit fee** — what the pool deducts from the swept balance; the sender's flat cost of depositing. Senders have no fee parameter of their own — the fee is purely a pool setting, and a sender's only action is transferring tokens to the deposit address.
 - a **minimum tip** — what the pool pays the relayer for submitting the sweep transaction, paid on L1 in the swept token.
 
 The fee is the pool's income and the tip is the relayer's payment; decoupling them is what lets relaying be subsidized. The relayer always receives the minimum tip, funded first by the deposit fee, with any shortfall (subsidy = minimum tip − deposit fee, when positive) covered by a **subsidy manager** chosen by the resolver.
 
-A pool that sets fee = minimum tip passes the full relaying cost to senders (subsidy 0); a pool that sets fee = 0 makes bridging free for senders and charges the entire tip to the subsidy manager (subsidy = minimum tip). This is the same subsidy mechanism used for tipped withdrawals.
+A pool that sets fee = minimum tip passes the full relaying cost to senders (subsidy 0); a pool that sets fee = 0 makes depositing free for senders and charges the entire tip to the subsidy manager (subsidy = minimum tip). This is the same subsidy mechanism used for tipped withdrawals.
 
 A deposit contract hands its entire balance to the pool's `tippedDeposit`:
 

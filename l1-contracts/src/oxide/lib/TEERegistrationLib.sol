@@ -84,14 +84,14 @@ library TEERegistrationLib {
   struct PortalContext {
     INitroValidator validator;
     IInbox inbox;
-    bytes32 l2Bridge;
+    bytes32 l2Portal;
     uint256 rollupVersion;
     bytes32 constantSecretHash;
     uint256 maxAttestationAge;
   }
 
   /// @notice Inputs to the Nitro `user_data` SHA-256 commitment. Deployment-context fields
-  ///         (portal, chainId, l2Bridge, rollupVersion, etc.) are intentionally absent — those are
+  ///         (portal, chainId, l2Portal, rollupVersion, etc.) are intentionally absent — those are
   ///         hard-coded into the enclave image, so PCR0 already commits to them. The L1 eth address
   ///         is intentionally absent too: it's a deterministic keccak of `(pubKeyX || pubKeyY)`,
   ///         derived on registration, so binding it separately would be redundant.
@@ -271,7 +271,7 @@ library TEERegistrationLib {
 
     (key, index) = _ctx.inbox
       .sendL2Message(
-        DataStructures.L2Actor({actor: _ctx.l2Bridge, version: _ctx.rollupVersion}),
+        DataStructures.L2Actor({actor: _ctx.l2Portal, version: _ctx.rollupVersion}),
         contentHash,
         _ctx.constantSecretHash
       );
@@ -325,7 +325,7 @@ library TEERegistrationLib {
    *
    *        domain (12) || pubKeyX (32) || pubKeyY (32) || encPubKeyX (32) || encPubKeyY (32)
    *
-   *      Deployment-context fields (portal, chainId, l2Bridge, rollupVersion, etc.) are NOT bound
+   *      Deployment-context fields (portal, chainId, l2Portal, rollupVersion, etc.) are NOT bound
    *      here — they're hard-coded into the enclave image, so PCR0 already commits to which
    *      deployment the enclave was built for. Approving a specific PCR0 implicitly fixes the
    *      deployment context. The L1 eth address is intentionally absent: it's a deterministic

@@ -43,6 +43,6 @@ export const TEEPortalEventsAbi = [
   {
     type: 'event',
     name: 'Initialized',
-    inputs: [{ name: 'l2Bridge', type: 'bytes32', indexed: false }],
+    inputs: [{ name: 'l2Portal', type: 'bytes32', indexed: false }],
   },
 ] as const;

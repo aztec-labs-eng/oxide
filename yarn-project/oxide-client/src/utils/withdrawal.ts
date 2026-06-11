@@ -122,13 +122,13 @@ export async function computeWithdrawalWitness(
     randomness: Fr;
   },
 ) {
-  const bridge = {
-    l2Bridge: args.contract,
+  const portalContext = {
+    l2Portal: args.contract,
     l1Portal: portal.address,
     rollupVersion: await portal.getRollupVersion(),
     l1ChainId: portal.getChainId(),
   };
-  const expectedMessageHash = computeWithdrawMessageHash(bridge, {
+  const expectedMessageHash = computeWithdrawMessageHash(portalContext, {
     l1Recipient: args.l1Recipient,
     amount: args.amount,
     processorTip: args.processorTip,
@@ -209,13 +209,13 @@ export async function signWithdrawFinalization(
     signerApprovalWitness,
   });
 
-  const bridge = {
-    l2Bridge: contract,
+  const portalContext = {
+    l2Portal: contract,
     l1Portal: portal.address,
     rollupVersion: await portal.getRollupVersion(),
     l1ChainId: portal.getChainId(),
   };
-  const expectedMessageHash = computeWithdrawMessageHash(bridge, {
+  const expectedMessageHash = computeWithdrawMessageHash(portalContext, {
     l1Recipient: args.l1Recipient,
     amount: args.amount,
     processorTip: args.processorTip,

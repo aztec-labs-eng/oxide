@@ -37,7 +37,7 @@ export interface L2SubmitContext {
 
 /**
  * One contract call within a submission's operation list. Each variant maps to exactly one
- * `AssertedTokenContract` method; the bridge assertions (deposits, withdrawals) the TEE balance
+ * `AssertedTokenContract` method; the portal assertions (deposits, withdrawals) the TEE balance
  * invariant checks are inferred from the variants present.
  */
 export type Operation =
@@ -155,7 +155,7 @@ export async function submit(
   // 2. Effects collection (filters offchain effects by contract address).
   const collected = collectTokenEffects(contract.address, simResult.offchainEffects);
 
-  // Bridge assertions: claims need an inbox membership witness fetched from the node. Withdrawals
+  // Portal assertions: claims need an inbox membership witness fetched from the node. Withdrawals
   // flow through the offchain `WithdrawalEffect` the collector already parsed (with the
   // contract-derived per-withdrawal randomness), so no handrolled withdrawals accumulator here.
   const deposits: DepositClaim[] = [];

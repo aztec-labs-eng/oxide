@@ -41,7 +41,6 @@ import {
   verifyGrumpkinPoseidonSignature,
 } from '@oxide/oxide-lib/refund_auth.js';
 import {
-  BridgeContext,
   type DepositClaim,
   FrozenDepositRefundFinalizationInput,
   FrozenDepositRefundFinalizationOutput,
@@ -50,6 +49,7 @@ import {
   type K1NoteSignature,
   type OutboxWithdrawal,
   P256PublicKey,
+  PortalContext,
   type SecpPublicKey,
   SignTokenOperationOutput,
   type SpendValidationData,
@@ -123,7 +123,7 @@ export class LocalTeeSigner implements TeeSigner {
 
   constructor(
     private readonly privateKey: Buffer32,
-    private readonly bridgeContext: BridgeContext,
+    private readonly portalContext: PortalContext,
   ) {
     this.ecdsaSigner = new Secp256k1Signer(privateKey);
     this.publicKey = splitPubKeyBytes(privateKey);
@@ -142,20 +142,20 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   get tokenAddress(): AztecAddress {
-    return this.bridgeContext.l2Bridge;
+    return this.portalContext.l2Portal;
   }
 
-  static random(bridgeContext: BridgeContext): LocalTeeSigner {
-    return new LocalTeeSigner(Buffer32.random(), bridgeContext);
+  static random(portalContext: PortalContext): LocalTeeSigner {
+    return new LocalTeeSigner(Buffer32.random(), portalContext);
   }
 
   /**
-   * Returns a new `LocalTeeSigner` with the same key material but a different `BridgeContext`.
-   * Used when a TEE is shared across multiple bridges so the same secp256k1 identity (eth address
-   * + pubkey) can be registered on each bridge's portal.
+   * Returns a new `LocalTeeSigner` with the same key material but a different `PortalContext`.
+   * Used when a TEE is shared across multiple portals so the same secp256k1 identity (eth address
+   * + pubkey) can be registered on each portal.
    */
-  withBridgeContext(bridgeContext: BridgeContext): LocalTeeSigner {
-    return new LocalTeeSigner(this.privateKey, bridgeContext);
+  withPortalContext(portalContext: PortalContext): LocalTeeSigner {
+    return new LocalTeeSigner(this.privateKey, portalContext);
   }
 
   private async validateOwnerPreimage(owner: AztecAddress, ownerAddressPreimage: CompleteAddress): Promise<void> {
@@ -284,7 +284,7 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   /**
-   * For each deposit, rebuild the L1->L2 message hash from the claim preimage + bridge
+   * For each deposit, rebuild the L1->L2 message hash from the claim preimage + portal
    * context, prove the message hash is a leaf in the l1ToL2MessageTree rooted in the
    * operation's anchor block header, and compute the matching claim nullifier. The
    * nullifier is folded into `requiredNullifiers` by `signTokenOperation` so the
@@ -298,7 +298,7 @@ export class LocalTeeSigner implements TeeSigner {
     if (deposits.length === 0) {
       return { depositClaimNullifiers: [], amountDeposited: 0n };
     }
-    const bridge = this.bridgeContext;
+    const portal = this.portalContext;
     const l1ToL2Root = anchorBlockHeader.state.l1ToL2MessageTree.root;
 
     const depositClaimNullifiers: Fr[] = [];
@@ -311,7 +311,7 @@ export class LocalTeeSigner implements TeeSigner {
         amount: deposit.amount,
         messageLeafIndex: new Fr(deposit.messageLeafIndex),
       };
-      const messageHash = computeClaimMessageHash(bridge, claim);
+      const messageHash = computeClaimMessageHash(portal, claim);
 
       const witness = new MembershipWitness(L1_TO_L2_MSG_TREE_HEIGHT, deposit.messageLeafIndex, deposit.siblingPath);
       await verifyL1ToL2MessageMembership({
@@ -326,7 +326,7 @@ export class LocalTeeSigner implements TeeSigner {
       // consume this exact deposit - swapping in a different claim breaks signature
       // verification on the spend side (because `validateRequiredNullifiers` on the
       // creation tx will not find the swapped-in nullifier).
-      const claimNullifier = await computeClaimMessageNullifier(bridge.l2Bridge, messageHash);
+      const claimNullifier = await computeClaimMessageNullifier(portal.l2Portal, messageHash);
       depositClaimNullifiers.push(claimNullifier);
       amountDeposited += deposit.amount;
     }
@@ -336,7 +336,7 @@ export class LocalTeeSigner implements TeeSigner {
 
   /**
    * For each withdrawal, compute the full L2->L1 message hash that the tx would emit
-   * (`l2Sender = bridge.l2Bridge`, `l1Recipient = bridge.l1Portal`, content built from
+   * (`l2Sender = portal.l2Portal`, `l1Recipient = portal.l1Portal`, content built from
    * `(withdrawal.l1Recipient, withdrawal.amount)`). The caller asserts these hashes appear in the
    * creation tx's outgoing messages, which is how withdrawals are bound to the signature
    * today - the TeeSignedData preimage does not yet carry a withdrawal slot, so this
@@ -352,12 +352,12 @@ export class LocalTeeSigner implements TeeSigner {
     if (withdrawals.length > MAX_L2_TO_L1_MSGS_PER_TX) {
       throw new Error(`Too many withdrawals: got ${withdrawals.length}, max ${MAX_L2_TO_L1_MSGS_PER_TX}`);
     }
-    const bridge = this.bridgeContext;
+    const portal = this.portalContext;
 
     const withdrawalMessageHashes: Fr[] = [];
     let amountWithdrawn = 0n;
     for (const withdrawal of withdrawals) {
-      withdrawalMessageHashes.push(computeWithdrawMessageHash(bridge, withdrawal));
+      withdrawalMessageHashes.push(computeWithdrawMessageHash(portal, withdrawal));
       amountWithdrawn += withdrawal.amount;
     }
     return { withdrawalMessageHashes, amountWithdrawn };
@@ -382,7 +382,7 @@ export class LocalTeeSigner implements TeeSigner {
       // Validate that the master nullifier hiding key matches the one in the owner address
       await this.validateMasterNullifierHidingKey(spend.masterNullifierHidingKey, spend.ownerAddressPreimage);
 
-      const siloedNoteHash = await computeSiloedNoteHash({ ...spend.note, l2Bridge: this.tokenAddress });
+      const siloedNoteHash = await computeSiloedNoteHash({ ...spend.note, l2Portal: this.tokenAddress });
 
       // Check that the effects passed in existed
       await checkAncestorEffectsHints(spend.creationEffects, spend.hints, anchorBlockHeader);
@@ -508,7 +508,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     const siloedNoteHashes = await Promise.all(
       operation.createdNotes.map(async createdNote => {
-        return await computeSiloedNoteHash({ ...createdNote, l2Bridge: this.tokenAddress });
+        return await computeSiloedNoteHash({ ...createdNote, l2Portal: this.tokenAddress });
       }),
     );
 
@@ -596,7 +596,7 @@ export class LocalTeeSigner implements TeeSigner {
   }
 
   public async signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
-    const messageHash = computeWithdrawMessageHash(this.bridgeContext, input.withdrawal);
+    const messageHash = computeWithdrawMessageHash(this.portalContext, input.withdrawal);
 
     await checkAncestorEffectsHintsAtArchiveRoot(input.creationEffects, input.hints, input.archiveRoot);
 
@@ -699,7 +699,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     const nullifiers = requiredNullifiers.map(nullifier => nullifier);
     const { publicInputs, finalDigest } = buildFrozenNotesRefundFinalDigest({
-      bridge: this.bridgeContext,
+      portal: this.portalContext,
       archiveRoot: input.archiveRoot,
       amount: amountSpent,
       l1Recipient: input.l1Recipient,
@@ -719,13 +719,13 @@ export class LocalTeeSigner implements TeeSigner {
    *
    * Defense-in-depth: the signer recomputes everything the circuit recomputes — the inbox
    * membership of the message and the non-inclusion of the claim nullifier — and uses its own
-   * bound `bridgeContext.{l1Portal, l1ChainId, l2Bridge, rollupVersion}` for those derivations, so
+   * bound `portalContext.{l1Portal, l1ChainId, l2Portal, rollupVersion}` for those derivations, so
    * a compromised prover cannot trick the TEE into signing over a different portal's deposit.
    */
   public async signFrozenDepositRefundFinalization(
     input: FrozenDepositRefundFinalizationInput,
   ): Promise<FrozenDepositRefundFinalizationOutput> {
-    const bridge = this.bridgeContext;
+    const portal = this.portalContext;
     const claim = {
       messageSecret: input.messageSecret,
       recipient: input.l2Recipient,
@@ -733,9 +733,9 @@ export class LocalTeeSigner implements TeeSigner {
       messageLeafIndex: new Fr(input.messageMembershipWitness.leafIndex),
     };
 
-    // 1. Recompute the deposit's L1->L2 message hash using the bound bridge context (never the
+    // 1. Recompute the deposit's L1->L2 message hash using the bound portal context (never the
     //    caller's claim of l1_portal — that's the implicit l1_portal binding we rely on).
-    const messageHash = computeClaimMessageHash(bridge, claim);
+    const messageHash = computeClaimMessageHash(portal, claim);
 
     // 2. Verify the message is in the anchor block's L1->L2 message tree.
     await verifyL1ToL2MessageMembership({
@@ -748,7 +748,7 @@ export class LocalTeeSigner implements TeeSigner {
     // 3. Compute the siloed claim nullifier and verify it is unspent in the frozen archive's
     //    final nullifier state. This both pins the anchor block as the frozen-archive tip and
     //    checks non-inclusion against that tip's nullifier tree.
-    const siloedNullifier = await computeClaimMessageNullifier(bridge.l2Bridge, messageHash);
+    const siloedNullifier = await computeClaimMessageNullifier(portal.l2Portal, messageHash);
     await this.validateNullifiersUnspentInFrozenArchive(
       [siloedNullifier],
       input.anchorBlockHeader,
@@ -767,7 +767,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 5. Build public inputs in the layout `TEEPortal.refundFrozenDeposit` rebuilds, digest, sign.
     const { publicInputs, finalDigest } = buildFrozenDepositRefundFinalDigest({
-      bridge,
+      portal,
       archiveRoot: input.archiveRoot,
       amount: input.amount,
       l1Recipient: input.l1Recipient,
@@ -788,7 +788,7 @@ export class LocalTeeSigner implements TeeSigner {
   public async signUnprocessedDepositRefundFinalization(
     input: UnprocessedDepositRefundFinalizationInput,
   ): Promise<UnprocessedDepositRefundFinalizationOutput> {
-    const bridge = this.bridgeContext;
+    const portal = this.portalContext;
 
     // 1. CONSTRAINING MESSAGE WAS NOT PROCESSED
 
@@ -813,9 +813,9 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 2. VERIFYING L2_RECIPIENT SIGNATURE
 
-    // 2.1 Recompute the deposit's L1->L2 message hash using the bound bridge context (never the caller's claim of
+    // 2.1 Recompute the deposit's L1->L2 message hash using the bound portal context (never the caller's claim of
     // `l1_portal` — that's the implicit l1_portal binding we rely on).
-    const messageHash = computeClaimMessageHash(bridge, {
+    const messageHash = computeClaimMessageHash(portal, {
       messageSecret: input.messageSecret,
       recipient: input.l2Recipient,
       amount: input.amount,
@@ -838,11 +838,11 @@ export class LocalTeeSigner implements TeeSigner {
     // 3.1 We could use the message hash directly as the TEEPortal nullifier, but computing the siloed message
     // nullifier and sharing the nullifier set with the frozen-deposit path acts as a secondary check that the two
     // paths cannot double-spend the same deposit.
-    const siloedNullifier = await computeClaimMessageNullifier(bridge.l2Bridge, messageHash);
+    const siloedNullifier = await computeClaimMessageNullifier(portal.l2Portal, messageHash);
 
     // 3.2 Build public inputs in the layout `TEEPortal.refundUnprocessedDeposit` rebuilds, digest, sign.
     const { publicInputs, finalDigest } = buildUnprocessedDepositRefundFinalDigest({
-      bridge,
+      portal,
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount: input.amount,
       l1Recipient: input.l1Recipient,

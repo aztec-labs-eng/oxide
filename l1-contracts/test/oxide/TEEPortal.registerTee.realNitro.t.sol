@@ -52,7 +52,7 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
   bytes32 internal constant FIXTURE_ENC_PUB_KEY_Y = 0x5d3b9c0e4f7a2bd14e96f8c7a25b3df9e8c0a162b574d3f80a91cb3a78e6f124;
 
   address internal constant OWNER = address(0x0FFE);
-  bytes32 internal constant L2_BRIDGE = bytes32(uint256(0xB12D6E));
+  bytes32 internal constant L2_PORTAL = bytes32(uint256(0xB12D6E));
   uint256 internal constant ROLLUP_VERSION = 7;
   uint256 internal constant RATE = 1 ether;
   uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
@@ -137,7 +137,7 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
     // signature, certificate chain, PCR0 lookup, and attestation freshness — so the negative case
     // here is real coverage.
     vm.prank(OWNER);
-    portal.initialize(L2_BRIDGE);
+    portal.initialize(L2_PORTAL);
     vm.warp(FIXTURE_TIMESTAMP_MILLIS / 1000);
 
     bytes memory attestation = vm.readFileBinary("test/oxide/fixtures/sample_attestation/attestation.cose");

@@ -1,6 +1,6 @@
 # Oxide
 
-The full system design lives in [DESIGN.md](./DESIGN.md). Read it before making any non-trivial change — it covers the bridge protocol (deposit / withdraw / freeze / refund), the TEE registration & signing flow, and the L1 / L2 / enclave trust model.
+The full system design lives in [DESIGN.md](./DESIGN.md). Read it before making any non-trivial change — it covers the portal protocol (deposit / withdraw / freeze / refund), the TEE registration & signing flow, and the L1 / L2 / enclave trust model.
 
 ## Workflow rule: keep DESIGN.md in lockstep with code
 

@@ -22,9 +22,9 @@ yarn workspace @oxide/scripts deploy:gen-eth-key
 # Copy it into yarn-project/scripts/.env, then fund the address on Sepolia.
 ```
 
-## 1. Deploy the bridge
+## 1. Deploy the portal
 
-Bridge deployment lives in the `deploy/` orchestrator at the repo root. It deploys the
+Portal deployment lives in the `deploy/` orchestrator at the repo root. It deploys the
 per-version tuple — the two refund verifiers + `TEEPortal` on L1 (forge), then
 `AssertedTokenContract` on L2 wired to the portal — and writes every address to
 version-scoped SSM (`/oxide/<env>/versions/<version>/*`):
