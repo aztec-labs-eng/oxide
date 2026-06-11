@@ -17,13 +17,12 @@ struct StealthDepositNote {
 
 Then on the zk.money side for a given l2 token:
 1. Fetch all the reminder notes and compute the `stealth_address`es,
-2. fetch all the `Deposit` events on the `TEEPortal` and filter by `from` = `stealth_address`
+2. fetch all the `Sweep` events on the `StealthDeposit` contracts
 
-TODO: Change deposit event on the portal:
+TODO: Add this event
 
 ```diff
-- event Deposit(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
-+ event Deposit(bytes32 indexed from, uint256 amount, uint256 index);
++ event Sweep(uint256 index, uint256 amount);
 ```
 
 with this info and the reminder note we can recreate the message hash.
@@ -73,32 +72,3 @@ contract Token {
 
 Note that in step 3. we don't verify the message is real as we want to delay fetching of sibling paths to improve privacy.
 I think this is an ok tradeoff (especially when in the future we will hopefully streamline this for devs with the proposal at the end of this document.)
-
-# Rough sketch of my messaging refactor proposal
-I think we designed messages incorrectly and we should make them more similar to notes and standardize them.
-I am thinking this because we are forcing zk.money to implement non-standard infra for what is a very standard flow.
-
-There is no reason for a a recipient to not be included in the message and then the message being spendable via `nhk` like notes:
-
-```rust
-struct HiddenRecipient {
-    randomness: Field,
-    l2_recipient: AztecAddress,
-}
-```
-
-```rust
-struct L1L2Message {
-    hidden_recipient_hash: Field,
-    amount: u128, // This would depend on the app (it could also be e.g. NFT id)
-}
-```
-
-Then in the Inbox contract we would use our unconstrained tagging mechanism and we would emit a log for the `l2_recipient`.
-
-Archiver would be loading these logs and AztecNode would be returning it via `getPrivateLogsByTags`.
-The message in the log would be of new type: `PRIVATE_L1L2_MSG_TYPE_ID: u64 = 3`
-
-This would be equivalent to `UNCONSTRAINED_ONCHAIN`.
-`CONSTRAINED_ONCHAIN` would be possible if the contract dev deployed a custom noir circuit verifier on L1 that would verify encryption etc.
-If we don't emit the log then we have `OFFCHAIN` delivery.
