@@ -20,7 +20,7 @@ import {
  * Per-method param + result schemas. The dispatcher on the enclave side re-parses params with
  * the method-specific schema (envelope keeps params as `unknown` so we can route first).
  *
- * Note: there is intentionally no `init` method. The bridge context is hard-coded at EIF build
+ * Note: there is intentionally no `init` method. The portal context is hard-coded at EIF build
  * time so it lives inside PCR0 — no operator-supplied configuration changes the measurement.
  */
 export const RPC_METHODS = {

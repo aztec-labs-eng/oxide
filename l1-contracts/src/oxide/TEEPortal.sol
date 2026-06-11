@@ -24,7 +24,7 @@ import {INitroValidator, TEERegistrationLib} from "./lib/TEERegistrationLib.sol"
 
 /**
  * @title TEEPortal
- * @notice L1 escrow for the Oxide bridge.
+ * @notice L1 escrow for the Oxide portal.
  * @dev The L1 content hashes and finalization digest are protocol interfaces:
  *      keep them byte-for-byte aligned with Noir and the TS TEE signer.
  */
@@ -35,8 +35,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    * @notice Secret hash shared by Oxide L1 -> L2 messages.
    * @dev The L2 side consumes these messages with the zero secret preimage. Changing this
    *      breaks both deposits and signer-registration messages.
-   *      Mirrored in `yarn-project/tee/src/constants.ts` as `BRIDGE_CONSTANT_SECRET_HASH`
-   *      (and `BRIDGE_CONSTANT_SECRET = Fr.ZERO`). The jest test in
+   *      Mirrored in `yarn-project/tee/src/constants.ts` as `PORTAL_CONSTANT_SECRET_HASH`
+   *      (and `PORTAL_CONSTANT_SECRET = Fr.ZERO`). The jest test in
    *      `yarn-project/tee/src/constants.test.ts` asserts computeSecretHash(secret) equals the
    *      hardcoded hash; keep this value in sync with that file when changing.
    */
@@ -76,7 +76,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
   /**
    * @notice ERC20 escrowed by this portal.
-   * @dev Fee-on-transfer and rebasing tokens are unsupported: the bridge message commits to
+   * @dev Fee-on-transfer and rebasing tokens are unsupported: the portal message commits to
    *      `_amount`, so the escrowed balance must move by exactly that amount.
    */
   IERC20 public immutable UNDERLYING;
@@ -123,8 +123,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   mapping(bytes32 pcr0Hash => bool approved) public $approvedTeePcr0;
 
   // TODO: align naming with l2 token from circuits.
-  /// @notice Address of the paired L2 `OxideBridge` contract.
-  bytes32 public $l2Bridge;
+  /// @notice Address of the paired L2 `OxidePortal` contract.
+  bytes32 public $l2Portal;
 
   /// @notice Whether `initialize` has been called.
   bool public $initialized;
@@ -154,7 +154,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   bytes32 public $epochOutHashAtFreezeTime;
 
   /// @notice Emitted once when the portal is bound to its L2 counterpart.
-  event Initialized(bytes32 l2Bridge);
+  event Initialized(bytes32 l2Portal);
 
   /// @notice Emitted when the portal freezes normal operation for old-rollup recovery.
   event Frozen(
@@ -175,8 +175,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   error AlreadyInitialized();
   /// @notice Raised if deposit or withdrawal is attempted before `initialize`.
   error Uninitialized();
-  /// @notice Raised if `initialize` is passed the zero address for the L2 bridge.
-  error ZeroL2Bridge();
+  /// @notice Raised if `initialize` is passed the zero address for the L2 portal.
+  error ZeroL2Portal();
   /// @notice Raised when a withdrawal digest has already been consumed.
   error WithdrawalAlreadyClaimed();
   /// @notice Raised when the TEE signature recovers a signer that was never registered via
@@ -369,7 +369,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     return TEERegistrationLib.PortalContext({
       validator: TEE_NITRO_VALIDATOR,
       inbox: INBOX,
-      l2Bridge: $l2Bridge,
+      l2Portal: $l2Portal,
       rollupVersion: ROLLUP_VERSION,
       constantSecretHash: CONSTANT_SECRET_HASH,
       maxAttestationAge: TEE_ATTESTATION_MAX_AGE
@@ -379,12 +379,12 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /**
    * @notice Bind this portal to its L2 counterpart. One-shot, owner-only.
    */
-  function initialize(bytes32 _l2Bridge) external override(ITEEPortal) onlyOwner {
+  function initialize(bytes32 _l2Portal) external override(ITEEPortal) onlyOwner {
     require(!$initialized, AlreadyInitialized());
-    require(_l2Bridge != bytes32(0), ZeroL2Bridge());
-    $l2Bridge = _l2Bridge;
+    require(_l2Portal != bytes32(0), ZeroL2Portal());
+    $l2Portal = _l2Portal;
     $initialized = true;
-    emit Initialized(_l2Bridge);
+    emit Initialized(_l2Portal);
   }
 
   /**
@@ -407,7 +407,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     UNDERLYING.safeTransferFrom(msg.sender, address(this), _amount);
 
     (key, index) = INBOX.sendL2Message(
-      DataStructures.L2Actor({actor: $l2Bridge, version: ROLLUP_VERSION}), contentHash, CONSTANT_SECRET_HASH
+      DataStructures.L2Actor({actor: $l2Portal, version: ROLLUP_VERSION}), contentHash, CONSTANT_SECRET_HASH
     );
 
     emit Deposit(_recipientHash, _amount, key, index);
@@ -484,7 +484,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /**
    * @notice Refund directly from notes proven against the frozen archive.
    * @dev Public inputs are encoded for the Noir verifier as
-   *      `[chain_id, rollup_version, l2_bridge, archive, amount, recipient, nullifier_0, ..., nullifier_n]`.
+   *      `[chain_id, rollup_version, l2_portal, archive, amount, recipient, nullifier_0, ..., nullifier_n]`.
    */
   function refundFrozenNotes(ITEEPortal.RefundFrozenNotesArgs calldata _args) external override(ITEEPortal) {
     // TODO(processor-tip): add `_enforceDirectCallRule(...)` once this operation gains a
@@ -505,7 +505,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     bytes32[] memory publicInputs = new bytes32[](FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(ROLLUP_VERSION);
-    publicInputs[2] = $l2Bridge;
+    publicInputs[2] = $l2Portal;
     publicInputs[3] = $freezeArchive;
     publicInputs[4] = bytes32(_args.amount);
     publicInputs[5] = bytes32(uint256(uint160(_args.recipient)));
@@ -534,7 +534,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /**
    * @notice Refund an L1 deposit whose L1->L2 message was never claimed on L2 before the portal froze.
    * @dev Public inputs are encoded for the Noir verifier as
-   *      `[chain_id, rollup_version, l2_bridge, archive, amount, recipient, siloed_nullifier]`.
+   *      `[chain_id, rollup_version, l2_portal, archive, amount, recipient, siloed_nullifier]`.
    *      One deposit per proof (the circuit is bound to a single message). `_siloedNullifier` is the
    *      L2 nullifier `consume_l1_to_l2_message` would emit for this deposit; marking it spent in
    *      `$isRefundNullifierSpent` prevents the same frozen deposit from being refunded twice.
@@ -849,7 +849,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
       )
     );
     return DataStructures.L2ToL1Msg({
-      sender: DataStructures.L2Actor({actor: $l2Bridge, version: ROLLUP_VERSION}),
+      sender: DataStructures.L2Actor({actor: $l2Portal, version: ROLLUP_VERSION}),
       recipient: DataStructures.L1Actor({actor: address(this), chainId: block.chainid}),
       content: content
     });

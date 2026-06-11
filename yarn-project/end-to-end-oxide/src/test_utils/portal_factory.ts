@@ -21,19 +21,19 @@ import {
 import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
-import { type BridgeContext, type TeeSigner, splitSecpCoord } from '@oxide/oxide-lib/types.js';
+import { type PortalContext, type TeeSigner, splitSecpCoord } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
 import { AssertedTokenContract } from '../../artifacts/AssertedToken.js';
-import { Bridge } from './bridge.js';
 import { deployTestCertManager } from './deploy_test_cert_manager.js';
 import { generateTestAttestation } from './gen_test_attestation.js';
+import { Portal } from './portal.js';
 import type { RollupSetup } from './rollup_setup.js';
 
 /**
- * Deploys the OxideTestERC20 used as the bridge's underlying L1 asset and mints `mintAmount` to `recipient`.
+ * Deploys the OxideTestERC20 used as the portal's underlying L1 asset and mints `mintAmount` to `recipient`.
  * Skips the mint step when `mintAmount` is 0n. The caller is responsible for any subsequent `approve`
  * once the spender (typically the TEEPortal) has been deployed.
  */
@@ -77,7 +77,7 @@ async function deployTestToken(
   return token;
 }
 
-export interface DeployedBridgeL1Contracts {
+export interface DeployedPortalL1Contracts {
   certManagerAddress: EthAddress;
   nitroValidatorAddress: EthAddress;
   frozenNotesRefundVerifierAddress: EthAddress;
@@ -91,57 +91,57 @@ export interface DeployedBridgeL1Contracts {
 }
 
 /**
- * Produces independent bridges on top of a shared `RollupSetup`. Each bridge has its own L1 deployments
+ * Produces independent portals on top of a shared `RollupSetup`. Each portal has its own L1 deployments
  * (OxideTestERC20, Refund HonkVerifier, TEEPortal), its own L2 `AssertedTokenContract`,
- * and its own TEE signer; bridges share the rollup, accounts, wallet, and aztecNode owned by the
+ * and its own TEE signer; portals share the rollup, accounts, wallet, and aztecNode owned by the
  * `RollupSetup`.
  *
  * Lifecycle:
  *   const rollupSetup = await RollupSetup.create();
- *   const factory     = new BridgeFactory(rollupSetup);
- *   const bridge      = await factory.deployBridge({ rate, globalLimit, txLimit, mintAmount });
+ *   const factory     = new PortalFactory(rollupSetup);
+ *   const portal      = await factory.deployPortal({ rate, globalLimit, txLimit, mintAmount });
  *   // ... test body ...
  *   await rollupSetup.teardown();
  */
-export class BridgeFactory {
-  private readonly _bridges: Bridge[] = [];
+export class PortalFactory {
+  private readonly _portals: Portal[] = [];
 
   constructor(
     public readonly rollupSetup: RollupSetup,
-    private readonly defaultBridgeOpts = {
+    private readonly defaultPortalOpts = {
       rate: 0n,
       globalLimit: 10n ** 27n,
       txLimit: 10n ** 27n,
     },
   ) {}
 
-  /** Every bridge `deployBridge` has produced so far, in deployment order. */
-  get bridges(): readonly Bridge[] {
-    return this._bridges;
+  /** Every portal `deployPortal` has produced so far, in deployment order. */
+  get portals(): readonly Portal[] {
+    return this._portals;
   }
 
   /**
-   * Deploys a fresh, fully-initialised bridge against the shared environment:
-   *   1. Deploys L1 bridge contracts (OxideTestERC20, real Refund HonkVerifier, TEEPortal).
+   * Deploys a fresh, fully-initialised portal against the shared environment:
+   *   1. Deploys L1 portal contracts (OxideTestERC20, real Refund HonkVerifier, TEEPortal).
    *   2. Deploys the L2 `AssertedTokenContract` bound to the freshly-deployed portal.
-   *   3. Calls `portal.initialize` with the L2 bridge address.
+   *   3. Calls `portal.initialize` with the L2 portal address.
    *   4. Constructs a fresh TEE signer, registers it on L1 (`portal.registerTee`), waits for the L1 -> L2
    *      message to be indexed, and consumes it on L2 (`consume_signer_registration`).
    *   5. Mints `mintAmount` underlying ERC20 to the L1 deployer and approves the portal.
    *
-   * After this returns the test can call `bridge.deposit(...)` straight away. The returned `Bridge` is
-   * also appended to `factory.bridges`.
+   * After this returns the test can call `portal.deposit(...)` straight away. The returned `Portal` is
+   * also appended to `factory.portals`.
    */
-  async deployBridge({
+  async deployPortal({
     deployerIndex = 0,
-    rate = this.defaultBridgeOpts.rate,
-    globalLimit = this.defaultBridgeOpts.globalLimit,
-    txLimit = this.defaultBridgeOpts.txLimit,
+    rate = this.defaultPortalOpts.rate,
+    globalLimit = this.defaultPortalOpts.globalLimit,
+    txLimit = this.defaultPortalOpts.txLimit,
     mintAmount = 0n,
     token: existingToken,
     signer: existingSigner,
   }: {
-    /** Index in the upstream `accounts[]` of the L2 account that deploys the bridge contract. Defaults to 0. */
+    /** Index in the upstream `accounts[]` of the L2 account that deploys the portal contract. Defaults to 0. */
     deployerIndex?: number;
     /** Caps configuration. Tests typically disable caps by setting `rate: 0n` and large limits. */
     rate?: bigint;
@@ -150,19 +150,19 @@ export class BridgeFactory {
     /** Amount of underlying ERC20 minted to the L1 deployer + approved for the portal. */
     mintAmount?: bigint;
     /**
-     * Optionally reuse an already-deployed underlying ERC20 (e.g. another bridge's `bridge.token`)
+     * Optionally reuse an already-deployed underlying ERC20 (e.g. another portal's `portal.token`)
      * instead of deploying a fresh one. When set, `mintAmount` mints from the shared token rather
-     * than deploying. Used to validate per-bridge proof binding when only the L2 contract differs.
+     * than deploying. Used to validate per-portal proof binding when only the L2 contract differs.
      */
     token?: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>;
     /**
-     * Optionally reuse an existing TEE signer (e.g. another bridge's `bridge.signer`). The new bridge
+     * Optionally reuse an existing TEE signer (e.g. another portal's `portal.signer`). The new portal
      * registers the *same* `(ethAddress, grumpkin pubkey)` on its portal, so a refund proof's
-     * TEE signature is recognised across bridges — letting tests isolate proof-verifier rejection
-     * from `UnregisteredTEE` rejection in cross-bridge replay scenarios.
+     * TEE signature is recognised across portals — letting tests isolate proof-verifier rejection
+     * from `UnregisteredTEE` rejection in cross-portal replay scenarios.
      */
     signer?: TeeSigner;
-  } = {}): Promise<Bridge> {
+  } = {}): Promise<Portal> {
     const { context } = this.rollupSetup;
     const { logger } = context;
     const { l1Client, rollupVersion } = context.deployL1ContractsValues;
@@ -184,15 +184,15 @@ export class BridgeFactory {
     }
 
     // Build a draft signer first — we only need its keys to mint a fixture pinned to them; the
-    // real bridge context isn't known until the portal + L2 contract exist. `withBridgeContext`
+    // real portal context isn't known until the portal + L2 contract exist. `withPortalContext`
     // returns a fresh wrapper around the same key material, so no key churn.
-    const draftBridgeContext: BridgeContext = {
+    const draftPortalContext: PortalContext = {
       l1Portal: EthAddress.ZERO,
       l1ChainId: BigInt(l1Client.chain.id),
-      l2Bridge: AztecAddress.ZERO,
+      l2Portal: AztecAddress.ZERO,
       rollupVersion: BigInt(rollupVersion),
     };
-    const draftSigner = existingSigner ?? LocalTeeSigner.random(draftBridgeContext);
+    const draftSigner = existingSigner ?? LocalTeeSigner.random(draftPortalContext);
 
     logger.info('Generating Nitro attestation fixture pinned to the TEE signer keys');
     // Use L1 chain time, not wall clock. The rollup setup warps L1 forward (advanceToNextEpoch on
@@ -260,17 +260,17 @@ export class BridgeFactory {
     });
     logger.info(`AssertedTokenContract deployed at ${contract.address}`);
 
-    logger.info('Initializing portal with the L2 bridge address');
+    logger.info('Initializing portal with the L2 portal address');
     await portal.initialize(contract.address.toField(), { waitForReceipt: true });
 
-    // Reify the signer with the real bridge context now that we know the portal + l2Bridge.
-    const bridgeContext: BridgeContext = {
+    // Reify the signer with the real portal context now that we know the portal + l2Portal.
+    const portalContext: PortalContext = {
       l1Portal: portal.address,
       l1ChainId: BigInt(l1Client.chain.id),
-      l2Bridge: contract.address,
+      l2Portal: contract.address,
       rollupVersion: BigInt(rollupVersion),
     };
-    const signer = draftSigner instanceof LocalTeeSigner ? draftSigner.withBridgeContext(bridgeContext) : draftSigner;
+    const signer = draftSigner instanceof LocalTeeSigner ? draftSigner.withPortalContext(portalContext) : draftSigner;
 
     logger.info('Registering TEE on L1 portal against the real Nitro pipeline');
     // Split the COSE_Sign1 doc into (Sig_structure bytes, signature) and pre-compute the staging
@@ -323,7 +323,7 @@ export class BridgeFactory {
       });
     }
 
-    const l1Contracts: DeployedBridgeL1Contracts = {
+    const l1Contracts: DeployedPortalL1Contracts = {
       certManagerAddress,
       nitroValidatorAddress,
       frozenNotesRefundVerifierAddress,
@@ -333,8 +333,8 @@ export class BridgeFactory {
       pool,
       token,
     };
-    const bridge = new Bridge(this.rollupSetup, l1Contracts, contract, bridgeContext, signer, deployer);
-    this._bridges.push(bridge);
-    return bridge;
+    const portalInstance = new Portal(this.rollupSetup, l1Contracts, contract, portalContext, signer, deployer);
+    this._portals.push(portalInstance);
+    return portalInstance;
   }
 }

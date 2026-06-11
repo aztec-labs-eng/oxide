@@ -193,10 +193,10 @@ export class TEEPortalContract {
   isFrozen(): Promise<boolean> {
     return this.portal.read.$frozen();
   }
-  /** L2 bridge address as recorded in `$l2Bridge`, packed as an `Fr` (it's an `AztecAddress`
+  /** L2 portal address as recorded in `$l2Portal`, packed as an `Fr` (it's an `AztecAddress`
    *  field element on the L2 side). */
-  async getL2Bridge(): Promise<Fr> {
-    return Fr.fromHexString(await this.portal.read.$l2Bridge());
+  async getL2Portal(): Promise<Fr> {
+    return Fr.fromHexString(await this.portal.read.$l2Portal());
   }
 
   /** Proven checkpoint captured when the portal was frozen. Throws if `isFrozen()` is false (the
@@ -322,8 +322,8 @@ export class TEEPortalContract {
   // ─── writes ────────────────────────────────────────────────────────────────────────────────
 
   /** Owner-only: bind this portal to its L2 counterpart. One-shot. */
-  async initialize(l2Bridge: Fr, options: WriteOptions = {}): Promise<ContractWriteResult> {
-    return await this.writeToPortal(cw => cw.initialize([l2Bridge.toString()]), options);
+  async initialize(l2Portal: Fr, options: WriteOptions = {}): Promise<ContractWriteResult> {
+    return await this.writeToPortal(cw => cw.initialize([l2Portal.toString()]), options);
   }
 
   /** Owner-only: add a Nitro PCR0 measurement to the allow-list. The list is append-only. */

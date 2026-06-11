@@ -47,7 +47,7 @@ contract TEEPortalDepositTest is TEEPortalBase {
 
     assertEq(inbox.callCount(), 1);
     (bytes32 recipientActor, uint256 recipientVersion, bytes32 contentHash, bytes32 secretHash) = inbox.calls(0);
-    assertEq(recipientActor, L2_BRIDGE);
+    assertEq(recipientActor, L2_PORTAL);
     assertEq(recipientVersion, ROLLUP_VERSION);
     assertEq(contentHash, expectedContentHash);
     assertEq(secretHash, portal.CONSTANT_SECRET_HASH());

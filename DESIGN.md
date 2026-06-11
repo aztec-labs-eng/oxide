@@ -2,7 +2,7 @@
 
 ## Problem
 
-Aztec's ZK circuits may contain soundness bugs during alpha. A single exploit could let someone fabricate invalid state transitions: inflating balances, creating value from nothing, or double-spending. Since the L1 bridge pools all depositor funds, one exploit drains everyone.
+Aztec's ZK circuits may contain soundness bugs during alpha. A single exploit could let someone fabricate invalid state transitions: inflating balances, creating value from nothing, or double-spending. Since the L1 portal pools all depositor funds, one exploit drains everyone.
 
 Oxide adds an independent verification layer: a TEE (trusted execution environment) that co-signs token operations after independently checking they are valid. The TEE and the ZK circuits are different codebases, different trust assumptions, and different attack surfaces. An attacker must compromise both simultaneously to steal funds.
 
@@ -44,9 +44,9 @@ We also assume the AWS Nitro hardware platform and root-of-trust certificate beh
 | **User**             | Holds private notes on L2. Initiates deposits, transfers, and withdrawals.                                                                                                                         |
 | **Enclave**          | An AWS Nitro Enclave TEE that verifies operations and signs assertions. Stateless, processes one request at a time, retains nothing other than its signing keys. Anyone can run one.               |
 | **Enclave operator** | The EC2 host running an enclave. Untrusted: only sees ciphertext on requests and a single plaintext "fetch attestation" RPC.                                                                       |
-| **L1 Bridge**        | Smart contract on Ethereum (`TEEPortal`) that escrows deposited funds, processes withdrawals, allow-lists enclave measurements, registers enclave signers, and exposes post-freeze recovery paths. |
-| **Reward Pool**      | Smart contract on Ethereum pinned by the L1 Bridge as the only caller allowed to submit tipped withdrawals and to drain accrued processor / prover tips from the bridge's escrow.                 |
-| **Asserted Token**   | L2 token contract. Integrated bridging logic for simplicity.                                                                                                                                       |
+| **L1 Portal**        | Smart contract on Ethereum (`TEEPortal`) that escrows deposited funds, processes withdrawals, allow-lists enclave measurements, registers enclave signers, and exposes post-freeze recovery paths. |
+| **Reward Pool**      | Smart contract on Ethereum pinned by the L1 Portal as the only caller allowed to submit tipped withdrawals and to drain accrued processor / prover tips from the portal's escrow.                 |
+| **Asserted Token**   | L2 token contract. Integrated portal logic for simplicity.                                                                                                                                       |
 | **Refund circuits**  | Standalone Noir circuits + Honk verifiers on L1 — one per refund flow — that let users recover funds directly from a frozen archive without any L2 cooperation.                                  |
 
 ## Core idea
@@ -117,7 +117,7 @@ The PCR0 (basically a code hash) of the enclave image binds to a specific deploy
 - L1 chain id
 - L2 rollup version
 
-Two consequences fall out of this: a single enclave image can only sign for one bridge, and the L1 allow-list of PCR0 measurements implicitly fixes which deployment a given enclave can sign for.
+Two consequences fall out of this: a single enclave image can only sign for one portal, and the L1 allow-list of PCR0 measurements implicitly fixes which deployment a given enclave can sign for.
 
 Each enclave instance generates two keypairs once, at boot:
 
@@ -130,7 +130,7 @@ Both public keys are committed in the Nitro `user_data` field of the attestation
 
 Because the enclave operator is untrusted, every client-to-enclave message is HPKE-sealed (RFC 9180 mode_base, DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-128-GCM) to the enclave's P-256 public key. The operator-side proxy is a pure passthrough; it only ever sees ciphertext.
 
-There is exactly one RPC the enclave answers in plaintext: `getAttestation`, which returns the COSE-Sign1 Nitro attestation containing the two pubkeys and PCR0. A fresh attestation only proves that some PCR0 enclave generated a given set of keys, so the source of truth for whether the bridge trusts a given signer is the L1 portal's binding map: only enclaves whose registration succeeded on L1 appear there. Users look up signers there before sealing requests to them.
+There is exactly one RPC the enclave answers in plaintext: `getAttestation`, which returns the COSE-Sign1 Nitro attestation containing the two pubkeys and PCR0. A fresh attestation only proves that some PCR0 enclave generated a given set of keys, so the source of truth for whether the portal trusts a given signer is the L1 portal's binding map: only enclaves whose registration succeeded on L1 appear there. Users look up signers there before sealing requests to them.
 
 ### TEE registration
 
@@ -177,9 +177,9 @@ $$
 \texttt{recipientHash} = \mathcal{H}(\texttt{DOMAIN} \,||\, \texttt{messageSecret} \,||\, \texttt{recipient})
 $$
 
-The `recipientHash` and `amount` are added as a cross-chain message to the L1 inbox. Per-portal-per-chain binding is carried by the L1→L2 message envelope itself (which embeds the L1 portal address, the L1 chain id, the L2 bridge address, and the rollup version), so the same `recipientHash` on a different portal or chain produces a different message hash and cannot be claimed cross-bridge. The `amount` is restricted by both a per-tx limit and a token-bucket global limit (`Caps`), which protect against unbounded escrow drainage on the deposit side. Withdrawals are intentionally uncapped.
+The `recipientHash` and `amount` are added as a cross-chain message to the L1 inbox. Per-portal-per-chain binding is carried by the L1→L2 message envelope itself (which embeds the L1 portal address, the L1 chain id, the L2 portal address, and the rollup version), so the same `recipientHash` on a different portal or chain produces a different message hash and cannot be claimed cross-portal. The `amount` is restricted by both a per-tx limit and a token-bucket global limit (`Caps`), which protect against unbounded escrow drainage on the deposit side. Withdrawals are intentionally uncapped.
 
-Cross-chain messages on Aztec require a `secretHash` to consume (it's param of the Inbox contract); for Oxide we use a **protocol-wide constant** `BRIDGE_CONSTANT_SECRET = 0`, hashed once.
+Cross-chain messages on Aztec require a `secretHash` to consume (it's param of the Inbox contract); for Oxide we use a **protocol-wide constant** `PORTAL_CONSTANT_SECRET = 0`, hashed once.
 The `secretHash` is normally consumed by proving knowledge of its preimage on L2, but we don't need that mechanism here because a secret is already folded into the `recipientHash` preimage.
 
 When the user wants to claim the deposit, they request a signature from a TEE. The user provides:
@@ -188,7 +188,7 @@ When the user wants to claim the deposit, they request a signature from a TEE. T
 - The `messageSecret`, the `recipient`, and the `amount`
 - A membership proof for the L1L2 message into the L1L2Message tree root of the anchor block hash
 
-The TEE recomputes `recipientHash` and the message content hash, validates inclusion via the merkle proof, and derives the message's nullifier. It adds that nullifier to `requiredNullifiers` (preventing double-claim) and the deposited amount to a local `amountBridged` accumulator that will be matched against created notes in the same operation. See the next section for how the TEE signs over the resulting notes.
+The TEE recomputes `recipientHash` and the message content hash, validates inclusion via the merkle proof, and derives the message's nullifier. It adds that nullifier to `requiredNullifiers` (preventing double-claim) and the deposited amount to a local `amountDeposited` accumulator that will be matched against created notes in the same operation. See the next section for how the TEE signs over the resulting notes.
 
 ## Transfer
 
@@ -225,7 +225,7 @@ The enclave then performs the following flow:
 
 - For each spend: validate as above, compute the nullifier and add it to a local set of `requiredNullifiers`, add the amount to `amountSpent`
 - For each new note created: compute `amountCreated` and its `siloedNoteHash`
-- Check `amountCreated == amountSpent` (extended to `amountCreated + amountWithdrawn == amountSpent + amountBridged` once deposits/withdrawals are in the picture)
+- Check `amountCreated == amountSpent` (extended to `amountCreated + amountWithdrawn == amountSpent + amountDeposited` once deposits/withdrawals are in the picture)
 - Compute the siloed note hashes of new notes. For simplicity, `teeNotes` = `siloedNoteHashes`. If multiple TEE-signed token contracts shared a tx, `teeNotes` would be the union.
 - For each new note, sign over (domain = NOTE):
   - `anchorBlockHash`
@@ -254,9 +254,9 @@ A single per-note signature commits to the operation shape (`requiredNullifiers`
 
 ## Withdrawal
 
-Withdrawals are a two-step process. In the first step, the enclave creates signatures similar to a transfer covering the burn and any change note. In the second step, after the transaction is included, the enclave produces an L1 co-signature that the bridge requires to release funds.
+Withdrawals are a two-step process. In the first step, the enclave creates signatures similar to a transfer covering the burn and any change note. In the second step, after the transaction is included, the enclave produces an L1 co-signature that the portal requires to release funds.
 
-The co-signature is bound to a specific archive root. The L1 bridge only validates the co-signature if that archive root is in a proven L2 checkpoint.
+The co-signature is bound to a specific archive root. The L1 portal only validates the co-signature if that archive root is in a proven L2 checkpoint.
 
 ### Step 1: L2 withdrawal
 
@@ -301,16 +301,16 @@ The enclave signs an ECDSA digest over (domain = WITHDRAWAL_FINALIZED), once per
 
 The user submits each signature to L1 in a separate `withdraw` call, carrying the matching `(amount, processorTip, proverTip, randomness)` in the calldata so the portal can reconstruct the exact L2→L1 message hash the outbox holds. (The `withdrawalId` is also what the L1 portal uses as a replay key, independent of the outbox's own per-leaf consumption tracking.)
 
-### L1 bridge verification
+### L1 portal verification
 
-When processing a withdrawal, the L1 bridge performs four checks:
+When processing a withdrawal, the L1 portal performs four checks:
 
 1. **Outbox check.** Verifies the L2→L1 message exists in the rollup's outbox. This is the rollup's own guarantee that the message was produced on L2.
 2. **Enclave co-signature.** Verified using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1), with `WITHDRAWAL_FINALIZED` as the `domain` tag.
 3. **Archive root.** Checks that the enclave signed over an archive root that has been proven. This inherently verifies the whole history of funds that led to this withdrawal: enclaves sign over block hashes, chaining with previous ones, finally landing on an archive root the rollup has proven.
 4. **Replay protection.** Checks that `withdrawalId` has not been consumed before, then marks it as consumed. Without this, an attacker who could inject L2→L1 messages on a compromised L2 could spend them multiple times by reusing the same signature against duplicate outbox leaves.
 
-All must pass. The bridge then transfers `amount - processorTip - proverTip` to the destination address. The two tip amounts stay in the bridge's escrow and are paid out to the parties that moved the withdrawal forward — the processor that submitted the finalisation transaction and the prover whose proof first made the message consumable.
+All must pass. The portal then transfers `amount - processorTip - proverTip` to the destination address. The two tip amounts stay in the portal's escrow and are paid out to the parties that moved the withdrawal forward — the processor that submitted the finalisation transaction and the prover whose proof first made the message consumable.
 
 ## Forced Rollup Migration
 

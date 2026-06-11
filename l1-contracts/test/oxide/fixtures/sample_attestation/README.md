@@ -44,7 +44,7 @@ that root, don't trust the one shipped in the document.
 ## What's in `user_data` (the custom commitment)
 
 The `user_data` field of the attestation document is a **32-byte SHA-256** over
-a deterministic preimage that binds the enclave's keys to the bridge it serves.
+a deterministic preimage that binds the enclave's keys to the portal it serves.
 Both the enclave (when calling NSM) and the verifier (when checking the
 attestation) recompute the exact same preimage and compare.
 

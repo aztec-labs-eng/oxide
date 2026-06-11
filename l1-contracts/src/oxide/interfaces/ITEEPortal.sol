@@ -6,7 +6,7 @@ import {ITippedPortal} from "@atlatl/interfaces/ITippedPortal.sol";
 
 interface ITEEPortal is ITippedPortal {
   /// @notice Tuple bound by every L2->L1 withdrawal: `(recipient, amount, processorTip, proverTip,
-  ///         randomness)` is what the L2 bridge hashes into the outbox message content as
+  ///         randomness)` is what the L2 portal hashes into the outbox message content as
   ///         `sha256ToField(abi.encodeWithSignature("tippedWithdraw(address,uint256,uint256,uint256,uint256)", ...))`.
   struct WithdrawContent {
     address recipient;
@@ -104,7 +104,7 @@ interface ITEEPortal is ITippedPortal {
    *      identity is derived from `(pubKeyX || pubKeyY)` via keccak; the caller does not supply
    *      it.
    *
-   *      Deployment context (portal address, chain id, L2 bridge, rollup version, etc.) is not
+   *      Deployment context (portal address, chain id, L2 portal, rollup version, etc.) is not
    *      repeated in `user_data`; it is hard-coded into the enclave image and therefore committed
    *      by the approved PCR0 measurement.
    */
@@ -117,7 +117,7 @@ interface ITEEPortal is ITippedPortal {
     bytes32 _encPubKeyY
   ) external returns (bytes32 key, uint256 index);
 
-  function initialize(bytes32 _l2Bridge) external;
+  function initialize(bytes32 _l2Portal) external;
 
   function deposit(bytes32 _recipientHash, uint256 _amount) external returns (bytes32 key, uint256 index);
 

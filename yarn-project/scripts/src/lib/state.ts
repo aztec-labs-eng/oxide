@@ -13,7 +13,7 @@ import { cliCredentialProvider } from './credentials.js';
  *   /oxide/<env>/shared/*        shared infra handles, read-only here
  *   /oxide/<env>/versions/<v>/*  this version's seed inputs (read) + deploy outputs (read/write)
  *
- * Secrets (Secrets Manager): the L1 RPC URL (embeds a provider API key) and the bridge deployer key.
+ * Secrets (Secrets Manager): the L1 RPC URL (embeds a provider API key) and the portal deployer key.
  */
 
 export type DeployEnv = 'local' | 'dev';
@@ -279,7 +279,7 @@ export class VersionState {
   }
 
   async deployerKey(): Promise<string> {
-    const id = this.secretId('bridge-deployer-key');
+    const id = this.secretId('portal-deployer-key');
     const value = (await this.getSecret(id))?.trim();
     if (!value) {
       throw new Error(`Secret ${id} has no SecretString (binary secrets are not supported here)`);

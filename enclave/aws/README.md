@@ -18,7 +18,7 @@ There is no standing host. The oxide-infra account bootstrap provisions only a *
 
 The 03-enclave step of `deploy/deploy` (`steps/enclave.ts`, whose host orchestration lives in `deploy/enclave-stage.sh`) owns the per-version host lifecycle:
 
-1. Build the `oxide-tee` + `oxide-tee-proxy` images with this version's bridge context baked into PCR0 (portal, L1 chain id, L2 token, rollup version), push to ECR.
+1. Build the `oxide-tee` + `oxide-tee-proxy` images with this version's portal context baked into PCR0 (portal, L1 chain id, L2 token, rollup version), push to ECR.
 2. Launch-or-reuse a host from the shared launch template, tagged `Name=oxide-tee-<env>-<version>-host` + `oxide:tier=tee-host`, and wait for SSM registration + cloud-init.
 3. Stage the EIF over SSM (`oxide::ssm_run_host_stage` in `lib.sh` → `host_stage.sh`): build the EIF on the host (where the real PCR0 emerges), install the units, start services, return `pcr0` + `eifSha256`.
 4. Gate on external `/health`, then publish `pcr0` + `enclave-url` to version SSM.

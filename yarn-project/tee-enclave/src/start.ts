@@ -1,12 +1,12 @@
 // Enclave-runtime entry point. `main.ts` wires `NsmAttestationProvider` and calls
-// `startEnclave(provider)` to set up env reading, bridge-context derivation, session creation,
+// `startEnclave(provider)` to set up env reading, portal-context derivation, session creation,
 // and the RPC server.
 import { Barretenberg } from '@aztec/bb.js';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { EthAddress } from '@aztec/stdlib/block';
 
 import type { AttestationProvider } from '@oxide/oxide-lib/attestation.js';
-import type { BridgeContext } from '@oxide/oxide-lib/types.js';
+import type { PortalContext } from '@oxide/oxide-lib/types.js';
 
 import { EnclaveSession, startRpcServer } from './rpc.js';
 
@@ -29,28 +29,28 @@ function requireEnv(name: string): string {
   return v;
 }
 
-function bridgeContextFromEnv(): BridgeContext {
+function portalContextFromEnv(): PortalContext {
   return {
     l1Portal: EthAddress.fromString(requireEnv('PORTAL_ADDRESS')),
     l1ChainId: BigInt(requireEnv('L1_CHAIN_ID')),
-    l2Bridge: AztecAddress.fromString(requireEnv('L2_TOKEN_ADDRESS')),
+    l2Portal: AztecAddress.fromString(requireEnv('L2_TOKEN_ADDRESS')),
     rollupVersion: BigInt(requireEnv('ROLLUP_VERSION')),
   };
 }
 
 /**
- * Boot the enclave runtime against the supplied attestation provider. Reads bridge context from
+ * Boot the enclave runtime against the supplied attestation provider. Reads portal context from
  * env, generates ephemeral keys, fetches the boot attestation, and starts the TCP RPC server on
  * loopback. Resolves once the server is listening; rejects on bind error.
  */
 export async function startEnclave(attestationProvider: AttestationProvider): Promise<void> {
-  const bridgeContext = bridgeContextFromEnv();
+  const portalContext = portalContextFromEnv();
   console.log(
-    `[oxide-tee enclave] bridge: l1Portal=${bridgeContext.l1Portal} l1ChainId=${bridgeContext.l1ChainId} ` +
-      `l2Bridge=${bridgeContext.l2Bridge} rollupVersion=${bridgeContext.rollupVersion}`,
+    `[oxide-tee enclave] portal: l1Portal=${portalContext.l1Portal} l1ChainId=${portalContext.l1ChainId} ` +
+      `l2Portal=${portalContext.l2Portal} rollupVersion=${portalContext.rollupVersion}`,
   );
 
-  const session = await EnclaveSession.create(bridgeContext, attestationProvider);
+  const session = await EnclaveSession.create(portalContext, attestationProvider);
   console.log(
     `[oxide-tee enclave] generated keys ` +
       `secp256k1Pub=(0x${session.bootAttestation.userData.publicKeyX.toString()}, 0x${session.bootAttestation.userData.publicKeyY.toString()})`,

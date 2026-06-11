@@ -282,24 +282,24 @@ export const OutboxWithdrawalSchema = zodFor<OutboxWithdrawal>()(
 );
 
 /**
- * Bridge identity bound at signer construction time: every operation this signer
- * attests to is implicitly tied to this bridge, so callers cannot smuggle in a
- * different `l2Bridge`/`l1Portal`/etc. per operation. `l2Bridge` doubles as the
+ * Portal identity bound at signer construction time: every operation this signer
+ * attests to is implicitly tied to this portal, so callers cannot smuggle in a
+ * different `l2Portal`/`l1Portal`/etc. per operation. `l2Portal` doubles as the
  * token contract address used for note siloing and for the `tokenAddress` slot
  * in the signed preimage.
  */
-export interface BridgeContext {
+export interface PortalContext {
   l1Portal: EthAddress;
   l1ChainId: bigint;
-  l2Bridge: AztecAddress;
+  l2Portal: AztecAddress;
   rollupVersion: bigint;
 }
 
-export const BridgeContextSchema = zodFor<BridgeContext>()(
+export const PortalContextSchema = zodFor<PortalContext>()(
   z.object({
     l1Portal: EthAddress.schema,
     l1ChainId: schemas.BigInt,
-    l2Bridge: AztecAddress.schema,
+    l2Portal: AztecAddress.schema,
     rollupVersion: schemas.BigInt,
   }),
 );
@@ -474,9 +474,9 @@ export const FrozenNotesRefundFinalizationOutputSchema = zodFor<FrozenNotesRefun
  * inbox but hasn't been consumed by the L2 contract before the portal froze; the TEE attests that
  * the deposit is unclaimed at `archiveRoot` so the L1 portal can refund the locked ERC20.
  *
- * `l1Portal`, `l1ChainId`, `l2Bridge`, `rollupVersion` are read from the signer's bound
- * `bridgeContext` — the caller never supplies them, so the signed digest is implicitly bound to
- * the right (l1Portal, l2Bridge) pair. `l1Portal` appears as a circuit public input so the L1
+ * `l1Portal`, `l1ChainId`, `l2Portal`, `rollupVersion` are read from the signer's bound
+ * `portalContext` — the caller never supplies them, so the signed digest is implicitly bound to
+ * the right (l1Portal, l2Portal) pair. `l1Portal` appears as a circuit public input so the L1
  * portal can pin it to `address(this)` at withdrawal time.
  */
 export interface FrozenDepositRefundFinalizationInput extends FrozenAnchorInput {
@@ -484,7 +484,7 @@ export interface FrozenDepositRefundFinalizationInput extends FrozenAnchorInput 
   amount: bigint;
   /** L1 address the portal will refund (prover-chosen, same trust model as the frozen-notes route). */
   l1Recipient: EthAddress;
-  /** Original deposit's stealth secret. Combined with `l2Recipient` and the bound bridge context,
+  /** Original deposit's stealth secret. Combined with `l2Recipient` and the bound portal context,
    *  must reconstruct the exact `recipientHash` the L1 portal hashed at deposit time. */
   messageSecret: Fr;
   /** Original deposit's L2 recipient. */
@@ -522,7 +522,7 @@ export interface FrozenDepositRefundFinalizationOutput {
   /** The siloed claim nullifier the L1 portal marks spent and the verifier carries in public inputs. */
   siloedNullifier: Fr;
   /** Public inputs the L1 verifier receives. Order:
-   *  [l1ChainId, rollupVersion, l2Bridge, archiveRoot, amount, l1Recipient, siloedNullifier]. */
+   *  [l1ChainId, rollupVersion, l2Portal, archiveRoot, amount, l1Recipient, siloedNullifier]. */
   publicInputs: Fr[];
   /** 32-byte ECDSA preimage hash `TEEPortal.refundFrozenDeposit` recomputes. */
   finalDigest: Buffer32;
@@ -646,7 +646,7 @@ export function splitSecpCoord(coord: Buffer32): { hi: Fr; lo: Fr } {
 
 /**
  * Surface a TEE signer implementation must expose to the rest of the system.
- * Lets consumers (oxide-client operations, bridge fixtures) depend only on this contract so
+ * Lets consumers (oxide-client operations, portal fixtures) depend only on this contract so
  * the local in-process signer can be swapped for e.g. a remote TEE attestation service.
  */
 export interface TeeSigner {

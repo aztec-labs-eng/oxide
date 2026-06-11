@@ -97,7 +97,7 @@
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
         "token": {
-          "description": "Shared L1 bridge underlying (OxideTestERC20).",
+          "description": "Shared L1 portal underlying (OxideTestERC20).",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
