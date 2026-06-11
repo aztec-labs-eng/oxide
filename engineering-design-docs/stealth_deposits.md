@@ -36,7 +36,7 @@ let recoveryAddress = to_address(recipientPublicKey + sharedSecret * G);
 ```
 
 The stealth deposit contract can be constructed with knowledge of this `recipientHash` and `recoveryAddress`.
-A relayer looking to deposit funds for the recipient needs to construct the deposit contract and call `sweep(outputToken, relayer)` once the contract holds funds in one of the supported input tokens (USDC, USDT or DAI).
+A relayer looking to deposit funds for the recipient needs to construct the deposit contract and call `sweep(token, relayer)`.
 
 ## Entities
 
@@ -221,21 +221,11 @@ interface IDepositPool {
 }
 ```
 
-### Stealth deposit contract
-
-It's a counterfactual contract predicted by the resolver and deployed and swept by a relayer.
-
-The `outputToken` argument of `sweep` names the pool-supported token to deposit. DAI is the designated swap target: sweeping DAI also swaps any USDC and USDT the contract holds into DAI via the Curve 3pool, so stables without a portal of their own ride along with a DAI sweep. Sweeping any other pool-supported token deposits its balance as-is, with no swapping.
+Since zk.money will not accept all the stablecoins the `tippedDeposit` function is then expected to handle swap to the target one (DAI).
+This functionality is in DepositPool as DepositPool is easier to update than StealthDeposit contract and it makes bytecode of StealthDeposit lighter.
 
 ```solidity
-contract StealthDeposit {
-    bytes32 public immutable recipientHash;
-    address public immutable recoveryAddress;
-    uint32 public immutable rollupVersion;
-    IDepositPool public immutable depositPool;
-    address public immutable subsidyManager;
-    mapping(bytes32 => bool) usedNonces;
-
+contract DepositPool is IDepositPool {
     // Input stablecoins; DAI is the swap target for the ones without a portal.
     address constant DAI = ...;
     address constant USDC = ...;
@@ -251,24 +241,13 @@ contract StealthDeposit {
     uint256 constant SLIPPAGE_BPS = 50; // 0.5% per swap
     uint256 constant SIX_TO_EIGHTEEN = 1e12; // USDC/USDT are 6-decimal, DAI is 18-decimal
 
-    // Lets the recipient discover the inbox index and bridged amount of each deposit from L1 logs
-    // alone — see "Lazy claiming" under Recipient.
-    event Sweep(uint256 index, uint256 amount);
+    ...
 
-    constructor(bytes32 _recipientHash, address _recoveryAddress, uint32 _rollupVersion, address _depositPool, address _subsidyManager) {
-        recipientHash = _recipientHash;
-        rollupVersion = _rollupVersion;
-        recoveryAddress = _recoveryAddress;
-        depositPool = IDepositPool(_depositPool);
-        subsidyManager = _subsidyManager;
-    }
-
-    function sweep(address outputToken, address relayer) {
+    function sweep(address token, address relayer) {
         // The pool must still target the rollup version the recipient registered for.
         assert(depositPool.rollupVersion() == rollupVersion);
 
-        // DAI is the swap target: a DAI sweep folds the contract's USDC and USDT into the deposit.
-        if (outputToken == DAI) {
+        if (token == USDC || token == USDT) {
             uint256 usdcBalance = ERC20(USDC).balanceOf(this);
             if (usdcBalance >= MIN_STABLE_6DEC) {
                 uint256 minDai = usdcBalance * SIX_TO_EIGHTEEN * (10_000 - SLIPPAGE_BPS) / 10_000;
@@ -283,13 +262,49 @@ contract StealthDeposit {
                 CURVE_3POOL.exchange(USDT_IDX, DAI_IDX, usdtBalance, minDai);
             }
         }
+    
+       // handle subsidy, fees and actual deposit
+    }
+```
+
+
+### Stealth deposit contract
+
+It's a counterfactual contract predicted by the resolver and deployed and swept by a relayer.
+
+If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then sweeps, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
+
+```solidity
+contract StealthDeposit {
+    bytes32 public immutable recipientHash;
+    address public immutable recoveryAddress;
+    uint32 public immutable rollupVersion;
+    IDepositPool public immutable depositPool;
+    address public immutable subsidyManager;
+    mapping(bytes32 => bool) usedNonces;
+
+    // Lets the recipient discover the inbox index and bridged amount of each deposit from L1 logs
+    // alone — see "Lazy claiming" under Recipient.
+    event Sweep(uint256 index, uint256 amount);
+
+    constructor(bytes32 _recipientHash, address _recoveryAddress, uint32 _rollupVersion, address _depositPool, address _subsidyManager) {
+        recipientHash = _recipientHash;
+        rollupVersion = _rollupVersion;
+        recoveryAddress = _recoveryAddress;
+        depositPool = IDepositPool(_depositPool);
+        subsidyManager = _subsidyManager;
+    }
+
+    function sweep(address token, address relayer) {
+        // The pool must still target the rollup version the recipient registered for.
+        assert(depositPool.rollupVersion() == rollupVersion);
 
         // Deposit the full balance of the output token; the pool rejects tokens it has no portal for.
-        uint256 balance = ERC20(outputToken).balanceOf(this);
+        uint256 balance = ERC20(token).balanceOf(this);
         assert(balance > 0);
 
-        ERC20(outputToken).approve(address(depositPool), balance);
-        (, uint256 index, uint256 forwardedAmount) = depositPool.tippedDeposit(outputToken, relayer, balance, recipientHash, subsidyManager);
+        ERC20(token).approve(address(depositPool), balance);
+        (, uint256 index, uint256 forwardedAmount) = depositPool.tippedDeposit(token, relayer, balance, recipientHash, subsidyManager);
 
         emit Sweep(index, forwardedAmount);
     }
