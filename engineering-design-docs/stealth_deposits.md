@@ -316,8 +316,7 @@ contract Token {
         recipient: AztecAddress, // owner of the StealthDepositNote
         note: StealthDepositNote,
     ) {
-        // Recompute the message nullifier exactly as `claim` -> `consume_l1_to_l2_message` will emit it,
-        // and revert if the message was already consumed.
+        // Recompute the message hash exactly as `claim` -> `consume_l1_to_l2_message` will.
         let content_hash = get_claim_content_hash(note.message_secret, recipient, amount);
         let message_hash = compute_l1_to_l2_message_hash(
             self.storage.portal_address.read(), // L1 sender, same as `claim` passes to `consume_l1_to_l2_message`
@@ -328,6 +327,17 @@ contract Token {
             compute_secret_hash(CONSTANT_SECRET),
             inbox_index as Field,
         );
+
+        // Verify the message exists to prevent bugs.
+        let sibling_path = get_l1_to_l2_membership_witness(message_hash, inbox_index);
+        assert(
+            compute_merkle_root(message_hash, inbox_index, sibling_path)
+                == get_block_header().l1_to_l2_message_tree_root(),
+            "deposit message does not exist",
+        );
+
+        // Recompute the message nullifier exactly as `claim` will emit it, and revert if the message
+        // was already consumed.
         let inner_nullifier = compute_l1_to_l2_message_nullifier(message_hash, CONSTANT_SECRET);
         // `check_nullifier_exists` (aztec::oracle::nullifiers) silos the inner nullifier with the current
         // contract address — the same siloing the kernel applies to the nullifier `claim` emits.
@@ -345,8 +355,6 @@ contract Token {
 
 4. `balance_of` returns the sum of actual notes and unclaimed deposits.
 5. `transfer_private_to_private` preferentially spends real notes, and starts claiming deposits when the note balance is insufficient.
-
-`store_unclaimed_deposit` checks that the message has not already been consumed, but does not verify that the message exists in the inbox tree: fetching sibling paths is deliberately deferred to claim time to improve privacy. This is an acceptable tradeoff — a fabricated deposit only pollutes the caller's own local storage and fails at claim time.
 
 ## Weak points and possible answers
 
