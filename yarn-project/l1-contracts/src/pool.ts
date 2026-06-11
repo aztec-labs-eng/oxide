@@ -67,13 +67,19 @@ export class PoolContract {
   /** Strict batch. Reverts the whole batch on any per-withdrawal failure. */
   async processWithdrawals(
     portal: EthAddress,
+    subsidyManager: EthAddress,
     withdrawals: ProcessWithdrawalRequest[],
     minProcessorReward: bigint,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
       cw =>
-        cw.processWithdrawals([portal.toString(), withdrawals.map(toProcessWithdrawalRequestArgs), minProcessorReward]),
+        cw.processWithdrawals([
+          portal.toString(),
+          subsidyManager.toString(),
+          withdrawals.map(toProcessWithdrawalRequestArgs),
+          minProcessorReward,
+        ]),
       options,
     );
   }
@@ -81,6 +87,7 @@ export class PoolContract {
   /** Best-effort batch. Skips failures, settles the successful withdrawals. */
   async processWithdrawalsAllowingSkip(
     portal: EthAddress,
+    subsidyManager: EthAddress,
     withdrawals: ProcessWithdrawalRequest[],
     minProcessorReward: bigint,
     options: WriteOptions = {},
@@ -89,6 +96,7 @@ export class PoolContract {
       cw =>
         cw.processWithdrawalsAllowingSkip([
           portal.toString(),
+          subsidyManager.toString(),
           withdrawals.map(toProcessWithdrawalRequestArgs),
           minProcessorReward,
         ]),
@@ -100,6 +108,7 @@ export class PoolContract {
    *  not `msg.sender`, so anyone can relay the transaction. */
   async processProverClaims(
     portal: EthAddress,
+    subsidyManager: EthAddress,
     prover: EthAddress,
     claims: ProverClaim[],
     minProverReward: bigint,
@@ -107,7 +116,13 @@ export class PoolContract {
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
       cw =>
-        cw.processProverClaims([portal.toString(), prover.toString(), claims.map(toProverClaimArgs), minProverReward]),
+        cw.processProverClaims([
+          portal.toString(),
+          subsidyManager.toString(),
+          prover.toString(),
+          claims.map(toProverClaimArgs),
+          minProverReward,
+        ]),
       options,
     );
   }
@@ -115,6 +130,7 @@ export class PoolContract {
   /** Best-effort batch of prover claims. Skips per-claim failures, settles the successful ones. */
   async processProverClaimsAllowingSkip(
     portal: EthAddress,
+    subsidyManager: EthAddress,
     prover: EthAddress,
     claims: ProverClaim[],
     minProverReward: bigint,
@@ -124,6 +140,7 @@ export class PoolContract {
       cw =>
         cw.processProverClaimsAllowingSkip([
           portal.toString(),
+          subsidyManager.toString(),
           prover.toString(),
           claims.map(toProverClaimArgs),
           minProverReward,

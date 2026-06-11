@@ -6,9 +6,9 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
 import {ITippedPortal} from "./interfaces/ITippedPortal.sol";
 import {ProverClaimLib} from "./lib/ProverClaimLib.sol";
-import {SubsidyManager} from "./SubsidyManager.sol";
 
 /**
  * @title Pool
@@ -23,10 +23,6 @@ import {SubsidyManager} from "./SubsidyManager.sol";
  *         and compute the same per-epoch leaf id the Outbox itself nullifies on.
  */
 contract Pool is Ownable {
-  /// @notice SubsidyManager the Pool consults for per-message processor / prover subsidies.
-  ///         Settled per batch through `subsidyManager.release`.
-  SubsidyManager public immutable SUBSIDY_MANAGER;
-
   /// @notice Rollup the Pool reads checkpoint→epoch mappings from to bind a prover claim's
   ///         `(epochNumber, checkpointNumber)` to the position encoded in `messageLeafIndex`.
   IRollup public immutable ROLLUP;
@@ -59,6 +55,7 @@ contract Pool is Ownable {
   ///         escrow; `totalProcessorSubsidy` comes out of the SubsidyManager.
   event WithdrawalsProcessed(
     address indexed portal,
+    address indexed subsidyManager,
     address indexed processor,
     uint256 successCount,
     uint256 totalProcessorTip,
@@ -69,6 +66,7 @@ contract Pool is Ownable {
   ///         the SubsidyManager.
   event ProverClaimsProcessed(
     address indexed portal,
+    address indexed subsidyManager,
     address indexed prover,
     uint256 successCount,
     uint256 totalProverTip,
@@ -85,6 +83,9 @@ contract Pool is Ownable {
   error WrongRewardPool();
   /// @notice Raised when batch processing is called for a Portal that was never registered.
   error PortalNotRegistered();
+  /// @notice Raised when the caller passes `address(0)` as the SubsidyManager. Every entry
+  ///         point that touches subsidy needs a live SubsidyManager.
+  error MissingSubsidyManager();
   /// @notice Raised in the strict path when a withdrawal's processor reward (tip + subsidy) is
   ///         below the per-batch `_minProcessorReward` the processor demanded.
   error ProcessorRewardBelowFloor();
@@ -119,8 +120,7 @@ contract Pool is Ownable {
     _;
   }
 
-  constructor(SubsidyManager _subsidyManager, IRollup _rollup, address _owner) Ownable(_owner) {
-    SUBSIDY_MANAGER = _subsidyManager;
+  constructor(IRollup _rollup, address _owner) Ownable(_owner) {
     ROLLUP = _rollup;
     OUTBOX = _rollup.getOutbox();
     ROLLUP_VERSION = _rollup.getVersion();
@@ -151,20 +151,23 @@ contract Pool is Ownable {
    * @notice Strict batch: every withdrawal in `_withdrawals` must clear `_minProcessorReward`,
    *         the Portal call, and the context-match check. Any failure reverts the whole batch.
    *         Settlement happens once at the end — accumulated processor tips ship out of the
-   *         Portal's escrow and accumulated subsidy ships out of the SubsidyManager, both to
-   *         `msg.sender`.
+   *         Portal's escrow and accumulated subsidy ships out of the caller-selected
+   *         SubsidyManager, both to `msg.sender`.
    * @param _portal Portal handling these withdrawals. Must be registered.
+   * @param _subsidyManager Caller-selected SubsidyManager to draw subsidy from for this batch.
    * @param _withdrawals Per-withdrawal opaque payload + processor-supplied subsidy context.
    * @param _minProcessorReward Per-withdrawal floor the processor demands on `tip + subsidy`.
    */
   function processWithdrawals(
     address _portal,
+    ISubsidyManager _subsidyManager,
     ProcessWithdrawalRequest[] calldata _withdrawals,
     uint256 _minProcessorReward
   ) external {
     ITippedPortal portal = ITippedPortal(_portal);
     IERC20 token = $tokenOf[portal];
     require(address(token) != address(0), PortalNotRegistered());
+    require(address(_subsidyManager) != address(0), MissingSubsidyManager());
 
     uint256 totalProcessorTip = 0;
     uint256 totalProcessorSubsidy = 0;
@@ -172,7 +175,7 @@ contract Pool is Ownable {
     for (uint256 i = 0; i < _withdrawals.length; i++) {
       ProcessWithdrawalRequest calldata w = _withdrawals[i];
 
-      uint256 subsidy = SUBSIDY_MANAGER.withdrawalSubsidy(_portal, w.subsidyContext, totalProcessorSubsidy);
+      uint256 subsidy = _subsidyManager.withdrawalSubsidy(_portal, w.subsidyContext, totalProcessorSubsidy);
       uint256 processorReward = w.subsidyContext.tip + subsidy;
       require(processorReward >= _minProcessorReward, ProcessorRewardBelowFloor());
 
@@ -183,8 +186,10 @@ contract Pool is Ownable {
       totalProcessorSubsidy += subsidy;
     }
 
-    _settleTo(portal, token, msg.sender, totalProcessorTip, totalProcessorSubsidy);
-    emit WithdrawalsProcessed(_portal, msg.sender, _withdrawals.length, totalProcessorTip, totalProcessorSubsidy);
+    _settleTo(portal, _subsidyManager, token, msg.sender, totalProcessorTip, totalProcessorSubsidy);
+    emit WithdrawalsProcessed(
+      _portal, address(_subsidyManager), msg.sender, _withdrawals.length, totalProcessorTip, totalProcessorSubsidy
+    );
   }
 
   /**
@@ -195,12 +200,14 @@ contract Pool is Ownable {
    */
   function processWithdrawalsAllowingSkip(
     address _portal,
+    ISubsidyManager _subsidyManager,
     ProcessWithdrawalRequest[] calldata _withdrawals,
     uint256 _minProcessorReward
   ) external returns (ProcessResult[] memory results) {
     ITippedPortal portal = ITippedPortal(_portal);
     IERC20 token = $tokenOf[portal];
     require(address(token) != address(0), PortalNotRegistered());
+    require(address(_subsidyManager) != address(0), MissingSubsidyManager());
 
     results = new ProcessResult[](_withdrawals.length);
 
@@ -211,7 +218,7 @@ contract Pool is Ownable {
     for (uint256 i = 0; i < _withdrawals.length; i++) {
       ProcessWithdrawalRequest calldata w = _withdrawals[i];
 
-      uint256 subsidy = SUBSIDY_MANAGER.withdrawalSubsidy(_portal, w.subsidyContext, totalProcessorSubsidy);
+      uint256 subsidy = _subsidyManager.withdrawalSubsidy(_portal, w.subsidyContext, totalProcessorSubsidy);
       uint256 processorReward = w.subsidyContext.tip + subsidy;
       if (processorReward < _minProcessorReward) {
         continue;
@@ -228,8 +235,10 @@ contract Pool is Ownable {
       }
     }
 
-    _settleTo(portal, token, msg.sender, totalProcessorTip, totalProcessorSubsidy);
-    emit WithdrawalsProcessed(_portal, msg.sender, successCount, totalProcessorTip, totalProcessorSubsidy);
+    _settleTo(portal, _subsidyManager, token, msg.sender, totalProcessorTip, totalProcessorSubsidy);
+    emit WithdrawalsProcessed(
+      _portal, address(_subsidyManager), msg.sender, successCount, totalProcessorTip, totalProcessorSubsidy
+    );
   }
 
   // ─── prover flow ───
@@ -239,6 +248,7 @@ contract Pool is Ownable {
    *         `_prover`, not `msg.sender`, so anyone can submit the transaction on the prover's
    *         behalf but only the prover collects.
    * @param _portal Portal whose escrow holds the prover tips. Must be registered.
+   * @param _subsidyManager Caller-selected SubsidyManager to draw subsidy from for this batch.
    * @param _prover Address recorded in the claim ledger and credited with the rewards. Must be
    *        the address whose proof submission the eligibility check looks up.
    * @param _claims Per-claim opaque payload + Outbox membership proof + prover-supplied subsidy
@@ -247,6 +257,7 @@ contract Pool is Ownable {
    */
   function processProverClaims(
     address _portal,
+    ISubsidyManager _subsidyManager,
     address _prover,
     ProverClaimLib.ProverClaim[] calldata _claims,
     uint256 _minProverReward
@@ -254,6 +265,7 @@ contract Pool is Ownable {
     ITippedPortal portal = ITippedPortal(_portal);
     IERC20 token = $tokenOf[portal];
     require(address(token) != address(0), PortalNotRegistered());
+    require(address(_subsidyManager) != address(0), MissingSubsidyManager());
 
     uint256 totalProverTip = 0;
     uint256 totalProverSubsidy = 0;
@@ -261,7 +273,7 @@ contract Pool is Ownable {
     for (uint256 i = 0; i < _claims.length; i++) {
       ProverClaimLib.ProverClaim calldata c = _claims[i];
 
-      uint256 subsidy = SUBSIDY_MANAGER.proverSubsidy(_portal, c.subsidyContext, totalProverSubsidy);
+      uint256 subsidy = _subsidyManager.proverSubsidy(_portal, c.subsidyContext, totalProverSubsidy);
       require(c.subsidyContext.tip + subsidy >= _minProverReward, ProverRewardBelowFloor());
 
       ITippedPortal.RewardContext memory portalContext =
@@ -275,8 +287,10 @@ contract Pool is Ownable {
       totalProverSubsidy += subsidy;
     }
 
-    _settleTo(portal, token, _prover, totalProverTip, totalProverSubsidy);
-    emit ProverClaimsProcessed(_portal, _prover, _claims.length, totalProverTip, totalProverSubsidy);
+    _settleTo(portal, _subsidyManager, token, _prover, totalProverTip, totalProverSubsidy);
+    emit ProverClaimsProcessed(
+      _portal, address(_subsidyManager), _prover, _claims.length, totalProverTip, totalProverSubsidy
+    );
   }
 
   /**
@@ -285,14 +299,15 @@ contract Pool is Ownable {
    *         successful claims still settle. Same recipient semantics as the strict path.
    */
   function processProverClaimsAllowingSkip(
-    address _portal,
+    ITippedPortal _portal,
+    ISubsidyManager _subsidyManager,
     address _prover,
     ProverClaimLib.ProverClaim[] calldata _claims,
     uint256 _minProverReward
   ) external returns (ProcessResult[] memory results) {
-    ITippedPortal portal = ITippedPortal(_portal);
-    IERC20 token = $tokenOf[portal];
+    IERC20 token = $tokenOf[_portal];
     require(address(token) != address(0), PortalNotRegistered());
+    require(address(_subsidyManager) != address(0), MissingSubsidyManager());
 
     results = new ProcessResult[](_claims.length);
 
@@ -303,7 +318,7 @@ contract Pool is Ownable {
     for (uint256 i = 0; i < _claims.length; i++) {
       ProverClaimLib.ProverClaim calldata c = _claims[i];
 
-      uint256 subsidy = SUBSIDY_MANAGER.proverSubsidy(_portal, c.subsidyContext, totalProverSubsidy);
+      uint256 subsidy = _subsidyManager.proverSubsidy(address(_portal), c.subsidyContext, totalProverSubsidy);
       if (c.subsidyContext.tip + subsidy < _minProverReward) {
         continue;
       }
@@ -313,7 +328,9 @@ contract Pool is Ownable {
       // returned portalContext, on the other hand, is a structural error (caller and Portal
       // disagree on the operation anchor) and is left to propagate out of the success block to
       // revert the whole batch.
-      try this.tryProcessProverClaim(_portal, _prover, c) returns (ITippedPortal.RewardContext memory portalContext) {
+      try this.tryProcessProverClaim(
+        address(_portal), _prover, c
+      ) returns (ITippedPortal.RewardContext memory portalContext) {
         _assertContextsMatch(portalContext, c.subsidyContext);
         results[i].success = true;
         successCount++;
@@ -326,8 +343,10 @@ contract Pool is Ownable {
       }
     }
 
-    _settleTo(portal, token, _prover, totalProverTip, totalProverSubsidy);
-    emit ProverClaimsProcessed(_portal, _prover, successCount, totalProverTip, totalProverSubsidy);
+    _settleTo(_portal, _subsidyManager, token, _prover, totalProverTip, totalProverSubsidy);
+    emit ProverClaimsProcessed(
+      address(_portal), address(_subsidyManager), _prover, successCount, totalProverTip, totalProverSubsidy
+    );
   }
 
   /// @notice Self-only entrypoint used by `processProverClaimsAllowingSkip` to wrap per-claim
@@ -350,6 +369,7 @@ contract Pool is Ownable {
 
   function _settleTo(
     ITippedPortal _portal,
+    ISubsidyManager _subsidyManager,
     IERC20 _token,
     address _recipient,
     uint256 _totalTip,
@@ -359,7 +379,7 @@ contract Pool is Ownable {
       _portal.release(_totalTip, _recipient);
     }
     if (_totalSubsidy > 0) {
-      SUBSIDY_MANAGER.release(_token, _totalSubsidy, _recipient);
+      _subsidyManager.release(_token, _totalSubsidy, _recipient);
     }
   }
 

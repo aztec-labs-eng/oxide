@@ -11,7 +11,6 @@ import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
 import {Pool} from "@atlatl/Pool.sol";
-import {SubsidyManager} from "@atlatl/SubsidyManager.sol";
 import {ITippedPortal} from "@atlatl/interfaces/ITippedPortal.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
 
@@ -27,7 +26,7 @@ contract PoolRegisterTest is TEEPortalBase {
 
   function setUp() public virtual override {
     super.setUp();
-    unregisteredPool = new Pool(subsidyManager, IRollup(address(rollup)), OWNER);
+    unregisteredPool = new Pool(IRollup(address(rollup)), OWNER);
   }
 
   function test_GivenOwnerCallsRegister_WhenPortalMatches_ThenRegistersAndEmits() external {
