@@ -30,6 +30,8 @@ fn main(
     l1_portal: pub EthAddress,
     frozen_archive_root: pub Field,
     amount: pub u128,
+    // User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx.
+    processor_tip: pub u128,
     // Recipient of the funds. Public so that an attacker cannot replay the proof with a different recipient.
     l1_recipient: pub EthAddress,
     message_hash: pub Field,
@@ -48,6 +50,8 @@ fn main(
     // arbitrary - we just needed to use some key from the `l2_recipient`s address preimage)
     auth_signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 ) -> pub Field {
+    assert(processor_tip <= amount, "processor_tip exceeds refund amount");
+
     // 1. CONSTRAINING MESSAGE WAS NOT PROCESSED
 
     // 1.1 Anchor `block_header` to the rightmost leaf of the frozen archive.

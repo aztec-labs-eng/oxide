@@ -49,7 +49,7 @@ abstract contract TEEPortalBase is Test {
   uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
   uint256 internal constant TX_LIMIT = 2500 ether;
   uint256 internal constant FROZEN_NOTES_REFUND_NULLIFIER_COUNT = 10;
-  uint256 internal constant FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT = FROZEN_NOTES_REFUND_NULLIFIER_COUNT + 6;
+  uint256 internal constant FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT = FROZEN_NOTES_REFUND_NULLIFIER_COUNT + 7;
 
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
@@ -262,7 +262,7 @@ abstract contract TEEPortalBase is Test {
     view
     returns (bytes32)
   {
-    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, _nullifiers);
+    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, p.processorTip, _nullifiers);
     return _teeFrozenNotesRefundFinalDigest(publicInputs);
   }
 
@@ -285,7 +285,8 @@ abstract contract TEEPortalBase is Test {
     view
     returns (bytes32)
   {
-    bytes32[] memory publicInputs = _frozenDepositRefundPublicInputs(p.recipient, p.amount, _siloedNullifier);
+    bytes32[] memory publicInputs =
+      _frozenDepositRefundPublicInputs(p.recipient, p.amount, p.processorTip, _siloedNullifier);
     return _teeFrozenDepositRefundFinalDigest(publicInputs);
   }
 
@@ -364,7 +365,12 @@ abstract contract TEEPortalBase is Test {
   ) internal {
     portal.refundFrozenNotes(
       ITEEPortal.RefundFrozenNotesArgs({
-        recipient: p.recipient, amount: p.amount, nullifiers: _nullifiers, proof: _proof, teeSignature: _signature
+        recipient: p.recipient,
+        amount: p.amount,
+        processorTip: p.processorTip,
+        nullifiers: _nullifiers,
+        proof: _proof,
+        teeSignature: _signature
       })
     );
   }
@@ -379,6 +385,7 @@ abstract contract TEEPortalBase is Test {
       ITEEPortal.RefundFrozenDepositArgs({
         recipient: p.recipient,
         amount: p.amount,
+        processorTip: p.processorTip,
         siloedNullifier: _siloedNullifier,
         proof: _proof,
         teeSignature: _signature
@@ -399,6 +406,7 @@ abstract contract TEEPortalBase is Test {
       ITEEPortal.RefundUnprocessedDepositArgs({
         recipient: p.recipient,
         amount: p.amount,
+        processorTip: p.processorTip,
         siloedNullifier: _siloedNullifier,
         messageHash: _unprocessedMsgHash,
         messageLeafIndex: _messageLeafIndex,
@@ -409,45 +417,50 @@ abstract contract TEEPortalBase is Test {
     );
   }
 
-  function _frozenNotesRefundPublicInputs(address _recipient, uint256 _amount, bytes32[] memory _nullifiers)
-    internal
-    view
-    returns (bytes32[] memory)
-  {
+  function _frozenNotesRefundPublicInputs(
+    address _recipient,
+    uint256 _amount,
+    uint256 _processorTip,
+    bytes32[] memory _nullifiers
+  ) internal view returns (bytes32[] memory) {
     bytes32[] memory publicInputs = new bytes32[](FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
     publicInputs[2] = portal.$l2Portal();
     publicInputs[3] = portal.$freezeArchive();
     publicInputs[4] = bytes32(_amount);
-    publicInputs[5] = bytes32(uint256(uint160(_recipient)));
+    publicInputs[5] = bytes32(_processorTip);
+    publicInputs[6] = bytes32(uint256(uint160(_recipient)));
 
     for (uint256 i = 0; i < _nullifiers.length; i++) {
-      publicInputs[i + 6] = _nullifiers[i];
+      publicInputs[i + 7] = _nullifiers[i];
     }
 
     return publicInputs;
   }
 
-  function _frozenDepositRefundPublicInputs(address _recipient, uint256 _amount, bytes32 _siloedNullifier)
-    internal
-    view
-    returns (bytes32[] memory)
-  {
+  function _frozenDepositRefundPublicInputs(
+    address _recipient,
+    uint256 _amount,
+    uint256 _processorTip,
+    bytes32 _siloedNullifier
+  ) internal view returns (bytes32[] memory) {
     bytes32[] memory publicInputs = new bytes32[](portal.FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT());
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
     publicInputs[2] = bytes32(uint256(uint160(address(portal))));
     publicInputs[3] = portal.$freezeArchive();
     publicInputs[4] = bytes32(_amount);
-    publicInputs[5] = bytes32(uint256(uint160(_recipient)));
-    publicInputs[6] = _siloedNullifier;
+    publicInputs[5] = bytes32(_processorTip);
+    publicInputs[6] = bytes32(uint256(uint160(_recipient)));
+    publicInputs[7] = _siloedNullifier;
     return publicInputs;
   }
 
   function _unprocessedDepositRefundPublicInputs(
     address _recipient,
     uint256 _amount,
+    uint256 _processorTip,
     bytes32 _unprocessedMsgHash,
     uint256 _messageLeafIndex,
     bytes32 _siloedNullifier
@@ -458,10 +471,11 @@ abstract contract TEEPortalBase is Test {
     publicInputs[2] = bytes32(uint256(uint160(address(portal))));
     publicInputs[3] = portal.$freezeArchive();
     publicInputs[4] = bytes32(_amount);
-    publicInputs[5] = bytes32(uint256(uint160(_recipient)));
-    publicInputs[6] = _unprocessedMsgHash;
-    publicInputs[7] = bytes32(_messageLeafIndex);
-    publicInputs[8] = _siloedNullifier;
+    publicInputs[5] = bytes32(_processorTip);
+    publicInputs[6] = bytes32(uint256(uint160(_recipient)));
+    publicInputs[7] = _unprocessedMsgHash;
+    publicInputs[8] = bytes32(_messageLeafIndex);
+    publicInputs[9] = _siloedNullifier;
     return publicInputs;
   }
 
@@ -472,7 +486,7 @@ abstract contract TEEPortalBase is Test {
     bytes32 _siloedNullifier
   ) internal view returns (bytes32) {
     bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
-      p.recipient, p.amount, _unprocessedMsgHash, _messageLeafIndex, _siloedNullifier
+      p.recipient, p.amount, p.processorTip, _unprocessedMsgHash, _messageLeafIndex, _siloedNullifier
     );
     return _teeUnprocessedDepositRefundFinalDigest(publicInputs);
   }

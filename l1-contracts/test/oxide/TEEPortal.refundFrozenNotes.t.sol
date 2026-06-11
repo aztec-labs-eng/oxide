@@ -35,17 +35,18 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, nullifiers);
+    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, p.processorTip, nullifiers);
     assertEq(publicInputs.length, FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT);
     assertEq(publicInputs[0], bytes32(block.chainid));
     assertEq(publicInputs[1], bytes32(portal.ROLLUP_VERSION()));
     assertEq(publicInputs[2], portal.$l2Portal());
     assertEq(publicInputs[3], portal.$freezeArchive());
     assertEq(publicInputs[4], bytes32(p.amount));
-    assertEq(publicInputs[5], bytes32(uint256(uint160(p.recipient))));
-    assertEq(publicInputs[6], nullifiers[0]);
-    assertEq(publicInputs[7], nullifiers[1]);
-    assertEq(publicInputs[8], bytes32(0));
+    assertEq(publicInputs[5], bytes32(p.processorTip));
+    assertEq(publicInputs[6], bytes32(uint256(uint160(p.recipient))));
+    assertEq(publicInputs[7], nullifiers[0]);
+    assertEq(publicInputs[8], nullifiers[1]);
+    assertEq(publicInputs[9], bytes32(0));
     assertEq(publicInputs[FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT - 1], bytes32(0));
     frozenNotesRefundVerifier.setExpected(proof, publicInputs);
 
@@ -77,7 +78,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, nullifiers);
+    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, p.processorTip, nullifiers);
     frozenNotesRefundVerifier.setExpected(proof, publicInputs);
 
     underlying.mint(address(portal), p.amount);
@@ -190,7 +191,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, nullifiers);
+    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, p.processorTip, nullifiers);
     frozenNotesRefundVerifier.setExpected(proof, publicInputs);
     bytes memory sig = _signTee(unregisteredPk, _frozenNotesRefundFinalDigest(p, nullifiers));
 
@@ -208,7 +209,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, nullifiers);
+    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, p.processorTip, nullifiers);
     frozenNotesRefundVerifier.setExpected(proof, publicInputs);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
@@ -226,7 +227,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, nullifiers);
+    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, p.processorTip, nullifiers);
     frozenNotesRefundVerifier.setExpected(proof, publicInputs);
 
     underlying.mint(address(portal), p.amount * 2);
@@ -244,11 +245,11 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     givenPortalIsFrozen
   {
     // it should route the operation through the Pool dispatcher and return a context anchored
-    // to the freeze snapshot with a zero processor tip (tip not yet wired through public inputs)
+    // to the freeze snapshot with a zero processor tip
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     bytes memory proof = hex"c0ffee";
-    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, nullifiers);
+    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, p.processorTip, nullifiers);
     frozenNotesRefundVerifier.setExpected(proof, publicInputs);
 
     underlying.mint(address(portal), p.amount);
@@ -259,7 +260,12 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
       ITEEPortal.refundFrozenNotes.selector,
       abi.encode(
         ITEEPortal.RefundFrozenNotesArgs({
-          recipient: p.recipient, amount: p.amount, nullifiers: nullifiers, proof: proof, teeSignature: sig
+          recipient: p.recipient,
+          amount: p.amount,
+          processorTip: p.processorTip,
+          nullifiers: nullifiers,
+          proof: proof,
+          teeSignature: sig
         })
       )
     );
@@ -279,6 +285,52 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
     assertTrue(portal.$isRefundNullifierSpent(nullifiers[0]));
     assertTrue(portal.$isRefundNullifierSpent(nullifiers[1]));
+  }
+
+  function test_GivenPoolDispatchesTippedRefundFrozenNotes_ThenRecipientReceivesNetOfTip()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-pool-dispatch-frozen-notes-tipped")
+    givenPortalIsFrozen
+  {
+    // it should release `amount - processorTip` to the recipient and retain the tip in escrow
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.processorTip = 5 ether;
+    bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
+    bytes memory proof = hex"c0ffee";
+    bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, p.processorTip, nullifiers);
+    frozenNotesRefundVerifier.setExpected(proof, publicInputs);
+
+    underlying.mint(address(portal), p.amount);
+    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
+    uint256 portalBalanceBefore = underlying.balanceOf(address(portal));
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+
+    bytes memory processData = abi.encodePacked(
+      ITEEPortal.refundFrozenNotes.selector,
+      abi.encode(
+        ITEEPortal.RefundFrozenNotesArgs({
+          recipient: p.recipient,
+          amount: p.amount,
+          processorTip: p.processorTip,
+          nullifiers: nullifiers,
+          proof: proof,
+          teeSignature: sig
+        })
+      )
+    );
+
+    uint256 expectedRecipientAmount = p.amount - p.processorTip;
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit WithdrawFromAztec(p.recipient, expectedRecipientAmount);
+
+    vm.prank(address(pool));
+    ITippedPortal.RewardContext memory ctx = portal.processWithdrawal(processData);
+
+    assertEq(ctx.tip, p.processorTip);
+    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
+    // The tip stays in the portal's escrow for the Pool to drain via `release`.
+    assertEq(underlying.balanceOf(address(portal)), portalBalanceBefore - expectedRecipientAmount);
   }
 
   function _defaultFrozenNotesRefundNullifiers() internal pure returns (bytes32[] memory nullifiers) {

@@ -702,6 +702,7 @@ export class LocalTeeSigner implements TeeSigner {
       portal: this.portalContext,
       archiveRoot: input.archiveRoot,
       amount: amountSpent,
+      processorTip: input.processorTip,
       l1Recipient: input.l1Recipient,
       nullifiers,
       nullifierCount: FROZEN_NOTES_REFUND_NULLIFIER_COUNT,
@@ -770,6 +771,7 @@ export class LocalTeeSigner implements TeeSigner {
       portal,
       archiveRoot: input.archiveRoot,
       amount: input.amount,
+      processorTip: input.processorTip,
       l1Recipient: input.l1Recipient,
       siloedNullifier,
     });
@@ -845,6 +847,7 @@ export class LocalTeeSigner implements TeeSigner {
       portal,
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount: input.amount,
+      processorTip: input.processorTip,
       l1Recipient: input.l1Recipient,
       messageHash,
       messageLeafIndex: input.messageLeafIndex,

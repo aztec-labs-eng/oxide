@@ -431,6 +431,8 @@ export interface FrozenNotesRefundFinalizationInput extends FrozenAnchorInput {
   notes: SpendValidationData[];
   /** L1 address the portal will pay (prover-chosen). */
   l1Recipient: EthAddress;
+  /** User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx. */
+  processorTip: bigint;
   /** Low-nullifier witnesses, ordered by the nullifiers emitted by `notes`. */
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[];
   /** Per-note Grumpkin-Schnorr-Poseidon2 signatures aligned 1:1 with `notes`. Each one is signed
@@ -444,6 +446,7 @@ export const FrozenNotesRefundFinalizationInputSchema = zodFor<FrozenNotesRefund
     ...frozenAnchorInputSchemaShape,
     notes: z.array(SpendValidationDataSchema),
     l1Recipient: EthAddress.schema,
+    processorTip: schemas.BigInt,
     lowNullifierMembershipWitnesses: z.array(NullifierMembershipWitness.schema),
     authSignatures: z.array(GrumpkinPoseidonSignatureSchema),
   }),
@@ -482,6 +485,8 @@ export const FrozenNotesRefundFinalizationOutputSchema = zodFor<FrozenNotesRefun
 export interface FrozenDepositRefundFinalizationInput extends FrozenAnchorInput {
   /** Refund amount; must equal the deposit's locked amount. */
   amount: bigint;
+  /** User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx. */
+  processorTip: bigint;
   /** L1 address the portal will refund (prover-chosen, same trust model as the frozen-notes route). */
   l1Recipient: EthAddress;
   /** Original deposit's stealth secret. Combined with `l2Recipient` and the bound portal context,
@@ -508,6 +513,7 @@ export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRe
   z.object({
     ...frozenAnchorInputSchemaShape,
     amount: schemas.BigInt,
+    processorTip: schemas.BigInt,
     l1Recipient: EthAddress.schema,
     messageSecret: schemas.Fr,
     l2Recipient: AztecAddress.schema,
@@ -521,8 +527,7 @@ export const FrozenDepositRefundFinalizationInputSchema = zodFor<FrozenDepositRe
 export interface FrozenDepositRefundFinalizationOutput {
   /** The siloed claim nullifier the L1 portal marks spent and the verifier carries in public inputs. */
   siloedNullifier: Fr;
-  /** Public inputs the L1 verifier receives. Order:
-   *  [l1ChainId, rollupVersion, l2Portal, archiveRoot, amount, l1Recipient, siloedNullifier]. */
+  /** Public inputs the L1 verifier receives. */
   publicInputs: Fr[];
   /** 32-byte ECDSA preimage hash `TEEPortal.refundFrozenDeposit` recomputes. */
   finalDigest: Buffer32;
@@ -542,6 +547,7 @@ export const FrozenDepositRefundFinalizationOutputSchema = zodFor<FrozenDepositR
 export interface UnprocessedDepositRefundFinalizationInput {
   frozenArchiveRoot: Fr;
   amount: bigint;
+  processorTip: bigint;
   l1Recipient: EthAddress;
   messageSecret: Fr;
   l2Recipient: AztecAddress;
@@ -556,6 +562,7 @@ export const UnprocessedDepositRefundFinalizationInputSchema = zodFor<Unprocesse
   z.object({
     frozenArchiveRoot: schemas.Fr,
     amount: schemas.BigInt,
+    processorTip: schemas.BigInt,
     l1Recipient: EthAddress.schema,
     messageSecret: schemas.Fr,
     l2Recipient: AztecAddress.schema,

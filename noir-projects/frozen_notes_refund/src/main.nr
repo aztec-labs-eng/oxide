@@ -59,6 +59,8 @@ fn main(
     l2_token: pub AztecAddress,
     frozen_archive_root: pub Field,
     amount: pub u128,
+    // User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx.
+    processor_tip: pub u128,
     // Recipient of the funds. Public so that an attacker cannot replay the proof with a different recipient.
     l1_recipient: pub EthAddress,
     // ===== Private inputs =====
@@ -72,6 +74,8 @@ fn main(
     // replay protection across chains and rollup versions is enforced on the L1 side.
     let _bound_chain_id = chain_id;
     let _bound_rollup_version = rollup_version;
+
+    assert(processor_tip <= amount, "processor_tip exceeds refund amount");
 
     // 1. ANCHORING THE BLOCK HEADER TO THE FROZEN ARCHIVE
     //

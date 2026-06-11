@@ -19,6 +19,7 @@ export function buildUnprocessedDepositRefundNoirInput(
     l2_token: { inner: fieldStr(input.l2Token.toField()) },
     frozen_archive_root: fieldStr(input.frozenArchiveRoot),
     amount: input.amount.toString(),
+    processor_tip: input.processorTip.toString(),
     l1_recipient: { inner: fieldStr(input.l1Recipient.toField()) },
     message_hash: fieldStr(input.messageHash),
     message_leaf_index: fieldStr(input.messageLeafIndex),

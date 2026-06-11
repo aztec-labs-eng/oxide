@@ -25,6 +25,7 @@ export async function buildUnprocessedDepositRefundProof(
     frozenArchive: ArchiveRef;
     l1Recipient: EthAddress;
     amount: bigint;
+    processorTip: bigint;
     messageSecret: Fr;
     l2Recipient: AztecAddress;
     l2RecipientAddressPreimage: CompleteAddress;
@@ -78,6 +79,7 @@ export async function buildUnprocessedDepositRefundProof(
   const finalization = await args.signer.signUnprocessedDepositRefundFinalization({
     frozenArchiveRoot: args.frozenArchive.root,
     amount: args.amount,
+    processorTip: args.processorTip,
     l1Recipient: args.l1Recipient,
     messageSecret: args.messageSecret,
     l2Recipient: args.l2Recipient,
@@ -96,6 +98,7 @@ export async function buildUnprocessedDepositRefundProof(
       l2Token: args.l2Token,
       frozenArchiveRoot: args.frozenArchive.root,
       amount: args.amount,
+      processorTip: args.processorTip,
       l1Recipient: args.l1Recipient,
       messageHash: finalization.messageHash,
       messageLeafIndex: new Fr(args.messageLeafIndex),

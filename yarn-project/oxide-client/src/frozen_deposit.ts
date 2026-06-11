@@ -47,6 +47,8 @@ export async function buildFrozenDepositRefundProof(
     l1Recipient: EthAddress;
     /** Original deposit's locked amount. Must equal what the L1 portal escrowed. */
     amount: bigint;
+    /** User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx. */
+    processorTip: bigint;
     /** Stealth secret the depositor passed at deposit time. */
     messageSecret: Fr;
     /** L2 recipient bound into the deposit's stealth recipient hash. */
@@ -153,6 +155,7 @@ export async function buildFrozenDepositRefundProof(
   const finalization = await args.signer.signFrozenDepositRefundFinalization({
     archiveRoot: args.archive.root,
     amount: args.amount,
+    processorTip: args.processorTip,
     l1Recipient: args.l1Recipient,
     messageSecret: args.messageSecret,
     l2Recipient: args.l2Recipient,
@@ -173,6 +176,7 @@ export async function buildFrozenDepositRefundProof(
       l2Token: args.contract,
       archiveRoot: args.archive.root,
       amount: args.amount,
+      processorTip: args.processorTip,
       l1Recipient: args.l1Recipient,
       blockHeader: anchorBlock.header,
       blockHeaderArchiveSiblingPath: anchorBlockHashMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,

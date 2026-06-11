@@ -15,6 +15,7 @@ export interface UnprocessedDepositRefundProofInput {
   l1Portal: EthAddress;
   frozenArchiveRoot: Fr;
   amount: bigint;
+  processorTip: bigint;
   l1Recipient: EthAddress;
   messageHash: Fr;
   messageLeafIndex: Fr;

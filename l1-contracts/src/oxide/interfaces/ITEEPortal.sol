@@ -39,33 +39,30 @@ interface ITEEPortal is ITippedPortal {
   }
 
   /// @notice Arguments for the `refundFrozenNotes` operation.
-  // TODO(processor-tip): add `uint256 processorTip;` when the field is added to the public function
-  // signature and the noir-circuit public inputs. Keep field order in sync with `refundFrozenNotes`.
   struct RefundFrozenNotesArgs {
     address recipient;
     uint256 amount;
+    uint256 processorTip;
     bytes32[] nullifiers;
     bytes proof;
     bytes teeSignature;
   }
 
   /// @notice Arguments for the `refundFrozenDeposit` operation.
-  // TODO(processor-tip): add `uint256 processorTip;` when the field is added to the public function
-  // signature and the noir-circuit public inputs. Keep field order in sync with `refundFrozenDeposit`.
   struct RefundFrozenDepositArgs {
     address recipient;
     uint256 amount;
+    uint256 processorTip;
     bytes32 siloedNullifier;
     bytes proof;
     bytes teeSignature;
   }
 
   /// @notice Arguments for the `refundUnprocessedDeposit` operation.
-  // TODO(processor-tip): add `uint256 processorTip;` when the field is added to the public function
-  // signature and the noir-circuit public inputs. Keep field order in sync with `refundUnprocessedDeposit`.
   struct RefundUnprocessedDepositArgs {
     address recipient;
     uint256 amount;
+    uint256 processorTip;
     bytes32 siloedNullifier;
     bytes32 messageHash;
     uint256 messageLeafIndex;

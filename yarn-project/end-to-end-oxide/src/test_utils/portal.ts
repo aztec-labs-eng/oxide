@@ -14,6 +14,11 @@ import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
 import { OxideTestERC20Abi, type PoolContract, type TEEPortalContract } from '@oxide/l1-contracts';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
+import {
+  buildProcessRefundFrozenDepositRequest,
+  buildProcessRefundFrozenNotesRequest,
+  buildProcessRefundUnprocessedDepositRequest,
+} from '@oxide/oxide-client/atlatl/index.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
@@ -285,18 +290,17 @@ export class Portal {
    * + refund proof for `notes` internally, then submits TEEPortal.refundFrozenNotes. Caller
    * picks which notes to escape — enumerate via `getFrozenNotesRefundCandidates` and optionally filter.
    */
-  async refundFrozenNotes(
-    owner: AztecAddress,
-    l1Recipient: EthAddress,
-    notes: NullificationEffectData[],
-  ): Promise<void> {
+  async refundFrozenNotes(args: {
+    owner: AztecAddress;
+    l1Recipient: EthAddress;
+    notes: NullificationEffectData[];
+    processorTip?: bigint;
+  }): Promise<void> {
     await this.ensureFreezeArchiveResolvable();
     await l1Ops.refundFrozenNotes(
       this.l1Ctx(),
       {
-        owner,
-        l1Recipient,
-        notes,
+        ...args,
         resolveSpendMetadata: this.resolveSpendMetadata,
       },
       { waitForReceipt: true },
@@ -313,6 +317,7 @@ export class Portal {
   async refundFrozenDeposit(args: {
     l1Recipient: EthAddress;
     amount: bigint;
+    processorTip?: bigint;
     messageSecret: Fr;
     l2Recipient: AztecAddress;
     messageKey: Fr;
@@ -334,6 +339,7 @@ export class Portal {
   async refundUnprocessedDeposit(args: {
     l1Recipient: EthAddress;
     amount: bigint;
+    processorTip?: bigint;
     messageSecret: Fr;
     l2Recipient: AztecAddress;
     messageLeafIndex: bigint;
@@ -352,6 +358,64 @@ export class Portal {
       },
       { waitForReceipt: true },
     );
+  }
+
+  /**
+   * Frozen-notes refund dispatched through the Atlatl `Pool`.
+   */
+  async processRefundFrozenNotes(args: {
+    owner: AztecAddress;
+    l1Recipient: EthAddress;
+    notes: NullificationEffectData[];
+    processorTip: bigint;
+  }): Promise<void> {
+    await this.ensureFreezeArchiveResolvable();
+    const request = await buildProcessRefundFrozenNotesRequest(this.l1Ctx(), {
+      ...args,
+      resolveSpendMetadata: this.resolveSpendMetadata,
+    });
+    await this.pool.processWithdrawals(this.portal.address, [request], 0n, { waitForReceipt: true });
+  }
+
+  /** Frozen-deposit refund dispatched through the Atlatl `Pool`. */
+  async processRefundFrozenDeposit(args: {
+    l1Recipient: EthAddress;
+    amount: bigint;
+    processorTip: bigint;
+    messageSecret: Fr;
+    l2Recipient: AztecAddress;
+    messageKey: Fr;
+    messageLeafIndex: bigint;
+  }): Promise<void> {
+    await this.ensureFreezeArchiveResolvable();
+    const recipient = await this.getFundedAccountsCompleteAddressAndTsk(args.l2Recipient);
+    const request = await buildProcessRefundFrozenDepositRequest(this.l1Ctx(), {
+      ...args,
+      l2RecipientAddressPreimage: recipient.addressPreimage,
+      l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+    });
+    await this.pool.processWithdrawals(this.portal.address, [request], 0n, { waitForReceipt: true });
+  }
+
+  /** Unprocessed-deposit refund dispatched through the Atlatl `Pool`. */
+  async processRefundUnprocessedDeposit(args: {
+    l1Recipient: EthAddress;
+    amount: bigint;
+    processorTip: bigint;
+    messageSecret: Fr;
+    l2Recipient: AztecAddress;
+    messageLeafIndex: bigint;
+  }): Promise<void> {
+    await this.ensureFreezeArchiveResolvable();
+    const recipient = await this.getFundedAccountsCompleteAddressAndTsk(args.l2Recipient);
+    const inboxSiblingPath = await buildInboxSiblingPath(this.inboxContract(), args.messageLeafIndex);
+    const request = await buildProcessRefundUnprocessedDepositRequest(this.l1Ctx(), {
+      ...args,
+      l2RecipientAddressPreimage: recipient.addressPreimage,
+      l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
+      inboxSiblingPath,
+    });
+    await this.pool.processWithdrawals(this.portal.address, [request], 0n, { waitForReceipt: true });
   }
 
   /**
