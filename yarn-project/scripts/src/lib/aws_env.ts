@@ -16,6 +16,20 @@ export type { CachedL2Operator, DeployEnv, VersionDeployment };
 const SUPPORTED_ENVS: readonly DeployEnv[] = ['local', 'dev', 'mitch', 'staging'];
 
 /**
+ * Validate a bare env value against the supported whitelist. Throws on any unknown value —
+ * including `prod`.
+ */
+export function requireDeployEnv(value: string): DeployEnv {
+  if (!SUPPORTED_ENVS.includes(value as DeployEnv)) {
+    throw new Error(
+      `env '${value}' not supported. Supported: ${SUPPORTED_ENVS.join(', ')}. ` +
+        'Prod must be added behind its own code path.',
+    );
+  }
+  return value as DeployEnv;
+}
+
+/**
  * Read `--env <value>` from argv and validate it. Defaults to `local` when the flag is absent.
  * Throws on any unknown value — including `prod`.
  */
@@ -28,13 +42,7 @@ export function parseEnvFlag(argv: readonly string[]): DeployEnv {
   if (!value) {
     throw new Error('--env requires a value (one of: ' + SUPPORTED_ENVS.join(', ') + ')');
   }
-  if (!SUPPORTED_ENVS.includes(value as DeployEnv)) {
-    throw new Error(
-      `--env ${value} not supported. Supported: ${SUPPORTED_ENVS.join(', ')}. ` +
-        'Prod must be added behind its own code path.',
-    );
-  }
-  return value as DeployEnv;
+  return requireDeployEnv(value);
 }
 
 /**

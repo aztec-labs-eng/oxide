@@ -11,6 +11,7 @@ import { type DeployArgs, type Step, parseDeployArgs, selectSteps } from './cli_
 import { run as deployL2Token } from './deploy_l2_token.js';
 import { run as ensureL2Account } from './ensure_l2_account.js';
 import { accountGuard, requireTools } from './guards.js';
+import { importEnv } from './import_env.js';
 import { run as registerEnclave } from './register_enclave.js';
 import { seed } from './seed.js';
 import { run as enclaveStep } from './steps/enclave.js';
@@ -26,6 +27,7 @@ import { run as updateEnvRegistry } from './update_env_registry.js';
  *
  *   deploy/deploy --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan] [--force] [--yes]
  *   deploy/deploy seed --version v4 --aztec-node-url <url> --sponsored-fpc 0x… [--rollup-version N]
+ *   deploy/deploy import --version v4 --from-env <env> [--from-profile <p>] [--plan] [--force]
  *   deploy/deploy teardown --version v4 [--complete] [--yes]
  */
 
@@ -146,6 +148,8 @@ async function main(): Promise<void> {
   const command = argv[0];
   if (command === 'seed') {
     await seed(argv.slice(1));
+  } else if (command === 'import') {
+    await importEnv(argv.slice(1));
   } else if (command === 'teardown') {
     await teardown(argv.slice(1));
   } else {

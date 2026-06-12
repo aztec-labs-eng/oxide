@@ -98,9 +98,10 @@ export class VersionState {
   }
 
   /** Build a `VersionState` with real AWS clients in us-east-1 for the given env (SSM/Secrets under
-   * `/oxide/<env>/…` and `oxide/<env>/…`). */
-  static forEnv(env: DeployEnv, version: string): VersionState {
-    const credentials = cliCredentialProvider();
+   * `/oxide/<env>/…` and `oxide/<env>/…`). An optional named AWS profile reads the env from another
+   * account (the import subcommand's cross-account source). */
+  static forEnv(env: DeployEnv, version: string, profile?: string): VersionState {
+    const credentials = cliCredentialProvider(profile);
     return new VersionState(
       version,
       new SSMClient({ region: DEFAULT_REGION, credentials }),
@@ -179,6 +180,16 @@ export class VersionState {
     );
   }
 
+  /** Read an optional version-scoped parameter by key (generic sibling of the typed getters). */
+  getVersionParam(key: string): Promise<string | undefined> {
+    return this.getOptional(this.versionParam(key));
+  }
+
+  /** Write a version-scoped parameter by key (generic sibling of the typed setters). */
+  putVersionParam(key: string, value: string): Promise<void> {
+    return this.put(this.versionParam(key), value);
+  }
+
   /** Delete a version-scoped parameter. Tolerates an already-absent parameter (returns false). */
   async deleteVersionParam(key: string): Promise<boolean> {
     try {
@@ -207,6 +218,13 @@ export class VersionState {
 
   chainId(): Promise<string> {
     return this.getRequiredShared(this.l1Param('chain-id'));
+  }
+  /**
+   * Write a shared L1 handle. The shared L1 deploy normally owns these; this exists for the import
+   * subcommand, which re-homes another env's handles into this one.
+   */
+  putL1Param(key: string, value: string): Promise<void> {
+    return this.put(this.l1Param(key), value);
   }
   token(): Promise<string> {
     return this.getRequiredShared(this.l1Param('test-token-address'));

@@ -3,6 +3,7 @@ import { describe, expect, it } from '@jest/globals';
 import {
   STEPS,
   parseDeployArgs,
+  parseImportArgs,
   parseSeedArgs,
   parseTeardownArgs,
   requireVersionLabel,
@@ -121,6 +122,22 @@ describe('parseSeedArgs', () => {
   });
   it('requires --version', () => {
     expect(() => parseSeedArgs(['--aztec-node-url', 'https://n/'])).toThrow(/--version is required/);
+  });
+});
+
+describe('parseImportArgs', () => {
+  it('collects the import inputs', () => {
+    expect(parseImportArgs(['--version', 'v4', '--from-env', 'dev', '--from-profile', 'oxide', '--plan'])).toEqual({
+      version: 'v4',
+      fromEnv: 'dev',
+      fromProfile: 'oxide',
+      plan: true,
+      force: false,
+    });
+  });
+  it('requires --version and --from-env', () => {
+    expect(() => parseImportArgs(['--from-env', 'dev'])).toThrow(/--version is required/);
+    expect(() => parseImportArgs(['--version', 'v4'])).toThrow(/--from-env is required/);
   });
 });
 
