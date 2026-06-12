@@ -10,6 +10,7 @@ use aztec::{
     },
     protocol::{
         address::{AztecAddress, EthAddress},
+        constants::MAX_NULLIFIERS_PER_CALL,
         hash::sha256_to_field,
         merkle_tree::root::root_from_sibling_path,
         traits::{Deserialize, Serialize},
@@ -18,6 +19,10 @@ use aztec::{
 
 pub global UNCLAIMED_DEPOSITS_CAPSULE_SLOT: Field =
     sha256_to_field("ASSERTED_TOKEN::UNCLAIMED_DEPOSITS".as_bytes());
+
+/// Each claimed deposit consumes one L1 -> L2 message, which emits one nullifier, so a single call can never claim
+/// more deposits than the kernel's per-call nullifier budget.
+pub global MAX_DEPOSITS_PER_CALL: u32 = MAX_NULLIFIERS_PER_CALL;
 
 // TODO: Move this as actual note to the publisher contract and import it here.
 #[derive(Deserialize, Serialize)]
@@ -114,15 +119,16 @@ pub unconstrained fn contains_inbox_index(
     found
 }
 
-/// Selects up to `MAX_DEPOSITS` of unclaimed deposits. Stops selecting once `amount` is reached. Accepts `offset` as
+/// Selects up to `max_deposits` of unclaimed deposits. Stops selecting once `amount` is reached. Accepts `offset` as
 /// this function is used when we are recursively spending notes and deposits.
-pub unconstrained fn next_claimable_deposits<let MAX_DEPOSITS: u32>(
+pub unconstrained fn next_claimable_deposits(
     contract_address: AztecAddress,
     owner: AztecAddress,
     offset: u32,
     amount: u128,
     max_deposits: u32,
-) -> BoundedVec<UnclaimedDeposit, MAX_DEPOSITS> {
+) -> BoundedVec<UnclaimedDeposit, MAX_DEPOSITS_PER_CALL> {
+    assert(max_deposits <= MAX_DEPOSITS_PER_CALL);
     let deposits = unclaimed_deposits(contract_address, owner);
     let mut result = BoundedVec::new();
     let mut selected: u128 = 0;

@@ -25,7 +25,7 @@ pub contract AssertedToken {
         delivery::deliver_note,
         effects::{emit_claim_effect, emit_nullification_effect},
         randomness::{next_randomness, store_randomness_index},
-        unclaimed::{next_claimable_deposits, prune_claimed, StealthDepositNote, UnclaimedDeposit},
+        unclaimed::{next_claimable_deposits, prune_claimed, StealthDepositNote},
         withdrawal::publish_withdrawal,
     };
     use asserted_token_lib::content_hash::{
@@ -391,7 +391,7 @@ pub contract AssertedToken {
             0
         };
         // Safety: `UnclaimedDeposit`s serve only as an unconstrained hint.
-        let deposits: BoundedVec<UnclaimedDeposit, RECURSIVE_TRANSFER_CALL_MAX_DEPOSITS> = unsafe {
+        let deposits = unsafe {
             next_claimable_deposits(
                 self.context.this_address(),
                 account,
