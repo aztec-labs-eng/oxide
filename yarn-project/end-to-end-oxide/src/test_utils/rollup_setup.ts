@@ -4,11 +4,15 @@
 // `PortalFactory` and individual tests are wired against the same instance.
 import { waitForProven } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
+import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec/constants';
 import { type EndToEndContext, type SetupOptions, setup } from '@aztec/end-to-end/fixtures/utils.js';
 import { RollupContract } from '@aztec/ethereum/contracts';
-import { EpochNumber } from '@aztec/foundation/branded-types';
+import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 import { ExecutionPayload, type TxReceipt } from '@aztec/stdlib/tx';
+
+import { type Hex, parseAbiItem } from 'viem';
 
 export interface RollupSetupCreateOptions {
   /** Forwarded to upstream `setup(numberOfAccounts, opts)`. Defaults to 2. */
@@ -148,6 +152,55 @@ export class RollupSetup {
           `${provenCheckpoint} is proven. Call rollupSetup.waitForReceiptProven(receipt) first.`,
       );
     }
+  }
+
+  /**
+   * Resolve a `(prover, proofLength)` pair the rollup has recorded as having submitted a proof
+   * in the closed epoch containing `receipt`'s block.
+   */
+  async findProverSubmissionForReceipt(receipt: TxReceipt): Promise<{ prover: EthAddress; proofLength: bigint }> {
+    const block = await this.context.aztecNode.getBlock(receipt.blockNumber!);
+    if (!block) {
+      throw new Error(`Could not fetch block ${receipt.blockNumber}`);
+    }
+    const epoch = await this.rollup.getEpochNumberForCheckpoint(block.checkpointNumber);
+
+    const { l1Client } = this.context.deployL1ContractsValues;
+
+    // Walks `L2ProofVerified` logs to find the prover address(es) that posted proofs ending in that epoch.
+    const logs = await l1Client.getLogs({
+      address: this.rollup.address as Hex,
+      event: parseAbiItem('event L2ProofVerified(uint256 indexed checkpointNumber, address indexed proverId)'),
+      fromBlock: 0n,
+      toBlock: 'latest',
+    });
+    const candidates = new Set<string>();
+    for (const log of logs) {
+      const checkpointNumber = log.args.checkpointNumber;
+      const proverId = log.args.proverId;
+      if (checkpointNumber === undefined || proverId === undefined) {
+        continue;
+      }
+      const endEpoch = await this.rollup.getEpochNumberForCheckpoint(CheckpointNumber(Number(checkpointNumber)));
+      if (endEpoch === epoch) {
+        candidates.add(proverId.toLowerCase());
+      }
+    }
+
+    // Scans `getHasSubmittedProof(epoch, length, prover)` for each prover to find the length they were
+    // credited with.
+    for (const candidate of candidates) {
+      for (let length = 1; length <= MAX_CHECKPOINTS_PER_EPOCH; length++) {
+        const submitted = await this.rollup.getHasSubmittedProof(EpochNumber(epoch), length, candidate as Hex);
+        if (submitted) {
+          return { prover: EthAddress.fromString(candidate), proofLength: BigInt(length) };
+        }
+      }
+    }
+
+    throw new Error(
+      `No prover submission found for epoch ${epoch}. Ensure the receipt's epoch is proven before calling this.`,
+    );
   }
 
   /** Tears down the upstream Aztec environment. */

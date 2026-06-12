@@ -71,6 +71,33 @@ interface ITEEPortal is ITippedPortal {
     bytes teeSignature;
   }
 
+  /// @notice Arguments for a withdraw-shape prover claim. The TEE signed over the archive at
+  ///         `checkpointNumber`, so the Portal looks that archive up from the rollup to validate
+  ///         the signature.
+  struct ProverClaimArgs {
+    WithdrawContent content;
+    uint256 epochNumber;
+    uint256 leafIndex;
+    uint256 checkpointNumber;
+    bytes32 withdrawalId;
+    bytes teeSignature;
+  }
+
+  /// @notice Arguments for a refundWithdrawal-shape prover claim. The TEE signed over the freeze
+  ///         archive (set when the portal froze). `frozenPath` proves membership against the
+  ///         epoch out-hash pinned at freeze time, used only when the claimed `epochNumber`
+  ///         equals the freeze epoch — earlier epochs were sealed before freeze and the Pool's
+  ///         current-outbox membership check is sufficient.
+  struct ProverClaimRefundWithdrawalArgs {
+    WithdrawContent content;
+    uint256 epochNumber;
+    uint256 leafIndex;
+    uint256 checkpointNumber;
+    bytes32[] frozenPath;
+    bytes32 withdrawalId;
+    bytes teeSignature;
+  }
+
   function approveTeePcr0(bytes32 _pcr0Hash) external;
 
   function verifyTeeCACert(bytes calldata _cert, bytes32 _parentCertHash) external returns (bytes32 certHash);

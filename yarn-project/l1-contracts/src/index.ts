@@ -45,4 +45,4 @@ export {
   type WriteOptions,
   TEEPortalContract,
 } from './tee_portal.js';
-export { type ProcessWithdrawalRequest, type RewardContext, PoolContract } from './pool.js';
+export { type ProcessWithdrawalRequest, type ProverClaim, type RewardContext, PoolContract } from './pool.js';
