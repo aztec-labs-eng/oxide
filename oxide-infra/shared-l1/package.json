@@ -1,0 +1,11 @@
+{
+  "name": "oxide-infra-shared-l1",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "yarn@4.5.2",
+  "description": "Shared, version-independent L1 contracts (token, cert manager, validator). Built with forge; @aztec/l1-artifacts supplies @aztec/mock/TestERC20.sol and its transitive OpenZeppelin + forge-std; @aztec/bb.js provides bb for the generated Honk verifier(s).",
+  "dependencies": {
+    "@aztec/bb.js": "4.3.0",
+    "@aztec/l1-artifacts": "4.3.0"
+  }
+}

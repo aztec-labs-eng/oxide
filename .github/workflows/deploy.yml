@@ -45,10 +45,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.ref }}
-          submodules: false
-      - uses: ./.github/actions/init-private-submodules
-        with:
-          ssh-key: ${{ secrets.OXIDE_INFRA_DEPLOY_KEY }}
+          submodules: recursive
 
       # Bare `forge`/`cast` for l1-contracts (the aztec bundle only ships prefixed names).
       # Pinned to match aztec @4.3.0's bundled foundry (1.4.1) so the deploy broadcasts with the

@@ -1,0 +1,21 @@
+# Activated by renaming to `backend.s3.tf` AFTER the first apply succeeds and
+# before running `terraform init -migrate-state`. See README.md.
+#
+# The bucket / table / KMS-alias values below mirror locals in main.tf.
+# If you change those (or apply to a non-dev account), update this block to
+# match — backend config cannot read Terraform variables.
+#
+# These names are dedicated to oxide-infra (the `oxide-infra-` prefix) so this
+# repo's state never collides with the legacy `oxide-tfstate-*` bucket the oxide
+# repo's terraform still uses during the migration.
+
+terraform {
+  backend "s3" {
+    bucket         = "oxide-infra-tfstate-694559095512"
+    key            = "oxide-infra/dev/terraform.tfstate"
+    region         = "us-east-1"
+    dynamodb_table = "oxide-infra-tfstate-locks"
+    encrypt        = true
+    kms_key_id     = "alias/oxide-infra-tfstate"
+  }
+}

@@ -1,0 +1,8 @@
+# Dev account (694559095512), us-east-1. These match the variable defaults; the
+# file exists so other envs can copy it and the bootstrap.yml workflow can pass
+# `-var-file=envs/<env>.tfvars` uniformly.
+
+account_id   = "694559095512"
+env_name     = "dev"
+region       = "us-east-1"
+ec2_key_name = "oxide-tee-dev"
