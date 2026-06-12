@@ -2,7 +2,6 @@ import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 
 import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
-import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 
 import * as env from '../lib/env.js';
 import { setupContext } from '../lib/setup.js';
@@ -15,7 +14,7 @@ async function main() {
   }
   const amount = BigInt(amountStr);
 
-  const { node, wallet, paymentMethod, accounts, teeSigner, l1Client, portal, l2Token } = await setupContext({
+  const { node, accounts, l1Client, portal, l2Token } = await setupContext({
     aliases: [alias],
     tee: true,
     portal: true,
@@ -65,26 +64,19 @@ async function main() {
   await waitForL1ToL2MessageReady(node, messageKey, { timeoutSeconds: 30 * 60 });
   console.log('  ready.');
 
-  // ── Stage 3: L2 claim ────────────────────────────────────────────────
-  console.log('Claiming on L2 (sponsored fee, real proof)...');
+  // ── Stage 3: record the deposit in the PXE ───────────────────────────
+  // No L2 tx: the deposit is stored as an unclaimed deposit (it already counts toward the
+  // account's balance) and the first spend that needs its value claims it lazily.
+  console.log('Storing the deposit as an unclaimed deposit in the PXE...');
+  await l2Token.methods
+    // eslint-disable-next-line camelcase
+    .store_unclaimed_deposit(messageLeafIndex, amount, account.address, { message_secret: messageSecret })
+    .simulate({ from: account.address });
 
-  const { receipt } = await l2Ops.submit({ wallet, node, paymentMethod }, account.address, {
-    contract: l2Token,
-    signer: teeSigner,
-    operations: [
-      {
-        kind: 'claim',
-        recipient: account.address,
-        amount,
-        messageSecret,
-        messageLeafIndex,
-        messageKey,
-      },
-    ],
-    // claim-only batch has no nullifications to resolve.
-  });
-  console.log(`  claim tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
-  console.log(`Done. ${alias} now holds ${amount} on L2.`);
+  const { result: balance } = await l2Token.methods
+    .balance_of_private(account.address)
+    .simulate({ from: account.address });
+  console.log(`Done. ${alias} now holds ${balance} on L2 (notes + unclaimed deposits).`);
 }
 
 main().catch(err => {

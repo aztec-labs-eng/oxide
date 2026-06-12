@@ -60,7 +60,9 @@ const logger = createLogger('oxide-client:frozen_notes');
  * Drives a `withdraw` simulation for `owner`'s full private balance — forcing the contract's
  * `_subtract_balance` to walk every owned note with no change — and returns the resulting
  * nullification effects, one per note in contract-walk order. Each entry carries `amount`,
- * `randomness`, `creationTxHash`, etc.
+ * `randomness`, `creationTxHash`, etc. Stored unclaimed deposits count toward that balance but
+ * surface as claim effects rather than nullifications, so they are not part of the result —
+ * deposits left unconsumed at freeze time go through the frozen-deposit refund route instead.
  *
  * No public Wallet/PXE API exposes notes in this shape (the PXE's internal `getNotes` returns
  * `NoteDao`, not `NullificationEffectData`, and isn't part of the wallet contract), so we
@@ -155,7 +157,7 @@ export async function buildFrozenNotesRefundProof(
     args.node,
     args.contract,
     args.archive.checkpointEndBlock.header,
-    { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [], withdrawals: [] },
+    { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [], withdrawals: [], claims: [] },
     spendMetadata,
   );
   const anchorBlockHash = await anchorBlockHeader.hash();

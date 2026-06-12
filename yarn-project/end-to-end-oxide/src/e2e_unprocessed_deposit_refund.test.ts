@@ -16,6 +16,7 @@ const TIMEOUT = 600_000;
 const SUBTREE_SIZE = 1024n;
 
 const ALICE_DEPOSIT_AMOUNT = 1500n; // Alice's deposit gets absorbed into the proven L2 message tree → not eligible.
+const ALICE_TRANSFER_AMOUNT = 100n; // Spent by Alice's lazy-claiming transfer that consumes her deposit message.
 const BOB_DEPOSIT_AMOUNT = 700n; // Bob deposits post-prove → never absorbed → eligible.
 
 const ALICE_L1_RECIPIENT = EthAddress.fromString(`0x${'a11ce'.padStart(40, '0')}`);
@@ -69,17 +70,17 @@ describe('e2e_unprocessed_deposit_refund', () => {
     logger.info('Alice deposits (will be absorbed into the proven L2 message tree)');
     aliceDeposit = await portal.deposit(alice, ALICE_DEPOSIT_AMOUNT);
     await rollupSetup.makeInboxMessageConsumable(aliceDeposit.event!.messageKey);
-    logger.info('Alice claims her deposit on L2');
-    const aliceClaimReceipt = await portal.claim(
+    logger.info('Alice stores her deposit and consumes it with a lazy-claiming transfer');
+    await portal.storeUnclaimedDeposit(
       alice,
       ALICE_DEPOSIT_AMOUNT,
       aliceDeposit.messageSecret,
       aliceDeposit.event!.leafIndex,
-      aliceDeposit.event!.messageKey,
     );
+    const aliceClaimReceipt = await portal.transfer(alice, bob, ALICE_TRANSFER_AMOUNT);
 
     expect(await portal.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT);
-    expect(await portal.getPrivateBalance(alice)).toBe(ALICE_DEPOSIT_AMOUNT);
+    expect(await portal.getPrivateBalance(alice)).toBe(ALICE_DEPOSIT_AMOUNT - ALICE_TRANSFER_AMOUNT);
 
     logger.info("Waiting for Alice's claim block to be proven");
     await rollupSetup.waitForReceiptProven(aliceClaimReceipt);

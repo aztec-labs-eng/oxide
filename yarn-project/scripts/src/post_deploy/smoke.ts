@@ -4,7 +4,6 @@ import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 
 import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
-import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 
 import type { StepOpts } from '../deploy/cli_args.js';
 import * as accountStore from '../lib/account_store.js';
@@ -23,10 +22,10 @@ import { setupContext } from '../lib/setup.js';
  * Post-deploy smoke for one version. Verifies the just-deployed portal end-to-end:
  *
  *   1. `GET /health` on the TEE proxy returns 200.
- *   2. A deposit → claim round-trip against the new portal lands on the version's operator account
- *      on L2, and `balance_of_private` returns the deposited amount. The claim is TEE-signed, so a
- *      successful round-trip also proves the live enclave holds the key the portal registered — i.e.
- *      the deployed enclave is the attested one.
+ *   2. A deposit → store-unclaimed-deposit round-trip against the new portal lands on the
+ *      version's operator account on L2, and `balance_of_private` returns the deposited amount
+ *      (unclaimed deposits count toward the balance; the first spend claims them lazily). The TEE
+ *      signer connection in setup validates the on-chain enclave binding + PCR0 approval.
  *
  * Exit code nonzero on any failure; the calling workflow uses the exit code as the signal.
  *
@@ -112,7 +111,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // Set up context (loads operator, registers L2 contract, builds L1 client + portal handle, and
   // connects the TEE signer — which itself validates the on-chain binding + PCR0 approval).
   // ──────────────────────────────────────────────────────────────────────
-  const { node, wallet, paymentMethod, accounts, teeSigner, l1Client, portal, l2Token } = await setupContext({
+  const { node, accounts, l1Client, portal, l2Token } = await setupContext({
     aliases: [alias],
     tee: true,
     portal: true,
@@ -123,9 +122,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   const amount = DEFAULT_AMOUNT;
 
   // ──────────────────────────────────────────────────────────────────────
-  // Check 2: deposit → claim → balance round-trip
+  // Check 2: deposit → store-unclaimed-deposit → balance round-trip
   // ──────────────────────────────────────────────────────────────────────
-  console.log(`\n[2/2] deposit → claim → balance (amount=${amount})...`);
+  console.log(`\n[2/2] deposit → store → balance (amount=${amount})...`);
 
   console.log(`  Minting ${amount} TST to ${l1Client.account.address}`);
   await l1Client.waitForTransactionReceipt({
@@ -163,24 +162,22 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.log('  Waiting for L1→L2 message to become consumable...');
   await waitForL1ToL2MessageReady(node, messageKey, { timeoutSeconds: L1_L2_MESSAGE_TIMEOUT_SEC });
 
-  console.log('  Claiming on L2 (sponsored fee, real proof)...');
-  const claimBefore = await balanceOf(l2Token, operator.address);
-  const { receipt: claimReceipt } = await l2Ops.submit({ wallet, node, paymentMethod }, operator.address, {
-    contract: l2Token,
-    signer: teeSigner,
-    operations: [{ kind: 'claim', recipient: operator.address, amount, messageSecret, messageLeafIndex, messageKey }],
-  });
-  console.log(`    claim tx: ${claimReceipt.txHash.toString()} (block ${claimReceipt.blockNumber})`);
+  console.log('  Storing the deposit as an unclaimed deposit in the PXE...');
+  const balanceBefore = await balanceOf(l2Token, operator.address);
+  await l2Token.methods
+    // eslint-disable-next-line camelcase
+    .store_unclaimed_deposit(messageLeafIndex, amount, operator.address, { message_secret: messageSecret })
+    .simulate({ from: operator.address });
 
-  const claimAfter = await balanceOf(l2Token, operator.address);
-  const delta = claimAfter - claimBefore;
+  const balanceAfter = await balanceOf(l2Token, operator.address);
+  const delta = balanceAfter - balanceBefore;
   if (delta !== amount) {
-    throw new Error(`Balance delta ${delta} ≠ deposited ${amount} (before=${claimBefore} after=${claimAfter}).`);
+    throw new Error(`Balance delta ${delta} ≠ deposited ${amount} (before=${balanceBefore} after=${balanceAfter}).`);
   }
-  console.log(`  Balance OK: ${claimBefore} → ${claimAfter} (Δ${delta})`);
+  console.log(`  Balance OK: ${balanceBefore} → ${balanceAfter} (Δ${delta})`);
 
   console.log('\nAll checks passed.');
-  console.log(`Smoke passed for ${version}: deposit → claim → balance round-trip against ${tuple.portal}.`);
+  console.log(`Smoke passed for ${version}: deposit → store → balance round-trip against ${tuple.portal}.`);
 }
 
 async function balanceOf(

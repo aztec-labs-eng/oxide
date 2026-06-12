@@ -57,11 +57,17 @@ describe('e2e_tipped_withdrawal', () => {
     beforeAll(async () => {
       portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
-      logger.info('Alice deposits and claims');
+      logger.info('Alice deposits and stores the unclaimed deposit');
       const { messageSecret, event } = await portal.deposit(alice, DEPOSIT_AMOUNT);
       const { leafIndex: messageLeafIndex, messageKey } = event!;
       await rollupSetup.makeInboxMessageConsumable(messageKey);
-      await portal.claim(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex, messageKey);
+      await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
+      expect(await portal.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT);
+      expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT);
+
+      logger.info('Alice transfers to Bob on L2, lazily claiming the deposit');
+      await portal.transfer(alice, bob, DEPOSIT_AMOUNT);
+      expect(await portal.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT);
 
       bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
       processorBalanceBefore = await portal.getPublicTokenBalance(processorAddress);

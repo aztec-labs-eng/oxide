@@ -75,9 +75,9 @@ export class Portal {
   readonly token: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>;
   readonly resolveSpendMetadata: SpendMetadataResolver;
   /**
-   * Buffer of operations staged by {@link claimOps}/{@link transferOps}/{@link withdrawOps},
-   * to be flushed in one tx by {@link submit}. The buffer is per-portal so a single test can
-   * mix calls without a per-batch builder object — call `submit` to drain it.
+   * Buffer of operations staged by {@link transferOps}/{@link withdrawOps}, to be flushed in one
+   * tx by {@link submit}. The buffer is per-portal so a single test can mix calls without a
+   * per-batch builder object — call `submit` to drain it.
    */
   private pendingOperations: l2Ops.Operation[] = [];
 
@@ -115,18 +115,21 @@ export class Portal {
     return await l1Ops.deposit(this.portal, { recipient, amount, messageSecret }, { waitForReceipt: true });
   }
 
-  /** L2 claim of an L1 -> L2 deposit message. Delegates to `oxide-client::l2Ops.submit`. */
-  async claim(
+  /**
+   * Record an L1 -> L2 deposit message as an unclaimed deposit in `recipient`'s PXE (utility
+   * call, no tx). The deposit counts toward `getPrivateBalance(recipient)` and is consumed by the
+   * first spend (transfer or withdraw) whose amount exceeds `recipient`'s notes.
+   */
+  async storeUnclaimedDeposit(
     recipient: AztecAddress,
     amount: bigint,
     messageSecret: Fr,
-    messageLeafIndex: bigint,
-    messageKey: Fr,
-  ): Promise<TxReceipt> {
-    const { receipt } = await this.claimOps(recipient, amount, messageSecret, messageLeafIndex, messageKey).submit(
-      recipient,
-    );
-    return receipt;
+    inboxIndex: bigint,
+  ): Promise<void> {
+    await this.contract.methods
+      // eslint-disable-next-line camelcase
+      .store_unclaimed_deposit(new Fr(inboxIndex), amount, recipient, { message_secret: messageSecret })
+      .simulate({ from: recipient });
   }
 
   /** L2 -> L2 transfer. Delegates to `oxide-client::l2Ops.submit`. */
@@ -152,12 +155,6 @@ export class Portal {
 
   // ---------- batch builder: stage ops, then flush with `submit` ----------
 
-  /** Stage an L1 -> L2 deposit claim onto the pending-ops buffer. Send with {@link submit}. */
-  claimOps(recipient: AztecAddress, amount: bigint, messageSecret: Fr, messageLeafIndex: bigint, messageKey: Fr): this {
-    this.pendingOperations.push({ kind: 'claim', recipient, amount, messageSecret, messageLeafIndex, messageKey });
-    return this;
-  }
-
   /** Stage an L2 -> L2 transfer onto the pending-ops buffer. Send with {@link submit}. */
   transferOps(from: AztecAddress, to: AztecAddress, amount: bigint): this {
     this.pendingOperations.push({ kind: 'transfer', from, to, amount });
@@ -177,14 +174,14 @@ export class Portal {
   }
 
   /**
-   * Send everything staged via {@link claimOps}/{@link transferOps}/{@link withdrawOps} as a
-   * single tx from `from`, then clear the buffer. Throws if the buffer is empty. The buffer is
-   * cleared *before* awaiting the send so a failure doesn't leave stale state that a retry would
-   * accidentally double-submit; re-stage explicitly if you want to retry.
+   * Send everything staged via {@link transferOps}/{@link withdrawOps} as a single tx from
+   * `from`, then clear the buffer. Throws if the buffer is empty. The buffer is cleared *before*
+   * awaiting the send so a failure doesn't leave stale state that a retry would accidentally
+   * double-submit; re-stage explicitly if you want to retry.
    */
   async submit(from: AztecAddress): Promise<l2Ops.SubmitResult> {
     if (this.pendingOperations.length === 0) {
-      throw new Error('Portal.submit: no operations staged - call claimOps/transferOps/withdrawOps first');
+      throw new Error('Portal.submit: no operations staged - call transferOps/withdrawOps first');
     }
     const operations = this.pendingOperations;
     this.pendingOperations = [];
