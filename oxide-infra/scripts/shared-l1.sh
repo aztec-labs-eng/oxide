@@ -110,7 +110,7 @@ CERT_PARAM="$L1/cert-manager"
 VALIDATOR_PARAM="$L1/nitro-validator"
 CHAINID_PARAM="$L1/chain-id"
 
-KEY_SECRET="oxide/${ENV_NAME}/bridge-deployer-key"
+KEY_SECRET="oxide/${ENV_NAME}/portal-deployer-key"
 RPC_SECRET="oxide/${ENV_NAME}/l1-rpc-url"
 ETHERSCAN_SECRET="oxide/${ENV_NAME}/etherscan-api-key"
 

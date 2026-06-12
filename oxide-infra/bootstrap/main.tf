@@ -390,13 +390,21 @@ module "registration_ui" {
 # put-secret-value`) so key material never lands in state or plan output. The
 # scoped deploy role (constructed ARN) is the only allowed reader.
 
-module "bridge_deployer_key" {
+# The per-version deploy (state.ts deployerKey) and the shared L1 deploy read this same slot. An env
+# applied while the slot was named bridge-deployer-key must have its value copied to the new name
+# before this rename applies — the rename replaces the secret, it cannot carry the value over.
+module "portal_deployer_key" {
   source      = "../modules/secrets"
-  name        = "${local.secrets_prefix}/bridge-deployer-key"
+  name        = "${local.secrets_prefix}/portal-deployer-key"
   description = "L1 deployer EOA private key. 32-byte hex. Funded on the env's L1. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = aws_kms_key.app.arn
 
   allowed_reader_arns = [local.deploy_role_arn]
+}
+
+moved {
+  from = module.bridge_deployer_key
+  to   = module.portal_deployer_key
 }
 
 # L1 RPC URL carries a provider API key, so it lives in Secrets Manager rather

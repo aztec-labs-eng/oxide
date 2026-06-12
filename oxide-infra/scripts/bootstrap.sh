@@ -174,7 +174,7 @@ Bootstrap apply complete for '${ENV_NAME}'.
 
 Next steps (out-of-band, see bootstrap/README.md):
   1. Seed the secret values:
-       aws secretsmanager put-secret-value --secret-id oxide/${ENV_NAME}/bridge-deployer-key --secret-string '0x<32-byte-hex>'
+       aws secretsmanager put-secret-value --secret-id oxide/${ENV_NAME}/portal-deployer-key --secret-string '0x<32-byte-hex>'
        aws secretsmanager put-secret-value --secret-id oxide/${ENV_NAME}/l1-rpc-url        --secret-string 'https://<provider>/<api-key>'
        aws secretsmanager put-secret-value --secret-id oxide/${ENV_NAME}/etherscan-api-key --secret-string '<etherscan-v2-api-key>'
   2. Seed the env-registry object:

@@ -34,7 +34,7 @@ bootstrap.sh            # submodule init + yarn install + forge build
 
 ## Deploy
 
-Hand-run, once per account, by an SSO Admin — it broadcasts real L1 transactions from the funded deployer EOA and verifies the deployed source on the block explorer. Prerequisite: the account bootstrap has been applied and `scripts/seed-secrets.sh` has seeded `oxide/<env>/{bridge-deployer-key,l1-rpc-url,etherscan-api-key}`.
+Hand-run, once per account, by an SSO Admin — it broadcasts real L1 transactions from the funded deployer EOA and verifies the deployed source on the block explorer. Prerequisite: the account bootstrap has been applied and `scripts/seed-secrets.sh` has seeded `oxide/<env>/{portal-deployer-key,l1-rpc-url,etherscan-api-key}`.
 
 ```bash
 export AWS_PROFILE=oxide        # SSO Admin on the target account

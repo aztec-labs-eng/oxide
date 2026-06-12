@@ -29,7 +29,7 @@ re-applied, always by hand by an SSO Admin.
 - **Env registry + static site** — `oxide-env-registry-<env>` and
   `oxide-registration-ui-<env>`, each private behind CloudFront with OAC;
   `oxide-deploy` is the writer.
-- **Secret slots** — `oxide/<env>/bridge-deployer-key`, `oxide/<env>/l1-rpc-url`,
+- **Secret slots** — `oxide/<env>/portal-deployer-key`, `oxide/<env>/l1-rpc-url`,
   `oxide/<env>/etherscan-api-key` (values seeded out-of-band; `oxide-deploy` is
   the only reader).
 - **TEE host substrate** — launch template + security group + host role. **No
@@ -169,7 +169,7 @@ must not be clobbered). The manual equivalent:
 ```bash
 # Deployer EOA (32-byte hex). Capture the public address; fund it on the env's L1.
 aws secretsmanager put-secret-value --profile $AWS_PROFILE \
-  --secret-id oxide/dev/bridge-deployer-key --secret-string '0x<32-byte-hex>'
+  --secret-id oxide/dev/portal-deployer-key --secret-string '0x<32-byte-hex>'
 
 # Single-node L1 RPC URL (must NOT be load-balanced — see main.tf).
 aws secretsmanager put-secret-value --profile $AWS_PROFILE \

@@ -47,7 +47,7 @@ ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/d
 [ "$ACTUAL_ACCOUNT" = "$ACCOUNT_ID" ] \
   || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but ${TFVARS} targets ${ACCOUNT_ID}."
 
-KEY_SECRET="oxide/${ENV_NAME}/bridge-deployer-key"
+KEY_SECRET="oxide/${ENV_NAME}/portal-deployer-key"
 RPC_SECRET="oxide/${ENV_NAME}/l1-rpc-url"
 ETHERSCAN_SECRET="oxide/${ENV_NAME}/etherscan-api-key"
 REGISTRY_BUCKET="oxide-env-registry-${ENV_NAME}"
