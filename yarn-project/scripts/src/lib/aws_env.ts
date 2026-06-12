@@ -6,18 +6,18 @@ import { type CachedL2Operator, type DeployEnv, type VersionDeployment, VersionS
  * {@link VersionState} (state.ts) — this module is the thin shim that pours one version's state into
  * `process.env` for the steps that read their config that way.
  *
- * `local` is the default (config from `dotenv/config` + `scripts/.env`); `dev` and `mitch` pull
- * every input from AWS under their own `/oxide/<env>/…` scope. `staging` / `prod` are rejected so a
- * half-finished env mode can't reach a real deploy by accident.
+ * `local` is the default (config from `dotenv/config` + `scripts/.env`); `dev`, `mitch`, and
+ * `staging` pull every input from AWS under their own `/oxide/<env>/…` scope. `prod` is rejected so
+ * a half-finished env mode can't reach a real deploy by accident.
  */
 
 export type { CachedL2Operator, DeployEnv, VersionDeployment };
 
-const SUPPORTED_ENVS: readonly DeployEnv[] = ['local', 'dev', 'mitch'];
+const SUPPORTED_ENVS: readonly DeployEnv[] = ['local', 'dev', 'mitch', 'staging'];
 
 /**
  * Read `--env <value>` from argv and validate it. Defaults to `local` when the flag is absent.
- * Throws on any unknown value — including `staging` / `prod`.
+ * Throws on any unknown value — including `prod`.
  */
 export function parseEnvFlag(argv: readonly string[]): DeployEnv {
   const idx = argv.indexOf('--env');
@@ -31,7 +31,7 @@ export function parseEnvFlag(argv: readonly string[]): DeployEnv {
   if (!SUPPORTED_ENVS.includes(value as DeployEnv)) {
     throw new Error(
       `--env ${value} not supported. Supported: ${SUPPORTED_ENVS.join(', ')}. ` +
-        'Staging/prod must be added behind their own code path.',
+        'Prod must be added behind its own code path.',
     );
   }
   return value as DeployEnv;

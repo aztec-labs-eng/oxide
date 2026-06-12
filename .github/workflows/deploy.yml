@@ -1,10 +1,12 @@
 name: deploy
 
 # Per-version portal deploy. A thin wrapper around deploy/deploy — the exact
-# entrypoint a laptop runs. workflow_dispatch picks the version + ref; the `dev` GitHub
-# Environment gates the run and binds the OIDC token to the scoped `oxide-deploy`
-# role. CI adds only authentication + a clean toolchain; every deploy decision lives
-# in the typed orchestrator (yarn-project/scripts/dest/deploy/cli.js) behind deploy/deploy.
+# entrypoint a laptop runs. workflow_dispatch picks the env + version + ref; the
+# `<env>` GitHub Environment gates the run and binds the OIDC token to that
+# account's scoped `oxide-deploy` role (each Environment carries its own
+# AWS_DEPLOY_ROLE_ARN variable). CI adds only authentication + a clean toolchain;
+# every deploy decision lives in the typed orchestrator
+# (yarn-project/scripts/dest/deploy/cli.js) behind deploy/deploy.
 #
 # Prerequisite: the version must already be seeded once via
 #   deploy/deploy seed --version <v> --aztec-node-url … --sponsored-fpc …
@@ -12,6 +14,14 @@ name: deploy
 on:
   workflow_dispatch:
     inputs:
+      env:
+        description: "Target env (selects the GitHub Environment + /oxide/<env>/* state)"
+        required: true
+        type: choice
+        options:
+          - dev
+          - staging
+        default: dev
       version:
         description: "Version label to deploy (e.g. v4)"
         required: true
@@ -27,8 +37,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Serialize deploys of the same version; let different versions run concurrently.
-  group: deploy-${{ inputs.version }}
+  # Serialize deploys of the same env+version; let other combinations run concurrently.
+  group: deploy-${{ inputs.env }}-${{ inputs.version }}
   cancel-in-progress: false
 
 env:
@@ -38,9 +48,9 @@ env:
 
 jobs:
   deploy:
-    name: deploy ${{ inputs.version }}
+    name: deploy ${{ inputs.env }} ${{ inputs.version }}
     runs-on: ubuntu-latest
-    environment: dev
+    environment: ${{ inputs.env }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -79,8 +89,8 @@ jobs:
             [ -x "$cand" ] && ln -sf "$cand" "$HOME/.aztec/bin/nargo" && break
           done
 
-      # OIDC -> the scoped, non-admin oxide-deploy role. Set the repo/environment
-      # variable AWS_DEPLOY_ROLE_ARN to /oxide/<env>/shared/deploy-role-arn's value.
+      # OIDC -> the scoped, non-admin oxide-deploy role. Each GitHub Environment sets
+      # the AWS_DEPLOY_ROLE_ARN variable to /oxide/<env>/shared/deploy-role-arn's value.
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6
         with:
@@ -88,4 +98,4 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
 
       - name: Deploy
-        run: ./deploy/deploy --version "${{ inputs.version }}" --yes
+        run: ./deploy/deploy --env "${{ inputs.env }}" --version "${{ inputs.version }}" --yes

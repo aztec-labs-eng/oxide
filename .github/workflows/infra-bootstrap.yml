@@ -21,6 +21,7 @@ on:
         type: choice
         options:
           - dev
+          - staging
         default: dev
 
 permissions:
@@ -55,17 +56,31 @@ jobs:
         working-directory: oxide-infra
         run: terraform fmt -check -recursive
 
+      # The target account comes from the env's tfvars — the same source of truth a
+      # local apply uses — so a second account never needs a second repo variable.
+      - name: Resolve env account
+        id: env-config
+        run: |
+          account_id="$(sed -n 's/^account_id[[:space:]]*=[[:space:]]*"\([0-9]\{12\}\)".*/\1/p' "envs/${TF_ENV}.tfvars")"
+          [ -n "$account_id" ] || { echo "no account_id in envs/${TF_ENV}.tfvars" >&2; exit 1; }
+          echo "account_id=${account_id}" >> "$GITHUB_OUTPUT"
+
       - name: Configure AWS credentials (OIDC → oxide-ci-readonly)
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/oxide-ci-readonly
+          role-to-assume: arn:aws:iam::${{ steps.env-config.outputs.account_id }}:role/oxide-ci-readonly
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Enable S3 backend
         run: mv backend.s3.tf.disabled backend.s3.tf
 
+      # -backend-config overrides the dev-hardcoded bucket/key in the template so a
+      # dispatch for another env reads that env's own state.
       - name: terraform init
-        run: terraform init -input=false
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=oxide-infra-tfstate-${{ steps.env-config.outputs.account_id }}" \
+            -backend-config="key=oxide-infra/${TF_ENV}/terraform.tfstate"
 
       - name: terraform validate
         run: terraform validate

@@ -149,10 +149,10 @@ without a CI apply path.
 
 `.github/workflows/infra-bootstrap.yml` runs `fmt` / `validate` / `plan` on PRs
 (and on manual dispatch from `main`). It assumes the read-only `oxide-ci-readonly`
-role — it can never apply. To enable it after the first apply:
-
-- Add a repo variable **`AWS_ACCOUNT_ID`** = the 12-digit account id;
-  the workflow builds the `oxide-ci-readonly` `role-to-assume` from it.
+role — it can never apply. The target account id (for the role ARN and the state
+bucket) is read from the selected `envs/<env>.tfvars`, so enabling a new env in CI
+needs only the first local apply to have created that account's `oxide-ci-readonly`
+role and state backend.
 
 No GitHub Environment or reviewers are needed — the job is read-only. The plan is
 rendered to the run summary and uploaded as an artifact for review before you
