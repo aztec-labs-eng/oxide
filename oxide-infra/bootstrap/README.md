@@ -11,11 +11,16 @@ re-applied, always by hand by an SSO Admin.
   `oxide-infra-tfstate-locks`, KMS key `alias/oxide-infra-tfstate`. The
   `oxide-infra-` prefix keeps this state separate from the legacy `oxide-tfstate-*`
   bucket the `oxide` repo still uses during migration.
-- **Account baseline** — default EBS encryption, S3 account public-access block,
-  shared default tags (`../modules/oxide-account`).
-- **IAM** — GitHub OIDC provider; `oxide-deploy` (the scoped per-version-deploy
+- **Account guard + default tags** — a plan-time assertion that the assumed
+  account matches the tfvars, and the shared default tag set
+  (`../modules/oxide-account`). Account-LEVEL settings (EBS default encryption,
+  the S3 account public-access block, the GitHub OIDC provider) are owned
+  outside oxide-infra by whoever owns the account — see Prerequisites.
+- **IAM** — `oxide-deploy` (the scoped per-version-deploy
   role + a permissions boundary that denies all IAM-write); `oxide-ci-readonly` (read-only,
-  for plan-only CI); the `oxide-tee-<env>-host` role + instance profile. There is
+  for plan-only CI); the `oxide-tee-<env>-host` role + instance profile. Both
+  OIDC roles trust the account's pre-existing GitHub OIDC provider (read via a
+  data source, never created here). There is
   **no Admin OIDC role** — this root is applied by hand (see below).
 - **App KMS key** `alias/oxide-<env>` — encrypts the S3 buckets, ECR repos,
   Secrets Manager secrets, and the host root volume. Its key policy grants
@@ -66,6 +71,20 @@ org CloudTrail/StackSets) — those belong to the management account.
        --query KeyMaterial --output text > ~/.ssh/oxide-tee-<env>.pem \
      && chmod 600 ~/.ssh/oxide-tee-<env>.pem
    ```
+
+4. The account's GitHub OIDC provider (`token.actions.githubusercontent.com`).
+   It is account-level provisioning owned outside oxide-infra — the obsidion
+   layer provides it in a shared account; in an oxide-dedicated account create
+   it out-of-band once:
+
+   ```bash
+   aws iam create-open-id-connect-provider --profile $AWS_PROFILE \
+     --url https://token.actions.githubusercontent.com \
+     --client-id-list sts.amazonaws.com \
+     --thumbprint-list 6938fd4d98bab03faadb97b34396831e3780aea1
+   ```
+
+   The bootstrap reads it via a data source and fails loudly if it is absent.
 
 ## First-time apply (local state → S3 migration)
 
@@ -187,9 +206,12 @@ from SSM.
 
 ## Adding a new env (staging / prod)
 
-1. Provision the sub-account; capture its 12-digit id.
-2. Create `bootstrap/envs/<env>.tfvars` (account id, `env_name`, `ec2_key_name`)
-   and the EC2 key pair.
+1. Provision (or pick) the target account; capture its 12-digit id. An account
+   shared with non-oxide workloads works as-is — oxide-infra manages nothing
+   account-level (see `envs/staging.tfvars` for a worked example). Make sure
+   the account's GitHub OIDC provider exists (Prerequisites above).
+2. Create `bootstrap/envs/<env>.tfvars` (account id, `env_name`, `ec2_key_name`,
+   `l1_chain_id`) and the EC2 key pair.
 3. Add `<env>` to the `env` choices in `infra-bootstrap.yml` and add the
    matching GitHub Environment for the deploy role's subject.
 4. Run the first apply locally against the new account (state goes to that

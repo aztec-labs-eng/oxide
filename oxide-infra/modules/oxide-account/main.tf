@@ -28,17 +28,23 @@ locals {
   )
 }
 
-resource "aws_ebs_encryption_by_default" "this" {
-  count   = var.manage_baseline ? 1 : 0
-  enabled = true
+# Account-wide baseline settings (default EBS encryption, the account-level S3 public-access block)
+# are account-level provisioning, owned outside oxide-infra by whoever owns the account. A state
+# that managed them keeps the live settings and merely forgets the resources.
+removed {
+  from = aws_ebs_encryption_by_default.this
+
+  lifecycle {
+    destroy = false
+  }
 }
 
-resource "aws_s3_account_public_access_block" "this" {
-  count                   = var.manage_baseline ? 1 : 0
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
+removed {
+  from = aws_s3_account_public_access_block.this
+
+  lifecycle {
+    destroy = false
+  }
 }
 
 data "aws_iam_policy_document" "observability_trust" {

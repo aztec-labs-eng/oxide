@@ -12,35 +12,27 @@ locals {
   # state isolated from the legacy `oxide-tfstate-*` bucket during migration.
   state_bucket_name = var.state_bucket_name != "" ? var.state_bucket_name : "oxide-infra-tfstate-${var.account_id}"
 
-  # Suffix for resources whose names are otherwise account-global (ECR repos, the deploy role). The
-  # account-owner env keeps the bare names it already applied; a co-resident env gets a `-<env>`
-  # suffix so its copies don't collide. Resources already keyed on env_name (KMS alias, buckets, SSM,
-  # host role) carry their own env in the name and don't use this.
-  name_suffix = var.manage_account_globals ? "" : "-${var.env_name}"
-
   # Naming.
   host_name       = "tee-${var.env_name}" # → oxide-tee-<env>-host
   app_kms_alias   = "alias/oxide-${var.env_name}"
   ssm_path_prefix = "/oxide/${var.env_name}"
   secrets_prefix  = "oxide/${var.env_name}"
 
-  # ARN of the GitHub OIDC provider this account's deploy/ci roles trust. The owner env creates the
-  # provider; a co-resident env reads the existing one.
-  oidc_provider_arn = var.manage_account_globals ? module.github_oidc[0].provider_arn : data.aws_iam_openid_connect_provider.github[0].arn
+  # ARN of the GitHub OIDC provider this account's deploy/ci roles trust. The provider is
+  # account-level provisioning owned outside oxide-infra; every env just reads it.
+  oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
 
-  # ECR repository names. Account-global, so they carry the env suffix for a co-resident env (the
-  # owner env keeps the bare names). The owner env's lanes push the EIF wrapper + proxy here.
-  ecr_tee_repo       = "oxide-tee${local.name_suffix}"
-  ecr_tee_proxy_repo = "oxide-tee-proxy${local.name_suffix}"
+  # ECR repository names. The env's lanes push the EIF wrapper + proxy here.
+  ecr_tee_repo       = "oxide-tee"
+  ecr_tee_proxy_repo = "oxide-tee-proxy"
 
-  # Shared L1 chain id per env: prod = Ethereum mainnet, mitch = local anvil for the migration
-  # harness, every other env = Sepolia.
-  l1_chain_id = var.env_name == "prod" ? "1" : (var.env_name == "mitch" ? "31337" : "11155111")
+  # Shared L1 chain id, set per env in envs/<env>.tfvars (Sepolia by default).
+  l1_chain_id = var.l1_chain_id
 
   # The scoped deploy role's ARN is constructable from account + name, so the
   # buckets and secrets can reference it as a writer/reader without a dependency
   # cycle (the deploy-role module creates the actual role).
-  deploy_role_arn = "arn:aws:iam::${var.account_id}:role/oxide-deploy${local.name_suffix}"
+  deploy_role_arn = "arn:aws:iam::${var.account_id}:role/oxide-deploy"
 
   # ---------- GitHub OIDC subjects ----------
   #
@@ -66,18 +58,20 @@ locals {
 }
 
 # =============================================================================
-#  Account baseline
+#  Account guard + default tags
 # =============================================================================
 #
-# Default EBS encryption + S3 account-level public-access block, plus the shared
-# default-tag set every resource inherits.
+# Asserts the assumed account at plan time and supplies the default tag set
+# every resource inherits. Account-wide settings (EBS default encryption, the
+# S3 account public-access block, the GitHub OIDC provider) are account-level
+# provisioning owned outside oxide-infra — by the obsidion layer in a shared
+# account, or out-of-band in an oxide-dedicated one.
 
 module "account" {
-  source          = "../modules/oxide-account"
-  account_id      = var.account_id
-  env_name        = var.env_name
-  region          = var.region
-  manage_baseline = var.manage_account_globals
+  source     = "../modules/oxide-account"
+  account_id = var.account_id
+  env_name   = var.env_name
+  region     = var.region
 }
 
 # =============================================================================
@@ -110,11 +104,9 @@ data "aws_iam_policy_document" "tfstate_kms" {
   }
 }
 
-# The state backend (KMS key, S3 bucket, DynamoDB lock table) is one account-global singleton, owned
-# by the env that manages this account's shared infrastructure. A co-resident env in the same account
-# reuses the existing backend and skips these.
+# One oxide env per account, so the env owns its account's state backend
+# (KMS key, S3 bucket, DynamoDB lock table) outright.
 resource "aws_kms_key" "tfstate" {
-  count                   = var.manage_account_globals ? 1 : 0
   description             = "Encrypts oxide-infra Terraform state."
   deletion_window_in_days = 30
   enable_key_rotation     = true
@@ -122,16 +114,14 @@ resource "aws_kms_key" "tfstate" {
 }
 
 resource "aws_kms_alias" "tfstate" {
-  count         = var.manage_account_globals ? 1 : 0
   name          = var.state_kms_alias
-  target_key_id = aws_kms_key.tfstate[0].key_id
+  target_key_id = aws_kms_key.tfstate.key_id
 }
 
 # ---------- S3 state bucket ----------
 
 # tfsec:ignore:aws-s3-enable-bucket-logging Access logging on the state bucket would require a second log-destination bucket which itself would need logging — turtles all the way down. CloudTrail data events cover S3 access for forensics; this bucket is logging-free by design.
 resource "aws_s3_bucket" "tfstate" {
-  count  = var.manage_account_globals ? 1 : 0
   bucket = local.state_bucket_name
 
   lifecycle {
@@ -140,28 +130,25 @@ resource "aws_s3_bucket" "tfstate" {
 }
 
 resource "aws_s3_bucket_versioning" "tfstate" {
-  count  = var.manage_account_globals ? 1 : 0
-  bucket = aws_s3_bucket.tfstate[0].id
+  bucket = aws_s3_bucket.tfstate.id
   versioning_configuration {
     status = "Enabled"
   }
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "tfstate" {
-  count  = var.manage_account_globals ? 1 : 0
-  bucket = aws_s3_bucket.tfstate[0].id
+  bucket = aws_s3_bucket.tfstate.id
   rule {
     apply_server_side_encryption_by_default {
       sse_algorithm     = "aws:kms"
-      kms_master_key_id = aws_kms_key.tfstate[0].arn
+      kms_master_key_id = aws_kms_key.tfstate.arn
     }
     bucket_key_enabled = true
   }
 }
 
 resource "aws_s3_bucket_public_access_block" "tfstate" {
-  count                   = var.manage_account_globals ? 1 : 0
-  bucket                  = aws_s3_bucket.tfstate[0].id
+  bucket                  = aws_s3_bucket.tfstate.id
   block_public_acls       = true
   block_public_policy     = true
   ignore_public_acls      = true
@@ -169,8 +156,7 @@ resource "aws_s3_bucket_public_access_block" "tfstate" {
 }
 
 resource "aws_s3_bucket_ownership_controls" "tfstate" {
-  count  = var.manage_account_globals ? 1 : 0
-  bucket = aws_s3_bucket.tfstate[0].id
+  bucket = aws_s3_bucket.tfstate.id
   rule {
     object_ownership = "BucketOwnerEnforced"
   }
@@ -179,7 +165,6 @@ resource "aws_s3_bucket_ownership_controls" "tfstate" {
 # ---------- DynamoDB lock table ----------
 
 resource "aws_dynamodb_table" "tfstate_locks" {
-  count = var.manage_account_globals ? 1 : 0
   # checkov:skip=CKV_AWS_119:Lock table holds ephemeral lock-id markers, not data. Default AWS-owned key encryption is sufficient.
   name         = var.lock_table_name
   billing_mode = "PAY_PER_REQUEST"
@@ -275,18 +260,18 @@ resource "aws_kms_key_policy" "app" {
 #  GitHub OIDC provider + plan-only CI role
 # =============================================================================
 #
-# GitHub OIDC provider + the PR plan-only read role. There is no Admin OIDC
-# role: the bootstrap is applied by hand (SSO Admin) — see README. The provider
-# itself is created here (for the env that owns this account's globals) because
-# the scoped deploy role (deploy_role below) and this ci-readonly role both trust
-# it. A co-resident env reads the existing provider instead (see local.oidc_provider_arn).
+# The PR plan-only read role. There is no Admin OIDC role: the bootstrap is
+# applied by hand (SSO Admin) — see README. The account's GitHub OIDC provider
+# is account-level provisioning owned outside oxide-infra (it must exist before
+# the first apply — see README prerequisites); this root only reads it, and the
+# scoped deploy role (deploy_role below) and this ci-readonly role both trust it.
 
 module "github_oidc" {
-  count        = var.manage_account_globals ? 1 : 0
   source       = "../modules/github-oidc"
   account_id   = var.account_id
   github_owner = var.github_owner
   github_repo  = var.oxide_repo
+  provider_arn = local.oidc_provider_arn
 
   roles = {
     # ci-readonly: read-only access for the plan-only infra CI
@@ -303,10 +288,12 @@ module "github_oidc" {
   }
 }
 
-# Co-resident env: resolve the OIDC provider the owner env already created.
+# The account's pre-existing GitHub OIDC provider (account-level provisioning,
+# owned outside oxide-infra — by the obsidion layer in a shared account, or
+# created out-of-band in an oxide-dedicated one). The lookup fails loudly if it
+# is absent.
 data "aws_iam_openid_connect_provider" "github" {
-  count = var.manage_account_globals ? 0 : 1
-  url   = "https://token.actions.githubusercontent.com"
+  url = "https://token.actions.githubusercontent.com"
 }
 
 # =============================================================================
@@ -318,23 +305,19 @@ data "aws_iam_openid_connect_provider" "github" {
 # ci-readonly role without this. KMS evaluates permissions against the key ARN,
 # so scope to the state key created in this same root.
 
-# Owner-env-only: the ci-readonly role and the state key both belong to the env that manages this
-# account's globals.
 data "aws_iam_policy_document" "tfstate_decrypt" {
-  count = var.manage_account_globals ? 1 : 0
   statement {
     sid       = "DecryptTfstate"
     effect    = "Allow"
     actions   = ["kms:Decrypt", "kms:DescribeKey"]
-    resources = [aws_kms_key.tfstate[0].arn]
+    resources = [aws_kms_key.tfstate.arn]
   }
 }
 
 resource "aws_iam_role_policy" "ci_readonly_tfstate_decrypt" {
-  count  = var.manage_account_globals ? 1 : 0
   name   = "tfstate-decrypt"
   role   = "oxide-ci-readonly"
-  policy = data.aws_iam_policy_document.tfstate_decrypt[0].json
+  policy = data.aws_iam_policy_document.tfstate_decrypt.json
   # Role is created by module.github_oidc; depend on it so this doesn't attach
   # before the role exists.
   depends_on = [module.github_oidc]
@@ -468,13 +451,13 @@ module "tee_host" {
 # the oxide repo's per-version deploy workflow via GitHub OIDC. No IAM-write, no
 # terraform-admin — see modules/deploy-role.
 #
-# Its role name (oxide-deploy, or oxide-deploy-<env> for a co-resident env) is also referenced as a
-# constructed ARN by the buckets (writer) and secrets (reader); that string is local.deploy_role_arn,
-# which must stay in sync with this module's `name`.
+# Its role name (oxide-deploy) is also referenced as a constructed ARN by the buckets (writer) and
+# secrets (reader); that string is local.deploy_role_arn, which must stay in sync with this module's
+# `name`.
 
 module "deploy_role" {
   source            = "../modules/deploy-role"
-  name              = "deploy${local.name_suffix}"
+  name              = "deploy"
   description       = "Scoped per-version deploy role for ${var.env_name}. No IAM-write, no terraform-admin."
   account_id        = var.account_id
   region            = var.region

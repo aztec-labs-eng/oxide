@@ -27,17 +27,14 @@ variable "region" {
   default     = "us-east-1"
 }
 
-# Account-global singletons (Terraform state backend, account-baseline settings, the GitHub OIDC
-# provider, and the read-only CI role) exist once per AWS account, not once per env. Exactly one env
-# owns them; co-resident envs in the same account reuse them. `dev` owns them in the dev account.
-# A co-resident env (e.g. `mitch`, sharing the dev account) sets this false: it skips creating the
-# singletons and reads the OIDC provider as a data source. Resource names that lack an env suffix
-# (ECR repos, the deploy role) get a `-<env>` suffix for non-owner envs so they stay isolated; the
-# owner env keeps the bare names it already applied.
-variable "manage_account_globals" {
-  description = "True only for the env that owns this account's shared singletons (state backend, account baseline, OIDC provider, ci-readonly). Co-resident envs in the same account set false and reuse them."
-  type        = bool
-  default     = true
+variable "l1_chain_id" {
+  description = "L1 chain id this env's portals bind to (1 = Ethereum mainnet, 11155111 = Sepolia, 31337 = local anvil). Published to /oxide/<env>/l1/chain-id."
+  type        = string
+  default     = "11155111"
+  validation {
+    condition     = can(regex("^[0-9]+$", var.l1_chain_id))
+    error_message = "l1_chain_id must be a decimal chain id string."
+  }
 }
 
 variable "ec2_key_name" {

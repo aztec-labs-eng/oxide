@@ -21,8 +21,6 @@ data "aws_caller_identity" "current" {
   }
 }
 
-# ---------- OIDC provider ----------
-
 locals {
   # Reject any subject pattern that ends with a bare ":*" — that's the
   # foot-gun (any-branch / any-environment) we want to keep out of the codebase.
@@ -34,16 +32,14 @@ locals {
   ])
 }
 
-resource "aws_iam_openid_connect_provider" "github" {
-  url             = "https://token.actions.githubusercontent.com"
-  client_id_list  = ["sts.amazonaws.com"]
-  thumbprint_list = var.thumbprints
+# The GitHub OIDC provider itself is an account-level singleton this module never creates —
+# account-level provisioning happens outside oxide-infra. A state that managed one keeps the live
+# resource and merely forgets it.
+removed {
+  from = aws_iam_openid_connect_provider.github
 
   lifecycle {
-    precondition {
-      condition     = length(local.invalid_patterns) == 0
-      error_message = "Refusing to mint an OIDC trust policy with a wildcard-tail subject pattern. Offenders: ${join("; ", local.invalid_patterns)}. Scope to a specific branch/tag/environment/workflow."
-    }
+    destroy = false
   }
 }
 
@@ -52,6 +48,13 @@ resource "aws_iam_openid_connect_provider" "github" {
 data "aws_iam_policy_document" "trust" {
   for_each = var.roles
 
+  lifecycle {
+    precondition {
+      condition     = length(local.invalid_patterns) == 0
+      error_message = "Refusing to mint an OIDC trust policy with a wildcard-tail subject pattern. Offenders: ${join("; ", local.invalid_patterns)}. Scope to a specific branch/tag/environment/workflow."
+    }
+  }
+
   statement {
     sid     = "AssumeFromGitHubActions"
     effect  = "Allow"
@@ -59,7 +62,7 @@ data "aws_iam_policy_document" "trust" {
 
     principals {
       type        = "Federated"
-      identifiers = [aws_iam_openid_connect_provider.github.arn]
+      identifiers = [var.provider_arn]
     }
 
     condition {

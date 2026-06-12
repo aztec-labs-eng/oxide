@@ -21,14 +21,18 @@ variable "github_repo" {
   default     = "oxide"
 }
 
-variable "thumbprints" {
-  description = "TLS thumbprints for the GitHub Actions OIDC provider. The provider validates these at registration; AWS now treats them as informational only (it uses CA chain validation) but we keep them up to date as belt-and-braces."
-  type        = list(string)
-  # Two known good thumbprints rotated by GitHub. Refresh from the AWS docs if a connection fails.
-  default = [
-    "6938fd4d98bab03faadb97b34396831e3780aea1",
-    "1c58a3a8518e8759bf075b76b750d4f2df264fcd",
-  ]
+variable "provider_arn" {
+  description = <<-EOT
+    ARN of the account's GitHub Actions OIDC provider (an account singleton this module never
+    creates — account-level provisioning happens outside oxide-infra). The roles trust this ARN.
+    Never `terraform import` a provider owned by another stack — passing the ARN keeps a destroy of
+    this root from ever taking it down.
+  EOT
+  type        = string
+  validation {
+    condition     = can(regex(":oidc-provider/token\\.actions\\.githubusercontent\\.com$", var.provider_arn))
+    error_message = "provider_arn must be the token.actions.githubusercontent.com OIDC provider ARN."
+  }
 }
 
 variable "roles" {

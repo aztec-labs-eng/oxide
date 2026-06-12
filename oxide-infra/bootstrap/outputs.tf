@@ -12,9 +12,6 @@ output "region" {
 
 # ---------- State backend (paste into backend.s3.tf after the first apply) ----------
 
-# The state backend is one account-global singleton, owned by the env that manages this account's
-# globals. The env-scoped `key` keeps every env's state object distinct within the one bucket; a
-# co-resident env reuses the owner's bucket/table/KMS but writes to its own key.
 output "backend_config" {
   description = "Snippet for backend.s3.tf. Run `terraform init -migrate-state` after enabling it. Each env gets its own state key."
   value = {
@@ -34,8 +31,8 @@ output "oidc_provider_arn" {
 }
 
 output "oidc_role_arns" {
-  description = "Role-key → ARN (currently just ci-readonly; bootstrap is hand-applied). Empty for a co-resident env that reuses the owner env's roles."
-  value       = var.manage_account_globals ? module.github_oidc[0].role_arns : {}
+  description = "Role-key → ARN (currently just ci-readonly; bootstrap is hand-applied)."
+  value       = module.github_oidc.role_arns
 }
 
 output "deploy_role_arn" {
