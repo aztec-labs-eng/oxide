@@ -45,9 +45,9 @@ We also assume the AWS Nitro hardware platform and root-of-trust certificate beh
 | **Enclave**          | An AWS Nitro Enclave TEE that verifies operations and signs assertions. Stateless, processes one request at a time, retains nothing other than its signing keys. Anyone can run one.               |
 | **Enclave operator** | The EC2 host running an enclave. Untrusted: only sees ciphertext on requests and a single plaintext "fetch attestation" RPC.                                                                       |
 | **L1 Portal**        | Smart contract on Ethereum (`TEEPortal`) that escrows deposited funds, processes withdrawals, allow-lists enclave measurements, registers enclave signers, and exposes post-freeze recovery paths. |
-| **Reward Pool**      | Smart contract on Ethereum pinned by the L1 Portal as the only caller allowed to submit tipped withdrawals and to drain accrued processor / prover tips from the portal's escrow.                 |
-| **Asserted Token**   | L2 token contract. Integrated portal logic for simplicity.                                                                                                                                       |
-| **Refund circuits**  | Standalone Noir circuits + Honk verifiers on L1 — one per refund flow — that let users recover funds directly from a frozen archive without any L2 cooperation.                                  |
+| **Reward Pool**      | Smart contract on Ethereum pinned by the L1 Portal as the only caller allowed to submit tipped withdrawals and to drain accrued processor / prover tips from the portal's escrow.                  |
+| **Asserted Token**   | L2 token contract. Integrated portal logic for simplicity.                                                                                                                                         |
+| **Refund circuits**  | Standalone Noir circuits + Honk verifiers on L1 — one per refund flow — that let users recover funds directly from a frozen archive without any L2 cooperation.                                    |
 
 ## Core idea
 
@@ -244,6 +244,9 @@ The user attaches:
 
 The user puts capsules in for the per-note signatures so the contract can include them in the delivered note. The user also creates a multicall that emits the DA components as unencrypted private logs at the end of the tx.
 
+The same contract code runs in both passes, and a strict-mode flag — supplied as a capsule — tells it which pass it is in. The simulation runs with strict mode off: the TEE has not signed anything yet, so the contract substitutes zeros wherever a signature capsule is missing, and the pass serves only to collect the off-chain effects.
+Witness generation for the real transaction runs with strict mode on: a missing signature capsule aborts execution, so a broken signing flow fails loudly instead of producing a transaction whose notes carry zeroed signatures and would only be rejected later, when a recipient syncs them or an enclave is asked to co-sign their spend.
+
 In order for the second (real) submission to produce the same siloed note hashes as the simulation, the contract uses as a source of note randomness a per-submission seed capsule hashed together with a monotonic note index. As long as we only add operations at the **end** of the call list in the second pass, the randomness sequence is bit-identical to the simulation, and the TEE-signed siloed note hashes slot in without reconciliation.
 
 The user sends the tx. The recipient, on receiving the notes, runs sync code that performs the same checks the enclave would do on spend, to know that the notes are spendable and not bogus unsigned ones.
@@ -361,8 +364,8 @@ This refund flow must ensure that the message exists, that it was never absorbed
    Any message at or beyond that index had not yet been pulled into L2 at freeze time.
 
 3. **Recipient authorization.** The TEE and the circuit recompute the deposit's content hash from `(messageSecret, recipient, amount)`, derives the L1→L2 message hash from it, and assert it equals the public-input `messageHash`.
-It then verifies a signature under a key from the L2 recipient's address preimage over $(\texttt{messageHash}, \texttt{l1Recipient})$.
-Binding `l1Recipient` into the signed payload prevents anyone who sees the signature from replaying it to a different L1 destination.
+   It then verifies a signature under a key from the L2 recipient's address preimage over $(\texttt{messageHash}, \texttt{l1Recipient})$.
+   Binding `l1Recipient` into the signed payload prevents anyone who sees the signature from replaying it to a different L1 destination.
 
 With this authorization check a leak of the full message preimage is not enough to steal the funds.
 
@@ -451,10 +454,10 @@ A Noir circuit and the TEE perform these 3 checks:
 1. **Message inclusion.** The circuit recomputes the L1→L2 message hash from `(messageSecret, recipient, amount, l1Portal, chainId, l2Token, rollupVersion, messageLeafIndex)` and proves it sits at `messageLeafIndex` in the L1→L2 message tree of the frozen tip block header.
 
 2. **Non-claim.** The circuit derives the per-deposit siloed nullifier that an L2 claim would emit and proves it is absent from the frozen tip's nullifier tree.
-If the deposit had been claimed on L2 before the freeze, that nullifier would exist and the proof would fail.
+   If the deposit had been claimed on L2 before the freeze, that nullifier would exist and the proof would fail.
 
 3. **Recipient authorization.** The circuit and the TEE each verify a signature under a key from the L2 recipient's address preimage over $(\texttt{messageHash}, \texttt{l1Recipient})$.
-Binding `l1Recipient` into the signed payload prevents anyone who sees the signature from replaying it to a different L1 destination, so a leak of the full deposit message preimage is not enough to steal the funds.
+   Binding `l1Recipient` into the signed payload prevents anyone who sees the signature from replaying it to a different L1 destination, so a leak of the full deposit message preimage is not enough to steal the funds.
 
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover for them.
 Pinning `l1Portal` to `address(this)` is what closes the cross-portal drain attack: without it, anyone could deploy a contract that pushes a deposit-shaped leaf into the inbox under their own L1 actor, then submit the resulting proof against a victim portal whose escrow they want to drain.
@@ -551,7 +554,6 @@ The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from it
 
 Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases `amount` to `l1Recipient`.
 The portal records each consumed per-note nullifier so the same note cannot be refunded twice.
-
 
 ##### Visualization of derivation up to the "root of trust"
 
