@@ -2,7 +2,6 @@
 pragma solidity >=0.8.27;
 
 import {Pool} from "@atlatl/Pool.sol";
-import {SubsidyManager} from "@atlatl/SubsidyManager.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
 import {CertManager} from "@shared-l1/lib/CertManager.sol";
 import {NitroValidator} from "@shared-l1/lib/NitroValidator.sol";
@@ -89,7 +88,7 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
 
     portal = new TEEPortal(
       OWNER,
-      address(new Pool(new SubsidyManager(), IRollup(address(rollup)), OWNER)),
+      address(new Pool(IRollup(address(rollup)), OWNER)),
       awsCertManager,
       nitroValidator,
       IERC20(address(underlying)),

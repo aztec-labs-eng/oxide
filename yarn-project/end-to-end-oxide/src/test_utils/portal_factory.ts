@@ -87,6 +87,7 @@ export interface DeployedPortalL1Contracts {
   portal: TEEPortalContract;
   /** High-level wrapper around the deployed `Pool`. Already has the Portal registered. */
   pool: PoolContract;
+  subsidyManagerAddress: EthAddress;
   token: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>;
 }
 
@@ -221,12 +222,7 @@ export class PortalFactory {
 
     const owner = EthAddress.fromString(l1Client.account.address);
     const subsidyManagerAddress = await deploySubsidyManager(l1Client);
-    const poolAddress = await deployPool(
-      l1Client,
-      subsidyManagerAddress,
-      EthAddress.fromString(rollupAddress.toString()),
-      owner,
-    );
+    const poolAddress = await deployPool(l1Client, EthAddress.fromString(rollupAddress.toString()), owner);
     const portal = await deployTeePortal(l1Client, {
       owner,
       pool: poolAddress,
@@ -336,6 +332,7 @@ export class PortalFactory {
       unprocessedDepositRefundVerifierAddress,
       portal,
       pool,
+      subsidyManagerAddress,
       token,
     };
     const portalInstance = new Portal(this.rollupSetup, l1Contracts, contract, portalContext, signer, deployer);

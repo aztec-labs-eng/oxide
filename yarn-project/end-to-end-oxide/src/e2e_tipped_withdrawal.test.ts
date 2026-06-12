@@ -89,7 +89,9 @@ describe('e2e_tipped_withdrawal', () => {
           { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0 },
         );
 
-        await portal.pool.processWithdrawals(portal.portal.address, [request], 0n, { waitForReceipt: true });
+        await portal.pool.processWithdrawals(portal.portal.address, portal.subsidyManagerAddress, [request], 0n, {
+          waitForReceipt: true,
+        });
 
         expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NET_AMOUNT);
         expect((await portal.getPublicTokenBalance(processorAddress)) - processorBalanceBefore).toBe(PROCESSOR_TIP);
@@ -115,9 +117,14 @@ describe('e2e_tipped_withdrawal', () => {
           },
           { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0, prover, proofLength },
         );
-        await portal.pool.processProverClaims(portal.portal.address, prover, [proverClaim], 0n, {
-          waitForReceipt: true,
-        });
+        await portal.pool.processProverClaims(
+          portal.portal.address,
+          portal.subsidyManagerAddress,
+          prover,
+          [proverClaim],
+          0n,
+          { waitForReceipt: true },
+        );
 
         expect((await portal.getPublicTokenBalance(prover)) - proverBalanceBefore).toBe(PROVER_TIP);
         expect(await portal.getPortalBalance()).toBe(0n);
@@ -174,7 +181,9 @@ describe('e2e_tipped_withdrawal', () => {
           { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0 },
         );
 
-        await portal.pool.processWithdrawals(portal.portal.address, [request], 0n, { waitForReceipt: true });
+        await portal.pool.processWithdrawals(portal.portal.address, portal.subsidyManagerAddress, [request], 0n, {
+          waitForReceipt: true,
+        });
 
         expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NET_AMOUNT);
         expect((await portal.getPublicTokenBalance(processorAddress)) - processorBalanceBefore).toBe(PROCESSOR_TIP);
@@ -200,9 +209,14 @@ describe('e2e_tipped_withdrawal', () => {
           },
           { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, prover, proofLength },
         );
-        await portal.pool.processProverClaims(portal.portal.address, prover, [proverClaim], 0n, {
-          waitForReceipt: true,
-        });
+        await portal.pool.processProverClaims(
+          portal.portal.address,
+          portal.subsidyManagerAddress,
+          prover,
+          [proverClaim],
+          0n,
+          { waitForReceipt: true },
+        );
 
         expect((await portal.getPublicTokenBalance(prover)) - proverBalanceBefore).toBe(PROVER_TIP);
         expect(await portal.getPortalBalance()).toBe(0n);

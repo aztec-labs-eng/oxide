@@ -71,6 +71,7 @@ export class Portal {
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
   readonly portal: TEEPortalContract;
   readonly pool: PoolContract;
+  readonly subsidyManagerAddress: EthAddress;
   readonly token: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>;
   readonly resolveSpendMetadata: SpendMetadataResolver;
   /**
@@ -97,6 +98,7 @@ export class Portal {
     this.unprocessedDepositRefundVerifierAddress = l1Contracts.unprocessedDepositRefundVerifierAddress;
     this.portal = l1Contracts.portal;
     this.pool = l1Contracts.pool;
+    this.subsidyManagerAddress = l1Contracts.subsidyManagerAddress;
     this.token = l1Contracts.token;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.context.initialFundedAccounts);
   }
@@ -374,7 +376,9 @@ export class Portal {
       ...args,
       resolveSpendMetadata: this.resolveSpendMetadata,
     });
-    await this.pool.processWithdrawals(this.portal.address, [request], 0n, { waitForReceipt: true });
+    await this.pool.processWithdrawals(this.portal.address, this.subsidyManagerAddress, [request], 0n, {
+      waitForReceipt: true,
+    });
   }
 
   /** Frozen-deposit refund dispatched through the Atlatl `Pool`. */
@@ -394,7 +398,9 @@ export class Portal {
       l2RecipientAddressPreimage: recipient.addressPreimage,
       l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
     });
-    await this.pool.processWithdrawals(this.portal.address, [request], 0n, { waitForReceipt: true });
+    await this.pool.processWithdrawals(this.portal.address, this.subsidyManagerAddress, [request], 0n, {
+      waitForReceipt: true,
+    });
   }
 
   /** Unprocessed-deposit refund dispatched through the Atlatl `Pool`. */
@@ -415,7 +421,9 @@ export class Portal {
       l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
       inboxSiblingPath,
     });
-    await this.pool.processWithdrawals(this.portal.address, [request], 0n, { waitForReceipt: true });
+    await this.pool.processWithdrawals(this.portal.address, this.subsidyManagerAddress, [request], 0n, {
+      waitForReceipt: true,
+    });
   }
 
   /**

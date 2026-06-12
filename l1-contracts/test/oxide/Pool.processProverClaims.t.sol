@@ -159,7 +159,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     batch[0] = claim;
 
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), PROVER, batch, 0);
+    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
 
     assertEq(underlying.balanceOf(PROVER), proverTip);
     assertEq(underlying.balanceOf(address(portal)), 0);
@@ -189,7 +189,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     batch[0] = claim;
 
     vm.prank(relayer);
-    pool.processProverClaims(address(portal), PROVER, batch, 0);
+    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
 
     assertEq(underlying.balanceOf(PROVER) - proverBefore, proverTip);
     assertEq(underlying.balanceOf(relayer), relayerBefore);
@@ -214,14 +214,14 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     batch[0] = claim;
 
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), PROVER, batch, 0);
+    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
 
     uint256 leafId = (1 << claim.path.length) + claim.subsidyContext.messageLeafIndex;
     vm.expectRevert(
       abi.encodeWithSelector(ProverClaimLib.ClaimAlreadyTracked.selector, address(portal), CLAIM_EPOCH, leafId, PROVER)
     );
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), PROVER, batch, 0);
+    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenEpochNotClosed_WhenProcessProverClaims_ThenReverts()
@@ -240,7 +240,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
 
     vm.expectRevert(abi.encodeWithSelector(ProverClaimLib.EpochNotClosed.selector, CLAIM_EPOCH));
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), PROVER, batch, 0);
+    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenProverDidNotSubmit_WhenProcessProverClaims_ThenReverts()
@@ -258,7 +258,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     vm.expectRevert(
       abi.encodeWithSelector(ProverClaimLib.ProverDidNotSubmit.selector, rando, CLAIM_EPOCH, PROOF_LENGTH)
     );
-    pool.processProverClaims(address(portal), rando, batch, 0);
+    pool.processProverClaims(address(portal), subsidyManager, rando, batch, 0);
   }
 
   function test_GivenProofLengthExceedsEpoch_WhenProcessProverClaims_ThenReverts()
@@ -276,7 +276,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     batch[0] = claim;
 
     vm.expectRevert(abi.encodeWithSelector(ProverClaimLib.ProofLengthExceedsEpoch.selector, badLength));
-    pool.processProverClaims(address(portal), PROVER, batch, 0);
+    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenProofLengthBelowMessageCheckpoint_WhenProcessProverClaims_ThenReverts()
@@ -298,7 +298,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
         ProverClaimLib.ProofLengthBelowMessageCheckpoint.selector, shortLength, CHECKPOINT_INDEX_IN_EPOCH + 1
       )
     );
-    pool.processProverClaims(address(portal), PROVER, batch, 0);
+    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenUnprovenEpoch_WhenProcessProverClaims_ThenReverts()
@@ -315,7 +315,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
 
     vm.expectRevert(abi.encodeWithSelector(ProverClaimLib.UnprovenEpoch.selector, CLAIM_EPOCH));
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), PROVER, batch, 0);
+    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenMembershipFails_WhenProcessProverClaims_ThenReverts()
@@ -334,7 +334,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
 
     vm.expectPartialRevert(Errors.MerkleLib__InvalidRoot.selector);
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), PROVER, batch, 0);
+    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenCheckpointEpochMismatch_WhenProcessProverClaims_ThenReverts()
@@ -354,7 +354,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
       abi.encodeWithSelector(ProverClaimLib.CheckpointEpochMismatch.selector, CHECKPOINT_NUMBER, CLAIM_EPOCH)
     );
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), PROVER, batch, 0);
+    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenCheckpointNotAtBoundary_WhenProcessProverClaims_ThenReverts()
@@ -374,7 +374,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
       abi.encodeWithSelector(ProverClaimLib.CheckpointNotEpochBoundary.selector, CHECKPOINT_NUMBER, CLAIM_EPOCH)
     );
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), PROVER, batch, 0);
+    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenWrongRecipient_WhenProcessProverClaims_ThenReverts()
@@ -384,14 +384,14 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
   {
     // Build a sibling Pool with this portal *unregistered* → the registration gate fires first.
     (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(1 ether, 0x9);
-    Pool fresh = new Pool(subsidyManager, IRollup(address(rollup)), OWNER);
+    Pool fresh = new Pool(IRollup(address(rollup)), OWNER);
 
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;
 
     vm.expectRevert(Pool.PortalNotRegistered.selector);
     vm.prank(PROVER);
-    fresh.processProverClaims(address(portal), PROVER, batch, 0);
+    fresh.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenRewardBelowMin_WhenProcessProverClaims_ThenReverts()
@@ -409,7 +409,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
 
     vm.expectRevert(Pool.ProverRewardBelowFloor.selector);
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), PROVER, batch, 5 ether);
+    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 5 ether);
   }
 
   function test_GivenSubsidyContextTipMismatch_WhenProcessProverClaims_ThenReverts()
@@ -429,7 +429,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
 
     vm.expectRevert(Pool.ContextMismatch.selector);
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), PROVER, batch, 0);
+    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenSubsidyContextSelectorMismatch_WhenProcessProverClaims_ThenReverts()
@@ -448,7 +448,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
 
     vm.expectRevert(Pool.ContextMismatch.selector);
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), PROVER, batch, 0);
+    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenMixedOutcomes_WhenAllowSkipProcess_ThenOnlySuccessfulSettled()
@@ -472,7 +472,8 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     batch[1] = cB;
     batch[2] = cC;
 
-    Pool.ProcessResult[] memory results = pool.processProverClaimsAllowingSkip(address(portal), PROVER, batch, 3 ether);
+    Pool.ProcessResult[] memory results =
+      pool.processProverClaimsAllowingSkip(portal, subsidyManager, PROVER, batch, 3 ether);
 
     assertEq(results.length, 3);
     assertTrue(results[0].success);

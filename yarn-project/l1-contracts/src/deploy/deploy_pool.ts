@@ -10,20 +10,16 @@ import { PoolAbi, PoolBytecode } from '../abis/Pool.js';
  * the Portal's `release` rail. The caller is also responsible for registering each Portal
  * (`pool.registerPortal(portal)`) once the Portal exists.
  *
- * `subsidyManager` is pinned as an immutable. `rollup` is pinned so the Pool can read its
- * outbox (via `rollup.getOutbox()`) and rollup version for the prover-claim Outbox-membership
- * checks. `owner` is the address that may call `registerPortal`.
+ * `rollup` is pinned so the Pool can read its outbox (via `rollup.getOutbox()`) and rollup
+ * version for the prover-claim Outbox-membership checks. `owner` is the address that may call
+ * `registerPortal`. The SubsidyManager is selected per call by whoever invokes the Pool's batch
+ * entry points, not baked into the Pool.
  */
 export async function deployPool(
   client: ExtendedViemWalletClient,
-  subsidyManager: EthAddress,
   rollup: EthAddress,
   owner: EthAddress,
 ): Promise<EthAddress> {
-  const { address } = await deployL1Contract(client, PoolAbi, PoolBytecode, [
-    subsidyManager.toString(),
-    rollup.toString(),
-    owner.toString(),
-  ]);
+  const { address } = await deployL1Contract(client, PoolAbi, PoolBytecode, [rollup.toString(), owner.toString()]);
   return address;
 }
