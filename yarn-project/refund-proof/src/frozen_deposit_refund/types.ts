@@ -23,6 +23,7 @@ export interface FrozenDepositRefundProofInput {
   l2Token: AztecAddress;
   archiveRoot: Fr;
   amount: bigint;
+  processorTip: bigint;
   l1Recipient: EthAddress;
   // Private inputs.
   blockHeader: BlockHeader;

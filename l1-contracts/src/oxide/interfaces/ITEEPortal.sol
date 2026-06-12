@@ -39,38 +39,62 @@ interface ITEEPortal is ITippedPortal {
   }
 
   /// @notice Arguments for the `refundFrozenNotes` operation.
-  // TODO(processor-tip): add `uint256 processorTip;` when the field is added to the public function
-  // signature and the noir-circuit public inputs. Keep field order in sync with `refundFrozenNotes`.
   struct RefundFrozenNotesArgs {
     address recipient;
     uint256 amount;
+    uint256 processorTip;
     bytes32[] nullifiers;
     bytes proof;
     bytes teeSignature;
   }
 
   /// @notice Arguments for the `refundFrozenDeposit` operation.
-  // TODO(processor-tip): add `uint256 processorTip;` when the field is added to the public function
-  // signature and the noir-circuit public inputs. Keep field order in sync with `refundFrozenDeposit`.
   struct RefundFrozenDepositArgs {
     address recipient;
     uint256 amount;
+    uint256 processorTip;
     bytes32 siloedNullifier;
     bytes proof;
     bytes teeSignature;
   }
 
   /// @notice Arguments for the `refundUnprocessedDeposit` operation.
-  // TODO(processor-tip): add `uint256 processorTip;` when the field is added to the public function
-  // signature and the noir-circuit public inputs. Keep field order in sync with `refundUnprocessedDeposit`.
   struct RefundUnprocessedDepositArgs {
     address recipient;
     uint256 amount;
+    uint256 processorTip;
     bytes32 siloedNullifier;
     bytes32 messageHash;
     uint256 messageLeafIndex;
     bytes32[] inboxSiblingPath;
     bytes proof;
+    bytes teeSignature;
+  }
+
+  /// @notice Arguments for a withdraw-shape prover claim. The TEE signed over the archive at
+  ///         `checkpointNumber`, so the Portal looks that archive up from the rollup to validate
+  ///         the signature.
+  struct ProverClaimArgs {
+    WithdrawContent content;
+    uint256 epochNumber;
+    uint256 leafIndex;
+    uint256 checkpointNumber;
+    bytes32 withdrawalId;
+    bytes teeSignature;
+  }
+
+  /// @notice Arguments for a refundWithdrawal-shape prover claim. The TEE signed over the freeze
+  ///         archive (set when the portal froze). `frozenPath` proves membership against the
+  ///         epoch out-hash pinned at freeze time, used only when the claimed `epochNumber`
+  ///         equals the freeze epoch — earlier epochs were sealed before freeze and the Pool's
+  ///         current-outbox membership check is sufficient.
+  struct ProverClaimRefundWithdrawalArgs {
+    WithdrawContent content;
+    uint256 epochNumber;
+    uint256 leafIndex;
+    uint256 checkpointNumber;
+    bytes32[] frozenPath;
+    bytes32 withdrawalId;
     bytes teeSignature;
   }
 

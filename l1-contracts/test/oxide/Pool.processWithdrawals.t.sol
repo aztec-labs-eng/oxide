@@ -37,7 +37,7 @@ contract PoolProcessWithdrawalsTest is TEEPortalBase {
     batch[1] = wB;
 
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), batch, 0);
+    pool.processWithdrawals(address(portal), subsidyManager, batch, 0);
 
     assertEq(underlying.balanceOf(RECIPIENT_A), 100 ether - 5 ether);
     assertEq(underlying.balanceOf(RECIPIENT_B), 200 ether - 10 ether - 3 ether);
@@ -62,7 +62,7 @@ contract PoolProcessWithdrawalsTest is TEEPortalBase {
 
     vm.expectRevert(Pool.ProcessorRewardBelowFloor.selector);
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), batch, 5 ether);
+    pool.processWithdrawals(address(portal), subsidyManager, batch, 5 ether);
   }
 
   function test_GivenUnregisteredPortal_WhenStrictProcess_ThenReverts()
@@ -72,12 +72,12 @@ contract PoolProcessWithdrawalsTest is TEEPortalBase {
   {
     // Build a sibling Pool that never registered the default portal. Calling its
     // processWithdrawals must reject.
-    Pool fresh = new Pool(subsidyManager, OWNER);
+    Pool fresh = new Pool(IRollup(address(rollup)), OWNER);
     Pool.ProcessWithdrawalRequest[] memory batch = new Pool.ProcessWithdrawalRequest[](0);
 
     vm.expectRevert(Pool.PortalNotRegistered.selector);
     vm.prank(PROCESSOR);
-    fresh.processWithdrawals(address(portal), batch, 0);
+    fresh.processWithdrawals(address(portal), subsidyManager, batch, 0);
   }
 
   function test_GivenEmptyBatch_WhenStrictProcess_ThenNoopAndNoSettlement()
@@ -93,7 +93,7 @@ contract PoolProcessWithdrawalsTest is TEEPortalBase {
     uint256 processorBefore = underlying.balanceOf(PROCESSOR);
 
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), batch, 0);
+    pool.processWithdrawals(address(portal), subsidyManager, batch, 0);
 
     assertEq(underlying.balanceOf(address(portal)), portalBefore);
     assertEq(underlying.balanceOf(PROCESSOR), processorBefore);
@@ -121,7 +121,7 @@ contract PoolProcessWithdrawalsTest is TEEPortalBase {
 
     vm.expectRevert(TEEPortal.WithdrawalAlreadyClaimed.selector);
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), batch, 0);
+    pool.processWithdrawals(address(portal), subsidyManager, batch, 0);
 
     assertEq(underlying.balanceOf(RECIPIENT_A), 0);
     assertEq(underlying.balanceOf(RECIPIENT_B), 0);
@@ -150,7 +150,7 @@ contract PoolProcessWithdrawalsTest is TEEPortalBase {
 
     vm.expectRevert(Pool.ProcessorRewardBelowFloor.selector);
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), batch, 5 ether);
+    pool.processWithdrawals(address(portal), subsidyManager, batch, 5 ether);
 
     assertEq(underlying.balanceOf(RECIPIENT_A), 0);
     assertEq(underlying.balanceOf(RECIPIENT_B), 0);
@@ -182,7 +182,8 @@ contract PoolProcessWithdrawalsTest is TEEPortalBase {
     batch[2] = wC;
 
     vm.prank(PROCESSOR);
-    Pool.ProcessResult[] memory results = pool.processWithdrawalsAllowingSkip(address(portal), batch, 5 ether);
+    Pool.ProcessResult[] memory results =
+      pool.processWithdrawalsAllowingSkip(address(portal), subsidyManager, batch, 5 ether);
 
     assertEq(results.length, 3);
     assertTrue(results[0].success);

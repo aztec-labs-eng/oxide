@@ -96,7 +96,7 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
 
     (, bytes32[] memory inboxSiblingPath) = _primeInbox(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX);
     bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
-      p.recipient, p.amount, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
+      p.recipient, p.amount, p.processorTip, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
     );
     unprocessedDepositRefundVerifier.setExpected(proof, publicInputs);
 
@@ -133,7 +133,7 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
     // Prime the frozen-deposit path with `DEFAULT_SILOED_NULLIFIER` so it lands in `$isRefundNullifierSpent`.
     underlying.mint(address(portal), p.amount);
     bytes32[] memory frozenDepositPublicInputs =
-      _frozenDepositRefundPublicInputs(p.recipient, p.amount, DEFAULT_SILOED_NULLIFIER);
+      _frozenDepositRefundPublicInputs(p.recipient, p.amount, p.processorTip, DEFAULT_SILOED_NULLIFIER);
     frozenDepositRefundVerifier.setExpected(proof, frozenDepositPublicInputs);
     bytes memory frozenDepositSig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
     _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, frozenDepositSig);
@@ -160,7 +160,7 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
     bytes memory proof = hex"c0ffee";
     (, bytes32[] memory inboxSiblingPath) = _primeInbox(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX);
     bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
-      p.recipient, p.amount, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
+      p.recipient, p.amount, p.processorTip, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
     );
     unprocessedDepositRefundVerifier.setExpected(proof, publicInputs);
     bytes memory sig = _signTee(
@@ -189,7 +189,7 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
     bytes memory proof = hex"c0ffee";
     (, bytes32[] memory inboxSiblingPath) = _primeInbox(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX);
     bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
-      p.recipient, p.amount, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
+      p.recipient, p.amount, p.processorTip, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
     );
     unprocessedDepositRefundVerifier.setExpected(proof, publicInputs);
 
@@ -222,7 +222,7 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
     (, bytes32[] memory inboxSiblingPath) = _primeInbox(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX);
 
     bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
-      p.recipient, p.amount, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
+      p.recipient, p.amount, p.processorTip, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
     );
     assertEq(publicInputs.length, portal.UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT());
     assertEq(publicInputs[0], bytes32(block.chainid));
@@ -230,10 +230,11 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
     assertEq(publicInputs[2], bytes32(uint256(uint160(address(portal)))));
     assertEq(publicInputs[3], portal.$freezeArchive());
     assertEq(publicInputs[4], bytes32(p.amount));
-    assertEq(publicInputs[5], bytes32(uint256(uint160(p.recipient))));
-    assertEq(publicInputs[6], DEFAULT_MESSAGE_HASH);
-    assertEq(publicInputs[7], bytes32(DEFAULT_MESSAGE_LEAF_INDEX));
-    assertEq(publicInputs[8], DEFAULT_SILOED_NULLIFIER);
+    assertEq(publicInputs[5], bytes32(p.processorTip));
+    assertEq(publicInputs[6], bytes32(uint256(uint160(p.recipient))));
+    assertEq(publicInputs[7], DEFAULT_MESSAGE_HASH);
+    assertEq(publicInputs[8], bytes32(DEFAULT_MESSAGE_LEAF_INDEX));
+    assertEq(publicInputs[9], DEFAULT_SILOED_NULLIFIER);
     unprocessedDepositRefundVerifier.setExpected(proof, publicInputs);
 
     underlying.mint(address(portal), p.amount);
@@ -269,7 +270,7 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
 
     (, bytes32[] memory inboxSiblingPath) = _primeInbox(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX);
     bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
-      p.recipient, p.amount, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
+      p.recipient, p.amount, p.processorTip, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
     );
     unprocessedDepositRefundVerifier.setExpected(proof, publicInputs);
 
@@ -288,6 +289,7 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
         ITEEPortal.RefundUnprocessedDepositArgs({
           recipient: p.recipient,
           amount: p.amount,
+          processorTip: p.processorTip,
           siloedNullifier: DEFAULT_SILOED_NULLIFIER,
           messageHash: DEFAULT_MESSAGE_HASH,
           messageLeafIndex: DEFAULT_MESSAGE_LEAF_INDEX,
@@ -312,5 +314,62 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
     assertTrue(portal.$isRefundNullifierSpent(DEFAULT_SILOED_NULLIFIER));
+  }
+
+  function test_GivenPoolDispatchesTippedRefundUnprocessedDeposit_ThenRecipientReceivesNetOfTip()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-pool-dispatch-unprocessed-tipped")
+    givenPortalIsFrozen
+  {
+    // it should release `amount - processorTip` to the recipient and retain the tip in escrow
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.processorTip = 5 ether;
+    bytes memory proof = hex"c0ffee";
+
+    (, bytes32[] memory inboxSiblingPath) = _primeInbox(DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX);
+    bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
+      p.recipient, p.amount, p.processorTip, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
+    );
+    unprocessedDepositRefundVerifier.setExpected(proof, publicInputs);
+
+    underlying.mint(address(portal), p.amount);
+    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
+    uint256 portalBalanceBefore = underlying.balanceOf(address(portal));
+    bytes memory sig = _signTee(
+      teePk,
+      _unprocessedDepositRefundFinalDigest(
+        p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
+      )
+    );
+
+    bytes memory processData = abi.encodePacked(
+      ITEEPortal.refundUnprocessedDeposit.selector,
+      abi.encode(
+        ITEEPortal.RefundUnprocessedDepositArgs({
+          recipient: p.recipient,
+          amount: p.amount,
+          processorTip: p.processorTip,
+          siloedNullifier: DEFAULT_SILOED_NULLIFIER,
+          messageHash: DEFAULT_MESSAGE_HASH,
+          messageLeafIndex: DEFAULT_MESSAGE_LEAF_INDEX,
+          inboxSiblingPath: inboxSiblingPath,
+          proof: proof,
+          teeSignature: sig
+        })
+      )
+    );
+
+    uint256 expectedRecipientAmount = p.amount - p.processorTip;
+    vm.expectEmit(true, true, true, true, address(portal));
+    emit WithdrawFromAztec(p.recipient, expectedRecipientAmount);
+
+    vm.prank(address(pool));
+    ITippedPortal.RewardContext memory ctx = portal.processWithdrawal(processData);
+
+    assertEq(ctx.tip, p.processorTip);
+    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + expectedRecipientAmount);
+    // The tip stays in the portal's escrow for the Pool to drain via `release`.
+    assertEq(underlying.balanceOf(address(portal)), portalBalanceBefore - expectedRecipientAmount);
   }
 }

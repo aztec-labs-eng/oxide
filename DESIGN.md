@@ -369,7 +369,7 @@ This refund flow must ensure that the message exists, that it was never absorbed
 
 With this authorization check a leak of the full message preimage is not enough to steal the funds.
 
-Once the portal verifies the Noir proof and the TEE signature (both over the same public inputs, the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases the escrowed funds to `l1Recipient`.
+Once the portal verifies the Noir proof and the TEE signature (both over the same public inputs, the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases `amount - processorTip` to `l1Recipient` and retains the tip in escrow for the Reward Pool to drain. Refunds with a non-zero `processorTip` are accepted only when dispatched through the Reward Pool's `processWithdrawal` entrypoint; direct refund calls must carry `processorTip == 0`.
 
 The unprocessed-deposit and frozen-deposit refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier the L2 claim would have emitted.
 This acts as a defense-in-depth secondary check preventing double spend across the 2 paths.
@@ -382,8 +382,8 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
    ╔════════════════════════════════════════════════╗
    ║  Public inputs  (pinned by L1 portal):         ║
    ║    frozenArchiveRoot, inboxRoot, l1Portal,     ║
-   ║    l2Token, amount, l1Recipient, chainId,      ║
-   ║    rollupVersion, messageLeafIndex             ║
+   ║    l2Token, amount, processorTip, l1Recipient, ║
+   ║    chainId, rollupVersion, messageLeafIndex    ║
    ║                                                ║
    ║  Public output:  siloedNullifier               ║
    ╚════════════════════════════════════════════════╝
@@ -462,7 +462,7 @@ A Noir circuit and the TEE perform these 3 checks:
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover for them.
 Pinning `l1Portal` to `address(this)` is what closes the cross-portal drain attack: without it, anyone could deploy a contract that pushes a deposit-shaped leaf into the inbox under their own L1 actor, then submit the resulting proof against a victim portal whose escrow they want to drain.
 
-Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases the escrowed funds to `l1Recipient`.
+Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases `amount - processorTip` to `l1Recipient` and retains the tip in escrow for the Reward Pool to drain. Refunds with a non-zero `processorTip` are accepted only when dispatched through the Reward Pool's `processWithdrawal` entrypoint; direct refund calls must carry `processorTip == 0`.
 
 The frozen-deposit and unprocessed-deposit refund paths share a single spent-nullifier set indexed by the per-deposit siloed nullifier — the same nullifier the L2 claim would have emitted.
 This acts as a defense-in-depth secondary check preventing double spend across the 2 paths.
@@ -475,7 +475,7 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
    ╔════════════════════════════════════════════════╗
    ║  Public inputs  (pinned by L1 portal):         ║
    ║    frozenArchiveRoot, l1Portal, l2Token,       ║
-   ║    amount, l1Recipient, chainId,               ║
+   ║    amount, processorTip, l1Recipient, chainId, ║
    ║    rollupVersion, messageLeafIndex             ║
    ║                                                ║
    ║  Public output:  siloedNullifier               ║
@@ -552,7 +552,7 @@ A Noir circuit and the TEE together perform these four checks (both are anchored
 
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover, closing the same cross-portal drain attack described in the frozen deposit refund path.
 
-Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases `amount` to `l1Recipient`.
+Once the portal verifies the Noir proof and the TEE signature (the latter using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1)) it releases `amount - processorTip` to `l1Recipient` and retains the tip in escrow for the Reward Pool to drain. Refunds with a non-zero `processorTip` are accepted only when dispatched through the Reward Pool's `processWithdrawal` entrypoint; direct refund calls must carry `processorTip == 0`.
 The portal records each consumed per-note nullifier so the same note cannot be refunded twice.
 
 ##### Visualization of derivation up to the "root of trust"
@@ -563,7 +563,8 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
    ╔════════════════════════════════════════════╗
    ║  Public inputs  (pinned by L1 portal):     ║
    ║    frozenArchiveRoot, l2Token, amount,     ║
-   ║    l1Recipient, chainId, rollupVersion     ║
+   ║    processorTip, l1Recipient, chainId,     ║
+   ║    rollupVersion                           ║
    ║                                            ║
    ║  Public output:  siloedNullifier[i]        ║
    ╚════════════════════════════════════════════╝

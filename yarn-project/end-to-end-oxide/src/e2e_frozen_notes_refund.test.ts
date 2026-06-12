@@ -88,6 +88,7 @@ describe('e2e_oxide_escape', () => {
       archive,
       owner,
       l1Recipient,
+      processorTip: 0n,
       notes,
       resolveSpendMetadata: opts.resolveSpendMetadata ?? portal.resolveSpendMetadata,
     });
@@ -104,9 +105,15 @@ describe('e2e_oxide_escape', () => {
     finalization: FrozenNotesRefundFinalizationOutput,
     proof: Buffer,
   ): Promise<void> {
-    await portal.portal.refundFrozenNotes(l1Recipient, amount, finalization.nullifiers, proof, finalization.signature, {
-      waitForReceipt: true,
-    });
+    await portal.portal.refundFrozenNotes(
+      l1Recipient,
+      amount,
+      0n,
+      finalization.nullifiers,
+      proof,
+      finalization.signature,
+      { waitForReceipt: true },
+    );
   }
 
   beforeAll(async () => {

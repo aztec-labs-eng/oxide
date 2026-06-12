@@ -131,6 +131,8 @@ export async function buildFrozenNotesRefundProof(
     l1Recipient: EthAddress;
     /** Notes to escape, in spend order. Enumerate via `getFrozenNotesRefundCandidates`. */
     notes: NullificationEffectData[];
+    /** User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx. */
+    processorTip: bigint;
     resolveSpendMetadata: SpendMetadataResolver;
   },
 ): Promise<{ proof: Buffer; finalization: FrozenNotesRefundFinalizationOutput }> {
@@ -206,6 +208,7 @@ export async function buildFrozenNotesRefundProof(
     archiveRoot,
     notes: spentNotes,
     l1Recipient: args.l1Recipient,
+    processorTip: args.processorTip,
     anchorBlockHeader,
     anchorBlockHashMembershipWitness,
     lowNullifierMembershipWitnesses,
@@ -229,6 +232,7 @@ export async function buildFrozenNotesRefundProof(
       l2Token: args.contract,
       archiveRoot,
       amount,
+      processorTip: args.processorTip,
       l1Recipient: args.l1Recipient,
       blockHeader: anchorBlockHeader,
       blockHeaderArchiveSiblingPath: anchorBlockHashMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,

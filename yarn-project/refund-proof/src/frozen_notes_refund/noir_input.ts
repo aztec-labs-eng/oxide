@@ -18,6 +18,7 @@ export function buildNoirInput(input: FrozenNotesRefundProofInput): Record<strin
     l2_token: { inner: fieldStr(input.l2Token.toField()) },
     frozen_archive_root: fieldStr(input.archiveRoot),
     amount: input.amount.toString(),
+    processor_tip: input.processorTip.toString(),
     l1_recipient: { inner: fieldStr(input.l1Recipient.toField()) },
     block_header: mapBlockHeader(input.blockHeader),
     block_header_archive_sibling_path: input.blockHeaderArchiveSiblingPath.map(fieldStr),

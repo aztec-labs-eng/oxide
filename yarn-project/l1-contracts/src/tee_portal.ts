@@ -557,6 +557,7 @@ export class TEEPortalContract {
   async refundFrozenNotes(
     recipient: EthAddress,
     amount: bigint,
+    processorTip: bigint,
     nullifiers: Fr[],
     proof: Buffer,
     teeSignature: Signature,
@@ -568,6 +569,7 @@ export class TEEPortalContract {
           {
             recipient: recipient.toString(),
             amount,
+            processorTip,
             nullifiers: nullifiers.map(n => n.toString()),
             proof: `0x${proof.toString('hex')}`,
             teeSignature: teeSignature.toString(),
@@ -586,6 +588,7 @@ export class TEEPortalContract {
   async refundFrozenDeposit(
     recipient: EthAddress,
     amount: bigint,
+    processorTip: bigint,
     siloedNullifier: Fr,
     proof: Buffer,
     teeSignature: Signature,
@@ -597,6 +600,7 @@ export class TEEPortalContract {
           {
             recipient: recipient.toString(),
             amount,
+            processorTip,
             siloedNullifier: siloedNullifier.toString(),
             proof: `0x${proof.toString('hex')}`,
             teeSignature: teeSignature.toString(),
@@ -609,6 +613,7 @@ export class TEEPortalContract {
   async refundUnprocessedDeposit(
     recipient: EthAddress,
     amount: bigint,
+    processorTip: bigint,
     siloedNullifier: Fr,
     messageHash: Fr,
     messageLeafIndex: bigint,
@@ -623,6 +628,7 @@ export class TEEPortalContract {
           {
             recipient: recipient.toString(),
             amount,
+            processorTip,
             siloedNullifier: siloedNullifier.toString(),
             messageHash: messageHash.toString(),
             messageLeafIndex,

@@ -192,9 +192,12 @@ export async function refundFrozenNotes(
     /** Notes to escape, in spend order. Enumerate via `getFrozenNotesRefundCandidates`. */
     notes: NullificationEffectData[];
     resolveSpendMetadata: SpendMetadataResolver;
+    /** User-funded tip the L1 portal deducts from the refund amount. Defaults to 0n. */
+    processorTip?: bigint;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
+  const processorTip = args.processorTip ?? 0n;
   const archive = await resolveArchive(ctx.node, await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot));
   const { proof, finalization } = await buildFrozenNotesRefundProof(ctx.portal, {
     node: ctx.node,
@@ -203,6 +206,7 @@ export async function refundFrozenNotes(
     archive,
     owner: args.owner,
     l1Recipient: args.l1Recipient,
+    processorTip,
     notes: args.notes,
     resolveSpendMetadata: args.resolveSpendMetadata,
   });
@@ -210,6 +214,7 @@ export async function refundFrozenNotes(
   return await ctx.portal.refundFrozenNotes(
     args.l1Recipient,
     amount,
+    processorTip,
     finalization.nullifiers,
     proof,
     finalization.signature,
@@ -237,6 +242,8 @@ export async function refundFrozenDeposit(
     l1Recipient: EthAddress;
     /** Original deposit's locked amount. */
     amount: bigint;
+    /** User-funded tip the L1 portal deducts from `amount`. Defaults to 0n. */
+    processorTip?: bigint;
     /** Stealth secret the depositor passed at deposit time. */
     messageSecret: Fr;
     /** L2 recipient bound into the deposit's stealth recipient hash. */
@@ -252,6 +259,7 @@ export async function refundFrozenDeposit(
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
+  const processorTip = args.processorTip ?? 0n;
   const archive = await resolveArchive(ctx.node, await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot));
   const { proof, finalization } = await buildFrozenDepositRefundProof(ctx.portal, {
     node: ctx.node,
@@ -260,6 +268,7 @@ export async function refundFrozenDeposit(
     archive,
     l1Recipient: args.l1Recipient,
     amount: args.amount,
+    processorTip,
     messageSecret: args.messageSecret,
     l2Recipient: args.l2Recipient,
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
@@ -270,6 +279,7 @@ export async function refundFrozenDeposit(
   return await ctx.portal.refundFrozenDeposit(
     args.l1Recipient,
     args.amount,
+    processorTip,
     finalization.siloedNullifier,
     proof,
     finalization.signature,
@@ -283,6 +293,8 @@ export async function refundUnprocessedDeposit(
     archiveRoot?: Fr;
     l1Recipient: EthAddress;
     amount: bigint;
+    /** User-funded tip the L1 portal deducts from `amount`. Defaults to 0n. */
+    processorTip?: bigint;
     messageSecret: Fr;
     l2Recipient: AztecAddress;
     l2RecipientAddressPreimage: CompleteAddress;
@@ -292,6 +304,7 @@ export async function refundUnprocessedDeposit(
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
+  const processorTip = args.processorTip ?? 0n;
   const frozenArchive = await resolveArchive(ctx.node, await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot));
   const { proof, finalization } = await buildUnprocessedDepositRefundProof(ctx.portal, {
     node: ctx.node,
@@ -300,6 +313,7 @@ export async function refundUnprocessedDeposit(
     frozenArchive,
     l1Recipient: args.l1Recipient,
     amount: args.amount,
+    processorTip,
     messageSecret: args.messageSecret,
     l2Recipient: args.l2Recipient,
     l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
@@ -309,6 +323,7 @@ export async function refundUnprocessedDeposit(
   return await ctx.portal.refundUnprocessedDeposit(
     args.l1Recipient,
     args.amount,
+    processorTip,
     finalization.siloedNullifier,
     finalization.messageHash,
     args.messageLeafIndex,

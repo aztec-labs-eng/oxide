@@ -110,7 +110,7 @@ export function buildWithdrawalFinalDigest(input: {
  * layout the `frozen_notes_refund` Noir circuit exposes as `pub` parameters:
  *
  * ```
- * [chainId, rollupVersion, contractAddress, archiveRoot, amount, l1Recipient,
+ * [chainId, rollupVersion, contractAddress, archiveRoot, amount, processorTip, l1Recipient,
  *  n_0, ..., n_{nullifierCount - 1}]
  * ```
  *
@@ -121,6 +121,7 @@ export function buildFrozenNotesRefundFinalDigest(input: {
   portal: PortalContext;
   archiveRoot: Fr;
   amount: bigint;
+  processorTip: bigint;
   l1Recipient: EthAddress;
   nullifiers: Fr[];
   // The number of nullifiers that can be escaped in a single proof. The size of the above `nullifiers`
@@ -142,6 +143,7 @@ export function buildFrozenNotesRefundFinalDigest(input: {
     input.portal.l2Portal.toField(),
     input.archiveRoot,
     new Fr(input.amount),
+    new Fr(input.processorTip),
     input.l1Recipient.toField(),
     ...padded,
   ];
@@ -157,7 +159,7 @@ export function buildFrozenNotesRefundFinalDigest(input: {
  * layout the `frozen_deposit_refund` Noir circuit exposes as `pub` parameters:
  *
  * ```
- * [chainId, rollupVersion, l1Portal, archiveRoot, amount, l1Recipient, siloedNullifier]
+ * [chainId, rollupVersion, l1Portal, archiveRoot, amount, processorTip, l1Recipient, siloedNullifier]
  * ```
  *
  * One deposit per proof — the circuit is single-message by design, so no padding is involved.
@@ -166,6 +168,7 @@ export function buildFrozenDepositRefundFinalDigest(input: {
   portal: PortalContext;
   archiveRoot: Fr;
   amount: bigint;
+  processorTip: bigint;
   l1Recipient: EthAddress;
   siloedNullifier: Fr;
 }): {
@@ -178,6 +181,7 @@ export function buildFrozenDepositRefundFinalDigest(input: {
     input.portal.l1Portal.toField(),
     input.archiveRoot,
     new Fr(input.amount),
+    new Fr(input.processorTip),
     input.l1Recipient.toField(),
     input.siloedNullifier,
   ];
@@ -192,6 +196,7 @@ export function buildUnprocessedDepositRefundFinalDigest(input: {
   portal: PortalContext;
   frozenArchiveRoot: Fr;
   amount: bigint;
+  processorTip: bigint;
   l1Recipient: EthAddress;
   messageHash: Fr;
   messageLeafIndex: Fr;
@@ -206,6 +211,7 @@ export function buildUnprocessedDepositRefundFinalDigest(input: {
     input.portal.l1Portal.toField(),
     input.frozenArchiveRoot,
     new Fr(input.amount),
+    new Fr(input.processorTip),
     input.l1Recipient.toField(),
     input.messageHash,
     input.messageLeafIndex,

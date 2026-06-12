@@ -75,6 +75,7 @@ export interface FrozenNotesRefundProofInput {
   l2Token: AztecAddress;
   archiveRoot: Fr;
   amount: bigint;
+  processorTip: bigint;
   l1Recipient: EthAddress;
   blockHeader: BlockHeader;
   blockHeaderArchiveSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
