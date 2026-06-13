@@ -5202,6 +5202,7 @@ __metadata:
     "@aztec/foundation": "npm:5.0.0-nightly.20260528"
     "@aztec/l1-artifacts": "npm:5.0.0-nightly.20260528"
     "@aztec/noir-contracts.js": "npm:5.0.0-nightly.20260528"
+    "@aztec/protocol-contracts": "npm:5.0.0-nightly.20260528"
     "@aztec/stdlib": "npm:5.0.0-nightly.20260528"
     "@aztec/wallets": "npm:5.0.0-nightly.20260528"
     "@jest/globals": "npm:^30.0.0"

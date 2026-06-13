@@ -41,6 +41,7 @@
     "@aztec/foundation": "5.0.0-nightly.20260528",
     "@aztec/l1-artifacts": "5.0.0-nightly.20260528",
     "@aztec/noir-contracts.js": "5.0.0-nightly.20260528",
+    "@aztec/protocol-contracts": "5.0.0-nightly.20260528",
     "@aztec/stdlib": "5.0.0-nightly.20260528",
     "@aztec/wallets": "5.0.0-nightly.20260528",
     "@oxide/l1-contracts": "workspace:^",

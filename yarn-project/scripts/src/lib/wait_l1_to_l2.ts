@@ -2,6 +2,7 @@ import type { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
 import type { Fr } from '@aztec/aztec.js/fields';
 import { isL1ToL2MessageReady, waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 import type { AztecNode } from '@aztec/aztec.js/node';
+import type { GasFees } from '@aztec/stdlib/gas';
 import type { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import { driveBlocks } from './drive_l2.js';
@@ -26,7 +27,7 @@ export async function driveUntilL1ToL2Ready(
   wallet: EmbeddedWallet,
   paymentMethod: SponsoredFeePaymentMethod,
   messageKey: Fr,
-  opts: { maxBlocks?: number; timeoutSeconds?: number } = {},
+  opts: { maxBlocks?: number; timeoutSeconds?: number; maxFeesPerGas?: GasFees } = {},
 ): Promise<void> {
   const timeoutSeconds = opts.timeoutSeconds ?? 30 * 60;
 
@@ -35,6 +36,7 @@ export async function driveUntilL1ToL2Ready(
     maxBlocks: opts.maxBlocks,
     timeoutSeconds,
     label: 'L1→L2 message',
+    maxFeesPerGas: opts.maxFeesPerGas,
   });
 
   // Final confirmation through the resilient read path; returns immediately if the loop already
