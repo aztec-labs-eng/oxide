@@ -120,9 +120,15 @@ export class VersionState {
   private get prefix(): string {
     return `/oxide/${this.env}`;
   }
+  /** /oxide/<env>/versions/<version> — the parent of every per-version param. The single authority
+   * for the version-scoped path layout; consumers outside TS (the migration's stale-SSM reset) read
+   * it through a helper rather than re-templating the path. */
+  get versionPrefix(): string {
+    return `${this.prefix}/versions/${this.version}`;
+  }
   /** /oxide/<env>/versions/<version>/<key> */
   versionParam(key: string): string {
-    return `${this.prefix}/versions/${this.version}/${key}`;
+    return `${this.versionPrefix}/${key}`;
   }
   /** /oxide/<env>/l1/<key> */
   l1Param(key: string): string {
