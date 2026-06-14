@@ -5,13 +5,11 @@ Per-account baseline. Applied once per workload account (`oxide-dev`, `oxide-sta
 ## What it does
 
 - Asserts the AWS provider is assumed into `var.account_id` (postcondition on `aws_caller_identity`). Refuses to apply against the wrong account.
-- Enables EBS default encryption.
-- Enables the account-level S3 public-access block (4 flags).
-- Optionally provisions a `CrossAccountObservabilityViewer` IAM role with `CloudWatchReadOnlyAccess`, trusted by `var.observability_account_id`. Disabled when the input is empty.
 - Emits `default_tags` for callers to merge into their provider's `default_tags` block.
 
 ## What it does NOT do
 
+- No account-wide baselines (EBS default encryption, the account-level S3 public-access block) — those are account-level provisioning owned outside oxide-infra.
 - No CloudTrail (org-level `aztec-ca-sentinel` in `eu-west-2` already covers audit).
 - No OUs, accounts, or Identity Center config (managed from `278380418400`).
 - No KMS keys beyond what the bootstrap stack already creates for the state bucket; per-env keys are added as needed.
@@ -28,6 +26,5 @@ module "account" {
   source     = "../../modules/oxide-account"
   account_id = "694559095512"
   env_name   = "dev"
-  region     = "us-east-1"
 }
 ```

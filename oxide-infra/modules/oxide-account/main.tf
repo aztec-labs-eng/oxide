@@ -46,29 +46,3 @@ removed {
     destroy = false
   }
 }
-
-data "aws_iam_policy_document" "observability_trust" {
-  count = var.observability_account_id == "" ? 0 : 1
-
-  statement {
-    sid     = "AssumeFromObservabilityAccount"
-    actions = ["sts:AssumeRole"]
-    principals {
-      type        = "AWS"
-      identifiers = ["arn:aws:iam::${var.observability_account_id}:root"]
-    }
-  }
-}
-
-resource "aws_iam_role" "observability_viewer" {
-  count              = var.observability_account_id == "" ? 0 : 1
-  name               = "CrossAccountObservabilityViewer"
-  assume_role_policy = data.aws_iam_policy_document.observability_trust[0].json
-  tags               = local.default_tags
-}
-
-resource "aws_iam_role_policy_attachment" "observability_viewer_readonly" {
-  count      = var.observability_account_id == "" ? 0 : 1
-  role       = aws_iam_role.observability_viewer[0].name
-  policy_arn = "arn:aws:iam::aws:policy/CloudWatchReadOnlyAccess"
-}

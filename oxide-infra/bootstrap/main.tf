@@ -71,7 +71,6 @@ module "account" {
   source     = "../modules/oxide-account"
   account_id = var.account_id
   env_name   = var.env_name
-  region     = var.region
 }
 
 # =============================================================================

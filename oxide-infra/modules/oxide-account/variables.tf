@@ -16,19 +16,6 @@ variable "env_name" {
   }
 }
 
-# tflint-ignore: terraform_unused_declarations
-variable "region" {
-  description = "Primary region for this account. Defaults to us-east-1. Currently informational — kept for caller symmetry; future region-aware resources in this module will consume it."
-  type        = string
-  default     = "us-east-1"
-}
-
-variable "observability_account_id" {
-  description = "Account ID that will own the CloudWatch cross-account observability sink. The role is created with a placeholder principal that can be tightened later. Leave empty to disable the role entirely."
-  type        = string
-  default     = ""
-}
-
 variable "common_tags" {
   description = "Tags merged into the module's default tag set."
   type        = map(string)
