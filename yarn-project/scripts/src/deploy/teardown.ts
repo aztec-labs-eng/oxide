@@ -7,11 +7,10 @@ import {
 import { createInterface } from 'node:readline/promises';
 
 import * as accountStore from '../lib/account_store.js';
-import { parseEnvFlag } from '../lib/aws_env.js';
 import { cliCredentialProvider } from '../lib/credentials.js';
-import { HOST_OUTPUT_KEYS, L1_L2_OUTPUT_KEYS, L2_OPERATOR_KEYS, VersionState } from '../lib/state.js';
+import { HOST_OUTPUT_KEYS, L1_L2_OUTPUT_KEYS, L2_OPERATOR_KEYS } from '../lib/state.js';
 import { type TeardownArgs, parseTeardownArgs } from './cli_args.js';
-import { accountGuard } from './guards.js';
+import { withVersionState } from './guards.js';
 
 const DEFAULT_REGION = 'us-east-1';
 
@@ -31,10 +30,10 @@ const DEFAULT_REGION = 'us-east-1';
  */
 export async function teardown(args: readonly string[]): Promise<void> {
   const a = parseTeardownArgs(args);
-  const env = parseEnvFlag(args);
-  const state = VersionState.forEnv(env, a.version);
-  process.stderr.write(`\noxide teardown: env=${state.env} version=${a.version}${a.complete ? ' (complete)' : ''}\n`);
-  await accountGuard(state);
+  const state = await withVersionState(args, {
+    version: a.version,
+    banner: env => `oxide teardown: env=${env} version=${a.version}${a.complete ? ' (complete)' : ''}`,
+  });
 
   const nameTag = `oxide-tee-${state.env}-${a.version}-host`;
   const ec2 = new EC2Client({ region: DEFAULT_REGION, credentials: cliCredentialProvider() });

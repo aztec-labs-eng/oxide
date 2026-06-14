@@ -1,7 +1,7 @@
 import { parseEnvFlag, requireDeployEnv } from '../lib/aws_env.js';
 import { SEED_INPUT_KEYS, VersionState } from '../lib/state.js';
 import { parseImportArgs } from './cli_args.js';
-import { accountGuard } from './guards.js';
+import { withVersionState } from './guards.js';
 
 /**
  * Copy a deployed version's chain-bound state from another env — possibly in another AWS account —
@@ -132,12 +132,12 @@ export async function importEnv(args: readonly string[]): Promise<void> {
     throw new Error('--from-env equals --env with no --from-profile — there is nothing to import.');
   }
 
-  const target = VersionState.forEnv(env, a.version);
+  const target = await withVersionState(args, {
+    version: a.version,
+    banner: e =>
+      `oxide import: ${fromEnv}${a.fromProfile ? ` (profile ${a.fromProfile})` : ''} → ${e}, version=${a.version}`,
+  });
   const source = VersionState.forEnv(fromEnv, a.version, a.fromProfile);
-  process.stderr.write(
-    `\noxide import: ${fromEnv}${a.fromProfile ? ` (profile ${a.fromProfile})` : ''} → ${env}, version=${a.version}\n`,
-  );
-  await accountGuard(target);
 
   const items = await planImport(source, target);
   for (const item of items) {
