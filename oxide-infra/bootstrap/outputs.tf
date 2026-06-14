@@ -48,11 +48,11 @@ output "deploy_boundary_policy_arn" {
 # ---------- KMS ----------
 
 output "app_kms_key_arn" {
-  value = aws_kms_key.app.arn
+  value = module.app_kms.arn
 }
 
 output "app_kms_alias" {
-  value = aws_kms_alias.app.name
+  value = module.app_kms.alias_name
 }
 
 # ---------- ECR ----------

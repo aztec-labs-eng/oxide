@@ -105,17 +105,22 @@ data "aws_iam_policy_document" "tfstate_kms" {
 }
 
 # One oxide env per account, so the env owns its account's state backend
-# (KMS key, S3 bucket, DynamoDB lock table) outright.
-resource "aws_kms_key" "tfstate" {
-  description             = "Encrypts oxide-infra Terraform state."
-  deletion_window_in_days = 30
-  enable_key_rotation     = true
-  policy                  = data.aws_iam_policy_document.tfstate_kms.json
+# (KMS key, S3 bucket, DynamoDB lock table) outright. The root-only policy is
+# simple enough to attach inline via the module's policy_json.
+module "tfstate_kms" {
+  source      = "../modules/kms-key"
+  description = "Encrypts oxide-infra Terraform state."
+  alias       = var.state_kms_alias
+  policy_json = data.aws_iam_policy_document.tfstate_kms.json
 }
 
-resource "aws_kms_alias" "tfstate" {
-  name          = var.state_kms_alias
-  target_key_id = aws_kms_key.tfstate.key_id
+moved {
+  from = aws_kms_key.tfstate
+  to   = module.tfstate_kms.aws_kms_key.this
+}
+moved {
+  from = aws_kms_alias.tfstate
+  to   = module.tfstate_kms.aws_kms_alias.this
 }
 
 # ---------- S3 state bucket ----------
@@ -128,7 +133,7 @@ resource "aws_kms_alias" "tfstate" {
 module "tfstate_bucket" {
   source      = "../modules/secure-bucket"
   name        = local.state_bucket_name
-  kms_key_arn = aws_kms_key.tfstate.arn
+  kms_key_arn = module.tfstate_kms.arn
 }
 
 # Map the previously-inlined state-bucket resource addresses onto the
@@ -190,15 +195,22 @@ resource "aws_dynamodb_table" "tfstate_locks" {
 #   - Secrets Manager secrets
 #   - the TEE host root EBS volume
 
-resource "aws_kms_key" "app" {
-  description             = "Customer-managed KMS key for oxide ${var.env_name} workloads (S3, ECR, Secrets Manager, EBS)."
-  deletion_window_in_days = 30
-  enable_key_rotation     = true
+# No policy_json: the policy grants CloudFront Decrypt scoped to distribution
+# ARNs that depend on this key, so it's attached via aws_kms_key_policy.app below
+# (a standalone resource) to avoid a create-time cycle.
+module "app_kms" {
+  source      = "../modules/kms-key"
+  description = "Customer-managed KMS key for oxide ${var.env_name} workloads (S3, ECR, Secrets Manager, EBS)."
+  alias       = local.app_kms_alias
 }
 
-resource "aws_kms_alias" "app" {
-  name          = local.app_kms_alias
-  target_key_id = aws_kms_key.app.key_id
+moved {
+  from = aws_kms_key.app
+  to   = module.app_kms.aws_kms_key.this
+}
+moved {
+  from = aws_kms_alias.app
+  to   = module.app_kms.aws_kms_alias.this
 }
 
 # CloudFront serves the static-site + env-registry objects, which are SSE-KMS
@@ -244,7 +256,7 @@ data "aws_iam_policy_document" "app_kms" {
 }
 
 resource "aws_kms_key_policy" "app" {
-  key_id = aws_kms_key.app.key_id
+  key_id = module.app_kms.key_id
   policy = data.aws_iam_policy_document.app_kms.json
 }
 
@@ -302,7 +314,7 @@ data "aws_iam_policy_document" "tfstate_decrypt" {
     sid       = "DecryptTfstate"
     effect    = "Allow"
     actions   = ["kms:Decrypt", "kms:DescribeKey"]
-    resources = [aws_kms_key.tfstate.arn]
+    resources = [module.tfstate_kms.arn]
   }
 }
 
@@ -338,7 +350,7 @@ module "ecr" {
     }
   }
 
-  kms_key_arn = aws_kms_key.app.arn
+  kms_key_arn = module.app_kms.arn
 }
 
 # =============================================================================
@@ -355,7 +367,7 @@ module "env_registry_bucket" {
   env             = var.env_name
   purpose         = "env-registry"
   bucket_name     = "oxide-env-registry-${var.env_name}"
-  kms_key_arn     = aws_kms_key.app.arn
+  kms_key_arn     = module.app_kms.arn
   writer_role_arn = local.deploy_role_arn
 
   spa_fallback        = false
@@ -386,7 +398,7 @@ module "registration_ui" {
   env             = var.env_name
   purpose         = "registration-ui"
   bucket_name     = "oxide-registration-ui-${var.env_name}"
-  kms_key_arn     = aws_kms_key.app.arn
+  kms_key_arn     = module.app_kms.arn
   writer_role_arn = local.deploy_role_arn
 }
 
@@ -405,7 +417,7 @@ module "portal_deployer_key" {
   source      = "../modules/secrets"
   name        = "${local.secrets_prefix}/portal-deployer-key"
   description = "L1 deployer EOA private key. 32-byte hex. Funded on the env's L1. Populated out-of-band via `aws secretsmanager put-secret-value`."
-  kms_key_arn = aws_kms_key.app.arn
+  kms_key_arn = module.app_kms.arn
 
   allowed_reader_arns = [local.deploy_role_arn]
 }
@@ -424,7 +436,7 @@ module "l1_rpc_url" {
   source      = "../modules/secrets"
   name        = "${local.secrets_prefix}/l1-rpc-url"
   description = "L1 JSON-RPC endpoint URL incl. provider API key. Single-node provider (not load-balanced). Populated out-of-band via `aws secretsmanager put-secret-value`."
-  kms_key_arn = aws_kms_key.app.arn
+  kms_key_arn = module.app_kms.arn
 
   allowed_reader_arns = [local.deploy_role_arn]
 }
@@ -438,7 +450,7 @@ module "etherscan_api_key" {
   source      = "../modules/secrets"
   name        = "${local.secrets_prefix}/etherscan-api-key"
   description = "Etherscan V2 API key. One key across all chains. Authorizes block-explorer source verification of deployed L1 contracts. Populated out-of-band via `aws secretsmanager put-secret-value`."
-  kms_key_arn = aws_kms_key.app.arn
+  kms_key_arn = module.app_kms.arn
 
   allowed_reader_arns = [local.deploy_role_arn]
 }
@@ -456,7 +468,7 @@ module "tee_host" {
   name                   = local.host_name
   key_name               = var.ec2_key_name
   instance_type          = "c5.xlarge"
-  root_volume_kms_key_id = aws_kms_key.app.arn
+  root_volume_kms_key_id = module.app_kms.arn
 }
 
 # =============================================================================
@@ -496,7 +508,7 @@ module "deploy_role" {
 
   host_role_arn       = module.tee_host.host_role_arn
   launch_template_arn = module.tee_host.launch_template_arn
-  kms_key_arn         = aws_kms_key.app.arn
+  kms_key_arn         = module.app_kms.arn
 }
 
 # Guard the deploy-role-arn / module-name coupling: if someone renames the
@@ -537,11 +549,11 @@ module "shared_config" {
 
     "shared/kms-key-arn" = {
       description = "App CMK ARN. Used for SSE-KMS S3 writes, Secrets reads, ECR/EBS encryption."
-      value       = aws_kms_key.app.arn
+      value       = module.app_kms.arn
     }
     "shared/kms-alias" = {
       description = "App CMK alias."
-      value       = aws_kms_alias.app.name
+      value       = module.app_kms.alias_name
     }
 
     "shared/ecr/oxide-tee-uri" = {
