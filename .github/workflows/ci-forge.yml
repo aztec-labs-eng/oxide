@@ -35,10 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          submodules: false
-      - uses: ./.github/actions/init-private-submodules
-        with:
-          ssh-key: ${{ secrets.OXIDE_INFRA_DEPLOY_KEY }}
+          submodules: recursive
 
       - uses: actions/setup-node@v5
         with:

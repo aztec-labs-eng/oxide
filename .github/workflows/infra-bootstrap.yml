@@ -1,0 +1,107 @@
+name: infra-bootstrap-plan
+
+# Plan-only CI for oxide-infra/bootstrap. It NEVER applies — applying mutates
+# IAM and is a hand-run local operation by an SSO Admin (see
+# oxide-infra/bootstrap/README.md). This workflow assumes the read-only
+# `oxide-ci-readonly` role and produces a plan for review; there is no standing
+# Admin credential anywhere.
+#
+# Meaningful only after the first local apply has created the state backend.
+
+on:
+  pull_request:
+    paths:
+      - "oxide-infra/bootstrap/**"
+      - "oxide-infra/modules/**"
+      - ".github/workflows/infra-bootstrap.yml"
+  workflow_dispatch:
+    inputs:
+      env:
+        description: "Target env (selects envs/<env>.tfvars + state key)."
+        type: choice
+        options:
+          - dev
+          - staging
+        default: dev
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: infra-bootstrap-plan-${{ github.event.inputs.env || 'dev' }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Keep in lockstep with oxide-infra/bootstrap/versions.tf and the version used for local
+  # applies (a newer minor rewrites S3 state to a format an older binary can't read).
+  TF_VERSION: "1.14.9"
+  AWS_REGION: us-east-1
+  TF_ENV: ${{ github.event.inputs.env || 'dev' }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: oxide-infra/bootstrap
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: terraform fmt
+        working-directory: oxide-infra
+        run: terraform fmt -check -recursive
+
+      # The target account comes from the env's tfvars — the same source of truth a
+      # local apply uses — so a second account never needs a second repo variable.
+      - name: Resolve env account
+        id: env-config
+        run: |
+          account_id="$(sed -n 's/^account_id[[:space:]]*=[[:space:]]*"\([0-9]\{12\}\)".*/\1/p' "envs/${TF_ENV}.tfvars")"
+          [ -n "$account_id" ] || { echo "no account_id in envs/${TF_ENV}.tfvars" >&2; exit 1; }
+          echo "account_id=${account_id}" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials (OIDC → oxide-ci-readonly)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ steps.env-config.outputs.account_id }}:role/oxide-ci-readonly
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Enable S3 backend
+        run: mv backend.s3.tf.disabled backend.s3.tf
+
+      # -backend-config overrides the dev-hardcoded bucket/key in the template so a
+      # dispatch for another env reads that env's own state.
+      - name: terraform init
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=oxide-infra-tfstate-${{ steps.env-config.outputs.account_id }}" \
+            -backend-config="key=oxide-infra/${TF_ENV}/terraform.tfstate"
+
+      - name: terraform validate
+        run: terraform validate
+
+      # -lock=false: ci-readonly has no DynamoDB write, and a read-only plan
+      # never needs the state lock.
+      - name: terraform plan
+        run: terraform plan -input=false -lock=false -var-file="envs/${TF_ENV}.tfvars" -out=tfplan
+
+      - name: Render plan to job summary
+        run: |
+          {
+            echo '## terraform plan (`'"${TF_ENV}"'`)'
+            echo '```'
+            terraform show -no-color tfplan
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ env.TF_ENV }}
+          path: oxide-infra/bootstrap/tfplan
+          retention-days: 5

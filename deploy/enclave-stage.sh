@@ -33,6 +33,37 @@ export AWS_PAGER=""
 log() { echo "$*" >&2; }
 die() { echo "ERROR: $*" >&2; exit 1; }
 
+# Run a command, retrying on failure with bounded exponential-ish backoff. ECR
+# login + image pushes traverse the network and the local DNS resolver, so a
+# transient blip (DNS "server misbehaving", i/o timeout, TLS handshake, ECR
+# throttling) on a single attempt is retried rather than aborting a deep run.
+# The command runs as its own pipeline per attempt, so its exit status under
+# `set -o pipefail` (e.g. a failing `docker login` at the tail of a pipe) drives
+# the retry. Fails hard only after the final attempt.
+with_retry() {
+  local -r delays=(5 15 45)
+  local -r attempts=$(( ${#delays[@]} + 1 ))
+  local n=1
+  while true; do
+    if "$@"; then
+      return 0
+    fi
+    if [ "$n" -ge "$attempts" ]; then
+      log "  command failed after ${attempts} attempts: $*"
+      return 1
+    fi
+    local delay="${delays[$((n - 1))]}"
+    log "  attempt ${n}/${attempts} failed: $* — retrying in ${delay}s"
+    sleep "$delay"
+    n=$((n + 1))
+  done
+}
+
+# Whole login pipeline as one unit so its pipefail exit status drives with_retry.
+ecr_login() {
+  aws ecr get-login-password | docker login --username AWS --password-stdin "${IMAGE_URI%%/*}"
+}
+
 for var in VERSION PORTAL_ADDRESS L2_TOKEN_ADDRESS L1_CHAIN_ID ROLLUP_VERSION TEE_URI PROXY_URI LAUNCH_TEMPLATE_ID; do
   [ -n "${!var:-}" ] || die "enclave-stage: missing required env ${var}."
 done
@@ -107,18 +138,18 @@ if [ "$need_build" = true ]; then
   # prior push (one image landed, the other didn't) completes the missing half instead of failing on
   # the immutable-tag overwrite.
   log "== Push images to ECR (${TAG}) =="
-  aws ecr get-login-password | docker login --username AWS --password-stdin "${IMAGE_URI%%/*}"
+  with_retry ecr_login
   if [ "$tee_exists" = true ]; then
     log "  tee image ${TAG} already in ECR; skipping push."
   else
     docker tag oxide-tee-enclave:latest "$IMAGE_URI"
-    docker push "$IMAGE_URI"
+    with_retry docker push "$IMAGE_URI"
   fi
   if [ "$proxy_exists" = true ]; then
     log "  proxy image ${TAG} already in ECR; skipping push."
   else
     docker tag oxide-tee-proxy:latest "$PROXY_IMAGE_URI"
-    docker push "$PROXY_IMAGE_URI"
+    with_retry docker push "$PROXY_IMAGE_URI"
   fi
 else
   log "== Images for ${TAG} already in ECR — reusing (immutable tags; skip build/push) =="

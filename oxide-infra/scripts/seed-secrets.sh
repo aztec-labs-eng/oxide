@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+#
+# Seed the out-of-band values the bootstrap leaves empty: the two Secrets Manager
+# slots and the env-registry JSON object. Run after scripts/bootstrap.sh.
+#
+# Values are read from interactive prompts (never command-line args), so nothing
+# lands in shell history, and they are handed to the AWS CLI via a 0600 temp file
+# rather than argv, so they never appear in `ps`.
+#
+# Re-runnable: each secret prompt may be left blank to skip it (putting a value
+# just adds a new secret version). The env-registry object is only created if it
+# does not already exist — it accumulates per-version deploy data and must never
+# be clobbered.
+#
+# Usage:
+#   AWS_PROFILE=oxide scripts/seed-secrets.sh
+#
+# Environment overrides:
+#   ENV_NAME      env to seed (selects bootstrap/envs/<env>.tfvars)  (default: dev)
+#   AWS_PROFILE   AWS profile / SSO session                          (default: inherited)
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+ENV_NAME="${ENV_NAME:-dev}"
+TFVARS="$REPO_ROOT/bootstrap/envs/${ENV_NAME}.tfvars"
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+tfvar() {
+  grep -E "^[[:space:]]*$1[[:space:]]*=" "$TFVARS" | head -1 \
+    | sed -E "s/^[^=]*=[[:space:]]*\"?([^\"]*)\"?[[:space:]]*\$/\1/"
+}
+
+# ---------- Preflight ----------
+
+command -v aws >/dev/null 2>&1 || die "aws CLI not found on PATH."
+[ -f "$TFVARS" ]              || die "tfvars not found: $TFVARS (set ENV_NAME)."
+
+ACCOUNT_ID="$(tfvar account_id)"
+AWS_REGION="$(tfvar region)"; export AWS_REGION
+[ -n "$ACCOUNT_ID" ] || die "could not read account_id from $TFVARS"
+
+ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/dev/null)" \
+  || die "no valid AWS credentials (set AWS_PROFILE / refresh your SSO session)."
+[ "$ACTUAL_ACCOUNT" = "$ACCOUNT_ID" ] \
+  || die "account guard: credentials are for ${ACTUAL_ACCOUNT}, but ${TFVARS} targets ${ACCOUNT_ID}."
+
+KEY_SECRET="oxide/${ENV_NAME}/portal-deployer-key"
+RPC_SECRET="oxide/${ENV_NAME}/l1-rpc-url"
+ETHERSCAN_SECRET="oxide/${ENV_NAME}/etherscan-api-key"
+REGISTRY_BUCKET="oxide-env-registry-${ENV_NAME}"
+REGISTRY_KEY="${ENV_NAME}.json"
+KMS_ALIAS="alias/oxide-${ENV_NAME}"
+
+# Secret values go through a 0600 temp file, never argv. Cleaned up on exit.
+WORKDIR="$(mktemp -d)"; chmod 700 "$WORKDIR"
+trap 'rm -rf "$WORKDIR"' EXIT
+
+echo "Seeding '${ENV_NAME}' out-of-band values in account ${ACTUAL_ACCOUNT} (${AWS_REGION})."
+echo "Leave a prompt blank to skip that item."
+echo
+
+# ---------- Helper: put a secret value via temp file ----------
+
+put_secret() {
+  local id="$1" value="$2" tmp
+  aws secretsmanager describe-secret --secret-id "$id" >/dev/null 2>&1 \
+    || die "secret slot ${id} does not exist — run scripts/bootstrap.sh first."
+  tmp="$WORKDIR/secret"
+  printf '%s' "$value" > "$tmp"
+  aws secretsmanager put-secret-value --secret-id "$id" --secret-string "file://$tmp" --no-cli-pager >/dev/null
+  rm -f "$tmp"
+}
+
+# ---------- 1. Deployer EOA private key ----------
+
+read -rsp "Deployer EOA private key for ${KEY_SECRET} (0x + 64 hex): " key; echo
+if [ -n "$key" ]; then
+  [[ "$key" =~ ^0x[0-9a-fA-F]{64}$ ]] || die "deployer key must be 0x followed by 64 hex chars (32 bytes)."
+  put_secret "$KEY_SECRET" "$key"
+  echo "  - ${KEY_SECRET}: new version written"
+else
+  echo "  - ${KEY_SECRET}: skipped"
+fi
+
+# ---------- 2. L1 RPC URL ----------
+
+read -rsp "L1 RPC URL for ${RPC_SECRET} (single-node, incl. API key): " url; echo
+if [ -n "$url" ]; then
+  [[ "$url" =~ ^https?:// ]] || die "L1 RPC URL must start with http:// or https://."
+  put_secret "$RPC_SECRET" "$url"
+  echo "  - ${RPC_SECRET}: new version written"
+else
+  echo "  - ${RPC_SECRET}: skipped"
+fi
+
+# ---------- 3. Etherscan API key ----------
+
+read -rsp "Etherscan V2 API key for ${ETHERSCAN_SECRET} (alphanumeric): " etherscan; echo
+if [ -n "$etherscan" ]; then
+  [[ "$etherscan" =~ ^[A-Za-z0-9]{20,}$ ]] || die "Etherscan API key must be 20+ alphanumeric chars."
+  put_secret "$ETHERSCAN_SECRET" "$etherscan"
+  echo "  - ${ETHERSCAN_SECRET}: new version written"
+else
+  echo "  - ${ETHERSCAN_SECRET}: skipped"
+fi
+
+# ---------- 4. Env-registry seed object (create only; never clobber) ----------
+
+if aws s3api head-object --bucket "$REGISTRY_BUCKET" --key "$REGISTRY_KEY" >/dev/null 2>&1; then
+  echo "  - s3://${REGISTRY_BUCKET}/${REGISTRY_KEY}: already exists, left untouched"
+else
+  printf '%s' '{"lanes":{},"current":null}' \
+    | aws s3 cp - "s3://${REGISTRY_BUCKET}/${REGISTRY_KEY}" \
+        --content-type application/json --sse aws:kms --sse-kms-key-id "$KMS_ALIAS" --no-progress >/dev/null
+  echo "  - s3://${REGISTRY_BUCKET}/${REGISTRY_KEY}: seeded empty registry"
+fi
+
+echo
+echo "Done. (Capture the deployer EOA's public address and fund it on the env's L1 if you haven't.)"

@@ -6,18 +6,32 @@ import { type CachedL2Operator, type DeployEnv, type VersionDeployment, VersionS
  * {@link VersionState} (state.ts) — this module is the thin shim that pours one version's state into
  * `process.env` for the steps that read their config that way.
  *
- * `local` is the default (config from `dotenv/config` + `scripts/.env`); `dev` pulls every input
- * from AWS. `staging` / `prod` are rejected so a half-finished env mode can't reach a real deploy
- * by accident.
+ * `local` is the default (config from `dotenv/config` + `scripts/.env`); `dev`, `mitch`, and
+ * `staging` pull every input from AWS under their own `/oxide/<env>/…` scope. `prod` is rejected so
+ * a half-finished env mode can't reach a real deploy by accident.
  */
 
 export type { CachedL2Operator, DeployEnv, VersionDeployment };
 
-const SUPPORTED_ENVS: readonly DeployEnv[] = ['local', 'dev'];
+const SUPPORTED_ENVS: readonly DeployEnv[] = ['local', 'dev', 'mitch', 'staging'];
+
+/**
+ * Validate a bare env value against the supported whitelist. Throws on any unknown value —
+ * including `prod`.
+ */
+export function requireDeployEnv(value: string): DeployEnv {
+  if (!SUPPORTED_ENVS.includes(value as DeployEnv)) {
+    throw new Error(
+      `env '${value}' not supported. Supported: ${SUPPORTED_ENVS.join(', ')}. ` +
+        'Prod must be added behind its own code path.',
+    );
+  }
+  return value as DeployEnv;
+}
 
 /**
  * Read `--env <value>` from argv and validate it. Defaults to `local` when the flag is absent.
- * Throws on any unknown value — including `staging` / `prod`.
+ * Throws on any unknown value — including `prod`.
  */
 export function parseEnvFlag(argv: readonly string[]): DeployEnv {
   const idx = argv.indexOf('--env');
@@ -28,13 +42,7 @@ export function parseEnvFlag(argv: readonly string[]): DeployEnv {
   if (!value) {
     throw new Error('--env requires a value (one of: ' + SUPPORTED_ENVS.join(', ') + ')');
   }
-  if (!SUPPORTED_ENVS.includes(value as DeployEnv)) {
-    throw new Error(
-      `--env ${value} not supported. Supported: ${SUPPORTED_ENVS.join(', ')}. ` +
-        'Staging/prod must be added behind their own code path.',
-    );
-  }
-  return value as DeployEnv;
+  return requireDeployEnv(value);
 }
 
 /**
@@ -75,8 +83,8 @@ export interface DevConfig {
  * Returns the resolved {@link DevConfig} so callers (e.g. the rollup-version drift guard) can read
  * the SSM-pinned values directly.
  */
-export async function hydrateProcessEnvForDev(version: string): Promise<DevConfig> {
-  const st = VersionState.forDev(version);
+export async function hydrateProcessEnvFor(env: DeployEnv, version: string): Promise<DevConfig> {
+  const st = VersionState.forEnv(env, version);
 
   const [l2NodeUrl, l2SponsoredFpcAddress, l1ChainId, l2RollupVersion, l1RpcUrl, deployerKey] = await Promise.all([
     st.aztecNodeUrl(),
@@ -134,25 +142,28 @@ function setIfUnset(name: string, value: string): void {
 // Thin function wrappers over VersionState, matching the call shapes the deploy steps use.
 // ──────────────────────────────────────────────────────────────────────────────
 
-export function devL2OperatorParam(version: string): string {
-  return VersionState.forDev(version).l2OperatorParam();
+export function devL2OperatorParam(env: DeployEnv, version: string): string {
+  return VersionState.forEnv(env, version).l2OperatorParam();
 }
-export function devL2OperatorSecretParam(version: string): string {
-  return VersionState.forDev(version).l2OperatorSecretParam();
-}
-
-export function readDevL2OperatorAddress(version: string): Promise<string | undefined> {
-  return VersionState.forDev(version).getL2OperatorAddress();
+export function devL2OperatorSecretParam(env: DeployEnv, version: string): string {
+  return VersionState.forEnv(env, version).l2OperatorSecretParam();
 }
 
-export function readDevL2OperatorSecret(version: string): Promise<{ secret: string; salt: string } | undefined> {
-  return VersionState.forDev(version).getL2OperatorSecret();
+export function readDevL2OperatorAddress(env: DeployEnv, version: string): Promise<string | undefined> {
+  return VersionState.forEnv(env, version).getL2OperatorAddress();
 }
 
-export function writeDevL2OperatorAccount(version: string, operator: CachedL2Operator): Promise<void> {
-  return VersionState.forDev(version).writeL2Operator(operator);
+export function readDevL2OperatorSecret(
+  env: DeployEnv,
+  version: string,
+): Promise<{ secret: string; salt: string } | undefined> {
+  return VersionState.forEnv(env, version).getL2OperatorSecret();
 }
 
-export function readVersionDeployment(version: string): Promise<VersionDeployment> {
-  return VersionState.forDev(version).readDeployment();
+export function writeDevL2OperatorAccount(env: DeployEnv, version: string, operator: CachedL2Operator): Promise<void> {
+  return VersionState.forEnv(env, version).writeL2Operator(operator);
+}
+
+export function readVersionDeployment(env: DeployEnv, version: string): Promise<VersionDeployment> {
+  return VersionState.forEnv(env, version).readDeployment();
 }

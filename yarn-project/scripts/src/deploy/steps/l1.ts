@@ -46,13 +46,13 @@ export async function run(opts?: StepOpts): Promise<void> {
   const plan = opts?.plan ?? process.argv.includes('--plan');
   const autoYes = process.argv.includes('--yes');
 
-  if (env !== 'dev') {
-    throw new Error(`01-l1: only --env dev is wired today (got --env ${env}).`);
+  if (env !== 'dev' && env !== 'mitch') {
+    throw new Error(`01-l1: only the AWS envs (dev, mitch) are wired today (got --env ${env}).`);
   }
   if (!version) {
-    throw new Error('--env dev requires --version <v> (per-version SSM scope, e.g. --version v4).');
+    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
-  const state = VersionState.forDev(version);
+  const state = VersionState.forEnv(env, version);
 
   if (!force && !plan && (await state.hasPortal())) {
     console.log(`Portal for '${version}' already deployed: ${await state.getPortal()}`);
@@ -174,10 +174,10 @@ export async function run(opts?: StepOpts): Promise<void> {
         `unprocessedDeposit=${manifest.unprocessedDeposit}`,
     );
 
-    if (etherscanKey) {
+    if (etherscanKey && chainId !== '31337') {
       verifyContracts(forgeEnv, chainId, manifest);
     } else {
-      console.error('No Etherscan key — skipping source verification.');
+      console.error('No Etherscan key or local dev chain — skipping source verification.');
     }
   } finally {
     ks.cleanup();

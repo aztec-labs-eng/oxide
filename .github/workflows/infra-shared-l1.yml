@@ -1,0 +1,58 @@
+name: infra-shared-l1-build
+
+# Compile + test check for the shared L1 forge project. It NEVER deploys — the
+# shared L1 deploy broadcasts real L1 transactions from the funded deployer key
+# and is a hand-run local operation (oxide-infra/scripts/shared-l1.sh; see
+# oxide-infra/shared-l1/README.md). This workflow only formats, builds, and runs
+# forge tests, so it needs no AWS credentials.
+
+on:
+  pull_request:
+    paths:
+      - "oxide-infra/shared-l1/**"
+      - ".github/workflows/infra-shared-l1.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-shared-l1-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: oxide-infra/shared-l1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # nitro-validator + its nested solidity-lib supply @nitro-validator/* and
+          # @solarity/*; the build needs them.
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.4.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      # @aztec/l1-artifacts supplies @aztec/mock/TestERC20.sol + transitive OZ/forge-std;
+      # @aztec/bb.js provides bb for the generated Honk verifier(s).
+      - name: yarn install
+        run: |
+          corepack enable
+          yarn install --immutable
+
+      - name: forge fmt --check
+        run: forge fmt --check
+
+      - name: forge build
+        run: forge build
+
+      - name: forge test
+        run: forge test

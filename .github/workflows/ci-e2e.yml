@@ -33,10 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          submodules: false
-      - uses: ./.github/actions/init-private-submodules
-        with:
-          ssh-key: ${{ secrets.OXIDE_INFRA_DEPLOY_KEY }}
+          submodules: recursive
 
       - name: Ratchet — e2e matrix covers every test file
         # Fail fast (before the ~3.5m bootstrap) if the static matrix has

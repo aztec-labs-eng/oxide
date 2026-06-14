@@ -8,7 +8,7 @@ import { cliCredentialProvider } from './credentials.js';
  * write goes through here, so a laptop run and a CI run touch byte-identical state and the deploy's
  * idempotency model lives in one typed place.
  *
- * Layout (env defaults to `dev`, the only wired env):
+ * Layout (env is one of `local` / `dev` / `mitch` / `staging`):
  *   /oxide/<env>/l1/*            shared L1 handles, read-only here (written by oxide-infra)
  *   /oxide/<env>/shared/*        shared infra handles, read-only here
  *   /oxide/<env>/versions/<v>/*  this version's seed inputs (read) + deploy outputs (read/write)
@@ -16,7 +16,7 @@ import { cliCredentialProvider } from './credentials.js';
  * Secrets (Secrets Manager): the L1 RPC URL (embeds a provider API key) and the portal deployer key.
  */
 
-export type DeployEnv = 'local' | 'dev';
+export type DeployEnv = 'local' | 'dev' | 'mitch' | 'staging';
 
 const DEFAULT_REGION = 'us-east-1';
 
@@ -97,15 +97,22 @@ export class VersionState {
     this.env = env;
   }
 
-  /** Build a `VersionState` with real `dev` AWS clients in us-east-1. */
-  static forDev(version: string): VersionState {
-    const credentials = cliCredentialProvider();
+  /** Build a `VersionState` with real AWS clients in us-east-1 for the given env (SSM/Secrets under
+   * `/oxide/<env>/…` and `oxide/<env>/…`). An optional named AWS profile reads the env from another
+   * account (the import subcommand's cross-account source). */
+  static forEnv(env: DeployEnv, version: string, profile?: string): VersionState {
+    const credentials = cliCredentialProvider(profile);
     return new VersionState(
       version,
       new SSMClient({ region: DEFAULT_REGION, credentials }),
       new SecretsManagerClient({ region: DEFAULT_REGION, credentials }),
-      'dev',
+      env,
     );
+  }
+
+  /** Build a `VersionState` with real `dev` AWS clients in us-east-1. */
+  static forDev(version: string): VersionState {
+    return VersionState.forEnv('dev', version);
   }
 
   // ── Parameter-name helpers ──────────────────────────────────────────────────
@@ -173,6 +180,16 @@ export class VersionState {
     );
   }
 
+  /** Read an optional version-scoped parameter by key (generic sibling of the typed getters). */
+  getVersionParam(key: string): Promise<string | undefined> {
+    return this.getOptional(this.versionParam(key));
+  }
+
+  /** Write a version-scoped parameter by key (generic sibling of the typed setters). */
+  putVersionParam(key: string, value: string): Promise<void> {
+    return this.put(this.versionParam(key), value);
+  }
+
   /** Delete a version-scoped parameter. Tolerates an already-absent parameter (returns false). */
   async deleteVersionParam(key: string): Promise<boolean> {
     try {
@@ -201,6 +218,13 @@ export class VersionState {
 
   chainId(): Promise<string> {
     return this.getRequiredShared(this.l1Param('chain-id'));
+  }
+  /**
+   * Write a shared L1 handle. The shared L1 deploy normally owns these; this exists for the import
+   * subcommand, which re-homes another env's handles into this one.
+   */
+  putL1Param(key: string, value: string): Promise<void> {
+    return this.put(this.l1Param(key), value);
   }
   token(): Promise<string> {
     return this.getRequiredShared(this.l1Param('test-token-address'));

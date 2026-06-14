@@ -1,0 +1,75 @@
+name: infra-format
+
+# Format checks for the vendored oxide-infra tree: prettier for its yarn-project,
+# nargo fmt for its noir-projects. forge fmt for shared-l1 lives in
+# infra-shared-l1.yml alongside the build.
+
+on:
+  pull_request:
+    paths:
+      - "oxide-infra/**"
+      - ".github/workflows/infra-format.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-format-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AZTEC_VERSION: 4.3.0
+
+jobs:
+  prettier:
+    name: prettier --check (oxide-infra/yarn-project)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: yarn install
+        working-directory: oxide-infra/yarn-project
+        run: |
+          corepack enable
+          yarn install --immutable
+
+      - name: prettier --check
+        working-directory: oxide-infra/yarn-project
+        run: ./bootstrap.sh format --check
+
+  nargo-fmt:
+    name: nargo fmt --check (oxide-infra/noir-projects)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Foundry is a hard prerequisite of the aztec installer.
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.4.1
+
+      - name: Restore aztec toolchain cache
+        id: aztec-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-toolchain-${{ runner.os }}-${{ env.AZTEC_VERSION }}
+          restore-keys: |
+            aztec-toolchain-${{ runner.os }}-
+
+      - name: Install aztec toolchain
+        if: steps.aztec-cache.outputs.cache-hit != 'true'
+        run: curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
+        env:
+          NON_INTERACTIVE: "1"
+
+      - name: Add aztec to PATH
+        run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
+
+      - name: nargo fmt --check
+        run: ./oxide-infra/noir-projects/bootstrap.sh format --check
