@@ -43,32 +43,9 @@ locals {
   bucket_arns    = concat([var.registry_bucket_arn], var.static_site_bucket_arns)
 }
 
-# ---------- Trust: GitHub OIDC, scoped subjects ----------
-
-data "aws_iam_policy_document" "trust" {
-  statement {
-    sid     = "AssumeFromGitHubActions"
-    effect  = "Allow"
-    actions = ["sts:AssumeRoleWithWebIdentity"]
-
-    principals {
-      type        = "Federated"
-      identifiers = [var.oidc_provider_arn]
-    }
-
-    condition {
-      test     = "StringEquals"
-      variable = "token.actions.githubusercontent.com:aud"
-      values   = ["sts.amazonaws.com"]
-    }
-
-    condition {
-      test     = "StringLike"
-      variable = "token.actions.githubusercontent.com:sub"
-      values   = var.subject_patterns
-    }
-  }
-}
+# The role + its GitHub-OIDC trust are built by the shared github-oidc module (see
+# the `module "oidc"` call at the bottom); this module layers on the bespoke
+# permissions boundary + inline policies the deploy role needs.
 
 # ---------- Permissions boundary ----------
 
@@ -140,17 +117,6 @@ resource "aws_iam_policy" "boundary" {
   description = "Permissions boundary for the oxide ${var.name} role. Caps effective permissions to the deploy service set and denies all IAM mutation."
   policy      = data.aws_iam_policy_document.boundary.json
   tags        = var.tags
-}
-
-# ---------- The role ----------
-
-resource "aws_iam_role" "this" {
-  name                 = "oxide-${var.name}"
-  description          = var.description
-  assume_role_policy   = data.aws_iam_policy_document.trust.json
-  permissions_boundary = aws_iam_policy.boundary.arn
-  max_session_duration = var.max_session_seconds
-  tags                 = var.tags
 }
 
 # ---------- Inline policy: artifacts (ECR, S3, CloudFront, Secrets, SSM params, KMS) ----------
@@ -238,12 +204,6 @@ data "aws_iam_policy_document" "artifacts" {
     ]
     resources = [var.kms_key_arn]
   }
-}
-
-resource "aws_iam_role_policy" "artifacts" {
-  name   = "artifacts"
-  role   = aws_iam_role.this.id
-  policy = data.aws_iam_policy_document.artifacts.json
 }
 
 # ---------- Inline policy: compute (SSM Run Command, EC2 host launch, PassRole) ----------
@@ -368,8 +328,43 @@ data "aws_iam_policy_document" "compute" {
   }
 }
 
-resource "aws_iam_role_policy" "compute" {
-  name   = "compute"
-  role   = aws_iam_role.this.id
-  policy = data.aws_iam_policy_document.compute.json
+# ---------- Role + trust + inline policies, via the shared github-oidc module ----------
+
+# The role name (oxide-<name>), the GitHub-OIDC trust (scoped subjects, wildcard-
+# tail rejection), and the two inline policies above are all minted by github-oidc.
+# This module supplies the boundary (passed as permissions_boundary) and the inline
+# policy documents; everything IAM-shaped lives in one place.
+module "oidc" {
+  source       = "../github-oidc"
+  account_id   = var.account_id
+  provider_arn = var.oidc_provider_arn
+
+  roles = {
+    (var.name) = {
+      description          = var.description
+      subject_patterns     = var.subject_patterns
+      max_session_seconds  = var.max_session_seconds
+      permissions_boundary = aws_iam_policy.boundary.arn
+      inline_policies = {
+        artifacts = data.aws_iam_policy_document.artifacts.json
+        compute   = data.aws_iam_policy_document.compute.json
+      }
+    }
+  }
+}
+
+# Preserve the live role + inline policies across the move into github-oidc — the
+# role name (oxide-deploy) is unchanged, so this is a state rename, not a replace.
+# The key is the single instantiated role ("deploy"); this module has one consumer.
+moved {
+  from = aws_iam_role.this
+  to   = module.oidc.aws_iam_role.this["deploy"]
+}
+moved {
+  from = aws_iam_role_policy.artifacts
+  to   = module.oidc.aws_iam_role_policy.inline["deploy:artifacts"]
+}
+moved {
+  from = aws_iam_role_policy.compute
+  to   = module.oidc.aws_iam_role_policy.inline["deploy:compute"]
 }

@@ -57,11 +57,12 @@ variable "roles" {
     something for it to be useful.
   EOT
   type = map(object({
-    subject_patterns    = list(string)
-    description         = optional(string, "")
-    managed_policy_arns = optional(list(string), [])
-    inline_policies     = optional(map(string), {})
-    max_session_seconds = optional(number, 3600)
+    subject_patterns     = list(string)
+    description          = optional(string, "")
+    managed_policy_arns  = optional(list(string), [])
+    inline_policies      = optional(map(string), {})
+    max_session_seconds  = optional(number, 3600)
+    permissions_boundary = optional(string, null)
   }))
   default = {}
 }

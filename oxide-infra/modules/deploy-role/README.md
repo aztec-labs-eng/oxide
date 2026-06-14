@@ -5,6 +5,10 @@ workflow assumes `oxide-<name>` (default `oxide-deploy`) via GitHub OIDC to stan
 up a `(portal, L2 token, enclave)` tuple. It is **not** PowerUserAccess and
 **not** terraform-admin.
 
+The role itself and its OIDC trust are minted by the shared `github-oidc` module;
+this module layers on the bespoke permissions boundary + inline policies below and
+passes the boundary into that role.
+
 ## What it can do
 
 - Read the deployer key + L1 RPC URL from Secrets Manager (`oxide/<env>/*`).

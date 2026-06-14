@@ -1,11 +1,11 @@
 output "role_name" {
   description = "Deploy role name (`oxide-<name>`)."
-  value       = aws_iam_role.this.name
+  value       = module.oidc.role_names[var.name]
 }
 
 output "role_arn" {
   description = "Deploy role ARN. Plug into the oxide repo's per-version deploy workflow's `role-to-assume`."
-  value       = aws_iam_role.this.arn
+  value       = module.oidc.role_arns[var.name]
 }
 
 output "boundary_policy_arn" {
