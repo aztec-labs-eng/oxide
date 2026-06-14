@@ -43,7 +43,7 @@ import type { StepOpts } from './cli_args.js';
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   if (!isAwsEnv(env)) {
-    throw new Error(`ensure_l2_account: requires an AWS env (dev/mitch/staging), got --env ${env}.`);
+    throw new Error(`ensure_l2_account: requires an AWS env (dev/staging), got --env ${env}.`);
   }
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   if (!version) {

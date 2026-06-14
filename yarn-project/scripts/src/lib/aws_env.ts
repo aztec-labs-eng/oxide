@@ -6,14 +6,14 @@ import { type CachedL2Operator, type DeployEnv, type VersionDeployment, VersionS
  * {@link VersionState} (state.ts) — this module is the thin shim that pours one version's state into
  * `process.env` for the steps that read their config that way.
  *
- * `local` is the default (config from `dotenv/config` + `scripts/.env`); `dev`, `mitch`, and
- * `staging` pull every input from AWS under their own `/oxide/<env>/…` scope. `prod` is rejected so
+ * `local` is the default (config from `dotenv/config` + `scripts/.env`); `dev` and `staging` pull
+ * every input from AWS under their own `/oxide/<env>/…` scope. `prod` is rejected so
  * a half-finished env mode can't reach a real deploy by accident.
  */
 
 export type { CachedL2Operator, DeployEnv, VersionDeployment };
 
-const SUPPORTED_ENVS: readonly DeployEnv[] = ['local', 'dev', 'mitch', 'staging'];
+const SUPPORTED_ENVS: readonly DeployEnv[] = ['local', 'dev', 'staging'];
 
 /**
  * Validate a bare env value against the supported whitelist. Throws on any unknown value —
@@ -30,7 +30,7 @@ export function requireDeployEnv(value: string): DeployEnv {
 }
 
 /**
- * True for every AWS-backed env (`dev`, `mitch`, `staging`) — anything that pulls its config from
+ * True for every AWS-backed env (`dev`, `staging`) — anything that pulls its config from
  * `/oxide/<env>/…` SSM + Secrets rather than from local dotenv; `local` is the only env it returns
  * false for. Use this for the "is this an AWS deploy?" branch instead of enumerating env literals so
  * a newly added AWS env (and `staging`) is never accidentally omitted. Returns a plain boolean, not

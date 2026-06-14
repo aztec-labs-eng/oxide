@@ -47,7 +47,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const autoYes = process.argv.includes('--yes');
 
   if (!isAwsEnv(env)) {
-    throw new Error(`01-l1: requires an AWS env (dev/mitch/staging), got --env ${env}.`);
+    throw new Error(`01-l1: requires an AWS env (dev/staging), got --env ${env}.`);
   }
   if (!version) {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);

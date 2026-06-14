@@ -12,12 +12,12 @@ variable "account_id" {
 }
 
 variable "env_name" {
-  description = "Logical env name (dev | staging | prod | mitch). Drives resource naming, SSM/secret prefixes, and OIDC subjects."
+  description = "Logical env name (dev | staging | prod). Drives resource naming, SSM/secret prefixes, and OIDC subjects."
   type        = string
   default     = "dev"
   validation {
-    condition     = contains(["dev", "staging", "prod", "mitch"], var.env_name)
-    error_message = "env_name must be one of dev, staging, prod, mitch."
+    condition     = contains(["dev", "staging", "prod"], var.env_name)
+    error_message = "env_name must be one of dev, staging, prod."
   }
 }
 

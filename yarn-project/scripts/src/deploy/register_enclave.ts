@@ -194,7 +194,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     // PCR0 was approved at registration; the allow-list is append-only, so a bound enclave's PCR0
     // is already present and re-approval is a no-op. Re-issue defensively in case registration
     // landed the binding but not the approval. Owner-only; idempotent.
-    if (env === 'dev' || env === 'mitch' || env === 'local') {
+    if (env === 'dev' || env === 'local') {
       if (!(await portal.isPcr0Approved(pcr0Hash))) {
         console.log('  PCR0 not in the approved set; approving...');
         await expectL1Success('approveTeePcr0', portal.approveTeePcr0(pcr0Hash, { waitForReceipt: true }));
@@ -224,14 +224,14 @@ export async function run(opts?: StepOpts): Promise<void> {
     // cert-chain staging. With all four caches populated, the final registerTee is just CBOR parsing
     // + storage writes (~500k gas).
 
-    // `approveTeePcr0` is the portal-owner allowlist call. For the AWS deploy envs (dev, mitch) it's
+    // `approveTeePcr0` is the portal-owner allowlist call. For the AWS deploy env (dev) it's
     // still the deployer EOA, so we run it inline. Staging/prod will move this behind a multisig in a
     // future env; the explicit guard makes that boundary easy to spot. Conditional on the PCR0 not
     // already being approved (mirrors the resume path): a teardown + fresh host at the same commit
     // yields the same PCR0, so this re-registration needs no owner call — which is what lets the
     // deploy flow renounce ownership at the end and still rebuild. cert-staging + registerTee below
     // are permissionless.
-    if (env === 'dev' || env === 'mitch' || env === 'local') {
+    if (env === 'dev' || env === 'local') {
       if (!(await portal.isPcr0Approved(pcr0Hash))) {
         console.log('Approving PCR0 on the portal...');
         await expectL1Success('approveTeePcr0', portal.approveTeePcr0(pcr0Hash, { waitForReceipt: true }));
@@ -357,7 +357,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // and the wait below would spin (the consumed message is no longer pending), so we fall straight
   // through to renounce. This makes the whole consume->renounce tail resumable.
   //
-  // The AWS deploy envs (dev, mitch) use the version-scoped `operator-<version>` alias (seeded by
+  // The AWS deploy env (dev) uses the version-scoped `operator-<version>` alias (seeded by
   // `ensure_l2_account` earlier in the same deploy) so the L2-side note-tag index stays stable across
   // re-runs and never collides with another version. Local dev sticks with the existing `deployer`
   // alias to avoid disturbing existing `.accounts/` state on developer boxes.

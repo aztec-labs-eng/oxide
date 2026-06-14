@@ -4,7 +4,7 @@ import { type DeployEnv, isAwsEnv, parseEnvFlag, requireDeployEnv } from './aws_
 
 describe('requireDeployEnv', () => {
   it('accepts every supported env, including staging', () => {
-    for (const env of ['local', 'dev', 'mitch', 'staging'] as DeployEnv[]) {
+    for (const env of ['local', 'dev', 'staging'] as DeployEnv[]) {
       expect(requireDeployEnv(env)).toBe(env);
     }
   });
@@ -26,7 +26,6 @@ describe('parseEnvFlag', () => {
 describe('isAwsEnv', () => {
   it('is true for every AWS-backed env', () => {
     expect(isAwsEnv('dev')).toBe(true);
-    expect(isAwsEnv('mitch')).toBe(true);
     expect(isAwsEnv('staging')).toBe(true);
   });
   it('is false only for local', () => {

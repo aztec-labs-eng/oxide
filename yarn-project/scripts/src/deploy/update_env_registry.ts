@@ -88,7 +88,7 @@ interface EnvRegistry {
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   if (!isAwsEnv(env)) {
-    throw new Error(`update_env_registry: requires an AWS env (dev/mitch/staging), got --env ${env}.`);
+    throw new Error(`update_env_registry: requires an AWS env (dev/staging), got --env ${env}.`);
   }
   const version = opts?.version ?? requireFlag('version');
   const state = VersionState.forEnv(env, version);

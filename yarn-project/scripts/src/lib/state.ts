@@ -8,7 +8,7 @@ import { cliCredentialProvider } from './credentials.js';
  * write goes through here, so a laptop run and a CI run touch byte-identical state and the deploy's
  * idempotency model lives in one typed place.
  *
- * Layout (env is one of `local` / `dev` / `mitch` / `staging`):
+ * Layout (env is one of `local` / `dev` / `staging`):
  *   /oxide/<env>/l1/*            shared L1 handles, read-only here (written by oxide-infra)
  *   /oxide/<env>/shared/*        shared infra handles, read-only here
  *   /oxide/<env>/versions/<v>/*  this version's seed inputs (read) + deploy outputs (read/write)
@@ -16,7 +16,7 @@ import { cliCredentialProvider } from './credentials.js';
  * Secrets (Secrets Manager): the L1 RPC URL (embeds a provider API key) and the portal deployer key.
  */
 
-export type DeployEnv = 'local' | 'dev' | 'mitch' | 'staging';
+export type DeployEnv = 'local' | 'dev' | 'staging';
 
 const DEFAULT_REGION = 'us-east-1';
 

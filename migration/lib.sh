@@ -17,7 +17,7 @@ HARNESS_DIR="${HARNESS_DIR:-$HOME/apps/migration-test-infra}"
 MIGRATION_DIR="$OXIDE_V4_DIR/migration"
 
 # ── Deploy identity (locked, see the plan's "Identity / substrate") ───────────
-ENV_NAME="${ENV_NAME:-mitch}"
+ENV_NAME="${ENV_NAME:-dev}"
 export AWS_PROFILE="${AWS_PROFILE:-oxide}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
 export AWS_REGION="$AWS_DEFAULT_REGION"
