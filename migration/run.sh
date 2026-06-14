@@ -108,7 +108,7 @@ deploy_version() {
   # On a freshly-`make up`'d anvil a prior run's per-version deploy outputs (portal, l2-token, …) are
   # codeless; left in SSM they make 01-l1/02-l2 short-circuit and 04-register fail. Drop them when the
   # portal isn't live on this anvil so the deploy rebuilds the version cleanly (no-op on a warm state).
-  reset_stale_version_ssm "$version"
+  reset_stale_version_ssm "$version" "$dir"
   # A prior run's operator account survives in this worktree's `.accounts/`; on a fresh anvil + cleared
   # SSM, 04-register refuses to mint over it. Drop it so the deploy seeds + pins a fresh operator.
   clear_local_operator "$dir" "$version"

@@ -148,15 +148,24 @@ shared_l1_live() {
 # the "SSM was cleared" clean-rebuild precondition the clear_local_operator path already assumes.
 # Idempotent + safe on a warm correct state: a no-op when the portal address still carries code.
 reset_stale_version_ssm() {
-  local version="$1" prefix="/oxide/$ENV_NAME/versions/$version"
-  local portal code p
+  local version="$1" repo="$2" prefix="/oxide/$ENV_NAME/versions/$version"
+  local portal code keys p
+  local -a keyarr
   portal="$(aws ssm get-parameter --name "$prefix/portal" --query Parameter.Value --output text 2>/dev/null || true)"
   if [[ -n "$portal" && "$portal" != "None" ]]; then
     code="$(cast code "$portal" --rpc-url "$L1_RPC" 2>/dev/null || echo 0x)"
     [[ "$code" != "0x" && -n "$code" ]] && return 0   # portal live on this anvil → keep current state
   fi
   log "resetting stale $version deploy-output SSM (portal '$portal' absent/codeless on $L1_RPC) for a clean redeploy"
-  for p in portal l2-token verifiers aztec-wiring l2-operator-account l2-operator-account-secret enclave-url pcr0; do
+  # Clear exactly the keys a `--complete` teardown clears, derived from the deploy code's own key
+  # groups (state.ts via version_output_keys.mjs) so a newly added output key can't be torn down but
+  # left stale here. Fail loud rather than silently skip the reset if the key set can't be resolved.
+  if ! keys="$(node "$MIGRATION_DIR/version_output_keys.mjs" "$repo")"; then
+    log "ERROR: could not derive the teardown key set from $repo — refusing to leave stale SSM in place"
+    return 1
+  fi
+  read -ra keyarr <<<"$keys"
+  for p in "${keyarr[@]}"; do
     aws ssm delete-parameter --name "$prefix/$p" >/dev/null 2>&1 || true
   done
 }
