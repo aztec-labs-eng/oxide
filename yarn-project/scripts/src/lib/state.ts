@@ -55,6 +55,17 @@ export const HOST_OUTPUT_KEYS = ['enclave-url', 'pcr0'] as const;
 export const L2_OPERATOR_KEYS = ['l2-operator-account', 'l2-operator-account-secret'] as const;
 export const L1_L2_OUTPUT_KEYS = ['portal', 'verifiers', 'aztec-wiring', 'l2-token'] as const;
 
+/**
+ * The one-time per-version seed inputs `seed` writes before a version's first deploy — the values a
+ * deploy can't discover for itself. `aztecNodeUrl` + `sponsoredFpc` are required; `rollupVersion` is
+ * the optional drift pin. Keyed by role so callers name an input rather than re-typing its SSM suffix.
+ */
+export const SEED_INPUT_KEYS = {
+  aztecNodeUrl: 'aztec-node-url',
+  sponsoredFpc: 'sponsored-fpc-address',
+  rollupVersion: 'rollup-version',
+} as const;
+
 /** A version's L2 operator keypair, pinned so every run of that version reuses one account. */
 export interface CachedL2Operator {
   address: string;
@@ -270,27 +281,27 @@ export class VersionState {
   // ── Version seed inputs (read-only here; written by `seed`) ──────────────────
 
   aztecNodeUrl(): Promise<string> {
-    return this.getRequired(this.versionParam('aztec-node-url'));
+    return this.getRequired(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl));
   }
   sponsoredFpc(): Promise<string> {
-    return this.getRequired(this.versionParam('sponsored-fpc-address'));
+    return this.getRequired(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc));
   }
   /** The optional rollup-version drift pin. Empty string = no pin (track live). */
   async rollupVersionPin(): Promise<string> {
-    return (await this.getOptional(this.versionParam('rollup-version'))) ?? '';
+    return (await this.getOptional(this.versionParam(SEED_INPUT_KEYS.rollupVersion))) ?? '';
   }
   async seedInputs(): Promise<{ aztecNodeUrl?: string; sponsoredFpc?: string }> {
     const [aztecNodeUrl, sponsoredFpc] = await Promise.all([
-      this.getOptional(this.versionParam('aztec-node-url')),
-      this.getOptional(this.versionParam('sponsored-fpc-address')),
+      this.getOptional(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl)),
+      this.getOptional(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc)),
     ]);
     return { aztecNodeUrl, sponsoredFpc };
   }
   async writeSeedInputs(input: { aztecNodeUrl: string; sponsoredFpc: string; rollupVersion?: string }): Promise<void> {
-    await this.put(this.versionParam('aztec-node-url'), input.aztecNodeUrl);
-    await this.put(this.versionParam('sponsored-fpc-address'), input.sponsoredFpc);
+    await this.put(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl), input.aztecNodeUrl);
+    await this.put(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc), input.sponsoredFpc);
     if (input.rollupVersion) {
-      await this.put(this.versionParam('rollup-version'), input.rollupVersion);
+      await this.put(this.versionParam(SEED_INPUT_KEYS.rollupVersion), input.rollupVersion);
     }
   }
 

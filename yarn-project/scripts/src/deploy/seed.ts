@@ -1,5 +1,5 @@
 import { parseEnvFlag } from '../lib/aws_env.js';
-import { VersionState } from '../lib/state.js';
+import { SEED_INPUT_KEYS, VersionState } from '../lib/state.js';
 import { type SeedArgs, parseSeedArgs } from './cli_args.js';
 import { accountGuard } from './guards.js';
 
@@ -43,9 +43,9 @@ export async function seed(args: readonly string[]): Promise<void> {
   process.stderr.write(`\noxide seed-version: env=${state.env} version=${a.version}\n`);
   await accountGuard(state);
 
-  const nodeParam = state.versionParam('aztec-node-url');
-  const fpcParam = state.versionParam('sponsored-fpc-address');
-  const rvParam = state.versionParam('rollup-version');
+  const nodeParam = state.versionParam(SEED_INPUT_KEYS.aztecNodeUrl);
+  const fpcParam = state.versionParam(SEED_INPUT_KEYS.sponsoredFpc);
+  const rvParam = state.versionParam(SEED_INPUT_KEYS.rollupVersion);
 
   const existing = await state.seedInputs();
   if (existing.aztecNodeUrl && existing.sponsoredFpc && !a.force) {

@@ -1,5 +1,5 @@
 import { parseEnvFlag, requireDeployEnv } from '../lib/aws_env.js';
-import { VersionState } from '../lib/state.js';
+import { SEED_INPUT_KEYS, VersionState } from '../lib/state.js';
 import { parseImportArgs } from './cli_args.js';
 import { accountGuard } from './guards.js';
 
@@ -27,18 +27,19 @@ import { accountGuard } from './guards.js';
 /** l1Param keys copied verbatim (chain-id is asserted, not copied). */
 export const L1_IMPORT_KEYS = ['cert-manager', 'nitro-validator', 'test-token-address'] as const;
 
-/** versionParam keys copied verbatim. Only rollup-version may be absent on the source. */
+/** versionParam keys copied verbatim: the L1/L2 deploy outputs plus the seed inputs. Only
+ * rollup-version may be absent on the source. */
 export const VERSION_IMPORT_KEYS = [
   'portal',
   'l2-token',
   'verifiers',
   'aztec-wiring',
-  'aztec-node-url',
-  'sponsored-fpc-address',
-  'rollup-version',
+  SEED_INPUT_KEYS.aztecNodeUrl,
+  SEED_INPUT_KEYS.sponsoredFpc,
+  SEED_INPUT_KEYS.rollupVersion,
 ] as const;
 
-const OPTIONAL_KEYS: ReadonlySet<string> = new Set(['rollup-version']);
+const OPTIONAL_KEYS: ReadonlySet<string> = new Set([SEED_INPUT_KEYS.rollupVersion]);
 
 export interface ImportItem {
   /** 'l1' params land under /oxide/<env>/l1/, 'version' params under /oxide/<env>/versions/<v>/. */
