@@ -63,6 +63,12 @@ variable "spa_fallback" {
   default     = true
 }
 
+variable "allow_writer_delete" {
+  description = "When true (default), the writer role may DeleteObject (sync-style uploads of SPA assets). Set false for an overwrite-only writer that must never delete (e.g. the env registry)."
+  type        = bool
+  default     = true
+}
+
 variable "price_class" {
   description = "CloudFront price class. PriceClass_100 = NA + EU only (cheapest); 200 adds Asia; All is global."
   type        = string

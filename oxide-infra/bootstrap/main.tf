@@ -353,16 +353,32 @@ module "ecr" {
 #  Env-registry bucket
 # =============================================================================
 #
-# Env-registry bucket + CloudFront. Hosts `<env>.json` — the lane→addresses map
-# the upstream app resolves. The scoped deploy role (constructed ARN) is the
-# writer; writes are gated on SSE-KMS.
-
+# Env-registry bucket + CloudFront. Hosts `<env>.json` — the version→addresses
+# map the upstream app resolves. The scoped deploy role (constructed ARN) is the
+# writer; writes are gated on SSE-KMS. Uses the shared static-site module in its
+# path-served mode: a single well-known file fetched by explicit path, no SPA
+# fallback, no default root object, and an overwrite-only (never-delete) writer.
 module "env_registry_bucket" {
-  source          = "../modules/env-registry-bucket"
+  source          = "../modules/static-site"
   env             = var.env_name
+  purpose         = "env-registry"
   bucket_name     = "oxide-env-registry-${var.env_name}"
   kms_key_arn     = aws_kms_key.app.arn
   writer_role_arn = local.deploy_role_arn
+
+  spa_fallback        = false
+  default_root_object = ""
+  allow_writer_delete = false
+}
+
+# static-site's bucket-name validation is generic; the OPA s3.rego whitelist only
+# treats `oxide-env-registry-*` buckets as eligible to be public, so assert the
+# env-registry bucket keeps that prefix here (it does, by construction).
+check "env_registry_bucket_name" {
+  assert {
+    condition     = can(regex("^oxide-env-registry-[a-z][a-z0-9-]{0,40}$", module.env_registry_bucket.bucket_id))
+    error_message = "env-registry bucket name must match the OPA s3.rego whitelist `oxide-env-registry-*`."
+  }
 }
 
 # =============================================================================

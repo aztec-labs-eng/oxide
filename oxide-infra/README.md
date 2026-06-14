@@ -42,7 +42,7 @@ noir-projects/             # noir circuits (resolver_circuit, oxide_lib, publish
 yarn-project/              # TypeScript workspaces (resolver-lib, resolver-proof,
   bootstrap.sh             #   l1-contracts, end-to-end)
 modules/                   # reusable modules (most copied from oxide/terraform)
-  oxide-account  oxide-ecr  secure-bucket  env-registry-bucket  static-site
+  oxide-account  oxide-ecr  secure-bucket  static-site
   secrets  ssm-params  github-oidc
   tee-host-template        # launch template + SG + host role (no running instance)
   deploy-role              # scoped per-version-deploy OIDC role + permissions boundary

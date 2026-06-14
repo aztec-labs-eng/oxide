@@ -8,19 +8,20 @@ terraform {
   }
 }
 
-# Generic static-site wrapper: private S3 + CloudFront with Origin Access
-# Control + SPA-friendly error responses (403/404 → /index.html with HTTP
-# 200, so client-side routing works under deep-linked URLs).
-#
-# Shape is intentionally identical to env-registry-bucket where the
-# constraints overlap (private bucket, OAC, writer-encrypted-only). The
-# differences:
-#   - SPA error fallback (env registry serves one well-known file; static
-#     sites serve a routed app).
-#   - No name-pattern enforcement (env registry uses the OPA whitelist
-#     escape hatch; static sites stay strictly private).
-#   - Optional default root object — Vite + React typically wants
-#     `index.html`; doc generators sometimes want bare directories.
+# Private S3 + CloudFront (Origin Access Control) origin. Serves two shapes,
+# selected by inputs:
+#   - A routed SPA: spa_fallback = true rewrites 403/404 to the default root
+#     object with a 200 so deep links resolve, and the writer syncs assets
+#     (allow_writer_delete = true). Vite + React want default_root_object =
+#     `index.html`.
+#   - A path-served origin (e.g. the env registry's `<env>.json`): spa_fallback
+#     = false, default_root_object = "" so a request to bare `/` 404s instead of
+#     silently 200-ing, and allow_writer_delete = false for an overwrite-only
+#     writer that never deletes.
+# The bucket stays private in both cases — CloudFront-with-OAC is the only
+# reader — and writes are gated on SSE-KMS. The OPA s3.rego whitelist that lets
+# `oxide-env-registry-*` buckets be public is an unused escape hatch; the
+# production path keeps the bucket private regardless of consumer.
 
 module "bucket" {
   source          = "../secure-bucket"
@@ -43,6 +44,7 @@ resource "aws_cloudfront_origin_access_control" "this" {
 # ---------- CloudFront distribution ----------
 
 resource "aws_cloudfront_distribution" "this" {
+  # checkov:skip=CKV_AWS_305:Path-served consumers (default_root_object="") have no root-object semantics — a default would mask a misconfigured client (silent 200 on /). SPA consumers set default_root_object and satisfy this naturally.
   enabled             = true
   is_ipv6_enabled     = true
   comment             = "oxide ${var.purpose} (${var.env})"
@@ -146,15 +148,21 @@ data "aws_iam_policy_document" "bucket" {
     }
   }
 
-  statement {
-    sid     = "AllowWriterDelete"
-    effect  = "Allow"
-    actions = ["s3:DeleteObject"]
-    principals {
-      type        = "AWS"
-      identifiers = [var.writer_role_arn]
+  # A sync-style writer (SPA assets) needs DeleteObject; an overwrite-only writer
+  # (the env registry, allow_writer_delete = false) must not. Kept in this
+  # position so the rendered policy is unchanged for delete-enabled consumers.
+  dynamic "statement" {
+    for_each = var.allow_writer_delete ? [1] : []
+    content {
+      sid     = "AllowWriterDelete"
+      effect  = "Allow"
+      actions = ["s3:DeleteObject"]
+      principals {
+        type        = "AWS"
+        identifiers = [var.writer_role_arn]
+      }
+      resources = ["${module.bucket.arn}/*"]
     }
-    resources = ["${module.bucket.arn}/*"]
   }
 
   statement {
