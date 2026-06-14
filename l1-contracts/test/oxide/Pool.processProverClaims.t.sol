@@ -34,8 +34,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
   uint256 internal constant CHECKPOINT_INDEX_IN_EPOCH = 2;
   uint256 internal constant CHECKPOINT_NUMBER = 11;
   uint256 internal constant FIRST_CHECKPOINT_IN_EPOCH = CHECKPOINT_NUMBER - CHECKPOINT_INDEX_IN_EPOCH;
-  /// @dev Smallest length that covers the message's checkpoint (1-indexed position 3), so the
-  ///      shortest-length check accepts it without needing any seeded `summedShares` in the gap.
+  /// @dev Smallest length that covers the message's checkpoint (1-indexed position 3).
   uint256 internal constant PROOF_LENGTH = CHECKPOINT_INDEX_IN_EPOCH + 1;
 
   /// @dev Reconstruct the same L2->L1 message the portal's `buildProverClaimContext` would
@@ -78,13 +77,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     // `firstCheckpointInEpoch` in CLAIM_EPOCH; predecessor in an earlier epoch.
     rollup.setCheckpoint(FIRST_CHECKPOINT_IN_EPOCH, bytes32(0), CLAIM_EPOCH, bytes32(0));
     rollup.setCheckpoint(FIRST_CHECKPOINT_IN_EPOCH - 1, bytes32(0), CLAIM_EPOCH - 1, bytes32(0));
-  }
-
-  function _closeEpoch() internal {
-    // Pending checkpoint sits in CLAIM_EPOCH + 1 → CLAIM_EPOCH is closed.
-    uint256 pending = FIRST_CHECKPOINT_IN_EPOCH + Constants.MAX_CHECKPOINTS_PER_EPOCH;
-    rollup.setPendingCheckpointNumber(pending);
-    rollup.setCheckpoint(pending, bytes32(0), CLAIM_EPOCH + 1, bytes32(0));
+    rollup.setCheckpoint(CHECKPOINT_NUMBER, DEFAULT_ARCHIVE_ROOT, CLAIM_EPOCH, bytes32(0));
   }
 
   function _buildClaim(ITEEPortal.WithdrawContent memory _content, bytes memory _teeSignature)
@@ -128,7 +121,6 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     returns (ProverClaimLib.ProverClaim memory claim, ITEEPortal.WithdrawContent memory content)
   {
     _wireRollupBoundary();
-    _closeEpoch();
     rollup.setHasSubmitted(CLAIM_EPOCH, PROOF_LENGTH, PROVER, true);
 
     content = ITEEPortal.WithdrawContent({
@@ -159,14 +151,14 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     batch[0] = claim;
 
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
+    pool.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
 
     assertEq(underlying.balanceOf(PROVER), proverTip);
     assertEq(underlying.balanceOf(address(portal)), 0);
 
-    // Claim record now points at this prover; any further claim on the same leaf is locked out.
+    // Claim slot is now marked; any further claim on the same leaf is locked out.
     uint256 leafId = (1 << claim.path.length) + claim.subsidyContext.messageLeafIndex;
-    assertEq(pool.$claimed(address(portal), CLAIM_EPOCH, leafId), PROVER);
+    assertTrue(pool.$claimed(address(portal), CLAIM_EPOCH, leafId));
   }
 
   function test_GivenRelayedSubmission_WhenProcessProverClaims_ThenProverCollects()
@@ -174,9 +166,9 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-prover-relay")
   {
-    // Anyone may submit on the prover's behalf; rewards still ship to the prover, and the claim
-    // ledger records the prover (not the caller) so any later claim against the same leaf —
-    // including one nominally on the relayer's behalf — is locked out by the per-leaf dedup.
+    // Anyone may submit on the prover's behalf; rewards still ship to the prover, and the
+    // per-leaf dedup locks out any later claim against the same leaf — including one nominally
+    // on the relayer's behalf.
     uint256 proverTip = 3 ether;
     (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(proverTip, 0x100);
     underlying.mint(address(portal), proverTip);
@@ -189,13 +181,13 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     batch[0] = claim;
 
     vm.prank(relayer);
-    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
+    pool.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
 
     assertEq(underlying.balanceOf(PROVER) - proverBefore, proverTip);
     assertEq(underlying.balanceOf(relayer), relayerBefore);
 
     uint256 leafId = (1 << claim.path.length) + claim.subsidyContext.messageLeafIndex;
-    assertEq(pool.$claimed(address(portal), CLAIM_EPOCH, leafId), PROVER);
+    assertTrue(pool.$claimed(address(portal), CLAIM_EPOCH, leafId));
   }
 
   function test_GivenSameProverClaimsTwice_WhenProcessProverClaims_ThenReverts()
@@ -214,33 +206,14 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     batch[0] = claim;
 
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
+    pool.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
 
     uint256 leafId = (1 << claim.path.length) + claim.subsidyContext.messageLeafIndex;
     vm.expectRevert(
-      abi.encodeWithSelector(ProverClaimLib.ClaimAlreadyTracked.selector, address(portal), CLAIM_EPOCH, leafId, PROVER)
+      abi.encodeWithSelector(ProverClaimLib.ClaimAlreadyTracked.selector, address(portal), CLAIM_EPOCH, leafId)
     );
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
-  }
-
-  function test_GivenEpochNotClosed_WhenProcessProverClaims_ThenReverts()
-    external
-    givenPortalIsInitialized
-    givenTeeIsRegistered("tee-prover-open-epoch")
-  {
-    // Pending checkpoint still in the claim's epoch → the prover set is still mutating → reject.
-    (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(1 ether, 0x3);
-
-    rollup.setPendingCheckpointNumber(CHECKPOINT_NUMBER);
-    rollup.setCheckpoint(CHECKPOINT_NUMBER, bytes32(0), CLAIM_EPOCH, bytes32(0));
-
-    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
-    batch[0] = claim;
-
-    vm.expectRevert(abi.encodeWithSelector(ProverClaimLib.EpochNotClosed.selector, CLAIM_EPOCH));
-    vm.prank(PROVER);
-    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
+    pool.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenProverDidNotSubmit_WhenProcessProverClaims_ThenReverts()
@@ -258,25 +231,28 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     vm.expectRevert(
       abi.encodeWithSelector(ProverClaimLib.ProverDidNotSubmit.selector, rando, CLAIM_EPOCH, PROOF_LENGTH)
     );
-    pool.processProverClaims(address(portal), subsidyManager, rando, batch, 0);
+    pool.processProverClaims(portal, subsidyManager, rando, batch, 0);
   }
 
-  function test_GivenProofLengthExceedsEpoch_WhenProcessProverClaims_ThenReverts()
+  function test_GivenProofCheckpointOutsideEpoch_WhenProcessProverClaims_ThenReverts()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-prover-length-too-big")
   {
-    // A proof length above `MAX_CHECKPOINTS_PER_EPOCH` cannot describe a sub-epoch prefix — the
-    // claim is malformed and the shortest-length check rejects it before any storage lookup.
+    // A proof length that carries the claimed proof checkpoint outside the message epoch is
+    // malformed. The verifier rejects it by checking the computed proof checkpoint's epoch.
     (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(1 ether, 0xD1);
     uint256 badLength = Constants.MAX_CHECKPOINTS_PER_EPOCH + 1;
     claim.proofLength = badLength;
+    uint256 proofCheckpointNumber = CHECKPOINT_NUMBER + badLength - PROOF_LENGTH;
 
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;
 
-    vm.expectRevert(abi.encodeWithSelector(ProverClaimLib.ProofLengthExceedsEpoch.selector, badLength));
-    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
+    vm.expectRevert(
+      abi.encodeWithSelector(ProverClaimLib.ProofCheckpointNotInEpoch.selector, proofCheckpointNumber, CLAIM_EPOCH)
+    );
+    pool.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenProofLengthBelowMessageCheckpoint_WhenProcessProverClaims_ThenReverts()
@@ -298,7 +274,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
         ProverClaimLib.ProofLengthBelowMessageCheckpoint.selector, shortLength, CHECKPOINT_INDEX_IN_EPOCH + 1
       )
     );
-    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
+    pool.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenUnprovenEpoch_WhenProcessProverClaims_ThenReverts()
@@ -315,7 +291,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
 
     vm.expectRevert(abi.encodeWithSelector(ProverClaimLib.UnprovenEpoch.selector, CLAIM_EPOCH));
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
+    pool.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenMembershipFails_WhenProcessProverClaims_ThenReverts()
@@ -334,7 +310,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
 
     vm.expectPartialRevert(Errors.MerkleLib__InvalidRoot.selector);
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
+    pool.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenCheckpointEpochMismatch_WhenProcessProverClaims_ThenReverts()
@@ -354,7 +330,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
       abi.encodeWithSelector(ProverClaimLib.CheckpointEpochMismatch.selector, CHECKPOINT_NUMBER, CLAIM_EPOCH)
     );
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
+    pool.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenCheckpointNotAtBoundary_WhenProcessProverClaims_ThenReverts()
@@ -374,7 +350,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
       abi.encodeWithSelector(ProverClaimLib.CheckpointNotEpochBoundary.selector, CHECKPOINT_NUMBER, CLAIM_EPOCH)
     );
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
+    pool.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenWrongRecipient_WhenProcessProverClaims_ThenReverts()
@@ -391,7 +367,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
 
     vm.expectRevert(Pool.PortalNotRegistered.selector);
     vm.prank(PROVER);
-    fresh.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
+    fresh.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenRewardBelowMin_WhenProcessProverClaims_ThenReverts()
@@ -409,7 +385,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
 
     vm.expectRevert(Pool.ProverRewardBelowFloor.selector);
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 5 ether);
+    pool.processProverClaims(portal, subsidyManager, PROVER, batch, 5 ether);
   }
 
   function test_GivenSubsidyContextTipMismatch_WhenProcessProverClaims_ThenReverts()
@@ -429,7 +405,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
 
     vm.expectRevert(Pool.ContextMismatch.selector);
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
+    pool.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenSubsidyContextSelectorMismatch_WhenProcessProverClaims_ThenReverts()
@@ -448,7 +424,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
 
     vm.expectRevert(Pool.ContextMismatch.selector);
     vm.prank(PROVER);
-    pool.processProverClaims(address(portal), subsidyManager, PROVER, batch, 0);
+    pool.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
   }
 
   function test_GivenMixedOutcomes_WhenAllowSkipProcess_ThenOnlySuccessfulSettled()
@@ -506,7 +482,19 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     // caller would otherwise be able to mark a claim as recorded without paying out the prover.
     ProverClaimLib.ProverClaim memory empty;
     vm.expectRevert(Pool.NotSelf.selector);
-    pool.tryProcessProverClaim(address(portal), PROVER, empty);
+    pool.tryProcessProverClaim(portal, PROVER, empty);
+  }
+
+  function test_GivenZeroProver_WhenProcessProverClaims_ThenReverts() external givenPortalIsInitialized {
+    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](0);
+    vm.expectRevert(Pool.InvalidProver.selector);
+    pool.processProverClaims(portal, subsidyManager, address(0), batch, 0);
+  }
+
+  function test_GivenZeroProver_WhenProcessProverClaimsAllowingSkip_ThenReverts() external givenPortalIsInitialized {
+    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](0);
+    vm.expectRevert(Pool.InvalidProver.selector);
+    pool.processProverClaimsAllowingSkip(portal, subsidyManager, address(0), batch, 0);
   }
 }
 

@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
+import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
@@ -40,12 +41,17 @@ contract Pool is Ownable {
   /// @notice Underlying token of each registered Portal, cached at registration so processing
   ///         doesn't have to re-read the Portal's `UNDERLYING()` every batch.
   mapping(ITippedPortal portal => IERC20 token) public $tokenOf;
-  /// @notice The prover who has already collected the reward for a given `(portal, epoch, leafId)`,
-  ///         or `address(0)` if the tuple is still unclaimed. Mutated by `ProverClaimLib.verify` on
-  ///         every successful claim.
-  ///         TODO: Change it to track the claims per (portal, epoch, leafId, prover) to allow multiple claims per
-  ///         message, once the Rollup exposes per-(epoch, length, prover) share data.
-  mapping(address portal => mapping(uint256 epoch => mapping(uint256 leafId => address prover))) public $claimed;
+  /// @notice True once the reward for `(portal, epoch, leafId)` has been collected. Mutated by
+  ///         `ProverClaimLib.verify` on every successful claim. Each message pays out exactly
+  ///         once — either to the prover captured as first via `recordFirstProver`, or, if no
+  ///         capture was recorded, to whoever lands a valid claim first.
+  mapping(address portal => mapping(uint256 epoch => mapping(uint256 leafId => bool claimed))) public $claimed;
+
+  /// @notice The prover recorded as the first one to prove `checkpointNumber`, or `address(0)` if
+  ///         no first prover was captured for that checkpoint. When set, only that prover is
+  ///         eligible to claim prover rewards for messages made consumable by this checkpoint;
+  ///         when unset, the existing first-come-first-served behaviour applies.
+  mapping(uint256 checkpointNumber => address prover) public $firstProver;
 
   /// @notice Emitted when governance registers a Portal/token pair. Always emitted exactly once
   ///         per Portal — re-registration reverts.
@@ -72,10 +78,15 @@ contract Pool is Ownable {
     uint256 totalProverTip,
     uint256 totalProverSubsidy
   );
+  /// @notice Emitted when `recordFirstProver` binds `prover` as the first-to-prove `checkpointNumber`.
+  event FirstProverRecorded(uint256 indexed checkpointNumber, address indexed prover);
 
   /// @notice Raised when a Portal claims `address(0)` as its underlying — registration would
   ///         leave the Pool unable to route releases.
   error InvalidToken();
+  /// @notice Raised when `address(0)` appears as the prover — at first-prover capture time, or
+  ///         as the reward recipient on a prover-claim batch.
+  error InvalidProver();
   /// @notice Raised when the underlying token already maps to a different (registered) Portal.
   error PortalAlreadyRegisteredForToken();
   /// @notice Raised when the Portal's `POOL()` doesn't match this contract — the Portal would
@@ -98,6 +109,28 @@ contract Pool is Ownable {
   /// @notice Raised when `tryProcessProverClaim` is invoked by a caller other than the Pool
   ///         itself. The function is only reachable through the skip-path's self-call.
   error NotSelf();
+  /// @notice Raised by `prepareFirstProver` when the rollup has already proven the target
+  ///         checkpoint — the proof window for first-prover capture has passed.
+  error CheckpointAlreadyProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
+  /// @notice Raised by `recordFirstProver` when `prepareFirstProver(checkpointNumber, prover)` was
+  ///         not called in the same transaction — the transient flag is missing, so the prover
+  ///         cannot prove they front-ran the proof submission.
+  error FirstProverNotPrepared(uint256 checkpointNumber, address prover);
+  /// @notice Raised by `recordFirstProver` when the proven checkpoint did not just advance to the
+  ///         target one — either the proof did not land in this transaction, or it advanced past
+  ///         the checkpoint (empty epochs absorbing multiple checkpoints at once).
+  error CheckpointNotJustProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
+  /// @notice Raised by `recordFirstProver` when a first prover has already been recorded for
+  ///         `checkpointNumber`. Only one capture per checkpoint; later attempts lose.
+  error FirstProverAlreadyRecorded(uint256 checkpointNumber, address existingFirstProver);
+  /// @notice Raised by `recordFirstProver` when the supplied `proofLength` does not place
+  ///         `checkpointNumber` at position `proofLength` within its epoch — i.e. the implied
+  ///         first checkpoint of the epoch is either inside another epoch or rolls off the start
+  ///         of the chain.
+  error InvalidProofLengthForCheckpoint(uint256 checkpointNumber, uint256 proofLength);
+  /// @notice Raised by `recordFirstProver` when the prover is not in the set of submitters for
+  ///         `(epoch, proofLength)` — they cannot have made `checkpointNumber` consumable.
+  error ProverDidNotSubmit(address prover, uint256 epochNumber, uint256 proofLength);
 
   /// @notice Per-withdrawal Pool input. `processData` is opaque to the Pool and forwarded to the
   ///         Portal; `subsidyContext.tip` is the processor's advertised tip, used to query subsidy
@@ -256,16 +289,16 @@ contract Pool is Ownable {
    * @param _minProverReward Per-claim floor the prover demands on `proverTip + subsidy`.
    */
   function processProverClaims(
-    address _portal,
+    ITippedPortal _portal,
     ISubsidyManager _subsidyManager,
     address _prover,
     ProverClaimLib.ProverClaim[] calldata _claims,
     uint256 _minProverReward
   ) external {
-    ITippedPortal portal = ITippedPortal(_portal);
-    IERC20 token = $tokenOf[portal];
+    IERC20 token = $tokenOf[_portal];
     require(address(token) != address(0), PortalNotRegistered());
     require(address(_subsidyManager) != address(0), MissingSubsidyManager());
+    require(_prover != address(0), InvalidProver());
 
     uint256 totalProverTip = 0;
     uint256 totalProverSubsidy = 0;
@@ -273,23 +306,20 @@ contract Pool is Ownable {
     for (uint256 i = 0; i < _claims.length; i++) {
       ProverClaimLib.ProverClaim calldata c = _claims[i];
 
-      uint256 subsidy = _subsidyManager.proverSubsidy(_portal, c.subsidyContext, totalProverSubsidy);
+      uint256 subsidy = _subsidyManager.proverSubsidy(address(_portal), c.subsidyContext, totalProverSubsidy);
       require(c.subsidyContext.tip + subsidy >= _minProverReward, ProverRewardBelowFloor());
 
       ITippedPortal.RewardContext memory portalContext =
-        ProverClaimLib.verify(_portal, portal, _prover, c, _chainEnv(), $claimed);
+        ProverClaimLib.verify(_portal, _prover, c, _chainEnv(), $claimed, $firstProver);
       _assertContextsMatch(portalContext, c.subsidyContext);
 
-      // TODO: scale the reward to the prover's slice of the pot at `(epoch, proofLength)` using
-      // `(portalContext.tip + subsidy) * proverShare / summedShares`. Blocked on the Rollup
-      // exposing per-(epoch, length, prover) share data.
       totalProverTip += portalContext.tip;
       totalProverSubsidy += subsidy;
     }
 
-    _settleTo(portal, _subsidyManager, token, _prover, totalProverTip, totalProverSubsidy);
+    _settleTo(_portal, _subsidyManager, token, _prover, totalProverTip, totalProverSubsidy);
     emit ProverClaimsProcessed(
-      _portal, address(_subsidyManager), _prover, _claims.length, totalProverTip, totalProverSubsidy
+      address(_portal), address(_subsidyManager), _prover, _claims.length, totalProverTip, totalProverSubsidy
     );
   }
 
@@ -308,6 +338,7 @@ contract Pool is Ownable {
     IERC20 token = $tokenOf[_portal];
     require(address(token) != address(0), PortalNotRegistered());
     require(address(_subsidyManager) != address(0), MissingSubsidyManager());
+    require(_prover != address(0), InvalidProver());
 
     results = new ProcessResult[](_claims.length);
 
@@ -328,14 +359,10 @@ contract Pool is Ownable {
       // returned portalContext, on the other hand, is a structural error (caller and Portal
       // disagree on the operation anchor) and is left to propagate out of the success block to
       // revert the whole batch.
-      try this.tryProcessProverClaim(
-        address(_portal), _prover, c
-      ) returns (ITippedPortal.RewardContext memory portalContext) {
+      try this.tryProcessProverClaim(_portal, _prover, c) returns (ITippedPortal.RewardContext memory portalContext) {
         _assertContextsMatch(portalContext, c.subsidyContext);
         results[i].success = true;
         successCount++;
-        // TODO: same scaling as the strict path — apply once the Rollup exposes per-(epoch,
-        // length, prover) share data.
         totalProverTip += portalContext.tip;
         totalProverSubsidy += subsidy;
       } catch {
@@ -353,18 +380,85 @@ contract Pool is Ownable {
   ///         verification in try/catch. Guarded against direct external calls because a
   ///         successful run mutates `$claimed` and would otherwise let an attacker brick a
   ///         prover's claims without paying out.
-  function tryProcessProverClaim(address _portal, address _prover, ProverClaimLib.ProverClaim calldata _claim)
+  function tryProcessProverClaim(ITippedPortal _portal, address _prover, ProverClaimLib.ProverClaim calldata _claim)
     external
     onlySelf
     returns (ITippedPortal.RewardContext memory portalContext)
   {
-    portalContext = ProverClaimLib.verify(_portal, ITippedPortal(_portal), _prover, _claim, _chainEnv(), $claimed);
+    portalContext = ProverClaimLib.verify(_portal, _prover, _claim, _chainEnv(), $claimed, $firstProver);
+  }
+
+  // ─── first-prover capture ───
+
+  /**
+   * @notice Stage a first-prover claim for `_checkpointNumber` on behalf of `_prover`. Must be
+   *         called in the same transaction as the proof submission, immediately before it.
+   * @dev Permissionless: anyone may stage a claim for any prover, since the flag alone confers no
+   *      reward. Only the post-proof `recordFirstProver` writes permanent state, and it requires
+   *      that the proven checkpoint just advanced to the staged one by the prover's proof.
+   */
+  function prepareFirstProver(uint256 _checkpointNumber, address _prover) external {
+    require(_prover != address(0), InvalidProver());
+    uint256 proven = ROLLUP.getProvenCheckpointNumber();
+    require(proven < _checkpointNumber, CheckpointAlreadyProven(_checkpointNumber, proven));
+    bytes32 slot = _firstProverPrepareSlot(_checkpointNumber, _prover);
+    assembly {
+      tstore(slot, 1)
+    }
+  }
+
+  /**
+   * @notice Bind `_prover` as the first-to-prove `_checkpointNumber`. Must be called in the same
+   *         transaction as the matching `prepareFirstProver` and after the proof submission.
+   *         Permissionless: the transient flag plus the just-advanced proven checkpoint together
+   *         attest that the prover drove the proof in.
+   * @param _checkpointNumber The captured checkpoint - the proven tip must have just advanced to it.
+   * @param _proofLength Length within `_checkpointNumber`'s epoch of the proof that
+   *        advanced the tip to it.
+   * @param _prover Address being bound as first-to-prove.
+   */
+  function recordFirstProver(uint256 _checkpointNumber, uint256 _proofLength, address _prover) external {
+    bytes32 slot = _firstProverPrepareSlot(_checkpointNumber, _prover);
+    uint256 prepared;
+    assembly {
+      prepared := tload(slot)
+    }
+    require(prepared == 1, FirstProverNotPrepared(_checkpointNumber, _prover));
+    uint256 proven = ROLLUP.getProvenCheckpointNumber();
+    require(proven == _checkpointNumber, CheckpointNotJustProven(_checkpointNumber, proven));
+    address existing = $firstProver[_checkpointNumber];
+    require(existing == address(0), FirstProverAlreadyRecorded(_checkpointNumber, existing));
+
+    // Validate that `_proofLength` is exactly the position of `_checkpointNumber` within its
+    // epoch.
+    require(
+      _proofLength > 0 && _proofLength <= _checkpointNumber,
+      InvalidProofLengthForCheckpoint(_checkpointNumber, _proofLength)
+    );
+    uint256 epochNumber = Epoch.unwrap(ROLLUP.getEpochForCheckpoint(_checkpointNumber));
+    uint256 firstCheckpointInEpoch = _checkpointNumber - _proofLength + 1;
+    ProverClaimLib.assertFirstCheckpointInEpoch(ROLLUP, _checkpointNumber, epochNumber, firstCheckpointInEpoch);
+
+    // The prover must be in the submitter set the rollup recorded for the proofLength in the epoch.
+    require(
+      ROLLUP.getHasSubmitted(Epoch.wrap(epochNumber), _proofLength, _prover),
+      ProverDidNotSubmit(_prover, epochNumber, _proofLength)
+    );
+
+    $firstProver[_checkpointNumber] = _prover;
+    emit FirstProverRecorded(_checkpointNumber, _prover);
   }
 
   // ─── internals ───
 
   function _chainEnv() internal view returns (ProverClaimLib.ChainEnv memory) {
     return ProverClaimLib.ChainEnv({rollup: ROLLUP, outbox: OUTBOX, rollupVersion: ROLLUP_VERSION});
+  }
+
+  /// @dev Transient-storage slot for the `(checkpointNumber, prover)` prepare flag. Namespacing
+  ///      the slot avoids any collision with other transient uses inside this contract.
+  function _firstProverPrepareSlot(uint256 _checkpointNumber, address _prover) internal pure returns (bytes32) {
+    return keccak256(abi.encode("Pool.firstProverPrepared", _checkpointNumber, _prover));
   }
 
   function _settleTo(
