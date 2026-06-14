@@ -1,14 +1,16 @@
 name: infra-format
 
-# Format checks for the vendored oxide-infra tree: prettier for its yarn-project,
-# nargo fmt for its noir-projects. forge fmt for shared-l1 lives in
-# infra-shared-l1.yml alongside the build.
+# Format checks for the vendored oxide-infra tree, one job per toolchain (mirrors
+# the app's ci-format): forge fmt for shared-l1, prettier for its yarn-project,
+# nargo fmt for its noir-projects. Keeping forge fmt here rather than in the
+# shared-l1 build job means a formatting failure reports under "format", not "build".
 
 on:
   pull_request:
     paths:
       - "oxide-infra/**"
       - ".github/workflows/infra-format.yml"
+      - ".github/actions/setup-aztec-toolchain/action.yml"
   workflow_dispatch:
 
 permissions:
@@ -19,6 +21,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  forge-fmt:
+    name: forge fmt --check (oxide-infra/shared-l1)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up toolchain (foundry)
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-node: "false"
+          install-aztec: "false"
+
+      - name: forge fmt --check
+        working-directory: oxide-infra/shared-l1
+        run: forge fmt --check
+
   prettier:
     name: prettier --check (oxide-infra/yarn-project)
     runs-on: ubuntu-latest
