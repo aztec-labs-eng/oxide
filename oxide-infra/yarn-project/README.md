@@ -2,6 +2,13 @@
 
 TypeScript workspaces for oxide-infra.
 
+This is a **separate yarn workspace root** from the repo-root `yarn-project/` (its own
+`yarn install`, `.yarn/`, and lockfile) — the shared-infra subsystem's resolver/gateway stack,
+kept isolated from the per-version deploy workspace. Hoisting both under one top-level workspace
+was considered and deferred: the main motivation was single-sourcing the toolchain version pins
+(foundry / aztec), and the shared CI composite action (`.github/actions/setup-aztec-toolchain`)
+already does that, so a hoist would add cross-tree coupling for little remaining benefit.
+
 Workspaces (`@oxide/*`):
 
 - `resolver-lib/` — shared TypeScript resolution helpers for the off-chain resolver/gateway path.
