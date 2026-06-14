@@ -112,7 +112,7 @@ fi
 if aws s3api head-object --bucket "$REGISTRY_BUCKET" --key "$REGISTRY_KEY" >/dev/null 2>&1; then
   echo "  - s3://${REGISTRY_BUCKET}/${REGISTRY_KEY}: already exists, left untouched"
 else
-  printf '%s' '{"lanes":{},"current":null}' \
+  printf '%s' '{"schemaVersion":"2","versions":{}}' \
     | aws s3 cp - "s3://${REGISTRY_BUCKET}/${REGISTRY_KEY}" \
         --content-type application/json --sse aws:kms --sse-kms-key-id "$KMS_ALIAS" --no-progress >/dev/null
   echo "  - s3://${REGISTRY_BUCKET}/${REGISTRY_KEY}: seeded empty registry"

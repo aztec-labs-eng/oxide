@@ -22,7 +22,7 @@ locals {
   # account-level provisioning owned outside oxide-infra; every env just reads it.
   oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
 
-  # ECR repository names. The env's lanes push the EIF wrapper + proxy here.
+  # ECR repository names. The env's per-version deploys push the EIF wrapper + proxy here.
   ecr_tee_repo       = "oxide-tee"
   ecr_tee_proxy_repo = "oxide-tee-proxy"
 
@@ -512,8 +512,8 @@ check "deploy_role_arn_matches" {
 # Runtime-owned params are intentionally NOT managed here:
 #   - The shared L1 deploy writes /oxide/<env>/l1/{test-token-address,
 #     cert-manager,nitro-validator}.
-#   - The per-version deploy seeds per-lane /oxide/<env>/lanes/<lane>/{rollup-version,
-#     aztec-node-url,aztec-wiring} and writes outputs /oxide/<env>/lanes/<lane>/{portal,
+#   - The per-version deploy seeds per-version /oxide/<env>/versions/<version>/{rollup-version,
+#     aztec-node-url,aztec-wiring} and writes outputs /oxide/<env>/versions/<version>/{portal,
 #     l2-token,pcr0,verifiers,enclave-url}.
 # Terraform managing those would fight the deploy role's put-parameter writes.
 
@@ -523,7 +523,7 @@ module "shared_config" {
 
   parameters = {
     "l1/chain-id" = {
-      description = "L1 chain ID for this env (e.g. 11155111 = Sepolia, 31337 = local anvil). Shared across lanes."
+      description = "L1 chain ID for this env (e.g. 11155111 = Sepolia, 31337 = local anvil). Shared across versions."
       value       = local.l1_chain_id
     }
 

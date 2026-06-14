@@ -148,9 +148,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     const res = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
     const body = await res.Body!.transformToString('utf8');
     const parsed = JSON.parse(body) as Partial<EnvRegistry>;
-    // A conforming v2 object is used as-is; anything else (a hand-seeded placeholder, or an older
-    // tag-indexed document) carries nothing to preserve for this versions map, so seed fresh rather
-    // than crash. This also tolerates the bootstrap's `{"lanes":{}}`/`{}` placeholder seed.
+    // A conforming v2 object is used as-is; anything else (a `{}` or other hand-seeded placeholder,
+    // or an older tag-indexed document) carries nothing to preserve for this versions map, so seed
+    // fresh rather than crash. This also tolerates a legacy `{"lanes":{}}` placeholder in a bucket
+    // seeded before the bootstrap emitted the v2 shape.
     if (parsed && parsed.schemaVersion === '2' && parsed.versions) {
       registry = parsed as EnvRegistry;
     } else {

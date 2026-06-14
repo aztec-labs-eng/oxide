@@ -45,8 +45,8 @@ Runtime-owned SSM stays out of Terraform so the deploy role's `put-parameter`
 writes don't fight state:
 
 - The **shared L1 deploy** writes `/oxide/<env>/l1/{test-token-address,cert-manager,nitro-validator}`.
-- The **per-version deploy** seeds `/oxide/<env>/lanes/<lane>/{rollup-version,aztec-node-url,aztec-wiring}`
-  and writes outputs `/oxide/<env>/lanes/<lane>/{portal,l2-token,pcr0,verifiers,enclave-url}`.
+- The **per-version deploy** seeds `/oxide/<env>/versions/<version>/{rollup-version,aztec-node-url,aztec-wiring}`
+  and writes outputs `/oxide/<env>/versions/<version>/{portal,l2-token,pcr0,verifiers,enclave-url}`.
 
 It also never touches org-level resources (the AWS Org root, Identity Center,
 org CloudTrail/StackSets) — those belong to the management account.
@@ -183,7 +183,7 @@ aws secretsmanager put-secret-value --profile $AWS_PROFILE \
 Seed the env-registry object the per-version deploy appends to:
 
 ```bash
-echo '{"lanes":{},"current":null}' \
+echo '{"schemaVersion":"2","versions":{}}' \
   | aws s3 cp - s3://oxide-env-registry-dev/dev.json \
     --content-type application/json --sse aws:kms \
     --sse-kms-key-id alias/oxide-dev --profile $AWS_PROFILE
