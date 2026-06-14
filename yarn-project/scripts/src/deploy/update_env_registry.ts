@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { cliCredentialProvider } from '../lib/credentials.js';
 import { runAsScript } from '../lib/entrypoint.js';
-import { VersionState } from '../lib/state.js';
+import { type VersionDeployment, VersionState } from '../lib/state.js';
 import type { StepOpts } from './cli_args.js';
 
 // ajv + ajv-formats ship CommonJS default exports; under our TS settings the default-import is
@@ -65,24 +65,15 @@ function gitHead(): string {
 
 const SCHEMA_RELATIVE_PATHS = ['../generated/env-registry.schema.json'];
 
-interface DeploymentEntry {
+// The published entry is the on-chain deployment tuple plus the provenance fields the deploy can't
+// read back from chain (the version label, git sha, timestamp, and the two refund-circuit vk hashes).
+type DeploymentEntry = VersionDeployment & {
   version: string;
   gitSha: string;
   timestamp: string;
-  portal: string;
-  l2Token: string;
-  frozenNotesRefundVerifier: string;
-  frozenDepositRefundVerifier: string;
-  unprocessedDepositRefundVerifier: string;
-  certManager: string;
-  nitroValidator: string;
-  token: string;
-  pcr0: string;
-  enclaveUrl: string;
-  rollupVersion: string;
   frozenNotesRefundVkSha256: string;
   frozenDepositRefundVkSha256: string;
-}
+};
 
 interface VersionRecord {
   current: DeploymentEntry;
@@ -114,23 +105,13 @@ export async function run(opts?: StepOpts): Promise<void> {
   const frozenDepositRefundVkSha256 =
     parseStringFlag(process.argv, 'frozen-deposit-refund-vk-sha256') ?? vkSha256('frozen_deposit_refund');
 
-  // The bulk of the entry is the on-chain tuple, read back from version SSM.
+  // The bulk of the entry is the on-chain tuple, read back from version SSM; the rest is provenance.
   const tuple = await state.readDeployment();
   const entry: DeploymentEntry = {
     version,
     gitSha,
     timestamp: new Date().toISOString(),
-    portal: tuple.portal,
-    l2Token: tuple.l2Token,
-    frozenNotesRefundVerifier: tuple.frozenNotesRefundVerifier,
-    frozenDepositRefundVerifier: tuple.frozenDepositRefundVerifier,
-    unprocessedDepositRefundVerifier: tuple.unprocessedDepositRefundVerifier,
-    certManager: tuple.certManager,
-    nitroValidator: tuple.nitroValidator,
-    token: tuple.token,
-    pcr0: tuple.pcr0,
-    enclaveUrl: tuple.enclaveUrl,
-    rollupVersion: tuple.rollupVersion,
+    ...tuple,
     frozenNotesRefundVkSha256,
     frozenDepositRefundVkSha256,
   };
