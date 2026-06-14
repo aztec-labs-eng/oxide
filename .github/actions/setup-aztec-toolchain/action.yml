@@ -1,0 +1,97 @@
+name: Set up the Aztec toolchain
+description: >
+  Installs the toolchains the oxide CI jobs share — Node (+ corepack), Foundry, and the Aztec nightly
+  (aztec-nargo + bb) with its ~/.aztec cache. The Foundry and Aztec version pins live here so a bump
+  lands in one place instead of being copied across every workflow. Each toolchain is independently
+  toggleable, so a job pulls in only what it needs (e.g. forge-fmt wants Foundry only; prettier wants
+  Node only). Requires the repo to be checked out first.
+
+inputs:
+  install-node:
+    description: Install Node via actions/setup-node and enable corepack.
+    default: "true"
+  node-version:
+    # App workflows run on 24 (the version yarn-project targets); oxide-infra's workflows pin 20 and
+    # pass node-version: "20" until that tree is moved up. Kept per-job rather than forced equal.
+    description: Node major version to install when install-node is true.
+    default: "24"
+  install-foundry:
+    description: Install Foundry (forge / cast / anvil) at the pinned version.
+    default: "true"
+  foundry-version:
+    # Pinned to aztec @AZTEC_VERSION's bundled foundry (`install.aztec.network/<v>/versions` ->
+    # `foundry`). Aztec's TS deploy code was written against this forge's CLI surface and `forge fmt`
+    # drifts across versions, so every job stays on one foundry. Bump together with aztec-version.
+    description: Foundry version to install when install-foundry is true.
+    default: v1.4.1
+  install-aztec:
+    description: Install the Aztec nightly (aztec-nargo + bb) and add it to PATH. Requires Foundry.
+    default: "true"
+  aztec-version:
+    # Match yarn-project/*/package.json (@aztec/* deps) and noir-projects/*/Nargo.toml tags. Only
+    # this nightly ships the `aztec-nargo` shim the tree's bootstrap scripts expect on PATH.
+    description: Aztec toolchain version to install when install-aztec is true.
+    default: 4.3.0
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node ${{ inputs.node-version }}
+      if: inputs.install-node == 'true'
+      uses: actions/setup-node@v5
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Enable corepack
+      if: inputs.install-node == 'true'
+      shell: bash
+      run: corepack enable
+
+    - name: Install foundry ${{ inputs.foundry-version }}
+      # Foundry is also a hard prerequisite of the aztec installer (its install_foundry step needs
+      # forge on PATH already), so aztec-only jobs still install it here.
+      if: inputs.install-foundry == 'true'
+      uses: foundry-rs/foundry-toolchain@v1
+      with:
+        version: ${{ inputs.foundry-version }}
+
+    - name: Restore aztec toolchain cache
+      if: inputs.install-aztec == 'true'
+      id: aztec-cache
+      uses: actions/cache@v5
+      with:
+        path: ~/.aztec
+        # Keyed on the version so the cache invalidates the day the pin is bumped.
+        key: aztec-toolchain-${{ runner.os }}-${{ inputs.aztec-version }}
+        restore-keys: |
+          aztec-toolchain-${{ runner.os }}-
+
+    - name: Install aztec toolchain (aztec-nargo + bb)
+      if: inputs.install-aztec == 'true' && steps.aztec-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        NON_INTERACTIVE: "1"
+        AZTEC_VERSION: ${{ inputs.aztec-version }}
+      run: |
+        set -euo pipefail
+        curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
+        if [ ! -x "$HOME/.aztec/current/bin/aztec-nargo" ]; then
+          echo "aztec installer did not produce ~/.aztec/current/bin/aztec-nargo" >&2
+          ls -la "$HOME/.aztec" >&2 || true
+          ls -la "$HOME/.aztec/current/bin" >&2 || true
+          exit 1
+        fi
+
+    - name: Add aztec to PATH
+      # Versioned binaries live under ~/.aztec/versions/<v>/bin/ and are surfaced via
+      # ~/.aztec/current/bin/ (symlink to the active version). ~/.aztec/bin/ holds only aztec-up.
+      if: inputs.install-aztec == 'true'
+      shell: bash
+      run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
+
+    - name: Verify aztec-nargo
+      # Confirms the toolchain resolves on PATH, including on the cache-hit path where the install
+      # step's existence check above is skipped.
+      if: inputs.install-aztec == 'true'
+      shell: bash
+      run: aztec-nargo --version

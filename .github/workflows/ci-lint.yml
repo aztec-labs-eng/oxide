@@ -17,11 +17,6 @@ concurrency:
   group: ci-lint-${{ github.ref }}
   cancel-in-progress: true
 
-# Pinned to match `yarn-project/*/package.json` and
-# `noir-projects/*/Nargo.toml` — bump all three together.
-env:
-  AZTEC_VERSION: 4.3.0
-
 jobs:
   lint:
     name: lint @oxide/* workspaces
@@ -31,56 +26,8 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: actions/setup-node@v5
-        with:
-          node-version: "24"
-
-      - name: Enable corepack
-        run: corepack enable
-
-      - name: Install foundry
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          # Pin so forge build output (and any ABI codegen downstream) is reproducible.
-          version: v1.4.1
-
-      - name: Restore aztec toolchain cache
-        id: aztec-cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.aztec
-          # Keyed on AZTEC_VERSION so cache invalidates the day we bump
-          # the toolchain to match repo pins.
-          key: aztec-toolchain-${{ runner.os }}-${{ env.AZTEC_VERSION }}
-          restore-keys: |
-            aztec-toolchain-${{ runner.os }}-
-
-      - name: Install aztec toolchain (aztec-nargo + bb)
-        if: steps.aztec-cache.outputs.cache-hit != 'true'
-        # `install.aztec.network`'s `install_foundry` step needs foundry on
-        # PATH already (chicken/egg in CI runners); we pre-install via
-        # `foundry-rs/foundry-toolchain` above. Pin to the same nightly the
-        # rest of the repo pins (yarn-project deps + Nargo.toml tags); the
-        # stable channel installs the binary as bare `nargo` instead of
-        # `aztec-nargo`, which breaks `noir-projects/bootstrap.sh`.
-        run: |
-          set -euo pipefail
-          curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
-          if [ ! -x "$HOME/.aztec/current/bin/aztec-nargo" ]; then
-            echo "aztec installer did not produce ~/.aztec/current/bin/aztec-nargo" >&2
-            ls -la "$HOME/.aztec" >&2 || true
-            ls -la "$HOME/.aztec/current/bin" >&2 || true
-            exit 1
-          fi
-        env:
-          NON_INTERACTIVE: "1"
-          AZTEC_VERSION: ${{ env.AZTEC_VERSION }}
-
-      - name: Add aztec to PATH
-        # Versioned binaries live under `~/.aztec/versions/<version>/bin/` and
-        # are surfaced via `~/.aztec/current/bin/` (symlink to the active
-        # version). `~/.aztec/bin/` only contains `aztec-up` itself.
-        run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
+      - name: Set up toolchain (node + foundry + aztec)
+        uses: ./.github/actions/setup-aztec-toolchain
 
       - name: Restore yarn cache
         uses: actions/cache@v5

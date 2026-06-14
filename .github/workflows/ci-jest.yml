@@ -36,17 +36,10 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: actions/setup-node@v5
+      - name: Set up toolchain (node + foundry)
+        uses: ./.github/actions/setup-aztec-toolchain
         with:
-          node-version: "24"
-
-      - name: Enable corepack
-        run: corepack enable
-
-      - name: Install foundry
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.4.1
+          install-aztec: "false"
 
       - name: Restore yarn cache
         uses: actions/cache@v5
