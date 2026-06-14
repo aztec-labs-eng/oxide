@@ -24,9 +24,12 @@ resource "aws_s3_bucket" "this" {
   tags   = var.tags
 
   lifecycle {
-    # Bucket names are non-recyclable for 24h after deletion; force operators
-    # to opt in to destruction by overriding this at the module level.
-    prevent_destroy = false
+    # Every secure bucket holds durable state a stray `terraform destroy` should
+    # not take out — Terraform state, the env registry, built UI assets — and S3
+    # bucket names are non-recyclable for 24h after deletion. Decommissioning one
+    # is deliberate: remove this guard, then destroy. prevent_destroy can't be
+    # variable-driven, so it's uniform across every consumer.
+    prevent_destroy = true
   }
 }
 

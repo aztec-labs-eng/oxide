@@ -120,46 +120,38 @@ resource "aws_kms_alias" "tfstate" {
 
 # ---------- S3 state bucket ----------
 
-# tfsec:ignore:aws-s3-enable-bucket-logging Access logging on the state bucket would require a second log-destination bucket which itself would need logging — turtles all the way down. CloudTrail data events cover S3 access for forensics; this bucket is logging-free by design.
-resource "aws_s3_bucket" "tfstate" {
-  bucket = local.state_bucket_name
-
-  lifecycle {
-    prevent_destroy = true
-  }
+# Dedicated bucket for this env's Terraform state. secure-bucket supplies
+# versioning, SSE with the tfstate CMK, the full public-access block,
+# BucketOwnerEnforced, and prevent_destroy. No access logging by design: a log
+# bucket would itself need a log bucket (turtles all the way down), and
+# CloudTrail data events cover S3 access for forensics.
+module "tfstate_bucket" {
+  source      = "../modules/secure-bucket"
+  name        = local.state_bucket_name
+  kms_key_arn = aws_kms_key.tfstate.arn
 }
 
-resource "aws_s3_bucket_versioning" "tfstate" {
-  bucket = aws_s3_bucket.tfstate.id
-  versioning_configuration {
-    status = "Enabled"
-  }
+# Map the previously-inlined state-bucket resource addresses onto the
+# secure-bucket module so the live bucket is renamed in state, never recreated.
+moved {
+  from = aws_s3_bucket.tfstate
+  to   = module.tfstate_bucket.aws_s3_bucket.this
 }
-
-resource "aws_s3_bucket_server_side_encryption_configuration" "tfstate" {
-  bucket = aws_s3_bucket.tfstate.id
-  rule {
-    apply_server_side_encryption_by_default {
-      sse_algorithm     = "aws:kms"
-      kms_master_key_id = aws_kms_key.tfstate.arn
-    }
-    bucket_key_enabled = true
-  }
+moved {
+  from = aws_s3_bucket_versioning.tfstate
+  to   = module.tfstate_bucket.aws_s3_bucket_versioning.this
 }
-
-resource "aws_s3_bucket_public_access_block" "tfstate" {
-  bucket                  = aws_s3_bucket.tfstate.id
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
+moved {
+  from = aws_s3_bucket_server_side_encryption_configuration.tfstate
+  to   = module.tfstate_bucket.aws_s3_bucket_server_side_encryption_configuration.this
 }
-
-resource "aws_s3_bucket_ownership_controls" "tfstate" {
-  bucket = aws_s3_bucket.tfstate.id
-  rule {
-    object_ownership = "BucketOwnerEnforced"
-  }
+moved {
+  from = aws_s3_bucket_public_access_block.tfstate
+  to   = module.tfstate_bucket.aws_s3_bucket_public_access_block.this
+}
+moved {
+  from = aws_s3_bucket_ownership_controls.tfstate
+  to   = module.tfstate_bucket.aws_s3_bucket_ownership_controls.this
 }
 
 # ---------- DynamoDB lock table ----------
