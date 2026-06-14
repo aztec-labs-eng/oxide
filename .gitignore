@@ -2,7 +2,7 @@ node_modules/
 dest/
 target/
 out/
-.tsbuildinfo
+*.tsbuildinfo
 .yarn/cache
 .yarn/install-state.gz
 .yarn/build-state.yml
@@ -15,6 +15,11 @@ codegenCache.json
 .eslintcache
 .local-certs/
 *.local.md
+
+# Editor / OS
+.DS_Store
+*.swp
+.vscode/
 
 # Local deploy/usage-flow runtime scratch: PXE + wallet state written next to the orchestrator, the
 # usage-flow refund-residual records, and rotated-out stale account stores.

@@ -1,3 +1,8 @@
+# oxide-infra-specific ignores only. The generic globs (node_modules, dest, out,
+# target, .yarn/*, *.tsbuildinfo, .eslintcache, .pnp.*, editor/OS, *.local.md) live
+# in the repo-root .gitignore and apply here too — gitignore patterns without a
+# leading slash match at every depth.
+
 # Terraform working dirs + state. The provider lock (.terraform.lock.hcl) is
 # committed; everything else here is local/ephemeral. The `.terraform.*` glob also
 # covers per-env data dirs (TF_DATA_DIR=.terraform.<env>) used to keep a co-resident
@@ -24,39 +29,12 @@ terraform.rc
 # file would point at. Committing it (the "on" form) would break that first apply.
 bootstrap/backend.s3.tf
 
-# Editor / OS
-.DS_Store
-*.swp
-.vscode/
-
-*.local.md
-
-# Yarn
-**/.yarn/*
-!**/.yarn/patches
-!**/.yarn/plugins
-!**/.yarn/releases
-!**/.yarn/sdks
-!**/.yarn/versions
-.pnp.*
-
-# TS
-
-**/dest/
-**/.eslintcache
-*.tsbuildinfo
-
-
-# Node deps (restored by `yarn install`).
-node_modules/
-
-# Forge build + run artifacts. SSM is the record of deployed addresses, not broadcast/.
-out/
+# Forge run artifacts under shared-l1/. The root .gitignore scopes cache/ +
+# broadcast/ to l1-contracts/, so the shared-l1 forge project needs them here.
+# (Generic out/ is already covered by root.) SSM is the record of deployed
+# addresses, not broadcast/.
 cache/
 broadcast/
 
 # Local env overrides.
 .env
-
-# Noir
-target
