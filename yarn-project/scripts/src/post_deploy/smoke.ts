@@ -10,6 +10,7 @@ import * as accountStore from '../lib/account_store.js';
 import {
   type DeployEnv,
   hydrateProcessEnvFor,
+  isAwsEnv,
   parseEnvFlag,
   parseStringFlag,
   readDevL2OperatorAddress,
@@ -58,7 +59,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   let alias: string;
   let tuple: DeploymentTuple;
-  if (env === 'dev' || env === 'mitch') {
+  if (isAwsEnv(env)) {
     console.log(`--env ${env}: hydrating version '${version}' from SSM + Secrets Manager...`);
     await hydrateProcessEnvFor(env, version);
     // hydrate exported the version outputs + shared handles into process.env.
@@ -98,7 +99,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // The L2 operator account is the same one `ensure_l2_account` pinned in version SSM. Mirror it
   // into .accounts/ so setupContext's standard load path picks it up. Idempotent.
-  if (env === 'dev' || env === 'mitch') {
+  if (isAwsEnv(env)) {
     await mirrorOperatorFromSsm(env, version, alias);
   }
 

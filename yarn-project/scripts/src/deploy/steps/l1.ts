@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { createPublicClient, http } from 'viem';
 
-import { parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
+import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
 import { runAsScript } from '../../lib/entrypoint.js';
 import { VersionState } from '../../lib/state.js';
 import type { StepOpts } from '../cli_args.js';
@@ -46,8 +46,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   const plan = opts?.plan ?? process.argv.includes('--plan');
   const autoYes = process.argv.includes('--yes');
 
-  if (env !== 'dev' && env !== 'mitch') {
-    throw new Error(`01-l1: only the AWS envs (dev, mitch) are wired today (got --env ${env}).`);
+  if (!isAwsEnv(env)) {
+    throw new Error(`01-l1: requires an AWS env (dev/mitch/staging), got --env ${env}.`);
   }
   if (!version) {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);

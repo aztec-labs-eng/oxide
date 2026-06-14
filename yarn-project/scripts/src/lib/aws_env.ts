@@ -30,6 +30,17 @@ export function requireDeployEnv(value: string): DeployEnv {
 }
 
 /**
+ * True for every AWS-backed env (`dev`, `mitch`, `staging`) — anything that pulls its config from
+ * `/oxide/<env>/…` SSM + Secrets rather than from local dotenv; `local` is the only env it returns
+ * false for. Use this for the "is this an AWS deploy?" branch instead of enumerating env literals so
+ * a newly added AWS env (and `staging`) is never accidentally omitted. Returns a plain boolean, not
+ * a type guard, so the defensive `else if (env !== 'local')` arms downstream still type-check.
+ */
+export function isAwsEnv(env: DeployEnv): boolean {
+  return env !== 'local';
+}
+
+/**
  * Read `--env <value>` from argv and validate it. Defaults to `local` when the flag is absent.
  * Throws on any unknown value — including `prod`.
  */

@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
+import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { cliCredentialProvider } from '../lib/credentials.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { VersionState } from '../lib/state.js';
@@ -96,8 +96,8 @@ interface EnvRegistry {
 
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
-  if (env !== 'dev' && env !== 'mitch') {
-    throw new Error(`update_env_registry: only the AWS envs (dev, mitch) are wired today (got --env ${env}).`);
+  if (!isAwsEnv(env)) {
+    throw new Error(`update_env_registry: requires an AWS env (dev/mitch/staging), got --env ${env}.`);
   }
   const version = opts?.version ?? requireFlag('version');
   const state = VersionState.forEnv(env, version);

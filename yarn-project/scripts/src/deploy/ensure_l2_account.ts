@@ -6,6 +6,7 @@ import * as accountStore from '../lib/account_store.js';
 import {
   devL2OperatorParam,
   hydrateProcessEnvFor,
+  isAwsEnv,
   parseEnvFlag,
   parseStringFlag,
   readDevL2OperatorAddress,
@@ -41,8 +42,8 @@ import type { StepOpts } from './cli_args.js';
 
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
-  if (env !== 'dev' && env !== 'mitch') {
-    throw new Error(`ensure_l2_account: only the AWS envs (dev, mitch) are wired today (got --env ${env}).`);
+  if (!isAwsEnv(env)) {
+    throw new Error(`ensure_l2_account: requires an AWS env (dev/mitch/staging), got --env ${env}.`);
   }
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   if (!version) {

@@ -16,7 +16,7 @@ import type { SecpPublicKey } from '@oxide/oxide-lib/types.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { hydrateProcessEnvFor, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
+import { hydrateProcessEnvFor, isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { expectL1Success } from '../lib/l1_tx.js';
 import { getOrCreateAccount, setupContext } from '../lib/setup.js';
@@ -75,7 +75,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const registrationBlockFlag = parseStringFlag(process.argv, 'registration-block');
   const registrationBlock = registrationBlockFlag !== undefined ? BigInt(registrationBlockFlag) : undefined;
 
-  if (env === 'dev' || env === 'mitch') {
+  if (isAwsEnv(env)) {
     if (!version) {
       throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
     }
@@ -156,7 +156,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // Cross-check the attestation's PCR0 against the EIF-time measurement captured during host
   // staging (03-enclave wrote it to SSM at `/oxide/<env>/versions/<version>/pcr0`).
-  if ((env === 'dev' || env === 'mitch') && version) {
+  if (isAwsEnv(env) && version) {
     const expectedPcr0Hex = await VersionState.forEnv(env, version).getPcr0();
     if (!expectedPcr0Hex) {
       throw new Error(
@@ -371,7 +371,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     await driveUntilL1ToL2Ready(node, wallet, paymentMethod, messageKey, { timeoutSeconds: 30 * 60 });
     console.log('  ready.');
 
-    const senderAlias = env === 'dev' || env === 'mitch' ? `operator-${version}` : LOCAL_DEPLOYER_ALIAS;
+    const senderAlias = isAwsEnv(env) ? `operator-${version}` : LOCAL_DEPLOYER_ALIAS;
     const sender = await getOrCreateAccount(senderAlias, wallet, paymentMethod);
 
     console.log(`Calling consume_signer_registration on L2 as ${senderAlias} (sponsored fee, real proof, ~10s)...`);
