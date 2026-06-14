@@ -24,11 +24,11 @@ pragma solidity ^0.8.15;
 
 // adapted from https://github.com/JonahGroendal/asn1-decode/tree/master
 
-// Vendored fork of nitro-validator's `Asn1Decode` (lib/nitro-validator/src/Asn1Decode.sol). The one
-// divergence is `uint384At`: it right-aligns a DER INTEGER shorter than 48 bytes — a P-384 r/s whose
-// top byte is 0x00 (~1/256 per component) — into the 48-byte field element, where upstream misplaces
-// the implied leading zero and corrupts the value. The Jacobian `CertManager` imports this copy so
-// leaf-cert signature verification accepts those certificates.
+// Vendored copy of nitro-validator's `Asn1Decode` (lib/nitro-validator/src/Asn1Decode.sol), imported
+// directly by the Jacobian `CertManager` so it is compiled into the build. Its `uint384At` right-aligns
+// a DER INTEGER shorter than 48 bytes — a P-384 r/s whose top byte is 0x00 (~1/256 per component) —
+// into the 48-byte field element, keeping the implied leading zeros in `hi` so the two halves stay
+// consistent and leaf-cert signature verification accepts those certificates.
 
 import {LibBytes} from "@nitro-validator/LibBytes.sol";
 
