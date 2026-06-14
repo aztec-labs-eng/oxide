@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /**
@@ -5,10 +6,26 @@ import { fileURLToPath } from 'node:url';
  * run directly (`node foo.js`), not imported by another module. Lets a step file stay runnable
  * standalone (the `yarn deploy:*` / `yarn smoke` local flows) while also exporting its run function
  * for `cli.ts` to call in-process without triggering a second execution on import.
+ *
+ * `process.argv[1]` is the path as invoked, while `import.meta.url` is realpath-resolved by Node, so a
+ * direct string compare returns false when the script is reached through a symlink (e.g. a worktree
+ * symlinked into another directory). That would silently skip `main()` and exit 0. Fall back to a
+ * realpath compare so both sides resolve to the same file and the entry point is still detected.
  */
 export function isMainModule(metaUrl: string): boolean {
   const entry = process.argv[1];
-  return entry !== undefined && entry === fileURLToPath(metaUrl);
+  if (entry === undefined) {
+    return false;
+  }
+  const modulePath = fileURLToPath(metaUrl);
+  if (entry === modulePath) {
+    return true;
+  }
+  try {
+    return realpathSync(entry) === realpathSync(modulePath);
+  } catch {
+    return false;
+  }
 }
 
 /** Run `fn` only when `metaUrl`'s module is the process entry point, with the standard error tail. */
