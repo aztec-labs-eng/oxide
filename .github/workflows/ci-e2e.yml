@@ -167,6 +167,7 @@ jobs:
           - e2e_frozen_deposit_refund
           - e2e_unprocessed_deposit_refund
           - e2e_tipped_withdrawal
+          - e2e_asserted_token_skip_validation
     steps:
       - uses: actions/setup-node@v5
         with:
