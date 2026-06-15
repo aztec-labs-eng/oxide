@@ -40,7 +40,7 @@ docker pull aztecprotocol/aztec:5.0.0-nightly.20260528
 
 - **v4** = this checkout (branch `mitch/oxide-mitch-env`, Aztec 4.3.0, owns `migration/` + vendored `oxide-infra/`). `OXIDE_V4_DIR` defaults to `~/apps/oxide`, so: `ln -sfn <checkout> ~/apps/oxide`.
 - **v5** = git worktree, path name `oxide-v5` is required by `OXIDE_V5_DIR`: `git worktree add ~/apps/oxide-v5 mitch/jan-v5-rebased` (Aztec 5.0.0-nightly.20260528).
-- **harness** = `git clone https://github.com/just-mitch/migration-test-infra ~/apps/migration-test-infra`. Its `scripts/lib.sh` already defaults to v4=4.3.0 / v5=5.0.0-nightly.20260528 — do NOT add a `.env` (the `.env.example`'s 20260601 is the older single-version variant).
+- **harness** = vendored in-tree at `migration/harness` (a frozen snapshot of `just-mitch/migration-test-infra`); `HARNESS_DIR` defaults there, so there is nothing to clone. Its `scripts/lib.sh` defaults to v4=4.3.0 / v5=5.0.0-nightly.20260528 and the harness runs from those defaults — no `.env` needed.
 
 ## 5. Auth + PATH
 

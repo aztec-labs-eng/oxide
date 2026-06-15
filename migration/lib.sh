@@ -13,8 +13,10 @@ set -euo pipefail
 # ── Tree locations (override via env to relocate) ─────────────────────────────
 OXIDE_V4_DIR="${OXIDE_V4_DIR:-$HOME/apps/oxide}"
 OXIDE_V5_DIR="${OXIDE_V5_DIR:-$HOME/apps/oxide-v5}"
-HARNESS_DIR="${HARNESS_DIR:-$HOME/apps/migration-test-infra}"
 MIGRATION_DIR="$OXIDE_V4_DIR/migration"
+# The harness is vendored in-tree (migration/harness) — a frozen snapshot of just-mitch/migration-test-infra.
+# Override HARNESS_DIR to point at an out-of-tree clone instead.
+HARNESS_DIR="${HARNESS_DIR:-$MIGRATION_DIR/harness}"
 
 # ── Deploy identity (locked, see the plan's "Identity / substrate") ───────────
 ENV_NAME="${ENV_NAME:-dev}"

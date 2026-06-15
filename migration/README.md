@@ -10,7 +10,7 @@ The entrypoint is [`run.sh`](./run.sh). It drives three trees in order and is fa
 
 | Tree | Path (override via env) | Role |
 |---|---|---|
-| Harness | `~/apps/migration-test-infra` | anvil (chain 31337) + Aztec **4.3.0** shared L1 / v4 rollup + **5.0.0-nightly.20260528** v5 rollup in one shared registry + node-v4 (:8080) + node-v5 (:8081) + chain driver (proves both rollups and populates the L1 Outbox per epoch) |
+| Harness | `migration/harness` (in-tree, `HARNESS_DIR`) | anvil (chain 31337) + Aztec **4.3.0** shared L1 / v4 rollup + **5.0.0-nightly.20260528** v5 rollup in one shared registry + node-v4 (:8080) + node-v5 (:8081) + chain driver (proves both rollups and populates the L1 Outbox per epoch) |
 | v4 oxide | `~/apps/oxide` (Aztec 4.3.0 deps) | deploys + uses v4 oxide; drains the v4 refunds |
 | v5 oxide | `~/apps/oxide-v5` (Aztec 5.0.0 deps) | deploys + uses v5 oxide |
 
@@ -82,4 +82,4 @@ migration/run.sh --only teardown --teardown
 (cd ~/apps/oxide-v5 && deploy/deploy teardown --env mitch --version v5 --yes)
 ```
 
-Tear the harness down with `make clean` in `~/apps/migration-test-infra`.
+Tear the harness down with `make clean` in `migration/harness` (or `run_in "$HARNESS_DIR" make clean`).
