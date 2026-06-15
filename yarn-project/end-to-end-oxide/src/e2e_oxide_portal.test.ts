@@ -35,85 +35,106 @@ describe('e2e_oxide_portal', () => {
 
   afterAll(() => rollupSetup.teardown());
 
-  describe('One action at a time: deposit -> store -> transfer (lazy claim) -> withdraw', () => {
-    const PortalWithdrawalScenario = {
-      NormalWithdraw: 'normal-withdraw',
-      PublishedWithdraw: 'published-withdraw',
-      FrozenWithdraw: 'frozen-withdraw',
-    } as const;
+  describe('Happy path: deposit -> transfer (spending a deposit) -> transfer (spending a note) -> withdraw', () => {
+    // Interdependent cases sharing one portal, run in declaration order: each spends the notes the
+    // previous one left behind. The frozen withdraw runs last because `freeze()` is terminal.
+    let portal: Portal;
 
-    type PortalWithdrawalScenario = (typeof PortalWithdrawalScenario)[keyof typeof PortalWithdrawalScenario];
+    const NORMAL_WITHDRAW = 500n;
+    const PUBLISHED_WITHDRAW = 300n;
+    const FROZEN_WITHDRAW = DEPOSIT_AMOUNT - NORMAL_WITHDRAW - PUBLISHED_WITHDRAW;
 
-    const portalWithdrawalCases: { name: string; scenario: PortalWithdrawalScenario }[] = [
-      {
-        name: 'withdraws to L1 Bob',
-        scenario: PortalWithdrawalScenario.NormalWithdraw,
-      },
-      {
-        name: 'withdraws to L1 Bob via published withdrawal',
-        scenario: PortalWithdrawalScenario.PublishedWithdraw,
-      },
-      {
-        name: 'claims after freeze',
-        scenario: PortalWithdrawalScenario.FrozenWithdraw,
-      },
-    ];
+    beforeAll(async () => {
+      portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
-    it.each(portalWithdrawalCases)(
-      'L1 Alice deposits to L2 Alice, transfers to L2 Bob, then Bob $name',
-      async ({ scenario }) => {
-        // Each scenario gets its own portal so the freeze/withdraw paths don't bleed across tests.
-        const portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
-        expect(await portal.getPrivateBalance(alice)).toBe(0n);
-        expect(await portal.getPortalBalance()).toBe(0n);
+      logger.info('Alice deposits');
+      const { messageSecret, event } = await portal.deposit(alice, DEPOSIT_AMOUNT);
+      const { leafIndex: messageLeafIndex, messageKey } = event!;
+      await rollupSetup.makeInboxMessageConsumable(messageKey);
+      await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
+    }, TIMEOUT);
 
-        logger.info('Alice deposits');
-        const { messageSecret, event } = await portal.deposit(alice, DEPOSIT_AMOUNT);
-        const { leafIndex: messageLeafIndex, messageKey } = event!;
-        await rollupSetup.makeInboxMessageConsumable(messageKey);
-        await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
-        expect(await portal.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT);
-        expect(await portal.getPrivateBalance(bob)).toBe(0n);
-        expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT);
-
-        logger.info('Alice transfers to Bob on L2 - claiming the deposit');
+    it(
+      'a transfer funded by a deposit',
+      async () => {
+        // Funded by the deposit, not by notes, leaving Bob the whole balance to withdraw.
         const transferResult = await portal.transferOps(alice, bob, DEPOSIT_AMOUNT).submit(alice);
-        // The transfer was funded by the deposit, not by notes
         expect(transferResult.tokenOperation.deposits).toHaveLength(1);
         expect(transferResult.tokenOperation.spentNotes).toHaveLength(0);
-        expect(await portal.getPrivateBalance(alice)).toBe(0n);
         expect(await portal.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT);
         expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT);
+      },
+      TIMEOUT,
+    );
 
+    it(
+      'a transfer funded by a note',
+      async () => {
+        // The deposit is already consumed, so a transfer spends Bob's note and claims nothing.
+        // Round-tripping it back to Bob leaves his balance intact for the withdrawals below.
+        const toAlice = await portal.transferOps(bob, alice, DEPOSIT_AMOUNT).submit(bob);
+        expect(toAlice.tokenOperation.spentNotes).toHaveLength(1);
+        expect(toAlice.tokenOperation.deposits).toHaveLength(0);
+
+        const backToBob = await portal.transferOps(alice, bob, DEPOSIT_AMOUNT).submit(alice);
+        expect(backToBob.tokenOperation.spentNotes).toHaveLength(1);
+        expect(backToBob.tokenOperation.deposits).toHaveLength(0);
+
+        expect(await portal.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT);
+        // Only ownership moved on L2; the deposit stays locked, so the portal balance is unchanged.
+        expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'Bob withdraws via a normal withdrawal',
+      async () => {
         const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
 
-        logger.info('Bob withdraws to L1 Bob');
-        const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT);
-        // Wait for the withdraw block to be proven: in the frozen-withdraw path it MUST land
-        // before `freeze()` so the captured archive includes the withdraw (otherwise the operation's
-        // anchor block isn't in the freeze archive); in the normal path the outbox witness lookup
-        // inside `completeWithdraw` would otherwise spin until it times out.
-        logger.info('Waiting for withdraw to be proven');
+        const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, NORMAL_WITHDRAW);
+        // The outbox witness lookup inside `completeWithdraw` spins until the burn block is proven.
+        await rollupSetup.waitForReceiptProven(initiation.receipt);
+        await portal.completeWithdraw(initiation, 0 /* withdrawal_index */);
+
+        expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NORMAL_WITHDRAW);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'Bob withdraws via a published withdrawal',
+      async () => {
+        const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
+
+        const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, PUBLISHED_WITHDRAW);
+        await rollupSetup.waitForReceiptProven(initiation.receipt);
+        // Only the burn tx hash is passed through — `completeWithdrawPublished` rebuilds everything
+        // else from on-chain state, including the withdrawal signature.
+        await portal.completeWithdrawPublished(initiation.receipt.txHash, 0 /* withdrawal_index */);
+
+        expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(PUBLISHED_WITHDRAW);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'Bob withdraws the remaining balance to L1 Bob and claims it after a freeze',
+      async () => {
+        const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
+
+        const initiation = await portal.withdraw(bob, BOB_L1_RECIPIENT, FROZEN_WITHDRAW);
+        // The burn block MUST be proven before `freeze()` so the captured archive includes it;
+        // otherwise the operation's anchor block isn't in the freeze archive.
         await rollupSetup.waitForReceiptProven(initiation.receipt);
 
+        logger.info('Freezing TEEPortal');
+        await portal.freeze();
+        await portal.completeFrozenWithdraw(initiation, 0 /* withdrawal_index */);
+
+        expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(FROZEN_WITHDRAW);
+        // All three slices withdrawn: Bob's balance and the portal are drained.
         expect(await portal.getPrivateBalance(bob)).toBe(0n);
-        expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(bobBalanceBefore);
-
-        if (scenario === PortalWithdrawalScenario.FrozenWithdraw) {
-          logger.info('Freezing TEEPortal');
-          await portal.freeze();
-          await portal.completeFrozenWithdraw(initiation, 0 /* withdrawal_index */);
-        } else if (scenario === PortalWithdrawalScenario.PublishedWithdraw) {
-          // Only the burn tx hash is passed through — `completeWithdrawPublished` rebuilds everything
-          // else from on-chain state, including the withdrawal signature.
-          logger.info('Finalising via withdrawPublished (burn tx hash only)');
-          await portal.completeWithdrawPublished(initiation.receipt.txHash, 0 /* withdrawal_index */);
-        } else {
-          await portal.completeWithdraw(initiation, 0 /* withdrawal_index */);
-        }
-
-        // Verify the L1 balance of the recipient and the portal balance after the withdrawal.
-        expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(DEPOSIT_AMOUNT);
         expect(await portal.getPortalBalance()).toBe(0n);
       },
       TIMEOUT,

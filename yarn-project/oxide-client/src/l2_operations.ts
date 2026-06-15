@@ -145,11 +145,6 @@ export async function submit(
   // 2. Effects collection (filters offchain effects by contract address).
   const collected = collectTokenEffects(contract.address, simResult.offchainEffects);
 
-  // Portal assertions: each lazily claimed deposit (reported by the spends' `ClaimEffect`s, whose
-  // `messageHash` is the inbox message key) needs an inbox membership witness fetched from the
-  // node. Withdrawals flow through the offchain `WithdrawalEffect` the collector already parsed
-  // (with the contract-derived per-withdrawal randomness), so no handrolled withdrawals
-  // accumulator here.
   const deposits: DepositClaim[] = [];
   for (const claim of collected.claims) {
     const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, claim.messageHash);
