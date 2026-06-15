@@ -48,6 +48,16 @@ migration/run.sh --steps
 
 Each step is fail-fast: a non-zero exit aborts the run. The harness `up` is idempotent and `deploy/deploy` supports `--from <step>`, so re-running after a transient failure is safe.
 
+### Running isolated in a shared env
+
+`VERSION_LABEL_V4` / `VERSION_LABEL_V5` (default `v4` / `v5`) rename the per-version deploy state so two developers can run the migration concurrently against the same AWS env without colliding. The label is what each version's `deploy/deploy --version` scopes by: the `/oxide/<env>/versions/<label>/*` SSM tree, the `operator-<label>` L2 operator account, and the `oxide-tee-<env>-<label>-host` EC2 instance.
+
+```bash
+VERSION_LABEL_V4=mitch-v4 VERSION_LABEL_V5=mitch-v5 migration/run.sh --teardown
+```
+
+The harness is a local single anvil and is unaffected: its `state/addresses.json` keys and node ports stay `v4` / `v5` (the orchestrator reads them by that fixed "slot", independent of the deploy label). The shared `/oxide/<env>/l1/*` handles are deterministic and idempotent, so they are also not namespaced per developer.
+
 ## Step sequence
 
 | # | Step | What runs |
