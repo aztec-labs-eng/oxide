@@ -132,7 +132,7 @@ pub contract AssertedToken {
             + crate::unclaimed::unclaimed_balance(self.context.this_address(), owner)
     }
 
-    /// Verifies if a deposit is not spent and legitimate and stores it in capsule for later processing.
+    /// Verifies if a deposit is legitimate and stores it in a capsule for later processing.
     #[external("utility")]
     unconstrained fn store_unclaimed_deposit(
         inbox_index: Field,
@@ -368,6 +368,11 @@ pub contract AssertedToken {
         }
 
         let portal = self.storage.portal_address.read();
+
+        // We are tracking missing here and getting only the lowest number of necessary deposits for it as due to
+        // per-withdrawal caps that are likely to get implemented we want to minimize the size of the resulting change
+        // note.
+        // TODO(GK-592): If withdrawal cap is abandoned then drop this.
         let missing = if subtracted < amount {
             amount - subtracted
         } else {

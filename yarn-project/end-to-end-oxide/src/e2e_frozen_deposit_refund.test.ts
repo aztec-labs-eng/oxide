@@ -2,9 +2,8 @@
 // `FrozenDepositRefundVerifier.sol::HonkVerifier` against a frozen archive:
 // a depositor whose L1->L2 deposit message was never claimed on L2 before freeze should be
 // able to recover their locked L1 ERC20 via `TEEPortal.refundFrozenDeposit`. A depositor
-// whose deposit *was* claimed on L2 (consumed by a lazy-claiming spend) cannot use this route —
-// the claim nullifier is in the L2 nullifier tree at the freeze archive, so proof generation
-// fails before any L1 call.
+// whose deposit *was* claimed on L2 cannot use this route — the claim nullifier is in the L2
+// nullifier tree at the freeze archive, so proof generation fails before any L1 call.
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
