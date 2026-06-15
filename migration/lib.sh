@@ -25,6 +25,16 @@ export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
 export AWS_REGION="$AWS_DEFAULT_REGION"
 export AWS_PAGER=""
 
+# ── Per-version deploy labels (the shared-env isolation axis) ─────────────────
+# The label passed to `deploy/deploy --version` scopes everything namespaced per version in the shared
+# AWS account: the /oxide/$ENV_NAME/versions/<label>/* SSM tree, the operator-<label> L2 account, and the
+# oxide-tee-$ENV_NAME-<label>-host EC2 instance. Default v4/v5 (no change for existing callers); override
+# (e.g. VERSION_LABEL_V4=mitch-v4) so two developers can drive the migration concurrently in one env
+# without colliding on that per-version state. These are independent of the harness "slot" (v4/v5): the
+# harness is a local single anvil whose addresses.json keys and node ports stay v4/v5 regardless.
+VERSION_LABEL_V4="${VERSION_LABEL_V4:-v4}"
+VERSION_LABEL_V5="${VERSION_LABEL_V5:-v5}"
+
 # ── Harness node URLs + the genesis SponsoredFPC each node funds drives with ──
 NODE_V4_URL="${NODE_V4_URL:-http://localhost:8080}"
 NODE_V5_URL="${NODE_V5_URL:-http://localhost:8081}"
@@ -208,16 +218,16 @@ dump_env() {
 #
 # Both scripts are idempotent: publish short-circuits if the pinned class is already on-chain, and fund
 # short-circuits once the balance is at/above MIN_FEE_JUICE — so re-running this step is safe. The payer
-# (the throwaway publish/claim txs' sponsor) and the fee-asset handler both come from the harness state,
-# so this needs no hand-pinned address. `.env` (regenerated from SSM) supplies ETHEREUM_HOST + the L1
-# funder key the fund step bridges with.
-#   publish_and_fund_fpc <repo> <version> <node_url> <pinned_fpc> [extra env KEY=VAL ...]
+# (the throwaway publish/claim txs' sponsor) and the fee-asset handler come from the harness state (keyed
+# by the local <slot>), while `.env` is regenerated from the deploy <label>'s SSM and supplies
+# ETHEREUM_HOST + the L1 funder key the fund step bridges with.
+#   publish_and_fund_fpc <repo> <slot> <label> <node_url> <pinned_fpc> [extra env KEY=VAL ...]
 publish_and_fund_fpc() {
-  local repo="$1" version="$2" node_url="$3" pinned="$4"; shift 4
+  local repo="$1" slot="$2" label="$3" node_url="$4" pinned="$5"; shift 5
   local payer handler
-  payer="$(filler_payer "$version")"
+  payer="$(filler_payer "$slot")"
   handler="$(fee_asset_handler)"
-  dump_env "$repo" "$version"
+  dump_env "$repo" "$label"
   log "publishing + funding pinned SponsoredFPC $pinned on $node_url (payer $payer)"
   ( cd "$repo/yarn-project/scripts" &&
     yarn build &&

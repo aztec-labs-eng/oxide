@@ -33,6 +33,12 @@
 #   migration/run.sh --dry-run         # print the selected step plan without running anything
 #   migration/run.sh --steps           # list the step names and exit
 #
+# Isolation in a shared env: VERSION_LABEL_V4 / VERSION_LABEL_V5 (default v4/v5) rename the per-version
+# deploy state — SSM /oxide/$ENV_NAME/versions/<label>/*, the operator-<label> L2 account, and the
+# oxide-tee-$ENV_NAME-<label>-host EC2 instance — so two developers can run concurrently in one env
+# without colliding. The harness (a local single anvil) is unaffected and keeps its v4/v5 slots.
+#   VERSION_LABEL_V4=mitch-v4 VERSION_LABEL_V5=mitch-v5 migration/run.sh --teardown
+#
 # Each step is fail-fast: a non-zero exit aborts the run. Steps are idempotent/resumable where the
 # underlying tooling is (harness `up` is idempotent; `deploy/deploy` supports `--from <step>`).
 
@@ -98,36 +104,39 @@ do_shared_l1() {
 }
 
 # Deploy one oxide version end-to-end on its worktree: seed → publish + fund the pinned SponsoredFPC →
-# full deploy (01→06). Trailing `KEY=VAL` args become an env prefix on the seed + deploy invocations; v4
-# uses it to pin the 4.3.0 nargo/bb toolchain its build needs, v5 builds with the current toolchain and
-# passes none. The two versions deploy serially (never concurrently) so they don't collide on the shared
-# deployer's anvil nonce.
+# full deploy (01→06). Two version identifiers are in play: <slot> is the local harness rollup (v4/v5),
+# which keys the harness addresses.json + node; <label> is the deploy/SSM/EC2 version label that names
+# the per-version state in the shared AWS account. They are equal by default and diverge only when a
+# developer overrides VERSION_LABEL_V*. Trailing `KEY=VAL` args become an env prefix on the seed + deploy
+# invocations; v4 uses it to pin the 4.3.0 nargo/bb toolchain its build needs, v5 builds with the current
+# toolchain and passes none. The two versions deploy serially (never concurrently) so they don't collide
+# on the shared deployer's anvil nonce.
 deploy_version() {
-  local dir="$1" version="$2" node_url="$3" seed_fpc="$4"; shift 4
+  local dir="$1" slot="$2" label="$3" node_url="$4" seed_fpc="$5"; shift 5
   require_aws
   # On a freshly-`make up`'d anvil a prior run's per-version deploy outputs (portal, l2-token, …) are
   # codeless; left in SSM they make 01-l1/02-l2 short-circuit and 04-register fail. Drop them when the
   # portal isn't live on this anvil so the deploy rebuilds the version cleanly (no-op on a warm state).
-  reset_stale_version_ssm "$version" "$dir"
+  reset_stale_version_ssm "$label" "$dir"
   # A prior run's operator account survives in this worktree's `.accounts/`; on a fresh anvil + cleared
   # SSM, 04-register refuses to mint over it. Drop it so the deploy seeds + pins a fresh operator.
-  clear_local_operator "$dir" "$version"
-  local rollup; rollup="$(jq -r ".$version.version" "$HARNESS_STATE")"
+  clear_local_operator "$dir" "$label"
+  local rollup; rollup="$(jq -r ".$slot.version" "$HARNESS_STATE")"
   # Seed binds the portal to oxide's pinned SponsoredFPC (published + funded below), not the rollup's
   # genesis FPC.
-  run_in "$dir" env "$@" deploy/deploy seed --env "$ENV_NAME" --version "$version" \
+  run_in "$dir" env "$@" deploy/deploy seed --env "$ENV_NAME" --version "$label" \
     --aztec-node-url "$node_url" --sponsored-fpc "$seed_fpc" --rollup-version "$rollup"
   # The node only carries the rollup's genesis FPC; publish + fund oxide's pinned FPC so the deploy's
   # setup can resolve and use it. Idempotent (publish short-circuits if on-chain, fund has a floor).
-  publish_and_fund_fpc "$dir" "$version" "$node_url" "$seed_fpc"
-  run_in "$dir" env "$@" deploy/deploy --env "$ENV_NAME" --version "$version" --yes
+  publish_and_fund_fpc "$dir" "$slot" "$label" "$node_url" "$seed_fpc"
+  run_in "$dir" env "$@" deploy/deploy --env "$ENV_NAME" --version "$label" --yes
 }
 
 do_deploy_v4() {
-  step "3  deploy v4 oxide (real Nitro EC2) from $OXIDE_V4_DIR"
+  step "3  deploy v4 oxide (label $VERSION_LABEL_V4, real Nitro EC2) from $OXIDE_V4_DIR"
   # v4's build needs the 4.3.0 nargo/bb pair (NARGO_V4); pin it via the env prefix. PATH gives the
   # 4.3.0-bundled forge/cast for the deploy itself.
-  deploy_version "$OXIDE_V4_DIR" v4 "$NODE_V4_URL" "$SEED_FPC_V4" \
+  deploy_version "$OXIDE_V4_DIR" v4 "$VERSION_LABEL_V4" "$NODE_V4_URL" "$SEED_FPC_V4" \
     NARGO="$NARGO_V4" \
     PATH="$HOME/.aztec/versions/4.3.0/internal-bin:$PATH"
   log "v4 oxide deployed: 01→06 green, portal renounced (permissionless-freeze armed)"
@@ -135,28 +144,29 @@ do_deploy_v4() {
 
 do_use_v4() {
   step "4  use v4 oxide: deposit→claim→transfer→withdraw→L1 finalize; leave 4 refund residuals"
-  dump_env "$OXIDE_V4_DIR" v4
+  dump_env "$OXIDE_V4_DIR" "$VERSION_LABEL_V4"
   local sc="$OXIDE_V4_DIR/yarn-project/scripts"
   local payer; payer="$(filler_payer v4)"
+  local op="operator-$VERSION_LABEL_V4"   # the version's deploy operator (alias seeded by 04-register)
   mkdir -p "$RESIDUALS_DIR"
 
   start_filler "$OXIDE_V4_DIR" "$NODE_V4_URL" "$payer"
   ( cd "$sc"
     yarn build
     # Accounts must pre-exist before use (accountStore.load throws on a missing alias).
-    ops deploy:create-l2-account operator-v4 || true
+    ops deploy:create-l2-account "$op" || true
     ops deploy:create-l2-account bob || true
     ops deploy:create-l2-account carol || true
 
     # Main usage flow: deposit→claim, transfer, withdraw→L1 finalize.
-    ops ops:mint-and-deposit operator-v4 500
-    ops ops:transfer operator-v4 bob 200
-    burn="$(ops ops:withdraw-initiate operator-v4 "$ANVIL_ACCT0" 300 | sed -n 's/^BURN_TX_HASH=//p' | head -1)"
+    ops ops:mint-and-deposit "$op" 500
+    ops ops:transfer "$op" bob 200
+    burn="$(ops ops:withdraw-initiate "$op" "$ANVIL_ACCT0" 300 | sed -n 's/^BURN_TX_HASH=//p' | head -1)"
     log "v4 withdraw burn tx $burn"
     ops ops:withdraw-finalize "$burn" 0
 
     # Refund residuals (the drain-v4 inputs):
-    #   frozen-notes      = the unspent operator-v4 + bob L2 notes that survive the flow (no extra op;
+    #   frozen-notes      = the unspent operator + bob L2 notes that survive the flow (no extra op;
     #                       drained by alias from the frozen archive).
     #   frozen-deposit    = a deposit absorbed into L2 but never claimed (deposit-only, filler running).
     #   in-flight-withdraw= a burn whose L1 finalize is deliberately NOT run; record the burn tx hash.
@@ -175,9 +185,9 @@ do_use_v4() {
 }
 
 do_deploy_v5() {
-  step "5  deploy v5 oxide (real Nitro EC2) from $OXIDE_V5_DIR"
+  step "5  deploy v5 oxide (label $VERSION_LABEL_V5, real Nitro EC2) from $OXIDE_V5_DIR"
   # v5 builds with the current (20260528) toolchain on PATH; no cross-version nargo/bb pin needed.
-  deploy_version "$OXIDE_V5_DIR" v5 "$NODE_V5_URL" "$SEED_FPC_V5"
+  deploy_version "$OXIDE_V5_DIR" v5 "$VERSION_LABEL_V5" "$NODE_V5_URL" "$SEED_FPC_V5"
   log "v5 oxide deployed: 01→06 green on its own EC2 host"
 }
 
@@ -189,7 +199,7 @@ do_upgrade() {
 
 do_freeze_v4() {
   step "7  permissionless v4 freeze (non-owner EOA $( cast wallet address --private-key "$FREEZE_EOA_KEY" 2>/dev/null ))"
-  dump_env "$OXIDE_V4_DIR" v4
+  dump_env "$OXIDE_V4_DIR" "$VERSION_LABEL_V4"
   # Freeze from a non-owner EOA: succeeds only because the v4 rollup is now non-canonical.
   ( cd "$OXIDE_V4_DIR/yarn-project/scripts" && yarn build && L1_PRIVATE_KEY="$FREEZE_EOA_KEY" ops ops:freeze )
   log "v4 portal frozen permissionlessly"
@@ -197,9 +207,10 @@ do_freeze_v4() {
 
 do_drain_v4() {
   step "8  drain the 4 v4 refund residuals; reconcile L1 ERC20"
-  dump_env "$OXIDE_V4_DIR" v4
+  dump_env "$OXIDE_V4_DIR" "$VERSION_LABEL_V4"
   local sc="$OXIDE_V4_DIR/yarn-project/scripts"
   local payer; payer="$(filler_payer v4)"
+  local op="operator-$VERSION_LABEL_V4"   # same deploy operator whose notes use-v4 left frozen
   local inflight_burn inflight_idx
   inflight_burn="$(jq -r '.burnTxHash' "$RESIDUALS_DIR/inflight_withdrawal.json")"
   inflight_idx="$(jq -r '.withdrawalIndex // 0' "$RESIDUALS_DIR/inflight_withdrawal.json")"
@@ -215,7 +226,7 @@ do_drain_v4() {
     # (the wrapper still prints a hash), leaving escrow unreconciled. The portal refund paths are
     # permissionless (proof + TEE sig authorize; the recipient is in the proof), so any funded EOA works.
     export L1_PRIVATE_KEY="$DRAIN_EOA_KEY"
-    ops ops:withdraw-frozen-notes operator-v4 "$R_FROZEN_NOTES"
+    ops ops:withdraw-frozen-notes "$op" "$R_FROZEN_NOTES"
     ops ops:withdraw-frozen-notes bob "$R_FROZEN_NOTES"
     # in-flight withdrawal: refund the unfinalized published burn (epoch<=frozenEpoch path).
     ops ops:withdraw-pending-message "$inflight_burn" "$inflight_idx"
@@ -229,17 +240,18 @@ do_drain_v4() {
 
 do_use_v5() {
   step "9  use v5 oxide: deposit→transfer→withdraw→L1 finalize"
-  dump_env "$OXIDE_V5_DIR" v5
+  dump_env "$OXIDE_V5_DIR" "$VERSION_LABEL_V5"
   local sc="$OXIDE_V5_DIR/yarn-project/scripts"
   local payer; payer="$(filler_payer v5)"
+  local op="operator-$VERSION_LABEL_V5"   # the version's deploy operator (alias seeded by 04-register)
   start_filler "$OXIDE_V5_DIR" "$NODE_V5_URL" "$payer"
   ( cd "$sc"
     yarn build
-    ops deploy:create-l2-account operator-v5 || true
+    ops deploy:create-l2-account "$op" || true
     ops deploy:create-l2-account bob || true
-    ops ops:mint-and-deposit operator-v5 500
-    ops ops:transfer operator-v5 bob 200
-    burn="$(ops ops:withdraw-initiate operator-v5 "$ANVIL_ACCT0" 300 | sed -n 's/^BURN_TX_HASH=//p' | head -1)"
+    ops ops:mint-and-deposit "$op" 500
+    ops ops:transfer "$op" bob 200
+    burn="$(ops ops:withdraw-initiate "$op" "$ANVIL_ACCT0" 300 | sed -n 's/^BURN_TX_HASH=//p' | head -1)"
     log "v5 withdraw burn tx $burn"
     ops ops:withdraw-finalize "$burn" 0
   )
@@ -248,10 +260,10 @@ do_use_v5() {
 }
 
 do_teardown() {
-  step "10  teardown — terminate BOTH EC2 hosts (v4 + v5)"
+  step "10  teardown — terminate BOTH EC2 hosts ($VERSION_LABEL_V4 + $VERSION_LABEL_V5)"
   require_aws
-  run_in "$OXIDE_V4_DIR" deploy/deploy teardown --env "$ENV_NAME" --version v4 --yes
-  run_in "$OXIDE_V5_DIR" deploy/deploy teardown --env "$ENV_NAME" --version v5 --yes
+  run_in "$OXIDE_V4_DIR" deploy/deploy teardown --env "$ENV_NAME" --version "$VERSION_LABEL_V4" --yes
+  run_in "$OXIDE_V5_DIR" deploy/deploy teardown --env "$ENV_NAME" --version "$VERSION_LABEL_V5" --yes
   log "both EC2 hosts terminated"
 }
 
