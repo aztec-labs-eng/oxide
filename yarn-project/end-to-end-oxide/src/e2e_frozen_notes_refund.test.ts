@@ -34,7 +34,7 @@ const BOB_DEPOSIT_AMOUNT_B = 300n;
 const ALICE_L1_RECIPIENT = EthAddress.fromString(`0x${'a11ce'.padStart(40, '0')}`);
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
-describe('e2e_oxide_escape', () => {
+describe('e2e_frozen_notes_refund', () => {
   let rollupSetup: RollupSetup;
   let factory: PortalFactory;
   let portalA: Portal;
@@ -138,54 +138,44 @@ describe('e2e_oxide_escape', () => {
     ({ accounts, aztecNode } = rollupSetup.context);
     [alice, bob] = accounts;
 
-    logger.info('Alice deposits to portal A and B');
-    const depositA = await portalA.deposit(alice, ALICE_DEPOSIT_AMOUNT_A);
-    const depositBAlice = await portalB.deposit(alice, ALICE_DEPOSIT_AMOUNT_B);
+    // To get the notes we deposit to one party and then we transfer to another (transfer performs the claim)
+    logger.info("Deposits (each routed through the future note owner's counterparty)");
+    const aliceNoteDepositA = await portalA.deposit(bob, ALICE_DEPOSIT_AMOUNT_A);
+    const bobNoteDepositB = await portalB.deposit(alice, BOB_DEPOSIT_AMOUNT_B);
+    const aliceNoteDepositB = await portalB.deposit(bob, ALICE_DEPOSIT_AMOUNT_B);
 
-    logger.info('Bob deposits to portal B');
-    const depositBBob = await portalB.deposit(bob, BOB_DEPOSIT_AMOUNT_B);
-
-    // Make the inbox messages consumable so the claims can be performed.
+    // Make the inbox messages consumable so the forwarding transfers can lazily claim the deposits.
     await rollupSetup.makeInboxMessageConsumable(
-      depositA.event!.messageKey,
-      depositBAlice.event!.messageKey,
-      depositBBob.event!.messageKey,
+      aliceNoteDepositA.event!.messageKey,
+      bobNoteDepositB.event!.messageKey,
+      aliceNoteDepositB.event!.messageKey,
     );
 
-    // The frozen-notes refund escapes *notes*, so each deposit is materialized into a settled
-    // note: deposits are claimed lazily inside spends, and a transfer of the full amount to the
-    // other account and back turns a stored deposit into a settled note of the same value without
-    // changing any balance.
-    logger.info('Alice materializes her portal A deposit into a settled note');
+    logger.info('Materializing the portal A note for Alice');
     await portalA.storeUnclaimedDeposit(
-      alice,
+      bob,
       ALICE_DEPOSIT_AMOUNT_A,
-      depositA.messageSecret,
-      depositA.event!.leafIndex,
+      aliceNoteDepositA.messageSecret,
+      aliceNoteDepositA.event!.leafIndex,
     );
-    await portalA.transfer(alice, bob, ALICE_DEPOSIT_AMOUNT_A);
     await portalA.transfer(bob, alice, ALICE_DEPOSIT_AMOUNT_A);
 
-    // Bob's portal B deposit goes first so his materialized note isn't consumed by Alice's
-    // round trip below.
-    logger.info('Bob materializes his portal B deposit into a settled note');
-    await portalB.storeUnclaimedDeposit(
-      bob,
-      BOB_DEPOSIT_AMOUNT_B,
-      depositBBob.messageSecret,
-      depositBBob.event!.leafIndex,
-    );
-    await portalB.transfer(bob, alice, BOB_DEPOSIT_AMOUNT_B);
-    await portalB.transfer(alice, bob, BOB_DEPOSIT_AMOUNT_B);
-
-    logger.info('Alice materializes her portal B deposit into a settled note');
+    logger.info('Materializing the portal B note for Bob');
     await portalB.storeUnclaimedDeposit(
       alice,
-      ALICE_DEPOSIT_AMOUNT_B,
-      depositBAlice.messageSecret,
-      depositBAlice.event!.leafIndex,
+      BOB_DEPOSIT_AMOUNT_B,
+      bobNoteDepositB.messageSecret,
+      bobNoteDepositB.event!.leafIndex,
     );
-    await portalB.transfer(alice, bob, ALICE_DEPOSIT_AMOUNT_B);
+    await portalB.transfer(alice, bob, BOB_DEPOSIT_AMOUNT_B);
+
+    logger.info('Materializing the portal B note for Alice');
+    await portalB.storeUnclaimedDeposit(
+      bob,
+      ALICE_DEPOSIT_AMOUNT_B,
+      aliceNoteDepositB.messageSecret,
+      aliceNoteDepositB.event!.leafIndex,
+    );
     await portalB.transfer(bob, alice, ALICE_DEPOSIT_AMOUNT_B);
 
     // Capture Alice's spendable note on portal B *before* the transfer nullifies it, so the test

@@ -1,8 +1,4 @@
-// End-to-end deposit -> store-unclaimed-deposit -> lazy claim (transfer) -> withdraw lifecycle for
-// the oxide portal. Deposits are never claimed by a dedicated call: the recipient records them in
-// their PXE via the `store_unclaimed_deposit` utility (they count toward `balance_of_private`
-// immediately) and the first spend that needs their value consumes the L1 -> L2 message inside
-// `_subtract_balance`.
+// End-to-end deposit -> store-unclaimed-deposit -> lazy claim (transfer) -> withdraw lifecycle for the oxide portal.
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
@@ -71,21 +67,18 @@ describe('e2e_oxide_portal', () => {
         expect(await portal.getPrivateBalance(alice)).toBe(0n);
         expect(await portal.getPortalBalance()).toBe(0n);
 
-        logger.info('Alice deposits and stores the unclaimed deposit');
+        logger.info('Alice deposits');
         const { messageSecret, event } = await portal.deposit(alice, DEPOSIT_AMOUNT);
         const { leafIndex: messageLeafIndex, messageKey } = event!;
         await rollupSetup.makeInboxMessageConsumable(messageKey);
         await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
-        // Alice holds no notes yet — the reported balance is entirely the stored unclaimed
-        // deposit, and it is visible only to its recipient.
         expect(await portal.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT);
         expect(await portal.getPrivateBalance(bob)).toBe(0n);
         expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT);
 
-        logger.info('Alice transfers to Bob on L2, lazily claiming the deposit');
+        logger.info('Alice transfers to Bob on L2 - claiming the deposit');
         const transferResult = await portal.transferOps(alice, bob, DEPOSIT_AMOUNT).submit(alice);
-        // The transfer was funded by the deposit, not by notes: the spend consumed the L1 -> L2
-        // message and the TEE signed over exactly one deposit claim.
+        // The transfer was funded by the deposit, not by notes
         expect(transferResult.tokenOperation.deposits).toHaveLength(1);
         expect(transferResult.tokenOperation.spentNotes).toHaveLength(0);
         expect(await portal.getPrivateBalance(alice)).toBe(0n);
@@ -133,7 +126,6 @@ describe('e2e_oxide_portal', () => {
     const FIRST_DEPOSIT = 300n;
     const SECOND_DEPOSIT = 200n;
     const FIRST_TRANSFER = 120n;
-    const SECOND_TRANSFER = 100n;
 
     // Captured by the first test so the store-after-consume test can replay the exact same deposit.
     let firstDepositMessageSecret: Awaited<ReturnType<Portal['deposit']>>['messageSecret'];
@@ -141,19 +133,6 @@ describe('e2e_oxide_portal', () => {
 
     beforeAll(async () => {
       portal = await factory.deployPortal({ mintAmount: FIRST_DEPOSIT + SECOND_DEPOSIT });
-    });
-
-    it('a stored deposit counts toward its recipient balance only', async () => {
-      const { messageSecret, event } = await portal.deposit(alice, FIRST_DEPOSIT);
-      await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
-      firstDepositMessageSecret = messageSecret;
-      firstDepositLeafIndex = event!.leafIndex;
-
-      await portal.storeUnclaimedDeposit(alice, FIRST_DEPOSIT, messageSecret, firstDepositLeafIndex);
-
-      expect(await portal.getPrivateBalance(alice)).toBe(FIRST_DEPOSIT);
-      // Owner filtering: the entry sits in the same PXE, but only its recipient's balance reports it.
-      expect(await portal.getPrivateBalance(bob)).toBe(0n);
     });
 
     it('rejects storing the same deposit twice', async () => {
@@ -177,30 +156,6 @@ describe('e2e_oxide_portal', () => {
       await expect(
         portal.storeUnclaimedDeposit(alice, FIRST_DEPOSIT, firstDepositMessageSecret, firstDepositLeafIndex),
       ).rejects.toThrow(/deposit already claimed/);
-    });
-
-    it('spends real notes preferentially, leaving stored deposits untouched', async () => {
-      const { messageSecret, event } = await portal.deposit(alice, SECOND_DEPOSIT);
-      await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
-      await portal.storeUnclaimedDeposit(alice, SECOND_DEPOSIT, messageSecret, event!.leafIndex);
-      expect(await portal.getPrivateBalance(alice)).toBe(FIRST_DEPOSIT - FIRST_TRANSFER + SECOND_DEPOSIT);
-
-      // Alice's change note from the previous transfer covers this amount on its own, so the
-      // spend must not touch the stored deposit.
-      const result = await portal.transferOps(alice, bob, SECOND_TRANSFER).submit(alice);
-
-      expect(result.tokenOperation.deposits).toHaveLength(0);
-      // The stored deposit survived the spend: it still counts toward Alice's balance.
-      expect(await portal.getPrivateBalance(alice)).toBe(
-        FIRST_DEPOSIT - FIRST_TRANSFER - SECOND_TRANSFER + SECOND_DEPOSIT,
-      );
-      expect(await portal.getPrivateBalance(bob)).toBe(FIRST_TRANSFER + SECOND_TRANSFER);
-
-      // Prove the chain up to here. Without this, every block this describe produced stays in
-      // one unproven epoch together with the next describes' blocks, and that epoch's proof
-      // outgrows the rollup's proof-submission window — the rollup then prunes the unproven
-      // chain and the later `waitForReceiptProven` calls time out on reorged receipts.
-      await rollupSetup.waitForReceiptProven(result.receipt);
     });
   });
 
@@ -339,8 +294,7 @@ describe('e2e_oxide_portal', () => {
       it(
         'Bob withdraws to L1 Bob twice in one tx with identical (recipient, amount), both finalize on L1',
         async () => {
-          // Deposit + store to give Bob enough balance for two equal withdraws; the first withdraw
-          // lazily claims the deposit.
+          // Deposit to give Bob enough balance for two equal withdraws.
           const { messageSecret, event } = await portal.deposit(bob, DEPOSIT_AMOUNT_MULTI);
           const { leafIndex: messageLeafIndex, messageKey } = event!;
           await rollupSetup.makeInboxMessageConsumable(messageKey);

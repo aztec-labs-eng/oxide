@@ -57,7 +57,7 @@ describe('e2e_tipped_withdrawal', () => {
     beforeAll(async () => {
       portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
-      logger.info('Alice deposits and stores the unclaimed deposit');
+      logger.info('Alice deposits');
       const { messageSecret, event } = await portal.deposit(alice, DEPOSIT_AMOUNT);
       const { leafIndex: messageLeafIndex, messageKey } = event!;
       await rollupSetup.makeInboxMessageConsumable(messageKey);
@@ -143,7 +143,7 @@ describe('e2e_tipped_withdrawal', () => {
     beforeAll(async () => {
       portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
-      logger.info('Alice deposits and stores the unclaimed deposit');
+      logger.info('Alice deposits');
       const { messageSecret, event } = await portal.deposit(alice, DEPOSIT_AMOUNT);
       const { leafIndex: messageLeafIndex, messageKey } = event!;
       await rollupSetup.makeInboxMessageConsumable(messageKey);
@@ -153,7 +153,7 @@ describe('e2e_tipped_withdrawal', () => {
       processorBalanceBefore = await portal.getPublicTokenBalance(processorAddress);
 
       logger.info(
-        `Alice initiates a withdraw of ${DEPOSIT_AMOUNT} with processorTip=${PROCESSOR_TIP}, proverTip=${PROVER_TIP}, lazily claiming the deposit`,
+        `Alice initiates a withdraw of ${DEPOSIT_AMOUNT} with processorTip=${PROCESSOR_TIP}, proverTip=${PROVER_TIP}`,
       );
       const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
