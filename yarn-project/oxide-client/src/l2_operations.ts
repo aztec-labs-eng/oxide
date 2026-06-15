@@ -95,9 +95,10 @@ function buildOperationCall(contract: Contract, op: Operation, capsules: Capsule
  *      and (for `withdraw` operations) a per-withdraw signature capsule keyed by content hash
  *      so `publish_withdrawal` can emit the withdrawal signature.
  *
- * Consumed unclaimed-deposit entries need no follow-up here: once the claim nullifiers settle,
- * the contract's `store_unclaimed_deposit` / `balance_of_private` utilities prune them from the
- * PXE ledger as housekeeping, and the in-contract deposit selection skips them regardless.
+ * Consumed unclaimed-deposit entries need no follow-up here: the in-contract deposit selection
+ * skips any entry whose claim nullifier already exists (settled, or pending from an earlier
+ * operation in the same tx), and the `store_unclaimed_deposit` utility prunes settled entries
+ * from the PXE ledger as housekeeping next time a deposit is recorded.
  */
 export async function submit(
   ctx: L2SubmitContext,

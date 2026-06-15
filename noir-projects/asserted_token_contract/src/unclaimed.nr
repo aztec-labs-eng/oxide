@@ -57,6 +57,11 @@ pub unconstrained fn store_unclaimed_deposit(
 ) {
     let contract_address = context.this_address();
 
+    // We prune claimed deposits only here as this function is never expected to be invoked in a real transaction
+    // simulation or execution. If that happened we would get deposits with pending nullifiers dropped which would be
+    // a bug as pending nullifiers are not guaranteed to get into a block.
+    prune_claimed(contract_address, recipient);
+
     let content_hash = get_claim_content_hash(note.message_secret, recipient, amount);
     let message_hash = compute_l1_to_l2_message_hash(
         portal,
@@ -99,7 +104,10 @@ pub unconstrained fn unclaimed_balance(
     let deposits = unclaimed_deposits(contract_address, owner);
     let mut balance: u128 = 0;
     for i in 0..deposits.len() {
-        balance += deposits.get(i).amount;
+        let deposit = deposits.get(i);
+        if !check_nullifier_exists(deposit.claim_nullifier) {
+            balance += deposit.amount;
+        }
     }
     balance
 }
@@ -119,12 +127,11 @@ pub unconstrained fn contains_inbox_index(
     found
 }
 
-/// Selects up to `max_deposits` of unclaimed deposits. Stops selecting once `amount` is reached. Accepts `offset` as
-/// this function is used when we are recursively spending notes and deposits.
+/// Selects up to `max_deposits` of unclaimed deposits whose claim nullifier does not exist yet. Stops selecting once
+/// `amount` is reached.
 pub unconstrained fn next_claimable_deposits(
     contract_address: AztecAddress,
     owner: AztecAddress,
-    offset: u32,
     amount: u128,
     max_deposits: u32,
 ) -> BoundedVec<UnclaimedDeposit, MAX_DEPOSITS_PER_CALL> {
@@ -132,18 +139,27 @@ pub unconstrained fn next_claimable_deposits(
     let deposits = unclaimed_deposits(contract_address, owner);
     let mut result = BoundedVec::new();
     let mut selected: u128 = 0;
-    for i in offset..deposits.len() {
+    for i in 0..deposits.len() {
         if (result.len() < max_deposits) & (selected < amount) {
             let deposit = deposits.get(i);
-            result.push(deposit);
-            selected += deposit.amount;
+            // Checking for nullifier existence here is generally cheap as for deposits that were spent in the current
+            // transaction the following calls queries only a local cache.
+            if !check_nullifier_exists(deposit.claim_nullifier) {
+                result.push(deposit);
+                selected += deposit.amount;
+            }
         }
     }
     result
 }
 
-/// Removes every deposit from capsules that was already spent in a settled tx.
-pub unconstrained fn prune_claimed(contract_address: AztecAddress, owner: AztecAddress) {
+/// Removes every deposit from capsules that was already spent.
+///
+/// Warning: `check_nullifier_exists` unfortunately does not allow us to check only for settled nullifiers - it also
+/// considers pending ones. Hence this is dangerous to call from a simulation or a real execution of a transaction -
+/// it would drop deposits that have pending nullifiers but that does not guarantee that the pending nullifier will
+/// actually make it to a block.
+unconstrained fn prune_claimed(contract_address: AztecAddress, owner: AztecAddress) {
     let deposits = unclaimed_deposits(contract_address, owner);
     // Removing the current element from inside `for_each` is documented-safe for CapsuleArray.
     deposits.for_each(|index, deposit: UnclaimedDeposit| {

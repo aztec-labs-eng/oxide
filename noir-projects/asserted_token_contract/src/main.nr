@@ -25,7 +25,7 @@ pub contract AssertedToken {
         delivery::deliver_note,
         effects::{emit_claim_effect, emit_nullification_effect},
         randomness::{next_randomness, store_randomness_index},
-        unclaimed::{next_claimable_deposits, prune_claimed, StealthDepositNote},
+        unclaimed::{next_claimable_deposits, StealthDepositNote},
         withdrawal::publish_withdrawal,
     };
     use asserted_token_lib::content_hash::{
@@ -127,8 +127,6 @@ pub contract AssertedToken {
 
     #[external("utility")]
     unconstrained fn balance_of_private(owner: AztecAddress) -> u128 {
-        prune_claimed(self.context.this_address(), owner);
-
         // Balance is sum of both notes and unclaimed deposits
         crate::balance::balance_of_with_offset(self.storage.balances.at(owner), 0)
             + crate::unclaimed::unclaimed_balance(self.context.this_address(), owner)
@@ -185,15 +183,11 @@ pub contract AssertedToken {
 
         let portal = self.storage.portal_address.read();
 
-        // Safety: capsule writes are by-definition unconstrained.
-        unsafe { prune_claimed(self.context.this_address(), from) };
-
         let change = self.internal._subtract_balance(
             from,
             amount,
             INITIAL_TRANSFER_CALL_MAX_NOTES,
             INITIAL_TRANSFER_CALL_MAX_DEPOSITS,
-            0,
         );
 
         if change > 0 {
@@ -231,15 +225,11 @@ pub contract AssertedToken {
         _validate_from_private::<4>(self.context, from);
         assert(!from.eq(to), "no self-send");
 
-        // Safety: capsule writes are by-definition unconstrained.
-        unsafe { prune_claimed(self.context.this_address(), from) };
-
         let change = self.internal._subtract_balance(
             from,
             amount,
             INITIAL_TRANSFER_CALL_MAX_NOTES,
             INITIAL_TRANSFER_CALL_MAX_DEPOSITS,
-            0,
         );
 
         if change > 0 {
@@ -336,17 +326,12 @@ pub contract AssertedToken {
 
     #[external("private")]
     #[only_self]
-    fn recurse_subtract_balance_internal(
-        account: AztecAddress,
-        amount: u128,
-        deposits_offset: u32,
-    ) -> u128 {
+    fn recurse_subtract_balance_internal(account: AztecAddress, amount: u128) -> u128 {
         self.internal._subtract_balance(
             account,
             amount,
             RECURSIVE_TRANSFER_CALL_MAX_NOTES,
             RECURSIVE_TRANSFER_CALL_MAX_DEPOSITS,
-            deposits_offset,
         )
     }
 
@@ -359,15 +344,13 @@ pub contract AssertedToken {
     }
 
     /// Spends notes and deposits until `amount` is reached and returns change amount that is to be credited to the
-    /// `account` as a note by the calling function. We pass in `deposits_offset`, as unlike for notes, we don't have
-    /// a native PXE infrastructure for deposits that would nicely track which deposits were already nullified.
+    /// `account` as a note by the calling function.
     #[internal("private")]
     fn _subtract_balance(
         account: AztecAddress,
         amount: u128,
         max_notes: u32,
         max_deposits: u32,
-        deposits_offset: u32,
     ) -> u128 {
         let mut subtracted: u128 = 0;
         let options = NoteGetterOptions::new().set_limit(max_notes);
@@ -392,13 +375,7 @@ pub contract AssertedToken {
         };
         // Safety: `UnclaimedDeposit`s serve only as an unconstrained hint.
         let deposits = unsafe {
-            next_claimable_deposits(
-                self.context.this_address(),
-                account,
-                deposits_offset,
-                missing,
-                max_deposits,
-            )
+            next_claimable_deposits(self.context.this_address(), account, missing, max_deposits)
         };
         for i in 0..max_deposits {
             if i < deposits.len() {
@@ -430,16 +407,7 @@ pub contract AssertedToken {
             subtracted - amount
         } else {
             assert(subtracted > 0, "Balance too low");
-            let deposits_consumed = if deposits.len() > max_deposits {
-                max_deposits
-            } else {
-                deposits.len()
-            };
-            self.call_self.recurse_subtract_balance_internal(
-                account,
-                amount - subtracted,
-                deposits_offset + deposits_consumed,
-            )
+            self.call_self.recurse_subtract_balance_internal(account, amount - subtracted)
         }
     }
 
