@@ -18,8 +18,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 build() {
-  if [ ! -f l1-contracts/lib/nitro-validator/foundry.toml ]; then
-    git submodule update --init --recursive l1-contracts/lib/nitro-validator
+  # l1-contracts resolves the nitro-validator primitives + solarity ECDSA384 from the single
+  # submodule that oxide-infra/shared-l1 owns, so init that one before any forge build.
+  if [ ! -f oxide-infra/shared-l1/lib/nitro-validator/foundry.toml ]; then
+    git submodule update --init --recursive oxide-infra/shared-l1/lib/nitro-validator
   fi
 
   # `yarn install` first so noir-projects can call bb/aztec CLIs from yarn-project/node_modules/.bin.

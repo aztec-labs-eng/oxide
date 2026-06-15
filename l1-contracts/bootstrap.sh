@@ -26,13 +26,6 @@ echo "==> yarn install (populating node_modules for @aztec/l1-artifacts + bb)"
 yarn install
 
 build() {
-  # The parent build skips lib/nitro-validator/** (see foundry.toml), but the realNitro
-  # test loads its compiled artifacts at runtime via deployCode("lib/nitro-validator/out/...").
-  # We have to build the submodule separately to populate that out/ directory. Forge
-  # short-circuits when sources haven't changed, so this is a no-op on warm runs.
-  echo "==> forge build (lib/nitro-validator)"
-  (cd lib/nitro-validator && forge build)
-
   echo "==> forge build"
   forge build
 }

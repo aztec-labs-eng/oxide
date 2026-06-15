@@ -6,13 +6,12 @@ solc = "0.8.30"
 evm_version = 'osaka'
 optimizer = true
 libs = ['empty-lib']
-skip = ['lib/nitro-validator/**']
 auto_detect_remappings = false
 # @aztec/* sources (and their transitive OZ + forge-std deps) come from the
 # @aztec/l1-artifacts npm package, installed into ./node_modules via yarn.
 # Run `yarn install` in this directory before `forge build`.
-# The @shared-l1 fixtures resolve to ../oxide-infra (the submodule lives at the repo
-# root, outside this foundry project), so that tree must be readable too.
+# The @shared-l1 fixtures and the nitro-validator / solarity submodule both resolve under
+# ../oxide-infra (oxide-infra/shared-l1 owns that submodule), so that tree must be readable.
 allow_paths = ['node_modules/@aztec/l1-artifacts/l1-contracts', '../oxide-infra']
 remappings = [
   "@oz/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/contracts/",
@@ -31,18 +30,17 @@ remappings = [
   "@aztec-blob-lib/=node_modules/@aztec/l1-artifacts/l1-contracts/src/mock/libraries/",
   "@zkpassport/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/circuits/src/solidity/src/",
   "@test/=test/",
-  # Pull TestCertManager (and only TestCertManager) into the parent build by importing
-  # nitro-validator's source files + the secp256r1/p384 ECDSA library it depends on.
-  # The submodule's own `out/` artifacts are still loaded at runtime via `deployCode` for
-  # the production CertManager + NitroValidator (they ship pre-built so we don't have to
-  # compile every transitive dep here).
-  "@nitro-validator/=lib/nitro-validator/src/",
-  "@solarity/=lib/nitro-validator/lib/solidity-lib/contracts/",
+  # nitro-validator primitives (Sha2Ext, CborDecode, ECDSA384Curve, LibBytes, ICertManager,
+  # Asn1Decode) and solarity's ECDSA384 come from the single nitro-validator submodule that
+  # oxide-infra/shared-l1 owns — there is no copy of it under this project. The portal sources
+  # import only those primitives plus the ICertManager interface; the concrete CertManager /
+  # NitroValidator are the shared-l1 forks, pulled into the test build via @shared-l1.
+  "@nitro-validator/=../oxide-infra/shared-l1/lib/nitro-validator/src/",
+  "@solarity/=../oxide-infra/shared-l1/lib/nitro-validator/lib/solidity-lib/contracts/",
   "forge-std/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/forge-std/src/",
 ]
 fs_permissions = [
   { access = "read", path = "./test/oxide/fixtures" },
-  { access = "read", path = "./lib/nitro-validator/out" },
   # DeployPortal.s.sol writes its address manifest here for the orchestrator to read back.
   { access = "write", path = "./out" },
 ]
