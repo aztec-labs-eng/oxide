@@ -192,9 +192,9 @@ The TEE recomputes `recipientHash` and the message content hash, validates inclu
 
 ### Lazy claiming
 
-Once the deposit's message is mirrored into L2 state, the wallet records it locally as an unclaimed deposit. Recording verifies the deposit is claimable: the wallet recomputes the message hash from the claim preimage (`messageSecret`, `recipient`, `amount`), verifies its membership in the L1→L2 message tree at a recent block, and checks that the claim nullifier does not exist.
-
-The private balance reports notes plus recorded unclaimed deposits whose claim nullifiers remain unspent. A spend draws on both sources: it consumes notes and claims recorded deposits until the spent amount is covered. The token contract re-derives each claimed deposit's content hash in-circuit and consumes the corresponding L1→L2 message, so the recorded entry is only a hint and cannot forge a claim. The chain is the only source of truth for consumption. Both the balance read and the spend's deposit selection are pure reads over the recorded set: they count or select only deposits whose claim nullifier does not yet exist. A nullifier counts as existing once it has settled on chain and also while it is merely pending earlier in the current transaction, so a spend never re-selects a deposit it already claimed — a single transaction can carry several spends, and a spend can recurse, without claiming a deposit twice and without any pagination. Removing a consumed entry from the recorded set is pure housekeeping, performed only when the wallet records a new deposit; a transaction that is built but never included therefore leaves its deposits recorded and spendable.
+To not need an explicit claim function on the token we claim/spend the deposits lazily during standard transfer or withdraw.
+Since Aztec.nr does not currently allow us to do this with the standard API we instead store necessary info for deposit spending into capsules (via `store_unclaimed_deposit` utility function on the token) and then we spend the deposits as needed.
+This is very efficient as it allows us to skip the extra kernel iteration for the claim function and it also saves DA as we don't create a note for the deposit.
 
 ## Transfer
 
