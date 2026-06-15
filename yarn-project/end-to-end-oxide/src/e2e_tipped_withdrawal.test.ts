@@ -67,7 +67,7 @@ describe('e2e_tipped_withdrawal', () => {
       processorBalanceBefore = await portal.getPublicTokenBalance(processorAddress);
 
       logger.info(
-        `Alice initiates a withdraw of ${DEPOSIT_AMOUNT} with processorTip=${PROCESSOR_TIP}, proverTip=${PROVER_TIP}, lazily claiming the deposit`,
+        `Alice initiates a withdraw of ${DEPOSIT_AMOUNT} with processorTip=${PROCESSOR_TIP}, proverTip=${PROVER_TIP}`,
       );
       const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
@@ -230,11 +230,8 @@ describe('e2e_tipped_withdrawal', () => {
     async () => {
       const portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
-      logger.info('Materializing a settled note owned by Bob for him to escape');
-      // The frozen-notes refund escapes a settled *note*. A deposit only becomes a note by being spent into a
-      // transfer whose recipient is the owner, so the deposit goes to Alice (Bob's counterparty) and she forwards
-      // the full amount to Bob with a single transfer: that transfer lazily claims the deposit and settles a note
-      // of the same value owned by Bob.
+      logger.info('Materializing a settled note owned by Bob for him to refund');
+      // To get a note from deposit we need to transfer
       const deposit = await portal.deposit(alice, DEPOSIT_AMOUNT);
       await rollupSetup.makeInboxMessageConsumable(deposit.event!.messageKey);
       await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, deposit.messageSecret, deposit.event!.leafIndex);
@@ -242,8 +239,8 @@ describe('e2e_tipped_withdrawal', () => {
       expect(await portal.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT);
       expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT);
 
-      // The freeze must capture an archive that includes the block that settled Bob's note — the
-      // note he is about to escape was created in that block.
+      // The freeze must capture an archive that includes the block that settled Bob's note — the note he is about to
+      // refund was created in that block.
       await rollupSetup.waitForReceiptProven(materializeReceipt);
 
       logger.info('Freezing the portal');
