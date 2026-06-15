@@ -50,28 +50,14 @@ export const MAX_FROZEN_NOTES_PER_REFUND = FROZEN_NOTES_REFUND_NULLIFIER_COUNT;
 const logger = createLogger('oxide-client:frozen_notes');
 
 /**
- * Enumerate the notes `owner` could potentially escape through `contract` via the frozen-notes
- * route: every note that hasn't been nullified on L2. Whether each note is *actually* withdrawable
- * on L1 is a separate question — a prior `refundFrozenNotes` records the per-note nullifier in
- * `$isRefundNullifierSpent` without nullifying the note on L2, so this enumeration will
- * still include such notes. Pair with {@link isFrozenNoteWithdrawn} to filter out the ones
+ * Get notes that could be refunded by `owner`. Pair with {@link isFrozenNoteWithdrawn} to filter out the ones
  * already drained on L1.
- *
- * Drives a `withdraw` simulation for `owner`'s full private balance — forcing the contract's
- * `_subtract_balance` to walk every owned note with no change — and returns the resulting
- * nullification effects, one per note in contract-walk order. Each entry carries `amount`,
- * `randomness`, `creationTxHash`, etc. Stored unclaimed deposits count toward that balance but
- * surface as claim effects rather than nullifications, so they are not part of the result —
- * deposits left unconsumed at freeze time go through the frozen-deposit refund route instead.
- *
- * No public Wallet/PXE API exposes notes in this shape (the PXE's internal `getNotes` returns
- * `NoteDao`, not `NullificationEffectData`, and isn't part of the wallet contract), so we
- * route through the contract simulation.
  */
 export async function getFrozenNotesRefundCandidates(
   contract: Contract,
   owner: AztecAddress,
 ): Promise<NullificationEffectData[]> {
+  // To get the notes we simulate withdrawal of full balance and return the nullification effects.
   const balance: bigint = (await contract.methods.balance_of_private(owner).simulate({ from: owner })).result;
   if (balance === 0n) {
     return [];

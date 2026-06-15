@@ -70,7 +70,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
     logger.info('Alice deposits (will be absorbed into the proven L2 message tree)');
     aliceDeposit = await portal.deposit(alice, ALICE_DEPOSIT_AMOUNT);
     await rollupSetup.makeInboxMessageConsumable(aliceDeposit.event!.messageKey);
-    logger.info('Alice stores her deposit and consumes it with a lazy-claiming transfer');
+    logger.info('Alice stores her deposit and consumes it by transferring');
     await portal.storeUnclaimedDeposit(
       alice,
       ALICE_DEPOSIT_AMOUNT,

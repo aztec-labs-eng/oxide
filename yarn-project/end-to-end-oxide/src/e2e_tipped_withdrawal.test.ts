@@ -230,14 +230,14 @@ describe('e2e_tipped_withdrawal', () => {
     async () => {
       const portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
-      logger.info('Bob deposits and materializes a settled note to escape');
-      const deposit = await portal.deposit(bob, DEPOSIT_AMOUNT);
+      logger.info('Materializing a settled note owned by Bob for him to escape');
+      // The frozen-notes refund escapes a settled *note*. A deposit only becomes a note by being spent into a
+      // transfer whose recipient is the owner, so the deposit goes to Alice (Bob's counterparty) and she forwards
+      // the full amount to Bob with a single transfer: that transfer lazily claims the deposit and settles a note
+      // of the same value owned by Bob.
+      const deposit = await portal.deposit(alice, DEPOSIT_AMOUNT);
       await rollupSetup.makeInboxMessageConsumable(deposit.event!.messageKey);
-      // The frozen-notes refund escapes a settled *note*. Storing the deposit only records it in
-      // Bob's PXE; a round-trip transfer lazily claims it and turns it into a settled note of the
-      // same value owned by Bob.
-      await portal.storeUnclaimedDeposit(bob, DEPOSIT_AMOUNT, deposit.messageSecret, deposit.event!.leafIndex);
-      await portal.transfer(bob, alice, DEPOSIT_AMOUNT);
+      await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, deposit.messageSecret, deposit.event!.leafIndex);
       const materializeReceipt = await portal.transfer(alice, bob, DEPOSIT_AMOUNT);
       expect(await portal.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT);
       expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT);
