@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
+import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
 import { runAsScript } from '../../lib/entrypoint.js';
 import { VersionState } from '../../lib/state.js';
 import type { StepOpts } from '../cli_args.js';
@@ -33,13 +33,13 @@ export async function run(opts?: StepOpts): Promise<void> {
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   const force = opts?.force ?? process.argv.includes('--force');
 
-  if (env !== 'dev') {
-    throw new Error(`03-enclave: only --env dev is wired today (got --env ${env}).`);
+  if (!isAwsEnv(env)) {
+    throw new Error(`03-enclave: requires an AWS env (dev/staging), got --env ${env}.`);
   }
   if (!version) {
-    throw new Error('--env dev requires --version <v> (per-version SSM scope, e.g. --version v4).');
+    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
-  const state = VersionState.forDev(version);
+  const state = VersionState.forEnv(env, version);
 
   if (!force && (await state.hasEnclave())) {
     console.log(`Enclave for '${version}' already staged: ${await state.getEnclaveUrl()}`);

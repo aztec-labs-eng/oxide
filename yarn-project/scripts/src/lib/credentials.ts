@@ -10,7 +10,7 @@ export interface ResolvedCredentials {
 
 export type CredentialProvider = () => Promise<ResolvedCredentials>;
 
-let cached: CredentialProvider | undefined;
+const cached = new Map<string, CredentialProvider>();
 
 /**
  * One credential source for every AWS SDK client in the deploy: resolve credentials by shelling to
@@ -20,11 +20,16 @@ let cached: CredentialProvider | undefined;
  * SDK doing its own SSO resolution (which returns `ExpiredToken` against the CLI's token cache).
  *
  * Works the same in CI, where the credential chain is OIDC-provided env vars: `export-credentials`
- * just hands those back. The provider is shared so the SDK's per-client credential caches all refresh
- * off the same source.
+ * just hands those back. The provider is shared per profile so the SDK's per-client credential
+ * caches all refresh off the same source. Passing `profile` resolves a named AWS profile instead of
+ * the ambient chain — how the import subcommand reads a source env in another account.
  */
-function resolveOnce(): ResolvedCredentials {
-  const raw = execFileSync('aws', ['configure', 'export-credentials', '--format', 'process'], { encoding: 'utf8' });
+function resolveOnce(profile?: string): ResolvedCredentials {
+  const cliArgs = ['configure', 'export-credentials', '--format', 'process'];
+  if (profile) {
+    cliArgs.push('--profile', profile);
+  }
+  const raw = execFileSync('aws', cliArgs, { encoding: 'utf8' });
   const out = JSON.parse(raw) as {
     AccessKeyId?: string;
     SecretAccessKey?: string;
@@ -32,7 +37,10 @@ function resolveOnce(): ResolvedCredentials {
     Expiration?: string;
   };
   if (!out.AccessKeyId || !out.SecretAccessKey) {
-    throw new Error('`aws configure export-credentials` returned no credentials (refresh your SSO session?).');
+    throw new Error(
+      `\`aws configure export-credentials${profile ? ` --profile ${profile}` : ''}\` returned no credentials ` +
+        '(refresh your SSO session?).',
+    );
   }
   return {
     accessKeyId: out.AccessKeyId,
@@ -42,8 +50,13 @@ function resolveOnce(): ResolvedCredentials {
   };
 }
 
-export function cliCredentialProvider(): CredentialProvider {
-  // Run the (synchronous) CLI exec inside a microtask so a failure surfaces as a rejected promise.
-  cached ??= () => Promise.resolve().then(resolveOnce);
-  return cached;
+export function cliCredentialProvider(profile?: string): CredentialProvider {
+  const key = profile ?? '';
+  let provider = cached.get(key);
+  if (!provider) {
+    // Run the (synchronous) CLI exec inside a microtask so a failure surfaces as a rejected promise.
+    provider = () => Promise.resolve().then(() => resolveOnce(profile));
+    cached.set(key, provider);
+  }
+  return provider;
 }

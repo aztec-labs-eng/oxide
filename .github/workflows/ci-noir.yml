@@ -25,9 +25,6 @@ concurrency:
   group: ci-noir-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  AZTEC_VERSION: 4.3.0
-
 jobs:
   noir:
     name: noir check + test
@@ -35,46 +32,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          submodules: false
-      - uses: ./.github/actions/init-private-submodules
+          submodules: recursive
+
+      - name: Set up toolchain (foundry + aztec)
+        uses: ./.github/actions/setup-aztec-toolchain
         with:
-          ssh-key: ${{ secrets.OXIDE_INFRA_DEPLOY_KEY }}
-
-      - name: Restore aztec toolchain cache
-        id: aztec-cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.aztec
-          key: aztec-toolchain-${{ runner.os }}-${{ env.AZTEC_VERSION }}
-          restore-keys: |
-            aztec-toolchain-${{ runner.os }}-
-
-      - name: Install foundry (prerequisite for aztec installer)
-        if: steps.aztec-cache.outputs.cache-hit != 'true'
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.4.1
-
-      - name: Install aztec toolchain (aztec-nargo)
-        if: steps.aztec-cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
-          if [ ! -x "$HOME/.aztec/current/bin/aztec-nargo" ]; then
-            echo "aztec installer did not produce ~/.aztec/current/bin/aztec-nargo" >&2
-            ls -la "$HOME/.aztec" >&2 || true
-            ls -la "$HOME/.aztec/current/bin" >&2 || true
-            exit 1
-          fi
-        env:
-          NON_INTERACTIVE: "1"
-          AZTEC_VERSION: ${{ env.AZTEC_VERSION }}
-
-      - name: Add aztec to PATH
-        run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
-
-      - name: Verify aztec-nargo
-        run: aztec-nargo --version
+          install-node: "false"
 
       - name: aztec-nargo check + test (per project)
         # Iterate every noir project alongside the bootstrap script, mirroring

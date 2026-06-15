@@ -1,0 +1,23 @@
+{
+  "name": "@oxide/l1-contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "node scripts/gen_abis.mjs",
+    "build": "rm -rf dest && yarn generate && tsc -p tsconfig.json",
+    "lint": "../node_modules/.bin/eslint --cache ./src",
+    "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src"
+  },
+  "exports": {
+    ".": "./dest/index.js",
+    "./*": "./dest/*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.17",
+    "typescript": "^5.3.3"
+  },
+  "dependencies": {
+    "viem": "npm:@aztec/viem@2.38.2"
+  }
+}

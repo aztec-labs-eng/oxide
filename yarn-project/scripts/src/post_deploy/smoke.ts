@@ -1,6 +1,5 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
-import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
 
 import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
@@ -9,7 +8,9 @@ import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import type { StepOpts } from '../deploy/cli_args.js';
 import * as accountStore from '../lib/account_store.js';
 import {
-  hydrateProcessEnvForDev,
+  type DeployEnv,
+  hydrateProcessEnvFor,
+  isAwsEnv,
   parseEnvFlag,
   parseStringFlag,
   readDevL2OperatorAddress,
@@ -18,6 +19,7 @@ import {
 import { runAsScript } from '../lib/entrypoint.js';
 import { requireEnv } from '../lib/env.js';
 import { setupContext } from '../lib/setup.js';
+import { driveUntilL1ToL2Ready } from '../lib/wait_l1_to_l2.js';
 
 /**
  * Post-deploy smoke for one version. Verifies the just-deployed portal end-to-end:
@@ -57,9 +59,9 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   let alias: string;
   let tuple: DeploymentTuple;
-  if (env === 'dev') {
-    console.log(`--env dev: hydrating version '${version}' from SSM + Secrets Manager...`);
-    await hydrateProcessEnvForDev(version);
+  if (isAwsEnv(env)) {
+    console.log(`--env ${env}: hydrating version '${version}' from SSM + Secrets Manager...`);
+    await hydrateProcessEnvFor(env, version);
     // hydrate exported the version outputs + shared handles into process.env.
     tuple = {
       portal: requireEnv('PORTAL_ADDRESS'),
@@ -86,7 +88,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const teeUrl = parseStringFlag(process.argv, 'tee-url') ?? process.env.TEE_ENCLAVE_HTTP_URL;
   if (!teeUrl) {
     throw new Error(
-      'Missing TEE enclave URL. For --env dev it comes from /oxide/<env>/versions/<version>/enclave-url; ' +
+      'Missing TEE enclave URL. For the AWS envs it comes from /oxide/<env>/versions/<version>/enclave-url; ' +
         'otherwise pass --tee-url http://<host-ip>:8080/rpc or export TEE_ENCLAVE_HTTP_URL.',
     );
   }
@@ -97,8 +99,8 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // The L2 operator account is the same one `ensure_l2_account` pinned in version SSM. Mirror it
   // into .accounts/ so setupContext's standard load path picks it up. Idempotent.
-  if (env === 'dev') {
-    await mirrorOperatorFromSsm(version, alias);
+  if (isAwsEnv(env)) {
+    await mirrorOperatorFromSsm(env, version, alias);
   }
 
   // ──────────────────────────────────────────────────────────────────────
@@ -160,8 +162,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   const { leafIndex: messageLeafIndex, messageKey } = depositEvent;
 
-  console.log('  Waiting for L1→L2 message to become consumable...');
-  await waitForL1ToL2MessageReady(node, messageKey, { timeoutSeconds: L1_L2_MESSAGE_TIMEOUT_SEC });
+  console.log('  Waiting for L1→L2 message to become consumable (self-driving filler blocks)...');
+  await driveUntilL1ToL2Ready(node, wallet, paymentMethod, messageKey, { timeoutSeconds: L1_L2_MESSAGE_TIMEOUT_SEC });
 
   console.log('  Claiming on L2 (sponsored fee, real proof)...');
   const claimBefore = await balanceOf(l2Token, operator.address);
@@ -262,8 +264,11 @@ async function resolveDeploymentTuple(version: string): Promise<DeploymentTuple>
   return current as DeploymentTuple;
 }
 
-async function mirrorOperatorFromSsm(version: string, alias: string): Promise<void> {
-  const [address, secret] = await Promise.all([readDevL2OperatorAddress(version), readDevL2OperatorSecret(version)]);
+async function mirrorOperatorFromSsm(env: DeployEnv, version: string, alias: string): Promise<void> {
+  const [address, secret] = await Promise.all([
+    readDevL2OperatorAddress(env, version),
+    readDevL2OperatorSecret(env, version),
+  ]);
   if (!address || !secret) {
     throw new Error(
       `SSM has no cached L2 operator for ${version}. Run the 04-register step ` +

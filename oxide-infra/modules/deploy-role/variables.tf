@@ -1,0 +1,118 @@
+variable "name" {
+  description = "Role key. The actual role name is `oxide-<name>`; the boundary is `oxide-<name>-boundary`."
+  type        = string
+  default     = "deploy"
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{0,30}[a-z0-9]$", var.name))
+    error_message = "name must be lowercase, start with a letter, 2-32 chars (letters/digits/hyphen)."
+  }
+}
+
+variable "description" {
+  description = "Human-readable role description. Shows up in CloudTrail and the SSO portal."
+  type        = string
+  default     = "Scoped per-version deploy role. No IAM-write, no terraform-admin."
+}
+
+variable "account_id" {
+  description = "12-digit AWS account ID this role lives in. Used to construct resource ARNs."
+  type        = string
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.account_id))
+    error_message = "account_id must be a 12-digit AWS account ID."
+  }
+}
+
+variable "region" {
+  description = "Region used to construct SSM / Secrets Manager / EC2 ARNs."
+  type        = string
+  default     = "us-east-1"
+}
+
+variable "oidc_provider_arn" {
+  description = "ARN of the GitHub Actions OIDC provider this role trusts."
+  type        = string
+}
+
+variable "subject_patterns" {
+  description = "OIDC `sub` claim patterns (StringLike) the deploy workflow presents. Never a bare wildcard tail (`:*`)."
+  type        = list(string)
+  validation {
+    condition     = length(var.subject_patterns) > 0
+    error_message = "subject_patterns must list at least one OIDC subject."
+  }
+  validation {
+    condition     = alltrue([for p in var.subject_patterns : !endswith(p, ":*")])
+    error_message = "subject_patterns must not end in a bare wildcard `:*` (lets fork PRs assume the role)."
+  }
+}
+
+variable "ssm_path_prefix" {
+  description = "SSM parameter path prefix the role can read/write, without trailing slash (e.g. `/oxide/dev`). Expands to `<prefix>/*`."
+  type        = string
+  validation {
+    condition     = can(regex("^/oxide/[a-z][a-z0-9-]{1,30}$", var.ssm_path_prefix))
+    error_message = "ssm_path_prefix must look like /oxide/<env> (no trailing slash)."
+  }
+}
+
+variable "secrets_name_prefix" {
+  description = "Secrets Manager name prefix the role can read, without trailing slash (e.g. `oxide/dev`). Expands to `<prefix>/*`."
+  type        = string
+  validation {
+    condition     = can(regex("^oxide/[a-z][a-z0-9-]{1,30}$", var.secrets_name_prefix))
+    error_message = "secrets_name_prefix must look like oxide/<env> (no trailing slash)."
+  }
+}
+
+variable "ecr_repository_arns" {
+  description = "ARNs of the ECR repositories the role can push to / pull from."
+  type        = list(string)
+}
+
+variable "registry_bucket_arn" {
+  description = "ARN of the env-registry S3 bucket."
+  type        = string
+}
+
+variable "static_site_bucket_arns" {
+  description = "ARNs of the static-site S3 buckets the role syncs (registration UI)."
+  type        = list(string)
+  default     = []
+}
+
+variable "cloudfront_distribution_arns" {
+  description = "CloudFront distribution ARNs the role can invalidate."
+  type        = list(string)
+}
+
+variable "host_role_arn" {
+  description = "ARN of the EC2 host role the deploy role may PassRole to ec2.amazonaws.com."
+  type        = string
+}
+
+variable "launch_template_arn" {
+  description = "ARN of the shared host launch template the role launches instances from."
+  type        = string
+}
+
+variable "kms_key_arn" {
+  description = "ARN of the app CMK used for S3 SSE-KMS writes, Secrets Manager reads, and ECR encryption."
+  type        = string
+}
+
+variable "max_session_seconds" {
+  description = "Maximum session duration in seconds. Default 3600 (1h)."
+  type        = number
+  default     = 3600
+  validation {
+    condition     = var.max_session_seconds >= 3600 && var.max_session_seconds <= 43200
+    error_message = "max_session_seconds must be between 3600 (1h) and 43200 (12h)."
+  }
+}
+
+variable "tags" {
+  description = "Tags to apply to the role and boundary policy."
+  type        = map(string)
+  default     = {}
+}

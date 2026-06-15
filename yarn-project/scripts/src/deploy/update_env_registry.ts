@@ -8,10 +8,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
+import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { cliCredentialProvider } from '../lib/credentials.js';
 import { runAsScript } from '../lib/entrypoint.js';
-import { VersionState } from '../lib/state.js';
+import { type VersionDeployment, VersionState } from '../lib/state.js';
 import type { StepOpts } from './cli_args.js';
 
 // ajv + ajv-formats ship CommonJS default exports; under our TS settings the default-import is
@@ -65,24 +65,15 @@ function gitHead(): string {
 
 const SCHEMA_RELATIVE_PATHS = ['../generated/env-registry.schema.json'];
 
-interface DeploymentEntry {
+// The published entry is the on-chain deployment tuple plus the provenance fields the deploy can't
+// read back from chain (the version label, git sha, timestamp, and the two refund-circuit vk hashes).
+type DeploymentEntry = VersionDeployment & {
   version: string;
   gitSha: string;
   timestamp: string;
-  portal: string;
-  l2Token: string;
-  frozenNotesRefundVerifier: string;
-  frozenDepositRefundVerifier: string;
-  unprocessedDepositRefundVerifier: string;
-  certManager: string;
-  nitroValidator: string;
-  token: string;
-  pcr0: string;
-  enclaveUrl: string;
-  rollupVersion: string;
   frozenNotesRefundVkSha256: string;
   frozenDepositRefundVkSha256: string;
-}
+};
 
 interface VersionRecord {
   current: DeploymentEntry;
@@ -96,11 +87,11 @@ interface EnvRegistry {
 
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
-  if (env !== 'dev') {
-    throw new Error(`update_env_registry: only --env dev is wired today (got --env ${env}).`);
+  if (!isAwsEnv(env)) {
+    throw new Error(`update_env_registry: requires an AWS env (dev/staging), got --env ${env}.`);
   }
   const version = opts?.version ?? requireFlag('version');
-  const state = VersionState.forDev(version);
+  const state = VersionState.forEnv(env, version);
   const region = parseStringFlag(process.argv, 'region') ?? 'us-east-1';
   const key = parseStringFlag(process.argv, 'key') ?? `${env}.json`;
 
@@ -114,23 +105,13 @@ export async function run(opts?: StepOpts): Promise<void> {
   const frozenDepositRefundVkSha256 =
     parseStringFlag(process.argv, 'frozen-deposit-refund-vk-sha256') ?? vkSha256('frozen_deposit_refund');
 
-  // The bulk of the entry is the on-chain tuple, read back from version SSM.
+  // The bulk of the entry is the on-chain tuple, read back from version SSM; the rest is provenance.
   const tuple = await state.readDeployment();
   const entry: DeploymentEntry = {
     version,
     gitSha,
     timestamp: new Date().toISOString(),
-    portal: tuple.portal,
-    l2Token: tuple.l2Token,
-    frozenNotesRefundVerifier: tuple.frozenNotesRefundVerifier,
-    frozenDepositRefundVerifier: tuple.frozenDepositRefundVerifier,
-    unprocessedDepositRefundVerifier: tuple.unprocessedDepositRefundVerifier,
-    certManager: tuple.certManager,
-    nitroValidator: tuple.nitroValidator,
-    token: tuple.token,
-    pcr0: tuple.pcr0,
-    enclaveUrl: tuple.enclaveUrl,
-    rollupVersion: tuple.rollupVersion,
+    ...tuple,
     frozenNotesRefundVkSha256,
     frozenDepositRefundVkSha256,
   };
@@ -148,9 +129,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     const res = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
     const body = await res.Body!.transformToString('utf8');
     const parsed = JSON.parse(body) as Partial<EnvRegistry>;
-    // A conforming v2 object is used as-is; anything else (a hand-seeded placeholder, or an older
-    // tag-indexed document) carries nothing to preserve for this versions map, so seed fresh rather
-    // than crash. This also tolerates the bootstrap's `{"lanes":{}}`/`{}` placeholder seed.
+    // A conforming v2 object is used as-is; anything else (a `{}` or other hand-seeded placeholder,
+    // or an older tag-indexed document) carries nothing to preserve for this versions map, so seed
+    // fresh rather than crash. This also tolerates a legacy `{"lanes":{}}` placeholder in a bucket
+    // seeded before the bootstrap emitted the v2 shape.
     if (parsed && parsed.schemaVersion === '2' && parsed.versions) {
       registry = parsed as EnvRegistry;
     } else {

@@ -2,14 +2,32 @@ import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { spawnSync } from 'node:child_process';
 import { createPublicClient, http } from 'viem';
 
+import { parseEnvFlag } from '../lib/aws_env.js';
 import { cliCredentialProvider } from '../lib/credentials.js';
-import type { VersionState } from '../lib/state.js';
+import { type DeployEnv, VersionState } from '../lib/state.js';
 
 /**
  * Preflight guards for the orchestrator, run once before the step sequence rather than per step.
  * Mirror the bash `oxide::deploy::account_guard` / `require_tools` so a laptop run and a CI run share
  * the same checks.
  */
+
+/**
+ * Shared subcommand preamble: resolve `--env`, build the version's {@link VersionState}, print the
+ * banner, and run {@link accountGuard}. Each subcommand (seed / teardown / import) passes its
+ * already-parsed version and a banner builder (handed the resolved env) and gets back the guarded
+ * state. Command-specific `--plan` handling stays in the caller — each prints different intent.
+ */
+export async function withVersionState(
+  args: readonly string[],
+  opts: { version: string; banner: (env: DeployEnv) => string },
+): Promise<VersionState> {
+  const env = parseEnvFlag(args);
+  const state = VersionState.forEnv(env, opts.version);
+  process.stderr.write(`\n${opts.banner(env)}\n`);
+  await accountGuard(state);
+  return state;
+}
 
 /** Fail early and loudly if a required CLI tool is absent from PATH. */
 export function requireTools(tools: readonly string[]): void {

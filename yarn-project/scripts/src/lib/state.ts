@@ -8,7 +8,7 @@ import { cliCredentialProvider } from './credentials.js';
  * write goes through here, so a laptop run and a CI run touch byte-identical state and the deploy's
  * idempotency model lives in one typed place.
  *
- * Layout (env defaults to `dev`, the only wired env):
+ * Layout (env is one of `local` / `dev` / `staging`):
  *   /oxide/<env>/l1/*            shared L1 handles, read-only here (written by oxide-infra)
  *   /oxide/<env>/shared/*        shared infra handles, read-only here
  *   /oxide/<env>/versions/<v>/*  this version's seed inputs (read) + deploy outputs (read/write)
@@ -16,7 +16,7 @@ import { cliCredentialProvider } from './credentials.js';
  * Secrets (Secrets Manager): the L1 RPC URL (embeds a provider API key) and the portal deployer key.
  */
 
-export type DeployEnv = 'local' | 'dev';
+export type DeployEnv = 'local' | 'dev' | 'staging';
 
 const DEFAULT_REGION = 'us-east-1';
 
@@ -54,6 +54,17 @@ export interface AztecWiring {
 export const HOST_OUTPUT_KEYS = ['enclave-url', 'pcr0'] as const;
 export const L2_OPERATOR_KEYS = ['l2-operator-account', 'l2-operator-account-secret'] as const;
 export const L1_L2_OUTPUT_KEYS = ['portal', 'verifiers', 'aztec-wiring', 'l2-token'] as const;
+
+/**
+ * The one-time per-version seed inputs `seed` writes before a version's first deploy — the values a
+ * deploy can't discover for itself. `aztecNodeUrl` + `sponsoredFpc` are required; `rollupVersion` is
+ * the optional drift pin. Keyed by role so callers name an input rather than re-typing its SSM suffix.
+ */
+export const SEED_INPUT_KEYS = {
+  aztecNodeUrl: 'aztec-node-url',
+  sponsoredFpc: 'sponsored-fpc-address',
+  rollupVersion: 'rollup-version',
+} as const;
 
 /** A version's L2 operator keypair, pinned so every run of that version reuses one account. */
 export interface CachedL2Operator {
@@ -97,15 +108,22 @@ export class VersionState {
     this.env = env;
   }
 
-  /** Build a `VersionState` with real `dev` AWS clients in us-east-1. */
-  static forDev(version: string): VersionState {
-    const credentials = cliCredentialProvider();
+  /** Build a `VersionState` with real AWS clients in us-east-1 for the given env (SSM/Secrets under
+   * `/oxide/<env>/…` and `oxide/<env>/…`). An optional named AWS profile reads the env from another
+   * account (the import subcommand's cross-account source). */
+  static forEnv(env: DeployEnv, version: string, profile?: string): VersionState {
+    const credentials = cliCredentialProvider(profile);
     return new VersionState(
       version,
       new SSMClient({ region: DEFAULT_REGION, credentials }),
       new SecretsManagerClient({ region: DEFAULT_REGION, credentials }),
-      'dev',
+      env,
     );
+  }
+
+  /** Build a `VersionState` with real `dev` AWS clients in us-east-1. */
+  static forDev(version: string): VersionState {
+    return VersionState.forEnv('dev', version);
   }
 
   // ── Parameter-name helpers ──────────────────────────────────────────────────
@@ -113,9 +131,15 @@ export class VersionState {
   private get prefix(): string {
     return `/oxide/${this.env}`;
   }
+  /** /oxide/<env>/versions/<version> — the parent of every per-version param. The single authority
+   * for the version-scoped path layout; consumers outside TS (the migration's stale-SSM reset) read
+   * it through a helper rather than re-templating the path. */
+  get versionPrefix(): string {
+    return `${this.prefix}/versions/${this.version}`;
+  }
   /** /oxide/<env>/versions/<version>/<key> */
   versionParam(key: string): string {
-    return `${this.prefix}/versions/${this.version}/${key}`;
+    return `${this.versionPrefix}/${key}`;
   }
   /** /oxide/<env>/l1/<key> */
   l1Param(key: string): string {
@@ -173,6 +197,16 @@ export class VersionState {
     );
   }
 
+  /** Read an optional version-scoped parameter by key (generic sibling of the typed getters). */
+  getVersionParam(key: string): Promise<string | undefined> {
+    return this.getOptional(this.versionParam(key));
+  }
+
+  /** Write a version-scoped parameter by key (generic sibling of the typed setters). */
+  putVersionParam(key: string, value: string): Promise<void> {
+    return this.put(this.versionParam(key), value);
+  }
+
   /** Delete a version-scoped parameter. Tolerates an already-absent parameter (returns false). */
   async deleteVersionParam(key: string): Promise<boolean> {
     try {
@@ -201,6 +235,13 @@ export class VersionState {
 
   chainId(): Promise<string> {
     return this.getRequiredShared(this.l1Param('chain-id'));
+  }
+  /**
+   * Write a shared L1 handle. The shared L1 deploy normally owns these; this exists for the import
+   * subcommand, which re-homes another env's handles into this one.
+   */
+  putL1Param(key: string, value: string): Promise<void> {
+    return this.put(this.l1Param(key), value);
   }
   token(): Promise<string> {
     return this.getRequiredShared(this.l1Param('test-token-address'));
@@ -240,27 +281,27 @@ export class VersionState {
   // ── Version seed inputs (read-only here; written by `seed`) ──────────────────
 
   aztecNodeUrl(): Promise<string> {
-    return this.getRequired(this.versionParam('aztec-node-url'));
+    return this.getRequired(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl));
   }
   sponsoredFpc(): Promise<string> {
-    return this.getRequired(this.versionParam('sponsored-fpc-address'));
+    return this.getRequired(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc));
   }
   /** The optional rollup-version drift pin. Empty string = no pin (track live). */
   async rollupVersionPin(): Promise<string> {
-    return (await this.getOptional(this.versionParam('rollup-version'))) ?? '';
+    return (await this.getOptional(this.versionParam(SEED_INPUT_KEYS.rollupVersion))) ?? '';
   }
   async seedInputs(): Promise<{ aztecNodeUrl?: string; sponsoredFpc?: string }> {
     const [aztecNodeUrl, sponsoredFpc] = await Promise.all([
-      this.getOptional(this.versionParam('aztec-node-url')),
-      this.getOptional(this.versionParam('sponsored-fpc-address')),
+      this.getOptional(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl)),
+      this.getOptional(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc)),
     ]);
     return { aztecNodeUrl, sponsoredFpc };
   }
   async writeSeedInputs(input: { aztecNodeUrl: string; sponsoredFpc: string; rollupVersion?: string }): Promise<void> {
-    await this.put(this.versionParam('aztec-node-url'), input.aztecNodeUrl);
-    await this.put(this.versionParam('sponsored-fpc-address'), input.sponsoredFpc);
+    await this.put(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl), input.aztecNodeUrl);
+    await this.put(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc), input.sponsoredFpc);
     if (input.rollupVersion) {
-      await this.put(this.versionParam('rollup-version'), input.rollupVersion);
+      await this.put(this.versionParam(SEED_INPUT_KEYS.rollupVersion), input.rollupVersion);
     }
   }
 

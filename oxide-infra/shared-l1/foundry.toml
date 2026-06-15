@@ -1,0 +1,59 @@
+[profile.default]
+src = 'src'
+test = 'test'
+out = 'out'
+solc = "0.8.30"
+evm_version = 'osaka'
+optimizer = true
+optimizer_runs = 1
+# 'empty-lib' (a directory that does not exist) disables forge's auto-detection of
+# lib/, so the only library resolution is the explicit remappings below — no
+# accidental double-remap of lib/nitro-validator.
+libs = ['empty-lib']
+# The nitro-validator submodule ships its own same-named CertManager.sol /
+# NitroValidator.sol; skipping it from compilation leaves the forked versions
+# under src/oxide/lib as the only ones built. Its primitives (Sha2Ext, Asn1Decode,
+# CborDecode, ECDSA384Curve, LibBytes, ICertManager) are still pulled in as
+# dependencies of the forks via the @nitro-validator remapping.
+skip = ['lib/nitro-validator/**']
+auto_detect_remappings = false
+# @aztec/* sources (and their transitive OZ + forge-std) come from the
+# @aztec/l1-artifacts npm package, installed into ./node_modules via yarn.
+# Run `yarn install` in this directory before `forge build`.
+allow_paths = [
+  'node_modules/@aztec/l1-artifacts/l1-contracts',
+  'node_modules/@openzeppelin/contracts',
+]
+remappings = [
+  "@oz/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/contracts/",
+  # OZ 5.6.1 pinned under its own prefix (separate from Aztec's transitive v5.1 above) so we can
+  # use the released, audited WebAuthn.sol. The two OZ versions never exchange types, so they coexist safely.
+  "@oz5/=node_modules/@openzeppelin/contracts/",
+  "@oxide/=src/oxide/",
+  "@aztec/=node_modules/@aztec/l1-artifacts/l1-contracts/src/",
+  "@nitro-validator/=lib/nitro-validator/src/",
+  "@solarity/=lib/nitro-validator/lib/solidity-lib/contracts/",
+  "forge-std/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/forge-std/src/",
+]
+
+# RPC endpoint alias. scripts/shared-l1.sh exports L1_RPC_URL (the API-key-bearing
+# endpoint from Secrets Manager); referencing it by the `l1` alias keeps the URL
+# out of every command's argv — only the alias name appears on the command line.
+[rpc_endpoints]
+l1 = "${L1_RPC_URL}"
+
+# Block-explorer source verification. Etherscan V2 authorizes every chain with one
+# key; scripts/shared-l1.sh exports ETHERSCAN_API_KEY from Secrets Manager so the
+# key never lands on the command line. Add a row per chain we deploy to.
+[etherscan]
+sepolia = { key = "${ETHERSCAN_API_KEY}", chain = 11155111 }
+mainnet = { key = "${ETHERSCAN_API_KEY}", chain = 1 }
+
+[fmt]
+line_length = 120
+tab_width = 2
+wrap_comments = true
+number_underscore = "thousands"
+override_spacing = false
+# Skip auto-generated sources (the bb-generated Honk verifier[s]).
+ignore = ["**/generated/**/*.sol"]
