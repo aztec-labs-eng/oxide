@@ -18,6 +18,7 @@ import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {Caps} from "./Caps.sol";
 import {ITippedPortal} from "@atlatl/interfaces/ITippedPortal.sol";
 import {ITEEPortal} from "./interfaces/ITEEPortal.sol";
+import {ITEEPortalDeposit} from "@shared-l1-deposit/ITEEPortalDeposit.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {Decoder} from "./lib/Decoder.sol";
 import {INitroValidator, TEERegistrationLib} from "./lib/TEERegistrationLib.sol";
@@ -397,7 +398,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
    */
   function deposit(bytes32 _recipientHash, uint256 _amount)
     external
-    override(ITEEPortal)
+    override(ITEEPortalDeposit)
     returns (bytes32 key, uint256 index)
   {
     require($initialized, Uninitialized());

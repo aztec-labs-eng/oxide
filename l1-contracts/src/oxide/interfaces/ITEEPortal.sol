@@ -3,8 +3,9 @@
 pragma solidity >=0.8.27;
 
 import {ITippedPortal} from "@atlatl/interfaces/ITippedPortal.sol";
+import {ITEEPortalDeposit} from "@shared-l1-deposit/ITEEPortalDeposit.sol";
 
-interface ITEEPortal is ITippedPortal {
+interface ITEEPortal is ITippedPortal, ITEEPortalDeposit {
   /// @notice Tuple bound by every L2->L1 withdrawal: `(recipient, amount, processorTip, proverTip,
   ///         randomness)` is what the L2 portal hashes into the outbox message content as
   ///         `sha256ToField(abi.encodeWithSignature("tippedWithdraw(address,uint256,uint256,uint256,uint256)", ...))`.
@@ -142,8 +143,6 @@ interface ITEEPortal is ITippedPortal {
   ) external returns (bytes32 key, uint256 index);
 
   function initialize(bytes32 _l2Portal) external;
-
-  function deposit(bytes32 _recipientHash, uint256 _amount) external returns (bytes32 key, uint256 index);
 
   function freeze() external;
 

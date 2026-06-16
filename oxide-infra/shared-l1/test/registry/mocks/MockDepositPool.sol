@@ -24,7 +24,7 @@ contract MockDepositPool is IDepositPool {
     external
     pure
     override
-    returns (bytes32, uint256)
+    returns (bytes32, uint256, uint256)
   {
     revert("MockDepositPool: tippedDeposit unused");
   }

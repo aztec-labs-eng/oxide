@@ -4,8 +4,7 @@ pragma solidity >=0.8.27;
 import {IExtendedResolver} from "./IExtendedResolver.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
-import {Create2} from "@oz/utils/Create2.sol";
-import {StealthDeposit} from "../deposit/StealthDeposit.sol";
+import {StealthDepositFactory} from "../deposit/StealthDepositFactory.sol";
 import {IDepositPool} from "../deposit/IDepositPool.sol";
 import {WebAuthn} from "@oz5/utils/cryptography/WebAuthn.sol";
 import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
@@ -291,7 +290,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     }
 
     return abi.encode(
-      _deriveDepositAddress(
+      StealthDepositFactory.computeAddress(
         resolution.recipientHash,
         resolution.recoveryAddress,
         user.rollupVersion,
@@ -343,7 +342,9 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     address depositPool,
     address subsidyManager
   ) external view returns (address) {
-    return _deriveDepositAddress(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager);
+    return StealthDepositFactory.computeAddress(
+      recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager
+    );
   }
 
   /// @notice Deploys the StealthDeposit for a given deposit at its deterministic CREATE2 address.
@@ -354,37 +355,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     address depositPool,
     address subsidyManager
   ) external returns (address) {
-    return Create2.deploy(
-      0, bytes32(0), _depositInitCode(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager)
-    );
-  }
-
-  /// @dev CREATE2 address with deployer = address(this) and a constant zero salt.
-  function _deriveDepositAddress(
-    bytes32 recipientHash,
-    address recoveryAddress,
-    uint32 rollupVersion,
-    address depositPool,
-    address subsidyManager
-  ) internal view returns (address) {
-    return Create2.computeAddress(
-      bytes32(0),
-      keccak256(_depositInitCode(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager))
-    );
-  }
-
-  /// @dev CREATE2 init code: StealthDeposit creation code with the ABI-encoded constructor args appended.
-  function _depositInitCode(
-    bytes32 recipientHash,
-    address recoveryAddress,
-    uint32 rollupVersion,
-    address depositPool,
-    address subsidyManager
-  ) internal pure returns (bytes memory) {
-    return abi.encodePacked(
-      type(StealthDeposit).creationCode,
-      abi.encode(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager)
-    );
+    return StealthDepositFactory.deploy(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager);
   }
 
   // ---------------------------------------------------------------------------

@@ -2,15 +2,12 @@
 pragma solidity >=0.8.27;
 
 interface IDepositPool {
-  // Reject if amount < deposit fee for the given token.
-  // Tip the relayer at least the minimum tip for the given token.
-  // The difference between deposit fee and minimum tip is subsidized by the pool.
-  // Send the remaining amount to the portal and return back the key and index.
-  // The subsidy manager funds the difference between the minimum tip and the deposit fee.
+  // Deposits `amount` of `token` into the portal on behalf of `recipientHash` while charging a tip for `relayer` and
+  // subsidizing the deposit with `subsidyManager`.
   function tippedDeposit(address token, address relayer, uint256 amount, bytes32 recipientHash, address subsidyManager)
     external
-    returns (bytes32 key, uint256 index);
+    returns (bytes32 key, uint256 index, uint256 forwardedAmount);
 
-  // Every subsidy pool is linked to a given rollup version.
+  // A rollup version to which the deposit pool is linked.
   function rollupVersion() external view returns (uint32);
 }
