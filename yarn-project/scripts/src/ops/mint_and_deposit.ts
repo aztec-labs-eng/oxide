@@ -1,10 +1,9 @@
-import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
-
 import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 
 import * as env from '../lib/env.js';
 import { setupContext } from '../lib/setup.js';
+import { driveUntilL1ToL2Ready } from '../lib/wait_l1_to_l2.js';
 
 async function main() {
   const alias = process.argv[2];
@@ -14,7 +13,7 @@ async function main() {
   }
   const amount = BigInt(amountStr);
 
-  const { node, accounts, l1Client, portal, l2Token } = await setupContext({
+  const { node, wallet, paymentMethod, accounts, l1Client, portal, l2Token } = await setupContext({
     aliases: [alias],
     tee: true,
     portal: true,
@@ -60,8 +59,10 @@ async function main() {
   console.log(`  Deposit event: leafIndex=${messageLeafIndex} messageKey=${messageKey.toString()}`);
 
   // ── Stage 2: wait for L1→L2 message to be consumable on L2 ───────────
-  console.log('Waiting for L1→L2 message to become consumable...');
-  await waitForL1ToL2MessageReady(node, messageKey, { timeoutSeconds: 30 * 60 });
+  // The drive targets only this deposit's own message and stops the moment it ripens (see
+  // driveUntilL1ToL2Ready), so it never advances the chain past an unrelated pending inbox leaf.
+  console.log('Waiting for L1→L2 message to become consumable (self-driving filler blocks)...');
+  await driveUntilL1ToL2Ready(node, wallet, paymentMethod, messageKey, { timeoutSeconds: 30 * 60 });
   console.log('  ready.');
 
   // ── Stage 3: record the unclaimed deposit hint in the PXE ────────────

@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { ContractDeployer } from '@aztec/aztec.js/deployment';
 
 import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedToken.json' with { type: 'json' };
-import { hydrateProcessEnvForDev, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
+import { hydrateProcessEnvFor, isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { expectL1Success } from '../lib/l1_tx.js';
 import { getOrCreateAccount, setupContext } from '../lib/setup.js';
@@ -30,11 +30,11 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   let expectedRollupVersion: string | undefined;
   let state: VersionState | undefined;
-  if (env === 'dev') {
+  if (isAwsEnv(env)) {
     if (!version) {
-      throw new Error('--env dev requires --version <v> (per-version SSM scope, e.g. --version v4).');
+      throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
     }
-    state = VersionState.forDev(version);
+    state = VersionState.forEnv(env, version);
 
     // Needs the L1 portal from the 01-l1 step. Skipped under --plan: the 01-l1 plan path only
     // simulates and never writes the portal, so an end-to-end dry run of a never-deployed version
@@ -61,9 +61,9 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  if (env === 'dev' && version) {
-    console.log(`--env dev: hydrating version '${version}' config from SSM + Secrets Manager...`);
-    const config = await hydrateProcessEnvForDev(version);
+  if (isAwsEnv(env) && version) {
+    console.log(`--env ${env}: hydrating version '${version}' config from SSM + Secrets Manager...`);
+    const config = await hydrateProcessEnvFor(env, version);
     // Empty string = no pin (track live). Only a non-empty pin arms the drift guard.
     expectedRollupVersion = config.l2RollupVersion || undefined;
   }

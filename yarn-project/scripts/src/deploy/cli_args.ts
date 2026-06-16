@@ -107,6 +107,28 @@ export function parseSeedArgs(args: readonly string[]): SeedArgs {
   };
 }
 
+// ── import ────────────────────────────────────────────────────────────────────
+
+export interface ImportArgs {
+  version: string;
+  /** Source env whose state is copied in. Validated against the env whitelist by the subcommand. */
+  fromEnv: string;
+  /** AWS profile that can read the source env (cross-account); ambient credentials when absent. */
+  fromProfile?: string;
+  plan: boolean;
+  force: boolean;
+}
+
+export function parseImportArgs(args: readonly string[]): ImportArgs {
+  return {
+    version: requireVersionLabel(requireFlag(args, 'version')),
+    fromEnv: requireFlag(args, 'from-env'),
+    fromProfile: parseStringFlag(args, 'from-profile'),
+    plan: args.includes('--plan'),
+    force: args.includes('--force'),
+  };
+}
+
 // ── teardown ──────────────────────────────────────────────────────────────────
 
 export interface TeardownArgs {

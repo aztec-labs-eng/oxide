@@ -16,10 +16,12 @@ description = "Known-public oxide protocol constants and well-known test values.
 paths = [
   # Vendored / submodule code — we trust upstream review there.
   '''^l1-contracts/lib/''',
+  '''^oxide-infra/shared-l1/lib/''',
   # Oxide-side NitroValidator + CertManager forks. These embed AWS Nitro
   # root-of-trust certificate hashes (public, published by AWS) — gitleaks'
   # generic-api-key rule otherwise flags every 32-byte hex constant.
   '''^l1-contracts/src/oxide/lib/''',
+  '''^oxide-infra/shared-l1/src/oxide/lib/''',
   '''^l1-contracts/test/oxide/fixtures/''',
   # Compiled Noir circuits (also .gitignore'd, but allow-list in case someone
   # checks one in by accident; the hex constants inside are the circuit's own
@@ -42,6 +44,12 @@ regexes = [
 
   # Hardhat / anvil dev mnemonics + their derived addresses are public.
   '''test test test test test test test test test test test junk''',
+
+  # Dev keys in the oxide-infra registry e2e (oxide-infra/yarn-project/end-to-end):
+  # anvil's well-known account #0 plus a fixture domain-owner key, both only ever
+  # used against the jest-spawned local anvil.
+  '''0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80''',
+  '''0x5de4111a61a263f3b1036667d674c8d5fdf8bde79c046129b6f0718288d67e0d''',
 ]
 
 # Stopwords for entropy rules: don't fire on the literal `PORTAL_CONSTANT_SECRET_HASH`

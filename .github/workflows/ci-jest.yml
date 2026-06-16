@@ -34,22 +34,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          submodules: false
-      - uses: ./.github/actions/init-private-submodules
-        with:
-          ssh-key: ${{ secrets.OXIDE_INFRA_DEPLOY_KEY }}
+          submodules: recursive
 
-      - uses: actions/setup-node@v5
+      - name: Set up toolchain (node + foundry)
+        uses: ./.github/actions/setup-aztec-toolchain
         with:
-          node-version: "24"
-
-      - name: Enable corepack
-        run: corepack enable
-
-      - name: Install foundry
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.4.1
+          install-aztec: "false"
 
       - name: Restore yarn cache
         uses: actions/cache@v5

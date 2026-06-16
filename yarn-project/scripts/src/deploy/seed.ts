@@ -1,6 +1,6 @@
-import { VersionState } from '../lib/state.js';
+import { SEED_INPUT_KEYS } from '../lib/state.js';
 import { type SeedArgs, parseSeedArgs } from './cli_args.js';
-import { accountGuard } from './guards.js';
+import { withVersionState } from './guards.js';
 
 /**
  * Seed the one-time per-version inputs into SSM, before that version's first deploy. These are the
@@ -37,13 +37,14 @@ export function validateSeedInputs(a: SeedArgs): { aztecNodeUrl: string; sponsor
 
 export async function seed(args: readonly string[]): Promise<void> {
   const a = parseSeedArgs(args);
-  const state = VersionState.forDev(a.version);
-  process.stderr.write(`\noxide seed-version: env=${state.env} version=${a.version}\n`);
-  await accountGuard(state);
+  const state = await withVersionState(args, {
+    version: a.version,
+    banner: env => `oxide seed-version: env=${env} version=${a.version}`,
+  });
 
-  const nodeParam = state.versionParam('aztec-node-url');
-  const fpcParam = state.versionParam('sponsored-fpc-address');
-  const rvParam = state.versionParam('rollup-version');
+  const nodeParam = state.versionParam(SEED_INPUT_KEYS.aztecNodeUrl);
+  const fpcParam = state.versionParam(SEED_INPUT_KEYS.sponsoredFpc);
+  const rvParam = state.versionParam(SEED_INPUT_KEYS.rollupVersion);
 
   const existing = await state.seedInputs();
   if (existing.aztecNodeUrl && existing.sponsoredFpc && !a.force) {

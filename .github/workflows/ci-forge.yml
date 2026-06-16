@@ -23,9 +23,7 @@ concurrency:
   group: ci-forge-${{ github.ref }}
   cancel-in-progress: true
 
-# Pinned to match yarn-project / noir-projects — bump all together.
 env:
-  AZTEC_VERSION: 4.3.0
   OXIDE_COVERAGE_MIN: "80"
 
 jobs:
@@ -35,52 +33,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          submodules: false
-      - uses: ./.github/actions/init-private-submodules
-        with:
-          ssh-key: ${{ secrets.OXIDE_INFRA_DEPLOY_KEY }}
+          submodules: recursive
 
-      - uses: actions/setup-node@v5
-        with:
-          node-version: "24"
-
-      - name: Enable corepack
-        run: corepack enable
-
-      - name: Install foundry
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.4.1
-
-      - name: Restore aztec toolchain cache
-        id: aztec-cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.aztec
-          key: aztec-toolchain-${{ runner.os }}-${{ env.AZTEC_VERSION }}
-          restore-keys: |
-            aztec-toolchain-${{ runner.os }}-
-
-      - name: Install aztec toolchain (aztec-nargo + bb)
-        if: steps.aztec-cache.outputs.cache-hit != 'true'
-        # noir-projects/bootstrap.sh needs aztec-nargo on PATH to build the
-        # refund circuit (whose vk feeds the Solidity verifier that
-        # l1-contracts links against).
-        run: |
-          set -euo pipefail
-          curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
-          if [ ! -x "$HOME/.aztec/current/bin/aztec-nargo" ]; then
-            echo "aztec installer did not produce ~/.aztec/current/bin/aztec-nargo" >&2
-            ls -la "$HOME/.aztec" >&2 || true
-            ls -la "$HOME/.aztec/current/bin" >&2 || true
-            exit 1
-          fi
-        env:
-          NON_INTERACTIVE: "1"
-          AZTEC_VERSION: ${{ env.AZTEC_VERSION }}
-
-      - name: Add aztec to PATH
-        run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
+      - name: Set up toolchain (node + foundry + aztec)
+        uses: ./.github/actions/setup-aztec-toolchain
 
       - name: Restore yarn cache (yarn-project)
         uses: actions/cache@v5

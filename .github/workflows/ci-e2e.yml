@@ -22,9 +22,6 @@ concurrency:
   group: ci-e2e-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  AZTEC_VERSION: 4.3.0
-
 jobs:
   build:
     name: e2e build (bootstrap)
@@ -33,10 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          submodules: false
-      - uses: ./.github/actions/init-private-submodules
-        with:
-          ssh-key: ${{ secrets.OXIDE_INFRA_DEPLOY_KEY }}
+          submodules: recursive
 
       - name: Ratchet — e2e matrix covers every test file
         # Fail fast (before the ~3.5m bootstrap) if the static matrix has
@@ -77,44 +71,8 @@ jobs:
           done <<< "$matrix"
           exit $rc
 
-      - uses: actions/setup-node@v5
-        with:
-          node-version: "24"
-
-      - name: Enable corepack
-        run: corepack enable
-
-      - name: Install foundry
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.4.1
-
-      - name: Restore aztec toolchain cache
-        id: aztec-cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.aztec
-          key: aztec-toolchain-${{ runner.os }}-${{ env.AZTEC_VERSION }}
-          restore-keys: |
-            aztec-toolchain-${{ runner.os }}-
-
-      - name: Install aztec toolchain (aztec-nargo + bb)
-        if: steps.aztec-cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
-          if [ ! -x "$HOME/.aztec/current/bin/aztec-nargo" ]; then
-            echo "aztec installer did not produce ~/.aztec/current/bin/aztec-nargo" >&2
-            ls -la "$HOME/.aztec" >&2 || true
-            ls -la "$HOME/.aztec/current/bin" >&2 || true
-            exit 1
-          fi
-        env:
-          NON_INTERACTIVE: "1"
-          AZTEC_VERSION: ${{ env.AZTEC_VERSION }}
-
-      - name: Add aztec to PATH
-        run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
+      - name: Set up toolchain (node + foundry + aztec)
+        uses: ./.github/actions/setup-aztec-toolchain
 
       - name: Restore yarn cache
         uses: actions/cache@v5
@@ -168,44 +126,19 @@ jobs:
           - e2e_unprocessed_deposit_refund
           - e2e_tipped_withdrawal
     steps:
-      - uses: actions/setup-node@v5
+      - name: Check out the composite action
+        # The bootstrapped tree arrives via the tarball below, but the local
+        # `setup-aztec-toolchain` action has to exist on disk before it can be
+        # referenced. Sparse-fetch just `.github`; the unpack restores the rest.
+        uses: actions/checkout@v5
         with:
-          node-version: "24"
+          sparse-checkout: .github
 
-      - name: Enable corepack
-        run: corepack enable
-
-      - name: Install foundry
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          # `anvil` lives in this install — the e2e suite boots a sidecar
-          # anvil before tests via `src/anvil_global_setup.ts`.
-          version: v1.4.1
-
-      - name: Restore aztec toolchain cache
-        # bb (used by the prover node + refund client proving) lives in
-        # ~/.aztec, outside the packed tree. Same key the build job populated.
-        id: aztec-cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.aztec
-          key: aztec-toolchain-${{ runner.os }}-${{ env.AZTEC_VERSION }}
-          restore-keys: |
-            aztec-toolchain-${{ runner.os }}-
-
-      - name: Install aztec toolchain (aztec-nargo + bb)
-        # No-op on the normal cached path; a safety net only on the first run
-        # of a new AZTEC_VERSION before the build job's cache save propagates.
-        if: steps.aztec-cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          curl -fsSL https://install.aztec.network | VERSION="$AZTEC_VERSION" bash
-        env:
-          NON_INTERACTIVE: "1"
-          AZTEC_VERSION: ${{ env.AZTEC_VERSION }}
-
-      - name: Add aztec to PATH
-        run: echo "$HOME/.aztec/current/bin" >> "$GITHUB_PATH"
+      - name: Set up toolchain (node + foundry + aztec)
+        # bb (used by the prover node + refund client proving) lives in ~/.aztec,
+        # outside the packed tree; the action restores it from the same cache the
+        # build job populated (install runs only as a first-run safety net).
+        uses: ./.github/actions/setup-aztec-toolchain
 
       - name: Download bootstrapped workspace
         uses: actions/download-artifact@v8

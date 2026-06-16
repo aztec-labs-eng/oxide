@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { createPublicClient, http } from 'viem';
 
-import { parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
+import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
 import { runAsScript } from '../../lib/entrypoint.js';
 import { VersionState } from '../../lib/state.js';
 import type { StepOpts } from '../cli_args.js';
@@ -46,13 +46,13 @@ export async function run(opts?: StepOpts): Promise<void> {
   const plan = opts?.plan ?? process.argv.includes('--plan');
   const autoYes = process.argv.includes('--yes');
 
-  if (env !== 'dev') {
-    throw new Error(`01-l1: only --env dev is wired today (got --env ${env}).`);
+  if (!isAwsEnv(env)) {
+    throw new Error(`01-l1: requires an AWS env (dev/staging), got --env ${env}.`);
   }
   if (!version) {
-    throw new Error('--env dev requires --version <v> (per-version SSM scope, e.g. --version v4).');
+    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
-  const state = VersionState.forDev(version);
+  const state = VersionState.forEnv(env, version);
 
   if (!force && !plan && (await state.hasPortal())) {
     console.log(`Portal for '${version}' already deployed: ${await state.getPortal()}`);
@@ -174,10 +174,10 @@ export async function run(opts?: StepOpts): Promise<void> {
         `unprocessedDeposit=${manifest.unprocessedDeposit}`,
     );
 
-    if (etherscanKey) {
+    if (etherscanKey && chainId !== '31337') {
       verifyContracts(forgeEnv, chainId, manifest);
     } else {
-      console.error('No Etherscan key — skipping source verification.');
+      console.error('No Etherscan key or local dev chain — skipping source verification.');
     }
   } finally {
     ks.cleanup();

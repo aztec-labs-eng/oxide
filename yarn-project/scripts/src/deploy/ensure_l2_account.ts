@@ -5,7 +5,8 @@ import { Fr } from '@aztec/aztec.js/fields';
 import * as accountStore from '../lib/account_store.js';
 import {
   devL2OperatorParam,
-  hydrateProcessEnvForDev,
+  hydrateProcessEnvFor,
+  isAwsEnv,
   parseEnvFlag,
   parseStringFlag,
   readDevL2OperatorAddress,
@@ -13,7 +14,7 @@ import {
   writeDevL2OperatorAccount,
 } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
-import { setupContext } from '../lib/setup.js';
+import { ensureAccountDeployed, setupContext } from '../lib/setup.js';
 import type { StepOpts } from './cli_args.js';
 
 /**
@@ -41,39 +42,42 @@ import type { StepOpts } from './cli_args.js';
 
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
-  if (env !== 'dev') {
-    throw new Error(`ensure_l2_account: only --env dev is wired today (got --env ${env}).`);
+  if (!isAwsEnv(env)) {
+    throw new Error(`ensure_l2_account: requires an AWS env (dev/staging), got --env ${env}.`);
   }
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   if (!version) {
-    throw new Error('--env dev requires --version <v> (per-version SSM scope, e.g. --version v4).');
+    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
   const alias = `operator-${version}`;
-  const operatorParam = devL2OperatorParam(version);
+  const operatorParam = devL2OperatorParam(env, version);
 
-  console.log(`--env dev: hydrating version '${version}' config from SSM...`);
-  await hydrateProcessEnvForDev(version);
+  console.log(`--env ${env}: hydrating version '${version}' config from SSM...`);
+  await hydrateProcessEnvFor(env, version);
 
   const [cachedAddress, cachedSecret] = await Promise.all([
-    readDevL2OperatorAddress(version),
-    readDevL2OperatorSecret(version),
+    readDevL2OperatorAddress(env, version),
+    readDevL2OperatorSecret(env, version),
   ]);
 
   if (cachedAddress && cachedSecret) {
     AztecAddress.fromString(cachedAddress);
-    Fr.fromHexString(cachedSecret.secret);
-    Fr.fromHexString(cachedSecret.salt);
+    const secret = Fr.fromHexString(cachedSecret.secret);
+    const salt = Fr.fromHexString(cachedSecret.salt);
     console.log(`L2 operator already cached at ${operatorParam}: ${cachedAddress}`);
 
     // Mirror to .accounts/ so the next step in the same deploy (register_enclave) can use the
     // existing `getOrCreateAccount` codepath without an AWS-aware fork.
-    accountStore.save(
-      alias,
-      Fr.fromHexString(cachedSecret.secret),
-      Fr.fromHexString(cachedSecret.salt),
-      AztecAddress.fromString(cachedAddress),
-    );
+    accountStore.save(alias, secret, salt, AztecAddress.fromString(cachedAddress));
     console.log(`Mirrored cached keypair to .accounts/${alias}.json`);
+
+    // The keypair is pinned in SSM, but that does not mean the account is live on the rollup the node
+    // currently serves. A clean-room run rebuilds the rollup while the SSM pin survives, leaving the
+    // cached operator un-deployed on the fresh chain — `register_enclave`'s L2 tx would then fail
+    // private execution with `Failed to get a note`. Deploy it now if it is not already initialized.
+    const ctx = await setupContext();
+    const account = await ctx.wallet.createSchnorrAccount(secret, salt);
+    await ensureAccountDeployed(alias, account, ctx.wallet, ctx.paymentMethod);
     return;
   }
 
@@ -111,7 +115,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // SSM PutParameter with Overwrite=false: if a concurrent runner already pinned a different
   // operator, this throws ParameterAlreadyExists and we surface the race instead of overwriting.
-  await writeDevL2OperatorAccount(version, {
+  await writeDevL2OperatorAccount(env, version, {
     address: account.address.toString(),
     secret: secret.toString(),
     salt: salt.toString(),
