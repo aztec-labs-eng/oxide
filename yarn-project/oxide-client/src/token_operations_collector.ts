@@ -201,7 +201,19 @@ export function collectTokenEffects(
     }
   }
 
-  return squashTransientPairs(nullifiedNotes, createdNotes, withdrawals, claims);
+  const {
+    nullifiedNotes: remainingNullified,
+    createdNotes: remainingCreated,
+    squashedTransientNotes,
+  } = squashTransientPairs(nullifiedNotes, createdNotes);
+
+  return {
+    nullifiedNotes: remainingNullified,
+    createdNotes: remainingCreated,
+    withdrawals,
+    claims,
+    squashedTransientNotes,
+  };
 }
 
 /**
@@ -354,19 +366,17 @@ function parseClaimEffect(data: Fr[]): ClaimEffectData {
 }
 
 /**
- * Drop create+nullify pairs that target a note created in this same tx in the same execution
- * phase. See `collectTokenEffects` for the predicate.
- *
- * Throws if a nullification with `creationTxHash == ZERO` doesn't have a matching insertion,
- * or if the matched amounts disagree — both indicate the contract emitted inconsistent
- * effects.
+ * Splits notes into three buckets
+ *   - `nullifiedNotes`: not squashed nullifications — real spends to sign.
+ *   - `createdNotes`: not squashed created notes — real notes that land in the tree.
+ *   - `squashedTransientNotes`: squashed note — never gets into the tree. We still need to return it here as token
+ *     execution will still need to process it (squashing happens later in kernels) and `load_signature` gets called,
+ *     so callers must supply a dummy capsule for each.
  */
 function squashTransientPairs(
   nullifiedNotes: NullificationEffectData[],
   createdNotes: NoteData[],
-  withdrawals: OutboxWithdrawal[],
-  claims: ClaimEffectData[],
-): CollectedTokenEffects {
+): Pick<CollectedTokenEffects, 'nullifiedNotes' | 'createdNotes' | 'squashedTransientNotes'> {
   const insertionsByKey = new Map<string, number[]>();
   createdNotes.forEach((note, i) => {
     const key = noteKey(note);
@@ -412,8 +422,6 @@ function squashTransientPairs(
   return {
     nullifiedNotes: remainingNullified,
     createdNotes: remainingCreated,
-    withdrawals,
-    claims,
     squashedTransientNotes,
   };
 }
