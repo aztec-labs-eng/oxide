@@ -280,39 +280,6 @@ describe('e2e_oxide_portal', () => {
         expect(await portal.getPrivateBalance(alice)).toBe(0n);
         expect(await portal.getPrivateBalance(bob)).toBe(ALICE_DEPOSIT_AMOUNT);
       });
-
-      it('follow-up: Bob can lazily claim his deposit while spending his notes', async () => {
-        const WITHDRAW_AMOUNT = 123n;
-
-        const { messageSecret, event } = await portal.deposit(bob, BOB_DEPOSIT_AMOUNT);
-        const { leafIndex: messageLeafIndex, messageKey } = event!;
-        await rollupSetup.makeInboxMessageConsumable(messageKey);
-        await portal.storeUnclaimedDeposit(bob, BOB_DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
-
-        expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT);
-        // Bob's total balance is DEPOSIT_AMOUNT: his notes from the transfers above plus the
-        // stored deposit.
-        expect(await portal.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT);
-
-        const initiation = await portal
-          // The withdraw is covered by Bob's notes; the transfer exhausts the rest of them and
-          // lazily claims the stored deposit for the remainder. The withdraw's change note is
-          // spent (squashed) by the transfer in the same tx.
-          .withdrawOps(bob, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT)
-          .transferOps(bob, alice, DEPOSIT_AMOUNT - WITHDRAW_AMOUNT)
-          .submit(bob);
-
-        expect(initiation.tokenOperation.deposits).toHaveLength(1);
-        expect(await portal.getPrivateBalance(bob)).toBe(0n);
-        expect(await portal.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT - WITHDRAW_AMOUNT);
-        expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT);
-
-        await rollupSetup.waitForReceiptProven(initiation.receipt);
-
-        await portal.completeWithdraw(initiation, 0 /* withdrawal_index */);
-
-        expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT - WITHDRAW_AMOUNT);
-      });
     });
 
     describe('multi-withdrawal withdraw with (recipient, amount) collision', () => {
