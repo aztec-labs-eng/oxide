@@ -233,7 +233,6 @@ describe('e2e_oxide_portal', () => {
       let portal: Portal;
 
       const ALICE_DEPOSIT_AMOUNT = 400n;
-      const BOB_DEPOSIT_AMOUNT = DEPOSIT_AMOUNT - ALICE_DEPOSIT_AMOUNT;
       const TRANSFER_AMOUNT = 150n;
       const SECOND_TRANSFER_AMOUNT = 100n;
 
