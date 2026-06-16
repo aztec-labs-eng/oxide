@@ -91,11 +91,6 @@ export interface InsertionEffectData {
   storageSlot: Fr;
 }
 
-/**
- * One lazy deposit claim performed inside `_subtract_balance`: the spend consumed the deposit's
- * L1->L2 message and credited its amount directly into the subtraction accounting. `messageHash`
- * is the inbox message key, used to fetch the membership witness the TEE validates.
- */
 export interface ClaimEffectData {
   recipient: AztecAddress;
   amount: bigint;
@@ -107,14 +102,7 @@ export interface ClaimEffectData {
 export interface CollectedTokenEffects {
   nullifiedNotes: NullificationEffectData[];
   createdNotes: NoteData[];
-  /**
-   * L2->L1 withdrawals the burn tx emitted, in contract-walk order.
-   */
   withdrawals: OutboxWithdrawal[];
-  /**
-   * Deposits the simulated spends lazily claimed, in contract-walk order. Hydrated into
-   * `DepositClaim`s (witness fetch) by the submit pipeline.
-   */
   claims: ClaimEffectData[];
   /**
    * Notes whose insertion was squashed against a same-tx, same-phase nullification. The kernel

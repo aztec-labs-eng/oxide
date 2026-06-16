@@ -283,9 +283,6 @@ describe('e2e_tipped_withdrawal', () => {
       await rollupSetup.makeInboxMessageConsumable(aliceDeposit.event!.messageKey, bobDeposit.event!.messageKey);
 
       logger.info("Alice claims so her claim's block provides the proven anchor for the freeze archive");
-      // Storing the deposit is a PXE-only record; a spend lazily claims it and produces the L2
-      // block that serves as the proven anchor. Waiting for that block to prove also proves the
-      // earlier block that absorbed Bob's deposit message.
       await portal.storeUnclaimedDeposit(
         alice,
         ANCHOR_AMOUNT,

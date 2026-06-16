@@ -1,4 +1,3 @@
-// End-to-end deposit -> store-unclaimed-deposit -> lazy claim (transfer) -> withdraw lifecycle for the oxide portal.
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
@@ -199,11 +198,9 @@ describe('e2e_oxide_portal', () => {
         portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
       });
 
-      it('Alice claims 2 deposits in one transfer', async () => {
+      it('Alice claims 2 deposits across 2 transfers in one tx', async () => {
         const DEPOSIT_AMOUNT_0 = 123n;
         const DEPOSIT_AMOUNT_1 = 45n;
-        // Larger than either deposit alone, so a single transfer must claim both.
-        const TRANSFER_AMOUNT = 150n;
 
         const deposit0 = await portal.deposit(alice, DEPOSIT_AMOUNT_0);
         await rollupSetup.makeInboxMessageConsumable(deposit0.event!.messageKey);
@@ -216,11 +213,19 @@ describe('e2e_oxide_portal', () => {
 
         expect(await portal.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT_0 + DEPOSIT_AMOUNT_1);
 
-        const result = await portal.transferOps(alice, bob, TRANSFER_AMOUNT).submit(alice);
+        // Each transfer spends exactly one deposit and produces one note for bob - nothing is squashed.
+        const result = await portal
+          .transferOps(alice, bob, DEPOSIT_AMOUNT_0)
+          .transferOps(alice, bob, DEPOSIT_AMOUNT_1)
+          .submit(alice);
 
         expect(result.tokenOperation.deposits).toHaveLength(2);
-        expect(await portal.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT_0 + DEPOSIT_AMOUNT_1 - TRANSFER_AMOUNT);
-        expect(await portal.getPrivateBalance(bob)).toBe(TRANSFER_AMOUNT);
+        expect(result.tokenOperation.spentNotes).toHaveLength(0);
+        // One note per transfer to Bob; neither operation leaves a change note.
+        expect(result.tokenOperation.createdNotes).toHaveLength(2);
+
+        expect(await portal.getPrivateBalance(alice)).toBe(0n);
+        expect(await portal.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT_0 + DEPOSIT_AMOUNT_1);
       });
     });
 

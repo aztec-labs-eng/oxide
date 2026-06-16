@@ -64,9 +64,7 @@ async function main() {
   await waitForL1ToL2MessageReady(node, messageKey, { timeoutSeconds: 30 * 60 });
   console.log('  ready.');
 
-  // ── Stage 3: record the deposit in the PXE ───────────────────────────
-  // No L2 tx: the deposit is stored as an unclaimed deposit (it already counts toward the
-  // account's balance) and the first spend that needs its value claims it lazily.
+  // ── Stage 3: record the unclaimed deposit hint in the PXE ────────────
   console.log('Storing the deposit as an unclaimed deposit in the PXE...');
   await l2Token.methods
     // eslint-disable-next-line camelcase

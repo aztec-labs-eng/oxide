@@ -94,11 +94,6 @@ function buildOperationCall(contract: Contract, op: Operation, capsules: Capsule
  *      strict-mode capsule, real signature capsules, dummy capsules for transient insertions,
  *      and (for `withdraw` operations) a per-withdraw signature capsule keyed by content hash
  *      so `publish_withdrawal` can emit the withdrawal signature.
- *
- * Consumed unclaimed-deposit entries need no follow-up here: the in-contract deposit selection
- * skips any entry whose claim nullifier already exists (settled, or pending from an earlier
- * operation in the same tx), and the `store_unclaimed_deposit` utility prunes settled entries
- * from the PXE ledger as housekeeping next time a deposit is recorded.
  */
 export async function submit(
   ctx: L2SubmitContext,
@@ -107,11 +102,9 @@ export async function submit(
     contract: Contract;
     signer: TeeSigner;
     operations: Operation[];
-    /** Resolves a nullification effect into the spend metadata the TEE needs. Optional — only
-     *  required when the simulated batch produces at least one nullification (e.g. transfer or
-     *  withdraw spends an existing note). A batch funded entirely by lazily claimed deposits
-     *  nullifies no notes and can omit it; `submit` throws a clear error if a nullification
-     *  shows up without a resolver. */
+    /** Resolves a nullification effect into the spend metadata the TEE needs. Optional — only required when
+     * the simulated batch spends at least one note. A batch funded entirely by deposits can omit it.
+     */
     resolveSpendMetadata?: SpendMetadataResolver;
   },
 ): Promise<SubmitResult> {
