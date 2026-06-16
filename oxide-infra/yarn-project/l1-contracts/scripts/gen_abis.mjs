@@ -11,6 +11,7 @@ const FOUNDRY_OUT = join(ROOT, '..', '..', 'shared-l1', 'out');
 
 const TARGETS = {
   Registry: 'Registry.sol/Registry.json',
+  StealthDepositFactory: 'StealthDepositFactory.sol/StealthDepositFactory.json',
   // bb emits a HonkVerifier contract inside ResolverVerifier.sol.
   ResolverVerifier: 'ResolverVerifier.sol/HonkVerifier.json',
   ZKTranscriptLib: 'ResolverVerifier.sol/ZKTranscriptLib.json',
