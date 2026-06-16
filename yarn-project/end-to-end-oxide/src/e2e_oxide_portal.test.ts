@@ -35,7 +35,7 @@ describe('e2e_oxide_portal', () => {
 
   afterAll(() => rollupSetup.teardown());
 
-  describe('Happy path: deposit -> transfer (spending a deposit) -> transfer (spending a note) -> withdraw', () => {
+  describe('deposit -> transfer (spending a deposit) -> transfer (spending a note) -> withdraw', () => {
     // Interdependent cases sharing one portal, run in declaration order: each spends the notes the
     // previous one left behind. The frozen withdraw runs last because `freeze()` is terminal.
     let portal: Portal;
@@ -154,6 +154,17 @@ describe('e2e_oxide_portal', () => {
 
     beforeAll(async () => {
       portal = await factory.deployPortal({ mintAmount: FIRST_DEPOSIT + SECOND_DEPOSIT });
+    });
+
+    it('stores an unclaimed deposit', async () => {
+      const { messageSecret, event } = await portal.deposit(alice, FIRST_DEPOSIT);
+      await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
+      await portal.storeUnclaimedDeposit(alice, FIRST_DEPOSIT, messageSecret, event!.leafIndex);
+
+      firstDepositMessageSecret = messageSecret;
+      firstDepositLeafIndex = event!.leafIndex;
+
+      expect(await portal.getPrivateBalance(alice)).toBe(FIRST_DEPOSIT);
     });
 
     it('rejects storing the same deposit twice', async () => {
