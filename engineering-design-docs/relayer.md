@@ -1,0 +1,579 @@
+## Summary
+
+This document defines the Oxide relayer: permissionless software that watches public Oxide state and submits profitable L1 transactions for:
+
+- **Deposits**: deploy and sweep SIPA contracts, routing funds through the deposit pool into the Aztec inbox.
+- **Withdrawals**: finalize L2 -> L1 withdrawal-shaped operations through Atlatl's Pool once the relevant L2 message is consumable.
+
+Terminology: a **SIPA** (Segregated Incoming Payment Address) is the counterfactual L1 address a sender deposits to; the **SIPA Contract** is the contract deployed there (named `StealthDeposit` in the current code); the **SIPA Resolver** resolves a name to a SIPA and publishes information for relayers on L2.
+
+The system is designed such that:
+
+- Deposit recipients do not need to submit L1 transactions to sweep SIPA deposits, and withdrawal users do not need to submit L1 transactions to finalize tipped withdrawals.
+- The relayer is operator-neutral and anyone can run it with their own infrastructure.
+- The Labs relayer has no privileged protocol role. It uses the same publicly available logs, contracts, node APIs, and enclave finalization flow as any other relayer.
+
+Public operator one-liner:
+
+```bash
+docker run aztec-labs/oxide-relayer:latest run \
+  --env-registry https://<oxide-env-registry>/prod.json \
+  --version v4 \
+  --l1-rpc https://<ethereum-rpc> \
+  --signer keystore \
+  --keystore /data/relayer.json \
+  --keystore-password-file /run/secrets/relayer-keystore-password \
+  --modes deposits,withdrawals
+```
+
+The one-liner resolves Portal, Pool, L2 token, Aztec node, rollup version, TEE endpoint, and deposit configuration from the env registry. The operator only supplies an L1 RPC endpoint and a funded L1 signer.
+
+---
+
+## Scope
+
+The relayer does not decide whether a deposit or withdrawal is valid. It reconstructs candidate work from logs, checks it against contracts and node APIs, estimates profitability, simulates the L1 call, and submits only if the transaction passes configured profitability checks.
+
+The relayer has two required functionalities:
+
+- `deposits`: fulfill SIPA deposits.
+- `withdrawals`: process tipped withdrawals.
+
+The withdrawal mode covers normal withdrawals and, after a portal freeze, `refundWithdrawal` operations. Both are backed by a published L2 withdrawal log, so they share the same discovery path; `refundWithdrawal` differs only in processing (see Freeze Handling).
+
+The three proof-based refunds (`refundFrozenNotes`, `refundFrozenDeposit`, `refundUnprocessedDeposit`) are built from private witnesses and published off-chain as user-prepared bundles, so they cannot be discovered by a chain watcher. They ship as a separate optional `refunds` mode fed by a bundle source (see Refund Bundle Intake), and are not required for the first release.
+
+_Note:_ Atlatl prover submission and prover reward claiming are part of the broader incentive system, but are not on the withdrawal processor's critical path. They can be implemented as a separate relayer mode or separate service.
+
+---
+
+## Components
+
+### Relayer CLI
+
+The public package exposes a single long-running command:
+
+```bash
+oxide-relayer run \
+  --env-registry https://<oxide-env-registry>/prod.json \
+  --version v4 \
+  --l1-rpc https://<ethereum-rpc> \
+  --signer keystore \
+  --keystore /data/relayer.json \
+  --keystore-password-file /run/secrets/relayer-keystore-password \
+  --modes deposits,withdrawals
+```
+
+For local and public Docker use, state is stored in SQLite under `/data`. In AWS, the same code can use a DynamoDB state adapter selected by config.
+
+### Signer
+
+The relayer should support several signer backends:
+
+- `keystore`: the default public-operator path. The relayer reads an (optionally) encrypted JSON keystore and decrypts it with a password supplied through a password file or interactive prompt.
+- `env`: for development/CI envs. The relayer reads a raw private key from an environment variable such as `L1_PRIVATE_KEY`.
+- `aws-secrets-manager`: the simple Labs production path. The relayer task reads signing material from a scoped AWS secret.
+- `websigner`: the preferred production path once available. The submitter builds transactions locally, sends signing requests to a remote signer, verifies the returned signature belongs to the configured relayer address, and broadcasts through its own L1 RPC.
+
+_NOTE:_ A websigner integration needs:
+
+- configured signer address, chain id, and endpoint URL
+- authenticated transport, preferably mTLS or a scoped bearer token
+- support for EIP-1559 transaction signing
+- deterministic "sign this transaction" semantics, with no gas, nonce, recipient, calldata, or value mutation by the signer service
+- post-signature recovery checks before broadcast
+- health checks and latency metrics, since signer unavailability directly stalls withdrawals and deposits
+
+These would be up to the operator to setup & maintain.
+
+### Config sources
+
+The relayer has two config surfaces: public deployment data from the env registry, and operator-local runtime config supplied through CLI flags, environment variables, secrets, or deployment-specific config stores.
+
+The public env registry is shared with clients. Each per-version entry must include:
+
+```
+portal
+pool
+l2Token
+aztecNodeUrl
+rollupVersion
+teeEndpoint
+sipaRegistry
+l2Publisher
+supportedDepositTokens
+```
+
+Some of these fields already exist in the current per-version deploy tuple (`portal`, `l2Token`, `rollupVersion`). The relayer work adds the missing Pool, TEE endpoint, SIPA registry, and L2 Publisher fields to the published registry.
+
+Operator-local runtime config includes:
+
+- registry selection: env registry URL and version selector
+- node and signer access: L1 RPC URL, signer backend, keystore path, websigner URL, signer address, and signer auth material
+- execution policy: enabled modes, state backend, submission controls, profitability thresholds, gas limits, and optional reward receiver
+- deposit policy: resolver scope and resolver allowlist
+- refund intake: optional bundle source
+
+`resolverScope` controls which resolver entries the relayer serves:
+
+- `all`: serve every active resolver discovered from the SIPA registry.
+- `allowlist`: serve only resolver addresses in `resolverAllowlist`.
+
+`resolverAllowlist` is only required when `resolverScope=allowlist`. Labs production can choose either mode without publishing that choice in the public env registry.
+
+### Watchers
+
+Watchers are running promises. They maintain chain cursors and enqueue candidate jobs.
+
+- Deposit watcher reads configured L2 Publisher logs, validates each pool/subsidy tuple against resolver entries in the SIPA registry, and checks L1 token balances at the derived SIPA.
+- Withdrawal watcher reads L2 published-withdrawal logs, waits for the checkpoint to become proven, builds the TEE finalization witness, requests an enclave finalization signature, and builds Atlatl `ProcessWithdrawalRequest` entries.
+
+### Submitter
+
+The submitter controls access to the L1 signer. It pulls candidate jobs, revalidates them against current chain state, simulates the exact transaction, signs locally or through a remote signer, broadcasts, and records the result.
+
+Submission can be disabled without stopping the relayer (`DISABLE_SUBMISSION`). When submission is disabled, the relayer keeps doing read-only work (watching logs, updating cursors, creating jobs, checking profitability, and simulating transactions) but must not sign or broadcast L1 transactions.
+
+Submitter can be built to support multiple L1 EOAs (similar to aztec-packages L1 Publishers) OR can use external nonce management to allow a single EOA to send multiple TXs in the same L1 slot.
+
+---
+
+## Data Model
+
+The relayer stores only operational state. Persistent for restarts.
+
+```
+withdrawalTxHashCursor {
+  source              // l1, l2, publisher, withdrawals
+  chainId
+  address
+  blockNumber
+  logIndex
+  updatedAt
+}
+
+DepositJob {
+  id                  // chainId:depositAddress:token
+  sipaRegistry
+  l2Publisher
+  l2LogId
+  resolver            // optional; omitted when multiple registered resolvers match the tuple
+  recipientHash
+  recoveryAddress
+  rollupVersion
+  depositPool
+  subsidyManager
+  depositAddress
+  token
+  balance
+  expectedReward
+  status              // queued, deferred, submitted, confirmed, skipped, failed
+}
+
+WithdrawalJob {
+  id                  // chainId:withdrawalTxHash:withdrawalIndex
+  withdrawalTxHash    // L2 tx hash of the withdrawal initiation tx
+  withdrawalIndex
+  portal
+  pool
+  recipient
+  amount
+  processorTip
+  proverTip
+  epochNumber
+  checkpointNumber
+  messageLeafIndex
+  operationSelector   // withdraw or refundWithdrawal
+  processData
+  expectedReward
+  status
+}
+
+RefundBundleJob {
+  id                  // replay key: the nullifier / withdrawalId the portal consumes
+  operationSelector   // refundFrozenNotes, refundFrozenDeposit, refundUnprocessedDeposit
+  source              // bundle source the relayer fetched it from
+  recipient
+  amount
+  processorTip
+  bundle              // public inputs, proof bytes, TEE signature
+  expectedReward
+  status              // queued, deferred, submitted, confirmed, skipped, failed
+}
+
+TxAttempt {
+  jobId
+  txHash
+  nonce
+  maxFeePerGas
+  maxPriorityFeePerGas
+  submittedAt
+  status              // pending, confirmed, replaced, reverted, dropped
+}
+```
+
+For public one-line mode these tables live in SQLite. For Labs AWS we can map to DynamoDB tables with idempotent conditional writes and short leases for work ownership.
+
+---
+
+## Deposit Flow
+
+The relayer is scoped to a SIPA registry plus an L2 Publisher. The intended topology is:
+
+```
+one SIPA registry per ENS domain / Oxide deployment
+one L2 Publisher per SIPA registry and rollup version
+many resolver entries in that SIPA registry
+many deposit pools and subsidy managers, selected by those resolver entries
+```
+
+For each Publisher log, the relayer:
+
+1. Maintains an active resolver table from SIPA registry resolver events.
+2. Decodes `(recipient_hash, recovery_address, deposit_pool, subsidy_manager)` from the configured Publisher log. The rollup version is the configured rollup version of the Publisher deployment.
+3. Checks that `(deposit_pool, subsidy_manager)` appears on at least one in-scope resolver entry (unless the operator has explicitly disabled registry validation.)
+4. Checks the rollup version against the env registry and the `DepositPool.rollupVersion()`.
+5. Recomputes the SIPA contract's create2 address through the configured SIPA registry.
+6. Reads supported input-token balances for the SIPA.
+7. Chooses the pool sweep token and reads or estimates the deposit pool fee, minimum relayer tip, and subsidy data.
+8. Checks tip solvency: the deposit fee plus the subsidy manager's available balance must cover the minimum tip. An insolvent job is deferred for retry, not failed - no relayer can sweep it until the subsidy is topped up.
+9. Simulates the deploy-and-sweep transaction.
+10. Submits if the expected tip exceeds the gas cost and configured minimum profit.
+
+The L1 transaction is a multicall:
+
+```solidity
+sipaRegistry.deployDeposit(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager);
+StealthDeposit(depositAddress).sweep(token, relayer);
+```
+
+The relayer address passed to `sweep` is the submitter EOA or a configured reward receiver. The relayer only submits if the deposit address still has a sweepable token balance immediately before signing.
+
+For pools that swap input tokens before portalling, the job records both the token found at the SIPA and the token passed to `sweep`.
+
+### Deposit Profitability
+
+Deposit rewards are paid in the swept token.
+
+```
+expectedReward = minimumTip(token)
+gasCostInToken = gasLimit * maxFeePerGas * ethTokenPrice
+expectedProfit = expectedReward - gasCostInToken
+```
+
+The job is profitable when:
+
+```
+expectedProfit >= minProfit(token)
+```
+
+The relayer should use conservative gas limits and prices:
+
+- Estimate gas from a fresh simulation.
+- Include a configurable safety multiplier.
+- Convert ETH gas cost to token terms using a configured oracle
+- Refuse dust deposits whose reward cannot cover the deploy-and-sweep cost.
+
+### Deposit Race Handling
+
+Deposit jobs are permissionless and can be raced.
+
+The relayer can mitigate avoidable losses by:
+
+- Simulating immediately before broadcast.
+- Treating "already deployed", "already swept", and "zero balance" outcomes as terminal skips after confirmation.
+- Capping retries and replacement fees.
+
+Other than using private L1 txs, frontrunning cannot be eliminated. The protocol must remain safe when several relayers race to sweep the same deposit.
+
+---
+
+## Withdrawal Flow
+
+The withdrawal flow processes withdrawal-shaped operations through Atlatl.
+
+For each published withdrawal log, the relayer:
+
+1. Fetches the withdrawal transaction effect and decodes the `withdrawalPublishing` log.
+2. Reconstructs `(recipient, amount, processorTip, proverTip, randomness, tee withdrawal signature)`.
+3. Verifies that the matching L2 -> L1 message was emitted by the configured L2 token.
+4. Waits until the tx’s checkpoint is proven on L1.
+5. Resolves the archive root for the proven checkpoint.
+6. Builds the TEE finalization witness: tx effects, archive membership hints, the original withdrawal signature, anchor-block membership proof, and signer-approval proof.
+7. Requests a TEE finalization signature from the configured enclave endpoint.
+8. Validates the returned signature against the Portal's registered enclave key and the expected withdrawal message.
+9. Builds a `Pool.processWithdrawalsAllowingSkip` request using that signature.
+10. Batches compatible withdrawals and submits when profitable.
+
+The current client code already has most of the builder surface:
+
+```tsx
+buildProcessWithdrawalRequest(ctx, {
+  txHash,
+  archiveRoot,
+  withdrawalIndex,
+});
+```
+
+The relayer wraps that helper with discovery, waiting, batching, profitability, and submission.
+
+### Freeze Handling
+
+`refundWithdrawal` finalizes withdrawals that were initiated on L2 before a portal freeze but never claimed on L1. Discovery is unchanged - the withdrawal log is already indexed, and the job is typically already sitting in the WithdrawalJob table waiting for finalization. Processing differs:
+
+- The watcher monitors the portal's frozen state. On freeze, pending unfinalized withdrawal jobs are routed through the `refundWithdrawal` operation selector instead of `withdraw`.
+- For messages that landed in the frozen epoch, the request carries the extra outbox membership proof against the frozen-checkpoint boundary.
+- The TEE finalization signature is bound to the frozen archive root.
+
+The job's `operationSelector` records which path it goes through; reward shape and Pool submission are unchanged.
+
+### Withdrawal Profitability
+
+Withdrawal rewards are paid in the Portal's underlying token.
+
+For a single withdrawal:
+
+```
+processorReward = processorTip + processorSubsidy
+```
+
+For a batch:
+
+```
+expectedReward = sum(processorTip + processorSubsidy)
+gasCostInToken = gas_processWithdrawals * maxFeePerGas * ethTokenPrice
+expectedProfit = expectedReward - gasCostInToken
+```
+
+The batch is profitable when:
+
+```
+expectedProfit >= minBatchProfit(token)
+```
+
+The relayer passes:
+
+```
+minProcessorReward = min per-withdrawal acceptable reward
+```
+
+so the Pool skips or rejects entries whose reward no longer meets the operator's floor.
+
+### Withdrawal Batching
+
+Withdrawals can be batched together when they share:
+
+- chain
+- Portal
+- Pool
+- underlying token
+- SubsidyManager or Pool subsidy policy
+
+Batch size is bounded by:
+
+- L1 block gas limit
+- expected revert/skip rate
+- per-batch max value at risk
+- maximum time a profitable withdrawal should wait before submission
+
+`processWithdrawalsAllowingSkip` is the default because another relayer may process some entries first. The relayer should cap stale entries per batch so skipped work does not dominate gas.
+
+### TEE Dependency
+
+Withdrawal finalization requires a TEE finalization signature after the withdrawal tx is included and a suitable archive root is known. The relayer constructs the finalization witness from public L2 data and calls a configured enclave endpoint to obtain the signature. It validates:
+
+- the signature recovers to an enclave public key registered on the Portal
+- the enclave PCR0 for that key is approved by the Portal
+- the finalization output's message hash matches the expected withdrawal message
+
+Labs can publish a public TEE endpoint through the env registry. Third-party relayers need access to that endpoint, public L2 data, and the Portal registration state.
+
+---
+
+## Refund Bundle Intake - out of cope for V1
+
+The three proof-based refunds (`refundFrozenNotes`, `refundFrozenDeposit`, `refundUnprocessedDeposit`) cannot be discovered from chain data. They require private witnesses only the user holds (note preimages, the deposit message secret): the user generates the Noir proof and TEE signature themselves and publishes a bundle - operation selector, recipient, amount, processor tip, refund-specific public inputs, proof bytes, TEE signature - that anyone can submit through the Pool. There is no L2 log to watch, and post-freeze the L2 may not be producing blocks at all.
+
+The relayer learns about these through a configured bundle source instead of a watcher:
+
+- `--bundle-source <url|dir>`: an HTTP endpoint (a Labs-hosted bundle relay) or a local directory the relayer polls for new bundles. The env registry publishes the Labs bundle relay URL.
+- The (potential) bundle relay itself is a separate service, not part of the relayer: it has a public submission surface and storage/abuse concerns, while the relayer keeps its no-inbound-access posture and is only a polling client of the bundle source.
+
+Bundle handling rules:
+
+- Bundles are untrusted input. The only validity gate is simulating the exact Pool call; bundles that fail simulation are dropped, not retried.
+- The job id is the refund's replay key (the per-deposit siloed nullifier or `withdrawalId` the portal consumes), so duplicate submissions of the same bundle are idempotent and a refund already executed by another relayer is a terminal skip.
+- Profitability is `processorTip + processorSubsidy` . Unprofitable bundles are parked in `deferred` and can be re-evaluated as gas prices and subsidy policy change.
+
+---
+
+## Labs AWS Production Deployment
+
+Labs will run the same relayer image as public operators. Below is a proposal for AWS architecture with managed state, monitoring, and deployment controls.
+
+### AWS Shape
+
+```
+GitHub Actions
+  -> ECR image tagged by git SHA
+  -> Terraform / deploy workflow
+  -> ECS Fargate service
+
+ECS service: oxide-relayer
+  -> reads L1 RPC, Aztec node, env registry
+  -> watches L1/L2 sources and writes candidates to DynamoDB
+  -> leases queued jobs from DynamoDB
+  -> loads L1 signer config
+  -> reads signing material only for local-secret signer modes
+  -> calls websigner when configured
+  -> calls a TEE endpoint for withdrawal finalization signatures
+  -> validates returned withdrawal finalization signatures
+  -> submits L1 transactions
+
+DynamoDB
+  -> cursors, jobs, tx attempts, leases
+
+Secrets Manager
+  -> relayer L1 signing material or websigner auth material
+  -> L1 RPC URL
+  -> optional price oracle credentials
+
+(Optional) ECS Service: websigner
+  -> Runs websigner service
+  -> oxide-relayer connects to it for L1 tx signing
+
+env registry
+  -> public versioned Oxide addresses and endpoints
+
+SSM Parameter Store
+  -> operational flags and relayer policy
+
+CloudWatch
+  -> logs, metrics, alarms
+```
+
+### Network
+
+The ECS tasks run in private subnets with egress through NAT. No inbound access is required.
+
+Outbound destinations:
+
+- Ethereum RPC provider
+- Aztec node
+- TEE endpoint for withdrawal finalization
+- optional websigner endpoint
+- AWS APIs
+- optional private transaction relay
+- optional price oracle
+
+The relayer reads the TEE endpoint from the env registry and calls it to obtain withdrawal finalization signatures.
+
+### Operational Flags
+
+`DISABLE_SUBMISSION` is the production kill switch for transaction broadcast. Labs stores it in SSM so operators can pause submission without redeploying:
+
+```
+/oxide/prod/relayer/disable-submission = true
+```
+
+Public Docker operators can use the equivalent CLI/env setting:
+
+```
+--disable-submission
+```
+
+### Rollout
+
+1. Build and push the relayer image tagged by git SHA.
+2. Run migrations for DynamoDB table definitions if needed.
+3. Deploy or update the ECS service with `DISABLE_SUBMISSION=true`.
+4. Wait for relayer health and cursor catch-up.
+5. Enable withdrawal submission first with a low max gas price.
+6. Enable deposits.
+7. Watch job age, failed simulations, revert rate, and relayer EOA balance.
+
+Emergency stop is an SSM flag:
+
+```
+DISABLE_SUBMISSION=true
+```
+
+Watching and job discovery continue while submission is disabled.
+
+### Monitoring
+
+Minimum production alarms:
+
+- relayer EOA ETH balance below threshold
+- no relayer heartbeat
+- L2 cursor lag above threshold
+- L1 cursor lag above threshold
+- withdrawal job age above threshold
+- deposit job age above threshold
+- transaction revert rate above threshold
+- transaction replacement count above threshold
+- TEE finalization request failures or invalid returned signatures above threshold
+- websigner failures or high signing latency above threshold
+- RPC error rate above threshold
+- subsidy or deposit pool reward balance below threshold
+
+Dashboards should show:
+
+- jobs discovered, submitted, confirmed, skipped, failed
+- profit by token
+- gas spend by token and operation
+- average time from deposit publication to sweep
+- average time from proven withdrawal to finalization
+- signer nonce and pending tx count
+
+---
+
+## Public Operator Deployment
+
+The public Docker path uses the same image and no AWS dependencies:
+
+```bash
+docker run aztec-labs/oxide-relayer:latest run \
+  --env-registry https://<oxide-env-registry>/prod.json \
+  --version v4 \
+  --l1-rpc https://<ethereum-rpc> \
+  --signer keystore \
+  --keystore /data/relayer.json \
+  --keystore-password-file /run/secrets/relayer-keystore-password \
+  --modes deposits,withdrawals
+```
+
+Operators that already run a remote signer can use the same image without mounting signing keys into the container:
+
+```bash
+docker run aztec-labs/oxide-relayer:latest run \
+  --env-registry https://<oxide-env-registry>/prod.json \
+  --version v4 \
+  --l1-rpc https://<ethereum-rpc> \
+  --signer websigner \
+  --signer-address 0x... \
+  --websigner-url https://<signer>/ \
+  --websigner-auth-file /run/secrets/websigner-token \
+  --modes deposits,withdrawals
+```
+
+---
+
+## Correctness and Idempotence
+
+The relayer must tolerate restarts, retries, races, and reorgs.
+
+- Jobs use deterministic ids and idempotent enqueue.
+- Submitter leases expire and work can be retried by another worker.
+- Jobs are revalidated and simulated before each transaction attempt.
+- Confirmed on-chain success is the only terminal success state.
+- Reorgs, dropped transactions, reverted transactions, and already-processed work are handled explicitly.
+
+---
+
+## Weak Points and Possible Answers
+
+- **Deposit races:** simulate immediately before broadcast; accept that permissionless relayers may race.
+- **Subsidy exhaustion:** defer jobs whose configured reward source cannot cover the relayer's minimum reward.
+- **Resolver scope:** default to all active resolvers in the configured SIPA registry; keep allowlist mode for incident response / operator flexibility.
+- **Refund bundle hosting and stale tips:** treat bundle hosting as a separate service; relayers poll it and only submit bundles that are currently profitable.
