@@ -95,8 +95,7 @@ pub unconstrained fn store_unclaimed_deposit(
     );
 }
 
-/// Sum of `owner`'s recorded unclaimed deposits. Assumes the caller ran `prune_claimed` first, so
-/// the reported value only counts deposits that are still consumable.
+/// Sum of `owner`'s recorded unclaimed deposits.
 pub unconstrained fn unclaimed_balance(
     contract_address: AztecAddress,
     owner: AztecAddress,
