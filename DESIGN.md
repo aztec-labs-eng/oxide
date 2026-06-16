@@ -182,19 +182,15 @@ The `recipientHash` and `amount` are added as a cross-chain message to the L1 in
 Cross-chain messages on Aztec require a `secretHash` to consume (it's param of the Inbox contract); for Oxide we use a **protocol-wide constant** `PORTAL_CONSTANT_SECRET = 0`, hashed once.
 The `secretHash` is normally consumed by proving knowledge of its preimage on L2, but we don't need that mechanism here because a secret is already folded into the `recipientHash` preimage.
 
-A deposit is consumed by the first spend (transfer or withdrawal) that needs its value, atomically in the same transaction. For every deposit a spend consumes, the TEE is given:
+When the user wants to spend the deposit, the user provides to the TEE:
 
 - An anchor block hash where the L1L2 message is present
 - The `messageSecret`, the `recipient`, and the `amount`
 - A membership proof for the L1L2 message into the L1L2Message tree root of the anchor block hash
 
-The TEE recomputes `recipientHash` and the message content hash, validates inclusion via the merkle proof, and derives the message's nullifier. It adds that nullifier to `requiredNullifiers` (preventing double-claim) and the deposited amount to a local `amountDeposited` accumulator. The deposited amount enters the balance invariant directly — the sum of created notes and withdrawals must equal the sum of spent notes and consumed deposits — so a deposit-funded spend produces only the outgoing and change notes, with no intermediate note for the deposit itself. See the next section for how the TEE signs over the resulting notes.
-
-### Lazy claiming
-
-To not need an explicit claim function on the token we claim/spend the deposits lazily during standard transfer or withdraw.
-Since Aztec.nr does not currently allow us to do this with the standard API we instead store necessary info for deposit spending into capsules (via `store_unclaimed_deposit` utility function on the token) and then we spend the deposits as needed.
-This is very efficient as it allows us to skip the extra kernel iteration for the claim function and it also saves DA as we don't create a note for the deposit.
+The TEE recomputes `recipientHash` and the message content hash, validates inclusion via the merkle proof, and derives the message's nullifier. It adds that nullifier to `requiredNullifiers` (preventing double-claim) and the deposited amount to a local `amountDeposited` accumulator.
+Then the sum of created notes and withdrawals must equal the sum of spent notes and consumed deposits.
+See the next section for how the TEE signs over the resulting notes.
 
 ## Transfer
 
@@ -450,7 +446,7 @@ The signature branch ties the L2 `recipient` opened from the message preimage to
 
 #### 2. Frozen Deposit Refund
 
-This is for deposits whose L1→L2 message was absorbed into the L2 state before the freeze, but which no L2 spend ever consumed.
+This is for deposits whose L1→L2 message was absorbed into the L2 state before the freeze, but which was never spent.
 The message sits in the frozen archive's L1→L2 message tree, and the user can no longer consume it on L2.
 
 This refund flow must ensure that the message is in the frozen archive, that no L2 claim ever consumed it, and that the L2 recipient — the only party who can prove ownership — has authorized this refund.

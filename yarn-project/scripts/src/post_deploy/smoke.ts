@@ -23,13 +23,9 @@ import { setupContext } from '../lib/setup.js';
  * Post-deploy smoke for one version. Verifies the just-deployed portal end-to-end:
  *
  *   1. `GET /health` on the TEE proxy returns 200.
- *   2. A deposit → store-unclaimed-deposit → transfer round-trip against the new portal lands on the
- *      version's operator account on L2. Storing the deposit makes it count toward
- *      `balance_of_private`; the transfer is the first spend, so it lazily claims that deposit. The
- *      transfer is TEE-signed with a real proof, so a successful round-trip also proves the live
- *      enclave holds the key the portal registered — i.e. the deployed enclave is the attested one.
- *
- * Exit code nonzero on any failure; the calling workflow uses the exit code as the signal.
+ *   2. Deposit on L1 to the version's operator account through the new portal, see it reflected in
+ *      `balance_of_private` on L2, then spend it with a TEE-signed self-transfer. A successful transfer proves
+ *      the live enclave holds the key the portal registered — i.e. the deployed enclave is the attested one.
  *
  * Invocation:
  *   --env dev --version v4
@@ -179,7 +175,6 @@ export async function run(opts?: StepOpts): Promise<void> {
     );
   }
   console.log(`  Stored deposit counts toward balance: ${balanceBefore} → ${balanceAfterStore} (Δ${storeDelta})`);
-
 
   console.log('  Transferring on L2 (sponsored fee, real proof, spending deposit)...');
   const { receipt: transferReceipt } = await l2Ops.submit({ wallet, node, paymentMethod }, operator.address, {
