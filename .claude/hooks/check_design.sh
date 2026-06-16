@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Stop hook: if code under tracked source dirs changed but DESIGN.md did not,
-# remind Claude to update DESIGN.md (or explicitly state why no update is needed).
+# Stop hook: if code under tracked source dirs changed but no engineering-design-docs/
+# file did, remind Claude to update the design docs (or explicitly state why no
+# update is needed). The core protocol spec lives at engineering-design-docs/oxide.md.
 #
 # Loop guard: respects `stop_hook_active` in the JSON input — if Claude is
 # already responding to a Stop-hook prompt, this hook stays silent to avoid
@@ -28,16 +29,16 @@ if [ -z "$CHANGED" ]; then
   exit 0
 fi
 
-DESIGN_CHANGED="$(git status --porcelain DESIGN.md 2>/dev/null)"
+DESIGN_CHANGED="$(git status --porcelain engineering-design-docs/ 2>/dev/null)"
 if [ -n "$DESIGN_CHANGED" ]; then
   exit 0
 fi
 
 cat >&2 <<EOF
-[design-check] Design-relevant files changed but DESIGN.md was not updated:
+[design-check] Design-relevant files changed but no engineering-design-docs/ file was updated:
 
 $CHANGED
 
-Per CLAUDE.md, update DESIGN.md to reflect the change, OR explicitly state why no doc update is needed (e.g. comment-only, test-only with no protocol impact) before stopping.
+Per CLAUDE.md, update engineering-design-docs/oxide.md (or the relevant engineering-design-docs/ doc) to reflect the change, OR explicitly state why no doc update is needed (e.g. comment-only, test-only with no protocol impact) before stopping.
 EOF
 exit 2
