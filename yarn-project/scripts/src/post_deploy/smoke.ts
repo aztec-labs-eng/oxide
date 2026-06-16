@@ -25,12 +25,9 @@ import { driveUntilL1ToL2Ready } from '../lib/wait_l1_to_l2.js';
  * Post-deploy smoke for one version. Verifies the just-deployed portal end-to-end:
  *
  *   1. `GET /health` on the TEE proxy returns 200.
- *   2. A deposit → claim round-trip against the new portal lands on the version's operator account
- *      on L2, and `balance_of_private` returns the deposited amount. The claim is TEE-signed, so a
- *      successful round-trip also proves the live enclave holds the key the portal registered — i.e.
- *      the deployed enclave is the attested one.
- *
- * Exit code nonzero on any failure; the calling workflow uses the exit code as the signal.
+ *   2. Deposit on L1 to the version's operator account through the new portal, see it reflected in
+ *      `balance_of_private` on L2, then spend it with a TEE-signed self-transfer. A successful transfer proves
+ *      the live enclave holds the key the portal registered — i.e. the deployed enclave is the attested one.
  *
  * Invocation:
  *   --env dev --version v4
@@ -125,9 +122,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   const amount = DEFAULT_AMOUNT;
 
   // ──────────────────────────────────────────────────────────────────────
-  // Check 2: deposit → claim → balance round-trip
+  // Check 2: deposit → transfer → balance
   // ──────────────────────────────────────────────────────────────────────
-  console.log(`\n[2/2] deposit → claim → balance (amount=${amount})...`);
+  console.log(`\n[2/2] deposit → transfer → balance (amount=${amount})...`);
 
   console.log(`  Minting ${amount} TST to ${l1Client.account.address}`);
   await l1Client.waitForTransactionReceipt({
@@ -165,24 +162,42 @@ export async function run(opts?: StepOpts): Promise<void> {
   console.log('  Waiting for L1→L2 message to become consumable (self-driving filler blocks)...');
   await driveUntilL1ToL2Ready(node, wallet, paymentMethod, messageKey, { timeoutSeconds: L1_L2_MESSAGE_TIMEOUT_SEC });
 
-  console.log('  Claiming on L2 (sponsored fee, real proof)...');
-  const claimBefore = await balanceOf(l2Token, operator.address);
-  const { receipt: claimReceipt } = await l2Ops.submit({ wallet, node, paymentMethod }, operator.address, {
+  console.log('  Storing the deposit hint in the PXE...');
+  const balanceBefore = await balanceOf(l2Token, operator.address);
+  await l2Token.methods
+    // eslint-disable-next-line camelcase
+    .store_unclaimed_deposit(messageLeafIndex, amount, operator.address, { message_secret: messageSecret })
+    .simulate({ from: operator.address });
+
+  const balanceAfterStore = await balanceOf(l2Token, operator.address);
+  const storeDelta = balanceAfterStore - balanceBefore;
+  if (storeDelta !== amount) {
+    throw new Error(
+      `Stored-deposit balance delta ${storeDelta} ≠ deposited ${amount} (before=${balanceBefore} after=${balanceAfterStore}).`,
+    );
+  }
+  console.log(`  Stored deposit counts toward balance: ${balanceBefore} → ${balanceAfterStore} (Δ${storeDelta})`);
+
+  console.log('  Transferring on L2 (sponsored fee, real proof, spending deposit)...');
+  const { receipt: transferReceipt } = await l2Ops.submit({ wallet, node, paymentMethod }, operator.address, {
     contract: l2Token,
     signer: teeSigner,
-    operations: [{ kind: 'claim', recipient: operator.address, amount, messageSecret, messageLeafIndex, messageKey }],
+    operations: [{ kind: 'transfer', from: operator.address, to: operator.address, amount }],
   });
-  console.log(`    claim tx: ${claimReceipt.txHash.toString()} (block ${claimReceipt.blockNumber})`);
+  console.log(`    transfer tx: ${transferReceipt.txHash.toString()} (block ${transferReceipt.blockNumber})`);
 
-  const claimAfter = await balanceOf(l2Token, operator.address);
-  const delta = claimAfter - claimBefore;
-  if (delta !== amount) {
-    throw new Error(`Balance delta ${delta} ≠ deposited ${amount} (before=${claimBefore} after=${claimAfter}).`);
+  const balanceAfterTransfer = await balanceOf(l2Token, operator.address);
+  if (balanceAfterTransfer !== balanceAfterStore) {
+    throw new Error(
+      `Self-transfer should conserve balance: ${balanceAfterStore} → ${balanceAfterTransfer} (expected unchanged).`,
+    );
   }
-  console.log(`  Balance OK: ${claimBefore} → ${claimAfter} (Δ${delta})`);
+  console.log(`  Balance OK after transfer: ${balanceAfterTransfer}`);
 
   console.log('\nAll checks passed.');
-  console.log(`Smoke passed for ${version}: deposit → claim → balance round-trip against ${tuple.portal}.`);
+  console.log(
+    `Smoke passed for ${version}: deposit → store → transfer (lazy claim) round-trip against ${tuple.portal}.`,
+  );
 }
 
 async function balanceOf(

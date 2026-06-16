@@ -18,7 +18,8 @@ import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 
-const ALICE_DEPOSIT_AMOUNT = 1500n; // Alice claims hers on L2 → not eligible for frozen-deposit-refund.
+const ALICE_DEPOSIT_AMOUNT = 1500n; // Alice's deposit is claimed on L2 → not eligible for frozen-deposit-refund.
+const ALICE_TRANSFER_AMOUNT = 100n; // Spent by Alice's lazy-claiming transfer that consumes her deposit message.
 const BOB_DEPOSIT_AMOUNT = 700n; // Bob never claims → eligible.
 const CAROL_DEPOSIT_AMOUNT = 250n; // Carol's deposit on portal B; never claimed → eligible.
 
@@ -67,27 +68,29 @@ describe('e2e_frozen_deposit_refund', () => {
 
     // Pull all three deposit messages into the L2 inbox tree so the freeze archive (once we wait
     // for proving) contains them. Bob's and Carol's stay in the tree forever — those are the
-    // frozen deposits the test is about. Alice's gets consumed below when she claims.
+    // frozen deposits the test is about. Alice's gets consumed below by her lazy-claiming transfer.
     await rollupSetup.makeInboxMessageConsumable(
       aliceDepositOnA.event!.messageKey,
       bobDepositOnA.event!.messageKey,
       carolDepositOnB.event!.messageKey,
     );
 
-    logger.info('Alice claims her portal A deposit on L2 (so her claim nullifier lands in the L2 nullifier tree)');
-    const aliceClaimReceipt = await portalA.claim(
+    logger.info(
+      'Alice consumes her portal A deposit via a lazy-claiming transfer (so her claim nullifier lands in the L2 nullifier tree)',
+    );
+    await portalA.storeUnclaimedDeposit(
       alice,
       ALICE_DEPOSIT_AMOUNT,
       aliceDepositOnA.messageSecret,
       aliceDepositOnA.event!.leafIndex,
-      aliceDepositOnA.event!.messageKey,
     );
+    const aliceClaimReceipt = await portalA.transfer(alice, bob, ALICE_TRANSFER_AMOUNT);
 
-    // Sanity: L1 escrow holds everything; the L2 contract paid Alice's note out (its public-side
-    // balance check is irrelevant here — what matters is the L2 nullifier tree state).
+    // Sanity: L1 escrow holds everything; the L2 spend consumed Alice's deposit message (its
+    // public-side balance check is irrelevant here — what matters is the L2 nullifier tree state).
     expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT);
     expect(await portalB.getPortalBalance()).toBe(CAROL_DEPOSIT_AMOUNT);
-    expect(await portalA.getPrivateBalance(alice)).toBe(ALICE_DEPOSIT_AMOUNT);
+    expect(await portalA.getPrivateBalance(alice)).toBe(ALICE_DEPOSIT_AMOUNT - ALICE_TRANSFER_AMOUNT);
 
     // Wait until Alice's L2 claim is in a proven checkpoint — this also proves all earlier blocks,
     // including the ones the message-tree update for every deposit message landed in. The freeze
@@ -128,7 +131,7 @@ describe('e2e_frozen_deposit_refund', () => {
     async () => {
       // Freeze portal A. The freeze captures the rollup's current proven archive — which includes
       // Bob's deposit message (`makeInboxMessageConsumable` merged it pre-proving) but not the
-      // claim nullifier (Bob never called `claim`).
+      // claim nullifier (Bob never stored nor spent his deposit on L2).
       await portalA.freeze();
 
       expect(await portalA.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);

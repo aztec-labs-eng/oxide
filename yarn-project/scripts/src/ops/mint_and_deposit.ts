@@ -1,6 +1,5 @@
 import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
-import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 
 import * as env from '../lib/env.js';
 import { setupContext } from '../lib/setup.js';
@@ -14,14 +13,12 @@ async function main() {
   }
   const amount = BigInt(amountStr);
 
-  const { node, wallet, paymentMethod, accounts, teeSigner, l1Client, portal, l2Token } = await setupContext({
+  const { node, wallet, paymentMethod, accounts, l1Client, portal, l2Token } = await setupContext({
     aliases: [alias],
     tee: true,
     portal: true,
     l2Token: true,
   });
-  // The drive targets only this deposit's own message and stops the moment it ripens (see
-  // driveUntilL1ToL2Ready), so it never advances the chain past an unrelated pending inbox leaf.
   const account = accounts[alias];
   const tokenAddr = env.tokenAddress();
 
@@ -62,30 +59,23 @@ async function main() {
   console.log(`  Deposit event: leafIndex=${messageLeafIndex} messageKey=${messageKey.toString()}`);
 
   // ── Stage 2: wait for L1→L2 message to be consumable on L2 ───────────
+  // The drive targets only this deposit's own message and stops the moment it ripens (see
+  // driveUntilL1ToL2Ready), so it never advances the chain past an unrelated pending inbox leaf.
   console.log('Waiting for L1→L2 message to become consumable (self-driving filler blocks)...');
   await driveUntilL1ToL2Ready(node, wallet, paymentMethod, messageKey, { timeoutSeconds: 30 * 60 });
   console.log('  ready.');
 
-  // ── Stage 3: L2 claim ────────────────────────────────────────────────
-  console.log('Claiming on L2 (sponsored fee, real proof)...');
+  // ── Stage 3: record the unclaimed deposit hint in the PXE ────────────
+  console.log('Storing the deposit as an unclaimed deposit in the PXE...');
+  await l2Token.methods
+    // eslint-disable-next-line camelcase
+    .store_unclaimed_deposit(messageLeafIndex, amount, account.address, { message_secret: messageSecret })
+    .simulate({ from: account.address });
 
-  const { receipt } = await l2Ops.submit({ wallet, node, paymentMethod }, account.address, {
-    contract: l2Token,
-    signer: teeSigner,
-    operations: [
-      {
-        kind: 'claim',
-        recipient: account.address,
-        amount,
-        messageSecret,
-        messageLeafIndex,
-        messageKey,
-      },
-    ],
-    // claim-only batch has no nullifications to resolve.
-  });
-  console.log(`  claim tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
-  console.log(`Done. ${alias} now holds ${amount} on L2.`);
+  const { result: balance } = await l2Token.methods
+    .balance_of_private(account.address)
+    .simulate({ from: account.address });
+  console.log(`Done. ${alias} now holds ${balance} on L2 (notes + unclaimed deposits).`);
 }
 
 main().catch(err => {

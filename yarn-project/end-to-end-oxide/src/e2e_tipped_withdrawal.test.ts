@@ -57,11 +57,11 @@ describe('e2e_tipped_withdrawal', () => {
     beforeAll(async () => {
       portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
-      logger.info('Alice deposits and claims');
+      logger.info('Alice deposits');
       const { messageSecret, event } = await portal.deposit(alice, DEPOSIT_AMOUNT);
       const { leafIndex: messageLeafIndex, messageKey } = event!;
       await rollupSetup.makeInboxMessageConsumable(messageKey);
-      await portal.claim(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex, messageKey);
+      await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
 
       bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
       processorBalanceBefore = await portal.getPublicTokenBalance(processorAddress);
@@ -143,11 +143,11 @@ describe('e2e_tipped_withdrawal', () => {
     beforeAll(async () => {
       portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
-      logger.info('Alice deposits and claims');
+      logger.info('Alice deposits');
       const { messageSecret, event } = await portal.deposit(alice, DEPOSIT_AMOUNT);
       const { leafIndex: messageLeafIndex, messageKey } = event!;
       await rollupSetup.makeInboxMessageConsumable(messageKey);
-      await portal.claim(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex, messageKey);
+      await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
 
       bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
       processorBalanceBefore = await portal.getPublicTokenBalance(processorAddress);
@@ -230,22 +230,18 @@ describe('e2e_tipped_withdrawal', () => {
     async () => {
       const portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
-      logger.info('Bob deposits and claims so he has a private note to escape');
-      const deposit = await portal.deposit(bob, DEPOSIT_AMOUNT);
+      logger.info('Materializing a settled note owned by Bob for him to refund');
+      // To get a note from deposit we need to transfer
+      const deposit = await portal.deposit(alice, DEPOSIT_AMOUNT);
       await rollupSetup.makeInboxMessageConsumable(deposit.event!.messageKey);
-      const claimReceipt = await portal.claim(
-        bob,
-        DEPOSIT_AMOUNT,
-        deposit.messageSecret,
-        deposit.event!.leafIndex,
-        deposit.event!.messageKey,
-      );
+      await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, deposit.messageSecret, deposit.event!.leafIndex);
+      const materializeReceipt = await portal.transfer(alice, bob, DEPOSIT_AMOUNT);
       expect(await portal.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT);
       expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT);
 
-      // The freeze must capture an archive that includes Bob's claim block — the note he is about
-      // to escape was created in that block.
-      await rollupSetup.waitForReceiptProven(claimReceipt);
+      // The freeze must capture an archive that includes the block that settled Bob's note — the note he is about to
+      // refund was created in that block.
+      await rollupSetup.waitForReceiptProven(materializeReceipt);
 
       logger.info('Freezing the portal');
       await portal.freeze();
@@ -287,13 +283,13 @@ describe('e2e_tipped_withdrawal', () => {
       await rollupSetup.makeInboxMessageConsumable(aliceDeposit.event!.messageKey, bobDeposit.event!.messageKey);
 
       logger.info("Alice claims so her claim's block provides the proven anchor for the freeze archive");
-      const anchorClaimReceipt = await portal.claim(
+      await portal.storeUnclaimedDeposit(
         alice,
         ANCHOR_AMOUNT,
         aliceDeposit.messageSecret,
         aliceDeposit.event!.leafIndex,
-        aliceDeposit.event!.messageKey,
       );
+      const anchorClaimReceipt = await portal.transfer(alice, bob, ANCHOR_AMOUNT);
       await rollupSetup.waitForReceiptProven(anchorClaimReceipt);
 
       logger.info('Freezing the portal');
