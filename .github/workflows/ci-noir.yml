@@ -41,6 +41,7 @@ jobs:
         uses: ./.github/actions/setup-aztec-toolchain
         with:
           install-node: "false"
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       - name: aztec-nargo check + test (per project)
         # Iterate every noir project alongside the bootstrap script, mirroring

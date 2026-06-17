@@ -57,7 +57,9 @@ export async function driveBlocks(
     }
     const filler = await wallet.createSchnorrAccount(Fr.random(), Fr.random());
     const fillerDeploy = await filler.getDeployMethod();
-    const fee = opts.maxFeesPerGas ? { paymentMethod, gasSettings: { maxFeesPerGas: opts.maxFeesPerGas } } : { paymentMethod };
+    const fee = opts.maxFeesPerGas
+      ? { paymentMethod, gasSettings: { maxFeesPerGas: opts.maxFeesPerGas } }
+      : { paymentMethod };
     const { receipt } = await fillerDeploy.send({ from: NO_FROM, fee });
     driven++;
     console.log(`  drove filler L2 block ${receipt.blockNumber}${suffix}`);

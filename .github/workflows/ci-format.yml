@@ -30,6 +30,8 @@ jobs:
       - name: Set up toolchain (foundry)
         uses: ./.github/actions/setup-aztec-toolchain
         with:
+          install-node: "false"
+          install-aztec: "false"
           # Pinned to match aztec @5.0.0-nightly.20260528's bundled foundry
           # (`install.aztec-labs.com/<v>/versions` -> `foundry: 1.4.1`). Aztec's
           # TS deploy code (e.g. `forge script` in `deploy_aztec_l1_contracts`)
@@ -38,7 +40,7 @@ jobs:
           # forge fmt also drifts across versions, so keeping every workflow on
           # one version keeps `forge fmt --check` deterministic. Bump together
           # with AZTEC_VERSION (yarn-project deps + Nargo.toml tags).
-          version: v1.4.1
+          foundry-version: v1.4.1
 
       - name: forge fmt --check
         working-directory: l1-contracts
@@ -86,6 +88,7 @@ jobs:
         uses: ./.github/actions/setup-aztec-toolchain
         with:
           install-node: "false"
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       - name: nargo fmt --check
         run: |

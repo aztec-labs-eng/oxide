@@ -76,6 +76,8 @@ jobs:
 
       - name: Set up toolchain (node + foundry + aztec)
         uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       - name: Restore yarn cache
         uses: actions/cache@v5
@@ -142,6 +144,8 @@ jobs:
         # outside the packed tree; the action restores it from the same cache the
         # build job populated (install runs only as a first-run safety net).
         uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       - name: Download bootstrapped workspace
         uses: actions/download-artifact@v8
