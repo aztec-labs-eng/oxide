@@ -91,8 +91,7 @@ fn main(
 
     // 2. CONSTRAINING EACH NOTE
 
-    let mut siloed_nullifiers: [Field; MAX_FROZEN_NOTES_PER_REFUND] =
-        [0; MAX_FROZEN_NOTES_PER_REFUND];
+    let mut siloed_nullifiers = [0; MAX_FROZEN_NOTES_PER_REFUND];
     let mut sum: u128 = 0;
 
     for i in 0..MAX_FROZEN_NOTES_PER_REFUND {
