@@ -84,7 +84,7 @@ describe('e2e_tipped_withdrawal', () => {
             portal: portal.portal,
             node: rollupSetup.context.aztecNode,
             signer: portal.signer,
-            contract: portal.contract.address,
+            l2Token: portal.contract.address,
           },
           { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0 },
         );
@@ -113,7 +113,7 @@ describe('e2e_tipped_withdrawal', () => {
             portal: portal.portal,
             node: rollupSetup.context.aztecNode,
             signer: portal.signer,
-            contract: portal.contract.address,
+            l2Token: portal.contract.address,
           },
           { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0, prover, proofLength },
         );
@@ -176,7 +176,7 @@ describe('e2e_tipped_withdrawal', () => {
             portal: portal.portal,
             node: rollupSetup.context.aztecNode,
             signer: portal.signer,
-            contract: portal.contract.address,
+            l2Token: portal.contract.address,
           },
           { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0 },
         );
@@ -205,7 +205,7 @@ describe('e2e_tipped_withdrawal', () => {
             portal: portal.portal,
             node: rollupSetup.context.aztecNode,
             signer: portal.signer,
-            contract: portal.contract.address,
+            l2Token: portal.contract.address,
           },
           { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, prover, proofLength },
         );

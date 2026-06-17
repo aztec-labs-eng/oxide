@@ -27,7 +27,7 @@ export async function buildProcessWithdrawalRequest(
   const archive = await resolveArchive(ctx.node, args.archiveRoot);
   const witness = await computeWithdrawalWitness(ctx.portal, {
     node: ctx.node,
-    contract: ctx.contract,
+    l2Token: ctx.l2Token,
     txHash: inputs.txHash,
     l1Recipient: inputs.l1Recipient,
     amount: inputs.amount,
@@ -113,7 +113,7 @@ export async function buildProcessRefundWithdrawalRequest(
   const archive = await resolveArchive(ctx.node, args.archiveRoot);
   const witness = await computeWithdrawalWitness(ctx.portal, {
     node: ctx.node,
-    contract: ctx.contract,
+    l2Token: ctx.l2Token,
     txHash: inputs.txHash,
     l1Recipient: inputs.l1Recipient,
     amount: inputs.amount,

@@ -482,7 +482,7 @@ export class Portal {
       portal: this.portal,
       node: this.rollupSetup.context.aztecNode,
       signer: this.signer,
-      contract: this.contract.address,
+      l2Token: this.contract.address,
     };
   }
 }
