@@ -13,7 +13,7 @@ const PUBLIC_CONFIG = {
   l2Token: '0x' + '11'.repeat(32),
   rollupVersion: '4',
   enclaveUrl: 'https://enclave.example/rpc',
-  registry: '0x0000000000000000000000000000000000000003',
+  sipaRegistry: '0x0000000000000000000000000000000000000003',
   l2Publisher: '0x' + '22'.repeat(32),
 };
 
@@ -23,19 +23,44 @@ describe('parseRegistry', () => {
       schemaVersion: '2',
       versions: { v4: { current: PUBLIC_CONFIG, history: [] } },
     });
-    const publicConfig = parsePublicConfig(registry.versions.v4!.current, 'v4');
+    const publicConfig = parsePublicConfig(registry.versions.v4!.current, { parentVersion: 'v4' });
 
     expect(publicConfig.portal).toBeInstanceOf(EthAddress);
     expect(publicConfig.l2Token).toBeInstanceOf(AztecAddress);
     expect(publicConfig.rollupVersion).toBe(4n);
     expect(publicConfig.enclaveUrl).toBe('https://enclave.example/rpc');
     expect(publicConfig.portal.toString()).toBe('0x0000000000000000000000000000000000000001');
-    expect(publicConfig.registry.toString()).toBe('0x0000000000000000000000000000000000000003');
+    expect(publicConfig.sipaRegistry!.toString()).toBe('0x0000000000000000000000000000000000000003');
   });
 
-  it('rejects records missing relayer-required fields', () => {
-    expect(() => parsePublicConfig({ ...PUBLIC_CONFIG, enclaveUrl: undefined }, 'v4')).toThrow(/enclaveUrl/);
-    expect(() => parsePublicConfig({ ...PUBLIC_CONFIG, registry: undefined }, 'v4')).toThrow(/registry/);
+  it('rejects records missing fields required by the enabled modes', () => {
+    expect(() => parsePublicConfig({ ...PUBLIC_CONFIG, enclaveUrl: undefined }, { parentVersion: 'v4' })).toThrow(
+      /enclaveUrl/,
+    );
+    expect(() => parsePublicConfig({ ...PUBLIC_CONFIG, sipaRegistry: undefined }, { parentVersion: 'v4' })).toThrow(
+      /sipaRegistry/,
+    );
+  });
+
+  it('only enforces the enabled modes\u2019 fields', () => {
+    // Withdrawals-only: deposit fields may be absent, but enclaveUrl is still required.
+    expect(() =>
+      parsePublicConfig(
+        { ...PUBLIC_CONFIG, sipaRegistry: undefined, l2Publisher: undefined },
+        { modes: ['withdrawals'], parentVersion: 'v4' },
+      ),
+    ).not.toThrow();
+    expect(() =>
+      parsePublicConfig({ ...PUBLIC_CONFIG, enclaveUrl: undefined }, { modes: ['withdrawals'], parentVersion: 'v4' }),
+    ).toThrow(/enclaveUrl/);
+
+    // Deposits-only: enclaveUrl may be absent, but the SIPA fields are still required.
+    expect(() =>
+      parsePublicConfig({ ...PUBLIC_CONFIG, enclaveUrl: undefined }, { modes: ['deposits'], parentVersion: 'v4' }),
+    ).not.toThrow();
+    expect(() =>
+      parsePublicConfig({ ...PUBLIC_CONFIG, l2Publisher: undefined }, { modes: ['deposits'], parentVersion: 'v4' }),
+    ).toThrow(/l2Publisher/);
   });
 
   it('does not reject unrelated legacy version records before selection', () => {

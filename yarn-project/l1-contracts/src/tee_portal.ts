@@ -130,6 +130,13 @@ export class TEEPortalContract {
   async getOwner(): Promise<EthAddress> {
     return EthAddress.fromString(await this.portal.read.owner());
   }
+  /** Atlatl `Pool` pinned as the portal's `POOL` immutable: the only caller authorised to submit
+   *  tipped withdrawals and to drain accrued tips. Lets a withdrawal processor resolve the pool
+   *  straight from the portal rather than from a separately-published source. */
+  @memoize
+  async getPool(): Promise<EthAddress> {
+    return EthAddress.fromString(await this.portal.read.POOL());
+  }
   @memoize
   async getUnderlying(): Promise<EthAddress> {
     return EthAddress.fromString(await this.portal.read.UNDERLYING());
