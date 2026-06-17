@@ -139,10 +139,10 @@ export class SqliteStateStore implements StateStore {
           (
             id, sipa_registry, l2_publisher, l2_log_id, resolver, recipient_hash,
             recovery_address, rollup_version, deposit_pool, subsidy_manager,
-            deposit_address, token, balance, expected_reward, status, created_at, updated_at
+            deposit_address, token, reward_token, balance, expected_reward, status, created_at, updated_at
           )
         VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           sipa_registry = excluded.sipa_registry,
           l2_publisher = excluded.l2_publisher,
@@ -155,6 +155,7 @@ export class SqliteStateStore implements StateStore {
           subsidy_manager = excluded.subsidy_manager,
           deposit_address = excluded.deposit_address,
           token = excluded.token,
+          reward_token = excluded.reward_token,
           balance = excluded.balance,
           expected_reward = excluded.expected_reward,
           status = CASE
@@ -176,6 +177,7 @@ export class SqliteStateStore implements StateStore {
       normalizeAddress(job.subsidyManager),
       normalizeAddress(job.depositAddress),
       normalizeAddress(job.token),
+      optionalNormalizedAddress(job.rewardToken),
       job.balance.toString(),
       job.expectedReward.toString(),
       job.status,
@@ -412,6 +414,7 @@ export class SqliteStateStore implements StateStore {
         subsidy_manager TEXT NOT NULL,
         deposit_address TEXT NOT NULL,
         token TEXT NOT NULL,
+        reward_token TEXT,
         balance TEXT NOT NULL,
         expected_reward TEXT NOT NULL,
         status TEXT NOT NULL CHECK (status IN ('queued', 'deferred', 'submitted', 'confirmed', 'skipped', 'failed')),
@@ -510,6 +513,7 @@ function depositJobFromRow(row: Row): DepositJob {
     subsidyManager: stringField(row, 'subsidy_manager'),
     depositAddress: stringField(row, 'deposit_address'),
     token: stringField(row, 'token'),
+    rewardToken: optionalStringField(row, 'reward_token'),
     balance: BigInt(stringField(row, 'balance')),
     expectedReward: BigInt(stringField(row, 'expected_reward')),
     status: stringField(row, 'status') as DepositJobStatus,

@@ -58,7 +58,10 @@ export interface DepositJob {
   depositPool: string;
   subsidyManager: string;
   depositAddress: string;
+  /** Input token swept from the SIPA, passed to `sweep(token, relayer)`. */
   token: string;
+  /** Token `expectedReward` is denominated in. Differs from `token` only for pools that swap before portalling. */
+  rewardToken?: string;
   balance: bigint;
   expectedReward: bigint;
   status: DepositJobStatus;

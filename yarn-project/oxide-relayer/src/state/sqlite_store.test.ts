@@ -41,6 +41,7 @@ const DEPOSIT_JOB: DepositJob = {
   subsidyManager: '0x0000000000000000000000000000000000000008',
   depositAddress: '0x0000000000000000000000000000000000000009',
   token: '0x000000000000000000000000000000000000000a',
+  rewardToken: '0x000000000000000000000000000000000000000b',
   balance: 1_000n,
   expectedReward: 50n,
   status: 'queued',
@@ -121,6 +122,7 @@ describe('SqliteStateStore', () => {
       await expect(store.getDepositJob(DEPOSIT_JOB.id)).resolves.toMatchObject({
         balance: 2_000n,
         expectedReward: 75n,
+        rewardToken: '0x000000000000000000000000000000000000000b',
         status: 'submitted',
       });
     });
