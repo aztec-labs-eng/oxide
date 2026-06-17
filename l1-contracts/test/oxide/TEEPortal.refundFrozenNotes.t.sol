@@ -116,7 +116,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
   {
     // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32[] memory nullifiers = new bytes32[](FROZEN_NOTES_REFUND_NULLIFIER_COUNT + 1);
+    bytes32[] memory nullifiers = new bytes32[](MAX_FROZEN_NOTES_PER_REFUND + 1);
     bytes memory proof = hex"c0ffee";
     bytes memory sig;
 

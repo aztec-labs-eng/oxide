@@ -49,8 +49,8 @@ abstract contract TEEPortalBase is Test {
   uint256 internal constant RATE = 1 ether;
   uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
   uint256 internal constant TX_LIMIT = 2500 ether;
-  uint256 internal constant FROZEN_NOTES_REFUND_NULLIFIER_COUNT = 10;
-  uint256 internal constant FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT = FROZEN_NOTES_REFUND_NULLIFIER_COUNT + 7;
+  uint256 internal constant MAX_FROZEN_NOTES_PER_REFUND = 10;
+  uint256 internal constant FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT = MAX_FROZEN_NOTES_PER_REFUND + 7;
 
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);

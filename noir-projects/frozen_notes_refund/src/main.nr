@@ -31,8 +31,8 @@ use refund_lib::assert_block_header_is_frozen_archive_tip;
 pub global DOM_SEP__FROZEN_NOTES_AUTH: u32 = 0xF0E1AC72;
 
 // Maximum number of notes that can be escaped in a single proof. Must match
-// `FROZEN_NOTES_REFUND_NULLIFIER_COUNT` on the L1 portal.
-global FROZEN_NOTES_REFUND_NULLIFIER_COUNT: u32 = 10;
+// `MAX_FROZEN_NOTES_PER_REFUND` on the L1 portal.
+global MAX_FROZEN_NOTES_PER_REFUND: u32 = 10;
 
 // One note to spend, plus hints and the owner's auth signature.
 pub struct InputNote {
@@ -67,8 +67,8 @@ fn main(
     // Tip of the chain at the time of `frozen_archive`. Can be private as below we constrain it's the tip.
     block_header: BlockHeader,
     block_header_archive_sibling_path: [Field; ARCHIVE_HEIGHT],
-    notes: [InputNote; FROZEN_NOTES_REFUND_NULLIFIER_COUNT],
-) -> pub [Field; FROZEN_NOTES_REFUND_NULLIFIER_COUNT] {
+    notes: [InputNote; MAX_FROZEN_NOTES_PER_REFUND],
+) -> pub [Field; MAX_FROZEN_NOTES_PER_REFUND] {
     // `chain_id` and `rollup_version` are not used elsewhere in the circuit. Bind them so they're covered
     // by the proof's public-input vector (and hence by the TEE-signed digest the L1 portal verifies);
     // replay protection across chains and rollup versions is enforced on the L1 side.
@@ -91,11 +91,11 @@ fn main(
 
     // 2. CONSTRAINING EACH NOTE
 
-    let mut siloed_nullifiers: [Field; FROZEN_NOTES_REFUND_NULLIFIER_COUNT] =
-        [0; FROZEN_NOTES_REFUND_NULLIFIER_COUNT];
+    let mut siloed_nullifiers: [Field; MAX_FROZEN_NOTES_PER_REFUND] =
+        [0; MAX_FROZEN_NOTES_PER_REFUND];
     let mut sum: u128 = 0;
 
-    for i in 0..FROZEN_NOTES_REFUND_NULLIFIER_COUNT {
+    for i in 0..MAX_FROZEN_NOTES_PER_REFUND {
         let n = notes[i];
 
         // Verify the note exists in the note hash tree and that it has not been spent (nullifier non-inclusion)

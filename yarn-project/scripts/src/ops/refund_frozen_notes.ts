@@ -1,7 +1,8 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { MAX_FROZEN_NOTES_PER_REFUND, getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
+import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/constants.js';
 
 import { setupContext } from '../lib/setup.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';

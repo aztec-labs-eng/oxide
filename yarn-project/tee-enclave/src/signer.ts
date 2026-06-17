@@ -12,7 +12,7 @@ import { computeAddress, derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys
 import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
-import { FROZEN_NOTES_REFUND_NULLIFIER_COUNT } from '@oxide/oxide-lib/constants.js';
+import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/constants.js';
 import {
   extractMetadata,
   extractRequiredNullifiers,
@@ -667,9 +667,9 @@ export class LocalTeeSigner implements TeeSigner {
     if (requiredNullifiers.length === 0) {
       throw new Error('Frozen-notes refund operation must spend at least one note');
     }
-    if (requiredNullifiers.length > FROZEN_NOTES_REFUND_NULLIFIER_COUNT) {
+    if (requiredNullifiers.length > MAX_FROZEN_NOTES_PER_REFUND) {
       throw new Error(
-        `Frozen-notes refund spends ${requiredNullifiers.length} notes, max ${FROZEN_NOTES_REFUND_NULLIFIER_COUNT}`,
+        `Frozen-notes refund spends ${requiredNullifiers.length} notes, max ${MAX_FROZEN_NOTES_PER_REFUND}`,
       );
     }
 
@@ -705,7 +705,7 @@ export class LocalTeeSigner implements TeeSigner {
       processorTip: input.processorTip,
       l1Recipient: input.l1Recipient,
       nullifiers,
-      nullifierCount: FROZEN_NOTES_REFUND_NULLIFIER_COUNT,
+      nullifierCount: MAX_FROZEN_NOTES_PER_REFUND,
     });
     const signature = this.ecdsaSigner.sign(finalDigest);
 

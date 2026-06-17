@@ -15,7 +15,7 @@ export const PORTAL_CONSTANT_SECRET_HASH = Fr.fromHexString(
   '0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250',
 );
 
-// TEE-side cap on portal primitives we accept per TokenOperation. Not part of the signed preimage
-// today (Noir side still verifies the 5-field shape); bounds how many deposits a caller may
-// assert off-chain. Withdrawals are bounded by the protocol-wide `MAX_L2_TO_L1_MSGS_PER_TX`.
-export const FROZEN_NOTES_REFUND_NULLIFIER_COUNT = 10;
+/**
+ * Maximum number of notes a single frozen-notes refund proof can spend.
+ */
+export const MAX_FROZEN_NOTES_PER_REFUND = 10;

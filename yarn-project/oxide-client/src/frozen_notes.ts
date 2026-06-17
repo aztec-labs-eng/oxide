@@ -17,7 +17,7 @@ import type {
   SpendValidationData,
   TeeSigner,
 } from '@oxide/oxide-lib/types.js';
-import { FROZEN_NOTES_REFUND_NULLIFIER_COUNT } from '@oxide/refund-proof/frozen_notes_refund/types.js';
+import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/refund-proof/frozen_notes_refund/types.js';
 import { RefundInputNote, generateFrozenNotesRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
@@ -29,14 +29,6 @@ import {
   buildTokenOperation,
   collectTokenEffects,
 } from './token_operations_collector.js';
-
-/**
- * Hard cap on how many notes a single frozen-notes (refund) proof can spend. Pick at most
- * this many from the candidates returned by {@link getRefundableFrozenNotes} when calling
- * {@link buildFrozenNotesRefundProof} or `l1Ops.refundFrozenNotes`. Mirrors the underlying circuit
- * constant `FROZEN_NOTES_REFUND_NULLIFIER_COUNT` (which is also the on-chain `TEEPortal.FROZEN_NOTES_REFUND_NULLIFIER_COUNT`).
- */
-export const MAX_FROZEN_NOTES_PER_REFUND = FROZEN_NOTES_REFUND_NULLIFIER_COUNT;
 
 const logger = createLogger('oxide-client:frozen_notes');
 
