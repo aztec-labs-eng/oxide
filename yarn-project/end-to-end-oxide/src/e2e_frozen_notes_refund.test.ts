@@ -1,5 +1,6 @@
 // This test is monstrous as it works with multiple portals but I am not sure testing multiple portals is even
 // necessary here. TODO: Reconsider this and de-slopify.
+//
 // Multi-portal refund test that exercises the *real* `FrozenNotesRefundVerifier.sol::HonkVerifier`
 // (regenerated from the refund circuit's vk) end-to-end. The shared setup deploys two independent
 // portals (A, B), funds Alice on A, funds Alice on B then transfers all of it to Bob, and funds Bob on B.
@@ -48,6 +49,8 @@ describe('e2e_frozen_notes_refund', () => {
   // portal B is frozen — so they live at the outer scope.
   let aliceProofForPortalA: Buffer;
   let aliceFinalizationForPortalA: FrozenNotesRefundFinalizationOutput;
+  // Alice's refundable portal-A notes, snapshotted before her refund drains them on L1.
+  let aliceNotesOnPortalA: NullificationEffectData[];
   // Bob's portal-B proof is saved out of his escape test so a later test can submit it paired with
   // an unrelated finalization to exercise the verifier rejection path in isolation.
   let bobProofForPortalB: Buffer;
@@ -230,8 +233,18 @@ describe('e2e_frozen_notes_refund', () => {
       await rollupSetup.ensureArchiveForBlock(checkpointEndBlock.number);
       frozenArchive = await resolveArchive(rollupSetup.context.aztecNode, provenArchiveRoot);
 
+      // Snapshot Alice's refundable notes before any escape drains them on L1; the negative tests
+      // below run after the escape and would otherwise see an empty candidate set.
+      aliceNotesOnPortalA = await getRefundableFrozenNotes(
+        portalA.portal,
+        portalA.contract,
+        alice,
+        portalA.resolveSpendMetadata,
+      );
+
       const { proof, finalization } = await buildWithdrawalProof(portalA, alice, ALICE_L1_RECIPIENT, {
         archive: frozenArchive,
+        notes: aliceNotesOnPortalA,
         expectedAmount: ALICE_DEPOSIT_AMOUNT_A,
       });
       aliceProofForPortalA = proof;
@@ -332,6 +345,7 @@ describe('e2e_frozen_notes_refund', () => {
         await expect(
           buildWithdrawalProof(portalA, alice, ALICE_L1_RECIPIENT, {
             archive: frozenArchive,
+            notes: aliceNotesOnPortalA,
             resolveSpendMetadata: tamperedResolver,
           }),
         ).rejects.toThrow(/Master nullifier hiding key does not match/);
@@ -355,6 +369,7 @@ describe('e2e_frozen_notes_refund', () => {
         await expect(
           buildWithdrawalProof(portalA, alice, ALICE_L1_RECIPIENT, {
             archive: frozenArchive,
+            notes: aliceNotesOnPortalA,
             resolveSpendMetadata: tamperedResolver,
           }),
         ).rejects.toThrow(/auth signature .* does not verify under tpk_m/);
@@ -597,6 +612,7 @@ describe('e2e_frozen_notes_refund', () => {
         await expect(
           buildWithdrawalProof(portalA, alice, ALICE_L1_RECIPIENT, {
             archive: frozenArchive,
+            notes: aliceNotesOnPortalA,
             signer: portalC.signer,
           }),
         ).rejects.toThrow(/Unique note hash not found/);
