@@ -49,8 +49,6 @@ abstract contract TEEPortalBase is Test {
   uint256 internal constant RATE = 1 ether;
   uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
   uint256 internal constant TX_LIMIT = 2500 ether;
-  uint256 internal constant MAX_FROZEN_NOTES_PER_REFUND = 10;
-  uint256 internal constant FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT = MAX_FROZEN_NOTES_PER_REFUND + 7;
 
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
@@ -425,7 +423,7 @@ abstract contract TEEPortalBase is Test {
     uint256 _processorTip,
     bytes32[] memory _nullifiers
   ) internal view returns (bytes32[] memory) {
-    bytes32[] memory publicInputs = new bytes32[](FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT);
+    bytes32[] memory publicInputs = new bytes32[](portal.FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT());
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
     publicInputs[2] = portal.$l2Portal();

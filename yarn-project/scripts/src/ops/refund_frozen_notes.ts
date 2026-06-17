@@ -40,7 +40,7 @@ async function main() {
   const refundableNotes = await getRefundableFrozenNotes(portal, l2Token, owner.address, resolveSpendMetadata);
   if (refundableNotes.length === 0) {
     throw new Error(
-      `${ownerAlias} has no spendable notes on ${l2Token.address.toString()} (all candidates either absent or already drained on L1).`,
+      `${ownerAlias} has no spendable notes on ${l2Token.address.toString()}`,
     );
   }
 
