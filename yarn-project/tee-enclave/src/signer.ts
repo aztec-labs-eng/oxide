@@ -705,7 +705,6 @@ export class LocalTeeSigner implements TeeSigner {
       processorTip: input.processorTip,
       l1Recipient: input.l1Recipient,
       nullifiers,
-      nullifierCount: MAX_FROZEN_NOTES_PER_REFUND,
     });
     const signature = this.ecdsaSigner.sign(finalDigest);
 
