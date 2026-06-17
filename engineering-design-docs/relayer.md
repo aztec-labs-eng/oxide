@@ -20,13 +20,14 @@ docker run aztec-labs/oxide-relayer:latest run \
   --env-registry https://<oxide-env-registry>/prod.json \
   --version v4 \
   --l1-rpc https://<ethereum-rpc> \
+  --aztec-node https://<aztec-node> \
   --signer keystore \
   --keystore /data/relayer.json \
   --keystore-password-file /run/secrets/relayer-keystore-password \
   --modes deposits,withdrawals
 ```
 
-The one-liner resolves Portal, Pool, L2 token, Aztec node, rollup version, TEE endpoint, and deposit configuration from the env registry. The operator only supplies an L1 RPC endpoint and a funded L1 signer.
+The one-liner resolves Portal, L2 token, rollup version, enclave endpoint, and deposit-discovery contracts from the env registry. The operator supplies L1 RPC, Aztec node, and a funded L1 signer.
 
 ---
 
@@ -58,6 +59,7 @@ oxide-relayer run \
   --env-registry https://<oxide-env-registry>/prod.json \
   --version v4 \
   --l1-rpc https://<ethereum-rpc> \
+  --aztec-node https://<aztec-node> \
   --signer keystore \
   --keystore /data/relayer.json \
   --keystore-password-file /run/secrets/relayer-keystore-password \
@@ -70,7 +72,7 @@ For local and public Docker use, state is stored in SQLite under `/data`. In AWS
 
 The relayer should support several signer backends:
 
-- `keystore`: the default public-operator path. The relayer reads an (optionally) encrypted JSON keystore and decrypts it with a password supplied through a password file or interactive prompt.
+- `keystore`: the default public-operator path. The relayer reads a standard encrypted JSON keystore (Ethereum V3 format) and decrypts it with a password supplied through a password file or interactive prompt.
 - `env`: for development/CI envs. The relayer reads a raw private key from an environment variable such as `L1_PRIVATE_KEY`.
 - `aws-secrets-manager`: the simple Labs production path. The relayer task reads signing material from a scoped AWS secret.
 - `websigner`: the preferred production path once available. The submitter builds transactions locally, sends signing requests to a remote signer, verifies the returned signature belongs to the configured relayer address, and broadcasts through its own L1 RPC.
@@ -94,22 +96,19 @@ The public env registry is shared with clients. Each per-version entry must incl
 
 ```
 portal
-pool
 l2Token
-aztecNodeUrl
 rollupVersion
-teeEndpoint
+enclaveUrl
 sipaRegistry
 l2Publisher
-supportedDepositTokens
 ```
 
-Some of these fields already exist in the current per-version deploy tuple (`portal`, `l2Token`, `rollupVersion`). The relayer work adds the missing Pool, TEE endpoint, SIPA registry, and L2 Publisher fields to the published registry.
+Some of these fields already exist in the current per-version deploy tuple (`portal`, `l2Token`, `rollupVersion`, `enclaveUrl`). The relayer work adds the SIPA registry and L2 Publisher fields to the published registry.
 
 Operator-local runtime config includes:
 
 - registry selection: env registry URL and version selector
-- node and signer access: L1 RPC URL, signer backend, keystore path, websigner URL, signer address, and signer auth material
+- node and signer access: L1 RPC URL, Aztec node URL, signer backend, keystore path, websigner URL, signer address, and signer auth material
 - execution policy: enabled modes, state backend, submission controls, profitability thresholds, gas limits, and optional reward receiver
 - deposit policy: resolver scope and resolver allowlist
 - refund intake: optional bundle source
@@ -143,12 +142,11 @@ Submitter can be built to support multiple L1 EOAs (similar to aztec-packages L1
 The relayer stores only operational state. Persistent for restarts.
 
 ```
-withdrawalTxHashCursor {
+LogCursor {
   source              // l1, l2, publisher, withdrawals
-  chainId
-  address
-  blockNumber
-  logIndex
+  networkName         // eth network (mainnet, sepolia, anvil) or aztec network (mainnet, testnet, staging, devnet)
+  address             // EthAddress for L1 streams, AztecAddress for L2 streams
+  blockNumber         // last fully-processed block; intra-block precision is unneeded as jobs upsert idempotently
   updatedAt
 }
 
@@ -537,6 +535,7 @@ docker run aztec-labs/oxide-relayer:latest run \
   --env-registry https://<oxide-env-registry>/prod.json \
   --version v4 \
   --l1-rpc https://<ethereum-rpc> \
+  --aztec-node https://<aztec-node> \
   --signer keystore \
   --keystore /data/relayer.json \
   --keystore-password-file /run/secrets/relayer-keystore-password \
@@ -550,6 +549,7 @@ docker run aztec-labs/oxide-relayer:latest run \
   --env-registry https://<oxide-env-registry>/prod.json \
   --version v4 \
   --l1-rpc https://<ethereum-rpc> \
+  --aztec-node https://<aztec-node> \
   --signer websigner \
   --signer-address 0x... \
   --websigner-url https://<signer>/ \
