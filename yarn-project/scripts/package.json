@@ -37,6 +37,7 @@
     "@aws-sdk/client-sts": "^3.1045.0",
     "@aztec/accounts": "5.0.0-nightly.20260528",
     "@aztec/aztec.js": "5.0.0-nightly.20260528",
+    "@aztec/constants": "5.0.0-nightly.20260528",
     "@aztec/ethereum": "5.0.0-nightly.20260528",
     "@aztec/foundation": "5.0.0-nightly.20260528",
     "@aztec/l1-artifacts": "5.0.0-nightly.20260528",

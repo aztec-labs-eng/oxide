@@ -7,7 +7,6 @@ import {
 import { createInterface } from 'node:readline/promises';
 
 import * as accountStore from '../lib/account_store.js';
-import { parseEnvFlag } from '../lib/aws_env.js';
 import { cliCredentialProvider } from '../lib/credentials.js';
 import { HOST_OUTPUT_KEYS, L1_L2_OUTPUT_KEYS, L2_OPERATOR_KEYS } from '../lib/state.js';
 import { type TeardownArgs, parseTeardownArgs } from './cli_args.js';

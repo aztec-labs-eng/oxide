@@ -5198,6 +5198,7 @@ __metadata:
     "@aws-sdk/client-sts": "npm:^3.1045.0"
     "@aztec/accounts": "npm:5.0.0-nightly.20260528"
     "@aztec/aztec.js": "npm:5.0.0-nightly.20260528"
+    "@aztec/constants": "npm:5.0.0-nightly.20260528"
     "@aztec/ethereum": "npm:5.0.0-nightly.20260528"
     "@aztec/foundation": "npm:5.0.0-nightly.20260528"
     "@aztec/l1-artifacts": "npm:5.0.0-nightly.20260528"
