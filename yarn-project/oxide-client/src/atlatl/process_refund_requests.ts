@@ -23,39 +23,29 @@ const FROZEN_DEPOSIT_REFUND_SELECTOR = toFunctionSelector(FROZEN_DEPOSIT_REFUND_
 const UNPROCESSED_DEPOSIT_REFUND_ABI_ITEM = getAbiItem({ abi: TEEPortalAbi, name: 'refundUnprocessedDeposit' });
 const UNPROCESSED_DEPOSIT_REFUND_SELECTOR = toFunctionSelector(UNPROCESSED_DEPOSIT_REFUND_ABI_ITEM);
 
-/**
- * Build a `Pool.processWithdrawals` request for a single `refundFrozenNotes` operation against the
- * already-frozen portal.
- */
 export async function buildProcessRefundFrozenNotesRequest(
   ctx: L1SubmitContext,
   args: {
-    /** Root of the archive the proof verifies against. Defaults to `portal.getFreezeArchive()`. */
-    archiveRoot?: Fr;
-    /** L2 account whose notes are being escaped. */
-    owner: AztecAddress;
     l1Recipient: EthAddress;
-    /** Notes to escape, in spend order. Enumerate via `getFrozenNotesRefundCandidates`. */
-    notes: NullificationEffectData[];
+    notesToRefund: NullificationEffectData[];
     /** User-funded tip the L1 portal deducts from the refund amount. */
     processorTip: bigint;
     resolveSpendMetadata: SpendMetadataResolver;
   },
 ): Promise<ProcessWithdrawalRequest> {
-  const archiveRoot = args.archiveRoot ?? (await ctx.portal.getFreezeArchive());
+  const archiveRoot = await ctx.portal.getFreezeArchive();
   const archive = await resolveArchive(ctx.node, archiveRoot);
   const { proof, finalization } = await buildFrozenNotesRefundProof(ctx.portal, {
     node: ctx.node,
     signer: ctx.signer,
-    contract: ctx.contract,
+    l2Token: ctx.contract,
     archive,
-    owner: args.owner,
     l1Recipient: args.l1Recipient,
     processorTip: args.processorTip,
-    notes: args.notes,
+    notes: args.notesToRefund,
     resolveSpendMetadata: args.resolveSpendMetadata,
   });
-  const amount = args.notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
+  const amount = args.notesToRefund.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
 
   const callArgs = {
     recipient: args.l1Recipient.toString() as Hex,
@@ -81,12 +71,11 @@ export async function buildProcessRefundFrozenNotesRequest(
 
 /**
  * Build a `Pool.processWithdrawals` request for a single `refundFrozenDeposit` operation against
- * the already-frozen portal. `archiveRoot` defaults to `portal.getFreezeArchive()`.
+ * the already-frozen portal.
  */
 export async function buildProcessRefundFrozenDepositRequest(
   ctx: L1SubmitContext,
   args: {
-    archiveRoot?: Fr;
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip: bigint;
@@ -98,7 +87,7 @@ export async function buildProcessRefundFrozenDepositRequest(
     messageLeafIndex: bigint;
   },
 ): Promise<ProcessWithdrawalRequest> {
-  const archiveRoot = args.archiveRoot ?? (await ctx.portal.getFreezeArchive());
+  const archiveRoot = await ctx.portal.getFreezeArchive();
   const archive = await resolveArchive(ctx.node, archiveRoot);
   const { proof, finalization } = await buildFrozenDepositRefundProof(ctx.portal, {
     node: ctx.node,
@@ -140,12 +129,11 @@ export async function buildProcessRefundFrozenDepositRequest(
 
 /**
  * Build a `Pool.processWithdrawals` request for a single `refundUnprocessedDeposit` operation
- * against the already-frozen portal. `archiveRoot` defaults to `portal.getFreezeArchive()`.
+ * against the already-frozen portal.
  */
 export async function buildProcessRefundUnprocessedDepositRequest(
   ctx: L1SubmitContext,
   args: {
-    archiveRoot?: Fr;
     l1Recipient: EthAddress;
     amount: bigint;
     processorTip: bigint;
@@ -157,7 +145,7 @@ export async function buildProcessRefundUnprocessedDepositRequest(
     inboxSiblingPath: Fr[];
   },
 ): Promise<ProcessWithdrawalRequest> {
-  const archiveRoot = args.archiveRoot ?? (await ctx.portal.getFreezeArchive());
+  const archiveRoot = await ctx.portal.getFreezeArchive();
   const frozenArchive = await resolveArchive(ctx.node, archiveRoot);
   const { proof, finalization } = await buildUnprocessedDepositRefundProof(ctx.portal, {
     node: ctx.node,

@@ -284,15 +284,10 @@ export class Portal {
     await l1Ops.refundWithdrawal(this.l1Ctx(), { initiation, withdrawalIndex }, { waitForReceipt: true });
   }
 
-  /**
-   * Frozen-notes refund on the (already-frozen) L1 portal. Builds the TEE-signed finalisation
-   * + refund proof for `notes` internally, then submits TEEPortal.refundFrozenNotes. Caller
-   * picks which notes to escape — enumerate via `getFrozenNotesRefundCandidates` and optionally filter.
-   */
   async refundFrozenNotes(args: {
     owner: AztecAddress;
     l1Recipient: EthAddress;
-    notes: NullificationEffectData[];
+    notesToRefund: NullificationEffectData[];
     processorTip?: bigint;
   }): Promise<void> {
     await this.ensureFreezeArchiveResolvable();
@@ -365,7 +360,7 @@ export class Portal {
   async processRefundFrozenNotes(args: {
     owner: AztecAddress;
     l1Recipient: EthAddress;
-    notes: NullificationEffectData[];
+    notesToRefund: NullificationEffectData[];
     processorTip: bigint;
   }): Promise<void> {
     await this.ensureFreezeArchiveResolvable();

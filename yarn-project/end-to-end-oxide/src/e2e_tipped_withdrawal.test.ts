@@ -9,7 +9,7 @@ import {
   buildProverClaim,
   buildRefundProverClaim,
 } from '@oxide/oxide-client/atlatl/index.js';
-import { getFrozenNotesRefundCandidates } from '@oxide/oxide-client/frozen_notes.js';
+import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 
 import { jest } from '@jest/globals';
 
@@ -250,12 +250,17 @@ describe('e2e_tipped_withdrawal', () => {
       const processorBalanceBefore = await portal.getPublicTokenBalance(processorAddress);
 
       logger.info(`Bob refunds his frozen note via the Pool with processorTip=${PROCESSOR_TIP}`);
-      const notes = await getFrozenNotesRefundCandidates(portal.contract, bob);
-      expect(notes).toHaveLength(1);
+      const notesToRefund = await getRefundableFrozenNotes(
+        portal.portal,
+        portal.contract,
+        bob,
+        portal.resolveSpendMetadata,
+      );
+      expect(notesToRefund).toHaveLength(1);
       await portal.processRefundFrozenNotes({
         owner: bob,
         l1Recipient: BOB_L1_RECIPIENT,
-        notes,
+        notesToRefund,
         processorTip: PROCESSOR_TIP,
       });
 

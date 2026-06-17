@@ -12,5 +12,6 @@ export interface L1SubmitContext {
   node: AztecNode;
   signer: TeeSigner;
   /** Address of the L2 token contract. */
+  // TODO: just rename this to l2Token
   contract: AztecAddress;
 }
