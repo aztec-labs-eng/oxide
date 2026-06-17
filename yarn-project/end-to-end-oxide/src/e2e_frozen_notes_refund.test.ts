@@ -447,9 +447,7 @@ describe('e2e_frozen_notes_refund', () => {
         expect(await portalB.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
         expect(await portalB.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT_B + BOB_DEPOSIT_AMOUNT_B);
 
-        // Snapshot Bob's spendable notes before the refund. `getRefundableFrozenNotes` only
-        // returns notes that haven't been drained on L1, so pre-refund it yields both of Bob's live
-        // notes; the snapshot preserves them for the post-refund replay test (where they've dropped out).
+        // Snapshot Bob's spendable notes before the refund.
         bobNotesOnPortalB = await getRefundableFrozenNotes(
           portalB.portal,
           portalB.contract,
@@ -488,20 +486,10 @@ describe('e2e_frozen_notes_refund', () => {
     it(
       'Bob cannot refund a frozen note after he has already refunded his entire balance',
       async () => {
-        // The previous test recorded each of Bob's nullifiers in the L1 portal's `$isRefundNullifierSpent`
-        // map. Because refunds only nullify notes on the L1 side (the L2 nullifier
-        // tree is untouched), the L2 `withdraw` simulation still reports those notes as spendable —
-        // so a fresh, valid Noir proof can be built for any subset of them. The replay must be
-        // caught downstream, by the portal's per-nullifier dedup check at submission time.
         const portalBalanceBefore = await portalB.getPortalBalance();
         const bobL1BalanceBefore = await portalB.getPublicTokenBalance(BOB_L1_RECIPIENT);
 
-        // Build a fresh proof for just one of Bob's already-spent notes (the deposit). Both notes'
-        // nullifiers are in `$isRefundNullifierSpent`, so any subset triggers the same rejection. We pick
-        // the note from the pre-refund snapshot — `getRefundableFrozenNotes` now drops drained
-        // notes, so it can no longer surface this one — and pass it as a subset override: the contract
-        // walks notes greedily inside `_subtract_balance`, so without it the proof would cover both
-        // notes and the test wouldn't be exercising the per-note replay path.
+        // Build a fresh proof for a note that was already spent in previous test cases.
         const depositNote = bobNotesOnPortalB.find(n => n.amount.toBigInt() === BOB_DEPOSIT_AMOUNT_B);
         if (!depositNote) {
           throw new Error(
