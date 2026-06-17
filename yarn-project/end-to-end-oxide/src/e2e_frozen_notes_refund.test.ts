@@ -1,3 +1,6 @@
+// This test is monstrous as it works with multiple portals but I am not sure testing multiple portals is even
+// necessary here. TODO: Reconsider this and de-slopify.
+
 // Multi-portal refund test that exercises the *real* `FrozenNotesRefundVerifier.sol::HonkVerifier`
 // (regenerated from the refund circuit's vk) end-to-end. The shared setup deploys two independent
 // portals (A, B), funds Alice on A, funds Alice on B then transfers all of it to Bob, and funds Bob on B.
