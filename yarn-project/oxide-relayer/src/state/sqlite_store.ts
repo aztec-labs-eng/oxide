@@ -52,7 +52,7 @@ export class SqliteStateStore implements StateStore {
       cursor.networkName,
       cursor.address.toString(),
       cursor.blockNumber,
-      cursor.updatedAt,
+      cursor.lastPolledAt ?? cursor.updatedAt,
     );
   }
 
@@ -67,7 +67,7 @@ export class SqliteStateStore implements StateStore {
       cursor.networkName,
       cursor.address.toString(),
       cursor.blockNumber,
-      cursor.updatedAt,
+      cursor.lastPolledAt ?? cursor.updatedAt,
     );
   }
 
@@ -76,20 +76,25 @@ export class SqliteStateStore implements StateStore {
     return row ? l2CursorFromRow(row) : undefined;
   }
 
-  /** Shared cursor upsert. Advances the stored block only forward, so out-of-order writes cannot rewind a stream. */
+  /**
+   * Shared cursor upsert. The stored block advances only forward, so out-of-order writes cannot rewind a stream, and
+   * `updated_at` tracks that advance. `last_polled_at` always takes the write time so it can serve as a watcher
+   * heartbeat even when the head has not moved.
+   */
   private async upsertCursorRow(
     source: string,
     networkName: string,
     address: string,
     blockNumber: bigint,
-    updatedAt: Date | undefined,
+    polledAt: Date | undefined,
   ): Promise<void> {
+    const ts = iso(polledAt ?? new Date());
     await this.db.run(
       `
         INSERT INTO log_cursors
-          (source, network_name, address, block_number, updated_at)
+          (source, network_name, address, block_number, updated_at, last_polled_at)
         VALUES
-          (?, ?, ?, ?, ?)
+          (?, ?, ?, ?, ?, ?)
         ON CONFLICT(source, network_name, address) DO UPDATE SET
           block_number = CASE
             WHEN CAST(excluded.block_number AS INTEGER) > CAST(log_cursors.block_number AS INTEGER)
@@ -100,20 +105,22 @@ export class SqliteStateStore implements StateStore {
             WHEN CAST(excluded.block_number AS INTEGER) > CAST(log_cursors.block_number AS INTEGER)
             THEN excluded.updated_at
             ELSE log_cursors.updated_at
-          END
+          END,
+          last_polled_at = excluded.last_polled_at
       `,
       source,
       networkName,
       address,
       blockNumber.toString(),
-      iso(updatedAt ?? new Date()),
+      ts,
+      ts,
     );
   }
 
   private async getCursorRow(source: string, networkName: string, address: string): Promise<Row | undefined> {
     return await this.db.get<Row>(
       `
-        SELECT source, network_name, address, block_number, updated_at
+        SELECT source, network_name, address, block_number, updated_at, last_polled_at
         FROM log_cursors
         WHERE source = ? AND network_name = ? AND address = ?
       `,
@@ -388,6 +395,7 @@ export class SqliteStateStore implements StateStore {
         address TEXT NOT NULL,
         block_number TEXT NOT NULL,
         updated_at TEXT NOT NULL,
+        last_polled_at TEXT NOT NULL,
         PRIMARY KEY (source, network_name, address)
       );
 
@@ -473,6 +481,7 @@ function l1CursorFromRow(row: Row): L1LogCursor {
     address: EthAddress.fromString(stringField(row, 'address')),
     blockNumber: BigInt(stringField(row, 'block_number')),
     updatedAt: dateField(row, 'updated_at'),
+    lastPolledAt: dateField(row, 'last_polled_at'),
   };
 }
 
@@ -483,6 +492,7 @@ function l2CursorFromRow(row: Row): L2LogCursor {
     address: AztecAddress.fromString(stringField(row, 'address')),
     blockNumber: BigInt(stringField(row, 'block_number')),
     updatedAt: dateField(row, 'updated_at'),
+    lastPolledAt: dateField(row, 'last_polled_at'),
   };
 }
 

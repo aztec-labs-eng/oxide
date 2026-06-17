@@ -21,12 +21,18 @@ export type TxAttemptStatus = (typeof TX_ATTEMPT_STATUSES)[number];
  * The cursor records the last fully-processed block for a stream; intra-block precision is unnecessary because
  * jobs are upserted idempotently, so re-scanning a block on restart only re-applies work that already exists.
  * `address` is domain-typed: an `EthAddress` for L1 streams, an `AztecAddress` for L2 streams.
+ *
+ * Two timestamps with distinct meanings:
+ * - `updatedAt`: when the stored block last advanced. Basis for staleness, not liveness.
+ * - `lastPolledAt`: when the stream was last polled, even if the head did not move. The watcher heartbeat; a quiet
+ *   chain keeps bumping it while a dead watcher does not, which is what separates "idle" from "stuck".
  */
 export interface BaseLogCursor {
   source: string;
   networkName: string;
   blockNumber: bigint;
   updatedAt?: Date;
+  lastPolledAt?: Date;
 }
 
 export interface L1LogCursor extends BaseLogCursor {

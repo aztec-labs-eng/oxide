@@ -63,6 +63,29 @@ describe('SqliteStateStore', () => {
     });
   });
 
+  it('bumps lastPolledAt on every poll but advances updatedAt only when the block moves', async () => {
+    await withStore(async store => {
+      const key = { source: 'l1', networkName: 'sepolia', address: EthAddress.fromString(WITHDRAWAL_JOB.portal) };
+      const firstPoll = new Date('2026-06-16T00:00:00.000Z');
+      const idlePoll = new Date('2026-06-16T00:05:00.000Z');
+      const advancePoll = new Date('2026-06-16T00:10:00.000Z');
+
+      await store.upsertL1Cursor({ ...key, blockNumber: 100n, lastPolledAt: firstPoll });
+      await store.upsertL1Cursor({ ...key, blockNumber: 100n, lastPolledAt: idlePoll });
+
+      const afterIdle = await store.getL1Cursor(key);
+      expect(afterIdle?.updatedAt).toEqual(firstPoll);
+      expect(afterIdle?.lastPolledAt).toEqual(idlePoll);
+
+      await store.upsertL1Cursor({ ...key, blockNumber: 101n, lastPolledAt: advancePoll });
+
+      const afterAdvance = await store.getL1Cursor(key);
+      expect(afterAdvance?.blockNumber).toBe(101n);
+      expect(afterAdvance?.updatedAt).toEqual(advancePoll);
+      expect(afterAdvance?.lastPolledAt).toEqual(advancePoll);
+    });
+  });
+
   it('round-trips an L1 cursor with a domain-typed address', async () => {
     await withStore(async store => {
       const address = EthAddress.fromString(WITHDRAWAL_JOB.portal);
