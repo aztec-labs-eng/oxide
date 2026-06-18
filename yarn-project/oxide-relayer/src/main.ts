@@ -14,7 +14,7 @@ export async function runRelayer(config: RunConfig): Promise<void> {
 
   const state = await openSqliteStateStore(config.state.sqlitePath);
   try {
-    const signer = config.submissionDisabled ? undefined : await loadSigner(config.signer);
+    const signer = config.disableSubmission ? undefined : await loadSigner(config.signer);
     console.log(
       [
         `oxide-relayer starting version=${registry.selectedVersion}`,
@@ -25,11 +25,11 @@ export async function runRelayer(config: RunConfig): Promise<void> {
         `enclaveUrl=${registry.publicConfig.enclaveUrl}`,
         `state=${config.state.sqlitePath}`,
         signer ? `signer=${signer.backend}:${signer.address}` : 'signer=disabled',
-        `submission=${config.submissionDisabled ? 'disabled' : 'enabled'}`,
+        `submission=${config.disableSubmission ? 'disabled' : 'enabled'}`,
       ].join(' '),
     );
 
-    if (config.submissionDisabled) {
+    if (config.disableSubmission) {
       console.log('submission kill switch is active; relayer will not sign or broadcast L1 transactions.');
     }
 

@@ -38,7 +38,7 @@ describe('createCliProgram', () => {
     expect(config.aztecNodeUrl).toBe('https://aztec.example');
     expect(config.modes).toEqual(['deposits', 'withdrawals']);
     expect(config.state.sqlitePath).toBe('/data/oxide-relayer.sqlite3');
-    expect(config.submissionDisabled).toBe(false);
+    expect(config.disableSubmission).toBe(false);
   });
 
   it('falls back to environment config and DISABLE_SUBMISSION', async () => {
@@ -54,7 +54,6 @@ describe('createCliProgram', () => {
     expect(config.signer.backend).toBe('env');
     expect(config.aztecNodeUrl).toBe('https://aztec.example');
     expect(config.disableSubmission).toBe(true);
-    expect(config.submissionDisabled).toBe(true);
   });
 
   it('parses false boolean env values as false', async () => {
@@ -65,28 +64,22 @@ describe('createCliProgram', () => {
       OXIDE_AZTEC_NODE_URL: 'https://aztec-fallback.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
       DISABLE_SUBMISSION: 'false',
-      OXIDE_RELAYER_READ_ONLY: '0',
     });
 
     expect(config.aztecNodeUrl).toBe('https://aztec-fallback.example');
     expect(config.disableSubmission).toBe(false);
-    expect(config.readOnly).toBe(false);
-    expect(config.submissionDisabled).toBe(false);
   });
 
   it('parses explicit false boolean CLI values as false', async () => {
-    const config = await parseRunConfig([...REQUIRED_ARGS, '--disable-submission', 'false', '--read-only', '0'], {});
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--disable-submission', 'false'], {});
 
     expect(config.disableSubmission).toBe(false);
-    expect(config.readOnly).toBe(false);
-    expect(config.submissionDisabled).toBe(false);
   });
 
   it('parses valueless boolean CLI flags as true', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS, '--disable-submission'], {});
 
     expect(config.disableSubmission).toBe(true);
-    expect(config.submissionDisabled).toBe(true);
   });
 
   it('requires resolver allowlist when allowlist scope is selected', async () => {

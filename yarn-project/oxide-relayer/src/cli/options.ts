@@ -28,7 +28,6 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_RESOLVER_ALLOWLIST',
   'OXIDE_RELAYER_WORKER_ID',
   'OXIDE_RELAYER_LEASE_TTL_MS',
-  'OXIDE_RELAYER_READ_ONLY',
   'DISABLE_SUBMISSION',
 ] as const;
 
@@ -115,13 +114,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_RELAYER_LEASE_TTL_MS',
     defaultValue: DEFAULT_LEASE_TTL_MS,
     parseVal: value => parsePositiveInteger(value, 'lease TTL'),
-  },
-  {
-    flags: '--read-only [value]',
-    description: 'watch and simulate without signing or broadcasting',
-    env: 'OXIDE_RELAYER_READ_ONLY',
-    defaultValue: false,
-    parseVal: value => parseBoolean(value, '--read-only'),
   },
   {
     flags: '--disable-submission [value]',

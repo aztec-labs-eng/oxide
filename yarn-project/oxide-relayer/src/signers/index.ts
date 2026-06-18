@@ -18,7 +18,7 @@ export interface LoadedSigner {
 /**
  * Load the configured signer backend.
  *
- * The caller should skip this entirely when submission is disabled, so read-only runs never decrypt
+ * The caller should skip this entirely when `disableSubmission` is set, so those runs never decrypt
  * keystores or require private-key env vars.
  */
 export async function loadSigner(config: SignerConfig, env: NodeJS.ProcessEnv = process.env): Promise<LoadedSigner> {

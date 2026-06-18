@@ -27,12 +27,10 @@ export interface RunConfig {
   resolverAllowlist: string[];
   workerId: string;
   leaseTtlMs: number;
-  readOnly: boolean;
   disableSubmission: boolean;
-  submissionDisabled: boolean;
 }
 
-/** Local L1 signing configuration. The signer is not loaded when `submissionDisabled` is true. */
+/** Local L1 signing configuration. The signer is not loaded when `disableSubmission` is true. */
 export interface SignerConfig {
   backend: SignerBackend;
   privateKeyEnvVar: string;
@@ -66,6 +64,5 @@ export interface CommanderRunOptions {
   resolverAllowlist?: string;
   workerId?: string;
   leaseTtlMs?: number;
-  readOnly?: boolean;
   disableSubmission?: boolean;
 }

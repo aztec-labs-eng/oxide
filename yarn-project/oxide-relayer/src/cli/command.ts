@@ -50,12 +50,10 @@ function createRunCommand(): Command {
  * Convert Commander's raw option bag into the stable relayer config.
  *
  * This is where cross-field rules live: state backend support, resolver allowlist requirements,
- * signer defaulting, and the read-only/submission-disabled aggregate flag.
+ * signer defaulting, and submission disable flag.
  */
 function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
-  const readOnly = opts.readOnly ?? false;
   const disableSubmission = opts.disableSubmission ?? false;
-  const submissionDisabled = readOnly || disableSubmission;
   const privateKeyEnvVar = opts.privateKeyEnv!;
   const stateBackend = opts.stateBackend!;
   if (stateBackend !== 'sqlite') {
@@ -89,9 +87,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     resolverAllowlist,
     workerId: opts.workerId ?? `${process.pid}@${process.env.HOSTNAME ?? 'localhost'}`,
     leaseTtlMs: opts.leaseTtlMs!,
-    readOnly,
     disableSubmission,
-    submissionDisabled,
   };
 }
 
