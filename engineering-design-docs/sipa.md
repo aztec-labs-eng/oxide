@@ -1,10 +1,10 @@
-# Oxide stealth deposit design
+# Oxide SIPA design
 
 ## Summary
 
 Quick excalidraw: https://excalidraw.com/#json=wx71hN1SeG52_48eBbzzW,GHhQXJefreCBdpR6WmEptg
 
-This document defines the Oxide stealth deposit system, to achieve:
+This document defines the Oxide SIPA (Segregated Incoming Payment Address) system, to achieve:
 
 - ENS-CCIP resolution of deposit addresses
 - Deposit addresses should be hiding the L2 recipient from L1 observers
@@ -35,7 +35,7 @@ We will also have a more typical stealth address derivation on top of `recipient
 let recoveryAddress = to_address(recipientPublicKey + sharedSecret * G);
 ```
 
-The stealth deposit contract can be constructed with knowledge of this `recipientHash` and `recoveryAddress`.
+The SIPA contract can be constructed with knowledge of this `recipientHash` and `recoveryAddress`.
 A relayer looking to deposit funds for the recipient needs to construct the deposit contract and call `sweep(token, relayer)`.
 
 ## Entities
@@ -172,7 +172,7 @@ With that, requesters (senders) can verify that the resolver actually created a 
 
 The second job of the resolver is to publish resolutions. Publishing of resolutions happens on an L2 contracts. In practice, if the resolver published all resolutions, they'd be open to griefing attacks, since anybody can ask them to resolve. So the resolver only publishes resolutions that actually ended up in deposits of funds by senders.
 
-Whenever the resolver creates a recipient_hash and recovery_address, he predicts what the stealth_deposit_address would result when deploying the counterfactual deposit contract. The resolver watches token transfers to the deposit contract, and whenever he sees that some sender made a transfer to one of the deposit contracts resolved, he calls a l2 function of a Publisher contract:
+Whenever the resolver creates a recipient_hash and recovery_address, he predicts what the SIPA would result when deploying the counterfactual deposit contract. The resolver watches token transfers to the deposit contract, and whenever he sees that some sender made a transfer to one of the deposit contracts resolved, he calls a l2 function of a Publisher contract:
 
 ```rust
 
@@ -180,7 +180,7 @@ contract Publisher {
 
     #[private]
     fn publish_resolution_and_create_note(recipient: AztecAddress, shared_secret: Field, recovery_address: Field, rollup_version: Field, deposit_pool: EthAddress, subsidy_manager: EthAddress) {
-        create_stealth_deposit_note(recipient, shared_secret);
+        create_sipa_note(recipient, shared_secret);
         let recipient_hash = compute_recipient_hash(recipient, shared_secret);
         emit_private_unencrypted_log(self.context, [recipient_hash, recovery_address, rollup_version, deposit_pool, subsidy_manager]);
     }
@@ -189,7 +189,7 @@ contract Publisher {
 
 ```
 
-With that operation, the recipient will receive a stealth deposit note about a successful resolution and any relayer watching l2 can fulfill the deposit to L2 on behalf of the user.
+With that operation, the recipient will receive a SIPA note about a successful resolution and any relayer watching l2 can fulfill the deposit to L2 on behalf of the user.
 
 The resolver can't possibly wait forever until a token transfer happens for the addresses he's watching. He'll wait a configurable time and after that any funds sent will need to be discovered via brute force trial and error by the recipient using `day` and exploring `nonce`s.
 
@@ -222,7 +222,7 @@ interface IDepositPool {
 ```
 
 Since zk.money will not accept all the stablecoins the `tippedDeposit` function is then expected to handle swap to the target one (DAI).
-This functionality is in DepositPool as DepositPool is easier to update than StealthDeposit contract and it makes bytecode of StealthDeposit lighter.
+This functionality is in DepositPool as DepositPool is easier to update than SIPA contract and it makes bytecode of SIPA lighter.
 
 ```solidity
 contract DepositPool is IDepositPool {
@@ -268,14 +268,14 @@ contract DepositPool is IDepositPool {
 ```
 
 
-### Stealth deposit contract
+### SIPA contract
 
 It's a counterfactual contract predicted by the resolver and deployed and swept by a relayer.
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then sweeps, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
 ```solidity
-contract StealthDeposit {
+contract SIPA {
     bytes32 public immutable recipientHash;
     address public immutable recoveryAddress;
     uint32 public immutable rollupVersion;
@@ -331,16 +331,16 @@ If the relayer is convinced by the tip to cover l1 submission cost, he makes a m
 
 ### Recipient
 
-The recipient syncs the chain normally, and eventually sees that a new stealth deposit note (`StealthDepositNote`) has been created for him in the Publisher contract.
-The note only carries the message secret — every other constructor arg of the StealthDeposit contract is derivable by the recipient, so the note stays minimal:
+The recipient syncs the chain normally, and eventually sees that a new SIPA note (`SIPANote`) has been created for him in the Publisher contract.
+The note only carries the message secret — every other constructor arg of the SIPA contract is derivable by the recipient, so the note stays minimal:
 
 ```rust
-struct StealthDepositNote {
+struct SIPANote {
     message_secret: Field, // the secret shared between resolver and recipient using our "stealth address" derivation scheme
 }
 ```
 
-The recipient recomputes the StealthDeposit contract's create2 address by reconstructing its five constructor args:
+The recipient recomputes the SIPA contract's create2 address by reconstructing its five constructor args:
 
 - `recipient_hash = hash(message_secret || recipient_l2_address)` — the note's owner is the recipient, so the L2 address is known.
 - `recovery_address = to_address(recipient_public_key + message_secret * G)` — the recipient holds the private key behind `recipient_public_key`.
@@ -353,8 +353,8 @@ These five values, together with the fixed deployer and init code, determine the
 
 For a given L2 token, the wallet discovers claimable deposits as follows:
 
-1. Fetch all stealth deposit notes and compute the corresponding stealth deposit addresses.
-2. Fetch all `Sweep` events emitted by those StealthDeposit contracts. Each event carries the inbox index and the bridged amount, which together with the stealth deposit note is enough to recreate the L1-to-L2 message hash.
+1. Fetch all SIPA notes and compute the corresponding SIPA addresses.
+2. Fetch all `Sweep` events emitted by those SIPA contracts. Each event carries the inbox index and the bridged amount, which together with the SIPA note is enough to recreate the L1-to-L2 message hash.
 3. For each discovered deposit, once its message is mirrored into L2 state, make a utility call on the token contract to record it:
 
 ```rust
@@ -363,8 +363,8 @@ contract Token {
     fn store_unclaimed_deposit(
         inbox_index: u32,
         amount: u128,
-        recipient: AztecAddress, // owner of the StealthDepositNote
-        note: StealthDepositNote,
+        recipient: AztecAddress, // owner of the SIPANote
+        note: SIPANote,
     ) {
         // Recompute the message hash exactly as `claim` -> `consume_l1_to_l2_message` will.
         let content_hash = get_claim_content_hash(note.message_secret, recipient, amount);
@@ -433,9 +433,9 @@ That means that we can realistically check 1M nonces every 30 seconds. A MAX_NON
 
 I pulled some time estimations out of nowhere, take them with a kilogram of salt.
 
-### 1. Stealth deposit contract
+### 1. SIPA contract
 
-Development of the stealth deposit contract to be used by the name registry.
+Development of the SIPA contract to be used by the name registry.
 Needs to also consider:
 
 - Swapping tokens before portalling
@@ -475,15 +475,15 @@ The oxide token needs to support lazy claiming of deposits, a utility function t
 
 ### 7. App integration
 
-Depends on 4 and 6. Stealth deposit notes will be discovered from the work in 4, and a new token API appears after unit of work 6 to add the deposit to the token.
+Depends on 4 and 6. SIPA notes will be discovered from the work in 4, and a new token API appears after unit of work 6 to add the deposit to the token.
 
 if everything goes well, a week?
 
 ### 8. Recovery kit - Deposits
 
-The recovery kit must allow users to find stealth deposits without collaboration from the resolver. It should be able to allow users to recover funds stuck in any state, however the execution time will vary depending on the task. Some possible states:
+The recovery kit must allow users to find SIPA deposits without collaboration from the resolver. It should be able to allow users to recover funds stuck in any state, however the execution time will vary depending on the task. Some possible states:
 
-- I have a stealth deposit note for a deposit address that hasn't been swept or that can't be swept.
+- I have a SIPA note for a deposit address that hasn't been swept or that can't be swept.
 - Somebody sent funds to me, resolver didn't publish, but I know the deposit address
 - Somebody sent funds to me, resolver didn't publish, i don't know to which address but i know when
 - Somebody sent funds to me, resolver didn't publish, i don't know to which address nor exactly when

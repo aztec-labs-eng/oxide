@@ -2,11 +2,11 @@
 pragma solidity >=0.8.27;
 
 import {Create2} from "@oz/utils/Create2.sol";
-import {StealthDeposit} from "./StealthDeposit.sol";
+import {SIPA} from "./SIPA.sol";
 
-/// @notice CREATE2 derivation and deployment for `StealthDeposit` instances.  Kept as library out of Registry in order
+/// @notice CREATE2 derivation and deployment for `SIPA` instances.  Kept as library out of Registry in order
 /// for Registry bytecode to not cross EIP-170 code-size limit.
-library StealthDepositFactory {
+library SIPAFactory {
   /// @notice Computes the CREATE2 address of the deposit with a constant zero salt.
   function computeAddress(
     bytes32 recipientHash,
@@ -33,7 +33,7 @@ library StealthDepositFactory {
     );
   }
 
-  /// @dev CREATE2 init code: StealthDeposit creation code with the ABI-encoded constructor args appended.
+  /// @dev CREATE2 init code: SIPA creation code with the ABI-encoded constructor args appended.
   function _initCode(
     bytes32 recipientHash,
     address recoveryAddress,
@@ -42,8 +42,7 @@ library StealthDepositFactory {
     address subsidyManager
   ) private pure returns (bytes memory) {
     return abi.encodePacked(
-      type(StealthDeposit).creationCode,
-      abi.encode(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager)
+      type(SIPA).creationCode, abi.encode(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager)
     );
   }
 }

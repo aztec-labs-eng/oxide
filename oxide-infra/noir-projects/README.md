@@ -1,6 +1,6 @@
 # noir-projects
 
-Noir circuits for oxide-infra (e.g. the stealth-deposit resolution circuit). Each
+Noir circuits for oxide-infra (e.g. the SIPA resolution circuit). Each
 circuit is its own package directory with a `Nargo.toml`; `bootstrap.sh` iterates
 over every `*/Nargo.toml`.
 

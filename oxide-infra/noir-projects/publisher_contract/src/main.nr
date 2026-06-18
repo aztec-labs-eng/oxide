@@ -1,10 +1,10 @@
 use aztec::macros::aztec;
 
-pub mod stealth_deposit_note;
+pub mod sipa_note;
 
 #[aztec]
 pub contract Publisher {
-    use crate::stealth_deposit_note::StealthDepositNote;
+    use crate::sipa_note::SIPANote;
     use aztec::{
         macros::{functions::{external, internal}, storage::storage},
         messages::message_delivery::MessageDelivery,
@@ -18,7 +18,7 @@ pub contract Publisher {
 
     #[storage]
     struct Storage<Context> {
-        notes: Owned<PrivateSet<StealthDepositNote, Context>, Context>,
+        notes: Owned<PrivateSet<SIPANote, Context>, Context>,
     }
 
     #[external("private")]
@@ -29,8 +29,8 @@ pub contract Publisher {
         deposit_pool: EthAddress,
         subsidy_manager: EthAddress,
     ) {
-        // A note that informs the `recipient` about the existence of the StealthDeposit contract.
-        let note = StealthDepositNote { message_secret };
+        // A note that informs the `recipient` about the existence of the SIPA contract.
+        let note = SIPANote { message_secret };
         self.storage.notes.at(recipient).insert(note).deliver(MessageDelivery.ONCHAIN_UNCONSTRAINED);
 
         let recipient_hash = compute_stealth_recipient_hash(message_secret, recipient);

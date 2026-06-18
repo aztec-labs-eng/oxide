@@ -5,7 +5,7 @@ This document defines the Oxide relayer: permissionless software that watches pu
 - **Deposits**: deploy and sweep SIPA contracts, routing funds through the deposit pool into the Aztec inbox.
 - **Withdrawals**: finalize L2 -> L1 withdrawal-shaped operations through Atlatl's Pool once the relevant L2 message is consumable.
 
-Terminology: a **SIPA** (Segregated Incoming Payment Address) is the counterfactual L1 address a sender deposits to; the **SIPA Contract** is the contract deployed there (named `StealthDeposit` in the current code); the **SIPA Resolver** resolves a name to a SIPA and publishes information for relayers on L2.
+Terminology: a **SIPA** (Segregated Incoming Payment Address) is the counterfactual L1 address a sender deposits to; the **SIPA Contract** is the contract deployed there; the **SIPA Resolver** resolves a name to a SIPA and publishes information for relayers on L2.
 
 The system is designed such that:
 
@@ -99,7 +99,7 @@ l2Token
 aztecNodeUrl
 rollupVersion
 teeEndpoint
-sipaRegistry
+registry
 l2Publisher
 supportedDepositTokens
 ```
@@ -154,7 +154,7 @@ withdrawalTxHashCursor {
 
 DepositJob {
   id                  // chainId:depositAddress:token
-  sipaRegistry
+  registry
   l2Publisher
   l2LogId
   resolver            // optional; omitted when multiple registered resolvers match the tuple
@@ -243,8 +243,8 @@ For each Publisher log, the relayer:
 The L1 transaction is a multicall:
 
 ```solidity
-sipaRegistry.deployDeposit(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager);
-StealthDeposit(depositAddress).sweep(token, relayer);
+registry.deployDeposit(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager);
+SIPA(depositAddress).sweep(token, relayer);
 ```
 
 The relayer address passed to `sweep` is the submitter EOA or a configured reward receiver. The relayer only submits if the deposit address still has a sweepable token balance immediately before signing.
