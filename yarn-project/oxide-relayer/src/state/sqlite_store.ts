@@ -9,7 +9,6 @@ import sqlite3Driver, { type Database as Sqlite3Database, type Statement as Sqli
 
 import { PENDING_SIPA_SWEEP_REASONS } from './types.js';
 import type {
-  JobStatus,
   KnownSipa,
   L1LogCursor,
   L2LogCursor,
@@ -26,7 +25,6 @@ import type {
 
 type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
 type Row = Record<string, unknown>;
-type JobTable = 'withdrawal_jobs';
 
 /** SQLite implementation of the relayer operational state store. */
 export class SqliteStateStore implements StateStore {
@@ -337,16 +335,55 @@ export class SqliteStateStore implements StateStore {
     leaseTtlMs: number,
     now: Date = new Date(),
   ): Promise<WithdrawalJob | undefined> {
-    const row = await this.claimNextJobRow('withdrawal_jobs', workerId, leaseTtlMs, now);
+    const leaseExpiresAt = new Date(now.getTime() + leaseTtlMs);
+    const row = await this.db.get<Row>(
+      `
+        UPDATE withdrawal_jobs
+        SET leased_by = ?, lease_expires_at = ?, updated_at = ?
+        WHERE id = (
+          SELECT id
+          FROM withdrawal_jobs
+          WHERE status IN ('queued', 'deferred', 'failed')
+            AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
+          ORDER BY created_at ASC, id ASC
+          LIMIT 1
+        )
+        RETURNING *
+      `,
+      workerId,
+      iso(leaseExpiresAt),
+      iso(now),
+      iso(now),
+    );
     return row ? withdrawalJobFromRow(row) : undefined;
   }
 
   async releaseWithdrawalJob(id: string, workerId: string): Promise<boolean> {
-    return await this.releaseJob('withdrawal_jobs', id, workerId);
+    const result = await this.db.run(
+      `
+        UPDATE withdrawal_jobs
+        SET leased_by = NULL, lease_expires_at = NULL, updated_at = ?
+        WHERE id = ? AND leased_by = ?
+      `,
+      iso(new Date()),
+      id,
+      workerId,
+    );
+    return (result.changes ?? 0) > 0;
   }
 
   async updateWithdrawalJobStatus(id: string, status: WithdrawalJobStatus): Promise<boolean> {
-    return await this.updateJobStatus('withdrawal_jobs', id, status);
+    const result = await this.db.run(
+      `
+        UPDATE withdrawal_jobs
+        SET status = ?, updated_at = ?
+        WHERE id = ?
+      `,
+      status,
+      iso(new Date()),
+      id,
+    );
+    return (result.changes ?? 0) > 0;
   }
 
   async upsertTxAttempt(attempt: TxAttempt): Promise<void> {
@@ -391,62 +428,6 @@ export class SqliteStateStore implements StateStore {
       key.jobId,
     );
     return rows.map(txAttemptFromRow);
-  }
-
-  private async claimNextJobRow(
-    table: JobTable,
-    workerId: string,
-    leaseTtlMs: number,
-    now: Date,
-  ): Promise<Row | undefined> {
-    const leaseExpiresAt = new Date(now.getTime() + leaseTtlMs);
-    return await this.db.get<Row>(
-      `
-        UPDATE ${table}
-        SET leased_by = ?, lease_expires_at = ?, updated_at = ?
-        WHERE id = (
-          SELECT id
-          FROM ${table}
-          WHERE status IN ('queued', 'deferred', 'failed')
-            AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
-          ORDER BY created_at ASC, id ASC
-          LIMIT 1
-        )
-        RETURNING *
-      `,
-      workerId,
-      iso(leaseExpiresAt),
-      iso(now),
-      iso(now),
-    );
-  }
-
-  private async releaseJob(table: JobTable, id: string, workerId: string): Promise<boolean> {
-    const result = await this.db.run(
-      `
-        UPDATE ${table}
-        SET leased_by = NULL, lease_expires_at = NULL, updated_at = ?
-        WHERE id = ? AND leased_by = ?
-      `,
-      iso(new Date()),
-      id,
-      workerId,
-    );
-    return (result.changes ?? 0) > 0;
-  }
-
-  private async updateJobStatus(table: JobTable, id: string, status: JobStatus): Promise<boolean> {
-    const result = await this.db.run(
-      `
-        UPDATE ${table}
-        SET status = ?, updated_at = ?
-        WHERE id = ?
-      `,
-      status,
-      iso(new Date()),
-      id,
-    );
-    return (result.changes ?? 0) > 0;
   }
 
   private async migrate(): Promise<void> {

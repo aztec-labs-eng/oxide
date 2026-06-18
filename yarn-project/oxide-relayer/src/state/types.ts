@@ -53,6 +53,9 @@ export type LogCursor = L1LogCursor | L2LogCursor;
  *
  * This is deposit metadata, not a work item. Balances, rewards, gas estimates, and profitability are loaded from chain
  * each time the relayer evaluates a sweep.
+ *
+ * Keyed by `depositAddress` alone: the store assumes a single L1 chain. A multi-chain relayer would need a chain
+ * dimension here (and on `PendingSipaSweep`), matching how `LogCursor` keys by `networkName`.
  */
 export interface KnownSipa {
   registry: string;
