@@ -122,16 +122,16 @@ Operator-local runtime config includes:
 
 ### Watchers
 
-Watchers are running promises. They maintain chain cursors and enqueue candidate jobs.
+Watchers are running promises. They maintain chain cursors and persist the minimum state needed to resume.
 
-- Deposit watcher reads configured L2 Publisher logs, validates each pool/subsidy tuple against resolver entries in the SIPA registry, and checks L1 token balances at the derived SIPA.
+- Deposit watcher reads configured L2 Publisher logs into a known-SIPA table, then scans supported ERC20 `Transfer` logs for transfers to those SIPAs. Transfers that still need a sweep are tracked as pending SIPA sweeps, not full deposit jobs.
 - Withdrawal watcher reads L2 published-withdrawal logs, waits for the checkpoint to become proven, builds the TEE finalization witness, requests an enclave finalization signature, and builds Atlatl `ProcessWithdrawalRequest` entries.
 
 ### Submitter
 
-The submitter controls access to the L1 signer. It pulls candidate jobs, revalidates them against current chain state, simulates the exact transaction, signs locally or through a remote signer, broadcasts, and records the result.
+The submitter controls access to the L1 signer. It pulls pending work, revalidates it against current chain state, simulates the exact transaction, signs locally or through a remote signer, broadcasts, and records the result.
 
-Submission can be disabled without stopping the relayer (`DISABLE_SUBMISSION`). When submission is disabled, the relayer keeps doing read-only work (watching logs, updating cursors, creating jobs, checking profitability, and simulating transactions) but must not sign or broadcast L1 transactions.
+Submission can be disabled without stopping the relayer (`DISABLE_SUBMISSION`). When submission is disabled, the relayer keeps doing read-only work (watching logs, updating cursors, creating pending work, checking profitability, and simulating transactions) but must not sign or broadcast L1 transactions.
 
 Submitter can be built to support multiple L1 EOAs (similar to aztec-packages L1 Publishers) OR can use external nonce management to allow a single EOA to send multiple TXs in the same L1 slot.
 
@@ -143,15 +143,14 @@ The relayer stores only operational state. Persistent for restarts.
 
 ```
 LogCursor {
-  source              // l1, l2, publisher, withdrawals
+  source              // l1, l2, publisher, withdrawals, l1TransferDiscovery, l1TransferRelayResolved
   networkName         // eth network (mainnet, sepolia, anvil) or aztec network (mainnet, testnet, staging, devnet)
   address             // EthAddress for L1 streams, AztecAddress for L2 streams
-  blockNumber         // last fully-processed block; intra-block precision is unneeded as jobs upsert idempotently
+  blockNumber         // last fully-processed block for this stream
   updatedAt
 }
 
-DepositJob {
-  id                  // chainId:depositAddress:token
+KnownSipa {
   registry
   l2Publisher
   l2LogId
@@ -162,10 +161,18 @@ DepositJob {
   depositPool
   subsidyManager
   depositAddress
+}
+
+PendingSipaSweep {
+  id                  // transfer identity: chainId:txHash:logIndex
+  depositAddress
   token
-  balance
-  expectedReward
-  status              // queued, deferred, submitted, confirmed, skipped, failed
+  block
+  txHash
+  logIndex
+  lastCheckedAt
+  nextCheckAt
+  lastReason          // unprofitable, insolvent_subsidy, gas_too_high
 }
 
 WithdrawalJob {
@@ -200,6 +207,7 @@ RefundBundleJob {
 }
 
 TxAttempt {
+  jobKind             // deposit or withdrawal
   jobId
   txHash
   nonce
@@ -210,7 +218,14 @@ TxAttempt {
 }
 ```
 
-For public one-line mode these tables live in SQLite. For Labs AWS we can map to DynamoDB tables with idempotent conditional writes and short leases for work ownership.
+Deposits intentionally do not have durable `DepositJob` rows. The chain remains the source of truth for balances, rewards, gas estimates, pool state, and whether a SIPA was already swept. `KnownSipa` is the replayable metadata from L2 Publisher logs. Each `PendingSipaSweep` is one observed ERC20 transfer to a known SIPA, keyed by the transfer's own coordinates, so a new transfer to the same SIPA is simply a new row rather than a mutation of an existing one. A sweep drains the SIPA's whole token balance, so all rows for a given `(depositAddress, token)` resolve together: once one sweep confirms, or the balance is already zero, every row for that pair is deleted. Retry/backoff (`nextCheckAt`, `lastReason`) is therefore set per `(depositAddress, token)` target, and the submitter evaluates each target once even when several transfer rows share it.
+
+The deposit side uses two cursor roles:
+
+- `l1TransferDiscovery`: how far ERC20 transfer logs have been scanned and persisted into pending sweep rows.
+- `l1TransferRelayResolved`: how far all relevant transfers are terminal: swept and confirmed, already empty, invalid, or intentionally ignored.
+
+For public one-line mode these tables live in SQLite. For Labs AWS we can map to DynamoDB tables with idempotent conditional writes and short leases for work ownership where the worker pool needs them.
 
 ---
 
@@ -232,11 +247,23 @@ For each Publisher log, the relayer:
 3. Checks that `(deposit_pool, subsidy_manager)` appears on at least one in-scope resolver entry (unless the operator has explicitly disabled registry validation.)
 4. Checks the rollup version against the env registry and the `DepositPool.rollupVersion()`.
 5. Recomputes the SIPA contract's create2 address through the configured SIPA registry.
-6. Reads supported input-token balances for the SIPA.
-7. Chooses the pool sweep token and reads or estimates the deposit pool fee, minimum relayer tip, and subsidy data.
-8. Checks tip solvency: the deposit fee plus the subsidy manager's available balance must cover the minimum tip. An insolvent job is deferred for retry, not failed - no relayer can sweep it until the subsidy is topped up.
-9. Simulates the deploy-and-sweep transaction.
-10. Submits if the expected tip exceeds the gas cost and configured minimum profit.
+6. Upserts the SIPA and constructor metadata into `KnownSipa`.
+
+For each supported ERC20 `Transfer` log, the relayer:
+
+1. Checks whether `to` is a known SIPA.
+2. Inserts a `PendingSipaSweep` row keyed by the transfer's coordinates (`chainId:txHash:logIndex`) for matching transfers. Re-observing the same transfer is a no-op.
+3. Advances the `l1TransferDiscovery` cursor after the scanned log range has been persisted.
+
+For each due `(depositAddress, token)` target (grouping its pending transfer rows), the submitter:
+
+1. Reads the current SIPA token balance from L1. If the balance is zero, deletes the target's rows.
+2. Revalidates rollup version, pool, subsidy manager, supported input token, fee, minimum tip, and subsidy balance from current chain state.
+3. If the sweep is insolvent or unprofitable under current gas/price conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.
+4. Simulates the deploy-and-sweep transaction.
+5. Submits if the expected tip exceeds the gas cost and configured minimum profit.
+6. Deletes the target's pending rows after the sweep transaction is confirmed.
+7. Advances the `l1TransferRelayResolved` cursor as far as there are no older unresolved transfers.
 
 The L1 transaction is a multicall:
 
@@ -247,7 +274,7 @@ StealthDeposit(depositAddress).sweep(token, relayer);
 
 The relayer address passed to `sweep` is the submitter EOA or a configured reward receiver. The relayer only submits if the deposit address still has a sweepable token balance immediately before signing.
 
-For pools that swap input tokens before portalling, the job records both the token found at the SIPA and the token passed to `sweep`.
+For pools that swap input tokens before portalling, the pending sweep records the token observed at the SIPA. Reward denomination and expected reward are reloaded from current pool state during evaluation instead of being stored as authoritative DB fields.
 
 ### Deposit Profitability
 
@@ -507,7 +534,7 @@ Minimum production alarms:
 - L2 cursor lag above threshold
 - L1 cursor lag above threshold
 - withdrawal job age above threshold
-- deposit job age above threshold
+- pending SIPA sweep age above threshold
 - transaction revert rate above threshold
 - transaction replacement count above threshold
 - TEE finalization request failures or invalid returned signatures above threshold

@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { openSqliteStateStore } from './sqlite_store.js';
-import type { DepositJob, WithdrawalJob } from './types.js';
+import type { KnownSipa, PendingSipaSweep, WithdrawalJob } from './types.js';
 
 const WITHDRAWAL_JOB: WithdrawalJob = {
   id: '1:0xwithdrawal:0',
@@ -28,8 +28,7 @@ const WITHDRAWAL_JOB: WithdrawalJob = {
   status: 'queued',
 };
 
-const DEPOSIT_JOB: DepositJob = {
-  id: '1:0x0000000000000000000000000000000000000009:0x000000000000000000000000000000000000000a',
+const KNOWN_SIPA: KnownSipa = {
   registry: '0x0000000000000000000000000000000000000004',
   l2Publisher: `0x${'22'.repeat(32)}`,
   l2LogId: '12:3:0',
@@ -40,12 +39,21 @@ const DEPOSIT_JOB: DepositJob = {
   depositPool: '0x0000000000000000000000000000000000000007',
   subsidyManager: '0x0000000000000000000000000000000000000008',
   depositAddress: '0x0000000000000000000000000000000000000009',
-  token: '0x000000000000000000000000000000000000000a',
-  rewardToken: '0x000000000000000000000000000000000000000b',
-  balance: 1_000n,
-  expectedReward: 50n,
-  status: 'queued',
 };
+
+const PENDING_SWEEP: PendingSipaSweep = {
+  id: `1:0x${'ab'.repeat(32)}:3`,
+  depositAddress: KNOWN_SIPA.depositAddress,
+  token: '0x000000000000000000000000000000000000000a',
+  block: 100n,
+  txHash: `0x${'ab'.repeat(32)}`,
+  logIndex: 3,
+};
+
+const SWEEP_TARGET = { depositAddress: PENDING_SWEEP.depositAddress, token: PENDING_SWEEP.token };
+
+// Deposit tx attempts key on the sweep target (chainId:depositAddress:token), not an individual transfer row.
+const DEPOSIT_SWEEP_JOB_ID = `1:${KNOWN_SIPA.depositAddress}:${PENDING_SWEEP.token}`;
 
 describe('SqliteStateStore', () => {
   it('advances an L2 cursor only forward', async () => {
@@ -53,7 +61,7 @@ describe('SqliteStateStore', () => {
       const key = {
         source: 'publisher',
         networkName: 'testnet',
-        address: AztecAddress.fromString(DEPOSIT_JOB.l2Publisher),
+        address: AztecAddress.fromString(KNOWN_SIPA.l2Publisher),
       };
       await store.upsertL2Cursor({ ...key, blockNumber: 10n });
       await store.upsertL2Cursor({ ...key, blockNumber: 9n });
@@ -113,18 +121,21 @@ describe('SqliteStateStore', () => {
     });
   });
 
-  it('upserts deposit jobs without resetting submitted work to queued', async () => {
+  it('upserts known SIPAs as durable resolution metadata', async () => {
     await withStore(async store => {
-      await store.upsertDepositJob(DEPOSIT_JOB);
-      await store.updateDepositJobStatus(DEPOSIT_JOB.id, 'submitted');
-      await store.upsertDepositJob({ ...DEPOSIT_JOB, balance: 2_000n, expectedReward: 75n, status: 'queued' });
-
-      await expect(store.getDepositJob(DEPOSIT_JOB.id)).resolves.toMatchObject({
-        balance: 2_000n,
-        expectedReward: 75n,
-        rewardToken: '0x000000000000000000000000000000000000000b',
-        status: 'submitted',
+      await store.upsertKnownSipa(KNOWN_SIPA);
+      await store.upsertKnownSipa({
+        ...KNOWN_SIPA,
+        resolver: undefined,
+        depositPool: '0x0000000000000000000000000000000000000011',
       });
+
+      await expect(store.getKnownSipa(KNOWN_SIPA.depositAddress)).resolves.toMatchObject({
+        depositAddress: KNOWN_SIPA.depositAddress,
+        depositPool: '0x0000000000000000000000000000000000000011',
+        resolver: undefined,
+      });
+      await expect(store.listKnownSipas()).resolves.toHaveLength(1);
     });
   });
 
@@ -144,26 +155,73 @@ describe('SqliteStateStore', () => {
     });
   });
 
-  it('claims only unleased or expired deposit work', async () => {
+  it('records each transfer as its own pending sweep and is idempotent on re-observe', async () => {
     await withStore(async store => {
-      const now = new Date('2026-06-16T00:00:00.000Z');
-      await store.upsertDepositJob(DEPOSIT_JOB);
-
-      await expect(store.claimNextDepositJob('worker-a', 1_000, now)).resolves.toMatchObject({
-        id: DEPOSIT_JOB.id,
-        leasedBy: 'worker-a',
+      await store.upsertKnownSipa(KNOWN_SIPA);
+      await store.upsertPendingSipaSweep(PENDING_SWEEP);
+      await store.updatePendingSipaSweepRetry(SWEEP_TARGET, {
+        nextCheckAt: new Date('2026-06-16T00:05:00.000Z'),
+        lastReason: 'unprofitable',
       });
-      await expect(store.claimNextDepositJob('worker-b', 1_000, now)).resolves.toBeUndefined();
-      await expect(
-        store.claimNextDepositJob('worker-b', 1_000, new Date(now.getTime() + 1_001)),
-      ).resolves.toMatchObject({ id: DEPOSIT_JOB.id, leasedBy: 'worker-b' });
+
+      // Re-observing the same transfer (restart re-scan) is a no-op and must not wipe the backoff.
+      await store.upsertPendingSipaSweep(PENDING_SWEEP);
+      await expect(store.getPendingSipaSweep(PENDING_SWEEP.id)).resolves.toMatchObject({
+        block: 100n,
+        lastReason: 'unprofitable',
+        nextCheckAt: new Date('2026-06-16T00:05:00.000Z'),
+      });
+
+      // A later transfer to the same SIPA/token is a fresh row, immediately due.
+      const laterTransfer = {
+        ...PENDING_SWEEP,
+        id: `1:0x${'bc'.repeat(32)}:4`,
+        block: 101n,
+        txHash: `0x${'bc'.repeat(32)}`,
+        logIndex: 4,
+      };
+      await store.upsertPendingSipaSweep(laterTransfer);
+      await expect(store.getPendingSipaSweep(laterTransfer.id)).resolves.toMatchObject({
+        block: 101n,
+        lastReason: undefined,
+        nextCheckAt: undefined,
+      });
+    });
+  });
+
+  it('lists due pending sweeps and clears every transfer row of a swept target', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSipa(KNOWN_SIPA);
+      await store.upsertPendingSipaSweep(PENDING_SWEEP);
+      const otherToken = {
+        ...PENDING_SWEEP,
+        id: `1:0x${'cd'.repeat(32)}:4`,
+        token: '0x000000000000000000000000000000000000000b',
+        txHash: `0x${'cd'.repeat(32)}`,
+        logIndex: 4,
+      };
+      await store.upsertPendingSipaSweep(otherToken);
+
+      // Back the token-a target off into the future; token-b stays immediately due.
+      await store.updatePendingSipaSweepRetry(SWEEP_TARGET, {
+        nextCheckAt: new Date('2026-06-16T01:00:00.000Z'),
+        lastReason: 'gas_too_high',
+      });
+
+      await expect(store.listPendingSipaSweeps({ dueAt: new Date('2026-06-16T00:30:00.000Z') })).resolves.toMatchObject(
+        [{ id: otherToken.id, nextCheckAt: undefined }],
+      );
+
+      await expect(store.deletePendingSipaSweepsForTarget(SWEEP_TARGET)).resolves.toBe(true);
+      await expect(store.getPendingSipaSweep(PENDING_SWEEP.id)).resolves.toBeUndefined();
     });
   });
 
   it('upserts tx attempts idempotently per job kind', async () => {
     await withStore(async store => {
       await store.upsertWithdrawalJob(WITHDRAWAL_JOB);
-      await store.upsertDepositJob(DEPOSIT_JOB);
+      await store.upsertKnownSipa(KNOWN_SIPA);
+      await store.upsertPendingSipaSweep(PENDING_SWEEP);
       const submittedAt = new Date('2026-06-16T00:00:00.000Z');
       await store.upsertTxAttempt({
         jobKind: 'withdrawal',
@@ -187,7 +245,7 @@ describe('SqliteStateStore', () => {
       });
       await store.upsertTxAttempt({
         jobKind: 'deposit',
-        jobId: DEPOSIT_JOB.id,
+        jobId: DEPOSIT_SWEEP_JOB_ID,
         txHash: `0x${'34'.repeat(32)}`,
         nonce: 8,
         maxFeePerGas: 90n,
@@ -199,8 +257,8 @@ describe('SqliteStateStore', () => {
       await expect(store.listTxAttempts({ jobKind: 'withdrawal', jobId: WITHDRAWAL_JOB.id })).resolves.toMatchObject([
         { jobKind: 'withdrawal', jobId: WITHDRAWAL_JOB.id, nonce: 7, maxFeePerGas: 101n, status: 'confirmed' },
       ]);
-      await expect(store.listTxAttempts({ jobKind: 'deposit', jobId: DEPOSIT_JOB.id })).resolves.toMatchObject([
-        { jobKind: 'deposit', jobId: DEPOSIT_JOB.id, nonce: 8, maxFeePerGas: 90n, status: 'pending' },
+      await expect(store.listTxAttempts({ jobKind: 'deposit', jobId: DEPOSIT_SWEEP_JOB_ID })).resolves.toMatchObject([
+        { jobKind: 'deposit', jobId: DEPOSIT_SWEEP_JOB_ID, nonce: 8, maxFeePerGas: 90n, status: 'pending' },
       ]);
     });
   });
