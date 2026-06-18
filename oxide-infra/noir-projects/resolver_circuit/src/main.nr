@@ -1,9 +1,9 @@
-//! Stealth deposit resolution circuit.
+//! SIPA resolution circuit.
 //!
 //! Run by a resolver during CCIP name resolution. Given the resolver's K1 private key, the
 //! recipient's K1 public key, the recipient's L2 address, a `day` and a `nonce`, the resolver
 //! computes a one-time `recipientHash` (the L1-visible deposit commitment) and a one-time
-//! `recoveryAddress` (the EOA that may refund the StealthDeposit contract if no relayer sweeps),
+//! `recoveryAddress` (the EOA that may refund the SIPA contract if no relayer sweeps),
 //! and proves they were derived correctly.
 
 mod helpers;
@@ -110,7 +110,7 @@ fn resolve(
     (recipient_hash, recovery_address)
 }
 
-/// Proves the resolver's commitment to a StealthDeposit contract.
+/// Proves the resolver's commitment to a SIPA contract.
 /// External interface, uses `resolve` to compute the recipient hash and recovery address.
 fn main(
     day: u32,

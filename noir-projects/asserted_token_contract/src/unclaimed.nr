@@ -16,7 +16,7 @@ use aztec::{
         traits::{Deserialize, Serialize},
     },
 };
-use publisher_contract::stealth_deposit_note::StealthDepositNote;
+use publisher_contract::sipa_note::SIPANote;
 
 pub global UNCLAIMED_DEPOSITS_CAPSULE_SLOT: Field =
     sha256_to_field("ASSERTED_TOKEN::UNCLAIMED_DEPOSITS".as_bytes());
@@ -28,7 +28,7 @@ pub global MAX_DEPOSITS_PER_CALL: u32 = MAX_NULLIFIERS_PER_CALL;
 pub struct UnclaimedDeposit {
     pub inbox_index: Field,
     pub amount: u128,
-    pub note: StealthDepositNote,
+    pub note: SIPANote,
     // The following values are stored just so that we don't waste time to re-deriving them
     pub message_hash: Field,
     pub claim_nullifier: Field,
@@ -47,7 +47,7 @@ pub unconstrained fn store_unclaimed_deposit(
     inbox_index: Field,
     amount: u128,
     recipient: AztecAddress,
-    note: StealthDepositNote,
+    note: SIPANote,
 ) {
     let contract_address = context.this_address();
 

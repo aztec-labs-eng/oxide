@@ -52,7 +52,7 @@ pub contract AssertedToken {
     };
     use compressed_string::FieldCompressedString;
     use contract_instance_registry::ContractInstanceRegistry;
-    use publisher_contract::stealth_deposit_note::StealthDepositNote;
+    use publisher_contract::sipa_note::SIPANote;
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;
@@ -139,7 +139,7 @@ pub contract AssertedToken {
         inbox_index: Field,
         amount: u128,
         recipient: AztecAddress,
-        note: StealthDepositNote,
+        note: SIPANote,
     ) {
         let portal = self.storage.portal_address.read();
         crate::unclaimed::store_unclaimed_deposit(

@@ -7,7 +7,7 @@ import {OxideTestERC20} from "@shared-l1/mocks/OxideTestERC20.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {MessageHashUtils} from "@oz/utils/cryptography/MessageHashUtils.sol";
 
-import {StealthDeposit} from "@shared-l1-deposit/StealthDeposit.sol";
+import {SIPA} from "@shared-l1-deposit/SIPA.sol";
 import {DepositPool} from "@shared-l1-deposit/DepositPool.sol";
 import {ITEEPortalDeposit} from "@shared-l1-deposit/ITEEPortalDeposit.sol";
 
@@ -36,7 +36,7 @@ contract MockDepositPortal is ITEEPortalDeposit {
   }
 }
 
-contract StealthDepositTest is Test {
+contract SIPATest is Test {
   uint32 internal constant ROLLUP_VERSION = 7;
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
   uint256 internal constant DEPOSIT_AMOUNT = 1000;
@@ -59,16 +59,16 @@ contract StealthDepositTest is Test {
     pool.registerPortal(address(token), portal);
   }
 
-  function _deploy(address recoveryAddress) internal returns (StealthDeposit) {
-    return new StealthDeposit(RECIPIENT_HASH, recoveryAddress, ROLLUP_VERSION, address(pool), subsidyManager);
+  function _deploy(address recoveryAddress) internal returns (SIPA) {
+    return new SIPA(RECIPIENT_HASH, recoveryAddress, ROLLUP_VERSION, address(pool), subsidyManager);
   }
 
   function test_sweepForwardsFullBalanceToPortal() public {
-    StealthDeposit deposit = _deploy(makeAddr("recovery"));
+    SIPA deposit = _deploy(makeAddr("recovery"));
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     vm.expectEmit(true, true, true, true, address(deposit));
-    emit StealthDeposit.Sweep(0, DEPOSIT_AMOUNT);
+    emit SIPA.Sweep(0, DEPOSIT_AMOUNT);
 
     deposit.sweep(address(token), relayer);
 
@@ -82,8 +82,8 @@ contract StealthDepositTest is Test {
   }
 
   function test_sweepRevertsOnEmptyBalance() public {
-    StealthDeposit deposit = _deploy(makeAddr("recovery"));
-    vm.expectRevert(StealthDeposit.EmptyBalance.selector);
+    SIPA deposit = _deploy(makeAddr("recovery"));
+    vm.expectRevert(SIPA.EmptyBalance.selector);
     deposit.sweep(address(token), relayer);
   }
 
@@ -93,17 +93,16 @@ contract StealthDepositTest is Test {
     vm.prank(owner);
     otherPool.registerPortal(address(token), portal);
 
-    StealthDeposit deposit =
-      new StealthDeposit(RECIPIENT_HASH, makeAddr("recovery"), ROLLUP_VERSION, address(otherPool), subsidyManager);
+    SIPA deposit = new SIPA(RECIPIENT_HASH, makeAddr("recovery"), ROLLUP_VERSION, address(otherPool), subsidyManager);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
-    vm.expectRevert(StealthDeposit.RollupVersionMismatch.selector);
+    vm.expectRevert(SIPA.RollupVersionMismatch.selector);
     deposit.sweep(address(token), relayer);
   }
 
   function test_recoverERC20TransfersBalanceToTarget() public {
     (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
-    StealthDeposit deposit = _deploy(recovery);
+    SIPA deposit = _deploy(recovery);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     address target = makeAddr("target");
@@ -119,7 +118,7 @@ contract StealthDepositTest is Test {
 
   function test_recoverERC20RevertsOnReusedNonce() public {
     (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
-    StealthDeposit deposit = _deploy(recovery);
+    SIPA deposit = _deploy(recovery);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     address target = makeAddr("target");
@@ -129,12 +128,12 @@ contract StealthDepositTest is Test {
 
     // Refund the deposit so the empty-balance guard isn't what trips; the nonce guard must fire first.
     token.mint(address(deposit), DEPOSIT_AMOUNT);
-    vm.expectRevert(StealthDeposit.NonceAlreadyUsed.selector);
+    vm.expectRevert(SIPA.NonceAlreadyUsed.selector);
     deposit.recoverERC20(sig, target, address(token), nonce);
   }
 
   function test_recoverERC20RevertsOnWrongSigner() public {
-    StealthDeposit deposit = _deploy(makeAddr("recovery"));
+    SIPA deposit = _deploy(makeAddr("recovery"));
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     (, uint256 attackerPk) = makeAddrAndKey("attacker");
@@ -142,13 +141,13 @@ contract StealthDepositTest is Test {
     bytes32 nonce = keccak256("nonce-1");
     bytes memory sig = _signERC20Recovery(attackerPk, address(deposit), target, address(token), nonce);
 
-    vm.expectRevert(StealthDeposit.InvalidSignature.selector);
+    vm.expectRevert(SIPA.InvalidSignature.selector);
     deposit.recoverERC20(sig, target, address(token), nonce);
   }
 
   function test_recoverETHTransfersBalanceToTarget() public {
     (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
-    StealthDeposit deposit = _deploy(recovery);
+    SIPA deposit = _deploy(recovery);
     vm.deal(address(deposit), DEPOSIT_AMOUNT);
 
     address target = makeAddr("target");
@@ -164,19 +163,19 @@ contract StealthDepositTest is Test {
 
   function test_recoverETHRevertsOnEmptyBalance() public {
     (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
-    StealthDeposit deposit = _deploy(recovery);
+    SIPA deposit = _deploy(recovery);
 
     address target = makeAddr("target");
     bytes32 nonce = keccak256("nonce-1");
     bytes memory sig = _signETHRecovery(recoveryPk, address(deposit), target, nonce);
 
-    vm.expectRevert(StealthDeposit.EmptyBalance.selector);
+    vm.expectRevert(SIPA.EmptyBalance.selector);
     deposit.recoverETH(sig, target, nonce);
   }
 
   function test_recoverETHRevertsOnReusedNonce() public {
     (address recovery, uint256 recoveryPk) = makeAddrAndKey("recovery");
-    StealthDeposit deposit = _deploy(recovery);
+    SIPA deposit = _deploy(recovery);
     vm.deal(address(deposit), DEPOSIT_AMOUNT);
 
     address target = makeAddr("target");
@@ -186,12 +185,12 @@ contract StealthDepositTest is Test {
 
     // Refund the deposit so the empty-balance guard isn't what trips; the nonce guard must fire first.
     vm.deal(address(deposit), DEPOSIT_AMOUNT);
-    vm.expectRevert(StealthDeposit.NonceAlreadyUsed.selector);
+    vm.expectRevert(SIPA.NonceAlreadyUsed.selector);
     deposit.recoverETH(sig, target, nonce);
   }
 
   function test_recoverETHRevertsOnWrongSigner() public {
-    StealthDeposit deposit = _deploy(makeAddr("recovery"));
+    SIPA deposit = _deploy(makeAddr("recovery"));
     vm.deal(address(deposit), DEPOSIT_AMOUNT);
 
     (, uint256 attackerPk) = makeAddrAndKey("attacker");
@@ -199,7 +198,7 @@ contract StealthDepositTest is Test {
     bytes32 nonce = keccak256("nonce-1");
     bytes memory sig = _signETHRecovery(attackerPk, address(deposit), target, nonce);
 
-    vm.expectRevert(StealthDeposit.InvalidSignature.selector);
+    vm.expectRevert(SIPA.InvalidSignature.selector);
     deposit.recoverETH(sig, target, nonce);
   }
 

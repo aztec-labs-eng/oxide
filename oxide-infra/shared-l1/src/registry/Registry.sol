@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 import {IExtendedResolver} from "./IExtendedResolver.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
-import {StealthDepositFactory} from "../deposit/StealthDepositFactory.sol";
+import {SIPAFactory} from "../deposit/SIPAFactory.sol";
 import {IDepositPool} from "../deposit/IDepositPool.sol";
 import {WebAuthn} from "@oz5/utils/cryptography/WebAuthn.sol";
 import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
@@ -164,7 +164,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     K1Point stealthPublicKey; // used for stealth address derivation
     string url;
     IDepositPool depositPool;
-    address subsidyManager; // TODO we might be able to move this to the sweep() function in StealthDeposit
+    address subsidyManager; // TODO we might be able to move this to the sweep() function in SIPA contract
   }
 
   /// @dev Decoded form of the resolver circuit's public-inputs vector.
@@ -290,7 +290,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     }
 
     return abi.encode(
-      StealthDepositFactory.computeAddress(
+      SIPAFactory.computeAddress(
         resolution.recipientHash,
         resolution.recoveryAddress,
         user.rollupVersion,
@@ -331,10 +331,10 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   }
 
   // ---------------------------------------------------------------------------
-  // StealthDeposit Factory
+  // SIPA Factory
   // ---------------------------------------------------------------------------
 
-  /// @notice Predicts the CREATE2 address of the StealthDeposit for a given deposit, without deploying it.
+  /// @notice Predicts the CREATE2 address of the SIPA for a given deposit, without deploying it.
   function predictDepositAddress(
     bytes32 recipientHash,
     address recoveryAddress,
@@ -342,12 +342,10 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     address depositPool,
     address subsidyManager
   ) external view returns (address) {
-    return StealthDepositFactory.computeAddress(
-      recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager
-    );
+    return SIPAFactory.computeAddress(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager);
   }
 
-  /// @notice Deploys the StealthDeposit for a given deposit at its deterministic CREATE2 address.
+  /// @notice Deploys the SIPA for a given deposit at its deterministic CREATE2 address.
   function deployDeposit(
     bytes32 recipientHash,
     address recoveryAddress,
@@ -355,7 +353,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     address depositPool,
     address subsidyManager
   ) external returns (address) {
-    return StealthDepositFactory.deploy(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager);
+    return SIPAFactory.deploy(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager);
   }
 
   // ---------------------------------------------------------------------------

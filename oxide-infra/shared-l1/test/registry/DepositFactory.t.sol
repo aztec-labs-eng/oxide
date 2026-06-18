@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {StealthDeposit} from "../../src/deposit/StealthDeposit.sol";
+import {SIPA} from "../../src/deposit/SIPA.sol";
 import {RegistryTestBase} from "./RegistryTestBase.sol";
 
 contract DepositFactoryTest is RegistryTestBase {
@@ -18,7 +18,7 @@ contract DepositFactoryTest is RegistryTestBase {
     assertEq(deployed, predicted);
     assertGt(deployed.code.length, 0);
 
-    StealthDeposit deposit = StealthDeposit(deployed);
+    SIPA deposit = SIPA(deployed);
     assertEq(deposit.recipientHash(), recipientHash);
     assertEq(deposit.recoveryAddress(), recoveryAddress);
     assertEq(deposit.rollupVersion(), rollupVersion);
