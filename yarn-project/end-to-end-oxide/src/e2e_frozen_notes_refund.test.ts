@@ -34,7 +34,7 @@ const BOB_DEPOSIT_AMOUNT_B = 300n;
 const ALICE_L1_RECIPIENT = EthAddress.fromString(`0x${'a11ce'.padStart(40, '0')}`);
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
-describe('e2e_oxide_escape', () => {
+describe('e2e_frozen_notes_refund', () => {
   let rollupSetup: RollupSetup;
   let factory: PortalFactory;
   let portalA: Portal;
@@ -138,53 +138,54 @@ describe('e2e_oxide_escape', () => {
     ({ accounts, aztecNode } = rollupSetup.context);
     [alice, bob] = accounts;
 
-    logger.info('Alice deposits to portal A and B');
-    const depositA = await portalA.deposit(alice, ALICE_DEPOSIT_AMOUNT_A);
-    const depositBAlice = await portalB.deposit(alice, ALICE_DEPOSIT_AMOUNT_B);
+    // To get the notes we deposit to one party and then we transfer to another (transfer performs the claim)
+    logger.info("Deposits (each routed through the future note owner's counterparty)");
+    const aliceNoteDepositA = await portalA.deposit(bob, ALICE_DEPOSIT_AMOUNT_A);
+    const bobNoteDepositB = await portalB.deposit(alice, BOB_DEPOSIT_AMOUNT_B);
+    const aliceNoteDepositB = await portalB.deposit(bob, ALICE_DEPOSIT_AMOUNT_B);
 
-    logger.info('Bob deposits to portal B');
-    const depositBBob = await portalB.deposit(bob, BOB_DEPOSIT_AMOUNT_B);
-
-    // Make the inbox messages consumable so the claims can be performed.
+    // Make the inbox messages consumable so the forwarding transfers can lazily claim the deposits.
     await rollupSetup.makeInboxMessageConsumable(
-      depositA.event!.messageKey,
-      depositBAlice.event!.messageKey,
-      depositBBob.event!.messageKey,
+      aliceNoteDepositA.event!.messageKey,
+      bobNoteDepositB.event!.messageKey,
+      aliceNoteDepositB.event!.messageKey,
     );
 
-    logger.info('Alice claims on portal A and B');
-    await portalA.claim(
-      alice,
-      ALICE_DEPOSIT_AMOUNT_A,
-      depositA.messageSecret,
-      depositA.event!.leafIndex,
-      depositA.event!.messageKey,
-    );
-    await portalB.claim(
-      alice,
-      ALICE_DEPOSIT_AMOUNT_B,
-      depositBAlice.messageSecret,
-      depositBAlice.event!.leafIndex,
-      depositBAlice.event!.messageKey,
-    );
-
-    logger.info('Bob claims on portal B');
-    const claimBBobReceipt = await portalB.claim(
+    logger.info('Materializing the portal A note for Alice');
+    await portalA.storeUnclaimedDeposit(
       bob,
-      BOB_DEPOSIT_AMOUNT_B,
-      depositBBob.messageSecret,
-      depositBBob.event!.leafIndex,
-      depositBBob.event!.messageKey,
+      ALICE_DEPOSIT_AMOUNT_A,
+      aliceNoteDepositA.messageSecret,
+      aliceNoteDepositA.event!.leafIndex,
     );
+    await portalA.transfer(bob, alice, ALICE_DEPOSIT_AMOUNT_A);
+
+    logger.info('Materializing the portal B note for Bob');
+    await portalB.storeUnclaimedDeposit(
+      alice,
+      BOB_DEPOSIT_AMOUNT_B,
+      bobNoteDepositB.messageSecret,
+      bobNoteDepositB.event!.leafIndex,
+    );
+    await portalB.transfer(alice, bob, BOB_DEPOSIT_AMOUNT_B);
+
+    logger.info('Materializing the portal B note for Alice');
+    await portalB.storeUnclaimedDeposit(
+      bob,
+      ALICE_DEPOSIT_AMOUNT_B,
+      aliceNoteDepositB.messageSecret,
+      aliceNoteDepositB.event!.leafIndex,
+    );
+    await portalB.transfer(bob, alice, ALICE_DEPOSIT_AMOUNT_B);
 
     // Capture Alice's spendable note on portal B *before* the transfer nullifies it, so the test
-    // below can attempt to build an escape proof with the (now-nullified) original deposit note.
+    // below can attempt to build an escape proof with the (now-nullified) note.
     const aliceNotesBeforeTransfer = await getFrozenNotesRefundCandidates(portalB.contract, alice);
     expect(aliceNotesBeforeTransfer).toHaveLength(1);
     aliceOriginalDepositOnPortalB = aliceNotesBeforeTransfer[0];
 
     logger.info(`Alice transfers ${TRANSFER_AMOUNT} on portal B to Bob`);
-    await portalB.transfer(alice, bob, TRANSFER_AMOUNT);
+    const lastSetupReceipt = await portalB.transfer(alice, bob, TRANSFER_AMOUNT);
 
     // Sanity-check L2 balances + L1 portal balances before freezing.
     expect(await portalA.getPrivateBalance(alice)).toBe(ALICE_DEPOSIT_AMOUNT_A);
@@ -195,9 +196,9 @@ describe('e2e_oxide_escape', () => {
     expect(await portalB.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT_B + BOB_DEPOSIT_AMOUNT_B);
 
     // Wait for the last setup tx to be proven so each test's `portal.freeze()` captures an archive that
-    // includes all of the deposits, claims, and the transfer above.
+    // includes all of the deposits, the materializing transfers, and the transfer above.
     logger.info('Waiting for setup txs to be proven');
-    await rollupSetup.waitForReceiptProven(claimBBobReceipt);
+    await rollupSetup.waitForReceiptProven(lastSetupReceipt);
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());

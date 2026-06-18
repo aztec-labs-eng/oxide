@@ -24,6 +24,7 @@ import { fetchSignerApprovalWitness } from './signer_approval.js';
 const NULLIFICATION_EFFECT_TYPE = 1;
 const INSERTION_EFFECT_TYPE = 2;
 const WITHDRAWAL_EFFECT_TYPE = 3;
+const CLAIM_EFFECT_TYPE = 4;
 
 /**
  * Mirror of `NoteStage` from `aztec-nr/aztec/src/note/note_metadata.nr`. A nullification
@@ -60,6 +61,11 @@ const INSERTION_EFFECT_LEN = 5;
 //   [3] processor_tip (u128), [4] prover_tip (u128), [5] randomness (Field)
 const WITHDRAWAL_EFFECT_LEN = 6;
 
+// ClaimEffect serialization layout (from effects.nr):
+//   [0] typ (u8), [1] recipient (AztecAddress), [2] amount (u128),
+//   [3] message_secret (Field), [4] inbox_index (Field), [5] message_hash (Field)
+const CLAIM_EFFECT_LEN = 6;
+
 export interface NullificationEffectData {
   amount: Fr;
   owner: AztecAddress;
@@ -85,13 +91,19 @@ export interface InsertionEffectData {
   storageSlot: Fr;
 }
 
+export interface ClaimEffectData {
+  recipient: AztecAddress;
+  amount: bigint;
+  messageSecret: Fr;
+  inboxIndex: bigint;
+  messageHash: Fr;
+}
+
 export interface CollectedTokenEffects {
   nullifiedNotes: NullificationEffectData[];
   createdNotes: NoteData[];
-  /**
-   * L2->L1 withdrawals the burn tx emitted, in contract-walk order.
-   */
   withdrawals: OutboxWithdrawal[];
+  claims: ClaimEffectData[];
   /**
    * Notes whose insertion was squashed against a same-tx, same-phase nullification. The kernel
    * makes these transient (never lands them in the note hash tree), but the contract still
@@ -157,6 +169,7 @@ export function collectTokenEffects(
   const nullifiedNotes: NullificationEffectData[] = [];
   const createdNotes: NoteData[] = [];
   const withdrawals: OutboxWithdrawal[] = [];
+  const claims: ClaimEffectData[] = [];
 
   for (const effect of tokenOffchainEffects) {
     if (effect.data.length === 0) {
@@ -180,12 +193,27 @@ export function collectTokenEffects(
       case WITHDRAWAL_EFFECT_TYPE:
         withdrawals.push(parseWithdrawalEffect(effect.data));
         break;
+      case CLAIM_EFFECT_TYPE:
+        claims.push(parseClaimEffect(effect.data));
+        break;
       default:
         throw new Error(`Unknown effect type ${typ}`);
     }
   }
 
-  return squashTransientPairs(nullifiedNotes, createdNotes, withdrawals);
+  const {
+    nullifiedNotes: remainingNullified,
+    createdNotes: remainingCreated,
+    squashedTransientNotes,
+  } = squashTransientPairs(nullifiedNotes, createdNotes);
+
+  return {
+    nullifiedNotes: remainingNullified,
+    createdNotes: remainingCreated,
+    withdrawals,
+    claims,
+    squashedTransientNotes,
+  };
 }
 
 /**
@@ -324,19 +352,31 @@ function parseWithdrawalEffect(data: Fr[]): OutboxWithdrawal {
   };
 }
 
+function parseClaimEffect(data: Fr[]): ClaimEffectData {
+  if (data.length !== CLAIM_EFFECT_LEN) {
+    throw new Error(`Expected ${CLAIM_EFFECT_LEN} fields for ClaimEffect, got ${data.length}`);
+  }
+  return {
+    recipient: AztecAddress.fromField(data[1]),
+    amount: data[2].toBigInt(),
+    messageSecret: data[3],
+    inboxIndex: data[4].toBigInt(),
+    messageHash: data[5],
+  };
+}
+
 /**
- * Drop create+nullify pairs that target a note created in this same tx in the same execution
- * phase. See `collectTokenEffects` for the predicate.
- *
- * Throws if a nullification with `creationTxHash == ZERO` doesn't have a matching insertion,
- * or if the matched amounts disagree — both indicate the contract emitted inconsistent
- * effects.
+ * Splits notes into three buckets
+ *   - `nullifiedNotes`: not squashed nullifications — real spends to sign.
+ *   - `createdNotes`: not squashed created notes — real notes that land in the tree.
+ *   - `squashedTransientNotes`: squashed note — never gets into the tree. We still need to return it here as token
+ *     execution will still need to process it (squashing happens later in kernels) and `load_signature` gets called,
+ *     so callers must supply a dummy capsule for each.
  */
 function squashTransientPairs(
   nullifiedNotes: NullificationEffectData[],
   createdNotes: NoteData[],
-  withdrawals: OutboxWithdrawal[],
-): CollectedTokenEffects {
+): Pick<CollectedTokenEffects, 'nullifiedNotes' | 'createdNotes' | 'squashedTransientNotes'> {
   const insertionsByKey = new Map<string, number[]>();
   createdNotes.forEach((note, i) => {
     const key = noteKey(note);
@@ -382,7 +422,6 @@ function squashTransientPairs(
   return {
     nullifiedNotes: remainingNullified,
     createdNotes: remainingCreated,
-    withdrawals,
     squashedTransientNotes,
   };
 }

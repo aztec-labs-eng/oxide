@@ -57,6 +57,8 @@ Sniff test: if the comment only makes sense to someone who remembers the prior i
 
 Doc comments should say what the thing is for and why it exists. Skip step-by-step implementation walkthroughs, formula reproductions, and verbatim restatements of constants.
 
+BE VERY VERY CONCISE!
+
 ### Style
 
 - **Line width**: 120 characters (`printWidth: 120` in `.prettierrc.json`). Wrap comments and code at 120, not 80.

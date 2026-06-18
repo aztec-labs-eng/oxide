@@ -42,17 +42,6 @@ export interface L2SubmitContext {
  */
 export type Operation =
   | {
-      kind: 'claim';
-      /** L2 account that receives the minted note. */
-      recipient: AztecAddress;
-      amount: bigint;
-      messageSecret: Fr;
-      /** Index of the L1 -> L2 message leaf returned by the inbox. */
-      messageLeafIndex: bigint;
-      /** Message-key hash the inbox emitted; used to fetch the membership witness. */
-      messageKey: Fr;
-    }
-  | {
       kind: 'transfer';
       /** Owner of the notes being spent. Must equal the batch `from`. */
       from: AztecAddress;
@@ -82,10 +71,6 @@ export interface SubmitResult {
 
 function buildOperationCall(contract: Contract, op: Operation, capsules: Capsule[]): ContractFunctionInteraction {
   switch (op.kind) {
-    case 'claim':
-      return contract.methods
-        .claim(op.recipient, op.amount, op.messageSecret, new Fr(op.messageLeafIndex))
-        .with({ capsules });
     case 'transfer':
       return contract.methods.transfer_private_to_private(op.from, op.to, op.amount, 0).with({ capsules });
     case 'withdraw':
@@ -98,8 +83,7 @@ function buildOperationCall(contract: Contract, op: Operation, capsules: Capsule
 /**
  * Build, simulate, sign, and submit a batched operation against one token as a single tx with
  * `from` as the sender. Every `transfer`/`withdraw` in `operations` must have its `from` field
- * equal to that sender (the contract enforces `from == msg_sender()`); `claim`'s `recipient` is
- * unconstrained.
+ * equal to that sender (the contract enforces `from == msg_sender()`).
  *
  * Pipeline:
  *   1. `[reset_randomness_index, ...opSim]` is simulated.
@@ -118,10 +102,9 @@ export async function submit(
     contract: Contract;
     signer: TeeSigner;
     operations: Operation[];
-    /** Resolves a nullification effect into the spend metadata the TEE needs. Optional — only
-     *  required when the simulated batch produces at least one nullification (e.g. transfer or
-     *  withdraw spends an existing note). A claim-only batch can omit it; `submit` throws a
-     *  clear error if a nullification shows up without a resolver. */
+    /** Resolves a nullification effect into the spend metadata the TEE needs. Optional — only required when
+     * the simulated batch spends at least one note. A batch funded entirely by deposits can omit it.
+     */
     resolveSpendMetadata?: SpendMetadataResolver;
   },
 ): Promise<SubmitResult> {
@@ -155,30 +138,25 @@ export async function submit(
   // 2. Effects collection (filters offchain effects by contract address).
   const collected = collectTokenEffects(contract.address, simResult.offchainEffects);
 
-  // Portal assertions: claims need an inbox membership witness fetched from the node. Withdrawals
-  // flow through the offchain `WithdrawalEffect` the collector already parsed (with the
-  // contract-derived per-withdrawal randomness), so no handrolled withdrawals accumulator here.
   const deposits: DepositClaim[] = [];
-  for (const op of operations) {
-    if (op.kind === 'claim') {
-      const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, op.messageKey);
-      if (!witness) {
-        throw new Error(`No L1->L2 membership witness for deposit message ${op.messageKey}`);
-      }
-      const [witnessLeafIndex, siblingPath] = witness;
-      if (witnessLeafIndex !== op.messageLeafIndex) {
-        throw new Error(
-          `Deposit witness leaf index ${witnessLeafIndex} does not match event leaf index ${op.messageLeafIndex}`,
-        );
-      }
-      deposits.push({
-        recipient: op.recipient,
-        amount: op.amount,
-        messageSecret: op.messageSecret,
-        messageLeafIndex: op.messageLeafIndex,
-        siblingPath: siblingPath.toTuple(),
-      });
+  for (const claim of collected.claims) {
+    const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, claim.messageHash);
+    if (!witness) {
+      throw new Error(`No L1->L2 membership witness for deposit message ${claim.messageHash}`);
     }
+    const [witnessLeafIndex, siblingPath] = witness;
+    if (witnessLeafIndex !== claim.inboxIndex) {
+      throw new Error(
+        `Deposit witness leaf index ${witnessLeafIndex} does not match claim effect leaf index ${claim.inboxIndex}`,
+      );
+    }
+    deposits.push({
+      recipient: claim.recipient,
+      amount: claim.amount,
+      messageSecret: claim.messageSecret,
+      messageLeafIndex: claim.inboxIndex,
+      siblingPath: siblingPath.toTuple(),
+    });
   }
 
   // Spend metadata for nullified notes.

@@ -10,6 +10,7 @@ mod da;
 mod balance;
 mod withdrawal;
 mod strict_mode;
+mod unclaimed;
 mod utils;
 
 #[aztec(::aztec::macros::AztecConfig::new().custom_message_handler(crate::delivery::note_handler))]
@@ -22,8 +23,9 @@ pub contract AssertedToken {
             prepare_tee_withdrawal_message_hashes_da_component_logs, TEE_METADATA_DA_TAG,
         },
         delivery::deliver_note,
-        effects::emit_nullification_effect,
+        effects::{emit_claim_effect, emit_nullification_effect},
         randomness::{next_randomness, store_randomness_index},
+        unclaimed::{next_claimable_deposits, StealthDepositNote},
         withdrawal::publish_withdrawal,
     };
     use asserted_token_lib::content_hash::{
@@ -53,6 +55,8 @@ pub contract AssertedToken {
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;
+    global INITIAL_TRANSFER_CALL_MAX_DEPOSITS: u32 = 2;
+    global RECURSIVE_TRANSFER_CALL_MAX_DEPOSITS: u32 = 8;
 
     // Offchain event emitted on private-to-private transfers. Delivered to the
     // recipient over the offchain message channel so XMTP / receiver-side
@@ -123,7 +127,28 @@ pub contract AssertedToken {
 
     #[external("utility")]
     unconstrained fn balance_of_private(owner: AztecAddress) -> u128 {
+        // Balance is sum of both notes and unclaimed deposits
         crate::balance::balance_of_with_offset(self.storage.balances.at(owner), 0)
+            + crate::unclaimed::unclaimed_balance(self.context.this_address(), owner)
+    }
+
+    /// Verifies if a deposit is legitimate and stores it in a capsule for later processing.
+    #[external("utility")]
+    unconstrained fn store_unclaimed_deposit(
+        inbox_index: Field,
+        amount: u128,
+        recipient: AztecAddress,
+        note: StealthDepositNote,
+    ) {
+        let portal = self.storage.portal_address.read();
+        crate::unclaimed::store_unclaimed_deposit(
+            self.context,
+            portal,
+            inbox_index,
+            amount,
+            recipient,
+            note,
+        );
     }
 
     /// Resets the persistent randomness-index capsule to 0. Intended to be the first call in any
@@ -134,40 +159,6 @@ pub contract AssertedToken {
     fn reset_randomness_index() {
         // Safety: capsule writes are PXE-local and unconstrained.
         unsafe { store_randomness_index(self.context.this_address(), 0) };
-    }
-
-    // Consumes one L1 -> L2 claim message and credits `amount` into `recipient`'s
-    // private balance. The caller must know `message_secret` - the L1 depositor
-    // derived `recipientHash` from the same message_secret, so supplying the wrong
-    // one produces a content hash that does not match any message in the inbox and
-    // the `consume_l1_to_l2_message` call below reverts.
-    //
-    // The L1 content-hash encoding (`sha256("claim(bytes32,uint256)" || recipientHash
-    // || amount)`) must match `TEEPortal.sol::deposit` byte-for-byte. The token's
-    // L1 portal is the depositor side of this message and is read from the
-    // `portal_address` public immutable set at construction.
-    #[external("private")]
-    fn claim(
-        recipient: AztecAddress,
-        amount: u128,
-        message_secret: Field,
-        message_leaf_index: Field,
-    ) {
-        let portal = self.storage.portal_address.read();
-
-        let content_hash = get_claim_content_hash(message_secret, recipient, amount);
-
-        self.context.consume_l1_to_l2_message(
-            content_hash,
-            CONSTANT_SECRET,
-            portal,
-            message_leaf_index,
-        );
-
-        deliver_note(
-            self.context,
-            self.storage.balances.at(recipient).insert(AssertedNote::create(self.context, amount)),
-        );
     }
 
     // Debits `amount` from `from`'s private balance and emits an L2 -> L1 message the
@@ -192,7 +183,12 @@ pub contract AssertedToken {
 
         let portal = self.storage.portal_address.read();
 
-        let change = self.internal._subtract_balance(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES);
+        let change = self.internal._subtract_balance(
+            from,
+            amount,
+            INITIAL_TRANSFER_CALL_MAX_NOTES,
+            INITIAL_TRANSFER_CALL_MAX_DEPOSITS,
+        );
 
         if change > 0 {
             deliver_note(
@@ -229,7 +225,12 @@ pub contract AssertedToken {
         _validate_from_private::<4>(self.context, from);
         assert(!from.eq(to), "no self-send");
 
-        let change = self.internal._subtract_balance(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES);
+        let change = self.internal._subtract_balance(
+            from,
+            amount,
+            INITIAL_TRANSFER_CALL_MAX_NOTES,
+            INITIAL_TRANSFER_CALL_MAX_DEPOSITS,
+        );
 
         if change > 0 {
             deliver_note(
@@ -326,7 +327,12 @@ pub contract AssertedToken {
     #[external("private")]
     #[only_self]
     fn recurse_subtract_balance_internal(account: AztecAddress, amount: u128) -> u128 {
-        self.internal._subtract_balance(account, amount, RECURSIVE_TRANSFER_CALL_MAX_NOTES)
+        self.internal._subtract_balance(
+            account,
+            amount,
+            RECURSIVE_TRANSFER_CALL_MAX_NOTES,
+            RECURSIVE_TRANSFER_CALL_MAX_DEPOSITS,
+        )
     }
 
     #[contract_library_method]
@@ -337,8 +343,15 @@ pub contract AssertedToken {
         }
     }
 
+    /// Spends notes and deposits until `amount` is reached and returns change amount that is to be credited to the
+    /// `account` as a note by the calling function.
     #[internal("private")]
-    fn _subtract_balance(account: AztecAddress, amount: u128, max_notes: u32) -> u128 {
+    fn _subtract_balance(
+        account: AztecAddress,
+        amount: u128,
+        max_notes: u32,
+        max_deposits: u32,
+    ) -> u128 {
         let mut subtracted: u128 = 0;
         let options = NoteGetterOptions::new().set_limit(max_notes);
         let confirmed_notes = self.storage.balances.at(account).get_notes(options);
@@ -353,6 +366,48 @@ pub contract AssertedToken {
                 subtracted += confirmed_note.note.amount;
             }
         }
+
+        let portal = self.storage.portal_address.read();
+
+        // We are tracking missing here and getting only the lowest number of necessary deposits for it as due to
+        // per-withdrawal caps that are likely to get implemented we want to minimize the size of the resulting change
+        // note.
+        // TODO(GK-592): If withdrawal cap is abandoned then drop this.
+        let missing = if subtracted < amount {
+            amount - subtracted
+        } else {
+            0
+        };
+        // Safety: `UnclaimedDeposit`s serve only as an unconstrained hint.
+        let deposits = unsafe {
+            next_claimable_deposits(self.context.this_address(), account, missing, max_deposits)
+        };
+        for i in 0..max_deposits {
+            if i < deposits.len() {
+                let deposit = deposits.get_unchecked(i);
+                let content_hash =
+                    get_claim_content_hash(deposit.note.message_secret, account, deposit.amount);
+                self.context.consume_l1_to_l2_message(
+                    content_hash,
+                    CONSTANT_SECRET,
+                    portal,
+                    deposit.inbox_index,
+                );
+                // Safety: Offchain effects are by definition unconstrained.
+                unsafe {
+                    emit_claim_effect(
+                        account,
+                        deposit.amount,
+                        deposit.note.message_secret,
+                        deposit.inbox_index,
+                        deposit.message_hash,
+                    )
+                };
+
+                subtracted += deposit.amount;
+            }
+        }
+
         if subtracted >= amount {
             subtracted - amount
         } else {

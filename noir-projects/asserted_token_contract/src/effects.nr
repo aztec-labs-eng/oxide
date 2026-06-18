@@ -1,3 +1,17 @@
+// Offchain effects reporting what a simulated spend did to the client's effects collector. Spends select notes and
+// deposits inside unconstrained contract code, so without these effects the client would not know which inputs the
+// simulation consumed or which outputs it produced. The collector forwards the collected data to the TEE, which
+// verifies both sides of the balance invariant (spent notes + claimed deposits == created notes + withdrawals) and
+// signs the operation's outputs.
+//
+// One effect type per balance-invariant term:
+// - `NullificationEffect`: a spent note (input). Carries the note's TEE signature so the TEE can verify the value
+//   entering the spend was previously attested.
+// - `ClaimEffect`: a lazily claimed L1 -> L2 deposit (input). Value entering with no TEE-signed note behind it; the
+//   TEE instead verifies the message against the L1 -> L2 message tree and binds its claim nullifier into the
+//   signature so the same deposit cannot fund more than one signed operation.
+// - `InsertionEffect`: a created note (output). What the TEE attests to with its signature.
+// - `WithdrawalEffect`: an L2 -> L1 withdrawal (output). Attested so the portal will release the funds on L1.
 use crate::{asserted_note::{AssertedNote, note_creation_tx_hash_slot}, k1_verify::Signature};
 use aztec::{
     note::{ConfirmedNote, note_metadata::NoteMetadata},
@@ -8,6 +22,7 @@ use aztec::{
 global NULLIFICATION_EFFECT_TYPE: u8 = 1;
 global INSERTION_EFFECT_TYPE: u8 = 2;
 global WITHDRAWAL_EFFECT_TYPE: u8 = 3;
+global CLAIM_EFFECT_TYPE: u8 = 4;
 
 #[derive(Serialize, Deserialize)]
 struct NullificationEffect {
@@ -122,5 +137,50 @@ pub unconstrained fn emit_withdrawal_effect(
         processor_tip,
         prover_tip,
         randomness,
+    ));
+}
+
+#[derive(Serialize, Deserialize)]
+struct ClaimEffect {
+    typ: u8,
+    recipient: AztecAddress,
+    amount: u128,
+    message_secret: Field,
+    inbox_index: Field,
+    message_hash: Field,
+}
+
+impl ClaimEffect {
+    fn new(
+        recipient: AztecAddress,
+        amount: u128,
+        message_secret: Field,
+        inbox_index: Field,
+        message_hash: Field,
+    ) -> Self {
+        Self {
+            typ: CLAIM_EFFECT_TYPE,
+            recipient,
+            amount,
+            message_secret,
+            inbox_index,
+            message_hash,
+        }
+    }
+}
+
+pub unconstrained fn emit_claim_effect(
+    recipient: AztecAddress,
+    amount: u128,
+    message_secret: Field,
+    inbox_index: Field,
+    message_hash: Field,
+) {
+    emit_offchain_effect(ClaimEffect::new(
+        recipient,
+        amount,
+        message_secret,
+        inbox_index,
+        message_hash,
     ));
 }

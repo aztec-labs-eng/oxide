@@ -2,14 +2,33 @@
 pragma solidity >=0.8.27;
 
 import {IDepositPool} from "./IDepositPool.sol";
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
+import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
+import {MessageHashUtils} from "@oz/utils/cryptography/MessageHashUtils.sol";
 
+/// @notice CREATE2 deployed contract predicted by the resolver and deployed by a relayer used to deposit to Aztec L2.
 contract StealthDeposit {
+  using SafeERC20 for IERC20;
+
+  error EmptyBalance();
+  error RollupVersionMismatch();
+  error NonceAlreadyUsed();
+  error InvalidSignature();
+  error EthTransferFailed();
+
   bytes32 public immutable recipientHash;
   address public immutable recoveryAddress;
   uint32 public immutable rollupVersion;
   IDepositPool public immutable depositPool;
   address public immutable subsidyManager;
-  // mapping(bytes32 => bool) usedNonces;
+
+  /// @notice Recovery nonces already spent, so a recovery signature cannot be replayed.
+  mapping(bytes32 nonce => bool used) public usedNonces;
+
+  /// @notice Emitted on a successful sweep so the recipient can discover the deposit from L1 logs:
+  ///         `index` is the inbox leaf index and `amount` is the amount forwarded to the portal.
+  event Sweep(uint256 index, uint256 amount);
 
   constructor(
     bytes32 _recipientHash,
@@ -25,32 +44,50 @@ contract StealthDeposit {
     subsidyManager = _subsidyManager;
   }
 
+  /// @notice Deposit the entire `token` balance into the portal via the deposit pool, paying `relayer` the pool's tip.
   function sweep(address token, address relayer) public {
-    token;
-    relayer;
-    // uint256 balance = ERC20(token).balanceOf(this);
-    // assert(balance > 0);
+    require(depositPool.rollupVersion() == rollupVersion, RollupVersionMismatch());
 
-    // assert(depositPool.rollupVersion() == rollupVersion);
+    uint256 balance = IERC20(token).balanceOf(address(this));
+    require(balance > 0, EmptyBalance());
 
-    // depositPool.tippedDeposit(token, relayer, balance, recipientHash, subsidyManager);
+    IERC20(token).forceApprove(address(depositPool), balance);
+    (, uint256 index, uint256 forwardedAmount) =
+      depositPool.tippedDeposit(token, relayer, balance, recipientHash, subsidyManager);
+
+    emit Sweep(index, forwardedAmount);
   }
 
-  function recover(bytes calldata signature, address target, address token, bytes32 nonce) public {
-    signature;
-    target;
-    token;
-    nonce;
-    // uint256 balance = ERC20(token).balanceOf(this);
-    // assert(balance > 0);
-    // assert(!usedNonces[nonce]);
+  /// @notice Escape hatch for ERC20 funds that cannot be swept (e.g. deposit pool might not accept that fund type).
+  ///
+  ///         The holder of the stealth recovery key signs (`target`, `token`, `nonce`) and the contract's entire
+  ///         `token` balance is sent to `target`. `nonce` is stored in storage and prevents signature replay.
+  function recoverERC20(bytes calldata signature, address target, address token, bytes32 nonce) public {
+    uint256 balance = IERC20(token).balanceOf(address(this));
+    require(balance > 0, EmptyBalance());
+    require(!usedNonces[nonce], NonceAlreadyUsed());
 
-    // assert(
-    //     this.recoveryAddress ==
-    //         recover_signer(signature, target, token, nonce)
-    // );
-    // usedNonces[nonce] = true;
+    bytes32 digest = MessageHashUtils.toEthSignedMessageHash(
+      keccak256(abi.encode(address(this), block.chainid, target, token, nonce))
+    );
+    require(ECDSA.recover(digest, signature) == recoveryAddress, InvalidSignature());
 
-    // token.transfer(target, balance);
+    usedNonces[nonce] = true;
+    IERC20(token).safeTransfer(target, balance);
+  }
+
+  /// @notice Just like recoverERC20 but for ETH.
+  function recoverETH(bytes calldata signature, address target, bytes32 nonce) public {
+    uint256 balance = address(this).balance;
+    require(balance > 0, EmptyBalance());
+    require(!usedNonces[nonce], NonceAlreadyUsed());
+
+    bytes32 digest =
+      MessageHashUtils.toEthSignedMessageHash(keccak256(abi.encode(address(this), block.chainid, target, nonce)));
+    require(ECDSA.recover(digest, signature) == recoveryAddress, InvalidSignature());
+
+    usedNonces[nonce] = true;
+    (bool success,) = target.call{value: balance}("");
+    require(success, EthTransferFailed());
   }
 }
