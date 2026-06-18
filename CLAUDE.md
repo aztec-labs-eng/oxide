@@ -16,7 +16,14 @@ MUST be reflected in engineering-design-docs/oxide.md in the same change. If the
 
 The project-level `Stop` hook (`.claude/settings.json`) checks `git status` and reminds you if any other file changed but no `engineering-design-docs/` doc did. Treat that reminder as blocking until you've either updated engineering-design-docs/oxide.md or recorded why no update is needed.
 
-## Design-doc style: describe the system, not the diff
+## Design-doc style
+
+BE EXTREMELY TERSE. DO NOT REPEAT YOURSELF. 
+
+Design docs should progress from:
+- system overview, high level purpose and function
+- functional interface (what it does, inputs/outputs, how the user uses it)
+- technical design
 
 engineering-design-docs/oxide.md is read fresh by people who don't know what it used to say. Write each edit declaratively, as if the prior draft never existed.
 
@@ -38,7 +45,15 @@ Tone is narrative and succinct, not exhaustive. Use full sentences and short par
 
 Target audience: a reader who wants to understand the protocol's design and trust assumptions, not someone who wants to implement or modify it. If a sentence would only matter to someone working on the code, it belongs in code comments or a separate doc.
 
-## Code comments: describe current state, not history
+## Code comments
+
+BE EXTREMELY TERSE IN COMMENTS. DO NOTE EXHAUSTIVELY COMMENT. THE CODE SHOULD GENERALLY DOCUMENT ITSELF. USE SIMPLE WORDS.
+
+Do not document the same idea in two different places.
+
+Use long code comments only to explain a subtle or difficult idea. 
+
+Doc comments should say what the thing is for and why it exists. Skip step-by-step implementation walkthroughs, formula reproductions, and verbatim restatements of constants.
 
 The "describe the system, not the diff" principle applies to code comments too. A comment is read by someone who has never seen the prior version of the code — write it as if no prior version existed.
 
@@ -51,13 +66,14 @@ Anti-patterns to avoid when writing or editing comments:
 
 When editing code, check that the surrounding comments still describe what the code now does. If a comment names something that was renamed or removed, fix or delete the comment in the same change — stale comments are worse than missing ones.
 
-Sniff test: if the comment only makes sense to someone who remembers the prior implementation, rewrite it to describe what the code does now.
+FOR EACH COMMENT, RUN THIS TEST: if the comment:
+- only makes sense to someone who remembers the prior implementation
+- provides no additional information than the immediately surrounding code
+- includes anything that could be construed as fluff by a stringent reviewer
 
-## Doc-comment style: what and why, not how
+THEN DELETE OR REWRITE IT.
 
-Doc comments should say what the thing is for and why it exists. Skip step-by-step implementation walkthroughs, formula reproductions, and verbatim restatements of constants.
-
-BE VERY VERY CONCISE!
+REMEMBER: BE TERSE!
 
 ### Style
 
