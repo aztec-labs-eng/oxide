@@ -41,7 +41,7 @@ describe('createCliProgram', () => {
     expect(config.disableSubmission).toBe(false);
   });
 
-  it('falls back to environment config and DISABLE_SUBMISSION', async () => {
+  it('falls back to environment config', async () => {
     const config = await parseRunConfig([], {
       OXIDE_ENV_REGISTRY_URL: 'https://registry.example/dev.json',
       OXIDE_VERSION: 'v4',
@@ -51,8 +51,11 @@ describe('createCliProgram', () => {
       DISABLE_SUBMISSION: '1',
     });
 
-    expect(config.signer.backend).toBe('env');
+    expect(config.envRegistryUrl).toBe('https://registry.example/dev.json');
+    expect(config.version).toBe('v4');
+    expect(config.l1RpcUrl).toBe('https://rpc.example');
     expect(config.aztecNodeUrl).toBe('https://aztec.example');
+    expect(config.signer.backend).toBe('env');
     expect(config.disableSubmission).toBe(true);
   });
 
