@@ -1,4 +1,4 @@
-//! See [Unprocessed Deposit Refund](../../../DESIGN.md#1-unprocessed-deposit-refund) in DESIGN.md.
+//! See [Unprocessed Deposit Refund](../../../engineering-design-docs/oxide.md#1-unprocessed-deposit-refund) in engineering-design-docs/oxide.md.
 
 mod tests;
 

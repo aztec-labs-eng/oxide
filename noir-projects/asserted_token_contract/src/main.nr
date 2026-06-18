@@ -25,7 +25,7 @@ pub contract AssertedToken {
         delivery::deliver_note,
         effects::{emit_claim_effect, emit_nullification_effect},
         randomness::{next_randomness, store_randomness_index},
-        unclaimed::{next_claimable_deposits, StealthDepositNote},
+        unclaimed::next_claimable_deposits,
         withdrawal::publish_withdrawal,
     };
     use asserted_token_lib::content_hash::{
@@ -52,6 +52,7 @@ pub contract AssertedToken {
     };
     use compressed_string::FieldCompressedString;
     use contract_instance_registry::ContractInstanceRegistry;
+    use publisher_contract::stealth_deposit_note::StealthDepositNote;
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;

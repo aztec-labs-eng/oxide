@@ -16,6 +16,7 @@ use aztec::{
         traits::{Deserialize, Serialize},
     },
 };
+use publisher_contract::stealth_deposit_note::StealthDepositNote;
 
 pub global UNCLAIMED_DEPOSITS_CAPSULE_SLOT: Field =
     sha256_to_field("ASSERTED_TOKEN::UNCLAIMED_DEPOSITS".as_bytes());
@@ -23,19 +24,12 @@ pub global UNCLAIMED_DEPOSITS_CAPSULE_SLOT: Field =
 /// Each claimed deposit consumes one L1 -> L2 message, which emits one nullifier, so a single call can never claim
 /// more deposits than the kernel's per-call nullifier budget.
 pub global MAX_DEPOSITS_PER_CALL: u32 = MAX_NULLIFIERS_PER_CALL;
-
-// TODO: Move this as actual note to the publisher contract and import it here.
-#[derive(Deserialize, Serialize)]
-pub struct StealthDepositNote {
-    pub message_secret: Field,
-}
-
 #[derive(Deserialize, Serialize)]
 pub struct UnclaimedDeposit {
     pub inbox_index: Field,
     pub amount: u128,
     pub note: StealthDepositNote,
-    // The following are stored just so that we don't need to re-derive them
+    // The following values are stored just so that we don't waste time to re-deriving them
     pub message_hash: Field,
     pub claim_nullifier: Field,
 }
