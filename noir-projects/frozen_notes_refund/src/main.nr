@@ -1,4 +1,4 @@
-//! See [Frozen Notes Refund](../../../DESIGN.md#3-frozen-notes-refund) in DESIGN.md.
+//! See [Frozen Notes Refund](../../../engineering-design-docs/oxide.md#3-frozen-notes-refund) in engineering-design-docs/oxide.md.
 
 mod tests;
 
