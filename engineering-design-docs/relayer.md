@@ -99,7 +99,7 @@ portal
 l2Token
 rollupVersion
 enclaveUrl
-sipaRegistry
+registry
 l2Publisher
 ```
 
@@ -152,7 +152,7 @@ LogCursor {
 
 DepositJob {
   id                  // chainId:depositAddress:token
-  sipaRegistry
+  registry
   l2Publisher
   l2LogId
   resolver            // optional; omitted when multiple registered resolvers match the tuple
@@ -241,7 +241,7 @@ For each Publisher log, the relayer:
 The L1 transaction is a multicall:
 
 ```solidity
-sipaRegistry.deployDeposit(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager);
+registry.deployDeposit(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager);
 StealthDeposit(depositAddress).sweep(token, relayer);
 ```
 

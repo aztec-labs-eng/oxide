@@ -20,7 +20,7 @@ const publicConfigSchema = z
     l2Token: l2AddressSchema,
     rollupVersion: rollupVersionSchema,
     enclaveUrl: urlSchema,
-    sipaRegistry: l1AddressSchema,
+    registry: l1AddressSchema,
     l2Publisher: l2AddressSchema,
   })
   .passthrough();

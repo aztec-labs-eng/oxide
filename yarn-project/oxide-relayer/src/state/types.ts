@@ -48,7 +48,7 @@ export type LogCursor = L1LogCursor | L2LogCursor;
 /** Persistent deposit work item. Big integer fields are stored as decimal strings by adapters. */
 export interface DepositJob {
   id: string;
-  sipaRegistry: string;
+  registry: string;
   l2Publisher: string;
   l2LogId: string;
   resolver?: string;

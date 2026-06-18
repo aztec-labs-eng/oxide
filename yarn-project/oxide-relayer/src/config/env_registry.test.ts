@@ -13,7 +13,7 @@ const PUBLIC_CONFIG = {
   l2Token: '0x' + '11'.repeat(32),
   rollupVersion: '4',
   enclaveUrl: 'https://enclave.example/rpc',
-  sipaRegistry: '0x0000000000000000000000000000000000000003',
+  registry: '0x0000000000000000000000000000000000000003',
   l2Publisher: '0x' + '22'.repeat(32),
 };
 
@@ -30,12 +30,12 @@ describe('parseRegistry', () => {
     expect(publicConfig.rollupVersion).toBe(4n);
     expect(publicConfig.enclaveUrl).toBe('https://enclave.example/rpc');
     expect(publicConfig.portal.toString()).toBe('0x0000000000000000000000000000000000000001');
-    expect(publicConfig.sipaRegistry.toString()).toBe('0x0000000000000000000000000000000000000003');
+    expect(publicConfig.registry.toString()).toBe('0x0000000000000000000000000000000000000003');
   });
 
   it('rejects records missing relayer-required fields', () => {
     expect(() => parsePublicConfig({ ...PUBLIC_CONFIG, enclaveUrl: undefined }, 'v4')).toThrow(/enclaveUrl/);
-    expect(() => parsePublicConfig({ ...PUBLIC_CONFIG, sipaRegistry: undefined }, 'v4')).toThrow(/sipaRegistry/);
+    expect(() => parsePublicConfig({ ...PUBLIC_CONFIG, registry: undefined }, 'v4')).toThrow(/registry/);
   });
 
   it('does not reject unrelated legacy version records before selection', () => {

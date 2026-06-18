@@ -135,14 +135,14 @@ export class SqliteStateStore implements StateStore {
       `
         INSERT INTO deposit_jobs
           (
-            id, sipa_registry, l2_publisher, l2_log_id, resolver, recipient_hash,
+            id, registry, l2_publisher, l2_log_id, resolver, recipient_hash,
             recovery_address, rollup_version, deposit_pool, subsidy_manager,
             deposit_address, token, reward_token, balance, expected_reward, status, created_at, updated_at
           )
         VALUES
           (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
-          sipa_registry = excluded.sipa_registry,
+          registry = excluded.registry,
           l2_publisher = excluded.l2_publisher,
           l2_log_id = excluded.l2_log_id,
           resolver = excluded.resolver,
@@ -164,7 +164,7 @@ export class SqliteStateStore implements StateStore {
           updated_at = excluded.updated_at
       `,
       job.id,
-      normalizeAddress(job.sipaRegistry),
+      normalizeAddress(job.registry),
       normalizeL2Address(job.l2Publisher),
       job.l2LogId,
       optionalNormalizedAddress(job.resolver),
@@ -401,7 +401,7 @@ export class SqliteStateStore implements StateStore {
 
       CREATE TABLE IF NOT EXISTS deposit_jobs (
         id TEXT PRIMARY KEY,
-        sipa_registry TEXT NOT NULL,
+        registry TEXT NOT NULL,
         l2_publisher TEXT NOT NULL,
         l2_log_id TEXT NOT NULL,
         resolver TEXT,
@@ -500,7 +500,7 @@ function l2CursorFromRow(row: Row): L2LogCursor {
 function depositJobFromRow(row: Row): DepositJob {
   return {
     id: stringField(row, 'id'),
-    sipaRegistry: stringField(row, 'sipa_registry'),
+    registry: stringField(row, 'registry'),
     l2Publisher: stringField(row, 'l2_publisher'),
     l2LogId: stringField(row, 'l2_log_id'),
     resolver: optionalStringField(row, 'resolver'),
