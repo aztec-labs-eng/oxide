@@ -3,11 +3,9 @@ import { Buffer32 } from '@aztec/foundation/buffer';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { mkdir } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import path from 'node:path';
-import { open } from 'sqlite';
-import type { Database } from 'sqlite';
-import type sqlite3Types from 'sqlite3';
+import { type Database, open } from 'sqlite';
+import sqlite3Driver, { type Database as Sqlite3Database, type Statement as Sqlite3Statement } from 'sqlite3';
 
 import type {
   DepositJob,
@@ -22,12 +20,9 @@ import type {
   WithdrawalJobStatus,
 } from './types.js';
 
-type SqliteDatabase = Database<sqlite3Types.Database, sqlite3Types.Statement>;
+type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
 type Row = Record<string, unknown>;
 type JobTable = 'deposit_jobs' | 'withdrawal_jobs';
-
-const require = createRequire(import.meta.url);
-const sqlite3Module = require('sqlite3') as typeof sqlite3Types;
 
 /** SQLite implementation of the relayer operational state store. */
 export class SqliteStateStore implements StateStore {
@@ -36,7 +31,10 @@ export class SqliteStateStore implements StateStore {
   /** Open or create the database file and apply the idempotent schema migration. */
   static async open(filename: string): Promise<SqliteStateStore> {
     await mkdir(path.dirname(path.resolve(filename)), { recursive: true });
-    const db = await open({ filename, driver: sqlite3Module.Database });
+    // sqlite3 is a CJS native addon: its exports resolve as ESM named imports only as types, so the
+    // runtime driver class comes off the default import.
+    // eslint-disable-next-line import-x/no-named-as-default-member
+    const db = await open({ filename, driver: sqlite3Driver.Database });
     const store = new SqliteStateStore(db);
     await store.migrate();
     return store;
