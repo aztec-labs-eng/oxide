@@ -56,13 +56,13 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @notice Domain byte for unprocessed-deposit-refund attestations; must match `oxide/digest.ts`.
   uint8 public constant TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND = 5;
 
-  /// @notice Number of source nullifier slots exposed by the frozen-notes-refund Noir circuit.
-  uint256 public constant FROZEN_NOTES_REFUND_NULLIFIER_COUNT = 10;
+  /// @notice Maximum number of notes a single frozen-notes-refund proof can spend.
+  uint256 public constant MAX_FROZEN_NOTES_PER_REFUND = 10;
 
   /// @notice Number of public inputs passed to the frozen-notes-refund Noir verifier.
   /// @dev Layout: [chain_id, rollup_version, l2_contract_address, frozen_archive_root, amount, processor_tip,
-  ///       recipient, n_0..n_{NULLIFIER_COUNT-1}].
-  uint256 public constant FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT = FROZEN_NOTES_REFUND_NULLIFIER_COUNT + 7;
+  ///       recipient, n_0..n_{MAX_FROZEN_NOTES_PER_REFUND-1}].
+  uint256 public constant FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT = MAX_FROZEN_NOTES_PER_REFUND + 7;
 
   /// @notice Number of public inputs passed to the frozen-deposit Noir verifier.
   /// @dev Layout: [chain_id, rollup_version, l2_contract_address, frozen_archive_root, amount, processor_tip,
@@ -501,7 +501,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require($frozen, NotFrozen());
     require(_args.nullifiers.length > 0, EmptyFrozenNotesRefundNullifiers());
     require(
-      _args.nullifiers.length <= FROZEN_NOTES_REFUND_NULLIFIER_COUNT,
+      _args.nullifiers.length <= MAX_FROZEN_NOTES_PER_REFUND,
       TooManyFrozenNotesRefundNullifiers(_args.nullifiers.length)
     );
 

@@ -1,12 +1,3 @@
-// Frozen-notes refund client helpers: enumerate an owner's frozen-notes escape candidate
-// notes, build the TEE-signed finalisation + real Noir refund proof for those notes, and
-// check whether a given frozen note has already been withdrawn on L1. This is the L2-note flavor
-// of the refund umbrella; the frozen-deposit flavor (escape route for L1 deposits stuck
-// before they could be claimed on L2) lives elsewhere.
-// `l1Ops.refundFrozenNotes` uses `buildFrozenNotesRefundProof` internally; the build is also
-// exported standalone so callers that need to inspect or replay the same artifacts across
-// portal states (pre-freeze rejection, post-freeze submission, etc.) can split the build step
-// from the submission step.
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { Contract } from '@aztec/aztec.js/contracts';
 import type { Fr } from '@aztec/aztec.js/fields';
@@ -26,7 +17,7 @@ import type {
   SpendValidationData,
   TeeSigner,
 } from '@oxide/oxide-lib/types.js';
-import { FROZEN_NOTES_REFUND_NULLIFIER_COUNT } from '@oxide/refund-proof/frozen_notes_refund/types.js';
+import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/refund-proof/frozen_notes_refund/types.js';
 import { RefundInputNote, generateFrozenNotesRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
@@ -39,23 +30,16 @@ import {
   collectTokenEffects,
 } from './token_operations_collector.js';
 
-/**
- * Hard cap on how many notes a single frozen-notes (refund) proof can spend. Pick at most
- * this many from the candidates returned by {@link getFrozenNotesRefundCandidates} when calling
- * {@link buildFrozenNotesRefundProof} or `l1Ops.refundFrozenNotes`. Mirrors the underlying circuit
- * constant `FROZEN_NOTES_REFUND_NULLIFIER_COUNT` (which is also the on-chain `TEEPortal.FROZEN_NOTES_REFUND_NULLIFIER_COUNT`).
- */
-export const MAX_FROZEN_NOTES_PER_REFUND = FROZEN_NOTES_REFUND_NULLIFIER_COUNT;
-
 const logger = createLogger('oxide-client:frozen_notes');
 
 /**
- * Get notes that could be refunded by `owner`. Pair with {@link isFrozenNoteWithdrawn} to filter out the ones
- * already drained on L1.
+ * Get frozen notes refundable by the `owner`
  */
-export async function getFrozenNotesRefundCandidates(
+export async function getRefundableFrozenNotes(
+  portal: TEEPortalContract,
   contract: Contract,
   owner: AztecAddress,
+  resolveSpendMetadata: SpendMetadataResolver,
 ): Promise<NullificationEffectData[]> {
   // To get the notes we simulate withdrawal of full balance and return the nullification effects.
   const balance: bigint = (await contract.methods.balance_of_private(owner).simulate({ from: owner })).result;
@@ -69,55 +53,31 @@ export async function getFrozenNotesRefundCandidates(
     .with({ capsules: [seedCapsule] })
     .simulate({ from: owner });
 
-  return collectTokenEffects(contract.address, simulation.offchainEffects).nullifiedNotes;
-}
+  const candidates = collectTokenEffects(contract.address, simulation.offchainEffects).nullifiedNotes;
 
-/**
- * Has `note` already been spent via `TEEPortal.refundFrozenNotes` on this portal? Resolves
- * the note's spend metadata (for the master nullifier key), computes the L1 nullifier the way
- * the contract recorded it, and reads `$isRefundNullifierSpent` (the shared umbrella map
- * also used by `refundFrozenDeposit`). Use it to filter the output of
- * {@link getFrozenNotesRefundCandidates} down to notes that haven't been drained yet, or to confirm
- * that a prior `refundFrozenNotes` actually landed.
- */
-export async function isFrozenNoteWithdrawn(
-  portal: TEEPortalContract,
-  args: {
-    contract: AztecAddress;
-    note: NullificationEffectData;
-    resolveSpendMetadata: SpendMetadataResolver;
-  },
-): Promise<boolean> {
-  const spendMeta = await args.resolveSpendMetadata(args.note);
-  const nullifier = await computeNoteNullifier(
-    args.note.provenNoteHash,
-    args.contract,
-    spendMeta.masterNullifierHidingKey,
+  // Now we filter out notes that were already spent/withdrawn
+  const withdrawn = await Promise.all(
+    candidates.map(async note => {
+      const spendMeta = await resolveSpendMetadata(note);
+      const nullifier = await computeNoteNullifier(
+        note.provenNoteHash,
+        contract.address,
+        spendMeta.masterNullifierHidingKey,
+      );
+      return portal.isRefundNullifierSpent(nullifier);
+    }),
   );
-  return portal.isRefundNullifierSpent(nullifier);
+  return candidates.filter((_, i) => !withdrawn[i]);
 }
 
-/**
- * Build the TEE-signed `finalization` and the real Noir refund proof for `owner`'s
- * `notes` against `archive` (the archive the L1 portal will check the proof against). Pure
- * client-side — no L1 calls. Pair with `portal.refundFrozenNotes(...)` (or the wrapping
- * `l1Ops.refundFrozenNotes`) to submit.
- *
- * The proof's `amount` public input is the sum of the spent notes' amounts; pass
- * `expectedAmount` to sanity-check that sum matches what you intended.
- */
 export async function buildFrozenNotesRefundProof(
   portal: TEEPortalContract,
   args: {
     node: AztecNode;
     signer: TeeSigner;
-    /** Address of the L2 token contract. */
-    contract: AztecAddress;
+    l2Token: AztecAddress;
     archive: ArchiveRef;
-    /** L2 account whose notes are being escaped. */
-    owner: AztecAddress;
     l1Recipient: EthAddress;
-    /** Notes to escape, in spend order. Enumerate via `getFrozenNotesRefundCandidates`. */
     notes: NullificationEffectData[];
     /** User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx. */
     processorTip: bigint;
@@ -135,13 +95,13 @@ export async function buildFrozenNotesRefundProof(
 
   const archiveRoot = args.archive.root;
   logger.info(
-    `Building ${args.owner} refund spend witness against archive ${archiveRoot} (${args.notes.length} notes, total ${amount})`,
+    `Building refund spend witness against archive ${archiveRoot} (${args.notes.length} notes, total ${amount})`,
   );
 
   const spendMetadata = await Promise.all(args.notes.map(args.resolveSpendMetadata));
   const { spentNotes, anchorBlockHeader } = await buildTokenOperation(
     args.node,
-    args.contract,
+    args.l2Token,
     args.archive.checkpointEndBlock.header,
     { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [], withdrawals: [], claims: [] },
     spendMetadata,
@@ -150,7 +110,7 @@ export async function buildFrozenNotesRefundProof(
 
   const noteNullifiers = await Promise.all(
     args.notes.map((note, i) =>
-      computeNoteNullifier(note.provenNoteHash, args.contract, spendMetadata[i]!.masterNullifierHidingKey),
+      computeNoteNullifier(note.provenNoteHash, args.l2Token, spendMetadata[i]!.masterNullifierHidingKey),
     ),
   );
   const lowNullifierMembershipWitnesses = await Promise.all(
@@ -176,11 +136,7 @@ export async function buildFrozenNotesRefundProof(
     throw new Error(`Operation anchor block ${anchorBlockHash} is not in archive ${archiveRoot}`);
   }
 
-  // Second-authorization-factor signatures, one per active note, under each owner's `tsk_m`.
-  // `provenNoteHash` is the unique note hash for settled notes (see effects.nr `proven_note_hash`
-  // docs), which is what the TEE and the circuit each recompute and hash into the auth message.
-  // Padding slots get a zero auth signature inside `RefundInputNote.padding()`; the circuit's
-  // `is_active` gate skips verification for them.
+  // Sign the note refund requests by note owners' keys
   const authSignatures = await Promise.all(
     args.notes.map((note, i) =>
       signFrozenNotesRefundAuth(
@@ -212,12 +168,12 @@ export async function buildFrozenNotesRefundProof(
     authSignatures,
   );
 
-  logger.info(`Generating real refund Noir proof for ${args.owner} (${spentNotes.length} active notes)`);
+  logger.info(`Generating real refund Noir proof (${spentNotes.length} active notes)`);
   const proof = await generateFrozenNotesRefundProof(
     {
       chainId: portal.getChainId(),
       rollupVersion: await portal.getRollupVersion(),
-      l2Token: args.contract,
+      l2Token: args.l2Token,
       archiveRoot,
       amount,
       processorTip: args.processorTip,

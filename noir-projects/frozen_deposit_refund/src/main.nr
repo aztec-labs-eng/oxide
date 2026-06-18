@@ -1,4 +1,4 @@
-//! See [Frozen Deposit Refund](../../../DESIGN.md#2-frozen-deposit-refund) in DESIGN.md.
+//! See [Frozen Deposit Refund](../../../engineering-design-docs/oxide.md#2-frozen-deposit-refund) in engineering-design-docs/oxide.md.
 
 mod tests;
 

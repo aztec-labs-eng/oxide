@@ -149,7 +149,7 @@ contract ResolutionTest is RegistryTestBase {
       )
     );
 
-    // The returned address is where the StealthDeposit actually lands.
+    // The returned address is where the deposit actually lands.
     assertEq(
       registry.deployDeposit(
         resolution.recipientHash, recoveryAddr, ROLLUP_VERSION, address(depositPool), subsidyManager

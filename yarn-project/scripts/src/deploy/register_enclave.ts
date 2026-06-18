@@ -386,7 +386,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // ──────────────────────────────────────────────────────────────────────
   // Step 6: renounce portal ownership to finalize the trust model.
   //
-  // DESIGN.md models the portal owner as bootstrap-only — it approves PCR0(s) during deployment,
+  // engineering-design-docs/oxide.md models the portal owner as bootstrap-only — it approves PCR0(s) during deployment,
   // then renounces, locking the acceptable-image set (and giving up the emergency force-freeze).
   // If the host rebuilds, re-registration at an already-approved PCR0 (Step 3) needs no owner, and
   // cert-staging + registerTee are permissionless — so a teardown + fresh host at the same commit

@@ -1,11 +1,8 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import {
-  MAX_FROZEN_NOTES_PER_REFUND,
-  getFrozenNotesRefundCandidates,
-  isFrozenNoteWithdrawn,
-} from '@oxide/oxide-client/frozen_notes.js';
+import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/constants.js';
 
 import { setupContext } from '../lib/setup.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
@@ -40,35 +37,25 @@ async function main() {
     buildSpendMetadataFor(ownerAlias, nullified.creationTxHash);
 
   console.log(`Enumerating frozen-notes candidates for ${ownerAlias}...`);
-  const candidates = await getFrozenNotesRefundCandidates(l2Token, owner.address);
-  if (candidates.length === 0) {
-    throw new Error(`${ownerAlias} has no spendable notes on ${l2Token.address.toString()}.`);
+  const refundableNotes = await getRefundableFrozenNotes(portal, l2Token, owner.address, resolveSpendMetadata);
+  if (refundableNotes.length === 0) {
+    throw new Error(`${ownerAlias} has no spendable notes on ${l2Token.address.toString()}`);
   }
 
-  // Filter out notes already drained on L1 via a prior refundFrozenNotes.
-  const liveFlags = await Promise.all(
-    candidates.map(note => isFrozenNoteWithdrawn(portal, { contract: l2Token.address, note, resolveSpendMetadata })),
-  );
-  const live = candidates.filter((_, i) => !liveFlags[i]);
-  if (live.length === 0) {
-    throw new Error(`${ownerAlias}'s ${candidates.length} candidate note(s) have all been drained on L1 already.`);
-  }
-  if (live.length < candidates.length) {
-    console.log(`  ${candidates.length - live.length} candidate note(s) already drained on L1; skipping them.`);
-  }
-
-  const notes = live.slice(0, MAX_FROZEN_NOTES_PER_REFUND);
-  if (live.length > MAX_FROZEN_NOTES_PER_REFUND) {
+  if (refundableNotes.length > MAX_FROZEN_NOTES_PER_REFUND) {
     console.log(
-      `  ${live.length} live notes available; spending the first ${MAX_FROZEN_NOTES_PER_REFUND} (the per-proof cap). Re-run to drain the rest.`,
+      `  ${refundableNotes.length} refundable notes available; spending the first ${MAX_FROZEN_NOTES_PER_REFUND} (the per-proof cap). Re-run to drain the rest.`,
     );
   }
-  const amount = notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
-  console.log(`Escaping ${notes.length} note(s), total ${amount} → L1 ${l1Recipient.toString()}`);
+
+  const notesToRefund = refundableNotes.slice(0, MAX_FROZEN_NOTES_PER_REFUND);
+
+  const amount = notesToRefund.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
+  console.log(`Refunding ${notesToRefund.length} note(s), total ${amount} → L1 ${l1Recipient.toString()}`);
 
   const { txHash } = await l1Ops.refundFrozenNotes(
-    { portal, node, signer: teeSigner, contract: l2Token.address },
-    { owner: owner.address, l1Recipient, notes, resolveSpendMetadata },
+    { portal, node, signer: teeSigner, l2Token: l2Token.address },
+    { l1Recipient, notesToRefund, resolveSpendMetadata },
     { waitForReceipt: true },
   );
   console.log(`Done. L1 refundFrozenNotes tx: ${txHash}`);

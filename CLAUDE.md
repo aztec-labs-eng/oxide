@@ -1,8 +1,8 @@
 # Oxide
 
-The full system design lives in [DESIGN.md](./DESIGN.md). Read it before making any non-trivial change — it covers the portal protocol (deposit / withdraw / freeze / refund), the TEE registration & signing flow, and the L1 / L2 / enclave trust model.
+The full system design lives in [engineering-design-docs/oxide.md](./engineering-design-docs/oxide.md). Read it before making any non-trivial change — it covers the portal protocol (deposit / withdraw / freeze / refund), the TEE registration & signing flow, and the L1 / L2 / enclave trust model.
 
-## Workflow rule: keep DESIGN.md in lockstep with code
+## Workflow rule: keep engineering-design-docs/oxide.md in lockstep with code
 
 Any change to:
 
@@ -12,13 +12,20 @@ Any change to:
 - `yarn-project/tee-enclave/**`, `yarn-project/tee-proxy/**` (enclave runtime, proxy), `yarn-project/oxide-lib/src/attestation/**` (attestation verification)
 - `enclave/**` (Dockerfile, build/deploy scripts, systemd units, CloudFormation)
 
-MUST be reflected in DESIGN.md in the same change. If the code change is genuinely doc-irrelevant (typo fix, comment-only, test-only with no protocol impact), explicitly note that and skip the DESIGN.md update — but make it a deliberate decision, not an omission.
+MUST be reflected in engineering-design-docs/oxide.md in the same change. If the code change is genuinely doc-irrelevant (typo fix, comment-only, test-only with no protocol impact), explicitly note that and skip the doc update — but make it a deliberate decision, not an omission.
 
-The project-level `Stop` hook (`.claude/settings.json`) checks `git status` and reminds you if any other file changed but DESIGN.md didn't. Treat that reminder as blocking until you've either updated DESIGN.md or recorded why no update is needed.
+The project-level `Stop` hook (`.claude/settings.json`) checks `git status` and reminds you if any other file changed but no `engineering-design-docs/` doc did. Treat that reminder as blocking until you've either updated engineering-design-docs/oxide.md or recorded why no update is needed.
 
-## DESIGN.md style: describe the system, not the diff
+## Design-doc style
 
-DESIGN.md is read fresh by people who don't know what it used to say. Write each edit declaratively, as if the prior draft never existed.
+BE EXTREMELY TERSE. DO NOT REPEAT YOURSELF. 
+
+Design docs should progress from:
+- system overview, high level purpose and function
+- functional interface (what it does, inputs/outputs, how the user uses it)
+- technical design
+
+engineering-design-docs/oxide.md is read fresh by people who don't know what it used to say. Write each edit declaratively, as if the prior draft never existed.
 
 Anti-patterns (all warning signs you're narrating a transition rather than describing state):
 
@@ -29,7 +36,7 @@ Anti-patterns (all warning signs you're narrating a transition rather than descr
 
 Sniff test: if the new wording only reads naturally because you remember the wording it replaced, rewrite it from scratch.
 
-DESIGN.md is a high-level protocol spec, not an implementation handbook. Keep it at that level:
+engineering-design-docs/oxide.md is a high-level protocol spec, not an implementation handbook. Keep it at that level:
 
 - **Yes:** the protocol's actors, trust model, message flows, signature shapes (including concrete schemes — "ECDSA over secp256k1", "Schnorr over Grumpkin", "SHA-256 over the public-input layout"), validity conditions the enclave attests to, why each check exists, the freeze model, the refund flows. Naming concrete standards (EIP numbers, cipher suites, RFCs) is fine where they're a real protocol-level constraint and would otherwise be vague (e.g. "exceeds the EIP-7883 per-tx gas limit", "ECDSA over secp256k1 P-384 leaf cert").
 - **No:** Solidity function signatures, storage slot numbers, file paths, capsule/log encoding specifics, library version numbers, CI/build/deploy/IaC content, test layouts, dev workflow. Concrete gas numbers and benchmarks are out; named gas constraints that shape the protocol (like an EIP-defined per-tx limit forcing a staging pipeline) are in.
@@ -38,9 +45,17 @@ Tone is narrative and succinct, not exhaustive. Use full sentences and short par
 
 Target audience: a reader who wants to understand the protocol's design and trust assumptions, not someone who wants to implement or modify it. If a sentence would only matter to someone working on the code, it belongs in code comments or a separate doc.
 
-## Code comments: describe current state, not history
+## Code comments
 
-The DESIGN.md "describe the system, not the diff" principle applies to code comments too. A comment is read by someone who has never seen the prior version of the code — write it as if no prior version existed.
+BE EXTREMELY TERSE IN COMMENTS. DO NOTE EXHAUSTIVELY COMMENT. THE CODE SHOULD GENERALLY DOCUMENT ITSELF. USE SIMPLE WORDS.
+
+Do not document the same idea in two different places.
+
+Use long code comments only to explain a subtle or difficult idea. 
+
+Doc comments should say what the thing is for and why it exists. Skip step-by-step implementation walkthroughs, formula reproductions, and verbatim restatements of constants.
+
+The "describe the system, not the diff" principle applies to code comments too. A comment is read by someone who has never seen the prior version of the code — write it as if no prior version existed.
 
 Anti-patterns to avoid when writing or editing comments:
 
@@ -51,13 +66,14 @@ Anti-patterns to avoid when writing or editing comments:
 
 When editing code, check that the surrounding comments still describe what the code now does. If a comment names something that was renamed or removed, fix or delete the comment in the same change — stale comments are worse than missing ones.
 
-Sniff test: if the comment only makes sense to someone who remembers the prior implementation, rewrite it to describe what the code does now.
+FOR EACH COMMENT, RUN THIS TEST: if the comment:
+- only makes sense to someone who remembers the prior implementation
+- provides no additional information than the immediately surrounding code
+- includes anything that could be construed as fluff by a stringent reviewer
 
-## Doc-comment style: what and why, not how
+THEN DELETE OR REWRITE IT.
 
-Doc comments should say what the thing is for and why it exists. Skip step-by-step implementation walkthroughs, formula reproductions, and verbatim restatements of constants.
-
-BE VERY VERY CONCISE!
+REMEMBER: BE TERSE!
 
 ### Style
 
@@ -65,7 +81,7 @@ BE VERY VERY CONCISE!
 
 ## Markdown style
 
-Markdown in this repo (notably DESIGN.md) is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the editor handles soft-wrap. Preserve that style on edits.
+Markdown in this repo (notably engineering-design-docs/oxide.md) is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the editor handles soft-wrap. Preserve that style on edits.
 
 ## Pre-push checks: run format + lint before every push
 

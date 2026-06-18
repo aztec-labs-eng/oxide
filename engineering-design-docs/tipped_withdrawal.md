@@ -144,12 +144,12 @@ struct RewardContext {
 
 struct ProverClaim {
   bytes claimData;
-  RewardContext subsidyContext;
-  uint256 proofLength;
   bytes32[] path;
+  uint256 proofLength;
+  RewardContext subsidyContext;
 }
 
-function claimProverRewards(
+function processProverClaims(
   address portal,
   address subsidyManager,
   address prover,
@@ -157,7 +157,7 @@ function claimProverRewards(
   uint256 minProverReward
 ) external;
 
-function claimProverRewardsAllowingSkip(
+function processProverClaimsAllowingSkip(
   address portal,
   address subsidyManager,
   address prover,
@@ -170,110 +170,83 @@ All claims in a batch target the same Portal/token and use the same caller-selec
 
 The reward is always paid to `prover`. Any address may submit the transaction on behalf of the prover.
 
-`claimData` is interpreted only by the Portal. The caller-supplied `subsidyContext`, `proofLength`, and path are used by the Pool for early subsidy checks and prover-eligibility checks.
+`claimData` is interpreted only by the Portal. The caller-supplied `subsidyContext`, `proofLength`, and path are used by the Pool for the subsidy precheck and prover-eligibility checks. Before tracking the claim or releasing rewards, the Pool asks the Portal to reconstruct the authoritative reward context and requires it to match `subsidyContext`.
 
 `minProverReward` is the prover's per-claim minimum acceptable reward.
 
 ### Prover Reward Precheck
 
-Before calling the Portal, the Pool uses Pool-visible proof state to derive `L` and `proverShareFraction`, then uses the caller-supplied `subsidyContext` to query the selected SubsidyManager and enforce the prover's minimum acceptable reward.
+Before calling the Portal, the Pool uses the caller-supplied `subsidyContext` to query the selected SubsidyManager and enforce the prover's minimum acceptable reward.
 
-The Pool maintains the running `totalSubsidy` while processing the batch and passes the current accumulated subsidy amount to the selected SubsidyManager.
+The Pool maintains the running `totalProverSubsidy` while processing the batch and passes the current accumulated prover subsidy amount to the selected SubsidyManager.
 
 ```solidity
-subEpoch = RewardLib.subEpoch[claim.proofLength];
+extraProverSubsidy = subsidyManager.proverSubsidy(
+  portal,
+  claim.subsidyContext,
+  totalProverSubsidy
+);
 
-extraProverSubsidy = subsidyManager.proverSubsidy(claim.subsidyContext, totalSubsidy);
-
-proverShareFraction = subEpoch.shares[prover] / subEpoch.summedShares;
-
-expectedClaim = (claim.subsidyContext.tip + extraProverSubsidy) * proverShareFraction;
+expectedClaim = claim.subsidyContext.tip + extraProverSubsidy;
 
 require(expectedClaim >= minProverReward);
 ```
 
-For `claimProverRewards`, failure reverts the whole batch.
+For `processProverClaims`, failure reverts the whole batch.
 
-For `claimProverRewardsAllowingSkip`, failure skips the current claim and continues processing the rest of the batch without calling the Portal.
+For `processProverClaimsAllowingSkip`, failure skips the current claim and continues processing the rest of the batch without calling the Portal.
 
-The caller-supplied context is only an early profitability and subsidy-policy input. Before tracking the claim or releasing rewards, the Pool calls the Portal, reconstructs the authoritative context, and checks that it matches `claim.subsidyContext`.
+The precheck is only an early profitability and subsidy-policy input. If the Portal-returned context differs from `claim.subsidyContext`, both paths revert the whole batch: a mismatch means the caller and the Portal disagree on the operation anchor, which is a structural error rather than a per-claim failure the allow-skip path should silently swallow.
 
 ### Eligibility Rule
 
-The prover tip rewards the proof that first made the withdrawal consumable.
+The Pool uses a first-capture-or-first-valid-claim model for prover rewards.
 
-For a withdrawal at position `P`, the eligible reward bucket is the smallest accepted proof length `L` such that:
+The recommended path is for a prover to capture the checkpoint with `prepareFirstProver` / `recordFirstProver` around the Rollup proof submission. For a given message, the controlling capture is the first captured checkpoint in the same epoch at or after the message checkpoint. That captured prover is the only prover allowed to claim the message's prover reward.
+
+If no first-prover capture exists at or after the message checkpoint in the same epoch, any prover with an accepted proof that covers the withdrawal may claim. The first successful valid claim consumes the reward for that `(portal, epoch, leafId)`, so later claims for the same withdrawal are rejected. This fallback keeps rewards claimable when the first prover did not register, but it is a race and should not be the primary strategy for a prover submitting an early partial proof mainly to collect tips.
+
+For a withdrawal at checkpoint position `P`, a supplied `proofLength` covers the withdrawal when:
 
 ```text
-L >= P
+proofLength >= P
 ```
+
+The claim's covered checkpoint range is:
+
+```text
+[messageCheckpointNumber, messageCheckpointNumber + (proofLength - P)]
+```
+
+The Pool first scans that covered range. If it finds a capture there, the first captured checkpoint wins and the claimant must be that captured prover.
+
+If the covered range has no capture, the Pool scans the rest of the message's epoch. If it finds a later same-epoch capture, the claim is rejected; the claimant must either be the captured prover and claim with a long enough `proofLength`, or wait for the fallback path only when no same-epoch capture exists.
 
 Example:
 
 ```text
-Withdrawal position P = 10
-
-Accepted proof lengths:
-L = 8   -> does not include position 10
-L = 12  -> first proof that includes position 10
-L = 20  -> also includes position 10
+Withdrawal position P = 10 (checkpoint = 40)
+claim.proofLength = 12 (checkpoint = 42)
+last checkpoint in epoch = 47
 ```
 
-The eligible bucket is therefore:
+If checkpoint 42 was captured by prover A, and checkpoints 40 and 41 have no capture, prover A is eligible to claim; all other provers are rejected.
 
-```text
-L = 12
-```
+If prover A did not use the capture path, and instead checkpoint 45 was captured by another prover in the same epoch, then a `claim.proofLength = 12` claim covering checkpoints up to a lower checkpoint (like 42) is still rejected. The first-prover capture at checkpoint 45 has priority for all claims on checkpoints 40 through 45.
 
-Later proofs that also contain the withdrawal do not receive the withdrawal's prover tip, because they did not make the withdrawal consumable earlier.
-
-The claimant supplies `proofLength` explicitly because the eligible proof length can be greater than the checkpoint position `P` that emitted the message. The Pool validates that this supplied length is the first submitted length covering `P`.
+If no same-epoch capture exists at or after checkpoint 40, any prover submitted a proof for checkpoints 40–47 may claim the reward.
 
 ### Eligibility Verification
 
-1. Confirm the epoch is closed:
-
-```solidity
-epoch = claim.subsidyContext.epochNumber;
-Rollup.getCurrentEpoch() > epoch
-```
-
-This ensures the set of provers that submitted the eligible proof length is final, so the Pool can compute each prover's proportional share using a stable `subEpoch[L]`.
-
-2. Derive the checkpoint position `P` from `claim.subsidyContext.messageLeafIndex` within the epoch tree:
-
-```solidity
-checkpointIndex = claim.subsidyContext.messageLeafIndex >> (claim.path.length - OUT_HASH_TREE_HEIGHT);
-P = checkpointIndex + 1;
-```
-
-3. Validate that the supplied `proofLength` is the smallest submitted length covering `P`:
-
-- check `claim.proofLength <= MAX_CHECKPOINTS_PER_EPOCH`
-- check `claim.proofLength >= P`
-- check `subEpoch[claim.proofLength].summedShares > 0`
-- check `Outbox.epochs[epoch].roots[L' - 1] == 0` for every `L'` in `[P, claim.proofLength - 1]`
-
-> **Why check `Outbox.epochs[epoch].roots[L' - 1] == 0`?**
-> `subEpoch[length]` is updated for every accepted proof submission of that length. However, `Outbox.epochs[epoch].roots[length - 1]` is only written when the proof extends the currently proven tip of the epoch. So if a shorter proof is submitted after a longer proof, subEpoch[length] will record the prover id, but roots[length - 1] in the Outbox will remain zero.
-
-4. Verify that the prover is in the set:
-
-```solidity
-getHasSubmitted(epoch, claim.proofLength, prover)
-```
-
-5. Ask the Portal to validate the prover-claim context:
+1. Ask the Portal to validate the prover-claim context:
 
 ```solidity
 (messageContent, portalContext) = portal.validateProverClaimContext(claim.claimData);
 ```
 
-For an Oxide-style Portal, this validation includes verifying the TEE signature associated with the withdrawal.
+For an Oxide-style Portal, this validation includes verifying the TEE signature associated with the withdrawal. The Portal parses the Portal-specific claim data and returns the message content and the prover reward context.
 
-The Portal parses the Portal-specific claim data and returns the message content and the prover reward context.
-
-The Pool reconstructs the standard `L2ToL1Msg` envelope from registered Portal metadata, then checks the Portal-confirmed reward context:
+2. Verify that the reconstructed message was inserted into the Outbox at the claimed epoch and leaf:
 
 ```solidity
 message = L2ToL1Msg({
@@ -282,52 +255,97 @@ message = L2ToL1Msg({
   content: messageContent
 });
 
-require(portalContext == claim.subsidyContext);
+MerkleLib.verifyMembership(path, hash(message), messageLeafIndex, epochRoot);
 ```
 
-6. Verify that the reconstructed message was inserted into the Outbox at the claimed epoch and leaf, and that the leaf belongs to the claimed checkpoint:
+3. Derive the checkpoint index from `claim.subsidyContext.messageLeafIndex` within the epoch tree and verify that the leaf belongs to the claimed checkpoint:
 
 ```solidity
-OUTBOX.verifyMembership(message, Epoch.wrap(epoch), claim.subsidyContext.messageLeafIndex, claim.path);
-require(checkpointNumberForLeaf(claim.subsidyContext.messageLeafIndex) == claim.subsidyContext.checkpointNumber);
+checkpointIndex = claim.subsidyContext.messageLeafIndex >> (claim.path.length - OUT_HASH_TREE_HEIGHT);
+firstCheckpointInEpoch = claim.subsidyContext.checkpointNumber - checkpointIndex;
+require(epochOf(firstCheckpointInEpoch) == claim.subsidyContext.epochNumber);
+require(firstCheckpointInEpoch == INITIAL_CHECKPOINT_NUMBER || epochOf(firstCheckpointInEpoch - 1) < claim.subsidyContext.epochNumber);
+```
+
+The leaf index encodes both the checkpoint position inside the epoch out-hash tree and the message position below that checkpoint. Once the checkpoint index is derived from the high bits of the leaf index, subtracting it from `checkpointNumber` gives the candidate first checkpoint of the epoch. The Pool checks that this candidate is in the claimed epoch and that its predecessor is in an earlier epoch. That proves the candidate is the epoch boundary, so the derived checkpoint index and claimed `checkpointNumber` are bound to the same epoch layout that produced the Outbox root.
+
+4. Validate the supplied `proofLength` and prover eligibility:
+
+```solidity
+P = checkpointIndex + 1;
+require(claim.proofLength >= P);
+
+proofCheckpointNumber = messageCheckpointNumber + claim.proofLength - P;
+require(epochOf(proofCheckpointNumber) == claim.subsidyContext.epochNumber);
+```
+
+`P` is the 1-indexed checkpoint position of the message inside the epoch. A proof of length below `P` cannot cover the message. The computed `proofCheckpointNumber` is the last checkpoint covered by the claimed proof; requiring it to remain in `claim.subsidyContext.epochNumber` prevents a prover from using a cross-epoch proof length or a later-epoch capture to claim a reward from this epoch.
+
+```solidity
+for checkpoint in [messageCheckpointNumber, proofCheckpointNumber] {
+  firstProver = firstProvers[checkpoint];
+  if (firstProver != address(0)) {
+    require(firstProver == prover);
+    return;
+  }
+}
+```
+
+The first scan covers exactly the checkpoints made available by the claimed proof, starting at the message checkpoint. If any checkpoint in that range has a recorded first prover, the earliest such capture controls the reward and only that recorded prover may claim it. The function can return immediately because `recordFirstProver` already checked that the recorded prover submitted the proof for that captured checkpoint.
+
+```solidity
+maxCheckpointInEpoch = messageCheckpointNumber + MAX_CHECKPOINTS_PER_EPOCH - P;
+for checkpoint in [proofCheckpointNumber + 1, maxCheckpointInEpoch] {
+  firstProver = firstProvers[checkpoint];
+  if (firstProver != address(0)) {
+    require(epochOf(checkpoint) > claim.subsidyContext.epochNumber);
+    break;
+  }
+}
+```
+
+If the claimed proof range has no capture, the Pool still has to check whether a later checkpoint in the same epoch was captured. A later same-epoch capture means the claimant used too short a `proofLength`; the captured prover must claim with a proof length that reaches that checkpoint. When the first recorded capture found is in a later epoch, the scan can stop because captures from later epochs do not control rewards for this message epoch.
+
+```solidity
+require(getHasSubmitted(epoch, claim.proofLength, prover));
+```
+
+If no same-epoch first-prover capture controls the message, the fallback rule is first-valid-claim-wins. The claimant must still be a prover that the Rollup recorded for the claimed `(epoch, proofLength)`, so a random address cannot claim an uncaptured reward.
+
+5. Check the Portal-confirmed reward context:
+
+```solidity
+require(portalContext == claim.subsidyContext);
 ```
 
 ### Reward Attribution
 
-1. Retrieve the reward bucket:
+Each withdrawal prover reward is paid at most once.
 
-```solidity
-subEpoch = RewardLib.subEpoch[claim.proofLength]
-```
-
-2. Compute prover's share:
+For a successful claim, the claimant receives the full prover tip committed in the Portal message plus the full prover subsidy returned by the selected SubsidyManager:
 
 ```text
-proverShareFraction = subEpoch.shares[prover] / subEpoch.summedShares;
+claimableTip = portalContext.tip
+claimableSubsidy = extraProverSubsidy
 ```
 
-3. Split the reward proportionally:
-
-```text
-claimableTip = proverTip * proverShareFraction
-claimableSubsidy = extraProverSubsidy * proverShareFraction
-```
+If first-prover capture applies, only the controlling captured prover can receive that reward, and only through a claim whose `proofLength` covers the captured checkpoint. If no same-epoch capture applies at or after the message checkpoint, the reward goes to the first prover who submits a valid claim for the message.
 
 ### Claim Tracking
 
-The Pool is tied to a specific Rollup/Outbox version, so it can compute the same leaf id as the Outbox, which is unique within an epoch:
+The Pool is tied to a specific Rollup/Outbox version, so it can compute a leaf id that is unique within an epoch:
 
 ```solidity
-leafId = computeLeafId(message, claim.subsidyContext.messageLeafIndex);
+leafId = (1 << claim.path.length) + claim.subsidyContext.messageLeafIndex;
 ```
 
-The Pool tracks claims per `(portal, epoch, leafId, prover)`:
+The Pool tracks claims per `(portal, epoch, leafId)`:
 
 ```solidity
-mapping(address portal => mapping(uint256 epoch => mapping(bytes32 leafId => mapping(address prover => bool)))) claimed;
+mapping(address portal => mapping(uint256 epoch => mapping(uint256 leafId => bool))) claimed;
 ```
 
-This prevents the same prover from claiming the same withdrawal reward more than once, while still allowing multiple provers with shares in the eligible reward bucket to claim their proportional rewards. Including `portal` prevents one Portal from invalidating another Portal's message or colliding with another Portal's `leafId`.
+This prevents the same withdrawal prover reward from being released more than once. Including `portal` prevents one Portal from invalidating another Portal's message or colliding with another Portal's `leafId`.
 
 Prover reward claims are independent of the withdrawal finalization path. If the owner finalizes directly through the Portal, eligible provers can still claim the prover tip because the proof already made the withdrawal consumable.
 
@@ -354,35 +372,47 @@ SubsidyManager releases prover subsidies:
 subsidyManager.release(token, totalSubsidy, prover);
 ```
 
-### Optional First-Prover Capture
+### First-Prover Capture
 
-A prover can optionally prove that it was the first prover to submit a proof for a given epoch and proof length. This is an atomic route that uses transient storage, so both calls must happen in the same transaction as the proof submission:
+A prover can register that they were the first to submit a checkpoint. This is the recommended path when claiming withdrawal prover tips is a main reason for submitting an early partial proof. The process is atomic and uses transient storage, so both Pool calls must occur in the same transaction as the proof submission:
 
 ```text
-Pool.prepareFirstProver(epoch, L, prover)
+Pool.prepareFirstProver(checkpointNumber, prover)
 Rollup.submitEpochRootProof(...)
-Pool.recordFirstProver(epoch, L, prover)
+Pool.recordFirstProver(checkpointNumber, proofLength, prover)
 ```
 
-`prepareFirstProver` checks that no proof of length `L` has been submitted yet:
+`prepareFirstProver` checks that the checkpoint has not yet been proven:
 
 ```solidity
-require(subEpoch[L].summedShares == 0);
-tstore(firstProverKey(epoch, L, prover), true);
+require(rollup.getProvenCheckpointNumber < checkpointNumber);
+tstore(firstProverKey(checkpointNumber, prover), true);
 ```
 
-`recordFirstProver` checks that the transient flag was set, that the prover submitted the proof, and that no first prover has already been recorded:
+`recordFirstProver` checks that the transient flag was set, that the proven checkpoint just advanced to the captured checkpoint, and that no first prover has already been recorded for that checkpoint:
 
 ```solidity
-require(tload(firstProverKey(epoch, L, prover)) == true);
-require(getHasSubmitted(epoch, L, prover));
-require(firstProvers[epoch][L] == 0);
-firstProvers[epoch][L] = prover;
+require(tload(firstProverKey(checkpointNumber, prover)) == true);
+require(rollup.getProvenCheckpointNumber == checkpointNumber);
+require(getHasSubmitted(epoch, proofLength, prover));
+require(firstProvers[checkpointNumber] == 0);
+firstProvers[checkpointNumber] = prover;
 ```
 
-If `firstProvers[epoch][L]` is set, that prover is entitled to the full prover tip and prover subsidy for withdrawals whose eligible reward bucket is `L`. Other provers at the same length cannot claim a share of those rewards.
+If `firstProvers[checkpointNumber]` is set, that prover is entitled to the full prover tip and prover subsidy for withdrawals made available by that checkpoint. Other provers who submitted the same checkpoint cannot claim a share of those rewards.
 
-This route is optional. If the first prover does not use it before submitting the proof, later provers cannot retroactively mark themselves as first because `subEpoch[L].summedShares` is already non-zero. In that case, prover rewards for length `L` fall back to the normal pro-rata split by shares.
+If the first prover does not use it while submitting the proof, later provers cannot retroactively mark themselves as first, because the epoch has already progressed
+past the checkpoint. In such cases, the prover rewards for that checkpoint may be claimed by another prover who is captured at a later checkpoint within the same epoch, or by whoever claims them first if no first-prover capture occurs.
+
+It is in the prover's best interest to use the sandwich approach:
+
+```text
+prepareFirstProver
+submitEpochRootProof
+recordFirstProver
+```
+
+when claiming the tip is the main reason to submit an expensive partial proof early. If another prover already proved the checkpoint, `prepareFirstProver` fails before the epoch proof is submitted. That avoids spending the proof-submission gas only to discover later that the prover cannot claim the reward.
 
 ---
 
@@ -611,7 +641,7 @@ Under this policy, the selected SubsidyManager only pays what is needed to bring
 
 If the SubsidyManager increases the target after a withdrawal was created, older withdrawals can receive a higher subsidy if budget and caps allow it. If the selected SubsidyManager does not fund the difference, the withdrawal is still processable by any processor willing to accept the lower reward.
 
-For prover rewards, the same policy can top up the withdrawal's total prover reward bucket, not each prover individually. The resulting reward is split pro rata using the same `shares / summedShares` ratio (`proverShareFraction`) as the user-funded prover tip:
+For prover rewards, the same policy can top up the withdrawal's total prover reward. The subsidy is paid with the user-funded prover tip to the single prover who is eligible under the first-capture-or-first-valid-claim rule:
 
 ```solidity
 proverSubsidy =
@@ -620,7 +650,7 @@ proverSubsidy =
     maxProverSubsidy[portal][operationSelector]
   )
 
-claimable = proverSubsidy * proverShareFraction
+claimable = proverTip + proverSubsidy
 ```
 
 An example SubsidyManager using this policy configures:
@@ -691,28 +721,25 @@ minProcessorReward
 
 ## Prover Economics
 
-For a prover to profit from submitting an early partial proof, the expected reward should exceed the proof submission and claim costs.
+For a prover to profit from submitting an early partial proof, the expected reward should exceed the proof submission and claim costs. The economic model assumes the prover uses first-prover capture around the proof submission:
 
-For a candidate proof length `L`, the prover first determines which withdrawals would become eligible for rewards if that proof were submitted.
+```text
+prepareFirstProver
+submitEpochRootProof
+recordFirstProver
+```
 
-Withdrawals that are already covered by an earlier eligible proof length do not contribute reward to length `L`.
+For a candidate proof length `L`, the prover determines which withdrawals have message checkpoints covered by that proof and whose controlling capture would be the prover's captured checkpoint. The prover can claim those withdrawals with a `proofLength` that reaches the captured checkpoint.
 
-The maximum claimable reward for a proof length is:
+The maximum claimable reward for the captured proof is:
 
 ```text
 maximumClaimableReward = sum(proverTip + extraProverSubsidy)
 ```
 
-over withdrawals whose eligible reward bucket would be `L`.
+over withdrawals controlled by the prover's captured checkpoint.
 
-The prover should then estimate its share of that reward:
-
-```text
-existingShares = RewardLib.subEpoch[L].summedShares
-myShares = shares contributed by the new proof
-expectedShareFraction = myShares / (existingShares + myShares)
-expectedReward = expectedShareFraction * maximumClaimableReward
-```
+The fallback first-valid-claim-wins path is ignored for planning purposes because it is race-prone and does not protect the prover's proof-submission cost.
 
 The proof is profitable when:
 
@@ -724,17 +751,15 @@ where:
 
 ```text
 proofSubmissionCost = gas_submitEpochRootProof * tokenPricePerGas
-claimCost = gas_claimProverRewards * tokenPricePerGas
+claimCost = gas_processProverClaims * tokenPricePerGas
 ```
 
 Gas estimates:
 
 ```text
 Rollup.submitEpochRootProof ≈ 1.8M gas
-Pool.claimProverRewards = TBD
+Pool.processProverClaims = TBD
 ```
-
-Note that the exact claim amount cannot be known in advance. Additional provers may submit proofs of the same eligible length before the epoch closes, increasing `summedShares` and reducing each prover's eventual reward share.
 
 ---
 
@@ -849,8 +874,8 @@ A component can provide a marketplace or relay layer where users publish prepare
   - Query prover subsidies and enforce `minProverReward` before continuing.
   - Call `validateProverClaimContext`, reconstruct the `L2ToL1Msg`, and compare the returned `RewardContext` against the caller-supplied context.
   - Verify the `L2ToL1Msg` is included in the claimed Outbox leaf/checkpoint.
-  - Validate shortest-proof eligibility and prover shares.
-  - Compute `leafId` and track claims by `(portal, epoch, leafId, prover)`.
+  - Validate first-prover capture eligibility, then fall back to first-valid-claim eligibility.
+  - Compute `leafId` and track claims by `(portal, epoch, leafId)`.
   - Batch-release prover tips and subsidies after successful claims.
 - Create an example SubsidyManager.
   - Support processor and prover reward targets.

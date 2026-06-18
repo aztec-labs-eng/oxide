@@ -59,7 +59,7 @@ async function main() {
 
   console.log(`Submitting portal.refundWithdrawal on L1 (withdrawal index ${withdrawalIndex})...`);
   const { txHash } = await l1Ops.refundPublishedWithdrawal(
-    { portal, node, signer: teeSigner, contract: l2Token.address },
+    { portal, node, signer: teeSigner, l2Token: l2Token.address },
     { txHash: burnTxHash, withdrawalIndex },
     { waitForReceipt: true },
   );

@@ -2,7 +2,7 @@ import type { Address, PublicClient, WalletClient } from 'viem';
 
 import { RegistryAbi, RegistryBytecode, RegistryLinkReferences } from '../artifacts.js';
 import { deployContract } from './deploy_contract.js';
-import { deployStealthDepositFactory } from './deploy_stealth_deposit_factory.js';
+import { deploySIPAFactory } from './deploy_sipa_factory.js';
 import { linkBytecode } from './link_bytecode.js';
 
 export async function deployRegistry(
@@ -11,9 +11,9 @@ export async function deployRegistry(
   verifier: Address,
   domainOwner: Address,
 ): Promise<Address> {
-  const factoryAddress = await deployStealthDepositFactory(walletClient, publicClient);
+  const factoryAddress = await deploySIPAFactory(walletClient, publicClient);
   const registryBytecode = linkBytecode(RegistryBytecode, RegistryLinkReferences, {
-    StealthDepositFactory: factoryAddress,
+    SIPAFactory: factoryAddress,
   });
   return deployContract(walletClient, publicClient, RegistryAbi, registryBytecode, [verifier, domainOwner]);
 }

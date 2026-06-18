@@ -5,7 +5,7 @@ This document defines the Oxide relayer: permissionless software that watches pu
 - **Deposits**: deploy and sweep SIPA contracts, routing funds through the deposit pool into the Aztec inbox.
 - **Withdrawals**: finalize L2 -> L1 withdrawal-shaped operations through Atlatl's Pool once the relevant L2 message is consumable.
 
-Terminology: a **SIPA** (Segregated Incoming Payment Address) is the counterfactual L1 address a sender deposits to; the **SIPA Contract** is the contract deployed there (named `StealthDeposit` in the current code); the **SIPA Resolver** resolves a name to a SIPA and publishes information for relayers on L2.
+Terminology: a **SIPA** (Segregated Incoming Payment Address) is the counterfactual L1 address a sender deposits to; the **SIPA Contract** is the contract deployed there; the **SIPA Resolver** resolves a name to a SIPA and publishes information for relayers on L2.
 
 The system is designed such that:
 
@@ -98,12 +98,12 @@ The public env registry is shared with clients. Each per-version entry must incl
 portal
 l2Token
 rollupVersion
-enclaveUrl
+teeEndpoint
 registry
 l2Publisher
 ```
 
-Some of these fields already exist in the current per-version deploy tuple (`portal`, `l2Token`, `rollupVersion`, `enclaveUrl`). The relayer work adds the SIPA registry and L2 Publisher fields to the published registry.
+Some of these fields already exist in the current per-version deploy tuple (`portal`, `l2Token`, `rollupVersion`, `teeEndpoint`). The relayer work adds the SIPA registry and L2 Publisher fields to the published registry.
 
 Operator-local runtime config includes:
 
@@ -151,7 +151,6 @@ LogCursor {
 }
 
 KnownSipa {
-  registry
   l2Publisher
   l2LogId
   resolver            // optional; omitted when multiple registered resolvers match the tuple
@@ -269,7 +268,7 @@ The L1 transaction is a multicall:
 
 ```solidity
 registry.deployDeposit(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager);
-StealthDeposit(depositAddress).sweep(token, relayer);
+SIPA(depositAddress).sweep(token, relayer);
 ```
 
 The relayer address passed to `sweep` is the submitter EOA or a configured reward receiver. The relayer only submits if the deposit address still has a sweepable token balance immediately before signing.

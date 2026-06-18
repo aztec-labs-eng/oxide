@@ -7,8 +7,10 @@ import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {MessageHashUtils} from "@oz/utils/cryptography/MessageHashUtils.sol";
 
-/// @notice CREATE2 deployed contract predicted by the resolver and deployed by a relayer used to deposit to Aztec L2.
-contract StealthDeposit {
+/// @notice A SIPA (Segregated Incoming Payment Address) is the counterfactual L1 address a sender pays into; the
+/// resolver predicts it and a relayer deploys this contract there. The SIPA contract holds the received funds until
+/// it is swept into the Aztec L2 by a relayer.
+contract SIPA {
   using SafeERC20 for IERC20;
 
   error EmptyBalance();

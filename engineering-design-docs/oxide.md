@@ -545,7 +545,7 @@ A Noir circuit and the TEE together perform these four checks (both are anchored
 
 2. **Non-spend.** The circuit and the TEE each derive every note's nullifier and prove it is absent from the frozen tip's nullifier tree.
 
-3. **Value conservation.** A single proof can refund several of the owner's notes at once.
+3. **Value conservation.** A single proof can refund several notes at once.
    The circuit and the TEE each sum the verified notes' amounts and assert the result equals the `amount` public input the portal releases.
    Recomputing it on both sides prevents a prover from inflating the payout beyond the face value of the notes actually checked.
 

@@ -1,26 +1,39 @@
 use aztec::macros::aztec;
 
+pub mod sipa_note;
+
 #[aztec]
 pub contract Publisher {
+    use crate::sipa_note::SIPANote;
     use aztec::{
         macros::{functions::{external, internal}, storage::storage},
+        messages::message_delivery::MessageDelivery,
         protocol::{address::{AztecAddress, EthAddress}, hash::sha256_to_field, traits::ToField},
+        state_vars::{Owned, PrivateSet},
     };
     use oxide_lib::content_hash::compute_stealth_recipient_hash;
 
     pub global CREATION_ARGS_PUBLISHING_TAG: Field =
         sha256_to_field("depositCreationArgs".as_bytes());
 
+    #[storage]
+    struct Storage<Context> {
+        notes: Owned<PrivateSet<SIPANote, Context>, Context>,
+    }
+
     #[external("private")]
-    fn publish_resolution_and_create_reminder(
+    fn publish_resolution(
         recipient: AztecAddress,
-        shared_secret: Field,
+        message_secret: Field,
         recovery_address: EthAddress,
         deposit_pool: EthAddress,
         subsidy_manager: EthAddress,
     ) {
-        // TODO: Add reminder note and check that this skeleton is correct.
-        let recipient_hash = compute_stealth_recipient_hash(shared_secret, recipient);
+        // A note that informs the `recipient` about the existence of the SIPA contract.
+        let note = SIPANote { message_secret };
+        self.storage.notes.at(recipient).insert(note).deliver(MessageDelivery.ONCHAIN_UNCONSTRAINED);
+
+        let recipient_hash = compute_stealth_recipient_hash(message_secret, recipient);
 
         let mut creation_args_publishing = BoundedVec::new();
         creation_args_publishing.push(CREATION_ARGS_PUBLISHING_TAG);
