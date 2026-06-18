@@ -59,7 +59,7 @@ async function main() {
   console.log(`Refunding frozen deposit ${amount} for ${alias} → L1 ${l1Recipient.toString()}`);
 
   const { txHash } = await l1Ops.refundFrozenDeposit(
-    { portal, node, signer: teeSigner, contract: l2Token.address },
+    { portal, node, signer: teeSigner, l2Token: l2Token.address },
     {
       l1Recipient,
       amount,

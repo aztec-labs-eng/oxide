@@ -8,6 +8,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { BlockHash } from '@aztec/stdlib/block';
 
+import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/constants.js';
 import { type PortalContext, TeeSignedData } from '@oxide/oxide-lib/types.js';
 
 /**
@@ -105,18 +106,6 @@ export function buildWithdrawalFinalDigest(input: {
 // `sha256(domain_byte || publicInputs)` — same domain byte the L1 portal prepends.
 // ---------------------------------------------------------------------------
 
-/**
- * Public-input layout the L1 portal rebuilds for `TEEPortal.refundFrozenNotes`, and the same
- * layout the `frozen_notes_refund` Noir circuit exposes as `pub` parameters:
- *
- * ```
- * [chainId, rollupVersion, contractAddress, archiveRoot, amount, processorTip, l1Recipient,
- *  n_0, ..., n_{nullifierCount - 1}]
- * ```
- *
- * `nullifiers` is padded with `Fr.zero()` to `nullifierCount` slots — `0` is the canonical padding
- * sentinel (the L1 portal treats trailing zeros as inactive and the circuit emits 0 for unused slots).
- */
 export function buildFrozenNotesRefundFinalDigest(input: {
   portal: PortalContext;
   archiveRoot: Fr;
@@ -124,19 +113,16 @@ export function buildFrozenNotesRefundFinalDigest(input: {
   processorTip: bigint;
   l1Recipient: EthAddress;
   nullifiers: Fr[];
-  // The number of nullifiers that can be escaped in a single proof. The size of the above `nullifiers`
-  // array must be less than or equal to this number.
-  nullifierCount: number;
 }): {
   publicInputs: Fr[];
   finalDigest: Buffer32;
 } {
-  if (input.nullifiers.length > input.nullifierCount) {
+  if (input.nullifiers.length > MAX_FROZEN_NOTES_PER_REFUND) {
     throw new Error(
-      `Frozen-notes public inputs: ${input.nullifiers.length} nullifiers exceeds slot count ${input.nullifierCount}`,
+      `Frozen-notes public inputs: ${input.nullifiers.length} nullifiers exceeds slot count ${MAX_FROZEN_NOTES_PER_REFUND}`,
     );
   }
-  const padded = input.nullifiers.concat(Array(input.nullifierCount - input.nullifiers.length).fill(Fr.zero()));
+  const padded = input.nullifiers.concat(Array(MAX_FROZEN_NOTES_PER_REFUND - input.nullifiers.length).fill(Fr.zero()));
   const publicInputs = [
     new Fr(input.portal.l1ChainId),
     new Fr(input.portal.rollupVersion),
@@ -154,16 +140,6 @@ export function buildFrozenNotesRefundFinalDigest(input: {
   return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };
 }
 
-/**
- * Public-input layout the L1 portal rebuilds for `TEEPortal.refundFrozenDeposit`, and the same
- * layout the `frozen_deposit_refund` Noir circuit exposes as `pub` parameters:
- *
- * ```
- * [chainId, rollupVersion, l1Portal, archiveRoot, amount, processorTip, l1Recipient, siloedNullifier]
- * ```
- *
- * One deposit per proof — the circuit is single-message by design, so no padding is involved.
- */
 export function buildFrozenDepositRefundFinalDigest(input: {
   portal: PortalContext;
   archiveRoot: Fr;

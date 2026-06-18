@@ -9,10 +9,10 @@ import { CompleteAddress } from '@aztec/stdlib/contract';
 import { NullifierLeafPreimage } from '@aztec/stdlib/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
-import { FROZEN_NOTES_REFUND_NULLIFIER_COUNT } from '@oxide/oxide-lib/constants.js';
+import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/constants.js';
 import { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
 
-export { FROZEN_NOTES_REFUND_NULLIFIER_COUNT };
+export { MAX_FROZEN_NOTES_PER_REFUND };
 
 /**
  * Per-note witness fed into the refund circuit. `amount === 0n` marks the slot as padding.
@@ -79,7 +79,7 @@ export interface FrozenNotesRefundProofInput {
   l1Recipient: EthAddress;
   blockHeader: BlockHeader;
   blockHeaderArchiveSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
-  notes: Tuple<RefundInputNote, typeof FROZEN_NOTES_REFUND_NULLIFIER_COUNT>;
+  notes: Tuple<RefundInputNote, typeof MAX_FROZEN_NOTES_PER_REFUND>;
 }
 
 export interface FrozenNotesRefundProofOptions {

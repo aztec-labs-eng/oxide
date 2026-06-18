@@ -114,16 +114,11 @@ export async function withdrawPublished(
 /**
  * L1 finalize for the frozen-withdraw path. Self-contained: computes the L2 -> L1 membership
  * witness, signs the frozen withdrawal finalisation, and submits `TEEPortal.refundWithdrawal`.
- *
- * Caller must have already frozen the portal AND proven the burn block before the freeze so
- * the freeze archive includes the burn. `archiveRoot` defaults to `portal.getFreezeArchive()`.
  */
 export async function refundWithdrawal(
   ctx: L1SubmitContext,
   args: {
     initiation: WithdrawInitiation;
-    /** Root of the archive captured by the frozen portal. Defaults to `portal.getFreezeArchive()`. */
-    archiveRoot?: Fr;
     /** Index of the withdrawal to finalize within `initiation.tokenOperation.withdrawals`. A burn tx may emit
      *  multiple withdrawals; the caller must pick one explicitly. */
     withdrawalIndex: number;
@@ -134,7 +129,7 @@ export async function refundWithdrawal(
     ctx,
     {
       ...(await fromInitiation(args.initiation, args.withdrawalIndex)),
-      archiveRoot: await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot),
+      archiveRoot: await ctx.portal.getFreezeArchive(),
       frozen: true,
     },
     options,
@@ -151,8 +146,6 @@ export async function refundPublishedWithdrawal(
   args: {
     /** Hash of the L2 transaction that published and burned the withdrawal. */
     txHash: TxHash;
-    /** Root of the archive captured by the frozen portal. Defaults to `portal.getFreezeArchive()`. */
-    archiveRoot?: Fr;
     /** Index of the published withdrawal entry to finalize. A burn tx may emit multiple
      *  withdrawals; the caller must pick one explicitly. */
     withdrawalIndex: number;
@@ -163,34 +156,19 @@ export async function refundPublishedWithdrawal(
     ctx,
     {
       ...(await fromPublished(ctx.node, args.txHash, args.withdrawalIndex)),
-      archiveRoot: await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot),
+      archiveRoot: await ctx.portal.getFreezeArchive(),
       frozen: true,
     },
     options,
   );
 }
 
-/**
- * Frozen-notes refund on the already-frozen portal. Self-contained: builds the TEE-signed
- * finalisation + real refund Noir proof for `owner`'s chosen `notes` (see
- * {@link buildFrozenNotesRefundProof}) and submits `TEEPortal.refundFrozenNotes`. On success the
- * portal recovers the TEE signature, verifies the proof, and transfers the spent amount of
- * underlying ERC20 to `l1Recipient`.
- *
- * Callers pick which notes to escape — enumerate via `getFrozenNotesRefundCandidates` and optionally
- * filter — and supply the per-note spend-metadata resolver. `archiveRoot` defaults to
- * `portal.getFreezeArchive()`.
- */
 export async function refundFrozenNotes(
   ctx: L1SubmitContext,
   args: {
-    /** Root of the archive the proof verifies against. Defaults to `portal.getFreezeArchive()`. */
-    archiveRoot?: Fr;
-    /** L2 account whose notes are being escaped. */
-    owner: AztecAddress;
     l1Recipient: EthAddress;
-    /** Notes to escape, in spend order. Enumerate via `getFrozenNotesRefundCandidates`. */
-    notes: NullificationEffectData[];
+    /** Note that notes may mix multiple owners as each is validated against its own owner's keys. */
+    notesToRefund: NullificationEffectData[];
     resolveSpendMetadata: SpendMetadataResolver;
     /** User-funded tip the L1 portal deducts from the refund amount. Defaults to 0n. */
     processorTip?: bigint;
@@ -198,19 +176,18 @@ export async function refundFrozenNotes(
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   const processorTip = args.processorTip ?? 0n;
-  const archive = await resolveArchive(ctx.node, await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot));
+  const archive = await resolveArchive(ctx.node, await ctx.portal.getFreezeArchive());
   const { proof, finalization } = await buildFrozenNotesRefundProof(ctx.portal, {
     node: ctx.node,
     signer: ctx.signer,
-    contract: ctx.contract,
+    l2Token: ctx.l2Token,
     archive,
-    owner: args.owner,
     l1Recipient: args.l1Recipient,
     processorTip,
-    notes: args.notes,
+    notes: args.notesToRefund,
     resolveSpendMetadata: args.resolveSpendMetadata,
   });
-  const amount = args.notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
+  const amount = args.notesToRefund.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
   return await ctx.portal.refundFrozenNotes(
     args.l1Recipient,
     amount,
@@ -222,22 +199,9 @@ export async function refundFrozenNotes(
   );
 }
 
-/**
- * Frozen-deposit refund on the already-frozen portal. Self-contained: builds the TEE-signed
- * finalisation + real Noir proof for a single L1->L2 deposit that never landed on L2 before the
- * portal froze, and submits `TEEPortal.refundFrozenDeposit`. On success the portal recovers
- * the TEE signature, verifies the proof, marks the claim nullifier spent in the shared
- * `$isRefundNullifierSpent` map, and transfers `amount` of underlying ERC20 to `l1Recipient`.
- *
- * `archiveRoot` defaults to `portal.getFreezeArchive()`. The caller must supply the original
- * deposit's `(messageSecret, l2Recipient, amount, messageKey, messageLeafIndex)` plus the
- * `l2Recipient`'s address preimage and master tagging secret key for the second-factor signature.
- */
 export async function refundFrozenDeposit(
   ctx: L1SubmitContext,
   args: {
-    /** Root of the archive the proof verifies against. Defaults to `portal.getFreezeArchive()`. */
-    archiveRoot?: Fr;
     /** L1 address that will be refunded. */
     l1Recipient: EthAddress;
     /** Original deposit's locked amount. */
@@ -260,11 +224,11 @@ export async function refundFrozenDeposit(
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   const processorTip = args.processorTip ?? 0n;
-  const archive = await resolveArchive(ctx.node, await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot));
+  const archive = await resolveArchive(ctx.node, await ctx.portal.getFreezeArchive());
   const { proof, finalization } = await buildFrozenDepositRefundProof(ctx.portal, {
     node: ctx.node,
     signer: ctx.signer,
-    contract: ctx.contract,
+    l2Token: ctx.l2Token,
     archive,
     l1Recipient: args.l1Recipient,
     amount: args.amount,
@@ -290,7 +254,6 @@ export async function refundFrozenDeposit(
 export async function refundUnprocessedDeposit(
   ctx: L1SubmitContext,
   args: {
-    archiveRoot?: Fr;
     l1Recipient: EthAddress;
     amount: bigint;
     /** User-funded tip the L1 portal deducts from `amount`. Defaults to 0n. */
@@ -305,11 +268,11 @@ export async function refundUnprocessedDeposit(
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   const processorTip = args.processorTip ?? 0n;
-  const frozenArchive = await resolveArchive(ctx.node, await resolveFreezeArchiveRoot(ctx.portal, args.archiveRoot));
+  const frozenArchive = await resolveArchive(ctx.node, await ctx.portal.getFreezeArchive());
   const { proof, finalization } = await buildUnprocessedDepositRefundProof(ctx.portal, {
     node: ctx.node,
     signer: ctx.signer,
-    l2Token: ctx.contract,
+    l2Token: ctx.l2Token,
     frozenArchive,
     l1Recipient: args.l1Recipient,
     amount: args.amount,
@@ -334,13 +297,6 @@ export async function refundUnprocessedDeposit(
   );
 }
 
-// -- Helper functions ------------------------------------------------------------
-
-/** Default archive root for the frozen-path helpers when the caller omits it. */
-async function resolveFreezeArchiveRoot(portal: TEEPortalContract, override: Fr | undefined): Promise<Fr> {
-  return override ?? (await portal.getFreezeArchive());
-}
-
 /**
  * Workhorse for the four withdraw wrappers. Resolves the archive, computes the L2->L1 outbox
  * membership witness, signs the withdrawal finalisation, then dispatches to the right portal method
@@ -354,7 +310,7 @@ async function submitWithdrawal(
   const archive = await resolveArchive(ctx.node, args.archiveRoot);
   const witness = await computeWithdrawalWitness(ctx.portal, {
     node: ctx.node,
-    contract: ctx.contract,
+    l2Token: ctx.l2Token,
     txHash: args.txHash,
     l1Recipient: args.l1Recipient,
     amount: args.amount,

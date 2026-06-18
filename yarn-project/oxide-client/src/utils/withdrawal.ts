@@ -111,8 +111,7 @@ export async function computeWithdrawalWitness(
   portal: TEEPortalContract,
   args: {
     node: AztecNode;
-    /** Address of the L2 contract that emitted the burn (the `l2Sender` of the outbox message). */
-    contract: AztecAddress;
+    l2Token: AztecAddress;
     /** Hash of the L2 transaction initiating the withdraw. */
     txHash: TxHash;
     l1Recipient: EthAddress;
@@ -123,7 +122,7 @@ export async function computeWithdrawalWitness(
   },
 ) {
   const portalContext = {
-    l2Portal: args.contract,
+    l2Portal: args.l2Token,
     l1Portal: portal.address,
     rollupVersion: await portal.getRollupVersion(),
     l1ChainId: portal.getChainId(),
@@ -151,12 +150,12 @@ export async function computeWithdrawalWitness(
 /**
  * Build the anchor + ancestry-effects witness the TEE needs to sign the withdrawal finalisation,
  * then sign it. After signing, verifies the TEE's message hash matches what an L1 verifier will
- * recompute from `(contract, portal, l1Recipient, amount)` — a mismatch means the inputs were
+ * recompute from `(l2Token, portal, l1Recipient, amount)` — a mismatch means the inputs were
  * inconsistent and the on-chain call would revert. The same digest covers both `TEEPortal.withdraw`
  * and `TEEPortal.refundWithdrawal`; only the archive root differs (caller's responsibility).
  */
 export async function signWithdrawFinalization(
-  { portal, node, signer, contract }: L1SubmitContext,
+  { portal, node, signer, l2Token }: L1SubmitContext,
   args: {
     /** Hash of the L2 burn tx; used to look up ancestry-effects hints. */
     txHash: TxHash;
@@ -188,7 +187,7 @@ export async function signWithdrawFinalization(
   // root directly.
   const signerApprovalWitness = await fetchSignerApprovalWitness(
     node,
-    contract,
+    l2Token,
     signer.publicKey,
     await hints.txEffectsHints.txBlockHeader.hash(),
   );
@@ -210,7 +209,7 @@ export async function signWithdrawFinalization(
   });
 
   const portalContext = {
-    l2Portal: contract,
+    l2Portal: l2Token,
     l1Portal: portal.address,
     rollupVersion: await portal.getRollupVersion(),
     l1ChainId: portal.getChainId(),

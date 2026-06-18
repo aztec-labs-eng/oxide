@@ -39,8 +39,7 @@ export async function buildFrozenDepositRefundProof(
   args: {
     node: AztecNode;
     signer: TeeSigner;
-    /** L2 token contract address. Bound into the deposit's L1->L2 message hash. */
-    contract: AztecAddress;
+    l2Token: AztecAddress;
     /** Pinned freeze archive the proof + signature verify against. */
     archive: ArchiveRef;
     /** L1 address that will be refunded. Prover-chosen; same trust model as the frozen-notes route. */
@@ -173,7 +172,7 @@ export async function buildFrozenDepositRefundProof(
     {
       chainId: portal.getChainId(),
       rollupVersion: await portal.getRollupVersion(),
-      l2Token: args.contract,
+      l2Token: args.l2Token,
       archiveRoot: args.archive.root,
       amount: args.amount,
       processorTip: args.processorTip,
