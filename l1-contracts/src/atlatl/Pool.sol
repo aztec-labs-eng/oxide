@@ -401,7 +401,7 @@ contract Pool is Ownable {
     require(_prover != address(0), InvalidProver());
     uint256 proven = ROLLUP.getProvenCheckpointNumber();
     require(proven < _checkpointNumber, CheckpointAlreadyProven(_checkpointNumber, proven));
-    bytes32 slot = _firstProverPrepareSlot(_checkpointNumber, _prover);
+    bytes32 slot = _computeFirstProverSlot(_checkpointNumber, _prover);
     assembly {
       tstore(slot, 1)
     }
@@ -418,7 +418,7 @@ contract Pool is Ownable {
    * @param _prover Address being bound as first-to-prove.
    */
   function recordFirstProver(uint256 _checkpointNumber, uint256 _proofLength, address _prover) external {
-    bytes32 slot = _firstProverPrepareSlot(_checkpointNumber, _prover);
+    bytes32 slot = _computeFirstProverSlot(_checkpointNumber, _prover);
     uint256 prepared;
     assembly {
       prepared := tload(slot)
@@ -457,8 +457,8 @@ contract Pool is Ownable {
 
   /// @dev Transient-storage slot for the `(checkpointNumber, prover)` prepare flag. Namespacing
   ///      the slot avoids any collision with other transient uses inside this contract.
-  function _firstProverPrepareSlot(uint256 _checkpointNumber, address _prover) internal pure returns (bytes32) {
-    return keccak256(abi.encode("Pool.firstProverPrepared", _checkpointNumber, _prover));
+  function _computeFirstProverSlot(uint256 _checkpointNumber, address _prover) internal pure returns (bytes32) {
+    return keccak256(abi.encode("Pool.firstProverSlot", _checkpointNumber, _prover));
   }
 
   function _settleTo(
