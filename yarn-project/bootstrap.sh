@@ -31,8 +31,8 @@ function build {
   (cd l1-contracts && yarn generate)
   # @oxide/noir-contracts.js codegens its L2 contract bindings from noir-projects artifacts as its
   # own `build` step; the topological `foreach` below builds it before @oxide/end-to-end consumes it.
-  echo "→ Building @oxide/* workspaces (incl. @oxide/noir-contracts.js L2 bindings codegen)"
-  yarn workspaces foreach -At --include '@oxide/*' run build
+  echo "→ Building all scoped TS workspaces (incl. @oxide/noir-contracts.js L2 bindings codegen)"
+  yarn workspaces foreach -At --include '@*/*' run build
 }
 
 # Runs prettier across each workspace's `src/`.
@@ -75,34 +75,34 @@ function format {
     xargs -0 ./node_modules/.bin/prettier --log-level warn "$arg"
 }
 
-# Runs eslint across every @oxide workspace's `src/`. Each workspace has its own
+# Runs eslint across every scoped workspace's `src/`. Each workspace has its own
 # `eslint.config.js` that re-exports the shared root config; deps live at the workspace root.
 # `lint` fails fast on the first workspace that errors; `lint:fix` continues across every
 # workspace so a single failure doesn't block fixing the rest.
 function lint {
-  for pkg in $(yarn workspaces list --json | sed -n 's/.*"name":"\(@oxide\/[^"]*\)".*/\1/p'); do
+  for pkg in $(yarn workspaces list --json | sed -n 's/.*"name":"\(@[^"]*\)".*/\1/p'); do
     echo "==> lint $pkg"
     yarn workspace "$pkg" run lint
   done
 }
 
 function lint_fix {
-  yarn workspaces foreach -A --include '@oxide/*' run lint:fix
+  yarn workspaces foreach -A --include '@*/*' run lint:fix
 }
 
-# Runs the `test` script of every @oxide workspace that defines one, skipping @oxide/end-to-end
+# Runs the `test` script of every scoped workspace that defines one, skipping @oxide/end-to-end
 # (those tests live behind `test:e2e` and need their own anvil/sandbox lifecycle — see
 # `end-to-end/scripts/run_e2e_serial.sh`). Continues across workspaces on failure so a
 # broken package doesn't hide failures in the others, then exits non-zero if any package failed.
 function test_cmd {
   local failed=()
   # `yarn workspaces list --json` emits one `{location, name}` object per line. We want every
-  # @oxide/* workspace whose package.json has a `scripts.test` entry, except end-to-end.
+  # scoped workspace whose package.json has a `scripts.test` entry, except end-to-end.
   while IFS= read -r line; do
     local loc name
     loc=$(echo "$line"   | sed -n 's/.*"location":"\([^"]*\)".*/\1/p')
     name=$(echo "$line"  | sed -n 's/.*"name":"\([^"]*\)".*/\1/p')
-    case "$name" in @oxide/*) ;; *) continue ;; esac
+    case "$name" in @*/*) ;; *) continue ;; esac
     [ "$name" = "@oxide/end-to-end" ] && continue
     # Skip packages without a `test` script — quieter than letting yarn print "Command not found".
     node -e "process.exit(require('./$loc/package.json').scripts?.test?0:1)" || continue
