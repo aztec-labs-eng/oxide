@@ -21,3 +21,14 @@ export { PoolAbi, PoolBytecode } from './abis/Pool.js';
 export { SubsidyManagerAbi, SubsidyManagerBytecode } from './abis/SubsidyManager.js';
 export { TEEPortalAbi, TEEPortalBytecode } from './abis/TEEPortal.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';
+
+// Periphery: name registry + stealth-deposit resolver.
+export { MockDepositPoolAbi, MockDepositPoolBytecode } from './abis/MockDepositPool.js';
+export { RegistryAbi, RegistryBytecode, RegistryLinkReferences } from './abis/Registry.js';
+export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
+export {
+  ResolverVerifierAbi,
+  ResolverVerifierBytecode,
+  ResolverVerifierLinkReferences,
+} from './abis/ResolverVerifier.js';
+export { ZKTranscriptLibAbi, ZKTranscriptLibBytecode } from './abis/ZKTranscriptLib.js';

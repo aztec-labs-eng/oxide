@@ -63,6 +63,8 @@ export default async function globalSetup(): Promise<void> {
   });
 
   process.env.ETHEREUM_HOSTS = `http://127.0.0.1:${port}`;
+  // The name-resolution e2e talks to anvil directly (no rollup), so it reads the bare RPC URL.
+  process.env.ANVIL_RPC_URL = `http://127.0.0.1:${port}`;
   (globalThis as Record<string, unknown>)[ANVIL_GLOBAL] = child.pid;
 
   // Belt-and-suspenders cleanup paths for cases jest's globalTeardown doesn't cover:

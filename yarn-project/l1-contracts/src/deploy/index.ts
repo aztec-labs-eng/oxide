@@ -5,3 +5,13 @@ export { deployNitroValidator } from './deploy_nitro_validator.js';
 export { deployPool } from './deploy_pool.js';
 export { deploySubsidyManager } from './deploy_subsidy_manager.js';
 export { type AztecWiring, type DeployTEEPortalArgs, deployTeePortal } from './deploy_tee_portal.js';
+
+// Periphery: name registry + stealth-deposit resolver.
+export { deployContract } from './deploy_contract.js';
+export { deployMockDepositPool } from './deploy_mock_deposit_pool.js';
+export { deployRegistry } from './deploy_registry.js';
+export { deployResolverVerifier } from './deploy_resolver_verifier.js';
+export { deploySIPAFactory } from './deploy_sipa_factory.js';
+export { deployZKTranscriptLib } from './deploy_zk_transcript_lib.js';
+export { linkBytecode } from './link_bytecode.js';
+export type { LinkLibraries, LinkReferences } from './link_bytecode.js';

@@ -1,6 +1,0 @@
-# Auto-generated artifacts — written by `terraform output -json` (env-registry)
-# and the @aztec/builder ABI codegen. Owned by their generators, not by hand.
-**/src/generated/**
-*/artifacts/**
-*/dest/**
-*/abis/**
