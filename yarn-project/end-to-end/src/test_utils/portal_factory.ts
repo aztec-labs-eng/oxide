@@ -221,7 +221,6 @@ export class PortalFactory {
     const unprocessedDepositRefundVerifierAddress = await deployUnprocessedDepositRefundVerifier(l1Client);
 
     const owner = EthAddress.fromString(l1Client.account.address);
-    const subsidyManagerAddress = await deploySubsidyManager(l1Client);
     const poolAddress = await deployPool(l1Client, EthAddress.fromString(rollupAddress.toString()), owner);
     const portal = await deployTeePortal(l1Client, {
       owner,
@@ -244,6 +243,8 @@ export class PortalFactory {
       txLimit,
     });
     logger.info(`Deployed portal: ${portal.address}`);
+
+    const subsidyManagerAddress = await deploySubsidyManager(l1Client, owner, portal.address);
 
     const pool = new PoolContract(l1Client, poolAddress);
     await pool.registerPortal(portal.address, { waitForReceipt: true });

@@ -2,55 +2,89 @@
 // Copyright 2025 Aztec Labs.
 pragma solidity >=0.8.27;
 
+import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 
-/**
- * @title SubsidyManager
- * @notice Stub of the governance-controlled subsidy budget the Pool consults while processing
- *         batches. Every query returns 0 and no funds are held — actual policy (per-portal/per-
- *         operation targets, caps, budgets) lands in a follow-up PR. Exists today so the Pool can
- *         bind to a stable interface.
- */
-contract SubsidyManager is ISubsidyManager {
-  error NoSubsidyFunds();
+contract SubsidyManager is ISubsidyManager, Ownable {
+  using SafeERC20 for IERC20;
+
+  struct Config {
+    uint256 base;
+    uint256 matchBps;
+    uint256 max;
+  }
+
+  address public immutable PORTAL;
+  address public immutable POOL;
+  IERC20 public immutable TOKEN;
+
+  mapping(bytes4 selector => Config config) public $processorConfig;
+  mapping(bytes4 selector => Config config) public $proverConfig;
+
+  event ProcessorConfigSet(bytes4 indexed selector, uint256 base, uint256 matchBps, uint256 max);
+  event ProverConfigSet(bytes4 indexed selector, uint256 base, uint256 matchBps, uint256 max);
+
+  error UnauthorizedPool();
+  error WrongPortal();
+  error WrongToken();
+
+  constructor(address _owner, address _portal) Ownable(_owner) {
+    ITippedPortal portal = ITippedPortal(_portal);
+    PORTAL = _portal;
+    POOL = portal.POOL();
+    TOKEN = portal.UNDERLYING();
+  }
+
+  function setProcessorConfig(bytes4 _selector, uint256 _base, uint256 _matchBps, uint256 _max) external onlyOwner {
+    $processorConfig[_selector] = Config({base: _base, matchBps: _matchBps, max: _max});
+    emit ProcessorConfigSet(_selector, _base, _matchBps, _max);
+  }
+
+  function setProverConfig(bytes4 _selector, uint256 _base, uint256 _matchBps, uint256 _max) external onlyOwner {
+    $proverConfig[_selector] = Config({base: _base, matchBps: _matchBps, max: _max});
+    emit ProverConfigSet(_selector, _base, _matchBps, _max);
+  }
 
   function withdrawalSubsidy(
-    address, /* _portal */
-    ITippedPortal.RewardContext calldata, /* _context */
-    uint256 /* _totalProcessorSubsidy */
-  )
+    address _portal,
+    ITippedPortal.RewardContext calldata _context,
+    uint256 _totalProcessorSubsidy
+  ) external view override returns (uint256) {
+    return _computeSubsidy(_portal, $processorConfig[_context.operationSelector], _context.tip, _totalProcessorSubsidy);
+  }
+
+  function proverSubsidy(address _portal, ITippedPortal.RewardContext calldata _context, uint256 _totalProverSubsidy)
     external
-    pure
+    view
     override
     returns (uint256)
   {
-    return 0;
+    return _computeSubsidy(_portal, $proverConfig[_context.operationSelector], _context.tip, _totalProverSubsidy);
   }
 
-  function proverSubsidy(
-    address, /* _portal */
-    ITippedPortal.RewardContext calldata, /* _context */
-    uint256 /* _totalProverSubsidy */
-  )
-    external
-    pure
-    override
+  function release(IERC20 _token, uint256 _amount, address _to) external override {
+    require(msg.sender == POOL, UnauthorizedPool());
+    require(address(_token) == address(TOKEN), WrongToken());
+    _token.safeTransfer(_to, _amount);
+  }
+
+  function _computeSubsidy(address _portal, Config storage _cfg, uint256 _tip, uint256 _totalAlreadyAllocated)
+    internal
+    view
     returns (uint256)
   {
+    require(_portal == PORTAL, WrongPortal());
+    uint256 computed = _cfg.base + (_tip * _cfg.matchBps) / 10_000;
+    if (computed > _cfg.max) {
+      computed = _cfg.max;
+    }
+    uint256 availableBudget = TOKEN.balanceOf(address(this));
+    if (availableBudget >= _totalAlreadyAllocated + computed) {
+      return computed;
+    }
     return 0;
-  }
-
-  function release(
-    IERC20, /* _token */
-    uint256 _amount,
-    address /* _to */
-  )
-    external
-    pure
-    override
-  {
-    require(_amount == 0, NoSubsidyFunds());
   }
 }
