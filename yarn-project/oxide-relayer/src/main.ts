@@ -1,5 +1,9 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
+
 import type { RunConfig } from './cli/config.js';
 import { resolveEnvRegistry } from './config/env_registry.js';
+import { buildDepositL1, createNodeClient } from './deposits/clients.js';
+import { runDepositWatchers } from './deposits/watcher.js';
 import { loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 
@@ -34,10 +38,50 @@ export async function runRelayer(config: RunConfig): Promise<void> {
       console.log('submission kill switch is active; relayer will not sign or broadcast L1 transactions.');
     }
 
+    const watchers = new AbortController();
+    const deposits = config.modes.includes('deposits')
+      ? await startDepositWatchers(config, registry.publicConfig, state, watchers.signal)
+      : undefined;
+
     await waitForShutdown();
+    watchers.abort();
+    await deposits?.loop;
   } finally {
     await state.close();
   }
+}
+
+/**
+ * Build the deposit-mode clients and start the watcher poll loop. Returns the loop promise (still
+ * running) so the caller can await a clean stop after aborting. Discovery is read-only.
+ */
+async function startDepositWatchers(
+  config: RunConfig,
+  publicConfig: Awaited<ReturnType<typeof resolveEnvRegistry>>['publicConfig'],
+  state: Awaited<ReturnType<typeof openSqliteStateStore>>,
+  signal: AbortSignal,
+): Promise<{ loop: Promise<void> }> {
+  // The env registry validation guarantees these for the deposits mode.
+  const registry = publicConfig.sipaRegistry!;
+  const l2Publisher = publicConfig.l2Publisher!;
+  const node = createNodeClient(config.aztecNodeUrl);
+  const { publicClient, chainId } = await buildDepositL1(config.l1RpcUrl, node);
+
+  const loop = runDepositWatchers({
+    node,
+    publicClient,
+    store: state,
+    registry,
+    l2Publisher,
+    portal: publicConfig.portal,
+    rollupVersion: publicConfig.rollupVersion,
+    chainId,
+    resolverScope: config.resolverScope,
+    resolverAllowlist: config.resolverAllowlist.map(addr => EthAddress.fromString(addr)),
+    signal,
+    logger: message => console.warn(message),
+  });
+  return { loop };
 }
 
 function waitForShutdown(): Promise<void> {

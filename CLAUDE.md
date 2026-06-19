@@ -1,8 +1,8 @@
 # Oxide
 
-The full system design lives in [engineering-design-docs/oxide.md](./engineering-design-docs/oxide.md). Read it before making any non-trivial change — it covers the portal protocol (deposit / withdraw / freeze / refund), the TEE registration & signing flow, and the L1 / L2 / enclave trust model.
+The full system design lives in [engineering-design-docs/oxide.md](./engineering-design-docs/oxide.md). Read it before making any non-trivial change — it covers the portal protocol (deposit / withdraw / freeze / refund), the TEE registration & signing flow, and the L1 / L2 / enclave trust model. The off-chain relayer (deposit/withdrawal watchers, submitter, profitability) has its own spec in [engineering-design-docs/relayer.md](./engineering-design-docs/relayer.md).
 
-## Workflow rule: keep engineering-design-docs/oxide.md in lockstep with code
+## Workflow rule: keep the engineering-design-docs in lockstep with code
 
 Any change to:
 
@@ -12,15 +12,16 @@ Any change to:
 - `yarn-project/tee-enclave/**`, `yarn-project/tee-proxy/**` (enclave runtime, proxy), `yarn-project/oxide-lib/src/attestation/**` (attestation verification)
 - `enclave/**` (Dockerfile, build/deploy scripts, systemd units, CloudFormation)
 
-MUST be reflected in engineering-design-docs/oxide.md in the same change. If the code change is genuinely doc-irrelevant (typo fix, comment-only, test-only with no protocol impact), explicitly note that and skip the doc update — but make it a deliberate decision, not an omission.
+MUST be reflected in engineering-design-docs/oxide.md in the same change. Changes to `yarn-project/oxide-relayer/**` (relayer watchers, submitter, CLI/config) MUST instead be reflected in engineering-design-docs/relayer.md. If the code change is genuinely doc-irrelevant (typo fix, comment-only, test-only with no protocol impact), explicitly note that and skip the doc update — but make it a deliberate decision, not an omission.
 
 The project-level `Stop` hook (`.claude/settings.json`) checks `git status` and reminds you if any other file changed but no `engineering-design-docs/` doc did. Treat that reminder as blocking until you've either updated engineering-design-docs/oxide.md or recorded why no update is needed.
 
 ## Design-doc style
 
-BE EXTREMELY TERSE. DO NOT REPEAT YOURSELF. 
+BE EXTREMELY TERSE. DO NOT REPEAT YOURSELF.
 
 Design docs should progress from:
+
 - system overview, high level purpose and function
 - functional interface (what it does, inputs/outputs, how the user uses it)
 - technical design
@@ -51,7 +52,7 @@ BE EXTREMELY TERSE IN COMMENTS. DO NOTE EXHAUSTIVELY COMMENT. THE CODE SHOULD GE
 
 Do not document the same idea in two different places.
 
-Use long code comments only to explain a subtle or difficult idea. 
+Use long code comments only to explain a subtle or difficult idea.
 
 Doc comments should say what the thing is for and why it exists. Skip step-by-step implementation walkthroughs, formula reproductions, and verbatim restatements of constants.
 
@@ -67,6 +68,7 @@ Anti-patterns to avoid when writing or editing comments:
 When editing code, check that the surrounding comments still describe what the code now does. If a comment names something that was renamed or removed, fix or delete the comment in the same change — stale comments are worse than missing ones.
 
 FOR EACH COMMENT, RUN THIS TEST: if the comment:
+
 - only makes sense to someone who remembers the prior implementation
 - provides no additional information than the immediately surrounding code
 - includes anything that could be construed as fluff by a stringent reviewer

@@ -5311,8 +5311,11 @@ __metadata:
   resolution: "@oxide/oxide-relayer@workspace:oxide-relayer"
   dependencies:
     "@aztec/aztec.js": "npm:4.3.0"
+    "@aztec/ethereum": "npm:4.3.0"
     "@aztec/foundation": "npm:4.3.0"
+    "@aztec/stdlib": "npm:4.3.0"
     "@jest/globals": "npm:^30.0.0"
+    "@oxide/l1-contracts": "workspace:^"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"
     "@types/jest": "npm:^30.0.0"
