@@ -16,13 +16,11 @@ description = "Known-public oxide protocol constants and well-known test values.
 paths = [
   # Vendored / submodule code — we trust upstream review there.
   '''^l1-contracts/lib/''',
-  '''^oxide-infra/shared-l1/lib/''',
   # Oxide-side NitroValidator + CertManager forks. These embed AWS Nitro
   # root-of-trust certificate hashes (public, published by AWS) — gitleaks'
   # generic-api-key rule otherwise flags every 32-byte hex constant.
-  '''^l1-contracts/src/oxide/lib/''',
-  '''^oxide-infra/shared-l1/src/oxide/lib/''',
-  '''^l1-contracts/test/oxide/fixtures/''',
+  '''^l1-contracts/src/core/lib/''',
+  '''^l1-contracts/test/fixtures/''',
   # Compiled Noir circuits (also .gitignore'd, but allow-list in case someone
   # checks one in by accident; the hex constants inside are the circuit's own
   # verification keys, not secrets).
@@ -36,7 +34,7 @@ paths = [
 
 regexes = [
   # PORTAL_CONSTANT_SECRET_HASH — the public deposit-secret hash. Mirrored across
-  # yarn-project/tee/src/types.ts, l1-contracts/src/oxide/TEEPortal.sol, and
+  # yarn-project/tee/src/types.ts, l1-contracts/src/core/TEEPortal.sol, and
   # noir-projects/asserted_token_contract/src/content_hash.nr. Cross-language
   # constant-sync tests guard it; gitleaks would flag the 64-hex sequence
   # otherwise.
@@ -45,7 +43,7 @@ regexes = [
   # Hardhat / anvil dev mnemonics + their derived addresses are public.
   '''test test test test test test test test test test test junk''',
 
-  # Dev keys in the oxide-infra registry e2e (oxide-infra/yarn-project/end-to-end):
+  # Dev keys in the registry e2e (yarn-project/end-to-end-oxide/src/name_resolution.test.ts):
   # anvil's well-known account #0 plus a fixture domain-owner key, both only ever
   # used against the jest-spawned local anvil.
   '''0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80''',

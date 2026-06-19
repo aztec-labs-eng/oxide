@@ -125,6 +125,7 @@ jobs:
           - e2e_frozen_deposit_refund
           - e2e_unprocessed_deposit_refund
           - e2e_tipped_withdrawal
+          - name_resolution
     steps:
       - name: Check out the composite action
         # The bootstrapped tree arrives via the tarball below, but the local

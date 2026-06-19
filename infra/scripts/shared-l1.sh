@@ -42,8 +42,9 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-SHARED_L1_DIR="$REPO_ROOT/shared-l1"
+INFRA_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+L1_DIR="$REPO_ROOT/l1-contracts"
 
 ENV_NAME="${ENV_NAME:-dev}"
 MODE=deploy            # deploy | plan | verify-only
@@ -57,12 +58,12 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 
 # Build everything the deploy needs, in dependency order: shared-l1 deps provide bb (@aztec/bb.js),
 # noir-projects writes the resolver_circuit vk, then shared-l1's generate turns that vk into
-# ResolverVerifier.sol before the forge build. Mirrors oxide-infra/bootstrap.sh's build order; a bare
-# shared-l1 build alone fails at generate when the noir vk has not been produced yet.
+# ResolverVerifier.sol before the forge build. Mirrors the root bootstrap's build order; a bare
+# l1-contracts build alone fails at generate when the noir vk has not been produced yet.
 build_all() {
-  "$SHARED_L1_DIR/bootstrap.sh" deps
+  "$L1_DIR/bootstrap.sh" deps
   "$REPO_ROOT/noir-projects/bootstrap.sh"
-  "$SHARED_L1_DIR/bootstrap.sh"
+  "$L1_DIR/bootstrap.sh"
 }
 
 for arg in "$@"; do
@@ -76,7 +77,7 @@ for arg in "$@"; do
   esac
 done
 
-TFVARS="$REPO_ROOT/bootstrap/envs/${ENV_NAME}.tfvars"
+TFVARS="$INFRA_DIR/bootstrap/envs/${ENV_NAME}.tfvars"
 
 # Pull a scalar out of the tfvars file (handles `key = "value"`).
 tfvar() {
@@ -90,7 +91,7 @@ for t in aws forge cast jq yarn openssl; do
   command -v "$t" >/dev/null 2>&1 || die "$t not found on PATH."
 done
 [ -f "$TFVARS" ]        || die "tfvars not found: $TFVARS (set ENV_NAME)."
-[ -d "$SHARED_L1_DIR" ] || die "shared-l1 dir not found: $SHARED_L1_DIR"
+[ -d "$L1_DIR" ] || die "l1-contracts dir not found: $L1_DIR"
 
 ACCOUNT_ID="$(tfvar account_id)"
 REGION="$(tfvar region)"
@@ -115,9 +116,9 @@ RPC_SECRET="oxide/${ENV_NAME}/l1-rpc-url"
 ETHERSCAN_SECRET="oxide/${ENV_NAME}/etherscan-api-key"
 
 # Contract source ids (path:Name) for explorer verification.
-TOKEN_CONTRACT="src/oxide/mocks/OxideTestERC20.sol:OxideTestERC20"
-CERT_CONTRACT="src/oxide/lib/CertManager.sol:CertManager"
-VALIDATOR_CONTRACT="src/oxide/lib/NitroValidator.sol:NitroValidator"
+TOKEN_CONTRACT="src/periphery/OxideTestERC20.sol:OxideTestERC20"
+CERT_CONTRACT="src/core/lib/CertManager.sol:CertManager"
+VALIDATOR_CONTRACT="src/core/lib/NitroValidator.sol:NitroValidator"
 
 # ---------- AWS helpers ----------
 
@@ -136,7 +137,7 @@ for x in "$T" "$C" "$V"; do [ -n "$x" ] && present=$((present + 1)); done
 
 cat <<EOF
 
-oxide-infra shared L1 deploy
+oxide shared L1 deploy
   env      : ${ENV_NAME}
   account  : ${ACTUAL_ACCOUNT}
   region   : ${REGION}
@@ -157,12 +158,12 @@ if [ "$MODE" = "verify-only" ]; then
 
   L1_RPC_URL="$(sm_get "$RPC_SECRET")"; export L1_RPC_URL
   ETHERSCAN_API_KEY="$(sm_get "$ETHERSCAN_SECRET")"; export ETHERSCAN_API_KEY
-  CHAIN_ID="$(cd "$SHARED_L1_DIR" && cast chain-id --rpc-url l1)"
+  CHAIN_ID="$(cd "$L1_DIR" && cast chain-id --rpc-url l1)"
 
   verify_one() {
     local addr="$1" contract="$2"
     echo "== Verify ${contract} @ ${addr} =="
-    (cd "$SHARED_L1_DIR" && forge verify-contract "$addr" "$contract" \
+    (cd "$L1_DIR" && forge verify-contract "$addr" "$contract" \
       --chain "$CHAIN_ID" --rpc-url l1 --guess-constructor-args --watch) \
       || echo "  WARNING: verification of ${contract} did not complete; re-run --verify-only."
   }
@@ -223,7 +224,7 @@ fi
 
 # The guard pins the configured RPC to the env's expected chain. An explicit L1_RPC override is a
 # deliberate "point somewhere else" (local anvil), so the SSM chain-id guard does not apply there.
-CHAIN_ID="$(cd "$SHARED_L1_DIR" && cast chain-id --rpc-url l1)"
+CHAIN_ID="$(cd "$L1_DIR" && cast chain-id --rpc-url l1)"
 if [ -z "$RPC_OVERRIDE" ]; then
   EXPECTED_CHAIN_ID="$(ssm_get "$CHAINID_PARAM")"
   [ -n "$EXPECTED_CHAIN_ID" ] || die "missing ${CHAINID_PARAM} — re-apply the bootstrap."
@@ -249,7 +250,7 @@ DEPLOYER_ADDR="$(cast wallet address --keystore "$KS_FILE" --password-file "$WOR
 
 # ---------- Funding guard ----------
 
-BAL="$(cd "$SHARED_L1_DIR" && cast balance "$DEPLOYER_ADDR" --rpc-url l1)"
+BAL="$(cd "$L1_DIR" && cast balance "$DEPLOYER_ADDR" --rpc-url l1)"
 [ "$BAL" != "0" ] || die "deployer ${DEPLOYER_ADDR} has zero balance on chain ${CHAIN_ID}. Fund it (faucet for testnets)."
 
 cat <<EOF
@@ -264,7 +265,7 @@ EOF
 if [ "$MODE" = "plan" ]; then
   echo
   echo "== Simulation (fork ${CHAIN_ID}, no broadcast) =="
-  (cd "$SHARED_L1_DIR" && forge script script/DeploySharedL1.s.sol:DeploySharedL1 --rpc-url l1 --sender "$DEPLOYER_ADDR")
+  (cd "$L1_DIR" && forge script script/DeploySharedL1.s.sol:DeploySharedL1 --rpc-url l1 --sender "$DEPLOYER_ADDR")
   cat <<EOF
 
 --plan: would broadcast + verify, then write:
@@ -288,19 +289,19 @@ fi
 # signable address (not forge's keyless default sender).
 if [ "$VERIFY" = true ]; then
   echo "== Broadcast + verify =="
-  (cd "$SHARED_L1_DIR" && forge script script/DeploySharedL1.s.sol:DeploySharedL1 \
+  (cd "$L1_DIR" && forge script script/DeploySharedL1.s.sol:DeploySharedL1 \
     --rpc-url l1 --keystore "$KS_FILE" --password-file "$WORKDIR/pw" \
     --sender "$DEPLOYER_ADDR" --broadcast --verify)
 else
   echo "== Broadcast (no verify) =="
-  (cd "$SHARED_L1_DIR" && forge script script/DeploySharedL1.s.sol:DeploySharedL1 \
+  (cd "$L1_DIR" && forge script script/DeploySharedL1.s.sol:DeploySharedL1 \
     --rpc-url l1 --keystore "$KS_FILE" --password-file "$WORKDIR/pw" \
     --sender "$DEPLOYER_ADDR" --broadcast)
 fi
 
 # ---------- Capture deployed addresses from the broadcast record ----------
 
-RUN_LATEST="$SHARED_L1_DIR/broadcast/DeploySharedL1.s.sol/${CHAIN_ID}/run-latest.json"
+RUN_LATEST="$L1_DIR/broadcast/DeploySharedL1.s.sol/${CHAIN_ID}/run-latest.json"
 [ -f "$RUN_LATEST" ] || die "broadcast record not found at ${RUN_LATEST}."
 
 T=""; C=""; V=""

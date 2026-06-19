@@ -133,13 +133,15 @@ case "$cmd" in
   clean)      clean ;;
   clean-lite) clean_lite ;;
   *)
-    # Treat any other argument as a single package directory name.
-    if [ -f "$cmd/Nargo.toml" ]; then
-      build_one "$cmd"
-    else
-      echo "Unknown target: $cmd" >&2
-      echo "Usage: $0 [all|<package>|format [--check]|test|clean|clean-lite]" >&2
-      exit 1
-    fi
+    # Treat the args as package directory names — build each in turn.
+    for pkg in "$cmd" "$@"; do
+      if [ -f "$pkg/Nargo.toml" ]; then
+        build_one "$pkg"
+      else
+        echo "Unknown target: $pkg" >&2
+        echo "Usage: $0 [all|<package>...|format [--check]|test|clean|clean-lite]" >&2
+        exit 1
+      fi
+    done
     ;;
 esac

@@ -6,7 +6,7 @@ Top-level home for the browser-facing artifact that falls out of the dev pipelin
 | --- | --- | --- |
 | `registration-ui/` | Vite + React shell. Renders the title `Oxide TEE Registration (dev)` and the current portal address from `dev.json`. | Wallet flow, end-to-end TEE registration pipeline, archiver Lambda. |
 
-It ships as a deployable *shell* so the deploy's static-site sync has something to push at the bucket provisioned by oxide-infra's `static-site` module. The shell is not a placeholder for visual design work — it is a functional smoke target. The portal address rendered on the page should always match the current `dev.json` entry; a wrong address is a real signal that env-registry refresh broke.
+It ships as a deployable *shell* so the deploy's static-site sync has something to push at the bucket provisioned by the infra `static-site` module. The shell is not a placeholder for visual design work — it is a functional smoke target. The portal address rendered on the page should always match the current `dev.json` entry; a wrong address is a real signal that env-registry refresh broke.
 
 ## Why `apps/` lives at the repo root
 

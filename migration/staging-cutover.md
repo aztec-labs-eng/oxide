@@ -7,7 +7,7 @@ The staging account is shared with the obsidion wallet's own tiers (they run in 
 ## Hard gates, in order
 
 1. **Wallet runtime-manifest support is released to users.** The cutover flips which env-registry manifest the wallet reads, so the installed wallet must resolve `enclaveUrl` / `portal` / `token` / `l2Token` at runtime from the manifest, with builds baking only the manifest URL + pinned version key (`OXIDE_ENV_PROFILES` on the obsidion side; the relayer reads the `OXIDE_ENV_REGISTRY_URL` / `OXIDE_VERSION` pair). Builds that baked the enclave IP die at dev teardown — accepted, there is nothing we can do for installed copies.
-2. **The staging enclave must reproduce the live PCR0 bit-for-bit.** The v4 portal's ownership is renounced (`owner()` = `0x0` — the deploy flow renounces after approving the PCR0 set, locking the acceptable-image set), so `approveTeePcr0` can never be called again: a new PCR0 can never be approved on this portal. What still works post-renounce is permissionless re-registration of fresh enclave keys under an **already-approved** PCR0 — a rebuild at the same sources and portal context yields the same PCR0 by construction. Therefore the staging enclave steps must run from a worktree of the live v4 deploy's commit (the manifest's `gitSha`) with the staging deploy-tooling commits cherry-picked on top — tooling under `yarn-project/scripts` and `oxide-infra/` does not enter the enclave image, so the PCR0 is unaffected. **Verify before proceeding past 03-enclave:** the `pcr0` it reports must equal the live manifest's; if it differs, stop — registration will revert, and the recovery is fixing the build provenance, never a new portal (a fresh portal would orphan user funds).
+2. **The staging enclave must reproduce the live PCR0 bit-for-bit.** The v4 portal's ownership is renounced (`owner()` = `0x0` — the deploy flow renounces after approving the PCR0 set, locking the acceptable-image set), so `approveTeePcr0` can never be called again: a new PCR0 can never be approved on this portal. What still works post-renounce is permissionless re-registration of fresh enclave keys under an **already-approved** PCR0 — a rebuild at the same sources and portal context yields the same PCR0 by construction. Therefore the staging enclave steps must run from a worktree of the live v4 deploy's commit (the manifest's `gitSha`) with the staging deploy-tooling commits cherry-picked on top — tooling under `yarn-project/scripts` and `infra/` does not enter the enclave image, so the PCR0 is unaffected. **Verify before proceeding past 03-enclave:** the `pcr0` it reports must equal the live manifest's; if it differs, stop — registration will revert, and the recovery is fixing the build provenance, never a new portal (a fresh portal would orphan user funds).
 
 ## 1 — Stand up the staging env
 
@@ -20,7 +20,7 @@ aws ec2 create-key-pair --key-name oxide-tee-staging --profile obsidion_staging 
 # Account bootstrap (local-first state, migrated to oxide-infra-tfstate-469938015483).
 # Update bootstrap/backend.s3.tf.disabled for the staging bucket/key first — the
 # script guards on it.
-ENV_NAME=staging AWS_PROFILE=obsidion_staging oxide-infra/scripts/bootstrap.sh
+ENV_NAME=staging AWS_PROFILE=obsidion_staging infra/scripts/bootstrap.sh
 ```
 
 Review the plan before the apply confirms. Nothing account-level can appear in it (the bootstrap has no such resources); everything created must be oxide-prefixed. The plan fails loudly if the account's GitHub OIDC provider is missing — it exists here (obsidion-owned).
@@ -28,7 +28,7 @@ Review the plan before the apply confirms. Nothing account-level can appear in i
 Then:
 
 - Create the `staging` GitHub Environment on the oxide repo, with the `AWS_DEPLOY_ROLE_ARN` variable set to the value of `/oxide/staging/shared/deploy-role-arn`.
-- Seed the secrets: `ENV_NAME=staging AWS_PROFILE=obsidion_staging oxide-infra/scripts/seed-secrets.sh` — the Sepolia `l1-rpc-url` (single-node provider, not load-balanced), a funded Sepolia `portal-deployer-key` (registration is permissionless on the ownerless portal, so any funded EOA works — reusing dev's value is simplest since it's already funded; dev's slot is named `bridge-deployer-key`), and the etherscan key.
+- Seed the secrets: `ENV_NAME=staging AWS_PROFILE=obsidion_staging infra/scripts/seed-secrets.sh` — the Sepolia `l1-rpc-url` (single-node provider, not load-balanced), a funded Sepolia `portal-deployer-key` (registration is permissionless on the ownerless portal, so any funded EOA works — reusing dev's value is simplest since it's already funded; dev's slot is named `bridge-deployer-key`), and the etherscan key.
 
 ## 2 — Re-home the deployment state
 
@@ -65,8 +65,8 @@ Validate from the wallet side before any flip: point a dev build of the wallet a
 
 dev becomes the anvil-based env the migration harness drives (what `mitch` does until this lands):
 
-1. `oxide-infra/bootstrap/envs/dev.tfvars`: set `l1_chain_id = "31337"`; re-apply the bootstrap. Note the apply also renames the deployer-key secret slot to `oxide/dev/portal-deployer-key` (replacing the old `oxide/dev/bridge-deployer-key` slot) — copy the secret value to the new name in the same window, or re-seed it.
-2. Re-seed `/oxide/dev/l1/*` against a harness anvil via the shared-l1 local mode: `ENV_NAME=dev L1_RPC=<anvil-url> oxide-infra/scripts/shared-l1.sh --no-verify --force` (the stale Sepolia handles must be overwritten). Repoint the `oxide/dev/l1-rpc-url` secret at the harness anvil.
+1. `infra/bootstrap/envs/dev.tfvars`: set `l1_chain_id = "31337"`; re-apply the bootstrap. Note the apply also renames the deployer-key secret slot to `oxide/dev/portal-deployer-key` (replacing the old `oxide/dev/bridge-deployer-key` slot) — copy the secret value to the new name in the same window, or re-seed it.
+2. Re-seed `/oxide/dev/l1/*` against a harness anvil via the shared-l1 local mode: `ENV_NAME=dev L1_RPC=<anvil-url> infra/scripts/shared-l1.sh --no-verify --force` (the stale Sepolia handles must be overwritten). Repoint the `oxide/dev/l1-rpc-url` secret at the harness anvil.
 3. Run the migration harness end-to-end with `ENV_NAME=dev` (`migration/run.sh`) to prove the env works.
 4. Retire mitch: tear down its live versions first (`deploy/deploy teardown --env mitch --version <v> …`), then `terraform destroy -var-file=envs/mitch.tfvars` against state key `oxide-infra/mitch/terraform.tfstate` (mitch's tfvars is destroy-only — the destroy removes exactly what its state holds, all `-mitch`-suffixed resources, nothing dev-owned), then delete `envs/mitch.tfvars`, the `mitch` GitHub Environment, and drop `'mitch'` from `DeployEnv` / `SUPPORTED_ENVS` (`yarn-project/scripts/src/lib/{state,aws_env}.ts`) and the `ENV_NAME` default in `migration/lib.sh`.
 

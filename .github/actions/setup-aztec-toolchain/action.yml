@@ -11,8 +11,8 @@ inputs:
     description: Install Node via actions/setup-node and enable corepack.
     default: "true"
   node-version:
-    # App workflows run on 24 (the version yarn-project targets); oxide-infra's workflows pin 20 and
-    # pass node-version: "20" until that tree is moved up. Kept per-job rather than forced equal.
+    # Workflows run on 24 (the version yarn-project targets). Kept per-job overridable rather than
+    # forced equal so a job can pin a different major if it ever needs to.
     description: Node major version to install when install-node is true.
     default: "24"
   install-foundry:
