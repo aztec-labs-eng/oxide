@@ -81,6 +81,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@openzeppelin/contracts@npm:5.6.1":
+  version: 5.6.1
+  resolution: "@openzeppelin/contracts@npm:5.6.1"
+  checksum: 10c0/f00ecd2b63ca99361e772a9355a587345a2b2af8ead3e88996e0bd1eef89221c3f762cfb77632c1a6ea866a5d3bc030eea1790bd9d326d8ad71f8edee20a5b37
+  languageName: node
+  linkType: hard
+
 "abbrev@npm:^4.0.0":
   version: 4.0.0
   resolution: "abbrev@npm:4.0.0"
@@ -272,6 +279,7 @@ __metadata:
   dependencies:
     "@aztec/bb.js": "npm:4.3.0"
     "@aztec/l1-artifacts": "npm:4.3.0"
+    "@openzeppelin/contracts": "npm:5.6.1"
   languageName: unknown
   linkType: soft
 

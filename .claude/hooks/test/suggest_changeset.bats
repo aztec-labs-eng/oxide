@@ -40,7 +40,7 @@ run_hook_stdin() {
 }
 
 @test "non-routine path → no nudge, exit 0" {
-  run bash -c "echo '{\"tool_input\": {\"file_path\": \"$WORK/l1-contracts/src/oxide/TEEPortal.sol\"}}' | ./.claude/hooks/suggest_changeset.sh"
+  run bash -c "echo '{\"tool_input\": {\"file_path\": \"$WORK/l1-contracts/src/core/TEEPortal.sol\"}}' | ./.claude/hooks/suggest_changeset.sh"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }

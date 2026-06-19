@@ -4,12 +4,12 @@ pragma solidity >=0.8.27;
 import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 
-import {Pool} from "@atlatl/Pool.sol";
-import {SubsidyManager} from "@atlatl/SubsidyManager.sol";
-import {ITippedPortal} from "@atlatl/interfaces/ITippedPortal.sol";
-import {TEEPortal} from "@oxide/TEEPortal.sol";
+import {Pool} from "@periphery/Pool.sol";
+import {SubsidyManager} from "@periphery/SubsidyManager.sol";
+import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {TEEPortal} from "@core/TEEPortal.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
-import {INitroValidator} from "@oxide/lib/TEERegistrationLib.sol";
+import {INitroValidator} from "@core/lib/TEERegistrationLib.sol";
 
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
@@ -19,9 +19,9 @@ import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
 // All three generated files declare a `HonkVerifier`; alias them apart.
-import {HonkVerifier as FrozenNotesRefundVerifier} from "@oxide/generated/FrozenNotesRefundVerifier.sol";
-import {HonkVerifier as FrozenDepositRefundVerifier} from "@oxide/generated/FrozenDepositRefundVerifier.sol";
-import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@oxide/generated/UnprocessedDepositRefundVerifier.sol";
+import {HonkVerifier as FrozenNotesRefundVerifier} from "@generated/FrozenNotesRefundVerifier.sol";
+import {HonkVerifier as FrozenDepositRefundVerifier} from "@generated/FrozenDepositRefundVerifier.sol";
+import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
 
 /**
  * @title DeployPortal

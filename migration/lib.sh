@@ -70,21 +70,21 @@ MIN_FEE_JUICE="${MIN_FEE_JUICE:-1000000000}"
 # bridge underlying ERC20. The harness `make up` brings a fresh anvil with only the rollups, so this
 # trio must be (re)deployed on it and its addresses published to /oxide/$ENV_NAME/l1/* before any
 # per-version deploy — otherwise the portal binds codeless addresses and verifyTeeCACert reverts. The
-# deploy itself is the oxide-infra shared-l1 script in its local-anvil mode (see deploy_shared_l1).
-SHARED_L1_SCRIPT="${SHARED_L1_SCRIPT:-$OXIDE_V4_DIR/oxide-infra/scripts/shared-l1.sh}"
+# deploy itself is the infra shared-l1 script in its local-anvil mode (see deploy_shared_l1).
+SHARED_L1_SCRIPT="${SHARED_L1_SCRIPT:-$OXIDE_V4_DIR/infra/scripts/shared-l1.sh}"
 SSM_L1_PREFIX="/oxide/$ENV_NAME/l1"
 
 # Aztec-bundled forge for any cast/forge the orchestrator shells out to.
 export PATH="$HOME/.aztec/current/internal-bin:$PATH"
 
-# The v4-era (Aztec 4.3.0) oxide + oxide-infra noir builds must compile with the nargo whose ACIR wire
+# The v4-era (Aztec 4.3.0) oxide noir builds must compile with the nargo whose ACIR wire
 # format bb 4.3.0 can transpile. The aztec-versions/4.3.0 aztec-nargo resolves to a newer nargo whose
 # bytecode bb 4.3.0 rejects ("error converting into field Circuit::current_witness_index"), so pin the
 # matching standalone nargo. Override NARGO_V4 to relocate it.
 NARGO_V4="${NARGO_V4:-$HOME/bin/nargo}"
 
-# oxide-infra's shared-l1 contract build shells out to `aztec compile`, which transpiles the nargo ACIR
-# with the bb bundled in whatever `aztec` CLI it resolves. oxide-infra/yarn-project pins no @aztec/aztec,
+# The shared-l1 contract build shells out to `aztec compile`, which transpiles the nargo ACIR
+# with the bb bundled in whatever `aztec` CLI it resolves. yarn-project pins no @aztec/aztec,
 # so the build falls back to the ambient toolchain `aztec` — which is the v5 (current) one, whose bb
 # rejects NARGO_V4's 4.3.0 ACIR. Pin the 4.3.0 aztec CLI so its bb matches NARGO_V4. Override to relocate.
 AZTEC_V4="${AZTEC_V4:-$HOME/.aztec/versions/4.3.0/node_modules/.bin/aztec}"
@@ -110,7 +110,7 @@ require_aws() {
 }
 
 # ── Deploy the shared-L1 trio on the harness anvil + publish its addresses to SSM ─
-# Delegates to the oxide-infra shared-l1 deployer in its local-anvil mode (--no-verify + the L1_RPC
+# Delegates to the infra shared-l1 deployer in its local-anvil mode (--no-verify + the L1_RPC
 # override): it builds the CertManager / NitroValidator / bridge-ERC20 trio, broadcasts from the
 # bridge-deployer key (imported into an ephemeral keystore so it never hits argv), and publishes
 # /oxide/$ENV_NAME/l1/* — the same code path the real-chain CI deploy runs, minus the Etherscan verify
@@ -127,8 +127,8 @@ deploy_shared_l1() {
     return 0
   fi
 
-  log "deploying shared L1 to anvil (chain $chain_id) via oxide-infra/shared-l1.sh (local mode)"
-  # oxide-infra pins @aztec 4.3.0 (resolver_circuit's Nargo.toml + shared-l1 bb.js), so building its
+  log "deploying shared L1 to anvil (chain $chain_id) via infra/scripts/shared-l1.sh (local mode)"
+  # The v4 build pins @aztec 4.3.0 (resolver_circuit's Nargo.toml + bb.js), so building its
   # ResolverVerifier vk needs the 4.3.0-matched nargo + the 4.3.0 aztec CLI (whose bundled bb transpiles
   # the contract). Both are the same pins deploy-v4 relies on for the v4 oxide build.
   run_in "$OXIDE_V4_DIR" \

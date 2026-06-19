@@ -61,6 +61,7 @@ jobs:
               { name: 'e2e: e2e_frozen_deposit_refund' },
               { name: 'e2e: e2e_unprocessed_deposit_refund' },
               { name: 'e2e: e2e_tipped_withdrawal' },
+              { name: 'e2e: name_resolution' },
               { name: 'gitleaks scan' },
               // Path-filtered: only runs when `noir-projects/**` changes.
               // Treat its absence on this SHA as a non-blocking skip.

@@ -14,7 +14,7 @@ This directory is the host-side staging toolkit the deploy drives over SSM: `lib
 
 ## How a host is deployed
 
-There is no standing host. The oxide-infra account bootstrap provisions only a **launch template** (+ security group, host IAM role, instance profile); no instance runs until a deploy needs one.
+There is no standing host. The infra account bootstrap provisions only a **launch template** (+ security group, host IAM role, instance profile); no instance runs until a deploy needs one.
 
 The 03-enclave step of `deploy/deploy` (`steps/enclave.ts`, whose host orchestration lives in `deploy/enclave-stage.sh`) owns the per-version host lifecycle:
 
@@ -70,4 +70,4 @@ sudo journalctl -u oxide-tee-enclave -f
 
 ## Sizing
 
-`c5.xlarge` = 4 vCPU / 8 GB — the Nitro Enclaves vCPU minimum. With the enclave pulling 2 vCPU / 4 GB, the host keeps 2 vCPU / ~4 GB free at runtime, enough for the proxy + idle Docker. `host_stage.sh` frees the allocator's hugepages before building, so `linuxkit` gets the full 8 GB temporarily for in-memory image decompression. If you outgrow this, `m5.xlarge` / `m6i.xlarge` (4 vCPU / 16 GB) keeps the same 2 host vCPUs with more RAM; `c5.2xlarge` (8 vCPU / 16 GB) adds host vCPUs. The instance type is set on the launch template in oxide-infra.
+`c5.xlarge` = 4 vCPU / 8 GB — the Nitro Enclaves vCPU minimum. With the enclave pulling 2 vCPU / 4 GB, the host keeps 2 vCPU / ~4 GB free at runtime, enough for the proxy + idle Docker. `host_stage.sh` frees the allocator's hugepages before building, so `linuxkit` gets the full 8 GB temporarily for in-memory image decompression. If you outgrow this, `m5.xlarge` / `m6i.xlarge` (4 vCPU / 16 GB) keeps the same 2 host vCPUs with more RAM; `c5.2xlarge` (8 vCPU / 16 GB) adds host vCPUs. The instance type is set on the launch template in infra (modules/tee-host-template).

@@ -1,8 +1,8 @@
 name: infra-bootstrap-plan
 
-# Plan-only CI for oxide-infra/bootstrap. It NEVER applies — applying mutates
+# Plan-only CI for infra/bootstrap. It NEVER applies — applying mutates
 # IAM and is a hand-run local operation by an SSO Admin (see
-# oxide-infra/bootstrap/README.md). This workflow assumes the read-only
+# infra/bootstrap/README.md). This workflow assumes the read-only
 # `oxide-ci-readonly` role and produces a plan for review; there is no standing
 # Admin credential anywhere.
 #
@@ -11,8 +11,8 @@ name: infra-bootstrap-plan
 on:
   pull_request:
     paths:
-      - "oxide-infra/bootstrap/**"
-      - "oxide-infra/modules/**"
+      - "infra/bootstrap/**"
+      - "infra/modules/**"
       - ".github/workflows/infra-bootstrap.yml"
   workflow_dispatch:
     inputs:
@@ -33,7 +33,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Keep in lockstep with oxide-infra/bootstrap/versions.tf and the version used for local
+  # Keep in lockstep with infra/bootstrap/versions.tf and the version used for local
   # applies (a newer minor rewrites S3 state to a format an older binary can't read).
   TF_VERSION: "1.14.9"
   AWS_REGION: us-east-1
@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: oxide-infra/bootstrap
+        working-directory: infra/bootstrap
     steps:
       - uses: actions/checkout@v4
 
@@ -53,7 +53,7 @@ jobs:
           terraform_version: ${{ env.TF_VERSION }}
 
       - name: terraform fmt
-        working-directory: oxide-infra
+        working-directory: infra
         run: terraform fmt -check -recursive
 
       # The target account comes from the env's tfvars — the same source of truth a
@@ -103,5 +103,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tfplan-${{ env.TF_ENV }}
-          path: oxide-infra/bootstrap/tfplan
+          path: infra/bootstrap/tfplan
           retention-days: 5

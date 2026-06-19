@@ -7,7 +7,7 @@ name: ci-forge
 #      set so the two gas-asserting tests in `TEEPortal.registerTee.t.sol`
 #      skip their gas bounds (coverage instrumentation inflates gas ~3-4×
 #      and would otherwise fail those asserts). lcov is filtered to
-#      `src/oxide/**` (excluding `generated/`) and gated at 80%.
+#      `src/core/**` (excluding the vendored attestation forks) and gated at 80%.
 #
 # Coverage upload to Codecov / CloudWatch is deferred.
 # lcov is uploaded as a workflow artifact for inspection.
@@ -58,28 +58,28 @@ jobs:
         working-directory: l1-contracts
         run: yarn install
 
-      - name: Build noir refund circuit (produces vk)
-        # `l1-contracts/bootstrap.sh generate` needs the vk to write
-        # `src/oxide/generated/RefundVerifier.sol`. The contract suite
-        # imports that file (TEEPortal links the verifier), so it has to
-        # exist before forge build/test.
-        run: ./noir-projects/bootstrap.sh refund
+      - name: Build noir circuits (produce vks)
+        # `l1-contracts/bootstrap.sh generate` needs each vk to write the matching
+        # `src/generated/*Verifier.sol`. The contract suite imports those files (TEEPortal
+        # links the refund verifiers; the registry links the resolver verifier), so they
+        # must exist before forge build/test.
+        run: ./noir-projects/bootstrap.sh frozen_notes_refund frozen_deposit_refund unprocessed_deposit_refund resolver_circuit
 
       - name: l1-contracts bootstrap (generate verifier + forge build)
         run: ./l1-contracts/bootstrap.sh
 
       - name: Assert generated verifiers match their circuits
-        # The bootstrap step just regenerated src/oxide/generated/*EscapeDoorVerifier.sol
-        # from the freshly-compiled circuit vks. A diff means a circuit changed without
-        # its Solidity verifier being regenerated — the on-chain verifier would no longer
-        # match the shipped circuit (this caught us once: #46 changed the frozen-message
-        # circuit but left a stale verifier). Fail loudly with the diff.
+        # The bootstrap step just regenerated src/generated/*Verifier.sol from the
+        # freshly-compiled circuit vks. A diff means a circuit changed without its Solidity
+        # verifier being regenerated — the on-chain verifier would no longer match the shipped
+        # circuit (this caught us once: #46 changed the frozen-message circuit but left a stale
+        # verifier). Fail loudly with the diff.
         run: |
           set -euo pipefail
-          if ! git diff --quiet -- l1-contracts/src/oxide/generated/; then
-            echo "::error::Generated escape-door verifier(s) are stale. Run ./l1-contracts/bootstrap.sh generate and commit." >&2
-            git --no-pager diff --stat -- l1-contracts/src/oxide/generated/ >&2
-            git --no-pager diff -- l1-contracts/src/oxide/generated/ >&2
+          if ! git diff --quiet -- l1-contracts/src/generated/; then
+            echo "::error::Generated verifier(s) are stale. Run ./l1-contracts/bootstrap.sh generate and commit." >&2
+            git --no-pager diff --stat -- l1-contracts/src/generated/ >&2
+            git --no-pager diff -- l1-contracts/src/generated/ >&2
             exit 1
           fi
           echo "Generated verifiers are in sync with their circuits."
@@ -97,20 +97,26 @@ jobs:
           # fail under coverage instrumentation (see comment in
           # TEEPortal.registerTee.t.sol). Correctness assertions still run.
           FORGE_COVERAGE: "1"
-        # Exclude bench tests — they're not coverage-meaningful and add wall-clock.
-        run: forge coverage --no-match-test "Bench" --report lcov
+        # Exclude bench tests — not coverage-meaningful, add wall-clock. Skip periphery from the
+        # coverage compile: the gate only measures src/core, and the registry's @oz5 WebAuthn
+        # dependency uses `assembly ("memory-safe")` that the coverage pipeline (optimizer off)
+        # can't compile — while --ir-minimum, the usual workaround, overflows Pool's stack under
+        # coverage instrumentation. Scoping to core sidesteps both and matches what the gate reads.
+        run: forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**'
 
-      - name: Gate oxide src coverage at ${{ env.OXIDE_COVERAGE_MIN }}%
+      - name: Gate core src coverage at ${{ env.OXIDE_COVERAGE_MIN }}%
         working-directory: l1-contracts
-        # Filter lcov to oxide-owned source (excluding `generated/*.sol` which
-        # is bb-emitted Solidity, not hand-written). Sum DA hit/total over
-        # filtered records. Fail if below threshold.
+        # Filter lcov to the funds-custody core. Excludes the vendored nitro-validator
+        # attestation forks (CertManager / NitroValidator / Asn1Decode / ECDSA384Jacobian)
+        # — upstream-derived and exercised indirectly. `src/generated/*` (bb-emitted) lives
+        # in its own top-level dir, so it's already outside `src/core/`. Sum DA hit/total
+        # over filtered records; fail below threshold.
         run: |
           set -euo pipefail
           awk -v MIN="$OXIDE_COVERAGE_MIN" '
             /^SF:/ {
               sf = substr($0, 4)
-              keep = (sf ~ /^src\/oxide\//) && (sf !~ /\/generated\//)
+              keep = (sf ~ /^src\/core\//) && (sf !~ /\/(Asn1Decode|CertManager|ECDSA384Jacobian|NitroValidator)\.sol$/)
               if (keep) files++
               next
             }
@@ -121,11 +127,11 @@ jobs:
             }
             END {
               if (total == 0) {
-                print "no oxide src lines found in lcov.info" > "/dev/stderr"
+                print "no core src lines found in lcov.info" > "/dev/stderr"
                 exit 1
               }
               pct = (hit * 100.0 / total)
-              printf "oxide src coverage: %d/%d files measured, %d/%d lines hit = %.2f%%\n", files, files, hit, total, pct
+              printf "core src coverage: %d/%d files measured, %d/%d lines hit = %.2f%%\n", files, files, hit, total, pct
               printf "gate: %d%%\n", MIN
               if (pct < MIN + 0) exit 1
             }

@@ -5,20 +5,26 @@ out = 'out'
 solc = "0.8.30"
 evm_version = 'osaka'
 optimizer = true
+optimizer_runs = 1
 libs = ['empty-lib']
+# The nitro-validator submodule ships its own same-named CertManager.sol / NitroValidator.sol;
+# skipping it from compilation leaves the forked versions under src/core/lib as the only ones built.
+# Its primitives (Sha2Ext, Asn1Decode, CborDecode, ECDSA384Curve, LibBytes, ICertManager) are still
+# pulled in as dependencies of the forks via the @nitro-validator remapping.
+skip = ['lib/nitro-validator/**']
 auto_detect_remappings = false
-# @aztec/* sources (and their transitive OZ + forge-std deps) come from the
-# @aztec/l1-artifacts npm package, installed into ./node_modules via yarn.
-# Run `yarn install` in this directory before `forge build`.
-# The @shared-l1 fixtures and the nitro-validator / solarity submodule both resolve under
-# ../oxide-infra (oxide-infra/shared-l1 owns that submodule), so that tree must be readable.
-allow_paths = ['node_modules/@aztec/l1-artifacts/l1-contracts', '../oxide-infra']
+# @aztec/* sources (and their transitive OZ + forge-std deps) come from the @aztec/l1-artifacts npm
+# package, and @oz5 (OZ 5.6.1, for the audited WebAuthn) from @openzeppelin/contracts — both installed
+# into ./node_modules via yarn. Run `yarn install` in this directory before `forge build`.
+allow_paths = ['node_modules/@aztec/l1-artifacts/l1-contracts', 'node_modules/@openzeppelin/contracts']
 remappings = [
   "@oz/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/contracts/",
-  "@oxide/=src/oxide/",
-  "@atlatl/=src/atlatl/",
-  "@shared-l1/=../oxide-infra/shared-l1/src/oxide/",
-  "@shared-l1-deposit/=../oxide-infra/shared-l1/src/deposit/",
+  # OZ 5.6.1 pinned under its own prefix (separate from Aztec's transitive v5.1 above) so the registry
+  # can use the released, audited WebAuthn.sol. The two OZ versions never exchange types, so they coexist.
+  "@oz5/=node_modules/@openzeppelin/contracts/",
+  "@core/=src/core/",
+  "@periphery/=src/periphery/",
+  "@generated/=src/generated/",
   "@aztec/=node_modules/@aztec/l1-artifacts/l1-contracts/src/",
   # Reached transitively from @aztec/ sources (e.g. FeeLib, ProposeLib import BlobLib;
   # rollup contracts import @zkpassport types) — required even though we never import
@@ -26,17 +32,16 @@ remappings = [
   "@aztec-blob-lib/=node_modules/@aztec/l1-artifacts/l1-contracts/src/mock/libraries/",
   "@zkpassport/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/circuits/src/solidity/src/",
   "@test/=test/",
-  # nitro-validator primitives (Sha2Ext, CborDecode, ECDSA384Curve, LibBytes, ICertManager,
-  # Asn1Decode) and solarity's ECDSA384 come from the single nitro-validator submodule that
-  # oxide-infra/shared-l1 owns — there is no copy of it under this project. The portal sources
-  # import only those primitives plus the ICertManager interface; the concrete CertManager /
-  # NitroValidator are the shared-l1 forks, pulled into the test build via @shared-l1.
-  "@nitro-validator/=../oxide-infra/shared-l1/lib/nitro-validator/src/",
-  "@solarity/=../oxide-infra/shared-l1/lib/nitro-validator/lib/solidity-lib/contracts/",
+  # nitro-validator primitives (Sha2Ext, CborDecode, ECDSA384Curve, LibBytes, ICertManager, Asn1Decode)
+  # and solarity's ECDSA384 come from the nitro-validator submodule under lib/. The portal sources import
+  # those primitives plus the ICertManager interface; the concrete CertManager / NitroValidator are the
+  # forks under src/core/lib.
+  "@nitro-validator/=lib/nitro-validator/src/",
+  "@solarity/=lib/nitro-validator/lib/solidity-lib/contracts/",
   "forge-std/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/forge-std/src/",
 ]
 fs_permissions = [
-  { access = "read", path = "./test/oxide/fixtures" },
+  { access = "read", path = "./test/fixtures" },
   # DeployPortal.s.sol writes its address manifest here for the orchestrator to read back.
   { access = "write", path = "./out" },
 ]
@@ -47,6 +52,12 @@ fs_permissions = [
 # post-staging reads that revert register-enclave's attestation verify.
 [rpc_endpoints]
 l1 = "${L1_RPC_URL}"
+
+# Block-explorer source verification. Etherscan V2 authorizes every chain with one key; the deploy
+# scripts export ETHERSCAN_API_KEY from Secrets Manager so the key never lands on the command line.
+[etherscan]
+sepolia = { key = "${ETHERSCAN_API_KEY}", chain = 11155111 }
+mainnet = { key = "${ETHERSCAN_API_KEY}", chain = 1 }
 
 [fmt]
 line_length = 120
