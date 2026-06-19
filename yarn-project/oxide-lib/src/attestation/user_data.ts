@@ -1,5 +1,5 @@
 // TS mirror of `TEERegistrationLib._userDataDigest` in
-// `l1-contracts/src/oxide/lib/TEERegistrationLib.sol`.
+// `l1-contracts/src/core/lib/TEERegistrationLib.sol`.
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { sha256 } from '@aztec/foundation/crypto/sha256';
 import { zodFor } from '@aztec/foundation/schemas';

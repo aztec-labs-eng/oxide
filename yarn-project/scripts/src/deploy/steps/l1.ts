@@ -185,7 +185,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 }
 
 function ensureBuilt(): void {
-  const generated = path.join(L1_DIR, 'src/oxide/generated/FrozenNotesRefundVerifier.sol');
+  const generated = path.join(L1_DIR, 'src/generated/FrozenNotesRefundVerifier.sol');
   if (!existsSync(generated)) {
     throw new Error('generated verifiers missing — run the build first.');
   }
@@ -214,10 +214,10 @@ function readManifest(): DeployManifest {
 function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest: DeployManifest): void {
   console.error('== Verify (best-effort; re-run this step to retry) ==');
   const targets: Array<[string, string]> = [
-    [manifest.portal, 'src/oxide/TEEPortal.sol:TEEPortal'],
-    [manifest.frozenNotes, 'src/oxide/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
-    [manifest.frozenDeposit, 'src/oxide/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],
-    [manifest.unprocessedDeposit, 'src/oxide/generated/UnprocessedDepositRefundVerifier.sol:HonkVerifier'],
+    [manifest.portal, 'src/core/TEEPortal.sol:TEEPortal'],
+    [manifest.frozenNotes, 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
+    [manifest.frozenDeposit, 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],
+    [manifest.unprocessedDeposit, 'src/generated/UnprocessedDepositRefundVerifier.sol:HonkVerifier'],
   ];
   for (const [address, contract] of targets) {
     try {

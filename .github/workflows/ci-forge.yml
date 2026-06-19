@@ -7,7 +7,7 @@ name: ci-forge
 #      set so the two gas-asserting tests in `TEEPortal.registerTee.t.sol`
 #      skip their gas bounds (coverage instrumentation inflates gas ~3-4×
 #      and would otherwise fail those asserts). lcov is filtered to
-#      `src/oxide/**` (excluding `generated/`) and gated at 80%.
+#      `src/core/**` (excluding the vendored attestation forks) and gated at 80%.
 #
 # Coverage upload to Codecov / CloudWatch is deferred.
 # lcov is uploaded as a workflow artifact for inspection.

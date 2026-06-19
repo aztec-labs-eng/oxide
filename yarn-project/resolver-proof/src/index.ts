@@ -17,7 +17,7 @@ export async function generateResolutionProof(
 
   const barretenberg = await Barretenberg.initSingleton({ logger: options.logger });
   const backend = new UltraHonkBackend(ResolverCircuit.bytecode, barretenberg);
-  // Must match the ZK Honk verifier emitted by shared-l1/bootstrap.sh generate.
+  // Must match the ZK Honk verifier emitted by l1-contracts/bootstrap.sh generate.
   const { proof, publicInputs } = await backend.generateProof(witness, { verifierTarget: 'evm' });
   return { proof: Buffer.from(proof), publicInputs: publicInputs as `0x${string}`[] };
 }

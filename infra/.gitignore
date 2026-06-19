@@ -1,4 +1,4 @@
-# oxide-infra-specific ignores only. The generic globs (node_modules, dest, out,
+# infra-specific ignores only. The generic globs (node_modules, dest, out,
 # target, .yarn/*, *.tsbuildinfo, .eslintcache, .pnp.*, editor/OS, *.local.md) live
 # in the repo-root .gitignore and apply here too — gitignore patterns without a
 # leading slash match at every depth.
@@ -28,13 +28,6 @@ terraform.rc
 # apply in a new account runs on local state and can create the very bucket this
 # file would point at. Committing it (the "on" form) would break that first apply.
 bootstrap/backend.s3.tf
-
-# Forge run artifacts under shared-l1/. The root .gitignore scopes cache/ +
-# broadcast/ to l1-contracts/, so the shared-l1 forge project needs them here.
-# (Generic out/ is already covered by root.) SSM is the record of deployed
-# addresses, not broadcast/.
-cache/
-broadcast/
 
 # Local env overrides.
 .env

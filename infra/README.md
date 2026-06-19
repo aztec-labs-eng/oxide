@@ -11,7 +11,7 @@ Each oxide version gets its own `(L1 portal, L2 token, enclave)` tuple, deployed
 | Stage                         | What                                                                                                     | Where                                        | Cadence                                    |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------ |
 | Account bootstrap             | State backend, IAM, KMS, ECR, registry, static sites, secret slots, TEE host launch template, shared SSM | `bootstrap/` (Terraform)                     | Once per account, hand-applied (SSO Admin) |
-| Shared L1 deploy              | `OxideTestERC20` (+ cert manager / validator); writes addresses to SSM                                   | `shared-l1/` (forge), `scripts/shared-l1.sh` | Once per account, hand-run                 |
+| Shared L1 deploy              | `OxideTestERC20` (+ cert manager / validator); writes addresses to SSM                                   | `l1-contracts/` (forge), `scripts/shared-l1.sh` | Once per account, hand-run              |
 | Per-version tuple deploy      | Verifiers + portal (forge), L2 token (aztec.js), enclave + registration, registry update                 | `deploy/deploy`, version branch              | Per version                                |
 
 The cross-boundary contract is **SSM + the env-registry**, one-way: a version
@@ -20,27 +20,20 @@ per-version outputs back.
 
 ## Layout
 
+This `infra/` tree holds only the account-level Terraform + ops scripts. The L1 contracts
+(incl. the shared, version-independent token / cert-manager / validator and `DeploySharedL1.s.sol`),
+the noir circuits, and the TypeScript workspaces all live at the repo root (`l1-contracts/`,
+`noir-projects/`, `yarn-project/`), built by the repo-root `bootstrap.sh`.
+
 ```
-bootstrap.sh               # top-level BUILD bootstrap — fans out to the subprojects below
-                           #   (build/format/test/clean-lite).
-bootstrap/                 # the consolidated account bootstrap (Terraform root)
+bootstrap/                 # the account bootstrap (Terraform root)
   *.tf                     # state backend, account baseline, KMS, IAM, ECR, registry,
                            #   static sites, secrets, host launch template, shared SSM
   backend.s3.tf.disabled   # S3 backend, activated after the first local apply
   envs/<env>.tfvars        # per-env inputs (account id, key pair name)
-shared-l1/                 # the shared, version-independent L1 contracts (forge)
-  src/oxide/**             # token, cert manager / validator forks
-  src/registry/**          # name-resolution Registry + generated Honk resolver verifier
-  script/DeploySharedL1.s.sol
-  lib/nitro-validator/     # submodule: @nitro-validator/* + nested @solarity/*
-  bootstrap.sh             # forge deps + build / format / test
-noir-projects/             # noir circuits (resolver_circuit, oxide_lib, publisher_contract)
-  bootstrap.sh
-yarn-project/              # TypeScript workspaces (resolver-lib, resolver-proof,
-  bootstrap.sh             #   l1-contracts, end-to-end)
 modules/                   # reusable modules (most copied from oxide/terraform)
   oxide-account  oxide-ecr  secure-bucket  static-site
-  secrets  ssm-params  github-oidc
+  secrets  ssm-params  github-oidc  kms-key
   tee-host-template        # launch template + SG + host role (no running instance)
   deploy-role              # scoped per-version-deploy OIDC role + permissions boundary
 scripts/
@@ -70,5 +63,5 @@ The bootstrap mints a GitHub OIDC provider and two roles, both non-admin:
 Per account, in order:
 
 1. **Account bootstrap** — first-time bring-up, state migration, secret seeding, and plan-only CI setup are in [`bootstrap/README.md`](bootstrap/README.md).
-2. **Shared L1 deploy** — stand up the version-independent L1 contracts and publish their SSM handles; see [`shared-l1/README.md`](shared-l1/README.md) (`scripts/shared-l1.sh`).
+2. **Shared L1 deploy** — stand up the version-independent L1 contracts and publish their SSM handles; see the header of [`scripts/shared-l1.sh`](scripts/shared-l1.sh).
 3. **Per-version deploy** — run via `deploy/deploy` from a version branch; it reads the shared handles from SSM and deploys its own `(portal, L2 token, enclave)` tuple.

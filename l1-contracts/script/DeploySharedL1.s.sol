@@ -13,7 +13,7 @@ import {ICertManager} from "@nitro-validator/ICertManager.sol";
  * @title DeploySharedL1
  * @notice Deploys the shared, version-independent L1 contracts that every oxide version's portal
  *         references: the bridge underlying token and the AWS-Nitro cert manager + validator. Run
- *         once per account; `scripts/shared-l1.sh` captures the emitted addresses and publishes them
+ *         once per account; `infra/scripts/shared-l1.sh` captures the emitted addresses and publishes them
  *         to `/oxide/<env>/l1/{test-token-address,cert-manager,nitro-validator}`.
  *
  * @dev These three are version-independent (they validate AWS Nitro attestations and bridge an ERC20,
@@ -25,7 +25,7 @@ import {ICertManager} from "@nitro-validator/ICertManager.sol";
  *      compile-time constants, so it needs no args and no post-deploy root seeding. `NitroValidator`
  *      binds to it.
  *
- *      Real deploy (key + RPC supplied by scripts/shared-l1.sh):
+ *      Real deploy (key + RPC supplied by infra/scripts/shared-l1.sh):
  *        forge script script/DeploySharedL1.s.sol:DeploySharedL1 \
  *          --rpc-url "$L1_RPC_URL" --account oxide-deployer --broadcast --verify
  *
@@ -53,7 +53,7 @@ contract DeploySharedL1 is Script {
     certManager = address(cm);
     nitroValidator = address(nv);
 
-    // Stable sentinels scripts/shared-l1.sh greps to map each address to its SSM handle.
+    // Stable sentinels infra/scripts/shared-l1.sh greps to map each address to its SSM handle.
     console.log("::oxide-shared-l1:: token", token);
     console.log("::oxide-shared-l1:: cert-manager", certManager);
     console.log("::oxide-shared-l1:: nitro-validator", nitroValidator);

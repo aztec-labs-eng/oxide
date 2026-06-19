@@ -194,7 +194,7 @@ echo '{"schemaVersion":"2","versions":{}}' \
 With the secrets seeded and the deployer EOA funded, stand up the shared,
 version-independent L1 contracts (token, cert manager / validator) and
 publish their SSM handles. This is the next hand-run step and is documented in
-[`../shared-l1/README.md`](../shared-l1/README.md):
+the header of [`../scripts/shared-l1.sh`](../scripts/shared-l1.sh):
 
 ```bash
 scripts/shared-l1.sh --plan     # dry run (guards + fork simulation)
