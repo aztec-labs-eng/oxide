@@ -36,6 +36,7 @@
     "@oxide/refund-proof": "workspace:^",
     "@oxide/resolver-lib": "workspace:^",
     "@oxide/resolver-proof": "workspace:^",
+    "@oxide/resolver-service": "workspace:^",
     "@oxide/tee-enclave": "workspace:^"
   },
   "devDependencies": {

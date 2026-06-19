@@ -129,6 +129,10 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
 
 ### Resolver
 
+The resolver runs as a long-running service with three legs sharing one persistent store (per-`(user, day)` nonce counters, resolution records, the watcher's L1 cursor): a CCIP gateway that answers resolution requests, a watcher that detects deposits to predicted SIPAs, and a publish worker that lands funded resolutions on L2. The gateway throttles resolution requests with an in-memory token bucket keyed per `(requester IP, resolved name)`.
+
+Trust model: the resolver holds the resolver private key and is the only party that can derive the shared secret. It is **not** trusted for SIPA correctness — every response carries a circuit proof the Registry verifies on-chain, so a sender accepts a SIPA only if the proof checks out. It **is** trusted for liveness of publishing, but only weakly: funds deposited to a SIPA the resolver never publishes remain recoverable by the recipient through brute-force `nonce` self-discovery under that day. Per-`(IP, name)` rate limiting plus a bounded `MAX_NONCE` cap the griefing an adversary posing as a sender can inflict.
+
 #### Resolution
 
 The resolver will receive a request with the registry parameters, and its job is to derive recipientHash and recoveryAddress, and generate a honk proof for it:
@@ -192,7 +196,7 @@ With that operation, the recipient will receive a SIPA note about a successful r
 
 The resolver can't possibly wait forever until a token transfer happens for the addresses he's watching. He'll wait a configurable time and after that any funds sent will need to be discovered via brute force trial and error by the recipient using `day` and exploring `nonce`s.
 
-Since there is a possible griefing vector still, an entity passing as a sender exhausts all the nonces for a recipient on a given day, or just generating watching work for the resolver, the resolver should rate limit requester ips, and MAX_NONCE should be carefully chosen to strike a balance between possibility of self discovery and avoiding griefing attacks.
+Since there is a possible griefing vector, an entity passing as a sender exhausts all the nonces for a recipient on a given day, or just generating watching work for the resolver, the resolver rate limits per `(requester IP, recipient name)`, and MAX_NONCE should be carefully chosen to strike a balance between possibility of self discovery and avoiding griefing attacks.
 
 ### Deposit pool
 
@@ -424,7 +428,7 @@ Computing the expected address for all nonces possible in a day is the heavy par
 
 Checking the balance of those addresses after is pretty much a non issue compared with computing the addresses: we can check 1.5M balances per second on alchemy with the free tier with a bespoke multicall implementation for balance checks.
 
-That means that we can realistically check 1M nonces every 30 seconds. A MAX_NONCE of around 1M should strike a good balance of feasible brute force recovery and enough space to avoid somebody exhausting your nonces (provided the resolver rate limits ips, etc).
+That means that we can realistically check 1M nonces every 30 seconds. A MAX_NONCE of around 1M should strike a good balance of feasible brute force recovery and enough space to avoid somebody exhausting your nonces (provided the resolver rate limits per `(IP, name)`, etc).
 
 ## Units of work
 

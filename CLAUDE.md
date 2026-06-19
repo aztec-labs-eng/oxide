@@ -77,7 +77,8 @@ REMEMBER: BE TERSE!
 
 ### Style
 
-- **Line width**: 120 characters (`printWidth: 120` in `.prettierrc.json`). Wrap comments and code at 120, not 80.
+- **Line width**: 120 characters (`printWidth: 120` in `.prettierrc.json`). Wrap comments and code at 120, not 80. Fill each comment line up to 120 before wrapping — do not break early at ~80/100; a multi-line comment should look like prettier reflowed it, with only the last line short.
+- **File names**: name a file after the primary class/type it contains (snake_case of the symbol — `RateLimiter` → `rate_limiter.ts`). When a file has no single dominant export (a grab-bag of helpers, a barrel), name it for its role instead.
 
 ## Markdown style
 

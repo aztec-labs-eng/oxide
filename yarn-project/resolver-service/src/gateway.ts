@@ -1,0 +1,224 @@
+import { createLogger } from '@aztec/foundation/log';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
+
+import { predictDepositAddress } from '@oxide/l1-contracts';
+import { computeSharedSecret, deriveRecipientHash, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
+import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
+import { generateResolutionProof } from '@oxide/resolver-proof';
+
+import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
+import {
+  type Address,
+  type Hex,
+  type PublicClient,
+  bytesToHex,
+  createPublicClient,
+  decodeFunctionData,
+  encodeAbiParameters,
+  getAbiItem,
+  http,
+  isAddressEqual,
+  parseAbi,
+  parseAbiParameters,
+} from 'viem';
+
+import type { ResolverConfig } from './config.js';
+import type { RateLimiter } from './rate_limiter.js';
+import { readRegistration } from './registry_reads.js';
+import type { ResolverStore } from './resolver_store.js';
+
+const SECONDS_PER_DAY = 86_400n;
+const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
+// Minimal `resolve(bytes,bytes)` fragment — recovers the wrapped `addr(node)` call the sender forwarded.
+const RESOLVE_ABI = parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']);
+
+export type GatewayDeps = {
+  config: ResolverConfig;
+  store: ResolverStore;
+  publicClient: PublicClient;
+  rateLimiter: RateLimiter;
+  log: ReturnType<typeof createLogger>;
+};
+
+class GatewayError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Recovers the queried `nameHash` from a CCIP `resolve(name, addr(node))` calldata blob. */
+function decodeNameHash(callData: Hex): Hex {
+  const { args } = decodeFunctionData({ abi: RESOLVE_ABI, data: callData });
+  const inner = args[1] as Hex;
+  const decoded = decodeFunctionData({ abi: ADDR_RESOLVER_ABI, data: inner });
+  return decoded.args[0] as Hex;
+}
+
+/**
+ * Core CCIP work: name → fresh nonce → resolution proof, persisted as a {@link ResolutionRecord}.
+ * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs)` the Registry's `resolveWithProof` consumes.
+ */
+export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): Promise<Hex> {
+  const { config, store, publicClient } = deps;
+
+  const { userIdentifier, user, resolver } = await readRegistration(publicClient, config.registryAddress, nameHash);
+
+  const day = Number((await publicClient.getBlock()).timestamp / SECONDS_PER_DAY);
+  const nonce = await store.nextNonce(userIdentifier, day);
+
+  const userPublicKey = new Secp256k1Point(user.stealthPublicKey.x, user.stealthPublicKey.y);
+  const userL2Address = AztecAddress.fromString(user.l2Address);
+  const sharedSecret = computeSharedSecret(userPublicKey, config.resolverPrivateKey, day, nonce);
+  const recipientHash = bytesToHex(deriveRecipientHash(sharedSecret, userL2Address).toBuffer());
+  const recoveryAddress = deriveRecoveryAddress(userPublicKey, sharedSecret).toString() as Address;
+
+  const { proof, publicInputs } = await generateResolutionProof({
+    day,
+    nonce,
+    userPublicKey,
+    resolverPublicKey: config.resolverPublicKey,
+    userL2Address,
+    resolverPrivateKey: config.resolverPrivateKey,
+  });
+
+  const sipaAddress = await predictDepositAddress(
+    publicClient,
+    config.registryAddress,
+    recipientHash,
+    recoveryAddress,
+    user.rollupVersion,
+    resolver.depositPool,
+    resolver.subsidyManager,
+  );
+
+  await store.putResolution({
+    recipientHash,
+    sharedSecret: bytesToHex(sharedSecret.toBuffer()),
+    recoveryAddress,
+    recipientL2Address: user.l2Address,
+    rollupVersion: user.rollupVersion,
+    depositPool: resolver.depositPool,
+    subsidyManager: resolver.subsidyManager,
+    sipaAddress,
+    day,
+    nonce,
+    funded: false,
+    published: false,
+  });
+
+  deps.log.info(`resolved ${nameHash} → sipa ${sipaAddress} (day ${day}, nonce ${nonce})`);
+  return encodeAbiParameters(parseAbiParameters('bytes,bytes32[]'), [bytesToHex(proof), publicInputs]);
+}
+
+function clientIp(req: IncomingMessage): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.length > 0) {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.socket.remoteAddress ?? 'unknown';
+}
+
+/** Parses `{sender}` / `{data}` out of an EIP-3668 GET (`/{sender}/{data}.json`) or POST body. */
+async function parseRequest(req: IncomingMessage): Promise<{ sender: Hex; data: Hex }> {
+  if (req.method === 'GET') {
+    const segments = (req.url ?? '').split('/').filter(s => s.length > 0);
+    if (segments.length !== 2) {
+      throw new GatewayError(400, 'expected /{sender}/{data}.json');
+    }
+    return { sender: segments[0] as Hex, data: segments[1].replace(/\.json$/, '') as Hex };
+  }
+  if (req.method === 'POST') {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      chunks.push(chunk as Buffer);
+    }
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (typeof body.sender !== 'string' || typeof body.data !== 'string') {
+      throw new GatewayError(400, 'expected JSON {sender, data}');
+    }
+    return { sender: body.sender as Hex, data: body.data as Hex };
+  }
+  throw new GatewayError(405, 'method not allowed');
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  const buf = Buffer.from(JSON.stringify(body), 'utf8');
+  res.statusCode = status;
+  res.setHeader('content-type', 'application/json');
+  res.setHeader('content-length', String(buf.length));
+  res.end(buf);
+}
+
+async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (req.method === 'GET' && req.url === '/health') {
+    return sendJson(res, 200, { status: 'ok' });
+  }
+  try {
+    const { sender, data } = await parseRequest(req);
+    if (!isAddressEqual(sender as Address, deps.config.registryAddress)) {
+      throw new GatewayError(400, `unexpected sender ${sender}`);
+    }
+    const nameHash = decodeNameHash(data);
+    // Throttle per (IP, name): one IP gets a bounded number of resolves for any single name.
+    if (!deps.rateLimiter.allow(clientIp(req), nameHash)) {
+      throw new GatewayError(429, 'rate limit exceeded');
+    }
+    const response = await computeResolveResponse(deps, nameHash);
+    sendJson(res, 200, { data: response });
+  } catch (err) {
+    const status = err instanceof GatewayError ? err.status : 500;
+    if (status >= 500) {
+      deps.log.error(`gateway error: ${(err as Error).message}`);
+    }
+    sendJson(res, status, { message: (err as Error).message });
+  }
+}
+
+export type RunningGateway = {
+  server: Server;
+  port: number;
+  close: () => Promise<void>;
+};
+
+/** Builds the gateway deps and starts the HTTP listener. */
+export async function startGateway(
+  config: ResolverConfig,
+  store: ResolverStore,
+  rateLimiter: RateLimiter,
+): Promise<RunningGateway> {
+  const log = createLogger('oxide:resolver:gateway');
+  const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
+  // Assert the `resolve` selector exists in the bound ABI so a stale build fails loudly here, not per-request.
+  getAbiItem({ abi: RESOLVE_ABI, name: 'resolve' });
+  const deps: GatewayDeps = { config, store, publicClient, rateLimiter, log };
+
+  const server = createServer((req, res) => {
+    void handle(deps, req, res).catch(err => {
+      try {
+        sendJson(res, 500, { message: (err as Error).message });
+      } catch {
+        // response already sent
+      }
+    });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(config.httpPort, config.httpHost, () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+  const address = server.address();
+  const port = typeof address === 'object' && address ? address.port : config.httpPort;
+  log.info(`gateway listening on http://${config.httpHost}:${port}`);
+
+  return {
+    server,
+    port,
+    close: () => new Promise<void>((resolve, reject) => server.close(err => (err ? reject(err) : resolve()))),
+  };
+}
