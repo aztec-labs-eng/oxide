@@ -19,6 +19,13 @@ cd "$(dirname "$0")"
 ROOT="$(cd .. && pwd)"
 NM="$PWD/node_modules"
 
+# forge build / generate / test all resolve sources from node_modules (@aztec/l1-artifacts, @oz5)
+# and shell out to bb (@aztec/bb.js). When a caller runs one of those directly (e.g. CI's
+# per-toolchain jobs) without `deps` first, install on demand. Idempotent: a no-op once populated.
+ensure_node_modules() {
+  [ -d "$NM/@aztec/l1-artifacts" ] || { echo "==> yarn install (node_modules missing)"; yarn install; }
+}
+
 deps() {
   # The nitro-validator submodule provides the @nitro-validator/* primitives the forked CertManager /
   # NitroValidator import, and its nested solidity-lib provides @solarity/*. --recursive pulls the nest.
@@ -33,6 +40,7 @@ deps() {
 }
 
 build() {
+  ensure_node_modules
   echo "==> forge build"
   forge build
 }
@@ -72,6 +80,7 @@ generate_verifier() {
 }
 
 generate() {
+  ensure_node_modules
   generate_verifier \
     "${FROZEN_NOTES_REFUND_VK:-$ROOT/noir-projects/frozen_notes_refund/target/keys/vk}" \
     src/generated/FrozenNotesRefundVerifier.sol \
@@ -105,6 +114,7 @@ format() {
 
 # Runs the full Solidity test suite. `forge test` resolves test paths via foundry.toml.
 test_cmd() {
+  ensure_node_modules
   echo "==> forge test"
   forge test "$@"
 }

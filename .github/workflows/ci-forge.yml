@@ -97,8 +97,12 @@ jobs:
           # fail under coverage instrumentation (see comment in
           # TEEPortal.registerTee.t.sol). Correctness assertions still run.
           FORGE_COVERAGE: "1"
-        # Exclude bench tests — they're not coverage-meaningful and add wall-clock.
-        run: forge coverage --no-match-test "Bench" --report lcov
+        # Exclude bench tests — not coverage-meaningful, add wall-clock. Skip periphery from the
+        # coverage compile: the gate only measures src/core, and the registry's @oz5 WebAuthn
+        # dependency uses `assembly ("memory-safe")` that the coverage pipeline (optimizer off)
+        # can't compile — while --ir-minimum, the usual workaround, overflows Pool's stack under
+        # coverage instrumentation. Scoping to core sidesteps both and matches what the gate reads.
+        run: forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**'
 
       - name: Gate core src coverage at ${{ env.OXIDE_COVERAGE_MIN }}%
         working-directory: l1-contracts
