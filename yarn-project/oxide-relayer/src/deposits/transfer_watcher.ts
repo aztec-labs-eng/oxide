@@ -8,6 +8,9 @@ import type { PendingSipaSweep, StateStore } from '../state/types.js';
 const CURSOR_SOURCE = 'l1TransferDiscovery';
 const DEFAULT_LOG_WINDOW = 10_000n;
 
+/** Roughly one day of 12-second L1 blocks */
+const NEW_SIPA_BACKSCAN_BLOCKS = 7_200n;
+
 export interface SipaTransferWatcherDeps {
   publicClient: PublicClient;
   store: StateStore;
@@ -23,7 +26,7 @@ export interface SipaTransferWatcherDeps {
 
 /**
  * Scans the supported token's `Transfer` logs for funds landing on a known SIPA, recording each as a
- * `PendingSipaSweep`. SIPAs first seen this process are back-scanned over the already-covered range so a
+ * `PendingSipaSweep`. SIPAs first seen by this process are back-scanned over a recent L1 window so a
  * transfer that arrived before its SIPA became known is not missed.
  */
 export class SipaTransferWatcher {
@@ -52,7 +55,9 @@ export class SipaTransferWatcher {
     const newAddresses = allAddresses.filter(a => !this.scanned.has(a.toLowerCase()));
     const coveredTo = cursor ? cursor.blockNumber : start - 1n;
     if (newAddresses.length > 0 && coveredTo >= start) {
-      inserted += await this.scanRange(newAddresses, start, coveredTo);
+      const backscanFloor = coveredTo - NEW_SIPA_BACKSCAN_BLOCKS + 1n;
+      const backscanFrom = backscanFloor > start ? backscanFloor : start;
+      inserted += await this.scanRange(newAddresses, backscanFrom, coveredTo);
     }
     for (const a of allAddresses) {
       this.scanned.add(a.toLowerCase());
