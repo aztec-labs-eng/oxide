@@ -17,26 +17,6 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-ROOT="$(cd .. && pwd)"
-BUILDER_CLI="node_modules/@aztec/builder/dest/bin/cli.js"
-CONTRACT_JSON="$ROOT/noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedToken.json"
-TS_ARTIFACTS_DIR="end-to-end/artifacts"
-
-function regen_contract_bindings {
-  if [ ! -f "$BUILDER_CLI" ]; then
-    echo "aztec-builder not found at $BUILDER_CLI; run \`yarn install\` first" >&2
-    exit 1
-  fi
-  if [ ! -f "$CONTRACT_JSON" ]; then
-    echo "asserted_token_contract JSON not found; run noir-projects/bootstrap.sh first" >&2
-    exit 1
-  fi
-  echo "→ Regenerating typed contract bindings under $TS_ARTIFACTS_DIR"
-  local builder_abs
-  builder_abs="$(pwd)/$BUILDER_CLI"
-  (cd "$TS_ARTIFACTS_DIR" && node "$builder_abs" codegen "$CONTRACT_JSON" -o . -f)
-}
-
 function build {
   # Idempotent on a populated tree, only does work when `yarn.lock` has changed since the last
   # install. Lives here (not at the top-level bootstrap) so `yarn-project/bootstrap.sh` is
@@ -44,13 +24,14 @@ function build {
   echo "→ Installing yarn deps"
   corepack enable
   yarn install
-  regen_contract_bindings
   # `@oxide/l1-contracts` has gitignored auto-generated `as const` ABI files (src/abis/*.ts)
   # produced from foundry's `out/`. Run its `generate` step before tsc walks the workspaces so
   # those files exist on a fresh checkout.
   echo "→ Generating @oxide/l1-contracts ABI bindings"
   (cd l1-contracts && yarn generate)
-  echo "→ Building @oxide/oxide-lib, @oxide/tee-enclave, @oxide/refund-proof, @oxide/oxide-client, @oxide/scripts, @oxide/end-to-end"
+  # @oxide/noir-contracts.js codegens its L2 contract bindings from noir-projects artifacts as its
+  # own `build` step; the topological `foreach` below builds it before @oxide/end-to-end consumes it.
+  echo "→ Building @oxide/* workspaces (incl. @oxide/noir-contracts.js L2 bindings codegen)"
   yarn workspaces foreach -At --include '@oxide/*' run build
 }
 
@@ -138,7 +119,7 @@ function test_cmd {
 
 # Reverses `build` build outputs only — does NOT touch `node_modules/` (that's a `yarn install`
 # artifact, recovered cheaply on the next `build`), and does NOT touch hand-authored files like
-# `end-to-end/artifacts/l1_artifacts.ts` or `scripts/artifacts/sponsored_fpc_v4.2.0.json`.
+# `scripts/artifacts/sponsored_fpc_v4.2.0.json`.
 function clean_lite {
   echo "→ Removing per-workspace dest/ build outputs"
   rm -rf ./*/dest
@@ -146,8 +127,8 @@ function clean_lite {
   echo "→ Removing @oxide/l1-contracts generated ABI bindings"
   rm -rf l1-contracts/src/abis
 
-  echo "→ Removing regenerated L2 contract codegen"
-  rm -f end-to-end/artifacts/AssertedToken.ts end-to-end/artifacts/codegenCache.json
+  echo "→ Removing @oxide/noir-contracts.js generated L2 contract bindings"
+  rm -rf noir-contracts.js/dest noir-contracts.js/src noir-contracts.js/artifacts noir-contracts.js/codegenCache.json
 }
 
 # Hard reset to a state equivalent to a fresh checkout of yarn-project/. Removes every untracked

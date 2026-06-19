@@ -13,6 +13,7 @@ import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
 import { OxideTestERC20Abi, type PoolContract, type TEEPortalContract } from '@oxide/l1-contracts';
+import { AssertedTokenContract } from '@oxide/noir-contracts.js/AssertedToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
   buildProcessRefundFrozenDepositRequest,
@@ -27,7 +28,6 @@ import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import type { GetContractReturnType } from 'viem';
 
-import { AssertedTokenContract } from '../../artifacts/AssertedToken.js';
 import { buildInboxSiblingPath } from './inbox_sibling_path.js';
 import type { DeployedPortalL1Contracts } from './portal_factory.js';
 import type { RollupSetup } from './rollup_setup.js';
