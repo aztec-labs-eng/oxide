@@ -46,6 +46,7 @@
     "@aztec/stdlib": "4.3.0",
     "@aztec/wallets": "4.3.0",
     "@oxide/l1-contracts": "workspace:^",
+    "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-client": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",
     "@oxide/tee-enclave": "workspace:^",

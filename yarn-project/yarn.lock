@@ -5183,6 +5183,7 @@ __metadata:
     "@jest/globals": "npm:^30.0.0"
     "@noble/curves": "npm:^1.9.0"
     "@oxide/l1-contracts": "workspace:^"
+    "@oxide/noir-contracts.js": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
     "@oxide/oxide-lib": "workspace:^"
     "@oxide/refund-proof": "workspace:^"
@@ -5215,6 +5216,16 @@ __metadata:
     jest: "npm:^30.0.0"
     typescript: "npm:^5.3.3"
     viem: "npm:@aztec/viem@2.38.2"
+  languageName: unknown
+  linkType: soft
+
+"@oxide/noir-contracts.js@workspace:^, @oxide/noir-contracts.js@workspace:noir-contracts.js":
+  version: 0.0.0-use.local
+  resolution: "@oxide/noir-contracts.js@workspace:noir-contracts.js"
+  dependencies:
+    "@aztec/aztec.js": "npm:4.3.0"
+    "@types/node": "npm:^22.15.17"
+    typescript: "npm:^5.3.3"
   languageName: unknown
   linkType: soft
 
@@ -5353,6 +5364,7 @@ __metadata:
     "@aztec/wallets": "npm:4.3.0"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/l1-contracts": "workspace:^"
+    "@oxide/noir-contracts.js": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
     "@oxide/oxide-lib": "workspace:^"
     "@oxide/tee-enclave": "workspace:^"
