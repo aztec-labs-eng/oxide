@@ -1,9 +1,9 @@
 import type { EthAddress } from '@aztec/aztec.js/addresses';
 
+import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 import type { Address, PublicClient } from 'viem';
 
 import type { PendingSipaSweep, StateStore } from '../state/types.js';
-import { Erc20TransferAbi } from './abi.js';
 
 const CURSOR_SOURCE = 'l1TransferDiscovery';
 const DEFAULT_LOG_WINDOW = 10_000n;
@@ -74,7 +74,7 @@ export class SipaTransferWatcher {
       const hi = lo + window - 1n > toBlock ? toBlock : lo + window - 1n;
       const logs = await this.deps.publicClient.getContractEvents({
         address: this.deps.token.toString(),
-        abi: Erc20TransferAbi,
+        abi: OxideTestERC20Abi,
         eventName: 'Transfer',
         args: { to: toAddresses },
         fromBlock: lo,

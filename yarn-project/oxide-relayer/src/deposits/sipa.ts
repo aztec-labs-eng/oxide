@@ -1,9 +1,8 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import type { Fr } from '@aztec/aztec.js/fields';
 
+import { predictDepositAddress } from '@oxide/l1-contracts';
 import type { PublicClient } from 'viem';
-
-import { SipaRegistryAbi } from './abi.js';
 
 export interface SipaConstructorArgs {
   recipientHash: Fr;
@@ -19,17 +18,14 @@ export async function predictSipaAddress(
   registry: EthAddress,
   args: SipaConstructorArgs,
 ): Promise<EthAddress> {
-  const address = await publicClient.readContract({
-    address: registry.toString(),
-    abi: SipaRegistryAbi,
-    functionName: 'predictDepositAddress',
-    args: [
-      args.recipientHash.toString(),
-      args.recoveryAddress.toString(),
-      Number(args.rollupVersion),
-      args.depositPool.toString(),
-      args.subsidyManager.toString(),
-    ],
-  });
+  const address = await predictDepositAddress(
+    publicClient,
+    registry.toString(),
+    args.recipientHash.toString(),
+    args.recoveryAddress.toString(),
+    Number(args.rollupVersion),
+    args.depositPool.toString(),
+    args.subsidyManager.toString(),
+  );
   return EthAddress.fromString(address);
 }

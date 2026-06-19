@@ -1,10 +1,10 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
+import { RegistryAbi } from '@oxide/l1-contracts';
 import type { Address, PublicClient } from 'viem';
 
 import type { ResolverScope } from '../cli/config.js';
 import type { StateStore } from '../state/types.js';
-import { SipaRegistryAbi } from './abi.js';
 
 const CURSOR_SOURCE = 'registry';
 const DEFAULT_LOG_WINDOW = 10_000n;
@@ -84,7 +84,7 @@ export class ResolverRegistryReader {
       const hi = lo + window - 1n > head ? head : lo + window - 1n;
       const logs = await this.deps.publicClient.getContractEvents({
         address: this.deps.registry.toString(),
-        abi: SipaRegistryAbi,
+        abi: RegistryAbi,
         eventName: 'ResolverSignup',
         fromBlock: lo,
         toBlock: hi,
@@ -122,7 +122,7 @@ export class ResolverRegistryReader {
   private async readResolver(resolver: Address): Promise<{ depositPool: string; subsidyManager: string } | undefined> {
     const entry = await this.deps.publicClient.readContract({
       address: this.deps.registry.toString(),
-      abi: SipaRegistryAbi,
+      abi: RegistryAbi,
       functionName: 'getResolver',
       args: [resolver],
     });
