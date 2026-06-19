@@ -1,12 +1,12 @@
 import { createLogger } from '@aztec/foundation/log';
 
-import { ResolutionPublisher } from './resolution_publisher.js';
 import { loadConfig } from './config.js';
 import { startGateway } from './gateway.js';
 import { PublishWorker } from './publish_worker.js';
 import { RateLimiter } from './rate_limiter.js';
-import { SipaWatcher, createWatcher } from './sipa_watcher.js';
+import { ResolutionPublisher } from './resolution_publisher.js';
 import { ResolverStore } from './resolver_store.js';
+import { SipaWatcher, createWatcher } from './sipa_watcher.js';
 
 const log = createLogger('oxide:resolver');
 

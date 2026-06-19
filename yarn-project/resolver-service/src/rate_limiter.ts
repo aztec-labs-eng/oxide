@@ -5,7 +5,7 @@ type Allowance = { remaining: number; lastSeenMs: number };
 
 /**
  * Caps how many requests can be made per hour for a given `[sender_ip_address, ens_domain]` pair.
- * 
+ *
  * Each pair starts with a full hour's allowance; every allowed request spends one, and the allowance replenishes
  * continuously up to `requestsPerHour`. A pair can spend the whole hour's worth in one burst and then waits for it to
  * trickle back. The allowance is fractional, so a pair is rejected until at least one whole request has accrued. State
