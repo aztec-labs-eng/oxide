@@ -36,7 +36,7 @@ interface ITestNitroValidator is INitroValidator {
  *         the same fixture can stand in for every negative case — no mocking required.
  *
  * Workflow:
- *   1. `node ../yarn-project/end-to-end-oxide/dest/src/test_utils/gen_test_attestation.js \
+ *   1. `node ../yarn-project/end-to-end/dest/src/test_utils/gen_test_attestation.js \
  *         --cabundleCount 2 --out test/fixtures/test_attestation`
  *      (See `test/fixtures/test_attestation/README.md` for the canonical command.)
  *   2. Tests load the committed fixture, deploy TestCertManager with the recorded root args,

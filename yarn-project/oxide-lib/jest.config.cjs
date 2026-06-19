@@ -1,4 +1,4 @@
-// Minimal jest config. Patterned on yarn-project/end-to-end-oxide/jest.config.cjs but trimmed
+// Minimal jest config. Patterned on yarn-project/end-to-end/jest.config.cjs but trimmed
 // for a pure-library package (no noir/acvm stack). Uses @swc/jest for fast TS transform; the
 // foundation setup files initialise globals (e.g. Fr.fromHexString needs no setup, but
 // computeSecretHash uses BarretenbergSync which the setup files prepare).

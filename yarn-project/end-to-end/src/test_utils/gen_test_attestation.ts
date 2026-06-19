@@ -16,8 +16,8 @@
 //         <out>/root_args.json         — TestCertManager constructor args (constants of the test root)
 //         <out>/summary.json           — Signing keys + PCR0 + timestamp + user_data + cabundleCount
 //
-// Compiled to `dest/src/test_utils/gen_test_attestation.js` (inside @oxide/end-to-end-oxide).
-// From `yarn-project/end-to-end-oxide/`:
+// Compiled to `dest/src/test_utils/gen_test_attestation.js` (inside @oxide/end-to-end).
+// From `yarn-project/end-to-end/`:
 //
 //   node dest/src/test_utils/gen_test_attestation.js \
 //     [--cabundleCount N]               (default: 0; produces a chain root → int_0 → … → int_{N-1} → leaf)

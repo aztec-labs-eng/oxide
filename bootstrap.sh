@@ -7,7 +7,7 @@
 #   ./bootstrap.sh test        — fan out tests to noir-projects (`aztec-nargo test`), l1-contracts
 #                                (`forge test`), and yarn-project (jest in every @oxide workspace
 #                                that defines a `test` script). Excludes @oxide/end-to-end — those
-#                                tests run via `yarn-project/end-to-end-oxide/scripts/run_e2e_serial.sh`.
+#                                tests run via `yarn-project/end-to-end/scripts/run_e2e_serial.sh`.
 #   ./bootstrap.sh clean       — `git clean -ffdx`: nuke everything not tracked by git, including
 #                                node_modules/, dest/, foundry's out/, and contents inside
 #                                submodules. Heavy hammer — recovers ~zero state.
@@ -75,7 +75,7 @@ format() {
 
 # Fans out to each subdir's `test` target. Excludes the e2e jest suite (see CLI banner) — those
 # tests need a per-file anvil/sandbox lifecycle and live behind
-# `yarn-project/end-to-end-oxide/scripts/run_e2e_serial.sh`. Runs each subdir even if an earlier one
+# `yarn-project/end-to-end/scripts/run_e2e_serial.sh`. Runs each subdir even if an earlier one
 # fails so a single broken suite doesn't hide the rest, then exits non-zero if any subdir failed.
 test_cmd() {
   local failed=()

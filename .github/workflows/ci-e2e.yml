@@ -48,7 +48,7 @@ jobs:
           wf=.github/workflows/ci-e2e.yml
           req=.github/workflows/ci-required.yml
           files=$(
-            cd yarn-project/end-to-end-oxide/src || exit 1
+            cd yarn-project/end-to-end/src || exit 1
             shopt -s globstar nullglob
             for f in **/*.test.js **/*.test.mjs **/*.test.ts; do
               printf '%s\n' "${f%.test.*}"

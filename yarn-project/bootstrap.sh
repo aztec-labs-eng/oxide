@@ -4,7 +4,7 @@
 #   ./bootstrap.sh build           — just the build step (relink + bindings + `yarn workspaces foreach … build`)
 #   ./bootstrap.sh format          — prettier --write across every workspace's `src/`
 #   ./bootstrap.sh format --check  — prettier --check (CI mode, exits non-zero if anything is unformatted)
-#   ./bootstrap.sh format <pkg> [<pkg>…]  — restrict to specific workspace dirs (e.g. `format end-to-end-oxide`)
+#   ./bootstrap.sh format <pkg> [<pkg>…]  — restrict to specific workspace dirs (e.g. `format end-to-end`)
 #   ./bootstrap.sh lint            — eslint across every @oxide workspace's `src/`
 #   ./bootstrap.sh lint:fix        — eslint --fix across every @oxide workspace's `src/`
 #   ./bootstrap.sh test            — `yarn run test` in every @oxide workspace that defines one;
@@ -20,7 +20,7 @@ cd "$(dirname "$0")"
 ROOT="$(cd .. && pwd)"
 BUILDER_CLI="node_modules/@aztec/builder/dest/bin/cli.js"
 CONTRACT_JSON="$ROOT/noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedToken.json"
-TS_ARTIFACTS_DIR="end-to-end-oxide/artifacts"
+TS_ARTIFACTS_DIR="end-to-end/artifacts"
 
 function regen_contract_bindings {
   if [ ! -f "$BUILDER_CLI" ]; then
@@ -111,7 +111,7 @@ function lint_fix {
 
 # Runs the `test` script of every @oxide workspace that defines one, skipping @oxide/end-to-end
 # (those tests live behind `test:e2e` and need their own anvil/sandbox lifecycle — see
-# `end-to-end-oxide/scripts/run_e2e_serial.sh`). Continues across workspaces on failure so a
+# `end-to-end/scripts/run_e2e_serial.sh`). Continues across workspaces on failure so a
 # broken package doesn't hide failures in the others, then exits non-zero if any package failed.
 function test_cmd {
   local failed=()
@@ -138,7 +138,7 @@ function test_cmd {
 
 # Reverses `build` build outputs only — does NOT touch `node_modules/` (that's a `yarn install`
 # artifact, recovered cheaply on the next `build`), and does NOT touch hand-authored files like
-# `end-to-end-oxide/artifacts/l1_artifacts.ts` or `scripts/artifacts/sponsored_fpc_v4.2.0.json`.
+# `end-to-end/artifacts/l1_artifacts.ts` or `scripts/artifacts/sponsored_fpc_v4.2.0.json`.
 function clean_lite {
   echo "→ Removing per-workspace dest/ build outputs"
   rm -rf ./*/dest
@@ -147,7 +147,7 @@ function clean_lite {
   rm -rf l1-contracts/src/abis
 
   echo "→ Removing regenerated L2 contract codegen"
-  rm -f end-to-end-oxide/artifacts/AssertedToken.ts end-to-end-oxide/artifacts/codegenCache.json
+  rm -f end-to-end/artifacts/AssertedToken.ts end-to-end/artifacts/codegenCache.json
 }
 
 # Hard reset to a state equivalent to a fresh checkout of yarn-project/. Removes every untracked

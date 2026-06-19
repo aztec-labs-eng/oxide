@@ -43,7 +43,7 @@ regexes = [
   # Hardhat / anvil dev mnemonics + their derived addresses are public.
   '''test test test test test test test test test test test junk''',
 
-  # Dev keys in the registry e2e (yarn-project/end-to-end-oxide/src/name_resolution.test.ts):
+  # Dev keys in the registry e2e (yarn-project/end-to-end/src/name_resolution.test.ts):
   # anvil's well-known account #0 plus a fixture domain-owner key, both only ever
   # used against the jest-spawned local anvil.
   '''0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80''',
