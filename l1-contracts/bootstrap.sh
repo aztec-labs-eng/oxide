@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Builds the L1 contracts and (re)generates the three refund Solidity verifiers
-# (frozen-notes-refund + frozen-deposit-refund + unprocessed-deposit-refund).
+# Builds the L1 contracts and (re)generates the Solidity verifiers under src/generated/
+# (the three refund verifiers + the resolver verifier).
 #
 # Usage:
-#   ./bootstrap.sh                # generate + build (default)
+#   ./bootstrap.sh                # deps + generate + build (default)
 #   ./bootstrap.sh build          # forge build only
-#   ./bootstrap.sh generate       # regenerate src/oxide/generated/*RefundVerifier.sol only
+#   ./bootstrap.sh deps           # submodule init + yarn install only
+#   ./bootstrap.sh generate       # regenerate src/generated/*Verifier.sol only
 #   ./bootstrap.sh format         # `forge fmt` — apply the [fmt] config in foundry.toml
 #   ./bootstrap.sh format --check # `forge fmt --check` — exits non-zero if anything is unformatted
 #   ./bootstrap.sh test           # `forge test` — runs every Solidity test under test/
@@ -18,32 +19,38 @@ cd "$(dirname "$0")"
 ROOT="$(cd .. && pwd)"
 NM="$PWD/node_modules"
 
-# @aztec/l1-artifacts (Solidity sources + transitive OZ/forge-std) and @aztec/bb.js
-# (provides ./node_modules/.bin/bb) are declared in package.json and pulled in via
-# `yarn install`. Always invoked: yarn itself short-circuits warm runs and re-resolves
-# when package.json and yarn.lock drift.
-echo "==> yarn install (populating node_modules for @aztec/l1-artifacts + bb)"
-yarn install
+deps() {
+  # The nitro-validator submodule provides the @nitro-validator/* primitives the forked CertManager /
+  # NitroValidator import, and its nested solidity-lib provides @solarity/*. --recursive pulls the nest.
+  echo "==> git submodule update --init --recursive lib/nitro-validator"
+  git submodule update --init --recursive lib/nitro-validator
+
+  # @aztec/l1-artifacts (Solidity sources + transitive OZ/forge-std), @openzeppelin/contracts (the
+  # audited WebAuthn the registry uses), and @aztec/bb.js (provides ./node_modules/.bin/bb) are declared
+  # in package.json. yarn short-circuits warm runs and re-resolves when package.json / yarn.lock drift.
+  echo "==> yarn install (populating node_modules for @aztec/l1-artifacts + bb + @oz5)"
+  yarn install
+}
 
 build() {
   echo "==> forge build"
   forge build
 }
 
-# Generates a Solidity verifier for one refund circuit from the vk produced
-# by `noir-projects/bootstrap.sh`. Args:
+# Generates a Solidity verifier for one circuit from the vk produced by `noir-projects/bootstrap.sh`. Args:
 #   $1 - vk path (under noir-projects/<pkg>/target/keys/vk)
-#   $2 - output Solidity path (under src/oxide/generated/)
+#   $2 - output Solidity path (under src/generated/)
 #   $3 - human-readable label used in echoes
+#   $4 - extra bb flags (the refund verifiers pass --disable_zk; the resolver verifier keeps zk on)
 #
-# Each generated file is fully self-contained (its own libraries + abstract
-# BaseHonkVerifier + concrete `HonkVerifier` contract). The `HonkVerifier`
-# contract exposes `verify(bytes proof, bytes32[] publicInputs) -> bool` and
-# is what `TEEPortal` is wired against (one for each escape route).
+# Each generated file is fully self-contained (its own libraries + abstract BaseHonkVerifier + concrete
+# `HonkVerifier` contract). The `HonkVerifier` exposes `verify(bytes proof, bytes32[] publicInputs) -> bool`
+# — the @aztec IVerifier the portal (refund routes) and the registry (resolver) are wired against.
 generate_verifier() {
   local VK="$1"
   local OUT="$2"
   local LABEL="$3"
+  local EXTRA="${4:-}"
   local BB="${BB:-$NM/.bin/bb}"
 
   test -x "$BB" || { echo "bb not found at $BB; run 'yarn install' in l1-contracts/ first" >&2; exit 1; }
@@ -56,12 +63,10 @@ generate_verifier() {
 
   mkdir -p "$(dirname "$OUT")"
 
-  # Standard recipe for an EVM-targeted Honk verifier:
-  #   --scheme ultra_honk    Matches the scheme used to write the vk.
-  #   --disable_zk           No need to hide the proof from the verifier on-chain;
-  #                          dropping zk shrinks the proof and the gas cost.
+  # --scheme ultra_honk matches the scheme used to write the vk. The refund routes pass --disable_zk
+  # (no need to hide the proof on-chain; dropping zk shrinks the proof and gas).
   echo "==> Generating $LABEL ($OUT)"
-  "$BB" write_solidity_verifier --scheme ultra_honk --disable_zk -k "$VK" -o "$OUT"
+  "$BB" write_solidity_verifier --scheme ultra_honk $EXTRA -k "$VK" -o "$OUT"
 
   echo "Wrote $OUT"
 }
@@ -69,16 +74,20 @@ generate_verifier() {
 generate() {
   generate_verifier \
     "${FROZEN_NOTES_REFUND_VK:-$ROOT/noir-projects/frozen_notes_refund/target/keys/vk}" \
-    src/oxide/generated/FrozenNotesRefundVerifier.sol \
-    FrozenNotesRefundVerifier
+    src/generated/FrozenNotesRefundVerifier.sol \
+    FrozenNotesRefundVerifier --disable_zk
   generate_verifier \
     "${FROZEN_DEPOSIT_REFUND_VK:-$ROOT/noir-projects/frozen_deposit_refund/target/keys/vk}" \
-    src/oxide/generated/FrozenDepositRefundVerifier.sol \
-    FrozenDepositRefundVerifier
+    src/generated/FrozenDepositRefundVerifier.sol \
+    FrozenDepositRefundVerifier --disable_zk
   generate_verifier \
     "${UNPROCESSED_DEPOSIT_REFUND_VK:-$ROOT/noir-projects/unprocessed_deposit_refund/target/keys/vk}" \
-    src/oxide/generated/UnprocessedDepositRefundVerifier.sol \
-    UnprocessedDepositRefundVerifier
+    src/generated/UnprocessedDepositRefundVerifier.sol \
+    UnprocessedDepositRefundVerifier --disable_zk
+  generate_verifier \
+    "${RESOLVER_VK:-$ROOT/noir-projects/resolver_circuit/target/keys/vk}" \
+    src/generated/ResolverVerifier.sol \
+    ResolverVerifier
 }
 
 # Runs `forge fmt` against this package. The `[fmt]` block in `foundry.toml` (2-space indent,
@@ -102,7 +111,7 @@ test_cmd() {
 
 clean_lite() {
   echo "==> Cleaning forge artifacts + generated verifiers"
-  rm -rf out cache src/oxide/generated
+  rm -rf out cache src/generated
 }
 
 clean() {
@@ -114,7 +123,8 @@ cmd="${1:-all}"
 shift || true
 
 case "$cmd" in
-  all)        generate; build ;;
+  all)        deps; generate; build ;;
+  deps)       deps ;;
   build)      build ;;
   generate)   generate ;;
   format)     format "$@" ;;
@@ -123,7 +133,7 @@ case "$cmd" in
   clean-lite) clean_lite ;;
   *)
     echo "Unknown target: $cmd" >&2
-    echo "Usage: $0 [all|build|generate|format [--check]|test|clean|clean-lite]" >&2
+    echo "Usage: $0 [all|deps|build|generate|format [--check]|test|clean|clean-lite]" >&2
     exit 1
     ;;
 esac
