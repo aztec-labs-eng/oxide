@@ -8,9 +8,12 @@ name: ci-jest
 # @oxide/l1-contracts is the exception: its tests can import the generated ABI
 # tree (src/abis/*.ts, produced by gen_abis.mjs from `forge build` output), so
 # this job first runs a strict subset of ./bootstrap.sh — foundry + the
-# nitro-validator submodule + `forge build` + `yarn generate` (no noir/bb, since
-# the escape-door verifiers are committed). Looping the test scripts in series is
-# cheaper than spinning N matrix shards that each pay the install cost.
+# nitro-validator submodule + `forge build` + `yarn generate` + `tsc` (no noir/bb,
+# since the escape-door verifiers are committed). Other jest workspaces (e.g.
+# @oxide/oxide-relayer) resolve `@oxide/l1-contracts` via package exports under
+# `dest/`, so the compiled package must exist before their tests run. Looping the
+# test scripts in series is cheaper than spinning N matrix shards that each pay the
+# install cost.
 #
 # `--coverage` produces lcov that we upload as a workflow artifact for
 # inspection. External coverage upload (Codecov / CloudWatch) is not wired
@@ -39,7 +42,7 @@ jobs:
       - name: Set up toolchain (node + foundry)
         uses: ./.github/actions/setup-aztec-toolchain
         with:
-          install-aztec: "false"
+          install-aztec: 'false'
 
       - name: Restore yarn cache
         uses: actions/cache@v5
@@ -55,16 +58,18 @@ jobs:
         working-directory: yarn-project
         run: yarn install --immutable
 
-      - name: Generate l1-contracts ABIs (its jest tests may import the ABI tree)
+      - name: Build @oxide/l1-contracts for jest (ABIs + compiled exports)
         # @oxide/l1-contracts's artifacts.ts re-exports src/abis/*.ts — gitignored,
         # produced by gen_abis.mjs from `forge build` output. This job runs jest in
-        # that workspace, so the ABIs must exist first. Strict subset of
-        # ./bootstrap.sh: foundry + submodule + forge build + generate, no noir/bb
-        # (the escape-door verifiers are committed).
+        # that workspace and in dependents that import the package by name, so ABIs
+        # and `dest/` must exist first. Strict subset of ./bootstrap.sh: foundry +
+        # submodule + forge build + generate + tsc, no noir/bb (the escape-door
+        # verifiers are committed).
         run: |
           set -euo pipefail
           ./l1-contracts/bootstrap.sh build
           (cd yarn-project && yarn workspace @oxide/l1-contracts generate)
+          (cd yarn-project && yarn workspace @oxide/l1-contracts build)
 
       - name: Enumerate workspaces with a `test` script
         id: list
