@@ -1,9 +1,9 @@
 import { createLogger } from '@aztec/foundation/log';
 
-import { type Address, type PublicClient, createPublicClient, http, parseAbi } from 'viem';
+import { type Address, type PublicClient, parseAbi } from 'viem';
 
 import type { ResolverConfig } from './config.js';
-import { ResolutionPublisher } from './resolution_publisher.js';
+import type { ResolutionPublisher } from './resolution_publisher.js';
 import type { ResolverStore } from './resolver_store.js';
 
 const ERC20_ABI = parseAbi(['event Transfer(address indexed from, address indexed to, uint256 value)']);
@@ -111,15 +111,4 @@ export class SIPAWatcher {
       this.timer = undefined;
     }
   }
-}
-
-export function createWatcher(config: ResolverConfig, store: ResolverStore): SIPAWatcher {
-  const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
-  return new SIPAWatcher({
-    config,
-    store,
-    publicClient,
-    publisher: new ResolutionPublisher(config.publisher),
-    log: createLogger('oxide:resolver:watcher'),
-  });
 }

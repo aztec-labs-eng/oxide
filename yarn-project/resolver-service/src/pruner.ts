@@ -1,10 +1,7 @@
-import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { createLogger } from '@aztec/foundation/log';
-import { TxHash, TxStatus } from '@aztec/stdlib/tx';
 
-import { type Hex, type PublicClient, createPublicClient, http } from 'viem';
+import type { Hex, PublicClient } from 'viem';
 
-import type { ResolverConfig } from './config.js';
 import { SECONDS_PER_DAY, dayFromTimestamp } from './day.js';
 import type { ResolverStore } from './resolver_store.js';
 
@@ -69,15 +66,4 @@ export class Pruner {
       this.timer = undefined;
     }
   }
-}
-
-export function createPruner(config: ResolverConfig, store: ResolverStore): Pruner {
-  const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
-  const node = createAztecNodeClient(config.publisher.aztecNodeUrl);
-  return new Pruner({
-    store,
-    publicClient,
-    log: createLogger('oxide:resolver:pruner'),
-    isFinalized: txHash => node.getTxReceipt(TxHash.fromString(txHash)).then(r => r.status === TxStatus.FINALIZED),
-  });
 }

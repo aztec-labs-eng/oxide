@@ -1,26 +1,13 @@
 import { createLogger } from '@aztec/foundation/log';
 
 import { loadConfig } from './config.js';
-import { startGateway } from './gateway.js';
-import { Pruner, createPruner } from './pruner.js';
-import { RateLimiter } from './rate_limiter.js';
-import { ResolverStore } from './resolver_store.js';
-import { SIPAWatcher, createWatcher } from './sipa_watcher.js';
+import { ResolverService } from './resolver_service.js';
 
 const log = createLogger('oxide:resolver');
 
 async function main(): Promise<void> {
-  const config = loadConfig();
-  const store = await ResolverStore.open(config.dataDir);
-  const rateLimiter = new RateLimiter(config.requestsPerHour);
-
-  const gateway = await startGateway(config, store, rateLimiter);
-
-  const watcher: SIPAWatcher = createWatcher(config, store);
-  watcher.start();
-
-  const pruner: Pruner = createPruner(config, store);
-  pruner.start();
+  const service = await ResolverService.create(loadConfig());
+  service.start();
 
   let shuttingDown = false;
   const shutdown = async (signal: string) => {
@@ -29,10 +16,7 @@ async function main(): Promise<void> {
     }
     shuttingDown = true;
     log.info(`${signal} received, shutting down`);
-    watcher.stop();
-    pruner.stop();
-    await gateway.close();
-    await store.close();
+    await service.stop();
     process.exit(0);
   };
   process.once('SIGINT', () => void shutdown('SIGINT'));

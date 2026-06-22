@@ -5,26 +5,14 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { getSponsoredFPCAddress } from '@aztec/end-to-end/fixtures/utils.js';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec/foundation/json-rpc/server';
-import { createLogger } from '@aztec/foundation/log';
+import { retryUntil } from '@aztec/foundation/retry';
 import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
 import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import { OxideTestERC20Abi, OxideTestERC20Bytecode, deployContract, predictDepositAddress } from '@oxide/l1-contracts';
 import { PublisherContract } from '@oxide/noir-contracts.js/Publisher';
-// TODO(benesjan): This test is weird in that it somewhat manually constructs these components. I would expect it to
-// just import one complete resolver service thingy and interact with that. Classes like ResolutionPublisher should not
-// be exposed out of the resolver service package.
-import {
-  RateLimiter,
-  ResolutionPublisher,
-  type ResolverConfig,
-  ResolverStore,
-  SIPAState,
-  SIPAWatcher,
-  loadConfig,
-  startGateway,
-} from '@oxide/resolver-service';
+import { ResolverService, SIPAState, loadConfig } from '@oxide/resolver-service';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp } from 'node:fs/promises';
@@ -82,9 +70,9 @@ describe('resolver service e2e', () => {
   let deployerWallet: WalletClient;
   let registryAddress: Address;
   let depositPoolAddress: Address;
-  let config: ResolverConfig;
-  let store: ResolverStore;
-  let gateway: Awaited<ReturnType<typeof startGateway>>;
+  let depositToken: Address;
+  let store: ResolverService['store'];
+  let service: ResolverService;
   let rollupSetup: RollupSetup;
   let nodeServer: Awaited<ReturnType<typeof startHttpRpcServer>>;
 
@@ -122,24 +110,33 @@ describe('resolver service e2e', () => {
       domainOwner,
     }));
 
+    // The deposit token a SIPA is funded with; the watcher scans its Transfer events.
+    depositToken = await deployContract(deployerWallet, publicClient, OxideTestERC20Abi, OxideTestERC20Bytecode, [
+      'Oxide Test',
+      'OXT',
+      deployer.address,
+    ]);
+
     // The L2 account that signs publish txs is deployed sponsored on first publish, so any valid keypair works.
     const [publisherAccount] = await generateSchnorrAccounts(1);
 
-    // Build the service config straight from env, then start the gateway so we know its ephemeral port.
+    // Build the service config straight from env, then start the full service.
     const dataDir = await mkdtemp(join(tmpdir(), 'resolver-service-'));
     process.env.OXIDE_RESOLVER_PRIVATE_KEY = bytesToHex(CIRCUIT_RESOLVER_PRIVATE_KEY);
     process.env.OXIDE_RESOLVER_REGISTRY_ADDRESS = registryAddress;
     process.env.OXIDE_RESOLVER_L1_RPC_URL = rpcUrl;
     process.env.OXIDE_RESOLVER_DATA_DIR = dataDir;
     process.env.OXIDE_RESOLVER_HTTP_PORT = '0';
+    process.env.OXIDE_RESOLVER_DEPOSIT_TOKENS = depositToken;
+    // Short poll so the watcher funds and publishes promptly once the deposit lands.
+    process.env.OXIDE_RESOLVER_POLL_INTERVAL_MS = '500';
     process.env.OXIDE_RESOLVER_AZTEC_NODE_URL = `http://127.0.0.1:${nodeServer.port}`;
     process.env.OXIDE_RESOLVER_PUBLISHER_ADDRESS = publisher.address.toString();
     process.env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = publisherAccount.secret.toString();
     process.env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = publisherAccount.salt.toString();
     process.env.OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS = sponsoredFpc.toString();
-    config = loadConfig();
-    store = await ResolverStore.open(dataDir);
-    gateway = await startGateway(config, store, new RateLimiter(config.requestsPerHour));
+    service = await ResolverService.create(loadConfig());
+    store = service.store;
 
     await registerResolverAndUser({
       deployerWallet,
@@ -148,94 +145,72 @@ describe('resolver service e2e', () => {
       domainOwner,
       registryAddress,
       depositPoolAddress,
-      resolverUrl: `http://127.0.0.1:${gateway.port}/{sender}/{data}.json`,
+      resolverUrl: `http://127.0.0.1:${service.gatewayPort}/{sender}/{data}.json`,
     });
+
+    service.start();
   }, TIMEOUT);
 
   afterAll(async () => {
-    await gateway?.close();
-    await store?.close();
+    await service?.stop();
     nodeServer?.close();
     await rollupSetup?.teardown();
   });
 
-  it('viem CCIP read resolves the name to the SIPA via the live gateway', async () => {
-    // ccipRead defaults on: the OffchainLookup revert is auto-followed to our gateway, then resolveWithProof.
-    const resolveData = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [NAME_HASH] });
-    const result = (await publicClient.readContract({
-      address: registryAddress,
-      abi: parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']),
-      functionName: 'resolve',
-      args: [NAME, resolveData],
-    })) as Hex;
-    const [resolvedSipa] = decodeAbiParameters(parseAbiParameters('address'), result);
-
-    // The gateway persisted a record for exactly this SIPA.
-    const record = await store.getResolution(resolvedSipa);
-    expect(record).toBeDefined();
-    expect(record!.sipa.toLowerCase()).toBe(resolvedSipa.toLowerCase());
-
-    // Independently recompute the SIPA from the stored derivations — it must equal what the chain returned.
-    const day = Number((await publicClient.getBlock()).timestamp / SECONDS_PER_DAY);
-    const predicted = await predictDepositAddress(
-      publicClient,
-      registryAddress,
-      record!.recipientHash,
-      record!.recoveryAddress,
-      ROLLUP_VERSION,
-      depositPoolAddress,
-    );
-    expect(resolvedSipa.toLowerCase()).toBe(predicted.toLowerCase());
-
-    // The (user, day) nonce was bumped from 0 → 1 by this single resolution.
-    expect(await store.nonces.getAsync(`${USER_IDENTIFIER}:${day}`)).toBe(1);
-  });
-
   it(
-    'publishes a resolution once SIPA is funded',
+    'resolves a name, then publishes a resolution to L2 once the corresponding SIPA gets funded',
     async () => {
       const node = rollupSetup.context.aztecNode;
-      const unfunded = await store.getUnfundedSIPAs();
-      expect(unfunded.length).toBeGreaterThan(0);
-      const target = unfunded[0];
 
-      const token = await deployContract(deployerWallet, publicClient, OxideTestERC20Abi, OxideTestERC20Bytecode, [
-        'Oxide Test',
-        'OXT',
-        deployer.address,
-      ]);
+      // ccipRead defaults on: the OffchainLookup revert is auto-followed to our gateway, then resolveWithProof.
+      const resolveData = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [NAME_HASH] });
+      const result = (await publicClient.readContract({
+        address: registryAddress,
+        abi: parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']),
+        functionName: 'resolve',
+        args: [NAME, resolveData],
+      })) as Hex;
+      const [resolvedSipa] = decodeAbiParameters(parseAbiParameters('address'), result);
 
-      const watcher = new SIPAWatcher({
-        config: { ...config, depositTokens: [token] },
-        store,
+      // The gateway persisted a record whose SIPA matches an independent recomputation, and bumped the (user, day) nonce.
+      const record = await store.getResolution(resolvedSipa);
+      expect(record).toBeDefined();
+      const day = Number((await publicClient.getBlock()).timestamp / SECONDS_PER_DAY);
+      const predicted = await predictDepositAddress(
         publicClient,
-        publisher: new ResolutionPublisher(config.publisher),
-        log: createLogger('test:watcher'),
-      });
+        registryAddress,
+        record!.recipientHash,
+        record!.recoveryAddress,
+        ROLLUP_VERSION,
+        depositPoolAddress,
+      );
+      expect(resolvedSipa.toLowerCase()).toBe(predicted.toLowerCase());
+      expect(await store.nonces.getAsync(`${USER_IDENTIFIER}:${day}`)).toBe(1);
 
-      // Seed the scan cursor at the current head so the next poll's window covers the mint Transfer.
-      await watcher.pollOnce();
-
-      // Fund the SIPA - mint emits ERC20 Transfer event which is why the resolver service should detect this
+      // Fund the SIPA; the running watcher must observe the deposit and publish the resolution to L2 on its own.
       const mintHash = await deployerWallet.writeContract({
-        address: token,
+        address: depositToken,
         abi: ERC20_ABI,
         functionName: 'mint',
-        args: [target, 1_000n],
+        args: [resolvedSipa, 1_000n],
         account: deployer,
         chain: foundry,
       });
       await publicClient.waitForTransactionReceipt({ hash: mintHash });
 
-      // One poll observes the deposit, flips the resolution to funded, and publishes it to L2.
-      await watcher.pollOnce();
-
-      const record = (await store.getResolution(target))!;
-      expect(record.sipaState).toBe(SIPAState.PUBLISHED);
-      expect(record.publishTxHash).toBeDefined();
+      const published = await retryUntil(
+        async () => {
+          const r = await store.getResolution(resolvedSipa);
+          return r?.sipaState === SIPAState.PUBLISHED ? r : undefined;
+        },
+        'resolution published to L2',
+        120,
+        1,
+      );
+      expect(published.publishTxHash).toBeDefined();
 
       // Read the creation-args private log the contract emitted, the way an L2 relayer would.
-      const indexed = await node.getTxEffect(TxHash.fromString(record.publishTxHash!));
+      const indexed = await node.getTxEffect(TxHash.fromString(published.publishTxHash!));
       expect(indexed).toBeDefined();
       const effect = indexed!.data;
 
@@ -247,13 +222,13 @@ describe('resolver service e2e', () => {
 
       // The contract derives the recipient hash from `message_secret == sharedSecret`, so it must equal the
       // gateway's stored `recipientHash`; the remaining fields carry the SIPA's L1 creation args.
-      expect(fields[CREATION_ARGS_PAYLOAD_OFFSET].equals(Fr.fromString(record.recipientHash))).toBe(true);
+      expect(fields[CREATION_ARGS_PAYLOAD_OFFSET].equals(Fr.fromString(published.recipientHash))).toBe(true);
       expect(
-        fields[CREATION_ARGS_PAYLOAD_OFFSET + 1].equals(EthAddress.fromString(record.recoveryAddress).toField()),
+        fields[CREATION_ARGS_PAYLOAD_OFFSET + 1].equals(EthAddress.fromString(published.recoveryAddress).toField()),
       ).toBe(true);
-      expect(fields[CREATION_ARGS_PAYLOAD_OFFSET + 2].equals(EthAddress.fromString(record.depositPool).toField())).toBe(
-        true,
-      );
+      expect(
+        fields[CREATION_ARGS_PAYLOAD_OFFSET + 2].equals(EthAddress.fromString(published.depositPool).toField()),
+      ).toBe(true);
 
       // The recipient's SIPANote was inserted in the same tx.
       expect(effect.noteHashes.length).toBeGreaterThan(0);

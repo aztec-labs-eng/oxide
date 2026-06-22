@@ -1,8 +1,3 @@
 export * from './config.js';
-export * from './resolver_store.js';
-export * from './registry_reads.js';
-export * from './rate_limiter.js';
-export * from './gateway.js';
-export * from './sipa_watcher.js';
-export * from './pruner.js';
-export * from './resolution_publisher.js';
+export { SIPAState, type ResolutionRecord } from './resolver_store.js';
+export * from './resolver_service.js';

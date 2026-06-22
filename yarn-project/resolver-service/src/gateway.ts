@@ -12,11 +12,9 @@ import {
   type Hex,
   type PublicClient,
   bytesToHex,
-  createPublicClient,
   decodeFunctionData,
   encodeAbiParameters,
   getAbiItem,
-  http,
   isAddressEqual,
   parseAbi,
   parseAbiParameters,
@@ -184,9 +182,9 @@ export async function startGateway(
   config: ResolverConfig,
   store: ResolverStore,
   rateLimiter: RateLimiter,
+  publicClient: PublicClient,
 ): Promise<RunningGateway> {
   const log = createLogger('oxide:resolver:gateway');
-  const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
   // Assert the `resolve` selector exists in the bound ABI so a stale build fails loudly here, not per-request.
   getAbiItem({ abi: RESOLVE_ABI, name: 'resolve' });
   const deps: GatewayDeps = { config, store, publicClient, rateLimiter, log };
