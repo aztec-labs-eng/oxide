@@ -5,7 +5,8 @@ import {
   RateLimiter,
   type ResolverConfig,
   ResolverStore,
-  SipaWatcher,
+  SIPAWatcher,
+  SIPAState,
   loadConfig,
   startGateway,
   viemBalanceReader,
@@ -119,7 +120,7 @@ describe('resolver service e2e', () => {
     // The gateway persisted a record for exactly this SIPA.
     const record = await store.getResolution(resolvedSipa);
     expect(record).toBeDefined();
-    expect(record!.sipaAddress.toLowerCase()).toBe(resolvedSipa.toLowerCase());
+    expect(record!.sipa.toLowerCase()).toBe(resolvedSipa.toLowerCase());
 
     // Independently recompute the SIPA from the stored derivations — it must equal what the chain returned.
     const day = Number((await publicClient.getBlock()).timestamp / SECONDS_PER_DAY);
@@ -139,7 +140,7 @@ describe('resolver service e2e', () => {
   });
 
   it('watcher flips a resolution to funded once its SIPA holds a deposit token', async () => {
-    const records = await store.allResolutions();
+    const records = await store.getUnfundedResolutions();
     expect(records.length).toBeGreaterThan(0);
     const target = records[0];
 
@@ -152,13 +153,13 @@ describe('resolver service e2e', () => {
       address: token,
       abi: ERC20_ABI,
       functionName: 'mint',
-      args: [target.sipaAddress, 1_000n],
+      args: [target.sipa, 1_000n],
       account: deployer,
       chain: foundry,
     });
     await publicClient.waitForTransactionReceipt({ hash: mintHash });
 
-    const watcher = new SipaWatcher({
+    const watcher = new SIPAWatcher({
       config: { ...config, depositTokens: [token] },
       store,
       readBalance: viemBalanceReader(publicClient),
@@ -167,6 +168,6 @@ describe('resolver service e2e', () => {
     });
     await watcher.pollOnce();
 
-    expect((await store.getResolution(target.sipaAddress))!.funded).toBe(true);
+    expect((await store.getResolution(target.sipa))!.sipaState).toBe(SIPAState.FUNDED);
   });
 });

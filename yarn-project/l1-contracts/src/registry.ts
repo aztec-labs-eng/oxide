@@ -136,6 +136,7 @@ export async function resolveWithProof(
   } as any)) as Hex;
 }
 
+// TODO(benesjan): rename to predictSIPA
 export async function predictDepositAddress(
   publicClient: PublicClient,
   registry: Address,

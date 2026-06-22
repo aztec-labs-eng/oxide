@@ -1,15 +1,16 @@
 import { createLogger } from '@aztec/foundation/log';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
-import type { Address } from 'viem';
+import type { Address, Hex, PublicClient } from 'viem';
 
 import type { ResolverConfig } from './config.js';
-import { type ResolutionRecord, ResolverStore } from './resolver_store.js';
-import { SipaWatcher } from './sipa_watcher.js';
+import { SECONDS_PER_DAY } from './day.js';
+import { type ResolutionRecord, ResolverStore, SIPAState } from './resolver_store.js';
+import { SIPAWatcher } from './sipa_watcher.js';
 
 const TOKEN = '0x000000000000000000000000000000000000aaaa' as Address;
 
-function record(sipa: Address): ResolutionRecord {
+function record(sipa: Address, override: Partial<ResolutionRecord> = {}): ResolutionRecord {
   return {
     recipientHash: '0x',
     sharedSecret: '0x',
@@ -18,17 +19,30 @@ function record(sipa: Address): ResolutionRecord {
     rollupVersion: 1,
     depositPool: '0x' as Address,
     subsidyManager: '0x' as Address,
-    sipaAddress: sipa,
+    sipa,
     day: 1,
     nonce: 0,
-    funded: false,
-    published: false,
+    sipaState: SIPAState.UNFUNDED,
+    ...override,
   };
 }
 
-describe('SipaWatcher', () => {
+/** A PublicClient that reports `head()` as the chain tip, blocks at `day`, and Transfers to any recipient in `funded`. */
+function fakeClient(opts: { head: () => bigint; funded?: Set<string>; day?: number; onScan?: () => void }): PublicClient {
+  const funded = opts.funded ?? new Set<string>();
+  return {
+    getBlockNumber: () => Promise.resolve(opts.head()),
+    getBlock: () => Promise.resolve({ timestamp: BigInt(opts.day ?? 0) * SECONDS_PER_DAY }),
+    getContractEvents: ({ args }: { args: { to: Address[] } }) => {
+      opts.onScan?.();
+      return Promise.resolve(args.to.filter(to => funded.has(to.toLowerCase())).map(to => ({ args: { to } })));
+    },
+  } as unknown as PublicClient;
+}
+
+describe('SIPAWatcher', () => {
   let store: ResolverStore;
-  const config = { depositTokens: [TOKEN], pollIntervalMs: 1000 } as ResolverConfig;
+  const config = { depositTokens: [TOKEN], pollIntervalMs: 1000, logScanWindow: 1000n } as ResolverConfig;
 
   beforeEach(async () => {
     store = await ResolverStore.openEphemeral();
@@ -37,45 +51,89 @@ describe('SipaWatcher', () => {
     await store.close();
   });
 
-  it('flips a record to funded when a balance appears and advances the cursor', async () => {
+  it('flips a record to funded when a Transfer is observed and advances the last scanned block', async () => {
     const sipa = '0x0000000000000000000000000000000000000001' as Address;
     await store.putResolution(record(sipa));
-    const balances = new Map<string, bigint>();
+    await store.setLastScannedBlock(10n);
+    const funded = new Set<string>();
+    let head = 42n;
 
-    const watcher = new SipaWatcher({
+    const watcher = new SIPAWatcher({
       config,
       store,
-      readBalance: (_token, account) => Promise.resolve(balances.get(account.toLowerCase()) ?? 0n),
+      publicClient: fakeClient({ head: () => head, funded }),
       log: createLogger('test'),
-      latestBlock: () => Promise.resolve(42n),
+      isFinalized: () => Promise.resolve(false),
     });
 
     await watcher.pollOnce();
-    expect((await store.getResolution(sipa))!.funded).toBe(false);
-    expect(await store.getWatchCursor()).toBe(42n);
+    expect((await store.getResolution(sipa))!.sipaState).toBe(SIPAState.UNFUNDED);
+    expect(await store.getLastScannedBlock()).toBe(42n);
 
-    balances.set(sipa.toLowerCase(), 5n);
+    funded.add(sipa.toLowerCase());
+    head = 50n;
     await watcher.pollOnce();
-    expect((await store.getResolution(sipa))!.funded).toBe(true);
+    expect((await store.getResolution(sipa))!.sipaState).toBe(SIPAState.FUNDED);
   });
 
-  it('skips records already marked funded', async () => {
+  it('skips scanning when no records are unfunded', async () => {
     const sipa = '0x0000000000000000000000000000000000000002' as Address;
-    await store.putResolution({ ...record(sipa), funded: true });
-    let reads = 0;
+    await store.putResolution(record(sipa, { sipaState: SIPAState.FUNDED }));
+    await store.setLastScannedBlock(10n);
+    let scans = 0;
 
-    const watcher = new SipaWatcher({
+    const watcher = new SIPAWatcher({
       config,
       store,
-      readBalance: () => {
-        reads++;
-        return Promise.resolve(0n);
-      },
+      publicClient: fakeClient({ head: () => 42n, onScan: () => scans++ }),
       log: createLogger('test'),
-      latestBlock: () => Promise.resolve(1n),
+      isFinalized: () => Promise.resolve(false),
     });
 
     await watcher.pollOnce();
-    expect(reads).toBe(0);
+    expect(scans).toBe(0);
+  });
+
+  it('prunes finalized-published and stale-unfunded records when a new deposit lands', async () => {
+    const fundable = '0x0000000000000000000000000000000000000001' as Address;
+    const stale = '0x0000000000000000000000000000000000000002' as Address;
+    const finalized = '0x0000000000000000000000000000000000000003' as Address;
+    const unfinalized = '0x0000000000000000000000000000000000000004' as Address;
+    await store.putResolution(record(fundable, { day: 100 }));
+    await store.putResolution(record(stale, { day: 1 }));
+    await store.putResolution(record(finalized, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xc' }));
+    await store.putResolution(record(unfinalized, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xd' }));
+    await store.setLastScannedBlock(10n);
+
+    const watcher = new SIPAWatcher({
+      config,
+      store,
+      publicClient: fakeClient({ head: () => 50n, funded: new Set([fundable.toLowerCase()]), day: 100 }),
+      log: createLogger('test'),
+      isFinalized: (txHash: Hex) => Promise.resolve(txHash === '0xc'),
+    });
+
+    await watcher.pollOnce();
+    expect((await store.getResolution(fundable))!.sipaState).toBe(SIPAState.FUNDED);
+    expect(await store.getResolution(stale)).toBeUndefined();
+    expect(await store.getResolution(finalized)).toBeUndefined();
+    expect(await store.getResolution(unfinalized)).toBeDefined();
+  });
+
+  it('does not prune when no new deposit is observed', async () => {
+    const stale = '0x0000000000000000000000000000000000000002' as Address;
+    await store.putResolution(record(stale, { day: 1 }));
+    await store.setLastScannedBlock(10n);
+
+    const watcher = new SIPAWatcher({
+      config,
+      store,
+      publicClient: fakeClient({ head: () => 50n, day: 100 }),
+      log: createLogger('test'),
+      isFinalized: () => Promise.resolve(false),
+    });
+
+    await watcher.pollOnce();
+    expect(await store.getResolution(stale)).toBeDefined();
   });
 });

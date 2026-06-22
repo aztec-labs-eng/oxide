@@ -23,11 +23,11 @@ import {
 } from 'viem';
 
 import type { ResolverConfig } from './config.js';
+import { dayFromTimestamp } from './day.js';
 import type { RateLimiter } from './rate_limiter.js';
 import { readRegistration } from './registry_reads.js';
-import type { ResolverStore } from './resolver_store.js';
+import { type ResolverStore, SIPAState } from './resolver_store.js';
 
-const SECONDS_PER_DAY = 86_400n;
 const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
 // Minimal `resolve(bytes,bytes)` fragment — recovers the wrapped `addr(node)` call the sender forwarded.
 const RESOLVE_ABI = parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']);
@@ -66,7 +66,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
 
   const { userIdentifier, user, resolver } = await readRegistration(publicClient, config.registryAddress, nameHash);
 
-  const day = Number((await publicClient.getBlock()).timestamp / SECONDS_PER_DAY);
+  const day = dayFromTimestamp((await publicClient.getBlock()).timestamp);
   const nonce = await store.nextNonce(userIdentifier, day);
 
   const userPublicKey = new Secp256k1Point(user.stealthPublicKey.x, user.stealthPublicKey.y);
@@ -84,7 +84,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     resolverPrivateKey: config.resolverPrivateKey,
   });
 
-  const sipaAddress = await predictDepositAddress(
+  const sipa = await predictDepositAddress(
     publicClient,
     config.registryAddress,
     recipientHash,
@@ -102,14 +102,13 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     rollupVersion: user.rollupVersion,
     depositPool: resolver.depositPool,
     subsidyManager: resolver.subsidyManager,
-    sipaAddress,
+    sipa,
     day,
     nonce,
-    funded: false,
-    published: false,
+    sipaState: SIPAState.UNFUNDED,
   });
 
-  deps.log.info(`resolved ${nameHash} → sipa ${sipaAddress} (day ${day}, nonce ${nonce})`);
+  deps.log.info(`resolved ${nameHash} → sipa ${sipa} (day ${day}, nonce ${nonce})`);
   return encodeAbiParameters(parseAbiParameters('bytes,bytes32[]'), [bytesToHex(proof), publicInputs]);
 }
 

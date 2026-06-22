@@ -16,16 +16,13 @@ export class PublishWorker {
   ) {}
 
   async pollOnce(): Promise<void> {
-    for (const record of await this.store.allResolutions()) {
-      if (!record.funded || record.published) {
-        continue;
-      }
+    for (const record of await this.store.getFundedResolutions()) {
       try {
-        await this.publisher.publish(record);
-        await this.store.putResolution({ ...record, published: true });
+        const publishTxHash = await this.publisher.publish(record);
+        await this.store.flipToPublished(record.sipa, publishTxHash);
       } catch (err) {
         // Leave unpublished so the next poll retries.
-        this.log.error(`publish failed for sipa ${record.sipaAddress}, will retry: ${(err as Error).message}`);
+        this.log.error(`publish failed for sipa ${record.sipa}, will retry: ${(err as Error).message}`);
       }
     }
   }

@@ -6,7 +6,7 @@ import { PublishWorker } from './publish_worker.js';
 import { RateLimiter } from './rate_limiter.js';
 import { ResolutionPublisher } from './resolution_publisher.js';
 import { ResolverStore } from './resolver_store.js';
-import { SipaWatcher, createWatcher } from './sipa_watcher.js';
+import { SIPAWatcher, createWatcher } from './sipa_watcher.js';
 
 const log = createLogger('oxide:resolver');
 
@@ -17,17 +17,12 @@ async function main(): Promise<void> {
 
   const gateway = await startGateway(config, store, rateLimiter);
 
-  const watcher: SipaWatcher = createWatcher(config, store);
+  const watcher: SIPAWatcher = createWatcher(config, store);
   watcher.start();
 
-  let publishWorker: PublishWorker | undefined;
-  if (config.publisher) {
-    publishWorker = new PublishWorker(store, new ResolutionPublisher(config.publisher), config.pollIntervalMs);
-    publishWorker.start();
-    log.info('publish worker started');
-  } else {
-    log.info('OXIDE_RESOLVER_AZTEC_NODE_URL unset — L2 publish worker disabled');
-  }
+  const publishWorker = new PublishWorker(store, new ResolutionPublisher(config.publisher), config.pollIntervalMs);
+  publishWorker.start();
+  log.info('publish worker started');
 
   let shuttingDown = false;
   const shutdown = async (signal: string) => {
@@ -37,7 +32,7 @@ async function main(): Promise<void> {
     shuttingDown = true;
     log.info(`${signal} received, shutting down`);
     watcher.stop();
-    publishWorker?.stop();
+    publishWorker.stop();
     await gateway.close();
     await store.close();
     process.exit(0);

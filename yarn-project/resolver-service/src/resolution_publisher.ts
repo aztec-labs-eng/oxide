@@ -11,6 +11,8 @@ import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import { PublisherContract } from '@oxide/noir-contracts.js/Publisher';
 
+import type { Hex } from 'viem';
+
 import type { PublisherConfig } from './config.js';
 import type { ResolutionRecord } from './resolver_store.js';
 
@@ -63,10 +65,12 @@ export class ResolutionPublisher {
     return (this.initPromise ??= this.init());
   }
 
-  async publish(record: ResolutionRecord): Promise<void> {
+  /** Returns the L2 tx hash so the watcher can later prune the record once the tx finalizes. */
+  // TODO(benesjan): Try to BatchCall this?
+  async publish(record: ResolutionRecord): Promise<Hex> {
     await this.ensureInit();
     const publisher = PublisherContract.at(AztecAddress.fromString(this.config.publisherAddress), this.wallet!);
-    await publisher.methods
+    const { receipt } = await publisher.methods
       .publish_resolution(
         AztecAddress.fromString(record.recipientL2Address),
         Fr.fromString(record.sharedSecret),
@@ -75,6 +79,7 @@ export class ResolutionPublisher {
         EthAddress.fromString(record.subsidyManager),
       )
       .send({ from: this.account!.address, fee: { paymentMethod: this.paymentMethod! } });
-    this.log.info(`published resolution for sipa ${record.sipaAddress}`);
+    this.log.info(`published resolution for sipa ${record.sipa}`);
+    return receipt.txHash.toString() as Hex;
   }
 }

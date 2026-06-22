@@ -5,6 +5,18 @@ import { MAX_NONCE } from '@oxide/resolver-lib/resolution.js';
 
 import type { Address, Hex } from 'viem';
 
+/** Lifecycle of a resolution: created → deposit observed → published on L2. */
+export enum SIPAState {
+  /** No deposit token balance observed at the SIPA yet. */
+  UNFUNDED = 'unfunded',
+  /** A deposit token balance was observed at the SIPA. */
+  FUNDED = 'funded',
+  /** `publish_resolution` landed on L2. */
+  PUBLISHED = 'published',
+  // Finalized is not a real state as when SIPAs publish L2 tx is finalized we just drop the record.
+  // FINALIZED = 'finalized',
+}
+
 /** Everything the watcher and publisher need to act on a single resolution, keyed by its SIPA. */
 export type ResolutionRecord = {
   recipientHash: Hex;
@@ -14,13 +26,12 @@ export type ResolutionRecord = {
   rollupVersion: number;
   depositPool: Address;
   subsidyManager: Address;
-  sipaAddress: Address;
+  sipa: Address;
   day: number;
   nonce: number;
-  /** A deposit token balance was observed at the SIPA. */
-  funded: boolean;
-  /** `publish_resolution` landed on L2. */
-  published: boolean;
+  sipaState: SIPAState;
+  /** L2 tx hash of the `publish_resolution` send; checked for finality before the record is pruned. */
+  publishTxHash?: Hex;
 };
 
 /** Serializes read-modify-write per key so concurrent requests can't reuse a nonce. */
@@ -38,7 +49,9 @@ class KeyedMutex {
   }
 }
 
-// TODO(benesjan): Handle pruning of old nonces
+/** Days to keep behind the current day before pruning stale nonce counters and never-funded resolutions. */
+const EXPIRATION_TIME_DAYS = 1;
+
 export class ResolverStore {
   private readonly nonceMutex = new KeyedMutex();
 
@@ -46,25 +59,25 @@ export class ResolverStore {
     private readonly store: AztecLMDBStoreV2,
     readonly nonces: AztecAsyncMap<string, number>,
     readonly resolutions: AztecAsyncMap<string, ResolutionRecord>,
-    readonly watchCursor: AztecAsyncSingleton<number>,
+    readonly lastScannedBlock: AztecAsyncSingleton<number>,
   ) {}
 
-  private static wrap(store: AztecLMDBStoreV2): ResolverStore {
+  static #wrap(store: AztecLMDBStoreV2): ResolverStore {
     return new ResolverStore(
       store,
       store.openMap('nonces'),
       store.openMap('resolutions'),
-      store.openSingleton('watch_cursor'),
+      store.openSingleton('last_scanned_block'),
     );
   }
 
   static async open(dataDir: string): Promise<ResolverStore> {
-    return ResolverStore.wrap(await openStoreAt(dataDir));
+    return ResolverStore.#wrap(await openStoreAt(dataDir));
   }
 
   /** Ephemeral store for tests. */
   static async openEphemeral(): Promise<ResolverStore> {
-    return ResolverStore.wrap(await openTmpStore('resolver-service', true));
+    return ResolverStore.#wrap(await openTmpStore('resolver-service', true));
   }
 
   /** Atomically allocates the next nonce for `(userIdentifier, day)`, starting at 0. */
@@ -81,31 +94,123 @@ export class ResolverStore {
   }
 
   async putResolution(record: ResolutionRecord): Promise<void> {
-    await this.resolutions.set(record.sipaAddress.toLowerCase(), record);
+    const sipa = record.sipa.toLowerCase() as Address;
+    await this.resolutions.set(sipa, { ...record, sipa });
   }
 
-  getResolution(sipaAddress: Address): Promise<ResolutionRecord | undefined> {
-    return this.resolutions.getAsync(sipaAddress.toLowerCase());
+  /** Moves the given SIPAs to FUNDED. Skips any that are unknown or already past UNFUNDED. */
+  async flipToFunded(sipas: Address[]): Promise<void> {
+    for (const sipa of sipas) {
+      const record = await this.getResolution(sipa);
+      if (record?.sipaState === SIPAState.UNFUNDED) {
+        await this.putResolution({ ...record, sipaState: SIPAState.FUNDED });
+      }
+    }
   }
 
-  async allResolutions(): Promise<ResolutionRecord[]> {
+  /** Moves the given SIPA to PUBLISHED, recording the L2 publish tx hash. No-op if the SIPA is unknown. */
+  async flipToPublished(sipa: Address, publishTxHash: Hex): Promise<void> {
+    const record = await this.getResolution(sipa);
+    if (record) {
+      await this.putResolution({ ...record, sipaState: SIPAState.PUBLISHED, publishTxHash });
+    }
+  }
+
+  getResolution(sipa: Address): Promise<ResolutionRecord | undefined> {
+    return this.resolutions.getAsync(sipa.toLowerCase());
+  }
+
+  async #deleteResolution(sipa: Address): Promise<void> {
+    await this.resolutions.delete(sipa.toLowerCase());
+  }
+
+  async #resolutionsInState(state: SIPAState): Promise<ResolutionRecord[]> {
     const out: ResolutionRecord[] = [];
     for await (const record of this.resolutions.valuesAsync()) {
-      out.push(record);
+      if (record.sipaState === state) {
+        out.push(record);
+      }
     }
     return out;
   }
 
-  async getWatchCursor(): Promise<bigint | undefined> {
-    const value = await this.watchCursor.getAsync();
+  async getUnfundedSIPAs(): Promise<Address[]> {
+    return (await this.#resolutionsInState(SIPAState.UNFUNDED)).map(r => r.sipa);
+  }
+
+  getFundedResolutions(): Promise<ResolutionRecord[]> {
+    return this.#resolutionsInState(SIPAState.FUNDED);
+  }
+
+  getPublishedResolutions(): Promise<ResolutionRecord[]> {
+    return this.#resolutionsInState(SIPAState.PUBLISHED);
+  }
+
+  async getLastScannedBlock(): Promise<bigint | undefined> {
+    const value = await this.lastScannedBlock.getAsync();
     return value === undefined ? undefined : BigInt(value);
   }
 
-  async setWatchCursor(block: bigint): Promise<void> {
-    await this.watchCursor.set(Number(block));
+  /** Monotonic: rejects an attempt to move the cursor backwards. */
+  // TODO(benesjan): handle L1 reorgs
+  async setLastScannedBlock(block: bigint): Promise<void> {
+    const current = await this.getLastScannedBlock();
+    if (current !== undefined && block < current) {
+      throw new Error(`last scanned block cannot move backwards: ${current} -> ${block}`);
+    }
+    await this.lastScannedBlock.set(Number(block));
   }
 
   async close(): Promise<void> {
     await this.store.close();
+  }
+
+  // PRUNE RELATED FUNCTIONALITY FOLLOWS
+
+  /** Publish tx hashes of resolutions still awaiting finality; the caller checks them and feeds back the finalized
+   *  ones via {@link prune}. */
+  async getNotFinalizedTxs(): Promise<Hex[]> {
+    return (await this.getPublishedResolutions())
+      .map(r => r.publishTxHash)
+      .filter((h): h is Hex => h !== undefined);
+  }
+
+  /** Drops nonce counters from days outside the retention window. Returns the number dropped. */
+  async pruneNonces(currentDay: number): Promise<number> {
+    const threshold = currentDay - EXPIRATION_TIME_DAYS;
+    let dropped = 0;
+    for await (const key of this.nonces.keysAsync()) {
+      if (Number(key.slice(key.lastIndexOf(':') + 1)) < threshold) {
+        await this.nonces.delete(key);
+        dropped++;
+      }
+    }
+    return dropped;
+  }
+
+  /** Drops published resolutions whose L2 tx is finalized. */
+  async pruneFinalized(finalizedTxs: Hex[]): Promise<number> {
+    const finalized = new Set(finalizedTxs.map(tx => tx.toLowerCase()));
+    let dropped = 0;
+    for (const record of await this.getPublishedResolutions()) {
+      if (record.publishTxHash !== undefined && finalized.has(record.publishTxHash.toLowerCase())) {
+        await this.#deleteResolution(record.sipa);
+        dropped++;
+      }
+    }
+    return dropped;
+  }
+
+  /** Drops resolutions that never got funded. Returns the number dropped. */
+  async pruneExpired(currentDay: number): Promise<number> {
+    const threshold = currentDay - EXPIRATION_TIME_DAYS;
+    let dropped = 0;
+    for (const record of await this.#resolutionsInState(SIPAState.UNFUNDED)) {
+      if (record.day < threshold) {
+        await this.#deleteResolution(record.sipa);
+        dropped++;
+      }
+    }
+    return dropped;
   }
 }

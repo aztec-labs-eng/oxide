@@ -3,7 +3,7 @@ import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
 import { type Address, type Hex, getAddress, hexToBytes, isHex } from 'viem';
 
-/** L2 publishing leg. Absent → the service runs gateway + watcher only (publish worker disabled). */
+/** L2 publishing leg. */
 export type PublisherConfig = {
   aztecNodeUrl: string;
   publisherAddress: Hex;
@@ -18,15 +18,17 @@ export type ResolverConfig = {
   resolverPublicKey: Secp256k1Point;
   registryAddress: Address;
   l1RpcUrl: string;
-  /** ERC20s a SIPA may be funded with; the watcher scans balances across all of them. */
+  /** ERC20s a SIPA may be funded with; the watcher scans Transfer events to SIPAs across all of them. */
   depositTokens: Address[];
+  /** Max blocks per `eth_getLogs` request when scanning Transfer events. */
+  logScanWindow: bigint;
   httpHost: string;
   httpPort: number;
   pollIntervalMs: number;
   dataDir: string;
   /** Per-(client IP, resolved name) cap: at most this many resolves an hour for one IP+name pair. */
   requestsPerHour: number;
-  publisher?: PublisherConfig;
+  publisher: PublisherConfig;
 };
 
 function requireEnv(name: string): string {
@@ -50,13 +52,9 @@ function requireHex32(name: string): Hex {
   return value;
 }
 
-function loadPublisherConfig(): PublisherConfig | undefined {
-  const aztecNodeUrl = optionalEnv('OXIDE_RESOLVER_AZTEC_NODE_URL');
-  if (!aztecNodeUrl) {
-    return undefined;
-  }
+function loadPublisherConfig(): PublisherConfig {
   return {
-    aztecNodeUrl,
+    aztecNodeUrl: requireEnv('OXIDE_RESOLVER_AZTEC_NODE_URL'),
     publisherAddress: requireHex32('OXIDE_RESOLVER_PUBLISHER_ADDRESS'),
     accountSecret: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SECRET'),
     accountSalt: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SALT'),
@@ -83,6 +81,7 @@ export function loadConfig(): ResolverConfig {
     registryAddress: getAddress(requireEnv('OXIDE_RESOLVER_REGISTRY_ADDRESS')),
     l1RpcUrl: requireEnv('OXIDE_RESOLVER_L1_RPC_URL'),
     depositTokens,
+    logScanWindow: BigInt(optionalEnv('OXIDE_RESOLVER_LOG_SCAN_WINDOW') ?? '1000'),
     httpHost: optionalEnv('OXIDE_RESOLVER_HTTP_HOST') ?? '127.0.0.1',
     httpPort: parseInt(optionalEnv('OXIDE_RESOLVER_HTTP_PORT') ?? '8081', 10),
     pollIntervalMs: parseInt(optionalEnv('OXIDE_RESOLVER_POLL_INTERVAL_MS') ?? '5000', 10),
