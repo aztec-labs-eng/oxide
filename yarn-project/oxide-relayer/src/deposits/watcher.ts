@@ -31,8 +31,8 @@ export interface DepositWatchersConfig {
 }
 
 /**
- * Poll loop for deposit discovery: read Publisher logs into `KnownSipa`, then scan the underlying token's
- * transfers into `PendingSipaSweep`. Read-only until submission is wired.
+ * Poll loop for deposit discovery: read Publisher logs into `KnownSipa`, then discover sweepable SIPA/token targets
+ * from balances and new transfer logs. Read-only until submission is wired.
  */
 export class DepositWatchers {
   private readonly runningPromise: RunningPromise;

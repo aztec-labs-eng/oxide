@@ -42,12 +42,8 @@ const KNOWN_SIPA: KnownSipa = {
 };
 
 const PENDING_SWEEP: PendingSipaSweep = {
-  id: `1:0x${'ab'.repeat(32)}:3`,
   depositAddress: KNOWN_SIPA.depositAddress,
   token: '0x000000000000000000000000000000000000000a',
-  block: 100n,
-  txHash: `0x${'ab'.repeat(32)}`,
-  logIndex: 3,
 };
 
 const SWEEP_TARGET = { depositAddress: PENDING_SWEEP.depositAddress, token: PENDING_SWEEP.token };
@@ -74,7 +70,11 @@ describe('SqliteStateStore', () => {
 
   it('bumps lastPolledAt on every poll but advances updatedAt only when the block moves', async () => {
     await withStore(async store => {
-      const key = { source: 'l1', networkName: 'sepolia', address: EthAddress.fromString(WITHDRAWAL_JOB.portal) };
+      const key = {
+        source: LogCursorSources.l1TransferDiscovery,
+        networkName: 'sepolia',
+        address: EthAddress.fromString(WITHDRAWAL_JOB.portal),
+      };
       const firstPoll = new Date('2026-06-16T00:00:00.000Z');
       const idlePoll = new Date('2026-06-16T00:05:00.000Z');
       const advancePoll = new Date('2026-06-16T00:10:00.000Z');
@@ -98,7 +98,7 @@ describe('SqliteStateStore', () => {
   it('round-trips an L1 cursor with a domain-typed address', async () => {
     await withStore(async store => {
       const address = EthAddress.fromString(WITHDRAWAL_JOB.portal);
-      const l1Key = { source: 'l1', networkName: 'sepolia', address };
+      const l1Key = { source: LogCursorSources.l1TransferDiscovery, networkName: 'sepolia', address };
       await store.upsertL1Cursor({ ...l1Key, blockNumber: 42n });
 
       const cursor = await store.getL1Cursor(l1Key);
@@ -155,7 +155,7 @@ describe('SqliteStateStore', () => {
     });
   });
 
-  it('records each transfer as its own pending sweep and is idempotent on re-observe', async () => {
+  it('keeps one pending row per target and preserves backoff on balance bootstrap', async () => {
     await withStore(async store => {
       await store.upsertKnownSipa(KNOWN_SIPA);
       await store.upsertPendingSipaSweep(PENDING_SWEEP);
@@ -164,43 +164,61 @@ describe('SqliteStateStore', () => {
         lastReason: 'unprofitable',
       });
 
-      // Re-observing the same transfer (restart re-scan) is a no-op and must not wipe the backoff.
+      // Re-observing the same target from a balance bootstrap must not wipe the backoff.
       await store.upsertPendingSipaSweep(PENDING_SWEEP);
-      await expect(store.getPendingSipaSweep(PENDING_SWEEP.id)).resolves.toMatchObject({
-        block: 100n,
+      await expect(store.getPendingSipaSweep(SWEEP_TARGET)).resolves.toMatchObject({
+        depositAddress: KNOWN_SIPA.depositAddress,
+        token: PENDING_SWEEP.token,
         lastReason: 'unprofitable',
         nextCheckAt: new Date('2026-06-16T00:05:00.000Z'),
       });
 
-      // A later transfer to the same SIPA/token is a fresh row, immediately due.
-      const laterTransfer = {
-        ...PENDING_SWEEP,
-        id: `1:0x${'bc'.repeat(32)}:4`,
-        block: 101n,
-        txHash: `0x${'bc'.repeat(32)}`,
-        logIndex: 4,
-      };
-      await store.upsertPendingSipaSweep(laterTransfer);
-      await expect(store.getPendingSipaSweep(laterTransfer.id)).resolves.toMatchObject({
-        block: 101n,
+      await expect(store.listPendingSipaSweeps()).resolves.toHaveLength(1);
+    });
+  });
+
+  it('wakes a backed-off target on a later transfer trigger', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSipa(KNOWN_SIPA);
+      await store.upsertPendingSipaSweep(PENDING_SWEEP);
+      await store.updatePendingSipaSweepRetry(SWEEP_TARGET, {
+        nextCheckAt: new Date('2026-06-16T00:05:00.000Z'),
+        lastReason: 'unprofitable',
+      });
+
+      await store.upsertPendingSipaSweep(PENDING_SWEEP, { wake: true });
+      await expect(store.getPendingSipaSweep(SWEEP_TARGET)).resolves.toMatchObject({
         lastReason: undefined,
         nextCheckAt: undefined,
       });
     });
   });
 
-  it('lists due pending sweeps and clears every transfer row of a swept target', async () => {
+  it('lists due pending targets and deletes target rows without deleting trigger history', async () => {
     await withStore(async store => {
       await store.upsertKnownSipa(KNOWN_SIPA);
       await store.upsertPendingSipaSweep(PENDING_SWEEP);
       const otherToken = {
         ...PENDING_SWEEP,
-        id: `1:0x${'cd'.repeat(32)}:4`,
         token: '0x000000000000000000000000000000000000000b',
-        txHash: `0x${'cd'.repeat(32)}`,
-        logIndex: 4,
       };
       await store.upsertPendingSipaSweep(otherToken);
+      await store.recordSipaSweepTrigger({
+        triggerId: 'balance:1:token:sipa',
+        depositAddress: PENDING_SWEEP.depositAddress,
+        token: PENDING_SWEEP.token,
+        source: 'balance',
+        chainId: 1n,
+        balance: 100n,
+      });
+      await store.recordSipaSweepTrigger({
+        triggerId: 'balance:1:token:sipa',
+        depositAddress: PENDING_SWEEP.depositAddress,
+        token: PENDING_SWEEP.token,
+        source: 'balance',
+        chainId: 1n,
+        balance: 100n,
+      });
 
       // Back the token-a target off into the future; token-b stays immediately due.
       await store.updatePendingSipaSweepRetry(SWEEP_TARGET, {
@@ -209,11 +227,13 @@ describe('SqliteStateStore', () => {
       });
 
       await expect(store.listPendingSipaSweeps({ dueAt: new Date('2026-06-16T00:30:00.000Z') })).resolves.toMatchObject(
-        [{ id: otherToken.id, nextCheckAt: undefined }],
+        [{ token: otherToken.token, nextCheckAt: undefined }],
       );
 
+      await expect(store.listSipaSweepTriggers(SWEEP_TARGET)).resolves.toHaveLength(1);
       await expect(store.deletePendingSipaSweepsForTarget(SWEEP_TARGET)).resolves.toBe(true);
-      await expect(store.getPendingSipaSweep(PENDING_SWEEP.id)).resolves.toBeUndefined();
+      await expect(store.getPendingSipaSweep(SWEEP_TARGET)).resolves.toBeUndefined();
+      await expect(store.listSipaSweepTriggers(SWEEP_TARGET)).resolves.toHaveLength(1);
     });
   });
 

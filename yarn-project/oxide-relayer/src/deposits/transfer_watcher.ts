@@ -4,12 +4,9 @@ import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 
 import type { Address, PublicClient } from 'viem';
 
-import { LogCursorSources, type PendingSipaSweep, type StateStore } from '../state/types.js';
+import { LogCursorSources, type L1LogCursor, type PendingSipaSweep, type StateStore } from '../state/types.js';
 
 const DEFAULT_LOG_WINDOW = 10_000n;
-
-/** Roughly one day of 12-second L1 blocks */
-const NEW_SIPA_BACKSCAN_BLOCKS = 7_200n;
 
 export interface SipaTransferWatcherDeps {
   publicClient: PublicClient;
@@ -19,25 +16,21 @@ export interface SipaTransferWatcherDeps {
   chainId: bigint;
   /** L1 network name keying the discovery cursor. */
   networkName: string;
-  /** First block to scan; defaults to 0. */
-  startBlock?: bigint;
   logWindow?: bigint;
 }
 
 /**
- * Scans the supported token's `Transfer` logs for funds landing on a known SIPA, recording each as a
- * `PendingSipaSweep`. SIPAs first seen by this process are back-scanned over a recent L1 window so a
- * transfer that arrived before its SIPA became known is not missed.
+ * Discovers sweepable SIPA/token targets. Newly seen SIPAs are checked with `balanceOf`; after the transfer cursor is
+ * initialized, ERC20 `Transfer` logs only act as wake-up signals for later deposits or top-ups.
  */
 export class SipaTransferWatcher {
-  private readonly scanned = new Set<string>();
+  private readonly initialized = new Set<string>();
 
   constructor(private readonly deps: SipaTransferWatcherDeps) {}
 
-  /** Returns how many pending-sweep rows were inserted (idempotent re-inserts not counted twice by the store). */
+  /** Returns how many nonzero balance checks or transfer logs made a target pending or worth rechecking. */
   async runOnce(): Promise<number> {
     const head = await this.deps.publicClient.getBlockNumber();
-    const start = this.deps.startBlock ?? 0n;
 
     const sipas = await this.deps.store.listKnownSipas();
     if (sipas.length === 0) {
@@ -47,29 +40,56 @@ export class SipaTransferWatcher {
     const allAddresses = sipas.map(s => s.depositAddress as Address);
 
     const cursor = await this.deps.store.getL1Cursor(this.cursorKey());
-    const from = cursor ? cursor.blockNumber + 1n : start;
 
-    let inserted = 0;
-
-    // Back-scan the already-covered range for SIPAs not yet seen this process.
-    const newAddresses = allAddresses.filter(a => !this.scanned.has(a.toLowerCase()));
-    const coveredTo = cursor ? cursor.blockNumber : start - 1n;
-    if (newAddresses.length > 0 && coveredTo >= start) {
-      const backscanFloor = coveredTo - NEW_SIPA_BACKSCAN_BLOCKS + 1n;
-      const backscanFrom = backscanFloor > start ? backscanFloor : start;
-      inserted += await this.scanRange(newAddresses, backscanFrom, coveredTo);
-    }
+    let observed = await this.bootstrapNewSipas(allAddresses);
     for (const a of allAddresses) {
-      this.scanned.add(a.toLowerCase());
+      this.initialized.add(a.toLowerCase());
+    }
+
+    if (!cursor) {
+      await this.advanceCursor(head);
+      return observed;
     }
 
     // Forward scan the new range for every known SIPA.
+    const from = cursor.blockNumber + 1n;
     if (head >= from) {
-      inserted += await this.scanRange(allAddresses, from, head);
+      observed += await this.scanRange(allAddresses, from, head);
     }
 
     await this.advanceCursor(head);
-    return inserted;
+    return observed;
+  }
+
+  private async bootstrapNewSipas(addresses: Address[]): Promise<number> {
+    let observed = 0;
+    for (const address of addresses.filter(a => !this.initialized.has(a.toLowerCase()))) {
+      const balance = await this.readBalance(address);
+      if (balance === 0n) {
+        continue;
+      }
+      const target = this.pendingTarget(address);
+      await this.deps.store.upsertPendingSipaSweep(target);
+      await this.deps.store.recordSipaSweepTrigger({
+        triggerId: this.balanceTriggerId(address),
+        depositAddress: target.depositAddress,
+        token: target.token,
+        source: 'balance',
+        chainId: this.deps.chainId,
+        balance,
+      });
+      observed++;
+    }
+    return observed;
+  }
+
+  private async readBalance(address: Address): Promise<bigint> {
+    return (await this.deps.publicClient.readContract({
+      address: this.deps.token.toString() as Address,
+      abi: OxideTestERC20Abi,
+      functionName: 'balanceOf',
+      args: [address],
+    })) as bigint;
   }
 
   private async scanRange(toAddresses: Address[], fromBlock: bigint, toBlock: bigint): Promise<number> {
@@ -89,22 +109,36 @@ export class SipaTransferWatcher {
         if (log.transactionHash === null || log.blockNumber === null || log.logIndex === null) {
           continue;
         }
-        const sweep: PendingSipaSweep = {
-          id: `${this.deps.chainId}:${log.transactionHash}:${log.logIndex}`,
-          depositAddress: log.args.to!,
-          token: this.deps.token.toString(),
+        const target = this.pendingTarget(log.args.to!);
+        await this.deps.store.upsertPendingSipaSweep(target, { wake: true });
+        await this.deps.store.recordSipaSweepTrigger({
+          triggerId: `transfer:${this.deps.chainId}:${log.transactionHash}:${log.logIndex}`,
+          depositAddress: target.depositAddress,
+          token: target.token,
+          source: 'transfer',
+          chainId: this.deps.chainId,
           block: log.blockNumber,
           txHash: log.transactionHash,
           logIndex: log.logIndex,
-        };
-        await this.deps.store.upsertPendingSipaSweep(sweep);
+        });
         inserted++;
       }
     }
     return inserted;
   }
 
-  private cursorKey(): { source: string; networkName: string; address: EthAddress } {
+  private pendingTarget(depositAddress: Address): PendingSipaSweep {
+    return {
+      depositAddress,
+      token: this.deps.token.toString(),
+    };
+  }
+
+  private balanceTriggerId(depositAddress: Address): string {
+    return `balance:${this.deps.chainId}:${this.deps.token.toString().toLowerCase()}:${depositAddress.toLowerCase()}`;
+  }
+
+  private cursorKey(): Pick<L1LogCursor, 'source' | 'networkName' | 'address'> {
     return {
       source: LogCursorSources.l1TransferDiscovery,
       networkName: this.deps.networkName,
