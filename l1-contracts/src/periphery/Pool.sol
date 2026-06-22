@@ -7,23 +7,29 @@ import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
+import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {ITEEPortalDeposit} from "@core/interfaces/ITEEPortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
 
 /**
  * @title Pool
- * @notice Atlatl reward Pool. Permissionless processor and prover entry point for tipped
- *         withdrawal-shaped operations on any registered Portal.
+ * @notice Atlatl reward Pool. Permissionless entry point for every tipped operation on a
+ *         registered Portal: deposit forwarding, processor withdrawal finalisation, and prover
+ *         claims.
  *
- *         One Portal per underlying ERC20 — governance registers each Portal before processors
- *         or provers can target it, and the Pool refuses double-registration so two Portals
- *         can't claim the same token's escrow rail.
+ *         One Portal per underlying ERC20 — governance registers each Portal before deposits,
+ *         processors, or provers can target it, and the Pool refuses double-registration so two
+ *         Portals can't claim the same token's escrow rail.
  *
  *         The Pool is tied to a specific Rollup/Outbox version so it can verify Outbox membership
  *         and compute the same per-epoch leaf id the Outbox itself nullifies on.
  */
-contract Pool is Ownable {
+contract Pool is Ownable, IDepositPool {
+  using SafeERC20 for IERC20;
+
   /// @notice Rollup the Pool reads checkpoint→epoch mappings from to bind a prover claim's
   ///         `(epochNumber, checkpointNumber)` to the position encoded in `messageLeafIndex`.
   IRollup public immutable ROLLUP;
@@ -94,6 +100,8 @@ contract Pool is Ownable {
   error WrongRewardPool();
   /// @notice Raised when batch processing is called for a Portal that was never registered.
   error PortalNotRegistered();
+  /// @notice Raised when a deposit targets a token with no registered Portal to forward into.
+  error NoPortalForToken(address token);
   /// @notice Raised when the caller passes `address(0)` as the SubsidyManager. Every entry
   ///         point that touches subsidy needs a live SubsidyManager.
   error MissingSubsidyManager();
@@ -176,6 +184,34 @@ contract Pool is Ownable {
     $tokenOf[_portal] = token;
 
     emit PortalRegistered(address(_portal), address(token));
+  }
+
+  // ─── deposit flow ───
+
+  /// @inheritdoc IDepositPool
+  function rollupVersion() external view override returns (uint256) {
+    return ROLLUP_VERSION;
+  }
+
+  /// @inheritdoc IDepositPool
+  // TODO(GK-713): real impl (fee/tip/subsidy + stablecoin→DAI swap); this is a bare forwarder that
+  // ignores `relayer` and `subsidyManager` and sweeps the full amount into the Portal.
+  // https://linear.app/aztec-labs/issue/GK-713/implement-real-depositpool-tip-subsidy-fee-stablecoindai-swap
+  function tippedDeposit(address token, address relayer, uint256 amount, bytes32 recipientHash, address subsidyManager)
+    external
+    override
+    returns (bytes32 key, uint256 index, uint256 forwardedAmount)
+  {
+    relayer;
+    subsidyManager;
+
+    ITEEPortalDeposit portal = ITEEPortalDeposit(address($portalFor[IERC20(token)]));
+    require(address(portal) != address(0), NoPortalForToken(token));
+
+    IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
+    IERC20(token).forceApprove(address(portal), amount);
+    (key, index) = portal.deposit(recipientHash, amount);
+    forwardedAmount = amount;
   }
 
   // ─── processor flow ───

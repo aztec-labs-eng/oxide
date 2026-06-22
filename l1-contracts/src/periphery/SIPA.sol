@@ -21,7 +21,7 @@ contract SIPA {
 
   bytes32 public immutable recipientHash;
   address public immutable recoveryAddress;
-  uint32 public immutable rollupVersion;
+  uint256 public immutable rollupVersion;
   IDepositPool public immutable depositPool;
   address public immutable subsidyManager;
 
@@ -35,7 +35,7 @@ contract SIPA {
   constructor(
     bytes32 _recipientHash,
     address _recoveryAddress,
-    uint32 _rollupVersion,
+    uint256 _rollupVersion,
     address _depositPool,
     address _subsidyManager
   ) {

@@ -11,7 +11,7 @@ library SIPAFactory {
   function computeAddress(
     bytes32 recipientHash,
     address recoveryAddress,
-    uint32 rollupVersion,
+    uint256 rollupVersion,
     address depositPool,
     address subsidyManager
   ) public view returns (address) {
@@ -24,7 +24,7 @@ library SIPAFactory {
   function deploy(
     bytes32 recipientHash,
     address recoveryAddress,
-    uint32 rollupVersion,
+    uint256 rollupVersion,
     address depositPool,
     address subsidyManager
   ) public returns (address) {
@@ -37,7 +37,7 @@ library SIPAFactory {
   function _initCode(
     bytes32 recipientHash,
     address recoveryAddress,
-    uint32 rollupVersion,
+    uint256 rollupVersion,
     address depositPool,
     address subsidyManager
   ) private pure returns (bytes memory) {

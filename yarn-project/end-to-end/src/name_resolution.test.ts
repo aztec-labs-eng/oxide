@@ -42,7 +42,7 @@ import { foundry } from 'viem/chains';
 
 import { bytes32, expectOffchainLookup, p256PublicKey, webAuthnSign } from './utils.js';
 
-const ROLLUP_VERSION = 7;
+const ROLLUP_VERSION = 7n;
 const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
 const SECONDS_PER_DAY = 86_400n;
 

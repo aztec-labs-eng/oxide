@@ -6,17 +6,17 @@ import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 /// @dev Deposit pool stand-in: the Registry only ever calls `rollupVersion()`, which is settable
 ///      so tests can create a version mismatch between a resolver's pool and a user record.
 contract MockDepositPool is IDepositPool {
-  uint32 internal version;
+  uint256 internal version;
 
-  constructor(uint32 _version) {
+  constructor(uint256 _version) {
     version = _version;
   }
 
-  function setRollupVersion(uint32 _version) external {
+  function setRollupVersion(uint256 _version) external {
     version = _version;
   }
 
-  function rollupVersion() external view override returns (uint32) {
+  function rollupVersion() external view override returns (uint256) {
     return version;
   }
 

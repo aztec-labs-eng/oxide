@@ -53,7 +53,7 @@ struct AuthKey {
 struct User {
     nameHash: NameHash,
     l2Address: L2Address,
-    rollupVersion: uint32, // To be updated in tandem with l2Address
+    rollupVersion: uint256, // To be updated in tandem with l2Address
     publicKey: K1Point, // used for stealth address derivation
     keys: AuthKey[], // R1 keys authorized to update this entry
     resolver: address,
@@ -217,15 +217,16 @@ interface IDepositPool {
     function tippedDeposit(address token, address relayer, uint256 amount, bytes32 recipientHash, address subsidyManager)
         external returns (bytes32 key, uint256 index, uint256 forwardedAmount);
 
-    function rollupVersion() external view returns (uint32);
+    function rollupVersion() external view returns (uint256);
 }
 ```
 
 Since zk.money will not accept all the stablecoins the `tippedDeposit` function is then expected to handle swap to the target one (DAI).
-This functionality is in DepositPool as DepositPool is easier to update than SIPA contract and it makes bytecode of SIPA lighter.
+This functionality lives in the Pool rather than the SIPA contract: the Pool is easier to update than a counterfactual SIPA, and keeping it out of SIPA keeps SIPA's bytecode lean and stable.
 
 ```solidity
-contract DepositPool is IDepositPool {
+// The Pool's deposit side; the same contract handles tipped withdrawals and prover claims.
+contract Pool is IDepositPool {
     // Input stablecoins; DAI is the swap target for the ones without a portal.
     address constant DAI = ...;
     address constant USDC = ...;
@@ -262,11 +263,10 @@ contract DepositPool is IDepositPool {
                 CURVE_3POOL.exchange(USDT_IDX, DAI_IDX, usdtBalance, minDai);
             }
         }
-    
+
        // handle subsidy, fees and actual deposit
     }
 ```
-
 
 ### SIPA contract
 
@@ -278,7 +278,7 @@ If the relayer is convinced by the tip to cover l1 submission cost, he makes a m
 contract SIPA {
     bytes32 public immutable recipientHash;
     address public immutable recoveryAddress;
-    uint32 public immutable rollupVersion;
+    uint256 public immutable rollupVersion;
     IDepositPool public immutable depositPool;
     address public immutable subsidyManager;
     mapping(bytes32 => bool) usedNonces;
@@ -287,7 +287,7 @@ contract SIPA {
     // alone — see "Lazy claiming" under Recipient.
     event Sweep(uint256 index, uint256 amount);
 
-    constructor(bytes32 _recipientHash, address _recoveryAddress, uint32 _rollupVersion, address _depositPool, address _subsidyManager) {
+    constructor(bytes32 _recipientHash, address _recoveryAddress, uint256 _rollupVersion, address _depositPool, address _subsidyManager) {
         recipientHash = _recipientHash;
         rollupVersion = _rollupVersion;
         recoveryAddress = _recoveryAddress;

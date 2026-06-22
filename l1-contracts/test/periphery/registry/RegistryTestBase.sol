@@ -35,7 +35,7 @@ abstract contract RegistryTestBase is Test {
 
   bytes4 internal constant ADDR_SELECTOR = 0x3b3b57de;
 
-  uint32 internal constant ROLLUP_VERSION = 7;
+  uint256 internal constant ROLLUP_VERSION = 7;
 
   // Canonical user fixture. Stealth keys and the L2 address are arbitrary full-width words so the
   // 128-bit limb (de)serialization in resolution is exercised with all four limbs non-zero.

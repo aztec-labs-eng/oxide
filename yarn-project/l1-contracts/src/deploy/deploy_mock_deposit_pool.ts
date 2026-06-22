@@ -6,7 +6,7 @@ import { deployContract } from './deploy_contract.js';
 export function deployMockDepositPool(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  rollupVersion: number,
+  rollupVersion: bigint,
 ): Promise<Address> {
   return deployContract(walletClient, publicClient, MockDepositPoolAbi, MockDepositPoolBytecode, [rollupVersion]);
 }
