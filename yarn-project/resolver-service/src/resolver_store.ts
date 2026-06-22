@@ -58,7 +58,7 @@ export class ResolverStore {
     private readonly store: AztecLMDBStoreV2,
     readonly nonces: AztecAsyncMap<string, number>,
     readonly resolutions: AztecAsyncMap<string, ResolutionRecord>,
-    readonly lastScannedBlock: AztecAsyncSingleton<number>,
+    readonly lastScannedBlock: AztecAsyncSingleton<{ block: number; hash: Hex }>,
   ) {}
 
   static #wrap(store: AztecLMDBStoreV2): ResolverStore {
@@ -150,19 +150,13 @@ export class ResolverStore {
     return this.#resolutionsInState(SIPAState.PUBLISHED);
   }
 
-  async getLastScannedBlock(): Promise<bigint | undefined> {
-    const value = await this.lastScannedBlock.getAsync();
-    return value === undefined ? undefined : BigInt(value);
+  async setLastScannedBlock(block: bigint, hash: Hex): Promise<void> {
+    await this.lastScannedBlock.set({ block: Number(block), hash });
   }
 
-  /** Monotonic: rejects an attempt to move the cursor backwards. */
-  // TODO(benesjan): handle L1 reorgs
-  async setLastScannedBlock(block: bigint): Promise<void> {
-    const current = await this.getLastScannedBlock();
-    if (current !== undefined && block < current) {
-      throw new Error(`last scanned block cannot move backwards: ${current} -> ${block}`);
-    }
-    await this.lastScannedBlock.set(Number(block));
+  async getLastScannedBlock(): Promise<{ block: bigint; hash: Hex | undefined }> {
+    const cursor = await this.lastScannedBlock.getAsync();
+    return { block: BigInt(cursor?.block ?? 0), hash: cursor?.hash };
   }
 
   async close(): Promise<void> {

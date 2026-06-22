@@ -11,13 +11,34 @@ import { record, seed } from './test_helpers.js';
 
 const TOKEN = '0x000000000000000000000000000000000000aaaa' as Address;
 
-/** A PublicClient that reports `head()` as the chain tip and Transfers to any recipient in `funded`. */
-function fakeClient(opts: { head: () => bigint; funded?: Set<string>; onScan?: () => void }): PublicClient {
+/** Deterministic canonical hash of a height; tests override `hashAt` above a fork to simulate a reorg. */
+const defaultHash = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}`;
+
+/** Seeds the persisted cursor at height `n` with its canonical hash, mirroring a prior poll that scanned up to `n`. */
+async function seedCursor(store: ResolverStore, n: bigint): Promise<void> {
+  await store.setLastScannedBlock(n, defaultHash(n));
+}
+
+/**
+ * A PublicClient that reports `head()` as the chain tip, Transfers to any recipient in `funded`, and a per-height
+ * block hash via `hashAt`. `getBlock()` with no arg returns the tip; `onScan` receives the `fromBlock` of each transfer
+ * scan so tests can assert the rescan range.
+ */
+function fakeClient(opts: {
+  head: () => bigint;
+  funded?: Set<string>;
+  onScan?: (from: bigint) => void;
+  hashAt?: (n: bigint) => Hex;
+}): PublicClient {
   const funded = opts.funded ?? new Set<string>();
+  const hashAt = opts.hashAt ?? defaultHash;
   return {
-    getBlockNumber: () => Promise.resolve(opts.head()),
-    getContractEvents: ({ args }: { args: { to: Address[] } }) => {
-      opts.onScan?.();
+    getBlock: ({ blockNumber }: { blockNumber?: bigint } = {}) => {
+      const n = blockNumber ?? opts.head();
+      return Promise.resolve({ number: n, hash: hashAt(n) });
+    },
+    getContractEvents: ({ args, fromBlock }: { args: { to: Address[] }; fromBlock: bigint }) => {
+      opts.onScan?.(fromBlock);
       return Promise.resolve(args.to.filter(to => funded.has(to.toLowerCase())).map(to => ({ args: { to } })));
     },
   } as unknown as PublicClient;
@@ -67,26 +88,26 @@ describe('SIPAWatcher', () => {
 
   it('flips an observed transfer to funded, publishes it, and advances the last scanned block', async () => {
     await seed(store, record(SIPA_A));
-    await store.setLastScannedBlock(10n);
+    await seedCursor(store, 10n);
     const funded = new Set<string>();
     let head = 42n;
     const w = watcher(fakeClient({ head: () => head, funded }));
 
     await w.pollOnce();
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.UNFUNDED);
-    expect(await store.getLastScannedBlock()).toBe(42n);
+    expect((await store.getLastScannedBlock()).block).toBe(42n);
 
     funded.add(SIPA_A.toLowerCase());
     head = 50n;
     await w.pollOnce();
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.PUBLISHED);
     expect(publisher.published.map(r => r.sipa)).toEqual([SIPA_A]);
-    expect(await store.getLastScannedBlock()).toBe(50n);
+    expect((await store.getLastScannedBlock()).block).toBe(50n);
   });
 
   it('skips scanning when no records are unfunded', async () => {
     await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
-    await store.setLastScannedBlock(10n);
+    await seedCursor(store, 10n);
     let scans = 0;
 
     await watcher(fakeClient({ head: () => 42n, onScan: () => scans++ })).pollOnce();
@@ -128,5 +149,76 @@ describe('SIPAWatcher', () => {
     await w.pollOnce();
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.PUBLISHED);
     expect(publisher.published).toHaveLength(1);
+  });
+
+  // A reorg replaces a block whose transfer we already acted on with one carrying a transfer to a different,
+  // still-unfunded SIPA. The rewind + rescan must catch the replacement; the now-orphaned funding is a tolerated phantom.
+  it('rewinds and rescans so a replacement block transfer to a still-unfunded SIPA is detected', async () => {
+    await seed(store, record(SIPA_A));
+    await seed(store, record(SIPA_B));
+    await seedCursor(store, 98n);
+
+    let reorged = false;
+    const forkHeight = 100n;
+    const hashAt = (n: bigint): Hex =>
+      reorged && n >= forkHeight ? `0xff${n.toString(16).padStart(62, '0')}` : `0x${n.toString(16).padStart(64, '0')}`;
+
+    const funded = new Set([SIPA_A.toLowerCase()]);
+    let head = 100n;
+    const w = watcher(fakeClient({ head: () => head, funded, hashAt }));
+
+    await w.pollOnce();
+    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.PUBLISHED);
+    expect((await store.getResolution(SIPA_B))!.sipaState).toBe(SIPAState.UNFUNDED);
+
+    // Block 100 is reorged out; its replacement carries a transfer to B instead of A.
+    reorged = true;
+    funded.clear();
+    funded.add(SIPA_B.toLowerCase());
+    head = 101n;
+    await w.pollOnce();
+
+    expect((await store.getResolution(SIPA_B))!.sipaState).toBe(SIPAState.PUBLISHED);
+    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.PUBLISHED); // phantom, tolerated
+  });
+
+  // On any reorg the cursor rewinds a full REORG_DEPTH (the finalized boundary) and rescans, rather than walking to a
+  // precise fork point. The rescanned range still covers the fork, so a replacement transfer there is caught.
+  it('rewinds the cursor by REORG_DEPTH and rescans from the finalized boundary', async () => {
+    await seed(store, record(SIPA_A));
+    await seedCursor(store, 150n);
+
+    let reorged = false;
+    const forkHeight = 155n;
+    const hashAt = (n: bigint): Hex =>
+      reorged && n >= forkHeight ? `0xff${n.toString(16).padStart(62, '0')}` : `0x${n.toString(16).padStart(64, '0')}`;
+
+    const funded = new Set<string>();
+    let lastFrom: bigint | undefined;
+    let head = 160n;
+    const w = watcher(fakeClient({ head: () => head, funded, onScan: f => (lastFrom = f), hashAt }));
+
+    await w.pollOnce();
+
+    // Block 160 is reorged out; its replacement carries a transfer to the still-unfunded SIPA_A.
+    reorged = true;
+    funded.add(SIPA_A.toLowerCase());
+    head = 161n;
+    await w.pollOnce();
+
+    expect(lastFrom).toBe(160n - 64n + 1n);
+    expect((await store.getLastScannedBlock()).block).toBe(161n);
+    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.PUBLISHED);
+  });
+
+  it('bridges downtime by scanning the whole gap without a spurious rewind', async () => {
+    await seed(store, record(SIPA_A));
+    await seedCursor(store, 10n);
+
+    let lastFrom: bigint | undefined;
+    await watcher(fakeClient({ head: () => 200n, onScan: f => (lastFrom = f) })).pollOnce();
+
+    expect(lastFrom).toBe(11n);
+    expect((await store.getLastScannedBlock()).block).toBe(200n);
   });
 });

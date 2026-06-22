@@ -8,6 +8,12 @@ import type { ResolverStore } from './resolver_store.js';
 
 const ERC20_ABI = parseAbi(['event Transfer(address indexed from, address indexed to, uint256 value)']);
 
+/**
+ * Ethereum finalizes 2 epochs (64 slots) behind head; nothing shallower is reorg-safe, so on a detected reorg we rewind
+ * this far to rescan the unfinalized range.
+ */
+const MAX_REORG_DEPTH = 64n;
+
 export type WatcherDeps = {
   config: ResolverConfig;
   store: ResolverStore;
@@ -24,27 +30,48 @@ export class SIPAWatcher {
   constructor(private readonly deps: WatcherDeps) {}
 
   /**
-   * Flips every unfunded resolution that received a deposit-token Transfer since the last scanned block, advances the
-   * cursor, then publishes all funded-but-unpublished resolutions to L2.
+   * Mark every unfunded SIPA that received a deposit as funded and publish the corresponding resolutions to L2.
    */
   async pollOnce(): Promise<void> {
-    const { store, log } = this.deps;
-    const head = await this.deps.publicClient.getBlockNumber();
-    const unfunded = await store.getUnfundedSIPAs();
+    const { store, publicClient, log } = this.deps;
 
-    if (unfunded.length > 0) {
-      const from = ((await store.getLastScannedBlock()) ?? head) + 1n;
-      if (from <= head) {
-        const funded = await this.#scanTransfers(unfunded, from, head);
-        if (funded.length > 0) {
-          await store.flipToFunded(funded);
-          funded.forEach(sipa => log.info(`sipa ${sipa} funded`));
-        }
+    const { number: chainTip, hash: chainTipHash } = await publicClient.getBlock();
+
+    // Get the `from` block while accounting for possible reorgs.
+    const from = await this.#handleReorgGetScanFrom(chainTip!);
+
+    const unfunded = await store.getUnfundedSIPAs();
+    if (unfunded.length > 0 && from <= chainTip!) {
+      const funded = await this.#scanTransfers(unfunded, from, chainTip!);
+      if (funded.length > 0) {
+        await store.flipToFunded(funded);
+        funded.forEach(sipa => log.info(`sipa ${sipa} funded`));
       }
     }
 
-    await store.setLastScannedBlock(head);
+    await store.setLastScannedBlock(chainTip!, chainTipHash!);
     await this.#publishFunded();
+  }
+
+  /** Detects reorgs and return a new safe block to scan from. */
+  async #handleReorgGetScanFrom(chainTip: bigint): Promise<bigint> {
+    const { store, publicClient, log } = this.deps;
+    const { block: lastScannedBlock, hash: lastScannedHash } = await store.getLastScannedBlock();
+    if (lastScannedBlock === 0n) {
+      return 0n;
+    }
+    const reorged =
+      lastScannedBlock > chainTip ||
+      (await publicClient.getBlock({ blockNumber: lastScannedBlock })).hash !== lastScannedHash;
+    if (!reorged) {
+      // Reorg didn't happen so we just return "last scanned + 1"
+      return lastScannedBlock + 1n;
+    }
+
+    // Reorg happened so we rewind 2 ethereum epochs and scan them again.
+    const rewound = lastScannedBlock > MAX_REORG_DEPTH ? lastScannedBlock - MAX_REORG_DEPTH : 0n;
+    log.warn(`L1 reorg: rewound scan cursor ${lastScannedBlock} -> ${rewound}`);
+    return rewound + 1n;
   }
 
   /** Publishes every funded-but-unpublished resolution to L2; failures wait for the next poll to retry. */

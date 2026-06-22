@@ -101,3 +101,26 @@ describe('ResolverStore prune', () => {
     expect(await store.pruneExpired(100)).toBe(0);
   });
 });
+
+describe('ResolverStore scan cursor', () => {
+  let store: ResolverStore;
+
+  beforeEach(async () => {
+    store = await ResolverStore.openEphemeral();
+  });
+  afterEach(async () => {
+    await store.close();
+  });
+
+  it('round-trips the cursor and its hash, hash undefined before the first poll', async () => {
+    expect((await store.getLastScannedBlock()).hash).toBeUndefined();
+    await store.setLastScannedBlock(100n, '0xabc' as Hex);
+    expect(await store.getLastScannedBlock()).toEqual({ block: 100n, hash: '0xabc' });
+  });
+
+  it('allows the scan cursor to move backwards (reorg rewind)', async () => {
+    await store.setLastScannedBlock(100n, '0x64' as Hex);
+    await store.setLastScannedBlock(90n, '0x5a' as Hex);
+    expect((await store.getLastScannedBlock()).block).toBe(90n);
+  });
+});
