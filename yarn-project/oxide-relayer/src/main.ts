@@ -62,7 +62,7 @@ async function startDepositWatchers(
   signal: AbortSignal,
 ): Promise<{ loop: Promise<void> }> {
   // The env registry validation guarantees these for the deposits mode.
-  const registry = publicConfig.sipaRegistry!;
+  const registry = publicConfig.registry!;
   const l2Publisher = publicConfig.l2Publisher!;
   const node = createNodeClient(config.aztecNodeUrl);
   const { publicClient, chainId } = await buildDepositL1(config.l1RpcUrl, node);
