@@ -114,8 +114,10 @@ Operator-local runtime config includes:
 - registry selection: env registry URL and version selector
 - node and signer access: L1 RPC URL, Aztec node URL, signer backend, keystore path, websigner URL, signer address, and signer auth material
 - execution policy: enabled modes, state backend, submission controls, profitability thresholds, gas limits, and optional reward receiver
-- deposit policy: resolver scope and resolver allowlist
+- deposit policy: resolver scope, resolver allowlist, and SubsidyManager for deposit sweeps
 - refund intake: optional bundle source
+
+The deposit SubsidyManager is operator-local. The submitter passes it to `SIPA.sweep` and consults its subsidy balance when simulating deploy-and-sweep profitability. Withdrawal and refund Pool calls use the same caller-selected SubsidyManager pattern.
 
 `resolverScope` controls which resolver entries the relayer serves:
 
@@ -157,7 +159,7 @@ LogCursor {
 KnownSipa {
   l2Publisher
   l2LogId
-  resolver            // optional; omitted when multiple registered resolvers match the tuple
+  resolver            // optional; omitted when multiple registered resolvers share the deposit pool
   recipientHash
   recoveryAddress
   rollupVersion
