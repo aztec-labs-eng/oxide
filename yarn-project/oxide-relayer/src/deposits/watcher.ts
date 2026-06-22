@@ -54,14 +54,23 @@ export class DepositWatchers {
     const portal = new TEEPortalContract(config.publicClient, config.portal);
     const token = await portal.getUnderlying();
 
-    const resolverReader = new ResolverRegistryReader({
-      publicClient: config.publicClient,
-      registry: config.registry,
-      scope: config.resolverScope,
-      allowlist: config.resolverAllowlist,
-      store: config.store,
-      networkName: l1Net,
-    });
+    let resolverReader: ResolverRegistryReader;
+    if (config.resolverScope === 'allowlist') {
+      resolverReader = new ResolverRegistryReader({
+        publicClient: config.publicClient,
+        registry: config.registry,
+        scope: 'allowlist',
+        allowlist: config.resolverAllowlist,
+      });
+    } else {
+      resolverReader = new ResolverRegistryReader({
+        publicClient: config.publicClient,
+        registry: config.registry,
+        scope: 'all',
+        store: config.store,
+        networkName: l1Net,
+      });
+    }
 
     const publisherWatcher = new DepositPublisherWatcher({
       node: config.node,
