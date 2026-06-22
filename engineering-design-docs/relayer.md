@@ -248,7 +248,7 @@ For each Publisher log, the relayer:
 1. Maintains an active resolver table from SIPA registry resolver events.
 2. Decodes `(recipient_hash, recovery_address, deposit_pool)` from the configured Publisher log. The rollup version is the configured rollup version of the Publisher deployment.
 3. Checks that `deposit_pool` appears on at least one in-scope resolver entry (unless the operator has explicitly disabled registry validation.)
-4. Checks the rollup version against the env registry and the `DepositPool.rollupVersion()`.
+4. Checks the rollup version against the env registry and the pool's `rollupVersion()`.
 5. Recomputes the SIPA contract's create2 address through the configured SIPA registry.
 6. Upserts the SIPA and constructor metadata into `KnownSipa`.
 
@@ -261,8 +261,8 @@ For each supported ERC20 `Transfer` log, the relayer:
 For each due `(depositAddress, token)` target (grouping its pending transfer rows), the submitter:
 
 1. Reads the current SIPA token balance from L1. If the balance is zero, deletes the target's rows.
-2. Revalidates rollup version, pool, supported input token, fee, minimum tip, and the chosen subsidy manager's balance from current chain state.
-3. If the sweep is insolvent or unprofitable under current gas/price/subsidy conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.
+2. Revalidates rollup version, pool, subsidy manager, supported input token, deposit fee, granted subsidy, and subsidy balance from current chain state.
+3. If the sweep is insolvent or unprofitable under current gas/price conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.
 4. Simulates the deploy-and-sweep transaction.
 5. Submits if the expected tip exceeds the gas cost and configured minimum profit.
 6. Deletes the target's pending rows after the sweep transaction is confirmed.

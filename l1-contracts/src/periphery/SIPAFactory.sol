@@ -8,7 +8,7 @@ import {SIPA} from "./SIPA.sol";
 /// for Registry bytecode to not cross EIP-170 code-size limit.
 library SIPAFactory {
   /// @notice Computes the CREATE2 address of the deposit with a constant zero salt.
-  function computeAddress(bytes32 recipientHash, address recoveryAddress, uint32 rollupVersion, address depositPool)
+  function computeAddress(bytes32 recipientHash, address recoveryAddress, uint256 rollupVersion, address depositPool)
     public
     view
     returns (address)
@@ -19,7 +19,7 @@ library SIPAFactory {
   }
 
   /// @notice Deploys the deposit at its deterministic CREATE2 address.
-  function deploy(bytes32 recipientHash, address recoveryAddress, uint32 rollupVersion, address depositPool)
+  function deploy(bytes32 recipientHash, address recoveryAddress, uint256 rollupVersion, address depositPool)
     public
     returns (address)
   {
@@ -27,7 +27,7 @@ library SIPAFactory {
   }
 
   /// @dev CREATE2 init code: SIPA creation code with the ABI-encoded constructor args appended.
-  function _initCode(bytes32 recipientHash, address recoveryAddress, uint32 rollupVersion, address depositPool)
+  function _initCode(bytes32 recipientHash, address recoveryAddress, uint256 rollupVersion, address depositPool)
     private
     pure
     returns (bytes memory)

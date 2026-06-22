@@ -7,23 +7,29 @@ import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
+import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {ITEEPortalDeposit} from "@core/interfaces/ITEEPortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
 
 /**
  * @title Pool
- * @notice Atlatl reward Pool. Permissionless processor and prover entry point for tipped
- *         withdrawal-shaped operations on any registered Portal.
+ * @notice Atlatl reward Pool. Permissionless entry point for every tipped operation on a
+ *         registered Portal: deposit forwarding, processor withdrawal finalisation, and prover
+ *         claims.
  *
- *         One Portal per underlying ERC20 — governance registers each Portal before processors
- *         or provers can target it, and the Pool refuses double-registration so two Portals
- *         can't claim the same token's escrow rail.
+ *         One Portal per underlying ERC20 — governance registers each Portal before deposits,
+ *         processors, or provers can target it, and the Pool refuses double-registration so two
+ *         Portals can't claim the same token's escrow rail.
  *
  *         The Pool is tied to a specific Rollup/Outbox version so it can verify Outbox membership
  *         and compute the same per-epoch leaf id the Outbox itself nullifies on.
  */
-contract Pool is Ownable {
+contract Pool is Ownable, IDepositPool {
+  using SafeERC20 for IERC20;
+
   /// @notice Rollup the Pool reads checkpoint→epoch mappings from to bind a prover claim's
   ///         `(epochNumber, checkpointNumber)` to the position encoded in `messageLeafIndex`.
   IRollup public immutable ROLLUP;
@@ -41,6 +47,10 @@ contract Pool is Ownable {
   /// @notice Underlying token of each registered Portal, cached at registration so processing
   ///         doesn't have to re-read the Portal's `UNDERLYING()` every batch.
   mapping(ITippedPortal portal => IERC20 token) public $tokenOf;
+  /// @notice Per-token deposit fee the Pool deducts from a swept balance — the sender's flat cost of
+  ///         depositing, paid in full to the relayer that submits the sweep. Defaults to 0 until
+  ///         governance sets it.
+  mapping(IERC20 token => uint256 fee) public $depositFee;
   /// @notice True once the reward for `(portal, epoch, leafId)` has been collected. Mutated by
   ///         `ProverClaimLib.verify` on every successful claim. Each message pays out exactly
   ///         once — either to the prover captured as first via `recordFirstProver`, or, if no
@@ -56,6 +66,8 @@ contract Pool is Ownable {
   /// @notice Emitted when governance registers a Portal/token pair. Always emitted exactly once
   ///         per Portal — re-registration reverts.
   event PortalRegistered(address indexed portal, address indexed token);
+  /// @notice Emitted when governance sets the per-token deposit fee.
+  event DepositFeeSet(address indexed token, uint256 fee);
   /// @notice Emitted at the end of `processWithdrawals` / `processWithdrawalsAllowingSkip` with
   ///         the totals settled to `processor`. `totalProcessorTip` comes out of the Portal's
   ///         escrow; `totalProcessorSubsidy` comes out of the SubsidyManager.
@@ -94,6 +106,10 @@ contract Pool is Ownable {
   error WrongRewardPool();
   /// @notice Raised when batch processing is called for a Portal that was never registered.
   error PortalNotRegistered();
+  /// @notice Raised when a deposit targets a token with no registered Portal to forward into.
+  error NoPortalForToken(address token);
+  /// @notice Raised when a swept amount can't cover the token's deposit fee.
+  error DepositBelowFee(uint256 amount, uint256 fee);
   /// @notice Raised when the caller passes `address(0)` as the SubsidyManager. Every entry
   ///         point that touches subsidy needs a live SubsidyManager.
   error MissingSubsidyManager();
@@ -176,6 +192,52 @@ contract Pool is Ownable {
     $tokenOf[_portal] = token;
 
     emit PortalRegistered(address(_portal), address(token));
+  }
+
+  // ─── deposit flow ───
+
+  /// @inheritdoc IDepositPool
+  function rollupVersion() external view override returns (uint256) {
+    return ROLLUP_VERSION;
+  }
+
+  /// @notice Set the per-token deposit fee — the sender-funded reward paid to the relayer on a sweep.
+  function setDepositFee(IERC20 _token, uint256 _fee) external onlyOwner {
+    $depositFee[_token] = _fee;
+    emit DepositFeeSet(address(_token), _fee);
+  }
+
+  /// @inheritdoc IDepositPool
+  // TODO(GK-713): a stablecoin→DAI swap before portalling is pending; this path forwards the
+  // swept token directly. https://linear.app/aztec-labs/issue/GK-713
+  function tippedDeposit(address token, address relayer, uint256 amount, bytes32 recipientHash, address subsidyManager)
+    external
+    override
+    returns (bytes32 key, uint256 index, uint256 forwardedAmount)
+  {
+    require(subsidyManager != address(0), MissingSubsidyManager());
+
+    IERC20 erc20 = IERC20(token);
+    ITEEPortalDeposit portal = ITEEPortalDeposit(address($portalFor[erc20]));
+    require(address(portal) != address(0), NoPortalForToken(token));
+
+    uint256 fee = $depositFee[erc20];
+    require(amount >= fee, DepositBelowFee(amount, fee));
+
+    erc20.safeTransferFrom(msg.sender, address(this), amount);
+
+    forwardedAmount = amount - fee;
+    erc20.forceApprove(address(portal), forwardedAmount);
+    (key, index) = portal.deposit(recipientHash, forwardedAmount);
+
+    // Reward the relayer with the sender-funded fee plus a subsidy
+    uint256 subsidy = ISubsidyManager(subsidyManager).depositSubsidy(address(portal), erc20, fee);
+    if (fee > 0) {
+      erc20.safeTransfer(relayer, fee);
+    }
+    if (subsidy > 0) {
+      ISubsidyManager(subsidyManager).release(erc20, subsidy, relayer);
+    }
   }
 
   // ─── processor flow ───

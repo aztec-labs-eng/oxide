@@ -9,5 +9,5 @@ interface IDepositPool {
     returns (bytes32 key, uint256 index, uint256 forwardedAmount);
 
   // A rollup version to which the deposit pool is linked.
-  function rollupVersion() external view returns (uint32);
+  function rollupVersion() external view returns (uint256);
 }

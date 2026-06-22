@@ -21,7 +21,7 @@ contract SIPA {
 
   bytes32 public immutable recipientHash;
   address public immutable recoveryAddress;
-  uint32 public immutable rollupVersion;
+  uint256 public immutable rollupVersion;
   IDepositPool public immutable depositPool;
 
   /// @notice Recovery nonces already spent, so a recovery signature cannot be replayed.
@@ -31,7 +31,7 @@ contract SIPA {
   ///         `index` is the inbox leaf index and `amount` is the amount forwarded to the portal.
   event Sweep(uint256 index, uint256 amount);
 
-  constructor(bytes32 _recipientHash, address _recoveryAddress, uint32 _rollupVersion, address _depositPool) {
+  constructor(bytes32 _recipientHash, address _recoveryAddress, uint256 _rollupVersion, address _depositPool) {
     recipientHash = _recipientHash;
     rollupVersion = _rollupVersion;
     recoveryAddress = _recoveryAddress;

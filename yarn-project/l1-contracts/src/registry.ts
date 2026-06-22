@@ -19,7 +19,7 @@ export type AuthKeyArg = { key: R1PointArg; metadata: Hex };
 export type UserArg = {
   nameHash: Hex;
   l2Address: Hex;
-  rollupVersion: number;
+  rollupVersion: bigint;
   stealthPublicKey: K1PointArg;
   authKeys: AuthKeyArg[];
   resolver: Address;
@@ -70,10 +70,10 @@ const NAME_CLAIM_TYPES = {
 export type NameClaimTypedData = TypedDataDefinition<typeof NAME_CLAIM_TYPES, 'NameClaim'>;
 
 const USER_SIGNUP_SELECTOR = toFunctionSelector(
-  'userSignup(bytes32,(bytes32,bytes32,uint32,(uint256,uint256),((uint256,uint256),bytes)[],address),uint256,(bytes32,bytes32,uint256,uint256,bytes,string),(uint256,uint256,bytes))',
+  'userSignup(bytes32,(bytes32,bytes32,uint256,(uint256,uint256),((uint256,uint256),bytes)[],address),uint256,(bytes32,bytes32,uint256,uint256,bytes,string),(uint256,uint256,bytes))',
 );
 const USER_SIGNUP_CHALLENGE_PARAMETERS = parseAbiParameters(
-  'uint256,address,bytes4,bytes32,(bytes32 nameHash,bytes32 l2Address,uint32 rollupVersion,(uint256 x,uint256 y) stealthPublicKey,((uint256 x,uint256 y) key,bytes metadata)[] authKeys,address resolver),uint256',
+  'uint256,address,bytes4,bytes32,(bytes32 nameHash,bytes32 l2Address,uint256 rollupVersion,(uint256 x,uint256 y) stealthPublicKey,((uint256 x,uint256 y) key,bytes metadata)[] authKeys,address resolver),uint256',
 );
 
 export function computeUserSignupChallenge(args: UserSignupChallengeArgs): Hex {
@@ -141,7 +141,7 @@ export async function predictDepositAddress(
   registry: Address,
   recipientHash: Hex,
   recoveryAddress: Address,
-  rollupVersion: number,
+  rollupVersion: bigint,
   depositPool: Address,
 ): Promise<Address> {
   return (await publicClient.readContract({

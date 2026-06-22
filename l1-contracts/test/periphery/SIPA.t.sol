@@ -8,7 +8,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {MessageHashUtils} from "@oz/utils/cryptography/MessageHashUtils.sol";
 
 import {SIPA} from "@periphery/SIPA.sol";
-import {DepositPool} from "@periphery/DepositPool.sol";
+import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {ITEEPortalDeposit} from "@core/interfaces/ITEEPortalDeposit.sol";
 
 /// @dev Stand-in for the TEE portal: escrows the forwarded amount (pulled from the pool, mirroring
@@ -36,27 +36,57 @@ contract MockDepositPortal is ITEEPortalDeposit {
   }
 }
 
+/// @dev Thin stand-in for the unified Pool's deposit side: pulls the swept balance from the SIPA and
+///      forwards it to the portal, mirroring `Pool.tippedDeposit`. `rollupVersion` is fixed at
+///      construction so the SIPA's version check can be exercised without standing up a real rollup.
+contract MockDepositPool is IDepositPool {
+  ITEEPortalDeposit internal immutable PORTAL;
+  uint256 internal immutable VERSION;
+
+  constructor(ITEEPortalDeposit _portal, uint256 _version) {
+    PORTAL = _portal;
+    VERSION = _version;
+  }
+
+  function rollupVersion() external view override returns (uint256) {
+    return VERSION;
+  }
+
+  function tippedDeposit(
+    address token,
+    address,
+    /* relayer */
+    uint256 amount,
+    bytes32 recipientHash,
+    address
+  )
+    external
+    override
+    returns (bytes32 key, uint256 index, uint256 forwardedAmount)
+  {
+    IERC20(token).transferFrom(msg.sender, address(this), amount);
+    IERC20(token).approve(address(PORTAL), amount);
+    (key, index) = PORTAL.deposit(recipientHash, amount);
+    forwardedAmount = amount;
+  }
+}
+
 contract SIPATest is Test {
-  uint32 internal constant ROLLUP_VERSION = 7;
+  uint256 internal constant ROLLUP_VERSION = 7;
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
   uint256 internal constant DEPOSIT_AMOUNT = 1000;
 
   OxideTestERC20 internal token;
-  DepositPool internal pool;
+  MockDepositPool internal pool;
   MockDepositPortal internal portal;
 
-  address internal owner = makeAddr("owner");
   address internal relayer = makeAddr("relayer");
   address internal subsidyManager = makeAddr("subsidyManager");
 
   function setUp() public {
     token = new OxideTestERC20("Test", "TST", address(this));
     portal = new MockDepositPortal(IERC20(address(token)));
-
-    vm.prank(owner);
-    pool = new DepositPool(ROLLUP_VERSION, owner);
-    vm.prank(owner);
-    pool.registerPortal(address(token), portal);
+    pool = new MockDepositPool(portal, ROLLUP_VERSION);
   }
 
   function _deploy(address recoveryAddress) internal returns (SIPA) {
@@ -88,10 +118,7 @@ contract SIPATest is Test {
   }
 
   function test_sweepRevertsOnRollupVersionMismatch() public {
-    vm.prank(owner);
-    DepositPool otherPool = new DepositPool(ROLLUP_VERSION + 1, owner);
-    vm.prank(owner);
-    otherPool.registerPortal(address(token), portal);
+    MockDepositPool otherPool = new MockDepositPool(portal, ROLLUP_VERSION + 1);
 
     SIPA deposit = new SIPA(RECIPIENT_HASH, makeAddr("recovery"), ROLLUP_VERSION, address(otherPool));
     token.mint(address(deposit), DEPOSIT_AMOUNT);

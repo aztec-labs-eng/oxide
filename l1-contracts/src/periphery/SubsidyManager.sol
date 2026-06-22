@@ -42,6 +42,19 @@ contract SubsidyManager is ISubsidyManager {
     return 0;
   }
 
+  function depositSubsidy(
+    address, /* _portal */
+    IERC20, /* _token */
+    uint256 /* _fee */
+  )
+    external
+    pure
+    override
+    returns (uint256)
+  {
+    return 0;
+  }
+
   function release(
     IERC20, /* _token */
     uint256 _amount,

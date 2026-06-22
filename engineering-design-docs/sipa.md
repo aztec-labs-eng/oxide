@@ -53,7 +53,7 @@ struct AuthKey {
 struct User {
     nameHash: NameHash,
     l2Address: L2Address,
-    rollupVersion: uint32, // To be updated in tandem with l2Address
+    rollupVersion: uint256, // To be updated in tandem with l2Address
     publicKey: K1Point, // used for stealth address derivation
     keys: AuthKey[], // R1 keys authorized to update this entry
     resolver: address,
@@ -196,35 +196,35 @@ Since there is a possible griefing vector still, an entity passing as a sender e
 
 ### Deposit pool
 
-The deposit pool is an L1 contract that owns relayer incentives and the routing of swept funds into the L2 portals. A pool is pinned to a single rollup version and, per token, configures two independent amounts:
+The deposit pool is the Atlatl `Pool`, the same L1 contract that coordinates tipped withdrawals and prover claims (see [tipped_withdrawal.md](./tipped_withdrawal.md)), exposing an additional deposit entry point. It routes swept funds into the L2 portals through the same per-token portal registry it uses for withdrawals, so a portal is registered once and serves deposits, withdrawals, and prover claims alike. The pool is pinned to a single rollup version.
 
-- a **deposit fee** — what the pool deducts from the swept balance; the sender's flat cost of depositing. Senders have no fee parameter of their own — the fee is purely a pool setting, and a sender's only action is transferring tokens to the deposit address.
-- a **minimum tip** — what the pool pays the relayer for submitting the sweep transaction, paid on L1 in the swept token.
+Relayer incentives are a sender-funded amount plus a subsidy-manager top-up, both paid to the worker:
 
-The fee is the pool's income and the tip is the relayer's payment; decoupling them is what lets relaying be subsidized. The relayer always receives the minimum tip, funded first by the deposit fee, with any shortfall (subsidy = minimum tip − deposit fee, when positive) covered by a **subsidy manager** the relayer selects at sweep time and passes to the pool. Since the subsidy manager is not part of the deposit address, the relayer's choice does not move where funds land.
+- a **deposit fee** — a per-token amount the pool deducts from the swept balance and pays in full to the relayer that submits the sweep. It is the sender's flat cost of depositing and the relayer's base reward. Senders have no fee parameter of their own; the fee is purely a pool setting, and a sender's only action is transferring tokens to the deposit address.
+- a **subsidy** — an extra reward the relayer receives on top of the fee, decided by a **subsidy manager** the relayer selects for the sweep. The pool asks the manager how much to add via a `depositSubsidy` query and then has it release that amount to the relayer; the manager owns the subsidy policy and budget.
 
-A pool that sets fee = minimum tip passes the full relaying cost to senders (subsidy 0); a pool that sets fee = 0 makes depositing free for senders and charges the entire tip to the subsidy manager (subsidy = minimum tip). This is the same subsidy mechanism used for tipped withdrawals.
+A pool that sets fee = 0 makes depositing free for senders and leaves the entire relayer reward to the subsidy manager. The relayer decides whether `fee + subsidy` covers its submission cost by simulating the sweep before sending it.
 
 A deposit contract hands its entire balance to the pool's `tippedDeposit`:
 
 ```solidity
 interface IDepositPool {
     // Reject if amount < deposit fee for the token.
-    // Pay the relayer at least the minimum tip for the token.
-    // The subsidyManager covers the difference between the minimum tip and the deposit fee.
+    // Pay the relayer the deposit fee plus whatever the subsidyManager grants for this deposit.
     // Forward the remaining amount to the token's portal; return the inbox key, index, and forwarded amount.
     function tippedDeposit(address token, address relayer, uint256 amount, bytes32 recipientHash, address subsidyManager)
         external returns (bytes32 key, uint256 index, uint256 forwardedAmount);
 
-    function rollupVersion() external view returns (uint32);
+    function rollupVersion() external view returns (uint256);
 }
 ```
 
 Since zk.money will not accept all the stablecoins the `tippedDeposit` function is then expected to handle swap to the target one (DAI).
-This functionality is in DepositPool as DepositPool is easier to update than SIPA contract and it makes bytecode of SIPA lighter.
+This functionality lives in the Pool rather than the SIPA contract: the Pool is easier to update than a counterfactual SIPA, and keeping it out of SIPA keeps SIPA's bytecode lean and stable.
 
 ```solidity
-contract DepositPool is IDepositPool {
+// The Pool's deposit side; the same contract handles tipped withdrawals and prover claims.
+contract Pool is IDepositPool {
     // Input stablecoins; DAI is the swap target for the ones without a portal.
     address constant DAI = ...;
     address constant USDC = ...;
@@ -276,7 +276,7 @@ If the relayer is convinced by the tip to cover l1 submission cost, he makes a m
 contract SIPA {
     bytes32 public immutable recipientHash;
     address public immutable recoveryAddress;
-    uint32 public immutable rollupVersion;
+    uint256 public immutable rollupVersion;
     IDepositPool public immutable depositPool;
     mapping(bytes32 => bool) usedNonces;
 
@@ -284,7 +284,7 @@ contract SIPA {
     // alone — see "Lazy claiming" under Recipient.
     event Sweep(uint256 index, uint256 amount);
 
-    constructor(bytes32 _recipientHash, address _recoveryAddress, uint32 _rollupVersion, address _depositPool) {
+    constructor(bytes32 _recipientHash, address _recoveryAddress, uint256 _rollupVersion, address _depositPool) {
         recipientHash = _recipientHash;
         rollupVersion = _rollupVersion;
         recoveryAddress = _recoveryAddress;

@@ -8,7 +8,7 @@ contract DepositFactoryTest is RegistryTestBase {
   function testFuzz_deployMatchesPredictionAndWiresImmutables(
     bytes32 recipientHash,
     address recoveryAddress,
-    uint32 rollupVersion,
+    uint256 rollupVersion,
     address pool
   ) public {
     address predicted = registry.predictDepositAddress(recipientHash, recoveryAddress, rollupVersion, pool);
