@@ -8,41 +8,32 @@ import {SIPA} from "./SIPA.sol";
 /// for Registry bytecode to not cross EIP-170 code-size limit.
 library SIPAFactory {
   /// @notice Computes the CREATE2 address of the deposit with a constant zero salt.
-  function computeAddress(
-    bytes32 recipientHash,
-    address recoveryAddress,
-    uint256 rollupVersion,
-    address depositPool,
-    address subsidyManager
-  ) public view returns (address) {
+  function computeAddress(bytes32 recipientHash, address recoveryAddress, uint256 rollupVersion, address depositPool)
+    public
+    view
+    returns (address)
+  {
     return Create2.computeAddress(
-      bytes32(0), keccak256(_initCode(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager))
+      bytes32(0), keccak256(_initCode(recipientHash, recoveryAddress, rollupVersion, depositPool))
     );
   }
 
   /// @notice Deploys the deposit at its deterministic CREATE2 address.
-  function deploy(
-    bytes32 recipientHash,
-    address recoveryAddress,
-    uint256 rollupVersion,
-    address depositPool,
-    address subsidyManager
-  ) public returns (address) {
-    return Create2.deploy(
-      0, bytes32(0), _initCode(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager)
-    );
+  function deploy(bytes32 recipientHash, address recoveryAddress, uint256 rollupVersion, address depositPool)
+    public
+    returns (address)
+  {
+    return Create2.deploy(0, bytes32(0), _initCode(recipientHash, recoveryAddress, rollupVersion, depositPool));
   }
 
   /// @dev CREATE2 init code: SIPA creation code with the ABI-encoded constructor args appended.
-  function _initCode(
-    bytes32 recipientHash,
-    address recoveryAddress,
-    uint256 rollupVersion,
-    address depositPool,
-    address subsidyManager
-  ) private pure returns (bytes memory) {
+  function _initCode(bytes32 recipientHash, address recoveryAddress, uint256 rollupVersion, address depositPool)
+    private
+    pure
+    returns (bytes memory)
+  {
     return abi.encodePacked(
-      type(SIPA).creationCode, abi.encode(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager)
+      type(SIPA).creationCode, abi.encode(recipientHash, recoveryAddress, rollupVersion, depositPool)
     );
   }
 }

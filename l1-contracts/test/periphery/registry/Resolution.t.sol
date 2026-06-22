@@ -144,17 +144,12 @@ contract ResolutionTest is RegistryTestBase {
 
     assertEq(
       depositAddr,
-      registry.predictDepositAddress(
-        resolution.recipientHash, recoveryAddr, ROLLUP_VERSION, address(depositPool), subsidyManager
-      )
+      registry.predictDepositAddress(resolution.recipientHash, recoveryAddr, ROLLUP_VERSION, address(depositPool))
     );
 
     // The returned address is where the deposit actually lands.
     assertEq(
-      registry.deployDeposit(
-        resolution.recipientHash, recoveryAddr, ROLLUP_VERSION, address(depositPool), subsidyManager
-      ),
-      depositAddr
+      registry.deployDeposit(resolution.recipientHash, recoveryAddr, ROLLUP_VERSION, address(depositPool)), depositAddr
     );
   }
 

@@ -23,7 +23,6 @@ contract SIPA {
   address public immutable recoveryAddress;
   uint256 public immutable rollupVersion;
   IDepositPool public immutable depositPool;
-  address public immutable subsidyManager;
 
   /// @notice Recovery nonces already spent, so a recovery signature cannot be replayed.
   mapping(bytes32 nonce => bool used) public usedNonces;
@@ -32,22 +31,16 @@ contract SIPA {
   ///         `index` is the inbox leaf index and `amount` is the amount forwarded to the portal.
   event Sweep(uint256 index, uint256 amount);
 
-  constructor(
-    bytes32 _recipientHash,
-    address _recoveryAddress,
-    uint256 _rollupVersion,
-    address _depositPool,
-    address _subsidyManager
-  ) {
+  constructor(bytes32 _recipientHash, address _recoveryAddress, uint256 _rollupVersion, address _depositPool) {
     recipientHash = _recipientHash;
     rollupVersion = _rollupVersion;
     recoveryAddress = _recoveryAddress;
     depositPool = IDepositPool(_depositPool);
-    subsidyManager = _subsidyManager;
   }
 
   /// @notice Deposit the entire `token` balance into the portal via the deposit pool, paying `relayer` the pool's tip.
-  function sweep(address token, address relayer) public {
+  ///         The relayer picks the `subsidyManager` the pool draws subsidy from.
+  function sweep(address token, address relayer, address subsidyManager) public {
     require(depositPool.rollupVersion() == rollupVersion, RollupVersionMismatch());
 
     uint256 balance = IERC20(token).balanceOf(address(this));

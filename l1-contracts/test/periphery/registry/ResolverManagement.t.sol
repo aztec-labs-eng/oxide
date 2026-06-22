@@ -17,7 +17,6 @@ contract ResolverManagementTest is RegistryTestBase {
     Registry.Resolver memory stored = registry.getResolver(resolverAddr);
     assertEq(stored.url, RESOLVER_URL);
     assertEq(address(stored.depositPool), address(depositPool));
-    assertEq(stored.subsidyManager, subsidyManager);
     assertEq(stored.stealthPublicKey.x, RESOLVER_STEALTH_X);
     assertEq(stored.stealthPublicKey.y, RESOLVER_STEALTH_Y);
 
@@ -34,8 +33,6 @@ contract ResolverManagementTest is RegistryTestBase {
     emit Registry.ResolverURLChange(resolverAddr, "", RESOLVER_URL);
     vm.expectEmit(address(registry));
     emit Registry.ResolverDepositPoolChange(resolverAddr, IDepositPool(address(0)), depositPool);
-    vm.expectEmit(address(registry));
-    emit Registry.ResolverSubsidyManagerChange(resolverAddr, address(0), subsidyManager);
     vm.expectEmit(address(registry));
     emit Registry.ResolverStealthPublicKeyChange(resolverAddr, Registry.K1Point(0, 0), resolver.stealthPublicKey);
 
@@ -79,15 +76,6 @@ contract ResolverManagementTest is RegistryTestBase {
 
     vm.prank(resolverAddr);
     vm.expectRevert(Registry.EmptyDepositPool.selector);
-    registry.resolverSignup(resolver);
-  }
-
-  function test_resolverSignup_revertsOnEmptySubsidyManager() public {
-    Registry.Resolver memory resolver = _resolverFixture();
-    resolver.subsidyManager = address(0);
-
-    vm.prank(resolverAddr);
-    vm.expectRevert(Registry.EmptySubsidyManager.selector);
     registry.resolverSignup(resolver);
   }
 
@@ -144,32 +132,6 @@ contract ResolverManagementTest is RegistryTestBase {
     vm.prank(resolverAddr);
     vm.expectRevert(Registry.EmptyDepositPool.selector);
     registry.updateResolverDepositPool(IDepositPool(address(0)));
-  }
-
-  function test_updateSubsidyManager_updatesStateAndEmits() public {
-    _signupDefaultResolver();
-    address newManager = makeAddr("newSubsidyManager");
-
-    vm.expectEmit(address(registry));
-    emit Registry.ResolverSubsidyManagerChange(resolverAddr, subsidyManager, newManager);
-    vm.prank(resolverAddr);
-    registry.updateResolverSubsidyManager(newManager);
-
-    assertEq(registry.getResolver(resolverAddr).subsidyManager, newManager);
-  }
-
-  function test_updateSubsidyManager_revertsIfNotRegistered() public {
-    vm.prank(resolverAddr);
-    vm.expectRevert(abi.encodeWithSelector(Registry.ResolverNotFound.selector, resolverAddr));
-    registry.updateResolverSubsidyManager(makeAddr("newSubsidyManager"));
-  }
-
-  function test_updateSubsidyManager_revertsOnEmptyManager() public {
-    _signupDefaultResolver();
-
-    vm.prank(resolverAddr);
-    vm.expectRevert(Registry.EmptySubsidyManager.selector);
-    registry.updateResolverSubsidyManager(address(0));
   }
 
   function test_updateStealthPublicKey_updatesStateAndEmits() public {

@@ -5,6 +5,8 @@ import { schemas } from '@aztec/foundation/schemas';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 
+import { RELAYER_MODES, type RelayerMode } from '../cli/config.js';
+
 const VERSION_LABEL = /^[a-z][a-z0-9-]{0,30}$/;
 
 const l1AddressSchema = EthAddress.schema;
@@ -13,17 +15,29 @@ const versionLabelSchema = z.string().regex(VERSION_LABEL);
 const rollupVersionSchema = schemas.UInt32.transform(BigInt);
 const urlSchema = z.string().url();
 
+// Core deployment identity is present in every published version record; the mode-specific fields
+// are optional at parse time and enforced per enabled mode by `requireModeFields`.
 const publicConfigSchema = z
   .object({
     version: versionLabelSchema,
     portal: l1AddressSchema,
     l2Token: l2AddressSchema,
     rollupVersion: rollupVersionSchema,
-    enclaveUrl: urlSchema,
-    registry: l1AddressSchema,
-    l2Publisher: l2AddressSchema,
+    enclaveUrl: urlSchema.optional(),
+    registry: l1AddressSchema.optional(),
+    l2Publisher: l2AddressSchema.optional(),
   })
   .passthrough();
+
+/**
+ * Registry fields each mode needs at runtime. Withdrawals finalize through the enclave endpoint;
+ * deposits discover work from the SIPA registry + L2 publisher. A relayer running only one mode must
+ * not be blocked on the other mode's fields, so validation is scoped to the enabled modes.
+ */
+const MODE_REQUIRED_FIELDS = {
+  withdrawals: ['enclaveUrl'],
+  deposits: ['registry', 'l2Publisher'],
+} as const satisfies Record<RelayerMode, readonly (keyof EnvRegistryPublicConfig)[]>;
 
 const versionRecordSchema = z
   .object({
@@ -68,12 +82,14 @@ export interface ResolvedEnvRegistry {
 export interface ResolveEnvRegistryOptions {
   envRegistryUrl: string;
   version: string;
+  /** Enabled relayer modes; only their required fields are enforced. Defaults to all modes. */
+  modes?: readonly RelayerMode[];
   fetch?: typeof fetch;
 }
 
 /**
  * Fetch an env registry, validate the envelope, select `versions.<version>.current`, and validate
- * the selected public config contains the fields the relayer needs.
+ * the selected public config contains the fields the enabled modes need.
  */
 export async function resolveEnvRegistry(opts: ResolveEnvRegistryOptions): Promise<ResolvedEnvRegistry> {
   const raw = await fetchRegistryJson(opts.envRegistryUrl, opts.fetch ?? fetch);
@@ -89,7 +105,7 @@ export async function resolveEnvRegistry(opts: ResolveEnvRegistryOptions): Promi
   return {
     sourceUrl: opts.envRegistryUrl,
     selectedVersion: opts.version,
-    publicConfig: parsePublicConfig(record.current, opts.version),
+    publicConfig: parsePublicConfig(record.current, { modes: opts.modes, parentVersion: opts.version }),
     registry,
   };
 }
@@ -103,18 +119,43 @@ export function parseRegistry(input: unknown): EnvRegistry {
   return result.data;
 }
 
-/** Validate one selected public config against the stricter relayer schema. */
-export function parsePublicConfig(input: unknown, parentVersion?: string): EnvRegistryPublicConfig {
+/** Options for {@link parsePublicConfig}. `modes` defaults to all modes (the strictest check). */
+export interface ParsePublicConfigOptions {
+  modes?: readonly RelayerMode[];
+  parentVersion?: string;
+}
+
+/** Validate one selected public config: the core schema plus the fields the enabled modes require. */
+export function parsePublicConfig(input: unknown, opts: ParsePublicConfigOptions = {}): EnvRegistryPublicConfig {
   const result = publicConfigSchema.safeParse(input);
   if (!result.success) {
     throw new Error(`env registry public config validation failed:\n${formatZodErrors(result.error)}`);
   }
-  if (parentVersion !== undefined && result.data.version !== parentVersion) {
+  if (opts.parentVersion !== undefined && result.data.version !== opts.parentVersion) {
     throw new Error(
-      `env registry public config version '${result.data.version}' does not match parent version '${parentVersion}'.`,
+      `env registry public config version '${result.data.version}' does not match parent version '${opts.parentVersion}'.`,
     );
   }
+  requireModeFields(result.data, opts.modes ?? RELAYER_MODES);
   return result.data;
+}
+
+/** Throw if any field a selected mode needs is absent from the parsed config. */
+function requireModeFields(config: EnvRegistryPublicConfig, modes: readonly RelayerMode[]): void {
+  const missing = new Set<string>();
+  for (const mode of modes) {
+    for (const field of MODE_REQUIRED_FIELDS[mode]) {
+      if (config[field] === undefined) {
+        missing.add(field);
+      }
+    }
+  }
+  if (missing.size > 0) {
+    throw new Error(
+      `env registry public config is missing fields required by modes [${modes.join(', ')}]: ` +
+        `${[...missing].sort().join(', ')}.`,
+    );
+  }
 }
 
 async function fetchRegistryJson(envRegistryUrl: string, fetchFn: typeof fetch): Promise<string> {
