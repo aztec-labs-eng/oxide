@@ -7,7 +7,7 @@ import path from 'node:path';
 import { type Database, open } from 'sqlite';
 import sqlite3Driver, { type Database as Sqlite3Database, type Statement as Sqlite3Statement } from 'sqlite3';
 
-import { PENDING_SIPA_SWEEP_REASONS } from './types.js';
+import { PENDING_SIPA_SWEEP_REASONS, SIPA_SWEEP_TRIGGER_SOURCES } from './types.js';
 import type {
   KnownSipa,
   L1LogCursor,
@@ -17,9 +17,11 @@ import type {
   PendingSipaSweepFilter,
   PendingSipaSweepRetry,
   PendingSipaSweepTarget,
+  SipaSweepTrigger,
   StateStore,
   TxAttempt,
   TxAttemptStatus,
+  UpsertPendingSipaSweepOptions,
   WithdrawalJob,
   WithdrawalJobStatus,
 } from './types.js';
@@ -183,33 +185,46 @@ export class SqliteStateStore implements StateStore {
     return rows.map(knownSipaFromRow);
   }
 
-  /** Idempotent per-transfer insert. Re-observing the same transfer (restart re-scan, reorg replay) is a no-op. */
-  async upsertPendingSipaSweep(sweep: PendingSipaSweep): Promise<void> {
+  /**
+   * Idempotent target insert. Balance bootstraps preserve an existing retry backoff, while transfer triggers can wake a
+   * backed-off target by clearing `next_check_at` and `last_reason`.
+   */
+  async upsertPendingSipaSweep(
+    sweep: PendingSipaSweep,
+    opts: UpsertPendingSipaSweepOptions = {},
+  ): Promise<void> {
+    const wake = opts.wake ? 1 : 0;
+    const now = iso(sweep.updatedAt ?? new Date());
+    const createdAt = iso(sweep.createdAt ?? new Date());
     await this.db.run(
       `
         INSERT INTO pending_sipa_sweeps
-          (id, deposit_address, token, block, tx_hash, log_index, last_checked_at, next_check_at, last_reason,
-           created_at, updated_at)
+          (deposit_address, token, last_checked_at, next_check_at, last_reason, created_at, updated_at)
         VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO NOTHING
+          (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(deposit_address, token) DO UPDATE SET
+          next_check_at = CASE WHEN ? THEN NULL ELSE pending_sipa_sweeps.next_check_at END,
+          last_reason = CASE WHEN ? THEN NULL ELSE pending_sipa_sweeps.last_reason END,
+          updated_at = excluded.updated_at
       `,
-      sweep.id,
       normalizeAddress(sweep.depositAddress),
       normalizeAddress(sweep.token),
-      sweep.block.toString(),
-      normalizeHash(sweep.txHash),
-      sweep.logIndex,
       iso(sweep.lastCheckedAt),
       iso(sweep.nextCheckAt),
       sweep.lastReason ?? null,
-      iso(sweep.createdAt ?? new Date()),
-      iso(sweep.updatedAt ?? new Date()),
+      createdAt,
+      now,
+      wake,
+      wake,
     );
   }
 
-  async getPendingSipaSweep(id: string): Promise<PendingSipaSweep | undefined> {
-    const row = await this.db.get<Row>('SELECT * FROM pending_sipa_sweeps WHERE id = ?', id);
+  async getPendingSipaSweep(target: PendingSipaSweepTarget): Promise<PendingSipaSweep | undefined> {
+    const row = await this.db.get<Row>(
+      'SELECT * FROM pending_sipa_sweeps WHERE deposit_address = ? AND token = ?',
+      normalizeAddress(target.depositAddress),
+      normalizeAddress(target.token),
+    );
     return row ? pendingSipaSweepFromRow(row) : undefined;
   }
 
@@ -235,7 +250,7 @@ export class SqliteStateStore implements StateStore {
         SELECT *
         FROM pending_sipa_sweeps
         ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-        ORDER BY COALESCE(next_check_at, created_at) ASC, CAST(block AS INTEGER) ASC, log_index ASC, id ASC
+        ORDER BY COALESCE(next_check_at, created_at) ASC, deposit_address ASC, token ASC
         ${limit}
       `,
       ...params,
@@ -243,7 +258,7 @@ export class SqliteStateStore implements StateStore {
     return rows.map(pendingSipaSweepFromRow);
   }
 
-  /** Set backoff for every transfer row of a `(depositAddress, token)` pair, since they sweep together. */
+  /** Set backoff for a `(depositAddress, token)` sweep target. */
   async updatePendingSipaSweepRetry(target: PendingSipaSweepTarget, retry: PendingSipaSweepRetry): Promise<boolean> {
     const result = await this.db.run(
       `
@@ -268,6 +283,50 @@ export class SqliteStateStore implements StateStore {
       normalizeAddress(target.token),
     );
     return (result.changes ?? 0) > 0;
+  }
+
+  async recordSipaSweepTrigger(trigger: SipaSweepTrigger): Promise<void> {
+    await this.db.run(
+      `
+        INSERT INTO sipa_sweep_triggers
+          (
+            trigger_id, deposit_address, token, source, chain_id, block, tx_hash, log_index, balance, observed_at
+          )
+        VALUES
+          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(trigger_id) DO NOTHING
+      `,
+      trigger.triggerId,
+      normalizeAddress(trigger.depositAddress),
+      normalizeAddress(trigger.token),
+      trigger.source,
+      trigger.chainId.toString(),
+      trigger.block?.toString() ?? null,
+      normalizeOptionalHash(trigger.txHash),
+      trigger.logIndex ?? null,
+      trigger.balance?.toString() ?? null,
+      iso(trigger.observedAt ?? new Date()),
+    );
+  }
+
+  async listSipaSweepTriggers(target?: PendingSipaSweepTarget): Promise<SipaSweepTrigger[]> {
+    const where: string[] = [];
+    const params: Array<string | number> = [];
+    if (target) {
+      where.push('deposit_address = ? AND token = ?');
+      params.push(normalizeAddress(target.depositAddress)!, normalizeAddress(target.token)!);
+    }
+
+    const rows = await this.db.all<Row[]>(
+      `
+        SELECT *
+        FROM sipa_sweep_triggers
+        ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+        ORDER BY observed_at ASC, trigger_id ASC
+      `,
+      ...params,
+    );
+    return rows.map(sipaSweepTriggerFromRow);
   }
 
   async upsertWithdrawalJob(job: WithdrawalJob): Promise<void> {
@@ -465,22 +524,33 @@ export class SqliteStateStore implements StateStore {
         ON known_sipas(l2_publisher, l2_log_id);
 
       CREATE TABLE IF NOT EXISTS pending_sipa_sweeps (
-        id TEXT PRIMARY KEY,
         deposit_address TEXT NOT NULL,
         token TEXT NOT NULL,
-        block TEXT NOT NULL,
-        tx_hash TEXT NOT NULL,
-        log_index INTEGER NOT NULL,
         last_checked_at TEXT,
         next_check_at TEXT,
         last_reason TEXT CHECK (last_reason IS NULL OR last_reason IN (${pendingSweepReasonSql()})),
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
+        PRIMARY KEY (deposit_address, token),
         FOREIGN KEY (deposit_address) REFERENCES known_sipas(deposit_address) ON DELETE CASCADE
       );
 
-      CREATE INDEX IF NOT EXISTS pending_sipa_sweeps_target_idx
-        ON pending_sipa_sweeps(deposit_address, token);
+      CREATE TABLE IF NOT EXISTS sipa_sweep_triggers (
+        trigger_id TEXT PRIMARY KEY,
+        deposit_address TEXT NOT NULL,
+        token TEXT NOT NULL,
+        source TEXT NOT NULL CHECK (source IN (${sipaSweepTriggerSourceSql()})),
+        chain_id TEXT NOT NULL,
+        block TEXT,
+        tx_hash TEXT,
+        log_index INTEGER,
+        balance TEXT,
+        observed_at TEXT NOT NULL,
+        FOREIGN KEY (deposit_address) REFERENCES known_sipas(deposit_address) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS sipa_sweep_triggers_target_idx
+        ON sipa_sweep_triggers(deposit_address, token, observed_at);
 
       CREATE TABLE IF NOT EXISTS withdrawal_jobs (
         id TEXT PRIMARY KEY,
@@ -573,17 +643,28 @@ function knownSipaFromRow(row: Row): KnownSipa {
 
 function pendingSipaSweepFromRow(row: Row): PendingSipaSweep {
   return {
-    id: stringField(row, 'id'),
     depositAddress: stringField(row, 'deposit_address'),
     token: stringField(row, 'token'),
-    block: BigInt(stringField(row, 'block')),
-    txHash: stringField(row, 'tx_hash'),
-    logIndex: numberField(row, 'log_index'),
     lastCheckedAt: dateField(row, 'last_checked_at', { optional: true }),
     nextCheckAt: dateField(row, 'next_check_at', { optional: true }),
     lastReason: stringField(row, 'last_reason', { optional: true }) as PendingSipaSweep['lastReason'],
     createdAt: dateField(row, 'created_at'),
     updatedAt: dateField(row, 'updated_at'),
+  };
+}
+
+function sipaSweepTriggerFromRow(row: Row): SipaSweepTrigger {
+  return {
+    triggerId: stringField(row, 'trigger_id'),
+    depositAddress: stringField(row, 'deposit_address'),
+    token: stringField(row, 'token'),
+    source: stringField(row, 'source') as SipaSweepTrigger['source'],
+    chainId: BigInt(stringField(row, 'chain_id')),
+    block: bigintField(row, 'block', { optional: true }),
+    txHash: stringField(row, 'tx_hash', { optional: true }),
+    logIndex: numberField(row, 'log_index', { optional: true }),
+    balance: bigintField(row, 'balance', { optional: true }),
+    observedAt: dateField(row, 'observed_at'),
   };
 }
 
@@ -630,6 +711,10 @@ function pendingSweepReasonSql(): string {
   return PENDING_SIPA_SWEEP_REASONS.map(reason => `'${reason}'`).join(', ');
 }
 
+function sipaSweepTriggerSourceSql(): string {
+  return SIPA_SWEEP_TRIGGER_SOURCES.map(source => `'${source}'`).join(', ');
+}
+
 function normalizeAddress(value: string | undefined): string | null {
   return value === undefined ? null : EthAddress.fromString(value).toString();
 }
@@ -640,6 +725,10 @@ function normalizeL2Address(value: string): string {
 
 function normalizeHash(value: string): string {
   return Buffer32.fromString(value).toString();
+}
+
+function normalizeOptionalHash(value: string | undefined): string | null {
+  return value === undefined ? null : normalizeHash(value);
 }
 
 function iso(value: Date | undefined): string | null {
@@ -659,12 +748,24 @@ function stringField(row: Row, key: string, opts?: { optional: true }): string |
   return value;
 }
 
-function numberField(row: Row, key: string): number {
+function numberField(row: Row, key: string): number;
+function numberField(row: Row, key: string, opts: { optional: true }): number | undefined;
+function numberField(row: Row, key: string, opts?: { optional: true }): number | undefined {
   const value = row[key];
+  if (opts?.optional && (value === null || value === undefined)) {
+    return undefined;
+  }
   if (typeof value !== 'number') {
     throw new Error(`sqlite row field ${key} is not a number.`);
   }
   return value;
+}
+
+function bigintField(row: Row, key: string): bigint;
+function bigintField(row: Row, key: string, opts: { optional: true }): bigint | undefined;
+function bigintField(row: Row, key: string, opts?: { optional: true }): bigint | undefined {
+  const value = opts?.optional ? stringField(row, key, { optional: true }) : stringField(row, key);
+  return value === undefined ? undefined : BigInt(value);
 }
 
 function dateField(row: Row, key: string): Date;
