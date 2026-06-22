@@ -46,6 +46,23 @@ function fakeClient(head: bigint, canned: ReturnType<typeof transfer>[]) {
 }
 
 describe('SipaTransferWatcher', () => {
+  it('advances the discovery cursor to head when no SIPAs are known', async () => {
+    await withStore(async store => {
+      const watcher = new SipaTransferWatcher({
+        publicClient: fakeClient(10_000n, []),
+        store,
+        token: TOKEN,
+        chainId: 1n,
+        networkName: 'anvil',
+      });
+
+      await watcher.runOnce();
+
+      const cursor = await store.getL1Cursor({ source: 'l1TransferDiscovery', networkName: 'anvil', address: TOKEN });
+      expect(cursor?.blockNumber).toBe(10_000n);
+    });
+  });
+
   it('records transfers to known SIPAs only and advances the cursor', async () => {
     await withStore(async store => {
       await store.upsertKnownSipa(KNOWN_SIPA);

@@ -41,7 +41,7 @@ export class SipaTransferWatcher {
 
     const sipas = await this.deps.store.listKnownSipas();
     if (sipas.length === 0) {
-      await this.advanceCursor(start);
+      await this.advanceCursor(head);
       return 0;
     }
     const allAddresses = sipas.map(s => s.depositAddress as Address);
