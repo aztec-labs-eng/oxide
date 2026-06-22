@@ -257,7 +257,7 @@ For each supported ERC20 `Transfer` log, the relayer:
 For each due `(depositAddress, token)` target (grouping its pending transfer rows), the submitter:
 
 1. Reads the current SIPA token balance from L1. If the balance is zero, deletes the target's rows.
-2. Revalidates rollup version, pool, subsidy manager, supported input token, fee, minimum tip, and subsidy balance from current chain state.
+2. Revalidates rollup version, pool, subsidy manager, supported input token, deposit fee, granted subsidy, and subsidy balance from current chain state.
 3. If the sweep is insolvent or unprofitable under current gas/price conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.
 4. Simulates the deploy-and-sweep transaction.
 5. Submits if the expected tip exceeds the gas cost and configured minimum profit.

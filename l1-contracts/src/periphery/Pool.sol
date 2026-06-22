@@ -47,6 +47,10 @@ contract Pool is Ownable, IDepositPool {
   /// @notice Underlying token of each registered Portal, cached at registration so processing
   ///         doesn't have to re-read the Portal's `UNDERLYING()` every batch.
   mapping(ITippedPortal portal => IERC20 token) public $tokenOf;
+  /// @notice Per-token deposit fee the Pool deducts from a swept balance — the sender's flat cost of
+  ///         depositing, paid in full to the relayer that submits the sweep. Defaults to 0 until
+  ///         governance sets it.
+  mapping(IERC20 token => uint256 fee) public $depositFee;
   /// @notice True once the reward for `(portal, epoch, leafId)` has been collected. Mutated by
   ///         `ProverClaimLib.verify` on every successful claim. Each message pays out exactly
   ///         once — either to the prover captured as first via `recordFirstProver`, or, if no
@@ -62,6 +66,8 @@ contract Pool is Ownable, IDepositPool {
   /// @notice Emitted when governance registers a Portal/token pair. Always emitted exactly once
   ///         per Portal — re-registration reverts.
   event PortalRegistered(address indexed portal, address indexed token);
+  /// @notice Emitted when governance sets the per-token deposit fee.
+  event DepositFeeSet(address indexed token, uint256 fee);
   /// @notice Emitted at the end of `processWithdrawals` / `processWithdrawalsAllowingSkip` with
   ///         the totals settled to `processor`. `totalProcessorTip` comes out of the Portal's
   ///         escrow; `totalProcessorSubsidy` comes out of the SubsidyManager.
@@ -102,6 +108,8 @@ contract Pool is Ownable, IDepositPool {
   error PortalNotRegistered();
   /// @notice Raised when a deposit targets a token with no registered Portal to forward into.
   error NoPortalForToken(address token);
+  /// @notice Raised when a swept amount can't cover the token's deposit fee.
+  error DepositBelowFee(uint256 amount, uint256 fee);
   /// @notice Raised when the caller passes `address(0)` as the SubsidyManager. Every entry
   ///         point that touches subsidy needs a live SubsidyManager.
   error MissingSubsidyManager();
@@ -193,25 +201,43 @@ contract Pool is Ownable, IDepositPool {
     return ROLLUP_VERSION;
   }
 
+  /// @notice Set the per-token deposit fee — the sender-funded reward paid to the relayer on a sweep.
+  function setDepositFee(IERC20 _token, uint256 _fee) external onlyOwner {
+    $depositFee[_token] = _fee;
+    emit DepositFeeSet(address(_token), _fee);
+  }
+
   /// @inheritdoc IDepositPool
-  // TODO(GK-713): real impl (fee/tip/subsidy + stablecoin→DAI swap); this is a bare forwarder that
-  // ignores `relayer` and `subsidyManager` and sweeps the full amount into the Portal.
-  // https://linear.app/aztec-labs/issue/GK-713/implement-real-depositpool-tip-subsidy-fee-stablecoindai-swap
+  // TODO(GK-713): a stablecoin→DAI swap before portalling is pending; this path forwards the
+  // swept token directly. https://linear.app/aztec-labs/issue/GK-713
   function tippedDeposit(address token, address relayer, uint256 amount, bytes32 recipientHash, address subsidyManager)
     external
     override
     returns (bytes32 key, uint256 index, uint256 forwardedAmount)
   {
-    relayer;
-    subsidyManager;
+    require(subsidyManager != address(0), MissingSubsidyManager());
 
-    ITEEPortalDeposit portal = ITEEPortalDeposit(address($portalFor[IERC20(token)]));
+    IERC20 erc20 = IERC20(token);
+    ITEEPortalDeposit portal = ITEEPortalDeposit(address($portalFor[erc20]));
     require(address(portal) != address(0), NoPortalForToken(token));
 
-    IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
-    IERC20(token).forceApprove(address(portal), amount);
-    (key, index) = portal.deposit(recipientHash, amount);
-    forwardedAmount = amount;
+    uint256 fee = $depositFee[erc20];
+    require(amount >= fee, DepositBelowFee(amount, fee));
+
+    erc20.safeTransferFrom(msg.sender, address(this), amount);
+
+    forwardedAmount = amount - fee;
+    erc20.forceApprove(address(portal), forwardedAmount);
+    (key, index) = portal.deposit(recipientHash, forwardedAmount);
+
+    // Reward the relayer with the sender-funded fee plus a subsidy
+    uint256 subsidy = ISubsidyManager(subsidyManager).depositSubsidy(address(portal), erc20, fee);
+    if (fee > 0) {
+      erc20.safeTransfer(relayer, fee);
+    }
+    if (subsidy > 0) {
+      ISubsidyManager(subsidyManager).release(erc20, subsidy, relayer);
+    }
   }
 
   // ─── processor flow ───
