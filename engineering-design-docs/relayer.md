@@ -114,7 +114,7 @@ Operator-local runtime config includes:
 - registry selection: env registry URL and version selector
 - node and signer access: L1 RPC URL, Aztec node URL, signer backend, keystore path, websigner URL, signer address, and signer auth material
 - execution policy: enabled modes, state backend, submission controls, profitability thresholds, gas limits, and optional reward receiver
-- deposit policy: resolver scope and resolver allowlist
+- deposit policy: resolver scope, resolver allowlist, and SubsidyManager for deposit sweeps
 - refund intake: optional bundle source
 
 The sender-funded deposit fee is resolver policy: each SIPA points at the resolver-owned `DepositFeeStore` selected during resolution, and the Pool reads the current per-token fee from that store at sweep time. Withdrawal and refund Pool calls use the same caller-selected SubsidyManager pattern.
@@ -159,7 +159,7 @@ LogCursor {
 KnownSipa {
   l2Publisher
   l2LogId
-  resolver            // optional; omitted when multiple registered resolvers match the tuple
+  resolver            // optional; omitted when multiple registered resolvers share the deposit pool
   recipientHash
   recoveryAddress
   rollupVersion
