@@ -4,7 +4,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { RunConfig } from './cli/config.js';
 import { type EnvRegistryPublicConfig, resolveEnvRegistry } from './config/env_registry.js';
 import { buildDepositL1 } from './deposits/clients.js';
-import { runDepositWatchers } from './deposits/watcher.js';
+import { DepositWatchers } from './deposits/watcher.js';
 import { loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import type { StateStore } from './state/types.js';
@@ -40,36 +40,30 @@ export async function runRelayer(config: RunConfig): Promise<void> {
       console.log('submission kill switch is active; relayer will not sign or broadcast L1 transactions.');
     }
 
-    const watchers = new AbortController();
     const deposits = config.modes.includes('deposits')
-      ? await startDepositWatchers(config, registry.publicConfig, state, watchers.signal)
+      ? await startDepositWatchers(config, registry.publicConfig, state)
       : undefined;
 
     await waitForShutdown();
-    watchers.abort();
-    await deposits?.loop;
+    await deposits?.stop();
   } finally {
     await state.close();
   }
 }
 
-/**
- * Build the deposit-mode clients and start the watcher poll loop. Returns the loop promise (still
- * running) so the caller can await a clean stop after aborting. Discovery is read-only.
- */
+/** Build deposit-mode clients, start the discovery poll loop, and return the watcher handle. */
 async function startDepositWatchers(
   config: RunConfig,
   publicConfig: EnvRegistryPublicConfig,
   state: StateStore,
-  signal: AbortSignal,
-): Promise<{ loop: Promise<void> }> {
+): Promise<DepositWatchers> {
   // The env registry validation guarantees these for the deposits mode.
   const registry = publicConfig.registry!;
   const l2Publisher = publicConfig.l2Publisher!;
   const node = createAztecNodeClient(config.aztecNodeUrl);
   const { publicClient, chainId } = await buildDepositL1(config.l1RpcUrl, node);
 
-  const loop = runDepositWatchers({
+  const watchers = await DepositWatchers.create({
     node,
     publicClient,
     store: state,
@@ -80,10 +74,9 @@ async function startDepositWatchers(
     chainId,
     resolverScope: config.resolverScope,
     resolverAllowlist: config.resolverAllowlist.map(addr => EthAddress.fromString(addr)),
-    signal,
-    logger: message => console.warn(message),
   });
-  return { loop };
+  watchers.start();
+  return watchers;
 }
 
 function waitForShutdown(): Promise<void> {

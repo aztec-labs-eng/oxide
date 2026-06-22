@@ -3,13 +3,11 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 
 import type { PublicClient } from 'viem';
 
-import type { KnownSipa, StateStore } from '../state/types.js';
+import { type KnownSipa, type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
 import { fetchPublisherDepositLogs } from './private_logs.js';
 import { decodeDepositCreationLog, isDepositCreationLog } from './publisher_log.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
 import { predictSipaAddress } from './sipa.js';
-
-const CURSOR_SOURCE = 'publisher';
 
 export interface DepositPublisherWatcherDeps {
   node: AztecNode;
@@ -98,8 +96,8 @@ export class DepositPublisherWatcher {
     return discovered;
   }
 
-  private cursorKey(): { source: string; networkName: string; address: AztecAddress } {
-    return { source: CURSOR_SOURCE, networkName: this.deps.networkName, address: this.deps.l2Publisher };
+  private cursorKey(): Pick<L2LogCursor, 'source' | 'networkName' | 'address'> {
+    return { source: LogCursorSources.l2Publisher, networkName: this.deps.networkName, address: this.deps.l2Publisher };
   }
 
   private async advanceCursor(blockNumber: bigint): Promise<void> {

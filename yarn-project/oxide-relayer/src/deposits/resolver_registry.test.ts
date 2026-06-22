@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { openSqliteStateStore } from '../state/sqlite_store.js';
-import type { StateStore } from '../state/types.js';
+import { LogCursorSources, type StateStore } from '../state/types.js';
 import { ResolverRegistryReader } from './resolver_registry.js';
 
 interface ResolverEntry {
@@ -107,7 +107,11 @@ describe('ResolverRegistryReader', () => {
       const tuples = await reader.inScopeTuples();
       expect(tuples.match(poolA, subA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
 
-      const cursor = await store.getL1Cursor({ source: 'registry', networkName: 'anvil', address: registry });
+      const cursor = await store.getL1Cursor({
+        source: LogCursorSources.l1Registry,
+        networkName: 'anvil',
+        address: registry,
+      });
       expect(cursor?.blockNumber).toBe(250n);
     });
   });

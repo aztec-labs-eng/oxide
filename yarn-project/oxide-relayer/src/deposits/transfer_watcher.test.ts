@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { openSqliteStateStore } from '../state/sqlite_store.js';
-import type { KnownSipa, StateStore } from '../state/types.js';
+import { type KnownSipa, LogCursorSources, type StateStore } from '../state/types.js';
 import { SipaTransferWatcher } from './transfer_watcher.js';
 
 const SIPA = EthAddress.random().toString();
@@ -58,7 +58,11 @@ describe('SipaTransferWatcher', () => {
 
       await watcher.runOnce();
 
-      const cursor = await store.getL1Cursor({ source: 'l1TransferDiscovery', networkName: 'anvil', address: TOKEN });
+      const cursor = await store.getL1Cursor({
+        source: LogCursorSources.l1TransferDiscovery,
+        networkName: 'anvil',
+        address: TOKEN,
+      });
       expect(cursor?.blockNumber).toBe(10_000n);
     });
   });
@@ -91,7 +95,11 @@ describe('SipaTransferWatcher', () => {
         logIndex: 0,
       });
 
-      const cursor = await store.getL1Cursor({ source: 'l1TransferDiscovery', networkName: 'anvil', address: TOKEN });
+      const cursor = await store.getL1Cursor({
+        source: LogCursorSources.l1TransferDiscovery,
+        networkName: 'anvil',
+        address: TOKEN,
+      });
       expect(cursor?.blockNumber).toBe(10n);
     });
   });
@@ -126,7 +134,7 @@ describe('SipaTransferWatcher', () => {
     await withStore(async store => {
       await store.upsertKnownSipa(KNOWN_SIPA);
       await store.upsertL1Cursor({
-        source: 'l1TransferDiscovery',
+        source: LogCursorSources.l1TransferDiscovery,
         networkName: 'anvil',
         address: TOKEN,
         blockNumber: 10_000n,
