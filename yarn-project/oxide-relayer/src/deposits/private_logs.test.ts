@@ -1,5 +1,6 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
+import { MAX_LOGS_PER_TAG } from '@aztec/stdlib/interfaces/api-limit';
 import type { TxScopedL2Log } from '@aztec/stdlib/logs';
 
 import { describe, expect, it, jest } from '@jest/globals';
@@ -18,10 +19,11 @@ function fakeNode(pages: TxScopedL2Log[][]): { node: AztecNode; calls: jest.Mock
 describe('fetchPublisherDepositLogs', () => {
   const l2Publisher = AztecAddress.fromBigInt(123n);
 
-  it('computes a stable tag-0 siloed tag for the publisher', async () => {
+  it('silos the tag by publisher so distinct publishers get distinct tags', async () => {
     const a = await computePublisherTag(l2Publisher);
-    const b = await computePublisherTag(l2Publisher);
-    expect(a.equals(b)).toBe(true);
+    const b = await computePublisherTag(AztecAddress.fromBigInt(456n));
+    expect(a.equals(await computePublisherTag(l2Publisher))).toBe(true);
+    expect(a.equals(b)).toBe(false);
   });
 
   it('filters to (fromBlock, toBlock] and sorts by block', async () => {
@@ -36,15 +38,16 @@ describe('fetchPublisherDepositLogs', () => {
   });
 
   it('pages until a short page is returned', async () => {
-    const fullPage = Array.from({ length: 10 }, (_, i) => logAt(i + 1));
-    const { node, calls } = fakeNode([fullPage, [logAt(11), logAt(12)]]);
+    const fullPage = Array.from({ length: MAX_LOGS_PER_TAG }, (_, i) => logAt(i + 1));
+    const shortPage = [logAt(MAX_LOGS_PER_TAG + 1), logAt(MAX_LOGS_PER_TAG + 2)];
+    const { node, calls } = fakeNode([fullPage, shortPage]);
     const logs = await fetchPublisherDepositLogs(node, {
       l2Publisher,
       fromBlock: 0,
       toBlock: 100,
       referenceBlock: undefined,
     });
-    expect(logs).toHaveLength(12);
+    expect(logs).toHaveLength(MAX_LOGS_PER_TAG + 2);
     expect(calls).toHaveBeenCalledTimes(2);
   });
 
