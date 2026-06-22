@@ -18,6 +18,8 @@ import {
 } from '@atlatl/atlatl-js/index.js';
 import { type Hex, getAbiItem, toFunctionSelector } from 'viem';
 
+import { estimateWithdrawOperationGas } from './gas_model.js';
+
 export const WITHDRAW_OPERATION_SELECTOR: Hex = toFunctionSelector(getAbiItem({ abi: TEEPortalAbi, name: 'withdraw' }));
 
 export class WithdrawalAdaptor implements PortalAdaptor {
@@ -64,7 +66,11 @@ export class WithdrawalAdaptor implements PortalAdaptor {
         { portal: this.portal, node: this.node, signer: this.signer, l2Token: portalContext.l2Portal },
         { txHash: tx.txHash, archiveRoot, withdrawalIndex: messageIndex },
       );
-      return { status: 'success', processData: request.processData };
+      return {
+        status: 'success',
+        processData: request.processData,
+        operationGas: estimateWithdrawOperationGas(request.processData),
+      };
     } catch (error: any) {
       // TODO: Return 'retry' if the error is unexpected (e.g. network error). And only return 'error' if the error is
       // known (e.g. TEE refuses to sign the withdrawal).

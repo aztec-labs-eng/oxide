@@ -109,7 +109,7 @@ describe('e2e_frozen_notes_refund', () => {
     finalization: FrozenNotesRefundFinalizationOutput,
     proof: Buffer,
   ): Promise<void> {
-    await portal.portal.refundFrozenNotes(
+    const { receipt } = await portal.portal.refundFrozenNotes(
       l1Recipient,
       amount,
       0n,
@@ -118,6 +118,7 @@ describe('e2e_frozen_notes_refund', () => {
       finalization.signature,
       { waitForReceipt: true },
     );
+    logger.info(`[refund-gas] refundFrozenNotes (1 nullifier): real refund tx gasUsed=${receipt?.gasUsed}`);
   }
 
   beforeAll(async () => {

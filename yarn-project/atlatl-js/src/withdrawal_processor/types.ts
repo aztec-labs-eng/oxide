@@ -51,6 +51,9 @@ export type BuildProcessDataResult =
   | {
       status: 'success';
       processData: Hex;
+      // Estimated gas for the Portal's `processWithdrawal` call for this operation, including its
+      // `processData` calldata.
+      operationGas: bigint;
     }
   | {
       status: 'error';
@@ -82,9 +85,6 @@ export interface PoolGasModel {
 }
 
 export interface PortalGasModel {
-  // Gas cost of Portal.processWithdrawal(...) call per withdrawal operation.
-  // Should factor in `processData` calldata size.
-  operations: Map<Hex, bigint>;
   // Gas cost of Portal.releaseFunds(...) call per batch.
   releaseFundsGas: bigint;
   // Gas cost of SubsidyManager.withdrawalSubsidy(...) call per withdrawal.
@@ -149,6 +149,7 @@ export type WithdrawalJob =
         membershipWitness: L2ToL1MembershipWitness;
       };
       processData: Hex;
+      operationGas: bigint;
       updatedAt: number;
     }
   | {
@@ -162,6 +163,7 @@ export type WithdrawalJob =
         membershipWitness: L2ToL1MembershipWitness;
       };
       processData: Hex;
+      operationGas: bigint;
       updatedAt: number;
     };
 
