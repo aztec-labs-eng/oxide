@@ -154,7 +154,6 @@ describe('resolver service e2e', () => {
       store,
       publicClient,
       log: createLogger('test:watcher'),
-      isFinalized: () => Promise.resolve(false),
     });
 
     // Seed the scan cursor at the current head so the next poll's window covers the mint Transfer.
