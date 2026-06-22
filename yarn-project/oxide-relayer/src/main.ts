@@ -1,11 +1,13 @@
+import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { RunConfig } from './cli/config.js';
-import { resolveEnvRegistry } from './config/env_registry.js';
-import { buildDepositL1, createNodeClient } from './deposits/clients.js';
+import { type EnvRegistryPublicConfig, resolveEnvRegistry } from './config/env_registry.js';
+import { buildDepositL1 } from './deposits/clients.js';
 import { runDepositWatchers } from './deposits/watcher.js';
 import { loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
+import type { StateStore } from './state/types.js';
 
 /**
  * Bootstrap the long-running relayer process.
@@ -57,14 +59,14 @@ export async function runRelayer(config: RunConfig): Promise<void> {
  */
 async function startDepositWatchers(
   config: RunConfig,
-  publicConfig: Awaited<ReturnType<typeof resolveEnvRegistry>>['publicConfig'],
-  state: Awaited<ReturnType<typeof openSqliteStateStore>>,
+  publicConfig: EnvRegistryPublicConfig,
+  state: StateStore,
   signal: AbortSignal,
 ): Promise<{ loop: Promise<void> }> {
   // The env registry validation guarantees these for the deposits mode.
   const registry = publicConfig.registry!;
   const l2Publisher = publicConfig.l2Publisher!;
-  const node = createNodeClient(config.aztecNodeUrl);
+  const node = createAztecNodeClient(config.aztecNodeUrl);
   const { publicClient, chainId } = await buildDepositL1(config.l1RpcUrl, node);
 
   const loop = runDepositWatchers({

@@ -1,15 +1,16 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
+import type { TxScopedL2Log } from '@aztec/stdlib/logs';
 
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { type PrivateLogRecord, computePublisherTag, fetchPublisherDepositLogs } from './private_logs.js';
+import { computePublisherTag, fetchPublisherDepositLogs } from './private_logs.js';
 
-function logAt(blockNumber: number): PrivateLogRecord {
-  return { blockNumber } as unknown as PrivateLogRecord;
+function logAt(blockNumber: number): TxScopedL2Log {
+  return { blockNumber } as unknown as TxScopedL2Log;
 }
 
-function fakeNode(pages: PrivateLogRecord[][]): { node: AztecNode; calls: jest.Mock } {
+function fakeNode(pages: TxScopedL2Log[][]): { node: AztecNode; calls: jest.Mock } {
   const calls = jest.fn((_tags: unknown, page: number = 0) => Promise.resolve([pages[page] ?? []]));
   return { node: { getPrivateLogsByTags: calls } as unknown as AztecNode, calls: calls as unknown as jest.Mock };
 }

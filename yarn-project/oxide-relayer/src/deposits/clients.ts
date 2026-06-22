@@ -1,14 +1,10 @@
-import { type AztecNode, createAztecNodeClient } from '@aztec/aztec.js/node';
+import type { AztecNode } from '@aztec/aztec.js/node';
 import { getPublicClient } from '@aztec/ethereum/client';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
 export interface DepositL1 {
   publicClient: ViemPublicClient;
   chainId: bigint;
-}
-
-export function createNodeClient(aztecNodeUrl: string): AztecNode {
-  return createAztecNodeClient(aztecNodeUrl);
 }
 
 /** Build a read-only L1 client, taking the L1 chain id from the node so the two agree. */
