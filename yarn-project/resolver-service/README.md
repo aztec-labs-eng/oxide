@@ -34,26 +34,3 @@ The L2 publish worker is enabled only when `OXIDE_RESOLVER_AZTEC_NODE_URL` is se
 `OXIDE_RESOLVER_PUBLISHER_ADDRESS`, `OXIDE_RESOLVER_L2_ACCOUNT_SECRET`, `OXIDE_RESOLVER_L2_ACCOUNT_SALT`,
 and `OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS`. Without it, the service runs gateway + watcher only.
 
-## Tests
-
-- **Unit** (`yarn test`): nonce atomicity + `MAX_NONCE` cap, rate limiter, watcher state transitions,
-  publish-worker dedup/retry against `MockPublisher`.
-- **e2e + watcher integration**: `@oxide/end-to-end`'s `resolver_service.test.ts` drives the full ENS
-  resolution path — a viem client with CCIP read enabled calls `resolve()`, the OffchainLookup hits the
-  live in-process gateway, and the returned SIPA is asserted equal to `predictDepositAddress`.
-
-TODO(benesjan): test this.
-
-### Manual L2 publishing verification (no CI harness)
-
-The `AztecResolutionPublisher` is not exercised in CI — `@oxide/end-to-end` has no L2 sandbox harness.
-Verify it against a running sandbox:
-
-1. Start an Aztec sandbox and deploy the `Publisher` contract; note its address and the sandbox's
-   SponsoredFPC address.
-2. Set the L2 env vars above (`OXIDE_RESOLVER_AZTEC_NODE_URL`, `OXIDE_RESOLVER_PUBLISHER_ADDRESS`,
-   account secret/salt, sponsored FPC) plus the core L1 vars, then `yarn start`.
-3. Drive a resolution through the gateway and fund its SIPA so the watcher marks it `funded`.
-4. Confirm the publish worker lands a tx and the recipient's PXE sees a `SIPANote` plus the creation-args
-   private log. `message_secret == sharedSecret`, so the contract's `compute_stealth_recipient_hash`
-   matches the gateway's `deriveRecipientHash`.

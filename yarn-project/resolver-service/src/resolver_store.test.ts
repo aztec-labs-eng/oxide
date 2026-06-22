@@ -45,7 +45,6 @@ describe('ResolverStore nonces', () => {
     await store.nonces.set(`${USER}:9`, MAX_NONCE);
     await expect(store.nextNonce(USER, 9)).rejects.toThrow('nonce space exhausted');
   });
-
 });
 
 describe('ResolverStore prune', () => {

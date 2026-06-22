@@ -13,6 +13,7 @@ pub contract Publisher {
     };
     use oxide_lib::content_hash::compute_stealth_recipient_hash;
 
+    // TODO(benesjan): Rename to SIPA_PUBLISHED_TAG
     pub global CREATION_ARGS_PUBLISHING_TAG: Field =
         sha256_to_field("depositCreationArgs".as_bytes());
 
@@ -35,6 +36,7 @@ pub contract Publisher {
 
         let recipient_hash = compute_stealth_recipient_hash(message_secret, recipient);
 
+        // TODO(benesjan): creation_args_publishing is a bad name because it doesn't contain only the constructor args
         let mut creation_args_publishing = BoundedVec::new();
         creation_args_publishing.push(CREATION_ARGS_PUBLISHING_TAG);
         creation_args_publishing.extend_from_array([

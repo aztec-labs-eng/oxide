@@ -5174,6 +5174,7 @@ __metadata:
     "@aztec/ethereum": "npm:4.3.0"
     "@aztec/foundation": "npm:4.3.0"
     "@aztec/l1-artifacts": "npm:4.3.0"
+    "@aztec/noir-contracts.js": "npm:4.3.0"
     "@aztec/noir-noir_js": "npm:4.3.0"
     "@aztec/protocol-contracts": "npm:4.3.0"
     "@aztec/pxe": "npm:4.3.0"

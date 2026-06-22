@@ -175,9 +175,7 @@ export class ResolverStore {
   /** Publish tx hashes of resolutions still awaiting finality; the caller checks them and feeds back the finalized
    *  ones via {@link prune}. */
   async getNotFinalizedTxs(): Promise<Hex[]> {
-    return (await this.getPublishedResolutions())
-      .map(r => r.publishTxHash)
-      .filter((h): h is Hex => h !== undefined);
+    return (await this.getPublishedResolutions()).map(r => r.publishTxHash).filter((h): h is Hex => h !== undefined);
   }
 
   /** Drops nonce counters from days outside the retention window. Returns the number dropped. */

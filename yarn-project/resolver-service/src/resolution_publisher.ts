@@ -1,3 +1,4 @@
+import { NO_FROM } from '@aztec/aztec.js/account';
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { getContractInstanceFromInstantiationParams } from '@aztec/aztec.js/contracts';
 import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
@@ -48,7 +49,8 @@ export class ResolutionPublisher {
     if (initializationStatus !== ContractInitializationStatus.INITIALIZED) {
       this.log.info(`deploying resolver L2 account ${account.address} (sponsored)`);
       const deployMethod = await account.getDeployMethod();
-      await deployMethod.send({ from: account.address, fee: { paymentMethod: this.paymentMethod } });
+      // NO_FROM: the account self-deploys, so its constructor must set the signing key before the entrypoint reads it.
+      await deployMethod.send({ from: NO_FROM, fee: { paymentMethod: this.paymentMethod } });
     }
 
     const publisherInstance = await node.getContract(AztecAddress.fromString(this.config.publisherAddress));
