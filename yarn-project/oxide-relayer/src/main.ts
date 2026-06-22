@@ -62,6 +62,14 @@ async function startDepositWatchers(
   const l2Publisher = publicConfig.l2Publisher!;
   const node = createAztecNodeClient(config.aztecNodeUrl);
   const { publicClient, chainId } = await buildDepositL1(config.l1RpcUrl, node);
+  await state.ensureIdentity({
+    chainId,
+    portal: publicConfig.portal.toString(),
+    l2Token: publicConfig.l2Token.toString(),
+    rollupVersion: publicConfig.rollupVersion,
+    registry: registry.toString(),
+    l2Publisher: l2Publisher.toString(),
+  });
 
   const watchers = await DepositWatchers.create({
     node,

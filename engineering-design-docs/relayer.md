@@ -66,7 +66,7 @@ oxide-relayer run \
   --modes deposits,withdrawals
 ```
 
-For local and public Docker use, state is stored in SQLite under `/data`. In AWS, the same code can use a DynamoDB state adapter selected by config.
+For local and public Docker use, state is stored in SQLite under `/data`. The state file is bound to the selected deployment; operators use a different state path when the selected env registry version resolves to different deployment contracts. In AWS, the same code can use a DynamoDB state adapter selected by config.
 
 ### Signer
 

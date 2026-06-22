@@ -18,6 +18,7 @@ import type {
   PendingSipaSweepRetry,
   PendingSipaSweepTarget,
   SipaSweepTrigger,
+  StateIdentity,
   StateStore,
   TxAttempt,
   TxAttemptStatus,
@@ -47,6 +48,36 @@ export class SqliteStateStore implements StateStore {
 
   async close(): Promise<void> {
     await this.db.close();
+  }
+
+  async ensureIdentity(identity: StateIdentity): Promise<void> {
+    const entries = stateIdentityEntries(identity);
+    let committed = false;
+    await this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const rows = await this.db.all<Row[]>('SELECT name, value FROM state_identity');
+      const existing = new Map(rows.map(row => [stringField(row, 'name'), stringField(row, 'value')]));
+
+      for (const [name, value] of entries) {
+        const stored = existing.get(name);
+        if (stored !== undefined && stored !== value) {
+          throw new Error(
+            `state database identity mismatch for ${name}: stored ${stored}, configured ${value}. ` +
+              'Use a different state path for a different Oxide deployment.',
+          );
+        }
+        if (stored === undefined) {
+          await this.db.run('INSERT INTO state_identity (name, value) VALUES (?, ?)', name, value);
+        }
+      }
+
+      await this.db.exec('COMMIT');
+      committed = true;
+    } finally {
+      if (!committed) {
+        await this.db.exec('ROLLBACK').catch(() => undefined);
+      }
+    }
   }
 
   async upsertL1Cursor(cursor: L1LogCursor): Promise<void> {
@@ -495,6 +526,11 @@ export class SqliteStateStore implements StateStore {
       PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = ON;
 
+      CREATE TABLE IF NOT EXISTS state_identity (
+        name TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS log_cursors (
         source TEXT NOT NULL,
         network_name TEXT NOT NULL,
@@ -713,6 +749,26 @@ function pendingSweepReasonSql(): string {
 
 function sipaSweepTriggerSourceSql(): string {
   return SIPA_SWEEP_TRIGGER_SOURCES.map(source => `'${source}'`).join(', ');
+}
+
+function stateIdentityEntries(identity: StateIdentity): Array<[string, string]> {
+  const entries: Array<[string, string]> = [
+    ['chainId', identity.chainId.toString()],
+    ['portal', normalizeRequiredAddress(identity.portal)],
+    ['l2Token', normalizeL2Address(identity.l2Token)],
+    ['rollupVersion', identity.rollupVersion.toString()],
+  ];
+  if (identity.registry !== undefined) {
+    entries.push(['registry', normalizeRequiredAddress(identity.registry)]);
+  }
+  if (identity.l2Publisher !== undefined) {
+    entries.push(['l2Publisher', normalizeL2Address(identity.l2Publisher)]);
+  }
+  return entries;
+}
+
+function normalizeRequiredAddress(value: string): string {
+  return EthAddress.fromString(value).toString();
 }
 
 function normalizeAddress(value: string | undefined): string | null {
