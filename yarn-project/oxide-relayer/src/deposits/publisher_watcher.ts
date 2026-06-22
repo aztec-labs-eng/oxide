@@ -4,8 +4,7 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 import type { PublicClient } from 'viem';
 
 import { type KnownSipa, type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
-import { fetchPublisherDepositLogs } from './private_logs.js';
-import { decodeDepositCreationLog, isDepositCreationLog } from './publisher_log.js';
+import { decodeDepositCreationLog, fetchPublisherDepositLogs, isDepositCreationLog } from './publisher_log.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
 import { predictSipaAddress } from './sipa.js';
 
