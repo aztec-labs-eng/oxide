@@ -68,7 +68,6 @@ export class ResolutionPublisher {
   }
 
   /** Returns the L2 tx hash so the watcher can later prune the record once the tx finalizes. */
-  // TODO(benesjan): Try to BatchCall multiple of these?
   async publish(record: ResolutionRecord): Promise<Hex> {
     await this.ensureInit();
     const publisher = PublisherContract.at(AztecAddress.fromString(this.config.publisherAddress), this.wallet!);
