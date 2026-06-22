@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { openSqliteStateStore } from './sqlite_store.js';
-import type { KnownSipa, L2LogCursor, PendingSipaSweep, StateStore, WithdrawalJob } from './types.js';
+import type { KnownSipa, PendingSipaSweep, StateIdentity, StateStore, WithdrawalJob } from './types.js';
 import { LogCursorSources } from './types.js';
 
 const WITHDRAWAL_JOB: WithdrawalJob = {
@@ -51,7 +51,44 @@ const SWEEP_TARGET = { depositAddress: PENDING_SWEEP.depositAddress, token: PEND
 // Deposit tx attempts key on the sweep target (chainId:depositAddress:token), not an individual transfer row.
 const DEPOSIT_SWEEP_JOB_ID = `1:${KNOWN_SIPA.depositAddress}:${PENDING_SWEEP.token}`;
 
+const STATE_IDENTITY: StateIdentity = {
+  chainId: 1n,
+  portal: WITHDRAWAL_JOB.portal,
+  l2Token: `0x${'11'.repeat(32)}`,
+  rollupVersion: KNOWN_SIPA.rollupVersion,
+  registry: KNOWN_SIPA.registry,
+  l2Publisher: KNOWN_SIPA.l2Publisher,
+};
+
 describe('SqliteStateStore', () => {
+  it('binds the database to one relayer deployment identity', async () => {
+    await withStore(async store => {
+      const coreIdentity = {
+        chainId: STATE_IDENTITY.chainId,
+        portal: STATE_IDENTITY.portal,
+        l2Token: STATE_IDENTITY.l2Token,
+        rollupVersion: STATE_IDENTITY.rollupVersion,
+      };
+
+      await expect(store.ensureIdentity(coreIdentity)).resolves.toBeUndefined();
+      await expect(store.ensureIdentity(STATE_IDENTITY)).resolves.toBeUndefined();
+      await expect(store.ensureIdentity(STATE_IDENTITY)).resolves.toBeUndefined();
+    });
+  });
+
+  it('rejects a different relayer deployment identity', async () => {
+    await withStore(async store => {
+      await store.ensureIdentity(STATE_IDENTITY);
+
+      await expect(
+        store.ensureIdentity({
+          ...STATE_IDENTITY,
+          registry: '0x0000000000000000000000000000000000000011',
+        }),
+      ).rejects.toThrow(/state database identity mismatch for registry/);
+    });
+  });
+
   it('advances an L2 cursor only forward', async () => {
     await withStore(async store => {
       const key = {
