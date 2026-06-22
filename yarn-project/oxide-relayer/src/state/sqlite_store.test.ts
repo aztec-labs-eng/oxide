@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { openSqliteStateStore } from './sqlite_store.js';
-import type { KnownSipa, PendingSipaSweep, WithdrawalJob } from './types.js';
+import type { KnownSipa, PendingSipaSweep, StateStore, WithdrawalJob } from './types.js';
 
 const WITHDRAWAL_JOB: WithdrawalJob = {
   id: '1:0xwithdrawal:0',
@@ -266,9 +266,7 @@ describe('SqliteStateStore', () => {
   });
 });
 
-async function withStore(
-  fn: (store: Awaited<ReturnType<typeof openSqliteStateStore>>) => Promise<void>,
-): Promise<void> {
+async function withStore(fn: (store: StateStore) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-'));
   const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'));
   try {

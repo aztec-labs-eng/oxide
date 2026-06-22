@@ -119,9 +119,7 @@ describe('DepositPublisherWatcher', () => {
   });
 });
 
-async function withStore(
-  fn: (store: Awaited<ReturnType<typeof openSqliteStateStore>>) => Promise<void>,
-): Promise<void> {
+async function withStore(fn: (store: StateStore) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-publisher-'));
   const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'));
   try {

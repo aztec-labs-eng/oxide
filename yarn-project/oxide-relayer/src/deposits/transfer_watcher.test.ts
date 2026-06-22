@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { openSqliteStateStore } from '../state/sqlite_store.js';
-import type { KnownSipa } from '../state/types.js';
+import type { KnownSipa, StateStore } from '../state/types.js';
 import { SipaTransferWatcher } from './transfer_watcher.js';
 
 const SIPA = EthAddress.random().toString();
@@ -156,9 +156,7 @@ describe('SipaTransferWatcher', () => {
   });
 });
 
-async function withStore(
-  fn: (store: Awaited<ReturnType<typeof openSqliteStateStore>>) => Promise<void>,
-): Promise<void> {
+async function withStore(fn: (store: StateStore) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-transfer-'));
   const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'));
   try {
