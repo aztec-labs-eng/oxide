@@ -2,6 +2,7 @@ import { createLogger } from '@aztec/foundation/log';
 
 import { loadConfig } from './config.js';
 import { startGateway } from './gateway.js';
+import { Pruner, createPruner } from './pruner.js';
 import { PublishWorker } from './publish_worker.js';
 import { RateLimiter } from './rate_limiter.js';
 import { ResolutionPublisher } from './resolution_publisher.js';
@@ -20,6 +21,9 @@ async function main(): Promise<void> {
   const watcher: SIPAWatcher = createWatcher(config, store);
   watcher.start();
 
+  const pruner: Pruner = createPruner(config, store);
+  pruner.start();
+
   const publishWorker = new PublishWorker(store, new ResolutionPublisher(config.publisher), config.pollIntervalMs);
   publishWorker.start();
   log.info('publish worker started');
@@ -32,6 +36,7 @@ async function main(): Promise<void> {
     shuttingDown = true;
     log.info(`${signal} received, shutting down`);
     watcher.stop();
+    pruner.stop();
     publishWorker.stop();
     await gateway.close();
     await store.close();
