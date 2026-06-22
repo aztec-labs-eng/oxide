@@ -13,7 +13,7 @@ const PUBLIC_CONFIG = {
   l2Token: '0x' + '11'.repeat(32),
   rollupVersion: '4',
   enclaveUrl: 'https://enclave.example/rpc',
-  sipaRegistry: '0x0000000000000000000000000000000000000003',
+  registry: '0x0000000000000000000000000000000000000003',
   l2Publisher: '0x' + '22'.repeat(32),
 };
 
@@ -30,15 +30,15 @@ describe('parseRegistry', () => {
     expect(publicConfig.rollupVersion).toBe(4n);
     expect(publicConfig.enclaveUrl).toBe('https://enclave.example/rpc');
     expect(publicConfig.portal.toString()).toBe('0x0000000000000000000000000000000000000001');
-    expect(publicConfig.sipaRegistry!.toString()).toBe('0x0000000000000000000000000000000000000003');
+    expect(publicConfig.registry!.toString()).toBe('0x0000000000000000000000000000000000000003');
   });
 
   it('rejects records missing fields required by the enabled modes', () => {
     expect(() => parsePublicConfig({ ...PUBLIC_CONFIG, enclaveUrl: undefined }, { parentVersion: 'v4' })).toThrow(
       /enclaveUrl/,
     );
-    expect(() => parsePublicConfig({ ...PUBLIC_CONFIG, sipaRegistry: undefined }, { parentVersion: 'v4' })).toThrow(
-      /sipaRegistry/,
+    expect(() => parsePublicConfig({ ...PUBLIC_CONFIG, registry: undefined }, { parentVersion: 'v4' })).toThrow(
+      /registry/,
     );
   });
 
@@ -46,7 +46,7 @@ describe('parseRegistry', () => {
     // Withdrawals-only: deposit fields may be absent, but enclaveUrl is still required.
     expect(() =>
       parsePublicConfig(
-        { ...PUBLIC_CONFIG, sipaRegistry: undefined, l2Publisher: undefined },
+        { ...PUBLIC_CONFIG, registry: undefined, l2Publisher: undefined },
         { modes: ['withdrawals'], parentVersion: 'v4' },
       ),
     ).not.toThrow();

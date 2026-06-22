@@ -105,7 +105,7 @@ l2Publisher
 
 Some of these fields already exist in the current per-version deploy tuple (`portal`, `l2Token`, `rollupVersion`, `teeEndpoint`). The relayer work adds the SIPA registry and L2 Publisher fields to the published registry.
 
-Field requirements are scoped to the enabled modes: withdrawals need `enclaveUrl`, deposits need `sipaRegistry` and `l2Publisher`, and `portal` / `l2Token` / `rollupVersion` are always required. A withdrawals-only relayer is therefore not blocked on the deposit-discovery fields, and vice versa.
+Field requirements are scoped to the enabled modes: withdrawals need `enclaveUrl`, deposits need `registry` and `l2Publisher`, and `portal` / `l2Token` / `rollupVersion` are always required. A withdrawals-only relayer is therefore not blocked on the deposit-discovery fields, and vice versa.
 
 The Atlatl Pool is not a published field. The Portal pins it as an immutable (`POOL`) and is the authoritative source, so the withdrawal processor reads the pool address directly from the resolved Portal rather than from the registry — this removes a second source of truth that could drift from what the Portal actually authorises.
 

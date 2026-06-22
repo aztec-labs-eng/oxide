@@ -24,7 +24,7 @@ const publicConfigSchema = z
     l2Token: l2AddressSchema,
     rollupVersion: rollupVersionSchema,
     enclaveUrl: urlSchema.optional(),
-    sipaRegistry: l1AddressSchema.optional(),
+    registry: l1AddressSchema.optional(),
     l2Publisher: l2AddressSchema.optional(),
   })
   .passthrough();
@@ -36,7 +36,7 @@ const publicConfigSchema = z
  */
 const MODE_REQUIRED_FIELDS = {
   withdrawals: ['enclaveUrl'],
-  deposits: ['sipaRegistry', 'l2Publisher'],
+  deposits: ['registry', 'l2Publisher'],
 } as const satisfies Record<RelayerMode, readonly (keyof EnvRegistryPublicConfig)[]>;
 
 const versionRecordSchema = z
