@@ -48,9 +48,8 @@ interface ITippedPortal {
   ///         Pool rebuilds the standard `L2ToL1Msg` envelope around `messageContent`, compares
   ///         `portalContext` against the caller-supplied subsidy context, and runs the
   ///         claim-tracking checks.
-  function validateProverClaimContext(bytes calldata _claimData)
+  function consumeProverClaimContext(bytes calldata _claimData)
     external
-    view
     returns (bytes32 messageContent, RewardContext memory portalContext);
 
   /// @notice Release `_amount` of escrowed underlying to `_to`. Restricted to the Pool — the only

@@ -241,10 +241,10 @@ If no same-epoch capture exists at or after checkpoint 40, any prover submitted 
 1. Ask the Portal to validate the prover-claim context:
 
 ```solidity
-(messageContent, portalContext) = portal.validateProverClaimContext(claim.claimData);
+(messageContent, portalContext) = portal.consumeProverClaimContext(claim.claimData);
 ```
 
-For an Oxide-style Portal, this validation includes verifying the TEE signature associated with the withdrawal. The Portal parses the Portal-specific claim data and returns the message content and the prover reward context.
+For an Oxide-style Portal, this validation includes verifying the TEE signature associated with the withdrawal and marking the signature's `withdrawalId` as spent on the Portal's prover-claim spent set. The Portal parses the Portal-specific claim data and returns the message content and the prover reward context.
 
 2. Verify that the reconstructed message was inserted into the Outbox at the claimed epoch and leaf:
 
@@ -550,14 +550,14 @@ interface ITippedPortal {
   function l2Bridge() external view returns (bytes32);
   function pool() external view returns (address);
   function processWithdrawal(bytes calldata processData) external returns (RewardContext memory portalContext);
-  function validateProverClaimContext(bytes calldata claimData) external view returns (bytes32 messageContent, RewardContext memory portalContext);
+  function consumeProverClaimContext(bytes calldata claimData) external returns (bytes32 messageContent, RewardContext memory portalContext);
   function release(uint256 amount, address to) external;
 }
 ```
 
-Withdrawal processing and prover-claim context construction are Portal-specific. Both return a Portal-confirmed `RewardContext`. `validateProverClaimContext` validates Portal-specific claim data and returns the message content.
+Withdrawal processing and prover-claim context construction are Portal-specific. Both return a Portal-confirmed `RewardContext`. `consumeProverClaimContext` validates Portal-specific claim data and returns the message content.
 
-For an Oxide-style Portal, `processWithdrawal` dispatches based on the first 4 bytes of `processData`, decodes the remaining bytes, and calls the corresponding function. `validateProverClaimContext` returns the same message content the Portal uses for normal withdrawal processing.
+For an Oxide-style Portal, `processWithdrawal` dispatches based on the first 4 bytes of `processData`, decodes the remaining bytes, and calls the corresponding function. `consumeProverClaimContext` returns the same message content the Portal uses for normal withdrawal processing.
 
 The Portal transfers the recipient amount with tips deducted:
 
@@ -872,7 +872,7 @@ A component can provide a marketplace or relay layer where users publish prepare
   - Batch-release processor tips and subsidies after successful processing.
 - Implement Pool batch prover claims.
   - Query prover subsidies and enforce `minProverReward` before continuing.
-  - Call `validateProverClaimContext`, reconstruct the `L2ToL1Msg`, and compare the returned `RewardContext` against the caller-supplied context.
+  - Call `consumeProverClaimContext`, reconstruct the `L2ToL1Msg`, and compare the returned `RewardContext` against the caller-supplied context.
   - Verify the `L2ToL1Msg` is included in the claimed Outbox leaf/checkpoint.
   - Validate first-prover capture eligibility, then fall back to first-valid-claim eligibility.
   - Compute `leafId` and track claims by `(portal, epoch, leafId)`.

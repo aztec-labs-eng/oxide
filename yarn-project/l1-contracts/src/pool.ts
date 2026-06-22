@@ -28,7 +28,7 @@ export interface ProcessWithdrawalRequest {
 }
 
 /** Per-claim input to `Pool.processProverClaims`. `claimData` is opaque to the Pool and forwarded
- *  to the Portal's `validateProverClaimContext` dispatcher. `path` is the Outbox membership proof
+ *  to the Portal's `consumeProverClaimContext` dispatcher. `path` is the Outbox membership proof
  *  for `subsidyContext.messageLeafIndex` under `subsidyContext.epochNumber`. `proofLength` is the
  *  (1-indexed) sub-epoch proof length the prover submitted in this epoch and is claiming as the
  *  shortest one covering the message's checkpoint. */
