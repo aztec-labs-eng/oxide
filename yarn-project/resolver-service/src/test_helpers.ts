@@ -9,7 +9,7 @@ export function record(sipa: Address, override: Partial<ResolutionRecord> = {}):
     sharedSecret: '0x',
     recoveryAddress: '0x' as Address,
     recipientL2Address: '0x',
-    rollupVersion: 1,
+    rollupVersion: 1n,
     depositPool: '0x' as Address,
     sipa,
     day: 1,

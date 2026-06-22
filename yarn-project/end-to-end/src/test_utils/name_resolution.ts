@@ -32,7 +32,7 @@ import { foundry } from 'viem/chains';
 
 import { bytes32, p256PublicKey, webAuthnSign } from '../utils.js';
 
-export const ROLLUP_VERSION = 7;
+export const ROLLUP_VERSION = 7n;
 export const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
 export const SECONDS_PER_DAY = 86_400n;
 

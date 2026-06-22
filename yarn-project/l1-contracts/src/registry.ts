@@ -156,7 +156,7 @@ export async function predictDepositAddress(
 export type RegistryUser = {
   nameHash: Hex;
   l2Address: Hex;
-  rollupVersion: number;
+  rollupVersion: bigint;
   stealthPublicKey: K1PointArg;
   resolver: Address;
 };
@@ -186,7 +186,7 @@ export async function readUser(
     abi: RegistryAbi,
     functionName: 'users',
     args: [userIdentifier],
-  } as any)) as [Hex, Hex, number, K1PointArg, Address];
+  } as any)) as [Hex, Hex, bigint, K1PointArg, Address];
   return { nameHash, l2Address, rollupVersion, stealthPublicKey, resolver };
 }
 
