@@ -16,7 +16,6 @@ import { PublisherContract } from '@oxide/noir-contracts.js/Publisher';
 // just import one complete resolver service thingy and interact with that. Classes like ResolutionPublisher should not
 // be exposed out of the resolver service package.
 import {
-  PublishWorker,
   RateLimiter,
   ResolutionPublisher,
   type ResolverConfig,
@@ -192,53 +191,46 @@ describe('resolver service e2e', () => {
     expect(await store.nonces.getAsync(`${USER_IDENTIFIER}:${day}`)).toBe(1);
   });
 
-  it('watcher flips a resolution to funded once its SIPA holds a deposit token', async () => {
-    const unfunded = await store.getUnfundedSIPAs();
-    expect(unfunded.length).toBeGreaterThan(0);
-    const target = unfunded[0];
-
-    const token = await deployContract(deployerWallet, publicClient, OxideTestERC20Abi, OxideTestERC20Bytecode, [
-      'Oxide Test',
-      'OXT',
-      deployer.address,
-    ]);
-
-    const watcher = new SIPAWatcher({
-      config: { ...config, depositTokens: [token] },
-      store,
-      publicClient,
-      log: createLogger('test:watcher'),
-    });
-
-    // Seed the scan cursor at the current head so the next poll's window covers the mint Transfer.
-    await watcher.pollOnce();
-
-    const mintHash = await deployerWallet.writeContract({
-      address: token,
-      abi: ERC20_ABI,
-      functionName: 'mint',
-      args: [target, 1_000n],
-      account: deployer,
-      chain: foundry,
-    });
-    await publicClient.waitForTransactionReceipt({ hash: mintHash });
-
-    await watcher.pollOnce();
-
-    expect((await store.getResolution(target))!.sipaState).toBe(SIPAState.FUNDED);
-  });
-
   it(
-    'publish worker publishes the funded resolution to L2',
+    'publishes a resolution once SIPA is funded',
     async () => {
       const node = rollupSetup.context.aztecNode;
-      const [target] = await store.getFundedResolutions();
-      expect(target).toBeDefined();
+      const unfunded = await store.getUnfundedSIPAs();
+      expect(unfunded.length).toBeGreaterThan(0);
+      const target = unfunded[0];
 
-      const worker = new PublishWorker(store, new ResolutionPublisher(config.publisher), config.pollIntervalMs);
-      await worker.pollOnce();
+      const token = await deployContract(deployerWallet, publicClient, OxideTestERC20Abi, OxideTestERC20Bytecode, [
+        'Oxide Test',
+        'OXT',
+        deployer.address,
+      ]);
 
-      const record = (await store.getResolution(target.sipa))!;
+      const watcher = new SIPAWatcher({
+        config: { ...config, depositTokens: [token] },
+        store,
+        publicClient,
+        publisher: new ResolutionPublisher(config.publisher),
+        log: createLogger('test:watcher'),
+      });
+
+      // Seed the scan cursor at the current head so the next poll's window covers the mint Transfer.
+      await watcher.pollOnce();
+
+      // Fund the SIPA - mint emits ERC20 Transfer event which is why the resolver service should detect this
+      const mintHash = await deployerWallet.writeContract({
+        address: token,
+        abi: ERC20_ABI,
+        functionName: 'mint',
+        args: [target, 1_000n],
+        account: deployer,
+        chain: foundry,
+      });
+      await publicClient.waitForTransactionReceipt({ hash: mintHash });
+
+      // One poll observes the deposit, flips the resolution to funded, and publishes it to L2.
+      await watcher.pollOnce();
+
+      const record = (await store.getResolution(target))!;
       expect(record.sipaState).toBe(SIPAState.PUBLISHED);
       expect(record.publishTxHash).toBeDefined();
 

@@ -3,6 +3,7 @@ import { createLogger } from '@aztec/foundation/log';
 import { type Address, type PublicClient, createPublicClient, http, parseAbi } from 'viem';
 
 import type { ResolverConfig } from './config.js';
+import { ResolutionPublisher } from './resolution_publisher.js';
 import type { ResolverStore } from './resolver_store.js';
 
 const ERC20_ABI = parseAbi(['event Transfer(address indexed from, address indexed to, uint256 value)']);
@@ -11,10 +12,11 @@ export type WatcherDeps = {
   config: ResolverConfig;
   store: ResolverStore;
   publicClient: PublicClient;
+  publisher: ResolutionPublisher;
   log: ReturnType<typeof createLogger>;
 };
 
-/** Polls L1 for deposit-token transfers into unfunded SIPAs and flips them to funded. */
+/** Polls L1 for deposit-token transfers into unfunded SIPAs, flips them to funded, then publishes them to L2. */
 export class SIPAWatcher {
   private timer?: NodeJS.Timeout;
   private running = false;
@@ -22,8 +24,8 @@ export class SIPAWatcher {
   constructor(private readonly deps: WatcherDeps) {}
 
   /**
-   * Flips every unfunded resolution that received a deposit-token Transfer since the last scanned block, then advances
-   * it.
+   * Flips every unfunded resolution that received a deposit-token Transfer since the last scanned block, advances the
+   * cursor, then publishes all funded-but-unpublished resolutions to L2.
    */
   async pollOnce(): Promise<void> {
     const { store, log } = this.deps;
@@ -42,6 +44,21 @@ export class SIPAWatcher {
     }
 
     await store.setLastScannedBlock(head);
+    await this.#publishFunded();
+  }
+
+  /** Publishes every funded-but-unpublished resolution to L2; failures wait for the next poll to retry. */
+  async #publishFunded(): Promise<void> {
+    const { store, publisher, log } = this.deps;
+    // TODO(benesjan): Shall we try to `BatchCall` these?
+    for (const record of await store.getFundedResolutions()) {
+      try {
+        const publishTxHash = await publisher.publish(record);
+        await store.flipToPublished(record.sipa, publishTxHash);
+      } catch (err) {
+        log.error(`publish failed for sipa ${record.sipa}, will retry: ${(err as Error).message}`);
+      }
+    }
   }
 
   /** Returns the SIPAs that received a deposit-token Transfer in [from, to], scanned in windowed chunks. */
@@ -102,6 +119,7 @@ export function createWatcher(config: ResolverConfig, store: ResolverStore): SIP
     config,
     store,
     publicClient,
+    publisher: new ResolutionPublisher(config.publisher),
     log: createLogger('oxide:resolver:watcher'),
   });
 }

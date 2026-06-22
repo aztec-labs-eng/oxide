@@ -129,7 +129,7 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
 
 ### Resolver
 
-The resolver runs as a long-running service with three legs sharing one persistent store (per-`(user, day)` nonce counters, resolution records, the watcher's L1 cursor): a CCIP gateway that answers resolution requests, a watcher that detects deposits to predicted SIPAs, and a publish worker that lands funded resolutions on L2. The gateway throttles resolution requests with an in-memory token bucket keyed per `(requester IP, resolved name)`.
+The resolver runs as a long-running service sharing one persistent store (per-`(user, day)` nonce counters, resolution records, the watcher's L1 cursor): a CCIP gateway that answers resolution requests, and a watcher that on each poll detects deposits to predicted SIPAs and, in the same pass, lands the newly funded resolutions on L2. The gateway throttles resolution requests with an in-memory token bucket keyed per `(requester IP, resolved name)`.
 
 Trust model: the resolver holds the resolver private key and is the only party that can derive the shared secret. It is **not** trusted for SIPA correctness — every response carries a circuit proof the Registry verifies on-chain, so a sender accepts a SIPA only if the proof checks out. It **is** trusted for liveness of publishing, but only weakly: funds deposited to a SIPA the resolver never publishes remain recoverable by the recipient through brute-force `nonce` self-discovery under that day. Per-`(IP, name)` rate limiting plus a bounded `MAX_NONCE` cap the griefing an adversary posing as a sender can inflict.
 

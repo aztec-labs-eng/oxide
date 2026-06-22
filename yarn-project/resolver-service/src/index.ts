@@ -6,4 +6,3 @@ export * from './gateway.js';
 export * from './sipa_watcher.js';
 export * from './pruner.js';
 export * from './resolution_publisher.js';
-export * from './publish_worker.js';
