@@ -1,6 +1,7 @@
 import type { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { OxideTestERC20Abi } from '@oxide/l1-contracts';
+
 import type { Address, PublicClient } from 'viem';
 
 import type { PendingSipaSweep, StateStore } from '../state/types.js';

@@ -1,6 +1,7 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { RegistryAbi } from '@oxide/l1-contracts';
+
 import type { Address, PublicClient } from 'viem';
 
 import type { ResolverScope } from '../cli/config.js';

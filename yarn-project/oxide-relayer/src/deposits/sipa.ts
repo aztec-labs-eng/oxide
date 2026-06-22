@@ -2,6 +2,7 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import type { Fr } from '@aztec/aztec.js/fields';
 
 import { predictDepositAddress } from '@oxide/l1-contracts';
+
 import type { PublicClient } from 'viem';
 
 export interface SipaConstructorArgs {
