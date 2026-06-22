@@ -54,8 +54,6 @@ describe('ResolverRegistryReader', () => {
       registry,
       scope: 'allowlist',
       allowlist: [r1],
-      store: {} as unknown as StateStore,
-      networkName: 'anvil',
     });
 
     const tuples = await reader.inScopeTuples();
@@ -77,8 +75,6 @@ describe('ResolverRegistryReader', () => {
       registry,
       scope: 'allowlist',
       allowlist: [r1, r2],
-      store: {} as unknown as StateStore,
-      networkName: 'anvil',
     });
 
     expect(await reader.inScopeTuples().then(t => t.match(poolA, subA))).toEqual({
@@ -99,7 +95,6 @@ describe('ResolverRegistryReader', () => {
         publicClient: client,
         registry,
         scope: 'all',
-        allowlist: [],
         store,
         networkName: 'anvil',
       });

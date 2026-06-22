@@ -4,23 +4,31 @@ import { RegistryAbi } from '@oxide/l1-contracts';
 
 import type { Address, PublicClient } from 'viem';
 
-import type { ResolverScope } from '../cli/config.js';
 import { LogCursorSources, type StateStore } from '../state/types.js';
 
 const DEFAULT_LOG_WINDOW = 10_000n;
 
-export interface ResolverRegistryReaderDeps {
+interface ResolverRegistryReaderBaseDeps {
   publicClient: PublicClient;
   registry: EthAddress;
-  scope: ResolverScope;
+}
+
+interface ResolverRegistryAllowlistDeps extends ResolverRegistryReaderBaseDeps {
+  scope: 'allowlist';
   /** Resolver addresses to serve when `scope === 'allowlist'`. */
   allowlist: EthAddress[];
+}
+
+interface ResolverRegistryAllDeps extends ResolverRegistryReaderBaseDeps {
+  scope: 'all';
   store: StateStore;
   networkName: string;
   /** Block the registry was deployed at; full `ResolverSignup` scans start here. */
   startBlock?: bigint;
   logWindow?: bigint;
 }
+
+export type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
 
 /** The `(depositPool, subsidyManager)` tuples currently served, and which resolver each came from. */
 export class ResolverTupleSet {
@@ -43,7 +51,7 @@ export class ResolverTupleSet {
  * Builds the set of in-scope `(depositPool, subsidyManager)` tuples from the SIPA registry.
  *
  * `allowlist` scope reads only the configured resolvers. `all` scope discovers resolver addresses from
- * `ResolverSignup` events (the registry has no enumerator), then reads each resolver's current tuple.
+ * `ResolverSignup` events, then reads each resolver's current tuple.
  * The discovered-address set is rebuilt by a full scan once per process, then extended incrementally via
  * a persisted `l1Registry` cursor.
  */
@@ -54,10 +62,9 @@ export class ResolverRegistryReader {
   constructor(private readonly deps: ResolverRegistryReaderDeps) {}
 
   async inScopeTuples(): Promise<ResolverTupleSet> {
+    const deps = this.deps;
     const resolvers =
-      this.deps.scope === 'allowlist'
-        ? this.deps.allowlist.map(a => a.toString().toLowerCase())
-        : await this.discover();
+      deps.scope === 'allowlist' ? deps.allowlist.map(a => a.toString().toLowerCase()) : await this.discover(deps);
 
     const byTuple = new Map<string, Set<string>>();
     for (const resolver of resolvers) {
@@ -74,16 +81,16 @@ export class ResolverRegistryReader {
   }
 
   /** Scan `ResolverSignup` into the in-memory set, advancing the persisted cursor. */
-  private async discover(): Promise<string[]> {
-    const head = await this.deps.publicClient.getBlockNumber();
-    const start = this.deps.startBlock ?? 0n;
-    const from = await this.scanFrom(start, head);
+  private async discover(deps: ResolverRegistryAllDeps): Promise<string[]> {
+    const head = await deps.publicClient.getBlockNumber();
+    const start = deps.startBlock ?? 0n;
+    const from = await this.scanFrom(deps, start, head);
 
-    const window = this.deps.logWindow ?? DEFAULT_LOG_WINDOW;
+    const window = deps.logWindow ?? DEFAULT_LOG_WINDOW;
     for (let lo = from; lo <= head; lo += window) {
       const hi = lo + window - 1n > head ? head : lo + window - 1n;
-      const logs = await this.deps.publicClient.getContractEvents({
-        address: this.deps.registry.toString(),
+      const logs = await deps.publicClient.getContractEvents({
+        address: deps.registry.toString(),
         abi: RegistryAbi,
         eventName: 'ResolverSignup',
         fromBlock: lo,
@@ -95,10 +102,10 @@ export class ResolverRegistryReader {
     }
 
     this.seeded = true;
-    await this.deps.store.upsertL1Cursor({
+    await deps.store.upsertL1Cursor({
       source: LogCursorSources.l1Registry,
-      networkName: this.deps.networkName,
-      address: this.deps.registry,
+      networkName: deps.networkName,
+      address: deps.registry,
       blockNumber: head,
       lastPolledAt: new Date(),
     });
@@ -106,14 +113,14 @@ export class ResolverRegistryReader {
   }
 
   /** First scan of a process rebuilds the full set from `start`; later scans resume past the cursor. */
-  private async scanFrom(start: bigint, head: bigint): Promise<bigint> {
+  private async scanFrom(deps: ResolverRegistryAllDeps, start: bigint, head: bigint): Promise<bigint> {
     if (!this.seeded) {
       return start;
     }
-    const cursor = await this.deps.store.getL1Cursor({
+    const cursor = await deps.store.getL1Cursor({
       source: LogCursorSources.l1Registry,
-      networkName: this.deps.networkName,
-      address: this.deps.registry,
+      networkName: deps.networkName,
+      address: deps.registry,
     });
     const next = (cursor?.blockNumber ?? start) + 1n;
     return next > head ? head + 1n : next;
