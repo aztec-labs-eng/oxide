@@ -68,8 +68,7 @@ const ERC20_ABI = parseAbi(['function mint(address to, uint256 amount)']);
 const TIMEOUT = 600_000;
 
 // Layout of the `publish_resolution` creation-args private log (mirrors publisher_contract): fields[0] is the unused
-// note-tagging slot, fields[1] the tag, fields[2..] the payload (recipientHash, recovery, depositPool,
-// subsidyManager).
+// note-tagging slot, fields[1] the tag, fields[2..] the payload (recipientHash, recovery, depositPool).
 // TODO(benesjan): rename this once the terminology in Publisher is also updated.
 const CREATION_ARGS_PUBLISHING_TAG = sha256ToField([Buffer.from('depositCreationArgs')]);
 const CREATION_ARGS_TAG_INDEX = 1;
@@ -84,7 +83,6 @@ describe('resolver service e2e', () => {
   let deployerWallet: WalletClient;
   let registryAddress: Address;
   let depositPoolAddress: Address;
-  let subsidyManager: Address;
   let config: ResolverConfig;
   let store: ResolverStore;
   let gateway: Awaited<ReturnType<typeof startGateway>>;
@@ -118,7 +116,7 @@ describe('resolver service e2e', () => {
     const nodeRpcServer = createNamespacedSafeJsonRpcServer({ node: [ctx.aztecNode, AztecNodeApiSchema] });
     nodeServer = await startHttpRpcServer(nodeRpcServer, { host: '127.0.0.1', port: 0 });
 
-    ({ depositPoolAddress, registryAddress, subsidyManager } = await deployResolverStack({
+    ({ depositPoolAddress, registryAddress } = await deployResolverStack({
       deployerWallet,
       publicClient,
       deployer,
@@ -151,7 +149,6 @@ describe('resolver service e2e', () => {
       domainOwner,
       registryAddress,
       depositPoolAddress,
-      subsidyManager,
       resolverUrl: `http://127.0.0.1:${gateway.port}/{sender}/{data}.json`,
     });
   }, TIMEOUT);
@@ -188,7 +185,6 @@ describe('resolver service e2e', () => {
       record!.recoveryAddress,
       ROLLUP_VERSION,
       depositPoolAddress,
-      subsidyManager,
     );
     expect(resolvedSipa.toLowerCase()).toBe(predicted.toLowerCase());
 
@@ -266,9 +262,6 @@ describe('resolver service e2e', () => {
       expect(fields[CREATION_ARGS_PAYLOAD_OFFSET + 2].equals(EthAddress.fromString(record.depositPool).toField())).toBe(
         true,
       );
-      expect(
-        fields[CREATION_ARGS_PAYLOAD_OFFSET + 3].equals(EthAddress.fromString(record.subsidyManager).toField()),
-      ).toBe(true);
 
       // The recipient's SIPANote was inserted in the same tx.
       expect(effect.noteHashes.length).toBeGreaterThan(0);

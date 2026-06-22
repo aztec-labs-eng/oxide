@@ -25,7 +25,6 @@ export type ResolutionRecord = {
   recipientL2Address: Hex;
   rollupVersion: number;
   depositPool: Address;
-  subsidyManager: Address;
   sipa: Address;
   day: number;
   nonce: number;

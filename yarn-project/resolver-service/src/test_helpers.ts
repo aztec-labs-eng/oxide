@@ -11,7 +11,6 @@ export function record(sipa: Address, override: Partial<ResolutionRecord> = {}):
     recipientL2Address: '0x',
     rollupVersion: 1,
     depositPool: '0x' as Address,
-    subsidyManager: '0x' as Address,
     sipa,
     day: 1,
     nonce: 0,

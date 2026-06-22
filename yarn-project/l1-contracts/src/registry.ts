@@ -164,7 +164,6 @@ export type RegistryResolver = {
   stealthPublicKey: K1PointArg;
   url: string;
   depositPool: Address;
-  subsidyManager: Address;
 };
 
 /** `nameHash → userIdentifier`. Zero when the name is unregistered. */
@@ -196,13 +195,13 @@ export async function readResolver(
   registry: Address,
   resolver: Address,
 ): Promise<RegistryResolver> {
-  const [stealthPublicKey, url, depositPool, subsidyManager] = (await publicClient.readContract({
+  const [stealthPublicKey, url, depositPool] = (await publicClient.readContract({
     address: registry,
     abi: RegistryAbi,
     functionName: 'resolvers',
     args: [resolver],
-  } as any)) as [K1PointArg, string, Address, Address];
-  return { stealthPublicKey, url, depositPool, subsidyManager };
+  } as any)) as [K1PointArg, string, Address];
+  return { stealthPublicKey, url, depositPool };
 }
 
 export async function resolverSignup(
