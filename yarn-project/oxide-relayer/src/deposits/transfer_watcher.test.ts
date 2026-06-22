@@ -192,6 +192,9 @@ describe('SipaTransferWatcher', () => {
           lastReason: undefined,
         },
       );
+      await expect(
+        store.listSipaSweepTriggers({ depositAddress: sipa, token: TOKEN.toString() }),
+      ).resolves.toMatchObject([{ source: 'transfer', block: 11n, txHash: `0x${'ab'.repeat(32)}`, logIndex: 0 }]);
     });
   });
 });
