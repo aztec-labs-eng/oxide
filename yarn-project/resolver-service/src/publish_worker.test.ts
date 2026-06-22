@@ -38,6 +38,19 @@ function record(sipa: Address, over: Partial<ResolutionRecord> = {}): Resolution
   };
 }
 
+/** Seeds a record in its target state by driving the real lifecycle transitions from the UNFUNDED insert. */
+async function seed(store: ResolverStore, rec: ResolutionRecord): Promise<void> {
+  await store.putResolution(rec);
+  if (rec.sipaState === SIPAState.UNFUNDED) {
+    return;
+  }
+  await store.flipToFunded([rec.sipa]);
+  if (rec.sipaState === SIPAState.FUNDED) {
+    return;
+  }
+  await store.flipToPublished(rec.sipa, rec.publishTxHash ?? ('0x' as Hex));
+}
+
 const SIPA_A = '0x0000000000000000000000000000000000000001' as Address;
 const SIPA_B = '0x0000000000000000000000000000000000000002' as Address;
 
@@ -57,7 +70,7 @@ describe('PublishWorker', () => {
   const worker = () => new PublishWorker(store, publisher as unknown as ResolutionPublisher, 1000);
 
   it('publishes funded-unpublished records and marks them published with the tx hash', async () => {
-    await store.putResolution(record(SIPA_A));
+    await seed(store, record(SIPA_A));
     await worker().pollOnce();
     expect(publisher.published.map(r => r.sipa)).toEqual([SIPA_A]);
     const stored = (await store.getResolution(SIPA_A))!;
@@ -66,21 +79,21 @@ describe('PublishWorker', () => {
   });
 
   it('skips unfunded and already-published records', async () => {
-    await store.putResolution(record(SIPA_A, { sipaState: SIPAState.UNFUNDED }));
-    await store.putResolution(record(SIPA_B, { sipaState: SIPAState.PUBLISHED }));
+    await seed(store, record(SIPA_A, { sipaState: SIPAState.UNFUNDED }));
+    await seed(store, record(SIPA_B, { sipaState: SIPAState.PUBLISHED }));
     await worker().pollOnce();
     expect(publisher.published).toHaveLength(0);
   });
 
   it('does not re-publish on a second poll (dedup)', async () => {
-    await store.putResolution(record(SIPA_A));
+    await seed(store, record(SIPA_A));
     await worker().pollOnce();
     await worker().pollOnce();
     expect(publisher.published).toHaveLength(1);
   });
 
   it('retries on the next poll after a failure', async () => {
-    await store.putResolution(record(SIPA_A));
+    await seed(store, record(SIPA_A));
     publisher.failNext = new Error('node down');
 
     await worker().pollOnce();

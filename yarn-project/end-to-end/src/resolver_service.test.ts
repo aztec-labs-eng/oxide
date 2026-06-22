@@ -9,7 +9,6 @@ import {
   SIPAState,
   loadConfig,
   startGateway,
-  viemBalanceReader,
 } from '@oxide/resolver-service';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
@@ -140,34 +139,39 @@ describe('resolver service e2e', () => {
   });
 
   it('watcher flips a resolution to funded once its SIPA holds a deposit token', async () => {
-    const records = await store.getUnfundedResolutions();
-    expect(records.length).toBeGreaterThan(0);
-    const target = records[0];
+    const unfunded = await store.getUnfundedSIPAs();
+    expect(unfunded.length).toBeGreaterThan(0);
+    const target = unfunded[0];
 
     const token = await deployContract(deployerWallet, publicClient, OxideTestERC20Abi, OxideTestERC20Bytecode, [
       'Oxide Test',
       'OXT',
       deployer.address,
     ]);
+
+    const watcher = new SIPAWatcher({
+      config: { ...config, depositTokens: [token] },
+      store,
+      publicClient,
+      log: createLogger('test:watcher'),
+      isFinalized: () => Promise.resolve(false),
+    });
+
+    // Seed the scan cursor at the current head so the next poll's window covers the mint Transfer.
+    await watcher.pollOnce();
+
     const mintHash = await deployerWallet.writeContract({
       address: token,
       abi: ERC20_ABI,
       functionName: 'mint',
-      args: [target.sipa, 1_000n],
+      args: [target, 1_000n],
       account: deployer,
       chain: foundry,
     });
     await publicClient.waitForTransactionReceipt({ hash: mintHash });
 
-    const watcher = new SIPAWatcher({
-      config: { ...config, depositTokens: [token] },
-      store,
-      readBalance: viemBalanceReader(publicClient),
-      log: createLogger('test:watcher'),
-      latestBlock: () => publicClient.getBlockNumber(),
-    });
     await watcher.pollOnce();
 
-    expect((await store.getResolution(target.sipa))!.sipaState).toBe(SIPAState.FUNDED);
+    expect((await store.getResolution(target))!.sipaState).toBe(SIPAState.FUNDED);
   });
 });

@@ -24,6 +24,19 @@ function record(sipa: Address, over: Partial<ResolutionRecord> = {}): Resolution
   };
 }
 
+/** Seeds a record in its target state by driving the real lifecycle transitions from the UNFUNDED insert. */
+async function seed(store: ResolverStore, rec: ResolutionRecord): Promise<void> {
+  await store.putResolution(rec);
+  if (rec.sipaState === SIPAState.UNFUNDED) {
+    return;
+  }
+  await store.flipToFunded([rec.sipa]);
+  if (rec.sipaState === SIPAState.FUNDED) {
+    return;
+  }
+  await store.flipToPublished(rec.sipa, rec.publishTxHash ?? ('0x' as Hex));
+}
+
 const SIPA_A = '0x0000000000000000000000000000000000000001' as Address;
 const SIPA_B = '0x0000000000000000000000000000000000000002' as Address;
 
@@ -85,14 +98,14 @@ describe('ResolverStore prune', () => {
   });
 
   it('reports published txs awaiting finality', async () => {
-    await store.putResolution(record(SIPA_A, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xaaaa' }));
-    await store.putResolution(record(SIPA_B, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xbbbb' }));
+    await seed(store, record(SIPA_A, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xaaaa' }));
+    await seed(store, record(SIPA_B, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xbbbb' }));
     expect(new Set(await store.getNotFinalizedTxs())).toEqual(new Set(['0xaaaa', '0xbbbb']));
   });
 
   it('drops a published resolution once its tx is finalized, keeping unfinalized ones', async () => {
-    await store.putResolution(record(SIPA_A, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xaaaa' }));
-    await store.putResolution(record(SIPA_B, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xbbbb' }));
+    await seed(store, record(SIPA_A, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xaaaa' }));
+    await seed(store, record(SIPA_B, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xbbbb' }));
 
     expect(await store.pruneFinalized(['0xaaaa'])).toBe(1);
     expect(await store.getResolution(SIPA_A)).toBeUndefined();
@@ -100,11 +113,11 @@ describe('ResolverStore prune', () => {
   });
 
   it('drops stale unfunded resolutions but keeps recent ones and mid-flight funded ones', async () => {
-    await store.putResolution(record(SIPA_A, { day: 90 }));
-    await store.putResolution(record(SIPA_B, { day: 100 }));
+    await seed(store, record(SIPA_A, { day: 90 }));
+    await seed(store, record(SIPA_B, { day: 100 }));
     // Funded-but-unpublished is mid-flight: kept regardless of age.
     const stuck = '0x0000000000000000000000000000000000000003' as Address;
-    await store.putResolution(record(stuck, { day: 90, sipaState: SIPAState.FUNDED }));
+    await seed(store, record(stuck, { day: 90, sipaState: SIPAState.FUNDED }));
 
     expect(await store.pruneExpired(100)).toBe(1);
     expect(await store.getResolution(SIPA_A)).toBeUndefined();

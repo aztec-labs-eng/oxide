@@ -27,6 +27,19 @@ function record(sipa: Address, override: Partial<ResolutionRecord> = {}): Resolu
   };
 }
 
+/** Seeds a record in its target state by driving the real lifecycle transitions from the UNFUNDED insert. */
+async function seed(store: ResolverStore, rec: ResolutionRecord): Promise<void> {
+  await store.putResolution(rec);
+  if (rec.sipaState === SIPAState.UNFUNDED) {
+    return;
+  }
+  await store.flipToFunded([rec.sipa]);
+  if (rec.sipaState === SIPAState.FUNDED) {
+    return;
+  }
+  await store.flipToPublished(rec.sipa, rec.publishTxHash ?? ('0x' as Hex));
+}
+
 /** A PublicClient that reports `head()` as the chain tip, blocks at `day`, and Transfers to any recipient in `funded`. */
 function fakeClient(opts: { head: () => bigint; funded?: Set<string>; day?: number; onScan?: () => void }): PublicClient {
   const funded = opts.funded ?? new Set<string>();
@@ -53,7 +66,7 @@ describe('SIPAWatcher', () => {
 
   it('flips a record to funded when a Transfer is observed and advances the last scanned block', async () => {
     const sipa = '0x0000000000000000000000000000000000000001' as Address;
-    await store.putResolution(record(sipa));
+    await seed(store, record(sipa));
     await store.setLastScannedBlock(10n);
     const funded = new Set<string>();
     let head = 42n;
@@ -78,7 +91,7 @@ describe('SIPAWatcher', () => {
 
   it('skips scanning when no records are unfunded', async () => {
     const sipa = '0x0000000000000000000000000000000000000002' as Address;
-    await store.putResolution(record(sipa, { sipaState: SIPAState.FUNDED }));
+    await seed(store, record(sipa, { sipaState: SIPAState.FUNDED }));
     await store.setLastScannedBlock(10n);
     let scans = 0;
 
@@ -99,10 +112,10 @@ describe('SIPAWatcher', () => {
     const stale = '0x0000000000000000000000000000000000000002' as Address;
     const finalized = '0x0000000000000000000000000000000000000003' as Address;
     const unfinalized = '0x0000000000000000000000000000000000000004' as Address;
-    await store.putResolution(record(fundable, { day: 100 }));
-    await store.putResolution(record(stale, { day: 1 }));
-    await store.putResolution(record(finalized, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xc' }));
-    await store.putResolution(record(unfinalized, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xd' }));
+    await seed(store, record(fundable, { day: 100 }));
+    await seed(store, record(stale, { day: 1 }));
+    await seed(store, record(finalized, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xc' }));
+    await seed(store, record(unfinalized, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xd' }));
     await store.setLastScannedBlock(10n);
 
     const watcher = new SIPAWatcher({
@@ -122,7 +135,7 @@ describe('SIPAWatcher', () => {
 
   it('does not prune when no new deposit is observed', async () => {
     const stale = '0x0000000000000000000000000000000000000002' as Address;
-    await store.putResolution(record(stale, { day: 1 }));
+    await seed(store, record(stale, { day: 1 }));
     await store.setLastScannedBlock(10n);
 
     const watcher = new SIPAWatcher({

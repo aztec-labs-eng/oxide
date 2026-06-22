@@ -93,7 +93,12 @@ export class ResolverStore {
     });
   }
 
-  async putResolution(record: ResolutionRecord): Promise<void> {
+  /** Entry point of the resolution lifecycle: inserts a record as UNFUNDED. State then advances only via the flips. */
+  async putResolution(record: Omit<ResolutionRecord, 'sipaState'>): Promise<void> {
+    await this.#writeResolution({ ...record, sipaState: SIPAState.UNFUNDED });
+  }
+
+  async #writeResolution(record: ResolutionRecord): Promise<void> {
     const sipa = record.sipa.toLowerCase() as Address;
     await this.resolutions.set(sipa, { ...record, sipa });
   }
@@ -103,7 +108,7 @@ export class ResolverStore {
     for (const sipa of sipas) {
       const record = await this.getResolution(sipa);
       if (record?.sipaState === SIPAState.UNFUNDED) {
-        await this.putResolution({ ...record, sipaState: SIPAState.FUNDED });
+        await this.#writeResolution({ ...record, sipaState: SIPAState.FUNDED });
       }
     }
   }
@@ -112,7 +117,7 @@ export class ResolverStore {
   async flipToPublished(sipa: Address, publishTxHash: Hex): Promise<void> {
     const record = await this.getResolution(sipa);
     if (record) {
-      await this.putResolution({ ...record, sipaState: SIPAState.PUBLISHED, publishTxHash });
+      await this.#writeResolution({ ...record, sipaState: SIPAState.PUBLISHED, publishTxHash });
     }
   }
 

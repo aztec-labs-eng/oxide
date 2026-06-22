@@ -26,7 +26,7 @@ import type { ResolverConfig } from './config.js';
 import { dayFromTimestamp } from './day.js';
 import type { RateLimiter } from './rate_limiter.js';
 import { readRegistration } from './registry_reads.js';
-import { type ResolverStore, SIPAState } from './resolver_store.js';
+import type { ResolverStore } from './resolver_store.js';
 
 const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
 // Minimal `resolve(bytes,bytes)` fragment — recovers the wrapped `addr(node)` call the sender forwarded.
@@ -105,7 +105,6 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     sipa,
     day,
     nonce,
-    sipaState: SIPAState.UNFUNDED,
   });
 
   deps.log.info(`resolved ${nameHash} → sipa ${sipa} (day ${day}, nonce ${nonce})`);
