@@ -147,7 +147,7 @@ The relayer stores only operational state. Persistent for restarts.
 
 ```
 LogCursor {
-  source              // l1, l2, publisher, withdrawals, l1TransferDiscovery, l1TransferRelayResolved
+  source              // l1, l2, l2Publisher, l1Registry, withdrawals, l1TransferDiscovery, l1TransferRelayResolved
   networkName         // eth network (mainnet, sepolia, anvil) or aztec network (mainnet, testnet, staging, devnet)
   address             // EthAddress for L1 streams, AztecAddress for L2 streams
   blockNumber         // last fully-processed block for this stream

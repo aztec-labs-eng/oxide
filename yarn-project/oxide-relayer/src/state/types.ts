@@ -18,6 +18,25 @@ export type PendingSipaSweepReason = (typeof PENDING_SIPA_SWEEP_REASONS)[number]
 export const TX_ATTEMPT_STATUSES = ['pending', 'confirmed', 'replaced', 'reverted', 'dropped'] as const;
 export type TxAttemptStatus = (typeof TX_ATTEMPT_STATUSES)[number];
 
+/** Stable `LogCursor.source` keys for each watched log stream. */
+export const LOG_CURSOR_SOURCES = [
+  'l1',
+  'l2',
+  'l2Publisher',
+  'l1Registry',
+  'l1TransferDiscovery',
+  'l1TransferRelayResolved',
+  'withdrawals',
+] as const;
+export type LogCursorSource = (typeof LOG_CURSOR_SOURCES)[number];
+
+/** Named cursor sources used by deposit watchers. */
+export const LogCursorSources = {
+  l2Publisher: 'l2Publisher',
+  l1Registry: 'l1Registry',
+  l1TransferDiscovery: 'l1TransferDiscovery',
+} as const satisfies Record<string, LogCursorSource>;
+
 /**
  * Per-stream log cursor. The `(source, networkName, address)` tuple is the stable key.
  *
@@ -31,7 +50,7 @@ export type TxAttemptStatus = (typeof TX_ATTEMPT_STATUSES)[number];
  *   chain keeps bumping it while a dead watcher does not, which is what separates "idle" from "stuck".
  */
 export interface BaseLogCursor {
-  source: string;
+  source: LogCursorSource;
   networkName: string;
   blockNumber: bigint;
   updatedAt?: Date;

@@ -5,9 +5,8 @@ import { RegistryAbi } from '@oxide/l1-contracts';
 import type { Address, PublicClient } from 'viem';
 
 import type { ResolverScope } from '../cli/config.js';
-import type { StateStore } from '../state/types.js';
+import { LogCursorSources, type StateStore } from '../state/types.js';
 
-const CURSOR_SOURCE = 'registry';
 const DEFAULT_LOG_WINDOW = 10_000n;
 
 export interface ResolverRegistryReaderDeps {
@@ -46,7 +45,7 @@ export class ResolverTupleSet {
  * `allowlist` scope reads only the configured resolvers. `all` scope discovers resolver addresses from
  * `ResolverSignup` events (the registry has no enumerator), then reads each resolver's current tuple.
  * The discovered-address set is rebuilt by a full scan once per process, then extended incrementally via
- * a persisted `registry` cursor.
+ * a persisted `l1Registry` cursor.
  */
 export class ResolverRegistryReader {
   private readonly discovered = new Set<string>();
@@ -97,7 +96,7 @@ export class ResolverRegistryReader {
 
     this.seeded = true;
     await this.deps.store.upsertL1Cursor({
-      source: CURSOR_SOURCE,
+      source: LogCursorSources.l1Registry,
       networkName: this.deps.networkName,
       address: this.deps.registry,
       blockNumber: head,
@@ -112,7 +111,7 @@ export class ResolverRegistryReader {
       return start;
     }
     const cursor = await this.deps.store.getL1Cursor({
-      source: CURSOR_SOURCE,
+      source: LogCursorSources.l1Registry,
       networkName: this.deps.networkName,
       address: this.deps.registry,
     });

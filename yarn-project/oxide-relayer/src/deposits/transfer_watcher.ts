@@ -4,9 +4,8 @@ import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 
 import type { Address, PublicClient } from 'viem';
 
-import type { PendingSipaSweep, StateStore } from '../state/types.js';
+import { LogCursorSources, type PendingSipaSweep, type StateStore } from '../state/types.js';
 
-const CURSOR_SOURCE = 'l1TransferDiscovery';
 const DEFAULT_LOG_WINDOW = 10_000n;
 
 /** Roughly one day of 12-second L1 blocks */
@@ -106,7 +105,11 @@ export class SipaTransferWatcher {
   }
 
   private cursorKey(): { source: string; networkName: string; address: EthAddress } {
-    return { source: CURSOR_SOURCE, networkName: this.deps.networkName, address: this.deps.token };
+    return {
+      source: LogCursorSources.l1TransferDiscovery,
+      networkName: this.deps.networkName,
+      address: this.deps.token,
+    };
   }
 
   private async advanceCursor(blockNumber: bigint): Promise<void> {

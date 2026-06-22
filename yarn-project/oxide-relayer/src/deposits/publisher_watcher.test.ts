@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { openSqliteStateStore } from '../state/sqlite_store.js';
-import type { StateStore } from '../state/types.js';
+import { LogCursorSources, type StateStore } from '../state/types.js';
 import { DEPOSIT_CREATION_ARGS_TAG } from './publisher_log.js';
 import { DepositPublisherWatcher } from './publisher_watcher.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
@@ -86,7 +86,7 @@ describe('DepositPublisherWatcher', () => {
       });
 
       const cursor = await store.getL2Cursor({
-        source: 'publisher',
+        source: LogCursorSources.l2Publisher,
         networkName: 'rollup-4',
         address: AztecAddress.fromBigInt(7n),
       });
@@ -110,7 +110,7 @@ describe('DepositPublisherWatcher', () => {
       await expect(store.listKnownSipas()).resolves.toHaveLength(0);
 
       const cursor = await store.getL2Cursor({
-        source: 'publisher',
+        source: LogCursorSources.l2Publisher,
         networkName: 'rollup-4',
         address: AztecAddress.fromBigInt(7n),
       });

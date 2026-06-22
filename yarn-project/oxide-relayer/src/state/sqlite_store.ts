@@ -12,6 +12,7 @@ import type {
   KnownSipa,
   L1LogCursor,
   L2LogCursor,
+  LogCursorSource,
   PendingSipaSweep,
   PendingSipaSweepFilter,
   PendingSipaSweepRetry,
@@ -530,7 +531,7 @@ export function openSqliteStateStore(filename: string): Promise<SqliteStateStore
 
 function l1CursorFromRow(row: Row): L1LogCursor {
   return {
-    source: stringField(row, 'source'),
+    source: stringField(row, 'source') as LogCursorSource,
     networkName: stringField(row, 'network_name'),
     address: EthAddress.fromString(stringField(row, 'address')),
     blockNumber: BigInt(stringField(row, 'block_number')),
@@ -541,7 +542,7 @@ function l1CursorFromRow(row: Row): L1LogCursor {
 
 function l2CursorFromRow(row: Row): L2LogCursor {
   return {
-    source: stringField(row, 'source'),
+    source: stringField(row, 'source') as LogCursorSource,
     networkName: stringField(row, 'network_name'),
     address: AztecAddress.fromString(stringField(row, 'address')),
     blockNumber: BigInt(stringField(row, 'block_number')),

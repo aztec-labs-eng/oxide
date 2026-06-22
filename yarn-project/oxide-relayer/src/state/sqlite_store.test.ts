@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { openSqliteStateStore } from './sqlite_store.js';
-import type { KnownSipa, PendingSipaSweep, StateStore, WithdrawalJob } from './types.js';
+import type { KnownSipa, L2LogCursor, PendingSipaSweep, StateStore, WithdrawalJob } from './types.js';
+import { LogCursorSources } from './types.js';
 
 const WITHDRAWAL_JOB: WithdrawalJob = {
   id: '1:0xwithdrawal:0',
@@ -58,7 +59,7 @@ describe('SqliteStateStore', () => {
   it('advances an L2 cursor only forward', async () => {
     await withStore(async store => {
       const key = {
-        source: 'publisher',
+        source: LogCursorSources.l2Publisher,
         networkName: 'testnet',
         address: AztecAddress.fromString(KNOWN_SIPA.l2Publisher),
       };
