@@ -138,10 +138,10 @@ export class SqliteStateStore implements StateStore {
         INSERT INTO known_sipas
           (
             deposit_address, registry, l2_publisher, l2_log_id, resolver, recipient_hash,
-            recovery_address, rollup_version, deposit_pool, subsidy_manager, created_at, updated_at
+            recovery_address, rollup_version, deposit_pool, created_at, updated_at
           )
         VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(deposit_address) DO UPDATE SET
           registry = excluded.registry,
           l2_publisher = excluded.l2_publisher,
@@ -151,7 +151,6 @@ export class SqliteStateStore implements StateStore {
           recovery_address = excluded.recovery_address,
           rollup_version = excluded.rollup_version,
           deposit_pool = excluded.deposit_pool,
-          subsidy_manager = excluded.subsidy_manager,
           updated_at = excluded.updated_at
       `,
       normalizeAddress(sipa.depositAddress),
@@ -163,7 +162,6 @@ export class SqliteStateStore implements StateStore {
       normalizeAddress(sipa.recoveryAddress),
       sipa.rollupVersion.toString(),
       normalizeAddress(sipa.depositPool),
-      normalizeAddress(sipa.subsidyManager),
       createdAt,
       now,
     );
@@ -455,7 +453,6 @@ export class SqliteStateStore implements StateStore {
         recovery_address TEXT NOT NULL,
         rollup_version TEXT NOT NULL,
         deposit_pool TEXT NOT NULL,
-        subsidy_manager TEXT NOT NULL,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -563,7 +560,6 @@ function knownSipaFromRow(row: Row): KnownSipa {
     recoveryAddress: stringField(row, 'recovery_address'),
     rollupVersion: BigInt(stringField(row, 'rollup_version')),
     depositPool: stringField(row, 'deposit_pool'),
-    subsidyManager: stringField(row, 'subsidy_manager'),
     depositAddress: stringField(row, 'deposit_address'),
     createdAt: dateField(row, 'created_at'),
     updatedAt: dateField(row, 'updated_at'),

@@ -60,7 +60,6 @@ abstract contract RegistryTestBase is Test {
   address internal domainOwner;
   uint256 internal domainOwnerKey;
   address internal resolverAddr;
-  address internal subsidyManager;
 
   // P-256 keypairs. Key 1 is the canonical user's, key 2 the secondary user's; key 3 is spare for
   // multi-key tests.
@@ -81,7 +80,6 @@ abstract contract RegistryTestBase is Test {
 
     (domainOwner, domainOwnerKey) = makeAddrAndKey("domainOwner");
     resolverAddr = makeAddr("resolver");
-    subsidyManager = makeAddr("subsidyManager");
 
     verifier = new MockVerifier();
     depositPool = new MockDepositPool(ROLLUP_VERSION);
@@ -240,7 +238,6 @@ abstract contract RegistryTestBase is Test {
     resolver.stealthPublicKey = Registry.K1Point(RESOLVER_STEALTH_X, RESOLVER_STEALTH_Y);
     resolver.url = RESOLVER_URL;
     resolver.depositPool = depositPool;
-    resolver.subsidyManager = subsidyManager;
   }
 
   function _signupDefaultResolver() internal {

@@ -41,7 +41,6 @@ export type ResolverSignupArg = {
   stealthPublicKey: K1PointArg;
   url: string;
   depositPool: Address;
-  subsidyManager: Address;
 };
 export type UserSignupChallengeArgs = {
   chainId: bigint | number;
@@ -144,13 +143,12 @@ export async function predictDepositAddress(
   recoveryAddress: Address,
   rollupVersion: number,
   depositPool: Address,
-  subsidyManager: Address,
 ): Promise<Address> {
   return (await publicClient.readContract({
     address: registry,
     abi: RegistryAbi,
     functionName: 'predictDepositAddress',
-    args: [recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager],
+    args: [recipientHash, recoveryAddress, rollupVersion, depositPool],
   } as any)) as Address;
 }
 

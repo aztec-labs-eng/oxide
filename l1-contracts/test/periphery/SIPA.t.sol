@@ -60,7 +60,7 @@ contract SIPATest is Test {
   }
 
   function _deploy(address recoveryAddress) internal returns (SIPA) {
-    return new SIPA(RECIPIENT_HASH, recoveryAddress, ROLLUP_VERSION, address(pool), subsidyManager);
+    return new SIPA(RECIPIENT_HASH, recoveryAddress, ROLLUP_VERSION, address(pool));
   }
 
   function test_sweepForwardsFullBalanceToPortal() public {
@@ -70,7 +70,7 @@ contract SIPATest is Test {
     vm.expectEmit(true, true, true, true, address(deposit));
     emit SIPA.Sweep(0, DEPOSIT_AMOUNT);
 
-    deposit.sweep(address(token), relayer);
+    deposit.sweep(address(token), relayer, subsidyManager);
 
     // The whole balance reached the portal addressed by the recipient hash; nothing lingers in the
     // deposit or the pool (bare forwarder keeps no fee).
@@ -84,7 +84,7 @@ contract SIPATest is Test {
   function test_sweepRevertsOnEmptyBalance() public {
     SIPA deposit = _deploy(makeAddr("recovery"));
     vm.expectRevert(SIPA.EmptyBalance.selector);
-    deposit.sweep(address(token), relayer);
+    deposit.sweep(address(token), relayer, subsidyManager);
   }
 
   function test_sweepRevertsOnRollupVersionMismatch() public {
@@ -93,11 +93,11 @@ contract SIPATest is Test {
     vm.prank(owner);
     otherPool.registerPortal(address(token), portal);
 
-    SIPA deposit = new SIPA(RECIPIENT_HASH, makeAddr("recovery"), ROLLUP_VERSION, address(otherPool), subsidyManager);
+    SIPA deposit = new SIPA(RECIPIENT_HASH, makeAddr("recovery"), ROLLUP_VERSION, address(otherPool));
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     vm.expectRevert(SIPA.RollupVersionMismatch.selector);
-    deposit.sweep(address(token), relayer);
+    deposit.sweep(address(token), relayer, subsidyManager);
   }
 
   function test_recoverERC20TransfersBalanceToTarget() public {
