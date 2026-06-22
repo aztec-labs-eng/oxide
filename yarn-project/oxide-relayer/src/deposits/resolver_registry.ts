@@ -30,16 +30,16 @@ interface ResolverRegistryAllDeps extends ResolverRegistryReaderBaseDeps {
 
 export type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
 
-/** The `(depositPool, subsidyManager)` tuples currently served, and which resolver each came from. */
-export class ResolverTupleSet {
-  constructor(private readonly byTuple: Map<string, Set<string>>) {}
+/** The deposit pools currently served, and which resolver each came from. */
+export class ResolverPoolSet {
+  constructor(private readonly byPool: Map<string, Set<string>>) {}
 
   /**
-   * Whether the tuple is served, plus the resolver when exactly one maps to it. Multiple resolvers
-   * sharing a tuple leave `resolver` undefined so the watcher records no single source.
+   * Whether the pool is served, plus the resolver when exactly one maps to it. Multiple resolvers
+   * sharing a pool leave `resolver` undefined so the watcher records no single source.
    */
-  match(depositPool: EthAddress, subsidyManager: EthAddress): { inScope: boolean; resolver?: string } {
-    const resolvers = this.byTuple.get(tupleKey(depositPool.toString(), subsidyManager.toString()));
+  match(depositPool: EthAddress): { inScope: boolean; resolver?: string } {
+    const resolvers = this.byPool.get(depositPool.toString().toLowerCase());
     if (!resolvers || resolvers.size === 0) {
       return { inScope: false };
     }
@@ -48,10 +48,10 @@ export class ResolverTupleSet {
 }
 
 /**
- * Builds the set of in-scope `(depositPool, subsidyManager)` tuples from the SIPA registry.
+ * Builds the set of in-scope deposit pools from the SIPA registry.
  *
  * `allowlist` scope reads only the configured resolvers. `all` scope discovers resolver addresses from
- * `ResolverSignup` events, then reads each resolver's current tuple.
+ * `ResolverSignup` events, then reads each resolver's current deposit pool.
  * The discovered-address set is rebuilt by a full scan once per process, then extended incrementally via
  * a persisted `l1Registry` cursor.
  */
@@ -61,23 +61,22 @@ export class ResolverRegistryReader {
 
   constructor(private readonly deps: ResolverRegistryReaderDeps) {}
 
-  async inScopeTuples(): Promise<ResolverTupleSet> {
+  async inScopePools(): Promise<ResolverPoolSet> {
     const deps = this.deps;
     const resolvers =
       deps.scope === 'allowlist' ? deps.allowlist.map(a => a.toString().toLowerCase()) : await this.discover(deps);
 
-    const byTuple = new Map<string, Set<string>>();
+    const byPool = new Map<string, Set<string>>();
     for (const resolver of resolvers) {
       const entry = await this.readResolver(resolver as Address);
       if (!entry) {
         continue;
       }
-      const key = tupleKey(entry.depositPool, entry.subsidyManager);
-      const set = byTuple.get(key) ?? new Set<string>();
+      const set = byPool.get(entry.depositPool) ?? new Set<string>();
       set.add(resolver);
-      byTuple.set(key, set);
+      byPool.set(entry.depositPool, set);
     }
-    return new ResolverTupleSet(byTuple);
+    return new ResolverPoolSet(byPool);
   }
 
   /** Scan `ResolverSignup` into the in-memory set, advancing the persisted cursor. */
@@ -126,7 +125,7 @@ export class ResolverRegistryReader {
     return next > head ? head + 1n : next;
   }
 
-  private async readResolver(resolver: Address): Promise<{ depositPool: string; subsidyManager: string } | undefined> {
+  private async readResolver(resolver: Address): Promise<{ depositPool: string } | undefined> {
     const entry = await this.deps.publicClient.readContract({
       address: this.deps.registry.toString(),
       abi: RegistryAbi,
@@ -137,10 +136,6 @@ export class ResolverRegistryReader {
     if (entry.url.length === 0) {
       return undefined;
     }
-    return { depositPool: entry.depositPool.toLowerCase(), subsidyManager: entry.subsidyManager.toLowerCase() };
+    return { depositPool: entry.depositPool.toLowerCase() };
   }
-}
-
-function tupleKey(depositPool: string, subsidyManager: string): string {
-  return `${depositPool.toLowerCase()}:${subsidyManager.toLowerCase()}`;
 }

@@ -16,19 +16,11 @@ import type { ResolverRegistryReader } from './resolver_registry.js';
 const RECIPIENT_HASH = Fr.random();
 const RECOVERY = EthAddress.random();
 const POOL = EthAddress.random();
-const SUBSIDY = EthAddress.random();
 const RESOLVER = EthAddress.random();
 const SIPA = EthAddress.random();
 
 function logData(): Fr[] {
-  return [
-    Fr.random(),
-    DEPOSIT_CREATION_ARGS_TAG,
-    RECIPIENT_HASH,
-    RECOVERY.toField(),
-    POOL.toField(),
-    SUBSIDY.toField(),
-  ];
+  return [Fr.random(), DEPOSIT_CREATION_ARGS_TAG, RECIPIENT_HASH, RECOVERY.toField(), POOL.toField()];
 }
 
 function fakeNode(head: number) {
@@ -49,7 +41,7 @@ function fakePublicClient() {
 
 function fakeResolverReader(inScope: boolean): ResolverRegistryReader {
   return {
-    inScopeTuples: () =>
+    inScopePools: () =>
       Promise.resolve({
         match: () => (inScope ? { inScope: true, resolver: RESOLVER.toString() } : { inScope: false }),
       }),
@@ -79,7 +71,6 @@ describe('DepositPublisherWatcher', () => {
       expect(known).toMatchObject({
         depositAddress: EthAddress.fromString(SIPA.toString()).toString(),
         depositPool: EthAddress.fromString(POOL.toString()).toString(),
-        subsidyManager: EthAddress.fromString(SUBSIDY.toString()).toString(),
         rollupVersion: 4n,
         resolver: EthAddress.fromString(RESOLVER.toString()).toString(),
         l2LogId: '5:0xtx:0',
@@ -103,7 +94,7 @@ describe('DepositPublisherWatcher', () => {
     });
   });
 
-  it('skips a tuple that is not in scope', async () => {
+  it('skips a pool that is not in scope', async () => {
     await withStore(async store => {
       const discovered = await buildWatcher(store, false).runOnce();
       expect(discovered).toBe(0);

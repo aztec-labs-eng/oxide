@@ -19,7 +19,6 @@ export interface DepositCreationArgs {
   recipientHash: Fr;
   recoveryAddress: EthAddress;
   depositPool: EthAddress;
-  subsidyManager: EthAddress;
 }
 
 /** True iff `fields` is a creation-args log emitted by the Publisher. */
@@ -27,7 +26,7 @@ export function isDepositCreationLog(fields: Fr[]): boolean {
   return fields.length > TAG_INDEX && fields[TAG_INDEX].equals(DEPOSIT_CREATION_ARGS_TAG);
 }
 
-/** Decode the `(recipientHash, recovery, pool, subsidy)` a creation-args log carries. */
+/** Decode the `(recipientHash, recovery, pool)` a creation-args log carries. */
 export function decodeDepositCreationLog(fields: Fr[]): DepositCreationArgs {
   if (!isDepositCreationLog(fields)) {
     throw new Error('log is not a deposit creation-args log');
@@ -38,6 +37,5 @@ export function decodeDepositCreationLog(fields: Fr[]): DepositCreationArgs {
     recipientHash: reader.readField(),
     recoveryAddress: reader.readObject(EthAddress),
     depositPool: reader.readObject(EthAddress),
-    subsidyManager: reader.readObject(EthAddress),
   };
 }

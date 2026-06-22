@@ -24,7 +24,7 @@ export interface DepositPublisherWatcherDeps {
 
 /**
  * Reads the Publisher's creation-args logs into the `KnownSipa` table: decode, check the
- * `(depositPool, subsidyManager)` tuple against in-scope resolvers, derive the SIPA address, upsert.
+ * deposit pool against in-scope resolvers, derive the SIPA address, upsert.
  */
 export class DepositPublisherWatcher {
   constructor(private readonly deps: DepositPublisherWatcherDeps) {}
@@ -50,15 +50,15 @@ export class DepositPublisherWatcher {
 
     let discovered = 0;
     if (logs.length > 0) {
-      const tuples = await this.deps.resolverReader.inScopeTuples();
+      const pools = await this.deps.resolverReader.inScopePools();
       const indexInTx = new Map<string, number>();
       for (const log of logs) {
         if (!isDepositCreationLog(log.logData)) {
           continue;
         }
-        const { recipientHash, recoveryAddress, depositPool, subsidyManager } = decodeDepositCreationLog(log.logData);
+        const { recipientHash, recoveryAddress, depositPool } = decodeDepositCreationLog(log.logData);
 
-        const match = tuples.match(depositPool, subsidyManager);
+        const match = pools.match(depositPool);
         if (!match.inScope) {
           continue;
         }
@@ -68,7 +68,6 @@ export class DepositPublisherWatcher {
           recoveryAddress,
           rollupVersion: this.deps.rollupVersion,
           depositPool,
-          subsidyManager,
         });
 
         const txHash = log.txHash.toString();
@@ -84,7 +83,6 @@ export class DepositPublisherWatcher {
           recoveryAddress: recoveryAddress.toString(),
           rollupVersion: this.deps.rollupVersion,
           depositPool: depositPool.toString(),
-          subsidyManager: subsidyManager.toString(),
           depositAddress: sipa.toString(),
         };
         await this.deps.store.upsertKnownSipa(known);
