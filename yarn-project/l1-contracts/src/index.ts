@@ -79,6 +79,7 @@ export type { LinkLibraries, LinkReferences } from './deploy/index.js';
 export {
   buildNameClaimTypedData,
   computeUserSignupChallenge,
+  encodeDeployDeposit,
   encodeResolve,
   predictDepositAddress,
   resolverSignup,
@@ -94,7 +95,10 @@ export type {
   NameClaimTypedDataArgs,
   R1PointArg,
   ResolverSignupArg,
+  SipaDeployArgs,
   UserArg,
   UserSignupChallengeArgs,
   WebAuthnAuthArg,
 } from './registry.js';
+export { encodeSweep } from './sipa.js';
+export type { SweepArgs } from './sipa.js';

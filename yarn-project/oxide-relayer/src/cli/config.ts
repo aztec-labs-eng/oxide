@@ -1,3 +1,4 @@
+import { MULTI_CALL_3_ADDRESS } from '@aztec/ethereum/contracts';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 /** Relayer subsystems the operator can enable from the public `run` command. */
@@ -13,7 +14,7 @@ export const RESOLVER_SCOPES = ['all', 'allowlist'] as const;
 export type ResolverScope = (typeof RESOLVER_SCOPES)[number];
 
 /** Canonical Multicall3 deployment; batches the deploy+sweep into one atomic L1 tx. */
-export const DEFAULT_MULTICALL3_ADDRESS = '0xcA11bde05977b3631167028862bE2a173976CA11';
+export const DEFAULT_MULTICALL3_ADDRESS = MULTI_CALL_3_ADDRESS;
 
 /**
  * Operator-local policy for submitting deposit sweeps.

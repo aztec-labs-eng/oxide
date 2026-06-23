@@ -113,6 +113,23 @@ export function encodeResolve(name: Hex, data: Hex): Hex {
   return encodeFunctionData({ abi: RegistryAbi, functionName: 'resolve', args: [name, data] });
 }
 
+/** Constructor inputs that fix a SIPA's deterministic create2 address. */
+export interface SipaDeployArgs {
+  recipientHash: Hex;
+  recoveryAddress: Address;
+  rollupVersion: bigint;
+  depositPool: Address;
+}
+
+/** `Registry.deployDeposit(...)` calldata that deploys the create2 SIPA. */
+export function encodeDeployDeposit(args: SipaDeployArgs): Hex {
+  return encodeFunctionData({
+    abi: RegistryAbi,
+    functionName: 'deployDeposit',
+    args: [args.recipientHash, args.recoveryAddress, args.rollupVersion, args.depositPool],
+  });
+}
+
 export async function resolveName(publicClient: PublicClient, registry: Address, name: Hex, data: Hex): Promise<Hex> {
   return (await publicClient.readContract({
     address: registry,

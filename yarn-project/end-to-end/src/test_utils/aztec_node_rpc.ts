@@ -1,11 +1,13 @@
 import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec/foundation/json-rpc/server';
 import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 
+import http from 'http';
+
 import type { RollupSetup } from './rollup_setup.js';
 
 export interface AztecNodeRpcServer {
   url: string;
-  server: Awaited<ReturnType<typeof startHttpRpcServer>>;
+  server: http.Server & { port: number };
 }
 
 /** Expose the in-process e2e Aztec node through the same namespaced JSON-RPC API used by node clients. */
