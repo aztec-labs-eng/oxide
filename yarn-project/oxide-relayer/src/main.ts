@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { RunConfig } from './cli/config.js';
 import { type EnvRegistryPublicConfig, resolveEnvRegistry } from './config/env_registry.js';
-import { buildDepositL1 } from './deposits/clients.js';
+import { getL1PublicClient } from './deposits/clients.js';
 import { DepositWatchers } from './deposits/watcher.js';
 import { loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
@@ -61,7 +61,7 @@ async function startDepositWatchers(
   const registry = publicConfig.registry!;
   const l2Publisher = publicConfig.l2Publisher!;
   const node = createAztecNodeClient(config.aztecNodeUrl);
-  const { publicClient, chainId } = await buildDepositL1(config.l1RpcUrl, node);
+  const { publicClient, chainId } = await getL1PublicClient(config.l1RpcUrl, node);
   await state.ensureIdentity({
     chainId,
     portal: publicConfig.portal.toString(),

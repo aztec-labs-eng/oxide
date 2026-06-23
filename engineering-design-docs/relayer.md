@@ -130,7 +130,7 @@ The sender-funded deposit fee is resolver policy: each SIPA points at the resolv
 
 Watchers are running promises. They maintain chain cursors and persist the minimum state needed to resume.
 
-- Deposit watcher reads configured L2 Publisher logs into a known-SIPA table, checks new SIPA balances, then scans new supported ERC20 `Transfer` logs as wake-up signals. SIPAs with funds that still need a sweep are tracked as pending SIPA sweep targets, not full deposit jobs.
+- Deposit watcher reads configured L2 Publisher logs into a list of known SIPAs, then checks for balance / monitors future transfers.
 - Withdrawal watcher reads L2 published-withdrawal logs, waits for the checkpoint to become proven, builds the TEE finalization witness, requests an enclave finalization signature, and builds Atlatl `ProcessWithdrawalRequest` entries.
 
 ### Submitter
@@ -232,7 +232,7 @@ TxAttempt {
 }
 ```
 
-Deposits intentionally do not have durable `DepositJob` rows. The chain remains the source of truth for balances, rewards, gas estimates, pool state, and whether a SIPA was already swept. `KnownSipa` is the replayable metadata from L2 Publisher logs. Each `PendingSipaSweep` is one `(depositAddress, token)` sweep target because a sweep drains the SIPA's whole token balance. `SipaSweepTrigger` stores debug metadata about why that target was considered; transfer coordinates are trigger history, not work-item identity. Retry/backoff (`nextCheckAt`, `lastReason`) is set per target. A later transfer to the same target wakes it by clearing backoff.
+`KnownSipa` is metadata from L2 Publisher logs. Each `PendingSipaSweep` is one `(depositAddress, token)` sweep target. `SipaSweepTrigger` stores debug metadata about why that target was considered; transfer coordinates are trigger history, not work-item identity. Retry/backoff (`nextCheckAt`, `lastReason`) is set per target. A later transfer to the same target wakes it by clearing backoff.
 
 Deposit log cursors:
 
@@ -256,7 +256,7 @@ many deposit pools, selected by those resolver entries
 many subsidy managers, selected by the relayer at sweep time
 ```
 
-For each Publisher log, the relayer:
+The relayer discovers deposit addresses from L2 Publisher logs, learns if / when they are funded, and sweeps each funded SIPA once it is profitable.
 
 1. Maintains an active resolver table from SIPA registry resolver events.
 2. Decodes `(recipient_hash, recovery_address, deposit_pool, deposit_fee_store)` from the configured Publisher log. The rollup version is the configured rollup version of the Publisher deployment.
@@ -265,7 +265,7 @@ For each Publisher log, the relayer:
 5. Recomputes the SIPA contract's create2 address through the configured SIPA registry.
 6. Upserts the SIPA and constructor metadata into `KnownSipa`.
 
-When a SIPA is first seen by the process, the relayer:
+**Funding.** A SIPA becomes a sweep target once it holds a supported-token balance; a later top-up re-wakes a backed-off target.
 
 1. Reads `balanceOf(sipa)` for the supported token at the current L1 head.
 2. If the balance is nonzero, upserts the `(depositAddress, token)` pending target and records a balance trigger.
@@ -294,7 +294,7 @@ registry.deployDeposit(recipientHash, recoveryAddress, rollupVersion, depositPoo
 SIPA(depositAddress).sweep(token, relayer, subsidyManager);
 ```
 
-The relayer address passed to `sweep` is the submitter EOA or a configured reward receiver, and the subsidy manager is selected from the relayer's configuration. The relayer only submits if the deposit address still has a sweepable token balance immediately before signing.
+The relayer address passed to `sweep` is the submitter EOA or a configured reward receiver, and the subsidy manager is selected from the relayer's configuration.
 
 For pools that swap input tokens before portalling, the pending sweep records the token observed at the SIPA. Reward denomination and expected reward are reloaded from current pool, fee-store, and subsidy-manager state during evaluation instead of being stored as authoritative DB fields.
 
