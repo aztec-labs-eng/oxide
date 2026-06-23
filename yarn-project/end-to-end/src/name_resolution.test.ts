@@ -42,8 +42,9 @@ const RESOLVER_URL = 'https://gateway.example.com/resolve';
 // ccipRead off, checking that the crypto, circuit, and on-chain verifier compose (including the exact OffchainLookup
 // shape and public-input layout).
 //
-// Note: I think it might be ok to eventually drop this as it's not a real e2e and we have `resolver_service.test.ts`
-// now but it seems valuable to keep it around for now.
+// Note: I think it will be a good idea to eventually drop this as it's not a real e2e and we have
+// `resolver_service.test.ts` but it seems valuable to keep it around for now as it's something in between a real e2e
+// testing production flow and a unit test.
 describe('name resolution', () => {
   it('resolves a registered name with the real Registry and resolver circuit proof', async () => {
     const rpcUrl = process.env.ANVIL_RPC_URL;

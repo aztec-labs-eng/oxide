@@ -110,24 +110,24 @@ describe('resolver service e2e', () => {
     if (!rpcUrl) {
       throw new Error('ANVIL_RPC_URL was not set by global setup');
     }
-    // cacheTime: 0 disables viem's block-number cache; the watcher reads the head back-to-back across polls and a
-    // stale value makes its scan window miss the block the deposit landed in.
-    publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl), cacheTime: 0 });
+    publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl) });
     deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
 
     // Boot an in-process L2 sandbox (it reuses the global anvil via ETHEREUM_HOSTS) for the publish leg, deploy the
     // sponsored FPC the resolver pays with, and the Publisher the resolutions land on.
     rollupSetup = await RollupSetup.create({ setupOptions: { fundSponsoredFPC: true } });
     const ctx = rollupSetup.context;
-    // `setup` only credits the canonical SponsoredFPC's fee-juice balance; the contract itself is never deployed. Deploy
-    // it (salt 0, universal) from a funded account so it resolves on-chain and can sponsor the resolver's publish txs.
+    // `setup` only credits the canonical SponsoredFPC's fee-juice balance; the contract itself is never deployed.
+    // Deploy it (salt 0, universal) from a funded account so it resolves on-chain and can sponsor the resolver's
+    // publish l2 txs.
     const sponsoredFpc = await getSponsoredFPCAddress();
     await new ContractDeployer(SponsoredFPCContract.artifact, ctx.wallet)
       .deploy([], { salt: Fr.ZERO, universalDeploy: true })
       .send({ from: ctx.accounts[0], skipInitialization: true });
     const { contract: publisher } = await PublisherContract.deploy(ctx.wallet).send({ from: ctx.accounts[0] });
 
-    // The resolver's ResolutionPublisher reaches the node over HTTP, so expose the in-process node on an ephemeral port.
+    // The resolver's ResolutionPublisher reaches the node over HTTP, so expose the in-process node on an ephemeral
+    // port.
     const nodeRpcServer = createNamespacedSafeJsonRpcServer({ node: [ctx.aztecNode, AztecNodeApiSchema] });
     nodeServer = await startHttpRpcServer(nodeRpcServer, { host: '127.0.0.1', port: 0 });
 
@@ -156,7 +156,7 @@ describe('resolver service e2e', () => {
     process.env.OXIDE_RESOLVER_DATA_DIR = dataDir;
     process.env.OXIDE_RESOLVER_HTTP_PORT = '0';
     process.env.OXIDE_RESOLVER_DEPOSIT_TOKENS = depositToken;
-    // Short poll so the watcher funds and publishes promptly once the deposit lands.
+    // anvil automines hence we lower the poll interval from 12s to 0.5s in order to speed up the test
     process.env.OXIDE_RESOLVER_POLL_INTERVAL_MS = '500';
     process.env.OXIDE_RESOLVER_AZTEC_NODE_URL = `http://127.0.0.1:${nodeServer.port}`;
     process.env.OXIDE_RESOLVER_PUBLISHER_ADDRESS = publisher.address.toString();

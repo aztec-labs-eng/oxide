@@ -39,7 +39,7 @@ export class ResolutionPublisher {
       salt: new Fr(SPONSORED_FPC_SALT),
     });
     await wallet.registerContract(fpcInstance, SponsoredFPCContract.artifact);
-    this.paymentMethod = new SponsoredFeePaymentMethod(AztecAddress.fromString(this.config.sponsoredFpcAddress));
+    this.paymentMethod = new SponsoredFeePaymentMethod(this.config.sponsoredFpcAddress);
 
     const account = await wallet.createSchnorrAccount(
       Fr.fromString(this.config.accountSecret),
@@ -53,7 +53,7 @@ export class ResolutionPublisher {
       await deployMethod.send({ from: NO_FROM, fee: { paymentMethod: this.paymentMethod } });
     }
 
-    const publisherInstance = await node.getContract(AztecAddress.fromString(this.config.publisherAddress));
+    const publisherInstance = await node.getContract(this.config.publisherAddress);
     if (!publisherInstance) {
       throw new Error(`Publisher not registered at ${this.config.publisherAddress}`);
     }
@@ -70,7 +70,7 @@ export class ResolutionPublisher {
   /** Returns the L2 tx hash so the watcher can later prune the record once the tx finalizes. */
   async publish(record: ResolutionRecord): Promise<Hex> {
     await this.ensureInit();
-    const publisher = PublisherContract.at(AztecAddress.fromString(this.config.publisherAddress), this.wallet!);
+    const publisher = PublisherContract.at(this.config.publisherAddress, this.wallet!);
     const { receipt } = await publisher.methods
       .publish_resolution(
         AztecAddress.fromString(record.recipientL2Address),

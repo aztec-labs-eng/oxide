@@ -1,15 +1,18 @@
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
+
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
 import { type Address, type Hex, getAddress, hexToBytes, isHex } from 'viem';
 
-/** L2 publishing leg. */
+/** Config relevant for submitting the l2 publisher tx that is sent by the resolver when a SIPA gets published */
 export type PublisherConfig = {
   aztecNodeUrl: string;
-  publisherAddress: Hex;
+  // Adress of L2 Publisher contract
+  publisherAddress: AztecAddress;
   accountSecret: Hex;
   accountSalt: Hex;
-  sponsoredFpcAddress: Hex;
+  sponsoredFpcAddress: AztecAddress;
 };
 
 export type ResolverConfig = {
@@ -55,10 +58,10 @@ function requireHex32(name: string): Hex {
 function loadPublisherConfig(): PublisherConfig {
   return {
     aztecNodeUrl: requireEnv('OXIDE_RESOLVER_AZTEC_NODE_URL'),
-    publisherAddress: requireHex32('OXIDE_RESOLVER_PUBLISHER_ADDRESS'),
+    publisherAddress: AztecAddress.fromString(requireHex32('OXIDE_RESOLVER_PUBLISHER_ADDRESS')),
     accountSecret: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SECRET'),
     accountSalt: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SALT'),
-    sponsoredFpcAddress: requireHex32('OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS'),
+    sponsoredFpcAddress: AztecAddress.fromString(requireHex32('OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS')),
   };
 }
 
@@ -84,7 +87,8 @@ export function loadConfig(): ResolverConfig {
     logScanWindow: BigInt(optionalEnv('OXIDE_RESOLVER_LOG_SCAN_WINDOW') ?? '1000'),
     httpHost: optionalEnv('OXIDE_RESOLVER_HTTP_HOST') ?? '127.0.0.1',
     httpPort: parseInt(optionalEnv('OXIDE_RESOLVER_HTTP_PORT') ?? '8081', 10),
-    pollIntervalMs: parseInt(optionalEnv('OXIDE_RESOLVER_POLL_INTERVAL_MS') ?? '5000', 10),
+    // Default to one Ethereum slot; polling faster than blocks land just re-scans the same head.
+    pollIntervalMs: parseInt(optionalEnv('OXIDE_RESOLVER_POLL_INTERVAL_MS') ?? '12000', 10),
     dataDir: requireEnv('OXIDE_RESOLVER_DATA_DIR'),
     requestsPerHour: parseInt(optionalEnv('OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR') ?? '20', 10),
     publisher: loadPublisherConfig(),
