@@ -10,7 +10,7 @@ import { type Aggregate3Call, encodeAggregate3 } from './multicall.js';
 export interface SipaDeployArgs {
   recipientHash: Hex;
   recoveryAddress: Address;
-  rollupVersion: number;
+  rollupVersion: bigint;
   depositPool: Address;
 }
 
