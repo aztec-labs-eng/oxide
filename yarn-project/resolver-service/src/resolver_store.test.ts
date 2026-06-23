@@ -1,5 +1,3 @@
-import { TxHash } from '@aztec/stdlib/tx';
-
 import { MAX_NONCE } from '@oxide/resolver-lib/resolution.js';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
@@ -7,9 +5,6 @@ import type { Address, Hex } from 'viem';
 
 import { ResolverStore, SIPAState } from './resolver_store.js';
 import { record, seed } from './test_helpers.js';
-
-/** Canonical hex form a TxHash takes once it round-trips through the store. */
-const canon = (h: string): string => TxHash.fromString(h).toString();
 
 const USER = '0x00000000000000000000000000000000000000000000000000000000000a11ce' as Hex;
 
@@ -72,20 +67,39 @@ describe('ResolverStore prune', () => {
     expect(await store.nonces.getAsync(`${USER}:12`)).toBe(1);
   });
 
-  it('reports published txs', async () => {
+  it('reverts a dropped publish to funded and clears its publish tx hash', async () => {
     await seed(store, record(SIPA_A, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xaaaa' }));
-    await seed(store, record(SIPA_B, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xbbbb' }));
-    const publishTxs = (await store.getPublishTxs()).map(tx => tx.toString());
-    expect(new Set(publishTxs)).toEqual(new Set([canon('0xaaaa'), canon('0xbbbb')]));
+
+    await store.revertToFunded(SIPA_A);
+    const stored = (await store.getResolution(SIPA_A))!;
+    expect(stored.sipaState).toBe(SIPAState.FUNDED);
+    expect(stored.publishTxHash).toBeUndefined();
+    expect('publishTxHash' in stored).toBe(false);
   });
 
-  it('drops a published resolution once its tx is finalized, keeping unfinalized ones', async () => {
-    await seed(store, record(SIPA_A, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xaaaa' }));
-    await seed(store, record(SIPA_B, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xbbbb' }));
+  it('revertToFunded throws on non-published or unknown records', async () => {
+    await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
+    await expect(store.revertToFunded(SIPA_A)).rejects.toThrow(/not in PUBLISHED state/);
 
-    expect(await store.pruneFinalized([TxHash.fromString('0xaaaa')])).toBe(1);
+    await seed(store, record(SIPA_B, { sipaState: SIPAState.UNFUNDED }));
+    await expect(store.revertToFunded(SIPA_B)).rejects.toThrow(/not in PUBLISHED state/);
+
+    const unknown = '0x0000000000000000000000000000000000000009' as Address;
+    await expect(store.revertToFunded(unknown)).rejects.toThrow(/not in PUBLISHED state/);
+  });
+
+  it('pruneFinalized removes a published record', async () => {
+    await seed(store, record(SIPA_A, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xaaaa' }));
+    await store.pruneFinalized(SIPA_A);
     expect(await store.getResolution(SIPA_A)).toBeUndefined();
-    expect(await store.getResolution(SIPA_B)).toBeDefined();
+  });
+
+  it('pruneFinalized throws on non-published or unknown records', async () => {
+    await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
+    await expect(store.pruneFinalized(SIPA_A)).rejects.toThrow(/not in PUBLISHED state/);
+
+    const unknown = '0x0000000000000000000000000000000000000009' as Address;
+    await expect(store.pruneFinalized(unknown)).rejects.toThrow(/not in PUBLISHED state/);
   });
 
   it('drops stale unfunded resolutions but keeps recent ones and mid-flight funded ones', async () => {
@@ -103,7 +117,6 @@ describe('ResolverStore prune', () => {
 
   it('prunes nothing when empty', async () => {
     expect(await store.pruneNonces(100)).toBe(0);
-    expect(await store.pruneFinalized([])).toBe(0);
     expect(await store.pruneExpired(100)).toBe(0);
   });
 });

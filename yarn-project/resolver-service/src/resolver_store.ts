@@ -117,7 +117,7 @@ export class ResolverStore {
   async flipToPublished(sipa: Address, publishTxHash: TxHash): Promise<void> {
     const record = await this.getResolution(sipa);
     if (!record) {
-      // Pruner prunes only funded SIPAs so this cannot occurr under normal circumstances and hence it's a bug.
+      // Only funded SIPAs are published and funded SIPAs are never deleted, so a missing record here is a bug.
       throw new Error(`flipToPublished: no resolution for sipa ${sipa}`);
     }
     await this.#writeResolution({
@@ -125,6 +125,17 @@ export class ResolverStore {
       sipaState: SIPAState.PUBLISHED,
       publishTxHash: publishTxHash.toString(),
     });
+  }
+
+  /** Reverts a PUBLISHED resolution whose publish L2 tx dropped back to FUNDED. */
+  async revertToFunded(sipa: Address): Promise<void> {
+    const record = await this.getResolution(sipa);
+    // Only PUBLISHED resolutions are reverted and they are never deleted, so anything else here is a bug.
+    if (record?.sipaState !== SIPAState.PUBLISHED) {
+      throw new Error(`revertToFunded: SIPA ${sipa} is not in PUBLISHED state (got ${record?.sipaState})`);
+    }
+    const { publishTxHash: _drop, ...rest } = record;
+    await this.#writeResolution({ ...rest, sipaState: SIPAState.FUNDED });
   }
 
   getResolution(sipa: Address): Promise<ResolutionRecord | undefined> {
@@ -172,15 +183,6 @@ export class ResolverStore {
 
   // PRUNE RELATED FUNCTIONALITY FOLLOWS
 
-  /** Publish tx hashes of published resolutions; the caller checks finality and feeds back the finalized ones via
-   *  {@link prune}. */
-  async getPublishTxs(): Promise<TxHash[]> {
-    return (await this.getPublishedResolutions())
-      .map(r => r.publishTxHash)
-      .filter((h): h is string => h !== undefined)
-      .map(h => TxHash.fromString(h));
-  }
-
   /** Drops nonce counters from days outside the retention window. Returns the number dropped. */
   async pruneNonces(currentDay: number): Promise<number> {
     const threshold = currentDay - EXPIRATION_TIME_DAYS;
@@ -194,17 +196,14 @@ export class ResolverStore {
     return dropped;
   }
 
-  /** Drops published resolutions whose L2 tx is finalized. */
-  async pruneFinalized(finalizedTxs: TxHash[]): Promise<number> {
-    const finalized = new Set(finalizedTxs.map(tx => tx.toString().toLowerCase()));
-    let dropped = 0;
-    for (const record of await this.getPublishedResolutions()) {
-      if (record.publishTxHash !== undefined && finalized.has(record.publishTxHash.toLowerCase())) {
-        await this.#deleteResolution(record.sipa);
-        dropped++;
-      }
+  /** Drops a PUBLISHED resolution whose publish L2 tx finalized. */
+  async pruneFinalized(sipa: Address): Promise<void> {
+    const record = await this.getResolution(sipa);
+    // Only PUBLISHED resolutions finalize and they are never deleted otherwise, so anything else here is a bug.
+    if (record?.sipaState !== SIPAState.PUBLISHED) {
+      throw new Error(`pruneFinalized: SIPA ${sipa} is not in PUBLISHED state (got ${record?.sipaState})`);
     }
-    return dropped;
+    await this.#deleteResolution(sipa);
   }
 
   /** Drops resolutions that never got funded. Returns the number dropped. */

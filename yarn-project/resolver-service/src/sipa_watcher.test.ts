@@ -1,10 +1,11 @@
 import { createLogger } from '@aztec/foundation/log';
-import { TxHash } from '@aztec/stdlib/tx';
+import { TxHash, TxStatus } from '@aztec/stdlib/tx';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import type { Address, Hex, PublicClient } from 'viem';
 
 import type { ResolverConfig } from './config.js';
+import { SECONDS_PER_DAY } from './day.js';
 import type { ResolutionPublisher } from './resolution_publisher.js';
 import { type ResolutionRecord, ResolverStore, SIPAState } from './resolver_store.js';
 import { SIPAWatcher } from './sipa_watcher.js';
@@ -23,20 +24,21 @@ async function seedCursor(store: ResolverStore, n: bigint): Promise<void> {
 /**
  * A PublicClient that reports `tip()` as the chain tip, Transfers to any recipient in `funded`, and a per-height
  * block hash via `hashAt`. `getBlock()` with no arg returns the tip; `onScan` receives the `fromBlock` of each transfer
- * scan so tests can assert the rescan range.
+ * scan so tests can assert the rescan range. The tip's timestamp lands on `day` (default 0, so pruning is a no-op).
  */
 function fakeClient(opts: {
   tip: () => bigint;
   funded?: Set<string>;
   onScan?: (from: bigint) => void;
   hashAt?: (n: bigint) => Hex;
+  day?: number;
 }): PublicClient {
   const funded = opts.funded ?? new Set<string>();
   const hashAt = opts.hashAt ?? defaultHash;
   return {
     getBlock: ({ blockNumber }: { blockNumber?: bigint } = {}) => {
       const n = blockNumber ?? opts.tip();
-      return Promise.resolve({ number: n, hash: hashAt(n) });
+      return Promise.resolve({ number: n, hash: hashAt(n), timestamp: BigInt(opts.day ?? 0) * SECONDS_PER_DAY });
     },
     getContractEvents: ({ args, fromBlock }: { args: { to: Address[] }; fromBlock: bigint }) => {
       opts.onScan?.(fromBlock);
@@ -77,13 +79,16 @@ describe('SIPAWatcher', () => {
     await store.close();
   });
 
+  const pending = (): Promise<TxStatus> => Promise.resolve(TxStatus.PENDING);
+
   // The watcher only ever calls `publish`; cast the mock past the concrete publisher's private fields.
-  const watcher = (publicClient: PublicClient) =>
+  const watcher = (publicClient: PublicClient, txStatus: (txHash: TxHash) => Promise<TxStatus> = pending) =>
     new SIPAWatcher({
       config,
       store,
       publicClient,
       publisher: publisher as unknown as ResolutionPublisher,
+      getTxStatus: txStatus,
       log: createLogger('test'),
     });
 
@@ -150,6 +155,62 @@ describe('SIPAWatcher', () => {
     await w.pollOnce();
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.PUBLISHED);
     expect(publisher.published).toHaveLength(1);
+  });
+
+  it('reverts a dropped publish to funded and re-publishes it in the same poll', async () => {
+    await seed(
+      store,
+      record(SIPA_A, { sipaState: SIPAState.PUBLISHED, publishTxHash: TxHash.fromString('0xdead').toString() }),
+    );
+    const dropped = (txHash: TxHash) =>
+      Promise.resolve(txHash.equals(TxHash.fromString('0xdead')) ? TxStatus.DROPPED : TxStatus.PENDING);
+
+    await watcher(fakeClient({ tip: () => 42n }), dropped).pollOnce();
+
+    const stored = (await store.getResolution(SIPA_A))!;
+    expect(stored.sipaState).toBe(SIPAState.PUBLISHED);
+    expect(stored.publishTxHash).toBe(TxHash.fromString('0xfeed').toString()); // fresh hash from the re-publish
+    expect(publisher.published.map(r => r.sipa)).toEqual([SIPA_A]);
+  });
+
+  it('drops a finalized published resolution and does not re-publish it', async () => {
+    await seed(
+      store,
+      record(SIPA_A, { sipaState: SIPAState.PUBLISHED, publishTxHash: TxHash.fromString('0xbeef').toString() }),
+    );
+
+    await watcher(fakeClient({ tip: () => 42n }), () => Promise.resolve(TxStatus.FINALIZED)).pollOnce();
+
+    expect(await store.getResolution(SIPA_A)).toBeUndefined();
+    expect(publisher.published).toHaveLength(0);
+  });
+
+  it('prunes expired unfunded resolutions on the startup poll', async () => {
+    await seed(store, record(SIPA_A, { day: 1 }));
+    await seed(store, record(SIPA_B, { day: 100 }));
+
+    await watcher(fakeClient({ tip: () => 42n, day: 100 })).pollOnce();
+
+    expect(await store.getResolution(SIPA_A)).toBeUndefined();
+    expect(await store.getResolution(SIPA_B)).toBeDefined();
+  });
+
+  it('reconciles published resolutions only every 10th poll', async () => {
+    await seed(
+      store,
+      record(SIPA_A, { sipaState: SIPAState.PUBLISHED, publishTxHash: TxHash.fromString('0xdead').toString() }),
+    );
+    let calls = 0;
+    const counting = () => {
+      calls++;
+      return Promise.resolve(TxStatus.PENDING);
+    };
+    const w = watcher(fakeClient({ tip: () => 42n }), counting);
+
+    for (let i = 0; i < 11; i++) {
+      await w.pollOnce();
+    }
+    expect(calls).toBe(2); // polls 0 and 10
   });
 
   // A reorg replaces a block whose transfer we already acted on with one carrying a transfer to a different,

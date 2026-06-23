@@ -1,8 +1,10 @@
 import { createLogger } from '@aztec/foundation/log';
+import { TxHash, TxStatus } from '@aztec/stdlib/tx';
 
 import { type Address, type PublicClient, parseAbi } from 'viem';
 
 import type { ResolverConfig } from './config.js';
+import { dayFromTimestamp } from './day.js';
 import type { ResolutionPublisher } from './resolution_publisher.js';
 import type { ResolverStore } from './resolver_store.js';
 
@@ -14,11 +16,19 @@ const ERC20_ABI = parseAbi(['event Transfer(address indexed from, address indexe
  */
 const MAX_REORG_DEPTH = 64n;
 
+/** Reconcile PUBLISHED resolutions against L2 once every this many polls. */
+const RECONCILE_EVERY_N_POLLS = 10;
+
+/** Prune nonce/expired records ~once a day (assuming the default ~12s poll interval). */
+const PRUNE_EVERY_N_POLLS = 7200;
+
 export type WatcherDeps = {
   config: ResolverConfig;
   store: ResolverStore;
   publicClient: PublicClient;
   publisher: ResolutionPublisher;
+  /** Resolves the L2 status of a publish tx (used to detect finalized/dropped publishes). */
+  getTxStatus: (txHash: TxHash) => Promise<TxStatus>;
   log: ReturnType<typeof createLogger>;
 };
 
@@ -26,6 +36,7 @@ export type WatcherDeps = {
 export class SIPAWatcher {
   private timer?: NodeJS.Timeout;
   private running = false;
+  private pollCount = 0;
 
   constructor(private readonly deps: WatcherDeps) {}
 
@@ -35,7 +46,7 @@ export class SIPAWatcher {
   async pollOnce(): Promise<void> {
     const { store, publicClient, log } = this.deps;
 
-    const { number: chainTip, hash: chainTipHash } = await publicClient.getBlock();
+    const { number: chainTip, hash: chainTipHash, timestamp } = await publicClient.getBlock();
 
     // Get the `from` block while accounting for possible reorgs.
     const from = await this.#handleReorgGetScanFrom(chainTip!);
@@ -50,7 +61,45 @@ export class SIPAWatcher {
     }
 
     await store.setLastScannedBlock(chainTip!, chainTipHash!);
+
+    // Reconcile check if publish txs got dropped and then reverts resolution state back to FUNDED if yes. Hence
+    // calling it before #publishFunded lets those reverts re-submit in the same poll instead of the next one.
+    if (this.pollCount % RECONCILE_EVERY_N_POLLS === 0) {
+      await this.#reconcilePublished();
+    }
+    if (this.pollCount % PRUNE_EVERY_N_POLLS === 0) {
+      await this.#prune(dayFromTimestamp(timestamp!));
+    }
+    this.pollCount++;
     await this.#publishFunded();
+  }
+
+  /** Reconcile PUBLISHED resolutions against L2: drop finalized ones, revert dropped ones to FUNDED for re-publish. */
+  async #reconcilePublished(): Promise<void> {
+    const { store, getTxStatus: txStatus, log } = this.deps;
+    for (const record of await store.getPublishedResolutions()) {
+      if (record.publishTxHash === undefined) {
+        continue;
+      }
+      const status = await txStatus(TxHash.fromString(record.publishTxHash));
+      if (status === TxStatus.FINALIZED) {
+        // The publish tx got finalized so we can safely drop the resolution.
+        await store.pruneFinalized(record.sipa);
+      } else if (status === TxStatus.DROPPED) {
+        await store.revertToFunded(record.sipa);
+        log.warn(`SIPA ${record.sipa} publish tx dropped, reverting to funded for re-publish`);
+      }
+    }
+  }
+
+  /** Drops stale nonce counters and never-funded resolutions outside the retention window. */
+  async #prune(currentDay: number): Promise<void> {
+    const { store, log } = this.deps;
+    const nonces = await store.pruneNonces(currentDay);
+    const resolutions = await store.pruneExpired(currentDay);
+    if (nonces > 0 || resolutions > 0) {
+      log.info(`pruned ${nonces} nonce counters and ${resolutions} resolutions`);
+    }
   }
 
   /** Detects reorgs and return a new safe block to scan from. */

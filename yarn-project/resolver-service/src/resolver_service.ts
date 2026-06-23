@@ -1,12 +1,10 @@
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { createLogger } from '@aztec/foundation/log';
-import { TxStatus } from '@aztec/stdlib/tx';
 
 import { createPublicClient, http } from 'viem';
 
 import type { ResolverConfig } from './config.js';
 import { type RunningGateway, startGateway } from './gateway.js';
-import { Pruner } from './pruner.js';
 import { RateLimiter } from './rate_limiter.js';
 import { ResolutionPublisher } from './resolution_publisher.js';
 import { ResolverStore } from './resolver_store.js';
@@ -21,7 +19,6 @@ export class ResolverService {
     private readonly store_: ResolverStore,
     private readonly gateway: RunningGateway,
     private readonly watcher: SIPAWatcher,
-    private readonly pruner: Pruner,
   ) {}
 
   static async create(config: ResolverConfig): Promise<ResolverService> {
@@ -36,24 +33,20 @@ export class ResolverService {
       store,
       publicClient,
       publisher,
+      getTxStatus: txHash => node.getTxReceipt(txHash).then(r => r.status),
       log: createLogger('oxide:resolver:watcher'),
     });
-    const pruner = new Pruner(store, publicClient, createLogger('oxide:resolver:pruner'), txHash =>
-      node.getTxReceipt(txHash).then(r => r.status === TxStatus.FINALIZED),
-    );
 
-    return new ResolverService(store, gateway, watcher, pruner);
+    return new ResolverService(store, gateway, watcher);
   }
 
-  /** Starts the watcher and pruner background loops; the gateway already listens after `create()`. */
+  /** Starts the watcher background loop; the gateway already listens after `create()`. */
   start(): void {
     this.watcher.start();
-    this.pruner.start();
   }
 
   async stop(): Promise<void> {
     this.watcher.stop();
-    this.pruner.stop();
     await this.gateway.close();
     await this.store_.close();
   }
