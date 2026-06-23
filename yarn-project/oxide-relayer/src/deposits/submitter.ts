@@ -3,7 +3,7 @@ import type { ExtendedViemWalletClient, ViemPublicClient } from '@aztec/ethereum
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import { DepositPoolAbi, OxideTestERC20Abi } from '@oxide/l1-contracts';
+import { OxideTestERC20Abi, PoolAbi } from '@oxide/l1-contracts';
 
 import type { Address, Hex } from 'viem';
 
@@ -268,7 +268,7 @@ export class DepositSweepSubmitter {
   private async rollupVersionMatches(known: KnownSipa): Promise<boolean> {
     const onchain = await this.deps.publicClient.readContract({
       address: known.depositPool as Address,
-      abi: DepositPoolAbi,
+      abi: PoolAbi,
       functionName: 'rollupVersion',
     });
     return BigInt(onchain) === known.rollupVersion;

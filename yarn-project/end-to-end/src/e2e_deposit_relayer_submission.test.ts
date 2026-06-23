@@ -8,13 +8,13 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 
 import {
-  DepositPoolAbi,
-  DepositPoolBytecode,
   MockVerifierAbi,
   MockVerifierBytecode,
   OxideTestERC20Abi,
   OxideTestERC20Bytecode,
+  PoolContract,
   RegistryAbi,
+  deployPool,
   deployRegistry,
   deployTeePortal,
 } from '@oxide/l1-contracts';
@@ -296,13 +296,12 @@ async function deployDepositL1(
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
   const registry = await deployRegistry(l1Client, publicClient, verifier, l1Client.account.address);
-  const depositPool = await deploy(l1Client, DepositPoolAbi, DepositPoolBytecode, [
-    Number(args.rollupVersion),
-    l1Client.account.address,
-  ]);
+  const owner = EthAddress.fromString(l1Client.account.address);
+  const depositPool = await deployPool(l1Client, EthAddress.fromString(args.aztec.rollup), owner);
+  const depositPoolAddress = depositPool.toString() as Address;
   const portal = await deployTeePortal(l1Client, {
-    owner: EthAddress.fromString(l1Client.account.address),
-    pool: EthAddress.fromString(depositPool),
+    owner,
+    pool: depositPool,
     certManager: EthAddress.fromString(verifier),
     nitroValidator: EthAddress.fromString(verifier),
     underlying: EthAddress.fromString(token),
@@ -323,22 +322,15 @@ async function deployDepositL1(
 
   await portal.initialize(args.l2Publisher, { waitForReceipt: true });
   const portalAddress = portal.address.toString() as Address;
-  await waitForL1(
-    l1Client,
-    await l1Client.writeContract({
-      address: depositPool,
-      abi: DepositPoolAbi,
-      functionName: 'registerPortal',
-      args: [token, portalAddress],
-    }),
-  );
+  const pool = new PoolContract(l1Client, depositPool);
+  await pool.registerPortal(portal.address, { waitForReceipt: true });
   await waitForL1(
     l1Client,
     await l1Client.writeContract({
       address: registry,
       abi: RegistryAbi,
       functionName: 'resolverSignup',
-      args: [{ stealthPublicKey: { x: 1n, y: 2n }, url: RESOLVER_URL, depositPool }],
+      args: [{ stealthPublicKey: { x: 1n, y: 2n }, url: RESOLVER_URL, depositPool: depositPoolAddress }],
     }),
   );
 
@@ -346,7 +338,7 @@ async function deployDepositL1(
     token,
     verifier,
     registry,
-    depositPool,
+    depositPool: depositPoolAddress,
     portal: portalAddress,
     resolver: l1Client.account.address,
   };
