@@ -2,7 +2,7 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { RegistryAbi } from '@oxide/l1-contracts';
 
-import type { Address, PublicClient } from 'viem';
+import type { PublicClient, Address as ViemAddress } from 'viem';
 
 import { LogCursorSources, type StateStore } from '../state/types.js';
 
@@ -68,7 +68,7 @@ export class ResolverRegistryReader {
 
     const byPool = new Map<string, Set<string>>();
     for (const resolver of resolvers) {
-      const entry = await this.readResolver(resolver as Address);
+      const entry = await this.readResolver(resolver as ViemAddress);
       if (!entry) {
         continue;
       }
@@ -125,7 +125,7 @@ export class ResolverRegistryReader {
     return next > head ? head + 1n : next;
   }
 
-  private async readResolver(resolver: Address): Promise<{ depositPool: string } | undefined> {
+  private async readResolver(resolver: ViemAddress): Promise<{ depositPool: string } | undefined> {
     const entry = await this.deps.publicClient.readContract({
       address: this.deps.registry.toString(),
       abi: RegistryAbi,

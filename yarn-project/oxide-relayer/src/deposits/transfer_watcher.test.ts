@@ -33,11 +33,14 @@ function fakeClient(head: bigint, canned: ReturnType<typeof transfer>[], balance
     getBlockNumber: jest.fn(() => Promise.resolve(head)),
     readContract: jest.fn(({ args }: { args: [string] }) => Promise.resolve(balances[args[0].toLowerCase()] ?? 0n)),
     getContractEvents: jest.fn(
-      ({ args, fromBlock, toBlock }: { args: { to: string[] }; fromBlock: bigint; toBlock: bigint }) => {
-        const wanted = new Set(args.to.map(a => a.toLowerCase()));
+      ({ args, fromBlock, toBlock }: { args?: { to: string[] }; fromBlock: bigint; toBlock: bigint }) => {
+        const wanted = args ? new Set(args.to.map(a => a.toLowerCase())) : undefined;
         return Promise.resolve(
           canned.filter(
-            l => wanted.has(l.args.to.toLowerCase()) && l.blockNumber >= fromBlock && l.blockNumber <= toBlock,
+            l =>
+              (!wanted || wanted.has(l.args.to.toLowerCase())) &&
+              l.blockNumber >= fromBlock &&
+              l.blockNumber <= toBlock,
           ),
         );
       },
@@ -152,6 +155,7 @@ describe('SipaTransferWatcher', () => {
         store.listSipaSweepTriggers({ depositAddress: sipa, token: TOKEN.toString() }),
       ).resolves.toMatchObject([{ source: 'transfer', block: 11n, txHash: `0x${'ab'.repeat(32)}`, logIndex: 0 }]);
       expect(client.getContractEvents).toHaveBeenCalledWith(expect.objectContaining({ fromBlock: 11n, toBlock: 12n }));
+      expect(client.getContractEvents.mock.calls[0][0].args).toBeUndefined();
 
       const cursor = await store.getL1Cursor({
         source: LogCursorSources.l1TransferDiscovery,
@@ -195,6 +199,49 @@ describe('SipaTransferWatcher', () => {
       await expect(
         store.listSipaSweepTriggers({ depositAddress: sipa, token: TOKEN.toString() }),
       ).resolves.toMatchObject([{ source: 'transfer', block: 11n, txHash: `0x${'ab'.repeat(32)}`, logIndex: 0 }]);
+    });
+  });
+
+  it('persists progress after each successful fixed window before surfacing a later scan error', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSipa(KNOWN_SIPA);
+      await store.upsertL1Cursor({
+        source: LogCursorSources.l1TransferDiscovery,
+        networkName: 'anvil',
+        address: TOKEN,
+        blockNumber: 10n,
+      });
+
+      const client = {
+        getBlockNumber: jest.fn(() => Promise.resolve(12n)),
+        readContract: jest.fn(() => Promise.resolve(0n)),
+        getContractEvents: jest.fn(({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) => {
+          if (fromBlock === 11n && toBlock === 11n) {
+            return Promise.resolve([]);
+          }
+          throw new Error('backend down');
+        }),
+      } as any;
+
+      await expect(
+        new SipaTransferWatcher({
+          publicClient: client,
+          store,
+          token: TOKEN,
+          chainId: 1n,
+          networkName: 'anvil',
+          logWindow: 1n,
+        }).runOnce(),
+      ).rejects.toThrow('backend down');
+
+      const cursor = await store.getL1Cursor({
+        source: LogCursorSources.l1TransferDiscovery,
+        networkName: 'anvil',
+        address: TOKEN,
+      });
+      expect(cursor?.blockNumber).toBe(11n);
+      expect(client.getContractEvents).toHaveBeenCalledWith(expect.objectContaining({ fromBlock: 11n, toBlock: 11n }));
+      expect(client.getContractEvents).toHaveBeenCalledWith(expect.objectContaining({ fromBlock: 12n, toBlock: 12n }));
     });
   });
 });

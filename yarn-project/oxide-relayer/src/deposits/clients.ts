@@ -1,17 +1,22 @@
 import type { AztecNode } from '@aztec/aztec.js/node';
-import { getPublicClient } from '@aztec/ethereum/client';
+import { getPublicClient as createPublicClient } from '@aztec/ethereum/client';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
-export interface DepositL1 {
-  publicClient: ViemPublicClient;
-  chainId: bigint;
-}
-
-/** Build a read-only L1 client, taking the L1 chain id from the node so the two agree. */
-export async function buildDepositL1(l1RpcUrl: string, node: AztecNode): Promise<DepositL1> {
+/** Read-only L1 client for deposit watchers; chain id comes from the node and must match the RPC. */
+export async function getL1PublicClient(
+  l1RpcUrl: string,
+  node: AztecNode,
+): Promise<{ publicClient: ViemPublicClient; chainId: bigint }> {
   const info = await node.getNodeInfo();
-  const publicClient = getPublicClient({ l1RpcUrls: [l1RpcUrl], l1ChainId: info.l1ChainId });
-  return { publicClient, chainId: BigInt(info.l1ChainId) };
+  const expectedChainId = info.l1ChainId;
+  const publicClient = createPublicClient({ l1RpcUrls: [l1RpcUrl], l1ChainId: expectedChainId });
+  const rpcChainId = await publicClient.getChainId();
+  if (rpcChainId !== expectedChainId) {
+    throw new Error(
+      `L1 RPC at ${l1RpcUrl} reports chain id ${rpcChainId}, but Aztec node reports l1ChainId ${expectedChainId}`,
+    );
+  }
+  return { publicClient, chainId: BigInt(expectedChainId) };
 }
 
 const KNOWN_L1_NETWORKS: Record<string, string> = { '1': 'mainnet', '11155111': 'sepolia', '31337': 'anvil' };

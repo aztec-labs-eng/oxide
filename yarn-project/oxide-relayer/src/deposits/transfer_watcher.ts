@@ -6,7 +6,16 @@ import type { Address, PublicClient } from 'viem';
 
 import { type L1LogCursor, LogCursorSources, type PendingSipaSweep, type StateStore } from '../state/types.js';
 
-const DEFAULT_LOG_WINDOW = 10_000n;
+const DEFAULT_LOG_WINDOW = 50n;
+
+type TransferLog = {
+  transactionHash: `0x${string}` | null;
+  blockNumber: bigint | null;
+  logIndex: number | null;
+  args: {
+    to?: Address;
+  };
+};
 
 export interface SipaTransferWatcherDeps {
   publicClient: PublicClient;
@@ -51,7 +60,7 @@ export class SipaTransferWatcher {
       return observed;
     }
 
-    // Forward scan the new range for every known SIPA.
+    // Forward scan token transfers and match watched SIPAs locally.
     const from = cursor.blockNumber + 1n;
     if (head >= from) {
       observed += await this.scanRange(allAddresses, from, head);
@@ -94,37 +103,57 @@ export class SipaTransferWatcher {
 
   private async scanRange(toAddresses: Address[], fromBlock: bigint, toBlock: bigint): Promise<number> {
     const window = this.deps.logWindow ?? DEFAULT_LOG_WINDOW;
+    const watched = new Set(toAddresses.map(a => a.toLowerCase()));
     let inserted = 0;
     for (let lo = fromBlock; lo <= toBlock; lo += window) {
       const hi = lo + window - 1n > toBlock ? toBlock : lo + window - 1n;
-      const logs = await this.deps.publicClient.getContractEvents({
-        address: this.deps.token.toString(),
-        abi: OxideTestERC20Abi,
-        eventName: 'Transfer',
-        args: { to: toAddresses },
-        fromBlock: lo,
-        toBlock: hi,
-      });
-      for (const log of logs) {
-        if (log.transactionHash === null || log.blockNumber === null || log.logIndex === null) {
-          continue;
-        }
-        const target = this.pendingTarget(log.args.to!);
-        await this.deps.store.upsertPendingSipaSweep(target, { wake: true });
-        await this.deps.store.recordSipaSweepTrigger({
-          triggerId: `transfer:${this.deps.chainId}:${log.transactionHash}:${log.logIndex}`,
-          depositAddress: target.depositAddress,
-          token: target.token,
-          source: 'transfer',
-          chainId: this.deps.chainId,
-          block: log.blockNumber,
-          txHash: log.transactionHash,
-          logIndex: log.logIndex,
-        });
-        inserted++;
-      }
+      inserted += await this.scanWindow(watched, lo, hi);
     }
     return inserted;
+  }
+
+  private async scanWindow(watched: Set<string>, fromBlock: bigint, toBlock: bigint): Promise<number> {
+    const logs = await this.fetchTransferLogs(fromBlock, toBlock);
+    const inserted = await this.recordWatchedTransfers(watched, logs);
+    await this.advanceCursor(toBlock);
+    return inserted;
+  }
+
+  private async recordWatchedTransfers(watched: Set<string>, logs: TransferLog[]): Promise<number> {
+    let inserted = 0;
+    for (const log of logs) {
+      if (log.transactionHash === null || log.blockNumber === null || log.logIndex === null) {
+        continue;
+      }
+      const recipient = log.args.to;
+      if (!recipient || !watched.has(recipient.toLowerCase())) {
+        continue;
+      }
+      const target = this.pendingTarget(recipient);
+      await this.deps.store.upsertPendingSipaSweep(target, { wake: true });
+      await this.deps.store.recordSipaSweepTrigger({
+        triggerId: `transfer:${this.deps.chainId}:${log.transactionHash}:${log.logIndex}`,
+        depositAddress: target.depositAddress,
+        token: target.token,
+        source: 'transfer',
+        chainId: this.deps.chainId,
+        block: log.blockNumber,
+        txHash: log.transactionHash,
+        logIndex: log.logIndex,
+      });
+      inserted++;
+    }
+    return inserted;
+  }
+
+  private async fetchTransferLogs(fromBlock: bigint, toBlock: bigint): Promise<TransferLog[]> {
+    return await this.deps.publicClient.getContractEvents({
+      address: this.deps.token.toString(),
+      abi: OxideTestERC20Abi,
+      eventName: 'Transfer',
+      fromBlock,
+      toBlock,
+    });
   }
 
   private pendingTarget(depositAddress: Address): PendingSipaSweep {
