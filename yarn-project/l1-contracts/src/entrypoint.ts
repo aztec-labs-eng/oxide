@@ -29,7 +29,8 @@ function packHiLo(hi: bigint, lo: bigint): Hex {
 }
 
 /// Builds a `PackedUserOperation` with an empty signature, ready to hash and sign. Gas limits default
-/// high enough to cover on-chain P-256/WebAuthn verification. Pass `paymasterAndData` to have a
+/// to measured costs plus headroom: WebAuthn/P-256 validation via the EIP-7951 precompile is ~20k, so
+/// 150k covers it with prefund-transfer and EntryPoint overhead. Pass `paymasterAndData` to have a
 /// paymaster sponsor the op instead of the account paying from its own balance/deposit.
 export function buildUserOp(params: {
   sender: Address;
@@ -39,8 +40,8 @@ export function buildUserOp(params: {
   paymasterAndData?: Hex;
 }): PackedUserOperation {
   const gas = params.gas ?? {};
-  const verificationGasLimit = gas.verificationGasLimit ?? 2_000_000n;
-  const callGasLimit = gas.callGasLimit ?? 1_000_000n;
+  const verificationGasLimit = gas.verificationGasLimit ?? 150_000n;
+  const callGasLimit = gas.callGasLimit ?? 300_000n;
   const maxPriorityFeePerGas = gas.maxPriorityFeePerGas ?? 1_000_000_000n;
   const maxFeePerGas = gas.maxFeePerGas ?? 2_000_000_000n;
   return {

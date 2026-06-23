@@ -1,6 +1,6 @@
 import {
-  OxideAccountAbi,
   type Call,
+  OxideAccountAbi,
   type PackedUserOperation,
   type R1KeyArg,
   accountAddress,
@@ -115,13 +115,12 @@ describe('account e2e', () => {
     // go into the paymaster hash and the paymasterData, or the recovered signer won't match.
     const validUntil = 0n;
     const validAfter = 0n;
-    const pmGas = { ver: 1_000_000n, post: 1_000_000n };
+    const pmGas = { ver: 100_000n, post: 50_000n };
 
     const userOp = buildUserOp({
       sender: account,
       nonce,
       callData,
-      gas: { verificationGasLimit: 10_000_000n },
       paymasterAndData: packPaymasterAndData(
         paymaster,
         pmGas.ver,

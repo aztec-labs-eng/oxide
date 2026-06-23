@@ -29,6 +29,8 @@ export default async function globalSetup(): Promise<void> {
       '31337',
       '--slots-in-an-epoch',
       '1',
+      '--hardfork',
+      'osaka',
     ],
     {
       stdio: ['ignore', 'pipe', 'pipe'],
