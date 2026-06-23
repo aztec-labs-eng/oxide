@@ -117,7 +117,7 @@ Operator-local runtime config includes:
 - deposit policy: resolver scope and resolver allowlist
 - refund intake: optional bundle source
 
-The deposit SubsidyManager is operator-local. The submitter passes it to `SIPA.sweep` and consults its subsidy balance when simulating deploy-and-sweep profitability. The sender-funded deposit fee is resolver policy: each SIPA points at the resolver-owned `DepositFeeStore` selected during resolution, and the Pool reads the current per-token fee from that store at sweep time. Withdrawal and refund Pool calls use the same caller-selected SubsidyManager pattern.
+The sender-funded deposit fee is resolver policy: each SIPA points at the resolver-owned `DepositFeeStore` selected during resolution, and the Pool reads the current per-token fee from that store at sweep time. Withdrawal and refund Pool calls use the same caller-selected SubsidyManager pattern.
 
 `resolverScope` controls which resolver entries the relayer serves:
 
