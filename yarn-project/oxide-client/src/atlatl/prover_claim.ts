@@ -28,7 +28,7 @@ const WITHDRAW_CONTENT_TUPLE = {
   ],
 } as const;
 
-// `ProverClaimArgs` is the standalone-tuple shape `validateProverClaimContext` decodes when the
+// `ProverClaimArgs` is the standalone-tuple shape `consumeProverClaimContext` decodes when the
 // claim selector is `withdraw`. The on-chain prover-claim path doesn't need the outbox sibling
 // path here (the Pool carries it on the outer `ProverClaim.path` field) so the tuple omits it.
 const PROVER_CLAIM_ARGS_ABI = [
@@ -168,7 +168,7 @@ function encodeProverClaimData(args: {
 }
 
 /** Build a `Pool.processProverClaims` request for a single frozen withdrawal — the
- *  `refundWithdrawal` branch of the Portal's `validateProverClaimContext` dispatch. Requires the
+ *  `refundWithdrawal` branch of the Portal's `consumeProverClaimContext` dispatch. Requires the
  *  Portal to be frozen and the claim's epoch to equal the freeze epoch. `archiveRoot` must be the
  *  freeze archive (typically `portal.getFreezeArchive()`), since the TEE signs the finalisation
  *  against that snapshot. `frozenPath` is the membership proof of the message under the per-epoch

@@ -16,7 +16,7 @@ contract UserUpdatesTest is RegistryTestBase {
 
   function test_updateL2Address_updatesStateAndEmits() public {
     bytes32 newL2 = keccak256("alice-l2-v2");
-    uint32 newVersion = ROLLUP_VERSION + 1;
+    uint256 newVersion = ROLLUP_VERSION + 1;
 
     vm.expectEmit(address(registry));
     emit Registry.UserL2AddressChange(userAddr, USER_L2_ADDRESS, newL2, ROLLUP_VERSION, newVersion);

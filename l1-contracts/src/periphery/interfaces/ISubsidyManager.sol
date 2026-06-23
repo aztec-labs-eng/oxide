@@ -27,6 +27,9 @@ interface ISubsidyManager {
     view
     returns (uint256);
 
+  /// @notice Extra subsidy to top up a deposit's relayer reward beyond the sender-funded `_fee`.
+  function depositSubsidy(address _portal, IERC20 _token, uint256 _fee) external view returns (uint256);
+
   /// @notice Pay accumulated subsidy out of the SubsidyManager to `_to`. The Pool calls this once
   ///         per batch with the per-token totals it accrued through `withdrawalSubsidy` /
   ///         `proverSubsidy`.

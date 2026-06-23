@@ -13,7 +13,7 @@ export type K1PointArg = { x: bigint; y: bigint };
 export type UserArg = {
   nameHash: Hex;
   l2Address: Hex;
-  rollupVersion: number;
+  rollupVersion: bigint;
   stealthPublicKey: K1PointArg;
   resolver: Address;
 };
@@ -26,7 +26,6 @@ export type ResolverSignupArg = {
   stealthPublicKey: K1PointArg;
   url: string;
   depositPool: Address;
-  subsidyManager: Address;
 };
 export type NameClaimTypedDataArgs = {
   chainId: bigint | number;
@@ -138,15 +137,14 @@ export async function predictDepositAddress(
   registry: Address,
   recipientHash: Hex,
   recoveryAddress: Address,
-  rollupVersion: number,
+  rollupVersion: bigint,
   depositPool: Address,
-  subsidyManager: Address,
 ): Promise<Address> {
   return (await publicClient.readContract({
     address: registry,
     abi: RegistryAbi,
     functionName: 'predictDepositAddress',
-    args: [recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager],
+    args: [recipientHash, recoveryAddress, rollupVersion, depositPool],
   } as any)) as Address;
 }
 

@@ -40,7 +40,7 @@ import { foundry } from 'viem/chains';
 
 import { bytes32, expectOffchainLookup, rpcUrl } from './utils.js';
 
-const ROLLUP_VERSION = 7;
+const ROLLUP_VERSION = 7n;
 const SECONDS_PER_DAY = 86_400n;
 
 const DEPLOYER_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
@@ -75,14 +75,12 @@ describe('name resolution e2e', () => {
     const verifierAddress = await deployResolverVerifier(deployerWallet, publicClient);
     const depositPoolAddress = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
     const registryAddress = await deployRegistry(deployerWallet, publicClient, verifierAddress, domainOwner.address);
-    const subsidyManager = deployer.address;
 
     const resolverPublicKey = Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(CIRCUIT_RESOLVER_PRIVATE_KEY, false));
     await resolverSignup(deployerWallet, publicClient, registryAddress, {
       stealthPublicKey: resolverPublicKey.toCoordinates(),
       url: RESOLVER_URL,
       depositPool: depositPoolAddress,
-      subsidyManager,
     });
 
     // The user is keyed by its own address; the domain owner authorizes that address to claim the name.
@@ -153,7 +151,6 @@ describe('name resolution e2e', () => {
       recoveryAddress,
       ROLLUP_VERSION,
       depositPoolAddress,
-      subsidyManager,
     );
 
     expect(depositAddress.toLowerCase()).toBe(predictedDepositAddress.toLowerCase());
