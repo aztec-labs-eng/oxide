@@ -34,27 +34,10 @@ export type ResolutionRecord = {
   publishTxHash?: string;
 };
 
-/** Serializes read-modify-write per key so concurrent requests can't reuse a nonce. */
-class KeyedMutex {
-  private readonly tails = new Map<string, Promise<unknown>>();
-
-  run<T>(key: string, task: () => Promise<T>): Promise<T> {
-    const prev = this.tails.get(key) ?? Promise.resolve();
-    const next = prev.then(task, task);
-    this.tails.set(
-      key,
-      next.catch(() => undefined),
-    );
-    return next;
-  }
-}
-
 /** Days to keep behind the current day before pruning stale nonce counters and never-funded resolutions. */
 const EXPIRATION_TIME_DAYS = 1;
 
 export class ResolverStore {
-  private readonly nonceMutex = new KeyedMutex();
-
   private constructor(
     private readonly store: AztecLMDBStoreV2,
     readonly nonces: AztecAsyncMap<string, number>,
@@ -80,10 +63,13 @@ export class ResolverStore {
     return ResolverStore.#wrap(await openTmpStore('resolver-service', true));
   }
 
-  /** Atomically allocates the next nonce for `(userIdentifier, day)`, starting at 0. */
+  /** Allocates the next nonce for `(userIdentifier, day)`, starting at 0. */
   nextNonce(userIdentifier: Hex, day: number): Promise<number> {
     const key = `${userIdentifier}:${day}`;
-    return this.nonceMutex.run(key, async () => {
+    // The read-modify-write runs in one store transaction so concurrent gateway requests for the same key can't be
+    // handed the same nonce — duplicates would derive the same SIPA, colliding two resolutions on one deposit address
+    // and breaking unlinkability.
+    return this.store.transactionAsync(async () => {
       const current = (await this.nonces.getAsync(key)) ?? 0;
       if (current >= MAX_NONCE) {
         throw new Error(`nonce space exhausted for ${key}`);
@@ -93,7 +79,10 @@ export class ResolverStore {
     });
   }
 
-  /** Entry point of the resolution lifecycle: inserts a record as UNFUNDED. State then advances only via the flips. */
+  /**
+   * Entry point of the resolution lifecycle: inserts a record as UNFUNDED. State then advances only via the flips or
+   * the revert.
+   */
   async putResolution(record: Omit<ResolutionRecord, 'sipaState'>): Promise<void> {
     await this.#writeResolution({ ...record, sipaState: SIPAState.UNFUNDED });
   }

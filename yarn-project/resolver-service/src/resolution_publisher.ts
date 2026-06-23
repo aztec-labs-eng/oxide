@@ -34,6 +34,7 @@ export class ResolutionPublisher {
     const info = await node.getNodeInfo();
     const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: info.realProofs } });
 
+    // TODO(benesjan): We use SponsoredFPC here. What should we use in production? Will we need to bridge juice?
     const fpcInstance = await getContractInstanceFromInstantiationParams(SponsoredFPCContract.artifact, {
       salt: new Fr(SPONSORED_FPC_SALT),
     });
@@ -44,6 +45,10 @@ export class ResolutionPublisher {
       Fr.fromString(this.config.accountSecret),
       Fr.fromString(this.config.accountSalt),
     );
+
+    // If the SchnorrAccount was not yet initialized we'll initialize it.
+    // TODO(benesjan): In prod we will most likely just want to error out here if the resolver's account was not
+    // initialized.
     const { initializationStatus } = await wallet.getContractMetadata(account.address);
     if (initializationStatus !== ContractInitializationStatus.INITIALIZED) {
       this.log.info(`deploying resolver L2 account ${account.address} (sponsored)`);
@@ -52,6 +57,7 @@ export class ResolutionPublisher {
       await deployMethod.send({ from: NO_FROM, fee: { paymentMethod: this.paymentMethod } });
     }
 
+    // Register the publisher contract in resolver's wallet.
     const publisherInstance = await node.getContract(this.config.publisherAddress);
     if (!publisherInstance) {
       throw new Error(`Publisher not registered at ${this.config.publisherAddress}`);
