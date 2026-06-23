@@ -220,10 +220,7 @@ export class SqliteStateStore implements StateStore {
    * Idempotent target insert. Balance bootstraps preserve an existing retry backoff, while transfer triggers can wake a
    * backed-off target by clearing `next_check_at` and `last_reason`.
    */
-  async upsertPendingSipaSweep(
-    sweep: PendingSipaSweep,
-    opts: UpsertPendingSipaSweepOptions = {},
-  ): Promise<void> {
+  async upsertPendingSipaSweep(sweep: PendingSipaSweep, opts: UpsertPendingSipaSweepOptions = {}): Promise<void> {
     const wake = opts.wake ? 1 : 0;
     const now = iso(sweep.updatedAt ?? new Date());
     const createdAt = iso(sweep.createdAt ?? new Date());
