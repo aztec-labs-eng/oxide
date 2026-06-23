@@ -1,4 +1,5 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { Buffer32 } from '@aztec/foundation/buffer';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -18,7 +19,7 @@ const KNOWN_SIPA: KnownSIPA = {
   registry: EthAddress.random(),
   l2Publisher: AztecAddress.fromString(`0x${'22'.repeat(32)}`),
   l2LogId: '5:0xtx:0',
-  recipientHash: `0x${'ab'.repeat(32)}`,
+  recipientHash: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
   recoveryAddress: EthAddress.random(),
   rollupVersion: 4n,
   depositPool: EthAddress.random(),

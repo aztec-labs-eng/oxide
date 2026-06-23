@@ -2,6 +2,9 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 import { getPublicClient as createPublicClient } from '@aztec/ethereum/client';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
+/** Block window for chunked L1 `eth_getLogs` scans (registry discovery). */
+export const DEFAULT_L1_LOG_WINDOW = 10_000n;
+
 /** Read-only L1 client for deposit watchers; chain id comes from the node and must match the RPC. */
 export async function getL1PublicClient(
   l1RpcUrl: string,
