@@ -72,7 +72,7 @@ export function encodeUserSignup(user: UserArg, domainAuth: DomainAuthArg): Hex 
   return encodeFunctionData({ abi: RegistryAbi, functionName: 'userSignup', args: [user, domainAuth] });
 }
 
-export function encodeUpdateUserL2Address(l2Address: Hex, rollupVersion: number): Hex {
+export function encodeUpdateUserL2Address(l2Address: Hex, rollupVersion: bigint): Hex {
   return encodeFunctionData({
     abi: RegistryAbi,
     functionName: 'updateUserL2Address',
