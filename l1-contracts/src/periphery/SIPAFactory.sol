@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {Create2} from "@oz/utils/Create2.sol";
+import {Create2} from "@openzeppelin/contracts/utils/Create2.sol";
 import {SIPA} from "./SIPA.sol";
 
 /// @notice CREATE2 derivation and deployment for `SIPA` instances.  Kept as library out of Registry in order

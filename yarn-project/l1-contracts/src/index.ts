@@ -49,8 +49,16 @@ export { type ProcessWithdrawalRequest, type ProverClaim, type RewardContext, Po
 
 // Periphery: name registry + stealth-deposit resolver.
 export {
+  EntryPointAbi,
+  EntryPointBytecode,
+  VerifyingPaymasterAbi,
+  VerifyingPaymasterBytecode,
   MockDepositPoolAbi,
   MockDepositPoolBytecode,
+  OxideAccountAbi,
+  OxideAccountBytecode,
+  OxideAccountFactoryAbi,
+  OxideAccountFactoryBytecode,
   RegistryAbi,
   RegistryBytecode,
   ResolverVerifierAbi,
@@ -61,7 +69,10 @@ export {
 } from './artifacts.js';
 export {
   deployContract,
+  deployEntryPoint,
+  deployVerifyingPaymaster,
   deployMockDepositPool,
+  deployOxideAccountFactory,
   deployRegistry,
   deployResolverVerifier,
   deployZKTranscriptLib,
@@ -70,8 +81,13 @@ export {
 export type { LinkLibraries, LinkReferences } from './deploy/index.js';
 export {
   buildNameClaimTypedData,
-  computeUserSignupChallenge,
   encodeResolve,
+  encodeUpdateUserL2Address,
+  encodeUpdateUserNameHash,
+  encodeUpdateUserResolver,
+  encodeUpdateUserStealthPublicKey,
+  encodeUserSignup,
+  getUser,
   predictDepositAddress,
   resolverSignup,
   resolveName,
@@ -79,14 +95,45 @@ export {
   userSignup,
 } from './registry.js';
 export type {
-  AuthKeyArg,
   DomainAuthArg,
   K1PointArg,
   NameClaimTypedData,
   NameClaimTypedDataArgs,
-  R1PointArg,
   ResolverSignupArg,
   UserArg,
-  UserSignupChallengeArgs,
-  WebAuthnAuthArg,
 } from './registry.js';
+// ERC-4337 account: a user's stable identity, deployed by a CREATE2 factory.
+export {
+  type AuthKeyEntry,
+  type Call,
+  type R1KeyArg,
+  type WebAuthnAuthArg,
+  accountAddress,
+  buildDeployDigest,
+  buildUpgradeDigest,
+  deployAccount,
+  encodeExecuteBatch,
+  encodeUserOpSignature,
+  getAuthKeyCount,
+  getAuthKeys,
+  getBootstrapOwner,
+  isUpgraded,
+  upgradeToR1,
+} from './account.js';
+// ERC-4337 EntryPoint: UserOp construction + submission.
+export {
+  type PackedUserOperation,
+  type UserOpGas,
+  buildUserOp,
+  getAccountNonce,
+  getUserOpHash,
+  handleOps,
+} from './entrypoint.js';
+// Verifying paymaster: signature-gated sponsorship.
+export {
+  encodeVerifyingPaymasterData,
+  fundPaymaster,
+  getPaymasterDeposit,
+  getPaymasterHash,
+  packPaymasterAndData,
+} from './paymaster.js';

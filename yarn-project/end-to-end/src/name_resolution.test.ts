@@ -4,7 +4,6 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import {
   type UserArg,
   buildNameClaimTypedData,
-  computeUserSignupChallenge,
   deployMockDepositPool,
   deployRegistry,
   deployResolverVerifier,
@@ -33,26 +32,25 @@ import {
   keccak256,
   parseAbi,
   parseAbiParameters,
-  stringToHex,
   toBytes,
   toFunctionSelector,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
-import { bytes32, expectOffchainLookup, p256PublicKey, webAuthnSign } from './utils.js';
+import { bytes32, expectOffchainLookup, rpcUrl } from './utils.js';
 
 const ROLLUP_VERSION = 7;
-const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
 const SECONDS_PER_DAY = 86_400n;
 
 const DEPLOYER_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
+// Anvil account [1] — a funded EOA that acts as the user's identity in the Registry.
+const USER_PRIVATE_KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
 const DOMAIN_OWNER_PRIVATE_KEY = '0x5de4111a61a263f3b1036667d674c8d5fdf8bde79c046129b6f0718288d67e0d';
 
 const RESOLVER_URL = 'https://gateway.example.com/resolve';
 const NAME = '0x05616c696365056f7869646503657468' as Hex;
 const NAME_HASH = keccak256(toBytes('namehash(alice.oxide.eth)'));
-const USER_IDENTIFIER = bytes32(0xa11cen);
 const USER_L2_ADDRESS = AztecAddress.fromBigInt(0x0ead00000000000000000000000000000000000000000000000000000000bee0n);
 const USER_PUBLIC_KEY = new Secp256k1Point(
   0x88e2ddeb04657dbd0edadf9c1f98da3b3895faa1f00527934dd35d17542ffe9bn,
@@ -66,16 +64,13 @@ const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (a
 
 describe('name resolution e2e', () => {
   test('resolves a registered name with the real Registry and resolver circuit proof', async () => {
-    const rpcUrl = process.env.ANVIL_RPC_URL;
-    if (!rpcUrl) {
-      throw new Error('ANVIL_RPC_URL was not set by global setup');
-    }
-
     const deployer = privateKeyToAccount(DEPLOYER_PRIVATE_KEY);
+    const user = privateKeyToAccount(USER_PRIVATE_KEY);
     const resolverAccount = deployer;
     const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PRIVATE_KEY);
-    const publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl), ccipRead: false });
-    const deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
+    const publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl()), ccipRead: false });
+    const deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl()) });
+    const userWallet = createWalletClient({ account: user, chain: foundry, transport: http(rpcUrl()) });
 
     const verifierAddress = await deployResolverVerifier(deployerWallet, publicClient);
     const depositPoolAddress = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
@@ -90,25 +85,15 @@ describe('name resolution e2e', () => {
       subsidyManager,
     });
 
-    const p256PrivateKey = hashToScalar('p256-key-1', P256_N);
-    const authKey = p256PublicKey(p256PrivateKey);
-    const user: UserArg = {
+    // The user is keyed by its own address; the domain owner authorizes that address to claim the name.
+    const userRecord: UserArg = {
       nameHash: NAME_HASH,
       l2Address: USER_L2_ADDRESS.toString() as Hex,
       rollupVersion: ROLLUP_VERSION,
       stealthPublicKey: USER_PUBLIC_KEY.toCoordinates(),
-      authKeys: [{ key: authKey, metadata: stringToHex('passkey:alice') }],
       resolver: resolverAccount.address,
     };
     const deadline = (await publicClient.getBlock()).timestamp + 1_000n;
-    const signupChallenge = computeUserSignupChallenge({
-      chainId: foundry.id,
-      registry: registryAddress,
-      userIdentifier: USER_IDENTIFIER,
-      user,
-      deadline,
-    });
-    const webAuthn = webAuthnSign(p256PrivateKey, signupChallenge);
     const domainNonce = 1n;
     const domainAuth = {
       nonce: domainNonce,
@@ -118,22 +103,13 @@ describe('name resolution e2e', () => {
           chainId: foundry.id,
           registry: registryAddress,
           nameHash: NAME_HASH,
-          key: authKey,
+          userAddress: user.address,
           nonce: domainNonce,
           deadline,
         }),
       ),
     };
-    await userSignup(
-      deployerWallet,
-      publicClient,
-      registryAddress,
-      USER_IDENTIFIER,
-      user,
-      deadline,
-      webAuthn,
-      domainAuth,
-    );
+    await userSignup(userWallet, publicClient, registryAddress, userRecord, domainAuth);
 
     const resolveData = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [NAME_HASH] });
     const offchainLookup = await expectOffchainLookup(publicClient, registryAddress, NAME, resolveData);
@@ -182,12 +158,4 @@ describe('name resolution e2e', () => {
 
     expect(depositAddress.toLowerCase()).toBe(predictedDepositAddress.toLowerCase());
   });
-
-  function hashToScalar(label: string, modulus: bigint): bigint {
-    const scalar = BigInt(keccak256(toBytes(label))) % modulus;
-    if (scalar === 0n) {
-      return 1n;
-    }
-    return scalar;
-  }
 });

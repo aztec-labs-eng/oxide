@@ -26,6 +26,10 @@ export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertMana
 export { MockDepositPoolAbi, MockDepositPoolBytecode } from './abis/MockDepositPool.js';
 export { RegistryAbi, RegistryBytecode, RegistryLinkReferences } from './abis/Registry.js';
 export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
+export { OxideAccountAbi, OxideAccountBytecode } from './abis/OxideAccount.js';
+export { OxideAccountFactoryAbi, OxideAccountFactoryBytecode } from './abis/OxideAccountFactory.js';
+export { EntryPointAbi, EntryPointBytecode } from './abis/EntryPoint.js';
+export { VerifyingPaymasterAbi, VerifyingPaymasterBytecode } from './abis/VerifyingPaymaster.js';
 export {
   ResolverVerifierAbi,
   ResolverVerifierBytecode,

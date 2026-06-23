@@ -1,5 +1,5 @@
 import { resolveName } from '@oxide/l1-contracts';
-import type { R1PointArg, WebAuthnAuthArg } from '@oxide/l1-contracts';
+import type { R1KeyArg, WebAuthnAuthArg } from '@oxide/l1-contracts';
 
 import { p256 } from '@noble/curves/p256';
 import { createHash } from 'node:crypto';
@@ -54,11 +54,11 @@ export function webAuthnSign(privateKey: bigint, challenge: Hex): WebAuthnAuthAr
   };
 }
 
-export function p256PublicKey(privateKey: bigint): R1PointArg {
+export function p256R1Key(privateKey: bigint): R1KeyArg {
   const publicKey = p256.getPublicKey(privateKey, false);
   return {
-    x: BigInt(bytesToHex(publicKey.subarray(1, 33))),
-    y: BigInt(bytesToHex(publicKey.subarray(33, 65))),
+    qx: bytes32(BigInt(bytesToHex(publicKey.subarray(1, 33)))),
+    qy: bytes32(BigInt(bytesToHex(publicKey.subarray(33, 65)))),
   };
 }
 
@@ -85,4 +85,17 @@ function findDecodedError(err: unknown): DecodedContractError {
 
 function sha256(data: Uint8Array): Buffer {
   return createHash('sha256').update(data).digest();
+}
+
+export function rpcUrl(): string {
+  const url = process.env.ANVIL_RPC_URL;
+  if (!url) {
+    throw new Error('ANVIL_RPC_URL was not set by global setup');
+  }
+  return url;
+}
+
+export function hashToScalar(label: string, modulus: bigint): bigint {
+  const scalar = BigInt(keccak256(toBytes(label))) % modulus;
+  return scalar === 0n ? 1n : scalar;
 }

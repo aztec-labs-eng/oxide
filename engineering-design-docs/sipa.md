@@ -44,18 +44,14 @@ A relayer looking to deposit funds for the recipient needs to construct the depo
 
 For a given ENS domain name, like zk.money, a registry contract is deployed. This registry contract stores information about `users` and `resolvers`.
 
-```solidity
-struct AuthKey {
-    R1Point key,
-    bytes metadata, // arbitrary, data availability only
-}
+A user is identified by an Ethereum address: the address of the [account contract](#account) the user controls. That address is the entry's permanent handle — the `nameHash`, L2 address, and stealth key all change over the entry's life, but the address never does. Authorization lives entirely in the account contract, so the registry holds no signing logic; it gates every update on the caller being the record's own address.
 
+```solidity
 struct User {
     nameHash: NameHash,
     l2Address: L2Address,
     rollupVersion: uint32, // To be updated in tandem with l2Address
     publicKey: K1Point, // used for stealth address derivation
-    keys: AuthKey[], // R1 keys authorized to update this entry
     resolver: address,
 }
 
@@ -66,22 +62,20 @@ struct Resolver {
     subsidyManager: address, // Funds the tip subsidy; baked into the deposit contract and passed to the pool
 }
 
-// `userIdentifier` is an arbitrary, non-repeating bytes32 chosen at entry creation. It is the
-// permanent handle for a user entry: the entry's nameHash can change, but the userIdentifier never does.
-mapping(bytes32 => User) public users; // userIdentifier => User
-mapping(NameHash => bytes32) public userIdentifiers; // nameHash => userIdentifier
+mapping(address => User) public users; // account address => User
+mapping(NameHash => address) public userByNameHash; // nameHash => account address
 mapping(address => Resolver) public resolvers;
 
 ```
 
-The `userIdentifier` exists to decouple the three things a user entry would otherwise conflate: the `nameHash`, which the user can switch as they change names; the auth keys, of which a user can hold several and add or remove over time; and a single stable handle for the entry itself. The identifier is derived from a master secret and used for nothing else, so the user keeps one durable, cross-device reference to their entry that survives any change to its name or its key set.
+A name claim — at signup or on a name change — additionally requires a domain-owner authorization: an EIP-712 secp256k1 signature by the domain owner binding the `nameHash` to the claiming address. Because only that address can issue the claim, it cannot be front-run.
 
 The registry contract performs CCIP name resolution:
 
 ```solidity
 function resolve(bytes calldata name, bytes calldata data) returns(bytes memory) {
     bytes nameHash = extractNameHash(data);
-    User storage user = this.users[this.userIdentifiers[nameHash]];
+    User storage user = this.users[this.userByNameHash[nameHash]];
     Resolver storage resolver = this.resolvers[user.resolver];
 
     bytes memory callData = abi.encodeWithSelector(IResolverService.resolve.selector, name, data);
@@ -103,7 +97,7 @@ Which triggers the sender to call the resolver url, and the sender comes back wi
 ```solidity
 function resolveWithProof(bytes calldata response, bytes calldata extraData) external view returns(bytes memory) {
     bytes nameHash = extractNameHash(data);
-    User storage user = this.users[this.userIdentifiers[nameHash]];
+    User storage user = this.users[this.userByNameHash[nameHash]];
     Resolver storage resolver = this.resolvers[user.resolver];
 
     // The user has not yet migrated to the version that the portals support
@@ -128,6 +122,14 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
 
 ```
 
+### Account
+
+A user is represented by an ERC-4337 account contract. A factory deploys it at a CREATE2 address derived solely from a seed address — an ordinary EOA the user holds — so the account address is a deterministic, stable identity for that seed. Deployment requires a secp256k1 signature from the seed, so no one else can bring a given identity into existence.
+
+The account boots controlled by the seed key, whose only power is a one-way handover: a single call, authorized by a seed signature bound to the chain and account, installs the first r1 (P-256/WebAuthn) key and permanently retires the seed key. From then on the seed key is inert — leaking it grants nothing — and r1 keys authorize everything: UserOp validation, batched execution, and adding or removing further r1 keys. The account always retains at least one r1 key.
+
+Registry updates are driven by the account as ERC-4337 user operations the r1 keys sign; the registry sees them as calls from the account's own address, satisfying its caller check. The deliberate split — a stable address with no standing authority, distinct from the rotating keys that do — means a compromised key never costs the user their identity, and a compromised seed (post-handover) costs nothing at all.
+
 ### Resolver
 
 #### Resolution
@@ -138,10 +140,10 @@ The resolver will receive a request with the registry parameters, and its job is
 
 fn resolve(&mut self, Vec<u8> data, Vec<u8> name) {
     let name_hash = extract_name_hash(data);
-    let user_identifier = contract.user_identifiers[name_hash].read();
-    let user_public_key = contract.users[user_identifier].public_key.read();
-    let user_l2_address = contract.users[user_identifier].l2_address.read();
-    let nonce = self.db.next_nonce_for(user_identifier);
+    let user_address = contract.user_by_name_hash[name_hash].read();
+    let user_public_key = contract.users[user_address].public_key.read();
+    let user_l2_address = contract.users[user_address].l2_address.read();
+    let nonce = self.db.next_nonce_for(user_address);
     assert(nonce < MAX_NONCE);
     let shared_secret = self.derive_shared_secret(user_public_key, self.private_key, current_day(), nonce);
 

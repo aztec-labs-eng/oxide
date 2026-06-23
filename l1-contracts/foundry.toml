@@ -14,14 +14,25 @@ libs = ['empty-lib']
 skip = ['lib/nitro-validator/**']
 auto_detect_remappings = false
 # @aztec/* sources (and their transitive OZ + forge-std deps) come from the @aztec/l1-artifacts npm
-# package, and @oz5 (OZ 5.6.1, for the audited WebAuthn) from @openzeppelin/contracts — both installed
-# into ./node_modules via yarn. Run `yarn install` in this directory before `forge build`.
-allow_paths = ['node_modules/@aztec/l1-artifacts/l1-contracts', 'node_modules/@openzeppelin/contracts']
+# package, and OZ 5.6.1 from @openzeppelin/contracts — both installed into ./node_modules via yarn.
+# Run `yarn install` in this directory before `forge build`.
+allow_paths = [
+  'node_modules/@aztec/l1-artifacts/l1-contracts',
+  'node_modules/@openzeppelin/contracts',
+  'node_modules/@account-abstraction/contracts',
+]
 remappings = [
+  # Aztec's own vendored OZ (v5.1), reached by @aztec/* sources and oxide code that interops with them.
   "@oz/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/contracts/",
-  # OZ 5.6.1 pinned under its own prefix (separate from Aztec's transitive v5.1 above) so the registry
-  # can use the released, audited WebAuthn.sol. The two OZ versions never exchange types, so they coexist.
-  "@oz5/=node_modules/@openzeppelin/contracts/",
+  # OZ 5.6.1 (released, audited)
+  "@openzeppelin/contracts/=node_modules/@openzeppelin/contracts/",
+  # Canonical ERC-4337 EntryPoint v0.8 + sample paymaster (test-only, deployed in e2e).
+  "@account-abstraction/contracts/=node_modules/@account-abstraction/contracts/",
+  # The Aztec sources use that SAME bare prefix but must keep their own vendored OZ (v5.1, see @oz). A
+  # context-scoped override pins their `@openzeppelin/contracts/` imports to the Aztec OZ tree (solc
+  # applies the longest-matching context), so the global mapping above never silently recompiles Aztec
+  # contracts against the wrong OZ.
+  "node_modules/@aztec/l1-artifacts/l1-contracts/:@openzeppelin/contracts/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/contracts/",
   "@core/=src/core/",
   "@periphery/=src/periphery/",
   "@generated/=src/generated/",
