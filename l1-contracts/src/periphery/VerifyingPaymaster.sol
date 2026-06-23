@@ -8,9 +8,9 @@ import {_packValidationData} from "@account-abstraction/contracts/core/Helpers.s
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 
-/// @notice Test-only verifying paymaster: sponsors a UserOp only when `paymasterData` carries a
-///         secp256k1 signature from `verifyingSigner` over `getHash(...)`. Models an off-chain
-///         sponsor that signs the ops it agrees to pay for. Fund its deposit via `deposit()`.
+/// @notice Verifying paymaster: sponsors a UserOp only when `paymasterData` carries a secp256k1
+///         signature from `verifyingSigner` over `getHash(...)`. The off-chain sponsor signs the
+///         ops it agrees to pay for. Fund its EntryPoint deposit via `deposit()`.
 ///
 ///         `paymasterData` layout (after the 52-byte paymaster + gas-limit header): validUntil(6) ++
 ///         validAfter(6) ++ signature(65).
