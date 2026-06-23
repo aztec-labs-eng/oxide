@@ -63,16 +63,16 @@ export interface BuildSweepCallParams {
 export function buildSweepCall(params: BuildSweepCallParams): SweepCall {
   const sweepData = encodeSweep(params.sweepArgs);
   if (params.deployed) {
-    return { to: params.sipa.toString() as Address, data: sweepData };
+    return { to: params.sipa.toString(), data: sweepData };
   }
 
   const calls: Aggregate3Call[] = [
     {
-      target: params.registry.toString() as Address,
+      target: params.registry.toString(),
       allowFailure: false,
       callData: encodeDeployDeposit(params.deployArgs),
     },
-    { target: params.sipa.toString() as Address, allowFailure: false, callData: sweepData },
+    { target: params.sipa.toString(), allowFailure: false, callData: sweepData },
   ];
-  return { to: params.multicall3.toString() as Address, data: encodeAggregate3(calls) };
+  return { to: params.multicall3.toString(), data: encodeAggregate3(calls) };
 }
