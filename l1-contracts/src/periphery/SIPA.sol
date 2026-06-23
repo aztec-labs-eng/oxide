@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
+import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
@@ -23,6 +24,7 @@ contract SIPA {
   address public immutable recoveryAddress;
   uint256 public immutable rollupVersion;
   IDepositPool public immutable depositPool;
+  IDepositFeeStore public immutable depositFeeStore;
 
   /// @notice Recovery nonces already spent, so a recovery signature cannot be replayed.
   mapping(bytes32 nonce => bool used) public usedNonces;
@@ -31,11 +33,18 @@ contract SIPA {
   ///         `index` is the inbox leaf index and `amount` is the amount forwarded to the portal.
   event Sweep(uint256 index, uint256 amount);
 
-  constructor(bytes32 _recipientHash, address _recoveryAddress, uint256 _rollupVersion, address _depositPool) {
+  constructor(
+    bytes32 _recipientHash,
+    address _recoveryAddress,
+    uint256 _rollupVersion,
+    address _depositPool,
+    address _depositFeeStore
+  ) {
     recipientHash = _recipientHash;
     rollupVersion = _rollupVersion;
     recoveryAddress = _recoveryAddress;
     depositPool = IDepositPool(_depositPool);
+    depositFeeStore = IDepositFeeStore(_depositFeeStore);
   }
 
   /// @notice Deposit the entire `token` balance into the portal via the deposit pool, paying `relayer` the pool's tip.
@@ -48,7 +57,7 @@ contract SIPA {
 
     IERC20(token).forceApprove(address(depositPool), balance);
     (, uint256 index, uint256 forwardedAmount) =
-      depositPool.tippedDeposit(token, relayer, balance, recipientHash, subsidyManager);
+      depositPool.tippedDeposit(token, relayer, balance, recipientHash, subsidyManager, depositFeeStore);
 
     emit Sweep(index, forwardedAmount);
   }

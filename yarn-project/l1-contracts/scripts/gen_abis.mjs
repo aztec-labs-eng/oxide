@@ -24,6 +24,7 @@ const FOUNDRY_OUT = join(L1_CONTRACTS, 'out');
 const TARGETS = {
   TEEPortal:          { root: FOUNDRY_OUT, rel: 'TEEPortal.sol/TEEPortal.json' },
   Pool:               { root: FOUNDRY_OUT, rel: 'Pool.sol/Pool.json' },
+  DepositFeeStore:    { root: FOUNDRY_OUT, rel: 'DepositFeeStore.sol/DepositFeeStore.json' },
   SubsidyManager:     { root: FOUNDRY_OUT, rel: 'SubsidyManager.sol/SubsidyManager.json' },
   MockCertManager:    { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
   MockNitroValidator: { root: FOUNDRY_OUT, rel: 'MockNitroValidator.sol/MockNitroValidator.json' },

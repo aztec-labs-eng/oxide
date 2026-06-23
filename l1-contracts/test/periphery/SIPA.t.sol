@@ -8,6 +8,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {MessageHashUtils} from "@oz/utils/cryptography/MessageHashUtils.sol";
 
 import {SIPA} from "@periphery/SIPA.sol";
+import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {ITEEPortalDeposit} from "@core/interfaces/ITEEPortalDeposit.sol";
 
@@ -58,7 +59,8 @@ contract MockDepositPool is IDepositPool {
     /* relayer */
     uint256 amount,
     bytes32 recipientHash,
-    address
+    address,
+    IDepositFeeStore
   )
     external
     override
@@ -90,7 +92,7 @@ contract SIPATest is Test {
   }
 
   function _deploy(address recoveryAddress) internal returns (SIPA) {
-    return new SIPA(RECIPIENT_HASH, recoveryAddress, ROLLUP_VERSION, address(pool));
+    return new SIPA(RECIPIENT_HASH, recoveryAddress, ROLLUP_VERSION, address(pool), makeAddr("feeStore"));
   }
 
   function test_sweepForwardsFullBalanceToPortal() public {
@@ -120,7 +122,8 @@ contract SIPATest is Test {
   function test_sweepRevertsOnRollupVersionMismatch() public {
     MockDepositPool otherPool = new MockDepositPool(portal, ROLLUP_VERSION + 1);
 
-    SIPA deposit = new SIPA(RECIPIENT_HASH, makeAddr("recovery"), ROLLUP_VERSION, address(otherPool));
+    SIPA deposit =
+      new SIPA(RECIPIENT_HASH, makeAddr("recovery"), ROLLUP_VERSION, address(otherPool), makeAddr("feeStore"));
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     vm.expectRevert(SIPA.RollupVersionMismatch.selector);

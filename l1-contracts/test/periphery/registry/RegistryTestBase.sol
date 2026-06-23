@@ -8,6 +8,7 @@ import {Base64} from "@oz5/utils/Base64.sol";
 
 import {Registry} from "@periphery/Registry.sol";
 import {MockVerifier} from "./mocks/MockVerifier.sol";
+import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
 import {MockDepositPool} from "./mocks/MockDepositPool.sol";
 
 /// Shared fixture for Registry tests.
@@ -56,6 +57,7 @@ abstract contract RegistryTestBase is Test {
   Registry internal registry;
   MockVerifier internal verifier;
   MockDepositPool internal depositPool;
+  DepositFeeStore internal depositFeeStore;
 
   address internal domainOwner;
   uint256 internal domainOwnerKey;
@@ -83,6 +85,7 @@ abstract contract RegistryTestBase is Test {
 
     verifier = new MockVerifier();
     depositPool = new MockDepositPool(ROLLUP_VERSION);
+    depositFeeStore = new DepositFeeStore(resolverAddr);
     registry = new Registry(verifier, domainOwner);
 
     p256Key1 = uint256(keccak256("p256-key-1")) % P256_N;
@@ -238,6 +241,7 @@ abstract contract RegistryTestBase is Test {
     resolver.stealthPublicKey = Registry.K1Point(RESOLVER_STEALTH_X, RESOLVER_STEALTH_Y);
     resolver.url = RESOLVER_URL;
     resolver.depositPool = depositPool;
+    resolver.depositFeeStore = depositFeeStore;
   }
 
   function _signupDefaultResolver() internal {

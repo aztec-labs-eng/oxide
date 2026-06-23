@@ -62,7 +62,8 @@ struct User {
 struct Resolver {
     publicKey: K1Point,
     url: string,
-    depositPool: address, // Routes deposits into the per-token portals and pays relayer tips
+    depositPool: address, // Routes deposits into the per-token portals and pays relayer rewards
+    depositFeeStore: address, // Resolver-owned per-token deposit fee policy
 }
 
 // `userIdentifier` is an arbitrary, non-repeating bytes32 chosen at entry creation. It is the
@@ -120,7 +121,13 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
     assert(userL2Address == user.l2Address);
 
     // Predict the create2 address
-    address derived = deriveDepositAddress(recipientHash, recoveryAddress, user.rollupVersion, resolver.depositPool);
+    address derived = deriveDepositAddress(
+        recipientHash,
+        recoveryAddress,
+        user.rollupVersion,
+        resolver.depositPool,
+        resolver.depositFeeStore
+    );
 
     return abi.encode(derived);
 }
@@ -178,10 +185,16 @@ Whenever the resolver creates a recipient_hash and recovery_address, he predicts
 contract Publisher {
 
     #[private]
-    fn publish_resolution_and_create_note(recipient: AztecAddress, shared_secret: Field, recovery_address: Field, rollup_version: Field, deposit_pool: EthAddress) {
+    fn publish_resolution_and_create_note(
+        recipient: AztecAddress,
+        shared_secret: Field,
+        recovery_address: Field,
+        deposit_pool: EthAddress,
+        deposit_fee_store: EthAddress,
+    ) {
         create_sipa_note(recipient, shared_secret);
         let recipient_hash = compute_recipient_hash(recipient, shared_secret);
-        emit_private_unencrypted_log(self.context, [recipient_hash, recovery_address, rollup_version, deposit_pool]);
+        emit_private_unencrypted_log(self.context, [recipient_hash, recovery_address, deposit_pool, deposit_fee_store]);
     }
 
 }
@@ -198,24 +211,38 @@ Since there is a possible griefing vector still, an entity passing as a sender e
 
 The deposit pool is the Atlatl `Pool`, the same L1 contract that coordinates tipped withdrawals and prover claims (see [tipped_withdrawal.md](./tipped_withdrawal.md)), exposing an additional deposit entry point. It routes swept funds into the L2 portals through the same per-token portal registry it uses for withdrawals, so a portal is registered once and serves deposits, withdrawals, and prover claims alike. The pool is pinned to a single rollup version.
 
+Deposit fee policy is separate from the pool. Each resolver entry points at a resolver-owned `DepositFeeStore`; SIPAs created through that resolver keep the store address as an immutable constructor argument, and the resolver updates per-token fees inside the store. Updating a fee therefore affects all SIPAs that point at that store, while replacing the resolver's store address only affects future resolutions and future SIPA addresses.
+
 Relayer incentives are a sender-funded amount plus a subsidy-manager top-up, both paid to the worker:
 
-- a **deposit fee** — a per-token amount the pool deducts from the swept balance and pays in full to the relayer that submits the sweep. It is the sender's flat cost of depositing and the relayer's base reward. Senders have no fee parameter of their own; the fee is purely a pool setting, and a sender's only action is transferring tokens to the deposit address.
+- a **deposit fee** — a per-token amount the pool reads from the SIPA's `DepositFeeStore`, deducts from the swept balance, and pays in full to the relayer that submits the sweep. It is the sender's flat cost of depositing and the relayer's base reward. Senders have no fee parameter of their own; the fee is resolver policy, and a sender's only action is transferring tokens to the deposit address.
 - a **subsidy** — an extra reward the relayer receives on top of the fee, decided by a **subsidy manager** the relayer selects for the sweep. The pool asks the manager how much to add via a `depositSubsidy` query and then has it release that amount to the relayer; the manager owns the subsidy policy and budget.
 
-A pool that sets fee = 0 makes depositing free for senders and leaves the entire relayer reward to the subsidy manager. The relayer decides whether `fee + subsidy` covers its submission cost by simulating the sweep before sending it.
+A store that sets fee = 0 makes depositing free for senders and leaves the entire relayer reward to the subsidy manager. The relayer decides whether `fee + subsidy` covers its submission cost by simulating the sweep before sending it.
 
 A deposit contract hands its entire balance to the pool's `tippedDeposit`:
 
 ```solidity
 interface IDepositPool {
-    // Reject if amount < deposit fee for the token.
+    // Reject if amount <= deposit fee for the token, so the forwarded amount is nonzero.
     // Pay the relayer the deposit fee plus whatever the subsidyManager grants for this deposit.
     // Forward the remaining amount to the token's portal; return the inbox key, index, and forwarded amount.
-    function tippedDeposit(address token, address relayer, uint256 amount, bytes32 recipientHash, address subsidyManager)
+    function tippedDeposit(
+        address token,
+        address relayer,
+        uint256 amount,
+        bytes32 recipientHash,
+        address subsidyManager,
+        address depositFeeStore
+    )
         external returns (bytes32 key, uint256 index, uint256 forwardedAmount);
 
     function rollupVersion() external view returns (uint256);
+}
+
+interface IDepositFeeStore {
+    function depositFee(address token) external view returns (uint256);
+    function setDepositFee(address token, uint256 fee) external; // only resolver/owner
 }
 ```
 
@@ -262,7 +289,10 @@ contract Pool is IDepositPool {
             }
         }
 
-       // handle subsidy, fees and actual deposit
+       uint256 fee = IDepositFeeStore(depositFeeStore).depositFee(token);
+       assert(amount > fee);
+
+       // handle subsidy and actual deposit
     }
 ```
 
@@ -278,17 +308,25 @@ contract SIPA {
     address public immutable recoveryAddress;
     uint256 public immutable rollupVersion;
     IDepositPool public immutable depositPool;
+    IDepositFeeStore public immutable depositFeeStore;
     mapping(bytes32 => bool) usedNonces;
 
     // Lets the recipient discover the inbox index and bridged amount of each deposit from L1 logs
     // alone — see "Lazy claiming" under Recipient.
     event Sweep(uint256 index, uint256 amount);
 
-    constructor(bytes32 _recipientHash, address _recoveryAddress, uint256 _rollupVersion, address _depositPool) {
+    constructor(
+        bytes32 _recipientHash,
+        address _recoveryAddress,
+        uint256 _rollupVersion,
+        address _depositPool,
+        address _depositFeeStore
+    ) {
         recipientHash = _recipientHash;
         rollupVersion = _rollupVersion;
         recoveryAddress = _recoveryAddress;
         depositPool = IDepositPool(_depositPool);
+        depositFeeStore = IDepositFeeStore(_depositFeeStore);
     }
 
     // The relayer picks the subsidy manager the pool draws the tip subsidy from.
@@ -301,7 +339,14 @@ contract SIPA {
         assert(balance > 0);
 
         ERC20(token).approve(address(depositPool), balance);
-        (, uint256 index, uint256 forwardedAmount) = depositPool.tippedDeposit(token, relayer, balance, recipientHash, subsidyManager);
+        (, uint256 index, uint256 forwardedAmount) = depositPool.tippedDeposit(
+            token,
+            relayer,
+            balance,
+            recipientHash,
+            subsidyManager,
+            address(depositFeeStore)
+        );
 
         emit Sweep(index, forwardedAmount);
     }
@@ -322,14 +367,14 @@ contract SIPA {
 
 ### Relayer
 
-The relayer entity watches the L2 network for new public logs of the Publisher contract. When a new log is discovered, corroborates on L1 that the resulting create2 address from the (recipient_hash, recovery_address, rollup_version, deposit_pool) does actually hold funds in one of the input tokens the deposit contract accepts (USDC, USDT or DAI).
+The relayer entity watches the L2 network for new public logs of the Publisher contract. When a new log is discovered, corroborates on L1 that the resulting create2 address from the (recipient_hash, recovery_address, rollup_version, deposit_pool, deposit_fee_store) does actually hold funds in one of the input tokens the deposit contract accepts (USDC, USDT or DAI).
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then calls `sweep` with the pool-supported token to deposit (DAI when the funds arrived as USDC or USDT, since a DAI sweep swaps those in) and the subsidy manager it chooses to fund the tip subsidy, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
 ### Recipient
 
 The recipient syncs the chain normally, and eventually sees that a new SIPA note (`SIPANote`) has been created for him in the Publisher contract.
-The note only carries the message secret — every other constructor arg of the SIPA contract is derivable by the recipient, so the note stays minimal:
+The note only carries the message secret. The other constructor args are the resolver-selected creation metadata published for the resolution, so the note stays minimal:
 
 ```rust
 struct SIPANote {
@@ -337,14 +382,15 @@ struct SIPANote {
 }
 ```
 
-The recipient recomputes the SIPA contract's create2 address by reconstructing its four constructor args:
+The recipient recomputes the SIPA contract's create2 address by reconstructing its five constructor args:
 
 - `recipient_hash = hash(message_secret || recipient_l2_address)` — the note's owner is the recipient, so the L2 address is known.
 - `recovery_address = to_address(recipient_public_key + message_secret * G)` — the recipient holds the private key behind `recipient_public_key`.
 - `rollup_version` — implicit in where the note was emitted: it is the version of the rollup instance the recipient synced the note from.
-- `deposit_pool` — read from the resolver's entry in the L1 registry; the recipient's own registry entry points at the resolver.
+- `deposit_pool` — read from the resolution's published creation args; it came from the resolver's L1 registry entry when the address was resolved.
+- `deposit_fee_store` — read from the resolution's published creation args; it came from the resolver's L1 registry entry when the address was resolved.
 
-These four values, together with the fixed deployer and init code, determine the create2 address (the same `deriveDepositAddress` computation the registry performs during resolution).
+These five values, together with the fixed deployer and init code, determine the create2 address (the same `deriveDepositAddress` computation the registry performs during resolution).
 
 #### Lazy claiming
 
@@ -436,7 +482,7 @@ Development of the SIPA contract to be used by the name registry.
 Needs to also consider:
 
 - Swapping tokens before portalling
-- The deposit pool: per-token deposit fee and minimum tip, the tip subsidy (probably syncing with the withdrawals team on the subsidy mechanism), and interfacing with the deposit portals
+- The deposit pool and resolver-owned `DepositFeeStore`: per-token deposit fee, minimum relayer reward policy, the tip subsidy (probably syncing with the withdrawals team on the subsidy mechanism), and interfacing with the deposit portals
 
 2-3 days
 

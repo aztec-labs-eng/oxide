@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
+import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
 import {OxideTestERC20} from "@periphery/OxideTestERC20.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {ISubsidyManager} from "@periphery/interfaces/ISubsidyManager.sol";
@@ -44,10 +46,12 @@ contract PoolDepositTest is TEEPortalBase {
   address internal relayer = makeAddr("relayer");
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
   uint256 internal constant DEPOSIT_AMOUNT = 100 ether;
+  DepositFeeStore internal feeStore;
 
   function setUp() public override {
     super.setUp();
     _initialize();
+    feeStore = new DepositFeeStore(OWNER);
     underlying.mint(depositor, DEPOSIT_AMOUNT);
     vm.prank(depositor);
     underlying.approve(address(pool), type(uint256).max);
@@ -55,26 +59,28 @@ contract PoolDepositTest is TEEPortalBase {
 
   function _setFee(uint256 _fee) internal {
     vm.prank(OWNER);
-    pool.setDepositFee(IERC20(address(underlying)), _fee);
+    feeStore.setDepositFee(IERC20(address(underlying)), _fee);
   }
 
   function test_setDepositFeeOnlyOwner() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    pool.setDepositFee(IERC20(address(underlying)), 1 ether);
+    feeStore.setDepositFee(IERC20(address(underlying)), 1 ether);
 
-    vm.expectEmit(true, true, true, true, address(pool));
-    emit Pool.DepositFeeSet(address(underlying), 3 ether);
+    vm.expectEmit(true, true, true, true, address(feeStore));
+    emit DepositFeeStore.DepositFeeSet(address(underlying), 3 ether);
     _setFee(3 ether);
 
-    assertEq(pool.$depositFee(IERC20(address(underlying))), 3 ether);
+    assertEq(feeStore.depositFee(IERC20(address(underlying))), 3 ether);
+    assertEq(feeStore.$depositFee(IERC20(address(underlying))), 3 ether);
   }
 
   function test_zeroFeeForwardsFullBalanceAndPaysNoFee() external {
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
     vm.prank(depositor);
-    (,, uint256 forwardedAmount) =
-      pool.tippedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager));
+    (,, uint256 forwardedAmount) = pool.tippedDeposit(
+      address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), feeStore
+    );
 
     assertEq(forwardedAmount, DEPOSIT_AMOUNT);
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT);
@@ -89,8 +95,9 @@ contract PoolDepositTest is TEEPortalBase {
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
     vm.prank(depositor);
-    (,, uint256 forwardedAmount) =
-      pool.tippedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager));
+    (,, uint256 forwardedAmount) = pool.tippedDeposit(
+      address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), feeStore
+    );
 
     assertEq(forwardedAmount, DEPOSIT_AMOUNT - 3 ether);
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - 3 ether);
@@ -106,7 +113,7 @@ contract PoolDepositTest is TEEPortalBase {
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
     vm.prank(depositor);
-    pool.tippedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(funded));
+    pool.tippedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(funded), feeStore);
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - 1 ether);
     assertEq(underlying.balanceOf(relayer), 4 ether); // 1 from fee + 3 from subsidy
@@ -117,14 +124,34 @@ contract PoolDepositTest is TEEPortalBase {
   function test_revertsWithoutSubsidyManager() external {
     vm.expectRevert(Pool.MissingSubsidyManager.selector);
     vm.prank(depositor);
-    pool.tippedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(0));
+    pool.tippedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(0), feeStore);
   }
 
   function test_revertsWhenAmountBelowFee() external {
     _setFee(DEPOSIT_AMOUNT + 1);
     vm.expectRevert(abi.encodeWithSelector(Pool.DepositBelowFee.selector, DEPOSIT_AMOUNT, DEPOSIT_AMOUNT + 1));
     vm.prank(depositor);
-    pool.tippedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager));
+    pool.tippedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), feeStore);
+  }
+
+  function test_revertsWhenAmountEqualsFee() external {
+    _setFee(DEPOSIT_AMOUNT);
+    vm.expectRevert(abi.encodeWithSelector(Pool.DepositBelowFee.selector, DEPOSIT_AMOUNT, DEPOSIT_AMOUNT));
+    vm.prank(depositor);
+    pool.tippedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), feeStore);
+  }
+
+  function test_revertsWithoutDepositFeeStore() external {
+    vm.expectRevert(Pool.MissingDepositFeeStore.selector);
+    vm.prank(depositor);
+    pool.tippedDeposit(
+      address(underlying),
+      relayer,
+      DEPOSIT_AMOUNT,
+      RECIPIENT_HASH,
+      address(subsidyManager),
+      IDepositFeeStore(address(0))
+    );
   }
 
   function test_tippedDepositRevertsForUnregisteredToken() external {
@@ -135,7 +162,7 @@ contract PoolDepositTest is TEEPortalBase {
 
     vm.expectRevert(abi.encodeWithSelector(Pool.NoPortalForToken.selector, address(other)));
     vm.prank(depositor);
-    pool.tippedDeposit(address(other), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager));
+    pool.tippedDeposit(address(other), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), feeStore);
   }
 
   function test_rollupVersionMatchesPinnedRollup() external view {
