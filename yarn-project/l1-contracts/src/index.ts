@@ -53,8 +53,6 @@ export { SubsidyManagerContract } from './subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {
-  DepositPoolAbi,
-  DepositPoolBytecode,
   EntryPointAbi,
   EntryPointBytecode,
   OxidePaymasterAbi,

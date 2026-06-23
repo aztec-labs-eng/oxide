@@ -53,7 +53,6 @@ const TARGETS = {
   // `HonkVerifier` contract (linked against its own `ZKTranscriptLib`); MockDepositPool comes from
   // the registry test fixtures.
   Registry:           { root: FOUNDRY_OUT, rel: 'Registry.sol/Registry.json' },
-  DepositPool:        { root: FOUNDRY_OUT, rel: 'DepositPool.sol/DepositPool.json' },
   SIPA:               { root: FOUNDRY_OUT, rel: 'SIPA.sol/SIPA.json' },
   SIPAFactory:        { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
   // ERC-4337 account that is a user's stable identity, plus the CREATE2 factory that deploys it.

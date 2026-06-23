@@ -121,6 +121,7 @@ jobs:
       matrix:
         suite:
           - account
+          - e2e_deposit_relayer_submission
           - e2e_oxide_portal
           - e2e_frozen_notes_refund
           - e2e_frozen_deposit_refund
