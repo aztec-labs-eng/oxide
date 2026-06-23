@@ -188,7 +188,7 @@ describe('account e2e', () => {
     const callData = encodeExecuteBatch([{ target: account, value: 0n, data: addKeyCall }]);
 
     const nonce = await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT, account);
-    const userOp = buildUserOp({ sender: account, nonce, callData, gas: { verificationGasLimit: 10_000_000n } });
+    const userOp = buildUserOp({ sender: account, nonce, callData });
     userOp.signature = encodeUserOpSignature(
       0n,
       webAuthnSign(r1Scalar, await getUserOpHash(publicClient, CANONICAL_ENTRY_POINT, userOp)),
