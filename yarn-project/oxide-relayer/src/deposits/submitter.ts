@@ -75,7 +75,6 @@ export class DepositSweepSubmitter {
   ): Promise<void> {
     const known = await this.deps.store.getKnownSipa(target.depositAddress);
     if (!known) {
-      // SIPA metadata vanished (shouldn't happen via the FK cascade); drop the orphan target.
       await this.deleteTarget(target);
       summary.deleted++;
       return;
