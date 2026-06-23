@@ -1,43 +1,10 @@
 import type { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { RegistryAbi, SIPAAbi } from '@oxide/l1-contracts';
+import { type SipaDeployArgs, type SweepArgs, encodeDeployDeposit, encodeSweep } from '@oxide/l1-contracts';
 
-import { type Address, type Hex, encodeFunctionData } from 'viem';
+import type { Address, Hex } from 'viem';
 
 import { type Aggregate3Call, encodeAggregate3 } from './multicall.js';
-
-/** Constructor inputs that fix the SIPA's deterministic create2 address. */
-export interface SipaDeployArgs {
-  recipientHash: Hex;
-  recoveryAddress: Address;
-  rollupVersion: bigint;
-  depositPool: Address;
-  depositFeeStore: Address;
-}
-
-/** Inputs for `SIPA.sweep(token, relayer, subsidyManager)`. */
-export interface SweepArgs {
-  token: Address;
-  /** Address credited the pool's tip. */
-  relayer: Address;
-  subsidyManager: Address;
-}
-
-export function encodeDeployDeposit(args: SipaDeployArgs): Hex {
-  return encodeFunctionData({
-    abi: RegistryAbi,
-    functionName: 'deployDeposit',
-    args: [args.recipientHash, args.recoveryAddress, args.rollupVersion, args.depositPool, args.depositFeeStore],
-  });
-}
-
-export function encodeSweep(args: SweepArgs): Hex {
-  return encodeFunctionData({
-    abi: SIPAAbi,
-    functionName: 'sweep',
-    args: [args.token, args.relayer, args.subsidyManager],
-  });
-}
 
 /** The L1 transaction target + calldata for a sweep. */
 export interface SweepCall {

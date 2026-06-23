@@ -174,10 +174,8 @@ export class DepositSweepSubmitter {
         gas: gasLimit,
         maxFeePerGas,
         maxPriorityFeePerGas,
-      } as Parameters<ExtendedViemWalletClient['prepareTransactionRequest']>[0]);
-      const serialized = await wallet.signTransaction(
-        request as Parameters<ExtendedViemWalletClient['signTransaction']>[0],
-      );
+      });
+      const serialized = await wallet.signTransaction(request);
       const txHash = await wallet.sendRawTransaction({ serializedTransaction: serialized });
 
       await this.deps.store.upsertTxAttempt({

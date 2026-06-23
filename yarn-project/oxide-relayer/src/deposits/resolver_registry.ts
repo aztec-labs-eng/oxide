@@ -5,7 +5,8 @@ import { RegistryAbi } from '@oxide/l1-contracts';
 import type { PublicClient, Address as ViemAddress } from 'viem';
 
 import { LogCursorSources, type StateStore } from '../state/types.js';
-import { DEFAULT_L1_LOG_WINDOW } from './clients.js';
+
+const DEFAULT_LOG_WINDOW = 10_000n;
 
 interface ResolverRegistryReaderBaseDeps {
   publicClient: PublicClient;
@@ -85,7 +86,7 @@ export class ResolverRegistryReader {
     const start = deps.startBlock ?? 0n;
     const from = await this.scanFrom(deps, start, head);
 
-    const window = deps.logWindow ?? DEFAULT_L1_LOG_WINDOW;
+    const window = deps.logWindow ?? DEFAULT_LOG_WINDOW;
     for (let lo = from; lo <= head; lo += window) {
       const hi = lo + window - 1n > head ? head : lo + window - 1n;
       const logs = await deps.publicClient.getContractEvents({
