@@ -68,12 +68,12 @@ describe('DepositPublisherWatcher', () => {
       const discovered = await buildWatcher(store, true).runOnce();
       expect(discovered).toBe(1);
 
-      const known = await store.getKnownSipa(SIPA.toString());
+      const known = await store.getKnownSipa(SIPA);
       expect(known).toMatchObject({
-        depositAddress: EthAddress.fromString(SIPA.toString()).toString(),
-        depositPool: EthAddress.fromString(POOL.toString()).toString(),
+        depositAddress: SIPA,
+        depositPool: POOL,
         rollupVersion: 4n,
-        resolver: EthAddress.fromString(RESOLVER.toString()).toString(),
+        resolver: RESOLVER,
         l2LogId: '5:0xtx:0',
       });
 

@@ -29,35 +29,42 @@ const WITHDRAWAL_JOB: WithdrawalJob = {
   status: 'queued',
 };
 
+const L2_PUBLISHER = AztecAddress.fromString(`0x${'22'.repeat(32)}`);
+const DEPOSIT_POOL = EthAddress.fromString('0x0000000000000000000000000000000000000007');
+const DEPOSIT_ADDRESS = EthAddress.fromString('0x0000000000000000000000000000000000000009');
+const TOKEN = EthAddress.fromString('0x000000000000000000000000000000000000000a');
+const DEPOSIT_POOL_ALT = EthAddress.fromString('0x0000000000000000000000000000000000000011');
+const TOKEN_ALT = EthAddress.fromString('0x000000000000000000000000000000000000000b');
+
 const KNOWN_SIPA: KnownSipa = {
-  registry: '0x0000000000000000000000000000000000000004',
-  l2Publisher: `0x${'22'.repeat(32)}`,
+  registry: EthAddress.fromString('0x0000000000000000000000000000000000000004'),
+  l2Publisher: L2_PUBLISHER,
   l2LogId: '12:3:0',
-  resolver: '0x0000000000000000000000000000000000000005',
+  resolver: EthAddress.fromString('0x0000000000000000000000000000000000000005'),
   recipientHash: `0x${'ab'.repeat(32)}`,
-  recoveryAddress: '0x0000000000000000000000000000000000000006',
+  recoveryAddress: EthAddress.fromString('0x0000000000000000000000000000000000000006'),
   rollupVersion: 4n,
-  depositPool: '0x0000000000000000000000000000000000000007',
-  depositAddress: '0x0000000000000000000000000000000000000009',
+  depositPool: DEPOSIT_POOL,
+  depositAddress: DEPOSIT_ADDRESS,
 };
 
 const PENDING_SWEEP: PendingSipaSweep = {
-  depositAddress: KNOWN_SIPA.depositAddress,
-  token: '0x000000000000000000000000000000000000000a',
+  depositAddress: DEPOSIT_ADDRESS,
+  token: TOKEN,
 };
 
 const SWEEP_TARGET = { depositAddress: PENDING_SWEEP.depositAddress, token: PENDING_SWEEP.token };
 
 // Deposit tx attempts key on the sweep target (chainId:depositAddress:token), not an individual transfer row.
-const DEPOSIT_SWEEP_JOB_ID = `1:${KNOWN_SIPA.depositAddress}:${PENDING_SWEEP.token}`;
+const DEPOSIT_SWEEP_JOB_ID = `1:${DEPOSIT_ADDRESS.toString()}:${TOKEN.toString()}`;
 
 const STATE_IDENTITY: StateIdentity = {
   chainId: 1n,
   portal: WITHDRAWAL_JOB.portal,
   l2Token: `0x${'11'.repeat(32)}`,
   rollupVersion: KNOWN_SIPA.rollupVersion,
-  registry: KNOWN_SIPA.registry,
-  l2Publisher: KNOWN_SIPA.l2Publisher,
+  registry: KNOWN_SIPA.registry.toString(),
+  l2Publisher: KNOWN_SIPA.l2Publisher.toString(),
 };
 
 describe('SqliteStateStore', () => {
@@ -94,7 +101,7 @@ describe('SqliteStateStore', () => {
       const key = {
         source: LogCursorSources.l2Publisher,
         networkName: 'testnet',
-        address: AztecAddress.fromString(KNOWN_SIPA.l2Publisher),
+        address: KNOWN_SIPA.l2Publisher,
       };
       await store.upsertL2Cursor({ ...key, blockNumber: 10n });
       await store.upsertL2Cursor({ ...key, blockNumber: 9n });
@@ -110,7 +117,7 @@ describe('SqliteStateStore', () => {
       const key = {
         source: LogCursorSources.l2Publisher,
         networkName: 'testnet',
-        address: AztecAddress.fromString(KNOWN_SIPA.l2Publisher),
+        address: KNOWN_SIPA.l2Publisher,
       };
       await store.upsertL2Cursor({ ...key, blockNumber: 10n, logOffset: 3n });
       await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 10n, logOffset: 3n });
@@ -183,12 +190,12 @@ describe('SqliteStateStore', () => {
       await store.upsertKnownSipa({
         ...KNOWN_SIPA,
         resolver: undefined,
-        depositPool: '0x0000000000000000000000000000000000000011',
+        depositPool: DEPOSIT_POOL_ALT,
       });
 
       await expect(store.getKnownSipa(KNOWN_SIPA.depositAddress)).resolves.toMatchObject({
         depositAddress: KNOWN_SIPA.depositAddress,
-        depositPool: '0x0000000000000000000000000000000000000011',
+        depositPool: DEPOSIT_POOL_ALT,
         resolver: undefined,
       });
       await expect(store.listKnownSipas()).resolves.toHaveLength(1);
@@ -256,7 +263,7 @@ describe('SqliteStateStore', () => {
       await store.upsertPendingSipaSweep(PENDING_SWEEP);
       const otherToken = {
         ...PENDING_SWEEP,
-        token: '0x000000000000000000000000000000000000000b',
+        token: TOKEN_ALT,
       };
       await store.upsertPendingSipaSweep(otherToken);
       await store.recordSipaSweepTrigger({

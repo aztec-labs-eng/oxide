@@ -5,7 +5,7 @@ import { DateProvider } from '@aztec/foundation/timer';
 
 import { OxideTestERC20Abi, PoolAbi } from '@oxide/l1-contracts';
 
-import type { Address, Hex } from 'viem';
+import type { Hex } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { KnownSipa, PendingSipaSweep, PendingSipaSweepReason, StateStore, TxAttempt } from '../state/types.js';
@@ -96,7 +96,7 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    if (!pools.match(EthAddress.fromString(known.depositPool)).inScope) {
+    if (!pools.match(known.depositPool).inScope) {
       await this.defer(target, undefined, summary);
       return;
     }
@@ -106,7 +106,7 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    const deployed = await isContractDeployed(this.deps.publicClient, EthAddress.fromString(target.depositAddress));
+    const deployed = await isContractDeployed(this.deps.publicClient, target.depositAddress);
     const call = this.buildCall(known, target, deployed);
     const sender = this.senderAddress();
 
@@ -235,25 +235,25 @@ export class DepositSweepSubmitter {
     return buildSweepCall({
       deployed,
       registry: this.deps.registry,
-      sipa: EthAddress.fromString(target.depositAddress),
+      sipa: target.depositAddress,
       multicall3: this.deps.config.multicall3Address,
       deployArgs: {
         recipientHash: known.recipientHash as Hex,
-        recoveryAddress: known.recoveryAddress as Address,
+        recoveryAddress: known.recoveryAddress.toString(),
         rollupVersion: known.rollupVersion,
-        depositPool: known.depositPool as Address,
+        depositPool: known.depositPool.toString(),
       },
       sweepArgs: {
-        token: target.token as Address,
-        relayer: this.relayerAddress().toString() as Address,
-        subsidyManager: this.subsidyManagerAddress().toString() as Address,
+        token: target.token.toString(),
+        relayer: this.relayerAddress().toString(),
+        subsidyManager: this.subsidyManagerAddress().toString(),
       },
     });
   }
 
   private async estimateGas(call: SweepCall, sender: EthAddress): Promise<bigint> {
     return await this.deps.publicClient.estimateGas({
-      account: sender.toString() as Address,
+      account: sender.toString(),
       to: call.to,
       data: call.data,
     });
@@ -266,19 +266,19 @@ export class DepositSweepSubmitter {
 
   private async rollupVersionMatches(known: KnownSipa): Promise<boolean> {
     const onchain = await this.deps.publicClient.readContract({
-      address: known.depositPool as Address,
+      address: known.depositPool.toString(),
       abi: PoolAbi,
       functionName: 'rollupVersion',
     });
     return BigInt(onchain) === known.rollupVersion;
   }
 
-  private async readBalance(depositAddress: string): Promise<bigint> {
+  private async readBalance(depositAddress: EthAddress): Promise<bigint> {
     return (await this.deps.publicClient.readContract({
-      address: this.deps.token.toString() as Address,
+      address: this.deps.token.toString(),
       abi: OxideTestERC20Abi,
       functionName: 'balanceOf',
-      args: [depositAddress as Address],
+      args: [depositAddress.toString()],
     })) as bigint;
   }
 
@@ -332,7 +332,7 @@ export class DepositSweepSubmitter {
   }
 
   private jobId(target: PendingSipaSweep): string {
-    return `${this.deps.chainId}:${target.depositAddress}:${target.token}`;
+    return `${this.deps.chainId}:${target.depositAddress.toString()}:${target.token.toString()}`;
   }
 
   private now(): Date {

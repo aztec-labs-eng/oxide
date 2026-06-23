@@ -1,4 +1,5 @@
-import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { EthAddress } from '@aztec/aztec.js/addresses';
+import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
 
 import type { PublicClient } from 'viem';
@@ -82,15 +83,15 @@ export class DepositPublisherWatcher {
         indexInTx.set(txHash, idx + 1);
 
         const known: KnownSipa = {
-          registry: this.deps.registry.toString(),
-          l2Publisher: this.deps.l2Publisher.toString(),
+          registry: this.deps.registry,
+          l2Publisher: this.deps.l2Publisher,
           l2LogId: `${log.blockNumber}:${txHash}:${idx}`,
-          resolver: match.resolver,
+          resolver: match.resolver === undefined ? undefined : EthAddress.fromString(match.resolver),
           recipientHash: recipientHash.toString(),
-          recoveryAddress: recoveryAddress.toString(),
+          recoveryAddress,
           rollupVersion: this.deps.rollupVersion,
-          depositPool: depositPool.toString(),
-          depositAddress: sipa.toString(),
+          depositPool,
+          depositAddress: sipa,
         };
         await this.deps.store.upsertKnownSipa(known);
         discovered++;

@@ -1,4 +1,4 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
+import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { ManualDateProvider } from '@aztec/foundation/timer';
 
 import { describe, expect, it, jest } from '@jest/globals';
@@ -20,18 +20,18 @@ const SUBSIDY_MANAGER = EthAddress.random();
 const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
 
 const KNOWN_SIPA: KnownSipa = {
-  registry: REGISTRY.toString(),
-  l2Publisher: `0x${'22'.repeat(32)}`,
+  registry: REGISTRY,
+  l2Publisher: AztecAddress.fromString(`0x${'22'.repeat(32)}`),
   l2LogId: '5:0xtx:0',
   recipientHash: `0x${'ab'.repeat(32)}`,
-  recoveryAddress: EthAddress.random().toString(),
+  recoveryAddress: EthAddress.random(),
   rollupVersion: 4n,
-  depositPool: POOL.toString(),
-  depositAddress: SIPA.toString(),
+  depositPool: POOL,
+  depositAddress: SIPA,
 };
 
-const SWEEP_TARGET = { depositAddress: SIPA.toString(), token: TOKEN.toString() };
-const JOB_ID = `1:${EthAddress.fromString(SIPA.toString()).toString()}:${EthAddress.fromString(TOKEN.toString()).toString()}`;
+const SWEEP_TARGET = { depositAddress: SIPA, token: TOKEN };
+const JOB_ID = `1:${SIPA.toString()}:${TOKEN.toString()}`;
 const NOW = new Date('2026-06-22T00:00:00.000Z');
 
 function makeConfig(overrides: Partial<DepositSubmissionConfig> = {}): DepositSubmissionConfig {
@@ -279,9 +279,9 @@ describe('DepositSweepSubmitter', () => {
     await withStore(async store => {
       const other = EthAddress.random();
       await store.upsertKnownSipa(KNOWN_SIPA);
-      await store.upsertKnownSipa({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', depositAddress: other.toString() });
+      await store.upsertKnownSipa({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', depositAddress: other });
       await store.upsertPendingSipaSweep(SWEEP_TARGET);
-      await store.upsertPendingSipaSweep({ depositAddress: other.toString(), token: TOKEN.toString() });
+      await store.upsertPendingSipaSweep({ depositAddress: other, token: TOKEN });
       const wallet = fakeWallet();
 
       const summary = await makeSubmitter(store, { wallet }).runOnce();
