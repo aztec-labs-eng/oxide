@@ -62,8 +62,8 @@ export class SIPAWatcher {
 
     await store.setLastScannedBlock(chainTip!, chainTipHash!);
 
-    // Reconcile check if publish txs got dropped and then reverts resolution state back to FUNDED if yes. Hence
-    // calling it before #publishFunded lets those reverts re-submit in the same poll instead of the next one.
+    // `#reconcilePublished` checks if publish txs got dropped and then reverts resolution state back to FUNDED if yes.
+    // Hence calling it before #publishFunded lets those reverts re-submit in the same poll instead of the next one.
     if (this.pollCount % RECONCILE_EVERY_N_POLLS === 0) {
       await this.#reconcilePublished();
     }
@@ -102,7 +102,7 @@ export class SIPAWatcher {
     }
   }
 
-  /** Detects reorgs and return a new safe block to scan from. */
+  /** Detects L1 reorgs and return a new safe block to scan from. */
   async #handleReorgGetScanFrom(chainTip: bigint): Promise<bigint> {
     const { store, publicClient, log } = this.deps;
     const { block: lastScannedBlock, hash: lastScannedHash } = await store.getLastScannedBlock();

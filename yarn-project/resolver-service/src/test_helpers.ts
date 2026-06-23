@@ -4,7 +4,7 @@ import type { Address } from 'viem';
 
 import { type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
 
-/** Builds an UNFUNDED resolution record with placeholder fields; override what the test cares about. */
+/** By default builds an UNFUNDED resolution record with placeholder fields; let's caller override defaults. */
 export function record(sipa: Address, override: Partial<ResolutionRecord> = {}): ResolutionRecord {
   return {
     recipientHash: '0x',

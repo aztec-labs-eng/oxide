@@ -1,3 +1,5 @@
+import { AztecAsyncMap } from '@aztec/kv-store';
+
 import { MAX_NONCE } from '@oxide/resolver-lib/resolution.js';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
@@ -10,6 +12,14 @@ const USER = '0x00000000000000000000000000000000000000000000000000000000000a11ce
 
 const SIPA_A = '0x0000000000000000000000000000000000000001' as Address;
 const SIPA_B = '0x0000000000000000000000000000000000000002' as Address;
+
+/**
+ * A handle that llows direct access to the store's private nonce counters. Used for seeding exhaustion and asserting
+ * prune results.
+ */
+function nonceCounters(store: ResolverStore): AztecAsyncMap<string, number> {
+  return (store as unknown as { nonces: AztecAsyncMap<string, number> }).nonces;
+}
 
 describe('ResolverStore nonces', () => {
   let store: ResolverStore;
@@ -42,7 +52,7 @@ describe('ResolverStore nonces', () => {
   });
 
   it('throws once the nonce space is exhausted', async () => {
-    await store.nonces.set(`${USER}:9`, MAX_NONCE);
+    await nonceCounters(store).set(`${USER}:9`, MAX_NONCE);
     await expect(store.nextNonce(USER, 9)).rejects.toThrow('nonce space exhausted');
   });
 });
@@ -62,9 +72,9 @@ describe('ResolverStore prune', () => {
       await store.nextNonce(USER, day);
     }
     expect(await store.pruneNonces(12)).toBe(1);
-    expect(await store.nonces.getAsync(`${USER}:10`)).toBeUndefined();
-    expect(await store.nonces.getAsync(`${USER}:11`)).toBe(1);
-    expect(await store.nonces.getAsync(`${USER}:12`)).toBe(1);
+    expect(await nonceCounters(store).getAsync(`${USER}:10`)).toBeUndefined();
+    expect(await nonceCounters(store).getAsync(`${USER}:11`)).toBe(1);
+    expect(await nonceCounters(store).getAsync(`${USER}:12`)).toBe(1);
   });
 
   it('reverts a dropped publish to funded and clears its publish tx hash', async () => {

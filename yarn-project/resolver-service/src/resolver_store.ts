@@ -40,9 +40,9 @@ const EXPIRATION_TIME_DAYS = 1;
 export class ResolverStore {
   private constructor(
     private readonly store: AztecLMDBStoreV2,
-    readonly nonces: AztecAsyncMap<string, number>,
-    readonly resolutions: AztecAsyncMap<string, ResolutionRecord>,
-    readonly lastScannedBlock: AztecAsyncSingleton<{ block: number; hash: Hex }>,
+    private readonly nonces: AztecAsyncMap<string, number>,
+    private readonly resolutions: AztecAsyncMap<string, ResolutionRecord>,
+    private readonly lastScannedBlock: AztecAsyncSingleton<{ block: number; hash: Hex }>,
   ) {}
 
   static #wrap(store: AztecLMDBStoreV2): ResolverStore {
