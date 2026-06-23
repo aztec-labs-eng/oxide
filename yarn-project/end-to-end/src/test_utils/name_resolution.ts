@@ -1,6 +1,4 @@
-// Shared on-chain setup for the name-resolution e2e tests: constants, the deterministic resolver
-// keypair, and the deploy + resolver/user signup flow. name_resolution.test.ts (white-box, ccipRead
-// off) and resolver_service.test.ts (black-box, live gateway) both build on this.
+// Shared on-chain setup for the name-resolution e2e tests
 import { toBufferBE } from '@aztec/foundation/bigint-buffer';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 

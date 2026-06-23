@@ -65,9 +65,4 @@ export class ResolverService {
   get gatewayPort(): number {
     return this.gateway.port;
   }
-
-  // TODO(benesjan): drop this?
-  get store(): ResolverStore {
-    return this.store_;
-  }
 }

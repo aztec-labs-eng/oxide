@@ -3,16 +3,16 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { ContractDeployer } from '@aztec/aztec.js/deployment';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getSponsoredFPCAddress } from '@aztec/end-to-end/fixtures/utils.js';
+import { BlockNumber } from '@aztec/foundation/branded-types';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec/foundation/json-rpc/server';
 import { retryUntil } from '@aztec/foundation/retry';
 import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
-import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
-import { TxHash } from '@aztec/stdlib/tx';
+import { type AztecNode, AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 
 import { OxideTestERC20Abi, OxideTestERC20Bytecode, deployContract, predictDepositAddress } from '@oxide/l1-contracts';
 import { PublisherContract } from '@oxide/noir-contracts.js/Publisher';
-import { ResolverService, SIPAState, loadConfig } from '@oxide/resolver-service';
+import { ResolverService, loadConfig } from '@oxide/resolver-service';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp } from 'node:fs/promises';
@@ -43,8 +43,6 @@ import {
   NAME,
   NAME_HASH,
   ROLLUP_VERSION,
-  SECONDS_PER_DAY,
-  USER_IDENTIFIER,
   deployResolverStack,
   registerResolverAndUser,
 } from './test_utils/name_resolution.js';
@@ -61,6 +59,37 @@ const CREATION_ARGS_PUBLISHING_TAG = sha256ToField([Buffer.from('depositCreation
 const CREATION_ARGS_TAG_INDEX = 1;
 const CREATION_ARGS_PAYLOAD_OFFSET = 2;
 
+/**
+ * Discovers a published resolution log that is emitted by the publisher contract for relayers.
+ *
+ * TODO(benesjan): Publisher emits the log with `emit_private_log_vec_unsafe(0, [CREATION_ARGS_PUBLISHING_TAG, ...])`,
+ * leaving the tag in fields[1] while the node indexes fields[0]. Move CREATION_ARGS_PUBLISHING_TAG into the tag
+ * position (fields[0]) so this can use `node.getPrivateLogsByTags` instead of scanning every block.
+ */
+function findPublishedResolution(node: AztecNode, fromBlock: number) {
+  let nextBlock = fromBlock + 1;
+  return retryUntil(
+    async () => {
+      const tip = await node.getBlockNumber();
+      for (; nextBlock <= tip; nextBlock++) {
+        const block = await node.getBlock(BlockNumber(nextBlock));
+        for (const effect of block?.body.txEffects ?? []) {
+          const log = effect.privateLogs.find(l =>
+            l.fields[CREATION_ARGS_TAG_INDEX].equals(CREATION_ARGS_PUBLISHING_TAG),
+          );
+          if (log) {
+            return { txEffectThatContainedTheLog: effect, logFields: log.fields };
+          }
+        }
+      }
+      return undefined;
+    },
+    'resolution published to L2',
+    120,
+    1,
+  );
+}
+
 describe('resolver service e2e', () => {
   const rpcUrl = process.env.ANVIL_RPC_URL;
   const deployer = privateKeyToAccount(DEPLOYER_PRIVATE_KEY);
@@ -71,7 +100,6 @@ describe('resolver service e2e', () => {
   let registryAddress: Address;
   let depositPoolAddress: Address;
   let depositToken: Address;
-  let store: ResolverService['store'];
   let service: ResolverService;
   let rollupSetup: RollupSetup;
   let nodeServer: Awaited<ReturnType<typeof startHttpRpcServer>>;
@@ -136,7 +164,6 @@ describe('resolver service e2e', () => {
     process.env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = publisherAccount.salt.toString();
     process.env.OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS = sponsoredFpc.toString();
     service = await ResolverService.create(loadConfig());
-    store = service.store;
 
     await registerResolverAndUser({
       deployerWallet,
@@ -172,22 +199,9 @@ describe('resolver service e2e', () => {
       })) as Hex;
       const [resolvedSipa] = decodeAbiParameters(parseAbiParameters('address'), result);
 
-      // The gateway persisted a record whose SIPA matches an independent recomputation, and bumped the (user, day) nonce.
-      const record = await store.getResolution(resolvedSipa);
-      expect(record).toBeDefined();
-      const day = Number((await publicClient.getBlock()).timestamp / SECONDS_PER_DAY);
-      const predicted = await predictDepositAddress(
-        publicClient,
-        registryAddress,
-        record!.recipientHash,
-        record!.recoveryAddress,
-        ROLLUP_VERSION,
-        depositPoolAddress,
-      );
-      expect(resolvedSipa.toLowerCase()).toBe(predicted.toLowerCase());
-      expect(await store.nonces.getAsync(`${USER_IDENTIFIER}:${day}`)).toBe(1);
-
-      // Fund the SIPA; the running watcher must observe the deposit and publish the resolution to L2 on its own.
+      // Fund the SIPA; the running watcher must observe the deposit and publish the resolution to L2 on its own. Scan
+      // L2 blocks from here so the search starts at the tip the publish will land beyond.
+      const fromBlock = await node.getBlockNumber();
       const mintHash = await deployerWallet.writeContract({
         address: depositToken,
         abi: ERC20_ABI,
@@ -198,40 +212,32 @@ describe('resolver service e2e', () => {
       });
       await publicClient.waitForTransactionReceipt({ hash: mintHash });
 
-      const published = await retryUntil(
-        async () => {
-          const r = await store.getResolution(resolvedSipa);
-          return r?.sipaState === SIPAState.PUBLISHED ? r : undefined;
-        },
-        'resolution published to L2',
-        120,
-        1,
+      // A single resolution publishes once, so the creation-args tag match is unique.
+      const { txEffectThatContainedTheLog, logFields } = await findPublishedResolution(node, fromBlock);
+
+      // Recomputing the SIPA's deposit address from the published creation args must reproduce the resolved SIPA,
+      // tying the L2 publish back to the CCIP resolution.
+      const recipientHash = logFields[CREATION_ARGS_PAYLOAD_OFFSET].toString() as Hex;
+      const recoveryAddress = EthAddress.fromField(logFields[CREATION_ARGS_PAYLOAD_OFFSET + 1]).toString() as Address;
+      const predicted = await predictDepositAddress(
+        publicClient,
+        registryAddress,
+        recipientHash,
+        recoveryAddress,
+        ROLLUP_VERSION,
+        depositPoolAddress,
       );
-      expect(published.publishTxHash).toBeDefined();
+      expect(predicted.toLowerCase()).toBe(resolvedSipa.toLowerCase());
 
-      // Read the creation-args private log the contract emitted, the way an L2 relayer would.
-      const indexed = await node.getTxEffect(TxHash.fromString(published.publishTxHash!));
-      expect(indexed).toBeDefined();
-      const effect = indexed!.data;
-
-      const logs = effect.privateLogs.filter(l =>
-        l.fields[CREATION_ARGS_TAG_INDEX].equals(CREATION_ARGS_PUBLISHING_TAG),
-      );
-      expect(logs).toHaveLength(1);
-      const fields = logs[0].fields;
-
-      // The contract derives the recipient hash from `message_secret == sharedSecret`, so it must equal the
-      // gateway's stored `recipientHash`; the remaining fields carry the SIPA's L1 creation args.
-      expect(fields[CREATION_ARGS_PAYLOAD_OFFSET].equals(Fr.fromString(published.recipientHash))).toBe(true);
+      // The third creation arg is the deposit pool the SIPA settles into.
       expect(
-        fields[CREATION_ARGS_PAYLOAD_OFFSET + 1].equals(EthAddress.fromString(published.recoveryAddress).toField()),
-      ).toBe(true);
-      expect(
-        fields[CREATION_ARGS_PAYLOAD_OFFSET + 2].equals(EthAddress.fromString(published.depositPool).toField()),
+        logFields[CREATION_ARGS_PAYLOAD_OFFSET + 2].equals(EthAddress.fromString(depositPoolAddress).toField()),
       ).toBe(true);
 
       // The recipient's SIPANote was inserted in the same tx.
-      expect(effect.noteHashes.length).toBeGreaterThan(0);
+      // TODO(benesjan): add a utility funciton on the Publisher contract that returns SIPANotes and check this
+      // properly.
+      expect(txEffectThatContainedTheLog.noteHashes.length).toBeGreaterThan(0);
     },
     TIMEOUT,
   );
