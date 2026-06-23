@@ -23,7 +23,7 @@ export async function predictSipaAddress(
     registry.toString(),
     args.recipientHash.toString(),
     args.recoveryAddress.toString(),
-    Number(args.rollupVersion),
+    args.rollupVersion,
     args.depositPool.toString(),
   );
   return EthAddress.fromString(address);
