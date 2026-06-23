@@ -16,6 +16,7 @@ import {
   RegistryAbi,
   deployPool,
   deployRegistry,
+  deploySubsidyManager,
   deployTeePortal,
 } from '@oxide/l1-contracts';
 import { PublisherContract } from '@oxide/noir-contracts.js/Publisher';
@@ -27,7 +28,6 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { type Address, type Hex, createPublicClient, getContract, http } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
 
 import {
   type AztecNodeRpcServer,
@@ -49,6 +49,7 @@ interface DeployedDepositL1 {
   depositPool: Address;
   portal: Address;
   resolver: Address;
+  subsidyManager: Address;
 }
 
 describe('e2e_deposit_relayer_submission', () => {
@@ -72,7 +73,6 @@ describe('e2e_deposit_relayer_submission', () => {
       const l1RpcUrl = getL1RpcUrl(rollupSetup);
       const relayerPrivateKeyEnvVar = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
       const relayerPrivateKey = getL1PrivateKey(1);
-      const relayerAccount = privateKeyToAccount(relayerPrivateKey);
 
       await deployMulticall3(l1Client, logger);
       await expectContractCode(l1Client, DEFAULT_MULTICALL3_ADDRESS as Address);
@@ -123,7 +123,7 @@ describe('e2e_deposit_relayer_submission', () => {
           leaseTtlMs: 30_000,
           disableSubmission: false,
           depositSubmission: {
-            subsidyManager: EthAddress.fromString(relayerAccount.address),
+            subsidyManager: EthAddress.fromString(l1.subsidyManager),
             minProfit: 0n,
             gasSafetyMultiplier: 1.2,
             allowUnprofitable: true,
@@ -324,6 +324,7 @@ async function deployDepositL1(
   const portalAddress = portal.address.toString() as Address;
   const pool = new PoolContract(l1Client, depositPool);
   await pool.registerPortal(portal.address, { waitForReceipt: true });
+  const subsidyManager = (await deploySubsidyManager(l1Client)).toString() as Address;
   await waitForL1(
     l1Client,
     await l1Client.writeContract({
@@ -341,6 +342,7 @@ async function deployDepositL1(
     depositPool: depositPoolAddress,
     portal: portalAddress,
     resolver: l1Client.account.address,
+    subsidyManager,
   };
 }
 
