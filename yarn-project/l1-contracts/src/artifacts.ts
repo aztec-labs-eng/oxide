@@ -24,8 +24,11 @@ export { TEEPortalAbi, TEEPortalBytecode } from './abis/TEEPortal.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';
 
 // Periphery: name registry + stealth-deposit resolver.
+export { DepositPoolAbi, DepositPoolBytecode } from './abis/DepositPool.js';
 export { MockDepositPoolAbi, MockDepositPoolBytecode } from './abis/MockDepositPool.js';
+export { MockVerifierAbi, MockVerifierBytecode } from './abis/MockVerifier.js';
 export { RegistryAbi, RegistryBytecode, RegistryLinkReferences } from './abis/Registry.js';
+export { SIPAAbi, SIPABytecode } from './abis/SIPA.js';
 export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
 export { OxideAccountAbi, OxideAccountBytecode } from './abis/OxideAccount.js';
 export { OxideAccountFactoryAbi, OxideAccountFactoryBytecode } from './abis/OxideAccountFactory.js';

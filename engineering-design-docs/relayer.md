@@ -152,7 +152,8 @@ LogCursor {
   source              // l2Publisher, l1Registry, l1TransferDiscovery
   networkName         // eth network (mainnet, sepolia, anvil) or aztec network (mainnet, testnet, staging, devnet)
   address             // EthAddress for L1 streams, AztecAddress for L2 streams
-  blockNumber         // last fully-processed block for this stream
+  blockNumber         // last fully-processed block; for l2Publisher this is the proven tip
+  logOffset           // l2Publisher only: count of the tag's logs at/below the proven tip
   updatedAt
 }
 
@@ -236,7 +237,7 @@ TxAttempt {
 
 Deposit log cursors:
 
-- `l2Publisher`: L2 Publisher deposit-creation logs.
+- `l2Publisher`: L2 Publisher deposit-creation logs. These logs share a single per-publisher tag, and the node's tag query is oldest-first, paginated, with no block-range filter. The cursor therefore stores both the proven tip and `logOffset` — the count of the tag's logs at/below it — so each poll resumes paging at that offset instead of re-reading the whole tag history. The offset advances only with the proven tip, a prefix that can never reorg; logs above it (the unproven tail) are reprocessed each poll, which is safe because SIPA upserts are idempotent. Discovery still tracks the head: logs above the cursor are processed immediately, only their offset commit waits for proving.
 - `l1Registry`: L1 SIPA registry `ResolverSignup` discovery.
 - `l1TransferDiscovery`: L1 ERC20 `Transfer` logs toward known SIPAs.
 
@@ -287,7 +288,7 @@ For each due `(depositAddress, token)` target, the submitter:
 5. Submits if the expected tip exceeds the gas cost and configured minimum profit.
 6. Deletes the pending target after the sweep transaction is confirmed.
 
-The L1 transaction is a multicall:
+An undeployed SIPA is deployed and swept atomically through a Multicall3 `aggregate3` batch:
 
 ```solidity
 registry.deployDeposit(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore);

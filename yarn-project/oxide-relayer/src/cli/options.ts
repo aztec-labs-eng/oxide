@@ -1,12 +1,16 @@
 import { type EnvVar, enumConfigHelper, getValueFromEnvWithFallback } from '@aztec/foundation/config';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { schemas } from '@aztec/foundation/schemas';
 
 import { type Command, InvalidArgumentError } from 'commander';
 
-import { RESOLVER_SCOPES, SIGNER_BACKENDS } from './config.js';
+import { DEFAULT_MULTICALL3_ADDRESS, RESOLVER_SCOPES, SIGNER_BACKENDS } from './config.js';
 
 const DEFAULT_SQLITE_PATH = '/data/oxide-relayer.sqlite3';
 const DEFAULT_LEASE_TTL_MS = 60_000;
+const DEFAULT_GAS_SAFETY_MULTIPLIER = 1.2;
+const DEFAULT_SWEEP_RETRY_BACKOFF_MS = 30_000;
+const DEFAULT_SWEEP_MAX_ATTEMPTS = 5;
 
 export const RELAYER_ENV_VARS = [
   'OXIDE_ENV_REGISTRY_URL',
@@ -29,6 +33,15 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_WORKER_ID',
   'OXIDE_RELAYER_LEASE_TTL_MS',
   'DISABLE_SUBMISSION',
+  'OXIDE_RELAYER_SUBSIDY_MANAGER',
+  'OXIDE_RELAYER_REWARD_RECEIVER',
+  'OXIDE_RELAYER_MIN_PROFIT',
+  'OXIDE_RELAYER_GAS_SAFETY_MULTIPLIER',
+  'OXIDE_RELAYER_MAX_FEE_PER_GAS',
+  'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
+  'OXIDE_RELAYER_MULTICALL3',
+  'OXIDE_RELAYER_SWEEP_RETRY_BACKOFF_MS',
+  'OXIDE_RELAYER_SWEEP_MAX_ATTEMPTS',
 ] as const;
 
 export type RelayerEnvVar = (typeof RELAYER_ENV_VARS)[number];
@@ -122,6 +135,66 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     defaultValue: false,
     parseVal: value => parseBoolean(value, 'DISABLE_SUBMISSION'),
   },
+  {
+    flags: '--subsidy-manager <address>',
+    description: 'SubsidyManager passed to SIPA.sweep (required to submit deposit sweeps)',
+    env: 'OXIDE_RELAYER_SUBSIDY_MANAGER',
+    parseVal: value => parseAddress(value, 'subsidy manager'),
+  },
+  {
+    flags: '--reward-receiver <address>',
+    description: 'address credited the sweep reward (defaults to the signer address)',
+    env: 'OXIDE_RELAYER_REWARD_RECEIVER',
+    parseVal: value => parseAddress(value, 'reward receiver'),
+  },
+  {
+    flags: '--min-profit <amount>',
+    description: 'minimum sweep profit in token base units',
+    env: 'OXIDE_RELAYER_MIN_PROFIT',
+    defaultValue: '0',
+    parseVal: value => parseNonNegativeIntString(value, 'min profit'),
+  },
+  {
+    flags: '--gas-safety-multiplier <number>',
+    description: 'multiplier applied to the simulated gas estimate',
+    env: 'OXIDE_RELAYER_GAS_SAFETY_MULTIPLIER',
+    defaultValue: DEFAULT_GAS_SAFETY_MULTIPLIER,
+    parseVal: value => parseMultiplier(value, 'gas safety multiplier'),
+  },
+  {
+    flags: '--max-fee-per-gas <wei>',
+    description: 'ceiling on maxFeePerGas in wei; sweeps above it are deferred',
+    env: 'OXIDE_RELAYER_MAX_FEE_PER_GAS',
+    parseVal: value => parseNonNegativeIntString(value, 'max fee per gas'),
+  },
+  {
+    flags: '--allow-unprofitable [value]',
+    description: 'submit sweeps even when unprofitable',
+    env: 'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
+    defaultValue: false,
+    parseVal: value => parseBoolean(value, 'OXIDE_RELAYER_ALLOW_UNPROFITABLE'),
+  },
+  {
+    flags: '--multicall3 <address>',
+    description: 'Multicall3 address used for the atomic deploy+sweep',
+    env: 'OXIDE_RELAYER_MULTICALL3',
+    defaultValue: DEFAULT_MULTICALL3_ADDRESS,
+    parseVal: value => parseAddress(value, 'multicall3 address'),
+  },
+  {
+    flags: '--sweep-retry-backoff-ms <ms>',
+    description: 'backoff before re-checking a deferred sweep target',
+    env: 'OXIDE_RELAYER_SWEEP_RETRY_BACKOFF_MS',
+    defaultValue: DEFAULT_SWEEP_RETRY_BACKOFF_MS,
+    parseVal: value => parsePositiveInteger(value, 'sweep retry backoff'),
+  },
+  {
+    flags: '--sweep-max-attempts <n>',
+    description: 'max submission attempts before a sweep target is parked',
+    env: 'OXIDE_RELAYER_SWEEP_MAX_ATTEMPTS',
+    defaultValue: DEFAULT_SWEEP_MAX_ATTEMPTS,
+    parseVal: value => parsePositiveInteger(value, 'sweep max attempts'),
+  },
 ];
 
 /** Apply the relayer's declarative option table to a Commander command. */
@@ -168,6 +241,43 @@ function parsePositiveInteger(value: string | boolean, label: string): number {
     throw new InvalidArgumentError(`${label} must be a positive integer.`);
   }
   return result.data;
+}
+
+/** Validate a non-negative integer and return it as a string (bigint defaults crash Commander help). */
+function parseNonNegativeIntString(value: string | boolean, label: string): string {
+  if (typeof value === 'boolean') {
+    throw new InvalidArgumentError(`${label} must be a non-negative integer.`);
+  }
+  const trimmed = value.trim();
+  let parsed: bigint;
+  try {
+    parsed = BigInt(trimmed);
+  } catch {
+    throw new InvalidArgumentError(`${label} must be a non-negative integer.`);
+  }
+  if (parsed < 0n) {
+    throw new InvalidArgumentError(`${label} must be a non-negative integer.`);
+  }
+  return parsed.toString();
+}
+
+function parseMultiplier(value: string | boolean, label: string): number {
+  const parsed = typeof value === 'string' ? Number(value) : NaN;
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    throw new InvalidArgumentError(`${label} must be a number >= 1.`);
+  }
+  return parsed;
+}
+
+function parseAddress(value: string | boolean, label: string): string {
+  if (typeof value !== 'string') {
+    throw new InvalidArgumentError(`${label} must be an Ethereum address.`);
+  }
+  try {
+    return EthAddress.fromString(value).toString();
+  } catch {
+    throw new InvalidArgumentError(`${label} must be a valid Ethereum address.`);
+  }
 }
 
 function parseEnum<const T extends readonly string[]>(
