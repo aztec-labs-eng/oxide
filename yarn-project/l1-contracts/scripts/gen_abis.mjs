@@ -8,8 +8,7 @@
 // Run after recompiling solidity:
 //
 //   (cd ../../l1-contracts && forge build) && node scripts/gen_abis.mjs
-
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,15 +21,15 @@ const FOUNDRY_OUT = join(L1_CONTRACTS, 'out');
 // Map `<sym>` to its source artifact JSON. `<sym>` becomes `<sym>Abi` / `<sym>Bytecode` exports
 // in a generated `<sym>.ts` file under `src/abis/`.
 const TARGETS = {
-  TEEPortal:          { root: FOUNDRY_OUT, rel: 'TEEPortal.sol/TEEPortal.json' },
-  Pool:               { root: FOUNDRY_OUT, rel: 'Pool.sol/Pool.json' },
-  SubsidyManager:     { root: FOUNDRY_OUT, rel: 'SubsidyManager.sol/SubsidyManager.json' },
-  MockCertManager:    { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
+  TEEPortal: { root: FOUNDRY_OUT, rel: 'TEEPortal.sol/TEEPortal.json' },
+  Pool: { root: FOUNDRY_OUT, rel: 'Pool.sol/Pool.json' },
+  SubsidyManager: { root: FOUNDRY_OUT, rel: 'SubsidyManager.sol/SubsidyManager.json' },
+  MockCertManager: { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
   MockNitroValidator: { root: FOUNDRY_OUT, rel: 'MockNitroValidator.sol/MockNitroValidator.json' },
-  OxideTestERC20:     { root: FOUNDRY_OUT, rel: 'OxideTestERC20.sol/OxideTestERC20.json' },
+  OxideTestERC20: { root: FOUNDRY_OUT, rel: 'OxideTestERC20.sol/OxideTestERC20.json' },
   // Test-friendly CertManager that pre-saves the test root via its constructor — pair with a
   // real `NitroValidator` to validate fixtures from `gen_test_attestation` end-to-end.
-  TestCertManager:    { root: FOUNDRY_OUT, rel: 'TestCertManager.sol/TestCertManager.json' },
+  TestCertManager: { root: FOUNDRY_OUT, rel: 'TestCertManager.sol/TestCertManager.json' },
   // The HonkVerifier emitted by bb is auto-generated and named `HonkVerifier` inside each file
   // (one per refund circuit). Foundry indexes artifacts under `out/<file>.sol/<contract>.json`,
   // so the two HonkVerifiers don't collide despite sharing the contract name.
@@ -47,16 +46,19 @@ const TARGETS = {
   // P-384 verify for the Jacobian implementation (~4.5× cheaper under EIP-7883), expose
   // `getVerified` on the cert manager, and add `verifyAttestationHash` / `verifyAttestationSignature`
   // staging entry points on the validator. AWS root constants are byte-for-byte preserved.
-  CertManager:        { root: FOUNDRY_OUT, rel: 'CertManager.sol/CertManager.json' },
-  NitroValidator:     { root: FOUNDRY_OUT, rel: 'NitroValidator.sol/NitroValidator.json' },
+  CertManager: { root: FOUNDRY_OUT, rel: 'CertManager.sol/CertManager.json' },
+  NitroValidator: { root: FOUNDRY_OUT, rel: 'NitroValidator.sol/NitroValidator.json' },
   // Periphery: name registry + stealth-deposit resolver. bb emits the resolver verifier as a
   // `HonkVerifier` contract (linked against its own `ZKTranscriptLib`); MockDepositPool comes from
   // the registry test fixtures.
-  Registry:           { root: FOUNDRY_OUT, rel: 'Registry.sol/Registry.json' },
-  SIPAFactory:        { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
-  ResolverVerifier:   { root: FOUNDRY_OUT, rel: 'ResolverVerifier.sol/HonkVerifier.json' },
-  ZKTranscriptLib:    { root: FOUNDRY_OUT, rel: 'ResolverVerifier.sol/ZKTranscriptLib.json' },
-  MockDepositPool:    { root: FOUNDRY_OUT, rel: 'MockDepositPool.sol/MockDepositPool.json' },
+  Registry: { root: FOUNDRY_OUT, rel: 'Registry.sol/Registry.json' },
+  DepositPool: { root: FOUNDRY_OUT, rel: 'DepositPool.sol/DepositPool.json' },
+  SIPA: { root: FOUNDRY_OUT, rel: 'SIPA.sol/SIPA.json' },
+  SIPAFactory: { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
+  ResolverVerifier: { root: FOUNDRY_OUT, rel: 'ResolverVerifier.sol/HonkVerifier.json' },
+  ZKTranscriptLib: { root: FOUNDRY_OUT, rel: 'ResolverVerifier.sol/ZKTranscriptLib.json' },
+  MockDepositPool: { root: FOUNDRY_OUT, rel: 'MockDepositPool.sol/MockDepositPool.json' },
+  MockVerifier: { root: FOUNDRY_OUT, rel: 'MockVerifier.sol/MockVerifier.json' },
 };
 
 mkdirSync(OUT_DIR, { recursive: true });

@@ -1,16 +1,17 @@
 import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
-import type { ViemPublicClient } from '@aztec/ethereum/types';
+import type { ExtendedViemWalletClient, ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
 import { TEEPortalContract } from '@oxide/l1-contracts';
 
-import type { ResolverScope } from '../cli/config.js';
+import type { DepositSubmissionConfig, ResolverScope } from '../cli/config.js';
 import type { StateStore } from '../state/types.js';
 import { l1NetworkName, l2NetworkName } from './clients.js';
 import { DepositPublisherWatcher } from './publisher_watcher.js';
 import { ResolverRegistryReader } from './resolver_registry.js';
+import { DepositSweepSubmitter } from './submitter.js';
 import { SipaTransferWatcher } from './transfer_watcher.js';
 
 const DEFAULT_POLL_INTERVAL_MS = 10_000;
@@ -18,6 +19,8 @@ const DEFAULT_POLL_INTERVAL_MS = 10_000;
 export interface DepositWatchersConfig {
   node: AztecNode;
   publicClient: ViemPublicClient;
+  /** Wallet client for sweep submission; undefined runs the submitter read-only. */
+  walletClient?: ExtendedViemWalletClient;
   store: StateStore;
   registry: EthAddress;
   l2Publisher: AztecAddress;
@@ -26,13 +29,14 @@ export interface DepositWatchersConfig {
   chainId: bigint;
   resolverScope: ResolverScope;
   resolverAllowlist: EthAddress[];
+  depositSubmission: DepositSubmissionConfig;
   pollIntervalMs?: number;
   logger?: Logger;
 }
 
 /**
- * Poll loop for deposit discovery: read Publisher logs into `KnownSipa`, then discover sweepable SIPA/token targets
- * from balances and new transfer logs. Read-only until submission is wired.
+ * Poll loop for the deposit flow: read Publisher logs into `KnownSipa`, discover sweepable SIPA/token targets
+ * from balances and new transfer logs, then sweep the due, profitable ones.
  */
 export class DepositWatchers {
   private readonly runningPromise: RunningPromise;
@@ -40,10 +44,11 @@ export class DepositWatchers {
   private constructor(
     private readonly publisherWatcher: DepositPublisherWatcher,
     private readonly transferWatcher: SipaTransferWatcher,
+    private readonly submitter: DepositSweepSubmitter,
     private readonly log: Logger,
     pollIntervalMs: number,
   ) {
-    this.runningPromise = new RunningPromise(() => this.pollOnce(), this.log, pollIntervalMs);
+    this.runningPromise = new RunningPromise(() => this.runOnce(), this.log, pollIntervalMs);
   }
 
   static async create(config: DepositWatchersConfig): Promise<DepositWatchers> {
@@ -91,8 +96,19 @@ export class DepositWatchers {
       networkName: l1Net,
     });
 
+    const submitter = new DepositSweepSubmitter({
+      publicClient: config.publicClient,
+      walletClient: config.walletClient,
+      store: config.store,
+      resolverReader,
+      registry: config.registry,
+      token,
+      chainId: config.chainId,
+      config: config.depositSubmission,
+    });
+
     const pollIntervalMs = config.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
-    return new DepositWatchers(publisherWatcher, transferWatcher, log, pollIntervalMs);
+    return new DepositWatchers(publisherWatcher, transferWatcher, submitter, log, pollIntervalMs);
   }
 
   public start(): void {
@@ -114,8 +130,10 @@ export class DepositWatchers {
     return this.runningPromise.isRunning();
   }
 
-  private async pollOnce(): Promise<void> {
+  /** Run one full deposit poll cycle. Exposed for deterministic e2e tests and operator smoke checks. */
+  public async runOnce(): Promise<void> {
     await this.publisherWatcher.runOnce();
     await this.transferWatcher.runOnce();
+    await this.submitter.runOnce();
   }
 }

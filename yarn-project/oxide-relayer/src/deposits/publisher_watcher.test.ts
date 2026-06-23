@@ -23,9 +23,10 @@ function logData(): Fr[] {
   return [Fr.random(), DEPOSIT_CREATION_ARGS_TAG, RECIPIENT_HASH, RECOVERY.toField(), POOL.toField()];
 }
 
-function fakeNode(head: number) {
+function fakeNode(head: number, proven: number = head) {
   return {
     getBlockNumber: jest.fn(() => Promise.resolve(head)),
+    getProvenBlockNumber: jest.fn(() => Promise.resolve(proven)),
     getBlockHeader: jest.fn(() => Promise.resolve({ hash: () => Promise.resolve(undefined) })),
     getPrivateLogsByTags: jest.fn((_tags: unknown, page: number = 0) =>
       Promise.resolve(
@@ -48,9 +49,9 @@ function fakeResolverReader(inScope: boolean): ResolverRegistryReader {
   } as unknown as ResolverRegistryReader;
 }
 
-function buildWatcher(store: StateStore, inScope: boolean, head = 10): DepositPublisherWatcher {
+function buildWatcher(store: StateStore, inScope: boolean, head = 10, proven = head): DepositPublisherWatcher {
   return new DepositPublisherWatcher({
-    node: fakeNode(head),
+    node: fakeNode(head, proven),
     publicClient: fakePublicClient(),
     store,
     resolverReader: fakeResolverReader(inScope),
@@ -82,6 +83,7 @@ describe('DepositPublisherWatcher', () => {
         address: AztecAddress.fromBigInt(7n),
       });
       expect(cursor?.blockNumber).toBe(10n);
+      expect(cursor?.logOffset).toBe(1n);
     });
   });
 
@@ -91,6 +93,25 @@ describe('DepositPublisherWatcher', () => {
       const second = await buildWatcher(store, true).runOnce();
       expect(second).toBe(0);
       await expect(store.listKnownSipas()).resolves.toHaveLength(1);
+    });
+  });
+
+  it('processes an unproven log but only commits the offset once it is proven', async () => {
+    await withStore(async store => {
+      const key = {
+        source: LogCursorSources.l2Publisher,
+        networkName: 'rollup-4',
+        address: AztecAddress.fromBigInt(7n),
+      };
+
+      // Log is at block 5; proven tip is 4, so it is processed (idempotently) but not yet counted in the offset.
+      const discovered = await buildWatcher(store, true, 10, 4).runOnce();
+      expect(discovered).toBe(1);
+      await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 4n, logOffset: 0n });
+
+      // Proven tip catches up to the log's block: the offset advances to count it.
+      await buildWatcher(store, true, 10, 6).runOnce();
+      await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 6n, logOffset: 1n });
     });
   });
 

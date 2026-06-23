@@ -50,13 +50,22 @@ export { SubsidyManagerContract } from './subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {
+  DepositPoolAbi,
+  DepositPoolBytecode,
   MockDepositPoolAbi,
   MockDepositPoolBytecode,
+  MockVerifierAbi,
+  MockVerifierBytecode,
   RegistryAbi,
   RegistryBytecode,
+  RegistryLinkReferences,
   ResolverVerifierAbi,
   ResolverVerifierBytecode,
   ResolverVerifierLinkReferences,
+  SIPAAbi,
+  SIPABytecode,
+  SIPAFactoryAbi,
+  SIPAFactoryBytecode,
   ZKTranscriptLibAbi,
   ZKTranscriptLibBytecode,
 } from './artifacts.js';

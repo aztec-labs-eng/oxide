@@ -28,22 +28,30 @@ export interface DepositPublisherWatcherDeps {
 export class DepositPublisherWatcher {
   constructor(private readonly deps: DepositPublisherWatcherDeps) {}
 
-  /** Scan from the persisted cursor to the L2 head. Returns how many SIPAs were upserted. */
+  /**
+   * Process the Publisher's creation-args logs above the committed block up to the L2 head, then advance the cursor to
+   * the proven tip. The block cursor tracks the proven tip and `logOffset` the count of the tag's logs at/below it, so
+   * paging resumes mid-history; the unproven tail is reprocessed each poll (idempotent). Returns how many SIPAs were
+   * upserted.
+   */
   async runOnce(): Promise<number> {
     const head = await this.deps.node.getBlockNumber();
     const cursor = await this.deps.store.getL2Cursor(this.cursorKey());
     const fromBlock = cursor ? Number(cursor.blockNumber) : 0;
+    const fromLogOffset = cursor?.logOffset ? Number(cursor.logOffset) : 0;
 
     if (head <= fromBlock) {
-      await this.advanceCursor(cursor ? cursor.blockNumber : 0n);
+      await this.advanceCursor(cursor ? cursor.blockNumber : 0n, cursor?.logOffset ?? 0n);
       return 0;
     }
 
+    const provenBlock = await this.deps.node.getProvenBlockNumber();
     const referenceBlock = await (await this.deps.node.getBlockHeader(head))?.hash();
-    const logs = await fetchPublisherDepositLogs(this.deps.node, {
+    const { logs, logOffset } = await fetchPublisherDepositLogs(this.deps.node, {
       l2Publisher: this.deps.l2Publisher,
       fromBlock,
-      toBlock: head,
+      provenBlock,
+      fromLogOffset,
       referenceBlock,
     });
 
@@ -89,7 +97,7 @@ export class DepositPublisherWatcher {
       }
     }
 
-    await this.advanceCursor(BigInt(head));
+    await this.advanceCursor(BigInt(provenBlock), BigInt(logOffset));
     return discovered;
   }
 
@@ -97,7 +105,7 @@ export class DepositPublisherWatcher {
     return { source: LogCursorSources.l2Publisher, networkName: this.deps.networkName, address: this.deps.l2Publisher };
   }
 
-  private async advanceCursor(blockNumber: bigint): Promise<void> {
-    await this.deps.store.upsertL2Cursor({ ...this.cursorKey(), blockNumber, lastPolledAt: new Date() });
+  private async advanceCursor(blockNumber: bigint, logOffset: bigint): Promise<void> {
+    await this.deps.store.upsertL2Cursor({ ...this.cursorKey(), blockNumber, logOffset, lastPolledAt: new Date() });
   }
 }

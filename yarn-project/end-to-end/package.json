@@ -35,6 +35,7 @@
     "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-client": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",
+    "@oxide/oxide-relayer": "workspace:^",
     "@oxide/refund-proof": "workspace:^",
     "@oxide/resolver-lib": "workspace:^",
     "@oxide/resolver-proof": "workspace:^",

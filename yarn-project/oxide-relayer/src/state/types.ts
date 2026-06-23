@@ -41,11 +41,17 @@ export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSo
  * - `updatedAt`: when the stored block last advanced. Basis for staleness, not liveness.
  * - `lastPolledAt`: when the stream was last polled, even if the head did not move. The watcher heartbeat; a quiet
  *   chain keeps bumping it while a dead watcher does not, which is what separates "idle" from "stuck".
+ *
+ * `logOffset` is set only for tag-paginated L2 streams: the count of the tag's logs at or below `blockNumber`, which is
+ * the proven tip for those streams. The archiver returns a tag's logs oldest-first with no block-range filter, so the
+ * offset lets the next poll resume at `floor(logOffset / pageSize)` instead of re-paging the whole tag history. It
+ * advances only with `blockNumber`, so a proven prefix that can never reorg is the only thing it counts.
  */
 export interface BaseLogCursor {
   source: LogCursorSource;
   networkName: string;
   blockNumber: bigint;
+  logOffset?: bigint;
   updatedAt?: Date;
   lastPolledAt?: Date;
 }

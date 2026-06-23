@@ -150,7 +150,8 @@ LogCursor {
   source              // l2Publisher, l1Registry, l1TransferDiscovery
   networkName         // eth network (mainnet, sepolia, anvil) or aztec network (mainnet, testnet, staging, devnet)
   address             // EthAddress for L1 streams, AztecAddress for L2 streams
-  blockNumber         // last fully-processed block for this stream
+  blockNumber         // last fully-processed block; for l2Publisher this is the proven tip
+  logOffset           // l2Publisher only: count of the tag's logs at/below the proven tip
   updatedAt
 }
 
@@ -233,7 +234,7 @@ TxAttempt {
 
 Deposit log cursors:
 
-- `l2Publisher`: L2 Publisher deposit-creation logs.
+- `l2Publisher`: L2 Publisher deposit-creation logs. These logs share a single per-publisher tag, and the node's tag query is oldest-first, paginated, with no block-range filter. The cursor therefore stores both the proven tip and `logOffset` — the count of the tag's logs at/below it — so each poll resumes paging at that offset instead of re-reading the whole tag history. The offset advances only with the proven tip, a prefix that can never reorg; logs above it (the unproven tail) are reprocessed each poll, which is safe because SIPA upserts are idempotent. Discovery still tracks the head: logs above the cursor are processed immediately, only their offset commit waits for proving.
 - `l1Registry`: L1 SIPA registry `ResolverSignup` discovery.
 - `l1TransferDiscovery`: L1 ERC20 `Transfer` logs toward known SIPAs.
 
@@ -261,7 +262,7 @@ The relayer discovers deposit addresses from L2 Publisher logs, learns if / when
 
 **Sweeping.** For each due target the submitter revalidates rollup version, pool, input token, fee, minimum tip, and the chosen subsidy manager's balance against current chain state, then simulates the deploy-and-sweep. It submits only when the deposit still holds a sweepable balance and the expected tip clears gas cost plus the configured minimum profit, and clears the target once the sweep confirms. An unprofitable or insolvent target is deferred with a reason and retry time; an unfunded one is dropped.
 
-The L1 transaction is a multicall:
+An undeployed SIPA is deployed and swept atomically through a Multicall3 `aggregate3` batch:
 
 ```solidity
 registry.deployDeposit(recipientHash, recoveryAddress, rollupVersion, depositPool);
@@ -287,6 +288,8 @@ The job is profitable when:
 ```
 expectedProfit >= minProfit(token)
 ```
+
+While the deposit pool forwards deposits without charging a tip or drawing subsidy, the reward is zero, so a sweep is submitted only under the operator's allow-unprofitable override. The reward, fee, and subsidy terms above take effect once the pool charges them.
 
 The relayer should use conservative gas limits and prices:
 
