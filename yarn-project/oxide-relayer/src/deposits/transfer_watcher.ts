@@ -4,7 +4,7 @@ import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 
 import type { Address, PublicClient } from 'viem';
 
-import { LogCursorSources, type L1LogCursor, type PendingSipaSweep, type StateStore } from '../state/types.js';
+import { type L1LogCursor, LogCursorSources, type PendingSipaSweep, type StateStore } from '../state/types.js';
 
 const DEFAULT_LOG_WINDOW = 10_000n;
 
