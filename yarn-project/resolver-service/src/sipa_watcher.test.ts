@@ -1,4 +1,5 @@
 import { createLogger } from '@aztec/foundation/log';
+import { TxHash } from '@aztec/stdlib/tx';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import type { Address, Hex, PublicClient } from 'viem';
@@ -49,14 +50,14 @@ class MockPublisher {
   readonly published: ResolutionRecord[] = [];
   failNext?: Error;
 
-  publish(record: ResolutionRecord): Promise<Hex> {
+  publish(record: ResolutionRecord): Promise<TxHash> {
     if (this.failNext) {
       const err = this.failNext;
       this.failNext = undefined;
       return Promise.reject(err);
     }
     this.published.push(record);
-    return Promise.resolve('0xfeed');
+    return Promise.resolve(TxHash.fromString('0xfeed'));
   }
 }
 
@@ -120,7 +121,7 @@ describe('SIPAWatcher', () => {
     expect(publisher.published.map(r => r.sipa)).toEqual([SIPA_A]);
     const stored = (await store.getResolution(SIPA_A))!;
     expect(stored.sipaState).toBe(SIPAState.PUBLISHED);
-    expect(stored.publishTxHash).toBe('0xfeed');
+    expect(stored.publishTxHash).toBe(TxHash.fromString('0xfeed').toString());
   });
 
   it('skips publishing unfunded and already-published records', async () => {

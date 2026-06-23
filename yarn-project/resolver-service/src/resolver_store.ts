@@ -1,5 +1,6 @@
 import type { AztecAsyncMap, AztecAsyncSingleton } from '@aztec/kv-store';
 import { type AztecLMDBStoreV2, openStoreAt, openTmpStore } from '@aztec/kv-store/lmdb-v2';
+import { TxHash } from '@aztec/stdlib/tx';
 
 import { MAX_NONCE } from '@oxide/resolver-lib/resolution.js';
 
@@ -13,7 +14,7 @@ export enum SIPAState {
   FUNDED = 'funded',
   /** `publish_resolution` landed on L2. */
   PUBLISHED = 'published',
-  // Finalized is not a real state as when SIPAs publish L2 tx is finalized we just drop the record.
+  // Finalized is not a "real" state as when SIPAs publish L2 tx is finalized we just drop the record.
   // FINALIZED = 'finalized',
 }
 
@@ -29,8 +30,8 @@ export type ResolutionRecord = {
   day: number;
   nonce: number;
   sipaState: SIPAState;
-  /** L2 tx hash of the `publish_resolution` send; checked for finality before the record is pruned. */
-  publishTxHash?: Hex;
+  /** Hex string representation of the `publish_resolution` L2 tx hash */
+  publishTxHash?: string;
 };
 
 /** Serializes read-modify-write per key so concurrent requests can't reuse a nonce. */
@@ -112,12 +113,18 @@ export class ResolverStore {
     }
   }
 
-  /** Moves the given SIPA to PUBLISHED, recording the L2 publish tx hash. No-op if the SIPA is unknown. */
-  async flipToPublished(sipa: Address, publishTxHash: Hex): Promise<void> {
+  /** Moves the given SIPA to PUBLISHED, recording the L2 publish tx hash. */
+  async flipToPublished(sipa: Address, publishTxHash: TxHash): Promise<void> {
     const record = await this.getResolution(sipa);
-    if (record) {
-      await this.#writeResolution({ ...record, sipaState: SIPAState.PUBLISHED, publishTxHash });
+    if (!record) {
+      // Pruner prunes only funded SIPAs so this cannot occurr under normal circumstances and hence it's a bug.
+      throw new Error(`flipToPublished: no resolution for sipa ${sipa}`);
     }
+    await this.#writeResolution({
+      ...record,
+      sipaState: SIPAState.PUBLISHED,
+      publishTxHash: publishTxHash.toString(),
+    });
   }
 
   getResolution(sipa: Address): Promise<ResolutionRecord | undefined> {
@@ -165,10 +172,13 @@ export class ResolverStore {
 
   // PRUNE RELATED FUNCTIONALITY FOLLOWS
 
-  /** Publish tx hashes of resolutions still awaiting finality; the caller checks them and feeds back the finalized
-   *  ones via {@link prune}. */
-  async getNotFinalizedTxs(): Promise<Hex[]> {
-    return (await this.getPublishedResolutions()).map(r => r.publishTxHash).filter((h): h is Hex => h !== undefined);
+  /** Publish tx hashes of published resolutions; the caller checks finality and feeds back the finalized ones via
+   *  {@link prune}. */
+  async getPublishTxs(): Promise<TxHash[]> {
+    return (await this.getPublishedResolutions())
+      .map(r => r.publishTxHash)
+      .filter((h): h is string => h !== undefined)
+      .map(h => TxHash.fromString(h));
   }
 
   /** Drops nonce counters from days outside the retention window. Returns the number dropped. */
@@ -185,8 +195,8 @@ export class ResolverStore {
   }
 
   /** Drops published resolutions whose L2 tx is finalized. */
-  async pruneFinalized(finalizedTxs: Hex[]): Promise<number> {
-    const finalized = new Set(finalizedTxs.map(tx => tx.toLowerCase()));
+  async pruneFinalized(finalizedTxs: TxHash[]): Promise<number> {
+    const finalized = new Set(finalizedTxs.map(tx => tx.toString().toLowerCase()));
     let dropped = 0;
     for (const record of await this.getPublishedResolutions()) {
       if (record.publishTxHash !== undefined && finalized.has(record.publishTxHash.toLowerCase())) {

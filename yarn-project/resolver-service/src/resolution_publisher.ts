@@ -8,11 +8,10 @@ import { type AccountManager, ContractInitializationStatus } from '@aztec/aztec.
 import { SPONSORED_FPC_SALT } from '@aztec/constants';
 import { createLogger } from '@aztec/foundation/log';
 import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
+import type { TxHash } from '@aztec/stdlib/tx';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import { PublisherContract } from '@oxide/noir-contracts.js/Publisher';
-
-import type { Hex } from 'viem';
 
 import type { PublisherConfig } from './config.js';
 import type { ResolutionRecord } from './resolver_store.js';
@@ -68,7 +67,7 @@ export class ResolutionPublisher {
   }
 
   /** Returns the L2 tx hash so the watcher can later prune the record once the tx finalizes. */
-  async publish(record: ResolutionRecord): Promise<Hex> {
+  async publish(record: ResolutionRecord): Promise<TxHash> {
     await this.ensureInit();
     const publisher = PublisherContract.at(this.config.publisherAddress, this.wallet!);
     const { receipt } = await publisher.methods
@@ -80,6 +79,6 @@ export class ResolutionPublisher {
       )
       .send({ from: this.account!.address, fee: { paymentMethod: this.paymentMethod! } });
     this.log.info(`published resolution for sipa ${record.sipa}`);
-    return receipt.txHash.toString() as Hex;
+    return receipt.txHash;
   }
 }

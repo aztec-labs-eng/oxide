@@ -1,3 +1,5 @@
+import { TxHash } from '@aztec/stdlib/tx';
+
 import { MAX_NONCE } from '@oxide/resolver-lib/resolution.js';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
@@ -5,6 +7,9 @@ import type { Address, Hex } from 'viem';
 
 import { ResolverStore, SIPAState } from './resolver_store.js';
 import { record, seed } from './test_helpers.js';
+
+/** Canonical hex form a TxHash takes once it round-trips through the store. */
+const canon = (h: string): string => TxHash.fromString(h).toString();
 
 const USER = '0x00000000000000000000000000000000000000000000000000000000000a11ce' as Hex;
 
@@ -67,17 +72,18 @@ describe('ResolverStore prune', () => {
     expect(await store.nonces.getAsync(`${USER}:12`)).toBe(1);
   });
 
-  it('reports published txs awaiting finality', async () => {
+  it('reports published txs', async () => {
     await seed(store, record(SIPA_A, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xaaaa' }));
     await seed(store, record(SIPA_B, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xbbbb' }));
-    expect(new Set(await store.getNotFinalizedTxs())).toEqual(new Set(['0xaaaa', '0xbbbb']));
+    const publishTxs = (await store.getPublishTxs()).map(tx => tx.toString());
+    expect(new Set(publishTxs)).toEqual(new Set([canon('0xaaaa'), canon('0xbbbb')]));
   });
 
   it('drops a published resolution once its tx is finalized, keeping unfinalized ones', async () => {
     await seed(store, record(SIPA_A, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xaaaa' }));
     await seed(store, record(SIPA_B, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xbbbb' }));
 
-    expect(await store.pruneFinalized(['0xaaaa'])).toBe(1);
+    expect(await store.pruneFinalized([TxHash.fromString('0xaaaa')])).toBe(1);
     expect(await store.getResolution(SIPA_A)).toBeUndefined();
     expect(await store.getResolution(SIPA_B)).toBeDefined();
   });

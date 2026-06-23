@@ -1,6 +1,6 @@
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { createLogger } from '@aztec/foundation/log';
-import { TxHash, TxStatus } from '@aztec/stdlib/tx';
+import { TxStatus } from '@aztec/stdlib/tx';
 
 import { createPublicClient, http } from 'viem';
 
@@ -38,12 +38,9 @@ export class ResolverService {
       publisher,
       log: createLogger('oxide:resolver:watcher'),
     });
-    const pruner = new Pruner({
-      store,
-      publicClient,
-      log: createLogger('oxide:resolver:pruner'),
-      isFinalized: txHash => node.getTxReceipt(TxHash.fromString(txHash)).then(r => r.status === TxStatus.FINALIZED),
-    });
+    const pruner = new Pruner(store, publicClient, createLogger('oxide:resolver:pruner'), txHash =>
+      node.getTxReceipt(txHash).then(r => r.status === TxStatus.FINALIZED),
+    );
 
     return new ResolverService(store, gateway, watcher, pruner);
   }

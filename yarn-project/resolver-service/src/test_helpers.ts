@@ -1,4 +1,6 @@
-import type { Address, Hex } from 'viem';
+import { TxHash } from '@aztec/stdlib/tx';
+
+import type { Address } from 'viem';
 
 import { type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
 
@@ -29,5 +31,5 @@ export async function seed(store: ResolverStore, rec: ResolutionRecord): Promise
   if (rec.sipaState === SIPAState.FUNDED) {
     return;
   }
-  await store.flipToPublished(rec.sipa, rec.publishTxHash ?? ('0x' as Hex));
+  await store.flipToPublished(rec.sipa, rec.publishTxHash ? TxHash.fromString(rec.publishTxHash) : TxHash.zero());
 }

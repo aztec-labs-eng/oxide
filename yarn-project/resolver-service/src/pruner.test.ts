@@ -1,7 +1,8 @@
 import { createLogger } from '@aztec/foundation/log';
+import { TxHash } from '@aztec/stdlib/tx';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
-import type { Address, Hex, PublicClient } from 'viem';
+import type { Address, PublicClient } from 'viem';
 
 import { SECONDS_PER_DAY } from './day.js';
 import { Pruner } from './pruner.js';
@@ -36,12 +37,9 @@ describe('Pruner', () => {
     await seed(store, record(finalized, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xc' }));
     await seed(store, record(unfinalized, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xd' }));
 
-    const pruner = new Pruner({
-      store,
-      publicClient: fakeClient(100),
-      log: createLogger('test'),
-      isFinalized: (txHash: Hex) => Promise.resolve(txHash === '0xc'),
-    });
+    const pruner = new Pruner(store, fakeClient(100), createLogger('test'), (txHash: TxHash) =>
+      Promise.resolve(txHash.equals(TxHash.fromString('0xc'))),
+    );
 
     await pruner.pruneOnce();
     expect((await store.getResolution(live))!.sipaState).toBe(SIPAState.UNFUNDED);
