@@ -4,18 +4,17 @@ The long-running SIPA Resolver. It resolves an ENS name to a counterfactual **SI
 Address) and publishes funded resolutions to L2 so the recipient receives a `SIPANote` and an unencrypted log is
 emitted for relayers.
 
-Three legs run from one process (`node dest/main.js`):
+Two legs run from one process (`node dest/main.js`):
 
-- **Gateway** — an EIP-3668 CCIP HTTP server. Per request it reads the user + resolver entry from the
-  Registry, allocates a fresh `(user, day)` nonce, derives `recipientHash`/`recoveryAddress`, generates
-  the resolver-circuit honk proof, and returns the `(proof, publicInputs)` blob that the Registry's
-  `resolveWithProof` consumes to yield the SIPA.
-- **Watcher** — polls each predicted SIPA for an incoming deposit-token balance and marks it `funded`.
-- **Publish worker** — drains funded-but-unpublished resolutions through a `ResolutionPublisher`,
-  calling `Publisher.publish_resolution` on L2.
+- **Gateway** — an EIP-3668 CCIP HTTP server. Per request it reads the user + resolver entry from the Registry,
+  allocates a fresh `(user, day)` nonce, derives `recipientHash`/`recoveryAddress`, generates the resolver-circuit honk
+  proof, and returns the `(proof, publicInputs)` blob that the Registry's `resolveWithProof` consumes to yieldthe SIPA.
+- **SIPA Watcher** — each poll scans L1 for deposit-token transfers into unfunded SIPAs and once funded publishes
+  resolutions to L2 via a `ResolutionPublisher`.
 
 State (per-`(user, day)` nonces, resolution records, watcher cursor) lives in an LMDB store under
-`OXIDE_RESOLVER_DATA_DIR`. The gateway additionally keeps an in-memory per-`(IP, name)` rate-limit bucket.
+`OXIDE_RESOLVER_DATA_DIR`. The gateway additionally keeps an in-memory per-`(IP, name)` rate-limit bucket to protect
+against DoS attacks.
 
 ## Configuration
 
@@ -23,14 +22,15 @@ State (per-`(user, day)` nonces, resolution records, watcher cursor) lives in an
 | ------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------- |
 | `OXIDE_RESOLVER_PRIVATE_KEY`                            | yes      | circuit `resolverPrivateKey` (32-byte hex); its public key must be the one registered on-chain |
 | `OXIDE_RESOLVER_REGISTRY_ADDRESS`                       | yes      | Registry contract address                                                                      |
-| `OXIDE_RESOLVER_L1_RPC_URL`                             | yes      | L1 / anvil RPC                                                                                 |
+| `OXIDE_RESOLVER_L1_RPC_URL`                             | yes      | L1 RPC                                                                                         |
 | `OXIDE_RESOLVER_DATA_DIR`                               | yes      | LMDB data directory                                                                            |
-| `OXIDE_RESOLVER_DEPOSIT_TOKENS`                         | no       | comma-separated ERC20 addresses the watcher scans                                              |
+| `OXIDE_RESOLVER_AZTEC_NODE_URL`                         | yes      | Aztec node the watcher publishes resolutions through                                           |
+| `OXIDE_RESOLVER_PUBLISHER_ADDRESS`                      | yes      | L2 `Publisher` contract address (32-byte hex)                                                  |
+| `OXIDE_RESOLVER_L2_ACCOUNT_SECRET`                      | yes      | L2 publishing account secret (32-byte hex)                                                     |
+| `OXIDE_RESOLVER_L2_ACCOUNT_SALT`                        | yes      | L2 publishing account salt (32-byte hex)                                                       |
+| `OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS`                  | yes      | sponsored FPC paying fees for publish txs                                                      |
+| `OXIDE_RESOLVER_DEPOSIT_TOKENS`                         | no       | comma-separated ERC20 addresses of supported tokens that the watcher scans                     |
+| `OXIDE_RESOLVER_LOG_SCAN_WINDOW`                        | no       | max blocks per `eth_getLogs` request when scanning Transfer events (default 1000)              |
 | `OXIDE_RESOLVER_HTTP_HOST` / `OXIDE_RESOLVER_HTTP_PORT` | no       | gateway bind address (default `127.0.0.1:8081`; `0` picks an ephemeral port)                   |
-| `OXIDE_RESOLVER_POLL_INTERVAL_MS`                       | no       | watcher / publish-worker poll cadence (default 5000)                                           |
+| `OXIDE_RESOLVER_POLL_INTERVAL_MS`                       | no       | watcher poll cadence (defaults to Ethereum slot length - 12000 ms)                             |
 | `OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR`                 | no       | resolves allowed per `(IP, name)` per hour (default 20)                                        |
-
-The L2 publish worker is enabled only when `OXIDE_RESOLVER_AZTEC_NODE_URL` is set; it then also requires
-`OXIDE_RESOLVER_PUBLISHER_ADDRESS`, `OXIDE_RESOLVER_L2_ACCOUNT_SECRET`, `OXIDE_RESOLVER_L2_ACCOUNT_SALT`,
-and `OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS`. Without it, the service runs gateway + watcher only.
-
