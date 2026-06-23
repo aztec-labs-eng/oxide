@@ -1,5 +1,8 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
+import type { Buffer32 } from '@aztec/foundation/buffer';
 import type { EthAddress } from '@aztec/foundation/eth-address';
+
+import type { Hex } from 'viem';
 
 /** Lifecycle states for non-deposit jobs discovered from public logs. */
 export const JOB_STATUSES = ['queued', 'deferred', 'submitted', 'confirmed', 'skipped', 'failed'] as const;
@@ -78,7 +81,7 @@ export interface KnownSipa {
   l2LogId: string;
   resolver?: EthAddress;
   /** Stealth recipient commitment (bytes32), not an address. */
-  recipientHash: string;
+  recipientHash: Buffer32;
   recoveryAddress: EthAddress;
   rollupVersion: bigint;
   depositPool: EthAddress;
@@ -141,7 +144,7 @@ export interface SipaSweepTrigger {
   source: SipaSweepTriggerSource;
   chainId: bigint;
   block?: bigint;
-  txHash?: string;
+  txHash?: Hex;
   logIndex?: number;
   balance?: bigint;
   observedAt?: Date;
@@ -175,7 +178,7 @@ export interface WithdrawalJob {
 export interface TxAttempt {
   jobKind: JobKind;
   jobId: string;
-  txHash: string;
+  txHash: Hex;
   nonce: number;
   maxFeePerGas: bigint;
   maxPriorityFeePerGas: bigint;

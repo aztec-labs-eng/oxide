@@ -1,6 +1,7 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
+import { Buffer32 } from '@aztec/foundation/buffer';
 
 import type { PublicClient } from 'viem';
 
@@ -87,7 +88,7 @@ export class DepositPublisherWatcher {
           l2Publisher: this.deps.l2Publisher,
           l2LogId: `${log.blockNumber}:${txHash}:${idx}`,
           resolver: match.resolver === undefined ? undefined : EthAddress.fromString(match.resolver),
-          recipientHash: recipientHash.toString(),
+          recipientHash: Buffer32.fromString(recipientHash.toString()),
           recoveryAddress,
           rollupVersion: this.deps.rollupVersion,
           depositPool,

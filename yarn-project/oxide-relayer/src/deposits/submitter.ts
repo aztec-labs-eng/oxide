@@ -5,8 +5,6 @@ import { DateProvider } from '@aztec/foundation/timer';
 
 import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 
-import type { Hex } from 'viem';
-
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { KnownSipa, PendingSipaSweep, PendingSipaSweepReason, StateStore, TxAttempt } from '../state/types.js';
 import { isContractDeployed } from './multicall.js';
@@ -203,9 +201,7 @@ export class DepositSweepSubmitter {
   }
 
   private async reconcile(target: PendingSipaSweep, attempt: TxAttempt, summary: SweepRunSummary): Promise<void> {
-    const receipt = await this.deps.publicClient
-      .getTransactionReceipt({ hash: attempt.txHash as Hex })
-      .catch(() => undefined);
+    const receipt = await this.deps.publicClient.getTransactionReceipt({ hash: attempt.txHash }).catch(() => undefined);
 
     if (!receipt) {
       // Still in the mempool: leave the attempt pending and wait.
@@ -243,7 +239,7 @@ export class DepositSweepSubmitter {
       sipa: target.depositAddress,
       multicall3: this.deps.config.multicall3Address,
       deployArgs: {
-        recipientHash: known.recipientHash as Hex,
+        recipientHash: known.recipientHash.toString(),
         recoveryAddress: known.recoveryAddress.toString(),
         rollupVersion: known.rollupVersion,
         depositPool: known.depositPool.toString(),

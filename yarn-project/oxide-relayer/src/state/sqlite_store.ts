@@ -6,6 +6,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { type Database, open } from 'sqlite';
 import sqlite3Driver, { type Database as Sqlite3Database, type Statement as Sqlite3Statement } from 'sqlite3';
+import type { Hex } from 'viem';
 
 import { PENDING_SIPA_SWEEP_REASONS, SIPA_SWEEP_TRIGGER_SOURCES } from './types.js';
 import type {
@@ -671,7 +672,7 @@ function knownSipaFromRow(row: Row): KnownSipa {
     l2Publisher: AztecAddress.fromString(stringField(row, 'l2_publisher')),
     l2LogId: stringField(row, 'l2_log_id'),
     resolver: resolver === undefined ? undefined : EthAddress.fromString(resolver),
-    recipientHash: stringField(row, 'recipient_hash'),
+    recipientHash: Buffer32.fromString(stringField(row, 'recipient_hash')),
     recoveryAddress: EthAddress.fromString(stringField(row, 'recovery_address')),
     rollupVersion: BigInt(stringField(row, 'rollup_version')),
     depositPool: EthAddress.fromString(stringField(row, 'deposit_pool')),
@@ -701,7 +702,7 @@ function sipaSweepTriggerFromRow(row: Row): SipaSweepTrigger {
     source: stringField(row, 'source') as SipaSweepTrigger['source'],
     chainId: BigInt(stringField(row, 'chain_id')),
     block: bigintField(row, 'block', { optional: true }),
-    txHash: stringField(row, 'tx_hash', { optional: true }),
+    txHash: stringField(row, 'tx_hash', { optional: true }) as Hex | undefined,
     logIndex: numberField(row, 'log_index', { optional: true }),
     balance: bigintField(row, 'balance', { optional: true }),
     observedAt: dateField(row, 'observed_at'),
@@ -737,7 +738,7 @@ function txAttemptFromRow(row: Row): TxAttempt {
   return {
     jobKind: stringField(row, 'job_kind') as TxAttempt['jobKind'],
     jobId: stringField(row, 'job_id'),
-    txHash: stringField(row, 'tx_hash'),
+    txHash: stringField(row, 'tx_hash') as Hex,
     nonce: numberField(row, 'nonce'),
     maxFeePerGas: BigInt(stringField(row, 'max_fee_per_gas')),
     maxPriorityFeePerGas: BigInt(stringField(row, 'max_priority_fee_per_gas')),
@@ -786,8 +787,8 @@ function normalizeL2Address(value: AztecAddress | string): string {
   return (typeof value === 'string' ? AztecAddress.fromString(value) : value).toString();
 }
 
-function normalizeHash(value: string): string {
-  return Buffer32.fromString(value).toString();
+function normalizeHash(value: Buffer32 | string): string {
+  return (typeof value === 'string' ? Buffer32.fromString(value) : value).toString();
 }
 
 function normalizeOptionalHash(value: string | undefined): string | null {
