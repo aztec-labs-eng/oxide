@@ -28,7 +28,6 @@ export type TxAttemptStatus = (typeof TX_ATTEMPT_STATUSES)[number];
 /** Stable `LogCursor.source` keys for each watched log stream. */
 export const LogCursorSources = {
   l2Publisher: 'l2Publisher',
-  l1Registry: 'l1Registry',
   l1TransferDiscovery: 'l1TransferDiscovery',
 } as const;
 export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSources];

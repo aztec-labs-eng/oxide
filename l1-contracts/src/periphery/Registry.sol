@@ -187,6 +187,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   mapping(bytes32 => User) public users; // userIdentifier => User
   mapping(bytes32 => bytes32) public userIdentifiers; // nameHash => userIdentifier
   mapping(address => Resolver) public resolvers;
+  address[] private resolverAddresses;
   // TODO: Evaluate moving the nonces to a strict increasing counter.
   // Each (userIdentifier, nonce) authorizes exactly one user update
   mapping(bytes32 => mapping(uint256 => bool)) public usedNonces;
@@ -649,6 +650,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     }
 
     resolvers[msg.sender] = resolver;
+    resolverAddresses.push(msg.sender);
 
     emit ResolverSignup(msg.sender);
     emit ResolverURLChange(msg.sender, "", resolver.url);
@@ -658,6 +660,11 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
 
   function getResolver(address resolver) external view returns (Resolver memory) {
     return resolvers[resolver];
+  }
+
+  /// @notice Returns every resolver address that has signed up, in signup order.
+  function getResolvers() external view returns (address[] memory) {
+    return resolverAddresses;
   }
 
   /// @dev Resolver records are keyed by `msg.sender`; a non-empty URL marks an existing record

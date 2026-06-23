@@ -1,18 +1,18 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { describe, expect, it, jest } from '@jest/globals';
-import { mkdtemp, rm } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 
-import { openSqliteStateStore } from '../state/sqlite_store.js';
-import { LogCursorSources, type StateStore } from '../state/types.js';
 import { ResolverRegistryReader } from './resolver_registry.js';
 
 interface ResolverEntry {
   url: string;
   depositPool: string;
 }
+
+type FakeClientOpts = {
+  resolvers: Record<string, ResolverEntry>;
+  resolverList?: EthAddress[];
+};
 
 function entry(depositPool: EthAddress): ResolverEntry {
   return {
@@ -26,15 +26,14 @@ const EMPTY: ResolverEntry = {
   depositPool: EthAddress.ZERO.toString(),
 };
 
-function fakeClient(opts: { resolvers: Record<string, ResolverEntry>; signups?: EthAddress[]; head?: bigint }) {
+function fakeClient(opts: FakeClientOpts) {
   return {
-    getBlockNumber: jest.fn(() => Promise.resolve(opts.head ?? 100n)),
-    getContractEvents: jest.fn(() =>
-      Promise.resolve((opts.signups ?? []).map(r => ({ args: { resolver: r.toString() } }))),
-    ),
-    readContract: jest.fn(({ args }: { args: readonly unknown[] }) =>
-      Promise.resolve(opts.resolvers[(args[0] as string).toLowerCase()] ?? EMPTY),
-    ),
+    readContract: jest.fn(({ functionName, args }: { functionName: string; args?: readonly unknown[] }) => {
+      if (functionName === 'getResolvers') {
+        return Promise.resolve((opts.resolverList ?? []).map(r => r.toString()));
+      }
+      return Promise.resolve(opts.resolvers[(args![0] as string).toLowerCase()] ?? EMPTY);
+    }),
   } as any;
 }
 
@@ -79,42 +78,70 @@ describe('ResolverRegistryReader', () => {
     });
   });
 
-  it('all scope discovers resolvers from signup events and persists the cursor', async () => {
-    await withStore(async store => {
-      const r1 = EthAddress.random();
-      const client = fakeClient({
-        resolvers: { [r1.toString().toLowerCase()]: entry(poolA) },
-        signups: [r1],
-        head: 250n,
-      });
-      const reader = new ResolverRegistryReader({
-        publicClient: client,
-        registry,
-        scope: 'all',
-        store,
-        networkName: 'anvil',
+  it('all scope reads resolvers from the registry getter', async () => {
+    const r1 = EthAddress.random();
+    const client = fakeClient({
+      resolvers: { [r1.toString().toLowerCase()]: entry(poolA) },
+      resolverList: [r1],
+    });
+    const reader = new ResolverRegistryReader({
+      publicClient: client,
+      registry,
+      scope: 'all',
+    });
+
+    const pools = await reader.inScopePools();
+    expect(pools.match(poolA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
+    expect(client.readContract).toHaveBeenCalledWith(
+      expect.objectContaining({
+        functionName: 'getResolvers',
+      }),
+    );
+  });
+
+  it('all scope refreshes the resolver list after the in-memory cache expires', async () => {
+    const r1 = EthAddress.random();
+    const r2 = EthAddress.random();
+    const poolB = EthAddress.random();
+    const resolvers: Record<string, ResolverEntry> = { [r1.toString().toLowerCase()]: entry(poolA) };
+    const resolverList = [r1];
+    const client = fakeClient({
+      resolvers,
+      resolverList,
+    });
+    const reader = new ResolverRegistryReader({
+      publicClient: client,
+      registry,
+      scope: 'all',
+      resolverRefreshMs: 1_000,
+    });
+    let now = 0;
+    const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => now);
+
+    try {
+      expect(await reader.inScopePools().then(t => t.match(poolA))).toEqual({
+        inScope: true,
+        resolver: r1.toString().toLowerCase(),
       });
 
+      resolvers[r2.toString().toLowerCase()] = entry(poolB);
+      resolverList.push(r2);
+
+      expect(await reader.inScopePools().then(t => t.match(poolB))).toEqual({ inScope: false });
+
+      now = 1_000;
       const pools = await reader.inScopePools();
       expect(pools.match(poolA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
-
-      const cursor = await store.getL1Cursor({
-        source: LogCursorSources.l1Registry,
-        networkName: 'anvil',
-        address: registry,
-      });
-      expect(cursor?.blockNumber).toBe(250n);
-    });
+      expect(pools.match(poolB)).toEqual({ inScope: true, resolver: r2.toString().toLowerCase() });
+      expect(getResolversCallCount(client)).toBe(2);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });
 
-async function withStore(fn: (store: StateStore) => Promise<void>): Promise<void> {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-resolver-'));
-  const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'));
-  try {
-    await fn(store);
-  } finally {
-    await store.close();
-    await rm(dir, { recursive: true, force: true });
-  }
+function getResolversCallCount(client: ReturnType<typeof fakeClient>): number {
+  return client.readContract.mock.calls.filter(
+    (mockCall: [{ functionName: string }]) => mockCall[0].functionName === 'getResolvers',
+  ).length;
 }

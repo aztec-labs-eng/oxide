@@ -53,6 +53,24 @@ contract ResolverManagementTest is RegistryTestBase {
     assertEq(registry.getResolver(second).url, "https://second.example.com");
   }
 
+  function test_getResolvers_returnsRegisteredResolversInSignupOrder() public {
+    address[] memory empty = registry.getResolvers();
+    assertEq(empty.length, 0);
+
+    _signupDefaultResolver();
+
+    address second = makeAddr("secondResolver");
+    Registry.Resolver memory resolver = _resolverFixture();
+    resolver.url = "https://second.example.com";
+    vm.prank(second);
+    registry.resolverSignup(resolver);
+
+    address[] memory registered = registry.getResolvers();
+    assertEq(registered.length, 2);
+    assertEq(registered[0], resolverAddr);
+    assertEq(registered[1], second);
+  }
+
   function test_resolverSignup_revertsOnEmptyURL() public {
     Registry.Resolver memory resolver = _resolverFixture();
     resolver.url = "";

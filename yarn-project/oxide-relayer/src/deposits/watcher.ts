@@ -72,8 +72,6 @@ export class DepositWatchers {
         publicClient: config.publicClient,
         registry: config.registry,
         scope: 'all',
-        store: config.store,
-        networkName: l1Net,
       });
     }
 
