@@ -11,11 +11,11 @@ import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 
 /// @notice ERC-4337 account whose address is a user's stable identity. Deployed at a deterministic
-///         CREATE2 address derived from a seed (an EOA) by `OxideAccountFactory`.
+///         CREATE2 address derived from a bootstrap key (an EOA) by `OxideAccountFactory`.
 ///
-///         It boots controlled by the seed's secp256k1 key, which authorizes `upgradeToR1`,
+///         It boots controlled by the bootstrap secp256k1 key, which authorizes `upgradeToR1`,
 ///         the one-way handover to a set of r1 (P-256/WebAuthn) keys. After the handover the
-///         seed key has no authority. Every other action (UserOp validation, batched execution, key rotation)
+///         bootstrap key has no authority. Every other action (UserOp validation, batched execution, key rotation)
 ///         requires r1 keys to exist and is authorized by a WebAuthn assertion over the EntryPoint's `userOpHash`.
 contract OxideAccount is Account, ERC7821 {
   /// @dev A P-256 public key (the curve WebAuthn assertions sign over).
@@ -30,7 +30,7 @@ contract OxideAccount is Account, ERC7821 {
     bytes metadata;
   }
 
-  /// @notice The one-way handover from the seed key to r1 keys happened.
+  /// @notice The one-way handover from the bootstrap key to r1 keys happened.
   event Upgraded();
   /// @notice An r1 key was added. Its index is recoverable via `getAuthKeys`.
   event AuthKeyAdded(R1Key key);
@@ -45,15 +45,15 @@ contract OxideAccount is Account, ERC7821 {
   error CannotRemoveLastKey();
 
   /// @dev Binds an upgrade authorization to this chain, account, and the full key entry (including
-  ///      metadata) so the seed signature cannot be replayed against another deployment, nor relayed
+  ///      metadata) so the bootstrap signature cannot be replayed against another deployment, nor relayed
   ///      with substituted metadata.
   bytes32 private constant UPGRADE_TYPEHASH =
     keccak256("OxideAccountUpgrade(uint256 chainId,address account,bytes32 qx,bytes32 qy,bytes metadata)");
 
-  /// @notice The seed key. Consulted only while `!upgraded`, to authorize the handover.
+  /// @notice The bootstrap key. Consulted only while `!upgraded`, to authorize the handover.
   address public immutable bootstrapOwner;
 
-  /// @notice True once the seed key has handed control to r1 keys. Never returns to false.
+  /// @notice True once the bootstrap key has handed control to r1 keys. Never returns to false.
   bool public upgraded;
 
   AuthKeyEntry[] internal authKeys;
@@ -66,9 +66,9 @@ contract OxideAccount is Account, ERC7821 {
     return ERC4337Utils.ENTRYPOINT_V08;
   }
 
-  /// @notice One-way handover: retire the seed key and install the first r1 key. Authorized by a
-  ///         secp256k1 signature from the seed over `(chainId, this, key, metadata)`, so it can be
-  ///         relayed by anyone yet only the seed holder can choose the key and its metadata. Callable once.
+  /// @notice One-way handover: retire the bootstrap key and install the first r1 key. Authorized by a
+  ///         secp256k1 signature from the bootstrap key over `(chainId, this, key, metadata)`, so it can be
+  ///         relayed by anyone yet only the bootstrap holder can choose the key and its metadata. Callable once.
   function upgradeToR1(R1Key calldata key, bytes calldata metadata, bytes calldata k1Sig) external {
     if (upgraded) revert AlreadyUpgraded();
     if (!P256.isValidPublicKey(key.qx, key.qy)) revert InvalidR1Key();

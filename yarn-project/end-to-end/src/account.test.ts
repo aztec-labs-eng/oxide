@@ -46,7 +46,7 @@ import { hashToScalar, p256R1Key, rpcUrl, webAuthnSign } from './utils.js';
 const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
 
 const DEPLOYER_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
-const SEED_PRIVATE_KEY = '0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a';
+const BOOTSTRAP_PRIVATE_KEY = '0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a';
 // Off-chain sponsor whose secp256k1 key the verifying paymaster trusts.
 const SPONSOR_PRIVATE_KEY = '0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a';
 // The account pins `entryPoint()` to the canonical v0.8 address, so the EntryPoint must live there.
@@ -54,26 +54,26 @@ const CANONICAL_ENTRY_POINT = '0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108' as Ad
 
 describe('account e2e', () => {
   let deployer: PrivateKeyAccount;
-  let seed: PrivateKeyAccount;
+  let bootstrap: PrivateKeyAccount;
   let sponsor: PrivateKeyAccount;
   let publicClient: PublicClient;
   let deployerWallet: WalletClient;
 
   beforeEach(() => {
     deployer = privateKeyToAccount(DEPLOYER_PRIVATE_KEY);
-    seed = privateKeyToAccount(SEED_PRIVATE_KEY);
+    bootstrap = privateKeyToAccount(BOOTSTRAP_PRIVATE_KEY);
     sponsor = privateKeyToAccount(SPONSOR_PRIVATE_KEY);
     publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl()), ccipRead: false });
     deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl()) });
   });
 
-  // Deploys the seed's account via `factory` (relayed by the deployer) and hands it over to `r1Key`.
+  // Deploys the bootstrap key's account via `factory` (relayed by the deployer) and hands it over to `r1Key`.
   async function deployAndUpgrade(factory: Address, r1Key: R1KeyArg): Promise<Address> {
-    const deploySig = await seed.signMessage({
-      message: { raw: buildDeployDigest(foundry.id, factory, seed.address) },
+    const deploySig = await bootstrap.signMessage({
+      message: { raw: buildDeployDigest(foundry.id, factory, bootstrap.address) },
     });
-    const account = await deployAccount(deployerWallet, publicClient, factory, seed.address, deploySig);
-    const upgradeSig = await seed.signMessage({
+    const account = await deployAccount(deployerWallet, publicClient, factory, bootstrap.address, deploySig);
+    const upgradeSig = await bootstrap.signMessage({
       message: { raw: buildUpgradeDigest(foundry.id, account, r1Key, '0x') },
     });
     await upgradeToR1(deployerWallet, publicClient, account, r1Key, '0x', upgradeSig);
@@ -162,11 +162,11 @@ describe('account e2e', () => {
 
   test('deploys an account at its deterministic address and hands over to an r1 key', async () => {
     const factory = await deployOxideAccountFactory(deployerWallet, publicClient);
-    const predicted = await accountAddress(publicClient, factory, seed.address);
+    const predicted = await accountAddress(publicClient, factory, bootstrap.address);
     const account = await deployAndUpgrade(factory, p256R1Key(hashToScalar('account-r1', P256_N)));
 
     expect(account.toLowerCase()).toBe(predicted.toLowerCase());
-    expect((await getBootstrapOwner(publicClient, account)).toLowerCase()).toBe(seed.address.toLowerCase());
+    expect((await getBootstrapOwner(publicClient, account)).toLowerCase()).toBe(bootstrap.address.toLowerCase());
     expect(await isUpgraded(publicClient, account)).toBe(true);
     expect(await getAuthKeyCount(publicClient, account)).toBe(1n);
   });

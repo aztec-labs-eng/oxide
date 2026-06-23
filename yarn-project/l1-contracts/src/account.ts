@@ -35,7 +35,7 @@ export type WebAuthnAuthArg = {
 export type Call = { target: Address; value: bigint; data: Hex };
 
 const DEPLOY_TYPEHASH = keccak256(
-  new TextEncoder().encode('OxideAccountDeploy(uint256 chainId,address factory,address seed)'),
+  new TextEncoder().encode('OxideAccountDeploy(uint256 chainId,address factory,address bootstrap)'),
 );
 const UPGRADE_TYPEHASH = keccak256(
   new TextEncoder().encode('OxideAccountUpgrade(uint256 chainId,address account,bytes32 qx,bytes32 qy,bytes metadata)'),
@@ -45,58 +45,62 @@ const UPGRADE_TYPEHASH = keccak256(
 const EXECUTE_BATCH_MODE = pad('0x01', { size: 32, dir: 'right' });
 
 // ---------------------------------------------------------------------------
-// Factory: deterministic deployment from a seed
+// Factory: deterministic deployment from a bootstrap key
 // ---------------------------------------------------------------------------
 
-/// The digest the seed key must sign (as an EIP-191 personal message) to authorize deployment.
-/// Sign it with `walletClient.signMessage({ account: seed, message: { raw: digest } })`.
-export function buildDeployDigest(chainId: bigint | number, factory: Address, seed: Address): Hex {
+/// The digest the bootstrap key must sign (as an EIP-191 personal message) to authorize deployment.
+/// Sign it with `walletClient.signMessage({ account: bootstrap, message: { raw: digest } })`.
+export function buildDeployDigest(chainId: bigint | number, factory: Address, bootstrap: Address): Hex {
   return keccak256(
     encodeAbiParameters(parseAbiParameters('bytes32,uint256,address,address'), [
       DEPLOY_TYPEHASH,
       BigInt(chainId),
       factory,
-      seed,
+      bootstrap,
     ]),
   );
 }
 
-/// The deterministic account address for `seed`, whether or not it is deployed.
-export async function accountAddress(publicClient: PublicClient, factory: Address, seed: Address): Promise<Address> {
+/// The deterministic account address for `bootstrap`, whether or not it is deployed.
+export async function accountAddress(
+  publicClient: PublicClient,
+  factory: Address,
+  bootstrap: Address,
+): Promise<Address> {
   return (await publicClient.readContract({
     address: factory,
     abi: OxideAccountFactoryAbi,
     functionName: 'accountAddress',
-    args: [seed],
+    args: [bootstrap],
   } as any)) as Address;
 }
 
-/// Deploys the account for `seed`. `k1Sig` is the seed's signature over `buildDeployDigest`.
+/// Deploys the account for `bootstrap`. `k1Sig` is the bootstrap key's signature over `buildDeployDigest`.
 export async function deployAccount(
   walletClient: WalletClient,
   publicClient: PublicClient,
   factory: Address,
-  seed: Address,
+  bootstrap: Address,
   k1Sig: Hex,
 ): Promise<Address> {
-  const predicted = await accountAddress(publicClient, factory, seed);
+  const predicted = await accountAddress(publicClient, factory, bootstrap);
   const hash = await walletClient.writeContract({
     address: factory,
     abi: OxideAccountFactoryAbi,
     functionName: 'deploy',
-    args: [seed, k1Sig],
+    args: [bootstrap, k1Sig],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });
   return predicted;
 }
 
 // ---------------------------------------------------------------------------
-// One-way handover from the seed key to r1 keys
+// One-way handover from the bootstrap key to r1 keys
 // ---------------------------------------------------------------------------
 
-/// The digest the seed key must sign (as an EIP-191 personal message) to authorize the one-way
+/// The digest the bootstrap key must sign (as an EIP-191 personal message) to authorize the one-way
 /// handover to `key` with `metadata`. Sign with
-/// `walletClient.signMessage({ account: seed, message: { raw: digest } })`.
+/// `walletClient.signMessage({ account: bootstrap, message: { raw: digest } })`.
 export function buildUpgradeDigest(chainId: bigint | number, account: Address, key: R1KeyArg, metadata: Hex): Hex {
   return keccak256(
     encodeAbiParameters(parseAbiParameters('bytes32,uint256,address,bytes32,bytes32,bytes32'), [
@@ -110,7 +114,7 @@ export function buildUpgradeDigest(chainId: bigint | number, account: Address, k
   );
 }
 
-/// Installs the first r1 key and retires the seed key. `k1Sig` is the seed's signature over
+/// Installs the first r1 key and retires the bootstrap key. `k1Sig` is the bootstrap key's signature over
 /// `buildUpgradeDigest`; anyone may relay this call.
 export async function upgradeToR1(
   walletClient: WalletClient,
@@ -133,7 +137,7 @@ export async function upgradeToR1(
 // Reads
 // ---------------------------------------------------------------------------
 
-/// The seed key that controlled the account before its r1 handover.
+/// The bootstrap key that controlled the account before its r1 handover.
 export async function getBootstrapOwner(publicClient: PublicClient, account: Address): Promise<Address> {
   return (await publicClient.readContract({
     address: account,

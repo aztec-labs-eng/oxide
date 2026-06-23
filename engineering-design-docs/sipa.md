@@ -123,11 +123,11 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
 
 ### Account
 
-A user is represented by an ERC-4337 account contract. A factory deploys it at a CREATE2 address derived solely from a seed address — an ordinary EOA the user holds — so the account address is a deterministic, stable identity for that seed. Deployment requires a secp256k1 signature from the seed, so no one else can bring a given identity into existence.
+A user is represented by an ERC-4337 account contract. A factory deploys it at a CREATE2 address derived solely from a bootstrap key — an ordinary EOA the user holds — so the account address is a deterministic, stable identity for that bootstrap key. Deployment requires a secp256k1 signature from the bootstrap key, so no one else can bring a given identity into existence.
 
-The account boots controlled by the seed key, whose only power is a one-way handover: a single call, authorized by a seed signature bound to the chain and account, installs the first r1 (P-256/WebAuthn) key and permanently retires the seed key. From then on the seed key is inert — leaking it grants nothing — and r1 keys authorize everything: UserOp validation, batched execution, and adding or removing further r1 keys. The account always retains at least one r1 key.
+The account boots controlled by the bootstrap key, whose only power is a one-way handover: a single call, authorized by a bootstrap signature bound to the chain and account, installs the first r1 (P-256/WebAuthn) key and permanently retires the bootstrap key. From then on the bootstrap key is inert — leaking it grants nothing — and r1 keys authorize everything: UserOp validation, batched execution, and adding or removing further r1 keys. The account always retains at least one r1 key.
 
-Registry updates are driven by the account as ERC-4337 user operations the r1 keys sign; the registry sees them as calls from the account's own address, satisfying its caller check. The deliberate split — a stable address with no standing authority, distinct from the rotating keys that do — means a compromised key never costs the user their identity, and a compromised seed (post-handover) costs nothing at all.
+Registry updates are driven by the account as ERC-4337 user operations the r1 keys sign; the registry sees them as calls from the account's own address, satisfying its caller check. The deliberate split — a stable address with no standing authority, distinct from the rotating keys that do — means a compromised key never costs the user their identity, and a compromised bootstrap key (post-handover) costs nothing at all.
 
 ### Resolver
 

@@ -20,14 +20,14 @@ contract OxideAccountTest is Test {
   bytes32 internal constant UPGRADE_TYPEHASH =
     keccak256("OxideAccountUpgrade(uint256 chainId,address account,bytes32 qx,bytes32 qy,bytes metadata)");
   bytes32 internal constant DEPLOY_TYPEHASH =
-    keccak256("OxideAccountDeploy(uint256 chainId,address factory,address seed)");
+    keccak256("OxideAccountDeploy(uint256 chainId,address factory,address bootstrap)");
 
   address internal constant ENTRY_POINT = 0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108;
 
   OxideAccountFactory internal factory;
 
-  address internal seed;
-  uint256 internal seedKey;
+  address internal bootstrap;
+  uint256 internal bootstrapKey;
 
   // P-256 keypairs used as r1 auth keys.
   uint256 internal p256Key1;
@@ -38,7 +38,7 @@ contract OxideAccountTest is Test {
   function setUp() public {
     vm.warp(1_770_000_000);
     factory = new OxideAccountFactory();
-    (seed, seedKey) = makeAddrAndKey("seed");
+    (bootstrap, bootstrapKey) = makeAddrAndKey("bootstrap");
 
     p256Key1 = uint256(keccak256("p256-key-1")) % P256_N;
     p256Key2 = uint256(keccak256("p256-key-2")) % P256_N;
@@ -81,9 +81,9 @@ contract OxideAccountTest is Test {
     return abi.encodePacked(bytes32(keyIndex), encodedAuth);
   }
 
-  function _deploySig(address seed_) internal view returns (bytes memory) {
-    bytes32 digest = keccak256(abi.encode(DEPLOY_TYPEHASH, block.chainid, address(factory), seed_));
-    (uint8 v, bytes32 r, bytes32 s) = vm.sign(seedKey, MessageHashUtils.toEthSignedMessageHash(digest));
+  function _deploySig(address bootstrap_) internal view returns (bytes memory) {
+    bytes32 digest = keccak256(abi.encode(DEPLOY_TYPEHASH, block.chainid, address(factory), bootstrap_));
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(bootstrapKey, MessageHashUtils.toEthSignedMessageHash(digest));
     return abi.encodePacked(r, s, v);
   }
 
@@ -94,12 +94,12 @@ contract OxideAccountTest is Test {
   {
     bytes32 digest =
       keccak256(abi.encode(UPGRADE_TYPEHASH, block.chainid, account, key.qx, key.qy, keccak256(metadata)));
-    (uint8 v, bytes32 r, bytes32 s) = vm.sign(seedKey, MessageHashUtils.toEthSignedMessageHash(digest));
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(bootstrapKey, MessageHashUtils.toEthSignedMessageHash(digest));
     return abi.encodePacked(r, s, v);
   }
 
   function _deploy() internal returns (OxideAccount) {
-    return OxideAccount(payable(factory.deploy(seed, _deploySig(seed))));
+    return OxideAccount(payable(factory.deploy(bootstrap, _deploySig(bootstrap))));
   }
 
   function _deployAndUpgrade() internal returns (OxideAccount account) {
@@ -112,30 +112,30 @@ contract OxideAccountTest is Test {
   // ---------------------------------------------------------------------------
 
   function test_deploy_matchesPredictionAndSetsBootstrapOwner() public {
-    address predicted = factory.accountAddress(seed);
+    address predicted = factory.accountAddress(bootstrap);
 
     vm.expectEmit(address(factory));
-    emit OxideAccountFactory.AccountDeployed(seed, predicted);
+    emit OxideAccountFactory.AccountDeployed(bootstrap, predicted);
     OxideAccount account = _deploy();
 
     assertEq(address(account), predicted);
-    assertEq(account.bootstrapOwner(), seed);
+    assertEq(account.bootstrapOwner(), bootstrap);
     assertFalse(account.upgraded());
   }
 
   function test_deploy_revertsOnInvalidSignature() public {
     (, uint256 wrongKey) = makeAddrAndKey("wrong");
-    bytes32 digest = keccak256(abi.encode(DEPLOY_TYPEHASH, block.chainid, address(factory), seed));
+    bytes32 digest = keccak256(abi.encode(DEPLOY_TYPEHASH, block.chainid, address(factory), bootstrap));
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(wrongKey, MessageHashUtils.toEthSignedMessageHash(digest));
 
     vm.expectRevert(OxideAccountFactory.InvalidDeploySignature.selector);
-    factory.deploy(seed, abi.encodePacked(r, s, v));
+    factory.deploy(bootstrap, abi.encodePacked(r, s, v));
   }
 
   function test_deploy_revertsOnRedeploy() public {
     _deploy();
     vm.expectRevert(); // CREATE2 collision
-    factory.deploy(seed, _deploySig(seed));
+    factory.deploy(bootstrap, _deploySig(bootstrap));
   }
 
   // ---------------------------------------------------------------------------
