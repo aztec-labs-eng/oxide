@@ -3,7 +3,7 @@ import type { ExtendedViemWalletClient, ViemPublicClient } from '@aztec/ethereum
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import { OxideTestERC20Abi, PoolAbi } from '@oxide/l1-contracts';
+import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 
 import type { Hex } from 'viem';
 
@@ -13,6 +13,11 @@ import { isContractDeployed } from './multicall.js';
 import { estimateDepositReward, evaluateProfit } from './profitability.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
 import { type SweepCall, buildSweepCall } from './sweep_calldata.js';
+
+/** `IDepositPool.rollupVersion()`; sweeps revalidate the pool still pins the SIPA's rollup version. */
+const DepositPoolAbi = [
+  { type: 'function', name: 'rollupVersion', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint32' }] },
+] as const;
 
 export interface DepositSweepSubmitterDeps {
   publicClient: ViemPublicClient;
@@ -267,7 +272,7 @@ export class DepositSweepSubmitter {
   private async rollupVersionMatches(known: KnownSipa): Promise<boolean> {
     const onchain = await this.deps.publicClient.readContract({
       address: known.depositPool.toString(),
-      abi: PoolAbi,
+      abi: DepositPoolAbi,
       functionName: 'rollupVersion',
     });
     return BigInt(onchain) === known.rollupVersion;
