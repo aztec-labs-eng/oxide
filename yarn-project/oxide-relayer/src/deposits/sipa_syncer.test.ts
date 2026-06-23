@@ -17,11 +17,19 @@ import { SIPASyncer } from './sipa_syncer.js';
 const RECIPIENT_HASH = Fr.random();
 const RECOVERY = EthAddress.random();
 const POOL = EthAddress.random();
+const FEE_STORE = EthAddress.random();
 const RESOLVER = EthAddress.random();
 const SIPA = EthAddress.random();
 
 function logData(): Fr[] {
-  return [Fr.random(), DEPOSIT_CREATION_ARGS_TAG, RECIPIENT_HASH, RECOVERY.toField(), POOL.toField()];
+  return [
+    Fr.random(),
+    DEPOSIT_CREATION_ARGS_TAG,
+    RECIPIENT_HASH,
+    RECOVERY.toField(),
+    POOL.toField(),
+    FEE_STORE.toField(),
+  ];
 }
 
 function fakeNode(head: number, proven: number = head) {
@@ -69,12 +77,13 @@ describe('SIPASyncer', () => {
       const discovered = await buildSyncer(store, true).runOnce();
       expect(discovered).toBe(1);
 
-      const known = await store.getKnownSIPA(SIPA.toString());
+      const known = await store.getKnownSIPA(SIPA);
       expect(known).toMatchObject({
-        depositAddress: EthAddress.fromString(SIPA.toString()).toString(),
-        depositPool: EthAddress.fromString(POOL.toString()).toString(),
+        depositAddress: SIPA,
+        depositPool: POOL,
+        depositFeeStore: FEE_STORE,
         rollupVersion: 4n,
-        resolver: EthAddress.fromString(RESOLVER.toString()).toString(),
+        resolver: RESOLVER,
         l2LogId: '5:0xtx:0',
       });
 

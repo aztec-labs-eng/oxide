@@ -5,10 +5,10 @@ import { DateProvider } from '@aztec/foundation/timer';
 
 import { OxideTestERC20Abi, PoolAbi } from '@oxide/l1-contracts';
 
-import type { Address, Hex } from 'viem';
+import type { Hex } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
-import type { KnownSipa, PendingSipaSweep, PendingSipaSweepReason, StateStore, TxAttempt } from '../state/types.js';
+import type { KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore, TxAttempt } from '../state/types.js';
 import { isContractDeployed } from './multicall.js';
 import { estimateDepositReward, evaluateProfit } from './profitability.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
@@ -39,7 +39,7 @@ export interface SweepRunSummary {
 }
 
 /**
- * Pulls due `PendingSipaSweep` targets, revalidates them against chain state, and sweeps the profitable
+ * Pulls due `PendingSIPASweep` targets, revalidates them against chain state, and sweeps the profitable
  * ones. An undeployed SIPA is deployed and swept atomically through Multicall3; a deployed one is swept
  * directly. Submission is nonce-managed so multiple sweeps pipeline into one L1 slot; receipts are
  * reconciled on a later poll. With no wallet client the loop runs read-only (simulate + profitability,
@@ -56,7 +56,7 @@ export class DepositSweepSubmitter {
 
   async runOnce(): Promise<SweepRunSummary> {
     const summary: SweepRunSummary = { confirmed: 0, submitted: 0, deleted: 0, deferred: 0 };
-    const due = await this.deps.store.listPendingSipaSweeps({ dueAt: this.now() });
+    const due = await this.deps.store.listPendingSIPASweeps({ dueAt: this.now() });
     if (due.length === 0) {
       return summary;
     }
@@ -69,11 +69,11 @@ export class DepositSweepSubmitter {
   }
 
   private async processTarget(
-    target: PendingSipaSweep,
+    target: PendingSIPASweep,
     pools: Awaited<ReturnType<ResolverRegistryReader['inScopePools']>>,
     summary: SweepRunSummary,
   ): Promise<void> {
-    const known = await this.deps.store.getKnownSipa(target.depositAddress);
+    const known = await this.deps.store.getKnownSIPA(target.depositAddress);
     if (!known) {
       await this.deleteTarget(target);
       summary.deleted++;
@@ -96,7 +96,7 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    if (!pools.match(EthAddress.fromString(known.depositPool)).inScope) {
+    if (!pools.match(known.depositPool, known.depositFeeStore).inScope) {
       await this.defer(target, undefined, summary);
       return;
     }
@@ -106,7 +106,7 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    const deployed = await isContractDeployed(this.deps.publicClient, EthAddress.fromString(target.depositAddress));
+    const deployed = await isContractDeployed(this.deps.publicClient, target.depositAddress);
     const call = this.buildCall(known, target, deployed);
     const sender = this.senderAddress();
 
@@ -153,7 +153,7 @@ export class DepositSweepSubmitter {
   }
 
   private async broadcast(
-    target: PendingSipaSweep,
+    target: PendingSIPASweep,
     jobId: string,
     call: SweepCall,
     gasLimit: bigint,
@@ -197,7 +197,7 @@ export class DepositSweepSubmitter {
     }
   }
 
-  private async reconcile(target: PendingSipaSweep, attempt: TxAttempt, summary: SweepRunSummary): Promise<void> {
+  private async reconcile(target: PendingSIPASweep, attempt: TxAttempt, summary: SweepRunSummary): Promise<void> {
     const receipt = await this.deps.publicClient
       .getTransactionReceipt({ hash: attempt.txHash as Hex })
       .catch(() => undefined);
@@ -231,29 +231,30 @@ export class DepositSweepSubmitter {
     return pending.length > 0 ? pending[pending.length - 1] : undefined;
   }
 
-  private buildCall(known: KnownSipa, target: PendingSipaSweep, deployed: boolean): SweepCall {
+  private buildCall(known: KnownSIPA, target: PendingSIPASweep, deployed: boolean): SweepCall {
     return buildSweepCall({
       deployed,
       registry: this.deps.registry,
-      sipa: EthAddress.fromString(target.depositAddress),
+      sipa: target.depositAddress,
       multicall3: this.deps.config.multicall3Address,
       deployArgs: {
         recipientHash: known.recipientHash as Hex,
-        recoveryAddress: known.recoveryAddress as Address,
+        recoveryAddress: known.recoveryAddress.toString(),
         rollupVersion: known.rollupVersion,
-        depositPool: known.depositPool as Address,
+        depositPool: known.depositPool.toString(),
+        depositFeeStore: known.depositFeeStore.toString(),
       },
       sweepArgs: {
-        token: target.token as Address,
-        relayer: this.relayerAddress().toString() as Address,
-        subsidyManager: this.subsidyManagerAddress().toString() as Address,
+        token: target.token.toString(),
+        relayer: this.relayerAddress().toString(),
+        subsidyManager: this.subsidyManagerAddress().toString(),
       },
     });
   }
 
   private async estimateGas(call: SweepCall, sender: EthAddress): Promise<bigint> {
     return await this.deps.publicClient.estimateGas({
-      account: sender.toString() as Address,
+      account: sender.toString(),
       to: call.to,
       data: call.data,
     });
@@ -264,39 +265,39 @@ export class DepositSweepSubmitter {
     return (gas * BigInt(scaled)) / 1000n;
   }
 
-  private async rollupVersionMatches(known: KnownSipa): Promise<boolean> {
+  private async rollupVersionMatches(known: KnownSIPA): Promise<boolean> {
     const onchain = await this.deps.publicClient.readContract({
-      address: known.depositPool as Address,
+      address: known.depositPool.toString(),
       abi: PoolAbi,
       functionName: 'rollupVersion',
     });
     return BigInt(onchain) === known.rollupVersion;
   }
 
-  private async readBalance(depositAddress: string): Promise<bigint> {
+  private async readBalance(depositAddress: EthAddress): Promise<bigint> {
     return (await this.deps.publicClient.readContract({
-      address: this.deps.token.toString() as Address,
+      address: this.deps.token.toString(),
       abi: OxideTestERC20Abi,
       functionName: 'balanceOf',
-      args: [depositAddress as Address],
+      args: [depositAddress.toString()],
     })) as bigint;
   }
 
-  private async deleteTarget(target: PendingSipaSweep): Promise<void> {
-    await this.deps.store.deletePendingSipaSweepsForTarget({
+  private async deleteTarget(target: PendingSIPASweep): Promise<void> {
+    await this.deps.store.deletePendingSIPASweepsForTarget({
       depositAddress: target.depositAddress,
       token: target.token,
     });
   }
 
   private async defer(
-    target: PendingSipaSweep,
-    reason: PendingSipaSweepReason | undefined,
+    target: PendingSIPASweep,
+    reason: PendingSIPASweepReason | undefined,
     summary: SweepRunSummary,
     opts: { countDeferred?: boolean } = {},
   ): Promise<void> {
     const now = this.now();
-    await this.deps.store.updatePendingSipaSweepRetry(
+    await this.deps.store.updatePendingSIPASweepRetry(
       { depositAddress: target.depositAddress, token: target.token },
       {
         lastCheckedAt: now,
@@ -331,8 +332,8 @@ export class DepositSweepSubmitter {
     return this.deps.config.subsidyManager ?? EthAddress.ZERO;
   }
 
-  private jobId(target: PendingSipaSweep): string {
-    return `${this.deps.chainId}:${target.depositAddress}:${target.token}`;
+  private jobId(target: PendingSIPASweep): string {
+    return `${this.deps.chainId}:${target.depositAddress.toString()}:${target.token.toString()}`;
   }
 
   private now(): Date {

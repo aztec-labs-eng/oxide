@@ -1,4 +1,4 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
+import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { ManualDateProvider } from '@aztec/foundation/timer';
 
 import { describe, expect, it, jest } from '@jest/globals';
@@ -8,30 +8,32 @@ import path from 'node:path';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
-import type { KnownSipa, StateStore } from '../state/types.js';
+import type { KnownSIPA, StateStore } from '../state/types.js';
 import { DepositSweepSubmitter } from './submitter.js';
 
 const TOKEN = EthAddress.random();
 const REGISTRY = EthAddress.random();
 const POOL = EthAddress.random();
+const FEE_STORE = EthAddress.random();
 const SIPA = EthAddress.random();
 const SENDER = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
 const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
 
-const KNOWN_SIPA: KnownSipa = {
-  registry: REGISTRY.toString(),
-  l2Publisher: `0x${'22'.repeat(32)}`,
+const KNOWN_SIPA: KnownSIPA = {
+  registry: REGISTRY,
+  l2Publisher: AztecAddress.fromString(`0x${'22'.repeat(32)}`),
   l2LogId: '5:0xtx:0',
   recipientHash: `0x${'ab'.repeat(32)}`,
-  recoveryAddress: EthAddress.random().toString(),
+  recoveryAddress: EthAddress.random(),
   rollupVersion: 4n,
-  depositPool: POOL.toString(),
-  depositAddress: SIPA.toString(),
+  depositPool: POOL,
+  depositFeeStore: FEE_STORE,
+  depositAddress: SIPA,
 };
 
-const SWEEP_TARGET = { depositAddress: SIPA.toString(), token: TOKEN.toString() };
-const JOB_ID = `1:${EthAddress.fromString(SIPA.toString()).toString()}:${EthAddress.fromString(TOKEN.toString()).toString()}`;
+const SWEEP_TARGET = { depositAddress: SIPA, token: TOKEN };
+const JOB_ID = `1:${SIPA.toString()}:${TOKEN.toString()}`;
 const NOW = new Date('2026-06-22T00:00:00.000Z');
 
 function makeConfig(overrides: Partial<DepositSubmissionConfig> = {}): DepositSubmissionConfig {
@@ -135,8 +137,8 @@ function makeSubmitter(
 }
 
 async function seedTarget(store: StateStore): Promise<void> {
-  await store.upsertKnownSipa(KNOWN_SIPA);
-  await store.upsertPendingSipaSweep(SWEEP_TARGET);
+  await store.upsertKnownSIPA(KNOWN_SIPA);
+  await store.upsertPendingSIPASweep(SWEEP_TARGET);
 }
 
 describe('DepositSweepSubmitter', () => {
@@ -159,7 +161,7 @@ describe('DepositSweepSubmitter', () => {
       expect(attempts).toHaveLength(1);
       expect(attempts[0]).toMatchObject({ status: 'pending', nonce: 0 });
       // Target stays until confirmed.
-      await expect(store.getPendingSipaSweep(SWEEP_TARGET)).resolves.toBeDefined();
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeDefined();
 
       // Advance past the backoff and confirm the tx.
       dateProvider.advanceTimeMs(31_000);
@@ -167,7 +169,7 @@ describe('DepositSweepSubmitter', () => {
 
       const second = await submitter.runOnce();
       expect(second.confirmed).toBe(1);
-      await expect(store.getPendingSipaSweep(SWEEP_TARGET)).resolves.toBeUndefined();
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
       const finalAttempts = await store.listTxAttempts({ jobKind: 'deposit', jobId: JOB_ID });
       expect(finalAttempts[0]).toMatchObject({ status: 'confirmed', nonce: 0 });
     });
@@ -195,7 +197,7 @@ describe('DepositSweepSubmitter', () => {
 
       expect(summary.deleted).toBe(1);
       expect(wallet.sendRawTransaction).not.toHaveBeenCalled();
-      await expect(store.getPendingSipaSweep(SWEEP_TARGET)).resolves.toBeUndefined();
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
     });
   });
 
@@ -207,7 +209,7 @@ describe('DepositSweepSubmitter', () => {
       await makeSubmitter(store, { wallet, resolver: fakeResolver(false) }).runOnce();
 
       expect(wallet.sendRawTransaction).not.toHaveBeenCalled();
-      const target = await store.getPendingSipaSweep(SWEEP_TARGET);
+      const target = await store.getPendingSIPASweep(SWEEP_TARGET);
       expect(target?.nextCheckAt).toBeDefined();
       expect(target?.lastReason).toBeUndefined();
     });
@@ -224,7 +226,7 @@ describe('DepositSweepSubmitter', () => {
 
       expect(summary.deleted).toBe(1);
       expect(wallet.sendRawTransaction).not.toHaveBeenCalled();
-      await expect(store.getPendingSipaSweep(SWEEP_TARGET)).resolves.toBeUndefined();
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
     });
   });
 
@@ -237,7 +239,7 @@ describe('DepositSweepSubmitter', () => {
       await makeSubmitter(store, { wallet, config }).runOnce();
 
       expect(wallet.sendRawTransaction).not.toHaveBeenCalled();
-      const target = await store.getPendingSipaSweep(SWEEP_TARGET);
+      const target = await store.getPendingSIPASweep(SWEEP_TARGET);
       expect(target?.lastReason).toBe('unprofitable');
       expect(target?.nextCheckAt).toBeDefined();
     });
@@ -253,7 +255,7 @@ describe('DepositSweepSubmitter', () => {
       expect(summary.submitted).toBe(0);
       expect(client.estimateGas).toHaveBeenCalled();
       await expect(store.listTxAttempts({ jobKind: 'deposit', jobId: JOB_ID })).resolves.toHaveLength(0);
-      await expect(store.getPendingSipaSweep(SWEEP_TARGET)).resolves.toBeDefined();
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeDefined();
     });
   });
 
@@ -278,10 +280,10 @@ describe('DepositSweepSubmitter', () => {
   it('pipelines multiple due targets with sequential nonces', async () => {
     await withStore(async store => {
       const other = EthAddress.random();
-      await store.upsertKnownSipa(KNOWN_SIPA);
-      await store.upsertKnownSipa({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', depositAddress: other.toString() });
-      await store.upsertPendingSipaSweep(SWEEP_TARGET);
-      await store.upsertPendingSipaSweep({ depositAddress: other.toString(), token: TOKEN.toString() });
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', depositAddress: other });
+      await store.upsertPendingSIPASweep(SWEEP_TARGET);
+      await store.upsertPendingSIPASweep({ depositAddress: other, token: TOKEN });
       const wallet = fakeWallet();
 
       const summary = await makeSubmitter(store, { wallet }).runOnce();
@@ -304,7 +306,7 @@ describe('DepositSweepSubmitter', () => {
 
       expect(wallet.reset).toHaveBeenCalled();
       await expect(store.listTxAttempts({ jobKind: 'deposit', jobId: JOB_ID })).resolves.toHaveLength(0);
-      const target = await store.getPendingSipaSweep(SWEEP_TARGET);
+      const target = await store.getPendingSIPASweep(SWEEP_TARGET);
       expect(target?.nextCheckAt).toBeDefined();
     });
   });

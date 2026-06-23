@@ -73,16 +73,17 @@ export type LogCursor = L1LogCursor | L2LogCursor;
  * each time the relayer evaluates a sweep.
  */
 export interface KnownSIPA {
-  registry: string;
-  l2Publisher: string;
+  registry: EthAddress;
+  l2Publisher: AztecAddress;
   l2LogId: string;
-  resolver?: string;
+  resolver?: EthAddress;
+  /** Stealth recipient commitment (bytes32), not an address. */
   recipientHash: string;
-  recoveryAddress: string;
+  recoveryAddress: EthAddress;
   rollupVersion: bigint;
-  depositPool: string;
-  depositFeeStore: string;
-  depositAddress: string;
+  depositPool: EthAddress;
+  depositFeeStore: EthAddress;
+  depositAddress: EthAddress;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -95,9 +96,9 @@ export interface KnownSIPA {
  * the sweep.
  */
 export interface PendingSIPASweep {
-  depositAddress: string;
+  depositAddress: EthAddress;
   /** Token observed at the SIPA and passed to `sweep(token, relayer)`. */
-  token: string;
+  token: EthAddress;
   lastCheckedAt?: Date;
   nextCheckAt?: Date;
   lastReason?: PendingSIPASweepReason;
@@ -107,8 +108,8 @@ export interface PendingSIPASweep {
 
 /** A sweep resolves a `(depositAddress, token)` pair, not an individual transfer. */
 export interface PendingSIPASweepTarget {
-  depositAddress: string;
-  token: string;
+  depositAddress: EthAddress;
+  token: EthAddress;
 }
 
 export interface UpsertPendingSIPASweepOptions {
@@ -136,9 +137,9 @@ export interface PendingSIPASweepFilter {
  */
 export interface SIPASweepTrigger {
   triggerId: string;
-  depositAddress: string;
-  token: string;
   source: SIPASweepTriggerSource;
+  depositAddress: EthAddress;
+  token: EthAddress;
   chainId: bigint;
   block?: bigint;
   txHash?: string;
@@ -202,7 +203,7 @@ export interface StateStore {
   upsertL2Cursor(cursor: L2LogCursor): Promise<void>;
   getL2Cursor(key: Pick<L2LogCursor, 'source' | 'networkName' | 'address'>): Promise<L2LogCursor | undefined>;
   upsertKnownSIPA(sipa: KnownSIPA): Promise<void>;
-  getKnownSIPA(depositAddress: string): Promise<KnownSIPA | undefined>;
+  getKnownSIPA(depositAddress: EthAddress): Promise<KnownSIPA | undefined>;
   listKnownSIPAs(): Promise<KnownSIPA[]>;
   upsertPendingSIPASweep(sweep: PendingSIPASweep, opts?: UpsertPendingSIPASweepOptions): Promise<void>;
   getPendingSIPASweep(target: PendingSIPASweepTarget): Promise<PendingSIPASweep | undefined>;

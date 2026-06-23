@@ -30,16 +30,16 @@ interface ResolverRegistryAllDeps extends ResolverRegistryReaderBaseDeps {
 
 export type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
 
-/** The deposit pools currently served, and which resolver each came from. */
+/** The deposit pool / fee-store pairs currently served, and which resolver each came from. */
 export class ResolverPoolSet {
-  constructor(private readonly byPool: Map<string, Set<string>>) {}
+  constructor(private readonly byPair: Map<string, Set<string>>) {}
 
   /**
-   * Whether the pool is served, plus the resolver when exactly one maps to it. Multiple resolvers
-   * sharing a pool leave `resolver` undefined so the watcher records no single source.
+   * Whether the pair is served, plus the resolver when exactly one maps to it. Multiple resolvers sharing a pair leave
+   * `resolver` undefined so the watcher records no single source.
    */
-  match(depositPool: EthAddress): { inScope: boolean; resolver?: string } {
-    const resolvers = this.byPool.get(depositPool.toString().toLowerCase());
+  match(depositPool: EthAddress, depositFeeStore: EthAddress): { inScope: boolean; resolver?: string } {
+    const resolvers = this.byPair.get(resolverPairKey(depositPool, depositFeeStore));
     if (!resolvers || resolvers.size === 0) {
       return { inScope: false };
     }
@@ -48,7 +48,7 @@ export class ResolverPoolSet {
 }
 
 /**
- * Builds the set of in-scope deposit pools from the SIPA registry.
+ * Builds the set of in-scope deposit pool / fee-store pairs from the SIPA registry.
  *
  * `allowlist` scope reads only the configured resolvers. `all` scope discovers resolver addresses from
  * `ResolverSignup` events, then reads each resolver's current deposit pool.
@@ -66,17 +66,18 @@ export class ResolverRegistryReader {
     const resolvers =
       deps.scope === 'allowlist' ? deps.allowlist.map(a => a.toString().toLowerCase()) : await this.discover(deps);
 
-    const byPool = new Map<string, Set<string>>();
+    const byPair = new Map<string, Set<string>>();
     for (const resolver of resolvers) {
       const entry = await this.readResolver(resolver as ViemAddress);
       if (!entry) {
         continue;
       }
-      const set = byPool.get(entry.depositPool) ?? new Set<string>();
+      const key = resolverPairKey(entry.depositPool, entry.depositFeeStore);
+      const set = byPair.get(key) ?? new Set<string>();
       set.add(resolver);
-      byPool.set(entry.depositPool, set);
+      byPair.set(key, set);
     }
-    return new ResolverPoolSet(byPool);
+    return new ResolverPoolSet(byPair);
   }
 
   /** Scan `ResolverSignup` into the in-memory set, advancing the persisted cursor. */
@@ -125,7 +126,9 @@ export class ResolverRegistryReader {
     return next > head ? head + 1n : next;
   }
 
-  private async readResolver(resolver: ViemAddress): Promise<{ depositPool: string } | undefined> {
+  private async readResolver(
+    resolver: ViemAddress,
+  ): Promise<{ depositPool: EthAddress; depositFeeStore: EthAddress } | undefined> {
     const entry = await this.deps.publicClient.readContract({
       address: this.deps.registry.toString(),
       abi: RegistryAbi,
@@ -136,6 +139,13 @@ export class ResolverRegistryReader {
     if (entry.url.length === 0) {
       return undefined;
     }
-    return { depositPool: entry.depositPool.toLowerCase() };
+    return {
+      depositPool: EthAddress.fromString(entry.depositPool),
+      depositFeeStore: EthAddress.fromString(entry.depositFeeStore),
+    };
   }
+}
+
+function resolverPairKey(depositPool: EthAddress, depositFeeStore: EthAddress): string {
+  return `${depositPool.toString().toLowerCase()}:${depositFeeStore.toString().toLowerCase()}`;
 }

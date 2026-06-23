@@ -3,7 +3,7 @@
 // estimation is the single place that changes once the pool charges a tip/fee and draws subsidy.
 import type { EthAddress } from '@aztec/aztec.js/addresses';
 
-import type { PendingSipaSweepReason } from '../state/types.js';
+import type { PendingSIPASweepReason } from '../state/types.js';
 
 /** Reward a sweep would pay the relayer, denominated in the swept token. */
 export interface DepositReward {
@@ -33,7 +33,7 @@ export interface EvaluateProfitParams {
 export interface ProfitEvaluation {
   ok: boolean;
   expectedProfit: bigint;
-  reason?: PendingSipaSweepReason;
+  reason?: PendingSIPASweepReason;
 }
 
 /**

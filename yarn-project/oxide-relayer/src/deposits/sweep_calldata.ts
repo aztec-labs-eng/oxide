@@ -12,6 +12,7 @@ export interface SipaDeployArgs {
   recoveryAddress: Address;
   rollupVersion: bigint;
   depositPool: Address;
+  depositFeeStore: Address;
 }
 
 /** Inputs for `SIPA.sweep(token, relayer, subsidyManager)`. */
@@ -26,7 +27,7 @@ export function encodeDeployDeposit(args: SipaDeployArgs): Hex {
   return encodeFunctionData({
     abi: RegistryAbi,
     functionName: 'deployDeposit',
-    args: [args.recipientHash, args.recoveryAddress, args.rollupVersion, args.depositPool],
+    args: [args.recipientHash, args.recoveryAddress, args.rollupVersion, args.depositPool, args.depositFeeStore],
   });
 }
 

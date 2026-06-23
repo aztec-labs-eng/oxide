@@ -10,6 +10,7 @@ export interface SIPAConstructorArgs {
   recoveryAddress: EthAddress;
   rollupVersion: bigint;
   depositPool: EthAddress;
+  depositFeeStore: EthAddress;
 }
 
 /** The counterfactual create2 SIPA address for a deposit, via the registry's view. */
@@ -25,6 +26,7 @@ export async function predictSIPAAddress(
     args.recoveryAddress.toString(),
     args.rollupVersion,
     args.depositPool.toString(),
+    args.depositFeeStore.toString(),
   );
   return EthAddress.fromString(address);
 }

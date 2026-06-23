@@ -1,4 +1,5 @@
-import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { EthAddress } from '@aztec/aztec.js/addresses';
+import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
 
 import type { PublicClient } from 'viem';
@@ -63,9 +64,9 @@ export class SIPASyncer {
         if (!isDepositCreationLog(log.logData)) {
           continue;
         }
-        const { recipientHash, recoveryAddress, depositPool } = decodeDepositCreationLog(log.logData);
+        const { recipientHash, recoveryAddress, depositPool, depositFeeStore } = decodeDepositCreationLog(log.logData);
 
-        const match = pools.match(depositPool);
+        const match = pools.match(depositPool, depositFeeStore);
         if (!match.inScope) {
           continue;
         }
@@ -75,6 +76,7 @@ export class SIPASyncer {
           recoveryAddress,
           rollupVersion: this.deps.rollupVersion,
           depositPool,
+          depositFeeStore,
         });
 
         const txHash = log.txHash.toString();
@@ -82,15 +84,16 @@ export class SIPASyncer {
         indexInTx.set(txHash, idx + 1);
 
         const known: KnownSIPA = {
-          registry: this.deps.registry.toString(),
-          l2Publisher: this.deps.l2Publisher.toString(),
+          registry: this.deps.registry,
+          l2Publisher: this.deps.l2Publisher,
           l2LogId: `${log.blockNumber}:${txHash}:${idx}`,
-          resolver: match.resolver,
+          resolver: match.resolver === undefined ? undefined : EthAddress.fromString(match.resolver),
           recipientHash: recipientHash.toString(),
-          recoveryAddress: recoveryAddress.toString(),
+          recoveryAddress,
           rollupVersion: this.deps.rollupVersion,
-          depositPool: depositPool.toString(),
-          depositAddress: sipa.toString(),
+          depositPool,
+          depositFeeStore,
+          depositAddress: sipa,
         };
         await this.deps.store.upsertKnownSIPA(known);
         discovered++;

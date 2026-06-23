@@ -199,7 +199,7 @@ export class SqliteStateStore implements StateStore {
     );
   }
 
-  async getKnownSIPA(depositAddress: string): Promise<KnownSIPA | undefined> {
+  async getKnownSIPA(depositAddress: EthAddress): Promise<KnownSIPA | undefined> {
     const row = await this.db.get<Row>(
       'SELECT * FROM known_sipas WHERE deposit_address = ?',
       normalizeAddress(depositAddress),
@@ -656,17 +656,18 @@ function l2CursorFromRow(row: Row): L2LogCursor {
 }
 
 function knownSIPAFromRow(row: Row): KnownSIPA {
+  const resolver = stringField(row, 'resolver', { optional: true });
   return {
-    registry: stringField(row, 'registry'),
-    l2Publisher: stringField(row, 'l2_publisher'),
+    registry: EthAddress.fromString(stringField(row, 'registry')),
+    l2Publisher: AztecAddress.fromString(stringField(row, 'l2_publisher')),
     l2LogId: stringField(row, 'l2_log_id'),
-    resolver: stringField(row, 'resolver', { optional: true }),
+    resolver: resolver === undefined ? undefined : EthAddress.fromString(resolver),
     recipientHash: stringField(row, 'recipient_hash'),
-    recoveryAddress: stringField(row, 'recovery_address'),
+    recoveryAddress: EthAddress.fromString(stringField(row, 'recovery_address')),
     rollupVersion: BigInt(stringField(row, 'rollup_version')),
-    depositPool: stringField(row, 'deposit_pool'),
-    depositFeeStore: stringField(row, 'deposit_fee_store'),
-    depositAddress: stringField(row, 'deposit_address'),
+    depositPool: EthAddress.fromString(stringField(row, 'deposit_pool')),
+    depositFeeStore: EthAddress.fromString(stringField(row, 'deposit_fee_store')),
+    depositAddress: EthAddress.fromString(stringField(row, 'deposit_address')),
     createdAt: dateField(row, 'created_at'),
     updatedAt: dateField(row, 'updated_at'),
   };
@@ -674,8 +675,8 @@ function knownSIPAFromRow(row: Row): KnownSIPA {
 
 function pendingSIPASweepFromRow(row: Row): PendingSIPASweep {
   return {
-    depositAddress: stringField(row, 'deposit_address'),
-    token: stringField(row, 'token'),
+    depositAddress: EthAddress.fromString(stringField(row, 'deposit_address')),
+    token: EthAddress.fromString(stringField(row, 'token')),
     lastCheckedAt: dateField(row, 'last_checked_at', { optional: true }),
     nextCheckAt: dateField(row, 'next_check_at', { optional: true }),
     lastReason: stringField(row, 'last_reason', { optional: true }) as PendingSIPASweep['lastReason'],
@@ -687,8 +688,8 @@ function pendingSIPASweepFromRow(row: Row): PendingSIPASweep {
 function sipaSweepTriggerFromRow(row: Row): SIPASweepTrigger {
   return {
     triggerId: stringField(row, 'trigger_id'),
-    depositAddress: stringField(row, 'deposit_address'),
-    token: stringField(row, 'token'),
+    depositAddress: EthAddress.fromString(stringField(row, 'deposit_address')),
+    token: EthAddress.fromString(stringField(row, 'token')),
     source: stringField(row, 'source') as SIPASweepTrigger['source'],
     chainId: BigInt(stringField(row, 'chain_id')),
     block: bigintField(row, 'block', { optional: true }),
@@ -790,12 +791,15 @@ function normalizeRequiredAddress(value: string): string {
   return EthAddress.fromString(value).toString();
 }
 
-function normalizeAddress(value: string | undefined): string | null {
-  return value === undefined ? null : EthAddress.fromString(value).toString();
+function normalizeAddress(value: EthAddress | string | undefined): string | null {
+  if (value === undefined) {
+    return null;
+  }
+  return (typeof value === 'string' ? EthAddress.fromString(value) : value).toString();
 }
 
-function normalizeL2Address(value: string): string {
-  return AztecAddress.fromString(value).toString();
+function normalizeL2Address(value: AztecAddress | string): string {
+  return (typeof value === 'string' ? AztecAddress.fromString(value) : value).toString();
 }
 
 function normalizeHash(value: string): string {

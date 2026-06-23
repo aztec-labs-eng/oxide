@@ -13,18 +13,21 @@ import { ResolverRegistryReader } from './resolver_registry.js';
 interface ResolverEntry {
   url: string;
   depositPool: string;
+  depositFeeStore: string;
 }
 
-function entry(depositPool: EthAddress): ResolverEntry {
+function entry(depositPool: EthAddress, depositFeeStore: EthAddress): ResolverEntry {
   return {
     url: 'https://resolver.example',
     depositPool: depositPool.toString(),
+    depositFeeStore: depositFeeStore.toString(),
   };
 }
 
 const EMPTY: ResolverEntry = {
   url: '',
   depositPool: EthAddress.ZERO.toString(),
+  depositFeeStore: EthAddress.ZERO.toString(),
 };
 
 function fakeClient(opts: { resolvers: Record<string, ResolverEntry>; signups?: EthAddress[]; head?: bigint }) {
@@ -42,10 +45,11 @@ function fakeClient(opts: { resolvers: Record<string, ResolverEntry>; signups?: 
 describe('ResolverRegistryReader', () => {
   const registry = EthAddress.random();
   const poolA = EthAddress.random();
+  const feeStoreA = EthAddress.random();
 
   it('allowlist scope serves only configured resolvers and reports the unique resolver', async () => {
     const r1 = EthAddress.random();
-    const client = fakeClient({ resolvers: { [r1.toString().toLowerCase()]: entry(poolA) } });
+    const client = fakeClient({ resolvers: { [r1.toString().toLowerCase()]: entry(poolA, feeStoreA) } });
     const reader = new ResolverRegistryReader({
       publicClient: client,
       registry,
@@ -54,8 +58,8 @@ describe('ResolverRegistryReader', () => {
     });
 
     const pools = await reader.inScopePools();
-    expect(pools.match(poolA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
-    expect(pools.match(EthAddress.random())).toEqual({ inScope: false });
+    expect(pools.match(poolA, feeStoreA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
+    expect(pools.match(poolA, EthAddress.random())).toEqual({ inScope: false });
   });
 
   it('omits the resolver when several map to the same pool', async () => {
@@ -63,8 +67,8 @@ describe('ResolverRegistryReader', () => {
     const r2 = EthAddress.random();
     const client = fakeClient({
       resolvers: {
-        [r1.toString().toLowerCase()]: entry(poolA),
-        [r2.toString().toLowerCase()]: entry(poolA),
+        [r1.toString().toLowerCase()]: entry(poolA, feeStoreA),
+        [r2.toString().toLowerCase()]: entry(poolA, feeStoreA),
       },
     });
     const reader = new ResolverRegistryReader({
@@ -74,7 +78,7 @@ describe('ResolverRegistryReader', () => {
       allowlist: [r1, r2],
     });
 
-    expect(await reader.inScopePools().then(t => t.match(poolA))).toEqual({
+    expect(await reader.inScopePools().then(t => t.match(poolA, feeStoreA))).toEqual({
       inScope: true,
       resolver: undefined,
     });
@@ -84,7 +88,7 @@ describe('ResolverRegistryReader', () => {
     await withStore(async store => {
       const r1 = EthAddress.random();
       const client = fakeClient({
-        resolvers: { [r1.toString().toLowerCase()]: entry(poolA) },
+        resolvers: { [r1.toString().toLowerCase()]: entry(poolA, feeStoreA) },
         signups: [r1],
         head: 250n,
       });
@@ -97,7 +101,7 @@ describe('ResolverRegistryReader', () => {
       });
 
       const pools = await reader.inScopePools();
-      expect(pools.match(poolA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
+      expect(pools.match(poolA, feeStoreA)).toEqual({ inScope: true, resolver: r1.toString().toLowerCase() });
 
       const cursor = await store.getL1Cursor({
         source: LogCursorSources.l1Registry,
