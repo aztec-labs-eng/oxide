@@ -5,7 +5,6 @@ import { Command } from 'commander';
 
 import {
   type CommanderRunOptions,
-  DEFAULT_MULTICALL3_ADDRESS,
   type DepositSubmissionConfig,
   RELAYER_MODES,
   type RelayerMode,
@@ -101,18 +100,22 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   };
 }
 
-/** Assemble the deposit-sweep submission policy from Commander's already-parsed option values. */
+/**
+ * Assemble the deposit-sweep submission policy from Commander's already-parsed option values. The
+ * `!`-asserted fields all carry a default in the option table, so Commander always populates them;
+ * only `subsidyManager`/`rewardReceiver`/`maxFeePerGas` are genuinely optional.
+ */
 function toDepositSubmissionConfig(opts: CommanderRunOptions): DepositSubmissionConfig {
   return {
     subsidyManager: opts.subsidyManager === undefined ? undefined : EthAddress.fromString(opts.subsidyManager),
     rewardReceiver: opts.rewardReceiver === undefined ? undefined : EthAddress.fromString(opts.rewardReceiver),
-    minProfit: BigInt(opts.minProfit ?? '0'),
-    gasSafetyMultiplier: opts.gasSafetyMultiplier ?? 1.2,
+    minProfit: BigInt(opts.minProfit!),
+    gasSafetyMultiplier: opts.gasSafetyMultiplier!,
     maxFeePerGas: opts.maxFeePerGas === undefined ? undefined : BigInt(opts.maxFeePerGas),
-    allowUnprofitable: opts.allowUnprofitable ?? false,
-    multicall3Address: EthAddress.fromString(opts.multicall3 ?? DEFAULT_MULTICALL3_ADDRESS),
-    retryBackoffMs: opts.sweepRetryBackoffMs ?? 30_000,
-    maxAttempts: opts.sweepMaxAttempts ?? 5,
+    allowUnprofitable: opts.allowUnprofitable!,
+    multicall3Address: EthAddress.fromString(opts.multicall3!),
+    retryBackoffMs: opts.sweepRetryBackoffMs!,
+    maxAttempts: opts.sweepMaxAttempts!,
   };
 }
 
