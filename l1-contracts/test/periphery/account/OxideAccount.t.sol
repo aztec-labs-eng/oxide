@@ -18,7 +18,7 @@ contract OxideAccountTest is Test {
   uint256 internal constant P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551;
 
   bytes32 internal constant UPGRADE_TYPEHASH =
-    keccak256("OxideAccountUpgrade(uint256 chainId,address account,bytes32 qx,bytes32 qy)");
+    keccak256("OxideAccountUpgrade(uint256 chainId,address account,bytes32 qx,bytes32 qy,bytes metadata)");
   bytes32 internal constant DEPLOY_TYPEHASH =
     keccak256("OxideAccountDeploy(uint256 chainId,address factory,address seed)");
 
@@ -87,8 +87,13 @@ contract OxideAccountTest is Test {
     return abi.encodePacked(r, s, v);
   }
 
-  function _upgradeSig(address account, OxideAccount.R1Key memory key) internal view returns (bytes memory) {
-    bytes32 digest = keccak256(abi.encode(UPGRADE_TYPEHASH, block.chainid, account, key.qx, key.qy));
+  function _upgradeSig(address account, OxideAccount.R1Key memory key, bytes memory metadata)
+    internal
+    view
+    returns (bytes memory)
+  {
+    bytes32 digest =
+      keccak256(abi.encode(UPGRADE_TYPEHASH, block.chainid, account, key.qx, key.qy, keccak256(metadata)));
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(seedKey, MessageHashUtils.toEthSignedMessageHash(digest));
     return abi.encodePacked(r, s, v);
   }
@@ -99,7 +104,7 @@ contract OxideAccountTest is Test {
 
   function _deployAndUpgrade() internal returns (OxideAccount account) {
     account = _deploy();
-    account.upgradeToR1(r1Key1, "passkey:alice", _upgradeSig(address(account), r1Key1));
+    account.upgradeToR1(r1Key1, "passkey:alice", _upgradeSig(address(account), r1Key1, "passkey:alice"));
   }
 
   // ---------------------------------------------------------------------------
@@ -144,7 +149,7 @@ contract OxideAccountTest is Test {
     emit OxideAccount.Upgraded();
     vm.expectEmit(address(account));
     emit OxideAccount.AuthKeyAdded(r1Key1);
-    account.upgradeToR1(r1Key1, "passkey:alice", _upgradeSig(address(account), r1Key1));
+    account.upgradeToR1(r1Key1, "passkey:alice", _upgradeSig(address(account), r1Key1, "passkey:alice"));
 
     assertTrue(account.upgraded());
     assertEq(account.authKeyCount(), 1);
@@ -153,7 +158,8 @@ contract OxideAccountTest is Test {
   function test_upgrade_revertsOnInvalidSignature() public {
     OxideAccount account = _deploy();
     (, uint256 wrongKey) = makeAddrAndKey("wrong");
-    bytes32 digest = keccak256(abi.encode(UPGRADE_TYPEHASH, block.chainid, address(account), r1Key1.qx, r1Key1.qy));
+    bytes32 digest =
+      keccak256(abi.encode(UPGRADE_TYPEHASH, block.chainid, address(account), r1Key1.qx, r1Key1.qy, keccak256("")));
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(wrongKey, MessageHashUtils.toEthSignedMessageHash(digest));
 
     vm.expectRevert(OxideAccount.InvalidUpgradeSignature.selector);
@@ -163,23 +169,31 @@ contract OxideAccountTest is Test {
   function test_upgrade_revertsOnSecondUpgrade() public {
     OxideAccount account = _deployAndUpgrade();
     vm.expectRevert(OxideAccount.AlreadyUpgraded.selector);
-    account.upgradeToR1(r1Key2, "", _upgradeSig(address(account), r1Key2));
+    account.upgradeToR1(r1Key2, "", _upgradeSig(address(account), r1Key2, ""));
   }
 
   function test_upgrade_revertsOnInvalidR1Key() public {
     OxideAccount account = _deploy();
     OxideAccount.R1Key memory badKey = OxideAccount.R1Key({qx: bytes32(uint256(1)), qy: bytes32(uint256(1))});
     vm.expectRevert(OxideAccount.InvalidR1Key.selector);
-    account.upgradeToR1(badKey, "", _upgradeSig(address(account), badKey));
+    account.upgradeToR1(badKey, "", _upgradeSig(address(account), badKey, ""));
   }
 
   // The upgrade signature is bound to the account address, so it cannot be replayed elsewhere.
   function test_upgrade_signatureBoundToAccount() public {
     OxideAccount account = _deploy();
     // Signature computed for a different account address.
-    bytes memory wrongSig = _upgradeSig(makeAddr("otherAccount"), r1Key1);
+    bytes memory wrongSig = _upgradeSig(makeAddr("otherAccount"), r1Key1, "");
     vm.expectRevert(OxideAccount.InvalidUpgradeSignature.selector);
     account.upgradeToR1(r1Key1, "", wrongSig);
+  }
+
+  // The signature is bound to the metadata, so a relayer cannot front-run with substituted metadata.
+  function test_upgrade_signatureBoundToMetadata() public {
+    OxideAccount account = _deploy();
+    bytes memory sig = _upgradeSig(address(account), r1Key1, "passkey:alice");
+    vm.expectRevert(OxideAccount.InvalidUpgradeSignature.selector);
+    account.upgradeToR1(r1Key1, "passkey:attacker", sig);
   }
 
   // ---------------------------------------------------------------------------

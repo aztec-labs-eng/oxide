@@ -44,10 +44,11 @@ contract OxideAccount is Account, ERC7821 {
   error AuthKeyIndexOutOfBounds();
   error CannotRemoveLastKey();
 
-  /// @dev Binds an upgrade authorization to this chain and account so the seed signature cannot be
-  ///      replayed against another deployment.
+  /// @dev Binds an upgrade authorization to this chain, account, and the full key entry (including
+  ///      metadata) so the seed signature cannot be replayed against another deployment, nor relayed
+  ///      with substituted metadata.
   bytes32 private constant UPGRADE_TYPEHASH =
-    keccak256("OxideAccountUpgrade(uint256 chainId,address account,bytes32 qx,bytes32 qy)");
+    keccak256("OxideAccountUpgrade(uint256 chainId,address account,bytes32 qx,bytes32 qy,bytes metadata)");
 
   /// @notice The seed key. Consulted only while `!upgraded`, to authorize the handover.
   address public immutable bootstrapOwner;
@@ -66,13 +67,14 @@ contract OxideAccount is Account, ERC7821 {
   }
 
   /// @notice One-way handover: retire the seed key and install the first r1 key. Authorized by a
-  ///         secp256k1 signature from the seed over `(chainId, this, key)`, so it can be relayed by
-  ///         anyone yet only the seed holder can choose the key. Callable once.
+  ///         secp256k1 signature from the seed over `(chainId, this, key, metadata)`, so it can be
+  ///         relayed by anyone yet only the seed holder can choose the key and its metadata. Callable once.
   function upgradeToR1(R1Key calldata key, bytes calldata metadata, bytes calldata k1Sig) external {
     if (upgraded) revert AlreadyUpgraded();
     if (!P256.isValidPublicKey(key.qx, key.qy)) revert InvalidR1Key();
 
-    bytes32 digest = keccak256(abi.encode(UPGRADE_TYPEHASH, block.chainid, address(this), key.qx, key.qy));
+    bytes32 digest =
+      keccak256(abi.encode(UPGRADE_TYPEHASH, block.chainid, address(this), key.qx, key.qy, keccak256(metadata)));
     if (ECDSA.recover(MessageHashUtils.toEthSignedMessageHash(digest), k1Sig) != bootstrapOwner) {
       revert InvalidUpgradeSignature();
     }

@@ -38,7 +38,7 @@ const DEPLOY_TYPEHASH = keccak256(
   new TextEncoder().encode('OxideAccountDeploy(uint256 chainId,address factory,address seed)'),
 );
 const UPGRADE_TYPEHASH = keccak256(
-  new TextEncoder().encode('OxideAccountUpgrade(uint256 chainId,address account,bytes32 qx,bytes32 qy)'),
+  new TextEncoder().encode('OxideAccountUpgrade(uint256 chainId,address account,bytes32 qx,bytes32 qy,bytes metadata)'),
 );
 
 /// ERC-7821 single-batch mode (CALLTYPE_BATCH, EXECTYPE_DEFAULT, no opData).
@@ -95,15 +95,17 @@ export async function deployAccount(
 // ---------------------------------------------------------------------------
 
 /// The digest the seed key must sign (as an EIP-191 personal message) to authorize the one-way
-/// handover to `key`. Sign with `walletClient.signMessage({ account: seed, message: { raw: digest } })`.
-export function buildUpgradeDigest(chainId: bigint | number, account: Address, key: R1KeyArg): Hex {
+/// handover to `key` with `metadata`. Sign with
+/// `walletClient.signMessage({ account: seed, message: { raw: digest } })`.
+export function buildUpgradeDigest(chainId: bigint | number, account: Address, key: R1KeyArg, metadata: Hex): Hex {
   return keccak256(
-    encodeAbiParameters(parseAbiParameters('bytes32,uint256,address,bytes32,bytes32'), [
+    encodeAbiParameters(parseAbiParameters('bytes32,uint256,address,bytes32,bytes32,bytes32'), [
       UPGRADE_TYPEHASH,
       BigInt(chainId),
       account,
       key.qx,
       key.qy,
+      keccak256(metadata),
     ]),
   );
 }

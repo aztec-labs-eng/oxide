@@ -1,5 +1,6 @@
 import {
   OxideAccountAbi,
+  type Call,
   type PackedUserOperation,
   type R1KeyArg,
   accountAddress,
@@ -72,7 +73,9 @@ describe('account e2e', () => {
       message: { raw: buildDeployDigest(foundry.id, factory, seed.address) },
     });
     const account = await deployAccount(deployerWallet, publicClient, factory, seed.address, deploySig);
-    const upgradeSig = await seed.signMessage({ message: { raw: buildUpgradeDigest(foundry.id, account, r1Key) } });
+    const upgradeSig = await seed.signMessage({
+      message: { raw: buildUpgradeDigest(foundry.id, account, r1Key, '0x') },
+    });
     await upgradeToR1(deployerWallet, publicClient, account, r1Key, '0x', upgradeSig);
     return account;
   }
@@ -96,17 +99,16 @@ describe('account e2e', () => {
     return paymaster;
   }
 
-  // Builds the account's "add a backup key" UserOp, sponsored by the paymaster: `signer` signs the
+  // Builds a UserOp executing `calls` as the account, sponsored by the paymaster: `signer` signs the
   // paymaster hash, then the account's r1 key signs the full userOpHash.
-  async function buildSponsoredAddKeyOp(
+  async function buildSponsoredOp(
     account: Address,
     paymaster: Address,
     r1Scalar: bigint,
     signer: PrivateKeyAccount,
+    calls: Call[],
   ): Promise<PackedUserOperation> {
-    const newKey = p256R1Key(hashToScalar('account-r1-sponsored', P256_N));
-    const addKeyCall = encodeFunctionData({ abi: OxideAccountAbi, functionName: 'addAuthKey', args: [newKey, '0x'] });
-    const callData = encodeExecuteBatch([{ target: account, value: 0n, data: addKeyCall }]);
+    const callData = encodeExecuteBatch(calls);
     const nonce = await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT, account);
 
     // Sponsorship validity window; 0/0 means no lower bound and never expires. The same values must
@@ -145,6 +147,18 @@ describe('account e2e', () => {
       webAuthnSign(r1Scalar, await getUserOpHash(publicClient, CANONICAL_ENTRY_POINT, userOp)),
     );
     return userOp;
+  }
+
+  // A sponsored "add a backup key" UserOp: the account calls itself to append a new r1 key.
+  function buildSponsoredAddKeyOp(
+    account: Address,
+    paymaster: Address,
+    r1Scalar: bigint,
+    signer: PrivateKeyAccount,
+  ): Promise<PackedUserOperation> {
+    const newKey = p256R1Key(hashToScalar('account-r1-sponsored', P256_N));
+    const addKeyCall = encodeFunctionData({ abi: OxideAccountAbi, functionName: 'addAuthKey', args: [newKey, '0x'] });
+    return buildSponsoredOp(account, paymaster, r1Scalar, signer, [{ target: account, value: 0n, data: addKeyCall }]);
   }
 
   test('deploys an account at its deterministic address and hands over to an r1 key', async () => {
@@ -203,6 +217,32 @@ describe('account e2e', () => {
     // The account paid nothing; the paymaster's deposit covered the gas.
     expect(await publicClient.getBalance({ address: account })).toBe(0n);
     expect(await getPaymasterDeposit(publicClient, CANONICAL_ENTRY_POINT, paymaster)).toBeLessThan(depositBefore);
+  });
+
+  test('relays a sponsored arbitrary call to another address after the r1 handover', async () => {
+    await deployCanonicalEntryPoint();
+    const factory = await deployOxideAccountFactory(deployerWallet, publicClient);
+    const r1Scalar = hashToScalar('account-r1', P256_N);
+    const account = await deployAndUpgrade(factory, p256R1Key(r1Scalar));
+    const paymaster = await deployFundedPaymaster();
+
+    // Fund the account with the value it will move; the paymaster (not the account) pays the gas.
+    const recipient = privateKeyToAccount(`0x${'11'.repeat(32)}`).address;
+    const value = parseEther('0.5');
+    await publicClient.waitForTransactionReceipt({
+      hash: await deployerWallet.sendTransaction({ to: account, value } as any),
+    });
+    expect(await publicClient.getBalance({ address: recipient })).toBe(0n);
+
+    // The r1 key authorizes an arbitrary value transfer to a third party, sponsored and relayed.
+    const userOp = await buildSponsoredOp(account, paymaster, r1Scalar, sponsor, [
+      { target: recipient, value, data: '0x' },
+    ]);
+    await handleOps(deployerWallet, publicClient, CANONICAL_ENTRY_POINT, [userOp], deployer.address);
+
+    expect(await publicClient.getBalance({ address: recipient })).toBe(value);
+    // The account moved its full balance and spent nothing on gas.
+    expect(await publicClient.getBalance({ address: account })).toBe(0n);
   });
 
   test('rejects a UserOp the paymaster signer did not authorize', async () => {
