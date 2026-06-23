@@ -8,7 +8,7 @@ import { Pruner } from './pruner.js';
 import { ResolverStore, SIPAState } from './resolver_store.js';
 import { record, seed } from './test_helpers.js';
 
-/** A PublicClient reporting `head` as the chain tip and its block timestamp at `day`. */
+/** A PublicClient whose chain-tip block has its timestamp at `day`. */
 function fakeClient(day: number): PublicClient {
   return {
     getBlockNumber: () => Promise.resolve(50n),

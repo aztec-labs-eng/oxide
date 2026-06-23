@@ -24,8 +24,8 @@ export class Pruner {
 
   async pruneOnce(): Promise<void> {
     const { store, log } = this.deps;
-    const head = await this.deps.publicClient.getBlockNumber();
-    const { timestamp } = await this.deps.publicClient.getBlock({ blockNumber: head });
+    const tip = await this.deps.publicClient.getBlockNumber();
+    const { timestamp } = await this.deps.publicClient.getBlock({ blockNumber: tip });
     const pending = await store.getNotFinalizedTxs();
     const finalizedTxs = (
       await Promise.all(pending.map(async tx => ((await this.deps.isFinalized(tx)) ? tx : undefined)))

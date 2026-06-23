@@ -25,8 +25,7 @@ export class ResolverService {
   ) {}
 
   static async create(config: ResolverConfig): Promise<ResolverService> {
-    // cacheTime: 0 so the watcher's back-to-back head reads never miss the block a deposit landed in.
-    const publicClient = createPublicClient({ transport: http(config.l1RpcUrl), cacheTime: 0 });
+    const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
     const store = await ResolverStore.open(config.dataDir);
     const publisher = new ResolutionPublisher(config.publisher);
     const node = createAztecNodeClient(config.publisher.aztecNodeUrl);

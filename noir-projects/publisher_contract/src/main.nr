@@ -37,6 +37,7 @@ pub contract Publisher {
 
         // TODO(benesjan): creation_args_publishing is a bad name because it doesn't contain only the constructor args
         let mut creation_args_publishing = BoundedVec::new();
+        // TODO(benesjan): Move the tag at index 0.
         creation_args_publishing.push(CREATION_ARGS_PUBLISHING_TAG);
         creation_args_publishing.extend_from_array([
             recipient_hash,

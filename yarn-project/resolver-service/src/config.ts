@@ -8,7 +8,7 @@ import { type Address, type Hex, getAddress, hexToBytes, isHex } from 'viem';
 /** Config relevant for submitting the l2 publisher tx that is sent by the resolver when a SIPA gets published */
 export type PublisherConfig = {
   aztecNodeUrl: string;
-  // Adress of L2 Publisher contract
+  // Adress of the L2 Publisher contract
   publisherAddress: AztecAddress;
   accountSecret: Hex;
   accountSalt: Hex;
@@ -87,7 +87,7 @@ export function loadConfig(): ResolverConfig {
     logScanWindow: BigInt(optionalEnv('OXIDE_RESOLVER_LOG_SCAN_WINDOW') ?? '1000'),
     httpHost: optionalEnv('OXIDE_RESOLVER_HTTP_HOST') ?? '127.0.0.1',
     httpPort: parseInt(optionalEnv('OXIDE_RESOLVER_HTTP_PORT') ?? '8081', 10),
-    // Default to one Ethereum slot; polling faster than blocks land just re-scans the same head.
+    // Default to one Ethereum slot; polling faster than blocks land just re-scans the same chain tip.
     pollIntervalMs: parseInt(optionalEnv('OXIDE_RESOLVER_POLL_INTERVAL_MS') ?? '12000', 10),
     dataDir: requireEnv('OXIDE_RESOLVER_DATA_DIR'),
     requestsPerHour: parseInt(optionalEnv('OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR') ?? '20', 10),

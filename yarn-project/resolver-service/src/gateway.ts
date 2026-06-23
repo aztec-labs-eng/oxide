@@ -1,3 +1,4 @@
+// CCIP http service that is exposed by the ResolverService
 import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 

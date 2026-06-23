@@ -20,12 +20,12 @@ async function seedCursor(store: ResolverStore, n: bigint): Promise<void> {
 }
 
 /**
- * A PublicClient that reports `head()` as the chain tip, Transfers to any recipient in `funded`, and a per-height
+ * A PublicClient that reports `tip()` as the chain tip, Transfers to any recipient in `funded`, and a per-height
  * block hash via `hashAt`. `getBlock()` with no arg returns the tip; `onScan` receives the `fromBlock` of each transfer
  * scan so tests can assert the rescan range.
  */
 function fakeClient(opts: {
-  head: () => bigint;
+  tip: () => bigint;
   funded?: Set<string>;
   onScan?: (from: bigint) => void;
   hashAt?: (n: bigint) => Hex;
@@ -34,7 +34,7 @@ function fakeClient(opts: {
   const hashAt = opts.hashAt ?? defaultHash;
   return {
     getBlock: ({ blockNumber }: { blockNumber?: bigint } = {}) => {
-      const n = blockNumber ?? opts.head();
+      const n = blockNumber ?? opts.tip();
       return Promise.resolve({ number: n, hash: hashAt(n) });
     },
     getContractEvents: ({ args, fromBlock }: { args: { to: Address[] }; fromBlock: bigint }) => {
@@ -90,15 +90,15 @@ describe('SIPAWatcher', () => {
     await seed(store, record(SIPA_A));
     await seedCursor(store, 10n);
     const funded = new Set<string>();
-    let head = 42n;
-    const w = watcher(fakeClient({ head: () => head, funded }));
+    let tip = 42n;
+    const w = watcher(fakeClient({ tip: () => tip, funded }));
 
     await w.pollOnce();
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.UNFUNDED);
     expect((await store.getLastScannedBlock()).block).toBe(42n);
 
     funded.add(SIPA_A.toLowerCase());
-    head = 50n;
+    tip = 50n;
     await w.pollOnce();
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.PUBLISHED);
     expect(publisher.published.map(r => r.sipa)).toEqual([SIPA_A]);
@@ -110,13 +110,13 @@ describe('SIPAWatcher', () => {
     await seedCursor(store, 10n);
     let scans = 0;
 
-    await watcher(fakeClient({ head: () => 42n, onScan: () => scans++ })).pollOnce();
+    await watcher(fakeClient({ tip: () => 42n, onScan: () => scans++ })).pollOnce();
     expect(scans).toBe(0);
   });
 
   it('publishes funded-unpublished records and marks them published with the tx hash', async () => {
     await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
-    await watcher(fakeClient({ head: () => 42n })).pollOnce();
+    await watcher(fakeClient({ tip: () => 42n })).pollOnce();
     expect(publisher.published.map(r => r.sipa)).toEqual([SIPA_A]);
     const stored = (await store.getResolution(SIPA_A))!;
     expect(stored.sipaState).toBe(SIPAState.PUBLISHED);
@@ -126,13 +126,13 @@ describe('SIPAWatcher', () => {
   it('skips publishing unfunded and already-published records', async () => {
     await seed(store, record(SIPA_A, { sipaState: SIPAState.UNFUNDED }));
     await seed(store, record(SIPA_B, { sipaState: SIPAState.PUBLISHED }));
-    await watcher(fakeClient({ head: () => 10n })).pollOnce();
+    await watcher(fakeClient({ tip: () => 10n })).pollOnce();
     expect(publisher.published).toHaveLength(0);
   });
 
   it('does not re-publish on a second poll (dedup)', async () => {
     await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
-    const w = watcher(fakeClient({ head: () => 42n }));
+    const w = watcher(fakeClient({ tip: () => 42n }));
     await w.pollOnce();
     await w.pollOnce();
     expect(publisher.published).toHaveLength(1);
@@ -141,7 +141,7 @@ describe('SIPAWatcher', () => {
   it('retries publishing on the next poll after a failure', async () => {
     await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
     publisher.failNext = new Error('node down');
-    const w = watcher(fakeClient({ head: () => 42n }));
+    const w = watcher(fakeClient({ tip: () => 42n }));
 
     await w.pollOnce();
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.FUNDED);
@@ -164,8 +164,8 @@ describe('SIPAWatcher', () => {
       reorged && n >= forkHeight ? `0xff${n.toString(16).padStart(62, '0')}` : `0x${n.toString(16).padStart(64, '0')}`;
 
     const funded = new Set([SIPA_A.toLowerCase()]);
-    let head = 100n;
-    const w = watcher(fakeClient({ head: () => head, funded, hashAt }));
+    let tip = 100n;
+    const w = watcher(fakeClient({ tip: () => tip, funded, hashAt }));
 
     await w.pollOnce();
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.PUBLISHED);
@@ -175,7 +175,7 @@ describe('SIPAWatcher', () => {
     reorged = true;
     funded.clear();
     funded.add(SIPA_B.toLowerCase());
-    head = 101n;
+    tip = 101n;
     await w.pollOnce();
 
     expect((await store.getResolution(SIPA_B))!.sipaState).toBe(SIPAState.PUBLISHED);
@@ -195,15 +195,15 @@ describe('SIPAWatcher', () => {
 
     const funded = new Set<string>();
     let lastFrom: bigint | undefined;
-    let head = 160n;
-    const w = watcher(fakeClient({ head: () => head, funded, onScan: f => (lastFrom = f), hashAt }));
+    let tip = 160n;
+    const w = watcher(fakeClient({ tip: () => tip, funded, onScan: f => (lastFrom = f), hashAt }));
 
     await w.pollOnce();
 
     // Block 160 is reorged out; its replacement carries a transfer to the still-unfunded SIPA_A.
     reorged = true;
     funded.add(SIPA_A.toLowerCase());
-    head = 161n;
+    tip = 161n;
     await w.pollOnce();
 
     expect(lastFrom).toBe(160n - 64n + 1n);
@@ -216,7 +216,7 @@ describe('SIPAWatcher', () => {
     await seedCursor(store, 10n);
 
     let lastFrom: bigint | undefined;
-    await watcher(fakeClient({ head: () => 200n, onScan: f => (lastFrom = f) })).pollOnce();
+    await watcher(fakeClient({ tip: () => 200n, onScan: f => (lastFrom = f) })).pollOnce();
 
     expect(lastFrom).toBe(11n);
     expect((await store.getLastScannedBlock()).block).toBe(200n);

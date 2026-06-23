@@ -9,8 +9,8 @@ import type { ResolverStore } from './resolver_store.js';
 const ERC20_ABI = parseAbi(['event Transfer(address indexed from, address indexed to, uint256 value)']);
 
 /**
- * Ethereum finalizes 2 epochs (64 slots) behind head; nothing shallower is reorg-safe, so on a detected reorg we rewind
- * this far to rescan the unfinalized range.
+ * Ethereum finalizes 2 epochs (64 slots) behind the chain tip; nothing shallower is reorg-safe, so on a detected reorg
+ * we rewind this far to rescan the unfinalized range.
  */
 const MAX_REORG_DEPTH = 64n;
 
