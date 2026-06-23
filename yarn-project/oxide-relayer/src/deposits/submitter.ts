@@ -241,7 +241,7 @@ export class DepositSweepSubmitter {
       deployArgs: {
         recipientHash: known.recipientHash as Hex,
         recoveryAddress: known.recoveryAddress as Address,
-        rollupVersion: Number(known.rollupVersion),
+        rollupVersion: known.rollupVersion,
         depositPool: known.depositPool as Address,
       },
       sweepArgs: {
