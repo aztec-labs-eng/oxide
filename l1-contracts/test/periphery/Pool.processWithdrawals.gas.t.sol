@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {console2} from "forge-std/console2.sol";
 
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
@@ -42,6 +43,7 @@ contract PoolProcessWithdrawalsGasTest is TEEPortalBase {
   uint256 internal opColdGas;
   uint256 internal opBatchGas;
   uint256 internal subsidyGas;
+  uint256 internal subsidyReleaseGas;
   uint256 internal releaseGas;
   uint256 internal strictBaseExec;
   uint256 internal skipBaseExec;
@@ -85,6 +87,17 @@ contract PoolProcessWithdrawalsGasTest is TEEPortalBase {
   function test_MeasurePoolGas() external givenPortalIsInitialized givenTeeIsRegistered("tee-gas") {
     underlying.mint(address(portal), 1_000_000 ether);
 
+    // Warm the SubsidyManager's per-selector config slot and TOKEN.balanceOf path. Without this,
+    // the cold→warm transition would land on N=1 (n=0 is an empty batch and never enters the
+    // subsidy lookup), and the savings would amortise into N=2, making the N=2 marginal smaller
+    // than the steady state — and on this branch, smaller than N=1's total. The slope is measured
+    // from N=2 onwards on the assumption that everything except per-withdrawal work is already
+    // warm.
+    ITippedPortal.RewardContext memory subsidyWarmup = ITippedPortal.RewardContext({
+      operationSelector: ITEEPortal.withdraw.selector, epochNumber: 0, checkpointNumber: 0, messageLeafIndex: 0, tip: 0
+    });
+    subsidyManager.withdrawalSubsidy(address(portal), subsidyWarmup, 0);
+
     strictTotals = new uint256[](MAX_N + 1);
     skipTotals = new uint256[](MAX_N + 1);
     for (uint256 n = 0; n <= MAX_N; n++) {
@@ -98,6 +111,7 @@ contract PoolProcessWithdrawalsGasTest is TEEPortalBase {
     opBatchGas = _measureOpBatchMarginal(310);
     subsidyGas = _measureSubsidy(320);
     releaseGas = _measureRelease();
+    subsidyReleaseGas = _measureSubsidyRelease();
 
     // Warm-state empty-batch exec (fully warm pool slots): the pool's own per-batch overhead.
     strictBaseExec = _measureStrict(900, 0);
@@ -137,6 +151,7 @@ contract PoolProcessWithdrawalsGasTest is TEEPortalBase {
     console2.log("operationGas batch (marginal, shared epoch nullifier word):", opBatchGas);
     console2.log("subsidyGas         (subsidyManager.withdrawalSubsidy):", subsidyGas);
     console2.log("releaseGas         (portal.release):", releaseGas);
+    console2.log("subsidyReleaseGas  (subsidyManager.release):", subsidyReleaseGas);
 
     console2.log("--- calldata (16/nonzero, 4/zero) ---");
     console2.log("empty-batch calldata gas:", emptyCalldata);
@@ -188,8 +203,10 @@ contract PoolProcessWithdrawalsGasTest is TEEPortalBase {
     portal.release(1 ether, address(uint160(uint256(keccak256("fresh-processor")))));
     releaseColdGas = vm.lastCallGas().gasTotalUsed;
 
-    // subsidyGas: the SubsidyManager is a zero-stub today, so this is NOT representative of the
-    // eventual policy implementation — recorded only as the current floor.
+    // Warm-state cost of one `withdrawalSubsidy` lookup against the default (zero-config)
+    // policy: $processorConfig SLOAD + TOKEN.balanceOf(this) external call. Configured policies
+    // with a nonzero `base`/`matchBps`/`max` only add arithmetic, not extra SLOADs, so this is a
+    // representative per-withdrawal floor.
     subsidyManager.withdrawalSubsidy(address(portal), w[0].subsidyContext, 0);
     subsidyManager.withdrawalSubsidy(address(portal), w[0].subsidyContext, 0);
     subsidyStubGas = vm.lastCallGas().gasTotalUsed;
@@ -210,7 +227,7 @@ contract PoolProcessWithdrawalsGasTest is TEEPortalBase {
     }
     console2.log("releaseFundsGas warm (processor holds balance):", releaseWarmGas);
     console2.log("releaseFundsGas cold (fresh processor zero->nonzero):", releaseColdGas);
-    console2.log("subsidyGas STUB (returns 0; re-measure when SubsidyManager lands):", subsidyStubGas);
+    console2.log("subsidyGas (subsidyManager.withdrawalSubsidy, warm):", subsidyStubGas);
   }
 
   /// @notice Portal-side gas for each refund operation dispatched through `processWithdrawal`.
@@ -475,6 +492,18 @@ contract PoolProcessWithdrawalsGasTest is TEEPortalBase {
     portal.release(1 ether, PROCESSOR);
     vm.prank(address(pool));
     portal.release(1 ether, PROCESSOR);
+    return vm.lastCallGas().gasTotalUsed;
+  }
+
+  /// @dev Warm-state cost of `subsidyManager.release` (the per-batch subsidy payout the Pool emits
+  ///      when `totalProcessorSubsidy > 0`). Funds the SubsidyManager first so `safeTransfer`
+  ///      doesn't revert, and discards the first call so the returned number reflects warm slots.
+  function _measureSubsidyRelease() internal returns (uint256) {
+    underlying.mint(address(subsidyManager), 1000 ether);
+    vm.prank(address(pool));
+    subsidyManager.release(IERC20(address(underlying)), 1 ether, PROCESSOR);
+    vm.prank(address(pool));
+    subsidyManager.release(IERC20(address(underlying)), 1 ether, PROCESSOR);
     return vm.lastCallGas().gasTotalUsed;
   }
 

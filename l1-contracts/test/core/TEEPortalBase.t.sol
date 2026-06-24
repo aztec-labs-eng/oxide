@@ -123,7 +123,6 @@ abstract contract TEEPortalBase is Test {
     rollup.setOutbox(wiredOutbox);
     registry.setCanonicalRollup(IHaveVersion(address(rollup)));
 
-    subsidyManager = new SubsidyManager();
     pool = new Pool(IRollup(address(rollup)), OWNER);
     portal = new TEEPortal(
       OWNER,
@@ -145,6 +144,7 @@ abstract contract TEEPortalBase is Test {
       GLOBAL_LIMIT,
       TX_LIMIT
     );
+    subsidyManager = new SubsidyManager(OWNER, address(portal));
 
     vm.prank(OWNER);
     pool.registerPortal(ITippedPortal(address(portal)));
