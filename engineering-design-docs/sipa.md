@@ -114,7 +114,11 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
 
     // Validate recipientHash and recoveryAddress
     verify(proof, publicInputs);
-    assert(day == (block.timestamp / SECONDS_PER_DAY));
+    // `day` must match some instant within DAY_BOUNDARY_GRACE (30 min) of now
+    assert(
+        day >= (block.timestamp - DAY_BOUNDARY_GRACE) / SECONDS_PER_DAY
+            && day <= (block.timestamp + DAY_BOUNDARY_GRACE) / SECONDS_PER_DAY
+    );
     assert(userPublicKey == user.publicKey);
     assert(resolverPublicKey == resolver.publicKey);
     assert(userL2Address == user.l2Address);
