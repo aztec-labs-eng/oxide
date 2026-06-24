@@ -11,8 +11,8 @@ import {
   deployOxideAccountFactory,
   deployOxidePaymaster,
   encodeExecuteBatch,
-  encodeUserOpSignature,
   encodeOxidePaymasterData,
+  encodeUserOpSignature,
   fundPaymaster,
   getAccountNonce,
   getAuthKeys,
@@ -89,12 +89,7 @@ describe('account e2e', () => {
 
   // Deploys a verifying paymaster trusting `sponsor` and funds its EntryPoint deposit.
   async function deployFundedPaymaster(): Promise<Address> {
-    const paymaster = await deployOxidePaymaster(
-      deployerWallet,
-      publicClient,
-      CANONICAL_ENTRY_POINT,
-      sponsor.address,
-    );
+    const paymaster = await deployOxidePaymaster(deployerWallet, publicClient, CANONICAL_ENTRY_POINT, sponsor.address);
     await fundPaymaster(deployerWallet, publicClient, paymaster, parseEther('1'));
     return paymaster;
   }

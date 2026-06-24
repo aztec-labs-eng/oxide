@@ -11,8 +11,5 @@ export function deployOxidePaymaster(
   entryPoint: Address,
   signer: Address,
 ): Promise<Address> {
-  return deployContract(walletClient, publicClient, OxidePaymasterAbi, OxidePaymasterBytecode, [
-    entryPoint,
-    signer,
-  ]);
+  return deployContract(walletClient, publicClient, OxidePaymasterAbi, OxidePaymasterBytecode, [entryPoint, signer]);
 }
