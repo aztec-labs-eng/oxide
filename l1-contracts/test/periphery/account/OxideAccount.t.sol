@@ -112,7 +112,7 @@ contract OxideAccountTest is Test {
   // ---------------------------------------------------------------------------
 
   function test_deploy_matchesPredictionAndSetsBootstrapOwner() public {
-    address predicted = factory.accountAddress(bootstrap);
+    address predicted = factory.predictAccountAddress(bootstrap);
 
     vm.expectEmit(address(factory));
     emit OxideAccountFactory.AccountDeployed(bootstrap, predicted);

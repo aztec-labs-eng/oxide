@@ -3,7 +3,6 @@ import {
   OxideAccountAbi,
   type PackedUserOperation,
   type R1KeyArg,
-  accountAddress,
   buildDeployDigest,
   buildUpgradeDigest,
   buildUserOp,
@@ -24,6 +23,7 @@ import {
   handleOps,
   isUpgraded,
   packPaymasterAndData,
+  predictAccountAddress,
   upgradeToR1,
 } from '@oxide/l1-contracts';
 
@@ -162,7 +162,7 @@ describe('account e2e', () => {
 
   test('deploys an account at its deterministic address and hands over to an r1 key', async () => {
     const factory = await deployOxideAccountFactory(deployerWallet, publicClient);
-    const predicted = await accountAddress(publicClient, factory, bootstrap.address);
+    const predicted = await predictAccountAddress(publicClient, factory, bootstrap.address);
     const account = await deployAndUpgrade(factory, p256R1Key(hashToScalar('account-r1', P256_N)));
 
     expect(account.toLowerCase()).toBe(predicted.toLowerCase());

@@ -62,7 +62,7 @@ export function buildDeployDigest(chainId: bigint | number, factory: Address, bo
 }
 
 /// The deterministic account address for `bootstrap`, whether or not it is deployed.
-export async function accountAddress(
+export async function predictAccountAddress(
   publicClient: PublicClient,
   factory: Address,
   bootstrap: Address,
@@ -70,7 +70,7 @@ export async function accountAddress(
   return (await publicClient.readContract({
     address: factory,
     abi: OxideAccountFactoryAbi,
-    functionName: 'accountAddress',
+    functionName: 'predictAccountAddress',
     args: [bootstrap],
   } as any)) as Address;
 }
@@ -83,7 +83,7 @@ export async function deployAccount(
   bootstrap: Address,
   k1Sig: Hex,
 ): Promise<Address> {
-  const predicted = await accountAddress(publicClient, factory, bootstrap);
+  const predicted = await predictAccountAddress(publicClient, factory, bootstrap);
   const hash = await walletClient.writeContract({
     address: factory,
     abi: OxideAccountFactoryAbi,

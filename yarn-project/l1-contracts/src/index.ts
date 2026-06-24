@@ -108,7 +108,7 @@ export {
   type Call,
   type R1KeyArg,
   type WebAuthnAuthArg,
-  accountAddress,
+  predictAccountAddress,
   buildDeployDigest,
   buildUpgradeDigest,
   deployAccount,
