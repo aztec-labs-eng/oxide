@@ -2,8 +2,9 @@
 pragma solidity >=0.8.27;
 
 interface IDepositPool {
-  // Deposits `amount` of `token` into the portal on behalf of `recipientHash` while charging a tip for `relayer` and
-  // subsidizing the deposit with `subsidyManager`.
+// Deposits `amount` of `token` into the portal on behalf of `recipientHash` while charging a tip for `relayer` and
+// subsidizing the deposit with `subsidyManager`. Deposit fee is defined by resolver at resolution time
+// by providing the `depositFeeStore` address.
   function tippedDeposit(
     address token,
     address relayer,
