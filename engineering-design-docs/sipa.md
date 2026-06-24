@@ -188,7 +188,7 @@ contract Publisher {
     fn publish_resolution_and_create_note(
         recipient: AztecAddress,
         shared_secret: Field,
-        recovery_address: Field,
+        recovery_address: EthAddress,
         deposit_pool: EthAddress,
         deposit_fee_store: EthAddress,
     ) {
