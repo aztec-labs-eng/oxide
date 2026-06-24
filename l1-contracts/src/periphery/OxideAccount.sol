@@ -116,6 +116,9 @@ contract OxideAccount is Account, ERC7821 {
     return authKeys;
   }
 
+  /// @notice Used by the `Account` contract to verify a signature.
+  ///
+  /// @dev Never reverts, so the ERC-4337 and ERC-1271 callers get `SIG_VALIDATION_FAILED`
   /// @dev `signature` is `bytes32(keyIndex) ++ abi.encode(WebAuthnAuth)`. Validates the assertion
   ///      from the selected r1 key over `hash` (the v0.8 `userOpHash`). `requireUV` is false: a
   ///      user-presence assertion suffices.
