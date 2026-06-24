@@ -8,7 +8,6 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {MessageHashUtils} from "@oz/utils/cryptography/MessageHashUtils.sol";
 
 import {SIPA} from "@periphery/SIPA.sol";
-import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {ITEEPortalDeposit} from "@core/interfaces/ITEEPortalDeposit.sol";
 
@@ -60,7 +59,7 @@ contract MockDepositPool is IDepositPool {
     uint256 amount,
     bytes32 recipientHash,
     address,
-    IDepositFeeStore
+    address
   )
     external
     override
