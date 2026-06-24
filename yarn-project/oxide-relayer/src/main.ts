@@ -56,7 +56,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     // TODO: run discovery/simulation without submission when disableSubmission is set (relayer.md).
     const withdrawals =
       config.modes.includes('withdrawals') && !config.disableSubmission && signer
-        ? await startWithdrawals(config, registry.publicConfig, signer, node)
+        ? await startWithdrawals(config, registry.publicConfig, state, signer, node)
         : undefined;
     if (config.modes.includes('withdrawals') && config.disableSubmission) {
       console.log('withdrawals mode is enabled but submission is disabled; withdrawal processor will not start.');

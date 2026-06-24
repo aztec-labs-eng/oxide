@@ -221,6 +221,7 @@ Deposit log cursors:
 
 - `l2Publisher`: L2 Publisher deposit-creation logs. These logs share a single per-publisher tag, and the node's tag query is oldest-first, paginated, with no block-range filter. The cursor therefore stores both the proven tip and `logOffset` — the count of the tag's logs at/below it — so each poll resumes paging at that offset instead of re-reading the whole tag history. The offset advances only with the proven tip, a prefix that can never reorg; logs above it (the unproven tail) are reprocessed each poll, which is safe because SIPA upserts are idempotent. Discovery still tracks the head: logs above the cursor are processed immediately, only their offset commit waits for proving.
 - `l1TransferDiscovery`: L1 ERC20 `Transfer` logs toward known SIPAs.
+- `withdrawalDiscovery`: conservative L2 replay start for Atlatl withdrawal discovery. It is seeded to the current proven block on first run and reused on restart; it is not advanced while unfinished withdrawal jobs live only in Atlatl memory.
 
 For public one-line mode these tables live in SQLite. For Labs AWS we can map to DynamoDB tables with idempotent conditional writes for deposit cursors and sweep targets.
 
