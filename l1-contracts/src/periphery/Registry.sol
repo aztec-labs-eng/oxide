@@ -325,9 +325,6 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     usedDomainOwnerNonces[domainAuth.nonce] = true;
   }
 
-  /// @dev Reverts unless the caller owns a user record. The record is keyed by the owning account
-  ///      address, so authorization is simply caller identity — the account contract enforces its
-  ///      own r1-key signing before driving these calls.
   modifier onlyUser() {
     if (users[msg.sender].nameHash == bytes32(0)) revert UserNotFound();
     _;
