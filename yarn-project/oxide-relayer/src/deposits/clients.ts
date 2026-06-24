@@ -21,12 +21,10 @@ export async function getL1PublicClient(
 
 const KNOWN_L1_NETWORKS: Record<string, string> = { '1': 'mainnet', '11155111': 'sepolia', '31337': 'anvil' };
 
-/** Stable cursor key for an L1 stream. */
-export function l1NetworkName(chainId: bigint): string {
+export function l1ChainIdToName(chainId: bigint): string {
   return KNOWN_L1_NETWORKS[chainId.toString()] ?? `chain-${chainId}`;
 }
 
-/** Stable cursor key for an L2 stream. */
 export function l2NetworkName(rollupVersion: bigint): string {
   return `rollup-${rollupVersion}`;
 }

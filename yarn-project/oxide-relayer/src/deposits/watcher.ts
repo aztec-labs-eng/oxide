@@ -8,7 +8,7 @@ import { TEEPortalContract } from '@oxide/l1-contracts';
 
 import type { ResolverScope } from '../cli/config.js';
 import type { StateStore } from '../state/types.js';
-import { l1NetworkName, l2NetworkName } from './clients.js';
+import { l1ChainIdToName, l2NetworkName } from './clients.js';
 import { DepositPublisherWatcher } from './publisher_watcher.js';
 import { ResolverRegistryReader } from './resolver_registry.js';
 import { SipaTransferWatcher } from './transfer_watcher.js';
@@ -48,7 +48,7 @@ export class DepositWatchers {
 
   static async create(config: DepositWatchersConfig): Promise<DepositWatchers> {
     const log = config.logger ?? createLogger('oxide-relayer:deposit-watchers');
-    const l1Net = l1NetworkName(config.chainId);
+    const l1Net = l1ChainIdToName(config.chainId);
     const l2Net = l2NetworkName(config.rollupVersion);
 
     const portal = new TEEPortalContract(config.publicClient, config.portal);

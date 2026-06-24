@@ -103,6 +103,7 @@ export class SipaTransferWatcher {
 
   private async scanRange(toAddresses: Address[], fromBlock: bigint, toBlock: bigint): Promise<number> {
     const window = this.deps.logWindow ?? DEFAULT_LOG_WINDOW;
+    // TODO(GK-738): match transfer recipients via an indexed DB lookup instead of holding every SIPA in memory.
     const watched = new Set(toAddresses.map(a => a.toLowerCase()));
     let inserted = 0;
     for (let lo = fromBlock; lo <= toBlock; lo += window) {
