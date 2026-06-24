@@ -105,9 +105,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   /// @dev Number of public inputs the resolver circuit exposes (see resolver_circuit `ResolutionPublicInputs`).
   ///      recipient_hash(1) + recovery_address(1) + user_pk(4) + l2_address(1) + resolver_pk(4) + day(1).
   uint256 private constant PUBLIC_INPUTS_LENGTH = 12;
-  /// @dev EIP-712 type hash for a domain-owner authorization binding a name hash to the account
-  ///      address that may claim it. Used identically by signup and name change: only that address
-  ///      can call the claim (`msg.sender == userAddress`), so neither path can be front-run.
+  /// @notice EIP-712 type hash for a domain-owner authorization.
   bytes32 private constant NAME_CLAIM_TYPEHASH =
     keccak256("NameClaim(bytes32 nameHash,address userAddress,uint256 nonce,uint256 deadline)");
 
