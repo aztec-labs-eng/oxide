@@ -523,17 +523,6 @@ export class SqliteStateStore implements StateStore {
       CREATE INDEX IF NOT EXISTS tx_attempts_job_idx
         ON tx_attempts(job_kind, job_id, submitted_at);
     `);
-
-    await this.addKnownSipaDepositFeeStoreColumnIfMissing();
-  }
-
-  private async addKnownSipaDepositFeeStoreColumnIfMissing(): Promise<void> {
-    const columns = await this.db.all<Row[]>('PRAGMA table_info(known_sipas)');
-    if (!columns.some(column => stringField(column, 'name') === 'deposit_fee_store')) {
-      await this.db.run(
-        `ALTER TABLE known_sipas ADD COLUMN deposit_fee_store TEXT NOT NULL DEFAULT '0x0000000000000000000000000000000000000000'`,
-      );
-    }
   }
 }
 

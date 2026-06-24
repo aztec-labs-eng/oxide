@@ -159,7 +159,7 @@ LogCursor {
 KnownSipa {
   l2Publisher
   l2LogId
-  resolver            // optional; omitted when multiple registered resolvers share the same pool/store pair
+  resolver            // optional; omitted when multiple registered resolvers match the tuple
   recipientHash
   recoveryAddress
   rollupVersion

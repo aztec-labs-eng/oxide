@@ -47,8 +47,8 @@ contract SIPA {
     depositFeeStore = IDepositFeeStore(_depositFeeStore);
   }
 
-  /// @notice Deposit the entire `token` balance into the portal via the deposit pool, paying `relayer` the pool's tip.
-  ///         The relayer picks the `subsidyManager` the pool draws subsidy from.
+  /// @notice Deposit the entire `token` balance into the portal via the deposit pool. The relayer is paid the
+  ///         per-token fee from this SIPA's `depositFeeStore` plus whatever subsidy the `subsidyManager` grants.
   function sweep(address token, address relayer, address subsidyManager) public {
     require(depositPool.rollupVersion() == rollupVersion, RollupVersionMismatch());
 
