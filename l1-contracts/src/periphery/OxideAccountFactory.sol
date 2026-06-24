@@ -7,9 +7,6 @@ import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/Messa
 import {OxideAccount} from "./OxideAccount.sol";
 
 /// @notice Deploys `OxideAccount` instances at a CREATE2 address derived solely from a bootstrap address.
-///         The address is therefore a stable, deterministic identity for that bootstrap key. Deployment
-///         requires a secp256k1 signature from the bootstrap key, so no one else can bring a given identity
-///         into existence.
 contract OxideAccountFactory {
   /// @notice An account for `bootstrap` was deployed at `account`.
   event AccountDeployed(address indexed bootstrap, address account);
