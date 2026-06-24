@@ -9,11 +9,11 @@ import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import {
   BatchingPolicy,
+  CachedUnitPriceOracleOptions,
   PoolGasModel,
   PortalConfig,
   PortalContext,
   PriceOracle,
-  PriceOracleOptions,
   ProfitManagerOptions,
   TransactionPolicy,
   TxSourceOptions,
@@ -31,7 +31,7 @@ export interface OxideTippedWithdrawalProcessorConfig {
   teeSigner: TeeSigner;
   l1Signer: L1SignerSource;
   priceOracle: PriceOracle;
-  priceOracleOptions?: PriceOracleOptions;
+  priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
   batchingPolicy?: Partial<BatchingPolicy>;
   transactionPolicy?: Partial<TransactionPolicy>;
   poolGasModel?: Partial<PoolGasModel>;

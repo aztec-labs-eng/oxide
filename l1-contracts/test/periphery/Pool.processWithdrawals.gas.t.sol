@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
 
 import {Pool} from "@periphery/Pool.sol";
+import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
 
@@ -28,11 +29,19 @@ import {MockOutbox} from "@test/fixtures/MockOutbox.sol";
 contract PoolProcessWithdrawalsGasTest is TEEPortalBase {
   address internal constant PROCESSOR = address(0xC0FFEE);
   address internal constant RECIPIENT = address(0xA1);
+  address internal constant PROVER = address(0xBEEF);
 
   // Fixed Outbox tree depth used for every batch so the per-withdrawal operation cost is constant
   // across batch sizes (clean slope). Pool overhead is depth-independent.
   uint256 internal constant DEPTH = 3;
   uint256 internal constant MAX_N = 6;
+
+  // Prover-claim measurement: a depth-8 epoch tree keeps every claim in the epoch's first checkpoint
+  // (checkpointIndexInEpoch = leafIndex >> (depth - 5) = 0 for leafIndex < 8), so the checkpoint
+  // binding + proof length are uniform across the batch. proofLength 1 covers that first checkpoint.
+  uint256 internal constant DEPTH_PC = 8;
+  uint256 internal constant MAX_PC = 4;
+  uint256 internal constant PROOF_LENGTH_PC = 1;
 
   Outbox internal realOutbox;
 
@@ -74,6 +83,9 @@ contract PoolProcessWithdrawalsGasTest is TEEPortalBase {
   uint256 internal constant REFUND_AMOUNT = 100 ether;
   uint256 internal constant REFUND_TIP = 1 ether;
   uint256 internal constant REFUND_UD_MSG_LEAF_INDEX = 5000;
+
+  // Prover-claim results, indexed by batch size.
+  uint256[] internal proverClaimTotals;
 
   function _setupOutbox() internal override {
     // Keep the base `outbox` field populated (unused here) and wire the real Outbox instead.
@@ -154,6 +166,12 @@ contract PoolProcessWithdrawalsGasTest is TEEPortalBase {
     console2.log("(pool exec residual strict / skip:)", strictPerExec, skipPerExec);
   }
 
+  /// @notice Portal-side gas for the `withdraw` operation, sourcing the atlatl-oxide withdrawal
+  ///         config. The `withdraw` operationGas is path-dependent and split so the path part is
+  ///         computed per job (see gas_model.ts `estimateWithdrawOperationGas`):
+  ///           operationGas = calldataGas(processData) + EXEC_BASE + EXEC_PER_PATH_ELEMENT * pathLength
+  ///         EXEC_BASE / EXEC_PER_PATH_ELEMENT are the intercept / slope of exec gas vs path depth;
+  ///         RELEASE_FUNDS_GAS is `Portal.release`. Subsidy gases stay 0 while SubsidyManager is a stub.
   function test_MeasurePortalGas() external givenPortalIsInitialized givenTeeIsRegistered("tee-portal-gas") {
     underlying.mint(address(portal), 1_000_000 ether);
 
@@ -424,6 +442,117 @@ contract PoolProcessWithdrawalsGasTest is TEEPortalBase {
       bool isRight = ((_indexInSubtree >> i) & 1) == 1;
       root =
         isRight ? Hash.sha256ToField(bytes.concat(_path[i], root)) : Hash.sha256ToField(bytes.concat(root, _path[i]));
+    }
+  }
+
+  /// @notice Gas for `Pool.processProverClaims` per claim. Prover claims don't consume the Outbox
+  ///         (they read its root and run `MerkleLib.verifyMembership`), so the per-claim cost is the
+  ///         Portal's `validateProverClaimContext` (TEE-sig recovery) + `ProverClaimLib.verify`
+  ///         (membership, checkpoint binding, first-prover eligibility scan, `$claimed` dedup write).
+  ///
+  ///         Sources `PROVER_CLAIM__OPERATION_GAS` in atlatl-oxide/src/prover_claim/config.ts =
+  ///         steady-state per-claim marginal minus the pool's per-claim overhead (atlatl-js
+  ///         POOL_GAS_MODEL__PER_CLAIM_GAS = 4,500) and subsidyGas (0). Treated as constant since the
+  ///         membership path length isn't known pre-proof during discovery.
+  ///
+  ///         The first claim of a tx additionally pays a cold first-prover eligibility scan (~62k of
+  ///         cold SLOADs across the epoch's checkpoint range; later same-checkpoint claims hit it
+  ///         warm). That per-tx premium is excluded from the per-claim value and should be carried by
+  ///         the prover baseBatchGas.
+  function test_MeasureProverClaimGas() external givenPortalIsInitialized givenTeeIsRegistered("tee-prover-claim-gas") {
+    underlying.mint(address(portal), 1_000_000 ether);
+
+    proverClaimTotals = new uint256[](MAX_PC + 1);
+    for (uint256 n = 1; n <= MAX_PC; n++) {
+      // Space epoch/checkpoint far beyond MAX_CHECKPOINTS_PER_EPOCH so each measurement's
+      // first-prover eligibility scan (~32 checkpoints) and `$claimed` entries are independent —
+      // otherwise a later batch reuses warm slots from an earlier one and totals aren't comparable.
+      uint256 epoch = 1000 * n;
+      uint256 checkpoint = 1000 * n;
+      proverClaimTotals[n] = _measureProverClaims(epoch, checkpoint, n);
+    }
+
+    console2.log("=== Pool.processProverClaims gas (real MerkleLib membership, depth %s) ===", DEPTH_PC);
+    console2.log("N | total | marginal");
+    for (uint256 n = 1; n <= MAX_PC; n++) {
+      console2.log(n, proverClaimTotals[n], n == 1 ? 0 : proverClaimTotals[n] - proverClaimTotals[n - 1]);
+    }
+
+    // Steady-state per-claim marginal (N=2..MAX). The first claim additionally pays cold first-prover
+    // scan SLOADs that later claims hit warm, so it runs higher — that premium folds into baseBatch.
+    uint256 marginal = (proverClaimTotals[MAX_PC] - proverClaimTotals[2]) / (MAX_PC - 2);
+    console2.log("single-claim total (incl. cold first-prover scan):", proverClaimTotals[1]);
+    console2.log("steady-state per-claim marginal:", marginal);
+    // operationGas = marginal minus the pool's own per-claim overhead (POOL_GAS_MODEL__PER_CLAIM_GAS
+    // = 4_500 in atlatl-js) and subsidyGas (0, stub). This is the value for PROVER_CLAIM__OPERATION_GAS.
+    console2.log("PROVER_CLAIM__OPERATION_GAS (marginal - 4500 pool perClaim - 0 subsidy):", marginal - 4500);
+  }
+
+  function _measureProverClaims(uint256 _epoch, uint256 _checkpoint, uint256 _n) internal returns (uint256) {
+    // Bind `_checkpoint` as the first checkpoint of `_epoch` (predecessor in an earlier epoch) and
+    // mark the prover as having submitted the covering proof.
+    rollup.setCheckpoint(_checkpoint, DEFAULT_ARCHIVE_ROOT, _epoch, bytes32(0));
+    rollup.setCheckpoint(_checkpoint - 1, bytes32(0), _epoch - 1, bytes32(0));
+    rollup.setHasSubmitted(_epoch, PROOF_LENGTH_PC, PROVER, true);
+
+    ProverClaimLib.ProverClaim[] memory batch = _buildProverClaims(_epoch, _checkpoint, _n);
+    vm.prank(PROVER);
+    pool.processProverClaims(ITippedPortal(address(portal)), subsidyManager, PROVER, batch, 0);
+    return vm.lastCallGas().gasTotalUsed;
+  }
+
+  function _buildProverClaims(uint256 _epoch, uint256 _checkpoint, uint256 _n)
+    internal
+    returns (ProverClaimLib.ProverClaim[] memory batch)
+  {
+    WithdrawParams[] memory params = new WithdrawParams[](_n);
+    bytes32[] memory leaves = new bytes32[](_n);
+    for (uint256 i = 0; i < _n; i++) {
+      WithdrawParams memory p = _defaultWithdrawParams();
+      p.recipient = address(uint160(uint256(keccak256(abi.encode("prover-claim-recipient", _epoch, i)))));
+      p.amount = 100 ether;
+      p.processorTip = 0;
+      p.proverTip = 1 ether;
+      p.epochNumber = _epoch;
+      p.checkpointNumber = _checkpoint;
+      p.leafIndex = i;
+      p.randomness = _epoch * 1000 + i;
+      p.withdrawalId = bytes32(_epoch * 1000 + i + 1);
+      params[i] = p;
+      leaves[i] = _messageHash(p);
+    }
+
+    (bytes32 root, bytes32[][] memory paths) = _buildTree(leaves, DEPTH_PC);
+    vm.prank(address(rollup));
+    realOutbox.insert(Epoch.wrap(_epoch), root);
+
+    batch = new ProverClaimLib.ProverClaim[](_n);
+    for (uint256 i = 0; i < _n; i++) {
+      bytes memory claimData = abi.encodePacked(
+        ITEEPortal.withdraw.selector,
+        abi.encode(
+          ITEEPortal.ProverClaimArgs({
+            content: _content(params[i]),
+            epochNumber: _epoch,
+            leafIndex: i,
+            checkpointNumber: _checkpoint,
+            withdrawalId: params[i].withdrawalId,
+            teeSignature: _signTee(teePk, _finalDigest(params[i]))
+          })
+        )
+      );
+      batch[i] = ProverClaimLib.ProverClaim({
+        claimData: claimData,
+        path: paths[i],
+        proofLength: PROOF_LENGTH_PC,
+        subsidyContext: ITippedPortal.RewardContext({
+          operationSelector: ITEEPortal.withdraw.selector,
+          epochNumber: _epoch,
+          checkpointNumber: _checkpoint,
+          messageLeafIndex: i,
+          tip: params[i].proverTip
+        })
+      });
     }
   }
 

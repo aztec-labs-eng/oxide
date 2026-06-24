@@ -15,7 +15,7 @@ import {
   PortalAdaptor,
   PortalContext,
   TxRef,
-} from '@atlatl/atlatl-js/index.js';
+} from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 import { type Hex, getAbiItem, toFunctionSelector } from 'viem';
 
 import { estimateWithdrawOperationGas } from './gas_model.js';

@@ -1,10 +1,16 @@
 // High-level wrapper around the Atlatl `Pool` L1 contract.
 import { type ExtendedViemWalletClient, type ViemClient, isExtendedClient } from '@aztec/ethereum/types';
-import type { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
+import { CheckpointNumber, type EpochNumber } from '@aztec/foundation/branded-types';
 import { memoize } from '@aztec/foundation/decorators';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { type GetContractReturnType, type Hex, type TransactionReceipt, getContract } from 'viem';
+import {
+  type GetContractReturnType,
+  type Hex,
+  type TransactionReceipt,
+  type WatchContractEventReturnType,
+  getContract,
+} from 'viem';
 
 import { PoolAbi } from './artifacts.js';
 import { waitForRpcHead } from './rpc_head.js';
@@ -67,6 +73,27 @@ export class PoolContract {
   @memoize
   async outbox(): Promise<EthAddress> {
     return EthAddress.fromString(await this.pool.read.OUTBOX());
+  }
+
+  listenToFirstProverRecorded(
+    callback: (args: { checkpointNumber: CheckpointNumber; prover: EthAddress }) => unknown,
+  ): WatchContractEventReturnType {
+    return this.pool.watchEvent.FirstProverRecorded(
+      {},
+      {
+        onLogs: logs => {
+          for (const log of logs) {
+            const args = log.args;
+            if (args.checkpointNumber !== undefined && args.prover !== undefined) {
+              callback({
+                checkpointNumber: CheckpointNumber.fromBigInt(args.checkpointNumber),
+                prover: EthAddress.fromString(args.prover),
+              });
+            }
+          }
+        },
+      },
+    );
   }
 
   /** Bind a Portal to its underlying token so processors can target it through this Pool.
