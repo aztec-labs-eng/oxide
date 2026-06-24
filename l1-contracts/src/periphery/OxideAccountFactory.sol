@@ -34,8 +34,6 @@ contract OxideAccountFactory {
     return Create2.computeAddress(bytes32(0), keccak256(_initCode(bootstrap)));
   }
 
-  /// @dev CREATE2 init code: account creation code with the bootstrap key appended as the constructor arg.
-  ///      The bootstrap key is the sole determinant of the address — a constant salt suffices.
   function _initCode(address bootstrap) private pure returns (bytes memory) {
     return abi.encodePacked(type(OxideAccount).creationCode, abi.encode(bootstrap));
   }
