@@ -308,7 +308,7 @@ contract SIPA {
     address public immutable recoveryAddress;
     uint256 public immutable rollupVersion;
     IDepositPool public immutable depositPool;
-    IDepositFeeStore public immutable depositFeeStore;
+    address public immutable depositFeeStore;
     mapping(bytes32 => bool) usedNonces;
 
     // Lets the recipient discover the inbox index and bridged amount of each deposit from L1 logs
@@ -326,7 +326,7 @@ contract SIPA {
         rollupVersion = _rollupVersion;
         recoveryAddress = _recoveryAddress;
         depositPool = IDepositPool(_depositPool);
-        depositFeeStore = IDepositFeeStore(_depositFeeStore);
+        depositFeeStore = _depositFeeStore;
     }
 
     // The relayer picks the subsidy manager the pool draws the tip subsidy from.
@@ -345,7 +345,7 @@ contract SIPA {
             balance,
             recipientHash,
             subsidyManager,
-            address(depositFeeStore)
+            depositFeeStore
         );
 
         emit Sweep(index, forwardedAmount);

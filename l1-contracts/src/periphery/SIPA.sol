@@ -2,7 +2,6 @@
 pragma solidity >=0.8.27;
 
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
-import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
@@ -24,7 +23,7 @@ contract SIPA {
   address public immutable recoveryAddress;
   uint256 public immutable rollupVersion;
   IDepositPool public immutable depositPool;
-  IDepositFeeStore public immutable depositFeeStore;
+  address public immutable depositFeeStore;
 
   /// @notice Recovery nonces already spent, so a recovery signature cannot be replayed.
   mapping(bytes32 nonce => bool used) public usedNonces;
@@ -44,7 +43,7 @@ contract SIPA {
     rollupVersion = _rollupVersion;
     recoveryAddress = _recoveryAddress;
     depositPool = IDepositPool(_depositPool);
-    depositFeeStore = IDepositFeeStore(_depositFeeStore);
+    depositFeeStore = _depositFeeStore;
   }
 
   /// @notice Deposit the entire `token` balance into the portal via the deposit pool. The relayer is paid the

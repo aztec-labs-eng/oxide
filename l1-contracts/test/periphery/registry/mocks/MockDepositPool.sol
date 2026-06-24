@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 
 /// @dev Deposit pool stand-in: the Registry only ever calls `rollupVersion()`, which is settable
@@ -21,7 +20,7 @@ contract MockDepositPool is IDepositPool {
     return version;
   }
 
-  function tippedDeposit(address, address, uint256, bytes32, address, IDepositFeeStore)
+  function tippedDeposit(address, address, uint256, bytes32, address, address)
     external
     pure
     override

@@ -207,16 +207,16 @@ contract Pool is Ownable, IDepositPool {
     uint256 amount,
     bytes32 recipientHash,
     address subsidyManager,
-    IDepositFeeStore depositFeeStore
+    address depositFeeStore
   ) external override returns (bytes32 key, uint256 index, uint256 forwardedAmount) {
     require(subsidyManager != address(0), MissingSubsidyManager());
-    require(address(depositFeeStore) != address(0), MissingDepositFeeStore());
+    require(depositFeeStore != address(0), MissingDepositFeeStore());
 
     IERC20 erc20 = IERC20(token);
     ITEEPortalDeposit portal = ITEEPortalDeposit(address($portalFor[erc20]));
     require(address(portal) != address(0), NoPortalForToken(token));
 
-    uint256 fee = depositFeeStore.depositFee(erc20);
+    uint256 fee = IDepositFeeStore(depositFeeStore).depositFee(erc20);
     require(amount > fee, DepositBelowFee(amount, fee));
 
     erc20.safeTransferFrom(msg.sender, address(this), amount);
