@@ -130,26 +130,25 @@ contract PoolDepositTest is TEEPortalBase {
     _setFee(DEPOSIT_AMOUNT + 1);
     vm.expectRevert(abi.encodeWithSelector(Pool.DepositBelowFee.selector, DEPOSIT_AMOUNT, DEPOSIT_AMOUNT + 1));
     vm.prank(depositor);
-    pool.tippedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(feeStore));
+    pool.tippedDeposit(
+      address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(feeStore)
+    );
   }
 
   function test_revertsWhenAmountEqualsFee() external {
     _setFee(DEPOSIT_AMOUNT);
     vm.expectRevert(abi.encodeWithSelector(Pool.DepositBelowFee.selector, DEPOSIT_AMOUNT, DEPOSIT_AMOUNT));
     vm.prank(depositor);
-    pool.tippedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(feeStore));
+    pool.tippedDeposit(
+      address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(feeStore)
+    );
   }
 
   function test_revertsWithoutDepositFeeStore() external {
     vm.expectRevert(Pool.MissingDepositFeeStore.selector);
     vm.prank(depositor);
     pool.tippedDeposit(
-      address(underlying),
-      relayer,
-      DEPOSIT_AMOUNT,
-      RECIPIENT_HASH,
-      address(subsidyManager),
-      address(0)
+      address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(0)
     );
   }
 
@@ -161,7 +160,9 @@ contract PoolDepositTest is TEEPortalBase {
 
     vm.expectRevert(abi.encodeWithSelector(Pool.NoPortalForToken.selector, address(other)));
     vm.prank(depositor);
-    pool.tippedDeposit(address(other), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(feeStore));
+    pool.tippedDeposit(
+      address(other), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(feeStore)
+    );
   }
 
   function test_rollupVersionMatchesPinnedRollup() external view {
