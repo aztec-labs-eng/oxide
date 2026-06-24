@@ -34,7 +34,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   error EmptyNameHash();
   /// @notice Signup was attempted by an address that already has a record.
   error UserAlreadyExists();
-  /// @notice The name hash is already registered to a different address.
+  /// @notice The name hash is already registered by a different user.
   error NameHashAlreadyRegistered();
   /// @notice A resolver record was submitted with an empty URL.
   error EmptyResolverURL();
