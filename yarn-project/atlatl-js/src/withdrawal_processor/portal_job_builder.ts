@@ -199,7 +199,13 @@ export class PortalJobBuilder {
       leafId,
       membershipWitness,
     };
-    return { ...job, processData: buildResult.processData, message, status: 'proven' };
+    return {
+      ...job,
+      processData: buildResult.processData,
+      operationGas: buildResult.operationGas,
+      message,
+      status: 'proven',
+    };
   }
 
   async processPruned(blockNumber: BlockNumber): Promise<void> {

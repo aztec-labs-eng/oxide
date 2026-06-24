@@ -159,13 +159,7 @@ export class ProfitableJobManager {
     for (const job of sorted) {
       const tmp = { ...accumulated };
 
-      const operationGas = gasModel.operations.get(job.message.operationSelector);
-      if (operationGas === undefined) {
-        throw new Error(
-          `Undefined gas for operation selector: ${job.message.operationSelector}. Portal: ${context.l1Portal}`,
-        );
-      }
-      const gas = perWithdrawalGas + operationGas;
+      const gas = perWithdrawalGas + job.operationGas;
       tmp.gas += gas;
 
       const subsidy = await this.computeSubsidy(job, accumulated.subsidy);
