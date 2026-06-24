@@ -42,7 +42,7 @@ import { foundry } from 'viem/chains';
 
 import { bytes32, expectOffchainLookup, p256PublicKey, webAuthnSign } from './utils.js';
 
-const ROLLUP_VERSION = 7;
+const ROLLUP_VERSION = 7n;
 const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
 const SECONDS_PER_DAY = 86_400n;
 
@@ -80,14 +80,12 @@ describe('name resolution e2e', () => {
     const verifierAddress = await deployResolverVerifier(deployerWallet, publicClient);
     const depositPoolAddress = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
     const registryAddress = await deployRegistry(deployerWallet, publicClient, verifierAddress, domainOwner.address);
-    const subsidyManager = deployer.address;
 
     const resolverPublicKey = Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(CIRCUIT_RESOLVER_PRIVATE_KEY, false));
     await resolverSignup(deployerWallet, publicClient, registryAddress, {
       stealthPublicKey: resolverPublicKey.toCoordinates(),
       url: RESOLVER_URL,
       depositPool: depositPoolAddress,
-      subsidyManager,
     });
 
     const p256PrivateKey = hashToScalar('p256-key-1', P256_N);
@@ -177,7 +175,6 @@ describe('name resolution e2e', () => {
       recoveryAddress,
       ROLLUP_VERSION,
       depositPoolAddress,
-      subsidyManager,
     );
 
     expect(depositAddress.toLowerCase()).toBe(predictedDepositAddress.toLowerCase());

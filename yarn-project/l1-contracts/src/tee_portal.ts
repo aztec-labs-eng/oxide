@@ -5,6 +5,7 @@ import { Fr } from '@aztec/foundation/curves/bn254';
 import { memoize } from '@aztec/foundation/decorators';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { Signature } from '@aztec/foundation/eth-signature';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import {
   type GetContractReturnType,
@@ -130,6 +131,13 @@ export class TEEPortalContract {
   async getOwner(): Promise<EthAddress> {
     return EthAddress.fromString(await this.portal.read.owner());
   }
+  /** Atlatl `Pool` pinned as the portal's `POOL` immutable: the only caller authorised to submit
+   *  tipped withdrawals and to drain accrued tips. Lets a withdrawal processor resolve the pool
+   *  straight from the portal rather than from a separately-published source. */
+  @memoize
+  async getPool(): Promise<EthAddress> {
+    return EthAddress.fromString(await this.portal.read.POOL());
+  }
   @memoize
   async getUnderlying(): Promise<EthAddress> {
     return EthAddress.fromString(await this.portal.read.UNDERLYING());
@@ -193,10 +201,8 @@ export class TEEPortalContract {
   isFrozen(): Promise<boolean> {
     return this.portal.read.$frozen();
   }
-  /** L2 portal address as recorded in `$l2Portal`, packed as an `Fr` (it's an `AztecAddress`
-   *  field element on the L2 side). */
-  async getL2Portal(): Promise<Fr> {
-    return Fr.fromHexString(await this.portal.read.$l2Portal());
+  async getL2Portal(): Promise<AztecAddress> {
+    return AztecAddress.fromString(await this.portal.read.$l2Portal());
   }
 
   /** Proven checkpoint captured when the portal was frozen. Throws if `isFrozen()` is false (the

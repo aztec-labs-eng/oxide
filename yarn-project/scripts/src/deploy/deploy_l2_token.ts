@@ -1,8 +1,7 @@
-import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
 import { EthAddress } from '@aztec/aztec.js/addresses';
-import { ContractDeployer } from '@aztec/aztec.js/deployment';
 
-import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedToken.json' with { type: 'json' };
+import { AssertedTokenContract } from '@oxide/noir-contracts.js/AssertedToken';
+
 import { hydrateProcessEnvFor, isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { expectL1Success } from '../lib/l1_tx.js';
@@ -89,12 +88,14 @@ export async function run(opts?: StepOpts): Promise<void> {
   const deployer = await getOrCreateAccount('deployer', ctx.wallet, ctx.paymentMethod);
 
   console.log('Deploying L2 AssertedTokenContract bound to the L1 portal (sponsored fee, real proof, ~10s)...');
-  const assertedTokenArtifact = loadContractArtifact(assertedTokenJson as NoirCompiledContract);
-  const assertedTokenDeployer = new ContractDeployer(assertedTokenArtifact, ctx.wallet);
   const portalEthAddress = EthAddress.fromString(ctx.portal.address.toString());
-  const { contract: l2Token, receipt } = await assertedTokenDeployer
-    .deploy([portalEthAddress, 'Test', 'TST', 6])
-    .send({ from: deployer.address, fee: { paymentMethod: ctx.paymentMethod } });
+  const { contract: l2Token, receipt } = await AssertedTokenContract.deploy(
+    ctx.wallet,
+    portalEthAddress,
+    'Test',
+    'TST',
+    6,
+  ).send({ from: deployer.address, fee: { paymentMethod: ctx.paymentMethod } });
   console.log(`  L2 AssertedTokenContract: ${l2Token.address.toString()}`);
   console.log(`  deploy tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
 

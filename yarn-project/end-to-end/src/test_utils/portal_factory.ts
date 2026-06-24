@@ -18,6 +18,7 @@ import {
   deployTeePortal,
   deployUnprocessedDepositRefundVerifier,
 } from '@oxide/l1-contracts';
+import { AssertedTokenContract } from '@oxide/noir-contracts.js/AssertedToken';
 import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
@@ -26,7 +27,6 @@ import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
-import { AssertedTokenContract } from '../../artifacts/AssertedToken.js';
 import { deployTestCertManager } from './deploy_test_cert_manager.js';
 import { generateTestAttestation } from './gen_test_attestation.js';
 import { Portal } from './portal.js';

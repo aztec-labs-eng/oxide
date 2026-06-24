@@ -8,7 +8,7 @@ import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {Errors} from "@aztec/core/libraries/Errors.sol";
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
 
-contract TEEPortalValidateProverClaimContextTest is TEEPortalBase {
+contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
   function _withdrawClaimData(WithdrawParams memory _p, bytes memory _sig) internal pure returns (bytes memory) {
     return abi.encodePacked(
       ITEEPortal.withdraw.selector,
@@ -50,9 +50,19 @@ contract TEEPortalValidateProverClaimContextTest is TEEPortalBase {
     return _teeWithdrawalFinalDigest(portal.$freezeArchive(), _p.withdrawalId, _messageHash(_p));
   }
 
+  /// @dev `consumeProverClaimContext` is `onlyPool`; pranking the Pool is the only way to reach
+  ///      it from a unit test that exercises the Portal directly.
+  function _callAsPool(bytes memory _data)
+    internal
+    returns (bytes32 messageContent, ITippedPortal.RewardContext memory ctx)
+  {
+    vm.prank(address(pool));
+    return portal.consumeProverClaimContext(_data);
+  }
+
   // ── withdraw branch ──
 
-  function test_GivenWithdrawSelectorAndValidClaim_WhenValidateProverClaimContext()
+  function test_GivenWithdrawSelectorAndValidClaim_WhenConsumeProverClaimContext()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-withdraw-happy")
@@ -61,9 +71,7 @@ contract TEEPortalValidateProverClaimContextTest is TEEPortalBase {
     p.proverTip = 4 ether;
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.prank(USER);
-    (bytes32 messageContent, ITippedPortal.RewardContext memory ctx) =
-      portal.validateProverClaimContext(_withdrawClaimData(p, sig));
+    (bytes32 messageContent, ITippedPortal.RewardContext memory ctx) = _callAsPool(_withdrawClaimData(p, sig));
 
     assertEq(messageContent, _contentHash(p));
     assertEq(ctx.operationSelector, ITEEPortal.withdraw.selector);
@@ -73,7 +81,7 @@ contract TEEPortalValidateProverClaimContextTest is TEEPortalBase {
     assertEq(ctx.tip, p.proverTip);
   }
 
-  function test_GivenWithdrawSelectorAndUnknownCheckpoint_WhenValidateProverClaimContext_ThenReverts()
+  function test_GivenWithdrawSelectorAndUnknownCheckpoint_WhenConsumeProverClaimContext_ThenReverts()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-withdraw-unknown-checkpoint")
@@ -84,10 +92,10 @@ contract TEEPortalValidateProverClaimContextTest is TEEPortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectRevert(TEEPortal.UnknownCheckpoint.selector);
-    portal.validateProverClaimContext(_withdrawClaimData(p, sig));
+    _callAsPool(_withdrawClaimData(p, sig));
   }
 
-  function test_GivenWithdrawSelectorAndUnregisteredTee_WhenValidateProverClaimContext_ThenReverts()
+  function test_GivenWithdrawSelectorAndUnregisteredTee_WhenConsumeProverClaimContext_ThenReverts()
     external
     givenPortalIsInitialized
   {
@@ -96,10 +104,10 @@ contract TEEPortalValidateProverClaimContextTest is TEEPortalBase {
     bytes memory sig = _signTee(unregisteredPk, _finalDigest(p));
 
     vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
-    portal.validateProverClaimContext(_withdrawClaimData(p, sig));
+    _callAsPool(_withdrawClaimData(p, sig));
   }
 
-  function test_GivenWithdrawSelectorAndFrozenAtFreezeEpoch_WhenValidateProverClaimContext_ThenReverts()
+  function test_GivenWithdrawSelectorAndFrozenAtFreezeEpoch_WhenConsumeProverClaimContext_ThenReverts()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-withdraw-freeze-epoch")
@@ -112,10 +120,10 @@ contract TEEPortalValidateProverClaimContextTest is TEEPortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectRevert(TEEPortal.EpochAfterFreeze.selector);
-    portal.validateProverClaimContext(_withdrawClaimData(p, sig));
+    _callAsPool(_withdrawClaimData(p, sig));
   }
 
-  function test_GivenWithdrawSelectorAndFrozenBeforeFreeze_WhenValidateProverClaimContext()
+  function test_GivenWithdrawSelectorAndFrozenBeforeFreeze_WhenConsumeProverClaimContext()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-withdraw-pre-freeze")
@@ -127,14 +135,14 @@ contract TEEPortalValidateProverClaimContextTest is TEEPortalBase {
     p.epochNumber = portal.$freezeEpochNumber() - 1;
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    (, ITippedPortal.RewardContext memory ctx) = portal.validateProverClaimContext(_withdrawClaimData(p, sig));
+    (, ITippedPortal.RewardContext memory ctx) = _callAsPool(_withdrawClaimData(p, sig));
     assertEq(ctx.epochNumber, p.epochNumber);
     assertEq(ctx.operationSelector, ITEEPortal.withdraw.selector);
   }
 
   // ── refundWithdrawal branch ──
 
-  function test_GivenRefundSelectorNotFrozen_WhenValidateProverClaimContext_ThenReverts()
+  function test_GivenRefundSelectorNotFrozen_WhenConsumeProverClaimContext_ThenReverts()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-refund-not-frozen")
@@ -143,10 +151,10 @@ contract TEEPortalValidateProverClaimContextTest is TEEPortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
     vm.expectRevert(TEEPortal.NotFrozen.selector);
-    portal.validateProverClaimContext(_refundClaimData(p, new bytes32[](0), sig));
+    _callAsPool(_refundClaimData(p, new bytes32[](0), sig));
   }
 
-  function test_GivenRefundSelectorAndEpochAfterFreeze_WhenValidateProverClaimContext_ThenReverts()
+  function test_GivenRefundSelectorAndEpochAfterFreeze_WhenConsumeProverClaimContext_ThenReverts()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-refund-after-freeze")
@@ -157,10 +165,10 @@ contract TEEPortalValidateProverClaimContextTest is TEEPortalBase {
     bytes memory sig = _signTee(teePk, _frozenRefundDigest(p));
 
     vm.expectRevert(TEEPortal.EpochAfterFreeze.selector);
-    portal.validateProverClaimContext(_refundClaimData(p, new bytes32[](0), sig));
+    _callAsPool(_refundClaimData(p, new bytes32[](0), sig));
   }
 
-  function test_GivenRefundSelectorAndEpochBeforeFreeze_WhenValidateProverClaimContext_ThenReverts()
+  function test_GivenRefundSelectorAndEpochBeforeFreeze_WhenConsumeProverClaimContext_ThenReverts()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-refund-pre-freeze")
@@ -174,10 +182,10 @@ contract TEEPortalValidateProverClaimContextTest is TEEPortalBase {
     bytes memory sig = _signTee(teePk, _frozenRefundDigest(p));
 
     vm.expectRevert(TEEPortal.EpochAfterFreeze.selector);
-    portal.validateProverClaimContext(_refundClaimData(p, new bytes32[](0), sig));
+    _callAsPool(_refundClaimData(p, new bytes32[](0), sig));
   }
 
-  function test_GivenRefundSelectorAndFreezeEpochWithValidFrozenPath_WhenValidateProverClaimContext()
+  function test_GivenRefundSelectorAndFreezeEpochWithValidFrozenPath_WhenConsumeProverClaimContext()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-refund-freeze-epoch-ok")
@@ -198,12 +206,12 @@ contract TEEPortalValidateProverClaimContextTest is TEEPortalBase {
 
     bytes memory sig = _signTee(teePk, _frozenRefundDigest(p));
 
-    (, ITippedPortal.RewardContext memory ctx) = portal.validateProverClaimContext(_refundClaimData(p, frozenPath, sig));
+    (, ITippedPortal.RewardContext memory ctx) = _callAsPool(_refundClaimData(p, frozenPath, sig));
     assertEq(ctx.operationSelector, ITEEPortal.refundWithdrawal.selector);
     assertEq(ctx.epochNumber, p.epochNumber);
   }
 
-  function test_GivenRefundSelectorAndFreezeEpochWithBadFrozenPath_WhenValidateProverClaimContext_ThenReverts()
+  function test_GivenRefundSelectorAndFreezeEpochWithBadFrozenPath_WhenConsumeProverClaimContext_ThenReverts()
     external
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-refund-freeze-epoch-bad")
@@ -222,16 +230,90 @@ contract TEEPortalValidateProverClaimContextTest is TEEPortalBase {
     bytes memory sig = _signTee(teePk, _frozenRefundDigest(p));
 
     vm.expectPartialRevert(Errors.MerkleLib__InvalidRoot.selector);
-    portal.validateProverClaimContext(_refundClaimData(p, frozenPath, sig));
+    _callAsPool(_refundClaimData(p, frozenPath, sig));
   }
 
   // ── dispatch ──
 
-  function test_GivenUnknownSelector_WhenValidateProverClaimContext_ThenReverts() external givenPortalIsInitialized {
+  function test_GivenUnknownSelector_WhenConsumeProverClaimContext_ThenReverts() external givenPortalIsInitialized {
     bytes4 fake = bytes4(0xDEADBEEF);
     bytes memory data = abi.encodePacked(fake);
     vm.expectRevert(abi.encodeWithSelector(TEEPortal.UnsupportedOperation.selector, fake));
-    portal.validateProverClaimContext(data);
+    _callAsPool(data);
+  }
+
+  function test_GivenNonPoolCaller_WhenConsumeProverClaimContext_ThenReverts() external givenPortalIsInitialized {
+    // Anyone (e.g. someone holding a leaked TEE signature) calling directly is rejected, so the
+    // only path that can mark a withdrawalId as prover-claim-spent is a Pool prover-claim call
+    // that actually pays out.
+    bytes memory data = abi.encodePacked(ITEEPortal.withdraw.selector);
+    vm.expectRevert(TEEPortal.NotPool.selector);
+    portal.consumeProverClaimContext(data);
+  }
+
+  function test_GivenSameWithdrawalIdReused_WhenConsumeProverClaimContext_ThenReverts()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-withdraw-replay")
+  {
+    // One TEE signature can satisfy `consumeProverClaimContext` against multiple outbox leaves
+    // with the same content (e.g. duplicate leaves injected by a compromised L2). The
+    // `withdrawalId` replay key shuts that down on the second attempt.
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.proverTip = 1 ether;
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    _callAsPool(_withdrawClaimData(p, sig));
+
+    vm.expectRevert(abi.encodeWithSelector(TEEPortal.WithdrawalProverClaimAlreadyMade.selector, p.withdrawalId));
+    _callAsPool(_withdrawClaimData(p, sig));
+  }
+
+  function test_GivenSameWithdrawalIdDifferentLeaf_WhenConsumeProverClaimContext_ThenReverts()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-withdraw-replay-different-leaf")
+  {
+    // The TEE digest binds `(archive, withdrawalId, messageHash)` — leafIndex is not in the
+    // signed payload. A compromised L2 could land the same content at two outbox positions; this
+    // test pins that the same `(withdrawalId, sig)` cannot be replayed against a different leaf.
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.leafIndex = 10;
+    p.proverTip = 1 ether;
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    _callAsPool(_withdrawClaimData(p, sig));
+
+    p.leafIndex = 11;
+    vm.expectRevert(abi.encodeWithSelector(TEEPortal.WithdrawalProverClaimAlreadyMade.selector, p.withdrawalId));
+    _callAsPool(_withdrawClaimData(p, sig));
+  }
+
+  function test_GivenRefundWithdrawalSameWithdrawalIdReused_WhenConsumeProverClaimContext_ThenReverts()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-refund-replay")
+  {
+    // Same replay-key gate on the refund-withdrawal branch.
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.leafIndex = 0;
+    p.proverTip = 1 ether;
+
+    bytes32 messageHash = _messageHash(p);
+    bytes32[] memory frozenPath = new bytes32[](1);
+    frozenPath[0] = bytes32(uint256(0xF11B));
+    bytes32 frozenRoot = Hash.sha256ToField(bytes.concat(messageHash, frozenPath[0]));
+    _setCheckpoint(p.epochNumber, frozenRoot);
+
+    vm.prank(OWNER);
+    portal.freeze();
+
+    bytes memory sig = _signTee(teePk, _frozenRefundDigest(p));
+
+    _callAsPool(_refundClaimData(p, frozenPath, sig));
+
+    vm.expectRevert(abi.encodeWithSelector(TEEPortal.WithdrawalProverClaimAlreadyMade.selector, p.withdrawalId));
+    _callAsPool(_refundClaimData(p, frozenPath, sig));
   }
 
   function test_L2PortalReturnsInitializedAddress() external givenPortalIsInitialized {

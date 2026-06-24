@@ -48,6 +48,19 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     emit ProverConfigSet(_selector, _base, _matchBps, _max);
   }
 
+  function depositSubsidy(
+    address, /* _portal */
+    IERC20, /* _token */
+    uint256 /* _fee */
+  )
+    external
+    pure
+    override
+    returns (uint256)
+  {
+    return 0;
+  }
+
   function withdrawalSubsidy(
     address _portal,
     ITippedPortal.RewardContext calldata _context,

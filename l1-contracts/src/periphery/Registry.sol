@@ -22,7 +22,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   /// @notice The inner resolution call is too short to contain a selector plus a `bytes32` node.
   error MalformedResolveData();
   /// @notice The rollup version of the resolver does not match the rollup version of the user.
-  error RollupVersionMismatch(uint32 resolverVersion, uint32 userVersion);
+  error RollupVersionMismatch(uint256 resolverVersion, uint256 userVersion);
   /// @notice The proof returned by the resolver gateway failed verification.
   error InvalidProof();
   /// @notice The proof was generated for a different day than the current one (stale or future-dated).
@@ -45,8 +45,6 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   error EmptyResolverURL();
   /// @notice A resolver record was submitted with an empty deposit pool.
   error EmptyDepositPool();
-  /// @notice A resolver record was submitted with an empty subsidy manager.
-  error EmptySubsidyManager();
   /// @notice Signup was attempted by an address that already has a resolver record.
   error ResolverAlreadyExists(address resolver);
   /// @notice An update was attempted by an address that has no resolver record, or a resolution
@@ -85,8 +83,8 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     bytes32 indexed userIdentifier,
     bytes32 oldL2Address,
     bytes32 newL2Address,
-    uint32 oldRollupVersion,
-    uint32 newRollupVersion
+    uint256 oldRollupVersion,
+    uint256 newRollupVersion
   );
   /// @notice The user's stealth-derivation public key changed.
   event UserStealthPublicKeyChange(
@@ -110,8 +108,6 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   event ResolverURLChange(address indexed resolver, string oldUrl, string newUrl);
   /// @notice The resolver's deposit pool changed.
   event ResolverDepositPoolChange(address indexed resolver, IDepositPool oldDepositPool, IDepositPool newDepositPool);
-  /// @notice The resolver's subsidy manager changed.
-  event ResolverSubsidyManagerChange(address indexed resolver, address oldSubsidyManager, address newSubsidyManager);
   /// @notice The resolver's stealth-derivation public key changed.
   event ResolverStealthPublicKeyChange(
     address indexed resolver, K1Point oldStealthPublicKey, K1Point newStealthPublicKey
@@ -154,7 +150,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   struct User {
     bytes32 nameHash;
     bytes32 l2Address;
-    uint32 rollupVersion; // updated in tandem with l2Address
+    uint256 rollupVersion; // updated in tandem with l2Address
     K1Point stealthPublicKey; // used for stealth address derivation
     AuthKey[] authKeys; // R1 keys authorized to update this entry
     address resolver;
@@ -164,7 +160,6 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     K1Point stealthPublicKey; // used for stealth address derivation
     string url;
     IDepositPool depositPool;
-    address subsidyManager; // TODO we might be able to move this to the sweep() function in SIPA contract
   }
 
   /// @dev Decoded form of the resolver circuit's public-inputs vector.
@@ -229,7 +224,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     resolver = resolvers[user.resolver];
     if (bytes(resolver.url).length == 0) revert ResolverNotFound(user.resolver);
 
-    uint32 resolverVersion = resolver.depositPool.rollupVersion();
+    uint256 resolverVersion = resolver.depositPool.rollupVersion();
     if (resolverVersion != user.rollupVersion) {
       revert RollupVersionMismatch(resolverVersion, user.rollupVersion);
     }
@@ -291,11 +286,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
 
     return abi.encode(
       SIPAFactory.computeAddress(
-        resolution.recipientHash,
-        resolution.recoveryAddress,
-        user.rollupVersion,
-        address(resolver.depositPool),
-        resolver.subsidyManager
+        resolution.recipientHash, resolution.recoveryAddress, user.rollupVersion, address(resolver.depositPool)
       )
     );
   }
@@ -338,22 +329,18 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   function predictDepositAddress(
     bytes32 recipientHash,
     address recoveryAddress,
-    uint32 rollupVersion,
-    address depositPool,
-    address subsidyManager
+    uint256 rollupVersion,
+    address depositPool
   ) external view returns (address) {
-    return SIPAFactory.computeAddress(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager);
+    return SIPAFactory.computeAddress(recipientHash, recoveryAddress, rollupVersion, depositPool);
   }
 
   /// @notice Deploys the SIPA for a given deposit at its deterministic CREATE2 address.
-  function deployDeposit(
-    bytes32 recipientHash,
-    address recoveryAddress,
-    uint32 rollupVersion,
-    address depositPool,
-    address subsidyManager
-  ) external returns (address) {
-    return SIPAFactory.deploy(recipientHash, recoveryAddress, rollupVersion, depositPool, subsidyManager);
+  function deployDeposit(bytes32 recipientHash, address recoveryAddress, uint256 rollupVersion, address depositPool)
+    external
+    returns (address)
+  {
+    return SIPAFactory.deploy(recipientHash, recoveryAddress, rollupVersion, depositPool);
   }
 
   // ---------------------------------------------------------------------------
@@ -484,7 +471,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   function updateUserL2Address(
     bytes32 userIdentifier,
     bytes32 l2Address,
-    uint32 rollupVersion,
+    uint256 rollupVersion,
     uint256 keyIndex,
     uint256 nonce,
     uint256 deadline,
@@ -661,16 +648,11 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
       revert EmptyDepositPool();
     }
 
-    if (resolver.subsidyManager == address(0)) {
-      revert EmptySubsidyManager();
-    }
-
     resolvers[msg.sender] = resolver;
 
     emit ResolverSignup(msg.sender);
     emit ResolverURLChange(msg.sender, "", resolver.url);
     emit ResolverDepositPoolChange(msg.sender, IDepositPool(address(0)), resolver.depositPool);
-    emit ResolverSubsidyManagerChange(msg.sender, address(0), resolver.subsidyManager);
     emit ResolverStealthPublicKeyChange(msg.sender, K1Point(0, 0), resolver.stealthPublicKey);
   }
 
@@ -707,17 +689,6 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     Resolver storage resolver = resolvers[msg.sender];
     emit ResolverDepositPoolChange(msg.sender, resolver.depositPool, depositPool);
     resolver.depositPool = depositPool;
-  }
-
-  /// @notice Updates the calling resolver's subsidy manager.
-  function updateResolverSubsidyManager(address subsidyManager) external onlyRegisteredResolver {
-    if (subsidyManager == address(0)) {
-      revert EmptySubsidyManager();
-    }
-
-    Resolver storage resolver = resolvers[msg.sender];
-    emit ResolverSubsidyManagerChange(msg.sender, resolver.subsidyManager, subsidyManager);
-    resolver.subsidyManager = subsidyManager;
   }
 
   /// @notice Updates the calling resolver's stealth-derivation public key.

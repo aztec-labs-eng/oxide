@@ -23,7 +23,7 @@ library ProverClaimLib {
   uint256 internal constant EPOCH_OUT_HASH_TREE_HEIGHT = 5;
 
   /// @notice Per-claim prover Pool input.
-  /// @param `claimData` Encoded data for the Portal's `validateProverClaimContext` call.
+  /// @param `claimData` Encoded data for the Portal's `consumeProverClaimContext` call.
   /// @param `path` The Outbox membership proof for `subsidyContext.messageLeafIndex` under
   ///         `subsidyContext.epochNumber`.
   /// @param `proofLength` The (partial) epoch proof length that the prover submitted,
@@ -68,7 +68,7 @@ library ProverClaimLib {
     mapping(uint256 => address) storage _firstProver
   ) internal returns (ITippedPortal.RewardContext memory portalContext) {
     bytes32 messageContent;
-    (messageContent, portalContext) = _portal.validateProverClaimContext(_claim.claimData);
+    (messageContent, portalContext) = _portal.consumeProverClaimContext(_claim.claimData);
 
     _verifyOutboxInclusion(_portal, _claim, messageContent, _env.outbox, _env.rollupVersion);
 

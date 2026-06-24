@@ -18,7 +18,7 @@ contract UserUpdatesTest is RegistryTestBase {
   // Registry derives (selector ++ old values ++ new values), then submit.
   // ---------------------------------------------------------------------------
 
-  function _l2OpHash(bytes32 newL2, uint32 newVersion) internal view returns (bytes32) {
+  function _l2OpHash(bytes32 newL2, uint256 newVersion) internal view returns (bytes32) {
     Registry.User memory user = registry.getUser(USER_ID);
     return
       keccak256(
@@ -26,7 +26,7 @@ contract UserUpdatesTest is RegistryTestBase {
       );
   }
 
-  function _doUpdateL2(bytes32 newL2, uint32 newVersion, uint256 nonce, uint256 signerKey) internal {
+  function _doUpdateL2(bytes32 newL2, uint256 newVersion, uint256 nonce, uint256 signerKey) internal {
     uint256 deadline = block.timestamp + 1 days;
     WebAuthn.WebAuthnAuth memory auth = _signUpdate(signerKey, USER_ID, nonce, deadline, _l2OpHash(newL2, newVersion));
     registry.updateUserL2Address(USER_ID, newL2, newVersion, 0, nonce, deadline, auth);
@@ -71,7 +71,7 @@ contract UserUpdatesTest is RegistryTestBase {
 
   function test_updateL2Address_updatesStateAndEmits() public {
     bytes32 newL2 = keccak256("alice-l2-v2");
-    uint32 newVersion = ROLLUP_VERSION + 1;
+    uint256 newVersion = ROLLUP_VERSION + 1;
 
     vm.expectEmit(address(registry));
     emit Registry.UserL2AddressChange(USER_ID, USER_L2_ADDRESS, newL2, ROLLUP_VERSION, newVersion);

@@ -17,26 +17,6 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-ROOT="$(cd .. && pwd)"
-BUILDER_CLI="node_modules/@aztec/builder/dest/bin/cli.js"
-CONTRACT_JSON="$ROOT/noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedToken.json"
-TS_ARTIFACTS_DIR="end-to-end/artifacts"
-
-function regen_contract_bindings {
-  if [ ! -f "$BUILDER_CLI" ]; then
-    echo "aztec-builder not found at $BUILDER_CLI; run \`yarn install\` first" >&2
-    exit 1
-  fi
-  if [ ! -f "$CONTRACT_JSON" ]; then
-    echo "asserted_token_contract JSON not found; run noir-projects/bootstrap.sh first" >&2
-    exit 1
-  fi
-  echo "→ Regenerating typed contract bindings under $TS_ARTIFACTS_DIR"
-  local builder_abs
-  builder_abs="$(pwd)/$BUILDER_CLI"
-  (cd "$TS_ARTIFACTS_DIR" && node "$builder_abs" codegen "$CONTRACT_JSON" -o . -f)
-}
-
 function build {
   # Idempotent on a populated tree, only does work when `yarn.lock` has changed since the last
   # install. Lives here (not at the top-level bootstrap) so `yarn-project/bootstrap.sh` is
@@ -44,14 +24,15 @@ function build {
   echo "→ Installing yarn deps"
   corepack enable
   yarn install
-  regen_contract_bindings
   # `@oxide/l1-contracts` has gitignored auto-generated `as const` ABI files (src/abis/*.ts)
   # produced from foundry's `out/`. Run its `generate` step before tsc walks the workspaces so
   # those files exist on a fresh checkout.
   echo "→ Generating @oxide/l1-contracts ABI bindings"
   (cd l1-contracts && yarn generate)
-  echo "→ Building @oxide/oxide-lib, @oxide/tee-enclave, @oxide/refund-proof, @oxide/oxide-client, @oxide/scripts, @oxide/end-to-end"
-  yarn workspaces foreach -At --include '@oxide/*' run build
+  # @oxide/noir-contracts.js codegens its L2 contract bindings from noir-projects artifacts as its
+  # own `build` step; the topological `foreach` below builds it before @oxide/end-to-end consumes it.
+  echo "→ Building all scoped TS workspaces (incl. @oxide/noir-contracts.js L2 bindings codegen)"
+  yarn workspaces foreach -At --include '@*/*' run build
 }
 
 # Runs prettier across each workspace's `src/`.
@@ -94,34 +75,34 @@ function format {
     xargs -0 ./node_modules/.bin/prettier --log-level warn "$arg"
 }
 
-# Runs eslint across every @oxide workspace's `src/`. Each workspace has its own
+# Runs eslint across every scoped workspace's `src/`. Each workspace has its own
 # `eslint.config.js` that re-exports the shared root config; deps live at the workspace root.
 # `lint` fails fast on the first workspace that errors; `lint:fix` continues across every
 # workspace so a single failure doesn't block fixing the rest.
 function lint {
-  for pkg in $(yarn workspaces list --json | sed -n 's/.*"name":"\(@oxide\/[^"]*\)".*/\1/p'); do
+  for pkg in $(yarn workspaces list --json | sed -n 's/.*"name":"\(@[^"]*\)".*/\1/p'); do
     echo "==> lint $pkg"
     yarn workspace "$pkg" run lint
   done
 }
 
 function lint_fix {
-  yarn workspaces foreach -A --include '@oxide/*' run lint:fix
+  yarn workspaces foreach -A --include '@*/*' run lint:fix
 }
 
-# Runs the `test` script of every @oxide workspace that defines one, skipping @oxide/end-to-end
+# Runs the `test` script of every scoped workspace that defines one, skipping @oxide/end-to-end
 # (those tests live behind `test:e2e` and need their own anvil/sandbox lifecycle — see
 # `end-to-end/scripts/run_e2e_serial.sh`). Continues across workspaces on failure so a
 # broken package doesn't hide failures in the others, then exits non-zero if any package failed.
 function test_cmd {
   local failed=()
   # `yarn workspaces list --json` emits one `{location, name}` object per line. We want every
-  # @oxide/* workspace whose package.json has a `scripts.test` entry, except end-to-end.
+  # scoped workspace whose package.json has a `scripts.test` entry, except end-to-end.
   while IFS= read -r line; do
     local loc name
     loc=$(echo "$line"   | sed -n 's/.*"location":"\([^"]*\)".*/\1/p')
     name=$(echo "$line"  | sed -n 's/.*"name":"\([^"]*\)".*/\1/p')
-    case "$name" in @oxide/*) ;; *) continue ;; esac
+    case "$name" in @*/*) ;; *) continue ;; esac
     [ "$name" = "@oxide/end-to-end" ] && continue
     # Skip packages without a `test` script — quieter than letting yarn print "Command not found".
     node -e "process.exit(require('./$loc/package.json').scripts?.test?0:1)" || continue
@@ -138,7 +119,7 @@ function test_cmd {
 
 # Reverses `build` build outputs only — does NOT touch `node_modules/` (that's a `yarn install`
 # artifact, recovered cheaply on the next `build`), and does NOT touch hand-authored files like
-# `end-to-end/artifacts/l1_artifacts.ts` or `scripts/artifacts/sponsored_fpc_v4.2.0.json`.
+# `scripts/artifacts/sponsored_fpc_v4.2.0.json`.
 function clean_lite {
   echo "→ Removing per-workspace dest/ build outputs"
   rm -rf ./*/dest
@@ -146,8 +127,8 @@ function clean_lite {
   echo "→ Removing @oxide/l1-contracts generated ABI bindings"
   rm -rf l1-contracts/src/abis
 
-  echo "→ Removing regenerated L2 contract codegen"
-  rm -f end-to-end/artifacts/AssertedToken.ts end-to-end/artifacts/codegenCache.json
+  echo "→ Removing @oxide/noir-contracts.js generated L2 contract bindings"
+  rm -rf noir-contracts.js/dest noir-contracts.js/src noir-contracts.js/artifacts noir-contracts.js/codegenCache.json
 }
 
 # Hard reset to a state equivalent to a fresh checkout of yarn-project/. Removes every untracked

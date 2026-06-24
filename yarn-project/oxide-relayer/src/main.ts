@@ -10,6 +10,7 @@ export async function runRelayer(config: RunConfig): Promise<void> {
   const registry = await resolveEnvRegistry({
     envRegistryUrl: config.envRegistryUrl,
     version: config.version,
+    modes: config.modes,
   });
 
   const state = await openSqliteStateStore(config.state.sqlitePath);
@@ -22,7 +23,7 @@ export async function runRelayer(config: RunConfig): Promise<void> {
         `portal=${registry.publicConfig.portal}`,
         `rollupVersion=${registry.publicConfig.rollupVersion}`,
         `aztecNodeUrl=${config.aztecNodeUrl}`,
-        `enclaveUrl=${registry.publicConfig.enclaveUrl}`,
+        `enclaveUrl=${registry.publicConfig.enclaveUrl ?? '(none)'}`,
         `state=${config.state.sqlitePath}`,
         signer ? `signer=${signer.backend}:${signer.address}` : 'signer=disabled',
         `submission=${config.disableSubmission ? 'disabled' : 'enabled'}`,

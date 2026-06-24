@@ -46,6 +46,7 @@ export {
   TEEPortalContract,
 } from './tee_portal.js';
 export { type ProcessWithdrawalRequest, type ProverClaim, type RewardContext, PoolContract } from './pool.js';
+export { SubsidyManagerContract } from './subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {
