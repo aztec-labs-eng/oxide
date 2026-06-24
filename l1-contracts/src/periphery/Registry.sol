@@ -662,7 +662,6 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     return resolvers[resolver];
   }
 
-  /// @notice Returns every resolver address that has signed up, in signup order.
   function getResolvers() external view returns (address[] memory) {
     return resolverAddresses;
   }

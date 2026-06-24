@@ -23,7 +23,12 @@ interface ResolverRegistryAllDeps extends ResolverRegistryReaderBaseDeps {
   resolverRefreshMs?: number;
 }
 
-export type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
+/**
+ * How the reader sources resolvers:
+ * - `allowlist`: serve a fixed set, configured by the operator.
+ * - `all`: discover ALL resolvers from the L1 registry's `getResolvers`, cached for `resolverRefreshMs`.
+ */
+type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
 
 /** The deposit pools currently served, and which resolver each came from. */
 export class ResolverPoolSet {
@@ -43,10 +48,8 @@ export class ResolverPoolSet {
 }
 
 /**
- * Builds the set of in-scope deposit pools from the SIPA registry.
- *
- * `allowlist` scope reads only the configured resolvers. `all` scope discovers resolver addresses from
- * the registry getter on a short in-memory refresh interval, then reads each resolver's current deposit pool.
+ * Builds the set of in-scope deposit pools from the SIPA resolver registry, sourcing resolvers per
+ * the configured {@link ResolverRegistryReaderDeps} scope, then reading each resolver's current deposit pool.
  */
 export class ResolverRegistryReader {
   private resolverCache?: { resolvers: string[]; expiresAtMs: number };
