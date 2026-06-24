@@ -44,7 +44,9 @@ A relayer looking to deposit funds for the recipient needs to construct the depo
 
 For a given ENS domain name, like zk.money, a registry contract is deployed. This registry contract stores information about `users` and `resolvers`.
 
-A user is identified by an Ethereum address: the address of the [account contract](#account) the user controls. That address is the entry's permanent handle — the `nameHash`, L2 address, and stealth key all change over the entry's life, but the address never does. Authorization lives entirely in the account contract, so the registry holds no signing logic; it gates every update on the caller being the record's own address.
+A user is identified by an Ethereum address.
+Since we want authorization to be performed using r1 keys used by modern smart phone operating systems the user address is an [ERC-4337 account contract](#account).
+That address is the user's permanent id in the registry — the `nameHash`, L2 address, and stealth key all change over the entry's life, but the address never does.
 
 ```solidity
 struct User {
