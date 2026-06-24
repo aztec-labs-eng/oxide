@@ -13,10 +13,9 @@ import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/Messa
 /// @notice ERC-4337 account whose address is a user's stable identity. Deployed at a deterministic
 ///         CREATE2 address derived from a bootstrap key (an EOA) by `OxideAccountFactory`.
 ///
-///         It boots controlled by the bootstrap secp256k1 key, which authorizes `upgradeToR1`,
-///         the one-way handover to a set of r1 (P-256/WebAuthn) keys. After the handover the
-///         bootstrap key has no authority. Every other action (UserOp validation, batched execution, key rotation)
-///         requires r1 keys to exist and is authorized by a WebAuthn assertion over the EntryPoint's `userOpHash`.
+///         Bootstrapped by a secp256k1 key, then upgraded to r1 keys. Every other action (UserOp validation,
+///         batched execution, key rotation) requires an r1 key to exist and is authorized by a WebAuthn assertion
+///         over the EntryPoint's `userOpHash`.
 contract OxideAccount is Account, ERC7821 {
   /// @dev A P-256 public key (the curve WebAuthn assertions sign over).
   struct R1Key {
