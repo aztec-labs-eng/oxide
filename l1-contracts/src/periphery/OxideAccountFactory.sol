@@ -30,7 +30,7 @@ contract OxideAccountFactory {
   }
 
   /// @notice The deterministic account address for `bootstrap`, whether or not it is deployed.
-  function accountAddress(address bootstrap) external view returns (address) {
+  function predictAccountAddress(address bootstrap) external view returns (address) {
     return Create2.computeAddress(bytes32(0), keccak256(_initCode(bootstrap)));
   }
 
