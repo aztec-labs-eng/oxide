@@ -152,7 +152,7 @@ contract OxideAccountTest is Test {
     account.upgradeToR1(r1Key1, "passkey:alice", _upgradeSig(address(account), r1Key1, "passkey:alice"));
 
     assertTrue(account.upgraded());
-    assertEq(account.authKeyCount(), 1);
+    assertEq(account.getAuthKeys().length, 1);
   }
 
   function test_upgrade_revertsOnInvalidSignature() public {
@@ -258,7 +258,7 @@ contract OxideAccountTest is Test {
     vm.prank(ENTRY_POINT);
     account.addAuthKey(r1Key2, "passkey:backup");
 
-    assertEq(account.authKeyCount(), 2);
+    assertEq(account.getAuthKeys().length, 2);
     bytes32 userOpHash = keccak256("op");
     assertEq(
       _validateAs(account, _r1Signature(1, p256Key2, userOpHash), userOpHash), ERC4337Utils.SIG_VALIDATION_SUCCESS
@@ -275,7 +275,7 @@ contract OxideAccountTest is Test {
     OxideAccount account = _deployAndUpgrade();
     vm.prank(ENTRY_POINT);
     vm.expectRevert(OxideAccount.CannotRemoveLastKey.selector);
-    account.removeAuthKey(0);
+    account.removeAuthKey(0, r1Key1);
   }
 
   function test_removeAuthKey_removesAndKeyStopsValidating() public {
@@ -286,9 +286,9 @@ contract OxideAccountTest is Test {
     vm.expectEmit(address(account));
     emit OxideAccount.AuthKeyRemoved(r1Key2);
     vm.prank(ENTRY_POINT);
-    account.removeAuthKey(1);
+    account.removeAuthKey(1, r1Key2);
 
-    assertEq(account.authKeyCount(), 1);
+    assertEq(account.getAuthKeys().length, 1);
     bytes32 userOpHash = keccak256("op");
     // Index 1 is now out of bounds.
     assertEq(
@@ -300,6 +300,16 @@ contract OxideAccountTest is Test {
     OxideAccount account = _deployAndUpgrade();
     vm.prank(ENTRY_POINT);
     vm.expectRevert(OxideAccount.AuthKeyIndexOutOfBounds.selector);
-    account.removeAuthKey(5);
+    account.removeAuthKey(5, r1Key1);
+  }
+
+  function test_removeAuthKey_revertsOnKeyMismatch() public {
+    OxideAccount account = _deployAndUpgrade();
+    vm.prank(ENTRY_POINT);
+    account.addAuthKey(r1Key2, "passkey:backup"); // [key1, key2]
+
+    vm.prank(ENTRY_POINT);
+    vm.expectRevert(OxideAccount.AuthKeyMismatch.selector);
+    account.removeAuthKey(0, r1Key2);
   }
 }

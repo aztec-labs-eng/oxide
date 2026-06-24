@@ -155,15 +155,6 @@ export async function isUpgraded(publicClient: PublicClient, account: Address): 
   } as any)) as boolean;
 }
 
-/// Number of r1 keys currently held.
-export async function getAuthKeyCount(publicClient: PublicClient, account: Address): Promise<bigint> {
-  return (await publicClient.readContract({
-    address: account,
-    abi: OxideAccountAbi,
-    functionName: 'authKeyCount',
-  } as any)) as bigint;
-}
-
 /// The full r1 key set, in storage order (the index of each key is its position here).
 export async function getAuthKeys(publicClient: PublicClient, account: Address): Promise<AuthKeyEntry[]> {
   return (await publicClient.readContract({

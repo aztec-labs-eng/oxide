@@ -3,20 +3,20 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 
-import {VerifyingPaymaster} from "@periphery/VerifyingPaymaster.sol";
+import {OxidePaymaster} from "@periphery/OxidePaymaster.sol";
 import {EntryPoint} from "@account-abstraction/contracts/core/EntryPoint.sol";
 import {IEntryPoint} from "@account-abstraction/contracts/interfaces/IEntryPoint.sol";
 import {PackedUserOperation} from "@account-abstraction/contracts/interfaces/PackedUserOperation.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 
-contract VerifyingPaymasterTest is Test {
+contract OxidePaymasterTest is Test {
   uint128 internal constant VALIDATION_GAS = 50_000;
   uint128 internal constant POSTOP_GAS = 10_000;
   uint48 internal constant VALID_UNTIL = 2_000_000_000;
   uint48 internal constant VALID_AFTER = 1_000_000_000;
 
   EntryPoint internal entryPoint;
-  VerifyingPaymaster internal paymaster;
+  OxidePaymaster internal paymaster;
 
   address internal signer;
   uint256 internal signerPk;
@@ -24,11 +24,11 @@ contract VerifyingPaymasterTest is Test {
   function setUp() public {
     (signer, signerPk) = makeAddrAndKey("sponsor");
     entryPoint = new EntryPoint();
-    paymaster = new VerifyingPaymaster(IEntryPoint(address(entryPoint)), signer);
+    paymaster = new OxidePaymaster(IEntryPoint(address(entryPoint)), signer);
   }
 
   function test_constructorBindsSigner() public view {
-    assertEq(paymaster.verifyingSigner(), signer);
+    assertEq(paymaster.signer(), signer);
     assertEq(address(paymaster.entryPoint()), address(entryPoint));
   }
 
@@ -107,7 +107,7 @@ contract VerifyingPaymasterTest is Test {
     op.paymasterAndData = _header();
     bytes32 here = paymaster.getHash(op, VALID_UNTIL, VALID_AFTER);
 
-    VerifyingPaymaster other = new VerifyingPaymaster(IEntryPoint(address(entryPoint)), signer);
+    OxidePaymaster other = new OxidePaymaster(IEntryPoint(address(entryPoint)), signer);
     op.paymasterAndData = abi.encodePacked(address(other), VALIDATION_GAS, POSTOP_GAS);
     assertTrue(other.getHash(op, VALID_UNTIL, VALID_AFTER) != here, "must bind paymaster address");
 

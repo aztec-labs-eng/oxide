@@ -10,12 +10,8 @@ import {P256} from "@openzeppelin/contracts/utils/cryptography/P256.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 
-/// @notice ERC-4337 account whose address is a user's stable identity. Deployed at a deterministic
-///         CREATE2 address derived from a bootstrap key (an EOA) by `OxideAccountFactory`.
-///
-///         Bootstrapped by a secp256k1 key, then upgraded to r1 keys. Every other action (UserOp validation,
-///         batched execution, key rotation) requires an r1 key to exist and is authorized by a WebAuthn assertion
-///         over the EntryPoint's `userOpHash`.
+/// @notice ERC-4337 account bootstrapped by a secp256k1 key, then upgraded to verifying r1 webauthn signatures.
+///         When create2 deployed, the account address is derived solely from the bootstrap key.
 contract OxideAccount is Account, ERC7821 {
   /// @dev A P-256 public key (the curve WebAuthn assertions sign over).
   struct R1Key {
@@ -42,6 +38,7 @@ contract OxideAccount is Account, ERC7821 {
   error InvalidR1Key();
   error AuthKeyIndexOutOfBounds();
   error CannotRemoveLastKey();
+  error AuthKeyMismatch();
 
   /// @dev Binds an upgrade authorization to this chain, account, and the full key entry (including
   ///      metadata) so the bootstrap signature cannot be replayed against another deployment, nor relayed
@@ -97,12 +94,16 @@ contract OxideAccount is Account, ERC7821 {
   }
 
   /// @notice Removes the r1 key at `index` (swap-and-pop). At least one key must always remain.
-  function removeAuthKey(uint256 index) external onlyEntryPointOrSelf {
+  ///
+  /// @dev    `expectedKey` must equal the key currently at `index`; otherwise reverts. Guards against a stale or
+  ///         front-run index (swap-and-pop shifts indices) silently deleting the wrong key.
+  function removeAuthKey(uint256 index, R1Key calldata expectedKey) external onlyEntryPointOrSelf {
     uint256 len = authKeys.length;
     if (index >= len) revert AuthKeyIndexOutOfBounds();
     if (len == 1) revert CannotRemoveLastKey();
 
     R1Key memory removed = authKeys[index].key;
+    if (removed.qx != expectedKey.qx || removed.qy != expectedKey.qy) revert AuthKeyMismatch();
     uint256 lastIndex = len - 1;
     if (index != lastIndex) {
       authKeys[index] = authKeys[lastIndex];
@@ -113,10 +114,6 @@ contract OxideAccount is Account, ERC7821 {
 
   function getAuthKeys() external view returns (AuthKeyEntry[] memory) {
     return authKeys;
-  }
-
-  function authKeyCount() external view returns (uint256) {
-    return authKeys.length;
   }
 
   /// @dev `signature` is `bytes32(keyIndex) ++ abi.encode(WebAuthnAuth)`. Validates the assertion

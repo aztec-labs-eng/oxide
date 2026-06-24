@@ -45,8 +45,6 @@ A relayer looking to deposit funds for the recipient needs to construct the depo
 For a given ENS domain name, like zk.money, a registry contract is deployed. This registry contract stores information about `users` and `resolvers`.
 
 A user is identified by an Ethereum address.
-Since we want authorization to be performed using r1 keys used by modern smart phone operating systems the user address is an [ERC-4337 account contract](#account).
-That address is the user's permanent id in the registry — the `nameHash`, L2 address, and stealth key all change over the entry's life, but the address never does.
 
 ```solidity
 struct User {
@@ -122,14 +120,6 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
 }
 
 ```
-
-### Account
-
-A user is represented by an ERC-4337 account contract. A factory deploys it at a CREATE2 address derived solely from a bootstrap key — an ordinary EOA the user holds — so the account address is a deterministic, stable identity for that bootstrap key. Deployment requires a secp256k1 signature from the bootstrap key, so no one else can bring a given identity into existence.
-
-The account boots controlled by the bootstrap key, whose only power is a one-way handover: a single call, authorized by a bootstrap signature bound to the chain and account, installs the first r1 (P-256/WebAuthn) key and permanently retires the bootstrap key. From then on the bootstrap key is inert — leaking it grants nothing — and r1 keys authorize everything: UserOp validation, batched execution, and adding or removing further r1 keys. The account always retains at least one r1 key.
-
-Registry updates are driven by the account as ERC-4337 user operations the r1 keys sign; the registry sees them as calls from the account's own address, satisfying its caller check. The deliberate split — a stable address with no standing authority, distinct from the rotating keys that do — means a compromised bootstrap key (post-handover) doesn't mean losing access to his identity.
 
 ### Resolver
 

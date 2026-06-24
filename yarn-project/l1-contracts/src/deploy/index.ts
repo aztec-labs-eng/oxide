@@ -14,7 +14,7 @@ export { deployOxideAccountFactory } from './deploy_oxide_account_factory.js';
 export { deployRegistry } from './deploy_registry.js';
 export { deployResolverVerifier } from './deploy_resolver_verifier.js';
 export { deploySIPAFactory } from './deploy_sipa_factory.js';
-export { deployVerifyingPaymaster } from './deploy_verifying_paymaster.js';
+export { deployOxidePaymaster } from './deploy_oxide_paymaster.js';
 export { deployZKTranscriptLib } from './deploy_zk_transcript_lib.js';
 export { linkBytecode } from './link_bytecode.js';
 export type { LinkLibraries, LinkReferences } from './link_bytecode.js';

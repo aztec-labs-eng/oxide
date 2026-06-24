@@ -59,8 +59,8 @@ const TARGETS = {
   OxideAccountFactory: { root: FOUNDRY_OUT, rel: 'OxideAccountFactory.sol/OxideAccountFactory.json' },
   // Canonical ERC-4337 EntryPoint v0.8 (test-only) — deployed in e2e to drive UserOps end-to-end.
   EntryPoint:          { root: FOUNDRY_OUT, rel: 'EntryPoint.sol/EntryPoint.json' },
-  // Test-only verifying paymaster — sponsors a zero-balance account's UserOp (signature-gated) in e2e.
-  VerifyingPaymaster:  { root: FOUNDRY_OUT, rel: 'VerifyingPaymaster.sol/VerifyingPaymaster.json' },
+  // Test-only paymaster — sponsors a zero-balance account's UserOp (signature-gated) in e2e.
+  OxidePaymaster:      { root: FOUNDRY_OUT, rel: 'OxidePaymaster.sol/OxidePaymaster.json' },
   ResolverVerifier:   { root: FOUNDRY_OUT, rel: 'ResolverVerifier.sol/HonkVerifier.json' },
   ZKTranscriptLib:    { root: FOUNDRY_OUT, rel: 'ResolverVerifier.sol/ZKTranscriptLib.json' },
   MockDepositPool:    { root: FOUNDRY_OUT, rel: 'MockDepositPool.sol/MockDepositPool.json' },

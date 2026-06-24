@@ -325,11 +325,6 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     usedDomainOwnerNonces[domainAuth.nonce] = true;
   }
 
-  modifier onlyUser() {
-    if (users[msg.sender].nameHash == bytes32(0)) revert UserNotFound();
-    _;
-  }
-
   /// @notice Creates the caller's user record. The caller is the account address that owns it; the
   ///         domain owner must have authorized the name hash for that address.
   function userSignup(User calldata user, DomainAuth calldata domainAuth) external {
@@ -354,22 +349,24 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   }
 
   /// @notice Updates the caller's L2 address and rollup version (they move in tandem).
-  function updateUserL2Address(bytes32 l2Address, uint256 rollupVersion) external onlyUser {
+  function updateUserL2Address(bytes32 l2Address, uint256 rollupVersion) external {
     User storage user = users[msg.sender];
+    if (user.nameHash == bytes32(0)) revert UserNotFound();
     emit UserL2AddressChange(msg.sender, user.l2Address, l2Address, user.rollupVersion, rollupVersion);
     user.l2Address = l2Address;
     user.rollupVersion = rollupVersion;
   }
 
   /// @notice Updates the caller's name hash, moving the `userByNameHash` reverse mapping with it.
-  function updateUserNameHash(bytes32 nameHash, DomainAuth calldata domainAuth) external onlyUser {
+  function updateUserNameHash(bytes32 nameHash, DomainAuth calldata domainAuth) external {
     if (nameHash == bytes32(0)) revert EmptyNameHash();
     if (userByNameHash[nameHash] != address(0)) revert NameHashAlreadyRegistered();
 
-    _consumeDomainAuth(nameHash, msg.sender, domainAuth);
-
     User storage user = users[msg.sender];
     bytes32 oldNameHash = user.nameHash;
+    if (oldNameHash == bytes32(0)) revert UserNotFound();
+
+    _consumeDomainAuth(nameHash, msg.sender, domainAuth);
 
     delete userByNameHash[oldNameHash];
     userByNameHash[nameHash] = msg.sender;
@@ -379,15 +376,17 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   }
 
   /// @notice Updates the caller's stealth-derivation public key.
-  function updateUserStealthPublicKey(K1Point calldata stealthPublicKey) external onlyUser {
+  function updateUserStealthPublicKey(K1Point calldata stealthPublicKey) external {
     User storage user = users[msg.sender];
+    if (user.nameHash == bytes32(0)) revert UserNotFound();
     emit UserStealthPublicKeyChange(msg.sender, user.stealthPublicKey, stealthPublicKey);
     user.stealthPublicKey = stealthPublicKey;
   }
 
   /// @notice Updates the caller's resolver.
-  function updateUserResolver(address resolver) external onlyUser {
+  function updateUserResolver(address resolver) external {
     User storage user = users[msg.sender];
+    if (user.nameHash == bytes32(0)) revert UserNotFound();
     emit UserResolverChange(msg.sender, user.resolver, resolver);
     user.resolver = resolver;
   }

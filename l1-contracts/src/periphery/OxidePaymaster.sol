@@ -8,19 +8,15 @@ import {_packValidationData} from "@account-abstraction/contracts/core/Helpers.s
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 
-/// @notice Verifying paymaster: sponsors a UserOp only when `paymasterData` carries a secp256k1
-///         signature from `verifyingSigner` over `getHash(...)`. The off-chain sponsor signs the
-///         ops it agrees to pay for. Fund its EntryPoint deposit via `deposit()`.
-///
-///         `paymasterData` layout (after the 52-byte paymaster + gas-limit header): validUntil(6) ++
-///         validAfter(6) ++ signature(65).
-contract VerifyingPaymaster is BasePaymaster {
+/// @notice This paymaster sponsors a UserOp when presented a signature from the `signer`.
+///         Used to pay for user operations based on off chain checks.
+contract OxidePaymaster is BasePaymaster {
   using MessageHashUtils for bytes32;
 
-  address public immutable verifyingSigner;
+  address public immutable signer;
 
-  constructor(IEntryPoint entryPoint, address signer) BasePaymaster(entryPoint) {
-    verifyingSigner = signer;
+  constructor(IEntryPoint entryPoint, address _signer) BasePaymaster(entryPoint) {
+    signer = _signer;
   }
 
   /// @notice The digest the sponsor signs. Binds the op's identity, gas, and a validity window to
@@ -57,7 +53,7 @@ contract VerifyingPaymaster is BasePaymaster {
   {
     (uint48 validUntil, uint48 validAfter, bytes calldata signature) = _parsePaymasterData(userOp.paymasterAndData);
     bool sigFailed =
-      ECDSA.recover(getHash(userOp, validUntil, validAfter).toEthSignedMessageHash(), signature) != verifyingSigner;
+      ECDSA.recover(getHash(userOp, validUntil, validAfter).toEthSignedMessageHash(), signature) != signer;
     return ("", _packValidationData(sigFailed, validUntil, validAfter));
   }
 

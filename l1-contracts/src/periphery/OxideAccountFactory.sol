@@ -7,6 +7,7 @@ import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/Messa
 import {OxideAccount} from "./OxideAccount.sol";
 
 /// @notice Deploys `OxideAccount` instances at a CREATE2 address derived solely from a bootstrap address.
+///         The account owner can always discover their account just with their bootstrap address.
 contract OxideAccountFactory {
   /// @notice An account for `bootstrap` was deployed at `account`.
   event AccountDeployed(address indexed bootstrap, address account);

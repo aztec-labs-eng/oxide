@@ -9,13 +9,13 @@ import {
   deployAccount,
   deployEntryPoint,
   deployOxideAccountFactory,
-  deployVerifyingPaymaster,
+  deployOxidePaymaster,
   encodeExecuteBatch,
   encodeUserOpSignature,
-  encodeVerifyingPaymasterData,
+  encodeOxidePaymasterData,
   fundPaymaster,
   getAccountNonce,
-  getAuthKeyCount,
+  getAuthKeys,
   getBootstrapOwner,
   getPaymasterDeposit,
   getPaymasterHash,
@@ -89,7 +89,7 @@ describe('account e2e', () => {
 
   // Deploys a verifying paymaster trusting `sponsor` and funds its EntryPoint deposit.
   async function deployFundedPaymaster(): Promise<Address> {
-    const paymaster = await deployVerifyingPaymaster(
+    const paymaster = await deployOxidePaymaster(
       deployerWallet,
       publicClient,
       CANONICAL_ENTRY_POINT,
@@ -125,7 +125,7 @@ describe('account e2e', () => {
         paymaster,
         pmGas.ver,
         pmGas.post,
-        encodeVerifyingPaymasterData(validUntil, validAfter),
+        encodeOxidePaymasterData(validUntil, validAfter),
       ),
     });
 
@@ -137,7 +137,7 @@ describe('account e2e', () => {
       paymaster,
       pmGas.ver,
       pmGas.post,
-      encodeVerifyingPaymasterData(validUntil, validAfter, sponsorSig),
+      encodeOxidePaymasterData(validUntil, validAfter, sponsorSig),
     );
 
     // Account r1-signs the full userOpHash (now including the sponsor-signed paymasterAndData).
@@ -168,7 +168,7 @@ describe('account e2e', () => {
     expect(account.toLowerCase()).toBe(predicted.toLowerCase());
     expect((await getBootstrapOwner(publicClient, account)).toLowerCase()).toBe(bootstrap.address.toLowerCase());
     expect(await isUpgraded(publicClient, account)).toBe(true);
-    expect(await getAuthKeyCount(publicClient, account)).toBe(1n);
+    expect((await getAuthKeys(publicClient, account)).length).toBe(1);
   });
 
   test('drives a UserOp through the EntryPoint to rotate in a new r1 key', async () => {
@@ -196,7 +196,7 @@ describe('account e2e', () => {
 
     await handleOps(deployerWallet, publicClient, CANONICAL_ENTRY_POINT, [userOp], deployer.address);
 
-    expect(await getAuthKeyCount(publicClient, account)).toBe(2n);
+    expect((await getAuthKeys(publicClient, account)).length).toBe(2);
   });
 
   test('sponsors a UserOp via a verifying paymaster while the account holds no balance', async () => {
@@ -212,7 +212,7 @@ describe('account e2e', () => {
     const depositBefore = await getPaymasterDeposit(publicClient, CANONICAL_ENTRY_POINT, paymaster);
     await handleOps(deployerWallet, publicClient, CANONICAL_ENTRY_POINT, [userOp], deployer.address);
 
-    expect(await getAuthKeyCount(publicClient, account)).toBe(2n);
+    expect((await getAuthKeys(publicClient, account)).length).toBe(2);
     // The account paid nothing; the paymaster's deposit covered the gas.
     expect(await publicClient.getBalance({ address: account })).toBe(0n);
     expect(await getPaymasterDeposit(publicClient, CANONICAL_ENTRY_POINT, paymaster)).toBeLessThan(depositBefore);

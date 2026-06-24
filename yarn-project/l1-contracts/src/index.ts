@@ -51,8 +51,8 @@ export { type ProcessWithdrawalRequest, type ProverClaim, type RewardContext, Po
 export {
   EntryPointAbi,
   EntryPointBytecode,
-  VerifyingPaymasterAbi,
-  VerifyingPaymasterBytecode,
+  OxidePaymasterAbi,
+  OxidePaymasterBytecode,
   MockDepositPoolAbi,
   MockDepositPoolBytecode,
   OxideAccountAbi,
@@ -70,7 +70,7 @@ export {
 export {
   deployContract,
   deployEntryPoint,
-  deployVerifyingPaymaster,
+  deployOxidePaymaster,
   deployMockDepositPool,
   deployOxideAccountFactory,
   deployRegistry,
@@ -114,7 +114,6 @@ export {
   deployAccount,
   encodeExecuteBatch,
   encodeUserOpSignature,
-  getAuthKeyCount,
   getAuthKeys,
   getBootstrapOwner,
   isUpgraded,
@@ -129,9 +128,9 @@ export {
   getUserOpHash,
   handleOps,
 } from './entrypoint.js';
-// Verifying paymaster: signature-gated sponsorship.
+// Paymaster: signature-gated sponsorship.
 export {
-  encodeVerifyingPaymasterData,
+  encodeOxidePaymasterData,
   fundPaymaster,
   getPaymasterDeposit,
   getPaymasterHash,
