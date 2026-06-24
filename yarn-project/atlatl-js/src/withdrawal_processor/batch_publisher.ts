@@ -1,0 +1,121 @@
+import { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
+import { Logger, createLogger } from '@aztec/foundation/log';
+import { SerialQueue } from '@aztec/foundation/queue';
+
+import { PoolAbi } from '@oxide/l1-contracts';
+import { PoolContract, toRewardContextArgs } from '@oxide/l1-contracts/pool.js';
+
+import { type Hex, encodeFunctionData } from 'viem';
+
+import { CandidateWithdrawalJob, PortalConfig, ProvenWithdrawalJob, portalId } from './types.js';
+import type { WithdrawalJobStore } from './withdrawal_job_store.js';
+
+export interface BatchPublisherOptions {
+  store: WithdrawalJobStore;
+  pool: PoolContract;
+  portals: PortalConfig[];
+  allowSkip: boolean;
+  l1TxUtils: L1TxUtils;
+  defaultMinProcessorReward: bigint;
+  onError?: (error: unknown) => void | Promise<void>;
+  log?: Logger;
+}
+
+export class BatchPublisher {
+  private publishQueue = new SerialQueue();
+  private readonly minProcessorRewards = new Map<string, bigint>();
+  private readonly log: Logger;
+
+  constructor(private readonly options: BatchPublisherOptions) {
+    for (const { context, policy } of options.portals) {
+      this.minProcessorRewards.set(
+        portalId(context.l1Portal),
+        policy?.minProcessorReward ?? options.defaultMinProcessorReward,
+      );
+    }
+
+    this.log = options.log ?? createLogger('atlatl:batch-publisher');
+  }
+
+  start(): void {
+    this.publishQueue.start();
+  }
+
+  addBatch(batch: CandidateWithdrawalJob[]): void {
+    this.publishQueue
+      .put(() => this.publishBatch(batch))
+      .catch(error => {
+        console.error('Error publishing batch', error);
+      });
+  }
+
+  async stop() {
+    await this.publishQueue.cancel();
+  }
+
+  private async publishBatch(batch: CandidateWithdrawalJob[]): Promise<void> {
+    if (batch.length === 0) {
+      return;
+    }
+
+    try {
+      if (await this.hasBatchExpired(batch)) {
+        throw new Error('Batch has expired');
+      }
+
+      const { l1Portal, subsidyManager } = batch[0].portal;
+      const minProcessorReward = this.minProcessorRewards.get(portalId(l1Portal))!;
+      const withdrawals = batch.map(toWithdrawalRequest);
+      const args = [l1Portal.toString(), subsidyManager.toString(), withdrawals, minProcessorReward] as const;
+
+      const contract = this.options.pool.getContract();
+      const account = this.options.l1TxUtils.getSenderAddress().toString();
+
+      // Simulate first so a batch that would revert outright fails before we spend gas.
+      let data: Hex;
+      if (this.options.allowSkip) {
+        await contract.simulate.processWithdrawalsAllowingSkip(args, { account });
+        data = encodeFunctionData({ abi: PoolAbi, functionName: 'processWithdrawalsAllowingSkip', args });
+      } else {
+        await contract.simulate.processWithdrawals(args, { account });
+        data = encodeFunctionData({ abi: PoolAbi, functionName: 'processWithdrawals', args });
+      }
+
+      if (await this.hasBatchExpired(batch)) {
+        throw new Error('Batch has expired');
+      }
+
+      await this.options.l1TxUtils.sendAndMonitorTransaction({ to: this.options.pool.address.toString(), data });
+    } catch (error) {
+      this.log.error(`Error publishing batch: ${error}`);
+      await this.options.onError?.(error);
+    } finally {
+      // Hand the batch back to the profit manager as 'proven'. On its next pass it rechecks Outbox consumption:
+      // withdrawals that actually consumed are deleted, and those that were skipped are re-evaluated.
+      // TODO: Add a maximum number of retry attempts.
+      const provenJobs: ProvenWithdrawalJob[] = batch.map(job => ({ ...job, status: 'proven' }));
+      await this.options.store.updateJobs(provenJobs);
+    }
+  }
+
+  // Check that all jobs in the batch are still present in the store and haven't been removed (e.g., due to re-orgs).
+  private async hasBatchExpired(batch: CandidateWithdrawalJob[]): Promise<boolean> {
+    const portal = batch[0].portal;
+    const candidateJobs = await this.options.store.getJobs({ portal: portal.l1Portal, statuses: ['candidate'] });
+    const candidateIds = new Set(candidateJobs.map(job => job.id));
+    return batch.some(job => !candidateIds.has(job.id));
+  }
+}
+
+function toWithdrawalRequest(job: CandidateWithdrawalJob) {
+  return {
+    processData: job.processData!,
+    subsidyContext: toRewardContextArgs({
+      operationSelector: job.message.operationSelector,
+      epochNumber: job.tx.epochNumber,
+      checkpointNumber: job.tx.checkpointNumber,
+      messageLeafIndex: job.message.membershipWitness.leafIndex,
+      tip: job.message.processorTip,
+    }),
+  };
+}
