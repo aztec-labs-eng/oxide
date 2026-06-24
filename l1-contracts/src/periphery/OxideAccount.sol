@@ -65,9 +65,11 @@ contract OxideAccount is Account, ERC7821 {
     return ERC4337Utils.ENTRYPOINT_V08;
   }
 
-  /// @notice One-way handover: retire the bootstrap key and install the first r1 key. Authorized by a
-  ///         secp256k1 signature from the bootstrap key over `(chainId, this, key, metadata)`, so it can be
-  ///         relayed by anyone yet only the bootstrap holder can choose the key and its metadata. Callable once.
+  /// @notice Retire the bootstrap key and install the first r1 key.
+  ///
+  /// @dev    Authorized by a secp256k1 signature from the bootstrap key over `(chainId, this, key, metadata)`, so it
+  ///         can be relayed by anyone yet only the bootstrap holder can choose the key and its metadata. Callable
+  ///         once.
   function upgradeToR1(R1Key calldata key, bytes calldata metadata, bytes calldata k1Sig) external {
     if (upgraded) revert AlreadyUpgraded();
     if (!P256.isValidPublicKey(key.qx, key.qy)) revert InvalidR1Key();
