@@ -2,9 +2,12 @@ import { toBufferBE } from '@aztec/foundation/bigint-buffer';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import {
+  DepositFeeStoreAbi,
+  DepositFeeStoreBytecode,
   type UserArg,
   buildNameClaimTypedData,
   computeUserSignupChallenge,
+  deployContract,
   deployMockDepositPool,
   deployRegistry,
   deployResolverVerifier,
@@ -79,6 +82,13 @@ describe('name resolution e2e', () => {
 
     const verifierAddress = await deployResolverVerifier(deployerWallet, publicClient);
     const depositPoolAddress = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
+    const depositFeeStoreAddress = await deployContract(
+      deployerWallet,
+      publicClient,
+      DepositFeeStoreAbi,
+      DepositFeeStoreBytecode,
+      [resolverAccount.address],
+    );
     const registryAddress = await deployRegistry(deployerWallet, publicClient, verifierAddress, domainOwner.address);
 
     const resolverPublicKey = Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(CIRCUIT_RESOLVER_PRIVATE_KEY, false));
@@ -86,6 +96,7 @@ describe('name resolution e2e', () => {
       stealthPublicKey: resolverPublicKey.toCoordinates(),
       url: RESOLVER_URL,
       depositPool: depositPoolAddress,
+      depositFeeStore: depositFeeStoreAddress,
     });
 
     const p256PrivateKey = hashToScalar('p256-key-1', P256_N);
@@ -175,6 +186,7 @@ describe('name resolution e2e', () => {
       recoveryAddress,
       ROLLUP_VERSION,
       depositPoolAddress,
+      depositFeeStoreAddress,
     );
 
     expect(depositAddress.toLowerCase()).toBe(predictedDepositAddress.toLowerCase());

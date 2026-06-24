@@ -27,7 +27,7 @@ pub contract Publisher {
         message_secret: Field,
         recovery_address: EthAddress,
         deposit_pool: EthAddress,
-        subsidy_manager: EthAddress,
+        deposit_fee_store: EthAddress,
     ) {
         // A note that informs the `recipient` about the existence of the SIPA contract.
         let note = SIPANote { message_secret };
@@ -41,7 +41,7 @@ pub contract Publisher {
             recipient_hash,
             recovery_address.to_field(),
             deposit_pool.to_field(),
-            subsidy_manager.to_field(),
+            deposit_fee_store.to_field(),
         ]);
         self.context.emit_private_log_vec_unsafe(
             0, // We don't use note tags

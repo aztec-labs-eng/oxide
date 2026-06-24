@@ -20,7 +20,7 @@ contract MockDepositPool is IDepositPool {
     return version;
   }
 
-  function tippedDeposit(address, address, uint256, bytes32, address)
+  function tippedDeposit(address, address, uint256, bytes32, address, address)
     external
     pure
     override

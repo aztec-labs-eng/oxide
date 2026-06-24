@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
+import {IDepositFeeStore} from "@periphery/interfaces/IDepositFeeStore.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {Registry} from "@periphery/Registry.sol";
 import {MockDepositPool} from "./mocks/MockDepositPool.sol";
@@ -17,6 +19,7 @@ contract ResolverManagementTest is RegistryTestBase {
     Registry.Resolver memory stored = registry.getResolver(resolverAddr);
     assertEq(stored.url, RESOLVER_URL);
     assertEq(address(stored.depositPool), address(depositPool));
+    assertEq(address(stored.depositFeeStore), address(depositFeeStore));
     assertEq(stored.stealthPublicKey.x, RESOLVER_STEALTH_X);
     assertEq(stored.stealthPublicKey.y, RESOLVER_STEALTH_Y);
 
@@ -33,6 +36,8 @@ contract ResolverManagementTest is RegistryTestBase {
     emit Registry.ResolverURLChange(resolverAddr, "", RESOLVER_URL);
     vm.expectEmit(address(registry));
     emit Registry.ResolverDepositPoolChange(resolverAddr, IDepositPool(address(0)), depositPool);
+    vm.expectEmit(address(registry));
+    emit Registry.ResolverDepositFeeStoreChange(resolverAddr, IDepositFeeStore(address(0)), depositFeeStore);
     vm.expectEmit(address(registry));
     emit Registry.ResolverStealthPublicKeyChange(resolverAddr, Registry.K1Point(0, 0), resolver.stealthPublicKey);
 
@@ -76,6 +81,15 @@ contract ResolverManagementTest is RegistryTestBase {
 
     vm.prank(resolverAddr);
     vm.expectRevert(Registry.EmptyDepositPool.selector);
+    registry.resolverSignup(resolver);
+  }
+
+  function test_resolverSignup_revertsOnEmptyDepositFeeStore() public {
+    Registry.Resolver memory resolver = _resolverFixture();
+    resolver.depositFeeStore = IDepositFeeStore(address(0));
+
+    vm.prank(resolverAddr);
+    vm.expectRevert(Registry.EmptyDepositFeeStore.selector);
     registry.resolverSignup(resolver);
   }
 
@@ -132,6 +146,32 @@ contract ResolverManagementTest is RegistryTestBase {
     vm.prank(resolverAddr);
     vm.expectRevert(Registry.EmptyDepositPool.selector);
     registry.updateResolverDepositPool(IDepositPool(address(0)));
+  }
+
+  function test_updateDepositFeeStore_updatesStateAndEmits() public {
+    _signupDefaultResolver();
+    DepositFeeStore newStore = new DepositFeeStore(resolverAddr);
+
+    vm.expectEmit(address(registry));
+    emit Registry.ResolverDepositFeeStoreChange(resolverAddr, depositFeeStore, newStore);
+    vm.prank(resolverAddr);
+    registry.updateResolverDepositFeeStore(newStore);
+
+    assertEq(address(registry.getResolver(resolverAddr).depositFeeStore), address(newStore));
+  }
+
+  function test_updateDepositFeeStore_revertsIfNotRegistered() public {
+    vm.prank(resolverAddr);
+    vm.expectRevert(abi.encodeWithSelector(Registry.ResolverNotFound.selector, resolverAddr));
+    registry.updateResolverDepositFeeStore(depositFeeStore);
+  }
+
+  function test_updateDepositFeeStore_revertsOnEmptyStore() public {
+    _signupDefaultResolver();
+
+    vm.prank(resolverAddr);
+    vm.expectRevert(Registry.EmptyDepositFeeStore.selector);
+    registry.updateResolverDepositFeeStore(IDepositFeeStore(address(0)));
   }
 
   function test_updateStealthPublicKey_updatesStateAndEmits() public {

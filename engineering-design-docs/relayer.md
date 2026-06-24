@@ -117,6 +117,8 @@ Operator-local runtime config includes:
 - deposit policy: resolver scope and resolver allowlist
 - refund intake: optional bundle source
 
+The sender-funded deposit fee is resolver policy: each SIPA points at the resolver-owned `DepositFeeStore` selected during resolution, and the Pool reads the current per-token fee from that store at sweep time. Withdrawal and refund Pool calls use the same caller-selected SubsidyManager pattern.
+
 `resolverScope` controls which resolver entries the relayer serves:
 
 - `all`: serve every active resolver discovered from the SIPA registry.
@@ -162,6 +164,7 @@ KnownSipa {
   recoveryAddress
   rollupVersion
   depositPool
+  depositFeeStore
   depositAddress
 }
 
@@ -246,8 +249,8 @@ many subsidy managers, selected by the relayer at sweep time
 For each Publisher log, the relayer:
 
 1. Maintains an active resolver table from SIPA registry resolver events.
-2. Decodes `(recipient_hash, recovery_address, deposit_pool)` from the configured Publisher log. The rollup version is the configured rollup version of the Publisher deployment.
-3. Checks that `deposit_pool` appears on at least one in-scope resolver entry (unless the operator has explicitly disabled registry validation.)
+2. Decodes `(recipient_hash, recovery_address, deposit_pool, deposit_fee_store)` from the configured Publisher log. The rollup version is the configured rollup version of the Publisher deployment.
+3. Checks that `(deposit_pool, deposit_fee_store)` appears on at least one in-scope resolver entry (unless the operator has explicitly disabled registry validation.)
 4. Checks the rollup version against the env registry and the pool's `rollupVersion()`.
 5. Recomputes the SIPA contract's create2 address through the configured SIPA registry.
 6. Upserts the SIPA and constructor metadata into `KnownSipa`.
@@ -261,8 +264,8 @@ For each supported ERC20 `Transfer` log, the relayer:
 For each due `(depositAddress, token)` target (grouping its pending transfer rows), the submitter:
 
 1. Reads the current SIPA token balance from L1. If the balance is zero, deletes the target's rows.
-2. Revalidates rollup version, pool, subsidy manager, supported input token, deposit fee, granted subsidy, and subsidy balance from current chain state.
-3. If the sweep is insolvent or unprofitable under current gas/price conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.
+2. Revalidates rollup version, pool, supported input token, live store fee, granted subsidy, and the chosen subsidy manager's balance from current chain state.
+3. If the sweep is insolvent or unprofitable under current gas/price/subsidy conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.
 4. Simulates the deploy-and-sweep transaction.
 5. Submits if the expected tip exceeds the gas cost and configured minimum profit.
 6. Deletes the target's pending rows after the sweep transaction is confirmed.
@@ -271,20 +274,22 @@ For each due `(depositAddress, token)` target (grouping its pending transfer row
 The L1 transaction is a multicall:
 
 ```solidity
-registry.deployDeposit(recipientHash, recoveryAddress, rollupVersion, depositPool);
+registry.deployDeposit(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore);
 SIPA(depositAddress).sweep(token, relayer, subsidyManager);
 ```
 
 The relayer address passed to `sweep` is the submitter EOA or a configured reward receiver, and the subsidy manager is selected from the relayer's configuration. The relayer only submits if the deposit address still has a sweepable token balance immediately before signing.
 
-For pools that swap input tokens before portalling, the pending sweep records the token observed at the SIPA. Reward denomination and expected reward are reloaded from current pool state during evaluation instead of being stored as authoritative DB fields.
+For pools that swap input tokens before portalling, the pending sweep records the token observed at the SIPA. Reward denomination and expected reward are reloaded from current pool, fee-store, and subsidy-manager state during evaluation instead of being stored as authoritative DB fields.
 
 ### Deposit Profitability
 
 Deposit rewards are paid in the swept token.
 
 ```
-expectedReward = minimumTip(token)
+depositFee = DepositFeeStore(known.depositFeeStore).depositFee(token)
+subsidy = subsidyManager.depositSubsidy(portal, token, depositFee)
+expectedReward = depositFee + subsidy
 gasCostInToken = gasLimit * maxFeePerGas * ethTokenPrice
 expectedProfit = expectedReward - gasCostInToken
 ```
@@ -294,6 +299,8 @@ The job is profitable when:
 ```
 expectedProfit >= minProfit(token)
 ```
+
+Because the fee is read live from the resolver's store, the submitter treats it like gas and subsidy state: reload it immediately before simulation and again in the simulated call path. A store fee update can make a previously deferred sweep profitable, or make an old quote stale.
 
 The relayer should use conservative gas limits and prices:
 
