@@ -114,7 +114,8 @@ Operator-local runtime config includes:
 - registry selection: env registry URL and version selector
 - node and signer access: L1 RPC URL, Aztec node URL, signer backend, keystore path, websigner URL, signer address, and signer auth material
 - execution policy: enabled modes, state backend, submission controls, profitability thresholds, gas limits, and optional reward receiver
-- deposit policy: resolver scope, resolver allowlist, and SubsidyManager for deposit sweeps
+- deposit policy: resolver scope, resolver allowlist
+- SubsidyManager addresses: operator-selected contracts. `--subsidy-manager` is passed for deposit sweeps; `--withdrawal-subsidy-manager` is passed for Pool withdrawal batches and defaults to `--subsidy-manager`.
 - refund intake: optional bundle source
 
 The sender-funded deposit fee is resolver policy: each SIPA points at the resolver-owned `DepositFeeStore` selected during resolution, and the Pool reads the current per-token fee from that store at sweep time. Withdrawal and refund Pool calls use the same caller-selected SubsidyManager pattern.
@@ -131,13 +132,13 @@ The sender-funded deposit fee is resolver policy: each SIPA points at the resolv
 Watchers are running promises. They maintain chain cursors and persist the minimum state needed to resume.
 
 - Deposit watcher reads configured L2 Publisher logs into a list of known SIPAs, then checks for balance / monitors future transfers.
-- Withdrawal watcher reads L2 published-withdrawal logs, waits for the checkpoint to become proven, builds the TEE finalization witness, requests an enclave finalization signature, and builds Atlatl `ProcessWithdrawalRequest` entries.
+- Withdrawals mode runs the Atlatl `OxideTippedWithdrawalProcessor`: L2 block stream discovery, wait-for-proven, TEE finalization via the configured enclave, profitability batching, and `Pool.processWithdrawalsAllowingSkip`.
 
 ### Submitter
 
 The submitter controls access to the L1 signer. It pulls pending work, revalidates it against current chain state, simulates the exact transaction, signs locally or through a remote signer, broadcasts, and records the result.
 
-Submission can be disabled without stopping the relayer (`DISABLE_SUBMISSION`). When submission is disabled, the relayer keeps doing read-only work (watching logs, updating cursors, creating pending work, checking profitability, and simulating transactions) but must not sign or broadcast L1 transactions.
+Submission can be disabled without stopping the relayer (`DISABLE_SUBMISSION`). When submission is disabled, deposit watchers keep scanning and evaluating sweeps but do not sign or broadcast. Withdrawals mode does not start the processor while submission is disabled (the Atlatl pipeline couples discovery and broadcast); read-only withdrawal discovery is not implemented yet.
 
 Submitter can be built to support multiple L1 EOAs (similar to aztec-packages L1 Publishers) OR can use external nonce management to allow a single EOA to send multiple TXs in the same L1 slot.
 
@@ -190,25 +191,6 @@ SIPASweepTrigger {
   observedAt
 }
 
-WithdrawalJob {
-  id                  // chainId:withdrawalTxHash:withdrawalIndex
-  withdrawalTxHash    // L2 tx hash of the withdrawal initiation tx
-  withdrawalIndex
-  portal
-  pool
-  recipient
-  amount
-  processorTip
-  proverTip
-  epochNumber
-  checkpointNumber
-  messageLeafIndex
-  operationSelector   // withdraw or refundWithdrawal
-  processData
-  expectedReward
-  status
-}
-
 RefundBundleJob {
   id                  // replay key: the nullifier / withdrawalId the portal consumes
   operationSelector   // refundFrozenNotes, refundFrozenDeposit, refundUnprocessedDeposit
@@ -222,7 +204,7 @@ RefundBundleJob {
 }
 
 TxAttempt {
-  jobKind             // deposit or withdrawal
+  jobKind             // deposit
   jobId
   txHash
   nonce
@@ -240,7 +222,7 @@ Deposit log cursors:
 - `l2Publisher`: L2 Publisher deposit-creation logs. These logs share a single per-publisher tag, and the node's tag query is oldest-first, paginated, with no block-range filter. The cursor therefore stores both the proven tip and `logOffset` — the count of the tag's logs at/below it — so each poll resumes paging at that offset instead of re-reading the whole tag history. The offset advances only with the proven tip, a prefix that can never reorg; logs above it (the unproven tail) are reprocessed each poll, which is safe because SIPA upserts are idempotent. Discovery still tracks the head: logs above the cursor are processed immediately, only their offset commit waits for proving.
 - `l1TransferDiscovery`: L1 ERC20 `Transfer` logs toward known SIPAs.
 
-For public one-line mode these tables live in SQLite. For Labs AWS we can map to DynamoDB tables with idempotent conditional writes and short leases for work ownership where the worker pool needs them.
+For public one-line mode these tables live in SQLite. For Labs AWS we can map to DynamoDB tables with idempotent conditional writes for deposit cursors and sweep targets.
 
 ---
 
@@ -366,13 +348,13 @@ buildProcessWithdrawalRequest(ctx, {
 });
 ```
 
-The relayer wraps that helper with discovery, waiting, batching, profitability, and submission.
+The relayer wraps that helper inside the Atlatl withdrawal processor, which owns discovery, waiting, batching, profitability, and submission.
 
 ### Freeze Handling
 
-`refundWithdrawal` finalizes withdrawals that were initiated on L2 before a portal freeze but never claimed on L1. Discovery is unchanged - the withdrawal log is already indexed, and the job is typically already sitting in the WithdrawalJob table waiting for finalization. Processing differs:
+`refundWithdrawal` finalizes withdrawals that were initiated on L2 before a portal freeze but never claimed on L1. Discovery is unchanged. Processing differs:
 
-- The watcher monitors the portal's frozen state. On freeze, pending unfinalized withdrawal jobs are routed through the `refundWithdrawal` operation selector instead of `withdraw`.
+- The processor monitors the portal's frozen state. On freeze, unfinalized withdrawals are routed through the `refundWithdrawal` operation selector instead of `withdraw`.
 - For messages that landed in the frozen epoch, the request carries the extra outbox membership proof against the frozen-checkpoint boundary.
 - The TEE finalization signature is bound to the frozen archive root.
 
@@ -617,8 +599,8 @@ docker run aztec-labs/oxide-relayer:latest run \
 The relayer must tolerate restarts, retries, races, and reorgs.
 
 - Jobs use deterministic ids and idempotent enqueue.
-- Submitter leases expire and work can be retried by another worker.
-- Jobs are revalidated and simulated before each transaction attempt.
+- Deposit submitter revalidates and simulates before each attempt.
+- Withdrawal batches are revalidated inside the Atlatl processor before broadcast.
 - Confirmed on-chain success is the only terminal success state.
 - Reorgs, dropped transactions, reverted transactions, and already-processed work are handled explicitly.
 

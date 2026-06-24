@@ -24,8 +24,6 @@ import type {
   TxAttempt,
   TxAttemptStatus,
   UpsertPendingSIPASweepOptions,
-  WithdrawalJob,
-  WithdrawalJobStatus,
 } from './types.js';
 
 type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
@@ -35,6 +33,7 @@ type Row = Record<string, unknown>;
 export class SqliteStateStore implements StateStore {
   private constructor(private readonly db: SqliteDatabase) {}
 
+  /** Open or create the database file, apply the schema migration, and verify the deployment identity. */
   static async open(filename: string, deployment: RelayerDeployment): Promise<SqliteStateStore> {
     await mkdir(path.dirname(path.resolve(filename)), { recursive: true });
     // sqlite3 is a CJS native addon: its exports resolve as ESM named imports only as types, so the
@@ -354,123 +353,6 @@ export class SqliteStateStore implements StateStore {
     return rows.map(sipaSweepTriggerFromRow);
   }
 
-  async upsertWithdrawalJob(job: WithdrawalJob): Promise<void> {
-    const now = iso(job.updatedAt ?? new Date());
-    const createdAt = iso(job.createdAt ?? new Date());
-    await this.db.run(
-      `
-        INSERT INTO withdrawal_jobs
-          (
-            id, withdrawal_tx_hash, withdrawal_index, portal, pool, recipient, amount,
-            processor_tip, prover_tip, epoch_number, checkpoint_number, message_leaf_index,
-            operation_selector, process_data, expected_reward, status, created_at, updated_at
-          )
-        VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          withdrawal_tx_hash = excluded.withdrawal_tx_hash,
-          withdrawal_index = excluded.withdrawal_index,
-          portal = excluded.portal,
-          pool = excluded.pool,
-          recipient = excluded.recipient,
-          amount = excluded.amount,
-          processor_tip = excluded.processor_tip,
-          prover_tip = excluded.prover_tip,
-          epoch_number = excluded.epoch_number,
-          checkpoint_number = excluded.checkpoint_number,
-          message_leaf_index = excluded.message_leaf_index,
-          operation_selector = excluded.operation_selector,
-          process_data = excluded.process_data,
-          expected_reward = excluded.expected_reward,
-          status = CASE
-            WHEN withdrawal_jobs.status IN ('submitted', 'confirmed', 'skipped')
-            THEN withdrawal_jobs.status
-            ELSE excluded.status
-          END,
-          updated_at = excluded.updated_at
-      `,
-      job.id,
-      normalizeHash(job.withdrawalTxHash),
-      job.withdrawalIndex,
-      normalizeAddress(job.portal),
-      normalizeAddress(job.pool),
-      normalizeAddress(job.recipient),
-      job.amount.toString(),
-      job.processorTip.toString(),
-      job.proverTip.toString(),
-      job.epochNumber.toString(),
-      job.checkpointNumber.toString(),
-      job.messageLeafIndex.toString(),
-      job.operationSelector,
-      job.processData,
-      job.expectedReward.toString(),
-      job.status,
-      createdAt,
-      now,
-    );
-  }
-
-  async getWithdrawalJob(id: string): Promise<WithdrawalJob | undefined> {
-    const row = await this.db.get<Row>('SELECT * FROM withdrawal_jobs WHERE id = ?', id);
-    return row ? withdrawalJobFromRow(row) : undefined;
-  }
-
-  async claimNextWithdrawalJob(
-    workerId: string,
-    leaseTtlMs: number,
-    now: Date = new Date(),
-  ): Promise<WithdrawalJob | undefined> {
-    const leaseExpiresAt = new Date(now.getTime() + leaseTtlMs);
-    const row = await this.db.get<Row>(
-      `
-        UPDATE withdrawal_jobs
-        SET leased_by = ?, lease_expires_at = ?, updated_at = ?
-        WHERE id = (
-          SELECT id
-          FROM withdrawal_jobs
-          WHERE status IN ('queued', 'deferred', 'failed')
-            AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
-          ORDER BY created_at ASC, id ASC
-          LIMIT 1
-        )
-        RETURNING *
-      `,
-      workerId,
-      iso(leaseExpiresAt),
-      iso(now),
-      iso(now),
-    );
-    return row ? withdrawalJobFromRow(row) : undefined;
-  }
-
-  async releaseWithdrawalJob(id: string, workerId: string): Promise<boolean> {
-    const result = await this.db.run(
-      `
-        UPDATE withdrawal_jobs
-        SET leased_by = NULL, lease_expires_at = NULL, updated_at = ?
-        WHERE id = ? AND leased_by = ?
-      `,
-      iso(new Date()),
-      id,
-      workerId,
-    );
-    return (result.changes ?? 0) > 0;
-  }
-
-  async updateWithdrawalJobStatus(id: string, status: WithdrawalJobStatus): Promise<boolean> {
-    const result = await this.db.run(
-      `
-        UPDATE withdrawal_jobs
-        SET status = ?, updated_at = ?
-        WHERE id = ?
-      `,
-      status,
-      iso(new Date()),
-      id,
-    );
-    return (result.changes ?? 0) > 0;
-  }
-
   async upsertTxAttempt(attempt: TxAttempt): Promise<void> {
     await this.db.run(
       `
@@ -583,34 +465,8 @@ export class SqliteStateStore implements StateStore {
       CREATE INDEX IF NOT EXISTS sipa_sweep_triggers_target_idx
         ON sipa_sweep_triggers(deposit_address, token, observed_at);
 
-      CREATE TABLE IF NOT EXISTS withdrawal_jobs (
-        id TEXT PRIMARY KEY,
-        withdrawal_tx_hash TEXT NOT NULL,
-        withdrawal_index INTEGER NOT NULL,
-        portal TEXT NOT NULL,
-        pool TEXT NOT NULL,
-        recipient TEXT NOT NULL,
-        amount TEXT NOT NULL,
-        processor_tip TEXT NOT NULL,
-        prover_tip TEXT NOT NULL,
-        epoch_number TEXT NOT NULL,
-        checkpoint_number TEXT NOT NULL,
-        message_leaf_index TEXT NOT NULL,
-        operation_selector TEXT NOT NULL CHECK (operation_selector IN ('withdraw', 'refundWithdrawal')),
-        process_data TEXT NOT NULL,
-        expected_reward TEXT NOT NULL,
-        status TEXT NOT NULL CHECK (status IN ('queued', 'deferred', 'submitted', 'confirmed', 'skipped', 'failed')),
-        leased_by TEXT,
-        lease_expires_at TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
-
-      CREATE INDEX IF NOT EXISTS withdrawal_jobs_work_idx
-        ON withdrawal_jobs(status, lease_expires_at, created_at);
-
       CREATE TABLE IF NOT EXISTS tx_attempts (
-        job_kind TEXT NOT NULL CHECK (job_kind IN ('deposit', 'withdrawal')),
+        job_kind TEXT NOT NULL CHECK (job_kind IN ('deposit')),
         job_id TEXT NOT NULL,
         tx_hash TEXT NOT NULL,
         nonce INTEGER NOT NULL,
@@ -698,31 +554,6 @@ function sipaSweepTriggerFromRow(row: Row): SIPASweepTrigger {
     logIndex: numberField(row, 'log_index', { optional: true }),
     balance: bigintField(row, 'balance', { optional: true }),
     observedAt: dateField(row, 'observed_at'),
-  };
-}
-
-function withdrawalJobFromRow(row: Row): WithdrawalJob {
-  return {
-    id: stringField(row, 'id'),
-    withdrawalTxHash: stringField(row, 'withdrawal_tx_hash'),
-    withdrawalIndex: numberField(row, 'withdrawal_index'),
-    portal: stringField(row, 'portal'),
-    pool: stringField(row, 'pool'),
-    recipient: stringField(row, 'recipient'),
-    amount: BigInt(stringField(row, 'amount')),
-    processorTip: BigInt(stringField(row, 'processor_tip')),
-    proverTip: BigInt(stringField(row, 'prover_tip')),
-    epochNumber: BigInt(stringField(row, 'epoch_number')),
-    checkpointNumber: BigInt(stringField(row, 'checkpoint_number')),
-    messageLeafIndex: BigInt(stringField(row, 'message_leaf_index')),
-    operationSelector: stringField(row, 'operation_selector') as WithdrawalJob['operationSelector'],
-    processData: stringField(row, 'process_data'),
-    expectedReward: BigInt(stringField(row, 'expected_reward')),
-    status: stringField(row, 'status') as WithdrawalJobStatus,
-    createdAt: dateField(row, 'created_at'),
-    updatedAt: dateField(row, 'updated_at'),
-    leasedBy: stringField(row, 'leased_by', { optional: true }),
-    leaseExpiresAt: dateField(row, 'lease_expires_at', { optional: true }),
   };
 }
 

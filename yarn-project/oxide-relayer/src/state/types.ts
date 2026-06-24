@@ -4,13 +4,8 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { Hex } from 'viem';
 
-/** Lifecycle states for non-deposit jobs discovered from public logs. */
-export const JOB_STATUSES = ['queued', 'deferred', 'submitted', 'confirmed', 'skipped', 'failed'] as const;
-export type JobStatus = (typeof JOB_STATUSES)[number];
-export type WithdrawalJobStatus = JobStatus;
-
 /** Distinguishes job tables that share transaction-attempt tracking. */
-export const JOB_KINDS = ['deposit', 'withdrawal'] as const;
+export const JOB_KINDS = ['deposit'] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
 /** Last observed reason a SIPA sweep stayed pending after a retry check. */
@@ -25,7 +20,7 @@ export type SIPASweepTriggerSource = (typeof SIPA_SWEEP_TRIGGER_SOURCES)[number]
 export const TX_ATTEMPT_STATUSES = ['pending', 'confirmed', 'replaced', 'reverted', 'dropped'] as const;
 export type TxAttemptStatus = (typeof TX_ATTEMPT_STATUSES)[number];
 
-/** Stable `LogCursor.source` keys for each watched log stream. */
+/** Values for `LogCursor.source`. */
 export const LogCursorSources = {
   l2Publisher: 'l2Publisher',
   l1TransferDiscovery: 'l1TransferDiscovery',
@@ -150,30 +145,6 @@ export interface SIPASweepTrigger {
   observedAt?: Date;
 }
 
-/** Persistent withdrawal work item. Big integer fields are stored as decimal strings by adapters. */
-export interface WithdrawalJob {
-  id: string;
-  withdrawalTxHash: string;
-  withdrawalIndex: number;
-  portal: string;
-  pool: string;
-  recipient: string;
-  amount: bigint;
-  processorTip: bigint;
-  proverTip: bigint;
-  epochNumber: bigint;
-  checkpointNumber: bigint;
-  messageLeafIndex: bigint;
-  operationSelector: 'withdraw' | 'refundWithdrawal';
-  processData: string;
-  expectedReward: bigint;
-  status: WithdrawalJobStatus;
-  createdAt?: Date;
-  updatedAt?: Date;
-  leasedBy?: string;
-  leaseExpiresAt?: Date;
-}
-
 /** One submitted L1 transaction for a work item. Multiple attempts can exist for replacement/retry flows. */
 export interface TxAttempt {
   jobKind: JobKind;
@@ -214,11 +185,6 @@ export interface StateStore {
   deletePendingSIPASweepsForTarget(target: PendingSIPASweepTarget): Promise<boolean>;
   recordSIPASweepTrigger(trigger: SIPASweepTrigger): Promise<void>;
   listSIPASweepTriggers(target?: PendingSIPASweepTarget): Promise<SIPASweepTrigger[]>;
-  upsertWithdrawalJob(job: WithdrawalJob): Promise<void>;
-  getWithdrawalJob(id: string): Promise<WithdrawalJob | undefined>;
-  claimNextWithdrawalJob(workerId: string, leaseTtlMs: number, now?: Date): Promise<WithdrawalJob | undefined>;
-  releaseWithdrawalJob(id: string, workerId: string): Promise<boolean>;
-  updateWithdrawalJobStatus(id: string, status: WithdrawalJobStatus): Promise<boolean>;
   upsertTxAttempt(attempt: TxAttempt): Promise<void>;
   listTxAttempts(key: Pick<TxAttempt, 'jobKind' | 'jobId'>): Promise<TxAttempt[]>;
 }

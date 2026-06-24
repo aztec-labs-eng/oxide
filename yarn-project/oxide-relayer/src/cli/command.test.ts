@@ -6,6 +6,7 @@ import type { RunConfig } from './config.js';
 import { RELAYER_ENV_VARS } from './options.js';
 
 const SUBSIDY_MANAGER = '0x2222222222222222222222222222222222222222';
+const WITHDRAWAL_SUBSIDY_MANAGER = '0x3333333333333333333333333333333333333333';
 
 const REQUIRED_ARGS = [
   '--env-registry',
@@ -117,6 +118,51 @@ describe('createCliProgram', () => {
       'deposits',
     ];
     await expect(parseRunConfig(args, {})).rejects.toThrow(/subsidy-manager/);
+  });
+
+  it('requires a subsidy manager when withdrawals submit', async () => {
+    const args = [
+      '--env-registry',
+      'https://registry.example/prod.json',
+      '--version',
+      'v4',
+      '--l1-rpc',
+      'https://rpc.example',
+      '--aztec-node',
+      'https://aztec.example',
+      '--modes',
+      'withdrawals',
+    ];
+    await expect(parseRunConfig(args, {})).rejects.toThrow(/withdrawal-subsidy-manager/);
+  });
+
+  it('defaults the withdrawal subsidy manager to the shared --subsidy-manager', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--modes', 'withdrawals'], {});
+    expect(config.withdrawalSubsidyManager?.toString()).toBe(SUBSIDY_MANAGER);
+  });
+
+  it('lets withdrawals use a distinct subsidy manager from deposits', async () => {
+    const config = await parseRunConfig(
+      [...REQUIRED_ARGS, '--modes', 'deposits,withdrawals', '--withdrawal-subsidy-manager', WITHDRAWAL_SUBSIDY_MANAGER],
+      {},
+    );
+    expect(config.depositSubmission.subsidyManager?.toString()).toBe(SUBSIDY_MANAGER);
+    expect(config.withdrawalSubsidyManager?.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
+  });
+
+  it('accepts a withdrawals-only relayer with only the withdrawal subsidy manager', async () => {
+    const config = await parseRunConfig(
+      [
+        ...REQUIRED_ARGS.slice(0, 8),
+        '--modes',
+        'withdrawals',
+        '--withdrawal-subsidy-manager',
+        WITHDRAWAL_SUBSIDY_MANAGER,
+      ],
+      {},
+    );
+    expect(config.depositSubmission.subsidyManager).toBeUndefined();
+    expect(config.withdrawalSubsidyManager?.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
   });
 
   it('does not require a subsidy manager when submission is disabled', async () => {

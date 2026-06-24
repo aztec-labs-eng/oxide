@@ -9,27 +9,10 @@ import path from 'node:path';
 
 import { openSqliteStateStore } from './sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from './test_fixtures.js';
-import type { KnownSIPA, PendingSIPASweep, RelayerDeployment, StateStore, WithdrawalJob } from './types.js';
+import type { KnownSIPA, PendingSIPASweep, RelayerDeployment, StateStore } from './types.js';
 import { LogCursorSources } from './types.js';
 
-const WITHDRAWAL_JOB: WithdrawalJob = {
-  id: '1:0xwithdrawal:0',
-  withdrawalTxHash: `0x${'12'.repeat(32)}`,
-  withdrawalIndex: 0,
-  portal: '0x0000000000000000000000000000000000000001',
-  pool: '0x0000000000000000000000000000000000000002',
-  recipient: '0x0000000000000000000000000000000000000003',
-  amount: 100n,
-  processorTip: 10n,
-  proverTip: 1n,
-  epochNumber: 2n,
-  checkpointNumber: 3n,
-  messageLeafIndex: 4n,
-  operationSelector: 'withdraw',
-  processData: '0x',
-  expectedReward: 10n,
-  status: 'queued',
-};
+const TEST_PORTAL = '0x0000000000000000000000000000000000000001';
 
 const L2_PUBLISHER = AztecAddress.fromString(`0x${'22'.repeat(32)}`);
 const DEPOSIT_POOL = EthAddress.fromString('0x0000000000000000000000000000000000000007');
@@ -146,7 +129,7 @@ describe('SqliteStateStore', () => {
       const key = {
         source: LogCursorSources.l1TransferDiscovery,
         networkName: 'sepolia',
-        address: EthAddress.fromString(WITHDRAWAL_JOB.portal),
+        address: EthAddress.fromString(TEST_PORTAL),
       };
       const firstPoll = new Date('2026-06-16T00:00:00.000Z');
       const idlePoll = new Date('2026-06-16T00:05:00.000Z');
@@ -170,7 +153,7 @@ describe('SqliteStateStore', () => {
 
   it('round-trips an L1 cursor with a domain-typed address', async () => {
     await withStore(async store => {
-      const address = EthAddress.fromString(WITHDRAWAL_JOB.portal);
+      const address = EthAddress.fromString(TEST_PORTAL);
       const l1Key = { source: LogCursorSources.l1TransferDiscovery, networkName: 'sepolia', address };
       await store.upsertL1Cursor({ ...l1Key, blockNumber: 42n });
 
@@ -178,19 +161,6 @@ describe('SqliteStateStore', () => {
       expect(cursor?.blockNumber).toBe(42n);
       expect(cursor?.address).toBeInstanceOf(EthAddress);
       expect(cursor?.address.equals(address)).toBe(true);
-    });
-  });
-
-  it('upserts withdrawal jobs without resetting submitted work to queued', async () => {
-    await withStore(async store => {
-      await store.upsertWithdrawalJob(WITHDRAWAL_JOB);
-      await store.updateWithdrawalJobStatus(WITHDRAWAL_JOB.id, 'submitted');
-      await store.upsertWithdrawalJob({ ...WITHDRAWAL_JOB, expectedReward: 12n, status: 'queued' });
-
-      await expect(store.getWithdrawalJob(WITHDRAWAL_JOB.id)).resolves.toMatchObject({
-        expectedReward: 12n,
-        status: 'submitted',
-      });
     });
   });
 
@@ -211,22 +181,6 @@ describe('SqliteStateStore', () => {
         resolver: undefined,
       });
       await expect(store.listKnownSIPAs()).resolves.toHaveLength(1);
-    });
-  });
-
-  it('claims only unleased or expired withdrawal work', async () => {
-    await withStore(async store => {
-      const now = new Date('2026-06-16T00:00:00.000Z');
-      await store.upsertWithdrawalJob(WITHDRAWAL_JOB);
-
-      await expect(store.claimNextWithdrawalJob('worker-a', 1_000, now)).resolves.toMatchObject({
-        id: WITHDRAWAL_JOB.id,
-        leasedBy: 'worker-a',
-      });
-      await expect(store.claimNextWithdrawalJob('worker-b', 1_000, now)).resolves.toBeUndefined();
-      await expect(
-        store.claimNextWithdrawalJob('worker-b', 1_000, new Date(now.getTime() + 1_001)),
-      ).resolves.toMatchObject({ id: WITHDRAWAL_JOB.id, leasedBy: 'worker-b' });
     });
   });
 
@@ -314,30 +268,9 @@ describe('SqliteStateStore', () => {
 
   it('upserts tx attempts idempotently per job kind', async () => {
     await withStore(async store => {
-      await store.upsertWithdrawalJob(WITHDRAWAL_JOB);
       await store.upsertKnownSIPA(KNOWN_SIPA);
       await store.upsertPendingSIPASweep(PENDING_SWEEP);
       const submittedAt = new Date('2026-06-16T00:00:00.000Z');
-      await store.upsertTxAttempt({
-        jobKind: 'withdrawal',
-        jobId: WITHDRAWAL_JOB.id,
-        txHash: `0x${'34'.repeat(32)}`,
-        nonce: 7,
-        maxFeePerGas: 100n,
-        maxPriorityFeePerGas: 2n,
-        submittedAt,
-        status: 'pending',
-      });
-      await store.upsertTxAttempt({
-        jobKind: 'withdrawal',
-        jobId: WITHDRAWAL_JOB.id,
-        txHash: `0x${'34'.repeat(32)}`,
-        nonce: 7,
-        maxFeePerGas: 101n,
-        maxPriorityFeePerGas: 3n,
-        submittedAt,
-        status: 'confirmed',
-      });
       await store.upsertTxAttempt({
         jobKind: 'deposit',
         jobId: DEPOSIT_SWEEP_JOB_ID,
@@ -348,12 +281,19 @@ describe('SqliteStateStore', () => {
         submittedAt,
         status: 'pending',
       });
+      await store.upsertTxAttempt({
+        jobKind: 'deposit',
+        jobId: DEPOSIT_SWEEP_JOB_ID,
+        txHash: `0x${'34'.repeat(32)}`,
+        nonce: 8,
+        maxFeePerGas: 101n,
+        maxPriorityFeePerGas: 3n,
+        submittedAt,
+        status: 'confirmed',
+      });
 
-      await expect(store.listTxAttempts({ jobKind: 'withdrawal', jobId: WITHDRAWAL_JOB.id })).resolves.toMatchObject([
-        { jobKind: 'withdrawal', jobId: WITHDRAWAL_JOB.id, nonce: 7, maxFeePerGas: 101n, status: 'confirmed' },
-      ]);
       await expect(store.listTxAttempts({ jobKind: 'deposit', jobId: DEPOSIT_SWEEP_JOB_ID })).resolves.toMatchObject([
-        { jobKind: 'deposit', jobId: DEPOSIT_SWEEP_JOB_ID, nonce: 8, maxFeePerGas: 90n, status: 'pending' },
+        { jobKind: 'deposit', jobId: DEPOSIT_SWEEP_JOB_ID, nonce: 8, maxFeePerGas: 101n, status: 'confirmed' },
       ]);
     });
   });
