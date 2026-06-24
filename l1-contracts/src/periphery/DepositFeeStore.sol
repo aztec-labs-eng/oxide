@@ -10,7 +10,6 @@ contract DepositFeeStore is Ownable, IDepositFeeStore {
   /// @notice Per-token sender-funded fee paid to the relayer that sweeps a SIPA.
   mapping(IERC20 token => uint256 fee) public $depositFee;
 
-  /// @notice Emitted when the resolver updates a token's deposit fee.
   event DepositFeeSet(address indexed token, uint256 fee);
 
   constructor(address _owner) Ownable(_owner) {}
