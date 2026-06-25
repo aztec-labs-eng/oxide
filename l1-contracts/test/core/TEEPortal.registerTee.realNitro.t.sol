@@ -55,7 +55,6 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
   uint256 internal constant ROLLUP_VERSION = 7;
   uint256 internal constant RATE = 1 ether;
   uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
-  uint256 internal constant TX_LIMIT = 2500 ether;
 
   TEEPortal internal portal;
   OxideTestERC20 internal underlying;
@@ -103,8 +102,7 @@ contract TEEPortalRegisterTEERealNitroTest is Test {
         rollupVersion: ROLLUP_VERSION
       }),
       RATE,
-      GLOBAL_LIMIT,
-      TX_LIMIT
+      GLOBAL_LIMIT
     );
   }
 

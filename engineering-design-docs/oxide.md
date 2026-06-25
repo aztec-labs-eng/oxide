@@ -93,7 +93,7 @@ Since all these validations occur "after the fact", **this token is not composab
 
 The `TEEPortal` contract needs some initialization parameters:
 
-- A `Caps` configuration: per-tx limit, global bucket cap, and a refill rate
+- A `Caps` configuration: global bucket cap and a refill rate. The per-tx amount cap is a fixed protocol constant, not a deploy parameter
 - It should be bound to a specific rollup version and L2 token address
 - Auto-generated Honk verifiers for the refund circuits, one per refund flow
 

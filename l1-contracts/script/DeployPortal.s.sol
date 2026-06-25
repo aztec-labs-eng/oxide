@@ -68,7 +68,6 @@ contract DeployPortal is Script {
     uint256 rollupVersion;
     uint256 rate;
     uint256 globalLimit;
-    uint256 txLimit;
   }
 
   function _readInputs() internal view returns (PortalInputs memory i) {
@@ -85,7 +84,6 @@ contract DeployPortal is Script {
     // Production caps from the current TS deploy: no rate-limit, effectively-unbounded caps.
     i.rate = vm.envOr("OXIDE_RATE", uint256(0));
     i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(10 ** 27));
-    i.txLimit = vm.envOr("OXIDE_TX_LIMIT", uint256(10 ** 27));
   }
 
   function run()
@@ -125,8 +123,7 @@ contract DeployPortal is Script {
         rollupVersion: i.rollupVersion
       }),
       i.rate,
-      i.globalLimit,
-      i.txLimit
+      i.globalLimit
     );
     SubsidyManager subsidyManagerContract = new SubsidyManager(i.owner, address(portal));
 

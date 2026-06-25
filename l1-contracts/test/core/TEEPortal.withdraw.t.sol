@@ -6,6 +6,7 @@ import {TEEPortal} from "@core/TEEPortal.sol";
 import {Caps} from "@core/Caps.sol";
 import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
 import {Decoder} from "@core/lib/Decoder.sol";
+import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
 
 contract TEEPortalWithdrawTest is TEEPortalBase {
@@ -170,7 +171,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
   {
     // it should revert before consuming the outbox so no L1 release exceeds the per-tx cap
     WithdrawParams memory p = _defaultWithdrawParams();
-    p.amount = TX_LIMIT + 1;
+    p.amount = OxideConstants.TX_AMOUNT_CAP + 1;
     bytes32[] memory path = _dummyPath();
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 

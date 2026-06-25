@@ -218,9 +218,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     IERC20 _underlying,
     AztecWiring memory _aztec,
     uint256 _rate,
-    uint256 _globalLimit,
-    uint256 _txLimit
-  ) Caps(_rate, _globalLimit, _txLimit) Ownable(_owner) {
+    uint256 _globalLimit
+  ) Caps(_rate, _globalLimit) Ownable(_owner) {
     POOL = _pool;
     TEE_CERT_MANAGER = _certManager;
     TEE_NITRO_VALIDATOR = _nitroValidator;
@@ -856,8 +855,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(_processorTip == 0, DirectCallTipped());
   }
 
-  function _enforceTxCap(uint256 _amount) internal view {
-    require(_amount <= TX_LIMIT, TxLimitSurpassed());
+  function _enforceTxCap(uint256 _amount) internal pure {
+    require(_amount <= OxideConstants.TX_AMOUNT_CAP, TxLimitSurpassed());
   }
 
   /// @dev A TEE counts as active if it has been registered (`pcr0Hash != 0`). Registration

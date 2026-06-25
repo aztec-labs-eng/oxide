@@ -93,8 +93,7 @@ contract PoolRegisterTest is TEEPortalBase {
         rollupVersion: ROLLUP_VERSION
       }),
       RATE,
-      GLOBAL_LIMIT,
-      TX_LIMIT
+      GLOBAL_LIMIT
     );
   }
 }

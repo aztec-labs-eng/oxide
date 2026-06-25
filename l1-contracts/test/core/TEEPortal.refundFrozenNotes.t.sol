@@ -75,7 +75,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
   {
     // it should revert before verifying the proof so a refund cannot exceed the per-tx cap
     WithdrawParams memory p = _defaultWithdrawParams();
-    p.amount = TX_LIMIT + 1;
+    p.amount = OxideConstants.TX_AMOUNT_CAP + 1;
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
 
