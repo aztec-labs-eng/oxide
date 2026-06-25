@@ -126,8 +126,12 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
 
   /// @dev ENS `addr(bytes32 node)` selector (ENSIP-1); the only resolution we answer.
   bytes4 private constant ADDR_SELECTOR = 0x3b3b57de;
-  /// @dev Seconds per day; the proof's `day` must equal `block.timestamp / SECONDS_PER_DAY`.
+  /// @dev Seconds per day; the proof's `day` is the day index `timestamp / SECONDS_PER_DAY` its prover observed.
   uint256 private constant SECONDS_PER_DAY = 86_400;
+  /// @dev Grace window around midnight: a proof whose `day` matches any timestamp within this margin of
+  ///      `block.timestamp` is accepted, so a proof minted just before a day boundary survives submission
+  ///      just after it (and vice versa).
+  uint256 private constant DAY_BOUNDARY_GRACE = 30 minutes;
   /// @dev Number of public inputs the resolver circuit exposes (see resolver_circuit `ResolutionPublicInputs`).
   ///      recipient_hash(1) + recovery_address(1) + user_pk(4) + l2_address(1) + resolver_pk(4) + day(1).
   uint256 private constant PUBLIC_INPUTS_LENGTH = 12;
@@ -274,10 +278,14 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
 
     ResolutionPublicInputs memory resolution = _deserializePublicInputs(publicInputs);
 
-    // TODO: Add a small grace window to allow for day boundary conditions.
-    // forge-lint: disable-next-line(unsafe-typecast)
-    uint32 currentDay = uint32(block.timestamp / SECONDS_PER_DAY);
-    if (resolution.day != currentDay) revert StaleProof(resolution.day, currentDay);
+    // Accept any day index spanned by [block.timestamp - grace, block.timestamp + grace]. Away from a
+    // boundary that is a single day; within `DAY_BOUNDARY_GRACE` of midnight it spans two adjacent days.
+    uint256 earliestDay = (block.timestamp - DAY_BOUNDARY_GRACE) / SECONDS_PER_DAY;
+    uint256 latestDay = (block.timestamp + DAY_BOUNDARY_GRACE) / SECONDS_PER_DAY;
+    if (resolution.day < earliestDay || resolution.day > latestDay) {
+      // forge-lint: disable-next-line(unsafe-typecast)
+      revert StaleProof(resolution.day, uint32(block.timestamp / SECONDS_PER_DAY));
+    }
 
     // Bind the proven keys / L2 address to the stored records.
     if (

@@ -8,6 +8,7 @@ import {RegistryTestBase} from "./RegistryTestBase.sol";
 
 contract ResolutionTest is RegistryTestBase {
   uint256 internal constant SECONDS_PER_DAY = 86_400;
+  uint256 internal constant DAY_BOUNDARY_GRACE = 30 minutes;
 
   // Opaque proof bytes: the verifier is mocked, the Registry must pass them through untouched.
   bytes internal constant PROOF = hex"50524f4f46";
@@ -189,12 +190,29 @@ contract ResolutionTest is RegistryTestBase {
     registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
   }
 
-  // A proof valid today must die at midnight.
-  function test_resolveWithProof_revertsAfterDayRollover() public {
+  // A proof valid today must die once the grace window past midnight has elapsed.
+  function test_resolveWithProof_revertsAfterGraceWindow() public {
     Registry.ResolutionPublicInputs memory resolution = _validResolution();
-    vm.warp((uint256(resolution.day) + 1) * SECONDS_PER_DAY);
+    vm.warp((uint256(resolution.day) + 1) * SECONDS_PER_DAY + DAY_BOUNDARY_GRACE + 1);
 
     vm.expectRevert(abi.encodeWithSelector(Registry.StaleProof.selector, resolution.day, resolution.day + 1));
+    registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
+  }
+
+  // Yesterday's proof still resolves within the grace window just after midnight.
+  function test_resolveWithProof_acceptsYesterdayWithinGrace() public {
+    Registry.ResolutionPublicInputs memory resolution = _validResolution();
+    vm.warp((uint256(resolution.day) + 1) * SECONDS_PER_DAY + DAY_BOUNDARY_GRACE - 1);
+
+    registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
+  }
+
+  // Tomorrow's proof resolves within the grace window just before midnight.
+  function test_resolveWithProof_acceptsTomorrowWithinGrace() public {
+    Registry.ResolutionPublicInputs memory resolution = _validResolution();
+    resolution.day += 1;
+    vm.warp(uint256(resolution.day) * SECONDS_PER_DAY - DAY_BOUNDARY_GRACE);
+
     registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
   }
 
