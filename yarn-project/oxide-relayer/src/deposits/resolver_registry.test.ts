@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { openSqliteStateStore } from '../state/sqlite_store.js';
+import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import { LogCursorSources, type StateStore } from '../state/types.js';
 import { ResolverRegistryReader } from './resolver_registry.js';
 
@@ -110,7 +111,7 @@ describe('ResolverRegistryReader', () => {
 
 async function withStore(fn: (store: StateStore) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-resolver-'));
-  const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'));
+  const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'), TEST_RELAYER_DEPLOYMENT);
   try {
     await fn(store);
   } finally {

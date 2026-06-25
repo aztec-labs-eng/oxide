@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { openSqliteStateStore } from './sqlite_store.js';
-import type { KnownSipa, PendingSipaSweep, StateIdentity, StateStore, WithdrawalJob } from './types.js';
+import { TEST_RELAYER_DEPLOYMENT } from './test_fixtures.js';
+import type { KnownSipa, PendingSipaSweep, RelayerDeployment, StateStore, WithdrawalJob } from './types.js';
 import { LogCursorSources } from './types.js';
 
 const WITHDRAWAL_JOB: WithdrawalJob = {
@@ -52,42 +53,47 @@ const SWEEP_TARGET = { depositAddress: PENDING_SWEEP.depositAddress, token: PEND
 // Deposit tx attempts key on the sweep target (chainId:depositAddress:token), not an individual transfer row.
 const DEPOSIT_SWEEP_JOB_ID = `1:${KNOWN_SIPA.depositAddress}:${PENDING_SWEEP.token}`;
 
-const STATE_IDENTITY: StateIdentity = {
-  chainId: 1n,
-  portal: WITHDRAWAL_JOB.portal,
-  l2Token: `0x${'11'.repeat(32)}`,
-  rollupVersion: KNOWN_SIPA.rollupVersion,
-  registry: KNOWN_SIPA.registry,
-  l2Publisher: KNOWN_SIPA.l2Publisher,
-};
-
 describe('SqliteStateStore', () => {
-  it('binds the database to one relayer deployment identity', async () => {
-    await withStore(async store => {
-      const coreIdentity = {
-        chainId: STATE_IDENTITY.chainId,
-        portal: STATE_IDENTITY.portal,
-        l2Token: STATE_IDENTITY.l2Token,
-        rollupVersion: STATE_IDENTITY.rollupVersion,
-      };
+  it('ties the database to one relayer deployment', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-'));
+    const dbPath = path.join(dir, 'state.sqlite3');
+    const coreDeployment: RelayerDeployment = {
+      chainId: TEST_RELAYER_DEPLOYMENT.chainId,
+      portal: TEST_RELAYER_DEPLOYMENT.portal,
+      l2Token: TEST_RELAYER_DEPLOYMENT.l2Token,
+      rollupVersion: TEST_RELAYER_DEPLOYMENT.rollupVersion,
+    };
 
-      await expect(store.ensureIdentity(coreIdentity)).resolves.toBeUndefined();
-      await expect(store.ensureIdentity(STATE_IDENTITY)).resolves.toBeUndefined();
-      await expect(store.ensureIdentity(STATE_IDENTITY)).resolves.toBeUndefined();
-    });
+    try {
+      const coreStore = await openSqliteStateStore(dbPath, coreDeployment);
+      await coreStore.close();
+
+      const fullStore = await openSqliteStateStore(dbPath, TEST_RELAYER_DEPLOYMENT);
+      await fullStore.close();
+
+      await expect(openSqliteStateStore(dbPath, TEST_RELAYER_DEPLOYMENT)).resolves.toBeDefined();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
-  it('rejects a different relayer deployment identity', async () => {
-    await withStore(async store => {
-      await store.ensureIdentity(STATE_IDENTITY);
+  it('rejects a different relayer deployment', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-'));
+    const dbPath = path.join(dir, 'state.sqlite3');
+
+    try {
+      const store = await openSqliteStateStore(dbPath, TEST_RELAYER_DEPLOYMENT);
+      await store.close();
 
       await expect(
-        store.ensureIdentity({
-          ...STATE_IDENTITY,
+        openSqliteStateStore(dbPath, {
+          ...TEST_RELAYER_DEPLOYMENT,
           registry: '0x0000000000000000000000000000000000000011',
         }),
-      ).rejects.toThrow(/state database identity mismatch for registry/);
-    });
+      ).rejects.toThrow(/state database deployment mismatch for registry/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('advances an L2 cursor only forward', async () => {
@@ -326,7 +332,7 @@ describe('SqliteStateStore', () => {
 
 async function withStore(fn: (store: StateStore) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-'));
-  const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'));
+  const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'), TEST_RELAYER_DEPLOYMENT);
   try {
     await fn(store);
   } finally {

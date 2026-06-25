@@ -15,7 +15,7 @@ const versionLabelSchema = z.string().regex(VERSION_LABEL);
 const rollupVersionSchema = schemas.UInt32.transform(BigInt);
 const urlSchema = z.string().url();
 
-// Core deployment identity is present in every published version record; the mode-specific fields
+// Core deployment fields are present in every published version record; the mode-specific fields
 // are optional at parse time and enforced per enabled mode by `requireModeFields`.
 const publicConfigSchema = z
   .object({

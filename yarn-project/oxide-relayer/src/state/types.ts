@@ -178,8 +178,8 @@ export interface TxAttempt {
   updatedAt?: Date;
 }
 
-/** Deployment identity a state backend is bound to. */
-export interface StateIdentity {
+/** Env-registry Oxide deployment coordinates persisted with relayer state. */
+export interface RelayerDeployment {
   chainId: bigint;
   portal: string;
   l2Token: string;
@@ -191,7 +191,6 @@ export interface StateIdentity {
 /** Minimal state-store contract shared by SQLite now and DynamoDB-style adapters later. */
 export interface StateStore {
   close(): Promise<void>;
-  ensureIdentity(identity: StateIdentity): Promise<void>;
   upsertL1Cursor(cursor: L1LogCursor): Promise<void>;
   getL1Cursor(key: Pick<L1LogCursor, 'source' | 'networkName' | 'address'>): Promise<L1LogCursor | undefined>;
   upsertL2Cursor(cursor: L2LogCursor): Promise<void>;

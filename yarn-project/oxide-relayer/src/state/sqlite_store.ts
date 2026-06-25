@@ -17,8 +17,8 @@ import type {
   PendingSipaSweepFilter,
   PendingSipaSweepRetry,
   PendingSipaSweepTarget,
+  RelayerDeployment,
   SipaSweepTrigger,
-  StateIdentity,
   StateStore,
   TxAttempt,
   TxAttemptStatus,
@@ -34,8 +34,7 @@ type Row = Record<string, unknown>;
 export class SqliteStateStore implements StateStore {
   private constructor(private readonly db: SqliteDatabase) {}
 
-  /** Open or create the database file and apply the idempotent schema migration. */
-  static async open(filename: string): Promise<SqliteStateStore> {
+  static async open(filename: string, deployment: RelayerDeployment): Promise<SqliteStateStore> {
     await mkdir(path.dirname(path.resolve(filename)), { recursive: true });
     // sqlite3 is a CJS native addon: its exports resolve as ESM named imports only as types, so the
     // runtime driver class comes off the default import.
@@ -43,6 +42,7 @@ export class SqliteStateStore implements StateStore {
     const db = await open({ filename, driver: sqlite3Driver.Database });
     const store = new SqliteStateStore(db);
     await store.migrate();
+    await store.ensureDeployment(deployment);
     return store;
   }
 
@@ -50,27 +50,15 @@ export class SqliteStateStore implements StateStore {
     await this.db.close();
   }
 
-  async ensureIdentity(identity: StateIdentity): Promise<void> {
-    const entries = stateIdentityEntries(identity);
+  private async ensureDeployment(deployment: RelayerDeployment): Promise<void> {
+    const entries = relayerDeploymentEntries(deployment);
     let committed = false;
     await this.db.exec('BEGIN IMMEDIATE');
     try {
-      const rows = await this.db.all<Row[]>('SELECT name, value FROM state_identity');
+      const rows = await this.db.all<Row[]>('SELECT name, value FROM relayer_deployment');
       const existing = new Map(rows.map(row => [stringField(row, 'name'), stringField(row, 'value')]));
-
-      for (const [name, value] of entries) {
-        const stored = existing.get(name);
-        if (stored !== undefined && stored !== value) {
-          throw new Error(
-            `state database identity mismatch for ${name}: stored ${stored}, configured ${value}. ` +
-              'Use a different state path for a different Oxide deployment.',
-          );
-        }
-        if (stored === undefined) {
-          await this.db.run('INSERT INTO state_identity (name, value) VALUES (?, ?)', name, value);
-        }
-      }
-
+      assertDeploymentMatches(entries, existing);
+      await populateMissingDeploymentKeys(this.db, entries, existing);
       await this.db.exec('COMMIT');
       committed = true;
     } finally {
@@ -523,7 +511,7 @@ export class SqliteStateStore implements StateStore {
       PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = ON;
 
-      CREATE TABLE IF NOT EXISTS state_identity (
+      CREATE TABLE IF NOT EXISTS relayer_deployment (
         name TEXT PRIMARY KEY,
         value TEXT NOT NULL
       );
@@ -631,8 +619,8 @@ export class SqliteStateStore implements StateStore {
 }
 
 /** Convenience factory used by the runner and tests. */
-export function openSqliteStateStore(filename: string): Promise<SqliteStateStore> {
-  return SqliteStateStore.open(filename);
+export function openSqliteStateStore(filename: string, deployment: RelayerDeployment): Promise<SqliteStateStore> {
+  return SqliteStateStore.open(filename, deployment);
 }
 
 function l1CursorFromRow(row: Row): L1LogCursor {
@@ -748,20 +736,44 @@ function sipaSweepTriggerSourceSql(): string {
   return SIPA_SWEEP_TRIGGER_SOURCES.map(source => `'${source}'`).join(', ');
 }
 
-function stateIdentityEntries(identity: StateIdentity): Array<[string, string]> {
+function relayerDeploymentEntries(deployment: RelayerDeployment): Array<[string, string]> {
   const entries: Array<[string, string]> = [
-    ['chainId', identity.chainId.toString()],
-    ['portal', normalizeRequiredAddress(identity.portal)],
-    ['l2Token', normalizeL2Address(identity.l2Token)],
-    ['rollupVersion', identity.rollupVersion.toString()],
+    ['chainId', deployment.chainId.toString()],
+    ['portal', normalizeRequiredAddress(deployment.portal)],
+    ['l2Token', normalizeL2Address(deployment.l2Token)],
+    ['rollupVersion', deployment.rollupVersion.toString()],
   ];
-  if (identity.registry !== undefined) {
-    entries.push(['registry', normalizeRequiredAddress(identity.registry)]);
+  if (deployment.registry !== undefined) {
+    entries.push(['registry', normalizeRequiredAddress(deployment.registry)]);
   }
-  if (identity.l2Publisher !== undefined) {
-    entries.push(['l2Publisher', normalizeL2Address(identity.l2Publisher)]);
+  if (deployment.l2Publisher !== undefined) {
+    entries.push(['l2Publisher', normalizeL2Address(deployment.l2Publisher)]);
   }
   return entries;
+}
+
+function assertDeploymentMatches(entries: Array<[string, string]>, existing: Map<string, string>): void {
+  for (const [name, value] of entries) {
+    const stored = existing.get(name);
+    if (stored !== undefined && stored !== value) {
+      throw new Error(
+        `state database deployment mismatch for ${name}: stored ${stored}, configured ${value}. ` +
+          'Use a different state path for a different Oxide deployment.',
+      );
+    }
+  }
+}
+
+async function populateMissingDeploymentKeys(
+  db: SqliteDatabase,
+  entries: Array<[string, string]>,
+  existing: Map<string, string>,
+): Promise<void> {
+  for (const [name, value] of entries) {
+    if (existing.get(name) === undefined) {
+      await db.run('INSERT INTO relayer_deployment (name, value) VALUES (?, ?)', name, value);
+    }
+  }
 }
 
 function normalizeRequiredAddress(value: string): string {

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { openSqliteStateStore } from '../state/sqlite_store.js';
+import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import { type KnownSipa, LogCursorSources, type StateStore } from '../state/types.js';
 import { DepositSyncer } from './deposit_syncer.js';
 
@@ -248,7 +249,7 @@ describe('DepositSyncer', () => {
 
 async function withStore(fn: (store: StateStore) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-deposit-sync-'));
-  const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'));
+  const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'), TEST_RELAYER_DEPLOYMENT);
   try {
     await fn(store);
   } finally {
