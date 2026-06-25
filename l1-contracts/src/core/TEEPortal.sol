@@ -402,6 +402,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(!$frozen, FrozenPortal());
     require(!$isWithdrawalSpent[_args.withdrawalId], WithdrawalAlreadyClaimed());
     $isWithdrawalSpent[_args.withdrawalId] = true;
+    _enforceTxCap(_args.content.amount);
 
     DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_args.content);
 
@@ -469,6 +470,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
       _args.nullifiers.length <= OxideConstants.MAX_FROZEN_NOTES_PER_REFUND,
       TooManyFrozenNotesRefundNullifiers(_args.nullifiers.length)
     );
+    _enforceTxCap(_args.amount);
 
     bytes32[] memory publicInputs = new bytes32[](OxideConstants.FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
@@ -520,6 +522,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(_args.siloedNullifier != bytes32(0), ZeroRefundNullifier());
     require(!$isRefundNullifierSpent[_args.siloedNullifier], RefundNullifierAlreadySpent(_args.siloedNullifier));
     $isRefundNullifierSpent[_args.siloedNullifier] = true;
+    _enforceTxCap(_args.amount);
 
     bytes32[] memory publicInputs = new bytes32[](OxideConstants.FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
@@ -557,6 +560,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require($frozen, NotFrozen());
     require(_args.siloedNullifier != bytes32(0), ZeroRefundNullifier());
     require(!$isRefundNullifierSpent[_args.siloedNullifier], RefundNullifierAlreadySpent(_args.siloedNullifier));
+    _enforceTxCap(_args.amount);
 
     // Verify the message landed in the Inbox.
     _verifyInboxMembership(_args.messageHash, _args.messageLeafIndex, _args.inboxSiblingPath);
@@ -654,6 +658,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(_args.epochNumber <= $freezeEpochNumber, EpochAfterFreeze());
     require(!$isWithdrawalSpent[_args.withdrawalId], WithdrawalAlreadyClaimed());
     $isWithdrawalSpent[_args.withdrawalId] = true;
+    _enforceTxCap(_args.content.amount);
 
     DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_args.content);
     bytes32 messageHash = Hash.sha256ToField(message);
@@ -849,6 +854,10 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   function _enforceDirectCallRule(uint256 _processorTip) internal view {
     require(msg.sender != POOL, PoolMustUseDispatch());
     require(_processorTip == 0, DirectCallTipped());
+  }
+
+  function _enforceTxCap(uint256 _amount) internal view {
+    require(_amount <= TX_LIMIT, TxLimitSurpassed());
   }
 
   /// @dev A TEE counts as active if it has been registered (`pcr0Hash != 0`). Registration

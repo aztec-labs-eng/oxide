@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {TEEPortal} from "@core/TEEPortal.sol";
+import {Caps} from "@core/Caps.sol";
 import {Decoder} from "@core/lib/Decoder.sol";
 import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
@@ -70,6 +71,21 @@ contract TEEPortalRefundFrozenDepositTest is TEEPortalBase {
 
     assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
     assertTrue(portal.$isRefundNullifierSpent(DEFAULT_SILOED_NULLIFIER));
+  }
+
+  function test_GivenAmountExceedsTxLimit_WhenRefundFrozenDepositIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-unclaimed-over-cap")
+    givenPortalIsFrozen
+  {
+    // it should revert before verifying the proof so a refund cannot exceed the per-tx cap
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.amount = TX_LIMIT + 1;
+    bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+
+    vm.expectRevert(Caps.TxLimitSurpassed.selector);
+    _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, hex"c0ffee", sig);
   }
 
   function test_GivenPortalWasFrozenAfterRollupReplacement_WhenRefundFrozenDepositIsCalled()

@@ -6,6 +6,7 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {TEEPortal} from "@core/TEEPortal.sol";
+import {Caps} from "@core/Caps.sol";
 import {Decoder} from "@core/lib/Decoder.sol";
 import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
@@ -115,6 +116,29 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
     vm.expectRevert(abi.encodeWithSelector(TEEPortal.RefundNullifierAlreadySpent.selector, DEFAULT_SILOED_NULLIFIER));
     _refundUnprocessedDeposit(
       p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, inboxSiblingPath, proof, sig
+    );
+  }
+
+  function test_revertsWhenAmountExceedsTxLimit()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-unprocessed-over-cap")
+    givenPortalIsFrozen
+  {
+    // it should revert before verifying inbox membership so a refund cannot exceed the per-tx cap
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.amount = TX_LIMIT + 1;
+    bytes32[] memory path = _defaultInboxSiblingPath();
+    bytes memory sig = _signTee(
+      teePk,
+      _unprocessedDepositRefundFinalDigest(
+        p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
+      )
+    );
+
+    vm.expectRevert(Caps.TxLimitSurpassed.selector);
+    _refundUnprocessedDeposit(
+      p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, path, hex"c0ffee", sig
     );
   }
 

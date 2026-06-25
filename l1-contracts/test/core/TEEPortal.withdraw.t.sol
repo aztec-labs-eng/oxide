@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {TEEPortal} from "@core/TEEPortal.sol";
+import {Caps} from "@core/Caps.sol";
 import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
 import {Decoder} from "@core/lib/Decoder.sol";
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
@@ -160,6 +161,21 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
         teeSignature: sig
       })
     );
+  }
+
+  function test_GivenAmountExceedsTxLimit_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-over-cap")
+  {
+    // it should revert before consuming the outbox so no L1 release exceeds the per-tx cap
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.amount = TX_LIMIT + 1;
+    bytes32[] memory path = _dummyPath();
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    vm.expectRevert(Caps.TxLimitSurpassed.selector);
+    _withdraw(p, path, sig);
   }
 
   function test_GivenWithdrawalDigestWasTampered_WhenWithdrawIsCalled()
