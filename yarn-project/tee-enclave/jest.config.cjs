@@ -12,6 +12,8 @@ module.exports = {
     ],
   },
   moduleNameMapper: {
+    // ci-jest never builds sibling workspaces' dest/, so resolve @oxide/oxide-lib subpath imports to its TS sources
+    '^@oxide/oxide-lib/(.*)\\.js$': '<rootDir>/../../oxide-lib/src/$1.ts',
     '^(\\.{1,2}/.*)\\.[cm]?js$': '$1',
   },
   moduleDirectories: ['node_modules', '<rootDir>/../../node_modules'],

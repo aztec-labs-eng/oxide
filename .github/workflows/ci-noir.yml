@@ -1,13 +1,5 @@
 name: ci-noir
 
-# Two gates per project:
-#   - `aztec-nargo check` — full typecheck against the project's Nargo.toml deps.
-#   - `aztec-nargo test`  — runs any `#[test]` functions (currently zero, but the
-#                           gate is in place for when they're added).
-#
-# Pinned to the same nightly the workspace deps + Nargo.toml `tag` use, so the
-# noir frontend can resolve `aztec = { git = …, tag = "v4.3.0" }`.
-
 on:
   pull_request:
     paths:
@@ -39,18 +31,16 @@ jobs:
         with:
           install-node: "false"
 
-      - name: aztec-nargo check + test (per project)
-        # Iterate every noir project alongside the bootstrap script, mirroring
-        # `noir-projects/bootstrap.sh format`. `--silence-warnings` keeps the
-        # contract's aztec-macro deprecation chatter out of the log (it's
-        # otherwise loud and irrelevant to the gate).
+      - name: nargo check
         run: |
           set -euo pipefail
           for proj in noir-projects/*/; do
             if [ -f "$proj/Nargo.toml" ]; then
               echo "==> aztec-nargo check ($proj)"
               (cd "$proj" && aztec-nargo check --silence-warnings)
-              echo "==> aztec-nargo test ($proj)"
-              (cd "$proj" && aztec-nargo test)
             fi
           done
+
+      - name: nargo test
+        working-directory: noir-projects
+        run: ./bootstrap.sh test
