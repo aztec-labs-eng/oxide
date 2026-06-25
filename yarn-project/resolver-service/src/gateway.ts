@@ -74,6 +74,8 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   const recipientHash = bytesToHex(deriveRecipientHash(sharedSecret, userL2Address).toBuffer());
   const recoveryAddress = deriveRecoveryAddress(userPublicKey, sharedSecret).toString() as Address;
 
+  // TODO(GK-740): Move proving behind a prover interface (e.g. a Lambda-backed prover) so it scales independently of
+  // the gateway. See https://linear.app/aztec-labs/issue/GK-740
   const { proof, publicInputs } = await generateResolutionProof({
     day,
     nonce,
@@ -118,7 +120,12 @@ function clientIp(req: IncomingMessage): string {
   return req.socket.remoteAddress ?? 'unknown';
 }
 
-/** Parses `{sender}` / `{data}` out of an EIP-3668 GET (`/{sender}/{data}.json`) or POST body. */
+/**
+ * Parses `{sender}` / `{data}` out of an EIP-3668 GET (`/{sender}/{data}.json`) or POST body.
+ *
+ * TODO(GK-740): For prod replace this hand-rolled parsing with a standard framework with more validation, e.g. Express
+ * + body-parser. See https://linear.app/aztec-labs/issue/GK-740
+ */
 async function parseRequest(req: IncomingMessage): Promise<{ sender: Hex; data: Hex }> {
   if (req.method === 'GET') {
     const segments = (req.url ?? '').split('/').filter(s => s.length > 0);

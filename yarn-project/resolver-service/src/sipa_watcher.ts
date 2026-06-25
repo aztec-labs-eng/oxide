@@ -141,6 +141,9 @@ export class SIPAWatcher {
   async #scanTransfers(sipas: Address[], from: bigint, to: bigint): Promise<Address[]> {
     const { config, publicClient } = this.deps;
     const funded = new Set<Address>();
+    // TODO(GK-740): This per-SIPA `to:` filter will hit provider query limits in prod. Instead watch all Transfer
+    // events from all deposit tokens into a SQL table and join the SIPA table against it.
+    // See https://linear.app/aztec-labs/issue/GK-740
     for (let lo = from; lo <= to; lo += config.logScanWindow) {
       const hi = lo + config.logScanWindow - 1n > to ? to : lo + config.logScanWindow - 1n;
       for (const token of config.depositTokens) {

@@ -81,9 +81,13 @@ export async function deployResolverStack(params: {
   const { deployerWallet, publicClient, deployer, domainOwner } = params;
   const verifierAddress = await deployResolverVerifier(deployerWallet, publicClient);
   const depositPoolAddress = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
-  const depositFeeStoreAddress = await deployContract(deployerWallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, [
-    deployer.address,
-  ]);
+  const depositFeeStoreAddress = await deployContract(
+    deployerWallet,
+    publicClient,
+    DepositFeeStoreAbi,
+    DepositFeeStoreBytecode,
+    [deployer.address],
+  );
   const registryAddress = await deployRegistry(deployerWallet, publicClient, verifierAddress, domainOwner.address);
   return { verifierAddress, depositPoolAddress, depositFeeStoreAddress, registryAddress };
 }

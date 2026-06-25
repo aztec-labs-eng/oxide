@@ -38,6 +38,8 @@ export type ResolutionRecord = {
 /** Days to keep behind the current day before pruning stale nonce counters and never-funded resolutions. */
 const EXPIRATION_TIME_DAYS = 1;
 
+// TODO(GK-740): Replace this LMDB-backed store (or front it with an interface) with a SQL DB (or some other scalable
+// db) for production so state is shared across instances. See https://linear.app/aztec-labs/issue/GK-740
 export class ResolverStore {
   private constructor(
     private readonly store: AztecLMDBStoreV2,

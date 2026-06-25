@@ -10,6 +10,9 @@ type Allowance = { remaining: number; lastSeenMs: number };
  * continuously up to `requestsPerHour`. A pair can spend the whole hour's worth in one burst and then waits for it to
  * trickle back. The allowance is fractional, so a pair is rejected until at least one whole request has accrued. State
  * is in memory, so a restart restores every pair to a full allowance.
+ *
+ * TODO(GK-740): Extract a `RateLimiter` interface and rename this to `InMemoryRateLimiter`; back it with Redis so the
+ * allowance is shared across instances. See https://linear.app/aztec-labs/issue/GK-740
  */
 export class RateLimiter {
   private readonly allowances = new Map<string, Allowance>();
