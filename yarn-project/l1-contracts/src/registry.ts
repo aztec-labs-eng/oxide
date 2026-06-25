@@ -151,49 +151,21 @@ export async function predictDepositAddress(
   } as any)) as Address;
 }
 
-export type RegistryUser = {
-  nameHash: Hex;
-  l2Address: Hex;
-  rollupVersion: bigint;
-  stealthPublicKey: K1PointArg;
-  resolver: Address;
-};
-export type RegistryResolver = {
-  stealthPublicKey: K1PointArg;
-  url: string;
-  depositPool: Address;
-  depositFeeStore: Address;
-};
-
-/** `nameHash → userIdentifier`. Zero when the name is unregistered. */
-export async function readUserIdentifier(publicClient: PublicClient, registry: Address, nameHash: Hex): Promise<Hex> {
+/** `nameHash → account address`. Zero when the name is unregistered. */
+export async function readUserAddress(publicClient: PublicClient, registry: Address, nameHash: Hex): Promise<Address> {
   return (await publicClient.readContract({
     address: registry,
     abi: RegistryAbi,
-    functionName: 'userIdentifiers',
+    functionName: 'userByNameHash',
     args: [nameHash],
-  } as any)) as Hex;
-}
-
-export async function readUser(
-  publicClient: PublicClient,
-  registry: Address,
-  userIdentifier: Hex,
-): Promise<RegistryUser> {
-  const [nameHash, l2Address, rollupVersion, stealthPublicKey, resolver] = (await publicClient.readContract({
-    address: registry,
-    abi: RegistryAbi,
-    functionName: 'users',
-    args: [userIdentifier],
-  } as any)) as [Hex, Hex, bigint, K1PointArg, Address];
-  return { nameHash, l2Address, rollupVersion, stealthPublicKey, resolver };
+  } as any)) as Address;
 }
 
 export async function readResolver(
   publicClient: PublicClient,
   registry: Address,
   resolver: Address,
-): Promise<RegistryResolver> {
+): Promise<ResolverSignupArg> {
   const [stealthPublicKey, url, depositPool, depositFeeStore] = (await publicClient.readContract({
     address: registry,
     abi: RegistryAbi,

@@ -63,10 +63,10 @@ function decodeNameHash(callData: Hex): Hex {
 export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): Promise<Hex> {
   const { config, store, publicClient } = deps;
 
-  const { userIdentifier, user, resolver } = await readRegistration(publicClient, config.registryAddress, nameHash);
+  const { userAddress, user, resolver } = await readRegistration(publicClient, config.registryAddress, nameHash);
 
   const day = dayFromTimestamp((await publicClient.getBlock()).timestamp);
-  const nonce = await store.nextNonce(userIdentifier, day);
+  const nonce = await store.nextNonce(userAddress, day);
 
   const userPublicKey = new Secp256k1Point(user.stealthPublicKey.x, user.stealthPublicKey.y);
   const userL2Address = AztecAddress.fromString(user.l2Address);
