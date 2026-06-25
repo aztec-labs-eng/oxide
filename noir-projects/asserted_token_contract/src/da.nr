@@ -14,6 +14,10 @@ use aztec::{
     },
     utils::array::subarray,
 };
+use oxide_lib::constants::{
+    TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG, TEE_REQUIRED_NULLIFIERS_DA_TAG,
+    TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
+};
 
 // We need to subtract 1 for the DA tag.
 global DA_COMPONENT_LOG_PAYLOAD_LENGTH: u32 = PRIVATE_LOG_CIPHERTEXT_LEN - 1;
@@ -30,21 +34,15 @@ global MAX_WITHDRAWAL_MESSAGE_HASH_PRIVATE_LOGS: u32 = (
 
 global TEE_NOTES_DA_COMPONENT_CAPSULE_KEY: Field =
     sha256_to_field("oxideTeeNotesCapsuleKey".as_bytes());
-global TEE_NOTES_DA_TAG: Field = sha256_to_field("oxideTeeNotes".as_bytes());
 
 global TEE_REQUIRED_NULLIFIERS_DA_COMPONENT_CAPSULE_KEY: Field =
     sha256_to_field("oxideTeeRequiredNullifiersCapsuleKey".as_bytes());
-global TEE_REQUIRED_NULLIFIERS_DA_TAG: Field =
-    sha256_to_field("oxideTeeRequiredNullifiers".as_bytes());
 
 global TEE_METADATA_DA_COMPONENT_CAPSULE_KEY: Field =
     sha256_to_field("oxideTeeMetadataCapsuleKey".as_bytes());
-pub global TEE_METADATA_DA_TAG: Field = sha256_to_field("oxideTeeMetadata".as_bytes());
 
 global TEE_WITHDRAWAL_MESSAGE_HASHES_DA_COMPONENT_CAPSULE_KEY: Field =
     sha256_to_field("oxideTeeWithdrawalMessageHashesCapsuleKey".as_bytes());
-pub global TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG: Field =
-    sha256_to_field("oxideTeeWithdrawalMessageHashes".as_bytes());
 
 pub unconstrained fn prepare_tee_notes_da_component_logs(
     address: AztecAddress,

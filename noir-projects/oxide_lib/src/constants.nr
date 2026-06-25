@@ -1,0 +1,66 @@
+//! Single source of truth for constants shared across Noir, TypeScript, and Solidity.
+//!
+//! `yarn-project/oxide-lib/scripts/gen_constants.mjs` parses this file and regenerates
+//! `yarn-project/oxide-lib/src/oxide_constants.gen.ts` and `l1-contracts/src/generated/OxideConstants.gen.sol`.
+//! Edit values here only; never hand-edit the generated files.
+
+use aztec::hash::compute_secret_hash;
+use aztec::protocol::hash::sha256_to_field;
+
+// Domain separators for the per-flow refund authorization signatures (poseidon2 separators).
+pub global DOM_SEP__UNPROCESSED_DEPOSIT_AUTH: u32 = 0xF40C5D55;
+pub global DOM_SEP__FROZEN_NOTES_AUTH: u32 = 0xF0E1AC72;
+pub global DOM_SEP__FROZEN_DEPOSIT_AUTH: u32 = 0xF302E55A;
+
+// Domain bytes prepended to TEE-signed preimages so a signature for one operation cannot be replayed as another.
+pub global TEE_SIG_DOMAIN_NOTE: u8 = 0;
+pub global TEE_SIG_DOMAIN_WITHDRAWAL: u8 = 1;
+pub global TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED: u8 = 2;
+pub global TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND: u8 = 3;
+pub global TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND: u8 = 4;
+pub global TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND: u8 = 5;
+
+// Offchain effect tags, one per balance-invariant term.
+pub global NULLIFICATION_EFFECT_TYPE: u8 = 1;
+pub global INSERTION_EFFECT_TYPE: u8 = 2;
+pub global WITHDRAWAL_EFFECT_TYPE: u8 = 3;
+pub global CLAIM_EFFECT_TYPE: u8 = 4;
+
+// Storage slots in `asserted_token_contract::Storage`; must match the `#[storage]` macro layout.
+pub global BALANCES_STORAGE_SLOT: Field = 3;
+pub global APPROVED_SIGNERS_STORAGE_SLOT: Field = 4;
+
+// Oxide L1 -> L2 messages use a constant zero secret; L1 escrows under its hash.
+pub global CONSTANT_SECRET: Field = 0;
+pub global PORTAL_CONSTANT_SECRET_HASH: Field = compute_secret_hash(CONSTANT_SECRET);
+
+// Frozen-notes refund sizing and the verifier public-input counts the L1 portal rebuilds.
+pub global MAX_FROZEN_NOTES_PER_REFUND: u32 = 10;
+pub global FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT: u32 = MAX_FROZEN_NOTES_PER_REFUND + 7;
+pub global FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT: u32 = 8;
+pub global UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT: u32 = 10;
+
+// DA component tags: sha256-to-field of stable labels identifying each private-log payload.
+pub global TEE_NOTES_DA_TAG: Field = sha256_to_field("oxideTeeNotes".as_bytes());
+pub global TEE_REQUIRED_NULLIFIERS_DA_TAG: Field =
+    sha256_to_field("oxideTeeRequiredNullifiers".as_bytes());
+pub global TEE_METADATA_DA_TAG: Field = sha256_to_field("oxideTeeMetadata".as_bytes());
+pub global TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG: Field =
+    sha256_to_field("oxideTeeWithdrawalMessageHashes".as_bytes());
+pub global WITHDRAWAL_PUBLISHING_TAG: Field = sha256_to_field("withdrawalPublishing".as_bytes());
+
+// Stealth recipient hash domain. `DOMAIN_MAGIC` spells "OXIDE_BRIDGE_V1\0".
+pub global DOMAIN_MAGIC: [u8; 16] = [
+    0x4f, 0x58, 0x49, 0x44, 0x45, 0x5f, 0x42, 0x52, 0x49, 0x44, 0x47, 0x45, 0x5f, 0x56, 0x31, 0x00,
+];
+pub global DOM_SEP__STEALTH_K: Field = sha256_to_field("OXIDE_STEALTH_RESOLUTION".as_bytes());
+/// `MAX_NONCE` is the upper bound on nonces per (resolver, recipient, day).
+pub global MAX_NONCE: u32 = 1_000_000;
+
+// secp256k1 curve parameters, each split big-endian into two u128 limbs.
+// n (order) = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE BAAEDCE6AF48A03BBFD25E8CD0364141
+pub global N_HI: u128 = 0xfffffffffffffffffffffffffffffffe;
+pub global N_LO: u128 = 0xbaaedce6af48a03bbfd25e8cd0364141;
+// p (base field prime) = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
+pub global P_HI: u128 = 0xffffffffffffffffffffffffffffffff;
+pub global P_LO: u128 = 0xfffffffffffffffffffffffefffffc2f;

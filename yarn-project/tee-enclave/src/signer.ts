@@ -12,7 +12,6 @@ import { computeAddress, derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys
 import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
-import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/constants.js';
 import {
   extractMetadata,
   extractRequiredNullifiers,
@@ -34,6 +33,7 @@ import {
   verifyNullifierNonMembership,
   verifyPublicDataMembership,
 } from '@oxide/oxide-lib/membership.js';
+import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import {
   computeFrozenDepositRefundAuthMessage,
   computeFrozenNotesRefundAuthMessage,

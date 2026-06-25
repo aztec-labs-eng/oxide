@@ -1,16 +1,15 @@
 import { Fr } from '@aztec/aztec.js/fields';
 import { MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX } from '@aztec/constants';
-import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { BlockHash } from '@aztec/stdlib/block';
 import type { TxEffect } from '@aztec/stdlib/tx';
 
+import {
+  TEE_METADATA_DA_TAG,
+  TEE_NOTES_DA_TAG,
+  TEE_REQUIRED_NULLIFIERS_DA_TAG,
+  TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
+} from './oxide_constants.gen.js';
 import { TEEMetadata } from './types.js';
-
-/** DA tags: must match those in `contracts/app/asserted_token_contract/src/da.nr`. */
-const TEE_NOTES_DA_TAG = sha256ToField([Buffer.from('oxideTeeNotes')]);
-const TEE_REQUIRED_NULLIFIERS_DA_TAG = sha256ToField([Buffer.from('oxideTeeRequiredNullifiers')]);
-const TEE_METADATA_DA_TAG = sha256ToField([Buffer.from('oxideTeeMetadata')]);
-const TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG = sha256ToField([Buffer.from('oxideTeeWithdrawalMessageHashes')]);
 
 /** Layout of each private log carrying a DA component (mirrors da.nr):
  *   fields[0]: note tagging (unused here)
@@ -56,19 +55,19 @@ function findAllTaggedDaComponents(effect: TxEffect, daTag: Fr): Fr[] {
 
 /** Returns up to MAX_NOTE_HASHES_PER_TX tee notes from the effect. */
 export function extractTeeNotes(effect: TxEffect): Fr[] {
-  const allTeeNotes = findAllTaggedDaComponents(effect, TEE_NOTES_DA_TAG);
+  const allTeeNotes = findAllTaggedDaComponents(effect, new Fr(TEE_NOTES_DA_TAG));
   return allTeeNotes.slice(0, MAX_NOTE_HASHES_PER_TX);
 }
 
 /** Returns up to MAX_NULLIFIERS_PER_TX required nullifiers from the effect. */
 export function extractRequiredNullifiers(effect: TxEffect): Fr[] {
-  const allRequiredNullifiers = findAllTaggedDaComponents(effect, TEE_REQUIRED_NULLIFIERS_DA_TAG);
+  const allRequiredNullifiers = findAllTaggedDaComponents(effect, new Fr(TEE_REQUIRED_NULLIFIERS_DA_TAG));
   return allRequiredNullifiers.slice(0, MAX_NULLIFIERS_PER_TX);
 }
 
 /** Returns up to MAX_L2_TO_L1_MSGS_PER_TX withdrawal message hashes from the effect. */
 export function extractWithdrawalMessageHashes(effect: TxEffect): Fr[] {
-  const allWithdrawalMessageHashes = findAllTaggedDaComponents(effect, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG);
+  const allWithdrawalMessageHashes = findAllTaggedDaComponents(effect, new Fr(TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG));
   return allWithdrawalMessageHashes.slice(0, MAX_L2_TO_L1_MSGS_PER_TX);
 }
 
@@ -76,7 +75,7 @@ export function extractWithdrawalMessageHashes(effect: TxEffect): Fr[] {
  *  in `types.ts` and `da::TEEMetadata` in the L2 contract: each k1 coordinate is split into a
  *  (hi, lo) pair of 128-bit-bounded fields, followed by the anchor block hash. */
 export function extractMetadata(effect: TxEffect): TEEMetadata {
-  const index = findTaggedDaComponentIndex(effect, TEE_METADATA_DA_TAG);
+  const index = findTaggedDaComponentIndex(effect, new Fr(TEE_METADATA_DA_TAG));
   const fields = effect.privateLogs[index].fields;
   const [pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash] = fields.slice(
     DA_PAYLOAD_OFFSET,

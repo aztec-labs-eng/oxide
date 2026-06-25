@@ -24,15 +24,11 @@ use aztec::{
     state_vars::{Map, PublicMutable, StateVariable},
 };
 
-// Domain separator for TEE signatures. Prepended to the signed preimage so a signature produced
-// for a note attestation cannot be reused as an withdrawal attestation (or vice versa). Mirrors
-// TEE_SIG_DOMAIN_[NOTE|WITHDRAWAL] in yarn-project/tee-enclave/src/digest.ts - keep in sync.
-pub global TEE_SIG_DOMAIN_NOTE: Field = 0;
-pub global TEE_SIG_DOMAIN_WITHDRAWAL: Field = 1;
+use oxide_lib::constants::{APPROVED_SIGNERS_STORAGE_SLOT, TEE_SIG_DOMAIN_NOTE};
 
 #[derive(Deserialize, Eq, Serialize)]
 struct TeeSignedData {
-    domain: Field,
+    domain: u8,
     anchor_block_hash: Field,
     token_address: AztecAddress,
     signed_commitment: Field,
@@ -72,7 +68,7 @@ impl DAComponents {
 
 fn validate_signature(
     signature: Signature,
-    domain: Field,
+    domain: u8,
     contract_address: AztecAddress,
     signed_commitment: Field,
     da_components: DAComponents,
@@ -182,12 +178,10 @@ fn validate_withdrawal_message_hashes_in_l2_to_l1_msgs<let N: u32>(
     valid
 }
 
-global APPROVED_SIGNERS_SLOT: Field = 4;
-
 unconstrained fn validate_signer_registration(metadata: TEEMetadata) -> bool {
     let util_ctx = UtilityContext::new();
     let approved_signers: Map<Field, PublicMutable<bool, UtilityContext>, UtilityContext> =
-        Map::new(util_ctx, APPROVED_SIGNERS_SLOT);
+        Map::new(util_ctx, APPROVED_SIGNERS_STORAGE_SLOT);
     let signer_key = poseidon2_hash([
         metadata.pub_key_x_hi,
         metadata.pub_key_x_lo,

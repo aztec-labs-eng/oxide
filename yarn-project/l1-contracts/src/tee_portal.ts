@@ -188,10 +188,6 @@ export class TEEPortalContract {
   getAttestationMaxAge(): Promise<bigint> {
     return this.portal.read.TEE_ATTESTATION_MAX_AGE();
   }
-  @memoize
-  async getConstantSecretHash(): Promise<Buffer32> {
-    return Buffer32.fromString(await this.portal.read.CONSTANT_SECRET_HASH());
-  }
 
   // ─── current state ─────────────────────────────────────────────────────────────────────────
 

@@ -8,6 +8,11 @@ import { Fr } from '@aztec/foundation/curves/bn254';
 import { GrumpkinScalar, Point } from '@aztec/foundation/curves/grumpkin';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
+import {
+  DOM_SEP__FROZEN_DEPOSIT_AUTH,
+  DOM_SEP__FROZEN_NOTES_AUTH,
+  DOM_SEP__UNPROCESSED_DEPOSIT_AUTH,
+} from './oxide_constants.gen.js';
 import type { GrumpkinPoseidonSignature } from './types.js';
 
 const TWO_POW_128 = 1n << 128n;
@@ -16,13 +21,6 @@ const TWO_POW_128 = 1n << 128n;
  * Domain-separation tag from `noir-lang/schnorr`.
  */
 const SCHNORR_CHALLENGE_DST = Fr.fromString('0x024c76938ed06b8ec1d9094b1013d190baa4011372f0604643bda812a63b832e');
-
-/**
- * Domain separators for different kinds of auth messages of different refund flows.
- */
-export const DOM_SEP__UNPROCESSED_DEPOSIT_AUTH = 0xf40c5d55;
-export const DOM_SEP__FROZEN_NOTES_AUTH = 0xf0e1ac72;
-export const DOM_SEP__FROZEN_DEPOSIT_AUTH = 0xf302e55a;
 
 export function computeUnprocessedDepositRefundAuthMessage(messageHash: Fr, l1Recipient: EthAddress): Promise<Fr> {
   return poseidon2HashWithSeparator([messageHash, l1Recipient.toField()], DOM_SEP__UNPROCESSED_DEPOSIT_AUTH);

@@ -9,7 +9,7 @@ use aztec::{
     },
 };
 
-global WITHDRAWAL_PUBLISHING_TAG: Field = sha256_to_field("withdrawalPublishing".as_bytes());
+use oxide_lib::constants::WITHDRAWAL_PUBLISHING_TAG;
 
 pub fn publish_withdrawal(
     context: &mut PrivateContext,

@@ -14,12 +14,10 @@ use bignum::Secp256k1_Fr;
 use oxide_lib::content_hash::compute_stealth_recipient_hash;
 
 use crate::helpers::{
-    DOM_SEP__STEALTH_K, field_digest_to_scalar, fields_to_be_bytes, K1Point, K1Scalar,
-    point_to_be_bytes, secp256k1_point_to_eth_address,
+    field_digest_to_scalar, fields_to_be_bytes, K1Point, K1Scalar, point_to_be_bytes,
+    secp256k1_point_to_eth_address,
 };
-
-/// Upper bound on nonces per (resolver, recipient, day).
-pub global MAX_NONCE: u32 = 1_000_000;
+use oxide_lib::constants::{DOM_SEP__STEALTH_K, MAX_NONCE};
 
 struct ResolutionPublicInputs {
     recipient_hash: Field,
