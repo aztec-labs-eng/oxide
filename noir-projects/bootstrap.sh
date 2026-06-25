@@ -106,6 +106,15 @@ test_cmd() {
   require_nargo
   require_aztec
 
+  # TXE `deploy` loads each contract's compiled artifact from its target/, produced by `aztec compile` (not by `nargo
+  # test`). Build the contracts up front so a fresh clone (e.g. CI) has the artifacts before any test deploys them.
+  # Doing full noir-project build here would be unnecessarily heavy so we compile just the contracts.
+  for proj in */; do
+    [ -f "$proj/Nargo.toml" ] || continue
+    [ "$(pkg_type "${proj%/}")" = "contract" ] || continue
+    build_contract "${proj%/}"
+  done
+
   # Launch TXE
   export LOG_LEVEL="${LOG_LEVEL:-error}"
   if [ -f "$AZTEC_CLI" ]; then
@@ -113,8 +122,10 @@ test_cmd() {
   else
     "$AZTEC_BIN" start --txe --port 8081 &
   fi
-  local txe_pid=$!
-  trap 'kill $txe_pid &>/dev/null || true' EXIT
+  # Not `local`: the EXIT trap fires at global scope after this function returns, so a function-scoped
+  # txe_pid would be unbound there under `set -u`.
+  txe_pid=$!
+  trap 'kill "${txe_pid:-}" &>/dev/null || true' EXIT
   while ! nc -z 127.0.0.1 8081 &>/dev/null; do sleep 0.2; done
   export NARGO_FOREIGN_CALL_TIMEOUT=300000
 
