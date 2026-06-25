@@ -1,6 +1,6 @@
 import { AztecAsyncMap } from '@aztec/kv-store';
 
-import { MAX_NONCE } from '@oxide/resolver-lib/resolution.js';
+import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import type { Address, Hex } from 'viem';

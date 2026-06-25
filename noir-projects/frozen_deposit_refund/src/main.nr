@@ -6,7 +6,7 @@ use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 
 use schnorr::assert_valid_signature;
 
-use asserted_token_lib::content_hash::{CONSTANT_SECRET, get_claim_content_hash};
+use asserted_token_lib::content_hash::get_claim_content_hash;
 use aztec::{
     hash::{compute_l1_to_l2_message_hash, compute_l1_to_l2_message_nullifier, compute_secret_hash},
     protocol::{
@@ -22,7 +22,7 @@ use aztec::{
 use refund_lib::assert_block_header_is_frozen_archive_tip;
 
 // Domain separator for the per-message authorization signature under `tpk_m`.
-pub global DOM_SEP__FROZEN_DEPOSIT_AUTH: u32 = 0xF302E55A;
+use oxide_lib::constants::{CONSTANT_SECRET, DOM_SEP__FROZEN_DEPOSIT_AUTH};
 
 fn main(
     // ===== Public inputs =====

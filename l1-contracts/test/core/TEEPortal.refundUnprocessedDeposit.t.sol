@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
+import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {TEEPortal} from "@core/TEEPortal.sol";
@@ -224,7 +225,7 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
     bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
       p.recipient, p.amount, p.processorTip, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
     );
-    assertEq(publicInputs.length, portal.UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT());
+    assertEq(publicInputs.length, OxideConstants.UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
     assertEq(publicInputs[0], bytes32(block.chainid));
     assertEq(publicInputs[1], bytes32(portal.ROLLUP_VERSION()));
     assertEq(publicInputs[2], bytes32(uint256(uint160(address(portal)))));

@@ -81,6 +81,9 @@ generate_verifier() {
 
 generate() {
   ensure_node_modules
+  # Regenerate the TS + Solidity mirrors of constants.nr
+  echo "==> Generating shared constants (OxideConstants.gen.sol + oxide_constants.gen.ts)"
+  node "$ROOT/yarn-project/oxide-lib/scripts/gen_constants.mjs"
   generate_verifier \
     "${FROZEN_NOTES_REFUND_VK:-$ROOT/noir-projects/frozen_notes_refund/target/keys/vk}" \
     src/generated/FrozenNotesRefundVerifier.sol \

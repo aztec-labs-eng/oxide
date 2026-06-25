@@ -23,8 +23,8 @@ export default [
     '**/scripts/**',
     'eslint.config.js',
     'eslint.config.*.js',
-    // Auto-generated ABI bindings under @oxide/l1-contracts.
     '**/src/abis/**',
+    '**/src/oxide_constants.gen.ts',
   ]),
   ...tseslint.config({
     extends: [

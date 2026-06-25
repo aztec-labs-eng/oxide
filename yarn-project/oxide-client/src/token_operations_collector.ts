@@ -9,6 +9,12 @@ import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { type BlockHeader, OFFCHAIN_MESSAGE_IDENTIFIER, type OffchainEffect, TxHash } from '@aztec/stdlib/tx';
 
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
+import {
+  CLAIM_EFFECT_TYPE,
+  INSERTION_EFFECT_TYPE,
+  NULLIFICATION_EFFECT_TYPE,
+  WITHDRAWAL_EFFECT_TYPE,
+} from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type {
   DepositClaim,
   K1NoteSignature,
@@ -20,11 +26,6 @@ import type {
 
 import { produceAncestorEffectsHints } from './produce_ancestor_effects_hints.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';
-
-const NULLIFICATION_EFFECT_TYPE = 1;
-const INSERTION_EFFECT_TYPE = 2;
-const WITHDRAWAL_EFFECT_TYPE = 3;
-const CLAIM_EFFECT_TYPE = 4;
 
 /**
  * Mirror of `NoteStage` from `aztec-nr/aztec/src/note/note_metadata.nr`. A nullification

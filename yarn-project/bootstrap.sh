@@ -24,6 +24,8 @@ function build {
   echo "→ Installing yarn deps"
   corepack enable
   yarn install
+  echo "→ Generating shared constants (oxide_constants.gen.ts + OxideConstants.gen.sol)"
+  (cd oxide-lib && node scripts/gen_constants.mjs)
   # `@oxide/l1-contracts` has gitignored auto-generated `as const` ABI files (src/abis/*.ts)
   # produced from foundry's `out/`. Run its `generate` step before tsc walks the workspaces so
   # those files exist on a fresh checkout.

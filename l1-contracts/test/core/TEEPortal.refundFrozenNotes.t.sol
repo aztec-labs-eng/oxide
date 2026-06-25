@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {TEEPortal} from "@core/TEEPortal.sol";
 import {Decoder} from "@core/lib/Decoder.sol";
 import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
@@ -36,7 +37,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.recipient, p.amount, p.processorTip, nullifiers);
-    assertEq(publicInputs.length, portal.FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT());
+    assertEq(publicInputs.length, OxideConstants.FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT);
     assertEq(publicInputs[0], bytes32(block.chainid));
     assertEq(publicInputs[1], bytes32(portal.ROLLUP_VERSION()));
     assertEq(publicInputs[2], portal.$l2Portal());
@@ -47,7 +48,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     assertEq(publicInputs[7], nullifiers[0]);
     assertEq(publicInputs[8], nullifiers[1]);
     assertEq(publicInputs[9], bytes32(0));
-    assertEq(publicInputs[portal.FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT() - 1], bytes32(0));
+    assertEq(publicInputs[OxideConstants.FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT - 1], bytes32(0));
     frozenNotesRefundVerifier.setExpected(proof, publicInputs);
 
     underlying.mint(address(portal), p.amount);
@@ -116,7 +117,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
   {
     // it should revert
     WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32[] memory nullifiers = new bytes32[](portal.MAX_FROZEN_NOTES_PER_REFUND() + 1);
+    bytes32[] memory nullifiers = new bytes32[](OxideConstants.MAX_FROZEN_NOTES_PER_REFUND + 1);
     bytes memory proof = hex"c0ffee";
     bytes memory sig;
 

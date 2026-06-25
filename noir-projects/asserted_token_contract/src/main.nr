@@ -20,7 +20,7 @@ pub contract AssertedToken {
         da::{
             load_tee_metadata_da_capsule, prepare_tee_notes_da_component_logs,
             prepare_tee_required_nullifiers_da_component_logs,
-            prepare_tee_withdrawal_message_hashes_da_component_logs, TEE_METADATA_DA_TAG,
+            prepare_tee_withdrawal_message_hashes_da_component_logs,
         },
         delivery::deliver_note,
         effects::{emit_claim_effect, emit_nullification_effect},
@@ -29,8 +29,7 @@ pub contract AssertedToken {
         withdrawal::publish_withdrawal,
     };
     use asserted_token_lib::content_hash::{
-        CONSTANT_SECRET, get_claim_content_hash, get_register_signer_content_hash,
-        get_withdraw_content_hash,
+        get_claim_content_hash, get_register_signer_content_hash, get_withdraw_content_hash,
     };
     use aztec::{
         authwit::auth::assert_current_call_valid_authwit,
@@ -52,6 +51,7 @@ pub contract AssertedToken {
     };
     use compressed_string::FieldCompressedString;
     use contract_instance_registry::ContractInstanceRegistry;
+    use oxide_lib::constants::{CONSTANT_SECRET, TEE_METADATA_DA_TAG};
     use publisher_contract::sipa_note::SIPANote;
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;

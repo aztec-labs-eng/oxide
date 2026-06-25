@@ -6,3 +6,5 @@
 */abis/**
 # @oxide/noir-contracts.js: entire src/ is @aztec/builder codegen output.
 noir-contracts.js/src/**
+# Constants mirror generated from noir-projects/oxide_lib/src/constants.nr.
+**/src/oxide_constants.gen.ts

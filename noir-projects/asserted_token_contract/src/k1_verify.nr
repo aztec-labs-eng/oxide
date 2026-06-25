@@ -10,11 +10,7 @@
 //!   - r == 0, s == 0, r >= n, or s >= n (where n is the curve order)
 
 use aztec::protocol::traits::{Deserialize, Packable, Serialize};
-
-// secp256k1 curve order n, split big-endian into two u128 limbs.
-//   n = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE BAAEDCE6AF48A03BBFD25E8CD0364141
-global N_HI: u128 = 0xfffffffffffffffffffffffffffffffe;
-global N_LO: u128 = 0xbaaedce6af48a03bbfd25e8cd0364141;
+use oxide_lib::constants::{N_HI, N_LO};
 
 fn lt_u256(a_hi: u128, a_lo: u128, b_hi: u128, b_lo: u128) -> bool {
     (a_hi < b_hi) | ((a_hi == b_hi) & (a_lo < b_lo))
