@@ -1,7 +1,7 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
-import { CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { jest } from '@jest/globals';
 
@@ -292,7 +292,7 @@ describe('e2e_oxide_portal', () => {
       // https://linear.app/aztec-labs/issue/F-763.
       let portal: Portal;
 
-      const OVER_CAP = CAP + 1n;
+      const OVER_CAP = TX_AMOUNT_CAP + 1n;
 
       beforeAll(async () => {
         portal = await factory.deployPortal({ mintAmount: OVER_CAP });
@@ -306,14 +306,14 @@ describe('e2e_oxide_portal', () => {
         'transfers at the cap, leaving a single sub-cap change note',
         async () => {
           // Spending the cap out of an over-cap deposit yields one recipient note at the cap and one change note of
-          // `OVER_CAP - CAP`, both within the cap.
-          const result = await portal.transferOps(alice, bob, CAP).submit(alice);
+          // `OVER_CAP - TX_AMOUNT_CAP`, both within the cap.
+          const result = await portal.transferOps(alice, bob, TX_AMOUNT_CAP).submit(alice);
 
           expect(result.tokenOperation.deposits).toHaveLength(1);
           // Bob's note plus Alice's single change note.
           expect(result.tokenOperation.createdNotes).toHaveLength(2);
-          expect(await portal.getPrivateBalance(bob)).toBe(CAP);
-          expect(await portal.getPrivateBalance(alice)).toBe(OVER_CAP - CAP);
+          expect(await portal.getPrivateBalance(bob)).toBe(TX_AMOUNT_CAP);
+          expect(await portal.getPrivateBalance(alice)).toBe(OVER_CAP - TX_AMOUNT_CAP);
         },
         TIMEOUT,
       );

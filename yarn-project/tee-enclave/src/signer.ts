@@ -33,7 +33,7 @@ import {
   verifyNullifierNonMembership,
   verifyPublicDataMembership,
 } from '@oxide/oxide-lib/membership.js';
-import { CAP, MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { MAX_FROZEN_NOTES_PER_REFUND, TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import {
   computeFrozenDepositRefundAuthMessage,
   computeFrozenNotesRefundAuthMessage,
@@ -350,8 +350,8 @@ export class LocalTeeSigner implements TeeSigner {
     const withdrawalMessageHashes: Fr[] = [];
     let amountWithdrawn = 0n;
     for (const withdrawal of withdrawals) {
-      if (withdrawal.amount > CAP) {
-        throw new Error(`Individual withdrawal amount ${withdrawal.amount} exceeds cap ${CAP}`);
+      if (withdrawal.amount > TX_AMOUNT_CAP) {
+        throw new Error(`Individual withdrawal amount ${withdrawal.amount} exceeds cap ${TX_AMOUNT_CAP}`);
       }
       withdrawalMessageHashes.push(computeWithdrawMessageHash(portal, withdrawal));
       amountWithdrawn += withdrawal.amount;
@@ -495,8 +495,8 @@ export class LocalTeeSigner implements TeeSigner {
     const amountCreated = operation.createdNotes.reduce((acc, createdNote) => {
       const amount = createdNote.amount.toBigInt();
       // Assert that each note amount doesn't cross per tx limits.
-      if (amount > CAP) {
-        throw new Error(`Created note amount ${amount} exceeds cap ${CAP}`);
+      if (amount > TX_AMOUNT_CAP) {
+        throw new Error(`Created note amount ${amount} exceeds cap ${TX_AMOUNT_CAP}`);
       }
       return acc + amount;
     }, 0n);

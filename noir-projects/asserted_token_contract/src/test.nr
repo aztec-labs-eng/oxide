@@ -3,9 +3,9 @@ use aztec::{
     protocol::address::{AztecAddress, EthAddress},
     test::helpers::test_environment::TestEnvironment,
 };
+use oxide_lib::constants::TX_AMOUNT_CAP;
 
-// One base unit over `CAP` (oxide_lib::constants).
-global OVER_CAP: u128 = 2_500_000_000_000_000_000_001;
+global OVER_CAP: u128 = TX_AMOUNT_CAP + 1;
 
 unconstrained fn setup() -> (TestEnvironment, AztecAddress, AztecAddress, AztecAddress) {
     let mut env = TestEnvironment::new();

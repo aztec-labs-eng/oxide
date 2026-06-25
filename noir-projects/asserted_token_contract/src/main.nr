@@ -52,7 +52,7 @@ pub contract AssertedToken {
     };
     use compressed_string::FieldCompressedString;
     use contract_instance_registry::ContractInstanceRegistry;
-    use oxide_lib::constants::{CAP, CONSTANT_SECRET, TEE_METADATA_DA_TAG};
+    use oxide_lib::constants::{CONSTANT_SECRET, TEE_METADATA_DA_TAG, TX_AMOUNT_CAP};
     use publisher_contract::sipa_note::SIPANote;
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
@@ -177,7 +177,7 @@ pub contract AssertedToken {
     ) {
         assert(from == self.msg_sender(), "caller must be sender");
         assert(processor_tip + prover_tip <= amount, "tips exceed amount");
-        assert(amount <= CAP, "amount exceeds cap");
+        assert(amount <= TX_AMOUNT_CAP, "amount exceeds cap");
 
         let portal = self.storage.portal_address.read();
 
@@ -225,7 +225,7 @@ pub contract AssertedToken {
         // Given that we have the same per tx cap on deposit then by capping the transfer amount to the per-tx cap here
         // we guarantee that a note larger than the cap will never be created. This in turn allows us to safely have
         // the same cap on withdrawals and refunds.
-        assert(amount <= CAP, "amount exceeds per-tx cap");
+        assert(amount <= TX_AMOUNT_CAP, "amount exceeds per-tx cap");
 
         let change = self.internal._subtract_balance(
             from,

@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { BlockHeader } from '@aztec/stdlib/tx';
 
-import { CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { NoteData, OutboxWithdrawal, PortalContext, TokenOperation } from '@oxide/oxide-lib/types.js';
 
 import { describe, expect, it } from '@jest/globals';
@@ -45,25 +45,25 @@ describe('LocalTeeSigner cap enforcement', () => {
   });
 
   it('rejects a created note one base-unit over the cap', async () => {
-    await expect(signer.signTokenOperation(operation({ createdNotes: [createdNote(CAP + 1n)] }))).rejects.toThrow(
-      /exceeds cap/,
-    );
+    await expect(
+      signer.signTokenOperation(operation({ createdNotes: [createdNote(TX_AMOUNT_CAP + 1n)] })),
+    ).rejects.toThrow(/exceeds cap/);
   });
 
   it('rejects a withdrawal one base-unit over the cap', async () => {
-    await expect(signer.signTokenOperation(operation({ withdrawals: [withdrawal(CAP + 1n)] }))).rejects.toThrow(
-      /exceeds cap/,
-    );
+    await expect(
+      signer.signTokenOperation(operation({ withdrawals: [withdrawal(TX_AMOUNT_CAP + 1n)] })),
+    ).rejects.toThrow(/exceeds cap/);
   });
 
   it('passes the cap gate for a created note at exactly the cap', async () => {
-    await expect(signer.signTokenOperation(operation({ createdNotes: [createdNote(CAP)] }))).rejects.toThrow(
+    await expect(signer.signTokenOperation(operation({ createdNotes: [createdNote(TX_AMOUNT_CAP)] }))).rejects.toThrow(
       /Balance mismatch/,
     );
   });
 
   it('passes the cap gate for a withdrawal at exactly the cap', async () => {
-    await expect(signer.signTokenOperation(operation({ withdrawals: [withdrawal(CAP)] }))).rejects.toThrow(
+    await expect(signer.signTokenOperation(operation({ withdrawals: [withdrawal(TX_AMOUNT_CAP)] }))).rejects.toThrow(
       /Balance mismatch/,
     );
   });
