@@ -63,6 +63,7 @@ jobs:
               { name: 'e2e: e2e_tipped_withdrawal' },
               { name: 'e2e: e2e_atlatl_oxide_processor' },
               { name: 'e2e: name_resolution' },
+              { name: 'e2e: resolver_service' },
               { name: 'gitleaks scan' },
               // Path-filtered: only runs when `noir-projects/**` changes.
               // Treat its absence on this SHA as a non-blocking skip.

@@ -127,6 +127,7 @@ jobs:
           - e2e_tipped_withdrawal
           - e2e_atlatl_oxide_processor
           - name_resolution
+          - resolver_service
     steps:
       - name: Check out the composite action
         # The bootstrapped tree arrives via the tarball below, but the local

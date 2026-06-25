@@ -23,6 +23,7 @@
     "@aztec/ethereum": "4.3.0",
     "@aztec/foundation": "4.3.0",
     "@aztec/l1-artifacts": "4.3.0",
+    "@aztec/noir-contracts.js": "4.3.0",
     "@aztec/noir-noir_js": "4.3.0",
     "@aztec/protocol-contracts": "4.3.0",
     "@aztec/pxe": "4.3.0",
@@ -38,6 +39,7 @@
     "@oxide/refund-proof": "workspace:^",
     "@oxide/resolver-lib": "workspace:^",
     "@oxide/resolver-proof": "workspace:^",
+    "@oxide/resolver-service": "workspace:^",
     "@oxide/tee-enclave": "workspace:^"
   },
   "devDependencies": {
