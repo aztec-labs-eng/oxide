@@ -19,7 +19,7 @@ contract TEEPortalDepositTest is TEEPortalBase {
     // it should revert
     vm.expectRevert(Caps.TxLimitSurpassed.selector);
     vm.prank(USER);
-    portal.deposit(bytes32(uint256(1)), TX_LIMIT + 1);
+    portal.deposit(bytes32(uint256(1)), OxideConstants.TX_AMOUNT_CAP + 1);
   }
 
   function test_GivenPortalIsInitialized_WhenDepositIsCalled() external givenPortalIsInitialized {

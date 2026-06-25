@@ -50,7 +50,6 @@ abstract contract TEEPortalBase is Test {
 
   uint256 internal constant RATE = 1 ether;
   uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
-  uint256 internal constant TX_LIMIT = 2500 ether;
 
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
@@ -142,15 +141,14 @@ abstract contract TEEPortalBase is Test {
         rollupVersion: ROLLUP_VERSION
       }),
       RATE,
-      GLOBAL_LIMIT,
-      TX_LIMIT
+      GLOBAL_LIMIT
     );
     subsidyManager = new SubsidyManager(OWNER, address(portal));
 
     vm.prank(OWNER);
     pool.registerPortal(ITippedPortal(address(portal)));
 
-    underlying.mint(USER, TX_LIMIT * 10);
+    underlying.mint(USER, OxideConstants.TX_AMOUNT_CAP * 10);
     vm.prank(USER);
     underlying.approve(address(portal), type(uint256).max);
   }

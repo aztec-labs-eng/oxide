@@ -54,7 +54,6 @@ contract TEEPortalRegisterTEETest is Test {
   address internal constant USER = address(0xA11CE);
   uint256 internal constant RATE = 1 ether;
   uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
-  uint256 internal constant TX_LIMIT = 2500 ether;
 
   // Mirror of `TEERegistrationLib`'s events so vm.expectEmit can match by topic.
   event TEEAdded(
@@ -140,8 +139,7 @@ contract TEEPortalRegisterTEETest is Test {
         rollupVersion: ROLLUP_VERSION
       }),
       RATE,
-      GLOBAL_LIMIT,
-      TX_LIMIT
+      GLOBAL_LIMIT
     );
   }
 

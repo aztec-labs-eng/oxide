@@ -3,8 +3,10 @@ pragma solidity >=0.8.27;
 
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {TEEPortal} from "@core/TEEPortal.sol";
+import {Caps} from "@core/Caps.sol";
 import {Decoder} from "@core/lib/Decoder.sol";
 import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
+import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@aztec/core/libraries/Errors.sol";
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
 
@@ -57,6 +59,26 @@ contract TEEPortalRefundWithdrawalTest is TEEPortalBase {
     assertEq(epoch, p.epochNumber);
     assertEq(calledLeafIndex, 0);
     assertEq(pathLength, 0);
+  }
+
+  function test_GivenAmountExceedsTxLimit_WhenRefundWithdrawalIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-frozen-over-cap")
+  {
+    // it should revert before consuming the outbox so a refund cannot exceed the per-tx cap
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.epochNumber = 4;
+    p.amount = OxideConstants.TX_AMOUNT_CAP + 1;
+    bytes32 messageHash = _messageHash(p);
+    _setCheckpoint(p.epochNumber, messageHash);
+    _freezeAsOwner();
+
+    bytes32[] memory path = new bytes32[](0);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    vm.expectRevert(Caps.TxLimitSurpassed.selector);
+    _refundWithdrawal(p, 0, path, path, sig);
   }
 
   function test_GivenPortalWasFrozenAfterRollupReplacement_WhenRefundWithdrawalIsCalled()

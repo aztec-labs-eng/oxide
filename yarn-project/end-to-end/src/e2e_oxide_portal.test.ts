@@ -1,6 +1,8 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
+import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
+
 import { jest } from '@jest/globals';
 
 import { Portal } from './test_utils/portal.js';
@@ -279,6 +281,48 @@ describe('e2e_oxide_portal', () => {
         expect(await portal.getPrivateBalance(alice)).toBe(0n);
         expect(await portal.getPrivateBalance(bob)).toBe(ALICE_DEPOSIT_AMOUNT);
       });
+    });
+
+    describe('per-tx cap', () => {
+      // Over-cap rejection lives in the Noir TXE tests (src/test.nr). The at-cap success path needs a
+      // funded balance, which TXE can't seed (its L1->L2 tree only holds zero leaves), so it lives here
+      // via deposits. Deposits are themselves capped, so the over-cap balance is built from two sub-cap
+      // deposits that the cap-sized transfer below must merge.
+      //
+      // TODO(F-763): Move this test to Noir once TXE supports deposits.
+      // https://linear.app/aztec-labs/issue/F-763.
+      let portal: Portal;
+
+      // Two sub-cap deposits summing to just over the cap. Neither covers a cap-sized spend alone.
+      const FIRST_DEPOSIT = TX_AMOUNT_CAP - 1n;
+      const SECOND_DEPOSIT = 2n;
+      const OVER_CAP = FIRST_DEPOSIT + SECOND_DEPOSIT;
+
+      beforeAll(async () => {
+        portal = await factory.deployPortal({ mintAmount: OVER_CAP });
+        for (const amount of [FIRST_DEPOSIT, SECOND_DEPOSIT]) {
+          const { messageSecret, event } = await portal.deposit(alice, amount);
+          await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
+          await portal.storeUnclaimedDeposit(alice, amount, messageSecret, event!.leafIndex);
+        }
+        expect(await portal.getPrivateBalance(alice)).toBe(OVER_CAP);
+      }, TIMEOUT);
+
+      it(
+        'transfers at the cap, leaving a single sub-cap change note',
+        async () => {
+          // No single deposit covers the cap, so the transfer claims both: one recipient note exactly at the
+          // cap and one change note of `OVER_CAP - TX_AMOUNT_CAP`, both within the cap.
+          const result = await portal.transferOps(alice, bob, TX_AMOUNT_CAP).submit(alice);
+
+          expect(result.tokenOperation.deposits).toHaveLength(2);
+          // Bob's note plus Alice's single change note.
+          expect(result.tokenOperation.createdNotes).toHaveLength(2);
+          expect(await portal.getPrivateBalance(bob)).toBe(TX_AMOUNT_CAP);
+          expect(await portal.getPrivateBalance(alice)).toBe(OVER_CAP - TX_AMOUNT_CAP);
+        },
+        TIMEOUT,
+      );
     });
 
     describe('multi-withdrawal withdraw with (recipient, amount) collision', () => {
