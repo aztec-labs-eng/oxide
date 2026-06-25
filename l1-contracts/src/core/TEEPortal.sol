@@ -137,6 +137,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   ///      withdrawal through another outbox leaf/path.
   mapping(bytes32 withdrawalId => bool spent) public $isWithdrawalSpent;
 
+  /// @notice Tracks withdrawal ids whose prover reward has already been claimed via the Pool.
+  mapping(bytes32 withdrawalId => bool spent) public $isWithdrawalProverClaimSpent;
+
   /// @notice Nullifiers already spent through a refund (frozen-notes, frozen-deposit, or unprocessed-deposit).
   mapping(bytes32 nullifier => bool spent) public $isRefundNullifierSpent;
 
@@ -182,6 +185,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   error ZeroL2Portal();
   /// @notice Raised when a withdrawal digest has already been consumed.
   error WithdrawalAlreadyClaimed();
+  error WithdrawalProverClaimAlreadyMade(bytes32 withdrawalId);
   /// @notice Raised when the TEE signature recovers a signer that was never registered via
   ///         `registerTee` (no binding exists for the recovered address).
   error UnregisteredTEE();
@@ -791,12 +795,12 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   ///         Portal-confirmed `RewardContext`. Dispatches on the 4-byte selector that prefixes
   ///         `_claimData`: `withdraw` for pre-freeze TEE signatures, `refundWithdrawal` for
   ///         freeze-archive TEE signatures.
-  function validateProverClaimContext(bytes calldata _claimData)
+  function consumeProverClaimContext(bytes calldata _claimData)
     external
-    view
     override(ITippedPortal)
     returns (bytes32 messageContent, ITippedPortal.RewardContext memory portalContext)
   {
+    require(msg.sender == POOL, NotPool());
     bytes4 selector = Decoder.selectorOf(_claimData);
 
     if (selector == ITEEPortal.withdraw.selector) {
@@ -812,13 +816,15 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
   function _validateWithdrawProverClaim(ITEEPortal.ProverClaimArgs calldata _args)
     internal
-    view
     returns (bytes32 messageContent, ITippedPortal.RewardContext memory portalContext)
   {
     // The withdraw branch covers messages whose TEE signature is over the per-checkpoint archive.
     // After freeze, freeze-epoch messages have to go through `refundWithdrawal` so the snapshot
     // membership check can run, hence strict `<`.
     require(!$frozen || _args.epochNumber < $freezeEpochNumber, EpochAfterFreeze());
+
+    require(!$isWithdrawalProverClaimSpent[_args.withdrawalId], WithdrawalProverClaimAlreadyMade(_args.withdrawalId));
+    $isWithdrawalProverClaimSpent[_args.withdrawalId] = true;
 
     bytes32 archiveRoot = ROLLUP.archiveAt(_args.checkpointNumber);
     require(archiveRoot != bytes32(0), UnknownCheckpoint());
@@ -837,12 +843,14 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
   function _validateRefundWithdrawalProverClaim(ITEEPortal.ProverClaimRefundWithdrawalArgs calldata _args)
     internal
-    view
     returns (bytes32 messageContent, ITippedPortal.RewardContext memory portalContext)
   {
     require($frozen, NotFrozen());
     // For epoch < freeze epoch, the check in _validateWithdrawProverClaim path is sufficient.
     require(_args.epochNumber == $freezeEpochNumber, EpochAfterFreeze());
+
+    require(!$isWithdrawalProverClaimSpent[_args.withdrawalId], WithdrawalProverClaimAlreadyMade(_args.withdrawalId));
+    $isWithdrawalProverClaimSpent[_args.withdrawalId] = true;
 
     bytes32 messageHash = Hash.sha256ToField(_buildWithdrawalMessage(_args.content));
     _validateWithdrawalTeeSignature($freezeArchive, _args.withdrawalId, messageHash, _args.teeSignature);

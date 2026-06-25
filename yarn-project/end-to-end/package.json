@@ -10,6 +10,7 @@
     "test:e2e": "LOG_LEVEL=${LOG_LEVEL:-info} NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --testTimeout=300000 --runInBand --forceExit"
   },
   "dependencies": {
+    "@atlatl/atlatl-js": "workspace:^",
     "@aztec/accounts": "4.3.0",
     "@aztec/aztec": "4.3.0",
     "@aztec/aztec-node": "4.3.0",
@@ -30,6 +31,7 @@
     "@aztec/wallet-sdk": "4.3.0",
     "@aztec/wallets": "4.3.0",
     "@noble/curves": "^1.9.0",
+    "@oxide/atlatl-oxide": "workspace:^",
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-client": "workspace:^",

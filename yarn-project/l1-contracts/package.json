@@ -18,6 +18,7 @@
     "@aztec/ethereum": "4.3.0",
     "@aztec/foundation": "4.3.0",
     "@aztec/l1-artifacts": "4.3.0",
+    "@aztec/stdlib": "4.3.0",
     "viem": "npm:@aztec/viem@2.38.2"
   },
   "devDependencies": {

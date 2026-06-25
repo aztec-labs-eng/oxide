@@ -10,6 +10,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
+import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {ITEEPortalDeposit} from "@core/interfaces/ITEEPortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
@@ -47,10 +48,6 @@ contract Pool is Ownable, IDepositPool {
   /// @notice Underlying token of each registered Portal, cached at registration so processing
   ///         doesn't have to re-read the Portal's `UNDERLYING()` every batch.
   mapping(ITippedPortal portal => IERC20 token) public $tokenOf;
-  /// @notice Per-token deposit fee the Pool deducts from a swept balance — the sender's flat cost of
-  ///         depositing, paid in full to the relayer that submits the sweep. Defaults to 0 until
-  ///         governance sets it.
-  mapping(IERC20 token => uint256 fee) public $depositFee;
   /// @notice True once the reward for `(portal, epoch, leafId)` has been collected. Mutated by
   ///         `ProverClaimLib.verify` on every successful claim. Each message pays out exactly
   ///         once — either to the prover captured as first via `recordFirstProver`, or, if no
@@ -66,8 +63,6 @@ contract Pool is Ownable, IDepositPool {
   /// @notice Emitted when governance registers a Portal/token pair. Always emitted exactly once
   ///         per Portal — re-registration reverts.
   event PortalRegistered(address indexed portal, address indexed token);
-  /// @notice Emitted when governance sets the per-token deposit fee.
-  event DepositFeeSet(address indexed token, uint256 fee);
   /// @notice Emitted at the end of `processWithdrawals` / `processWithdrawalsAllowingSkip` with
   ///         the totals settled to `processor`. `totalProcessorTip` comes out of the Portal's
   ///         escrow; `totalProcessorSubsidy` comes out of the SubsidyManager.
@@ -113,6 +108,8 @@ contract Pool is Ownable, IDepositPool {
   /// @notice Raised when the caller passes `address(0)` as the SubsidyManager. Every entry
   ///         point that touches subsidy needs a live SubsidyManager.
   error MissingSubsidyManager();
+  /// @notice Raised when a SIPA does not supply the resolver-owned fee store to read from.
+  error MissingDepositFeeStore();
   /// @notice Raised in the strict path when a withdrawal's processor reward (tip + subsidy) is
   ///         below the per-batch `_minProcessorReward` the processor demanded.
   error ProcessorRewardBelowFloor();
@@ -201,28 +198,26 @@ contract Pool is Ownable, IDepositPool {
     return ROLLUP_VERSION;
   }
 
-  /// @notice Set the per-token deposit fee — the sender-funded reward paid to the relayer on a sweep.
-  function setDepositFee(IERC20 _token, uint256 _fee) external onlyOwner {
-    $depositFee[_token] = _fee;
-    emit DepositFeeSet(address(_token), _fee);
-  }
-
   /// @inheritdoc IDepositPool
   // TODO(GK-713): a stablecoin→DAI swap before portalling is pending; this path forwards the
   // swept token directly. https://linear.app/aztec-labs/issue/GK-713
-  function tippedDeposit(address token, address relayer, uint256 amount, bytes32 recipientHash, address subsidyManager)
-    external
-    override
-    returns (bytes32 key, uint256 index, uint256 forwardedAmount)
-  {
+  function tippedDeposit(
+    address token,
+    address relayer,
+    uint256 amount,
+    bytes32 recipientHash,
+    address subsidyManager,
+    address depositFeeStore
+  ) external override returns (bytes32 key, uint256 index, uint256 forwardedAmount) {
     require(subsidyManager != address(0), MissingSubsidyManager());
+    require(depositFeeStore != address(0), MissingDepositFeeStore());
 
     IERC20 erc20 = IERC20(token);
     ITEEPortalDeposit portal = ITEEPortalDeposit(address($portalFor[erc20]));
     require(address(portal) != address(0), NoPortalForToken(token));
 
-    uint256 fee = $depositFee[erc20];
-    require(amount >= fee, DepositBelowFee(amount, fee));
+    uint256 fee = IDepositFeeStore(depositFeeStore).depositFee(erc20);
+    require(amount > fee, DepositBelowFee(amount, fee));
 
     erc20.safeTransferFrom(msg.sender, address(this), amount);
 

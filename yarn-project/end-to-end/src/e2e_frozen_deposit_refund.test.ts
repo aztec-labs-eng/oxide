@@ -14,6 +14,7 @@ import { jest } from '@jest/globals';
 
 import type { Portal } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
+import { logRefundGas } from './test_utils/refund_gas.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
@@ -138,6 +139,7 @@ describe('e2e_frozen_deposit_refund', () => {
       expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT);
 
       logger.info('Submitting refundFrozenDeposit for Bob with a real proof + signature');
+      const l1Block = await rollupSetup.context.deployL1ContractsValues.l1Client.getBlockNumber();
       await portalA.refundFrozenDeposit({
         l1Recipient: BOB_L1_RECIPIENT,
         amount: BOB_DEPOSIT_AMOUNT,
@@ -146,6 +148,13 @@ describe('e2e_frozen_deposit_refund', () => {
         messageKey: bobDepositOnA.event!.messageKey,
         messageLeafIndex: bobDepositOnA.event!.leafIndex,
       });
+      await logRefundGas(
+        rollupSetup.context.deployL1ContractsValues.l1Client,
+        portalA.portal.address,
+        l1Block,
+        'refundFrozenDeposit',
+        logger,
+      );
 
       // Bob's L1 recipient received the locked amount; the portal's balance dropped by exactly that.
       expect(await portalA.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(BOB_DEPOSIT_AMOUNT);

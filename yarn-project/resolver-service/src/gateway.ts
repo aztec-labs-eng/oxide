@@ -90,6 +90,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     recoveryAddress,
     user.rollupVersion,
     resolver.depositPool,
+    resolver.depositFeeStore,
   );
 
   await store.putResolution({
@@ -99,6 +100,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     recipientL2Address: user.l2Address,
     rollupVersion: user.rollupVersion,
     depositPool: resolver.depositPool,
+    depositFeeStore: resolver.depositFeeStore,
     sipa,
     day,
     nonce,

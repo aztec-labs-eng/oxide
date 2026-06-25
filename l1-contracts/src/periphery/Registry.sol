@@ -6,6 +6,7 @@ import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
+import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {WebAuthn} from "@oz5/utils/cryptography/WebAuthn.sol";
 import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@oz/utils/cryptography/EIP712.sol";
@@ -45,6 +46,8 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   error EmptyResolverURL();
   /// @notice A resolver record was submitted with an empty deposit pool.
   error EmptyDepositPool();
+  /// @notice A resolver record was submitted with an empty deposit fee store.
+  error EmptyDepositFeeStore();
   /// @notice Signup was attempted by an address that already has a resolver record.
   error ResolverAlreadyExists(address resolver);
   /// @notice An update was attempted by an address that has no resolver record, or a resolution
@@ -108,6 +111,10 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   event ResolverURLChange(address indexed resolver, string oldUrl, string newUrl);
   /// @notice The resolver's deposit pool changed.
   event ResolverDepositPoolChange(address indexed resolver, IDepositPool oldDepositPool, IDepositPool newDepositPool);
+  /// @notice The resolver's deposit fee store changed.
+  event ResolverDepositFeeStoreChange(
+    address indexed resolver, IDepositFeeStore oldDepositFeeStore, IDepositFeeStore newDepositFeeStore
+  );
   /// @notice The resolver's stealth-derivation public key changed.
   event ResolverStealthPublicKeyChange(
     address indexed resolver, K1Point oldStealthPublicKey, K1Point newStealthPublicKey
@@ -160,6 +167,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     K1Point stealthPublicKey; // used for stealth address derivation
     string url;
     IDepositPool depositPool;
+    IDepositFeeStore depositFeeStore;
   }
 
   /// @dev Decoded form of the resolver circuit's public-inputs vector.
@@ -286,7 +294,11 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
 
     return abi.encode(
       SIPAFactory.computeAddress(
-        resolution.recipientHash, resolution.recoveryAddress, user.rollupVersion, address(resolver.depositPool)
+        resolution.recipientHash,
+        resolution.recoveryAddress,
+        user.rollupVersion,
+        address(resolver.depositPool),
+        address(resolver.depositFeeStore)
       )
     );
   }
@@ -330,17 +342,21 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     bytes32 recipientHash,
     address recoveryAddress,
     uint256 rollupVersion,
-    address depositPool
+    address depositPool,
+    address depositFeeStore
   ) external view returns (address) {
-    return SIPAFactory.computeAddress(recipientHash, recoveryAddress, rollupVersion, depositPool);
+    return SIPAFactory.computeAddress(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore);
   }
 
   /// @notice Deploys the SIPA for a given deposit at its deterministic CREATE2 address.
-  function deployDeposit(bytes32 recipientHash, address recoveryAddress, uint256 rollupVersion, address depositPool)
-    external
-    returns (address)
-  {
-    return SIPAFactory.deploy(recipientHash, recoveryAddress, rollupVersion, depositPool);
+  function deployDeposit(
+    bytes32 recipientHash,
+    address recoveryAddress,
+    uint256 rollupVersion,
+    address depositPool,
+    address depositFeeStore
+  ) external returns (address) {
+    return SIPAFactory.deploy(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore);
   }
 
   // ---------------------------------------------------------------------------
@@ -648,11 +664,16 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
       revert EmptyDepositPool();
     }
 
+    if (address(resolver.depositFeeStore) == address(0)) {
+      revert EmptyDepositFeeStore();
+    }
+
     resolvers[msg.sender] = resolver;
 
     emit ResolverSignup(msg.sender);
     emit ResolverURLChange(msg.sender, "", resolver.url);
     emit ResolverDepositPoolChange(msg.sender, IDepositPool(address(0)), resolver.depositPool);
+    emit ResolverDepositFeeStoreChange(msg.sender, IDepositFeeStore(address(0)), resolver.depositFeeStore);
     emit ResolverStealthPublicKeyChange(msg.sender, K1Point(0, 0), resolver.stealthPublicKey);
   }
 
@@ -689,6 +710,17 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     Resolver storage resolver = resolvers[msg.sender];
     emit ResolverDepositPoolChange(msg.sender, resolver.depositPool, depositPool);
     resolver.depositPool = depositPool;
+  }
+
+  /// @notice Updates the calling resolver's deposit fee store.
+  function updateResolverDepositFeeStore(IDepositFeeStore depositFeeStore) external onlyRegisteredResolver {
+    if (address(depositFeeStore) == address(0)) {
+      revert EmptyDepositFeeStore();
+    }
+
+    Resolver storage resolver = resolvers[msg.sender];
+    emit ResolverDepositFeeStoreChange(msg.sender, resolver.depositFeeStore, depositFeeStore);
+    resolver.depositFeeStore = depositFeeStore;
   }
 
   /// @notice Updates the calling resolver's stealth-derivation public key.

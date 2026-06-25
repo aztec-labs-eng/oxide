@@ -41,6 +41,7 @@ export type ResolverSignupArg = {
   stealthPublicKey: K1PointArg;
   url: string;
   depositPool: Address;
+  depositFeeStore: Address;
 };
 export type UserSignupChallengeArgs = {
   chainId: bigint | number;
@@ -144,12 +145,13 @@ export async function predictDepositAddress(
   recoveryAddress: Address,
   rollupVersion: bigint,
   depositPool: Address,
+  depositFeeStore: Address,
 ): Promise<Address> {
   return (await publicClient.readContract({
     address: registry,
     abi: RegistryAbi,
     functionName: 'predictDepositAddress',
-    args: [recipientHash, recoveryAddress, rollupVersion, depositPool],
+    args: [recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore],
   } as any)) as Address;
 }
 
@@ -164,6 +166,7 @@ export type RegistryResolver = {
   stealthPublicKey: K1PointArg;
   url: string;
   depositPool: Address;
+  depositFeeStore: Address;
 };
 
 /** `nameHash → userIdentifier`. Zero when the name is unregistered. */
@@ -195,13 +198,13 @@ export async function readResolver(
   registry: Address,
   resolver: Address,
 ): Promise<RegistryResolver> {
-  const [stealthPublicKey, url, depositPool] = (await publicClient.readContract({
+  const [stealthPublicKey, url, depositPool, depositFeeStore] = (await publicClient.readContract({
     address: registry,
     abi: RegistryAbi,
     functionName: 'resolvers',
     args: [resolver],
-  } as any)) as [K1PointArg, string, Address];
-  return { stealthPublicKey, url, depositPool };
+  } as any)) as [K1PointArg, string, Address, Address];
+  return { stealthPublicKey, url, depositPool, depositFeeStore };
 }
 
 export async function resolverSignup(

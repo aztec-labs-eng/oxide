@@ -5,6 +5,7 @@ import {Pool} from "@periphery/Pool.sol";
 import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
+import {TEEPortal} from "@core/TEEPortal.sol";
 
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
@@ -195,9 +196,10 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-prover-double-claim")
   {
-    // The same prover trying to claim the same `(portal, epoch, leafId)` twice must hit
-    // `ClaimAlreadyTracked`: the per-leaf dedup makes sure the tip held in the Portal's escrow
-    // can only be released once per L2→L1 message.
+    // Replaying the same claim hits the Portal's per-`withdrawalId` spent set before the
+    // ProverClaimLib per-leaf `ClaimAlreadyTracked` check — the TEE signature commits to a
+    // specific `withdrawalId`, so a second submission with the same args has the same id and is
+    // rejected up front.
     uint256 proverTip = 2 ether;
     (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(proverTip, 0x2);
     underlying.mint(address(portal), proverTip);
@@ -208,10 +210,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     vm.prank(PROVER);
     pool.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
 
-    uint256 leafId = (1 << claim.path.length) + claim.subsidyContext.messageLeafIndex;
-    vm.expectRevert(
-      abi.encodeWithSelector(ProverClaimLib.ClaimAlreadyTracked.selector, address(portal), CLAIM_EPOCH, leafId)
-    );
+    vm.expectRevert(abi.encodeWithSelector(TEEPortal.WithdrawalProverClaimAlreadyMade.selector, WITHDRAWAL_ID));
     vm.prank(PROVER);
     pool.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
   }

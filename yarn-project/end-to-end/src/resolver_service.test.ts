@@ -99,6 +99,7 @@ describe('resolver service e2e', () => {
   let deployerWallet: WalletClient;
   let registryAddress: Address;
   let depositPoolAddress: Address;
+  let depositFeeStoreAddress: Address;
   let depositToken: Address;
   let service: ResolverService;
   let rollupSetup: RollupSetup;
@@ -131,7 +132,7 @@ describe('resolver service e2e', () => {
     const nodeRpcServer = createNamespacedSafeJsonRpcServer({ node: [ctx.aztecNode, AztecNodeApiSchema] });
     nodeServer = await startHttpRpcServer(nodeRpcServer, { host: '127.0.0.1', port: 0 });
 
-    ({ depositPoolAddress, registryAddress } = await deployResolverStack({
+    ({ depositPoolAddress, depositFeeStoreAddress, registryAddress } = await deployResolverStack({
       deployerWallet,
       publicClient,
       deployer,
@@ -172,6 +173,7 @@ describe('resolver service e2e', () => {
       domainOwner,
       registryAddress,
       depositPoolAddress,
+      depositFeeStoreAddress,
       resolverUrl: `http://127.0.0.1:${service.gatewayPort}/{sender}/{data}.json`,
     });
 
@@ -226,6 +228,7 @@ describe('resolver service e2e', () => {
         recoveryAddress,
         ROLLUP_VERSION,
         depositPoolAddress,
+        depositFeeStoreAddress,
       );
       expect(predicted.toLowerCase()).toBe(resolvedSipa.toLowerCase());
 

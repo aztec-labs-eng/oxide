@@ -82,6 +82,7 @@ export class ResolutionPublisher {
         Fr.fromString(record.sharedSecret),
         EthAddress.fromString(record.recoveryAddress),
         EthAddress.fromString(record.depositPool),
+        EthAddress.fromString(record.depositFeeStore),
       )
       .send({ from: this.account!.address, fee: { paymentMethod: this.paymentMethod! } });
     this.log.info(`published resolution for sipa ${record.sipa}`);

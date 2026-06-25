@@ -3,9 +3,12 @@ import { toBufferBE } from '@aztec/foundation/bigint-buffer';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import {
+  DepositFeeStoreAbi,
+  DepositFeeStoreBytecode,
   type UserArg,
   buildNameClaimTypedData,
   computeUserSignupChallenge,
+  deployContract,
   deployMockDepositPool,
   deployRegistry,
   deployResolverVerifier,
@@ -64,21 +67,25 @@ export function hashToScalar(label: string, modulus: bigint): bigint {
 export type ResolverStack = {
   verifierAddress: Address;
   depositPoolAddress: Address;
+  depositFeeStoreAddress: Address;
   registryAddress: Address;
 };
 
-/** Deploys the resolver verifier, a mock deposit pool, and the Registry. */
+/** Deploys the resolver verifier, a mock deposit pool, the deposit fee store, and the Registry. */
 export async function deployResolverStack(params: {
   deployerWallet: WalletClient;
   publicClient: PublicClient;
   deployer: PrivateKeyAccount;
   domainOwner: PrivateKeyAccount;
 }): Promise<ResolverStack> {
-  const { deployerWallet, publicClient, domainOwner } = params;
+  const { deployerWallet, publicClient, deployer, domainOwner } = params;
   const verifierAddress = await deployResolverVerifier(deployerWallet, publicClient);
   const depositPoolAddress = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
+  const depositFeeStoreAddress = await deployContract(deployerWallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, [
+    deployer.address,
+  ]);
   const registryAddress = await deployRegistry(deployerWallet, publicClient, verifierAddress, domainOwner.address);
-  return { verifierAddress, depositPoolAddress, registryAddress };
+  return { verifierAddress, depositPoolAddress, depositFeeStoreAddress, registryAddress };
 }
 
 /** Registers the resolver (pointing at `resolverUrl`) and signs up the test user `alice.oxide.eth`. */
@@ -89,6 +96,7 @@ export async function registerResolverAndUser(params: {
   domainOwner: PrivateKeyAccount;
   registryAddress: Address;
   depositPoolAddress: Address;
+  depositFeeStoreAddress: Address;
   resolverUrl: string;
 }): Promise<void> {
   const { deployerWallet, publicClient, deployer, domainOwner, registryAddress } = params;
@@ -97,6 +105,7 @@ export async function registerResolverAndUser(params: {
     stealthPublicKey: RESOLVER_PUBLIC_KEY.toCoordinates(),
     url: params.resolverUrl,
     depositPool: params.depositPoolAddress,
+    depositFeeStore: params.depositFeeStoreAddress,
   });
 
   const p256PrivateKey = hashToScalar('p256-key-1', P256_N);

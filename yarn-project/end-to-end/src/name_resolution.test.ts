@@ -57,7 +57,7 @@ describe('name resolution', () => {
     const publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl), ccipRead: false });
     const deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
 
-    const { depositPoolAddress, registryAddress } = await deployResolverStack({
+    const { depositPoolAddress, depositFeeStoreAddress, registryAddress } = await deployResolverStack({
       deployerWallet,
       publicClient,
       deployer,
@@ -70,6 +70,7 @@ describe('name resolution', () => {
       domainOwner,
       registryAddress,
       depositPoolAddress,
+      depositFeeStoreAddress,
       resolverUrl: RESOLVER_URL,
     });
 
@@ -115,6 +116,7 @@ describe('name resolution', () => {
       recoveryAddress,
       ROLLUP_VERSION,
       depositPoolAddress,
+      depositFeeStoreAddress,
     );
 
     expect(depositAddress.toLowerCase()).toBe(predictedDepositAddress.toLowerCase());

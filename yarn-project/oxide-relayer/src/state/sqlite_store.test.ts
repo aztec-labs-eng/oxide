@@ -37,6 +37,7 @@ const KNOWN_SIPA: KnownSipa = {
   recoveryAddress: '0x0000000000000000000000000000000000000006',
   rollupVersion: 4n,
   depositPool: '0x0000000000000000000000000000000000000007',
+  depositFeeStore: '0x0000000000000000000000000000000000000008',
   depositAddress: '0x0000000000000000000000000000000000000009',
 };
 
@@ -127,11 +128,13 @@ describe('SqliteStateStore', () => {
         ...KNOWN_SIPA,
         resolver: undefined,
         depositPool: '0x0000000000000000000000000000000000000011',
+        depositFeeStore: '0x0000000000000000000000000000000000000012',
       });
 
       await expect(store.getKnownSipa(KNOWN_SIPA.depositAddress)).resolves.toMatchObject({
         depositAddress: KNOWN_SIPA.depositAddress,
         depositPool: '0x0000000000000000000000000000000000000011',
+        depositFeeStore: '0x0000000000000000000000000000000000000012',
         resolver: undefined,
       });
       await expect(store.listKnownSipas()).resolves.toHaveLength(1);
