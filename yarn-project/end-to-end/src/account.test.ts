@@ -68,11 +68,13 @@ describe('account e2e', () => {
 
   // Deploys the bootstrap key's account via `factory` (relayed by the deployer) and hands it over to `r1Key`.
   async function deployAndUpgrade(factory: Address, r1Key: R1KeyArg): Promise<Address> {
-    const account = await deployAccount(deployerWallet, publicClient, factory, bootstrap.address);
+    const { account } = await deployAccount(deployerWallet, publicClient, factory, bootstrap.address, {
+      waitForReceipt: true,
+    });
     const upgradeSig = await bootstrap.signMessage({
       message: { raw: buildUpgradeDigest(foundry.id, account, r1Key, '0x') },
     });
-    await upgradeToR1(deployerWallet, publicClient, account, r1Key, '0x', upgradeSig);
+    await upgradeToR1(deployerWallet, publicClient, account, r1Key, '0x', upgradeSig, { waitForReceipt: true });
     return account;
   }
 
@@ -185,7 +187,9 @@ describe('account e2e', () => {
       webAuthnSign(r1Scalar, await getUserOpHash(publicClient, CANONICAL_ENTRY_POINT, userOp)),
     );
 
-    await handleOps(deployerWallet, publicClient, CANONICAL_ENTRY_POINT, [userOp], deployer.address);
+    await handleOps(deployerWallet, publicClient, CANONICAL_ENTRY_POINT, [userOp], deployer.address, {
+      waitForReceipt: true,
+    });
 
     expect((await getAuthKeys(publicClient, account)).length).toBe(2);
   });
@@ -201,7 +205,9 @@ describe('account e2e', () => {
 
     const userOp = await buildSponsoredAddKeyOp(account, paymaster, r1Scalar, sponsor);
     const depositBefore = await getPaymasterDeposit(publicClient, CANONICAL_ENTRY_POINT, paymaster);
-    await handleOps(deployerWallet, publicClient, CANONICAL_ENTRY_POINT, [userOp], deployer.address);
+    await handleOps(deployerWallet, publicClient, CANONICAL_ENTRY_POINT, [userOp], deployer.address, {
+      waitForReceipt: true,
+    });
 
     expect((await getAuthKeys(publicClient, account)).length).toBe(2);
     // The account paid nothing; the paymaster's deposit covered the gas.
@@ -228,7 +234,9 @@ describe('account e2e', () => {
     const userOp = await buildSponsoredOp(account, paymaster, r1Scalar, sponsor, [
       { target: recipient, value, data: '0x' },
     ]);
-    await handleOps(deployerWallet, publicClient, CANONICAL_ENTRY_POINT, [userOp], deployer.address);
+    await handleOps(deployerWallet, publicClient, CANONICAL_ENTRY_POINT, [userOp], deployer.address, {
+      waitForReceipt: true,
+    });
 
     expect(await publicClient.getBalance({ address: recipient })).toBe(value);
     // The account moved its full balance and spent nothing on gas.

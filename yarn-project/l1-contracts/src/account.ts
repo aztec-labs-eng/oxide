@@ -11,14 +11,18 @@ import {
   parseAbiParameters,
   toHex,
 } from 'viem';
+import { z } from 'zod';
 
 import { OxideAccountAbi, OxideAccountFactoryAbi } from './artifacts.js';
+import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
+import { bytes32Schema } from './zod.js';
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
 export type R1KeyArg = { qx: Hex; qy: Hex };
+export const r1KeyArgSchema = z.object({ qx: bytes32Schema, qy: bytes32Schema });
 export type AuthKeyEntry = { key: R1KeyArg; metadata: Hex };
 
 /// A WebAuthn assertion as the account's `_rawSignatureValidation` expects to decode it.
@@ -65,16 +69,16 @@ export async function deployAccount(
   publicClient: PublicClient,
   factory: Address,
   bootstrap: Address,
-): Promise<Address> {
-  const predicted = await predictAccountAddress(publicClient, factory, bootstrap);
-  const hash = await walletClient.writeContract({
+  options: WriteOptions = {},
+): Promise<{ account: Address } & ContractWriteResult> {
+  const account = await predictAccountAddress(publicClient, factory, bootstrap);
+  const txHash = (await walletClient.writeContract({
     address: factory,
     abi: OxideAccountFactoryAbi,
     functionName: 'deploy',
     args: [bootstrap],
-  } as any);
-  await publicClient.waitForTransactionReceipt({ hash });
-  return predicted;
+  } as any)) as Hex;
+  return { account, ...(await maybeWaitForReceipt(publicClient, txHash, options)) };
 }
 
 // ---------------------------------------------------------------------------
@@ -106,14 +110,15 @@ export async function upgradeToR1(
   key: R1KeyArg,
   metadata: Hex,
   k1Sig: Hex,
-): Promise<void> {
-  const hash = await walletClient.writeContract({
+  options: WriteOptions = {},
+): Promise<ContractWriteResult> {
+  const txHash = (await walletClient.writeContract({
     address: account,
     abi: OxideAccountAbi,
     functionName: 'upgradeToR1',
     args: [key, metadata, k1Sig],
-  } as any);
-  await publicClient.waitForTransactionReceipt({ hash });
+  } as any)) as Hex;
+  return maybeWaitForReceipt(publicClient, txHash, options);
 }
 
 // ---------------------------------------------------------------------------
