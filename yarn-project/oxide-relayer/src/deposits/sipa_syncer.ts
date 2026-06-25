@@ -3,12 +3,12 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 
 import type { PublicClient } from 'viem';
 
-import { type KnownSipa, type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
+import { type KnownSIPA, type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
 import { decodeDepositCreationLog, fetchPublisherDepositLogs, isDepositCreationLog } from './publisher_log.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
-import { predictSipaAddress } from './sipa.js';
+import { predictSIPAAddress } from './sipa.js';
 
-export interface SipaSyncerDeps {
+export interface SIPASyncerDeps {
   node: AztecNode;
   publicClient: PublicClient;
   store: StateStore;
@@ -22,11 +22,11 @@ export interface SipaSyncerDeps {
 }
 
 /**
- * Reads the Publisher's creation-args logs into the `KnownSipa` table: decode, check the
+ * Reads the Publisher's creation-args logs into the `KnownSIPA` table: decode, check the
  * deposit pool against in-scope resolvers, derive the SIPA address, upsert.
  */
-export class SipaSyncer {
-  constructor(private readonly deps: SipaSyncerDeps) {}
+export class SIPASyncer {
+  constructor(private readonly deps: SIPASyncerDeps) {}
 
   /** Scan from the persisted cursor to the L2 head. Returns how many SIPAs were upserted. */
   async runOnce(): Promise<number> {
@@ -62,7 +62,7 @@ export class SipaSyncer {
           continue;
         }
 
-        const sipa = await predictSipaAddress(this.deps.publicClient, this.deps.registry, {
+        const sipa = await predictSIPAAddress(this.deps.publicClient, this.deps.registry, {
           recipientHash,
           recoveryAddress,
           rollupVersion: this.deps.rollupVersion,
@@ -73,7 +73,7 @@ export class SipaSyncer {
         const idx = indexInTx.get(txHash) ?? 0;
         indexInTx.set(txHash, idx + 1);
 
-        const known: KnownSipa = {
+        const known: KnownSIPA = {
           registry: this.deps.registry.toString(),
           l2Publisher: this.deps.l2Publisher.toString(),
           l2LogId: `${log.blockNumber}:${txHash}:${idx}`,
@@ -84,7 +84,7 @@ export class SipaSyncer {
           depositPool: depositPool.toString(),
           depositAddress: sipa.toString(),
         };
-        await this.deps.store.upsertKnownSipa(known);
+        await this.deps.store.upsertKnownSIPA(known);
         discovered++;
       }
     }

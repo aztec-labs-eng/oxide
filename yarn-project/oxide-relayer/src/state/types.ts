@@ -12,11 +12,11 @@ export type JobKind = (typeof JOB_KINDS)[number];
 
 /** Last observed reason a SIPA sweep stayed pending after a retry check. */
 export const PENDING_SIPA_SWEEP_REASONS = ['unprofitable', 'insolvent_subsidy', 'gas_too_high'] as const;
-export type PendingSipaSweepReason = (typeof PENDING_SIPA_SWEEP_REASONS)[number];
+export type PendingSIPASweepReason = (typeof PENDING_SIPA_SWEEP_REASONS)[number];
 
 /** Debug-only sources that can make a SIPA/token target worth rechecking. */
 export const SIPA_SWEEP_TRIGGER_SOURCES = ['balance', 'transfer'] as const;
-export type SipaSweepTriggerSource = (typeof SIPA_SWEEP_TRIGGER_SOURCES)[number];
+export type SIPASweepTriggerSource = (typeof SIPA_SWEEP_TRIGGER_SOURCES)[number];
 
 /** Lifecycle states for L1 transaction attempts made for relayer work. */
 export const TX_ATTEMPT_STATUSES = ['pending', 'confirmed', 'replaced', 'reverted', 'dropped'] as const;
@@ -66,7 +66,7 @@ export type LogCursor = L1LogCursor | L2LogCursor;
  * This is deposit metadata, not a work item. Balances, rewards, gas estimates, and profitability are loaded from chain
  * each time the relayer evaluates a sweep.
  */
-export interface KnownSipa {
+export interface KnownSIPA {
   registry: string;
   l2Publisher: string;
   l2LogId: string;
@@ -88,24 +88,24 @@ export interface KnownSipa {
  * The row holds no balance/reward/profitability data; those values are loaded from chain each time the relayer evaluates
  * the sweep.
  */
-export interface PendingSipaSweep {
+export interface PendingSIPASweep {
   depositAddress: string;
   /** Token observed at the SIPA and passed to `sweep(token, relayer)`. */
   token: string;
   lastCheckedAt?: Date;
   nextCheckAt?: Date;
-  lastReason?: PendingSipaSweepReason;
+  lastReason?: PendingSIPASweepReason;
   createdAt?: Date;
   updatedAt?: Date;
 }
 
 /** A sweep resolves a `(depositAddress, token)` pair, not an individual transfer. */
-export interface PendingSipaSweepTarget {
+export interface PendingSIPASweepTarget {
   depositAddress: string;
   token: string;
 }
 
-export interface UpsertPendingSipaSweepOptions {
+export interface UpsertPendingSIPASweepOptions {
   /**
    * Clear retry backoff when the target is already pending. Used for fresh transfer logs that should wake an
    * unprofitable/deferred target immediately.
@@ -113,13 +113,13 @@ export interface UpsertPendingSipaSweepOptions {
   wake?: boolean;
 }
 
-export interface PendingSipaSweepRetry {
+export interface PendingSIPASweepRetry {
   lastCheckedAt?: Date;
   nextCheckAt?: Date;
-  lastReason?: PendingSipaSweepReason;
+  lastReason?: PendingSIPASweepReason;
 }
 
-export interface PendingSipaSweepFilter {
+export interface PendingSIPASweepFilter {
   dueAt?: Date;
   limit?: number;
 }
@@ -128,11 +128,11 @@ export interface PendingSipaSweepFilter {
  * Debug metadata for why a SIPA/token target was considered. Trigger records are not operational work items and do not
  * affect sweep eligibility.
  */
-export interface SipaSweepTrigger {
+export interface SIPASweepTrigger {
   triggerId: string;
   depositAddress: string;
   token: string;
-  source: SipaSweepTriggerSource;
+  source: SIPASweepTriggerSource;
   chainId: bigint;
   block?: bigint;
   txHash?: string;
@@ -195,16 +195,16 @@ export interface StateStore {
   getL1Cursor(key: Pick<L1LogCursor, 'source' | 'networkName' | 'address'>): Promise<L1LogCursor | undefined>;
   upsertL2Cursor(cursor: L2LogCursor): Promise<void>;
   getL2Cursor(key: Pick<L2LogCursor, 'source' | 'networkName' | 'address'>): Promise<L2LogCursor | undefined>;
-  upsertKnownSipa(sipa: KnownSipa): Promise<void>;
-  getKnownSipa(depositAddress: string): Promise<KnownSipa | undefined>;
-  listKnownSipas(): Promise<KnownSipa[]>;
-  upsertPendingSipaSweep(sweep: PendingSipaSweep, opts?: UpsertPendingSipaSweepOptions): Promise<void>;
-  getPendingSipaSweep(target: PendingSipaSweepTarget): Promise<PendingSipaSweep | undefined>;
-  listPendingSipaSweeps(filter?: PendingSipaSweepFilter): Promise<PendingSipaSweep[]>;
-  updatePendingSipaSweepRetry(target: PendingSipaSweepTarget, retry: PendingSipaSweepRetry): Promise<boolean>;
-  deletePendingSipaSweepsForTarget(target: PendingSipaSweepTarget): Promise<boolean>;
-  recordSipaSweepTrigger(trigger: SipaSweepTrigger): Promise<void>;
-  listSipaSweepTriggers(target?: PendingSipaSweepTarget): Promise<SipaSweepTrigger[]>;
+  upsertKnownSIPA(sipa: KnownSIPA): Promise<void>;
+  getKnownSIPA(depositAddress: string): Promise<KnownSIPA | undefined>;
+  listKnownSIPAs(): Promise<KnownSIPA[]>;
+  upsertPendingSIPASweep(sweep: PendingSIPASweep, opts?: UpsertPendingSIPASweepOptions): Promise<void>;
+  getPendingSIPASweep(target: PendingSIPASweepTarget): Promise<PendingSIPASweep | undefined>;
+  listPendingSIPASweeps(filter?: PendingSIPASweepFilter): Promise<PendingSIPASweep[]>;
+  updatePendingSIPASweepRetry(target: PendingSIPASweepTarget, retry: PendingSIPASweepRetry): Promise<boolean>;
+  deletePendingSIPASweepsForTarget(target: PendingSIPASweepTarget): Promise<boolean>;
+  recordSIPASweepTrigger(trigger: SIPASweepTrigger): Promise<void>;
+  listSIPASweepTriggers(target?: PendingSIPASweepTarget): Promise<SIPASweepTrigger[]>;
   upsertWithdrawalJob(job: WithdrawalJob): Promise<void>;
   getWithdrawalJob(id: string): Promise<WithdrawalJob | undefined>;
   claimNextWithdrawalJob(workerId: string, leaseTtlMs: number, now?: Date): Promise<WithdrawalJob | undefined>;

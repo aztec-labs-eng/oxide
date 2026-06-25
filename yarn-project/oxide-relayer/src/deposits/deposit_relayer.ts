@@ -11,7 +11,7 @@ import type { StateStore } from '../state/types.js';
 import { l1ChainIdToName, l2NetworkName } from './clients.js';
 import { DepositSyncer } from './deposit_syncer.js';
 import { ResolverRegistryReader } from './resolver_registry.js';
-import { SipaSyncer } from './sipa_syncer.js';
+import { SIPASyncer } from './sipa_syncer.js';
 
 const DEFAULT_POLL_INTERVAL_MS = 10_000;
 
@@ -38,7 +38,7 @@ export class DepositRelayer {
   private readonly runningPromise: RunningPromise;
 
   private constructor(
-    private readonly sipaSyncer: SipaSyncer,
+    private readonly sipaSyncer: SIPASyncer,
     private readonly depositSyncer: DepositSyncer,
     private readonly log: Logger,
     pollIntervalMs: number,
@@ -72,7 +72,7 @@ export class DepositRelayer {
       });
     }
 
-    const sipaSyncer = new SipaSyncer({
+    const sipaSyncer = new SIPASyncer({
       node: config.node,
       publicClient: config.publicClient,
       store: config.store,

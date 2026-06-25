@@ -5,7 +5,7 @@ import { predictDepositAddress } from '@oxide/l1-contracts';
 
 import type { PublicClient } from 'viem';
 
-export interface SipaConstructorArgs {
+export interface SIPAConstructorArgs {
   recipientHash: Fr;
   recoveryAddress: EthAddress;
   rollupVersion: bigint;
@@ -13,10 +13,10 @@ export interface SipaConstructorArgs {
 }
 
 /** The counterfactual create2 SIPA address for a deposit, via the registry's view. */
-export async function predictSipaAddress(
+export async function predictSIPAAddress(
   publicClient: PublicClient,
   registry: EthAddress,
-  args: SipaConstructorArgs,
+  args: SIPAConstructorArgs,
 ): Promise<EthAddress> {
   const address = await predictDepositAddress(
     publicClient,

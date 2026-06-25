@@ -12,7 +12,7 @@ import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import { LogCursorSources, type StateStore } from '../state/types.js';
 import { DEPOSIT_CREATION_ARGS_TAG } from './publisher_log.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
-import { SipaSyncer } from './sipa_syncer.js';
+import { SIPASyncer } from './sipa_syncer.js';
 
 const RECIPIENT_HASH = Fr.random();
 const RECOVERY = EthAddress.random();
@@ -49,8 +49,8 @@ function fakeResolverReader(inScope: boolean): ResolverRegistryReader {
   } as unknown as ResolverRegistryReader;
 }
 
-function buildSyncer(store: StateStore, inScope: boolean, head = 10): SipaSyncer {
-  return new SipaSyncer({
+function buildSyncer(store: StateStore, inScope: boolean, head = 10): SIPASyncer {
+  return new SIPASyncer({
     node: fakeNode(head),
     publicClient: fakePublicClient(),
     store,
@@ -62,13 +62,13 @@ function buildSyncer(store: StateStore, inScope: boolean, head = 10): SipaSyncer
   });
 }
 
-describe('SipaSyncer', () => {
+describe('SIPASyncer', () => {
   it('upserts an in-scope SIPA and advances the cursor', async () => {
     await withStore(async store => {
       const discovered = await buildSyncer(store, true).runOnce();
       expect(discovered).toBe(1);
 
-      const known = await store.getKnownSipa(SIPA.toString());
+      const known = await store.getKnownSIPA(SIPA.toString());
       expect(known).toMatchObject({
         depositAddress: EthAddress.fromString(SIPA.toString()).toString(),
         depositPool: EthAddress.fromString(POOL.toString()).toString(),
@@ -91,7 +91,7 @@ describe('SipaSyncer', () => {
       await buildSyncer(store, true).runOnce();
       const second = await buildSyncer(store, true).runOnce();
       expect(second).toBe(0);
-      await expect(store.listKnownSipas()).resolves.toHaveLength(1);
+      await expect(store.listKnownSIPAs()).resolves.toHaveLength(1);
     });
   });
 
@@ -99,7 +99,7 @@ describe('SipaSyncer', () => {
     await withStore(async store => {
       const discovered = await buildSyncer(store, false).runOnce();
       expect(discovered).toBe(0);
-      await expect(store.listKnownSipas()).resolves.toHaveLength(0);
+      await expect(store.listKnownSIPAs()).resolves.toHaveLength(0);
 
       const cursor = await store.getL2Cursor({
         source: LogCursorSources.l2Publisher,

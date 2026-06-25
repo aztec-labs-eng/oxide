@@ -8,7 +8,7 @@ import path from 'node:path';
 
 import { openSqliteStateStore } from './sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from './test_fixtures.js';
-import type { KnownSipa, PendingSipaSweep, RelayerDeployment, StateStore, WithdrawalJob } from './types.js';
+import type { KnownSIPA, PendingSIPASweep, RelayerDeployment, StateStore, WithdrawalJob } from './types.js';
 import { LogCursorSources } from './types.js';
 
 const WITHDRAWAL_JOB: WithdrawalJob = {
@@ -30,7 +30,7 @@ const WITHDRAWAL_JOB: WithdrawalJob = {
   status: 'queued',
 };
 
-const KNOWN_SIPA: KnownSipa = {
+const KNOWN_SIPA: KnownSIPA = {
   registry: '0x0000000000000000000000000000000000000004',
   l2Publisher: `0x${'22'.repeat(32)}`,
   l2LogId: '12:3:0',
@@ -43,7 +43,7 @@ const KNOWN_SIPA: KnownSipa = {
   depositAddress: '0x0000000000000000000000000000000000000009',
 };
 
-const PENDING_SWEEP: PendingSipaSweep = {
+const PENDING_SWEEP: PendingSIPASweep = {
   depositAddress: KNOWN_SIPA.depositAddress,
   token: '0x000000000000000000000000000000000000000a',
 };
@@ -167,21 +167,21 @@ describe('SqliteStateStore', () => {
 
   it('upserts known SIPAs as durable resolution metadata', async () => {
     await withStore(async store => {
-      await store.upsertKnownSipa(KNOWN_SIPA);
-      await store.upsertKnownSipa({
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertKnownSIPA({
         ...KNOWN_SIPA,
         resolver: undefined,
         depositPool: '0x0000000000000000000000000000000000000011',
         depositFeeStore: '0x0000000000000000000000000000000000000012',
       });
 
-      await expect(store.getKnownSipa(KNOWN_SIPA.depositAddress)).resolves.toMatchObject({
+      await expect(store.getKnownSIPA(KNOWN_SIPA.depositAddress)).resolves.toMatchObject({
         depositAddress: KNOWN_SIPA.depositAddress,
         depositPool: '0x0000000000000000000000000000000000000011',
         depositFeeStore: '0x0000000000000000000000000000000000000012',
         resolver: undefined,
       });
-      await expect(store.listKnownSipas()).resolves.toHaveLength(1);
+      await expect(store.listKnownSIPAs()).resolves.toHaveLength(1);
     });
   });
 
@@ -203,37 +203,37 @@ describe('SqliteStateStore', () => {
 
   it('keeps one pending row per target and preserves backoff on balance bootstrap', async () => {
     await withStore(async store => {
-      await store.upsertKnownSipa(KNOWN_SIPA);
-      await store.upsertPendingSipaSweep(PENDING_SWEEP);
-      await store.updatePendingSipaSweepRetry(SWEEP_TARGET, {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertPendingSIPASweep(PENDING_SWEEP);
+      await store.updatePendingSIPASweepRetry(SWEEP_TARGET, {
         nextCheckAt: new Date('2026-06-16T00:05:00.000Z'),
         lastReason: 'unprofitable',
       });
 
       // Re-observing the same target from a balance bootstrap must not wipe the backoff.
-      await store.upsertPendingSipaSweep(PENDING_SWEEP);
-      await expect(store.getPendingSipaSweep(SWEEP_TARGET)).resolves.toMatchObject({
+      await store.upsertPendingSIPASweep(PENDING_SWEEP);
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toMatchObject({
         depositAddress: KNOWN_SIPA.depositAddress,
         token: PENDING_SWEEP.token,
         lastReason: 'unprofitable',
         nextCheckAt: new Date('2026-06-16T00:05:00.000Z'),
       });
 
-      await expect(store.listPendingSipaSweeps()).resolves.toHaveLength(1);
+      await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(1);
     });
   });
 
   it('wakes a backed-off target on a later transfer trigger', async () => {
     await withStore(async store => {
-      await store.upsertKnownSipa(KNOWN_SIPA);
-      await store.upsertPendingSipaSweep(PENDING_SWEEP);
-      await store.updatePendingSipaSweepRetry(SWEEP_TARGET, {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertPendingSIPASweep(PENDING_SWEEP);
+      await store.updatePendingSIPASweepRetry(SWEEP_TARGET, {
         nextCheckAt: new Date('2026-06-16T00:05:00.000Z'),
         lastReason: 'unprofitable',
       });
 
-      await store.upsertPendingSipaSweep(PENDING_SWEEP, { wake: true });
-      await expect(store.getPendingSipaSweep(SWEEP_TARGET)).resolves.toMatchObject({
+      await store.upsertPendingSIPASweep(PENDING_SWEEP, { wake: true });
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toMatchObject({
         lastReason: undefined,
         nextCheckAt: undefined,
       });
@@ -242,14 +242,14 @@ describe('SqliteStateStore', () => {
 
   it('lists due pending targets and deletes target rows without deleting trigger history', async () => {
     await withStore(async store => {
-      await store.upsertKnownSipa(KNOWN_SIPA);
-      await store.upsertPendingSipaSweep(PENDING_SWEEP);
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertPendingSIPASweep(PENDING_SWEEP);
       const otherToken = {
         ...PENDING_SWEEP,
         token: '0x000000000000000000000000000000000000000b',
       };
-      await store.upsertPendingSipaSweep(otherToken);
-      await store.recordSipaSweepTrigger({
+      await store.upsertPendingSIPASweep(otherToken);
+      await store.recordSIPASweepTrigger({
         triggerId: 'balance:1:token:sipa',
         depositAddress: PENDING_SWEEP.depositAddress,
         token: PENDING_SWEEP.token,
@@ -257,7 +257,7 @@ describe('SqliteStateStore', () => {
         chainId: 1n,
         balance: 100n,
       });
-      await store.recordSipaSweepTrigger({
+      await store.recordSIPASweepTrigger({
         triggerId: 'balance:1:token:sipa',
         depositAddress: PENDING_SWEEP.depositAddress,
         token: PENDING_SWEEP.token,
@@ -267,27 +267,27 @@ describe('SqliteStateStore', () => {
       });
 
       // Back the token-a target off into the future; token-b stays immediately due.
-      await store.updatePendingSipaSweepRetry(SWEEP_TARGET, {
+      await store.updatePendingSIPASweepRetry(SWEEP_TARGET, {
         nextCheckAt: new Date('2026-06-16T01:00:00.000Z'),
         lastReason: 'gas_too_high',
       });
 
-      await expect(store.listPendingSipaSweeps({ dueAt: new Date('2026-06-16T00:30:00.000Z') })).resolves.toMatchObject(
+      await expect(store.listPendingSIPASweeps({ dueAt: new Date('2026-06-16T00:30:00.000Z') })).resolves.toMatchObject(
         [{ token: otherToken.token, nextCheckAt: undefined }],
       );
 
-      await expect(store.listSipaSweepTriggers(SWEEP_TARGET)).resolves.toHaveLength(1);
-      await expect(store.deletePendingSipaSweepsForTarget(SWEEP_TARGET)).resolves.toBe(true);
-      await expect(store.getPendingSipaSweep(SWEEP_TARGET)).resolves.toBeUndefined();
-      await expect(store.listSipaSweepTriggers(SWEEP_TARGET)).resolves.toHaveLength(1);
+      await expect(store.listSIPASweepTriggers(SWEEP_TARGET)).resolves.toHaveLength(1);
+      await expect(store.deletePendingSIPASweepsForTarget(SWEEP_TARGET)).resolves.toBe(true);
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
+      await expect(store.listSIPASweepTriggers(SWEEP_TARGET)).resolves.toHaveLength(1);
     });
   });
 
   it('upserts tx attempts idempotently per job kind', async () => {
     await withStore(async store => {
       await store.upsertWithdrawalJob(WITHDRAWAL_JOB);
-      await store.upsertKnownSipa(KNOWN_SIPA);
-      await store.upsertPendingSipaSweep(PENDING_SWEEP);
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertPendingSIPASweep(PENDING_SWEEP);
       const submittedAt = new Date('2026-06-16T00:00:00.000Z');
       await store.upsertTxAttempt({
         jobKind: 'withdrawal',

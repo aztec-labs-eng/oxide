@@ -9,20 +9,20 @@ import sqlite3Driver, { type Database as Sqlite3Database, type Statement as Sqli
 
 import { PENDING_SIPA_SWEEP_REASONS, SIPA_SWEEP_TRIGGER_SOURCES } from './types.js';
 import type {
-  KnownSipa,
+  KnownSIPA,
   L1LogCursor,
   L2LogCursor,
   LogCursorSource,
-  PendingSipaSweep,
-  PendingSipaSweepFilter,
-  PendingSipaSweepRetry,
-  PendingSipaSweepTarget,
+  PendingSIPASweep,
+  PendingSIPASweepFilter,
+  PendingSIPASweepRetry,
+  PendingSIPASweepTarget,
   RelayerDeployment,
-  SipaSweepTrigger,
+  SIPASweepTrigger,
   StateStore,
   TxAttempt,
   TxAttemptStatus,
-  UpsertPendingSipaSweepOptions,
+  UpsertPendingSIPASweepOptions,
   WithdrawalJob,
   WithdrawalJobStatus,
 } from './types.js';
@@ -152,7 +152,7 @@ export class SqliteStateStore implements StateStore {
     );
   }
 
-  async upsertKnownSipa(sipa: KnownSipa): Promise<void> {
+  async upsertKnownSIPA(sipa: KnownSIPA): Promise<void> {
     const now = iso(sipa.updatedAt ?? new Date());
     const createdAt = iso(sipa.createdAt ?? new Date());
     await this.db.run(
@@ -191,24 +191,24 @@ export class SqliteStateStore implements StateStore {
     );
   }
 
-  async getKnownSipa(depositAddress: string): Promise<KnownSipa | undefined> {
+  async getKnownSIPA(depositAddress: string): Promise<KnownSIPA | undefined> {
     const row = await this.db.get<Row>(
       'SELECT * FROM known_sipas WHERE deposit_address = ?',
       normalizeAddress(depositAddress),
     );
-    return row ? knownSipaFromRow(row) : undefined;
+    return row ? knownSIPAFromRow(row) : undefined;
   }
 
-  async listKnownSipas(): Promise<KnownSipa[]> {
+  async listKnownSIPAs(): Promise<KnownSIPA[]> {
     const rows = await this.db.all<Row[]>('SELECT * FROM known_sipas ORDER BY created_at ASC, deposit_address ASC');
-    return rows.map(knownSipaFromRow);
+    return rows.map(knownSIPAFromRow);
   }
 
   /**
    * Idempotent target insert. Balance bootstraps preserve an existing retry backoff, while transfer triggers can wake a
    * backed-off target by clearing `next_check_at` and `last_reason`.
    */
-  async upsertPendingSipaSweep(sweep: PendingSipaSweep, opts: UpsertPendingSipaSweepOptions = {}): Promise<void> {
+  async upsertPendingSIPASweep(sweep: PendingSIPASweep, opts: UpsertPendingSIPASweepOptions = {}): Promise<void> {
     const wake = opts.wake ? 1 : 0;
     const now = iso(sweep.updatedAt ?? new Date());
     const createdAt = iso(sweep.createdAt ?? new Date());
@@ -235,16 +235,16 @@ export class SqliteStateStore implements StateStore {
     );
   }
 
-  async getPendingSipaSweep(target: PendingSipaSweepTarget): Promise<PendingSipaSweep | undefined> {
+  async getPendingSIPASweep(target: PendingSIPASweepTarget): Promise<PendingSIPASweep | undefined> {
     const row = await this.db.get<Row>(
       'SELECT * FROM pending_sipa_sweeps WHERE deposit_address = ? AND token = ?',
       normalizeAddress(target.depositAddress),
       normalizeAddress(target.token),
     );
-    return row ? pendingSipaSweepFromRow(row) : undefined;
+    return row ? pendingSIPASweepFromRow(row) : undefined;
   }
 
-  async listPendingSipaSweeps(filter: PendingSipaSweepFilter = {}): Promise<PendingSipaSweep[]> {
+  async listPendingSIPASweeps(filter: PendingSIPASweepFilter = {}): Promise<PendingSIPASweep[]> {
     if (filter.limit !== undefined && filter.limit <= 0) {
       return [];
     }
@@ -271,11 +271,11 @@ export class SqliteStateStore implements StateStore {
       `,
       ...params,
     );
-    return rows.map(pendingSipaSweepFromRow);
+    return rows.map(pendingSIPASweepFromRow);
   }
 
   /** Set backoff for a `(depositAddress, token)` sweep target. */
-  async updatePendingSipaSweepRetry(target: PendingSipaSweepTarget, retry: PendingSipaSweepRetry): Promise<boolean> {
+  async updatePendingSIPASweepRetry(target: PendingSIPASweepTarget, retry: PendingSIPASweepRetry): Promise<boolean> {
     const result = await this.db.run(
       `
         UPDATE pending_sipa_sweeps
@@ -292,7 +292,7 @@ export class SqliteStateStore implements StateStore {
     return (result.changes ?? 0) > 0;
   }
 
-  async deletePendingSipaSweepsForTarget(target: PendingSipaSweepTarget): Promise<boolean> {
+  async deletePendingSIPASweepsForTarget(target: PendingSIPASweepTarget): Promise<boolean> {
     const result = await this.db.run(
       'DELETE FROM pending_sipa_sweeps WHERE deposit_address = ? AND token = ?',
       normalizeAddress(target.depositAddress),
@@ -301,7 +301,7 @@ export class SqliteStateStore implements StateStore {
     return (result.changes ?? 0) > 0;
   }
 
-  async recordSipaSweepTrigger(trigger: SipaSweepTrigger): Promise<void> {
+  async recordSIPASweepTrigger(trigger: SIPASweepTrigger): Promise<void> {
     await this.db.run(
       `
         INSERT INTO sipa_sweep_triggers
@@ -325,7 +325,7 @@ export class SqliteStateStore implements StateStore {
     );
   }
 
-  async listSipaSweepTriggers(target?: PendingSipaSweepTarget): Promise<SipaSweepTrigger[]> {
+  async listSIPASweepTriggers(target?: PendingSIPASweepTarget): Promise<SIPASweepTrigger[]> {
     const where: string[] = [];
     const params: Array<string | number> = [];
     if (target) {
@@ -645,7 +645,7 @@ function l2CursorFromRow(row: Row): L2LogCursor {
   };
 }
 
-function knownSipaFromRow(row: Row): KnownSipa {
+function knownSIPAFromRow(row: Row): KnownSIPA {
   return {
     registry: stringField(row, 'registry'),
     l2Publisher: stringField(row, 'l2_publisher'),
@@ -662,24 +662,24 @@ function knownSipaFromRow(row: Row): KnownSipa {
   };
 }
 
-function pendingSipaSweepFromRow(row: Row): PendingSipaSweep {
+function pendingSIPASweepFromRow(row: Row): PendingSIPASweep {
   return {
     depositAddress: stringField(row, 'deposit_address'),
     token: stringField(row, 'token'),
     lastCheckedAt: dateField(row, 'last_checked_at', { optional: true }),
     nextCheckAt: dateField(row, 'next_check_at', { optional: true }),
-    lastReason: stringField(row, 'last_reason', { optional: true }) as PendingSipaSweep['lastReason'],
+    lastReason: stringField(row, 'last_reason', { optional: true }) as PendingSIPASweep['lastReason'],
     createdAt: dateField(row, 'created_at'),
     updatedAt: dateField(row, 'updated_at'),
   };
 }
 
-function sipaSweepTriggerFromRow(row: Row): SipaSweepTrigger {
+function sipaSweepTriggerFromRow(row: Row): SIPASweepTrigger {
   return {
     triggerId: stringField(row, 'trigger_id'),
     depositAddress: stringField(row, 'deposit_address'),
     token: stringField(row, 'token'),
-    source: stringField(row, 'source') as SipaSweepTrigger['source'],
+    source: stringField(row, 'source') as SIPASweepTrigger['source'],
     chainId: BigInt(stringField(row, 'chain_id')),
     block: bigintField(row, 'block', { optional: true }),
     txHash: stringField(row, 'tx_hash', { optional: true }),

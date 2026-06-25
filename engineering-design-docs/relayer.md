@@ -156,7 +156,7 @@ LogCursor {
   updatedAt
 }
 
-KnownSipa {
+KnownSIPA {
   l2Publisher
   l2LogId
   resolver            // optional; omitted when multiple registered resolvers share the deposit pool
@@ -168,7 +168,7 @@ KnownSipa {
   depositAddress
 }
 
-PendingSipaSweep {
+PendingSIPASweep {
   depositAddress
   token
   lastCheckedAt
@@ -176,7 +176,7 @@ PendingSipaSweep {
   lastReason          // unprofitable, insolvent_subsidy, gas_too_high
 }
 
-SipaSweepTrigger {
+SIPASweepTrigger {
   triggerId           // balance:<chainId>:<token>:<sipa> or transfer:<chainId>:<txHash>:<logIndex>
   depositAddress
   token
@@ -232,7 +232,7 @@ TxAttempt {
 }
 ```
 
-`KnownSipa` is metadata from L2 Publisher logs. Each `PendingSipaSweep` is one `(depositAddress, token)` sweep target. `SipaSweepTrigger` stores debug metadata about why that target was considered; transfer coordinates are trigger history, not work-item identity. Retry/backoff (`nextCheckAt`, `lastReason`) is set per target. A later transfer to the same target wakes it by clearing backoff.
+`KnownSIPA` is metadata from L2 Publisher logs. Each `PendingSIPASweep` is one `(depositAddress, token)` sweep target. `SIPASweepTrigger` stores debug metadata about why that target was considered; transfer coordinates are trigger history, not work-item identity. Retry/backoff (`nextCheckAt`, `lastReason`) is set per target. A later transfer to the same target wakes it by clearing backoff.
 
 Deposit log cursors:
 

@@ -4,7 +4,7 @@ import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 
 import type { Address, PublicClient } from 'viem';
 
-import { type L1LogCursor, LogCursorSources, type PendingSipaSweep, type StateStore } from '../state/types.js';
+import { type L1LogCursor, LogCursorSources, type PendingSIPASweep, type StateStore } from '../state/types.js';
 
 const DEFAULT_LOG_WINDOW = 50n;
 
@@ -41,7 +41,7 @@ export class DepositSyncer {
   async runOnce(): Promise<number> {
     const head = await this.deps.publicClient.getBlockNumber();
 
-    const sipas = await this.deps.store.listKnownSipas();
+    const sipas = await this.deps.store.listKnownSIPAs();
     if (sipas.length === 0) {
       await this.advanceCursor(head);
       return 0;
@@ -50,7 +50,7 @@ export class DepositSyncer {
 
     const cursor = await this.deps.store.getL1Cursor(this.cursorKey());
 
-    let observed = await this.bootstrapNewSipas(allAddresses);
+    let observed = await this.bootstrapNewSIPAs(allAddresses);
     for (const a of allAddresses) {
       this.initialized.add(a.toLowerCase());
     }
@@ -70,7 +70,7 @@ export class DepositSyncer {
     return observed;
   }
 
-  private async bootstrapNewSipas(addresses: Address[]): Promise<number> {
+  private async bootstrapNewSIPAs(addresses: Address[]): Promise<number> {
     let observed = 0;
     for (const address of addresses.filter(a => !this.initialized.has(a.toLowerCase()))) {
       const balance = await this.readBalance(address);
@@ -78,8 +78,8 @@ export class DepositSyncer {
         continue;
       }
       const target = this.pendingTarget(address);
-      await this.deps.store.upsertPendingSipaSweep(target);
-      await this.deps.store.recordSipaSweepTrigger({
+      await this.deps.store.upsertPendingSIPASweep(target);
+      await this.deps.store.recordSIPASweepTrigger({
         triggerId: this.balanceTriggerId(address),
         depositAddress: target.depositAddress,
         token: target.token,
@@ -131,8 +131,8 @@ export class DepositSyncer {
         continue;
       }
       const target = this.pendingTarget(recipient);
-      await this.deps.store.upsertPendingSipaSweep(target, { wake: true });
-      await this.deps.store.recordSipaSweepTrigger({
+      await this.deps.store.upsertPendingSIPASweep(target, { wake: true });
+      await this.deps.store.recordSIPASweepTrigger({
         triggerId: `transfer:${this.deps.chainId}:${log.transactionHash}:${log.logIndex}`,
         depositAddress: target.depositAddress,
         token: target.token,
@@ -157,7 +157,7 @@ export class DepositSyncer {
     });
   }
 
-  private pendingTarget(depositAddress: Address): PendingSipaSweep {
+  private pendingTarget(depositAddress: Address): PendingSIPASweep {
     return {
       depositAddress,
       token: this.deps.token.toString(),
