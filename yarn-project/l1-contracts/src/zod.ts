@@ -1,9 +1,6 @@
 import { type Hex, getAddress, isHex } from 'viem';
 import { z } from 'zod';
 
-// Generic zod primitives for request validation, shared by the per-type schemas in this package and by
-// consumers building composite request schemas.
-
 export const hexSchema = z
   .string()
   .refine(s => isHex(s), 'must be a hex string')
