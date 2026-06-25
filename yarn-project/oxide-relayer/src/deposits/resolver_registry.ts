@@ -4,9 +4,7 @@ import { RegistryAbi } from '@oxide/l1-contracts';
 
 import type { PublicClient, Address as ViemAddress } from 'viem';
 
-import { LogCursorSources, type StateStore } from '../state/types.js';
-
-const DEFAULT_LOG_WINDOW = 10_000n;
+const DEFAULT_RESOLVER_REFRESH_MS = 600_000; // 10 minutes
 
 interface ResolverRegistryReaderBaseDeps {
   publicClient: PublicClient;
@@ -21,14 +19,16 @@ interface ResolverRegistryAllowlistDeps extends ResolverRegistryReaderBaseDeps {
 
 interface ResolverRegistryAllDeps extends ResolverRegistryReaderBaseDeps {
   scope: 'all';
-  store: StateStore;
-  networkName: string;
-  /** Block the registry was deployed at; full `ResolverSignup` scans start here. */
-  startBlock?: bigint;
-  logWindow?: bigint;
+  /** How often to refresh the resolver address list in `all` scope. Set to 0 to read every time. */
+  resolverRefreshMs?: number;
 }
 
-export type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
+/**
+ * How the reader sources resolvers:
+ * - `allowlist`: serve a fixed set, configured by the operator.
+ * - `all`: discover ALL resolvers from the L1 registry's `getResolvers`, cached for `resolverRefreshMs`.
+ */
+type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
 
 /** The deposit pool / fee-store pairs currently served, and which resolver each came from. */
 export class ResolverPoolSet {
@@ -48,23 +48,18 @@ export class ResolverPoolSet {
 }
 
 /**
- * Builds the set of in-scope deposit pool / fee-store pairs from the SIPA registry.
- *
- * `allowlist` scope reads only the configured resolvers. `all` scope discovers resolver addresses from
- * `ResolverSignup` events, then reads each resolver's current deposit pool.
- * The discovered-address set is rebuilt by a full scan once per process, then extended incrementally via
- * a persisted `l1Registry` cursor.
+ * Builds the set of in-scope deposit pool / fee-store pairs from the SIPA resolver registry, sourcing resolvers per
+ * the configured scope, then reading each resolver's current entry.
  */
 export class ResolverRegistryReader {
-  private readonly discovered = new Set<string>();
-  private seeded = false;
+  private resolverCache?: { resolvers: string[]; expiresAtMs: number };
 
   constructor(private readonly deps: ResolverRegistryReaderDeps) {}
 
   async inScopePools(): Promise<ResolverPoolSet> {
     const deps = this.deps;
     const resolvers =
-      deps.scope === 'allowlist' ? deps.allowlist.map(a => a.toString().toLowerCase()) : await this.discover(deps);
+      deps.scope === 'allowlist' ? deps.allowlist.map(a => a.toString().toLowerCase()) : await this.readResolvers(deps);
 
     const byPair = new Map<string, Set<string>>();
     for (const resolver of resolvers) {
@@ -80,50 +75,23 @@ export class ResolverRegistryReader {
     return new ResolverPoolSet(byPair);
   }
 
-  /** Scan `ResolverSignup` into the in-memory set, advancing the persisted cursor. */
-  private async discover(deps: ResolverRegistryAllDeps): Promise<string[]> {
-    const head = await deps.publicClient.getBlockNumber();
-    const start = deps.startBlock ?? 0n;
-    const from = await this.scanFrom(deps, start, head);
-
-    const window = deps.logWindow ?? DEFAULT_LOG_WINDOW;
-    for (let lo = from; lo <= head; lo += window) {
-      const hi = lo + window - 1n > head ? head : lo + window - 1n;
-      const logs = await deps.publicClient.getContractEvents({
-        address: deps.registry.toString(),
-        abi: RegistryAbi,
-        eventName: 'ResolverSignup',
-        fromBlock: lo,
-        toBlock: hi,
-      });
-      for (const log of logs) {
-        this.discovered.add(log.args.resolver!.toLowerCase());
-      }
+  private async readResolvers(deps: ResolverRegistryAllDeps): Promise<string[]> {
+    const now = Date.now();
+    if (this.resolverCache && now < this.resolverCache.expiresAtMs) {
+      return this.resolverCache.resolvers;
     }
 
-    this.seeded = true;
-    await deps.store.upsertL1Cursor({
-      source: LogCursorSources.l1Registry,
-      networkName: deps.networkName,
-      address: deps.registry,
-      blockNumber: head,
-      lastPolledAt: new Date(),
+    const resolvers = await deps.publicClient.readContract({
+      address: deps.registry.toString(),
+      abi: RegistryAbi,
+      functionName: 'getResolvers',
     });
-    return [...this.discovered];
-  }
-
-  /** First scan of a process rebuilds the full set from `start`; later scans resume past the cursor. */
-  private async scanFrom(deps: ResolverRegistryAllDeps, start: bigint, head: bigint): Promise<bigint> {
-    if (!this.seeded) {
-      return start;
-    }
-    const cursor = await deps.store.getL1Cursor({
-      source: LogCursorSources.l1Registry,
-      networkName: deps.networkName,
-      address: deps.registry,
-    });
-    const next = (cursor?.blockNumber ?? start) + 1n;
-    return next > head ? head + 1n : next;
+    const normalized = resolvers.map(resolver => resolver.toLowerCase());
+    this.resolverCache = {
+      resolvers: normalized,
+      expiresAtMs: now + Math.max(0, deps.resolverRefreshMs ?? DEFAULT_RESOLVER_REFRESH_MS),
+    };
+    return normalized;
   }
 
   private async readResolver(
