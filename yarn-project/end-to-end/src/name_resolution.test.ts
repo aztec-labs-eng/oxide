@@ -6,7 +6,6 @@ import {
   DepositFeeStoreBytecode,
   type UserArg,
   buildNameClaimTypedData,
-  computeUserSignupChallenge,
   deployContract,
   deployMockDepositPool,
   deployRegistry,
