@@ -93,6 +93,9 @@ export {
   encodeUserSignup,
   getUser,
   predictDepositAddress,
+  readResolver,
+  readUser,
+  readUserIdentifier,
   resolverSignup,
   resolveName,
   resolveWithProof,
@@ -103,6 +106,8 @@ export type {
   K1PointArg,
   NameClaimTypedData,
   NameClaimTypedDataArgs,
+  RegistryResolver,
+  RegistryUser,
   ResolverSignupArg,
   UserArg,
 } from './registry.js';

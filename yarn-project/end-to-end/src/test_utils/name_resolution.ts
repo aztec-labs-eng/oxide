@@ -1,0 +1,135 @@
+// Shared on-chain setup for the name-resolution e2e tests
+import { toBufferBE } from '@aztec/foundation/bigint-buffer';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
+
+import {
+  DepositFeeStoreAbi,
+  DepositFeeStoreBytecode,
+  type UserArg,
+  buildNameClaimTypedData,
+  deployContract,
+  deployMockDepositPool,
+  deployRegistry,
+  deployResolverVerifier,
+  resolverSignup,
+  userSignup,
+} from '@oxide/l1-contracts';
+import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
+import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
+
+import {
+  type Address,
+  type Hex,
+  type PrivateKeyAccount,
+  type PublicClient,
+  type WalletClient,
+  keccak256,
+  parseAbi,
+  toBytes,
+} from 'viem';
+import { foundry } from 'viem/chains';
+
+export const ROLLUP_VERSION = 7n;
+export const SECONDS_PER_DAY = 86_400n;
+
+export const DEPLOYER_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
+// Anvil account [1] — a funded EOA that acts as the user's identity in the Registry.
+export const USER_PRIVATE_KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
+export const DOMAIN_OWNER_PRIVATE_KEY = '0x5de4111a61a263f3b1036667d674c8d5fdf8bde79c046129b6f0718288d67e0d';
+
+export const NAME = '0x05616c696365056f7869646503657468' as Hex;
+export const NAME_HASH = keccak256(toBytes('namehash(alice.oxide.eth)'));
+export const USER_L2_ADDRESS =
+  AztecAddress.fromBigInt(0x0ead00000000000000000000000000000000000000000000000000000000bee0n);
+export const USER_PUBLIC_KEY = new Secp256k1Point(
+  0x88e2ddeb04657dbd0edadf9c1f98da3b3895faa1f00527934dd35d17542ffe9bn,
+  0x1e7640d7737e24e36d208effb77e86affe670a9a497aa7fb52bf4e687a17fff4n,
+);
+export const CIRCUIT_RESOLVER_PRIVATE_KEY = toBufferBE(
+  0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdefn,
+  32,
+);
+export const RESOLVER_PUBLIC_KEY = Secp256k1Point.fromSec1(
+  secp256k1.publicKeyCreate(CIRCUIT_RESOLVER_PRIVATE_KEY, false),
+);
+
+export const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
+
+export type ResolverStack = {
+  verifierAddress: Address;
+  depositPoolAddress: Address;
+  depositFeeStoreAddress: Address;
+  registryAddress: Address;
+};
+
+/** Deploys the resolver verifier, a mock deposit pool, the deposit fee store, and the Registry. */
+export async function deployResolverStack(params: {
+  deployerWallet: WalletClient;
+  publicClient: PublicClient;
+  deployer: PrivateKeyAccount;
+  domainOwner: PrivateKeyAccount;
+}): Promise<ResolverStack> {
+  const { deployerWallet, publicClient, deployer, domainOwner } = params;
+  const verifierAddress = await deployResolverVerifier(deployerWallet, publicClient);
+  const depositPoolAddress = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
+  const depositFeeStoreAddress = await deployContract(
+    deployerWallet,
+    publicClient,
+    DepositFeeStoreAbi,
+    DepositFeeStoreBytecode,
+    [deployer.address],
+  );
+  const registryAddress = await deployRegistry(deployerWallet, publicClient, verifierAddress, domainOwner.address);
+  return { verifierAddress, depositPoolAddress, depositFeeStoreAddress, registryAddress };
+}
+
+/**
+ * Registers the resolver (pointing at `resolverUrl`) and signs up the test user `alice.oxide.eth`. The user is keyed by
+ * its own address; the domain owner authorizes that address to claim the name.
+ */
+export async function registerResolverAndUser(params: {
+  deployerWallet: WalletClient;
+  publicClient: PublicClient;
+  deployer: PrivateKeyAccount;
+  domainOwner: PrivateKeyAccount;
+  user: PrivateKeyAccount;
+  userWallet: WalletClient;
+  registryAddress: Address;
+  depositPoolAddress: Address;
+  depositFeeStoreAddress: Address;
+  resolverUrl: string;
+}): Promise<void> {
+  const { deployerWallet, publicClient, deployer, domainOwner, user, userWallet, registryAddress } = params;
+
+  await resolverSignup(deployerWallet, publicClient, registryAddress, {
+    stealthPublicKey: RESOLVER_PUBLIC_KEY.toCoordinates(),
+    url: params.resolverUrl,
+    depositPool: params.depositPoolAddress,
+    depositFeeStore: params.depositFeeStoreAddress,
+  });
+
+  const userRecord: UserArg = {
+    nameHash: NAME_HASH,
+    l2Address: USER_L2_ADDRESS.toString() as Hex,
+    rollupVersion: ROLLUP_VERSION,
+    stealthPublicKey: USER_PUBLIC_KEY.toCoordinates(),
+    resolver: deployer.address,
+  };
+  const deadline = (await publicClient.getBlock()).timestamp + 1_000n;
+  const domainNonce = 1n;
+  const domainAuth = {
+    nonce: domainNonce,
+    deadline,
+    signature: await domainOwner.signTypedData(
+      buildNameClaimTypedData({
+        chainId: foundry.id,
+        registry: registryAddress,
+        nameHash: NAME_HASH,
+        userAddress: user.address,
+        nonce: domainNonce,
+        deadline,
+      }),
+    ),
+  };
+  await userSignup(userWallet, publicClient, registryAddress, userRecord, domainAuth);
+}

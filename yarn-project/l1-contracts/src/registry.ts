@@ -133,6 +133,7 @@ export async function resolveWithProof(
   } as any)) as Hex;
 }
 
+// TODO(benesjan): rename to predictSIPA
 export async function predictDepositAddress(
   publicClient: PublicClient,
   registry: Address,
@@ -148,6 +149,58 @@ export async function predictDepositAddress(
     functionName: 'predictDepositAddress',
     args: [recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore],
   } as any)) as Address;
+}
+
+export type RegistryUser = {
+  nameHash: Hex;
+  l2Address: Hex;
+  rollupVersion: bigint;
+  stealthPublicKey: K1PointArg;
+  resolver: Address;
+};
+export type RegistryResolver = {
+  stealthPublicKey: K1PointArg;
+  url: string;
+  depositPool: Address;
+  depositFeeStore: Address;
+};
+
+/** `nameHash → userIdentifier`. Zero when the name is unregistered. */
+export async function readUserIdentifier(publicClient: PublicClient, registry: Address, nameHash: Hex): Promise<Hex> {
+  return (await publicClient.readContract({
+    address: registry,
+    abi: RegistryAbi,
+    functionName: 'userIdentifiers',
+    args: [nameHash],
+  } as any)) as Hex;
+}
+
+export async function readUser(
+  publicClient: PublicClient,
+  registry: Address,
+  userIdentifier: Hex,
+): Promise<RegistryUser> {
+  const [nameHash, l2Address, rollupVersion, stealthPublicKey, resolver] = (await publicClient.readContract({
+    address: registry,
+    abi: RegistryAbi,
+    functionName: 'users',
+    args: [userIdentifier],
+  } as any)) as [Hex, Hex, bigint, K1PointArg, Address];
+  return { nameHash, l2Address, rollupVersion, stealthPublicKey, resolver };
+}
+
+export async function readResolver(
+  publicClient: PublicClient,
+  registry: Address,
+  resolver: Address,
+): Promise<RegistryResolver> {
+  const [stealthPublicKey, url, depositPool, depositFeeStore] = (await publicClient.readContract({
+    address: registry,
+    abi: RegistryAbi,
+    functionName: 'resolvers',
+    args: [resolver],
+  } as any)) as [K1PointArg, string, Address, Address];
+  return { stealthPublicKey, url, depositPool, depositFeeStore };
 }
 
 export async function resolverSignup(
