@@ -66,6 +66,7 @@ export interface KnownSipa {
   recoveryAddress: string;
   rollupVersion: bigint;
   depositPool: string;
+  depositFeeStore: string;
   depositAddress: string;
   createdAt?: Date;
   updatedAt?: Date;

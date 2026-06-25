@@ -126,6 +126,7 @@ jobs:
           - e2e_frozen_deposit_refund
           - e2e_unprocessed_deposit_refund
           - e2e_tipped_withdrawal
+          - e2e_atlatl_oxide_processor
           - name_resolution
     steps:
       - name: Check out the composite action

@@ -1,6 +1,7 @@
 // High-level wrapper around the Atlatl `Pool` L1 contract.
 import { type ExtendedViemWalletClient, type ViemClient, isExtendedClient } from '@aztec/ethereum/types';
 import type { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
+import { memoize } from '@aztec/foundation/decorators';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { type GetContractReturnType, type Hex, type TransactionReceipt, getContract } from 'viem';
@@ -56,6 +57,16 @@ export class PoolContract {
 
   getContract(): GetContractReturnType<typeof PoolAbi, ViemClient> {
     return this.pool;
+  }
+
+  @memoize
+  async rollup(): Promise<EthAddress> {
+    return EthAddress.fromString(await this.pool.read.ROLLUP());
+  }
+
+  @memoize
+  async outbox(): Promise<EthAddress> {
+    return EthAddress.fromString(await this.pool.read.OUTBOX());
   }
 
   /** Bind a Portal to its underlying token so processors can target it through this Pool.
@@ -190,7 +201,7 @@ function toProverClaimArgs(c: ProverClaim) {
   };
 }
 
-function toRewardContextArgs(ctx: RewardContext) {
+export function toRewardContextArgs(ctx: RewardContext) {
   return {
     operationSelector: ctx.operationSelector,
     epochNumber: BigInt(ctx.epochNumber),

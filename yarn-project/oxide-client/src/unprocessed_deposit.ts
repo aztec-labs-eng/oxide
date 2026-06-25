@@ -55,12 +55,12 @@ export async function buildUnprocessedDepositRefundProof(
     throw new Error(`Anchor block ${anchorBlockHash} is not in archive ${args.frozenArchive.root}`);
   }
 
-  const l2Portal = AztecAddress.fromField(await portal.getL2Portal());
+  const [l2Portal, rollupVersion] = await Promise.all([portal.getL2Portal(), portal.getRollupVersion()]);
   const portalContext = {
     l1Portal: portal.address,
     l1ChainId: portal.getChainId(),
     l2Portal,
-    rollupVersion: await portal.getRollupVersion(),
+    rollupVersion,
   };
   const messageHash = computeClaimMessageHash(portalContext, {
     messageSecret: args.messageSecret,

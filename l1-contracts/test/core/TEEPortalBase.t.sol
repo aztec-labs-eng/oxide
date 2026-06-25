@@ -33,6 +33,7 @@ abstract contract TEEPortalBase is Test {
   OxideTestERC20 internal underlying;
   MockInbox internal inbox;
   MockOutbox internal outbox;
+  IOutbox internal wiredOutbox;
   MockRollup internal rollup;
   MockRegistry internal registry;
   MockProofVerifier internal frozenNotesRefundVerifier;
@@ -108,8 +109,8 @@ abstract contract TEEPortalBase is Test {
   function setUp() public virtual {
     underlying = new OxideTestERC20("Test", "TST", address(this));
     inbox = new MockInbox();
-    outbox = new MockOutbox();
     rollup = new MockRollup();
+    _setupOutbox();
     registry = new MockRegistry();
     frozenNotesRefundVerifier = new MockProofVerifier();
     frozenDepositRefundVerifier = new MockProofVerifier();
@@ -119,10 +120,9 @@ abstract contract TEEPortalBase is Test {
 
     _setCheckpoint(2, bytes32(uint256(0xF3EE5E)));
     rollup.setProvenCheckpointNumber(DEFAULT_CHECKPOINT_NUMBER);
-    rollup.setOutbox(IOutbox(address(outbox)));
+    rollup.setOutbox(wiredOutbox);
     registry.setCanonicalRollup(IHaveVersion(address(rollup)));
 
-    subsidyManager = new SubsidyManager();
     pool = new Pool(IRollup(address(rollup)), OWNER);
     portal = new TEEPortal(
       OWNER,
@@ -132,7 +132,7 @@ abstract contract TEEPortalBase is Test {
       IERC20(address(underlying)),
       TEEPortal.AztecWiring({
         inbox: IInbox(address(inbox)),
-        outbox: IOutbox(address(outbox)),
+        outbox: wiredOutbox,
         rollup: IRollup(address(rollup)),
         registry: IRegistry(address(registry)),
         frozenNotesRefundVerifier: IVerifier(address(frozenNotesRefundVerifier)),
@@ -144,6 +144,7 @@ abstract contract TEEPortalBase is Test {
       GLOBAL_LIMIT,
       TX_LIMIT
     );
+    subsidyManager = new SubsidyManager(OWNER, address(portal));
 
     vm.prank(OWNER);
     pool.registerPortal(ITippedPortal(address(portal)));
@@ -151,6 +152,11 @@ abstract contract TEEPortalBase is Test {
     underlying.mint(USER, TX_LIMIT * 10);
     vm.prank(USER);
     underlying.approve(address(portal), type(uint256).max);
+  }
+
+  function _setupOutbox() internal virtual {
+    outbox = new MockOutbox();
+    wiredOutbox = IOutbox(address(outbox));
   }
 
   modifier givenPortalIsInitialized() {
