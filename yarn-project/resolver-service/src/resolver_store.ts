@@ -2,7 +2,7 @@ import type { AztecAsyncMap, AztecAsyncSingleton } from '@aztec/kv-store';
 import { type AztecLMDBStoreV2, openStoreAt, openTmpStore } from '@aztec/kv-store/lmdb-v2';
 import { TxHash } from '@aztec/stdlib/tx';
 
-import { MAX_NONCE } from '@oxide/resolver-lib/resolution.js';
+import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import type { Address, Hex } from 'viem';
 

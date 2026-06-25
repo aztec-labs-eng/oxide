@@ -9,14 +9,6 @@ use aztec::protocol::{
     traits::ToField,
 };
 
-/// Storage slot of `balances` in `asserted_token_contract::Storage`. `balances` is
-/// `Owned<PrivateSet<AssertedNote>>`, not a `Map<AztecAddress, _>`, so every owner's notes live
-/// at this constant slot (owner is folded into the inner note hash separately). Must equal the
-/// slot index the contract's `#[storage]` macro derives for the `balances` field
-/// (`outputs.globals.storage[].balances.slot` in the compiled artifact). Keep in sync if the
-/// storage layout in `asserted_token_contract::Storage` changes.
-pub global BALANCES_STORAGE_SLOT: Field = 3;
-
 /// Inner note hash the L2 contract emits via `AssertedNote::compute_note_hash` and the refund
 /// circuit recomputes when proving membership. The protocol siloes + uniquifies this further before
 /// it lands in the note-hash tree - both call sites apply the same protocol-side post-processing.

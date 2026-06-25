@@ -1,22 +1,10 @@
 //! Hash + Ethereum-address helpers used by `main.nr`.
 
-use aztec::protocol::{address::EthAddress, hash::sha256_to_field};
+use aztec::protocol::address::EthAddress;
 use bigcurve::curves::secp256k1::{Secp256k1, Secp256k1Scalar};
 use bignum::{BigNum, Secp256k1_Fq, Secp256k1_Fr};
 use keccak256::keccak256;
-
-/// Magic domain separator for the "nonce" hash. MUST match the value in the resolver/recipient TS.
-pub global DOM_SEP__STEALTH_K: Field = sha256_to_field("OXIDE_STEALTH_RESOLUTION".as_bytes());
-
-/// secp256k1 curve order n, split big-endian into two u128 limbs.
-///   n = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE BAAEDCE6AF48A03BBFD25E8CD0364141
-global N_HI: u128 = 0xfffffffffffffffffffffffffffffffe;
-global N_LO: u128 = 0xbaaedce6af48a03bbfd25e8cd0364141;
-
-/// secp256k1 base field prime p, split big-endian into two u128 limbs.
-///   p = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
-global P_HI: u128 = 0xffffffffffffffffffffffffffffffff;
-global P_LO: u128 = 0xfffffffffffffffffffffffefffffc2f;
+use oxide_lib::constants::{N_HI, N_LO, P_HI, P_LO};
 
 pub struct K1Scalar {
     pub scalar_lo: u128,

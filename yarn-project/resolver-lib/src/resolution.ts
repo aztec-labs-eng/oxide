@@ -1,19 +1,15 @@
 // TS mirror of noir-projects/resolver_circuit and oxide_lib/content_hash.nr, pinned by the
-// shared test vector in resolution.test.ts. Changes here must be mirrored in the Noir sources.
+// shared test vector in resolution.test.ts. The shared constants come from the generated source.
 import { toBufferBE } from '@aztec/foundation/bigint-buffer';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
+import { DOMAIN_MAGIC, DOM_SEP__STEALTH_K, MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
+
 import { secp256k1 } from './libsecp256k1.js';
 import { Secp256k1Point } from './secp256k1_point.js';
-
-export const MAX_NONCE = 1_000_000;
-
-export const DOM_SEP_STEALTH_K: Fr = sha256ToField([Buffer.from('OXIDE_STEALTH_RESOLUTION', 'ascii')]);
-
-export const RECIPIENT_HASH_DOMAIN_MAGIC = Buffer.from('OXIDE_BRIDGE_V1\0', 'ascii');
 
 /**
  * Computes the scalar `k = H(DOM_SEP_STEALTH_K, day, nonce)` used to tweak the private key
@@ -30,7 +26,7 @@ function computeStealthTweak(day: number, nonce: number): Buffer {
     throw new Error(`nonce out of range: ${nonce} >= ${MAX_NONCE}`);
   }
   const digest = sha256ToField([
-    DOM_SEP_STEALTH_K.toBuffer(),
+    new Fr(DOM_SEP__STEALTH_K).toBuffer(),
     toBufferBE(BigInt(day), 32),
     toBufferBE(BigInt(nonce), 32),
   ]);
@@ -55,7 +51,7 @@ export function computeSharedSecret(
 }
 
 export function deriveRecipientHash(sharedSecret: Fr, recipientL2Address: AztecAddress): Fr {
-  return sha256ToField([RECIPIENT_HASH_DOMAIN_MAGIC, sharedSecret.toBuffer(), recipientL2Address.toBuffer()]);
+  return sha256ToField([DOMAIN_MAGIC, sharedSecret.toBuffer(), recipientL2Address.toBuffer()]);
 }
 
 // Derives a recovery address whose private key that is defined as `userPrivateKey + sharedSecret mod n`, is computable

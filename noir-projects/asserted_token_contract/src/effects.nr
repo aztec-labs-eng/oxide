@@ -19,10 +19,9 @@ use aztec::{
     protocol::{address::{AztecAddress, EthAddress}, traits::{Deserialize, Serialize}},
 };
 
-global NULLIFICATION_EFFECT_TYPE: u8 = 1;
-global INSERTION_EFFECT_TYPE: u8 = 2;
-global WITHDRAWAL_EFFECT_TYPE: u8 = 3;
-global CLAIM_EFFECT_TYPE: u8 = 4;
+use oxide_lib::constants::{
+    CLAIM_EFFECT_TYPE, INSERTION_EFFECT_TYPE, NULLIFICATION_EFFECT_TYPE, WITHDRAWAL_EFFECT_TYPE,
+};
 
 #[derive(Serialize, Deserialize)]
 struct NullificationEffect {

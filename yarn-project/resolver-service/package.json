@@ -27,6 +27,7 @@
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-client": "workspace:^",
+    "@oxide/oxide-lib": "workspace:^",
     "@oxide/resolver-lib": "workspace:^",
     "@oxide/resolver-proof": "workspace:^",
     "secp256k1": "^5.0.1",

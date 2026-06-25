@@ -8,9 +8,7 @@ use std::embedded_curve_ops::{
 
 use schnorr::assert_valid_signature;
 
-use asserted_token_lib::note::{
-    BALANCES_STORAGE_SLOT, compute_inner_note_hash, compute_inner_nullifier,
-};
+use asserted_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
 use aztec::protocol::{
     abis::{block_header::BlockHeader, nullifier_leaf_preimage::NullifierLeafPreimage},
     address::{AztecAddress, EthAddress, PartialAddress},
@@ -25,14 +23,10 @@ use aztec::protocol::{
     scalar::Scalar,
     traits::ToField,
 };
+use oxide_lib::constants::{
+    BALANCES_STORAGE_SLOT, DOM_SEP__FROZEN_NOTES_AUTH, MAX_FROZEN_NOTES_PER_REFUND,
+};
 use refund_lib::assert_block_header_is_frozen_archive_tip;
-
-// Domain separator for the per-note authorization signature under `tpk_m`.
-pub global DOM_SEP__FROZEN_NOTES_AUTH: u32 = 0xF0E1AC72;
-
-// Maximum number of notes that can be escaped in a single proof. Must match
-// `MAX_FROZEN_NOTES_PER_REFUND` on the L1 portal.
-global MAX_FROZEN_NOTES_PER_REFUND: u32 = 10;
 
 // One note to spend, plus hints and the owner's auth signature.
 pub struct InputNote {

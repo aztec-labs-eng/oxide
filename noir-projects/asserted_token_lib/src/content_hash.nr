@@ -5,13 +5,6 @@ use aztec::protocol::{
 };
 use oxide_lib::content_hash::compute_stealth_recipient_hash;
 
-// Oxide deposit/withdraw uses a constant zero-secret since there is no per-deposit secret
-// to exchange. `compute_secret_hash(CONSTANT_SECRET)` must equal the TEEPortal.sol
-// `CONSTANT_SECRET_HASH` constant (0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250).
-// The TEEPortal.sol value is the poseidon2 output of this secret under `DOM_SEP__SECRET_HASH`;
-// do not rederive it here.
-pub global CONSTANT_SECRET: Field = 0;
-
 // L1 -> L2 claim message content hash. Must match `TEEPortal.sol::deposit`.
 pub fn get_claim_content_hash(
     message_secret: Field,

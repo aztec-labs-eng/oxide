@@ -1,20 +1,14 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { MAX_L2_TO_L1_MSGS_PER_TX } from '@aztec/constants';
-import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { FieldReader } from '@aztec/foundation/serialize';
 import type { BlockHash } from '@aztec/stdlib/block';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import type { TxEffect, TxHash } from '@aztec/stdlib/tx';
 
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
+import { WITHDRAWAL_PUBLISHING_TAG } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type { K1NoteSignature } from '@oxide/oxide-lib/types.js';
-
-/**
- * Tag that `publish_withdrawal` (asserted_token_contract/src/withdrawal.nr) places at the start
- * of the published log. Must match `WITHDRAWAL_PUBLISHING_TAG` there.
- */
-const WITHDRAWAL_PUBLISHING_TAG = sha256ToField([Buffer.from('withdrawalPublishing')]);
 
 const TAG_INDEX = 1;
 
@@ -28,7 +22,7 @@ export interface PublishedWithdrawal {
 }
 
 export function extractWithdrawalMessages(effect: TxEffect): PublishedWithdrawal[] {
-  const matches = effect.privateLogs.filter(log => log.fields[TAG_INDEX].equals(WITHDRAWAL_PUBLISHING_TAG));
+  const matches = effect.privateLogs.filter(log => log.fields[TAG_INDEX].equals(new Fr(WITHDRAWAL_PUBLISHING_TAG)));
   return matches.map(log => {
     const reader = new FieldReader(log.fields);
     // Skip the tag to read the rest of the log.

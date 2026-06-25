@@ -9,12 +9,14 @@ import { Fr } from '@aztec/foundation/curves/bn254';
 import { GrumpkinScalar, Point } from '@aztec/foundation/curves/grumpkin';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
-
 import {
   computeFrozenDepositRefundAuthMessage,
   computeFrozenNotesRefundAuthMessage,
   computeUnprocessedDepositRefundAuthMessage,
+} from '@oxide/oxide-lib/refund_auth.js';
+import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
+
+import {
   signFrozenDepositRefundAuth,
   signFrozenNotesRefundAuth,
   signUnprocessedDepositRefundAuth,

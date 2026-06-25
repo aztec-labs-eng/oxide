@@ -8,18 +8,16 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { BlockHash } from '@aztec/stdlib/block';
 
-import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/constants.js';
+import {
+  MAX_FROZEN_NOTES_PER_REFUND,
+  TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND,
+  TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND,
+  TEE_SIG_DOMAIN_NOTE,
+  TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND,
+  TEE_SIG_DOMAIN_WITHDRAWAL,
+  TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED,
+} from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { type PortalContext, TeeSignedData } from '@oxide/oxide-lib/types.js';
-
-/**
- * Domain separators for different kinds of TEE signatures.
- */
-const TEE_SIG_DOMAIN_NOTE = 0;
-const TEE_SIG_DOMAIN_WITHDRAWAL = 1;
-const TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED = 2;
-const TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND = 3;
-const TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND = 4;
-const TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND = 5;
 
 type OperationDigestInput = {
   anchorBlockHash: BlockHash;

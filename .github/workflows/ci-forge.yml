@@ -68,21 +68,16 @@ jobs:
       - name: l1-contracts bootstrap (generate verifier + forge build)
         run: ./l1-contracts/bootstrap.sh
 
-      - name: Assert generated verifiers match their circuits
-        # The bootstrap step just regenerated src/generated/*Verifier.sol from the
-        # freshly-compiled circuit vks. A diff means a circuit changed without its Solidity
-        # verifier being regenerated — the on-chain verifier would no longer match the shipped
-        # circuit (this caught us once: #46 changed the frozen-message circuit but left a stale
-        # verifier). Fail loudly with the diff.
+      - name: Assert verifiers and generated constants are up-to-date
         run: |
           set -euo pipefail
-          if ! git diff --quiet -- l1-contracts/src/generated/; then
-            echo "::error::Generated verifier(s) are stale. Run ./l1-contracts/bootstrap.sh generate and commit." >&2
-            git --no-pager diff --stat -- l1-contracts/src/generated/ >&2
-            git --no-pager diff -- l1-contracts/src/generated/ >&2
+          if ! git diff --quiet -- l1-contracts/src/generated/ yarn-project/oxide-lib/src/oxide_constants.gen.ts; then
+            echo "::error::Generated file(s) are stale. Run ./l1-contracts/bootstrap.sh generate and commit." >&2
+            git --no-pager diff --stat -- l1-contracts/src/generated/ yarn-project/oxide-lib/src/oxide_constants.gen.ts >&2
+            git --no-pager diff -- l1-contracts/src/generated/ yarn-project/oxide-lib/src/oxide_constants.gen.ts >&2
             exit 1
           fi
-          echo "Generated verifiers are in sync with their circuits."
+          echo "Generated verifiers + constants are in sync with their sources."
 
       - name: forge test
         working-directory: l1-contracts

@@ -1,10 +1,12 @@
 import { toBigIntBE, toBufferBE } from '@aztec/foundation/bigint-buffer';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
+import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
+
 import { describe, expect, test } from '@jest/globals';
 
 import { secp256k1 } from './libsecp256k1.js';
-import { MAX_NONCE, computeSharedSecret, deriveRecipientHash, deriveRecoveryAddress } from './resolution.js';
+import { computeSharedSecret, deriveRecipientHash, deriveRecoveryAddress } from './resolution.js';
 import { SECP256K1_ORDER, Secp256k1Point } from './secp256k1_point.js';
 
 // Copy of the `valid()` fixture in resolver_circuit/src/main.nr, pinning this implementation
