@@ -12,6 +12,7 @@ mod withdrawal;
 mod strict_mode;
 mod unclaimed;
 mod utils;
+mod test;
 
 #[aztec(::aztec::macros::AztecConfig::new().custom_message_handler(crate::delivery::note_handler))]
 pub contract AssertedToken {
@@ -51,7 +52,7 @@ pub contract AssertedToken {
     };
     use compressed_string::FieldCompressedString;
     use contract_instance_registry::ContractInstanceRegistry;
-    use oxide_lib::constants::{CONSTANT_SECRET, TEE_METADATA_DA_TAG};
+    use oxide_lib::constants::{CAP, CONSTANT_SECRET, TEE_METADATA_DA_TAG};
     use publisher_contract::sipa_note::SIPANote;
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
@@ -162,12 +163,10 @@ pub contract AssertedToken {
         unsafe { store_randomness_index(self.context.this_address(), 0) };
     }
 
-    // Debits `amount` from `from`'s private balance and emits an L2 -> L1 message the
-    // L1 `TEEPortal.withdraw` will consume. `processor_tip` and `prover_tip` are user-funded
-    // amounts the L1 portal deducts from `amount` at settlement to pay the withdrawal
-    // processor and prover; the recipient receives `amount - processor_tip - prover_tip`.
-    // The caller's PXE must own enough notes under `from` to cover `amount` -
-    // `_subtract_balance` will fail to find spendable notes otherwise.
+    // Withdraws `amount` from `from`'s private balance to L1.
+    //
+    // `processor_tip` and `prover_tip` are user-funded amounts the L1 portal deducts from `amount` at settlement to
+    // pay the withdrawal processor and prover; the recipient receives `amount - processor_tip - prover_tip`.
     #[external("private")]
     fn withdraw(
         from: AztecAddress,
@@ -177,10 +176,8 @@ pub contract AssertedToken {
         prover_tip: u128,
     ) {
         assert(from == self.msg_sender(), "caller must be sender");
-        // The L1 portal transfers `amount - processor_tip - prover_tip` to the recipient and
-        // reverts on underflow, so a tipped withdrawal that violates this bound can never
-        // finalise: the user would burn their notes for a stuck message. Reject up front.
         assert(processor_tip + prover_tip <= amount, "tips exceed amount");
+        assert(amount <= CAP, "amount exceeds cap");
 
         let portal = self.storage.portal_address.read();
 
@@ -225,6 +222,10 @@ pub contract AssertedToken {
     ) {
         _validate_from_private::<4>(self.context, from);
         assert(!from.eq(to), "no self-send");
+        // Given that we have the same per tx cap on deposit then by capping the transfer amount to the per-tx cap here
+        // we guarantee that a note larger than the cap will never be created. This in turn allows us to safely have
+        // the same cap on withdrawals and refunds.
+        assert(amount <= CAP, "amount exceeds per-tx cap");
 
         let change = self.internal._subtract_balance(
             from,

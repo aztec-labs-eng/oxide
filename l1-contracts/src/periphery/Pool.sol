@@ -199,8 +199,9 @@ contract Pool is Ownable, IDepositPool {
   }
 
   /// @inheritdoc IDepositPool
-  // TODO(GK-713): a stablecoin→DAI swap before portalling is pending; this path forwards the
-  // swept token directly. https://linear.app/aztec-labs/issue/GK-713
+  // TODO(GK-746): swap the swept stablecoin into the portal token here before forwarding; this path
+  // forwards the swept token directly. Deferred — not needed for the initial release.
+  // https://linear.app/aztec-labs/issue/GK-746
   function tippedDeposit(
     address token,
     address relayer,

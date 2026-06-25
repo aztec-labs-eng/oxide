@@ -1,6 +1,8 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
+import { CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
+
 import { jest } from '@jest/globals';
 
 import { Portal } from './test_utils/portal.js';
@@ -279,6 +281,42 @@ describe('e2e_oxide_portal', () => {
         expect(await portal.getPrivateBalance(alice)).toBe(0n);
         expect(await portal.getPrivateBalance(bob)).toBe(ALICE_DEPOSIT_AMOUNT);
       });
+    });
+
+    describe('per-tx cap', () => {
+      // Over-cap rejection lives in the Noir TXE tests (src/test.nr). The at-cap success path needs a
+      // funded balance, which TXE can't seed (its L1->L2 tree only holds zero leaves), so it lives here
+      // via a full deposit.
+      //
+      // TODO(F-763): Move this test to Noir once TXE supports deposits.
+      // https://linear.app/aztec-labs/issue/F-763.
+      let portal: Portal;
+
+      const OVER_CAP = CAP + 1n;
+
+      beforeAll(async () => {
+        portal = await factory.deployPortal({ mintAmount: OVER_CAP });
+        const { messageSecret, event } = await portal.deposit(alice, OVER_CAP);
+        await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
+        await portal.storeUnclaimedDeposit(alice, OVER_CAP, messageSecret, event!.leafIndex);
+        expect(await portal.getPrivateBalance(alice)).toBe(OVER_CAP);
+      }, TIMEOUT);
+
+      it(
+        'transfers at the cap, leaving a single sub-cap change note',
+        async () => {
+          // Spending the cap out of an over-cap deposit yields one recipient note at the cap and one change note of
+          // `OVER_CAP - CAP`, both within the cap.
+          const result = await portal.transferOps(alice, bob, CAP).submit(alice);
+
+          expect(result.tokenOperation.deposits).toHaveLength(1);
+          // Bob's note plus Alice's single change note.
+          expect(result.tokenOperation.createdNotes).toHaveLength(2);
+          expect(await portal.getPrivateBalance(bob)).toBe(CAP);
+          expect(await portal.getPrivateBalance(alice)).toBe(OVER_CAP - CAP);
+        },
+        TIMEOUT,
+      );
     });
 
     describe('multi-withdrawal withdraw with (recipient, amount) collision', () => {

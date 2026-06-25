@@ -34,6 +34,10 @@ pub global APPROVED_SIGNERS_STORAGE_SLOT: Field = 4;
 pub global CONSTANT_SECRET: Field = 0;
 pub global PORTAL_CONSTANT_SECRET_HASH: Field = compute_secret_hash(CONSTANT_SECRET);
 
+// Per-tx magnitude cap in token base units. Mirrors L1 `Caps.TX_LIMIT`. Capping transfers and withdrawals at this
+// bound guarantees no note larger than the cap is ever created, which lets refunds safely share the same bound.
+pub global CAP: u128 = 2_500_000_000_000_000_000_000; // 2500 * 1e18
+
 // Frozen-notes refund sizing and the verifier public-input counts the L1 portal rebuilds.
 pub global MAX_FROZEN_NOTES_PER_REFUND: u32 = 10;
 pub global FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT: u32 = MAX_FROZEN_NOTES_PER_REFUND + 7;

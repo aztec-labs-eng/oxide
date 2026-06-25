@@ -12,7 +12,7 @@
 #   ./bootstrap.sh <package>      # build a single package by directory name (e.g. resolver_circuit)
 #   ./bootstrap.sh format         # `nargo fmt` across every package
 #   ./bootstrap.sh format --check # `nargo fmt --check` (CI mode, non-zero on diffs)
-#   ./bootstrap.sh test           # `nargo test` across every package
+#   ./bootstrap.sh test           # `nargo test` across every package (launches a TXE oracle resolver)
 #   ./bootstrap.sh clean          # `git clean -ffdx .` — nuke every untracked path under noir-projects/
 #   ./bootstrap.sh clean-lite     # remove every package's target/ dir (no git)
 set -euo pipefail
@@ -104,11 +104,25 @@ format() {
 
 test_cmd() {
   require_nargo
+  require_aztec
+
+  # Launch TXE
+  export LOG_LEVEL="${LOG_LEVEL:-error}"
+  if [ -f "$AZTEC_CLI" ]; then
+    NARGO="$NARGO" BB="$BB" node --no-warnings "$AZTEC_CLI" start --txe --port 8081 &
+  else
+    "$AZTEC_BIN" start --txe --port 8081 &
+  fi
+  local txe_pid=$!
+  trap 'kill $txe_pid &>/dev/null || true' EXIT
+  while ! nc -z 127.0.0.1 8081 &>/dev/null; do sleep 0.2; done
+  export NARGO_FOREIGN_CALL_TIMEOUT=300000
+
   local failed=()
   for proj in */; do
     [ -f "$proj/Nargo.toml" ] || continue
     echo "==> $NARGO test ($proj)"
-    (cd "$proj" && "$NARGO" test "$@") || failed+=("$proj")
+    (cd "$proj" && "$NARGO" test --oracle-resolver http://127.0.0.1:8081 "$@") || failed+=("$proj")
   done
   [ "${#failed[@]}" -eq 0 ] || { echo "noir test failures in: ${failed[*]}" >&2; return 1; }
 }
