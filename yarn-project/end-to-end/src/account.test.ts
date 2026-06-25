@@ -3,7 +3,6 @@ import {
   OxideAccountAbi,
   type PackedUserOperation,
   type R1KeyArg,
-  buildDeployDigest,
   buildUpgradeDigest,
   buildUserOp,
   deployAccount,
@@ -69,10 +68,7 @@ describe('account e2e', () => {
 
   // Deploys the bootstrap key's account via `factory` (relayed by the deployer) and hands it over to `r1Key`.
   async function deployAndUpgrade(factory: Address, r1Key: R1KeyArg): Promise<Address> {
-    const deploySig = await bootstrap.signMessage({
-      message: { raw: buildDeployDigest(foundry.id, factory, bootstrap.address) },
-    });
-    const account = await deployAccount(deployerWallet, publicClient, factory, bootstrap.address, deploySig);
+    const account = await deployAccount(deployerWallet, publicClient, factory, bootstrap.address);
     const upgradeSig = await bootstrap.signMessage({
       message: { raw: buildUpgradeDigest(foundry.id, account, r1Key, '0x') },
     });

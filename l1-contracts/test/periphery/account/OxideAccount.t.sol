@@ -19,8 +19,6 @@ contract OxideAccountTest is Test {
 
   bytes32 internal constant UPGRADE_TYPEHASH =
     keccak256("OxideAccountUpgrade(uint256 chainId,address account,bytes32 qx,bytes32 qy,bytes metadata)");
-  bytes32 internal constant DEPLOY_TYPEHASH =
-    keccak256("OxideAccountDeploy(uint256 chainId,address factory,address bootstrap)");
 
   address internal constant ENTRY_POINT = 0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108;
 
@@ -81,12 +79,6 @@ contract OxideAccountTest is Test {
     return abi.encodePacked(bytes32(keyIndex), encodedAuth);
   }
 
-  function _deploySig(address bootstrap_) internal view returns (bytes memory) {
-    bytes32 digest = keccak256(abi.encode(DEPLOY_TYPEHASH, block.chainid, address(factory), bootstrap_));
-    (uint8 v, bytes32 r, bytes32 s) = vm.sign(bootstrapKey, MessageHashUtils.toEthSignedMessageHash(digest));
-    return abi.encodePacked(r, s, v);
-  }
-
   function _upgradeSig(address account, OxideAccount.R1Key memory key, bytes memory metadata)
     internal
     view
@@ -99,7 +91,7 @@ contract OxideAccountTest is Test {
   }
 
   function _deploy() internal returns (OxideAccount) {
-    return OxideAccount(payable(factory.deploy(bootstrap, _deploySig(bootstrap))));
+    return OxideAccount(payable(factory.deploy(bootstrap)));
   }
 
   function _deployAndUpgrade() internal returns (OxideAccount account) {
@@ -123,19 +115,19 @@ contract OxideAccountTest is Test {
     assertFalse(account.upgraded());
   }
 
-  function test_deploy_revertsOnInvalidSignature() public {
-    (, uint256 wrongKey) = makeAddrAndKey("wrong");
-    bytes32 digest = keccak256(abi.encode(DEPLOY_TYPEHASH, block.chainid, address(factory), bootstrap));
-    (uint8 v, bytes32 r, bytes32 s) = vm.sign(wrongKey, MessageHashUtils.toEthSignedMessageHash(digest));
-
-    vm.expectRevert(OxideAccountFactory.InvalidDeploySignature.selector);
-    factory.deploy(bootstrap, abi.encodePacked(r, s, v));
+  function test_deploy_isPermissionless() public {
+    // Anyone can relay the deploy; the resulting account is identical to the prediction.
+    address predicted = factory.predictAccountAddress(bootstrap);
+    vm.prank(makeAddr("relayer"));
+    OxideAccount account = OxideAccount(payable(factory.deploy(bootstrap)));
+    assertEq(address(account), predicted);
+    assertEq(account.bootstrapOwner(), bootstrap);
   }
 
   function test_deploy_revertsOnRedeploy() public {
     _deploy();
     vm.expectRevert(); // CREATE2 collision
-    factory.deploy(bootstrap, _deploySig(bootstrap));
+    factory.deploy(bootstrap);
   }
 
   // ---------------------------------------------------------------------------

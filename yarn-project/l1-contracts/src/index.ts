@@ -115,7 +115,6 @@ export {
   type R1KeyArg,
   type WebAuthnAuthArg,
   predictAccountAddress,
-  buildDeployDigest,
   buildUpgradeDigest,
   deployAccount,
   encodeExecuteBatch,

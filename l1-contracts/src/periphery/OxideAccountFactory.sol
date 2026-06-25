@@ -2,8 +2,6 @@
 pragma solidity >=0.8.27;
 
 import {Create2} from "@openzeppelin/contracts/utils/Create2.sol";
-import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
-import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 import {OxideAccount} from "./OxideAccount.sol";
 
 /// @notice Deploys `OxideAccount` instances at a CREATE2 address derived solely from a bootstrap address.
@@ -12,20 +10,8 @@ contract OxideAccountFactory {
   /// @notice An account for `bootstrap` was deployed at `account`.
   event AccountDeployed(address indexed bootstrap, address account);
 
-  error InvalidDeploySignature();
-
-  /// @dev Binds a deploy authorization to this chain and factory so the bootstrap signature cannot be
-  ///      replayed against another factory or chain.
-  bytes32 private constant DEPLOY_TYPEHASH =
-    keccak256("OxideAccountDeploy(uint256 chainId,address factory,address bootstrap)");
-
-  /// @notice Deploys the account for `bootstrap`, authorized by its signature over `(chainId, this, bootstrap)`.
-  function deploy(address bootstrap, bytes calldata k1Sig) external returns (address account) {
-    bytes32 digest = keccak256(abi.encode(DEPLOY_TYPEHASH, block.chainid, address(this), bootstrap));
-    if (ECDSA.recover(MessageHashUtils.toEthSignedMessageHash(digest), k1Sig) != bootstrap) {
-      revert InvalidDeploySignature();
-    }
-
+  /// @notice Deploys the account for `bootstrap`.
+  function deploy(address bootstrap) external returns (address account) {
     account = Create2.deploy(0, bytes32(0), _initCode(bootstrap));
     emit AccountDeployed(bootstrap, account);
   }

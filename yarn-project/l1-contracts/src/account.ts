@@ -34,9 +34,6 @@ export type WebAuthnAuthArg = {
 /// A single call in an ERC-7821 batch.
 export type Call = { target: Address; value: bigint; data: Hex };
 
-const DEPLOY_TYPEHASH = keccak256(
-  new TextEncoder().encode('OxideAccountDeploy(uint256 chainId,address factory,address bootstrap)'),
-);
 const UPGRADE_TYPEHASH = keccak256(
   new TextEncoder().encode('OxideAccountUpgrade(uint256 chainId,address account,bytes32 qx,bytes32 qy,bytes metadata)'),
 );
@@ -47,19 +44,6 @@ const EXECUTE_BATCH_MODE = pad('0x01', { size: 32, dir: 'right' });
 // ---------------------------------------------------------------------------
 // Factory: deterministic deployment from a bootstrap key
 // ---------------------------------------------------------------------------
-
-/// The digest the bootstrap key must sign (as an EIP-191 personal message) to authorize deployment.
-/// Sign it with `walletClient.signMessage({ account: bootstrap, message: { raw: digest } })`.
-export function buildDeployDigest(chainId: bigint | number, factory: Address, bootstrap: Address): Hex {
-  return keccak256(
-    encodeAbiParameters(parseAbiParameters('bytes32,uint256,address,address'), [
-      DEPLOY_TYPEHASH,
-      BigInt(chainId),
-      factory,
-      bootstrap,
-    ]),
-  );
-}
 
 /// The deterministic account address for `bootstrap`, whether or not it is deployed.
 export async function predictAccountAddress(
@@ -75,20 +59,19 @@ export async function predictAccountAddress(
   } as any)) as Address;
 }
 
-/// Deploys the account for `bootstrap`. `k1Sig` is the bootstrap key's signature over `buildDeployDigest`.
+/// Deploys the account for `bootstrap`.
 export async function deployAccount(
   walletClient: WalletClient,
   publicClient: PublicClient,
   factory: Address,
   bootstrap: Address,
-  k1Sig: Hex,
 ): Promise<Address> {
   const predicted = await predictAccountAddress(publicClient, factory, bootstrap);
   const hash = await walletClient.writeContract({
     address: factory,
     abi: OxideAccountFactoryAbi,
     functionName: 'deploy',
-    args: [bootstrap, k1Sig],
+    args: [bootstrap],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });
   return predicted;
