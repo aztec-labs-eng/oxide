@@ -10,6 +10,8 @@ import { describe, expect, it } from '@jest/globals';
 
 import { LocalTeeSigner } from './signer.js';
 
+// TODO(GK-753): expand coverage beyond the cap gate (balance conservation, deposits, signature output, edge cases).
+// https://linear.app/aztec-labs/issue/GK-753/expand-localteesigner-unit-test-coverage
 describe('LocalTeeSigner cap enforcement', () => {
   const portalContext: PortalContext = {
     l1Portal: EthAddress.ZERO,

@@ -7,5 +7,7 @@
     "declarationMap": true,
     "sourceMap": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  // Keep tests out of `dest` so they don't bloat the enclave Docker image (or its PCR0 measurement).
+  "exclude": ["src/**/*.test.ts"]
 }

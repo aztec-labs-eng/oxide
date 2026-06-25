@@ -7,7 +7,6 @@ use aztec::{
 // One base unit over `CAP` (oxide_lib::constants).
 global OVER_CAP: u128 = 2_500_000_000_000_000_000_001;
 
-// Returns (env, token, alice, bob).
 unconstrained fn setup() -> (TestEnvironment, AztecAddress, AztecAddress, AztecAddress) {
     let mut env = TestEnvironment::new();
     let deployer = env.create_light_account();
