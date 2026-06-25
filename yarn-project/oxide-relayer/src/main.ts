@@ -4,7 +4,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { RunConfig } from './cli/config.js';
 import { type EnvRegistryPublicConfig, resolveEnvRegistry } from './config/env_registry.js';
 import { getL1PublicClient } from './deposits/clients.js';
-import { DepositWatchers } from './deposits/watcher.js';
+import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import type { StateStore } from './state/types.js';
@@ -41,7 +41,7 @@ export async function runRelayer(config: RunConfig): Promise<void> {
     }
 
     const deposits = config.modes.includes('deposits')
-      ? await startDepositWatchers(config, registry.publicConfig, state)
+      ? await startDepositRelayer(config, registry.publicConfig, state)
       : undefined;
 
     await waitForShutdown();
@@ -51,12 +51,12 @@ export async function runRelayer(config: RunConfig): Promise<void> {
   }
 }
 
-/** Build deposit-mode clients, start the discovery poll loop, and return the watcher handle. */
-async function startDepositWatchers(
+/** Build deposit-mode clients, start the deposit poll loop, and return the relayer handle. */
+async function startDepositRelayer(
   config: RunConfig,
   publicConfig: EnvRegistryPublicConfig,
   state: StateStore,
-): Promise<DepositWatchers> {
+): Promise<DepositRelayer> {
   // The env registry validation guarantees these for the deposits mode.
   const registry = publicConfig.registry!;
   const l2Publisher = publicConfig.l2Publisher!;
@@ -71,7 +71,7 @@ async function startDepositWatchers(
     l2Publisher: l2Publisher.toString(),
   });
 
-  const watchers = await DepositWatchers.create({
+  const depositRelayer = await DepositRelayer.create({
     node,
     publicClient,
     store: state,
@@ -83,8 +83,8 @@ async function startDepositWatchers(
     resolverScope: config.resolverScope,
     resolverAllowlist: config.resolverAllowlist.map(addr => EthAddress.fromString(addr)),
   });
-  watchers.start();
-  return watchers;
+  depositRelayer.start();
+  return depositRelayer;
 }
 
 function waitForShutdown(): Promise<void> {

@@ -7,7 +7,7 @@ import path from 'node:path';
 
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { type KnownSipa, LogCursorSources, type StateStore } from '../state/types.js';
-import { SipaTransferWatcher } from './transfer_watcher.js';
+import { DepositSyncer } from './deposit_syncer.js';
 
 const SIPA = EthAddress.random().toString();
 const OTHER = EthAddress.random().toString();
@@ -48,10 +48,10 @@ function fakeClient(head: bigint, canned: ReturnType<typeof transfer>[], balance
   } as any;
 }
 
-describe('SipaTransferWatcher', () => {
+describe('DepositSyncer', () => {
   it('advances the discovery cursor to head when no SIPAs are known', async () => {
     await withStore(async store => {
-      const watcher = new SipaTransferWatcher({
+      const syncer = new DepositSyncer({
         publicClient: fakeClient(10_000n, []),
         store,
         token: TOKEN,
@@ -59,7 +59,7 @@ describe('SipaTransferWatcher', () => {
         networkName: 'anvil',
       });
 
-      await watcher.runOnce();
+      await syncer.runOnce();
 
       const cursor = await store.getL1Cursor({
         source: LogCursorSources.l1TransferDiscovery,
@@ -75,7 +75,7 @@ describe('SipaTransferWatcher', () => {
       await store.upsertKnownSipa(KNOWN_SIPA);
       const normalizedSipa = EthAddress.fromString(SIPA).toString();
       const client = fakeClient(10n, [], { [normalizedSipa.toLowerCase()]: 42n });
-      const watcher = new SipaTransferWatcher({
+      const syncer = new DepositSyncer({
         publicClient: client,
         store,
         token: TOKEN,
@@ -83,7 +83,7 @@ describe('SipaTransferWatcher', () => {
         networkName: 'anvil',
       });
 
-      await watcher.runOnce();
+      await syncer.runOnce();
 
       const sweeps = await store.listPendingSipaSweeps();
       expect(sweeps).toHaveLength(1);
@@ -110,7 +110,7 @@ describe('SipaTransferWatcher', () => {
       await store.upsertKnownSipa(KNOWN_SIPA);
       const client = fakeClient(10n, []);
 
-      await new SipaTransferWatcher({
+      await new DepositSyncer({
         publicClient: client,
         store,
         token: TOKEN,
@@ -140,7 +140,7 @@ describe('SipaTransferWatcher', () => {
         transfer(EthAddress.fromString(OTHER).toString(), `0x${'cd'.repeat(32)}`, 1, 12n),
       ]);
 
-      await new SipaTransferWatcher({
+      await new DepositSyncer({
         publicClient: client,
         store,
         token: TOKEN,
@@ -182,7 +182,7 @@ describe('SipaTransferWatcher', () => {
       });
 
       const sipa = EthAddress.fromString(SIPA).toString();
-      await new SipaTransferWatcher({
+      await new DepositSyncer({
         publicClient: fakeClient(11n, [transfer(sipa, `0x${'ab'.repeat(32)}`, 0, 11n)]),
         store,
         token: TOKEN,
@@ -224,7 +224,7 @@ describe('SipaTransferWatcher', () => {
       } as any;
 
       await expect(
-        new SipaTransferWatcher({
+        new DepositSyncer({
           publicClient: client,
           store,
           token: TOKEN,
@@ -247,7 +247,7 @@ describe('SipaTransferWatcher', () => {
 });
 
 async function withStore(fn: (store: StateStore) => Promise<void>): Promise<void> {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-transfer-'));
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-deposit-sync-'));
   const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'));
   try {
     await fn(store);

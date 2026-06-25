@@ -9,13 +9,13 @@ import { TEEPortalContract } from '@oxide/l1-contracts';
 import type { ResolverScope } from '../cli/config.js';
 import type { StateStore } from '../state/types.js';
 import { l1ChainIdToName, l2NetworkName } from './clients.js';
-import { DepositPublisherWatcher } from './publisher_watcher.js';
+import { DepositSyncer } from './deposit_syncer.js';
 import { ResolverRegistryReader } from './resolver_registry.js';
-import { SipaTransferWatcher } from './transfer_watcher.js';
+import { SipaSyncer } from './sipa_syncer.js';
 
 const DEFAULT_POLL_INTERVAL_MS = 10_000;
 
-export interface DepositWatchersConfig {
+export interface DepositRelayerConfig {
   node: AztecNode;
   publicClient: ViemPublicClient;
   store: StateStore;
@@ -31,23 +31,23 @@ export interface DepositWatchersConfig {
 }
 
 /**
- * Poll loop for deposit discovery: read Publisher logs into `KnownSipa`, then discover sweepable SIPA/token targets
- * from balances and new transfer logs. Read-only until submission is wired.
+ * Deposit-mode poll loop: sync known SIPAs from Publisher logs, sync pending sweep targets from balances and
+ * transfers, then (when wired) drive submission.
  */
-export class DepositWatchers {
+export class DepositRelayer {
   private readonly runningPromise: RunningPromise;
 
   private constructor(
-    private readonly publisherWatcher: DepositPublisherWatcher,
-    private readonly transferWatcher: SipaTransferWatcher,
+    private readonly sipaSyncer: SipaSyncer,
+    private readonly depositSyncer: DepositSyncer,
     private readonly log: Logger,
     pollIntervalMs: number,
   ) {
     this.runningPromise = new RunningPromise(() => this.pollOnce(), this.log, pollIntervalMs);
   }
 
-  static async create(config: DepositWatchersConfig): Promise<DepositWatchers> {
-    const log = config.logger ?? createLogger('oxide-relayer:deposit-watchers');
+  static async create(config: DepositRelayerConfig): Promise<DepositRelayer> {
+    const log = config.logger ?? createLogger('oxide-relayer:deposit-relayer');
     const l1Net = l1ChainIdToName(config.chainId);
     const l2Net = l2NetworkName(config.rollupVersion);
 
@@ -72,7 +72,7 @@ export class DepositWatchers {
       });
     }
 
-    const publisherWatcher = new DepositPublisherWatcher({
+    const sipaSyncer = new SipaSyncer({
       node: config.node,
       publicClient: config.publicClient,
       store: config.store,
@@ -83,7 +83,7 @@ export class DepositWatchers {
       networkName: l2Net,
     });
 
-    const transferWatcher = new SipaTransferWatcher({
+    const depositSyncer = new DepositSyncer({
       publicClient: config.publicClient,
       store: config.store,
       token,
@@ -92,21 +92,21 @@ export class DepositWatchers {
     });
 
     const pollIntervalMs = config.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
-    return new DepositWatchers(publisherWatcher, transferWatcher, log, pollIntervalMs);
+    return new DepositRelayer(sipaSyncer, depositSyncer, log, pollIntervalMs);
   }
 
   public start(): void {
     if (!this.runningPromise.isRunning()) {
-      this.log.info(`Starting deposit watchers`);
+      this.log.info(`Starting deposit relayer`);
       this.runningPromise.start();
     }
   }
 
   public async stop(): Promise<void> {
     if (this.runningPromise.isRunning()) {
-      this.log.verbose(`Stopping deposit watchers`);
+      this.log.verbose(`Stopping deposit relayer`);
       await this.runningPromise.stop();
-      this.log.info(`Stopped deposit watchers`);
+      this.log.info(`Stopped deposit relayer`);
     }
   }
 
@@ -115,7 +115,7 @@ export class DepositWatchers {
   }
 
   private async pollOnce(): Promise<void> {
-    await this.publisherWatcher.runOnce();
-    await this.transferWatcher.runOnce();
+    await this.sipaSyncer.runOnce();
+    await this.depositSyncer.runOnce();
   }
 }

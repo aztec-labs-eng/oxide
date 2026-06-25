@@ -17,7 +17,7 @@ type TransferLog = {
   };
 };
 
-export interface SipaTransferWatcherDeps {
+export interface DepositSyncerDeps {
   publicClient: PublicClient;
   store: StateStore;
   /** Supported token whose `Transfer` logs are scanned (the Portal underlying for now). */
@@ -32,10 +32,10 @@ export interface SipaTransferWatcherDeps {
  * Discovers sweepable SIPA/token targets. Newly seen SIPAs are checked with `balanceOf`; after the transfer cursor is
  * initialized, ERC20 `Transfer` logs only act as wake-up signals for later deposits or top-ups.
  */
-export class SipaTransferWatcher {
+export class DepositSyncer {
   private readonly initialized = new Set<string>();
 
-  constructor(private readonly deps: SipaTransferWatcherDeps) {}
+  constructor(private readonly deps: DepositSyncerDeps) {}
 
   /** Returns how many nonzero balance checks or transfer logs made a target pending or worth rechecking. */
   async runOnce(): Promise<number> {

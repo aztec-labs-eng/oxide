@@ -8,7 +8,7 @@ import { decodeDepositCreationLog, fetchPublisherDepositLogs, isDepositCreationL
 import type { ResolverRegistryReader } from './resolver_registry.js';
 import { predictSipaAddress } from './sipa.js';
 
-export interface DepositPublisherWatcherDeps {
+export interface SipaSyncerDeps {
   node: AztecNode;
   publicClient: PublicClient;
   store: StateStore;
@@ -25,8 +25,8 @@ export interface DepositPublisherWatcherDeps {
  * Reads the Publisher's creation-args logs into the `KnownSipa` table: decode, check the
  * deposit pool against in-scope resolvers, derive the SIPA address, upsert.
  */
-export class DepositPublisherWatcher {
-  constructor(private readonly deps: DepositPublisherWatcherDeps) {}
+export class SipaSyncer {
+  constructor(private readonly deps: SipaSyncerDeps) {}
 
   /** Scan from the persisted cursor to the L2 head. Returns how many SIPAs were upserted. */
   async runOnce(): Promise<number> {

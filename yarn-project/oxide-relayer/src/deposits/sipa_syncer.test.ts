@@ -10,8 +10,8 @@ import path from 'node:path';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { LogCursorSources, type StateStore } from '../state/types.js';
 import { DEPOSIT_CREATION_ARGS_TAG } from './publisher_log.js';
-import { DepositPublisherWatcher } from './publisher_watcher.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
+import { SipaSyncer } from './sipa_syncer.js';
 
 const RECIPIENT_HASH = Fr.random();
 const RECOVERY = EthAddress.random();
@@ -48,8 +48,8 @@ function fakeResolverReader(inScope: boolean): ResolverRegistryReader {
   } as unknown as ResolverRegistryReader;
 }
 
-function buildWatcher(store: StateStore, inScope: boolean, head = 10): DepositPublisherWatcher {
-  return new DepositPublisherWatcher({
+function buildSyncer(store: StateStore, inScope: boolean, head = 10): SipaSyncer {
+  return new SipaSyncer({
     node: fakeNode(head),
     publicClient: fakePublicClient(),
     store,
@@ -61,10 +61,10 @@ function buildWatcher(store: StateStore, inScope: boolean, head = 10): DepositPu
   });
 }
 
-describe('DepositPublisherWatcher', () => {
+describe('SipaSyncer', () => {
   it('upserts an in-scope SIPA and advances the cursor', async () => {
     await withStore(async store => {
-      const discovered = await buildWatcher(store, true).runOnce();
+      const discovered = await buildSyncer(store, true).runOnce();
       expect(discovered).toBe(1);
 
       const known = await store.getKnownSipa(SIPA.toString());
@@ -87,8 +87,8 @@ describe('DepositPublisherWatcher', () => {
 
   it('is idempotent on re-scan (cursor blocks re-processing)', async () => {
     await withStore(async store => {
-      await buildWatcher(store, true).runOnce();
-      const second = await buildWatcher(store, true).runOnce();
+      await buildSyncer(store, true).runOnce();
+      const second = await buildSyncer(store, true).runOnce();
       expect(second).toBe(0);
       await expect(store.listKnownSipas()).resolves.toHaveLength(1);
     });
@@ -96,7 +96,7 @@ describe('DepositPublisherWatcher', () => {
 
   it('skips a pool that is not in scope', async () => {
     await withStore(async store => {
-      const discovered = await buildWatcher(store, false).runOnce();
+      const discovered = await buildSyncer(store, false).runOnce();
       expect(discovered).toBe(0);
       await expect(store.listKnownSipas()).resolves.toHaveLength(0);
 
@@ -111,7 +111,7 @@ describe('DepositPublisherWatcher', () => {
 });
 
 async function withStore(fn: (store: StateStore) => Promise<void>): Promise<void> {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-publisher-'));
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-sipa-sync-'));
   const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'));
   try {
     await fn(store);
