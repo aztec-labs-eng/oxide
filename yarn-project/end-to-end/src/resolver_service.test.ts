@@ -43,6 +43,7 @@ import {
   NAME,
   NAME_HASH,
   ROLLUP_VERSION,
+  USER_PRIVATE_KEY,
   deployResolverStack,
   registerResolverAndUser,
 } from './test_utils/name_resolution.js';
@@ -93,10 +94,12 @@ function findPublishedResolution(node: AztecNode, fromBlock: number) {
 describe('resolver service e2e', () => {
   const rpcUrl = process.env.ANVIL_RPC_URL;
   const deployer = privateKeyToAccount(DEPLOYER_PRIVATE_KEY);
+  const user = privateKeyToAccount(USER_PRIVATE_KEY);
   const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PRIVATE_KEY);
 
   let publicClient: PublicClient;
   let deployerWallet: WalletClient;
+  let userWallet: WalletClient;
   let registryAddress: Address;
   let depositPoolAddress: Address;
   let depositFeeStoreAddress: Address;
@@ -113,6 +116,7 @@ describe('resolver service e2e', () => {
     }
     publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl) });
     deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
+    userWallet = createWalletClient({ account: user, chain: foundry, transport: http(rpcUrl) });
 
     // Boot an in-process L2 sandbox (it reuses the global anvil via ETHEREUM_HOSTS) for the publish leg, deploy the
     // sponsored FPC the resolver pays with, and the Publisher the resolutions land on.
@@ -171,6 +175,8 @@ describe('resolver service e2e', () => {
       publicClient,
       deployer,
       domainOwner,
+      user,
+      userWallet,
       registryAddress,
       depositPoolAddress,
       depositFeeStoreAddress,

@@ -4,33 +4,18 @@ import {
   type PublicClient,
   type TypedDataDefinition,
   type WalletClient,
-  encodeAbiParameters,
   encodeFunctionData,
-  keccak256,
-  parseAbiParameters,
-  toFunctionSelector,
 } from 'viem';
 
 import { RegistryAbi } from './artifacts.js';
 
 export type K1PointArg = { x: bigint; y: bigint };
-export type R1PointArg = { x: bigint; y: bigint };
-export type AuthKeyArg = { key: R1PointArg; metadata: Hex };
 export type UserArg = {
   nameHash: Hex;
   l2Address: Hex;
   rollupVersion: bigint;
   stealthPublicKey: K1PointArg;
-  authKeys: AuthKeyArg[];
   resolver: Address;
-};
-export type WebAuthnAuthArg = {
-  r: Hex;
-  s: Hex;
-  challengeIndex: bigint;
-  typeIndex: bigint;
-  authenticatorData: Hex;
-  clientDataJSON: string;
 };
 export type DomainAuthArg = {
   nonce: bigint;
@@ -43,18 +28,11 @@ export type ResolverSignupArg = {
   depositPool: Address;
   depositFeeStore: Address;
 };
-export type UserSignupChallengeArgs = {
-  chainId: bigint | number;
-  registry: Address;
-  userIdentifier: Hex;
-  user: UserArg;
-  deadline: bigint;
-};
 export type NameClaimTypedDataArgs = {
   chainId: bigint | number;
   registry: Address;
   nameHash: Hex;
-  key: R1PointArg;
+  userAddress: Address;
   nonce: bigint;
   deadline: bigint;
 };
@@ -62,34 +40,14 @@ export type NameClaimTypedDataArgs = {
 const NAME_CLAIM_TYPES = {
   NameClaim: [
     { name: 'nameHash', type: 'bytes32' },
-    { name: 'keyX', type: 'uint256' },
-    { name: 'keyY', type: 'uint256' },
+    { name: 'userAddress', type: 'address' },
     { name: 'nonce', type: 'uint256' },
     { name: 'deadline', type: 'uint256' },
   ],
 } as const;
 export type NameClaimTypedData = TypedDataDefinition<typeof NAME_CLAIM_TYPES, 'NameClaim'>;
 
-const USER_SIGNUP_SELECTOR = toFunctionSelector(
-  'userSignup(bytes32,(bytes32,bytes32,uint256,(uint256,uint256),((uint256,uint256),bytes)[],address),uint256,(bytes32,bytes32,uint256,uint256,bytes,string),(uint256,uint256,bytes))',
-);
-const USER_SIGNUP_CHALLENGE_PARAMETERS = parseAbiParameters(
-  'uint256,address,bytes4,bytes32,(bytes32 nameHash,bytes32 l2Address,uint256 rollupVersion,(uint256 x,uint256 y) stealthPublicKey,((uint256 x,uint256 y) key,bytes metadata)[] authKeys,address resolver),uint256',
-);
-
-export function computeUserSignupChallenge(args: UserSignupChallengeArgs): Hex {
-  return keccak256(
-    encodeAbiParameters(USER_SIGNUP_CHALLENGE_PARAMETERS, [
-      BigInt(args.chainId),
-      args.registry,
-      USER_SIGNUP_SELECTOR,
-      args.userIdentifier,
-      args.user,
-      args.deadline,
-    ]),
-  );
-}
-
+/// The domain owner signs this to authorize `userAddress` to claim `nameHash`.
 export function buildNameClaimTypedData(args: NameClaimTypedDataArgs): NameClaimTypedData {
   return {
     domain: {
@@ -102,16 +60,54 @@ export function buildNameClaimTypedData(args: NameClaimTypedDataArgs): NameClaim
     types: NAME_CLAIM_TYPES,
     message: {
       nameHash: args.nameHash,
-      keyX: args.key.x,
-      keyY: args.key.y,
+      userAddress: args.userAddress,
       nonce: args.nonce,
       deadline: args.deadline,
     },
   };
 }
 
+// Calldata builders for the `msg.sender`-gated user functions. The caller is the user's account, so
+// these are meant to be wrapped in an account `execute` / UserOp rather than sent directly.
+export function encodeUserSignup(user: UserArg, domainAuth: DomainAuthArg): Hex {
+  return encodeFunctionData({ abi: RegistryAbi, functionName: 'userSignup', args: [user, domainAuth] });
+}
+
+export function encodeUpdateUserL2Address(l2Address: Hex, rollupVersion: bigint): Hex {
+  return encodeFunctionData({
+    abi: RegistryAbi,
+    functionName: 'updateUserL2Address',
+    args: [l2Address, rollupVersion],
+  });
+}
+
+export function encodeUpdateUserNameHash(nameHash: Hex, domainAuth: DomainAuthArg): Hex {
+  return encodeFunctionData({ abi: RegistryAbi, functionName: 'updateUserNameHash', args: [nameHash, domainAuth] });
+}
+
+export function encodeUpdateUserStealthPublicKey(stealthPublicKey: K1PointArg): Hex {
+  return encodeFunctionData({
+    abi: RegistryAbi,
+    functionName: 'updateUserStealthPublicKey',
+    args: [stealthPublicKey],
+  });
+}
+
+export function encodeUpdateUserResolver(resolver: Address): Hex {
+  return encodeFunctionData({ abi: RegistryAbi, functionName: 'updateUserResolver', args: [resolver] });
+}
+
 export function encodeResolve(name: Hex, data: Hex): Hex {
   return encodeFunctionData({ abi: RegistryAbi, functionName: 'resolve', args: [name, data] });
+}
+
+export async function getUser(publicClient: PublicClient, registry: Address, userAddress: Address): Promise<UserArg> {
+  return (await publicClient.readContract({
+    address: registry,
+    abi: RegistryAbi,
+    functionName: 'getUser',
+    args: [userAddress],
+  } as any)) as UserArg;
 }
 
 export async function resolveName(publicClient: PublicClient, registry: Address, name: Hex, data: Hex): Promise<Hex> {
@@ -155,49 +151,21 @@ export async function predictDepositAddress(
   } as any)) as Address;
 }
 
-export type RegistryUser = {
-  nameHash: Hex;
-  l2Address: Hex;
-  rollupVersion: bigint;
-  stealthPublicKey: K1PointArg;
-  resolver: Address;
-};
-export type RegistryResolver = {
-  stealthPublicKey: K1PointArg;
-  url: string;
-  depositPool: Address;
-  depositFeeStore: Address;
-};
-
-/** `nameHash → userIdentifier`. Zero when the name is unregistered. */
-export async function readUserIdentifier(publicClient: PublicClient, registry: Address, nameHash: Hex): Promise<Hex> {
+/** `nameHash → account address`. Zero when the name is unregistered. */
+export async function readUserAddress(publicClient: PublicClient, registry: Address, nameHash: Hex): Promise<Address> {
   return (await publicClient.readContract({
     address: registry,
     abi: RegistryAbi,
-    functionName: 'userIdentifiers',
+    functionName: 'userByNameHash',
     args: [nameHash],
-  } as any)) as Hex;
-}
-
-export async function readUser(
-  publicClient: PublicClient,
-  registry: Address,
-  userIdentifier: Hex,
-): Promise<RegistryUser> {
-  const [nameHash, l2Address, rollupVersion, stealthPublicKey, resolver] = (await publicClient.readContract({
-    address: registry,
-    abi: RegistryAbi,
-    functionName: 'users',
-    args: [userIdentifier],
-  } as any)) as [Hex, Hex, bigint, K1PointArg, Address];
-  return { nameHash, l2Address, rollupVersion, stealthPublicKey, resolver };
+  } as any)) as Address;
 }
 
 export async function readResolver(
   publicClient: PublicClient,
   registry: Address,
   resolver: Address,
-): Promise<RegistryResolver> {
+): Promise<ResolverSignupArg> {
   const [stealthPublicKey, url, depositPool, depositFeeStore] = (await publicClient.readContract({
     address: registry,
     abi: RegistryAbi,
@@ -213,40 +181,30 @@ export async function resolverSignup(
   registry: Address,
   resolver: ResolverSignupArg,
 ): Promise<void> {
-  await writeRegistryAndWait(walletClient, publicClient, registry, 'resolverSignup', [resolver]);
+  const hash = await walletClient.writeContract({
+    address: registry,
+    abi: RegistryAbi,
+    functionName: 'resolverSignup',
+    args: [resolver],
+  } as any);
+  await publicClient.waitForTransactionReceipt({ hash });
 }
 
+/// Direct (non-account) signup. The Registry keys the record by `msg.sender`, so this registers
+/// whatever address `walletClient` signs with. Production users sign up through their account via a
+/// UserOp; this convenience path is for a wallet that is itself the identity.
 export async function userSignup(
   walletClient: WalletClient,
   publicClient: PublicClient,
   registry: Address,
-  userIdentifier: Hex,
   user: UserArg,
-  deadline: bigint,
-  auth: WebAuthnAuthArg,
   domainAuth: DomainAuthArg,
-): Promise<void> {
-  await writeRegistryAndWait(walletClient, publicClient, registry, 'userSignup', [
-    userIdentifier,
-    user,
-    deadline,
-    auth,
-    domainAuth,
-  ]);
-}
-
-async function writeRegistryAndWait(
-  walletClient: WalletClient,
-  publicClient: PublicClient,
-  registry: Address,
-  functionName: 'resolverSignup' | 'userSignup',
-  args: readonly unknown[],
 ): Promise<void> {
   const hash = await walletClient.writeContract({
     address: registry,
     abi: RegistryAbi,
-    functionName,
-    args,
+    functionName: 'userSignup',
+    args: [user, domainAuth],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });
 }

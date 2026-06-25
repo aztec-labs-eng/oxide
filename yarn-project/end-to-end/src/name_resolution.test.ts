@@ -29,6 +29,7 @@ import {
   ROLLUP_VERSION,
   SECONDS_PER_DAY,
   USER_L2_ADDRESS,
+  USER_PRIVATE_KEY,
   USER_PUBLIC_KEY,
   deployResolverStack,
   registerResolverAndUser,
@@ -53,9 +54,11 @@ describe('name resolution', () => {
     }
 
     const deployer = privateKeyToAccount(DEPLOYER_PRIVATE_KEY);
+    const user = privateKeyToAccount(USER_PRIVATE_KEY);
     const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PRIVATE_KEY);
     const publicClient = createPublicClient({ chain: foundry, transport: http(rpcUrl), ccipRead: false });
     const deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl) });
+    const userWallet = createWalletClient({ account: user, chain: foundry, transport: http(rpcUrl) });
 
     const { depositPoolAddress, depositFeeStoreAddress, registryAddress } = await deployResolverStack({
       deployerWallet,
@@ -68,6 +71,8 @@ describe('name resolution', () => {
       publicClient,
       deployer,
       domainOwner,
+      user,
+      userWallet,
       registryAddress,
       depositPoolAddress,
       depositFeeStoreAddress,

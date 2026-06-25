@@ -55,6 +55,13 @@ const TARGETS = {
   // the registry test fixtures.
   Registry:           { root: FOUNDRY_OUT, rel: 'Registry.sol/Registry.json' },
   SIPAFactory:        { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
+  // ERC-4337 account that is a user's stable identity, plus the CREATE2 factory that deploys it.
+  OxideAccount:        { root: FOUNDRY_OUT, rel: 'OxideAccount.sol/OxideAccount.json' },
+  OxideAccountFactory: { root: FOUNDRY_OUT, rel: 'OxideAccountFactory.sol/OxideAccountFactory.json' },
+  // Canonical ERC-4337 EntryPoint v0.8 (test-only) — deployed in e2e to drive UserOps end-to-end.
+  EntryPoint:          { root: FOUNDRY_OUT, rel: 'EntryPoint.sol/EntryPoint.json' },
+  // Test-only paymaster — sponsors a zero-balance account's UserOp (signature-gated) in e2e.
+  OxidePaymaster:      { root: FOUNDRY_OUT, rel: 'OxidePaymaster.sol/OxidePaymaster.json' },
   ResolverVerifier:   { root: FOUNDRY_OUT, rel: 'ResolverVerifier.sol/HonkVerifier.json' },
   ZKTranscriptLib:    { root: FOUNDRY_OUT, rel: 'ResolverVerifier.sol/ZKTranscriptLib.json' },
   MockDepositPool:    { root: FOUNDRY_OUT, rel: 'MockDepositPool.sol/MockDepositPool.json' },

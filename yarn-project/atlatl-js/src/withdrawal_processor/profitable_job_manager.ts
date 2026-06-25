@@ -4,7 +4,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import { SubsidyManagerContract } from '@oxide/l1-contracts/subsidy_manager.js';
+import { SubsidyManagerContract } from '@oxide/l1-contracts';
 
 import {
   CandidateWithdrawalJob,

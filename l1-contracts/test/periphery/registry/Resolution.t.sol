@@ -100,7 +100,7 @@ contract ResolutionTest is RegistryTestBase {
     address ghost = makeAddr("ghostResolver");
     Registry.User memory user2 = _userFixture2();
     user2.resolver = ghost;
-    _signupUser(USER_ID_2, user2, p256Key2);
+    _signupUser(userAddr2, user2);
 
     vm.expectRevert(abi.encodeWithSelector(Registry.ResolverNotFound.selector, ghost));
     registry.resolve(name, abi.encodeWithSelector(ADDR_SELECTOR, NAME_HASH_2));
