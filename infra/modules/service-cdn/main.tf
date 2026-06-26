@@ -1,0 +1,68 @@
+terraform {
+  required_version = ">= 1.5.0"
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = ">= 5.40, < 7.0"
+    }
+  }
+}
+
+# CloudFront distribution fronting a public ALB origin, used to give an off-chain
+# service trusted HTTPS on the default *.cloudfront.net cert — no custom domain,
+# no ACM, no Route53. CloudFront terminates TLS at the edge and forwards plain
+# HTTP to the ALB (origin_protocol_policy = http-only); the ALB's SG admits only
+# CloudFront's origin-facing ranges, so the ALB has no direct-client bypass.
+#
+# Caching is disabled (CachingDisabled): the resolver gateway returns a fresh
+# per-(sender, data) response, so there is nothing cacheable. AllViewerExceptHostHeader
+# forwards every viewer header except Host — crucially X-Forwarded-For — so the
+# gateway's per-(IP, name) rate limiter still sees the real client IP rather than
+# a CloudFront edge IP.
+
+resource "aws_cloudfront_distribution" "this" {
+  # checkov:skip=CKV2_AWS_47:WAF is an env-level concern layered on out of band; not modelled here.
+  # checkov:skip=CKV_AWS_68:WAF association deferred (matches the rest of this bootstrap's dev/staging posture).
+  # checkov:skip=CKV_AWS_86:Access logging needs a dedicated log bucket; deferred.
+  # checkov:skip=CKV_AWS_174:Default cert serves *.cloudfront.net, which fixes the minimum protocol version; a custom cert would let us raise it.
+  # checkov:skip=CKV2_AWS_32:Response-headers policy (HSTS etc.) deferred; the gateway is an API origin, not a browser app.
+  enabled     = true
+  comment     = "oxide ${var.name} (HTTPS front for the resolver ALB)"
+  price_class = "PriceClass_100"
+
+  origin {
+    domain_name = var.origin_domain
+    origin_id   = "alb"
+    custom_origin_config {
+      http_port              = 80
+      https_port             = 443
+      origin_protocol_policy = "http-only"
+      origin_ssl_protocols   = ["TLSv1.2"]
+    }
+  }
+
+  default_cache_behavior {
+    target_origin_id       = "alb"
+    viewer_protocol_policy = "redirect-to-https"
+    allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods         = ["GET", "HEAD"]
+    compress               = true
+    # Managed CachingDisabled — every gateway response is fresh per (sender, data).
+    cache_policy_id = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
+    # Managed AllViewerExceptHostHeader — forwards X-Forwarded-For so the gateway's
+    # per-IP rate limiter sees the real client IP.
+    origin_request_policy_id = "b689b0a8-53d0-40ab-baf2-68738e2966ac"
+  }
+
+  viewer_certificate {
+    cloudfront_default_certificate = true
+  }
+
+  restrictions {
+    geo_restriction {
+      restriction_type = "none"
+    }
+  }
+
+  tags = merge(var.tags, { "oxide:purpose" = var.name })
+}

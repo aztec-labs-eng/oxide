@@ -101,6 +101,55 @@ output "tee_host_role_arn" {
   value = module.tee_host.host_role_arn
 }
 
+# ---------- Off-chain service substrate ----------
+
+output "service_host_launch_template_id" {
+  description = "Launch template the per-env service deploy launches the svc host from."
+  value       = module.service_host.launch_template_id
+}
+
+output "service_host_security_group_id" {
+  value = module.service_host.security_group_id
+}
+
+output "service_host_instance_profile_arn" {
+  value = module.service_host.instance_profile_arn
+}
+
+output "service_host_role_arn" {
+  value = module.service_host.host_role_arn
+}
+
+output "resolver_service_url" {
+  description = "Public HTTPS base URL for resolver-service (the ENS CCIP gateway), served by CloudFront."
+  value       = "https://${module.resolver_cdn.domain_name}"
+}
+
+output "resolver_cdn_domain_name" {
+  description = "CloudFront *.cloudfront.net domain fronting the service host."
+  value       = module.resolver_cdn.domain_name
+}
+
+output "resolver_cdn_distribution_id" {
+  description = "CloudFront distribution ID for the resolver front."
+  value       = module.resolver_cdn.distribution_id
+}
+
+output "service_host_eip_allocation_id" {
+  description = "Allocation ID of the service host's stable EIP. The per-env service deploy associates it to the launched instance."
+  value       = aws_eip.svc_host.id
+}
+
+output "service_host_eip_public_ip" {
+  description = "Stable public IP of the service host. account-service is reached here directly."
+  value       = aws_eip.svc_host.public_ip
+}
+
+output "account_service_url" {
+  description = "Public base URL for account-service. Plain HTTP on the host's stable EIP (testnet-only)."
+  value       = "http://${aws_eip.svc_host.public_ip}:${local.account_service_port}"
+}
+
 # ---------- SSM ----------
 
 output "ssm_param_name_prefix" {

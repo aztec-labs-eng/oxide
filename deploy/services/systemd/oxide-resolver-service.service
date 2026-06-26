@@ -1,0 +1,22 @@
+[Unit]
+Description=Oxide resolver service (ENS CCIP gateway + SIPA watcher)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/default/oxide-resolver-service
+# /opt/oxide-resolver-service is the extracted yarn-project root (hoisted
+# node_modules + @oxide/* workspace symlinks); the entrypoint is the service's
+# own workspace dest. Node resolves node_modules by walking up from here, and
+# resolver-proof reaches the bundled noir circuit JSON via a relative path.
+WorkingDirectory=/opt/oxide-resolver-service
+ExecStart=/usr/bin/node /opt/oxide-resolver-service/resolver-service/dest/main.js
+Restart=on-failure
+RestartSec=5s
+# OXIDE_RESOLVER_DATA_DIR points at a durable mount the host-stage provisions;
+# StateDirectory keeps a managed fallback under /var/lib if that env is unset.
+StateDirectory=oxide-resolver-service
+
+[Install]
+WantedBy=multi-user.target

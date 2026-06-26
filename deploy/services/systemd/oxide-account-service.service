@@ -1,0 +1,18 @@
+[Unit]
+Description=Oxide account service (bundler + paymaster + domain signer)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/default/oxide-account-service
+# /opt/oxide-account-service is the extracted yarn-project root (hoisted
+# node_modules + @oxide/* workspace symlinks); the entrypoint is the service's
+# own workspace dest. Node resolves node_modules by walking up from here.
+WorkingDirectory=/opt/oxide-account-service
+ExecStart=/usr/bin/node /opt/oxide-account-service/account-service/dest/main.js
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

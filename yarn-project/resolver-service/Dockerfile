@@ -1,0 +1,78 @@
+# Build context = repo root.
+#
+# PREREQUISITE: build from a bootstrapped tree.
+
+# ---------- Stage 1: builder ----------
+FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS builder
+WORKDIR /repo
+
+ARG SOURCE_DATE_EPOCH=0
+ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    TZ=UTC
+
+# python3 / make / g++ / git: @aztec deps build native bindings during install.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3 make g++ git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN corepack enable && corepack prepare yarn@4.5.2 --activate
+
+# Yarn workspace skeleton — every workspace's package.json must be visible so
+# `yarn install --immutable` resolves the same graph the lockfile was built from.
+COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
+COPY yarn-project/atlatl-js/package.json /repo/yarn-project/atlatl-js/package.json
+COPY yarn-project/atlatl-oxide/package.json /repo/yarn-project/atlatl-oxide/package.json
+COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
+COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
+COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
+COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
+COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
+COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/package.json
+COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json
+COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-service/package.json
+COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
+COPY yarn-project/tee-enclave/package.json /repo/yarn-project/tee-enclave/package.json
+COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
+
+# Full source for the build graph only.
+COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
+COPY yarn-project/l1-contracts /repo/yarn-project/l1-contracts
+COPY yarn-project/refund-proof /repo/yarn-project/refund-proof
+COPY yarn-project/oxide-client /repo/yarn-project/oxide-client
+COPY yarn-project/resolver-lib /repo/yarn-project/resolver-lib
+COPY yarn-project/resolver-proof /repo/yarn-project/resolver-proof
+COPY yarn-project/noir-contracts.js /repo/yarn-project/noir-contracts.js
+COPY yarn-project/resolver-service /repo/yarn-project/resolver-service
+COPY noir-projects /repo/noir-projects
+
+# Install, build, then prune node_modules.
+RUN cd yarn-project && \
+    yarn install --immutable && \
+    yarn workspace @oxide/oxide-lib build && \
+    yarn workspace @oxide/l1-contracts build && \
+    yarn workspace @oxide/refund-proof build && \
+    yarn workspace @oxide/oxide-client build && \
+    yarn workspace @oxide/resolver-lib build && \
+    yarn workspace @oxide/resolver-proof build && \
+    yarn workspace @oxide/noir-contracts.js build && \
+    yarn workspace @oxide/resolver-service build && \
+    yarn workspaces focus @oxide/resolver-service --production
+
+# ---------- Stage 2: runtime ----------
+FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS runtime
+WORKDIR /repo/yarn-project
+
+ENV LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    TZ=UTC \
+    NODE_ENV=production
+
+# Copy the built, pruned workspace.
+COPY --from=builder /repo/yarn-project /repo/yarn-project
+
+# resolver-proof loads this circuit JSON at runtime from /repo/noir-projects/...
+COPY --from=builder /repo/noir-projects/resolver_circuit/target/resolver_circuit.json /repo/noir-projects/resolver_circuit/target/resolver_circuit.json
+
+CMD ["node", "resolver-service/dest/main.js"]

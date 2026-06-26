@@ -224,7 +224,7 @@ data "aws_iam_policy_document" "compute" {
     condition {
       test     = "StringEquals"
       variable = "ssm:resourceTag/oxide:tier"
-      values   = ["tee-host"]
+      values   = ["tee-host", "svc-host"]
     }
   }
 
@@ -244,7 +244,7 @@ data "aws_iam_policy_document" "compute" {
     sid     = "Ec2RunInstances"
     effect  = "Allow"
     actions = ["ec2:RunInstances"]
-    resources = [
+    resources = concat([
       var.launch_template_arn,
       local.instance_arn,
       local.volume_arn,
@@ -253,7 +253,7 @@ data "aws_iam_policy_document" "compute" {
       local.subnet_arn,
       local.keypair_arn,
       local.image_arn,
-    ]
+    ], var.service_launch_template_arn != "" ? [var.service_launch_template_arn] : [])
   }
 
   statement {
@@ -299,7 +299,7 @@ data "aws_iam_policy_document" "compute" {
     condition {
       test     = "StringEquals"
       variable = "ec2:ResourceTag/oxide:tier"
-      values   = ["tee-host"]
+      values   = ["tee-host", "svc-host"]
     }
   }
 
@@ -319,7 +319,7 @@ data "aws_iam_policy_document" "compute" {
     sid       = "PassHostRole"
     effect    = "Allow"
     actions   = ["iam:PassRole"]
-    resources = [var.host_role_arn]
+    resources = concat([var.host_role_arn], var.service_host_role_arn != "" ? [var.service_host_role_arn] : [])
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"
