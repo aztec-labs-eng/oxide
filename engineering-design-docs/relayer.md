@@ -138,7 +138,7 @@ Watchers are running promises. They maintain chain cursors and persist the minim
 
 The submitter controls access to the L1 signer. It pulls pending work, revalidates it against current chain state, simulates the exact transaction, signs locally or through a remote signer, broadcasts, and records the result.
 
-Submission can be disabled without stopping the relayer (`DISABLE_SUBMISSION`). When submission is disabled, deposit watchers keep scanning and evaluating sweeps but do not sign or broadcast. Withdrawals mode does not start the processor while submission is disabled (the Atlatl pipeline couples discovery and broadcast); read-only withdrawal discovery is not implemented yet.
+Submission can be disabled without stopping the relayer (`DISABLE_SUBMISSION`). When submission is disabled, deposit watchers keep scanning and evaluating sweeps but do not sign or broadcast. Withdrawals mode does not start the processor while submission is disabled (the Atlatl pipeline couples discovery and broadcast);
 
 Submitter can be built to support multiple L1 EOAs (similar to aztec-packages L1 Publishers) OR can use external nonce management to allow a single EOA to send multiple TXs in the same L1 slot.
 
@@ -178,19 +178,6 @@ PendingSIPASweep {
   lastReason          // unprofitable, insolvent_subsidy, gas_too_high
 }
 
-SIPASweepTrigger {
-  triggerId           // balance:<chainId>:<token>:<sipa> or transfer:<chainId>:<txHash>:<logIndex>
-  depositAddress
-  token
-  source              // balance or transfer
-  chainId
-  block               // transfer triggers only
-  txHash              // transfer triggers only
-  logIndex            // transfer triggers only
-  balance             // balance triggers only
-  observedAt
-}
-
 RefundBundleJob {
   id                  // replay key: the nullifier / withdrawalId the portal consumes
   operationSelector   // refundFrozenNotes, refundFrozenDeposit, refundUnprocessedDeposit
@@ -215,13 +202,13 @@ TxAttempt {
 }
 ```
 
-`KnownSIPA` is metadata from L2 Publisher logs. Each `PendingSIPASweep` is one `(depositAddress, token)` sweep target. `SIPASweepTrigger` stores debug metadata about why that target was considered; transfer coordinates are trigger history, not work-item identity. Retry/backoff (`nextCheckAt`, `lastReason`) is set per target. A later transfer to the same target wakes it by clearing backoff.
+`KnownSIPA` is metadata from L2 Publisher logs. Each `PendingSIPASweep` is one `(depositAddress, token)` sweep target. Retry/backoff (`nextCheckAt`, `lastReason`) is set per target. A later transfer to the same target wakes it by clearing backoff.
 
 Deposit log cursors:
 
 - `l2Publisher`: L2 Publisher deposit-creation logs. These logs share a single per-publisher tag, and the node's tag query is oldest-first, paginated, with no block-range filter. The cursor therefore stores both the proven tip and `logOffset` — the count of the tag's logs at/below it — so each poll resumes paging at that offset instead of re-reading the whole tag history. The offset advances only with the proven tip, a prefix that can never reorg; logs above it (the unproven tail) are reprocessed each poll, which is safe because SIPA upserts are idempotent. Discovery still tracks the head: logs above the cursor are processed immediately, only their offset commit waits for proving.
 - `l1TransferDiscovery`: L1 ERC20 `Transfer` logs toward known SIPAs.
-- `withdrawalDiscovery`: conservative L2 replay start for Atlatl withdrawal discovery. It is seeded to the current proven block on first run and reused on restart; it is not advanced while unfinished withdrawal jobs live only in Atlatl memory.
+- `withdrawalDiscovery`: conservative L2 replay start for Atlatl withdrawal discovery. It is seeded to the current proven block on first run and reused on restart.
 
 For public one-line mode these tables live in SQLite. For Labs AWS we can map to DynamoDB tables with idempotent conditional writes for deposit cursors and sweep targets.
 
@@ -251,15 +238,14 @@ The relayer discovers deposit addresses from L2 Publisher logs, learns if / when
 **Funding.** A SIPA becomes a sweep target once it holds a supported-token balance; a later top-up re-wakes a backed-off target.
 
 1. Reads `balanceOf(sipa)` for the supported token at the current L1 head.
-2. If the balance is nonzero, upserts the `(depositAddress, token)` pending target and records a balance trigger.
+2. If the balance is nonzero, upserts the `(depositAddress, token)` pending target.
 3. If no L1 transfer cursor exists yet, initializes it at the current head after these balance checks.
 
 For each new supported ERC20 `Transfer` log after the discovery cursor, the relayer:
 
 1. Checks whether `to` is a known SIPA.
 2. Upserts the `(depositAddress, token)` pending target for matching transfers and clears retry backoff so later top-ups wake the target immediately.
-3. Records the transfer coordinates in `SipaSweepTrigger` for debugging and idempotent re-observation.
-4. Advances the `l1TransferDiscovery` cursor after the scanned log range has been persisted.
+3. Advances the `l1TransferDiscovery` cursor after the scanned log range has been persisted.
 
 For each due `(depositAddress, token)` target, the submitter:
 

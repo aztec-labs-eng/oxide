@@ -8,7 +8,7 @@ import { type Database, open } from 'sqlite';
 import sqlite3Driver, { type Database as Sqlite3Database, type Statement as Sqlite3Statement } from 'sqlite3';
 import type { Hex } from 'viem';
 
-import { PENDING_SIPA_SWEEP_REASONS, SIPA_SWEEP_TRIGGER_SOURCES } from './types.js';
+import { PENDING_SIPA_SWEEP_REASONS } from './types.js';
 import type {
   KnownSIPA,
   L1LogCursor,
@@ -19,7 +19,6 @@ import type {
   PendingSIPASweepRetry,
   PendingSIPASweepTarget,
   RelayerDeployment,
-  SIPASweepTrigger,
   StateStore,
   TxAttempt,
   TxAttemptStatus,
@@ -167,12 +166,12 @@ export class SqliteStateStore implements StateStore {
       `
         INSERT INTO known_sipas
           (
-            deposit_address, registry, l2_publisher, l2_log_id, resolver, recipient_hash,
+            sipa, registry, l2_publisher, l2_log_id, resolver, recipient_hash,
             recovery_address, rollup_version, deposit_pool, deposit_fee_store, created_at, updated_at
           )
         VALUES
           (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(deposit_address) DO UPDATE SET
+        ON CONFLICT(sipa) DO UPDATE SET
           registry = excluded.registry,
           l2_publisher = excluded.l2_publisher,
           l2_log_id = excluded.l2_log_id,
@@ -200,15 +199,12 @@ export class SqliteStateStore implements StateStore {
   }
 
   async getKnownSIPA(depositAddress: EthAddress): Promise<KnownSIPA | undefined> {
-    const row = await this.db.get<Row>(
-      'SELECT * FROM known_sipas WHERE deposit_address = ?',
-      normalizeAddress(depositAddress),
-    );
+    const row = await this.db.get<Row>('SELECT * FROM known_sipas WHERE sipa = ?', normalizeAddress(depositAddress));
     return row ? knownSIPAFromRow(row) : undefined;
   }
 
   async listKnownSIPAs(): Promise<KnownSIPA[]> {
-    const rows = await this.db.all<Row[]>('SELECT * FROM known_sipas ORDER BY created_at ASC, deposit_address ASC');
+    const rows = await this.db.all<Row[]>('SELECT * FROM known_sipas ORDER BY created_at ASC, sipa ASC');
     return rows.map(knownSIPAFromRow);
   }
 
@@ -223,10 +219,10 @@ export class SqliteStateStore implements StateStore {
     await this.db.run(
       `
         INSERT INTO pending_sipa_sweeps
-          (deposit_address, token, last_checked_at, next_check_at, last_reason, created_at, updated_at)
+          (sipa, token, last_checked_at, next_check_at, last_reason, created_at, updated_at)
         VALUES
           (?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(deposit_address, token) DO UPDATE SET
+        ON CONFLICT(sipa, token) DO UPDATE SET
           next_check_at = CASE WHEN ? THEN NULL ELSE pending_sipa_sweeps.next_check_at END,
           last_reason = CASE WHEN ? THEN NULL ELSE pending_sipa_sweeps.last_reason END,
           updated_at = excluded.updated_at
@@ -245,7 +241,7 @@ export class SqliteStateStore implements StateStore {
 
   async getPendingSIPASweep(target: PendingSIPASweepTarget): Promise<PendingSIPASweep | undefined> {
     const row = await this.db.get<Row>(
-      'SELECT * FROM pending_sipa_sweeps WHERE deposit_address = ? AND token = ?',
+      'SELECT * FROM pending_sipa_sweeps WHERE sipa = ? AND token = ?',
       normalizeAddress(target.depositAddress),
       normalizeAddress(target.token),
     );
@@ -274,7 +270,7 @@ export class SqliteStateStore implements StateStore {
         SELECT *
         FROM pending_sipa_sweeps
         ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-        ORDER BY COALESCE(next_check_at, created_at) ASC, deposit_address ASC, token ASC
+        ORDER BY COALESCE(next_check_at, created_at) ASC, sipa ASC, token ASC
         ${limit}
       `,
       ...params,
@@ -288,7 +284,7 @@ export class SqliteStateStore implements StateStore {
       `
         UPDATE pending_sipa_sweeps
         SET last_checked_at = ?, next_check_at = ?, last_reason = ?, updated_at = ?
-        WHERE deposit_address = ? AND token = ?
+        WHERE sipa = ? AND token = ?
       `,
       iso(retry.lastCheckedAt ?? new Date()),
       iso(retry.nextCheckAt),
@@ -302,55 +298,11 @@ export class SqliteStateStore implements StateStore {
 
   async deletePendingSIPASweepsForTarget(target: PendingSIPASweepTarget): Promise<boolean> {
     const result = await this.db.run(
-      'DELETE FROM pending_sipa_sweeps WHERE deposit_address = ? AND token = ?',
+      'DELETE FROM pending_sipa_sweeps WHERE sipa = ? AND token = ?',
       normalizeAddress(target.depositAddress),
       normalizeAddress(target.token),
     );
     return (result.changes ?? 0) > 0;
-  }
-
-  async recordSIPASweepTrigger(trigger: SIPASweepTrigger): Promise<void> {
-    await this.db.run(
-      `
-        INSERT INTO sipa_sweep_triggers
-          (
-            trigger_id, deposit_address, token, source, chain_id, block, tx_hash, log_index, balance, observed_at
-          )
-        VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(trigger_id) DO NOTHING
-      `,
-      trigger.triggerId,
-      normalizeAddress(trigger.depositAddress),
-      normalizeAddress(trigger.token),
-      trigger.source,
-      trigger.chainId.toString(),
-      trigger.block?.toString() ?? null,
-      normalizeOptionalHash(trigger.txHash),
-      trigger.logIndex ?? null,
-      trigger.balance?.toString() ?? null,
-      iso(trigger.observedAt ?? new Date()),
-    );
-  }
-
-  async listSIPASweepTriggers(target?: PendingSIPASweepTarget): Promise<SIPASweepTrigger[]> {
-    const where: string[] = [];
-    const params: Array<string | number> = [];
-    if (target) {
-      where.push('deposit_address = ? AND token = ?');
-      params.push(normalizeAddress(target.depositAddress)!, normalizeAddress(target.token)!);
-    }
-
-    const rows = await this.db.all<Row[]>(
-      `
-        SELECT *
-        FROM sipa_sweep_triggers
-        ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-        ORDER BY observed_at ASC, trigger_id ASC
-      `,
-      ...params,
-    );
-    return rows.map(sipaSweepTriggerFromRow);
   }
 
   async upsertTxAttempt(attempt: TxAttempt): Promise<void> {
@@ -419,7 +371,7 @@ export class SqliteStateStore implements StateStore {
       );
 
       CREATE TABLE IF NOT EXISTS known_sipas (
-        deposit_address TEXT PRIMARY KEY,
+        sipa TEXT PRIMARY KEY,
         registry TEXT NOT NULL,
         l2_publisher TEXT NOT NULL,
         l2_log_id TEXT NOT NULL,
@@ -437,33 +389,16 @@ export class SqliteStateStore implements StateStore {
         ON known_sipas(l2_publisher, l2_log_id);
 
       CREATE TABLE IF NOT EXISTS pending_sipa_sweeps (
-        deposit_address TEXT NOT NULL,
+        sipa TEXT NOT NULL,
         token TEXT NOT NULL,
         last_checked_at TEXT,
         next_check_at TEXT,
         last_reason TEXT CHECK (last_reason IS NULL OR last_reason IN (${pendingSweepReasonSql()})),
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
-        PRIMARY KEY (deposit_address, token),
-        FOREIGN KEY (deposit_address) REFERENCES known_sipas(deposit_address) ON DELETE CASCADE
+        PRIMARY KEY (sipa, token),
+        FOREIGN KEY (sipa) REFERENCES known_sipas(sipa) ON DELETE CASCADE
       );
-
-      CREATE TABLE IF NOT EXISTS sipa_sweep_triggers (
-        trigger_id TEXT PRIMARY KEY,
-        deposit_address TEXT NOT NULL,
-        token TEXT NOT NULL,
-        source TEXT NOT NULL CHECK (source IN (${sipaSweepTriggerSourceSql()})),
-        chain_id TEXT NOT NULL,
-        block TEXT,
-        tx_hash TEXT,
-        log_index INTEGER,
-        balance TEXT,
-        observed_at TEXT NOT NULL,
-        FOREIGN KEY (deposit_address) REFERENCES known_sipas(deposit_address) ON DELETE CASCADE
-      );
-
-      CREATE INDEX IF NOT EXISTS sipa_sweep_triggers_target_idx
-        ON sipa_sweep_triggers(deposit_address, token, observed_at);
 
       CREATE TABLE IF NOT EXISTS tx_attempts (
         job_kind TEXT NOT NULL CHECK (job_kind IN ('deposit')),
@@ -524,7 +459,7 @@ function knownSIPAFromRow(row: Row): KnownSIPA {
     rollupVersion: BigInt(stringField(row, 'rollup_version')),
     depositPool: EthAddress.fromString(stringField(row, 'deposit_pool')),
     depositFeeStore: EthAddress.fromString(stringField(row, 'deposit_fee_store')),
-    depositAddress: EthAddress.fromString(stringField(row, 'deposit_address')),
+    depositAddress: EthAddress.fromString(stringField(row, 'sipa')),
     createdAt: dateField(row, 'created_at'),
     updatedAt: dateField(row, 'updated_at'),
   };
@@ -532,28 +467,13 @@ function knownSIPAFromRow(row: Row): KnownSIPA {
 
 function pendingSIPASweepFromRow(row: Row): PendingSIPASweep {
   return {
-    depositAddress: EthAddress.fromString(stringField(row, 'deposit_address')),
+    depositAddress: EthAddress.fromString(stringField(row, 'sipa')),
     token: EthAddress.fromString(stringField(row, 'token')),
     lastCheckedAt: dateField(row, 'last_checked_at', { optional: true }),
     nextCheckAt: dateField(row, 'next_check_at', { optional: true }),
     lastReason: stringField(row, 'last_reason', { optional: true }) as PendingSIPASweep['lastReason'],
     createdAt: dateField(row, 'created_at'),
     updatedAt: dateField(row, 'updated_at'),
-  };
-}
-
-function sipaSweepTriggerFromRow(row: Row): SIPASweepTrigger {
-  return {
-    triggerId: stringField(row, 'trigger_id'),
-    depositAddress: EthAddress.fromString(stringField(row, 'deposit_address')),
-    token: EthAddress.fromString(stringField(row, 'token')),
-    source: stringField(row, 'source') as SIPASweepTrigger['source'],
-    chainId: BigInt(stringField(row, 'chain_id')),
-    block: bigintField(row, 'block', { optional: true }),
-    txHash: stringField(row, 'tx_hash', { optional: true }) as Hex | undefined,
-    logIndex: numberField(row, 'log_index', { optional: true }),
-    balance: bigintField(row, 'balance', { optional: true }),
-    observedAt: dateField(row, 'observed_at'),
   };
 }
 
@@ -573,10 +493,6 @@ function txAttemptFromRow(row: Row): TxAttempt {
 
 function pendingSweepReasonSql(): string {
   return PENDING_SIPA_SWEEP_REASONS.map(reason => `'${reason}'`).join(', ');
-}
-
-function sipaSweepTriggerSourceSql(): string {
-  return SIPA_SWEEP_TRIGGER_SOURCES.map(source => `'${source}'`).join(', ');
 }
 
 function relayerDeploymentEntries(deployment: RelayerDeployment): Array<[string, string]> {
@@ -636,10 +552,6 @@ function normalizeL2Address(value: AztecAddress | string): string {
 
 function normalizeHash(value: Buffer32 | string): string {
   return (typeof value === 'string' ? Buffer32.fromString(value) : value).toString();
-}
-
-function normalizeOptionalHash(value: string | undefined): string | null {
-  return value === undefined ? null : normalizeHash(value);
 }
 
 function iso(value: Date | undefined): string | null {

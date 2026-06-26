@@ -223,7 +223,7 @@ describe('SqliteStateStore', () => {
     });
   });
 
-  it('lists due pending targets and deletes target rows without deleting trigger history', async () => {
+  it('lists due pending targets and deletes target rows', async () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
       await store.upsertPendingSIPASweep(PENDING_SWEEP);
@@ -232,22 +232,6 @@ describe('SqliteStateStore', () => {
         token: TOKEN_ALT,
       };
       await store.upsertPendingSIPASweep(otherToken);
-      await store.recordSIPASweepTrigger({
-        triggerId: 'balance:1:token:sipa',
-        depositAddress: PENDING_SWEEP.depositAddress,
-        token: PENDING_SWEEP.token,
-        source: 'balance',
-        chainId: 1n,
-        balance: 100n,
-      });
-      await store.recordSIPASweepTrigger({
-        triggerId: 'balance:1:token:sipa',
-        depositAddress: PENDING_SWEEP.depositAddress,
-        token: PENDING_SWEEP.token,
-        source: 'balance',
-        chainId: 1n,
-        balance: 100n,
-      });
 
       // Back the token-a target off into the future; token-b stays immediately due.
       await store.updatePendingSIPASweepRetry(SWEEP_TARGET, {
@@ -259,10 +243,8 @@ describe('SqliteStateStore', () => {
         [{ token: otherToken.token, nextCheckAt: undefined }],
       );
 
-      await expect(store.listSIPASweepTriggers(SWEEP_TARGET)).resolves.toHaveLength(1);
       await expect(store.deletePendingSIPASweepsForTarget(SWEEP_TARGET)).resolves.toBe(true);
       await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
-      await expect(store.listSIPASweepTriggers(SWEEP_TARGET)).resolves.toHaveLength(1);
     });
   });
 

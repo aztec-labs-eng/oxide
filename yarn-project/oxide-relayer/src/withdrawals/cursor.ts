@@ -2,7 +2,7 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 import { BlockNumber } from '@aztec/foundation/branded-types';
 
 import type { EnvRegistryPublicConfig } from '../config/env_registry.js';
-import { l2NetworkName } from '../deposits/clients.js';
+import { l2NetworkName } from '../deposits/l1_utils.js';
 import { type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
 
 type WithdrawalCursorStore = Pick<StateStore, 'getL2Cursor' | 'upsertL2Cursor'>;

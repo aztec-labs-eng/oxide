@@ -7,7 +7,7 @@ import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
 
 import type { RunConfig } from '../cli/config.js';
 import type { EnvRegistryPublicConfig } from '../config/env_registry.js';
-import { getL1PublicClient } from '../deposits/clients.js';
+import { getL1PublicClient } from '../deposits/l1_utils.js';
 import type { LoadedSigner } from '../signers/index.js';
 import type { StateStore } from '../state/types.js';
 import { resolveWithdrawalStartBlock } from './cursor.js';

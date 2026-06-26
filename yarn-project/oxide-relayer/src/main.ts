@@ -4,8 +4,8 @@ import type { ExtendedViemWalletClient, ViemPublicClient } from '@aztec/ethereum
 
 import type { RelayerMode, RunConfig } from './cli/config.js';
 import { type EnvRegistryPublicConfig, resolveEnvRegistry } from './config/env_registry.js';
-import { getL1PublicClient } from './deposits/clients.js';
 import { DepositRelayer } from './deposits/deposit_relayer.js';
+import { getL1PublicClient } from './deposits/l1_utils.js';
 import { type LoadedSigner, loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import type { RelayerDeployment, StateStore } from './state/types.js';

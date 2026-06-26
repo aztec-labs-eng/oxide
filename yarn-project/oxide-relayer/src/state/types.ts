@@ -12,10 +12,6 @@ export type JobKind = (typeof JOB_KINDS)[number];
 export const PENDING_SIPA_SWEEP_REASONS = ['unprofitable', 'insolvent_subsidy', 'gas_too_high'] as const;
 export type PendingSIPASweepReason = (typeof PENDING_SIPA_SWEEP_REASONS)[number];
 
-/** Debug-only sources that can make a SIPA/token target worth rechecking. */
-export const SIPA_SWEEP_TRIGGER_SOURCES = ['balance', 'transfer'] as const;
-export type SIPASweepTriggerSource = (typeof SIPA_SWEEP_TRIGGER_SOURCES)[number];
-
 /** Lifecycle states for L1 transaction attempts made for relayer work. */
 export const TX_ATTEMPT_STATUSES = ['pending', 'confirmed', 'replaced', 'reverted', 'dropped'] as const;
 export type TxAttemptStatus = (typeof TX_ATTEMPT_STATUSES)[number];
@@ -129,23 +125,6 @@ export interface PendingSIPASweepFilter {
   limit?: number;
 }
 
-/**
- * Debug metadata for why a SIPA/token target was considered. Trigger records are not operational work items and do not
- * affect sweep eligibility.
- */
-export interface SIPASweepTrigger {
-  triggerId: string;
-  source: SIPASweepTriggerSource;
-  depositAddress: EthAddress;
-  token: EthAddress;
-  chainId: bigint;
-  block?: bigint;
-  txHash?: Hex;
-  logIndex?: number;
-  balance?: bigint;
-  observedAt?: Date;
-}
-
 /** One submitted L1 transaction for a work item. Multiple attempts can exist for replacement/retry flows. */
 export interface TxAttempt {
   jobKind: JobKind;
@@ -184,8 +163,6 @@ export interface StateStore {
   listPendingSIPASweeps(filter?: PendingSIPASweepFilter): Promise<PendingSIPASweep[]>;
   updatePendingSIPASweepRetry(target: PendingSIPASweepTarget, retry: PendingSIPASweepRetry): Promise<boolean>;
   deletePendingSIPASweepsForTarget(target: PendingSIPASweepTarget): Promise<boolean>;
-  recordSIPASweepTrigger(trigger: SIPASweepTrigger): Promise<void>;
-  listSIPASweepTriggers(target?: PendingSIPASweepTarget): Promise<SIPASweepTrigger[]>;
   upsertTxAttempt(attempt: TxAttempt): Promise<void>;
   listTxAttempts(key: Pick<TxAttempt, 'jobKind' | 'jobId'>): Promise<TxAttempt[]>;
 }

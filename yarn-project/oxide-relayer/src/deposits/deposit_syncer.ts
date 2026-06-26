@@ -1,4 +1,5 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
+import { type Logger, createLogger } from '@aztec/foundation/log';
 
 import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 
@@ -35,7 +36,10 @@ export interface DepositSyncerDeps {
 export class DepositSyncer {
   private readonly initialized = new Set<string>();
 
-  constructor(private readonly deps: DepositSyncerDeps) {}
+  constructor(
+    private readonly deps: DepositSyncerDeps,
+    private readonly log: Logger = createLogger('oxide-relayer:deposit-syncer'),
+  ) {}
 
   /** Returns how many nonzero balance checks or transfer logs made a target pending or worth rechecking. */
   async runOnce(): Promise<number> {
@@ -79,13 +83,12 @@ export class DepositSyncer {
       }
       const target = this.pendingTarget(address);
       await this.deps.store.upsertPendingSIPASweep(target);
-      await this.deps.store.recordSIPASweepTrigger({
-        triggerId: this.balanceTriggerId(address),
-        depositAddress: target.depositAddress,
-        token: target.token,
+      this.log.info('sipa sweep trigger', {
         source: 'balance',
-        chainId: this.deps.chainId,
-        balance,
+        sipa: target.depositAddress.toString(),
+        token: target.token.toString(),
+        chainId: this.deps.chainId.toString(),
+        balance: balance.toString(),
       });
       observed++;
     }
@@ -132,13 +135,12 @@ export class DepositSyncer {
       }
       const target = this.pendingTarget(recipient);
       await this.deps.store.upsertPendingSIPASweep(target, { wake: true });
-      await this.deps.store.recordSIPASweepTrigger({
-        triggerId: `transfer:${this.deps.chainId}:${log.transactionHash}:${log.logIndex}`,
-        depositAddress: target.depositAddress,
-        token: target.token,
+      this.log.info('sipa sweep trigger', {
         source: 'transfer',
-        chainId: this.deps.chainId,
-        block: log.blockNumber,
+        sipa: target.depositAddress.toString(),
+        token: target.token.toString(),
+        chainId: this.deps.chainId.toString(),
+        block: log.blockNumber.toString(),
         txHash: log.transactionHash,
         logIndex: log.logIndex,
       });
@@ -162,10 +164,6 @@ export class DepositSyncer {
       depositAddress: EthAddress.fromString(depositAddress),
       token: this.deps.token,
     };
-  }
-
-  private balanceTriggerId(depositAddress: Address): string {
-    return `balance:${this.deps.chainId}:${this.deps.token.toString().toLowerCase()}:${depositAddress.toLowerCase()}`;
   }
 
   private cursorKey(): Pick<L1LogCursor, 'source' | 'networkName' | 'address'> {

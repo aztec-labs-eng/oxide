@@ -94,9 +94,6 @@ describe('DepositSyncer', () => {
         depositAddress: SIPA,
         token: TOKEN,
       });
-      await expect(store.listSIPASweepTriggers({ depositAddress: SIPA, token: TOKEN })).resolves.toMatchObject([
-        { source: 'balance', balance: 42n },
-      ]);
       expect(client.getContractEvents).not.toHaveBeenCalled();
 
       const cursor = await store.getL1Cursor({
@@ -122,7 +119,6 @@ describe('DepositSyncer', () => {
       }).runOnce();
 
       await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
-      await expect(store.listSIPASweepTriggers()).resolves.toHaveLength(0);
       expect(client.getContractEvents).not.toHaveBeenCalled();
     });
   });
@@ -154,9 +150,6 @@ describe('DepositSyncer', () => {
       const sweeps = await store.listPendingSIPASweeps();
       expect(sweeps).toHaveLength(1);
       expect(sweeps[0]).toMatchObject({ depositAddress: SIPA, token: TOKEN });
-      await expect(store.listSIPASweepTriggers({ depositAddress: SIPA, token: TOKEN })).resolves.toMatchObject([
-        { source: 'transfer', block: 11n, txHash: `0x${'ab'.repeat(32)}`, logIndex: 0 },
-      ]);
       expect(client.getContractEvents).toHaveBeenCalledWith(expect.objectContaining({ fromBlock: 11n, toBlock: 12n }));
       expect(client.getContractEvents.mock.calls[0][0].args).toBeUndefined();
 
@@ -197,9 +190,6 @@ describe('DepositSyncer', () => {
         nextCheckAt: undefined,
         lastReason: undefined,
       });
-      await expect(store.listSIPASweepTriggers({ depositAddress: SIPA, token: TOKEN })).resolves.toMatchObject([
-        { source: 'transfer', block: 11n, txHash: `0x${'ab'.repeat(32)}`, logIndex: 0 },
-      ]);
     });
   });
 
