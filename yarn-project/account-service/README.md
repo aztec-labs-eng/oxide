@@ -6,7 +6,7 @@ A **test-only** implementation of the three operator services behind Oxide accou
 - **paymaster service** — signs the sponsorship for a UserOp that paymaster contract later verifies,
 - **domain gatekeeper service** — signs the registry domain-owner `NameClaim` that authorizes a name claim.
 
-> ⚠️ **It verifies nothing and lets everything through.** The paymaster sponsors any UserOp it's handed, the
+> ⚠️ **It verifies nothing and lets everything through.** The paymaster service sponsors any UserOp it's handed, the
 > gatekeeper authorizes any `(nameHash, userAddress)` it's asked to, and the bundler relays whatever it's
 > given. There is no auth, eligibility, ownership, rate-limiting, or policy of any kind. It exists to stand in
 > for real, gated operator services during local/integration testing — **do not deploy it anywhere real.**
