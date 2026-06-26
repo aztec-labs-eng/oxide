@@ -368,6 +368,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(_amount <= type(uint128).max, AmountTooLarge());
     _markUsage(_amount);
 
+    // TODO(GK-759): Restore nullifier unlinkability.
     bytes32 contentHash = Hash.sha256ToField(abi.encodeWithSignature("claim(bytes32,uint256)", _recipientHash, _amount));
 
     UNDERLYING.safeTransferFrom(msg.sender, address(this), _amount);

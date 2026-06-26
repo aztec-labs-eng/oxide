@@ -389,6 +389,7 @@ pub contract AssertedToken {
                 let deposit = deposits.get_unchecked(i);
                 let content_hash =
                     get_claim_content_hash(deposit.note.message_secret, account, deposit.amount);
+                // TODO(GK-759): Restore nullifier unlinkability.
                 self.context.consume_l1_to_l2_message(
                     content_hash,
                     PORTAL_CONSTANT_SECRET,

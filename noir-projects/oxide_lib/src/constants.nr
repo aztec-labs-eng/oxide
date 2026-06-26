@@ -30,6 +30,7 @@ pub global CLAIM_EFFECT_TYPE: u8 = 4;
 pub global BALANCES_STORAGE_SLOT: Field = 3;
 pub global APPROVED_SIGNERS_STORAGE_SLOT: Field = 4;
 
+// TODO(GK-759): Restore nullifier unlinkability.
 // Oxide L1 -> L2 messages use a constant zero secret because we don't use standard message derivation (in oxide's case
 // message is owned by "recipient" and not by "secret")
 pub global PORTAL_CONSTANT_SECRET: Field = 0;

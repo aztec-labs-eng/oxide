@@ -71,6 +71,7 @@ export function computeClaimMessageHash(portal: PortalContext, claim: ClaimPreim
     new L1Actor(portal.l1Portal, Number(portal.l1ChainId)),
     new L2Actor(portal.l2Portal, Number(portal.rollupVersion)),
     contentHash,
+    // TODO(GK-759): Restore nullifier unlinkability.
     new Fr(PORTAL_CONSTANT_SECRET_HASH),
     claim.messageLeafIndex,
   );
@@ -84,6 +85,7 @@ export function computeClaimMessageHash(portal: PortalContext, claim: ClaimPreim
  * into `requiredNullifiers` so the operation's signature is bound to the exact deposit consumed.
  */
 export async function computeClaimMessageNullifier(l2Portal: AztecAddress, messageHash: Fr): Promise<Fr> {
+  // TODO(GK-759): Restore nullifier unlinkability.
   return await computeL1ToL2MessageNullifier(l2Portal, messageHash, new Fr(PORTAL_CONSTANT_SECRET));
 }
 

@@ -69,6 +69,7 @@ fn main(
 
     // 1.2 Recompute the L1->L2 deposit message exactly as `TEEPortal.sol::deposit` did and prove it's in
     //     the inbox tree of the frozen archive tip at `message_leaf_index`.
+    // TODO(GK-759): Restore nullifier unlinkability.
     let content_hash = get_claim_content_hash(message_secret, l2_recipient, amount);
     let secret_hash = compute_secret_hash(PORTAL_CONSTANT_SECRET);
     let message_hash = compute_l1_to_l2_message_hash(

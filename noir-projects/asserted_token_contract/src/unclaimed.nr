@@ -57,6 +57,7 @@ pub unconstrained fn store_unclaimed_deposit(
     // a bug as pending nullifiers are not guaranteed to get into a block.
     prune_claimed(contract_address, recipient);
 
+    // TODO(GK-759): Restore nullifier unlinkability.
     let content_hash = get_claim_content_hash(note.message_secret, recipient, amount);
     let message_hash = compute_l1_to_l2_message_hash(
         portal,

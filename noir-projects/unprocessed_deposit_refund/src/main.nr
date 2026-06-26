@@ -75,6 +75,7 @@ fn main(
 
     // 2.1 Recompute the L1->L2 deposit message exactly as `TEEPortal.sol::deposit` did and assert it matches
     //    the public-input `message_hash`.
+    // TODO(GK-759): Restore nullifier unlinkability.
     let content_hash = get_claim_content_hash(message_secret, l2_recipient, amount);
     let secret_hash = compute_secret_hash(PORTAL_CONSTANT_SECRET);
     let recomputed_message_hash = compute_l1_to_l2_message_hash(
