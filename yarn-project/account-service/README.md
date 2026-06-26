@@ -2,9 +2,9 @@
 
 A **test-only** implementation of the three operator services behind Oxide account abstraction:
 
-- **bundler** — deploys accounts, relays the bootstrap→r1 handover, and submits signed UserOps through the canonical ERC-4337 EntryPoint.
-- **paymaster** — signs the verifying-paymaster sponsorship for a UserOp.
-- **domain gatekeeper** — signs the registry domain-owner `NameClaim` that authorizes a name claim.
+- **bundler service** — deploys accounts, relays the bootstrap→r1 handover, and submits signed UserOps through the canonical ERC-4337 EntryPoint.
+- **paymaster service** — signs the sponsorship for a UserOp that paymaster contract later verifies,
+- **domain gatekeeper service** — signs the registry domain-owner `NameClaim` that authorizes a name claim.
 
 > ⚠️ **It verifies nothing and lets everything through.** The paymaster sponsors any UserOp it's handed, the
 > gatekeeper authorizes any `(nameHash, userAddress)` it's asked to, and the bundler relays whatever it's
