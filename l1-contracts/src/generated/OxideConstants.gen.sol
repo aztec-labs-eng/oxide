@@ -19,7 +19,7 @@ library OxideConstants {
   uint8 internal constant CLAIM_EFFECT_TYPE = 4;
   uint256 internal constant BALANCES_STORAGE_SLOT = 3;
   uint256 internal constant APPROVED_SIGNERS_STORAGE_SLOT = 4;
-  uint256 internal constant CONSTANT_SECRET = 0;
+  uint256 internal constant PORTAL_CONSTANT_SECRET = 0;
   bytes32 internal constant PORTAL_CONSTANT_SECRET_HASH = bytes32(0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250);
   uint128 internal constant TX_AMOUNT_CAP = 0x878678326eac900000;
   uint32 internal constant MAX_FROZEN_NOTES_PER_REFUND = 10;

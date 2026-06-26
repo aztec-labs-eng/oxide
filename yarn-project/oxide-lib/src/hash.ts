@@ -24,7 +24,7 @@ import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHas
 import {
   APPROVED_SIGNERS_STORAGE_SLOT,
   BALANCES_STORAGE_SLOT,
-  CONSTANT_SECRET,
+  PORTAL_CONSTANT_SECRET,
   PORTAL_CONSTANT_SECRET_HASH,
 } from './oxide_constants.gen.js';
 import { OutboxWithdrawal, type PortalContext, type SecpPublicKey, splitSecpCoord } from './types.js';
@@ -84,7 +84,7 @@ export function computeClaimMessageHash(portal: PortalContext, claim: ClaimPreim
  * into `requiredNullifiers` so the operation's signature is bound to the exact deposit consumed.
  */
 export async function computeClaimMessageNullifier(l2Portal: AztecAddress, messageHash: Fr): Promise<Fr> {
-  return await computeL1ToL2MessageNullifier(l2Portal, messageHash, new Fr(CONSTANT_SECRET));
+  return await computeL1ToL2MessageNullifier(l2Portal, messageHash, new Fr(PORTAL_CONSTANT_SECRET));
 }
 
 export async function computeSiloedNoteHash(args: {
