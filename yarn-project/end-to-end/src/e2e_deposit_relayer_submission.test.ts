@@ -14,6 +14,7 @@ import {
   OxideTestERC20Bytecode,
   PoolContract,
   RegistryAbi,
+  deployDepositFeeStore,
   deployPool,
   deployRegistry,
   deploySubsidyManager,
@@ -47,6 +48,7 @@ interface DeployedDepositL1 {
   verifier: Address;
   registry: Address;
   depositPool: Address;
+  depositFeeStore: Address;
   portal: Address;
   resolver: Address;
   subsidyManager: Address;
@@ -93,7 +95,14 @@ describe('e2e_deposit_relayer_submission', () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-deposit-e2e-'));
       const statePath = path.join(dir, 'state.sqlite');
       const envRegistryPath = path.join(dir, 'env-registry.json');
-      const store = await openSqliteStateStore(statePath);
+      const store = await openSqliteStateStore(statePath, {
+        chainId,
+        portal: l1.portal,
+        l2Token: AztecAddress.ZERO.toString(),
+        rollupVersion: BigInt(rollupVersion),
+        registry: l1.registry,
+        l2Publisher: publisher.address.toString(),
+      });
       const shutdownRelayer = new AbortController();
       const previousRelayerPrivateKey = process.env[relayerPrivateKeyEnvVar];
       let nodeHttpServer: AztecNodeRpcServer | undefined;
@@ -143,13 +152,19 @@ describe('e2e_deposit_relayer_submission', () => {
         const expectedRecipientHash = computeStealthRecipientHash(messageSecret, recipient);
 
         await publisher.methods
-          .publish_resolution(recipient, messageSecret, recoveryAddress, EthAddress.fromString(l1.depositPool))
+          .publish_resolution(
+            recipient,
+            messageSecret,
+            recoveryAddress,
+            EthAddress.fromString(l1.depositPool),
+            EthAddress.fromString(l1.depositFeeStore),
+          )
           .send({ from: recipient });
 
         const known = await retryUntil(
           async () => {
             assertRelayerHealthy(relayerError);
-            const sipas = await store.listKnownSipas();
+            const sipas = await store.listKnownSIPAs();
             return sipas.length === 1 ? sipas[0] : undefined;
           },
           'SIPA discovery from Publisher private log',
@@ -185,7 +200,7 @@ describe('e2e_deposit_relayer_submission', () => {
         await expectContractCode(l1Client, known.depositAddress.toString());
         expect(await token.read.balanceOf([known.depositAddress.toString()])).toBe(0n);
         expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT);
-        expect(await store.listPendingSipaSweeps()).toHaveLength(0);
+        expect(await store.listPendingSIPASweeps()).toHaveLength(0);
       } finally {
         shutdownRelayer.abort();
         await relayerPromise;
@@ -299,6 +314,8 @@ async function deployDepositL1(
   const owner = EthAddress.fromString(l1Client.account.address);
   const depositPool = await deployPool(l1Client, EthAddress.fromString(args.aztec.rollup), owner);
   const depositPoolAddress = depositPool.toString() as Address;
+  const depositFeeStore = await deployDepositFeeStore(l1Client, owner);
+  const depositFeeStoreAddress = depositFeeStore.toString() as Address;
   const portal = await deployTeePortal(l1Client, {
     owner,
     pool: depositPool,
@@ -324,14 +341,23 @@ async function deployDepositL1(
   const portalAddress = portal.address.toString() as Address;
   const pool = new PoolContract(l1Client, depositPool);
   await pool.registerPortal(portal.address, { waitForReceipt: true });
-  const subsidyManager = (await deploySubsidyManager(l1Client)).toString() as Address;
+  const subsidyManager = (
+    await deploySubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress))
+  ).toString() as Address;
   await waitForL1(
     l1Client,
     await l1Client.writeContract({
       address: registry,
       abi: RegistryAbi,
       functionName: 'resolverSignup',
-      args: [{ stealthPublicKey: { x: 1n, y: 2n }, url: RESOLVER_URL, depositPool: depositPoolAddress }],
+      args: [
+        {
+          stealthPublicKey: { x: 1n, y: 2n },
+          url: RESOLVER_URL,
+          depositPool: depositPoolAddress,
+          depositFeeStore: depositFeeStoreAddress,
+        },
+      ],
     }),
   );
 
@@ -340,6 +366,7 @@ async function deployDepositL1(
     verifier,
     registry,
     depositPool: depositPoolAddress,
+    depositFeeStore: depositFeeStoreAddress,
     portal: portalAddress,
     resolver: l1Client.account.address,
     subsidyManager,
