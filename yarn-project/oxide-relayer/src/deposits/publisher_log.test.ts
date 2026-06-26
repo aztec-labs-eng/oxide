@@ -18,6 +18,7 @@ interface Args {
   recipientHash: Fr;
   recoveryAddress: EthAddress;
   depositPool: EthAddress;
+  depositFeeStore: EthAddress;
 }
 
 function buildLog(args: Args): Fr[] {
@@ -28,6 +29,7 @@ function buildLog(args: Args): Fr[] {
     args.recipientHash,
     args.recoveryAddress.toField(),
     args.depositPool.toField(),
+    args.depositFeeStore.toField(),
   ];
 }
 
@@ -37,6 +39,7 @@ describe('publisher deposit log', () => {
       recipientHash: Fr.random(),
       recoveryAddress: EthAddress.random(),
       depositPool: EthAddress.random(),
+      depositFeeStore: EthAddress.random(),
     };
     const fields = buildLog(args);
 
@@ -45,6 +48,7 @@ describe('publisher deposit log', () => {
     expect(decoded.recipientHash.equals(args.recipientHash)).toBe(true);
     expect(decoded.recoveryAddress.equals(args.recoveryAddress)).toBe(true);
     expect(decoded.depositPool.equals(args.depositPool)).toBe(true);
+    expect(decoded.depositFeeStore.equals(args.depositFeeStore)).toBe(true);
   });
 
   it('rejects a log whose payload tag does not match', () => {

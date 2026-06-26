@@ -55,7 +55,7 @@ export class SIPASyncer {
         if (!isDepositCreationLog(log.logData)) {
           continue;
         }
-        const { recipientHash, recoveryAddress, depositPool } = decodeDepositCreationLog(log.logData);
+        const { recipientHash, recoveryAddress, depositPool, depositFeeStore } = decodeDepositCreationLog(log.logData);
 
         const match = pools.match(depositPool);
         if (!match.inScope) {
@@ -67,6 +67,7 @@ export class SIPASyncer {
           recoveryAddress,
           rollupVersion: this.deps.rollupVersion,
           depositPool,
+          depositFeeStore,
         });
 
         const txHash = log.txHash.toString();
@@ -82,6 +83,7 @@ export class SIPASyncer {
           recoveryAddress: recoveryAddress.toString(),
           rollupVersion: this.deps.rollupVersion,
           depositPool: depositPool.toString(),
+          depositFeeStore: depositFeeStore.toString(),
           depositAddress: sipa.toString(),
         };
         await this.deps.store.upsertKnownSIPA(known);

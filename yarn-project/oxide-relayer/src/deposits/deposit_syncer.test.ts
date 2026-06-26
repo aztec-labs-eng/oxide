@@ -22,6 +22,7 @@ const KNOWN_SIPA: KnownSIPA = {
   recoveryAddress: EthAddress.random().toString(),
   rollupVersion: 4n,
   depositPool: EthAddress.random().toString(),
+  depositFeeStore: EthAddress.random().toString(),
   depositAddress: SIPA,
 };
 
