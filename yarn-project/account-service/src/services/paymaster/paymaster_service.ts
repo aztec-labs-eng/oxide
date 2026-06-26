@@ -15,7 +15,7 @@ import type { SubService } from '../../subservice.js';
 import type { PaymasterConfig } from './config.js';
 import { paymasterRouter } from './router.js';
 
-/** Signs verifying-paymaster sponsorships. Read-only on chain; never submits. */
+/** Signs sponsorships for the L1 paymaster contract to verify. Read-only on chain; never submits. */
 export class PaymasterService implements SubService {
   readonly name = 'paymaster';
 
