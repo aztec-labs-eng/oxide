@@ -3,6 +3,9 @@
 pragma solidity >=0.8.27;
 
 import {IRollup, SubmitEpochRootProofArgs} from "@aztec/core/interfaces/IRollup.sol";
+import {IValidatorSelection} from "@aztec/core/interfaces/IValidatorSelection.sol";
+import {ChainTips} from "@aztec/core/libraries/compressed-data/Tips.sol";
+import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {IFirstProverCapture} from "./interfaces/IFirstProverCapture.sol";
 
 /**
@@ -15,14 +18,9 @@ contract FirstProverProofSubmitter {
   IRollup public immutable ROLLUP;
   IFirstProverCapture public immutable POOL;
 
-  /// @notice When true, a failed first-prover capture reverts the whole transaction (proof
-  ///         included). When false, capture failures are swallowed and the proof still lands.
-  bool public immutable STRICT_CAPTURE;
-
-  constructor(IRollup _rollup, IFirstProverCapture _pool, bool _strictCapture) {
+  constructor(IRollup _rollup, IFirstProverCapture _pool) {
     ROLLUP = _rollup;
     POOL = _pool;
-    STRICT_CAPTURE = _strictCapture;
   }
 
   /// @dev The signature must match the Rollup's exactly so a prover node can target this contract
@@ -32,15 +30,40 @@ contract FirstProverProofSubmitter {
     uint256 checkpointNumber = _args.end;
     uint256 proofLength = _args.end - _args.start + 1;
 
-    bool prepared = _prepareCapture(checkpointNumber, prover);
+    // A complete-epoch proof goes after the rollup's longest-proven-length reward; the prover
+    // tip is incidental, so capture failures are swallowed and the proof still lands. A partial
+    // proof is only worth submitting if it captures the first-prover tip, so capture failures
+    // revert the whole transaction.
+    bool strict = !isProofComplete(checkpointNumber);
+
+    bool prepared = _prepareCapture(checkpointNumber, prover, strict);
     ROLLUP.submitEpochRootProof(_args);
     if (prepared) {
-      _recordCapture(checkpointNumber, proofLength, prover);
+      _recordCapture(checkpointNumber, proofLength, prover, strict);
     }
   }
 
-  function _prepareCapture(uint256 _checkpointNumber, address _prover) internal returns (bool) {
-    if (STRICT_CAPTURE) {
+  /// @dev A proof is complete when it covers every checkpoint in its epoch. In that case the
+  ///      prover is after the rollup's longest-proven-length reward, not the first-prover tip,
+  ///      so we should not let a capture failure block the proof.
+  function isProofComplete(uint256 _end) internal view returns (bool) {
+    Epoch endEpoch = ROLLUP.getEpochForCheckpoint(_end);
+    ChainTips memory tips = ROLLUP.getTips();
+
+    // A later checkpoint already exists: peek at its epoch.
+    // Same epoch -> more checkpoints in endEpoch that this proof omits -> partial.
+    // Later epoch -> _end was the last checkpoint of endEpoch -> complete.
+    if (_end < tips.pending) {
+      return ROLLUP.getEpochForCheckpoint(_end + 1) > endEpoch;
+    }
+
+    // No later checkpoint exists yet. Complete only once L1 time has passed the epoch boundary;
+    // otherwise a proposer can still land another checkpoint in endEpoch.
+    return IValidatorSelection(address(ROLLUP)).getCurrentEpoch() > endEpoch;
+  }
+
+  function _prepareCapture(uint256 _checkpointNumber, address _prover, bool _strict) internal returns (bool) {
+    if (_strict) {
       POOL.prepareFirstProver(_checkpointNumber, _prover);
       return true;
     }
@@ -51,8 +74,8 @@ contract FirstProverProofSubmitter {
     }
   }
 
-  function _recordCapture(uint256 _checkpointNumber, uint256 _proofLength, address _prover) internal {
-    if (STRICT_CAPTURE) {
+  function _recordCapture(uint256 _checkpointNumber, uint256 _proofLength, address _prover, bool _strict) internal {
+    if (_strict) {
       POOL.recordFirstProver(_checkpointNumber, _proofLength, _prover);
     } else {
       try POOL.recordFirstProver(_checkpointNumber, _proofLength, _prover) {} catch {}

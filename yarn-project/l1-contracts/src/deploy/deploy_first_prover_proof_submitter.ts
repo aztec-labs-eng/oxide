@@ -8,12 +8,10 @@ export async function deployFirstProverProofSubmitter(
   client: ExtendedViemWalletClient,
   rollup: EthAddress,
   pool: EthAddress,
-  strictCapture: boolean,
 ): Promise<EthAddress> {
   const { address } = await deployL1Contract(client, FirstProverProofSubmitterAbi, FirstProverProofSubmitterBytecode, [
     rollup.toString(),
     pool.toString(),
-    strictCapture,
   ]);
   return address;
 }
