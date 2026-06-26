@@ -3,7 +3,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { optionalEnv, requireAddress, requireEnv, requireHex32, requireNumber } from '../../env.js';
 
-/** Config for the paymaster service (not to be confused with the L1 paymaster contract that the service operates) /*
+/** Config for the paymaster service (not to be confused with the L1 paymaster contract that the service operates) */
 export type PaymasterConfig = {
   chainId: number;
   l1RpcUrl: string;
