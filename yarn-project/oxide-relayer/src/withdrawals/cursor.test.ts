@@ -4,7 +4,7 @@ import { BlockNumber } from '@aztec/foundation/branded-types';
 import { describe, expect, it } from '@jest/globals';
 
 import { type L2LogCursor, LogCursorSources } from '../state/types.js';
-import { resolveWithdrawalStartBlock } from './processor.js';
+import { resolveWithdrawalStartBlock } from './cursor.js';
 
 const L2_TOKEN = AztecAddress.fromString(`0x${'11'.repeat(32)}`);
 const CURSOR_KEY = {
