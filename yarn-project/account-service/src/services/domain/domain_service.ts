@@ -8,7 +8,7 @@ import type { SubService } from '../../subservice.js';
 import type { DomainConfig } from './config.js';
 import { domainRouter } from './router.js';
 
-/** Signs domain-owner NameClaim authorizations for the registry. */
+/** A service that signs domain-owner NameClaim authorizations for the L1 registry contract. */
 export class DomainSignerService implements SubService {
   readonly name = 'domain';
 
