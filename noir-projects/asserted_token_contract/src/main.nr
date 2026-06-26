@@ -52,7 +52,7 @@ pub contract AssertedToken {
     };
     use compressed_string::FieldCompressedString;
     use contract_instance_registry::ContractInstanceRegistry;
-    use oxide_lib::constants::{CONSTANT_SECRET, TEE_METADATA_DA_TAG, TX_AMOUNT_CAP};
+    use oxide_lib::constants::{PORTAL_CONSTANT_SECRET, TEE_METADATA_DA_TAG, TX_AMOUNT_CAP};
     use publisher_contract::sipa_note::SIPANote;
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
@@ -115,7 +115,7 @@ pub contract AssertedToken {
 
         self.context.consume_l1_to_l2_message(
             content_hash,
-            CONSTANT_SECRET,
+            PORTAL_CONSTANT_SECRET,
             portal,
             message_leaf_index,
         );
@@ -389,9 +389,10 @@ pub contract AssertedToken {
                 let deposit = deposits.get_unchecked(i);
                 let content_hash =
                     get_claim_content_hash(deposit.note.message_secret, account, deposit.amount);
+                // TODO(GK-759): Restore nullifier unlinkability.
                 self.context.consume_l1_to_l2_message(
                     content_hash,
-                    CONSTANT_SECRET,
+                    PORTAL_CONSTANT_SECRET,
                     portal,
                     deposit.inbox_index,
                 );

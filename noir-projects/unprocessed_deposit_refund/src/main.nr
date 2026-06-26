@@ -21,7 +21,7 @@ use aztec::{
 use refund_lib::assert_block_header_is_frozen_archive_tip;
 
 // Domain separator for the per-deposit authorization signature under `tpk_m`.
-use oxide_lib::constants::{CONSTANT_SECRET, DOM_SEP__UNPROCESSED_DEPOSIT_AUTH};
+use oxide_lib::constants::{DOM_SEP__UNPROCESSED_DEPOSIT_AUTH, PORTAL_CONSTANT_SECRET};
 
 fn main(
     // ===== Public inputs =====
@@ -75,8 +75,9 @@ fn main(
 
     // 2.1 Recompute the L1->L2 deposit message exactly as `TEEPortal.sol::deposit` did and assert it matches
     //    the public-input `message_hash`.
+    // TODO(GK-759): Restore nullifier unlinkability.
     let content_hash = get_claim_content_hash(message_secret, l2_recipient, amount);
-    let secret_hash = compute_secret_hash(CONSTANT_SECRET);
+    let secret_hash = compute_secret_hash(PORTAL_CONSTANT_SECRET);
     let recomputed_message_hash = compute_l1_to_l2_message_hash(
         l1_portal,
         chain_id,
@@ -110,6 +111,6 @@ fn main(
     // 3.1 We could use the message hash directly as the TEEPortal nullifier, but computing the siloed message
     // nullifier and sharing the nullifier set with the frozen-deposit path acts as a secondary check that the two
     // paths cannot double-spend the same deposit.
-    let inner_nullifier = compute_l1_to_l2_message_nullifier(message_hash, CONSTANT_SECRET);
+    let inner_nullifier = compute_l1_to_l2_message_nullifier(message_hash, PORTAL_CONSTANT_SECRET);
     compute_siloed_nullifier(l2_token, inner_nullifier)
 }
