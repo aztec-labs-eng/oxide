@@ -82,7 +82,11 @@ export function encodeUpdateUserL2Address(l2Address: Hex, rollupVersion: bigint)
 }
 
 export function encodeUpdateUserNameHash(nameHash: Hex, domainAuth: DomainAuthArg): Hex {
-  return encodeFunctionData({ abi: RegistryAbi as any, functionName: 'updateUserNameHash', args: [nameHash, domainAuth] });
+  return encodeFunctionData({
+    abi: RegistryAbi as any,
+    functionName: 'updateUserNameHash',
+    args: [nameHash, domainAuth],
+  });
 }
 
 export function encodeUpdateUserStealthPublicKey(stealthPublicKey: K1PointArg): Hex {

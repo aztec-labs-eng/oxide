@@ -5,6 +5,8 @@ import { DateProvider } from '@aztec/foundation/timer';
 
 import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 
+import type { Hex } from 'viem';
+
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore, TxAttempt } from '../state/types.js';
 import { isContractDeployed } from './multicall.js';
