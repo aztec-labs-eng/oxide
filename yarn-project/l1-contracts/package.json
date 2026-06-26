@@ -20,7 +20,8 @@
     "@aztec/l1-artifacts": "4.3.0",
     "@aztec/stdlib": "4.3.0",
     "@oxide/oxide-lib": "workspace:^",
-    "viem": "npm:@aztec/viem@2.38.2"
+    "viem": "npm:@aztec/viem@2.38.2",
+    "zod": "^3.23.8"
   },
   "devDependencies": {
     "@jest/globals": "^30.0.0",

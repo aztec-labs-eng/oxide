@@ -1,6 +1,9 @@
 import { type Address, type Hex, type PublicClient, type WalletClient, concatHex, pad, toHex } from 'viem';
+import { z } from 'zod';
 
 import { EntryPointAbi } from './artifacts.js';
+import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
+import { addressSchema, bytes32Schema, hexSchema, uintSchema } from './zod.js';
 
 /// EntryPoint v0.8 `PackedUserOperation`.
 export type PackedUserOperation = {
@@ -22,6 +25,35 @@ export type UserOpGas = {
   maxFeePerGas?: bigint;
   maxPriorityFeePerGas?: bigint;
 };
+
+export const packedUserOperationSchema = z.object({
+  sender: addressSchema,
+  nonce: uintSchema,
+  initCode: hexSchema,
+  callData: hexSchema,
+  accountGasLimits: bytes32Schema,
+  preVerificationGas: uintSchema,
+  gasFees: bytes32Schema,
+  paymasterAndData: hexSchema,
+  signature: hexSchema,
+});
+
+/// JSON wire form of a `PackedUserOperation`: bigints as decimal strings, everything else hex.
+export type UserOpJson = Record<keyof PackedUserOperation, string>;
+
+export function userOpToJson(op: PackedUserOperation): UserOpJson {
+  return {
+    sender: op.sender,
+    nonce: op.nonce.toString(),
+    initCode: op.initCode,
+    callData: op.callData,
+    accountGasLimits: op.accountGasLimits,
+    preVerificationGas: op.preVerificationGas.toString(),
+    gasFees: op.gasFees,
+    paymasterAndData: op.paymasterAndData,
+    signature: op.signature,
+  };
+}
 
 /// Packs two 128-bit values into a single bytes32 (hi in the high 16 bytes, lo in the low 16).
 function packHiLo(hi: bigint, lo: bigint): Hex {
@@ -93,12 +125,13 @@ export async function handleOps(
   entryPoint: Address,
   ops: PackedUserOperation[],
   beneficiary: Address,
-): Promise<void> {
-  const hash = await walletClient.writeContract({
+  options: WriteOptions = {},
+): Promise<ContractWriteResult> {
+  const txHash = (await walletClient.writeContract({
     address: entryPoint,
     abi: EntryPointAbi,
     functionName: 'handleOps',
     args: [ops, beneficiary],
-  } as any);
-  await publicClient.waitForTransactionReceipt({ hash });
+  } as any)) as Hex;
+  return maybeWaitForReceipt(publicClient, txHash, options);
 }

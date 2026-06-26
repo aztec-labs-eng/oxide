@@ -122,17 +122,23 @@ export {
   getAuthKeys,
   getBootstrapOwner,
   isUpgraded,
+  r1KeyArgSchema,
   upgradeToR1,
 } from './account.js';
+export { addressSchema, bytes32Schema, hexSchema, uintSchema } from './zod.js';
 // ERC-4337 EntryPoint: UserOp construction + submission.
 export {
   type PackedUserOperation,
   type UserOpGas,
+  type UserOpJson,
   buildUserOp,
   getAccountNonce,
   getUserOpHash,
   handleOps,
+  packedUserOperationSchema,
+  userOpToJson,
 } from './entrypoint.js';
+export { maybeWaitForReceipt } from './write_receipt.js';
 // Paymaster: signature-gated sponsorship.
 export {
   encodeOxidePaymasterData,
