@@ -8,6 +8,7 @@ import {EntryPoint} from "@account-abstraction/contracts/core/EntryPoint.sol";
 import {IEntryPoint} from "@account-abstraction/contracts/interfaces/IEntryPoint.sol";
 import {PackedUserOperation} from "@account-abstraction/contracts/interfaces/PackedUserOperation.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 
 contract OxidePaymasterTest is Test {
   uint128 internal constant VALIDATION_GAS = 50_000;
@@ -20,16 +21,19 @@ contract OxidePaymasterTest is Test {
 
   address internal signer;
   uint256 internal signerPk;
+  address internal bundler;
 
   function setUp() public {
     (signer, signerPk) = makeAddrAndKey("sponsor");
+    bundler = makeAddr("bundler");
     entryPoint = new EntryPoint();
-    paymaster = new OxidePaymaster(IEntryPoint(address(entryPoint)), signer);
+    paymaster = new OxidePaymaster(IEntryPoint(address(entryPoint)), signer, bundler);
   }
 
   function test_constructorBindsSigner() public view {
     assertEq(paymaster.signer(), signer);
     assertEq(address(paymaster.entryPoint()), address(entryPoint));
+    assertTrue(paymaster.$allowedBundler(bundler), "constructor must seed the bundler");
   }
 
   // --- getHash -------------------------------------------------------------
@@ -107,7 +111,7 @@ contract OxidePaymasterTest is Test {
     op.paymasterAndData = _header();
     bytes32 here = paymaster.getHash(op, VALID_UNTIL, VALID_AFTER);
 
-    OxidePaymaster other = new OxidePaymaster(IEntryPoint(address(entryPoint)), signer);
+    OxidePaymaster other = new OxidePaymaster(IEntryPoint(address(entryPoint)), signer, bundler);
     op.paymasterAndData = abi.encodePacked(address(other), VALIDATION_GAS, POSTOP_GAS);
     assertTrue(other.getHash(op, VALID_UNTIL, VALID_AFTER) != here, "must bind paymaster address");
 
@@ -177,6 +181,43 @@ contract OxidePaymasterTest is Test {
     paymaster.validatePaymasterUserOp(op, bytes32(0), 0);
   }
 
+  // --- bundler allow-list --------------------------------------------------
+
+  /// A valid sponsor signature still fails when the bundling EOA is not allow-listed.
+  function test_validateRejectsDisallowedBundler() public {
+    PackedUserOperation memory op = _signedOp(signerPk, VALID_UNTIL, VALID_AFTER);
+
+    (, uint256 validationData) = _validateFrom(op, makeAddr("sniper"));
+    (bool sigFailed,,) = _decode(validationData);
+    assertTrue(sigFailed, "op from a non-allowed origin must fail");
+
+    vm.prank(paymaster.owner());
+    paymaster.setBundlerAllowed(makeAddr("sniper"), true);
+    (, validationData) = _validateFrom(op, makeAddr("sniper"));
+    (sigFailed,,) = _decode(validationData);
+    assertFalse(sigFailed, "op must pass once the origin is allowed");
+  }
+
+  function test_setBundlerAllowedTogglesAndEmits() public {
+    address newBundler = makeAddr("newBundler");
+    vm.expectEmit(true, false, false, true, address(paymaster));
+    emit OxidePaymaster.BundlerAllowed(newBundler, true);
+    vm.prank(paymaster.owner());
+    paymaster.setBundlerAllowed(newBundler, true);
+    assertTrue(paymaster.$allowedBundler(newBundler));
+
+    vm.prank(paymaster.owner());
+    paymaster.setBundlerAllowed(newBundler, false);
+    assertFalse(paymaster.$allowedBundler(newBundler));
+  }
+
+  function test_setBundlerAllowedOnlyOwner() public {
+    address stranger = makeAddr("stranger");
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger));
+    vm.prank(stranger);
+    paymaster.setBundlerAllowed(stranger, true);
+  }
+
   // --- deposit -------------------------------------------------------------
 
   function test_depositCreditsEntryPointBalance() public {
@@ -224,7 +265,11 @@ contract OxidePaymasterTest is Test {
   }
 
   function _validate(PackedUserOperation memory op) internal returns (bytes memory, uint256) {
-    vm.prank(address(entryPoint));
+    return _validateFrom(op, bundler);
+  }
+
+  function _validateFrom(PackedUserOperation memory op, address origin) internal returns (bytes memory, uint256) {
+    vm.prank(address(entryPoint), origin);
     return paymaster.validatePaymasterUserOp(op, bytes32(0), 0);
   }
 
