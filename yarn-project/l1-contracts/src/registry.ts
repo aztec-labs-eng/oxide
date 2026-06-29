@@ -70,44 +70,66 @@ export function buildNameClaimTypedData(args: NameClaimTypedDataArgs): NameClaim
 // Calldata builders for the `msg.sender`-gated user functions. The caller is the user's account, so
 // these are meant to be wrapped in an account `execute` / UserOp rather than sent directly.
 export function encodeUserSignup(user: UserArg, domainAuth: DomainAuthArg): Hex {
-  return encodeFunctionData({ abi: RegistryAbi, functionName: 'userSignup', args: [user, domainAuth] });
+  return encodeFunctionData({ abi: RegistryAbi as any, functionName: 'userSignup', args: [user, domainAuth] });
 }
 
 export function encodeUpdateUserL2Address(l2Address: Hex, rollupVersion: bigint): Hex {
   return encodeFunctionData({
-    abi: RegistryAbi,
+    abi: RegistryAbi as any,
     functionName: 'updateUserL2Address',
     args: [l2Address, rollupVersion],
   });
 }
 
 export function encodeUpdateUserNameHash(nameHash: Hex, domainAuth: DomainAuthArg): Hex {
-  return encodeFunctionData({ abi: RegistryAbi, functionName: 'updateUserNameHash', args: [nameHash, domainAuth] });
+  return encodeFunctionData({
+    abi: RegistryAbi as any,
+    functionName: 'updateUserNameHash',
+    args: [nameHash, domainAuth],
+  });
 }
 
 export function encodeUpdateUserStealthPublicKey(stealthPublicKey: K1PointArg): Hex {
   return encodeFunctionData({
-    abi: RegistryAbi,
+    abi: RegistryAbi as any,
     functionName: 'updateUserStealthPublicKey',
     args: [stealthPublicKey],
   });
 }
 
 export function encodeUpdateUserResolver(resolver: Address): Hex {
-  return encodeFunctionData({ abi: RegistryAbi, functionName: 'updateUserResolver', args: [resolver] });
+  return encodeFunctionData({ abi: RegistryAbi as any, functionName: 'updateUserResolver', args: [resolver] });
 }
 
 export function encodeResolve(name: Hex, data: Hex): Hex {
-  return encodeFunctionData({ abi: RegistryAbi, functionName: 'resolve', args: [name, data] });
+  return encodeFunctionData({ abi: RegistryAbi as any, functionName: 'resolve', args: [name, data] });
 }
 
 export async function getUser(publicClient: PublicClient, registry: Address, userAddress: Address): Promise<UserArg> {
   return (await publicClient.readContract({
     address: registry,
-    abi: RegistryAbi,
+    abi: RegistryAbi as any,
     functionName: 'getUser',
     args: [userAddress],
   } as any)) as UserArg;
+}
+
+/** Constructor inputs that fix a SIPA's deterministic create2 address. */
+export interface SipaDeployArgs {
+  recipientHash: Hex;
+  recoveryAddress: Address;
+  rollupVersion: bigint;
+  depositPool: Address;
+  depositFeeStore: Address;
+}
+
+/** `Registry.deployDeposit(...)` calldata that deploys the create2 SIPA. */
+export function encodeDeployDeposit(args: SipaDeployArgs): Hex {
+  return encodeFunctionData({
+    abi: RegistryAbi,
+    functionName: 'deployDeposit',
+    args: [args.recipientHash, args.recoveryAddress, args.rollupVersion, args.depositPool, args.depositFeeStore],
+  });
 }
 
 export async function resolveName(publicClient: PublicClient, registry: Address, name: Hex, data: Hex): Promise<Hex> {

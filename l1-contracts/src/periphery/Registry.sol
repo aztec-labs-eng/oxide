@@ -118,6 +118,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   mapping(address => User) public users; // account address => User
   mapping(bytes32 => address) public userByNameHash; // nameHash => account address
   mapping(address => Resolver) public resolvers;
+  address[] private resolverAddresses;
   // Domain-owner authorization nonces
   mapping(uint256 => bool) public usedDomainOwnerNonces;
 
@@ -390,6 +391,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     }
 
     resolvers[msg.sender] = resolver;
+    resolverAddresses.push(msg.sender);
 
     emit ResolverSignup(msg.sender);
     emit ResolverURLChange(msg.sender, "", resolver.url);
@@ -400,6 +402,10 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
 
   function getResolver(address resolver) external view returns (Resolver memory) {
     return resolvers[resolver];
+  }
+
+  function getResolvers() external view returns (address[] memory) {
+    return resolverAddresses;
   }
 
   /// @dev Resolver records are keyed by `msg.sender`; a non-empty URL marks an existing record

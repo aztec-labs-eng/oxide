@@ -4,9 +4,7 @@ import { RegistryAbi } from '@oxide/l1-contracts';
 
 import type { PublicClient, Address as ViemAddress } from 'viem';
 
-import { LogCursorSources, type StateStore } from '../state/types.js';
-
-const DEFAULT_LOG_WINDOW = 10_000n;
+const DEFAULT_RESOLVER_REFRESH_MS = 600_000; // 10 minutes
 
 interface ResolverRegistryReaderBaseDeps {
   publicClient: PublicClient;
@@ -21,25 +19,27 @@ interface ResolverRegistryAllowlistDeps extends ResolverRegistryReaderBaseDeps {
 
 interface ResolverRegistryAllDeps extends ResolverRegistryReaderBaseDeps {
   scope: 'all';
-  store: StateStore;
-  networkName: string;
-  /** Block the registry was deployed at; full `ResolverSignup` scans start here. */
-  startBlock?: bigint;
-  logWindow?: bigint;
+  /** How often to refresh the resolver address list in `all` scope. Set to 0 to read every time. */
+  resolverRefreshMs?: number;
 }
 
-export type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
+/**
+ * How the reader sources resolvers:
+ * - `allowlist`: serve a fixed set, configured by the operator.
+ * - `all`: discover ALL resolvers from the L1 registry's `getResolvers`, cached for `resolverRefreshMs`.
+ */
+type ResolverRegistryReaderDeps = ResolverRegistryAllowlistDeps | ResolverRegistryAllDeps;
 
-/** The deposit pools currently served, and which resolver each came from. */
+/** The deposit pool / fee-store pairs currently served, and which resolver each came from. */
 export class ResolverPoolSet {
-  constructor(private readonly byPool: Map<string, Set<string>>) {}
+  constructor(private readonly byPair: Map<string, Set<string>>) {}
 
   /**
-   * Whether the pool is served, plus the resolver when exactly one maps to it. Multiple resolvers
-   * sharing a pool leave `resolver` undefined so the watcher records no single source.
+   * Whether the pair is served, plus the resolver when exactly one maps to it. Multiple resolvers sharing a pair leave
+   * `resolver` undefined so the watcher records no single source.
    */
-  match(depositPool: EthAddress): { inScope: boolean; resolver?: string } {
-    const resolvers = this.byPool.get(depositPool.toString().toLowerCase());
+  match(depositPool: EthAddress, depositFeeStore: EthAddress): { inScope: boolean; resolver?: string } {
+    const resolvers = this.byPair.get(resolverPairKey(depositPool, depositFeeStore));
     if (!resolvers || resolvers.size === 0) {
       return { inScope: false };
     }
@@ -48,84 +48,55 @@ export class ResolverPoolSet {
 }
 
 /**
- * Builds the set of in-scope deposit pools from the SIPA registry.
- *
- * `allowlist` scope reads only the configured resolvers. `all` scope discovers resolver addresses from
- * `ResolverSignup` events, then reads each resolver's current deposit pool.
- * The discovered-address set is rebuilt by a full scan once per process, then extended incrementally via
- * a persisted `l1Registry` cursor.
+ * Builds the set of in-scope deposit pool / fee-store pairs from the SIPA resolver registry, sourcing resolvers per
+ * the configured scope, then reading each resolver's current entry.
  */
 export class ResolverRegistryReader {
-  private readonly discovered = new Set<string>();
-  private seeded = false;
+  private resolverCache?: { resolvers: string[]; expiresAtMs: number };
 
   constructor(private readonly deps: ResolverRegistryReaderDeps) {}
 
   async inScopePools(): Promise<ResolverPoolSet> {
     const deps = this.deps;
     const resolvers =
-      deps.scope === 'allowlist' ? deps.allowlist.map(a => a.toString().toLowerCase()) : await this.discover(deps);
+      deps.scope === 'allowlist' ? deps.allowlist.map(a => a.toString().toLowerCase()) : await this.readResolvers(deps);
 
-    const byPool = new Map<string, Set<string>>();
+    const byPair = new Map<string, Set<string>>();
     for (const resolver of resolvers) {
       const entry = await this.readResolver(resolver as ViemAddress);
       if (!entry) {
         continue;
       }
-      const set = byPool.get(entry.depositPool) ?? new Set<string>();
+      const key = resolverPairKey(entry.depositPool, entry.depositFeeStore);
+      const set = byPair.get(key) ?? new Set<string>();
       set.add(resolver);
-      byPool.set(entry.depositPool, set);
+      byPair.set(key, set);
     }
-    return new ResolverPoolSet(byPool);
+    return new ResolverPoolSet(byPair);
   }
 
-  /** Scan `ResolverSignup` into the in-memory set, advancing the persisted cursor. */
-  private async discover(deps: ResolverRegistryAllDeps): Promise<string[]> {
-    const head = await deps.publicClient.getBlockNumber();
-    const start = deps.startBlock ?? 0n;
-    const from = await this.scanFrom(deps, start, head);
-
-    const window = deps.logWindow ?? DEFAULT_LOG_WINDOW;
-    for (let lo = from; lo <= head; lo += window) {
-      const hi = lo + window - 1n > head ? head : lo + window - 1n;
-      const logs = await deps.publicClient.getContractEvents({
-        address: deps.registry.toString(),
-        abi: RegistryAbi,
-        eventName: 'ResolverSignup',
-        fromBlock: lo,
-        toBlock: hi,
-      });
-      for (const log of logs) {
-        this.discovered.add(log.args.resolver!.toLowerCase());
-      }
+  private async readResolvers(deps: ResolverRegistryAllDeps): Promise<string[]> {
+    const now = Date.now();
+    if (this.resolverCache && now < this.resolverCache.expiresAtMs) {
+      return this.resolverCache.resolvers;
     }
 
-    this.seeded = true;
-    await deps.store.upsertL1Cursor({
-      source: LogCursorSources.l1Registry,
-      networkName: deps.networkName,
-      address: deps.registry,
-      blockNumber: head,
-      lastPolledAt: new Date(),
+    const resolvers = await deps.publicClient.readContract({
+      address: deps.registry.toString(),
+      abi: RegistryAbi,
+      functionName: 'getResolvers',
     });
-    return [...this.discovered];
+    const normalized = resolvers.map(resolver => resolver.toLowerCase());
+    this.resolverCache = {
+      resolvers: normalized,
+      expiresAtMs: now + Math.max(0, deps.resolverRefreshMs ?? DEFAULT_RESOLVER_REFRESH_MS),
+    };
+    return normalized;
   }
 
-  /** First scan of a process rebuilds the full set from `start`; later scans resume past the cursor. */
-  private async scanFrom(deps: ResolverRegistryAllDeps, start: bigint, head: bigint): Promise<bigint> {
-    if (!this.seeded) {
-      return start;
-    }
-    const cursor = await deps.store.getL1Cursor({
-      source: LogCursorSources.l1Registry,
-      networkName: deps.networkName,
-      address: deps.registry,
-    });
-    const next = (cursor?.blockNumber ?? start) + 1n;
-    return next > head ? head + 1n : next;
-  }
-
-  private async readResolver(resolver: ViemAddress): Promise<{ depositPool: string } | undefined> {
+  private async readResolver(
+    resolver: ViemAddress,
+  ): Promise<{ depositPool: EthAddress; depositFeeStore: EthAddress } | undefined> {
     const entry = await this.deps.publicClient.readContract({
       address: this.deps.registry.toString(),
       abi: RegistryAbi,
@@ -136,6 +107,13 @@ export class ResolverRegistryReader {
     if (entry.url.length === 0) {
       return undefined;
     }
-    return { depositPool: entry.depositPool.toLowerCase() };
+    return {
+      depositPool: EthAddress.fromString(entry.depositPool),
+      depositFeeStore: EthAddress.fromString(entry.depositFeeStore),
+    };
   }
+}
+
+function resolverPairKey(depositPool: EthAddress, depositFeeStore: EthAddress): string {
+  return `${depositPool.toString().toLowerCase()}:${depositFeeStore.toString().toLowerCase()}`;
 }

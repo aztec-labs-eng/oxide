@@ -1,0 +1,399 @@
+import { AztecAddress } from '@aztec/aztec.js/addresses';
+import { Fr } from '@aztec/aztec.js/fields';
+import { getLogger, getPrivateKeyFromIndex } from '@aztec/end-to-end/fixtures/utils.js';
+import { deployMulticall3 } from '@aztec/ethereum/contracts';
+import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
+import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
+import { EthAddress } from '@aztec/foundation/eth-address';
+import { retryUntil } from '@aztec/foundation/retry';
+
+import {
+  MockVerifierAbi,
+  MockVerifierBytecode,
+  OxideTestERC20Abi,
+  OxideTestERC20Bytecode,
+  PoolContract,
+  RegistryAbi,
+  deployDepositFeeStore,
+  deployPool,
+  deployRegistry,
+  deploySubsidyManager,
+  deployTeePortal,
+} from '@oxide/l1-contracts';
+import { PublisherContract } from '@oxide/noir-contracts.js/Publisher';
+import { computeStealthRecipientHash } from '@oxide/oxide-lib/content_hash.js';
+import { DEFAULT_MULTICALL3_ADDRESS, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
+
+import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { type Address, type Hex, createPublicClient, getContract, http } from 'viem';
+
+import {
+  type AztecNodeRpcServer,
+  startAztecNodeRpcServer,
+  stopAztecNodeRpcServer,
+} from './test_utils/aztec_node_rpc.js';
+import { RollupSetup } from './test_utils/rollup_setup.js';
+
+const TIMEOUT = 600_000;
+const MAX_UINT256 = (1n << 256n) - 1n;
+const TOKEN_MINT_AMOUNT = 10_000_000n;
+const DEPOSIT_AMOUNT = 1_000_000n;
+const RESOLVER_URL = 'http://resolver.local.invalid';
+
+interface DeployedDepositL1 {
+  token: Address;
+  verifier: Address;
+  registry: Address;
+  depositPool: Address;
+  depositFeeStore: Address;
+  portal: Address;
+  resolver: Address;
+  subsidyManager: Address;
+}
+
+describe('e2e_deposit_relayer_submission', () => {
+  let rollupSetup: RollupSetup;
+  const logger = getLogger();
+
+  jest.setTimeout(TIMEOUT);
+
+  beforeAll(async () => {
+    rollupSetup = await RollupSetup.create({ setupOptions: { startProverNode: false } });
+  }, TIMEOUT);
+
+  afterAll(() => rollupSetup.teardown());
+
+  it(
+    'discovers a Publisher SIPA, funds it, deploys it through Multicall3, and sweeps into the portal',
+    async () => {
+      const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
+      const { l1Client, l1ContractAddresses, rollupVersion } = deployL1ContractsValues;
+      const chainId = BigInt(l1Client.chain.id);
+      const l1RpcUrl = getL1RpcUrl(rollupSetup);
+      const relayerPrivateKeyEnvVar = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
+      const relayerPrivateKey = getL1PrivateKey(1);
+
+      await deployMulticall3(l1Client, logger);
+      await expectContractCode(l1Client, DEFAULT_MULTICALL3_ADDRESS as Address);
+
+      const { contract: publisher } = await PublisherContract.deploy(wallet).send({ from: accounts[0] });
+      const l1 = await deployDepositL1(l1Client, {
+        l1RpcUrl,
+        l2Publisher: publisher.address.toField(),
+        rollupVersion: BigInt(rollupVersion),
+        aztec: {
+          inbox: l1ContractAddresses.inboxAddress.toString() as Address,
+          outbox: l1ContractAddresses.outboxAddress.toString() as Address,
+          rollup: l1ContractAddresses.rollupAddress.toString() as Address,
+          registry: l1ContractAddresses.registryAddress.toString() as Address,
+        },
+      });
+
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-deposit-e2e-'));
+      const statePath = path.join(dir, 'state.sqlite');
+      const envRegistryPath = path.join(dir, 'env-registry.json');
+      const store = await openSqliteStateStore(statePath, {
+        chainId,
+        portal: l1.portal,
+        l2Token: AztecAddress.ZERO.toString(),
+        rollupVersion: BigInt(rollupVersion),
+        registry: l1.registry,
+        l2Publisher: publisher.address.toString(),
+      });
+      const shutdownRelayer = new AbortController();
+      const previousRelayerPrivateKey = process.env[relayerPrivateKeyEnvVar];
+      let nodeHttpServer: AztecNodeRpcServer | undefined;
+      let relayerError: unknown;
+      let relayerPromise: Promise<void> | undefined;
+      try {
+        nodeHttpServer = await startAztecNodeRpcServer(rollupSetup);
+        process.env[relayerPrivateKeyEnvVar] = relayerPrivateKey;
+        await writeRelayerEnvRegistry(envRegistryPath, {
+          portal: l1.portal,
+          rollupVersion: BigInt(rollupVersion),
+          registry: l1.registry,
+          l2Publisher: publisher.address.toString(),
+        });
+
+        const relayerConfig: RunConfig = {
+          envRegistryUrl: envRegistryPath,
+          version: 'local',
+          l1RpcUrl,
+          aztecNodeUrl: nodeHttpServer.url,
+          modes: ['deposits'],
+          signer: { backend: 'env', privateKeyEnvVar: relayerPrivateKeyEnvVar },
+          state: { backend: 'sqlite', sqlitePath: statePath },
+          resolverScope: 'allowlist',
+          resolverAllowlist: [EthAddress.fromString(l1.resolver)],
+          workerId: 'e2e-deposit-relayer',
+          leaseTtlMs: 30_000,
+          disableSubmission: false,
+          depositSubmission: {
+            subsidyManager: EthAddress.fromString(l1.subsidyManager),
+            minProfit: 0n,
+            gasSafetyMultiplier: 1.2,
+            allowUnprofitable: true,
+            multicall3Address: EthAddress.fromString(DEFAULT_MULTICALL3_ADDRESS),
+            retryBackoffMs: 0,
+            maxAttempts: 3,
+          },
+        };
+
+        relayerPromise = runRelayer(relayerConfig, { shutdownSignal: shutdownRelayer.signal }).catch(err => {
+          relayerError = err;
+        });
+
+        const recipient = accounts[1];
+        const messageSecret = Fr.random();
+        const recoveryAddress = EthAddress.fromString(l1Client.account.address);
+        const expectedRecipientHash = computeStealthRecipientHash(messageSecret, recipient);
+
+        await publisher.methods
+          .publish_resolution(
+            recipient,
+            messageSecret,
+            recoveryAddress,
+            EthAddress.fromString(l1.depositPool),
+            EthAddress.fromString(l1.depositFeeStore),
+          )
+          .send({ from: recipient });
+
+        const known = await retryUntil(
+          async () => {
+            assertRelayerHealthy(relayerError);
+            const sipas = await store.listKnownSIPAs();
+            return sipas.length === 1 ? sipas[0] : undefined;
+          },
+          'SIPA discovery from Publisher private log',
+          120,
+          1,
+        );
+
+        expect(known.recipientHash.toString()).toBe(expectedRecipientHash.toString());
+        expect(known.recoveryAddress.equals(recoveryAddress)).toBe(true);
+        expect(known.depositPool.equals(EthAddress.fromString(l1.depositPool))).toBe(true);
+        expect(known.depositAddress.toString()).toMatch(/^0x[0-9a-fA-F]{40}$/);
+        await expectNoContractCode(l1Client, known.depositAddress.toString());
+
+        const token = getContract({ address: l1.token, abi: OxideTestERC20Abi, client: l1Client });
+        await waitForL1(l1Client, await token.write.transfer([known.depositAddress.toString(), DEPOSIT_AMOUNT]));
+
+        const jobId = `${chainId}:${known.depositAddress.toString()}:${l1.token}`;
+        const receipt = await retryUntil(
+          async () => {
+            assertRelayerHealthy(relayerError);
+            const confirmed = (await store.listTxAttempts({ jobKind: 'deposit', jobId })).find(
+              attempt => attempt.status === 'confirmed',
+            );
+            return confirmed ? await l1Client.getTransactionReceipt({ hash: confirmed.txHash as Hex }) : undefined;
+          },
+          'SIPA sweep confirmation',
+          120,
+          1,
+        );
+
+        expect(receipt.status).toBe('success');
+        expect(receipt.to?.toLowerCase()).toBe(DEFAULT_MULTICALL3_ADDRESS.toLowerCase());
+        await expectContractCode(l1Client, known.depositAddress.toString());
+        expect(await token.read.balanceOf([known.depositAddress.toString()])).toBe(0n);
+        expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT);
+        expect(await store.listPendingSIPASweeps()).toHaveLength(0);
+      } finally {
+        shutdownRelayer.abort();
+        await relayerPromise;
+        if (previousRelayerPrivateKey === undefined) {
+          delete process.env[relayerPrivateKeyEnvVar];
+        } else {
+          process.env[relayerPrivateKeyEnvVar] = previousRelayerPrivateKey;
+        }
+        if (nodeHttpServer) {
+          await stopAztecNodeRpcServer(nodeHttpServer);
+        }
+        await store.close();
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+    TIMEOUT,
+  );
+});
+
+async function writeRelayerEnvRegistry(
+  envRegistryPath: string,
+  args: {
+    portal: Address;
+    rollupVersion: bigint;
+    registry: Address;
+    l2Publisher: string;
+  },
+): Promise<void> {
+  await writeFile(
+    envRegistryPath,
+    JSON.stringify(
+      {
+        schemaVersion: '2',
+        versions: {
+          local: {
+            current: {
+              version: 'local',
+              portal: args.portal,
+              l2Token: AztecAddress.ZERO.toString(),
+              rollupVersion: Number(args.rollupVersion),
+              registry: args.registry,
+              l2Publisher: args.l2Publisher,
+            },
+            history: [],
+          },
+        },
+      },
+      null,
+      2,
+    ),
+  );
+}
+
+function getL1RpcUrl(rollupSetup: RollupSetup): string {
+  const url = rollupSetup.context.config.l1RpcUrls?.[0];
+  if (!url) {
+    throw new Error('Rollup setup did not expose an L1 RPC URL');
+  }
+  return url;
+}
+
+function getL1PrivateKey(index: number): Hex {
+  const privateKey = getPrivateKeyFromIndex(index);
+  if (!privateKey) {
+    throw new Error(`Could not derive Anvil private key at index ${index}`);
+  }
+  return `0x${privateKey.toString('hex')}` as Hex;
+}
+
+function assertRelayerHealthy(error: unknown): void {
+  if (error instanceof Error) {
+    throw error;
+  }
+  if (error) {
+    throw new Error('Relayer failed with a non-Error rejection');
+  }
+}
+
+async function deployDepositL1(
+  l1Client: ExtendedViemWalletClient,
+  args: {
+    l1RpcUrl: string;
+    l2Publisher: Fr;
+    rollupVersion: bigint;
+    aztec: {
+      inbox: Address;
+      outbox: Address;
+      rollup: Address;
+      registry: Address;
+    };
+  },
+): Promise<DeployedDepositL1> {
+  if (!l1Client.chain) {
+    throw new Error('L1 client does not expose a chain');
+  }
+  const publicClient = createPublicClient({
+    chain: l1Client.chain,
+    transport: http(args.l1RpcUrl),
+    ccipRead: false,
+  });
+  const token = await deploy(l1Client, OxideTestERC20Abi, OxideTestERC20Bytecode, [
+    'Oxide E2E USDC',
+    'oUSDC',
+    l1Client.account.address,
+  ]);
+  const tokenContract = getContract({ address: token, abi: OxideTestERC20Abi, client: l1Client });
+  await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, TOKEN_MINT_AMOUNT]));
+
+  const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
+  const registry = await deployRegistry(l1Client, publicClient, verifier, l1Client.account.address);
+  const owner = EthAddress.fromString(l1Client.account.address);
+  const depositPool = await deployPool(l1Client, EthAddress.fromString(args.aztec.rollup), owner);
+  const depositPoolAddress = depositPool.toString() as Address;
+  const depositFeeStore = await deployDepositFeeStore(l1Client, owner);
+  const depositFeeStoreAddress = depositFeeStore.toString() as Address;
+  const portal = await deployTeePortal(l1Client, {
+    owner,
+    pool: depositPool,
+    certManager: EthAddress.fromString(verifier),
+    nitroValidator: EthAddress.fromString(verifier),
+    underlying: EthAddress.fromString(token),
+    aztec: {
+      inbox: EthAddress.fromString(args.aztec.inbox),
+      outbox: EthAddress.fromString(args.aztec.outbox),
+      rollup: EthAddress.fromString(args.aztec.rollup),
+      registry: EthAddress.fromString(args.aztec.registry),
+      frozenNotesRefundVerifier: EthAddress.fromString(verifier),
+      frozenDepositRefundVerifier: EthAddress.fromString(verifier),
+      unprocessedDepositRefundVerifier: EthAddress.fromString(verifier),
+      rollupVersion: args.rollupVersion,
+    },
+    rate: 0n,
+    globalLimit: MAX_UINT256,
+  });
+
+  await portal.initialize(args.l2Publisher, { waitForReceipt: true });
+  const portalAddress = portal.address.toString() as Address;
+  const pool = new PoolContract(l1Client, depositPool);
+  await pool.registerPortal(portal.address, { waitForReceipt: true });
+  const subsidyManager = (
+    await deploySubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress))
+  ).toString() as Address;
+  await waitForL1(
+    l1Client,
+    await l1Client.writeContract({
+      address: registry,
+      abi: RegistryAbi,
+      functionName: 'resolverSignup',
+      args: [
+        {
+          stealthPublicKey: { x: 1n, y: 2n },
+          url: RESOLVER_URL,
+          depositPool: depositPoolAddress,
+          depositFeeStore: depositFeeStoreAddress,
+        },
+      ],
+    }),
+  );
+
+  return {
+    token,
+    verifier,
+    registry,
+    depositPool: depositPoolAddress,
+    depositFeeStore: depositFeeStoreAddress,
+    portal: portalAddress,
+    resolver: l1Client.account.address,
+    subsidyManager,
+  };
+}
+
+async function deploy(
+  l1Client: ExtendedViemWalletClient,
+  abi: readonly unknown[],
+  bytecode: Hex,
+  args: readonly unknown[] = [],
+): Promise<Address> {
+  const { address } = await deployL1Contract(l1Client, abi, bytecode, args);
+  return address.toString() as Address;
+}
+
+async function waitForL1(l1Client: ExtendedViemWalletClient, hash: Hex): Promise<void> {
+  const receipt = await l1Client.waitForTransactionReceipt({ hash });
+  expect(receipt.status).toBe('success');
+}
+
+async function expectContractCode(l1Client: ExtendedViemWalletClient, address: Address): Promise<void> {
+  const code = await l1Client.getCode({ address });
+  expect(code).toBeDefined();
+  expect(code).not.toBe('0x');
+}
+
+async function expectNoContractCode(l1Client: ExtendedViemWalletClient, address: Address): Promise<void> {
+  const code = await l1Client.getCode({ address });
+  expect(code === undefined || code === '0x').toBe(true);
+}

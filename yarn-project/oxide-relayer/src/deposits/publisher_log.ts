@@ -16,32 +16,49 @@ export function computePublisherTag(l2Publisher: AztecAddress): Promise<SiloedTa
 
 export interface FetchPublisherLogsParams {
   l2Publisher: AztecAddress;
+  /** Logs at or below this block are already committed; only logs above it are returned for processing. */
   fromBlock: number;
-  toBlock: number;
+  /** Proven tip. The returned `logOffset` counts the tag's logs at or below it — a prefix that can never reorg. */
+  provenBlock: number;
+  /** Committed count of the tag's logs at/below the previous proven tip; paging resumes at `floor(.. / pageSize)`. */
+  fromLogOffset: number;
   referenceBlock?: BlockHash;
 }
 
+export interface FetchPublisherLogsResult {
+  /** Logs above `fromBlock`, oldest-first. Reprocessing the unproven tail each poll is safe: upserts are idempotent. */
+  logs: TxScopedL2Log[];
+  /** New committed count of the tag's logs at/below `provenBlock`. Persist as the next poll's `fromLogOffset`. */
+  logOffset: number;
+}
+
 /**
- * Fetch the Publisher's creation-args logs landed in `(fromBlock, toBlock]`
+ * Fetch the Publisher's creation-args logs for processing, resuming from a committed page offset.
+ *
+ * `getPrivateLogsByTags` is tag-paginated oldest-first with no block-range filter, so we skip directly to the page
+ * holding the first uncommitted log instead of re-reading the whole tag history. The skipped prefix is all at/below the
+ * previous proven tip, hence final; the returned `logOffset` extends that count to `provenBlock`.
  */
 export async function fetchPublisherDepositLogs(
   node: AztecNode,
-  { l2Publisher, fromBlock, toBlock, referenceBlock }: FetchPublisherLogsParams,
-): Promise<TxScopedL2Log[]> {
+  { l2Publisher, fromBlock, provenBlock, fromLogOffset, referenceBlock }: FetchPublisherLogsParams,
+): Promise<FetchPublisherLogsResult> {
   const tag = await computePublisherTag(l2Publisher);
 
-  const logs: TxScopedL2Log[] = [];
-  for (let page = 0; ; page++) {
+  const startPage = Math.floor(fromLogOffset / MAX_LOGS_PER_TAG);
+  const fetched: TxScopedL2Log[] = [];
+  for (let page = startPage; ; page++) {
     const [pageLogs = []] = await node.getPrivateLogsByTags([tag], page, referenceBlock);
-    logs.push(...pageLogs);
+    fetched.push(...pageLogs);
     if (pageLogs.length < MAX_LOGS_PER_TAG) {
       break;
     }
   }
 
-  return logs
-    .filter(log => log.blockNumber > fromBlock && log.blockNumber <= toBlock)
-    .sort((a, b) => a.blockNumber - b.blockNumber);
+  const provenPrefix = fetched.filter(log => log.blockNumber <= provenBlock).length;
+  const logs = fetched.filter(log => log.blockNumber > fromBlock).sort((a, b) => a.blockNumber - b.blockNumber);
+
+  return { logs, logOffset: startPage * MAX_LOGS_PER_TAG + provenPrefix };
 }
 
 /**

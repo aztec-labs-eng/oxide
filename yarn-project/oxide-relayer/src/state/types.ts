@@ -1,5 +1,8 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
+import type { Buffer32 } from '@aztec/foundation/buffer';
 import type { EthAddress } from '@aztec/foundation/eth-address';
+
+import type { Hex } from 'viem';
 
 /** Lifecycle states for non-deposit jobs discovered from public logs. */
 export const JOB_STATUSES = ['queued', 'deferred', 'submitted', 'confirmed', 'skipped', 'failed'] as const;
@@ -25,7 +28,6 @@ export type TxAttemptStatus = (typeof TX_ATTEMPT_STATUSES)[number];
 /** Stable `LogCursor.source` keys for each watched log stream. */
 export const LogCursorSources = {
   l2Publisher: 'l2Publisher',
-  l1Registry: 'l1Registry',
   l1TransferDiscovery: 'l1TransferDiscovery',
 } as const;
 export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSources];
@@ -41,11 +43,17 @@ export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSo
  * - `updatedAt`: when the stored block last advanced. Basis for staleness, not liveness.
  * - `lastPolledAt`: when the stream was last polled, even if the head did not move. The watcher heartbeat; a quiet
  *   chain keeps bumping it while a dead watcher does not, which is what separates "idle" from "stuck".
+ *
+ * `logOffset` is set only for tag-paginated L2 streams: the count of the tag's logs at or below `blockNumber`, which is
+ * the proven tip for those streams. The archiver returns a tag's logs oldest-first with no block-range filter, so the
+ * offset lets the next poll resume at `floor(logOffset / pageSize)` instead of re-paging the whole tag history. It
+ * advances only with `blockNumber`, so a proven prefix that can never reorg is the only thing it counts.
  */
 export interface BaseLogCursor {
   source: LogCursorSource;
   networkName: string;
   blockNumber: bigint;
+  logOffset?: bigint;
   updatedAt?: Date;
   lastPolledAt?: Date;
 }
@@ -67,16 +75,17 @@ export type LogCursor = L1LogCursor | L2LogCursor;
  * each time the relayer evaluates a sweep.
  */
 export interface KnownSIPA {
-  registry: string;
-  l2Publisher: string;
+  registry: EthAddress;
+  l2Publisher: AztecAddress;
   l2LogId: string;
-  resolver?: string;
-  recipientHash: string;
-  recoveryAddress: string;
+  resolver?: EthAddress;
+  /** Stealth recipient commitment (bytes32), not an address. */
+  recipientHash: Buffer32;
+  recoveryAddress: EthAddress;
   rollupVersion: bigint;
-  depositPool: string;
-  depositFeeStore: string;
-  depositAddress: string;
+  depositPool: EthAddress;
+  depositFeeStore: EthAddress;
+  depositAddress: EthAddress;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -89,9 +98,9 @@ export interface KnownSIPA {
  * the sweep.
  */
 export interface PendingSIPASweep {
-  depositAddress: string;
+  depositAddress: EthAddress;
   /** Token observed at the SIPA and passed to `sweep(token, relayer)`. */
-  token: string;
+  token: EthAddress;
   lastCheckedAt?: Date;
   nextCheckAt?: Date;
   lastReason?: PendingSIPASweepReason;
@@ -101,8 +110,8 @@ export interface PendingSIPASweep {
 
 /** A sweep resolves a `(depositAddress, token)` pair, not an individual transfer. */
 export interface PendingSIPASweepTarget {
-  depositAddress: string;
-  token: string;
+  depositAddress: EthAddress;
+  token: EthAddress;
 }
 
 export interface UpsertPendingSIPASweepOptions {
@@ -130,12 +139,12 @@ export interface PendingSIPASweepFilter {
  */
 export interface SIPASweepTrigger {
   triggerId: string;
-  depositAddress: string;
-  token: string;
   source: SIPASweepTriggerSource;
+  depositAddress: EthAddress;
+  token: EthAddress;
   chainId: bigint;
   block?: bigint;
-  txHash?: string;
+  txHash?: Hex;
   logIndex?: number;
   balance?: bigint;
   observedAt?: Date;
@@ -169,7 +178,7 @@ export interface WithdrawalJob {
 export interface TxAttempt {
   jobKind: JobKind;
   jobId: string;
-  txHash: string;
+  txHash: Hex;
   nonce: number;
   maxFeePerGas: bigint;
   maxPriorityFeePerGas: bigint;
@@ -196,7 +205,7 @@ export interface StateStore {
   upsertL2Cursor(cursor: L2LogCursor): Promise<void>;
   getL2Cursor(key: Pick<L2LogCursor, 'source' | 'networkName' | 'address'>): Promise<L2LogCursor | undefined>;
   upsertKnownSIPA(sipa: KnownSIPA): Promise<void>;
-  getKnownSIPA(depositAddress: string): Promise<KnownSIPA | undefined>;
+  getKnownSIPA(depositAddress: EthAddress): Promise<KnownSIPA | undefined>;
   listKnownSIPAs(): Promise<KnownSIPA[]>;
   upsertPendingSIPASweep(sweep: PendingSIPASweep, opts?: UpsertPendingSIPASweepOptions): Promise<void>;
   getPendingSIPASweep(target: PendingSIPASweepTarget): Promise<PendingSIPASweep | undefined>;

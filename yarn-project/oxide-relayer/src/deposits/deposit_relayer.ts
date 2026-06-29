@@ -1,23 +1,26 @@
 import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
-import type { ViemPublicClient } from '@aztec/ethereum/types';
+import type { ExtendedViemWalletClient, ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
 import { TEEPortalContract } from '@oxide/l1-contracts';
 
-import type { ResolverScope } from '../cli/config.js';
+import type { DepositSubmissionConfig, ResolverScope } from '../cli/config.js';
 import type { StateStore } from '../state/types.js';
 import { l1ChainIdToName, l2NetworkName } from './clients.js';
 import { DepositSyncer } from './deposit_syncer.js';
 import { ResolverRegistryReader } from './resolver_registry.js';
 import { SIPASyncer } from './sipa_syncer.js';
+import { DepositSweepSubmitter } from './submitter.js';
 
 const DEFAULT_POLL_INTERVAL_MS = 10_000;
 
 export interface DepositRelayerConfig {
   node: AztecNode;
   publicClient: ViemPublicClient;
+  /** Wallet client for sweep submission; undefined runs the submitter read-only. */
+  walletClient?: ExtendedViemWalletClient;
   store: StateStore;
   registry: EthAddress;
   l2Publisher: AztecAddress;
@@ -26,13 +29,14 @@ export interface DepositRelayerConfig {
   chainId: bigint;
   resolverScope: ResolverScope;
   resolverAllowlist: EthAddress[];
+  depositSubmission: DepositSubmissionConfig;
   pollIntervalMs?: number;
   logger?: Logger;
 }
 
 /**
  * Deposit-mode poll loop: sync known SIPAs from Publisher logs, sync pending sweep targets from balances and
- * transfers, then (when wired) drive submission.
+ * transfers, then sweep the due, profitable ones.
  */
 export class DepositRelayer {
   private readonly runningPromise: RunningPromise;
@@ -40,10 +44,11 @@ export class DepositRelayer {
   private constructor(
     private readonly sipaSyncer: SIPASyncer,
     private readonly depositSyncer: DepositSyncer,
+    private readonly submitter: DepositSweepSubmitter,
     private readonly log: Logger,
     pollIntervalMs: number,
   ) {
-    this.runningPromise = new RunningPromise(() => this.pollOnce(), this.log, pollIntervalMs);
+    this.runningPromise = new RunningPromise(() => this.runOnce(), this.log, pollIntervalMs);
   }
 
   static async create(config: DepositRelayerConfig): Promise<DepositRelayer> {
@@ -67,8 +72,6 @@ export class DepositRelayer {
         publicClient: config.publicClient,
         registry: config.registry,
         scope: 'all',
-        store: config.store,
-        networkName: l1Net,
       });
     }
 
@@ -91,8 +94,19 @@ export class DepositRelayer {
       networkName: l1Net,
     });
 
+    const submitter = new DepositSweepSubmitter({
+      publicClient: config.publicClient,
+      walletClient: config.walletClient,
+      store: config.store,
+      resolverReader,
+      registry: config.registry,
+      token,
+      chainId: config.chainId,
+      config: config.depositSubmission,
+    });
+
     const pollIntervalMs = config.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
-    return new DepositRelayer(sipaSyncer, depositSyncer, log, pollIntervalMs);
+    return new DepositRelayer(sipaSyncer, depositSyncer, submitter, log, pollIntervalMs);
   }
 
   public start(): void {
@@ -114,8 +128,10 @@ export class DepositRelayer {
     return this.runningPromise.isRunning();
   }
 
-  private async pollOnce(): Promise<void> {
+  /** Run one full deposit poll cycle. Exposed for deterministic e2e tests and operator smoke checks. */
+  public async runOnce(): Promise<void> {
     await this.sipaSyncer.runOnce();
     await this.depositSyncer.runOnce();
+    await this.submitter.runOnce();
   }
 }

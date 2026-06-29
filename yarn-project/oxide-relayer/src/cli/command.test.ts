@@ -5,6 +5,8 @@ import { createCliProgram } from './command.js';
 import type { RunConfig } from './config.js';
 import { RELAYER_ENV_VARS } from './options.js';
 
+const SUBSIDY_MANAGER = '0x2222222222222222222222222222222222222222';
+
 const REQUIRED_ARGS = [
   '--env-registry',
   'https://registry.example/prod.json',
@@ -14,6 +16,8 @@ const REQUIRED_ARGS = [
   'https://rpc.example',
   '--aztec-node',
   'https://aztec.example',
+  '--subsidy-manager',
+  SUBSIDY_MANAGER,
 ];
 
 describe('createCliProgram', () => {
@@ -39,6 +43,9 @@ describe('createCliProgram', () => {
     expect(config.modes).toEqual(['deposits', 'withdrawals']);
     expect(config.state.sqlitePath).toBe('/data/oxide-relayer.sqlite3');
     expect(config.disableSubmission).toBe(false);
+    expect(config.depositSubmission.subsidyManager?.toString()).toBe(SUBSIDY_MANAGER);
+    expect(config.depositSubmission.multicall3Address.toString()).toBe('0xca11bde05977b3631167028862be2a173976ca11');
+    expect(config.depositSubmission.allowUnprofitable).toBe(false);
   });
 
   it('falls back to environment config', async () => {
@@ -67,6 +74,7 @@ describe('createCliProgram', () => {
       OXIDE_AZTEC_NODE_URL: 'https://aztec-fallback.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
       DISABLE_SUBMISSION: 'false',
+      OXIDE_RELAYER_SUBSIDY_MANAGER: SUBSIDY_MANAGER,
     });
 
     expect(config.aztecNodeUrl).toBe('https://aztec-fallback.example');
@@ -93,6 +101,53 @@ describe('createCliProgram', () => {
 
   it('rejects unknown options through Commander', async () => {
     await expect(parseRunConfig([...REQUIRED_ARGS, '--bogus'], {})).rejects.toThrow(/unknown option '--bogus'/);
+  });
+
+  it('requires a subsidy manager when deposits submit', async () => {
+    const args = [
+      '--env-registry',
+      'https://registry.example/prod.json',
+      '--version',
+      'v4',
+      '--l1-rpc',
+      'https://rpc.example',
+      '--aztec-node',
+      'https://aztec.example',
+      '--modes',
+      'deposits',
+    ];
+    await expect(parseRunConfig(args, {})).rejects.toThrow(/subsidy-manager/);
+  });
+
+  it('does not require a subsidy manager when submission is disabled', async () => {
+    const config = await parseRunConfig(
+      [...REQUIRED_ARGS.slice(0, 8), '--modes', 'deposits', '--disable-submission'],
+      {},
+    );
+    expect(config.depositSubmission.subsidyManager).toBeUndefined();
+  });
+
+  it('parses deposit submission policy overrides', async () => {
+    const config = await parseRunConfig(
+      [
+        ...REQUIRED_ARGS,
+        '--min-profit',
+        '1000',
+        '--gas-safety-multiplier',
+        '1.5',
+        '--max-fee-per-gas',
+        '42',
+        '--allow-unprofitable',
+        '--sweep-max-attempts',
+        '3',
+      ],
+      {},
+    );
+    expect(config.depositSubmission.minProfit).toBe(1000n);
+    expect(config.depositSubmission.gasSafetyMultiplier).toBe(1.5);
+    expect(config.depositSubmission.maxFeePerGas).toBe(42n);
+    expect(config.depositSubmission.allowUnprofitable).toBe(true);
+    expect(config.depositSubmission.maxAttempts).toBe(3);
   });
 });
 

@@ -1,4 +1,4 @@
-import type { EthAddress } from '@aztec/aztec.js/addresses';
+import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 
@@ -46,7 +46,7 @@ export class DepositSyncer {
       await this.advanceCursor(head);
       return 0;
     }
-    const allAddresses = sipas.map(s => s.depositAddress as Address);
+    const allAddresses = sipas.map(s => s.depositAddress.toString());
 
     const cursor = await this.deps.store.getL1Cursor(this.cursorKey());
 
@@ -94,7 +94,7 @@ export class DepositSyncer {
 
   private async readBalance(address: Address): Promise<bigint> {
     return (await this.deps.publicClient.readContract({
-      address: this.deps.token.toString() as Address,
+      address: this.deps.token.toString(),
       abi: OxideTestERC20Abi,
       functionName: 'balanceOf',
       args: [address],
@@ -159,8 +159,8 @@ export class DepositSyncer {
 
   private pendingTarget(depositAddress: Address): PendingSIPASweep {
     return {
-      depositAddress,
-      token: this.deps.token.toString(),
+      depositAddress: EthAddress.fromString(depositAddress),
+      token: this.deps.token,
     };
   }
 

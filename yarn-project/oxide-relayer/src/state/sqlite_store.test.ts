@@ -1,4 +1,5 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
+import { Buffer32 } from '@aztec/foundation/buffer';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { describe, expect, it } from '@jest/globals';
@@ -30,28 +31,37 @@ const WITHDRAWAL_JOB: WithdrawalJob = {
   status: 'queued',
 };
 
+const L2_PUBLISHER = AztecAddress.fromString(`0x${'22'.repeat(32)}`);
+const DEPOSIT_POOL = EthAddress.fromString('0x0000000000000000000000000000000000000007');
+const DEPOSIT_FEE_STORE = EthAddress.fromString('0x0000000000000000000000000000000000000008');
+const DEPOSIT_ADDRESS = EthAddress.fromString('0x0000000000000000000000000000000000000009');
+const TOKEN = EthAddress.fromString('0x000000000000000000000000000000000000000a');
+const DEPOSIT_POOL_ALT = EthAddress.fromString('0x0000000000000000000000000000000000000011');
+const DEPOSIT_FEE_STORE_ALT = EthAddress.fromString('0x0000000000000000000000000000000000000012');
+const TOKEN_ALT = EthAddress.fromString('0x000000000000000000000000000000000000000b');
+
 const KNOWN_SIPA: KnownSIPA = {
-  registry: '0x0000000000000000000000000000000000000004',
-  l2Publisher: `0x${'22'.repeat(32)}`,
+  registry: EthAddress.fromString('0x0000000000000000000000000000000000000004'),
+  l2Publisher: L2_PUBLISHER,
   l2LogId: '12:3:0',
-  resolver: '0x0000000000000000000000000000000000000005',
-  recipientHash: `0x${'ab'.repeat(32)}`,
-  recoveryAddress: '0x0000000000000000000000000000000000000006',
+  resolver: EthAddress.fromString('0x0000000000000000000000000000000000000005'),
+  recipientHash: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
+  recoveryAddress: EthAddress.fromString('0x0000000000000000000000000000000000000006'),
   rollupVersion: 4n,
-  depositPool: '0x0000000000000000000000000000000000000007',
-  depositFeeStore: '0x0000000000000000000000000000000000000008',
-  depositAddress: '0x0000000000000000000000000000000000000009',
+  depositPool: DEPOSIT_POOL,
+  depositFeeStore: DEPOSIT_FEE_STORE,
+  depositAddress: DEPOSIT_ADDRESS,
 };
 
 const PENDING_SWEEP: PendingSIPASweep = {
-  depositAddress: KNOWN_SIPA.depositAddress,
-  token: '0x000000000000000000000000000000000000000a',
+  depositAddress: DEPOSIT_ADDRESS,
+  token: TOKEN,
 };
 
 const SWEEP_TARGET = { depositAddress: PENDING_SWEEP.depositAddress, token: PENDING_SWEEP.token };
 
 // Deposit tx attempts key on the sweep target (chainId:depositAddress:token), not an individual transfer row.
-const DEPOSIT_SWEEP_JOB_ID = `1:${KNOWN_SIPA.depositAddress}:${PENDING_SWEEP.token}`;
+const DEPOSIT_SWEEP_JOB_ID = `1:${DEPOSIT_ADDRESS.toString()}:${TOKEN.toString()}`;
 
 describe('SqliteStateStore', () => {
   it('ties the database to one relayer deployment', async () => {
@@ -101,7 +111,7 @@ describe('SqliteStateStore', () => {
       const key = {
         source: LogCursorSources.l2Publisher,
         networkName: 'testnet',
-        address: AztecAddress.fromString(KNOWN_SIPA.l2Publisher),
+        address: KNOWN_SIPA.l2Publisher,
       };
       await store.upsertL2Cursor({ ...key, blockNumber: 10n });
       await store.upsertL2Cursor({ ...key, blockNumber: 9n });
@@ -109,6 +119,25 @@ describe('SqliteStateStore', () => {
 
       await store.upsertL2Cursor({ ...key, blockNumber: 11n });
       await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 11n });
+    });
+  });
+
+  it('advances logOffset together with the block, never on a stale write', async () => {
+    await withStore(async store => {
+      const key = {
+        source: LogCursorSources.l2Publisher,
+        networkName: 'testnet',
+        address: KNOWN_SIPA.l2Publisher,
+      };
+      await store.upsertL2Cursor({ ...key, blockNumber: 10n, logOffset: 3n });
+      await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 10n, logOffset: 3n });
+
+      // Stale block: neither the block nor the offset moves.
+      await store.upsertL2Cursor({ ...key, blockNumber: 9n, logOffset: 99n });
+      await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 10n, logOffset: 3n });
+
+      await store.upsertL2Cursor({ ...key, blockNumber: 12n, logOffset: 5n });
+      await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 12n, logOffset: 5n });
     });
   });
 
@@ -171,14 +200,14 @@ describe('SqliteStateStore', () => {
       await store.upsertKnownSIPA({
         ...KNOWN_SIPA,
         resolver: undefined,
-        depositPool: '0x0000000000000000000000000000000000000011',
-        depositFeeStore: '0x0000000000000000000000000000000000000012',
+        depositPool: DEPOSIT_POOL_ALT,
+        depositFeeStore: DEPOSIT_FEE_STORE_ALT,
       });
 
       await expect(store.getKnownSIPA(KNOWN_SIPA.depositAddress)).resolves.toMatchObject({
         depositAddress: KNOWN_SIPA.depositAddress,
-        depositPool: '0x0000000000000000000000000000000000000011',
-        depositFeeStore: '0x0000000000000000000000000000000000000012',
+        depositPool: DEPOSIT_POOL_ALT,
+        depositFeeStore: DEPOSIT_FEE_STORE_ALT,
         resolver: undefined,
       });
       await expect(store.listKnownSIPAs()).resolves.toHaveLength(1);
@@ -246,7 +275,7 @@ describe('SqliteStateStore', () => {
       await store.upsertPendingSIPASweep(PENDING_SWEEP);
       const otherToken = {
         ...PENDING_SWEEP,
-        token: '0x000000000000000000000000000000000000000b',
+        token: TOKEN_ALT,
       };
       await store.upsertPendingSIPASweep(otherToken);
       await store.recordSIPASweepTrigger({

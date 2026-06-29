@@ -62,15 +62,22 @@ export {
   OxidePaymasterBytecode,
   MockDepositPoolAbi,
   MockDepositPoolBytecode,
+  MockVerifierAbi,
+  MockVerifierBytecode,
   OxideAccountAbi,
   OxideAccountBytecode,
   OxideAccountFactoryAbi,
   OxideAccountFactoryBytecode,
   RegistryAbi,
   RegistryBytecode,
+  RegistryLinkReferences,
   ResolverVerifierAbi,
   ResolverVerifierBytecode,
   ResolverVerifierLinkReferences,
+  SIPAAbi,
+  SIPABytecode,
+  SIPAFactoryAbi,
+  SIPAFactoryBytecode,
   ZKTranscriptLibAbi,
   ZKTranscriptLibBytecode,
 } from './artifacts.js';
@@ -88,6 +95,7 @@ export {
 export type { LinkLibraries, LinkReferences } from './deploy/index.js';
 export {
   buildNameClaimTypedData,
+  encodeDeployDeposit,
   encodeResolve,
   encodeUpdateUserL2Address,
   encodeUpdateUserNameHash,
@@ -109,6 +117,7 @@ export type {
   NameClaimTypedData,
   NameClaimTypedDataArgs,
   ResolverSignupArg,
+  SipaDeployArgs,
   UserArg,
 } from './registry.js';
 // ERC-4337 account: a user's stable identity, deployed by a CREATE2 factory.
@@ -150,3 +159,5 @@ export {
   getPaymasterHash,
   packPaymasterAndData,
 } from './paymaster.js';
+export { encodeSweep } from './sipa.js';
+export type { SweepArgs } from './sipa.js';

@@ -3,7 +3,7 @@ import { Buffer32 } from '@aztec/foundation/buffer';
 import { Wallet } from 'ethers';
 import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
-import type { Address, Hex } from 'viem';
+import { type Address, type Hex, nonceManager } from 'viem';
 import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts';
 
 import type { SignerConfig } from '../cli/config.js';
@@ -43,7 +43,8 @@ function loadEnvAccount(envVar: string, env: NodeJS.ProcessEnv): PrivateKeyAccou
   if (!raw) {
     throw new Error(`signer env backend requires ${envVar} to be set.`);
   }
-  return privateKeyToAccount(normalizePrivateKey(raw, envVar));
+  // Attach viem's nonce manager so pipelined sweeps in one slot get sequential nonces.
+  return privateKeyToAccount(normalizePrivateKey(raw, envVar), { nonceManager });
 }
 
 async function loadKeystoreAccount(config: SignerConfig): Promise<PrivateKeyAccount> {
@@ -53,7 +54,7 @@ async function loadKeystoreAccount(config: SignerConfig): Promise<PrivateKeyAcco
   const json = await readFile(config.keystorePath, 'utf8');
   const password = await loadKeystorePassword(config);
   const wallet = await Wallet.fromEncryptedJson(json, password);
-  return privateKeyToAccount(normalizePrivateKey(wallet.privateKey, 'keystore private key'));
+  return privateKeyToAccount(normalizePrivateKey(wallet.privateKey, 'keystore private key'), { nonceManager });
 }
 
 async function loadKeystorePassword(config: SignerConfig): Promise<string> {

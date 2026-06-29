@@ -77,29 +77,51 @@ describe('fetchPublisherDepositLogs', () => {
     expect(a.equals(b)).toBe(false);
   });
 
-  it('filters to (fromBlock, toBlock] and sorts by block', async () => {
+  it('returns logs above fromBlock sorted by block and counts the proven prefix as the offset', async () => {
     const { node } = fakeNode([[logAt(5), logAt(15), logAt(25), logAt(10)]]);
-    const logs = await fetchPublisherDepositLogs(node, {
+    const { logs, logOffset } = await fetchPublisherDepositLogs(node, {
       l2Publisher,
       fromBlock: 8,
-      toBlock: 20,
+      provenBlock: 15,
+      fromLogOffset: 0,
       referenceBlock: undefined,
     });
-    expect(logs.map(l => l.blockNumber)).toEqual([10, 15]);
+    expect(logs.map(l => l.blockNumber)).toEqual([10, 15, 25]);
+    // Blocks 5, 10, 15 are at/below the proven tip; block 25 is unproven and not counted.
+    expect(logOffset).toBe(3);
   });
 
   it('pages until a short page is returned', async () => {
     const fullPage = Array.from({ length: MAX_LOGS_PER_TAG }, (_, i) => logAt(i + 1));
     const shortPage = [logAt(MAX_LOGS_PER_TAG + 1), logAt(MAX_LOGS_PER_TAG + 2)];
     const { node, calls } = fakeNode([fullPage, shortPage]);
-    const logs = await fetchPublisherDepositLogs(node, {
+    const { logs, logOffset } = await fetchPublisherDepositLogs(node, {
       l2Publisher,
       fromBlock: 0,
-      toBlock: 100,
+      provenBlock: 100,
+      fromLogOffset: 0,
       referenceBlock: undefined,
     });
     expect(logs).toHaveLength(MAX_LOGS_PER_TAG + 2);
+    expect(logOffset).toBe(MAX_LOGS_PER_TAG + 2);
     expect(calls).toHaveBeenCalledTimes(2);
+  });
+
+  it('resumes paging at the committed offset instead of re-reading earlier pages', async () => {
+    const fullPage = Array.from({ length: MAX_LOGS_PER_TAG }, (_, i) => logAt(i + 1));
+    const shortPage = [logAt(MAX_LOGS_PER_TAG + 1), logAt(MAX_LOGS_PER_TAG + 2)];
+    const { node, calls } = fakeNode([fullPage, shortPage]);
+    const { logs, logOffset } = await fetchPublisherDepositLogs(node, {
+      l2Publisher,
+      fromBlock: MAX_LOGS_PER_TAG,
+      provenBlock: 100,
+      fromLogOffset: MAX_LOGS_PER_TAG,
+      referenceBlock: undefined,
+    });
+    expect(logs.map(l => l.blockNumber)).toEqual([MAX_LOGS_PER_TAG + 1, MAX_LOGS_PER_TAG + 2]);
+    expect(logOffset).toBe(MAX_LOGS_PER_TAG + 2);
+    expect(calls).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveBeenCalledWith(expect.anything(), 1, undefined);
   });
 
   it('propagates a reorg error from the reference block guard', async () => {
@@ -109,7 +131,13 @@ describe('fetchPublisherDepositLogs', () => {
       ),
     } as unknown as AztecNode;
     await expect(
-      fetchPublisherDepositLogs(node, { l2Publisher, fromBlock: 0, toBlock: 10, referenceBlock: undefined }),
+      fetchPublisherDepositLogs(node, {
+        l2Publisher,
+        fromBlock: 0,
+        provenBlock: 10,
+        fromLogOffset: 0,
+        referenceBlock: undefined,
+      }),
     ).rejects.toThrow(/reorg/);
   });
 });

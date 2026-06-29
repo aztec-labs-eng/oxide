@@ -5242,6 +5242,7 @@ __metadata:
     "@oxide/noir-contracts.js": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
     "@oxide/oxide-lib": "workspace:^"
+    "@oxide/oxide-relayer": "workspace:^"
     "@oxide/refund-proof": "workspace:^"
     "@oxide/resolver-lib": "workspace:^"
     "@oxide/resolver-proof": "workspace:^"
@@ -5330,7 +5331,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@oxide/oxide-relayer@workspace:oxide-relayer":
+"@oxide/oxide-relayer@workspace:^, @oxide/oxide-relayer@workspace:oxide-relayer":
   version: 0.0.0-use.local
   resolution: "@oxide/oxide-relayer@workspace:oxide-relayer"
   dependencies:

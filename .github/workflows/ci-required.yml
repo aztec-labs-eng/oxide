@@ -57,6 +57,7 @@ jobs:
               // through.
               { name: 'e2e build (bootstrap)' },
               { name: 'e2e: account' },
+              { name: 'e2e: e2e_deposit_relayer_submission' },
               { name: 'e2e: e2e_oxide_portal' },
               { name: 'e2e: e2e_frozen_notes_refund' },
               { name: 'e2e: e2e_frozen_deposit_refund' },
