@@ -6,7 +6,7 @@ use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 
 use schnorr::assert_valid_signature;
 
-use asserted_token_lib::content_hash::{CONSTANT_SECRET, get_claim_content_hash};
+use asserted_token_lib::content_hash::get_claim_content_hash;
 use aztec::{
     hash::{compute_l1_to_l2_message_hash, compute_l1_to_l2_message_nullifier, compute_secret_hash},
     protocol::{
@@ -22,7 +22,7 @@ use aztec::{
 use refund_lib::assert_block_header_is_frozen_archive_tip;
 
 // Domain separator for the per-message authorization signature under `tpk_m`.
-pub global DOM_SEP__FROZEN_DEPOSIT_AUTH: u32 = 0xF302E55A;
+use oxide_lib::constants::{DOM_SEP__FROZEN_DEPOSIT_AUTH, PORTAL_CONSTANT_SECRET};
 
 fn main(
     // ===== Public inputs =====
@@ -69,8 +69,9 @@ fn main(
 
     // 1.2 Recompute the L1->L2 deposit message exactly as `TEEPortal.sol::deposit` did and prove it's in
     //     the inbox tree of the frozen archive tip at `message_leaf_index`.
+    // TODO(GK-759): Restore nullifier unlinkability.
     let content_hash = get_claim_content_hash(message_secret, l2_recipient, amount);
-    let secret_hash = compute_secret_hash(CONSTANT_SECRET);
+    let secret_hash = compute_secret_hash(PORTAL_CONSTANT_SECRET);
     let message_hash = compute_l1_to_l2_message_hash(
         l1_portal,
         chain_id,
@@ -94,7 +95,7 @@ fn main(
 
     // 1.3 Prove the deposit has never been claimed by proving the corresponding nullifier does not exist in the
     //     nullifier tree of the frozen archive tip.
-    let inner_nullifier = compute_l1_to_l2_message_nullifier(message_hash, CONSTANT_SECRET);
+    let inner_nullifier = compute_l1_to_l2_message_nullifier(message_hash, PORTAL_CONSTANT_SECRET);
     let siloed_nullifier = compute_siloed_nullifier(l2_token, inner_nullifier);
 
     // Empty preimages pad nullifier batches and would trivially satisfy the low-leaf check, so the prover must supply

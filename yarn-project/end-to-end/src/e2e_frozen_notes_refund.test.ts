@@ -8,7 +8,7 @@
 // `refundFrozenNotes` on the corresponding L1 portal.
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/aztec.js/addresses';
-import { GrumpkinScalar } from '@aztec/aztec.js/fields';
+import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
@@ -145,9 +145,12 @@ describe('e2e_frozen_notes_refund', () => {
 
     // To get the notes we deposit to one party and then we transfer to another (transfer performs the claim)
     logger.info("Deposits (each routed through the future note owner's counterparty)");
-    const aliceNoteDepositA = await portalA.deposit(bob, ALICE_DEPOSIT_AMOUNT_A);
-    const bobNoteDepositB = await portalB.deposit(alice, BOB_DEPOSIT_AMOUNT_B);
-    const aliceNoteDepositB = await portalB.deposit(bob, ALICE_DEPOSIT_AMOUNT_B);
+    const aliceNoteSecretA = Fr.random();
+    const bobNoteSecretB = Fr.random();
+    const aliceNoteSecretB = Fr.random();
+    const aliceNoteDepositA = await portalA.deposit(bob, ALICE_DEPOSIT_AMOUNT_A, aliceNoteSecretA);
+    const bobNoteDepositB = await portalB.deposit(alice, BOB_DEPOSIT_AMOUNT_B, bobNoteSecretB);
+    const aliceNoteDepositB = await portalB.deposit(bob, ALICE_DEPOSIT_AMOUNT_B, aliceNoteSecretB);
 
     // Make the inbox messages consumable so the forwarding transfers can lazily claim the deposits.
     await rollupSetup.makeInboxMessageConsumable(
@@ -160,25 +163,20 @@ describe('e2e_frozen_notes_refund', () => {
     await portalA.storeUnclaimedDeposit(
       bob,
       ALICE_DEPOSIT_AMOUNT_A,
-      aliceNoteDepositA.messageSecret,
+      aliceNoteSecretA,
       aliceNoteDepositA.event!.leafIndex,
     );
     await portalA.transfer(bob, alice, ALICE_DEPOSIT_AMOUNT_A);
 
     logger.info('Materializing the portal B note for Bob');
-    await portalB.storeUnclaimedDeposit(
-      alice,
-      BOB_DEPOSIT_AMOUNT_B,
-      bobNoteDepositB.messageSecret,
-      bobNoteDepositB.event!.leafIndex,
-    );
+    await portalB.storeUnclaimedDeposit(alice, BOB_DEPOSIT_AMOUNT_B, bobNoteSecretB, bobNoteDepositB.event!.leafIndex);
     await portalB.transfer(alice, bob, BOB_DEPOSIT_AMOUNT_B);
 
     logger.info('Materializing the portal B note for Alice');
     await portalB.storeUnclaimedDeposit(
       bob,
       ALICE_DEPOSIT_AMOUNT_B,
-      aliceNoteDepositB.messageSecret,
+      aliceNoteSecretB,
       aliceNoteDepositB.event!.leafIndex,
     );
     await portalB.transfer(bob, alice, ALICE_DEPOSIT_AMOUNT_B);

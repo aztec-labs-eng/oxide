@@ -9,7 +9,7 @@ import { CompleteAddress } from '@aztec/stdlib/contract';
 import { NullifierLeafPreimage } from '@aztec/stdlib/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 
-import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/constants.js';
+import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
 
 export { MAX_FROZEN_NOTES_PER_REFUND };

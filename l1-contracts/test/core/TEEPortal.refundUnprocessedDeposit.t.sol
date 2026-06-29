@@ -2,9 +2,11 @@
 pragma solidity >=0.8.27;
 
 import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
+import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {TEEPortal} from "@core/TEEPortal.sol";
+import {Caps} from "@core/Caps.sol";
 import {Decoder} from "@core/lib/Decoder.sol";
 import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
@@ -117,6 +119,29 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
     );
   }
 
+  function test_revertsWhenAmountExceedsTxLimit()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-unprocessed-over-cap")
+    givenPortalIsFrozen
+  {
+    // it should revert before verifying inbox membership so a refund cannot exceed the per-tx cap
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.amount = OxideConstants.TX_AMOUNT_CAP + 1;
+    bytes32[] memory path = _defaultInboxSiblingPath();
+    bytes memory sig = _signTee(
+      teePk,
+      _unprocessedDepositRefundFinalDigest(
+        p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
+      )
+    );
+
+    vm.expectRevert(Caps.TxLimitSurpassed.selector);
+    _refundUnprocessedDeposit(
+      p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, path, hex"c0ffee", sig
+    );
+  }
+
   function test_revertsOnDoubleSpendViaFrozenDepositPath()
     external
     givenPortalIsInitialized
@@ -224,7 +249,7 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
     bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
       p.recipient, p.amount, p.processorTip, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
     );
-    assertEq(publicInputs.length, portal.UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT());
+    assertEq(publicInputs.length, OxideConstants.UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
     assertEq(publicInputs[0], bytes32(block.chainid));
     assertEq(publicInputs[1], bytes32(portal.ROLLUP_VERSION()));
     assertEq(publicInputs[2], bytes32(uint256(uint160(address(portal)))));

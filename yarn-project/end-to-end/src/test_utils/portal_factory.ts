@@ -100,7 +100,7 @@ export interface DeployedPortalL1Contracts {
  * Lifecycle:
  *   const rollupSetup = await RollupSetup.create();
  *   const factory     = new PortalFactory(rollupSetup);
- *   const portal      = await factory.deployPortal({ rate, globalLimit, txLimit, mintAmount });
+ *   const portal      = await factory.deployPortal({ rate, globalLimit, mintAmount });
  *   // ... test body ...
  *   await rollupSetup.teardown();
  */
@@ -112,7 +112,6 @@ export class PortalFactory {
     private readonly defaultPortalOpts = {
       rate: 0n,
       globalLimit: 10n ** 27n,
-      txLimit: 10n ** 27n,
     },
   ) {}
 
@@ -137,17 +136,14 @@ export class PortalFactory {
     deployerIndex = 0,
     rate = this.defaultPortalOpts.rate,
     globalLimit = this.defaultPortalOpts.globalLimit,
-    txLimit = this.defaultPortalOpts.txLimit,
     mintAmount = 0n,
     token: existingToken,
     signer: existingSigner,
   }: {
     /** Index in the upstream `accounts[]` of the L2 account that deploys the portal contract. Defaults to 0. */
     deployerIndex?: number;
-    /** Caps configuration. Tests typically disable caps by setting `rate: 0n` and large limits. */
     rate?: bigint;
     globalLimit?: bigint;
-    txLimit?: bigint;
     /** Amount of underlying ERC20 minted to the L1 deployer + approved for the portal. */
     mintAmount?: bigint;
     /**
@@ -240,7 +236,6 @@ export class PortalFactory {
       },
       rate,
       globalLimit,
-      txLimit,
     });
     logger.info(`Deployed portal: ${portal.address}`);
 

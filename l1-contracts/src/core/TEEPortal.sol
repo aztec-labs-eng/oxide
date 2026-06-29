@@ -22,6 +22,7 @@ import {ITEEPortalDeposit} from "@core/interfaces/ITEEPortalDeposit.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {Decoder} from "./lib/Decoder.sol";
 import {INitroValidator, TEERegistrationLib} from "./lib/TEERegistrationLib.sol";
+import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
 /**
  * @title TEEPortal
@@ -31,48 +32,6 @@ import {INitroValidator, TEERegistrationLib} from "./lib/TEERegistrationLib.sol"
  */
 contract TEEPortal is Caps, Ownable, ITEEPortal {
   using SafeERC20 for IERC20;
-
-  /**
-   * @notice Secret hash shared by Oxide L1 -> L2 messages.
-   * @dev The L2 side consumes these messages with the zero secret preimage. Changing this
-   *      breaks both deposits and signer-registration messages.
-   *      Mirrored in `yarn-project/tee/src/constants.ts` as `PORTAL_CONSTANT_SECRET_HASH`
-   *      (and `PORTAL_CONSTANT_SECRET = Fr.ZERO`). The jest test in
-   *      `yarn-project/tee/src/constants.test.ts` asserts computeSecretHash(secret) equals the
-   *      hardcoded hash; keep this value in sync with that file when changing.
-   */
-  bytes32 public constant CONSTANT_SECRET_HASH =
-    bytes32(0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250);
-
-  /// @notice Domain byte for final L1 withdrawal attestations; must match `oxide/digest.ts`.
-  uint8 public constant TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED = 2;
-
-  /// @notice Domain byte for frozen-notes-refund attestations; must match `oxide/digest.ts`.
-  uint8 public constant TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND = 3;
-
-  /// @notice Domain byte for frozen-deposit-refund attestations; must match `oxide/digest.ts`.
-  uint8 public constant TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND = 4;
-
-  /// @notice Domain byte for unprocessed-deposit-refund attestations; must match `oxide/digest.ts`.
-  uint8 public constant TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND = 5;
-
-  /// @notice Maximum number of notes a single frozen-notes-refund proof can spend.
-  uint256 public constant MAX_FROZEN_NOTES_PER_REFUND = 10;
-
-  /// @notice Number of public inputs passed to the frozen-notes-refund Noir verifier.
-  /// @dev Layout: [chain_id, rollup_version, l2_contract_address, frozen_archive_root, amount, processor_tip,
-  ///       recipient, n_0..n_{MAX_FROZEN_NOTES_PER_REFUND-1}].
-  uint256 public constant FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT = MAX_FROZEN_NOTES_PER_REFUND + 7;
-
-  /// @notice Number of public inputs passed to the frozen-deposit Noir verifier.
-  /// @dev Layout: [chain_id, rollup_version, l2_contract_address, frozen_archive_root, amount, processor_tip,
-  ///       recipient, siloed_nullifier]. One deposit per proof.
-  uint256 public constant FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT = 8;
-
-  /// @notice Number of public inputs passed to the unprocessed-deposit Noir verifier.
-  /// @dev Layout: [chain_id, rollup_version, l1_portal, frozen_archive_root, amount, processor_tip, recipient,
-  ///       message_hash, message_leaf_index, siloed_nullifier].
-  uint256 public constant UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT = 10;
 
   /// @notice Maximum accepted age for a Nitro attestation document.
   uint256 public constant TEE_ATTESTATION_MAX_AGE = 1 hours;
@@ -259,9 +218,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     IERC20 _underlying,
     AztecWiring memory _aztec,
     uint256 _rate,
-    uint256 _globalLimit,
-    uint256 _txLimit
-  ) Caps(_rate, _globalLimit, _txLimit) Ownable(_owner) {
+    uint256 _globalLimit
+  ) Caps(_rate, _globalLimit) Ownable(_owner) {
     POOL = _pool;
     TEE_CERT_MANAGER = _certManager;
     TEE_NITRO_VALIDATOR = _nitroValidator;
@@ -375,7 +333,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
       inbox: INBOX,
       l2Portal: $l2Portal,
       rollupVersion: ROLLUP_VERSION,
-      constantSecretHash: CONSTANT_SECRET_HASH,
+      constantSecretHash: OxideConstants.PORTAL_CONSTANT_SECRET_HASH,
       maxAttestationAge: TEE_ATTESTATION_MAX_AGE
     });
   }
@@ -410,12 +368,15 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(_amount <= type(uint128).max, AmountTooLarge());
     _markUsage(_amount);
 
+    // TODO(GK-759): Restore nullifier unlinkability.
     bytes32 contentHash = Hash.sha256ToField(abi.encodeWithSignature("claim(bytes32,uint256)", _recipientHash, _amount));
 
     UNDERLYING.safeTransferFrom(msg.sender, address(this), _amount);
 
     (key, index) = INBOX.sendL2Message(
-      DataStructures.L2Actor({actor: $l2Portal, version: ROLLUP_VERSION}), contentHash, CONSTANT_SECRET_HASH
+      DataStructures.L2Actor({actor: $l2Portal, version: ROLLUP_VERSION}),
+      contentHash,
+      OxideConstants.PORTAL_CONSTANT_SECRET_HASH
     );
 
     emit Deposit(_recipientHash, _amount, key, index);
@@ -441,6 +402,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(!$frozen, FrozenPortal());
     require(!$isWithdrawalSpent[_args.withdrawalId], WithdrawalAlreadyClaimed());
     $isWithdrawalSpent[_args.withdrawalId] = true;
+    _enforceTxCap(_args.content.amount);
 
     DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_args.content);
 
@@ -505,11 +467,12 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require($frozen, NotFrozen());
     require(_args.nullifiers.length > 0, EmptyFrozenNotesRefundNullifiers());
     require(
-      _args.nullifiers.length <= MAX_FROZEN_NOTES_PER_REFUND,
+      _args.nullifiers.length <= OxideConstants.MAX_FROZEN_NOTES_PER_REFUND,
       TooManyFrozenNotesRefundNullifiers(_args.nullifiers.length)
     );
+    _enforceTxCap(_args.amount);
 
-    bytes32[] memory publicInputs = new bytes32[](FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT);
+    bytes32[] memory publicInputs = new bytes32[](OxideConstants.FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(ROLLUP_VERSION);
     publicInputs[2] = $l2Portal;
@@ -526,7 +489,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
       $isRefundNullifierSpent[nullifier] = true;
     }
 
-    bytes32 finalDigest = sha256(abi.encodePacked(TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, publicInputs));
+    bytes32 finalDigest = sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, publicInputs));
     address signer = ECDSA.recover(finalDigest, _args.teeSignature);
     _assertTeeActive(signer);
 
@@ -559,8 +522,9 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(_args.siloedNullifier != bytes32(0), ZeroRefundNullifier());
     require(!$isRefundNullifierSpent[_args.siloedNullifier], RefundNullifierAlreadySpent(_args.siloedNullifier));
     $isRefundNullifierSpent[_args.siloedNullifier] = true;
+    _enforceTxCap(_args.amount);
 
-    bytes32[] memory publicInputs = new bytes32[](FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
+    bytes32[] memory publicInputs = new bytes32[](OxideConstants.FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(ROLLUP_VERSION);
     publicInputs[2] = bytes32(uint256(uint160(address(this))));
@@ -570,7 +534,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     publicInputs[6] = bytes32(uint256(uint160(_args.recipient)));
     publicInputs[7] = _args.siloedNullifier;
 
-    bytes32 finalDigest = sha256(abi.encodePacked(TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND, publicInputs));
+    bytes32 finalDigest = sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND, publicInputs));
     address signer = ECDSA.recover(finalDigest, _args.teeSignature);
     _assertTeeActive(signer);
 
@@ -596,6 +560,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require($frozen, NotFrozen());
     require(_args.siloedNullifier != bytes32(0), ZeroRefundNullifier());
     require(!$isRefundNullifierSpent[_args.siloedNullifier], RefundNullifierAlreadySpent(_args.siloedNullifier));
+    _enforceTxCap(_args.amount);
 
     // Verify the message landed in the Inbox.
     _verifyInboxMembership(_args.messageHash, _args.messageLeafIndex, _args.inboxSiblingPath);
@@ -648,7 +613,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     uint256 _messageLeafIndex,
     bytes32 _siloedNullifier
   ) internal view returns (bytes32[] memory) {
-    bytes32[] memory publicInputs = new bytes32[](UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
+    bytes32[] memory publicInputs = new bytes32[](OxideConstants.UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(ROLLUP_VERSION);
     publicInputs[2] = bytes32(uint256(uint160(address(this))));
@@ -666,7 +631,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     internal
     view
   {
-    bytes32 finalDigest = sha256(abi.encodePacked(TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND, _publicInputs));
+    bytes32 finalDigest =
+      sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND, _publicInputs));
     address signer = ECDSA.recover(finalDigest, _teeSignature);
     _assertTeeActive(signer);
   }
@@ -692,6 +658,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(_args.epochNumber <= $freezeEpochNumber, EpochAfterFreeze());
     require(!$isWithdrawalSpent[_args.withdrawalId], WithdrawalAlreadyClaimed());
     $isWithdrawalSpent[_args.withdrawalId] = true;
+    _enforceTxCap(_args.content.amount);
 
     DataStructures.L2ToL1Msg memory message = _buildWithdrawalMessage(_args.content);
     bytes32 messageHash = Hash.sha256ToField(message);
@@ -889,6 +856,10 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     require(_processorTip == 0, DirectCallTipped());
   }
 
+  function _enforceTxCap(uint256 _amount) internal pure {
+    require(_amount <= OxideConstants.TX_AMOUNT_CAP, TxLimitSurpassed());
+  }
+
   /// @dev A TEE counts as active if it has been registered (`pcr0Hash != 0`). Registration
   ///      requires an approved PCR0, and the allow-list is append-only, so a non-zero binding
   ///      implies an approved measurement.
@@ -935,7 +906,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     bytes calldata _teeSignature
   ) internal view {
     bytes32 finalDigest = sha256(
-      abi.encodePacked(TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED, _archiveRoot, _withdrawalId, _messageHash)
+      abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED, _archiveRoot, _withdrawalId, _messageHash)
     );
     address signer = ECDSA.recover(finalDigest, _teeSignature);
     _assertTeeActive(signer);

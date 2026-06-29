@@ -12,7 +12,6 @@ import { computeAddress, derivePublicKeyFromSecretKey } from '@aztec/stdlib/keys
 import type { NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 
-import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/constants.js';
 import {
   extractMetadata,
   extractRequiredNullifiers,
@@ -34,6 +33,7 @@ import {
   verifyNullifierNonMembership,
   verifyPublicDataMembership,
 } from '@oxide/oxide-lib/membership.js';
+import { MAX_FROZEN_NOTES_PER_REFUND, TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import {
   computeFrozenDepositRefundAuthMessage,
   computeFrozenNotesRefundAuthMessage,
@@ -334,14 +334,7 @@ export class LocalTeeSigner implements TeeSigner {
     return { depositClaimNullifiers, amountDeposited };
   }
 
-  /**
-   * For each withdrawal, compute the full L2->L1 message hash that the tx would emit
-   * (`l2Sender = portal.l2Portal`, `l1Recipient = portal.l1Portal`, content built from
-   * `(withdrawal.l1Recipient, withdrawal.amount)`). The caller asserts these hashes appear in the
-   * creation tx's outgoing messages, which is how withdrawals are bound to the signature
-   * today - the TeeSignedData preimage does not yet carry a withdrawal slot, so this
-   * offchain check is the only thing tying the signed operation to the specific withdrawals.
-   */
+  /** Compute each withdrawal's L2->L1 message hash and enforce the per-withdrawal cap. */
   private validateWithdrawals(withdrawals: OutboxWithdrawal[]): {
     withdrawalMessageHashes: Fr[];
     amountWithdrawn: bigint;
@@ -357,6 +350,9 @@ export class LocalTeeSigner implements TeeSigner {
     const withdrawalMessageHashes: Fr[] = [];
     let amountWithdrawn = 0n;
     for (const withdrawal of withdrawals) {
+      if (withdrawal.amount > TX_AMOUNT_CAP) {
+        throw new Error(`Individual withdrawal amount ${withdrawal.amount} exceeds cap ${TX_AMOUNT_CAP}`);
+      }
       withdrawalMessageHashes.push(computeWithdrawMessageHash(portal, withdrawal));
       amountWithdrawn += withdrawal.amount;
     }
@@ -493,12 +489,17 @@ export class LocalTeeSigner implements TeeSigner {
     );
     const { withdrawalMessageHashes, amountWithdrawn } = this.validateWithdrawals(operation.withdrawals);
 
-    // Deposits bind into the signature via the existing `requiredNullifiers` preimage
-    // slot - the claim nullifier is deterministic from the message hash, so including
-    // it here ties the signature to the exact deposit the TEE attested.
+    // Deposit claim nullifiers fold into `requiredNullifiers`, which every TEE signature commits to.
     const requiredNullifiers = [...spendNullifiers, ...depositClaimNullifiers];
 
-    const amountCreated = operation.createdNotes.reduce((acc, createdNote) => acc + createdNote.amount.toBigInt(), 0n);
+    const amountCreated = operation.createdNotes.reduce((acc, createdNote) => {
+      const amount = createdNote.amount.toBigInt();
+      // Assert that each note amount doesn't cross per tx limits.
+      if (amount > TX_AMOUNT_CAP) {
+        throw new Error(`Created note amount ${amount} exceeds cap ${TX_AMOUNT_CAP}`);
+      }
+      return acc + amount;
+    }, 0n);
     // Unified balance invariant: sum(spent) + sum(deposits) == sum(created) + sum(withdrawals).
     if (amountSpent + amountDeposited !== amountCreated + amountWithdrawn) {
       throw new Error(

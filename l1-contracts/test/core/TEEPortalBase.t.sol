@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
+import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {SubsidyManager} from "@periphery/SubsidyManager.sol";
 import {ISubsidyManager} from "@periphery/interfaces/ISubsidyManager.sol";
@@ -49,7 +50,6 @@ abstract contract TEEPortalBase is Test {
 
   uint256 internal constant RATE = 1 ether;
   uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
-  uint256 internal constant TX_LIMIT = 2500 ether;
 
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
@@ -141,15 +141,14 @@ abstract contract TEEPortalBase is Test {
         rollupVersion: ROLLUP_VERSION
       }),
       RATE,
-      GLOBAL_LIMIT,
-      TX_LIMIT
+      GLOBAL_LIMIT
     );
     subsidyManager = new SubsidyManager(OWNER, address(portal));
 
     vm.prank(OWNER);
     pool.registerPortal(ITippedPortal(address(portal)));
 
-    underlying.mint(USER, TX_LIMIT * 10);
+    underlying.mint(USER, OxideConstants.TX_AMOUNT_CAP * 10);
     vm.prank(USER);
     underlying.approve(address(portal), type(uint256).max);
   }
@@ -278,12 +277,12 @@ abstract contract TEEPortalBase is Test {
     returns (bytes32)
   {
     return sha256(
-      abi.encodePacked(portal.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED(), _archiveRoot, _withdrawalId, _withdrawalHash)
+      abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED, _archiveRoot, _withdrawalId, _withdrawalHash)
     );
   }
 
   function _teeFrozenNotesRefundFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
-    return sha256(abi.encodePacked(portal.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND(), _publicInputs));
+    return sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, _publicInputs));
   }
 
   function _frozenDepositRefundFinalDigest(WithdrawParams memory p, bytes32 _siloedNullifier)
@@ -297,7 +296,7 @@ abstract contract TEEPortalBase is Test {
   }
 
   function _teeFrozenDepositRefundFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
-    return sha256(abi.encodePacked(portal.TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND(), _publicInputs));
+    return sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_DEPOSIT_REFUND, _publicInputs));
   }
 
   function _content(WithdrawParams memory p) internal pure returns (ITEEPortal.WithdrawContent memory) {
@@ -429,7 +428,7 @@ abstract contract TEEPortalBase is Test {
     uint256 _processorTip,
     bytes32[] memory _nullifiers
   ) internal view returns (bytes32[] memory) {
-    bytes32[] memory publicInputs = new bytes32[](portal.FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT());
+    bytes32[] memory publicInputs = new bytes32[](OxideConstants.FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
     publicInputs[2] = portal.$l2Portal();
@@ -451,7 +450,7 @@ abstract contract TEEPortalBase is Test {
     uint256 _processorTip,
     bytes32 _siloedNullifier
   ) internal view returns (bytes32[] memory) {
-    bytes32[] memory publicInputs = new bytes32[](portal.FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT());
+    bytes32[] memory publicInputs = new bytes32[](OxideConstants.FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
     publicInputs[2] = bytes32(uint256(uint160(address(portal))));
@@ -471,7 +470,7 @@ abstract contract TEEPortalBase is Test {
     uint256 _messageLeafIndex,
     bytes32 _siloedNullifier
   ) internal view returns (bytes32[] memory) {
-    bytes32[] memory publicInputs = new bytes32[](portal.UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT());
+    bytes32[] memory publicInputs = new bytes32[](OxideConstants.UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
     publicInputs[2] = bytes32(uint256(uint160(address(portal))));
@@ -498,7 +497,7 @@ abstract contract TEEPortalBase is Test {
   }
 
   function _teeUnprocessedDepositRefundFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
-    return sha256(abi.encodePacked(portal.TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND(), _publicInputs));
+    return sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND, _publicInputs));
   }
 
   function _signTee(uint256 _pk, bytes32 _digest) internal pure returns (bytes memory) {

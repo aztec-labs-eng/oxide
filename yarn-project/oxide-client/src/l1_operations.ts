@@ -25,35 +25,22 @@ import {
 export type { L1SubmitContext } from './types.js';
 export type { WithdrawInitiation } from './utils/withdrawal.js';
 
-/** Returned from {@link deposit}. Carries the portal's full `ContractWriteResult` (`txHash`,
- *  `receipt`), the decoded `Deposit` event when `waitForReceipt: true` (otherwise `undefined`),
- *  and the freshly-generated `messageSecret` the matching L2 claim must present. */
 export type DepositResult = {
-  /** Random secret bound to the L1 stealth-recipient hash; the L2 claim must present the same value. */
-  messageSecret: Fr;
   /** Decoded Deposit event — undefined when `options.waitForReceipt` was not set. */
   event: DepositEvent | undefined;
 } & ContractWriteResult;
 
-/**
- * L1 deposit: locks `amount` of the underlying ERC20 in the portal, addressed (via stealth
- * recipient hash) to `recipient` on L2. `messageSecret` defaults to a fresh random value and is
- * returned so the matching L2 claim can present it.
- */
-export async function deposit(
+export function deposit(
   portal: TEEPortalContract,
   args: {
     recipient: AztecAddress;
     amount: bigint;
-    /** Defaults to `Fr.random()`. */
-    messageSecret?: Fr;
+    messageSecret: Fr;
   },
   options: WriteOptions = {},
 ): Promise<DepositResult> {
-  const messageSecret = args.messageSecret ?? Fr.random();
-  const recipientHash = computeStealthRecipientHash(messageSecret, args.recipient);
-  const result = await portal.deposit(recipientHash, args.amount, options);
-  return { messageSecret, ...result };
+  const recipientHash = computeStealthRecipientHash(args.messageSecret, args.recipient);
+  return portal.deposit(recipientHash, args.amount, options);
 }
 
 /**

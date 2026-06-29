@@ -1,4 +1,5 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { Fr } from '@aztec/aztec.js/fields';
 import { MNEMONIC } from '@aztec/end-to-end/fixtures/fixtures.js';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
@@ -150,7 +151,8 @@ describe('e2e_atlatl_oxide_processor', () => {
     await Promise.all(processors.map(p => p.start()));
 
     logger.info('Alice deposits');
-    const { messageSecret, event } = await portal.deposit(alice, DEPOSIT_AMOUNT);
+    const messageSecret = Fr.random();
+    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
     const { leafIndex: messageLeafIndex, messageKey } = event!;
     await rollupSetup.makeInboxMessageConsumable(messageKey);
     await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);

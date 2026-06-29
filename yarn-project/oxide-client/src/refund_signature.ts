@@ -28,23 +28,11 @@ import { GrumpkinScalar, Point } from '@aztec/foundation/curves/grumpkin';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import {
-  DOM_SEP__FROZEN_DEPOSIT_AUTH,
-  DOM_SEP__FROZEN_NOTES_AUTH,
-  DOM_SEP__UNPROCESSED_DEPOSIT_AUTH,
   computeFrozenDepositRefundAuthMessage,
   computeFrozenNotesRefundAuthMessage,
   computeUnprocessedDepositRefundAuthMessage,
 } from '@oxide/oxide-lib/refund_auth.js';
 import { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
-
-export {
-  DOM_SEP__FROZEN_DEPOSIT_AUTH,
-  DOM_SEP__FROZEN_NOTES_AUTH,
-  DOM_SEP__UNPROCESSED_DEPOSIT_AUTH,
-  computeFrozenNotesRefundAuthMessage,
-  computeFrozenDepositRefundAuthMessage,
-  computeUnprocessedDepositRefundAuthMessage,
-};
 
 const TWO_POW_128 = 1n << 128n;
 

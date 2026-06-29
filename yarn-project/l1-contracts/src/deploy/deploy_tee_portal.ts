@@ -33,10 +33,8 @@ export interface DeployTEEPortalArgs {
   /** ERC20 the portal escrows. Fee-on-transfer / rebasing tokens are unsupported. */
   underlying: EthAddress;
   aztec: AztecWiring;
-  /** Caps configuration. Tests typically disable caps with `rate: 0n` and large limits. */
   rate: bigint;
   globalLimit: bigint;
-  txLimit: bigint;
 }
 
 /**
@@ -66,7 +64,6 @@ export async function deployTeePortal(
     },
     args.rate,
     args.globalLimit,
-    args.txLimit,
   ]);
   return new TEEPortalContract(client, address);
 }

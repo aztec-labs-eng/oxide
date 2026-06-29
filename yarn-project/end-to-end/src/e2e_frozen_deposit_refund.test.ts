@@ -6,6 +6,7 @@
 // nullifier tree at the freeze archive, so proof generation fails before any L1 call.
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/aztec.js/addresses';
+import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 
 import type { DepositResult } from '@oxide/oxide-client/l1_operations.js';
@@ -38,10 +39,13 @@ describe('e2e_frozen_deposit_refund', () => {
   let bob: AztecAddress;
   let carol: AztecAddress;
 
-  // Deposit handles captured in beforeAll and used by individual tests below.
+  // Deposit handles + their message secrets, captured in beforeAll and used by individual tests below.
   let aliceDepositOnA: DepositResult;
   let bobDepositOnA: DepositResult;
   let carolDepositOnB: DepositResult;
+  let aliceSecret: Fr;
+  let bobSecret: Fr;
+  let carolSecret: Fr;
 
   const logger = getLogger();
 
@@ -60,12 +64,15 @@ describe('e2e_frozen_deposit_refund', () => {
     ({ accounts } = rollupSetup.context);
     [alice, bob, carol] = accounts;
 
+    aliceSecret = Fr.random();
+    bobSecret = Fr.random();
+    carolSecret = Fr.random();
     logger.info('Alice deposits to portal A (will be claimed)');
-    aliceDepositOnA = await portalA.deposit(alice, ALICE_DEPOSIT_AMOUNT);
+    aliceDepositOnA = await portalA.deposit(alice, ALICE_DEPOSIT_AMOUNT, aliceSecret);
     logger.info('Bob deposits to portal A (will be left unclaimed)');
-    bobDepositOnA = await portalA.deposit(bob, BOB_DEPOSIT_AMOUNT);
+    bobDepositOnA = await portalA.deposit(bob, BOB_DEPOSIT_AMOUNT, bobSecret);
     logger.info('Carol deposits to portal B (will be left unclaimed)');
-    carolDepositOnB = await portalB.deposit(carol, CAROL_DEPOSIT_AMOUNT);
+    carolDepositOnB = await portalB.deposit(carol, CAROL_DEPOSIT_AMOUNT, carolSecret);
 
     // Pull all three deposit messages into the L2 inbox tree so the freeze archive (once we wait
     // for proving) contains them. Bob's and Carol's stay in the tree forever — those are the
@@ -79,12 +86,7 @@ describe('e2e_frozen_deposit_refund', () => {
     logger.info(
       'Alice consumes her portal A deposit via a lazy-claiming transfer (so her claim nullifier lands in the L2 nullifier tree)',
     );
-    await portalA.storeUnclaimedDeposit(
-      alice,
-      ALICE_DEPOSIT_AMOUNT,
-      aliceDepositOnA.messageSecret,
-      aliceDepositOnA.event!.leafIndex,
-    );
+    await portalA.storeUnclaimedDeposit(alice, ALICE_DEPOSIT_AMOUNT, aliceSecret, aliceDepositOnA.event!.leafIndex);
     const aliceClaimReceipt = await portalA.transfer(alice, bob, ALICE_TRANSFER_AMOUNT);
 
     // Sanity: L1 escrow holds everything; the L2 spend consumed Alice's deposit message (its
@@ -113,7 +115,7 @@ describe('e2e_frozen_deposit_refund', () => {
         portalA.refundFrozenDeposit({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: BOB_DEPOSIT_AMOUNT,
-          messageSecret: bobDepositOnA.messageSecret,
+          messageSecret: bobSecret,
           l2Recipient: bob,
           messageKey: bobDepositOnA.event!.messageKey,
           messageLeafIndex: bobDepositOnA.event!.leafIndex,
@@ -143,7 +145,7 @@ describe('e2e_frozen_deposit_refund', () => {
       await portalA.refundFrozenDeposit({
         l1Recipient: BOB_L1_RECIPIENT,
         amount: BOB_DEPOSIT_AMOUNT,
-        messageSecret: bobDepositOnA.messageSecret,
+        messageSecret: bobSecret,
         l2Recipient: bob,
         messageKey: bobDepositOnA.event!.messageKey,
         messageLeafIndex: bobDepositOnA.event!.leafIndex,
@@ -174,7 +176,7 @@ describe('e2e_frozen_deposit_refund', () => {
         portalA.refundFrozenDeposit({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: BOB_DEPOSIT_AMOUNT,
-          messageSecret: bobDepositOnA.messageSecret,
+          messageSecret: bobSecret,
           l2Recipient: bob,
           messageKey: bobDepositOnA.event!.messageKey,
           messageLeafIndex: bobDepositOnA.event!.leafIndex,
@@ -201,7 +203,7 @@ describe('e2e_frozen_deposit_refund', () => {
         portalA.refundFrozenDeposit({
           l1Recipient: ALICE_L1_RECIPIENT,
           amount: ALICE_DEPOSIT_AMOUNT,
-          messageSecret: aliceDepositOnA.messageSecret,
+          messageSecret: aliceSecret,
           l2Recipient: alice,
           messageKey: aliceDepositOnA.event!.messageKey,
           messageLeafIndex: aliceDepositOnA.event!.leafIndex,
@@ -229,7 +231,7 @@ describe('e2e_frozen_deposit_refund', () => {
       await portalB.refundFrozenDeposit({
         l1Recipient: CAROL_L1_RECIPIENT,
         amount: CAROL_DEPOSIT_AMOUNT,
-        messageSecret: carolDepositOnB.messageSecret,
+        messageSecret: carolSecret,
         l2Recipient: carol,
         messageKey: carolDepositOnB.event!.messageKey,
         messageLeafIndex: carolDepositOnB.event!.leafIndex,
@@ -253,7 +255,7 @@ describe('e2e_frozen_deposit_refund', () => {
         portalA.refundFrozenDeposit({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: wrongAmount, // mutated
-          messageSecret: bobDepositOnA.messageSecret,
+          messageSecret: bobSecret,
           l2Recipient: bob,
           messageKey: bobDepositOnA.event!.messageKey,
           messageLeafIndex: bobDepositOnA.event!.leafIndex,

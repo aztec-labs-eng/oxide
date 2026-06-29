@@ -1,5 +1,5 @@
 //! Functionality for storing and loading unclaimed deposit hints from capsules.
-use asserted_token_lib::content_hash::{CONSTANT_SECRET, get_claim_content_hash};
+use asserted_token_lib::content_hash::get_claim_content_hash;
 use aztec::{
     capsules::CapsuleArray,
     context::UtilityContext,
@@ -16,6 +16,7 @@ use aztec::{
         traits::{Deserialize, Serialize},
     },
 };
+use oxide_lib::constants::PORTAL_CONSTANT_SECRET;
 use publisher_contract::sipa_note::SIPANote;
 
 pub global UNCLAIMED_DEPOSITS_CAPSULE_SLOT: Field =
@@ -56,6 +57,7 @@ pub unconstrained fn store_unclaimed_deposit(
     // a bug as pending nullifiers are not guaranteed to get into a block.
     prune_claimed(contract_address, recipient);
 
+    // TODO(GK-759): Restore nullifier unlinkability.
     let content_hash = get_claim_content_hash(note.message_secret, recipient, amount);
     let message_hash = compute_l1_to_l2_message_hash(
         portal,
@@ -63,13 +65,13 @@ pub unconstrained fn store_unclaimed_deposit(
         contract_address,
         context.version(),
         content_hash,
-        compute_secret_hash(CONSTANT_SECRET),
+        compute_secret_hash(PORTAL_CONSTANT_SECRET),
         inbox_index,
     );
 
     // The membership-witness oracle only serves non-nullified messages so we check the nullifier first to not get
     // an incorrect error.
-    let claim_nullifier = compute_l1_to_l2_message_nullifier(message_hash, CONSTANT_SECRET);
+    let claim_nullifier = compute_l1_to_l2_message_nullifier(message_hash, PORTAL_CONSTANT_SECRET);
     assert(!check_nullifier_exists(claim_nullifier), "deposit already claimed");
     assert(
         !contains_inbox_index(contract_address, recipient, inbox_index),
@@ -77,7 +79,7 @@ pub unconstrained fn store_unclaimed_deposit(
     );
 
     let (_witness_index, sibling_path) =
-        get_l1_to_l2_membership_witness(contract_address, message_hash, CONSTANT_SECRET);
+        get_l1_to_l2_membership_witness(contract_address, message_hash, PORTAL_CONSTANT_SECRET);
     let root = root_from_sibling_path(message_hash, inbox_index, sibling_path);
     assert(
         root == context.block_header().state.l1_to_l2_message_tree.root,

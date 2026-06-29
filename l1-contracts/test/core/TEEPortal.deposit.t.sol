@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {TEEPortal} from "@core/TEEPortal.sol";
+import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Caps} from "@core/Caps.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
@@ -18,7 +19,7 @@ contract TEEPortalDepositTest is TEEPortalBase {
     // it should revert
     vm.expectRevert(Caps.TxLimitSurpassed.selector);
     vm.prank(USER);
-    portal.deposit(bytes32(uint256(1)), TX_LIMIT + 1);
+    portal.deposit(bytes32(uint256(1)), OxideConstants.TX_AMOUNT_CAP + 1);
   }
 
   function test_GivenPortalIsInitialized_WhenDepositIsCalled() external givenPortalIsInitialized {
@@ -50,7 +51,7 @@ contract TEEPortalDepositTest is TEEPortalBase {
     assertEq(recipientActor, L2_PORTAL);
     assertEq(recipientVersion, ROLLUP_VERSION);
     assertEq(contentHash, expectedContentHash);
-    assertEq(secretHash, portal.CONSTANT_SECRET_HASH());
+    assertEq(secretHash, OxideConstants.PORTAL_CONSTANT_SECRET_HASH);
     assertEq(portal.getCurrentAvailable(), GLOBAL_LIMIT - amount);
   }
 

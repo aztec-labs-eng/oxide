@@ -20,13 +20,13 @@ import {
 import { computeAppNullifierHidingKey } from '@aztec/stdlib/keys';
 import { L1Actor, L1ToL2Message, L2Actor } from '@aztec/stdlib/messaging';
 
+import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './content_hash.js';
 import {
   APPROVED_SIGNERS_STORAGE_SLOT,
   BALANCES_STORAGE_SLOT,
   PORTAL_CONSTANT_SECRET,
   PORTAL_CONSTANT_SECRET_HASH,
-} from './constants.js';
-import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './content_hash.js';
+} from './oxide_constants.gen.js';
 import { OutboxWithdrawal, type PortalContext, type SecpPublicKey, splitSecpCoord } from './types.js';
 
 /** Caller-supplied claim preimage for an L1->L2 deposit message: everything the L1 portal
@@ -71,7 +71,8 @@ export function computeClaimMessageHash(portal: PortalContext, claim: ClaimPreim
     new L1Actor(portal.l1Portal, Number(portal.l1ChainId)),
     new L2Actor(portal.l2Portal, Number(portal.rollupVersion)),
     contentHash,
-    PORTAL_CONSTANT_SECRET_HASH,
+    // TODO(GK-759): Restore nullifier unlinkability.
+    new Fr(PORTAL_CONSTANT_SECRET_HASH),
     claim.messageLeafIndex,
   );
   return message.hash();
@@ -84,7 +85,8 @@ export function computeClaimMessageHash(portal: PortalContext, claim: ClaimPreim
  * into `requiredNullifiers` so the operation's signature is bound to the exact deposit consumed.
  */
 export async function computeClaimMessageNullifier(l2Portal: AztecAddress, messageHash: Fr): Promise<Fr> {
-  return await computeL1ToL2MessageNullifier(l2Portal, messageHash, PORTAL_CONSTANT_SECRET);
+  // TODO(GK-759): Restore nullifier unlinkability.
+  return await computeL1ToL2MessageNullifier(l2Portal, messageHash, new Fr(PORTAL_CONSTANT_SECRET));
 }
 
 export async function computeSiloedNoteHash(args: {
@@ -117,6 +119,6 @@ export async function computeSignerApprovalLeafSlot(tokenAddress: AztecAddress, 
   const x = splitSecpCoord(publicKey.x);
   const y = splitSecpCoord(publicKey.y);
   const signerKey = await poseidon2Hash([x.hi, x.lo, y.hi, y.lo]);
-  const innerStorageSlot = await deriveStorageSlotInMap(APPROVED_SIGNERS_STORAGE_SLOT, signerKey);
+  const innerStorageSlot = await deriveStorageSlotInMap(new Fr(APPROVED_SIGNERS_STORAGE_SLOT), signerKey);
   return await computePublicDataTreeLeafSlot(tokenAddress, innerStorageSlot);
 }

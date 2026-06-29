@@ -1,16 +1,11 @@
+// TS mirror of `oxide_lib/src/content_hash.nr`.
 import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 
-// TS mirror of `asserted_token_contract/src/content_hash.nr`. Must stay byte-for-byte
-// with the Noir side - the portal e2e pins this by driving the claim flow through it.
-
-// "OXIDE_BRIDGE_V1\0" - matches `DOMAIN_MAGIC` in content_hash.nr.
-const DOMAIN_MAGIC: Buffer = Buffer.from([
-  0x4f, 0x58, 0x49, 0x44, 0x45, 0x5f, 0x42, 0x52, 0x49, 0x44, 0x47, 0x45, 0x5f, 0x56, 0x31, 0x00,
-]);
+import { DOMAIN_MAGIC } from './oxide_constants.gen.js';
 
 export function computeStealthRecipientHash(messageSecret: Fr, recipient: AztecAddress): Fr {
   const bytes = Buffer.concat([DOMAIN_MAGIC, messageSecret.toBuffer(), recipient.toField().toBuffer()]);

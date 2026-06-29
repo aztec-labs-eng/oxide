@@ -1,5 +1,8 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
+
+import { TX_AMOUNT_CAP } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { jest } from '@jest/globals';
 
@@ -47,7 +50,8 @@ describe('e2e_oxide_portal', () => {
       portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
       logger.info('Alice deposits');
-      const { messageSecret, event } = await portal.deposit(alice, DEPOSIT_AMOUNT);
+      const messageSecret = Fr.random();
+      const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
       const { leafIndex: messageLeafIndex, messageKey } = event!;
       await rollupSetup.makeInboxMessageConsumable(messageKey);
       await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
@@ -148,7 +152,7 @@ describe('e2e_oxide_portal', () => {
     const FIRST_TRANSFER = 120n;
 
     // Captured by the first test so the store-after-consume test can replay the exact same deposit.
-    let firstDepositMessageSecret: Awaited<ReturnType<Portal['deposit']>>['messageSecret'];
+    let firstDepositMessageSecret: Fr;
     let firstDepositLeafIndex: bigint;
 
     beforeAll(async () => {
@@ -156,7 +160,8 @@ describe('e2e_oxide_portal', () => {
     });
 
     it('stores an unclaimed deposit', async () => {
-      const { messageSecret, event } = await portal.deposit(alice, FIRST_DEPOSIT);
+      const messageSecret = Fr.random();
+      const { event } = await portal.deposit(alice, FIRST_DEPOSIT, messageSecret);
       await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
       await portal.storeUnclaimedDeposit(alice, FIRST_DEPOSIT, messageSecret, event!.leafIndex);
 
@@ -202,14 +207,16 @@ describe('e2e_oxide_portal', () => {
         const DEPOSIT_AMOUNT_0 = 123n;
         const DEPOSIT_AMOUNT_1 = 45n;
 
-        const deposit0 = await portal.deposit(alice, DEPOSIT_AMOUNT_0);
+        const secret0 = Fr.random();
+        const deposit0 = await portal.deposit(alice, DEPOSIT_AMOUNT_0, secret0);
         await rollupSetup.makeInboxMessageConsumable(deposit0.event!.messageKey);
 
-        const deposit1 = await portal.deposit(alice, DEPOSIT_AMOUNT_1);
+        const secret1 = Fr.random();
+        const deposit1 = await portal.deposit(alice, DEPOSIT_AMOUNT_1, secret1);
         await rollupSetup.makeInboxMessageConsumable(deposit1.event!.messageKey);
 
-        await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT_0, deposit0.messageSecret, deposit0.event!.leafIndex);
-        await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT_1, deposit1.messageSecret, deposit1.event!.leafIndex);
+        await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT_0, secret0, deposit0.event!.leafIndex);
+        await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT_1, secret1, deposit1.event!.leafIndex);
 
         expect(await portal.getPrivateBalance(alice)).toBe(DEPOSIT_AMOUNT_0 + DEPOSIT_AMOUNT_1);
 
@@ -243,7 +250,8 @@ describe('e2e_oxide_portal', () => {
       it(
         'L1 Alice deposits, then transfers twice to Bob in one tx — a transient pair is squashed',
         async () => {
-          const { messageSecret, event } = await portal.deposit(alice, ALICE_DEPOSIT_AMOUNT);
+          const messageSecret = Fr.random();
+          const { event } = await portal.deposit(alice, ALICE_DEPOSIT_AMOUNT, messageSecret);
           const { leafIndex: messageLeafIndex, messageKey } = event!;
           await rollupSetup.makeInboxMessageConsumable(messageKey);
           await portal.storeUnclaimedDeposit(alice, ALICE_DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
@@ -281,6 +289,49 @@ describe('e2e_oxide_portal', () => {
       });
     });
 
+    describe('per-tx cap', () => {
+      // Over-cap rejection lives in the Noir TXE tests (src/test.nr). The at-cap success path needs a
+      // funded balance, which TXE can't seed (its L1->L2 tree only holds zero leaves), so it lives here
+      // via deposits. Deposits are themselves capped, so the over-cap balance is built from two sub-cap
+      // deposits that the cap-sized transfer below must merge.
+      //
+      // TODO(F-763): Move this test to Noir once TXE supports deposits.
+      // https://linear.app/aztec-labs/issue/F-763.
+      let portal: Portal;
+
+      // Two sub-cap deposits summing to just over the cap. Neither covers a cap-sized spend alone.
+      const FIRST_DEPOSIT = TX_AMOUNT_CAP - 1n;
+      const SECOND_DEPOSIT = 2n;
+      const OVER_CAP = FIRST_DEPOSIT + SECOND_DEPOSIT;
+
+      beforeAll(async () => {
+        portal = await factory.deployPortal({ mintAmount: OVER_CAP });
+        for (const amount of [FIRST_DEPOSIT, SECOND_DEPOSIT]) {
+          const messageSecret = Fr.random();
+          const { event } = await portal.deposit(alice, amount, messageSecret);
+          await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
+          await portal.storeUnclaimedDeposit(alice, amount, messageSecret, event!.leafIndex);
+        }
+        expect(await portal.getPrivateBalance(alice)).toBe(OVER_CAP);
+      }, TIMEOUT);
+
+      it(
+        'transfers at the cap, leaving a single sub-cap change note',
+        async () => {
+          // No single deposit covers the cap, so the transfer claims both: one recipient note exactly at the
+          // cap and one change note of `OVER_CAP - TX_AMOUNT_CAP`, both within the cap.
+          const result = await portal.transferOps(alice, bob, TX_AMOUNT_CAP).submit(alice);
+
+          expect(result.tokenOperation.deposits).toHaveLength(2);
+          // Bob's note plus Alice's single change note.
+          expect(result.tokenOperation.createdNotes).toHaveLength(2);
+          expect(await portal.getPrivateBalance(bob)).toBe(TX_AMOUNT_CAP);
+          expect(await portal.getPrivateBalance(alice)).toBe(OVER_CAP - TX_AMOUNT_CAP);
+        },
+        TIMEOUT,
+      );
+    });
+
     describe('multi-withdrawal withdraw with (recipient, amount) collision', () => {
       let portal: Portal;
 
@@ -298,7 +349,8 @@ describe('e2e_oxide_portal', () => {
         'Bob withdraws to L1 Bob twice in one tx with identical (recipient, amount), both finalize on L1',
         async () => {
           // Deposit to give Bob enough balance for two equal withdraws.
-          const { messageSecret, event } = await portal.deposit(bob, DEPOSIT_AMOUNT_MULTI);
+          const messageSecret = Fr.random();
+          const { event } = await portal.deposit(bob, DEPOSIT_AMOUNT_MULTI, messageSecret);
           const { leafIndex: messageLeafIndex, messageKey } = event!;
           await rollupSetup.makeInboxMessageConsumable(messageKey);
           await portal.storeUnclaimedDeposit(bob, DEPOSIT_AMOUNT_MULTI, messageSecret, messageLeafIndex);

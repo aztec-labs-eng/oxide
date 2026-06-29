@@ -11,6 +11,7 @@ import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
+import {IFirstProverCapture} from "./interfaces/IFirstProverCapture.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {ITEEPortalDeposit} from "@core/interfaces/ITEEPortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
@@ -28,7 +29,7 @@ import {ProverClaimLib} from "./ProverClaimLib.sol";
  *         The Pool is tied to a specific Rollup/Outbox version so it can verify Outbox membership
  *         and compute the same per-epoch leaf id the Outbox itself nullifies on.
  */
-contract Pool is Ownable, IDepositPool {
+contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   using SafeERC20 for IERC20;
 
   /// @notice Rollup the Pool reads checkpoint→epoch mappings from to bind a prover claim's
@@ -199,8 +200,9 @@ contract Pool is Ownable, IDepositPool {
   }
 
   /// @inheritdoc IDepositPool
-  // TODO(GK-713): a stablecoin→DAI swap before portalling is pending; this path forwards the
-  // swept token directly. https://linear.app/aztec-labs/issue/GK-713
+  // TODO(GK-746): swap the swept stablecoin into the portal token here before forwarding; this path
+  // forwards the swept token directly. Deferred — not needed for the initial release.
+  // https://linear.app/aztec-labs/issue/GK-746
   function tippedDeposit(
     address token,
     address relayer,
