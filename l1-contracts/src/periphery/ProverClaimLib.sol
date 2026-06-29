@@ -10,6 +10,7 @@ import {MerkleLib} from "@aztec/core/libraries/crypto/MerkleLib.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 /**
  * @title ProverClaimLib
@@ -44,18 +45,6 @@ library ProverClaimLib {
     uint256 rollupVersion;
   }
 
-  error UnprovenEpoch(uint256 epochNumber);
-  error PathTooLong(uint256 pathLength);
-  error LeafIndexOutOfBounds(uint256 leafIndex, uint256 pathLength);
-  error CheckpointEpochMismatch(uint256 checkpointNumber, uint256 epochNumber);
-  error CheckpointNotEpochBoundary(uint256 checkpointNumber, uint256 epochNumber);
-  error ProofLengthBelowMessageCheckpoint(uint256 proofLength, uint256 messageCheckpointPosition);
-  error ProofCheckpointNotInEpoch(uint256 proofCheckpointNumber, uint256 epochNumber);
-  error ProverDidNotSubmit(address prover, uint256 epochNumber, uint256 proofLength);
-  error ClaimAlreadyTracked(address portal, uint256 epochNumber, uint256 leafId);
-  error NotFirstProver(uint256 checkpointNumber, address firstProver);
-  error LongerCaptureExists(uint256 checkpointNumber, address registered);
-
   /// @notice Run the full per-claim verification pipeline and, on success, mark
   ///         `(portal, epoch, leafId)` as claimed. Returns the Portal-confirmed reward context
   ///         so the caller can compare it against the prover's advertised view.
@@ -83,7 +72,7 @@ library ProverClaimLib {
     address portalAddress = address(_portal);
     require(
       !_claimed[portalAddress][_claim.subsidyContext.epochNumber][leafId],
-      ClaimAlreadyTracked(portalAddress, _claim.subsidyContext.epochNumber, leafId)
+      Errors.ProverClaim__ClaimAlreadyTracked(portalAddress, _claim.subsidyContext.epochNumber, leafId)
     );
     _claimed[portalAddress][_claim.subsidyContext.epochNumber][leafId] = true;
   }
@@ -98,12 +87,12 @@ library ProverClaimLib {
     uint256 _rollupVersion
   ) private view {
     bytes32 epochRoot = _outbox.getRootData(Epoch.wrap(_claim.subsidyContext.epochNumber));
-    require(epochRoot != bytes32(0), UnprovenEpoch(_claim.subsidyContext.epochNumber));
+    require(epochRoot != bytes32(0), Errors.ProverClaim__UnprovenEpoch(_claim.subsidyContext.epochNumber));
 
-    require(_claim.path.length < 256, PathTooLong(_claim.path.length));
+    require(_claim.path.length < 256, Errors.ProverClaim__PathTooLong(_claim.path.length));
     require(
       _claim.subsidyContext.messageLeafIndex < (1 << _claim.path.length),
-      LeafIndexOutOfBounds(_claim.subsidyContext.messageLeafIndex, _claim.path.length)
+      Errors.ProverClaim__LeafIndexOutOfBounds(_claim.subsidyContext.messageLeafIndex, _claim.path.length)
     );
 
     DataStructures.L2ToL1Msg memory message = DataStructures.L2ToL1Msg({
@@ -143,13 +132,13 @@ library ProverClaimLib {
   ) internal view {
     require(
       Epoch.unwrap(_rollup.getEpochForCheckpoint(_firstCheckpointInEpoch)) == _epochNumber,
-      CheckpointEpochMismatch(_referenceCheckpointNumber, _epochNumber)
+      Errors.ProverClaim__CheckpointEpochMismatch(_referenceCheckpointNumber, _epochNumber)
     );
     // Use strict `<`, not `== epoch - 1`, because empty epochs can stretch the gap by more than one.
     require(
       _firstCheckpointInEpoch == Constants.INITIAL_CHECKPOINT_NUMBER
         || Epoch.unwrap(_rollup.getEpochForCheckpoint(_firstCheckpointInEpoch - 1)) < _epochNumber,
-      CheckpointNotEpochBoundary(_referenceCheckpointNumber, _epochNumber)
+      Errors.ProverClaim__CheckpointNotEpochBoundary(_referenceCheckpointNumber, _epochNumber)
     );
   }
 
@@ -163,14 +152,15 @@ library ProverClaimLib {
   ) private view {
     // The proof length must cover the message.
     require(
-      _claim.proofLength >= _messagePosition, ProofLengthBelowMessageCheckpoint(_claim.proofLength, _messagePosition)
+      _claim.proofLength >= _messagePosition,
+      Errors.ProverClaim__ProofLengthBelowMessageCheckpoint(_claim.proofLength, _messagePosition)
     );
 
     // The proof must be in the same epoch as the message.
     uint256 proofCheckpointNumber = _claim.subsidyContext.checkpointNumber + _claim.proofLength - _messagePosition;
     require(
       Epoch.unwrap(_rollup.getEpochForCheckpoint(proofCheckpointNumber)) == _claim.subsidyContext.epochNumber,
-      ProofCheckpointNotInEpoch(proofCheckpointNumber, _claim.subsidyContext.epochNumber)
+      Errors.ProverClaim__ProofCheckpointNotInEpoch(proofCheckpointNumber, _claim.subsidyContext.epochNumber)
     );
 
     // Within [messageCheckpoint, proofCheckpoint] the first capture (smallest position) wins —
@@ -179,7 +169,7 @@ library ProverClaimLib {
     for (uint256 i = _claim.subsidyContext.checkpointNumber; i <= proofCheckpointNumber; i++) {
       address registered = _firstProver[i];
       if (registered != address(0)) {
-        require(registered == _prover, NotFirstProver(i, registered));
+        require(registered == _prover, Errors.ProverClaim__NotFirstProver(i, registered));
         // `recordFirstProver` already verified the registered prover is in the submitter set.
         return;
       }
@@ -193,7 +183,9 @@ library ProverClaimLib {
       address registered = _firstProver[i];
       if (registered != address(0)) {
         uint256 candidateEpoch = Epoch.unwrap(_rollup.getEpochForCheckpoint(i));
-        require(candidateEpoch > _claim.subsidyContext.epochNumber, LongerCaptureExists(i, registered));
+        require(
+          candidateEpoch > _claim.subsidyContext.epochNumber, Errors.ProverClaim__LongerCaptureExists(i, registered)
+        );
         // Once we see a later-epoch capture every higher checkpoint is also in a later epoch: safe to break.
         break;
       }
@@ -204,7 +196,7 @@ library ProverClaimLib {
     Epoch epoch = Epoch.wrap(_claim.subsidyContext.epochNumber);
     require(
       _rollup.getHasSubmitted(epoch, _claim.proofLength, _prover),
-      ProverDidNotSubmit(_prover, _claim.subsidyContext.epochNumber, _claim.proofLength)
+      Errors.ProverClaim__ProverDidNotSubmit(_prover, _claim.subsidyContext.epochNumber, _claim.proofLength)
     );
   }
 }

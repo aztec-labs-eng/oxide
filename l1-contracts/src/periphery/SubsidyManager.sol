@@ -7,6 +7,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 contract SubsidyManager is ISubsidyManager, Ownable {
   using SafeERC20 for IERC20;
@@ -26,10 +27,6 @@ contract SubsidyManager is ISubsidyManager, Ownable {
 
   event ProcessorConfigSet(bytes4 indexed selector, uint256 base, uint256 matchBps, uint256 max);
   event ProverConfigSet(bytes4 indexed selector, uint256 base, uint256 matchBps, uint256 max);
-
-  error UnauthorizedPool();
-  error WrongPortal();
-  error WrongToken();
 
   constructor(address _owner, address _portal) Ownable(_owner) {
     ITippedPortal portal = ITippedPortal(_portal);
@@ -79,8 +76,8 @@ contract SubsidyManager is ISubsidyManager, Ownable {
   }
 
   function release(IERC20 _token, uint256 _amount, address _to) external override {
-    require(msg.sender == POOL, UnauthorizedPool());
-    require(address(_token) == address(TOKEN), WrongToken());
+    require(msg.sender == POOL, Errors.SubsidyManager__UnauthorizedPool());
+    require(address(_token) == address(TOKEN), Errors.SubsidyManager__WrongToken());
     _token.safeTransfer(_to, _amount);
   }
 
@@ -89,7 +86,7 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     view
     returns (uint256)
   {
-    require(_portal == PORTAL, WrongPortal());
+    require(_portal == PORTAL, Errors.SubsidyManager__WrongPortal());
     uint256 computed = _cfg.base + (_tip * _cfg.matchBps) / 10_000;
     if (computed > _cfg.max) {
       computed = _cfg.max;

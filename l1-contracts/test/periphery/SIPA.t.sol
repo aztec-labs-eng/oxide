@@ -10,6 +10,7 @@ import {MessageHashUtils} from "@oz/utils/cryptography/MessageHashUtils.sol";
 import {SIPA} from "@periphery/SIPA.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {ITEEPortalDeposit} from "@core/interfaces/ITEEPortalDeposit.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 /// @dev Stand-in for the TEE portal: escrows the forwarded amount (pulled from the pool, mirroring
 ///      `TEEPortal.deposit`'s `safeTransferFrom(msg.sender, ...)`) and records the last claim so the
@@ -114,7 +115,7 @@ contract SIPATest is Test {
 
   function test_sweepRevertsOnEmptyBalance() public {
     SIPA deposit = _deploy(makeAddr("recovery"));
-    vm.expectRevert(SIPA.EmptyBalance.selector);
+    vm.expectRevert(Errors.SIPA__EmptyBalance.selector);
     deposit.sweep(address(token), relayer, subsidyManager);
   }
 
@@ -125,7 +126,7 @@ contract SIPATest is Test {
       new SIPA(RECIPIENT_HASH, makeAddr("recovery"), ROLLUP_VERSION, address(otherPool), makeAddr("feeStore"));
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
-    vm.expectRevert(SIPA.RollupVersionMismatch.selector);
+    vm.expectRevert(Errors.SIPA__RollupVersionMismatch.selector);
     deposit.sweep(address(token), relayer, subsidyManager);
   }
 
@@ -157,7 +158,7 @@ contract SIPATest is Test {
 
     // Refund the deposit so the empty-balance guard isn't what trips; the nonce guard must fire first.
     token.mint(address(deposit), DEPOSIT_AMOUNT);
-    vm.expectRevert(SIPA.NonceAlreadyUsed.selector);
+    vm.expectRevert(Errors.SIPA__NonceAlreadyUsed.selector);
     deposit.recoverERC20(sig, target, address(token), nonce);
   }
 
@@ -170,7 +171,7 @@ contract SIPATest is Test {
     bytes32 nonce = keccak256("nonce-1");
     bytes memory sig = _signERC20Recovery(attackerPk, address(deposit), target, address(token), nonce);
 
-    vm.expectRevert(SIPA.InvalidSignature.selector);
+    vm.expectRevert(Errors.SIPA__InvalidSignature.selector);
     deposit.recoverERC20(sig, target, address(token), nonce);
   }
 
@@ -198,7 +199,7 @@ contract SIPATest is Test {
     bytes32 nonce = keccak256("nonce-1");
     bytes memory sig = _signETHRecovery(recoveryPk, address(deposit), target, nonce);
 
-    vm.expectRevert(SIPA.EmptyBalance.selector);
+    vm.expectRevert(Errors.SIPA__EmptyBalance.selector);
     deposit.recoverETH(sig, target, nonce);
   }
 
@@ -214,7 +215,7 @@ contract SIPATest is Test {
 
     // Refund the deposit so the empty-balance guard isn't what trips; the nonce guard must fire first.
     vm.deal(address(deposit), DEPOSIT_AMOUNT);
-    vm.expectRevert(SIPA.NonceAlreadyUsed.selector);
+    vm.expectRevert(Errors.SIPA__NonceAlreadyUsed.selector);
     deposit.recoverETH(sig, target, nonce);
   }
 
@@ -227,7 +228,7 @@ contract SIPATest is Test {
     bytes32 nonce = keccak256("nonce-1");
     bytes memory sig = _signETHRecovery(attackerPk, address(deposit), target, nonce);
 
-    vm.expectRevert(SIPA.InvalidSignature.selector);
+    vm.expectRevert(Errors.SIPA__InvalidSignature.selector);
     deposit.recoverETH(sig, target, nonce);
   }
 

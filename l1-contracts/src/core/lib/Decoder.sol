@@ -3,6 +3,7 @@
 pragma solidity >=0.8.27;
 
 import {ITEEPortal} from "../interfaces/ITEEPortal.sol";
+import {Errors} from "@core/lib/Errors.sol";
 
 /**
  * @title Decoder
@@ -16,12 +17,9 @@ import {ITEEPortal} from "../interfaces/ITEEPortal.sol";
  *      the tuple body, and the parse helpers return a calldata view into that tuple body.
  */
 library Decoder {
-  /// @notice Raised when `_processData` is too short to even contain an operation selector.
-  error ProcessDataTooShort();
-
   /// @notice Return the 4-byte operation selector at the start of `_processData`.
   function selectorOf(bytes calldata _processData) internal pure returns (bytes4) {
-    require(_processData.length >= 4, ProcessDataTooShort());
+    require(_processData.length >= 4, Errors.Decoder__ProcessDataTooShort());
     return bytes4(_processData[:4]);
   }
 

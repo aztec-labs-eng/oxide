@@ -6,18 +6,19 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Caps} from "@core/Caps.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {Errors} from "@core/lib/Errors.sol";
 
 contract TEEPortalDepositTest is TEEPortalBase {
   function test_GivenPortalIsUninitialized_WhenDepositIsCalled() external {
     // it should revert
-    vm.expectRevert(TEEPortal.Uninitialized.selector);
+    vm.expectRevert(Errors.TEEPortal__Uninitialized.selector);
     vm.prank(USER);
     portal.deposit(bytes32(uint256(1)), 10 ether);
   }
 
   function test_GivenAmountExceedsTxLimit_WhenDepositIsCalled() external givenPortalIsInitialized {
     // it should revert
-    vm.expectRevert(Caps.TxLimitSurpassed.selector);
+    vm.expectRevert(Errors.Caps__TxLimitSurpassed.selector);
     vm.prank(USER);
     portal.deposit(bytes32(uint256(1)), OxideConstants.TX_AMOUNT_CAP + 1);
   }
@@ -57,7 +58,7 @@ contract TEEPortalDepositTest is TEEPortalBase {
 
   function test_GivenPortalIsFrozen_WhenDepositIsCalled() external givenPortalIsInitialized givenPortalIsFrozen {
     // it should revert
-    vm.expectRevert(TEEPortal.FrozenPortal.selector);
+    vm.expectRevert(Errors.TEEPortal__FrozenPortal.selector);
     vm.prank(USER);
     portal.deposit(bytes32(uint256(1)), 10 ether);
   }

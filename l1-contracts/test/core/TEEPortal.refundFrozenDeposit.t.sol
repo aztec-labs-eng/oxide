@@ -8,6 +8,7 @@ import {Caps} from "@core/Caps.sol";
 import {Decoder} from "@core/lib/Decoder.sol";
 import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {Errors} from "@core/lib/Errors.sol";
 
 contract TEEPortalRefundFrozenDepositTest is TEEPortalBase {
   bytes32 internal constant DEFAULT_SILOED_NULLIFIER = bytes32(uint256(0xC1A1));
@@ -18,7 +19,7 @@ contract TEEPortalRefundFrozenDepositTest is TEEPortalBase {
     bytes memory proof = hex"c0ffee";
     bytes memory sig;
 
-    vm.expectRevert(TEEPortal.Uninitialized.selector);
+    vm.expectRevert(Errors.TEEPortal__Uninitialized.selector);
     _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
   }
 
@@ -32,7 +33,7 @@ contract TEEPortalRefundFrozenDepositTest is TEEPortalBase {
     bytes memory proof = hex"c0ffee";
     bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
-    vm.expectRevert(TEEPortal.NotFrozen.selector);
+    vm.expectRevert(Errors.TEEPortal__NotFrozen.selector);
     _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
   }
 
@@ -84,7 +85,7 @@ contract TEEPortalRefundFrozenDepositTest is TEEPortalBase {
     p.amount = OxideConstants.TX_AMOUNT_CAP + 1;
     bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
-    vm.expectRevert(Caps.TxLimitSurpassed.selector);
+    vm.expectRevert(Errors.Caps__TxLimitSurpassed.selector);
     _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, hex"c0ffee", sig);
   }
 
@@ -125,7 +126,7 @@ contract TEEPortalRefundFrozenDepositTest is TEEPortalBase {
     bytes memory proof = hex"c0ffee";
     bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, bytes32(0)));
 
-    vm.expectRevert(TEEPortal.ZeroRefundNullifier.selector);
+    vm.expectRevert(Errors.TEEPortal__ZeroRefundNullifier.selector);
     _refundFrozenDeposit(p, bytes32(0), proof, sig);
   }
 
@@ -146,7 +147,9 @@ contract TEEPortalRefundFrozenDepositTest is TEEPortalBase {
     bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
     _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
 
-    vm.expectRevert(abi.encodeWithSelector(TEEPortal.RefundNullifierAlreadySpent.selector, DEFAULT_SILOED_NULLIFIER));
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.TEEPortal__RefundNullifierAlreadySpent.selector, DEFAULT_SILOED_NULLIFIER)
+    );
     _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
   }
 
@@ -166,7 +169,7 @@ contract TEEPortalRefundFrozenDepositTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
-    vm.expectRevert(TEEPortal.InvalidFrozenDepositRefundProof.selector);
+    vm.expectRevert(Errors.TEEPortal__InvalidFrozenDepositRefundProof.selector);
     _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
 
     assertFalse(portal.$isRefundNullifierSpent(DEFAULT_SILOED_NULLIFIER));
@@ -186,7 +189,7 @@ contract TEEPortalRefundFrozenDepositTest is TEEPortalBase {
     frozenDepositRefundVerifier.setExpected(proof, publicInputs);
     bytes memory sig = _signTee(unregisteredPk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
-    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
+    vm.expectRevert(Errors.TEEPortal__UnregisteredTEE.selector);
     _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
   }
 
@@ -212,7 +215,7 @@ contract TEEPortalRefundFrozenDepositTest is TEEPortalBase {
     pretendNullifiers[0] = DEFAULT_SILOED_NULLIFIER;
     bytes memory wrongDomainSig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, pretendNullifiers));
 
-    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
+    vm.expectRevert(Errors.TEEPortal__UnregisteredTEE.selector);
     _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, wrongDomainSig);
   }
 
@@ -231,7 +234,7 @@ contract TEEPortalRefundFrozenDepositTest is TEEPortalBase {
     frozenDepositRefundVerifier.setExpected(proof, publicInputs);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
+    vm.expectRevert(Errors.TEEPortal__UnregisteredTEE.selector);
     _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
   }
 
@@ -248,7 +251,7 @@ contract TEEPortalRefundFrozenDepositTest is TEEPortalBase {
     bytes memory sig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
     p.amount = p.amount + 1;
-    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
+    vm.expectRevert(Errors.TEEPortal__UnregisteredTEE.selector);
     _refundFrozenDeposit(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
   }
 

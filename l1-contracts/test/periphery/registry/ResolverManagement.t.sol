@@ -7,6 +7,7 @@ import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
 import {Registry} from "@periphery/Registry.sol";
 import {MockDepositPool} from "./mocks/MockDepositPool.sol";
 import {RegistryTestBase} from "./RegistryTestBase.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 contract ResolverManagementTest is RegistryTestBase {
   // ---------------------------------------------------------------------------
@@ -63,7 +64,7 @@ contract ResolverManagementTest is RegistryTestBase {
     resolver.url = "";
 
     vm.prank(resolverAddr);
-    vm.expectRevert(Registry.EmptyResolverURL.selector);
+    vm.expectRevert(Errors.Registry__EmptyResolverURL.selector);
     registry.resolverSignup(resolver);
   }
 
@@ -71,7 +72,7 @@ contract ResolverManagementTest is RegistryTestBase {
     _signupDefaultResolver();
 
     vm.prank(resolverAddr);
-    vm.expectRevert(abi.encodeWithSelector(Registry.ResolverAlreadyExists.selector, resolverAddr));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Registry__ResolverAlreadyExists.selector, resolverAddr));
     registry.resolverSignup(_resolverFixture());
   }
 
@@ -80,7 +81,7 @@ contract ResolverManagementTest is RegistryTestBase {
     resolver.depositPool = IDepositPool(address(0));
 
     vm.prank(resolverAddr);
-    vm.expectRevert(Registry.EmptyDepositPool.selector);
+    vm.expectRevert(Errors.Registry__EmptyDepositPool.selector);
     registry.resolverSignup(resolver);
   }
 
@@ -89,7 +90,7 @@ contract ResolverManagementTest is RegistryTestBase {
     resolver.depositFeeStore = IDepositFeeStore(address(0));
 
     vm.prank(resolverAddr);
-    vm.expectRevert(Registry.EmptyDepositFeeStore.selector);
+    vm.expectRevert(Errors.Registry__EmptyDepositFeeStore.selector);
     registry.resolverSignup(resolver);
   }
 
@@ -110,7 +111,7 @@ contract ResolverManagementTest is RegistryTestBase {
 
   function test_updateURL_revertsIfNotRegistered() public {
     vm.prank(resolverAddr);
-    vm.expectRevert(abi.encodeWithSelector(Registry.ResolverNotFound.selector, resolverAddr));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Registry__ResolverNotFound.selector, resolverAddr));
     registry.updateResolverURL("https://new.example.com");
   }
 
@@ -118,7 +119,7 @@ contract ResolverManagementTest is RegistryTestBase {
     _signupDefaultResolver();
 
     vm.prank(resolverAddr);
-    vm.expectRevert(Registry.EmptyResolverURL.selector);
+    vm.expectRevert(Errors.Registry__EmptyResolverURL.selector);
     registry.updateResolverURL("");
   }
 
@@ -136,7 +137,7 @@ contract ResolverManagementTest is RegistryTestBase {
 
   function test_updateDepositPool_revertsIfNotRegistered() public {
     vm.prank(resolverAddr);
-    vm.expectRevert(abi.encodeWithSelector(Registry.ResolverNotFound.selector, resolverAddr));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Registry__ResolverNotFound.selector, resolverAddr));
     registry.updateResolverDepositPool(depositPool);
   }
 
@@ -144,7 +145,7 @@ contract ResolverManagementTest is RegistryTestBase {
     _signupDefaultResolver();
 
     vm.prank(resolverAddr);
-    vm.expectRevert(Registry.EmptyDepositPool.selector);
+    vm.expectRevert(Errors.Registry__EmptyDepositPool.selector);
     registry.updateResolverDepositPool(IDepositPool(address(0)));
   }
 
@@ -162,7 +163,7 @@ contract ResolverManagementTest is RegistryTestBase {
 
   function test_updateDepositFeeStore_revertsIfNotRegistered() public {
     vm.prank(resolverAddr);
-    vm.expectRevert(abi.encodeWithSelector(Registry.ResolverNotFound.selector, resolverAddr));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Registry__ResolverNotFound.selector, resolverAddr));
     registry.updateResolverDepositFeeStore(depositFeeStore);
   }
 
@@ -170,7 +171,7 @@ contract ResolverManagementTest is RegistryTestBase {
     _signupDefaultResolver();
 
     vm.prank(resolverAddr);
-    vm.expectRevert(Registry.EmptyDepositFeeStore.selector);
+    vm.expectRevert(Errors.Registry__EmptyDepositFeeStore.selector);
     registry.updateResolverDepositFeeStore(IDepositFeeStore(address(0)));
   }
 
@@ -190,7 +191,7 @@ contract ResolverManagementTest is RegistryTestBase {
 
   function test_updateStealthPublicKey_revertsIfNotRegistered() public {
     vm.prank(resolverAddr);
-    vm.expectRevert(abi.encodeWithSelector(Registry.ResolverNotFound.selector, resolverAddr));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Registry__ResolverNotFound.selector, resolverAddr));
     registry.updateResolverStealthPublicKey(Registry.K1Point(1, 2));
   }
 }

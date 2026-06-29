@@ -10,6 +10,7 @@ import {Caps} from "@core/Caps.sol";
 import {Decoder} from "@core/lib/Decoder.sol";
 import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {Errors} from "@core/lib/Errors.sol";
 
 contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
   bytes32 internal constant DEFAULT_MESSAGE_HASH = bytes32(uint256(0xDEEDF0));
@@ -57,7 +58,7 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
     bytes memory sig;
     bytes32[] memory path = _defaultInboxSiblingPath();
 
-    vm.expectRevert(TEEPortal.Uninitialized.selector);
+    vm.expectRevert(Errors.TEEPortal__Uninitialized.selector);
     _refundUnprocessedDeposit(
       p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, path, proof, sig
     );
@@ -69,7 +70,7 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
     bytes memory sig = "";
     bytes32[] memory path = _defaultInboxSiblingPath();
 
-    vm.expectRevert(TEEPortal.NotFrozen.selector);
+    vm.expectRevert(Errors.TEEPortal__NotFrozen.selector);
     _refundUnprocessedDeposit(
       p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, path, proof, sig
     );
@@ -82,7 +83,7 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
     bytes memory sig = "";
     bytes32[] memory path = _defaultInboxSiblingPath();
 
-    vm.expectRevert(TEEPortal.ZeroRefundNullifier.selector);
+    vm.expectRevert(Errors.TEEPortal__ZeroRefundNullifier.selector);
     _refundUnprocessedDeposit(p, bytes32(0), DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, path, proof, sig);
   }
 
@@ -113,7 +114,9 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
       p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, inboxSiblingPath, proof, sig
     );
 
-    vm.expectRevert(abi.encodeWithSelector(TEEPortal.RefundNullifierAlreadySpent.selector, DEFAULT_SILOED_NULLIFIER));
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.TEEPortal__RefundNullifierAlreadySpent.selector, DEFAULT_SILOED_NULLIFIER)
+    );
     _refundUnprocessedDeposit(
       p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, inboxSiblingPath, proof, sig
     );
@@ -136,7 +139,7 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
       )
     );
 
-    vm.expectRevert(Caps.TxLimitSurpassed.selector);
+    vm.expectRevert(Errors.Caps__TxLimitSurpassed.selector);
     _refundUnprocessedDeposit(
       p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, path, hex"c0ffee", sig
     );
@@ -173,7 +176,9 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
       )
     );
 
-    vm.expectRevert(abi.encodeWithSelector(TEEPortal.RefundNullifierAlreadySpent.selector, DEFAULT_SILOED_NULLIFIER));
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.TEEPortal__RefundNullifierAlreadySpent.selector, DEFAULT_SILOED_NULLIFIER)
+    );
     _refundUnprocessedDeposit(
       p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, inboxSiblingPath, proof, sig
     );
@@ -195,7 +200,7 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
       )
     );
 
-    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
+    vm.expectRevert(Errors.TEEPortal__UnregisteredTEE.selector);
     _refundUnprocessedDeposit(
       p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, inboxSiblingPath, proof, sig
     );
@@ -220,7 +225,7 @@ contract TEEPortalRefundUnprocessedDepositTest is TEEPortalBase {
 
     bytes memory wrongDomainSig = _signTee(teePk, _frozenDepositRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
-    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
+    vm.expectRevert(Errors.TEEPortal__UnregisteredTEE.selector);
     _refundUnprocessedDeposit(
       p,
       DEFAULT_SILOED_NULLIFIER,

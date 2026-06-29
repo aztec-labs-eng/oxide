@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Registry} from "@periphery/Registry.sol";
 import {RegistryTestBase} from "./RegistryTestBase.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 contract UserSignupTest is RegistryTestBase {
   // ---------------------------------------------------------------------------
@@ -61,7 +62,7 @@ contract UserSignupTest is RegistryTestBase {
     user.nameHash = bytes32(0);
 
     vm.prank(userAddr);
-    vm.expectRevert(Registry.EmptyNameHash.selector);
+    vm.expectRevert(Errors.Registry__EmptyNameHash.selector);
     registry.userSignup(user, _emptyDomainAuth());
   }
 
@@ -71,7 +72,7 @@ contract UserSignupTest is RegistryTestBase {
     // Same address signing up again with a fresh (otherwise valid) record.
     Registry.User memory user = _userFixture2();
     vm.prank(userAddr);
-    vm.expectRevert(Registry.UserAlreadyExists.selector);
+    vm.expectRevert(Errors.Registry__UserAlreadyExists.selector);
     registry.userSignup(user, _domainAuth(user.nameHash, userAddr, 1, block.timestamp + 1 days));
   }
 
@@ -81,7 +82,7 @@ contract UserSignupTest is RegistryTestBase {
     Registry.User memory user = _userFixture2();
     user.nameHash = NAME_HASH; // already registered to userAddr
     vm.prank(userAddr2);
-    vm.expectRevert(Registry.NameHashAlreadyRegistered.selector);
+    vm.expectRevert(Errors.Registry__NameHashAlreadyRegistered.selector);
     registry.userSignup(user, _domainAuth(NAME_HASH, userAddr2, 1, block.timestamp + 1 days));
   }
 
@@ -97,7 +98,7 @@ contract UserSignupTest is RegistryTestBase {
     Registry.DomainAuth memory domainAuth = _domainAuth(NAME_HASH, userAddr, 1, block.timestamp + 1 days);
 
     vm.prank(userAddr2);
-    vm.expectRevert(Registry.InvalidDomainSignature.selector);
+    vm.expectRevert(Errors.Registry__InvalidDomainSignature.selector);
     registry.userSignup(user, domainAuth);
   }
 
@@ -105,7 +106,7 @@ contract UserSignupTest is RegistryTestBase {
     Registry.DomainAuth memory domainAuth = _domainAuth(NAME_HASH, userAddr, 1, block.timestamp - 1);
 
     vm.prank(userAddr);
-    vm.expectRevert(Registry.DomainAuthExpired.selector);
+    vm.expectRevert(Errors.Registry__DomainAuthExpired.selector);
     registry.userSignup(_userFixture(), domainAuth);
   }
 
@@ -117,7 +118,7 @@ contract UserSignupTest is RegistryTestBase {
     // A second signup whose domain auth re-uses the same (global) nonce is rejected.
     Registry.User memory user2 = _userFixture2();
     vm.prank(userAddr2);
-    vm.expectRevert(Registry.DomainNonceAlreadyUsed.selector);
+    vm.expectRevert(Errors.Registry__DomainNonceAlreadyUsed.selector);
     registry.userSignup(user2, _domainAuth(NAME_HASH_2, userAddr2, nonce, block.timestamp + 1 days));
   }
 
@@ -127,7 +128,7 @@ contract UserSignupTest is RegistryTestBase {
       _domainAuthSignedBy(malloryKey, NAME_HASH, userAddr, 1, block.timestamp + 1 days);
 
     vm.prank(userAddr);
-    vm.expectRevert(Registry.InvalidDomainSignature.selector);
+    vm.expectRevert(Errors.Registry__InvalidDomainSignature.selector);
     registry.userSignup(_userFixture(), domainAuth);
   }
 
@@ -136,7 +137,7 @@ contract UserSignupTest is RegistryTestBase {
     Registry.DomainAuth memory domainAuth = _domainAuth(NAME_HASH_2, userAddr, 1, block.timestamp + 1 days);
 
     vm.prank(userAddr);
-    vm.expectRevert(Registry.InvalidDomainSignature.selector);
+    vm.expectRevert(Errors.Registry__InvalidDomainSignature.selector);
     registry.userSignup(_userFixture(), domainAuth);
   }
 }

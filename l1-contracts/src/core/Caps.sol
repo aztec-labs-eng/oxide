@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Math} from "@oz/utils/math/Math.sol";
+import {Errors} from "@core/lib/Errors.sol";
 
 abstract contract Caps {
   uint256 public immutable RATE;
@@ -10,9 +11,6 @@ abstract contract Caps {
 
   uint256 public $lastUpdatedTime;
   uint256 public $cachedAvailable;
-
-  error TxLimitSurpassed();
-  error GlobalLimitSurpassed();
 
   constructor(uint256 _rate, uint256 _globalLimit) {
     RATE = _rate;
@@ -28,9 +26,9 @@ abstract contract Caps {
   }
 
   function _markUsage(uint256 _amount) internal {
-    require(_amount <= OxideConstants.TX_AMOUNT_CAP, TxLimitSurpassed());
+    require(_amount <= OxideConstants.TX_AMOUNT_CAP, Errors.Caps__TxLimitSurpassed());
     uint256 available = getCurrentAvailable();
-    require(_amount <= available, GlobalLimitSurpassed());
+    require(_amount <= available, Errors.Caps__GlobalLimitSurpassed());
 
     $lastUpdatedTime = block.timestamp;
     $cachedAvailable = available - _amount;

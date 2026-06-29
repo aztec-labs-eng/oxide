@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Registry} from "@periphery/Registry.sol";
 import {RegistryTestBase} from "./RegistryTestBase.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 contract UserUpdatesTest is RegistryTestBase {
   function setUp() public override {
@@ -31,7 +32,7 @@ contract UserUpdatesTest is RegistryTestBase {
   // Records are keyed by msg.sender: a caller without a record hits its own (empty) slot.
   function test_updateL2Address_revertsWhenNotOwner() public {
     vm.prank(userAddr2);
-    vm.expectRevert(Registry.UserNotFound.selector);
+    vm.expectRevert(Errors.Registry__UserNotFound.selector);
     registry.updateUserL2Address(keccak256("x"), 1);
   }
 
@@ -62,20 +63,20 @@ contract UserUpdatesTest is RegistryTestBase {
   function test_updateNameHash_revertsWhenNotOwner() public {
     bytes32 newNameHash = keccak256("namehash(alice2.oxide.eth)");
     vm.prank(userAddr2);
-    vm.expectRevert(Registry.UserNotFound.selector);
+    vm.expectRevert(Errors.Registry__UserNotFound.selector);
     registry.updateUserNameHash(newNameHash, _domainAuth(newNameHash, userAddr2, 1, block.timestamp + 1 days));
   }
 
   function test_updateNameHash_revertsOnEmptyNameHash() public {
     vm.prank(userAddr);
-    vm.expectRevert(Registry.EmptyNameHash.selector);
+    vm.expectRevert(Errors.Registry__EmptyNameHash.selector);
     registry.updateUserNameHash(bytes32(0), _emptyDomainAuth());
   }
 
   function test_updateNameHash_revertsOnTakenNameHash() public {
     _signupUser(userAddr2, _userFixture2());
     vm.prank(userAddr);
-    vm.expectRevert(Registry.NameHashAlreadyRegistered.selector);
+    vm.expectRevert(Errors.Registry__NameHashAlreadyRegistered.selector);
     registry.updateUserNameHash(NAME_HASH_2, _emptyDomainAuth());
   }
 
@@ -83,14 +84,14 @@ contract UserUpdatesTest is RegistryTestBase {
   // mapping already points at this user. Pinned intentionally; see audit notes.
   function test_updateNameHash_revertsOnOwnCurrentNameHash() public {
     vm.prank(userAddr);
-    vm.expectRevert(Registry.NameHashAlreadyRegistered.selector);
+    vm.expectRevert(Errors.Registry__NameHashAlreadyRegistered.selector);
     registry.updateUserNameHash(NAME_HASH, _emptyDomainAuth());
   }
 
   function test_updateNameHash_revertsOnExpiredDomainAuth() public {
     bytes32 newNameHash = keccak256("namehash(alice2.oxide.eth)");
     vm.prank(userAddr);
-    vm.expectRevert(Registry.DomainAuthExpired.selector);
+    vm.expectRevert(Errors.Registry__DomainAuthExpired.selector);
     registry.updateUserNameHash(newNameHash, _domainAuth(newNameHash, userAddr, 1, block.timestamp - 1));
   }
 
@@ -98,7 +99,7 @@ contract UserUpdatesTest is RegistryTestBase {
     bytes32 newNameHash = keccak256("namehash(alice2.oxide.eth)");
     // Nonce 1000 was consumed by the signup in setUp (the base helper's counter starts there).
     vm.prank(userAddr);
-    vm.expectRevert(Registry.DomainNonceAlreadyUsed.selector);
+    vm.expectRevert(Errors.Registry__DomainNonceAlreadyUsed.selector);
     registry.updateUserNameHash(newNameHash, _domainAuth(newNameHash, userAddr, 1000, block.timestamp + 1 days));
   }
 
@@ -106,7 +107,7 @@ contract UserUpdatesTest is RegistryTestBase {
     bytes32 newNameHash = keccak256("namehash(alice2.oxide.eth)");
     (, uint256 malloryKey) = makeAddrAndKey("mallory");
     vm.prank(userAddr);
-    vm.expectRevert(Registry.InvalidDomainSignature.selector);
+    vm.expectRevert(Errors.Registry__InvalidDomainSignature.selector);
     registry.updateUserNameHash(
       newNameHash, _domainAuthSignedBy(malloryKey, newNameHash, userAddr, 1, block.timestamp + 1 days)
     );
@@ -131,7 +132,7 @@ contract UserUpdatesTest is RegistryTestBase {
 
   function test_updateStealthPublicKey_revertsWhenNotOwner() public {
     vm.prank(userAddr2);
-    vm.expectRevert(Registry.UserNotFound.selector);
+    vm.expectRevert(Errors.Registry__UserNotFound.selector);
     registry.updateUserStealthPublicKey(Registry.K1Point(1, 2));
   }
 
@@ -148,7 +149,7 @@ contract UserUpdatesTest is RegistryTestBase {
 
   function test_updateResolver_revertsWhenNotOwner() public {
     vm.prank(userAddr2);
-    vm.expectRevert(Registry.UserNotFound.selector);
+    vm.expectRevert(Errors.Registry__UserNotFound.selector);
     registry.updateUserResolver(makeAddr("newResolver"));
   }
 }

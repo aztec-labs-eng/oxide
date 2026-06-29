@@ -4,11 +4,12 @@ pragma solidity >=0.8.27;
 import {TEEPortal} from "@core/TEEPortal.sol";
 import {IHaveVersion} from "@aztec/governance/interfaces/IRegistry.sol";
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {Errors} from "@core/lib/Errors.sol";
 
 contract TEEPortalFreezeTest is TEEPortalBase {
   function test_GivenPortalIsUninitialized_WhenFreezeIsCalled() external {
     // it should revert
-    vm.expectRevert(TEEPortal.Uninitialized.selector);
+    vm.expectRevert(Errors.TEEPortal__Uninitialized.selector);
     vm.prank(OWNER);
     portal.freeze();
   }
@@ -34,7 +35,7 @@ contract TEEPortalFreezeTest is TEEPortalBase {
 
   function test_GivenCallerIsNotOwnerAndRollupIsCanonical_WhenFreezeIsCalled() external givenPortalIsInitialized {
     // it should revert
-    vm.expectRevert(TEEPortal.RollupStillCanonical.selector);
+    vm.expectRevert(Errors.TEEPortal__RollupStillCanonical.selector);
     vm.prank(USER);
     portal.freeze();
   }
@@ -55,7 +56,7 @@ contract TEEPortalFreezeTest is TEEPortalBase {
     // it should revert
     registry.setCanonicalRollup(IHaveVersion(address(0xBEEF)));
 
-    vm.expectRevert(TEEPortal.AlreadyFrozen.selector);
+    vm.expectRevert(Errors.TEEPortal__AlreadyFrozen.selector);
     vm.prank(USER);
     portal.freeze();
   }
