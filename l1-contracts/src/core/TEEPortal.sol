@@ -475,14 +475,17 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     // 1. the message was not processed before the rollup got frozen,
     // 2. the owner of the funds initiated the withdrawal (by verifying a signature,
     // 3. the in-circuit computed nullifier matches the input value.
-    bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
-      _args.recipient,
-      _args.amount,
-      _args.processorTip,
-      _args.messageHash,
-      _args.messageLeafIndex,
-      _args.siloedNullifier
-    );
+    bytes32[] memory publicInputs = new bytes32[](OxideConstants.UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
+    publicInputs[0] = bytes32(block.chainid);
+    publicInputs[1] = bytes32(ROLLUP_VERSION);
+    publicInputs[2] = bytes32(uint256(uint160(address(this))));
+    publicInputs[3] = $freezeArchive;
+    publicInputs[4] = bytes32(_args.amount);
+    publicInputs[5] = bytes32(_args.processorTip);
+    publicInputs[6] = bytes32(uint256(uint160(_args.recipient)));
+    publicInputs[7] = _args.messageHash;
+    publicInputs[8] = bytes32(_args.messageLeafIndex);
+    publicInputs[9] = _args.siloedNullifier;
     require(
       UNPROCESSED_DEPOSIT_REFUND_VERIFIER.verify(_args.proof, publicInputs),
       Errors.TEEPortal__InvalidUnprocessedDepositRefundProof()
@@ -509,29 +512,6 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     MerkleLib.verifyMembership(
       _inboxSiblingPath, _messageHash, _messageLeafIndex % subtreeSize, INBOX.getRoot(checkpointNumber)
     );
-  }
-
-  /// @dev Build the public-input vector the unprocessed-deposit Noir verifier consumes and the TEE signs over.
-  function _unprocessedDepositRefundPublicInputs(
-    address _recipient,
-    uint256 _amount,
-    uint256 _processorTip,
-    bytes32 _messageHash,
-    uint256 _messageLeafIndex,
-    bytes32 _siloedNullifier
-  ) internal view returns (bytes32[] memory) {
-    bytes32[] memory publicInputs = new bytes32[](OxideConstants.UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT);
-    publicInputs[0] = bytes32(block.chainid);
-    publicInputs[1] = bytes32(ROLLUP_VERSION);
-    publicInputs[2] = bytes32(uint256(uint160(address(this))));
-    publicInputs[3] = $freezeArchive;
-    publicInputs[4] = bytes32(_amount);
-    publicInputs[5] = bytes32(_processorTip);
-    publicInputs[6] = bytes32(uint256(uint160(_recipient)));
-    publicInputs[7] = _messageHash;
-    publicInputs[8] = bytes32(_messageLeafIndex);
-    publicInputs[9] = _siloedNullifier;
-    return publicInputs;
   }
 
   function _validateUnprocessedDepositRefundTeeSignature(bytes32[] memory _publicInputs, bytes calldata _teeSignature)
