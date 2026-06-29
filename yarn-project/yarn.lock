@@ -23,7 +23,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@atlatl/atlatl-js@workspace:atlatl-js"
   dependencies:
-    "@aztec/aztec.js": "npm:4.3.0"
+    "@aztec/constants": "npm:4.3.0"
     "@aztec/ethereum": "npm:4.3.0"
     "@aztec/foundation": "npm:4.3.0"
     "@aztec/stdlib": "npm:4.3.0"

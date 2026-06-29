@@ -1,41 +1,14 @@
 import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
-import { TxEffect, TxHash } from '@aztec/stdlib/tx';
+import { TxHash } from '@aztec/stdlib/tx';
 
 import type { Hex } from 'viem';
 
-export interface Binding {
-  rollupVersion: Fr;
-  chainId: Fr;
-  epochDuration: number;
-}
+import { ObservedTx, PortalContext } from '../types.js';
 
-export interface ObservedTx {
-  epochNumber: EpochNumber;
-  checkpointNumber: CheckpointNumber;
-  blockNumber: BlockNumber;
-  txIndexInBlock: number;
-  txEffect: TxEffect;
-}
-
-export interface PriceOracle {
-  // Returns the native-token amount needed to pay for the given gas units.
-  getGasCost(gas: bigint): Promise<bigint>;
-  // Converts a native-token amount into the oracle's common quote currency.
-  getNativeTokenPrice(value: bigint): Promise<bigint>;
-  // Converts a token amount into the oracle's common quote currency.
-  getTokenPrice(token: EthAddress, value: bigint): Promise<bigint>;
-}
-
-export interface PortalContext {
-  l1Portal: EthAddress;
-  l2Portal: AztecAddress;
-  token: EthAddress;
-  subsidyManager: EthAddress;
-}
+export { PriceOracle } from '../price_oracle/index.js';
+export { Binding, ObservedTx, PortalContext, portalId } from '../types.js';
 
 export interface DecodedMessage {
   content: Fr;
@@ -114,10 +87,6 @@ export interface PortalConfig {
   adaptor: PortalAdaptor;
   gasModel: PortalGasModel;
   policy?: Partial<BatchingPolicy>;
-}
-
-export function portalId(portal: EthAddress): string {
-  return portal.toString().toLowerCase();
 }
 
 export type JobStatus = 'discovered' | 'proven' | 'candidate';
