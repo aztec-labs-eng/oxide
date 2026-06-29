@@ -66,7 +66,7 @@ oxide-relayer run \
   --modes deposits,withdrawals
 ```
 
-For local and public Docker use, state is stored in SQLite under `/data`. In AWS, the same code can use a DynamoDB state adapter selected by config.
+For local and public Docker use, state is stored in SQLite under `/data`. The state file is bound to the selected deployment; operators use a different state path when the selected env registry version resolves to different deployment contracts. In AWS, the same code can use a DynamoDB state adapter selected by config.
 
 ### Signer
 
@@ -114,7 +114,7 @@ Operator-local runtime config includes:
 - registry selection: env registry URL and version selector
 - node and signer access: L1 RPC URL, Aztec node URL, signer backend, keystore path, websigner URL, signer address, and signer auth material
 - execution policy: enabled modes, state backend, submission controls, profitability thresholds, gas limits, and optional reward receiver
-- deposit policy: resolver scope and resolver allowlist
+- deposit policy: resolver scope, resolver allowlist, and SubsidyManager for deposit sweeps
 - refund intake: optional bundle source
 
 The sender-funded deposit fee is resolver policy: each SIPA points at the resolver-owned `DepositFeeStore` selected during resolution, and the Pool reads the current per-token fee from that store at sweep time. Withdrawal and refund Pool calls use the same caller-selected SubsidyManager pattern.
@@ -130,7 +130,7 @@ The sender-funded deposit fee is resolver policy: each SIPA points at the resolv
 
 Watchers are running promises. They maintain chain cursors and persist the minimum state needed to resume.
 
-- Deposit watcher reads configured L2 Publisher logs into a known-SIPA table, then scans supported ERC20 `Transfer` logs for transfers to those SIPAs. Transfers that still need a sweep are tracked as pending SIPA sweeps, not full deposit jobs.
+- Deposit watcher reads configured L2 Publisher logs into a list of known SIPAs, then checks for balance / monitors future transfers.
 - Withdrawal watcher reads L2 published-withdrawal logs, waits for the checkpoint to become proven, builds the TEE finalization witness, requests an enclave finalization signature, and builds Atlatl `ProcessWithdrawalRequest` entries.
 
 ### Submitter
@@ -149,17 +149,17 @@ The relayer stores only operational state. Persistent for restarts.
 
 ```
 LogCursor {
-  source              // l1, l2, publisher, withdrawals, l1TransferDiscovery, l1TransferRelayResolved
+  source              // l2Publisher, l1Registry, l1TransferDiscovery
   networkName         // eth network (mainnet, sepolia, anvil) or aztec network (mainnet, testnet, staging, devnet)
   address             // EthAddress for L1 streams, AztecAddress for L2 streams
   blockNumber         // last fully-processed block for this stream
   updatedAt
 }
 
-KnownSipa {
+KnownSIPA {
   l2Publisher
   l2LogId
-  resolver            // optional; omitted when multiple registered resolvers match the tuple
+  resolver            // optional; omitted when multiple registered resolvers share the deposit pool
   recipientHash
   recoveryAddress
   rollupVersion
@@ -168,16 +168,25 @@ KnownSipa {
   depositAddress
 }
 
-PendingSipaSweep {
-  id                  // transfer identity: chainId:txHash:logIndex
+PendingSIPASweep {
   depositAddress
   token
-  block
-  txHash
-  logIndex
   lastCheckedAt
   nextCheckAt
   lastReason          // unprofitable, insolvent_subsidy, gas_too_high
+}
+
+SIPASweepTrigger {
+  triggerId           // balance:<chainId>:<token>:<sipa> or transfer:<chainId>:<txHash>:<logIndex>
+  depositAddress
+  token
+  source              // balance or transfer
+  chainId
+  block               // transfer triggers only
+  txHash              // transfer triggers only
+  logIndex            // transfer triggers only
+  balance             // balance triggers only
+  observedAt
 }
 
 WithdrawalJob {
@@ -223,12 +232,13 @@ TxAttempt {
 }
 ```
 
-Deposits intentionally do not have durable `DepositJob` rows. The chain remains the source of truth for balances, rewards, gas estimates, pool state, and whether a SIPA was already swept. `KnownSipa` is the replayable metadata from L2 Publisher logs. Each `PendingSipaSweep` is one observed ERC20 transfer to a known SIPA, keyed by the transfer's own coordinates, so a new transfer to the same SIPA is simply a new row rather than a mutation of an existing one. A sweep drains the SIPA's whole token balance, so all rows for a given `(depositAddress, token)` resolve together: once one sweep confirms, or the balance is already zero, every row for that pair is deleted. Retry/backoff (`nextCheckAt`, `lastReason`) is therefore set per `(depositAddress, token)` target, and the submitter evaluates each target once even when several transfer rows share it.
+`KnownSIPA` is metadata from L2 Publisher logs. Each `PendingSIPASweep` is one `(depositAddress, token)` sweep target. `SIPASweepTrigger` stores debug metadata about why that target was considered; transfer coordinates are trigger history, not work-item identity. Retry/backoff (`nextCheckAt`, `lastReason`) is set per target. A later transfer to the same target wakes it by clearing backoff.
 
-The deposit side uses two cursor roles:
+Deposit log cursors:
 
-- `l1TransferDiscovery`: how far ERC20 transfer logs have been scanned and persisted into pending sweep rows.
-- `l1TransferRelayResolved`: how far all relevant transfers are terminal: swept and confirmed, already empty, invalid, or intentionally ignored.
+- `l2Publisher`: L2 Publisher deposit-creation logs.
+- `l1Registry`: L1 SIPA registry `ResolverSignup` discovery.
+- `l1TransferDiscovery`: L1 ERC20 `Transfer` logs toward known SIPAs.
 
 For public one-line mode these tables live in SQLite. For Labs AWS we can map to DynamoDB tables with idempotent conditional writes and short leases for work ownership where the worker pool needs them.
 
@@ -246,7 +256,7 @@ many deposit pools, selected by those resolver entries
 many subsidy managers, selected by the relayer at sweep time
 ```
 
-For each Publisher log, the relayer:
+The relayer discovers deposit addresses from L2 Publisher logs, learns if / when they are funded, and sweeps each funded SIPA once it is profitable.
 
 1. Maintains an active resolver table from SIPA registry resolver events.
 2. Decodes `(recipient_hash, recovery_address, deposit_pool, deposit_fee_store)` from the configured Publisher log. The rollup version is the configured rollup version of the Publisher deployment.
@@ -255,21 +265,27 @@ For each Publisher log, the relayer:
 5. Recomputes the SIPA contract's create2 address through the configured SIPA registry.
 6. Upserts the SIPA and constructor metadata into `KnownSipa`.
 
-For each supported ERC20 `Transfer` log, the relayer:
+**Funding.** A SIPA becomes a sweep target once it holds a supported-token balance; a later top-up re-wakes a backed-off target.
+
+1. Reads `balanceOf(sipa)` for the supported token at the current L1 head.
+2. If the balance is nonzero, upserts the `(depositAddress, token)` pending target and records a balance trigger.
+3. If no L1 transfer cursor exists yet, initializes it at the current head after these balance checks.
+
+For each new supported ERC20 `Transfer` log after the discovery cursor, the relayer:
 
 1. Checks whether `to` is a known SIPA.
-2. Inserts a `PendingSipaSweep` row keyed by the transfer's coordinates (`chainId:txHash:logIndex`) for matching transfers. Re-observing the same transfer is a no-op.
-3. Advances the `l1TransferDiscovery` cursor after the scanned log range has been persisted.
+2. Upserts the `(depositAddress, token)` pending target for matching transfers and clears retry backoff so later top-ups wake the target immediately.
+3. Records the transfer coordinates in `SipaSweepTrigger` for debugging and idempotent re-observation.
+4. Advances the `l1TransferDiscovery` cursor after the scanned log range has been persisted.
 
-For each due `(depositAddress, token)` target (grouping its pending transfer rows), the submitter:
+For each due `(depositAddress, token)` target, the submitter:
 
 1. Reads the current SIPA token balance from L1. If the balance is zero, deletes the target's rows.
 2. Revalidates rollup version, pool, supported input token, live store fee, granted subsidy, and the chosen subsidy manager's balance from current chain state.
 3. If the sweep is insolvent or unprofitable under current gas/price/subsidy conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.
 4. Simulates the deploy-and-sweep transaction.
 5. Submits if the expected tip exceeds the gas cost and configured minimum profit.
-6. Deletes the target's pending rows after the sweep transaction is confirmed.
-7. Advances the `l1TransferRelayResolved` cursor as far as there are no older unresolved transfers.
+6. Deletes the pending target after the sweep transaction is confirmed.
 
 The L1 transaction is a multicall:
 
@@ -278,7 +294,7 @@ registry.deployDeposit(recipientHash, recoveryAddress, rollupVersion, depositPoo
 SIPA(depositAddress).sweep(token, relayer, subsidyManager);
 ```
 
-The relayer address passed to `sweep` is the submitter EOA or a configured reward receiver, and the subsidy manager is selected from the relayer's configuration. The relayer only submits if the deposit address still has a sweepable token balance immediately before signing.
+The relayer address passed to `sweep` is the submitter EOA or a configured reward receiver, and the subsidy manager is selected from the relayer's configuration.
 
 For pools that swap input tokens before portalling, the pending sweep records the token observed at the SIPA. Reward denomination and expected reward are reloaded from current pool, fee-store, and subsidy-manager state during evaluation instead of being stored as authoritative DB fields.
 
