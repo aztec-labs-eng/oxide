@@ -72,7 +72,7 @@ function relayerDeploymentFromConfig(
   };
   if (modes.includes('deposits')) {
     deployment.registry = publicConfig.registry!.toString();
-    deployment.l2Publisher = publicConfig.l2Publisher!.toString();
+    deployment.sipaBroadcaster = publicConfig.sipaBroadcaster!.toString();
   }
   return deployment;
 }
@@ -88,7 +88,7 @@ async function startDepositRelayer(
   signer: LoadedSigner | undefined,
 ): Promise<DepositRelayer> {
   const registry = publicConfig.registry!;
-  const l2Publisher = publicConfig.l2Publisher!;
+  const sipaBroadcaster = publicConfig.sipaBroadcaster!;
   const walletClient: ExtendedViemWalletClient | undefined = signer
     ? createExtendedL1Client([config.l1RpcUrl], signer.account, publicClient.chain)
     : undefined;
@@ -99,7 +99,7 @@ async function startDepositRelayer(
     walletClient,
     store: state,
     registry,
-    l2Publisher,
+    sipaBroadcaster,
     portal: publicConfig.portal,
     rollupVersion: publicConfig.rollupVersion,
     chainId,

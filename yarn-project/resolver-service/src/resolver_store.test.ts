@@ -77,45 +77,45 @@ describe('ResolverStore prune', () => {
     expect(await nonceCounters(store).getAsync(`${USER}:12`)).toBe(1);
   });
 
-  it('reverts a dropped publish to funded and clears its publish tx hash', async () => {
-    await seed(store, record(SIPA_A, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xaaaa' }));
+  it('reverts a dropped broadcast to funded and clears its broadcast tx hash', async () => {
+    await seed(store, record(SIPA_A, { sipaState: SIPAState.BROADCASTED, broadcastTxHash: '0xaaaa' }));
 
     await store.revertToFunded(SIPA_A);
     const stored = (await store.getResolution(SIPA_A))!;
     expect(stored.sipaState).toBe(SIPAState.FUNDED);
-    expect(stored.publishTxHash).toBeUndefined();
-    expect('publishTxHash' in stored).toBe(false);
+    expect(stored.broadcastTxHash).toBeUndefined();
+    expect('broadcastTxHash' in stored).toBe(false);
   });
 
-  it('revertToFunded throws on non-published or unknown records', async () => {
+  it('revertToFunded throws on non-broadcast or unknown records', async () => {
     await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
-    await expect(store.revertToFunded(SIPA_A)).rejects.toThrow(/not in PUBLISHED state/);
+    await expect(store.revertToFunded(SIPA_A)).rejects.toThrow(/not in BROADCASTED state/);
 
     await seed(store, record(SIPA_B, { sipaState: SIPAState.UNFUNDED }));
-    await expect(store.revertToFunded(SIPA_B)).rejects.toThrow(/not in PUBLISHED state/);
+    await expect(store.revertToFunded(SIPA_B)).rejects.toThrow(/not in BROADCASTED state/);
 
     const unknown = '0x0000000000000000000000000000000000000009' as Address;
-    await expect(store.revertToFunded(unknown)).rejects.toThrow(/not in PUBLISHED state/);
+    await expect(store.revertToFunded(unknown)).rejects.toThrow(/not in BROADCASTED state/);
   });
 
-  it('pruneFinalized removes a published record', async () => {
-    await seed(store, record(SIPA_A, { sipaState: SIPAState.PUBLISHED, publishTxHash: '0xaaaa' }));
+  it('pruneFinalized removes a broadcast record', async () => {
+    await seed(store, record(SIPA_A, { sipaState: SIPAState.BROADCASTED, broadcastTxHash: '0xaaaa' }));
     await store.pruneFinalized(SIPA_A);
     expect(await store.getResolution(SIPA_A)).toBeUndefined();
   });
 
-  it('pruneFinalized throws on non-published or unknown records', async () => {
+  it('pruneFinalized throws on non-broadcast or unknown records', async () => {
     await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
-    await expect(store.pruneFinalized(SIPA_A)).rejects.toThrow(/not in PUBLISHED state/);
+    await expect(store.pruneFinalized(SIPA_A)).rejects.toThrow(/not in BROADCASTED state/);
 
     const unknown = '0x0000000000000000000000000000000000000009' as Address;
-    await expect(store.pruneFinalized(unknown)).rejects.toThrow(/not in PUBLISHED state/);
+    await expect(store.pruneFinalized(unknown)).rejects.toThrow(/not in BROADCASTED state/);
   });
 
   it('drops stale unfunded resolutions but keeps recent ones and mid-flight funded ones', async () => {
     await seed(store, record(SIPA_A, { day: 90 }));
     await seed(store, record(SIPA_B, { day: 100 }));
-    // Funded-but-unpublished is mid-flight: kept regardless of age.
+    // Funded-but-unbroadcast is mid-flight: kept regardless of age.
     const stuck = '0x0000000000000000000000000000000000000003' as Address;
     await seed(store, record(stuck, { day: 90, sipaState: SIPAState.FUNDED }));
 

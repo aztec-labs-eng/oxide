@@ -32,5 +32,5 @@ export async function seed(store: ResolverStore, rec: ResolutionRecord): Promise
   if (rec.sipaState === SIPAState.FUNDED) {
     return;
   }
-  await store.flipToPublished(rec.sipa, rec.publishTxHash ? TxHash.fromString(rec.publishTxHash) : TxHash.zero());
+  await store.flipToBroadcasted(rec.sipa, rec.broadcastTxHash ? TxHash.fromString(rec.broadcastTxHash) : TxHash.zero());
 }

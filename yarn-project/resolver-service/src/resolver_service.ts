@@ -6,13 +6,13 @@ import { createPublicClient, http } from 'viem';
 import type { ResolverConfig } from './config.js';
 import { type RunningGateway, startGateway } from './gateway.js';
 import { RateLimiter } from './rate_limiter.js';
-import { ResolutionPublisher } from './resolution_publisher.js';
 import { ResolverStore } from './resolver_store.js';
+import { SipaBroadcaster } from './sipa_broadcaster.js';
 import { SIPAWatcher } from './sipa_watcher.js';
 
 /**
  * A service that answers ENS-CCIP lookups with a fresh SIPA, then watches L1 for deposits into those addresses and
- * publishes the funded ones to L2.
+ * broadcasts the funded ones to L2.
  */
 export class ResolverService {
   private constructor(
@@ -24,15 +24,15 @@ export class ResolverService {
   static async create(config: ResolverConfig): Promise<ResolverService> {
     const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) });
     const store = await ResolverStore.open(config.dataDir);
-    const publisher = new ResolutionPublisher(config.publisher);
-    const node = createAztecNodeClient(config.publisher.aztecNodeUrl);
+    const broadcaster = new SipaBroadcaster(config.sipaBroadcaster);
+    const node = createAztecNodeClient(config.sipaBroadcaster.aztecNodeUrl);
 
     const gateway = await startGateway(config, store, new RateLimiter(config.requestsPerHour), publicClient);
     const watcher = new SIPAWatcher({
       config,
       store,
       publicClient,
-      publisher,
+      broadcaster,
       getTxStatus: txHash => node.getTxReceipt(txHash).then(r => r.status),
       log: createLogger('oxide:resolver:watcher'),
     });

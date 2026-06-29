@@ -10,8 +10,8 @@ import path from 'node:path';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import { LogCursorSources, type StateStore } from '../state/types.js';
-import { DEPOSIT_CREATION_ARGS_TAG } from './publisher_log.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
+import { SIPA_BROADCAST_TAG } from './sipa_broadcaster_log.js';
 import { SIPASyncer } from './sipa_syncer.js';
 
 const RECIPIENT_HASH = Fr.random();
@@ -22,14 +22,7 @@ const RESOLVER = EthAddress.random();
 const SIPA = EthAddress.random();
 
 function logData(): Fr[] {
-  return [
-    Fr.random(),
-    DEPOSIT_CREATION_ARGS_TAG,
-    RECIPIENT_HASH,
-    RECOVERY.toField(),
-    POOL.toField(),
-    FEE_STORE.toField(),
-  ];
+  return [Fr.random(), SIPA_BROADCAST_TAG, RECIPIENT_HASH, RECOVERY.toField(), POOL.toField(), FEE_STORE.toField()];
 }
 
 function fakeNode(head: number, proven: number = head) {
@@ -65,7 +58,7 @@ function buildSyncer(store: StateStore, inScope: boolean, head = 10, proven = he
     store,
     resolverReader: fakeResolverReader(inScope),
     registry: EthAddress.random(),
-    l2Publisher: AztecAddress.fromBigInt(7n),
+    sipaBroadcaster: AztecAddress.fromBigInt(7n),
     rollupVersion: 4n,
     networkName: 'rollup-4',
   });
@@ -88,7 +81,7 @@ describe('SIPASyncer', () => {
       });
 
       const cursor = await store.getL2Cursor({
-        source: LogCursorSources.l2Publisher,
+        source: LogCursorSources.sipaBroadcaster,
         networkName: 'rollup-4',
         address: AztecAddress.fromBigInt(7n),
       });
@@ -109,7 +102,7 @@ describe('SIPASyncer', () => {
   it('processes an unproven log but only commits the offset once it is proven', async () => {
     await withStore(async store => {
       const key = {
-        source: LogCursorSources.l2Publisher,
+        source: LogCursorSources.sipaBroadcaster,
         networkName: 'rollup-4',
         address: AztecAddress.fromBigInt(7n),
       };
@@ -132,7 +125,7 @@ describe('SIPASyncer', () => {
       await expect(store.listKnownSIPAs()).resolves.toHaveLength(0);
 
       const cursor = await store.getL2Cursor({
-        source: LogCursorSources.l2Publisher,
+        source: LogCursorSources.sipaBroadcaster,
         networkName: 'rollup-4',
         address: AztecAddress.fromBigInt(7n),
       });

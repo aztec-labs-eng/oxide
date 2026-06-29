@@ -20,7 +20,7 @@ import {
   deploySubsidyManager,
   deployTeePortal,
 } from '@oxide/l1-contracts';
-import { PublisherContract } from '@oxide/noir-contracts.js/Publisher';
+import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { computeStealthRecipientHash } from '@oxide/oxide-lib/content_hash.js';
 import { DEFAULT_MULTICALL3_ADDRESS, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
@@ -67,7 +67,7 @@ describe('e2e_deposit_relayer_submission', () => {
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'discovers a Publisher SIPA, funds it, deploys it through Multicall3, and sweeps into the portal',
+    'discovers a SIPABroadcaster SIPA, funds it, deploys it through Multicall3, and sweeps into the portal',
     async () => {
       const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
       const { l1Client, l1ContractAddresses, rollupVersion } = deployL1ContractsValues;
@@ -79,10 +79,10 @@ describe('e2e_deposit_relayer_submission', () => {
       await deployMulticall3(l1Client, logger);
       await expectContractCode(l1Client, DEFAULT_MULTICALL3_ADDRESS as Address);
 
-      const { contract: publisher } = await PublisherContract.deploy(wallet).send({ from: accounts[0] });
+      const { contract: broadcaster } = await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] });
       const l1 = await deployDepositL1(l1Client, {
         l1RpcUrl,
-        l2Publisher: publisher.address.toField(),
+        sipaBroadcaster: broadcaster.address.toField(),
         rollupVersion: BigInt(rollupVersion),
         aztec: {
           inbox: l1ContractAddresses.inboxAddress.toString() as Address,
@@ -101,7 +101,7 @@ describe('e2e_deposit_relayer_submission', () => {
         l2Token: AztecAddress.ZERO.toString(),
         rollupVersion: BigInt(rollupVersion),
         registry: l1.registry,
-        l2Publisher: publisher.address.toString(),
+        sipaBroadcaster: broadcaster.address.toString(),
       });
       const shutdownRelayer = new AbortController();
       const previousRelayerPrivateKey = process.env[relayerPrivateKeyEnvVar];
@@ -115,7 +115,7 @@ describe('e2e_deposit_relayer_submission', () => {
           portal: l1.portal,
           rollupVersion: BigInt(rollupVersion),
           registry: l1.registry,
-          l2Publisher: publisher.address.toString(),
+          sipaBroadcaster: broadcaster.address.toString(),
         });
 
         const relayerConfig: RunConfig = {
@@ -151,8 +151,8 @@ describe('e2e_deposit_relayer_submission', () => {
         const recoveryAddress = EthAddress.fromString(l1Client.account.address);
         const expectedRecipientHash = computeStealthRecipientHash(messageSecret, recipient);
 
-        await publisher.methods
-          .publish_resolution(
+        await broadcaster.methods
+          .broadcast_sipa(
             recipient,
             messageSecret,
             recoveryAddress,
@@ -167,7 +167,7 @@ describe('e2e_deposit_relayer_submission', () => {
             const sipas = await store.listKnownSIPAs();
             return sipas.length === 1 ? sipas[0] : undefined;
           },
-          'SIPA discovery from Publisher private log',
+          'SIPA discovery from SIPABroadcaster private log',
           120,
           1,
         );
@@ -226,7 +226,7 @@ async function writeRelayerEnvRegistry(
     portal: Address;
     rollupVersion: bigint;
     registry: Address;
-    l2Publisher: string;
+    sipaBroadcaster: string;
   },
 ): Promise<void> {
   await writeFile(
@@ -242,7 +242,7 @@ async function writeRelayerEnvRegistry(
               l2Token: AztecAddress.ZERO.toString(),
               rollupVersion: Number(args.rollupVersion),
               registry: args.registry,
-              l2Publisher: args.l2Publisher,
+              sipaBroadcaster: args.sipaBroadcaster,
             },
             history: [],
           },
@@ -283,7 +283,7 @@ async function deployDepositL1(
   l1Client: ExtendedViemWalletClient,
   args: {
     l1RpcUrl: string;
-    l2Publisher: Fr;
+    sipaBroadcaster: Fr;
     rollupVersion: bigint;
     aztec: {
       inbox: Address;
@@ -336,7 +336,7 @@ async function deployDepositL1(
     globalLimit: MAX_UINT256,
   });
 
-  await portal.initialize(args.l2Publisher, { waitForReceipt: true });
+  await portal.initialize(args.sipaBroadcaster, { waitForReceipt: true });
   const portalAddress = portal.address.toString() as Address;
   const pool = new PoolContract(l1Client, depositPool);
   await pool.registerPortal(portal.address, { waitForReceipt: true });

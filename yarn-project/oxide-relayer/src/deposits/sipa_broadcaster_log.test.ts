@@ -7,12 +7,12 @@ import type { TxScopedL2Log } from '@aztec/stdlib/logs';
 import { describe, expect, it, jest } from '@jest/globals';
 
 import {
-  DEPOSIT_CREATION_ARGS_TAG,
-  computePublisherTag,
-  decodeDepositCreationLog,
-  fetchPublisherDepositLogs,
-  isDepositCreationLog,
-} from './publisher_log.js';
+  SIPA_BROADCAST_TAG,
+  computeSipaBroadcasterTag,
+  decodeSipaBroadcastLog,
+  fetchSipaBroadcasterDepositLogs,
+  isSipaBroadcastLog,
+} from './sipa_broadcaster_log.js';
 
 interface Args {
   recipientHash: Fr;
@@ -25,7 +25,7 @@ function buildLog(args: Args): Fr[] {
   // field 0 is the siloed note tag the kernel prepends; the decoder reads from field 1.
   return [
     Fr.random(),
-    DEPOSIT_CREATION_ARGS_TAG,
+    SIPA_BROADCAST_TAG,
     args.recipientHash,
     args.recoveryAddress.toField(),
     args.depositPool.toField(),
@@ -33,8 +33,8 @@ function buildLog(args: Args): Fr[] {
   ];
 }
 
-describe('publisher deposit log', () => {
-  it('decodes a creation-args log', () => {
+describe('sipa broadcast log', () => {
+  it('decodes a SIPA broadcast log', () => {
     const args: Args = {
       recipientHash: Fr.random(),
       recoveryAddress: EthAddress.random(),
@@ -43,8 +43,8 @@ describe('publisher deposit log', () => {
     };
     const fields = buildLog(args);
 
-    expect(isDepositCreationLog(fields)).toBe(true);
-    const decoded = decodeDepositCreationLog(fields);
+    expect(isSipaBroadcastLog(fields)).toBe(true);
+    const decoded = decodeSipaBroadcastLog(fields);
     expect(decoded.recipientHash.equals(args.recipientHash)).toBe(true);
     expect(decoded.recoveryAddress.equals(args.recoveryAddress)).toBe(true);
     expect(decoded.depositPool.equals(args.depositPool)).toBe(true);
@@ -53,8 +53,8 @@ describe('publisher deposit log', () => {
 
   it('rejects a log whose payload tag does not match', () => {
     const fields = [Fr.random(), Fr.random(), Fr.random()];
-    expect(isDepositCreationLog(fields)).toBe(false);
-    expect(() => decodeDepositCreationLog(fields)).toThrow();
+    expect(isSipaBroadcastLog(fields)).toBe(false);
+    expect(() => decodeSipaBroadcastLog(fields)).toThrow();
   });
 });
 
@@ -67,20 +67,20 @@ function fakeNode(pages: TxScopedL2Log[][]): { node: AztecNode; calls: jest.Mock
   return { node: { getPrivateLogsByTags: calls } as unknown as AztecNode, calls: calls as unknown as jest.Mock };
 }
 
-describe('fetchPublisherDepositLogs', () => {
-  const l2Publisher = AztecAddress.fromBigInt(123n);
+describe('fetchSipaBroadcasterDepositLogs', () => {
+  const sipaBroadcaster = AztecAddress.fromBigInt(123n);
 
-  it('silos the tag by publisher so distinct publishers get distinct tags', async () => {
-    const a = await computePublisherTag(l2Publisher);
-    const b = await computePublisherTag(AztecAddress.fromBigInt(456n));
-    expect(a.equals(await computePublisherTag(l2Publisher))).toBe(true);
+  it('silos the tag by broadcaster so distinct broadcasters get distinct tags', async () => {
+    const a = await computeSipaBroadcasterTag(sipaBroadcaster);
+    const b = await computeSipaBroadcasterTag(AztecAddress.fromBigInt(456n));
+    expect(a.equals(await computeSipaBroadcasterTag(sipaBroadcaster))).toBe(true);
     expect(a.equals(b)).toBe(false);
   });
 
   it('returns logs above fromBlock sorted by block and counts the proven prefix as the offset', async () => {
     const { node } = fakeNode([[logAt(5), logAt(15), logAt(25), logAt(10)]]);
-    const { logs, logOffset } = await fetchPublisherDepositLogs(node, {
-      l2Publisher,
+    const { logs, logOffset } = await fetchSipaBroadcasterDepositLogs(node, {
+      sipaBroadcaster,
       fromBlock: 8,
       provenBlock: 15,
       fromLogOffset: 0,
@@ -95,8 +95,8 @@ describe('fetchPublisherDepositLogs', () => {
     const fullPage = Array.from({ length: MAX_LOGS_PER_TAG }, (_, i) => logAt(i + 1));
     const shortPage = [logAt(MAX_LOGS_PER_TAG + 1), logAt(MAX_LOGS_PER_TAG + 2)];
     const { node, calls } = fakeNode([fullPage, shortPage]);
-    const { logs, logOffset } = await fetchPublisherDepositLogs(node, {
-      l2Publisher,
+    const { logs, logOffset } = await fetchSipaBroadcasterDepositLogs(node, {
+      sipaBroadcaster,
       fromBlock: 0,
       provenBlock: 100,
       fromLogOffset: 0,
@@ -111,8 +111,8 @@ describe('fetchPublisherDepositLogs', () => {
     const fullPage = Array.from({ length: MAX_LOGS_PER_TAG }, (_, i) => logAt(i + 1));
     const shortPage = [logAt(MAX_LOGS_PER_TAG + 1), logAt(MAX_LOGS_PER_TAG + 2)];
     const { node, calls } = fakeNode([fullPage, shortPage]);
-    const { logs, logOffset } = await fetchPublisherDepositLogs(node, {
-      l2Publisher,
+    const { logs, logOffset } = await fetchSipaBroadcasterDepositLogs(node, {
+      sipaBroadcaster,
       fromBlock: MAX_LOGS_PER_TAG,
       provenBlock: 100,
       fromLogOffset: MAX_LOGS_PER_TAG,
@@ -131,8 +131,8 @@ describe('fetchPublisherDepositLogs', () => {
       ),
     } as unknown as AztecNode;
     await expect(
-      fetchPublisherDepositLogs(node, {
-        l2Publisher,
+      fetchSipaBroadcasterDepositLogs(node, {
+        sipaBroadcaster,
         fromBlock: 0,
         provenBlock: 10,
         fromLogOffset: 0,

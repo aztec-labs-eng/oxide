@@ -5,11 +5,10 @@ import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
 import { type Address, type Hex, getAddress, hexToBytes, isHex } from 'viem';
 
-/** Config relevant for submitting the l2 publisher tx that is sent by the resolver when a SIPA gets published */
-export type PublisherConfig = {
+/** Config for submitting the SIPA broadcast tx.*/
+export type SipaBroadcasterConfig = {
   aztecNodeUrl: string;
-  // Adress of the L2 Publisher contract
-  publisherAddress: AztecAddress;
+  sipaBroadcasterAddress: AztecAddress;
   accountSecret: Hex;
   accountSalt: Hex;
   sponsoredFpcAddress: AztecAddress;
@@ -31,7 +30,7 @@ export type ResolverConfig = {
   dataDir: string;
   /** Per-(client IP, resolved name) cap: at most this many resolves an hour for one IP+name pair. */
   requestsPerHour: number;
-  publisher: PublisherConfig;
+  sipaBroadcaster: SipaBroadcasterConfig;
 };
 
 function requireEnv(name: string): string {
@@ -55,10 +54,10 @@ function requireHex32(name: string): Hex {
   return value;
 }
 
-function loadPublisherConfig(): PublisherConfig {
+function loadSipaBroadcasterConfig(): SipaBroadcasterConfig {
   return {
     aztecNodeUrl: requireEnv('OXIDE_RESOLVER_AZTEC_NODE_URL'),
-    publisherAddress: AztecAddress.fromString(requireHex32('OXIDE_RESOLVER_PUBLISHER_ADDRESS')),
+    sipaBroadcasterAddress: AztecAddress.fromString(requireHex32('OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS')),
     accountSecret: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SECRET'),
     accountSalt: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SALT'),
     sponsoredFpcAddress: AztecAddress.fromString(requireHex32('OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS')),
@@ -91,6 +90,6 @@ export function loadConfig(): ResolverConfig {
     pollIntervalMs: parseInt(optionalEnv('OXIDE_RESOLVER_POLL_INTERVAL_MS') ?? '12000', 10),
     dataDir: requireEnv('OXIDE_RESOLVER_DATA_DIR'),
     requestsPerHour: parseInt(optionalEnv('OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR') ?? '20', 10),
-    publisher: loadPublisherConfig(),
+    sipaBroadcaster: loadSipaBroadcasterConfig(),
   };
 }

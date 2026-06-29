@@ -23,7 +23,7 @@ export interface DepositRelayerConfig {
   walletClient?: ExtendedViemWalletClient;
   store: StateStore;
   registry: EthAddress;
-  l2Publisher: AztecAddress;
+  sipaBroadcaster: AztecAddress;
   portal: EthAddress;
   rollupVersion: bigint;
   chainId: bigint;
@@ -35,7 +35,7 @@ export interface DepositRelayerConfig {
 }
 
 /**
- * Deposit-mode poll loop: sync known SIPAs from Publisher logs, sync pending sweep targets from balances and
+ * Deposit-mode poll loop: sync known SIPAs from SIPABroadcaster logs, sync pending sweep targets from balances and
  * transfers, then sweep the due, profitable ones.
  */
 export class DepositRelayer {
@@ -81,7 +81,7 @@ export class DepositRelayer {
       store: config.store,
       resolverReader,
       registry: config.registry,
-      l2Publisher: config.l2Publisher,
+      sipaBroadcaster: config.sipaBroadcaster,
       rollupVersion: config.rollupVersion,
       networkName: l2Net,
     });
