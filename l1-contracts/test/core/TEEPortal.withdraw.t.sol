@@ -8,13 +8,14 @@ import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
 import {Decoder} from "@core/lib/Decoder.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {Errors} from "@core/lib/Errors.sol";
 
 contract TEEPortalWithdrawTest is TEEPortalBase {
   function test_GivenPortalIsUninitialized_WhenWithdrawIsCalled() external {
     // it should revert
     bytes32[] memory path = new bytes32[](0);
 
-    vm.expectRevert(TEEPortal.Uninitialized.selector);
+    vm.expectRevert(Errors.TEEPortal__Uninitialized.selector);
     portal.withdraw(
       ITEEPortal.WithdrawArgs({
         content: ITEEPortal.WithdrawContent({
@@ -86,7 +87,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
 
     _withdraw(p, path, sig);
 
-    vm.expectRevert(TEEPortal.WithdrawalAlreadyClaimed.selector);
+    vm.expectRevert(Errors.TEEPortal__WithdrawalAlreadyClaimed.selector);
     _withdraw(p, path, sig);
   }
 
@@ -98,7 +99,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(unregisteredPk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
+    vm.expectRevert(Errors.TEEPortal__UnregisteredTEE.selector);
     _withdraw(p, path, sig);
   }
 
@@ -113,7 +114,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
+    vm.expectRevert(Errors.TEEPortal__UnregisteredTEE.selector);
     portal.withdraw(
       ITEEPortal.WithdrawArgs({
         content: ITEEPortal.WithdrawContent({
@@ -144,7 +145,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
+    vm.expectRevert(Errors.TEEPortal__UnregisteredTEE.selector);
     portal.withdraw(
       ITEEPortal.WithdrawArgs({
         content: ITEEPortal.WithdrawContent({
@@ -175,7 +176,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     bytes32[] memory path = _dummyPath();
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(Caps.TxLimitSurpassed.selector);
+    vm.expectRevert(Errors.Caps__TxLimitSurpassed.selector);
     _withdraw(p, path, sig);
   }
 
@@ -190,7 +191,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
+    vm.expectRevert(Errors.TEEPortal__UnregisteredTEE.selector);
     portal.withdraw(
       ITEEPortal.WithdrawArgs({
         content: ITEEPortal.WithdrawContent({
@@ -225,7 +226,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
+    vm.expectRevert(Errors.TEEPortal__UnregisteredTEE.selector);
     _withdrawWithCheckpoint(p, path, tamperedCheckpointNumber, sig);
   }
 
@@ -240,7 +241,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.UnknownCheckpoint.selector);
+    vm.expectRevert(Errors.TEEPortal__UnknownCheckpoint.selector);
     _withdrawWithCheckpoint(p, path, p.checkpointNumber + 100, sig);
   }
 
@@ -258,7 +259,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.UnprovenCheckpoint.selector);
+    vm.expectRevert(Errors.TEEPortal__UnprovenCheckpoint.selector);
     _withdrawWithCheckpoint(p, path, unprovenCheckpointNumber, sig);
   }
 
@@ -284,7 +285,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
 
-    vm.expectRevert(TEEPortal.FrozenPortal.selector);
+    vm.expectRevert(Errors.TEEPortal__FrozenPortal.selector);
     _withdraw(p, path, "");
   }
 
@@ -300,7 +301,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.DirectCallTipped.selector);
+    vm.expectRevert(Errors.TEEPortal__DirectCallTipped.selector);
     _withdraw(p, path, sig);
   }
 
@@ -340,7 +341,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.PoolMustUseDispatch.selector);
+    vm.expectRevert(Errors.TEEPortal__PoolMustUseDispatch.selector);
     vm.prank(address(pool));
     _withdraw(p, path, sig);
   }
@@ -366,7 +367,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     address payee = address(0xBEEF);
     underlying.mint(address(portal), 1 ether);
 
-    vm.expectRevert(TEEPortal.NotPool.selector);
+    vm.expectRevert(Errors.TEEPortal__NotPool.selector);
     vm.prank(USER);
     portal.release(1 ether, payee);
   }
@@ -374,14 +375,14 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
   function test_GivenNonPoolCaller_WhenProcessWithdrawalIsCalled() external givenPortalIsInitialized {
     // it should reject the call so only the Pool can route through the dispatcher
     bytes memory processData = abi.encodePacked(ITEEPortal.withdraw.selector, bytes(""));
-    vm.expectRevert(TEEPortal.NotPool.selector);
+    vm.expectRevert(Errors.TEEPortal__NotPool.selector);
     vm.prank(USER);
     portal.processWithdrawal(processData);
   }
 
   function test_GivenEmptyProcessData_WhenProcessWithdrawalIsCalled() external givenPortalIsInitialized {
     // it should reject the call since there is no selector to dispatch on
-    vm.expectRevert(Decoder.ProcessDataTooShort.selector);
+    vm.expectRevert(Errors.Decoder__ProcessDataTooShort.selector);
     vm.prank(address(pool));
     portal.processWithdrawal(hex"");
   }
@@ -389,7 +390,7 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
   function test_GivenUnknownSelector_WhenProcessWithdrawalIsCalled() external givenPortalIsInitialized {
     // it should revert with the unrecognised selector echoed back
     bytes4 fake = bytes4(0xDEADBEEF);
-    vm.expectRevert(abi.encodeWithSelector(TEEPortal.UnsupportedOperation.selector, fake));
+    vm.expectRevert(abi.encodeWithSelector(Errors.TEEPortal__UnsupportedOperation.selector, fake));
     vm.prank(address(pool));
     portal.processWithdrawal(abi.encodePacked(fake));
   }

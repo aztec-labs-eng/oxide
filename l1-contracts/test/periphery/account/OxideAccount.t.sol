@@ -12,6 +12,7 @@ import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/Messa
 
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 contract OxideAccountTest is Test {
   // secp256r1 group order; OZ's P256.verify rejects malleable (high) `s` values.
@@ -154,20 +155,20 @@ contract OxideAccountTest is Test {
       keccak256(abi.encode(UPGRADE_TYPEHASH, block.chainid, address(account), r1Key1.qx, r1Key1.qy, keccak256("")));
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(wrongKey, MessageHashUtils.toEthSignedMessageHash(digest));
 
-    vm.expectRevert(OxideAccount.InvalidUpgradeSignature.selector);
+    vm.expectRevert(Errors.OxideAccount__InvalidUpgradeSignature.selector);
     account.upgradeToR1(r1Key1, "", abi.encodePacked(r, s, v));
   }
 
   function test_upgrade_revertsOnSecondUpgrade() public {
     OxideAccount account = _deployAndUpgrade();
-    vm.expectRevert(OxideAccount.AlreadyUpgraded.selector);
+    vm.expectRevert(Errors.OxideAccount__AlreadyUpgraded.selector);
     account.upgradeToR1(r1Key2, "", _upgradeSig(address(account), r1Key2, ""));
   }
 
   function test_upgrade_revertsOnInvalidR1Key() public {
     OxideAccount account = _deploy();
     OxideAccount.R1Key memory badKey = OxideAccount.R1Key({qx: bytes32(uint256(1)), qy: bytes32(uint256(1))});
-    vm.expectRevert(OxideAccount.InvalidR1Key.selector);
+    vm.expectRevert(Errors.OxideAccount__InvalidR1Key.selector);
     account.upgradeToR1(badKey, "", _upgradeSig(address(account), badKey, ""));
   }
 
@@ -176,7 +177,7 @@ contract OxideAccountTest is Test {
     OxideAccount account = _deploy();
     // Signature computed for a different account address.
     bytes memory wrongSig = _upgradeSig(makeAddr("otherAccount"), r1Key1, "");
-    vm.expectRevert(OxideAccount.InvalidUpgradeSignature.selector);
+    vm.expectRevert(Errors.OxideAccount__InvalidUpgradeSignature.selector);
     account.upgradeToR1(r1Key1, "", wrongSig);
   }
 
@@ -184,7 +185,7 @@ contract OxideAccountTest is Test {
   function test_upgrade_signatureBoundToMetadata() public {
     OxideAccount account = _deploy();
     bytes memory sig = _upgradeSig(address(account), r1Key1, "passkey:alice");
-    vm.expectRevert(OxideAccount.InvalidUpgradeSignature.selector);
+    vm.expectRevert(Errors.OxideAccount__InvalidUpgradeSignature.selector);
     account.upgradeToR1(r1Key1, "passkey:attacker", sig);
   }
 
@@ -266,7 +267,7 @@ contract OxideAccountTest is Test {
   function test_removeAuthKey_cannotRemoveLast() public {
     OxideAccount account = _deployAndUpgrade();
     vm.prank(ENTRY_POINT);
-    vm.expectRevert(OxideAccount.CannotRemoveLastKey.selector);
+    vm.expectRevert(Errors.OxideAccount__CannotRemoveLastKey.selector);
     account.removeAuthKey(0, r1Key1);
   }
 
@@ -291,7 +292,7 @@ contract OxideAccountTest is Test {
   function test_removeAuthKey_revertsOnIndexOutOfBounds() public {
     OxideAccount account = _deployAndUpgrade();
     vm.prank(ENTRY_POINT);
-    vm.expectRevert(OxideAccount.AuthKeyIndexOutOfBounds.selector);
+    vm.expectRevert(Errors.OxideAccount__AuthKeyIndexOutOfBounds.selector);
     account.removeAuthKey(5, r1Key1);
   }
 
@@ -301,7 +302,7 @@ contract OxideAccountTest is Test {
     account.addAuthKey(r1Key2, "passkey:backup"); // [key1, key2]
 
     vm.prank(ENTRY_POINT);
-    vm.expectRevert(OxideAccount.AuthKeyMismatch.selector);
+    vm.expectRevert(Errors.OxideAccount__AuthKeyMismatch.selector);
     account.removeAuthKey(0, r1Key2);
   }
 }

@@ -9,6 +9,7 @@ import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol"
 import {P256} from "@openzeppelin/contracts/utils/cryptography/P256.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 /// @notice ERC-4337 account bootstrapped by a secp256k1 key, then upgraded to verifying r1 webauthn signatures.
 ///         When create2 deployed, the account address is derived solely from the bootstrap key.
@@ -25,20 +26,10 @@ contract OxideAccount is Account, ERC7821 {
     bytes metadata;
   }
 
-  /// @notice The one-way handover from the bootstrap key to r1 keys happened.
   event Upgraded();
-  /// @notice An r1 key was added. Its index is recoverable via `getAuthKeys`.
+  /// @notice The key's index is recoverable via `getAuthKeys`.
   event AuthKeyAdded(R1Key key);
-  /// @notice An r1 key was removed.
   event AuthKeyRemoved(R1Key key);
-
-  error AlreadyUpgraded();
-  error NotUpgraded();
-  error InvalidUpgradeSignature();
-  error InvalidR1Key();
-  error AuthKeyIndexOutOfBounds();
-  error CannotRemoveLastKey();
-  error AuthKeyMismatch();
 
   /// @dev Binds an upgrade authorization to this chain, account, and the full key entry (including
   ///      metadata) so the bootstrap signature cannot be replayed against another deployment, nor relayed
@@ -68,13 +59,13 @@ contract OxideAccount is Account, ERC7821 {
   ///         can be relayed by anyone yet only the bootstrap holder can choose the key and its metadata. Callable
   ///         once.
   function upgradeToR1(R1Key calldata key, bytes calldata metadata, bytes calldata k1Sig) external {
-    if (upgraded) revert AlreadyUpgraded();
-    if (!P256.isValidPublicKey(key.qx, key.qy)) revert InvalidR1Key();
+    if (upgraded) revert Errors.OxideAccount__AlreadyUpgraded();
+    if (!P256.isValidPublicKey(key.qx, key.qy)) revert Errors.OxideAccount__InvalidR1Key();
 
     bytes32 digest =
       keccak256(abi.encode(UPGRADE_TYPEHASH, block.chainid, address(this), key.qx, key.qy, keccak256(metadata)));
     if (ECDSA.recover(MessageHashUtils.toEthSignedMessageHash(digest), k1Sig) != bootstrapOwner) {
-      revert InvalidUpgradeSignature();
+      revert Errors.OxideAccount__InvalidUpgradeSignature();
     }
 
     upgraded = true;
@@ -86,8 +77,8 @@ contract OxideAccount is Account, ERC7821 {
 
   /// @notice Appends an r1 key. Authorized by an existing r1 key via the UserOp path.
   function addAuthKey(R1Key calldata key, bytes calldata metadata) external onlyEntryPointOrSelf {
-    if (!upgraded) revert NotUpgraded();
-    if (!P256.isValidPublicKey(key.qx, key.qy)) revert InvalidR1Key();
+    if (!upgraded) revert Errors.OxideAccount__NotUpgraded();
+    if (!P256.isValidPublicKey(key.qx, key.qy)) revert Errors.OxideAccount__InvalidR1Key();
 
     authKeys.push(AuthKeyEntry({key: key, metadata: metadata}));
     emit AuthKeyAdded(key);
@@ -99,11 +90,11 @@ contract OxideAccount is Account, ERC7821 {
   ///         front-run index (swap-and-pop shifts indices) silently deleting the wrong key.
   function removeAuthKey(uint256 index, R1Key calldata expectedKey) external onlyEntryPointOrSelf {
     uint256 len = authKeys.length;
-    if (index >= len) revert AuthKeyIndexOutOfBounds();
-    if (len == 1) revert CannotRemoveLastKey();
+    if (index >= len) revert Errors.OxideAccount__AuthKeyIndexOutOfBounds();
+    if (len == 1) revert Errors.OxideAccount__CannotRemoveLastKey();
 
     R1Key memory removed = authKeys[index].key;
-    if (removed.qx != expectedKey.qx || removed.qy != expectedKey.qy) revert AuthKeyMismatch();
+    if (removed.qx != expectedKey.qx || removed.qy != expectedKey.qy) revert Errors.OxideAccount__AuthKeyMismatch();
     uint256 lastIndex = len - 1;
     if (index != lastIndex) {
       authKeys[index] = authKeys[lastIndex];

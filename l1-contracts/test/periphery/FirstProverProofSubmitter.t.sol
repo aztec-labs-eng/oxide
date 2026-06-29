@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 
 import {FirstProverProofSubmitter} from "@periphery/FirstProverProofSubmitter.sol";
 import {Pool} from "@periphery/Pool.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 import {IRollup, PublicInputArgs, SubmitEpochRootProofArgs} from "@aztec/core/interfaces/IRollup.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
@@ -204,7 +205,7 @@ contract FirstProverProofSubmitterTest is Test {
     _wirePartialCaseB();
     rollup.setProvenCheckpointNumber(END);
 
-    vm.expectRevert(abi.encodeWithSelector(Pool.CheckpointAlreadyProven.selector, END, END));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CheckpointAlreadyProven.selector, END, END));
     submitter.submitEpochRootProof(_buildArgs());
   }
 
@@ -237,7 +238,7 @@ contract FirstProverProofSubmitterTest is Test {
     _wirePartialCaseA();
     rollup.setProvenCheckpointNumber(END);
 
-    vm.expectRevert(abi.encodeWithSelector(Pool.CheckpointAlreadyProven.selector, END, END));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CheckpointAlreadyProven.selector, END, END));
     submitter.submitEpochRootProof(_buildArgs());
   }
 
@@ -250,7 +251,7 @@ contract FirstProverProofSubmitterTest is Test {
     _wirePartialCaseB();
     rollup.setProvenCheckpointNumber(END - 1);
 
-    vm.expectRevert(abi.encodeWithSelector(Pool.CheckpointNotJustProven.selector, END, END - 1));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__CheckpointNotJustProven.selector, END, END - 1));
     submitter.submitEpochRootProof(_buildArgs());
   }
 

@@ -7,6 +7,7 @@ import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {Errors} from "@aztec/core/libraries/Errors.sol";
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {Errors as CoreErrors} from "@core/lib/Errors.sol";
 
 contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
   function _withdrawClaimData(WithdrawParams memory _p, bytes memory _sig) internal pure returns (bytes memory) {
@@ -91,7 +92,7 @@ contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
     p.checkpointNumber = p.checkpointNumber + 100;
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.UnknownCheckpoint.selector);
+    vm.expectRevert(CoreErrors.TEEPortal__UnknownCheckpoint.selector);
     _callAsPool(_withdrawClaimData(p, sig));
   }
 
@@ -103,7 +104,7 @@ contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
     (, uint256 unregisteredPk) = makeAddrAndKey("tee-unreg");
     bytes memory sig = _signTee(unregisteredPk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
+    vm.expectRevert(CoreErrors.TEEPortal__UnregisteredTEE.selector);
     _callAsPool(_withdrawClaimData(p, sig));
   }
 
@@ -119,7 +120,7 @@ contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
     p.epochNumber = portal.$freezeEpochNumber();
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.EpochAfterFreeze.selector);
+    vm.expectRevert(CoreErrors.TEEPortal__EpochAfterFreeze.selector);
     _callAsPool(_withdrawClaimData(p, sig));
   }
 
@@ -150,7 +151,7 @@ contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.NotFrozen.selector);
+    vm.expectRevert(CoreErrors.TEEPortal__NotFrozen.selector);
     _callAsPool(_refundClaimData(p, new bytes32[](0), sig));
   }
 
@@ -164,7 +165,7 @@ contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
     p.epochNumber = portal.$freezeEpochNumber() + 1;
     bytes memory sig = _signTee(teePk, _frozenRefundDigest(p));
 
-    vm.expectRevert(TEEPortal.EpochAfterFreeze.selector);
+    vm.expectRevert(CoreErrors.TEEPortal__EpochAfterFreeze.selector);
     _callAsPool(_refundClaimData(p, new bytes32[](0), sig));
   }
 
@@ -181,7 +182,7 @@ contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
     p.epochNumber = portal.$freezeEpochNumber() - 1;
     bytes memory sig = _signTee(teePk, _frozenRefundDigest(p));
 
-    vm.expectRevert(TEEPortal.EpochAfterFreeze.selector);
+    vm.expectRevert(CoreErrors.TEEPortal__EpochAfterFreeze.selector);
     _callAsPool(_refundClaimData(p, new bytes32[](0), sig));
   }
 
@@ -238,7 +239,7 @@ contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
   function test_GivenUnknownSelector_WhenConsumeProverClaimContext_ThenReverts() external givenPortalIsInitialized {
     bytes4 fake = bytes4(0xDEADBEEF);
     bytes memory data = abi.encodePacked(fake);
-    vm.expectRevert(abi.encodeWithSelector(TEEPortal.UnsupportedOperation.selector, fake));
+    vm.expectRevert(abi.encodeWithSelector(CoreErrors.TEEPortal__UnsupportedOperation.selector, fake));
     _callAsPool(data);
   }
 
@@ -247,7 +248,7 @@ contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
     // only path that can mark a withdrawalId as prover-claim-spent is a Pool prover-claim call
     // that actually pays out.
     bytes memory data = abi.encodePacked(ITEEPortal.withdraw.selector);
-    vm.expectRevert(TEEPortal.NotPool.selector);
+    vm.expectRevert(CoreErrors.TEEPortal__NotPool.selector);
     portal.consumeProverClaimContext(data);
   }
 
@@ -265,7 +266,9 @@ contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
 
     _callAsPool(_withdrawClaimData(p, sig));
 
-    vm.expectRevert(abi.encodeWithSelector(TEEPortal.WithdrawalProverClaimAlreadyMade.selector, p.withdrawalId));
+    vm.expectRevert(
+      abi.encodeWithSelector(CoreErrors.TEEPortal__WithdrawalProverClaimAlreadyMade.selector, p.withdrawalId)
+    );
     _callAsPool(_withdrawClaimData(p, sig));
   }
 
@@ -285,7 +288,9 @@ contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
     _callAsPool(_withdrawClaimData(p, sig));
 
     p.leafIndex = 11;
-    vm.expectRevert(abi.encodeWithSelector(TEEPortal.WithdrawalProverClaimAlreadyMade.selector, p.withdrawalId));
+    vm.expectRevert(
+      abi.encodeWithSelector(CoreErrors.TEEPortal__WithdrawalProverClaimAlreadyMade.selector, p.withdrawalId)
+    );
     _callAsPool(_withdrawClaimData(p, sig));
   }
 
@@ -312,7 +317,9 @@ contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
 
     _callAsPool(_refundClaimData(p, frozenPath, sig));
 
-    vm.expectRevert(abi.encodeWithSelector(TEEPortal.WithdrawalProverClaimAlreadyMade.selector, p.withdrawalId));
+    vm.expectRevert(
+      abi.encodeWithSelector(CoreErrors.TEEPortal__WithdrawalProverClaimAlreadyMade.selector, p.withdrawalId)
+    );
     _callAsPool(_refundClaimData(p, frozenPath, sig));
   }
 
