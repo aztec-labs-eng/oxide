@@ -348,9 +348,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   }
 
   /**
-   * @notice Refund directly from notes proven against the frozen archive.
-   * @dev Public inputs are encoded for the Noir verifier as
-   *      `[chain_id, rollup_version, l2_portal, archive, amount, recipient, nullifier_0, ..., nullifier_n]`.
+   * @notice Refund notes that were not spend before rollup freeze.
    */
   function refundFrozenNotes(ITEEPortal.RefundFrozenNotesArgs calldata _args) external override(ITEEPortal) {
     _enforceDirectCallRule(_args.processorTip);
@@ -371,16 +369,17 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     bytes32[] memory publicInputs = new bytes32[](OxideConstants.FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(ROLLUP_VERSION);
-    publicInputs[2] = $l2Portal;
-    publicInputs[3] = $freezeArchive;
-    publicInputs[4] = bytes32(_args.amount);
-    publicInputs[5] = bytes32(_args.processorTip);
-    publicInputs[6] = bytes32(uint256(uint160(_args.recipient)));
+    publicInputs[2] = bytes32(uint256(uint160(address(this))));
+    publicInputs[3] = $l2Portal;
+    publicInputs[4] = $freezeArchive;
+    publicInputs[5] = bytes32(_args.amount);
+    publicInputs[6] = bytes32(_args.processorTip);
+    publicInputs[7] = bytes32(uint256(uint160(_args.recipient)));
 
     for (uint256 i = 0; i < _args.nullifiers.length; i++) {
       bytes32 nullifier = _args.nullifiers[i];
       require(nullifier != bytes32(0), Errors.TEEPortal__ZeroRefundNullifier());
-      publicInputs[i + 7] = nullifier;
+      publicInputs[i + 8] = nullifier;
       require(!$isRefundNullifierSpent[nullifier], Errors.TEEPortal__RefundNullifierAlreadySpent(nullifier));
       $isRefundNullifierSpent[nullifier] = true;
     }

@@ -23,7 +23,7 @@ library OxideConstants {
   bytes32 internal constant PORTAL_CONSTANT_SECRET_HASH = bytes32(0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250);
   uint128 internal constant TX_AMOUNT_CAP = 0x878678326eac900000;
   uint32 internal constant MAX_FROZEN_NOTES_PER_REFUND = 10;
-  uint32 internal constant FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT = 17;
+  uint32 internal constant FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT = 18;
   uint32 internal constant FROZEN_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT = 8;
   uint32 internal constant UNPROCESSED_DEPOSIT_REFUND_PUBLIC_INPUT_COUNT = 10;
   bytes32 internal constant TEE_NOTES_DA_TAG = bytes32(0x002da4ca97167f5608c57375964bf40672ce4a4a58c62e4e8461f793a0d5dac8);

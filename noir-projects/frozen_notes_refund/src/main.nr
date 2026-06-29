@@ -50,6 +50,7 @@ fn main(
     // ===== Public inputs =====
     chain_id: pub Field,
     rollup_version: pub Field,
+    l1_portal: pub EthAddress,
     l2_token: pub AztecAddress,
     frozen_archive_root: pub Field,
     amount: pub u128,
@@ -63,11 +64,11 @@ fn main(
     block_header_archive_sibling_path: [Field; ARCHIVE_HEIGHT],
     notes: [InputNote; MAX_FROZEN_NOTES_PER_REFUND],
 ) -> pub [Field; MAX_FROZEN_NOTES_PER_REFUND] {
-    // `chain_id` and `rollup_version` are not used elsewhere in the circuit. Bind them so they're covered
-    // by the proof's public-input vector (and hence by the TEE-signed digest the L1 portal verifies);
-    // replay protection across chains and rollup versions is enforced on the L1 side.
+    // The following are not used elsewhere in the circuit so we "bind them to local variables" so they're covered by
+    // the proof's public-input vector
     let _bound_chain_id = chain_id;
     let _bound_rollup_version = rollup_version;
+    let _bound_l1_portal = l1_portal;
 
     assert(processor_tip <= amount, "processor_tip exceeds refund amount");
 

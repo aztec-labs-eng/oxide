@@ -72,6 +72,7 @@ export class RefundInputNote {
 export interface FrozenNotesRefundProofInput {
   chainId: bigint;
   rollupVersion: bigint;
+  l1Portal: EthAddress;
   l2Token: AztecAddress;
   archiveRoot: Fr;
   amount: bigint;
