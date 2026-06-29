@@ -2,6 +2,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 
 import {
   CreateSecretCommand,
+  DescribeSecretCommand,
   GetSecretValueCommand,
   PutSecretValueCommand,
   SecretsManagerClient,
@@ -60,19 +61,44 @@ export async function run(): Promise<void> {
   console.log('\nFund the printed EOAs (deployer/record-owner/bundler need gas) and deposit the Paymaster stake.');
 }
 
-/** Write `value` only when the slot is currently empty; create the slot if it does not exist yet. */
+/**
+ * Write `value` only when the slot has no value yet; leave a populated slot untouched (never rotate).
+ * The slot normally already exists (Terraform creates it empty), so `PutSecretValue` is the usual
+ * path; `CreateSecret` only fires when the secret is genuinely absent. `GetSecretValue` can't tell
+ * "absent" from "exists but value-less" (both throw ResourceNotFoundException), so `DescribeSecret` —
+ * which succeeds on a value-less slot — decides which it is.
+ */
 async function seedIfEmpty(secrets: SecretsManagerClient, id: string, value: string): Promise<boolean> {
+  if (!(await secretExists(secrets, id))) {
+    await secrets.send(new CreateSecretCommand({ Name: id, SecretString: value }));
+    return true;
+  }
+  if (await hasValue(secrets, id)) {
+    return false;
+  }
+  await secrets.send(new PutSecretValueCommand({ SecretId: id, SecretString: value }));
+  return true;
+}
+
+async function secretExists(secrets: SecretsManagerClient, id: string): Promise<boolean> {
   try {
-    const res = await secrets.send(new GetSecretValueCommand({ SecretId: id }));
-    if (res.SecretString?.trim()) {
-      return false;
-    }
-    await secrets.send(new PutSecretValueCommand({ SecretId: id, SecretString: value }));
+    await secrets.send(new DescribeSecretCommand({ SecretId: id }));
     return true;
   } catch (err: unknown) {
     if (isSecretNotFound(err)) {
-      await secrets.send(new CreateSecretCommand({ Name: id, SecretString: value }));
-      return true;
+      return false;
+    }
+    throw err;
+  }
+}
+
+async function hasValue(secrets: SecretsManagerClient, id: string): Promise<boolean> {
+  try {
+    const res = await secrets.send(new GetSecretValueCommand({ SecretId: id }));
+    return Boolean(res.SecretString?.trim());
+  } catch (err: unknown) {
+    if (isSecretNotFound(err)) {
+      return false; // slot exists but has no value yet
     }
     throw err;
   }

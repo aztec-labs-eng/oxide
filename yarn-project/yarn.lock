@@ -5459,6 +5459,7 @@ __metadata:
     "@oxide/noir-contracts.js": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
     "@oxide/oxide-lib": "workspace:^"
+    "@oxide/resolver-lib": "workspace:^"
     "@oxide/tee-enclave": "workspace:^"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"

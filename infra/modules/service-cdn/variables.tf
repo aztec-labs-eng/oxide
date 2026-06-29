@@ -8,8 +8,13 @@ variable "name" {
 }
 
 variable "origin_domain" {
-  description = "DNS name of the ALB origin CloudFront forwards to (e.g. the public resolver ALB's dns_name)."
+  description = "DNS name of the origin CloudFront forwards to (the service host's EIP public DNS)."
   type        = string
+}
+
+variable "origin_http_port" {
+  description = "TCP port CloudFront connects to on the origin over plain HTTP. Must match the service's listen port (no default — it has to track the service, not a convention)."
+  type        = number
 }
 
 variable "tags" {

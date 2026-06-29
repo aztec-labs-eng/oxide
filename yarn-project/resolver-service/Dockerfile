@@ -22,6 +22,7 @@ RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 # Yarn workspace skeleton — every workspace's package.json must be visible so
 # `yarn install --immutable` resolves the same graph the lockfile was built from.
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
+COPY yarn-project/account-service/package.json /repo/yarn-project/account-service/package.json
 COPY yarn-project/atlatl-js/package.json /repo/yarn-project/atlatl-js/package.json
 COPY yarn-project/atlatl-oxide/package.json /repo/yarn-project/atlatl-oxide/package.json
 COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
@@ -47,7 +48,9 @@ COPY yarn-project/noir-contracts.js /repo/yarn-project/noir-contracts.js
 COPY yarn-project/resolver-service /repo/yarn-project/resolver-service
 COPY noir-projects /repo/noir-projects
 
-# Install, build, then prune node_modules.
+# Install, then build the dependency chain. noir-contracts.js codegen (`yarn generate` → aztec:builder
+# → bb) needs a full CRS and is a host/bootstrap concern, so we don't regenerate it here: its prebuilt
+# `src/` + `artifacts/` are copied in (only `dest/` is .dockerignored), and we just `tsc`-compile them.
 RUN cd yarn-project && \
     yarn install --immutable && \
     yarn workspace @oxide/oxide-lib build && \
@@ -56,7 +59,7 @@ RUN cd yarn-project && \
     yarn workspace @oxide/oxide-client build && \
     yarn workspace @oxide/resolver-lib build && \
     yarn workspace @oxide/resolver-proof build && \
-    yarn workspace @oxide/noir-contracts.js build && \
+    (cd noir-contracts.js && ../node_modules/.bin/tsc -p tsconfig.json) && \
     yarn workspace @oxide/resolver-service build && \
     yarn workspaces focus @oxide/resolver-service --production
 

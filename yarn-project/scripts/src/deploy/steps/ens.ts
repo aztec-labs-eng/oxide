@@ -10,19 +10,31 @@ import { EnvState } from '../../lib/env_state.js';
 import type { StepOpts } from '../cli_args.js';
 
 /**
- * Points the env's ENS name at our Registry, as the name owner (the deployer key). Sets the Registry
- * as the node's resolver and relies on ENSIP-10 wildcard resolution for every subname. Idempotent:
- * a no-op once the node already resolves to our Registry.
+ * Points the env's ENS name at our Registry, as the name owner (the deployer key), then relies on
+ * ENSIP-10 wildcard resolution for every subname. Idempotent: a no-op once the name already resolves
+ * to our Registry.
  *
- * `--ens-domain <name>` + `--ens-registry <addr>` persist the env's ENS config to shared SSM on first
- * run; thereafter they're read back from there. The setResolver ABI matches the standard ENS registry
- * (`setResolver(bytes32 node, address resolver)`); confirm it against the v2 registry that governs the
- * target name before a real run.
+ * `--ens-version` selects the ENS generation:
+ *   v1 (default): the classic flat ENS registry / NameWrapper. `setResolver(bytes32 node, address)`
+ *     keyed by the name's namehash; `--ens-registry` is the ENS registry (or the NameWrapper if wrapped).
+ *   v2: the ENS v2 per-name registry (e.g. app.ens.dev on Sepolia). Names are ERC-1155 tokens, so the
+ *     resolver is set with `setResolver(uint256 id, address)` keyed by the label's token id
+ *     (`findTokenId(label)`); `--ens-registry` is the v2 registry that holds the name. v2 currently
+ *     handles a direct child of that registry's parent (a 2LD like `<label>.eth`).
+ *
+ * `--ens-domain <name>` + `--ens-registry <addr>` (+ optional `--ens-version`) persist the env's ENS
+ * config to shared SSM on first run; thereafter they're read back from there.
  */
 
-const ENS_REGISTRY_ABI = parseAbi([
+const ENS_V1_ABI = parseAbi([
   'function setResolver(bytes32 node, address resolver)',
   'function resolver(bytes32 node) view returns (address)',
+]);
+
+const ENS_V2_ABI = parseAbi([
+  'function findTokenId(string label) view returns (uint256)',
+  'function getResolver(string label) view returns (address)',
+  'function setResolver(uint256 id, address resolver)',
 ]);
 
 export async function run(opts?: StepOpts): Promise<void> {
@@ -34,8 +46,9 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const domainFlag = parseStringFlag(process.argv, 'ens-domain');
   const registryFlag = parseStringFlag(process.argv, 'ens-registry');
+  const versionFlag = parseStringFlag(process.argv, 'ens-version');
   if (domainFlag && registryFlag) {
-    await state.writeEnsConfig(domainFlag, getAddress(registryFlag));
+    await state.writeEnsConfig(domainFlag, getAddress(registryFlag), versionFlag);
   }
 
   const ourRegistry = await state.getRegistry();
@@ -49,35 +62,71 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.l1RpcUrl(),
     state.deployerKey(),
   ]);
+  const version = versionFlag ?? (await state.getEnsVersion()) ?? 'v1';
+  if (version !== 'v1' && version !== 'v2') {
+    throw new Error(`--ens-version must be 'v1' or 'v2', got '${version}'.`);
+  }
 
-  const node = namehash(domain);
   const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
+  const owner = privateKeyToAccount(deployerKey as Hex);
+  const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
+  const registry = getAddress(ensRegistry);
+  const target = getAddress(ourRegistry);
 
-  const current = (await publicClient.readContract({
-    address: ensRegistry as Address,
-    abi: ENS_REGISTRY_ABI,
-    functionName: 'resolver',
-    args: [node],
-  })) as Address;
-  await state.setEnsNode(node);
+  // namehash is version-agnostic; record it for clients/discovery regardless of how we set the resolver.
+  await state.setEnsNode(namehash(domain));
 
-  if (getAddress(current) === getAddress(ourRegistry)) {
-    console.log(`ENS node for ${domain} already resolves to ${ourRegistry}.`);
+  if (version === 'v1') {
+    const current = (await publicClient.readContract({
+      address: registry,
+      abi: ENS_V1_ABI,
+      functionName: 'resolver',
+      args: [namehash(domain)],
+    })) as Address;
+    if (getAddress(current) === target) {
+      console.log(`ENS (v1) ${domain} already resolves to ${target}.`);
+      return;
+    }
+    console.error(`Setting v1 resolver for ${domain} -> ${target} as ${owner.address}`);
+    const hash = await wallet.writeContract({
+      address: registry,
+      abi: ENS_V1_ABI,
+      functionName: 'setResolver',
+      args: [namehash(domain), target],
+    });
+    await publicClient.waitForTransactionReceipt({ hash });
+    console.error(`setResolver confirmed (${hash}).`);
     return;
   }
 
-  const owner = privateKeyToAccount(deployerKey as Hex);
-  const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
-  console.error(`Setting resolver for ${domain} (node ${node}) -> ${ourRegistry} as owner ${owner.address}`);
+  // v2: the per-name registry keys the resolver by the label's token id.
+  const label = domain.split('.')[0];
+  const current = (await publicClient.readContract({
+    address: registry,
+    abi: ENS_V2_ABI,
+    functionName: 'getResolver',
+    args: [label],
+  })) as Address;
+  if (getAddress(current) === target) {
+    console.log(`ENS (v2) ${domain} already resolves to ${target}.`);
+    return;
+  }
+  const id = (await publicClient.readContract({
+    address: registry,
+    abi: ENS_V2_ABI,
+    functionName: 'findTokenId',
+    args: [label],
+  })) as bigint;
+  console.error(`Setting v2 resolver for ${domain} (label '${label}', id ${id}) -> ${target} as ${owner.address}`);
   const hash = await wallet.writeContract({
-    address: ensRegistry as Address,
-    abi: ENS_REGISTRY_ABI,
+    address: registry,
+    abi: ENS_V2_ABI,
     functionName: 'setResolver',
-    args: [node, ourRegistry as Address],
+    args: [id, target],
   });
   await publicClient.waitForTransactionReceipt({ hash });
-  console.error(`setResolver confirmed (${hash}).`);
+  console.error(`setResolver (v2) confirmed (${hash}).`);
 }
 
 runAsScript(import.meta.url, run);

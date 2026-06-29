@@ -8,11 +8,11 @@ terraform {
   }
 }
 
-# CloudFront distribution fronting a public ALB origin, used to give an off-chain
-# service trusted HTTPS on the default *.cloudfront.net cert — no custom domain,
-# no ACM, no Route53. CloudFront terminates TLS at the edge and forwards plain
-# HTTP to the ALB (origin_protocol_policy = http-only); the ALB's SG admits only
-# CloudFront's origin-facing ranges, so the ALB has no direct-client bypass.
+# CloudFront distribution fronting an off-chain service, giving it trusted HTTPS on
+# the default *.cloudfront.net cert — no custom domain, no ACM, no Route53. CloudFront
+# terminates TLS at the edge and forwards plain HTTP to the origin (the service host's
+# EIP) on origin_http_port; the host SG admits only CloudFront's origin-facing ranges
+# on that port, so there is no direct-client bypass.
 #
 # Caching is disabled (CachingDisabled): the resolver gateway returns a fresh
 # per-(sender, data) response, so there is nothing cacheable. AllViewerExceptHostHeader
@@ -27,14 +27,14 @@ resource "aws_cloudfront_distribution" "this" {
   # checkov:skip=CKV_AWS_174:Default cert serves *.cloudfront.net, which fixes the minimum protocol version; a custom cert would let us raise it.
   # checkov:skip=CKV2_AWS_32:Response-headers policy (HSTS etc.) deferred; the gateway is an API origin, not a browser app.
   enabled     = true
-  comment     = "oxide ${var.name} (HTTPS front for the resolver ALB)"
+  comment     = "oxide ${var.name} (HTTPS front for the resolver service)"
   price_class = "PriceClass_100"
 
   origin {
     domain_name = var.origin_domain
-    origin_id   = "alb"
+    origin_id   = "host"
     custom_origin_config {
-      http_port              = 80
+      http_port              = var.origin_http_port
       https_port             = 443
       origin_protocol_policy = "http-only"
       origin_ssl_protocols   = ["TLSv1.2"]
@@ -42,7 +42,7 @@ resource "aws_cloudfront_distribution" "this" {
   }
 
   default_cache_behavior {
-    target_origin_id       = "alb"
+    target_origin_id       = "host"
     viewer_protocol_policy = "redirect-to-https"
     allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
     cached_methods         = ["GET", "HEAD"]

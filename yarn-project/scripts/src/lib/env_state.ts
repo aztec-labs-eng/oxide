@@ -180,9 +180,16 @@ export class EnvState {
   setEnsNode(node: string): Promise<unknown> {
     return this.put(this.sharedParam('ens-node'), node);
   }
-  async writeEnsConfig(domain: string, registry: string): Promise<void> {
+  /** ENS generation the env's name lives in: `v1` (classic registry/NameWrapper) or `v2` (per-name registry). */
+  getEnsVersion(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('ens-version'));
+  }
+  async writeEnsConfig(domain: string, registry: string, version?: string): Promise<void> {
     await this.put(this.sharedParam('ens-domain'), domain);
     await this.put(this.sharedParam('ens-registry'), registry);
+    if (version) {
+      await this.put(this.sharedParam('ens-version'), version);
+    }
   }
 
   // ── env contract addresses (read/write) ───────────────────────────────────────

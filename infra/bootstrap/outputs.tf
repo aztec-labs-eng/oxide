@@ -75,7 +75,7 @@ output "env_registry_json_url" {
   description = "Convenience URL for fetching <env>.json."
   # static-site exposes the CloudFront domain (no aliases are set on this
   # distribution), so reconstruct the registry's well-known path here.
-  value = "https://${module.env_registry_bucket.cloudfront_domain_name}/dev.json"
+  value = "https://${module.env_registry_bucket.cloudfront_domain_name}/${var.env_name}.json"
 }
 
 output "registration_ui_url" {

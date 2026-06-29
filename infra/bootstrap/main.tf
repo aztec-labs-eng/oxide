@@ -357,10 +357,10 @@ module "ecr" {
       description = "HTTP-to-VSOCK proxy bundle image."
     }
     (local.ecr_account_service_repo) = {
-      description = "account-service image (bundler + paymaster + domain signer). VPC-only."
+      description = "account-service image: bundler + paymaster + domain signer."
     }
     (local.ecr_resolver_service_repo) = {
-      description = "resolver-service image (ENS CCIP gateway + SIPA watcher). Public."
+      description = "resolver-service image: ENS CCIP gateway + SIPA watcher."
     }
   }
 
@@ -594,9 +594,10 @@ locals {
 # entrypoint clients (and the resolver-signup step) use. Single instance, so no
 # load balancer is needed — CloudFront reaches the one host by DNS.
 module "resolver_cdn" {
-  source        = "../modules/service-cdn"
-  name          = "resolver-${var.env_name}"
-  origin_domain = local.svc_host_public_dns
+  source           = "../modules/service-cdn"
+  name             = "resolver-${var.env_name}"
+  origin_domain    = local.svc_host_public_dns
+  origin_http_port = local.resolver_service_port
 }
 
 # Service host substrate: launch template + SG + host role/instance profile. No

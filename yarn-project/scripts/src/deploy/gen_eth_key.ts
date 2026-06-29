@@ -1,6 +1,7 @@
+import 'dotenv/config';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
-const privateKey = generatePrivateKey();
+const privateKey = (process.env.L1_PRIVATE_KEY as `0x${string}`) ?? generatePrivateKey();
 const account = privateKeyToAccount(privateKey);
 
 console.log(`Address:     ${account.address}`);
