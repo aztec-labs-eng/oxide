@@ -1,3 +1,5 @@
+import { Fr } from '@aztec/aztec.js/fields';
+
 import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 
@@ -44,12 +46,12 @@ async function main() {
   });
 
   console.log(`Depositing ${amount} on L1 to ${account.address}`);
+  const messageSecret = Fr.random();
   const {
     receipt: depositReceipt,
     txHash: depositTxHash,
-    messageSecret,
     event: depositEvent,
-  } = await l1Ops.deposit(portal, { recipient: account.address, amount }, { waitForReceipt: true });
+  } = await l1Ops.deposit(portal, { recipient: account.address, amount, messageSecret }, { waitForReceipt: true });
   console.log(`  deposit tx: ${depositTxHash} (block ${depositReceipt!.blockNumber})`);
 
   if (!depositEvent) {
