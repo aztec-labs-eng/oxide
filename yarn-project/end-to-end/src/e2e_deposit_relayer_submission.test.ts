@@ -334,7 +334,6 @@ async function deployDepositL1(
     },
     rate: 0n,
     globalLimit: MAX_UINT256,
-    txLimit: MAX_UINT256,
   });
 
   await portal.initialize(args.l2Publisher, { waitForReceipt: true });
