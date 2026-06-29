@@ -1,23 +1,21 @@
-import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
-import { TxHash } from '@aztec/stdlib/tx';
 
 import type { Hex } from 'viem';
 
-import { ObservedTx, PortalContext } from '../types.js';
+import { ObservedTx, PortalContext, TxRef } from '../types.js';
 
 export { PriceOracle } from '../price_oracle/index.js';
-export { Binding, ObservedTx, PortalContext, portalId } from '../types.js';
+export { Binding, ObservedTx, PortalContext, TxRef, portalId } from '../types.js';
 
 export interface DecodedMessage {
   content: Fr;
   operationSelector: Hex;
   processorTip: bigint;
   proverTip: bigint;
-  // There may be more than one withdrawal message in a transaction.
-  // This is the index of the message in the array of qualifying messages.
-  messageIndex: number;
+  // There may be more than one withdrawal for a portal in a transaction.
+  // This is the index of the withdrawal in the array of qualifying withdrawals.
+  withdrawalIndex: number;
 }
 
 export type BuildProcessDataResult =
@@ -41,7 +39,7 @@ export interface PortalAdaptor {
   decodeMessages(tx: ObservedTx, portal: PortalContext): DecodedMessage[] | Promise<DecodedMessage[]>;
   buildProcessData(
     tx: TxRef,
-    messageIndex: number,
+    withdrawalIndex: number,
     portal: PortalContext,
   ): BuildProcessDataResult | Promise<BuildProcessDataResult>;
 }
@@ -67,12 +65,18 @@ export interface PortalGasModel {
 }
 
 export interface BatchingPolicy {
-  // Minimum batch profit in the oracle's common quote currency. Default to config.BATCHING_POLICY__MIN_BATCH_PROFIT.
-  minBatchProfit: bigint;
-  // Minimum profit margin in basis points, measured against reward value. Default to config.BATCHING_POLICY__MIN_PROFIT_MARGIN_BPS.
-  minProfitMarginBps: bigint;
   // Minimum per-withdrawal processor reward, denominated in the portal token. Default to config.BATCHING_POLICY__MIN_PROCESSOR_REWARD.
   minProcessorReward: bigint;
+  // Minimum per-withdrawal profit, in the oracle's common quote currency. A withdrawal below this is excluded.
+  // Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT.
+  minWithdrawalProfit: bigint;
+  // Minimum per-withdrawal profit margin in basis points, measured against reward value.
+  // Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT_MARGIN_BPS.
+  minWithdrawalProfitMarginBps: bigint;
+  // Minimum batch profit in the oracle's common quote currency. Default to config.BATCHING_POLICY__MIN_BATCH_PROFIT.
+  minBatchProfit: bigint;
+  // Minimum batch profit margin in basis points, measured against reward value. Default to config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS.
+  minBatchProfitMarginBps: bigint;
 }
 
 export interface TransactionPolicy {
@@ -90,13 +94,6 @@ export interface PortalConfig {
 }
 
 export type JobStatus = 'discovered' | 'proven' | 'candidate';
-
-export interface TxRef {
-  epochNumber: EpochNumber;
-  checkpointNumber: CheckpointNumber;
-  blockNumber: BlockNumber;
-  txHash: TxHash;
-}
 
 export type WithdrawalJob =
   | {

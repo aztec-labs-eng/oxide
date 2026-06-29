@@ -116,7 +116,7 @@ describe('e2e_tipped_withdrawal', () => {
             signer: portal.signer,
             l2Token: portal.contract.address,
           },
-          { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0, prover, proofLength },
+          { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0, proofLength },
         );
         await portal.pool.processProverClaims(
           portal.portal.address,

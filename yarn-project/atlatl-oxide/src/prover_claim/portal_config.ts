@@ -5,11 +5,12 @@ import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
 import {
   ClaimPolicy,
   PortalContext,
+  ProverClaimPortalConfig,
   ProverPortalConfig,
   ProverPortalGasModel,
-} from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
+} from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 
-import { ProverClaimAdaptor } from './adaptor.js';
+import { ProverClaimAdaptor, ProverClaimAdaptorDeps, ProverClaimDiscoveryAdaptor } from './adaptor.js';
 import { gasModel as defaultGasModel } from './gas_model.js';
 
 export interface CreatePortalConfigOptions {
@@ -21,19 +22,28 @@ export interface CreatePortalConfigOptions {
   policy?: Partial<ClaimPolicy>;
 }
 
-export async function createPortalConfig(options: CreatePortalConfigOptions): Promise<ProverPortalConfig> {
+async function buildContext(options: CreatePortalConfigOptions): Promise<PortalContext> {
   const [l2Portal, token] = await Promise.all([options.portal.getL2Portal(), options.portal.getUnderlying()]);
+  return { l1Portal: options.portal.address, l2Portal, token, subsidyManager: options.subsidyManager };
+}
 
-  const context: PortalContext = {
-    l1Portal: options.portal.address,
-    l2Portal,
-    token,
-    subsidyManager: options.subsidyManager,
-  };
-
+/** Discovery-only config for the early-submit policy. */
+export async function createPortalConfig(options: CreatePortalConfigOptions): Promise<ProverPortalConfig> {
   return {
-    context,
-    adaptor: new ProverClaimAdaptor(),
+    context: await buildContext(options),
+    adaptor: new ProverClaimDiscoveryAdaptor(),
+    gasModel: { ...defaultGasModel, ...options.gasModel },
+    policy: options.policy,
+  };
+}
+
+/** Config for the claim collector: its adaptor can also assemble claims for submission. */
+export async function createClaimPortalConfig(
+  options: CreatePortalConfigOptions & { adaptorDeps: ProverClaimAdaptorDeps },
+): Promise<ProverClaimPortalConfig> {
+  return {
+    context: await buildContext(options),
+    adaptor: new ProverClaimAdaptor(options.adaptorDeps),
     gasModel: { ...defaultGasModel, ...options.gasModel },
     policy: options.policy,
   };

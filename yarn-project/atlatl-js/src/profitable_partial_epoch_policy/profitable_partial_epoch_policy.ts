@@ -5,10 +5,10 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
-import { Binding } from '../types.js';
+import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
+import { Binding, L1_TRANSACTION_GAS_CAP } from '../types.js';
 import * as config from './config.js';
 import { EpochProfitTracker } from './epoch_profit_tracker.js';
-import { ProverClaimDiscoverer } from './prover_claim_discoverer.js';
 import {
   CachedUnitPriceOracle,
   CachedUnitPriceOracleOptions,
@@ -29,6 +29,7 @@ export interface ProfitablePartialEpochPolicyCreateOptions {
   priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
   l1Client?: ViemClient;
   poolGasModel?: Partial<ProverPoolGasModel>;
+  batchGasLimit?: bigint;
   earlySubmitPolicy?: Partial<EarlySubmitPolicy>;
   rollupSubmitEpochProofGas?: bigint;
 }
@@ -66,13 +67,22 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
       portals: options.portals,
       priceOracle,
       l1Client: options.pool.client,
-      baseBatchGas: options.poolGasModel?.baseBatchGas ?? config.POOL_GAS_MODEL__BASE_BATCH_GAS,
-      perClaimGas: options.poolGasModel?.perClaimGas ?? config.POOL_GAS_MODEL__PER_CLAIM_GAS,
+      defaultClaimPolicy: {
+        minClaimProfit: config.CLAIM_POLICY__MIN_CLAIM_PROFIT,
+        minClaimProfitMarginBps: config.CLAIM_POLICY__MIN_CLAIM_PROFIT_MARGIN_BPS,
+        minBatchProfit: config.CLAIM_POLICY__MIN_BATCH_PROFIT,
+        minBatchProfitMarginBps: config.CLAIM_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS,
+        minProverReward: config.CLAIM_POLICY__MIN_PROVER_REWARD,
+      },
+      poolGasModel: {
+        baseBatchGas: config.POOL_GAS_MODEL__BASE_BATCH_GAS,
+        perClaimGas: config.POOL_GAS_MODEL__PER_CLAIM_GAS,
+        ...options.poolGasModel,
+      },
+      batchGasLimit: options.batchGasLimit ?? L1_TRANSACTION_GAS_CAP,
       minEpochProfit: options.earlySubmitPolicy?.minEpochProfit ?? config.EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT,
       minEpochProfitMarginBps:
         options.earlySubmitPolicy?.minEpochProfitMarginBps ?? config.EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT_MARGIN_BPS,
-      defaultMinClaimProfit: config.CLAIM_POLICY__MIN_CLAIM_PROFIT,
-      defaultMinClaimProfitMarginBps: config.CLAIM_POLICY__MIN_CLAIM_PROFIT_MARGIN_BPS,
       rollupSubmitEpochProofGas: options.rollupSubmitEpochProofGas ?? config.ROLLUP__SUBMIT_EPOCH_PROOF_GAS,
     });
   }

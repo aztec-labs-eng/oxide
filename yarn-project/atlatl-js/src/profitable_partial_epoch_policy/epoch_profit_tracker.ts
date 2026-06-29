@@ -2,7 +2,6 @@ import { INITIAL_CHECKPOINT_NUMBER, MAX_CHECKPOINTS_PER_EPOCH } from '@aztec/con
 import { RollupContract } from '@aztec/ethereum/contracts/rollup';
 import { ViemClient } from '@aztec/ethereum/types';
 import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
-import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { Checkpoint } from '@aztec/stdlib/checkpoint';
 
@@ -11,13 +10,15 @@ import { SubsidyManagerContract } from '@oxide/l1-contracts/subsidy_manager.js';
 
 import type { WatchContractEventReturnType } from 'viem';
 
+import { estimateBatchProfit } from '../prover_claim_lib/profit_estimator.js';
+import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
 import { portalId } from '../withdrawal_processor/types.js';
-import { ProverClaimDiscoverer } from './prover_claim_discoverer.js';
 import {
   ClaimPolicy,
   DiscoveredClaim,
   PartialProofDecision,
   PriceOracle,
+  ProverPoolGasModel,
   ProverPortalConfig,
   ProverProfitEstimate,
 } from './types.js';
@@ -37,13 +38,12 @@ export interface EpochProfitTrackerOptions {
   portals: ProverPortalConfig[];
   priceOracle: PriceOracle;
   l1Client: ViemClient;
+  defaultClaimPolicy: ClaimPolicy;
+  poolGasModel: ProverPoolGasModel;
   rollupSubmitEpochProofGas: bigint;
-  baseBatchGas: bigint;
-  perClaimGas: bigint;
+  batchGasLimit: bigint;
   minEpochProfit: bigint;
   minEpochProfitMarginBps: bigint;
-  defaultMinClaimProfit: bigint;
-  defaultMinClaimProfitMarginBps: bigint;
   log?: Logger;
 }
 
@@ -178,7 +178,19 @@ export class EpochProfitTracker {
     const portalEstimates = await Promise.all(
       byPortal.values().map(async portalClaims => {
         const portal = this.portals.get(portalClaims[0].portalId)!;
-        return await this.settlePortal(portal, portalClaims);
+        // TODO: Cache subsidy.
+        return await estimateBatchProfit({
+          portal,
+          claims: portalClaims,
+          subsidyManager: this.subsidyManagers.get(portalId(portal.context.l1Portal))!,
+          priceOracle: this.options.priceOracle,
+          policy: {
+            ...this.options.defaultClaimPolicy,
+            ...portal.policy,
+          },
+          poolGasModel: this.options.poolGasModel,
+          batchGasLimit: this.options.batchGasLimit,
+        });
       }),
     );
 
@@ -187,7 +199,7 @@ export class EpochProfitTracker {
         return {
           rewardValue: acc.rewardValue + estimate.rewardValue,
           batchGas: acc.batchGas + estimate.batchGas,
-          claimCount: acc.claimCount + estimate.claimCount,
+          claimCount: acc.claimCount + estimate.candidates.length,
         };
       },
       { rewardValue: 0n, batchGas: 0n, claimCount: 0 },
@@ -205,69 +217,8 @@ export class EpochProfitTracker {
     return { submit, estimate: { profit, rewardValue, gasCostValue, gas, claimCount } };
   }
 
-  /** Filter one portal's claims by per-claim profitability and total the batch reward + gas. */
-  private async settlePortal(
-    portal: ProverPortalConfig,
-    claims: DiscoveredClaim[],
-  ): Promise<{ rewardValue: bigint; batchGas: bigint; claimCount: number }> {
-    const subsidyManager = this.subsidyManagers.get(portalId(portal.context.l1Portal))!;
-    const token = portal.context.token;
-    const policy = this.resolveClaimPolicy(portal.policy);
-
-    let claimGas = 0n;
-    let totalReward = 0n;
-    let totalSubsidy = 0n;
-    let claimCount = 0;
-
-    for (const { operationGas, rewardContext } of claims) {
-      const subsidy = await subsidyManager.proverSubsidy(portal.context.l1Portal, rewardContext, totalSubsidy);
-      // TODO: Cache subsidy.
-      const reward = rewardContext.tip + subsidy;
-      if (reward === 0n) {
-        continue;
-      }
-      const gas = this.options.perClaimGas + portal.gasModel.subsidyGas + operationGas;
-      const [rewardValue, gasCostValue] = await Promise.all([this.tokenValue(token, reward), this.gasValue(gas)]);
-      const profit = rewardValue - gasCostValue;
-      if (profit < policy.minClaimProfit || profit * BPS_DENOMINATOR < rewardValue * policy.minClaimProfitMarginBps) {
-        continue;
-      }
-      claimGas += gas;
-      totalReward += reward;
-      totalSubsidy += subsidy;
-      claimCount += 1;
-    }
-
-    if (claimCount === 0) {
-      return { rewardValue: 0n, batchGas: 0n, claimCount };
-    }
-
-    let batchGas = this.options.baseBatchGas + claimGas;
-    if (totalSubsidy > 0n) {
-      batchGas += portal.gasModel.subsideReleaseFundsGas;
-    }
-    if (totalReward > totalSubsidy) {
-      batchGas += portal.gasModel.releaseFundsGas;
-    }
-
-    const rewardValue = await this.tokenValue(token, totalReward);
-
-    return { rewardValue, batchGas, claimCount };
-  }
-
-  private async tokenValue(token: EthAddress, amount: bigint): Promise<bigint> {
-    return await this.options.priceOracle.getTokenPrice(token, amount);
-  }
-
   private async gasValue(gas: bigint): Promise<bigint> {
     const gasCost = await this.options.priceOracle.getGasCost(gas);
     return await this.options.priceOracle.getNativeTokenPrice(gasCost);
-  }
-
-  private resolveClaimPolicy(policy?: Partial<ClaimPolicy>): ClaimPolicy {
-    return {
-      minClaimProfit: policy?.minClaimProfit ?? this.options.defaultMinClaimProfit,
-      minClaimProfitMarginBps: policy?.minClaimProfitMarginBps ?? this.options.defaultMinClaimProfitMarginBps,
-    };
   }
 }

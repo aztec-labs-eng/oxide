@@ -30,8 +30,8 @@ export interface ProfitablePartialEpochPublisherConfig {
   poolGasModel?: Partial<ProverPoolGasModel>;
   /** Epoch-level early-submit thresholds for the whole partial epoch. */
   earlySubmitPolicy?: Partial<EarlySubmitPolicy>;
-  /** Per-portal claim thresholds, applied to every portal. */
-  claimPolicy?: Partial<ClaimPolicy>;
+  /** Per-portal claim thresholds, aligned with `portalAddresses`. */
+  claimPolicies?: Partial<ClaimPolicy>[];
   rollupSubmitEpochProofGas?: bigint;
   fromBlock?: BlockNumber;
   pollingIntervalMS?: number;
@@ -49,11 +49,11 @@ export class ProfitablePartialEpochPublisher {
     const proverNode = createSafeJsonRpcClient(`${config.nodeUrl}/prover`, ProverNodeApiSchema);
 
     const portals = await Promise.all(
-      config.portalAddresses.map(address =>
+      config.portalAddresses.map((address, i) =>
         createPortalConfig({
           portal: new TEEPortalContract(config.l1Client, address),
           subsidyManager: config.subsidyManagerAddress,
-          policy: config.claimPolicy,
+          policy: config.claimPolicies?.[i],
         }),
       ),
     );
