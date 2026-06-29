@@ -138,7 +138,7 @@ Watchers are running promises. They maintain chain cursors and persist the minim
 
 The submitter controls access to the L1 signer. It pulls pending work, revalidates it against current chain state, simulates the exact transaction, signs locally or through a remote signer, broadcasts, and records the result.
 
-Submission can be disabled without stopping the relayer (`DISABLE_SUBMISSION`). When submission is disabled, deposit watchers keep scanning and evaluating sweeps but do not sign or broadcast. Withdrawals mode does not start the processor while submission is disabled (the Atlatl pipeline couples discovery and broadcast);
+Submission can be disabled without stopping the relayer (`DISABLE_SUBMISSION`). When submission is disabled, relayer keep scanning and evaluating sweeps but do not sign or broadcast. Withdrawals mode does not start the processor while submission is disabled (the Atlatl pipeline couples discovery and broadcast);
 
 Submitter can be built to support multiple L1 EOAs (similar to aztec-packages L1 Publishers) OR can use external nonce management to allow a single EOA to send multiple TXs in the same L1 slot.
 
