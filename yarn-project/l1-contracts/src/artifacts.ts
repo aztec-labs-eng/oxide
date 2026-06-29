@@ -18,6 +18,7 @@ export { MockNitroValidatorAbi, MockNitroValidatorBytecode } from './abis/MockNi
 export { OxideTestERC20Abi, OxideTestERC20Bytecode } from './abis/OxideTestERC20.js';
 export { NitroValidatorAbi, NitroValidatorBytecode } from './abis/NitroValidator.js';
 export { PoolAbi, PoolBytecode } from './abis/Pool.js';
+export { FirstProverProofSubmitterAbi, FirstProverProofSubmitterBytecode } from './abis/FirstProverProofSubmitter.js';
 export { DepositFeeStoreAbi, DepositFeeStoreBytecode } from './abis/DepositFeeStore.js';
 export { SubsidyManagerAbi, SubsidyManagerBytecode } from './abis/SubsidyManager.js';
 export { TEEPortalAbi, TEEPortalBytecode } from './abis/TEEPortal.js';

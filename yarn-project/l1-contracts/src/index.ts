@@ -17,6 +17,8 @@ export {
   NitroValidatorBytecode,
   PoolAbi,
   PoolBytecode,
+  FirstProverProofSubmitterAbi,
+  FirstProverProofSubmitterBytecode,
   DepositFeeStoreAbi,
   DepositFeeStoreBytecode,
   SubsidyManagerAbi,
@@ -35,6 +37,7 @@ export {
   deployDepositFeeStore,
   deployNitroValidator,
   deployPool,
+  deployFirstProverProofSubmitter,
   deploySubsidyManager,
   deployTeePortal,
 } from './deploy/index.js';
