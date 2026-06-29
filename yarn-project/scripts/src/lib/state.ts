@@ -53,7 +53,15 @@ export interface AztecWiring {
  */
 export const HOST_OUTPUT_KEYS = ['enclave-url', 'pcr0'] as const;
 export const L2_OPERATOR_KEYS = ['l2-operator-account', 'l2-operator-account-secret'] as const;
-export const L1_L2_OUTPUT_KEYS = ['portal', 'verifiers', 'aztec-wiring', 'l2-token'] as const;
+export const L1_L2_OUTPUT_KEYS = [
+  'portal',
+  'pool',
+  'subsidy-manager',
+  'verifiers',
+  'aztec-wiring',
+  'l2-token',
+  'l2-publisher',
+] as const;
 
 /**
  * The one-time per-version seed inputs `seed` writes before a version's first deploy — the values a
@@ -78,7 +86,9 @@ export interface CachedL2Operator {
 /** The full deployment tuple the env-registry step publishes (version outputs + shared L1 handles). */
 export interface VersionDeployment {
   portal: string;
+  pool: string;
   l2Token: string;
+  l2Publisher: string;
   frozenNotesRefundVerifier: string;
   frozenDepositRefundVerifier: string;
   unprocessedDepositRefundVerifier: string;
@@ -384,6 +394,27 @@ export class VersionState {
     return this.put(this.versionParam('l2-token'), address);
   }
 
+  /** The version's Atlatl Pool — the resolver record is re-pointed at this once the version exists. */
+  getPool(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('pool'));
+  }
+  setPool(address: string): Promise<void> {
+    return this.put(this.versionParam('pool'), address);
+  }
+  getSubsidyManager(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('subsidy-manager'));
+  }
+  setSubsidyManager(address: string): Promise<void> {
+    return this.put(this.versionParam('subsidy-manager'), address);
+  }
+  /** The version's L2 Publisher (AztecAddress) — resolver-service publishes funded SIPAs through it. */
+  getL2Publisher(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('l2-publisher'));
+  }
+  setL2Publisher(address: string): Promise<void> {
+    return this.put(this.versionParam('l2-publisher'), address);
+  }
+
   getPcr0(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('pcr0'));
   }
@@ -456,23 +487,38 @@ export class VersionState {
   // ── Aggregate deployment tuple (for the env-registry step) ───────────────────
 
   async readDeployment(): Promise<VersionDeployment> {
-    const [portal, l2Token, verifiers, pcr0, enclaveUrl, wiring, token, certManager, nitroValidator] =
-      await Promise.all([
-        this.getRequired(this.versionParam('portal')),
-        this.getRequired(this.versionParam('l2-token')),
-        this.getRequired(this.versionParam('verifiers')),
-        this.getRequired(this.versionParam('pcr0')),
-        this.getRequired(this.versionParam('enclave-url')),
-        this.getRequired(this.versionParam('aztec-wiring')),
-        this.token(),
-        this.certManager(),
-        this.nitroValidator(),
-      ]);
+    const [
+      portal,
+      pool,
+      l2Token,
+      l2Publisher,
+      verifiers,
+      pcr0,
+      enclaveUrl,
+      wiring,
+      token,
+      certManager,
+      nitroValidator,
+    ] = await Promise.all([
+      this.getRequired(this.versionParam('portal')),
+      this.getRequired(this.versionParam('pool')),
+      this.getRequired(this.versionParam('l2-token')),
+      this.getRequired(this.versionParam('l2-publisher')),
+      this.getRequired(this.versionParam('verifiers')),
+      this.getRequired(this.versionParam('pcr0')),
+      this.getRequired(this.versionParam('enclave-url')),
+      this.getRequired(this.versionParam('aztec-wiring')),
+      this.token(),
+      this.certManager(),
+      this.nitroValidator(),
+    ]);
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const w = JSON.parse(wiring) as AztecWiring;
     return {
       portal,
+      pool,
       l2Token,
+      l2Publisher,
       frozenNotesRefundVerifier: v.frozenNotes,
       frozenDepositRefundVerifier: v.frozenDeposit,
       unprocessedDepositRefundVerifier: v.unprocessedDeposit,

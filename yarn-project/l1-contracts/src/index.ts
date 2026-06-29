@@ -98,6 +98,7 @@ export {
   resolverSignup,
   resolveName,
   resolveWithProof,
+  updateResolverDepositPool,
   userSignup,
 } from './registry.js';
 export type {

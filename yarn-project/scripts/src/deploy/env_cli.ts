@@ -1,11 +1,9 @@
-import { spawnSync } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { type DeployEnv, isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { EnvState } from '../lib/env_state.js';
+import { stageServices } from '../lib/stage_services.js';
 import { run as ensStep } from './steps/ens.js';
 import { run as envL1Step } from './steps/env_l1.js';
 import { run as envPublishStep } from './steps/env_publish.js';
@@ -21,82 +19,15 @@ import { run as resolverSignupStep } from './steps/resolver_signup.js';
  * Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services, 05-publish.
  *
  * Prerequisites (run with admin creds, NOT the deploy role): the bootstrap + `seed_env_keys` +
- * `seed-secrets.sh`. The resolver-service process is NOT started here — it boots at the first
- * version deploy, which supplies its publisher block.
+ * `seed-secrets.sh`. The resolver-service process is NOT started here — it is staged disabled and
+ * boots at the per-version resolver cutover, which supplies its publisher block.
  */
-
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
-const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
 
 const ENV_STEPS = ['01-contracts', '02-ens', '03-resolver-signup', '04-services', '05-publish'] as const;
 type EnvStep = (typeof ENV_STEPS)[number];
 
 function log(msg: string): void {
   process.stderr.write(`${msg}\n`);
-}
-
-function runShellStep(script: string, env: NodeJS.ProcessEnv): void {
-  const result = spawnSync('bash', [path.join(DEPLOY_DIR, script)], { stdio: 'inherit', env });
-  if (result.status !== 0) {
-    throw new Error(`${script} failed (exit ${result.status ?? 'signal ' + result.signal}).`);
-  }
-}
-
-/** Resolve every input the service-staging shell step needs (addresses + secrets) and run it. */
-async function runServices(state: EnvState, force: boolean): Promise<void> {
-  const contracts = await state.getContracts();
-  if (!contracts) {
-    throw new Error('no env contracts recorded — run 01-contracts first.');
-  }
-  const [
-    accountUri,
-    resolverUri,
-    launchTemplateId,
-    eipAllocationId,
-    chainId,
-    l1RpcUrl,
-    depositToken,
-    paymasterSignerKey,
-    domainOwnerKey,
-    bundlerKey,
-    resolverCircuitKey,
-  ] = await Promise.all([
-    state.ecrAccountServiceUri(),
-    state.ecrResolverServiceUri(),
-    state.svcHostLaunchTemplateId(),
-    state.svcHostEipAllocationId(),
-    state.chainId(),
-    state.l1RpcUrl(),
-    state.token(),
-    state.paymasterSignerKey(),
-    state.domainOwnerKey(),
-    state.bundlerKey(),
-    state.resolverCircuitKey(),
-  ]);
-
-  runShellStep('env-services-stage.sh', {
-    ...process.env,
-    ENV_NAME: state.env,
-    FORCE: force ? 'true' : 'false',
-    ACCOUNT_SERVICE_URI: accountUri,
-    RESOLVER_SERVICE_URI: resolverUri,
-    LAUNCH_TEMPLATE_ID: launchTemplateId,
-    EIP_ALLOCATION_ID: eipAllocationId,
-    // account-service env (started at env time).
-    OXIDE_ACCOUNT_CHAIN_ID: chainId,
-    OXIDE_ACCOUNT_L1_RPC_URL: l1RpcUrl,
-    OXIDE_ACCOUNT_PAYMASTER: contracts.paymaster,
-    OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY: paymasterSignerKey,
-    OXIDE_ACCOUNT_REGISTRY: contracts.registry,
-    OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY: domainOwnerKey,
-    OXIDE_ACCOUNT_FACTORY: contracts.accountFactory,
-    OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY: bundlerKey,
-    // resolver-service env (version-independent half only; staged disabled until a version starts it).
-    OXIDE_RESOLVER_PRIVATE_KEY: resolverCircuitKey,
-    OXIDE_RESOLVER_REGISTRY_ADDRESS: contracts.registry,
-    OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
-    OXIDE_RESOLVER_DEPOSIT_TOKENS: depositToken,
-  });
 }
 
 async function runStep(step: EnvStep, env: DeployEnv, force: boolean, state: EnvState): Promise<void> {
@@ -112,7 +43,8 @@ async function runStep(step: EnvStep, env: DeployEnv, force: boolean, state: Env
       await resolverSignupStep(opts);
       break;
     case '04-services':
-      await runServices(state, force);
+      // No publisher block: resolver-service is staged disabled until a version's cutover starts it.
+      await stageServices(state, { force });
       break;
     case '05-publish':
       await envPublishStep(opts);

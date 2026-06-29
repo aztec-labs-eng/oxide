@@ -34,6 +34,8 @@ const MANIFEST_REL = 'out/oxide-deploy-manifest.json';
 
 interface DeployManifest {
   portal: string;
+  pool: string;
+  subsidyManager: string;
   frozenNotes: string;
   frozenDeposit: string;
   unprocessedDeposit: string;
@@ -159,6 +161,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     const manifest = readManifest();
 
     await state.setPortal(manifest.portal);
+    await state.setPool(manifest.pool);
+    await state.setSubsidyManager(manifest.subsidyManager);
     await state.setVerifiers({
       frozenNotes: manifest.frozenNotes,
       frozenDeposit: manifest.frozenDeposit,
@@ -202,7 +206,14 @@ function readManifest(): DeployManifest {
   } catch (err: unknown) {
     throw new Error(`could not read deploy manifest at ${manifestPath}: ${(err as Error).message}`);
   }
-  for (const field of ['portal', 'frozenNotes', 'frozenDeposit', 'unprocessedDeposit'] as const) {
+  for (const field of [
+    'portal',
+    'pool',
+    'subsidyManager',
+    'frozenNotes',
+    'frozenDeposit',
+    'unprocessedDeposit',
+  ] as const) {
     if (!parsed[field] || !/^0x[0-9a-fA-F]{40}$/.test(parsed[field]!)) {
       throw new Error(`deploy manifest ${manifestPath} missing/invalid '${field}': ${parsed[field]}`);
     }

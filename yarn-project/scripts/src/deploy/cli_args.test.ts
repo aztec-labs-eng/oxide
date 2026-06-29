@@ -87,7 +87,12 @@ describe('selectSteps', () => {
     expect(selectSteps({ ...base })).toEqual([...STEPS]);
   });
   it('runs from a step to the end', () => {
-    expect(selectSteps({ ...base, from: '04-register' })).toEqual(['04-register', '05-registry', '06-smoke']);
+    expect(selectSteps({ ...base, from: '04-register' })).toEqual([
+      '04-register',
+      '05-registry',
+      '06-smoke',
+      '07-resolver-cutover',
+    ]);
   });
   it('runs from the start through --to (inclusive)', () => {
     expect(selectSteps({ ...base, to: '02-l2' })).toEqual(['build', '01-l1', '02-l2']);

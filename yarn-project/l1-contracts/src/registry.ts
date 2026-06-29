@@ -190,6 +190,24 @@ export async function resolverSignup(
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
+/// Re-point the caller's resolver record at `depositPool`. Gated `onlyRegisteredResolver`, so the
+/// wallet must be the record-owner key. A version deploy calls this to swap the signup-time
+/// placeholder for that version's real Pool.
+export async function updateResolverDepositPool(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  registry: Address,
+  depositPool: Address,
+): Promise<void> {
+  const hash = await walletClient.writeContract({
+    address: registry,
+    abi: RegistryAbi,
+    functionName: 'updateResolverDepositPool',
+    args: [depositPool],
+  } as any);
+  await publicClient.waitForTransactionReceipt({ hash });
+}
+
 /// Direct (non-account) signup. The Registry keys the record by `msg.sender`, so this registers
 /// whatever address `walletClient` signs with. Production users sign up through their account via a
 /// UserOp; this convenience path is for a wallet that is itself the identity.

@@ -270,7 +270,9 @@ describe('VersionState.readDeployment', () => {
   it('aggregates version outputs + shared L1 handles into one tuple', async () => {
     const { st, ssm } = newState('v9');
     ssm.seed(st.versionParam('portal'), '0xportal');
+    ssm.seed(st.versionParam('pool'), '0xpool');
     ssm.seed(st.versionParam('l2-token'), '0xl2');
+    ssm.seed(st.versionParam('l2-publisher'), '0xpub');
     ssm.seed(
       st.versionParam('verifiers'),
       JSON.stringify({ frozenNotes: '0xfn', frozenDeposit: '0xfm', unprocessedDeposit: '0xfu' }),
@@ -287,7 +289,9 @@ describe('VersionState.readDeployment', () => {
 
     expect(await st.readDeployment()).toEqual({
       portal: '0xportal',
+      pool: '0xpool',
       l2Token: '0xl2',
+      l2Publisher: '0xpub',
       frozenNotesRefundVerifier: '0xfn',
       frozenDepositRefundVerifier: '0xfm',
       unprocessedDepositRefundVerifier: '0xfu',

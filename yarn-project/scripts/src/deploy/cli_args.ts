@@ -17,7 +17,16 @@ export function requireVersionLabel(version: string): string {
 }
 
 /** The full per-version step sequence, in dependency order. */
-export const STEPS = ['build', '01-l1', '02-l2', '03-enclave', '04-register', '05-registry', '06-smoke'] as const;
+export const STEPS = [
+  'build',
+  '01-l1',
+  '02-l2',
+  '03-enclave',
+  '04-register',
+  '05-registry',
+  '06-smoke',
+  '07-resolver-cutover',
+] as const;
 export type Step = (typeof STEPS)[number];
 
 function requireFlag(args: readonly string[], name: string): string {

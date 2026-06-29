@@ -46,9 +46,14 @@ const versionRecordSchema = z
   })
   .passthrough();
 
+// The env-shared block. Only the L1 name Registry is read here (folded into each selected version's
+// config); every other shared address passes through untouched.
+const sharedSchema = z.object({ registry: z.string().optional() }).passthrough();
+
 const registrySchema = z
   .object({
     schemaVersion: z.literal('2'),
+    shared: sharedSchema.optional(),
     versions: z.record(versionRecordSchema),
   })
   .passthrough()
@@ -102,12 +107,24 @@ export async function resolveEnvRegistry(opts: ResolveEnvRegistryOptions): Promi
         `Available versions: ${Object.keys(registry.versions).sort().join(', ') || '(none)'}.`,
     );
   }
+  // The L1 name Registry is env-shared (one per env), so it lives in the `shared` block rather than
+  // each version record. Fold it into the selected config so deposits-mode validation finds it.
+  const current = withSharedRegistry(record.current, registry.shared?.registry);
   return {
     sourceUrl: opts.envRegistryUrl,
     selectedVersion: opts.version,
-    publicConfig: parsePublicConfig(record.current, { modes: opts.modes, parentVersion: opts.version }),
+    publicConfig: parsePublicConfig(current, { modes: opts.modes, parentVersion: opts.version }),
     registry,
   };
+}
+
+/** Fold the shared L1 Registry address into a version record that doesn't carry its own. */
+function withSharedRegistry(current: unknown, sharedRegistry: string | undefined): unknown {
+  if (sharedRegistry === undefined || typeof current !== 'object' || current === null) {
+    return current;
+  }
+  const obj = current as Record<string, unknown>;
+  return obj.registry === undefined ? { ...obj, registry: sharedRegistry } : obj;
 }
 
 /** Validate only the version-indexed registry envelope, leaving historical/legacy records untouched. */

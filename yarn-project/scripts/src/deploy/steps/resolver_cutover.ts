@@ -1,0 +1,113 @@
+import { createEthereumChain } from '@aztec/ethereum/chain';
+
+import { readResolver, updateResolverDepositPool } from '@oxide/l1-contracts';
+
+import { type Address, type Hex, createPublicClient, createWalletClient, http } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+
+import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
+import { runAsScript } from '../../lib/entrypoint.js';
+import { EnvState } from '../../lib/env_state.js';
+import { stageServices } from '../../lib/stage_services.js';
+import { VersionState } from '../../lib/state.js';
+import type { StepOpts } from '../cli_args.js';
+
+/**
+ * The env↔version seam: makes a fully-deployed version live for stealth deposits. Two parts, both
+ * idempotent:
+ *
+ *  1. Re-point the env's single resolver record from the signup-time placeholder pool to this
+ *     version's real Pool (`updateResolverDepositPool`, as the record-owner key). Until this runs,
+ *     resolution dereferences the placeholder and reverts.
+ *  2. Start (or cut over) resolver-service against this version's publisher config — the version's
+ *     Aztec node, L2 Publisher, and sponsored FPC, on a version-scoped data dir. Re-runs the service
+ *     staging with the publisher block present, which flips the unit from staged-disabled to running.
+ *
+ * Runs last in the per-version sequence, after the version is deployed + smoke-tested, so users only
+ * reach it once it is validated.
+ *
+ *   --env dev --version v4 [--force] [--plan]
+ */
+export async function run(opts?: StepOpts): Promise<void> {
+  const env = opts?.env ?? parseEnvFlag(process.argv);
+  const version = opts?.version ?? parseStringFlag(process.argv, 'version');
+  const force = opts?.force ?? process.argv.includes('--force');
+  const plan = opts?.plan ?? process.argv.includes('--plan');
+
+  if (!isAwsEnv(env)) {
+    throw new Error(`resolver-cutover: requires an AWS env (dev/staging), got --env ${env}.`);
+  }
+  if (!version) {
+    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
+  }
+  const envState = EnvState.forEnv(env);
+  const versionState = VersionState.forEnv(env, version);
+
+  const [registry, pool, l2Publisher] = await Promise.all([
+    envState.getRegistry(),
+    versionState.getPool(),
+    versionState.getL2Publisher(),
+  ]);
+  if (!registry) {
+    throw new Error('no env Registry recorded — run the env deploy first.');
+  }
+  if (!pool) {
+    throw new Error(`no Pool for '${version}' — run the 01-l1 step first.`);
+  }
+  if (!l2Publisher) {
+    throw new Error(`no L2 Publisher for '${version}' — run the 02-l2 step first.`);
+  }
+
+  if (plan) {
+    console.log(
+      `--plan: would re-point the resolver record to pool ${pool} and (re)start resolver-service ` +
+        `against version '${version}' (publisher ${l2Publisher}). No txs, no service changes.`,
+    );
+    return;
+  }
+
+  // 1. Re-point the resolver record's deposit pool (idempotent).
+  const [chainId, l1RpcUrl, recordOwnerKey] = await Promise.all([
+    envState.chainId(),
+    envState.l1RpcUrl(),
+    envState.resolverRecordOwnerKey(),
+  ]);
+  const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
+  const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
+  const owner = privateKeyToAccount(recordOwnerKey as Hex);
+
+  const record = await readResolver(publicClient, registry as Address, owner.address);
+  if (!record.url) {
+    throw new Error(`no resolver record for ${owner.address} — run the env 03-resolver-signup step first.`);
+  }
+  if (record.depositPool.toLowerCase() === pool.toLowerCase()) {
+    console.error(`Resolver record already points at pool ${pool}.`);
+  } else {
+    const wallet = createWalletClient({ account: owner, chain, transport: http(l1RpcUrl) });
+    console.error(`Re-pointing resolver ${owner.address} deposit pool ${record.depositPool} -> ${pool}`);
+    await updateResolverDepositPool(wallet, publicClient, registry as Address, pool as Address);
+    console.error('Re-point confirmed.');
+  }
+
+  // 2. Cut resolver-service over to this version's publisher config.
+  const [aztecNodeUrl, sponsoredFpc, l2Account] = await Promise.all([
+    versionState.aztecNodeUrl(),
+    versionState.sponsoredFpc(),
+    envState.resolverL2Account(),
+  ]);
+  console.error(`Starting resolver-service for '${version}': publisher=${l2Publisher} node=${aztecNodeUrl}`);
+  await stageServices(envState, {
+    force,
+    resolver: {
+      aztecNodeUrl,
+      publisherAddress: l2Publisher,
+      l2AccountSecret: l2Account.secret,
+      l2AccountSalt: l2Account.salt,
+      sponsoredFpcAddress: sponsoredFpc,
+      dataDir: `/var/lib/oxide-resolver-service/${version}`,
+    },
+  });
+  console.error(`Resolver cutover complete for '${version}'.`);
+}
+
+runAsScript(import.meta.url, run);

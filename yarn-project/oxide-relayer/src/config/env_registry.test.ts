@@ -89,4 +89,23 @@ describe('resolveEnvRegistry', () => {
 
     expect(resolved.publicConfig.rollupVersion).toBe(4n);
   });
+
+  it('folds the shared L1 Registry into a version record that lacks its own', async () => {
+    const withoutRegistry: Record<string, unknown> = { ...PUBLIC_CONFIG };
+    delete withoutRegistry.registry;
+    const body = JSON.stringify({
+      schemaVersion: '2',
+      shared: { registry: '0x0000000000000000000000000000000000000003' },
+      versions: { v4: { current: withoutRegistry, history: [] } },
+    });
+    const fetchImpl = () => Promise.resolve(new Response(body, { status: 200 }));
+
+    const resolved = await resolveEnvRegistry({
+      envRegistryUrl: 'https://registry.example/prod.json',
+      version: 'v4',
+      fetch: fetchImpl as typeof fetch,
+    });
+
+    expect(resolved.publicConfig.registry!.toString()).toBe('0x0000000000000000000000000000000000000003');
+  });
 });

@@ -1,24 +1,23 @@
 #!/usr/bin/env bash
-# Host-side staging for a plain (non-Nitro) off-chain service. Turns a pushed
-# service image into a running systemd unit on an AL2023 host. Shipped to the
-# host and run over SSM by deploy/env-services-stage.sh (via deploy/services/aws/lib.sh).
-# Idempotent: safe to re-run on a live host.
+# Host-side staging for a plain (non-Nitro) off-chain service. Pulls the pushed
+# service image and runs it as a Docker container under a systemd unit on an
+# AL2023 host. Shipped to the host and run over SSM by deploy/env-services-stage.sh
+# (via deploy/services/aws/lib.sh). Idempotent: safe to re-run on a live host.
+#
+# The image is RUN as a container, not extracted and run with the host's node:
+# each service then keeps its image's own glibc + native addons. @aztec/bb.js's
+# native module is compiled against the image's (newer) glibc and fails to dlopen
+# against the host's older one, so the resolver-service only works containerized.
 #
 # Inputs (env):
-#   SVC            service name: oxide-account-service | oxide-resolver-service (required)
+#   SVC            oxide-account-service | oxide-resolver-service               (required)
 #   IMAGE_URI      full ECR URI of the service image                            (required)
 #   UNIT_DIR       dir holding <SVC>.service                                    (required)
 #   ENV_B64        base64 of the /etc/default/<SVC> body (KEY=VALUE lines)       (required)
 #   AWS_DEFAULT_REGION   region for `aws ecr get-login-password`                 (required)
-#   START          "true" enables+starts the unit now; "false" installs it
-#                  disabled (resolver-service before its publisher env exists)   (default true)
-#   HEALTH_PORT    local port to /health-gate against (skipped if START!=true)
+#   START          "true" enables+starts the unit now; "false" installs disabled (default true)
+#   HEALTH_PORT    local port to /health-gate against + publish (skipped if START!=true)
 #   HEALTH_RETRIES=60   HEALTH_INTERVAL=5
-#
-# The image is the full yarn-project workspace (hoisted node_modules + @oxide/*
-# symlinks), so the whole tree is extracted to /opt/<SVC>; the unit's
-# WorkingDirectory + nested dest path let Node resolve modules by walking up.
-# resolver-service also needs noir-projects/resolver_circuit alongside it.
 set -euxo pipefail
 
 # Route operational chatter to stderr; reserve stdout for nothing (no sentinel).
@@ -41,36 +40,38 @@ case "$SVC" in
 esac
 test -f "${UNIT_DIR}/${SVC}.service" || { echo "missing ${UNIT_DIR}/${SVC}.service" >&2; exit 1; }
 
-# The service's own workspace dir inside the extracted tree.
-WORKSPACE="${SVC#oxide-}" # oxide-account-service -> account-service
-
-# ECR login (instance-profile creds) + pull.
+# ECR login (instance-profile creds) + pull. Pulling here, not in the unit, means a
+# later systemd restart reuses the local image without needing fresh ECR auth.
 aws ecr get-login-password \
   | sudo docker login --username AWS --password-stdin "${IMAGE_URI%%/*}"
 sudo docker pull "$IMAGE_URI"
 
-# Stop the unit before swapping the bundle so an old process isn't holding files.
+# Stop the running unit + clear any stale container before swapping the image.
 sudo systemctl stop "$SVC" 2>/dev/null || true
+sudo docker rm -f "$SVC" 2>/dev/null || true
 
-# Extract the workspace from the image. `docker create` lays down the layered fs
-# without running the entrypoint so `docker cp` can read it out.
-sudo rm -rf "/opt/${SVC}"
-sudo mkdir -p "/opt/${SVC}"
-cid="$(sudo docker create "$IMAGE_URI")"
-sudo docker cp "${cid}:/repo/yarn-project/." "/opt/${SVC}/"
-# resolver-proof loads the noir circuit JSON via a path relative to its dest dir
-# that resolves to /opt/noir-projects/resolver_circuit/target/resolver_circuit.json.
-if [ "$SVC" = oxide-resolver-service ]; then
-  sudo rm -rf /opt/noir-projects/resolver_circuit
-  sudo mkdir -p /opt/noir-projects/resolver_circuit/target
-  sudo docker cp "${cid}:/repo/noir-projects/resolver_circuit/target/resolver_circuit.json" \
-    /opt/noir-projects/resolver_circuit/target/resolver_circuit.json
-fi
-sudo docker rm "$cid"
-
-# Env file consumed by the unit. Written 0600 — it carries signer keys.
+# App env — passed into the container via --env-file. 0600: it carries signer keys.
 printf '%s' "$ENV_B64" | base64 -d | sudo tee "/etc/default/${SVC}" >/dev/null
 sudo chmod 0600 "/etc/default/${SVC}"
+
+# Run config the unit reads for its `docker run` line: image + published port, plus
+# the data dir for resolver-service. Not secret.
+RUN_ENV="/etc/default/${SVC}.run"
+{
+  echo "IMAGE_URI=${IMAGE_URI}"
+  echo "HTTP_PORT=${HEALTH_PORT:-}"
+} | sudo tee "$RUN_ENV" >/dev/null
+
+# resolver-service persists its SIPA-watcher kv-store on a host dir bind-mounted
+# into the container, so watcher state survives restarts/redeploys. Read the path
+# from the app env, create it, and expose it to the unit.
+if [ "$SVC" = oxide-resolver-service ]; then
+  DATA_DIR="$(base64 -d <<<"$ENV_B64" | sed -n 's/^OXIDE_RESOLVER_DATA_DIR=//p' | head -1)"
+  DATA_DIR="${DATA_DIR:-/var/lib/oxide-resolver-service}"
+  sudo mkdir -p "$DATA_DIR"
+  echo "DATA_DIR=${DATA_DIR}" | sudo tee -a "$RUN_ENV" >/dev/null
+fi
+sudo chmod 0644 "$RUN_ENV"
 
 # Install the checked-in unit verbatim.
 sudo install -m 0644 "${UNIT_DIR}/${SVC}.service" /etc/systemd/system/
