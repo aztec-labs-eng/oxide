@@ -173,6 +173,7 @@ export async function buildFrozenNotesRefundProof(
     {
       chainId: portal.getChainId(),
       rollupVersion: await portal.getRollupVersion(),
+      l1Portal: portal.address,
       l2Token: args.l2Token,
       archiveRoot,
       amount,

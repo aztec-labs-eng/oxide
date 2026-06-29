@@ -562,14 +562,14 @@ The portal records each consumed per-note nullifier so the same note cannot be r
 Every piece of input data the circuit and TEE consumes anchors back to `frozenArchiveRoot`:
 
 ```text
-   ╔════════════════════════════════════════════╗
-   ║  Public inputs  (pinned by L1 portal):     ║
-   ║    frozenArchiveRoot, l2Token, amount,     ║
-   ║    processorTip, l1Recipient, chainId,     ║
-   ║    rollupVersion                           ║
-   ║                                            ║
-   ║  Public output:  siloedNullifier[i]        ║
-   ╚════════════════════════════════════════════╝
+   ╔══════════════════════════════════════════════╗
+   ║  Public inputs  (pinned by L1 portal):       ║
+   ║    frozenArchiveRoot, l1Portal, l2Token,     ║
+   ║    amount, processorTip, l1Recipient,        ║
+   ║    chainId, rollupVersion                    ║
+   ║                                              ║
+   ║  Public output:  siloedNullifier[i]          ║
+   ╚══════════════════════════════════════════════╝
 
               ╔═════════════════════╗
               ║  frozenArchiveRoot  ║
