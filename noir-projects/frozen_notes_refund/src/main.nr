@@ -119,11 +119,12 @@ fn main(
             nullifier_tree_root,
         );
 
-        // The note owner signed the auth message with its own `tsk_m`. The auth message commits to both
-        // `unique_note_hash` (which bakes in amount, owner, randomness, storage slot, note nonce, and `l2_token`) and
-        // `l1_recipient` so that the auth signature cannot be replayed.
+        // The note owner signed the auth message with its own `tsk_m`. The auth message commits to
+        // `unique_note_hash` (which bakes in amount, owner, randomness, storage slot, note nonce, and `l2_token`),
+        // `l1_recipient`, and `processor_tip` so the signature cannot be replayed to a different destination nor
+        // repackaged with an inflated tip.
         let auth_message = poseidon2_hash_with_separator(
-            [unique_note_hash, l1_recipient.to_field()],
+            [unique_note_hash, l1_recipient.to_field(), processor_tip as Field],
             DOM_SEP__FROZEN_NOTES_AUTH,
         );
         let tag_pk: EmbeddedCurvePoint = n.public_keys.tpk_m.inner.to_embedded();

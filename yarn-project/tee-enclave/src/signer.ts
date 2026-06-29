@@ -695,7 +695,11 @@ export class LocalTeeSigner implements TeeSigner {
       );
     }
     for (let i = 0; i < input.notes.length; i++) {
-      const authMessage = await computeFrozenNotesRefundAuthMessage(uniqueNoteHashes[i]!, input.l1Recipient);
+      const authMessage = await computeFrozenNotesRefundAuthMessage(
+        uniqueNoteHashes[i]!,
+        input.l1Recipient,
+        input.processorTip,
+      );
       const tpkM = input.notes[i]!.ownerAddressPreimage.publicKeys.masterTaggingPublicKey;
       if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignatures[i]!, authMessage))) {
         throw new Error(
@@ -769,7 +773,7 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 4. Verify the l2 recipient authorized this refund
     await this.validateOwnerPreimage(input.l2Recipient, input.l2RecipientAddressPreimage);
-    const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, input.l1Recipient);
+    const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, input.l1Recipient, input.processorTip);
     const tpkM = input.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey;
     if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignature, authMessage))) {
       throw new Error(`Frozen-message refund auth signature does not verify under tpk_m for ${input.l2Recipient}`);
@@ -839,9 +843,14 @@ export class LocalTeeSigner implements TeeSigner {
     // 2.2 Constrain that the provided public keys + partial address correspond to `l2Recipient`.
     await this.validateOwnerPreimage(input.l2Recipient, input.l2RecipientAddressPreimage);
 
-    // 2.3 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to both
-    // `messageHash` and `l1Recipient` so the the signature cannot be replayed.
-    const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, input.l1Recipient);
+    // 2.3 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to
+    // `messageHash`, `l1Recipient`, and `processorTip` so the signature cannot be replayed nor repackaged with an
+    // inflated tip.
+    const authMessage = await computeUnprocessedDepositRefundAuthMessage(
+      messageHash,
+      input.l1Recipient,
+      input.processorTip,
+    );
     const tpkM = input.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey;
     if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignature, authMessage))) {
       throw new Error(`Unprocessed-message refund auth signature does not verify under tpk_m for ${input.l2Recipient}`);

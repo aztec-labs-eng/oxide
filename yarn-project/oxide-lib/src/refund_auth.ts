@@ -1,6 +1,6 @@
 /**
- * Authorization-signature utilities shared by the refund circuits and the TEE. Each refund requires a
- * second authorization factor: a signature under owner's `tpk_m` over the message and L1 recipient
+ * Authorization-signature utilities shared by the refund circuits hint builders and the TEE. See the
+ * "Recovering stuck funds" section of engineering-design-docs/oxide.md for the refund authorization model.
  */
 import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
 import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
@@ -22,16 +22,37 @@ const TWO_POW_128 = 1n << 128n;
  */
 const SCHNORR_CHALLENGE_DST = Fr.fromString('0x024c76938ed06b8ec1d9094b1013d190baa4011372f0604643bda812a63b832e');
 
-export function computeUnprocessedDepositRefundAuthMessage(messageHash: Fr, l1Recipient: EthAddress): Promise<Fr> {
-  return poseidon2HashWithSeparator([messageHash, l1Recipient.toField()], DOM_SEP__UNPROCESSED_DEPOSIT_AUTH);
+export function computeUnprocessedDepositRefundAuthMessage(
+  messageHash: Fr,
+  l1Recipient: EthAddress,
+  processorTip: bigint,
+): Promise<Fr> {
+  return poseidon2HashWithSeparator(
+    [messageHash, l1Recipient.toField(), new Fr(processorTip)],
+    DOM_SEP__UNPROCESSED_DEPOSIT_AUTH,
+  );
 }
 
-export function computeFrozenNotesRefundAuthMessage(uniqueNoteHash: Fr, l1Recipient: EthAddress): Promise<Fr> {
-  return poseidon2HashWithSeparator([uniqueNoteHash, l1Recipient.toField()], DOM_SEP__FROZEN_NOTES_AUTH);
+export function computeFrozenNotesRefundAuthMessage(
+  uniqueNoteHash: Fr,
+  l1Recipient: EthAddress,
+  processorTip: bigint,
+): Promise<Fr> {
+  return poseidon2HashWithSeparator(
+    [uniqueNoteHash, l1Recipient.toField(), new Fr(processorTip)],
+    DOM_SEP__FROZEN_NOTES_AUTH,
+  );
 }
 
-export function computeFrozenDepositRefundAuthMessage(messageHash: Fr, l1Recipient: EthAddress): Promise<Fr> {
-  return poseidon2HashWithSeparator([messageHash, l1Recipient.toField()], DOM_SEP__FROZEN_DEPOSIT_AUTH);
+export function computeFrozenDepositRefundAuthMessage(
+  messageHash: Fr,
+  l1Recipient: EthAddress,
+  processorTip: bigint,
+): Promise<Fr> {
+  return poseidon2HashWithSeparator(
+    [messageHash, l1Recipient.toField(), new Fr(processorTip)],
+    DOM_SEP__FROZEN_DEPOSIT_AUTH,
+  );
 }
 
 /**
