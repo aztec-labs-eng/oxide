@@ -42,7 +42,9 @@ deps() {
 build() {
   ensure_node_modules
   echo "==> forge build"
-  forge build
+  # Verifier contracts are too close to the EIP-170 runtime cap so we use the `--sizes` arg here to make compilation
+  # fail if we hit the limit.
+  forge build --sizes
 }
 
 # Generates a Solidity verifier for one circuit from the vk produced by `noir-projects/bootstrap.sh`. Args:
