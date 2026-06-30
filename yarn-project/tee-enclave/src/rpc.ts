@@ -19,7 +19,7 @@ import type {
   UnprocessedDepositRefundFinalizationInput,
   WithdrawalFinalizationInput,
 } from '@oxide/oxide-lib/types.js';
-import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
+import { LocalTeeSigner } from './signer.js';
 
 import * as net from 'node:net';
 
