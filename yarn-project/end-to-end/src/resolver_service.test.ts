@@ -19,7 +19,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   type Address,
-  type Hex,
   type PublicClient,
   type WalletClient,
   bytesToHex,
@@ -162,12 +161,12 @@ describe('resolver service e2e', () => {
 
       // ccipRead defaults on: the OffchainLookup revert is auto-followed to our gateway, then resolveWithProof.
       const resolveData = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [NAME_HASH] });
-      const result = (await publicClient.readContract({
+      const result = await publicClient.readContract({
         address: registryAddress,
         abi: parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']),
         functionName: 'resolve',
         args: [NAME, resolveData],
-      })) as Hex;
+      });
       const [resolvedSipa] = decodeAbiParameters(parseAbiParameters('address'), result);
 
       // Fund the SIPA; the running watcher must observe the deposit and broadcast the SIPA to L2 on its own. Record
@@ -204,13 +203,17 @@ describe('resolver service e2e', () => {
       const predicted = await predictSIPA(
         publicClient,
         registryAddress,
-        broadcast.recipientHash.toString() as Hex,
-        broadcast.recoveryAddress.toString() as Address,
+        broadcast.recipientHash.toString(),
+        broadcast.recoveryAddress.toString(),
         ROLLUP_VERSION,
-        broadcast.depositPool.toString() as Address,
+        broadcast.depositPool.toString(),
         depositFeeStoreAddress,
       );
       expect(predicted.toLowerCase()).toBe(resolvedSipa.toLowerCase());
+
+      // The recipient's SIPANote was inserted in the broadcasting tx.
+      const txEffect = await node.getTxEffect(broadcast.txHash);
+      expect(txEffect?.data.noteHashes.length).toBeGreaterThan(0);
     },
     TIMEOUT,
   );
