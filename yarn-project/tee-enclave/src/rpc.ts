@@ -141,7 +141,10 @@ export function startRpcServer(
         return;
       }
       handled = true;
-      void handleFrame(socket, dispatcher, frames[0]);
+      handleFrame(socket, dispatcher, frames[0]).catch(err => {
+        logEnclaveError('handle', err);
+        socket.destroy();
+      });
     });
 
     socket.on('error', err => {
@@ -162,7 +165,15 @@ async function handleFrame(socket: net.Socket, dispatcher: EnclaveDispatcher, pa
     logEnclaveError('outer', err);
     response = encodeErrorResponse(err);
   }
-  socket.write(frame(response));
+  // A response that overflows the 16 MB frame cap (e.g. an amplified error message) must not crash the enclave.
+  let framed: Buffer;
+  try {
+    framed = frame(response);
+  } catch (err) {
+    logEnclaveError('frame', err);
+    framed = frame(encodeErrorResponse(new Error('response too large')));
+  }
+  socket.write(framed);
   socket.end();
 }
 
@@ -207,13 +218,20 @@ function sendErrorAndClose(socket: net.Socket, err: unknown): void {
 }
 
 /**
- * Log dispatch errors to stderr so the enclave's journalctl shows them. Without this, errors
- * just get encoded into the response envelope and the enclave looks idle from the host.
- * Stack traces are emitted because the enclave is single-tenant and these errors are signal,
- * not data leakage (the inner method is already known to the operator from the wire envelope
- * before encryption — only inner payload contents are sensitive).
+ * Log dispatch errors to stderr so the enclave's journalctl shows them. Without this, errors just get encoded into
+ * the response envelope and the enclave looks idle from the host.
+ *
+ * Stack traces are emitted because it's a useful info and there is no private info in them.
  */
 function logEnclaveError(stage: string, err: unknown): void {
   const e = err instanceof Error ? err : new Error(String(err));
-  console.error(`[oxide-tee enclave] ${stage} error:`, e.stack ?? e.message);
+  let detail: string;
+  try {
+    // `.stack`/`.message` materialize the message string, which can overflow V8's max length for an amplified ZodError
+    // and throw ERR_STRING_TOO_LONG. Logging must never throw.
+    detail = e.stack ?? e.message;
+  } catch {
+    detail = '<error detail too large to render>';
+  }
+  console.error(`[oxide-tee enclave] ${stage} error:`, detail);
 }

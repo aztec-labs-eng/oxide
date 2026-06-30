@@ -108,8 +108,20 @@ export function encodeEncryptedResponse(ciphertext: Buffer): string {
   return jsonStringify({ ok: true, ciphertext: ciphertext.toString('base64') });
 }
 
+// Wire error messages are capped so a caller cannot amplify a malformed request into a giant reply
+// (a long ZodError lists one issue per bad element).
+const MAX_ERROR_MESSAGE_CHARS = 4096;
+
 export function encodeErrorResponse(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
+  let message: string;
+  try {
+    const raw = error instanceof Error ? error.message : String(error);
+    message = raw.length > MAX_ERROR_MESSAGE_CHARS ? `${raw.slice(0, MAX_ERROR_MESSAGE_CHARS)}… [truncated]` : raw;
+  } catch {
+    // Materializing the message can itself throw: a multi-hundred-MB ZodError message overflows
+    // V8's max string length, so reading `.message` raises ERR_STRING_TOO_LONG. Fall back instead.
+    message = 'error message too large';
+  }
   return jsonStringify({ ok: false, error: message });
 }
 
