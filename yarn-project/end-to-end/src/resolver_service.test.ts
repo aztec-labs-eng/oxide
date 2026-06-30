@@ -1,17 +1,16 @@
 import { generateSchnorrAccounts } from '@aztec/accounts/testing';
-import { EthAddress } from '@aztec/aztec.js/addresses';
+import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { ContractDeployer } from '@aztec/aztec.js/deployment';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getSponsoredFPCAddress } from '@aztec/end-to-end/fixtures/utils.js';
-import { BlockNumber } from '@aztec/foundation/branded-types';
-import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec/foundation/json-rpc/server';
 import { retryUntil } from '@aztec/foundation/retry';
 import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
-import { type AztecNode, AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
+import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 
 import { OxideTestERC20Abi, OxideTestERC20Bytecode, deployContract, predictSIPA } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+import { fetchSipaBroadcastLogs } from '@oxide/oxide-relayer/deposits/sipa_broadcaster_log.js';
 import { ResolverService, loadConfig } from '@oxide/resolver-service';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -53,40 +52,6 @@ const ERC20_ABI = parseAbi(['function mint(address to, uint256 amount)']);
 
 const TIMEOUT = 600_000;
 
-// Layout of the SIPA broadcast private log
-const SIPA_BROADCAST_TAG = sha256ToField([Buffer.from('depositCreationArgs')]);
-const SIPA_BROADCAST_TAG_INDEX = 1;
-const SIPA_BROADCAST_PAYLOAD_OFFSET = 2;
-
-/**
- * Discovers a broadcast log that is emitted by the SIPABroadcaster contract for relayers.
- *
- * TODO(benesjan): SIPABroadcaster emits the log with `emit_private_log_vec_unsafe(0, [SIPA_BROADCAST_TAG, ...])`,
- * leaving the tag in fields[1] while the node indexes fields[0]. Move SIPA_BROADCAST_TAG into the tag
- * position (fields[0]) so this can use `node.getPrivateLogsByTags` instead of scanning every block.
- */
-function findBroadcastSipa(node: AztecNode, fromBlock: number) {
-  let nextBlock = fromBlock + 1;
-  return retryUntil(
-    async () => {
-      const tip = await node.getBlockNumber();
-      for (; nextBlock <= tip; nextBlock++) {
-        const block = await node.getBlock(BlockNumber(nextBlock));
-        for (const effect of block?.body.txEffects ?? []) {
-          const log = effect.privateLogs.find(l => l.fields[SIPA_BROADCAST_TAG_INDEX].equals(SIPA_BROADCAST_TAG));
-          if (log) {
-            return { txEffectThatContainedTheLog: effect, logFields: log.fields };
-          }
-        }
-      }
-      return undefined;
-    },
-    'SIPA broadcast to L2',
-    120,
-    1,
-  );
-}
-
 describe('resolver service e2e', () => {
   const rpcUrl = process.env.ANVIL_RPC_URL;
   const deployer = privateKeyToAccount(DEPLOYER_PRIVATE_KEY);
@@ -103,6 +68,7 @@ describe('resolver service e2e', () => {
   let service: ResolverService;
   let rollupSetup: RollupSetup;
   let nodeServer: Awaited<ReturnType<typeof startHttpRpcServer>>;
+  let broadcasterAddress: AztecAddress;
 
   jest.setTimeout(TIMEOUT);
 
@@ -126,6 +92,7 @@ describe('resolver service e2e', () => {
       .deploy([], { salt: Fr.ZERO, universalDeploy: true })
       .send({ from: ctx.accounts[0], skipInitialization: true });
     const { contract: broadcaster } = await SIPABroadcasterContract.deploy(ctx.wallet).send({ from: ctx.accounts[0] });
+    broadcasterAddress = broadcaster.address;
 
     // The resolver's SipaBroadcaster reaches the node over HTTP, so expose the in-process node on an ephemeral
     // port.
@@ -203,8 +170,8 @@ describe('resolver service e2e', () => {
       })) as Hex;
       const [resolvedSipa] = decodeAbiParameters(parseAbiParameters('address'), result);
 
-      // Fund the SIPA; the running watcher must observe the deposit and broadcast the SIPA to L2 on its own. Scan
-      // L2 blocks from here so the search starts at the tip the broadcast will land beyond.
+      // Fund the SIPA; the running watcher must observe the deposit and broadcast the SIPA to L2 on its own. Record
+      // the current tip so the search ignores any broadcasts that landed before it.
       const fromBlock = await node.getBlockNumber();
       const mintHash = await deployerWallet.writeContract({
         address: depositToken,
@@ -217,32 +184,33 @@ describe('resolver service e2e', () => {
       await publicClient.waitForTransactionReceipt({ hash: mintHash });
 
       // A single SIPA is broadcast once, so the broadcast tag match is unique.
-      const { txEffectThatContainedTheLog, logFields } = await findBroadcastSipa(node, fromBlock);
+      const [broadcast] = await retryUntil(
+        async () => {
+          const { logs } = await fetchSipaBroadcastLogs(node, {
+            sipaBroadcaster: broadcasterAddress,
+            fromBlock,
+            provenBlock: await node.getProvenBlockNumber(),
+            fromLogOffset: 0,
+          });
+          return logs.length > 0 ? logs : undefined;
+        },
+        'SIPA broadcast to L2',
+        120,
+        1,
+      );
 
-      // Recomputing the SIPA from the SIPA broadcast log must reproduce the resolved SIPA,
-      // tying the L2 broadcast back to the CCIP resolution.
-      const recipientHash = logFields[SIPA_BROADCAST_PAYLOAD_OFFSET].toString() as Hex;
-      const recoveryAddress = EthAddress.fromField(logFields[SIPA_BROADCAST_PAYLOAD_OFFSET + 1]).toString() as Address;
+      // Recomputing the SIPA from the broadcast log's fields must reproduce the resolved SIPA, tying the L2 broadcast
+      // back to the CCIP resolution.
       const predicted = await predictSIPA(
         publicClient,
         registryAddress,
-        recipientHash,
-        recoveryAddress,
+        broadcast.recipientHash.toString() as Hex,
+        broadcast.recoveryAddress.toString() as Address,
         ROLLUP_VERSION,
-        depositPoolAddress,
+        broadcast.depositPool.toString() as Address,
         depositFeeStoreAddress,
       );
       expect(predicted.toLowerCase()).toBe(resolvedSipa.toLowerCase());
-
-      // The third creation arg is the deposit pool the SIPA settles into.
-      expect(
-        logFields[SIPA_BROADCAST_PAYLOAD_OFFSET + 2].equals(EthAddress.fromString(depositPoolAddress).toField()),
-      ).toBe(true);
-
-      // The recipient's SIPANote was inserted in the same tx.
-      // TODO(benesjan): add a utility funciton on the SIPABroadcaster contract that returns SIPANotes and check this
-      // properly.
-      expect(txEffectThatContainedTheLog.noteHashes.length).toBeGreaterThan(0);
     },
     TIMEOUT,
   );

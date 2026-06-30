@@ -8,12 +8,10 @@ pub contract SIPABroadcaster {
     use aztec::{
         macros::{functions::{external, internal}, storage::storage},
         messages::message_delivery::MessageDelivery,
-        protocol::{address::{AztecAddress, EthAddress}, hash::sha256_to_field, traits::ToField},
+        protocol::{address::{AztecAddress, EthAddress}, traits::ToField},
         state_vars::{Owned, PrivateSet},
     };
-    use oxide_lib::content_hash::compute_stealth_recipient_hash;
-
-    pub global SIPA_BROADCAST_TAG: Field = sha256_to_field("depositCreationArgs".as_bytes());
+    use oxide_lib::{constants::SIPA_BROADCAST_TAG, content_hash::compute_stealth_recipient_hash};
 
     #[storage]
     struct Storage<Context> {
@@ -35,20 +33,13 @@ pub contract SIPABroadcaster {
         let recipient_hash = compute_stealth_recipient_hash(message_secret, recipient);
 
         let mut sipa_broadcast = BoundedVec::new();
-        // TODO(benesjan): Move the tag at index 0.
-        sipa_broadcast.push(SIPA_BROADCAST_TAG);
         sipa_broadcast.extend_from_array([
             recipient_hash,
             recovery_address.to_field(),
             deposit_pool.to_field(),
             deposit_fee_store.to_field(),
         ]);
-        self
-            .context
-            .emit_private_log_vec_unsafe(
-                0, // We don't use note tags
-                sipa_broadcast,
-            );
+        self.context.emit_private_log_vec_unsafe(SIPA_BROADCAST_TAG, sipa_broadcast);
     }
 
 }

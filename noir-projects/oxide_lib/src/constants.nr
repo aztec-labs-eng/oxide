@@ -53,6 +53,7 @@ pub global TEE_METADATA_DA_TAG: Field = sha256_to_field("oxideTeeMetadata".as_by
 pub global TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG: Field =
     sha256_to_field("oxideTeeWithdrawalMessageHashes".as_bytes());
 pub global WITHDRAWAL_PUBLISHING_TAG: Field = sha256_to_field("withdrawalPublishing".as_bytes());
+pub global SIPA_BROADCAST_TAG: Field = sha256_to_field("sipaBroadcast".as_bytes());
 
 // Stealth recipient hash domain. `DOMAIN_MAGIC` spells "OXIDE_BRIDGE_V1\0".
 pub global DOMAIN_MAGIC: [u8; 16] = [
