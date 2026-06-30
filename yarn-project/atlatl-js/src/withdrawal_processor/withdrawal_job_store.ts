@@ -22,7 +22,7 @@ export interface WithdrawalJobStore {
 
 function jobId(job: NewWithdrawalJob): string {
   // Each message can only be withdrawn/consumed once => only one job per message.
-  return `${portalId(job.portal.l1Portal)}:${job.tx.txHash}:${job.message.messageIndex}`;
+  return `${portalId(job.portal.l1Portal)}:${job.tx.txHash}:${job.message.withdrawalIndex}`;
 }
 
 export class InMemoryWithdrawalJobStore implements WithdrawalJobStore {

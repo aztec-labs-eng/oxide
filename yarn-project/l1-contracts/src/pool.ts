@@ -49,6 +49,7 @@ export interface ProverClaim {
 export interface FirstProverRecordedEvent {
   checkpointNumber: CheckpointNumber;
   prover: EthAddress;
+  l1BlockNumber: bigint;
 }
 
 export class PoolContract {
@@ -84,14 +85,34 @@ export class PoolContract {
     return EthAddress.fromString(await this.pool.read.$firstProver([BigInt(checkpointNumber)]));
   }
 
-  async getFirstProverRecordedEvents(fromBlock?: bigint): Promise<FirstProverRecordedEvent[]> {
-    const logs = await this.pool.getEvents.FirstProverRecorded(
-      {},
-      { fromBlock: fromBlock ?? 'earliest', strict: true },
-    );
+  async claimed(portal: EthAddress, epoch: EpochNumber, leafId: bigint): Promise<boolean> {
+    return await this.pool.read.$claimed([portal.toString(), BigInt(epoch), leafId]);
+  }
+
+  async getFirstProverRecordedEvents({
+    prover,
+    checkpointNumber,
+    fromBlock,
+    toBlock,
+  }: {
+    prover?: EthAddress;
+    checkpointNumber?: CheckpointNumber;
+    fromBlock?: bigint;
+    toBlock?: bigint;
+  } = {}): Promise<FirstProverRecordedEvent[]> {
+    const args = {
+      ...(prover ? { prover: prover.toString() } : {}),
+      ...(checkpointNumber !== undefined ? { checkpointNumber: BigInt(checkpointNumber) } : {}),
+    };
+    const logs = await this.pool.getEvents.FirstProverRecorded(args, {
+      fromBlock: fromBlock ?? 'earliest',
+      toBlock: toBlock ?? 'latest',
+      strict: true,
+    });
     return logs.map(log => ({
       checkpointNumber: CheckpointNumber.fromBigInt(log.args.checkpointNumber!),
       prover: EthAddress.fromString(log.args.prover!),
+      l1BlockNumber: log.blockNumber,
     }));
   }
 
@@ -106,6 +127,7 @@ export class PoolContract {
               callback({
                 checkpointNumber: CheckpointNumber.fromBigInt(args.checkpointNumber),
                 prover: EthAddress.fromString(args.prover),
+                l1BlockNumber: log.blockNumber,
               });
             }
           }
@@ -237,7 +259,7 @@ function toProcessWithdrawalRequestArgs(w: ProcessWithdrawalRequest) {
   };
 }
 
-function toProverClaimArgs(c: ProverClaim) {
+export function toProverClaimArgs(c: ProverClaim) {
   return {
     claimData: c.claimData,
     path: c.path,

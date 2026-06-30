@@ -96,9 +96,13 @@ export class WithdrawalProcessor {
       transactionPolicy,
       priceOracle,
       l1Client: options.l1TxUtils.client,
-      defaultMinBatchProfit: config.BATCHING_POLICY__MIN_BATCH_PROFIT,
-      defaultMinProfitMarginBps: config.BATCHING_POLICY__MIN_PROFIT_MARGIN_BPS,
-      defaultMinProcessorReward: config.BATCHING_POLICY__MIN_PROCESSOR_REWARD,
+      defaultBatchingPolicy: {
+        minProcessorReward: config.BATCHING_POLICY__MIN_PROCESSOR_REWARD,
+        minWithdrawalProfit: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT,
+        minWithdrawalProfitMarginBps: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT_MARGIN_BPS,
+        minBatchProfit: config.BATCHING_POLICY__MIN_BATCH_PROFIT,
+        minBatchProfitMarginBps: config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS,
+      },
       onProfitableBatch: batch => {
         this.publisher.addBatch(batch);
       },

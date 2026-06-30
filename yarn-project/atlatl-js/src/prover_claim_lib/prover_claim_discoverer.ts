@@ -3,6 +3,7 @@ import { EpochNumber } from '@aztec/foundation/branded-types';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { Checkpoint } from '@aztec/stdlib/checkpoint';
 import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
+import { getL2ToL1MessageLeafId } from '@aztec/stdlib/messaging';
 
 import { L2ToL1MessageIndexer } from '../l2_to_l1_message_indexer.js';
 import { Binding, ObservedTx, portalId } from '../types.js';
@@ -49,27 +50,39 @@ export class ProverClaimDiscoverer {
     const id = portalId(portal.context.l1Portal);
     try {
       const claims = await portal.adaptor.buildProverClaims(tx, portal.context);
-      return claims.map(({ content, operationGas, operationSelector, proverTip, messageIndexInTx }) => {
-        const message = computeL2ToL1MessageHash({
-          l2Sender: portal.context.l2Portal,
-          l1Recipient: portal.context.l1Portal,
-          content,
-          rollupVersion: this.options.binding.rollupVersion,
-          chainId: this.options.binding.chainId,
-        });
-        return {
-          portalId: id,
-          checkpointNumber: tx.checkpointNumber,
-          operationGas,
-          rewardContext: {
-            operationSelector,
-            epochNumber: tx.epochNumber,
+      return claims.map(
+        ({ content, operationGas, operationSelector, proverTip, withdrawalIndex, messageIndexInTx }) => {
+          const message = computeL2ToL1MessageHash({
+            l2Sender: portal.context.l2Portal,
+            l1Recipient: portal.context.l1Portal,
+            content,
+            rollupVersion: this.options.binding.rollupVersion,
+            chainId: this.options.binding.chainId,
+          });
+          const leafIndex = indexer.getLeafIndex(tx, message, messageIndexInTx);
+          const siblingPath = indexer.getSiblingPath(tx, message, messageIndexInTx);
+          return {
+            portalId: id,
             checkpointNumber: tx.checkpointNumber,
-            messageLeafIndex: indexer.getLeafIndex(tx, message, messageIndexInTx),
-            tip: proverTip,
-          },
-        };
-      });
+            operationGas,
+            rewardContext: {
+              operationSelector,
+              epochNumber: tx.epochNumber,
+              checkpointNumber: tx.checkpointNumber,
+              messageLeafIndex: leafIndex,
+              tip: proverTip,
+            },
+            txRef: {
+              epochNumber: tx.epochNumber,
+              checkpointNumber: tx.checkpointNumber,
+              blockNumber: tx.blockNumber,
+              txHash: tx.txEffect.txHash,
+            },
+            withdrawalIndex,
+            leafId: getL2ToL1MessageLeafId({ leafIndex, siblingPath }),
+          };
+        },
+      );
     } catch (error) {
       this.log.error(`Failed to build prover claims for portal ${id} at checkpoint ${tx.checkpointNumber}: ${error}`);
       // TODO: Retry. Something unexpected happened. If the error is expected, the adaptor should return an empty array.

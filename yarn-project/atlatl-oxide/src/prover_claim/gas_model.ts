@@ -1,4 +1,4 @@
-import { ProverPortalGasModel } from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
+import { ProverPortalGasModel } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 
 import * as config from './config.js';
 

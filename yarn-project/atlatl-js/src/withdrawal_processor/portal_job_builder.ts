@@ -164,14 +164,14 @@ export class PortalJobBuilder {
 
       if (!membershipWitness) {
         this.log.error(
-          `Membership witness not found for proven tx ${job.tx.txHash}, message index ${job.message.messageIndex}`,
+          `Membership witness not found for proven tx ${job.tx.txHash}, withdrawal index ${job.message.withdrawalIndex}`,
         );
         // The membership witness is undefined if the message doesn't exist in the tree.
         // Return undefined to delete the job from the store.
         return undefined;
       }
 
-      buildResult = await adaptor.buildProcessData(job.tx, job.message.messageIndex, job.portal);
+      buildResult = await adaptor.buildProcessData(job.tx, job.message.withdrawalIndex, job.portal);
     } catch (error) {
       this.log.error(`Error creating proven job ${job.id}: ${error}`);
       // If an error occurs while computing the membership witness, or if the adaptor throws (rather than returning an

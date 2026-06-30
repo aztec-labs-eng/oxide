@@ -7,6 +7,7 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 import { SubsidyManagerContract } from '@oxide/l1-contracts';
 
 import {
+  BatchingPolicy,
   CandidateWithdrawalJob,
   PoolGasModel,
   PortalConfig,
@@ -24,11 +25,9 @@ export interface ProfitableJobManagerOptions {
   priceOracle: PriceOracle;
   poolGasModel: PoolGasModel;
   transactionPolicy: TransactionPolicy;
+  defaultBatchingPolicy: BatchingPolicy;
   l1Client: ViemClient;
   intervalMs: number;
-  defaultMinBatchProfit: bigint;
-  defaultMinProfitMarginBps: bigint;
-  defaultMinProcessorReward: bigint;
   onProfitableBatch: (jobs: CandidateWithdrawalJob[]) => void;
   onError?: (error: unknown) => void | Promise<void>;
   log?: Logger;
@@ -129,13 +128,14 @@ export class ProfitableJobManager {
   }
 
   private async findProfitableJobs(
-    { context, gasModel, policy }: PortalConfig,
+    { context, gasModel, policy: portalPolicy }: PortalConfig,
     candidates: ProvenWithdrawalJob[],
   ): Promise<ProvenWithdrawalJob[]> {
     const perWithdrawalGas = this.perWithdrawalGasOverhead + gasModel.subsidyGas;
-    const minProcessorReward = policy?.minProcessorReward ?? this.options.defaultMinProcessorReward;
-    const minProfitMarginBps = policy?.minProfitMarginBps ?? this.options.defaultMinProfitMarginBps;
-    const minBatchProfit = policy?.minBatchProfit ?? this.options.defaultMinBatchProfit;
+    const policy = {
+      ...this.options.defaultBatchingPolicy,
+      ...portalPolicy,
+    };
     const applyFixedGases = ({ gas, subsidy, reward }: { gas: bigint; subsidy: bigint; reward: bigint }) => {
       let withFixed = gas + this.baseBatchGasOverhead;
       if (subsidy > 0n) {
@@ -167,7 +167,7 @@ export class ProfitableJobManager {
 
       const reward = job.message.processorTip + subsidy;
       // If the job's reward is below the minimum processor reward, skip it.
-      if (reward < minProcessorReward) {
+      if (reward < policy.minProcessorReward) {
         // Even though the next job has a lower processor tip, but the subsidy might be higher, so we continue to
         // process the next job.
         continue;
@@ -184,8 +184,8 @@ export class ProfitableJobManager {
         token: context.token,
         gas,
         reward,
-        minProfit: 0n,
-        minProfitMarginBps,
+        minProfit: policy.minWithdrawalProfit,
+        minProfitMarginBps: policy.minWithdrawalProfitMarginBps,
       });
       if (!profitable) {
         continue;
@@ -201,8 +201,8 @@ export class ProfitableJobManager {
       token: context.token,
       gas: applyFixedGases(accumulated),
       reward: accumulated.reward,
-      minProfit: minBatchProfit,
-      minProfitMarginBps,
+      minProfit: policy.minBatchProfit,
+      minProfitMarginBps: policy.minBatchProfitMarginBps,
     });
     if (!isBatchProfitable) {
       return [];
