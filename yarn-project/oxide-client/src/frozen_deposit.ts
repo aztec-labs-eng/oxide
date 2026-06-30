@@ -149,6 +149,7 @@ export async function buildFrozenDepositRefundProof(
     args.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey,
     messageHash,
     args.l1Recipient,
+    args.processorTip,
   );
 
   // 5. TEE attestation. The signer rebinds {l1Portal, l2Portal, chainId, rollupVersion} from its

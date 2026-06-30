@@ -49,10 +49,22 @@ describe('signFrozenNotesRefundAuth', () => {
     const pk = await Grumpkin.mul(Grumpkin.generator, sk);
     const uniqueNoteHash = Fr.fromString('0x1234');
     const l1Recipient = EthAddress.fromString(`0x${'a'.repeat(40)}`);
+    const processorTip = 7n;
 
-    const sig = await signFrozenNotesRefundAuth(sk, pk, uniqueNoteHash, l1Recipient);
-    const authMessage = await computeFrozenNotesRefundAuthMessage(uniqueNoteHash, l1Recipient);
+    const sig = await signFrozenNotesRefundAuth(sk, pk, uniqueNoteHash, l1Recipient, processorTip);
+    const authMessage = await computeFrozenNotesRefundAuthMessage(uniqueNoteHash, l1Recipient, processorTip);
     await verifyNoirSchnorr(pk, sig, authMessage);
+  });
+
+  it('binds processor_tip: a signature for one tip does not verify against another tip', async () => {
+    const sk = GrumpkinScalar.fromString('0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
+    const pk = await Grumpkin.mul(Grumpkin.generator, sk);
+    const uniqueNoteHash = Fr.fromString('0x1234');
+    const l1Recipient = EthAddress.fromString(`0x${'a'.repeat(40)}`);
+
+    const sig = await signFrozenNotesRefundAuth(sk, pk, uniqueNoteHash, l1Recipient, 7n);
+    const inflatedMsg = await computeFrozenNotesRefundAuthMessage(uniqueNoteHash, l1Recipient, 999n);
+    await expect(verifyNoirSchnorr(pk, sig, inflatedMsg)).rejects.toThrow();
   });
 });
 
@@ -64,9 +76,10 @@ describe('signFrozenDepositRefundAuth', () => {
     const pk = await Grumpkin.mul(Grumpkin.generator, sk);
     const messageHash = Fr.fromString('0x2345');
     const l1Recipient = EthAddress.fromString(`0x${'b'.repeat(40)}`);
+    const processorTip = 11n;
 
-    const sig = await signFrozenDepositRefundAuth(sk, pk, messageHash, l1Recipient);
-    const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, l1Recipient);
+    const sig = await signFrozenDepositRefundAuth(sk, pk, messageHash, l1Recipient, processorTip);
+    const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, l1Recipient, processorTip);
     await verifyNoirSchnorr(pk, sig, authMessage);
   });
 
@@ -77,8 +90,8 @@ describe('signFrozenDepositRefundAuth', () => {
     const hash = Fr.fromString('0x42');
     const l1Recipient = EthAddress.fromString(`0x${'c'.repeat(40)}`);
 
-    const frozenDepositMsg = await computeFrozenDepositRefundAuthMessage(hash, l1Recipient);
-    const frozenNotesMsg = await computeFrozenNotesRefundAuthMessage(hash, l1Recipient);
+    const frozenDepositMsg = await computeFrozenDepositRefundAuthMessage(hash, l1Recipient, 0n);
+    const frozenNotesMsg = await computeFrozenNotesRefundAuthMessage(hash, l1Recipient, 0n);
     expect(frozenDepositMsg.toBigInt()).not.toEqual(frozenNotesMsg.toBigInt());
   });
 });
@@ -91,9 +104,10 @@ describe('signUnprocessedDepositRefundAuth', () => {
     const pk = await Grumpkin.mul(Grumpkin.generator, sk);
     const messageHash = Fr.fromString('0x3456');
     const l1Recipient = EthAddress.fromString(`0x${'d'.repeat(40)}`);
+    const processorTip = 13n;
 
-    const sig = await signUnprocessedDepositRefundAuth(sk, pk, messageHash, l1Recipient);
-    const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, l1Recipient);
+    const sig = await signUnprocessedDepositRefundAuth(sk, pk, messageHash, l1Recipient, processorTip);
+    const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, l1Recipient, processorTip);
     await verifyNoirSchnorr(pk, sig, authMessage);
   });
 
@@ -103,9 +117,9 @@ describe('signUnprocessedDepositRefundAuth', () => {
     const hash = Fr.fromString('0x42');
     const l1Recipient = EthAddress.fromString(`0x${'e'.repeat(40)}`);
 
-    const unprocessedMsg = await computeUnprocessedDepositRefundAuthMessage(hash, l1Recipient);
-    const frozenDepositMsg = await computeFrozenDepositRefundAuthMessage(hash, l1Recipient);
-    const frozenNotesMsg = await computeFrozenNotesRefundAuthMessage(hash, l1Recipient);
+    const unprocessedMsg = await computeUnprocessedDepositRefundAuthMessage(hash, l1Recipient, 0n);
+    const frozenDepositMsg = await computeFrozenDepositRefundAuthMessage(hash, l1Recipient, 0n);
+    const frozenNotesMsg = await computeFrozenNotesRefundAuthMessage(hash, l1Recipient, 0n);
     expect(unprocessedMsg.toBigInt()).not.toEqual(frozenDepositMsg.toBigInt());
     expect(unprocessedMsg.toBigInt()).not.toEqual(frozenNotesMsg.toBigInt());
   });

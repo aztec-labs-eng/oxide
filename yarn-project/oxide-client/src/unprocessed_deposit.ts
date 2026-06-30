@@ -74,6 +74,7 @@ export async function buildUnprocessedDepositRefundProof(
     args.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey,
     messageHash,
     args.l1Recipient,
+    args.processorTip,
   );
 
   const finalization = await args.signer.signUnprocessedDepositRefundFinalization({

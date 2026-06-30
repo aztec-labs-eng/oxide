@@ -147,6 +147,7 @@ export async function buildFrozenNotesRefundProof(
         spendMetadata[i]!.ownerAddressPreimage.publicKeys.masterTaggingPublicKey,
         note.provenNoteHash,
         args.l1Recipient,
+        args.processorTip,
       ),
     ),
   );
