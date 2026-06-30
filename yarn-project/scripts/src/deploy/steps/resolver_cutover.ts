@@ -19,9 +19,9 @@ import type { StepOpts } from '../cli_args.js';
  *  1. Re-point the env's single resolver record from the signup-time placeholder pool to this
  *     version's real Pool (`updateResolverDepositPool`, as the record-owner key). Until this runs,
  *     resolution dereferences the placeholder and reverts.
- *  2. Start (or cut over) resolver-service against this version's publisher config — the version's
- *     Aztec node, L2 Publisher, and sponsored FPC, on a version-scoped data dir. Re-runs the service
- *     staging with the publisher block present, which flips the unit from staged-disabled to running.
+ *  2. Start (or cut over) resolver-service against this version's SIPABroadcaster config — the version's
+ *     Aztec node, L2 SIPABroadcaster, and sponsored FPC, on a version-scoped data dir. Re-runs the service
+ *     staging with the SIPABroadcaster block present, which flips the unit from staged-disabled to running.
  *
  * Runs last in the per-version sequence, after the version is deployed + smoke-tested, so users only
  * reach it once it is validated.
@@ -43,10 +43,10 @@ export async function run(opts?: StepOpts): Promise<void> {
   const envState = EnvState.forEnv(env);
   const versionState = VersionState.forEnv(env, version);
 
-  const [registry, pool, l2Publisher] = await Promise.all([
+  const [registry, pool, l2SipaBroadcaster] = await Promise.all([
     envState.getRegistry(),
     versionState.getPool(),
-    versionState.getL2Publisher(),
+    versionState.getL2SipaBroadcaster(),
   ]);
   if (!registry) {
     throw new Error('no env Registry recorded — run the env deploy first.');
@@ -54,14 +54,14 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!pool) {
     throw new Error(`no Pool for '${version}' — run the 01-l1 step first.`);
   }
-  if (!l2Publisher) {
-    throw new Error(`no L2 Publisher for '${version}' — run the 02-l2 step first.`);
+  if (!l2SipaBroadcaster) {
+    throw new Error(`no L2 SIPABroadcaster for '${version}' — run the 02-l2 step first.`);
   }
 
   if (plan) {
     console.log(
       `--plan: would re-point the resolver record to pool ${pool} and (re)start resolver-service ` +
-        `against version '${version}' (publisher ${l2Publisher}). No txs, no service changes.`,
+        `against version '${version}' (SIPABroadcaster ${l2SipaBroadcaster}). No txs, no service changes.`,
     );
     return;
   }
@@ -89,18 +89,20 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.error('Re-point confirmed.');
   }
 
-  // 2. Cut resolver-service over to this version's publisher config.
+  // 2. Cut resolver-service over to this version's SIPABroadcaster config.
   const [aztecNodeUrl, sponsoredFpc, l2Account] = await Promise.all([
     versionState.aztecNodeUrl(),
     versionState.sponsoredFpc(),
     envState.resolverL2Account(),
   ]);
-  console.error(`Starting resolver-service for '${version}': publisher=${l2Publisher} node=${aztecNodeUrl}`);
+  console.error(
+    `Starting resolver-service for '${version}': sipaBroadcaster=${l2SipaBroadcaster} node=${aztecNodeUrl}`,
+  );
   await stageServices(envState, {
     force,
     resolver: {
       aztecNodeUrl,
-      publisherAddress: l2Publisher,
+      sipaBroadcasterAddress: l2SipaBroadcaster,
       l2AccountSecret: l2Account.secret,
       l2AccountSalt: l2Account.salt,
       sponsoredFpcAddress: sponsoredFpc,

@@ -60,7 +60,7 @@ export const L1_L2_OUTPUT_KEYS = [
   'verifiers',
   'aztec-wiring',
   'l2-token',
-  'l2-publisher',
+  'l2-sipa-broadcaster',
 ] as const;
 
 /**
@@ -90,7 +90,7 @@ export interface VersionDeployment {
   pool: string;
   subsidyManager: string;
   l2Token: string;
-  l2Publisher: string;
+  l2SipaBroadcaster: string;
   frozenNotesRefundVerifier: string;
   frozenDepositRefundVerifier: string;
   unprocessedDepositRefundVerifier: string;
@@ -406,12 +406,12 @@ export class VersionState {
   setSubsidyManager(address: string): Promise<void> {
     return this.put(this.versionParam('subsidy-manager'), address);
   }
-  /** The version's L2 Publisher (AztecAddress) — resolver-service publishes funded SIPAs through it. */
-  getL2Publisher(): Promise<string | undefined> {
-    return this.getOptional(this.versionParam('l2-publisher'));
+  /** The version's L2 SIPABroadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
+  getL2SipaBroadcaster(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('l2-sipa-broadcaster'));
   }
-  setL2Publisher(address: string): Promise<void> {
-    return this.put(this.versionParam('l2-publisher'), address);
+  setL2SipaBroadcaster(address: string): Promise<void> {
+    return this.put(this.versionParam('l2-sipa-broadcaster'), address);
   }
 
   getPcr0(): Promise<string | undefined> {
@@ -486,19 +486,18 @@ export class VersionState {
   // ── Aggregate deployment tuple (for the env-registry step) ───────────────────
 
   async readDeployment(): Promise<VersionDeployment> {
-    const [portal, pool, subsidyManager, l2Token, l2Publisher, verifiers, pcr0, enclaveUrl, wiring] = await Promise.all(
-      [
+    const [portal, pool, subsidyManager, l2Token, l2SipaBroadcaster, verifiers, pcr0, enclaveUrl, wiring] =
+      await Promise.all([
         this.getRequired(this.versionParam('portal')),
         this.getRequired(this.versionParam('pool')),
         this.getRequired(this.versionParam('subsidy-manager')),
         this.getRequired(this.versionParam('l2-token')),
-        this.getRequired(this.versionParam('l2-publisher')),
+        this.getRequired(this.versionParam('l2-sipa-broadcaster')),
         this.getRequired(this.versionParam('verifiers')),
         this.getRequired(this.versionParam('pcr0')),
         this.getRequired(this.versionParam('enclave-url')),
         this.getRequired(this.versionParam('aztec-wiring')),
-      ],
-    );
+      ]);
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const w = JSON.parse(wiring) as AztecWiring;
     return {
@@ -506,7 +505,7 @@ export class VersionState {
       pool,
       subsidyManager,
       l2Token,
-      l2Publisher,
+      l2SipaBroadcaster,
       frozenNotesRefundVerifier: v.frozenNotes,
       frozenDepositRefundVerifier: v.frozenDeposit,
       unprocessedDepositRefundVerifier: v.unprocessedDeposit,

@@ -135,7 +135,7 @@
         "pool",
         "subsidyManager",
         "l2Token",
-        "l2Publisher",
+        "l2SipaBroadcaster",
         "frozenNotesRefundVerifier",
         "frozenDepositRefundVerifier",
         "unprocessedDepositRefundVerifier",
@@ -178,8 +178,8 @@
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{64}$"
         },
-        "l2Publisher": {
-          "description": "L2 Publisher AztecAddress (32 bytes) resolver-service publishes funded SIPAs through.",
+        "l2SipaBroadcaster": {
+          "description": "L2 SIPABroadcaster AztecAddress (32 bytes) resolver-service broadcasts funded SIPAs through.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{64}$"
         },

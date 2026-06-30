@@ -77,8 +77,8 @@ sudo chmod 0644 "$RUN_ENV"
 sudo install -m 0644 "${UNIT_DIR}/${SVC}.service" /etc/systemd/system/
 sudo systemctl daemon-reload
 
-# resolver-service must NOT start until a version supplies its publisher block
-# (OXIDE_RESOLVER_AZTEC_NODE_URL / _PUBLISHER_ADDRESS / _L2_ACCOUNT_* /
+# resolver-service must NOT start until a version supplies its SIPABroadcaster block
+# (OXIDE_RESOLVER_AZTEC_NODE_URL / _SIPA_BROADCASTER_ADDRESS / _L2_ACCOUNT_* /
 # _SPONSORED_FPC_ADDRESS). The caller passes START=false at env-bootstrap time and
 # re-invokes with START=true once that env is present; the unit is installed but
 # left disabled in the meantime.

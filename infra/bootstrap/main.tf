@@ -526,7 +526,7 @@ module "resolver_circuit_key" {
 module "resolver_l2_account" {
   source      = "../modules/secrets"
   name        = "${local.secrets_prefix}/resolver-l2-account"
-  description = "resolver-service L2 publishing account, JSON {secret,salt} (each 32-byte hex). Used to submit L2 publisher txs. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  description = "resolver-service L2 publishing account, JSON {secret,salt} (each 32-byte hex). Used to submit SIPABroadcaster txs. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
 
   allowed_reader_arns = [local.deploy_role_arn]

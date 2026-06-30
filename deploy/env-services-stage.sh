@@ -10,9 +10,9 @@
 # verifies nothing and its signatures cost nothing on Sepolia.
 #
 # account-service starts at env time (its env is fully known). resolver-service can
-# only START once a version supplies its publisher block — so it is staged
+# only START once a version supplies its SIPABroadcaster block — so it is staged
 # disabled here and a later per-version step re-runs this with RESOLVER_START=true
-# and the publisher env present. See the resolver block below.
+# and the SIPABroadcaster env present. See the resolver block below.
 #
 # All inputs arrive via env (the operator / TS step resolves them from SSM +
 # Secrets Manager); diagnostics go to stderr. Inputs:
@@ -29,10 +29,10 @@
 #   OXIDE_ACCOUNT_FACTORY OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY
 #
 # resolver-service env (only the version-independent half is required here; the
-# publisher block arrives with RESOLVER_START=true):
+# SIPABroadcaster block arrives with RESOLVER_START=true):
 #   OXIDE_RESOLVER_HTTP_PORT OXIDE_RESOLVER_PRIVATE_KEY OXIDE_RESOLVER_REGISTRY_ADDRESS
 #   OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS OXIDE_RESOLVER_DATA_DIR
-#   RESOLVER_START=true adds: OXIDE_RESOLVER_AZTEC_NODE_URL OXIDE_RESOLVER_PUBLISHER_ADDRESS
+#   RESOLVER_START=true adds: OXIDE_RESOLVER_AZTEC_NODE_URL OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS
 #     OXIDE_RESOLVER_L2_ACCOUNT_SECRET OXIDE_RESOLVER_L2_ACCOUNT_SALT OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS
 
 set -euo pipefail
@@ -231,7 +231,7 @@ OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY=${OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY:?OXIDE_ACC
 EOF
 )"
 
-# resolver-service: the version-independent half is always written. The publisher
+# resolver-service: the version-independent half is always written. The SIPABroadcaster
 # block is appended only when RESOLVER_START=true; the service refuses to start
 # without it, which is why the unit stays disabled until then.
 RESOLVER_PORT="${OXIDE_RESOLVER_HTTP_PORT:-8081}"
@@ -249,7 +249,7 @@ if [ "$RESOLVER_START" = true ]; then
   resolver_env="$(cat <<EOF
 ${resolver_env}
 OXIDE_RESOLVER_AZTEC_NODE_URL=${OXIDE_RESOLVER_AZTEC_NODE_URL:?OXIDE_RESOLVER_AZTEC_NODE_URL required to start}
-OXIDE_RESOLVER_PUBLISHER_ADDRESS=${OXIDE_RESOLVER_PUBLISHER_ADDRESS:?OXIDE_RESOLVER_PUBLISHER_ADDRESS required to start}
+OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS=${OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS:?OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS required to start}
 OXIDE_RESOLVER_L2_ACCOUNT_SECRET=${OXIDE_RESOLVER_L2_ACCOUNT_SECRET:?OXIDE_RESOLVER_L2_ACCOUNT_SECRET required to start}
 OXIDE_RESOLVER_L2_ACCOUNT_SALT=${OXIDE_RESOLVER_L2_ACCOUNT_SALT:?OXIDE_RESOLVER_L2_ACCOUNT_SALT required to start}
 OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS=${OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS:?OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS required to start}

@@ -54,14 +54,16 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const entryPoint = (parseStringFlag(process.argv, 'entry-point') ?? CANONICAL_ENTRY_POINT_V08) as Address;
 
-  const [chainId, l1RpcUrl, deployerKey, domainOwnerKey, paymasterSignerKey, recordOwnerKey] = await Promise.all([
-    state.chainId(),
-    state.l1RpcUrl(),
-    state.deployerKey(),
-    state.domainOwnerKey(),
-    state.paymasterSignerKey(),
-    state.resolverRecordOwnerKey(),
-  ]);
+  const [chainId, l1RpcUrl, deployerKey, domainOwnerKey, paymasterSignerKey, recordOwnerKey, bundlerKey] =
+    await Promise.all([
+      state.chainId(),
+      state.l1RpcUrl(),
+      state.deployerKey(),
+      state.domainOwnerKey(),
+      state.paymasterSignerKey(),
+      state.resolverRecordOwnerKey(),
+      state.bundlerKey(),
+    ]);
 
   const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
   const deployer = privateKeyToAccount(deployerKey as Hex);
@@ -82,16 +84,18 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   // Addresses the immutables bind to. domainOwner signs Registry NameClaims; paymasterSigner signs
-  // sponsorships; recordOwner owns both the resolver record and the DepositFeeStore it points at.
+  // sponsorships and bundler is the paymaster's authorized bundler; recordOwner owns both the resolver
+  // record and the DepositFeeStore it points at.
   const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
   const paymasterSigner = privateKeyToAccount(paymasterSignerKey as Hex).address;
+  const bundler = privateKeyToAccount(bundlerKey as Hex).address;
   const recordOwner = privateKeyToAccount(recordOwnerKey as Hex).address;
 
   console.error(`Deploying env contracts on chain ${chainId} as ${deployer.address} (entryPoint=${entryPoint})`);
 
   const { verifier: resolverProofVerifier, zkTranscriptLib } = await deployResolverVerifier(wallet, publicClient);
   const { registry, sipaFactory } = await deployRegistry(wallet, publicClient, resolverProofVerifier, domainOwner);
-  const paymaster = await deployOxidePaymaster(wallet, publicClient, entryPoint, paymasterSigner);
+  const paymaster = await deployOxidePaymaster(wallet, publicClient, entryPoint, paymasterSigner, bundler);
   const accountFactory = await deployOxideAccountFactory(wallet, publicClient);
   const depositFeeStore = await deployContract(wallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, [
     recordOwner,
@@ -130,14 +134,16 @@ async function verifyEnvContracts(state: EnvState): Promise<void> {
   if (!contracts) {
     throw new Error('no env contracts recorded to verify — run 01-contracts first.');
   }
-  const [chainId, l1RpcUrl, etherscanKey, domainOwnerKey, paymasterSignerKey, recordOwnerKey] = await Promise.all([
-    state.chainId(),
-    state.l1RpcUrl(),
-    state.etherscanApiKey(),
-    state.domainOwnerKey(),
-    state.paymasterSignerKey(),
-    state.resolverRecordOwnerKey(),
-  ]);
+  const [chainId, l1RpcUrl, etherscanKey, domainOwnerKey, paymasterSignerKey, recordOwnerKey, bundlerKey] =
+    await Promise.all([
+      state.chainId(),
+      state.l1RpcUrl(),
+      state.etherscanApiKey(),
+      state.domainOwnerKey(),
+      state.paymasterSignerKey(),
+      state.resolverRecordOwnerKey(),
+      state.bundlerKey(),
+    ]);
   if (chainId === '31337') {
     console.error('Local dev chain — skipping source verification.');
     return;
@@ -151,8 +157,11 @@ async function verifyEnvContracts(state: EnvState): Promise<void> {
   const oneAddr = (a: Address): Hex => encodeAbiParameters([{ type: 'address' }], [a]);
   const twoAddr = (a: Address, b: Address): Hex =>
     encodeAbiParameters([{ type: 'address' }, { type: 'address' }], [a, b]);
+  const threeAddr = (a: Address, b: Address, c: Address): Hex =>
+    encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }], [a, b, c]);
   const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
   const paymasterSigner = privateKeyToAccount(paymasterSignerKey as Hex).address;
+  const bundler = privateKeyToAccount(bundlerKey as Hex).address;
   const recordOwner = privateKeyToAccount(recordOwnerKey as Hex).address;
 
   const SIPA_FACTORY = 'src/periphery/SIPAFactory.sol:SIPAFactory';
@@ -162,7 +171,7 @@ async function verifyEnvContracts(state: EnvState): Promise<void> {
 
   // Plain (un-linked) contracts: explicit constructor args, no libraries.
   forgeVerify(forgeEnv, chainId, contracts.paymaster, 'src/periphery/OxidePaymaster.sol:OxidePaymaster', {
-    ctorArgs: twoAddr(contracts.entryPoint as Address, paymasterSigner),
+    ctorArgs: threeAddr(contracts.entryPoint as Address, paymasterSigner, bundler),
   });
   forgeVerify(forgeEnv, chainId, contracts.accountFactory, 'src/periphery/OxideAccountFactory.sol:OxideAccountFactory');
   forgeVerify(forgeEnv, chainId, contracts.depositFeeStore, 'src/periphery/DepositFeeStore.sol:DepositFeeStore', {

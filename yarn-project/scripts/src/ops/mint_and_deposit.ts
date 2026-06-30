@@ -27,7 +27,7 @@ import { withResilientReads } from '../lib/resilient_node.js';
  *   1. CCIP-read-resolve the name on the Registry → a stealth deposit address (SIPA).
  *   2. Mint ERC20 and transfer it to the SIPA.
  *   3. Wait for the resolver-service to notice the funded SIPA and publish the resolution to L2
- *      (observed via the Publisher's tagged private log — the "deposit note").
+ *      (observed via the SIPABroadcaster's tagged private log — the "deposit note").
  *   4. Wait for a relayer (run separately) to sweep the SIPA; its `Sweep` event carries the L1→L2 inbox leaf index.
  *
  *   yarn workspace @oxide/scripts ops:mint-and-deposit <name> <amount>     e.g. alice.oxidedev.eth 1000
@@ -37,7 +37,7 @@ import { withResilientReads } from '../lib/resilient_node.js';
 // contract), so it stays inline; the Registry (`resolve`) and SIPA (`Sweep`) ABIs come from @oxide/l1-contracts.
 const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
 
-// The Publisher emits a private log tagged with sha256("depositCreationArgs") when it publishes a
+// The SIPABroadcaster emits a private log tagged with sha256("depositCreationArgs") when it publishes a
 // resolution to L2 — the note we watch for. The tag is in field[1]; the payload (recipientHash, …) follows.
 const CREATION_ARGS_PUBLISHING_TAG = sha256ToField([Buffer.from('depositCreationArgs')]);
 const CREATION_ARGS_TAG_INDEX = 1;
@@ -134,7 +134,7 @@ async function main() {
   console.log('Done.');
 }
 
-/** Poll L2 blocks from `fromBlock` for the Publisher's tagged resolution log. */
+/** Poll L2 blocks from `fromBlock` for the SIPABroadcaster's tagged resolution log. */
 async function waitForPublish(
   node: ReturnType<typeof withResilientReads>,
   fromBlock: number,

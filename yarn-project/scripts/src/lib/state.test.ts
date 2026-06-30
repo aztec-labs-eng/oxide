@@ -273,7 +273,7 @@ describe('VersionState.readDeployment', () => {
     ssm.seed(st.versionParam('pool'), '0xpool');
     ssm.seed(st.versionParam('subsidy-manager'), '0xsubsidy');
     ssm.seed(st.versionParam('l2-token'), '0xl2');
-    ssm.seed(st.versionParam('l2-publisher'), '0xpub');
+    ssm.seed(st.versionParam('l2-sipa-broadcaster'), '0xpub');
     ssm.seed(
       st.versionParam('verifiers'),
       JSON.stringify({ frozenNotes: '0xfn', frozenDeposit: '0xfm', unprocessedDeposit: '0xfu' }),
@@ -290,7 +290,7 @@ describe('VersionState.readDeployment', () => {
       pool: '0xpool',
       subsidyManager: '0xsubsidy',
       l2Token: '0xl2',
-      l2Publisher: '0xpub',
+      l2SipaBroadcaster: '0xpub',
       frozenNotesRefundVerifier: '0xfn',
       frozenDepositRefundVerifier: '0xfm',
       unprocessedDepositRefundVerifier: '0xfu',

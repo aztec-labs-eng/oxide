@@ -11,9 +11,9 @@ const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
  * The version-specific half that flips resolver-service from staged-disabled to running. The env
  * deploy stages without it (service disabled); the per-version cutover supplies it.
  */
-export interface ResolverPublisherBlock {
+export interface ResolverSipaBroadcasterBlock {
   aztecNodeUrl: string;
-  publisherAddress: string;
+  sipaBroadcasterAddress: string;
   l2AccountSecret: string;
   l2AccountSalt: string;
   sponsoredFpcAddress: string;
@@ -24,11 +24,11 @@ export interface ResolverPublisherBlock {
 /**
  * Resolve the addresses + secrets `env-services-stage.sh` needs from the env state and run it. With
  * no `resolver` block resolver-service is staged disabled (the env deploy); with one it starts
- * against that version's publisher config (the per-version cutover).
+ * against that version's SIPABroadcaster config (the per-version cutover).
  */
 export async function stageServices(
   state: EnvState,
-  opts: { force: boolean; resolver?: ResolverPublisherBlock },
+  opts: { force: boolean; resolver?: ResolverSipaBroadcasterBlock },
 ): Promise<void> {
   const contracts = await state.getContracts();
   if (!contracts) {
@@ -86,7 +86,7 @@ export async function stageServices(
   if (opts.resolver) {
     env.RESOLVER_START = 'true';
     env.OXIDE_RESOLVER_AZTEC_NODE_URL = opts.resolver.aztecNodeUrl;
-    env.OXIDE_RESOLVER_PUBLISHER_ADDRESS = opts.resolver.publisherAddress;
+    env.OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS = opts.resolver.sipaBroadcasterAddress;
     env.OXIDE_RESOLVER_L2_ACCOUNT_SECRET = opts.resolver.l2AccountSecret;
     env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = opts.resolver.l2AccountSalt;
     env.OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS = opts.resolver.sponsoredFpcAddress;

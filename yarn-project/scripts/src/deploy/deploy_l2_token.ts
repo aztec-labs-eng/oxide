@@ -1,7 +1,7 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { AssertedTokenContract } from '@oxide/noir-contracts.js/AssertedToken';
-import { PublisherContract } from '@oxide/noir-contracts.js/Publisher';
+import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 
 import { hydrateProcessEnvFor, isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
@@ -12,11 +12,11 @@ import type { StepOpts } from './cli_args.js';
 
 /**
  * The L2 half of the per-version deploy. Deploys this version's L2 `AssertedToken` (bound to the
- * already-deployed L1 portal) and runs `portal.initialize(l2Token)`, then deploys the L2 `Publisher`
- * the resolver-service publishes funded SIPAs through. Both go over a sponsored fee. The L1 tuple is
+ * already-deployed L1 portal) and runs `portal.initialize(l2Token)`, then deploys the L2 `SIPABroadcaster`
+ * the resolver-service broadcasts funded SIPAs through. Both go over a sponsored fee. The L1 tuple is
  * deployed in forge by the 01-l1 step.
  *
- * Token and publisher are gated independently (`l2-token` / `l2-publisher` in version SSM), so a
+ * Token and SIPABroadcaster are gated independently (`l2-token` / `l2-sipa-broadcaster` in version SSM), so a
  * re-run only deploys what's missing — `portal.initialize` is one-shot, so the token half must not
  * re-run once done.
  *
@@ -50,17 +50,17 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (plan) {
     console.log(
       '--plan: would deploy the L2 AssertedToken bound to the step-1 portal, run ' +
-        'portal.initialize(l2Token), and deploy the L2 Publisher, then record the addresses. ' +
+        'portal.initialize(l2Token), and deploy the L2 SIPABroadcaster, then record the addresses. ' +
         'No L2/L1 txs, no SSM writes. (The L2 deploys have no on-chain dry-run; --plan only reports intent.)',
     );
     return;
   }
 
-  // Token and publisher are independently idempotent. `!state` is the local-dev path (always deploy).
+  // Token and SIPABroadcaster are independently idempotent. `!state` is the local-dev path (always deploy).
   const needToken = !state || force || !(await state.hasL2Token());
-  const needPublisher = !state || force || !(await state.getL2Publisher());
-  if (state && !needToken && !needPublisher) {
-    console.log(`L2 token + publisher for '${version}' already deployed. Re-deploy with --force.`);
+  const needSipaBroadcaster = !state || force || !(await state.getL2SipaBroadcaster());
+  if (state && !needToken && !needSipaBroadcaster) {
+    console.log(`L2 token + SIPABroadcaster for '${version}' already deployed. Re-deploy with --force.`);
     return;
   }
 
@@ -71,7 +71,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     expectedRollupVersion = config.l2RollupVersion || undefined;
   }
 
-  // `portal: true` only when deploying the token (initialize needs the portal handle); the publisher
+  // `portal: true` only when deploying the token (initialize needs the portal handle); the SIPABroadcaster
   // deploy needs neither the portal nor the token.
   const ctx = await setupContext({ l1: true, portal: needToken });
   console.log(`L1 sender: ${ctx.l1Client.account.address}`);
@@ -123,22 +123,24 @@ export async function run(opts?: StepOpts): Promise<void> {
     console.log('Reusing existing L2 token.');
   }
 
-  if (needPublisher) {
-    console.log('Deploying L2 PublisherContract (sponsored fee, real proof, ~10s)...');
-    const { contract: publisher, receipt: pubReceipt } = await PublisherContract.deploy(ctx.wallet).send({
+  if (needSipaBroadcaster) {
+    console.log('Deploying L2 SIPABroadcasterContract (sponsored fee, real proof, ~10s)...');
+    const { contract: sipaBroadcaster, receipt: pubReceipt } = await SIPABroadcasterContract.deploy(ctx.wallet).send({
       from: deployer.address,
       fee: { paymentMethod: ctx.paymentMethod },
     });
-    const publisherAddress = publisher.address.toString();
-    console.log(`  L2 PublisherContract: ${publisherAddress} (tx ${pubReceipt.txHash.toString()})`);
+    const sipaBroadcasterAddress = sipaBroadcaster.address.toString();
+    console.log(`  L2 SIPABroadcasterContract: ${sipaBroadcasterAddress} (tx ${pubReceipt.txHash.toString()})`);
     if (state) {
-      await state.setL2Publisher(publisherAddress);
-      console.log(`Recorded L2 publisher: ${state.versionParam('l2-publisher')} = ${publisherAddress}`);
+      await state.setL2SipaBroadcaster(sipaBroadcasterAddress);
+      console.log(
+        `Recorded L2 SIPABroadcaster: ${state.versionParam('l2-sipa-broadcaster')} = ${sipaBroadcasterAddress}`,
+      );
     } else {
-      console.log(`L2 publisher deployed: ${publisherAddress}`);
+      console.log(`L2 SIPABroadcaster deployed: ${sipaBroadcasterAddress}`);
     }
   } else {
-    console.log('Reusing existing L2 publisher.');
+    console.log('Reusing existing L2 SIPABroadcaster.');
   }
 }
 

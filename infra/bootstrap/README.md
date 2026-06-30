@@ -247,7 +247,7 @@ It launches the service host, associates its EIP, fronts the resolver with
 CloudFront, and publishes the `shared` block of `<env>.json`. The deployer key
 must own the ENS name; the canonical v0.8 EntryPoint must already exist on the
 chain. The resolver-service starts only at the first per-version deploy (it needs
-that version's L2 publisher config). See the header of
+that version's L2 SIPABroadcaster config). See the header of
 [`../../deploy/deploy-env`](../../deploy/deploy-env).
 
 ## Adding a new env (staging / prod)
