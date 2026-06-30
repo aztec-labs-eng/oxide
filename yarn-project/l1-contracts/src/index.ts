@@ -68,6 +68,8 @@ export {
   ResolverVerifierAbi,
   ResolverVerifierBytecode,
   ResolverVerifierLinkReferences,
+  SIPAAbi,
+  SIPABytecode,
   ZKTranscriptLibAbi,
   ZKTranscriptLibBytecode,
 } from './artifacts.js';

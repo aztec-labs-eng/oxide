@@ -5455,6 +5455,7 @@ __metadata:
     "@aztec/stdlib": "npm:4.3.0"
     "@aztec/wallets": "npm:4.3.0"
     "@jest/globals": "npm:^30.0.0"
+    "@noble/curves": "npm:^1.9.0"
     "@oxide/l1-contracts": "workspace:^"
     "@oxide/noir-contracts.js": "workspace:^"
     "@oxide/oxide-client": "workspace:^"

@@ -36,6 +36,9 @@ export interface SharedConfig {
   resolverProofVerifier: string;
   depositFeeStore: string;
   entryPoint: string;
+  /** Linked libraries the env contracts were deployed against (for source verification). */
+  sipaFactory?: string;
+  zkTranscriptLib?: string;
   ensDomain?: string;
   ensNode?: string;
   resolverGatewayUrl?: string;

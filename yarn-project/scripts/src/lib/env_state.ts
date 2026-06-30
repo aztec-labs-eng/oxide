@@ -34,6 +34,11 @@ export interface EnvContracts {
   resolverProofVerifier: string;
   depositFeeStore: string;
   entryPoint: string;
+  /** Linked libraries (Registry → SIPAFactory, resolver verifier → ZKTranscriptLib), recorded so
+   *  source verification can pass `--libraries`. Optional: envs deployed before this was captured
+   *  won't have them until re-deployed (or backfilled). */
+  sipaFactory?: string;
+  zkTranscriptLib?: string;
 }
 
 /** An L2 account keypair (hex-encoded Fr secret + salt), held by the resolver service. */
@@ -202,20 +207,38 @@ export class EnvState {
   }
 
   async getContracts(): Promise<EnvContracts | undefined> {
-    const [registry, paymaster, accountFactory, resolverProofVerifier, depositFeeStore, entryPoint] = await Promise.all(
-      [
-        this.getOptional(this.sharedParam('registry')),
-        this.getOptional(this.sharedParam('paymaster')),
-        this.getOptional(this.sharedParam('account-factory')),
-        this.getOptional(this.sharedParam('resolver-proof-verifier')),
-        this.getOptional(this.sharedParam('deposit-fee-store')),
-        this.getOptional(this.sharedParam('entry-point')),
-      ],
-    );
+    const [
+      registry,
+      paymaster,
+      accountFactory,
+      resolverProofVerifier,
+      depositFeeStore,
+      entryPoint,
+      sipaFactory,
+      zkTranscriptLib,
+    ] = await Promise.all([
+      this.getOptional(this.sharedParam('registry')),
+      this.getOptional(this.sharedParam('paymaster')),
+      this.getOptional(this.sharedParam('account-factory')),
+      this.getOptional(this.sharedParam('resolver-proof-verifier')),
+      this.getOptional(this.sharedParam('deposit-fee-store')),
+      this.getOptional(this.sharedParam('entry-point')),
+      this.getOptional(this.sharedParam('sipa-factory')),
+      this.getOptional(this.sharedParam('zk-transcript-lib')),
+    ]);
     if (!registry || !paymaster || !accountFactory || !resolverProofVerifier || !depositFeeStore || !entryPoint) {
       return undefined;
     }
-    return { registry, paymaster, accountFactory, resolverProofVerifier, depositFeeStore, entryPoint };
+    return {
+      registry,
+      paymaster,
+      accountFactory,
+      resolverProofVerifier,
+      depositFeeStore,
+      entryPoint,
+      sipaFactory,
+      zkTranscriptLib,
+    };
   }
 
   async writeContracts(c: EnvContracts): Promise<void> {
@@ -225,6 +248,12 @@ export class EnvState {
     await this.put(this.sharedParam('resolver-proof-verifier'), c.resolverProofVerifier);
     await this.put(this.sharedParam('deposit-fee-store'), c.depositFeeStore);
     await this.put(this.sharedParam('entry-point'), c.entryPoint);
+    if (c.sipaFactory) {
+      await this.put(this.sharedParam('sipa-factory'), c.sipaFactory);
+    }
+    if (c.zkTranscriptLib) {
+      await this.put(this.sharedParam('zk-transcript-lib'), c.zkTranscriptLib);
+    }
   }
 
   async hasContracts(): Promise<boolean> {
@@ -253,6 +282,11 @@ export class EnvState {
    * Owns the ENS name (sets the resolver) and broadcasts the env contract deploys. */
   deployerKey(): Promise<string> {
     return this.requireHexKey('portal-deployer-key');
+  }
+
+  /** Optional Etherscan/Sepoliascan API key for source verification; absent → verification is skipped. */
+  async etherscanApiKey(): Promise<string | undefined> {
+    return (await this.getSecret(this.secretId('etherscan-api-key')))?.trim() || undefined;
   }
 
   /** The L1 RPC URL (embeds a provider API key); shared with the per-version deploy. */

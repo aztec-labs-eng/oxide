@@ -5,10 +5,16 @@ import { deployContract } from './deploy_contract.js';
 import { deployZKTranscriptLib } from './deploy_zk_transcript_lib.js';
 import { linkBytecode } from './link_bytecode.js';
 
-export async function deployResolverVerifier(walletClient: WalletClient, publicClient: PublicClient): Promise<Address> {
-  const zkTranscriptLibAddress = await deployZKTranscriptLib(walletClient, publicClient);
+/** Deploys the resolver-proof Honk verifier and its linked `ZKTranscriptLib`; returns both so the
+ *  library address can be persisted for source verification. */
+export async function deployResolverVerifier(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+): Promise<{ verifier: Address; zkTranscriptLib: Address }> {
+  const zkTranscriptLib = await deployZKTranscriptLib(walletClient, publicClient);
   const verifierBytecode = linkBytecode(ResolverVerifierBytecode, ResolverVerifierLinkReferences, {
-    ZKTranscriptLib: zkTranscriptLibAddress,
+    ZKTranscriptLib: zkTranscriptLib,
   });
-  return deployContract(walletClient, publicClient, ResolverVerifierAbi, verifierBytecode);
+  const verifier = await deployContract(walletClient, publicClient, ResolverVerifierAbi, verifierBytecode);
+  return { verifier, zkTranscriptLib };
 }

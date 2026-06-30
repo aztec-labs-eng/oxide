@@ -26,6 +26,7 @@ export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertMana
 // Periphery: name registry + stealth-deposit resolver.
 export { MockDepositPoolAbi, MockDepositPoolBytecode } from './abis/MockDepositPool.js';
 export { RegistryAbi, RegistryBytecode, RegistryLinkReferences } from './abis/Registry.js';
+export { SIPAAbi, SIPABytecode } from './abis/SIPA.js';
 export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
 export { OxideAccountAbi, OxideAccountBytecode } from './abis/OxideAccount.js';
 export { OxideAccountFactoryAbi, OxideAccountFactoryBytecode } from './abis/OxideAccountFactory.js';

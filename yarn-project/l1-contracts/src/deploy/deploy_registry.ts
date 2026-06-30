@@ -5,15 +5,21 @@ import { deployContract } from './deploy_contract.js';
 import { deploySIPAFactory } from './deploy_sipa_factory.js';
 import { linkBytecode } from './link_bytecode.js';
 
+/** Deploys the Registry and its linked `SIPAFactory` library; returns both so the library address can
+ *  be persisted for source verification. */
 export async function deployRegistry(
   walletClient: WalletClient,
   publicClient: PublicClient,
   verifier: Address,
   domainOwner: Address,
-): Promise<Address> {
-  const factoryAddress = await deploySIPAFactory(walletClient, publicClient);
+): Promise<{ registry: Address; sipaFactory: Address }> {
+  const sipaFactory = await deploySIPAFactory(walletClient, publicClient);
   const registryBytecode = linkBytecode(RegistryBytecode, RegistryLinkReferences, {
-    SIPAFactory: factoryAddress,
+    SIPAFactory: sipaFactory,
   });
-  return deployContract(walletClient, publicClient, RegistryAbi, registryBytecode, [verifier, domainOwner]);
+  const registry = await deployContract(walletClient, publicClient, RegistryAbi, registryBytecode, [
+    verifier,
+    domainOwner,
+  ]);
+  return { registry, sipaFactory };
 }

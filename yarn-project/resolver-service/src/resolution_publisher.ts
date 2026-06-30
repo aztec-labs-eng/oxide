@@ -1,18 +1,18 @@
+import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
 import { NO_FROM } from '@aztec/aztec.js/account';
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { getContractInstanceFromInstantiationParams } from '@aztec/aztec.js/contracts';
 import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
 import { Fr } from '@aztec/aztec.js/fields';
 import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
 import { type AccountManager, ContractInitializationStatus } from '@aztec/aztec.js/wallet';
-import { SPONSORED_FPC_SALT } from '@aztec/constants';
 import { createLogger } from '@aztec/foundation/log';
-import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
+import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
 import type { TxHash } from '@aztec/stdlib/tx';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import { PublisherContract } from '@oxide/noir-contracts.js/Publisher';
 
+import sponsoredFpcJson from '../artifacts/sponsored_fpc_v4.2.0.json' with { type: 'json' };
 import type { PublisherConfig } from './config.js';
 import type { ResolutionRecord } from './resolver_store.js';
 
@@ -35,10 +35,19 @@ export class ResolutionPublisher {
     const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: info.realProofs } });
 
     // TODO(benesjan): We use SponsoredFPC here. What should we use in production? Will we need to bridge juice?
-    const fpcInstance = await getContractInstanceFromInstantiationParams(SponsoredFPCContract.artifact, {
-      salt: new Fr(SPONSORED_FPC_SALT),
-    });
-    await wallet.registerContract(fpcInstance, SponsoredFPCContract.artifact);
+    // The deployed SponsoredFPC's class predates the noir-contracts bundled here, so register the on-chain
+    // instance with the pinned 4.2.0 artifact — deriving from the current artifact yields a different, unfunded
+    // address. Assert the class still matches so a future redeploy can't silently diverge.
+    const fpcArtifact = loadContractArtifact(sponsoredFpcJson as NoirCompiledContract);
+    const fpcClass = await getContractClassFromArtifact(fpcArtifact);
+    const fpcInstance = await node.getContract(this.config.sponsoredFpcAddress);
+    if (!fpcInstance) {
+      throw new Error(`SponsoredFPC instance not registered at ${this.config.sponsoredFpcAddress}`);
+    }
+    if (!fpcInstance.currentContractClassId.equals(fpcClass.id)) {
+      throw new Error('Pinned SponsoredFPC artifact class id does not match on-chain class id.');
+    }
+    await wallet.registerContract(fpcInstance, fpcArtifact);
     this.paymentMethod = new SponsoredFeePaymentMethod(this.config.sponsoredFpcAddress);
 
     const account = await wallet.createSchnorrAccount(
