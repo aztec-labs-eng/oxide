@@ -1,4 +1,4 @@
-import { getSchnorrAccountContractAddress } from '@aztec/accounts/schnorr/lazy';
+import { getSchnorrAccountContractAddress } from '@aztec/accounts/schnorr';
 import { Fr } from '@aztec/aztec.js/fields';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
