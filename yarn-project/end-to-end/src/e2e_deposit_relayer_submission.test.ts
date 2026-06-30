@@ -352,6 +352,7 @@ async function deployDepositL1(
       args: [
         {
           stealthPublicKey: { x: 1n, y: 2n },
+          l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
           depositPool: depositPoolAddress,
           depositFeeStore: depositFeeStoreAddress,

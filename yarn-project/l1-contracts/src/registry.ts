@@ -24,6 +24,7 @@ export type DomainAuthArg = {
 };
 export type ResolverSignupArg = {
   stealthPublicKey: K1PointArg;
+  l2Address: Hex;
   url: string;
   depositPool: Address;
   depositFeeStore: Address;
@@ -188,13 +189,13 @@ export async function readResolver(
   registry: Address,
   resolver: Address,
 ): Promise<ResolverSignupArg> {
-  const [stealthPublicKey, url, depositPool, depositFeeStore] = (await publicClient.readContract({
+  const [stealthPublicKey, l2Address, url, depositPool, depositFeeStore] = (await publicClient.readContract({
     address: registry,
     abi: RegistryAbi,
     functionName: 'resolvers',
     args: [resolver],
-  } as any)) as [K1PointArg, string, Address, Address];
-  return { stealthPublicKey, url, depositPool, depositFeeStore };
+  } as any)) as [K1PointArg, Hex, string, Address, Address];
+  return { stealthPublicKey, l2Address, url, depositPool, depositFeeStore };
 }
 
 export async function resolverSignup(
@@ -208,6 +209,22 @@ export async function resolverSignup(
     abi: RegistryAbi,
     functionName: 'resolverSignup',
     args: [resolver],
+  } as any);
+  await publicClient.waitForTransactionReceipt({ hash });
+}
+
+/// Set the caller's resolver record `l2Address`
+export async function updateResolverL2Address(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  registry: Address,
+  l2Address: Hex,
+): Promise<void> {
+  const hash = await walletClient.writeContract({
+    address: registry,
+    abi: RegistryAbi,
+    functionName: 'updateResolverL2Address',
+    args: [l2Address],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });
 }

@@ -52,6 +52,7 @@ export const CIRCUIT_RESOLVER_PRIVATE_KEY = toBufferBE(
 export const RESOLVER_PUBLIC_KEY = Secp256k1Point.fromSec1(
   secp256k1.publicKeyCreate(CIRCUIT_RESOLVER_PRIVATE_KEY, false),
 );
+export const RESOLVER_L2_ADDRESS = AztecAddress.fromBigInt(0xc0ffeen);
 
 export const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
 
@@ -108,6 +109,7 @@ export async function registerResolverAndUser(params: {
 
   await resolverSignup(deployerWallet, publicClient, registryAddress, {
     stealthPublicKey: RESOLVER_PUBLIC_KEY.toCoordinates(),
+    l2Address: RESOLVER_L2_ADDRESS.toString() as Hex,
     url: params.resolverUrl,
     depositPool: params.depositPoolAddress,
     depositFeeStore: params.depositFeeStoreAddress,

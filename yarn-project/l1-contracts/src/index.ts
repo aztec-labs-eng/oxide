@@ -110,6 +110,7 @@ export {
   resolveName,
   resolveWithProof,
   updateResolverDepositPool,
+  updateResolverL2Address,
   userSignup,
 } from './registry.js';
 export type {

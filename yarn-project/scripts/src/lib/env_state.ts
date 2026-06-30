@@ -18,6 +18,9 @@ export const CANONICAL_ENTRY_POINT_V08 = '0x4337084D9E255Ff0702461CF8895CE9E3b5F
 /** Sentinel non-zero pool the resolver record is signed up with before any version re-points it. */
 export const PLACEHOLDER_DEPOSIT_POOL = '0x0000000000000000000000000000000000000001';
 
+/** Sentinel non-zero L2 address the resolver record is signed up with; each version cutover sets the real one. */
+export const PLACEHOLDER_RESOLVER_L2_ADDRESS = '0x0000000000000000000000000000000000000000000000000000000000000001';
+
 /** The EIP-3668 CCIP gateway URL template the Registry hands back verbatim, derived from the resolver
  * service's public base URL. The gateway serves `GET /{sender}/{data}.json`. */
 export function ccipGatewayUrl(base: string): string {
