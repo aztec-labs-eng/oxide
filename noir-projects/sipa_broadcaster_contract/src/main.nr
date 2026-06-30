@@ -8,6 +8,7 @@ pub contract SIPABroadcaster {
     use aztec::{
         macros::{functions::{external, internal}, storage::storage},
         messages::message_delivery::MessageDelivery,
+        note::{constants::MAX_NOTES_PER_PAGE, note_viewer_options::NoteViewerOptions},
         protocol::{address::{AztecAddress, EthAddress}, hash::sha256_to_field, traits::ToField},
         state_vars::{Owned, PrivateSet},
     };
@@ -51,4 +52,12 @@ pub contract SIPABroadcaster {
             );
     }
 
+    #[external("utility")]
+    unconstrained fn get_sipa_notes(
+        recipient: AztecAddress,
+        offset: u32,
+    ) -> BoundedVec<SIPANote, MAX_NOTES_PER_PAGE> {
+        let options = NoteViewerOptions::new().set_offset(offset);
+        self.storage.notes.at(recipient).view_notes(options)
+    }
 }
