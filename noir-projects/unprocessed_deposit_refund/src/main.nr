@@ -51,6 +51,7 @@ fn main(
     auth_signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 ) -> pub Field {
     assert(processor_tip <= amount, "processor_tip exceeds refund amount");
+    assert(l1_recipient != EthAddress::zero(), "l1_recipient must be non-zero");
 
     // 1. CONSTRAINING MESSAGE WAS NOT PROCESSED
 

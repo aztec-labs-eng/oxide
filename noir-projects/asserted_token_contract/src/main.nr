@@ -176,6 +176,7 @@ pub contract AssertedToken {
         prover_tip: u128,
     ) {
         assert(from == self.msg_sender(), "caller must be sender");
+        assert(l1_recipient != EthAddress::zero(), "withdraw recipient zero");
         assert(processor_tip + prover_tip <= amount, "tips exceed amount");
         assert(amount <= TX_AMOUNT_CAP, "amount exceeds cap");
 

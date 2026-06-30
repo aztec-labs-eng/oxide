@@ -71,6 +71,7 @@ fn main(
     let _bound_l1_portal = l1_portal;
 
     assert(processor_tip <= amount, "processor_tip exceeds refund amount");
+    assert(l1_recipient != EthAddress::zero(), "l1_recipient must be non-zero");
 
     // 1. ANCHORING THE BLOCK HEADER TO THE FROZEN ARCHIVE
     //

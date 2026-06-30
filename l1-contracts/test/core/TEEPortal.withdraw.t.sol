@@ -362,6 +362,14 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     assertEq(underlying.balanceOf(address(portal)), 0);
   }
 
+  function test_GivenZeroTarget_WhenReleaseIsCalled() external givenPortalIsInitialized {
+    // it should revert
+    underlying.mint(address(portal), 1 ether);
+    vm.expectRevert(Errors.TEEPortal__ZeroReleaseTarget.selector);
+    vm.prank(address(pool));
+    portal.release(1 ether, address(0));
+  }
+
   function test_GivenNonPoolCallerCallsRelease_WhenReleaseIsCalled() external givenPortalIsInitialized {
     // it should reject the call so only the Pool can drain accrued tips
     address payee = address(0xBEEF);

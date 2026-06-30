@@ -62,4 +62,18 @@ contract TEEPortalDepositTest is TEEPortalBase {
     vm.prank(USER);
     portal.deposit(bytes32(uint256(1)), 10 ether);
   }
+
+  function test_GivenZeroRecipientHash_WhenDepositIsCalled() external givenPortalIsInitialized {
+    // it should revert - a zero recipientHash escrows funds against an unclaimable claim hash
+    vm.expectRevert(Errors.TEEPortal__ZeroRecipientHash.selector);
+    vm.prank(USER);
+    portal.deposit(bytes32(0), 10 ether);
+  }
+
+  function test_GivenZeroAmount_WhenDepositIsCalled() external givenPortalIsInitialized {
+    // it should revert
+    vm.expectRevert(Errors.TEEPortal__ZeroAmount.selector);
+    vm.prank(USER);
+    portal.deposit(bytes32(uint256(1)), 0);
+  }
 }
