@@ -1,5 +1,5 @@
 // Portal-side gas costs for the Oxide TEEPortal and its SubsidyManager, measured in
-// l1-contracts/test/periphery/Pool.processWithdrawals.gas.t.sol.
+// l1-contracts/test/periphery/Pool.gas.t.sol.
 
 // `withdraw` operation gas is split so the path-dependent part is computed per job:
 //   operationGas = calldataGas(processData) + EXEC_BASE + EXEC_PER_PATH_ELEMENT * pathLength

@@ -1,0 +1,129 @@
+import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
+import { Fr } from '@aztec/foundation/curves/bn254';
+import { createNamespacedSafeJsonRpcServer, createSafeJsonRpcServer } from '@aztec/foundation/json-rpc/server';
+import { retryUntil } from '@aztec/foundation/retry';
+import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
+import { type ProverNodeApi, ProverNodeApiSchema } from '@aztec/stdlib/interfaces/server';
+
+import { ProfitablePartialEpochPublisher } from '@oxide/atlatl-oxide/index.js';
+
+import { PriceOracle } from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
+import { jest } from '@jest/globals';
+import { createServer } from 'node:http';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+import { Portal } from './test_utils/portal.js';
+import { PortalFactory } from './test_utils/portal_factory.js';
+import { RollupSetup } from './test_utils/rollup_setup.js';
+
+const TIMEOUT = 600_000;
+
+const DEPOSIT_AMOUNT = 1_000n;
+const WITHDRAW_AMOUNT = 400n;
+const PROCESSOR_TIP = 0n;
+const PROVER_TIP = 20n;
+
+const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
+
+// A trivial linear oracle: gas is free and token value maps 1:1, so any positive prover tip makes the
+// partial epoch profitable. Keeps the test focused on discovery → early submission rather than pricing.
+const priceOracle: PriceOracle = {
+  getGasCost: () => Promise.resolve(0n),
+  getNativeTokenPrice: value => Promise.resolve(value),
+  getTokenPrice: (_token, value) => Promise.resolve(value),
+};
+
+describe('e2e_prover_early_submit', () => {
+  let rollupSetup: RollupSetup;
+  let factory: PortalFactory;
+  let portal: Portal;
+  let alice: AztecAddress;
+
+  let httpServer: Server;
+  let publisher: ProfitablePartialEpochPublisher;
+  const logger = getLogger();
+
+  jest.setTimeout(TIMEOUT);
+
+  beforeAll(async () => {
+    rollupSetup = await RollupSetup.create({ numberOfAccounts: 1 });
+    factory = new PortalFactory(rollupSetup);
+    [alice] = rollupSetup.context.accounts;
+
+    portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
+
+    logger.info('Alice deposits so she has a private balance to withdraw');
+    const messageSecret = Fr.random();
+    const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
+    await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
+    await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, event!.leafIndex);
+
+    // Serve the in-process node (root, `node` namespace) and prover node (plain, at `/prover`) over one
+    // HTTP endpoint so the publisher can reach them the way it does in production.
+    const { aztecNode } = rollupSetup.context;
+    // `context.proverNode` is the node running the prover subsystem; its `getProverNode()` is the
+    // ProverNode that implements the prover-node RPC surface (getJobs / startProof / getL2Tips).
+    const proverNode = rollupSetup.context.proverNode?.getProverNode();
+    if (!proverNode) {
+      throw new Error('Prover node is required for this test (startProverNode must be enabled)');
+    }
+    const nodeHandler = createNamespacedSafeJsonRpcServer({ node: [aztecNode, AztecNodeApiSchema] })
+      .getApp()
+      .callback();
+    const proverHandler = createSafeJsonRpcServer(proverNode as unknown as ProverNodeApi, ProverNodeApiSchema)
+      .getApp('/prover')
+      .callback();
+    httpServer = createServer((req, res) => {
+      if ((req.url ?? '').startsWith('/prover')) {
+        void proverHandler(req, res);
+      } else {
+        void nodeHandler(req, res);
+      }
+    });
+    await new Promise<void>(resolve => httpServer.listen(0, resolve));
+    const nodeUrl = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
+
+    publisher = await ProfitablePartialEpochPublisher.create({
+      nodeUrl,
+      l1Client: rollupSetup.context.deployL1ContractsValues.l1Client,
+      poolAddress: portal.pool.address,
+      portalAddresses: [portal.portal.address],
+      subsidyManagerAddress: portal.subsidyManagerAddress,
+      priceOracle,
+      onError: error => logger.error(`Publisher error: ${error}`),
+    });
+  }, TIMEOUT);
+
+  afterAll(async () => {
+    await publisher?.stop();
+    await new Promise<void>((resolve, reject) =>
+      httpServer ? httpServer.close(err => (err ? reject(err) : resolve())) : resolve(),
+    );
+    await rollupSetup.teardown();
+  });
+
+  it(
+    'submits a partial epoch proof once a tipped withdrawal is checkpointed',
+    async () => {
+      // Nothing else proves the in-progress epoch (no epoch advance / waitForReceiptProven), so a rise
+      // in the proven checkpoint can only come from the publisher's partial proof.
+      const provenBefore = await rollupSetup.rollup.getProvenCheckpointNumber();
+
+      await publisher.start();
+
+      logger.info(`Alice withdraws with proverTip=${PROVER_TIP}`);
+      await portal.withdraw(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
+
+      logger.info('Waiting for the publisher to early-submit a partial proof (proven checkpoint advances)');
+      await retryUntil(
+        async () => (await rollupSetup.rollup.getProvenCheckpointNumber()) > provenBefore,
+        'partial proof proven',
+        300,
+        2,
+      );
+    },
+    TIMEOUT,
+  );
+});

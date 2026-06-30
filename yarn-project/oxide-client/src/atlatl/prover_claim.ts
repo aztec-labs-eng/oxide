@@ -81,7 +81,6 @@ export async function buildProverClaim(
     txHash: TxHash;
     archiveRoot: Fr;
     withdrawalIndex: number;
-    prover: EthAddress;
     proofLength: bigint;
   },
 ): Promise<ProverClaim> {

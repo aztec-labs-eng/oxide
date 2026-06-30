@@ -1,6 +1,6 @@
 import { TEEPortalAbi } from '@oxide/l1-contracts';
 
-import { PortalGasModel } from '@atlatl/atlatl-js/index.js';
+import { PortalGasModel } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 import { type Hex, decodeFunctionData, hexToBytes } from 'viem';
 
 import * as config from './config.js';

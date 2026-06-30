@@ -15,7 +15,7 @@ import {
   PortalAdaptor,
   PortalContext,
   TxRef,
-} from '@atlatl/atlatl-js/index.js';
+} from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 import { type Hex, getAbiItem, toFunctionSelector } from 'viem';
 
 import { estimateWithdrawOperationGas } from './gas_model.js';
@@ -33,7 +33,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
   decodeMessages(tx: ObservedTx): DecodedMessage[] {
     // TODO: Handle frozen withdrawals.
     const withdrawals = extractWithdrawalMessages(tx.txEffect);
-    return withdrawals.map((withdrawal, messageIndex) => ({
+    return withdrawals.map((withdrawal, withdrawalIndex) => ({
       operationSelector: WITHDRAW_OPERATION_SELECTOR,
       content: getWithdrawContentHash(
         withdrawal.l1Recipient,
@@ -44,13 +44,13 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       ),
       processorTip: withdrawal.processorTip,
       proverTip: withdrawal.proverTip,
-      messageIndex,
+      withdrawalIndex,
     }));
   }
 
   async buildProcessData(
     tx: TxRef,
-    messageIndex: number,
+    withdrawalIndex: number,
     portalContext: PortalContext,
   ): Promise<BuildProcessDataResult> {
     try {
@@ -64,7 +64,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       const archiveRoot = await this.rollup.archiveAt(tx.checkpointNumber);
       const request = await buildProcessWithdrawalRequest(
         { portal: this.portal, node: this.node, signer: this.signer, l2Token: portalContext.l2Portal },
-        { txHash: tx.txHash, archiveRoot, withdrawalIndex: messageIndex },
+        { txHash: tx.txHash, archiveRoot, withdrawalIndex },
       );
       return {
         status: 'success',
