@@ -14,6 +14,9 @@ library Errors {
   error TEEPortal__AlreadyInitialized();
   error TEEPortal__Uninitialized();
   error TEEPortal__ZeroL2Portal();
+  error TEEPortal__ZeroRecipientHash();
+  error TEEPortal__ZeroAmount();
+  error TEEPortal__ZeroReleaseTarget();
   error TEEPortal__WithdrawalAlreadyClaimed();
   error TEEPortal__WithdrawalProverClaimAlreadyMade(bytes32 withdrawalId);
   error TEEPortal__UnregisteredTEE();

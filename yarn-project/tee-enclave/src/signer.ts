@@ -350,6 +350,9 @@ export class LocalTeeSigner implements TeeSigner {
     const withdrawalMessageHashes: Fr[] = [];
     let amountWithdrawn = 0n;
     for (const withdrawal of withdrawals) {
+      if (withdrawal.l1Recipient.isZero()) {
+        throw new Error('Withdrawal l1Recipient is the zero address');
+      }
       if (withdrawal.amount > TX_AMOUNT_CAP) {
         throw new Error(`Individual withdrawal amount ${withdrawal.amount} exceeds cap ${TX_AMOUNT_CAP}`);
       }
@@ -661,6 +664,9 @@ export class LocalTeeSigner implements TeeSigner {
   public async signFrozenNotesRefundFinalization(
     input: FrozenNotesRefundFinalizationInput,
   ): Promise<FrozenNotesRefundFinalizationOutput> {
+    if (input.l1Recipient.isZero()) {
+      throw new Error('Refund l1Recipient is the zero address');
+    }
     const { requiredNullifiers, uniqueNoteHashes, amountSpent } = await this.validateSpends(
       input.notes,
       input.anchorBlockHeader,
@@ -726,6 +732,9 @@ export class LocalTeeSigner implements TeeSigner {
   public async signFrozenDepositRefundFinalization(
     input: FrozenDepositRefundFinalizationInput,
   ): Promise<FrozenDepositRefundFinalizationOutput> {
+    if (input.l1Recipient.isZero()) {
+      throw new Error('Refund l1Recipient is the zero address');
+    }
     const portal = this.portalContext;
     const claim = {
       messageSecret: input.messageSecret,
@@ -790,6 +799,9 @@ export class LocalTeeSigner implements TeeSigner {
   public async signUnprocessedDepositRefundFinalization(
     input: UnprocessedDepositRefundFinalizationInput,
   ): Promise<UnprocessedDepositRefundFinalizationOutput> {
+    if (input.l1Recipient.isZero()) {
+      throw new Error('Refund l1Recipient is the zero address');
+    }
     const portal = this.portalContext;
 
     // 1. CONSTRAINING MESSAGE WAS NOT PROCESSED
