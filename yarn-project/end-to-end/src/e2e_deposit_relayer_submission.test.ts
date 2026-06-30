@@ -175,13 +175,13 @@ describe('e2e_deposit_relayer_submission', () => {
         expect(known.recipientHash.toString()).toBe(expectedRecipientHash.toString());
         expect(known.recoveryAddress.equals(recoveryAddress)).toBe(true);
         expect(known.depositPool.equals(EthAddress.fromString(l1.depositPool))).toBe(true);
-        expect(known.depositAddress.toString()).toMatch(/^0x[0-9a-fA-F]{40}$/);
-        await expectNoContractCode(l1Client, known.depositAddress.toString());
+        expect(known.sipa.toString()).toMatch(/^0x[0-9a-fA-F]{40}$/);
+        await expectNoContractCode(l1Client, known.sipa.toString());
 
         const token = getContract({ address: l1.token, abi: OxideTestERC20Abi, client: l1Client });
-        await waitForL1(l1Client, await token.write.transfer([known.depositAddress.toString(), DEPOSIT_AMOUNT]));
+        await waitForL1(l1Client, await token.write.transfer([known.sipa.toString(), DEPOSIT_AMOUNT]));
 
-        const jobId = `${chainId}:${known.depositAddress.toString()}:${l1.token}`;
+        const jobId = `${chainId}:${known.sipa.toString()}:${l1.token}`;
         const receipt = await retryUntil(
           async () => {
             assertRelayerHealthy(relayerError);
@@ -197,8 +197,8 @@ describe('e2e_deposit_relayer_submission', () => {
 
         expect(receipt.status).toBe('success');
         expect(receipt.to?.toLowerCase()).toBe(DEFAULT_MULTICALL3_ADDRESS.toLowerCase());
-        await expectContractCode(l1Client, known.depositAddress.toString());
-        expect(await token.read.balanceOf([known.depositAddress.toString()])).toBe(0n);
+        await expectContractCode(l1Client, known.sipa.toString());
+        expect(await token.read.balanceOf([known.sipa.toString()])).toBe(0n);
         expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT);
         expect(await store.listPendingSIPASweeps()).toHaveLength(0);
       } finally {

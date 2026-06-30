@@ -46,7 +46,7 @@ export class DepositSyncer {
       await this.advanceCursor(head);
       return 0;
     }
-    const allAddresses = sipas.map(s => s.depositAddress.toString());
+    const allAddresses = sipas.map(s => s.sipa.toString());
 
     const cursor = await this.deps.store.getL1Cursor(this.cursorKey());
 
@@ -81,7 +81,7 @@ export class DepositSyncer {
       await this.deps.store.upsertPendingSIPASweep(target);
       await this.deps.store.recordSIPASweepTrigger({
         triggerId: this.balanceTriggerId(address),
-        depositAddress: target.depositAddress,
+        sipa: target.sipa,
         token: target.token,
         source: 'balance',
         chainId: this.deps.chainId,
@@ -134,7 +134,7 @@ export class DepositSyncer {
       await this.deps.store.upsertPendingSIPASweep(target, { wake: true });
       await this.deps.store.recordSIPASweepTrigger({
         triggerId: `transfer:${this.deps.chainId}:${log.transactionHash}:${log.logIndex}`,
-        depositAddress: target.depositAddress,
+        sipa: target.sipa,
         token: target.token,
         source: 'transfer',
         chainId: this.deps.chainId,
@@ -157,15 +157,15 @@ export class DepositSyncer {
     });
   }
 
-  private pendingTarget(depositAddress: Address): PendingSIPASweep {
+  private pendingTarget(sipa: Address): PendingSIPASweep {
     return {
-      depositAddress: EthAddress.fromString(depositAddress),
+      sipa: EthAddress.fromString(sipa),
       token: this.deps.token,
     };
   }
 
-  private balanceTriggerId(depositAddress: Address): string {
-    return `balance:${this.deps.chainId}:${this.deps.token.toString().toLowerCase()}:${depositAddress.toLowerCase()}`;
+  private balanceTriggerId(sipa: Address): string {
+    return `balance:${this.deps.chainId}:${this.deps.token.toString().toLowerCase()}:${sipa.toLowerCase()}`;
   }
 
   private cursorKey(): Pick<L1LogCursor, 'source' | 'networkName' | 'address'> {

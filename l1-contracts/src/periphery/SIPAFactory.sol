@@ -4,11 +4,9 @@ pragma solidity >=0.8.27;
 import {Create2} from "@openzeppelin/contracts/utils/Create2.sol";
 import {SIPA} from "./SIPA.sol";
 
-/// @notice CREATE2 derivation and deployment for `SIPA` instances.  Kept as library out of Registry in order
-/// for Registry bytecode to not cross EIP-170 code-size limit.
+/// @dev Kept as library out of Registry in order for Registry bytecode to not cross EIP-170 code-size limit.
 library SIPAFactory {
-  /// @notice Computes the CREATE2 address of the deposit with a constant zero salt.
-  function computeAddress(
+  function computeSIPA(
     bytes32 recipientHash,
     address recoveryAddress,
     uint256 rollupVersion,
@@ -20,7 +18,6 @@ library SIPAFactory {
     );
   }
 
-  /// @notice Deploys the deposit at its deterministic CREATE2 address.
   function deploy(
     bytes32 recipientHash,
     address recoveryAddress,
@@ -33,7 +30,7 @@ library SIPAFactory {
     );
   }
 
-  /// @dev CREATE2 init code: SIPA creation code with the ABI-encoded constructor args appended.
+  /// @dev CREATE2 init code: SIPA contract creation code with the ABI-encoded constructor args appended.
   function _initCode(
     bytes32 recipientHash,
     address recoveryAddress,

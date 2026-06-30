@@ -10,7 +10,7 @@ import { retryUntil } from '@aztec/foundation/retry';
 import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
 import { type AztecNode, AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 
-import { OxideTestERC20Abi, OxideTestERC20Bytecode, deployContract, predictDepositAddress } from '@oxide/l1-contracts';
+import { OxideTestERC20Abi, OxideTestERC20Bytecode, deployContract, predictSIPA } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { ResolverService, loadConfig } from '@oxide/resolver-service';
 
@@ -223,7 +223,7 @@ describe('resolver service e2e', () => {
       // tying the L2 broadcast back to the CCIP resolution.
       const recipientHash = logFields[SIPA_BROADCAST_PAYLOAD_OFFSET].toString() as Hex;
       const recoveryAddress = EthAddress.fromField(logFields[SIPA_BROADCAST_PAYLOAD_OFFSET + 1]).toString() as Address;
-      const predicted = await predictDepositAddress(
+      const predicted = await predictSIPA(
         publicClient,
         registryAddress,
         recipientHash,

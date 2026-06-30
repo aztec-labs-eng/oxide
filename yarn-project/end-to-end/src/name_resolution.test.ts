@@ -1,4 +1,4 @@
-import { encodeResolve, predictDepositAddress, resolveWithProof } from '@oxide/l1-contracts';
+import { encodeResolve, predictSIPA, resolveWithProof } from '@oxide/l1-contracts';
 import { computeSharedSecret, deriveRecipientHash, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
 
@@ -113,8 +113,8 @@ describe('name resolution', () => {
       generated.publicInputs,
     ]);
     const resolved = await resolveWithProof(publicClient, registryAddress, response, offchainLookup.extraData);
-    const [depositAddress] = decodeAbiParameters(parseAbiParameters('address'), resolved);
-    const predictedDepositAddress = await predictDepositAddress(
+    const [sipa] = decodeAbiParameters(parseAbiParameters('address'), resolved);
+    const predictedSipa = await predictSIPA(
       publicClient,
       registryAddress,
       recipientHash,
@@ -124,6 +124,6 @@ describe('name resolution', () => {
       depositFeeStoreAddress,
     );
 
-    expect(depositAddress.toLowerCase()).toBe(predictedDepositAddress.toLowerCase());
+    expect(sipa.toLowerCase()).toBe(predictedSipa.toLowerCase());
   });
 });

@@ -2,7 +2,7 @@
 import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
-import { predictDepositAddress } from '@oxide/l1-contracts';
+import { predictSIPA } from '@oxide/l1-contracts';
 import { computeSharedSecret, deriveRecipientHash, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
@@ -85,7 +85,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     resolverPrivateKey: config.resolverPrivateKey,
   });
 
-  const sipa = await predictDepositAddress(
+  const sipa = await predictSIPA(
     publicClient,
     config.registryAddress,
     recipientHash,

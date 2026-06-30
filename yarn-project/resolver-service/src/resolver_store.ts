@@ -70,7 +70,7 @@ export class ResolverStore {
   nextNonce(userIdentifier: Hex, day: number): Promise<number> {
     const key = `${userIdentifier}:${day}`;
     // The read-modify-write runs in one store transaction so concurrent gateway requests for the same key can't be
-    // handed the same nonce — duplicates would derive the same SIPA, colliding two resolutions on one deposit address
+    // handed the same nonce — duplicates would derive the same SIPA, colliding two resolutions on one SIPA
     // and breaking unlinkability.
     return this.store.transactionAsync(async () => {
       const current = (await this.nonces.getAsync(key)) ?? 0;
