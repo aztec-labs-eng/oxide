@@ -14,7 +14,7 @@ BUILDER_CLI="$ROOT/yarn-project/node_modules/@aztec/builder/dest/bin/cli.js"
 # noir package dir : compiled artifact basename (<package>-<ContractName>.json)
 CONTRACTS=(
   "asserted_token_contract:asserted_token_contract-AssertedToken.json"
-  "publisher_contract:publisher_contract-Publisher.json"
+  "sipa_broadcaster_contract:sipa_broadcaster_contract-SIPABroadcaster.json"
 )
 
 if [ ! -f "$BUILDER_CLI" ]; then

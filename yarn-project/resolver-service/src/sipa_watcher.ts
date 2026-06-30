@@ -5,8 +5,8 @@ import { type Address, type PublicClient, parseAbi } from 'viem';
 
 import type { ResolverConfig } from './config.js';
 import { dayFromTimestamp } from './day.js';
-import type { ResolutionPublisher } from './resolution_publisher.js';
 import type { ResolverStore } from './resolver_store.js';
+import type { SipaBroadcaster } from './sipa_broadcaster.js';
 
 const ERC20_ABI = parseAbi(['event Transfer(address indexed from, address indexed to, uint256 value)']);
 
@@ -16,7 +16,7 @@ const ERC20_ABI = parseAbi(['event Transfer(address indexed from, address indexe
  */
 const MAX_REORG_DEPTH = 64n;
 
-/** Reconcile PUBLISHED resolutions against L2 once every this many polls. */
+/** Reconcile BROADCASTED resolutions against L2 once every this many polls. */
 const RECONCILE_EVERY_N_POLLS = 10;
 
 /** Prune nonce/expired records ~once a day (assuming the default ~12s poll interval). */
@@ -26,13 +26,13 @@ export type WatcherDeps = {
   config: ResolverConfig;
   store: ResolverStore;
   publicClient: PublicClient;
-  publisher: ResolutionPublisher;
-  /** Resolves the L2 status of a publish tx (used to detect finalized/dropped publishes). */
+  broadcaster: SipaBroadcaster;
+  /** Resolves the L2 status of a broadcast tx (used to detect finalized/dropped broadcasts). */
   getTxStatus: (txHash: TxHash) => Promise<TxStatus>;
   log: ReturnType<typeof createLogger>;
 };
 
-/** Polls L1 for deposit-token transfers into unfunded SIPAs, flips them to funded, then publishes them to L2. */
+/** Polls L1 for deposit-token transfers into unfunded SIPAs, flips them to funded, then broadcasts them to L2. */
 export class SIPAWatcher {
   private timer?: NodeJS.Timeout;
   private running = false;
@@ -41,7 +41,7 @@ export class SIPAWatcher {
   constructor(private readonly deps: WatcherDeps) {}
 
   /**
-   * Mark every unfunded SIPA that received a deposit as funded and publish the corresponding resolutions to L2.
+   * Mark every unfunded SIPA that received a deposit as funded and broadcast the corresponding SIPAs to L2.
    */
   async pollOnce(): Promise<void> {
     const { store, publicClient, log } = this.deps;
@@ -62,32 +62,32 @@ export class SIPAWatcher {
 
     await store.setLastScannedBlock(chainTip!, chainTipHash!);
 
-    // `#reconcilePublished` checks if publish txs got dropped and then reverts resolution state back to FUNDED if yes.
-    // Hence calling it before #publishFunded lets those reverts re-submit in the same poll instead of the next one.
+    // `#reconcileBroadcast` checks if broadcast txs dropped and reverts resolution state back to FUNDED if so. Hence
+    // calling it before #broadcastFunded lets those reverts re-submit in the same poll instead of the next one.
     if (this.pollCount % RECONCILE_EVERY_N_POLLS === 0) {
-      await this.#reconcilePublished();
+      await this.#reconcileBroadcast();
     }
     if (this.pollCount % PRUNE_EVERY_N_POLLS === 0) {
       await this.#prune(dayFromTimestamp(timestamp!));
     }
     this.pollCount++;
-    await this.#publishFunded();
+    await this.#broadcastFunded();
   }
 
-  /** Reconcile PUBLISHED resolutions against L2: drop finalized ones, revert dropped ones to FUNDED for re-publish. */
-  async #reconcilePublished(): Promise<void> {
+  /** Reconcile BROADCASTED resolutions against L2: drop finalized, revert dropped to FUNDED for re-broadcast. */
+  async #reconcileBroadcast(): Promise<void> {
     const { store, getTxStatus: txStatus, log } = this.deps;
-    for (const record of await store.getPublishedResolutions()) {
-      if (record.publishTxHash === undefined) {
+    for (const record of await store.getBroadcastedResolutions()) {
+      if (record.broadcastTxHash === undefined) {
         continue;
       }
-      const status = await txStatus(TxHash.fromString(record.publishTxHash));
+      const status = await txStatus(TxHash.fromString(record.broadcastTxHash));
       if (status === TxStatus.FINALIZED) {
-        // The publish tx got finalized so we can safely drop the resolution.
+        // The broadcast tx got finalized so we can safely drop the resolution.
         await store.pruneFinalized(record.sipa);
       } else if (status === TxStatus.DROPPED) {
         await store.revertToFunded(record.sipa);
-        log.warn(`SIPA ${record.sipa} publish tx dropped, reverting to funded for re-publish`);
+        log.warn(`SIPA ${record.sipa} broadcast tx dropped, reverting to funded for re-broadcast`);
       }
     }
   }
@@ -123,16 +123,16 @@ export class SIPAWatcher {
     return rewound + 1n;
   }
 
-  /** Publishes every funded-but-unpublished resolution to L2; failures wait for the next poll to retry. */
-  async #publishFunded(): Promise<void> {
-    const { store, publisher, log } = this.deps;
+  /** Broadcasts every funded-but-unbroadcast SIPA to L2; failures wait for the next poll to retry. */
+  async #broadcastFunded(): Promise<void> {
+    const { store, broadcaster, log } = this.deps;
     // TODO(benesjan): Shall we try to `BatchCall` these?
     for (const record of await store.getFundedResolutions()) {
       try {
-        const publishTxHash = await publisher.publish(record);
-        await store.flipToPublished(record.sipa, publishTxHash);
+        const broadcastTxHash = await broadcaster.broadcast(record);
+        await store.flipToBroadcasted(record.sipa, broadcastTxHash);
       } catch (err) {
-        log.error(`publish failed for sipa ${record.sipa}, will retry: ${(err as Error).message}`);
+        log.error(`broadcast failed for sipa ${record.sipa}, will retry: ${(err as Error).message}`);
       }
     }
   }

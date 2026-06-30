@@ -14,7 +14,7 @@ const PUBLIC_CONFIG = {
   rollupVersion: '4',
   enclaveUrl: 'https://enclave.example/rpc',
   registry: '0x0000000000000000000000000000000000000003',
-  l2Publisher: '0x' + '22'.repeat(32),
+  sipaBroadcaster: '0x' + '22'.repeat(32),
 };
 
 describe('parseRegistry', () => {
@@ -46,7 +46,7 @@ describe('parseRegistry', () => {
     // Withdrawals-only: deposit fields may be absent, but enclaveUrl is still required.
     expect(() =>
       parsePublicConfig(
-        { ...PUBLIC_CONFIG, registry: undefined, l2Publisher: undefined },
+        { ...PUBLIC_CONFIG, registry: undefined, sipaBroadcaster: undefined },
         { modes: ['withdrawals'], parentVersion: 'v4' },
       ),
     ).not.toThrow();
@@ -59,8 +59,8 @@ describe('parseRegistry', () => {
       parsePublicConfig({ ...PUBLIC_CONFIG, enclaveUrl: undefined }, { modes: ['deposits'], parentVersion: 'v4' }),
     ).not.toThrow();
     expect(() =>
-      parsePublicConfig({ ...PUBLIC_CONFIG, l2Publisher: undefined }, { modes: ['deposits'], parentVersion: 'v4' }),
-    ).toThrow(/l2Publisher/);
+      parsePublicConfig({ ...PUBLIC_CONFIG, sipaBroadcaster: undefined }, { modes: ['deposits'], parentVersion: 'v4' }),
+    ).toThrow(/sipaBroadcaster/);
   });
 
   it('does not reject unrelated legacy version records before selection', () => {

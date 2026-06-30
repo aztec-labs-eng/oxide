@@ -31,7 +31,7 @@ const WITHDRAWAL_JOB: WithdrawalJob = {
   status: 'queued',
 };
 
-const L2_PUBLISHER = AztecAddress.fromString(`0x${'22'.repeat(32)}`);
+const SIPA_BROADCASTER = AztecAddress.fromString(`0x${'22'.repeat(32)}`);
 const DEPOSIT_POOL = EthAddress.fromString('0x0000000000000000000000000000000000000007');
 const DEPOSIT_FEE_STORE = EthAddress.fromString('0x0000000000000000000000000000000000000008');
 const DEPOSIT_ADDRESS = EthAddress.fromString('0x0000000000000000000000000000000000000009');
@@ -42,7 +42,7 @@ const TOKEN_ALT = EthAddress.fromString('0x0000000000000000000000000000000000000
 
 const KNOWN_SIPA: KnownSIPA = {
   registry: EthAddress.fromString('0x0000000000000000000000000000000000000004'),
-  l2Publisher: L2_PUBLISHER,
+  sipaBroadcaster: SIPA_BROADCASTER,
   l2LogId: '12:3:0',
   resolver: EthAddress.fromString('0x0000000000000000000000000000000000000005'),
   recipientHash: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
@@ -109,9 +109,9 @@ describe('SqliteStateStore', () => {
   it('advances an L2 cursor only forward', async () => {
     await withStore(async store => {
       const key = {
-        source: LogCursorSources.l2Publisher,
+        source: LogCursorSources.sipaBroadcaster,
         networkName: 'testnet',
-        address: KNOWN_SIPA.l2Publisher,
+        address: KNOWN_SIPA.sipaBroadcaster,
       };
       await store.upsertL2Cursor({ ...key, blockNumber: 10n });
       await store.upsertL2Cursor({ ...key, blockNumber: 9n });
@@ -125,9 +125,9 @@ describe('SqliteStateStore', () => {
   it('advances logOffset together with the block, never on a stale write', async () => {
     await withStore(async store => {
       const key = {
-        source: LogCursorSources.l2Publisher,
+        source: LogCursorSources.sipaBroadcaster,
         networkName: 'testnet',
-        address: KNOWN_SIPA.l2Publisher,
+        address: KNOWN_SIPA.sipaBroadcaster,
       };
       await store.upsertL2Cursor({ ...key, blockNumber: 10n, logOffset: 3n });
       await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 10n, logOffset: 3n });

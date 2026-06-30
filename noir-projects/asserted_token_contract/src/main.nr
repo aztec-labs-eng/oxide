@@ -53,7 +53,7 @@ pub contract AssertedToken {
     use compressed_string::FieldCompressedString;
     use contract_instance_registry::ContractInstanceRegistry;
     use oxide_lib::constants::{PORTAL_CONSTANT_SECRET, TEE_METADATA_DA_TAG, TX_AMOUNT_CAP};
-    use publisher_contract::sipa_note::SIPANote;
+    use sipa_broadcaster_contract::sipa_note::SIPANote;
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;

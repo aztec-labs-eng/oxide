@@ -5,7 +5,7 @@ This document defines the Oxide relayer: permissionless software that watches pu
 - **Deposits**: deploy and sweep SIPA contracts, routing funds through the deposit pool into the Aztec inbox.
 - **Withdrawals**: finalize L2 -> L1 withdrawal-shaped operations through Atlatl's Pool once the relevant L2 message is consumable.
 
-Terminology: a **SIPA** (Segregated Incoming Payment Address) is the counterfactual L1 address a sender deposits to; the **SIPA Contract** is the contract deployed there; the **SIPA Resolver** resolves a name to a SIPA and publishes information for relayers on L2.
+Terminology: a **SIPA** (Segregated Incoming Payment Address) is the counterfactual L1 address a sender deposits to; the **SIPA Contract** is the contract deployed there; the **SIPA Resolver** resolves a name to a SIPA and broadcasts information for relayers on L2.
 
 The system is designed such that:
 
@@ -100,12 +100,12 @@ l2Token
 rollupVersion
 teeEndpoint
 registry
-l2Publisher
+sipaBroadcaster
 ```
 
-Some of these fields already exist in the current per-version deploy tuple (`portal`, `l2Token`, `rollupVersion`, `teeEndpoint`). The relayer work adds the SIPA registry and L2 Publisher fields to the published registry.
+Some of these fields already exist in the current per-version deploy tuple (`portal`, `l2Token`, `rollupVersion`, `teeEndpoint`). The relayer work adds the SIPA registry and SIPA broadcaster fields to the published registry.
 
-Field requirements are scoped to the enabled modes: withdrawals need `enclaveUrl`, deposits need `registry` and `l2Publisher`, and `portal` / `l2Token` / `rollupVersion` are always required. A withdrawals-only relayer is therefore not blocked on the deposit-discovery fields, and vice versa.
+Field requirements are scoped to the enabled modes: withdrawals need `enclaveUrl`, deposits need `registry` and `sipaBroadcaster`, and `portal` / `l2Token` / `rollupVersion` are always required. A withdrawals-only relayer is therefore not blocked on the deposit-discovery fields, and vice versa.
 
 The Atlatl Pool is not a published field. The Portal pins it as an immutable (`POOL`) and is the authoritative source, so the withdrawal processor reads the pool address directly from the resolved Portal rather than from the registry — this removes a second source of truth that could drift from what the Portal actually authorises.
 
@@ -130,7 +130,7 @@ The sender-funded deposit fee is resolver policy: each SIPA points at the resolv
 
 Watchers are running promises. They maintain chain cursors and persist the minimum state needed to resume.
 
-- Deposit watcher reads configured L2 Publisher logs into a list of known SIPAs, then checks for balance / monitors future transfers.
+- Deposit watcher reads configured SIPA broadcaster logs into a list of known SIPAs, then checks for balance / monitors future transfers.
 - Withdrawal watcher reads L2 published-withdrawal logs, waits for the checkpoint to become proven, builds the TEE finalization witness, requests an enclave finalization signature, and builds Atlatl `ProcessWithdrawalRequest` entries.
 
 ### Submitter
@@ -149,16 +149,16 @@ The relayer stores only operational state. Persistent for restarts.
 
 ```
 LogCursor {
-  source              // l2Publisher, l1TransferDiscovery
+  source              // sipaBroadcaster, l1TransferDiscovery
   networkName         // eth network (mainnet, sepolia, anvil) or aztec network (mainnet, testnet, staging, devnet)
   address             // EthAddress for L1 streams, AztecAddress for L2 streams
-  blockNumber         // last fully-processed block; for l2Publisher this is the proven tip
-  logOffset           // l2Publisher only: count of the tag's logs at/below the proven tip
+  blockNumber         // last fully-processed block; for sipaBroadcaster this is the proven tip
+  logOffset           // sipaBroadcaster only: count of the tag's logs at/below the proven tip
   updatedAt
 }
 
 KnownSIPA {
-  l2Publisher
+  sipaBroadcaster
   l2LogId
   resolver            // optional; omitted when multiple registered resolvers share the deposit pool
   recipientHash
@@ -233,11 +233,11 @@ TxAttempt {
 }
 ```
 
-`KnownSIPA` is metadata from L2 Publisher logs. Each `PendingSIPASweep` is one `(depositAddress, token)` sweep target. `SIPASweepTrigger` stores debug metadata about why that target was considered; transfer coordinates are trigger history, not work-item identity. Retry/backoff (`nextCheckAt`, `lastReason`) is set per target. A later transfer to the same target wakes it by clearing backoff.
+`KnownSIPA` is metadata from SIPA broadcaster logs. Each `PendingSIPASweep` is one `(depositAddress, token)` sweep target. `SIPASweepTrigger` stores debug metadata about why that target was considered; transfer coordinates are trigger history, not work-item identity. Retry/backoff (`nextCheckAt`, `lastReason`) is set per target. A later transfer to the same target wakes it by clearing backoff.
 
 Deposit log cursors:
 
-- `l2Publisher`: L2 Publisher deposit-creation logs. These logs share a single per-publisher tag, and the node's tag query is oldest-first, paginated, with no block-range filter. The cursor therefore stores both the proven tip and `logOffset` — the count of the tag's logs at/below it — so each poll resumes paging at that offset instead of re-reading the whole tag history. The offset advances only with the proven tip, a prefix that can never reorg; logs above it (the unproven tail) are reprocessed each poll, which is safe because SIPA upserts are idempotent. Discovery still tracks the head: logs above the cursor are processed immediately, only their offset commit waits for proving.
+- `sipaBroadcaster`: SIPA broadcast logs. These logs share a single per-broadcaster tag, and the node's tag query is oldest-first, paginated, with no block-range filter. The cursor therefore stores both the proven tip and `logOffset` — the count of the tag's logs at/below it — so each poll resumes paging at that offset instead of re-reading the whole tag history. The offset advances only with the proven tip, a prefix that can never reorg; logs above it (the unproven tail) are reprocessed each poll, which is safe because SIPA upserts are idempotent. Discovery still tracks the head: logs above the cursor are processed immediately, only their offset commit waits for proving.
 - `l1TransferDiscovery`: L1 ERC20 `Transfer` logs toward known SIPAs.
 
 For public one-line mode these tables live in SQLite. For Labs AWS we can map to DynamoDB tables with idempotent conditional writes and short leases for work ownership where the worker pool needs them.
@@ -246,20 +246,20 @@ For public one-line mode these tables live in SQLite. For Labs AWS we can map to
 
 ## Deposit Flow
 
-The relayer is scoped to a SIPA registry plus an L2 Publisher. The intended topology is:
+The relayer is scoped to a SIPA registry plus an SIPA broadcaster. The intended topology is:
 
 ```
 one SIPA registry per ENS domain / Oxide deployment
-one L2 Publisher per SIPA registry and rollup version
+one SIPA broadcaster per SIPA registry and rollup version
 many resolver entries in that SIPA registry
 many deposit pools, selected by those resolver entries
 many subsidy managers, selected by the relayer at sweep time
 ```
 
-The relayer discovers deposit addresses from L2 Publisher logs, learns if / when they are funded, and sweeps each funded SIPA once it is profitable.
+The relayer discovers deposit addresses from SIPA broadcaster logs, learns if / when they are funded, and sweeps each funded SIPA once it is profitable.
 
 1. Maintains an active resolver table from SIPA registry resolver events.
-2. Decodes `(recipient_hash, recovery_address, deposit_pool, deposit_fee_store)` from the configured Publisher log. The rollup version is the configured rollup version of the Publisher deployment.
+2. Decodes `(recipient_hash, recovery_address, deposit_pool, deposit_fee_store)` from the configured SIPABroadcaster log. The rollup version is the configured rollup version of the SIPABroadcaster deployment.
 3. Checks that `(deposit_pool, deposit_fee_store)` appears on at least one in-scope resolver entry (unless the operator has explicitly disabled registry validation.)
 4. Checks the rollup version against the env registry and the pool's `rollupVersion()`.
 5. Recomputes the SIPA contract's create2 address through the configured SIPA registry.

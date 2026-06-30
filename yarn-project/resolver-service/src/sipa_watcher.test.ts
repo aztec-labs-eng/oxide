@@ -6,8 +6,8 @@ import type { Address, Hex, PublicClient } from 'viem';
 
 import type { ResolverConfig } from './config.js';
 import { SECONDS_PER_DAY } from './day.js';
-import type { ResolutionPublisher } from './resolution_publisher.js';
 import { type ResolutionRecord, ResolverStore, SIPAState } from './resolver_store.js';
+import type { SipaBroadcaster } from './sipa_broadcaster.js';
 import { SIPAWatcher } from './sipa_watcher.js';
 import { record, seed } from './test_helpers.js';
 
@@ -47,18 +47,18 @@ function fakeClient(opts: {
   } as unknown as PublicClient;
 }
 
-/** Records publish calls instead of touching L2. `failNext` makes the next call reject, driving retry tests. */
-class MockPublisher {
-  readonly published: ResolutionRecord[] = [];
+/** Records broadcast calls instead of touching L2. `failNext` makes the next call reject, driving retry tests. */
+class MockSipaBroadcaster {
+  readonly broadcasted: ResolutionRecord[] = [];
   failNext?: Error;
 
-  publish(record: ResolutionRecord): Promise<TxHash> {
+  broadcast(record: ResolutionRecord): Promise<TxHash> {
     if (this.failNext) {
       const err = this.failNext;
       this.failNext = undefined;
       return Promise.reject(err);
     }
-    this.published.push(record);
+    this.broadcasted.push(record);
     return Promise.resolve(TxHash.fromString('0xfeed'));
   }
 }
@@ -68,12 +68,12 @@ const SIPA_B = '0x0000000000000000000000000000000000000002' as Address;
 
 describe('SIPAWatcher', () => {
   let store: ResolverStore;
-  let publisher: MockPublisher;
+  let broadcaster: MockSipaBroadcaster;
   const config = { depositTokens: [TOKEN], pollIntervalMs: 1000, logScanWindow: 1000n } as ResolverConfig;
 
   beforeEach(async () => {
     store = await ResolverStore.openEphemeral();
-    publisher = new MockPublisher();
+    broadcaster = new MockSipaBroadcaster();
   });
   afterEach(async () => {
     await store.close();
@@ -81,18 +81,18 @@ describe('SIPAWatcher', () => {
 
   const pending = (): Promise<TxStatus> => Promise.resolve(TxStatus.PENDING);
 
-  // The watcher only ever calls `publish`; cast the mock past the concrete publisher's private fields.
+  // The watcher only ever calls `broadcast`; cast the mock past the concrete broadcaster's private fields.
   const watcher = (publicClient: PublicClient, txStatus: (txHash: TxHash) => Promise<TxStatus> = pending) =>
     new SIPAWatcher({
       config,
       store,
       publicClient,
-      publisher: publisher as unknown as ResolutionPublisher,
+      broadcaster: broadcaster as unknown as SipaBroadcaster,
       getTxStatus: txStatus,
       log: createLogger('test'),
     });
 
-  it('flips an observed transfer to funded, publishes it, and advances the last scanned block', async () => {
+  it('flips an observed transfer to funded, broadcasts it, and advances the last scanned block', async () => {
     await seed(store, record(SIPA_A));
     await seedCursor(store, 10n);
     const funded = new Set<string>();
@@ -106,8 +106,8 @@ describe('SIPAWatcher', () => {
     funded.add(SIPA_A.toLowerCase());
     tip = 50n;
     await w.pollOnce();
-    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.PUBLISHED);
-    expect(publisher.published.map(r => r.sipa)).toEqual([SIPA_A]);
+    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED);
+    expect(broadcaster.broadcasted.map(r => r.sipa)).toEqual([SIPA_A]);
     expect((await store.getLastScannedBlock()).block).toBe(50n);
   });
 
@@ -120,47 +120,47 @@ describe('SIPAWatcher', () => {
     expect(scans).toBe(0);
   });
 
-  it('publishes funded-unpublished records and marks them published with the tx hash', async () => {
+  it('broadcasts funded-unbroadcast records and marks them broadcast with the tx hash', async () => {
     await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
     await watcher(fakeClient({ tip: () => 42n })).pollOnce();
-    expect(publisher.published.map(r => r.sipa)).toEqual([SIPA_A]);
+    expect(broadcaster.broadcasted.map(r => r.sipa)).toEqual([SIPA_A]);
     const stored = (await store.getResolution(SIPA_A))!;
-    expect(stored.sipaState).toBe(SIPAState.PUBLISHED);
-    expect(stored.publishTxHash).toBe(TxHash.fromString('0xfeed').toString());
+    expect(stored.sipaState).toBe(SIPAState.BROADCASTED);
+    expect(stored.broadcastTxHash).toBe(TxHash.fromString('0xfeed').toString());
   });
 
-  it('skips publishing unfunded and already-published records', async () => {
+  it('skips broadcasting unfunded and already-broadcast records', async () => {
     await seed(store, record(SIPA_A, { sipaState: SIPAState.UNFUNDED }));
-    await seed(store, record(SIPA_B, { sipaState: SIPAState.PUBLISHED }));
+    await seed(store, record(SIPA_B, { sipaState: SIPAState.BROADCASTED }));
     await watcher(fakeClient({ tip: () => 10n })).pollOnce();
-    expect(publisher.published).toHaveLength(0);
+    expect(broadcaster.broadcasted).toHaveLength(0);
   });
 
-  it('does not re-publish on a second poll (dedup)', async () => {
+  it('does not re-broadcast on a second poll (dedup)', async () => {
     await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
     const w = watcher(fakeClient({ tip: () => 42n }));
     await w.pollOnce();
     await w.pollOnce();
-    expect(publisher.published).toHaveLength(1);
+    expect(broadcaster.broadcasted).toHaveLength(1);
   });
 
-  it('retries publishing on the next poll after a failure', async () => {
+  it('retries broadcasting on the next poll after a failure', async () => {
     await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
-    publisher.failNext = new Error('node down');
+    broadcaster.failNext = new Error('node down');
     const w = watcher(fakeClient({ tip: () => 42n }));
 
     await w.pollOnce();
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.FUNDED);
 
     await w.pollOnce();
-    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.PUBLISHED);
-    expect(publisher.published).toHaveLength(1);
+    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED);
+    expect(broadcaster.broadcasted).toHaveLength(1);
   });
 
-  it('reverts a dropped publish to funded and re-publishes it in the same poll', async () => {
+  it('reverts a dropped broadcast to funded and re-broadcasts it in the same poll', async () => {
     await seed(
       store,
-      record(SIPA_A, { sipaState: SIPAState.PUBLISHED, publishTxHash: TxHash.fromString('0xdead').toString() }),
+      record(SIPA_A, { sipaState: SIPAState.BROADCASTED, broadcastTxHash: TxHash.fromString('0xdead').toString() }),
     );
     const dropped = (txHash: TxHash) =>
       Promise.resolve(txHash.equals(TxHash.fromString('0xdead')) ? TxStatus.DROPPED : TxStatus.PENDING);
@@ -168,21 +168,21 @@ describe('SIPAWatcher', () => {
     await watcher(fakeClient({ tip: () => 42n }), dropped).pollOnce();
 
     const stored = (await store.getResolution(SIPA_A))!;
-    expect(stored.sipaState).toBe(SIPAState.PUBLISHED);
-    expect(stored.publishTxHash).toBe(TxHash.fromString('0xfeed').toString()); // fresh hash from the re-publish
-    expect(publisher.published.map(r => r.sipa)).toEqual([SIPA_A]);
+    expect(stored.sipaState).toBe(SIPAState.BROADCASTED);
+    expect(stored.broadcastTxHash).toBe(TxHash.fromString('0xfeed').toString()); // fresh hash from the re-broadcast
+    expect(broadcaster.broadcasted.map(r => r.sipa)).toEqual([SIPA_A]);
   });
 
-  it('drops a finalized published resolution and does not re-publish it', async () => {
+  it('drops a finalized broadcast resolution and does not re-broadcast it', async () => {
     await seed(
       store,
-      record(SIPA_A, { sipaState: SIPAState.PUBLISHED, publishTxHash: TxHash.fromString('0xbeef').toString() }),
+      record(SIPA_A, { sipaState: SIPAState.BROADCASTED, broadcastTxHash: TxHash.fromString('0xbeef').toString() }),
     );
 
     await watcher(fakeClient({ tip: () => 42n }), () => Promise.resolve(TxStatus.FINALIZED)).pollOnce();
 
     expect(await store.getResolution(SIPA_A)).toBeUndefined();
-    expect(publisher.published).toHaveLength(0);
+    expect(broadcaster.broadcasted).toHaveLength(0);
   });
 
   it('prunes expired unfunded resolutions on the startup poll', async () => {
@@ -195,10 +195,10 @@ describe('SIPAWatcher', () => {
     expect(await store.getResolution(SIPA_B)).toBeDefined();
   });
 
-  it('reconciles published resolutions only every 10th poll', async () => {
+  it('reconciles broadcast resolutions only every 10th poll', async () => {
     await seed(
       store,
-      record(SIPA_A, { sipaState: SIPAState.PUBLISHED, publishTxHash: TxHash.fromString('0xdead').toString() }),
+      record(SIPA_A, { sipaState: SIPAState.BROADCASTED, broadcastTxHash: TxHash.fromString('0xdead').toString() }),
     );
     let calls = 0;
     const counting = () => {
@@ -230,7 +230,7 @@ describe('SIPAWatcher', () => {
     const w = watcher(fakeClient({ tip: () => tip, funded, hashAt }));
 
     await w.pollOnce();
-    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.PUBLISHED);
+    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED);
     expect((await store.getResolution(SIPA_B))!.sipaState).toBe(SIPAState.UNFUNDED);
 
     // Block 100 is reorged out; its replacement carries a transfer to B instead of A.
@@ -240,8 +240,8 @@ describe('SIPAWatcher', () => {
     tip = 101n;
     await w.pollOnce();
 
-    expect((await store.getResolution(SIPA_B))!.sipaState).toBe(SIPAState.PUBLISHED);
-    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.PUBLISHED); // phantom, tolerated
+    expect((await store.getResolution(SIPA_B))!.sipaState).toBe(SIPAState.BROADCASTED);
+    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED); // phantom, tolerated
   });
 
   // On any reorg the cursor rewinds a full REORG_DEPTH (the finalized boundary) and rescans, rather than walking to a
@@ -270,7 +270,7 @@ describe('SIPAWatcher', () => {
 
     expect(lastFrom).toBe(160n - 64n + 1n);
     expect((await store.getLastScannedBlock()).block).toBe(161n);
-    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.PUBLISHED);
+    expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED);
   });
 
   it('bridges downtime by scanning the whole gap without a spurious rewind', async () => {

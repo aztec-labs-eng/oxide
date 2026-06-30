@@ -168,14 +168,14 @@ export class SqliteStateStore implements StateStore {
       `
         INSERT INTO known_sipas
           (
-            deposit_address, registry, l2_publisher, l2_log_id, resolver, recipient_hash,
+            deposit_address, registry, sipa_broadcaster, l2_log_id, resolver, recipient_hash,
             recovery_address, rollup_version, deposit_pool, deposit_fee_store, created_at, updated_at
           )
         VALUES
           (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(deposit_address) DO UPDATE SET
           registry = excluded.registry,
-          l2_publisher = excluded.l2_publisher,
+          sipa_broadcaster = excluded.sipa_broadcaster,
           l2_log_id = excluded.l2_log_id,
           resolver = excluded.resolver,
           recipient_hash = excluded.recipient_hash,
@@ -187,7 +187,7 @@ export class SqliteStateStore implements StateStore {
       `,
       normalizeAddress(sipa.depositAddress),
       normalizeAddress(sipa.registry),
-      normalizeL2Address(sipa.l2Publisher),
+      normalizeL2Address(sipa.sipaBroadcaster),
       sipa.l2LogId,
       normalizeAddress(sipa.resolver),
       normalizeHash(sipa.recipientHash),
@@ -539,7 +539,7 @@ export class SqliteStateStore implements StateStore {
       CREATE TABLE IF NOT EXISTS known_sipas (
         deposit_address TEXT PRIMARY KEY,
         registry TEXT NOT NULL,
-        l2_publisher TEXT NOT NULL,
+        sipa_broadcaster TEXT NOT NULL,
         l2_log_id TEXT NOT NULL,
         resolver TEXT,
         recipient_hash TEXT NOT NULL,
@@ -552,7 +552,7 @@ export class SqliteStateStore implements StateStore {
       );
 
       CREATE UNIQUE INDEX IF NOT EXISTS known_sipas_l2_log_idx
-        ON known_sipas(l2_publisher, l2_log_id);
+        ON known_sipas(sipa_broadcaster, l2_log_id);
 
       CREATE TABLE IF NOT EXISTS pending_sipa_sweeps (
         deposit_address TEXT NOT NULL,
@@ -660,7 +660,7 @@ function knownSIPAFromRow(row: Row): KnownSIPA {
   const resolver = stringField(row, 'resolver', { optional: true });
   return {
     registry: EthAddress.fromString(stringField(row, 'registry')),
-    l2Publisher: AztecAddress.fromString(stringField(row, 'l2_publisher')),
+    sipaBroadcaster: AztecAddress.fromString(stringField(row, 'sipa_broadcaster')),
     l2LogId: stringField(row, 'l2_log_id'),
     resolver: resolver === undefined ? undefined : EthAddress.fromString(resolver),
     recipientHash: Buffer32.fromString(stringField(row, 'recipient_hash')),
@@ -758,8 +758,8 @@ function relayerDeploymentEntries(deployment: RelayerDeployment): Array<[string,
   if (deployment.registry !== undefined) {
     entries.push(['registry', normalizeRequiredAddress(deployment.registry)]);
   }
-  if (deployment.l2Publisher !== undefined) {
-    entries.push(['l2Publisher', normalizeL2Address(deployment.l2Publisher)]);
+  if (deployment.sipaBroadcaster !== undefined) {
+    entries.push(['sipaBroadcaster', normalizeL2Address(deployment.sipaBroadcaster)]);
   }
   return entries;
 }

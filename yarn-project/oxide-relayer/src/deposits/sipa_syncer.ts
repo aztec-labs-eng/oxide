@@ -6,9 +6,9 @@ import { Buffer32 } from '@aztec/foundation/buffer';
 import type { PublicClient } from 'viem';
 
 import { type KnownSIPA, type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
-import { decodeDepositCreationLog, fetchPublisherDepositLogs, isDepositCreationLog } from './publisher_log.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
 import { predictSIPAAddress } from './sipa.js';
+import { decodeSipaBroadcastLog, fetchSipaBroadcasterDepositLogs, isSipaBroadcastLog } from './sipa_broadcaster_log.js';
 
 export interface SIPASyncerDeps {
   node: AztecNode;
@@ -16,25 +16,25 @@ export interface SIPASyncerDeps {
   store: StateStore;
   resolverReader: ResolverRegistryReader;
   registry: EthAddress;
-  l2Publisher: AztecAddress;
-  /** Configured rollup version of the Publisher deployment; the log itself does not carry it. */
+  sipaBroadcaster: AztecAddress;
+  /** Configured rollup version of the SIPABroadcaster deployment; the log itself does not carry it. */
   rollupVersion: bigint;
-  /** L2 network name keying the publisher cursor. */
+  /** L2 network name keying the SIPABroadcaster cursor. */
   networkName: string;
 }
 
 /**
- * Reads the Publisher's creation-args logs into the `KnownSIPA` table: decode, check the
+ * Reads the SIPA broadcast logs into the `KnownSIPA` table: decode, check the
  * deposit pool against in-scope resolvers, derive the SIPA address, upsert.
  */
 export class SIPASyncer {
   constructor(private readonly deps: SIPASyncerDeps) {}
 
   /**
-   * Process the Publisher's creation-args logs above the committed block up to the L2 head, then advance the cursor to
-   * the proven tip. The block cursor tracks the proven tip and `logOffset` the count of the tag's logs at/below it, so
-   * paging resumes mid-history; the unproven tail is reprocessed each poll (idempotent). Returns how many SIPAs were
-   * upserted.
+   * Process SIPA broadcast logs above the committed block up to the L2 head, then advance the
+   * cursor to the proven tip. The block cursor tracks the proven tip and `logOffset` the count of the tag's logs
+   * at/below it, so paging resumes mid-history; the unproven tail is reprocessed each poll (idempotent). Returns how
+   * many SIPAs were upserted.
    */
   async runOnce(): Promise<number> {
     const head = await this.deps.node.getBlockNumber();
@@ -49,8 +49,8 @@ export class SIPASyncer {
 
     const provenBlock = await this.deps.node.getProvenBlockNumber();
     const referenceBlock = await (await this.deps.node.getBlockHeader(head))?.hash();
-    const { logs, logOffset } = await fetchPublisherDepositLogs(this.deps.node, {
-      l2Publisher: this.deps.l2Publisher,
+    const { logs, logOffset } = await fetchSipaBroadcasterDepositLogs(this.deps.node, {
+      sipaBroadcaster: this.deps.sipaBroadcaster,
       fromBlock,
       provenBlock,
       fromLogOffset,
@@ -62,10 +62,10 @@ export class SIPASyncer {
       const pools = await this.deps.resolverReader.inScopePools();
       const indexInTx = new Map<string, number>();
       for (const log of logs) {
-        if (!isDepositCreationLog(log.logData)) {
+        if (!isSipaBroadcastLog(log.logData)) {
           continue;
         }
-        const { recipientHash, recoveryAddress, depositPool, depositFeeStore } = decodeDepositCreationLog(log.logData);
+        const { recipientHash, recoveryAddress, depositPool, depositFeeStore } = decodeSipaBroadcastLog(log.logData);
 
         const match = pools.match(depositPool, depositFeeStore);
         if (!match.inScope) {
@@ -86,7 +86,7 @@ export class SIPASyncer {
 
         const known: KnownSIPA = {
           registry: this.deps.registry,
-          l2Publisher: this.deps.l2Publisher,
+          sipaBroadcaster: this.deps.sipaBroadcaster,
           l2LogId: `${log.blockNumber}:${txHash}:${idx}`,
           resolver: match.resolver === undefined ? undefined : EthAddress.fromString(match.resolver),
           recipientHash: Buffer32.fromString(recipientHash.toString()),
@@ -106,7 +106,11 @@ export class SIPASyncer {
   }
 
   private cursorKey(): Pick<L2LogCursor, 'source' | 'networkName' | 'address'> {
-    return { source: LogCursorSources.l2Publisher, networkName: this.deps.networkName, address: this.deps.l2Publisher };
+    return {
+      source: LogCursorSources.sipaBroadcaster,
+      networkName: this.deps.networkName,
+      address: this.deps.sipaBroadcaster,
+    };
   }
 
   private async advanceCursor(blockNumber: bigint, logOffset: bigint): Promise<void> {

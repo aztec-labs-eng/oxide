@@ -27,7 +27,7 @@ export type TxAttemptStatus = (typeof TX_ATTEMPT_STATUSES)[number];
 
 /** Stable `LogCursor.source` keys for each watched log stream. */
 export const LogCursorSources = {
-  l2Publisher: 'l2Publisher',
+  sipaBroadcaster: 'sipaBroadcaster',
   l1TransferDiscovery: 'l1TransferDiscovery',
 } as const;
 export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSources];
@@ -69,14 +69,14 @@ export interface L2LogCursor extends BaseLogCursor {
 export type LogCursor = L1LogCursor | L2LogCursor;
 
 /**
- * SIPA discovered from the L2 Publisher resolution log.
+ * SIPA discovered from the SIPA broadcast log.
  *
  * This is deposit metadata, not a work item. Balances, rewards, gas estimates, and profitability are loaded from chain
  * each time the relayer evaluates a sweep.
  */
 export interface KnownSIPA {
   registry: EthAddress;
-  l2Publisher: AztecAddress;
+  sipaBroadcaster: AztecAddress;
   l2LogId: string;
   resolver?: EthAddress;
   /** Stealth recipient commitment (bytes32), not an address. */
@@ -194,7 +194,7 @@ export interface RelayerDeployment {
   l2Token: string;
   rollupVersion: bigint;
   registry?: string;
-  l2Publisher?: string;
+  sipaBroadcaster?: string;
 }
 
 /** Minimal state-store contract shared by SQLite now and DynamoDB-style adapters later. */

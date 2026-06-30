@@ -6,19 +6,19 @@ import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import type { Address, Hex } from 'viem';
 
-/** Lifecycle of a resolution: created → deposit observed → published on L2. */
+/** Lifecycle of a SIPA: created → deposit observed → broadcast on L2. */
 export enum SIPAState {
   /** No deposit token balance observed at the SIPA yet. */
   UNFUNDED = 'unfunded',
   /** A deposit token balance was observed at the SIPA. */
   FUNDED = 'funded',
-  /** `publish_resolution` landed on L2. */
-  PUBLISHED = 'published',
-  // Finalized is not a "real" state as when SIPAs publish L2 tx is finalized we just drop the record.
+  /** `broadcast_sipa` landed on L2. */
+  BROADCASTED = 'broadcasted',
+  // Finalized is not a "real" state as when a SIPA's broadcast L2 tx is finalized we just drop the record.
   // FINALIZED = 'finalized',
 }
 
-/** Everything the watcher and publisher need to act on a single resolution, keyed by its SIPA. */
+/** Everything the watcher and broadcaster need to act on a single resolution, keyed by its SIPA. */
 export type ResolutionRecord = {
   recipientHash: Hex;
   sharedSecret: Hex;
@@ -31,8 +31,8 @@ export type ResolutionRecord = {
   day: number;
   nonce: number;
   sipaState: SIPAState;
-  /** Hex string representation of the `publish_resolution` L2 tx hash */
-  publishTxHash?: string;
+  /** Hex string representation of the `broadcast_sipa` L2 tx hash */
+  broadcastTxHash?: string;
 };
 
 /** Days to keep behind the current day before pruning stale nonce counters and never-funded resolutions. */
@@ -105,28 +105,28 @@ export class ResolverStore {
     }
   }
 
-  /** Moves the given SIPA to PUBLISHED, recording the L2 publish tx hash. */
-  async flipToPublished(sipa: Address, publishTxHash: TxHash): Promise<void> {
+  /** Moves the given SIPA to BROADCASTED, recording the L2 broadcast tx hash. */
+  async flipToBroadcasted(sipa: Address, broadcastTxHash: TxHash): Promise<void> {
     const record = await this.getResolution(sipa);
     if (!record) {
-      // Only funded SIPAs are published and funded SIPAs are never deleted, so a missing record here is a bug.
-      throw new Error(`flipToPublished: no resolution for sipa ${sipa}`);
+      // Only funded SIPAs are broadcast and funded SIPAs are never deleted, so a missing record here is a bug.
+      throw new Error(`flipToBroadcasted: no resolution for sipa ${sipa}`);
     }
     await this.#writeResolution({
       ...record,
-      sipaState: SIPAState.PUBLISHED,
-      publishTxHash: publishTxHash.toString(),
+      sipaState: SIPAState.BROADCASTED,
+      broadcastTxHash: broadcastTxHash.toString(),
     });
   }
 
-  /** Reverts a PUBLISHED resolution whose publish L2 tx dropped back to FUNDED. */
+  /** Reverts a BROADCASTED resolution whose broadcast L2 tx dropped back to FUNDED. */
   async revertToFunded(sipa: Address): Promise<void> {
     const record = await this.getResolution(sipa);
-    // Only PUBLISHED resolutions are reverted and they are never deleted, so anything else here is a bug.
-    if (record?.sipaState !== SIPAState.PUBLISHED) {
-      throw new Error(`revertToFunded: SIPA ${sipa} is not in PUBLISHED state (got ${record?.sipaState})`);
+    // Only BROADCASTED SIPAs are reverted and they are never deleted, so anything else here is a bug.
+    if (record?.sipaState !== SIPAState.BROADCASTED) {
+      throw new Error(`revertToFunded: SIPA ${sipa} is not in BROADCASTED state (got ${record?.sipaState})`);
     }
-    const { publishTxHash: _drop, ...rest } = record;
+    const { broadcastTxHash: _drop, ...rest } = record;
     await this.#writeResolution({ ...rest, sipaState: SIPAState.FUNDED });
   }
 
@@ -156,8 +156,8 @@ export class ResolverStore {
     return this.#resolutionsInState(SIPAState.FUNDED);
   }
 
-  getPublishedResolutions(): Promise<ResolutionRecord[]> {
-    return this.#resolutionsInState(SIPAState.PUBLISHED);
+  getBroadcastedResolutions(): Promise<ResolutionRecord[]> {
+    return this.#resolutionsInState(SIPAState.BROADCASTED);
   }
 
   async setLastScannedBlock(block: bigint, hash: Hex): Promise<void> {
@@ -188,12 +188,12 @@ export class ResolverStore {
     return dropped;
   }
 
-  /** Drops a PUBLISHED resolution whose publish L2 tx finalized. */
+  /** Drops a BROADCASTED SIPA whose broadcast L2 tx finalized. */
   async pruneFinalized(sipa: Address): Promise<void> {
     const record = await this.getResolution(sipa);
-    // Only PUBLISHED resolutions finalize and they are never deleted otherwise, so anything else here is a bug.
-    if (record?.sipaState !== SIPAState.PUBLISHED) {
-      throw new Error(`pruneFinalized: SIPA ${sipa} is not in PUBLISHED state (got ${record?.sipaState})`);
+    // Only BROADCASTED SIPAs finalize and they are never deleted otherwise, so anything else here is a bug.
+    if (record?.sipaState !== SIPAState.BROADCASTED) {
+      throw new Error(`pruneFinalized: SIPA ${sipa} is not in BROADCASTED state (got ${record?.sipaState})`);
     }
     await this.#deleteResolution(sipa);
   }

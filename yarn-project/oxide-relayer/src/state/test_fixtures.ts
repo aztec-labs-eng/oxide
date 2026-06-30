@@ -7,5 +7,5 @@ export const TEST_RELAYER_DEPLOYMENT: RelayerDeployment = {
   l2Token: `0x${'11'.repeat(32)}`,
   rollupVersion: 4n,
   registry: '0x0000000000000000000000000000000000000004',
-  l2Publisher: `0x${'22'.repeat(32)}`,
+  sipaBroadcaster: `0x${'22'.repeat(32)}`,
 };
