@@ -34,7 +34,7 @@ const WITHDRAWAL_JOB: WithdrawalJob = {
 const SIPA_BROADCASTER = AztecAddress.fromString(`0x${'22'.repeat(32)}`);
 const DEPOSIT_POOL = EthAddress.fromString('0x0000000000000000000000000000000000000007');
 const DEPOSIT_FEE_STORE = EthAddress.fromString('0x0000000000000000000000000000000000000008');
-const DEPOSIT_ADDRESS = EthAddress.fromString('0x0000000000000000000000000000000000000009');
+const SIPA = EthAddress.fromString('0x0000000000000000000000000000000000000009');
 const TOKEN = EthAddress.fromString('0x000000000000000000000000000000000000000a');
 const DEPOSIT_POOL_ALT = EthAddress.fromString('0x0000000000000000000000000000000000000011');
 const DEPOSIT_FEE_STORE_ALT = EthAddress.fromString('0x0000000000000000000000000000000000000012');
@@ -50,18 +50,18 @@ const KNOWN_SIPA: KnownSIPA = {
   rollupVersion: 4n,
   depositPool: DEPOSIT_POOL,
   depositFeeStore: DEPOSIT_FEE_STORE,
-  depositAddress: DEPOSIT_ADDRESS,
+  sipa: SIPA,
 };
 
 const PENDING_SWEEP: PendingSIPASweep = {
-  depositAddress: DEPOSIT_ADDRESS,
+  sipa: SIPA,
   token: TOKEN,
 };
 
-const SWEEP_TARGET = { depositAddress: PENDING_SWEEP.depositAddress, token: PENDING_SWEEP.token };
+const SWEEP_TARGET = { sipa: PENDING_SWEEP.sipa, token: PENDING_SWEEP.token };
 
-// Deposit tx attempts key on the sweep target (chainId:depositAddress:token), not an individual transfer row.
-const DEPOSIT_SWEEP_JOB_ID = `1:${DEPOSIT_ADDRESS.toString()}:${TOKEN.toString()}`;
+// Deposit tx attempts key on the sweep target (chainId:sipa:token), not an individual transfer row.
+const SIPA_SWEEP_JOB_ID = `1:${SIPA.toString()}:${TOKEN.toString()}`;
 
 describe('SqliteStateStore', () => {
   it('ties the database to one relayer deployment', async () => {
@@ -204,8 +204,8 @@ describe('SqliteStateStore', () => {
         depositFeeStore: DEPOSIT_FEE_STORE_ALT,
       });
 
-      await expect(store.getKnownSIPA(KNOWN_SIPA.depositAddress)).resolves.toMatchObject({
-        depositAddress: KNOWN_SIPA.depositAddress,
+      await expect(store.getKnownSIPA(KNOWN_SIPA.sipa)).resolves.toMatchObject({
+        sipa: KNOWN_SIPA.sipa,
         depositPool: DEPOSIT_POOL_ALT,
         depositFeeStore: DEPOSIT_FEE_STORE_ALT,
         resolver: undefined,
@@ -242,7 +242,7 @@ describe('SqliteStateStore', () => {
       // Re-observing the same target from a balance bootstrap must not wipe the backoff.
       await store.upsertPendingSIPASweep(PENDING_SWEEP);
       await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toMatchObject({
-        depositAddress: KNOWN_SIPA.depositAddress,
+        sipa: KNOWN_SIPA.sipa,
         token: PENDING_SWEEP.token,
         lastReason: 'unprofitable',
         nextCheckAt: new Date('2026-06-16T00:05:00.000Z'),
@@ -280,7 +280,7 @@ describe('SqliteStateStore', () => {
       await store.upsertPendingSIPASweep(otherToken);
       await store.recordSIPASweepTrigger({
         triggerId: 'balance:1:token:sipa',
-        depositAddress: PENDING_SWEEP.depositAddress,
+        sipa: PENDING_SWEEP.sipa,
         token: PENDING_SWEEP.token,
         source: 'balance',
         chainId: 1n,
@@ -288,7 +288,7 @@ describe('SqliteStateStore', () => {
       });
       await store.recordSIPASweepTrigger({
         triggerId: 'balance:1:token:sipa',
-        depositAddress: PENDING_SWEEP.depositAddress,
+        sipa: PENDING_SWEEP.sipa,
         token: PENDING_SWEEP.token,
         source: 'balance',
         chainId: 1n,
@@ -340,7 +340,7 @@ describe('SqliteStateStore', () => {
       });
       await store.upsertTxAttempt({
         jobKind: 'deposit',
-        jobId: DEPOSIT_SWEEP_JOB_ID,
+        jobId: SIPA_SWEEP_JOB_ID,
         txHash: `0x${'34'.repeat(32)}`,
         nonce: 8,
         maxFeePerGas: 90n,
@@ -352,8 +352,8 @@ describe('SqliteStateStore', () => {
       await expect(store.listTxAttempts({ jobKind: 'withdrawal', jobId: WITHDRAWAL_JOB.id })).resolves.toMatchObject([
         { jobKind: 'withdrawal', jobId: WITHDRAWAL_JOB.id, nonce: 7, maxFeePerGas: 101n, status: 'confirmed' },
       ]);
-      await expect(store.listTxAttempts({ jobKind: 'deposit', jobId: DEPOSIT_SWEEP_JOB_ID })).resolves.toMatchObject([
-        { jobKind: 'deposit', jobId: DEPOSIT_SWEEP_JOB_ID, nonce: 8, maxFeePerGas: 90n, status: 'pending' },
+      await expect(store.listTxAttempts({ jobKind: 'deposit', jobId: SIPA_SWEEP_JOB_ID })).resolves.toMatchObject([
+        { jobKind: 'deposit', jobId: SIPA_SWEEP_JOB_ID, nonce: 8, maxFeePerGas: 90n, status: 'pending' },
       ]);
     });
   });

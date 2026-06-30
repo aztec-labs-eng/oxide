@@ -166,11 +166,11 @@ KnownSIPA {
   rollupVersion
   depositPool
   depositFeeStore
-  depositAddress
+  sipa
 }
 
 PendingSIPASweep {
-  depositAddress
+  sipa
   token
   lastCheckedAt
   nextCheckAt
@@ -179,7 +179,7 @@ PendingSIPASweep {
 
 SIPASweepTrigger {
   triggerId           // balance:<chainId>:<token>:<sipa> or transfer:<chainId>:<txHash>:<logIndex>
-  depositAddress
+  sipa
   token
   source              // balance or transfer
   chainId
@@ -233,7 +233,7 @@ TxAttempt {
 }
 ```
 
-`KnownSIPA` is metadata from SIPA broadcaster logs. Each `PendingSIPASweep` is one `(depositAddress, token)` sweep target. `SIPASweepTrigger` stores debug metadata about why that target was considered; transfer coordinates are trigger history, not work-item identity. Retry/backoff (`nextCheckAt`, `lastReason`) is set per target. A later transfer to the same target wakes it by clearing backoff.
+`KnownSIPA` is metadata from SIPA broadcaster logs. Each `PendingSIPASweep` is one `(sipa, token)` sweep target. `SIPASweepTrigger` stores debug metadata about why that target was considered; transfer coordinates are trigger history, not work-item identity. Retry/backoff (`nextCheckAt`, `lastReason`) is set per target. A later transfer to the same target wakes it by clearing backoff.
 
 Deposit log cursors:
 
@@ -268,17 +268,17 @@ The relayer discovers deposit addresses from SIPA broadcaster logs, learns if / 
 **Funding.** A SIPA becomes a sweep target once it holds a supported-token balance; a later top-up re-wakes a backed-off target.
 
 1. Reads `balanceOf(sipa)` for the supported token at the current L1 head.
-2. If the balance is nonzero, upserts the `(depositAddress, token)` pending target and records a balance trigger.
+2. If the balance is nonzero, upserts the `(sipa, token)` pending target and records a balance trigger.
 3. If no L1 transfer cursor exists yet, initializes it at the current head after these balance checks.
 
 For each new supported ERC20 `Transfer` log after the discovery cursor, the relayer:
 
 1. Checks whether `to` is a known SIPA.
-2. Upserts the `(depositAddress, token)` pending target for matching transfers and clears retry backoff so later top-ups wake the target immediately.
+2. Upserts the `(sipa, token)` pending target for matching transfers and clears retry backoff so later top-ups wake the target immediately.
 3. Records the transfer coordinates in `SipaSweepTrigger` for debugging and idempotent re-observation.
 4. Advances the `l1TransferDiscovery` cursor after the scanned log range has been persisted.
 
-For each due `(depositAddress, token)` target, the submitter:
+For each due `(sipa, token)` target, the submitter:
 
 1. Reads the current SIPA token balance from L1. If the balance is zero, deletes the target's rows.
 2. Revalidates rollup version, pool, supported input token, live store fee, granted subsidy, and the chosen subsidy manager's balance from current chain state.
@@ -290,8 +290,8 @@ For each due `(depositAddress, token)` target, the submitter:
 An undeployed SIPA is deployed and swept atomically through a Multicall3 `aggregate3` batch:
 
 ```solidity
-registry.deployDeposit(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore);
-SIPA(depositAddress).sweep(token, relayer, subsidyManager);
+registry.deploySIPAContract(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore);
+SIPA(sipa).sweep(token, relayer, subsidyManager);
 ```
 
 The relayer address passed to `sweep` is the submitter EOA or a configured reward receiver, and the subsidy manager is selected from the relayer's configuration.

@@ -7,7 +7,7 @@ import type { PublicClient } from 'viem';
 
 import { type KnownSIPA, type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
-import { predictSIPAAddress } from './sipa.js';
+import { predictSIPA } from './sipa.js';
 import { decodeSipaBroadcastLog, fetchSipaBroadcasterDepositLogs, isSipaBroadcastLog } from './sipa_broadcaster_log.js';
 
 export interface SIPASyncerDeps {
@@ -72,7 +72,7 @@ export class SIPASyncer {
           continue;
         }
 
-        const sipa = await predictSIPAAddress(this.deps.publicClient, this.deps.registry, {
+        const sipa = await predictSIPA(this.deps.publicClient, this.deps.registry, {
           recipientHash,
           recoveryAddress,
           rollupVersion: this.deps.rollupVersion,
@@ -94,7 +94,7 @@ export class SIPASyncer {
           rollupVersion: this.deps.rollupVersion,
           depositPool,
           depositFeeStore,
-          depositAddress: sipa,
+          sipa: sipa,
         };
         await this.deps.store.upsertKnownSIPA(known);
         discovered++;

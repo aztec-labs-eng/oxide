@@ -78,7 +78,7 @@ export class DepositSweepSubmitter {
     pools: Awaited<ReturnType<ResolverRegistryReader['inScopePools']>>,
     summary: SweepRunSummary,
   ): Promise<void> {
-    const known = await this.deps.store.getKnownSIPA(target.depositAddress);
+    const known = await this.deps.store.getKnownSIPA(target.sipa);
     if (!known) {
       await this.deleteTarget(target);
       summary.deleted++;
@@ -94,7 +94,7 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    const balance = await this.readBalance(target.depositAddress);
+    const balance = await this.readBalance(target.sipa);
     if (balance === 0n) {
       await this.deleteTarget(target);
       summary.deleted++;
@@ -111,7 +111,7 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    const deployed = await isContractDeployed(this.deps.publicClient, target.depositAddress);
+    const deployed = await isContractDeployed(this.deps.publicClient, target.sipa);
     const call = this.buildCall(known, target, deployed);
     const sender = this.senderAddress();
 
@@ -120,7 +120,7 @@ export class DepositSweepSubmitter {
       gasLimit = await this.estimateGas(call, sender);
     } catch {
       // Re-read: a concurrent sweep draining the balance is terminal; anything else is transient.
-      if ((await this.readBalance(target.depositAddress)) === 0n) {
+      if ((await this.readBalance(target.sipa)) === 0n) {
         await this.deleteTarget(target);
         summary.deleted++;
       } else {
@@ -194,7 +194,7 @@ export class DepositSweepSubmitter {
       // Back off so the tx has time to confirm before the next reconcile.
       await this.defer(target, undefined, summary, { countDeferred: false });
     } catch (err) {
-      this.log.warn(`sweep broadcast failed for ${target.depositAddress}: ${errMessage(err)}; resetting nonce manager`);
+      this.log.warn(`sweep broadcast failed for ${target.sipa}: ${errMessage(err)}; resetting nonce manager`);
       wallet.account.nonceManager?.reset({ address: wallet.account.address, chainId: Number(this.deps.chainId) });
       await this.defer(target, undefined, summary);
     }
@@ -238,7 +238,7 @@ export class DepositSweepSubmitter {
     return buildSweepCall({
       deployed,
       registry: this.deps.registry,
-      sipa: target.depositAddress,
+      sipa: target.sipa,
       multicall3: this.deps.config.multicall3Address,
       deployArgs: {
         recipientHash: known.recipientHash.toString(),
@@ -277,18 +277,18 @@ export class DepositSweepSubmitter {
     return BigInt(onchain) === known.rollupVersion;
   }
 
-  private async readBalance(depositAddress: EthAddress): Promise<bigint> {
+  private async readBalance(sipa: EthAddress): Promise<bigint> {
     return (await this.deps.publicClient.readContract({
       address: this.deps.token.toString(),
       abi: OxideTestERC20Abi,
       functionName: 'balanceOf',
-      args: [depositAddress.toString()],
+      args: [sipa.toString()],
     })) as bigint;
   }
 
   private async deleteTarget(target: PendingSIPASweep): Promise<void> {
     await this.deps.store.deletePendingSIPASweepsForTarget({
-      depositAddress: target.depositAddress,
+      sipa: target.sipa,
       token: target.token,
     });
   }
@@ -301,7 +301,7 @@ export class DepositSweepSubmitter {
   ): Promise<void> {
     const now = this.now();
     await this.deps.store.updatePendingSIPASweepRetry(
-      { depositAddress: target.depositAddress, token: target.token },
+      { sipa: target.sipa, token: target.token },
       {
         lastCheckedAt: now,
         nextCheckAt: new Date(now.getTime() + this.deps.config.retryBackoffMs),
@@ -336,7 +336,7 @@ export class DepositSweepSubmitter {
   }
 
   private jobId(target: PendingSIPASweep): string {
-    return `${this.deps.chainId}:${target.depositAddress.toString()}:${target.token.toString()}`;
+    return `${this.deps.chainId}:${target.sipa.toString()}:${target.token.toString()}`;
   }
 
   private now(): Date {

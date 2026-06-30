@@ -72,7 +72,7 @@ describe('SIPASyncer', () => {
 
       const known = await store.getKnownSIPA(SIPA);
       expect(known).toMatchObject({
-        depositAddress: SIPA,
+        sipa: SIPA,
         depositPool: POOL,
         depositFeeStore: FEE_STORE,
         rollupVersion: 4n,

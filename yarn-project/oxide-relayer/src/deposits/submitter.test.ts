@@ -31,10 +31,10 @@ const KNOWN_SIPA: KnownSIPA = {
   rollupVersion: 4n,
   depositPool: POOL,
   depositFeeStore: FEE_STORE,
-  depositAddress: SIPA,
+  sipa: SIPA,
 };
 
-const SWEEP_TARGET = { depositAddress: SIPA, token: TOKEN };
+const SWEEP_TARGET = { sipa: SIPA, token: TOKEN };
 const JOB_ID = `1:${SIPA.toString()}:${TOKEN.toString()}`;
 const NOW = new Date('2026-06-22T00:00:00.000Z');
 
@@ -283,9 +283,9 @@ describe('DepositSweepSubmitter', () => {
     await withStore(async store => {
       const other = EthAddress.random();
       await store.upsertKnownSIPA(KNOWN_SIPA);
-      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', depositAddress: other });
+      await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', sipa: other });
       await store.upsertPendingSIPASweep(SWEEP_TARGET);
-      await store.upsertPendingSIPASweep({ depositAddress: other, token: TOKEN });
+      await store.upsertPendingSIPASweep({ sipa: other, token: TOKEN });
       const wallet = fakeWallet();
 
       const summary = await makeSubmitter(store, { wallet }).runOnce();

@@ -218,7 +218,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     }
 
     return abi.encode(
-      SIPAFactory.computeAddress(
+      SIPAFactory.computeSIPA(
         resolution.recipientHash,
         resolution.recoveryAddress,
         user.rollupVersion,
@@ -262,19 +262,17 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   // SIPA Factory
   // ---------------------------------------------------------------------------
 
-  /// @notice Predicts the CREATE2 address of the SIPA for a given deposit, without deploying it.
-  function predictDepositAddress(
+  function predictSIPA(
     bytes32 recipientHash,
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
     address depositFeeStore
   ) external view returns (address) {
-    return SIPAFactory.computeAddress(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore);
+    return SIPAFactory.computeSIPA(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore);
   }
 
-  /// @notice Deploys the SIPA for a given deposit at its deterministic CREATE2 address.
-  function deployDeposit(
+  function deploySIPAContract(
     bytes32 recipientHash,
     address recoveryAddress,
     uint256 rollupVersion,
