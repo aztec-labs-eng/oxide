@@ -134,6 +134,13 @@ export class EnvState {
   token(): Promise<string> {
     return this.getRequiredShared(this.l1Param('test-token-address'));
   }
+  /** Shared L1 CertManager / NitroValidator every version's portal binds its attestation checks to. */
+  certManager(): Promise<string> {
+    return this.getRequiredShared(this.l1Param('cert-manager'));
+  }
+  nitroValidator(): Promise<string> {
+    return this.getRequiredShared(this.l1Param('nitro-validator'));
+  }
   ecrAccountServiceUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-account-service-uri'));
   }

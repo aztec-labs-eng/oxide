@@ -27,6 +27,7 @@ import type { StepOpts } from './cli_args.js';
  *
  *   --env dev --version v4 [--git-sha <40-hex>] [--bucket <name>] [--cloudfront-distribution-id <id>]
  *     [--frozen-notes-refund-vk-sha256 <64-hex>] [--frozen-deposit-refund-vk-sha256 <64-hex>]
+ *     [--unprocessed-deposit-refund-vk-sha256 <64-hex>]
  */
 
 /** Repo root, resolved from this module's location (scripts/dest/deploy/*.js → up four). */
@@ -34,7 +35,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 
 /** sha256 (hex) of a built refund verification key, for clients to confirm the on-chain
  *  verifier was generated from the shipped circuit. */
-function vkSha256(circuit: 'frozen_notes_refund' | 'frozen_deposit_refund'): string {
+function vkSha256(circuit: 'frozen_notes_refund' | 'frozen_deposit_refund' | 'unprocessed_deposit_refund'): string {
   const vkPath = path.join(REPO_ROOT, 'noir-projects', circuit, 'target', 'keys', 'vk');
   let buf: Buffer;
   try {
@@ -67,6 +68,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     parseStringFlag(process.argv, 'frozen-notes-refund-vk-sha256') ?? vkSha256('frozen_notes_refund');
   const frozenDepositRefundVkSha256 =
     parseStringFlag(process.argv, 'frozen-deposit-refund-vk-sha256') ?? vkSha256('frozen_deposit_refund');
+  const unprocessedDepositRefundVkSha256 =
+    parseStringFlag(process.argv, 'unprocessed-deposit-refund-vk-sha256') ?? vkSha256('unprocessed_deposit_refund');
 
   // The bulk of the entry is the on-chain tuple, read back from version SSM; the rest is provenance.
   const tuple = await state.readDeployment();
@@ -77,6 +80,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     ...tuple,
     frozenNotesRefundVkSha256,
     frozenDepositRefundVkSha256,
+    unprocessedDepositRefundVkSha256,
   };
 
   validateDeploymentEntry(loadValidator(), entry);

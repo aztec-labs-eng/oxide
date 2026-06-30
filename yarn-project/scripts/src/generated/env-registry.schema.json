@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://oxide.aztec-labs/env-registry.schema.json",
   "title": "Oxide env registry (deployment record)",
-  "description": "Shape of `<env>.json` (e.g. `dev.json`) published to the CloudFront-fronted env-registry bucket. `shared` holds the env-level (version-independent) contract addresses and service endpoints. `versions.<version>.current` is the live per-version tuple clients resolve; `versions.<version>.history` is the append-only record of prior deployments of that version.",
+  "description": "Shape of `<env>.json` (e.g. `dev.json`) published to the CloudFront-fronted env-registry bucket. `shared` holds the env-level (version-independent) contract addresses, shared L1 handles, and service endpoints. `versions.<version>.current` is the live per-version tuple clients resolve; `versions.<version>.history` is the append-only record of prior deployments of that version. Every field is required; values not yet provisioned carry the zero address / empty string / `\"0\"` sentinel rather than being absent.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "shared", "versions"],
@@ -39,14 +39,29 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
+        "chainId",
         "registry",
         "paymaster",
         "accountFactory",
         "resolverProofVerifier",
         "depositFeeStore",
-        "entryPoint"
+        "entryPoint",
+        "sipaFactory",
+        "zkTranscriptLib",
+        "token",
+        "certManager",
+        "nitroValidator",
+        "ensDomain",
+        "ensNode",
+        "resolverGatewayUrl",
+        "accountServiceUrl"
       ],
       "properties": {
+        "chainId": {
+          "description": "L1 chain id the env's contracts are deployed on.",
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
         "registry": { "description": "L1 name Registry / CCIP resolver.", "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
         "paymaster": { "description": "L1 OxidePaymaster.", "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
         "accountFactory": { "description": "L1 OxideAccountFactory.", "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
@@ -72,6 +87,21 @@
         },
         "zkTranscriptLib": {
           "description": "L1 ZKTranscriptLib library the resolver-proof verifier links (recorded for source verification).",
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$"
+        },
+        "token": {
+          "description": "Shared L1 portal underlying (OxideTestERC20) — the default SIPA deposit asset.",
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$"
+        },
+        "certManager": {
+          "description": "Shared L1 CertManager backing enclave attestation.",
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$"
+        },
+        "nitroValidator": {
+          "description": "Shared L1 NitroValidator backing enclave attestation.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
@@ -102,17 +132,19 @@
         "gitSha",
         "timestamp",
         "portal",
+        "pool",
+        "subsidyManager",
         "l2Token",
+        "l2Publisher",
         "frozenNotesRefundVerifier",
         "frozenDepositRefundVerifier",
-        "certManager",
-        "nitroValidator",
-        "token",
+        "unprocessedDepositRefundVerifier",
         "pcr0",
         "enclaveUrl",
         "rollupVersion",
         "frozenNotesRefundVkSha256",
-        "frozenDepositRefundVkSha256"
+        "frozenDepositRefundVkSha256",
+        "unprocessedDepositRefundVkSha256"
       ],
       "properties": {
         "version": {
@@ -133,6 +165,11 @@
         "portal": { "description": "L1 TEEPortal address.", "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
         "pool": {
           "description": "L1 Atlatl Pool the resolver record is re-pointed at for this version.",
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$"
+        },
+        "subsidyManager": {
+          "description": "L1 Atlatl SubsidyManager paired with this version's Pool — the subsidy budget consulted while processing tipped-withdrawal batches.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
@@ -157,18 +194,7 @@
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
         "unprocessedDepositRefundVerifier": {
-          "description": "L1 unprocessed-deposit refund Honk verifier. Optional for historical records: portals deployed before the unprocessed-deposit refund circuit existed don't have one.",
-          "type": "string",
-          "pattern": "^0x[0-9a-fA-F]{40}$"
-        },
-        "certManager": { "description": "Shared L1 CertManager.", "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
-        "nitroValidator": {
-          "description": "Shared L1 NitroValidator.",
-          "type": "string",
-          "pattern": "^0x[0-9a-fA-F]{40}$"
-        },
-        "token": {
-          "description": "Shared L1 portal underlying (OxideTestERC20).",
+          "description": "L1 unprocessed-deposit refund Honk verifier.",
           "type": "string",
           "pattern": "^0x[0-9a-fA-F]{40}$"
         },
@@ -194,6 +220,11 @@
         },
         "frozenDepositRefundVkSha256": {
           "description": "SHA-256 of the frozen-deposit refund circuit VK the on-chain verifier was generated from.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "unprocessedDepositRefundVkSha256": {
+          "description": "SHA-256 of the unprocessed-deposit refund circuit VK the on-chain verifier was generated from.",
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         }

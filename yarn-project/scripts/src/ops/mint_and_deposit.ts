@@ -126,7 +126,7 @@ async function main() {
   // ── 4. Wait for a relayer to sweep the SIPA → its Sweep event ───────────────────────
   // The SIPA emits Sweep(index, amount) so the recipient can discover the deposit from L1 logs.
   // Reading it off the SIPA address we resolved pins it to exactly this deposit.
-  console.log(`Waiting for the relayer to sweep the SIPA ${sipa} (run it now)...`);
+  console.log(`Waiting for the relayer to sweep the SIPA ${sipa}...`);
   const sweep = await waitForSweep(l1Public, sipa, l1FromBlock);
   console.log(
     `  deposit settled: inbox leaf index=${sweep.index} amount=${sweep.amount} (L1 block ${sweep.blockNumber}).`,

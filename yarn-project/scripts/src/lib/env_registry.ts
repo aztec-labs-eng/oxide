@@ -30,6 +30,7 @@ export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
 /** Env-level, version-independent deployment. Zeros/empties until the env deploy populates them. */
 export interface SharedConfig {
+  chainId: string;
   registry: string;
   paymaster: string;
   accountFactory: string;
@@ -37,12 +38,16 @@ export interface SharedConfig {
   depositFeeStore: string;
   entryPoint: string;
   /** Linked libraries the env contracts were deployed against (for source verification). */
-  sipaFactory?: string;
-  zkTranscriptLib?: string;
-  ensDomain?: string;
-  ensNode?: string;
-  resolverGatewayUrl?: string;
-  accountServiceUrl?: string;
+  sipaFactory: string;
+  zkTranscriptLib: string;
+  /** Shared L1 handles every version's portal binds to. */
+  token: string;
+  certManager: string;
+  nitroValidator: string;
+  ensDomain: string;
+  ensNode: string;
+  resolverGatewayUrl: string;
+  accountServiceUrl: string;
 }
 
 /** The published per-version entry: on-chain tuple + the provenance the deploy can't read from chain. */
@@ -52,6 +57,7 @@ export type DeploymentEntry = VersionDeployment & {
   timestamp: string;
   frozenNotesRefundVkSha256: string;
   frozenDepositRefundVkSha256: string;
+  unprocessedDepositRefundVkSha256: string;
 };
 
 export interface VersionRecord {
@@ -68,12 +74,18 @@ export interface EnvRegistry {
 /** A fully-zeroed shared block — what a freshly-seeded or migrated doc carries before the env deploy. */
 export function zeroShared(): SharedConfig {
   return {
+    chainId: '0',
     registry: ZERO_ADDRESS,
     paymaster: ZERO_ADDRESS,
     accountFactory: ZERO_ADDRESS,
     resolverProofVerifier: ZERO_ADDRESS,
     depositFeeStore: ZERO_ADDRESS,
     entryPoint: ZERO_ADDRESS,
+    sipaFactory: ZERO_ADDRESS,
+    zkTranscriptLib: ZERO_ADDRESS,
+    token: ZERO_ADDRESS,
+    certManager: ZERO_ADDRESS,
+    nitroValidator: ZERO_ADDRESS,
     ensDomain: '',
     ensNode: '',
     resolverGatewayUrl: '',

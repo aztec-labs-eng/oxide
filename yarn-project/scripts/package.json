@@ -17,7 +17,6 @@
     "deploy:update-env-registry": "yarn build && node ./dest/deploy/update_env_registry.js",
     "deploy:env": "yarn build && node ./dest/deploy/env_cli.js",
     "deploy:seed-env-keys": "yarn build && node ./dest/deploy/seed_env_keys.js",
-    "deploy:migrate-env-shared": "yarn build && node ./dest/deploy/migrate_env_shared.js",
     "deploy:fund-paymaster": "yarn build && node ./dest/deploy/fund_paymaster.js",
     "smoke": "yarn build && node ./dest/post_deploy/smoke.js",
     "ops:mint-and-deposit": "yarn build && node ./dest/ops/mint_and_deposit.js",

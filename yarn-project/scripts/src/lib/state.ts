@@ -83,10 +83,12 @@ export interface CachedL2Operator {
   salt: string;
 }
 
-/** The full deployment tuple the env-registry step publishes (version outputs + shared L1 handles). */
+/** The per-version deployment tuple the env-registry step publishes. Env-wide handles (token,
+ *  certManager, nitroValidator, chain id) are published once in the registry's `shared` block. */
 export interface VersionDeployment {
   portal: string;
   pool: string;
+  subsidyManager: string;
   l2Token: string;
   l2Publisher: string;
   frozenNotesRefundVerifier: string;
@@ -95,9 +97,6 @@ export interface VersionDeployment {
   pcr0: string;
   enclaveUrl: string;
   rollupVersion: string;
-  token: string;
-  certManager: string;
-  nitroValidator: string;
 }
 
 /**
@@ -487,36 +486,25 @@ export class VersionState {
   // ── Aggregate deployment tuple (for the env-registry step) ───────────────────
 
   async readDeployment(): Promise<VersionDeployment> {
-    const [
-      portal,
-      pool,
-      l2Token,
-      l2Publisher,
-      verifiers,
-      pcr0,
-      enclaveUrl,
-      wiring,
-      token,
-      certManager,
-      nitroValidator,
-    ] = await Promise.all([
-      this.getRequired(this.versionParam('portal')),
-      this.getRequired(this.versionParam('pool')),
-      this.getRequired(this.versionParam('l2-token')),
-      this.getRequired(this.versionParam('l2-publisher')),
-      this.getRequired(this.versionParam('verifiers')),
-      this.getRequired(this.versionParam('pcr0')),
-      this.getRequired(this.versionParam('enclave-url')),
-      this.getRequired(this.versionParam('aztec-wiring')),
-      this.token(),
-      this.certManager(),
-      this.nitroValidator(),
-    ]);
+    const [portal, pool, subsidyManager, l2Token, l2Publisher, verifiers, pcr0, enclaveUrl, wiring] = await Promise.all(
+      [
+        this.getRequired(this.versionParam('portal')),
+        this.getRequired(this.versionParam('pool')),
+        this.getRequired(this.versionParam('subsidy-manager')),
+        this.getRequired(this.versionParam('l2-token')),
+        this.getRequired(this.versionParam('l2-publisher')),
+        this.getRequired(this.versionParam('verifiers')),
+        this.getRequired(this.versionParam('pcr0')),
+        this.getRequired(this.versionParam('enclave-url')),
+        this.getRequired(this.versionParam('aztec-wiring')),
+      ],
+    );
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const w = JSON.parse(wiring) as AztecWiring;
     return {
       portal,
       pool,
+      subsidyManager,
       l2Token,
       l2Publisher,
       frozenNotesRefundVerifier: v.frozenNotes,
@@ -525,9 +513,6 @@ export class VersionState {
       pcr0,
       enclaveUrl,
       rollupVersion: w.rollupVersion,
-      token,
-      certManager,
-      nitroValidator,
     };
   }
 }

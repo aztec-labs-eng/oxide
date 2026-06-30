@@ -267,10 +267,11 @@ describe('VersionState secrets', () => {
 });
 
 describe('VersionState.readDeployment', () => {
-  it('aggregates version outputs + shared L1 handles into one tuple', async () => {
+  it('aggregates the per-version outputs into one tuple', async () => {
     const { st, ssm } = newState('v9');
     ssm.seed(st.versionParam('portal'), '0xportal');
     ssm.seed(st.versionParam('pool'), '0xpool');
+    ssm.seed(st.versionParam('subsidy-manager'), '0xsubsidy');
     ssm.seed(st.versionParam('l2-token'), '0xl2');
     ssm.seed(st.versionParam('l2-publisher'), '0xpub');
     ssm.seed(
@@ -283,13 +284,11 @@ describe('VersionState.readDeployment', () => {
       st.versionParam('aztec-wiring'),
       JSON.stringify({ inbox: '0xi', outbox: '0xo', rollup: '0xr', registry: '0xg', rollupVersion: '42' }),
     );
-    ssm.seed(st.l1Param('test-token-address'), '0xtoken');
-    ssm.seed(st.l1Param('cert-manager'), '0xcert');
-    ssm.seed(st.l1Param('nitro-validator'), '0xnitro');
 
     expect(await st.readDeployment()).toEqual({
       portal: '0xportal',
       pool: '0xpool',
+      subsidyManager: '0xsubsidy',
       l2Token: '0xl2',
       l2Publisher: '0xpub',
       frozenNotesRefundVerifier: '0xfn',
@@ -298,9 +297,6 @@ describe('VersionState.readDeployment', () => {
       pcr0: 'pcr0val',
       enclaveUrl: 'http://h/rpc',
       rollupVersion: '42',
-      token: '0xtoken',
-      certManager: '0xcert',
-      nitroValidator: '0xnitro',
     });
   });
 });
