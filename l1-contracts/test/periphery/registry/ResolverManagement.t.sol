@@ -23,6 +23,7 @@ contract ResolverManagementTest is RegistryTestBase {
     assertEq(address(stored.depositFeeStore), address(depositFeeStore));
     assertEq(stored.stealthPublicKey.x, RESOLVER_STEALTH_X);
     assertEq(stored.stealthPublicKey.y, RESOLVER_STEALTH_Y);
+    assertEq(stored.l2Address, RESOLVER_L2_ADDRESS);
 
     // Records are keyed strictly by msg.sender; other addresses are untouched.
     assertEq(bytes(registry.getResolver(makeAddr("other")).url).length, 0);
@@ -33,6 +34,8 @@ contract ResolverManagementTest is RegistryTestBase {
 
     vm.expectEmit(address(registry));
     emit Registry.ResolverSignup(resolverAddr);
+    vm.expectEmit(address(registry));
+    emit Registry.ResolverL2AddressChange(resolverAddr, 0, RESOLVER_L2_ADDRESS);
     vm.expectEmit(address(registry));
     emit Registry.ResolverURLChange(resolverAddr, "", RESOLVER_URL);
     vm.expectEmit(address(registry));
@@ -112,6 +115,15 @@ contract ResolverManagementTest is RegistryTestBase {
     registry.resolverSignup(resolver);
   }
 
+  function test_resolverSignup_revertsOnEmptyL2Address() public {
+    Registry.Resolver memory resolver = _resolverFixture();
+    resolver.l2Address = bytes32(0);
+
+    vm.prank(resolverAddr);
+    vm.expectRevert(Errors.Registry__EmptyResolverL2Address.selector);
+    registry.resolverSignup(resolver);
+  }
+
   // ---------------------------------------------------------------------------
   // Updates (all gated by onlyRegisteredResolver on msg.sender)
   // ---------------------------------------------------------------------------
@@ -139,6 +151,32 @@ contract ResolverManagementTest is RegistryTestBase {
     vm.prank(resolverAddr);
     vm.expectRevert(Errors.Registry__EmptyResolverURL.selector);
     registry.updateResolverURL("");
+  }
+
+  function test_updateL2Address_updatesStateAndEmits() public {
+    _signupDefaultResolver();
+    bytes32 newL2Address = keccak256("resolver-l2-address-2");
+
+    vm.expectEmit(address(registry));
+    emit Registry.ResolverL2AddressChange(resolverAddr, RESOLVER_L2_ADDRESS, newL2Address);
+    vm.prank(resolverAddr);
+    registry.updateResolverL2Address(newL2Address);
+
+    assertEq(registry.getResolver(resolverAddr).l2Address, newL2Address);
+  }
+
+  function test_updateL2Address_revertsIfNotRegistered() public {
+    vm.prank(resolverAddr);
+    vm.expectRevert(abi.encodeWithSelector(Errors.Registry__ResolverNotFound.selector, resolverAddr));
+    registry.updateResolverL2Address(RESOLVER_L2_ADDRESS);
+  }
+
+  function test_updateL2Address_revertsOnEmptyL2Address() public {
+    _signupDefaultResolver();
+
+    vm.prank(resolverAddr);
+    vm.expectRevert(Errors.Registry__EmptyResolverL2Address.selector);
+    registry.updateResolverL2Address(bytes32(0));
   }
 
   function test_updateDepositPool_updatesStateAndEmits() public {

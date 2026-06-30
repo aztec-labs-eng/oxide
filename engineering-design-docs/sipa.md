@@ -57,6 +57,7 @@ struct User {
 
 struct Resolver {
     publicKey: K1Point,
+    l2Address: bytes32, // L2 account the resolver broadcasts SIPA notes from
     url: string,
     depositPool: address, // Routes deposits into the per-token portals and pays relayer rewards
     depositFeeStore: address, // Resolver-owned per-token deposit fee policy
@@ -375,7 +376,7 @@ If the relayer is convinced by the tip to cover l1 submission cost, he makes a m
 
 ### Recipient
 
-The recipient syncs the chain normally, and eventually sees that a new SIPA note (`SIPANote`) has been created for him in the SIPABroadcaster contract.
+The recipient syncs the chain normally, and eventually sees that a new SIPA note (`SIPANote`) has been created for him in the SIPABroadcaster contract. To discover that note the wallet must register the resolver's `l2Address` (published in its Registry record) as a note sender, so it derives the resolver→recipient tag the broadcast was delivered under.
 The note only carries the message secret. The other constructor args are the resolver-selected creation metadata broadcast for the SIPA, so the note stays minimal:
 
 ```rust
