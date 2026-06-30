@@ -16,7 +16,9 @@ const rollupVersionSchema = schemas.UInt32.transform(BigInt);
 const urlSchema = z.string().url();
 
 // Core deployment fields are present in every published version record; the mode-specific fields
-// are optional at parse time and enforced per enabled mode by `requireModeFields`.
+// are optional at parse time and enforced per enabled mode by `requireModeFields`. The published
+// per-version record names the L2 SIPA broadcaster `l2SipaBroadcaster`; surface it as `sipaBroadcaster`,
+// the name the rest of the relayer uses.
 const publicConfigSchema = z
   .object({
     version: versionLabelSchema,
@@ -25,9 +27,10 @@ const publicConfigSchema = z
     rollupVersion: rollupVersionSchema,
     enclaveUrl: urlSchema.optional(),
     registry: l1AddressSchema.optional(),
-    sipaBroadcaster: l2AddressSchema.optional(),
+    l2SipaBroadcaster: l2AddressSchema.optional(),
   })
-  .passthrough();
+  .passthrough()
+  .transform(({ l2SipaBroadcaster, ...rest }) => ({ ...rest, sipaBroadcaster: l2SipaBroadcaster }));
 
 /**
  * Registry fields each mode needs at runtime. Withdrawals finalize through the enclave endpoint;

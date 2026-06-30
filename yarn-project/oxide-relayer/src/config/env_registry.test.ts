@@ -14,7 +14,7 @@ const PUBLIC_CONFIG = {
   rollupVersion: '4',
   enclaveUrl: 'https://enclave.example/rpc',
   registry: '0x0000000000000000000000000000000000000003',
-  sipaBroadcaster: '0x' + '22'.repeat(32),
+  l2SipaBroadcaster: '0x' + '22'.repeat(32),
 };
 
 describe('parseRegistry', () => {
@@ -31,6 +31,7 @@ describe('parseRegistry', () => {
     expect(publicConfig.enclaveUrl).toBe('https://enclave.example/rpc');
     expect(publicConfig.portal.toString()).toBe('0x0000000000000000000000000000000000000001');
     expect(publicConfig.registry!.toString()).toBe('0x0000000000000000000000000000000000000003');
+    expect(publicConfig.sipaBroadcaster!.toString()).toBe('0x' + '22'.repeat(32));
   });
 
   it('rejects records missing fields required by the enabled modes', () => {
@@ -46,7 +47,7 @@ describe('parseRegistry', () => {
     // Withdrawals-only: deposit fields may be absent, but enclaveUrl is still required.
     expect(() =>
       parsePublicConfig(
-        { ...PUBLIC_CONFIG, registry: undefined, sipaBroadcaster: undefined },
+        { ...PUBLIC_CONFIG, registry: undefined, l2SipaBroadcaster: undefined },
         { modes: ['withdrawals'], parentVersion: 'v4' },
       ),
     ).not.toThrow();
@@ -59,7 +60,10 @@ describe('parseRegistry', () => {
       parsePublicConfig({ ...PUBLIC_CONFIG, enclaveUrl: undefined }, { modes: ['deposits'], parentVersion: 'v4' }),
     ).not.toThrow();
     expect(() =>
-      parsePublicConfig({ ...PUBLIC_CONFIG, sipaBroadcaster: undefined }, { modes: ['deposits'], parentVersion: 'v4' }),
+      parsePublicConfig(
+        { ...PUBLIC_CONFIG, l2SipaBroadcaster: undefined },
+        { modes: ['deposits'], parentVersion: 'v4' },
+      ),
     ).toThrow(/sipaBroadcaster/);
   });
 
