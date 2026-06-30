@@ -11,7 +11,6 @@ import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import { LogCursorSources, type StateStore } from '../state/types.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
-import { SIPA_BROADCAST_TAG } from './sipa_broadcaster_log.js';
 import { SIPASyncer } from './sipa_syncer.js';
 
 const RECIPIENT_HASH = Fr.random();
@@ -20,9 +19,10 @@ const POOL = EthAddress.random();
 const FEE_STORE = EthAddress.random();
 const RESOLVER = EthAddress.random();
 const SIPA = EthAddress.random();
+const SILOED_SIPA_BROADCAST_TAG = Fr.random();
 
 function logData(): Fr[] {
-  return [Fr.random(), SIPA_BROADCAST_TAG, RECIPIENT_HASH, RECOVERY.toField(), POOL.toField(), FEE_STORE.toField()];
+  return [SILOED_SIPA_BROADCAST_TAG, RECIPIENT_HASH, RECOVERY.toField(), POOL.toField(), FEE_STORE.toField()];
 }
 
 function fakeNode(head: number, proven: number = head) {
