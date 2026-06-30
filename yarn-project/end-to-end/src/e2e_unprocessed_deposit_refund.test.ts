@@ -1,5 +1,6 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import { EthAddress } from '@aztec/aztec.js/addresses';
+import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { retryUntil } from '@aztec/foundation/retry';
 
@@ -33,6 +34,8 @@ describe('e2e_unprocessed_deposit_refund', () => {
 
   let aliceDeposit: DepositResult;
   let bobDeposit: DepositResult;
+  let aliceSecret: Fr;
+  let bobSecret: Fr;
 
   const logger = getLogger();
 
@@ -68,16 +71,13 @@ describe('e2e_unprocessed_deposit_refund', () => {
     ({ accounts } = rollupSetup.context);
     [alice, bob] = accounts;
 
+    aliceSecret = Fr.random();
+    bobSecret = Fr.random();
     logger.info('Alice deposits (will be absorbed into the proven L2 message tree)');
-    aliceDeposit = await portal.deposit(alice, ALICE_DEPOSIT_AMOUNT);
+    aliceDeposit = await portal.deposit(alice, ALICE_DEPOSIT_AMOUNT, aliceSecret);
     await rollupSetup.makeInboxMessageConsumable(aliceDeposit.event!.messageKey);
     logger.info('Alice stores her deposit and consumes it by transferring');
-    await portal.storeUnclaimedDeposit(
-      alice,
-      ALICE_DEPOSIT_AMOUNT,
-      aliceDeposit.messageSecret,
-      aliceDeposit.event!.leafIndex,
-    );
+    await portal.storeUnclaimedDeposit(alice, ALICE_DEPOSIT_AMOUNT, aliceSecret, aliceDeposit.event!.leafIndex);
     const aliceClaimReceipt = await portal.transfer(alice, bob, ALICE_TRANSFER_AMOUNT);
 
     expect(await portal.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT);
@@ -87,7 +87,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
     await rollupSetup.waitForReceiptProven(aliceClaimReceipt);
 
     logger.info('Bob deposits (will be left unprocessed)');
-    bobDeposit = await portal.deposit(bob, BOB_DEPOSIT_AMOUNT);
+    bobDeposit = await portal.deposit(bob, BOB_DEPOSIT_AMOUNT, bobSecret);
     expect(await portal.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT);
   }, TIMEOUT);
 
@@ -110,7 +110,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
       await portal.refundUnprocessedDeposit({
         l1Recipient: BOB_L1_RECIPIENT,
         amount: BOB_DEPOSIT_AMOUNT,
-        messageSecret: bobDeposit.messageSecret,
+        messageSecret: bobSecret,
         l2Recipient: bob,
         messageLeafIndex: bobDeposit.event!.leafIndex,
       });
@@ -138,7 +138,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
         portal.refundUnprocessedDeposit({
           l1Recipient: BOB_L1_RECIPIENT,
           amount: BOB_DEPOSIT_AMOUNT,
-          messageSecret: bobDeposit.messageSecret,
+          messageSecret: bobSecret,
           l2Recipient: bob,
           messageLeafIndex: bobDeposit.event!.leafIndex,
         }),
@@ -160,7 +160,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
         portal.refundUnprocessedDeposit({
           l1Recipient: ALICE_L1_RECIPIENT,
           amount: ALICE_DEPOSIT_AMOUNT,
-          messageSecret: aliceDeposit.messageSecret,
+          messageSecret: aliceSecret,
           l2Recipient: alice,
           messageLeafIndex: aliceDeposit.event!.leafIndex,
         }),

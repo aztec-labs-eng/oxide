@@ -17,7 +17,7 @@ use aztec::{
     },
 };
 use oxide_lib::constants::PORTAL_CONSTANT_SECRET;
-use publisher_contract::sipa_note::SIPANote;
+use sipa_broadcaster_contract::sipa_note::SIPANote;
 
 pub global UNCLAIMED_DEPOSITS_CAPSULE_SLOT: Field =
     sha256_to_field("ASSERTED_TOKEN::UNCLAIMED_DEPOSITS".as_bytes());

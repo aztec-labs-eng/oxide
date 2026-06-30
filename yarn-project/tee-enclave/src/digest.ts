@@ -124,6 +124,7 @@ export function buildFrozenNotesRefundFinalDigest(input: {
   const publicInputs = [
     new Fr(input.portal.l1ChainId),
     new Fr(input.portal.rollupVersion),
+    input.portal.l1Portal.toField(),
     input.portal.l2Portal.toField(),
     input.archiveRoot,
     new Fr(input.amount),

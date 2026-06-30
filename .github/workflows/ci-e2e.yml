@@ -121,12 +121,14 @@ jobs:
       matrix:
         suite:
           - account
+          - e2e_deposit_relayer_submission
           - e2e_oxide_portal
           - e2e_frozen_notes_refund
           - e2e_frozen_deposit_refund
           - e2e_unprocessed_deposit_refund
           - e2e_tipped_withdrawal
           - e2e_atlatl_oxide_processor
+          - e2e_prover_early_submit
           - name_resolution
           - resolver_service
     steps:

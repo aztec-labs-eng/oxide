@@ -10,23 +10,23 @@ import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
 import type { TxHash } from '@aztec/stdlib/tx';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
-import { PublisherContract } from '@oxide/noir-contracts.js/Publisher';
+import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 
 import sponsoredFpcJson from '../artifacts/sponsored_fpc_v4.2.0.json' with { type: 'json' };
-import type { PublisherConfig } from './config.js';
+import type { SipaBroadcasterConfig } from './config.js';
 import type { ResolutionRecord } from './resolver_store.js';
 
 /**
- * Publishes a funded resolution to L2 such that both the relayers and the recipient are able to find the SIPA.
+ * Broadcasts a funded SIPA to L2 such that both the relayers and the recipient are able to find it.
  */
-export class ResolutionPublisher {
-  private readonly log = createLogger('oxide:resolver:publisher');
+export class SipaBroadcaster {
+  private readonly log = createLogger('oxide:resolver:sipa-broadcaster');
   private wallet?: EmbeddedWallet;
   private account?: AccountManager;
   private paymentMethod?: SponsoredFeePaymentMethod;
   private initPromise?: Promise<void>;
 
-  constructor(private readonly config: PublisherConfig) {}
+  constructor(private readonly config: SipaBroadcasterConfig) {}
 
   private async init(): Promise<void> {
     const node = createAztecNodeClient(this.config.aztecNodeUrl);
@@ -66,12 +66,12 @@ export class ResolutionPublisher {
       await deployMethod.send({ from: NO_FROM, fee: { paymentMethod: this.paymentMethod } });
     }
 
-    // Register the publisher contract in resolver's wallet.
-    const publisherInstance = await node.getContract(this.config.publisherAddress);
-    if (!publisherInstance) {
-      throw new Error(`Publisher not registered at ${this.config.publisherAddress}`);
+    // Register the SIPABroadcaster contract in resolver's wallet.
+    const broadcasterInstance = await node.getContract(this.config.sipaBroadcasterAddress);
+    if (!broadcasterInstance) {
+      throw new Error(`SIPABroadcaster not registered at ${this.config.sipaBroadcasterAddress}`);
     }
-    await wallet.registerContract(publisherInstance, PublisherContract.artifact);
+    await wallet.registerContract(broadcasterInstance, SIPABroadcasterContract.artifact);
 
     this.wallet = wallet;
     this.account = account;
@@ -82,11 +82,11 @@ export class ResolutionPublisher {
   }
 
   /** Returns the L2 tx hash so the watcher can later prune the record once the tx finalizes. */
-  async publish(record: ResolutionRecord): Promise<TxHash> {
+  async broadcast(record: ResolutionRecord): Promise<TxHash> {
     await this.ensureInit();
-    const publisher = PublisherContract.at(this.config.publisherAddress, this.wallet!);
-    const { receipt } = await publisher.methods
-      .publish_resolution(
+    const broadcaster = SIPABroadcasterContract.at(this.config.sipaBroadcasterAddress, this.wallet!);
+    const { receipt } = await broadcaster.methods
+      .broadcast_sipa(
         AztecAddress.fromString(record.recipientL2Address),
         Fr.fromString(record.sharedSecret),
         EthAddress.fromString(record.recoveryAddress),
@@ -94,7 +94,7 @@ export class ResolutionPublisher {
         EthAddress.fromString(record.depositFeeStore),
       )
       .send({ from: this.account!.address, fee: { paymentMethod: this.paymentMethod! } });
-    this.log.info(`published resolution for sipa ${record.sipa}`);
+    this.log.info(`broadcast sipa ${record.sipa}`);
     return receipt.txHash;
   }
 }

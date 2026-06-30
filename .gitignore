@@ -60,3 +60,4 @@ enclave/eif.sha256.*
 .gk-*/
 .diagrams-venv
 
+.env.local

@@ -23,9 +23,10 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@atlatl/atlatl-js@workspace:atlatl-js"
   dependencies:
-    "@aztec/aztec.js": "npm:4.3.0"
+    "@aztec/constants": "npm:4.3.0"
     "@aztec/ethereum": "npm:4.3.0"
     "@aztec/foundation": "npm:4.3.0"
+    "@aztec/kv-store": "npm:4.3.0"
     "@aztec/stdlib": "npm:4.3.0"
     "@oxide/l1-contracts": "workspace:^"
     "@types/node": "npm:^22.15.17"
@@ -5201,6 +5202,7 @@ __metadata:
     "@aztec/aztec.js": "npm:4.3.0"
     "@aztec/ethereum": "npm:4.3.0"
     "@aztec/foundation": "npm:4.3.0"
+    "@aztec/kv-store": "npm:4.3.0"
     "@aztec/stdlib": "npm:4.3.0"
     "@oxide/l1-contracts": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
@@ -5242,6 +5244,7 @@ __metadata:
     "@oxide/noir-contracts.js": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
     "@oxide/oxide-lib": "workspace:^"
+    "@oxide/oxide-relayer": "workspace:^"
     "@oxide/refund-proof": "workspace:^"
     "@oxide/resolver-lib": "workspace:^"
     "@oxide/resolver-proof": "workspace:^"
@@ -5330,13 +5333,16 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@oxide/oxide-relayer@workspace:oxide-relayer":
+"@oxide/oxide-relayer@workspace:^, @oxide/oxide-relayer@workspace:oxide-relayer":
   version: 0.0.0-use.local
   resolution: "@oxide/oxide-relayer@workspace:oxide-relayer"
   dependencies:
     "@aztec/aztec.js": "npm:4.3.0"
+    "@aztec/ethereum": "npm:4.3.0"
     "@aztec/foundation": "npm:4.3.0"
+    "@aztec/stdlib": "npm:4.3.0"
     "@jest/globals": "npm:^30.0.0"
+    "@oxide/l1-contracts": "workspace:^"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"
     "@types/jest": "npm:^30.0.0"

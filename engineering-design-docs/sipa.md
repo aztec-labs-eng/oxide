@@ -36,7 +36,7 @@ let recoveryAddress = to_address(recipientPublicKey + sharedSecret * G);
 ```
 
 The SIPA contract can be constructed with knowledge of this `recipientHash` and `recoveryAddress`.
-A relayer looking to deposit funds for the recipient needs to construct the deposit contract and call `sweep(token, relayer, subsidyManager)`, picking the subsidy manager that funds the tip subsidy for this sweep.
+A relayer looking to deposit funds for the recipient needs to construct the SIPA contract and call `sweep(token, relayer, subsidyManager)`, picking the subsidy manager that funds the tip subsidy for this sweep.
 
 ## Entities
 
@@ -134,9 +134,9 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
 
 ### Resolver
 
-The resolver runs as a long-running service sharing one persistent store (per-`(user, day)` nonce counters, resolution records, the watcher's L1 cursor): a CCIP gateway that answers resolution requests, and a watcher that on each poll detects deposits to predicted SIPAs and, in the same pass, lands the newly funded resolutions on L2. The gateway throttles resolution requests with an in-memory token bucket keyed per `(requester IP, resolved name)`.
+The resolver runs as a long-running service sharing one persistent store (per-`(user, day)` nonce counters, resolution records, the watcher's L1 cursor): a CCIP gateway that answers resolution requests, and a watcher that on each poll detects deposits to predicted SIPAs and, in the same pass, broadcasts the newly funded SIPAs on L2. The gateway throttles resolution requests with an in-memory token bucket keyed per `(requester IP, resolved name)`.
 
-Trust model: the resolver holds the resolver private key and is the only party that can derive the shared secret. It is **not** trusted for SIPA correctness — every response carries a circuit proof the Registry verifies on-chain, so a sender accepts a SIPA only if the proof checks out. It **is** trusted for liveness of publishing, but only weakly: funds deposited to a SIPA the resolver never publishes remain recoverable by the recipient through brute-force `nonce` self-discovery under that day. Per-`(IP, name)` rate limiting plus a bounded `MAX_NONCE` cap the griefing an adversary posing as a sender can inflict.
+Trust model: the resolver holds the resolver private key and is the only party that can derive the shared secret. It is **not** trusted for SIPA correctness — every response carries a circuit proof the Registry verifies on-chain, so a sender accepts a SIPA only if the proof checks out. It **is** trusted for liveness of broadcasting, but only weakly: funds deposited to a SIPA the resolver never broadcasts remain recoverable by the recipient through brute-force `nonce` self-discovery under that day. Per-`(IP, name)` rate limiting plus a bounded `MAX_NONCE` cap the griefing an adversary posing as a sender can inflict.
 
 #### Resolution
 
@@ -176,18 +176,18 @@ fn derive_shared_secret(user_public_key: K1Point, private_key: Vec<u8>, day: u32
 
 With that, requesters (senders) can verify that the resolver actually created a proper stealth address for the recipient. In practice, they'll delegate that verification to the registry CCIP callback.
 
-#### Publishing
+#### Broadcasting
 
-The second job of the resolver is to publish resolutions. Publishing of resolutions happens on an L2 contracts. In practice, if the resolver published all resolutions, they'd be open to griefing attacks, since anybody can ask them to resolve. So the resolver only publishes resolutions that actually ended up in deposits of funds by senders.
+The second job of the resolver is to broadcast SIPAs. Broadcasting happens on an L2 contract. Broadcasting every SIPA would open the resolver to griefing, since anybody can ask them to resolve, so the resolver only broadcasts SIPAs that actually ended up in deposits of funds by senders.
 
-Whenever the resolver creates a recipient_hash and recovery_address, he predicts what the SIPA would result when deploying the counterfactual deposit contract. The resolver watches token transfers to the deposit contract, and whenever he sees that some sender made a transfer to one of the deposit contracts resolved, he calls a l2 function of a Publisher contract:
+Whenever the resolver creates a recipient_hash and recovery_address, he predicts what the SIPA would result when deploying the counterfactual SIPA contract. The resolver watches token transfers to the SIPA contract, and whenever he sees that some sender made a transfer to one of the SIPA contracts resolved, he calls an l2 function of a SIPABroadcaster contract:
 
 ```rust
 
-contract Publisher {
+contract SIPABroadcaster {
 
     #[private]
-    fn publish_resolution_and_create_note(
+    fn broadcast_sipa(
         recipient: AztecAddress,
         shared_secret: Field,
         recovery_address: EthAddress,
@@ -222,7 +222,7 @@ Relayer incentives are a sender-funded amount plus a subsidy-manager top-up, bot
 
 A store that sets fee = 0 makes depositing free for senders and leaves the entire relayer reward to the subsidy manager. The relayer decides whether `fee + subsidy` covers its submission cost by simulating the sweep before sending it.
 
-A deposit contract hands its entire balance to the pool's `tippedDeposit`:
+A SIPA contract hands its entire balance to the pool's `tippedDeposit`:
 
 ```solidity
 interface IDepositPool {
@@ -369,14 +369,14 @@ contract SIPA {
 
 ### Relayer
 
-The relayer entity watches the L2 network for new public logs of the Publisher contract. When a new log is discovered, corroborates on L1 that the resulting create2 address from the (recipient_hash, recovery_address, rollup_version, deposit_pool, deposit_fee_store) does actually hold funds in one of the input tokens the deposit contract accepts (USDC, USDT or DAI).
+The relayer entity watches the L2 network for new public logs of the SIPABroadcaster contract. When a new log is discovered, corroborates on L1 that the resulting create2 address from the (recipient_hash, recovery_address, rollup_version, deposit_pool, deposit_fee_store) does actually hold funds in one of the input tokens the SIPA contract accepts (USDC, USDT or DAI).
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then calls `sweep` with the pool-supported token to deposit (DAI when the funds arrived as USDC or USDT, since a DAI sweep swaps those in) and the subsidy manager it chooses to fund the tip subsidy, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
 ### Recipient
 
-The recipient syncs the chain normally, and eventually sees that a new SIPA note (`SIPANote`) has been created for him in the Publisher contract.
-The note only carries the message secret. The other constructor args are the resolver-selected creation metadata published for the resolution, so the note stays minimal:
+The recipient syncs the chain normally, and eventually sees that a new SIPA note (`SIPANote`) has been created for him in the SIPABroadcaster contract.
+The note only carries the message secret. The other constructor args are the resolver-selected creation metadata broadcast for the SIPA, so the note stays minimal:
 
 ```rust
 struct SIPANote {
@@ -389,8 +389,8 @@ The recipient recomputes the SIPA contract's create2 address by reconstructing i
 - `recipient_hash = hash(message_secret || recipient_l2_address)` — the note's owner is the recipient, so the L2 address is known.
 - `recovery_address = to_address(recipient_public_key + message_secret * G)` — the recipient holds the private key behind `recipient_public_key`.
 - `rollup_version` — implicit in where the note was emitted: it is the version of the rollup instance the recipient synced the note from.
-- `deposit_pool` — read from the resolution's published creation args; it came from the resolver's L1 registry entry when the address was resolved.
-- `deposit_fee_store` — read from the resolution's published creation args; it came from the resolver's L1 registry entry when the address was resolved.
+- `deposit_pool` — read from the SIPA's broadcast creation args; it came from the resolver's L1 registry entry when the address was resolved.
+- `deposit_fee_store` — read from the SIPA's broadcast creation args; it came from the resolver's L1 registry entry when the address was resolved.
 
 These five values, together with the fixed deployer and init code, determine the create2 address (the same `deriveDepositAddress` computation the registry performs during resolution).
 
@@ -455,7 +455,7 @@ contract Token {
 
 - MAX_NONCE
   - See explorations below
-- Resolvers make unpaid work (monitoring, l2 publishing, etc)
+- Resolvers make unpaid work (monitoring, l2 broadcasting, etc)
   - Initially we'll run a resolver, so it's fine. For third party resolvers maybe the user has to pay them?
 - Relayers can be frontrun, or race among themselves.
   - Pretty much unavoidable i think.
@@ -502,7 +502,7 @@ The honk circuit that verifies correct resolution of recipient hash and the stea
 
 ### 4. Resolver infra
 
-Everything around the core resolution logic. Rate limiting, orchestrating proof generation, DB for nonces, publishing L2 contract and interfacing with it. Chain monitoring for funds arriving to addresses generated and publishing when funds arrive.
+Everything around the core resolution logic. Rate limiting, orchestrating proof generation, DB for nonces, the SIPABroadcaster L2 contract and interfacing with it. Chain monitoring for funds arriving to addresses generated and broadcasting when funds arrive.
 
 two weeks
 
@@ -529,9 +529,9 @@ if everything goes well, a week?
 The recovery kit must allow users to find SIPA deposits without collaboration from the resolver. It should be able to allow users to recover funds stuck in any state, however the execution time will vary depending on the task. Some possible states:
 
 - I have a SIPA note for a deposit address that hasn't been swept or that can't be swept.
-- Somebody sent funds to me, resolver didn't publish, but I know the deposit address
-- Somebody sent funds to me, resolver didn't publish, i don't know to which address but i know when
-- Somebody sent funds to me, resolver didn't publish, i don't know to which address nor exactly when
+- Somebody sent funds to me, resolver didn't broadcast, but I know the deposit address
+- Somebody sent funds to me, resolver didn't broadcast, i don't know to which address but i know when
+- Somebody sent funds to me, resolver didn't broadcast, i don't know to which address nor exactly when
 
 The UI should be flexible enough to accommodate all states.
 

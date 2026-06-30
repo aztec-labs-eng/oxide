@@ -9,6 +9,7 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxideTestERC20} from "@periphery/OxideTestERC20.sol";
 
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 contract SubsidyManagerTest is TEEPortalBase {
   SubsidyManager internal sm;
@@ -171,7 +172,7 @@ contract SubsidyManagerTest is TEEPortalBase {
     _setProcessor(SELECTOR_A, 100, 0, type(uint256).max);
     _fund(10_000);
 
-    vm.expectRevert(SubsidyManager.WrongPortal.selector);
+    vm.expectRevert(Errors.SubsidyManager__WrongPortal.selector);
     subsidyManager.withdrawalSubsidy(address(0xDEAD), _ctx(SELECTOR_A, 0), 0);
   }
 
@@ -179,7 +180,7 @@ contract SubsidyManagerTest is TEEPortalBase {
     _setProver(SELECTOR_A, 100, 0, type(uint256).max);
     _fund(10_000);
 
-    vm.expectRevert(SubsidyManager.WrongPortal.selector);
+    vm.expectRevert(Errors.SubsidyManager__WrongPortal.selector);
     subsidyManager.proverSubsidy(address(0xDEAD), _ctx(SELECTOR_A, 0), 0);
   }
 
@@ -198,7 +199,7 @@ contract SubsidyManagerTest is TEEPortalBase {
   function test_GivenNonPoolCaller_WhenReleaseCalled_ThenUnauthorizedPoolReverts() external {
     _fund(1000);
 
-    vm.expectRevert(SubsidyManager.UnauthorizedPool.selector);
+    vm.expectRevert(Errors.SubsidyManager__UnauthorizedPool.selector);
     subsidyManager.release(IERC20(address(underlying)), 100, RECIPIENT);
   }
 
@@ -206,7 +207,7 @@ contract SubsidyManagerTest is TEEPortalBase {
     OxideTestERC20 other = new OxideTestERC20("Other", "OT", address(this));
 
     vm.prank(address(pool));
-    vm.expectRevert(SubsidyManager.WrongToken.selector);
+    vm.expectRevert(Errors.SubsidyManager__WrongToken.selector);
     subsidyManager.release(IERC20(address(other)), 100, RECIPIENT);
   }
 

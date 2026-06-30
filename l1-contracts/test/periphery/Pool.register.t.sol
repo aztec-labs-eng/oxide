@@ -15,6 +15,7 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {TEEPortal} from "@core/TEEPortal.sol";
 
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 /// @notice `Pool.registerPortal` covers the three invariants enforced at registration: caller is
 ///         the Pool owner, the Portal points at this Pool, and the underlying token is not yet
@@ -55,7 +56,7 @@ contract PoolRegisterTest is TEEPortalBase {
   function test_GivenPortalPointsAtOtherPool_WhenRegisterPortalIsCalled_ThenWrongRewardPoolReverts() external {
     // `portal` (built in base) is pinned to `pool`, not `unregisteredPool`. Registration must
     // reject it.
-    vm.expectRevert(Pool.WrongRewardPool.selector);
+    vm.expectRevert(Errors.Pool__WrongRewardPool.selector);
     vm.prank(OWNER);
     unregisteredPool.registerPortal(ITippedPortal(address(portal)));
   }
@@ -70,7 +71,7 @@ contract PoolRegisterTest is TEEPortalBase {
     vm.prank(OWNER);
     unregisteredPool.registerPortal(ITippedPortal(address(first)));
 
-    vm.expectRevert(Pool.PortalAlreadyRegisteredForToken.selector);
+    vm.expectRevert(Errors.Pool__PortalAlreadyRegisteredForToken.selector);
     vm.prank(OWNER);
     unregisteredPool.registerPortal(ITippedPortal(address(second)));
   }

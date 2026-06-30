@@ -85,9 +85,16 @@ describe('account e2e', () => {
     await publicClient.request({ method: 'anvil_setCode' as any, params: [CANONICAL_ENTRY_POINT, runtime] as any });
   }
 
-  // Deploys a verifying paymaster trusting `sponsor` and funds its EntryPoint deposit.
+  // Deploys and funds a paymaster trusting `sponsor`, allow-listing `deployer` as the bundler, and funds its
+  // EntryPoint deposit.
   async function deployFundedPaymaster(): Promise<Address> {
-    const paymaster = await deployOxidePaymaster(deployerWallet, publicClient, CANONICAL_ENTRY_POINT, sponsor.address);
+    const paymaster = await deployOxidePaymaster(
+      deployerWallet,
+      publicClient,
+      CANONICAL_ENTRY_POINT,
+      sponsor.address,
+      deployer.address,
+    );
     await fundPaymaster(deployerWallet, publicClient, paymaster, parseEther('1'));
     return paymaster;
   }

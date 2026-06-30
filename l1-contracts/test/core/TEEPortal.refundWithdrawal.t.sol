@@ -9,13 +9,14 @@ import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@aztec/core/libraries/Errors.sol";
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {Errors as CoreErrors} from "@core/lib/Errors.sol";
 
 contract TEEPortalRefundWithdrawalTest is TEEPortalBase {
   function test_GivenPortalIsNotFrozen_WhenRefundWithdrawalIsCalled() external givenPortalIsInitialized {
     // it should revert
     bytes32[] memory path = new bytes32[](0);
 
-    vm.expectRevert(TEEPortal.NotFrozen.selector);
+    vm.expectRevert(CoreErrors.TEEPortal__NotFrozen.selector);
     portal.refundWithdrawal(
       ITEEPortal.RefundWithdrawalArgs({
         content: ITEEPortal.WithdrawContent({
@@ -77,7 +78,7 @@ contract TEEPortalRefundWithdrawalTest is TEEPortalBase {
     bytes32[] memory path = new bytes32[](0);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(Caps.TxLimitSurpassed.selector);
+    vm.expectRevert(CoreErrors.Caps__TxLimitSurpassed.selector);
     _refundWithdrawal(p, 0, path, path, sig);
   }
 
@@ -174,7 +175,7 @@ contract TEEPortalRefundWithdrawalTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.FrozenPathLengthMismatch.selector);
+    vm.expectRevert(CoreErrors.TEEPortal__FrozenPathLengthMismatch.selector);
     _refundWithdrawal(p, 0, frozenPath, currentPath, sig);
   }
 
@@ -192,7 +193,7 @@ contract TEEPortalRefundWithdrawalTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.EpochAfterFreeze.selector);
+    vm.expectRevert(CoreErrors.TEEPortal__EpochAfterFreeze.selector);
     _refundWithdrawal(p, 0, path, path, sig);
   }
 
@@ -214,7 +215,7 @@ contract TEEPortalRefundWithdrawalTest is TEEPortalBase {
 
     _refundWithdrawal(p, 0, path, path, sig);
 
-    vm.expectRevert(TEEPortal.WithdrawalAlreadyClaimed.selector);
+    vm.expectRevert(CoreErrors.TEEPortal__WithdrawalAlreadyClaimed.selector);
     _refundWithdrawal(p, 0, path, path, sig);
   }
 
@@ -235,7 +236,7 @@ contract TEEPortalRefundWithdrawalTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.DirectCallTipped.selector);
+    vm.expectRevert(CoreErrors.TEEPortal__DirectCallTipped.selector);
     _refundWithdrawal(p, 0, path, path, sig);
   }
 
@@ -285,7 +286,7 @@ contract TEEPortalRefundWithdrawalTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.PoolMustUseDispatch.selector);
+    vm.expectRevert(CoreErrors.TEEPortal__PoolMustUseDispatch.selector);
     vm.prank(address(pool));
     _refundWithdrawal(p, 0, path, path, sig);
   }

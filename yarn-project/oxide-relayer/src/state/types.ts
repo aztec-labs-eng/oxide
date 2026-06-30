@@ -1,5 +1,8 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
+import type { Buffer32 } from '@aztec/foundation/buffer';
 import type { EthAddress } from '@aztec/foundation/eth-address';
+
+import type { Hex } from 'viem';
 
 /** Lifecycle states for non-deposit jobs discovered from public logs. */
 export const JOB_STATUSES = ['queued', 'deferred', 'submitted', 'confirmed', 'skipped', 'failed'] as const;
@@ -12,11 +15,22 @@ export type JobKind = (typeof JOB_KINDS)[number];
 
 /** Last observed reason a SIPA sweep stayed pending after a retry check. */
 export const PENDING_SIPA_SWEEP_REASONS = ['unprofitable', 'insolvent_subsidy', 'gas_too_high'] as const;
-export type PendingSipaSweepReason = (typeof PENDING_SIPA_SWEEP_REASONS)[number];
+export type PendingSIPASweepReason = (typeof PENDING_SIPA_SWEEP_REASONS)[number];
+
+/** Debug-only sources that can make a SIPA/token target worth rechecking. */
+export const SIPA_SWEEP_TRIGGER_SOURCES = ['balance', 'transfer'] as const;
+export type SIPASweepTriggerSource = (typeof SIPA_SWEEP_TRIGGER_SOURCES)[number];
 
 /** Lifecycle states for L1 transaction attempts made for relayer work. */
 export const TX_ATTEMPT_STATUSES = ['pending', 'confirmed', 'replaced', 'reverted', 'dropped'] as const;
 export type TxAttemptStatus = (typeof TX_ATTEMPT_STATUSES)[number];
+
+/** Stable `LogCursor.source` keys for each watched log stream. */
+export const LogCursorSources = {
+  sipaBroadcaster: 'sipaBroadcaster',
+  l1TransferDiscovery: 'l1TransferDiscovery',
+} as const;
+export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSources];
 
 /**
  * Per-stream log cursor. The `(source, networkName, address)` tuple is the stable key.
@@ -29,11 +43,17 @@ export type TxAttemptStatus = (typeof TX_ATTEMPT_STATUSES)[number];
  * - `updatedAt`: when the stored block last advanced. Basis for staleness, not liveness.
  * - `lastPolledAt`: when the stream was last polled, even if the head did not move. The watcher heartbeat; a quiet
  *   chain keeps bumping it while a dead watcher does not, which is what separates "idle" from "stuck".
+ *
+ * `logOffset` is set only for tag-paginated L2 streams: the count of the tag's logs at or below `blockNumber`, which is
+ * the proven tip for those streams. The archiver returns a tag's logs oldest-first with no block-range filter, so the
+ * offset lets the next poll resume at `floor(logOffset / pageSize)` instead of re-paging the whole tag history. It
+ * advances only with `blockNumber`, so a proven prefix that can never reorg is the only thing it counts.
  */
 export interface BaseLogCursor {
-  source: string;
+  source: LogCursorSource;
   networkName: string;
   blockNumber: bigint;
+  logOffset?: bigint;
   updatedAt?: Date;
   lastPolledAt?: Date;
 }
@@ -49,68 +69,85 @@ export interface L2LogCursor extends BaseLogCursor {
 export type LogCursor = L1LogCursor | L2LogCursor;
 
 /**
- * SIPA discovered from the L2 Publisher resolution log.
+ * SIPA discovered from the SIPA broadcast log.
  *
  * This is deposit metadata, not a work item. Balances, rewards, gas estimates, and profitability are loaded from chain
  * each time the relayer evaluates a sweep.
- *
- * Keyed by `depositAddress` alone: the store assumes a single L1 chain. A multi-chain relayer would need a chain
- * dimension here (and on `PendingSipaSweep`), matching how `LogCursor` keys by `networkName`.
  */
-export interface KnownSipa {
-  registry: string;
-  l2Publisher: string;
+export interface KnownSIPA {
+  registry: EthAddress;
+  sipaBroadcaster: AztecAddress;
   l2LogId: string;
-  resolver?: string;
-  recipientHash: string;
-  recoveryAddress: string;
+  resolver?: EthAddress;
+  /** Stealth recipient commitment (bytes32), not an address. */
+  recipientHash: Buffer32;
+  recoveryAddress: EthAddress;
   rollupVersion: bigint;
-  depositPool: string;
-  depositFeeStore: string;
-  depositAddress: string;
+  depositPool: EthAddress;
+  depositFeeStore: EthAddress;
+  depositAddress: EthAddress;
   createdAt?: Date;
   updatedAt?: Date;
 }
 
 /**
- * One ERC20 Transfer observed landing on a known SIPA. Each transfer is its own row, keyed by the transfer's on-chain
- * coordinates, so a new transfer to the same SIPA is simply a new row rather than a mutation of an existing one.
+ * One pending sweep target. The operational work item is keyed by `(depositAddress, token)` because a SIPA sweep drains
+ * the whole token balance, regardless of which transfer or balance check made the target visible.
  *
- * The row holds no balance/reward/profitability data. A sweep drains the SIPA's whole token balance, so all rows for a
- * given `(depositAddress, token)` resolve together: once one sweep confirms (or the balance is already zero) every row
- * for that pair is deleted.
+ * The row holds no balance/reward/profitability data; those values are loaded from chain each time the relayer evaluates
+ * the sweep.
  */
-export interface PendingSipaSweep {
-  /** Transfer identity, typically `chainId:txHash:logIndex`. */
-  id: string;
-  depositAddress: string;
-  /** Token moved by the Transfer event and passed to `sweep(token, relayer)`. */
-  token: string;
-  block: bigint;
-  txHash: string;
-  logIndex: number;
+export interface PendingSIPASweep {
+  depositAddress: EthAddress;
+  /** Token observed at the SIPA and passed to `sweep(token, relayer)`. */
+  token: EthAddress;
   lastCheckedAt?: Date;
   nextCheckAt?: Date;
-  lastReason?: PendingSipaSweepReason;
+  lastReason?: PendingSIPASweepReason;
   createdAt?: Date;
   updatedAt?: Date;
 }
 
 /** A sweep resolves a `(depositAddress, token)` pair, not an individual transfer. */
-export interface PendingSipaSweepTarget {
-  depositAddress: string;
-  token: string;
+export interface PendingSIPASweepTarget {
+  depositAddress: EthAddress;
+  token: EthAddress;
 }
 
-export interface PendingSipaSweepRetry {
+export interface UpsertPendingSIPASweepOptions {
+  /**
+   * Clear retry backoff when the target is already pending. Used for fresh transfer logs that should wake an
+   * unprofitable/deferred target immediately.
+   */
+  wake?: boolean;
+}
+
+export interface PendingSIPASweepRetry {
   lastCheckedAt?: Date;
   nextCheckAt?: Date;
-  lastReason?: PendingSipaSweepReason;
+  lastReason?: PendingSIPASweepReason;
 }
 
-export interface PendingSipaSweepFilter {
+export interface PendingSIPASweepFilter {
   dueAt?: Date;
   limit?: number;
+}
+
+/**
+ * Debug metadata for why a SIPA/token target was considered. Trigger records are not operational work items and do not
+ * affect sweep eligibility.
+ */
+export interface SIPASweepTrigger {
+  triggerId: string;
+  source: SIPASweepTriggerSource;
+  depositAddress: EthAddress;
+  token: EthAddress;
+  chainId: bigint;
+  block?: bigint;
+  txHash?: Hex;
+  logIndex?: number;
+  balance?: bigint;
+  observedAt?: Date;
 }
 
 /** Persistent withdrawal work item. Big integer fields are stored as decimal strings by adapters. */
@@ -141,13 +178,23 @@ export interface WithdrawalJob {
 export interface TxAttempt {
   jobKind: JobKind;
   jobId: string;
-  txHash: string;
+  txHash: Hex;
   nonce: number;
   maxFeePerGas: bigint;
   maxPriorityFeePerGas: bigint;
   submittedAt: Date;
   status: TxAttemptStatus;
   updatedAt?: Date;
+}
+
+/** Env-registry Oxide deployment coordinates persisted with relayer state. */
+export interface RelayerDeployment {
+  chainId: bigint;
+  portal: string;
+  l2Token: string;
+  rollupVersion: bigint;
+  registry?: string;
+  sipaBroadcaster?: string;
 }
 
 /** Minimal state-store contract shared by SQLite now and DynamoDB-style adapters later. */
@@ -157,14 +204,16 @@ export interface StateStore {
   getL1Cursor(key: Pick<L1LogCursor, 'source' | 'networkName' | 'address'>): Promise<L1LogCursor | undefined>;
   upsertL2Cursor(cursor: L2LogCursor): Promise<void>;
   getL2Cursor(key: Pick<L2LogCursor, 'source' | 'networkName' | 'address'>): Promise<L2LogCursor | undefined>;
-  upsertKnownSipa(sipa: KnownSipa): Promise<void>;
-  getKnownSipa(depositAddress: string): Promise<KnownSipa | undefined>;
-  listKnownSipas(): Promise<KnownSipa[]>;
-  upsertPendingSipaSweep(sweep: PendingSipaSweep): Promise<void>;
-  getPendingSipaSweep(id: string): Promise<PendingSipaSweep | undefined>;
-  listPendingSipaSweeps(filter?: PendingSipaSweepFilter): Promise<PendingSipaSweep[]>;
-  updatePendingSipaSweepRetry(target: PendingSipaSweepTarget, retry: PendingSipaSweepRetry): Promise<boolean>;
-  deletePendingSipaSweepsForTarget(target: PendingSipaSweepTarget): Promise<boolean>;
+  upsertKnownSIPA(sipa: KnownSIPA): Promise<void>;
+  getKnownSIPA(depositAddress: EthAddress): Promise<KnownSIPA | undefined>;
+  listKnownSIPAs(): Promise<KnownSIPA[]>;
+  upsertPendingSIPASweep(sweep: PendingSIPASweep, opts?: UpsertPendingSIPASweepOptions): Promise<void>;
+  getPendingSIPASweep(target: PendingSIPASweepTarget): Promise<PendingSIPASweep | undefined>;
+  listPendingSIPASweeps(filter?: PendingSIPASweepFilter): Promise<PendingSIPASweep[]>;
+  updatePendingSIPASweepRetry(target: PendingSIPASweepTarget, retry: PendingSIPASweepRetry): Promise<boolean>;
+  deletePendingSIPASweepsForTarget(target: PendingSIPASweepTarget): Promise<boolean>;
+  recordSIPASweepTrigger(trigger: SIPASweepTrigger): Promise<void>;
+  listSIPASweepTriggers(target?: PendingSIPASweepTarget): Promise<SIPASweepTrigger[]>;
   upsertWithdrawalJob(job: WithdrawalJob): Promise<void>;
   getWithdrawalJob(id: string): Promise<WithdrawalJob | undefined>;
   claimNextWithdrawalJob(workerId: string, leaseTtlMs: number, now?: Date): Promise<WithdrawalJob | undefined>;

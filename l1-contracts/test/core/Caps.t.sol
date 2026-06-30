@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {Caps} from "@core/Caps.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
+import {Errors} from "@core/lib/Errors.sol";
 
 contract CapsHarness is Caps {
   constructor(uint256 _rate, uint256 _globalLimit) Caps(_rate, _globalLimit) {}
@@ -33,7 +34,7 @@ contract CapsTest is Test {
   }
 
   function test_markUsage_revertsWhenOverTxLimit() public {
-    vm.expectRevert(Caps.TxLimitSurpassed.selector);
+    vm.expectRevert(Errors.Caps__TxLimitSurpassed.selector);
     caps.markUsage(OxideConstants.TX_AMOUNT_CAP + 1);
   }
 
@@ -43,7 +44,7 @@ contract CapsTest is Test {
       caps.markUsage(OxideConstants.TX_AMOUNT_CAP);
       drained += OxideConstants.TX_AMOUNT_CAP;
     }
-    vm.expectRevert(Caps.GlobalLimitSurpassed.selector);
+    vm.expectRevert(Errors.Caps__GlobalLimitSurpassed.selector);
     caps.markUsage(1);
   }
 

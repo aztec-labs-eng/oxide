@@ -147,12 +147,12 @@ export async function run(opts?: StepOpts): Promise<void> {
   });
 
   console.log(`  Depositing ${amount} on L1 → ${operator.address}`);
+  const messageSecret = Fr.random();
   const {
     receipt: depositReceipt,
     txHash: depositTxHash,
-    messageSecret,
     event: depositEvent,
-  } = await l1Ops.deposit(portal, { recipient: operator.address, amount }, { waitForReceipt: true });
+  } = await l1Ops.deposit(portal, { recipient: operator.address, amount, messageSecret }, { waitForReceipt: true });
   console.log(`    deposit tx: ${depositTxHash} (block ${depositReceipt!.blockNumber})`);
   if (!depositEvent) {
     throw new Error('Could not locate Deposit event in L1 receipt.');

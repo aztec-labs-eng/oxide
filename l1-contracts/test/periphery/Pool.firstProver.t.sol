@@ -11,6 +11,7 @@ import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 /// @notice Coverage for the optional first-prover capture pathway: the `prepareFirstProver`
 ///         / `recordFirstProver` pair that lets a prover claim sole entitlement to the prover
@@ -134,13 +135,15 @@ contract PoolFirstProverTest is TEEPortalBase {
     // is already proven, so no proof we could submit in this tx would advance the rollup tip to
     // exactly that checkpoint. Fail closed at prepare time rather than wasting gas later.
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER);
-    vm.expectRevert(abi.encodeWithSelector(Pool.CheckpointAlreadyProven.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER));
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.Pool__CheckpointAlreadyProven.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER)
+    );
     pool.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
   }
 
   function test_GivenZeroProver_WhenPrepareFirstProver_ThenReverts() external {
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER - 1);
-    vm.expectRevert(Pool.InvalidProver.selector);
+    vm.expectRevert(Errors.Pool__InvalidProver.selector);
     pool.prepareFirstProver(CHECKPOINT_NUMBER, address(0));
   }
 
@@ -161,7 +164,7 @@ contract PoolFirstProverTest is TEEPortalBase {
     // self)` right after a proof submitted by someone else and steal the captured spot. The
     // prepare-flag gate is what makes capture safe across uncoordinated callers.
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER);
-    vm.expectRevert(abi.encodeWithSelector(Pool.FirstProverNotPrepared.selector, CHECKPOINT_NUMBER, PROVER));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__FirstProverNotPrepared.selector, CHECKPOINT_NUMBER, PROVER));
     pool.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
   }
 
@@ -174,7 +177,7 @@ contract PoolFirstProverTest is TEEPortalBase {
     pool.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
     // Proof never lands — proven tip stays behind.
     vm.expectRevert(
-      abi.encodeWithSelector(Pool.CheckpointNotJustProven.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER - 1)
+      abi.encodeWithSelector(Errors.Pool__CheckpointNotJustProven.selector, CHECKPOINT_NUMBER, CHECKPOINT_NUMBER - 1)
     );
     pool.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
   }
@@ -191,7 +194,7 @@ contract PoolFirstProverTest is TEEPortalBase {
     pool.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
     assertEq(pool.$firstProver(CHECKPOINT_NUMBER), PROVER);
 
-    vm.expectRevert(abi.encodeWithSelector(Pool.FirstProverAlreadyRecorded.selector, CHECKPOINT_NUMBER, PROVER));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__FirstProverAlreadyRecorded.selector, CHECKPOINT_NUMBER, PROVER));
     pool.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, OTHER_PROVER);
   }
 
@@ -209,7 +212,7 @@ contract PoolFirstProverTest is TEEPortalBase {
     rollup.setCheckpoint(CHECKPOINT_NUMBER, DEFAULT_ARCHIVE_ROOT, CLAIM_EPOCH, bytes32(0));
     rollup.setCheckpoint(CHECKPOINT_NUMBER, bytes32(0), CLAIM_EPOCH, bytes32(0));
 
-    vm.expectRevert(abi.encodeWithSelector(Pool.ProverDidNotSubmit.selector, PROVER, CLAIM_EPOCH, PROOF_LENGTH));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__ProverDidNotSubmit.selector, PROVER, CLAIM_EPOCH, PROOF_LENGTH));
     pool.recordFirstProver(CHECKPOINT_NUMBER, PROOF_LENGTH, PROVER);
   }
 
@@ -218,7 +221,7 @@ contract PoolFirstProverTest is TEEPortalBase {
     pool.prepareFirstProver(CHECKPOINT_NUMBER, PROVER);
     rollup.setProvenCheckpointNumber(CHECKPOINT_NUMBER);
 
-    vm.expectRevert(abi.encodeWithSelector(Pool.InvalidProofLengthForCheckpoint.selector, CHECKPOINT_NUMBER, 0));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__InvalidProofLengthForCheckpoint.selector, CHECKPOINT_NUMBER, 0));
     pool.recordFirstProver(CHECKPOINT_NUMBER, 0, PROVER);
   }
 
@@ -244,7 +247,7 @@ contract PoolFirstProverTest is TEEPortalBase {
     // `CheckpointEpochMismatch`, carrying the captured checkpoint into the revert reason.
 
     vm.expectRevert(
-      abi.encodeWithSelector(ProverClaimLib.CheckpointEpochMismatch.selector, CHECKPOINT_NUMBER, CLAIM_EPOCH)
+      abi.encodeWithSelector(Errors.ProverClaim__CheckpointEpochMismatch.selector, CHECKPOINT_NUMBER, CLAIM_EPOCH)
     );
     pool.recordFirstProver(CHECKPOINT_NUMBER, wrongLength, PROVER);
   }
@@ -330,7 +333,7 @@ contract PoolFirstProverTest is TEEPortalBase {
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;
 
-    vm.expectRevert(abi.encodeWithSelector(ProverClaimLib.NotFirstProver.selector, CHECKPOINT_NUMBER, PROVER));
+    vm.expectRevert(abi.encodeWithSelector(Errors.ProverClaim__NotFirstProver.selector, CHECKPOINT_NUMBER, PROVER));
     pool.processProverClaims(portal, subsidyManager, OTHER_PROVER, batch, 0);
   }
 
@@ -372,7 +375,7 @@ contract PoolFirstProverTest is TEEPortalBase {
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;
 
-    vm.expectRevert(abi.encodeWithSelector(ProverClaimLib.LongerCaptureExists.selector, captureCheckpoint, PROVER));
+    vm.expectRevert(abi.encodeWithSelector(Errors.ProverClaim__LongerCaptureExists.selector, captureCheckpoint, PROVER));
     pool.processProverClaims(portal, subsidyManager, OTHER_PROVER, batch, 0);
   }
 
@@ -409,7 +412,7 @@ contract PoolFirstProverTest is TEEPortalBase {
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;
 
-    vm.expectRevert(abi.encodeWithSelector(ProverClaimLib.LongerCaptureExists.selector, captureCheckpoint, PROVER));
+    vm.expectRevert(abi.encodeWithSelector(Errors.ProverClaim__LongerCaptureExists.selector, captureCheckpoint, PROVER));
     pool.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
   }
 
@@ -477,7 +480,7 @@ contract PoolFirstProverTest is TEEPortalBase {
     batch[0] = claim;
 
     vm.expectRevert(
-      abi.encodeWithSelector(ProverClaimLib.ProofCheckpointNotInEpoch.selector, nextEpochCheckpoint, CLAIM_EPOCH)
+      abi.encodeWithSelector(Errors.ProverClaim__ProofCheckpointNotInEpoch.selector, nextEpochCheckpoint, CLAIM_EPOCH)
     );
     pool.processProverClaims(portal, subsidyManager, OTHER_PROVER, batch, 0);
   }

@@ -10,6 +10,7 @@ import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 /// @dev SubsidyManager that grants a fixed top-up and actually pays it out, so the subsidy path can
 ///      be exercised (the production stub returns 0 and reverts on any non-zero release).
@@ -121,14 +122,14 @@ contract PoolDepositTest is TEEPortalBase {
   }
 
   function test_revertsWithoutSubsidyManager() external {
-    vm.expectRevert(Pool.MissingSubsidyManager.selector);
+    vm.expectRevert(Errors.Pool__MissingSubsidyManager.selector);
     vm.prank(depositor);
     pool.tippedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(0), address(feeStore));
   }
 
   function test_revertsWhenAmountBelowFee() external {
     _setFee(DEPOSIT_AMOUNT + 1);
-    vm.expectRevert(abi.encodeWithSelector(Pool.DepositBelowFee.selector, DEPOSIT_AMOUNT, DEPOSIT_AMOUNT + 1));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__DepositBelowFee.selector, DEPOSIT_AMOUNT, DEPOSIT_AMOUNT + 1));
     vm.prank(depositor);
     pool.tippedDeposit(
       address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(feeStore)
@@ -137,7 +138,7 @@ contract PoolDepositTest is TEEPortalBase {
 
   function test_revertsWhenAmountEqualsFee() external {
     _setFee(DEPOSIT_AMOUNT);
-    vm.expectRevert(abi.encodeWithSelector(Pool.DepositBelowFee.selector, DEPOSIT_AMOUNT, DEPOSIT_AMOUNT));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__DepositBelowFee.selector, DEPOSIT_AMOUNT, DEPOSIT_AMOUNT));
     vm.prank(depositor);
     pool.tippedDeposit(
       address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(feeStore)
@@ -145,7 +146,7 @@ contract PoolDepositTest is TEEPortalBase {
   }
 
   function test_revertsWithoutDepositFeeStore() external {
-    vm.expectRevert(Pool.MissingDepositFeeStore.selector);
+    vm.expectRevert(Errors.Pool__MissingDepositFeeStore.selector);
     vm.prank(depositor);
     pool.tippedDeposit(
       address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(0)
@@ -158,7 +159,7 @@ contract PoolDepositTest is TEEPortalBase {
     vm.prank(depositor);
     other.approve(address(pool), type(uint256).max);
 
-    vm.expectRevert(abi.encodeWithSelector(Pool.NoPortalForToken.selector, address(other)));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Pool__NoPortalForToken.selector, address(other)));
     vm.prank(depositor);
     pool.tippedDeposit(
       address(other), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(subsidyManager), address(feeStore)

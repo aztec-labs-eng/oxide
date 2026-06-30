@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {TEEPortal} from "@core/TEEPortal.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {Errors} from "@core/lib/Errors.sol";
 
 contract TEEPortalInitializeTest is TEEPortalBase {
   function test_GivenPortalIsUninitialized_WhenOwnerInitializes() external {
@@ -20,14 +21,14 @@ contract TEEPortalInitializeTest is TEEPortalBase {
 
   function test_GivenPortalIsInitialized_WhenOwnerInitializesAgain() external givenPortalIsInitialized {
     // it should revert
-    vm.expectRevert(TEEPortal.AlreadyInitialized.selector);
+    vm.expectRevert(Errors.TEEPortal__AlreadyInitialized.selector);
     vm.prank(OWNER);
     portal.initialize(L2_PORTAL);
   }
 
   function test_GivenZeroPortal_WhenOwnerInitializes() external {
     // it should revert
-    vm.expectRevert(TEEPortal.ZeroL2Portal.selector);
+    vm.expectRevert(Errors.TEEPortal__ZeroL2Portal.selector);
     vm.prank(OWNER);
     portal.initialize(bytes32(0));
   }

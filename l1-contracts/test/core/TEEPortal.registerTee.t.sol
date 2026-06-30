@@ -20,6 +20,7 @@ import {MockOutbox} from "@test/fixtures/MockOutbox.sol";
 import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
 import {NitroValidator as OxideNitroValidator} from "@core/lib/NitroValidator.sol";
+import {Errors} from "@core/lib/Errors.sol";
 
 interface ITestNitroValidator is INitroValidator {
   function decodeAttestationTbs(bytes memory attestation)
@@ -196,7 +197,7 @@ contract TEEPortalRegisterTEETest is Test {
   }
 
   function test_GivenZeroPcr0Hash_WhenApproveTeePcr0IsCalled() external {
-    vm.expectRevert(TEERegistrationLib.ZeroTEEPcr0Hash.selector);
+    vm.expectRevert(Errors.TEERegistration__ZeroTEEPcr0Hash.selector);
     vm.prank(OWNER);
     portal.approveTeePcr0(bytes32(0));
   }
@@ -205,7 +206,7 @@ contract TEEPortalRegisterTEETest is Test {
     // A Nitro enclave booted in debug mode emits 48 zero bytes as every PCR; approving
     // `keccak256(48 zero bytes)` would trust any debug-mode enclave on any image.
     bytes32 debugPcr0Hash = keccak256(new bytes(48));
-    vm.expectRevert(TEERegistrationLib.DebugModeTEEPcr0Hash.selector);
+    vm.expectRevert(Errors.TEERegistration__DebugModeTEEPcr0Hash.selector);
     vm.prank(OWNER);
     portal.approveTeePcr0(debugPcr0Hash);
   }
@@ -449,7 +450,7 @@ contract TEEPortalRegisterTEETest is Test {
     // `Uninitialized()` fires before any attestation parsing, so we don't need to stage the
     // cabundle or approve PCR0 here.
     (bytes memory tbs, bytes memory signature) = _attestation();
-    vm.expectRevert(TEEPortal.Uninitialized.selector);
+    vm.expectRevert(Errors.TEEPortal__Uninitialized.selector);
     portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
   }
 
@@ -458,7 +459,7 @@ contract TEEPortalRegisterTEETest is Test {
     _stageCabundle();
 
     (bytes memory tbs, bytes memory signature) = _attestation();
-    vm.expectRevert(abi.encodeWithSelector(TEERegistrationLib.UnapprovedTEEPcr0.selector, keccak256(pcr0)));
+    vm.expectRevert(abi.encodeWithSelector(Errors.TEERegistration__UnapprovedTEEPcr0.selector, keccak256(pcr0)));
     portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
   }
 
@@ -473,7 +474,7 @@ contract TEEPortalRegisterTEETest is Test {
     vm.warp(timestampMillis / 1000 + portal.TEE_ATTESTATION_MAX_AGE() + 1);
 
     (bytes memory tbs, bytes memory signature) = _attestation();
-    vm.expectRevert(TEERegistrationLib.StaleTEEAttestation.selector);
+    vm.expectRevert(Errors.TEERegistration__StaleTEEAttestation.selector);
     portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
   }
 
@@ -489,7 +490,7 @@ contract TEEPortalRegisterTEETest is Test {
     (bytes memory tbs, bytes memory signature) = _attestation();
     bytes32 wrongPubKeyX = bytes32(uint256(teePubKeyX) ^ 1);
 
-    vm.expectRevert(TEERegistrationLib.OffCurveTEEPubKey.selector);
+    vm.expectRevert(Errors.TEERegistration__OffCurveTEEPubKey.selector);
     portal.registerTee(tbs, signature, wrongPubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
   }
 
@@ -507,7 +508,7 @@ contract TEEPortalRegisterTEETest is Test {
 
     (bytes memory tbs, bytes memory signature) = _attestation();
 
-    vm.expectRevert(TEERegistrationLib.InvalidTEERegistrationUserData.selector);
+    vm.expectRevert(Errors.TEERegistration__InvalidTEERegistrationUserData.selector);
     portal.registerTee(tbs, signature, generatorX, generatorY, encPubKeyX, encPubKeyY);
   }
 
@@ -519,7 +520,7 @@ contract TEEPortalRegisterTEETest is Test {
     (bytes memory tbs, bytes memory signature) = _attestation();
     portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
 
-    vm.expectRevert(TEERegistrationLib.AlreadyRegistered.selector);
+    vm.expectRevert(Errors.TEERegistration__AlreadyRegistered.selector);
     portal.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
   }
 

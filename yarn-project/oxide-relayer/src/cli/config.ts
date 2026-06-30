@@ -1,3 +1,6 @@
+import { MULTI_CALL_3_ADDRESS } from '@aztec/ethereum/contracts';
+import { EthAddress } from '@aztec/foundation/eth-address';
+
 /** Relayer subsystems the operator can enable from the public `run` command. */
 export const RELAYER_MODES = ['deposits', 'withdrawals'] as const;
 export type RelayerMode = (typeof RELAYER_MODES)[number];
@@ -9,6 +12,36 @@ export type SignerBackend = (typeof SIGNER_BACKENDS)[number];
 /** Resolver filtering mode for SIPA registry entries. */
 export const RESOLVER_SCOPES = ['all', 'allowlist'] as const;
 export type ResolverScope = (typeof RESOLVER_SCOPES)[number];
+
+/** Canonical Multicall3 deployment; batches the deploy+sweep into one atomic L1 tx. */
+export const DEFAULT_MULTICALL3_ADDRESS = MULTI_CALL_3_ADDRESS;
+
+/**
+ * Operator-local policy for submitting deposit sweeps.
+ *
+ * Reward is `0` while the deposit pool is the bare forwarder, so a sweep is only submitted when
+ * `allowUnprofitable` is set or `minProfit` is met. `subsidyManager` is required to submit.
+ */
+export interface DepositSubmissionConfig {
+  /** SubsidyManager passed to `SIPA.sweep`. */
+  subsidyManager?: EthAddress;
+  /** Address credited the sweep reward; defaults to the signer address. */
+  rewardReceiver?: EthAddress;
+  /** Minimum acceptable profit (token base units) for a sweep to be submitted. */
+  minProfit: bigint;
+  /** Multiplier applied to the simulated gas estimate before submission. */
+  gasSafetyMultiplier: number;
+  /** Optional ceiling on `maxFeePerGas` (wei); sweeps above it are deferred. */
+  maxFeePerGas?: bigint;
+  /** Submit sweeps even when unprofitable (test-envs, incident response). */
+  allowUnprofitable: boolean;
+  /** Multicall3 address used for the atomic deploy+sweep. */
+  multicall3Address: EthAddress;
+  /** Backoff before re-checking a deferred target. */
+  retryBackoffMs: number;
+  /** Max submission attempts before a target is parked. */
+  maxAttempts: number;
+}
 
 /**
  * Fully normalized runtime config for the relayer.
@@ -24,10 +57,11 @@ export interface RunConfig {
   signer: SignerConfig;
   state: StateConfig;
   resolverScope: ResolverScope;
-  resolverAllowlist: string[];
+  resolverAllowlist: EthAddress[];
   workerId: string;
   leaseTtlMs: number;
   disableSubmission: boolean;
+  depositSubmission: DepositSubmissionConfig;
 }
 
 /** Local L1 signing configuration. The signer is not loaded when `disableSubmission` is true. */
@@ -65,4 +99,13 @@ export interface CommanderRunOptions {
   workerId?: string;
   leaseTtlMs?: number;
   disableSubmission?: boolean;
+  subsidyManager?: string;
+  rewardReceiver?: string;
+  minProfit?: string;
+  gasSafetyMultiplier?: number;
+  maxFeePerGas?: string;
+  allowUnprofitable?: boolean;
+  multicall3?: string;
+  sweepRetryBackoffMs?: number;
+  sweepMaxAttempts?: number;
 }

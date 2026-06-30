@@ -1,9 +1,11 @@
 import { enumConfigHelper } from '@aztec/foundation/config';
+import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { Command } from 'commander';
 
 import {
   type CommanderRunOptions,
+  type DepositSubmissionConfig,
   RELAYER_MODES,
   type RelayerMode,
   type RunConfig,
@@ -61,9 +63,15 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   }
 
   const resolverScope = opts.resolverScope!;
-  const resolverAllowlist = parseCsv(opts.resolverAllowlist);
+  const resolverAllowlist = parseCsv(opts.resolverAllowlist).map(addr => EthAddress.fromString(addr));
   if (resolverScope === 'allowlist' && resolverAllowlist.length === 0) {
     throw new Error('--resolver-allowlist is required when --resolver-scope allowlist is selected.');
+  }
+
+  const modes = parseModes(opts.modes!);
+  const depositSubmission = toDepositSubmissionConfig(opts);
+  if (modes.includes('deposits') && !disableSubmission && depositSubmission.subsidyManager === undefined) {
+    throw new Error('--subsidy-manager is required when the deposits mode is enabled and submission is not disabled.');
   }
 
   return {
@@ -71,7 +79,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     version: opts.version ?? missing('--version or OXIDE_VERSION'),
     l1RpcUrl: opts.l1Rpc ?? missing('--l1-rpc, L1_RPC_URL, or ETHEREUM_HOST'),
     aztecNodeUrl: opts.aztecNode ?? missing('--aztec-node, AZTEC_NODE_URL, or OXIDE_AZTEC_NODE_URL'),
-    modes: parseModes(opts.modes!),
+    modes,
     signer: {
       backend: opts.signer ?? defaultSignerBackend(privateKeyEnvVar),
       privateKeyEnvVar,
@@ -88,6 +96,26 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     workerId: opts.workerId ?? `${process.pid}@${process.env.HOSTNAME ?? 'localhost'}`,
     leaseTtlMs: opts.leaseTtlMs!,
     disableSubmission,
+    depositSubmission,
+  };
+}
+
+/**
+ * Assemble the deposit-sweep submission policy from Commander's already-parsed option values. The
+ * `!`-asserted fields all carry a default in the option table, so Commander always populates them;
+ * only `subsidyManager`/`rewardReceiver`/`maxFeePerGas` are genuinely optional.
+ */
+function toDepositSubmissionConfig(opts: CommanderRunOptions): DepositSubmissionConfig {
+  return {
+    subsidyManager: opts.subsidyManager === undefined ? undefined : EthAddress.fromString(opts.subsidyManager),
+    rewardReceiver: opts.rewardReceiver === undefined ? undefined : EthAddress.fromString(opts.rewardReceiver),
+    minProfit: BigInt(opts.minProfit!),
+    gasSafetyMultiplier: opts.gasSafetyMultiplier!,
+    maxFeePerGas: opts.maxFeePerGas === undefined ? undefined : BigInt(opts.maxFeePerGas),
+    allowUnprofitable: opts.allowUnprofitable!,
+    multicall3Address: EthAddress.fromString(opts.multicall3!),
+    retryBackoffMs: opts.sweepRetryBackoffMs!,
+    maxAttempts: opts.sweepMaxAttempts!,
   };
 }
 

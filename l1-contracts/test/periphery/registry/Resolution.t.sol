@@ -5,6 +5,7 @@ import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
 import {Registry} from "@periphery/Registry.sol";
 import {RegistryTestBase} from "./RegistryTestBase.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 contract ResolutionTest is RegistryTestBase {
   uint256 internal constant SECONDS_PER_DAY = 86_400;
@@ -90,7 +91,7 @@ contract ResolutionTest is RegistryTestBase {
   }
 
   function test_resolve_revertsOnUnknownName() public {
-    vm.expectRevert(Registry.UserNotFound.selector);
+    vm.expectRevert(Errors.Registry__UserNotFound.selector);
     registry.resolve(name, abi.encodeWithSelector(ADDR_SELECTOR, keccak256("namehash(unknown.oxide.eth)")));
   }
 
@@ -102,32 +103,34 @@ contract ResolutionTest is RegistryTestBase {
     user2.resolver = ghost;
     _signupUser(userAddr2, user2);
 
-    vm.expectRevert(abi.encodeWithSelector(Registry.ResolverNotFound.selector, ghost));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Registry__ResolverNotFound.selector, ghost));
     registry.resolve(name, abi.encodeWithSelector(ADDR_SELECTOR, NAME_HASH_2));
   }
 
   function test_resolve_revertsOnRollupVersionMismatch() public {
     depositPool.setRollupVersion(ROLLUP_VERSION + 1);
 
-    vm.expectRevert(abi.encodeWithSelector(Registry.RollupVersionMismatch.selector, ROLLUP_VERSION + 1, ROLLUP_VERSION));
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.Registry__RollupVersionMismatch.selector, ROLLUP_VERSION + 1, ROLLUP_VERSION)
+    );
     registry.resolve(name, data);
   }
 
   function testFuzz_resolve_revertsOnShortData(uint256 length) public {
     length = bound(length, 0, 35);
-    vm.expectRevert(Registry.MalformedResolveData.selector);
+    vm.expectRevert(Errors.Registry__MalformedResolveData.selector);
     registry.resolve(name, new bytes(length));
   }
 
   function testFuzz_resolve_revertsOnLongData(uint256 length) public {
     length = bound(length, 37, 1000);
-    vm.expectRevert(Registry.MalformedResolveData.selector);
+    vm.expectRevert(Errors.Registry__MalformedResolveData.selector);
     registry.resolve(name, new bytes(length));
   }
 
   function testFuzz_resolve_revertsOnUnsupportedSelector(bytes4 selector) public {
     vm.assume(selector != ADDR_SELECTOR);
-    vm.expectRevert(abi.encodeWithSelector(Registry.UnsupportedResolverFunction.selector, selector));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Registry__UnsupportedResolverFunction.selector, selector));
     registry.resolve(name, abi.encodeWithSelector(selector, NAME_HASH));
   }
 
@@ -160,21 +163,23 @@ contract ResolutionTest is RegistryTestBase {
   }
 
   function test_resolveWithProof_revertsOnUnknownName() public {
-    vm.expectRevert(Registry.UserNotFound.selector);
+    vm.expectRevert(Errors.Registry__UserNotFound.selector);
     registry.resolveWithProof(_response(_validResolution()), abi.encode(keccak256("namehash(unknown.oxide.eth)")));
   }
 
   function test_resolveWithProof_revertsOnRollupVersionMismatch() public {
     depositPool.setRollupVersion(ROLLUP_VERSION + 1);
 
-    vm.expectRevert(abi.encodeWithSelector(Registry.RollupVersionMismatch.selector, ROLLUP_VERSION + 1, ROLLUP_VERSION));
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.Registry__RollupVersionMismatch.selector, ROLLUP_VERSION + 1, ROLLUP_VERSION)
+    );
     registry.resolveWithProof(_response(_validResolution()), abi.encode(NAME_HASH));
   }
 
   function test_resolveWithProof_revertsOnInvalidProof() public {
     verifier.setResult(false);
 
-    vm.expectRevert(Registry.InvalidProof.selector);
+    vm.expectRevert(Errors.Registry__InvalidProof.selector);
     registry.resolveWithProof(_response(_validResolution()), abi.encode(NAME_HASH));
   }
 
@@ -186,7 +191,7 @@ contract ResolutionTest is RegistryTestBase {
     Registry.ResolutionPublicInputs memory resolution = _validResolution();
     resolution.day = day;
 
-    vm.expectRevert(abi.encodeWithSelector(Registry.StaleProof.selector, day, currentDay));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Registry__StaleProof.selector, day, currentDay));
     registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
   }
 
@@ -195,7 +200,7 @@ contract ResolutionTest is RegistryTestBase {
     Registry.ResolutionPublicInputs memory resolution = _validResolution();
     vm.warp((uint256(resolution.day) + 1) * SECONDS_PER_DAY + DAY_BOUNDARY_GRACE + 1);
 
-    vm.expectRevert(abi.encodeWithSelector(Registry.StaleProof.selector, resolution.day, resolution.day + 1));
+    vm.expectRevert(abi.encodeWithSelector(Errors.Registry__StaleProof.selector, resolution.day, resolution.day + 1));
     registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
   }
 
@@ -220,7 +225,7 @@ contract ResolutionTest is RegistryTestBase {
     Registry.ResolutionPublicInputs memory resolution = _validResolution();
     resolution.userPublicKey.x ^= 1;
 
-    vm.expectRevert(Registry.UserRecordMismatch.selector);
+    vm.expectRevert(Errors.Registry__UserRecordMismatch.selector);
     registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
   }
 
@@ -228,7 +233,7 @@ contract ResolutionTest is RegistryTestBase {
     Registry.ResolutionPublicInputs memory resolution = _validResolution();
     resolution.userPublicKey.y ^= 1;
 
-    vm.expectRevert(Registry.UserRecordMismatch.selector);
+    vm.expectRevert(Errors.Registry__UserRecordMismatch.selector);
     registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
   }
 
@@ -236,7 +241,7 @@ contract ResolutionTest is RegistryTestBase {
     Registry.ResolutionPublicInputs memory resolution = _validResolution();
     resolution.userL2Address = keccak256("someone-elses-l2");
 
-    vm.expectRevert(Registry.UserRecordMismatch.selector);
+    vm.expectRevert(Errors.Registry__UserRecordMismatch.selector);
     registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
   }
 
@@ -244,7 +249,7 @@ contract ResolutionTest is RegistryTestBase {
     Registry.ResolutionPublicInputs memory resolution = _validResolution();
     resolution.resolverPublicKey.y ^= 1;
 
-    vm.expectRevert(Registry.ResolverRecordMismatch.selector);
+    vm.expectRevert(Errors.Registry__ResolverRecordMismatch.selector);
     registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
   }
 
@@ -253,7 +258,7 @@ contract ResolutionTest is RegistryTestBase {
     bytes32[] memory inputs = _serialize(_validResolution());
     inputs[3] = bytes32(uint256(inputs[3]) ^ 1); // user pk x, high limb
 
-    vm.expectRevert(Registry.UserRecordMismatch.selector);
+    vm.expectRevert(Errors.Registry__UserRecordMismatch.selector);
     registry.resolveWithProof(abi.encode(PROOF, inputs), abi.encode(NAME_HASH));
   }
 }

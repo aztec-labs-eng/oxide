@@ -6,6 +6,7 @@ import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {CborElement, LibCborElement} from "@nitro-validator/CborDecode.sol";
+import {Errors} from "@core/lib/Errors.sol";
 
 using LibCborElement for CborElement;
 
@@ -102,9 +103,6 @@ library TEERegistrationLib {
     bytes32 encPubKeyY;
   }
 
-  /// @notice Emitted by `registerTee` and `verifyCACert` / `approvePcr0`. Declared on the lib
-  ///         so the registration lifecycle lives in one place; emitted from the calling contract's
-  ///         address (i.e. the portal).
   event TEEAdded(
     address indexed tee,
     bytes32 pubKeyX,
@@ -120,40 +118,14 @@ library TEERegistrationLib {
   event TEEAttestationHashStaged(bytes32 indexed attestationTbsKeccak);
   event TEEAttestationSigVerified(bytes32 indexed attestationTbsKeccak, bytes32 indexed leafCertHash);
 
-  /// @notice Raised when the derived TEE eth address is the zero address.
-  error ZeroTEE();
-  /// @notice Raised when the supplied `(pubKeyX, pubKeyY)` is not on the secp256k1 curve.
-  ///         `k1_verify::safe_verify_signature` assumes the registered pubkey is on-curve, so this
-  ///         check guards the L2 verification path from undefined ECDSA behaviour against an
-  ///         off-curve point.
-  error OffCurveTEEPubKey();
-  /// @notice Raised when registering a TEE that's already in `$teeBindings`.
-  error AlreadyRegistered();
-  /// @notice Raised when the owner tries to approve `bytes32(0)`. `pcr0Hash == 0` is the sentinel
-  ///         for "no binding" in `$teeBindings`; refusing it on input keeps that meaning intact.
-  error ZeroTEEPcr0Hash();
-  /// @notice Raised when the owner tries to approve the debug-mode PCR0 hash. A Nitro enclave
-  ///         booted in debug mode reports all-zero PCRs in its attestation, so approving the
-  ///         `keccak256` of 48 zero bytes would trust any debug-mode enclave on any image;
-  ///         fully bypassing the measurement chain.
-  error DebugModeTEEPcr0Hash();
-  /// @notice Raised when the Nitro attestation does not include PCR0.
-  error MissingTEEPcr0();
-  /// @notice Raised when the Nitro attestation PCR0 is not approved for registration.
-  error UnapprovedTEEPcr0(bytes32 pcr0Hash);
-  /// @notice Raised when the Nitro attestation timestamp is too old.
-  error StaleTEEAttestation();
-  /// @notice Raised when Nitro user_data does not bind this registration request.
-  error InvalidTEERegistrationUserData();
-
   /**
    * @notice Add a Nitro PCR0 measurement to the portal's allow-list and emit the corresponding
    *         event from the portal address. The allow-list is append-only: once a PCR0 is approved,
    *         every TEE bound under it remains active for the lifetime of the portal.
    */
   function approvePcr0(mapping(bytes32 pcr0Hash => bool approved) storage _approvedPcr0, bytes32 _pcr0Hash) internal {
-    require(_pcr0Hash != bytes32(0), ZeroTEEPcr0Hash());
-    require(_pcr0Hash != DEBUG_MODE_PCR0_HASH, DebugModeTEEPcr0Hash());
+    require(_pcr0Hash != bytes32(0), Errors.TEERegistration__ZeroTEEPcr0Hash());
+    require(_pcr0Hash != DEBUG_MODE_PCR0_HASH, Errors.TEERegistration__DebugModeTEEPcr0Hash());
     _approvedPcr0[_pcr0Hash] = true;
     emit TEEPcr0Approved(_pcr0Hash);
   }
@@ -226,7 +198,7 @@ library TEERegistrationLib {
     PortalContext memory _ctx,
     TEEKeys memory _keys
   ) internal returns (address tee, bytes32 key, uint256 index) {
-    require(isOnCurveSecp256k1(_keys.pubKeyX, _keys.pubKeyY), OffCurveTEEPubKey());
+    require(isOnCurveSecp256k1(_keys.pubKeyX, _keys.pubKeyY), Errors.TEERegistration__OffCurveTEEPubKey());
     tee = address(uint160(uint256(keccak256(abi.encodePacked(_keys.pubKeyX, _keys.pubKeyY)))));
     bytes32 pcr0Hash = _validateAttestation(_attestationTbs, _signature, _approvedPcr0, _ctx, _keys);
     (key, index) = _recordBinding(_bindings, _ctx, tee, _keys, pcr0Hash);
@@ -260,8 +232,8 @@ library TEERegistrationLib {
     TEEKeys memory _keys,
     bytes32 _pcr0Hash
   ) private returns (bytes32 key, uint256 index) {
-    require(_tee != address(0), ZeroTEE());
-    require(_bindings[_tee].pcr0Hash == bytes32(0), AlreadyRegistered());
+    require(_tee != address(0), Errors.TEERegistration__ZeroTEE());
+    require(_bindings[_tee].pcr0Hash == bytes32(0), Errors.TEERegistration__AlreadyRegistered());
     _bindings[_tee] = TEEBinding({pcr0Hash: _pcr0Hash, keys: _keys});
 
     // L2 mirror message commits the secp256k1 pubkey (`pubKeyX/Y`) — same fields user_data binds.
@@ -279,7 +251,6 @@ library TEERegistrationLib {
     emit TEEAdded(_tee, _keys.pubKeyX, _keys.pubKeyY, _keys.encPubKeyX, _keys.encPubKeyY, key, index);
   }
 
-  /// @notice secp256k1 prime: 2**256 - 2**32 - 2**9 - 2**8 - 2**7 - 2**6 - 2**4 - 1.
   uint256 internal constant SECP256K1_P = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f;
 
   /**
@@ -310,12 +281,12 @@ library TEERegistrationLib {
     uint256 _maxAge
   ) internal view returns (bytes32 pcr0Hash) {
     if (_ptrs.pcrs.length == 0 || _ptrs.pcrs[0].length() == 0) {
-      revert MissingTEEPcr0();
+      revert Errors.TEERegistration__MissingTEEPcr0();
     }
 
     pcr0Hash = keccak256(sliceCalldata(_attestationTbs, _ptrs.pcrs[0].start(), _ptrs.pcrs[0].length()));
-    require(_approvedPcr0[pcr0Hash], UnapprovedTEEPcr0(pcr0Hash));
-    require(_ptrs.timestamp + _maxAge * 1000 >= block.timestamp * 1000, StaleTEEAttestation());
+    require(_approvedPcr0[pcr0Hash], Errors.TEERegistration__UnapprovedTEEPcr0(pcr0Hash));
+    require(_ptrs.timestamp + _maxAge * 1000 >= block.timestamp * 1000, Errors.TEERegistration__StaleTEEAttestation());
   }
 
   /**
@@ -337,13 +308,13 @@ library TEERegistrationLib {
     UserDataBinding memory _binding
   ) internal pure {
     if (_ptrs.userData.isNull() || _ptrs.userData.length() != 32) {
-      revert InvalidTEERegistrationUserData();
+      revert Errors.TEERegistration__InvalidTEERegistrationUserData();
     }
 
     bytes32 expectedUserData = _userDataDigest(_binding);
     bytes memory actualUserDataBytes = sliceCalldata(_attestationTbs, _ptrs.userData.start(), 32);
     bytes32 actualUserData = bytes32(actualUserDataBytes);
-    require(actualUserData == expectedUserData, InvalidTEERegistrationUserData());
+    require(actualUserData == expectedUserData, Errors.TEERegistration__InvalidTEERegistrationUserData());
   }
 
   /// @dev Builds the 140-byte preimage and SHA-256s it.

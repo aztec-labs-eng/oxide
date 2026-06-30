@@ -10,13 +10,25 @@ import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/Messa
 
 /// @notice This paymaster sponsors a UserOp when presented a signature from the `signer`.
 ///         Used to pay for user operations based on off chain checks.
+/// @dev    At this point we don't care about public bundling so we authorize who can be a bundler by checking
+///         `tx.origin` to prevent griefing attacks.
 contract OxidePaymaster is BasePaymaster {
   using MessageHashUtils for bytes32;
 
   address public immutable signer;
 
-  constructor(IEntryPoint entryPoint, address _signer) BasePaymaster(entryPoint) {
+  mapping(address bundler => bool allowed) public $allowedBundler;
+
+  event BundlerAllowed(address indexed bundler, bool allowed);
+
+  constructor(IEntryPoint entryPoint, address _signer, address _firstAllowedBundler) BasePaymaster(entryPoint) {
     signer = _signer;
+    $allowedBundler[_firstAllowedBundler] = true;
+  }
+
+  function setBundlerAllowed(address bundler, bool allowed) external onlyOwner {
+    $allowedBundler[bundler] = allowed;
+    emit BundlerAllowed(bundler, allowed);
   }
 
   /// @notice The digest the sponsor signs. Binds the op's identity, gas, and a validity window to
@@ -52,9 +64,10 @@ contract OxidePaymaster is BasePaymaster {
     returns (bytes memory context, uint256 validationData)
   {
     (uint48 validUntil, uint48 validAfter, bytes calldata signature) = _parsePaymasterData(userOp.paymasterAndData);
-    bool sigFailed =
-      ECDSA.recover(getHash(userOp, validUntil, validAfter).toEthSignedMessageHash(), signature) != signer;
-    return ("", _packValidationData(sigFailed, validUntil, validAfter));
+    bool failed =
+      ECDSA.recover(getHash(userOp, validUntil, validAfter).toEthSignedMessageHash(), signature) != signer
+      || !$allowedBundler[tx.origin];
+    return ("", _packValidationData(failed, validUntil, validAfter));
   }
 
   function _parsePaymasterData(bytes calldata paymasterAndData)

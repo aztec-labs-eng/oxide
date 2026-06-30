@@ -1,50 +1,21 @@
-import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
-import { TxEffect, TxHash } from '@aztec/stdlib/tx';
 
 import type { Hex } from 'viem';
 
-export interface Binding {
-  rollupVersion: Fr;
-  chainId: Fr;
-  epochDuration: number;
-}
+import { ObservedTx, PortalContext, TxRef } from '../types.js';
 
-export interface ObservedTx {
-  epochNumber: EpochNumber;
-  checkpointNumber: CheckpointNumber;
-  blockNumber: BlockNumber;
-  txIndexInBlock: number;
-  txEffect: TxEffect;
-}
-
-export interface PriceOracle {
-  // Returns the native-token amount needed to pay for the given gas units.
-  getGasCost(gas: bigint): Promise<bigint>;
-  // Converts a native-token amount into the oracle's common quote currency.
-  getNativeTokenPrice(value: bigint): Promise<bigint>;
-  // Converts a token amount into the oracle's common quote currency.
-  getTokenPrice(token: EthAddress, value: bigint): Promise<bigint>;
-}
-
-export interface PortalContext {
-  l1Portal: EthAddress;
-  l2Portal: AztecAddress;
-  token: EthAddress;
-  subsidyManager: EthAddress;
-}
+export { PriceOracle } from '../price_oracle/index.js';
+export { Binding, ObservedTx, PortalContext, TxRef, portalId } from '../types.js';
 
 export interface DecodedMessage {
   content: Fr;
   operationSelector: Hex;
   processorTip: bigint;
   proverTip: bigint;
-  // There may be more than one withdrawal message in a transaction.
-  // This is the index of the message in the array of qualifying messages.
-  messageIndex: number;
+  // There may be more than one withdrawal for a portal in a transaction.
+  // This is the index of the withdrawal in the array of qualifying withdrawals.
+  withdrawalIndex: number;
 }
 
 export type BuildProcessDataResult =
@@ -68,7 +39,7 @@ export interface PortalAdaptor {
   decodeMessages(tx: ObservedTx, portal: PortalContext): DecodedMessage[] | Promise<DecodedMessage[]>;
   buildProcessData(
     tx: TxRef,
-    messageIndex: number,
+    withdrawalIndex: number,
     portal: PortalContext,
   ): BuildProcessDataResult | Promise<BuildProcessDataResult>;
 }
@@ -94,12 +65,18 @@ export interface PortalGasModel {
 }
 
 export interface BatchingPolicy {
-  // Minimum batch profit in the oracle's common quote currency. Default to config.BATCHING_POLICY__MIN_BATCH_PROFIT.
-  minBatchProfit: bigint;
-  // Minimum profit margin in basis points, measured against reward value. Default to config.BATCHING_POLICY__MIN_PROFIT_MARGIN_BPS.
-  minProfitMarginBps: bigint;
   // Minimum per-withdrawal processor reward, denominated in the portal token. Default to config.BATCHING_POLICY__MIN_PROCESSOR_REWARD.
   minProcessorReward: bigint;
+  // Minimum per-withdrawal profit, in the oracle's common quote currency. A withdrawal below this is excluded.
+  // Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT.
+  minWithdrawalProfit: bigint;
+  // Minimum per-withdrawal profit margin in basis points, measured against reward value.
+  // Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT_MARGIN_BPS.
+  minWithdrawalProfitMarginBps: bigint;
+  // Minimum batch profit in the oracle's common quote currency. Default to config.BATCHING_POLICY__MIN_BATCH_PROFIT.
+  minBatchProfit: bigint;
+  // Minimum batch profit margin in basis points, measured against reward value. Default to config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS.
+  minBatchProfitMarginBps: bigint;
 }
 
 export interface TransactionPolicy {
@@ -116,18 +93,7 @@ export interface PortalConfig {
   policy?: Partial<BatchingPolicy>;
 }
 
-export function portalId(portal: EthAddress): string {
-  return portal.toString().toLowerCase();
-}
-
 export type JobStatus = 'discovered' | 'proven' | 'candidate';
-
-export interface TxRef {
-  epochNumber: EpochNumber;
-  checkpointNumber: CheckpointNumber;
-  blockNumber: BlockNumber;
-  txHash: TxHash;
-}
 
 export type WithdrawalJob =
   | {

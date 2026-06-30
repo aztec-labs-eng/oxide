@@ -1,7 +1,7 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import { PriceOracle } from './types.js';
+import { PriceOracle } from './price_oracle.js';
 
 export interface CachedUnitPriceOracleOptions {
   gasCostTtlMs: number;

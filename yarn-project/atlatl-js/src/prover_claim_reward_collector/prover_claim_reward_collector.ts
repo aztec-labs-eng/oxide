@@ -1,0 +1,149 @@
+import { RollupContract } from '@aztec/ethereum/contracts/rollup';
+import { L1SignerSource, L1TxUtils, createL1TxUtils } from '@aztec/ethereum/l1-tx-utils';
+import { Fr } from '@aztec/foundation/curves/bn254';
+import { EthAddress } from '@aztec/foundation/eth-address';
+import { Logger, createLogger } from '@aztec/foundation/log';
+import { AztecAsyncKVStore } from '@aztec/kv-store';
+import { openTmpStore } from '@aztec/kv-store/lmdb-v2';
+import { AztecNode } from '@aztec/stdlib/interfaces/server';
+
+import { PoolContract } from '@oxide/l1-contracts/pool.js';
+
+import { PriceOracle } from '../price_oracle/index.js';
+import { ProverClaimDiscoverer, ProverClaimPortalConfig, ProverPoolGasModel } from '../prover_claim_lib/index.js';
+import { Binding, L1_TRANSACTION_GAS_CAP } from '../types.js';
+import { BatchPublisher } from './batch_publisher.js';
+import * as config from './config.js';
+import { FirstProverTracker, FirstProverTrackerOptions } from './first_prover_tracker.js';
+import { ProverClaimBatchBuilder } from './prover_claim_batch_builder.js';
+import { ProverClaimStore } from './store.js';
+
+export type TrackerOptions = Pick<
+  FirstProverTrackerOptions,
+  'confirmations' | 'maxBlockRange' | 'pollIntervalMs' | 'fromBlock'
+>;
+
+export interface ProverClaimRewardCollectorCreateOptions {
+  proverId: EthAddress;
+  pool?: PoolContract;
+  poolAddress?: EthAddress;
+  l1Signer: L1SignerSource;
+  node: AztecNode;
+  portals: ProverClaimPortalConfig[];
+  priceOracle: PriceOracle;
+  poolGasModel?: Partial<ProverPoolGasModel>;
+  batchGasLimit?: bigint;
+  trackerOptions?: Partial<TrackerOptions>;
+  store?: AztecAsyncKVStore;
+  log?: Logger;
+}
+
+export interface ProverClaimRewardCollectorOptions extends ProverClaimRewardCollectorCreateOptions {
+  pool: PoolContract;
+  rollup: RollupContract;
+  binding: Binding;
+  l1TxUtils: L1TxUtils;
+  store: AztecAsyncKVStore;
+}
+
+export class ProverClaimRewardCollector {
+  private readonly tracker: FirstProverTracker;
+  private readonly builder: ProverClaimBatchBuilder;
+  private readonly publisher: BatchPublisher;
+  private readonly log: Logger;
+
+  constructor(options: ProverClaimRewardCollectorOptions) {
+    this.log = options.log ?? createLogger('atlatl:prover-claim-collector');
+
+    const discoverer = new ProverClaimDiscoverer({ binding: options.binding, portals: options.portals, log: this.log });
+
+    this.publisher = new BatchPublisher({
+      pool: options.pool,
+      proverId: options.proverId,
+      l1TxUtils: options.l1TxUtils,
+      log: this.log,
+    });
+
+    const store = new ProverClaimStore(options.store);
+
+    this.builder = new ProverClaimBatchBuilder({
+      pool: options.pool,
+      portals: options.portals,
+      priceOracle: options.priceOracle,
+      binding: options.binding,
+      discoverer,
+      publisher: this.publisher,
+      store,
+      defaultClaimPolicy: {
+        minClaimProfit: config.CLAIM_POLICY__MIN_CLAIM_PROFIT,
+        minClaimProfitMarginBps: config.CLAIM_POLICY__MIN_CLAIM_PROFIT_MARGIN_BPS,
+        minBatchProfit: config.CLAIM_POLICY__MIN_BATCH_PROFIT,
+        minBatchProfitMarginBps: config.CLAIM_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS,
+        minProverReward: config.CLAIM_POLICY__MIN_PROVER_REWARD,
+      },
+      defaultPoolGasModel: {
+        baseBatchGas: config.POOL_GAS_MODEL__BASE_BATCH_GAS,
+        perClaimGas: config.POOL_GAS_MODEL__PER_CLAIM_GAS,
+        ...options.poolGasModel,
+      },
+      batchGasLimit: options.batchGasLimit ?? L1_TRANSACTION_GAS_CAP,
+      log: this.log,
+    });
+
+    this.tracker = new FirstProverTracker({
+      fromBlock: 0n,
+      confirmations: config.FIRST_PROVER_TRACKER__MIN_CONFIRMATIONS,
+      maxBlockRange: config.FIRST_PROVER_TRACKER__MAX_BLOCK_RANGE,
+      pollIntervalMs: config.FIRST_PROVER_TRACKER__POLL_INTERVAL_MS,
+      ...options.trackerOptions,
+      proverId: options.proverId,
+      pool: options.pool,
+      rollup: options.rollup,
+      node: options.node,
+      store,
+      log: this.log,
+    });
+  }
+
+  static async create(options: ProverClaimRewardCollectorCreateOptions): Promise<ProverClaimRewardCollector> {
+    const l1TxUtils = createL1TxUtils(options.l1Signer);
+    const l1Client = l1TxUtils.client;
+
+    let pool = options.pool;
+    if (!pool) {
+      if (!options.poolAddress) {
+        throw new Error('poolAddress is required when pool is not provided');
+      }
+      pool = new PoolContract(l1Client, options.poolAddress);
+    }
+
+    const rollup = new RollupContract(l1Client, await pool.rollup());
+    const [rollupVersion, chainId, epochDuration] = await Promise.all([
+      rollup.getVersion(),
+      l1Client.getChainId(),
+      rollup.getEpochDuration(),
+    ]);
+    const binding = {
+      rollupVersion: new Fr(rollupVersion),
+      chainId: new Fr(chainId),
+      epochDuration,
+    };
+
+    const store = options.store ?? (await openTmpStore('atlatl-prover-claim-collector'));
+
+    return new ProverClaimRewardCollector({ ...options, pool, rollup, binding, l1TxUtils, store });
+  }
+
+  async start(): Promise<void> {
+    this.log.info('Starting prover claim collector');
+    this.publisher.start();
+    await this.tracker.start({
+      onRange: range => this.builder.onRange(range),
+    });
+  }
+
+  async stop(): Promise<void> {
+    await this.tracker.stop();
+    await this.publisher.stop();
+  }
+}

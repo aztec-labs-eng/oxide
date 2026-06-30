@@ -15,7 +15,7 @@ const versionLabelSchema = z.string().regex(VERSION_LABEL);
 const rollupVersionSchema = schemas.UInt32.transform(BigInt);
 const urlSchema = z.string().url();
 
-// Core deployment identity is present in every published version record; the mode-specific fields
+// Core deployment fields are present in every published version record; the mode-specific fields
 // are optional at parse time and enforced per enabled mode by `requireModeFields`.
 const publicConfigSchema = z
   .object({
@@ -25,18 +25,18 @@ const publicConfigSchema = z
     rollupVersion: rollupVersionSchema,
     enclaveUrl: urlSchema.optional(),
     registry: l1AddressSchema.optional(),
-    l2Publisher: l2AddressSchema.optional(),
+    sipaBroadcaster: l2AddressSchema.optional(),
   })
   .passthrough();
 
 /**
  * Registry fields each mode needs at runtime. Withdrawals finalize through the enclave endpoint;
- * deposits discover work from the SIPA registry + L2 publisher. A relayer running only one mode must
+ * deposits discover work from the SIPA registry + SIPABroadcaster. A relayer running only one mode must
  * not be blocked on the other mode's fields, so validation is scoped to the enabled modes.
  */
 const MODE_REQUIRED_FIELDS = {
   withdrawals: ['enclaveUrl'],
-  deposits: ['registry', 'l2Publisher'],
+  deposits: ['registry', 'sipaBroadcaster'],
 } as const satisfies Record<RelayerMode, readonly (keyof EnvRegistryPublicConfig)[]>;
 
 const versionRecordSchema = z

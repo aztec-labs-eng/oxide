@@ -6,9 +6,6 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {ITEEPortalDeposit} from "@core/interfaces/ITEEPortalDeposit.sol";
 
 interface ITEEPortal is ITippedPortal, ITEEPortalDeposit {
-  /// @notice Tuple bound by every L2->L1 withdrawal: `(recipient, amount, processorTip, proverTip,
-  ///         randomness)` is what the L2 portal hashes into the outbox message content as
-  ///         `sha256ToField(abi.encodeWithSignature("tippedWithdraw(address,uint256,uint256,uint256,uint256)", ...))`.
   struct WithdrawContent {
     address recipient;
     uint256 amount;
@@ -17,7 +14,6 @@ interface ITEEPortal is ITippedPortal, ITEEPortalDeposit {
     uint256 randomness;
   }
 
-  /// @notice Arguments for the `withdraw` operation.
   struct WithdrawArgs {
     WithdrawContent content;
     uint256 epochNumber;
@@ -28,7 +24,6 @@ interface ITEEPortal is ITippedPortal, ITEEPortalDeposit {
     bytes teeSignature;
   }
 
-  /// @notice Arguments for the `refundWithdrawal` operation.
   struct RefundWithdrawalArgs {
     WithdrawContent content;
     uint256 epochNumber;
@@ -39,7 +34,6 @@ interface ITEEPortal is ITippedPortal, ITEEPortalDeposit {
     bytes teeSignature;
   }
 
-  /// @notice Arguments for the `refundFrozenNotes` operation.
   struct RefundFrozenNotesArgs {
     address recipient;
     uint256 amount;
@@ -49,7 +43,6 @@ interface ITEEPortal is ITippedPortal, ITEEPortalDeposit {
     bytes teeSignature;
   }
 
-  /// @notice Arguments for the `refundFrozenDeposit` operation.
   struct RefundFrozenDepositArgs {
     address recipient;
     uint256 amount;
@@ -59,7 +52,6 @@ interface ITEEPortal is ITippedPortal, ITEEPortalDeposit {
     bytes teeSignature;
   }
 
-  /// @notice Arguments for the `refundUnprocessedDeposit` operation.
   struct RefundUnprocessedDepositArgs {
     address recipient;
     uint256 amount;

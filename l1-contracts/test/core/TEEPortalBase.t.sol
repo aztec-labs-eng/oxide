@@ -431,14 +431,15 @@ abstract contract TEEPortalBase is Test {
     bytes32[] memory publicInputs = new bytes32[](OxideConstants.FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT);
     publicInputs[0] = bytes32(block.chainid);
     publicInputs[1] = bytes32(portal.ROLLUP_VERSION());
-    publicInputs[2] = portal.$l2Portal();
-    publicInputs[3] = portal.$freezeArchive();
-    publicInputs[4] = bytes32(_amount);
-    publicInputs[5] = bytes32(_processorTip);
-    publicInputs[6] = bytes32(uint256(uint160(_recipient)));
+    publicInputs[2] = bytes32(uint256(uint160(address(portal))));
+    publicInputs[3] = portal.$l2Portal();
+    publicInputs[4] = portal.$freezeArchive();
+    publicInputs[5] = bytes32(_amount);
+    publicInputs[6] = bytes32(_processorTip);
+    publicInputs[7] = bytes32(uint256(uint160(_recipient)));
 
     for (uint256 i = 0; i < _nullifiers.length; i++) {
-      publicInputs[i + 7] = _nullifiers[i];
+      publicInputs[i + 8] = _nullifiers[i];
     }
 
     return publicInputs;

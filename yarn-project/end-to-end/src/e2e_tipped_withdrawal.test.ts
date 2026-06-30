@@ -1,5 +1,5 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import type { Fr } from '@aztec/aztec.js/fields';
+import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import type { TxReceipt } from '@aztec/stdlib/tx';
 
@@ -58,7 +58,8 @@ describe('e2e_tipped_withdrawal', () => {
       portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
       logger.info('Alice deposits');
-      const { messageSecret, event } = await portal.deposit(alice, DEPOSIT_AMOUNT);
+      const messageSecret = Fr.random();
+      const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
       const { leafIndex: messageLeafIndex, messageKey } = event!;
       await rollupSetup.makeInboxMessageConsumable(messageKey);
       await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
@@ -115,7 +116,7 @@ describe('e2e_tipped_withdrawal', () => {
             signer: portal.signer,
             l2Token: portal.contract.address,
           },
-          { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0, prover, proofLength },
+          { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0, proofLength },
         );
         await portal.pool.processProverClaims(
           portal.portal.address,
@@ -144,7 +145,8 @@ describe('e2e_tipped_withdrawal', () => {
       portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
       logger.info('Alice deposits');
-      const { messageSecret, event } = await portal.deposit(alice, DEPOSIT_AMOUNT);
+      const messageSecret = Fr.random();
+      const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
       const { leafIndex: messageLeafIndex, messageKey } = event!;
       await rollupSetup.makeInboxMessageConsumable(messageKey);
       await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
@@ -232,9 +234,10 @@ describe('e2e_tipped_withdrawal', () => {
 
       logger.info('Materializing a settled note owned by Bob for him to refund');
       // To get a note from deposit we need to transfer
-      const deposit = await portal.deposit(alice, DEPOSIT_AMOUNT);
+      const depositSecret = Fr.random();
+      const deposit = await portal.deposit(alice, DEPOSIT_AMOUNT, depositSecret);
       await rollupSetup.makeInboxMessageConsumable(deposit.event!.messageKey);
-      await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, deposit.messageSecret, deposit.event!.leafIndex);
+      await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, depositSecret, deposit.event!.leafIndex);
       const materializeReceipt = await portal.transfer(alice, bob, DEPOSIT_AMOUNT);
       expect(await portal.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT);
       expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT);
@@ -283,17 +286,14 @@ describe('e2e_tipped_withdrawal', () => {
       const portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT + ANCHOR_AMOUNT });
 
       logger.info('Alice deposits and Bob deposits (Bob never claims)');
-      const aliceDeposit = await portal.deposit(alice, ANCHOR_AMOUNT);
-      const bobDeposit = await portal.deposit(bob, DEPOSIT_AMOUNT);
+      const aliceSecret = Fr.random();
+      const bobSecret = Fr.random();
+      const aliceDeposit = await portal.deposit(alice, ANCHOR_AMOUNT, aliceSecret);
+      const bobDeposit = await portal.deposit(bob, DEPOSIT_AMOUNT, bobSecret);
       await rollupSetup.makeInboxMessageConsumable(aliceDeposit.event!.messageKey, bobDeposit.event!.messageKey);
 
       logger.info("Alice claims so her claim's block provides the proven anchor for the freeze archive");
-      await portal.storeUnclaimedDeposit(
-        alice,
-        ANCHOR_AMOUNT,
-        aliceDeposit.messageSecret,
-        aliceDeposit.event!.leafIndex,
-      );
+      await portal.storeUnclaimedDeposit(alice, ANCHOR_AMOUNT, aliceSecret, aliceDeposit.event!.leafIndex);
       const anchorClaimReceipt = await portal.transfer(alice, bob, ANCHOR_AMOUNT);
       await rollupSetup.waitForReceiptProven(anchorClaimReceipt);
 
@@ -308,7 +308,7 @@ describe('e2e_tipped_withdrawal', () => {
         l1Recipient: BOB_L1_RECIPIENT,
         amount: DEPOSIT_AMOUNT,
         processorTip: PROCESSOR_TIP,
-        messageSecret: bobDeposit.messageSecret,
+        messageSecret: bobSecret,
         l2Recipient: bob,
         messageKey: bobDeposit.event!.messageKey,
         messageLeafIndex: bobDeposit.event!.leafIndex,
@@ -330,7 +330,8 @@ describe('e2e_tipped_withdrawal', () => {
       const portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
       logger.info("Bob deposits; the inbox subtree is absorbed but Bob's deposit never lands in the proven L2 tree");
-      const deposit = await portal.deposit(bob, DEPOSIT_AMOUNT);
+      const depositSecret = Fr.random();
+      const deposit = await portal.deposit(bob, DEPOSIT_AMOUNT, depositSecret);
       expect(await portal.getPortalBalance()).toBe(DEPOSIT_AMOUNT);
 
       // Advance L2 (unproven) blocks until the inbox in-progress moves past Bob's deposit's
@@ -353,7 +354,7 @@ describe('e2e_tipped_withdrawal', () => {
         l1Recipient: BOB_L1_RECIPIENT,
         amount: DEPOSIT_AMOUNT,
         processorTip: PROCESSOR_TIP,
-        messageSecret: deposit.messageSecret,
+        messageSecret: depositSecret,
         l2Recipient: bob,
         messageLeafIndex: deposit.event!.leafIndex,
       });

@@ -103,23 +103,10 @@ export class Portal {
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.context.initialFundedAccounts);
   }
 
-  /**
-   * L1 deposit: lock `amount` of underlying ERC20 in the portal, addressed (via stealth recipient
-   * hash) to `recipient`. Delegates to `oxide-client::l1Ops.deposit`.
-   */
-  async deposit(
-    recipient: AztecAddress,
-    amount: bigint,
-    messageSecret: Fr = Fr.random(),
-  ): Promise<l1Ops.DepositResult> {
+  async deposit(recipient: AztecAddress, amount: bigint, messageSecret: Fr): Promise<l1Ops.DepositResult> {
     return await l1Ops.deposit(this.portal, { recipient, amount, messageSecret }, { waitForReceipt: true });
   }
 
-  /**
-   * Record an L1 -> L2 deposit message as an unclaimed deposit in `recipient`'s PXE (utility
-   * call, no tx). The deposit counts toward `getPrivateBalance(recipient)` and is consumed by the
-   * first spend (transfer or withdraw) whose amount exceeds `recipient`'s notes.
-   */
   async storeUnclaimedDeposit(
     recipient: AztecAddress,
     amount: bigint,

@@ -11,9 +11,11 @@ import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
+import {IFirstProverCapture} from "./interfaces/IFirstProverCapture.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {ITEEPortalDeposit} from "@core/interfaces/ITEEPortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 /**
  * @title Pool
@@ -28,44 +30,29 @@ import {ProverClaimLib} from "./ProverClaimLib.sol";
  *         The Pool is tied to a specific Rollup/Outbox version so it can verify Outbox membership
  *         and compute the same per-epoch leaf id the Outbox itself nullifies on.
  */
-contract Pool is Ownable, IDepositPool {
+contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   using SafeERC20 for IERC20;
 
-  /// @notice Rollup the Pool reads checkpoint→epoch mappings from to bind a prover claim's
-  ///         `(epochNumber, checkpointNumber)` to the position encoded in `messageLeafIndex`.
   IRollup public immutable ROLLUP;
-
-  /// @notice Outbox the Pool checks message membership against during prover-claim verification.
   IOutbox public immutable OUTBOX;
 
-  /// @notice Rollup version the Outbox-side `consume` path enforces on `L2ToL1Msg.sender.version`,
-  ///         snapshot at construction. The Pool rebuilds the same envelope when verifying a prover
-  ///         claim, so the version it stamps onto the rebuilt message must match.
+  /// @notice Version of the `ROLLUP` from above.
   uint256 public immutable ROLLUP_VERSION;
 
-  /// @notice Registered Portal for each underlying token. At most one Portal per token.
+  /// @notice At most one Portal per token.
   mapping(IERC20 token => ITippedPortal portal) public $portalFor;
-  /// @notice Underlying token of each registered Portal, cached at registration so processing
-  ///         doesn't have to re-read the Portal's `UNDERLYING()` every batch.
   mapping(ITippedPortal portal => IERC20 token) public $tokenOf;
-  /// @notice True once the reward for `(portal, epoch, leafId)` has been collected. Mutated by
-  ///         `ProverClaimLib.verify` on every successful claim. Each message pays out exactly
-  ///         once — either to the prover captured as first via `recordFirstProver`, or, if no
-  ///         capture was recorded, to whoever lands a valid claim first.
+  /// @notice True once the reward for `(portal, epoch, leafId)` has been collected. Each message pays out exactly
+  ///         once — to the prover captured first via `recordFirstProver`, or, absent a capture, to whoever lands a
+  ///         valid claim first.
   mapping(address portal => mapping(uint256 epoch => mapping(uint256 leafId => bool claimed))) public $claimed;
 
-  /// @notice The prover recorded as the first one to prove `checkpointNumber`, or `address(0)` if
-  ///         no first prover was captured for that checkpoint. When set, only that prover is
-  ///         eligible to claim prover rewards for messages made consumable by this checkpoint;
-  ///         when unset, the existing first-come-first-served behaviour applies.
+  /// @notice First prover to prove `checkpointNumber`, or `address(0)` if none captured. When set, only that prover
+  ///         may claim prover rewards for messages this checkpoint made consumable; otherwise first valid claim wins.
   mapping(uint256 checkpointNumber => address prover) public $firstProver;
 
-  /// @notice Emitted when governance registers a Portal/token pair. Always emitted exactly once
-  ///         per Portal — re-registration reverts.
   event PortalRegistered(address indexed portal, address indexed token);
-  /// @notice Emitted at the end of `processWithdrawals` / `processWithdrawalsAllowingSkip` with
-  ///         the totals settled to `processor`. `totalProcessorTip` comes out of the Portal's
-  ///         escrow; `totalProcessorSubsidy` comes out of the SubsidyManager.
+  /// @notice `totalProcessorTip` ships from the Portal's escrow; `totalProcessorSubsidy` from the SubsidyManager.
   event WithdrawalsProcessed(
     address indexed portal,
     address indexed subsidyManager,
@@ -74,9 +61,7 @@ contract Pool is Ownable, IDepositPool {
     uint256 totalProcessorTip,
     uint256 totalProcessorSubsidy
   );
-  /// @notice Emitted at the end of `processProverClaims` with the totals settled to `prover`.
-  ///         `totalProverTip` comes out of the Portal's escrow; `totalProverSubsidy` comes out of
-  ///         the SubsidyManager.
+  /// @notice `totalProverTip` ships from the Portal's escrow; `totalProverSubsidy` from the SubsidyManager.
   event ProverClaimsProcessed(
     address indexed portal,
     address indexed subsidyManager,
@@ -85,65 +70,7 @@ contract Pool is Ownable, IDepositPool {
     uint256 totalProverTip,
     uint256 totalProverSubsidy
   );
-  /// @notice Emitted when `recordFirstProver` binds `prover` as the first-to-prove `checkpointNumber`.
   event FirstProverRecorded(uint256 indexed checkpointNumber, address indexed prover);
-
-  /// @notice Raised when a Portal claims `address(0)` as its underlying — registration would
-  ///         leave the Pool unable to route releases.
-  error InvalidToken();
-  /// @notice Raised when `address(0)` appears as the prover — at first-prover capture time, or
-  ///         as the reward recipient on a prover-claim batch.
-  error InvalidProver();
-  /// @notice Raised when the underlying token already maps to a different (registered) Portal.
-  error PortalAlreadyRegisteredForToken();
-  /// @notice Raised when the Portal's `POOL()` doesn't match this contract — the Portal would
-  ///         reject any tipped finalisation we submit on its behalf.
-  error WrongRewardPool();
-  /// @notice Raised when batch processing is called for a Portal that was never registered.
-  error PortalNotRegistered();
-  /// @notice Raised when a deposit targets a token with no registered Portal to forward into.
-  error NoPortalForToken(address token);
-  /// @notice Raised when a swept amount can't cover the token's deposit fee.
-  error DepositBelowFee(uint256 amount, uint256 fee);
-  /// @notice Raised when the caller passes `address(0)` as the SubsidyManager. Every entry
-  ///         point that touches subsidy needs a live SubsidyManager.
-  error MissingSubsidyManager();
-  /// @notice Raised when a SIPA does not supply the resolver-owned fee store to read from.
-  error MissingDepositFeeStore();
-  /// @notice Raised in the strict path when a withdrawal's processor reward (tip + subsidy) is
-  ///         below the per-batch `_minProcessorReward` the processor demanded.
-  error ProcessorRewardBelowFloor();
-  /// @notice Raised when the Portal-returned context does not match the caller-supplied subsidy
-  ///         context. Either the caller misreported the operation or the Portal accepted a
-  ///         different anchor than the caller advertised.
-  error ContextMismatch();
-  /// @notice Raised when a prover's per-claim reward is below the floor they demanded.
-  error ProverRewardBelowFloor();
-  /// @notice Raised when `tryProcessProverClaim` is invoked by a caller other than the Pool
-  ///         itself. The function is only reachable through the skip-path's self-call.
-  error NotSelf();
-  /// @notice Raised by `prepareFirstProver` when the rollup has already proven the target
-  ///         checkpoint — the proof window for first-prover capture has passed.
-  error CheckpointAlreadyProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
-  /// @notice Raised by `recordFirstProver` when `prepareFirstProver(checkpointNumber, prover)` was
-  ///         not called in the same transaction — the transient flag is missing, so the prover
-  ///         cannot prove they front-ran the proof submission.
-  error FirstProverNotPrepared(uint256 checkpointNumber, address prover);
-  /// @notice Raised by `recordFirstProver` when the proven checkpoint did not just advance to the
-  ///         target one — either the proof did not land in this transaction, or it advanced past
-  ///         the checkpoint (empty epochs absorbing multiple checkpoints at once).
-  error CheckpointNotJustProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
-  /// @notice Raised by `recordFirstProver` when a first prover has already been recorded for
-  ///         `checkpointNumber`. Only one capture per checkpoint; later attempts lose.
-  error FirstProverAlreadyRecorded(uint256 checkpointNumber, address existingFirstProver);
-  /// @notice Raised by `recordFirstProver` when the supplied `proofLength` does not place
-  ///         `checkpointNumber` at position `proofLength` within its epoch — i.e. the implied
-  ///         first checkpoint of the epoch is either inside another epoch or rolls off the start
-  ///         of the chain.
-  error InvalidProofLengthForCheckpoint(uint256 checkpointNumber, uint256 proofLength);
-  /// @notice Raised by `recordFirstProver` when the prover is not in the set of submitters for
-  ///         `(epoch, proofLength)` — they cannot have made `checkpointNumber` consumable.
-  error ProverDidNotSubmit(address prover, uint256 epochNumber, uint256 proofLength);
 
   /// @notice Per-withdrawal Pool input. `processData` is opaque to the Pool and forwarded to the
   ///         Portal; `subsidyContext.tip` is the processor's advertised tip, used to query subsidy
@@ -162,7 +89,7 @@ contract Pool is Ownable, IDepositPool {
   }
 
   modifier onlySelf() {
-    require(msg.sender == address(this), NotSelf());
+    require(msg.sender == address(this), Errors.Pool__NotSelf());
     _;
   }
 
@@ -181,9 +108,9 @@ contract Pool is Ownable, IDepositPool {
    */
   function registerPortal(ITippedPortal _portal) external onlyOwner {
     IERC20 token = _portal.UNDERLYING();
-    require(address(token) != address(0), InvalidToken());
-    require(address($portalFor[token]) == address(0), PortalAlreadyRegisteredForToken());
-    require(_portal.POOL() == address(this), WrongRewardPool());
+    require(address(token) != address(0), Errors.Pool__InvalidToken());
+    require(address($portalFor[token]) == address(0), Errors.Pool__PortalAlreadyRegisteredForToken());
+    require(_portal.POOL() == address(this), Errors.Pool__WrongRewardPool());
 
     $portalFor[token] = _portal;
     $tokenOf[_portal] = token;
@@ -210,15 +137,15 @@ contract Pool is Ownable, IDepositPool {
     address subsidyManager,
     address depositFeeStore
   ) external override returns (bytes32 key, uint256 index, uint256 forwardedAmount) {
-    require(subsidyManager != address(0), MissingSubsidyManager());
-    require(depositFeeStore != address(0), MissingDepositFeeStore());
+    require(subsidyManager != address(0), Errors.Pool__MissingSubsidyManager());
+    require(depositFeeStore != address(0), Errors.Pool__MissingDepositFeeStore());
 
     IERC20 erc20 = IERC20(token);
     ITEEPortalDeposit portal = ITEEPortalDeposit(address($portalFor[erc20]));
-    require(address(portal) != address(0), NoPortalForToken(token));
+    require(address(portal) != address(0), Errors.Pool__NoPortalForToken(token));
 
     uint256 fee = IDepositFeeStore(depositFeeStore).depositFee(erc20);
-    require(amount > fee, DepositBelowFee(amount, fee));
+    require(amount > fee, Errors.Pool__DepositBelowFee(amount, fee));
 
     erc20.safeTransferFrom(msg.sender, address(this), amount);
 
@@ -257,8 +184,8 @@ contract Pool is Ownable, IDepositPool {
   ) external {
     ITippedPortal portal = ITippedPortal(_portal);
     IERC20 token = $tokenOf[portal];
-    require(address(token) != address(0), PortalNotRegistered());
-    require(address(_subsidyManager) != address(0), MissingSubsidyManager());
+    require(address(token) != address(0), Errors.Pool__PortalNotRegistered());
+    require(address(_subsidyManager) != address(0), Errors.Pool__MissingSubsidyManager());
 
     uint256 totalProcessorTip = 0;
     uint256 totalProcessorSubsidy = 0;
@@ -268,7 +195,7 @@ contract Pool is Ownable, IDepositPool {
 
       uint256 subsidy = _subsidyManager.withdrawalSubsidy(_portal, w.subsidyContext, totalProcessorSubsidy);
       uint256 processorReward = w.subsidyContext.tip + subsidy;
-      require(processorReward >= _minProcessorReward, ProcessorRewardBelowFloor());
+      require(processorReward >= _minProcessorReward, Errors.Pool__ProcessorRewardBelowFloor());
 
       ITippedPortal.RewardContext memory portalContext = portal.processWithdrawal(w.processData);
       _assertContextsMatch(portalContext, w.subsidyContext);
@@ -297,8 +224,8 @@ contract Pool is Ownable, IDepositPool {
   ) external returns (ProcessResult[] memory results) {
     ITippedPortal portal = ITippedPortal(_portal);
     IERC20 token = $tokenOf[portal];
-    require(address(token) != address(0), PortalNotRegistered());
-    require(address(_subsidyManager) != address(0), MissingSubsidyManager());
+    require(address(token) != address(0), Errors.Pool__PortalNotRegistered());
+    require(address(_subsidyManager) != address(0), Errors.Pool__MissingSubsidyManager());
 
     results = new ProcessResult[](_withdrawals.length);
 
@@ -354,9 +281,9 @@ contract Pool is Ownable, IDepositPool {
     uint256 _minProverReward
   ) external {
     IERC20 token = $tokenOf[_portal];
-    require(address(token) != address(0), PortalNotRegistered());
-    require(address(_subsidyManager) != address(0), MissingSubsidyManager());
-    require(_prover != address(0), InvalidProver());
+    require(address(token) != address(0), Errors.Pool__PortalNotRegistered());
+    require(address(_subsidyManager) != address(0), Errors.Pool__MissingSubsidyManager());
+    require(_prover != address(0), Errors.Pool__InvalidProver());
 
     uint256 totalProverTip = 0;
     uint256 totalProverSubsidy = 0;
@@ -365,7 +292,7 @@ contract Pool is Ownable, IDepositPool {
       ProverClaimLib.ProverClaim calldata c = _claims[i];
 
       uint256 subsidy = _subsidyManager.proverSubsidy(address(_portal), c.subsidyContext, totalProverSubsidy);
-      require(c.subsidyContext.tip + subsidy >= _minProverReward, ProverRewardBelowFloor());
+      require(c.subsidyContext.tip + subsidy >= _minProverReward, Errors.Pool__ProverRewardBelowFloor());
 
       ITippedPortal.RewardContext memory portalContext =
         ProverClaimLib.verify(_portal, _prover, c, _chainEnv(), $claimed, $firstProver);
@@ -394,9 +321,9 @@ contract Pool is Ownable, IDepositPool {
     uint256 _minProverReward
   ) external returns (ProcessResult[] memory results) {
     IERC20 token = $tokenOf[_portal];
-    require(address(token) != address(0), PortalNotRegistered());
-    require(address(_subsidyManager) != address(0), MissingSubsidyManager());
-    require(_prover != address(0), InvalidProver());
+    require(address(token) != address(0), Errors.Pool__PortalNotRegistered());
+    require(address(_subsidyManager) != address(0), Errors.Pool__MissingSubsidyManager());
+    require(_prover != address(0), Errors.Pool__InvalidProver());
 
     results = new ProcessResult[](_claims.length);
 
@@ -456,9 +383,9 @@ contract Pool is Ownable, IDepositPool {
    *      that the proven checkpoint just advanced to the staged one by the prover's proof.
    */
   function prepareFirstProver(uint256 _checkpointNumber, address _prover) external {
-    require(_prover != address(0), InvalidProver());
+    require(_prover != address(0), Errors.Pool__InvalidProver());
     uint256 proven = ROLLUP.getProvenCheckpointNumber();
-    require(proven < _checkpointNumber, CheckpointAlreadyProven(_checkpointNumber, proven));
+    require(proven < _checkpointNumber, Errors.Pool__CheckpointAlreadyProven(_checkpointNumber, proven));
     bytes32 slot = _computeFirstProverSlot(_checkpointNumber, _prover);
     assembly {
       tstore(slot, 1)
@@ -481,17 +408,17 @@ contract Pool is Ownable, IDepositPool {
     assembly {
       prepared := tload(slot)
     }
-    require(prepared == 1, FirstProverNotPrepared(_checkpointNumber, _prover));
+    require(prepared == 1, Errors.Pool__FirstProverNotPrepared(_checkpointNumber, _prover));
     uint256 proven = ROLLUP.getProvenCheckpointNumber();
-    require(proven == _checkpointNumber, CheckpointNotJustProven(_checkpointNumber, proven));
+    require(proven == _checkpointNumber, Errors.Pool__CheckpointNotJustProven(_checkpointNumber, proven));
     address existing = $firstProver[_checkpointNumber];
-    require(existing == address(0), FirstProverAlreadyRecorded(_checkpointNumber, existing));
+    require(existing == address(0), Errors.Pool__FirstProverAlreadyRecorded(_checkpointNumber, existing));
 
     // Validate that `_proofLength` is exactly the position of `_checkpointNumber` within its
     // epoch.
     require(
       _proofLength > 0 && _proofLength <= _checkpointNumber,
-      InvalidProofLengthForCheckpoint(_checkpointNumber, _proofLength)
+      Errors.Pool__InvalidProofLengthForCheckpoint(_checkpointNumber, _proofLength)
     );
     uint256 epochNumber = Epoch.unwrap(ROLLUP.getEpochForCheckpoint(_checkpointNumber));
     uint256 firstCheckpointInEpoch = _checkpointNumber - _proofLength + 1;
@@ -500,7 +427,7 @@ contract Pool is Ownable, IDepositPool {
     // The prover must be in the submitter set the rollup recorded for the proofLength in the epoch.
     require(
       ROLLUP.getHasSubmitted(Epoch.wrap(epochNumber), _proofLength, _prover),
-      ProverDidNotSubmit(_prover, epochNumber, _proofLength)
+      Errors.Pool__ProverDidNotSubmit(_prover, epochNumber, _proofLength)
     );
 
     $firstProver[_checkpointNumber] = _prover;
@@ -542,7 +469,7 @@ contract Pool is Ownable, IDepositPool {
     require(
       _a.operationSelector == _b.operationSelector && _a.epochNumber == _b.epochNumber
         && _a.checkpointNumber == _b.checkpointNumber && _a.messageLeafIndex == _b.messageLeafIndex && _a.tip == _b.tip,
-      ContextMismatch()
+      Errors.Pool__ContextMismatch()
     );
   }
 }

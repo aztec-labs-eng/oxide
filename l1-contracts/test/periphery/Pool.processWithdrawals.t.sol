@@ -9,6 +9,8 @@ import {TEEPortal} from "@core/TEEPortal.sol";
 import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
 
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {Errors} from "@core/lib/Errors.sol";
+import {Errors as PeripheryErrors} from "@periphery/Errors.sol";
 
 /// @notice Coverage for `Pool.processWithdrawals` and `Pool.processWithdrawalsAllowingSkip`.
 ///         Each test stages 1-3 withdrawals, signs the finalisation digests, calls the Pool from
@@ -60,7 +62,7 @@ contract PoolProcessWithdrawalsTest is TEEPortalBase {
     Pool.ProcessWithdrawalRequest[] memory batch = new Pool.ProcessWithdrawalRequest[](1);
     batch[0] = w;
 
-    vm.expectRevert(Pool.ProcessorRewardBelowFloor.selector);
+    vm.expectRevert(PeripheryErrors.Pool__ProcessorRewardBelowFloor.selector);
     vm.prank(PROCESSOR);
     pool.processWithdrawals(address(portal), subsidyManager, batch, 5 ether);
   }
@@ -75,7 +77,7 @@ contract PoolProcessWithdrawalsTest is TEEPortalBase {
     Pool fresh = new Pool(IRollup(address(rollup)), OWNER);
     Pool.ProcessWithdrawalRequest[] memory batch = new Pool.ProcessWithdrawalRequest[](0);
 
-    vm.expectRevert(Pool.PortalNotRegistered.selector);
+    vm.expectRevert(PeripheryErrors.Pool__PortalNotRegistered.selector);
     vm.prank(PROCESSOR);
     fresh.processWithdrawals(address(portal), subsidyManager, batch, 0);
   }
@@ -119,7 +121,7 @@ contract PoolProcessWithdrawalsTest is TEEPortalBase {
     batch[0] = wA;
     batch[1] = wB;
 
-    vm.expectRevert(TEEPortal.WithdrawalAlreadyClaimed.selector);
+    vm.expectRevert(Errors.TEEPortal__WithdrawalAlreadyClaimed.selector);
     vm.prank(PROCESSOR);
     pool.processWithdrawals(address(portal), subsidyManager, batch, 0);
 
@@ -148,7 +150,7 @@ contract PoolProcessWithdrawalsTest is TEEPortalBase {
     batch[0] = wA;
     batch[1] = wB;
 
-    vm.expectRevert(Pool.ProcessorRewardBelowFloor.selector);
+    vm.expectRevert(PeripheryErrors.Pool__ProcessorRewardBelowFloor.selector);
     vm.prank(PROCESSOR);
     pool.processWithdrawals(address(portal), subsidyManager, batch, 5 ether);
 

@@ -3,7 +3,7 @@ use aztec::macros::aztec;
 pub mod sipa_note;
 
 #[aztec]
-pub contract Publisher {
+pub contract SIPABroadcaster {
     use crate::sipa_note::SIPANote;
     use aztec::{
         macros::{functions::{external, internal}, storage::storage},
@@ -13,9 +13,7 @@ pub contract Publisher {
     };
     use oxide_lib::content_hash::compute_stealth_recipient_hash;
 
-    // TODO(benesjan): Rename to SIPA_PUBLISHED_TAG
-    pub global CREATION_ARGS_PUBLISHING_TAG: Field =
-        sha256_to_field("depositCreationArgs".as_bytes());
+    pub global SIPA_BROADCAST_TAG: Field = sha256_to_field("depositCreationArgs".as_bytes());
 
     #[storage]
     struct Storage<Context> {
@@ -23,7 +21,7 @@ pub contract Publisher {
     }
 
     #[external("private")]
-    fn publish_resolution(
+    fn broadcast_sipa(
         recipient: AztecAddress,
         message_secret: Field,
         recovery_address: EthAddress,
@@ -36,20 +34,21 @@ pub contract Publisher {
 
         let recipient_hash = compute_stealth_recipient_hash(message_secret, recipient);
 
-        // TODO(benesjan): creation_args_publishing is a bad name because it doesn't contain only the constructor args
-        let mut creation_args_publishing = BoundedVec::new();
+        let mut sipa_broadcast = BoundedVec::new();
         // TODO(benesjan): Move the tag at index 0.
-        creation_args_publishing.push(CREATION_ARGS_PUBLISHING_TAG);
-        creation_args_publishing.extend_from_array([
+        sipa_broadcast.push(SIPA_BROADCAST_TAG);
+        sipa_broadcast.extend_from_array([
             recipient_hash,
             recovery_address.to_field(),
             deposit_pool.to_field(),
             deposit_fee_store.to_field(),
         ]);
-        self.context.emit_private_log_vec_unsafe(
-            0, // We don't use note tags
-            creation_args_publishing,
-        );
+        self
+            .context
+            .emit_private_log_vec_unsafe(
+                0, // We don't use note tags
+                sipa_broadcast,
+            );
     }
 
 }

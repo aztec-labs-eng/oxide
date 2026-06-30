@@ -8,6 +8,7 @@ import {Caps} from "@core/Caps.sol";
 import {Decoder} from "@core/lib/Decoder.sol";
 import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {Errors} from "@core/lib/Errors.sol";
 
 contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
   function test_GivenPortalIsNotFrozen_WhenRefundFrozenNotesIsCalled()
@@ -21,7 +22,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     bytes memory proof = hex"c0ffee";
     bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
 
-    vm.expectRevert(TEEPortal.NotFrozen.selector);
+    vm.expectRevert(Errors.TEEPortal__NotFrozen.selector);
     _refundFrozenNotes(p, nullifiers, proof, sig);
   }
 
@@ -41,14 +42,15 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     assertEq(publicInputs.length, OxideConstants.FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT);
     assertEq(publicInputs[0], bytes32(block.chainid));
     assertEq(publicInputs[1], bytes32(portal.ROLLUP_VERSION()));
-    assertEq(publicInputs[2], portal.$l2Portal());
-    assertEq(publicInputs[3], portal.$freezeArchive());
-    assertEq(publicInputs[4], bytes32(p.amount));
-    assertEq(publicInputs[5], bytes32(p.processorTip));
-    assertEq(publicInputs[6], bytes32(uint256(uint160(p.recipient))));
-    assertEq(publicInputs[7], nullifiers[0]);
-    assertEq(publicInputs[8], nullifiers[1]);
-    assertEq(publicInputs[9], bytes32(0));
+    assertEq(publicInputs[2], bytes32(uint256(uint160(address(portal)))));
+    assertEq(publicInputs[3], portal.$l2Portal());
+    assertEq(publicInputs[4], portal.$freezeArchive());
+    assertEq(publicInputs[5], bytes32(p.amount));
+    assertEq(publicInputs[6], bytes32(p.processorTip));
+    assertEq(publicInputs[7], bytes32(uint256(uint160(p.recipient))));
+    assertEq(publicInputs[8], nullifiers[0]);
+    assertEq(publicInputs[9], nullifiers[1]);
+    assertEq(publicInputs[10], bytes32(0));
     assertEq(publicInputs[OxideConstants.FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT - 1], bytes32(0));
     frozenNotesRefundVerifier.setExpected(proof, publicInputs);
 
@@ -79,7 +81,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
 
-    vm.expectRevert(Caps.TxLimitSurpassed.selector);
+    vm.expectRevert(Errors.Caps__TxLimitSurpassed.selector);
     _refundFrozenNotes(p, nullifiers, hex"c0ffee", sig);
   }
 
@@ -122,7 +124,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     bytes memory proof = hex"c0ffee";
     bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
 
-    vm.expectRevert(TEEPortal.EmptyFrozenNotesRefundNullifiers.selector);
+    vm.expectRevert(Errors.TEEPortal__EmptyFrozenNotesRefundNullifiers.selector);
     _refundFrozenNotes(p, nullifiers, proof, sig);
   }
 
@@ -138,7 +140,9 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     bytes memory proof = hex"c0ffee";
     bytes memory sig;
 
-    vm.expectRevert(abi.encodeWithSelector(TEEPortal.TooManyFrozenNotesRefundNullifiers.selector, nullifiers.length));
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.TEEPortal__TooManyFrozenNotesRefundNullifiers.selector, nullifiers.length)
+    );
     _refundFrozenNotes(p, nullifiers, proof, sig);
   }
 
@@ -155,7 +159,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     bytes memory proof = hex"c0ffee";
     bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
 
-    vm.expectRevert(TEEPortal.ZeroRefundNullifier.selector);
+    vm.expectRevert(Errors.TEEPortal__ZeroRefundNullifier.selector);
     _refundFrozenNotes(p, nullifiers, proof, sig);
   }
 
@@ -172,7 +176,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     bytes memory proof = hex"c0ffee";
     bytes memory sig;
 
-    vm.expectRevert(abi.encodeWithSelector(TEEPortal.RefundNullifierAlreadySpent.selector, nullifiers[0]));
+    vm.expectRevert(abi.encodeWithSelector(Errors.TEEPortal__RefundNullifierAlreadySpent.selector, nullifiers[0]));
     _refundFrozenNotes(p, nullifiers, proof, sig);
 
     assertFalse(portal.$isRefundNullifierSpent(nullifiers[0]));
@@ -193,7 +197,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
 
-    vm.expectRevert(TEEPortal.InvalidFrozenNotesRefundProof.selector);
+    vm.expectRevert(Errors.TEEPortal__InvalidFrozenNotesRefundProof.selector);
     _refundFrozenNotes(p, nullifiers, proof, sig);
 
     assertFalse(portal.$isRefundNullifierSpent(nullifiers[0]));
@@ -213,7 +217,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     frozenNotesRefundVerifier.setExpected(proof, publicInputs);
     bytes memory sig = _signTee(unregisteredPk, _frozenNotesRefundFinalDigest(p, nullifiers));
 
-    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
+    vm.expectRevert(Errors.TEEPortal__UnregisteredTEE.selector);
     _refundFrozenNotes(p, nullifiers, proof, sig);
   }
 
@@ -231,7 +235,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     frozenNotesRefundVerifier.setExpected(proof, publicInputs);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(TEEPortal.UnregisteredTEE.selector);
+    vm.expectRevert(Errors.TEEPortal__UnregisteredTEE.selector);
     _refundFrozenNotes(p, nullifiers, proof, sig);
   }
 
@@ -252,7 +256,7 @@ contract TEEPortalRefundFrozenNotesTest is TEEPortalBase {
     bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
     _refundFrozenNotes(p, nullifiers, proof, sig);
 
-    vm.expectRevert(abi.encodeWithSelector(TEEPortal.RefundNullifierAlreadySpent.selector, nullifiers[0]));
+    vm.expectRevert(abi.encodeWithSelector(Errors.TEEPortal__RefundNullifierAlreadySpent.selector, nullifiers[0]));
     _refundFrozenNotes(p, nullifiers, proof, sig);
   }
 
