@@ -114,7 +114,8 @@ Operator-local runtime config includes:
 - registry selection: env registry URL and version selector
 - node and signer access: L1 RPC URL, Aztec node URL, signer backend, keystore path, websigner URL, signer address, and signer auth material
 - execution policy: enabled modes, state backend, submission controls, profitability thresholds, gas limits, and optional reward receiver
-- deposit policy: resolver scope, resolver allowlist, and SubsidyManager for deposit sweeps
+- deposit policy: resolver scope and resolver allowlist
+- SubsidyManager addresses: operator-selected contracts. `--subsidy-manager` is passed for deposit sweeps; `--withdrawal-subsidy-manager` is passed for Pool withdrawal batches and defaults to `--subsidy-manager`.
 - refund intake: optional bundle source
 
 The sender-funded deposit fee is resolver policy: each SIPA points at the resolver-owned `DepositFeeStore` selected during resolution, and the Pool reads the current per-token fee from that store at sweep time. Withdrawal and refund Pool calls use the same caller-selected SubsidyManager pattern.
@@ -131,7 +132,7 @@ The sender-funded deposit fee is resolver policy: each SIPA points at the resolv
 Watchers are running promises. They maintain chain cursors and persist the minimum state needed to resume.
 
 - Deposit watcher reads configured SIPA broadcaster logs into a list of known SIPAs, then checks for balance / monitors future transfers.
-- Withdrawal watcher reads L2 published-withdrawal logs, waits for the checkpoint to become proven, builds the TEE finalization witness, requests an enclave finalization signature, and builds Atlatl `ProcessWithdrawalRequest` entries.
+- Withdrawals mode runs the Atlatl `OxideTippedWithdrawalProcessor`: L2 block stream discovery, wait-for-proven, TEE finalization via the configured enclave, profitability batching, and `Pool.processWithdrawalsAllowingSkip`.
 
 ### Submitter
 
@@ -149,7 +150,7 @@ The relayer stores only operational state. Persistent for restarts.
 
 ```
 LogCursor {
-  source              // sipaBroadcaster, l1TransferDiscovery
+  source              // sipaBroadcaster, l1TransferDiscovery, withdrawalDiscovery
   networkName         // eth network (mainnet, sepolia, anvil) or aztec network (mainnet, testnet, staging, devnet)
   address             // EthAddress for L1 streams, AztecAddress for L2 streams
   blockNumber         // last fully-processed block; for sipaBroadcaster this is the proven tip
@@ -239,6 +240,7 @@ Deposit log cursors:
 
 - `sipaBroadcaster`: SIPA broadcast logs. These logs share a single per-broadcaster tag, and the node's tag query is oldest-first, paginated, with no block-range filter. The cursor therefore stores both the proven tip and `logOffset` — the count of the tag's logs at/below it — so each poll resumes paging at that offset instead of re-reading the whole tag history. The offset advances only with the proven tip, a prefix that can never reorg; logs above it (the unproven tail) are reprocessed each poll, which is safe because SIPA upserts are idempotent. Discovery still tracks the head: logs above the cursor are processed immediately, only their offset commit waits for proving.
 - `l1TransferDiscovery`: L1 ERC20 `Transfer` logs toward known SIPAs.
+- `withdrawalDiscovery`: conservative L2 replay start for Atlatl withdrawal discovery. It is seeded to the current proven block on first run and reused on restart.
 
 For public one-line mode these tables live in SQLite. For Labs AWS we can map to DynamoDB tables with idempotent conditional writes and short leases for work ownership where the worker pool needs them.
 
@@ -275,7 +277,7 @@ For each new supported ERC20 `Transfer` log after the discovery cursor, the rela
 
 1. Checks whether `to` is a known SIPA.
 2. Upserts the `(depositAddress, token)` pending target for matching transfers and clears retry backoff so later top-ups wake the target immediately.
-3. Records the transfer coordinates in `SipaSweepTrigger` for debugging and idempotent re-observation.
+3. Records the transfer coordinates in `SIPASweepTrigger` for debugging and idempotent re-observation.
 4. Advances the `l1TransferDiscovery` cursor after the scanned log range has been persisted.
 
 For each due `(depositAddress, token)` target, the submitter:
@@ -366,13 +368,13 @@ buildProcessWithdrawalRequest(ctx, {
 });
 ```
 
-The relayer wraps that helper with discovery, waiting, batching, profitability, and submission.
+The relayer wraps that helper inside the Atlatl withdrawal processor, which owns discovery, waiting, batching, profitability, and submission.
 
 ### Freeze Handling
 
-`refundWithdrawal` finalizes withdrawals that were initiated on L2 before a portal freeze but never claimed on L1. Discovery is unchanged - the withdrawal log is already indexed, and the job is typically already sitting in the WithdrawalJob table waiting for finalization. Processing differs:
+`refundWithdrawal` finalizes withdrawals that were initiated on L2 before a portal freeze but never claimed on L1. Discovery is unchanged. Processing differs:
 
-- The watcher monitors the portal's frozen state. On freeze, pending unfinalized withdrawal jobs are routed through the `refundWithdrawal` operation selector instead of `withdraw`.
+- The processor monitors the portal's frozen state. On freeze, unfinalized withdrawals are routed through the `refundWithdrawal` operation selector instead of `withdraw`.
 - For messages that landed in the frozen epoch, the request carries the extra outbox membership proof against the frozen-checkpoint boundary.
 - The TEE finalization signature is bound to the frozen archive root.
 
@@ -617,8 +619,8 @@ docker run aztec-labs/oxide-relayer:latest run \
 The relayer must tolerate restarts, retries, races, and reorgs.
 
 - Jobs use deterministic ids and idempotent enqueue.
-- Submitter leases expire and work can be retried by another worker.
-- Jobs are revalidated and simulated before each transaction attempt.
+- Deposit submitter revalidates and simulates before each attempt.
+- Withdrawal batches are revalidated inside the Atlatl processor before broadcast.
 - Confirmed on-chain success is the only terminal success state.
 - Reorgs, dropped transactions, reverted transactions, and already-processed work are handled explicitly.
 

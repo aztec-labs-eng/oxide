@@ -70,8 +70,26 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
 
   const modes = parseModes(opts.modes!);
   const depositSubmission = toDepositSubmissionConfig(opts);
-  if (modes.includes('deposits') && !disableSubmission && depositSubmission.subsidyManager === undefined) {
-    throw new Error('--subsidy-manager is required when the deposits mode is enabled and submission is not disabled.');
+
+  // Deposits and withdrawals can target different SubsidyManagers; the withdrawal one falls back to the 'main'
+  // --subsidy-manager when dedicated flag is not set.
+  const withdrawalSubsidyManager =
+    opts.withdrawalSubsidyManager === undefined
+      ? depositSubmission.subsidyManager
+      : EthAddress.fromString(opts.withdrawalSubsidyManager);
+
+  if (!disableSubmission) {
+    if (modes.includes('deposits') && depositSubmission.subsidyManager === undefined) {
+      throw new Error(
+        '--subsidy-manager is required when the deposits mode is enabled and submission is not disabled.',
+      );
+    }
+    if (modes.includes('withdrawals') && withdrawalSubsidyManager === undefined) {
+      throw new Error(
+        '--withdrawal-subsidy-manager (or --subsidy-manager) is required when the withdrawals mode is enabled and ' +
+          'submission is not disabled.',
+      );
+    }
   }
 
   return {
@@ -97,6 +115,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     leaseTtlMs: opts.leaseTtlMs!,
     disableSubmission,
     depositSubmission,
+    withdrawalSubsidyManager,
   };
 }
 

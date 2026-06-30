@@ -4,11 +4,12 @@ import type { ExtendedViemWalletClient, ViemPublicClient } from '@aztec/ethereum
 
 import type { RelayerMode, RunConfig } from './cli/config.js';
 import { type EnvRegistryPublicConfig, resolveEnvRegistry } from './config/env_registry.js';
-import { getL1PublicClient } from './deposits/clients.js';
 import { DepositRelayer } from './deposits/deposit_relayer.js';
+import { getL1PublicClient } from './deposits/l1_utils.js';
 import { type LoadedSigner, loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import type { RelayerDeployment, StateStore } from './state/types.js';
+import { startWithdrawals } from './withdrawals/index.js';
 
 /**
  * Bootstrap the long-running relayer process.
@@ -52,8 +53,17 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       ? await startDepositRelayer(config, registry.publicConfig, state, node, publicClient, chainId, signer)
       : undefined;
 
+    // TODO: run discovery/simulation without submission when disableSubmission is set (relayer.md).
+    const withdrawals =
+      config.modes.includes('withdrawals') && !config.disableSubmission && signer
+        ? await startWithdrawals(config, registry.publicConfig, state, signer, node)
+        : undefined;
+    if (config.modes.includes('withdrawals') && config.disableSubmission) {
+      console.log('withdrawals mode is enabled but submission is disabled; withdrawal processor will not start.');
+    }
+
     await waitForShutdown(opts.shutdownSignal);
-    await deposits?.stop();
+    await Promise.all([deposits?.stop(), withdrawals?.stop()]);
   } finally {
     await state.close();
   }
