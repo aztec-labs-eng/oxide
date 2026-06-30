@@ -23,8 +23,8 @@ import type { StepOpts } from '../cli_args.js';
  *     Aztec node, L2 SIPABroadcaster, and sponsored FPC, on a version-scoped data dir. Re-runs the service
  *     staging with the SIPABroadcaster block present, which flips the unit from staged-disabled to running.
  *
- * Runs last in the per-version sequence, after the version is deployed + smoke-tested, so users only
- * reach it once it is validated.
+ * Runs once the version's contracts + registry are published, making it live for stealth deposits.
+ * The final smoke step then exercises the now-live version end to end.
  *
  *   --env dev --version v4 [--force] [--plan]
  */

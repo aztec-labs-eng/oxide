@@ -24,8 +24,8 @@ export const STEPS = [
   '03-enclave',
   '04-register',
   '05-registry',
-  '06-smoke',
-  '07-resolver-cutover',
+  '06-resolver-cutover',
+  '07-smoke',
 ] as const;
 export type Step = (typeof STEPS)[number];
 

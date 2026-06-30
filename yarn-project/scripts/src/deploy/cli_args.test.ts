@@ -90,8 +90,8 @@ describe('selectSteps', () => {
     expect(selectSteps({ ...base, from: '04-register' })).toEqual([
       '04-register',
       '05-registry',
-      '06-smoke',
-      '07-resolver-cutover',
+      '06-resolver-cutover',
+      '07-smoke',
     ]);
   });
   it('runs from the start through --to (inclusive)', () => {
