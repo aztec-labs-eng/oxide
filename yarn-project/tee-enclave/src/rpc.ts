@@ -19,9 +19,10 @@ import type {
   UnprocessedDepositRefundFinalizationInput,
   WithdrawalFinalizationInput,
 } from '@oxide/oxide-lib/types.js';
-import { LocalTeeSigner } from './signer.js';
 
 import * as net from 'node:net';
+
+import { LocalTeeSigner } from './signer.js';
 
 export interface EnclaveDispatcher {
   handle(method: RpcMethod, params: unknown): Promise<unknown>;
