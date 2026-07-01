@@ -1,4 +1,4 @@
-import type { ViemPublicClient } from '@aztec/ethereum/types';
+import type { ViemClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
@@ -12,12 +12,12 @@ function multiplierToBps(multiplier: number): bigint {
  *
  * TODO: wire a real token/ETH price feed and relayer min-profit policy.
  */
-export function createWithdrawalPriceOracle(publicClient: ViemPublicClient, gasSafetyMultiplier: number): PriceOracle {
+export function createWithdrawalPriceOracle(l1Client: ViemClient, gasSafetyMultiplier: number): PriceOracle {
   const gasBps = multiplierToBps(gasSafetyMultiplier);
 
   return {
     getGasCost: async (gas: bigint): Promise<bigint> => {
-      const gasPrice = await publicClient.getGasPrice();
+      const gasPrice = await l1Client.getGasPrice();
       return (gas * gasPrice * gasBps) / 10_000n;
     },
     getNativeTokenPrice: (value: bigint): Promise<bigint> => Promise.resolve(value),

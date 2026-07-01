@@ -1,5 +1,5 @@
 import type { AztecNode } from '@aztec/aztec.js/node';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
+import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 
 import { OxideTippedWithdrawalProcessor } from '@oxide/atlatl-oxide/index.js';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
@@ -7,8 +7,6 @@ import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
 
 import type { RunConfig } from '../cli/config.js';
 import type { EnvRegistryPublicConfig } from '../config/env_registry.js';
-import { getL1PublicClient } from '../deposits/l1_utils.js';
-import type { LoadedSigner } from '../signers/index.js';
 import type { StateStore } from '../state/types.js';
 import { resolveWithdrawalStartBlock } from './cursor.js';
 import { createWithdrawalPriceOracle } from './price_oracle.js';
@@ -22,7 +20,7 @@ export async function startWithdrawals(
   config: RunConfig,
   publicConfig: EnvRegistryPublicConfig,
   state: StateStore,
-  signer: LoadedSigner,
+  l1TxUtils: L1TxUtils,
   node: AztecNode,
 ): Promise<WithdrawalRuntime> {
   const enclaveUrl = publicConfig.enclaveUrl;
@@ -37,13 +35,10 @@ export async function startWithdrawals(
     );
   }
 
-  const { publicClient } = await getL1PublicClient(config.l1RpcUrl, node);
-  const l1Signer = createExtendedL1Client([config.l1RpcUrl], signer.account, publicClient.chain);
-
-  const portalContract = new OxidePortalContract(l1Signer, publicConfig.portal);
+  const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
   const poolAddress = await portalContract.getPool();
   const teeSigner = await RemoteTeeSigner.connect(enclaveUrl, portalContract);
-  const priceOracle = createWithdrawalPriceOracle(publicClient, config.depositSubmission.gasSafetyMultiplier);
+  const priceOracle = createWithdrawalPriceOracle(l1TxUtils.client, config.depositSubmission.gasSafetyMultiplier);
   const fromBlock = await resolveWithdrawalStartBlock(state, node, publicConfig);
   console.log(`withdrawal processor replay start block=${fromBlock}`);
 
@@ -53,7 +48,7 @@ export async function startWithdrawals(
     portalAddress: publicConfig.portal,
     subsidyManagerAddress: subsidyManager,
     teeSigner,
-    l1Signer,
+    l1TxUtils,
     priceOracle,
     batchingPolicy: { allowUnprofitable: config.depositSubmission.allowUnprofitable },
     txSourceOptions: { fromBlock },

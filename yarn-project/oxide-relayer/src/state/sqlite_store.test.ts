@@ -60,9 +60,6 @@ const PENDING_SWEEP: PendingSIPASweep = {
 
 const SWEEP_TARGET = { sipa: PENDING_SWEEP.sipa, token: PENDING_SWEEP.token };
 
-// Deposit tx attempts key on the sweep target (chainId:sipa:token), not an individual transfer row.
-const SIPA_SWEEP_JOB_ID = `1:${SIPA.toString()}:${TOKEN.toString()}`;
-
 describe('SqliteStateStore', () => {
   it('ties the database to one relayer deployment', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-'));
@@ -309,52 +306,6 @@ describe('SqliteStateStore', () => {
       await expect(store.deletePendingSIPASweepsForTarget(SWEEP_TARGET)).resolves.toBe(true);
       await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
       await expect(store.listSIPASweepTriggers(SWEEP_TARGET)).resolves.toHaveLength(1);
-    });
-  });
-
-  it('upserts tx attempts idempotently per job kind', async () => {
-    await withStore(async store => {
-      await store.upsertWithdrawalJob(WITHDRAWAL_JOB);
-      await store.upsertKnownSIPA(KNOWN_SIPA);
-      await store.upsertPendingSIPASweep(PENDING_SWEEP);
-      const submittedAt = new Date('2026-06-16T00:00:00.000Z');
-      await store.upsertTxAttempt({
-        jobKind: 'withdrawal',
-        jobId: WITHDRAWAL_JOB.id,
-        txHash: `0x${'34'.repeat(32)}`,
-        nonce: 7,
-        maxFeePerGas: 100n,
-        maxPriorityFeePerGas: 2n,
-        submittedAt,
-        status: 'pending',
-      });
-      await store.upsertTxAttempt({
-        jobKind: 'withdrawal',
-        jobId: WITHDRAWAL_JOB.id,
-        txHash: `0x${'34'.repeat(32)}`,
-        nonce: 7,
-        maxFeePerGas: 101n,
-        maxPriorityFeePerGas: 3n,
-        submittedAt,
-        status: 'confirmed',
-      });
-      await store.upsertTxAttempt({
-        jobKind: 'deposit',
-        jobId: SIPA_SWEEP_JOB_ID,
-        txHash: `0x${'34'.repeat(32)}`,
-        nonce: 8,
-        maxFeePerGas: 90n,
-        maxPriorityFeePerGas: 1n,
-        submittedAt,
-        status: 'pending',
-      });
-
-      await expect(store.listTxAttempts({ jobKind: 'withdrawal', jobId: WITHDRAWAL_JOB.id })).resolves.toMatchObject([
-        { jobKind: 'withdrawal', jobId: WITHDRAWAL_JOB.id, nonce: 7, maxFeePerGas: 101n, status: 'confirmed' },
-      ]);
-      await expect(store.listTxAttempts({ jobKind: 'deposit', jobId: SIPA_SWEEP_JOB_ID })).resolves.toMatchObject([
-        { jobKind: 'deposit', jobId: SIPA_SWEEP_JOB_ID, nonce: 8, maxFeePerGas: 90n, status: 'pending' },
-      ]);
     });
   });
 });

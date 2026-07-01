@@ -25,7 +25,9 @@ export interface WithdrawalProcessorCreateOptions {
   portals: PortalConfig[];
   priceOracle: PriceOracle;
   priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
-  l1Signer: L1SignerSource;
+  l1TxUtils?: L1TxUtils;
+  /** Builds an internal L1TxUtils when it's not supplied */
+  l1Signer?: L1SignerSource;
   transactionPolicy?: Partial<TransactionPolicy>;
   poolGasModel?: Partial<PoolGasModel>;
   txSourceOptions?: TxSourceOptions;
@@ -120,7 +122,10 @@ export class WithdrawalProcessor {
   }
 
   static async create(options: WithdrawalProcessorCreateOptions): Promise<WithdrawalProcessor> {
-    const l1TxUtils = createL1TxUtils(options.l1Signer);
+    if ((options.l1TxUtils === undefined) === (options.l1Signer === undefined)) {
+      throw new Error('WithdrawalProcessor.create requires either l1TxUtils or l1Signer for L1 transaction management');
+    }
+    const l1TxUtils = options.l1TxUtils ?? createL1TxUtils(options.l1Signer!);
     const l1Client = l1TxUtils.client;
     const pool = new PoolContract(l1Client, options.poolAddress);
     const outbox = new OutboxContract(l1Client, await pool.outbox());
