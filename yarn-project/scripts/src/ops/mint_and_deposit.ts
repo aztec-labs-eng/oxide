@@ -1,11 +1,11 @@
-import type { Fr } from '@aztec/aztec.js/fields';
+import { Fr } from '@aztec/aztec.js/fields';
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
 import { BlockNumber } from '@aztec/foundation/branded-types';
-import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 
 import { OxideTestERC20Abi, type SweepEvent, getSipaSweeps, resolveName } from '@oxide/l1-contracts';
+import { SIPA_BROADCAST_TAG } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { type Hex, type PublicClient, createPublicClient, http } from 'viem';
 
@@ -22,11 +22,11 @@ import { withResilientReads } from '../lib/resilient_node.js';
  *   yarn workspace @oxide/scripts ops:mint-and-deposit <name> <amount>     e.g. alice.oxidedev.eth 1000
  */
 
-// The SIPABroadcaster emits a private log tagged with sha256("depositCreationArgs") when it publishes a
-// resolution to L2 — the note we watch for. The tag is in field[1]; the payload (recipientHash, …) follows.
-const CREATION_ARGS_PUBLISHING_TAG = sha256ToField([Buffer.from('depositCreationArgs')]);
-const CREATION_ARGS_TAG_INDEX = 1;
-const CREATION_ARGS_PAYLOAD_OFFSET = 2;
+// The SIPABroadcaster tags its published resolution log with SIPA_BROADCAST_TAG — the note we watch
+// for. The tag sits at field[0]; the payload (recipientHash, …) follows.
+const BROADCAST_TAG = new Fr(SIPA_BROADCAST_TAG);
+const BROADCAST_TAG_INDEX = 0;
+const BROADCAST_PAYLOAD_OFFSET = 1;
 
 const PUBLISH_TIMEOUT_MS = 10 * 60_000;
 const DEPOSIT_TIMEOUT_MS = 30 * 60_000;
@@ -87,7 +87,7 @@ async function main() {
   const publish = await waitForPublish(node, l2FromBlock);
   console.log(
     `  resolver published at L2 block ${publish.blockNumber} ` +
-      `(recipientHash=${publish.fields[CREATION_ARGS_PAYLOAD_OFFSET].toString()}).`,
+      `(recipientHash=${publish.fields[BROADCAST_PAYLOAD_OFFSET].toString()}).`,
   );
 
   // ── 4. Wait for a relayer to sweep the SIPA → its Sweep event ───────────────────────
@@ -113,9 +113,7 @@ async function waitForPublish(
     for (; next <= tip; next++) {
       const block = await node.getBlock(BlockNumber(next));
       for (const effect of block?.body.txEffects ?? []) {
-        const log = effect.privateLogs.find(l =>
-          l.fields[CREATION_ARGS_TAG_INDEX].equals(CREATION_ARGS_PUBLISHING_TAG),
-        );
+        const log = effect.privateLogs.find(l => l.fields[BROADCAST_TAG_INDEX].equals(BROADCAST_TAG));
         if (log) {
           return { blockNumber: next, fields: log.fields };
         }

@@ -2,15 +2,9 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import {
-  getSipaSweeps,
-  getUser,
-  predictAccountAddressLocally,
-  predictDepositAddress,
-  readResolver,
-} from '@oxide/l1-contracts';
+import { getSipaSweeps, getUser, predictAccountAddressLocally, predictSIPA, readResolver } from '@oxide/l1-contracts';
 import { fetchSipaNoteSecrets, registerSipaBroadcaster } from '@oxide/oxide-client/sipa.js';
-import { computeStealthRecipientHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
 import { deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
@@ -72,9 +66,9 @@ export async function syncUnclaimedDeposits(ctx: ScriptContext, alias: string): 
 
   let recorded = 0;
   for (const messageSecret of secrets) {
-    const recipientHash = computeStealthRecipientHash(messageSecret, recipient);
+    const recipientHash = computeRecipientHash(messageSecret, recipient);
     const recoveryAddress = deriveRecoveryAddress(stealthPublicKey, messageSecret);
-    const sipa = await predictDepositAddress(
+    const sipa = await predictSIPA(
       publicClient,
       registry,
       recipientHash.toString() as Hex,
