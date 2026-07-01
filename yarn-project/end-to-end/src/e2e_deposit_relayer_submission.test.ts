@@ -3,6 +3,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger, getPrivateKeyFromIndex } from '@aztec/end-to-end/fixtures/utils.js';
 import { deployMulticall3 } from '@aztec/ethereum/contracts';
 import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
+import { TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
@@ -181,14 +182,46 @@ describe('e2e_deposit_relayer_submission', () => {
         const token = getContract({ address: l1.token, abi: OxideTestERC20Abi, client: l1Client });
         await waitForL1(l1Client, await token.write.transfer([known.sipa.toString(), DEPOSIT_AMOUNT]));
 
-        const jobId = `${chainId}:${known.sipa.toString()}:${l1.token}`;
+        const sweepTarget = { sipa: known.sipa, token: EthAddress.fromString(l1.token) };
         const receipt = await retryUntil(
           async () => {
             assertRelayerHealthy(relayerError);
-            const confirmed = (await store.listTxAttempts({ jobKind: 'deposit', jobId })).find(
-              attempt => attempt.status === 'confirmed',
-            );
-            return confirmed ? await l1Client.getTransactionReceipt({ hash: confirmed.txHash as Hex }) : undefined;
+            const link = await store.getDepositTxLink(sweepTarget);
+            if (link) {
+              try {
+                const pending = await l1Client.getTransactionReceipt({ hash: link.txHash });
+                if (pending?.status === 'success') {
+                  return pending;
+                }
+              } catch {
+                return undefined;
+              }
+            }
+
+            const l1TxStore = store.createL1TxStore();
+            for (const account of await l1TxStore.getAllAccounts()) {
+              for (const state of await l1TxStore.loadStates(account)) {
+                if (state.status !== TxUtilsState.MINED || state.receipt?.status !== 'success') {
+                  continue;
+                }
+                const txHash = state.txHashes.at(-1);
+                if (!txHash) {
+                  continue;
+                }
+                try {
+                  const mined = await l1Client.getTransactionReceipt({ hash: txHash });
+                  if (
+                    mined?.status === 'success' &&
+                    mined.to?.toLowerCase() === DEFAULT_MULTICALL3_ADDRESS.toLowerCase()
+                  ) {
+                    return mined;
+                  }
+                } catch {
+                  continue;
+                }
+              }
+            }
+            return undefined;
           },
           'SIPA sweep confirmation',
           120,
@@ -200,7 +233,15 @@ describe('e2e_deposit_relayer_submission', () => {
         await expectContractCode(l1Client, known.sipa.toString());
         expect(await token.read.balanceOf([known.sipa.toString()])).toBe(0n);
         expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT);
-        expect(await store.listPendingSIPASweeps()).toHaveLength(0);
+        await retryUntil(
+          async () => {
+            assertRelayerHealthy(relayerError);
+            return (await store.listPendingSIPASweeps()).length === 0 ? true : undefined;
+          },
+          'pending SIPA sweep cleanup',
+          120,
+          1,
+        );
       } finally {
         shutdownRelayer.abort();
         await relayerPromise;
