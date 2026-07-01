@@ -62,10 +62,10 @@ RUN cd yarn-project && \
     yarn workspace @oxide/oxide-lib build && \
     yarn workspace @oxide/l1-contracts build && \
     yarn workspace @oxide/refund-proof build && \
+    (cd noir-contracts.js && ../node_modules/.bin/tsc -p tsconfig.json) && \
     yarn workspace @oxide/oxide-client build && \
     yarn workspace @oxide/resolver-lib build && \
     yarn workspace @oxide/resolver-proof build && \
-    (cd noir-contracts.js && ../node_modules/.bin/tsc -p tsconfig.json) && \
     yarn workspace @oxide/resolver-service build && \
     yarn workspaces focus @oxide/resolver-service --production
 
