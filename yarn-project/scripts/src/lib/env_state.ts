@@ -9,10 +9,9 @@ import { type DeployEnv, isParameterNotFound, isSecretNotFound } from './state.j
  * {@link VersionState}. Everything lives under `/oxide/<env>/shared/*` (params) and `oxide/<env>/*`
  * (secrets). The env deploy OWNS the contract-address handles it writes here; the infra bootstrap
  * owns the host/ECR/CloudFront handles it reads.
- *
- * Canonical ERC-4337 v0.8 EntryPoint. The Paymaster pins it; public chains already host it, so the
- * env deploy verifies its presence rather than deploying one.
  */
+
+/** Canonical ERC-4337 v0.8 EntryPoint */
 export const CANONICAL_ENTRY_POINT_V08 = '0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108';
 
 /** Sentinel non-zero pool the resolver record is signed up with before any version re-points it. */

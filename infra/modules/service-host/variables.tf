@@ -19,7 +19,7 @@ variable "instance_type" {
 }
 
 variable "vpc_id" {
-  description = "VPC ID for the security group. Default empty = use the region's default VPC. Must match the ALBs' VPC."
+  description = "VPC ID for the security group. Default empty = use the region's default VPC. Must match the VPC the host is launched into."
   type        = string
   default     = ""
 }
@@ -75,7 +75,6 @@ variable "account_public_cidr" {
     error_message = "account_public_cidr must be a CIDR like 0.0.0.0/0 or 10.0.0.0/16."
   }
 }
-
 
 variable "root_volume_size_gb" {
   description = "Root EBS volume size in GiB. 50 is comfortable for Docker images + the LMDB store + logs."
