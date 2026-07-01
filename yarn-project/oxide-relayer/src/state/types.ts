@@ -29,6 +29,7 @@ export type TxAttemptStatus = (typeof TX_ATTEMPT_STATUSES)[number];
 export const LogCursorSources = {
   sipaBroadcaster: 'sipaBroadcaster',
   l1TransferDiscovery: 'l1TransferDiscovery',
+  withdrawalDiscovery: 'withdrawalDiscovery',
 } as const;
 export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSources];
 

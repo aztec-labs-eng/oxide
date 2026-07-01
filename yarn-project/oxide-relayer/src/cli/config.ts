@@ -62,6 +62,7 @@ export interface RunConfig {
   leaseTtlMs: number;
   disableSubmission: boolean;
   depositSubmission: DepositSubmissionConfig;
+  withdrawalSubsidyManager?: EthAddress;
 }
 
 /** Local L1 signing configuration. The signer is not loaded when `disableSubmission` is true. */
@@ -100,6 +101,7 @@ export interface CommanderRunOptions {
   leaseTtlMs?: number;
   disableSubmission?: boolean;
   subsidyManager?: string;
+  withdrawalSubsidyManager?: string;
   rewardReceiver?: string;
   minProfit?: string;
   gasSafetyMultiplier?: number;
