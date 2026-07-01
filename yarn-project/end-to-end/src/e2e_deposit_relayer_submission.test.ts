@@ -234,6 +234,9 @@ async function writeRelayerEnvRegistry(
     JSON.stringify(
       {
         schemaVersion: '2',
+        shared: {
+          registry: args.registry,
+        },
         versions: {
           local: {
             current: {
@@ -241,7 +244,7 @@ async function writeRelayerEnvRegistry(
               portal: args.portal,
               l2Token: AztecAddress.ZERO.toString(),
               rollupVersion: String(args.rollupVersion),
-              registry: args.registry,
+              enclaveUrl: '',
               l2SipaBroadcaster: args.sipaBroadcaster,
             },
             history: [],
