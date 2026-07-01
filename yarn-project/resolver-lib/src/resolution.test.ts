@@ -1,12 +1,13 @@
 import { toBigIntBE, toBufferBE } from '@aztec/foundation/bigint-buffer';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
+import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { describe, expect, test } from '@jest/globals';
 
 import { secp256k1 } from './libsecp256k1.js';
-import { computeSharedSecret, deriveRecipientHash, deriveRecoveryAddress } from './resolution.js';
+import { computeSharedSecret, deriveRecoveryAddress } from './resolution.js';
 import { SECP256K1_ORDER, Secp256k1Point } from './secp256k1_point.js';
 
 // Copy of the `valid()` fixture in resolver_circuit/src/main.nr, pinning this implementation
@@ -44,7 +45,7 @@ describe('circuit fixture', () => {
       fixture.day,
       fixture.nonce,
     );
-    const recipientHash = deriveRecipientHash(sharedSecret, AztecAddress.fromBigInt(fixture.userL2Address));
+    const recipientHash = computeRecipientHash(sharedSecret, AztecAddress.fromBigInt(fixture.userL2Address));
     expect(recipientHash.toBigInt()).toBe(fixture.expectedRecipientHash);
   });
 
