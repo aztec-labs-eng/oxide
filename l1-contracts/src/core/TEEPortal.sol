@@ -261,6 +261,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   {
     require($initialized, Errors.TEEPortal__Uninitialized());
     require(!$frozen, Errors.TEEPortal__FrozenPortal());
+    require(_recipientHash != bytes32(0), Errors.TEEPortal__ZeroRecipientHash());
+    require(_amount > 0, Errors.TEEPortal__ZeroAmount());
     require(_amount <= type(uint128).max, Errors.TEEPortal__AmountTooLarge());
     _markUsage(_amount);
 
@@ -734,6 +736,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   ///         owed and calling `release` for the right amount.
   function release(uint256 _amount, address _to) external override(ITippedPortal) {
     require(msg.sender == POOL, Errors.TEEPortal__NotPool());
+    require(_to != address(0), Errors.TEEPortal__ZeroReleaseTarget());
     UNDERLYING.safeTransfer(_to, _amount);
     emit TipReleased(_to, _amount);
   }

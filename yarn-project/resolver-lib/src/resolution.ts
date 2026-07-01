@@ -1,12 +1,11 @@
-// TS mirror of noir-projects/resolver_circuit and oxide_lib/content_hash.nr, pinned by the
-// shared test vector in resolution.test.ts. The shared constants come from the generated source.
+// TS mirror of noir-projects/resolver_circuit, pinned by the shared test vector in
+// resolution.test.ts. The shared constants come from the generated source.
 import { toBufferBE } from '@aztec/foundation/bigint-buffer';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
-import { DOMAIN_MAGIC, DOM_SEP__STEALTH_K, MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { DOM_SEP__STEALTH_K, MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { secp256k1 } from './libsecp256k1.js';
 import { Secp256k1Point } from './secp256k1_point.js';
@@ -48,10 +47,6 @@ export function computeSharedSecret(
   const combinedScalar = secp256k1.privateKeyTweakMul(Buffer.from(resolverPrivateKey), k);
   const sharedPoint = secp256k1.publicKeyTweakMul(userPublicKey.toSec1(), combinedScalar, false);
   return sha256ToField([Buffer.from(sharedPoint.subarray(1, 65))]);
-}
-
-export function deriveRecipientHash(sharedSecret: Fr, recipientL2Address: AztecAddress): Fr {
-  return sha256ToField([DOMAIN_MAGIC, sharedSecret.toBuffer(), recipientL2Address.toBuffer()]);
 }
 
 // Derives a recovery address whose private key that is defined as `userPrivateKey + sharedSecret mod n`, is computable

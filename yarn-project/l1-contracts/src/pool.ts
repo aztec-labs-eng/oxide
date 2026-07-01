@@ -1,10 +1,16 @@
 // High-level wrapper around the Atlatl `Pool` L1 contract.
 import { type ExtendedViemWalletClient, type ViemClient, isExtendedClient } from '@aztec/ethereum/types';
-import type { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
+import { CheckpointNumber, type EpochNumber } from '@aztec/foundation/branded-types';
 import { memoize } from '@aztec/foundation/decorators';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { type GetContractReturnType, type Hex, type TransactionReceipt, getContract } from 'viem';
+import {
+  type GetContractReturnType,
+  type Hex,
+  type TransactionReceipt,
+  type WatchContractEventReturnType,
+  getContract,
+} from 'viem';
 
 import { PoolAbi } from './artifacts.js';
 import { waitForRpcHead } from './rpc_head.js';
@@ -40,6 +46,12 @@ export interface ProverClaim {
   subsidyContext: RewardContext;
 }
 
+export interface FirstProverRecordedEvent {
+  checkpointNumber: CheckpointNumber;
+  prover: EthAddress;
+  l1BlockNumber: bigint;
+}
+
 export class PoolContract {
   public readonly address: EthAddress;
   private readonly pool: GetContractReturnType<typeof PoolAbi, ViemClient>;
@@ -67,6 +79,61 @@ export class PoolContract {
   @memoize
   async outbox(): Promise<EthAddress> {
     return EthAddress.fromString(await this.pool.read.OUTBOX());
+  }
+
+  async firstProver(checkpointNumber: CheckpointNumber): Promise<EthAddress> {
+    return EthAddress.fromString(await this.pool.read.$firstProver([BigInt(checkpointNumber)]));
+  }
+
+  async claimed(portal: EthAddress, epoch: EpochNumber, leafId: bigint): Promise<boolean> {
+    return await this.pool.read.$claimed([portal.toString(), BigInt(epoch), leafId]);
+  }
+
+  async getFirstProverRecordedEvents({
+    prover,
+    checkpointNumber,
+    fromBlock,
+    toBlock,
+  }: {
+    prover?: EthAddress;
+    checkpointNumber?: CheckpointNumber;
+    fromBlock?: bigint;
+    toBlock?: bigint;
+  } = {}): Promise<FirstProverRecordedEvent[]> {
+    const args = {
+      ...(prover ? { prover: prover.toString() } : {}),
+      ...(checkpointNumber !== undefined ? { checkpointNumber: BigInt(checkpointNumber) } : {}),
+    };
+    const logs = await this.pool.getEvents.FirstProverRecorded(args, {
+      fromBlock: fromBlock ?? 'earliest',
+      toBlock: toBlock ?? 'latest',
+      strict: true,
+    });
+    return logs.map(log => ({
+      checkpointNumber: CheckpointNumber.fromBigInt(log.args.checkpointNumber!),
+      prover: EthAddress.fromString(log.args.prover!),
+      l1BlockNumber: log.blockNumber,
+    }));
+  }
+
+  listenToFirstProverRecorded(callback: (args: FirstProverRecordedEvent) => unknown): WatchContractEventReturnType {
+    return this.pool.watchEvent.FirstProverRecorded(
+      {},
+      {
+        onLogs: logs => {
+          for (const log of logs) {
+            const args = log.args;
+            if (args.checkpointNumber !== undefined && args.prover !== undefined) {
+              callback({
+                checkpointNumber: CheckpointNumber.fromBigInt(args.checkpointNumber),
+                prover: EthAddress.fromString(args.prover),
+                l1BlockNumber: log.blockNumber,
+              });
+            }
+          }
+        },
+      },
+    );
   }
 
   /** Bind a Portal to its underlying token so processors can target it through this Pool.
@@ -192,7 +259,7 @@ function toProcessWithdrawalRequestArgs(w: ProcessWithdrawalRequest) {
   };
 }
 
-function toProverClaimArgs(c: ProverClaim) {
+export function toProverClaimArgs(c: ProverClaim) {
   return {
     claimData: c.claimData,
     path: c.path,

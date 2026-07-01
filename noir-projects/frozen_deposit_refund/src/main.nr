@@ -54,6 +54,7 @@ fn main(
     auth_signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 ) -> pub Field {
     assert(processor_tip <= amount, "processor_tip exceeds refund amount");
+    assert(l1_recipient != EthAddress::zero(), "l1_recipient must be non-zero");
 
     // 1. CONSTRAINING MESSAGE WAS PROCESSED AND NOT YET CLAIMED
 
@@ -119,10 +120,11 @@ fn main(
         AztecAddress::compute(l2_recipient_public_keys, l2_recipient_partial_address);
     assert_eq(l2_recipient, derived_recipient, "public keys do not match l2_recipient");
 
-    // 2.2 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to both
-    //     `message_hash` and `l1_recipient` so that the auth signature cannot be replayed.
+    // 2.2 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to
+    //     `message_hash`, `l1_recipient`, and `processor_tip` so the signature cannot be replayed to a different
+    //     destination nor repackaged with an inflated tip.
     let auth_message = poseidon2_hash_with_separator(
-        [message_hash, l1_recipient.to_field()],
+        [message_hash, l1_recipient.to_field(), processor_tip as Field],
         DOM_SEP__FROZEN_DEPOSIT_AUTH,
     );
     let tag_pk: EmbeddedCurvePoint = l2_recipient_public_keys.tpk_m.inner.to_embedded();

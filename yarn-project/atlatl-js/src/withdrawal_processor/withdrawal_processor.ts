@@ -6,8 +6,8 @@ import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
+import { CachedUnitPriceOracle, CachedUnitPriceOracleOptions } from '../price_oracle/cached_unit_price_oracle.js';
 import { BatchPublisher } from './batch_publisher.js';
-import { CachedUnitPriceOracle, CachedUnitPriceOracleOptions } from './cached_unit_price_oracle.js';
 import * as config from './config.js';
 import { PortalJobBuilder } from './portal_job_builder.js';
 import { ProfitableJobManager, ProfitableJobManagerOptions } from './profitable_job_manager.js';
@@ -15,7 +15,7 @@ import { type TxSourceOptions as FullTxSourceOptions, TxSource } from './tx_sour
 import { Binding, PoolGasModel, PortalConfig, PriceOracle, TransactionPolicy } from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
-export type PriceOracleOptions = Partial<CachedUnitPriceOracleOptions>;
+export { CachedUnitPriceOracleOptions };
 export type TxSourceOptions = Partial<Pick<FullTxSourceOptions, 'fromBlock' | 'pollingIntervalMS' | 'log'>>;
 export type ProfitManagerOptions = Partial<Pick<ProfitableJobManagerOptions, 'intervalMs' | 'log'>>;
 
@@ -24,7 +24,7 @@ export interface WithdrawalProcessorCreateOptions {
   poolAddress: EthAddress;
   portals: PortalConfig[];
   priceOracle: PriceOracle;
-  priceOracleOptions?: PriceOracleOptions;
+  priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
   l1Signer: L1SignerSource;
   transactionPolicy?: Partial<TransactionPolicy>;
   poolGasModel?: Partial<PoolGasModel>;
@@ -96,9 +96,13 @@ export class WithdrawalProcessor {
       transactionPolicy,
       priceOracle,
       l1Client: options.l1TxUtils.client,
-      defaultMinBatchProfit: config.BATCHING_POLICY__MIN_BATCH_PROFIT,
-      defaultMinProfitMarginBps: config.BATCHING_POLICY__MIN_PROFIT_MARGIN_BPS,
-      defaultMinProcessorReward: config.BATCHING_POLICY__MIN_PROCESSOR_REWARD,
+      defaultBatchingPolicy: {
+        minProcessorReward: config.BATCHING_POLICY__MIN_PROCESSOR_REWARD,
+        minWithdrawalProfit: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT,
+        minWithdrawalProfitMarginBps: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT_MARGIN_BPS,
+        minBatchProfit: config.BATCHING_POLICY__MIN_BATCH_PROFIT,
+        minBatchProfitMarginBps: config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS,
+      },
       onProfitableBatch: batch => {
         this.publisher.addBatch(batch);
       },

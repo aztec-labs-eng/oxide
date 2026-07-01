@@ -1,6 +1,6 @@
 import type { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { type SipaDeployArgs, type SweepArgs, encodeDeployDeposit, encodeSweep } from '@oxide/l1-contracts';
+import { type SipaDeployArgs, type SweepArgs, encodeDeploySIPAContract, encodeSweep } from '@oxide/l1-contracts';
 
 import type { Address, Hex } from 'viem';
 
@@ -24,7 +24,7 @@ export interface BuildSweepCallParams {
 
 /**
  * Build the sweep transaction. An undeployed SIPA is deployed and swept atomically through Multicall3
- * `aggregate3`; an already-deployed SIPA is swept directly (a second `deployDeposit` would revert on
+ * `aggregate3`; an already-deployed SIPA is swept directly (a second `deploySIPAContract` would revert on
  * the create2 collision). Both sub-calls disallow failure so the batch is all-or-nothing.
  */
 export function buildSweepCall(params: BuildSweepCallParams): SweepCall {
@@ -37,7 +37,7 @@ export function buildSweepCall(params: BuildSweepCallParams): SweepCall {
     {
       target: params.registry.toString(),
       allowFailure: false,
-      callData: encodeDeployDeposit(params.deployArgs),
+      callData: encodeDeploySIPAContract(params.deployArgs),
     },
     { target: params.sipa.toString(), allowFailure: false, callData: sweepData },
   ];

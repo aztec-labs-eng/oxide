@@ -7,8 +7,8 @@ import type { PublicClient } from 'viem';
 
 import { type KnownSIPA, type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
-import { predictSIPAAddress } from './sipa.js';
-import { decodeSipaBroadcastLog, fetchSipaBroadcasterDepositLogs, isSipaBroadcastLog } from './sipa_broadcaster_log.js';
+import { predictSIPA } from './sipa.js';
+import { fetchSipaBroadcastLogs } from './sipa_broadcaster_log.js';
 
 export interface SIPASyncerDeps {
   node: AztecNode;
@@ -49,7 +49,7 @@ export class SIPASyncer {
 
     const provenBlock = await this.deps.node.getProvenBlockNumber();
     const referenceBlock = await (await this.deps.node.getBlockHeader(head))?.hash();
-    const { logs, logOffset } = await fetchSipaBroadcasterDepositLogs(this.deps.node, {
+    const { logs, logOffset } = await fetchSipaBroadcastLogs(this.deps.node, {
       sipaBroadcaster: this.deps.sipaBroadcaster,
       fromBlock,
       provenBlock,
@@ -62,17 +62,14 @@ export class SIPASyncer {
       const pools = await this.deps.resolverReader.inScopePools();
       const indexInTx = new Map<string, number>();
       for (const log of logs) {
-        if (!isSipaBroadcastLog(log.logData)) {
-          continue;
-        }
-        const { recipientHash, recoveryAddress, depositPool, depositFeeStore } = decodeSipaBroadcastLog(log.logData);
+        const { recipientHash, recoveryAddress, depositPool, depositFeeStore } = log;
 
         const match = pools.match(depositPool, depositFeeStore);
         if (!match.inScope) {
           continue;
         }
 
-        const sipa = await predictSIPAAddress(this.deps.publicClient, this.deps.registry, {
+        const sipa = await predictSIPA(this.deps.publicClient, this.deps.registry, {
           recipientHash,
           recoveryAddress,
           rollupVersion: this.deps.rollupVersion,
@@ -94,7 +91,7 @@ export class SIPASyncer {
           rollupVersion: this.deps.rollupVersion,
           depositPool,
           depositFeeStore,
-          depositAddress: sipa,
+          sipa: sipa,
         };
         await this.deps.store.upsertKnownSIPA(known);
         discovered++;

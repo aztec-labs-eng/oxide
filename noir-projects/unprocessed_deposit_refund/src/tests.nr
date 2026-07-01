@@ -13,13 +13,13 @@ fn ts_signature_verifies() {
         y: 0x0e3faf018f2e20f0811785d35bd8491f32e42833ede83ca1a5f3e1975ce7e25e,
     };
     let sig_s = EmbeddedCurveScalar::new(
-        0x9835ac6908f101d51fcafa1f69c3ed90,
-        0x25f68a16e3d5558f41a12400803f7046,
+        0xecf1d200525944a62b733c291abfd8ea,
+        0x1e12bfd027f5c6e224afee69fdc0bf83,
     );
     let sig_e = EmbeddedCurveScalar::new(
-        0x8668cd597813ef859caad71eba780eaf,
-        0x1f72d98406accbe960f28f35c5a85310,
+        0xf5c6c463fd075b7ca71c6787a555d0ef,
+        0x0a6c2e9b1f75ca066e58dbbcad715fc2,
     );
-    let auth_message: Field = 0x2d4696dff604789748f9187ed7154e1cf27a254dfc99bebaaa1797964b9cbfe1;
+    let auth_message: Field = 0x1c80d326abed40cf530721ed43f480ea526ecee5c915a3a76c34da023b5d115e;
     assert_valid_signature(pk, (sig_s, sig_e), auth_message);
 }

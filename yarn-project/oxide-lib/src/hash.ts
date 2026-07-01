@@ -20,7 +20,7 @@ import {
 import { computeAppNullifierHidingKey } from '@aztec/stdlib/keys';
 import { L1Actor, L1ToL2Message, L2Actor } from '@aztec/stdlib/messaging';
 
-import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './content_hash.js';
+import { computeRecipientHash, getClaimContentHash, getWithdrawContentHash } from './content_hash.js';
 import {
   APPROVED_SIGNERS_STORAGE_SLOT,
   BALANCES_STORAGE_SLOT,
@@ -65,7 +65,7 @@ export function computeWithdrawMessageHash(portal: PortalContext, withdrawal: Ou
  * frozen-deposit-refund flows to pin a proof / signature to the exact deposit they refer to.
  */
 export function computeClaimMessageHash(portal: PortalContext, claim: ClaimPreimage): Fr {
-  const recipientHash = computeStealthRecipientHash(claim.messageSecret, claim.recipient);
+  const recipientHash = computeRecipientHash(claim.messageSecret, claim.recipient);
   const contentHash = getClaimContentHash(recipientHash, claim.amount);
   const message = new L1ToL2Message(
     new L1Actor(portal.l1Portal, Number(portal.l1ChainId)),

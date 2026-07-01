@@ -138,27 +138,27 @@ contract ResolutionTest is RegistryTestBase {
   // resolveWithProof
   // ---------------------------------------------------------------------------
 
-  function test_resolveWithProof_returnsDeterministicDepositAddress() public {
+  function test_resolveWithProof_returnsDeterministicSIPA() public {
     Registry.ResolutionPublicInputs memory resolution = _validResolution();
 
     // The Registry must forward the gateway's proof and public inputs to the verifier verbatim.
     vm.expectCall(address(verifier), abi.encodeCall(IVerifier.verify, (PROOF, _serialize(resolution))));
     bytes memory result = registry.resolveWithProof(_response(resolution), abi.encode(NAME_HASH));
-    address depositAddr = abi.decode(result, (address));
+    address sipa = abi.decode(result, (address));
 
     assertEq(
-      depositAddr,
-      registry.predictDepositAddress(
+      sipa,
+      registry.predictSIPA(
         resolution.recipientHash, recoveryAddr, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
       )
     );
 
     // The returned address is where the deposit actually lands.
     assertEq(
-      registry.deployDeposit(
+      registry.deploySIPAContract(
         resolution.recipientHash, recoveryAddr, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
       ),
-      depositAddr
+      sipa
     );
   }
 

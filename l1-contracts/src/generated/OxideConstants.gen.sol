@@ -31,6 +31,7 @@ library OxideConstants {
   bytes32 internal constant TEE_METADATA_DA_TAG = bytes32(0x00453ff5b333f498780c42037544b6a0a4561886207890e10106952b2b868ac9);
   bytes32 internal constant TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG = bytes32(0x00cb3d7f234efeab2a65548e05b7f10c29a4f8896cc19f8699382c673308a059);
   bytes32 internal constant WITHDRAWAL_PUBLISHING_TAG = bytes32(0x0085e74767b01d55b2716ec36164e11a5bda3d9085c63c7058bd61057040517f);
+  bytes32 internal constant SIPA_BROADCAST_TAG = bytes32(0x0007a8d140a8f0d00558b1c437d3bbca03eae9d3aab7f55bde1e5e6c18e369e7);
   bytes32 internal constant DOM_SEP__STEALTH_K = bytes32(0x008b6a41145c2309231109ae29649177a76f92d7df34703281d44018b565e9f3);
   uint32 internal constant MAX_NONCE = 1000000;
   uint128 internal constant N_HI = 0xfffffffffffffffffffffffffffffffe;

@@ -2,8 +2,9 @@
 import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
-import { predictDepositAddress } from '@oxide/l1-contracts';
-import { computeSharedSecret, deriveRecipientHash, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
+import { predictSIPA } from '@oxide/l1-contracts';
+import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeSharedSecret, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
 
@@ -71,7 +72,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   const userPublicKey = new Secp256k1Point(user.stealthPublicKey.x, user.stealthPublicKey.y);
   const userL2Address = AztecAddress.fromString(user.l2Address);
   const sharedSecret = computeSharedSecret(userPublicKey, config.resolverPrivateKey, day, nonce);
-  const recipientHash = bytesToHex(deriveRecipientHash(sharedSecret, userL2Address).toBuffer());
+  const recipientHash = bytesToHex(computeRecipientHash(sharedSecret, userL2Address).toBuffer());
   const recoveryAddress = deriveRecoveryAddress(userPublicKey, sharedSecret).toString() as Address;
 
   // TODO(GK-740): Move proving behind a prover interface (e.g. a Lambda-backed prover) so it scales independently of
@@ -85,7 +86,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     resolverPrivateKey: config.resolverPrivateKey,
   });
 
-  const sipa = await predictDepositAddress(
+  const sipa = await predictSIPA(
     publicClient,
     config.registryAddress,
     recipientHash,
