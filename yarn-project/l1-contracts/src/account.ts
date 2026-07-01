@@ -6,6 +6,7 @@ import {
   concatHex,
   encodeAbiParameters,
   encodeFunctionData,
+  getCreate2Address,
   keccak256,
   pad,
   parseAbiParameters,
@@ -13,7 +14,7 @@ import {
 } from 'viem';
 import { z } from 'zod';
 
-import { OxideAccountAbi, OxideAccountFactoryAbi } from './artifacts.js';
+import { OxideAccountAbi, OxideAccountBytecode, OxideAccountFactoryAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
 import { bytes32Schema } from './zod.js';
 
@@ -63,6 +64,12 @@ export async function predictAccountAddress(
   } as any)) as Address;
 }
 
+/// {@link predictAccountAddress} computed off-chain.
+export function predictAccountAddressLocally(factory: Address, bootstrap: Address): Address {
+  const initCode = concatHex([OxideAccountBytecode, encodeAbiParameters([{ type: 'address' }], [bootstrap])]);
+  return getCreate2Address({ from: factory, salt: pad('0x', { size: 32 }), bytecode: initCode });
+}
+
 /// Deploys the account for `bootstrap`.
 export async function deployAccount(
   walletClient: WalletClient,
@@ -71,7 +78,7 @@ export async function deployAccount(
   bootstrap: Address,
   options: WriteOptions = {},
 ): Promise<{ account: Address } & ContractWriteResult> {
-  const account = await predictAccountAddress(publicClient, factory, bootstrap);
+  const account = predictAccountAddressLocally(factory, bootstrap);
   const txHash = (await walletClient.writeContract({
     address: factory,
     abi: OxideAccountFactoryAbi,

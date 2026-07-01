@@ -95,6 +95,7 @@ export {
 export type { LinkLibraries, LinkReferences } from './deploy/index.js';
 export {
   buildNameClaimTypedData,
+  callResolve,
   encodeDeployDeposit,
   encodeResolve,
   encodeUpdateUserL2Address,
@@ -129,6 +130,7 @@ export {
   type R1KeyArg,
   type WebAuthnAuthArg,
   predictAccountAddress,
+  predictAccountAddressLocally,
   buildUpgradeDigest,
   deployAccount,
   encodeExecuteBatch,
@@ -161,5 +163,5 @@ export {
   getPaymasterHash,
   packPaymasterAndData,
 } from './paymaster.js';
-export { encodeSweep } from './sipa.js';
-export type { SweepArgs } from './sipa.js';
+export { encodeSweep, getSipaSweeps } from './sipa.js';
+export type { SweepArgs, SweepEvent } from './sipa.js';

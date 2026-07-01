@@ -5,19 +5,9 @@ import { createExtendedL1Client } from '@aztec/ethereum/client';
 import { BlockNumber } from '@aztec/foundation/branded-types';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 
-import { OxideTestERC20Abi, RegistryAbi, SIPAAbi } from '@oxide/l1-contracts';
+import { OxideTestERC20Abi, type SweepEvent, getSipaSweeps, resolveName } from '@oxide/l1-contracts';
 
-import {
-  type Hex,
-  type PublicClient,
-  createPublicClient,
-  decodeAbiParameters,
-  encodeFunctionData,
-  http,
-  parseAbi,
-  parseAbiParameters,
-} from 'viem';
-import { namehash } from 'viem/ens';
+import { type Hex, type PublicClient, createPublicClient, http } from 'viem';
 
 import * as env from '../lib/env.js';
 import { withResilientReads } from '../lib/resilient_node.js';
@@ -26,16 +16,11 @@ import { withResilientReads } from '../lib/resilient_node.js';
  * Deposit to a registered name end-to-end (the stealth/SIPA path):
  *   1. CCIP-read-resolve the name on the Registry → a stealth deposit address (SIPA).
  *   2. Mint ERC20 and transfer it to the SIPA.
- *   3. Wait for the resolver-service to notice the funded SIPA and publish the resolution to L2
- *      (observed via the SIPABroadcaster's tagged private log — the "deposit note").
- *   4. Wait for a relayer (run separately) to sweep the SIPA; its `Sweep` event carries the L1→L2 inbox leaf index.
+ *   3. Wait for the resolver-service to notice the funded SIPA and publish the resolution to L2.
+ *   4. Wait for a relayer to sweep the SIPA; its `Sweep` event carries the L1→L2 inbox leaf index.
  *
  *   yarn workspace @oxide/scripts ops:mint-and-deposit <name> <amount>     e.g. alice.oxidedev.eth 1000
  */
-
-// The CCIP `addr(node)` getter the gateway answers — a standard ENS resolver interface (not an oxide
-// contract), so it stays inline; the Registry (`resolve`) and SIPA (`Sweep`) ABIs come from @oxide/l1-contracts.
-const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
 
 // The SIPABroadcaster emits a private log tagged with sha256("depositCreationArgs") when it publishes a
 // resolution to L2 — the note we watch for. The tag is in field[1]; the payload (recipientHash, …) follows.
@@ -48,17 +33,6 @@ const DEPOSIT_TIMEOUT_MS = 30 * 60_000;
 const POLL_MS = 12_000;
 
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
-
-/** DNS-wire-format encode a name (`alice.oxidedev.eth` → 05 'alice' 08 'oxidedev' 03 'eth' 00). */
-function dnsEncode(name: string): Hex {
-  const bytes: number[] = [];
-  for (const label of name.split('.')) {
-    const buf = Buffer.from(label, 'utf8');
-    bytes.push(buf.length, ...buf);
-  }
-  bytes.push(0);
-  return `0x${Buffer.from(bytes).toString('hex')}`;
-}
 
 /**
  * Mint/transfer the test token, padding viem's gas estimate by 50%. The first transfer to a SIPA grows a
@@ -94,14 +68,7 @@ async function main() {
 
   // ── 1. Resolve the name to a stealth deposit address (SIPA) via CCIP-Read ───────────
   console.log(`Resolving ${name} via CCIP-Read on Registry ${registry}...`);
-  const resolveData = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [namehash(name)] });
-  const resolved = (await l1Public.readContract({
-    address: registry,
-    abi: RegistryAbi,
-    functionName: 'resolve',
-    args: [dnsEncode(name), resolveData],
-  })) as Hex;
-  const [sipa] = decodeAbiParameters(parseAbiParameters('address'), resolved);
+  const sipa = await resolveName(l1Public, registry, name);
   console.log(`  → deposit address (SIPA): ${sipa}`);
 
   // Snapshot L1 + L2 positions so we only watch for the events this deposit causes.
@@ -160,23 +127,12 @@ async function waitForPublish(
 }
 
 /** Poll the SIPA's own `Sweep` event — emitted when the relayer sweeps it; `index` is the inbox leaf. */
-async function waitForSweep(
-  client: PublicClient,
-  sipa: Hex,
-  fromBlock: bigint,
-): Promise<{ index: bigint; amount: bigint; blockNumber: bigint }> {
+async function waitForSweep(client: PublicClient, sipa: Hex, fromBlock: bigint): Promise<SweepEvent> {
   const deadline = Date.now() + DEPOSIT_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    const logs = await client.getContractEvents({
-      address: sipa,
-      abi: SIPAAbi,
-      eventName: 'Sweep',
-      fromBlock,
-      toBlock: 'latest',
-    });
-    if (logs.length > 0) {
-      const e = logs[logs.length - 1];
-      return { index: e.args.index!, amount: e.args.amount!, blockNumber: e.blockNumber! };
+    const sweeps = await getSipaSweeps(client, sipa, fromBlock);
+    if (sweeps.length > 0) {
+      return sweeps[sweeps.length - 1];
     }
     await sleep(POLL_MS);
   }

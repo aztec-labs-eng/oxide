@@ -39,6 +39,11 @@ export function registryAddress(): Hex {
   return requireEnv('REGISTRY_ADDRESS') as Hex;
 }
 
+/** OxideAccountFactory — deterministically deploys an account's ERC-4337 smart account from its bootstrap key. */
+export function accountFactoryAddress(): Hex {
+  return requireEnv('ACCOUNT_FACTORY_ADDRESS') as Hex;
+}
+
 export function nitroValidatorAddress(): Hex {
   return requireEnv('NITRO_VALIDATOR_ADDRESS') as Hex;
 }

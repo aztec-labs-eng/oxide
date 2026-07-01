@@ -23,6 +23,7 @@ import {
   isUpgraded,
   packPaymasterAndData,
   predictAccountAddress,
+  predictAccountAddressLocally,
   upgradeToR1,
 } from '@oxide/l1-contracts';
 
@@ -166,6 +167,8 @@ describe('account e2e', () => {
     const account = await deployAndUpgrade(factory, p256R1Key(hashToScalar('account-r1', P256_N)));
 
     expect(account.toLowerCase()).toBe(predicted.toLowerCase());
+    // The RPC-free prediction must match the factory's CREATE2 rule exactly.
+    expect(predictAccountAddressLocally(factory, bootstrap.address).toLowerCase()).toBe(predicted.toLowerCase());
     expect((await getBootstrapOwner(publicClient, account)).toLowerCase()).toBe(bootstrap.address.toLowerCase());
     expect(await isUpgraded(publicClient, account)).toBe(true);
     expect((await getAuthKeys(publicClient, account)).length).toBe(1);

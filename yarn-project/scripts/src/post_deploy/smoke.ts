@@ -18,6 +18,7 @@ import {
 } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { requireEnv } from '../lib/env.js';
+import type { EnvRegistry } from '../lib/env_registry.js';
 import { setupContext } from '../lib/setup.js';
 import { driveUntilL1ToL2Ready } from '../lib/wait_l1_to_l2.js';
 
@@ -265,10 +266,7 @@ async function resolveDeploymentTuple(version: string): Promise<DeploymentTuple>
     throw new Error(`env-registry fetch ${envRegistryUrl} returned HTTP ${res.status}`);
   }
   // portal + l2Token are per-version; token + nitroValidator are env-wide and live in `shared`.
-  const body = (await res.json()) as {
-    shared?: { token?: string; nitroValidator?: string };
-    versions?: Record<string, { current?: { portal?: string; l2Token?: string } }>;
-  };
+  const body = (await res.json()) as Partial<EnvRegistry>;
   const current = body.versions?.[version]?.current;
   if (!current) {
     throw new Error(`env-registry has no versions.${version}.current entry (checked ${envRegistryUrl}).`);

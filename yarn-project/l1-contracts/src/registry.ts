@@ -4,8 +4,13 @@ import {
   type PublicClient,
   type TypedDataDefinition,
   type WalletClient,
+  decodeAbiParameters,
   encodeFunctionData,
+  parseAbi,
+  parseAbiParameters,
+  toHex,
 } from 'viem';
+import { namehash, packetToBytes } from 'viem/ens';
 
 import { RegistryAbi } from './artifacts.js';
 
@@ -133,13 +138,25 @@ export function encodeDeployDeposit(args: SipaDeployArgs): Hex {
   });
 }
 
-export async function resolveName(publicClient: PublicClient, registry: Address, name: Hex, data: Hex): Promise<Hex> {
+/** Low-level ENSIP-10 `resolve(name, data)` */
+export async function callResolve(publicClient: PublicClient, registry: Address, name: Hex, data: Hex): Promise<Hex> {
   return (await publicClient.readContract({
     address: registry,
     abi: RegistryAbi,
     functionName: 'resolve',
     args: [name, data],
   } as any)) as Hex;
+}
+
+/** The standard ENS `addr(node)` getter — the record `resolveName` wraps as the CCIP resolve payload. */
+const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
+
+/** CCIP-resolve `name` to a SIPA address */
+export async function resolveName(publicClient: PublicClient, registry: Address, name: string): Promise<Address> {
+  const data = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [namehash(name)] });
+  const resolved = await callResolve(publicClient, registry, toHex(packetToBytes(name)), data);
+  const [address] = decodeAbiParameters(parseAbiParameters('address'), resolved);
+  return address;
 }
 
 export async function resolveWithProof(

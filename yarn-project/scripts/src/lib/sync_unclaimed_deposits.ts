@@ -2,20 +2,24 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
-import { SIPAAbi, getUser, predictDepositAddress, readResolver } from '@oxide/l1-contracts';
+import {
+  getSipaSweeps,
+  getUser,
+  predictAccountAddressLocally,
+  predictDepositAddress,
+  readResolver,
+} from '@oxide/l1-contracts';
 import { fetchSipaNoteSecrets, registerSipaBroadcaster } from '@oxide/oxide-client/sipa.js';
 import { computeStealthRecipientHash } from '@oxide/oxide-lib/content_hash.js';
 import { deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
-import { type Address, type Hex, createPublicClient, getAbiItem, http } from 'viem';
+import { type Address, type Hex, createPublicClient, http } from 'viem';
 
-import { deriveStealthKey } from './account_keys.js';
+import { deriveBootstrapKey, deriveStealthKey } from './account_keys.js';
 import * as accountStore from './account_store.js';
 import * as env from './env.js';
 import type { ScriptContext } from './setup.js';
-
-const SWEEP_EVENT = getAbiItem({ abi: SIPAAbi, name: 'Sweep' });
 
 /**
  * Rebuild `alias`'s unclaimed-deposit capsules from chain state. The wallet's PXE is ephemeral, so the
@@ -32,21 +36,20 @@ const SWEEP_EVENT = getAbiItem({ abi: SIPAAbi, name: 'Sweep' });
  * deposits already claimed or already recorded, which we treat as terminal skips.
  */
 export async function syncUnclaimedDeposits(ctx: ScriptContext, alias: string): Promise<void> {
-  const stored = accountStore.loadStored(alias);
-  if (!stored.l1Account) {
-    console.log(`  [sync] ${alias} has no registered L1 account; skipping SIPA discovery.`);
-    return;
-  }
-  const recipient = AztecAddress.fromString(stored.address);
+  const { secret, address: recipient } = accountStore.load(alias);
 
   const l1RpcUrl = env.ethereumHost();
   const chain = createEthereumChain([l1RpcUrl], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
   const registry = env.registryAddress();
 
-  const user = await getUser(publicClient, registry, stored.l1Account as Address);
+  // The account's L1 address is the deterministic factory deployment of its bootstrap key; the Registry
+  // record is keyed by it. A zero resolver means no record, so the account holds no SIPA deposits.
+  const bootstrap = deriveBootstrapKey(secret).address;
+  const l1Account = predictAccountAddressLocally(env.accountFactoryAddress(), bootstrap);
+  const user = await getUser(publicClient, registry, l1Account);
   if (/^0x0+$/i.test(user.resolver)) {
-    console.log(`  [sync] ${alias} has no resolver in the Registry; skipping.`);
+    console.log(`  [sync] ${alias} has no Registry record; skipping SIPA discovery.`);
     return;
   }
   const resolver = await readResolver(publicClient, registry, user.resolver);
@@ -63,7 +66,7 @@ export async function syncUnclaimedDeposits(ctx: ScriptContext, alias: string): 
   }
 
   // The recovery address is the recipient's stealth key tweaked by the message secret — both known here.
-  const stealthKey = deriveStealthKey(Fr.fromHexString(stored.secret));
+  const stealthKey = deriveStealthKey(secret);
   const stealthPublicKey = new Secp256k1Point(stealthKey.publicKey.x, stealthKey.publicKey.y);
   const rollupVersion = BigInt(env.requireEnv('ROLLUP_VERSION'));
 
@@ -81,20 +84,19 @@ export async function syncUnclaimedDeposits(ctx: ScriptContext, alias: string): 
       resolver.depositFeeStore,
     );
 
-    const sweeps = await publicClient.getLogs({ address: sipa, event: SWEEP_EVENT, fromBlock: 'earliest' });
+    const sweeps = await getSipaSweeps(publicClient, sipa);
     for (const sweep of sweeps) {
-      const inboxIndex = new Fr(sweep.args.index!);
-      const amount = sweep.args.amount!;
+      const inboxIndex = new Fr(sweep.index);
       try {
         await ctx.l2Token.methods
           // eslint-disable-next-line camelcase
-          .store_unclaimed_deposit(inboxIndex, amount, recipient, { message_secret: messageSecret })
+          .store_unclaimed_deposit(inboxIndex, sweep.amount, recipient, { message_secret: messageSecret })
           .simulate({ from: recipient });
         recorded++;
       } catch (err) {
         // Already claimed, already recorded, or not yet mirrored into L2 state.
         const reason = err instanceof Error ? err.message : String(err);
-        console.log(`  [sync] skipped SIPA ${sipa} (inbox ${sweep.args.index}): ${reason}`);
+        console.log(`  [sync] skipped SIPA ${sipa} (inbox ${sweep.index}): ${reason}`);
       }
     }
   }

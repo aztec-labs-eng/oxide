@@ -12,7 +12,7 @@ import {
   getAccountNonce,
   isUpgraded,
   packedUserOperationSchema,
-  predictAccountAddress,
+  predictAccountAddressLocally,
   readUserAddress,
   userOpToJson,
 } from '@oxide/l1-contracts';
@@ -27,14 +27,13 @@ import * as accountStore from '../lib/account_store.js';
 import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { EnvState } from '../lib/env_state.js';
-import { bytes32, webAuthnSign } from '../lib/webauthn.js';
+import { webAuthnSign } from '../lib/webauthn.js';
 
 /**
- * Register `<alias>.<envDomain>` for an existing account, running the full ERC-4337 dance against the
- * env's account-service:
+ * Register `<alias>.<envDomain>` for an existing account:
  *   1. derive a secp256k1 bootstrap key from the account's master secret,
  *   2. have account-service deploy the smart account + upgrade it to a P-256 WebAuthn (r1) key
- *      (k1-signed handover); store r1 + the stealth key in the account JSON,
+ *      (k1-signed handover),
  *   3. get the domain owner's NameClaim, build the Registry `userSignup` as an `account.execute`
  *      UserOp, have the paymaster sponsor it, r1/WebAuthn-sign it, and submit via the bundler.
  *
@@ -87,7 +86,7 @@ export async function run(): Promise<void> {
   const info = (await getJson(`${base}/bundler/info`)) as { factory: Address; entryPoint: Address };
   const factory = getAddress(info.factory);
   const entryPoint = getAddress(info.entryPoint);
-  const account = await predictAccountAddress(publicClient, factory, bootstrap.address);
+  const account = predictAccountAddressLocally(factory, bootstrap.address);
   log(`L1 smart account: ${account}`);
 
   // 3. Bootstrap (deploy + upgrade to r1) unless already upgraded. `isUpgraded` reads the account
@@ -116,12 +115,6 @@ export async function run(): Promise<void> {
     }
     log('  upgrade confirmed.');
   }
-  accountStore.update(alias, {
-    l1Account: account,
-    r1: { secret: bytes32(r1Scalar), qx: r1Key.qx, qy: r1Key.qy },
-    stealthSecret: bytes32(stealth.scalar),
-  });
-  log(`  stored r1 + stealth key in .accounts/${alias}.json`);
 
   // 4. Register the name (idempotent).
   const name = `${alias}.${ensDomain}`;

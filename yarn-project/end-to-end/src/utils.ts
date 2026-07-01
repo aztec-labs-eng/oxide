@@ -1,4 +1,4 @@
-import { resolveName } from '@oxide/l1-contracts';
+import { callResolve } from '@oxide/l1-contracts';
 import type { R1KeyArg, WebAuthnAuthArg } from '@oxide/l1-contracts';
 
 import { p256 } from '@noble/curves/p256';
@@ -18,7 +18,7 @@ export async function expectOffchainLookup(
   extraData: Hex;
 }> {
   try {
-    await resolveName(publicClient, registry, name, data);
+    await callResolve(publicClient, registry, name, data);
   } catch (err) {
     const decoded = findDecodedError(err);
     if (decoded.errorName !== 'OffchainLookup') {
