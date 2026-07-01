@@ -34,6 +34,7 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_LEASE_TTL_MS',
   'DISABLE_SUBMISSION',
   'OXIDE_RELAYER_SUBSIDY_MANAGER',
+  'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
   'OXIDE_RELAYER_REWARD_RECEIVER',
   'OXIDE_RELAYER_MIN_PROFIT',
   'OXIDE_RELAYER_GAS_SAFETY_MULTIPLIER',
@@ -137,9 +138,15 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--subsidy-manager <address>',
-    description: 'SubsidyManager passed to SIPA.sweep (required to submit deposit sweeps)',
+    description: 'SubsidyManager for deposit sweeps; default for withdrawal batches (required when deposits submit)',
     env: 'OXIDE_RELAYER_SUBSIDY_MANAGER',
     parseVal: value => parseAddress(value, 'subsidy manager'),
+  },
+  {
+    flags: '--withdrawal-subsidy-manager <address>',
+    description: 'SubsidyManager for Pool withdrawal batches (defaults to --subsidy-manager)',
+    env: 'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
+    parseVal: value => parseAddress(value, 'withdrawal subsidy manager'),
   },
   {
     flags: '--reward-receiver <address>',

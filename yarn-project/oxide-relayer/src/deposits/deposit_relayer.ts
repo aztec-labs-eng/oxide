@@ -8,8 +8,8 @@ import { TEEPortalContract } from '@oxide/l1-contracts';
 
 import type { DepositSubmissionConfig, ResolverScope } from '../cli/config.js';
 import type { StateStore } from '../state/types.js';
-import { l1ChainIdToName, l2NetworkName } from './clients.js';
 import { DepositSyncer } from './deposit_syncer.js';
+import { l1ChainIdToName, l2NetworkName } from './l1_utils.js';
 import { ResolverRegistryReader } from './resolver_registry.js';
 import { SIPASyncer } from './sipa_syncer.js';
 import { DepositSweepSubmitter } from './submitter.js';
@@ -35,8 +35,7 @@ export interface DepositRelayerConfig {
 }
 
 /**
- * Deposit-mode poll loop: sync known SIPAs from SIPABroadcaster logs, sync pending sweep targets from balances and
- * transfers, then sweep the due, profitable ones.
+ * Syncs new SIPAs, checks if some deposits are waiting in known SIPAs to be relayed and then relays them.
  */
 export class DepositRelayer {
   private readonly runningPromise: RunningPromise;

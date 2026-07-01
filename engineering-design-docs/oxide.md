@@ -348,6 +348,8 @@ There are then four refund paths for the stuck funds laid out in the following g
 
 ![Flows of funds](./flows_of_funds.svg)
 
+Each refund requires a second authorization factor on top of the proof of stuck funds: a signature under the owner's `tpk_m` over the message, the `l1Recipient`, and the `processorTip`. This binds the destination and the fee into the signed payload, so a bundle handed to an untrusted refund processor cannot be replayed to a different destination nor repackaged with an inflated tip.
+
 #### 1. Unprocessed Deposit Refund
 
 This is for deposits whose L1→L2 message was posted to the inbox but never absorbed into an L2 block before the freeze.
@@ -366,8 +368,7 @@ This refund flow must ensure that the message exists, that it was never absorbed
    Any message at or beyond that index had not yet been pulled into L2 at freeze time.
 
 3. **Recipient authorization.** The TEE and the circuit recompute the deposit's content hash from `(messageSecret, recipient, amount)`, derives the L1→L2 message hash from it, and assert it equals the public-input `messageHash`.
-   It then verifies a signature under a key from the L2 recipient's address preimage over $(\texttt{messageHash}, \texttt{l1Recipient})$.
-   Binding `l1Recipient` into the signed payload prevents anyone who sees the signature from replaying it to a different L1 destination.
+   It then verifies a signature under a key from the L2 recipient's address preimage over $(\texttt{messageHash}, \texttt{l1Recipient}, \texttt{processorTip})$.
 
 With this authorization check a leak of the full message preimage is not enough to steal the funds.
 
@@ -435,14 +436,14 @@ Every piece of input data the circuit, TEE, and portal consume anchors back to o
               │  verifies
               ▼
         signature over
-        H(messageHash, l1Recipient°)
+        H(messageHash, l1Recipient°, processorTip°)
 ```
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
 The two chains descend from different roots. The left chain proves the message exists in the L1 inbox.
 The right chain proves non-absorption.
-The signature branch ties the L2 `recipient` opened from the message preimage to `TPK`, with `l1Recipient` pinned as a public input so the proof cannot be replayed to a different L1 destination.
+The signature branch ties the L2 `recipient` opened from the message preimage to `TPK`, with `l1Recipient` and `processorTip` pinned as public inputs.
 
 #### 2. Frozen Deposit Refund
 
@@ -458,8 +459,8 @@ A Noir circuit and the TEE perform these 3 checks:
 2. **Non-claim.** The circuit derives the per-deposit siloed nullifier that an L2 claim would emit and proves it is absent from the frozen tip's nullifier tree.
    If the deposit had been claimed on L2 before the freeze, that nullifier would exist and the proof would fail.
 
-3. **Recipient authorization.** The circuit and the TEE each verify a signature under a key from the L2 recipient's address preimage over $(\texttt{messageHash}, \texttt{l1Recipient})$.
-   Binding `l1Recipient` into the signed payload prevents anyone who sees the signature from replaying it to a different L1 destination, so a leak of the full deposit message preimage is not enough to steal the funds.
+3. **Recipient authorization.** The circuit and the TEE each verify a signature under a key from the L2 recipient's address preimage over $(\texttt{messageHash}, \texttt{l1Recipient}, \texttt{processorTip})$.
+   A leak of the full deposit message preimage is not enough to steal the funds.
 
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover for them.
 Pinning `l1Portal` to `address(this)` is what closes the cross-portal drain attack: without it, anyone could deploy a contract that pushes a deposit-shaped leaf into the inbox under their own L1 actor, then submit the resulting proof against a victim portal whose escrow they want to drain.
@@ -525,12 +526,12 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
                   │  verifies
                   ▼
             signature over
-            H(messageHash, l1Recipient°)
+            H(messageHash, l1Recipient°, processorTip°)
 ```
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
-The two parallel chains (left: the message sits in the L1→L2 message tree at `messageLeafIndex`; right: its derived nullifier is absent from the nullifier tree) both descend from `blockHeader` and meet at `messageHash`, since the nullifier is just a silo of the same `messageHash` the left chain verified. The signature branch ties the L2 `recipient` opened from the message preimage to `TPK`, with `l1Recipient` pinned as a public input so the proof cannot be replayed to a different L1 destination.
+The two parallel chains (left: the message sits in the L1→L2 message tree at `messageLeafIndex`; right: its derived nullifier is absent from the nullifier tree) both descend from `blockHeader` and meet at `messageHash`, since the nullifier is just a silo of the same `messageHash` the left chain verified. The signature branch ties the L2 `recipient` opened from the message preimage to `TPK`, with `l1Recipient` and `processorTip` pinned as public inputs.
 
 #### 3. Frozen Notes Refund
 
@@ -549,8 +550,8 @@ A Noir circuit and the TEE together perform these four checks (both are anchored
    The circuit and the TEE each sum the verified notes' amounts and assert the result equals the `amount` public input the portal releases.
    Recomputing it on both sides prevents a prover from inflating the payout beyond the face value of the notes actually checked.
 
-4. **Owner authorization.** The circuit and the TEE each verify a per-note signature under a key from the note owner's address preimage over $(\texttt{uniqueNoteHash}, \texttt{l1Recipient})$.
-   Binding `l1Recipient` into the signed payload prevents anyone who learns the note preimage from replaying the refund to a different L1 destination, so a leak of the note material is not enough to steal the funds.
+4. **Owner authorization.** The circuit and the TEE each verify a per-note signature under a key from the note owner's address preimage over $(\texttt{uniqueNoteHash}, \texttt{l1Recipient}, \texttt{processorTip})$.
+   Every per-note signature in a batch binds the same `processorTip`, so the owner authorizes one tip across the whole refund. A leak of the note material is not enough to steal the funds.
 
 The portal pins both `l1Portal` and `frozenArchiveRoot` as public inputs from its own storage rather than trusting the prover, closing the same cross-portal drain attack described in the frozen deposit refund path.
 
@@ -610,14 +611,14 @@ Every piece of input data the circuit and TEE consumes anchors back to `frozenAr
                        │  verifies
                        ▼
               signature over
-              H(uniqueNoteHash, l1Recipient°)
+              H(uniqueNoteHash, l1Recipient°, processorTip°)
 ```
 
 > _Public inputs appear in the diagram either inside a double-line box (`╔═╗`) when they enter at a single point, or inline with a `°` suffix when they participate in multiple derivations._
 
 `amount` is additionally constrained to equal the sum of the input notes' amounts. `chainId` and `rollupVersion` are bound to the proof only for cross-chain / cross-rollup replay protection and do not feed any derivation, so they do not appear in the chain above.
 
-The two parallel chains (left: the note is in the note hash tree; right: its nullifier is not in the nullifier tree) both descend from `blockHeader`. The right chain is only meaningful because `NHK` is forced to be the owner's key. The signature branch reuses the same binding via `TPK`, with `l1Recipient` pinned as a public input so the proof cannot be replayed to a different L1 destination.
+The two parallel chains (left: the note is in the note hash tree; right: its nullifier is not in the nullifier tree) both descend from `blockHeader`. The right chain is only meaningful because `NHK` is forced to be the owner's key. The signature branch reuses the same binding via `TPK`, with `l1Recipient` and `processorTip` pinned as public inputs.
 
 #### 4. Withdrawal Refund
 

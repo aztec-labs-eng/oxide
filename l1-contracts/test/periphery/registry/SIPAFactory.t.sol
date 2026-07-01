@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 import {SIPA} from "@periphery/SIPA.sol";
 import {RegistryTestBase} from "./RegistryTestBase.sol";
 
-contract DepositFactoryTest is RegistryTestBase {
+contract SIPAFactoryTest is RegistryTestBase {
   function testFuzz_deployMatchesPredictionAndWiresImmutables(
     bytes32 recipientHash,
     address recoveryAddress,
@@ -12,8 +12,8 @@ contract DepositFactoryTest is RegistryTestBase {
     address pool,
     address feeStore
   ) public {
-    address predicted = registry.predictDepositAddress(recipientHash, recoveryAddress, rollupVersion, pool, feeStore);
-    address deployed = registry.deployDeposit(recipientHash, recoveryAddress, rollupVersion, pool, feeStore);
+    address predicted = registry.predictSIPA(recipientHash, recoveryAddress, rollupVersion, pool, feeStore);
+    address deployed = registry.deploySIPAContract(recipientHash, recoveryAddress, rollupVersion, pool, feeStore);
 
     assertEq(deployed, predicted);
     assertGt(deployed.code.length, 0);
@@ -32,44 +32,36 @@ contract DepositFactoryTest is RegistryTestBase {
     bytes32 recipientHash = keccak256("recipient-hash");
     address recovery = makeAddr("recovery");
 
-    registry.deployDeposit(recipientHash, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
+    registry.deploySIPAContract(recipientHash, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
 
     vm.expectRevert();
-    registry.deployDeposit(recipientHash, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
+    registry.deploySIPAContract(recipientHash, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
   }
 
   // Every constructor argument feeds the init-code hash, so changing any one must move the address.
   function test_eachParamChangesAddress() public {
     bytes32 recipientHash = keccak256("recipient-hash");
     address recovery = makeAddr("recovery");
-    address base = registry.predictDepositAddress(
-      recipientHash, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
-    );
+    address base =
+      registry.predictSIPA(recipientHash, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
 
     assertNotEq(
-      registry.predictDepositAddress(
+      registry.predictSIPA(
         keccak256("other"), recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
       ),
       base
     );
     assertNotEq(
-      registry.predictDepositAddress(
-        recipientHash, address(1), ROLLUP_VERSION, address(depositPool), address(depositFeeStore)
-      ),
+      registry.predictSIPA(recipientHash, address(1), ROLLUP_VERSION, address(depositPool), address(depositFeeStore)),
       base
     );
     assertNotEq(
-      registry.predictDepositAddress(
-        recipientHash, recovery, ROLLUP_VERSION + 1, address(depositPool), address(depositFeeStore)
-      ),
+      registry.predictSIPA(recipientHash, recovery, ROLLUP_VERSION + 1, address(depositPool), address(depositFeeStore)),
       base
     );
     assertNotEq(
-      registry.predictDepositAddress(recipientHash, recovery, ROLLUP_VERSION, address(1), address(depositFeeStore)),
-      base
+      registry.predictSIPA(recipientHash, recovery, ROLLUP_VERSION, address(1), address(depositFeeStore)), base
     );
-    assertNotEq(
-      registry.predictDepositAddress(recipientHash, recovery, ROLLUP_VERSION, address(depositPool), address(1)), base
-    );
+    assertNotEq(registry.predictSIPA(recipientHash, recovery, ROLLUP_VERSION, address(depositPool), address(1)), base);
   }
 }

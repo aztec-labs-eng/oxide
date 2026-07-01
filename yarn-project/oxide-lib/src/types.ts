@@ -22,6 +22,7 @@ import { BlockHeader, TxEffect } from '@aztec/stdlib/tx';
 import { z } from 'zod';
 
 import { P256PublicKey } from './encryption.js';
+import { MAX_FROZEN_NOTES_PER_REFUND } from './oxide_constants.gen.js';
 
 export { P256PublicKey } from './encryption.js';
 
@@ -42,6 +43,19 @@ const buffer32Schema = z
 // ---------------------------------------------------------------------------
 
 const archiveMembershipWitnessSchema = MembershipWitness.schemaFor(ARCHIVE_HEIGHT);
+
+// Length-checks an array before validating its elements.
+//
+// A crafted request with a huge array of invalid entries would otherwise make Zod build one issue per element — an
+// amplification vector that can crash the enclave.
+function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: string) {
+  return z.preprocess(value => {
+    if (Array.isArray(value) && value.length > max) {
+      throw new Error(`${field} has ${value.length} entries, exceeds max ${max}`);
+    }
+    return value;
+  }, z.array(element));
+}
 
 // SpongeBlob has no static .schema in @aztec/blob-lib and no `toJSON`, so jsonStringify emits
 // its enumerable fields. Mirror that shape in Zod and reconstruct the class instances on parse.
@@ -234,7 +248,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
  * An L1 -> L2 deposit the TEE is asked to credit into a created note.
  *
  * `recipient`/`amount`/`messageSecret` are the claim() preimage; the TEE rebuilds the
- * stealth recipient hash + claim content hash from them and proves the resulting
+ * recipient hash + claim content hash from them and proves the resulting
  * message hash was inserted into the inbox via membership in the L1->L2 message tree
  * rooted in the operation's anchor block header.
  */
@@ -315,10 +329,10 @@ export interface TokenOperation {
 export const TokenOperationSchema = zodFor<TokenOperation>()(
   z.object({
     anchorBlockHeader: BlockHeader.schema,
-    spentNotes: z.array(SpendValidationDataSchema),
-    createdNotes: z.array(NoteDataSchema),
-    deposits: z.array(DepositClaimSchema),
-    withdrawals: z.array(OutboxWithdrawalSchema),
+    spentNotes: boundedArray(SpendValidationDataSchema, MAX_NULLIFIERS_PER_TX, 'spentNotes'),
+    createdNotes: boundedArray(NoteDataSchema, MAX_NOTE_HASHES_PER_TX, 'createdNotes'),
+    deposits: boundedArray(DepositClaimSchema, MAX_NULLIFIERS_PER_TX, 'deposits'),
+    withdrawals: boundedArray(OutboxWithdrawalSchema, MAX_L2_TO_L1_MSGS_PER_TX, 'withdrawals'),
   }),
 );
 
@@ -444,11 +458,15 @@ export interface FrozenNotesRefundFinalizationInput extends FrozenAnchorInput {
 export const FrozenNotesRefundFinalizationInputSchema = zodFor<FrozenNotesRefundFinalizationInput>()(
   z.object({
     ...frozenAnchorInputSchemaShape,
-    notes: z.array(SpendValidationDataSchema),
+    notes: boundedArray(SpendValidationDataSchema, MAX_FROZEN_NOTES_PER_REFUND, 'notes'),
     l1Recipient: EthAddress.schema,
     processorTip: schemas.BigInt,
-    lowNullifierMembershipWitnesses: z.array(NullifierMembershipWitness.schema),
-    authSignatures: z.array(GrumpkinPoseidonSignatureSchema),
+    lowNullifierMembershipWitnesses: boundedArray(
+      NullifierMembershipWitness.schema,
+      MAX_FROZEN_NOTES_PER_REFUND,
+      'lowNullifierMembershipWitnesses',
+    ),
+    authSignatures: boundedArray(GrumpkinPoseidonSignatureSchema, MAX_FROZEN_NOTES_PER_REFUND, 'authSignatures'),
   }),
 );
 

@@ -129,11 +129,10 @@ export interface SipaDeployArgs {
   depositFeeStore: Address;
 }
 
-/** `Registry.deployDeposit(...)` calldata that deploys the create2 SIPA. */
-export function encodeDeployDeposit(args: SipaDeployArgs): Hex {
+export function encodeDeploySIPAContract(args: SipaDeployArgs): Hex {
   return encodeFunctionData({
     abi: RegistryAbi,
-    functionName: 'deployDeposit',
+    functionName: 'deploySIPAContract',
     args: [args.recipientHash, args.recoveryAddress, args.rollupVersion, args.depositPool, args.depositFeeStore],
   });
 }
@@ -173,8 +172,7 @@ export async function resolveWithProof(
   } as any)) as Hex;
 }
 
-// TODO(benesjan): rename to predictSIPA
-export async function predictDepositAddress(
+export async function predictSIPA(
   publicClient: PublicClient,
   registry: Address,
   recipientHash: Hex,
@@ -186,7 +184,7 @@ export async function predictDepositAddress(
   return (await publicClient.readContract({
     address: registry,
     abi: RegistryAbi,
-    functionName: 'predictDepositAddress',
+    functionName: 'predictSIPA',
     args: [recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore],
   } as any)) as Address;
 }

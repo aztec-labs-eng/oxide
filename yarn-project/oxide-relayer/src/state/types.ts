@@ -29,6 +29,7 @@ export type TxAttemptStatus = (typeof TX_ATTEMPT_STATUSES)[number];
 export const LogCursorSources = {
   sipaBroadcaster: 'sipaBroadcaster',
   l1TransferDiscovery: 'l1TransferDiscovery',
+  withdrawalDiscovery: 'withdrawalDiscovery',
 } as const;
 export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSources];
 
@@ -79,26 +80,26 @@ export interface KnownSIPA {
   sipaBroadcaster: AztecAddress;
   l2LogId: string;
   resolver?: EthAddress;
-  /** Stealth recipient commitment (bytes32), not an address. */
+  /** Recipient commitment (bytes32), not an address. */
   recipientHash: Buffer32;
   recoveryAddress: EthAddress;
   rollupVersion: bigint;
   depositPool: EthAddress;
   depositFeeStore: EthAddress;
-  depositAddress: EthAddress;
+  sipa: EthAddress;
   createdAt?: Date;
   updatedAt?: Date;
 }
 
 /**
- * One pending sweep target. The operational work item is keyed by `(depositAddress, token)` because a SIPA sweep drains
+ * One pending sweep target. The operational work item is keyed by `(sipa, token)` because a SIPA sweep drains
  * the whole token balance, regardless of which transfer or balance check made the target visible.
  *
  * The row holds no balance/reward/profitability data; those values are loaded from chain each time the relayer evaluates
  * the sweep.
  */
 export interface PendingSIPASweep {
-  depositAddress: EthAddress;
+  sipa: EthAddress;
   /** Token observed at the SIPA and passed to `sweep(token, relayer)`. */
   token: EthAddress;
   lastCheckedAt?: Date;
@@ -108,9 +109,9 @@ export interface PendingSIPASweep {
   updatedAt?: Date;
 }
 
-/** A sweep resolves a `(depositAddress, token)` pair, not an individual transfer. */
+/** A sweep resolves a `(sipa, token)` pair, not an individual transfer. */
 export interface PendingSIPASweepTarget {
-  depositAddress: EthAddress;
+  sipa: EthAddress;
   token: EthAddress;
 }
 
@@ -140,7 +141,7 @@ export interface PendingSIPASweepFilter {
 export interface SIPASweepTrigger {
   triggerId: string;
   source: SIPASweepTriggerSource;
-  depositAddress: EthAddress;
+  sipa: EthAddress;
   token: EthAddress;
   chainId: bigint;
   block?: bigint;
@@ -205,7 +206,7 @@ export interface StateStore {
   upsertL2Cursor(cursor: L2LogCursor): Promise<void>;
   getL2Cursor(key: Pick<L2LogCursor, 'source' | 'networkName' | 'address'>): Promise<L2LogCursor | undefined>;
   upsertKnownSIPA(sipa: KnownSIPA): Promise<void>;
-  getKnownSIPA(depositAddress: EthAddress): Promise<KnownSIPA | undefined>;
+  getKnownSIPA(sipa: EthAddress): Promise<KnownSIPA | undefined>;
   listKnownSIPAs(): Promise<KnownSIPA[]>;
   upsertPendingSIPASweep(sweep: PendingSIPASweep, opts?: UpsertPendingSIPASweepOptions): Promise<void>;
   getPendingSIPASweep(target: PendingSIPASweepTarget): Promise<PendingSIPASweep | undefined>;

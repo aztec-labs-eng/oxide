@@ -1,25 +1,8 @@
 /**
- * Grumpkin-Schnorr-Poseidon2 signer for the refund circuits' second authorization factor.
+ * Grumpkin-Schnorr-Poseidon2 signer for the refund circuits' second authorization factor. See the
+ * "Recovering stuck funds" section of engineering-design-docs/oxide.md for the refund authorization model.
  *
- * All three refund Noir circuits require, alongside their main witness, a signature under the
- * relevant address's master tagging public key (`tpk_m`) over a digest binding the asset being
- * escaped and the L1 recipient:
- *
- *   - `frozen_notes_refund/src/main.nr` signs `[unique_note_hash, l1Recipient]` under each
- *     note owner's `tpk_m`, with separator `DOM_SEP__FROZEN_NOTES_AUTH`.
- *   - `frozen_deposit_refund/src/main.nr` signs `[messageHash, l1Recipient]` under the deposit
- *     recipient's `tpk_m`, with separator `DOM_SEP__FROZEN_DEPOSIT_AUTH`.
- *   - `unprocessed_deposit_refund/src/main.nr` signs `[messageHash, l1Recipient]` under the
- *     deposit recipient's `tpk_m`, with separator `DOM_SEP__UNPROCESSED_DEPOSIT_AUTH`.
- *
- * This module mirrors the in-circuit challenge construction exactly so that signatures generated
- * here verify under `noir-lang/schnorr` v0.4.0's `assert_valid_signature`.
- *
- * Challenge construction (mirrors noir-lang/schnorr v0.4.0):
- *   auth_message = poseidon2_hash_with_separator([...], DOM_SEP__<flow>)
- *   R = k * G                                  (k random, nonzero)
- *   e = poseidon2_hash([SCHNORR_CHALLENGE_DST, R.x, PK.x, PK.y, auth_message])
- *   s = k - e * sk   (mod grumpkin scalar order)
+ * This module mirrors the in-circuit challenge construction exactly so that signatures generated here verify there.
  */
 import { Grumpkin } from '@aztec/foundation/crypto/grumpkin';
 import { poseidon2Hash } from '@aztec/foundation/crypto/poseidon';
@@ -50,14 +33,16 @@ const SCHNORR_CHALLENGE_DST = Fr.fromString('0x024c76938ed06b8ec1d9094b1013d190b
  * @param publicKey  - The owner's master tagging public key (`tpk_m`), used in the challenge hash.
  * @param uniqueNoteHash - The note's unique note hash (== `provenNoteHash` for settled notes).
  * @param l1Recipient - The L1 address the refund will pay out to.
+ * @param processorTip - The tip the refund will pay the processor.
  */
 export async function signFrozenNotesRefundAuth(
   privateKey: GrumpkinScalar,
   publicKey: Point,
   uniqueNoteHash: Fr,
   l1Recipient: EthAddress,
+  processorTip: bigint,
 ): Promise<GrumpkinPoseidonSignature> {
-  const authMessage = await computeFrozenNotesRefundAuthMessage(uniqueNoteHash, l1Recipient);
+  const authMessage = await computeFrozenNotesRefundAuthMessage(uniqueNoteHash, l1Recipient, processorTip);
   return signGrumpkinSchnorrPoseidon(privateKey, publicKey, authMessage);
 }
 
@@ -69,14 +54,16 @@ export async function signFrozenNotesRefundAuth(
  * @param publicKey  - The L2 recipient's master tagging public key (`tpk_m`), used in the challenge hash.
  * @param messageHash - The deposit's L1->L2 message hash (matches what the circuit recomputes).
  * @param l1Recipient - The L1 address the refund will pay out to.
+ * @param processorTip - The tip the refund will pay the processor.
  */
 export async function signFrozenDepositRefundAuth(
   privateKey: GrumpkinScalar,
   publicKey: Point,
   messageHash: Fr,
   l1Recipient: EthAddress,
+  processorTip: bigint,
 ): Promise<GrumpkinPoseidonSignature> {
-  const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, l1Recipient);
+  const authMessage = await computeFrozenDepositRefundAuthMessage(messageHash, l1Recipient, processorTip);
   return signGrumpkinSchnorrPoseidon(privateKey, publicKey, authMessage);
 }
 
@@ -88,14 +75,16 @@ export async function signFrozenDepositRefundAuth(
  * @param publicKey  - The L2 recipient's master tagging public key (`tpk_m`), used in the challenge hash.
  * @param messageHash - The deposit's L1->L2 message hash (matches what the circuit recomputes).
  * @param l1Recipient - The L1 address the refund will pay out to.
+ * @param processorTip - The tip the refund will pay the processor.
  */
 export async function signUnprocessedDepositRefundAuth(
   privateKey: GrumpkinScalar,
   publicKey: Point,
   messageHash: Fr,
   l1Recipient: EthAddress,
+  processorTip: bigint,
 ): Promise<GrumpkinPoseidonSignature> {
-  const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, l1Recipient);
+  const authMessage = await computeUnprocessedDepositRefundAuthMessage(messageHash, l1Recipient, processorTip);
   return signGrumpkinSchnorrPoseidon(privateKey, publicKey, authMessage);
 }
 
@@ -104,6 +93,12 @@ export async function signUnprocessedDepositRefundAuth(
  * `privateKey`, matching the noir-lang/schnorr v0.4.0 verifier. Callers should build their own
  * `authMessage` via a domain-separated Poseidon2 hash so that signatures from different flows are
  * not cross-compatible.
+ *
+ * Challenge construction (mirrors noir-lang/schnorr v0.4.0):
+ *   auth_message = poseidon2_hash_with_separator([...], DOM_SEP__<flow>)
+ *   R = k * G                                  (k random, nonzero)
+ *   e = poseidon2_hash([SCHNORR_CHALLENGE_DST, R.x, PK.x, PK.y, auth_message])
+ *   s = k - e * sk   (mod grumpkin scalar order)
  */
 async function signGrumpkinSchnorrPoseidon(
   privateKey: GrumpkinScalar,

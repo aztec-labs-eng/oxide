@@ -41,6 +41,15 @@ unconstrained fn withdraw_over_cap_is_rejected() {
     let (env, token, alice, _bob) = setup();
     let _ = env.call_private(
         alice,
-        AssertedToken::at(token).withdraw(alice, EthAddress::zero(), OVER_CAP, 0, 0),
+        AssertedToken::at(token).withdraw(alice, EthAddress::from_field(1), OVER_CAP, 0, 0),
+    );
+}
+
+#[test(should_fail_with = "withdraw recipient zero")]
+unconstrained fn withdraw_zero_recipient_is_rejected() {
+    let (env, token, alice, _bob) = setup();
+    let _ = env.call_private(
+        alice,
+        AssertedToken::at(token).withdraw(alice, EthAddress::zero(), 1, 0, 0),
     );
 }

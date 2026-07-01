@@ -96,7 +96,7 @@ export type { LinkLibraries, LinkReferences } from './deploy/index.js';
 export {
   buildNameClaimTypedData,
   callResolve,
-  encodeDeployDeposit,
+  encodeDeploySIPAContract,
   encodeResolve,
   encodeUpdateUserL2Address,
   encodeUpdateUserNameHash,
@@ -104,7 +104,7 @@ export {
   encodeUpdateUserStealthPublicKey,
   encodeUserSignup,
   getUser,
-  predictDepositAddress,
+  predictSIPA,
   readResolver,
   readUserAddress,
   resolverSignup,

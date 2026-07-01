@@ -1,7 +1,7 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import type { Fr } from '@aztec/aztec.js/fields';
 
-import { predictDepositAddress } from '@oxide/l1-contracts';
+import { predictSIPA as predictSIPAFromRegistry } from '@oxide/l1-contracts';
 
 import type { PublicClient } from 'viem';
 
@@ -13,13 +13,12 @@ export interface SIPAConstructorArgs {
   depositFeeStore: EthAddress;
 }
 
-/** The counterfactual create2 SIPA address for a deposit, via the registry's view. */
-export async function predictSIPAAddress(
+export async function predictSIPA(
   publicClient: PublicClient,
   registry: EthAddress,
   args: SIPAConstructorArgs,
 ): Promise<EthAddress> {
-  const address = await predictDepositAddress(
+  const address = await predictSIPAFromRegistry(
     publicClient,
     registry.toString(),
     args.recipientHash.toString(),

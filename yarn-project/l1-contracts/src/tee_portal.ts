@@ -457,7 +457,7 @@ export class TEEPortalContract {
   }
 
   /**
-   * Lock `amount` of underlying ERC20 in the portal under stealth recipient `recipientHash` and
+   * Lock `amount` of underlying ERC20 in the portal under `recipientHash` and
    * enqueue an L1 -> L2 claim message. The decoded `Deposit` event is returned only when
    * `waitForReceipt: true`.
    */

@@ -8,7 +8,9 @@ yarn ops:*  ──HTTP/HPKE──▶  proxy (Node) ──VSOCK──▶  enclave
             ◀──HTTP/HPKE───┘                ◀────────┘
 ```
 
-The EC2 carries only `nitro-cli`, Docker, Node, and a tiny stdlib-only HTTP→VSOCK proxy. **No `@aztec` deps land on the EC2.** The operator can read every file on the box and still learn nothing about clients' requests because they're HPKE-sealed by the time they hit the proxy.
+The EC2 carries only `nitro-cli`, Docker, Node, and a tiny stdlib-only HTTP→VSOCK proxy. **No `@aztec` deps land on the EC2.** The operator can read every file on the box and still learn nothing about the *contents* of clients' requests because they're HPKE-sealed by the time they hit the proxy.
+
+HPKE hides content, not length, so the operator can read each request/response *byte size* off the plain-HTTP wire. Response size scales with array counts (created notes, withdrawals, spent+deposit nullifiers), so the operator can fingerprint the operation type and recover those counts. This is acceptable: the same counts are public in the eventual L2 tx effects, so the size oracle reveals nothing the chain doesn't already publish. No application-layer padding is applied.
 
 This directory is the host-side staging toolkit the deploy drives over SSM: `lib.sh` (SSM orchestration helpers), `host_stage.sh` (turns a pushed image into a running enclave on the host), and the three systemd units.
 

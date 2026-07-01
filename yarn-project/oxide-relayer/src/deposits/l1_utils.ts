@@ -2,7 +2,7 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 import { getPublicClient as createPublicClient } from '@aztec/ethereum/client';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
-/** Read-only L1 client for deposit watchers; chain id comes from the node and must match the RPC. */
+/** Read-only L1 client; L1 chain id from the aztec node must match `l1RpcUrl` chain id. */
 export async function getL1PublicClient(
   l1RpcUrl: string,
   node: AztecNode,

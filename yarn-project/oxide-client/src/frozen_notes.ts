@@ -48,8 +48,11 @@ export async function getRefundableFrozenNotes(
   }
 
   const seedCapsule = buildSeedCapsule(contract.address);
+  // The recipient doesn't affect which notes get nullified, so any non-zero placeholder works here — `withdraw`
+  // rejects the zero recipient.
+  const arbitraryRecipient = EthAddress.fromNumber(1);
   const simulation = await contract.methods
-    .withdraw(owner, EthAddress.ZERO, balance, 0n, 0n)
+    .withdraw(owner, arbitraryRecipient, balance, 0n, 0n)
     .with({ capsules: [seedCapsule] })
     .simulate({ from: owner });
 
@@ -144,6 +147,7 @@ export async function buildFrozenNotesRefundProof(
         spendMetadata[i]!.ownerAddressPreimage.publicKeys.masterTaggingPublicKey,
         note.provenNoteHash,
         args.l1Recipient,
+        args.processorTip,
       ),
     ),
   );

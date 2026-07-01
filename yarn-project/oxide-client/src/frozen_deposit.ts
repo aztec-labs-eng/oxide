@@ -50,7 +50,7 @@ export async function buildFrozenDepositRefundProof(
     processorTip: bigint;
     /** Stealth secret the depositor passed at deposit time. */
     messageSecret: Fr;
-    /** L2 recipient bound into the deposit's stealth recipient hash. */
+    /** L2 recipient bound into the deposit's recipient hash. */
     l2Recipient: AztecAddress;
     /**
      * `l2Recipient`'s full address preimage (publicKeys + partialAddress). The circuit asserts
@@ -149,6 +149,7 @@ export async function buildFrozenDepositRefundProof(
     args.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey,
     messageHash,
     args.l1Recipient,
+    args.processorTip,
   );
 
   // 5. TEE attestation. The signer rebinds {l1Portal, l2Portal, chainId, rollupVersion} from its

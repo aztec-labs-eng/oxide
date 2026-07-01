@@ -1,4 +1,4 @@
 //! Shared primitives for Oxide.
 
 pub mod constants;
-pub mod content_hash;
+pub mod recipient_hash;

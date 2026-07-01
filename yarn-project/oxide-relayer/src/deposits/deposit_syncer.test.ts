@@ -24,7 +24,7 @@ const KNOWN_SIPA: KnownSIPA = {
   rollupVersion: 4n,
   depositPool: EthAddress.random(),
   depositFeeStore: EthAddress.random(),
-  depositAddress: SIPA,
+  sipa: SIPA,
 };
 
 function transfer(to: string, txHash: string, logIndex: number, blockNumber: bigint) {
@@ -91,10 +91,10 @@ describe('DepositSyncer', () => {
       const sweeps = await store.listPendingSIPASweeps();
       expect(sweeps).toHaveLength(1);
       expect(sweeps[0]).toMatchObject({
-        depositAddress: SIPA,
+        sipa: SIPA,
         token: TOKEN,
       });
-      await expect(store.listSIPASweepTriggers({ depositAddress: SIPA, token: TOKEN })).resolves.toMatchObject([
+      await expect(store.listSIPASweepTriggers({ sipa: SIPA, token: TOKEN })).resolves.toMatchObject([
         { source: 'balance', balance: 42n },
       ]);
       expect(client.getContractEvents).not.toHaveBeenCalled();
@@ -153,8 +153,8 @@ describe('DepositSyncer', () => {
 
       const sweeps = await store.listPendingSIPASweeps();
       expect(sweeps).toHaveLength(1);
-      expect(sweeps[0]).toMatchObject({ depositAddress: SIPA, token: TOKEN });
-      await expect(store.listSIPASweepTriggers({ depositAddress: SIPA, token: TOKEN })).resolves.toMatchObject([
+      expect(sweeps[0]).toMatchObject({ sipa: SIPA, token: TOKEN });
+      await expect(store.listSIPASweepTriggers({ sipa: SIPA, token: TOKEN })).resolves.toMatchObject([
         { source: 'transfer', block: 11n, txHash: `0x${'ab'.repeat(32)}`, logIndex: 0 },
       ]);
       expect(client.getContractEvents).toHaveBeenCalledWith(expect.objectContaining({ fromBlock: 11n, toBlock: 12n }));
@@ -172,9 +172,9 @@ describe('DepositSyncer', () => {
   it('wakes a backed-off target on a later forward transfer', async () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);
-      await store.upsertPendingSIPASweep({ depositAddress: SIPA, token: TOKEN });
+      await store.upsertPendingSIPASweep({ sipa: SIPA, token: TOKEN });
       await store.updatePendingSIPASweepRetry(
-        { depositAddress: SIPA, token: TOKEN },
+        { sipa: SIPA, token: TOKEN },
         { nextCheckAt: new Date('2026-06-16T00:05:00.000Z'), lastReason: 'unprofitable' },
       );
       await store.upsertL1Cursor({
@@ -193,11 +193,11 @@ describe('DepositSyncer', () => {
         networkName: 'anvil',
       }).runOnce();
 
-      await expect(store.getPendingSIPASweep({ depositAddress: SIPA, token: TOKEN })).resolves.toMatchObject({
+      await expect(store.getPendingSIPASweep({ sipa: SIPA, token: TOKEN })).resolves.toMatchObject({
         nextCheckAt: undefined,
         lastReason: undefined,
       });
-      await expect(store.listSIPASweepTriggers({ depositAddress: SIPA, token: TOKEN })).resolves.toMatchObject([
+      await expect(store.listSIPASweepTriggers({ sipa: SIPA, token: TOKEN })).resolves.toMatchObject([
         { source: 'transfer', block: 11n, txHash: `0x${'ab'.repeat(32)}`, logIndex: 0 },
       ]);
     });
