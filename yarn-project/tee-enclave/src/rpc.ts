@@ -219,10 +219,10 @@ function sendErrorAndClose(socket: net.Socket, err: unknown): void {
 }
 
 /**
- * Log dispatch errors to stderr so the enclave's journalctl shows them. Without this, errors just get encoded into
- * the response envelope and the enclave looks idle from the host.
+ * Log dispatch errors to stderr so the enclave's journalctl shows them.
  *
- * Stack traces are emitted because it's a useful info and there is no private info in them.
+ * The error message can embed private info (balance amounts, refund `l2Recipient`); safe to log only because
+ * production seals enclave stderr in the Nitro VM.
  */
 function logEnclaveError(stage: string, err: unknown): void {
   const e = err instanceof Error ? err : new Error(String(err));
