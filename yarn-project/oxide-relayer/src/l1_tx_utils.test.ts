@@ -1,5 +1,6 @@
 import { type GasPrice, type L1TxRequest, type L1TxState, L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { EthAddress } from '@aztec/foundation/eth-address';
+import { sleep } from '@aztec/foundation/sleep';
 
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import type { Hex } from 'viem';
@@ -43,10 +44,6 @@ describe('RelayerL1TxUtils enqueueSend', () => {
     return new RelayerL1TxUtils({} as any, EthAddress.random(), signer, undefined, undefined, {}, false, undefined);
   }
 
-  /**
-   * Fake base `sendTransaction` that mirrors the upstream shape: read the current chain nonce,
-   * yield to the event loop (as `sendRawTransaction` would), then increment.
-   */
   function stubBaseSendTransaction(): { calls: number[]; inFlight: () => number; maxInFlight: () => number } {
     const nonces: number[] = [];
     let chainNonce = 0;
@@ -57,8 +54,8 @@ describe('RelayerL1TxUtils enqueueSend', () => {
       inFlight++;
       maxInFlight = Math.max(maxInFlight, inFlight);
       const nonce = chainNonce;
-      await Promise.resolve();
-      await Promise.resolve();
+      // Without a pause here, the test passes even if enqueueSend is removed.
+      await sleep(0);
       chainNonce = nonce + 1;
       nonces.push(nonce);
       inFlight--;
