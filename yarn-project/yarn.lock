@@ -5304,6 +5304,7 @@ __metadata:
     "@aztec/foundation": "npm:4.3.0"
     "@aztec/stdlib": "npm:4.3.0"
     "@oxide/l1-contracts": "workspace:^"
+    "@oxide/noir-contracts.js": "workspace:^"
     "@oxide/oxide-lib": "workspace:^"
     "@oxide/refund-proof": "workspace:^"
     "@types/node": "npm:^22.15.17"

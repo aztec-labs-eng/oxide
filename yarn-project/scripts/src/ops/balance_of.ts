@@ -1,4 +1,5 @@
 import { setupContext } from '../lib/setup.js';
+import { syncUnclaimedDeposits } from '../lib/sync_unclaimed_deposits.js';
 
 async function main() {
   const alias = process.argv[2];
@@ -6,10 +7,11 @@ async function main() {
     throw new Error('Usage: yarn workspace @oxide/scripts ops:balance-of <alias>');
   }
 
-  const { accounts, l2Token } = await setupContext({ aliases: [alias], l2Token: true });
-  const account = accounts[alias];
+  const ctx = await setupContext({ aliases: [alias], l2Token: true });
+  await syncUnclaimedDeposits(ctx, alias);
+  const account = ctx.accounts[alias];
 
-  const { result } = await l2Token.methods.balance_of_private(account.address).simulate({ from: account.address });
+  const { result } = await ctx.l2Token.methods.balance_of_private(account.address).simulate({ from: account.address });
   console.log(`${alias} (${account.address.toString()}): ${result}`);
 }
 

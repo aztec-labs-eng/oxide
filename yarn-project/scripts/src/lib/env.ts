@@ -50,3 +50,8 @@ export function tokenAddress(): Hex {
 export function l2TokenAddress(): AztecAddress {
   return AztecAddress.fromString(requireEnv('L2_TOKEN_ADDRESS'));
 }
+
+/** L2 SIPABroadcaster the resolver publishes funded SIPAs through; recipients page their SIPA notes from it. */
+export function sipaBroadcasterAddress(): AztecAddress {
+  return AztecAddress.fromString(requireEnv('L2_SIPA_BROADCASTER_ADDRESS'));
+}
