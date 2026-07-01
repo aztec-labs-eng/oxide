@@ -5,8 +5,6 @@ import { deployContract } from './deploy_contract.js';
 import { deployZKTranscriptLib } from './deploy_zk_transcript_lib.js';
 import { linkBytecode } from './link_bytecode.js';
 
-/** Deploys the resolver-proof Honk verifier and its linked `ZKTranscriptLib`; returns both so the
- *  library address can be persisted for source verification. */
 export async function deployResolverVerifier(
   walletClient: WalletClient,
   publicClient: PublicClient,

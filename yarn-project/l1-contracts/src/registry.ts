@@ -244,9 +244,7 @@ export async function updateResolverL2Address(
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
-/// Re-point the caller's resolver record at `depositPool`. Gated `onlyRegisteredResolver`, so the
-/// wallet must be the record-owner key. A version deploy calls this to swap the signup-time
-/// placeholder for that version's real Pool.
+/// Re-point the caller's resolver record at `depositPool`.
 export async function updateResolverDepositPool(
   walletClient: WalletClient,
   publicClient: PublicClient,

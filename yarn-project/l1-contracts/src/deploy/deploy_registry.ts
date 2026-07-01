@@ -5,8 +5,6 @@ import { deployContract } from './deploy_contract.js';
 import { deploySIPAFactory } from './deploy_sipa_factory.js';
 import { linkBytecode } from './link_bytecode.js';
 
-/** Deploys the Registry and its linked `SIPAFactory` library; returns both so the library address can
- *  be persisted for source verification. */
 export async function deployRegistry(
   walletClient: WalletClient,
   publicClient: PublicClient,

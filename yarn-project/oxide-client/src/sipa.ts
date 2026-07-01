@@ -10,9 +10,6 @@ const MAX_NOTES_PER_PAGE = 10;
 
 /**
  * Register the SIPABroadcaster with the wallet's PXE and return a handle to it.
- *
- * `SIPABroadcasterContract.at` only builds a client-side handle; the PXE additionally needs the on-chain
- * contract instance (fetched from the node) registered before it can resolve calls to that address.
  */
 export async function registerSipaBroadcaster(
   node: AztecNode,
@@ -29,8 +26,7 @@ export async function registerSipaBroadcaster(
 
 /**
  * Page `recipient`'s SIPA notes off the broadcaster, returning each note's `message_secret` (all a
- * `SIPANote` carries). `view_notes` caps a page at `MAX_NOTES_PER_PAGE`, so we re-request with a bumped
- * offset until a short page comes back.
+ * `SIPANote` carries).
  */
 export async function fetchSipaNoteSecrets(
   broadcaster: SIPABroadcasterContract,

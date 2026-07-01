@@ -376,7 +376,7 @@ If the relayer is convinced by the tip to cover l1 submission cost, he makes a m
 
 ### Recipient
 
-The recipient syncs the chain normally, and eventually sees that a new SIPA note (`SIPANote`) has been created for him in the SIPABroadcaster contract. To discover that note the wallet must register the resolver's `l2Address` (published in its Registry record) as a note sender, so it derives the resolver→recipient tag the broadcast was delivered under.
+The recipient syncs the chain normally, and eventually sees that a new SIPA note (`SIPANote`) has been created for him in the SIPABroadcaster contract.
 The note only carries the message secret. The other constructor args are the resolver-selected creation metadata broadcast for the SIPA, so the note stays minimal:
 
 ```rust
@@ -399,7 +399,7 @@ These five values, together with the fixed deployer and init code, determine the
 
 For a given L2 token, the wallet discovers claimable deposits as follows:
 
-1. Fetch all SIPA notes through the SIPABroadcaster's `get_sipa_notes(recipient, offset)` utility — a `view_notes`-backed read paged at `MAX_NOTES_PER_PAGE`, re-invoked with a bumped offset until a short page returns — and compute the corresponding SIPA addresses. A contract utility is needed because the wallet exposes no general note-query API; a freshly-synced (ephemeral) wallet re-enumerates the recipient's discovered notes on each boot.
+1. Fetch all SIPA notes through the SIPABroadcaster's `get_sipa_notes(recipient, offset)` utility, and compute the corresponding SIPA addresses.
 2. Fetch all `Sweep` events emitted by those SIPA contracts. Each event carries the inbox index and the bridged amount, which together with the SIPA note is enough to recreate the L1-to-L2 message hash.
 3. For each discovered deposit, once its message is mirrored into L2 state, make a utility call on the token contract to record it:
 

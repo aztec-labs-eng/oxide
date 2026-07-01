@@ -102,7 +102,7 @@ enclaveUrl
 l2SipaBroadcaster
 ```
 
-The L1 name `registry` is env-shared, not per-version, so it comes from the document's `shared` block. The relayer surfaces `l2SipaBroadcaster` internally as the `sipaBroadcaster` it watches.
+The L1 name `registry` is env-shared, not per-version, so it comes from the document's `shared` block.
 
 Field requirements are scoped to the enabled modes: withdrawals need `enclaveUrl`, deposits need `registry` and `l2SipaBroadcaster`, and `portal` / `l2Token` / `rollupVersion` are always required. A withdrawals-only relayer is therefore not blocked on the deposit-discovery fields, and vice versa.
 
