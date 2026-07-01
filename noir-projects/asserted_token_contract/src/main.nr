@@ -222,7 +222,6 @@ pub contract AssertedToken {
         _nonce: Field,
     ) {
         _validate_from_private::<4>(self.context, from);
-        assert(!from.eq(to), "no self-send");
         // Given that we have the same per tx cap on deposit then by capping the transfer amount to the per-tx cap here
         // we guarantee that a note larger than the cap will never be created. This in turn allows us to safely have
         // the same cap on withdrawals and refunds.
