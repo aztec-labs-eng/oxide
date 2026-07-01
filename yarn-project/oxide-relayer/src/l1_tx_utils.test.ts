@@ -9,6 +9,7 @@ describe('deriveRelayerL1TxUtilsConfig', () => {
       maxSpeedUpAttempts: 0,
       cancelTxOnTimeout: false,
       priorityFeeRetryBumpPercentage: 0,
+      stallTimeMs: 0,
     });
   });
 

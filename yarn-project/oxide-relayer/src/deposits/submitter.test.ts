@@ -84,10 +84,15 @@ function fakeClient(opts: FakeClientOpts = {}) {
   } as any;
 }
 
+interface GasPrice {
+  maxFeePerGas: bigint;
+  maxPriorityFeePerGas: bigint;
+}
+
 interface FakeL1TxUtilsOpts {
   sendError?: Error;
   estimateGas?: bigint | Error;
-  gasPrice?: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
+  gasPrice?: GasPrice;
 }
 
 /** Drives both the RelayerL1TxUtils calls and the IL1TxStore that backs reconcile reads. */
@@ -98,30 +103,32 @@ function fakeL1TxUtilsAndStore(opts: FakeL1TxUtilsOpts = {}) {
   const account = SENDER.toString().toLowerCase();
   const gasPrice = opts.gasPrice ?? { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n };
 
-  const sendTransaction = jest.fn((request: L1TxRequest, gasConfig?: { gasLimit?: bigint }) => {
-    if (opts.sendError) {
-      return Promise.reject(opts.sendError);
-    }
-    const id = nextId++;
-    const nonce = nextNonce++;
-    const txHash = `0x${(id + 1).toString(16).padStart(64, '0')}` as Hex;
-    const state: L1TxState = {
-      id,
-      txHashes: [txHash],
-      cancelTxHashes: [],
-      gasLimit: gasConfig?.gasLimit ?? 100_000n,
-      gasPrice,
-      txConfigOverrides: {},
-      request: { to: request.to, data: request.data, value: request.value },
-      status: TxUtilsState.SENT,
-      nonce,
-      sentAtL1Ts: new Date(),
-      lastSentAtL1Ts: new Date(),
-      blobInputs: undefined,
-    };
-    states.set(id, state);
-    return Promise.resolve({ txHash, state });
-  });
+  const sendTransactionWithGasPrice = jest.fn(
+    (request: L1TxRequest, gasConfig?: { gasLimit?: bigint }, fee?: GasPrice) => {
+      if (opts.sendError) {
+        return Promise.reject(opts.sendError);
+      }
+      const id = nextId++;
+      const nonce = nextNonce++;
+      const txHash = `0x${(id + 1).toString(16).padStart(64, '0')}` as Hex;
+      const state: L1TxState = {
+        id,
+        txHashes: [txHash],
+        cancelTxHashes: [],
+        gasLimit: gasConfig?.gasLimit ?? 100_000n,
+        gasPrice: fee ?? gasPrice,
+        txConfigOverrides: {},
+        request: { to: request.to, data: request.data, value: request.value },
+        status: TxUtilsState.SENT,
+        nonce,
+        sentAtL1Ts: new Date(),
+        lastSentAtL1Ts: new Date(),
+        blobInputs: undefined,
+      };
+      states.set(id, state);
+      return Promise.resolve({ txHash, state });
+    },
+  );
 
   // doesn't resolve; tests externally advance the L1TxState status
   const monitor = jest.fn(() => new Promise<never>(() => undefined));
@@ -136,7 +143,8 @@ function fakeL1TxUtilsAndStore(opts: FakeL1TxUtilsOpts = {}) {
   const getGasPrice = jest.fn(() => Promise.resolve(gasPrice));
 
   const l1TxUtils = {
-    sendTransaction,
+    sendTransaction: sendTransactionWithGasPrice,
+    sendTransactionWithGasPrice,
     monitor,
     estimateGas,
     getGasPrice,
@@ -161,7 +169,7 @@ function fakeL1TxUtilsAndStore(opts: FakeL1TxUtilsOpts = {}) {
     }
   };
 
-  return { l1TxUtils, l1TxStore, sendTransaction, account, setStateOutcome };
+  return { l1TxUtils, l1TxStore, sendTransaction: sendTransactionWithGasPrice, account, setStateOutcome };
 }
 
 function fakeResolver(inScope = true) {
@@ -214,6 +222,7 @@ describe('DepositSweepSubmitter', () => {
       expect(l1.sendTransaction).toHaveBeenCalledWith(
         expect.objectContaining({ to: MULTICALL3.toLowerCase() }),
         expect.objectContaining({ gasLimit: 100_000n }),
+        { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n },
       );
       const link = await store.getDepositTxLink(SWEEP_TARGET);
       expect(link).toBeDefined();
@@ -242,7 +251,20 @@ describe('DepositSweepSubmitter', () => {
       expect(l1.sendTransaction).toHaveBeenCalledWith(
         expect.objectContaining({ to: SIPA.toString() }),
         expect.anything(),
+        { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n },
       );
+    });
+  });
+
+  it('sends with the same gas price used for profitability', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const gasPrice = { maxFeePerGas: 42n, maxPriorityFeePerGas: 7n };
+      const l1 = fakeL1TxUtilsAndStore({ gasPrice });
+
+      await makeSubmitter(store, { l1 }).runOnce();
+
+      expect(l1.sendTransaction).toHaveBeenCalledWith(expect.anything(), expect.anything(), gasPrice);
     });
   });
 

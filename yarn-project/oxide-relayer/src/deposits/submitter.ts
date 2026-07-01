@@ -155,18 +155,23 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    await this.broadcast(target, call, gasLimit, summary);
+    await this.broadcast(target, call, gasLimit, gasPrice, summary);
   }
 
   private async broadcast(
     target: PendingSIPASweep,
     call: SweepCall,
     gasLimit: bigint,
+    gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
     summary: SweepRunSummary,
   ): Promise<void> {
     const l1TxUtils = this.deps.l1TxUtils!;
     try {
-      const { txHash, state } = await l1TxUtils.sendTransaction({ to: call.to, data: call.data }, { gasLimit });
+      const { txHash, state } = await l1TxUtils.sendTransactionWithGasPrice(
+        { to: call.to, data: call.data },
+        { gasLimit },
+        gasPrice,
+      );
       await this.deps.store.upsertDepositTxLink({
         depositAddress: target.sipa,
         token: target.token,
