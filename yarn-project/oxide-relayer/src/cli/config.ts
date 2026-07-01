@@ -19,15 +19,16 @@ export const DEFAULT_MULTICALL3_ADDRESS = MULTI_CALL_3_ADDRESS;
 /**
  * Operator-local policy for submitting deposit sweeps.
  *
- * Reward is `0` while the deposit pool is the bare forwarder, so a sweep is only submitted when
- * `allowUnprofitable` is set or `minProfit` is met. `subsidyManager` is required to submit.
+ * Sweep reward is the sender-funded deposit fee plus any deposit subsidy, paid in the portal token.
+ * Profit is evaluated in the price oracle's common quote currency.
+ * `subsidyManager` is required to submit.
  */
 export interface DepositSubmissionConfig {
   /** SubsidyManager passed to `SIPA.sweep`. */
   subsidyManager?: EthAddress;
   /** Address credited the sweep reward; defaults to the signer address. */
   rewardReceiver?: EthAddress;
-  /** Minimum acceptable profit (token base units) for a sweep to be submitted. */
+  /** Minimum acceptable profit in the price oracle's common quote currency. */
   minProfit: bigint;
   /** Multiplier applied to the simulated gas estimate before submission. */
   gasSafetyMultiplier: number;

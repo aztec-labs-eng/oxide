@@ -3,6 +3,7 @@ import { type IL1TxStore, type L1TxRequest, type L1TxState, TxUtilsState } from 
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { ManualDateProvider } from '@aztec/foundation/timer';
 
+import type { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor';
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -18,6 +19,7 @@ import { DepositSweepSubmitter } from './submitter.js';
 
 const TOKEN = EthAddress.random();
 const REGISTRY = EthAddress.random();
+const PORTAL = EthAddress.random();
 const POOL = EthAddress.random();
 const FEE_STORE = EthAddress.random();
 const SIPA = EthAddress.random();
@@ -61,6 +63,8 @@ interface FakeClientOpts {
   balanceAfter?: bigint;
   deployed?: boolean;
   rollupVersion?: number;
+  depositFee?: bigint;
+  depositSubsidy?: bigint;
 }
 
 function fakeClient(opts: FakeClientOpts = {}) {
@@ -75,6 +79,12 @@ function fakeClient(opts: FakeClientOpts = {}) {
       }
       if (args.functionName === 'rollupVersion') {
         return Promise.resolve(opts.rollupVersion ?? 4);
+      }
+      if (args.functionName === 'depositFee') {
+        return Promise.resolve(opts.depositFee ?? 0n);
+      }
+      if (args.functionName === 'depositSubsidy') {
+        return Promise.resolve(opts.depositSubsidy ?? 0n);
       }
       throw new Error(`unexpected readContract ${args.functionName}`);
     }),
@@ -176,6 +186,16 @@ function fakeResolver(inScope = true) {
   return { inScopePools: jest.fn(() => Promise.resolve({ match: () => ({ inScope }) })) } as any;
 }
 
+function fakePriceOracle(opts: { nativePrice?: bigint; tokenPrice?: bigint } = {}): PriceOracle {
+  const nativePrice = opts.nativePrice ?? 1n;
+  const tokenPrice = opts.tokenPrice ?? 1n;
+  return {
+    getGasCost: (gas: bigint) => Promise.resolve(gas),
+    getNativeTokenPrice: (value: bigint) => Promise.resolve(value * nativePrice),
+    getTokenPrice: (_token: EthAddress, value: bigint) => Promise.resolve(value * tokenPrice),
+  };
+}
+
 function makeSubmitter(
   store: StateStore,
   opts: {
@@ -184,6 +204,7 @@ function makeSubmitter(
     resolver?: ReturnType<typeof fakeResolver>;
     config?: DepositSubmissionConfig;
     dateProvider?: ManualDateProvider;
+    priceOracle?: PriceOracle;
     /** Run read-only: do not pass l1TxUtils/l1TxStore. */
     readOnly?: boolean;
   } = {},
@@ -195,7 +216,9 @@ function makeSubmitter(
     store,
     resolverReader: opts.resolver ?? fakeResolver(),
     registry: REGISTRY,
+    portal: PORTAL,
     token: TOKEN,
+    priceOracle: opts.priceOracle ?? fakePriceOracle(),
     chainId: 1n,
     config: opts.config ?? makeConfig(),
     dateProvider: opts.dateProvider ?? new ManualDateProvider(NOW.getTime()),
@@ -366,6 +389,51 @@ describe('DepositSweepSubmitter', () => {
       const target = await store.getPendingSIPASweep(SWEEP_TARGET);
       expect(target?.lastReason).toBe('unprofitable');
       expect(target?.nextCheckAt).toBeDefined();
+    });
+  });
+
+  it('submits when the sender-funded deposit fee covers oracle-priced gas', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const client = fakeClient({ depositFee: 2_000_000n });
+      const l1 = fakeL1TxUtilsAndStore();
+      const config = makeConfig({ allowUnprofitable: false, minProfit: 500_000n });
+
+      const summary = await makeSubmitter(store, { client, l1, config }).runOnce();
+
+      expect(summary.submitted).toBe(1);
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('prices the token reward before comparing it with gas cost', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const client = fakeClient({ depositFee: 500_000n });
+      const l1 = fakeL1TxUtilsAndStore();
+      const config = makeConfig({ allowUnprofitable: false, minProfit: 500_000n });
+      const priceOracle = fakePriceOracle({ tokenPrice: 3n });
+
+      const summary = await makeSubmitter(store, { client, l1, config, priceOracle }).runOnce();
+
+      expect(summary.submitted).toBe(1);
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('defers when oracle pricing makes the token reward unprofitable', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const client = fakeClient({ depositFee: 2_000_000n });
+      const l1 = fakeL1TxUtilsAndStore();
+      const config = makeConfig({ allowUnprofitable: false });
+      const priceOracle = fakePriceOracle({ nativePrice: 3n, tokenPrice: 1n });
+
+      await makeSubmitter(store, { client, l1, config, priceOracle }).runOnce();
+
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
+      const target = await store.getPendingSIPASweep(SWEEP_TARGET);
+      expect(target?.lastReason).toBe('unprofitable');
     });
   });
 

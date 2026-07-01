@@ -12,6 +12,7 @@ import { loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import type { RelayerDeployment, StateStore } from './state/types.js';
 import { startWithdrawals } from './withdrawals/index.js';
+import { createPriceOracle } from './withdrawals/price_oracle.js';
 
 /**
  * Bootstrap the long-running relayer process.
@@ -121,6 +122,10 @@ async function startDepositRelayer(
 ): Promise<DepositRelayer> {
   const registry = publicConfig.registry;
   const sipaBroadcaster = publicConfig.sipaBroadcaster;
+  const priceOracle = createPriceOracle(
+    l1TxUtils?.client ?? publicClient,
+    config.depositSubmission.gasSafetyMultiplier,
+  );
 
   const depositRelayer = await DepositRelayer.create({
     node,
@@ -132,6 +137,7 @@ async function startDepositRelayer(
     sipaBroadcaster,
     portal: publicConfig.portal,
     rollupVersion: publicConfig.rollupVersion,
+    priceOracle,
     chainId,
     resolverScope: config.resolverScope,
     resolverAllowlist: config.resolverAllowlist,
