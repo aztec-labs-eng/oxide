@@ -35,9 +35,6 @@ export class SipaBroadcaster {
     const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: info.realProofs } });
 
     // TODO(benesjan): We use SponsoredFPC here. What should we use in production? Will we need to bridge juice?
-    // The deployed SponsoredFPC's class predates the noir-contracts bundled here, so register the on-chain
-    // instance with the pinned 4.2.0 artifact — deriving from the current artifact yields a different, unfunded
-    // address. Assert the class still matches so a future redeploy can't silently diverge.
     const fpcArtifact = loadContractArtifact(sponsoredFpcJson as NoirCompiledContract);
     const fpcClass = await getContractClassFromArtifact(fpcArtifact);
     const fpcInstance = await node.getContract(this.config.sponsoredFpcAddress);
