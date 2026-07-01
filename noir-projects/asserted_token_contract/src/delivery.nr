@@ -97,58 +97,63 @@ pub unconstrained fn note_handler(
     message_context: MessageContext,
     _scope: AztecAddress,
 ) {
-    // Evaluate if we should delete this assertion
-    assert(msg_type_id == ASSERTED_NOTE_MSG_TYPE_ID);
+    // Ignore unknown custom message kinds: a forged log must be skipped, not abort recipient sync.
+    if msg_type_id == ASSERTED_NOTE_MSG_TYPE_ID {
+        let discovered_notes: EphemeralArray<NoteValidationRequest> =
+            EphemeralArray::at(NOTE_VALIDATION_REQUESTS_ARRAY_BASE_SLOT);
+        let len_before = discovered_notes.len();
 
-    let discovered_notes: EphemeralArray<NoteValidationRequest> =
-        EphemeralArray::at(NOTE_VALIDATION_REQUESTS_ARRAY_BASE_SLOT);
-    let len_before = discovered_notes.len();
-
-    process_private_note_msg(
-        contract_address,
-        message_context.tx_hash,
-        message_context.unique_note_hashes_in_tx,
-        message_context.first_nullifier_in_tx,
-        compute_asserted_note_hash,
-        compute_asserted_note_nullifier,
-        msg_metadata,
-        msg_content,
-    );
-
-    let notes_discovered = discovered_notes.len() - len_before;
-    aztec::protocol::logging::debug_log_format(
-        "Found {0} notes after processing",
-        [notes_discovered as Field],
-    );
-    if notes_discovered > 1 {
-        // Delete all, we don't allow one log discovering multiple notes.
-        for _ in 0..notes_discovered {
-            let _deleted = discovered_notes.pop();
-        }
-    } else if notes_discovered == 1 {
-        // Delete, will readd if valid.
-        let note_validation_request = discovered_notes.pop();
-
-        let unpacked_note =
-            AssertedNote::unpack(subarray(note_validation_request.packed_note.storage(), 0));
-
-        let maybe_unique_note_hash = validate_note(
-            unpacked_note,
+        process_private_note_msg(
             contract_address,
-            note_validation_request.storage_slot,
-            note_validation_request.owner,
             message_context.tx_hash,
+            message_context.unique_note_hashes_in_tx,
+            message_context.first_nullifier_in_tx,
+            compute_asserted_note_hash,
+            compute_asserted_note_nullifier,
+            msg_metadata,
+            msg_content,
         );
-        if maybe_unique_note_hash.is_some() {
-            aztec::protocol::logging::debug_log("Validated note");
-            discovered_notes.push(note_validation_request);
 
-            capsules::store(
+        let notes_discovered = discovered_notes.len() - len_before;
+        aztec::protocol::logging::debug_log_format(
+            "Found {0} notes after processing",
+            [notes_discovered as Field],
+        );
+        if notes_discovered > 1 {
+            // Delete all, we don't allow one log discovering multiple notes.
+            for _ in 0..notes_discovered {
+                let _deleted = discovered_notes.pop();
+            }
+        } else if notes_discovered == 1 {
+            // Delete, will readd if valid.
+            let note_validation_request = discovered_notes.pop();
+
+            let unpacked_note =
+                AssertedNote::unpack(subarray(note_validation_request.packed_note.storage(), 0));
+
+            let maybe_unique_note_hash = validate_note(
+                unpacked_note,
                 contract_address,
-                note_creation_tx_hash_slot(maybe_unique_note_hash.unwrap_unchecked()),
+                note_validation_request.storage_slot,
+                note_validation_request.owner,
                 message_context.tx_hash,
-                AztecAddress::zero(),
             );
+            if maybe_unique_note_hash.is_some() {
+                aztec::protocol::logging::debug_log("Validated note");
+                discovered_notes.push(note_validation_request);
+
+                capsules::store(
+                    contract_address,
+                    note_creation_tx_hash_slot(maybe_unique_note_hash.unwrap_unchecked()),
+                    message_context.tx_hash,
+                    AztecAddress::zero(),
+                );
+            }
         }
+    } else {
+        aztec::protocol::logging::warn_log_format(
+            "Ignoring message with unknown type id {0}",
+            [msg_type_id as Field],
+        );
     }
 }
