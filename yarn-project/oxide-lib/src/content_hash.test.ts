@@ -13,7 +13,7 @@ import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { computeStealthRecipientHash, getClaimContentHash, getWithdrawContentHash } from './content_hash.js';
+import { computeRecipientHash, getClaimContentHash, getWithdrawContentHash } from './content_hash.js';
 import { updateInlineTestData } from './testing/files.js';
 
 const NOIR_TEST_FILE = 'noir-projects/asserted_token_lib/src/content_hash.nr';
@@ -31,8 +31,8 @@ const FIXTURE_RANDOMNESS = Fr.fromHexString('0x222233334444555566667777888899990
 
 describe('content_hash TS ↔ Noir parity', () => {
   it('pins expected hashes for the Noir #[test]', () => {
-    const stealth = computeStealthRecipientHash(FIXTURE_MESSAGE_SECRET, FIXTURE_L2_RECIPIENT);
-    const claim = getClaimContentHash(stealth, FIXTURE_AMOUNT);
+    const recipientHash = computeRecipientHash(FIXTURE_MESSAGE_SECRET, FIXTURE_L2_RECIPIENT);
+    const claim = getClaimContentHash(recipientHash, FIXTURE_AMOUNT);
     const withdraw = getWithdrawContentHash(
       FIXTURE_L1_RECIPIENT,
       FIXTURE_AMOUNT,
@@ -43,7 +43,7 @@ describe('content_hash TS ↔ Noir parity', () => {
 
     // If any of the hashes change for a valid reason, update the inline snapshot and rerun the test
     // with `OXIDE_GENERATE_TEST_DATA=1` to regenerate the expected values on the noir side.
-    expect(stealth.toString()).toMatchInlineSnapshot(
+    expect(recipientHash.toString()).toMatchInlineSnapshot(
       '"0x00338fb3abc488b18b3091a03d1ca239a88f909e53bffa88a59e3cae0509cf16"',
     );
     expect(claim.toString()).toMatchInlineSnapshot(
@@ -53,7 +53,7 @@ describe('content_hash TS ↔ Noir parity', () => {
       `"0x00ac3bc2951310a614dc2a9eb6c37b9ccafb69225a61b09d34207f693d944ec1"`,
     );
 
-    updateInlineTestData(NOIR_TEST_FILE, 'expected_stealth_recipient_hash', stealth.toString());
+    updateInlineTestData(NOIR_TEST_FILE, 'expected_recipient_hash', recipientHash.toString());
     updateInlineTestData(NOIR_TEST_FILE, 'expected_claim_content_hash', claim.toString());
     updateInlineTestData(NOIR_TEST_FILE, 'expected_withdraw_content_hash', withdraw.toString());
   });

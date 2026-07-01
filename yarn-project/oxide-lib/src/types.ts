@@ -248,7 +248,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
  * An L1 -> L2 deposit the TEE is asked to credit into a created note.
  *
  * `recipient`/`amount`/`messageSecret` are the claim() preimage; the TEE rebuilds the
- * stealth recipient hash + claim content hash from them and proves the resulting
+ * recipient hash + claim content hash from them and proves the resulting
  * message hash was inserted into the inbox via membership in the L1->L2 message tree
  * rooted in the operation's anchor block header.
  */

@@ -55,7 +55,7 @@ pub global TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG: Field =
 pub global WITHDRAWAL_PUBLISHING_TAG: Field = sha256_to_field("withdrawalPublishing".as_bytes());
 pub global SIPA_BROADCAST_TAG: Field = sha256_to_field("sipaBroadcast".as_bytes());
 
-// Stealth recipient hash domain. `DOMAIN_MAGIC` spells "OXIDE_BRIDGE_V1\0".
+// Recipient hash domain. `DOMAIN_MAGIC` spells "OXIDE_BRIDGE_V1\0".
 pub global DOMAIN_MAGIC: [u8; 16] = [
     0x4f, 0x58, 0x49, 0x44, 0x45, 0x5f, 0x42, 0x52, 0x49, 0x44, 0x47, 0x45, 0x5f, 0x56, 0x31, 0x00,
 ];

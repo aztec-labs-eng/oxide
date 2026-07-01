@@ -8,7 +8,7 @@ import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 /**
  * Derive an L2 recipient's address preimage (`CompleteAddress`) and master tagging secret key (`tsk_m`)
  * from its persisted `(secret, salt)`. The deposit-side refund circuits (`frozen_deposit_refund`,
- * `unprocessed_deposit_refund`) take both: the address preimage proves the stealth-recipient hash, and
+ * `unprocessed_deposit_refund`) take both: the address preimage proves the recipient hash, and
  * `tsk_m` signs the second-factor digest the TEE verifies under the recipient's `tpk_m`.
  */
 export async function recipientKeysFor(stored: {

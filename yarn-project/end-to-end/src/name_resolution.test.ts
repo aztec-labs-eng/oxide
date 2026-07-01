@@ -1,5 +1,6 @@
 import { encodeResolve, predictSIPA, resolveWithProof } from '@oxide/l1-contracts';
-import { computeSharedSecret, deriveRecipientHash, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
+import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeSharedSecret, deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
 
 import { describe, expect, it } from '@jest/globals';
@@ -91,7 +92,7 @@ describe('name resolution', () => {
     const day = Number(block.timestamp / SECONDS_PER_DAY);
     const nonce = 42;
     const sharedSecret = computeSharedSecret(USER_PUBLIC_KEY, CIRCUIT_RESOLVER_PRIVATE_KEY, day, nonce);
-    const recipientHash = bytesToHex(deriveRecipientHash(sharedSecret, USER_L2_ADDRESS).toBuffer());
+    const recipientHash = bytesToHex(computeRecipientHash(sharedSecret, USER_L2_ADDRESS).toBuffer());
     const recoveryAddress = deriveRecoveryAddress(USER_PUBLIC_KEY, sharedSecret).toString() as Address;
     const generated = await generateResolutionProof({
       day,

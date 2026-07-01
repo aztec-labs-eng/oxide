@@ -5,7 +5,7 @@ import type { CompleteAddress } from '@aztec/stdlib/contract';
 import type { TxHash } from '@aztec/stdlib/tx';
 
 import type { ContractWriteResult, DepositEvent, TEEPortalContract, WriteOptions } from '@oxide/l1-contracts';
-import { computeStealthRecipientHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
 
 import { resolveArchive } from './archive_ref.js';
 import { buildFrozenDepositRefundProof } from './frozen_deposit.js';
@@ -39,7 +39,7 @@ export function deposit(
   },
   options: WriteOptions = {},
 ): Promise<DepositResult> {
-  const recipientHash = computeStealthRecipientHash(args.messageSecret, args.recipient);
+  const recipientHash = computeRecipientHash(args.messageSecret, args.recipient);
   return portal.deposit(recipientHash, args.amount, options);
 }
 
@@ -197,7 +197,7 @@ export async function refundFrozenDeposit(
     processorTip?: bigint;
     /** Stealth secret the depositor passed at deposit time. */
     messageSecret: Fr;
-    /** L2 recipient bound into the deposit's stealth recipient hash. */
+    /** L2 recipient bound into the deposit's recipient hash. */
     l2Recipient: AztecAddress;
     /** `l2Recipient`'s full address preimage. The circuit asserts it hashes to `l2Recipient`. */
     l2RecipientAddressPreimage: CompleteAddress;
