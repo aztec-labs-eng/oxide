@@ -12,6 +12,8 @@ export type SipaBroadcasterConfig = {
   accountSecret: Hex;
   accountSalt: Hex;
   sponsoredFpcAddress: AztecAddress;
+  /** Path to the SponsoredFPC artifact, if none uses the bundled build. */
+  sponsoredFpcArtifactPath?: string;
 };
 
 export type ResolverConfig = {
@@ -61,6 +63,7 @@ function loadSipaBroadcasterConfig(): SipaBroadcasterConfig {
     accountSecret: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SECRET'),
     accountSalt: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SALT'),
     sponsoredFpcAddress: AztecAddress.fromString(requireHex32('OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS')),
+    sponsoredFpcArtifactPath: optionalEnv('OXIDE_RESOLVER_SPONSORED_FPC_ARTIFACT_PATH'),
   };
 }
 

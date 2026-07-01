@@ -6,13 +6,14 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
 import { type AccountManager, ContractInitializationStatus } from '@aztec/aztec.js/wallet';
 import { createLogger } from '@aztec/foundation/log';
-import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
+import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
 import type { TxHash } from '@aztec/stdlib/tx';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 
-import sponsoredFpcJson from '../artifacts/sponsored_fpc_v4.2.0.json' with { type: 'json' };
+import { readFileSync } from 'node:fs';
+
 import type { SipaBroadcasterConfig } from './config.js';
 import type { ResolutionRecord } from './resolver_store.js';
 
@@ -35,15 +36,15 @@ export class SipaBroadcaster {
     const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: info.realProofs } });
 
     // TODO(benesjan): We use SponsoredFPC here. What should we use in production? Will we need to bridge juice?
-    const fpcArtifact = loadContractArtifact(sponsoredFpcJson as NoirCompiledContract);
-    const fpcClass = await getContractClassFromArtifact(fpcArtifact);
     const fpcInstance = await node.getContract(this.config.sponsoredFpcAddress);
     if (!fpcInstance) {
       throw new Error(`SponsoredFPC instance not registered at ${this.config.sponsoredFpcAddress}`);
     }
-    if (!fpcInstance.currentContractClassId.equals(fpcClass.id)) {
-      throw new Error('Pinned SponsoredFPC artifact class id does not match on-chain class id.');
-    }
+    const fpcArtifact = this.config.sponsoredFpcArtifactPath
+      ? loadContractArtifact(
+          JSON.parse(readFileSync(this.config.sponsoredFpcArtifactPath, 'utf8')) as NoirCompiledContract,
+        )
+      : SponsoredFPCContract.artifact;
     await wallet.registerContract(fpcInstance, fpcArtifact);
     this.paymentMethod = new SponsoredFeePaymentMethod(this.config.sponsoredFpcAddress);
 
