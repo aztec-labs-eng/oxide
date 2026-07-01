@@ -1,4 +1,5 @@
-// TS mirror of `oxide_lib/src/content_hash.nr`.
+// TS mirrors of the Noir hash helpers in `oxide_lib/src/recipient_hash.nr` and
+// `asserted_token_lib/src/content_hash.nr`.
 import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { Fr } from '@aztec/foundation/curves/bn254';
@@ -7,7 +8,7 @@ import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import { DOMAIN_MAGIC } from './oxide_constants.gen.js';
 
-export function computeStealthRecipientHash(messageSecret: Fr, recipient: AztecAddress): Fr {
+export function computeRecipientHash(messageSecret: Fr, recipient: AztecAddress): Fr {
   const bytes = Buffer.concat([DOMAIN_MAGIC, messageSecret.toBuffer(), recipient.toField().toBuffer()]);
   return sha256ToField([bytes]);
 }

@@ -3,7 +3,7 @@ use aztec::protocol::{
     hash::sha256_to_field,
     traits::{FromField, ToField},
 };
-use oxide_lib::content_hash::compute_stealth_recipient_hash;
+use oxide_lib::recipient_hash::compute_recipient_hash;
 
 // L1 -> L2 claim message content hash. Must match `TEEPortal.sol::deposit`.
 pub fn get_claim_content_hash(
@@ -11,7 +11,7 @@ pub fn get_claim_content_hash(
     recipient: AztecAddress,
     amount: u128,
 ) -> Field {
-    let recipient_hash = compute_stealth_recipient_hash(message_secret, recipient);
+    let recipient_hash = compute_recipient_hash(message_secret, recipient);
     let content_hash = compute_claim_content_hash(recipient_hash, amount);
     content_hash
 }
@@ -109,7 +109,7 @@ fn ts_parity() {
         0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff;
 
     // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash`.
-    let expected_stealth_recipient_hash: Field =
+    let expected_recipient_hash: Field =
         0x00338fb3abc488b18b3091a03d1ca239a88f909e53bffa88a59e3cae0509cf16;
     let expected_claim_content_hash: Field =
         0x008b31f5bf0957047c627717223328f9a2e3a58ae1aeac006280dfeaac6024c7;
@@ -119,10 +119,10 @@ fn ts_parity() {
     let recipient = AztecAddress::from_field(fixture_l2_recipient);
     let l1_recipient = EthAddress::from_field(fixture_l1_recipient);
 
-    let stealth = compute_stealth_recipient_hash(fixture_message_secret, recipient);
-    assert_eq(stealth, expected_stealth_recipient_hash);
+    let recipient_hash = compute_recipient_hash(fixture_message_secret, recipient);
+    assert_eq(recipient_hash, expected_recipient_hash);
 
-    let claim = compute_claim_content_hash(stealth, fixture_amount);
+    let claim = compute_claim_content_hash(recipient_hash, fixture_amount);
     assert_eq(claim, expected_claim_content_hash);
 
     let withdraw = get_withdraw_content_hash(

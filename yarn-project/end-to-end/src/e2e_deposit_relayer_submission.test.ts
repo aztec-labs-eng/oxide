@@ -21,7 +21,7 @@ import {
   deployTeePortal,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
-import { computeStealthRecipientHash } from '@oxide/oxide-lib/content_hash.js';
+import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
 import { DEFAULT_MULTICALL3_ADDRESS, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -149,7 +149,7 @@ describe('e2e_deposit_relayer_submission', () => {
         const recipient = accounts[1];
         const messageSecret = Fr.random();
         const recoveryAddress = EthAddress.fromString(l1Client.account.address);
-        const expectedRecipientHash = computeStealthRecipientHash(messageSecret, recipient);
+        const expectedRecipientHash = computeRecipientHash(messageSecret, recipient);
 
         await broadcaster.methods
           .broadcast_sipa(

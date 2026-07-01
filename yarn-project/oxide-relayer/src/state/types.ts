@@ -79,7 +79,7 @@ export interface KnownSIPA {
   sipaBroadcaster: AztecAddress;
   l2LogId: string;
   resolver?: EthAddress;
-  /** Stealth recipient commitment (bytes32), not an address. */
+  /** Recipient commitment (bytes32), not an address. */
   recipientHash: Buffer32;
   recoveryAddress: EthAddress;
   rollupVersion: bigint;

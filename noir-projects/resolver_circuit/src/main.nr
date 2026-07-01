@@ -11,7 +11,7 @@ mod helpers;
 use aztec::protocol::{address::{AztecAddress, EthAddress}, hash::sha256_to_field};
 use bigcurve::{BigCurve, curves::secp256k1::{Secp256k1, Secp256k1Scalar}};
 use bignum::Secp256k1_Fr;
-use oxide_lib::content_hash::compute_stealth_recipient_hash;
+use oxide_lib::recipient_hash::compute_recipient_hash;
 
 use crate::helpers::{
     field_digest_to_scalar, fields_to_be_bytes, K1Point, K1Scalar, point_to_be_bytes,
@@ -93,7 +93,7 @@ fn resolve(
     let shared_secret_as_scalar = field_digest_to_scalar(shared_secret_as_field);
 
     // Derive recipient hash.
-    let recipient_hash = compute_stealth_recipient_hash(shared_secret_as_field, user_l2_address);
+    let recipient_hash = compute_recipient_hash(shared_secret_as_field, user_l2_address);
 
     // Derive recovery address.
     //

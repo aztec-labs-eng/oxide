@@ -11,7 +11,7 @@ pub contract SIPABroadcaster {
         protocol::{address::{AztecAddress, EthAddress}, traits::ToField},
         state_vars::{Owned, PrivateSet},
     };
-    use oxide_lib::{constants::SIPA_BROADCAST_TAG, content_hash::compute_stealth_recipient_hash};
+    use oxide_lib::{constants::SIPA_BROADCAST_TAG, recipient_hash::compute_recipient_hash};
 
     #[storage]
     struct Storage<Context> {
@@ -30,7 +30,7 @@ pub contract SIPABroadcaster {
         let note = SIPANote { message_secret };
         self.storage.notes.at(recipient).insert(note).deliver(MessageDelivery.ONCHAIN_UNCONSTRAINED);
 
-        let recipient_hash = compute_stealth_recipient_hash(message_secret, recipient);
+        let recipient_hash = compute_recipient_hash(message_secret, recipient);
 
         let mut sipa_broadcast = BoundedVec::new();
         sipa_broadcast.extend_from_array([

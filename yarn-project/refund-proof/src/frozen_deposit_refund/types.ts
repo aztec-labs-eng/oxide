@@ -32,7 +32,7 @@ export interface FrozenDepositRefundProofInput {
   l1Portal: EthAddress;
   /** Stealth secret the depositor passed at deposit time. */
   messageSecret: Fr;
-  /** L2 recipient bound into the deposit's stealth recipient hash. */
+  /** L2 recipient bound into the deposit's recipient hash. */
   l2Recipient: AztecAddress;
   /**
    * `l2Recipient`'s full address preimage (publicKeys + partialAddress that hash to `l2Recipient`).
