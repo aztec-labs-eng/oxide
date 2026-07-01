@@ -195,6 +195,8 @@ See the next section for how the TEE signs over the resulting notes.
 
 The user wishes to transfer some notes. In order to do that, the user needs to spend previously produced and signed notes, and produce new ones. To know what will happen before asking the TEE, the user **simulates** the operation first: the contract reports off-chain effects detailing which notes were nullified and which were created.
 
+The change note must also stay within the per-tx amount cap, so the contract spends the fewest, largest notes that cover the amount. Since every input note is itself within the cap, the leftover change is strictly less than the smallest note spent and therefore under the cap; a hard assert enforces this regardless of how notes were selected.
+
 With the knowledge of what will happen, the user chooses an `anchorBlockHash` and contacts an L2 node to collect the data the enclave will need for validating the operation. The per-note data to collect in order to spend is:
 
 - All the effects of the tx hash where the note was received
