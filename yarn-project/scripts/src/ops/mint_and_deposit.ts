@@ -1,11 +1,8 @@
-import { Fr } from '@aztec/aztec.js/fields';
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
-import { BlockNumber } from '@aztec/foundation/branded-types';
 
 import { OxideTestERC20Abi, type SweepEvent, getSipaSweeps, resolveName } from '@oxide/l1-contracts';
-import { SIPA_BROADCAST_TAG } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { type Hex, type PublicClient, createPublicClient, http } from 'viem';
 
@@ -16,19 +13,11 @@ import { withResilientReads } from '../lib/resilient_node.js';
  * Deposit to a registered name end-to-end (the stealth/SIPA path):
  *   1. CCIP-read-resolve the name on the Registry → a stealth deposit address (SIPA).
  *   2. Mint ERC20 and transfer it to the SIPA.
- *   3. Wait for the resolver-service to notice the funded SIPA and publish the resolution to L2.
- *   4. Wait for a relayer to sweep the SIPA; its `Sweep` event carries the L1→L2 inbox leaf index.
+ *   3. Wait for a relayer to sweep the SIPA; its `Sweep` event carries the L1→L2 inbox leaf index.
  *
  *   yarn workspace @oxide/scripts ops:mint-and-deposit <name> <amount>     e.g. alice.oxidedev.eth 1000
  */
 
-// The SIPABroadcaster tags its published resolution log with SIPA_BROADCAST_TAG — the note we watch
-// for. The tag sits at field[0]; the payload (recipientHash, …) follows.
-const BROADCAST_TAG = new Fr(SIPA_BROADCAST_TAG);
-const BROADCAST_TAG_INDEX = 0;
-const BROADCAST_PAYLOAD_OFFSET = 1;
-
-const PUBLISH_TIMEOUT_MS = 10 * 60_000;
 const DEPOSIT_TIMEOUT_MS = 30 * 60_000;
 const POLL_MS = 12_000;
 
@@ -71,9 +60,8 @@ async function main() {
   const sipa = await resolveName(l1Public, registry, name);
   console.log(`  → deposit address (SIPA): ${sipa}`);
 
-  // Snapshot L1 + L2 positions so we only watch for the events this deposit causes.
+  // Snapshot the L1 tip so we only match the Sweep this deposit causes.
   const l1FromBlock = await l1Public.getBlockNumber();
-  const l2FromBlock = await node.getBlockNumber();
 
   // ── 2. Mint ERC20 and send it to the SIPA (the deposit) ─────────────────────────────
   console.log(`Minting ${amount} TST to ${l1.account.address}...`);
@@ -82,15 +70,7 @@ async function main() {
   await writeToken(l1, token, 'transfer', [sipa, amount]);
   console.log('  deposit sent.');
 
-  // ── 3. Wait for the resolver to publish the resolution on L2 (the deposit note) ─────
-  console.log('Waiting for the resolver to publish the resolution on L2 (watching for the deposit note)...');
-  const publish = await waitForPublish(node, l2FromBlock);
-  console.log(
-    `  resolver published at L2 block ${publish.blockNumber} ` +
-      `(recipientHash=${publish.fields[BROADCAST_PAYLOAD_OFFSET].toString()}).`,
-  );
-
-  // ── 4. Wait for a relayer to sweep the SIPA → its Sweep event ───────────────────────
+  // ── 3. Wait for a relayer to sweep the SIPA → its Sweep event ───────────────────────
   // The SIPA emits Sweep(index, amount) so the recipient can discover the deposit from L1 logs.
   // Reading it off the SIPA address we resolved pins it to exactly this deposit.
   console.log(`Waiting for the relayer to sweep the SIPA ${sipa}...`);
@@ -99,29 +79,6 @@ async function main() {
     `  deposit settled: inbox leaf index=${sweep.index} amount=${sweep.amount} (L1 block ${sweep.blockNumber}).`,
   );
   console.log('Done.');
-}
-
-/** Poll L2 blocks from `fromBlock` for the SIPABroadcaster's tagged resolution log. */
-async function waitForPublish(
-  node: ReturnType<typeof withResilientReads>,
-  fromBlock: number,
-): Promise<{ blockNumber: number; fields: Fr[] }> {
-  const deadline = Date.now() + PUBLISH_TIMEOUT_MS;
-  let next = fromBlock + 1;
-  while (Date.now() < deadline) {
-    const tip = await node.getBlockNumber();
-    for (; next <= tip; next++) {
-      const block = await node.getBlock(BlockNumber(next));
-      for (const effect of block?.body.txEffects ?? []) {
-        const log = effect.privateLogs.find(l => l.fields[BROADCAST_TAG_INDEX].equals(BROADCAST_TAG));
-        if (log) {
-          return { blockNumber: next, fields: log.fields };
-        }
-      }
-    }
-    await sleep(POLL_MS);
-  }
-  throw new Error('timed out waiting for the resolver to publish the resolution on L2.');
 }
 
 /** Poll the SIPA's own `Sweep` event — emitted when the relayer sweeps it; `index` is the inbox leaf. */
