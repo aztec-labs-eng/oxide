@@ -3,113 +3,81 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { parsePublicConfig, parseRegistry, resolveEnvRegistry } from './env_registry.js';
+import { resolveEnvRegistry } from './env_registry.js';
 
-const PUBLIC_CONFIG = {
+const PORTAL = '0x0000000000000000000000000000000000000001';
+const L2_TOKEN = '0x' + '11'.repeat(32);
+const REGISTRY = '0x0000000000000000000000000000000000000003';
+const SIPA_BROADCASTER = '0x' + '22'.repeat(32);
+const ENCLAVE_URL = 'https://enclave.example/rpc';
+
+const CURRENT = {
   version: 'v4',
-  gitSha: 'a'.repeat(40),
-  timestamp: '2026-06-16T00:00:00.000Z',
-  portal: '0x0000000000000000000000000000000000000001',
-  l2Token: '0x' + '11'.repeat(32),
+  portal: PORTAL,
+  l2Token: L2_TOKEN,
   rollupVersion: '4',
-  enclaveUrl: 'https://enclave.example/rpc',
-  registry: '0x0000000000000000000000000000000000000003',
-  l2SipaBroadcaster: '0x' + '22'.repeat(32),
+  enclaveUrl: ENCLAVE_URL,
+  l2SipaBroadcaster: SIPA_BROADCASTER,
 };
 
-describe('parseRegistry', () => {
-  it('validates and normalizes a selected public config shape', () => {
-    const registry = parseRegistry({
-      schemaVersion: '2',
-      versions: { v4: { current: PUBLIC_CONFIG, history: [] } },
-    });
-    const publicConfig = parsePublicConfig(registry.versions.v4!.current, { parentVersion: 'v4' });
+function document(): string {
+  return JSON.stringify({
+    schemaVersion: '2',
+    shared: { registry: REGISTRY },
+    versions: { v4: { current: CURRENT, history: [] } },
+  });
+}
 
+function resolve(body: string) {
+  const fetchImpl = () => Promise.resolve(new Response(body, { status: 200 }));
+  return resolveEnvRegistry({
+    envRegistryUrl: 'https://registry.example/prod.json',
+    version: 'v4',
+    fetch: fetchImpl as typeof fetch,
+  });
+}
+
+describe('resolveEnvRegistry', () => {
+  it('reads the fields the relayer uses for the selected version', async () => {
+    const { selectedVersion, publicConfig } = await resolve(document());
+
+    expect(selectedVersion).toBe('v4');
     expect(publicConfig.portal).toBeInstanceOf(EthAddress);
     expect(publicConfig.l2Token).toBeInstanceOf(AztecAddress);
     expect(publicConfig.rollupVersion).toBe(4n);
-    expect(publicConfig.enclaveUrl).toBe('https://enclave.example/rpc');
-    expect(publicConfig.portal.toString()).toBe('0x0000000000000000000000000000000000000001');
-    expect(publicConfig.registry!.toString()).toBe('0x0000000000000000000000000000000000000003');
-    expect(publicConfig.sipaBroadcaster!.toString()).toBe('0x' + '22'.repeat(32));
+    expect(publicConfig.enclaveUrl).toBe(ENCLAVE_URL);
+    expect(publicConfig.portal.toString()).toBe(PORTAL);
+    expect(publicConfig.registry.toString()).toBe(REGISTRY); // sourced from the shared block
+    expect(publicConfig.sipaBroadcaster.toString()).toBe(SIPA_BROADCASTER); // document field `l2SipaBroadcaster`
   });
 
-  it('rejects records missing fields required by the enabled modes', () => {
-    expect(() => parsePublicConfig({ ...PUBLIC_CONFIG, enclaveUrl: undefined }, { parentVersion: 'v4' })).toThrow(
-      /enclaveUrl/,
-    );
-    expect(() => parsePublicConfig({ ...PUBLIC_CONFIG, registry: undefined }, { parentVersion: 'v4' })).toThrow(
-      /registry/,
-    );
-  });
-
-  it('only enforces the enabled modes\u2019 fields', () => {
-    // Withdrawals-only: deposit fields may be absent, but enclaveUrl is still required.
-    expect(() =>
-      parsePublicConfig(
-        { ...PUBLIC_CONFIG, registry: undefined, l2SipaBroadcaster: undefined },
-        { modes: ['withdrawals'], parentVersion: 'v4' },
-      ),
-    ).not.toThrow();
-    expect(() =>
-      parsePublicConfig({ ...PUBLIC_CONFIG, enclaveUrl: undefined }, { modes: ['withdrawals'], parentVersion: 'v4' }),
-    ).toThrow(/enclaveUrl/);
-
-    // Deposits-only: enclaveUrl may be absent, but the SIPA fields are still required.
-    expect(() =>
-      parsePublicConfig({ ...PUBLIC_CONFIG, enclaveUrl: undefined }, { modes: ['deposits'], parentVersion: 'v4' }),
-    ).not.toThrow();
-    expect(() =>
-      parsePublicConfig(
-        { ...PUBLIC_CONFIG, l2SipaBroadcaster: undefined },
-        { modes: ['deposits'], parentVersion: 'v4' },
-      ),
-    ).toThrow(/sipaBroadcaster/);
-  });
-
-  it('does not reject unrelated legacy version records before selection', () => {
-    expect(() =>
-      parseRegistry({
-        schemaVersion: '2',
-        versions: {
-          v3: { current: { version: 'v3' }, history: [{ version: 'v2' }] },
-          v4: { current: PUBLIC_CONFIG, history: [] },
-        },
-      }),
-    ).not.toThrow();
-  });
-});
-
-describe('resolveEnvRegistry', () => {
-  it('selects the requested current version', async () => {
-    const body = JSON.stringify({ schemaVersion: '2', versions: { v4: { current: PUBLIC_CONFIG, history: [] } } });
-    const fetchImpl = () => Promise.resolve(new Response(body, { status: 200 }));
-
-    const resolved = await resolveEnvRegistry({
-      envRegistryUrl: 'https://registry.example/prod.json',
-      version: 'v4',
-      fetch: fetchImpl as typeof fetch,
-    });
-
-    expect(resolved.publicConfig.rollupVersion).toBe(4n);
-  });
-
-  it('folds the shared L1 Registry into a version record that lacks its own', async () => {
-    const withoutRegistry: Record<string, unknown> = { ...PUBLIC_CONFIG };
-    delete withoutRegistry.registry;
+  it('throws when the requested version is absent', async () => {
     const body = JSON.stringify({
       schemaVersion: '2',
-      shared: { registry: '0x0000000000000000000000000000000000000003' },
-      versions: { v4: { current: withoutRegistry, history: [] } },
+      shared: { registry: REGISTRY },
+      versions: { v3: { current: CURRENT, history: [] } },
     });
-    const fetchImpl = () => Promise.resolve(new Response(body, { status: 200 }));
+    await expect(resolve(body)).rejects.toThrow(/no versions\.v4/);
+  });
 
-    const resolved = await resolveEnvRegistry({
-      envRegistryUrl: 'https://registry.example/prod.json',
-      version: 'v4',
-      fetch: fetchImpl as typeof fetch,
+  it('reads only the selected version, ignoring unrelated records', async () => {
+    const body = JSON.stringify({
+      schemaVersion: '2',
+      shared: { registry: REGISTRY },
+      versions: {
+        v3: { current: { version: 'v3' }, history: [] }, // never selected, so never read
+        v4: { current: CURRENT, history: [] },
+      },
     });
+    await expect(resolve(body)).resolves.toBeDefined();
+  });
 
-    expect(resolved.publicConfig.registry!.toString()).toBe('0x0000000000000000000000000000000000000003');
+  it('rejects an unsupported schemaVersion', async () => {
+    const body = JSON.stringify({
+      schemaVersion: '1',
+      shared: { registry: REGISTRY },
+      versions: { v4: { current: CURRENT, history: [] } },
+    });
+    await expect(resolve(body)).rejects.toThrow(/schemaVersion/);
   });
 });

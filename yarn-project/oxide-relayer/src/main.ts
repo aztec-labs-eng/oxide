@@ -22,7 +22,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   const registry = await resolveEnvRegistry({
     envRegistryUrl: config.envRegistryUrl,
     version: config.version,
-    modes: config.modes,
   });
 
   const node = createAztecNodeClient(config.aztecNodeUrl);
@@ -38,7 +37,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         `portal=${registry.publicConfig.portal}`,
         `rollupVersion=${registry.publicConfig.rollupVersion}`,
         `aztecNodeUrl=${config.aztecNodeUrl}`,
-        `enclaveUrl=${registry.publicConfig.enclaveUrl ?? '(none)'}`,
+        `enclaveUrl=${registry.publicConfig.enclaveUrl || '(none)'}`,
         `state=${config.state.sqlitePath}`,
         signer ? `signer=${signer.backend}:${signer.address}` : 'signer=disabled',
         `submission=${config.disableSubmission ? 'disabled' : 'enabled'}`,
@@ -81,8 +80,8 @@ function relayerDeploymentFromConfig(
     rollupVersion: publicConfig.rollupVersion,
   };
   if (modes.includes('deposits')) {
-    deployment.registry = publicConfig.registry!.toString();
-    deployment.sipaBroadcaster = publicConfig.sipaBroadcaster!.toString();
+    deployment.registry = publicConfig.registry.toString();
+    deployment.sipaBroadcaster = publicConfig.sipaBroadcaster.toString();
   }
   return deployment;
 }
@@ -97,8 +96,8 @@ async function startDepositRelayer(
   chainId: bigint,
   signer: LoadedSigner | undefined,
 ): Promise<DepositRelayer> {
-  const registry = publicConfig.registry!;
-  const sipaBroadcaster = publicConfig.sipaBroadcaster!;
+  const registry = publicConfig.registry;
+  const sipaBroadcaster = publicConfig.sipaBroadcaster;
   const walletClient: ExtendedViemWalletClient | undefined = signer
     ? createExtendedL1Client([config.l1RpcUrl], signer.account, publicClient.chain)
     : undefined;
