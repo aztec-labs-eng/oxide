@@ -486,7 +486,7 @@ export class SqliteStateStore implements StateStore {
           tx_hash = excluded.tx_hash,
           submitted_at = excluded.submitted_at
       `,
-      normalizeAddress(link.depositAddress),
+      normalizeAddress(link.sipa),
       normalizeAddress(link.token),
       link.account.toLowerCase(),
       link.stateId,
@@ -498,7 +498,7 @@ export class SqliteStateStore implements StateStore {
   async getDepositTxLink(target: DepositTxLinkTarget): Promise<DepositTxLink | undefined> {
     const row = await this.db.get<Row>(
       'SELECT * FROM deposit_tx_link WHERE deposit_address = ? AND token = ?',
-      normalizeAddress(target.depositAddress),
+      normalizeAddress(target.sipa),
       normalizeAddress(target.token),
     );
     return row ? depositTxLinkFromRow(row) : undefined;
@@ -507,7 +507,7 @@ export class SqliteStateStore implements StateStore {
   async deleteDepositTxLink(target: DepositTxLinkTarget): Promise<boolean> {
     const result = await this.db.run(
       'DELETE FROM deposit_tx_link WHERE deposit_address = ? AND token = ?',
-      normalizeAddress(target.depositAddress),
+      normalizeAddress(target.sipa),
       normalizeAddress(target.token),
     );
     return (result.changes ?? 0) > 0;
@@ -737,7 +737,7 @@ function withdrawalJobFromRow(row: Row): WithdrawalJob {
 
 function depositTxLinkFromRow(row: Row): DepositTxLink {
   return {
-    depositAddress: EthAddress.fromString(stringField(row, 'deposit_address')),
+    sipa: EthAddress.fromString(stringField(row, 'deposit_address')),
     token: EthAddress.fromString(stringField(row, 'token')),
     account: stringField(row, 'account'),
     stateId: numberField(row, 'state_id'),

@@ -88,7 +88,7 @@ export class DepositSweepSubmitter {
 
     // Reconcile an in-flight tx before considering a fresh send.
     const link = await this.deps.store.getDepositTxLink({
-      depositAddress: target.sipa,
+      sipa: target.sipa,
       token: target.token,
     });
     if (link) {
@@ -173,7 +173,7 @@ export class DepositSweepSubmitter {
         gasPrice,
       );
       await this.deps.store.upsertDepositTxLink({
-        depositAddress: target.sipa,
+        sipa: target.sipa,
         token: target.token,
         account: l1TxUtils.getSenderAddress().toString().toLowerCase(),
         stateId: state.id,
@@ -201,14 +201,14 @@ export class DepositSweepSubmitter {
     const store = this.deps.l1TxStore;
     if (!store) {
       // Submission is disabled but a link survives from a previous run; ignore it.
-      await this.deps.store.deleteDepositTxLink({ depositAddress: target.sipa, token: target.token });
+      await this.deps.store.deleteDepositTxLink({ sipa: target.sipa, token: target.token });
       return false;
     }
 
     const state = await store.loadState(link.account, link.stateId);
     if (!state) {
       // Lost track of the state. Drop the link to re-evaluate
-      await this.deps.store.deleteDepositTxLink({ depositAddress: target.sipa, token: target.token });
+      await this.deps.store.deleteDepositTxLink({ sipa: target.sipa, token: target.token });
       return false;
     }
 
@@ -219,7 +219,7 @@ export class DepositSweepSubmitter {
     }
 
     // Terminal: the nonce was consumed (MINED) or the tx was dropped (NOT_MINED). drop the link
-    await this.deps.store.deleteDepositTxLink({ depositAddress: target.sipa, token: target.token });
+    await this.deps.store.deleteDepositTxLink({ sipa: target.sipa, token: target.token });
 
     if (isMinedSuccess(state)) {
       await this.deleteTarget(target);

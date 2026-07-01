@@ -405,6 +405,7 @@ describe('DepositSweepSubmitter', () => {
       const other = EthAddress.random();
       await store.upsertKnownSIPA(KNOWN_SIPA);
       await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', sipa: other });
+      await store.upsertPendingSIPASweep(SWEEP_TARGET);
       await store.upsertPendingSIPASweep({ sipa: other, token: TOKEN });
       const l1 = fakeL1TxUtilsAndStore();
 

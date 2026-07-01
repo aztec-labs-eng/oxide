@@ -172,7 +172,7 @@ export interface WithdrawalJob {
  * Per sweep-target link to the in-flight L1TxState.
  */
 export interface DepositTxLink {
-  depositAddress: EthAddress;
+  sipa: EthAddress;
   token: EthAddress;
   account: string;
   /** L1TxState.id assigned at send time. */
@@ -182,7 +182,7 @@ export interface DepositTxLink {
 }
 
 export interface DepositTxLinkTarget {
-  depositAddress: EthAddress;
+  sipa: EthAddress;
   token: EthAddress;
 }
 
