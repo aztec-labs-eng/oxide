@@ -16,23 +16,14 @@ pub fn get_claim_content_hash(
     content_hash
 }
 
-// L1 -> L2 signer-registration message content hash. Must match
-// `TEEPortal.sol::registerTee`, which calls
-// `sha256ToField(abi.encodeWithSignature("register_signer(bytes32,bytes32)", x, y))`
-// byte-for-byte: 4-byte selector || 32-byte x || 32-byte y = 68 bytes.
-//
-// Each secp256k1 coordinate is wider than a BN254 field, so callers pass each as a (hi, lo)
-// u128-bounded field pair: hi holds bytes [0..16] and lo holds bytes [16..32] of the 32-byte
-// coordinate, big-endian.
+// L1 -> L2 signer-registration message content hash. Must match `TEEPortal.sol::registerTee`
 pub fn get_register_signer_content_hash(
     pub_key_x_hi: Field,
     pub_key_x_lo: Field,
     pub_key_y_hi: Field,
     pub_key_y_lo: Field,
 ) -> Field {
-    // Each half is bounded to fit in a u128 (16 bytes). `Field::to_be_bytes::<16>` returns the
-    // big-endian 16-byte encoding; bytes above 2^128 would silently truncate, so callers must
-    // ensure each half is in range.
+    // `to_be_bytes::<16>` aborts on any value >= 2^128, enforcing each half fits in 16 bytes.
     let x_hi_bytes: [u8; 16] = pub_key_x_hi.to_be_bytes();
     let x_lo_bytes: [u8; 16] = pub_key_x_lo.to_be_bytes();
     let y_hi_bytes: [u8; 16] = pub_key_y_hi.to_be_bytes();
