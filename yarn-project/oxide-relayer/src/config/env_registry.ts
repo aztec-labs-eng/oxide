@@ -5,18 +5,16 @@ import { readFile } from 'node:fs/promises';
 
 /**
  * Reader for the published `<env>.json` env registry (shape: scripts/src/generated/env-registry.schema.json).
- * A `schemaVersion: "2"` document always carries every field, so this just selects a version and reads the ones
- * the relayer uses. Validating the document is the publisher's job.
  */
 
 /** The env-registry fields the relayer uses for a selected version. */
 export interface EnvRegistryPublicConfig {
-  portal: EthAddress; // L1 TEEPortal
-  l2Token: AztecAddress; // L2 AssertedToken
+  portal: EthAddress;
+  l2Token: AztecAddress;
   rollupVersion: bigint;
-  enclaveUrl: string; // TEE endpoint
-  registry: EthAddress; // env-shared L1 name Registry
-  sipaBroadcaster: AztecAddress; // L2 SIPABroadcaster (document field `l2SipaBroadcaster`)
+  enclaveUrl: string;
+  registry: EthAddress;
+  sipaBroadcaster: AztecAddress;
 }
 
 export interface ResolvedEnvRegistry {
