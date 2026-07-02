@@ -1,21 +1,12 @@
 import { createLogger } from '@aztec/foundation/log';
 
-import {
-  type PackedUserOperation,
-  type R1KeyArg,
-  deployAccount,
-  handleOps,
-  isUpgraded,
-  predictAccountAddressLocally,
-  upgradeToR1,
-} from '@oxide/l1-contracts';
+import { type PackedUserOperation, deployAccount, handleOps, predictAccountAddressLocally } from '@oxide/l1-contracts';
 
 import type { Router } from 'express';
 import type { Address, Hex, PublicClient, WalletClient } from 'viem';
 
 import { makePublicClient, makeWalletClient } from '../../clients.js';
 import { ENTRY_POINT } from '../../entrypoint.js';
-import { HttpError } from '../../errors.js';
 import type { SubService } from '../../subservice.js';
 import type { BundlerConfig } from './config.js';
 import { bundlerRouter } from './router.js';
@@ -50,37 +41,22 @@ export class BundlerService implements SubService {
   }
 
   /**
-   * Deploys the account if needed, then relays the bootstrap-signed handover to the first r1 key.
+   * Deploys the bootstrap key's account at its deterministic address.
    */
-  async bootstrap(
-    bootstrap: Address,
-    r1Key: R1KeyArg,
-    metadata: Hex,
-    upgradeSignature: Hex,
-  ): Promise<{ account: Address; deployed: boolean; deployTxHash?: Hex; upgradeTxHash: Hex }> {
+  async deploy(bootstrap: Address): Promise<{ account: Address; deployed: boolean; deployTxHash?: Hex }> {
     const account = predictAccountAddressLocally(this.config.factory, bootstrap);
-    let deployed = false;
-    let deployTxHash: Hex | undefined;
     const code = await this.publicClient.getCode({ address: account });
-    if (!code || code === '0x') {
-      const deploy = await deployAccount(this.walletClient, this.publicClient, this.config.factory, bootstrap, {
-        waitForReceipt: true,
-      });
-      deployTxHash = deploy.txHash;
-      deployed = true;
-    } else if (await isUpgraded(this.publicClient, account)) {
-      throw new HttpError(409, 'account already upgraded');
+    if (code && code !== '0x') {
+      return { account, deployed: false };
     }
-    const { txHash: upgradeTxHash } = await upgradeToR1(
+    const { txHash: deployTxHash } = await deployAccount(
       this.walletClient,
       this.publicClient,
-      account,
-      r1Key,
-      metadata,
-      upgradeSignature,
+      this.config.factory,
+      bootstrap,
     );
-    this.log.info(`bootstrapped ${account} (deployed=${deployed})`);
-    return { account, deployed, deployTxHash, upgradeTxHash };
+    this.log.info(`deploying account ${account} for ${bootstrap} (${deployTxHash})`);
+    return { account, deployed: true, deployTxHash };
   }
 
   /** Bundles a fully-signed UserOp through the EntryPoint, refunding gas to `account`. */

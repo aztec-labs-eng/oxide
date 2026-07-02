@@ -8,11 +8,12 @@ import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337U
 import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
 import {P256} from "@openzeppelin/contracts/utils/cryptography/P256.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
-import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @notice ERC-4337 account bootstrapped by a secp256k1 key, then upgraded to verifying r1 webauthn signatures.
-///         When create2 deployed, the account address is derived solely from the bootstrap key.
+/// @notice ERC-4337 account bootstrapped by a secp256k1 key. While no r1 key is registered, the bootstrap key
+///         signs UserOps directly; installing the first r1 key (itself a regular UserOp) permanently hands
+///         control to r1 webauthn signatures. When create2 deployed, the account address is derived solely
+///         from the bootstrap key.
 contract OxideAccount is Account, ERC7821 {
   /// @dev A P-256 public key (the curve WebAuthn assertions sign over).
   struct R1Key {
@@ -26,26 +27,23 @@ contract OxideAccount is Account, ERC7821 {
     bytes metadata;
   }
 
-  event Upgraded();
   /// @notice The key's index is recoverable via `getAuthKeys`.
   event AuthKeyAdded(R1Key key);
   event AuthKeyRemoved(R1Key key);
+  event DataChanged(bytes32 indexed key, bytes value);
 
-  /// @dev Binds an upgrade authorization to this chain, account, and the full key entry (including
-  ///      metadata) so the bootstrap signature cannot be replayed against another deployment, nor relayed
-  ///      with substituted metadata.
-  bytes32 private constant UPGRADE_TYPEHASH =
-    keccak256("OxideAccountUpgrade(uint256 chainId,address account,bytes32 qx,bytes32 qy,bytes metadata)");
-
-  /// @notice The bootstrap key. Consulted only while `!upgraded`, to authorize the handover.
+  /// @notice The bootstrap key. Signs UserOps only while no r1 key is registered.
   address public immutable bootstrapOwner;
-
-  /// @notice True once the bootstrap key has handed control to r1 keys. Never returns to false.
-  bool public upgraded;
 
   AuthKeyEntry[] internal authKeys;
 
+  /// @dev Arbitrary user data (e.g. an xmtp handle), writable only through the account's own execution path.
+  mapping(bytes32 key => bytes value) internal kvStore;
+
+  /// @dev A zero bootstrap owner would make `_rawSignatureValidation` accept any malformed signature
+  ///      (`tryRecover` yields address(0) on failure), so it is rejected outright.
   constructor(address _bootstrapOwner) {
+    if (_bootstrapOwner == address(0)) revert Errors.OxideAccount__InvalidBootstrapOwner();
     bootstrapOwner = _bootstrapOwner;
   }
 
@@ -53,38 +51,16 @@ contract OxideAccount is Account, ERC7821 {
     return ERC4337Utils.ENTRYPOINT_V08;
   }
 
-  /// @notice Retire the bootstrap key and install the first r1 key.
-  ///
-  /// @dev    Authorized by a secp256k1 signature from the bootstrap key over `(chainId, this, key, metadata)`, so it
-  ///         can be relayed by anyone yet only the bootstrap holder can choose the key and its metadata. Callable
-  ///         once.
-  function upgradeToR1(R1Key calldata key, bytes calldata metadata, bytes calldata k1Sig) external {
-    if (upgraded) revert Errors.OxideAccount__AlreadyUpgraded();
-    if (!P256.isValidPublicKey(key.qx, key.qy)) revert Errors.OxideAccount__InvalidR1Key();
-
-    bytes32 digest =
-      keccak256(abi.encode(UPGRADE_TYPEHASH, block.chainid, address(this), key.qx, key.qy, keccak256(metadata)));
-    if (ECDSA.recover(MessageHashUtils.toEthSignedMessageHash(digest), k1Sig) != bootstrapOwner) {
-      revert Errors.OxideAccount__InvalidUpgradeSignature();
-    }
-
-    upgraded = true;
-    authKeys.push(AuthKeyEntry({key: key, metadata: metadata}));
-
-    emit Upgraded();
-    emit AuthKeyAdded(key);
-  }
-
-  /// @notice Appends an r1 key. Authorized by an existing r1 key via the UserOp path.
+  /// @notice Appends an r1 key.
   function addAuthKey(R1Key calldata key, bytes calldata metadata) external onlyEntryPointOrSelf {
-    if (!upgraded) revert Errors.OxideAccount__NotUpgraded();
     if (!P256.isValidPublicKey(key.qx, key.qy)) revert Errors.OxideAccount__InvalidR1Key();
 
     authKeys.push(AuthKeyEntry({key: key, metadata: metadata}));
     emit AuthKeyAdded(key);
   }
 
-  /// @notice Removes the r1 key at `index` (swap-and-pop). At least one key must always remain.
+  /// @notice Removes the r1 key at `index` (swap-and-pop). At least one key must always remain, so control
+  ///         never falls back to the bootstrap key.
   ///
   /// @dev    `expectedKey` must equal the key currently at `index`; otherwise reverts. Guards against a stale or
   ///         front-run index (swap-and-pop shifts indices) silently deleting the wrong key.
@@ -107,15 +83,30 @@ contract OxideAccount is Account, ERC7821 {
     return authKeys;
   }
 
+  /// @notice Stores an arbitrary value under `key`. Authorized via the UserOp path.
+  function setData(bytes32 key, bytes calldata value) external onlyEntryPointOrSelf {
+    kvStore[key] = value;
+    emit DataChanged(key, value);
+  }
+
+  function getData(bytes32 key) external view returns (bytes memory) {
+    return kvStore[key];
+  }
+
   /// @notice Used by the `Account` contract to verify a signature.
   ///
   /// @dev Never reverts, so the ERC-4337 and ERC-1271 callers get `SIG_VALIDATION_FAILED`
-  /// @dev `signature` is `bytes32(keyIndex) ++ abi.encode(WebAuthnAuth)`. Validates the assertion
-  ///      from the selected r1 key over `hash` (the v0.8 `userOpHash`). `requireUV` is false: a
-  ///      user-presence assertion suffices.
+  /// @dev While no r1 key is registered, `signature` is a raw secp256k1 ECDSA signature by the bootstrap key
+  ///      over `hash`. Once r1 keys exist, `signature` is `bytes32(keyIndex) ++ abi.encode(WebAuthnAuth)` and
+  ///      validates the assertion from the selected r1 key over `hash` (the v0.8 `userOpHash`). `requireUV`
+  ///      is false: a user-presence assertion suffices.
   function _rawSignatureValidation(bytes32 hash, bytes calldata signature) internal view override returns (bool) {
-    if (!upgraded || signature.length < 32) return false;
+    if (authKeys.length == 0) {
+      (address recovered,,) = ECDSA.tryRecover(hash, signature);
+      return recovered == bootstrapOwner;
+    }
 
+    if (signature.length < 32) return false;
     uint256 keyIndex = uint256(bytes32(signature[0:32]));
     if (keyIndex >= authKeys.length) return false;
 
@@ -126,14 +117,13 @@ contract OxideAccount is Account, ERC7821 {
     return WebAuthn.verify(abi.encodePacked(hash), auth, key.qx, key.qy, false);
   }
 
-  /// @dev Allow the EntryPoint (and self) to drive batched execution, but only after the r1 handover.
+  /// @dev Allow the EntryPoint (and self) to drive batched execution.
   function _erc7821AuthorizedExecutor(address caller, bytes32 mode, bytes calldata executionData)
     internal
     view
     override
     returns (bool)
   {
-    if (!upgraded) return false;
     return caller == address(entryPoint()) || super._erc7821AuthorizedExecutor(caller, mode, executionData);
   }
 }

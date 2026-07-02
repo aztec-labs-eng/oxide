@@ -2,7 +2,7 @@
 
 A **test-only** implementation of the three operator services behind Oxide account abstraction:
 
-- **bundler service** — deploys accounts, relays the bootstrap→r1 handover, and submits signed UserOps through the canonical ERC-4337 EntryPoint.
+- **bundler service** — deploys accounts and submits signed UserOps through the canonical ERC-4337 EntryPoint.
 - **paymaster service** — signs the sponsorship for a UserOp that paymaster contract later verifies,
 - **domain gatekeeper service** — signs the registry domain-owner `NameClaim` that authorizes a name claim.
 
@@ -20,16 +20,16 @@ yarn start        # listens on OXIDE_ACCOUNT_HTTP_HOST:OXIDE_ACCOUNT_HTTP_PORT (
 
 Each service is mounted under `/{name}`:
 
-| Method | Path                 | Body                                                | Returns                                               |
-| ------ | -------------------- | --------------------------------------------------- | ----------------------------------------------------- |
-| GET    | `/health`            | —                                                   | `{ status }`                                          |
-| GET    | `/{service}/info`    | —                                                   | that service's wired contracts + operator address     |
-| POST   | `/bundler/bootstrap` | `{ bootstrap, r1Key, metadata?, upgradeSignature }` | `{ account, deployed, deployTxHash?, upgradeTxHash }` |
-| POST   | `/bundler/bundle`    | `{ userOp }`                                        | `{ txHash }`                                          |
-| POST   | `/paymaster/sponsor` | `{ userOp }`                                        | `{ userOp, userOpHash, validUntil, validAfter }`      |
-| POST   | `/domain/sign`       | `{ nameHash, userAddress }`                         | `{ signature, nonce, deadline }`                      |
+| Method | Path                 | Body                        | Returns                                           |
+| ------ | -------------------- | --------------------------- | ------------------------------------------------- |
+| GET    | `/health`            | —                           | `{ status }`                                      |
+| GET    | `/{service}/info`    | —                           | that service's wired contracts + operator address |
+| POST   | `/bundler/deploy`    | `{ bootstrap }`             | `{ account, deployed, deployTxHash? }`            |
+| POST   | `/bundler/bundle`    | `{ userOp }`                | `{ txHash }`                                      |
+| POST   | `/paymaster/sponsor` | `{ userOp }`                | `{ userOp, userOpHash, validUntil, validAfter }`  |
+| POST   | `/domain/sign`       | `{ nameHash, userAddress }` | `{ signature, nonce, deadline }`                  |
 
-Tx-sending endpoints return the L1 tx hash without waiting for the receipt (the caller tracks it); `bundler/bootstrap` waits only for the deploy, since the upgrade depends on it. The sponsor's validity window and nonce/deadline are minted server-side from config — they are never taken from the request.
+Tx-sending endpoints return the L1 tx hash without waiting for the receipt (the caller tracks it). The sponsor's validity window and nonce/deadline are minted server-side from config — they are never taken from the request.
 
 ## Environment variables
 
@@ -42,7 +42,7 @@ OXIDE_ACCOUNT_HTTP_PORT                       # default 8082
 
 # bundler
 OXIDE_ACCOUNT_FACTORY                         # OxideAccount CREATE2 factory
-OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY             # 32-byte hex — EOA that deploys/upgrades/bundles
+OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY             # 32-byte hex — EOA that deploys/bundles
 
 # paymaster
 OXIDE_ACCOUNT_PAYMASTER                        # verifying paymaster contract

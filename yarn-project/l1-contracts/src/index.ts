@@ -131,15 +131,13 @@ export {
   type WebAuthnAuthArg,
   predictAccountAddress,
   predictAccountAddressLocally,
-  buildUpgradeDigest,
   deployAccount,
   encodeExecuteBatch,
   encodeUserOpSignature,
+  getAccountData,
   getAuthKeys,
   getBootstrapOwner,
-  isUpgraded,
   r1KeyArgSchema,
-  upgradeToR1,
 } from './account.js';
 export { addressSchema, bytes32Schema, hexSchema, uintSchema } from './zod.js';
 // ERC-4337 EntryPoint: UserOp construction + submission.
