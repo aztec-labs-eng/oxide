@@ -18,6 +18,7 @@ mod test;
 pub contract AssertedToken {
     use crate::{
         asserted_note::AssertedNote,
+        balance::preprocess_notes_min_sum,
         da::{
             load_tee_metadata_da_capsule, prepare_tee_notes_da_component_logs,
             prepare_tee_required_nullifiers_da_component_logs,
@@ -41,7 +42,11 @@ pub contract AssertedToken {
             storage::storage,
         },
         messages::message_delivery::MessageDelivery,
-        note::{lifecycle::destroy_note, note_getter_options::NoteGetterOptions},
+        note::{
+            lifecycle::destroy_note,
+            note_getter_options::{NoteGetterOptions, SortOrder},
+            note_interface::NoteProperties,
+        },
         protocol::{
             address::{AztecAddress, EthAddress},
             constants::CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS,
@@ -355,7 +360,10 @@ pub contract AssertedToken {
         max_deposits: u32,
     ) -> u128 {
         let mut subtracted: u128 = 0;
-        let options = NoteGetterOptions::new().set_limit(max_notes);
+        // Select only enough notes to cover `amount` so change stays below the per-tx cap.
+        let options = NoteGetterOptions::with_preprocessor(preprocess_notes_min_sum, amount)
+            .sort(AssertedNote::properties().amount, SortOrder.DESC)
+            .set_limit(max_notes);
         let confirmed_notes = self.storage.balances.at(account).get_notes(options);
 
         for i in 0..options.limit {
@@ -412,7 +420,10 @@ pub contract AssertedToken {
         }
 
         if subtracted >= amount {
-            subtracted - amount
+            let change = subtracted - amount;
+            // Preprocessor is unconstrained; this is the hard guarantee that over-cap change is never created.
+            assert(change <= TX_AMOUNT_CAP, "change exceeds per-tx cap");
+            change
         } else {
             assert(subtracted > 0, "Balance too low");
             self.call_self.recurse_subtract_balance_internal(account, amount - subtracted)
