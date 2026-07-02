@@ -1,45 +1,57 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {Create2} from "@openzeppelin/contracts/utils/Create2.sol";
+import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
+import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {SIPA} from "./SIPA.sol";
 
-/// @dev Kept as library out of Registry in order for Registry bytecode to not cross EIP-170 code-size limit.
+/// @dev Deploys each SIPA as an ERC-1167 clone of `implementation` with the five per-SIPA values embedded in the
+/// proxy bytecode as immutable args. The args are part of the CREATE2 init code (salt 0), so the address commits to
+/// them exactly as constructor args would, while deployment pays only for the small proxy. Kept as a linked library
+/// out of Registry to preserve Registry bytecode headroom under EIP-170.
 library SIPAFactory {
   function computeSIPA(
+    address implementation,
     bytes32 recipientHash,
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
     address depositFeeStore
   ) public view returns (address) {
-    return Create2.computeAddress(
-      bytes32(0), keccak256(_initCode(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore))
+    return Clones.predictDeterministicAddressWithImmutableArgs(
+      implementation, _args(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore), bytes32(0)
     );
   }
 
   function deploy(
+    address implementation,
     bytes32 recipientHash,
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
     address depositFeeStore
   ) public returns (address) {
-    return Create2.deploy(
-      0, bytes32(0), _initCode(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore)
+    return Clones.cloneDeterministicWithImmutableArgs(
+      implementation, _args(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore), bytes32(0)
     );
   }
 
-  /// @dev CREATE2 init code: SIPA contract creation code with the ABI-encoded constructor args appended.
-  function _initCode(
+  /// @dev Immutable-args blob appended to each clone's bytecode; `SIPA.Args` is the layout both sides share.
+  function _args(
     bytes32 recipientHash,
     address recoveryAddress,
     uint256 rollupVersion,
     address depositPool,
     address depositFeeStore
   ) private pure returns (bytes memory) {
-    return abi.encodePacked(
-      type(SIPA).creationCode, abi.encode(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore)
+    return abi.encode(
+      SIPA.Args({
+        recipientHash: recipientHash,
+        recoveryAddress: recoveryAddress,
+        rollupVersion: rollupVersion,
+        depositPool: IDepositPool(depositPool),
+        depositFeeStore: depositFeeStore
+      })
     );
   }
 }

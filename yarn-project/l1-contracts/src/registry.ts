@@ -120,7 +120,7 @@ export async function getUser(publicClient: PublicClient, registry: Address, use
   } as any)) as UserArg;
 }
 
-/** Constructor inputs that fix a SIPA's deterministic create2 address. */
+/** Creation args that fix a SIPA's deterministic create2 address. */
 export interface SipaDeployArgs {
   recipientHash: Hex;
   recoveryAddress: Address;
