@@ -5,7 +5,7 @@ import { deployContract } from './deploy_contract.js';
 import { deployZKTranscriptLib } from './deploy_zk_transcript_lib.js';
 import { linkBytecode } from './link_bytecode.js';
 
-export async function deployResolverVerifier(
+export async function deployResolverVerifierAndZkTranscriptLib(
   walletClient: WalletClient,
   publicClient: PublicClient,
 ): Promise<{ verifier: Address; zkTranscriptLib: Address }> {

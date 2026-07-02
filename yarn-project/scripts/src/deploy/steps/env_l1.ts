@@ -6,8 +6,8 @@ import {
   deployContract,
   deployOxideAccountFactory,
   deployOxidePaymaster,
-  deployRegistry,
-  deployResolverVerifier,
+  deployRegistryAndSIPAFactory,
+  deployResolverVerifierAndZkTranscriptLib,
 } from '@oxide/l1-contracts';
 
 import { execFileSync } from 'node:child_process';
@@ -93,8 +93,16 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   console.error(`Deploying env contracts on chain ${chainId} as ${deployer.address} (entryPoint=${entryPoint})`);
 
-  const { verifier: resolverProofVerifier, zkTranscriptLib } = await deployResolverVerifier(wallet, publicClient);
-  const { registry, sipaFactory } = await deployRegistry(wallet, publicClient, resolverProofVerifier, domainOwner);
+  const { verifier: resolverProofVerifier, zkTranscriptLib } = await deployResolverVerifierAndZkTranscriptLib(
+    wallet,
+    publicClient,
+  );
+  const { registry, sipaFactory } = await deployRegistryAndSIPAFactory(
+    wallet,
+    publicClient,
+    resolverProofVerifier,
+    domainOwner,
+  );
   const paymaster = await deployOxidePaymaster(wallet, publicClient, entryPoint, paymasterSigner, bundler);
   const accountFactory = await deployOxideAccountFactory(wallet, publicClient);
   const depositFeeStore = await deployContract(wallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, [

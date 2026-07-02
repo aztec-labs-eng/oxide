@@ -5,7 +5,7 @@ import { deployContract } from './deploy_contract.js';
 import { deploySIPAFactory } from './deploy_sipa_factory.js';
 import { linkBytecode } from './link_bytecode.js';
 
-export async function deployRegistry(
+export async function deployRegistryAndSIPAFactory(
   walletClient: WalletClient,
   publicClient: PublicClient,
   verifier: Address,

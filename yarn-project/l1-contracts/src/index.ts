@@ -87,8 +87,8 @@ export {
   deployOxidePaymaster,
   deployMockDepositPool,
   deployOxideAccountFactory,
-  deployRegistry,
-  deployResolverVerifier,
+  deployRegistryAndSIPAFactory,
+  deployResolverVerifierAndZkTranscriptLib,
   deployZKTranscriptLib,
   linkBytecode,
 } from './deploy/index.js';

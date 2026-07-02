@@ -9,8 +9,8 @@ import {
   buildNameClaimTypedData,
   deployContract,
   deployMockDepositPool,
-  deployRegistry,
-  deployResolverVerifier,
+  deployRegistryAndSIPAFactory,
+  deployResolverVerifierAndZkTranscriptLib,
   resolverSignup,
   userSignup,
 } from '@oxide/l1-contracts';
@@ -71,7 +71,7 @@ export async function deployResolverStack(params: {
   domainOwner: PrivateKeyAccount;
 }): Promise<ResolverStack> {
   const { deployerWallet, publicClient, deployer, domainOwner } = params;
-  const { verifier: verifierAddress } = await deployResolverVerifier(deployerWallet, publicClient);
+  const { verifier: verifierAddress } = await deployResolverVerifierAndZkTranscriptLib(deployerWallet, publicClient);
   const depositPoolAddress = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
   const depositFeeStoreAddress = await deployContract(
     deployerWallet,
@@ -80,7 +80,7 @@ export async function deployResolverStack(params: {
     DepositFeeStoreBytecode,
     [deployer.address],
   );
-  const { registry: registryAddress } = await deployRegistry(
+  const { registry: registryAddress } = await deployRegistryAndSIPAFactory(
     deployerWallet,
     publicClient,
     verifierAddress,
