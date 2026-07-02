@@ -19,13 +19,16 @@ terraform {
 # forwards every viewer header except Host — crucially X-Forwarded-For — so the
 # gateway's per-(IP, name) rate limiter still sees the real client IP rather than
 # a CloudFront edge IP.
+#
+# A CORS response-headers policy adds Access-Control-Allow-Origin so browser wallets
+# (MetaMask's CCIP-Read fetch) can read the gateway's ENS-offchain responses. The gateway
+# itself sends no CORS headers, so the edge supplies them.
 
 resource "aws_cloudfront_distribution" "this" {
   # checkov:skip=CKV2_AWS_47:WAF is an env-level concern layered on out of band; not modelled here.
   # checkov:skip=CKV_AWS_68:WAF association deferred (matches the rest of this bootstrap's dev/staging posture).
   # checkov:skip=CKV_AWS_86:Access logging needs a dedicated log bucket; deferred.
   # checkov:skip=CKV_AWS_174:Default cert serves *.cloudfront.net, which fixes the minimum protocol version; a custom cert would let us raise it.
-  # checkov:skip=CKV2_AWS_32:Response-headers policy (HSTS etc.) deferred; the gateway is an API origin, not a browser app.
   enabled     = true
   comment     = "oxide ${var.name} (HTTPS front for the resolver service)"
   price_class = "PriceClass_100"
@@ -51,7 +54,8 @@ resource "aws_cloudfront_distribution" "this" {
     cache_policy_id = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
     # Managed AllViewerExceptHostHeader — forwards X-Forwarded-For so the gateway's
     # per-IP rate limiter sees the real client IP.
-    origin_request_policy_id = "b689b0a8-53d0-40ab-baf2-68738e2966ac"
+    origin_request_policy_id   = "b689b0a8-53d0-40ab-baf2-68738e2966ac"
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.cors.id
   }
 
   viewer_certificate {
@@ -65,4 +69,28 @@ resource "aws_cloudfront_distribution" "this" {
   }
 
   tags = merge(var.tags, { "oxide:purpose" = var.name })
+}
+
+# CORS for the ENS-offchain (CCIP-Read) responses. MetaMask fetches the gateway from its
+# extension context, a cross-origin browser fetch: without Access-Control-Allow-Origin the
+# response is blocked and resolution fails. The CCIP GET is a simple request (no preflight);
+# OPTIONS/POST are covered too for the POST variant.
+resource "aws_cloudfront_response_headers_policy" "cors" {
+  name    = "oxide-${var.name}-cors"
+  comment = "Allow cross-origin browser (wallet) CCIP-Read fetches."
+
+  cors_config {
+    origin_override                  = true
+    access_control_allow_credentials = false
+
+    access_control_allow_headers {
+      items = ["*"]
+    }
+    access_control_allow_methods {
+      items = ["GET", "HEAD", "OPTIONS", "POST"]
+    }
+    access_control_allow_origins {
+      items = ["*"]
+    }
+  }
 }
