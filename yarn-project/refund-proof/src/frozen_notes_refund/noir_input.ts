@@ -13,9 +13,9 @@ import type { FrozenNotesRefundProofInput, RefundInputNote } from './types.js';
 
 export function buildNoirInput(input: FrozenNotesRefundProofInput): Record<string, unknown> {
   return {
-    chain_id: fieldStr(new Fr(input.chainId)),
-    rollup_version: fieldStr(new Fr(input.rollupVersion)),
-    l1_portal: { inner: fieldStr(input.l1Portal.toField()) },
+    _chain_id: fieldStr(new Fr(input.chainId)),
+    _rollup_version: fieldStr(new Fr(input.rollupVersion)),
+    _l1_portal: { inner: fieldStr(input.l1Portal.toField()) },
     l2_token: { inner: fieldStr(input.l2Token.toField()) },
     frozen_archive_root: fieldStr(input.archiveRoot),
     amount: input.amount.toString(),
