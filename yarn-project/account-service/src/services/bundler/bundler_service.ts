@@ -6,7 +6,7 @@ import {
   deployAccount,
   handleOps,
   isUpgraded,
-  predictAccountAddress,
+  predictAccountAddressLocally,
   upgradeToR1,
 } from '@oxide/l1-contracts';
 
@@ -58,7 +58,7 @@ export class BundlerService implements SubService {
     metadata: Hex,
     upgradeSignature: Hex,
   ): Promise<{ account: Address; deployed: boolean; deployTxHash?: Hex; upgradeTxHash: Hex }> {
-    const account = await predictAccountAddress(this.publicClient, this.config.factory, bootstrap);
+    const account = predictAccountAddressLocally(this.config.factory, bootstrap);
     let deployed = false;
     let deployTxHash: Hex | undefined;
     const code = await this.publicClient.getCode({ address: account });

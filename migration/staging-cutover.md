@@ -48,10 +48,11 @@ Contracts already exist, so the deploy skips 01-l1 / 02-l2 and runs the enclave 
 
 ```bash
 AWS_PROFILE=obsidion_staging deploy/deploy --env staging --version v4 --only build
-AWS_PROFILE=obsidion_staging deploy/deploy --env staging --version v4 --from 03-enclave --to 06-smoke
+AWS_PROFILE=obsidion_staging deploy/deploy --env staging --version v4 --from 03-enclave --to 05-registry
+AWS_PROFILE=obsidion_staging deploy/deploy --env staging --version v4 --only 07-smoke
 ```
 
-03-enclave pushes the images to staging's ECR and launches the Nitro host — **check its reported `pcr0` against the live manifest's before continuing (gate 2)**; 04-register re-registers the new enclave keys under the already-approved PCR0 (permissionless — the portal is ownerless) and drives the L1→L2 registration message; 05-registry publishes `staging.json` from staging's registry bucket/CloudFront — **it must publish under the same pinned version key (`v4`) the wallet reads, or the wallet sees nothing**; 06-smoke runs the deposit→claim→balance check.
+03-enclave pushes the images to staging's ECR and launches the Nitro host — **check its reported `pcr0` against the live manifest's before continuing (gate 2)**; 04-register re-registers the new enclave keys under the already-approved PCR0 (permissionless — the portal is ownerless) and drives the L1→L2 registration message; 05-registry publishes `staging.json` from staging's registry bucket/CloudFront — **it must publish under the same pinned version key (`v4`) the wallet reads, or the wallet sees nothing**; 07-smoke runs the deposit→claim→balance check.
 
 Validate from the wallet side before any flip: point a dev build of the wallet at the staging.json URL and run a deposit/withdraw round trip.
 

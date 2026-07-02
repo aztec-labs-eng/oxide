@@ -16,28 +16,38 @@ re-applied, always by hand by an SSO Admin.
   (`../modules/oxide-account`). Account-LEVEL settings (EBS default encryption,
   the S3 account public-access block, the GitHub OIDC provider) are owned
   outside oxide-infra by whoever owns the account — see Prerequisites.
-- **IAM** — `oxide-deploy` (the scoped per-version-deploy
-  role + a permissions boundary that denies all IAM-write); `oxide-ci-readonly` (read-only,
-  for plan-only CI); the `oxide-tee-<env>-host` role + instance profile. Both
+- **IAM** — `oxide-deploy` (the scoped deploy role + a permissions boundary that
+  denies all IAM-write); `oxide-ci-readonly` (read-only, for plan-only CI); the
+  `oxide-tee-<env>-host` and `oxide-svc-<env>-host` roles + instance profiles. Both
   OIDC roles trust the account's pre-existing GitHub OIDC provider (read via a
   data source, never created here). There is
   **no Admin OIDC role** — this root is applied by hand (see below).
 - **App KMS key** `alias/oxide-<env>` — encrypts the S3 buckets, ECR repos,
-  Secrets Manager secrets, and the host root volume. Its key policy grants
-  `cloudfront.amazonaws.com kms:Decrypt`, scoped to the two distributions.
-- **ECR** — `oxide-tee`, `oxide-tee-proxy` (immutable tags, CMK-encrypted).
+  Secrets Manager secrets, and the host root volumes. Its key policy grants
+  `cloudfront.amazonaws.com kms:Decrypt`, scoped to the two S3-backed distributions.
+- **ECR** — `oxide-tee`, `oxide-tee-proxy`, `oxide-account-service`,
+  `oxide-resolver-service` (immutable tags, CMK-encrypted).
 - **Env registry + static site** — `oxide-env-registry-<env>` and
   `oxide-registration-ui-<env>`, each private behind CloudFront with OAC;
   `oxide-deploy` is the writer.
-- **Secret slots** — `oxide/<env>/portal-deployer-key`, `oxide/<env>/l1-rpc-url`,
-  `oxide/<env>/etherscan-api-key` (values seeded out-of-band; `oxide-deploy` is
-  the only reader).
+- **Resolver CDN** — a CloudFront distribution fronting the resolver service over
+  HTTPS on its default `*.cloudfront.net` cert (no custom domain / Route53); origin
+  is the service host's Elastic IP over HTTP, caching disabled.
+- **Secret slots** — seeded out-of-band, `oxide-deploy` the only reader:
+  `oxide/<env>/{portal-deployer-key,l1-rpc-url,etherscan-api-key}` plus the env-level
+  signing keys `oxide/<env>/{domain-owner-key,paymaster-signer-key,bundler-key,resolver-record-owner-key,resolver-circuit-key,resolver-l2-account}`.
 - **TEE host substrate** — launch template + security group + host role. **No
   running instance** — the per-version deploy launches one host per version from
   the template.
-- **Shared SSM** — `/oxide/<env>/l1/chain-id` plus the `/oxide/<env>/shared/*`
-  handles (ECR URIs, CloudFront IDs, bucket names, launch-template id, instance
-  profile arn, deploy-role arn) that the per-version deploy reads at runtime.
+- **Service host substrate** — a second launch template + security group + host
+  role/instance profile for the off-chain services (account-service + resolver-service),
+  plus a stable Elastic IP. **No running instance** — the env deploy launches one host
+  and associates the EIP. The host SG admits the resolver port from CloudFront origin
+  ranges only and the account port publicly (testnet posture).
+- **Shared SSM** — `/oxide/<env>/l1/chain-id` plus the `/oxide/<env>/shared/*` handles
+  the deploys read at runtime: ECR URIs (incl. the two service repos), CloudFront IDs,
+  the resolver/account service URLs, bucket names, both host launch-template ids + the
+  svc-host EIP allocation id, instance-profile arns, deploy-role arn.
 
 ## What it does NOT manage
 
@@ -45,6 +55,9 @@ Runtime-owned SSM stays out of Terraform so the deploy role's `put-parameter`
 writes don't fight state:
 
 - The **shared L1 deploy** writes `/oxide/<env>/l1/{test-token-address,cert-manager,nitro-validator}`.
+- The **env-level deploy** (`deploy/deploy-env`) writes the shared contract handles
+  `/oxide/<env>/shared/{registry,paymaster,account-factory,resolver-proof-verifier,deposit-fee-store,entry-point,ens-domain,ens-registry,ens-node}`,
+  launches the service host, associates its EIP, and publishes the `shared` block of `<env>.json`.
 - The **per-version deploy** seeds `/oxide/<env>/versions/<version>/{rollup-version,aztec-node-url,aztec-wiring}`
   and writes outputs `/oxide/<env>/versions/<version>/{portal,l2-token,pcr0,verifiers,enclave-url}`.
 
@@ -161,10 +174,10 @@ hand-apply.
 ## Seed the secret values
 
 Terraform creates the slots; values go in out-of-band so key material never
-lands in state or plan output. `scripts/seed-secrets.sh` does all three steps
-below — it prompts for the values (so they never hit shell history) and only
-creates the env-registry object if it's absent (it accumulates deploy data and
-must not be clobbered). The manual equivalent:
+lands in state or plan output. `scripts/seed-secrets.sh` does all of these — it
+prompts for the values (so they never hit shell history) and only creates the
+env-registry object if it's absent (it accumulates deploy data and must not be
+clobbered). The manual equivalent of the three human-provided secrets:
 
 ```bash
 # Deployer EOA (32-byte hex). Capture the public address; fund it on the env's L1.
@@ -179,6 +192,19 @@ aws secretsmanager put-secret-value --profile $AWS_PROFILE \
 aws secretsmanager put-secret-value --profile $AWS_PROFILE \
   --secret-id oxide/dev/etherscan-api-key --secret-string '<etherscan-v2-api-key>'
 ```
+
+The env-level deploy needs six more signing keys
+(`{domain-owner,paymaster-signer,bundler,resolver-record-owner,resolver-circuit}-key`
+and `resolver-l2-account`). Generate them straight into Secrets Manager with admin
+creds (the deploy role can't write secrets); it prints each derived address to fund:
+
+```bash
+# from yarn-project/
+yarn workspace @oxide/scripts deploy:seed-env-keys --env <env>
+```
+
+`scripts/seed-secrets.sh` also prompts for these same slots if you'd rather paste your
+own — do one or the other, not both.
 
 Seed the env-registry object the per-version deploy appends to:
 
@@ -204,6 +230,26 @@ scripts/shared-l1.sh            # broadcast + verify, then write /oxide/<env>/l1
 Only after this do the per-version deploys have the shared handles they read
 from SSM.
 
+## Next: environment deploy
+
+With the shared L1 handles in place and the env signing keys seeded + funded
+(deployer, resolver-record-owner, and bundler on the env's L1; the Paymaster
+staked in the EntryPoint), stand up the version-independent layer — the env
+contracts (Registry, Paymaster, AccountFactory, DepositFeeStore + resolver-proof
+verifier), the ENS resolver wiring, the resolver record, and the off-chain
+services:
+
+```bash
+deploy/deploy-env --env <env> --ens-domain <name> --ens-registry <ens-v2-registry>
+```
+
+It launches the service host, associates its EIP, fronts the resolver with
+CloudFront, and publishes the `shared` block of `<env>.json`. The deployer key
+must own the ENS name; the canonical v0.8 EntryPoint must already exist on the
+chain. The resolver-service starts only at the first per-version deploy (it needs
+that version's L2 SIPABroadcaster config). See the header of
+[`../../deploy/deploy-env`](../../deploy/deploy-env).
+
 ## Adding a new env (staging / prod)
 
 1. Provision (or pick) the target account; capture its 12-digit id. An account
@@ -217,3 +263,5 @@ from SSM.
 4. Run the first apply locally against the new account (state goes to that
    account's own `oxide-infra-tfstate-<account-id>` bucket — update
    `backend.s3.tf` for the new account/key before migrating).
+5. Then follow the flow above for the env: seed the secret values, the shared L1
+   deploy, and the environment deploy.

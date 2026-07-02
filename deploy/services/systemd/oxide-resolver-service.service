@@ -1,0 +1,29 @@
+[Unit]
+Description=Oxide resolver service (ENS CCIP gateway + SIPA watcher)
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+# Run the pushed image as a container (host_stage already pulled it) so the
+# service uses the image's own glibc + native addons. IMAGE_URI / HTTP_PORT /
+# DATA_DIR come from the run-config host_stage writes; the app env + signer keys
+# ride in via --env-file. The SIPA-watcher kv-store is bind-mounted so its state
+# survives restarts and version cutovers.
+EnvironmentFile=/etc/default/oxide-resolver-service.run
+ExecStartPre=-/usr/bin/docker rm -f oxide-resolver-service
+ExecStart=/usr/bin/docker run --rm --name oxide-resolver-service \
+  -p ${HTTP_PORT}:${HTTP_PORT} \
+  --env-file /etc/default/oxide-resolver-service \
+  -v ${DATA_DIR}:${DATA_DIR} \
+  ${IMAGE_URI}
+# `docker stop` forwards SIGTERM so the service drains in-flight publishes before
+# the container is killed; -t 30 gives it room.
+ExecStop=/usr/bin/docker stop -t 30 oxide-resolver-service
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

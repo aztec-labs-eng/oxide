@@ -92,20 +92,19 @@ These would be up to the operator to setup & maintain.
 
 The relayer has two config surfaces: public deployment data from the env registry, and operator-local runtime config supplied through CLI flags, environment variables, secrets, or deployment-specific config stores.
 
-The public env registry is shared with clients. Each per-version entry must include:
+The public env registry is the same `<env>.json` document shared with clients; the relayer consumes it directly. From the selected `versions.<version>.current` record it reads:
 
 ```
 portal
 l2Token
 rollupVersion
-teeEndpoint
-registry
-sipaBroadcaster
+enclaveUrl
+l2SipaBroadcaster
 ```
 
-Some of these fields already exist in the current per-version deploy tuple (`portal`, `l2Token`, `rollupVersion`, `teeEndpoint`). The relayer work adds the SIPA registry and SIPA broadcaster fields to the published registry.
+The L1 name `registry` is env-shared, not per-version, so it comes from the document's `shared` block.
 
-Field requirements are scoped to the enabled modes: withdrawals need `enclaveUrl`, deposits need `registry` and `sipaBroadcaster`, and `portal` / `l2Token` / `rollupVersion` are always required. A withdrawals-only relayer is therefore not blocked on the deposit-discovery fields, and vice versa.
+Field requirements are scoped to the enabled modes: withdrawals need `enclaveUrl`, deposits need `registry` and `l2SipaBroadcaster`, and `portal` / `l2Token` / `rollupVersion` are always required. A withdrawals-only relayer is therefore not blocked on the deposit-discovery fields, and vice versa.
 
 The Atlatl Pool is not a published field. The Portal pins it as an immutable (`POOL`) and is the authoritative source, so the withdrawal processor reads the pool address directly from the resolved Portal rather than from the registry — this removes a second source of truth that could drift from what the Portal actually authorises.
 

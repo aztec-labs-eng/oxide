@@ -1,0 +1,332 @@
+import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { GetParameterCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
+
+import { cliCredentialProvider } from './credentials.js';
+import { type DeployEnv, isParameterNotFound, isSecretNotFound } from './state.js';
+
+/**
+ * SSM-backed state for the ENV-level deploy (the shared, version-independent layer), the sibling of
+ * {@link VersionState}. Everything lives under `/oxide/<env>/shared/*` (params) and `oxide/<env>/*`
+ * (secrets). The env deploy OWNS the contract-address handles it writes here; the infra bootstrap
+ * owns the host/ECR/CloudFront handles it reads.
+ */
+
+/** Canonical ERC-4337 v0.8 EntryPoint */
+export const CANONICAL_ENTRY_POINT_V08 = '0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108';
+
+/** Sentinel non-zero pool the resolver record is signed up with before any version re-points it. */
+export const PLACEHOLDER_DEPOSIT_POOL = '0x0000000000000000000000000000000000000001';
+
+/** Sentinel non-zero L2 address the resolver record is signed up with; each version cutover sets the real one. */
+export const PLACEHOLDER_RESOLVER_L2_ADDRESS = '0x0000000000000000000000000000000000000000000000000000000000000001';
+
+/** The EIP-3668 CCIP gateway URL template the Registry hands back verbatim, derived from the resolver
+ * service's public base URL. The gateway serves `GET /{sender}/{data}.json`. */
+export function ccipGatewayUrl(base: string): string {
+  return `${base.replace(/\/+$/, '')}/{sender}/{data}.json`;
+}
+
+const DEFAULT_REGION = 'us-east-1';
+
+/** The env-level contract addresses the env deploy writes, read back by the publish + resolver steps. */
+export interface EnvContracts {
+  registry: string;
+  paymaster: string;
+  accountFactory: string;
+  resolverProofVerifier: string;
+  depositFeeStore: string;
+  entryPoint: string;
+  /** Linked libraries (Registry → SIPAFactory, resolver verifier → ZKTranscriptLib), recorded so
+   *  source verification can pass `--libraries`. Optional: envs deployed before this was captured
+   *  won't have them until re-deployed (or backfilled). */
+  sipaFactory?: string;
+  zkTranscriptLib?: string;
+}
+
+/** An L2 account keypair (hex-encoded Fr secret + salt), held by the resolver service. */
+export interface L2Account {
+  secret: string;
+  salt: string;
+}
+
+export class EnvState {
+  readonly env: DeployEnv;
+  private readonly ssm: SSMClient;
+  private readonly secrets: SecretsManagerClient;
+
+  constructor(env: DeployEnv, ssm: SSMClient, secrets: SecretsManagerClient) {
+    this.env = env;
+    this.ssm = ssm;
+    this.secrets = secrets;
+  }
+
+  static forEnv(env: DeployEnv, profile?: string): EnvState {
+    const credentials = cliCredentialProvider(profile);
+    return new EnvState(
+      env,
+      new SSMClient({ region: DEFAULT_REGION, credentials }),
+      new SecretsManagerClient({ region: DEFAULT_REGION, credentials }),
+    );
+  }
+
+  // ── param-name helpers ──────────────────────────────────────────────────────
+
+  private sharedParam(key: string): string {
+    return `/oxide/${this.env}/shared/${key}`;
+  }
+  private l1Param(key: string): string {
+    return `/oxide/${this.env}/l1/${key}`;
+  }
+  private secretId(key: string): string {
+    return `oxide/${this.env}/${key}`;
+  }
+
+  // ── SSM primitives ──────────────────────────────────────────────────────────
+
+  private async getOptional(name: string): Promise<string | undefined> {
+    try {
+      const res = await this.ssm.send(new GetParameterCommand({ Name: name, WithDecryption: true }));
+      return res.Parameter?.Value ?? undefined;
+    } catch (err: unknown) {
+      if (isParameterNotFound(err)) {
+        return undefined;
+      }
+      throw err;
+    }
+  }
+
+  private async getRequired(name: string): Promise<string> {
+    const value = await this.getOptional(name);
+    if (!value) {
+      throw new Error(`SSM parameter ${name} is empty or missing`);
+    }
+    return value;
+  }
+
+  private async getRequiredShared(name: string): Promise<string> {
+    const value = await this.getOptional(name);
+    if (!value) {
+      throw new Error(`missing shared handle ${name} — run the infra account bootstrap first.`);
+    }
+    return value;
+  }
+
+  private put(name: string, value: string): Promise<unknown> {
+    return this.ssm.send(new PutParameterCommand({ Name: name, Value: value, Type: 'String', Overwrite: true }));
+  }
+
+  private async getSecret(id: string): Promise<string | undefined> {
+    try {
+      const res = await this.secrets.send(new GetSecretValueCommand({ SecretId: id }));
+      return res.SecretString ?? undefined;
+    } catch (err: unknown) {
+      if (isSecretNotFound(err)) {
+        return undefined;
+      }
+      throw err;
+    }
+  }
+
+  // ── shared infra handles (read-only here; written by infra bootstrap) ─────────
+
+  chainId(): Promise<string> {
+    return this.getRequiredShared(this.l1Param('chain-id'));
+  }
+  /** Shared test token, the default SIPA deposit asset the resolver watches. */
+  token(): Promise<string> {
+    return this.getRequiredShared(this.l1Param('test-token-address'));
+  }
+  /** Shared L1 CertManager / NitroValidator every version's portal binds its attestation checks to. */
+  certManager(): Promise<string> {
+    return this.getRequiredShared(this.l1Param('cert-manager'));
+  }
+  nitroValidator(): Promise<string> {
+    return this.getRequiredShared(this.l1Param('nitro-validator'));
+  }
+  ecrAccountServiceUri(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('ecr/oxide-account-service-uri'));
+  }
+  ecrResolverServiceUri(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('ecr/oxide-resolver-service-uri'));
+  }
+  svcHostLaunchTemplateId(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('svc-host/launch-template-id'));
+  }
+  /** EIP allocation id the service deploy associates to the launched host. Both services are reached
+   * via this public IP — account-service directly, resolver-service through CloudFront. No ALB. */
+  svcHostEipAllocationId(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('svc-host/eip-allocation-id'));
+  }
+  envRegistryBucket(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('env-registry-bucket'));
+  }
+  envRegistryCloudfrontId(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('env-registry-cloudfront-id'));
+  }
+  /** Public base URL of the resolver gateway (the resolver CloudFront distribution's URL). */
+  resolverServiceUrl(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('resolver-service-url'));
+  }
+  /** Optional read of the resolver base URL — empty until the resolver host is provisioned. */
+  getResolverServiceUrl(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('resolver-service-url'));
+  }
+  /** Public base URL of the account service (the host's EIP). */
+  accountServiceUrl(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('account-service-url'));
+  }
+
+  // ── ENS config (set at seed time) ─────────────────────────────────────────────
+
+  ensDomain(): Promise<string> {
+    return this.getRequired(this.sharedParam('ens-domain'));
+  }
+  /** Optional read of the ENS domain — empty until ENS is configured. */
+  getEnsDomain(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('ens-domain'));
+  }
+  ensRegistry(): Promise<string> {
+    return this.getRequired(this.sharedParam('ens-registry'));
+  }
+  getEnsNode(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('ens-node'));
+  }
+  setEnsNode(node: string): Promise<unknown> {
+    return this.put(this.sharedParam('ens-node'), node);
+  }
+  /** ENS generation the env's name lives in: `v1` (classic registry/NameWrapper) or `v2` (per-name registry). */
+  getEnsVersion(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('ens-version'));
+  }
+  async writeEnsConfig(domain: string, registry: string, version?: string): Promise<void> {
+    await this.put(this.sharedParam('ens-domain'), domain);
+    await this.put(this.sharedParam('ens-registry'), registry);
+    if (version) {
+      await this.put(this.sharedParam('ens-version'), version);
+    }
+  }
+
+  // ── env contract addresses (read/write) ───────────────────────────────────────
+
+  getRegistry(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('registry'));
+  }
+  getDepositFeeStore(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('deposit-fee-store'));
+  }
+
+  async getContracts(): Promise<EnvContracts | undefined> {
+    const [
+      registry,
+      paymaster,
+      accountFactory,
+      resolverProofVerifier,
+      depositFeeStore,
+      entryPoint,
+      sipaFactory,
+      zkTranscriptLib,
+    ] = await Promise.all([
+      this.getOptional(this.sharedParam('registry')),
+      this.getOptional(this.sharedParam('paymaster')),
+      this.getOptional(this.sharedParam('account-factory')),
+      this.getOptional(this.sharedParam('resolver-proof-verifier')),
+      this.getOptional(this.sharedParam('deposit-fee-store')),
+      this.getOptional(this.sharedParam('entry-point')),
+      this.getOptional(this.sharedParam('sipa-factory')),
+      this.getOptional(this.sharedParam('zk-transcript-lib')),
+    ]);
+    if (!registry || !paymaster || !accountFactory || !resolverProofVerifier || !depositFeeStore || !entryPoint) {
+      return undefined;
+    }
+    return {
+      registry,
+      paymaster,
+      accountFactory,
+      resolverProofVerifier,
+      depositFeeStore,
+      entryPoint,
+      sipaFactory,
+      zkTranscriptLib,
+    };
+  }
+
+  async writeContracts(c: EnvContracts): Promise<void> {
+    await this.put(this.sharedParam('registry'), c.registry);
+    await this.put(this.sharedParam('paymaster'), c.paymaster);
+    await this.put(this.sharedParam('account-factory'), c.accountFactory);
+    await this.put(this.sharedParam('resolver-proof-verifier'), c.resolverProofVerifier);
+    await this.put(this.sharedParam('deposit-fee-store'), c.depositFeeStore);
+    await this.put(this.sharedParam('entry-point'), c.entryPoint);
+    if (c.sipaFactory) {
+      await this.put(this.sharedParam('sipa-factory'), c.sipaFactory);
+    }
+    if (c.zkTranscriptLib) {
+      await this.put(this.sharedParam('zk-transcript-lib'), c.zkTranscriptLib);
+    }
+  }
+
+  async hasContracts(): Promise<boolean> {
+    return Boolean(await this.getContracts());
+  }
+
+  // ── secrets (Secrets Manager) ──────────────────────────────────────────────────
+
+  domainOwnerKey(): Promise<string> {
+    return this.requireHexKey('domain-owner-key');
+  }
+  paymasterSignerKey(): Promise<string> {
+    return this.requireHexKey('paymaster-signer-key');
+  }
+  resolverRecordOwnerKey(): Promise<string> {
+    return this.requireHexKey('resolver-record-owner-key');
+  }
+  resolverCircuitKey(): Promise<string> {
+    return this.requireHexKey('resolver-circuit-key');
+  }
+  bundlerKey(): Promise<string> {
+    return this.requireHexKey('bundler-key');
+  }
+
+  /** The env's L1 deployer key — the same `portal-deployer-key` the per-version deploy broadcasts with.
+   * Owns the ENS name (sets the resolver) and broadcasts the env contract deploys. */
+  deployerKey(): Promise<string> {
+    return this.requireHexKey('portal-deployer-key');
+  }
+
+  /** Optional Etherscan/Sepoliascan API key for source verification; absent → verification is skipped. */
+  async etherscanApiKey(): Promise<string | undefined> {
+    return (await this.getSecret(this.secretId('etherscan-api-key')))?.trim() || undefined;
+  }
+
+  /** The L1 RPC URL (embeds a provider API key); shared with the per-version deploy. */
+  async l1RpcUrl(): Promise<string> {
+    const id = this.secretId('l1-rpc-url');
+    const value = (await this.getSecret(id))?.trim();
+    if (!value || !/^https?:\/\//.test(value)) {
+      throw new Error(`Secret ${id} is not an http(s) URL. Seed via \`aws secretsmanager put-secret-value\`.`);
+    }
+    return value;
+  }
+
+  async resolverL2Account(): Promise<L2Account> {
+    const id = this.secretId('resolver-l2-account');
+    const raw = (await this.getSecret(id))?.trim();
+    if (!raw) {
+      throw new Error(`Secret ${id} is empty. Seed JSON {secret,salt} via \`aws secretsmanager put-secret-value\`.`);
+    }
+    const parsed = JSON.parse(raw) as Partial<L2Account>;
+    if (!parsed.secret || !parsed.salt) {
+      throw new Error(`Secret ${id} JSON is missing secret/salt fields.`);
+    }
+    return { secret: parsed.secret, salt: parsed.salt };
+  }
+
+  private async requireHexKey(key: string): Promise<string> {
+    const id = this.secretId(key);
+    const value = (await this.getSecret(id))?.trim();
+    if (!value || !/^0x[0-9a-fA-F]{64}$/.test(value)) {
+      throw new Error(`Secret ${id} is not a 32-byte 0x-prefixed hex private key. Re-seed it.`);
+    }
+    return value;
+  }
+}

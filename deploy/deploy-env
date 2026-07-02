@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+#
+# Thin entrypoint for the ENV-level deploy (the shared, version-independent layer): sets the AWS
+# region env vars and execs the typed TS orchestrator (yarn-project/scripts/dest/deploy/env_cli.js),
+# the sibling of deploy/deploy.
+#
+# Usage:
+#   deploy/deploy-env [--env dev] [--from <step>] [--to <step>] [--only <step>] [--force]
+#
+# Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services, 05-publish.
+#
+# Prerequisites (admin creds, not the deploy role): infra bootstrap, `seed_env_keys`, seed-secrets.sh.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
+export AWS_REGION="$AWS_DEFAULT_REGION"
+export AWS_PAGER=""
+
+CLI="${REPO_ROOT}/yarn-project/scripts/dest/deploy/env_cli.js"
+
+if [ ! -f "$CLI" ]; then
+  echo "== env_cli.js not built — running deploy/build.sh first ==" >&2
+  "${SCRIPT_DIR}/build.sh"
+fi
+
+exec node "$CLI" "$@"

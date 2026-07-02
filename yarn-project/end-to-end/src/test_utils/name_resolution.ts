@@ -9,8 +9,8 @@ import {
   buildNameClaimTypedData,
   deployContract,
   deployMockDepositPool,
-  deployRegistry,
-  deployResolverVerifier,
+  deployRegistryAndSIPAFactory,
+  deployResolverVerifierAndZkTranscriptLib,
   resolverSignup,
   userSignup,
 } from '@oxide/l1-contracts';
@@ -52,6 +52,7 @@ export const CIRCUIT_RESOLVER_PRIVATE_KEY = toBufferBE(
 export const RESOLVER_PUBLIC_KEY = Secp256k1Point.fromSec1(
   secp256k1.publicKeyCreate(CIRCUIT_RESOLVER_PRIVATE_KEY, false),
 );
+export const RESOLVER_L2_ADDRESS = AztecAddress.fromBigInt(0xc0ffeen);
 
 export const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
 
@@ -70,7 +71,7 @@ export async function deployResolverStack(params: {
   domainOwner: PrivateKeyAccount;
 }): Promise<ResolverStack> {
   const { deployerWallet, publicClient, deployer, domainOwner } = params;
-  const verifierAddress = await deployResolverVerifier(deployerWallet, publicClient);
+  const { verifier: verifierAddress } = await deployResolverVerifierAndZkTranscriptLib(deployerWallet, publicClient);
   const depositPoolAddress = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
   const depositFeeStoreAddress = await deployContract(
     deployerWallet,
@@ -79,7 +80,12 @@ export async function deployResolverStack(params: {
     DepositFeeStoreBytecode,
     [deployer.address],
   );
-  const registryAddress = await deployRegistry(deployerWallet, publicClient, verifierAddress, domainOwner.address);
+  const { registry: registryAddress } = await deployRegistryAndSIPAFactory(
+    deployerWallet,
+    publicClient,
+    verifierAddress,
+    domainOwner.address,
+  );
   return { verifierAddress, depositPoolAddress, depositFeeStoreAddress, registryAddress };
 }
 
@@ -103,6 +109,7 @@ export async function registerResolverAndUser(params: {
 
   await resolverSignup(deployerWallet, publicClient, registryAddress, {
     stealthPublicKey: RESOLVER_PUBLIC_KEY.toCoordinates(),
+    l2Address: RESOLVER_L2_ADDRESS.toString() as Hex,
     url: params.resolverUrl,
     depositPool: params.depositPoolAddress,
     depositFeeStore: params.depositFeeStoreAddress,

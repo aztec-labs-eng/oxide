@@ -65,6 +65,7 @@ library Errors {
   error Registry__EmptyResolverURL();
   error Registry__EmptyDepositPool();
   error Registry__EmptyDepositFeeStore();
+  error Registry__EmptyResolverL2Address();
   error Registry__ResolverAlreadyExists(address resolver);
   error Registry__ResolverNotFound(address resolver);
   error Registry__UserNotFound();

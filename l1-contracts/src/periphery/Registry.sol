@@ -45,6 +45,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   // field-level change convention as the user events above.
 
   event ResolverSignup(address indexed resolver);
+  event ResolverL2AddressChange(address indexed resolver, bytes32 oldL2Address, bytes32 newL2Address);
   event ResolverURLChange(address indexed resolver, string oldUrl, string newUrl);
   event ResolverDepositPoolChange(address indexed resolver, IDepositPool oldDepositPool, IDepositPool newDepositPool);
   event ResolverDepositFeeStoreChange(
@@ -88,6 +89,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
 
   struct Resolver {
     K1Point stealthPublicKey; // used for stealth address derivation
+    bytes32 l2Address; // L2 account the resolver broadcasts SIPA notes from
     string url;
     IDepositPool depositPool;
     IDepositFeeStore depositFeeStore;
@@ -388,10 +390,15 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
       revert Errors.Registry__EmptyDepositFeeStore();
     }
 
+    if (resolver.l2Address == bytes32(0)) {
+      revert Errors.Registry__EmptyResolverL2Address();
+    }
+
     resolvers[msg.sender] = resolver;
     resolverAddresses.push(msg.sender);
 
     emit ResolverSignup(msg.sender);
+    emit ResolverL2AddressChange(msg.sender, 0, resolver.l2Address);
     emit ResolverURLChange(msg.sender, "", resolver.url);
     emit ResolverDepositPoolChange(msg.sender, IDepositPool(address(0)), resolver.depositPool);
     emit ResolverDepositFeeStoreChange(msg.sender, IDepositFeeStore(address(0)), resolver.depositFeeStore);
@@ -424,6 +431,17 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     Resolver storage resolver = resolvers[msg.sender];
     emit ResolverURLChange(msg.sender, resolver.url, url);
     resolver.url = url;
+  }
+
+  /// @notice Updates the calling resolver's L2 broadcasting account.
+  function updateResolverL2Address(bytes32 l2Address) external onlyRegisteredResolver {
+    if (l2Address == bytes32(0)) {
+      revert Errors.Registry__EmptyResolverL2Address();
+    }
+
+    Resolver storage resolver = resolvers[msg.sender];
+    emit ResolverL2AddressChange(msg.sender, resolver.l2Address, l2Address);
+    resolver.l2Address = l2Address;
   }
 
   /// @notice Updates the calling resolver's deposit pool.

@@ -1,6 +1,7 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
 import { AssertedTokenContract } from '@oxide/noir-contracts.js/AssertedToken';
+import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 
 import { hydrateProcessEnvFor, isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
@@ -10,13 +11,14 @@ import { VersionState } from '../lib/state.js';
 import type { StepOpts } from './cli_args.js';
 
 /**
- * Deploy one version's L2 `AssertedToken` (bound to the already-deployed L1 portal) over a sponsored
- * fee, then run the single `portal.initialize(l2Token)` L1 wiring tx. This is the thin L2 half of
- * the per-version deploy; the L1 tuple is deployed in forge by the 01-l1 step.
+ * The L2 half of the per-version deploy. Deploys this version's L2 `AssertedToken` (bound to the
+ * already-deployed L1 portal) and runs `portal.initialize(l2Token)`, then deploys the L2 `SIPABroadcaster`
+ * the resolver-service broadcasts funded SIPAs through. Both go over a sponsored fee. The L1 tuple is
+ * deployed in forge by the 01-l1 step.
  *
- * Doing `initialize` here is cohesive: this step already holds both the fresh L2 token and (via the
- * version-aware hydrate) the portal handle, so it needs no extra address threading. The deployed
- * address is written straight to version SSM (`/oxide/<env>/versions/<version>/l2-token`).
+ * Token and SIPABroadcaster are gated independently (`l2-token` / `l2-sipa-broadcaster` in version SSM), so a
+ * re-run only deploys what's missing — `portal.initialize` is one-shot, so the token half must not
+ * re-run once done.
  *
  *   --env dev --version v4 [--force] [--plan]
  *       portal address comes from /oxide/<env>/versions/v4/portal via hydrate.
@@ -37,15 +39,9 @@ export async function run(opts?: StepOpts): Promise<void> {
 
     // Needs the L1 portal from the 01-l1 step. Skipped under --plan: the 01-l1 plan path only
     // simulates and never writes the portal, so an end-to-end dry run of a never-deployed version
-    // has none yet — and --plan below just reports intent without touching it.
+    // has none yet.
     if (!plan && !(await state.hasPortal())) {
       throw new Error(`no portal for '${version}' — run the 01-l1 step first.`);
-    }
-    // Idempotent on l2-token: a no-op once set, unless --force.
-    if (!force && !plan && (await state.hasL2Token())) {
-      console.log(`L2 token for '${version}' already deployed: ${await state.getL2Token()}`);
-      console.log('Re-deploy with --force.');
-      return;
     }
   } else if (env !== 'local') {
     throw new Error(`deploy_l2_token: unsupported env ${env}`);
@@ -54,9 +50,17 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (plan) {
     console.log(
       '--plan: would deploy the L2 AssertedToken bound to the step-1 portal, run ' +
-        'portal.initialize(l2Token), then record the address. No L2/L1 txs, no SSM writes. ' +
-        '(The L2 deploy has no on-chain dry-run; --plan only reports intent.)',
+        'portal.initialize(l2Token), and deploy the L2 SIPABroadcaster, then record the addresses. ' +
+        'No L2/L1 txs, no SSM writes. (The L2 deploys have no on-chain dry-run; --plan only reports intent.)',
     );
+    return;
+  }
+
+  // Token and SIPABroadcaster are independently idempotent. `!state` is the local-dev path (always deploy).
+  const needToken = !state || force || !(await state.hasL2Token());
+  const needSipaBroadcaster = !state || force || !(await state.getL2SipaBroadcaster());
+  if (state && !needToken && !needSipaBroadcaster) {
+    console.log(`L2 token + SIPABroadcaster for '${version}' already deployed. Re-deploy with --force.`);
     return;
   }
 
@@ -67,56 +71,76 @@ export async function run(opts?: StepOpts): Promise<void> {
     expectedRollupVersion = config.l2RollupVersion || undefined;
   }
 
-  // `portal: true` builds the TEEPortal handle from PORTAL_ADDRESS, which hydrate exported from
-  // /oxide/<env>/versions/<version>/portal (written by the 01-l1 step).
-  const ctx = await setupContext({ l1: true, portal: true });
-  console.log(`L1 sender (portal owner): ${ctx.l1Client.account.address}`);
-  console.log(`L1 portal: ${ctx.portal.address.toString()}`);
-
-  // The L2 token deploy + the portal initialize both bake `rollupVersion` into their domain
-  // separator, so a portal bound to a stale rollup can't talk to its own L2 token. Refuse to
-  // proceed when a pinned version has drifted from what the live node reports.
-  if (expectedRollupVersion !== undefined && String(ctx.info.rollupVersion) !== expectedRollupVersion) {
-    throw new Error(
-      `Aztec node rollupVersion=${ctx.info.rollupVersion} ≠ pin ${expectedRollupVersion}. ` +
-        'Refusing to deploy an L2 token bound to a stale rollup version. Update the version ' +
-        'rollup-version pin (or clear it to track live), then re-run.',
-    );
-  }
+  // `portal: true` only when deploying the token (initialize needs the portal handle); the SIPABroadcaster
+  // deploy needs neither the portal nor the token.
+  const ctx = await setupContext({ l1: true, portal: needToken });
+  console.log(`L1 sender: ${ctx.l1Client.account.address}`);
 
   console.log('Loading or deploying L2 deployer alias...');
   const deployer = await getOrCreateAccount('deployer', ctx.wallet, ctx.paymentMethod);
 
-  console.log('Deploying L2 AssertedTokenContract bound to the L1 portal (sponsored fee, real proof, ~10s)...');
-  const portalEthAddress = EthAddress.fromString(ctx.portal.address.toString());
-  const { contract: l2Token, receipt } = await AssertedTokenContract.deploy(
-    ctx.wallet,
-    portalEthAddress,
-    'Test',
-    'TST',
-    6,
-  ).send({ from: deployer.address, fee: { paymentMethod: ctx.paymentMethod } });
-  console.log(`  L2 AssertedTokenContract: ${l2Token.address.toString()}`);
-  console.log(`  deploy tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
+  if (needToken) {
+    // The L2 token deploy + the portal initialize both bake `rollupVersion` into their domain
+    // separator, so a portal bound to a stale rollup can't talk to its own L2 token. Refuse to
+    // proceed when a pinned version has drifted from what the live node reports.
+    if (expectedRollupVersion !== undefined && String(ctx.info.rollupVersion) !== expectedRollupVersion) {
+      throw new Error(
+        `Aztec node rollupVersion=${ctx.info.rollupVersion} ≠ pin ${expectedRollupVersion}. ` +
+          'Refusing to deploy an L2 token bound to a stale rollup version. Update the version ' +
+          'rollup-version pin (or clear it to track live), then re-run.',
+      );
+    }
 
-  console.log('Initializing L1 portal with the L2 token address...');
-  // `initialize` is one-shot (reverts `AlreadyInitialized` on a re-run). Assert the receipt so a
-  // revert fails the step here rather than silently recording a fresh L2 token against a portal
-  // still bound to an earlier one.
-  const { txHash: initTxHash } = await expectL1Success(
-    'portal.initialize',
-    ctx.portal.initialize(l2Token.address.toField(), { waitForReceipt: true }),
-  );
-  console.log(`  initialize tx: ${initTxHash}`);
+    console.log('Deploying L2 AssertedTokenContract bound to the L1 portal (sponsored fee, real proof, ~10s)...');
+    const portalEthAddress = EthAddress.fromString(ctx.portal.address.toString());
+    const { contract: l2Token, receipt } = await AssertedTokenContract.deploy(
+      ctx.wallet,
+      portalEthAddress,
+      'Test',
+      'TST',
+      6,
+    ).send({ from: deployer.address, fee: { paymentMethod: ctx.paymentMethod } });
+    console.log(`  L2 AssertedTokenContract: ${l2Token.address.toString()} (tx ${receipt.txHash.toString()})`);
 
-  const l2TokenAddress = l2Token.address.toString();
-  if (state) {
-    await state.setL2Token(l2TokenAddress);
-    console.log('');
-    console.log(`Recorded L2 token: ${state.versionParam('l2-token')} = ${l2TokenAddress}`);
+    console.log('Initializing L1 portal with the L2 token address...');
+    // `initialize` is one-shot (reverts `AlreadyInitialized` on a re-run). Assert the receipt so a
+    // revert fails the step here rather than silently recording a fresh L2 token against a portal
+    // still bound to an earlier one.
+    const { txHash: initTxHash } = await expectL1Success(
+      'portal.initialize',
+      ctx.portal.initialize(l2Token.address.toField(), { waitForReceipt: true }),
+    );
+    console.log(`  initialize tx: ${initTxHash}`);
+
+    const l2TokenAddress = l2Token.address.toString();
+    if (state) {
+      await state.setL2Token(l2TokenAddress);
+      console.log(`Recorded L2 token: ${state.versionParam('l2-token')} = ${l2TokenAddress}`);
+    } else {
+      console.log(`L2 token deployed: ${l2TokenAddress}`);
+    }
   } else {
-    console.log('');
-    console.log(`L2 token deployed: ${l2TokenAddress}`);
+    console.log('Reusing existing L2 token.');
+  }
+
+  if (needSipaBroadcaster) {
+    console.log('Deploying L2 SIPABroadcasterContract (sponsored fee, real proof, ~10s)...');
+    const { contract: sipaBroadcaster, receipt: pubReceipt } = await SIPABroadcasterContract.deploy(ctx.wallet).send({
+      from: deployer.address,
+      fee: { paymentMethod: ctx.paymentMethod },
+    });
+    const sipaBroadcasterAddress = sipaBroadcaster.address.toString();
+    console.log(`  L2 SIPABroadcasterContract: ${sipaBroadcasterAddress} (tx ${pubReceipt.txHash.toString()})`);
+    if (state) {
+      await state.setL2SipaBroadcaster(sipaBroadcasterAddress);
+      console.log(
+        `Recorded L2 SIPABroadcaster: ${state.versionParam('l2-sipa-broadcaster')} = ${sipaBroadcasterAddress}`,
+      );
+    } else {
+      console.log(`L2 SIPABroadcaster deployed: ${sipaBroadcasterAddress}`);
+    }
+  } else {
+    console.log('Reusing existing L2 SIPABroadcaster.');
   }
 }
 

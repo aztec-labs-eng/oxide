@@ -74,10 +74,18 @@ COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml y
 # Every workspace's package.json must be visible so `yarn install --immutable` sees a workspace
 # tree that matches the lockfile. Source for non-enclave workspaces is intentionally NOT copied —
 # only their deps are resolved, and only @oxide/oxide-lib + @oxide/tee-enclave actually get built.
+COPY yarn-project/account-service/package.json /repo/yarn-project/account-service/package.json
+COPY yarn-project/atlatl-js/package.json /repo/yarn-project/atlatl-js/package.json
+COPY yarn-project/atlatl-oxide/package.json /repo/yarn-project/atlatl-oxide/package.json
 COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
-COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
 COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
+COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
+COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
+COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
+COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/package.json
+COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json
+COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-service/package.json
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
 COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib

@@ -87,14 +87,15 @@ export {
   deployOxidePaymaster,
   deployMockDepositPool,
   deployOxideAccountFactory,
-  deployRegistry,
-  deployResolverVerifier,
+  deployRegistryAndSIPAFactory,
+  deployResolverVerifierAndZkTranscriptLib,
   deployZKTranscriptLib,
   linkBytecode,
 } from './deploy/index.js';
 export type { LinkLibraries, LinkReferences } from './deploy/index.js';
 export {
   buildNameClaimTypedData,
+  callResolve,
   encodeDeploySIPAContract,
   encodeResolve,
   encodeUpdateUserL2Address,
@@ -109,6 +110,8 @@ export {
   resolverSignup,
   resolveName,
   resolveWithProof,
+  updateResolverDepositPool,
+  updateResolverL2Address,
   userSignup,
 } from './registry.js';
 export type {
@@ -127,6 +130,7 @@ export {
   type R1KeyArg,
   type WebAuthnAuthArg,
   predictAccountAddress,
+  predictAccountAddressLocally,
   buildUpgradeDigest,
   deployAccount,
   encodeExecuteBatch,
@@ -159,5 +163,5 @@ export {
   getPaymasterHash,
   packPaymasterAndData,
 } from './paymaster.js';
-export { encodeSweep } from './sipa.js';
-export type { SweepArgs } from './sipa.js';
+export { encodeSweep, getSipaSweeps } from './sipa.js';
+export type { SweepArgs, SweepEvent } from './sipa.js';

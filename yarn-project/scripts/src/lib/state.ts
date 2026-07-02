@@ -53,7 +53,15 @@ export interface AztecWiring {
  */
 export const HOST_OUTPUT_KEYS = ['enclave-url', 'pcr0'] as const;
 export const L2_OPERATOR_KEYS = ['l2-operator-account', 'l2-operator-account-secret'] as const;
-export const L1_L2_OUTPUT_KEYS = ['portal', 'verifiers', 'aztec-wiring', 'l2-token'] as const;
+export const L1_L2_OUTPUT_KEYS = [
+  'portal',
+  'pool',
+  'subsidy-manager',
+  'verifiers',
+  'aztec-wiring',
+  'l2-token',
+  'l2-sipa-broadcaster',
+] as const;
 
 /**
  * The one-time per-version seed inputs `seed` writes before a version's first deploy — the values a
@@ -75,19 +83,20 @@ export interface CachedL2Operator {
   salt: string;
 }
 
-/** The full deployment tuple the env-registry step publishes (version outputs + shared L1 handles). */
+/** The per-version deployment tuple the env-registry step publishes. Env-wide handles (token,
+ *  certManager, nitroValidator, chain id) are published once in the registry's `shared` block. */
 export interface VersionDeployment {
   portal: string;
+  pool: string;
+  subsidyManager: string;
   l2Token: string;
+  l2SipaBroadcaster: string;
   frozenNotesRefundVerifier: string;
   frozenDepositRefundVerifier: string;
   unprocessedDepositRefundVerifier: string;
   pcr0: string;
   enclaveUrl: string;
   rollupVersion: string;
-  token: string;
-  certManager: string;
-  nitroValidator: string;
 }
 
 /**
@@ -384,6 +393,27 @@ export class VersionState {
     return this.put(this.versionParam('l2-token'), address);
   }
 
+  /** The version's Atlatl Pool — the resolver record is re-pointed at this once the version exists. */
+  getPool(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('pool'));
+  }
+  setPool(address: string): Promise<void> {
+    return this.put(this.versionParam('pool'), address);
+  }
+  getSubsidyManager(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('subsidy-manager'));
+  }
+  setSubsidyManager(address: string): Promise<void> {
+    return this.put(this.versionParam('subsidy-manager'), address);
+  }
+  /** The version's L2 SIPABroadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
+  getL2SipaBroadcaster(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('l2-sipa-broadcaster'));
+  }
+  setL2SipaBroadcaster(address: string): Promise<void> {
+    return this.put(this.versionParam('l2-sipa-broadcaster'), address);
+  }
+
   getPcr0(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('pcr0'));
   }
@@ -456,32 +486,32 @@ export class VersionState {
   // ── Aggregate deployment tuple (for the env-registry step) ───────────────────
 
   async readDeployment(): Promise<VersionDeployment> {
-    const [portal, l2Token, verifiers, pcr0, enclaveUrl, wiring, token, certManager, nitroValidator] =
+    const [portal, pool, subsidyManager, l2Token, l2SipaBroadcaster, verifiers, pcr0, enclaveUrl, wiring] =
       await Promise.all([
         this.getRequired(this.versionParam('portal')),
+        this.getRequired(this.versionParam('pool')),
+        this.getRequired(this.versionParam('subsidy-manager')),
         this.getRequired(this.versionParam('l2-token')),
+        this.getRequired(this.versionParam('l2-sipa-broadcaster')),
         this.getRequired(this.versionParam('verifiers')),
         this.getRequired(this.versionParam('pcr0')),
         this.getRequired(this.versionParam('enclave-url')),
         this.getRequired(this.versionParam('aztec-wiring')),
-        this.token(),
-        this.certManager(),
-        this.nitroValidator(),
       ]);
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const w = JSON.parse(wiring) as AztecWiring;
     return {
       portal,
+      pool,
+      subsidyManager,
       l2Token,
+      l2SipaBroadcaster,
       frozenNotesRefundVerifier: v.frozenNotes,
       frozenDepositRefundVerifier: v.frozenDeposit,
       unprocessedDepositRefundVerifier: v.unprocessedDeposit,
       pcr0,
       enclaveUrl,
       rollupVersion: w.rollupVersion,
-      token,
-      certManager,
-      nitroValidator,
     };
   }
 }

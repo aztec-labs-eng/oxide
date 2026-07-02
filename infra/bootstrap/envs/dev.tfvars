@@ -6,4 +6,4 @@ account_id   = "694559095512"
 env_name     = "dev"
 region       = "us-east-1"
 ec2_key_name = "oxide-tee-dev"
-l1_chain_id  = "31337" # local anvil (migration harness)
+l1_chain_id  = "11155111" # Sepolia

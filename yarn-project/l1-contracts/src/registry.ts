@@ -4,8 +4,13 @@ import {
   type PublicClient,
   type TypedDataDefinition,
   type WalletClient,
+  decodeAbiParameters,
   encodeFunctionData,
+  parseAbi,
+  parseAbiParameters,
+  toHex,
 } from 'viem';
+import { namehash, packetToBytes } from 'viem/ens';
 
 import { RegistryAbi } from './artifacts.js';
 
@@ -24,6 +29,7 @@ export type DomainAuthArg = {
 };
 export type ResolverSignupArg = {
   stealthPublicKey: K1PointArg;
+  l2Address: Hex;
   url: string;
   depositPool: Address;
   depositFeeStore: Address;
@@ -131,13 +137,25 @@ export function encodeDeploySIPAContract(args: SipaDeployArgs): Hex {
   });
 }
 
-export async function resolveName(publicClient: PublicClient, registry: Address, name: Hex, data: Hex): Promise<Hex> {
+/** Low-level ENSIP-10 `resolve(name, data)` */
+export async function callResolve(publicClient: PublicClient, registry: Address, name: Hex, data: Hex): Promise<Hex> {
   return (await publicClient.readContract({
     address: registry,
     abi: RegistryAbi,
     functionName: 'resolve',
     args: [name, data],
   } as any)) as Hex;
+}
+
+/** The standard ENS `addr(node)` getter — the record `resolveName` wraps as the CCIP resolve payload. */
+const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
+
+/** CCIP-resolve `name` to a SIPA address */
+export async function resolveName(publicClient: PublicClient, registry: Address, name: string): Promise<Address> {
+  const data = encodeFunctionData({ abi: ADDR_RESOLVER_ABI, functionName: 'addr', args: [namehash(name)] });
+  const resolved = await callResolve(publicClient, registry, toHex(packetToBytes(name)), data);
+  const [address] = decodeAbiParameters(parseAbiParameters('address'), resolved);
+  return address;
 }
 
 export async function resolveWithProof(
@@ -186,13 +204,13 @@ export async function readResolver(
   registry: Address,
   resolver: Address,
 ): Promise<ResolverSignupArg> {
-  const [stealthPublicKey, url, depositPool, depositFeeStore] = (await publicClient.readContract({
+  const [stealthPublicKey, l2Address, url, depositPool, depositFeeStore] = (await publicClient.readContract({
     address: registry,
     abi: RegistryAbi,
     functionName: 'resolvers',
     args: [resolver],
-  } as any)) as [K1PointArg, string, Address, Address];
-  return { stealthPublicKey, url, depositPool, depositFeeStore };
+  } as any)) as [K1PointArg, Hex, string, Address, Address];
+  return { stealthPublicKey, l2Address, url, depositPool, depositFeeStore };
 }
 
 export async function resolverSignup(
@@ -206,6 +224,38 @@ export async function resolverSignup(
     abi: RegistryAbi,
     functionName: 'resolverSignup',
     args: [resolver],
+  } as any);
+  await publicClient.waitForTransactionReceipt({ hash });
+}
+
+/// Set the caller's resolver record `l2Address`
+export async function updateResolverL2Address(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  registry: Address,
+  l2Address: Hex,
+): Promise<void> {
+  const hash = await walletClient.writeContract({
+    address: registry,
+    abi: RegistryAbi,
+    functionName: 'updateResolverL2Address',
+    args: [l2Address],
+  } as any);
+  await publicClient.waitForTransactionReceipt({ hash });
+}
+
+/// Re-point the caller's resolver record at `depositPool`.
+export async function updateResolverDepositPool(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  registry: Address,
+  depositPool: Address,
+): Promise<void> {
+  const hash = await walletClient.writeContract({
+    address: registry,
+    abi: RegistryAbi,
+    functionName: 'updateResolverDepositPool',
+    args: [depositPool],
   } as any);
   await publicClient.waitForTransactionReceipt({ hash });
 }

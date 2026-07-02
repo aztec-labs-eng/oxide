@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# Host-side staging for a plain (non-Nitro) off-chain service. Pulls the pushed
+# service image and runs it as a Docker container under a systemd unit on an
+# AL2023 host. Shipped to the host and run over SSM by deploy/env-services-stage.sh
+# (via deploy/services/aws/lib.sh). Idempotent: safe to re-run on a live host.
+#
+# The image is RUN as a container, not extracted and run with the host's node:
+# each service then keeps its image's own glibc + native addons. @aztec/bb.js's
+# native module is compiled against the image's (newer) glibc and fails to dlopen
+# against the host's older one, so the resolver-service only works containerized.
+#
+# Inputs (env):
+#   SVC            oxide-account-service | oxide-resolver-service               (required)
+#   IMAGE_URI      full ECR URI of the service image                            (required)
+#   UNIT_DIR       dir holding <SVC>.service                                    (required)
+#   ENV_B64        base64 of the /etc/default/<SVC> body (KEY=VALUE lines)       (required)
+#   AWS_DEFAULT_REGION   region for `aws ecr get-login-password`                 (required)
+#   START          "true" enables+starts the unit now; "false" installs disabled (default true)
+#   HEALTH_PORT    local port to /health-gate against + publish (skipped if START!=true)
+#   HEALTH_RETRIES=60   HEALTH_INTERVAL=5
+set -euxo pipefail
+
+# Route operational chatter to stderr; reserve stdout for nothing (no sentinel).
+exec 1>&2
+
+: "${SVC:?SVC is required}"
+: "${IMAGE_URI:?IMAGE_URI is required}"
+: "${UNIT_DIR:?UNIT_DIR is required}"
+: "${ENV_B64:?ENV_B64 is required}"
+: "${AWS_DEFAULT_REGION:?AWS_DEFAULT_REGION is required}"
+export AWS_DEFAULT_REGION
+
+START="${START:-true}"
+HEALTH_RETRIES="${HEALTH_RETRIES:-60}"
+HEALTH_INTERVAL="${HEALTH_INTERVAL:-5}"
+
+case "$SVC" in
+  oxide-account-service | oxide-resolver-service) ;;
+  *) echo "unknown SVC '${SVC}'" >&2; exit 1 ;;
+esac
+test -f "${UNIT_DIR}/${SVC}.service" || { echo "missing ${UNIT_DIR}/${SVC}.service" >&2; exit 1; }
+
+# ECR login (instance-profile creds) + pull. Pulling here, not in the unit, means a
+# later systemd restart reuses the local image without needing fresh ECR auth.
+aws ecr get-login-password \
+  | sudo docker login --username AWS --password-stdin "${IMAGE_URI%%/*}"
+sudo docker pull "$IMAGE_URI"
+
+# Stop the running unit + clear any stale container before swapping the image.
+sudo systemctl stop "$SVC" 2>/dev/null || true
+sudo docker rm -f "$SVC" 2>/dev/null || true
+
+# App env — passed into the container via --env-file. 0600: it carries signer keys.
+printf '%s' "$ENV_B64" | base64 -d | sudo tee "/etc/default/${SVC}" >/dev/null
+sudo chmod 0600 "/etc/default/${SVC}"
+
+# Run config the unit reads for its `docker run` line: image + published port, plus
+# the data dir for resolver-service. Not secret.
+RUN_ENV="/etc/default/${SVC}.run"
+{
+  echo "IMAGE_URI=${IMAGE_URI}"
+  echo "HTTP_PORT=${HEALTH_PORT:-}"
+} | sudo tee "$RUN_ENV" >/dev/null
+
+# resolver-service persists its SIPA-watcher kv-store on a host dir bind-mounted
+# into the container, so watcher state survives restarts/redeploys. Read the path
+# from the app env, create it, and expose it to the unit.
+if [ "$SVC" = oxide-resolver-service ]; then
+  DATA_DIR="$(base64 -d <<<"$ENV_B64" | sed -n 's/^OXIDE_RESOLVER_DATA_DIR=//p' | head -1)"
+  DATA_DIR="${DATA_DIR:-/var/lib/oxide-resolver-service}"
+  sudo mkdir -p "$DATA_DIR"
+  echo "DATA_DIR=${DATA_DIR}" | sudo tee -a "$RUN_ENV" >/dev/null
+fi
+sudo chmod 0644 "$RUN_ENV"
+
+# Install the checked-in unit verbatim.
+sudo install -m 0644 "${UNIT_DIR}/${SVC}.service" /etc/systemd/system/
+sudo systemctl daemon-reload
+
+# resolver-service must NOT start until a version supplies its SIPABroadcaster block
+# (OXIDE_RESOLVER_AZTEC_NODE_URL / _SIPA_BROADCASTER_ADDRESS / _L2_ACCOUNT_* /
+# _SPONSORED_FPC_ADDRESS). The caller passes START=false at env-bootstrap time and
+# re-invokes with START=true once that env is present; the unit is installed but
+# left disabled in the meantime.
+if [ "$START" != true ]; then
+  sudo systemctl disable "$SVC" 2>/dev/null || true
+  echo "${SVC} installed but left disabled (START=${START}); re-run with START=true once its env is complete." >&2
+  exit 0
+fi
+
+sudo systemctl enable "$SVC"
+sudo systemctl restart "$SVC"
+
+# Local /health gate before declaring success.
+if [ -n "${HEALTH_PORT:-}" ]; then
+  ok=
+  for _ in $(seq 1 "$HEALTH_RETRIES"); do
+    if curl -sf "http://127.0.0.1:${HEALTH_PORT}/health" | grep -q ok; then ok=1; break; fi
+    sleep "$HEALTH_INTERVAL"
+  done
+  test -n "$ok" || { echo "${SVC} /health on :${HEALTH_PORT} never came up" >&2; exit 1; }
+fi

@@ -14,6 +14,7 @@ locals {
 
   # Naming.
   host_name       = "tee-${var.env_name}" # → oxide-tee-<env>-host
+  svc_host_name   = "svc-${var.env_name}" # → oxide-svc-<env>-host
   app_kms_alias   = "alias/oxide-${var.env_name}"
   ssm_path_prefix = "/oxide/${var.env_name}"
   secrets_prefix  = "oxide/${var.env_name}"
@@ -25,6 +26,14 @@ locals {
   # ECR repository names. The env's per-version deploys push the EIF wrapper + proxy here.
   ecr_tee_repo       = "oxide-tee"
   ecr_tee_proxy_repo = "oxide-tee-proxy"
+
+  # ECR repos for the two off-chain services. The per-env service deploy pushes here.
+  ecr_account_service_repo  = "oxide-account-service"
+  ecr_resolver_service_repo = "oxide-resolver-service"
+
+  # Service ports (must match the systemd units' defaults + the host-stage env).
+  account_service_port  = 8082
+  resolver_service_port = 8081
 
   # Shared L1 chain id, set per env in envs/<env>.tfvars (Sepolia by default).
   l1_chain_id = var.l1_chain_id
@@ -347,6 +356,12 @@ module "ecr" {
     (local.ecr_tee_proxy_repo) = {
       description = "HTTP-to-VSOCK proxy bundle image."
     }
+    (local.ecr_account_service_repo) = {
+      description = "account-service image: bundler + paymaster + domain signer."
+    }
+    (local.ecr_resolver_service_repo) = {
+      description = "resolver-service image: ENS CCIP gateway + SIPA watcher."
+    }
   }
 
   kms_key_arn = module.app_kms.arn
@@ -454,6 +469,69 @@ module "etherscan_api_key" {
   allowed_reader_arns = [local.deploy_role_arn]
 }
 
+# ---------- Off-chain service signer keys + accounts ----------
+#
+# The per-env service deploy reads these and writes them into /etc/default/<svc>.
+# account-service: domain-owner-key (signs NameClaim authorizations),
+# paymaster-signer-key (signs sponsorships), bundler-key (broadcasts bundles).
+# resolver-service: resolver-record-owner-key (L1 EOA owning the resolver record),
+# resolver-circuit-key (the circuit resolverPrivateKey whose pubkey is registered),
+# resolver-l2-account (JSON {secret,salt} for the L2 publishing account).
+
+module "domain_owner_key" {
+  source      = "../modules/secrets"
+  name        = "${local.secrets_prefix}/domain-owner-key"
+  description = "account-service domain owner EOA private key. 32-byte hex. Signs registry NameClaim authorizations. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = module.app_kms.arn
+
+  allowed_reader_arns = [local.deploy_role_arn]
+}
+
+module "paymaster_signer_key" {
+  source      = "../modules/secrets"
+  name        = "${local.secrets_prefix}/paymaster-signer-key"
+  description = "account-service paymaster signer EOA private key. 32-byte hex. Signs verifying-paymaster sponsorships. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = module.app_kms.arn
+
+  allowed_reader_arns = [local.deploy_role_arn]
+}
+
+module "bundler_key" {
+  source      = "../modules/secrets"
+  name        = "${local.secrets_prefix}/bundler-key"
+  description = "account-service bundler EOA private key. 32-byte hex. Broadcasts bootstrap + bundle txs and receives the gas refund. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = module.app_kms.arn
+
+  allowed_reader_arns = [local.deploy_role_arn]
+}
+
+module "resolver_record_owner_key" {
+  source      = "../modules/secrets"
+  name        = "${local.secrets_prefix}/resolver-record-owner-key"
+  description = "resolver-service record owner EOA private key. 32-byte hex. Owns the on-chain resolver record. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = module.app_kms.arn
+
+  allowed_reader_arns = [local.deploy_role_arn]
+}
+
+module "resolver_circuit_key" {
+  source      = "../modules/secrets"
+  name        = "${local.secrets_prefix}/resolver-circuit-key"
+  description = "resolver-service circuit resolverPrivateKey. 32-byte secp256k1 hex. Its public key must be the one registered on-chain. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = module.app_kms.arn
+
+  allowed_reader_arns = [local.deploy_role_arn]
+}
+
+module "resolver_l2_account" {
+  source      = "../modules/secrets"
+  name        = "${local.secrets_prefix}/resolver-l2-account"
+  description = "resolver-service L2 publishing account, JSON {secret,salt} (each 32-byte hex). Used to submit SIPABroadcaster txs. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = module.app_kms.arn
+
+  allowed_reader_arns = [local.deploy_role_arn]
+}
+
 # =============================================================================
 #  TEE host substrate
 # =============================================================================
@@ -467,6 +545,75 @@ module "tee_host" {
   name                   = local.host_name
   key_name               = var.ec2_key_name
   instance_type          = "c5.xlarge"
+  root_volume_kms_key_id = module.app_kms.arn
+}
+
+# =============================================================================
+#  Off-chain service substrate (CloudFront + EIP + host)
+# =============================================================================
+#
+# Two off-chain services run per env on one shared host, both reached at the host's
+# stable EIP:
+#   - account-service: directly on its port. Testnet-only posture — it verifies
+#     nothing and its signatures cost nothing on Sepolia.
+#   - resolver-service: the ENS CCIP gateway. PUBLIC — CloudFront fronts the host's
+#     public DNS for trusted HTTPS on the default *.cloudfront.net cert. Single
+#     instance, so no load balancer; the host SG admits the resolver port only from
+#     CloudFront origin ranges.
+# The per-env service deploy (deploy/env-services-stage.sh) launches the host,
+# associates the EIP, and stages both services over SSM.
+#
+# Network: the default VPC, mirroring the tee-host substrate. Pass a dedicated VPC
+# by threading vpc_id through the service-host module.
+
+data "aws_vpc" "default" {
+  default = true
+}
+
+# Stable Elastic IP for the service host. Both services are reached at this IP:
+# account-service directly on its port, resolver-service via CloudFront pointed at
+# the EIP's public DNS. Allocation only; the per-env service deploy associates it
+# to the launched instance at RunInstances time.
+resource "aws_eip" "svc_host" {
+  domain = "vpc"
+  tags = {
+    Name = "oxide-svc-${var.env_name}-host"
+  }
+}
+
+locals {
+  # Public DNS of the EIP. The `public_dns` attribute is only populated once the
+  # EIP is associated to an instance (which the per-env deploy does later), so
+  # derive the stable name from the public IP, which is known at allocation time.
+  # Region is us-east-1, hence the `compute-1` suffix.
+  svc_host_public_dns = "ec2-${replace(aws_eip.svc_host.public_ip, ".", "-")}.compute-1.amazonaws.com"
+}
+
+# CloudFront pointed straight at the host (the EIP's public DNS): trusted HTTPS on
+# the default *.cloudfront.net cert, no custom domain. This is the public
+# entrypoint clients (and the resolver-signup step) use. Single instance, so no
+# load balancer is needed — CloudFront reaches the one host by DNS.
+module "resolver_cdn" {
+  source           = "../modules/service-cdn"
+  name             = "resolver-${var.env_name}"
+  origin_domain    = local.svc_host_public_dns
+  origin_http_port = local.resolver_service_port
+}
+
+# Service host substrate: launch template + SG + host role/instance profile. No
+# running instance — the per-env service deploy launches one host from this
+# template and associates the EIP. The host SG opens the resolver port only to
+# CloudFront origin ranges and the account port publicly (testnet posture).
+module "service_host" {
+  source   = "../modules/service-host"
+  name     = local.svc_host_name
+  key_name = var.ec2_key_name
+
+  vpc_id = data.aws_vpc.default.id
+
+  account_service_port  = local.account_service_port
+  resolver_service_port = local.resolver_service_port
+
   root_volume_kms_key_id = module.app_kms.arn
 }
 
@@ -495,6 +642,11 @@ module "deploy_role" {
   secrets_name_prefix = local.secrets_prefix
 
   ecr_repository_arns = values(module.ecr.repository_arns)
+
+  # Off-chain service substrate: launch the svc host, PassRole its host role, and associate the
+  # host EIP. Both services are reached at the EIP (account directly, resolver via CloudFront).
+  service_host_role_arn       = module.service_host.host_role_arn
+  service_launch_template_arn = module.service_host.launch_template_arn
 
   registry_bucket_arn = module.env_registry_bucket.bucket_arn
   static_site_bucket_arns = [
@@ -564,6 +716,15 @@ module "shared_config" {
       value       = module.ecr.repository_urls[local.ecr_tee_proxy_repo]
     }
 
+    "shared/ecr/oxide-account-service-uri" = {
+      description = "ECR repo URI for the account-service image."
+      value       = module.ecr.repository_urls[local.ecr_account_service_repo]
+    }
+    "shared/ecr/oxide-resolver-service-uri" = {
+      description = "ECR repo URI for the resolver-service image."
+      value       = module.ecr.repository_urls[local.ecr_resolver_service_repo]
+    }
+
     "shared/env-registry-bucket" = {
       description = "S3 bucket hosting <env>.json behind CloudFront."
       value       = module.env_registry_bucket.bucket_id
@@ -596,6 +757,31 @@ module "shared_config" {
     "shared/host/role-arn" = {
       description = "EC2 host role ARN. The deploy role's iam:PassRole is scoped to this."
       value       = module.tee_host.host_role_arn
+    }
+
+    "shared/svc-host/launch-template-id" = {
+      description = "Service host launch template ID. The per-env service deploy's RunInstances launches the svc host from this."
+      value       = module.service_host.launch_template_id
+    }
+    "shared/svc-host/security-group-id" = {
+      description = "Security group for launched service hosts."
+      value       = module.service_host.security_group_id
+    }
+    "shared/svc-host/instance-profile-arn" = {
+      description = "Instance profile the per-env service deploy passes at RunInstances time."
+      value       = module.service_host.instance_profile_arn
+    }
+    "shared/svc-host/eip-allocation-id" = {
+      description = "Allocation ID of the service host's stable EIP. The per-env service deploy associates it to the launched instance; account-service is reached at this IP."
+      value       = aws_eip.svc_host.id
+    }
+    "shared/resolver-service-url" = {
+      description = "Public HTTPS base URL for resolver-service (the ENS CCIP gateway), served by CloudFront. No path/trailing slash; the resolver-signup step appends /{sender}/{data}.json."
+      value       = "https://${module.resolver_cdn.domain_name}"
+    }
+    "shared/account-service-url" = {
+      description = "Public base URL for account-service. Plain HTTP on the host's stable EIP — testnet-only (no TLS, no real value at stake)."
+      value       = "http://${aws_eip.svc_host.public_ip}:${local.account_service_port}"
     }
 
     "shared/deploy-role-arn" = {

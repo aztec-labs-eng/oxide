@@ -36,6 +36,7 @@ tfvar() {
 # ---------- Preflight ----------
 
 command -v aws >/dev/null 2>&1 || die "aws CLI not found on PATH."
+command -v jq  >/dev/null 2>&1 || die "jq not found on PATH (needed for the resolver L2 account JSON)."
 [ -f "$TFVARS" ]              || die "tfvars not found: $TFVARS (set ENV_NAME)."
 
 ACCOUNT_ID="$(tfvar account_id)"
@@ -50,6 +51,12 @@ ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/d
 KEY_SECRET="oxide/${ENV_NAME}/portal-deployer-key"
 RPC_SECRET="oxide/${ENV_NAME}/l1-rpc-url"
 ETHERSCAN_SECRET="oxide/${ENV_NAME}/etherscan-api-key"
+DOMAIN_OWNER_SECRET="oxide/${ENV_NAME}/domain-owner-key"
+PAYMASTER_SIGNER_SECRET="oxide/${ENV_NAME}/paymaster-signer-key"
+BUNDLER_SECRET="oxide/${ENV_NAME}/bundler-key"
+RESOLVER_RECORD_OWNER_SECRET="oxide/${ENV_NAME}/resolver-record-owner-key"
+RESOLVER_CIRCUIT_SECRET="oxide/${ENV_NAME}/resolver-circuit-key"
+RESOLVER_L2_ACCOUNT_SECRET="oxide/${ENV_NAME}/resolver-l2-account"
 REGISTRY_BUCKET="oxide-env-registry-${ENV_NAME}"
 REGISTRY_KEY="${ENV_NAME}.json"
 KMS_ALIAS="alias/oxide-${ENV_NAME}"
@@ -72,6 +79,19 @@ put_secret() {
   printf '%s' "$value" > "$tmp"
   aws secretsmanager put-secret-value --secret-id "$id" --secret-string "file://$tmp" --no-cli-pager >/dev/null
   rm -f "$tmp"
+}
+
+# Prompt for a 32-byte (0x + 64 hex) private key and seed it, or skip on blank.
+prompt_hex32_secret() {
+  local id="$1" label="$2" key
+  read -rsp "${label} for ${id} (0x + 64 hex): " key; echo
+  if [ -n "$key" ]; then
+    [[ "$key" =~ ^0x[0-9a-fA-F]{64}$ ]] || die "${label} must be 0x followed by 64 hex chars (32 bytes)."
+    put_secret "$id" "$key"
+    echo "  - ${id}: new version written"
+  else
+    echo "  - ${id}: skipped"
+  fi
 }
 
 # ---------- 1. Deployer EOA private key ----------
@@ -107,7 +127,31 @@ else
   echo "  - ${ETHERSCAN_SECRET}: skipped"
 fi
 
-# ---------- 4. Env-registry seed object (create only; never clobber) ----------
+# ---------- 4. account-service signer keys ----------
+
+prompt_hex32_secret "$DOMAIN_OWNER_SECRET" "Domain owner EOA private key"
+prompt_hex32_secret "$PAYMASTER_SIGNER_SECRET" "Paymaster signer EOA private key"
+prompt_hex32_secret "$BUNDLER_SECRET" "Bundler EOA private key"
+
+# ---------- 5. resolver-service keys + L2 account ----------
+
+prompt_hex32_secret "$RESOLVER_RECORD_OWNER_SECRET" "Resolver record owner EOA private key"
+prompt_hex32_secret "$RESOLVER_CIRCUIT_SECRET" "Resolver circuit private key (secp256k1)"
+
+# L2 publishing account: JSON {secret,salt}, each 32-byte hex. Both halves are
+# prompted; a blank secret skips the whole slot.
+read -rsp "Resolver L2 account secret for ${RESOLVER_L2_ACCOUNT_SECRET} (0x + 64 hex): " l2_secret; echo
+if [ -n "$l2_secret" ]; then
+  [[ "$l2_secret" =~ ^0x[0-9a-fA-F]{64}$ ]] || die "L2 account secret must be 0x followed by 64 hex chars (32 bytes)."
+  read -rsp "Resolver L2 account salt (0x + 64 hex): " l2_salt; echo
+  [[ "$l2_salt" =~ ^0x[0-9a-fA-F]{64}$ ]] || die "L2 account salt must be 0x followed by 64 hex chars (32 bytes)."
+  put_secret "$RESOLVER_L2_ACCOUNT_SECRET" "$(jq -nc --arg s "$l2_secret" --arg t "$l2_salt" '{secret:$s,salt:$t}')"
+  echo "  - ${RESOLVER_L2_ACCOUNT_SECRET}: new version written"
+else
+  echo "  - ${RESOLVER_L2_ACCOUNT_SECRET}: skipped"
+fi
+
+# ---------- 6. Env-registry seed object (create only; never clobber) ----------
 
 if aws s3api head-object --bucket "$REGISTRY_BUCKET" --key "$REGISTRY_KEY" >/dev/null 2>&1; then
   echo "  - s3://${REGISTRY_BUCKET}/${REGISTRY_KEY}: already exists, left untouched"

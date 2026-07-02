@@ -16,6 +16,7 @@ import { run as registerEnclave } from './register_enclave.js';
 import { seed } from './seed.js';
 import { run as enclaveStep } from './steps/enclave.js';
 import { run as l1Step } from './steps/l1.js';
+import { run as resolverCutover } from './steps/resolver_cutover.js';
 import { teardown } from './teardown.js';
 import { run as updateEnvRegistry } from './update_env_registry.js';
 
@@ -77,7 +78,10 @@ async function runStep(step: Step, a: DeployArgs, state: VersionState, env: Depl
     case '05-registry':
       await updateEnvRegistry(opts);
       break;
-    case '06-smoke':
+    case '06-resolver-cutover':
+      await resolverCutover(opts);
+      break;
+    case '07-smoke':
       await requireEnclave(state);
       await smoke(opts);
       break;
@@ -88,17 +92,17 @@ async function runStep(step: Step, a: DeployArgs, state: VersionState, env: Depl
 function toolsFor(steps: readonly Step[]): string[] {
   const tools = new Set(['node']);
   const has = (s: Step): boolean => steps.includes(s);
-  if (has('build') || has('03-enclave')) {
-    tools.add('bash'); // build.sh / enclave-stage.sh are spawned via bash
+  if (has('build') || has('03-enclave') || has('06-resolver-cutover')) {
+    tools.add('bash'); // build.sh / enclave-stage.sh / env-services-stage.sh are spawned via bash
   }
-  if (has('build') || has('01-l1') || has('03-enclave') || has('05-registry')) {
+  if (has('build') || has('01-l1') || has('03-enclave') || has('05-registry') || has('06-resolver-cutover')) {
     tools.add('git');
   }
   if (has('01-l1')) {
     tools.add('forge'); // forge broadcast + keystore's `cast`
     tools.add('cast');
   }
-  if (has('03-enclave')) {
+  if (has('03-enclave') || has('06-resolver-cutover')) {
     for (const t of ['aws', 'docker', 'jq']) {
       tools.add(t);
     }

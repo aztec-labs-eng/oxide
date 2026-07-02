@@ -57,6 +57,7 @@ struct User {
 
 struct Resolver {
     publicKey: K1Point,
+    l2Address: bytes32, // L2 account the resolver broadcasts SIPA notes from
     url: string,
     depositPool: address, // Routes deposits into the per-token portals and pays relayer rewards
     depositFeeStore: address, // Resolver-owned per-token deposit fee policy
@@ -398,7 +399,7 @@ These five values, together with the fixed deployer and init code, determine the
 
 For a given L2 token, the wallet discovers claimable deposits as follows:
 
-1. Fetch all SIPA notes and compute the corresponding SIPA addresses.
+1. Fetch all SIPA notes through the SIPABroadcaster's `get_sipa_notes(recipient, offset)` utility, and compute the corresponding SIPA addresses.
 2. Fetch all `Sweep` events emitted by those SIPA contracts. Each event carries the inbox index and the bridged amount, which together with the SIPA note is enough to recreate the L1-to-L2 message hash.
 3. For each discovered deposit, once its message is mirrored into L2 state, make a utility call on the token contract to record it:
 

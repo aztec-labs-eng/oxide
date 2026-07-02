@@ -18,6 +18,7 @@ import {
 } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { requireEnv } from '../lib/env.js';
+import type { EnvRegistry } from '../lib/env_registry.js';
 import { setupContext } from '../lib/setup.js';
 import { driveUntilL1ToL2Ready } from '../lib/wait_l1_to_l2.js';
 
@@ -264,19 +265,25 @@ async function resolveDeploymentTuple(version: string): Promise<DeploymentTuple>
   if (!res.ok) {
     throw new Error(`env-registry fetch ${envRegistryUrl} returned HTTP ${res.status}`);
   }
-  const body = (await res.json()) as {
-    versions?: Record<string, { current?: Partial<DeploymentTuple> }>;
-  };
+  // portal + l2Token are per-version; token + nitroValidator are env-wide and live in `shared`.
+  const body = (await res.json()) as Partial<EnvRegistry>;
   const current = body.versions?.[version]?.current;
   if (!current) {
     throw new Error(`env-registry has no versions.${version}.current entry (checked ${envRegistryUrl}).`);
   }
-  for (const field of ['portal', 'l2Token', 'token', 'nitroValidator'] as const) {
-    if (!current[field]) {
-      throw new Error(`env-registry versions.${version}.current missing required field '${field}'.`);
+  const resolved = {
+    portal: current.portal,
+    l2Token: current.l2Token,
+    token: body.shared?.token,
+    nitroValidator: body.shared?.nitroValidator,
+  };
+  for (const [field, value] of Object.entries(resolved)) {
+    if (!value) {
+      const where = field === 'token' || field === 'nitroValidator' ? 'shared' : `versions.${version}.current`;
+      throw new Error(`env-registry ${where} missing required field '${field}' (checked ${envRegistryUrl}).`);
     }
   }
-  return current as DeploymentTuple;
+  return resolved as DeploymentTuple;
 }
 
 async function mirrorOperatorFromSsm(env: DeployEnv, version: string, alias: string): Promise<void> {

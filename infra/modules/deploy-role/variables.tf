@@ -96,6 +96,18 @@ variable "launch_template_arn" {
   type        = string
 }
 
+variable "service_host_role_arn" {
+  description = "ARN of the off-chain-service EC2 host role the deploy role may PassRole to ec2.amazonaws.com. Empty = service hosts not provisioned in this env."
+  type        = string
+  default     = ""
+}
+
+variable "service_launch_template_arn" {
+  description = "ARN of the service-host launch template the role launches service instances from. Empty = service hosts not provisioned in this env."
+  type        = string
+  default     = ""
+}
+
 variable "kms_key_arn" {
   description = "ARN of the app CMK used for S3 SSE-KMS writes, Secrets Manager reads, and ECR encryption."
   type        = string

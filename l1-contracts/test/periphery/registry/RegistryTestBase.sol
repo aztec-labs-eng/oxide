@@ -41,6 +41,7 @@ abstract contract RegistryTestBase is Test {
 
   uint256 internal constant RESOLVER_STEALTH_X = uint256(keccak256("resolver-stealth-x"));
   uint256 internal constant RESOLVER_STEALTH_Y = uint256(keccak256("resolver-stealth-y"));
+  bytes32 internal constant RESOLVER_L2_ADDRESS = keccak256("resolver-l2-address");
   string internal constant RESOLVER_URL = "https://gateway.example.com/resolve";
 
   Registry internal registry;
@@ -148,6 +149,7 @@ abstract contract RegistryTestBase is Test {
 
   function _resolverFixture() internal view returns (Registry.Resolver memory resolver) {
     resolver.stealthPublicKey = Registry.K1Point(RESOLVER_STEALTH_X, RESOLVER_STEALTH_Y);
+    resolver.l2Address = RESOLVER_L2_ADDRESS;
     resolver.url = RESOLVER_URL;
     resolver.depositPool = depositPool;
     resolver.depositFeeStore = depositFeeStore;

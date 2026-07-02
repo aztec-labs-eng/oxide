@@ -16,7 +16,7 @@ import {
   RegistryAbi,
   deployDepositFeeStore,
   deployPool,
-  deployRegistry,
+  deployRegistryAndSIPAFactory,
   deploySubsidyManager,
   deployTeePortal,
 } from '@oxide/l1-contracts';
@@ -234,15 +234,18 @@ async function writeRelayerEnvRegistry(
     JSON.stringify(
       {
         schemaVersion: '2',
+        shared: {
+          registry: args.registry,
+        },
         versions: {
           local: {
             current: {
               version: 'local',
               portal: args.portal,
               l2Token: AztecAddress.ZERO.toString(),
-              rollupVersion: Number(args.rollupVersion),
-              registry: args.registry,
-              sipaBroadcaster: args.sipaBroadcaster,
+              rollupVersion: String(args.rollupVersion),
+              enclaveUrl: '',
+              l2SipaBroadcaster: args.sipaBroadcaster,
             },
             history: [],
           },
@@ -310,7 +313,7 @@ async function deployDepositL1(
   await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, TOKEN_MINT_AMOUNT]));
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
-  const registry = await deployRegistry(l1Client, publicClient, verifier, l1Client.account.address);
+  const { registry } = await deployRegistryAndSIPAFactory(l1Client, publicClient, verifier, l1Client.account.address);
   const owner = EthAddress.fromString(l1Client.account.address);
   const depositPool = await deployPool(l1Client, EthAddress.fromString(args.aztec.rollup), owner);
   const depositPoolAddress = depositPool.toString() as Address;
@@ -352,6 +355,7 @@ async function deployDepositL1(
       args: [
         {
           stealthPublicKey: { x: 1n, y: 2n },
+          l2Address: `0x${'11'.repeat(32)}`,
           url: RESOLVER_URL,
           depositPool: depositPoolAddress,
           depositFeeStore: depositFeeStoreAddress,

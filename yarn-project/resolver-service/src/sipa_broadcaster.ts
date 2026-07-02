@@ -1,17 +1,18 @@
+import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
 import { NO_FROM } from '@aztec/aztec.js/account';
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { getContractInstanceFromInstantiationParams } from '@aztec/aztec.js/contracts';
 import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
 import { Fr } from '@aztec/aztec.js/fields';
 import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
 import { type AccountManager, ContractInitializationStatus } from '@aztec/aztec.js/wallet';
-import { SPONSORED_FPC_SALT } from '@aztec/constants';
 import { createLogger } from '@aztec/foundation/log';
 import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
 import type { TxHash } from '@aztec/stdlib/tx';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
+
+import { readFileSync } from 'node:fs';
 
 import type { SipaBroadcasterConfig } from './config.js';
 import type { ResolutionRecord } from './resolver_store.js';
@@ -35,10 +36,16 @@ export class SipaBroadcaster {
     const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: info.realProofs } });
 
     // TODO(benesjan): We use SponsoredFPC here. What should we use in production? Will we need to bridge juice?
-    const fpcInstance = await getContractInstanceFromInstantiationParams(SponsoredFPCContract.artifact, {
-      salt: new Fr(SPONSORED_FPC_SALT),
-    });
-    await wallet.registerContract(fpcInstance, SponsoredFPCContract.artifact);
+    const fpcInstance = await node.getContract(this.config.sponsoredFpcAddress);
+    if (!fpcInstance) {
+      throw new Error(`SponsoredFPC instance not registered at ${this.config.sponsoredFpcAddress}`);
+    }
+    const fpcArtifact = this.config.sponsoredFpcArtifactPath
+      ? loadContractArtifact(
+          JSON.parse(readFileSync(this.config.sponsoredFpcArtifactPath, 'utf8')) as NoirCompiledContract,
+        )
+      : SponsoredFPCContract.artifact;
+    await wallet.registerContract(fpcInstance, fpcArtifact);
     this.paymentMethod = new SponsoredFeePaymentMethod(this.config.sponsoredFpcAddress);
 
     const account = await wallet.createSchnorrAccount(

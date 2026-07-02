@@ -1,0 +1,98 @@
+import { AztecAddress } from '@aztec/aztec.js/addresses';
+import { Fr } from '@aztec/aztec.js/fields';
+import { createEthereumChain } from '@aztec/ethereum/chain';
+
+import { getSipaSweeps, getUser, predictAccountAddressLocally, predictSIPA, readResolver } from '@oxide/l1-contracts';
+import { fetchSipaNoteSecrets, registerSipaBroadcaster } from '@oxide/oxide-client/sipa.js';
+import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
+import { deriveRecoveryAddress } from '@oxide/resolver-lib/resolution.js';
+import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
+
+import { type Address, type Hex, createPublicClient, http } from 'viem';
+
+import { deriveBootstrapKey, deriveStealthKey } from './account_keys.js';
+import * as accountStore from './account_store.js';
+import * as env from './env.js';
+import type { ScriptContext } from './setup.js';
+
+/**
+ * Rebuild `alias`'s unclaimed-deposit capsules from chain state. The wallet's PXE is ephemeral, so the
+ * lazy-claiming hints the token reads (`balance_of_private` counts notes + unclaimed deposits) are gone
+ * on every boot. This re-derives them:
+ *
+ *   1. Read the account's Registry record (keyed by its L1 account) to learn its resolver.
+ *   2. Register the resolver's L2 publishing account as a note sender so the PXE can discover the SIPA notes.
+ *   3. Page the recipient's SIPA notes off the SIPABroadcaster; each carries the deposit's `message_secret`.
+ *   4. For each note, recompute the SIPA's create2 address and read its `Sweep` events for `(inboxIndex, amount)`.
+ *   5. Record each swept-but-unclaimed deposit via the token's `store_unclaimed_deposit` utility.
+ *
+ * No-op for an alias with no Registry record (it can hold no SIPA deposits). Idempotent: the token rejects
+ * deposits already claimed or already recorded, which we treat as terminal skips.
+ */
+export async function syncUnclaimedDeposits(ctx: ScriptContext, alias: string): Promise<void> {
+  const { secret, address: recipient } = accountStore.load(alias);
+
+  const l1RpcUrl = env.ethereumHost();
+  const chain = createEthereumChain([l1RpcUrl], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
+  const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
+  const registry = env.registryAddress();
+
+  // The account's L1 address is the deterministic factory deployment of its bootstrap key; the Registry
+  // record is keyed by it. A zero resolver means no record, so the account holds no SIPA deposits.
+  const bootstrap = deriveBootstrapKey(secret).address;
+  const l1Account = predictAccountAddressLocally(env.accountFactoryAddress(), bootstrap);
+  const user = await getUser(publicClient, registry, l1Account);
+  if (/^0x0+$/i.test(user.resolver)) {
+    console.log(`  [sync] ${alias} has no Registry record; skipping SIPA discovery.`);
+    return;
+  }
+  const resolver = await readResolver(publicClient, registry, user.resolver);
+
+  // The SIPA notes are delivered under the resolver→recipient tag, so the recipient must know the resolver's
+  // L2 publishing account to discover them.
+  await ctx.wallet.registerSender(AztecAddress.fromString(resolver.l2Address), `resolver:${alias}`).catch(() => {});
+
+  const broadcaster = await registerSipaBroadcaster(ctx.node, ctx.wallet, env.sipaBroadcasterAddress());
+  const secrets = await fetchSipaNoteSecrets(broadcaster, recipient);
+  if (secrets.length === 0) {
+    console.log(`  [sync] ${alias}: no SIPA notes.`);
+    return;
+  }
+
+  // The recovery address is the recipient's stealth key tweaked by the message secret — both known here.
+  const stealthKey = deriveStealthKey(secret);
+  const stealthPublicKey = new Secp256k1Point(stealthKey.publicKey.x, stealthKey.publicKey.y);
+  const rollupVersion = BigInt(env.requireEnv('ROLLUP_VERSION'));
+
+  let recorded = 0;
+  for (const messageSecret of secrets) {
+    const recipientHash = computeRecipientHash(messageSecret, recipient);
+    const recoveryAddress = deriveRecoveryAddress(stealthPublicKey, messageSecret);
+    const sipa = await predictSIPA(
+      publicClient,
+      registry,
+      recipientHash.toString() as Hex,
+      recoveryAddress.toString() as Address,
+      rollupVersion,
+      resolver.depositPool,
+      resolver.depositFeeStore,
+    );
+
+    const sweeps = await getSipaSweeps(publicClient, sipa);
+    for (const sweep of sweeps) {
+      const inboxIndex = new Fr(sweep.index);
+      try {
+        await ctx.l2Token.methods
+          // eslint-disable-next-line camelcase
+          .store_unclaimed_deposit(inboxIndex, sweep.amount, recipient, { message_secret: messageSecret })
+          .simulate({ from: recipient });
+        recorded++;
+      } catch (err) {
+        // Already claimed, already recorded, or not yet mirrored into L2 state.
+        const reason = err instanceof Error ? err.message : String(err);
+        console.log(`  [sync] skipped SIPA ${sipa} (inbox ${sweep.index}): ${reason}`);
+      }
+    }
+  }
+  console.log(`  [sync] ${alias}: ${secrets.length} SIPA note(s), recorded ${recorded} unclaimed deposit(s).`);
+}

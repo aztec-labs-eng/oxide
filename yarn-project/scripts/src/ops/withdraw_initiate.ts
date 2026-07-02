@@ -4,6 +4,7 @@ import * as ops from '@oxide/oxide-client/l2_operations.js';
 
 import { setupContext } from '../lib/setup.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
+import { syncUnclaimedDeposits } from '../lib/sync_unclaimed_deposits.js';
 
 async function main() {
   const fromAlias = process.argv[2];
@@ -15,11 +16,13 @@ async function main() {
   const l1Recipient = EthAddress.fromString(l1RecipientStr);
   const amount = BigInt(amountStr);
 
-  const { accounts, wallet, node, paymentMethod, teeSigner, l2Token } = await setupContext({
+  const ctx = await setupContext({
     aliases: [fromAlias],
     tee: true,
     l2Token: true,
   });
+  await syncUnclaimedDeposits(ctx, fromAlias);
+  const { accounts, wallet, node, paymentMethod, teeSigner, l2Token } = ctx;
   const from = accounts[fromAlias];
 
   console.log(`Initiating withdraw of ${amount} from ${fromAlias} → L1 ${l1Recipient.toString()}`);
