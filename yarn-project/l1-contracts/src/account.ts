@@ -1,6 +1,7 @@
 import {
   type Address,
   type Hex,
+  type PrivateKeyAccount,
   type PublicClient,
   type WalletClient,
   concatHex,
@@ -120,11 +121,9 @@ export async function getAccountData(publicClient: PublicClient, account: Addres
 // Account-side UserOp encoding
 // ---------------------------------------------------------------------------
 
-/// Encodes the r1 UserOp signature: a key index followed by the WebAuthn assertion. The assertion is
-/// encoded as a flat tuple (not a wrapped struct) so `WebAuthn.tryDecodeAuth` reads it directly. While
-/// the account has no r1 keys, the UserOp signature is instead the bootstrap key's raw 65-byte ECDSA
-/// signature over the userOpHash (viem: `bootstrap.sign({ hash: userOpHash })`).
-export function encodeUserOpSignature(keyIndex: bigint, auth: WebAuthnAuthArg): Hex {
+/// The UserOp signature once r1 keys exist: a key index followed by the WebAuthn assertion. The assertion
+/// is encoded as a flat tuple (not a wrapped struct) so `WebAuthn.tryDecodeAuth` reads it directly.
+export function encodeR1UserOpSignature(keyIndex: bigint, auth: WebAuthnAuthArg): Hex {
   const encodedAuth = encodeAbiParameters(
     parseAbiParameters(
       'bytes32 r,bytes32 s,uint256 challengeIndex,uint256 typeIndex,bytes authenticatorData,string clientDataJSON',
@@ -132,6 +131,12 @@ export function encodeUserOpSignature(keyIndex: bigint, auth: WebAuthnAuthArg): 
     [auth.r, auth.s, auth.challengeIndex, auth.typeIndex, auth.authenticatorData, auth.clientDataJSON],
   );
   return concatHex([pad(toHex(keyIndex), { size: 32 }), encodedAuth]);
+}
+
+/// The UserOp signature while the account has no r1 keys: the bootstrap key's raw 65-byte ECDSA signature
+/// over the userOpHash, with no further encoding.
+export function signK1UserOpHash(bootstrap: PrivateKeyAccount, userOpHash: Hex): Promise<Hex> {
+  return bootstrap.sign({ hash: userOpHash });
 }
 
 /// Encodes `OxideAccount.execute(mode, executionData)` calldata for a batch of calls. This is the
@@ -143,4 +148,14 @@ export function encodeExecuteBatch(calls: Call[]): Hex {
     functionName: 'execute',
     args: [EXECUTE_BATCH_MODE, executionData],
   });
+}
+
+/// Encodes `addAuthKey(key, metadata)` calldata — the account calls itself with this inside an execute batch.
+export function encodeAddAuthKey(key: R1KeyArg, metadata: Hex): Hex {
+  return encodeFunctionData({ abi: OxideAccountAbi, functionName: 'addAuthKey', args: [key, metadata] });
+}
+
+/// Encodes `setData(key, value)` calldata — the account calls itself with this inside an execute batch.
+export function encodeSetData(key: Hex, value: Hex): Hex {
+  return encodeFunctionData({ abi: OxideAccountAbi, functionName: 'setData', args: [key, value] });
 }

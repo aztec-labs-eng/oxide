@@ -1,15 +1,16 @@
 import {
   type Call,
-  OxideAccountAbi,
   type PackedUserOperation,
   buildUserOp,
   deployAccount,
   deployEntryPoint,
   deployOxideAccountFactory,
   deployOxidePaymaster,
+  encodeAddAuthKey,
   encodeExecuteBatch,
   encodeOxidePaymasterData,
-  encodeUserOpSignature,
+  encodeR1UserOpSignature,
+  encodeSetData,
   fundPaymaster,
   getAccountData,
   getAccountNonce,
@@ -22,6 +23,7 @@ import {
   packPaymasterAndData,
   predictAccountAddress,
   predictAccountAddressLocally,
+  signK1UserOpHash,
 } from '@oxide/l1-contracts';
 
 import { beforeEach, describe, expect, test } from '@jest/globals';
@@ -32,7 +34,6 @@ import {
   type WalletClient,
   createPublicClient,
   createWalletClient,
-  encodeFunctionData,
   http,
   keccak256,
   parseEther,
@@ -68,23 +69,17 @@ describe('account e2e', () => {
     deployerWallet = createWalletClient({ account: deployer, chain: foundry, transport: http(rpcUrl()) });
   });
 
-  // The account's UserOp signature while no r1 key is registered: raw ECDSA from the bootstrap key.
   function k1Sign(userOpHash: Hex): Promise<Hex> {
-    return bootstrap.sign({ hash: userOpHash });
+    return signK1UserOpHash(bootstrap, userOpHash);
   }
 
-  // The account's UserOp signature once r1 keys exist: key index 0 + WebAuthn assertion.
+  // Key index 0 + a WebAuthn assertion from `r1Scalar`.
   function r1Sign(r1Scalar: bigint): (userOpHash: Hex) => Hex {
-    return userOpHash => encodeUserOpSignature(0n, webAuthnSign(r1Scalar, userOpHash));
+    return userOpHash => encodeR1UserOpSignature(0n, webAuthnSign(r1Scalar, userOpHash));
   }
 
   function addAuthKeyCall(account: Address, r1Scalar: bigint): Call {
-    const data = encodeFunctionData({
-      abi: OxideAccountAbi,
-      functionName: 'addAuthKey',
-      args: [p256R1Key(r1Scalar), '0x'],
-    });
-    return { target: account, value: 0n, data };
+    return { target: account, value: 0n, data: encodeAddAuthKey(p256R1Key(r1Scalar), '0x') };
   }
 
   // Builds a self-funded UserOp executing `calls` as the account, signed with `signUserOpHash`.
@@ -245,12 +240,11 @@ describe('account e2e', () => {
     // Before any r1 key exists, the bootstrap key authorizes arbitrary operations — here a KV write.
     const key = keccak256(toBytes('xmtp'));
     const value = stringToHex('alice.xmtp.example');
-    const setDataCall = encodeFunctionData({ abi: OxideAccountAbi, functionName: 'setData', args: [key, value] });
     const userOp = await buildSponsoredOp(
       account,
       paymaster,
       sponsor,
-      [{ target: account, value: 0n, data: setDataCall }],
+      [{ target: account, value: 0n, data: encodeSetData(key, value) }],
       k1Sign,
     );
     await handleOps(deployerWallet, publicClient, CANONICAL_ENTRY_POINT, [userOp], deployer.address, {

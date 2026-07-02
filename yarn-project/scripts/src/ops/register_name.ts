@@ -2,32 +2,24 @@ import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import {
   type DomainAuthArg,
-  OxideAccountAbi,
   type PackedUserOperation,
   type UserArg,
   buildUserOp,
+  encodeAddAuthKey,
   encodeExecuteBatch,
-  encodeUserOpSignature,
+  encodeR1UserOpSignature,
   encodeUserSignup,
   getAccountNonce,
   getAuthKeys,
   packedUserOperationSchema,
   predictAccountAddressLocally,
   readUserAddress,
+  signK1UserOpHash,
   userOpToJson,
 } from '@oxide/l1-contracts';
 
 import 'dotenv/config';
-import {
-  type Address,
-  type Hex,
-  type PublicClient,
-  createPublicClient,
-  encodeFunctionData,
-  getAddress,
-  http,
-  zeroAddress,
-} from 'viem';
+import { type Address, type Hex, type PublicClient, createPublicClient, getAddress, http, zeroAddress } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { namehash } from 'viem/ens';
 
@@ -126,14 +118,13 @@ export async function run(): Promise<void> {
     log('  r1 key already installed — skipping.');
   } else {
     log('  installing r1 key (k1-signed UserOp)...');
-    const addKeyCall = encodeFunctionData({ abi: OxideAccountAbi, functionName: 'addAuthKey', args: [r1Key, '0x'] });
     const txHash = await sponsorSignAndBundle(
       base,
       publicClient,
       entryPoint,
       account,
-      encodeExecuteBatch([{ target: account, value: 0n, data: addKeyCall }]),
-      hash => bootstrap.sign({ hash }),
+      encodeExecuteBatch([{ target: account, value: 0n, data: encodeAddAuthKey(r1Key, '0x') }]),
+      hash => signK1UserOpHash(bootstrap, hash),
     );
     if ((await getAuthKeys(publicClient, account)).length === 0) {
       throw new Error(`bundle tx ${txHash} mined but no r1 key registered — the addAuthKey reverted.`);
@@ -181,7 +172,7 @@ export async function run(): Promise<void> {
     entryPoint,
     account,
     encodeExecuteBatch([{ target: registry as Address, value: 0n, data: encodeUserSignup(userArg, domainAuth) }]),
-    hash => encodeUserOpSignature(0n, webAuthnSign(r1Scalar, hash)),
+    hash => encodeR1UserOpSignature(0n, webAuthnSign(r1Scalar, hash)),
   );
   // The EntryPoint swallows a UserOp's execution revert (the handleOps tx still succeeds), so confirm
   // the record actually landed rather than trusting the tx receipt alone.
