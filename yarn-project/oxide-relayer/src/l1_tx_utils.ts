@@ -30,7 +30,9 @@ export function deriveRelayerL1TxUtilsConfig(config: RunConfig): Partial<L1TxUti
     gasLimitBufferPercentage: Math.max(0, Math.round((config.depositSubmission.gasSafetyMultiplier - 1) * 100)),
   };
   if (config.depositSubmission.maxFeePerGas !== undefined) {
-    out.maxGwei = Number(config.depositSubmission.maxFeePerGas / 1_000_000_000n);
+    // Divide in floating point: bigint division would floor to whole gwei, and a sub-gwei cap
+    // truncated to 0 disables the L1TxUtils clamp entirely.
+    out.maxGwei = Number(config.depositSubmission.maxFeePerGas) / 1e9;
   }
   return out;
 }

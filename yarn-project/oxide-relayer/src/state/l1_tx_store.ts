@@ -14,27 +14,15 @@ export class SqliteL1TxStore implements IL1TxStore {
   constructor(private readonly db: SqliteDatabase) {}
 
   async consumeNextStateId(account: string): Promise<number> {
-    const key = account.toLowerCase();
-    let nextId = 0;
-    await this.db.exec('BEGIN IMMEDIATE');
-    let committed = false;
-    try {
-      const row = await this.db.get<Row>('SELECT next_id FROM l1_tx_state_seq WHERE account = ?', key);
-      nextId = row ? numberField(row, 'next_id') : 0;
-      await this.db.run(
-        `INSERT INTO l1_tx_state_seq (account, next_id) VALUES (?, ?)
-         ON CONFLICT(account) DO UPDATE SET next_id = excluded.next_id`,
-        key,
-        nextId + 1,
-      );
-      await this.db.exec('COMMIT');
-      committed = true;
-    } finally {
-      if (!committed) {
-        await this.db.exec('ROLLBACK').catch(() => undefined);
-      }
-    }
-    return nextId;
+    // Single-statement upsert: an explicit transaction on the shared connection could swallow
+    // interleaved writes from other relayer loops if it rolled back.
+    const row = await this.db.get<Row>(
+      `INSERT INTO l1_tx_state_seq (account, next_id) VALUES (?, 1)
+       ON CONFLICT(account) DO UPDATE SET next_id = next_id + 1
+       RETURNING next_id - 1 AS id`,
+      account.toLowerCase(),
+    );
+    return numberField(row!, 'id');
   }
 
   async saveState(account: string, state: L1TxState): Promise<L1TxState> {
@@ -55,7 +43,7 @@ export class SqliteL1TxStore implements IL1TxStore {
     return state;
   }
 
-  // Relayer doesn't sends blob transactions, making this a no-op.
+  // The relayer never sends blob transactions.
   saveBlobs(_account: string, _stateId: number, _blobInputs: L1BlobInputs | undefined): Promise<void> {
     return Promise.resolve();
   }
@@ -98,7 +86,7 @@ export class SqliteL1TxStore implements IL1TxStore {
     return rows.map(row => stringField(row, 'account'));
   }
 
-  // Making this a no-op since SqliteStateStore owns the underlying connection.
+  // No-op: SqliteStateStore owns the underlying connection.
   close(): Promise<void> {
     return Promise.resolve();
   }

@@ -32,6 +32,17 @@ describe('deriveRelayerL1TxUtilsConfig', () => {
       maxGwei: 42,
     });
   });
+
+  it('preserves a fractional-gwei fee cap', () => {
+    const config = {
+      depositSubmission: {
+        gasSafetyMultiplier: 1,
+        maxFeePerGas: 500_000_000n, // 0.5 gwei; truncation to 0 would disable the L1TxUtils clamp
+      },
+    } as RunConfig;
+
+    expect(deriveRelayerL1TxUtilsConfig(config).maxGwei).toBe(0.5);
+  });
 });
 
 describe('RelayerL1TxUtils enqueueSend', () => {
@@ -87,8 +98,8 @@ describe('RelayerL1TxUtils enqueueSend', () => {
   });
 
   it('serializes a deposit sendTransaction against a concurrent withdrawal sendTransactionWithGasPrice', async () => {
-    // Same shared L1TxUtils instance as `main.ts` wires up: deposits use `sendTransaction`,
-    // withdrawals go through `sendTransactionWithGasPrice`. Both must flow through the same queue.
+    // Same shared L1TxUtils instance as `main.ts` wires up: deposits use `sendTransactionWithGasPrice`,
+    // withdrawals go through `sendTransaction`. Both must flow through the same queue.
     const stub = stubBaseSendTransaction();
     const wrapper = makeWrapper();
 
