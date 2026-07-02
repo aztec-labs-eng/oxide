@@ -64,6 +64,11 @@ export async function syncUnclaimedDeposits(ctx: ScriptContext, alias: string): 
   const stealthPublicKey = new Secp256k1Point(stealthKey.publicKey.x, stealthKey.publicKey.y);
   const rollupVersion = BigInt(env.requireEnv('ROLLUP_VERSION'));
 
+  // Free-tier RPCs cap `eth_getLogs` ranges, so scan each SIPA's Sweep over only the last N blocks.
+  const head = await publicClient.getBlockNumber();
+  const lookback = env.logLookbackBlocks();
+  const sweepFromBlock = head > lookback ? head - lookback : 0n;
+
   let recorded = 0;
   for (const messageSecret of secrets) {
     const recipientHash = computeRecipientHash(messageSecret, recipient);
@@ -78,7 +83,7 @@ export async function syncUnclaimedDeposits(ctx: ScriptContext, alias: string): 
       resolver.depositFeeStore,
     );
 
-    const sweeps = await getSipaSweeps(publicClient, sipa);
+    const sweeps = await getSipaSweeps(publicClient, sipa, sweepFromBlock);
     for (const sweep of sweeps) {
       const inboxIndex = new Fr(sweep.index);
       try {

@@ -30,6 +30,10 @@ export function l1PrivateKey(): Hex {
   return requireEnv('L1_PRIVATE_KEY') as Hex;
 }
 
+export function logLookbackBlocks(): bigint {
+  return BigInt(process.env.L1_LOG_LOOKBACK_BLOCKS ?? '10000');
+}
+
 export function portalAddress(): Hex {
   return requireEnv('PORTAL_ADDRESS') as Hex;
 }
