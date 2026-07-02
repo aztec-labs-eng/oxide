@@ -184,8 +184,7 @@ export async function run(): Promise<void> {
 }
 
 /**
- * Runs `callData` as a sponsored UserOp from `account`: paymaster sponsorship, `signUserOp` over the
- * sponsored userOpHash, bundler submission, then waits for inclusion. Returns the bundle tx hash.
+ * Runs `callData` as a sponsored UserOp from `account`. Returns the bundle tx hash.
  */
 async function sponsorSignAndBundle(
   base: string,

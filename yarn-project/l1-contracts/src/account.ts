@@ -118,8 +118,7 @@ export async function getAccountData(publicClient: PublicClient, account: Addres
 // Account-side UserOp encoding
 // ---------------------------------------------------------------------------
 
-/// The UserOp signature once r1 keys exist: a key index followed by the WebAuthn assertion. The assertion
-/// is encoded as a flat tuple (not a wrapped struct) so `WebAuthn.tryDecodeAuth` reads it directly.
+/// Produce a UserOp signature with an r1 key.
 export function encodeR1UserOpSignature(keyIndex: bigint, auth: WebAuthnAuthArg): Hex {
   const encodedAuth = encodeAbiParameters(
     parseAbiParameters(
@@ -130,8 +129,7 @@ export function encodeR1UserOpSignature(keyIndex: bigint, auth: WebAuthnAuthArg)
   return concatHex([pad(toHex(keyIndex), { size: 32 }), encodedAuth]);
 }
 
-/// The UserOp signature while the account has no r1 keys: the bootstrap key's raw 65-byte ECDSA signature
-/// over the userOpHash, with no further encoding.
+/// Produce a UserOp signature with the bootstrap key.
 export function signK1UserOpHash(bootstrap: PrivateKeyAccount, userOpHash: Hex): Promise<Hex> {
   return bootstrap.sign({ hash: userOpHash });
 }
@@ -147,12 +145,12 @@ export function encodeExecuteBatch(calls: Call[]): Hex {
   });
 }
 
-/// Encodes `addAuthKey(key, metadata)` calldata — the account calls itself with this inside an execute batch.
+/// Encodes `addAuthKey(key, metadata)` calldata
 export function encodeAddAuthKey(key: R1PublicKeyArg, metadata: Hex): Hex {
   return encodeFunctionData({ abi: OxideAccountAbi, functionName: 'addAuthKey', args: [key, metadata] });
 }
 
-/// Encodes `setData(key, value)` calldata — the account calls itself with this inside an execute batch.
+/// Encodes `setData(key, value)` calldata
 export function encodeSetData(key: Hex, value: Hex): Hex {
   return encodeFunctionData({ abi: OxideAccountAbi, functionName: 'setData', args: [key, value] });
 }
