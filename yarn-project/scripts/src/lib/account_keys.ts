@@ -21,12 +21,12 @@ function deriveScalar(masterSecret: Fr, label: string, order: bigint): bigint {
   return scalar === 0n ? 1n : scalar;
 }
 
-/** The secp256k1 bootstrap key that owns the L1 account before the r1 handover and signs the upgrade. */
+/** The secp256k1 bootstrap key that signs the account's UserOps until the first r1 key is registered. */
 export function deriveBootstrapKey(masterSecret: Fr): PrivateKeyAccount {
   return privateKeyToAccount(bytes32(deriveScalar(masterSecret, 'oxide:l1-bootstrap', secp256k1.CURVE.n)));
 }
 
-/** The P-256 WebAuthn key the account is upgraded to; the scalar is stored to sign later UserOps. */
+/** The P-256 WebAuthn key registered as the account's r1 signer; the scalar is stored to sign later UserOps. */
 export function deriveR1Key(masterSecret: Fr): { scalar: bigint; key: R1PublicKeyArg } {
   const scalar = deriveScalar(masterSecret, 'oxide:webauthn-r1', p256.CURVE.n);
   return { scalar, key: privateR1KeyToPublicKey(scalar) };

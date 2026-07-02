@@ -11,6 +11,7 @@ import {
   encodeUserSignup,
   getAccountNonce,
   getAuthKeys,
+  getUserOpHash,
   packedUserOperationSchema,
   predictAccountAddressLocally,
   readUserAddress,
@@ -90,8 +91,8 @@ export async function run(): Promise<void> {
   const account = predictAccountAddressLocally(factory, bootstrap.address);
   log(`L1 smart account: ${account}`);
 
-  // 3. Deploy the account if it has no code. The service returns the unmined tx hash; wait for it here,
-  // since the steps below read the account and submit a UserOp from it.
+  // 3. Deploy the account if it has no code. The service returns the unmined tx hash; wait for it here, since the
+  // steps below read the account and submit a UserOp from it.
   const code = await publicClient.getCode({ address: account });
   if (code === undefined || code === '0x') {
     log('  requesting account deploy from account-service...');
@@ -112,8 +113,8 @@ export async function run(): Promise<void> {
     log('  account already deployed.');
   }
 
-  // 4. Install the r1 key unless one is already registered. The bootstrap k1 key signs this UserOp
-  // like any other; executing it hands control to the r1 key for good.
+  // 4. Install the r1 key unless one is already registered. The bootstrap k1 key signs this UserOp like any
+  // other; executing it hands control to the r1 key for good.
   if ((await getAuthKeys(publicClient, account)).length > 0) {
     log('  r1 key already installed — skipping.');
   } else {
@@ -198,10 +199,10 @@ async function sponsorSignAndBundle(
   const userOp = buildUserOp({ sender: account, nonce, callData });
   const sponsored = (await postJson(`${base}/paymaster/sponsor`, { userOp: userOpToJson(userOp) })) as {
     userOp: Record<string, string>;
-    userOpHash: Hex;
   };
-  const sponsoredOp = packedUserOperationSchema.parse(sponsored.userOp) as PackedUserOperation;
-  sponsoredOp.signature = await signUserOp(sponsored.userOpHash);
+  const { paymasterAndData } = packedUserOperationSchema.parse(sponsored.userOp);
+  const sponsoredOp: PackedUserOperation = { ...userOp, paymasterAndData };
+  sponsoredOp.signature = await signUserOp(await getUserOpHash(publicClient, entryPoint, sponsoredOp));
   const bundled = (await postJson(`${base}/bundler/bundle`, { userOp: userOpToJson(sponsoredOp) })) as { txHash: Hex };
   const receipt = await publicClient.waitForTransactionReceipt({ hash: bundled.txHash });
   if (receipt.status !== 'success') {
