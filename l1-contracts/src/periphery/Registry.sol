@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {IExtendedResolver} from "./interfaces/IExtendedResolver.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
+import {SIPA} from "./SIPA.sol";
 import {SIPAFactory} from "./SIPAFactory.sol";
 import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
@@ -125,10 +126,13 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   IVerifier public immutable verifier;
   /// @notice Address whose secp256k1 signature gates every name-hash claim (signup + name change).
   address public immutable domainOwner;
+  /// @notice Logic contract every SIPA clone delegates to.
+  address public immutable sipaImplementation;
 
   constructor(IVerifier _verifier, address _domainOwner) EIP712("Oxide Registry", "1") {
     verifier = _verifier;
     domainOwner = _domainOwner;
+    sipaImplementation = address(new SIPA());
   }
 
   function supportsInterface(bytes4 interfaceID) public pure override returns (bool) {
@@ -219,6 +223,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
 
     return abi.encode(
       SIPAFactory.computeSIPA(
+        sipaImplementation,
         resolution.recipientHash,
         resolution.recoveryAddress,
         user.rollupVersion,
@@ -269,7 +274,9 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     address depositPool,
     address depositFeeStore
   ) external view returns (address) {
-    return SIPAFactory.computeSIPA(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore);
+    return SIPAFactory.computeSIPA(
+      sipaImplementation, recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore
+    );
   }
 
   function deploySIPAContract(
@@ -279,7 +286,9 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     address depositPool,
     address depositFeeStore
   ) external returns (address) {
-    return SIPAFactory.deploy(recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore);
+    return SIPAFactory.deploy(
+      sipaImplementation, recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore
+    );
   }
 
   // ---------------------------------------------------------------------------

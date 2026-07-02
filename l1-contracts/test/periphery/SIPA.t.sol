@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 
 import {OxideTestERC20} from "@periphery/OxideTestERC20.sol";
+import {Clones} from "@oz/proxy/Clones.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {MessageHashUtils} from "@oz/utils/cryptography/MessageHashUtils.sol";
 
@@ -81,6 +82,7 @@ contract SIPATest is Test {
   OxideTestERC20 internal token;
   MockDepositPool internal pool;
   MockDepositPortal internal portal;
+  SIPA internal implementation;
 
   address internal relayer = makeAddr("relayer");
   address internal subsidyManager = makeAddr("subsidyManager");
@@ -89,10 +91,17 @@ contract SIPATest is Test {
     token = new OxideTestERC20("Test", "TST", address(this));
     portal = new MockDepositPortal(IERC20(address(token)));
     pool = new MockDepositPool(portal, ROLLUP_VERSION);
+    implementation = new SIPA();
   }
 
   function _deploy(address recoveryAddress) internal returns (SIPA) {
-    return new SIPA(RECIPIENT_HASH, recoveryAddress, ROLLUP_VERSION, address(pool), makeAddr("feeStore"));
+    return _deployWithPool(recoveryAddress, pool);
+  }
+
+  function _deployWithPool(address recoveryAddress, MockDepositPool pool_) internal returns (SIPA) {
+    bytes memory args =
+      abi.encode(RECIPIENT_HASH, recoveryAddress, ROLLUP_VERSION, address(pool_), makeAddr("feeStore"));
+    return SIPA(Clones.cloneWithImmutableArgs(address(implementation), args));
   }
 
   function test_sweepForwardsFullBalanceToPortal() public {
@@ -122,12 +131,20 @@ contract SIPATest is Test {
   function test_sweepRevertsOnRollupVersionMismatch() public {
     MockDepositPool otherPool = new MockDepositPool(portal, ROLLUP_VERSION + 1);
 
-    SIPA deposit =
-      new SIPA(RECIPIENT_HASH, makeAddr("recovery"), ROLLUP_VERSION, address(otherPool), makeAddr("feeStore"));
+    SIPA deposit = _deployWithPool(makeAddr("recovery"), otherPool);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
 
     vm.expectRevert(Errors.SIPA__RollupVersionMismatch.selector);
     deposit.sweep(address(token), relayer, subsidyManager);
+  }
+
+  // The bare implementation has no immutable args and must stay inert.
+  function test_implementationRevertsAsNotClone() public {
+    vm.expectRevert(Errors.SIPA__NotClone.selector);
+    implementation.sweep(address(token), relayer, subsidyManager);
+
+    vm.expectRevert(Errors.SIPA__NotClone.selector);
+    implementation.recipientHash();
   }
 
   function test_recoverERC20TransfersBalanceToTarget() public {

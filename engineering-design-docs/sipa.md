@@ -304,50 +304,44 @@ It's a counterfactual contract predicted by the resolver and deployed and swept 
 
 If the relayer is convinced by the tip to cover l1 submission cost, he makes a multicall that first deploys the counterfactual and then sweeps, receiving the tip to be able to pay for tx submission, and sending the funds to the L2 inbox.
 
+SIPA logic is deployed once as a shared implementation owned by the registry; each SIPA is an ERC-1167 clone of it with the five creation args embedded in the clone's bytecode as immutable args. The args are part of the create2 init code (salt zero), so the SIPA address commits to them exactly as constructor args would, while a deployment only pays for the ~200-byte proxy instead of the full contract runtime. The bare implementation carries no args and never holds funds; it reverts if called directly.
+
 ```solidity
 contract SIPA {
-    bytes32 public immutable recipientHash;
-    address public immutable recoveryAddress;
-    uint256 public immutable rollupVersion;
-    IDepositPool public immutable depositPool;
-    address public immutable depositFeeStore;
+    // Embedded in each clone's bytecode as immutable args, read back from the clone's own code.
+    struct Args {
+        bytes32 recipientHash;
+        address recoveryAddress;
+        uint256 rollupVersion;
+        IDepositPool depositPool;
+        address depositFeeStore;
+    }
+
     mapping(bytes32 => bool) usedNonces;
 
     // Lets the recipient discover the inbox index and bridged amount of each deposit from L1 logs
     // alone — see "Lazy claiming" under Recipient.
     event Sweep(uint256 index, uint256 amount);
 
-    constructor(
-        bytes32 _recipientHash,
-        address _recoveryAddress,
-        uint256 _rollupVersion,
-        address _depositPool,
-        address _depositFeeStore
-    ) {
-        recipientHash = _recipientHash;
-        rollupVersion = _rollupVersion;
-        recoveryAddress = _recoveryAddress;
-        depositPool = IDepositPool(_depositPool);
-        depositFeeStore = _depositFeeStore;
-    }
-
     // The relayer picks the subsidy manager the pool draws the tip subsidy from.
     function sweep(address token, address relayer, address subsidyManager) {
+        Args memory args = fetch_clone_args();
+
         // The pool must still target the rollup version the recipient registered for.
-        assert(depositPool.rollupVersion() == rollupVersion);
+        assert(args.depositPool.rollupVersion() == args.rollupVersion);
 
         // Deposit the full balance of the output token; the pool rejects tokens it has no portal for.
         uint256 balance = ERC20(token).balanceOf(this);
         assert(balance > 0);
 
-        ERC20(token).approve(address(depositPool), balance);
-        (, uint256 index, uint256 forwardedAmount) = depositPool.tippedDeposit(
+        ERC20(token).approve(address(args.depositPool), balance);
+        (, uint256 index, uint256 forwardedAmount) = args.depositPool.tippedDeposit(
             token,
             relayer,
             balance,
-            recipientHash,
+            args.recipientHash,
             subsidyManager,
-            depositFeeStore
+            args.depositFeeStore
         );
 
         emit Sweep(index, forwardedAmount);
@@ -358,7 +352,7 @@ contract SIPA {
         assert(balance > 0);
         assert(!usedNonces[nonce]);
 
-        assert(this.recoveryAddress == recover_signer(signature, target, token, nonce));
+        assert(fetch_clone_args().recoveryAddress == recover_signer(signature, target, token, nonce));
         usedNonces[nonce] = true;
 
         token.transfer(target, balance);
@@ -376,7 +370,7 @@ If the relayer is convinced by the tip to cover l1 submission cost, he makes a m
 ### Recipient
 
 The recipient syncs the chain normally, and eventually sees that a new SIPA note (`SIPANote`) has been created for him in the SIPABroadcaster contract.
-The note only carries the message secret. The other constructor args are the resolver-selected creation metadata broadcast for the SIPA, so the note stays minimal:
+The note only carries the message secret. The other creation args are the resolver-selected metadata broadcast for the SIPA, so the note stays minimal:
 
 ```rust
 struct SIPANote {
@@ -384,7 +378,7 @@ struct SIPANote {
 }
 ```
 
-The recipient recomputes the SIPA contract's create2 address by reconstructing its five constructor args:
+The recipient recomputes the SIPA contract's create2 address by reconstructing its five creation args:
 
 - `recipient_hash = hash(message_secret || recipient_l2_address)` — the note's owner is the recipient, so the L2 address is known.
 - `recovery_address = to_address(recipient_public_key + message_secret * G)` — the recipient holds the private key behind `recipient_public_key`.
@@ -392,7 +386,7 @@ The recipient recomputes the SIPA contract's create2 address by reconstructing i
 - `deposit_pool` — read from the SIPA's broadcast creation args; it came from the resolver's L1 registry entry when the address was resolved.
 - `deposit_fee_store` — read from the SIPA's broadcast creation args; it came from the resolver's L1 registry entry when the address was resolved.
 
-These five values, together with the fixed deployer and init code, determine the create2 address (the same `deriveDepositAddress` computation the registry performs during resolution).
+These five values, embedded as immutable args in the clone init code together with the fixed deployer and SIPA implementation address, determine the create2 address (the same `deriveDepositAddress` computation the registry performs during resolution).
 
 #### Lazy claiming
 

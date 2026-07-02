@@ -78,6 +78,7 @@ library Errors {
   error SIPA__NonceAlreadyUsed();
   error SIPA__InvalidSignature();
   error SIPA__EthTransferFailed();
+  error SIPA__NotClone();
 
   // ── SubsidyManager ──
   error SubsidyManager__UnauthorizedPool();

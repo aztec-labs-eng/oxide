@@ -38,7 +38,7 @@ contract SIPAFactoryTest is RegistryTestBase {
     registry.deploySIPAContract(recipientHash, recovery, ROLLUP_VERSION, address(depositPool), address(depositFeeStore));
   }
 
-  // Every constructor argument feeds the init-code hash, so changing any one must move the address.
+  // Every immutable arg feeds the init-code hash, so changing any one must move the address.
   function test_eachParamChangesAddress() public {
     bytes32 recipientHash = keccak256("recipient-hash");
     address recovery = makeAddr("recovery");
