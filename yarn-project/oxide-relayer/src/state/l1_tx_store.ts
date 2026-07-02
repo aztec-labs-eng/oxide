@@ -14,8 +14,6 @@ export class SqliteL1TxStore implements IL1TxStore {
   constructor(private readonly db: SqliteDatabase) {}
 
   async consumeNextStateId(account: string): Promise<number> {
-    // Single-statement upsert: an explicit transaction on the shared connection could swallow
-    // interleaved writes from other relayer loops if it rolled back.
     const row = await this.db.get<Row>(
       `INSERT INTO l1_tx_state_seq (account, next_id) VALUES (?, 1)
        ON CONFLICT(account) DO UPDATE SET next_id = next_id + 1
