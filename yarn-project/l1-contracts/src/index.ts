@@ -127,7 +127,7 @@ export type {
 export {
   type AuthKeyEntry,
   type Call,
-  type R1KeyArg,
+  type R1PublicKeyArg,
   type WebAuthnAuthArg,
   predictAccountAddress,
   predictAccountAddressLocally,
@@ -139,7 +139,6 @@ export {
   getAccountData,
   getAuthKeys,
   getBootstrapOwner,
-  r1KeyArgSchema,
   signK1UserOpHash,
 } from './account.js';
 export { addressSchema, bytes32Schema, hexSchema, uintSchema } from './zod.js';

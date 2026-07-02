@@ -1,5 +1,5 @@
 import { callResolve } from '@oxide/l1-contracts';
-import type { R1KeyArg, WebAuthnAuthArg } from '@oxide/l1-contracts';
+import type { R1PublicKeyArg, WebAuthnAuthArg } from '@oxide/l1-contracts';
 
 import { p256 } from '@noble/curves/p256';
 import { createHash } from 'node:crypto';
@@ -54,7 +54,7 @@ export function webAuthnSign(privateKey: bigint, challenge: Hex): WebAuthnAuthAr
   };
 }
 
-export function p256R1Key(privateKey: bigint): R1KeyArg {
+export function privateR1KeyToPublicKey(privateKey: bigint): R1PublicKeyArg {
   const publicKey = p256.getPublicKey(privateKey, false);
   return {
     qx: bytes32(BigInt(bytesToHex(publicKey.subarray(1, 33)))),

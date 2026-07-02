@@ -12,19 +12,16 @@ import {
   parseAbiParameters,
   toHex,
 } from 'viem';
-import { z } from 'zod';
 
 import { OxideAccountAbi, OxideAccountBytecode, OxideAccountFactoryAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
-import { bytes32Schema } from './zod.js';
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
-export type R1KeyArg = { qx: Hex; qy: Hex };
-export const r1KeyArgSchema = z.object({ qx: bytes32Schema, qy: bytes32Schema });
-export type AuthKeyEntry = { key: R1KeyArg; metadata: Hex };
+export type R1PublicKeyArg = { qx: Hex; qy: Hex };
+export type AuthKeyEntry = { key: R1PublicKeyArg; metadata: Hex };
 
 /// A WebAuthn assertion as the account's `_rawSignatureValidation` expects to decode it.
 export type WebAuthnAuthArg = {
@@ -151,7 +148,7 @@ export function encodeExecuteBatch(calls: Call[]): Hex {
 }
 
 /// Encodes `addAuthKey(key, metadata)` calldata — the account calls itself with this inside an execute batch.
-export function encodeAddAuthKey(key: R1KeyArg, metadata: Hex): Hex {
+export function encodeAddAuthKey(key: R1PublicKeyArg, metadata: Hex): Hex {
   return encodeFunctionData({ abi: OxideAccountAbi, functionName: 'addAuthKey', args: [key, metadata] });
 }
 

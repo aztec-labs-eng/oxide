@@ -1,6 +1,7 @@
 import {
   type Call,
   type PackedUserOperation,
+  type R1PublicKeyArg,
   buildUserOp,
   deployAccount,
   deployEntryPoint,
@@ -43,7 +44,7 @@ import {
 import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
-import { hashToScalar, p256R1Key, rpcUrl, webAuthnSign } from './utils.js';
+import { hashToScalar, privateR1KeyToPublicKey, rpcUrl, webAuthnSign } from './utils.js';
 
 const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
 
@@ -78,8 +79,8 @@ describe('account e2e', () => {
     return userOpHash => encodeR1UserOpSignature(0n, webAuthnSign(r1Scalar, userOpHash));
   }
 
-  function addAuthKeyCall(account: Address, r1Scalar: bigint): Call {
-    return { target: account, value: 0n, data: encodeAddAuthKey(p256R1Key(r1Scalar), '0x') };
+  function addAuthKeyCall(account: Address, key: R1PublicKeyArg): Call {
+    return { target: account, value: 0n, data: encodeAddAuthKey(key, '0x') };
   }
 
   // Builds a self-funded UserOp executing `calls` as the account, signed with `signUserOpHash`.
@@ -94,18 +95,18 @@ describe('account e2e', () => {
     return userOp;
   }
 
-  async function deployAndInstallR1Key(factory: Address, r1Scalar: bigint, paymaster?: Address): Promise<Address> {
+  async function deployAndInstallR1Key(factory: Address, r1Key: R1PublicKeyArg, paymaster?: Address): Promise<Address> {
     const { account } = await deployAccount(deployerWallet, publicClient, factory, bootstrap.address, {
       waitForReceipt: true,
     });
     let userOp: PackedUserOperation;
     if (paymaster) {
-      userOp = await buildSponsoredOp(account, paymaster, sponsor, [addAuthKeyCall(account, r1Scalar)], k1Sign);
+      userOp = await buildSponsoredOp(account, paymaster, sponsor, [addAuthKeyCall(account, r1Key)], k1Sign);
     } else {
       await publicClient.waitForTransactionReceipt({
         hash: await deployerWallet.sendTransaction({ to: account, value: parseEther('1') } as any),
       });
-      userOp = await buildOp(account, [addAuthKeyCall(account, r1Scalar)], k1Sign);
+      userOp = await buildOp(account, [addAuthKeyCall(account, r1Key)], k1Sign);
     }
     await handleOps(deployerWallet, publicClient, CANONICAL_ENTRY_POINT, [userOp], deployer.address, {
       waitForReceipt: true,
@@ -187,8 +188,8 @@ describe('account e2e', () => {
     r1Scalar: bigint,
     signer: PrivateKeyAccount,
   ): Promise<PackedUserOperation> {
-    const backupScalar = hashToScalar('account-r1-sponsored', P256_N);
-    return buildSponsoredOp(account, paymaster, signer, [addAuthKeyCall(account, backupScalar)], r1Sign(r1Scalar));
+    const backupKey = privateR1KeyToPublicKey(hashToScalar('account-r1-sponsored', P256_N));
+    return buildSponsoredOp(account, paymaster, signer, [addAuthKeyCall(account, backupKey)], r1Sign(r1Scalar));
   }
 
   test('deploys an account at its deterministic address with no r1 keys', async () => {
@@ -211,18 +212,18 @@ describe('account e2e', () => {
     const r1Scalar = hashToScalar('account-r1', P256_N);
 
     // The k1-signed UserOp installs the r1 key (deployAndInstallR1Key drives it through the EntryPoint).
-    const account = await deployAndInstallR1Key(factory, r1Scalar);
+    const account = await deployAndInstallR1Key(factory, privateR1KeyToPublicKey(r1Scalar));
     expect((await getAuthKeys(publicClient, account)).length).toBe(1);
 
     // The bootstrap key is retired: a k1-signed UserOp no longer validates.
-    const backupScalar = hashToScalar('account-r1-backup', P256_N);
-    const k1Op = await buildOp(account, [addAuthKeyCall(account, backupScalar)], k1Sign);
+    const backupKey = privateR1KeyToPublicKey(hashToScalar('account-r1-backup', P256_N));
+    const k1Op = await buildOp(account, [addAuthKeyCall(account, backupKey)], k1Sign);
     await expect(
       handleOps(deployerWallet, publicClient, CANONICAL_ENTRY_POINT, [k1Op], deployer.address),
     ).rejects.toThrow();
 
     // The installed r1 key drives the same operation.
-    const r1Op = await buildOp(account, [addAuthKeyCall(account, backupScalar)], r1Sign(r1Scalar));
+    const r1Op = await buildOp(account, [addAuthKeyCall(account, backupKey)], r1Sign(r1Scalar));
     await handleOps(deployerWallet, publicClient, CANONICAL_ENTRY_POINT, [r1Op], deployer.address, {
       waitForReceipt: true,
     });
@@ -261,7 +262,7 @@ describe('account e2e', () => {
     const paymaster = await deployFundedPaymaster();
     const r1Scalar = hashToScalar('account-r1', P256_N);
     // The r1 install itself is a sponsored k1-signed UserOp — the account never holds funds.
-    const account = await deployAndInstallR1Key(factory, r1Scalar, paymaster);
+    const account = await deployAndInstallR1Key(factory, privateR1KeyToPublicKey(r1Scalar), paymaster);
 
     expect((await getAuthKeys(publicClient, account)).length).toBe(1);
     expect(await publicClient.getBalance({ address: account })).toBe(0n);
@@ -283,7 +284,7 @@ describe('account e2e', () => {
     const factory = await deployOxideAccountFactory(deployerWallet, publicClient);
     const paymaster = await deployFundedPaymaster();
     const r1Scalar = hashToScalar('account-r1', P256_N);
-    const account = await deployAndInstallR1Key(factory, r1Scalar, paymaster);
+    const account = await deployAndInstallR1Key(factory, privateR1KeyToPublicKey(r1Scalar), paymaster);
 
     // Fund the account with the value it will move; the paymaster (not the account) pays the gas.
     const recipient = privateKeyToAccount(`0x${'11'.repeat(32)}`).address;
@@ -314,7 +315,7 @@ describe('account e2e', () => {
     await deployCanonicalEntryPoint();
     const factory = await deployOxideAccountFactory(deployerWallet, publicClient);
     const r1Scalar = hashToScalar('account-r1', P256_N);
-    const account = await deployAndInstallR1Key(factory, r1Scalar);
+    const account = await deployAndInstallR1Key(factory, privateR1KeyToPublicKey(r1Scalar));
     const paymaster = await deployFundedPaymaster();
 
     // The paymaster hash is signed by the deployer, not the trusted sponsor.
