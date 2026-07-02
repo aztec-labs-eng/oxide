@@ -297,7 +297,8 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   ///      this helper only after the rule has been checked or bypassed by the Pool.
   function _runWithdraw(ITEEPortal.WithdrawArgs calldata _args) internal {
     require($initialized, Errors.TEEPortal__Uninitialized());
-    require(!$frozen, Errors.TEEPortal__FrozenPortal());
+    // Pre-freeze epochs stay claimable through the normal outbox even after freeze.
+    require(!$frozen || _args.epochNumber < $freezeEpochNumber, Errors.TEEPortal__EpochNotBeforeFreeze());
     require(!$isWithdrawalSpent[_args.withdrawalId], Errors.TEEPortal__WithdrawalAlreadyClaimed());
     $isWithdrawalSpent[_args.withdrawalId] = true;
     _enforceTxCap(_args.content.amount);
@@ -527,10 +528,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   }
 
   /**
-   * @notice Refund a proven pre-freeze L2 -> L1 withdrawal after the rollup got frozen.
-   * @dev For messages from the freeze epoch, `_frozenPath` proves membership against the epoch out hash pinned at
-   *      freeze time; for messages from earlier epochs the outbox still holds the proven out hash and `OUTBOX.consume`
-   *      does the membership check via `_currentPath`.
+   * @notice Refund a freeze-epoch L2 -> L1 withdrawal after the rollup got frozen.
    */
   function refundWithdrawal(ITEEPortal.RefundWithdrawalArgs calldata _args) external override(ITEEPortal) {
     _enforceDirectCallRule(_args.content.processorTip);
@@ -541,10 +539,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   function _runRefundWithdrawal(ITEEPortal.RefundWithdrawalArgs calldata _args) internal {
     require($initialized, Errors.TEEPortal__Uninitialized());
     require($frozen, Errors.TEEPortal__NotFrozen());
-    // Withdrawal messages emitted after the frozen epoch are not refundable via this path - from the POV of this
-    // portal no withdrawal happened as the state from that epoch is discarded. Users can withdraw via the frozen notes
-    // refund path.
-    require(_args.epochNumber <= $freezeEpochNumber, Errors.TEEPortal__EpochAfterFreeze());
+    require(_args.epochNumber == $freezeEpochNumber, Errors.TEEPortal__NotFreezeEpoch());
     require(!$isWithdrawalSpent[_args.withdrawalId], Errors.TEEPortal__WithdrawalAlreadyClaimed());
     $isWithdrawalSpent[_args.withdrawalId] = true;
     _enforceTxCap(_args.content.amount);
@@ -554,12 +549,10 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
     _validateWithdrawalTeeSignature($freezeArchive, _args.withdrawalId, messageHash, _args.teeSignature);
 
-    if (_args.epochNumber == $freezeEpochNumber) {
-      // Freeze-epoch messages: prove membership against the epoch out hash pinned at freeze time, so only the messages
-      // accumulated up to the freeze time count.
-      require(_args.frozenPath.length == _args.currentPath.length, Errors.TEEPortal__FrozenPathLengthMismatch());
-      MerkleLib.verifyMembership(_args.frozenPath, messageHash, _args.leafIndex, $epochOutHashAtFreezeTime);
-    }
+    // Prove membership against the out hash pinned at freeze time: only messages accumulated up to the
+    // freeze count. The live outbox may have grown since, hence the separate path.
+    require(_args.frozenPath.length == _args.currentPath.length, Errors.TEEPortal__FrozenPathLengthMismatch());
+    MerkleLib.verifyMembership(_args.frozenPath, messageHash, _args.leafIndex, $epochOutHashAtFreezeTime);
 
     OUTBOX.consume(message, Epoch.wrap(_args.epochNumber), _args.leafIndex, _args.currentPath);
 
@@ -677,7 +670,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     // The withdraw branch covers messages whose TEE signature is over the per-checkpoint archive.
     // After freeze, freeze-epoch messages have to go through `refundWithdrawal` so the snapshot
     // membership check can run, hence strict `<`.
-    require(!$frozen || _args.epochNumber < $freezeEpochNumber, Errors.TEEPortal__EpochAfterFreeze());
+    require(!$frozen || _args.epochNumber < $freezeEpochNumber, Errors.TEEPortal__EpochNotBeforeFreeze());
 
     require(
       !$isWithdrawalProverClaimSpent[_args.withdrawalId],
@@ -706,7 +699,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   {
     require($frozen, Errors.TEEPortal__NotFrozen());
     // For epoch < freeze epoch, the check in _validateWithdrawProverClaim path is sufficient.
-    require(_args.epochNumber == $freezeEpochNumber, Errors.TEEPortal__EpochAfterFreeze());
+    require(_args.epochNumber == $freezeEpochNumber, Errors.TEEPortal__NotFreezeEpoch());
 
     require(
       !$isWithdrawalProverClaimSpent[_args.withdrawalId],

@@ -81,6 +81,16 @@ export class RollupSetup {
   }
 
   /**
+   * Land a fresh L2 block and drive the real prover to prove the epoch containing it, advancing the
+   * rollup's proven checkpoint (and the outbox) past where it was.
+   */
+  async advanceAndProveEpoch(): Promise<void> {
+    const { wallet } = this.context;
+    const { receipt } = await wallet.sendTx(ExecutionPayload.empty(), { from: this.context.accounts[0] });
+    await this.waitForReceiptProven(receipt);
+  }
+
+  /**
    * Ensure a block exists at `blockNumber + 1` — needed as the "witness-reference block" for any
    * `resolveArchive` call against `block.archive.root` (downstream APIs do this inside the
    * withdraw helpers). In this test env the sequencer only produces L2 blocks for pending txs

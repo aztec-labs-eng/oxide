@@ -3,7 +3,10 @@ import type { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { BlockHash } from '@aztec/stdlib/block';
-import { computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
+import {
+  computeL2ToL1MembershipWitness,
+  computeL2ToL1MembershipWitnessFromMessagesInEpoch,
+} from '@aztec/stdlib/messaging';
 import type { TxHash, TxReceipt } from '@aztec/stdlib/tx';
 
 import type { TEEPortalContract } from '@oxide/l1-contracts';
@@ -144,6 +147,94 @@ export async function computeWithdrawalWitness(
     epochNumber: witness.epochNumber,
     leafIndex: witness.leafIndex,
     siblingPath: witness.siblingPath.toFields(),
+  };
+}
+
+/**
+ * Compute both outbox membership paths for a freeze-epoch withdraw burn:
+ *  - `currentPath`: against the epoch's current out hash, for `OUTBOX.consume`.
+ *  - `frozenPath`: against `epochOutHashAtFreezeTime`, the out hash the portal pinned at freeze.
+ */
+export async function computeFrozenWithdrawalWitness(
+  portal: TEEPortalContract,
+  args: {
+    node: AztecNode;
+    l2Token: AztecAddress;
+    txHash: TxHash;
+    l1Recipient: EthAddress;
+    amount: bigint;
+    processorTip: bigint;
+    proverTip: bigint;
+    randomness: Fr;
+  },
+) {
+  const portalContext = {
+    l2Portal: args.l2Token,
+    l1Portal: portal.address,
+    rollupVersion: await portal.getRollupVersion(),
+    l1ChainId: portal.getChainId(),
+  };
+  const messageHash = computeWithdrawMessageHash(portalContext, {
+    l1Recipient: args.l1Recipient,
+    amount: args.amount,
+    processorTip: args.processorTip,
+    proverTip: args.proverTip,
+    randomness: args.randomness,
+  });
+
+  const { epochNumber, blockNumber } = await args.node.getTxReceipt(args.txHash);
+  if (epochNumber === undefined || blockNumber === undefined) {
+    throw new Error(
+      'L2 -> L1 membership witness not available — ensure the checkpoint containing the tx is proven before refunding',
+    );
+  }
+  const [messagesInEpoch, block, txEffect, checkpointsData] = await Promise.all([
+    args.node.getL2ToL1Messages(epochNumber),
+    args.node.getBlock(blockNumber),
+    args.node.getTxEffect(args.txHash),
+    args.node.getCheckpointsDataForEpoch(epochNumber),
+  ]);
+  if (messagesInEpoch.length === 0 || !block || !txEffect) {
+    throw new Error('L2 -> L1 membership witness not available — epoch messages, block, or tx effect missing');
+  }
+  const checkpointIndex = checkpointsData.findIndex(c => c.checkpointNumber === block.checkpointNumber);
+  if (checkpointIndex === -1) {
+    throw new Error(`Burn block ${blockNumber} checkpoint ${block.checkpointNumber} not found in epoch ${epochNumber}`);
+  }
+  const blockIndex = block.indexWithinCheckpoint;
+  const txIndex = txEffect.txIndexInBlock;
+
+  const live = computeL2ToL1MembershipWitnessFromMessagesInEpoch(
+    messagesInEpoch,
+    messageHash,
+    checkpointIndex,
+    blockIndex,
+    txIndex,
+  );
+
+  // Keep only the checkpoints that existed at freeze time; the builder re-pads the epoch tree with
+  // zeros for the rest, reproducing the out hash pinned when the portal froze.
+  const freezeCheckpoint = await portal.getFreezeCheckpointNumber();
+  const frozenCheckpointCount = checkpointsData.filter(c => c.checkpointNumber <= freezeCheckpoint).length;
+  if (checkpointIndex >= frozenCheckpointCount) {
+    throw new Error(
+      `Burn block ${blockNumber} is in checkpoint ${block.checkpointNumber}, past the freeze checkpoint ` +
+        `${freezeCheckpoint}; it is not in the frozen snapshot.`,
+    );
+  }
+  const frozen = computeL2ToL1MembershipWitnessFromMessagesInEpoch(
+    messagesInEpoch.slice(0, frozenCheckpointCount),
+    messageHash,
+    checkpointIndex,
+    blockIndex,
+    txIndex,
+  );
+
+  return {
+    epochNumber,
+    leafIndex: live.leafIndex,
+    currentPath: live.siblingPath.toFields(),
+    frozenPath: frozen.siblingPath.toFields(),
   };
 }
 

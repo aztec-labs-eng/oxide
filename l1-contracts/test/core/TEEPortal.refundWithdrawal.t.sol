@@ -114,8 +114,7 @@ contract TEEPortalRefundWithdrawalTest is TEEPortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-frozen-previous-epoch")
   {
-    // it should rely on the existing outbox root
-    // it should not require a frozen path proof
+    // it should revert: pre-freeze epochs are already proven and settle through the normal withdraw path
     WithdrawParams memory p = _defaultWithdrawParams();
     p.epochNumber = 3;
     _setCheckpoint(4, bytes32(uint256(0xF3EE5E)));
@@ -126,13 +125,8 @@ contract TEEPortalRefundWithdrawalTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
+    vm.expectRevert(CoreErrors.TEEPortal__NotFreezeEpoch.selector);
     _refundWithdrawal(p, p.leafIndex, frozenPath, currentPath, sig);
-
-    assertEq(outbox.callCount(), 1);
-    (,,,,, uint256 epoch, uint256 calledLeafIndex, uint256 pathLength) = outbox.calls(0);
-    assertEq(epoch, p.epochNumber);
-    assertEq(calledLeafIndex, p.leafIndex);
-    assertEq(pathLength, currentPath.length);
   }
 
   function test_GivenMessageIsNotInFrozenOutHash_WhenRefundWithdrawalIsCalled()
@@ -193,7 +187,7 @@ contract TEEPortalRefundWithdrawalTest is TEEPortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(CoreErrors.TEEPortal__EpochAfterFreeze.selector);
+    vm.expectRevert(CoreErrors.TEEPortal__NotFreezeEpoch.selector);
     _refundWithdrawal(p, 0, path, path, sig);
   }
 

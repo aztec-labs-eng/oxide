@@ -338,7 +338,7 @@ So when the portal freezes, it snapshots the old rollup's last proven checkpoint
 
 This frozen archive becomes the trust anchor for recovery.
 
-After the portal is frozen, normal operation stops. In particular, the regular `withdraw` and `deposit` paths are no longer accepted, because accepting normal and recovery paths simultaneously without a clear boundary can make the portal unbacked.
+After the portal is frozen, `deposit` is closed. Withdrawals split on the freeze epoch: a withdrawal from an epoch before the freeze epoch was already proven against a fixed root, so it settles through the ordinary `withdraw` outbox path with its original TEE signature. The freeze epoch and everything after it divert to the recovery paths, because the freeze cut that epoch mid-way and checkpoints added after the cut are not accepted.
 
 Freezing itself is permissionless **once the registry has switched to a new canonical rollup**: anyone can call it. The owner can also force a freeze, used to handle emergencies (mint/transfer vulnerabilities discovered, etc.). Freeze is one-shot — there is no unfreeze.
 
@@ -622,11 +622,11 @@ The two parallel chains (left: the note is in the note hash tree; right: its nul
 
 #### 4. Withdrawal Refund
 
-This is for withdrawals that were already initiated on L2 before the freeze, but were not yet claimed on L1.
+This is for freeze-epoch withdrawals that were initiated on L2 before the freeze but not yet claimed on L1.
 
 (Note that unlike the other 3 refund cases this one doesn't need any special Noir circuit because the L2 has already processed the withdrawal.)
 
-In this case the L1 portal still consumes that message through the normal outbox but we need to add some extra logic on top of the standard withdraw flow because Outbox works on a per-epoch basis but the rollup freeze mechanism works on per-checkpoint basis. So we add an extra check for the messages that landed within the frozen epoch - we need to verify that the message landed in the frozen checkpoint or before.
+Withdrawals from epochs before the freeze epoch need no refund path at all: their checkpoints are proven against a fixed root, so the ordinary `withdraw` flow keeps consuming them through the outbox even after the freeze. The freeze epoch is the only one that needs extra logic, because the outbox works per-epoch while the freeze cuts per-checkpoint: the epoch's outbox can keep growing after the freeze, so we must verify the message actually landed in the frozen checkpoint or before.
 
 We do so by a merkle proof against the epoch out hash accumulated up to and including the freeze checkpoint (the portal records that accumulated value at freeze time and we refer to it as `epochOutHashAtFreezeTime`).
 If the merkle proof passes the withdrawal managed to get included in the Outbox before the freeze happened.
@@ -636,12 +636,9 @@ This check uses the same `leafIndex` for both paths but the sibling paths may di
 So the shape is roughly:
 
 ```solidity
-require(epoch <= frozenEpoch);
-
-if (epoch == frozenEpoch) {
-  require(frozenPath.length == currentPath.length);
-  MerkleVerify(messageHash, leafIndex, frozenPath, epochOutHashAtFreezeTime);
-}
+require(epoch == frozenEpoch);
+require(frozenPath.length == currentPath.length);
+MerkleVerify(messageHash, leafIndex, frozenPath, epochOutHashAtFreezeTime);
 
 OUTBOX.consume(message, epoch, leafIndex, currentPath);
 ```
@@ -668,8 +665,8 @@ Every piece of input data the portal and TEE consume anchors back to one of two 
    ╚════════╤════════╝   ╚═══════════╤════════════════╝   ╚══════════╤══════════╝
             │ currentPath at         │ frozenPath at                 │
             │ leafIndex°             │ leafIndex°                    │  used as
-            │                        │ (only when                    │  archiveRoot°
-            │                        │  epoch° == frozenEpoch)       │
+            │                        │                               │  archiveRoot°
+            │                        │                               │
             ▼                        ▼                               │
         messageHash ◄────────── messageHash                          │
             ║                                                        │
@@ -689,7 +686,7 @@ Every piece of input data the portal and TEE consume anchors back to one of two 
 `frozenEpoch`, `epoch`, and `leafIndex` are folded in via the `epoch == frozenEpoch` gate and the two outbox-path verifications rather than as standalone derivation steps. `withdrawalId` doubles as the portal's replay key, independent of the outbox's own per-leaf consumption tracking.
 
 Three chains descend from the three roots. The left chain is the standard outbox consume: a sibling path under `currentOutHash` at `leafIndex` lands on `messageHash`, which the portal rebuilds from `(l1Recipient, amount, processorTip, proverTip, randomness)`.
-The middle chain is the frozen-boundary check, active only when `epoch == frozenEpoch`: a sibling path under `epochOutHashAtFreezeTime` at the same `leafIndex` must also land on the same `messageHash`, guaranteeing the message occurrence existed at the frozen checkpoint and was not injected into a live post-freeze outbox state.
+The middle chain is the frozen-boundary check: a sibling path under `epochOutHashAtFreezeTime` at the same `leafIndex` must also land on the same `messageHash`, guaranteeing the message occurrence existed at the frozen checkpoint and was not injected into a live post-freeze outbox state.
 The right chain ties the withdrawal to the frozen archive itself: the enclave's ECDSA digest binds `frozenArchiveRoot` as the `archiveRoot` field. The portal then verifies the signature using the recipe in [TEE signature verification on L1](#tee-signature-verification-on-l1).
 
 For epochs after the frozen epoch, we simply revert.

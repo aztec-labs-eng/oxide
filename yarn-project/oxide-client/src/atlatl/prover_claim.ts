@@ -9,7 +9,12 @@ import { type Hex, encodeAbiParameters, getAbiItem, toFunctionSelector } from 'v
 
 import { resolveArchive } from '../archive_ref.js';
 import type { L1SubmitContext } from '../types.js';
-import { computeWithdrawalWitness, fromPublished, signWithdrawFinalization } from '../utils/withdrawal.js';
+import {
+  computeFrozenWithdrawalWitness,
+  computeWithdrawalWitness,
+  fromPublished,
+  signWithdrawFinalization,
+} from '../utils/withdrawal.js';
 
 const WITHDRAW_ABI_ITEM = getAbiItem({ abi: TEEPortalAbi, name: 'withdraw' });
 const WITHDRAW_OPERATION_SELECTOR = toFunctionSelector(WITHDRAW_ABI_ITEM);
@@ -170,10 +175,7 @@ function encodeProverClaimData(args: {
  *  `refundWithdrawal` branch of the Portal's `consumeProverClaimContext` dispatch. Requires the
  *  Portal to be frozen and the claim's epoch to equal the freeze epoch. `archiveRoot` must be the
  *  freeze archive (typically `portal.getFreezeArchive()`), since the TEE signs the finalisation
- *  against that snapshot. `frozenPath` is the membership proof of the message under the per-epoch
- *  out-hash that was pinned at freeze time; pass the live outbox `siblingPath` when no further
- *  proofs landed between the burn and the freeze, otherwise pass the path against
- *  `epochOutHashAtFreezeTime`. */
+ *  against that snapshot. */
 export async function buildRefundProverClaim(
   ctx: L1SubmitContext,
   args: {
@@ -182,12 +184,11 @@ export async function buildRefundProverClaim(
     withdrawalIndex: number;
     prover: EthAddress;
     proofLength: bigint;
-    frozenPath?: Hex[];
   },
 ): Promise<ProverClaim> {
   const inputs = await fromPublished(ctx.node, args.txHash, args.withdrawalIndex);
   const archive = await resolveArchive(ctx.node, args.archiveRoot);
-  const witness = await computeWithdrawalWitness(ctx.portal, {
+  const witness = await computeFrozenWithdrawalWitness(ctx.portal, {
     node: ctx.node,
     l2Token: ctx.l2Token,
     txHash: inputs.txHash,
@@ -209,8 +210,8 @@ export async function buildRefundProverClaim(
     randomness: inputs.randomness,
   });
 
-  const livePath = witness.siblingPath.map(p => p.toString() as Hex);
-  const frozenPath = args.frozenPath ?? livePath;
+  const livePath = witness.currentPath.map(p => p.toString() as Hex);
+  const frozenPath = witness.frozenPath.map(p => p.toString() as Hex);
 
   const claimData = encodeRefundProverClaimData({
     l1Recipient: inputs.l1Recipient,
