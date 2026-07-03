@@ -21,7 +21,7 @@ export const DEFAULT_MULTICALL3_ADDRESS = MULTI_CALL_3_ADDRESS;
  *
  * Sweep reward is the sender-funded deposit fee plus any deposit subsidy, paid in the portal token.
  * Profit is evaluated in the price oracle's common quote currency.
- * `subsidyManager` is required to submit.
+ * `subsidyManager` or `withdrawalSubsidyManager` is required when submission is enabled.
  */
 export interface DepositSubmissionConfig {
   /** SubsidyManager passed to `SIPA.sweep`. */

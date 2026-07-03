@@ -360,7 +360,6 @@ export class DepositSweepSubmitter {
   }
 
   private subsidyManagerAddress(): EthAddress {
-    // Bare deposit pool ignores the subsidy manager, so a read-only run without one simulates against zero.
     return this.deps.config.subsidyManager ?? EthAddress.ZERO;
   }
 

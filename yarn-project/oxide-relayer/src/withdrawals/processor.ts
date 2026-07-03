@@ -7,9 +7,9 @@ import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
 
 import type { RunConfig } from '../cli/config.js';
 import type { EnvRegistryPublicConfig } from '../config/env_registry.js';
+import { createPriceOracle } from '../price_oracle.js';
 import type { StateStore } from '../state/types.js';
 import { resolveWithdrawalStartBlock } from './cursor.js';
-import { createPriceOracle } from './price_oracle.js';
 
 export interface WithdrawalRuntime {
   stop(): Promise<void>;

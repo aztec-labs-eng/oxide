@@ -8,11 +8,11 @@ import { type EnvRegistryPublicConfig, resolveEnvRegistry } from './config/env_r
 import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
 import { type RelayerL1TxUtils, createRelayerL1TxUtils, deriveRelayerL1TxUtilsConfig } from './l1_tx_utils.js';
+import { createPriceOracle } from './price_oracle.js';
 import { loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import type { RelayerDeployment, StateStore } from './state/types.js';
 import { startWithdrawals } from './withdrawals/index.js';
-import { createPriceOracle } from './withdrawals/price_oracle.js';
 
 /**
  * Bootstrap the long-running relayer process.
