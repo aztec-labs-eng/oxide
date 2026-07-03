@@ -118,10 +118,11 @@ contract OxideAccountTest is Test {
     assertEq(account.bootstrapOwner(), bootstrap);
   }
 
-  function test_deploy_revertsOnRedeploy() public {
-    _deploy();
-    vm.expectRevert(); // CREATE2 collision
-    factory.deploy(bootstrap);
+  function test_deploy_returnsExistingAccountOnRedeploy() public {
+    OxideAccount account = _deploy();
+    vm.recordLogs();
+    assertEq(factory.deploy(bootstrap), address(account));
+    assertEq(vm.getRecordedLogs().length, 0);
   }
 
   function test_deploy_revertsOnZeroBootstrapOwner() public {

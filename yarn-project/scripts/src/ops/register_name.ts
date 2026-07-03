@@ -5,6 +5,7 @@ import {
   type PackedUserOperation,
   type UserArg,
   buildUserOp,
+  encodeAccountInitCode,
   encodeAddAuthKey,
   encodeExecuteBatch,
   encodeR1UserOpSignature,
@@ -34,8 +35,9 @@ import { webAuthnSign } from '../lib/webauthn.js';
 /**
  * Register `<alias>.<envDomain>` for an existing account:
  *   1. derive a secp256k1 bootstrap key from the account's master secret,
- *   2. have account-service deploy the smart account, then install its P-256 WebAuthn (r1) key with a
- *      sponsored UserOp signed by the bootstrap k1 key (which retires that key),
+ *   2. deploy the smart account and install its P-256 WebAuthn (r1) key in a single sponsored UserOp —
+ *      ERC-4337 `initCode` deploys the account, the batch installs the key, and the bootstrap k1 key
+ *      signs (which retires that key),
  *   3. get the domain owner's NameClaim, build the Registry `userSignup` as an `account.execute`
  *      UserOp, have the paymaster sponsor it, r1/WebAuthn-sign it, and submit via the bundler.
  *
@@ -91,34 +93,20 @@ export async function run(): Promise<void> {
   const account = predictAccountAddressLocally(factory, bootstrap.address);
   log(`L1 smart account: ${account}`);
 
-  // 3. Deploy the account if it has no code. The service returns the unmined tx hash; wait for it here, since the
-  // steps below read the account and submit a UserOp from it.
+  // 3. Deploy the account and install the r1 key in one sponsored UserOp: `initCode` deploys the account
+  // during validation, the batch installs the key, and the bootstrap k1 key signs; executing it hands
+  // control to the r1 key for good. A prior partial run may have left the account deployed but keyless —
+  // then the same op goes without initCode.
   const code = await publicClient.getCode({ address: account });
-  if (code === undefined || code === '0x') {
-    log('  requesting account deploy from account-service...');
-    const res = (await postJson(`${base}/bundler/deploy`, { bootstrap: bootstrap.address })) as {
-      account: Address;
-      deployTxHash?: Hex;
-    };
-    if (res.deployTxHash) {
-      const receipt = await publicClient.waitForTransactionReceipt({ hash: res.deployTxHash });
-      if (receipt.status !== 'success') {
-        throw new Error(`deploy tx ${res.deployTxHash} reverted.`);
-      }
-      log(`  deployed ${res.account} (tx ${res.deployTxHash}).`);
-    } else {
-      log('  account already deployed.');
-    }
+  const deployed = code !== undefined && code !== '0x';
+  if (deployed && (await getAuthKeys(publicClient, account)).length > 0) {
+    log('  account deployed and r1 key installed — skipping.');
   } else {
-    log('  account already deployed.');
-  }
-
-  // 4. Install the r1 key unless one is already registered. The bootstrap k1 key signs this UserOp like any
-  // other; executing it hands control to the r1 key for good.
-  if ((await getAuthKeys(publicClient, account)).length > 0) {
-    log('  r1 key already installed — skipping.');
-  } else {
-    log('  installing r1 key (k1-signed UserOp)...');
+    log(
+      deployed
+        ? '  installing r1 key (k1-signed UserOp)...'
+        : '  deploying account + installing r1 key (k1-signed UserOp)...',
+    );
     const txHash = await sponsorSignAndBundle(
       base,
       publicClient,
@@ -126,6 +114,7 @@ export async function run(): Promise<void> {
       account,
       encodeExecuteBatch([{ target: account, value: 0n, data: encodeAddAuthKey(r1Key, '0x') }]),
       hash => signK1UserOpHash(bootstrap, hash),
+      deployed ? undefined : encodeAccountInitCode(factory, bootstrap.address),
     );
     if ((await getAuthKeys(publicClient, account)).length === 0) {
       throw new Error(`bundle tx ${txHash} mined but no r1 key registered — the addAuthKey reverted.`);
@@ -133,7 +122,7 @@ export async function run(): Promise<void> {
     log(`  r1 key installed (tx ${txHash}).`);
   }
 
-  // 5. Register the name (idempotent).
+  // 4. Register the name (idempotent).
   const name = `${alias}.${ensDomain}`;
   const nameHash = namehash(name);
   const existing = await readUserAddress(publicClient, registry as Address, nameHash);
@@ -145,7 +134,7 @@ export async function run(): Promise<void> {
     throw new Error(`'${name}' is already registered to a different account (${existing}).`);
   }
 
-  // 6. Domain owner authorizes the account to claim the name.
+  // 5. Domain owner authorizes the account to claim the name.
   log(`registering '${name}' (nameHash=${nameHash})...`);
   const claim = (await postJson(`${base}/domain/sign`, { nameHash, userAddress: account })) as {
     signature: Hex;
@@ -159,7 +148,7 @@ export async function run(): Promise<void> {
   };
   log(`  domain owner authorized the claim (deadline=${claim.deadline}).`);
 
-  // 7. Build the Registry userSignup as a UserOp the account executes, r1/WebAuthn-sign it, submit it.
+  // 6. Build the Registry userSignup as a UserOp the account executes, r1/WebAuthn-sign it, submit it.
   const userArg: UserArg = {
     nameHash,
     l2Address: stored.address.toString() as Hex,
@@ -185,7 +174,8 @@ export async function run(): Promise<void> {
 }
 
 /**
- * Runs `callData` as a sponsored UserOp from `account`. Returns the bundle tx hash.
+ * Runs `callData` as a sponsored UserOp from `account`, deploying it first when `initCode` is given.
+ * Returns the bundle tx hash.
  */
 async function sponsorSignAndBundle(
   base: string,
@@ -194,9 +184,10 @@ async function sponsorSignAndBundle(
   account: Address,
   callData: Hex,
   signUserOp: (userOpHash: Hex) => Hex | Promise<Hex>,
+  initCode?: Hex,
 ): Promise<Hex> {
   const nonce = await getAccountNonce(publicClient, entryPoint, account);
-  const userOp = buildUserOp({ sender: account, nonce, callData });
+  const userOp = buildUserOp({ sender: account, nonce, callData, initCode });
   const sponsored = (await postJson(`${base}/paymaster/sponsor`, { userOp: userOpToJson(userOp) })) as {
     userOp: Record<string, string>;
   };

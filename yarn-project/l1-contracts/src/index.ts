@@ -132,6 +132,7 @@ export {
   predictAccountAddress,
   predictAccountAddressLocally,
   deployAccount,
+  encodeAccountInitCode,
   encodeAddAuthKey,
   encodeExecuteBatch,
   encodeR1UserOpSignature,

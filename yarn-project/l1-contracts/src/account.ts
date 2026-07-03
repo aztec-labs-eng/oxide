@@ -63,6 +63,16 @@ export function predictAccountAddressLocally(factory: Address, bootstrap: Addres
   return getCreate2Address({ from: factory, salt: pad('0x', { size: 32 }), bytecode: initCode });
 }
 
+/// ERC-4337 `initCode` deploying the account for `bootstrap`: the factory address followed by the
+/// `deploy(bootstrap)` calldata. A UserOp carrying it deploys the account during validation, so deployment
+/// and the op's calls ride a single bundle.
+export function encodeAccountInitCode(factory: Address, bootstrap: Address): Hex {
+  return concatHex([
+    factory,
+    encodeFunctionData({ abi: OxideAccountFactoryAbi, functionName: 'deploy', args: [bootstrap] }),
+  ]);
+}
+
 /// Deploys the account for `bootstrap`.
 export async function deployAccount(
   walletClient: WalletClient,

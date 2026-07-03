@@ -9,9 +9,16 @@ import {OxideAccount} from "./OxideAccount.sol";
 contract OxideAccountFactory {
   event AccountDeployed(address indexed bootstrap, address account);
 
-  /// @notice Deploys the account for `bootstrap`.
+  /// @notice Deploys the account for `bootstrap`, or returns it if already deployed. Idempotency is the
+  ///         ERC-4337 factory convention: bundler simulation and estimation may call this for an existing
+  ///         account and must get its address back rather than a revert.
   function deploy(address bootstrap) external returns (address account) {
-    account = Create2.deploy(0, bytes32(0), _initCode(bootstrap));
+    bytes memory initCode = _initCode(bootstrap);
+    account = Create2.computeAddress(bytes32(0), keccak256(initCode));
+    if (account.code.length > 0) {
+      return account;
+    }
+    Create2.deploy(0, bytes32(0), initCode);
     emit AccountDeployed(bootstrap, account);
   }
 
