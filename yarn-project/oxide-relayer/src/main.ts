@@ -3,6 +3,7 @@ import { type AztecNode, createAztecNodeClient } from '@aztec/aztec.js/node';
 import type { ViemPublicClient } from '@aztec/ethereum/types';
 
 import { OxidePortalContract } from '@oxide/l1-contracts';
+import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 import { initTelemetry } from '@oxide/telemetry';
 import { OfacSdnList } from '@oxide/watcher-lib/sanctions';
 
@@ -40,6 +41,8 @@ import { startWithdrawalProcessor } from './withdrawals/index.js';
  */
 export interface RunRelayerOptions {
   shutdownSignal?: AbortSignal;
+  /** Test-only seam for running against an in-process enclave signer. */
+  teeSigner?: TeeSigner;
 }
 
 /** Bounded final telemetry flush on shutdown, so a hung exporter cannot block exit. */
@@ -174,6 +177,7 @@ export async function runRelayer(runConfig: RunConfig, opts: RunRelayerOptions =
             node,
             priceOracle,
             telemetry,
+            { teeSigner: opts.teeSigner },
           )
         : undefined;
     if (config.modes.includes('withdrawals') && config.disableSubmission) {
