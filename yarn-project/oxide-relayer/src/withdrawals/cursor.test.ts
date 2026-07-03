@@ -6,7 +6,7 @@ import { describe, expect, it } from '@jest/globals';
 import { type L2LogCursor, LogCursorSources } from '../state/types.js';
 import { resolveWithdrawalStartBlock } from './cursor.js';
 
-const L2_TOKEN = AztecAddress.fromString(`0x${'11'.repeat(32)}`);
+const L2_TOKEN = AztecAddress.fromStringUnsafe(`0x${'11'.repeat(32)}`);
 const CURSOR_KEY = {
   source: LogCursorSources.withdrawalDiscovery,
   networkName: 'rollup-4',
@@ -24,7 +24,7 @@ describe('resolveWithdrawalStartBlock', () => {
       },
     };
     const node = {
-      getProvenBlockNumber: () => Promise.resolve(BlockNumber(125)),
+      getBlockNumber: (_tip?: string) => Promise.resolve(BlockNumber(125)),
     };
 
     const fromBlock = await resolveWithdrawalStartBlock(store, node, {
@@ -46,7 +46,7 @@ describe('resolveWithdrawalStartBlock', () => {
       },
     };
     const node = {
-      getProvenBlockNumber: () => Promise.resolve(BlockNumber(125)),
+      getBlockNumber: (_tip?: string) => Promise.resolve(BlockNumber(125)),
     };
 
     const fromBlock = await resolveWithdrawalStartBlock(store, node, {

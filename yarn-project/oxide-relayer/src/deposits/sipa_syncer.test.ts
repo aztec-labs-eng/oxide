@@ -27,13 +27,10 @@ function logData(): Fr[] {
 
 function fakeNode(head: number, proven: number = head) {
   return {
-    getBlockNumber: jest.fn(() => Promise.resolve(head)),
-    getProvenBlockNumber: jest.fn(() => Promise.resolve(proven)),
-    getBlockHeader: jest.fn(() => Promise.resolve({ hash: () => Promise.resolve(undefined) })),
-    getPrivateLogsByTags: jest.fn((_tags: unknown, page: number = 0) =>
-      Promise.resolve(
-        page === 0 ? [[{ logData: logData(), txHash: { toString: () => '0xtx' }, blockNumber: 5 }]] : [[]],
-      ),
+    getBlockNumber: jest.fn((tip?: string) => Promise.resolve(tip === 'proven' ? proven : head)),
+    getBlock: jest.fn(() => Promise.resolve(undefined)),
+    getPrivateLogsByTags: jest.fn((_query: unknown) =>
+      Promise.resolve([[{ logData: logData(), txHash: { toString: () => '0xtx' }, blockNumber: 5 }]]),
     ),
   } as unknown as AztecNode;
 }
@@ -58,7 +55,7 @@ function buildSyncer(store: StateStore, inScope: boolean, head = 10, proven = he
     store,
     resolverReader: fakeResolverReader(inScope),
     registry: EthAddress.random(),
-    sipaBroadcaster: AztecAddress.fromBigInt(7n),
+    sipaBroadcaster: AztecAddress.fromBigIntUnsafe(7n),
     rollupVersion: 4n,
     networkName: 'rollup-4',
   });
@@ -83,7 +80,7 @@ describe('SIPASyncer', () => {
       const cursor = await store.getL2Cursor({
         source: LogCursorSources.sipaBroadcaster,
         networkName: 'rollup-4',
-        address: AztecAddress.fromBigInt(7n),
+        address: AztecAddress.fromBigIntUnsafe(7n),
       });
       expect(cursor?.blockNumber).toBe(10n);
       expect(cursor?.logOffset).toBe(1n);
@@ -104,7 +101,7 @@ describe('SIPASyncer', () => {
       const key = {
         source: LogCursorSources.sipaBroadcaster,
         networkName: 'rollup-4',
-        address: AztecAddress.fromBigInt(7n),
+        address: AztecAddress.fromBigIntUnsafe(7n),
       };
 
       // Log is at block 5; proven tip is 4, so it is processed (idempotently) but not yet counted in the offset.
@@ -127,7 +124,7 @@ describe('SIPASyncer', () => {
       const cursor = await store.getL2Cursor({
         source: LogCursorSources.sipaBroadcaster,
         networkName: 'rollup-4',
-        address: AztecAddress.fromBigInt(7n),
+        address: AztecAddress.fromBigIntUnsafe(7n),
       });
       expect(cursor?.blockNumber).toBe(10n);
     });

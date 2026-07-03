@@ -723,7 +723,7 @@ function l2CursorFromRow(row: Row): L2LogCursor {
   return {
     source: stringField(row, 'source') as LogCursorSource,
     networkName: stringField(row, 'network_name'),
-    address: AztecAddress.fromString(stringField(row, 'address')),
+    address: AztecAddress.fromStringUnsafe(stringField(row, 'address')),
     blockNumber: BigInt(stringField(row, 'block_number')),
     logOffset: bigintField(row, 'log_offset', { optional: true }),
     updatedAt: dateField(row, 'updated_at'),
@@ -735,7 +735,7 @@ function knownSIPAFromRow(row: Row): KnownSIPA {
   const resolver = stringField(row, 'resolver', { optional: true });
   return {
     registry: EthAddress.fromString(stringField(row, 'registry')),
-    sipaBroadcaster: AztecAddress.fromString(stringField(row, 'sipa_broadcaster')),
+    sipaBroadcaster: AztecAddress.fromStringUnsafe(stringField(row, 'sipa_broadcaster')),
     l2LogId: stringField(row, 'l2_log_id'),
     resolver: resolver === undefined ? undefined : EthAddress.fromString(resolver),
     recipientHash: Buffer32.fromString(stringField(row, 'recipient_hash')),
@@ -908,7 +908,7 @@ function normalizeAddress(value: EthAddress | string | undefined): string | null
 }
 
 function normalizeL2Address(value: AztecAddress | string): string {
-  return (typeof value === 'string' ? AztecAddress.fromString(value) : value).toString();
+  return (typeof value === 'string' ? AztecAddress.fromStringUnsafe(value) : value).toString();
 }
 
 function normalizeHash(value: Buffer32 | string): string {

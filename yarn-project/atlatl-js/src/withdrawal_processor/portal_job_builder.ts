@@ -2,11 +2,7 @@ import { BlockNumber } from '@aztec/foundation/branded-types';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
-import {
-  L2ToL1MembershipWitness,
-  computeL2ToL1MembershipWitness,
-  getL2ToL1MessageLeafId,
-} from '@aztec/stdlib/messaging';
+import { L2ToL1MembershipWitness, getL2ToL1MessageLeafId } from '@aztec/stdlib/messaging';
 
 import {
   Binding,
@@ -116,7 +112,7 @@ export class PortalJobBuilder {
   async processDiscovered(): Promise<void> {
     // When new blocks are added, re-process discovered jobs that previously couldn't be marked as proven because the
     // adaptor returned a 'retry' status.
-    const lastProvenBlock = await this.options.node.getProvenBlockNumber();
+    const lastProvenBlock = await this.options.node.getBlockNumber('proven');
     const jobs = await this.options.store.getJobs({ toBlock: lastProvenBlock, statuses: ['discovered'] });
     if (jobs.length === 0) {
       return;
@@ -156,11 +152,7 @@ export class PortalJobBuilder {
     let membershipWitness: L2ToL1MembershipWitness | undefined;
     let buildResult: BuildProcessDataResult;
     try {
-      membershipWitness = await computeL2ToL1MembershipWitness(
-        this.options.node,
-        job.message.messageHash,
-        job.tx.txHash,
-      );
+      membershipWitness = await this.options.node.getL2ToL1MembershipWitness(job.tx.txHash, job.message.messageHash);
 
       if (!membershipWitness) {
         this.log.error(

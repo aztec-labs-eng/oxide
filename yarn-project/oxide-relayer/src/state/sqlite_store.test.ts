@@ -31,7 +31,7 @@ const WITHDRAWAL_JOB: WithdrawalJob = {
   status: 'queued',
 };
 
-const SIPA_BROADCASTER = AztecAddress.fromString(`0x${'22'.repeat(32)}`);
+const SIPA_BROADCASTER = AztecAddress.fromStringUnsafe(`0x${'22'.repeat(32)}`);
 const DEPOSIT_POOL = EthAddress.fromString('0x0000000000000000000000000000000000000007');
 const DEPOSIT_FEE_STORE = EthAddress.fromString('0x0000000000000000000000000000000000000008');
 const SIPA = EthAddress.fromString('0x0000000000000000000000000000000000000009');

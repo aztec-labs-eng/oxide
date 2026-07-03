@@ -198,7 +198,7 @@ export class OxidePortalContract {
     return this.portal.read.$frozen();
   }
   async getL2Portal(): Promise<AztecAddress> {
-    return AztecAddress.fromString(await this.portal.read.$l2Portal());
+    return AztecAddress.fromStringUnsafe(await this.portal.read.$l2Portal());
   }
 
   /** Proven checkpoint captured when the portal was frozen. Throws if `isFrozen()` is false (the

@@ -58,14 +58,14 @@ export class PartialEpochPublisher {
     const rollup = new RollupContract(options.l1Client, l1ContractAddresses.rollupAddress.toString());
     const [epochDuration, fromBlock] = await Promise.all([
       rollup.getEpochDuration(),
-      options.fromBlock ? Promise.resolve(options.fromBlock) : options.node.getProvenBlockNumber(),
+      options.fromBlock ? Promise.resolve(options.fromBlock) : options.node.getBlockNumber('proven'),
     ]);
 
     return new PartialEpochPublisher({ ...options, epochDuration, fromBlock });
   }
 
-  start(): void {
-    this.source.start({
+  start(): Promise<void> {
+    return this.source.start({
       onEpochCheckpoints: (epoch, checkpoints) => this.onEpochCheckpoints(epoch, checkpoints),
       onChainPruned: blockNumber => this.onChainPruned(blockNumber),
     });
@@ -119,11 +119,12 @@ export class PartialEpochPublisher {
     }
 
     try {
-      // The prover node proves what it has synced, so wait for its tip to reach the batch's last checkpoint.
-      // Otherwise it would prove a shorter prefix than the profitable one.
+      // The prover node proves what it has synced, so wait for the checkpointed tip to reach the batch's last
+      // checkpoint before starting a proof. The prover node no longer exposes its own tips over RPC; the aztec
+      // node at the same deployment shares the archiver, and the settle delay below absorbs the residual lag.
       const lastCheckpoint = checkpoints[checkpoints.length - 1].number;
       const synced = await this.waitUntil(
-        async () => (await this.options.proverNode.getL2Tips()).checkpointed.checkpoint.number >= lastCheckpoint,
+        async () => (await this.options.node.getChainTips()).checkpointed.checkpoint.number >= lastCheckpoint,
         generation,
         config.PROVER_NODE_SYNC__POLL_INTERVAL_MS,
         config.PROVER_NODE_SYNC__TIMEOUT_MS,

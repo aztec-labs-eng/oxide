@@ -47,8 +47,8 @@ export class SIPASyncer {
       return 0;
     }
 
-    const provenBlock = await this.deps.node.getProvenBlockNumber();
-    const referenceBlock = await (await this.deps.node.getBlockHeader(head))?.hash();
+    const provenBlock = await this.deps.node.getBlockNumber('proven');
+    const referenceBlock = (await this.deps.node.getBlock(head))?.hash;
     const { logs, logOffset } = await fetchSipaBroadcastLogs(this.deps.node, {
       sipaBroadcaster: this.deps.sipaBroadcaster,
       fromBlock,

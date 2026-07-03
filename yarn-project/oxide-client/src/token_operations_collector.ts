@@ -358,7 +358,7 @@ function parseClaimEffect(data: Fr[]): ClaimEffectData {
     throw new Error(`Expected ${CLAIM_EFFECT_LEN} fields for ClaimEffect, got ${data.length}`);
   }
   return {
-    recipient: AztecAddress.fromField(data[1]),
+    recipient: AztecAddress.fromFieldUnsafe(data[1]),
     amount: data[2].toBigInt(),
     messageSecret: data[3],
     inboxIndex: data[4].toBigInt(),

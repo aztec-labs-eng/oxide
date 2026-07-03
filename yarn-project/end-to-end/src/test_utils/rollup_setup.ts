@@ -2,10 +2,12 @@
 // directly: advancing L2 blocks, waiting for inbox messages to be consumable, and resolving the
 // archive root that was committed at a given checkpoint. Built once per test suite; both the
 // `PortalFactory` and individual tests are wired against the same instance.
+import { type InitialAccountData, generateSchnorrAccounts } from '@aztec/accounts/testing';
 import { waitForProven } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec/constants';
 import { type EndToEndContext, type SetupOptions, setup } from '@aztec/end-to-end/fixtures/utils.js';
+import { createFundedInitializerlessAccounts } from '@aztec/wallets/testing';
 import { RollupContract } from '@aztec/ethereum/contracts';
 import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
@@ -25,28 +27,39 @@ export class RollupSetup {
   /** Pre-built handle to the rollup contract on L1. Tests use it for epoch / archive lookups. */
   readonly rollup: RollupContract;
 
-  private constructor(public readonly context: EndToEndContext) {
+  private constructor(
+    public readonly context: EndToEndContext,
+    /** Genesis-funded test accounts with their secrets, for spend-metadata resolution. */
+    public readonly fundedAccounts: InitialAccountData[],
+  ) {
     const { l1Client, l1ContractAddresses } = context.deployL1ContractsValues;
     this.rollup = new RollupContract(l1Client, l1ContractAddresses.rollupAddress.toString());
   }
 
   /**
    * Boots the Aztec node + L1 rollup contracts + funded accounts and prepares them for test use:
-   * disables the anvil watcher's fake proving and marks pre-test blocks as proven, so the real prover
-   * only has to handle the test's own blocks. Run this once per test suite.
+   * marks pre-test blocks as proven, so the real prover only has to handle the test's own blocks.
+   * Run this once per test suite.
+   *
+   * The accounts are generated here rather than by upstream `setup` so their secrets stay available
+   * for spend-metadata resolution — `EndToEndContext` does not expose the data of accounts it creates.
    */
   static async create(opts: RollupSetupCreateOptions = {}): Promise<RollupSetup> {
-    const ctx = await setup(opts.numberOfAccounts ?? 2, opts.setupOptions ?? { startProverNode: true });
-    // The anvil watcher auto-marks blocks as proven on the rollup contract, which advances the proven
-    // tip but does NOT submit a real epoch proof. Since the outbox root is only written when an actual
-    // epoch proof lands, disable the watcher's fake proving so the real prover node drives the outbox.
-    ctx.watcher.setIsMarkingAsProven(false);
+    const fundedAccounts = await generateSchnorrAccounts(opts.numberOfAccounts ?? 2);
+    const setupOptions = opts.setupOptions ?? { startProverNode: true };
+    const ctx = await setup(0, {
+      ...setupOptions,
+      additionallyFundedAccounts: [...(setupOptions.additionallyFundedAccounts ?? []), ...fundedAccounts],
+    });
+    await createFundedInitializerlessAccounts(ctx.wallet, fundedAccounts);
+    // Consumers read accounts off the context; register the ones created here.
+    ctx.accounts.push(...fundedAccounts.map(a => a.address));
     // Establish a clean baseline: advance past the current epoch and mark everything built so far
     // (account deployment etc.) as proven via cheat code. This prevents the real prover from trying to
     // re-prove pre-test blocks whose txs may have been evicted from the main node's mempool.
     await ctx.cheatCodes.rollup.advanceToNextEpoch();
     await ctx.cheatCodes.rollup.markAsProven();
-    return new RollupSetup(ctx);
+    return new RollupSetup(ctx, fundedAccounts);
   }
 
   /**

@@ -84,7 +84,7 @@ export class ProfitablePartialEpochPublisher {
 
   async start(): Promise<void> {
     await this.policy.start();
-    this.publisher.start();
+    await this.publisher.start();
   }
 
   async stop(): Promise<void> {

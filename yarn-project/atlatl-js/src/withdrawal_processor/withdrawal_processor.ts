@@ -135,7 +135,7 @@ export class WithdrawalProcessor {
       epochDuration,
     };
 
-    const syncFromBlock = options.txSourceOptions?.fromBlock ?? (await options.node.getProvenBlockNumber());
+    const syncFromBlock = options.txSourceOptions?.fromBlock ?? (await options.node.getBlockNumber('proven'));
     const txSourceOptions = {
       ...options.txSourceOptions,
       fromBlock: syncFromBlock,

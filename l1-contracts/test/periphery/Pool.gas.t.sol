@@ -272,7 +272,7 @@ contract PoolGasTest is OxidePortalBase {
     _setCheckpoint(rw.epochNumber, root); // freeze epoch = rw.epochNumber, epochOutHashAtFreezeTime = root
     _freezeAsOwner();
     vm.prank(address(rollup));
-    realOutbox.insert(Epoch.wrap(rw.epochNumber), root);
+    realOutbox.insert(Epoch.wrap(rw.epochNumber), 1, root);
 
     // Warm the Portal + token contract accounts once so each measured op reflects the in-batch regime.
     _measureRefundFrozenDeposit(0xD00D);
@@ -328,6 +328,7 @@ contract PoolGasTest is OxidePortalBase {
         IOxidePortal.RefundWithdrawalArgs({
           content: _content(_p),
           epochNumber: _p.epochNumber,
+          numCheckpointsInEpoch: 1,
           leafIndex: _p.leafIndex,
           frozenPath: _path,
           currentPath: _path,
@@ -553,7 +554,7 @@ contract PoolGasTest is OxidePortalBase {
 
     (bytes32 root, bytes32[][] memory paths) = _buildTree(leaves, DEPTH_PC);
     vm.prank(address(rollup));
-    realOutbox.insert(Epoch.wrap(_epoch), root);
+    realOutbox.insert(Epoch.wrap(_epoch), 1, root);
 
     batch = new ProverClaimLib.ProverClaim[](_n);
     for (uint256 i = 0; i < _n; i++) {
@@ -698,12 +699,13 @@ contract PoolGasTest is OxidePortalBase {
 
     (bytes32 root, bytes32[][] memory paths) = _buildTree(leaves, _depth);
     vm.prank(address(rollup));
-    realOutbox.insert(_epochOf(_epoch), root);
+    realOutbox.insert(_epochOf(_epoch), 1, root);
 
     for (uint256 i = 0; i < _n; i++) {
       IOxidePortal.WithdrawArgs memory args = IOxidePortal.WithdrawArgs({
         content: _content(params[i]),
         epochNumber: params[i].epochNumber,
+        numCheckpointsInEpoch: 1,
         leafIndex: params[i].leafIndex,
         path: paths[i],
         checkpointNumber: params[i].checkpointNumber,

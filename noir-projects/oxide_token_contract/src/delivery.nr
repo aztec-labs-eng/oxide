@@ -7,10 +7,10 @@ use aztec::{
     context::PrivateContext,
     ephemeral::EphemeralArray,
     messages::{
+        delivery::{do_private_message_delivery, MessageDelivery},
         discovery::private_notes::process_private_note_msg,
         encoding::MAX_MESSAGE_CONTENT_LEN,
         logs::note::{encode_private_note_message_with_msg_type_id, MAX_NOTE_PACKED_LEN},
-        delivery::{do_private_message_delivery, MessageDelivery},
         msg_type::custom_msg_type_id,
         processing::{MessageContext, NoteValidationRequest},
     },

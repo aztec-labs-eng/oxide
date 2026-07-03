@@ -40,7 +40,7 @@ export const DOMAIN_OWNER_PRIVATE_KEY = '0x5de4111a61a263f3b1036667d674c8d5fdf8b
 export const NAME = '0x05616c696365056f7869646503657468' as Hex;
 export const NAME_HASH = keccak256(toBytes('namehash(alice.oxide.eth)'));
 export const USER_L2_ADDRESS =
-  AztecAddress.fromBigInt(0x0ead00000000000000000000000000000000000000000000000000000000bee0n);
+  AztecAddress.fromBigIntUnsafe(0x0ead00000000000000000000000000000000000000000000000000000000bee0n);
 export const USER_PUBLIC_KEY = new Secp256k1Point(
   0x88e2ddeb04657dbd0edadf9c1f98da3b3895faa1f00527934dd35d17542ffe9bn,
   0x1e7640d7737e24e36d208effb77e86affe670a9a497aa7fb52bf4e687a17fff4n,
@@ -52,7 +52,7 @@ export const CIRCUIT_RESOLVER_PRIVATE_KEY = toBufferBE(
 export const RESOLVER_PUBLIC_KEY = Secp256k1Point.fromSec1(
   secp256k1.publicKeyCreate(CIRCUIT_RESOLVER_PRIVATE_KEY, false),
 );
-export const RESOLVER_L2_ADDRESS = AztecAddress.fromBigInt(0xc0ffeen);
+export const RESOLVER_L2_ADDRESS = AztecAddress.fromBigIntUnsafe(0xc0ffeen);
 
 export const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
 

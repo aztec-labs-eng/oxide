@@ -6,7 +6,7 @@ import { l2NetworkName } from '../deposits/l1_utils.js';
 import { type L2LogCursor, LogCursorSources, type StateStore } from '../state/types.js';
 
 type WithdrawalCursorStore = Pick<StateStore, 'getL2Cursor' | 'upsertL2Cursor'>;
-type ProvenBlockNode = Pick<AztecNode, 'getProvenBlockNumber'>;
+type ProvenBlockNode = Pick<AztecNode, 'getBlockNumber'>;
 type WithdrawalCursorConfig = Pick<EnvRegistryPublicConfig, 'l2Token' | 'rollupVersion'>;
 
 /**
@@ -27,7 +27,7 @@ export async function resolveWithdrawalStartBlock(
     return blockNumberFromBigint(existing.blockNumber);
   }
 
-  const provenBlock = await node.getProvenBlockNumber();
+  const provenBlock = await node.getBlockNumber('proven');
   await store.upsertL2Cursor({
     ...key,
     blockNumber: BigInt(provenBlock),

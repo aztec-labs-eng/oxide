@@ -11,6 +11,8 @@ import { Checkpoint } from '@aztec/stdlib/checkpoint';
 import { getEpochAtSlot } from '@aztec/stdlib/epoch-helpers';
 import { AztecNode } from '@aztec/stdlib/interfaces/server';
 
+import { blockStreamSourceFromAztecNode, getFullCheckpoints, getInitialBlockHash } from '../node_block_stream_source.js';
+
 export interface CheckpointSourceOptions {
   node: AztecNode;
   epochDuration: number;
@@ -27,30 +29,30 @@ export interface CheckpointHandlers {
 }
 
 export class CheckpointSource implements L2BlockStreamEventHandler {
-  private readonly blockStream: L2BlockStream;
+  private blockStream?: L2BlockStream;
   private readonly eventQueue = new SerialQueue();
-  private readonly tipsStore: L2TipsMemoryStore;
+  private tipsStore?: L2TipsMemoryStore;
   private handlers?: CheckpointHandlers;
   private readonly log: Logger;
 
   constructor(private readonly options: CheckpointSourceOptions) {
     this.log = options.log ?? createLogger('atlatl:checkpoint-source');
-    this.tipsStore = new L2TipsMemoryStore();
-    this.blockStream = new L2BlockStream(options.node, this.tipsStore, this, this.log, {
-      pollIntervalMS: options.pollingIntervalMS,
-      startingBlock: options.fromBlock,
-      skipFinalized: true,
-    });
   }
 
-  start(handlers: CheckpointHandlers): void {
+  async start(handlers: CheckpointHandlers): Promise<void> {
     this.handlers = handlers;
+    this.tipsStore = new L2TipsMemoryStore(await getInitialBlockHash(this.options.node));
+    this.blockStream = new L2BlockStream(blockStreamSourceFromAztecNode(this.options.node), this.tipsStore, this, this.log, {
+      pollIntervalMS: this.options.pollingIntervalMS,
+      startingBlock: this.options.fromBlock,
+      skipFinalized: true,
+    });
     this.eventQueue.start();
     this.blockStream.start();
   }
 
   async stop(): Promise<void> {
-    await this.blockStream.stop();
+    await this.blockStream?.stop();
     await this.eventQueue.end();
     this.handlers = undefined;
   }
@@ -60,13 +62,18 @@ export class CheckpointSource implements L2BlockStreamEventHandler {
   }
 
   private async handle(event: L2BlockStreamEvent): Promise<void> {
-    await this.tipsStore.handleBlockStreamEvent(event);
+    await this.tipsStore!.handleBlockStreamEvent(event);
 
     switch (event.type) {
       case 'chain-checkpointed': {
-        const checkpoint = event.checkpoint.checkpoint;
-        const epoch = getEpochAtSlot(checkpoint.header.slotNumber, { epochDuration: this.options.epochDuration });
-        const checkpoints = await this.epochPrefix(epoch, checkpoint.number);
+        // The event carries only the checkpoint id; fetch the header to locate its epoch.
+        const response = await this.options.node.getCheckpoint(event.checkpoint.number);
+        if (!response) {
+          this.log.warn(`Checkpoint ${event.checkpoint.number} not found on node (reorg?); skipping event`);
+          break;
+        }
+        const epoch = getEpochAtSlot(response.header.slotNumber, { epochDuration: this.options.epochDuration });
+        const checkpoints = await this.epochPrefix(epoch, response.number);
         await this.handlers!.onEpochCheckpoints(epoch, checkpoints);
         break;
       }
@@ -77,13 +84,12 @@ export class CheckpointSource implements L2BlockStreamEventHandler {
   }
 
   private async epochPrefix(epoch: EpochNumber, latest: CheckpointNumber): Promise<Checkpoint[]> {
-    const inRange = (await this.options.node.getCheckpointsDataForEpoch(epoch)).filter(
+    const inRange = (await this.options.node.getCheckpointsData({ epoch })).filter(
       data => data.checkpointNumber <= latest,
     );
     if (inRange.length === 0) {
       return [];
     }
-    const published = await this.options.node.getCheckpoints(inRange[0].checkpointNumber, inRange.length);
-    return published.map(p => p.checkpoint);
+    return getFullCheckpoints(this.options.node, inRange[0].checkpointNumber, inRange.length);
   }
 }

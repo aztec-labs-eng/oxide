@@ -222,6 +222,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     IOxidePortal.WithdrawArgs memory args = IOxidePortal.WithdrawArgs({
       content: _content(p),
       epochNumber: p.epochNumber,
+      numCheckpointsInEpoch: 1,
       leafIndex: p.leafIndex,
       path: _dummyPath(),
       checkpointNumber: p.checkpointNumber,

@@ -188,7 +188,7 @@ describe('resolver service e2e', () => {
           const { logs } = await fetchSipaBroadcastLogs(node, {
             sipaBroadcaster: broadcasterAddress,
             fromBlock,
-            provenBlock: await node.getProvenBlockNumber(),
+            provenBlock: await node.getBlockNumber('proven'),
             fromLogOffset: 0,
           });
           return logs.length > 0 ? logs : undefined;

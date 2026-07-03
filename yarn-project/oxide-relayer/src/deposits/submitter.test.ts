@@ -27,7 +27,7 @@ const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
 
 const KNOWN_SIPA: KnownSIPA = {
   registry: REGISTRY,
-  sipaBroadcaster: AztecAddress.fromString(`0x${'22'.repeat(32)}`),
+  sipaBroadcaster: AztecAddress.fromStringUnsafe(`0x${'22'.repeat(32)}`),
   l2LogId: '5:0xtx:0',
   recipientHash: Buffer32.fromString(`0x${'ab'.repeat(32)}`),
   recoveryAddress: EthAddress.random(),
