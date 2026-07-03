@@ -180,13 +180,15 @@ export class ProfitableJobManager {
       }
 
       // If the job is not profitable, skip it.
-      const profitable = await this.isProfitable({
-        token: context.token,
-        gas,
-        reward,
-        minProfit: policy.minWithdrawalProfit,
-        minProfitMarginBps: policy.minWithdrawalProfitMarginBps,
-      });
+      const profitable =
+        policy.allowUnprofitable ||
+        (await this.isProfitable({
+          token: context.token,
+          gas,
+          reward,
+          minProfit: policy.minWithdrawalProfit,
+          minProfitMarginBps: policy.minWithdrawalProfitMarginBps,
+        }));
       if (!profitable) {
         continue;
       }
@@ -197,13 +199,15 @@ export class ProfitableJobManager {
     }
 
     // Add the other fixed gases to the total gas and check if the batch is still profitable.
-    const isBatchProfitable = await this.isProfitable({
-      token: context.token,
-      gas: applyFixedGases(accumulated),
-      reward: accumulated.reward,
-      minProfit: policy.minBatchProfit,
-      minProfitMarginBps: policy.minBatchProfitMarginBps,
-    });
+    const isBatchProfitable =
+      policy.allowUnprofitable ||
+      (await this.isProfitable({
+        token: context.token,
+        gas: applyFixedGases(accumulated),
+        reward: accumulated.reward,
+        minProfit: policy.minBatchProfit,
+        minProfitMarginBps: policy.minBatchProfitMarginBps,
+      }));
     if (!isBatchProfitable) {
       return [];
     }

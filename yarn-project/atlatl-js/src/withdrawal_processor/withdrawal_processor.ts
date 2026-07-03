@@ -102,6 +102,7 @@ export class WithdrawalProcessor {
         minWithdrawalProfitMarginBps: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT_MARGIN_BPS,
         minBatchProfit: config.BATCHING_POLICY__MIN_BATCH_PROFIT,
         minBatchProfitMarginBps: config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS,
+        allowUnprofitable: config.BATCHING_POLICY__ALLOW_UNPROFITABLE,
       },
       onProfitableBatch: batch => {
         this.publisher.addBatch(batch);

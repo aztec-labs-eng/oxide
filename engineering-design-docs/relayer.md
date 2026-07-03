@@ -411,6 +411,8 @@ minProcessorReward = min per-withdrawal acceptable reward
 
 so the Pool skips or rejects entries whose reward no longer meets the operator's floor.
 
+The operator's `allowUnprofitable` override (the same flag that forces deposit sweeps) also bypasses the per-withdrawal and per-batch profitability checks.
+
 ### Withdrawal Batching
 
 Withdrawals can be batched together when they share:

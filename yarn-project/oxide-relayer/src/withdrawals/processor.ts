@@ -55,6 +55,7 @@ export async function startWithdrawals(
     teeSigner,
     l1Signer,
     priceOracle,
+    batchingPolicy: { allowUnprofitable: config.depositSubmission.allowUnprofitable },
     txSourceOptions: { fromBlock },
     onError: error => {
       console.error(`withdrawal processor error: ${error}`);
