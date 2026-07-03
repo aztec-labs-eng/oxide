@@ -48,9 +48,11 @@ pub struct InputNote {
 
 fn main(
     // ===== Public inputs =====
-    chain_id: pub Field,
-    rollup_version: pub Field,
-    l1_portal: pub EthAddress,
+    // The following 3 values are not used in the circuit logic but we need them to be a public input such that
+    // the proof is not replayable on a different deployment.
+    _chain_id: pub Field,
+    _rollup_version: pub Field,
+    _l1_portal: pub EthAddress,
     l2_token: pub AztecAddress,
     frozen_archive_root: pub Field,
     amount: pub u128,
@@ -64,12 +66,6 @@ fn main(
     block_header_archive_sibling_path: [Field; ARCHIVE_HEIGHT],
     notes: [InputNote; MAX_FROZEN_NOTES_PER_REFUND],
 ) -> pub [Field; MAX_FROZEN_NOTES_PER_REFUND] {
-    // The following are not used elsewhere in the circuit so we "bind them to local variables" so they're covered by
-    // the proof's public-input vector
-    let _bound_chain_id = chain_id;
-    let _bound_rollup_version = rollup_version;
-    let _bound_l1_portal = l1_portal;
-
     assert(processor_tip <= amount, "processor_tip exceeds refund amount");
     assert(l1_recipient != EthAddress::zero(), "l1_recipient must be non-zero");
 

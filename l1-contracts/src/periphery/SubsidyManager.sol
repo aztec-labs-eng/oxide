@@ -45,6 +45,8 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     emit ProverConfigSet(_selector, _base, _matchBps, _max);
   }
 
+  // TODO(GK-804): deposit subsidies are unimplemented and always 0.
+  // https://linear.app/aztec-labs/issue/GK-804
   function depositSubsidy(
     address, /* _portal */
     IERC20, /* _token */
