@@ -40,7 +40,7 @@ OXIDE_ACCOUNT_HTTP_HOST                       # default 127.0.0.1
 OXIDE_ACCOUNT_HTTP_PORT                       # default 8082
 
 # bundler
-OXIDE_ACCOUNT_FACTORY                         # OxideAccount CREATE2 factory
+OXIDE_ACCOUNT_FACTORY                         # OxideAccount clone factory
 OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY             # 32-byte hex — EOA that bundles
 
 # paymaster

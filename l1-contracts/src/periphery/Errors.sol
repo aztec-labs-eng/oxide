@@ -9,11 +9,14 @@ pragma solidity >=0.8.27;
  */
 library Errors {
   // ── OxideAccount ──
-  error OxideAccount__InvalidBootstrapOwner();
   error OxideAccount__InvalidR1Key();
   error OxideAccount__AuthKeyIndexOutOfBounds();
   error OxideAccount__CannotRemoveLastKey();
   error OxideAccount__AuthKeyMismatch();
+  error OxideAccount__NotClone();
+
+  // ── OxideAccountFactory ──
+  error OxideAccountFactory__InvalidBootstrapOwner();
 
   // ── Pool ──
   error Pool__InvalidToken();

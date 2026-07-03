@@ -126,8 +126,14 @@ contract OxideAccountTest is Test {
   }
 
   function test_deploy_revertsOnZeroBootstrapOwner() public {
-    vm.expectRevert(Errors.OxideAccount__InvalidBootstrapOwner.selector);
+    vm.expectRevert(Errors.OxideAccountFactory__InvalidBootstrapOwner.selector);
     factory.deploy(address(0));
+  }
+
+  function test_implementationIsNotAnAccount() public {
+    OxideAccount impl = OxideAccount(payable(factory.implementation()));
+    vm.expectRevert(Errors.OxideAccount__NotClone.selector);
+    impl.bootstrapOwner();
   }
 
   // ---------------------------------------------------------------------------
