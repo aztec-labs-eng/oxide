@@ -134,19 +134,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite:
-          - account
-          - e2e_deposit_relayer_submission
-          - e2e_l1_operation_relayer_submission
-          - e2e_fpc_funding
-          - e2e_oxide_portal/delegated_operations
+          suite:
+            - account
+            - e2e_deposit_relayer_submission
+            - e2e_deposit_to_withdrawal_relayer
+            - e2e_l1_operation_relayer_submission
+            - e2e_fpc_funding
+            - e2e_oxide_portal/delegated_operations
           - e2e_oxide_portal/withdraw_flows
           - e2e_oxide_portal/frozen_withdrawals
-          - e2e_oxide_portal/deposit_spending
-          - e2e_oxide_portal/multi_operation
-          - e2e_oxide_portal/multi_withdrawal_collision
-          - e2e_oxide_portal/two_signer_withdrawal
-          - e2e_frozen_notes_refund
+            - e2e_oxide_portal/deposit_spending
+            - e2e_oxide_portal/multi_operation
+            - e2e_oxide_portal/multi_withdrawal_collision
+            - e2e_oxide_portal/two_signer_withdrawal
+            - e2e_frozen_notes_refund
           - e2e_frozen_deposit_refund
           - e2e_unprocessed_deposit_refund
           - e2e_tipped_withdrawal/regular_withdrawal
