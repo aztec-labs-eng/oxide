@@ -14,13 +14,7 @@ import { type Address, createPublicClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { deployDepositPeriphery } from './test_utils/deposit_periphery.js';
-import {
-  expectContractCode,
-  expectNoContractCode,
-  getL1PrivateKey,
-  getL1RpcUrl,
-  waitForL1,
-} from './test_utils/l1.js';
+import { expectContractCode, expectNoContractCode, getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1.js';
 import { Portal } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
 import { RelayerHarness } from './test_utils/relayer_harness.js';
@@ -179,9 +173,17 @@ describe('e2e_deposit_to_withdrawal_relayer', () => {
         expect(await portal.getPrivateBalance(recipient)).toBe(DEPOSIT_AMOUNT);
 
         const recipientBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
-        const processorBalanceBefore = await portal.getPublicTokenBalance(EthAddress.fromString(relayerAccount.address));
+        const processorBalanceBefore = await portal.getPublicTokenBalance(
+          EthAddress.fromString(relayerAccount.address),
+        );
 
-        const initiation = await portal.withdraw(recipient, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
+        const initiation = await portal.withdraw(
+          recipient,
+          BOB_L1_RECIPIENT,
+          DEPOSIT_AMOUNT,
+          PROCESSOR_TIP,
+          PROVER_TIP,
+        );
         await rollupSetup.waitForReceiptProven(initiation.receipt);
         await rollupSetup.ensureArchiveRootForReceipt(initiation.receipt);
 

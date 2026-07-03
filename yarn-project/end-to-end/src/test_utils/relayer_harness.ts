@@ -11,11 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Hex } from 'viem';
 
-import {
-  type AztecNodeRpcServer,
-  startAztecNodeRpcServer,
-  stopAztecNodeRpcServer,
-} from './aztec_node_rpc.js';
+import { type AztecNodeRpcServer, startAztecNodeRpcServer, stopAztecNodeRpcServer } from './aztec_node_rpc.js';
 import type { RollupSetup } from './rollup_setup.js';
 
 export interface RelayerHarnessDeployment {
