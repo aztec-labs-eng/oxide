@@ -33,7 +33,7 @@ export interface DepositSubmissionConfig {
   gasSafetyMultiplier: number;
   /** Optional ceiling on `maxFeePerGas` (wei); sweeps above it are deferred. */
   maxFeePerGas?: bigint;
-  /** Submit sweeps even when unprofitable (test-envs, incident response). */
+  /** Submit sweeps and withdrawal batches even when unprofitable. */
   allowUnprofitable: boolean;
   /** Multicall3 address used for the atomic deploy+sweep. */
   multicall3Address: EthAddress;

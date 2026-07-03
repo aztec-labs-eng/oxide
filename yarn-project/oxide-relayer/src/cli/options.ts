@@ -176,7 +176,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--allow-unprofitable [value]',
-    description: 'submit sweeps even when unprofitable',
+    description: 'submit sweeps and withdrawal batches even when unprofitable',
     env: 'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
     defaultValue: false,
     parseVal: value => parseBoolean(value, 'OXIDE_RELAYER_ALLOW_UNPROFITABLE'),
