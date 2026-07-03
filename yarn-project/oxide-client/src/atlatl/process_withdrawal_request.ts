@@ -9,7 +9,12 @@ import { type Hex, encodeAbiParameters, getAbiItem, toFunctionSelector } from 'v
 
 import { resolveArchive } from '../archive_ref.js';
 import type { L1SubmitContext } from '../types.js';
-import { computeWithdrawalWitness, fromPublished, signWithdrawFinalization } from '../utils/withdrawal.js';
+import {
+  computeFrozenWithdrawalWitness,
+  computeWithdrawalWitness,
+  fromPublished,
+  signWithdrawFinalization,
+} from '../utils/withdrawal.js';
 
 const WITHDRAW_ABI_ITEM = getAbiItem({ abi: TEEPortalAbi, name: 'withdraw' });
 const WITHDRAW_OPERATION_SELECTOR = toFunctionSelector(WITHDRAW_ABI_ITEM);
@@ -107,11 +112,11 @@ function encodeWithdrawProcessData(args: {
  *  been frozen. */
 export async function buildProcessRefundWithdrawalRequest(
   ctx: L1SubmitContext,
-  args: { txHash: TxHash; archiveRoot: Fr; withdrawalIndex: number; frozenPath?: Hex[] },
+  args: { txHash: TxHash; archiveRoot: Fr; withdrawalIndex: number },
 ): Promise<ProcessWithdrawalRequest> {
   const inputs = await fromPublished(ctx.node, args.txHash, args.withdrawalIndex);
   const archive = await resolveArchive(ctx.node, args.archiveRoot);
-  const witness = await computeWithdrawalWitness(ctx.portal, {
+  const witness = await computeFrozenWithdrawalWitness(ctx.portal, {
     node: ctx.node,
     l2Token: ctx.l2Token,
     txHash: inputs.txHash,
@@ -133,8 +138,8 @@ export async function buildProcessRefundWithdrawalRequest(
     randomness: inputs.randomness,
   });
 
-  const currentPath = witness.siblingPath.map(p => p.toString() as Hex);
-  const frozenPath = args.frozenPath ?? currentPath;
+  const currentPath = witness.currentPath.map(p => p.toString() as Hex);
+  const frozenPath = witness.frozenPath.map(p => p.toString() as Hex);
 
   const processData = encodeRefundWithdrawalProcessData({
     l1Recipient: inputs.l1Recipient,

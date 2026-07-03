@@ -120,7 +120,7 @@ contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
     p.epochNumber = portal.$freezeEpochNumber();
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(CoreErrors.TEEPortal__EpochAfterFreeze.selector);
+    vm.expectRevert(CoreErrors.TEEPortal__EpochNotBeforeFreeze.selector);
     _callAsPool(_withdrawClaimData(p, sig));
   }
 
@@ -165,7 +165,7 @@ contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
     p.epochNumber = portal.$freezeEpochNumber() + 1;
     bytes memory sig = _signTee(teePk, _frozenRefundDigest(p));
 
-    vm.expectRevert(CoreErrors.TEEPortal__EpochAfterFreeze.selector);
+    vm.expectRevert(CoreErrors.TEEPortal__NotFreezeEpoch.selector);
     _callAsPool(_refundClaimData(p, new bytes32[](0), sig));
   }
 
@@ -182,7 +182,7 @@ contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
     p.epochNumber = portal.$freezeEpochNumber() - 1;
     bytes memory sig = _signTee(teePk, _frozenRefundDigest(p));
 
-    vm.expectRevert(CoreErrors.TEEPortal__EpochAfterFreeze.selector);
+    vm.expectRevert(CoreErrors.TEEPortal__NotFreezeEpoch.selector);
     _callAsPool(_refundClaimData(p, new bytes32[](0), sig));
   }
 

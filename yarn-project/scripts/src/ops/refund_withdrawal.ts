@@ -1,3 +1,4 @@
+import { RollupContract } from '@aztec/ethereum/contracts/rollup';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
@@ -21,7 +22,7 @@ async function main() {
     throw new Error(`withdrawal-index must be a non-negative integer, got: ${withdrawalIndexStr}`);
   }
 
-  const { node, wallet, paymentMethod, teeSigner, portal, l2Token } = await setupContext({
+  const { node, info, wallet, paymentMethod, l1Client, teeSigner, portal, l2Token } = await setupContext({
     tee: true,
     portal: true,
     l2Token: true,
@@ -38,16 +39,29 @@ async function main() {
     throw new Error(`Burn tx ${burnTxHashStr} has no blockNumber yet; was it mined?`);
   }
 
-  // Verify the burn block was included in the freeze archive (i.e. burn happened before freeze).
-  // If not, the membership witness against the freeze archive will not include this burn.
+  // Verify the burn block was included in the freeze epoch.
   const freezeCheckpoint = await portal.getFreezeCheckpointNumber();
+  const freezeEpoch = await portal.getFreezeEpochNumber();
   const burnBlock = await node.getBlock(burnReceipt.blockNumber);
   if (!burnBlock) {
     throw new Error(`Could not fetch burn block ${burnReceipt.blockNumber}`);
   }
+  const rollup = new RollupContract(l1Client, info.l1ContractAddresses.rollupAddress.toString());
+  const burnEpoch = await rollup.getEpochNumberForCheckpoint(burnBlock.checkpointNumber);
+  if (BigInt(burnEpoch) < BigInt(freezeEpoch)) {
+    throw new Error(
+      `Burn block ${burnReceipt.blockNumber} is in epoch ${burnEpoch}, before the freeze epoch ${freezeEpoch}. ` +
+        `Pre-freeze epochs have fixed roots — finalise them with ops:withdraw-finalize.`,
+    );
+  }
+  if (BigInt(burnEpoch) > BigInt(freezeEpoch)) {
+    throw new Error(
+      `Burn block ${burnReceipt.blockNumber} is in epoch ${burnEpoch}, after the freeze epoch ${freezeEpoch}; that state was discarded at freeze.`,
+    );
+  }
   if (burnBlock.checkpointNumber > freezeCheckpoint) {
     throw new Error(
-      `Burn block ${burnReceipt.blockNumber} is in checkpoint ${burnBlock.checkpointNumber}, but the portal was frozen at checkpoint ${freezeCheckpoint}. ` +
+      `Burn block ${burnReceipt.blockNumber} is in checkpoint ${burnBlock.checkpointNumber}, past the freeze checkpoint ${freezeCheckpoint}. ` +
         `Frozen withdrawals can only finalise burns that were proven before the freeze.`,
     );
   }

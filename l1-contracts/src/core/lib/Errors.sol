@@ -27,7 +27,8 @@ library Errors {
   error TEEPortal__NotFrozen();
   error TEEPortal__AlreadyFrozen();
   error TEEPortal__RollupStillCanonical();
-  error TEEPortal__EpochAfterFreeze();
+  error TEEPortal__NotFreezeEpoch();
+  error TEEPortal__EpochNotBeforeFreeze();
   error TEEPortal__FrozenPathLengthMismatch();
   error TEEPortal__EmptyFrozenNotesRefundNullifiers();
   error TEEPortal__TooManyFrozenNotesRefundNullifiers(uint256 count);

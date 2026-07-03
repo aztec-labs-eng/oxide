@@ -280,13 +280,42 @@ contract TEEPortalWithdrawTest is TEEPortalBase {
     _withdraw(p, path, sig);
   }
 
-  function test_GivenPortalIsFrozen_WhenWithdrawIsCalled() external givenPortalIsInitialized givenPortalIsFrozen {
-    // it should revert
+  function test_GivenPortalIsFrozenAndEpochNotBeforeFreeze_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenPortalIsFrozen
+  {
+    // it should revert: the freeze epoch onward must route through refundWithdrawal
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
 
-    vm.expectRevert(Errors.TEEPortal__FrozenPortal.selector);
+    vm.expectRevert(Errors.TEEPortal__EpochNotBeforeFreeze.selector);
     _withdraw(p, path, "");
+  }
+
+  function test_GivenPortalIsFrozenAndEpochBeforeFreeze_WhenWithdrawIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-frozen-earlier-epoch")
+  {
+    // it should release escrowed tokens: pre-freeze epochs stay claimable through the normal outbox
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.epochNumber = 1;
+    _setCheckpoint(2, bytes32(uint256(0xF3EE5E)));
+    _freezeAsOwner();
+
+    bytes32[] memory path = _dummyPath();
+    underlying.mint(address(portal), p.amount);
+    uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
+    bytes memory sig = _signTee(teePk, _finalDigest(p));
+
+    _withdraw(p, path, sig);
+
+    assertEq(underlying.balanceOf(p.recipient), userBalanceBefore + p.amount);
+    assertTrue(portal.$isWithdrawalSpent(p.withdrawalId));
+    assertEq(outbox.callCount(), 1);
+    (,,,,, uint256 epoch,,) = outbox.calls(0);
+    assertEq(epoch, p.epochNumber);
   }
 
   function test_GivenDirectCallerSubmitsProcessorTip_WhenWithdrawIsCalled()

@@ -16,6 +16,7 @@ import { buildUnprocessedDepositRefundProof } from './unprocessed_deposit.js';
 import {
   type WithdrawInitiation,
   type WithdrawalInputs,
+  computeFrozenWithdrawalWitness,
   computeWithdrawalWitness,
   fromInitiation,
   fromPublished,
@@ -295,16 +296,6 @@ async function submitWithdrawal(
   options: WriteOptions,
 ): Promise<ContractWriteResult> {
   const archive = await resolveArchive(ctx.node, args.archiveRoot);
-  const witness = await computeWithdrawalWitness(ctx.portal, {
-    node: ctx.node,
-    l2Token: ctx.l2Token,
-    txHash: args.txHash,
-    l1Recipient: args.l1Recipient,
-    amount: args.amount,
-    processorTip: args.processorTip,
-    proverTip: args.proverTip,
-    randomness: args.randomness,
-  });
   const finalization = await signWithdrawFinalization(ctx, {
     txHash: args.txHash,
     anchorBlockHash: args.anchorBlockHash,
@@ -318,9 +309,16 @@ async function submitWithdrawal(
   });
 
   if (args.frozen) {
-    // `refundWithdrawal` takes the sibling path twice — once for the outbox membership
-    // proof, once for the freeze archive — per the portal ABI. They're equal when the message
-    // lives at the freeze epoch.
+    const witness = await computeFrozenWithdrawalWitness(ctx.portal, {
+      node: ctx.node,
+      l2Token: ctx.l2Token,
+      txHash: args.txHash,
+      l1Recipient: args.l1Recipient,
+      amount: args.amount,
+      processorTip: args.processorTip,
+      proverTip: args.proverTip,
+      randomness: args.randomness,
+    });
     return await ctx.portal.refundWithdrawal(
       args.l1Recipient,
       args.amount,
@@ -329,13 +327,24 @@ async function submitWithdrawal(
       args.randomness,
       witness.epochNumber,
       witness.leafIndex,
-      witness.siblingPath,
-      witness.siblingPath,
+      witness.frozenPath,
+      witness.currentPath,
       finalization.withdrawalId,
       finalization.signature,
       options,
     );
   }
+
+  const witness = await computeWithdrawalWitness(ctx.portal, {
+    node: ctx.node,
+    l2Token: ctx.l2Token,
+    txHash: args.txHash,
+    l1Recipient: args.l1Recipient,
+    amount: args.amount,
+    processorTip: args.processorTip,
+    proverTip: args.proverTip,
+    randomness: args.randomness,
+  });
   return await ctx.portal.withdraw(
     args.l1Recipient,
     args.amount,
