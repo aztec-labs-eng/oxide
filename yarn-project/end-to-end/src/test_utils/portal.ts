@@ -245,11 +245,11 @@ export class Portal {
    */
   async ensureFreezeArchiveResolvable(): Promise<Fr> {
     const frozenArchiveRoot = await this.getFrozenArchiveRoot();
-    const freezeEndBlock = await this.rollupSetup.context.aztecNode.getBlockByArchive(frozenArchiveRoot);
+    const freezeEndBlock = await this.rollupSetup.context.aztecNode.getBlockData({ archive: frozenArchiveRoot });
     if (!freezeEndBlock) {
       throw new Error(`No L2 block matches the freeze archive ${frozenArchiveRoot}`);
     }
-    await this.rollupSetup.ensureArchiveForBlock(freezeEndBlock.number);
+    await this.rollupSetup.ensureArchiveForBlock(freezeEndBlock.header.getBlockNumber());
     return frozenArchiveRoot;
   }
 

@@ -30,7 +30,7 @@ export async function driveUntilFreezeWitnessBlock(
   paymentMethod: SponsoredFeePaymentMethod,
 ): Promise<void> {
   const freezeArchiveRoot = await portal.getFreezeArchive();
-  const checkpointEndBlock = await node.getBlockByArchive(freezeArchiveRoot);
+  const checkpointEndBlock = await node.getBlock({ archive: freezeArchiveRoot });
   if (!checkpointEndBlock) {
     throw new Error(`No L2 block found whose archive matches the freeze archive ${freezeArchiveRoot}.`);
   }

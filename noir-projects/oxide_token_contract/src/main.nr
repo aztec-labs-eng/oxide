@@ -283,7 +283,7 @@ pub contract OxideToken {
             unsafe { prepare_tee_notes_da_component_logs(self.context.this_address()) };
         for i in 0..tee_notes_payloads.max_len() {
             if i < tee_notes_payloads.len() {
-                self.context.emit_private_log_vec_unsafe(
+                self.context.emit_private_log_unsafe(
                     0, // We don't use note tags
                     tee_notes_payloads.get_unchecked(i),
                 );
@@ -295,7 +295,7 @@ pub contract OxideToken {
         };
         for i in 0..required_nullifiers_payloads.max_len() {
             if i < required_nullifiers_payloads.len() {
-                self.context.emit_private_log_vec_unsafe(
+                self.context.emit_private_log_unsafe(
                     0, // We don't use note tags
                     required_nullifiers_payloads.get_unchecked(i),
                 );
@@ -308,7 +308,7 @@ pub contract OxideToken {
 
         for i in 0..withdrawal_message_payloads.max_len() {
             if i < withdrawal_message_payloads.len() {
-                self.context.emit_private_log_vec_unsafe(
+                self.context.emit_private_log_unsafe(
                     0, // We don't use note tags
                     withdrawal_message_payloads.get_unchecked(i),
                 );
@@ -325,10 +325,12 @@ pub contract OxideToken {
         let mut tee_metadata_payload = BoundedVec::new();
         tee_metadata_payload.push(TEE_METADATA_DA_TAG);
         tee_metadata_payload.extend_from_array(tee_metadata.serialize());
-        self.context.emit_private_log_vec_unsafe(
-            0, // We don't use note tags
-            tee_metadata_payload,
-        );
+        self
+            .context
+            .emit_private_log_unsafe(
+                0, // We don't use note tags
+                tee_metadata_payload,
+            );
     }
 
     #[external("private")]

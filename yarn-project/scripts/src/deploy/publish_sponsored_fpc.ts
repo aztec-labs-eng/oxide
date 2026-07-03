@@ -12,17 +12,19 @@ import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import 'dotenv/config';
 
-import sponsoredFpcArtifactJson from '../../artifacts/sponsored_fpc_v4.2.0.json' with { type: 'json' };
+import sponsoredFpcArtifactJson from '../../artifacts/sponsored_fpc_5.0.0-nightly.20260528.json' with { type: 'json' };
+import { PINNED_SPONSORED_FPC_SALT } from '../lib/env.js';
 
 const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
 
 /**
- * Oxide pins the Aztec v4.2.0 canonical SponsoredFPC: a fixed salt-0 universal-deploy address with a
- * fixed class id. `setup.ts` requires `node.getContract(<pinned addr>)` to resolve with that class id.
+ * Oxide pins its own SponsoredFPC: the canonical SponsoredFPC artifact universally deployed at a fixed
+ * non-zero salt, giving a fixed address and class id. `setup.ts` requires `node.getContract(<pinned addr>)`
+ * to resolve with that class id.
  *
- * A genesis-injected FPC (whatever the running node ships) is not surfaced by `getContract`. This step
- * publicly deploys the pinned artifact at its canonical address so the node indexes the class-registration
- * and public-deployment events, paying the publish tx via an already-funded genesis FPC as sponsored payer.
+ * The node's genesis-injected FPC (salt 0) is not surfaced by `getContract`, so the pinned FPC uses a
+ * distinct salt and is publicly deployed here: the node then indexes its class-registration and
+ * public-deployment events. The publish tx is paid via the already-funded genesis FPC as sponsored payer.
  *
  * Env:
  *   AZTEC_NODE_URL             node to publish against
@@ -81,11 +83,11 @@ async function main() {
   const { receipt: accountReceipt } = await accountDeploy.send({ from: NO_FROM, fee: { paymentMethod } });
   console.log(`  account deploy tx ${accountReceipt.txHash.toString()} (block ${accountReceipt.blockNumber})`);
 
-  // Publish the pinned FPC at its canonical salt-0 universal-deploy address. Publishing the class and
-  // the public instance (both default-on) is what `node.getContract` indexes. SponsoredFPC has no
-  // constructor, so there are no constructor args and no private initialization.
+  // Publish the pinned FPC at its canonical universal-deploy address (salt PINNED_SPONSORED_FPC_SALT).
+  // Publishing the class and the public instance (both default-on) is what `node.getContract` indexes.
+  // SponsoredFPC has no constructor, so there are no constructor args and no private initialization.
   const deployer = new ContractDeployer(sponsoredFpcArtifact, wallet);
-  const deployMethod = deployer.deploy([], { salt: Fr.ZERO, universalDeploy: true });
+  const deployMethod = deployer.deploy([], { salt: new Fr(PINNED_SPONSORED_FPC_SALT), universalDeploy: true });
 
   const derived = await deployMethod.getInstance();
   console.log(`Derived deploy address: ${derived.address.toString()}`);

@@ -4,7 +4,12 @@ import 'dotenv/config';
 import type { Hex } from 'viem';
 
 export const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
-export const DEFAULT_TESTNET_SPONSORED_FPC = '0x254082b62f9108d044b8998f212bb145619d91bfcd049461d74babb840181257';
+// Oxide pins its own publicly-deployed SponsoredFPC: the canonical SponsoredFPC artifact deployed at a
+// fixed non-zero salt, giving an address distinct from the node's genesis-injected FPC (salt 0) so the
+// node indexes it via `getContract`. The salt-derived address below is the universal-deploy address of
+// `sponsored_fpc_5.0.0-nightly.20260528.json` at PINNED_SPONSORED_FPC_SALT.
+export const DEFAULT_TESTNET_SPONSORED_FPC = '0x1a983c88b348d2e4505e78d41c022cebb82f7bcf70d072f8ea497a16614ea280';
+export const PINNED_SPONSORED_FPC_SALT = 1n;
 
 export function requireEnv(name: string): string {
   const value = process.env[name];

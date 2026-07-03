@@ -61,7 +61,9 @@ const ENCRYPTED_OUTER_METHOD = 'encrypted';
 
 const RpcRequestEnvelopeSchema = z.union([
   z.object({ method: z.literal(ENCRYPTED_OUTER_METHOD), payload: z.string() }),
-  z.object({ method: z.string(), params: z.unknown() }),
+  // `params` is optional: the plaintext bootstrap method `getAttestation` takes no params, so its
+  // serialized envelope carries no `params` key at all. A required `z.unknown()` would reject it.
+  z.object({ method: z.string(), params: z.unknown().optional() }),
 ]);
 
 const RpcResponseEnvelopeSchema = z.union([
