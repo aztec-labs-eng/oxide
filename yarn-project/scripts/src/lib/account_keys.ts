@@ -1,6 +1,6 @@
 import type { Fr } from '@aztec/aztec.js/fields';
 
-import type { K1PointArg, R1KeyArg } from '@oxide/l1-contracts';
+import type { K1PointArg, R1PublicKeyArg } from '@oxide/l1-contracts';
 import { secp256k1 as libsecp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 
@@ -9,7 +9,7 @@ import { secp256k1 } from '@noble/curves/secp256k1';
 import { type Hex, type PrivateKeyAccount, bytesToHex, concat, hexToBytes, keccak256, toBytes } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
-import { bytes32, p256R1Key } from './webauthn.js';
+import { bytes32, privateR1KeyToPublicKey } from './webauthn.js';
 
 /**
  * Deterministic, domain-separated scalar from an account's master secret. Same secret + label always
@@ -21,15 +21,15 @@ function deriveScalar(masterSecret: Fr, label: string, order: bigint): bigint {
   return scalar === 0n ? 1n : scalar;
 }
 
-/** The secp256k1 bootstrap key that owns the L1 account before the r1 handover and signs the upgrade. */
+/** The secp256k1 bootstrap key that signs the account's UserOps until the first r1 key is registered. */
 export function deriveBootstrapKey(masterSecret: Fr): PrivateKeyAccount {
   return privateKeyToAccount(bytes32(deriveScalar(masterSecret, 'oxide:l1-bootstrap', secp256k1.CURVE.n)));
 }
 
-/** The P-256 WebAuthn key the account is upgraded to; the scalar is stored to sign later UserOps. */
-export function deriveR1Key(masterSecret: Fr): { scalar: bigint; key: R1KeyArg } {
+/** The P-256 WebAuthn key registered as the account's r1 signer; the scalar is stored to sign later UserOps. */
+export function deriveR1Key(masterSecret: Fr): { scalar: bigint; key: R1PublicKeyArg } {
   const scalar = deriveScalar(masterSecret, 'oxide:webauthn-r1', p256.CURVE.n);
-  return { scalar, key: p256R1Key(scalar) };
+  return { scalar, key: privateR1KeyToPublicKey(scalar) };
 }
 
 /** The secp256k1 stealth key recorded in the Registry */

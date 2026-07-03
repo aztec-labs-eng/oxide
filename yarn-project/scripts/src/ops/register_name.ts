@@ -4,21 +4,23 @@ import {
   type DomainAuthArg,
   type PackedUserOperation,
   type UserArg,
-  buildUpgradeDigest,
   buildUserOp,
+  encodeAddAuthKey,
   encodeExecuteBatch,
-  encodeUserOpSignature,
+  encodeR1UserOpSignature,
   encodeUserSignup,
   getAccountNonce,
-  isUpgraded,
+  getAuthKeys,
+  getUserOpHash,
   packedUserOperationSchema,
   predictAccountAddressLocally,
   readUserAddress,
+  signK1UserOpHash,
   userOpToJson,
 } from '@oxide/l1-contracts';
 
 import 'dotenv/config';
-import { type Address, type Hex, createPublicClient, getAddress, http, zeroAddress } from 'viem';
+import { type Address, type Hex, type PublicClient, createPublicClient, getAddress, http, zeroAddress } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { namehash } from 'viem/ens';
 
@@ -32,13 +34,13 @@ import { webAuthnSign } from '../lib/webauthn.js';
 /**
  * Register `<alias>.<envDomain>` for an existing account:
  *   1. derive a secp256k1 bootstrap key from the account's master secret,
- *   2. have account-service deploy the smart account + upgrade it to a P-256 WebAuthn (r1) key
- *      (k1-signed handover),
+ *   2. have account-service deploy the smart account, then install its P-256 WebAuthn (r1) key with a
+ *      sponsored UserOp signed by the bootstrap k1 key (which retires that key),
  *   3. get the domain owner's NameClaim, build the Registry `userSignup` as an `account.execute`
  *      UserOp, have the paymaster sponsor it, r1/WebAuthn-sign it, and submit via the bundler.
  *
- * Idempotent at each on-chain step (skips the upgrade if already upgraded, skips the register if the
- * name already resolves to this account).
+ * Idempotent at each on-chain step (skips the deploy/key install if already done, skips the register
+ * if the name already resolves to this account).
  *
  *   ops:register-name --env dev --alias alice
  */
@@ -89,34 +91,49 @@ export async function run(): Promise<void> {
   const account = predictAccountAddressLocally(factory, bootstrap.address);
   log(`L1 smart account: ${account}`);
 
-  // 3. Bootstrap (deploy + upgrade to r1) unless already upgraded. `isUpgraded` reads the account
-  // contract, so only call it once the account has code — on a first run the predicted address is
-  // still empty.
+  // 3. Deploy the account if it has no code. The service returns the unmined tx hash; wait for it here, since the
+  // steps below read the account and submit a UserOp from it.
   const code = await publicClient.getCode({ address: account });
-  const deployed = code !== undefined && code !== '0x';
-  if (deployed && (await isUpgraded(publicClient, account))) {
-    log('  already deployed + upgraded to r1 — skipping bootstrap.');
-  } else {
-    const upgradeDigest = buildUpgradeDigest(Number(chainId), account, r1Key, '0x');
-    const upgradeSignature = await bootstrap.signMessage({ message: { raw: upgradeDigest } });
-    log('  requesting bootstrap (deploy + r1 upgrade) from account-service...');
-    const res = (await postJson(`${base}/bundler/bootstrap`, {
-      bootstrap: bootstrap.address,
-      r1Key,
-      metadata: '0x',
-      upgradeSignature,
-    })) as { account: Address; deployed: boolean; upgradeTxHash: Hex };
-    log(`  bootstrapped ${res.account} (deployed=${res.deployed}, upgradeTx=${res.upgradeTxHash})`);
-    // The bundler returns the upgrade tx hash without mining it; wait for it so the r1 key is active
-    // before we sign the userSignup UserOp with it.
-    const upgradeReceipt = await publicClient.waitForTransactionReceipt({ hash: res.upgradeTxHash });
-    if (upgradeReceipt.status !== 'success') {
-      throw new Error(`bootstrap upgrade tx ${res.upgradeTxHash} reverted.`);
+  if (code === undefined || code === '0x') {
+    log('  requesting account deploy from account-service...');
+    const res = (await postJson(`${base}/bundler/deploy`, { bootstrap: bootstrap.address })) as {
+      account: Address;
+      deployTxHash?: Hex;
+    };
+    if (res.deployTxHash) {
+      const receipt = await publicClient.waitForTransactionReceipt({ hash: res.deployTxHash });
+      if (receipt.status !== 'success') {
+        throw new Error(`deploy tx ${res.deployTxHash} reverted.`);
+      }
+      log(`  deployed ${res.account} (tx ${res.deployTxHash}).`);
+    } else {
+      log('  account already deployed.');
     }
-    log('  upgrade confirmed.');
+  } else {
+    log('  account already deployed.');
   }
 
-  // 4. Register the name (idempotent).
+  // 4. Install the r1 key unless one is already registered. The bootstrap k1 key signs this UserOp like any
+  // other; executing it hands control to the r1 key for good.
+  if ((await getAuthKeys(publicClient, account)).length > 0) {
+    log('  r1 key already installed — skipping.');
+  } else {
+    log('  installing r1 key (k1-signed UserOp)...');
+    const txHash = await sponsorSignAndBundle(
+      base,
+      publicClient,
+      entryPoint,
+      account,
+      encodeExecuteBatch([{ target: account, value: 0n, data: encodeAddAuthKey(r1Key, '0x') }]),
+      hash => signK1UserOpHash(bootstrap, hash),
+    );
+    if ((await getAuthKeys(publicClient, account)).length === 0) {
+      throw new Error(`bundle tx ${txHash} mined but no r1 key registered — the addAuthKey reverted.`);
+    }
+    log(`  r1 key installed (tx ${txHash}).`);
+  }
+
+  // 5. Register the name (idempotent).
   const name = `${alias}.${ensDomain}`;
   const nameHash = namehash(name);
   const existing = await readUserAddress(publicClient, registry as Address, nameHash);
@@ -128,7 +145,7 @@ export async function run(): Promise<void> {
     throw new Error(`'${name}' is already registered to a different account (${existing}).`);
   }
 
-  // 5. Domain owner authorizes the account to claim the name.
+  // 6. Domain owner authorizes the account to claim the name.
   log(`registering '${name}' (nameHash=${nameHash})...`);
   const claim = (await postJson(`${base}/domain/sign`, { nameHash, userAddress: account })) as {
     signature: Hex;
@@ -142,7 +159,7 @@ export async function run(): Promise<void> {
   };
   log(`  domain owner authorized the claim (deadline=${claim.deadline}).`);
 
-  // 6. Build the Registry userSignup as a UserOp the account executes.
+  // 7. Build the Registry userSignup as a UserOp the account executes, r1/WebAuthn-sign it, submit it.
   const userArg: UserArg = {
     nameHash,
     l2Address: stored.address.toString() as Hex,
@@ -150,35 +167,48 @@ export async function run(): Promise<void> {
     stealthPublicKey: stealth.publicKey,
     resolver: privateKeyToAccount(recordOwnerKey as Hex).address,
   };
-  const callData = encodeExecuteBatch([
-    { target: registry as Address, value: 0n, data: encodeUserSignup(userArg, domainAuth) },
-  ]);
+  const txHash = await sponsorSignAndBundle(
+    base,
+    publicClient,
+    entryPoint,
+    account,
+    encodeExecuteBatch([{ target: registry as Address, value: 0n, data: encodeUserSignup(userArg, domainAuth) }]),
+    hash => encodeR1UserOpSignature(0n, webAuthnSign(r1Scalar, hash)),
+  );
+  // The EntryPoint swallows a UserOp's execution revert (the handleOps tx still succeeds), so confirm
+  // the record actually landed rather than trusting the tx receipt alone.
+  const owner = await readUserAddress(publicClient, registry as Address, nameHash);
+  if (owner.toLowerCase() !== account.toLowerCase()) {
+    throw new Error(`bundle tx ${txHash} mined but '${name}' did not register — the userSignup reverted.`);
+  }
+  log(`registered '${name}' → ${account} (tx ${txHash}).`);
+}
+
+/**
+ * Runs `callData` as a sponsored UserOp from `account`. Returns the bundle tx hash.
+ */
+async function sponsorSignAndBundle(
+  base: string,
+  publicClient: PublicClient,
+  entryPoint: Address,
+  account: Address,
+  callData: Hex,
+  signUserOp: (userOpHash: Hex) => Hex | Promise<Hex>,
+): Promise<Hex> {
   const nonce = await getAccountNonce(publicClient, entryPoint, account);
   const userOp = buildUserOp({ sender: account, nonce, callData });
-
-  // 7. Paymaster sponsors it (fills + signs paymasterAndData, returns the hash to sign).
-  log('  requesting paymaster sponsorship...');
   const sponsored = (await postJson(`${base}/paymaster/sponsor`, { userOp: userOpToJson(userOp) })) as {
     userOp: Record<string, string>;
-    userOpHash: Hex;
   };
-  const sponsoredOp = packedUserOperationSchema.parse(sponsored.userOp) as PackedUserOperation;
-
-  // 8. r1 WebAuthn-signs the sponsored UserOp hash, then the bundler submits it.
-  sponsoredOp.signature = encodeUserOpSignature(0n, webAuthnSign(r1Scalar, sponsored.userOpHash));
-  log('  r1 WebAuthn-signed the UserOp; submitting to the bundler...');
+  const { paymasterAndData } = packedUserOperationSchema.parse(sponsored.userOp);
+  const sponsoredOp: PackedUserOperation = { ...userOp, paymasterAndData };
+  sponsoredOp.signature = await signUserOp(await getUserOpHash(publicClient, entryPoint, sponsoredOp));
   const bundled = (await postJson(`${base}/bundler/bundle`, { userOp: userOpToJson(sponsoredOp) })) as { txHash: Hex };
   const receipt = await publicClient.waitForTransactionReceipt({ hash: bundled.txHash });
   if (receipt.status !== 'success') {
     throw new Error(`bundle tx ${bundled.txHash} reverted — UserOp validation failed.`);
   }
-  // The EntryPoint swallows a UserOp's execution revert (the handleOps tx still succeeds), so confirm
-  // the record actually landed rather than trusting the tx receipt alone.
-  const owner = await readUserAddress(publicClient, registry as Address, nameHash);
-  if (owner.toLowerCase() !== account.toLowerCase()) {
-    throw new Error(`bundle tx ${bundled.txHash} mined but '${name}' did not register — the userSignup reverted.`);
-  }
-  log(`registered '${name}' → ${account} (tx ${bundled.txHash}).`);
+  return bundled.txHash;
 }
 
 function requireRollupVersion(): bigint {

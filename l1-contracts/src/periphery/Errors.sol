@@ -9,9 +9,7 @@ pragma solidity >=0.8.27;
  */
 library Errors {
   // ── OxideAccount ──
-  error OxideAccount__AlreadyUpgraded();
-  error OxideAccount__NotUpgraded();
-  error OxideAccount__InvalidUpgradeSignature();
+  error OxideAccount__InvalidBootstrapOwner();
   error OxideAccount__InvalidR1Key();
   error OxideAccount__AuthKeyIndexOutOfBounds();
   error OxideAccount__CannotRemoveLastKey();

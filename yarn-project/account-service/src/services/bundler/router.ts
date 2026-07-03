@@ -1,18 +1,12 @@
-import { addressSchema, hexSchema, packedUserOperationSchema, r1KeyArgSchema } from '@oxide/l1-contracts';
+import { addressSchema, packedUserOperationSchema } from '@oxide/l1-contracts';
 
 import { Router } from 'express';
-import type { Hex } from 'viem';
 import { z } from 'zod';
 
 import { post } from '../../http.js';
 import type { BundlerService } from './bundler_service.js';
 
-const bootstrapSchema = z.object({
-  bootstrap: addressSchema,
-  r1Key: r1KeyArgSchema,
-  metadata: hexSchema.default('0x' as Hex),
-  upgradeSignature: hexSchema,
-});
+const deploySchema = z.object({ bootstrap: addressSchema });
 const bundleSchema = z.object({ userOp: packedUserOperationSchema });
 
 export function bundlerRouter(service: BundlerService): Router {
@@ -20,9 +14,9 @@ export function bundlerRouter(service: BundlerService): Router {
   router.get('/info', (_req, res) => {
     res.json(service.getInfo());
   });
-  post(router, '/bootstrap', body => {
-    const { bootstrap, r1Key, metadata, upgradeSignature } = bootstrapSchema.parse(body);
-    return service.bootstrap(bootstrap, r1Key, metadata, upgradeSignature);
+  post(router, '/deploy', body => {
+    const { bootstrap } = deploySchema.parse(body);
+    return service.deploy(bootstrap);
   });
   post(router, '/bundle', body => {
     const { userOp } = bundleSchema.parse(body);

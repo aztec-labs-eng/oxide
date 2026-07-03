@@ -127,19 +127,19 @@ export type {
 export {
   type AuthKeyEntry,
   type Call,
-  type R1KeyArg,
+  type R1PublicKeyArg,
   type WebAuthnAuthArg,
   predictAccountAddress,
   predictAccountAddressLocally,
-  buildUpgradeDigest,
   deployAccount,
+  encodeAddAuthKey,
   encodeExecuteBatch,
-  encodeUserOpSignature,
+  encodeR1UserOpSignature,
+  encodeSetData,
+  getAccountData,
   getAuthKeys,
   getBootstrapOwner,
-  isUpgraded,
-  r1KeyArgSchema,
-  upgradeToR1,
+  signK1UserOpHash,
 } from './account.js';
 export { addressSchema, bytes32Schema, hexSchema, uintSchema } from './zod.js';
 // ERC-4337 EntryPoint: UserOp construction + submission.
