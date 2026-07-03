@@ -16,7 +16,7 @@ const DEFAULT_TESTNET_SPONSORED_FPC = '0x1a983c88b348d2e4505e78d41c022cebb82f7bc
 
 async function main() {
   const nodeUrl = process.env.AZTEC_NODE_URL ?? DEFAULT_TESTNET_NODE;
-  const sponsoredFpcAddress = AztecAddress.fromString(
+  const sponsoredFpcAddress = AztecAddress.fromStringUnsafe(
     process.env.SPONSORED_FPC_ADDRESS ?? DEFAULT_TESTNET_SPONSORED_FPC,
   );
   console.log(`Connecting to ${nodeUrl}`);

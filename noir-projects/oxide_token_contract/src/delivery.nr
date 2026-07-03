@@ -10,17 +10,39 @@ use aztec::{
         discovery::private_notes::process_private_note_msg,
         encoding::MAX_MESSAGE_CONTENT_LEN,
         logs::note::{encode_private_note_message_with_msg_type_id, MAX_NOTE_PACKED_LEN},
-        message_delivery::{do_private_message_delivery, MessageDelivery},
+        delivery::{do_private_message_delivery, MessageDelivery},
         msg_type::custom_msg_type_id,
         processing::{MessageContext, NoteValidationRequest},
     },
     note::{note_interface::{NoteHash, NoteType}, NoteMessage},
     oracle::capsules,
-    protocol::{address::AztecAddress, hash::sha256_to_field, traits::Packable},
+    protocol::{
+        address::AztecAddress,
+        hash::sha256_to_field,
+        traits::{Deserialize, Packable, Serialize},
+    },
     utils::array::subarray,
 };
 
 global ASSERTED_NOTE_MSG_TYPE_ID: u64 = custom_msg_type_id(0);
+
+/// Field-compatible mirror of aztec-nr's `NoteValidationRequest`, whose fields are private. The
+/// discovery handler needs to read the discovered note's `packed_note`, `storage_slot` and `owner`
+/// to run the token's extra TEE-signature validation; we recover them by round-tripping the request
+/// through its serialization. The field layout must match `NoteValidationRequest` exactly.
+#[derive(Deserialize)]
+struct DiscoveredNote {
+    contract_address: AztecAddress,
+    owner: AztecAddress,
+    storage_slot: Field,
+    randomness: Field,
+    note_nonce: Field,
+    max_note_packed_len: Field,
+    packed_note: BoundedVec<Field, MAX_NOTE_PACKED_LEN>,
+    note_hash: Field,
+    nullifier: Field,
+    tx_hash: Field,
+}
 
 pub fn deliver_note(context: &mut PrivateContext, message: NoteMessage<AssertedNote>) {
     let new_note = message.get_new_note();
@@ -36,7 +58,7 @@ pub fn deliver_note(context: &mut PrivateContext, message: NoteMessage<AssertedN
         ),
         Option::some(new_note.note_hash_counter),
         new_note.owner,
-        MessageDelivery.ONCHAIN_UNCONSTRAINED,
+        MessageDelivery::onchain_constrained(),
     );
 
     // Safety: Offchain effects are by definition unconstrained.
@@ -128,14 +150,16 @@ pub unconstrained fn note_handler(
             // Delete, will readd if valid.
             let note_validation_request = discovered_notes.pop();
 
-            let unpacked_note =
-                AssertedNote::unpack(subarray(note_validation_request.packed_note.storage(), 0));
+            // The request's fields are private in aztec-nr; recover them via the serialization mirror.
+            let discovered = DiscoveredNote::deserialize(note_validation_request.serialize());
+
+            let unpacked_note = AssertedNote::unpack(subarray(discovered.packed_note.storage(), 0));
 
             let maybe_unique_note_hash = validate_note(
                 unpacked_note,
                 contract_address,
-                note_validation_request.storage_slot,
-                note_validation_request.owner,
+                discovered.storage_slot,
+                discovered.owner,
                 message_context.tx_hash,
             );
             if maybe_unique_note_hash.is_some() {

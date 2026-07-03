@@ -311,7 +311,7 @@ function parseNullificationEffect(data: Fr[]): NullificationEffectData {
   }
   return {
     amount: data[1],
-    owner: AztecAddress.fromField(data[2]),
+    owner: AztecAddress.fromFieldUnsafe(data[2]),
     randomness: data[3],
     storageSlot: data[4],
     provenNoteHash: data[5],
@@ -334,7 +334,7 @@ function parseInsertionEffect(data: Fr[]): InsertionEffectData {
   }
   return {
     amount: data[1],
-    owner: AztecAddress.fromField(data[2]),
+    owner: AztecAddress.fromFieldUnsafe(data[2]),
     randomness: data[3],
     storageSlot: data[4],
   };

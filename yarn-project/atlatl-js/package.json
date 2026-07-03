@@ -12,11 +12,11 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec/constants": "5.0.0-nightly.20260528",
-    "@aztec/ethereum": "5.0.0-nightly.20260528",
-    "@aztec/foundation": "5.0.0-nightly.20260528",
-    "@aztec/kv-store": "5.0.0-nightly.20260528",
-    "@aztec/stdlib": "5.0.0-nightly.20260528",
+    "@aztec/constants": "5.0.0-nightly.20260701",
+    "@aztec/ethereum": "5.0.0-nightly.20260701",
+    "@aztec/foundation": "5.0.0-nightly.20260701",
+    "@aztec/kv-store": "5.0.0-nightly.20260701",
+    "@aztec/stdlib": "5.0.0-nightly.20260701",
     "@oxide/l1-contracts": "workspace:^",
     "viem": "npm:@aztec/viem@2.38.2"
   },

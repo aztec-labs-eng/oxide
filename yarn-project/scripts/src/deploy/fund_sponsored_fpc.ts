@@ -46,8 +46,8 @@ async function main() {
   const nodeUrl = process.env.AZTEC_NODE_URL ?? DEFAULT_TESTNET_NODE;
   const ethHost = requireEnv('ETHEREUM_HOST');
   const l1PrivateKey = requireEnv('L1_PRIVATE_KEY');
-  const pinnedFpcAddress = AztecAddress.fromString(requireEnv('PINNED_SPONSORED_FPC'));
-  const payerFpcAddress = AztecAddress.fromString(requireEnv('PAYER_SPONSORED_FPC'));
+  const pinnedFpcAddress = AztecAddress.fromStringUnsafe(requireEnv('PINNED_SPONSORED_FPC'));
+  const payerFpcAddress = AztecAddress.fromStringUnsafe(requireEnv('PAYER_SPONSORED_FPC'));
   const minFeeJuice = process.env.MIN_FEE_JUICE ? BigInt(process.env.MIN_FEE_JUICE) : 0n;
 
   const logger = createLogger('fund-sponsored-fpc');

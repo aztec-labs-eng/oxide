@@ -313,7 +313,9 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     bytes32 messageHash = Hash.sha256ToField(message);
     _validateWithdrawalTeeSignature(archiveRoot, _args.withdrawalId, messageHash, _args.teeSignature);
 
-    OUTBOX.consume(message, Epoch.wrap(_args.epochNumber), _args.leafIndex, _args.path);
+    OUTBOX.consume(
+      message, Epoch.wrap(_args.epochNumber), _args.numCheckpointsInEpoch, _args.leafIndex, _args.path
+    );
 
     uint256 recipientAmount = _args.content.amount - _args.content.processorTip - _args.content.proverTip;
     UNDERLYING.safeTransfer(_args.content.recipient, recipientAmount);
@@ -555,7 +557,13 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     require(_args.frozenPath.length == _args.currentPath.length, Errors.OxidePortal__FrozenPathLengthMismatch());
     MerkleLib.verifyMembership(_args.frozenPath, messageHash, _args.leafIndex, $epochOutHashAtFreezeTime);
 
-    OUTBOX.consume(message, Epoch.wrap(_args.epochNumber), _args.leafIndex, _args.currentPath);
+    OUTBOX.consume(
+      message,
+      Epoch.wrap(_args.epochNumber),
+      _args.numCheckpointsInEpoch,
+      _args.leafIndex,
+      _args.currentPath
+    );
 
     uint256 recipientAmount = _args.content.amount - _args.content.processorTip - _args.content.proverTip;
     UNDERLYING.safeTransfer(_args.content.recipient, recipientAmount);

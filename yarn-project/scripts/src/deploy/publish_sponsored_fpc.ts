@@ -33,8 +33,8 @@ const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
  */
 async function main() {
   const nodeUrl = process.env.AZTEC_NODE_URL ?? DEFAULT_TESTNET_NODE;
-  const pinnedFpcAddress = AztecAddress.fromString(requireEnv('PINNED_SPONSORED_FPC'));
-  const payerFpcAddress = AztecAddress.fromString(requireEnv('PAYER_SPONSORED_FPC'));
+  const pinnedFpcAddress = AztecAddress.fromStringUnsafe(requireEnv('PINNED_SPONSORED_FPC'));
+  const payerFpcAddress = AztecAddress.fromStringUnsafe(requireEnv('PAYER_SPONSORED_FPC'));
 
   console.log(`Connecting to ${nodeUrl}`);
   console.log(`Pinned (target) SponsoredFPC: ${pinnedFpcAddress.toString()}`);

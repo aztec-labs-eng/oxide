@@ -24,7 +24,7 @@ export function nodeUrl(): string {
 }
 
 export function sponsoredFpcAddress(): AztecAddress {
-  return AztecAddress.fromString(process.env.SPONSORED_FPC_ADDRESS ?? DEFAULT_TESTNET_SPONSORED_FPC);
+  return AztecAddress.fromStringUnsafe(process.env.SPONSORED_FPC_ADDRESS ?? DEFAULT_TESTNET_SPONSORED_FPC);
 }
 
 export function ethereumHost(): string {
@@ -62,7 +62,7 @@ export function tokenAddress(): Hex {
 }
 
 export function l2TokenAddress(): AztecAddress {
-  return AztecAddress.fromString(requireEnv('L2_TOKEN_ADDRESS'));
+  return AztecAddress.fromStringUnsafe(requireEnv('L2_TOKEN_ADDRESS'));
 }
 
 /** L2 SIPABroadcaster the resolver publishes funded SIPAs through; recipients page their SIPA notes from it. */

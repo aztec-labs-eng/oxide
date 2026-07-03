@@ -7,7 +7,7 @@ type = "contract"
 [dependencies]
 oxide_token_lib = { path = "../oxide_token_lib" }
 oxide_lib = { path = "../oxide_lib" }
-aztec = { git = "https://github.com/AztecProtocol/aztec-packages", tag = "v5.0.0-nightly.20260528", directory = "noir-projects/aztec-nr/aztec" }
-compressed_string = { git = "https://github.com/AztecProtocol/aztec-packages", tag = "v5.0.0-nightly.20260528", directory = "noir-projects/aztec-nr/compressed-string" }
+aztec = { git = "https://github.com/AztecProtocol/aztec-packages", tag = "v5.0.0-nightly.20260701", directory = "noir-projects/aztec-nr/aztec" }
+compressed_string = { git = "https://github.com/AztecProtocol/aztec-packages", tag = "v5.0.0-nightly.20260701", directory = "noir-projects/aztec-nr/compressed-string" }
 sipa_broadcaster_contract = { path = "../sipa_broadcaster_contract" }
-contract_instance_registry = { git = "https://github.com/AztecProtocol/aztec-packages", tag = "v5.0.0-nightly.20260528", directory = "noir-projects/noir-contracts/contracts/protocol_interface/contract_instance_registry_interface" }
+contract_instance_registry = { git = "https://github.com/AztecProtocol/aztec-packages", tag = "v5.0.0-nightly.20260701", directory = "noir-projects/noir-contracts/contracts/protocol_interface/contract_instance_registry_interface" }

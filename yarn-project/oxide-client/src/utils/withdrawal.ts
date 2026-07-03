@@ -3,10 +3,7 @@ import type { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { BlockHash } from '@aztec/stdlib/block';
-import {
-  computeL2ToL1MembershipWitness,
-  computeL2ToL1MembershipWitnessFromMessagesInEpoch,
-} from '@aztec/stdlib/messaging';
+import { computeL2ToL1MembershipWitnessFromMessagesInEpoch } from '@aztec/stdlib/messaging';
 import type { TxHash, TxReceipt } from '@aztec/stdlib/tx';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
@@ -137,7 +134,9 @@ export async function computeWithdrawalWitness(
     proverTip: args.proverTip,
     randomness: args.randomness,
   });
-  const witness = await computeL2ToL1MembershipWitness(args.node, expectedMessageHash, args.txHash);
+  // The node builds the witness server-side from its own Outbox, resolving the smallest
+  // partial-proof root that covers the tx's checkpoint and the matching `numCheckpointsInEpoch`.
+  const witness = await args.node.getL2ToL1MembershipWitness(args.txHash, expectedMessageHash);
   if (!witness) {
     throw new Error(
       'L2 -> L1 membership witness not available — ensure the checkpoint containing the tx is proven before calling withdraw',
@@ -145,6 +144,10 @@ export async function computeWithdrawalWitness(
   }
   return {
     epochNumber: witness.epochNumber,
+    // Partial-proof depth of the root this witness was built against; the Outbox needs it to read
+    // the matching root slot. Passed through to `TEEPortal.withdraw` / `refundWithdrawal`, which
+    // take it as a bigint.
+    numCheckpointsInEpoch: BigInt(witness.numCheckpointsInEpoch),
     leafIndex: witness.leafIndex,
     siblingPath: witness.siblingPath.toFields(),
   };

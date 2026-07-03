@@ -61,14 +61,14 @@ export async function run(opts?: StepOpts): Promise<void> {
   ]);
 
   if (cachedAddress && cachedSecret) {
-    AztecAddress.fromString(cachedAddress);
+    AztecAddress.fromStringUnsafe(cachedAddress);
     const secret = Fr.fromHexString(cachedSecret.secret);
     const salt = Fr.fromHexString(cachedSecret.salt);
     console.log(`L2 operator already cached at ${operatorParam}: ${cachedAddress}`);
 
     // Mirror to .accounts/ so the next step in the same deploy (register_enclave) can use the
     // existing `getOrCreateAccount` codepath without an AWS-aware fork.
-    accountStore.save(alias, secret, salt, AztecAddress.fromString(cachedAddress));
+    accountStore.save(alias, secret, salt, AztecAddress.fromStringUnsafe(cachedAddress));
     console.log(`Mirrored cached keypair to .accounts/${alias}.json`);
 
     // The keypair is pinned in SSM, but that does not mean the account is live on the rollup the node

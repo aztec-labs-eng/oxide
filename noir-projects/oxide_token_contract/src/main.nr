@@ -38,7 +38,7 @@ pub contract OxideToken {
             functions::{external, initializer, internal, only_self, view},
             storage::storage,
         },
-        messages::message_delivery::MessageDelivery,
+        messages::delivery::MessageDelivery,
         note::{
             lifecycle::destroy_note,
             note_getter_options::{NoteGetterOptions, SortOrder},
@@ -254,7 +254,7 @@ pub contract OxideToken {
         // Emit an onchain event to the recipient for discovery
         self.emit(TransferEvent { from, to, amount }).deliver_to(
             to,
-            MessageDelivery.ONCHAIN_UNCONSTRAINED,
+            MessageDelivery::onchain_constrained(),
         );
     }
 

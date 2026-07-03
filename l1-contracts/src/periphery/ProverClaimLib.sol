@@ -86,7 +86,14 @@ library ProverClaimLib {
     IOutbox _outbox,
     uint256 _rollupVersion
   ) private view {
-    bytes32 epochRoot = _outbox.getRootData(Epoch.wrap(_claim.subsidyContext.epochNumber));
+    // v5 outbox keys epoch roots by partial-proof depth. The message at checkpoint index
+    // `checkpointIndexInEpoch` (0-indexed within the epoch) first appears in the proof of depth
+    // `checkpointIndexInEpoch + 1`; that is the root the claim's membership path is built against.
+    uint256 checkpointIndexInEpoch =
+      _claim.subsidyContext.messageLeafIndex >> (_claim.path.length - EPOCH_OUT_HASH_TREE_HEIGHT);
+    bytes32 epochRoot = _outbox.getRootData(
+      Epoch.wrap(_claim.subsidyContext.epochNumber), checkpointIndexInEpoch + 1
+    );
     require(epochRoot != bytes32(0), Errors.ProverClaim__UnprovenEpoch(_claim.subsidyContext.epochNumber));
 
     require(_claim.path.length < 256, Errors.ProverClaim__PathTooLong(_claim.path.length));

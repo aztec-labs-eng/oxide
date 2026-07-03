@@ -33,7 +33,7 @@ function portalContextFromEnv(): PortalContext {
   return {
     l1Portal: EthAddress.fromString(requireEnv('PORTAL_ADDRESS')),
     l1ChainId: BigInt(requireEnv('L1_CHAIN_ID')),
-    l2Portal: AztecAddress.fromString(requireEnv('L2_TOKEN_ADDRESS')),
+    l2Portal: AztecAddress.fromStringUnsafe(requireEnv('L2_TOKEN_ADDRESS')),
     rollupVersion: BigInt(requireEnv('ROLLUP_VERSION')),
   };
 }

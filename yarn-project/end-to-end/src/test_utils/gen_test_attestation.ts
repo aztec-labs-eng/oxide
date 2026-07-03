@@ -197,6 +197,19 @@ export interface TestCertChain {
 export interface GenerateTestCertChainOptions {
   /** Number of intermediate CAs between root and leaf. Default 0. */
   cabundleCount?: number;
+  /**
+   * `notBefore` for every cert in the chain, in epoch millis. Defaults to wall-clock now.
+   * Callers validating the chain against a chain clock that trails wall-clock (a sandbox anvil
+   * whose L1 time is driven by the aztec slot schedule) must pass the chain time so the certs
+   * are valid at the block timestamps `assertCertificateTime` checks against — otherwise
+   * `registerTee` reverts "certificate not valid yet".
+   */
+  notBeforeMillis?: number;
+}
+
+/** Format epoch millis as an openssl ASN.1 generalized time (`YYYYMMDDHHMMSSZ`) for `-not_before`. */
+function opensslNotBefore(ms: number): string {
+  return new Date(ms).toISOString().replace(/[-:]/g, '').replace('T', '').replace(/\.\d+Z$/, 'Z');
 }
 
 /**
@@ -212,6 +225,8 @@ export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): 
     throw new Error(`cabundleCount must be a non-negative integer (got ${cabundleCount})`);
   }
 
+  const notBefore = opensslNotBefore(opts.notBeforeMillis ?? Date.now());
+
   const work = mkdtempSync(join(tmpdir(), 'oxide-attestation-'));
   try {
     // 1. Root: P-384 self-signed, BasicConstraints CA:TRUE, KeyUsage keyCertSign
@@ -223,6 +238,7 @@ export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): 
       '-key', `${work}/root.key`,
       '-config', `${work}/root.cnf`,
       '-extensions', 'v3_ca',
+      '-not_before', notBefore,
       '-days', '3650',
       '-sha384',
       '-out', `${work}/root.pem`,
@@ -256,6 +272,7 @@ export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): 
         '-CAcreateserial',
         '-extfile', cnfPath,
         '-extensions', 'v3_ca',
+        '-not_before', notBefore,
         '-days', '3650',
         '-sha384',
         '-out', `${work}/int_${i}.pem`,
@@ -287,6 +304,7 @@ export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): 
       '-CAcreateserial',
       '-extfile', `${work}/leaf.cnf`,
       '-extensions', 'v3_leaf',
+      '-not_before', notBefore,
       '-days', '3650',
       '-sha384',
       '-out', `${work}/leaf.pem`,
@@ -492,7 +510,14 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
   // warped L1 chain pass an explicit `timestampMillis` and override this.
   const timestampMillis = opts.timestampMillis ?? Date.now() + 2_000;
 
-  const chain = generateTestCertChain({ cabundleCount: opts.cabundleCount });
+  // Issue the certs `notBefore` an hour before the attestation timestamp so they are already
+  // valid at the (behind-wall-clock, monotonically-advancing) L1 block timestamps that
+  // `registerTee` validates the chain against. The COSE timestamp still sits at `timestampMillis`,
+  // comfortably inside the leaf's validity window.
+  const chain = generateTestCertChain({
+    cabundleCount: opts.cabundleCount,
+    notBeforeMillis: timestampMillis - 60 * 60 * 1000,
+  });
 
   const userData = computeAttestationUserData({
     publicKeyX,
