@@ -145,7 +145,7 @@ export async function computeWithdrawalWitness(
   return {
     epochNumber: witness.epochNumber,
     // Partial-proof depth of the root this witness was built against; the Outbox needs it to read
-    // the matching root slot. Passed through to `TEEPortal.withdraw` / `refundWithdrawal`, which
+    // the matching root slot. Passed through to `OxidePortal.withdraw` / `refundWithdrawal`, which
     // take it as a bigint.
     numCheckpointsInEpoch: BigInt(witness.numCheckpointsInEpoch),
     leafIndex: witness.leafIndex,

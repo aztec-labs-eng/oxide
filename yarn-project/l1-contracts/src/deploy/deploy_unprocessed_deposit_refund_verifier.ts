@@ -16,7 +16,7 @@ import {
  * Deploys the auto-generated Honk verifier specialised for the
  * `unprocessed_deposit_refund` circuit. This is the verifier the portal calls from
  * `refundUnprocessedDeposit`; pass its address as `unprocessedDepositRefundVerifier` in the
- * TEEPortal constructor.
+ * OxidePortal constructor.
  *
  * The verifier delegates relation-evaluation accumulation to an `external pure` library
  * (`RelationsLib`) co-located in the same .sol file. The Solidity compiler emits the library as
