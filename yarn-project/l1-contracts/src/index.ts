@@ -153,7 +153,7 @@ export {
   getAccountNonce,
   getUserOpHash,
   handleOps,
-  packHiLo,
+  packU128LimbsToBytes32,
   packedUserOperationSchema,
   userOpToJson,
 } from './entrypoint.js';

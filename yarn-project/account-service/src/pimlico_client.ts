@@ -1,6 +1,6 @@
 import { createLogger } from '@aztec/foundation/log';
 
-import { type PackedUserOperation, packHiLo, packPaymasterAndData } from '@oxide/l1-contracts';
+import { type PackedUserOperation, packPaymasterAndData, packU128LimbsToBytes32 } from '@oxide/l1-contracts';
 
 import { type Hex, hexToBigInt, size, slice, toHex } from 'viem';
 
@@ -52,7 +52,10 @@ export class PimlicoClient {
     const price = (await this.rpc('pimlico_getUserOperationGasPrice', [])) as {
       fast: { maxFeePerGas: Hex; maxPriorityFeePerGas: Hex };
     };
-    const gasFees = packHiLo(hexToBigInt(price.fast.maxPriorityFeePerGas), hexToBigInt(price.fast.maxFeePerGas));
+    const gasFees = packU128LimbsToBytes32(
+      hexToBigInt(price.fast.maxPriorityFeePerGas),
+      hexToBigInt(price.fast.maxFeePerGas),
+    );
     const priced: PackedUserOperation = { ...op, gasFees };
     const params: unknown[] = [toRpcUserOp(priced), ENTRY_POINT];
     if (this.config.sponsorshipPolicyId) {
@@ -69,7 +72,10 @@ export class PimlicoClient {
     };
     return {
       gasFees,
-      accountGasLimits: packHiLo(hexToBigInt(sponsored.verificationGasLimit), hexToBigInt(sponsored.callGasLimit)),
+      accountGasLimits: packU128LimbsToBytes32(
+        hexToBigInt(sponsored.verificationGasLimit),
+        hexToBigInt(sponsored.callGasLimit),
+      ),
       preVerificationGas: hexToBigInt(sponsored.preVerificationGas),
       paymasterAndData: packPaymasterAndData(
         sponsored.paymaster,
@@ -113,14 +119,14 @@ export class PimlicoClient {
   }
 }
 
-function unpackHiLo(packed: Hex): [bigint, bigint] {
+function unpackBytes32ToU128Limbs(packed: Hex): [bigint, bigint] {
   return [hexToBigInt(slice(packed, 0, 16)), hexToBigInt(slice(packed, 16, 32))];
 }
 
 /** The unpacked v0.7/v0.8 UserOperation JSON the Pimlico RPC expects. */
 function toRpcUserOp(op: PackedUserOperation): Record<string, unknown> {
-  const [verificationGasLimit, callGasLimit] = unpackHiLo(op.accountGasLimits);
-  const [maxPriorityFeePerGas, maxFeePerGas] = unpackHiLo(op.gasFees);
+  const [verificationGasLimit, callGasLimit] = unpackBytes32ToU128Limbs(op.accountGasLimits);
+  const [maxPriorityFeePerGas, maxFeePerGas] = unpackBytes32ToU128Limbs(op.gasFees);
   const rpc: Record<string, unknown> = {
     sender: op.sender,
     nonce: toHex(op.nonce),
@@ -137,7 +143,9 @@ function toRpcUserOp(op: PackedUserOperation): Record<string, unknown> {
     rpc.factoryData = size(op.initCode) > 20 ? slice(op.initCode, 20) : '0x';
   }
   if (op.paymasterAndData !== '0x') {
-    const [paymasterVerificationGasLimit, paymasterPostOpGasLimit] = unpackHiLo(slice(op.paymasterAndData, 20, 52));
+    const [paymasterVerificationGasLimit, paymasterPostOpGasLimit] = unpackBytes32ToU128Limbs(
+      slice(op.paymasterAndData, 20, 52),
+    );
     rpc.paymaster = slice(op.paymasterAndData, 0, 20);
     rpc.paymasterVerificationGasLimit = toHex(paymasterVerificationGasLimit);
     rpc.paymasterPostOpGasLimit = toHex(paymasterPostOpGasLimit);
