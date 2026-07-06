@@ -48,8 +48,6 @@ unconstrained fn withdraw_over_cap_is_rejected() {
 #[test(should_fail_with = "withdraw recipient zero")]
 unconstrained fn withdraw_zero_recipient_is_rejected() {
     let (env, token, alice, _bob) = setup();
-    let _ = env.call_private(
-        alice,
-        OxideToken::at(token).withdraw(alice, EthAddress::zero(), 1, 0, 0),
-    );
+    let _ =
+        env.call_private(alice, OxideToken::at(token).withdraw(alice, EthAddress::zero(), 1, 0, 0));
 }
