@@ -20,10 +20,6 @@ contract OxideAccountFactory {
   /// @notice Deploys the account for `bootstrap`, or returns it if already deployed. Idempotency is the
   ///         ERC-4337 factory convention: bundler simulation and estimation may call this for an existing
   ///         account and must get its address back rather than a revert.
-  ///
-  /// @dev    An account with a zero bootstrap owner could never validate a signature (its
-  ///         `_rawSignatureValidation` rejects address(0) recoveries), so reject it here instead of deploying a
-  ///         bricked account.
   function deploy(address bootstrap) external returns (address account) {
     if (bootstrap == address(0)) revert Errors.OxideAccountFactory__InvalidBootstrapOwner();
     account = predictAccountAddress(bootstrap);
