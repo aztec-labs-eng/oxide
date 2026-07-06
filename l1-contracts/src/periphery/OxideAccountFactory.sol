@@ -8,9 +8,6 @@ import {OxideAccount} from "./OxideAccount.sol";
 /// @notice Deploys each `OxideAccount` as an ERC-1167 clone of a single implementation with the bootstrap
 ///         address embedded in the clone's bytecode as an immutable arg. The CREATE2 address (salt 0) commits
 ///         to the bootstrap key while deployment pays only for the small proxy.
-///
-///         The implementation is the factory's first CREATE (its constructor deploys it at nonce 1), so
-///         clients can derive it — and every account address — offline from the factory address alone.
 contract OxideAccountFactory {
   address public immutable implementation;
 
