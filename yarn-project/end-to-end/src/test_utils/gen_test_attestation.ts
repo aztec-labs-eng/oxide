@@ -96,6 +96,37 @@ keyUsage = critical, digitalSignature, cRLSign, keyCertSign
 `;
 }
 
+/** Minimal `openssl ca` config. Signing goes through `ca` (not `x509 -req`/`req -x509`) because
+ *  only `ca` accepts an arbitrary `-startdate` on the OpenSSL 3.0 CI runners; `-not_before`
+ *  needs 3.4+. `unique_subject = no` lets the canonical-R/S retry loop re-issue the same CSR. */
+function caCnf(dir: string): string {
+  return `
+[ca]
+default_ca = ca_default
+
+[ca_default]
+database = ${dir}/index.txt
+new_certs_dir = ${dir}/newcerts
+rand_serial = yes
+unique_subject = no
+email_in_dn = no
+default_md = sha384
+policy = policy_any
+
+[policy_any]
+commonName = supplied
+`;
+}
+
+/** Set up the throwaway `openssl ca` working dir inside `work`; returns the ca config path. */
+function makeCaDir(work: string): string {
+  mkdirSync(`${work}/newcerts`);
+  writeFileSync(`${work}/index.txt`, '');
+  const cnfPath = `${work}/ca.cnf`;
+  writeFileSync(cnfPath, caCnf(work));
+  return cnfPath;
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 // Public API
 // ──────────────────────────────────────────────────────────────────────────────
@@ -207,7 +238,7 @@ export interface GenerateTestCertChainOptions {
   notBeforeMillis?: number;
 }
 
-/** Format epoch millis as an openssl ASN.1 generalized time (`YYYYMMDDHHMMSSZ`) for `-not_before`. */
+/** Format epoch millis as an openssl ASN.1 generalized time (`YYYYMMDDHHMMSSZ`) for `-startdate`. */
 function opensslNotBefore(ms: number): string {
   return new Date(ms)
     .toISOString()
@@ -233,18 +264,30 @@ export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): 
 
   const work = mkdtempSync(join(tmpdir(), 'oxide-attestation-'));
   try {
+    const caCnfPath = makeCaDir(work);
+
     // 1. Root: P-384 self-signed, BasicConstraints CA:TRUE, KeyUsage keyCertSign
     writeFileSync(`${work}/root.cnf`, ROOT_CNF);
     runOpenssl(['ecparam', '-name', 'secp384r1', '-genkey', '-noout', '-out', `${work}/root.key`]);
     // prettier-ignore
     runOpenssl([
-      'req', '-x509', '-new',
+      'req', '-new',
       '-key', `${work}/root.key`,
       '-config', `${work}/root.cnf`,
-      '-extensions', 'v3_ca',
-      '-not_before', notBefore,
-      '-days', '3650',
       '-sha384',
+      '-out', `${work}/root.csr`,
+    ]);
+    // prettier-ignore
+    runOpenssl([
+      'ca', '-batch', '-notext', '-selfsign',
+      '-config', caCnfPath,
+      '-keyfile', `${work}/root.key`,
+      '-in', `${work}/root.csr`,
+      '-extfile', `${work}/root.cnf`,
+      '-extensions', 'v3_ca',
+      '-startdate', notBefore,
+      '-days', '3650',
+      '-md', 'sha384',
       '-out', `${work}/root.pem`,
     ]);
 
@@ -269,16 +312,16 @@ export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): 
       ]);
       // prettier-ignore
       runOpensslSignCertWithCanonicalRS([
-        'x509', '-req',
+        'ca', '-batch', '-notext',
+        '-config', caCnfPath,
+        '-cert', parentPem,
+        '-keyfile', parentKey,
         '-in', `${work}/int_${i}.csr`,
-        '-CA', parentPem,
-        '-CAkey', parentKey,
-        '-CAcreateserial',
         '-extfile', cnfPath,
         '-extensions', 'v3_ca',
-        '-not_before', notBefore,
+        '-startdate', notBefore,
         '-days', '3650',
-        '-sha384',
+        '-md', 'sha384',
         '-out', `${work}/int_${i}.pem`,
       ], `${work}/int_${i}.pem`);
       cabundlePems.push(readFileSync(`${work}/int_${i}.pem`));
@@ -301,16 +344,16 @@ export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): 
     ]);
     // prettier-ignore
     runOpensslSignCertWithCanonicalRS([
-      'x509', '-req',
+      'ca', '-batch', '-notext',
+      '-config', caCnfPath,
+      '-cert', parentPem,
+      '-keyfile', parentKey,
       '-in', `${work}/leaf.csr`,
-      '-CA', parentPem,
-      '-CAkey', parentKey,
-      '-CAcreateserial',
       '-extfile', `${work}/leaf.cnf`,
       '-extensions', 'v3_leaf',
-      '-not_before', notBefore,
+      '-startdate', notBefore,
       '-days', '3650',
-      '-sha384',
+      '-md', 'sha384',
       '-out', `${work}/leaf.pem`,
     ], `${work}/leaf.pem`);
 
@@ -882,7 +925,7 @@ function runOpensslSignCertWithCanonicalRS(args: string[], outPath: string): voi
     }
   }
   throw new Error(
-    `openssl x509 -req emitted a non-48-byte R/S on every one of ${MAX_ATTEMPTS} attempts — extraordinarily unlikely; rerun the test.`,
+    `openssl ca emitted a non-48-byte R/S on every one of ${MAX_ATTEMPTS} attempts — extraordinarily unlikely; rerun the test.`,
   );
 }
 

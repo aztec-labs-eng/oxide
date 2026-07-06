@@ -115,13 +115,12 @@ test_cmd() {
     build_contract "${proj%/}"
   done
 
-  # Launch TXE
+  # Launch TXE via our wrapper (not `aztec start --txe`): it registers the ContractInstanceRegistry
+  # protocol contract the OxideToken constructor calls, which the stock TXE omits.
   export LOG_LEVEL="${LOG_LEVEL:-error}"
-  if [ -f "$AZTEC_CLI" ]; then
-    NARGO="$NARGO" BB="$BB" node --no-warnings "$AZTEC_CLI" start --txe --port 8081 &
-  else
-    "$AZTEC_BIN" start --txe --port 8081 &
-  fi
+  local txe_server="$ROOT/yarn-project/txe_server.mjs"
+  [ -f "$ROOT/yarn-project/node_modules/@aztec/txe/dest/rpc_server.js" ] || { echo "@aztec/txe not installed; run 'yarn install' in yarn-project/" >&2; exit 1; }
+  TXE_PORT=8081 node --no-warnings "$txe_server" &
   # Not `local`: the EXIT trap fires at global scope after this function returns, so a function-scoped
   # txe_pid would be unbound there under `set -u`.
   txe_pid=$!
