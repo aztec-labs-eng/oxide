@@ -169,13 +169,14 @@ export class RollupSetup {
       await cheatCodes.rollup.advanceToNextEpoch();
       // Wait for the proven tip to actually move before ending another epoch: warping while the
       // prover is mid-proof can push the proof past its submission window and prune the chain.
+      // Generous budget — a wasm epoch proof on a 2-core CI runner can take several minutes.
       await retryUntil(
         async () => {
           const p = await aztecNode.getBlockNumber('proven');
           return p >= target || p > proven;
         },
         'proven tip advance',
-        120,
+        300,
         2,
       );
     }

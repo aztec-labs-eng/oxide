@@ -115,7 +115,8 @@ jobs:
     name: "e2e: ${{ matrix.suite }}"
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The interval-mined L1 (4s blocks) makes the heavy suites take ~35-40 min; oxide_portal is the worst.
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
