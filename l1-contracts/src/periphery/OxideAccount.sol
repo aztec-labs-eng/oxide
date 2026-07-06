@@ -106,8 +106,10 @@ contract OxideAccount is Account, ERC7821 {
   ///      is false: a user-presence assertion suffices.
   function _rawSignatureValidation(bytes32 hash, bytes calldata signature) internal view override returns (bool) {
     if (authKeys.length == 0) {
+      // `tryRecover` yields address(0) on failure. The factory already checks for a zero bootstrap owner,
+      // but we additionally check here.
       (address recovered,,) = ECDSA.tryRecover(hash, signature);
-      return recovered == bootstrapOwner();
+      return recovered != address(0) && recovered == bootstrapOwner();
     }
 
     if (signature.length < 32) return false;
