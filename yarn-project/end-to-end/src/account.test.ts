@@ -1,5 +1,6 @@
 import {
   type Call,
+  EntryPointAbi,
   type PackedUserOperation,
   type R1PublicKeyArg,
   buildUserOp,
@@ -7,6 +8,7 @@ import {
   deployEntryPoint,
   deployOxideAccountFactory,
   deployOxidePaymaster,
+  encodeAccountInitCode,
   encodeAddAuthKey,
   encodeExecuteBatch,
   encodeOxidePaymasterData,
@@ -114,11 +116,22 @@ describe('account e2e', () => {
     return account;
   }
 
-  // Deploys the EntryPoint and relocates its runtime to the canonical address the account expects.
+  // Deploys the EntryPoint and relocates its runtime to the canonical address the account expects. The
+  // EntryPoint's SenderCreator (which runs `initCode`) only accepts calls from the EntryPoint address baked
+  // into it at construction, so that immutable is patched to the canonical address too.
   async function deployCanonicalEntryPoint(): Promise<void> {
     const deployed = await deployEntryPoint(deployerWallet, publicClient);
     const runtime = await publicClient.getCode({ address: deployed });
     await publicClient.request({ method: 'anvil_setCode' as any, params: [CANONICAL_ENTRY_POINT, runtime] as any });
+
+    const senderCreator = (await publicClient.readContract({
+      address: deployed,
+      abi: EntryPointAbi,
+      functionName: 'senderCreator',
+    } as any)) as Address;
+    const scRuntime = (await publicClient.getCode({ address: senderCreator }))!;
+    const patched = scRuntime.split(deployed.slice(2).toLowerCase()).join(CANONICAL_ENTRY_POINT.slice(2).toLowerCase());
+    await publicClient.request({ method: 'anvil_setCode' as any, params: [senderCreator, patched] as any });
   }
 
   // Deploys and funds a paymaster trusting `sponsor`, allow-listing `deployer` as the bundler, and funds its
@@ -136,13 +149,15 @@ describe('account e2e', () => {
   }
 
   // Builds a UserOp executing `calls` as the account, sponsored by the paymaster: `signer` signs the
-  // paymaster hash, then `signUserOpHash` signs the full userOpHash for the account.
+  // paymaster hash, then `signUserOpHash` signs the full userOpHash for the account. `initCode` deploys
+  // the account in the same op.
   async function buildSponsoredOp(
     account: Address,
     paymaster: Address,
     signer: PrivateKeyAccount,
     calls: Call[],
     signUserOpHash: (userOpHash: Hex) => Hex | Promise<Hex>,
+    initCode?: Hex,
   ): Promise<PackedUserOperation> {
     const callData = encodeExecuteBatch(calls);
     const nonce = await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT, account);
@@ -157,6 +172,7 @@ describe('account e2e', () => {
       sender: account,
       nonce,
       callData,
+      initCode,
       paymasterAndData: packPaymasterAndData(
         paymaster,
         pmGas.ver,
@@ -254,6 +270,48 @@ describe('account e2e', () => {
 
     expect(await getAccountData(publicClient, account, key)).toBe(value);
     expect(await getAccountData(publicClient, account, keccak256(toBytes('unset')))).toBe('0x');
+  });
+
+  test('deploys the account and installs the r1 key in a single sponsored UserOp via initCode', async () => {
+    await deployCanonicalEntryPoint();
+    const factory = await deployOxideAccountFactory(deployerWallet, publicClient);
+    const paymaster = await deployFundedPaymaster();
+    const r1Scalar = hashToScalar('account-r1', P256_N);
+    const r1Key = privateR1KeyToPublicKey(r1Scalar);
+
+    // The account is not deployed; the op's initCode deploys it, then the batch installs the r1 key.
+    const account = predictAccountAddressLocally(factory, bootstrap.address);
+    expect(await publicClient.getCode({ address: account })).toBeUndefined();
+
+    const userOp = await buildSponsoredOp(
+      account,
+      paymaster,
+      sponsor,
+      [addAuthKeyCall(account, r1Key)],
+      k1Sign,
+      encodeAccountInitCode(factory, bootstrap.address),
+    );
+    await handleOps(deployerWallet, publicClient, CANONICAL_ENTRY_POINT, [userOp], deployer.address, {
+      waitForReceipt: true,
+    });
+
+    expect((await getBootstrapOwner(publicClient, account)).toLowerCase()).toBe(bootstrap.address.toLowerCase());
+    expect((await getAuthKeys(publicClient, account)).length).toBe(1);
+    expect(await publicClient.getBalance({ address: account })).toBe(0n);
+
+    // Control passed straight to the r1 key: it drives the next op.
+    const backupKey = privateR1KeyToPublicKey(hashToScalar('account-r1-backup', P256_N));
+    const r1Op = await buildSponsoredOp(
+      account,
+      paymaster,
+      sponsor,
+      [addAuthKeyCall(account, backupKey)],
+      r1Sign(r1Scalar),
+    );
+    await handleOps(deployerWallet, publicClient, CANONICAL_ENTRY_POINT, [r1Op], deployer.address, {
+      waitForReceipt: true,
+    });
+    expect((await getAuthKeys(publicClient, account)).length).toBe(2);
   });
 
   test('sponsors UserOps via a verifying paymaster while the account holds no balance', async () => {

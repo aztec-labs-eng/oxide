@@ -2,7 +2,7 @@
 
 A **test-only** implementation of the three operator services behind Oxide account abstraction:
 
-- **bundler service** — deploys accounts and submits signed UserOps through the canonical ERC-4337 EntryPoint.
+- **bundler service** — submits signed UserOps through the canonical ERC-4337 EntryPoint.
 - **paymaster service** — signs the sponsorship for a UserOp that paymaster contract later verifies,
 - **domain gatekeeper service** — signs the registry domain-owner `NameClaim` that authorizes a name claim.
 
@@ -24,7 +24,6 @@ Each service is mounted under `/{name}`:
 | ------ | -------------------- | --------------------------- | ------------------------------------------------- |
 | GET    | `/health`            | —                           | `{ status }`                                      |
 | GET    | `/{service}/info`    | —                           | that service's wired contracts + operator address |
-| POST   | `/bundler/deploy`    | `{ bootstrap }`             | `{ account, deployed, deployTxHash? }`            |
 | POST   | `/bundler/bundle`    | `{ userOp }`                | `{ txHash }`                                      |
 | POST   | `/paymaster/sponsor` | `{ userOp }`                | `{ userOp, userOpHash, validUntil, validAfter }`  |
 | POST   | `/domain/sign`       | `{ nameHash, userAddress }` | `{ signature, nonce, deadline }`                  |
@@ -42,7 +41,7 @@ OXIDE_ACCOUNT_HTTP_PORT                       # default 8082
 
 # bundler
 OXIDE_ACCOUNT_FACTORY                         # OxideAccount CREATE2 factory
-OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY             # 32-byte hex — EOA that deploys/bundles
+OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY             # 32-byte hex — EOA that bundles
 
 # paymaster
 OXIDE_ACCOUNT_PAYMASTER                        # verifying paymaster contract
