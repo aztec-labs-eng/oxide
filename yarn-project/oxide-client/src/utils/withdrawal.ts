@@ -195,7 +195,7 @@ export async function computeFrozenWithdrawalWitness(
     args.node.getL2ToL1Messages(epochNumber),
     args.node.getBlock(blockNumber),
     args.node.getTxEffect(args.txHash),
-    args.node.getCheckpointsDataForEpoch(epochNumber),
+    args.node.getCheckpointsData({ epoch: epochNumber }),
   ]);
   if (messagesInEpoch.length === 0 || !block || !txEffect) {
     throw new Error('L2 -> L1 membership witness not available — epoch messages, block, or tx effect missing');
@@ -235,6 +235,9 @@ export async function computeFrozenWithdrawalWitness(
 
   return {
     epochNumber,
+    // Depth of the epoch tree `currentPath` was built against (one leaf group per checkpoint);
+    // `OUTBOX.consume` reads the root slot keyed by it.
+    numCheckpointsInEpoch: BigInt(messagesInEpoch.length),
     leafIndex: live.leafIndex,
     currentPath: live.siblingPath.toFields(),
     frozenPath: frozen.siblingPath.toFields(),
