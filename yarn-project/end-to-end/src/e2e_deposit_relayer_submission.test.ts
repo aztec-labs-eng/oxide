@@ -198,9 +198,8 @@ describe('e2e_deposit_relayer_submission', () => {
               }
             }
 
-            const l1TxStore = store.createL1TxStore();
-            for (const account of await l1TxStore.getAllAccounts()) {
-              for (const state of await l1TxStore.loadStates(account)) {
+            for (const account of await store.getAllAccounts()) {
+              for (const state of await store.loadStates(account)) {
                 if (state.status !== TxUtilsState.MINED || state.receipt?.status !== 'success') {
                   continue;
                 }
