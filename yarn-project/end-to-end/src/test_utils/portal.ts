@@ -1,6 +1,6 @@
-// A single portal instance: one set of L1 contracts (OxideTestERC20 + TEEPortal +
+// A single portal instance: one set of L1 contracts (OxideTestERC20 + OxidePortal +
 // FrozenNotes/FrozenDeposit refund verifiers), one
-// L2 `AssertedTokenContract`, and one TEE signer. Token operations delegate to `@oxide/oxide-client/operations`
+// L2 `OxideTokenContract`, and one TEE signer. Token operations delegate to `@oxide/oxide-client/operations`
 // so the production wire-up (reset_randomness_index, strict-mode capsule, BatchCall layout) is what's tested.
 import { InitialAccountData } from '@aztec/accounts/testing';
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
@@ -12,8 +12,8 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
-import { OxideTestERC20Abi, type PoolContract, type TEEPortalContract } from '@oxide/l1-contracts';
-import { AssertedTokenContract } from '@oxide/noir-contracts.js/AssertedToken';
+import { type OxidePortalContract, OxideTestERC20Abi, type PoolContract } from '@oxide/l1-contracts';
+import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
   buildProcessRefundFrozenDepositRequest,
@@ -62,14 +62,14 @@ export interface FreezeResult {
 
 /**
  * A single portal instance produced by `PortalFactory.deployPortal(...)`. Bound to one set of L1 contracts
- * (OxideTestERC20 + TEEPortal + FrozenNotes/FrozenDeposit refund verifiers), one L2 `AssertedTokenContract`,
+ * (OxideTestERC20 + OxidePortal + FrozenNotes/FrozenDeposit refund verifiers), one L2 `OxideTokenContract`,
  * and one TEE signer; uses the supplied `RollupSetup` for shared rollup/accounts/wallet/aztecNode access.
  */
 export class Portal {
   readonly frozenNotesRefundVerifierAddress: EthAddress;
   readonly frozenDepositRefundVerifierAddress: EthAddress;
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
-  readonly portal: TEEPortalContract;
+  readonly portal: OxidePortalContract;
   readonly pool: PoolContract;
   readonly subsidyManagerAddress: EthAddress;
   readonly token: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>;
@@ -85,7 +85,7 @@ export class Portal {
     private readonly rollupSetup: RollupSetup,
     l1Contracts: DeployedPortalL1Contracts,
     /** Deployed L2 token contract bound to the L1 portal. */
-    public readonly contract: AssertedTokenContract,
+    public readonly contract: OxideTokenContract,
     /** Portal identity bound at signer construction time. */
     public readonly portalContext: PortalContext,
     /** TEE signer paired with the portal, already registered on L1 and consumed on L2. */
@@ -182,7 +182,7 @@ export class Portal {
 
   /**
    * L1 finalize for the normal (non-frozen) withdraw path: fetches the L2 -> L1 outbox witness,
-   * signs the withdrawal finalization, and submits TEEPortal.withdraw.
+   * signs the withdrawal finalization, and submits OxidePortal.withdraw.
    * Caller MUST have already run `rollupSetup.waitForReceiptProven(initiation.receipt)` so the withdraw block's archive
    * is committed on L1 — otherwise the outbox witness lookup spins until it times out.
    */
@@ -194,7 +194,7 @@ export class Portal {
   /**
    * L1 finalize for the normal withdraw path, when the caller only has the burn tx hash. Reads
    * the published-withdrawal log out of the burn tx on L2, looks up the archive containing the
-   * burn checkpoint, and submits TEEPortal.withdraw via `l1Ops.withdrawPublished`. Same on-chain
+   * burn checkpoint, and submits OxidePortal.withdraw via `l1Ops.withdrawPublished`. Same on-chain
    * effect as `completeWithdraw` but exercises the path a third-party finalizer would use.
    */
   async completeWithdrawPublished(burnTxHash: TxHash, withdrawalIndex: number): Promise<void> {
@@ -257,7 +257,7 @@ export class Portal {
    * L1 finalize for the frozen withdraw path: assumes `freeze()` has already been called AND that
    * the burn block has been proven (caller is responsible for `rollupSetup.waitForReceiptProven`
    * BEFORE freezing — otherwise the freeze archive won't include the burn). Signs a frozen-withdrawal
-   * finalization against the freeze archive and submits TEEPortal.refundWithdrawal.
+   * finalization against the freeze archive and submits OxidePortal.refundWithdrawal.
    * `l1Ops.refundWithdrawal` reads the freeze archive root directly from the portal; this
    * helper only nudges the sequencer so its `resolveArchive` succeeds.
    */
@@ -291,7 +291,7 @@ export class Portal {
   /**
    * Frozen-deposit refund on the (already-frozen) L1 portal. Builds the TEE-signed finalisation
    * + Noir proof for a single L1->L2 deposit that never landed on L2 before freeze and submits
-   * `TEEPortal.refundFrozenDeposit` to refund `amount` to `l1Recipient`. Resolves the
+   * `OxidePortal.refundFrozenDeposit` to refund `amount` to `l1Recipient`. Resolves the
    * `l2Recipient`'s address preimage + master tagging secret key from `initialFundedAccounts` for
    * the second-factor Schnorr signature the circuit verifies under `tpk_m`.
    */

@@ -1,4 +1,4 @@
-// Portal-side gas costs for the Oxide TEEPortal and its SubsidyManager, measured in
+// Portal-side gas costs for the Oxide OxidePortal and its SubsidyManager, measured in
 // l1-contracts/test/periphery/Pool.gas.t.sol.
 
 // `withdraw` operation gas is split so the path-dependent part is computed per job:

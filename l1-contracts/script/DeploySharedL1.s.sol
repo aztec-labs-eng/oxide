@@ -18,7 +18,7 @@ import {ICertManager} from "@nitro-validator/ICertManager.sol";
  *
  * @dev These three are version-independent (they validate AWS Nitro attestations and bridge an ERC20,
  *      neither of which is tied to a rollup version), so all versions share one set. The per-version
- *      tuple — escape-door verifiers, TEEPortal, L2 token — is deployed separately from each oxide
+ *      tuple — escape-door verifiers, OxidePortal, L2 token — is deployed separately from each oxide
  *      version branch and reads these addresses back from SSM.
  *
  *      `CertManager` is the Jacobian-path fork: the AWS Nitro root is baked into its constructor as

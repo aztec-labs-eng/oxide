@@ -9,7 +9,7 @@ import {
 } from '@aztec/stdlib/messaging';
 import type { TxHash, TxReceipt } from '@aztec/stdlib/tx';
 
-import type { TEEPortalContract } from '@oxide/l1-contracts';
+import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 import type {
   K1NoteSignature,
@@ -111,7 +111,7 @@ export async function fromPublished(
  * is only available after the burn's epoch lands in the rollup's outbox).
  */
 export async function computeWithdrawalWitness(
-  portal: TEEPortalContract,
+  portal: OxidePortalContract,
   args: {
     node: AztecNode;
     l2Token: AztecAddress;
@@ -156,7 +156,7 @@ export async function computeWithdrawalWitness(
  *  - `frozenPath`: against `epochOutHashAtFreezeTime`, the out hash the portal pinned at freeze.
  */
 export async function computeFrozenWithdrawalWitness(
-  portal: TEEPortalContract,
+  portal: OxidePortalContract,
   args: {
     node: AztecNode;
     l2Token: AztecAddress;
@@ -242,8 +242,8 @@ export async function computeFrozenWithdrawalWitness(
  * Build the anchor + ancestry-effects witness the TEE needs to sign the withdrawal finalisation,
  * then sign it. After signing, verifies the TEE's message hash matches what an L1 verifier will
  * recompute from `(l2Token, portal, l1Recipient, amount)` — a mismatch means the inputs were
- * inconsistent and the on-chain call would revert. The same digest covers both `TEEPortal.withdraw`
- * and `TEEPortal.refundWithdrawal`; only the archive root differs (caller's responsibility).
+ * inconsistent and the on-chain call would revert. The same digest covers both `OxidePortal.withdraw`
+ * and `OxidePortal.refundWithdrawal`; only the archive root differs (caller's responsibility).
  */
 export async function signWithdrawFinalization(
   { portal, node, signer, l2Token }: L1SubmitContext,

@@ -166,7 +166,7 @@ export const ArchivedTxEffectsHintsSchema = zodFor<ArchivedTxEffectsHints>()(
 
 /**
  * Secp256k1 ECDSA signature `(r, s)` split into two big-endian 128-bit halves apiece, matching
- * `k1_verify::Signature` in `asserted_token_contract`. Each half is carried as an `Fr` whose value
+ * `k1_verify::Signature` in `oxide_token_contract`. Each half is carried as an `Fr` whose value
  * is bounded to `[0, 2^128)`, so it serialises into one Noir `u128` field per slot.
  */
 export interface K1NoteSignature {
@@ -398,7 +398,7 @@ export interface WithdrawalFinalizationOutput {
   withdrawalId: Buffer32;
   /** L2->L1 message hash for the withdrawal, same value L1 rebuilds from the withdraw params. */
   messageHash: Fr;
-  /** 32-byte ECDSA preimage hash `TEEPortal.withdraw` recomputes. */
+  /** 32-byte ECDSA preimage hash `OxidePortal.withdraw` recomputes. */
   finalDigest: Buffer32;
   /** ECDSA signature the portal recovers. */
   signature: Signature;
@@ -471,11 +471,11 @@ export const FrozenNotesRefundFinalizationInputSchema = zodFor<FrozenNotesRefund
 );
 
 export interface FrozenNotesRefundFinalizationOutput {
-  /** Active source nullifiers to pass to `TEEPortal.refundFrozenNotes`. */
+  /** Active source nullifiers to pass to `OxidePortal.refundFrozenNotes`. */
   nullifiers: Fr[];
   /** Public inputs signed for L1 and passed to the Noir verifier. */
   publicInputs: Fr[];
-  /** 32-byte ECDSA preimage hash `TEEPortal.refundFrozenNotes` recomputes. */
+  /** 32-byte ECDSA preimage hash `OxidePortal.refundFrozenNotes` recomputes. */
   finalDigest: Buffer32;
   /** ECDSA signature the portal recovers. */
   signature: Signature;
@@ -547,7 +547,7 @@ export interface FrozenDepositRefundFinalizationOutput {
   siloedNullifier: Fr;
   /** Public inputs the L1 verifier receives. */
   publicInputs: Fr[];
-  /** 32-byte ECDSA preimage hash `TEEPortal.refundFrozenDeposit` recomputes. */
+  /** 32-byte ECDSA preimage hash `OxidePortal.refundFrozenDeposit` recomputes. */
   finalDigest: Buffer32;
   /** ECDSA signature the portal recovers. */
   signature: Signature;
@@ -680,8 +680,8 @@ export interface TeeSigner {
   readonly encryptionPublicKey: P256PublicKey;
 
   signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput>;
-  /** Sign the L1 finalization digest for a withdrawal. Drives both `TEEPortal.withdraw` (when
-   *  `archiveRoot` is the rollup's current proven archive) and `TEEPortal.refundWithdrawal`
+  /** Sign the L1 finalization digest for a withdrawal. Drives both `OxidePortal.withdraw` (when
+   *  `archiveRoot` is the rollup's current proven archive) and `OxidePortal.refundWithdrawal`
    *  (when `archiveRoot` is the freeze archive) — the digest shape is identical, only the caller
    *  changes which archive root they bind. */
   signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput>;

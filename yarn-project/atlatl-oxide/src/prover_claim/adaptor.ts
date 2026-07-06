@@ -1,9 +1,9 @@
 import { RollupContract } from '@aztec/ethereum/contracts';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
-import { TEEPortalAbi } from '@oxide/l1-contracts';
+import { OxidePortalAbi } from '@oxide/l1-contracts';
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { ProverClaim } from '@oxide/l1-contracts/pool.js';
-import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
 import { buildProverClaim } from '@oxide/oxide-client/atlatl/prover_claim.js';
 import { extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
@@ -21,12 +21,12 @@ import { type Hex, getAbiItem, toFunctionSelector } from 'viem';
 
 import { estimateProverClaimOperationGas } from './gas_model.js';
 
-const WITHDRAW_OPERATION_SELECTOR: Hex = toFunctionSelector(getAbiItem({ abi: TEEPortalAbi, name: 'withdraw' }));
+const WITHDRAW_OPERATION_SELECTOR: Hex = toFunctionSelector(getAbiItem({ abi: OxidePortalAbi, name: 'withdraw' }));
 
 /** Dependencies needed to assemble submittable claims (the claim-collector path). */
 export interface ProverClaimAdaptorDeps {
   node: AztecNode;
-  portal: TEEPortalContract;
+  portal: OxidePortalContract;
   rollup: RollupContract;
   signer: TeeSigner;
 }

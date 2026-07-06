@@ -6,19 +6,19 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 
 import {
+  OxidePortalContract,
   OxideTestERC20Abi,
   OxideTestERC20Bytecode,
   PoolContract,
-  TEEPortalContract,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
+  deployOxidePortal,
   deployPool,
   deploySubsidyManager,
-  deployTeePortal,
   deployUnprocessedDepositRefundVerifier,
 } from '@oxide/l1-contracts';
-import { AssertedTokenContract } from '@oxide/noir-contracts.js/AssertedToken';
+import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
@@ -35,7 +35,7 @@ import type { RollupSetup } from './rollup_setup.js';
 /**
  * Deploys the OxideTestERC20 used as the portal's underlying L1 asset and mints `mintAmount` to `recipient`.
  * Skips the mint step when `mintAmount` is 0n. The caller is responsible for any subsequent `approve`
- * once the spender (typically the TEEPortal) has been deployed.
+ * once the spender (typically the OxidePortal) has been deployed.
  */
 async function deployTestToken(
   l1Client: ExtendedViemWalletClient,
@@ -83,8 +83,8 @@ export interface DeployedPortalL1Contracts {
   frozenNotesRefundVerifierAddress: EthAddress;
   frozenDepositRefundVerifierAddress: EthAddress;
   unprocessedDepositRefundVerifierAddress: EthAddress;
-  /** High-level wrapper around the deployed `TEEPortal`. */
-  portal: TEEPortalContract;
+  /** High-level wrapper around the deployed `OxidePortal`. */
+  portal: OxidePortalContract;
   /** High-level wrapper around the deployed `Pool`. Already has the Portal registered. */
   pool: PoolContract;
   subsidyManagerAddress: EthAddress;
@@ -93,7 +93,7 @@ export interface DeployedPortalL1Contracts {
 
 /**
  * Produces independent portals on top of a shared `RollupSetup`. Each portal has its own L1 deployments
- * (OxideTestERC20, Refund HonkVerifier, TEEPortal), its own L2 `AssertedTokenContract`,
+ * (OxideTestERC20, Refund HonkVerifier, OxidePortal), its own L2 `OxideTokenContract`,
  * and its own TEE signer; portals share the rollup, accounts, wallet, and aztecNode owned by the
  * `RollupSetup`.
  *
@@ -122,8 +122,8 @@ export class PortalFactory {
 
   /**
    * Deploys a fresh, fully-initialised portal against the shared environment:
-   *   1. Deploys L1 portal contracts (OxideTestERC20, real Refund HonkVerifier, TEEPortal).
-   *   2. Deploys the L2 `AssertedTokenContract` bound to the freshly-deployed portal.
+   *   1. Deploys L1 portal contracts (OxideTestERC20, real Refund HonkVerifier, OxidePortal).
+   *   2. Deploys the L2 `OxideTokenContract` bound to the freshly-deployed portal.
    *   3. Calls `portal.initialize` with the L2 portal address.
    *   4. Constructs a fresh TEE signer, registers it on L1 (`portal.registerTee`), waits for the L1 -> L2
    *      message to be indexed, and consumes it on L2 (`consume_signer_registration`).
@@ -207,7 +207,7 @@ export class PortalFactory {
     const pcr0 = fixture.summary.pcr0;
 
     logger.info(
-      'Deploying L1 contracts (TestCertManager, real NitroValidator, FrozenNotes + FrozenDeposit + UnprocessedDeposit refund verifiers, TEEPortal)',
+      'Deploying L1 contracts (TestCertManager, real NitroValidator, FrozenNotes + FrozenDeposit + UnprocessedDeposit refund verifiers, OxidePortal)',
     );
     const certManagerAddress = await deployTestCertManager(l1Client, fixture.rootArgs);
     const nitroValidatorAddress = await deployNitroValidator(l1Client, certManagerAddress);
@@ -218,7 +218,7 @@ export class PortalFactory {
 
     const owner = EthAddress.fromString(l1Client.account.address);
     const poolAddress = await deployPool(l1Client, EthAddress.fromString(rollupAddress.toString()), owner);
-    const portal = await deployTeePortal(l1Client, {
+    const portal = await deployOxidePortal(l1Client, {
       owner,
       pool: poolAddress,
       certManager: certManagerAddress,
@@ -245,17 +245,11 @@ export class PortalFactory {
     await pool.registerPortal(portal.address, { waitForReceipt: true });
     logger.info(`Registered portal ${portal.address} on pool ${pool.address}`);
 
-    logger.info('Deploying L2 AssertedTokenContract bound to the L1 portal');
-    const { contract } = await AssertedTokenContract.deploy(
-      context.wallet,
-      portal.address,
-      'AssertedToken',
-      'ATK',
-      6,
-    ).send({
+    logger.info('Deploying L2 OxideTokenContract bound to the L1 portal');
+    const { contract } = await OxideTokenContract.deploy(context.wallet, portal.address, 'OxideToken', 'ATK', 6).send({
       from: deployer,
     });
-    logger.info(`AssertedTokenContract deployed at ${contract.address}`);
+    logger.info(`OxideTokenContract deployed at ${contract.address}`);
 
     logger.info('Initializing portal with the L2 portal address');
     await portal.initialize(contract.address.toField(), { waitForReceipt: true });

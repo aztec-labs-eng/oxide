@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import {
   ClaimPolicy,
@@ -14,7 +14,7 @@ import { ProverClaimAdaptor, ProverClaimAdaptorDeps, ProverClaimDiscoveryAdaptor
 import { gasModel as defaultGasModel } from './gas_model.js';
 
 export interface CreatePortalConfigOptions {
-  portal: TEEPortalContract;
+  portal: OxidePortalContract;
   subsidyManager: EthAddress;
   /** Overrides for the default prover-claim gas model. */
   gasModel?: Partial<ProverPortalGasModel>;

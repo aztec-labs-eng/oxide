@@ -378,7 +378,7 @@ describe('e2e_frozen_notes_refund', () => {
   describe('refund from portal B', () => {
     beforeAll(async () => {
       // Freeze portal B.
-      logger.info(`Freezing TEEPortal at ${portalB.portal.address}`);
+      logger.info(`Freezing OxidePortal at ${portalB.portal.address}`);
       const frozenArchiveRoot = await portalB.freeze();
 
       // The archive should match the one portal A froze to in the previous test.
@@ -467,7 +467,7 @@ describe('e2e_frozen_notes_refund', () => {
         // Stash the proof for the verifier-rejection test below.
         bobProofForPortalB = proof;
 
-        logger.info('Submitting TEEPortal.refundFrozenNotes with real proof + verifier');
+        logger.info('Submitting OxidePortal.refundFrozenNotes with real proof + verifier');
         await submitFrozenNotesRefund(portalB, BOB_L1_RECIPIENT, amount, finalization, proof);
 
         expect(await portalB.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(amount);
@@ -528,7 +528,7 @@ describe('e2e_frozen_notes_refund', () => {
         // For a clean public-inputs mismatch the verifier reverts internally with `SumcheckFailed()`
         // (selector `0x9fc3a218`) instead of returning false, so that error bubbles up through the
         // require rather than the portal's `InvalidFrozenNotesRefundProof()` wrapper. The selector isn't
-        // on TEEPortal's ABI, so viem surfaces it as raw bytes — match either form.
+        // on OxidePortal's ABI, so viem surfaces it as raw bytes — match either form.
         const aliceAmount = ALICE_DEPOSIT_AMOUNT_B - TRANSFER_AMOUNT;
         const { finalization } = await buildWithdrawalProof(portalB, alice, ALICE_L1_RECIPIENT, {
           expectedAmount: aliceAmount,

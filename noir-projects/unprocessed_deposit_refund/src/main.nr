@@ -6,7 +6,7 @@ use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 
 use schnorr::assert_valid_signature;
 
-use asserted_token_lib::content_hash::get_claim_content_hash;
+use oxide_token_lib::content_hash::get_claim_content_hash;
 use aztec::{
     hash::{compute_l1_to_l2_message_hash, compute_l1_to_l2_message_nullifier, compute_secret_hash},
     protocol::{
@@ -37,7 +37,7 @@ fn main(
     message_hash: pub Field,
     message_leaf_index: pub Field,
     // ===== Private inputs =====
-    // Can be private as we trust TEEPortal to not create a message for a different L2 token.
+    // Can be private as we trust OxidePortal to not create a message for a different L2 token.
     l2_token: AztecAddress,
     // Tip of the chain at the time of `frozen_archive`.
     block_header: BlockHeader,
@@ -74,7 +74,7 @@ fn main(
 
     // 2. VERIFYING L2_RECIPIENT SIGNATURE
 
-    // 2.1 Recompute the L1->L2 deposit message exactly as `TEEPortal.sol::deposit` did and assert it matches
+    // 2.1 Recompute the L1->L2 deposit message exactly as `OxidePortal.sol::deposit` did and assert it matches
     //    the public-input `message_hash`.
     // TODO(GK-759): Restore nullifier unlinkability.
     let content_hash = get_claim_content_hash(message_secret, l2_recipient, amount);
@@ -110,7 +110,7 @@ fn main(
 
     // 3. RETURN THE SILOED CLAIM NULLIFIER
     //
-    // 3.1 We could use the message hash directly as the TEEPortal nullifier, but computing the siloed message
+    // 3.1 We could use the message hash directly as the OxidePortal nullifier, but computing the siloed message
     // nullifier and sharing the nullifier set with the frozen-deposit path acts as a secondary check that the two
     // paths cannot double-spend the same deposit.
     let inner_nullifier = compute_l1_to_l2_message_nullifier(message_hash, PORTAL_CONSTANT_SECRET);

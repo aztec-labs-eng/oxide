@@ -30,14 +30,14 @@ interface INitroValidator {
   function verifyAttestationHash(bytes calldata attestationTbs) external returns (bytes32 attestationTbsKeccak);
 
   /// @notice Pre-stage the COSE-Sign1 signature verify, using the SHA-384 hash that was staged in
-  ///         a prior `verifyAttestationHash` tx. See `verifyTeeAttestationSig` on TEEPortal.
+  ///         a prior `verifyAttestationHash` tx. See `verifyTeeAttestationSig` on OxidePortal.
   function verifyAttestationSignature(bytes32 attestationTbsKeccak, bytes calldata signature, bytes32 leafCertHash)
     external;
 }
 
 /**
  * @title TEERegistrationLib
- * @notice Encapsulates the entire TEE registration pipeline used by the Oxide TEEPortal — Nitro
+ * @notice Encapsulates the entire TEE registration pipeline used by the Oxide OxidePortal — Nitro
  *         attestation parsing/verification, PCR0 allow-list maintenance, CA cert staging, and the
  *         storage write + L2 mirror message that records a binding.
  *
@@ -163,7 +163,7 @@ library TEERegistrationLib {
     emit TEEClientCertVerified(certHash, _parentCertHash);
   }
 
-  /// @notice Stage 1 of the attestation pre-verify: SHA-384(TBS). See TEEPortal.
+  /// @notice Stage 1 of the attestation pre-verify: SHA-384(TBS). See OxidePortal.
   function verifyAttestationHash(INitroValidator _validator, bytes calldata _attestationTbs)
     internal
     returns (bytes32 attestationTbsKeccak)
@@ -172,7 +172,7 @@ library TEERegistrationLib {
     emit TEEAttestationHashStaged(attestationTbsKeccak);
   }
 
-  /// @notice Stage 2 of the attestation pre-verify: ECDSA against the staged hash. See TEEPortal.
+  /// @notice Stage 2 of the attestation pre-verify: ECDSA against the staged hash. See OxidePortal.
   function verifyAttestationSig(
     INitroValidator _validator,
     bytes32 _attestationTbsKeccak,

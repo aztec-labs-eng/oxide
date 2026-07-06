@@ -8,7 +8,7 @@ use std::embedded_curve_ops::{
 
 use schnorr::assert_valid_signature;
 
-use asserted_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
+use oxide_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
 use aztec::protocol::{
     abis::{block_header::BlockHeader, nullifier_leaf_preimage::NullifierLeafPreimage},
     address::{AztecAddress, EthAddress, PartialAddress},

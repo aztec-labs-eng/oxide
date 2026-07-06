@@ -29,7 +29,7 @@ The Linear MCP tool to call is `mcp__linear-server__save_issue`. Notable fields:
 Use these defaults silently when:
 
 - The user says "create a Linear issue for X" or "file a ticket" while working in the oxide repo.
-- The work being described is part of the oxide product (TEE portal, Nitro enclave, deploy pipeline, contracts, frontends).
+- The work being described is part of the oxide product (Oxide portal, Nitro enclave, deploy pipeline, contracts, frontends).
 
 Re-query before defaulting when:
 

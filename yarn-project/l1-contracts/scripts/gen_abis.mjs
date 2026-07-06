@@ -21,7 +21,7 @@ const FOUNDRY_OUT = join(L1_CONTRACTS, 'out');
 // Map `<sym>` to its source artifact JSON. `<sym>` becomes `<sym>Abi` / `<sym>Bytecode` exports
 // in a generated `<sym>.ts` file under `src/abis/`.
 const TARGETS = {
-  TEEPortal:          { root: FOUNDRY_OUT, rel: 'TEEPortal.sol/TEEPortal.json' },
+  OxidePortal:          { root: FOUNDRY_OUT, rel: 'OxidePortal.sol/OxidePortal.json' },
   Pool:               { root: FOUNDRY_OUT, rel: 'Pool.sol/Pool.json' },
   FirstProverProofSubmitter: {
     root: FOUNDRY_OUT,

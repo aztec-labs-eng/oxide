@@ -4,7 +4,7 @@ name: ci-forge
 #   1. `forge test -vvv` — correctness, no coverage instrumentation, all
 #      gas-regression guards intact.
 #   2. `forge coverage --report lcov` — measurement, with FORGE_COVERAGE=1
-#      set so the two gas-asserting tests in `TEEPortal.registerTee.t.sol`
+#      set so the two gas-asserting tests in `OxidePortal.registerTee.t.sol`
 #      skip their gas bounds (coverage instrumentation inflates gas ~3-4×
 #      and would otherwise fail those asserts). lcov is filtered to
 #      `src/core/**` (excluding the vendored attestation forks) and gated at 80%.
@@ -60,7 +60,7 @@ jobs:
 
       - name: Build noir circuits (produce vks)
         # `l1-contracts/bootstrap.sh generate` needs each vk to write the matching
-        # `src/generated/*Verifier.sol`. The contract suite imports those files (TEEPortal
+        # `src/generated/*Verifier.sol`. The contract suite imports those files (OxidePortal
         # links the refund verifiers; the registry links the resolver verifier), so they
         # must exist before forge build/test.
         run: ./noir-projects/bootstrap.sh frozen_notes_refund frozen_deposit_refund unprocessed_deposit_refund resolver_circuit
@@ -82,7 +82,7 @@ jobs:
       - name: forge test
         working-directory: l1-contracts
         # Plain `forge test` — no coverage instrumentation, gas guards in
-        # TEEPortal.registerTee.t.sol still enforce their bounds.
+        # OxidePortal.registerTee.t.sol still enforce their bounds.
         run: forge test -vvv
 
       - name: forge coverage (lcov)
@@ -90,7 +90,7 @@ jobs:
         env:
           # Suppresses gas-regression guards in tests that would otherwise
           # fail under coverage instrumentation (see comment in
-          # TEEPortal.registerTee.t.sol). Correctness assertions still run.
+          # OxidePortal.registerTee.t.sol). Correctness assertions still run.
           FORGE_COVERAGE: "1"
         # Exclude bench tests — not coverage-meaningful, add wall-clock. Skip periphery from the
         # coverage compile: the gate only measures src/core, and the registry's @oz5 WebAuthn

@@ -7,7 +7,7 @@ import { FrozenNotesRefundVerifierAbi, FrozenNotesRefundVerifierBytecode } from 
 /**
  * Deploys the auto-generated Honk verifier specialised for the
  * `frozen_notes_refund` circuit. This is the verifier the portal calls from
- * `refundFrozenNotes`; pass its address as `frozenNotesRefundVerifier` in the TEEPortal constructor.
+ * `refundFrozenNotes`; pass its address as `frozenNotesRefundVerifier` in the OxidePortal constructor.
  */
 export async function deployFrozenNotesRefundVerifier(client: ExtendedViemWalletClient): Promise<EthAddress> {
   const { address } = await deployL1Contract(client, FrozenNotesRefundVerifierAbi, FrozenNotesRefundVerifierBytecode);

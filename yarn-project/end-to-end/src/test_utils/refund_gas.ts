@@ -2,11 +2,11 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 
-import { TEEPortalAbi } from '@oxide/l1-contracts';
+import { OxidePortalAbi } from '@oxide/l1-contracts';
 
 import { getAbiItem } from 'viem';
 
-const WITHDRAW_FROM_AZTEC_EVENT = getAbiItem({ abi: TEEPortalAbi, name: 'WithdrawFromAztec' });
+const WITHDRAW_FROM_AZTEC_EVENT = getAbiItem({ abi: OxidePortalAbi, name: 'WithdrawFromAztec' });
 
 /**
  * Captures the actual L1 gas of a refund tx that ran the REAL refund Honk verifier.

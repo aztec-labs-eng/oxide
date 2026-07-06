@@ -99,7 +99,7 @@ export function buildWithdrawalFinalDigest(input: {
 // Refund digest builders.
 //
 // The public-input arrays below are baked-in three places that must agree byte-for-byte: this
-// builder, the `TEEPortal.withdraw{FrozenNotes,FrozenDeposit}` Solidity code that rebuilds
+// builder, the `OxidePortal.withdraw{FrozenNotes,FrozenDeposit}` Solidity code that rebuilds
 // publicInputs at finalization, and the Noir circuit's `pub` parameter ordering. The digest is
 // `sha256(domain_byte || publicInputs)` — same domain byte the L1 portal prepends.
 // ---------------------------------------------------------------------------

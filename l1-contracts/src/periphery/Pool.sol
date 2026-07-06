@@ -13,7 +13,7 @@ import {IDepositPool} from "./interfaces/IDepositPool.sol";
 import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 import {IFirstProverCapture} from "./interfaces/IFirstProverCapture.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
-import {ITEEPortalDeposit} from "@core/interfaces/ITEEPortalDeposit.sol";
+import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {ProverClaimLib} from "./ProverClaimLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 
@@ -141,7 +141,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     require(depositFeeStore != address(0), Errors.Pool__MissingDepositFeeStore());
 
     IERC20 erc20 = IERC20(token);
-    ITEEPortalDeposit portal = ITEEPortalDeposit(address($portalFor[erc20]));
+    IOxidePortalDeposit portal = IOxidePortalDeposit(address($portalFor[erc20]));
     require(address(portal) != address(0), Errors.Pool__NoPortalForToken(token));
 
     uint256 fee = IDepositFeeStore(depositFeeStore).depositFee(erc20);

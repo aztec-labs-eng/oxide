@@ -2,7 +2,7 @@ import type { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
 import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
-import { TEEPortalAbi } from '@oxide/l1-contracts';
+import { OxidePortalAbi } from '@oxide/l1-contracts';
 import type { ProcessWithdrawalRequest, RewardContext } from '@oxide/l1-contracts/pool.js';
 
 import { type Hex, encodeAbiParameters, getAbiItem, toFunctionSelector } from 'viem';
@@ -14,13 +14,13 @@ import type { NullificationEffectData, SpendMetadataResolver } from '../token_op
 import type { L1SubmitContext } from '../types.js';
 import { buildUnprocessedDepositRefundProof } from '../unprocessed_deposit.js';
 
-const FROZEN_NOTES_REFUND_ABI_ITEM = getAbiItem({ abi: TEEPortalAbi, name: 'refundFrozenNotes' });
+const FROZEN_NOTES_REFUND_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'refundFrozenNotes' });
 const FROZEN_NOTES_REFUND_SELECTOR = toFunctionSelector(FROZEN_NOTES_REFUND_ABI_ITEM);
 
-const FROZEN_DEPOSIT_REFUND_ABI_ITEM = getAbiItem({ abi: TEEPortalAbi, name: 'refundFrozenDeposit' });
+const FROZEN_DEPOSIT_REFUND_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'refundFrozenDeposit' });
 const FROZEN_DEPOSIT_REFUND_SELECTOR = toFunctionSelector(FROZEN_DEPOSIT_REFUND_ABI_ITEM);
 
-const UNPROCESSED_DEPOSIT_REFUND_ABI_ITEM = getAbiItem({ abi: TEEPortalAbi, name: 'refundUnprocessedDeposit' });
+const UNPROCESSED_DEPOSIT_REFUND_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'refundUnprocessedDeposit' });
 const UNPROCESSED_DEPOSIT_REFUND_SELECTOR = toFunctionSelector(UNPROCESSED_DEPOSIT_REFUND_ABI_ITEM);
 
 export async function buildProcessRefundFrozenNotesRequest(
