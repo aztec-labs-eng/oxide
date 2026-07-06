@@ -472,8 +472,9 @@ module "etherscan_api_key" {
 # ---------- Off-chain service signer keys + accounts ----------
 #
 # The per-env service deploy reads these and writes them into /etc/default/<svc>.
-# account-service: domain-owner-key (signs NameClaim authorizations),
-# paymaster-signer-key (signs sponsorships), bundler-key (broadcasts bundles).
+# account-service: domain-owner-key (signs NameClaim authorizations), optional
+# Pimlico credentials (switch paymaster + bundler to Pimlico), and the self-mode
+# paymaster-signer-key / bundler-key fallback.
 # resolver-service: resolver-record-owner-key (L1 EOA owning the resolver record),
 # resolver-circuit-key (the circuit resolverPrivateKey whose pubkey is registered),
 # resolver-l2-account (JSON {secret,salt} for the L2 publishing account).
@@ -482,6 +483,24 @@ module "domain_owner_key" {
   source      = "../modules/secrets"
   name        = "${local.secrets_prefix}/domain-owner-key"
   description = "account-service domain owner EOA private key. 32-byte hex. Signs registry NameClaim authorizations. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = module.app_kms.arn
+
+  allowed_reader_arns = [local.deploy_role_arn]
+}
+
+module "pimlico_api_key" {
+  source      = "../modules/secrets"
+  name        = "${local.secrets_prefix}/pimlico-api-key"
+  description = "Optional Pimlico API key. When populated, account-service uses Pimlico for both verifying-paymaster sponsorship and bundling. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = module.app_kms.arn
+
+  allowed_reader_arns = [local.deploy_role_arn]
+}
+
+module "pimlico_sponsorship_policy_id" {
+  source      = "../modules/secrets"
+  name        = "${local.secrets_prefix}/pimlico-sponsorship-policy-id"
+  description = "Optional Pimlico sponsorship policy id. Used only when pimlico-api-key is populated. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
 
   allowed_reader_arns = [local.deploy_role_arn]
