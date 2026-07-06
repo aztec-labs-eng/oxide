@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 
 import { estimateDepositReward, evaluateProfit } from './profitability.js';
 
@@ -10,16 +10,18 @@ const FEE_STORE = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
 
 function fakeClient(opts: { fee?: bigint; subsidy?: bigint }) {
+  const readContract = jest.fn(({ functionName }: { functionName: string }) => {
+    if (functionName === 'depositFee') {
+      return Promise.resolve(opts.fee ?? 0n);
+    }
+    if (functionName === 'depositSubsidy') {
+      return Promise.resolve(opts.subsidy ?? 0n);
+    }
+    throw new Error(`unexpected readContract ${functionName}`);
+  });
+
   return {
-    readContract: ({ functionName }: { functionName: string }) => {
-      if (functionName === 'depositFee') {
-        return Promise.resolve(opts.fee ?? 0n);
-      }
-      if (functionName === 'depositSubsidy') {
-        return Promise.resolve(opts.subsidy ?? 0n);
-      }
-      throw new Error(`unexpected readContract ${functionName}`);
-    },
+    readContract,
   } as any;
 }
 
@@ -37,15 +39,16 @@ describe('estimateDepositReward', () => {
   });
 
   it('treats a missing subsidy manager as zero subsidy', async () => {
+    const client = fakeClient({ fee: 3n, subsidy: 2n });
     const result = await estimateDepositReward({
-      publicClient: fakeClient({ fee: 3n, subsidy: 2n }),
+      publicClient: client,
       token: TOKEN,
       portal: PORTAL,
       depositFeeStore: FEE_STORE,
-      subsidyManager: EthAddress.ZERO,
     });
 
     expect(result).toEqual({ token: TOKEN, fee: 3n, subsidy: 0n, reward: 3n });
+    expect(client.readContract).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -53,7 +56,7 @@ describe('evaluateProfit', () => {
   const base = {
     gasCostValue: 1_000_000n,
     maxFeePerGas: 10n,
-    allowUnprofitable: false,
+    allowUnprofitable: false as const,
   };
 
   it('rejects a zero-reward sweep that cannot cover gas', () => {
@@ -82,16 +85,13 @@ describe('evaluateProfit', () => {
   });
 
   it('submits anyway when allowUnprofitable is set', () => {
-    const result = evaluateProfit({ ...base, rewardValue: 0n, minProfit: 0n, allowUnprofitable: true });
-    expect(result.ok).toBe(true);
+    const result = evaluateProfit({ maxFeePerGas: 10n, allowUnprofitable: true });
+    expect(result).toEqual({ ok: true });
   });
 
   it('defers when maxFeePerGas exceeds the cap', () => {
     const result = evaluateProfit({
-      ...base,
       maxFeePerGas: 100n,
-      rewardValue: 0n,
-      minProfit: 0n,
       allowUnprofitable: true,
       maxFeePerGasCap: 50n,
     });

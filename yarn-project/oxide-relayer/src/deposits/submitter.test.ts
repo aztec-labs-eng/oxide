@@ -392,6 +392,42 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
+  it('submits allow-unprofitable sweeps without reward pricing', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const client = fakeClient();
+      const l1 = fakeL1TxUtilsAndStore();
+      const priceOracle = {
+        getGasCost: jest.fn((_gas: bigint) => Promise.reject(new Error('unused'))),
+        getNativeTokenPrice: jest.fn((_value: bigint) => Promise.reject(new Error('unused'))),
+        getTokenPrice: jest.fn((_token: EthAddress, _value: bigint) => Promise.reject(new Error('unused'))),
+      };
+
+      const summary = await makeSubmitter(store, { client, l1, priceOracle }).runOnce();
+
+      expect(summary.submitted).toBe(1);
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+      expect(priceOracle.getNativeTokenPrice).not.toHaveBeenCalled();
+      expect(priceOracle.getTokenPrice).not.toHaveBeenCalled();
+      expect(client.readContract).not.toHaveBeenCalledWith(expect.objectContaining({ functionName: 'depositFee' }));
+    });
+  });
+
+  it('still enforces the max fee cap when allow-unprofitable is set', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const l1 = fakeL1TxUtilsAndStore({ gasPrice: { maxFeePerGas: 100n, maxPriorityFeePerGas: 1n } });
+      const config = makeConfig({ allowUnprofitable: true, maxFeePerGas: 50n });
+
+      const summary = await makeSubmitter(store, { l1, config }).runOnce();
+
+      expect(summary.deferred).toBe(1);
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
+      const target = await store.getPendingSIPASweep(SWEEP_TARGET);
+      expect(target?.lastReason).toBe('gas_too_high');
+    });
+  });
+
   it('submits when the sender-funded deposit fee covers oracle-priced gas', async () => {
     await withStore(async store => {
       await seedTarget(store);

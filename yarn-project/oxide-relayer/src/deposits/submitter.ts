@@ -142,23 +142,31 @@ export class DepositSweepSubmitter {
     let profit: ProfitEvaluation;
     try {
       gasPrice = await this.gasPrice();
-      const { reward } = await estimateDepositReward({
-        publicClient: this.deps.publicClient,
-        token: this.deps.token,
-        portal: this.deps.portal,
-        depositFeeStore: known.depositFeeStore,
-        subsidyManager: this.subsidyManagerAddress(),
-      });
-      const gasCostValue = await this.deps.priceOracle.getNativeTokenPrice(gasLimit * gasPrice.maxFeePerGas);
-      const rewardValue = await this.deps.priceOracle.getTokenPrice(this.deps.token, reward);
-      profit = evaluateProfit({
-        rewardValue,
-        gasCostValue,
-        maxFeePerGas: gasPrice.maxFeePerGas,
-        minProfit: this.deps.config.minProfit,
-        allowUnprofitable: this.deps.config.allowUnprofitable,
-        maxFeePerGasCap: this.deps.config.maxFeePerGas,
-      });
+      if (this.deps.config.allowUnprofitable) {
+        profit = evaluateProfit({
+          maxFeePerGas: gasPrice.maxFeePerGas,
+          allowUnprofitable: true,
+          maxFeePerGasCap: this.deps.config.maxFeePerGas,
+        });
+      } else {
+        const { reward } = await estimateDepositReward({
+          publicClient: this.deps.publicClient,
+          token: this.deps.token,
+          portal: this.deps.portal,
+          depositFeeStore: known.depositFeeStore,
+          subsidyManager: this.deps.config.subsidyManager,
+        });
+        const gasCostValue = await this.deps.priceOracle.getNativeTokenPrice(gasLimit * gasPrice.maxFeePerGas);
+        const rewardValue = await this.deps.priceOracle.getTokenPrice(this.deps.token, reward);
+        profit = evaluateProfit({
+          rewardValue,
+          gasCostValue,
+          maxFeePerGas: gasPrice.maxFeePerGas,
+          minProfit: this.deps.config.minProfit,
+          allowUnprofitable: false,
+          maxFeePerGasCap: this.deps.config.maxFeePerGas,
+        });
+      }
     } catch (err) {
       this.log.warn(`profitability check failed for ${target.sipa}: ${errMessage(err)}`);
       await this.defer(target, undefined, summary);

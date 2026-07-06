@@ -18,7 +18,7 @@ export interface EstimateDepositRewardParams {
   token: EthAddress;
   portal: EthAddress;
   depositFeeStore: EthAddress;
-  subsidyManager: EthAddress;
+  subsidyManager?: EthAddress;
 }
 
 export async function estimateDepositReward(params: EstimateDepositRewardParams): Promise<DepositReward> {
@@ -28,48 +28,62 @@ export async function estimateDepositReward(params: EstimateDepositRewardParams)
     functionName: 'depositFee',
     args: [params.token.toString()],
   });
-  const subsidy = params.subsidyManager.equals(EthAddress.ZERO)
-    ? 0n
-    : await params.publicClient.readContract({
-        address: params.subsidyManager.toString(),
-        abi: SubsidyManagerAbi,
-        functionName: 'depositSubsidy',
-        args: [params.portal.toString(), params.token.toString(), fee],
-      });
+  const subsidy =
+    params.subsidyManager === undefined
+      ? 0n
+      : await params.publicClient.readContract({
+          address: params.subsidyManager.toString(),
+          abi: SubsidyManagerAbi,
+          functionName: 'depositSubsidy',
+          args: [params.portal.toString(), params.token.toString(), fee],
+        });
   return { token: params.token, fee, subsidy, reward: fee + subsidy };
 }
 
-export interface EvaluateProfitParams {
-  /** Sweep reward converted to the oracle's common quote currency. */
-  rewardValue: bigint;
-  /** Gas cost converted to the oracle's common quote currency. */
-  gasCostValue: bigint;
+interface BaseEvaluateProfitParams {
   maxFeePerGas: bigint;
-  /** Minimum acceptable profit in the oracle's common quote currency. */
-  minProfit: bigint;
-  /** Bypass the profit check entirely (test-envs, incident response). */
-  allowUnprofitable: boolean;
   /** Optional ceiling on `maxFeePerGas`. */
   maxFeePerGasCap?: bigint;
 }
 
+interface AllowUnprofitableParams extends BaseEvaluateProfitParams {
+  /** Bypass the profit check entirely (test-envs, incident response). */
+  allowUnprofitable: true;
+}
+
+interface ProfitCheckParams extends BaseEvaluateProfitParams {
+  /** Sweep reward converted to the oracle's common quote currency. */
+  rewardValue: bigint;
+  /** Gas cost converted to the oracle's common quote currency. */
+  gasCostValue: bigint;
+  /** Minimum acceptable profit in the oracle's common quote currency. */
+  minProfit: bigint;
+  allowUnprofitable: false;
+}
+
+export type EvaluateProfitParams = AllowUnprofitableParams | ProfitCheckParams;
+
 export interface ProfitEvaluation {
   ok: boolean;
-  expectedProfit: bigint;
+  expectedProfit?: bigint;
   reason?: PendingSIPASweepReason;
 }
 
 /**
- * Decide whether a sweep clears the operator's profit floor. Reward and gas cost are both quote-currency values.
+ * Decide whether a sweep clears the operator's profit floor. Reward and gas cost are quote-currency values when the
+ * profit check is enabled.
  */
 export function evaluateProfit(params: EvaluateProfitParams): ProfitEvaluation {
-  const expectedProfit = params.rewardValue - params.gasCostValue;
+  if (params.allowUnprofitable) {
+    if (params.maxFeePerGasCap !== undefined && params.maxFeePerGas > params.maxFeePerGasCap) {
+      return { ok: false, reason: 'gas_too_high' };
+    }
+    return { ok: true };
+  }
 
+  const expectedProfit = params.rewardValue - params.gasCostValue;
   if (params.maxFeePerGasCap !== undefined && params.maxFeePerGas > params.maxFeePerGasCap) {
     return { ok: false, expectedProfit, reason: 'gas_too_high' };
-  }
-  if (params.allowUnprofitable) {
-    return { ok: true, expectedProfit };
   }
   if (expectedProfit < params.minProfit) {
     return { ok: false, expectedProfit, reason: 'unprofitable' };
