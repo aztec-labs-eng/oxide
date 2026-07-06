@@ -149,6 +149,9 @@ export class EnvState {
   ecrResolverServiceUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-resolver-service-uri'));
   }
+  ecrRelayerUri(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('ecr/oxide-relayer-uri'));
+  }
   svcHostLaunchTemplateId(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('svc-host/launch-template-id'));
   }
@@ -162,6 +165,9 @@ export class EnvState {
   }
   envRegistryCloudfrontId(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('env-registry-cloudfront-id'));
+  }
+  envRegistryUrl(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('env-registry-url'));
   }
   /** Public base URL of the resolver gateway (the resolver CloudFront distribution's URL). */
   resolverServiceUrl(): Promise<string> {
@@ -285,6 +291,9 @@ export class EnvState {
   }
   bundlerKey(): Promise<string> {
     return this.requireHexKey('bundler-key');
+  }
+  relayerKey(): Promise<string> {
+    return this.requireHexKey('relayer-key');
   }
 
   /** The env's L1 deployer key — the same `portal-deployer-key` the per-version deploy broadcasts with.

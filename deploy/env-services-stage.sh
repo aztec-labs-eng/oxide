@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
 #
-# Per-env staging of the two off-chain services (account-service, resolver-service).
-# Builds both service images, pushes them to ECR under tag <env>-<gitshort>,
+# Per-env staging of the off-chain services (account-service, resolver-service, relayer).
+# Builds service images, pushes them to ECR under tag <env>-<gitshort>,
 # launches-or-reuses the shared (non-Nitro) service host, associates the host's
-# stable EIP, and stages each service over SSM. Both services are reached at the
-# EIP: account-service directly on its port, resolver-service via CloudFront
-# (pointed at the host's public DNS) for HTTPS. The host registers nowhere — no
-# load balancer. account-service public on the EIP is a testnet-only posture: it
-# verifies nothing and its signatures cost nothing on Sepolia.
+# stable EIP, and stages each service over SSM. account-service is reached at the
+# EIP directly on its port, resolver-service via CloudFront (pointed at the host's
+# public DNS) for HTTPS, and relayer is egress-only. The host registers nowhere —
+# no load balancer. account-service public on the EIP is a testnet-only posture:
+# it verifies nothing and its signatures cost nothing on Sepolia.
 #
-# account-service starts at env time (its env is fully known). resolver-service can
-# only START once a version supplies its SIPABroadcaster block — so it is staged
-# disabled here and a later per-version step re-runs this with RESOLVER_START=true
-# and the SIPABroadcaster env present. See the resolver block below.
+# account-service starts at env time (its env is fully known). resolver-service
+# and relayer can only START once a version supplies their version-specific
+# blocks — so they are staged disabled here and a later per-version step re-runs
+# this with RESOLVER_START=true / RELAYER_START=true and the matching env present.
 #
 # All inputs arrive via env (the operator / TS step resolves them from SSM +
 # Secrets Manager); diagnostics go to stderr. Inputs:
 #   ENV_NAME                     env name (default dev)
-#   ACCOUNT_SERVICE_URI RESOLVER_SERVICE_URI   ECR repo URIs for the two images
+#   ACCOUNT_SERVICE_URI RESOLVER_SERVICE_URI RELAYER_SERVICE_URI   ECR repo URIs
 #   LAUNCH_TEMPLATE_ID           service-host launch template
 #   EIP_ALLOCATION_ID            allocation ID of the host's stable EIP (associated to the instance)
 #   FORCE                        "true" rebuilds + re-pushes under a fresh tag
@@ -35,6 +35,10 @@
 #   OXIDE_RESOLVER_L1_RPC_URL OXIDE_RESOLVER_DEPOSIT_TOKENS OXIDE_RESOLVER_DATA_DIR
 #   RESOLVER_START=true adds: OXIDE_RESOLVER_AZTEC_NODE_URL OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS
 #     OXIDE_RESOLVER_L2_ACCOUNT_SECRET OXIDE_RESOLVER_L2_ACCOUNT_SALT OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS
+#
+# relayer env is written in minimal disabled form at env time. RELAYER_START=true adds:
+#   OXIDE_ENV_REGISTRY_URL OXIDE_VERSION L1_RPC_URL AZTEC_NODE_URL L1_PRIVATE_KEY
+#   OXIDE_RELAYER_SUBSIDY_MANAGER OXIDE_RELAYER_STATE_PATH
 
 set -euo pipefail
 
@@ -46,6 +50,7 @@ source "${REPO_ROOT}/deploy/services/aws/lib.sh"
 ENV_NAME="${ENV_NAME:-dev}"
 FORCE="${FORCE:-false}"
 RESOLVER_START="${RESOLVER_START:-false}"
+RELAYER_START="${RELAYER_START:-false}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION:-us-east-1}}"
 export AWS_PAGER=""
 
@@ -75,7 +80,7 @@ ecr_login() {
   aws ecr get-login-password | docker login --username AWS --password-stdin "${ACCOUNT_SERVICE_URI%%/*}"
 }
 
-for var in ACCOUNT_SERVICE_URI RESOLVER_SERVICE_URI LAUNCH_TEMPLATE_ID EIP_ALLOCATION_ID; do
+for var in ACCOUNT_SERVICE_URI RESOLVER_SERVICE_URI RELAYER_SERVICE_URI LAUNCH_TEMPLATE_ID EIP_ALLOCATION_ID; do
   [ -n "${!var:-}" ] || die "env-services-stage: missing required env ${var}."
 done
 for t in aws docker jq git; do
@@ -90,23 +95,28 @@ done
 TAG="${ENV_NAME}-$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
 ACCOUNT_REPO="${ACCOUNT_SERVICE_URI##*/}"
 RESOLVER_REPO="${RESOLVER_SERVICE_URI##*/}"
+RELAYER_REPO="${RELAYER_SERVICE_URI##*/}"
 
 ecr_tag_exists() { aws ecr describe-images --repository-name "$1" --image-ids imageTag="$2" >/dev/null 2>&1; }
 
 account_exists=false
 resolver_exists=false
+relayer_exists=false
 if ecr_tag_exists "$ACCOUNT_REPO" "$TAG"; then account_exists=true; fi
 if ecr_tag_exists "$RESOLVER_REPO" "$TAG"; then resolver_exists=true; fi
+if ecr_tag_exists "$RELAYER_REPO" "$TAG"; then relayer_exists=true; fi
 
-if [ "$FORCE" = true ] && [ "$account_exists" = true ] && [ "$resolver_exists" = true ]; then
+if [ "$FORCE" = true ] && { [ "$account_exists" = true ] || [ "$resolver_exists" = true ] || [ "$relayer_exists" = true ]; }; then
   TAG="${TAG}-$(date +%s)"
   account_exists=false
   resolver_exists=false
-  log "Images for the commit already in ECR; --force rebuild under fresh tag ${TAG}."
+  relayer_exists=false
+  log "At least one service image for the commit is already in ECR; --force rebuild under fresh tag ${TAG}."
 fi
 
 ACCOUNT_IMAGE_URI="${ACCOUNT_SERVICE_URI}:${TAG}"
 RESOLVER_IMAGE_URI="${RESOLVER_SERVICE_URI}:${TAG}"
+RELAYER_IMAGE_URI="${RELAYER_SERVICE_URI}:${TAG}"
 
 # ---------- Build + push (plain docker images, no nitro/EIF) ----------
 
@@ -118,6 +128,17 @@ build_account=true
 [ "$account_exists" = true ] && build_account=false
 build_resolver=true
 [ "$resolver_exists" = true ] && build_resolver=false
+build_relayer=true
+[ "$relayer_exists" = true ] && build_relayer=false
+
+if [ "$build_relayer" = true ]; then
+  for artifact in \
+    noir-projects/frozen_notes_refund/target/frozen_notes_refund.json \
+    noir-projects/frozen_deposit_refund/target/frozen_deposit_refund.json \
+    noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json; do
+    [ -f "${REPO_ROOT}/${artifact}" ] || die "relayer image requires ${artifact}; run deploy/build.sh first."
+  done
+fi
 
 if [ "$build_account" = true ]; then
   log "== Build account-service image =="
@@ -131,8 +152,14 @@ if [ "$build_resolver" = true ]; then
     -f "${REPO_ROOT}/yarn-project/resolver-service/Dockerfile" \
     -t oxide-resolver-service:latest "${REPO_ROOT}"
 fi
+if [ "$build_relayer" = true ]; then
+  log "== Build relayer image =="
+  docker build --build-arg "SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}" \
+    -f "${REPO_ROOT}/yarn-project/oxide-relayer/Dockerfile" \
+    -t oxide-relayer:latest "${REPO_ROOT}"
+fi
 
-if [ "$build_account" = true ] || [ "$build_resolver" = true ]; then
+if [ "$build_account" = true ] || [ "$build_resolver" = true ] || [ "$build_relayer" = true ]; then
   log "== Push images to ECR (${TAG}) =="
   with_retry ecr_login
 fi
@@ -147,6 +174,12 @@ if [ "$resolver_exists" = true ]; then
 else
   docker tag oxide-resolver-service:latest "$RESOLVER_IMAGE_URI"
   with_retry docker push "$RESOLVER_IMAGE_URI"
+fi
+if [ "$relayer_exists" = true ]; then
+  log "  relayer ${TAG} already in ECR; skipping push."
+else
+  docker tag oxide-relayer:latest "$RELAYER_IMAGE_URI"
+  with_retry docker push "$RELAYER_IMAGE_URI"
 fi
 
 # ---------- Launch or reuse the service host ----------
@@ -277,6 +310,53 @@ EOF
 )"
 fi
 
+# relayer: staged disabled at env time. Per-version cutover supplies the version
+# registry, Aztec node, SubsidyManager, and L1 signing key.
+if [ "$RELAYER_START" = true ]; then
+  RELAYER_VERSION="${OXIDE_VERSION:?OXIDE_VERSION required to start}"
+else
+  RELAYER_VERSION="${OXIDE_VERSION:-staged}"
+fi
+RELAYER_STATE_PATH="${OXIDE_RELAYER_STATE_PATH:-/var/lib/oxide-relayer/${RELAYER_VERSION}/oxide-relayer.sqlite3}"
+relayer_env="$(cat <<EOF
+OXIDE_RELAYER_STATE_PATH=${RELAYER_STATE_PATH}
+EOF
+)"
+if [ "$RELAYER_START" = true ]; then
+  relayer_env="$(cat <<EOF
+OXIDE_ENV_REGISTRY_URL=${OXIDE_ENV_REGISTRY_URL:?OXIDE_ENV_REGISTRY_URL required to start}
+OXIDE_VERSION=${RELAYER_VERSION}
+L1_RPC_URL=${L1_RPC_URL:?L1_RPC_URL required to start}
+AZTEC_NODE_URL=${AZTEC_NODE_URL:?AZTEC_NODE_URL required to start}
+L1_PRIVATE_KEY=${L1_PRIVATE_KEY:?L1_PRIVATE_KEY required to start}
+OXIDE_RELAYER_SIGNER=${OXIDE_RELAYER_SIGNER:-env}
+OXIDE_RELAYER_SUBSIDY_MANAGER=${OXIDE_RELAYER_SUBSIDY_MANAGER:?OXIDE_RELAYER_SUBSIDY_MANAGER required to start}
+OXIDE_RELAYER_STATE_PATH=${RELAYER_STATE_PATH}
+OXIDE_RELAYER_WORKER_ID=${OXIDE_RELAYER_WORKER_ID:-${ENV_NAME}-${RELAYER_VERSION}}
+EOF
+)"
+  for optional in \
+    OXIDE_RELAYER_MODES \
+    OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER \
+    OXIDE_RELAYER_REWARD_RECEIVER \
+    OXIDE_RELAYER_MIN_PROFIT \
+    OXIDE_RELAYER_GAS_SAFETY_MULTIPLIER \
+    OXIDE_RELAYER_MAX_FEE_PER_GAS \
+    OXIDE_RELAYER_ALLOW_UNPROFITABLE \
+    OXIDE_RELAYER_MULTICALL3 \
+    OXIDE_RELAYER_RESOLVER_SCOPE \
+    OXIDE_RELAYER_RESOLVER_ALLOWLIST \
+    OXIDE_RELAYER_LEASE_TTL_MS \
+    OXIDE_RELAYER_SWEEP_RETRY_BACKOFF_MS \
+    OXIDE_RELAYER_SWEEP_MAX_ATTEMPTS \
+    DISABLE_SUBMISSION; do
+    if [ -n "${!optional:-}" ]; then
+      relayer_env="${relayer_env}
+${optional}=${!optional}"
+    fi
+  done
+fi
+
 # ---------- Stage each service over SSM ----------
 
 log "== Stage account-service (start now) =="
@@ -287,8 +367,12 @@ log "== Stage resolver-service (start=${RESOLVER_START}) =="
 oxide::svc_ssm_run_host_stage "$INSTANCE_ID" oxide-resolver-service "$RESOLVER_IMAGE_URI" \
   "$resolver_env" "$RESOLVER_START" "$RESOLVER_PORT" "stage resolver-service ${TAG}"
 
-# No target-group registration: the host sits behind no load balancer. CloudFront
-# reaches resolver-service by the EIP's public DNS, and account-service is reached
-# directly on the EIP.
+log "== Stage relayer (start=${RELAYER_START}) =="
+oxide::svc_ssm_run_host_stage "$INSTANCE_ID" oxide-relayer "$RELAYER_IMAGE_URI" \
+  "$relayer_env" "$RELAYER_START" "" "stage relayer ${TAG}"
 
-log "Done. host=${INSTANCE_ID} tag=${TAG} resolver_started=${RESOLVER_START}"
+# No target-group registration: the host sits behind no load balancer. CloudFront
+# reaches resolver-service by the EIP's public DNS, account-service is reached
+# directly on the EIP, and relayer is egress-only.
+
+log "Done. host=${INSTANCE_ID} tag=${TAG} resolver_started=${RESOLVER_START} relayer_started=${RELAYER_START}"

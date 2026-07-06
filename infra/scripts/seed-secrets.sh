@@ -59,6 +59,7 @@ BUNDLER_SECRET="oxide/${ENV_NAME}/bundler-key"
 RESOLVER_RECORD_OWNER_SECRET="oxide/${ENV_NAME}/resolver-record-owner-key"
 RESOLVER_CIRCUIT_SECRET="oxide/${ENV_NAME}/resolver-circuit-key"
 RESOLVER_L2_ACCOUNT_SECRET="oxide/${ENV_NAME}/resolver-l2-account"
+RELAYER_SECRET="oxide/${ENV_NAME}/relayer-key"
 REGISTRY_BUCKET="oxide-env-registry-${ENV_NAME}"
 REGISTRY_KEY="${ENV_NAME}.json"
 KMS_ALIAS="alias/oxide-${ENV_NAME}"
@@ -170,7 +171,11 @@ else
   echo "  - ${RESOLVER_L2_ACCOUNT_SECRET}: skipped"
 fi
 
-# ---------- 6. Env-registry seed object (create only; never clobber) ----------
+# ---------- 6. relayer key ----------
+
+prompt_hex32_secret "$RELAYER_SECRET" "Relayer L1 EOA private key"
+
+# ---------- 7. Env-registry seed object (create only; never clobber) ----------
 
 if aws s3api head-object --bucket "$REGISTRY_BUCKET" --key "$REGISTRY_KEY" >/dev/null 2>&1; then
   echo "  - s3://${REGISTRY_BUCKET}/${REGISTRY_KEY}: already exists, left untouched"
@@ -182,4 +187,4 @@ else
 fi
 
 echo
-echo "Done. (Capture and fund the deployer + resolver record owner EOAs. Fund the bundler/paymaster only for self mode.)"
+echo "Done. (Fund the deployer, resolver record owner, and relayer EOAs. Fund the bundler/paymaster only for self mode.)"

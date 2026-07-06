@@ -22,13 +22,26 @@ export interface ResolverSipaBroadcasterBlock {
 }
 
 /**
+ * Version-specific relayer runtime config. The relayer is staged disabled during
+ * the env deploy and started once this block is available from a deployed version.
+ */
+export interface RelayerBlock {
+  version: string;
+  aztecNodeUrl: string;
+  subsidyManager: string;
+  /** Version-scoped so cursors and in-flight L1 tx state survive restarts without crossing versions. */
+  statePath: string;
+}
+
+/**
  * Resolve the addresses + secrets `env-services-stage.sh` needs from the env state and run it. With
  * no `resolver` block resolver-service is staged disabled (the env deploy); with one it starts
- * against that version's SIPABroadcaster config (the per-version cutover).
+ * against that version's SIPABroadcaster config (the per-version cutover). Relayer follows the same
+ * pattern: image/unit staged disabled at env time, started when a version supplies its runtime block.
  */
 export async function stageServices(
   state: EnvState,
-  opts: { force: boolean; resolver?: ResolverSipaBroadcasterBlock },
+  opts: { force: boolean; resolver?: ResolverSipaBroadcasterBlock; relayer?: RelayerBlock },
 ): Promise<void> {
   const contracts = await state.getContracts();
   if (!contracts) {
@@ -37,6 +50,7 @@ export async function stageServices(
   const [
     accountUri,
     resolverUri,
+    relayerUri,
     launchTemplateId,
     eipAllocationId,
     chainId,
@@ -49,6 +63,7 @@ export async function stageServices(
   ] = await Promise.all([
     state.ecrAccountServiceUri(),
     state.ecrResolverServiceUri(),
+    state.ecrRelayerUri(),
     state.svcHostLaunchTemplateId(),
     state.svcHostEipAllocationId(),
     state.chainId(),
@@ -66,6 +81,7 @@ export async function stageServices(
     FORCE: opts.force ? 'true' : 'false',
     ACCOUNT_SERVICE_URI: accountUri,
     RESOLVER_SERVICE_URI: resolverUri,
+    RELAYER_SERVICE_URI: relayerUri,
     LAUNCH_TEMPLATE_ID: launchTemplateId,
     EIP_ALLOCATION_ID: eipAllocationId,
     // account-service env (started at env time).
@@ -99,6 +115,17 @@ export async function stageServices(
     env.OXIDE_RESOLVER_L2_ACCOUNT_SALT = opts.resolver.l2AccountSalt;
     env.OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS = opts.resolver.sponsoredFpcAddress;
     env.OXIDE_RESOLVER_DATA_DIR = opts.resolver.dataDir;
+  }
+  if (opts.relayer) {
+    const [envRegistryUrl, relayerKey] = await Promise.all([state.envRegistryUrl(), state.relayerKey()]);
+    env.RELAYER_START = 'true';
+    env.OXIDE_ENV_REGISTRY_URL = envRegistryUrl;
+    env.OXIDE_VERSION = opts.relayer.version;
+    env.L1_RPC_URL = l1RpcUrl;
+    env.AZTEC_NODE_URL = opts.relayer.aztecNodeUrl;
+    env.L1_PRIVATE_KEY = relayerKey;
+    env.OXIDE_RELAYER_SUBSIDY_MANAGER = opts.relayer.subsidyManager;
+    env.OXIDE_RELAYER_STATE_PATH = opts.relayer.statePath;
   }
 
   const result = spawnSync('bash', [path.join(DEPLOY_DIR, 'env-services-stage.sh')], { stdio: 'inherit', env });
