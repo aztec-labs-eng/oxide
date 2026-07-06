@@ -161,19 +161,25 @@ export class RollupSetup {
   async waitForReceiptProven(receipt: TxReceipt): Promise<void> {
     const { aztecNode, cheatCodes } = this.context;
     const target = receipt.blockNumber!;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      if ((await aztecNode.getBlockNumber('proven')) >= target) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const proven = await aztecNode.getBlockNumber('proven');
+      if (proven >= target) {
         return;
       }
       await cheatCodes.rollup.advanceToNextEpoch();
-      try {
-        await waitForProven(aztecNode, receipt, { provenTimeout: 90 });
-        return;
-      } catch {
-        // This epoch's proof didn't cover the receipt — end the next epoch and wait again.
-      }
+      // Wait for the proven tip to actually move before ending another epoch: warping while the
+      // prover is mid-proof can push the proof past its submission window and prune the chain.
+      await retryUntil(
+        async () => {
+          const p = await aztecNode.getBlockNumber('proven');
+          return p >= target || p > proven;
+        },
+        'proven tip advance',
+        120,
+        2,
+      );
     }
-    await waitForProven(aztecNode, receipt, { provenTimeout: 90 });
+    await waitForProven(aztecNode, receipt, { provenTimeout: 60 });
   }
 
   /**
