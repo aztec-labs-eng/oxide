@@ -118,7 +118,7 @@ export class DepositSweepSubmitter {
 
     const deployed = await isContractDeployed(this.deps.publicClient, target.sipa);
     const call = this.buildCall(known, target, deployed);
-    const sender = this.senderAddress();
+    const sender = this.txSenderAddress();
 
     let gasLimit: bigint;
     try {
@@ -322,11 +322,11 @@ export class DepositSweepSubmitter {
     }
   }
 
-  private senderAddress(): EthAddress {
+  private txSenderAddress(): EthAddress {
     if (this.deps.l1TxUtils) {
       return this.deps.l1TxUtils.getSenderAddress();
     }
-    return this.relayerAddress();
+    return EthAddress.ZERO;
   }
 
   private relayerAddress(): EthAddress {

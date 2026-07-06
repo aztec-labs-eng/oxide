@@ -6,8 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Hex } from 'viem';
 
-import { SqliteStateStore, openSqliteStateStore } from './sqlite_store.js';
+import { openSqliteStateStore } from './sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from './test_fixtures.js';
+import type { StateStore } from './types.js';
 
 const ACCOUNT = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
 const ACCOUNT_B = '0xb0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
@@ -30,14 +31,13 @@ function makeState(id: number, overrides: Partial<L1TxState> = {}): L1TxState {
   };
 }
 
-describe('SqliteL1TxStore', () => {
+describe('SqliteStateStore L1TxStore', () => {
   it('round-trips an L1TxState including bigint and Date fields', async () => {
     await withSqliteStore(async store => {
-      const l1 = store.createL1TxStore();
       const original = makeState(0);
-      await l1.saveState(ACCOUNT, original);
+      await store.saveState(ACCOUNT, original);
 
-      const loaded = await l1.loadState(ACCOUNT, 0);
+      const loaded = await store.loadState(ACCOUNT, 0);
       expect(loaded).toBeDefined();
       expect(loaded!.nonce).toBe(0);
       expect(loaded!.gasLimit).toBe(100_000n);
@@ -53,7 +53,6 @@ describe('SqliteL1TxStore', () => {
 
   it('round-trips a mined state with a receipt that contains bigints', async () => {
     await withSqliteStore(async store => {
-      const l1 = store.createL1TxStore();
       const state = makeState(0, {
         status: TxUtilsState.MINED,
         receipt: {
@@ -64,8 +63,8 @@ describe('SqliteL1TxStore', () => {
           // The adapter only round-trips JSON, so a partial receipt is enough here.
         } as L1TxState['receipt'],
       });
-      await l1.saveState(ACCOUNT, state);
-      const loaded = await l1.loadState(ACCOUNT, 0);
+      await store.saveState(ACCOUNT, state);
+      const loaded = await store.loadState(ACCOUNT, 0);
       expect(loaded?.status).toBe(TxUtilsState.MINED);
       expect(loaded?.receipt?.status).toBe('success');
       expect(loaded?.receipt?.blockNumber).toBe(123_456n);
@@ -75,71 +74,66 @@ describe('SqliteL1TxStore', () => {
 
   it('upserts on conflict for the same (account, id)', async () => {
     await withSqliteStore(async store => {
-      const l1 = store.createL1TxStore();
-      await l1.saveState(ACCOUNT, makeState(0));
-      await l1.saveState(ACCOUNT, makeState(0, { status: TxUtilsState.MINED }));
-      const loaded = await l1.loadState(ACCOUNT, 0);
+      await store.saveState(ACCOUNT, makeState(0));
+      await store.saveState(ACCOUNT, makeState(0, { status: TxUtilsState.MINED }));
+      const loaded = await store.loadState(ACCOUNT, 0);
       expect(loaded?.status).toBe(TxUtilsState.MINED);
     });
   });
 
   it('lists all states for an account in id order', async () => {
     await withSqliteStore(async store => {
-      const l1 = store.createL1TxStore();
-      await l1.saveState(ACCOUNT, makeState(1));
-      await l1.saveState(ACCOUNT, makeState(0));
-      await l1.saveState(ACCOUNT, makeState(2));
-      const states = await l1.loadStates(ACCOUNT);
+      await store.saveState(ACCOUNT, makeState(1));
+      await store.saveState(ACCOUNT, makeState(0));
+      await store.saveState(ACCOUNT, makeState(2));
+      const states = await store.loadStates(ACCOUNT);
       expect(states.map(s => s.id)).toEqual([0, 1, 2]);
     });
   });
 
   it('keeps states and id sequences isolated per account', async () => {
     await withSqliteStore(async store => {
-      const l1 = store.createL1TxStore();
-      await l1.saveState(ACCOUNT, makeState(0));
-      await l1.saveState(ACCOUNT_B, makeState(0, { status: TxUtilsState.MINED }));
+      await store.saveState(ACCOUNT, makeState(0));
+      await store.saveState(ACCOUNT_B, makeState(0, { status: TxUtilsState.MINED }));
 
       // The same id under different accounts are distinct rows.
-      expect((await l1.loadState(ACCOUNT, 0))?.status).toBe(TxUtilsState.SENT);
-      expect((await l1.loadState(ACCOUNT_B, 0))?.status).toBe(TxUtilsState.MINED);
-      expect(await l1.loadStates(ACCOUNT)).toHaveLength(1);
+      expect((await store.loadState(ACCOUNT, 0))?.status).toBe(TxUtilsState.SENT);
+      expect((await store.loadState(ACCOUNT_B, 0))?.status).toBe(TxUtilsState.MINED);
+      expect(await store.loadStates(ACCOUNT)).toHaveLength(1);
 
       // Id sequences advance independently per account.
-      expect(await l1.consumeNextStateId(ACCOUNT)).toBe(0);
-      expect(await l1.consumeNextStateId(ACCOUNT)).toBe(1);
-      expect(await l1.consumeNextStateId(ACCOUNT_B)).toBe(0);
+      expect(await store.consumeNextStateId(ACCOUNT)).toBe(0);
+      expect(await store.consumeNextStateId(ACCOUNT)).toBe(1);
+      expect(await store.consumeNextStateId(ACCOUNT_B)).toBe(0);
 
-      expect((await l1.getAllAccounts()).sort()).toEqual([ACCOUNT, ACCOUNT_B].sort());
+      expect((await store.getAllAccounts()).sort()).toEqual([ACCOUNT, ACCOUNT_B].sort());
     });
   });
 
   it('returns nothing for an unknown account and treats an empty delete as a no-op', async () => {
     await withSqliteStore(async store => {
-      const l1 = store.createL1TxStore();
-      expect(await l1.loadState(ACCOUNT, 99)).toBeUndefined();
-      expect(await l1.loadStates(ACCOUNT)).toHaveLength(0);
+      expect(await store.loadState(ACCOUNT, 99)).toBeUndefined();
+      expect(await store.loadStates(ACCOUNT)).toHaveLength(0);
 
-      await l1.saveState(ACCOUNT, makeState(0));
-      await l1.deleteState(ACCOUNT);
-      expect((await l1.loadStates(ACCOUNT)).map(s => s.id)).toEqual([0]);
+      await store.saveState(ACCOUNT, makeState(0));
+      await store.deleteState(ACCOUNT);
+      expect((await store.loadStates(ACCOUNT)).map(s => s.id)).toEqual([0]);
     });
   });
 
   it('issues monotonic state ids per account that survive deletes', async () => {
     await withSqliteStore(async store => {
-      const l1 = store.createL1TxStore();
       const ids = [
-        await l1.consumeNextStateId(ACCOUNT),
-        await l1.consumeNextStateId(ACCOUNT),
-        await l1.consumeNextStateId(ACCOUNT),
+        await store.consumeNextStateId(ACCOUNT),
+        await store.consumeNextStateId(ACCOUNT),
+        await store.consumeNextStateId(ACCOUNT),
       ];
       expect(ids).toEqual([0, 1, 2]);
 
-      await l1.saveState(ACCOUNT, makeState(0));
-      await l1.deleteState(ACCOUNT, 0);
+      await store.saveState(ACCOUNT, makeState(0));
+      await store.deleteState(ACCOUNT, 0);
       // The next id must still advance, not roll back to 0 just because the row was deleted.
-      expect(await l1.consumeNextStateId(ACCOUNT)).toBe(3);
+      expect(await store.consumeNextStateId(ACCOUNT)).toBe(3);
     });
   });
 
@@ -148,18 +142,16 @@ describe('SqliteL1TxStore', () => {
     const file = path.join(dir, 'state.sqlite3');
     try {
       const first = await openSqliteStateStore(file, TEST_RELAYER_DEPLOYMENT);
-      const adapter1 = first.createL1TxStore();
-      await adapter1.saveState(ACCOUNT, makeState(0));
-      const idBeforeClose = await adapter1.consumeNextStateId(ACCOUNT);
+      await first.saveState(ACCOUNT, makeState(0));
+      const idBeforeClose = await first.consumeNextStateId(ACCOUNT);
       await first.close();
 
       const second = await openSqliteStateStore(file, TEST_RELAYER_DEPLOYMENT);
-      const adapter2 = second.createL1TxStore();
-      const reloaded = await adapter2.loadStates(ACCOUNT);
+      const reloaded = await second.loadStates(ACCOUNT);
       expect(reloaded).toHaveLength(1);
       expect(reloaded[0].nonce).toBe(0);
       // Seq continues from where it left off.
-      expect(await adapter2.consumeNextStateId(ACCOUNT)).toBe(idBeforeClose + 1);
+      expect(await second.consumeNextStateId(ACCOUNT)).toBe(idBeforeClose + 1);
       await second.close();
     } finally {
       await rm(dir, { recursive: true, force: true });
@@ -168,30 +160,28 @@ describe('SqliteL1TxStore', () => {
 
   it('deletes specific states and clears all states for an account', async () => {
     await withSqliteStore(async store => {
-      const l1 = store.createL1TxStore();
-      await l1.saveState(ACCOUNT, makeState(0));
-      await l1.saveState(ACCOUNT, makeState(1));
-      await l1.saveState(ACCOUNT, makeState(2));
+      await store.saveState(ACCOUNT, makeState(0));
+      await store.saveState(ACCOUNT, makeState(1));
+      await store.saveState(ACCOUNT, makeState(2));
 
-      await l1.deleteState(ACCOUNT, 0, 2);
-      expect((await l1.loadStates(ACCOUNT)).map(s => s.id)).toEqual([1]);
+      await store.deleteState(ACCOUNT, 0, 2);
+      expect((await store.loadStates(ACCOUNT)).map(s => s.id)).toEqual([1]);
 
-      await l1.clearStates(ACCOUNT);
-      expect(await l1.loadStates(ACCOUNT)).toHaveLength(0);
+      await store.clearStates(ACCOUNT);
+      expect(await store.loadStates(ACCOUNT)).toHaveLength(0);
     });
   });
 
   it('lowercases the account key so address casing does not split states', async () => {
     await withSqliteStore(async store => {
-      const l1 = store.createL1TxStore();
-      await l1.saveState(ACCOUNT.toUpperCase(), makeState(0));
-      const loaded = await l1.loadState(ACCOUNT, 0);
+      await store.saveState(ACCOUNT.toUpperCase(), makeState(0));
+      const loaded = await store.loadState(ACCOUNT, 0);
       expect(loaded?.id).toBe(0);
     });
   });
 });
 
-async function withSqliteStore(fn: (store: SqliteStateStore) => Promise<void>): Promise<void> {
+async function withSqliteStore(fn: (store: StateStore) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-l1-store-'));
   const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'), TEST_RELAYER_DEPLOYMENT);
   try {

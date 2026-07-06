@@ -32,7 +32,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   const state = await openSqliteStateStore(config.state.sqlitePath, deployment);
   try {
     const signer = config.disableSubmission ? undefined : await loadSigner(config.signer);
-    const l1TxStore: IL1TxStore | undefined = signer ? state.createL1TxStore() : undefined;
+    const l1TxStore: IL1TxStore | undefined = signer ? state : undefined;
     const l1TxUtils = signer
       ? createRelayerL1TxUtils(
           createExtendedL1Client([config.l1RpcUrl], signer.account, publicClient.chain),

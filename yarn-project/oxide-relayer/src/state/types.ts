@@ -196,9 +196,10 @@ export interface RelayerDeployment {
   sipaBroadcaster?: string;
 }
 
-/** Minimal state-store contract shared by SQLite now and DynamoDB-style adapters later. */
-export interface StateStore {
-  close(): Promise<void>;
+/**
+ * Relayer operational state, including the L1TxUtils transaction state.
+ */
+export interface StateStore extends IL1TxStore {
   upsertL1Cursor(cursor: L1LogCursor): Promise<void>;
   getL1Cursor(key: Pick<L1LogCursor, 'source' | 'networkName' | 'address'>): Promise<L1LogCursor | undefined>;
   upsertL2Cursor(cursor: L2LogCursor): Promise<void>;
@@ -221,5 +222,4 @@ export interface StateStore {
   upsertDepositTxLink(link: DepositTxLink): Promise<void>;
   getDepositTxLink(target: DepositTxLinkTarget): Promise<DepositTxLink | undefined>;
   deleteDepositTxLink(target: DepositTxLinkTarget): Promise<boolean>;
-  createL1TxStore(): IL1TxStore;
 }

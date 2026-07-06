@@ -374,10 +374,14 @@ describe('DepositSweepSubmitter', () => {
       await seedTarget(store);
       const client = fakeClient();
 
-      const summary = await makeSubmitter(store, { client, readOnly: true }).runOnce();
+      const summary = await makeSubmitter(store, {
+        client,
+        config: makeConfig({ rewardReceiver: SENDER }),
+        readOnly: true,
+      }).runOnce();
 
       expect(summary.submitted).toBe(0);
-      expect(client.estimateGas).toHaveBeenCalled();
+      expect(client.estimateGas).toHaveBeenCalledWith(expect.objectContaining({ account: EthAddress.ZERO.toString() }));
       await expect(store.getDepositTxLink(SWEEP_TARGET)).resolves.toBeUndefined();
       await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeDefined();
     });

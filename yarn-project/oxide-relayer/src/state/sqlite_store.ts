@@ -1,5 +1,5 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
+import type { L1BlobInputs, L1TxState } from '@aztec/ethereum/l1-tx-utils';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
@@ -9,7 +9,6 @@ import { type Database, open } from 'sqlite';
 import sqlite3Driver, { type Database as Sqlite3Database, type Statement as Sqlite3Statement } from 'sqlite3';
 import type { Hex } from 'viem';
 
-import { SqliteL1TxStore } from './l1_tx_store.js';
 import { type Row, bigintField, dateField, numberField, stringField } from './row_fields.js';
 import { PENDING_SIPA_SWEEP_REASONS, SIPA_SWEEP_TRIGGER_SOURCES } from './types.js';
 import type {
@@ -53,8 +52,75 @@ export class SqliteStateStore implements StateStore {
     await this.db.close();
   }
 
-  createL1TxStore(): IL1TxStore {
-    return new SqliteL1TxStore(this.db);
+  async consumeNextStateId(account: string): Promise<number> {
+    const row = await this.db.get<Row>(
+      `INSERT INTO l1_tx_state_seq (account, next_id) VALUES (?, 1)
+       ON CONFLICT(account) DO UPDATE SET next_id = next_id + 1
+       RETURNING next_id - 1 AS id`,
+      account.toLowerCase(),
+    );
+    return numberField(row!, 'id');
+  }
+
+  async saveState(account: string, state: L1TxState): Promise<L1TxState> {
+    const key = account.toLowerCase();
+    await this.db.run(
+      `INSERT INTO l1_tx_states (account, id, status, nonce, state_json)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(account, id) DO UPDATE SET
+         status = excluded.status,
+         nonce = excluded.nonce,
+         state_json = excluded.state_json`,
+      key,
+      state.id,
+      state.status,
+      state.nonce,
+      serializeState(state),
+    );
+    return state;
+  }
+
+  // The relayer never sends blob transactions.
+  saveBlobs(_account: string, _stateId: number, _blobInputs: L1BlobInputs | undefined): Promise<void> {
+    return Promise.resolve();
+  }
+
+  async loadStates(account: string): Promise<L1TxState[]> {
+    const rows = await this.db.all<Row[]>(
+      'SELECT state_json FROM l1_tx_states WHERE account = ? ORDER BY id ASC',
+      account.toLowerCase(),
+    );
+    return rows.map(row => deserializeState(stringField(row, 'state_json')));
+  }
+
+  async loadState(account: string, stateId: number): Promise<L1TxState | undefined> {
+    const row = await this.db.get<Row>(
+      'SELECT state_json FROM l1_tx_states WHERE account = ? AND id = ?',
+      account.toLowerCase(),
+      stateId,
+    );
+    return row ? deserializeState(stringField(row, 'state_json')) : undefined;
+  }
+
+  async deleteState(account: string, ...stateId: number[]): Promise<void> {
+    if (stateId.length === 0) {
+      return;
+    }
+    const placeholders = stateId.map(() => '?').join(', ');
+    await this.db.run(
+      `DELETE FROM l1_tx_states WHERE account = ? AND id IN (${placeholders})`,
+      account.toLowerCase(),
+      ...stateId,
+    );
+  }
+
+  async clearStates(account: string): Promise<void> {
+    await this.db.run('DELETE FROM l1_tx_states WHERE account = ?', account.toLowerCase());
+  }
+
+  async getAllAccounts(): Promise<string[]> {
+    const rows = await this.db.all<Row[]>('SELECT DISTINCT account FROM l1_tx_states');
+    return rows.map(row => stringField(row, 'account'));
   }
 
   private async ensureDeployment(deployment: RelayerDeployment): Promise<void> {
@@ -744,6 +810,42 @@ function depositTxLinkFromRow(row: Row): DepositTxLink {
     txHash: stringField(row, 'tx_hash') as Hex,
     submittedAt: dateField(row, 'submitted_at'),
   };
+}
+
+const encodeBigintAndDateJsonTags = function (this: Record<string, unknown>, key: string, value: unknown): unknown {
+  const raw = key === '' ? value : this[key];
+  if (typeof raw === 'bigint') {
+    return { $bigint: raw.toString() };
+  }
+  if (raw instanceof Date) {
+    return { $date: raw.toISOString() };
+  }
+  return value;
+};
+
+function decodeBigintAndDateJsonTags(_key: string, value: unknown): unknown {
+  if (value !== null && typeof value === 'object') {
+    const tagged = value as Record<string, unknown>;
+    if (typeof tagged.$bigint === 'string' && Object.keys(tagged).length === 1) {
+      return BigInt(tagged.$bigint);
+    }
+    if (typeof tagged.$date === 'string' && Object.keys(tagged).length === 1) {
+      return new Date(tagged.$date);
+    }
+  }
+  return value;
+}
+
+function serializeState(state: L1TxState): string {
+  // Drop properties we're not interested in.
+  const { request, blobInputs: _blobInputs, ...rest } = state;
+  const { abi: _abi, ...requestWithoutAbi } = request;
+  return JSON.stringify({ ...rest, request: requestWithoutAbi }, encodeBigintAndDateJsonTags);
+}
+
+function deserializeState(json: string): L1TxState {
+  const parsed = JSON.parse(json, decodeBigintAndDateJsonTags) as Omit<L1TxState, 'blobInputs'>;
+  return { ...parsed, blobInputs: undefined };
 }
 
 function pendingSweepReasonSql(): string {
