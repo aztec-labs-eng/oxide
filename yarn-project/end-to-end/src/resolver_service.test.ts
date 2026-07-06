@@ -95,7 +95,8 @@ describe('resolver service e2e', () => {
 
     // The resolver's SipaBroadcaster reaches the node over HTTP, so expose the in-process node on an ephemeral
     // port.
-    const nodeRpcServer = createNamespacedSafeJsonRpcServer({ node: [ctx.aztecNode, AztecNodeApiSchema] });
+    // `createAztecNodeClient` namespaces its methods under `aztec`, so serve the node there.
+    const nodeRpcServer = createNamespacedSafeJsonRpcServer({ aztec: [ctx.aztecNode, AztecNodeApiSchema] });
     nodeServer = await startHttpRpcServer(nodeRpcServer, { host: '127.0.0.1', port: 0 });
 
     ({ depositPoolAddress, depositFeeStoreAddress, registryAddress } = await deployResolverStack({
