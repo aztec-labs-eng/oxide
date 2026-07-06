@@ -130,7 +130,9 @@ export {
   type WebAuthnAuthArg,
   predictAccountAddress,
   predictAccountAddressLocally,
+  DUMMY_K1_SIGNATURE,
   deployAccount,
+  dummyR1Signature,
   encodeAccountInitCode,
   encodeAddAuthKey,
   encodeExecuteBatch,
@@ -151,6 +153,7 @@ export {
   getAccountNonce,
   getUserOpHash,
   handleOps,
+  packHiLo,
   packedUserOperationSchema,
   userOpToJson,
 } from './entrypoint.js';

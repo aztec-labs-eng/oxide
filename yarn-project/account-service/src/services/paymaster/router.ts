@@ -1,4 +1,4 @@
-import { packedUserOperationSchema, userOpToJson } from '@oxide/l1-contracts';
+import { packedUserOperationSchema } from '@oxide/l1-contracts';
 
 import { Router } from 'express';
 import { z } from 'zod';
@@ -15,12 +15,14 @@ export function paymasterRouter(service: PaymasterService): Router {
   });
   post(router, '/sponsor', async body => {
     const { userOp } = sponsorSchema.parse(body);
-    const result = await service.sponsor(userOp);
+    const s = await service.sponsor(userOp);
     return {
-      userOp: userOpToJson(result.userOp),
-      userOpHash: result.userOpHash,
-      validUntil: result.validUntil.toString(),
-      validAfter: result.validAfter.toString(),
+      accountGasLimits: s.accountGasLimits,
+      preVerificationGas: s.preVerificationGas.toString(),
+      gasFees: s.gasFees,
+      paymasterAndData: s.paymasterAndData,
+      validUntil: s.validUntil.toString(),
+      validAfter: s.validAfter.toString(),
     };
   });
   return router;

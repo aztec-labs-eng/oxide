@@ -9,9 +9,11 @@ import {
   encodeFunctionData,
   getContractAddress,
   getCreate2Address,
+  keccak256,
   pad,
   parseAbiParameters,
   size,
+  toBytes,
   toHex,
 } from 'viem';
 
@@ -156,6 +158,22 @@ export function encodeR1UserOpSignature(keyIndex: bigint, auth: WebAuthnAuthArg)
 /// Produce a UserOp signature with the bootstrap key.
 export function signK1UserOpHash(bootstrap: PrivateKeyAccount, userOpHash: Hex): Promise<Hex> {
   return bootstrap.sign({ hash: userOpHash });
+}
+
+/// Gas-estimation stand-in for a bootstrap-key signature
+export const DUMMY_K1_SIGNATURE: Hex =
+  '0xfffffffffffffffffffffffffffffff0000000000000000000000000000000007aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1c';
+
+/// Gas-estimation stand-in for an r1/WebAuthn signature by the key at `keyIndex`
+export function dummyR1Signature(keyIndex: bigint): Hex {
+  return encodeR1UserOpSignature(keyIndex, {
+    r: `0x${'7a'.repeat(32)}`,
+    s: `0x${'7a'.repeat(32)}`,
+    challengeIndex: 23n,
+    typeIndex: 1n,
+    authenticatorData: concatHex([keccak256(toBytes('rpIdHash')), '0x01', '0x00000000']),
+    clientDataJSON: `{"type":"webauthn.get","challenge":"${'A'.repeat(43)}"}`,
+  });
 }
 
 /// Encodes `OxideAccount.execute(mode, executionData)` calldata for a batch of calls. This is the

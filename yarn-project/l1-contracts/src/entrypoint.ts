@@ -55,8 +55,9 @@ export function userOpToJson(op: PackedUserOperation): UserOpJson {
   };
 }
 
-/// Packs two 128-bit values into a single bytes32 (hi in the high 16 bytes, lo in the low 16).
-function packHiLo(hi: bigint, lo: bigint): Hex {
+/// Packs two 128-bit values into a single bytes32 (hi in the high 16 bytes, lo in the low 16) — the
+/// EntryPoint's layout for `accountGasLimits` (verification ++ call) and `gasFees` (priority ++ max).
+export function packHiLo(hi: bigint, lo: bigint): Hex {
   return concatHex([pad(toHex(hi), { size: 16 }), pad(toHex(lo), { size: 16 })]);
 }
 
@@ -73,6 +74,7 @@ export function buildUserOp(params: {
   initCode?: Hex;
   gas?: UserOpGas;
   paymasterAndData?: Hex;
+  signature?: Hex; // Use a dummy signature here for gas estimations.
 }): PackedUserOperation {
   const gas = params.gas ?? {};
   const initCode = params.initCode ?? '0x';
@@ -89,7 +91,7 @@ export function buildUserOp(params: {
     preVerificationGas: gas.preVerificationGas ?? 200_000n,
     gasFees: packHiLo(maxPriorityFeePerGas, maxFeePerGas),
     paymasterAndData: params.paymasterAndData ?? '0x',
-    signature: '0x',
+    signature: params.signature ?? '0x',
   };
 }
 
