@@ -13,7 +13,8 @@ export interface AztecNodeRpcServer {
 /** Expose the in-process e2e Aztec node through the same namespaced JSON-RPC API used by node clients. */
 export async function startAztecNodeRpcServer(rollupSetup: RollupSetup): Promise<AztecNodeRpcServer> {
   const rpcServer = createNamespacedSafeJsonRpcServer(
-    { node: [rollupSetup.context.aztecNode, AztecNodeApiSchema] },
+    // `createAztecNodeClient` namespaces its methods under `aztec`.
+    { aztec: [rollupSetup.context.aztecNode, AztecNodeApiSchema] },
     { maxBodySizeBytes: '50mb' },
   );
   const server = await startHttpRpcServer(rpcServer, { host: '127.0.0.1', port: 0 });
