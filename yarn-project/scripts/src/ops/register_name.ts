@@ -64,10 +64,12 @@ export async function run(): Promise<void> {
   const stored = accountStore.load(alias);
   const state = EnvState.forEnv(env);
 
-  const registry = await state.getRegistry();
-  if (!registry) {
-    throw new Error('no env Registry recorded — run the env deploy first.');
+  const contracts = await state.getContracts();
+  if (!contracts) {
+    throw new Error('no env contracts recorded — run the env deploy first.');
   }
+  const registry = getAddress(contracts.registry);
+  const factory = getAddress(contracts.accountFactory);
   const accountServiceUrl = await state.accountServiceUrl();
   if (!accountServiceUrl) {
     throw new Error('no account-service URL recorded — run the env 04-services step first.');
@@ -90,9 +92,8 @@ export async function run(): Promise<void> {
   const stealth = deriveStealthKey(stored.secret);
   log(`account '${alias}': L2=${stored.address.toString()} bootstrap-k1=${bootstrap.address}`);
 
-  // 2. Resolve the factory + entryPoint the service uses, predict the smart-account address.
-  const info = (await getJson(`${base}/bundler/info`)) as { factory: Address; entryPoint: Address };
-  const factory = getAddress(info.factory);
+  // 2. Predict the smart-account address.
+  const info = (await getJson(`${base}/bundler/info`)) as { entryPoint: Address };
   const entryPoint = getAddress(info.entryPoint);
   const account = predictAccountAddressLocally(factory, bootstrap.address);
   log(`L1 smart account: ${account}`);
@@ -130,7 +131,7 @@ export async function run(): Promise<void> {
   // 4. Register the name (idempotent).
   const name = `${alias}.${ensDomain}`;
   const nameHash = namehash(name);
-  const existing = await readUserAddress(publicClient, registry as Address, nameHash);
+  const existing = await readUserAddress(publicClient, registry, nameHash);
   if (existing.toLowerCase() === account.toLowerCase()) {
     log(`'${name}' already registered to ${account} — done.`);
     return;
@@ -166,12 +167,12 @@ export async function run(): Promise<void> {
     publicClient,
     entryPoint,
     account,
-    encodeExecuteBatch([{ target: registry as Address, value: 0n, data: encodeUserSignup(userArg, domainAuth) }]),
+    encodeExecuteBatch([{ target: registry, value: 0n, data: encodeUserSignup(userArg, domainAuth) }]),
     dummyR1Signature(0n),
     hash => encodeR1UserOpSignature(0n, webAuthnSign(r1Scalar, hash)),
   );
   // Verify the record actually landed on-chain rather than trusting the bundler's receipt.
-  const owner = await readUserAddress(publicClient, registry as Address, nameHash);
+  const owner = await readUserAddress(publicClient, registry, nameHash);
   if (owner.toLowerCase() !== account.toLowerCase()) {
     throw new Error(`tx ${txHash} landed but '${name}' did not register — the userSignup reverted.`);
   }
