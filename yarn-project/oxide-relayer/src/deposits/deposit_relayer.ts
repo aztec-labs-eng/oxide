@@ -1,12 +1,14 @@
 import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
-import type { ExtendedViemWalletClient, ViemPublicClient } from '@aztec/ethereum/types';
+import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
+import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
 import { OxidePortalContract } from '@oxide/l1-contracts';
 
 import type { DepositSubmissionConfig, ResolverScope } from '../cli/config.js';
+import type { RelayerL1TxUtils } from '../l1_tx_utils.js';
 import type { StateStore } from '../state/types.js';
 import { DepositSyncer } from './deposit_syncer.js';
 import { l1ChainIdToName, l2NetworkName } from './l1_utils.js';
@@ -19,8 +21,9 @@ const DEFAULT_POLL_INTERVAL_MS = 10_000;
 export interface DepositRelayerConfig {
   node: AztecNode;
   publicClient: ViemPublicClient;
-  /** Wallet client for sweep submission; undefined runs the submitter read-only. */
-  walletClient?: ExtendedViemWalletClient;
+  /** Shared L1TxUtils for sweep submission; undefined runs the submitter read-only. */
+  l1TxUtils?: RelayerL1TxUtils;
+  l1TxStore?: IL1TxStore;
   store: StateStore;
   registry: EthAddress;
   sipaBroadcaster: AztecAddress;
@@ -95,7 +98,8 @@ export class DepositRelayer {
 
     const submitter = new DepositSweepSubmitter({
       publicClient: config.publicClient,
-      walletClient: config.walletClient,
+      l1TxUtils: config.l1TxUtils,
+      l1TxStore: config.l1TxStore,
       store: config.store,
       resolverReader,
       registry: config.registry,

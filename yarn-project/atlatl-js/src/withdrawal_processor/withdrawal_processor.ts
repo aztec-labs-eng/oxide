@@ -1,5 +1,5 @@
 import { OutboxContract, RollupContract } from '@aztec/ethereum/contracts';
-import { L1SignerSource, L1TxUtils, createL1TxUtils } from '@aztec/ethereum/l1-tx-utils';
+import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
@@ -25,7 +25,7 @@ export interface WithdrawalProcessorCreateOptions {
   portals: PortalConfig[];
   priceOracle: PriceOracle;
   priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
-  l1Signer: L1SignerSource;
+  l1TxUtils: L1TxUtils;
   transactionPolicy?: Partial<TransactionPolicy>;
   poolGasModel?: Partial<PoolGasModel>;
   txSourceOptions?: TxSourceOptions;
@@ -120,8 +120,7 @@ export class WithdrawalProcessor {
   }
 
   static async create(options: WithdrawalProcessorCreateOptions): Promise<WithdrawalProcessor> {
-    const l1TxUtils = createL1TxUtils(options.l1Signer);
-    const l1Client = l1TxUtils.client;
+    const l1Client = options.l1TxUtils.client;
     const pool = new PoolContract(l1Client, options.poolAddress);
     const outbox = new OutboxContract(l1Client, await pool.outbox());
     const rollup = new RollupContract(l1Client, await pool.rollup());
@@ -147,7 +146,6 @@ export class WithdrawalProcessor {
       pool,
       outbox,
       binding,
-      l1TxUtils,
       txSourceOptions,
     });
   }

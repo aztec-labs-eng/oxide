@@ -33,6 +33,12 @@ describe('evaluateProfit', () => {
     expect(result).toEqual({ ok: false, expectedProfit: 0n, reason: 'unprofitable' });
   });
 
+  it('accepts a sweep exactly at the profit floor', () => {
+    // expectedProfit == minProfit must pass: the check is `< minProfit`, not `<=`.
+    const result = evaluateProfit({ ...base, reward: 1_000_000n, minProfit: 0n });
+    expect(result).toEqual({ ok: true, expectedProfit: 0n });
+  });
+
   it('submits anyway when allowUnprofitable is set', () => {
     const result = evaluateProfit({ ...base, reward: 0n, minProfit: 0n, allowUnprofitable: true });
     expect(result.ok).toBe(true);

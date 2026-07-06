@@ -3,6 +3,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { MNEMONIC } from '@aztec/end-to-end/fixtures/fixtures.js';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
+import { createL1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { retryUntil } from '@aztec/foundation/retry';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
@@ -114,7 +115,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       portalAddress: portal.portal.address,
       subsidyManagerAddress: portal.subsidyManagerAddress,
       teeSigner: portal.signer,
-      l1Signer,
+      l1TxUtils: createL1TxUtils(l1Signer),
       priceOracle,
       // Poll quickly so the test finalizes without waiting on the production cadence.
       txSourceOptions: { pollingIntervalMS: 500 },

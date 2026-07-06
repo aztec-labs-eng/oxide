@@ -1,5 +1,5 @@
 import { RollupContract } from '@aztec/ethereum/contracts';
-import { L1SignerSource, resolveSignerSource } from '@aztec/ethereum/l1-tx-utils';
+import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
@@ -29,7 +29,7 @@ export interface OxideTippedWithdrawalProcessorConfig {
   portalAddress: EthAddress;
   subsidyManagerAddress: EthAddress;
   teeSigner: TeeSigner;
-  l1Signer: L1SignerSource;
+  l1TxUtils: L1TxUtils;
   priceOracle: PriceOracle;
   priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
   batchingPolicy?: Partial<BatchingPolicy>;
@@ -44,7 +44,7 @@ export class OxideTippedWithdrawalProcessor {
   private constructor(readonly processor: WithdrawalProcessor) {}
 
   static async create(config: OxideTippedWithdrawalProcessorConfig): Promise<OxideTippedWithdrawalProcessor> {
-    const { client } = resolveSignerSource(config.l1Signer);
+    const client = config.l1TxUtils.client;
     const portalContract = new OxidePortalContract(client, config.portalAddress);
     const pool = new PoolContract(client, config.poolAddress);
     const rollup = new RollupContract(client, await pool.rollup());
@@ -69,7 +69,7 @@ export class OxideTippedWithdrawalProcessor {
       node: config.node,
       poolAddress: config.poolAddress,
       portals: [portalConfig],
-      l1Signer: config.l1Signer,
+      l1TxUtils: config.l1TxUtils,
       priceOracle: config.priceOracle,
       priceOracleOptions: config.priceOracleOptions,
       transactionPolicy: config.transactionPolicy,
