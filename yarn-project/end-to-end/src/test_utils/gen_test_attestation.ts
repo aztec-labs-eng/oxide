@@ -209,7 +209,11 @@ export interface GenerateTestCertChainOptions {
 
 /** Format epoch millis as an openssl ASN.1 generalized time (`YYYYMMDDHHMMSSZ`) for `-not_before`. */
 function opensslNotBefore(ms: number): string {
-  return new Date(ms).toISOString().replace(/[-:]/g, '').replace('T', '').replace(/\.\d+Z$/, 'Z');
+  return new Date(ms)
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace('T', '')
+    .replace(/\.\d+Z$/, 'Z');
 }
 
 /**

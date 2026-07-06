@@ -7,12 +7,12 @@ import { waitForProven } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec/constants';
 import { type EndToEndContext, type SetupOptions, setup } from '@aztec/end-to-end/fixtures/utils.js';
-import { createFundedInitializerlessAccounts } from '@aztec/wallets/testing';
 import { RollupContract } from '@aztec/ethereum/contracts';
 import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 import { ExecutionPayload, type TxReceipt } from '@aztec/stdlib/tx';
+import { createFundedInitializerlessAccounts } from '@aztec/wallets/testing';
 
 import { type Hex, parseAbiItem } from 'viem';
 

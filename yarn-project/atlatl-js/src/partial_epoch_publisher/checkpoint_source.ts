@@ -11,7 +11,11 @@ import { Checkpoint } from '@aztec/stdlib/checkpoint';
 import { getEpochAtSlot } from '@aztec/stdlib/epoch-helpers';
 import { AztecNode } from '@aztec/stdlib/interfaces/server';
 
-import { blockStreamSourceFromAztecNode, getFullCheckpoints, getInitialBlockHash } from '../node_block_stream_source.js';
+import {
+  blockStreamSourceFromAztecNode,
+  getFullCheckpoints,
+  getInitialBlockHash,
+} from '../node_block_stream_source.js';
 
 export interface CheckpointSourceOptions {
   node: AztecNode;
@@ -42,11 +46,17 @@ export class CheckpointSource implements L2BlockStreamEventHandler {
   async start(handlers: CheckpointHandlers): Promise<void> {
     this.handlers = handlers;
     this.tipsStore = new L2TipsMemoryStore(await getInitialBlockHash(this.options.node));
-    this.blockStream = new L2BlockStream(blockStreamSourceFromAztecNode(this.options.node), this.tipsStore, this, this.log, {
-      pollIntervalMS: this.options.pollingIntervalMS,
-      startingBlock: this.options.fromBlock,
-      skipFinalized: true,
-    });
+    this.blockStream = new L2BlockStream(
+      blockStreamSourceFromAztecNode(this.options.node),
+      this.tipsStore,
+      this,
+      this.log,
+      {
+        pollIntervalMS: this.options.pollingIntervalMS,
+        startingBlock: this.options.fromBlock,
+        skipFinalized: true,
+      },
+    );
     this.eventQueue.start();
     this.blockStream.start();
   }
