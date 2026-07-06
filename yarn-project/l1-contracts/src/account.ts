@@ -59,9 +59,7 @@ export async function predictAccountAddress(
   } as any)) as Address;
 }
 
-/// {@link predictAccountAddress} computed off-chain. Each account is an ERC-1167 clone of a single
-/// implementation with `abi.encode(bootstrap)` appended as immutable args; the implementation is the
-/// factory constructor's first CREATE (factory nonce 1), so everything derives from the factory address.
+/// {@link predictAccountAddress} computed off-chain.
 export function predictAccountAddressLocally(factory: Address, bootstrap: Address): Address {
   const implementation = getContractAddress({ from: factory, nonce: 1n });
   const args = encodeAbiParameters([{ type: 'address' }], [bootstrap]);
