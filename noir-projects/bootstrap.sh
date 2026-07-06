@@ -116,15 +116,30 @@ test_cmd() {
   done
 
   # Launch TXE via our wrapper (not `aztec start --txe`): it registers the ContractInstanceRegistry
-  # protocol contract the OxideToken constructor calls, which the stock TXE omits.
+  # protocol contract the OxideToken constructor calls, which the stock TXE omits. The wrapper
+  # resolves @aztec/* relative to its own location, so stage it in a tmpdir next to a node_modules
+  # symlink — yarn-project's install when present (matches yarn.lock), else the aztec-up toolchain's
+  # (the CI noir job installs the toolchain but not yarn-project).
   export LOG_LEVEL="${LOG_LEVEL:-error}"
-  local txe_server="$ROOT/yarn-project/txe_server.mjs"
-  [ -f "$ROOT/yarn-project/node_modules/@aztec/txe/dest/rpc_server.js" ] || { echo "@aztec/txe not installed; run 'yarn install' in yarn-project/" >&2; exit 1; }
-  TXE_PORT=8081 node --no-warnings "$txe_server" &
-  # Not `local`: the EXIT trap fires at global scope after this function returns, so a function-scoped
-  # txe_pid would be unbound there under `set -u`.
+  local txe_nm
+  if [ -f "$ROOT/yarn-project/node_modules/@aztec/txe/dest/rpc_server.js" ]; then
+    txe_nm="$ROOT/yarn-project/node_modules"
+  elif [ -f "$HOME/.aztec/current/node_modules/@aztec/txe/dest/rpc_server.js" ]; then
+    txe_nm="$HOME/.aztec/current/node_modules"
+  else
+    echo "@aztec/txe not found; run 'yarn install' in yarn-project/ or install the aztec toolchain via aztec-up" >&2
+    exit 1
+  fi
+  local txe_dir
+  txe_dir="$(mktemp -d)"
+  # Not `local`: the EXIT trap fires at global scope after this function returns, so function-scoped
+  # vars would be unbound there under `set -u`. txe_dir is referenced from the trap via a global copy.
+  txe_tmp_dir="$txe_dir"
+  trap 'kill "${txe_pid:-}" &>/dev/null || true; rm -rf "${txe_tmp_dir:-}"' EXIT
+  cp "$ROOT/yarn-project/txe_server.mjs" "$ROOT/yarn-project/txe_json_loader.mjs" "$txe_dir/"
+  ln -s "$txe_nm" "$txe_dir/node_modules"
+  TXE_PORT=8081 node --no-warnings "$txe_dir/txe_server.mjs" &
   txe_pid=$!
-  trap 'kill "${txe_pid:-}" &>/dev/null || true' EXIT
   while ! nc -z 127.0.0.1 8081 &>/dev/null; do sleep 0.2; done
   export NARGO_FOREIGN_CALL_TIMEOUT=300000
 

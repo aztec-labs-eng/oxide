@@ -64,7 +64,7 @@ describe('resolveWithdrawalStartBlock', () => {
       upsertL2Cursor: () => Promise.resolve(),
     };
     const node = {
-      getProvenBlockNumber: () => Promise.resolve(BlockNumber(125)),
+      getBlockNumber: (_tip?: string) => Promise.resolve(BlockNumber(125)),
     };
 
     await expect(resolveWithdrawalStartBlock(store, node, { l2Token: L2_TOKEN, rollupVersion: 4n })).rejects.toThrow(
