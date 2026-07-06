@@ -127,7 +127,7 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
 
   IVerifier public immutable verifier;
   /// @notice Address whose secp256k1 signature gates every name-hash claim (signup + name change).
-  address public immutable domainOwner;
+  address public domainOwner;
   /// @notice Logic contract every SIPA clone delegates to.
   address public immutable sipaImplementation;
 
@@ -139,6 +139,16 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
 
   function supportsInterface(bytes4 interfaceID) public pure override returns (bool) {
     return interfaceID == type(IExtendedResolver).interfaceId || super.supportsInterface(interfaceID);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Domain ownership
+  // ---------------------------------------------------------------------------
+
+  /// @notice Hands the domain-owner role to `newDomainOwner`.
+  function transferDomainOwnership(address newDomainOwner) external {
+    if (msg.sender != domainOwner) revert Errors.Registry__NotDomainOwner();
+    domainOwner = newDomainOwner;
   }
 
   // ---------------------------------------------------------------------------
