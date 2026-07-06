@@ -69,28 +69,31 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   }
 
   const modes = parseModes(opts.modes!);
-  const depositSubmission = toDepositSubmissionConfig(opts);
-
-  // Deposits and withdrawals can target different SubsidyManagers; the withdrawal one falls back to the 'main'
-  // --subsidy-manager when dedicated flag is not set.
-  const withdrawalSubsidyManager =
-    opts.withdrawalSubsidyManager === undefined
-      ? depositSubmission.subsidyManager
-      : EthAddress.fromString(opts.withdrawalSubsidyManager);
 
   if (!disableSubmission) {
-    if (modes.includes('deposits') && depositSubmission.subsidyManager === undefined) {
+    if (modes.includes('deposits') && opts.subsidyManager === undefined) {
       throw new Error(
         '--subsidy-manager is required when the deposits mode is enabled and submission is not disabled.',
       );
     }
-    if (modes.includes('withdrawals') && withdrawalSubsidyManager === undefined) {
+    if (
+      modes.includes('withdrawals') &&
+      opts.subsidyManager === undefined &&
+      opts.withdrawalSubsidyManager === undefined
+    ) {
       throw new Error(
         '--withdrawal-subsidy-manager (or --subsidy-manager) is required when the withdrawals mode is enabled and ' +
           'submission is not disabled.',
       );
     }
   }
+
+  const depositSubmission = toDepositSubmissionConfig(opts);
+
+  const withdrawalSubsidyManager =
+    opts.withdrawalSubsidyManager !== undefined
+      ? EthAddress.fromString(opts.withdrawalSubsidyManager)
+      : depositSubmission.subsidyManager;
 
   return {
     envRegistryUrl: opts.envRegistry ?? missing('--env-registry or OXIDE_ENV_REGISTRY_URL'),
@@ -122,12 +125,12 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
 /**
  * Assemble the deposit-sweep submission policy from Commander's already-parsed option values. The
  * `!`-asserted fields all carry a default in the option table, so Commander always populates them;
- * only `subsidyManager`/`rewardReceiver`/`maxFeePerGas` are genuinely optional.
+ * `subsidyManager`/`rewardReceiver`/`maxFeePerGas` are optional on the CLI.
  */
 function toDepositSubmissionConfig(opts: CommanderRunOptions): DepositSubmissionConfig {
   return {
-    subsidyManager: opts.subsidyManager === undefined ? undefined : EthAddress.fromString(opts.subsidyManager),
-    rewardReceiver: opts.rewardReceiver === undefined ? undefined : EthAddress.fromString(opts.rewardReceiver),
+    subsidyManager: opts.subsidyManager ? EthAddress.fromString(opts.subsidyManager) : undefined,
+    rewardReceiver: opts.rewardReceiver ? EthAddress.fromString(opts.rewardReceiver) : undefined,
     minProfit: BigInt(opts.minProfit!),
     gasSafetyMultiplier: opts.gasSafetyMultiplier!,
     maxFeePerGas: opts.maxFeePerGas === undefined ? undefined : BigInt(opts.maxFeePerGas),

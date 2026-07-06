@@ -8,6 +8,7 @@ import { type EnvRegistryPublicConfig, resolveEnvRegistry } from './config/env_r
 import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
 import { type RelayerL1TxUtils, createRelayerL1TxUtils, deriveRelayerL1TxUtilsConfig } from './l1_tx_utils.js';
+import { createPriceOracle } from './price_oracle.js';
 import { loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import type { RelayerDeployment, StateStore } from './state/types.js';
@@ -121,6 +122,10 @@ async function startDepositRelayer(
 ): Promise<DepositRelayer> {
   const registry = publicConfig.registry;
   const sipaBroadcaster = publicConfig.sipaBroadcaster;
+  const priceOracle = createPriceOracle(
+    l1TxUtils?.client ?? publicClient,
+    config.depositSubmission.gasSafetyMultiplier,
+  );
 
   const depositRelayer = await DepositRelayer.create({
     node,
@@ -132,6 +137,7 @@ async function startDepositRelayer(
     sipaBroadcaster,
     portal: publicConfig.portal,
     rollupVersion: publicConfig.rollupVersion,
+    priceOracle,
     chainId,
     resolverScope: config.resolverScope,
     resolverAllowlist: config.resolverAllowlist,

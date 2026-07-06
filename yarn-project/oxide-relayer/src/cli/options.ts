@@ -156,7 +156,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--min-profit <amount>',
-    description: 'minimum sweep profit in token base units',
+    description: "minimum sweep profit in the price oracle's common quote currency",
     env: 'OXIDE_RELAYER_MIN_PROFIT',
     defaultValue: '0',
     parseVal: value => parseNonNegativeIntString(value, 'min profit'),

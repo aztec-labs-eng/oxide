@@ -7,9 +7,9 @@ import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
 
 import type { RunConfig } from '../cli/config.js';
 import type { EnvRegistryPublicConfig } from '../config/env_registry.js';
+import { createPriceOracle } from '../price_oracle.js';
 import type { StateStore } from '../state/types.js';
 import { resolveWithdrawalStartBlock } from './cursor.js';
-import { createWithdrawalPriceOracle } from './price_oracle.js';
 
 export interface WithdrawalRuntime {
   stop(): Promise<void>;
@@ -38,7 +38,7 @@ export async function startWithdrawals(
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
   const poolAddress = await portalContract.getPool();
   const teeSigner = await RemoteTeeSigner.connect(enclaveUrl, portalContract);
-  const priceOracle = createWithdrawalPriceOracle(l1TxUtils.client, config.depositSubmission.gasSafetyMultiplier);
+  const priceOracle = createPriceOracle(l1TxUtils.client, config.depositSubmission.gasSafetyMultiplier);
   const fromBlock = await resolveWithdrawalStartBlock(state, node, publicConfig);
   console.log(`withdrawal processor replay start block=${fromBlock}`);
 

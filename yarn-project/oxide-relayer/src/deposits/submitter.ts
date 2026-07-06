@@ -6,11 +6,13 @@ import { DateProvider } from '@aztec/foundation/timer';
 
 import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 
+import type { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor';
+
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { RelayerL1TxUtils } from '../l1_tx_utils.js';
 import type { DepositTxLink, KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
 import { isContractDeployed } from './multicall.js';
-import { estimateDepositReward, evaluateProfit } from './profitability.js';
+import { type ProfitEvaluation, estimateDepositReward, evaluateProfit } from './profitability.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
 import { type SweepCall, buildSweepCall } from './sweep_calldata.js';
 
@@ -27,8 +29,10 @@ export interface DepositSweepSubmitterDeps {
   store: StateStore;
   resolverReader: ResolverRegistryReader;
   registry: EthAddress;
+  portal: EthAddress;
   /** Supported token swept from SIPAs (the Portal underlying). */
   token: EthAddress;
+  priceOracle: PriceOracle;
   chainId: bigint;
   config: DepositSubmissionConfig;
   logger?: Logger;
@@ -134,16 +138,40 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    const gasPrice = await this.gasPrice();
-    const { reward } = estimateDepositReward(this.deps.token);
-    const profit = evaluateProfit({
-      reward,
-      gasLimit,
-      maxFeePerGas: gasPrice.maxFeePerGas,
-      minProfit: this.deps.config.minProfit,
-      allowUnprofitable: this.deps.config.allowUnprofitable,
-      maxFeePerGasCap: this.deps.config.maxFeePerGas,
-    });
+    let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
+    let profit: ProfitEvaluation;
+    try {
+      gasPrice = await this.gasPrice();
+      if (this.deps.config.allowUnprofitable) {
+        profit = evaluateProfit({
+          maxFeePerGas: gasPrice.maxFeePerGas,
+          allowUnprofitable: true,
+          maxFeePerGasCap: this.deps.config.maxFeePerGas,
+        });
+      } else {
+        const { reward } = await estimateDepositReward({
+          publicClient: this.deps.publicClient,
+          token: this.deps.token,
+          portal: this.deps.portal,
+          depositFeeStore: known.depositFeeStore,
+          subsidyManager: this.deps.config.subsidyManager,
+        });
+        const gasCostValue = await this.deps.priceOracle.getNativeTokenPrice(gasLimit * gasPrice.maxFeePerGas);
+        const rewardValue = await this.deps.priceOracle.getTokenPrice(this.deps.token, reward);
+        profit = evaluateProfit({
+          rewardValue,
+          gasCostValue,
+          maxFeePerGas: gasPrice.maxFeePerGas,
+          minProfit: this.deps.config.minProfit,
+          allowUnprofitable: false,
+          maxFeePerGasCap: this.deps.config.maxFeePerGas,
+        });
+      }
+    } catch (err) {
+      this.log.warn(`profitability check failed for ${target.sipa}: ${errMessage(err)}`);
+      await this.defer(target, undefined, summary);
+      return;
+    }
     if (!profit.ok) {
       await this.defer(target, profit.reason, summary);
       return;
@@ -340,7 +368,6 @@ export class DepositSweepSubmitter {
   }
 
   private subsidyManagerAddress(): EthAddress {
-    // Bare deposit pool ignores the subsidy manager, so a read-only run without one simulates against zero.
     return this.deps.config.subsidyManager ?? EthAddress.ZERO;
   }
 
