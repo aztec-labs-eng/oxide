@@ -35,7 +35,8 @@ re-applied, always by hand by an SSO Admin.
   is the service host's Elastic IP over HTTP, caching disabled.
 - **Secret slots** — seeded out-of-band, `oxide-deploy` the only reader:
   `oxide/<env>/{portal-deployer-key,l1-rpc-url,etherscan-api-key}` plus the env-level
-  signing keys `oxide/<env>/{domain-owner-key,paymaster-signer-key,bundler-key,resolver-record-owner-key,resolver-circuit-key,resolver-l2-account}`.
+  account-service / resolver-service secrets
+  `oxide/<env>/{domain-owner-key,pimlico-api-key,pimlico-sponsorship-policy-id,paymaster-signer-key,bundler-key,resolver-record-owner-key,resolver-circuit-key,resolver-l2-account}`.
 - **TEE host substrate** — launch template + security group + host role. **No
   running instance** — the per-version deploy launches one host per version from
   the template.

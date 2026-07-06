@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Seed the out-of-band values the bootstrap leaves empty: the two Secrets Manager
+# Seed the out-of-band values the bootstrap leaves empty: Secrets Manager
 # slots and the env-registry JSON object. Run after scripts/bootstrap.sh.
 #
 # Values are read from interactive prompts (never command-line args), so nothing
@@ -52,6 +52,8 @@ KEY_SECRET="oxide/${ENV_NAME}/portal-deployer-key"
 RPC_SECRET="oxide/${ENV_NAME}/l1-rpc-url"
 ETHERSCAN_SECRET="oxide/${ENV_NAME}/etherscan-api-key"
 DOMAIN_OWNER_SECRET="oxide/${ENV_NAME}/domain-owner-key"
+PIMLICO_API_KEY_SECRET="oxide/${ENV_NAME}/pimlico-api-key"
+PIMLICO_SPONSORSHIP_POLICY_ID_SECRET="oxide/${ENV_NAME}/pimlico-sponsorship-policy-id"
 PAYMASTER_SIGNER_SECRET="oxide/${ENV_NAME}/paymaster-signer-key"
 BUNDLER_SECRET="oxide/${ENV_NAME}/bundler-key"
 RESOLVER_RECORD_OWNER_SECRET="oxide/${ENV_NAME}/resolver-record-owner-key"
@@ -127,9 +129,26 @@ else
   echo "  - ${ETHERSCAN_SECRET}: skipped"
 fi
 
-# ---------- 4. account-service signer keys ----------
+# ---------- 4. account-service config + signer keys ----------
 
 prompt_hex32_secret "$DOMAIN_OWNER_SECRET" "Domain owner EOA private key"
+
+read -rsp "Pimlico API key for ${PIMLICO_API_KEY_SECRET} (blank keeps self bundler/paymaster mode): " pimlico_api_key; echo
+if [ -n "$pimlico_api_key" ]; then
+  put_secret "$PIMLICO_API_KEY_SECRET" "$pimlico_api_key"
+  echo "  - ${PIMLICO_API_KEY_SECRET}: new version written"
+else
+  echo "  - ${PIMLICO_API_KEY_SECRET}: skipped"
+fi
+
+read -rsp "Pimlico sponsorship policy id for ${PIMLICO_SPONSORSHIP_POLICY_ID_SECRET} (optional): " pimlico_policy; echo
+if [ -n "$pimlico_policy" ]; then
+  put_secret "$PIMLICO_SPONSORSHIP_POLICY_ID_SECRET" "$pimlico_policy"
+  echo "  - ${PIMLICO_SPONSORSHIP_POLICY_ID_SECRET}: new version written"
+else
+  echo "  - ${PIMLICO_SPONSORSHIP_POLICY_ID_SECRET}: skipped"
+fi
+
 prompt_hex32_secret "$PAYMASTER_SIGNER_SECRET" "Paymaster signer EOA private key"
 prompt_hex32_secret "$BUNDLER_SECRET" "Bundler EOA private key"
 
@@ -163,4 +182,4 @@ else
 fi
 
 echo
-echo "Done. (Capture the deployer EOA's public address and fund it on the env's L1 if you haven't.)"
+echo "Done. (Capture and fund the deployer + resolver record owner EOAs. Fund the bundler/paymaster only for self mode.)"

@@ -19,7 +19,8 @@ import { isSecretNotFound } from '../lib/state.js';
  * which only reads secrets). Generates the env-level signing keys and writes them to Secrets Manager
  * under `oxide/<env>/*`. Idempotent: a slot that already holds a value is left untouched, so re-runs
  * never rotate a live key. Prints each derived EOA address so you can fund them and set the ENS name
- * owner / Paymaster sponsor budget.
+ * owner / self-mode Paymaster sponsor budget. Pimlico mode does not use the generated paymaster signer
+ * or bundler key at runtime.
  *
  *   node dest/deploy/seed_env_keys.js --env dev
  *
@@ -58,7 +59,9 @@ export async function run(): Promise<void> {
   const wrote = await seedIfEmpty(secrets, `oxide/${env}/resolver-l2-account`, l2);
   console.log(`${wrote ? 'seeded' : 'kept  '} oxide/${env}/resolver-l2-account  (Fr secret+salt)`);
 
-  console.log('\nFund the printed EOAs (deployer/record-owner/bundler need gas) and deposit the Paymaster stake.');
+  console.log(
+    '\nFund the deployer and resolver record-owner EOAs. Fund the bundler and Paymaster stake only for self mode.',
+  );
 }
 
 /**

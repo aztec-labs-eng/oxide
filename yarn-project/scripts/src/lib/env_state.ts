@@ -298,6 +298,16 @@ export class EnvState {
     return (await this.getSecret(this.secretId('etherscan-api-key')))?.trim() || undefined;
   }
 
+  /** Optional Pimlico API key. When present, account-service uses Pimlico for both paymaster and bundler. */
+  async pimlicoApiKey(): Promise<string | undefined> {
+    return (await this.getSecret(this.secretId('pimlico-api-key')))?.trim() || undefined;
+  }
+
+  /** Optional Pimlico sponsorship policy id, passed through only when the API key enables Pimlico mode. */
+  async pimlicoSponsorshipPolicyId(): Promise<string | undefined> {
+    return (await this.getSecret(this.secretId('pimlico-sponsorship-policy-id')))?.trim() || undefined;
+  }
+
   /** The L1 RPC URL (embeds a provider API key); shared with the per-version deploy. */
   async l1RpcUrl(): Promise<string> {
     const id = this.secretId('l1-rpc-url');

@@ -1,55 +1,35 @@
-import { createLogger } from '@aztec/foundation/log';
+import type { PackedUserOperation } from '@oxide/l1-contracts';
 
-import { type PackedUserOperation, handleOps } from '@oxide/l1-contracts';
+import { type Hex, nonceManager } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 
-import type { Router } from 'express';
-import type { Hex, PublicClient, WalletClient } from 'viem';
-
-import { makePublicClient, makeWalletClient } from '../../clients.js';
-import { ENTRY_POINT } from '../../entrypoint.js';
+import { requireEnv, requireHex32, requireNumber } from '../../env.js';
+import { loadPimlicoConfig } from '../../pimlico_client.js';
 import type { SubService } from '../../subservice.js';
-import type { BundlerConfig } from './config.js';
-import { bundlerRouter } from './router.js';
+import { PimlicoBundlerService } from './pimlico_bundler_service.js';
+import { SelfBundlerService } from './self_bundler_service.js';
 
-/**
- * Broadcasts user operations.
- */
-export class BundlerService implements SubService {
-  readonly name = 'bundler';
+/** A UserOp's inclusion receipt. `success` is the op's execution outcome (the EntryPoint swallows op reverts). */
+export type UserOpReceipt = { txHash: Hex; success: boolean };
 
-  private constructor(
-    private readonly config: BundlerConfig,
-    private readonly publicClient: PublicClient,
-    private readonly walletClient: WalletClient,
-    private readonly log = createLogger('oxide:account-service:bundler'),
-  ) {}
+/** Broadcasts user operations. Both implementations speak in userOpHashes; `getReceipt` maps one to its L1 tx. */
+export interface BundlerService extends SubService {
+  getInfo(): Record<string, unknown>;
+  bundle(op: PackedUserOperation): Promise<{ userOpHash: Hex }>;
+  getReceipt(userOpHash: Hex): Promise<UserOpReceipt | null>;
+}
 
-  static create(config: BundlerConfig): BundlerService {
-    return new BundlerService(
-      config,
-      makePublicClient(config.chainId, config.l1RpcUrl),
-      makeWalletClient(config.chainId, config.l1RpcUrl, config.account),
-    );
+/** Boot-time mode switch: Pimlico's bundler when `OXIDE_ACCOUNT_PIMLICO_API_KEY` is set, else self-bundling. */
+export function createBundlerService(): BundlerService {
+  const chainId = requireNumber('OXIDE_ACCOUNT_CHAIN_ID');
+  const l1RpcUrl = requireEnv('OXIDE_ACCOUNT_L1_RPC_URL');
+  const pimlico = loadPimlicoConfig(chainId);
+  if (pimlico) {
+    return PimlicoBundlerService.create({ chainId, l1RpcUrl, pimlico });
   }
-
-  getRouter(): Router {
-    return bundlerRouter(this);
-  }
-
-  getInfo(): Record<string, unknown> {
-    return { factory: this.config.factory, entryPoint: ENTRY_POINT, account: this.config.account.address };
-  }
-
-  /** Bundles a fully-signed UserOp through the EntryPoint, refunding gas to `account`. */
-  async bundle(op: PackedUserOperation): Promise<{ txHash: Hex }> {
-    const { txHash } = await handleOps(
-      this.walletClient,
-      this.publicClient,
-      ENTRY_POINT,
-      [op],
-      this.config.account.address,
-    );
-    this.log.info(`bundled UserOp for ${op.sender} (${txHash})`);
-    return { txHash };
-  }
+  return SelfBundlerService.create({
+    chainId,
+    l1RpcUrl,
+    account: privateKeyToAccount(requireHex32('OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY'), { nonceManager }),
+  });
 }

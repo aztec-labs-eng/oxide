@@ -1,9 +1,9 @@
 import { createLogger } from '@aztec/foundation/log';
 
 import { loadServerConfig, startServer } from './server.js';
-import { BundlerService, loadBundlerConfig } from './services/bundler/index.js';
+import { createBundlerService } from './services/bundler/index.js';
 import { DomainSignerService, loadDomainConfig } from './services/domain/index.js';
-import { PaymasterService, loadPaymasterConfig } from './services/paymaster/index.js';
+import { createPaymasterService } from './services/paymaster/index.js';
 import type { SubService } from './subservice.js';
 
 const log = createLogger('oxide:account-service');
@@ -11,8 +11,8 @@ const log = createLogger('oxide:account-service');
 async function main(): Promise<void> {
   // The set of sub-services to expose. Add or remove entries here; the server mounts whatever it's handed.
   const services: SubService[] = [
-    BundlerService.create(loadBundlerConfig()),
-    PaymasterService.create(loadPaymasterConfig()),
+    createBundlerService(),
+    createPaymasterService(),
     DomainSignerService.create(loadDomainConfig()),
   ];
   const server = await startServer(services, loadServerConfig());

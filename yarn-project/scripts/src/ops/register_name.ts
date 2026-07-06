@@ -1,10 +1,13 @@
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import {
+  DUMMY_K1_SIGNATURE,
   type DomainAuthArg,
   type PackedUserOperation,
   type UserArg,
   buildUserOp,
+  bytes32Schema,
+  dummyR1Signature,
   encodeAccountInitCode,
   encodeAddAuthKey,
   encodeExecuteBatch,
@@ -24,6 +27,7 @@ import 'dotenv/config';
 import { type Address, type Hex, type PublicClient, createPublicClient, getAddress, http, zeroAddress } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { namehash } from 'viem/ens';
+import { z } from 'zod';
 
 import { deriveBootstrapKey, deriveR1Key, deriveStealthKey } from '../lib/account_keys.js';
 import * as accountStore from '../lib/account_store.js';
@@ -60,10 +64,12 @@ export async function run(): Promise<void> {
   const stored = accountStore.load(alias);
   const state = EnvState.forEnv(env);
 
-  const registry = await state.getRegistry();
-  if (!registry) {
-    throw new Error('no env Registry recorded — run the env deploy first.');
+  const contracts = await state.getContracts();
+  if (!contracts) {
+    throw new Error('no env contracts recorded — run the env deploy first.');
   }
+  const registry = getAddress(contracts.registry);
+  const factory = getAddress(contracts.accountFactory);
   const accountServiceUrl = await state.accountServiceUrl();
   if (!accountServiceUrl) {
     throw new Error('no account-service URL recorded — run the env 04-services step first.');
@@ -86,9 +92,8 @@ export async function run(): Promise<void> {
   const stealth = deriveStealthKey(stored.secret);
   log(`account '${alias}': L2=${stored.address.toString()} bootstrap-k1=${bootstrap.address}`);
 
-  // 2. Resolve the factory + entryPoint the service uses, predict the smart-account address.
-  const info = (await getJson(`${base}/bundler/info`)) as { factory: Address; entryPoint: Address };
-  const factory = getAddress(info.factory);
+  // 2. Predict the smart-account address.
+  const info = (await getJson(`${base}/bundler/info`)) as { entryPoint: Address };
   const entryPoint = getAddress(info.entryPoint);
   const account = predictAccountAddressLocally(factory, bootstrap.address);
   log(`L1 smart account: ${account}`);
@@ -113,11 +118,12 @@ export async function run(): Promise<void> {
       entryPoint,
       account,
       encodeExecuteBatch([{ target: account, value: 0n, data: encodeAddAuthKey(r1Key, '0x') }]),
+      DUMMY_K1_SIGNATURE,
       hash => signK1UserOpHash(bootstrap, hash),
       deployed ? undefined : encodeAccountInitCode(factory, bootstrap.address),
     );
     if ((await getAuthKeys(publicClient, account)).length === 0) {
-      throw new Error(`bundle tx ${txHash} mined but no r1 key registered — the addAuthKey reverted.`);
+      throw new Error(`tx ${txHash} landed but no r1 key registered.`);
     }
     log(`  r1 key installed (tx ${txHash}).`);
   }
@@ -125,7 +131,7 @@ export async function run(): Promise<void> {
   // 4. Register the name (idempotent).
   const name = `${alias}.${ensDomain}`;
   const nameHash = namehash(name);
-  const existing = await readUserAddress(publicClient, registry as Address, nameHash);
+  const existing = await readUserAddress(publicClient, registry, nameHash);
   if (existing.toLowerCase() === account.toLowerCase()) {
     log(`'${name}' already registered to ${account} — done.`);
     return;
@@ -161,21 +167,35 @@ export async function run(): Promise<void> {
     publicClient,
     entryPoint,
     account,
-    encodeExecuteBatch([{ target: registry as Address, value: 0n, data: encodeUserSignup(userArg, domainAuth) }]),
+    encodeExecuteBatch([{ target: registry, value: 0n, data: encodeUserSignup(userArg, domainAuth) }]),
+    dummyR1Signature(0n),
     hash => encodeR1UserOpSignature(0n, webAuthnSign(r1Scalar, hash)),
   );
-  // The EntryPoint swallows a UserOp's execution revert (the handleOps tx still succeeds), so confirm
-  // the record actually landed rather than trusting the tx receipt alone.
-  const owner = await readUserAddress(publicClient, registry as Address, nameHash);
+  // Verify the record actually landed on-chain rather than trusting the bundler's receipt.
+  const owner = await readUserAddress(publicClient, registry, nameHash);
   if (owner.toLowerCase() !== account.toLowerCase()) {
-    throw new Error(`bundle tx ${txHash} mined but '${name}' did not register — the userSignup reverted.`);
+    throw new Error(`tx ${txHash} landed but '${name}' did not register — the userSignup reverted.`);
   }
   log(`registered '${name}' → ${account} (tx ${txHash}).`);
 }
 
+// The op fields a sponsorship fixes; the account signs over all of them (Pimlico mode re-prices the gas ones).
+const sponsorshipSchema = packedUserOperationSchema.pick({
+  accountGasLimits: true,
+  preVerificationGas: true,
+  gasFees: true,
+  paymasterAndData: true,
+});
+const bundleSchema = z.object({ userOpHash: bytes32Schema });
+const receiptSchema = z.object({ receipt: z.object({ txHash: bytes32Schema, success: z.boolean() }).nullable() });
+
+const RECEIPT_POLL_MS = 2_000;
+const RECEIPT_TIMEOUT_MS = 180_000;
+
 /**
  * Runs `callData` as a sponsored UserOp from `account`, deploying it first when `initCode` is given.
- * Returns the bundle tx hash.
+ * `dummySignature` must match the shape of what `signUserOp` will produce — sponsorship estimates gas by
+ * simulating with it. Returns the L1 tx hash the op landed in.
  */
 async function sponsorSignAndBundle(
   base: string,
@@ -183,23 +203,40 @@ async function sponsorSignAndBundle(
   entryPoint: Address,
   account: Address,
   callData: Hex,
+  dummySignature: Hex,
   signUserOp: (userOpHash: Hex) => Hex | Promise<Hex>,
   initCode?: Hex,
 ): Promise<Hex> {
   const nonce = await getAccountNonce(publicClient, entryPoint, account);
-  const userOp = buildUserOp({ sender: account, nonce, callData, initCode });
-  const sponsored = (await postJson(`${base}/paymaster/sponsor`, { userOp: userOpToJson(userOp) })) as {
-    userOp: Record<string, string>;
-  };
-  const { paymasterAndData } = packedUserOperationSchema.parse(sponsored.userOp);
-  const sponsoredOp: PackedUserOperation = { ...userOp, paymasterAndData };
+  const userOp = buildUserOp({ sender: account, nonce, callData, initCode, signature: dummySignature });
+
+  const sponsorship = sponsorshipSchema.parse(
+    await postJson(`${base}/paymaster/sponsor`, { userOp: userOpToJson(userOp) }),
+  );
+  const sponsoredOp: PackedUserOperation = { ...userOp, ...sponsorship };
   sponsoredOp.signature = await signUserOp(await getUserOpHash(publicClient, entryPoint, sponsoredOp));
-  const bundled = (await postJson(`${base}/bundler/bundle`, { userOp: userOpToJson(sponsoredOp) })) as { txHash: Hex };
-  const receipt = await publicClient.waitForTransactionReceipt({ hash: bundled.txHash });
-  if (receipt.status !== 'success') {
-    throw new Error(`bundle tx ${bundled.txHash} reverted — UserOp validation failed.`);
+
+  const { userOpHash } = bundleSchema.parse(
+    await postJson(`${base}/bundler/bundle`, { userOp: userOpToJson(sponsoredOp) }),
+  );
+  const receipt = await waitForUserOpReceipt(base, userOpHash);
+  if (!receipt.success) {
+    throw new Error(`userOp ${userOpHash} reverted (tx ${receipt.txHash}).`);
   }
-  return bundled.txHash;
+  return receipt.txHash;
+}
+
+/** Polls the bundler until the op lands. */
+async function waitForUserOpReceipt(base: string, userOpHash: Hex): Promise<{ txHash: Hex; success: boolean }> {
+  const deadline = Date.now() + RECEIPT_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const { receipt } = receiptSchema.parse(await postJson(`${base}/bundler/receipt`, { userOpHash }));
+    if (receipt) {
+      return receipt;
+    }
+    await new Promise(resolve => setTimeout(resolve, RECEIPT_POLL_MS));
+  }
+  throw new Error(`userOp ${userOpHash} not included within ${RECEIPT_TIMEOUT_MS / 1000}s.`);
 }
 
 function requireRollupVersion(): bigint {
