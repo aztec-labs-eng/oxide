@@ -319,7 +319,7 @@ pub contract OxideToken {
         let tee_metadata = unsafe {
             load_tee_metadata_da_capsule(
                 self.context.this_address(),
-                self.context.anchor_block_header,
+                self.context.get_anchor_block_header(),
             )
         };
         let mut tee_metadata_payload = BoundedVec::new();
