@@ -1,12 +1,12 @@
 // Cross-implementation parity test for the portal content hashes. Computes each hash on the TS
-// side and pins the expected value into `asserted_token_lib/src/content_hash.nr`'s `#[test]` body.
+// side and pins the expected value into `oxide_token_lib/src/content_hash.nr`'s `#[test]` body.
 // The Noir test asserts the same input → same output, so the two implementations drift only when
 // this test is re-run with `OXIDE_GENERATE_TEST_DATA=1`.
 //
 // Regenerate after touching either implementation:
 //   OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash
 //
-// Then `cd noir-projects/asserted_token_lib && aztec-nargo test` to verify the Noir side matches.
+// Then `cd noir-projects/oxide_token_lib && aztec-nargo test` to verify the Noir side matches.
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
@@ -16,7 +16,7 @@ import { describe, expect, it } from '@jest/globals';
 import { computeRecipientHash, getClaimContentHash, getWithdrawContentHash } from './content_hash.js';
 import { updateInlineTestData } from './testing/files.js';
 
-const NOIR_TEST_FILE = 'noir-projects/asserted_token_lib/src/content_hash.nr';
+const NOIR_TEST_FILE = 'noir-projects/oxide_token_lib/src/content_hash.nr';
 
 // Arbitrary-but-fixed fixtures. Must match the `let fixture_*` values in the Noir #[test].
 const FIXTURE_MESSAGE_SECRET = Fr.fromHexString('0x1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff');

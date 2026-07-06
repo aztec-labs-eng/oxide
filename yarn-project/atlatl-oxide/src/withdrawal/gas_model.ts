@@ -1,4 +1,4 @@
-import { TEEPortalAbi } from '@oxide/l1-contracts';
+import { OxidePortalAbi } from '@oxide/l1-contracts';
 
 import { PortalGasModel } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 import { type Hex, decodeFunctionData, hexToBytes } from 'viem';
@@ -25,7 +25,7 @@ function calldataGas(data: Hex): bigint {
  * plus the `withdraw` operation gas, which varies by the Outbox membership path length.
  */
 export function estimateWithdrawOperationGas(processData: Hex): bigint {
-  const { args } = decodeFunctionData({ abi: TEEPortalAbi, data: processData });
+  const { args } = decodeFunctionData({ abi: OxidePortalAbi, data: processData });
   const pathLength = BigInt((args[0] as { path: readonly Hex[] }).path.length);
   return (
     calldataGas(processData) +

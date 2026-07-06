@@ -117,7 +117,7 @@ wait_l1_caught_up() {
 #     address is undefined"). Every added rollup stays registered forever.
 #   * CANONICAL — `getCanonicalRollup()` returns the rollup at the LAST element of the `versions[]`
 #     array. Exactly one version is canonical at a time; only the canonical rollup's portal is
-#     permissionlessly freezable (TEEPortal.freeze requires getCanonicalRollup() != ROLLUP).
+#     permissionlessly freezable (OxidePortal.freeze requires getCanonicalRollup() != ROLLUP).
 # `addRollup` does both at once (mapping insert + array push), so it both registers a rollup AND makes
 # it canonical. To register v5 (so node-v5 boots) while keeping v4 canonical, register_rollup adds the
 # rollup and then set_canonical_rollup points canonical back at the desired rollup.

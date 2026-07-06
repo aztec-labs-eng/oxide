@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # `make upgrade`: the governance cutover. After `make up` v5 is registered but v4 is still the canonical
 # rollup; this flips canonical to v5 (demoting v4), then proves both rollups and smokes v5. Once v4 is
-# non-canonical its portal is permissionlessly freezable (TEEPortal.freeze requires
+# non-canonical its portal is permissionlessly freezable (OxidePortal.freeze requires
 # getCanonicalRollup() != ROLLUP), which is what the migration's freeze-gating depends on. node-v4 keeps
 # serving the v4 rollup throughout (a node is pinned to its rollup version at boot). Idempotent: a
 # second run is a no-op flip (v5 already canonical).

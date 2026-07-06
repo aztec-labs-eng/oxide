@@ -23,14 +23,14 @@ export {
   DepositFeeStoreBytecode,
   SubsidyManagerAbi,
   SubsidyManagerBytecode,
-  TEEPortalAbi,
-  TEEPortalBytecode,
+  OxidePortalAbi,
+  OxidePortalBytecode,
   TestCertManagerAbi,
   TestCertManagerBytecode,
 } from './artifacts.js';
 export {
   type AztecWiring,
-  type DeployTEEPortalArgs,
+  type DeployOxidePortalArgs,
   deployFrozenNotesRefundVerifier,
   deployFrozenDepositRefundVerifier,
   deployUnprocessedDepositRefundVerifier,
@@ -39,9 +39,9 @@ export {
   deployPool,
   deployFirstProverProofSubmitter,
   deploySubsidyManager,
-  deployTeePortal,
+  deployOxidePortal,
 } from './deploy/index.js';
-export { TEEPortalEventsAbi } from './events.js';
+export { OxidePortalEventsAbi } from './events.js';
 export {
   type ContractWriteResult,
   type DepositEvent,
@@ -49,8 +49,8 @@ export {
   type TEEBinding,
   type TEEKeys,
   type WriteOptions,
-  TEEPortalContract,
-} from './tee_portal.js';
+  OxidePortalContract,
+} from './oxide_portal.js';
 export { type ProcessWithdrawalRequest, type ProverClaim, type RewardContext, PoolContract } from './pool.js';
 export { SubsidyManagerContract } from './subsidy_manager.js';
 

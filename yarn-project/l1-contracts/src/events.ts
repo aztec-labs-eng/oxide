@@ -1,9 +1,9 @@
-// `as const` ABIs for the TEEPortal events tooling needs to decode. viem's `parseEventLogs` /
+// `as const` ABIs for the OxidePortal events tooling needs to decode. viem's `parseEventLogs` /
 // `decodeEventLog` only narrow `args` when the abi argument is `as const`; the JSON import in
 // `./artifacts.js` isn't, so use these slim copies at decode sites and the full one for
-// `getContract`. Keep these signatures byte-for-byte aligned with `TEEPortal.sol::event …`.
+// `getContract`. Keep these signatures byte-for-byte aligned with `OxidePortal.sol::event …`.
 
-export const TEEPortalEventsAbi = [
+export const OxidePortalEventsAbi = [
   {
     type: 'event',
     name: 'TEEAdded',

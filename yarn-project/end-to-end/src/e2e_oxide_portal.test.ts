@@ -132,7 +132,7 @@ describe('e2e_oxide_portal', () => {
         // otherwise the operation's anchor block isn't in the freeze archive.
         await rollupSetup.waitForReceiptProven(initiation.receipt);
 
-        logger.info('Freezing TEEPortal');
+        logger.info('Freezing OxidePortal');
         await portal.freeze();
         await portal.completeFrozenWithdraw(initiation, 0 /* withdrawal_index */);
 
@@ -175,7 +175,7 @@ describe('e2e_oxide_portal', () => {
 
         expect(await portal.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT - FINALIZABLE_WITHDRAW);
 
-        logger.info('Freezing TEEPortal');
+        logger.info('Freezing OxidePortal');
         await portal.freeze();
         const freezeCheckpoint = await rollupSetup.rollup.getProvenCheckpointNumber();
 

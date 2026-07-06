@@ -4,7 +4,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
 import type { TxHash } from '@aztec/stdlib/tx';
 
-import type { ContractWriteResult, DepositEvent, TEEPortalContract, WriteOptions } from '@oxide/l1-contracts';
+import type { ContractWriteResult, DepositEvent, OxidePortalContract, WriteOptions } from '@oxide/l1-contracts';
 import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
 
 import { resolveArchive } from './archive_ref.js';
@@ -32,7 +32,7 @@ export type DepositResult = {
 } & ContractWriteResult;
 
 export function deposit(
-  portal: TEEPortalContract,
+  portal: OxidePortalContract,
   args: {
     recipient: AztecAddress;
     amount: bigint;
@@ -46,7 +46,7 @@ export function deposit(
 
 /**
  * L1 finalize for the normal (non-frozen) withdraw path. Self-contained: computes the L2 -> L1
- * membership witness, signs the withdrawal finalisation, and submits `TEEPortal.withdraw`.
+ * membership witness, signs the withdrawal finalisation, and submits `OxidePortal.withdraw`.
  *
  * Caller must have already proven the burn block on L1 (so the outbox witness is available) and
  * supplies the archive root (e.g. `rollup.archiveAt(burnCheckpoint)`); the helper resolves it to
@@ -101,7 +101,7 @@ export async function withdrawPublished(
 
 /**
  * L1 finalize for the frozen-withdraw path. Self-contained: computes the L2 -> L1 membership
- * witness, signs the frozen withdrawal finalisation, and submits `TEEPortal.refundWithdrawal`.
+ * witness, signs the frozen withdrawal finalisation, and submits `OxidePortal.refundWithdrawal`.
  */
 export async function refundWithdrawal(
   ctx: L1SubmitContext,

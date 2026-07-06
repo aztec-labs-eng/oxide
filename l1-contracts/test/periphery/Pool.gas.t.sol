@@ -7,7 +7,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
-import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
 import {Outbox} from "@aztec/core/messagebridge/Outbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
@@ -15,7 +15,7 @@ import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {Epoch} from "@aztec/core/libraries/TimeLib.sol";
 import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 
-import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockOutbox} from "@test/fixtures/MockOutbox.sol";
 
 /// @notice Gas measurement harness for the atlatl tipped flows, run against the REAL Aztec Outbox
@@ -31,7 +31,7 @@ import {MockOutbox} from "@test/fixtures/MockOutbox.sol";
 ///         that depth cost lives in the Portal `operationGas` (PortalGasModel). So a small fixed-depth
 ///         tree is enough to exercise the real consume path here; what matters is that the per-item
 ///         cost reflects the real Outbox membership check + nullifier write.
-contract PoolGasTest is TEEPortalBase {
+contract PoolGasTest is OxidePortalBase {
   address internal constant PROCESSOR = address(0xC0FFEE);
   address internal constant RECIPIENT = address(0xA1);
   address internal constant PROVER = address(0xBEEF);
@@ -110,7 +110,11 @@ contract PoolGasTest is TEEPortalBase {
     // from N=2 onwards on the assumption that everything except per-withdrawal work is already
     // warm.
     ITippedPortal.RewardContext memory subsidyWarmup = ITippedPortal.RewardContext({
-      operationSelector: ITEEPortal.withdraw.selector, epochNumber: 0, checkpointNumber: 0, messageLeafIndex: 0, tip: 0
+      operationSelector: IOxidePortal.withdraw.selector,
+      epochNumber: 0,
+      checkpointNumber: 0,
+      messageLeafIndex: 0,
+      tip: 0
     });
     subsidyManager.withdrawalSubsidy(address(portal), subsidyWarmup, 0);
 
@@ -319,9 +323,9 @@ contract PoolGasTest is TEEPortalBase {
     returns (bytes memory)
   {
     return abi.encodePacked(
-      ITEEPortal.refundWithdrawal.selector,
+      IOxidePortal.refundWithdrawal.selector,
       abi.encode(
-        ITEEPortal.RefundWithdrawalArgs({
+        IOxidePortal.RefundWithdrawalArgs({
           content: _content(_p),
           epochNumber: _p.epochNumber,
           leafIndex: _p.leafIndex,
@@ -355,9 +359,9 @@ contract PoolGasTest is TEEPortalBase {
     (p.recipient, p.amount, p.processorTip) = (recipient, amount, tip);
     bytes memory sig = _signTee(teePk, _teeFrozenNotesRefundFinalDigest(publicInputs));
     bytes memory processData = abi.encodePacked(
-      ITEEPortal.refundFrozenNotes.selector,
+      IOxidePortal.refundFrozenNotes.selector,
       abi.encode(
-        ITEEPortal.RefundFrozenNotesArgs({
+        IOxidePortal.RefundFrozenNotesArgs({
           recipient: recipient,
           amount: amount,
           processorTip: tip,
@@ -384,9 +388,9 @@ contract PoolGasTest is TEEPortalBase {
 
     bytes memory sig = _signTee(teePk, _teeFrozenDepositRefundFinalDigest(publicInputs));
     bytes memory processData = abi.encodePacked(
-      ITEEPortal.refundFrozenDeposit.selector,
+      IOxidePortal.refundFrozenDeposit.selector,
       abi.encode(
-        ITEEPortal.RefundFrozenDepositArgs({
+        IOxidePortal.RefundFrozenDepositArgs({
           recipient: recipient,
           amount: amount,
           processorTip: tip,
@@ -424,9 +428,9 @@ contract PoolGasTest is TEEPortalBase {
     );
     unprocessedDepositRefundVerifier.setExpected(proof, publicInputs);
     return abi.encodePacked(
-      ITEEPortal.refundUnprocessedDeposit.selector,
+      IOxidePortal.refundUnprocessedDeposit.selector,
       abi.encode(
-        ITEEPortal.RefundUnprocessedDepositArgs({
+        IOxidePortal.RefundUnprocessedDepositArgs({
           recipient: recipient,
           amount: REFUND_AMOUNT,
           processorTip: REFUND_TIP,
@@ -554,9 +558,9 @@ contract PoolGasTest is TEEPortalBase {
     batch = new ProverClaimLib.ProverClaim[](_n);
     for (uint256 i = 0; i < _n; i++) {
       bytes memory claimData = abi.encodePacked(
-        ITEEPortal.withdraw.selector,
+        IOxidePortal.withdraw.selector,
         abi.encode(
-          ITEEPortal.ProverClaimArgs({
+          IOxidePortal.ProverClaimArgs({
             content: _content(params[i]),
             epochNumber: _epoch,
             leafIndex: i,
@@ -571,7 +575,7 @@ contract PoolGasTest is TEEPortalBase {
         path: paths[i],
         proofLength: PROOF_LENGTH_PC,
         subsidyContext: ITippedPortal.RewardContext({
-          operationSelector: ITEEPortal.withdraw.selector,
+          operationSelector: IOxidePortal.withdraw.selector,
           epochNumber: _epoch,
           checkpointNumber: _checkpoint,
           messageLeafIndex: i,
@@ -697,7 +701,7 @@ contract PoolGasTest is TEEPortalBase {
     realOutbox.insert(_epochOf(_epoch), root);
 
     for (uint256 i = 0; i < _n; i++) {
-      ITEEPortal.WithdrawArgs memory args = ITEEPortal.WithdrawArgs({
+      IOxidePortal.WithdrawArgs memory args = IOxidePortal.WithdrawArgs({
         content: _content(params[i]),
         epochNumber: params[i].epochNumber,
         leafIndex: params[i].leafIndex,
@@ -707,9 +711,9 @@ contract PoolGasTest is TEEPortalBase {
         teeSignature: _signTee(teePk, _finalDigest(params[i]))
       });
       batch[i] = Pool.ProcessWithdrawalRequest({
-        processData: abi.encodePacked(ITEEPortal.withdraw.selector, abi.encode(args)),
+        processData: abi.encodePacked(IOxidePortal.withdraw.selector, abi.encode(args)),
         subsidyContext: ITippedPortal.RewardContext({
-          operationSelector: ITEEPortal.withdraw.selector,
+          operationSelector: IOxidePortal.withdraw.selector,
           epochNumber: params[i].epochNumber,
           checkpointNumber: params[i].checkpointNumber,
           messageLeafIndex: params[i].leafIndex,

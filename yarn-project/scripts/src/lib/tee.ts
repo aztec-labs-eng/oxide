@@ -1,4 +1,4 @@
-import { TEEPortalContract } from '@oxide/l1-contracts';
+import { OxidePortalContract } from '@oxide/l1-contracts';
 import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
@@ -24,6 +24,6 @@ export function enclaveUrlFromEnv(): string {
  * the portal's registered binding. Throws if the enclave isn't registered yet — run
  * `deploy:register-enclave` first.
  */
-export async function loadTeeSigner(portal: TEEPortalContract): Promise<TeeSigner> {
+export async function loadTeeSigner(portal: OxidePortalContract): Promise<TeeSigner> {
   return await RemoteTeeSigner.connect(enclaveUrlFromEnv(), portal);
 }

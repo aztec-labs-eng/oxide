@@ -13,8 +13,8 @@ import {
 } from 'viem';
 
 import { PoolAbi } from './artifacts.js';
+import type { ContractWriteResult, WriteOptions } from './oxide_portal.js';
 import { waitForRpcHead } from './rpc_head.js';
-import type { ContractWriteResult, WriteOptions } from './tee_portal.js';
 
 /** Portal-confirmed reward context the Pool checks against the caller-supplied subsidy context.
  *  Field order mirrors the Solidity struct so the wrapper just packs and ships. At processor

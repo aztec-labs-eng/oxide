@@ -78,7 +78,7 @@ export interface NullificationEffectData {
   signature: K1NoteSignature;
   /**
    * Hash of the tx that created the note being nullified. Recorded by the recipient's
-   * `note_handler` during sync (see asserted_token_contract/src/delivery.nr) and read
+   * `note_handler` during sync (see oxide_token_contract/src/delivery.nr) and read
    * back in `emit_nullification_effect`. May be `TxHash.ZERO` if the note was created
    * in this same tx (recipient hasn't synced it).
    */
@@ -396,7 +396,7 @@ function squashTransientPairs(
     }
     if (nullified.metadataStage !== NoteStage.PENDING_SAME_PHASE) {
       // Cross-phase pending: the note is still inserted into the tree even though it's
-      // nullified in this tx. Not squashable. The asserted_token_contract doesn't currently
+      // nullified in this tx. Not squashable. The oxide_token_contract doesn't currently
       // produce this combo (all ops run in a single phase), so this is a guardrail.
       throw new Error(
         `Cannot squash nullification with creationTxHash=ZERO and metadataStage=${nullified.metadataStage}: ` +

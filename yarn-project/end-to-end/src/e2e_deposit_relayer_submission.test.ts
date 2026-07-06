@@ -15,10 +15,10 @@ import {
   PoolContract,
   RegistryAbi,
   deployDepositFeeStore,
+  deployOxidePortal,
   deployPool,
   deployRegistryAndSIPAFactory,
   deploySubsidyManager,
-  deployTeePortal,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
@@ -319,7 +319,7 @@ async function deployDepositL1(
   const depositPoolAddress = depositPool.toString() as Address;
   const depositFeeStore = await deployDepositFeeStore(l1Client, owner);
   const depositFeeStoreAddress = depositFeeStore.toString() as Address;
-  const portal = await deployTeePortal(l1Client, {
+  const portal = await deployOxidePortal(l1Client, {
     owner,
     pool: depositPool,
     certManager: EthAddress.fromString(verifier),

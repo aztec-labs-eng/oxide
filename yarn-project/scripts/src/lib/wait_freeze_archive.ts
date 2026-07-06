@@ -2,7 +2,7 @@ import type { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { EmbeddedWallet } from '@aztec/wallets/embedded';
 
-import type { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
+import type { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { driveUntilL2Tip } from './wait_l2_tip.js';
 
@@ -24,7 +24,7 @@ import { driveUntilL2Tip } from './wait_l2_tip.js';
  * only makes this return sooner.
  */
 export async function driveUntilFreezeWitnessBlock(
-  portal: TEEPortalContract,
+  portal: OxidePortalContract,
   node: AztecNode,
   wallet: EmbeddedWallet,
   paymentMethod: SponsoredFeePaymentMethod,

@@ -1,8 +1,8 @@
 import { RollupContract } from '@aztec/ethereum/contracts';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
-import { TEEPortalAbi } from '@oxide/l1-contracts';
-import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
+import { OxidePortalAbi } from '@oxide/l1-contracts';
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { buildProcessWithdrawalRequest } from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';
 import { extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
@@ -20,12 +20,14 @@ import { type Hex, getAbiItem, toFunctionSelector } from 'viem';
 
 import { estimateWithdrawOperationGas } from './gas_model.js';
 
-export const WITHDRAW_OPERATION_SELECTOR: Hex = toFunctionSelector(getAbiItem({ abi: TEEPortalAbi, name: 'withdraw' }));
+export const WITHDRAW_OPERATION_SELECTOR: Hex = toFunctionSelector(
+  getAbiItem({ abi: OxidePortalAbi, name: 'withdraw' }),
+);
 
 export class WithdrawalAdaptor implements PortalAdaptor {
   constructor(
     private readonly node: AztecNode,
-    private readonly portal: TEEPortalContract,
+    private readonly portal: OxidePortalContract,
     private readonly rollup: RollupContract,
     private readonly signer: TeeSigner,
   ) {}

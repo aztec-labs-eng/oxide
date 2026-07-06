@@ -44,9 +44,9 @@ We also assume the AWS Nitro hardware platform and root-of-trust certificate beh
 | **User**             | Holds private notes on L2. Initiates deposits, transfers, and withdrawals.                                                                                                                         |
 | **Enclave**          | An AWS Nitro Enclave TEE that verifies operations and signs assertions. Stateless, processes one request at a time, retains nothing other than its signing keys. Anyone can run one.               |
 | **Enclave operator** | The EC2 host running an enclave. Untrusted: only sees ciphertext on requests and a single plaintext "fetch attestation" RPC.                                                                       |
-| **L1 Portal**        | Smart contract on Ethereum (`TEEPortal`) that escrows deposited funds, processes withdrawals, allow-lists enclave measurements, registers enclave signers, and exposes post-freeze recovery paths. |
+| **L1 Portal**        | Smart contract on Ethereum (`OxidePortal`) that escrows deposited funds, processes withdrawals, allow-lists enclave measurements, registers enclave signers, and exposes post-freeze recovery paths. |
 | **Reward Pool**      | Smart contract on Ethereum pinned by the L1 Portal as the only caller allowed to submit tipped withdrawals and to drain accrued processor / prover tips from the portal's escrow.                  |
-| **Asserted Token**   | L2 token contract. Integrated portal logic for simplicity.                                                                                                                                         |
+| **Oxide Token**   | L2 token contract. Integrated portal logic for simplicity.                                                                                                                                         |
 | **Refund circuits**  | Standalone Noir circuits + Honk verifiers on L1 — one per refund flow — that let users recover funds directly from a frozen archive without any L2 cooperation.                                    |
 
 ## Core idea
@@ -85,13 +85,13 @@ Upon receiving notes, users need to check that they were created following the r
 
 ### The big caveat
 
-Since all these validations occur "after the fact", **this token is not composable autonomously**. You can't, for example, create a contract that gives you a different token in exchange for asserted token, since you can be sending notes that don't carry the appropriate signatures, or that don't follow the rules. Functionally, notes of the AssertedToken are considered to have "unconstrained note delivery".
+Since all these validations occur "after the fact", **this token is not composable autonomously**. You can't, for example, create a contract that gives you a different token in exchange for oxide token, since you can be sending notes that don't carry the appropriate signatures, or that don't follow the rules. Functionally, notes of the OxideToken are considered to have "unconstrained note delivery".
 
 ## Setup
 
 ### L1
 
-The `TEEPortal` contract needs some initialization parameters:
+The `OxidePortal` contract needs some initialization parameters:
 
 - A `Caps` configuration: global bucket cap and a refill rate. The per-tx amount cap is a fixed protocol constant, not a deploy parameter
 - It should be bound to a specific rollup version and L2 token address
@@ -101,7 +101,7 @@ Enclave approval happens on-chain. Each registration verifies a Nitro attestatio
 
 ### L2
 
-The `AssertedToken` contract performs some operations on construction:
+The `OxideToken` contract performs some operations on construction:
 
 - It receives the L1 portal address as a constructor parameter
 - Its upgradeability delay is set to ~infinity. A compromised kernel could forge `msg.sender` on public calls and upgrade other contracts without their consent. By setting the upgradeability delay to ~infinity, we prevent that.

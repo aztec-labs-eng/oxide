@@ -779,7 +779,7 @@ export class LocalTeeSigner implements TeeSigner {
       throw new Error(`Frozen-message refund auth signature does not verify under tpk_m for ${input.l2Recipient}`);
     }
 
-    // 5. Build public inputs in the layout `TEEPortal.refundFrozenDeposit` rebuilds, digest, sign.
+    // 5. Build public inputs in the layout `OxidePortal.refundFrozenDeposit` rebuilds, digest, sign.
     const { publicInputs, finalDigest } = buildFrozenDepositRefundFinalDigest({
       portal,
       archiveRoot: input.archiveRoot,
@@ -858,12 +858,12 @@ export class LocalTeeSigner implements TeeSigner {
 
     // 3. CONSTRUCT TEE SIGNATURE
 
-    // 3.1 We could use the message hash directly as the TEEPortal nullifier, but computing the siloed message
+    // 3.1 We could use the message hash directly as the OxidePortal nullifier, but computing the siloed message
     // nullifier and sharing the nullifier set with the frozen-deposit path acts as a secondary check that the two
     // paths cannot double-spend the same deposit.
     const siloedNullifier = await computeClaimMessageNullifier(portal.l2Portal, messageHash);
 
-    // 3.2 Build public inputs in the layout `TEEPortal.refundUnprocessedDeposit` rebuilds, digest, sign.
+    // 3.2 Build public inputs in the layout `OxidePortal.refundUnprocessedDeposit` rebuilds, digest, sign.
     const { publicInputs, finalDigest } = buildUnprocessedDepositRefundFinalDigest({
       portal,
       frozenArchiveRoot: input.frozenArchiveRoot,

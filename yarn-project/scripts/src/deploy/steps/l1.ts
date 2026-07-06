@@ -14,7 +14,7 @@ import { importDeployerKeystore } from '../keystore.js';
 import { resolveAztecWiring } from '../resolve_aztec_wiring.js';
 
 /**
- * The `01-l1` step — one version's L1 tuple. Deploy its refund verifiers + TEEPortal in forge
+ * The `01-l1` step — one version's L1 tuple. Deploy its refund verifiers + OxidePortal in forge
  * (DeployPortal.s.sol), then record their addresses in version SSM.
  *
  * The TS owns input resolution (shared L1 handles + the version's seed inputs + secrets, all from
@@ -225,7 +225,7 @@ function readManifest(): DeployManifest {
 function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest: DeployManifest): void {
   console.error('== Verify (best-effort; re-run this step to retry) ==');
   const targets: Array<[string, string]> = [
-    [manifest.portal, 'src/core/TEEPortal.sol:TEEPortal'],
+    [manifest.portal, 'src/core/OxidePortal.sol:OxidePortal'],
     [manifest.frozenNotes, 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
     [manifest.frozenDeposit, 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],
     [manifest.unprocessedDeposit, 'src/generated/UnprocessedDepositRefundVerifier.sol:HonkVerifier'],

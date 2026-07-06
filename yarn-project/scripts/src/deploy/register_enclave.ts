@@ -27,7 +27,7 @@ import type { StepOpts } from './cli_args.js';
 
 const ATTESTATIONS_DIR = process.env.TEE_ATTESTATION_DIR ?? '.attestations';
 
-/** Mirror `TEEPortal.sol::registerTee`'s on-chain derivation of the enclave's L1 eth address from
+/** Mirror `OxidePortal.sol::registerTee`'s on-chain derivation of the enclave's L1 eth address from
  *  its secp256k1 signing pubkey. The on-chain storage key for the registration binding is exactly
  *  this value, so logs and on-disk attestation artifacts must use the same address. */
 function ethAddressFromSecpPublicKey(publicKey: SecpPublicKey): EthAddress {

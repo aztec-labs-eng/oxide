@@ -2,7 +2,7 @@ import type { AztecNode } from '@aztec/aztec.js/node';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
 
 import { OxideTippedWithdrawalProcessor } from '@oxide/atlatl-oxide/index.js';
-import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
 
 import type { RunConfig } from '../cli/config.js';
@@ -40,7 +40,7 @@ export async function startWithdrawals(
   const { publicClient } = await getL1PublicClient(config.l1RpcUrl, node);
   const l1Signer = createExtendedL1Client([config.l1RpcUrl], signer.account, publicClient.chain);
 
-  const portalContract = new TEEPortalContract(l1Signer, publicConfig.portal);
+  const portalContract = new OxidePortalContract(l1Signer, publicConfig.portal);
   const poolAddress = await portalContract.getPool();
   const teeSigner = await RemoteTeeSigner.connect(enclaveUrl, portalContract);
   const priceOracle = createWithdrawalPriceOracle(publicClient, config.depositSubmission.gasSafetyMultiplier);

@@ -6,7 +6,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
 
-import type { TEEPortalContract } from '@oxide/l1-contracts';
+import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeClaimMessageHash } from '@oxide/oxide-lib/hash.js';
 import type { TeeSigner, UnprocessedDepositRefundFinalizationOutput } from '@oxide/oxide-lib/types.js';
 import { generateUnprocessedDepositRefundProof } from '@oxide/refund-proof/index.js';
@@ -17,7 +17,7 @@ import { signUnprocessedDepositRefundAuth } from './refund_signature.js';
 const logger = createLogger('oxide-client:unprocessed_deposit');
 
 export async function buildUnprocessedDepositRefundProof(
-  portal: TEEPortalContract,
+  portal: OxidePortalContract,
   args: {
     node: AztecNode;
     signer: TeeSigner;

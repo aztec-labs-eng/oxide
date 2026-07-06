@@ -42,7 +42,7 @@ async function buildInboxSiblingPath(inbox: InboxContract, messageLeafIndex: big
  * Unprocessed-deposit refund on an already-frozen v4 portal: a deposit whose L1->L2 message was posted to
  * the inbox but NEVER pulled into a proven L2 block before the freeze. Reconstructs the deposit message
  * from the residual JSON, recomputes the inbox subtree sibling path, builds the TEE-signed finalisation +
- * `unprocessed_deposit_refund` Noir proof, and submits `TEEPortal.refundUnprocessedDeposit`.
+ * `unprocessed_deposit_refund` Noir proof, and submits `OxidePortal.refundUnprocessedDeposit`.
  *
  * Usage: ops:refund-unprocessed-deposit <recipient-alias> <l1-recipient> <residual-json>
  */

@@ -4,7 +4,7 @@ import type { ExtendedViemWalletClient, ViemPublicClient } from '@aztec/ethereum
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import { TEEPortalContract } from '@oxide/l1-contracts';
+import { OxidePortalContract } from '@oxide/l1-contracts';
 
 import type { DepositSubmissionConfig, ResolverScope } from '../cli/config.js';
 import type { StateStore } from '../state/types.js';
@@ -55,7 +55,7 @@ export class DepositRelayer {
     const l1Net = l1ChainIdToName(config.chainId);
     const l2Net = l2NetworkName(config.rollupVersion);
 
-    const portal = new TEEPortalContract(config.publicClient, config.portal);
+    const portal = new OxidePortalContract(config.publicClient, config.portal);
     const token = await portal.getUnderlying();
 
     let resolverReader: ResolverRegistryReader;

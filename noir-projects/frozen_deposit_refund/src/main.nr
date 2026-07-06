@@ -6,7 +6,6 @@ use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 
 use schnorr::assert_valid_signature;
 
-use asserted_token_lib::content_hash::get_claim_content_hash;
 use aztec::{
     hash::{compute_l1_to_l2_message_hash, compute_l1_to_l2_message_nullifier, compute_secret_hash},
     protocol::{
@@ -19,6 +18,7 @@ use aztec::{
         traits::ToField,
     },
 };
+use oxide_token_lib::content_hash::get_claim_content_hash;
 use refund_lib::assert_block_header_is_frozen_archive_tip;
 
 // Domain separator for the per-message authorization signature under `tpk_m`.
@@ -36,7 +36,7 @@ fn main(
     // Recipient of the funds. Public so that an attacker cannot replay the proof with a different recipient.
     l1_recipient: pub EthAddress,
     // ===== Private inputs =====
-    // Can be private as we trust TEEPortal to not create a message for a different L2 token.
+    // Can be private as we trust OxidePortal to not create a message for a different L2 token.
     l2_token: AztecAddress,
     // Tip of the chain at the time of `frozen_archive`. Can be private as below we constrain it's the tip.
     block_header: BlockHeader,
@@ -68,7 +68,7 @@ fn main(
     let l1_to_l2_root = block_header.state.l1_to_l2_message_tree.root;
     let nullifier_tree_root = block_header.state.partial.nullifier_tree.root;
 
-    // 1.2 Recompute the L1->L2 deposit message exactly as `TEEPortal.sol::deposit` did and prove it's in
+    // 1.2 Recompute the L1->L2 deposit message exactly as `OxidePortal.sol::deposit` did and prove it's in
     //     the inbox tree of the frozen archive tip at `message_leaf_index`.
     // TODO(GK-759): Restore nullifier unlinkability.
     let content_hash = get_claim_content_hash(message_secret, l2_recipient, amount);
