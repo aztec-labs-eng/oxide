@@ -63,10 +63,9 @@ function packHiLo(hi: bigint, lo: bigint): Hex {
 /// Builds a `PackedUserOperation` with an empty signature, ready to hash and sign. Gas limits default
 /// to measured costs plus headroom: WebAuthn/P-256 validation via the EIP-7951 precompile is ~20k, so
 /// 150k covers it with prefund-transfer and EntryPoint overhead. Pass `initCode` to deploy the account in
-/// the same op; deployment runs under the verification gas limit (the ~10.6KB account runtime costs ~2.3M
-/// to deposit) and its calldata inflates preVerificationGas, so both defaults grow to cover it. Pass
-/// `paymasterAndData` to have a paymaster sponsor the op instead of the account paying from its own
-/// balance/deposit.
+/// the same op; the account clone deployment (~75k) runs under the verification gas limit, so its default
+/// doubles. Pass `paymasterAndData` to have a paymaster sponsor the op instead of the account paying from
+/// its own balance/deposit.
 export function buildUserOp(params: {
   sender: Address;
   nonce: bigint;
@@ -77,8 +76,7 @@ export function buildUserOp(params: {
 }): PackedUserOperation {
   const gas = params.gas ?? {};
   const initCode = params.initCode ?? '0x';
-  const deploys = initCode !== '0x';
-  const verificationGasLimit = gas.verificationGasLimit ?? (deploys ? 2_600_000n : 150_000n);
+  const verificationGasLimit = gas.verificationGasLimit ?? (initCode !== '0x' ? 300_000n : 150_000n);
   const callGasLimit = gas.callGasLimit ?? 300_000n;
   const maxPriorityFeePerGas = gas.maxPriorityFeePerGas ?? 1_000_000_000n;
   const maxFeePerGas = gas.maxFeePerGas ?? 2_000_000_000n;
@@ -88,7 +86,7 @@ export function buildUserOp(params: {
     initCode,
     callData: params.callData,
     accountGasLimits: packHiLo(verificationGasLimit, callGasLimit),
-    preVerificationGas: gas.preVerificationGas ?? (deploys ? 400_000n : 200_000n),
+    preVerificationGas: gas.preVerificationGas ?? 200_000n,
     gasFees: packHiLo(maxPriorityFeePerGas, maxFeePerGas),
     paymasterAndData: params.paymasterAndData ?? '0x',
     signature: '0x',

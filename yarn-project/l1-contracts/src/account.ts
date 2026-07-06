@@ -7,13 +7,15 @@ import {
   concatHex,
   encodeAbiParameters,
   encodeFunctionData,
+  getContractAddress,
   getCreate2Address,
   pad,
   parseAbiParameters,
+  size,
   toHex,
 } from 'viem';
 
-import { OxideAccountAbi, OxideAccountBytecode, OxideAccountFactoryAbi } from './artifacts.js';
+import { OxideAccountAbi, OxideAccountFactoryAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
 
 // ---------------------------------------------------------------------------
@@ -59,7 +61,19 @@ export async function predictAccountAddress(
 
 /// {@link predictAccountAddress} computed off-chain.
 export function predictAccountAddressLocally(factory: Address, bootstrap: Address): Address {
-  const initCode = concatHex([OxideAccountBytecode, encodeAbiParameters([{ type: 'address' }], [bootstrap])]);
+  const implementation = getContractAddress({ from: factory, nonce: 1n });
+  const args = encodeAbiParameters([{ type: 'address' }], [bootstrap]);
+  // Byte-for-byte port of OZ `Clones.sol::_cloneCodeWithImmutableArgs` (the init code the factory clones
+  // with): 0x61 ++ uint16(args.length + 0x2d) ++ 3d81600a3d39f3363d3d373d3d3d363d73 ++ implementation ++
+  // 5af43d82803e903d91602b57fd5bf3 ++ args.
+  const initCode = concatHex([
+    '0x61',
+    pad(toHex(size(args) + 0x2d), { size: 2 }),
+    '0x3d81600a3d39f3363d3d373d3d3d363d73',
+    implementation,
+    '0x5af43d82803e903d91602b57fd5bf3',
+    args,
+  ]);
   return getCreate2Address({ from: factory, salt: pad('0x', { size: 32 }), bytecode: initCode });
 }
 

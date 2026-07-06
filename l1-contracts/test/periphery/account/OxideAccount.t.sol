@@ -6,6 +6,7 @@ import {Test} from "forge-std/Test.sol";
 import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
 import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
 import {Account as OZAccount} from "@openzeppelin/contracts/account/Account.sol";
+import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
 import {PackedUserOperation} from "@openzeppelin/contracts/interfaces/draft-IERC4337.sol";
 
@@ -126,8 +127,14 @@ contract OxideAccountTest is Test {
   }
 
   function test_deploy_revertsOnZeroBootstrapOwner() public {
-    vm.expectRevert(Errors.OxideAccount__InvalidBootstrapOwner.selector);
+    vm.expectRevert(Errors.OxideAccountFactory__InvalidBootstrapOwner.selector);
     factory.deploy(address(0));
+  }
+
+  function test_implementationIsNotAnAccount() public {
+    OxideAccount impl = OxideAccount(payable(factory.implementation()));
+    vm.expectRevert(Errors.OxideAccount__NotClone.selector);
+    impl.bootstrapOwner();
   }
 
   // ---------------------------------------------------------------------------
@@ -162,6 +169,18 @@ contract OxideAccountTest is Test {
     bytes32 userOpHash = keccak256("op");
     uint256 result = _validateAs(account, hex"deadbeef", userOpHash);
     assertEq(result, ERC4337Utils.SIG_VALIDATION_FAILED);
+  }
+
+  function test_validateUserOp_k1FailsOnZeroBootstrapClone() public {
+    // A clone deployed around the factory with a zero bootstrap arg must not accept failed recoveries
+    // (`tryRecover` yields address(0) both for malformed encodings and ecrecover failures).
+    OxideAccount account =
+      OxideAccount(payable(Clones.cloneWithImmutableArgs(factory.implementation(), abi.encode(address(0)))));
+    assertEq(account.bootstrapOwner(), address(0));
+
+    bytes32 userOpHash = keccak256("op");
+    assertEq(_validateAs(account, hex"deadbeef", userOpHash), ERC4337Utils.SIG_VALIDATION_FAILED);
+    assertEq(_validateAs(account, new bytes(65), userOpHash), ERC4337Utils.SIG_VALIDATION_FAILED);
   }
 
   function test_validateUserOp_k1FailsOnceR1KeyExists() public {

@@ -65,7 +65,6 @@ export {
   MockVerifierAbi,
   MockVerifierBytecode,
   OxideAccountAbi,
-  OxideAccountBytecode,
   OxideAccountFactoryAbi,
   OxideAccountFactoryBytecode,
   RegistryAbi,

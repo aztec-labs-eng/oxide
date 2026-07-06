@@ -8,12 +8,16 @@ import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337U
 import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
 import {P256} from "@openzeppelin/contracts/utils/cryptography/P256.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice ERC-4337 account bootstrapped by a secp256k1 key. While no r1 key is registered, the bootstrap key
 ///         signs UserOps directly; installing the first r1 key (itself a regular UserOp) permanently hands
-///         control to r1 webauthn signatures. When create2 deployed, the account address is derived solely
-///         from the bootstrap key.
+///         control to r1 webauthn signatures.
+///
+///         Each account is an ERC-1167 clone of a single implementation with the bootstrap key embedded in the
+///         clone's bytecode as an immutable arg (deployed by OxideAccountFactory), so the CREATE2 address is
+///         derived solely from the bootstrap key while deployment pays only for the small proxy.
 contract OxideAccount is Account, ERC7821 {
   /// @dev A P-256 public key (the curve WebAuthn assertions sign over).
   struct R1Key {
@@ -32,23 +36,23 @@ contract OxideAccount is Account, ERC7821 {
   event AuthKeyRemoved(R1Key key);
   event DataChanged(bytes32 indexed key, bytes value);
 
-  /// @notice The bootstrap key. Signs UserOps only while no r1 key is registered.
-  address public immutable bootstrapOwner;
+  /// @dev Clones run this code via delegatecall, so `address(this)` only equals this on the bare implementation.
+  address private immutable IMPLEMENTATION = address(this);
 
   AuthKeyEntry[] internal authKeys;
 
   /// @dev Arbitrary user data (e.g. an xmtp handle), writable only through the account's own execution path.
   mapping(bytes32 key => bytes value) internal kvStore;
 
-  /// @dev A zero bootstrap owner would make `_rawSignatureValidation` accept any malformed signature
-  ///      (`tryRecover` yields address(0) on failure), so it is rejected outright.
-  constructor(address _bootstrapOwner) {
-    if (_bootstrapOwner == address(0)) revert Errors.OxideAccount__InvalidBootstrapOwner();
-    bootstrapOwner = _bootstrapOwner;
-  }
-
   function entryPoint() public pure override returns (IEntryPoint) {
     return ERC4337Utils.ENTRYPOINT_V08;
+  }
+
+  /// @notice The bootstrap key. Signs UserOps only while no r1 key is registered. Read from the clone's
+  ///         immutable args; the bare implementation has none (and is not an account), so it reverts.
+  function bootstrapOwner() public view returns (address) {
+    if (address(this) == IMPLEMENTATION) revert Errors.OxideAccount__NotClone();
+    return abi.decode(Clones.fetchCloneArgs(address(this)), (address));
   }
 
   /// @notice Appends an r1 key.
@@ -95,15 +99,17 @@ contract OxideAccount is Account, ERC7821 {
 
   /// @notice Used by the `Account` contract to verify a signature.
   ///
-  /// @dev Never reverts, so the ERC-4337 and ERC-1271 callers get `SIG_VALIDATION_FAILED`
+  /// @dev Never reverts on accounts (clones), so the ERC-4337 caller gets `SIG_VALIDATION_FAILED`
   /// @dev While no r1 key is registered, `signature` is a raw secp256k1 ECDSA signature by the bootstrap key
   ///      over `hash`. Once r1 keys exist, `signature` is `bytes32(keyIndex) ++ abi.encode(WebAuthnAuth)` and
   ///      validates the assertion from the selected r1 key over `hash` (the v0.8 `userOpHash`). `requireUV`
   ///      is false: a user-presence assertion suffices.
   function _rawSignatureValidation(bytes32 hash, bytes calldata signature) internal view override returns (bool) {
     if (authKeys.length == 0) {
+      // `tryRecover` yields address(0) on failure. The factory already checks for a zero bootstrap owner,
+      // but we additionally check here.
       (address recovered,,) = ECDSA.tryRecover(hash, signature);
-      return recovered == bootstrapOwner;
+      return recovered != address(0) && recovered == bootstrapOwner();
     }
 
     if (signature.length < 32) return false;
