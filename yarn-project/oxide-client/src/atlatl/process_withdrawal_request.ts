@@ -2,7 +2,7 @@ import type { Fr } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { TxHash } from '@aztec/stdlib/tx';
 
-import { TEEPortalAbi } from '@oxide/l1-contracts';
+import { OxidePortalAbi } from '@oxide/l1-contracts';
 import type { ProcessWithdrawalRequest, RewardContext } from '@oxide/l1-contracts/pool.js';
 
 import { type Hex, encodeAbiParameters, getAbiItem, toFunctionSelector } from 'viem';
@@ -16,9 +16,9 @@ import {
   signWithdrawFinalization,
 } from '../utils/withdrawal.js';
 
-const WITHDRAW_ABI_ITEM = getAbiItem({ abi: TEEPortalAbi, name: 'withdraw' });
+const WITHDRAW_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'withdraw' });
 const WITHDRAW_OPERATION_SELECTOR = toFunctionSelector(WITHDRAW_ABI_ITEM);
-const REFUND_WITHDRAWAL_ABI_ITEM = getAbiItem({ abi: TEEPortalAbi, name: 'refundWithdrawal' });
+const REFUND_WITHDRAWAL_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'refundWithdrawal' });
 const REFUND_WITHDRAWAL_OPERATION_SELECTOR = toFunctionSelector(REFUND_WITHDRAWAL_ABI_ITEM);
 
 /** Build a `Pool.processWithdrawals` request for a single withdrawal published in `txHash`'s

@@ -26,7 +26,7 @@ pub global INSERTION_EFFECT_TYPE: u8 = 2;
 pub global WITHDRAWAL_EFFECT_TYPE: u8 = 3;
 pub global CLAIM_EFFECT_TYPE: u8 = 4;
 
-// Storage slots in `asserted_token_contract::Storage`; must match the `#[storage]` macro layout.
+// Storage slots in `oxide_token_contract::Storage`; must match the `#[storage]` macro layout.
 pub global BALANCES_STORAGE_SLOT: Field = 3;
 pub global APPROVED_SIGNERS_STORAGE_SLOT: Field = 4;
 

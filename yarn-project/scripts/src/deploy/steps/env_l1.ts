@@ -27,7 +27,7 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
 /**
  * The env-level L1 contracts step. Deploys the version-independent tuple — resolver-proof verifier,
  * Registry, OxidePaymaster, OxideAccountFactory, DepositFeeStore — in pure viem and records their
- * addresses under `/oxide/<env>/shared/*`. The Pool/SubsidyManager/refund-verifier/TEEPortal tuple
+ * addresses under `/oxide/<env>/shared/*`. The Pool/SubsidyManager/refund-verifier/OxidePortal tuple
  * is version-scoped and deployed by the per-version `01-l1` step, not here.
  *
  * EntryPoint is PINNED, not deployed: env targets a real chain that already hosts the canonical v0.8

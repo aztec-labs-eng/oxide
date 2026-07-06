@@ -2,18 +2,18 @@
 // Copyright 2025 Aztec Labs.
 pragma solidity >=0.8.27;
 
-import {ITEEPortal} from "../interfaces/ITEEPortal.sol";
+import {IOxidePortal} from "../interfaces/IOxidePortal.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
 /**
  * @title Decoder
- * @notice Parser for the opaque `_processData` blob the Pool hands to `TEEPortal.processWithdrawal`.
+ * @notice Parser for the opaque `_processData` blob the Pool hands to `OxidePortal.processWithdrawal`.
  *         Each operation's blob is `<4-byte selector> || abi.encode(<op args struct>)` — the same layout
  *         a direct call to that operation would produce. The parse functions return a calldata
  *         view into the caller's `_processData`, so args reach `_runWithdraw` / `_runRefundWithdrawal`
  *         without any intermediate memory allocation or copy.
  * @dev Each `<Op>Args` struct is the single argument of the corresponding public
- *      `ITEEPortal.<op>` entrypoint. Standard ABI encoding places an offset word before
+ *      `IOxidePortal.<op>` entrypoint. Standard ABI encoding places an offset word before
  *      the tuple body, and the parse helpers return a calldata view into that tuple body.
  */
 library Decoder {
@@ -24,7 +24,7 @@ library Decoder {
   }
 
   /// @notice Reinterpret `_processData[4:]` as the calldata-encoded arguments of `withdraw`.
-  function parseWithdraw(bytes calldata _processData) internal pure returns (ITEEPortal.WithdrawArgs calldata args) {
+  function parseWithdraw(bytes calldata _processData) internal pure returns (IOxidePortal.WithdrawArgs calldata args) {
     bytes calldata payload = _processData[4:];
     assembly {
       args := add(payload.offset, calldataload(payload.offset))
@@ -35,7 +35,7 @@ library Decoder {
   function parseRefundWithdrawal(bytes calldata _processData)
     internal
     pure
-    returns (ITEEPortal.RefundWithdrawalArgs calldata args)
+    returns (IOxidePortal.RefundWithdrawalArgs calldata args)
   {
     bytes calldata payload = _processData[4:];
     assembly {
@@ -47,7 +47,7 @@ library Decoder {
   function parseRefundFrozenNotes(bytes calldata _processData)
     internal
     pure
-    returns (ITEEPortal.RefundFrozenNotesArgs calldata args)
+    returns (IOxidePortal.RefundFrozenNotesArgs calldata args)
   {
     bytes calldata payload = _processData[4:];
     assembly {
@@ -59,7 +59,7 @@ library Decoder {
   function parseRefundFrozenDeposit(bytes calldata _processData)
     internal
     pure
-    returns (ITEEPortal.RefundFrozenDepositArgs calldata args)
+    returns (IOxidePortal.RefundFrozenDepositArgs calldata args)
   {
     bytes calldata payload = _processData[4:];
     assembly {
@@ -71,7 +71,7 @@ library Decoder {
   function parseRefundUnprocessedDeposit(bytes calldata _processData)
     internal
     pure
-    returns (ITEEPortal.RefundUnprocessedDepositArgs calldata args)
+    returns (IOxidePortal.RefundUnprocessedDepositArgs calldata args)
   {
     bytes calldata payload = _processData[4:];
     assembly {
@@ -84,7 +84,7 @@ library Decoder {
   function parseProverClaimWithdraw(bytes calldata _claimData)
     internal
     pure
-    returns (ITEEPortal.ProverClaimArgs calldata args)
+    returns (IOxidePortal.ProverClaimArgs calldata args)
   {
     bytes calldata payload = _claimData[4:];
     assembly {
@@ -98,7 +98,7 @@ library Decoder {
   function parseProverClaimRefundWithdrawal(bytes calldata _claimData)
     internal
     pure
-    returns (ITEEPortal.ProverClaimRefundWithdrawalArgs calldata args)
+    returns (IOxidePortal.ProverClaimRefundWithdrawalArgs calldata args)
   {
     bytes calldata payload = _claimData[4:];
     assembly {

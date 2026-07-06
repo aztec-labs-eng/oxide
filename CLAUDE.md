@@ -6,8 +6,8 @@ The full system design lives in [engineering-design-docs/oxide.md](./engineering
 
 Any change to:
 
-- `l1-contracts/src/core/**` (TEEPortal, Caps, TEERegistrationLib, the CertManager/NitroValidator attestation forks), `l1-contracts/src/periphery/**` (stealth-deposit SIPA/DepositPool, the name registry + resolver, the atlatl tipped-portal/Pool), `l1-contracts/src/generated/**` (the bb-emitted refund + resolver verifiers)
-- `noir-projects/**` (asserted_token_contract, asserted_token_lib, frozen_notes_refund, frozen_deposit_refund)
+- `l1-contracts/src/core/**` (OxidePortal, Caps, TEERegistrationLib, the CertManager/NitroValidator attestation forks), `l1-contracts/src/periphery/**` (stealth-deposit SIPA/DepositPool, the name registry + resolver, the atlatl tipped-portal/Pool), `l1-contracts/src/generated/**` (the bb-emitted refund + resolver verifiers)
+- `noir-projects/**` (oxide_token_contract, oxide_token_lib, frozen_notes_refund, frozen_deposit_refund)
 - `yarn-project/oxide-lib/**`, `yarn-project/oxide-client/**` (protocol library + client flows)
 - `yarn-project/tee-enclave/**`, `yarn-project/tee-proxy/**` (enclave runtime, proxy), `yarn-project/oxide-lib/src/attestation/**` (attestation verification)
 - `enclave/**` (Dockerfile, build/deploy scripts, systemd units, CloudFormation)

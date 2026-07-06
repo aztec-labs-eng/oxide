@@ -61,7 +61,7 @@ export function computeWithdrawMessageHash(portal: PortalContext, withdrawal: Ou
 
 /**
  * Recompute the L1->L2 deposit message hash this portal would have inserted into the inbox when
- * the depositor called `TEEPortal.deposit(recipientHash, amount)`. Used by the deposit-claim and
+ * the depositor called `OxidePortal.deposit(recipientHash, amount)`. Used by the deposit-claim and
  * frozen-deposit-refund flows to pin a proof / signature to the exact deposit they refer to.
  */
 export function computeClaimMessageHash(portal: PortalContext, claim: ClaimPreimage): Fr {
@@ -79,7 +79,7 @@ export function computeClaimMessageHash(portal: PortalContext, claim: ClaimPreim
 }
 
 /**
- * Recompute the siloed L2 claim nullifier that `AssertedTokenContract::claim` would emit if it
+ * Recompute the siloed L2 claim nullifier that `OxideTokenContract::claim` would emit if it
  * ever consumed `claim`'s L1->L2 message. The L2 nullifier-tree value the frozen-deposit-escape-
  * door circuit's non-membership check is taken against, and the value the deposit-claim flow folds
  * into `requiredNullifiers` so the operation's signature is bound to the exact deposit consumed.

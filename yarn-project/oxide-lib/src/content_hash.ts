@@ -1,5 +1,5 @@
 // TS mirrors of the Noir hash helpers in `oxide_lib/src/recipient_hash.nr` and
-// `asserted_token_lib/src/content_hash.nr`.
+// `oxide_token_lib/src/content_hash.nr`.
 import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { sha256ToField } from '@aztec/foundation/crypto/sha256';
 import { Fr } from '@aztec/foundation/curves/bn254';

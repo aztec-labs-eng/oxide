@@ -37,7 +37,7 @@ export interface L2SubmitContext {
 
 /**
  * One contract call within a submission's operation list. Each variant maps to exactly one
- * `AssertedTokenContract` method; the portal assertions (deposits, withdrawals) the TEE balance
+ * `OxideTokenContract` method; the portal assertions (deposits, withdrawals) the TEE balance
  * invariant checks are inferred from the variants present.
  */
 export type Operation =

@@ -12,10 +12,10 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
-import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
-import assertedTokenJson from '../../../../noir-projects/asserted_token_contract/target/asserted_token_contract-AssertedToken.json' with { type: 'json' };
+import oxideTokenJson from '../../../../noir-projects/oxide_token_contract/target/oxide_token_contract-OxideToken.json' with { type: 'json' };
 import sponsoredFpcJson from '../../artifacts/sponsored_fpc_v4.2.0.json' with { type: 'json' };
 import * as accountStore from './account_store.js';
 import * as env from './env.js';
@@ -30,9 +30,9 @@ export interface ScriptContext {
   l1Client: ExtendedViemWalletClient;
   accounts: Record<string, AccountManager>;
   teeSigner: TeeSigner;
-  /** TEEPortal handle (set when `portal: true`). */
-  portal: TEEPortalContract;
-  /** Asserted-token L2 contract registered with the wallet (set when `l2Token: true`). */
+  /** OxidePortal handle (set when `portal: true`). */
+  portal: OxidePortalContract;
+  /** Oxide-token L2 contract registered with the wallet (set when `l2Token: true`). */
   l2Token: Contract;
 }
 
@@ -43,9 +43,9 @@ export interface SetupOptions {
   l1?: boolean;
   /** Load the TEE signer from env. */
   tee?: boolean;
-  /** Build a `TEEPortalContract` handle from `env.portalAddress()`. Implies `l1: true`. */
+  /** Build a `OxidePortalContract` handle from `env.portalAddress()`. Implies `l1: true`. */
   portal?: boolean;
-  /** Register the L2 asserted-token contract with the wallet and expose it as `ctx.l2Token`. */
+  /** Register the L2 oxide-token contract with the wallet and expose it as `ctx.l2Token`. */
   l2Token?: boolean;
 }
 
@@ -107,10 +107,10 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
     console.log(`L1 sender: ${l1Client.account.address}`);
   }
 
-  let portal: TEEPortalContract | undefined;
+  let portal: OxidePortalContract | undefined;
   if (opts.portal || opts.tee) {
     const portalAddr = env.portalAddress();
-    portal = new TEEPortalContract(l1Client!, portalAddr);
+    portal = new OxidePortalContract(l1Client!, portalAddr);
     console.log(`L1 portal: ${portalAddr}`);
   }
 
@@ -127,7 +127,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
     if (!l2TokenInstance) {
       throw new Error(`L2 token instance not registered at ${l2TokenAddress.toString()}`);
     }
-    const l2TokenArtifact = loadContractArtifact(assertedTokenJson as NoirCompiledContract);
+    const l2TokenArtifact = loadContractArtifact(oxideTokenJson as NoirCompiledContract);
     await wallet.registerContract(l2TokenInstance, l2TokenArtifact);
     l2Token = Contract.at(l2TokenAddress, l2TokenArtifact, wallet);
     console.log(`L2 token: ${l2TokenAddress.toString()}`);

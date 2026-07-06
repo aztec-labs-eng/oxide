@@ -3,8 +3,8 @@ import { L1SignerSource, resolveSignerSource } from '@aztec/ethereum/l1-tx-utils
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
-import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import {
@@ -45,7 +45,7 @@ export class OxideTippedWithdrawalProcessor {
 
   static async create(config: OxideTippedWithdrawalProcessorConfig): Promise<OxideTippedWithdrawalProcessor> {
     const { client } = resolveSignerSource(config.l1Signer);
-    const portalContract = new TEEPortalContract(client, config.portalAddress);
+    const portalContract = new OxidePortalContract(client, config.portalAddress);
     const pool = new PoolContract(client, config.poolAddress);
     const rollup = new RollupContract(client, await pool.rollup());
     const [l2Portal, token] = await Promise.all([portalContract.getL2Portal(), portalContract.getUnderlying()]);

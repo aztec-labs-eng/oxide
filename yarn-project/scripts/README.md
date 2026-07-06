@@ -25,8 +25,8 @@ yarn workspace @oxide/scripts deploy:gen-eth-key
 ## 1. Deploy the portal
 
 Portal deployment lives in the `deploy/` orchestrator at the repo root. It deploys the
-per-version tuple — the two refund verifiers + `TEEPortal` on L1 (forge), then
-`AssertedTokenContract` on L2 wired to the portal — and writes every address to
+per-version tuple — the two refund verifiers + `OxidePortal` on L1 (forge), then
+`OxideTokenContract` on L2 wired to the portal — and writes every address to
 version-scoped SSM (`/oxide/<env>/versions/<version>/*`):
 
 ```bash

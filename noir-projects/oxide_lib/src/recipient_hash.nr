@@ -1,7 +1,7 @@
 use crate::constants::DOMAIN_MAGIC;
 use aztec::protocol::{address::AztecAddress, hash::sha256_to_field, traits::ToField};
 
-/// The `recipientHash` the depositor passes to TEEPortal.sol must be derived from
+/// The `recipientHash` the depositor passes to OxidePortal.sol must be derived from
 /// this exact formula. The TS helper must be a byte-for-byte mirror of this,
 /// pinned by a shared test vector.
 /// Layout: DOMAIN_MAGIC(16) || message_secret(32) || recipient(32) = 80 bytes.

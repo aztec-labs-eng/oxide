@@ -9,7 +9,7 @@ import type { Tuple } from '@aztec/foundation/serialize';
 import type { BlockHash } from '@aztec/stdlib/block';
 import type { NullifierMembershipWitness } from '@aztec/stdlib/trees';
 
-import type { TEEPortalContract } from '@oxide/l1-contracts';
+import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeNoteNullifier } from '@oxide/oxide-lib/hash.js';
 import type {
   FrozenNotesRefundFinalizationOutput,
@@ -36,7 +36,7 @@ const logger = createLogger('oxide-client:frozen_notes');
  * Get frozen notes refundable by the `owner`
  */
 export async function getRefundableFrozenNotes(
-  portal: TEEPortalContract,
+  portal: OxidePortalContract,
   contract: Contract,
   owner: AztecAddress,
   resolveSpendMetadata: SpendMetadataResolver,
@@ -74,7 +74,7 @@ export async function getRefundableFrozenNotes(
 }
 
 export async function buildFrozenNotesRefundProof(
-  portal: TEEPortalContract,
+  portal: OxidePortalContract,
   args: {
     node: AztecNode;
     signer: TeeSigner;

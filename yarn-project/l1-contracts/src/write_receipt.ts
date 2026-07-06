@@ -1,9 +1,9 @@
 import type { Hex, PublicClient } from 'viem';
 
+import type { ContractWriteResult, WriteOptions } from './oxide_portal.js';
 import { waitForRpcHead } from './rpc_head.js';
-import type { ContractWriteResult, WriteOptions } from './tee_portal.js';
 
-export type { ContractWriteResult, WriteOptions } from './tee_portal.js';
+export type { ContractWriteResult, WriteOptions } from './oxide_portal.js';
 
 /**
  * Returns immediately with just the tx hash unless `waitForReceipt`, in which case it also awaits the receipt.

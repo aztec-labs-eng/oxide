@@ -1,6 +1,6 @@
 // Frozen-message refund client helpers: for an L1->L2 deposit whose claim never ran on L2
 // before the portal froze, build the TEE-signed finalisation + real Noir proof and submit
-// `TEEPortal.refundFrozenDeposit` to refund the locked ERC20 on L1.
+// `OxidePortal.refundFrozenDeposit` to refund the locked ERC20 on L1.
 //
 // `l1Ops.refundFrozenDeposit` uses `buildFrozenDepositRefundProof` internally; the build is
 // also exported standalone so callers that need to inspect / replay the artifacts across portal
@@ -15,7 +15,7 @@ import { createLogger } from '@aztec/foundation/log';
 import type { Tuple } from '@aztec/foundation/serialize';
 import { MembershipWitness } from '@aztec/foundation/trees';
 
-import type { TEEPortalContract } from '@oxide/l1-contracts';
+import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeClaimMessageHash, computeClaimMessageNullifier } from '@oxide/oxide-lib/hash.js';
 import type { FrozenDepositRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { generateFrozenDepositRefundProof } from '@oxide/refund-proof/index.js';
@@ -35,7 +35,7 @@ const logger = createLogger('oxide-client:frozen_deposit');
  * non-inclusion witness at the freeze archive's anchor block, then signs and proves.
  */
 export async function buildFrozenDepositRefundProof(
-  portal: TEEPortalContract,
+  portal: OxidePortalContract,
   args: {
     node: AztecNode;
     signer: TeeSigner;

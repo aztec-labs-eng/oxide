@@ -10,37 +10,37 @@ library Errors {
   error Caps__TxLimitSurpassed();
   error Caps__GlobalLimitSurpassed();
 
-  // ── TEEPortal ──
-  error TEEPortal__AlreadyInitialized();
-  error TEEPortal__Uninitialized();
-  error TEEPortal__ZeroL2Portal();
-  error TEEPortal__ZeroRecipientHash();
-  error TEEPortal__ZeroAmount();
-  error TEEPortal__ZeroReleaseTarget();
-  error TEEPortal__WithdrawalAlreadyClaimed();
-  error TEEPortal__WithdrawalProverClaimAlreadyMade(bytes32 withdrawalId);
-  error TEEPortal__UnregisteredTEE();
-  error TEEPortal__AmountTooLarge();
-  error TEEPortal__UnknownCheckpoint();
-  error TEEPortal__UnprovenCheckpoint();
-  error TEEPortal__FrozenPortal();
-  error TEEPortal__NotFrozen();
-  error TEEPortal__AlreadyFrozen();
-  error TEEPortal__RollupStillCanonical();
-  error TEEPortal__NotFreezeEpoch();
-  error TEEPortal__EpochNotBeforeFreeze();
-  error TEEPortal__FrozenPathLengthMismatch();
-  error TEEPortal__EmptyFrozenNotesRefundNullifiers();
-  error TEEPortal__TooManyFrozenNotesRefundNullifiers(uint256 count);
-  error TEEPortal__ZeroRefundNullifier();
-  error TEEPortal__RefundNullifierAlreadySpent(bytes32 nullifier);
-  error TEEPortal__InvalidFrozenNotesRefundProof();
-  error TEEPortal__InvalidFrozenDepositRefundProof();
-  error TEEPortal__InvalidUnprocessedDepositRefundProof();
-  error TEEPortal__NotPool();
-  error TEEPortal__DirectCallTipped();
-  error TEEPortal__PoolMustUseDispatch();
-  error TEEPortal__UnsupportedOperation(bytes4 selector);
+  // ── OxidePortal ──
+  error OxidePortal__AlreadyInitialized();
+  error OxidePortal__Uninitialized();
+  error OxidePortal__ZeroL2Portal();
+  error OxidePortal__ZeroRecipientHash();
+  error OxidePortal__ZeroAmount();
+  error OxidePortal__ZeroReleaseTarget();
+  error OxidePortal__WithdrawalAlreadyClaimed();
+  error OxidePortal__WithdrawalProverClaimAlreadyMade(bytes32 withdrawalId);
+  error OxidePortal__UnregisteredTEE();
+  error OxidePortal__AmountTooLarge();
+  error OxidePortal__UnknownCheckpoint();
+  error OxidePortal__UnprovenCheckpoint();
+  error OxidePortal__FrozenPortal();
+  error OxidePortal__NotFrozen();
+  error OxidePortal__AlreadyFrozen();
+  error OxidePortal__RollupStillCanonical();
+  error OxidePortal__NotFreezeEpoch();
+  error OxidePortal__EpochNotBeforeFreeze();
+  error OxidePortal__FrozenPathLengthMismatch();
+  error OxidePortal__EmptyFrozenNotesRefundNullifiers();
+  error OxidePortal__TooManyFrozenNotesRefundNullifiers(uint256 count);
+  error OxidePortal__ZeroRefundNullifier();
+  error OxidePortal__RefundNullifierAlreadySpent(bytes32 nullifier);
+  error OxidePortal__InvalidFrozenNotesRefundProof();
+  error OxidePortal__InvalidFrozenDepositRefundProof();
+  error OxidePortal__InvalidUnprocessedDepositRefundProof();
+  error OxidePortal__NotPool();
+  error OxidePortal__DirectCallTipped();
+  error OxidePortal__PoolMustUseDispatch();
+  error OxidePortal__UnsupportedOperation(bytes4 selector);
 
   // ── TEERegistrationLib ──
   error TEERegistration__ZeroTEE();

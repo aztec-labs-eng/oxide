@@ -12,9 +12,9 @@ import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 
 import {Pool} from "@periphery/Pool.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
-import {TEEPortal} from "@core/TEEPortal.sol";
+import {OxidePortal} from "@core/OxidePortal.sol";
 
-import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice `Pool.registerPortal` covers the three invariants enforced at registration: caller is
@@ -22,7 +22,7 @@ import {Errors} from "@periphery/Errors.sol";
 ///         claimed by another registered Portal. Each test starts from a fresh, *unregistered*
 ///         Pool so the happy path lands cleanly — the base contract registers the default Pool
 ///         in `setUp`, so we deploy a sibling Pool here and exercise its register flow.
-contract PoolRegisterTest is TEEPortalBase {
+contract PoolRegisterTest is OxidePortalBase {
   Pool internal unregisteredPool;
 
   function setUp() public virtual override {
@@ -33,7 +33,8 @@ contract PoolRegisterTest is TEEPortalBase {
   function test_GivenOwnerCallsRegister_WhenPortalMatches_ThenRegistersAndEmits() external {
     // Build a Portal pinned to `unregisteredPool`. Reuses the wiring from the base; only the Pool
     // address differs from the default portal.
-    TEEPortal targetPortal = _buildPortal(address(unregisteredPool), address(new OxideTestERC20("Test2", "T2", OWNER)));
+    OxidePortal targetPortal =
+      _buildPortal(address(unregisteredPool), address(new OxideTestERC20("Test2", "T2", OWNER)));
 
     vm.expectEmit(true, true, true, true, address(unregisteredPool));
     emit Pool.PortalRegistered(address(targetPortal), address(targetPortal.UNDERLYING()));
@@ -65,8 +66,8 @@ contract PoolRegisterTest is TEEPortalBase {
     // Two Portals over the *same* underlying token, both pointing at `unregisteredPool`. Register
     // the first; the second must be rejected with `PortalAlreadyRegisteredForToken`.
     OxideTestERC20 sharedToken = new OxideTestERC20("Shared", "SH", OWNER);
-    TEEPortal first = _buildPortal(address(unregisteredPool), address(sharedToken));
-    TEEPortal second = _buildPortal(address(unregisteredPool), address(sharedToken));
+    OxidePortal first = _buildPortal(address(unregisteredPool), address(sharedToken));
+    OxidePortal second = _buildPortal(address(unregisteredPool), address(sharedToken));
 
     vm.prank(OWNER);
     unregisteredPool.registerPortal(ITippedPortal(address(first)));
@@ -76,14 +77,14 @@ contract PoolRegisterTest is TEEPortalBase {
     unregisteredPool.registerPortal(ITippedPortal(address(second)));
   }
 
-  function _buildPortal(address _pool, address _underlying) internal returns (TEEPortal) {
-    return new TEEPortal(
+  function _buildPortal(address _pool, address _underlying) internal returns (OxidePortal) {
+    return new OxidePortal(
       OWNER,
       _pool,
       certManager,
       nitroValidator,
       IERC20(_underlying),
-      TEEPortal.AztecWiring({
+      OxidePortal.AztecWiring({
         inbox: IInbox(address(inbox)),
         outbox: IOutbox(address(outbox)),
         rollup: IRollup(address(rollup)),

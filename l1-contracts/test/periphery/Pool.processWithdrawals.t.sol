@@ -5,17 +5,17 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 
 import {Pool} from "@periphery/Pool.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
-import {TEEPortal} from "@core/TEEPortal.sol";
-import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
+import {OxidePortal} from "@core/OxidePortal.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
-import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@core/lib/Errors.sol";
 import {Errors as PeripheryErrors} from "@periphery/Errors.sol";
 
 /// @notice Coverage for `Pool.processWithdrawals` and `Pool.processWithdrawalsAllowingSkip`.
 ///         Each test stages 1-3 withdrawals, signs the finalisation digests, calls the Pool from
 ///         a processor address, and checks the recipient + escrow + processor balances after.
-contract PoolProcessWithdrawalsTest is TEEPortalBase {
+contract PoolProcessWithdrawalsTest is OxidePortalBase {
   address internal constant PROCESSOR = address(0xC0FFEE);
   address internal constant RECIPIENT_A = address(0xA1);
   address internal constant RECIPIENT_B = address(0xB2);
@@ -121,7 +121,7 @@ contract PoolProcessWithdrawalsTest is TEEPortalBase {
     batch[0] = wA;
     batch[1] = wB;
 
-    vm.expectRevert(Errors.TEEPortal__WithdrawalAlreadyClaimed.selector);
+    vm.expectRevert(Errors.OxidePortal__WithdrawalAlreadyClaimed.selector);
     vm.prank(PROCESSOR);
     pool.processWithdrawals(address(portal), subsidyManager, batch, 0);
 
@@ -201,7 +201,7 @@ contract PoolProcessWithdrawalsTest is TEEPortalBase {
   }
 
   /// Build a `Pool.ProcessWithdrawalRequest` for the default test portal: encodes a `withdraw`
-  /// `processData` blob the Pool will forward to `TEEPortal.processWithdrawal`, and a matching
+  /// `processData` blob the Pool will forward to `OxidePortal.processWithdrawal`, and a matching
   /// `RewardContext` so the Pool's context-match check passes.
   function _buildWithdrawal(
     address _recipient,
@@ -219,7 +219,7 @@ contract PoolProcessWithdrawalsTest is TEEPortalBase {
     p.withdrawalId = _withdrawalId;
     p.randomness = _seed;
 
-    ITEEPortal.WithdrawArgs memory args = ITEEPortal.WithdrawArgs({
+    IOxidePortal.WithdrawArgs memory args = IOxidePortal.WithdrawArgs({
       content: _content(p),
       epochNumber: p.epochNumber,
       leafIndex: p.leafIndex,
@@ -230,9 +230,9 @@ contract PoolProcessWithdrawalsTest is TEEPortalBase {
     });
 
     request = Pool.ProcessWithdrawalRequest({
-      processData: abi.encodePacked(ITEEPortal.withdraw.selector, abi.encode(args)),
+      processData: abi.encodePacked(IOxidePortal.withdraw.selector, abi.encode(args)),
       subsidyContext: ITippedPortal.RewardContext({
-        operationSelector: ITEEPortal.withdraw.selector,
+        operationSelector: IOxidePortal.withdraw.selector,
         epochNumber: p.epochNumber,
         checkpointNumber: p.checkpointNumber,
         messageLeafIndex: p.leafIndex,

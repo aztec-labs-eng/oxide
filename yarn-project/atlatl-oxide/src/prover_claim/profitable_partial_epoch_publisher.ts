@@ -4,7 +4,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { createSafeJsonRpcClient } from '@aztec/foundation/json-rpc/client';
 import { ProverNodeApiSchema, createAztecNodeClient } from '@aztec/stdlib/interfaces/server';
 
-import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { PartialEpochPublisher } from '@atlatl/atlatl-js/partial_epoch_publisher/index.js';
 import {
@@ -51,7 +51,7 @@ export class ProfitablePartialEpochPublisher {
     const portals = await Promise.all(
       config.portalAddresses.map((address, i) =>
         createPortalConfig({
-          portal: new TEEPortalContract(config.l1Client, address),
+          portal: new OxidePortalContract(config.l1Client, address),
           subsidyManager: config.subsidyManagerAddress,
           policy: config.claimPolicies?.[i],
         }),

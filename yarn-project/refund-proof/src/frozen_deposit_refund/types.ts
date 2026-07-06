@@ -17,7 +17,7 @@ import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
  * The trailing `siloed_nullifier` slot is the circuit's return value, so it isn't supplied here.
  */
 export interface FrozenDepositRefundProofInput {
-  // Public inputs (must match `TEEPortal.refundFrozenDeposit` layout).
+  // Public inputs (must match `OxidePortal.refundFrozenDeposit` layout).
   chainId: bigint;
   rollupVersion: bigint;
   l2Token: AztecAddress;
