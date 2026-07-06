@@ -6,7 +6,14 @@ import { type InitialAccountData, generateSchnorrAccounts } from '@aztec/account
 import { waitForProven } from '@aztec/aztec.js/contracts';
 import { Fr } from '@aztec/aztec.js/fields';
 import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec/constants';
-import { type EndToEndContext, type SetupOptions, setup } from '@aztec/end-to-end/fixtures/utils.js';
+import { L1_DIRECT_WRITE_ACCOUNT_INDEX, PIPELINING_SETUP_OPTS } from '@aztec/end-to-end/fixtures/fixtures.js';
+import {
+  type EndToEndContext,
+  type SetupOptions,
+  getPrivateKeyFromIndex,
+  setup,
+} from '@aztec/end-to-end/fixtures/utils.js';
+import { createExtendedL1Client } from '@aztec/ethereum/client';
 import { RollupContract } from '@aztec/ethereum/contracts';
 import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
@@ -15,6 +22,7 @@ import { ExecutionPayload, type TxReceipt } from '@aztec/stdlib/tx';
 import { createFundedInitializerlessAccounts } from '@aztec/wallets/testing';
 
 import { type Hex, parseAbiItem } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 
 export interface RollupSetupCreateOptions {
   /** Forwarded to upstream `setup(numberOfAccounts, opts)`. Defaults to 2. */
@@ -46,7 +54,13 @@ export class RollupSetup {
    */
   static async create(opts: RollupSetupCreateOptions = {}): Promise<RollupSetup> {
     const fundedAccounts = await generateSchnorrAccounts(opts.numberOfAccounts ?? 2);
-    const setupOptions = opts.setupOptions ?? { startProverNode: true };
+    // The pipelining preset runs the production sequencer at CI-budget timing (12s aztec / 4s L1
+    // slots, inboxLag 2, empty checkpoints allowed) — without it the v5 checkpoint pipeline misses
+    // its slots on CI runners and nothing mines. Caller options override it.
+    const setupOptions: SetupOptions = {
+      ...PIPELINING_SETUP_OPTS,
+      ...(opts.setupOptions ?? { startProverNode: true }),
+    };
     const ctx = await setup(0, {
       ...setupOptions,
       additionallyFundedAccounts: [...(setupOptions.additionallyFundedAccounts ?? []), ...fundedAccounts],
@@ -54,6 +68,15 @@ export class RollupSetup {
     await createFundedInitializerlessAccounts(ctx.wallet, fundedAccounts);
     // Consumers read accounts off the context; register the ones created here.
     ctx.accounts.push(...fundedAccounts.map(a => a.address));
+    // setup() hands back the sequencer publisher's L1 account (anvil #0). Under interval mining the
+    // tests' L1 writes then race the publisher's pending txs on nonces ("replacement transaction
+    // underpriced"), so re-point the test-side client at the dedicated direct-write account.
+    const directWriteKey = getPrivateKeyFromIndex(L1_DIRECT_WRITE_ACCOUNT_INDEX)!;
+    ctx.deployL1ContractsValues.l1Client = createExtendedL1Client(
+      ctx.aztecNodeConfig.l1RpcUrls,
+      privateKeyToAccount(`0x${directWriteKey.toString('hex')}`),
+      ctx.deployL1ContractsValues.l1Client.chain,
+    );
     // Establish a clean baseline: advance past the current epoch and mark everything built so far
     // (account deployment etc.) as proven via cheat code. This prevents the real prover from trying to
     // re-prove pre-test blocks whose txs may have been evicted from the main node's mempool.

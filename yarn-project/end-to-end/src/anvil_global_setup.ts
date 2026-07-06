@@ -27,6 +27,14 @@ export default async function globalSetup(): Promise<void> {
       '45000000',
       '--chain-id',
       '31337',
+      // 4s L1 blocks, matching PIPELINING_SETUP_OPTS.ethereumSlotDuration (see rollup_setup.ts).
+      // Without a block interval anvil boots in automine; upstream `setup()` then skips its
+      // interval-mining restore (it assumes it only enabled automine itself), every L1 tx mines a
+      // block whose timestamp jumps +4s (the block timestamp interval set during L1 deploys), L1
+      // time races ahead of the slot schedule, and the sequencer rejects every checkpoint proposal
+      // as expired — no L2 block ever mines.
+      '--block-time',
+      '4',
       '--slots-in-an-epoch',
       '1',
       '--hardfork',
