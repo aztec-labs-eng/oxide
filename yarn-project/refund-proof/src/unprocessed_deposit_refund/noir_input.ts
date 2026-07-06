@@ -46,6 +46,8 @@ function mapPublicKeys(publicKeys: PublicKeys): Record<string, unknown> {
     ivpk_m: { inner: mapPoint(publicKeys.ivpkM) },
     ovpk_m_hash: fieldStr(publicKeys.ovpkMHash),
     tpk_m_hash: fieldStr(publicKeys.tpkMHash),
+    mspk_m_hash: fieldStr(publicKeys.mspkMHash),
+    fbpk_m_hash: fieldStr(publicKeys.fbpkMHash),
   };
 }
 

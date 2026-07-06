@@ -23,7 +23,9 @@ import type { Portal } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
-const TIMEOUT = 600_000;
+// The suite beforeAll deploys three fully-registered portals; under the 4s interval-mined L1 that
+// alone takes ~10 minutes, so this suite runs on a doubled budget.
+const TIMEOUT = 1_200_000;
 
 const ALICE_DEPOSIT_AMOUNT_A = 1000n;
 const ALICE_DEPOSIT_AMOUNT_B = 2500n;

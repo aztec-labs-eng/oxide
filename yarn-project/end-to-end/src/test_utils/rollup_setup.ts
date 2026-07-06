@@ -146,8 +146,13 @@ export class RollupSetup {
   }
 
   /**
-   * Advance L1 to the epoch after `receipt`'s block and wait for the prover to publish that block's
-   * proof on L1. Idempotent: returns immediately if the block is already proven.
+   * End epochs until the prover has published an L1 proof covering `receipt`'s block. Idempotent:
+   * returns immediately if the block is already proven.
+   *
+   * Epochs are ended one at a time: the receipt's checkpoint may live in an epoch L1 has not seen
+   * yet (so its epoch can't be read off the rollup), and warping several epochs in one jump can
+   * expire an earlier epoch's proof-submission window and prune the very chain segment the receipt
+   * is on.
    *
    * Used before `portal.freeze()` so the freeze captures a proven archive that includes the
    * receipt's block — without this, an operation's anchor block won't be in the freeze archive
@@ -155,13 +160,20 @@ export class RollupSetup {
    */
   async waitForReceiptProven(receipt: TxReceipt): Promise<void> {
     const { aztecNode, cheatCodes } = this.context;
-    const block = await aztecNode.getBlock(receipt.blockNumber!);
-    if (!block) {
-      throw new Error(`Could not fetch block ${receipt.blockNumber}`);
+    const target = receipt.blockNumber!;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if ((await aztecNode.getBlockNumber('proven')) >= target) {
+        return;
+      }
+      await cheatCodes.rollup.advanceToNextEpoch();
+      try {
+        await waitForProven(aztecNode, receipt, { provenTimeout: 90 });
+        return;
+      } catch {
+        // This epoch's proof didn't cover the receipt — end the next epoch and wait again.
+      }
     }
-    const epoch = await this.rollup.getEpochNumberForCheckpoint(block.checkpointNumber);
-    await cheatCodes.rollup.advanceToEpoch(EpochNumber(epoch + 1));
-    await waitForProven(aztecNode, receipt, { provenTimeout: 500 });
+    await waitForProven(aztecNode, receipt, { provenTimeout: 90 });
   }
 
   /**

@@ -49,6 +49,10 @@ export function makeSpendMetadataResolver(initialFundedAccounts: InitialAccountD
       salt: entry.salt,
       signingKey: entry.signingKey,
       creationTxHash: nullified.creationTxHash,
+      // The funded accounts are v5 genesis `schnorr_initializerless` accounts; deriving their
+      // preimage through the constructor-based Schnorr class yields a different address and the
+      // TEE rejects the spend.
+      initializerless: entry.type === 'schnorr_initializerless',
     });
   };
 }
@@ -429,6 +433,7 @@ export class Portal {
       salt: entry.salt,
       signingKey: entry.signingKey,
       creationTxHash: TxHash.zero(),
+      initializerless: entry.type === 'schnorr_initializerless',
     });
     return {
       addressPreimage: meta.ownerAddressPreimage,

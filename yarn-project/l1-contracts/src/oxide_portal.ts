@@ -466,7 +466,13 @@ export class OxidePortalContract {
     amount: bigint,
     options: WriteOptions = {},
   ): Promise<{ event: DepositEvent | undefined } & ContractWriteResult> {
-    const base = await this.writeToPortal(cw => cw.deposit([recipientHash.toString(), amount]), options);
+    // The inbox insertion cost jumps when the message rolls the in-progress subtree over. viem
+    // sends with its raw pre-send estimate, so state drift between estimate and inclusion runs the
+    // tx out of gas — pad the estimate by half.
+    const args = [recipientHash.toString(), amount] as const;
+    const contract = this.getWriteContract();
+    const gas = ((await contract.estimateGas.deposit(args, { account: this.writeClient().account })) * 3n) / 2n;
+    const base = await this.writeToPortal(cw => cw.deposit(args, { gas }), options);
     const event = base.receipt ? OxidePortalContract.parseDepositEvent(base.receipt, this.address) : undefined;
     return { ...base, event };
   }
@@ -762,6 +768,26 @@ export class OxidePortalContract {
     }
     const client = this.writeClient();
     const receipt = await client.waitForTransactionReceipt({ hash: txHash });
+    if (receipt.status !== 'success') {
+      // viem hands reverted receipts back without throwing; downstream event decoding would just
+      // return undefined. Replay the call at the pre-tx block to surface the revert data (state
+      // may have moved on since, so a replay at latest can spuriously succeed).
+      let revertDetail = '';
+      try {
+        const tx = await client.getTransaction({ hash: txHash });
+        revertDetail = ` (gasUsed=${receipt.gasUsed}/${tx.gas})`;
+        await client.call({
+          to: tx.to,
+          data: tx.input,
+          value: tx.value,
+          account: tx.from,
+          blockNumber: receipt.blockNumber - 1n,
+        });
+      } catch (err) {
+        revertDetail += `: ${(err as Error).message?.slice(0, 400)}`;
+      }
+      throw new Error(`L1 tx ${txHash} to portal ${this.address} reverted${revertDetail}`);
+    }
     await waitForRpcHead(client, receipt.blockNumber);
     return { txHash, receipt };
   }
