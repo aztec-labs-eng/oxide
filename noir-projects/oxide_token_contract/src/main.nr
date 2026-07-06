@@ -30,9 +30,6 @@ pub contract OxideToken {
         unclaimed::next_claimable_deposits,
         withdrawal::publish_withdrawal,
     };
-    use oxide_token_lib::content_hash::{
-        get_claim_content_hash, get_register_signer_content_hash, get_withdraw_content_hash,
-    };
     use aztec::{
         authwit::auth::assert_current_call_valid_authwit,
         context::PrivateContext,
@@ -58,6 +55,9 @@ pub contract OxideToken {
     use compressed_string::FieldCompressedString;
     use contract_instance_registry::ContractInstanceRegistry;
     use oxide_lib::constants::{PORTAL_CONSTANT_SECRET, TEE_METADATA_DA_TAG, TX_AMOUNT_CAP};
+    use oxide_token_lib::content_hash::{
+        get_claim_content_hash, get_register_signer_content_hash, get_withdraw_content_hash,
+    };
     use sipa_broadcaster_contract::sipa_note::SIPANote;
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;

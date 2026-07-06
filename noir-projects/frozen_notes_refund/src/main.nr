@@ -8,7 +8,6 @@ use std::embedded_curve_ops::{
 
 use schnorr::assert_valid_signature;
 
-use oxide_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
 use aztec::protocol::{
     abis::{block_header::BlockHeader, nullifier_leaf_preimage::NullifierLeafPreimage},
     address::{AztecAddress, EthAddress, PartialAddress},
@@ -26,6 +25,7 @@ use aztec::protocol::{
 use oxide_lib::constants::{
     BALANCES_STORAGE_SLOT, DOM_SEP__FROZEN_NOTES_AUTH, MAX_FROZEN_NOTES_PER_REFUND,
 };
+use oxide_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
 use refund_lib::assert_block_header_is_frozen_archive_tip;
 
 // One note to spend, plus hints and the owner's auth signature.

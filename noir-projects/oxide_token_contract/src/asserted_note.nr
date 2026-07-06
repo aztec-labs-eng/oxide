@@ -1,5 +1,4 @@
 use super::{k1_verify::Signature, randomness::next_randomness, strict_mode::is_strict_mode};
-use oxide_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
 use aztec::{
     context::PrivateContext,
     keys::getters::{get_nhk_app, get_public_keys, try_get_public_keys},
@@ -12,6 +11,7 @@ use aztec::{
         traits::{Deserialize, Hash, Packable, Serialize},
     },
 };
+use oxide_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
 
 #[derive(Deserialize, Eq, Packable, Serialize)]
 #[custom_note]

@@ -1,5 +1,4 @@
 //! Functionality for storing and loading unclaimed deposit hints from capsules.
-use oxide_token_lib::content_hash::get_claim_content_hash;
 use aztec::{
     capsules::CapsuleArray,
     context::UtilityContext,
@@ -17,6 +16,7 @@ use aztec::{
     },
 };
 use oxide_lib::constants::PORTAL_CONSTANT_SECRET;
+use oxide_token_lib::content_hash::get_claim_content_hash;
 use sipa_broadcaster_contract::sipa_note::SIPANote;
 
 pub global UNCLAIMED_DEPOSITS_CAPSULE_SLOT: Field =

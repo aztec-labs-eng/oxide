@@ -18,7 +18,7 @@ unconstrained fn setup() -> (TestEnvironment, AztecAddress, AztecAddress, AztecA
         deployer,
         OxideToken::interface().constructor(
             EthAddress::zero(),
-            "OxideToken                  ",
+            "OxideToken                     ",
             "ATKN                           ",
             18,
         ),
