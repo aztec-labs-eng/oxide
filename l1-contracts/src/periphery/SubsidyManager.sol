@@ -84,11 +84,8 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     DepositConfig memory cfg = $depositConfig;
 
     // 1. First we compute how much does it cost in USD to sweep the deposit
-
-    // USD cost (token units) of SWEEP_GAS at the current basefee and feed price:
-    // [wei] * [USD/ETH, feed decimals] -> token base units; single divide last for precision.
-    (, int256 answer,,,) = PRICE_FEED.latestRoundData();
-    uint256 depositGasCostUsd = (SWEEP_GAS * block.basefee * uint256(answer) * 10 ** TOKEN_DECIMALS)
+    (, int256 usdPerEth,,,) = PRICE_FEED.latestRoundData();
+    uint256 depositGasCostUsd = (SWEEP_GAS * block.basefee * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS)
       / (1e18 * 10 ** PRICE_FEED.decimals());
 
     // 2. Now we compute the subsidy
