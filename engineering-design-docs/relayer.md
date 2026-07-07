@@ -117,7 +117,7 @@ Operator-local runtime config includes:
 - SubsidyManager addresses: operator-selected contracts. `--subsidy-manager` is passed for deposit sweeps; `--withdrawal-subsidy-manager` is passed for Pool withdrawal batches and defaults to `--subsidy-manager`.
 - refund intake: optional bundle source
 
-The sender-funded deposit fee is resolver policy: each SIPA points at the resolver-owned `DepositFeeStore` selected during resolution, and the Pool reads the current per-token fee from that store at sweep time. Withdrawal and refund Pool calls use the same caller-selected SubsidyManager pattern.
+The sender-funded deposit fee is a protocol constant compiled into the `DepositFeeStore` each SIPA pins; the Pool reads it from that store at sweep time, and the SubsidyManager tops the reward up to its gas-priced target (live `block.basefee`, Chainlink ETH/USD). Withdrawal and refund Pool calls use the same caller-selected SubsidyManager pattern.
 
 `resolverScope` controls which resolver entries the relayer serves:
 
@@ -298,7 +298,7 @@ For each due `(sipa, token)` target, the submitter:
 
 1. If the target has a `DepositTxLink`, reconciles it against the persisted `L1TxState`. A `MINED` success deletes the target and the link; any other terminal status clears the link and reschedules the target; a non-terminal status waits without re-broadcasting.
 2. Reads the current SIPA token balance from L1. If the balance is zero, deletes the target's rows.
-3. Revalidates rollup version, pool, supported input token, live store fee, granted subsidy, and the chosen subsidy manager's balance from current chain state.
+3. Revalidates rollup version, pool, supported input token, deposit fee, granted subsidy, and the chosen subsidy manager's balance from current chain state.
 4. If the sweep is unprofitable under current gas/price/subsidy conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.
 5. Simulates the deploy-and-sweep transaction.
 6. Submits if the expected tip exceeds the gas cost and configured minimum profit, writes a `DepositTxLink` to the resulting `L1TxState`, and starts monitoring in the background.
@@ -332,7 +332,7 @@ The job is profitable when:
 expectedProfit >= minProfit(token)
 ```
 
-Because the fee is read live from the resolver's store, the submitter treats it like gas and subsidy state: reload it immediately before simulation and again in the simulated call path. A store fee update can make a previously deferred sweep profitable, or make an old quote stale.
+The fee is a contract constant; the basefee-driven subsidy and gas prices are the inputs that move between evaluations, so the subsidy quote is reloaded immediately before simulation and again in the simulated call path.
 
 The relayer should use conservative gas limits and prices:
 

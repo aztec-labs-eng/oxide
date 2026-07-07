@@ -6,6 +6,7 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {SubsidyManager} from "@periphery/SubsidyManager.sol";
 import {ISubsidyManager} from "@periphery/interfaces/ISubsidyManager.sol";
+import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {Decoder} from "@core/lib/Decoder.sol";
@@ -33,6 +34,7 @@ abstract contract OxidePortalBase is Test {
   ISubsidyManager internal subsidyManager;
   OxideTestERC20 internal underlying;
   MockInbox internal inbox;
+  IInbox internal wiredInbox;
   MockOutbox internal outbox;
   IOutbox internal wiredOutbox;
   MockRollup internal rollup;
@@ -108,9 +110,9 @@ abstract contract OxidePortalBase is Test {
 
   function setUp() public virtual {
     underlying = new OxideTestERC20("Test", "TST", address(this));
-    inbox = new MockInbox();
     rollup = new MockRollup();
     _setupOutbox();
+    _setupInbox();
     registry = new MockRegistry();
     frozenNotesRefundVerifier = new MockProofVerifier();
     frozenDepositRefundVerifier = new MockProofVerifier();
@@ -131,7 +133,7 @@ abstract contract OxidePortalBase is Test {
       nitroValidator,
       IERC20(address(underlying)),
       OxidePortal.AztecWiring({
-        inbox: IInbox(address(inbox)),
+        inbox: wiredInbox,
         outbox: wiredOutbox,
         rollup: IRollup(address(rollup)),
         registry: IRegistry(address(registry)),
@@ -143,7 +145,8 @@ abstract contract OxidePortalBase is Test {
       RATE,
       GLOBAL_LIMIT
     );
-    subsidyManager = new SubsidyManager(OWNER, address(portal));
+    // Zero sweep gas and no feed: the deposit gas leg stays off; tests that price it deploy their own manager.
+    subsidyManager = new SubsidyManager(OWNER, address(portal), 0, AggregatorV3Interface(address(0)));
 
     vm.prank(OWNER);
     pool.registerPortal(ITippedPortal(address(portal)));
@@ -156,6 +159,12 @@ abstract contract OxidePortalBase is Test {
   function _setupOutbox() internal virtual {
     outbox = new MockOutbox();
     wiredOutbox = IOutbox(address(outbox));
+  }
+
+  /// @dev Runs after `rollup` exists so overrides can wire the real Inbox against it.
+  function _setupInbox() internal virtual {
+    inbox = new MockInbox();
+    wiredInbox = IInbox(address(inbox));
   }
 
   modifier givenPortalIsInitialized() {

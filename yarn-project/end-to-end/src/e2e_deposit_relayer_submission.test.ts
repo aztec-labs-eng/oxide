@@ -9,12 +9,14 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 
 import {
+  DepositFeeStoreAbi,
   MockVerifierAbi,
   MockVerifierBytecode,
   OxideTestERC20Abi,
   OxideTestERC20Bytecode,
   PoolContract,
   RegistryAbi,
+  SubsidyManagerAbi,
   deployDepositFeeStore,
   deployOxidePortal,
   deployPool,
@@ -30,6 +32,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { type Address, type Hex, createPublicClient, getContract, http } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 
 import {
   type AztecNodeRpcServer,
@@ -42,6 +45,11 @@ const TIMEOUT = 600_000;
 const MAX_UINT256 = (1n << 256n) - 1n;
 const TOKEN_MINT_AMOUNT = 10_000_000n;
 const DEPOSIT_AMOUNT = 1_000_000n;
+// Gas-independent deposit-subsidy config: sweepGas 0 and no price feed make the grant exactly
+// `SUBSIDY_MIN_PROFIT - depositFee`, whatever anvil's basefee does (the Chainlink leg is covered by forge tests).
+// Deliberately violates the production `minProfit <= fee` farming rule to get a nonzero subsidy without a feed.
+const SUBSIDY_MIN_PROFIT = 500_000n;
+const SUBSIDY_MAX = 1_000_000n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
 
 interface DeployedDepositL1 {
@@ -231,7 +239,16 @@ describe('e2e_deposit_relayer_submission', () => {
         expect(receipt.to?.toLowerCase()).toBe(DEFAULT_MULTICALL3_ADDRESS.toLowerCase());
         await expectContractCode(l1Client, known.sipa.toString());
         expect(await token.read.balanceOf([known.sipa.toString()])).toBe(0n);
-        expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT);
+        const depositFee = await getContract({
+          address: l1.depositFeeStore,
+          abi: DepositFeeStoreAbi,
+          client: l1Client,
+        }).read.depositFee([l1.token]);
+        expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT - depositFee);
+        // The relayer earns the sender fee plus the manager's grant, draining the subsidy budget.
+        const relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
+        expect(await token.read.balanceOf([relayerAddress])).toBe(SUBSIDY_MIN_PROFIT);
+        expect(await token.read.balanceOf([l1.subsidyManager])).toBe(0n);
         await retryUntil(
           async () => {
             assertRelayerHealthy(relayerError);
@@ -357,7 +374,7 @@ async function deployDepositL1(
   const owner = EthAddress.fromString(l1Client.account.address);
   const depositPool = await deployPool(l1Client, EthAddress.fromString(args.aztec.rollup), owner);
   const depositPoolAddress = depositPool.toString() as Address;
-  const depositFeeStore = await deployDepositFeeStore(l1Client, owner);
+  const depositFeeStore = await deployDepositFeeStore(l1Client);
   const depositFeeStoreAddress = depositFeeStore.toString() as Address;
   const portal = await deployOxidePortal(l1Client, {
     owner,
@@ -384,8 +401,25 @@ async function deployDepositL1(
   const pool = new PoolContract(l1Client, depositPool);
   await pool.registerPortal(portal.address, { waitForReceipt: true });
   const subsidyManager = (
-    await deploySubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress))
+    await deploySubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress), 0n, EthAddress.ZERO)
   ).toString() as Address;
+  const depositFee = await publicClient.readContract({
+    address: depositFeeStoreAddress,
+    abi: DepositFeeStoreAbi,
+    functionName: 'depositFee',
+    args: [token],
+  });
+  await waitForL1(
+    l1Client,
+    await l1Client.writeContract({
+      address: subsidyManager,
+      abi: SubsidyManagerAbi,
+      functionName: 'setDepositConfig',
+      args: [0n, SUBSIDY_MIN_PROFIT, SUBSIDY_MAX],
+    }),
+  );
+  // Fund exactly the grant so the sweep also exercises the full-or-zero budget boundary.
+  await waitForL1(l1Client, await tokenContract.write.mint([subsidyManager, SUBSIDY_MIN_PROFIT - depositFee]));
   await waitForL1(
     l1Client,
     await l1Client.writeContract({

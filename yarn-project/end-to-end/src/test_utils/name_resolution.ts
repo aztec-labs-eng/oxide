@@ -70,7 +70,7 @@ export async function deployResolverStack(params: {
   deployer: PrivateKeyAccount;
   domainOwner: PrivateKeyAccount;
 }): Promise<ResolverStack> {
-  const { deployerWallet, publicClient, deployer, domainOwner } = params;
+  const { deployerWallet, publicClient, domainOwner } = params;
   const { verifier: verifierAddress } = await deployResolverVerifierAndZkTranscriptLib(deployerWallet, publicClient);
   const depositPoolAddress = await deployMockDepositPool(deployerWallet, publicClient, ROLLUP_VERSION);
   const depositFeeStoreAddress = await deployContract(
@@ -78,7 +78,7 @@ export async function deployResolverStack(params: {
     publicClient,
     DepositFeeStoreAbi,
     DepositFeeStoreBytecode,
-    [deployer.address],
+    [],
   );
   const { registry: registryAddress } = await deployRegistryAndSIPAFactory(
     deployerWallet,

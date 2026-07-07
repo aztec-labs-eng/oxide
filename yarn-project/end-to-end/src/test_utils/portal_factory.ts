@@ -239,7 +239,8 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
-    const subsidyManagerAddress = await deploySubsidyManager(l1Client, owner, portal.address);
+    // Zero sweep gas and no price feed: the deposit gas leg is off in these fixtures.
+    const subsidyManagerAddress = await deploySubsidyManager(l1Client, owner, portal.address, 0n, EthAddress.ZERO);
 
     const pool = new PoolContract(l1Client, poolAddress);
     await pool.registerPortal(portal.address, { waitForReceipt: true });

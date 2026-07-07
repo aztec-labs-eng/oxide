@@ -56,4 +56,9 @@ export class SubsidyManagerContract {
       totalProverSubsidy,
     ]);
   }
+
+  /** Subsidy the manager would add on top of `fee` for a deposit sweep right now (budget-gated). */
+  async depositSubsidy(portal: EthAddress, token: EthAddress, fee: bigint): Promise<bigint> {
+    return await this.subsidyManager.read.depositSubsidy([portal.toString(), token.toString(), fee]);
+  }
 }

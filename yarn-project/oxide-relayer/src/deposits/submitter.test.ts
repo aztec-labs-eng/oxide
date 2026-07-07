@@ -475,6 +475,20 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
+  it('submits when fee plus subsidy clears the profit floor', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      // gas cost = 100_000 gas * 10 wei; fee + subsidy exceeds it without the unprofitable override.
+      const client = fakeClient({ depositFee: 800_000n, depositSubsidy: 400_000n });
+      const l1 = fakeL1TxUtilsAndStore();
+      const config = makeConfig({ allowUnprofitable: false, minProfit: 100_000n });
+
+      const summary = await makeSubmitter(store, { client, l1, config }).runOnce();
+
+      expect(summary.submitted).toBe(1);
+    });
+  });
+
   it('runs read-only with no l1TxUtils: simulates but never broadcasts', async () => {
     await withStore(async store => {
       await seedTarget(store);
