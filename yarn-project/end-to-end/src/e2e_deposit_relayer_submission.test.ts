@@ -49,7 +49,8 @@ const TOKEN_MINT_AMOUNT = 10_000_000n;
 const DEPOSIT_AMOUNT = 1_000_000n;
 // Gas-independent deposit-subsidy config: sweepGas 0 makes the grant exactly `SUBSIDY_MIN_PROFIT - depositFee`,
 // whatever anvil's basefee does (the Chainlink leg is covered by forge tests). Deliberately violates the production
-// `minProfit <= fee` farming rule to get a nonzero subsidy without pricing gas.
+// `minProfit <= fee` farming rule to get a nonzero subsidy without pricing gas. Units are the 6-dec fixture token's;
+// SUBSIDY_MIN_PROFIT must stay above the store fee (a tenth of the token, 1e5 here).
 const SUBSIDY_MIN_PROFIT = 500_000n;
 const SUBSIDY_MAX = 1_000_000n;
 const RESOLVER_URL = 'http://resolver.local.invalid';

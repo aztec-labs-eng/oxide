@@ -6,6 +6,8 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 
 import {
+  MockV3AggregatorAbi,
+  MockV3AggregatorBytecode,
   OxidePortalContract,
   OxideTestERC20Abi,
   OxideTestERC20Bytecode,
@@ -239,8 +241,12 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
-    // Zero sweep gas and no price feed: the deposit gas leg is off in these fixtures.
-    const subsidyManagerAddress = await deploySubsidyManager(l1Client, owner, portal.address, 0n, EthAddress.ZERO);
+    // Zero sweep gas keeps the deposit gas leg off; the feed is only there because SubsidyManager requires one.
+    const { address: priceFeed } = await deployL1Contract(l1Client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
+      8,
+      2500n * 10n ** 8n,
+    ]);
+    const subsidyManagerAddress = await deploySubsidyManager(l1Client, owner, portal.address, 0n, priceFeed);
 
     const pool = new PoolContract(l1Client, poolAddress);
     await pool.registerPortal(portal.address, { waitForReceipt: true });

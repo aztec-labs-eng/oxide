@@ -117,7 +117,7 @@ Operator-local runtime config includes:
 - SubsidyManager addresses: operator-selected contracts. `--subsidy-manager` is passed for deposit sweeps; `--withdrawal-subsidy-manager` is passed for Pool withdrawal batches and defaults to `--subsidy-manager`.
 - refund intake: optional bundle source
 
-The sender-funded deposit fee is a protocol constant compiled into the `DepositFeeStore` each SIPA pins; the Pool reads it from that store at sweep time, and the SubsidyManager tops the reward up to its gas-priced target (live `block.basefee`, Chainlink ETH/USD). Withdrawal and refund Pool calls use the same caller-selected SubsidyManager pattern.
+The sender-funded deposit fee is a fixed policy compiled into the `DepositFeeStore` each SIPA pins (a flat 0.1 BOLD, 18 decimals); the Pool reads it from that store at sweep time, and the SubsidyManager tops the reward up to its gas-priced target (live `block.basefee`, Chainlink ETH/USD). Withdrawal and refund Pool calls use the same caller-selected SubsidyManager pattern.
 
 `resolverScope` controls which resolver entries the relayer serves:
 

@@ -137,7 +137,7 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
 
 The resolver runs as a long-running service sharing one persistent store (per-`(user, day)` nonce counters, resolution records, the watcher's L1 cursor): a CCIP gateway that answers resolution requests, and a watcher that on each poll detects deposits to predicted SIPAs and, in the same pass, broadcasts the newly funded SIPAs on L2. The gateway throttles resolution requests with an in-memory token bucket keyed per `(requester IP, resolved name)`.
 
-Trust model: the resolver holds the resolver private key and is the only party that can derive the shared secret. It is **not** trusted for SIPA correctness — every response carries a circuit proof the Registry verifies on-chain, so a sender accepts a SIPA only if the proof checks out. It **is** trusted for liveness of broadcasting, but only weakly: funds deposited to a SIPA the resolver never broadcasts remain recoverable by the recipient through brute-force `nonce` self-discovery under that day. Per-`(IP, name)` rate limiting plus a bounded `MAX_NONCE` cap the griefing an adversary posing as a sender can inflict. The resolver has no control over the deposit fee: the fee is a source constant of the `DepositFeeStore`, so no resolver action can re-price a funded SIPA.
+Trust model: the resolver holds the resolver private key and is the only party that can derive the shared secret. It is **not** trusted for SIPA correctness — every response carries a circuit proof the Registry verifies on-chain, so a sender accepts a SIPA only if the proof checks out. It **is** trusted for liveness of broadcasting, but only weakly: funds deposited to a SIPA the resolver never broadcasts remain recoverable by the recipient through brute-force `nonce` self-discovery under that day. Per-`(IP, name)` rate limiting plus a bounded `MAX_NONCE` cap the griefing an adversary posing as a sender can inflict.
 
 #### Resolution
 
@@ -214,7 +214,7 @@ Since there is a possible griefing vector, an entity passing as a sender exhaust
 
 The deposit pool is the Atlatl `Pool`, the same L1 contract that coordinates tipped withdrawals and prover claims (see [tipped_withdrawal.md](./tipped_withdrawal.md)), exposing an additional deposit entry point. It routes swept funds into the L2 portals through the same per-token portal registry it uses for withdrawals, so a portal is registered once and serves deposits, withdrawals, and prover claims alike. The pool is pinned to a single rollup version.
 
-The deposit fee lives in a standalone `DepositFeeStore` whose value is a source constant — 0.1 USD in the token's 6-decimal units, identical for every token, with no owner and no setter. Each SIPA pins the store address in its creation args; a resolver replacing its store address affects only future resolutions and future SIPA addresses, never funds already sent.
+The deposit fee lives in a standalone `DepositFeeStore` whose policy is a source constant — a flat 0.1 BOLD (18 decimals, ~0.1 USD), with no owner and no setter. Each SIPA pins the store address in its creation args; a resolver replacing its store address affects only future resolutions and future SIPA addresses, never funds already sent.
 
 Relayer incentives are a sender-funded amount plus a subsidy-manager top-up, both paid to the worker:
 

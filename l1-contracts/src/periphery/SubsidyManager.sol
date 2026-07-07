@@ -45,8 +45,8 @@ contract SubsidyManager is ISubsidyManager, Ownable {
   DepositConfig public $depositConfig;
 
   constructor(address _owner, address _portal, uint256 _sweepGas, AggregatorV3Interface _priceFeed) Ownable(_owner) {
-    // The feed is queried unguarded on every deposit-subsidy computation, so it must be a contract.
     require(address(_priceFeed).code.length > 0, Errors.SubsidyManager__FeedWithoutCode());
+
     ITippedPortal portal = ITippedPortal(_portal);
     PORTAL = _portal;
     POOL = portal.POOL();
@@ -65,9 +65,6 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     $proverConfig[_selector] = Config({base: _base, matchBps: _matchBps, max: _max});
   }
 
-  /// @notice Set the deposit subsidy policy. Keep `_approximateMinProfit` at or below the deposit fee: a self-sweeper
-  ///         funds the fee from its own deposit, so its per-sweep take is `approximateMinProfit - fee` — a larger
-  ///         `_approximateMinProfit` makes farming the budget profitable.
   function setDepositConfig(uint128 _approximateMinProfit, uint128 _max) external onlyOwner {
     $depositConfig = DepositConfig({approximateMinProfit: _approximateMinProfit, max: _max});
   }
