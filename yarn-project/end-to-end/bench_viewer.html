@@ -480,7 +480,7 @@
     const titles = h('div', { class: 'titles' });
     titles.append(h('div', { class: 'eyebrow', text: 'Oxide · end-to-end benchmark' }));
     titles.append(h('h1', { text: 'Transfer flow performance' }));
-    titles.append(h('p', { class: 'sub', text: 'Client-side cost of the regular oxide-token transfer as the sender’s balance fragments into more notes, split by pipeline phase and repeated under artificial node latency.' }));
+    titles.append(h('p', { class: 'sub', text: 'Client-side cost of a regular oxide-token transfer, measured along two dimensions — how many notes the transfer spends, and how many transactions the sender executed before it — repeated under artificial node latency.' }));
     header.append(titles);
     const load = h('div', { class: 'load' });
     const btn = h('button', { type: 'button', text: 'Load report JSON', onclick: () => document.getElementById('file-input').click() });
@@ -547,13 +547,13 @@
       return t;
     };
     const base = at(minLat, maxNotes), slow = at(maxLat, maxNotes), one = at(minLat, 1);
-    if (base) tiles.append(tile(`${maxNotes}-note sweep, client time`, fmtMs(clientMs(base)), `${primary.name} · rtt ${minLat}ms`));
-    if (slow && maxLat !== minLat) tiles.append(tile(`Same sweep at rtt ${maxLat}ms`, fmtMs(clientMs(slow)), `${fmtMs(slow.simulate.injectedLatencyMs + slow.hydrate.injectedLatencyMs + slow.prove.injectedLatencyMs)} of it is injected latency`));
-    if (base) tiles.append(tile('RPC calls · HTTP round trips', `${fmtInt(clientRpc(base))} · ${fmtInt(clientHttp(base))}`, `${maxNotes}-note sweep, client phases only`));
-    if (base && one) tiles.append(tile(`Growth 1 → ${maxNotes} notes`, `${(clientMs(base) / clientMs(one)).toFixed(1)}×`, `client time · rtt ${minLat}ms`));
+    if (base) tiles.append(tile(`Transfer spending ${maxNotes} notes, client time`, fmtMs(clientMs(base)), `fresh sender, no prior txs · ${primary.name} · rtt ${minLat}ms`));
+    if (slow && maxLat !== minLat) tiles.append(tile(`Same ${maxNotes}-note transfer at rtt ${maxLat}ms`, fmtMs(clientMs(slow)), `${fmtMs(slow.simulate.injectedLatencyMs + slow.hydrate.injectedLatencyMs + slow.prove.injectedLatencyMs)} of it is injected latency`));
+    if (base) tiles.append(tile('RPC calls · HTTP round trips', `${fmtInt(clientRpc(base))} · ${fmtInt(clientHttp(base))}`, `${maxNotes}-note transfer, client work only`));
+    if (base && one) tiles.append(tile(`Growth 1 → ${maxNotes} notes spent`, `${(clientMs(base) / clientMs(one)).toFixed(1)}×`, `client time of one transfer · rtt ${minLat}ms`));
     if (combinedCorner) {
       tiles.append(tile(
-        `Combined: ${combinedCorner.notesSpent} notes + ${histDepth(combinedCorner)} prior txs`,
+        `Combined: spends ${combinedCorner.notesSpent} notes, ${histDepth(combinedCorner)} prior txs`,
         fmtMs(clientMs(combinedCorner)),
         `client time · rtt ${combinedCorner.latencyMs}ms`,
       ));
@@ -569,8 +569,8 @@
       points: fragSweeps(s.run).filter(d => d.latencyMs === s.lat).map(d => ({ x: d.notesSpent, y: clientMs(d) })),
     })).filter(s => s.points.length > 0);
     const cardA = card(
-      'Client time vs balance fragmentation (isolated)',
-      'Sweep transfers spending exactly N notes, sent from a fresh account + wallet with no prior history; client time is simulate + hydrate + prove (inclusion wait excluded).',
+      'Client time vs notes spent in one transfer',
+      'Each point is one measured transfer that spends exactly the number of notes on the x-axis (the sender’s balance was split into that many notes beforehand). The sender is a fresh account with no prior transactions. Client time is the work on the sender’s machine — simulation, witness fetching + TEE signing, and proving; waiting for the tx to land in a block is excluded.',
       series.length > 1 ? legend(series.map(s => ({ label: s.label, color: s.color })), 'line') : null,
       lineChart({ series, xLabel: 'notes spent', yFormat: fmtMs, axisFormat: durationAxisFormat }),
     );
@@ -595,12 +595,12 @@
             sub: runs.length > 1 ? x.r.name : '',
             segments: PHASES.map(p => ({ key: p.key, label: p.label, slot: p.slot, value: x.dp[p.key].wallMs })),
           }));
-        if (bars.length) groups.push({ label: `${notes}n${hist ? `·h${hist}` : ''}`, sub2: `${lat}ms`, bars });
+        if (bars.length) groups.push({ label: `${notes}n·h${hist}`, sub2: `${lat}ms`, bars });
       }
     }
     const cardB = card(
-      'Where the time goes, per sweep',
-      'Pipeline phases of l2Ops.submit per cell (N notes · h prior transfers · rtt). Prove re-executes against the anchor block pinned at simulation, so the PXE serves it largely from cache — low prove traffic is expected behavior. Inclusion is chain wait, not client work.',
+      'Where the time goes, per measured transfer',
+      'Each bar is one measured transfer, labeled <notes spent>n·h<prior txs> over the injected round-trip latency: “8n·h32” spends 8 notes and its sender had already executed 32 one-note transfers. Segments are pipeline phases: simulate (PXE sync + private execution), hydrate + sign (witness fetching + TEE signature), prove (the wallet re-executes against the anchor block pinned at simulation, served largely from PXE cache — low prove time is expected), and inclusion (waiting for the tx to land in a block; chain time, not client work).',
       legend(PHASES.map(p => ({ label: p.label, color: cssVar(p.slot) })), 'rect'),
       stackedBars({ groups }),
     );
@@ -615,15 +615,15 @@
     const rpcSeries = mkTraffic(clientRpc);
     const httpSeries = mkTraffic(clientHttp);
     const cardC1 = card(
-      'JSON-RPC calls per sweep',
-      'Individual node calls issued by the client phases.',
+      'JSON-RPC calls vs notes spent in one transfer',
+      'Individual JSON-RPC calls to the node made while building one measured transfer that spends exactly the number of notes on the x-axis. The sender is a fresh account with no prior transactions; only client work is counted (simulation, witness fetching, proving), not receipt polling.',
       rpcSeries.length > 1 ? legend(rpcSeries.map(s => ({ label: s.label, color: s.color })), 'line') : null,
       lineChart({ series: rpcSeries, xLabel: 'notes spent', yFormat: fmtInt, height: 230, width: 520 }),
     );
     cardC1.classList.add('half');
     const cardC2 = card(
-      'HTTP round trips per sweep',
-      'Batched requests actually hitting the wire — each pays one network RTT.',
+      'HTTP round trips vs notes spent in one transfer',
+      'HTTP requests to the node made while building one measured transfer that spends exactly the number of notes on the x-axis, sent by a fresh account with no prior transactions. JSON-RPC calls issued together are batched into a single HTTP request, and each request pays one network round trip.',
       httpSeries.length > 1 ? legend(httpSeries.map(s => ({ label: s.label, color: s.color })), 'line') : null,
       lineChart({ series: httpSeries, xLabel: 'notes spent', yFormat: fmtInt, height: 230, width: 520 }),
     );
@@ -654,17 +654,17 @@
     const histRpcSeries = mkHistory(clientRpc);
     if (histMsSeries.length) {
       const cardE1 = card(
-        'Client time vs sender history (isolated)',
-        '1-note transfers by a fresh account at its h-th controlled transfer, at the cell’s injected RTT.',
+        'Client time vs prior transactions of the sender',
+        'Each point is a transfer that spends exactly 1 note, made by a sender who has already executed the number of transactions on the x-axis — each of those prior transactions was itself a transfer that spent one note and created one. Client time is simulation, witness fetching + TEE signing, and proving; inclusion wait is excluded.',
         histMsSeries.length > 1 ? legend(histMsSeries.map(s => ({ label: s.label, color: s.color })), 'line') : null,
-        lineChart({ series: histMsSeries, xLabel: 'prior transfers (h)', yFormat: fmtMs, axisFormat: durationAxisFormat, height: 230, width: 520 }),
+        lineChart({ series: histMsSeries, xLabel: 'prior transactions of the sender', yFormat: fmtMs, axisFormat: durationAxisFormat, height: 230, width: 520 }),
       );
       cardE1.classList.add('half');
       const cardE2 = card(
-        'RPC calls vs sender history (isolated)',
-        'Same transfers — node calls issued by the client phases.',
+        'JSON-RPC calls vs prior transactions of the sender',
+        'Individual JSON-RPC calls to the node made while building a transfer that spends exactly 1 note, by a sender who has already executed the number of transactions on the x-axis (each prior transaction spent one note and created one). Only client work is counted, not receipt polling.',
         histRpcSeries.length > 1 ? legend(histRpcSeries.map(s => ({ label: s.label, color: s.color })), 'line') : null,
-        lineChart({ series: histRpcSeries, xLabel: 'prior transfers (h)', yFormat: fmtInt, height: 230, width: 520 }),
+        lineChart({ series: histRpcSeries, xLabel: 'prior transactions of the sender', yFormat: fmtInt, height: 230, width: 520 }),
       );
       cardE2.classList.add('half');
       grid.append(cardE1, cardE2);
@@ -685,8 +685,8 @@
         bars: heavy.map(x => ({ name: x.r.name, color: runColors.get(x.r.name), value: x.dp.perMethod[m] ?? 0 })),
       }));
       const cardD = card(
-        'RPC calls by method — heaviest sweep',
-        heavy.map(x => `${x.r.name}: ${x.dp.section}`).join('  ·  '),
+        'RPC calls by method — costliest measured transfer',
+        heavy.map(x => `${x.r.name}: transfer spending ${x.dp.notesSpent} notes, sender with ${histDepth(x.dp)} prior txs, rtt ${x.dp.latencyMs}ms`).join('  ·  '),
         heavy.length > 1 ? legend(heavy.map(x => ({ label: x.r.name, color: runColors.get(x.r.name) })), 'rect') : null,
         hBars({ rows }),
       );
@@ -733,7 +733,7 @@
 
     app.append(h('p', {
       class: 'footnote',
-      text: 'Each measurement cell (N notes · h prior transfers · rtt) uses a fresh pre-funded account with its own ephemeral wallet/PXE, so fragmentation and history are controlled per cell instead of accumulating across the session. Fragment datapoints are the master account’s sends (uncontrolled, session-long history); history and sweep datapoints belong to the cell’s fresh user.',
+      text: 'Every measured transfer runs in its own cell: a fresh pre-funded account with its own wallet/PXE, whose balance is split into the required number of notes beforehand and whose history is built by executing the stated number of one-note transfers first. Notes spent and prior transactions are therefore controlled per measurement instead of accumulating across the session. The table lists every datapoint, including the preparatory transfers (kind “history” and the funding “fragment” sends of the master account).',
     }));
   }
 
