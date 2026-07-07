@@ -54,5 +54,7 @@ interface ITippedPortal {
 
   /// @notice Release `_amount` of escrowed underlying to `_to`. Restricted to the Pool — the only
   ///         address allowed to drain accrued processor or prover tips out of the Portal's escrow.
+  ///         The Portal may cap the total released per transaction at the tips accrued by the
+  ///         operations it processed in that same transaction.
   function release(uint256 _amount, address _to) external;
 }

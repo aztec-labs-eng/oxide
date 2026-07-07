@@ -80,6 +80,10 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   ///         up to the freeze checkpoint.
   bytes32 public $epochOutHashAtFreezeTime;
 
+  /// @notice Tips accrued by Pool-dispatched operations in the current transaction; caps `release` so a buggy Pool
+  ///         cannot drain more escrow per transaction than the operations it processed actually tipped.
+  uint256 public transient $releasableInTx;
+
   event Initialized(bytes32 l2Portal);
 
   event Frozen(
@@ -575,13 +579,15 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     if (selector == IOxidePortal.withdraw.selector) {
       IOxidePortal.WithdrawArgs calldata args = Decoder.parseWithdraw(_processData);
       _runWithdraw(args);
-      return ITippedPortal.RewardContext({
-        operationSelector: selector,
-        epochNumber: args.epochNumber,
-        checkpointNumber: args.checkpointNumber,
-        messageLeafIndex: args.leafIndex,
-        tip: args.content.processorTip
-      });
+      return _creditTip(
+        ITippedPortal.RewardContext({
+          operationSelector: selector,
+          epochNumber: args.epochNumber,
+          checkpointNumber: args.checkpointNumber,
+          messageLeafIndex: args.leafIndex,
+          tip: args.content.processorTip
+        })
+      );
     }
 
     if (selector == IOxidePortal.refundWithdrawal.selector) {
@@ -589,13 +595,15 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
       _runRefundWithdrawal(args);
       // The refund path is anchored to the freeze snapshot, so the proven checkpoint the Pool
       // attributes the processor reward to is the freeze checkpoint.
-      return ITippedPortal.RewardContext({
-        operationSelector: selector,
-        epochNumber: args.epochNumber,
-        checkpointNumber: $freezeCheckpointNumber,
-        messageLeafIndex: args.leafIndex,
-        tip: args.content.processorTip
-      });
+      return _creditTip(
+        ITippedPortal.RewardContext({
+          operationSelector: selector,
+          epochNumber: args.epochNumber,
+          checkpointNumber: $freezeCheckpointNumber,
+          messageLeafIndex: args.leafIndex,
+          tip: args.content.processorTip
+        })
+      );
     }
 
     // The noir-proof refund paths share the same shape from the Pool's perspective: they all run
@@ -605,37 +613,43 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     if (selector == IOxidePortal.refundFrozenNotes.selector) {
       IOxidePortal.RefundFrozenNotesArgs calldata args = Decoder.parseRefundFrozenNotes(_processData);
       _runRefundFrozenNotes(args);
-      return ITippedPortal.RewardContext({
-        operationSelector: selector,
-        epochNumber: $freezeEpochNumber,
-        checkpointNumber: $freezeCheckpointNumber,
-        messageLeafIndex: 0,
-        tip: args.processorTip
-      });
+      return _creditTip(
+        ITippedPortal.RewardContext({
+          operationSelector: selector,
+          epochNumber: $freezeEpochNumber,
+          checkpointNumber: $freezeCheckpointNumber,
+          messageLeafIndex: 0,
+          tip: args.processorTip
+        })
+      );
     }
 
     if (selector == IOxidePortal.refundFrozenDeposit.selector) {
       IOxidePortal.RefundFrozenDepositArgs calldata args = Decoder.parseRefundFrozenDeposit(_processData);
       _runRefundFrozenDeposit(args);
-      return ITippedPortal.RewardContext({
-        operationSelector: selector,
-        epochNumber: $freezeEpochNumber,
-        checkpointNumber: $freezeCheckpointNumber,
-        messageLeafIndex: 0,
-        tip: args.processorTip
-      });
+      return _creditTip(
+        ITippedPortal.RewardContext({
+          operationSelector: selector,
+          epochNumber: $freezeEpochNumber,
+          checkpointNumber: $freezeCheckpointNumber,
+          messageLeafIndex: 0,
+          tip: args.processorTip
+        })
+      );
     }
 
     if (selector == IOxidePortal.refundUnprocessedDeposit.selector) {
       IOxidePortal.RefundUnprocessedDepositArgs calldata args = Decoder.parseRefundUnprocessedDeposit(_processData);
       _runRefundUnprocessedDeposit(args);
-      return ITippedPortal.RewardContext({
-        operationSelector: selector,
-        epochNumber: $freezeEpochNumber,
-        checkpointNumber: $freezeCheckpointNumber,
-        messageLeafIndex: args.messageLeafIndex,
-        tip: args.processorTip
-      });
+      return _creditTip(
+        ITippedPortal.RewardContext({
+          operationSelector: selector,
+          epochNumber: $freezeEpochNumber,
+          checkpointNumber: $freezeCheckpointNumber,
+          messageLeafIndex: args.messageLeafIndex,
+          tip: args.processorTip
+        })
+      );
     }
 
     revert Errors.OxidePortal__UnsupportedOperation(selector);
@@ -655,13 +669,21 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
     if (selector == IOxidePortal.withdraw.selector) {
       IOxidePortal.ProverClaimArgs calldata args = Decoder.parseProverClaimWithdraw(_claimData);
-      return _validateWithdrawProverClaim(args);
+      (messageContent, portalContext) = _validateWithdrawProverClaim(args);
+      return (messageContent, _creditTip(portalContext));
     }
     if (selector == IOxidePortal.refundWithdrawal.selector) {
       IOxidePortal.ProverClaimRefundWithdrawalArgs calldata args = Decoder.parseProverClaimRefundWithdrawal(_claimData);
-      return _validateRefundWithdrawalProverClaim(args);
+      (messageContent, portalContext) = _validateRefundWithdrawalProverClaim(args);
+      return (messageContent, _creditTip(portalContext));
     }
     revert Errors.OxidePortal__UnsupportedOperation(selector);
+  }
+
+  /// @dev Adds a Pool-dispatched operation's tip to the transaction's release budget.
+  function _creditTip(ITippedPortal.RewardContext memory _ctx) private returns (ITippedPortal.RewardContext memory) {
+    $releasableInTx += _ctx.tip;
+    return _ctx;
   }
 
   function _validateWithdrawProverClaim(IOxidePortal.ProverClaimArgs calldata _args)
@@ -725,12 +747,15 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
   }
 
   /// @notice Release `_amount` of escrowed underlying to `_to`. Restricted to the Pool — the only
-  ///         address allowed to drain accrued processor/prover tips. The Portal does no further
-  ///         accounting here; the Pool is responsible for tracking what each processor/prover is
-  ///         owed and calling `release` for the right amount.
+  ///         address allowed to drain accrued processor/prover tips. The Pool tracks what each
+  ///         processor/prover is owed; the Portal only caps the total at the tips accrued by the
+  ///         operations it processed in the current transaction, so a Pool accounting bug cannot
+  ///         drain past what was legitimately tipped.
   function release(uint256 _amount, address _to) external override(ITippedPortal) {
     require(msg.sender == POOL, Errors.OxidePortal__NotPool());
     require(_to != address(0), Errors.OxidePortal__ZeroReleaseTarget());
+    require(_amount <= $releasableInTx, Errors.OxidePortal__ReleaseExceedsAccruedTips());
+    $releasableInTx -= _amount;
     UNDERLYING.safeTransfer(_to, _amount);
     emit TipReleased(_to, _amount);
   }

@@ -41,6 +41,7 @@ library Errors {
   error OxidePortal__DirectCallTipped();
   error OxidePortal__PoolMustUseDispatch();
   error OxidePortal__UnsupportedOperation(bytes4 selector);
+  error OxidePortal__ReleaseExceedsAccruedTips();
 
   // ── TEERegistrationLib ──
   error TEERegistration__ZeroTEE();

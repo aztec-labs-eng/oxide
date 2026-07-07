@@ -375,19 +375,41 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     _withdraw(p, path, sig);
   }
 
-  function test_GivenPoolCallsRelease_WhenReleaseIsCalled() external givenPortalIsInitialized {
-    // it should transfer underlying out of escrow and emit TipReleased
+  function test_GivenPoolCallsRelease_WhenReleaseIsCalled()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-release")
+  {
+    // it should transfer the tip accrued this transaction out of escrow and emit TipReleased
     address payee = address(0xBEEF);
-    uint256 amount = 7 ether;
-    underlying.mint(address(portal), amount);
+    WithdrawParams memory p = _defaultWithdrawParams();
+    p.processorTip = 7 ether;
+    underlying.mint(address(portal), p.amount);
+
+    bytes memory processData = abi.encodePacked(
+      IOxidePortal.withdraw.selector,
+      abi.encode(
+        IOxidePortal.WithdrawArgs({
+          content: _content(p),
+          epochNumber: p.epochNumber,
+          leafIndex: p.leafIndex,
+          path: _dummyPath(),
+          checkpointNumber: p.checkpointNumber,
+          withdrawalId: p.withdrawalId,
+          teeSignature: _signTee(teePk, _finalDigest(p))
+        })
+      )
+    );
+
+    vm.startPrank(address(pool));
+    portal.processWithdrawal(processData);
 
     vm.expectEmit(true, true, true, true, address(portal));
-    emit TipReleased(payee, amount);
+    emit TipReleased(payee, p.processorTip);
+    portal.release(p.processorTip, payee);
+    vm.stopPrank();
 
-    vm.prank(address(pool));
-    portal.release(amount, payee);
-
-    assertEq(underlying.balanceOf(payee), amount);
+    assertEq(underlying.balanceOf(payee), p.processorTip);
     assertEq(underlying.balanceOf(address(portal)), 0);
   }
 
