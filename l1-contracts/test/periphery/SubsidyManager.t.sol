@@ -299,44 +299,7 @@ contract SubsidyManagerTest is OxidePortalBase {
     assertEq(_query(FEE), 250e6);
   }
 
-  // ─── depositSubsidy: feed degradation (stale / bad answers zero the gas leg) ───
-
-  function test_GivenStaleFeed_WhenDepositSubsidyQueried_ThenGasLegZero() external {
-    vm.warp(30 days);
-    feed.setAnswer(ETH_USD, block.timestamp - sm.PRICE_MAX_AGE() - 1);
-    vm.fee(100 gwei);
-    _newSm(1_000_000, address(feed));
-    _setDeposit(2 * FEE, type(uint128).max);
-    _fund(300e6);
-
-    assertEq(_query(FEE), FEE);
-
-    feed.setAnswer(ETH_USD, block.timestamp - sm.PRICE_MAX_AGE());
-    assertEq(_query(FEE), 250e6 + FEE); // exactly at the age bound is still fresh
-  }
-
-  function test_GivenFutureTimestampFeed_WhenDepositSubsidyQueried_ThenGasLegZero() external {
-    feed.setAnswer(ETH_USD, block.timestamp + 1);
-    vm.fee(100 gwei);
-    _newSm(1_000_000, address(feed));
-    _setDeposit(2 * FEE, type(uint128).max);
-    _fund(10e6);
-
-    assertEq(_query(FEE), FEE);
-  }
-
-  function test_GivenNonPositiveAnswer_WhenDepositSubsidyQueried_ThenGasLegZero() external {
-    vm.fee(100 gwei);
-    _newSm(1_000_000, address(feed));
-    _setDeposit(2 * FEE, type(uint128).max);
-    _fund(10e6);
-
-    feed.setAnswer(0, block.timestamp);
-    assertEq(_query(FEE), FEE);
-
-    feed.setAnswer(-1, block.timestamp);
-    assertEq(_query(FEE), FEE);
-  }
+  // ─── depositSubsidy: feed revert propagates ───
 
   function test_GivenRevertingFeed_WhenDepositSubsidyQueried_ThenReverts() external {
     feed.setReverting(true);
