@@ -55,6 +55,7 @@ describe('createCliProgram', () => {
       OXIDE_VERSION: 'v4',
       L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
+      OXIDE_RELAYER_PROVER_NODE_URL: 'https://prover.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
       DISABLE_SUBMISSION: '1',
     });
@@ -63,8 +64,15 @@ describe('createCliProgram', () => {
     expect(config.version).toBe('v4');
     expect(config.l1RpcUrl).toBe('https://rpc.example');
     expect(config.aztecNodeUrl).toBe('https://aztec.example');
+    expect(config.proverNodeUrl).toBe('https://prover.example');
     expect(config.signer.backend).toBe('env');
     expect(config.disableSubmission).toBe(true);
+  });
+
+  it('parses the optional prover node URL from CLI flags', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--prover-node-url', 'https://prover.example'], {});
+
+    expect(config.proverNodeUrl).toBe('https://prover.example');
   });
 
   it('parses false boolean env values as false', async () => {

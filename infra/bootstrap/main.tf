@@ -482,7 +482,8 @@ module "etherscan_api_key" {
 # resolver-service: resolver-record-owner-key (L1 EOA owning the resolver record),
 # resolver-circuit-key (the circuit resolverPrivateKey whose pubkey is registered),
 # resolver-l2-account (JSON {secret,salt} for the L2 publishing account).
-# relayer: relayer-key (L1 EOA that broadcasts deposit sweep / withdrawal txs).
+# relayer: relayer-key (L1 EOA that broadcasts deposit sweep / withdrawal txs) and optional
+# prover-node-url (ProverNode RPC endpoint used to request early withdrawal proofs).
 
 module "domain_owner_key" {
   source      = "../modules/secrets"
@@ -560,6 +561,15 @@ module "relayer_key" {
   source      = "../modules/secrets"
   name        = "${local.secrets_prefix}/relayer-key"
   description = "oxide-relayer L1 EOA private key. 32-byte hex. Broadcasts relayer L1 txs and must be funded on the env's L1. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = module.app_kms.arn
+
+  allowed_reader_arns = [local.deploy_role_arn]
+}
+
+module "prover_node_url" {
+  source      = "../modules/secrets"
+  name        = "${local.secrets_prefix}/prover-node-url"
+  description = "oxide-relayer ProverNode JSON-RPC endpoint URL for early withdrawal proofs. Populated out-of-band."
   kms_key_arn = module.app_kms.arn
 
   allowed_reader_arns = [local.deploy_role_arn]

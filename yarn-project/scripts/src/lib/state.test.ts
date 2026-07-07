@@ -2,6 +2,7 @@ import { GetSecretValueCommand, type SecretsManagerClient } from '@aws-sdk/clien
 import { DeleteParameterCommand, GetParameterCommand, PutParameterCommand, type SSMClient } from '@aws-sdk/client-ssm';
 import { describe, expect, it } from '@jest/globals';
 
+import { EnvState } from './env_state.js';
 import {
   HOST_OUTPUT_KEYS,
   L1_L2_OUTPUT_KEYS,
@@ -89,6 +90,13 @@ function newState(version = 'v9'): { st: VersionState; ssm: FakeSsm; secrets: Fa
   const ssm = new FakeSsm();
   const secrets = new FakeSecrets();
   const st = new VersionState(version, ssm as unknown as SSMClient, secrets as unknown as SecretsManagerClient, 'dev');
+  return { st, ssm, secrets };
+}
+
+function newEnvState(): { st: EnvState; ssm: FakeSsm; secrets: FakeSecrets } {
+  const ssm = new FakeSsm();
+  const secrets = new FakeSecrets();
+  const st = new EnvState('dev', ssm as unknown as SSMClient, secrets as unknown as SecretsManagerClient);
   return { st, ssm, secrets };
 }
 
@@ -263,6 +271,25 @@ describe('VersionState secrets', () => {
   it('surfaces a pointed error (not a raw SDK throw) for an absent required secret', async () => {
     const { st } = newState();
     await expect(st.l1RpcUrl()).rejects.toThrow(/Seed via/);
+  });
+});
+
+describe('EnvState relayer secrets', () => {
+  it('reads and validates the optional prover node URL', async () => {
+    const { st, secrets } = newEnvState();
+    secrets.seed('oxide/dev/prover-node-url', '  https://prover.example/rpc  ');
+    expect(await st.proverNodeUrl()).toBe('https://prover.example/rpc');
+  });
+
+  it('returns undefined when the optional prover node URL is absent', async () => {
+    const { st } = newEnvState();
+    expect(await st.proverNodeUrl()).toBeUndefined();
+  });
+
+  it('rejects a non-http prover node URL', async () => {
+    const { st, secrets } = newEnvState();
+    secrets.seed('oxide/dev/prover-node-url', 'ftp://nope');
+    await expect(st.proverNodeUrl()).rejects.toThrow(/http/);
   });
 });
 

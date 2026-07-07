@@ -36,7 +36,8 @@ re-applied, always by hand by an SSO Admin.
 - **Secret slots** — seeded out-of-band, `oxide-deploy` the only reader:
   `oxide/<env>/{portal-deployer-key,l1-rpc-url,etherscan-api-key}` plus the env-level
   account-service / resolver-service / relayer secrets
-  `oxide/<env>/{domain-owner-key,pimlico-api-key,pimlico-sponsorship-policy-id,paymaster-signer-key,bundler-key,resolver-record-owner-key,resolver-circuit-key,resolver-l2-account,relayer-key}`.
+  `oxide/<env>/{domain-owner-key,pimlico-api-key,pimlico-sponsorship-policy-id,paymaster-signer-key,bundler-key}`,
+  `oxide/<env>/{resolver-record-owner-key,resolver-circuit-key,resolver-l2-account,relayer-key,prover-node-url}`.
 - **TEE host substrate** — launch template + security group + host role. **No
   running instance** — the per-version deploy launches one host per version from
   the template.
@@ -192,6 +193,10 @@ aws secretsmanager put-secret-value --profile $AWS_PROFILE \
 # Etherscan V2 API key — verifies deployed L1 contract source on the explorer.
 aws secretsmanager put-secret-value --profile $AWS_PROFILE \
   --secret-id oxide/dev/etherscan-api-key --secret-string '<etherscan-v2-api-key>'
+
+# Optional ProverNode RPC URL — enables relayer-triggered early withdrawal proofs.
+aws secretsmanager put-secret-value --profile $AWS_PROFILE \
+  --secret-id oxide/dev/prover-node-url --secret-string 'https://<prover-node-rpc>'
 ```
 
 The env-level deploy needs service signing keys

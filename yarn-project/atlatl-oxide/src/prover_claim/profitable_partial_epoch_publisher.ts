@@ -20,6 +20,8 @@ import { createPortalConfig } from './portal_config.js';
 
 export interface ProfitablePartialEpochPublisherConfig {
   nodeUrl: string;
+  /** Full ProverNode RPC endpoint. Defaults to `${nodeUrl}/prover` for colocated test/dev nodes. */
+  proverNodeUrl?: string;
   poolAddress: EthAddress;
   portalAddresses: EthAddress[];
   /** SubsidyManager queried for prover subsidy, shared across the portals. */
@@ -46,7 +48,7 @@ export class ProfitablePartialEpochPublisher {
 
   static async create(config: ProfitablePartialEpochPublisherConfig): Promise<ProfitablePartialEpochPublisher> {
     const node = createAztecNodeClient(config.nodeUrl);
-    const proverNode = createSafeJsonRpcClient(`${config.nodeUrl}/prover`, ProverNodeApiSchema);
+    const proverNode = createSafeJsonRpcClient(config.proverNodeUrl ?? `${config.nodeUrl}/prover`, ProverNodeApiSchema);
 
     const portals = await Promise.all(
       config.portalAddresses.map((address, i) =>

@@ -327,6 +327,19 @@ export class EnvState {
     return value;
   }
 
+  /** Optional ProverNode RPC endpoint the relayer uses to request early withdrawal proofs. */
+  async proverNodeUrl(): Promise<string | undefined> {
+    const id = this.secretId('prover-node-url');
+    const value = (await this.getSecret(id))?.trim();
+    if (!value) {
+      return undefined;
+    }
+    if (!/^https?:\/\//.test(value)) {
+      throw new Error(`Secret ${id} is not an http(s) URL. Re-seed it.`);
+    }
+    return value;
+  }
+
   async resolverL2Account(): Promise<L2Account> {
     const id = this.secretId('resolver-l2-account');
     const raw = (await this.getSecret(id))?.trim();

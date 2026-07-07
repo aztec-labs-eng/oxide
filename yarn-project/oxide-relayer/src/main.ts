@@ -9,6 +9,7 @@ import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
 import { type RelayerL1TxUtils, createRelayerL1TxUtils, deriveRelayerL1TxUtilsConfig } from './l1_tx_utils.js';
 import { createPriceOracle } from './price_oracle.js';
+import { startEarlyProofPublisher } from './prover/early_submit.js';
 import { loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import type { RelayerDeployment, StateStore } from './state/types.js';
@@ -51,6 +52,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         `portal=${registry.publicConfig.portal}`,
         `rollupVersion=${registry.publicConfig.rollupVersion}`,
         `aztecNodeUrl=${config.aztecNodeUrl}`,
+        `proverNodeUrl=${config.proverNodeUrl ? '(configured)' : '(none)'}`,
         `enclaveUrl=${registry.publicConfig.enclaveUrl || '(none)'}`,
         `state=${config.state.sqlitePath}`,
         signer ? `signer=${signer.backend}:${signer.address}` : 'signer=disabled',
@@ -84,8 +86,16 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       console.log('withdrawals mode is enabled but submission is disabled; withdrawal processor will not start.');
     }
 
+    const earlyProofs =
+      config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils && config.proverNodeUrl
+        ? await startEarlyProofPublisher(config, registry.publicConfig, l1TxUtils)
+        : undefined;
+    if (config.modes.includes('withdrawals') && !config.disableSubmission && !config.proverNodeUrl) {
+      console.log('early withdrawal proofs disabled; no prover node URL configured.');
+    }
+
     await waitForShutdown(opts.shutdownSignal);
-    await Promise.all([deposits?.stop(), withdrawals?.stop()]);
+    await Promise.all([deposits?.stop(), withdrawals?.stop(), earlyProofs?.stop()]);
   } finally {
     await state.close();
   }

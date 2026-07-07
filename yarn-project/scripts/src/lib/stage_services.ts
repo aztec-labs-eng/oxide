@@ -117,7 +117,11 @@ export async function stageServices(
     env.OXIDE_RESOLVER_DATA_DIR = opts.resolver.dataDir;
   }
   if (opts.relayer) {
-    const [envRegistryUrl, relayerKey] = await Promise.all([state.envRegistryUrl(), state.relayerKey()]);
+    const [envRegistryUrl, relayerKey, proverNodeUrl] = await Promise.all([
+      state.envRegistryUrl(),
+      state.relayerKey(),
+      state.proverNodeUrl(),
+    ]);
     env.RELAYER_START = 'true';
     env.OXIDE_ENV_REGISTRY_URL = envRegistryUrl;
     env.OXIDE_VERSION = opts.relayer.version;
@@ -126,6 +130,9 @@ export async function stageServices(
     env.L1_PRIVATE_KEY = relayerKey;
     env.OXIDE_RELAYER_SUBSIDY_MANAGER = opts.relayer.subsidyManager;
     env.OXIDE_RELAYER_STATE_PATH = opts.relayer.statePath;
+    if (proverNodeUrl) {
+      env.OXIDE_RELAYER_PROVER_NODE_URL = proverNodeUrl;
+    }
   }
 
   const result = spawnSync('bash', [path.join(DEPLOY_DIR, 'env-services-stage.sh')], { stdio: 'inherit', env });
