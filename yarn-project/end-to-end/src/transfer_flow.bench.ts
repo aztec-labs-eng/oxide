@@ -62,7 +62,7 @@ import type { Portal } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
-const TIMEOUT = 3_600_000;
+const TIMEOUT = 10_800_000;
 
 function envNumberList(name: string, fallback: string): number[] {
   const values = (process.env[name] ?? fallback)

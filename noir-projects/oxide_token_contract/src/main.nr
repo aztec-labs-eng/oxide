@@ -14,8 +14,25 @@ mod unclaimed;
 mod utils;
 mod test;
 
-#[aztec(::aztec::macros::AztecConfig::new().custom_message_handler(crate::delivery::note_handler))]
+// The hand-written `sync_state` below replaces the macro-generated one (the macro skips
+// generation when the contract defines its own), delivering enriched message contexts to
+// `crate::delivery::note_handler` without touching shared aztec-nr types.
+#[aztec]
 pub contract OxideToken {
+
+    // Hand-written so pending logs arrive with enriched contexts; the aztec macro skips
+    // generating `sync_state` when the contract defines one.
+    #[external("utility")]
+    unconstrained fn sync_state(scope: aztec::protocol::address::AztecAddress) {
+        let address = aztec::context::UtilityContext::new().this_address();
+        crate::delivery::sync_state_with_enriched_context(
+            address,
+            _compute_note_hash,
+            _compute_note_nullifier,
+            scope,
+        );
+    }
+
     use crate::{
         asserted_note::AssertedNote,
         balance::preprocess_notes_min_sum,

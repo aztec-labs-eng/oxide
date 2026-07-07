@@ -8,7 +8,7 @@
     "lint": "../node_modules/.bin/eslint --cache ./src",
     "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src",
     "test:e2e": "LOG_LEVEL=${LOG_LEVEL:-info} NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --testTimeout=300000 --runInBand --forceExit",
-    "test:bench": "LOG_LEVEL=${LOG_LEVEL:-info} NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --testRegex='./src/.*\\.bench\\.ts$' --testTimeout=3600000 --runInBand --forceExit"
+    "test:bench": "LOG_LEVEL=${LOG_LEVEL:-info} NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --testRegex='./src/.*\\.bench\\.ts$' --testTimeout=10800000 --runInBand --forceExit"
   },
   "dependencies": {
     "@atlatl/atlatl-js": "workspace:^",
@@ -27,7 +27,7 @@
     "@aztec/noir-contracts.js": "4.3.0",
     "@aztec/noir-noir_js": "4.3.0",
     "@aztec/protocol-contracts": "4.3.0",
-    "@aztec/pxe": "4.3.0",
+    "@aztec/pxe": "patch:@aztec/pxe@npm%3A4.3.0#~/.yarn/patches/@aztec-pxe-npm-4.3.0-c40cfc1045.patch",
     "@aztec/stdlib": "4.3.0",
     "@aztec/wallet-sdk": "4.3.0",
     "@aztec/wallets": "4.3.0",

@@ -1,0 +1,184 @@
+diff --git a/dest/contract_function_simulator/oracle/oracle.js b/dest/contract_function_simulator/oracle/oracle.js
+index 4d2c789fae881d36abdbc9424d22aa50a9233c24..23c3961f7007b65f9f12ff0fe8872bcf49596175 100644
+--- a/dest/contract_function_simulator/oracle/oracle.js
++++ b/dest/contract_function_simulator/oracle/oracle.js
+@@ -403,6 +403,20 @@ export class UnavailableOracleError extends Error {
+         ];
+     }
+     // eslint-disable-next-line camelcase
++    async aztec_utl_getPendingTaggedLogs_v3([scope]) {
++        const slot = await this.handlerAsUtility().getPendingTaggedLogsV3(AztecAddress.fromString(scope));
++        return [
++            toACVMField(slot)
++        ];
++    }
++    // eslint-disable-next-line camelcase
++    async aztec_utl_areBlockHashesInArchive_v2([requestArrayBaseSlot]) {
++        const responseSlot = await this.handlerAsUtility().areBlockHashesInArchiveV2(Fr.fromString(requestArrayBaseSlot));
++        return [
++            toACVMField(responseSlot)
++        ];
++    }
++    // eslint-disable-next-line camelcase
+     async aztec_utl_validateAndStoreEnqueuedNotesAndEvents([contractAddress], [noteValidationRequestsArrayBaseSlot], [eventValidationRequestsArrayBaseSlot], [maxNotePackedLen], [maxEventSerializedLen], [scope]) {
+         await this.handlerAsUtility().validateAndStoreEnqueuedNotesAndEvents(AztecAddress.fromString(contractAddress), Fr.fromString(noteValidationRequestsArrayBaseSlot), Fr.fromString(eventValidationRequestsArrayBaseSlot), Fr.fromString(maxNotePackedLen).toNumber(), Fr.fromString(maxEventSerializedLen).toNumber(), AztecAddress.fromString(scope));
+         return [];
+diff --git a/dest/contract_function_simulator/oracle/utility_execution_oracle.js b/dest/contract_function_simulator/oracle/utility_execution_oracle.js
+index 52c7c606afc80149a8388f32a7042519a834cd30..cbd32c760bf1ffeb3cb92aabda05f076acacec06 100644
+--- a/dest/contract_function_simulator/oracle/utility_execution_oracle.js
++++ b/dest/contract_function_simulator/oracle/utility_execution_oracle.js
+@@ -1,5 +1,7 @@
+ import { uniqueBy } from '@aztec/foundation/collection';
+ import { Aes128 } from '@aztec/foundation/crypto/aes128';
++import { MAX_L2_TO_L1_MSGS_PER_TX, MAX_NULLIFIERS_PER_TX, MAX_PRIVATE_LOGS_PER_TX, PRIVATE_LOG_SIZE_IN_FIELDS } from '@aztec/constants';
++import { BlockHash as OxidePatchBlockHash } from '@aztec/stdlib/block';
+ import { Fr } from '@aztec/foundation/curves/bn254';
+ import { LogLevels, createLogger } from '@aztec/foundation/log';
+ import { isProtocolContract } from '@aztec/protocol-contracts';
+@@ -56,6 +58,11 @@ import { Oracle } from './oracle.js';
+     simulator;
+     hooks;
+     utilityExecutor;
++    // [oxide patch] Per-instance memo of read-only node queries. One instance spans exactly one
++    // utility execution at a fixed anchor block, over immutable data, so caching is safe. Message
++    // handlers re-read the same tx effects, signer-registration slots and archive witnesses for
++    // every processed log; the memo collapses duplicates and lets prefetches share round trips.
++    nodeReadCache = new Map();
+     constructor(args){
+         this.contractAddress = args.contractAddress;
+         this.authWitnesses = args.authWitnesses;
+@@ -159,7 +166,7 @@ import { Oracle } from './oracle.js';
+         // Note that we validate that the reference block hash is at or before the anchor block - we don't test the block
+         // hash at all. If the block hash did not exist by the reference block hash, then the node will not return the
+         // membership witness as there is none.
+-        return this.#queryWithBlockHashNotAfterAnchor(referenceBlockHash, ()=>this.aztecNode.getBlockHashMembershipWitness(referenceBlockHash, blockHash));
++        return this.cachedNodeRead(`blockHashWitness:${referenceBlockHash.toString()}|${blockHash.toString()}`, ()=>this.#queryWithBlockHashNotAfterAnchor(referenceBlockHash, ()=>this.aztecNode.getBlockHashMembershipWitness(referenceBlockHash, blockHash)));
+     }
+     /**
+    * Returns a nullifier membership witness for a given nullifier at a given block.
+@@ -322,6 +329,9 @@ import { Oracle } from './oracle.js';
+    * @param startStorageSlot - The starting storage slot.
+    * @param numberOfElements - Number of elements to read from the starting storage slot.
+    */ getFromPublicStorage(blockHash, contractAddress, startStorageSlot, numberOfElements) {
++        return this.cachedNodeRead(`publicStorage:${blockHash.toString()}|${contractAddress.toString()}|${startStorageSlot.toString()}|${numberOfElements}`, ()=>this.#uncachedGetFromPublicStorage(blockHash, contractAddress, startStorageSlot, numberOfElements));
++    }
++    #uncachedGetFromPublicStorage(blockHash, contractAddress, startStorageSlot, numberOfElements) {
+         return this.#queryWithBlockHashNotAfterAnchor(blockHash, async ()=>{
+             const slots = Array(numberOfElements).fill(0).map((_, i)=>new Fr(startStorageSlot.value + BigInt(i)));
+             const values = await Promise.all(slots.map((storageSlot)=>this.aztecNode.getPublicStorageAt(blockHash, contractAddress, storageSlot)));
+@@ -370,8 +380,63 @@ import { Oracle } from './oracle.js';
+     /** Fetches pending tagged logs into a freshly allocated ephemeral array and returns its base slot. */ async getPendingTaggedLogsV2(scope) {
+         const logService = this.#createLogService();
+         const logs = await logService.fetchTaggedLogs(this.contractAddress, scope);
++        this.prefetchTxEffectsForLogs(logs);
+         return this.ephemeralArrayService.newArray(logs.map((log)=>log.toFields()));
+     }
++    // [oxide patch] Prime the tx-effect memo for every pending log: one batched request instead of
++    // one blocking round trip per log when handlers fetch their log's tx effect.
++    prefetchTxEffectsForLogs(logs) {
++        for (const log of logs){
++            const txHash = log.context?.txHash;
++            if (txHash && !txHash.hash.isZero()) {
++                void this.cachedTxEffect(txHash);
++            }
++        }
++    }
++    // [oxide patch] Like getPendingTaggedLogsV2, plus each log's creation-tx effect components
++    // (nullifiers, L2->L1 messages, private logs) appended to its context, so message handlers
++    // validate against the creation tx without fetching the effect through an oracle. Layout
++    // matches the contract-side PendingTaggedLogV2 (BoundedVec = storage then length).
++    async getPendingTaggedLogsV3(scope) {
++        const logService = this.#createLogService();
++        const logs = await logService.fetchTaggedLogs(this.contractAddress, scope);
++        const uniqueTxHashes = [
++            ...new Map(logs.map((log)=>[
++                    log.context.txHash.toString(),
++                    log.context.txHash
++                ])).values()
++        ];
++        const fetchedEffects = await Promise.all(uniqueTxHashes.map((h)=>this.cachedTxEffect(h)));
++        const effectsByTxHash = new Map(uniqueTxHashes.map((h, i)=>[
++                h.toString(),
++                fetchedEffects[i]?.data
++            ]));
++        const serializeBoundedVec = (values, maxLength)=>[
++                ...values,
++                ...Array(maxLength - values.length).fill(Fr.ZERO),
++                new Fr(values.length)
++            ];
++        const serializePrivateLogsBoundedVec = (privateLogs)=>{
++            const out = [];
++            for (const log of privateLogs){
++                out.push(...log.fields, new Fr(log.emittedLength));
++            }
++            for(let i = privateLogs.length; i < MAX_PRIVATE_LOGS_PER_TX; i++){
++                out.push(...Array(PRIVATE_LOG_SIZE_IN_FIELDS).fill(Fr.ZERO), Fr.ZERO);
++            }
++            out.push(new Fr(privateLogs.length));
++            return out;
++        };
++        return this.ephemeralArrayService.newArray(logs.map((log)=>{
++            const effect = effectsByTxHash.get(log.context.txHash.toString());
++            return [
++                ...log.toFields(),
++                ...serializeBoundedVec(effect?.nullifiers ?? [], MAX_NULLIFIERS_PER_TX),
++                ...serializeBoundedVec(effect?.l2ToL1Msgs ?? [], MAX_L2_TO_L1_MSGS_PER_TX),
++                ...serializePrivateLogsBoundedVec(effect?.privateLogs ?? [])
++            ];
++        }));
++    }
+     #createLogService() {
+         return new LogService(this.aztecNode, this.anchorBlockHeader, this.l2TipsStore, this.keyStore, this.recipientTaggingStore, this.senderAddressBookStore, this.addressStore, this.jobId, this.logger.getBindings());
+     }
+@@ -475,12 +540,41 @@ import { Oracle } from './oracle.js';
+         if (txHash.hash.isZero()) {
+             throw new Error('Invalid tx hash passed into aztec_utl_getTxEffect oracle handler');
+         }
+-        const txEffect = await this.aztecNode.getTxEffect(txHash);
++        const txEffect = await this.cachedTxEffect(txHash);
+         if (!txEffect || txEffect.l2BlockNumber > this.anchorBlockHeader.getBlockNumber()) {
+             return null;
+         }
+         return txEffect.data;
+     }
++    // [oxide patch] Memoized read helpers backing `nodeReadCache`. Rejected promises are evicted so
++    // a transient node error is not cached for the rest of the execution.
++    cachedNodeRead(key, fetch) {
++        if (!this.nodeReadCache.has(key)) {
++            const promise = fetch();
++            promise.catch(()=>this.nodeReadCache.delete(key));
++            this.nodeReadCache.set(key, promise);
++        }
++        return this.nodeReadCache.get(key);
++    }
++    cachedTxEffect(txHash) {
++        return this.cachedNodeRead(`txEffect:${txHash.toString()}`, ()=>this.aztecNode.getTxEffect(txHash));
++    }
++    // [oxide patch] For each block hash in the request ephemeral array, answers (1/0) whether it is
++    // in the anchor block's archive, issuing all witness lookups together: one round trip per sync
++    // instead of one per note.
++    async areBlockHashesInArchiveV2(requestArrayBaseSlot) {
++        const requests = this.ephemeralArrayService.readArrayAt(requestArrayBaseSlot).map((fields, i)=>{
++            if (fields.length !== 1) {
++                throw new Error(`Malformed anchor check request at index ${i}: expected 1 field, got ${fields.length}`);
++            }
++            return OxidePatchBlockHash.fromString(fields[0].toString());
++        });
++        const anchorHash = await this.anchorBlockHeader.hash();
++        const results = await Promise.all(requests.map((blockHash)=>this.cachedNodeRead(`blockHashWitness:${anchorHash.toString()}|${blockHash.toString()}`, ()=>this.aztecNode.getBlockHashMembershipWitness(anchorHash, blockHash))));
++        return this.ephemeralArrayService.newArray(results.map((witness)=>[
++                new Fr(witness !== undefined ? 1 : 0)
++            ]));
++    }
+     setCapsule(contractAddress, slot, capsule, scope) {
+         if (!contractAddress.equals(this.contractAddress)) {
+             // TODO(#10727): instead of this check that this.contractAddress is allowed to access the external DB
+@@ -633,7 +727,7 @@ import { Oracle } from './oracle.js';
+    * once. Returns a map keyed by `TxHash.toString()`; hashes for which the node has no tx effect are omitted.
+    */ async #fetchTxEffects(txHashes) {
+         const uniqueTxHashes = uniqueBy(txHashes, (h)=>h.toString());
+-        const fetched = await Promise.all(uniqueTxHashes.map((h)=>this.aztecNode.getTxEffect(h)));
++        const fetched = await Promise.all(uniqueTxHashes.map((h)=>this.cachedTxEffect(h)));
+         return new Map(uniqueTxHashes.map((h, i)=>[
+                 h.toString(),
+                 fetched[i]

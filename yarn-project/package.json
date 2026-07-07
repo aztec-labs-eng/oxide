@@ -24,5 +24,8 @@
     "globals": "^16.1.0",
     "prettier": "^3.5.3",
     "typescript-eslint": "^8.32.1"
+  },
+  "resolutions": {
+    "@aztec/pxe@npm:4.3.0": "patch:@aztec/pxe@npm%3A4.3.0#~/.yarn/patches/@aztec-pxe-npm-4.3.0-c40cfc1045.patch"
   }
 }

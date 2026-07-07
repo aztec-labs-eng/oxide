@@ -3,11 +3,10 @@ dest/
 target/
 out/
 *.tsbuildinfo
-.yarn/cache
-.yarn/install-state.gz
-.yarn/build-state.yml
 .pnp.*
-.yarn/
+# Ignore yarn internals but keep the committed dependency patches (.yarn/patches).
+**/.yarn/*
+!**/.yarn/patches
 l1-contracts/cache/
 l1-contracts/broadcast/
 codegenCache.json

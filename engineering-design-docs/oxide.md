@@ -81,7 +81,7 @@ Note here that there are two `anchorBlockHash` at play. The one that note A was 
 
 With that setup, we check on spend that the note A, being spent, was created following the same value conservation rules, and we sign over the rules to spend the new note B that will be created.
 
-Upon receiving notes, users need to check that they were created following the rules (`requiredNullifiers`, etc.), to be sure that they will be able to contact later an enclave to spend them. The note sync code performs the same checks the enclave performs on spend.
+Upon receiving notes, users need to check that they were created following the rules (`requiredNullifiers`, etc.), to be sure that they will be able to contact later an enclave to spend them. The note sync code performs the same checks the enclave performs on spend; the creation tx's effect components arrive attached to the delivered message, so these checks read no chain data beyond the anchor-ancestry lookup.
 
 ### The big caveat
 
