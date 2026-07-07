@@ -80,7 +80,24 @@ describe('e2e_deposit_relayer_submission', () => {
       await deployMulticall3(l1Client, logger);
       await expectContractCode(l1Client, DEFAULT_MULTICALL3_ADDRESS as Address);
 
-      const { contract: broadcaster } = await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] });
+      // The node's tx validator can briefly lag the archiver tip right after setup and reject the
+      // tx's anchor header ("Block header not found") — retry until world state catches up.
+      const broadcaster = await retryUntil(
+        async () => {
+          try {
+            const { contract } = await SIPABroadcasterContract.deploy(wallet).send({ from: accounts[0] });
+            return contract;
+          } catch (err) {
+            if ((err as Error).message?.includes('Block header not found')) {
+              return undefined;
+            }
+            throw err;
+          }
+        },
+        'SIPABroadcaster deploy',
+        60,
+        5,
+      );
       const l1 = await deployDepositL1(l1Client, {
         l1RpcUrl,
         sipaBroadcaster: broadcaster.address.toField(),
