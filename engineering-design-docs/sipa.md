@@ -214,7 +214,7 @@ Since there is a possible griefing vector, an entity passing as a sender exhaust
 
 The deposit pool is the Atlatl `Pool`, the same L1 contract that coordinates tipped withdrawals and prover claims (see [tipped_withdrawal.md](./tipped_withdrawal.md)), exposing an additional deposit entry point. It routes swept funds into the L2 portals through the same per-token portal registry it uses for withdrawals, so a portal is registered once and serves deposits, withdrawals, and prover claims alike. The pool is pinned to a single rollup version.
 
-The deposit fee lives in a standalone `DepositFeeStore` whose policy is a source constant — a flat 0.1 BOLD (18 decimals, ~0.1 USD), with no owner and no setter. Each SIPA pins the store address in its creation args; a resolver replacing its store address affects only future resolutions and future SIPA addresses, never funds already sent.
+The deposit fee lives in a standalone `DepositFeeStore` whose value is a flat source constant, with no owner and no setter. Each SIPA pins the store address in its creation args; a resolver replacing its store address affects only future resolutions and future SIPA addresses, never funds already sent.
 
 Relayer incentives are a sender-funded amount plus a subsidy-manager top-up, both paid to the worker:
 
