@@ -232,8 +232,8 @@ contract SubsidyManagerTest is OxidePortalBase {
     vm.prank(OWNER);
     sm.setDepositConfig(FEE, 5e6);
 
-    (uint128 minProfit, uint128 max) = sm.$depositConfig();
-    assertEq(minProfit, FEE);
+    (uint128 approximateMinProfit, uint128 max) = sm.$depositConfig();
+    assertEq(approximateMinProfit, FEE);
     assertEq(max, 5e6);
   }
 
@@ -250,7 +250,7 @@ contract SubsidyManagerTest is OxidePortalBase {
   }
 
   function test_GivenRealisticConfig_WhenDepositSubsidyQueried_ThenExactAmount() external {
-    // 1M gas at 100 gwei = 0.1 ETH; at $2,500/ETH = $250 = 250e6; +minProfit 1e5 −fee 1e5 = 250e6.
+    // 1M gas at 100 gwei = 0.1 ETH; at $2,500/ETH = $250 = 250e6; +approximateMinProfit 1e5 −fee 1e5 = 250e6.
     vm.fee(100 gwei);
     _newSm(1_000_000, address(feed));
     _setDeposit(FEE, type(uint128).max);
@@ -382,9 +382,9 @@ contract SubsidyManagerTest is OxidePortalBase {
     sm = new SubsidyManager(OWNER, address(portal), _sweepGas, AggregatorV3Interface(_feed));
   }
 
-  function _setDeposit(uint128 _minProfit, uint128 _max) internal {
+  function _setDeposit(uint128 _approximateMinProfit, uint128 _max) internal {
     vm.prank(OWNER);
-    sm.setDepositConfig(_minProfit, _max);
+    sm.setDepositConfig(_approximateMinProfit, _max);
   }
 
   function _query(uint256 _fee) internal view returns (uint256) {
