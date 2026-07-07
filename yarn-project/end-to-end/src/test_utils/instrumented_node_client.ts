@@ -75,6 +75,11 @@ export class InstrumentedNodeClient {
     this.section = section;
   }
 
+  /** Current time on the same clock as {@link RpcRoundTrip.startMs}. */
+  nowMs(): number {
+    return this.epoch.ms();
+  }
+
   /** Artificial latency added to every subsequent round trip. */
   setLatency(latencyMs: number): void {
     this.latencyMs = latencyMs;

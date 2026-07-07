@@ -61,6 +61,13 @@ export type Operation =
       proverTip: bigint;
     };
 
+/**
+ * Pipeline phases of {@link submit}, in order. `prove-and-send` re-executes the private calls inside
+ * the wallet before broadcasting; when no block has landed since `simulate`, the PXE serves that
+ * re-execution from cache, so its node traffic is a lower bound of what a moving chain would cost.
+ */
+export type SubmitPhase = 'simulate' | 'hydrate' | 'prove-and-send';
+
 export interface SubmitResult {
   receipt: TxReceipt;
   /** Fully hydrated and signed operation for this token (notes, withdrawals, deposits, etc.). */
@@ -108,9 +115,11 @@ export async function submit(
      * the simulated batch spends at least one note. A batch funded entirely by deposits can omit it.
      */
     resolveSpendMetadata?: SpendMetadataResolver;
+    /** Observability hook fired as the pipeline enters each {@link SubmitPhase}. */
+    onPhase?: (phase: SubmitPhase) => void;
   },
 ): Promise<SubmitResult> {
-  const { contract, signer, operations, resolveSpendMetadata } = args;
+  const { contract, signer, operations, resolveSpendMetadata, onPhase } = args;
   if (operations.length === 0) {
     throw new Error('submit called with no operations');
   }
@@ -127,6 +136,7 @@ export async function submit(
   const resetCall = contract.methods.reset_randomness_index();
 
   // 1. Build + run simulation.
+  onPhase?.('simulate');
   const simBatchCalls: ContractFunctionInteraction[] = [resetCall];
   for (const op of operations) {
     simBatchCalls.push(buildOperationCall(contract, op, [seedCapsule]));
@@ -138,6 +148,7 @@ export async function submit(
   const anchorBlockHash = await anchorBlockHeader.hash();
 
   // 2. Effects collection (filters offchain effects by contract address).
+  onPhase?.('hydrate');
   const collected = collectTokenEffects(contract.address, simResult.offchainEffects);
 
   const deposits: DepositClaim[] = [];
@@ -239,6 +250,7 @@ export async function submit(
     }),
   );
 
+  onPhase?.('prove-and-send');
   const { receipt } = await new BatchCall(wallet, realBatchCalls).send({ from, fee });
 
   return { receipt, tokenOperation, signOutput, simulationStats: simResult.stats };
