@@ -15,10 +15,10 @@
 // cells. Cell recipe: the master account funds the user with h×amount, the user sends it back in
 // h one-note transfers (each recorded as a `history` datapoint — the fine-grained history curve),
 // the master then sends k fragments, and the user sweeps k×amount back in one transfer that must
-// spend all k notes — the measured `sweep` datapoint, tagged {notes: k, history: h}. Cell setup,
-// funding and history-building run at zero injected latency; only fragments + the sweep run at
-// the cell's rtt. The master's own `fragment` sends accumulate across the whole session and
-// double as the session-drift control series.
+// spend all k notes — the measured `sweep` datapoint, tagged {notes: k, history: h}. Cell setup
+// and funding run at zero injected latency; history sends, fragments and the sweep all run at the
+// cell's rtt, so every datapoint is measured, never extrapolated. The master's own `fragment`
+// sends accumulate across the whole session and double as the session-drift control series.
 //
 // Default cells: fragmentation curve (h=0, k ∈ BENCH_FRAGMENTATION_LEVELS), history curve
 // (k=1, h ∈ BENCH_HISTORY_LEVELS), and combined corners (BENCH_COMBINED_CELLS, "k:h" pairs) —
@@ -26,11 +26,9 @@
 //
 // Every datapoint is split along `l2Ops.submit`'s phases (via its `onPhase` hook): `simulate`
 // (PXE sync + private execution), `hydrate` (witness fan-out + TEE signing), `prove` (the wallet's
-// re-execution before broadcast) and `inclusion` (broadcast + receipt wait). The prove split
-// matters: when no block lands between simulation and proving — the common case in this
-// sequential benchmark — the PXE serves the re-execution from cache and the prove phase shows
-// near-zero node traffic. On a moving chain the anchor block advances and the prove phase
-// re-fetches cold, so treat measured prove-phase traffic as a lower bound.
+// re-execution before broadcast) and `inclusion` (broadcast + receipt wait). The prove phase
+// re-executes against the anchor block pinned at simulation, so the PXE serves it largely from
+// cache — its low node traffic is expected, correct behavior.
 //
 // Not part of `test:e2e` / CI (`.bench.ts`, not `.test.ts`). Run on demand with
 //   yarn workspace @oxide/end-to-end run test:bench
@@ -136,7 +134,7 @@ interface DataPoint {
   simulate: PhaseStats;
   /** Deposit witnesses + ancestor-effects hints + TEE signing + capsule building. */
   hydrate: PhaseStats;
-  /** Wallet re-execution up to broadcast. Near-zero rpc here = PXE cache hit (anchor unmoved). */
+  /** Wallet re-execution up to broadcast — mostly PXE-cached, since it reuses the sim's anchor block. */
   prove: PhaseStats;
   /** `sendTx` broadcast + receipt polling until mined — chain time, not client work. */
   inclusion: PhaseStats & { pollCalls: number };
@@ -414,11 +412,12 @@ describe('transfer flow benchmark', () => {
             await submitVia(masterActor, master, [
               { kind: 'transfer', from: master, to: user, amount: NOTE_AMOUNT * BigInt(h) },
             ]);
+            bench.setLatency(latencyMs);
             for (let i = 1; i <= h; i++) {
               const { point } = await measuredSubmit(
                 'history',
                 `${cellName} history ${i}/${h}`,
-                0,
+                latencyMs,
                 userActor,
                 user,
                 [{ kind: 'transfer', from: user, to: master, amount: NOTE_AMOUNT }],

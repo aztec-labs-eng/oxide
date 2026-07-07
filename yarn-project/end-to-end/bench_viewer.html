@@ -600,7 +600,7 @@
     }
     const cardB = card(
       'Where the time goes, per sweep',
-      'Pipeline phases of l2Ops.submit per cell (N notes · h prior transfers · rtt). Prove re-executes privately: with an unmoved anchor block (the common case here) the PXE serves it from cache, so its node traffic is a lower bound — on a moving chain it re-fetches cold. Inclusion is chain wait, not client work.',
+      'Pipeline phases of l2Ops.submit per cell (N notes · h prior transfers · rtt). Prove re-executes against the anchor block pinned at simulation, so the PXE serves it largely from cache — low prove traffic is expected behavior. Inclusion is chain wait, not client work.',
       legend(PHASES.map(p => ({ label: p.label, color: cssVar(p.slot) })), 'rect'),
       stackedBars({ groups }),
     );
@@ -631,19 +631,19 @@
     grid.append(cardC1, cardC2);
 
     // E. History curve — isolated: 1-note transfers by a fresh account performing its h-th
-    // controlled transfer, all at zero injected latency. Duplicate depths across cells average.
+    // controlled transfer, at the cell's injected RTT. Duplicate depths across cells average.
     const runColors = new Map(state.runs.map((r, i) => [r.name, cssVar(SLOTS[Math.min(i * 2, SLOTS.length - 1)])]));
-    const mkHistory = fn => runs
-      .map(run => {
+    const mkHistory = fn => runLatSeries()
+      .map(s => {
         const byDepth = new Map();
-        for (const dp of run.report.datapoints) {
-          if (dp.kind !== 'history') continue;
+        for (const dp of s.run.report.datapoints) {
+          if (dp.kind !== 'history' || dp.latencyMs !== s.lat) continue;
           const d = histDepth(dp);
           byDepth.set(d, [...(byDepth.get(d) ?? []), fn(dp)]);
         }
         return {
-          label: run.name,
-          color: runColors.get(run.name),
+          label: s.label,
+          color: cssVar(s.slot),
           points: [...byDepth]
             .map(([x, vals]) => ({ x, y: vals.reduce((a, b) => a + b, 0) / vals.length }))
             .sort((a, b) => a.x - b.x),
@@ -655,7 +655,7 @@
     if (histMsSeries.length) {
       const cardE1 = card(
         'Client time vs sender history (isolated)',
-        '1-note transfers by a fresh account at its h-th controlled transfer, no injected latency.',
+        '1-note transfers by a fresh account at its h-th controlled transfer, at the cell’s injected RTT.',
         histMsSeries.length > 1 ? legend(histMsSeries.map(s => ({ label: s.label, color: s.color })), 'line') : null,
         lineChart({ series: histMsSeries, xLabel: 'prior transfers (h)', yFormat: fmtMs, axisFormat: durationAxisFormat, height: 230, width: 520 }),
       );

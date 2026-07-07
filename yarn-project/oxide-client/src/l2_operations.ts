@@ -63,8 +63,8 @@ export type Operation =
 
 /**
  * Pipeline phases of {@link submit}, in order. `prove-and-send` re-executes the private calls inside
- * the wallet before broadcasting; when no block has landed since `simulate`, the PXE serves that
- * re-execution from cache, so its node traffic is a lower bound of what a moving chain would cost.
+ * the wallet before broadcasting, against the same anchor block the simulation pinned, so the PXE
+ * serves that re-execution largely from cache.
  */
 export type SubmitPhase = 'simulate' | 'hydrate' | 'prove-and-send';
 
