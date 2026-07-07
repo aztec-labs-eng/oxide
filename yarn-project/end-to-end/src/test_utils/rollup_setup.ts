@@ -161,6 +161,14 @@ export class RollupSetup {
   async waitForReceiptProven(receipt: TxReceipt): Promise<void> {
     const { aztecNode, cheatCodes } = this.context;
     const target = receipt.blockNumber!;
+    // Don't end an epoch while the receipt's checkpoint is still unposted: the warp expires the
+    // pending proposal and the block has to be re-proposed, stalling the proven tip for minutes.
+    await retryUntil(
+      async () => (await aztecNode.getBlockNumber('checkpointed')) >= target,
+      'receipt checkpointed on L1',
+      120,
+      2,
+    );
     for (let attempt = 0; attempt < 5; attempt++) {
       const proven = await aztecNode.getBlockNumber('proven');
       if (proven >= target) {
