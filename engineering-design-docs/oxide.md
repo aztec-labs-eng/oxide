@@ -631,7 +631,7 @@ Withdrawals from epochs before the freeze epoch need no refund path at all: thei
 We do so by a merkle proof against the epoch out hash accumulated up to and including the freeze checkpoint (the portal records that accumulated value at freeze time and we refer to it as `epochOutHashAtFreezeTime`).
 If the merkle proof passes the withdrawal managed to get included in the Outbox before the freeze happened.
 
-This check uses the same `leafIndex` for both paths but the sibling paths may differ because the live outbox state can continue changing after the freeze. That gives us the same occurrence under the frozen boundary, while still letting `OUTBOX.consume` mark the message consumed in the usual way.
+The outbox keys an epoch's roots by how many checkpoints the submitted proof covered. The refund consumes against the root at the freeze checkpoint count — the one slot guaranteed to exist, written by the very proof that proved the freeze checkpoint (deeper slots may never be filled once the chain is abandoned). That root commits to the same tree as `epochOutHashAtFreezeTime`, so a single sibling path serves both checks. The pinned-hash check still matters on chain: the consume depth is caller-supplied, and a deeper live root could contain post-freeze messages.
 
 So the shape is roughly:
 
@@ -640,7 +640,7 @@ require(epoch == frozenEpoch);
 require(frozenPath.length == currentPath.length);
 MerkleVerify(messageHash, leafIndex, frozenPath, epochOutHashAtFreezeTime);
 
-OUTBOX.consume(message, epoch, leafIndex, currentPath);
+OUTBOX.consume(message, epoch, freezeCheckpointCount, leafIndex, currentPath);
 ```
 
 The TEE signature is checked against the frozen archive root. This ensures the withdrawal operation itself was anchored in the proven frozen archive.

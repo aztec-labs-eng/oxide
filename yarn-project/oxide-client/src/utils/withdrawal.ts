@@ -154,9 +154,11 @@ export async function computeWithdrawalWitness(
 }
 
 /**
- * Compute both outbox membership paths for a freeze-epoch withdraw burn:
- *  - `currentPath`: against the epoch's current out hash, for `OUTBOX.consume`.
- *  - `frozenPath`: against `epochOutHashAtFreezeTime`, the out hash the portal pinned at freeze.
+ * Compute the outbox membership paths for a freeze-epoch withdraw burn. Both paths are built over
+ * the freeze snapshot, so `currentPath` and `frozenPath` are identical: the freeze-count root is
+ * the one slot guaranteed on L1 (written by the proof that proved the freeze checkpoint) and it
+ * matches the portal's pinned `epochOutHashAtFreezeTime`. Deeper slots may never be filled on an
+ * abandoned chain.
  */
 export async function computeFrozenWithdrawalWitness(
   portal: OxidePortalContract,
@@ -207,14 +209,6 @@ export async function computeFrozenWithdrawalWitness(
   const blockIndex = block.indexWithinCheckpoint;
   const txIndex = txEffect.txIndexInBlock;
 
-  const live = computeL2ToL1MembershipWitnessFromMessagesInEpoch(
-    messagesInEpoch,
-    messageHash,
-    checkpointIndex,
-    blockIndex,
-    txIndex,
-  );
-
   // Keep only the checkpoints that existed at freeze time; the builder re-pads the epoch tree with
   // zeros for the rest, reproducing the out hash pinned when the portal froze.
   const freezeCheckpoint = await portal.getFreezeCheckpointNumber();
@@ -232,15 +226,16 @@ export async function computeFrozenWithdrawalWitness(
     blockIndex,
     txIndex,
   );
+  const path = frozen.siblingPath.toFields();
 
   return {
     epochNumber,
-    // Depth of the epoch tree `currentPath` was built against (one leaf group per checkpoint);
+    // Depth of the epoch tree both paths were built against (one leaf group per checkpoint);
     // `OUTBOX.consume` reads the root slot keyed by it.
-    numCheckpointsInEpoch: BigInt(messagesInEpoch.length),
-    leafIndex: live.leafIndex,
-    currentPath: live.siblingPath.toFields(),
-    frozenPath: frozen.siblingPath.toFields(),
+    numCheckpointsInEpoch: BigInt(frozenCheckpointCount),
+    leafIndex: frozen.leafIndex,
+    currentPath: path,
+    frozenPath: path,
   };
 }
 

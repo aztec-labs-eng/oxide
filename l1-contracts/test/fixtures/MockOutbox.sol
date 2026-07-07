@@ -20,7 +20,9 @@ contract MockOutbox is IOutbox {
   Call[] public calls;
   bool public shouldRevert;
   bytes public revertData;
-  mapping(uint256 epoch => bytes32 root) internal roots;
+  // Keyed by partial-proof depth like the real outbox, so tests must seed the exact slot the code
+  // under test reads (e.g. ProverClaimLib's derived `checkpointIndexInEpoch + 1`).
+  mapping(uint256 epoch => mapping(uint256 numCheckpointsInEpoch => bytes32 root)) internal roots;
   uint256 public VERSION = 7;
 
   function primeRevert(bytes calldata _data) external {
@@ -28,8 +30,8 @@ contract MockOutbox is IOutbox {
     revertData = _data;
   }
 
-  function setRoot(uint256 _epoch, bytes32 _root) external {
-    roots[_epoch] = _root;
+  function setRoot(uint256 _epoch, uint256 _numCheckpointsInEpoch, bytes32 _root) external {
+    roots[_epoch][_numCheckpointsInEpoch] = _root;
   }
 
   function consume(
@@ -69,14 +71,13 @@ contract MockOutbox is IOutbox {
     return false;
   }
 
-  // The mock stores one root per epoch and serves it for every partial-proof depth.
-  function getRootData(Epoch _epoch, uint256) external view returns (bytes32) {
-    return roots[Epoch.unwrap(_epoch)];
+  function getRootData(Epoch _epoch, uint256 _numCheckpointsInEpoch) external view returns (bytes32) {
+    return roots[Epoch.unwrap(_epoch)][_numCheckpointsInEpoch];
   }
 
   function getRoots(Epoch _epoch) external view returns (bytes32[MAX_CHECKPOINTS_PER_EPOCH] memory out) {
     for (uint256 i = 0; i < MAX_CHECKPOINTS_PER_EPOCH; i++) {
-      out[i] = roots[Epoch.unwrap(_epoch)];
+      out[i] = roots[Epoch.unwrap(_epoch)][i + 1];
     }
   }
 }

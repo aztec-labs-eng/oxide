@@ -13,6 +13,7 @@ import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {Errors} from "@aztec/core/libraries/Errors.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
+import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors as CoreErrors} from "@core/lib/Errors.sol";
@@ -89,7 +90,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
   {
     messageHash = _expectedMessageHash(_content);
     (bytes32 root, bytes32[] memory path) = _buildPath(messageHash, LEAF_INDEX, PATH_LENGTH);
-    outbox.setRoot(CLAIM_EPOCH, root);
+    outbox.setRoot(CLAIM_EPOCH, PROOF_LENGTH, root);
 
     bytes memory claimData = abi.encodePacked(
       IOxidePortal.withdraw.selector,
@@ -291,7 +292,28 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
   {
     // No outbox root inserted for the claim's epoch → nothing to anchor membership against.
     (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(1 ether, 0x5);
-    outbox.setRoot(CLAIM_EPOCH, bytes32(0));
+    outbox.setRoot(CLAIM_EPOCH, PROOF_LENGTH, bytes32(0));
+
+    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
+    batch[0] = claim;
+
+    vm.expectRevert(abi.encodeWithSelector(PeripheryErrors.ProverClaim__UnprovenEpoch.selector, CLAIM_EPOCH));
+    vm.prank(PROVER);
+    pool.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
+  }
+
+  function test_GivenRootOnlyAtOtherDepth_WhenProcessProverClaims_ThenReverts()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-prover-wrong-depth")
+  {
+    // The claim's membership root lives at depth `checkpointIndexInEpoch + 1` (= PROOF_LENGTH).
+    // Move it to the neighbouring depth: the depth derivation must look up the exact slot, so the
+    // claim finds no root there.
+    (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(1 ether, 0x5);
+    bytes32 root = outbox.getRootData(Epoch.wrap(CLAIM_EPOCH), PROOF_LENGTH);
+    outbox.setRoot(CLAIM_EPOCH, PROOF_LENGTH, bytes32(0));
+    outbox.setRoot(CLAIM_EPOCH, PROOF_LENGTH + 1, root);
 
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;

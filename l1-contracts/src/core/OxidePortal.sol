@@ -550,8 +550,10 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
     _validateWithdrawalTeeSignature($freezeArchive, _args.withdrawalId, messageHash, _args.teeSignature);
 
-    // Prove membership against the out hash pinned at freeze time: only messages accumulated up to the
-    // freeze count. The live outbox may have grown since, hence the separate path.
+    // Prove membership against the out hash pinned at freeze, so post-freeze messages cannot be
+    // refunded (`numCheckpointsInEpoch` is caller-supplied). TODO: pin the freeze checkpoint count
+    // instead and consume at that depth — then this check, `$epochOutHashAtFreezeTime`, and
+    // `frozenPath` can all be dropped.
     require(_args.frozenPath.length == _args.currentPath.length, Errors.OxidePortal__FrozenPathLengthMismatch());
     MerkleLib.verifyMembership(_args.frozenPath, messageHash, _args.leafIndex, $epochOutHashAtFreezeTime);
 

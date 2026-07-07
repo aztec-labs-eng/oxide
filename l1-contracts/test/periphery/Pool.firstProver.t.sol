@@ -83,7 +83,7 @@ contract PoolFirstProverTest is OxidePortalBase {
     });
     bytes32 messageHash = _expectedMessageHash(content);
     (bytes32 root, bytes32[] memory path) = _buildPath(messageHash, LEAF_INDEX, PATH_LENGTH);
-    outbox.setRoot(CLAIM_EPOCH, root);
+    outbox.setRoot(CLAIM_EPOCH, PROOF_LENGTH, root);
     bytes memory sig = _signTee(teePk, _teeWithdrawalFinalDigest(DEFAULT_ARCHIVE_ROOT, WITHDRAWAL_ID, messageHash));
 
     bytes memory claimData = abi.encodePacked(
