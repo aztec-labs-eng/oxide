@@ -63,16 +63,14 @@ contract PoolDepositTest is OxidePortalBase {
     super.setUp();
     _initialize();
     feeStore = new DepositFeeStore();
-    fee = feeStore.DEPOSIT_FEE();
+    fee = feeStore.depositFee(IERC20(address(underlying)));
     underlying.mint(depositor, DEPOSIT_AMOUNT);
     vm.prank(depositor);
     underlying.approve(address(pool), type(uint256).max);
   }
 
-  function test_depositFeeIsConstantForEveryToken() external {
-    assertGt(fee, 0);
-    assertEq(feeStore.depositFee(IERC20(address(underlying))), fee);
-    assertEq(feeStore.depositFee(IERC20(makeAddr("any-token"))), fee);
+  function test_depositFeeIsFlatTenthOfBold() external {
+    assertEq(feeStore.depositFee(IERC20(address(underlying))), 1e17);
   }
 
   function test_zeroFeeStoreForwardsFullBalanceAndPaysNoFee() external {

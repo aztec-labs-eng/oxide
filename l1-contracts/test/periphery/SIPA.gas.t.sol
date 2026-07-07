@@ -34,7 +34,7 @@ import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 contract SIPAGasTest is OxidePortalBase {
   address internal constant RELAYER = address(0xC0FFEE);
   address internal constant RECOVERY = address(0xEC0);
-  uint256 internal constant SWEEP_AMOUNT = 1000e6;
+  uint256 internal constant SWEEP_AMOUNT = 1000e18;
   uint256 internal constant N = 4;
 
   Inbox internal realInbox;
@@ -64,7 +64,7 @@ contract SIPAGasTest is OxidePortalBase {
     vm.fee(1 gwei);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
     SubsidyManager sm = new SubsidyManager(OWNER, address(portal), 400_000, aggregator);
-    uint128 approximateMinProfit = uint128(feeStore.DEPOSIT_FEE());
+    uint128 approximateMinProfit = uint128(feeStore.depositFee(IERC20(address(underlying))));
     vm.prank(OWNER);
     sm.setDepositConfig(approximateMinProfit, 5e6);
     underlying.mint(address(sm), 50e6);

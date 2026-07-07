@@ -29,7 +29,6 @@ export interface DepositSweepSubmitterDeps {
   store: StateStore;
   resolverReader: ResolverRegistryReader;
   registry: EthAddress;
-  /** OxidePortal the Pool quotes deposit subsidies against. */
   portal: EthAddress;
   /** Supported token swept from SIPAs (the Portal underlying). */
   token: EthAddress;
@@ -168,7 +167,7 @@ export class DepositSweepSubmitter {
           maxFeePerGasCap: this.deps.config.maxFeePerGas,
         });
       } else {
-        const { reward } = await estimateDepositReward(
+        const reward = await estimateDepositReward(
           {
             publicClient: this.deps.publicClient,
             portal: this.deps.portal,
