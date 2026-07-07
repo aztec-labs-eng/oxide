@@ -122,7 +122,7 @@ contract PoolDepositTest is OxidePortalBase {
   }
 
   function test_realSubsidyManagerPaysGasPricedSubsidy() external {
-    // 1M gas at 100 gwei priced at $2,500/ETH = 250e6; +minProfit − fee cancels at equal values.
+    // 1M gas at 100 gwei priced at $2,500/ETH = 250e6; +approximateMinProfit − fee cancels at equal values.
     vm.fee(100 gwei);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
     SubsidyManager sm = new SubsidyManager(OWNER, address(portal), 1_000_000, aggregator);

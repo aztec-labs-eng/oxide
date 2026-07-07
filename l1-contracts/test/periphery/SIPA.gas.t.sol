@@ -60,13 +60,13 @@ contract SIPAGasTest is OxidePortalBase {
     feeStore = new DepositFeeStore();
 
     // Live subsidy config so the sweep pays the feed read + release: 400k gas at 1 gwei priced at
-    // $2,500/ETH = 1e6 per sweep; minProfit cancels the fee.
+    // $2,500/ETH = 1e6 per sweep; approximateMinProfit cancels the fee.
     vm.fee(1 gwei);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
     SubsidyManager sm = new SubsidyManager(OWNER, address(portal), 400_000, aggregator);
-    uint128 minProfit = uint128(feeStore.DEPOSIT_FEE());
+    uint128 approximateMinProfit = uint128(feeStore.DEPOSIT_FEE());
     vm.prank(OWNER);
-    sm.setDepositConfig(minProfit, 5e6);
+    sm.setDepositConfig(approximateMinProfit, 5e6);
     underlying.mint(address(sm), 50e6);
 
     // Steady-state slot regime: the portal escrow and the relayer's fee balance are already nonzero.

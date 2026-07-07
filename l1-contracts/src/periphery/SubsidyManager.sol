@@ -22,16 +22,12 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     uint256 max;
   }
 
-  /// @notice Deposit-sweep subsidy policy: top the relayer's reward up to the modeled gas cost plus `minProfit`.
-  ///         USD amounts are in the token's base units; the token is assumed to be a $1 stablecoin.
-  ///         uint128 packs both into one slot.
   struct DepositConfig {
-    /// @notice Relayer profit target on top of the modeled gas cost [token units]. Gas is modeled at `block.basefee`
-    ///         with no priority fee, so any tip the relayer pays comes out of this margin. That is acceptable:
-    ///         near-floor tips cost almost nothing, and when demand spikes EIP-1559 moves the cost into the basefee,
-    ///         which the model reads live — sweeps defer only while tips transiently clear inclusion.
-    uint128 minProfit;
-    /// @notice Subsidy ceiling per sweep [token units]; 0 disables deposit subsidies.
+    /// @notice Target min profit the subsidy manager is guaranteeing to relayers on deposits. Approximate as
+    ///         tne calculations don't handle priority fee. Denominated in the underlying token units. Must be set
+    ///         below deposit fee for the subsidy to not be attackable by the relayers.
+    uint128 approximateMinProfit;
+    /// @notice Maximum subsidy denominated in the underlying token units.
     uint128 max;
   }
 
@@ -39,7 +35,6 @@ contract SubsidyManager is ISubsidyManager, Ownable {
   address public immutable POOL;
   IERC20 public immutable TOKEN;
   uint8 public immutable TOKEN_DECIMALS;
-  /// @notice Gas the model charges for a SIPA deploy+sweep [gas units].
   uint256 public immutable SWEEP_GAS;
 
   /// @notice Chainlink ETH/USD feed.
@@ -70,11 +65,11 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     $proverConfig[_selector] = Config({base: _base, matchBps: _matchBps, max: _max});
   }
 
-  /// @notice Set the deposit subsidy policy. Keep `_minProfit` at or below the deposit fee: a self-sweeper funds the
-  ///         fee from its own deposit, so its per-sweep take is `minProfit - fee` — a larger `_minProfit` makes
-  ///         farming the budget profitable.
-  function setDepositConfig(uint128 _minProfit, uint128 _max) external onlyOwner {
-    $depositConfig = DepositConfig({minProfit: _minProfit, max: _max});
+  /// @notice Set the deposit subsidy policy. Keep `_approximateMinProfit` at or below the deposit fee: a self-sweeper
+  ///         funds the fee from its own deposit, so its per-sweep take is `approximateMinProfit - fee` — a larger
+  ///         `_approximateMinProfit` makes farming the budget profitable.
+  function setDepositConfig(uint128 _approximateMinProfit, uint128 _max) external onlyOwner {
+    $depositConfig = DepositConfig({approximateMinProfit: _approximateMinProfit, max: _max});
   }
 
   /// @inheritdoc ISubsidyManager
@@ -89,7 +84,7 @@ contract SubsidyManager is ISubsidyManager, Ownable {
       (SWEEP_GAS * block.basefee * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS) / (1e18 * 10 ** PRICE_FEED.decimals());
 
     // 2. Now we compute the subsidy
-    uint256 minRelayerPayout = depositGasCostUsd + cfg.minProfit;
+    uint256 minRelayerPayout = depositGasCostUsd + cfg.approximateMinProfit;
     if (minRelayerPayout <= _fee) {
       // The fee alone already pays the relayer enough, so there is no shortfall to subsidize.
       return 0;
