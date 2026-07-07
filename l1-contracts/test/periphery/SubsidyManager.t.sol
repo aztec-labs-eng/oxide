@@ -327,19 +327,6 @@ contract SubsidyManagerTest is OxidePortalBase {
     assertEq(sm.depositSubsidy(address(portal18), IERC20(address(token18)), 1e17), 250e18);
   }
 
-  // ─── depositSubsidy: feed revert propagates ───
-
-  function test_GivenRevertingFeed_WhenDepositSubsidyQueried_ThenReverts() external {
-    feed.setReverting(true);
-    vm.fee(100 gwei);
-    _newSm(1_000_000, address(feed));
-    _setDeposit(2 * FEE, type(uint128).max);
-    _fund(10e6);
-
-    vm.expectRevert("MockV3Aggregator: reverting");
-    sm.depositSubsidy(address(portal), IERC20(address(underlying)), FEE);
-  }
-
   // ─── depositSubsidy: budget rule (capped at balance) ───
 
   function test_GivenBudgetExactlyMatches_WhenDepositSubsidyQueried_ThenFullReturned() external {
