@@ -12,6 +12,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
+import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @dev SubsidyManager that grants a fixed top-up and actually pays it out, so the subsidy path can
@@ -120,20 +121,22 @@ contract PoolDepositTest is OxidePortalBase {
   }
 
   function test_realSubsidyManagerPaysGasPricedSubsidy() external {
-    // 1M gas at 100 gwei priced at $2,500/ETH = 250e6; +approximateMinProfit − fee cancels at equal values.
-    vm.fee(100 gwei);
+    // 0.4 gwei basefee with the 8-dec 2500e8 feed and 6-dec token makes the gas leg exactly SIPA_SWEEP_GAS;
+    // +approximateMinProfit − fee cancels at equal values.
+    vm.fee(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
-    SubsidyManager sm = new SubsidyManager(OWNER, address(portal), 1_000_000, aggregator);
+    SubsidyManager sm = new SubsidyManager(OWNER, address(portal), aggregator);
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(fee), type(uint128).max);
-    underlying.mint(address(sm), 250e6);
+    uint256 subsidy = uint256(OxideConstants.SIPA_SWEEP_GAS);
+    underlying.mint(address(sm), subsidy);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
     vm.prank(depositor);
     pool.tippedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(sm), address(feeStore));
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
-    assertEq(underlying.balanceOf(relayer), fee + 250e6);
+    assertEq(underlying.balanceOf(relayer), fee + subsidy);
     assertEq(underlying.balanceOf(address(sm)), 0);
     assertEq(underlying.balanceOf(address(pool)), 0);
   }

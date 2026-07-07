@@ -69,7 +69,6 @@ contract DeployPortal is Script {
     uint256 rollupVersion;
     uint256 rate;
     uint256 globalLimit;
-    uint256 sweepGas;
     AggregatorV3Interface priceFeed;
   }
 
@@ -87,9 +86,7 @@ contract DeployPortal is Script {
     // Production caps from the current TS deploy: no rate-limit, effectively-unbounded caps.
     i.rate = vm.envOr("OXIDE_RATE", uint256(0));
     i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(10 ** 27));
-    // SubsidyManager deposit-model immutables: gas charged per sweep (from the SIPA gas harness) and the
-    // network's Chainlink ETH/USD feed. The feed is required — SubsidyManager rejects a codeless one.
-    i.sweepGas = vm.envOr("OXIDE_SWEEP_GAS", uint256(400_000));
+    // The network's Chainlink ETH/USD feed is required — SubsidyManager rejects a codeless one.
     i.priceFeed = AggregatorV3Interface(vm.envAddress("OXIDE_PRICE_FEED"));
   }
 
@@ -132,7 +129,7 @@ contract DeployPortal is Script {
       i.rate,
       i.globalLimit
     );
-    SubsidyManager subsidyManagerContract = new SubsidyManager(i.owner, address(portal), i.sweepGas, i.priceFeed);
+    SubsidyManager subsidyManagerContract = new SubsidyManager(i.owner, address(portal), i.priceFeed);
 
     poolContract.registerPortal(ITippedPortal(address(portal)));
 
