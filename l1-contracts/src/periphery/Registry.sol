@@ -141,11 +141,6 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
     return interfaceID == type(IExtendedResolver).interfaceId || super.supportsInterface(interfaceID);
   }
 
-  // ---------------------------------------------------------------------------
-  // Domain ownership
-  // ---------------------------------------------------------------------------
-
-  /// @notice Hands the domain-owner role to `newDomainOwner`.
   function transferDomainOwnership(address newDomainOwner) external {
     if (msg.sender != domainOwner) revert Errors.Registry__NotDomainOwner();
     domainOwner = newDomainOwner;
