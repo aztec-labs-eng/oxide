@@ -23,7 +23,7 @@ import { run as updateEnvRegistry } from './update_env_registry.js';
 /**
  * The per-version deploy orchestrator. Owns the step sequence, the idempotency checks, and the
  * seed/teardown subcommands. The TS steps run in-process through the typed `VersionState`; the
- * genuinely-shell steps (build, forge broadcast, enclave host staging) are spawned from
+ * genuinely-shell steps (build, forge broadcast, enclave/service host staging) are spawned from
  * `deploy/`. This script is invoked by the thin `deploy/deploy` entrypoint.
  *
  *   deploy/deploy --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan] [--force] [--yes]

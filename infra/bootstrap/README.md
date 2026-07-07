@@ -26,7 +26,7 @@ re-applied, always by hand by an SSO Admin.
   Secrets Manager secrets, and the host root volumes. Its key policy grants
   `cloudfront.amazonaws.com kms:Decrypt`, scoped to the two S3-backed distributions.
 - **ECR** — `oxide-tee`, `oxide-tee-proxy`, `oxide-account-service`,
-  `oxide-resolver-service` (immutable tags, CMK-encrypted).
+  `oxide-resolver-service`, `oxide-relayer` (immutable tags, CMK-encrypted).
 - **Env registry + static site** — `oxide-env-registry-<env>` and
   `oxide-registration-ui-<env>`, each private behind CloudFront with OAC;
   `oxide-deploy` is the writer.
@@ -35,18 +35,19 @@ re-applied, always by hand by an SSO Admin.
   is the service host's Elastic IP over HTTP, caching disabled.
 - **Secret slots** — seeded out-of-band, `oxide-deploy` the only reader:
   `oxide/<env>/{portal-deployer-key,l1-rpc-url,etherscan-api-key}` plus the env-level
-  account-service / resolver-service secrets
-  `oxide/<env>/{domain-owner-key,pimlico-api-key,pimlico-sponsorship-policy-id,paymaster-signer-key,bundler-key,resolver-record-owner-key,resolver-circuit-key,resolver-l2-account}`.
+  account-service / resolver-service / relayer secrets
+  `oxide/<env>/{domain-owner-key,pimlico-api-key,pimlico-sponsorship-policy-id,paymaster-signer-key,bundler-key}`,
+  `oxide/<env>/{resolver-record-owner-key,resolver-circuit-key,resolver-l2-account,relayer-key,prover-node-url}`.
 - **TEE host substrate** — launch template + security group + host role. **No
   running instance** — the per-version deploy launches one host per version from
   the template.
 - **Service host substrate** — a second launch template + security group + host
-  role/instance profile for the off-chain services (account-service + resolver-service),
+  role/instance profile for the off-chain services (account-service + resolver-service + relayer),
   plus a stable Elastic IP. **No running instance** — the env deploy launches one host
   and associates the EIP. The host SG admits the resolver port from CloudFront origin
   ranges only and the account port publicly (testnet posture).
 - **Shared SSM** — `/oxide/<env>/l1/chain-id` plus the `/oxide/<env>/shared/*` handles
-  the deploys read at runtime: ECR URIs (incl. the two service repos), CloudFront IDs,
+  the deploys read at runtime: ECR URIs (incl. the service repos), CloudFront IDs,
   the resolver/account service URLs, bucket names, both host launch-template ids + the
   svc-host EIP allocation id, instance-profile arns, deploy-role arn.
 
@@ -192,10 +193,14 @@ aws secretsmanager put-secret-value --profile $AWS_PROFILE \
 # Etherscan V2 API key — verifies deployed L1 contract source on the explorer.
 aws secretsmanager put-secret-value --profile $AWS_PROFILE \
   --secret-id oxide/dev/etherscan-api-key --secret-string '<etherscan-v2-api-key>'
+
+# Optional ProverNode RPC URL — enables relayer-triggered early withdrawal proofs.
+aws secretsmanager put-secret-value --profile $AWS_PROFILE \
+  --secret-id oxide/dev/prover-node-url --secret-string 'https://<prover-node-rpc>'
 ```
 
-The env-level deploy needs six more signing keys
-(`{domain-owner,paymaster-signer,bundler,resolver-record-owner,resolver-circuit}-key`
+The env-level deploy needs service signing keys
+(`{domain-owner,paymaster-signer,bundler,resolver-record-owner,resolver-circuit,relayer}-key`
 and `resolver-l2-account`). Generate them straight into Secrets Manager with admin
 creds (the deploy role can't write secrets); it prints each derived address to fund:
 

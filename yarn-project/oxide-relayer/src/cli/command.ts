@@ -100,6 +100,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     version: opts.version ?? missing('--version or OXIDE_VERSION'),
     l1RpcUrl: opts.l1Rpc ?? missing('--l1-rpc, L1_RPC_URL, or ETHEREUM_HOST'),
     aztecNodeUrl: opts.aztecNode ?? missing('--aztec-node, AZTEC_NODE_URL, or OXIDE_AZTEC_NODE_URL'),
+    proverNodeUrl: opts.proverNodeUrl,
     modes,
     signer: {
       backend: opts.signer ?? defaultSignerBackend(privateKeyEnvVar),

@@ -177,6 +177,8 @@ Next steps (out-of-band, see bootstrap/README.md):
        aws secretsmanager put-secret-value --secret-id oxide/${ENV_NAME}/portal-deployer-key --secret-string '0x<32-byte-hex>'
        aws secretsmanager put-secret-value --secret-id oxide/${ENV_NAME}/l1-rpc-url        --secret-string 'https://<provider>/<api-key>'
        aws secretsmanager put-secret-value --secret-id oxide/${ENV_NAME}/etherscan-api-key --secret-string '<etherscan-v2-api-key>'
+       aws secretsmanager put-secret-value --secret-id oxide/${ENV_NAME}/prover-node-url \\
+         --secret-string 'https://<prover-node-rpc>'  # optional early withdrawal proofs
   2. Seed the env-registry object:
        echo '{"schemaVersion":"2","versions":{}}' | aws s3 cp - s3://oxide-env-registry-${ENV_NAME}/${ENV_NAME}.json \\
          --content-type application/json --sse aws:kms --sse-kms-key-id alias/oxide-${ENV_NAME}

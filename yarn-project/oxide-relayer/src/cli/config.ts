@@ -54,6 +54,8 @@ export interface RunConfig {
   version: string;
   l1RpcUrl: string;
   aztecNodeUrl: string;
+  /** Optional ProverNode RPC endpoint. When set, the relayer requests early withdrawal proofs. */
+  proverNodeUrl?: string;
   modes: RelayerMode[];
   signer: SignerConfig;
   state: StateConfig;
@@ -87,6 +89,7 @@ export interface CommanderRunOptions {
   version?: string;
   l1Rpc?: string;
   aztecNode?: string;
+  proverNodeUrl?: string;
   modes?: string;
   signer?: SignerBackend;
   privateKeyEnv?: string;

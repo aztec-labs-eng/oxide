@@ -27,9 +27,10 @@ locals {
   ecr_tee_repo       = "oxide-tee"
   ecr_tee_proxy_repo = "oxide-tee-proxy"
 
-  # ECR repos for the two off-chain services. The per-env service deploy pushes here.
+  # ECR repos for the off-chain services. The per-env service deploy pushes here.
   ecr_account_service_repo  = "oxide-account-service"
   ecr_resolver_service_repo = "oxide-resolver-service"
+  ecr_relayer_repo          = "oxide-relayer"
 
   # Service ports (must match the systemd units' defaults + the host-stage env).
   account_service_port  = 8082
@@ -362,6 +363,9 @@ module "ecr" {
     (local.ecr_resolver_service_repo) = {
       description = "resolver-service image: ENS CCIP gateway + SIPA watcher."
     }
+    (local.ecr_relayer_repo) = {
+      description = "relayer image: SIPA deposit sweeper + tipped withdrawal processor."
+    }
   }
 
   kms_key_arn = module.app_kms.arn
@@ -478,6 +482,8 @@ module "etherscan_api_key" {
 # resolver-service: resolver-record-owner-key (L1 EOA owning the resolver record),
 # resolver-circuit-key (the circuit resolverPrivateKey whose pubkey is registered),
 # resolver-l2-account (JSON {secret,salt} for the L2 publishing account).
+# relayer: relayer-key (L1 EOA that broadcasts deposit sweep / withdrawal txs) and optional
+# prover-node-url (ProverNode RPC endpoint used to request early withdrawal proofs).
 
 module "domain_owner_key" {
   source      = "../modules/secrets"
@@ -551,6 +557,24 @@ module "resolver_l2_account" {
   allowed_reader_arns = [local.deploy_role_arn]
 }
 
+module "relayer_key" {
+  source      = "../modules/secrets"
+  name        = "${local.secrets_prefix}/relayer-key"
+  description = "oxide-relayer L1 EOA private key. 32-byte hex. Broadcasts relayer L1 txs and must be funded on the env's L1. Populated out-of-band via `aws secretsmanager put-secret-value`."
+  kms_key_arn = module.app_kms.arn
+
+  allowed_reader_arns = [local.deploy_role_arn]
+}
+
+module "prover_node_url" {
+  source      = "../modules/secrets"
+  name        = "${local.secrets_prefix}/prover-node-url"
+  description = "oxide-relayer ProverNode JSON-RPC endpoint URL for early withdrawal proofs. Populated out-of-band."
+  kms_key_arn = module.app_kms.arn
+
+  allowed_reader_arns = [local.deploy_role_arn]
+}
+
 # =============================================================================
 #  TEE host substrate
 # =============================================================================
@@ -571,16 +595,17 @@ module "tee_host" {
 #  Off-chain service substrate (CloudFront + EIP + host)
 # =============================================================================
 #
-# Two off-chain services run per env on one shared host, both reached at the host's
-# stable EIP:
+# Off-chain services run per env on one shared host. The HTTP services are reached
+# at the host's stable EIP:
 #   - account-service: directly on its port. Testnet-only posture — it verifies
 #     nothing and its signatures cost nothing on Sepolia.
 #   - resolver-service: the ENS CCIP gateway. PUBLIC — CloudFront fronts the host's
 #     public DNS for trusted HTTPS on the default *.cloudfront.net cert. Single
 #     instance, so no load balancer; the host SG admits the resolver port only from
 #     CloudFront origin ranges.
+#   - relayer: background worker only, egress to L1 RPC / Aztec node, no inbound port.
 # The per-env service deploy (deploy/env-services-stage.sh) launches the host,
-# associates the EIP, and stages both services over SSM.
+# associates the EIP, and stages services over SSM.
 #
 # Network: the default VPC, mirroring the tee-host substrate. Pass a dedicated VPC
 # by threading vpc_id through the service-host module.
@@ -589,10 +614,10 @@ data "aws_vpc" "default" {
   default = true
 }
 
-# Stable Elastic IP for the service host. Both services are reached at this IP:
-# account-service directly on its port, resolver-service via CloudFront pointed at
-# the EIP's public DNS. Allocation only; the per-env service deploy associates it
-# to the launched instance at RunInstances time.
+# Stable Elastic IP for the service host. account-service is reached directly on
+# its port, resolver-service via CloudFront pointed at the EIP's public DNS, and
+# relayer has no inbound listener. Allocation only; the per-env service deploy
+# associates it to the launched instance at RunInstances time.
 resource "aws_eip" "svc_host" {
   domain = "vpc"
   tags = {
@@ -622,7 +647,8 @@ module "resolver_cdn" {
 # Service host substrate: launch template + SG + host role/instance profile. No
 # running instance — the per-env service deploy launches one host from this
 # template and associates the EIP. The host SG opens the resolver port only to
-# CloudFront origin ranges and the account port publicly (testnet posture).
+# CloudFront origin ranges and the account port publicly (testnet posture);
+# relayer needs egress only.
 module "service_host" {
   source   = "../modules/service-host"
   name     = local.svc_host_name
@@ -663,7 +689,8 @@ module "deploy_role" {
   ecr_repository_arns = values(module.ecr.repository_arns)
 
   # Off-chain service substrate: launch the svc host, PassRole its host role, and associate the
-  # host EIP. Both services are reached at the EIP (account directly, resolver via CloudFront).
+  # host EIP. HTTP services are reached at the EIP (account directly, resolver via CloudFront);
+  # relayer is egress-only.
   service_host_role_arn       = module.service_host.host_role_arn
   service_launch_template_arn = module.service_host.launch_template_arn
 
@@ -743,6 +770,10 @@ module "shared_config" {
       description = "ECR repo URI for the resolver-service image."
       value       = module.ecr.repository_urls[local.ecr_resolver_service_repo]
     }
+    "shared/ecr/oxide-relayer-uri" = {
+      description = "ECR repo URI for the relayer image."
+      value       = module.ecr.repository_urls[local.ecr_relayer_repo]
+    }
 
     "shared/env-registry-bucket" = {
       description = "S3 bucket hosting <env>.json behind CloudFront."
@@ -751,6 +782,10 @@ module "shared_config" {
     "shared/env-registry-cloudfront-id" = {
       description = "CloudFront distribution fronting the env-registry bucket. Invalidate after writing <env>.json."
       value       = module.env_registry_bucket.cloudfront_distribution_id
+    }
+    "shared/env-registry-url" = {
+      description = "Public env-registry document URL consumed by oxide-relayer."
+      value       = "${trimsuffix(module.env_registry_bucket.site_url, "/")}/${var.env_name}.json"
     }
     "shared/registration-ui-bucket" = {
       description = "S3 bucket for the registration UI static site."
