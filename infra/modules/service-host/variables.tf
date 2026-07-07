@@ -13,9 +13,9 @@ variable "key_name" {
 }
 
 variable "instance_type" {
-  description = "Instance type for the service host. The two Node services are light; a general-purpose burstable/standard type is plenty."
+  description = "Instance type for the service host."
   type        = string
-  default     = "t3.medium"
+  default     = "t3a.2xlarge"
 }
 
 variable "vpc_id" {
