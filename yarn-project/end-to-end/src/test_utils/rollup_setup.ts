@@ -85,6 +85,25 @@ export class RollupSetup {
     // re-prove pre-test blocks whose txs may have been evicted from the main node's mempool.
     await ctx.cheatCodes.rollup.advanceToNextEpoch();
     await ctx.cheatCodes.rollup.markAsProven();
+    // Right after the epoch cheats the node's tx validator can briefly reject txs with
+    // "Block header not found" while world state catches up to the new tip; a retried no-op tx
+    // absorbs the race so tests don't hit it on their first operation.
+    await retryUntil(
+      async () => {
+        try {
+          await ctx.wallet.sendTx(ExecutionPayload.empty(), { from: ctx.accounts[0] });
+          return true;
+        } catch (err) {
+          if ((err as Error).message?.includes('Block header not found')) {
+            return undefined;
+          }
+          throw err;
+        }
+      },
+      'world state settled',
+      120,
+      5,
+    );
     return new RollupSetup(ctx, fundedAccounts);
   }
 
