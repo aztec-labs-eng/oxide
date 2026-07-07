@@ -56,9 +56,12 @@ export class RollupSetup {
     const fundedAccounts = await generateSchnorrAccounts(opts.numberOfAccounts ?? 2);
     // The pipelining preset runs the production sequencer at CI-budget timing (12s aztec / 4s L1
     // slots, inboxLag 2, empty checkpoints allowed) — without it the v5 checkpoint pipeline misses
-    // its slots on CI runners and nothing mines. Caller options override it.
+    // its slots on CI runners and nothing mines. The wide proof-submission window keeps a
+    // slow-proving epoch (a suite's whole setup can land in one epoch, taking many minutes of wasm
+    // proving) from expiring its window and pruning the chain. Caller options override both.
     const setupOptions: SetupOptions = {
       ...PIPELINING_SETUP_OPTS,
+      aztecProofSubmissionEpochs: 16,
       ...(opts.setupOptions ?? { startProverNode: true }),
     };
     const ctx = await setup(0, {
@@ -169,23 +172,22 @@ export class RollupSetup {
       120,
       2,
     );
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const proven = await aztecNode.getBlockNumber('proven');
-      if (proven >= target) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if ((await aztecNode.getBlockNumber('proven')) >= target) {
         return;
       }
+      // Ending an epoch while an older epoch's proof is still in flight can expire that proof's
+      // submission window and prune the chain. Every checkpoint that exists at warp time belongs
+      // to an epoch the warp ends, so requiring the proven tip to cover all of them before the
+      // next warp guarantees no proof is in flight then. Generous budget — a large epoch takes
+      // many minutes to prove on a slow runner.
+      const checkpointedAtWarp = await aztecNode.getCheckpointNumber('checkpointed');
       await cheatCodes.rollup.advanceToNextEpoch();
-      // Wait for the proven tip to actually move before ending another epoch: warping while the
-      // prover is mid-proof can push the proof past its submission window and prune the chain.
-      // Generous budget — a wasm epoch proof on a 2-core CI runner can take several minutes.
       await retryUntil(
-        async () => {
-          const p = await aztecNode.getBlockNumber('proven');
-          return p >= target || p > proven;
-        },
-        'proven tip advance',
-        300,
-        2,
+        async () => (await aztecNode.getCheckpointNumber('proven')) >= checkpointedAtWarp,
+        'ended epochs fully proven',
+        600,
+        5,
       );
     }
     await waitForProven(aztecNode, receipt, { provenTimeout: 60 });
