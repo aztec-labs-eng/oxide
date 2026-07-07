@@ -241,12 +241,13 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
-    // Zero sweep gas keeps the deposit gas leg off; the feed is only there because SubsidyManager requires one.
+    // Suites via this factory never call setDepositConfig, so max = 0 keeps the subsidy at 0 regardless of basefee;
+    // the feed is only there because SubsidyManager requires one.
     const { address: priceFeed } = await deployL1Contract(l1Client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
       8,
       2500n * 10n ** 8n,
     ]);
-    const subsidyManagerAddress = await deploySubsidyManager(l1Client, owner, portal.address, 0n, priceFeed);
+    const subsidyManagerAddress = await deploySubsidyManager(l1Client, owner, portal.address, priceFeed);
 
     const pool = new PoolContract(l1Client, poolAddress);
     await pool.registerPortal(portal.address, { waitForReceipt: true });

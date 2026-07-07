@@ -11,6 +11,7 @@ import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
 contract SubsidyManager is ISubsidyManager, Ownable {
   using SafeERC20 for IERC20;
@@ -35,7 +36,6 @@ contract SubsidyManager is ISubsidyManager, Ownable {
   address public immutable POOL;
   IERC20 public immutable TOKEN;
   uint8 public immutable TOKEN_DECIMALS;
-  uint256 public immutable SWEEP_GAS;
 
   /// @notice Chainlink ETH/USD feed.
   AggregatorV3Interface public immutable PRICE_FEED;
@@ -44,7 +44,7 @@ contract SubsidyManager is ISubsidyManager, Ownable {
   mapping(bytes4 selector => Config config) public $proverConfig;
   DepositConfig public $depositConfig;
 
-  constructor(address _owner, address _portal, uint256 _sweepGas, AggregatorV3Interface _priceFeed) Ownable(_owner) {
+  constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed) Ownable(_owner) {
     require(address(_priceFeed).code.length > 0, Errors.SubsidyManager__FeedWithoutCode());
 
     ITippedPortal portal = ITippedPortal(_portal);
@@ -53,7 +53,6 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     IERC20 token = portal.UNDERLYING();
     TOKEN = token;
     TOKEN_DECIMALS = IERC20Metadata(address(token)).decimals();
-    SWEEP_GAS = _sweepGas;
     PRICE_FEED = _priceFeed;
   }
 
@@ -75,10 +74,12 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     require(address(_token) == address(TOKEN), Errors.SubsidyManager__WrongToken());
     DepositConfig memory cfg = $depositConfig;
 
-    // 1. First we compute how much does it cost in USD to sweep the deposit
+    // 1. First we compute how much does it cost in USD to sweep the deposit. SIPA_SWEEP_GAS prices the cheapest
+    // achievable sweep, so the subsidy never exceeds a self-sweeping relayer's real cost.
     (, int256 usdPerEth,,,) = PRICE_FEED.latestRoundData();
     uint256 depositGasCostUsd =
-      (SWEEP_GAS * block.basefee * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS) / (1e18 * 10 ** PRICE_FEED.decimals());
+      (uint256(OxideConstants.SIPA_SWEEP_GAS) * block.basefee * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS)
+      / (1e18 * 10 ** PRICE_FEED.decimals());
 
     // 2. Now we compute the subsidy
     uint256 minRelayerPayout = depositGasCostUsd + cfg.approximateMinProfit;

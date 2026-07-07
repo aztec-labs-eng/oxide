@@ -27,6 +27,7 @@ import {
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
+import { SIPA_SWEEP_GAS } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_MULTICALL3_ADDRESS, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -45,14 +46,20 @@ import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 const MAX_UINT256 = (1n << 256n) - 1n;
-const TOKEN_MINT_AMOUNT = 10_000_000n;
-const DEPOSIT_AMOUNT = 1_000_000n;
-// Gas-independent deposit-subsidy config: sweepGas 0 makes the grant exactly `SUBSIDY_MIN_PROFIT - depositFee`,
-// whatever anvil's basefee does (the Chainlink leg is covered by forge tests). Deliberately violates the production
-// `minProfit <= fee` farming rule to get a nonzero subsidy without pricing gas. Units are the 6-dec fixture token's;
-// SUBSIDY_MIN_PROFIT must stay above the store fee (a tenth of the token, 1e5 here).
-const SUBSIDY_MIN_PROFIT = 500_000n;
-const SUBSIDY_MAX = 1_000_000n;
+// The store fee is the flat 1e17 (0.1 of an 18-dec stablecoin), so amounts are 18-dec-scaled raw units even though
+// the fixture token reports 6 decimals (the decimals only feed the subsidy's gas leg, which the bigint replica below
+// mirrors exactly).
+const TOKEN_MINT_AMOUNT = 10n * 10n ** 18n;
+const DEPOSIT_AMOUNT = 10n ** 18n;
+// SUBSIDY_MIN_PROFIT stays above the store fee so the subsidy — and hence the manager's `release` transfer inside
+// the measured warm sweep — is nonzero at any basefee. Deliberately violates the production `minProfit <= fee`
+// farming rule. The max cap and budget are generous so neither binds across the two sweeps.
+const SUBSIDY_MIN_PROFIT = 5n * 10n ** 17n;
+const SUBSIDY_MAX = 100n * 10n ** 18n;
+const SUBSIDY_BUDGET = 100n * 10n ** 18n;
+const FEED_DECIMALS = 8n;
+const FEED_ANSWER = 2500n * 10n ** FEED_DECIMALS;
+const TOKEN_DECIMALS = 6n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
 
 interface DeployedDepositL1 {
@@ -79,7 +86,7 @@ describe('e2e_deposit_relayer_submission', () => {
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'discovers a SIPABroadcaster SIPA, funds it, deploys it through Multicall3, and sweeps into the portal',
+    'discovers a SIPABroadcaster SIPA, sweeps it through Multicall3, then re-sweeps a warm top-up within the pinned gas band',
     async () => {
       const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
       const { l1Client, l1ContractAddresses, rollupVersion } = deployL1ContractsValues;
@@ -194,45 +201,46 @@ describe('e2e_deposit_relayer_submission', () => {
         await waitForL1(l1Client, await token.write.transfer([known.sipa.toString(), DEPOSIT_AMOUNT]));
 
         const sweepTarget = { sipa: known.sipa, token: EthAddress.fromString(l1.token) };
-        const receipt = await retryUntil(
-          async () => {
-            assertRelayerHealthy(relayerError);
-            const link = await store.getDepositTxLink(sweepTarget);
-            if (link) {
+        // A sweep tx is recognized by its `to`: the deploy+sweep bundle targets Multicall3, a warm re-sweep the SIPA.
+        const findSweepReceipt = async (expectedTo: string) => {
+          assertRelayerHealthy(relayerError);
+          const matches = (receipt: { status: string; to: Address | null }) =>
+            receipt.status === 'success' && receipt.to?.toLowerCase() === expectedTo.toLowerCase();
+          const link = await store.getDepositTxLink(sweepTarget);
+          if (link) {
+            try {
+              const pending = await l1Client.getTransactionReceipt({ hash: link.txHash });
+              if (matches(pending)) {
+                return pending;
+              }
+            } catch {
+              // Not mined yet; fall through to the state scan.
+            }
+          }
+
+          for (const account of await store.getAllAccounts()) {
+            for (const state of await store.loadStates(account)) {
+              if (state.status !== TxUtilsState.MINED || state.receipt?.status !== 'success') {
+                continue;
+              }
+              const txHash = state.txHashes.at(-1);
+              if (!txHash) {
+                continue;
+              }
               try {
-                const pending = await l1Client.getTransactionReceipt({ hash: link.txHash });
-                if (pending?.status === 'success') {
-                  return pending;
+                const mined = await l1Client.getTransactionReceipt({ hash: txHash });
+                if (matches(mined)) {
+                  return mined;
                 }
               } catch {
-                return undefined;
+                continue;
               }
             }
-
-            for (const account of await store.getAllAccounts()) {
-              for (const state of await store.loadStates(account)) {
-                if (state.status !== TxUtilsState.MINED || state.receipt?.status !== 'success') {
-                  continue;
-                }
-                const txHash = state.txHashes.at(-1);
-                if (!txHash) {
-                  continue;
-                }
-                try {
-                  const mined = await l1Client.getTransactionReceipt({ hash: txHash });
-                  if (
-                    mined?.status === 'success' &&
-                    mined.to?.toLowerCase() === DEFAULT_MULTICALL3_ADDRESS.toLowerCase()
-                  ) {
-                    return mined;
-                  }
-                } catch {
-                  continue;
-                }
-              }
-            }
-            return undefined;
-          },
+          }
+          return undefined;
+        };
+        const receipt = await retryUntil(
+          () => findSweepReceipt(DEFAULT_MULTICALL3_ADDRESS),
           'SIPA sweep confirmation',
           120,
           1,
@@ -247,11 +255,54 @@ describe('e2e_deposit_relayer_submission', () => {
           abi: DepositFeeStoreAbi,
           client: l1Client,
         }).read.depositFee([l1.token]);
+        // The subsidy is deterministic per sweep: depositSubsidy saw exactly the receipt block's basefee.
+        const expectedSubsidy = (basefee: bigint, managerBalance: bigint): bigint => {
+          const gasCost =
+            (BigInt(SIPA_SWEEP_GAS) * basefee * FEED_ANSWER * 10n ** TOKEN_DECIMALS) /
+            (10n ** 18n * 10n ** FEED_DECIMALS);
+          const minRelayerPayout = gasCost + SUBSIDY_MIN_PROFIT;
+          if (minRelayerPayout <= depositFee) {
+            return 0n;
+          }
+          const subsidy = bigIntMin(minRelayerPayout - depositFee, SUBSIDY_MAX);
+          return bigIntMin(subsidy, managerBalance);
+        };
+        const basefeeOf = async (blockNumber: bigint) => (await l1Client.getBlock({ blockNumber })).baseFeePerGas ?? 0n;
+        const s1 = expectedSubsidy(await basefeeOf(receipt.blockNumber), SUBSIDY_BUDGET);
+        expect(s1).toBeGreaterThan(0n);
         expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT - depositFee);
-        // The relayer earns the sender fee plus the manager's grant, draining the subsidy budget.
+        // The relayer earns the sender fee plus the manager's grant.
         const relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
-        expect(await token.read.balanceOf([relayerAddress])).toBe(SUBSIDY_MIN_PROFIT);
-        expect(await token.read.balanceOf([l1.subsidyManager])).toBe(0n);
+        expect(await token.read.balanceOf([relayerAddress])).toBe(depositFee + s1);
+        expect(await token.read.balanceOf([l1.subsidyManager])).toBe(SUBSIDY_BUDGET - s1);
+
+        // Second, warm sweep of the same SIPA: the first sweep left the portal, relayer, and manager slots in the
+        // nonzero steady state, so this direct (no Multicall3) re-sweep is the cheapest-path regime SIPA_SWEEP_GAS
+        // prices.
+        await waitForL1(l1Client, await token.write.transfer([known.sipa.toString(), DEPOSIT_AMOUNT]));
+        const receipt2 = await retryUntil(
+          () => findSweepReceipt(known.sipa.toString()),
+          'warm SIPA re-sweep confirmation',
+          120,
+          1,
+        );
+
+        const s2 = expectedSubsidy(await basefeeOf(receipt2.blockNumber), SUBSIDY_BUDGET - s1);
+        expect(s2).toBeGreaterThan(0n);
+        expect(await token.read.balanceOf([known.sipa.toString()])).toBe(0n);
+        expect(await token.read.balanceOf([l1.portal])).toBe(2n * (DEPOSIT_AMOUNT - depositFee));
+        expect(await token.read.balanceOf([relayerAddress])).toBe(2n * depositFee + s1 + s2);
+        expect(await token.read.balanceOf([l1.subsidyManager])).toBe(SUBSIDY_BUDGET - s1 - s2);
+
+        // Drift guard: the warm sweep's marginal gas (intrinsic excluded, proxying the attacker's batched cost)
+        // must stay at or above SIPA_SWEEP_GAS and within 5% of it. Below → lower the constant; above → raise it.
+        const marginal = receipt2.gasUsed - 21_000n;
+        logger.info(
+          `Warm re-sweep gasUsed=${receipt2.gasUsed}, marginal=${marginal}, SIPA_SWEEP_GAS=${SIPA_SWEEP_GAS}`,
+        );
+        expect(marginal).toBeGreaterThanOrEqual(BigInt(SIPA_SWEEP_GAS));
+        expect(marginal).toBeLessThanOrEqual((BigInt(SIPA_SWEEP_GAS) * 105n) / 100n);
+
         await retryUntil(
           async () => {
             assertRelayerHealthy(relayerError);
@@ -333,6 +384,10 @@ function getL1PrivateKey(index: number): Hex {
   return `0x${privateKey.toString('hex')}` as Hex;
 }
 
+function bigIntMin(a: bigint, b: bigint): bigint {
+  return a < b ? a : b;
+}
+
 function assertRelayerHealthy(error: unknown): void {
   if (error instanceof Error) {
     throw error;
@@ -403,23 +458,13 @@ async function deployDepositL1(
   const portalAddress = portal.address.toString() as Address;
   const pool = new PoolContract(l1Client, depositPool);
   await pool.registerPortal(portal.address, { waitForReceipt: true });
-  // Zero sweep gas keeps the subsidy's gas leg off; the feed is only there because SubsidyManager requires one.
-  const priceFeed = await deploy(l1Client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [8, 2500n * 10n ** 8n]);
+  const priceFeed = await deploy(l1Client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
+    Number(FEED_DECIMALS),
+    FEED_ANSWER,
+  ]);
   const subsidyManager = (
-    await deploySubsidyManager(
-      l1Client,
-      owner,
-      EthAddress.fromString(portalAddress),
-      0n,
-      EthAddress.fromString(priceFeed),
-    )
+    await deploySubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress), EthAddress.fromString(priceFeed))
   ).toString() as Address;
-  const depositFee = await publicClient.readContract({
-    address: depositFeeStoreAddress,
-    abi: DepositFeeStoreAbi,
-    functionName: 'depositFee',
-    args: [token],
-  });
   await waitForL1(
     l1Client,
     await l1Client.writeContract({
@@ -429,8 +474,7 @@ async function deployDepositL1(
       args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX],
     }),
   );
-  // Fund exactly the grant so the sweep also exercises the full-or-zero budget boundary.
-  await waitForL1(l1Client, await tokenContract.write.mint([subsidyManager, SUBSIDY_MIN_PROFIT - depositFee]));
+  await waitForL1(l1Client, await tokenContract.write.mint([subsidyManager, SUBSIDY_BUDGET]));
   await waitForL1(
     l1Client,
     await l1Client.writeContract({

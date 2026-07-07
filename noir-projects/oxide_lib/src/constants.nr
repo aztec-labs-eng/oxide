@@ -39,6 +39,14 @@ pub global PORTAL_CONSTANT_SECRET_HASH: Field = compute_secret_hash(PORTAL_CONST
 // Per-tx deposit/transfer/withdraw cap in token base units.
 pub global TX_AMOUNT_CAP: u128 = 2_500_000_000_000_000_000_000; // 2500 * 1e18
 
+// Gas the deposit subsidy prices per sweep: the CHEAPEST achievable sweep (already-deployed SIPA, warm
+// steady-state slots, batched so the 21k intrinsic amortizes away), incl. the live feed read and subsidy
+// release. Deliberately not the worst case: over-pricing lets a relayer farm the subsidy by self-sweeping
+// on the cheap path; the fee absorbs the shortfall on cold/first-deploy sweeps.
+// e2e_deposit_relayer_submission measures a real warm re-sweep on anvil (gasUsed - 21k) and fails if it
+// drifts outside a 5% band above this value.
+pub global SIPA_SWEEP_GAS: u32 = 155_000;
+
 // Frozen-notes refund sizing and the verifier public-input counts the L1 portal rebuilds.
 pub global MAX_FROZEN_NOTES_PER_REFUND: u32 = 10;
 pub global FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT: u32 = MAX_FROZEN_NOTES_PER_REFUND + 8;

@@ -146,9 +146,9 @@ abstract contract OxidePortalBase is Test {
       RATE,
       GLOBAL_LIMIT
     );
-    // Zero sweep gas keeps the deposit gas leg off; tests that price it deploy their own manager.
+    // Foundry's default zero basefee keeps the deposit gas leg off; tests that price it set vm.fee.
     subsidyManager =
-      new SubsidyManager(OWNER, address(portal), 0, AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8))));
+      new SubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8))));
 
     vm.prank(OWNER);
     pool.registerPortal(ITippedPortal(address(portal)));

@@ -296,7 +296,7 @@ For each new supported ERC20 `Transfer` log after the discovery cursor, the rela
 
 For each due `(sipa, token)` target, the submitter:
 
-1. If the target has a `DepositTxLink`, reconciles it against the persisted `L1TxState`. A `MINED` success deletes the target and the link; any other terminal status clears the link and reschedules the target; a non-terminal status waits without re-broadcasting.
+1. If the target has a `DepositTxLink`, reconciles it against the persisted `L1TxState`. A `MINED` success deletes the link and, if the SIPA balance is zero, the target — a nonzero balance means a top-up landed after the sweep, so the target is rescheduled to re-sweep. Any other terminal status clears the link and reschedules the target; a non-terminal status waits without re-broadcasting.
 2. Reads the current SIPA token balance from L1. If the balance is zero, deletes the target's rows.
 3. Revalidates rollup version, pool, supported input token, deposit fee, granted subsidy, and the chosen subsidy manager's balance from current chain state.
 4. If the sweep is unprofitable under current gas/price/subsidy conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.

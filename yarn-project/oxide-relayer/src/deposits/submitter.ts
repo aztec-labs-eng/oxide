@@ -145,12 +145,13 @@ export class DepositSweepSubmitter {
     let gasLimit: bigint;
     try {
       gasLimit = await this.estimateGas(call, sender);
-    } catch {
+    } catch (err) {
       // Re-read: a concurrent sweep draining the balance is terminal; anything else is transient.
       if ((await this.readBalance(target.sipa)) === 0n) {
         await this.deleteTarget(target);
         summary.deleted++;
       } else {
+        this.log.debug(`sweep gas estimation failed for ${target.sipa}, deferring: ${errMessage(err)}`);
         await this.defer(target, undefined, summary);
       }
       return;
@@ -270,9 +271,14 @@ export class DepositSweepSubmitter {
     await this.deps.store.deleteDepositTxLink({ sipa: target.sipa, token: target.token });
 
     if (isMinedSuccess(state)) {
-      await this.deleteTarget(target);
       summary.confirmed++;
-      summary.deleted++;
+      // A nonzero balance means a top-up landed after the linked sweep; keep the target so it re-sweeps.
+      if ((await this.readBalance(target.sipa)) === 0n) {
+        await this.deleteTarget(target);
+        summary.deleted++;
+      } else {
+        await this.defer(target, undefined, summary);
+      }
       return true;
     }
 
