@@ -2130,7 +2130,7 @@ __metadata:
 
 "@aztec/pxe@patch:@aztec/pxe@npm%3A4.3.0#~/.yarn/patches/@aztec-pxe-npm-4.3.0-c40cfc1045.patch":
   version: 4.3.0
-  resolution: "@aztec/pxe@patch:@aztec/pxe@npm%3A4.3.0#~/.yarn/patches/@aztec-pxe-npm-4.3.0-c40cfc1045.patch::version=4.3.0&hash=f7c53a"
+  resolution: "@aztec/pxe@patch:@aztec/pxe@npm%3A4.3.0#~/.yarn/patches/@aztec-pxe-npm-4.3.0-c40cfc1045.patch::version=4.3.0&hash=df43e7"
   dependencies:
     "@aztec/bb-prover": "npm:4.3.0"
     "@aztec/bb.js": "npm:4.3.0"
@@ -2153,7 +2153,7 @@ __metadata:
     viem: "npm:@aztec/viem@2.38.2"
   bin:
     pxe: dest/bin/index.js
-  checksum: 10c0/5ed97e9ca28338f566c26fce42dc849e3c27a6a09516c9b8164f0dd152b09812ee9636fdf1d6c0ba8d5d3c562b16cd43d3e643addd1b63b07aff0f65afc479c3
+  checksum: 10c0/3d2f4c7325242be208f17d6babe61cf99df9dc8f589ab3fd93b03360838173ae98195701df552a32214213cdd4875e3cd713e84ae1795eb8249d762445e46ba1
   languageName: node
   linkType: hard
 

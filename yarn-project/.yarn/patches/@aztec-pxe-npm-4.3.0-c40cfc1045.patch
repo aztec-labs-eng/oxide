@@ -24,7 +24,7 @@ index 4d2c789fae881d36abdbc9424d22aa50a9233c24..23c3961f7007b65f9f12ff0fe8872bcf
          await this.handlerAsUtility().validateAndStoreEnqueuedNotesAndEvents(AztecAddress.fromString(contractAddress), Fr.fromString(noteValidationRequestsArrayBaseSlot), Fr.fromString(eventValidationRequestsArrayBaseSlot), Fr.fromString(maxNotePackedLen).toNumber(), Fr.fromString(maxEventSerializedLen).toNumber(), AztecAddress.fromString(scope));
          return [];
 diff --git a/dest/contract_function_simulator/oracle/utility_execution_oracle.js b/dest/contract_function_simulator/oracle/utility_execution_oracle.js
-index 52c7c606afc80149a8388f32a7042519a834cd30..cbd32c760bf1ffeb3cb92aabda05f076acacec06 100644
+index 52c7c606afc80149a8388f32a7042519a834cd30..34e6c2411cf1bc4a302b0d41315d1d3d62312acf 100644
 --- a/dest/contract_function_simulator/oracle/utility_execution_oracle.js
 +++ b/dest/contract_function_simulator/oracle/utility_execution_oracle.js
 @@ -1,5 +1,7 @@
@@ -40,9 +40,9 @@ index 52c7c606afc80149a8388f32a7042519a834cd30..cbd32c760bf1ffeb3cb92aabda05f076
      hooks;
      utilityExecutor;
 +    // [oxide patch] Per-instance memo of read-only node queries. One instance spans exactly one
-+    // utility execution at a fixed anchor block, over immutable data, so caching is safe. Message
-+    // handlers re-read the same tx effects, signer-registration slots and archive witnesses for
-+    // every processed log; the memo collapses duplicates and lets prefetches share round trips.
++    // utility execution at a fixed anchor block, over immutable data, so caching is safe. Note
++    // discovery and validation read the same tx effects, storage slots and archive witnesses
++    // repeatedly; the memo collapses duplicates so each crosses the wire once per execution.
 +    nodeReadCache = new Map();
      constructor(args){
          this.contractAddress = args.contractAddress;
@@ -66,23 +66,10 @@ index 52c7c606afc80149a8388f32a7042519a834cd30..cbd32c760bf1ffeb3cb92aabda05f076
          return this.#queryWithBlockHashNotAfterAnchor(blockHash, async ()=>{
              const slots = Array(numberOfElements).fill(0).map((_, i)=>new Fr(startStorageSlot.value + BigInt(i)));
              const values = await Promise.all(slots.map((storageSlot)=>this.aztecNode.getPublicStorageAt(blockHash, contractAddress, storageSlot)));
-@@ -370,8 +380,63 @@ import { Oracle } from './oracle.js';
-     /** Fetches pending tagged logs into a freshly allocated ephemeral array and returns its base slot. */ async getPendingTaggedLogsV2(scope) {
-         const logService = this.#createLogService();
+@@ -372,6 +382,50 @@ import { Oracle } from './oracle.js';
          const logs = await logService.fetchTaggedLogs(this.contractAddress, scope);
-+        this.prefetchTxEffectsForLogs(logs);
          return this.ephemeralArrayService.newArray(logs.map((log)=>log.toFields()));
      }
-+    // [oxide patch] Prime the tx-effect memo for every pending log: one batched request instead of
-+    // one blocking round trip per log when handlers fetch their log's tx effect.
-+    prefetchTxEffectsForLogs(logs) {
-+        for (const log of logs){
-+            const txHash = log.context?.txHash;
-+            if (txHash && !txHash.hash.isZero()) {
-+                void this.cachedTxEffect(txHash);
-+            }
-+        }
-+    }
 +    // [oxide patch] Like getPendingTaggedLogsV2, plus each log's creation-tx effect components
 +    // (nullifiers, L2->L1 messages, private logs) appended to its context, so message handlers
 +    // validate against the creation tx without fetching the effect through an oracle. Layout
@@ -130,7 +117,7 @@ index 52c7c606afc80149a8388f32a7042519a834cd30..cbd32c760bf1ffeb3cb92aabda05f076
      #createLogService() {
          return new LogService(this.aztecNode, this.anchorBlockHeader, this.l2TipsStore, this.keyStore, this.recipientTaggingStore, this.senderAddressBookStore, this.addressStore, this.jobId, this.logger.getBindings());
      }
-@@ -475,12 +540,41 @@ import { Oracle } from './oracle.js';
+@@ -475,12 +529,41 @@ import { Oracle } from './oracle.js';
          if (txHash.hash.isZero()) {
              throw new Error('Invalid tx hash passed into aztec_utl_getTxEffect oracle handler');
          }
@@ -173,7 +160,7 @@ index 52c7c606afc80149a8388f32a7042519a834cd30..cbd32c760bf1ffeb3cb92aabda05f076
      setCapsule(contractAddress, slot, capsule, scope) {
          if (!contractAddress.equals(this.contractAddress)) {
              // TODO(#10727): instead of this check that this.contractAddress is allowed to access the external DB
-@@ -633,7 +727,7 @@ import { Oracle } from './oracle.js';
+@@ -633,7 +716,7 @@ import { Oracle } from './oracle.js';
     * once. Returns a map keyed by `TxHash.toString()`; hashes for which the node has no tx effect are omitted.
     */ async #fetchTxEffects(txHashes) {
          const uniqueTxHashes = uniqueBy(txHashes, (h)=>h.toString());
