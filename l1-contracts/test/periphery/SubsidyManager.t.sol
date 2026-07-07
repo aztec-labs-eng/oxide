@@ -349,7 +349,7 @@ contract SubsidyManagerTest is OxidePortalBase {
     sm.depositSubsidy(address(portal), IERC20(address(underlying)), FEE);
   }
 
-  // ─── depositSubsidy: budget rule (full-or-zero) ───
+  // ─── depositSubsidy: budget rule (capped at balance) ───
 
   function test_GivenBudgetExactlyMatches_WhenDepositSubsidyQueried_ThenFullReturned() external {
     _setDeposit(2 * FEE, type(uint128).max); // gas leg off on the fixture manager: deterministic subsidy = FEE
@@ -358,11 +358,11 @@ contract SubsidyManagerTest is OxidePortalBase {
     assertEq(_query(FEE), FEE);
   }
 
-  function test_GivenBudgetOneShort_WhenDepositSubsidyQueried_ThenZeroReturned() external {
+  function test_GivenBudgetOneShort_WhenDepositSubsidyQueried_ThenBalanceReturned() external {
     _setDeposit(2 * FEE, type(uint128).max);
     _fund(FEE - 1);
 
-    assertEq(_query(FEE), 0);
+    assertEq(_query(FEE), FEE - 1);
   }
 
   // ─── depositSubsidy: gates ───

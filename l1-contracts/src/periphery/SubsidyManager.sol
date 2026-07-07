@@ -5,6 +5,7 @@ pragma solidity >=0.8.27;
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
+import {Math} from "@oz/utils/math/Math.sol";
 import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
@@ -86,18 +87,15 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     uint256 depositGasCostUsd =
       (SWEEP_GAS * block.basefee * uint256(answer) * 1e6) / (1e18 * 10 ** PRICE_FEED.decimals());
 
-    // 2.
-    uint256 targetRelayerPayout = depositGasCostUsd + cfg.minProfit;
-    if (targetRelayerPayout <= _fee) {
-      // The fee alone already pays the relayer up to the target, so there is no shortfall to subsidize.
+    // 2. Now we compute the subsidy
+    uint256 minRelayerPayout = depositGasCostUsd + cfg.minProfit;
+    if (minRelayerPayout <= _fee) {
+      // The fee alone already pays the relayer enough, so there is no shortfall to subsidize.
       return 0;
     }
 
-    uint256 subsidy = targetRelayerPayout - _fee;
-    if (subsidy > cfg.max) {
-      subsidy = cfg.max;
-    }
-    return TOKEN.balanceOf(address(this)) >= subsidy ? subsidy : 0;
+    uint256 subsidy = Math.min(minRelayerPayout - _fee, cfg.max);
+    return Math.min(subsidy, TOKEN.balanceOf(address(this)));
   }
 
   function withdrawalSubsidy(
