@@ -26,9 +26,9 @@
 //
 // Every datapoint is split along `l2Ops.submit`'s phases (via its `onPhase` hook): `simulate`
 // (PXE sync + private execution), `hydrate` (witness fan-out + TEE signing), `prove` (the wallet's
-// re-execution before broadcast) and `inclusion` (broadcast + receipt wait). The prove phase
-// re-executes against the anchor block pinned at simulation, so the PXE serves it largely from
-// cache — its low node traffic is expected, correct behavior.
+// witgen re-execution before broadcast — client-side proving is disabled in the test wallet) and
+// `inclusion` (broadcast + receipt wait). The witgen re-execution reuses the anchor block pinned
+// at simulation, so the PXE serves it largely from cache — its low node traffic is expected.
 //
 // Not part of `test:e2e` / CI (`.bench.ts`, not `.test.ts`). Run on demand with
 //   yarn workspace @oxide/end-to-end run test:bench
@@ -134,7 +134,7 @@ interface DataPoint {
   simulate: PhaseStats;
   /** Deposit witnesses + ancestor-effects hints + TEE signing + capsule building. */
   hydrate: PhaseStats;
-  /** Wallet re-execution up to broadcast — mostly PXE-cached, since it reuses the sim's anchor block. */
+  /** Pre-broadcast witgen re-execution (proving is disabled in the test wallet) — mostly PXE-cached, since it reuses the sim's anchor block. */
   prove: PhaseStats;
   /** `sendTx` broadcast + receipt polling until mined — chain time, not client work. */
   inclusion: PhaseStats & { pollCalls: number };
@@ -211,7 +211,7 @@ function formatTable(points: DataPoint[]): string {
     'wall',
     'sim',
     'hyd',
-    'prv',
+    'wgen',
     'incl',
     'rpc s/h/p/i',
     'http s/h/p/i',

@@ -161,7 +161,7 @@
   const PHASES = [
     { key: 'simulate', label: 'Simulate', slot: '--s1' },
     { key: 'hydrate', label: 'Hydrate + sign', slot: '--s2' },
-    { key: 'prove', label: 'Prove', slot: '--s3' },
+    { key: 'prove', label: 'Witgen', slot: '--s3' },
     { key: 'inclusion', label: 'Inclusion wait', slot: '--wait' },
   ];
   const CLIENT_PHASES = ['simulate', 'hydrate', 'prove'];
@@ -570,7 +570,7 @@
     })).filter(s => s.points.length > 0);
     const cardA = card(
       'Client time vs notes spent in one transfer',
-      'Each point is one measured transfer that spends exactly the number of notes on the x-axis (the sender’s balance was split into that many notes beforehand). The sender is a fresh account with no prior transactions. Client time is the work on the sender’s machine — simulation, witness fetching + TEE signing, and proving; waiting for the tx to land in a block is excluded.',
+      'Each point is one measured transfer that spends exactly the number of notes on the x-axis (the sender’s balance was split into that many notes beforehand). The sender is a fresh account with no prior transactions. Client time is the work on the sender’s machine — simulation, witness fetching + TEE signing, and the pre-broadcast witgen re-execution (client-side proving is disabled in these benchmarks); waiting for the tx to land in a block is excluded.',
       series.length > 1 ? legend(series.map(s => ({ label: s.label, color: s.color })), 'line') : null,
       lineChart({ series, xLabel: 'notes spent', yFormat: fmtMs, axisFormat: durationAxisFormat }),
     );
@@ -600,7 +600,7 @@
     }
     const cardB = card(
       'Where the time goes, per measured transfer',
-      'Each bar is one measured transfer, labeled <notes spent>n·h<prior txs> over the injected round-trip latency: “8n·h32” spends 8 notes and its sender had already executed 32 one-note transfers. Segments are pipeline phases: simulate (PXE sync + private execution), hydrate + sign (witness fetching + TEE signature), prove (the wallet re-executes against the anchor block pinned at simulation, served largely from PXE cache — low prove time is expected), and inclusion (waiting for the tx to land in a block; chain time, not client work).',
+      'Each bar is one measured transfer, labeled <notes spent>n·h<prior txs> over the injected round-trip latency: “8n·h32” spends 8 notes and its sender had already executed 32 one-note transfers. Segments are pipeline phases: simulate (PXE sync + private execution), hydrate + sign (witness fetching + TEE signature), witgen (the wallet re-executes the transaction before broadcast — client-side proving is disabled in these benchmarks; it reuses the anchor block pinned at simulation, so the PXE serves it largely from cache and low time here is expected), and inclusion (waiting for the tx to land in a block; chain time, not client work).',
       legend(PHASES.map(p => ({ label: p.label, color: cssVar(p.slot) })), 'rect'),
       stackedBars({ groups }),
     );
@@ -616,7 +616,7 @@
     const httpSeries = mkTraffic(clientHttp);
     const cardC1 = card(
       'JSON-RPC calls vs notes spent in one transfer',
-      'Individual JSON-RPC calls to the node made while building one measured transfer that spends exactly the number of notes on the x-axis. The sender is a fresh account with no prior transactions; only client work is counted (simulation, witness fetching, proving), not receipt polling.',
+      'Individual JSON-RPC calls to the node made while building one measured transfer that spends exactly the number of notes on the x-axis. The sender is a fresh account with no prior transactions; only client work is counted (simulation, witness fetching, witgen), not receipt polling.',
       rpcSeries.length > 1 ? legend(rpcSeries.map(s => ({ label: s.label, color: s.color })), 'line') : null,
       lineChart({ series: rpcSeries, xLabel: 'notes spent', yFormat: fmtInt, height: 230, width: 520 }),
     );
@@ -655,7 +655,7 @@
     if (histMsSeries.length) {
       const cardE1 = card(
         'Client time vs prior transactions of the sender',
-        'Each point is a transfer that spends exactly 1 note, made by a sender who has already executed the number of transactions on the x-axis — each of those prior transactions was itself a transfer that spent one note and created one. Client time is simulation, witness fetching + TEE signing, and proving; inclusion wait is excluded.',
+        'Each point is a transfer that spends exactly 1 note, made by a sender who has already executed the number of transactions on the x-axis — each of those prior transactions was itself a transfer that spent one note and created one. Client time is simulation, witness fetching + TEE signing, and the pre-broadcast witgen re-execution (client-side proving is disabled in these benchmarks); inclusion wait is excluded.',
         histMsSeries.length > 1 ? legend(histMsSeries.map(s => ({ label: s.label, color: s.color })), 'line') : null,
         lineChart({ series: histMsSeries, xLabel: 'prior transactions of the sender', yFormat: fmtMs, axisFormat: durationAxisFormat, height: 230, width: 520 }),
       );
@@ -702,7 +702,7 @@
     const tbl = h('table');
     const thead = h('thead');
     const hr = h('tr');
-    for (const c of ['run', 'section', 'rtt ms', 'notes', 'hist', 'wall ms', 'sim ms', 'hyd ms', 'prv ms', 'incl ms', 'rpc s/h/p', 'http s/h/p', 'inj ms', 'pxe sync ms', 'witgen ms']) {
+    for (const c of ['run', 'section', 'rtt ms', 'notes', 'hist', 'wall ms', 'sim ms', 'hyd ms', 'wgen ms', 'incl ms', 'rpc s/h/p', 'http s/h/p', 'inj ms', 'pxe sync ms', 'sim witgen ms']) {
       hr.append(h('th', { text: c }));
     }
     thead.append(hr);
