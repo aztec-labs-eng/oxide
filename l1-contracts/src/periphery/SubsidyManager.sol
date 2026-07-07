@@ -85,8 +85,8 @@ contract SubsidyManager is ISubsidyManager, Ownable {
 
     // 1. First we compute how much does it cost in USD to sweep the deposit
     (, int256 usdPerEth,,,) = PRICE_FEED.latestRoundData();
-    uint256 depositGasCostUsd = (SWEEP_GAS * block.basefee * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS)
-      / (1e18 * 10 ** PRICE_FEED.decimals());
+    uint256 depositGasCostUsd =
+      (SWEEP_GAS * block.basefee * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS) / (1e18 * 10 ** PRICE_FEED.decimals());
 
     // 2. Now we compute the subsidy
     uint256 minRelayerPayout = depositGasCostUsd + cfg.minProfit;
