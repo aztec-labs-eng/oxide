@@ -4,6 +4,7 @@ pragma solidity >=0.8.27;
 
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
@@ -22,8 +23,8 @@ contract SubsidyManager is ISubsidyManager, Ownable {
   }
 
   /// @notice Deposit-sweep subsidy policy: top the relayer's reward up to the modeled gas cost plus `minProfit`.
-  ///         USD amounts are in the token's 6-decimal base units; the token is assumed to be a $1 stablecoin.
-  ///         uint128 packs both into one slot and still allows ~3.4e32 USD.
+  ///         USD amounts are in the token's base units; the token is assumed to be a $1 stablecoin.
+  ///         uint128 packs both into one slot.
   struct DepositConfig {
     /// @notice Relayer profit target on top of the modeled gas cost [token units]. Gas is modeled at `block.basefee`
     ///         with no priority fee, so any tip the relayer pays comes out of this margin. That is acceptable:
@@ -37,6 +38,7 @@ contract SubsidyManager is ISubsidyManager, Ownable {
   address public immutable PORTAL;
   address public immutable POOL;
   IERC20 public immutable TOKEN;
+  uint8 public immutable TOKEN_DECIMALS;
   /// @notice Gas the model charges for a SIPA deploy+sweep [gas units].
   uint256 public immutable SWEEP_GAS;
 
@@ -53,7 +55,9 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     ITippedPortal portal = ITippedPortal(_portal);
     PORTAL = _portal;
     POOL = portal.POOL();
-    TOKEN = portal.UNDERLYING();
+    IERC20 token = portal.UNDERLYING();
+    TOKEN = token;
+    TOKEN_DECIMALS = IERC20Metadata(address(token)).decimals();
     SWEEP_GAS = _sweepGas;
     PRICE_FEED = _priceFeed;
   }
@@ -82,10 +86,10 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     // 1. First we compute how much does it cost in USD to sweep the deposit
 
     // USD cost (token units) of SWEEP_GAS at the current basefee and feed price:
-    // [wei] * [USD/ETH, feed decimals] -> 6-decimal token units; single divide last for precision.
+    // [wei] * [USD/ETH, feed decimals] -> token base units; single divide last for precision.
     (, int256 answer,,,) = PRICE_FEED.latestRoundData();
-    uint256 depositGasCostUsd =
-      (SWEEP_GAS * block.basefee * uint256(answer) * 1e6) / (1e18 * 10 ** PRICE_FEED.decimals());
+    uint256 depositGasCostUsd = (SWEEP_GAS * block.basefee * uint256(answer) * 10 ** TOKEN_DECIMALS)
+      / (1e18 * 10 ** PRICE_FEED.decimals());
 
     // 2. Now we compute the subsidy
     uint256 minRelayerPayout = depositGasCostUsd + cfg.minProfit;
