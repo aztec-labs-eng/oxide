@@ -64,6 +64,8 @@ export {
   MockDepositPoolBytecode,
   MockVerifierAbi,
   MockVerifierBytecode,
+  MockV3AggregatorAbi,
+  MockV3AggregatorBytecode,
   OxideAccountAbi,
   OxideAccountFactoryAbi,
   OxideAccountFactoryBytecode,

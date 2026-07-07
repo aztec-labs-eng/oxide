@@ -21,7 +21,7 @@ contract SubsidyManagerTest is OxidePortalBase {
   bytes4 internal constant SELECTOR_B = 0x22222222;
   address internal constant RECIPIENT = address(0xBEEF);
 
-  uint256 internal constant FEE = 1e5; // 0.1 USD in 6-dec units
+  uint128 internal constant FEE = 1e5; // 0.1 USD in 6-dec units
   int256 internal constant ETH_USD = 2500e8; // Chainlink 8-dec answer
 
   function setUp() public virtual override {
@@ -51,7 +51,15 @@ contract SubsidyManagerTest is OxidePortalBase {
 
   function test_GivenZeroOwner_WhenConstructed_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new SubsidyManager(address(0), address(portal), 0, AggregatorV3Interface(address(0)));
+    new SubsidyManager(address(0), address(portal), 0, AggregatorV3Interface(address(feed)));
+  }
+
+  function test_GivenCodelessFeed_WhenConstructed_ThenReverts() external {
+    vm.expectRevert(Errors.SubsidyManager__FeedWithoutCode.selector);
+    new SubsidyManager(OWNER, address(portal), 400_000, AggregatorV3Interface(makeAddr("eoa-feed")));
+
+    vm.expectRevert(Errors.SubsidyManager__FeedWithoutCode.selector);
+    new SubsidyManager(OWNER, address(portal), 400_000, AggregatorV3Interface(address(0)));
   }
 
   // ─── setProcessorConfig / setProverConfig ───
@@ -222,17 +230,16 @@ contract SubsidyManagerTest is OxidePortalBase {
 
   function test_GivenOwner_WhenSetDepositConfig_ThenStores() external {
     vm.prank(OWNER);
-    sm.setDepositConfig(2 gwei, FEE, 5e6);
+    sm.setDepositConfig(FEE, 5e6);
 
-    (uint256 priorityFee, uint256 minProfit, uint256 max) = sm.$depositConfig();
-    assertEq(priorityFee, 2 gwei);
+    (uint128 minProfit, uint128 max) = sm.$depositConfig();
     assertEq(minProfit, FEE);
     assertEq(max, 5e6);
   }
 
   function test_GivenNonOwner_WhenSetDepositConfig_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    sm.setDepositConfig(2 gwei, FEE, 5e6);
+    sm.setDepositConfig(FEE, 5e6);
   }
 
   // ─── depositSubsidy: computation ───
@@ -243,40 +250,31 @@ contract SubsidyManagerTest is OxidePortalBase {
   }
 
   function test_GivenRealisticConfig_WhenDepositSubsidyQueried_ThenExactAmount() external {
-    // 1M gas at (100 + 2) gwei = 0.102 ETH; at $2,500/ETH = $255 = 255e6; +minProfit 1e5 −fee 1e5 = 255e6.
+    // 1M gas at 100 gwei = 0.1 ETH; at $2,500/ETH = $250 = 250e6; +minProfit 1e5 −fee 1e5 = 250e6.
     vm.fee(100 gwei);
     _newSm(1_000_000, address(feed));
-    _setDeposit(2 gwei, FEE, type(uint256).max);
-    _fund(300e6);
-
-    assertEq(_query(FEE), 255e6);
-  }
-
-  function test_GivenZeroPriorityFee_WhenDepositSubsidyQueried_ThenBasefeeOnly() external {
-    vm.fee(100 gwei);
-    _newSm(1_000_000, address(feed));
-    _setDeposit(0, FEE, type(uint256).max);
+    _setDeposit(FEE, type(uint128).max);
     _fund(300e6);
 
     assertEq(_query(FEE), 250e6);
   }
 
   function test_GivenTargetAtOrBelowFee_WhenDepositSubsidyQueried_ThenZero() external {
-    _newSm(0, address(0));
-    _setDeposit(0, FEE, type(uint256).max);
+    _newSm(0, address(feed));
+    _setDeposit(FEE, type(uint128).max);
     _fund(10e6);
 
     assertEq(_query(FEE), 0); // target == fee
     assertEq(_query(FEE + 1), 0); // target < fee
 
-    _setDeposit(0, FEE + 1, type(uint256).max);
+    _setDeposit(FEE + 1, type(uint128).max);
     assertEq(_query(FEE), 1); // target one above fee
   }
 
   function test_GivenComputedExceedsMax_WhenDepositSubsidyQueried_ThenCappedAtMax() external {
     vm.fee(100 gwei);
     _newSm(1_000_000, address(feed));
-    _setDeposit(2 gwei, FEE, 50e6);
+    _setDeposit(FEE, 50e6);
     _fund(300e6);
 
     assertEq(_query(FEE), 50e6);
@@ -285,7 +283,7 @@ contract SubsidyManagerTest is OxidePortalBase {
   function test_GivenMaxZero_WhenDepositSubsidyQueried_ThenZero() external {
     vm.fee(100 gwei);
     _newSm(1_000_000, address(feed));
-    _setDeposit(2 gwei, FEE, 0);
+    _setDeposit(FEE, 0);
     _fund(300e6);
 
     assertEq(_query(FEE), 0);
@@ -295,42 +293,33 @@ contract SubsidyManagerTest is OxidePortalBase {
     MockV3Aggregator feed18 = new MockV3Aggregator(18, 2500e18);
     vm.fee(100 gwei);
     _newSm(1_000_000, address(feed18));
-    _setDeposit(2 gwei, FEE, type(uint256).max);
+    _setDeposit(FEE, type(uint128).max);
     _fund(300e6);
 
-    assertEq(_query(FEE), 255e6);
+    assertEq(_query(FEE), 250e6);
   }
 
-  // ─── depositSubsidy: feed failure matrix (gas leg degrades to 0, never reverts) ───
-
-  function test_GivenUnsetFeed_WhenDepositSubsidyQueried_ThenGasLegZero() external {
-    vm.fee(100 gwei);
-    _newSm(1_000_000, address(0));
-    _setDeposit(2 gwei, 2 * FEE, type(uint256).max);
-    _fund(10e6);
-
-    assertEq(_query(FEE), FEE); // minProfit − fee only
-  }
+  // ─── depositSubsidy: feed degradation (stale / bad answers zero the gas leg) ───
 
   function test_GivenStaleFeed_WhenDepositSubsidyQueried_ThenGasLegZero() external {
     vm.warp(30 days);
     feed.setAnswer(ETH_USD, block.timestamp - sm.PRICE_MAX_AGE() - 1);
     vm.fee(100 gwei);
     _newSm(1_000_000, address(feed));
-    _setDeposit(2 gwei, 2 * FEE, type(uint256).max);
+    _setDeposit(2 * FEE, type(uint128).max);
     _fund(300e6);
 
     assertEq(_query(FEE), FEE);
 
     feed.setAnswer(ETH_USD, block.timestamp - sm.PRICE_MAX_AGE());
-    assertEq(_query(FEE), 255e6 + FEE); // exactly at the age bound is still fresh
+    assertEq(_query(FEE), 250e6 + FEE); // exactly at the age bound is still fresh
   }
 
   function test_GivenFutureTimestampFeed_WhenDepositSubsidyQueried_ThenGasLegZero() external {
     feed.setAnswer(ETH_USD, block.timestamp + 1);
     vm.fee(100 gwei);
     _newSm(1_000_000, address(feed));
-    _setDeposit(2 gwei, 2 * FEE, type(uint256).max);
+    _setDeposit(2 * FEE, type(uint128).max);
     _fund(10e6);
 
     assertEq(_query(FEE), FEE);
@@ -339,7 +328,7 @@ contract SubsidyManagerTest is OxidePortalBase {
   function test_GivenNonPositiveAnswer_WhenDepositSubsidyQueried_ThenGasLegZero() external {
     vm.fee(100 gwei);
     _newSm(1_000_000, address(feed));
-    _setDeposit(2 gwei, 2 * FEE, type(uint256).max);
+    _setDeposit(2 * FEE, type(uint128).max);
     _fund(10e6);
 
     feed.setAnswer(0, block.timestamp);
@@ -349,36 +338,28 @@ contract SubsidyManagerTest is OxidePortalBase {
     assertEq(_query(FEE), FEE);
   }
 
-  function test_GivenRevertingFeed_WhenDepositSubsidyQueried_ThenGasLegZero() external {
+  function test_GivenRevertingFeed_WhenDepositSubsidyQueried_ThenReverts() external {
     feed.setReverting(true);
     vm.fee(100 gwei);
     _newSm(1_000_000, address(feed));
-    _setDeposit(2 gwei, 2 * FEE, type(uint256).max);
+    _setDeposit(2 * FEE, type(uint128).max);
     _fund(10e6);
 
-    assertEq(_query(FEE), FEE);
-  }
-
-  function test_GivenFeedWithoutCode_WhenDepositSubsidyQueried_ThenGasLegZero() external {
-    vm.fee(100 gwei);
-    _newSm(1_000_000, makeAddr("eoa-feed"));
-    _setDeposit(2 gwei, 2 * FEE, type(uint256).max);
-    _fund(10e6);
-
-    assertEq(_query(FEE), FEE);
+    vm.expectRevert("MockV3Aggregator: reverting");
+    sm.depositSubsidy(address(portal), IERC20(address(underlying)), FEE);
   }
 
   // ─── depositSubsidy: budget rule (full-or-zero) ───
 
   function test_GivenBudgetExactlyMatches_WhenDepositSubsidyQueried_ThenFullReturned() external {
-    _setDeposit(0, 2 * FEE, type(uint256).max); // gas leg off on the fixture manager: deterministic subsidy = FEE
+    _setDeposit(2 * FEE, type(uint128).max); // gas leg off on the fixture manager: deterministic subsidy = FEE
     _fund(FEE);
 
     assertEq(_query(FEE), FEE);
   }
 
   function test_GivenBudgetOneShort_WhenDepositSubsidyQueried_ThenZeroReturned() external {
-    _setDeposit(0, 2 * FEE, type(uint256).max);
+    _setDeposit(2 * FEE, type(uint128).max);
     _fund(FEE - 1);
 
     assertEq(_query(FEE), 0);
@@ -438,9 +419,9 @@ contract SubsidyManagerTest is OxidePortalBase {
     sm = new SubsidyManager(OWNER, address(portal), _sweepGas, AggregatorV3Interface(_feed));
   }
 
-  function _setDeposit(uint256 _priorityFee, uint256 _minProfit, uint256 _max) internal {
+  function _setDeposit(uint128 _minProfit, uint128 _max) internal {
     vm.prank(OWNER);
-    sm.setDepositConfig(_priorityFee, _minProfit, _max);
+    sm.setDepositConfig(_minProfit, _max);
   }
 
   function _query(uint256 _fee) internal view returns (uint256) {

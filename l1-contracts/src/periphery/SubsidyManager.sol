@@ -13,6 +13,7 @@ import {Errors} from "@periphery/Errors.sol";
 contract SubsidyManager is ISubsidyManager, Ownable {
   using SafeERC20 for IERC20;
 
+  // TODO: clean up the ambiguous naming here Config vs DepositConfig, _computeSubsidy etc.
   struct Config {
     uint256 base;
     uint256 matchBps;
@@ -21,24 +22,24 @@ contract SubsidyManager is ISubsidyManager, Ownable {
 
   /// @notice Deposit-sweep subsidy policy: top the relayer's reward up to the modeled gas cost plus `minProfit`.
   ///         USD amounts are in the token's 6-decimal base units; the token is assumed to be a $1 stablecoin.
+  ///         uint128 packs both into one slot and still allows ~3.4e32 USD.
   struct DepositConfig {
-    /// @notice Assumed priority fee added to `block.basefee` [wei per gas].
-    uint256 priorityFee;
-    /// @notice Minimum profit guaranteed by the subsidy manager to the relayer
-    uint256 minProfit;
+    /// @notice Relayer profit target on top of the modeled gas cost [token units]. Gas is modeled at `block.basefee`
+    ///         with no priority fee, so any tip the relayer pays comes out of this margin. That is acceptable:
+    ///         near-floor tips cost almost nothing, and when demand spikes EIP-1559 moves the cost into the basefee,
+    ///         which the model reads live — sweeps defer only while tips transiently clear inclusion.
+    uint128 minProfit;
     /// @notice Subsidy ceiling per sweep [token units]; 0 disables deposit subsidies.
-    uint256 max;
+    uint128 max;
   }
-
-  /// @notice Feed answers older than this zero the gas leg (Chainlink ETH/USD heartbeats hourly).
-  uint256 public constant PRICE_MAX_AGE = 1 days;
 
   address public immutable PORTAL;
   address public immutable POOL;
   IERC20 public immutable TOKEN;
   /// @notice Gas the model charges for a SIPA deploy+sweep [gas units].
   uint256 public immutable SWEEP_GAS;
-  /// @notice Chainlink ETH/USD feed; a stale, invalid, or unset feed zeroes the gas leg of the subsidy.
+
+  /// @notice Chainlink ETH/USD feed.
   AggregatorV3Interface public immutable PRICE_FEED;
 
   mapping(bytes4 selector => Config config) public $processorConfig;
@@ -46,6 +47,8 @@ contract SubsidyManager is ISubsidyManager, Ownable {
   DepositConfig public $depositConfig;
 
   constructor(address _owner, address _portal, uint256 _sweepGas, AggregatorV3Interface _priceFeed) Ownable(_owner) {
+    // The feed is queried unguarded on every deposit-subsidy computation, so it must be a contract.
+    require(address(_priceFeed).code.length > 0, Errors.SubsidyManager__FeedWithoutCode());
     ITippedPortal portal = ITippedPortal(_portal);
     PORTAL = _portal;
     POOL = portal.POOL();
@@ -64,17 +67,36 @@ contract SubsidyManager is ISubsidyManager, Ownable {
 
   /// @notice Set the deposit subsidy policy. Keep `_minProfit` at or below the deposit fee: a self-sweeper funds the
   ///         fee from its own deposit, so its per-sweep take is `minProfit - fee` — a larger `_minProfit` makes
-  ///         farming the budget profitable. Absurd magnitudes can make `depositSubsidy` revert on overflow, which
-  ///         blocks `tippedDeposit` through this manager until reconfigured.
-  function setDepositConfig(uint256 _priorityFee, uint256 _minProfit, uint256 _max) external onlyOwner {
-    $depositConfig = DepositConfig({priorityFee: _priorityFee, minProfit: _minProfit, max: _max});
+  ///         farming the budget profitable.
+  function setDepositConfig(uint128 _minProfit, uint128 _max) external onlyOwner {
+    $depositConfig = DepositConfig({minProfit: _minProfit, max: _max});
   }
 
   /// @inheritdoc ISubsidyManager
   function depositSubsidy(address _portal, IERC20 _token, uint256 _fee) external view override returns (uint256) {
     require(_portal == PORTAL, Errors.SubsidyManager__WrongPortal());
     require(address(_token) == address(TOKEN), Errors.SubsidyManager__WrongToken());
-    uint256 subsidy = _depositSubsidy(_fee);
+    DepositConfig memory cfg = $depositConfig;
+
+    // 1. First we compute how much does it cost in USD to sweep the deposit
+
+    // USD cost (token units) of SWEEP_GAS at the current basefee and feed price:
+    // [wei] * [USD/ETH, feed decimals] -> 6-decimal token units; single divide last for precision.
+    (, int256 answer,,,) = PRICE_FEED.latestRoundData();
+    uint256 depositGasCostUsd =
+      (SWEEP_GAS * block.basefee * uint256(answer) * 1e6) / (1e18 * 10 ** PRICE_FEED.decimals());
+
+    // 2.
+    uint256 targetRelayerPayout = depositGasCostUsd + cfg.minProfit;
+    if (targetRelayerPayout <= _fee) {
+      // The fee alone already pays the relayer up to the target, so there is no shortfall to subsidize.
+      return 0;
+    }
+
+    uint256 subsidy = targetRelayerPayout - _fee;
+    if (subsidy > cfg.max) {
+      subsidy = cfg.max;
+    }
     return TOKEN.balanceOf(address(this)) >= subsidy ? subsidy : 0;
   }
 
@@ -101,41 +123,6 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     _token.safeTransfer(_to, _amount);
   }
 
-  function _depositSubsidy(uint256 _fee) internal view returns (uint256) {
-    DepositConfig memory cfg = $depositConfig;
-    uint256 target = _gasCostUsd(cfg.priorityFee) + cfg.minProfit;
-    if (target <= _fee) {
-      return 0;
-    }
-    uint256 subsidy = target - _fee;
-    return subsidy > cfg.max ? cfg.max : subsidy;
-  }
-
-  /// @notice USD cost (token units) of `SWEEP_GAS` at the current basefee and feed price. Returns 0 whenever the feed
-  ///         is unset, reverts, or answers something stale or non-positive: a broken feed must degrade the subsidy,
-  ///         never block deposits.
-  function _gasCostUsd(uint256 _priorityFee) internal view returns (uint256) {
-    AggregatorV3Interface feed = PRICE_FEED;
-    // Codeless-feed calls revert in the caller (extcodesize check), which try/catch cannot intercept.
-    if (address(feed).code.length == 0) {
-      return 0;
-    }
-    try feed.decimals() returns (uint8 feedDecimals) {
-      try feed.latestRoundData() returns (uint80, int256 answer, uint256, uint256 updatedAt, uint80) {
-        if (answer <= 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > PRICE_MAX_AGE) {
-          return 0;
-        }
-        uint256 gasWei = SWEEP_GAS * (block.basefee + _priorityFee);
-        // [wei] * [USD/ETH, feed decimals] -> 6-decimal token units; single divide last for precision.
-        return (gasWei * uint256(answer) * 1e6) / (1e18 * 10 ** feedDecimals);
-      } catch {
-        return 0;
-      }
-    } catch {
-      return 0;
-    }
-  }
-
   function _computeSubsidy(address _portal, Config storage _cfg, uint256 _tip, uint256 _totalAlreadyAllocated)
     internal
     view
@@ -153,8 +140,6 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     return 0;
   }
 
-  /// @notice Withdraw the full subsidy budget to the owner. `release` is pool-only, so a retired budget is otherwise
-  ///         stranded.
   function defund() external onlyOwner {
     TOKEN.safeTransfer(owner(), TOKEN.balanceOf(address(this)));
   }

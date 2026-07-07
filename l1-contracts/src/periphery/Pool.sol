@@ -115,6 +115,9 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     $portalFor[token] = _portal;
     $tokenOf[_portal] = token;
 
+    // Portal pulls deposits from the Pool via transferFrom; approve once here instead of per deposit.
+    token.forceApprove(address(_portal), type(uint256).max);
+
     emit PortalRegistered(address(_portal), address(token));
   }
 
@@ -150,7 +153,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     erc20.safeTransferFrom(msg.sender, address(this), amount);
 
     forwardedAmount = amount - fee;
-    erc20.forceApprove(address(portal), forwardedAmount);
     (key, index) = portal.deposit(recipientHash, forwardedAmount);
 
     // Reward the relayer with the sender-funded fee plus a subsidy
