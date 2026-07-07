@@ -171,6 +171,8 @@ resource "aws_launch_template" "this" {
   name        = "oxide-${var.name}-host"
   description = "oxide service host (account-service + resolver-service). The per-env service deploy's RunInstances launches one instance from this template."
 
+  update_default_version = true
+
   image_id      = local.ami_id
   instance_type = var.instance_type
   key_name      = var.key_name

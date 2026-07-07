@@ -1,12 +1,25 @@
-import { Barretenberg, UltraHonkBackend } from '@aztec/bb.js';
+import { Barretenberg } from '@aztec/bb.js';
 import { type InputMap, Noir } from '@aztec/noir-noir_js';
 
-import { ResolverCircuit } from './resolver_circuit/artifact.js';
+import { gunzipSync } from 'node:zlib';
+
+import { ResolverCircuit, ResolverCircuitVk } from './resolver_circuit/artifact.js';
 import { buildResolutionNoirInput } from './resolver_circuit/noir_input.js';
 import type { ResolutionProof, ResolutionProofInput, ResolutionProofOptions } from './resolver_circuit/types.js';
 
 export { ResolverCircuit } from './resolver_circuit/artifact.js';
 export type { ResolutionProof, ResolutionProofInput, ResolutionProofOptions } from './resolver_circuit/types.js';
+
+// bb.js's `verifierTarget: 'evm'` settings. Must match the ZK Honk verifier emitted by l1-contracts/bootstrap.sh
+// generate.
+const EVM_PROOF_SETTINGS = {
+  ipaAccumulation: false,
+  oracleHashType: 'keccak',
+  disableZk: false,
+  optimizedSolidityVerifier: false,
+};
+
+const CIRCUIT_BYTECODE = gunzipSync(Buffer.from(ResolverCircuit.bytecode, 'base64'));
 
 export async function generateResolutionProof(
   input: ResolutionProofInput,
@@ -15,9 +28,15 @@ export async function generateResolutionProof(
   const inputMap = buildResolutionNoirInput(input) as InputMap;
   const { witness } = await new Noir(ResolverCircuit).execute(inputMap);
 
-  const barretenberg = await Barretenberg.initSingleton({ logger: options.logger });
-  const backend = new UltraHonkBackend(ResolverCircuit.bytecode, barretenberg);
-  // Must match the ZK Honk verifier emitted by l1-contracts/bootstrap.sh generate.
-  const { proof, publicInputs } = await backend.generateProof(witness, { verifierTarget: 'evm' });
-  return { proof: Buffer.from(proof), publicInputs: publicInputs as `0x${string}`[] };
+  // Supplying the prebuilt vk skips bb's per-prove vk recomputation.
+  const api = await Barretenberg.initSingleton({ logger: options.logger });
+  const { proof, publicInputs } = await api.circuitProve({
+    circuit: { name: 'resolver_circuit', bytecode: CIRCUIT_BYTECODE, verificationKey: ResolverCircuitVk },
+    witness: gunzipSync(witness),
+    settings: EVM_PROOF_SETTINGS,
+  });
+  return {
+    proof: Buffer.concat(proof),
+    publicInputs: publicInputs.map(pi => `0x${Buffer.from(pi).toString('hex')}` as `0x${string}`),
+  };
 }
