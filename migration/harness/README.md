@@ -3,7 +3,7 @@
 > **Vendored, frozen snapshot** of [`just-mitch/migration-test-infra`](https://github.com/just-mitch/migration-test-infra)
 > at commit `27381ff`, consumed by the oxide v4→v5 migration e2e as the local L1 + dual-rollup substrate.
 > Local edits to `.env.example` and the prerequisites/override notes below track the two-version defaults
-> baked into `scripts/lib.sh` (v4 = 4.3.0, v5 = 5.0.0-nightly.20260528); the scripts and `driver/` are
+> baked into `scripts/lib.sh` (v4 = 4.3.0, v5 = 5.0.0-nightly.20260706); the scripts and `driver/` are
 > upstream-verbatim. The authoritative run/setup docs are [`../README.md`](../README.md) and
 > [`../SETUP.md`](../SETUP.md); this file describes the harness itself.
 
@@ -21,7 +21,7 @@ make upgrade   # governance cutover: make v5 canonical (demote v4) + re-smoke v5
 make down      # stop everything   (make clean also wipes state)
 ```
 
-A passing run proves account creation funded by **bridged, minted fee juice** works on *both* rollups.
+A passing run proves account creation funded by **bridged, minted fee juice** works on _both_ rollups.
 
 The Aztec registry tracks two distinct notions. A version is **registered** once it has been added via
 `Registry.addRollup` — `getRollup(version)` resolves it, and a sequencer node refuses to start against a
@@ -39,13 +39,13 @@ version at boot); v4 stays canonical — and therefore NOT freezable — until `
 - Both per-version Aztec npm toolchains, each **matching its node image**, installed via aztec-up:
   ```bash
   aztec-up install 4.3.0
-  aztec-up install 5.0.0-nightly.20260528
+  aztec-up install 5.0.0-nightly.20260706
   ```
   If aztec-up's bundled foundryup step trips on a running anvil, the npm packages may not install.
   Recover by pinning EXACT versions (a caret resolves a nightly to a different `-private` build):
   ```bash
-  cd ~/.aztec/versions/5.0.0-nightly.20260528
-  printf '{"dependencies":{"@aztec/aztec":"5.0.0-nightly.20260528","@aztec/bb.js":"5.0.0-nightly.20260528","@aztec/cli-wallet":"5.0.0-nightly.20260528"}}' > package.json
+  cd ~/.aztec/versions/5.0.0-nightly.20260706
+  printf '{"dependencies":{"@aztec/aztec":"5.0.0-nightly.20260706","@aztec/bb.js":"5.0.0-nightly.20260706","@aztec/cli-wallet":"5.0.0-nightly.20260706"}}' > package.json
   npm install
   ```
 
@@ -63,7 +63,7 @@ Copy `.env.example` to `.env` to override any defaults (per-version image/toolch
 5. **v4 smoke test** — mint + bridge fee juice to a fresh account, then deploy that account paying with
    the bridged claim.
 6. **Deploy the v5 rollup contract** via `aztec deploy-new-rollup` (proving cost 12.5e6 → a distinct
-   rollup *version* hash but the same genesis, so one image serves both). This deploys the rollup but
+   rollup _version_ hash but the same genesis, so one image serves both). This deploys the rollup but
    does not register it.
 7. **Register the v5 rollup** in the shared registry by impersonating the governance contract and
    calling `Registry.addRollup(v5)` (mirrored on the GSE), then **reassert v4 as canonical** by pointing

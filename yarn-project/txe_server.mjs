@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// TODO: delete this file + txe_json_loader.mjs and launch the stock @aztec/txe bin from
+// noir-projects/bootstrap.sh once https://github.com/AztecProtocol/aztec-packages/pull/24574
+// is in the pinned nightly.
 // TXE launcher for noir-projects tests (see noir-projects/bootstrap.sh `test`). The stock
 // `aztec start --txe` registers no protocol-contract instances, so any public call to a protocol
 // contract — OxideToken's constructor calls ContractInstanceRegistry.set_update_delay — dies in
