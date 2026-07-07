@@ -9,7 +9,7 @@ import type { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
-import { Capsule, type TxReceipt } from '@aztec/stdlib/tx';
+import { Capsule, type SimulationStats, type TxReceipt } from '@aztec/stdlib/tx';
 
 import type { DepositClaim, SignTokenOperationOutput, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
 import { TEEMetadata } from '@oxide/oxide-lib/types.js';
@@ -67,6 +67,8 @@ export interface SubmitResult {
   tokenOperation: TokenOperation;
   /** TEE signatures, indexed in operation order. */
   signOutput: SignTokenOperationOutput;
+  /** PXE timings + node-call stats for the simulation pass, when the wallet reports them. */
+  simulationStats?: SimulationStats;
 }
 
 function buildOperationCall(contract: Contract, op: Operation, capsules: Capsule[]): ContractFunctionInteraction {
@@ -239,5 +241,5 @@ export async function submit(
 
   const { receipt } = await new BatchCall(wallet, realBatchCalls).send({ from, fee });
 
-  return { receipt, tokenOperation, signOutput };
+  return { receipt, tokenOperation, signOutput, simulationStats: simResult.stats };
 }

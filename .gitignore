@@ -54,6 +54,9 @@ enclave/measurements.json
 enclave/measurements.json.*
 enclave/eif.sha256.*
 
+# Benchmark reports (yarn workspace @oxide/end-to-end run test:bench)
+bench-out/
+
 # Per-issue scratch directories (logs, captured artifacts, ad-hoc setup scripts)
 # used during manual ops + dry-runs. Convention: `.gk-<linear-id>/` at repo root.
 # Anything worth preserving is lifted into the tree before the dir is discarded.
