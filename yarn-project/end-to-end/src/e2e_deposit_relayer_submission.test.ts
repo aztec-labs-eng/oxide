@@ -10,6 +10,8 @@ import { retryUntil } from '@aztec/foundation/retry';
 
 import {
   DepositFeeStoreAbi,
+  MockV3AggregatorAbi,
+  MockV3AggregatorBytecode,
   MockVerifierAbi,
   MockVerifierBytecode,
   OxideTestERC20Abi,
@@ -45,9 +47,9 @@ const TIMEOUT = 600_000;
 const MAX_UINT256 = (1n << 256n) - 1n;
 const TOKEN_MINT_AMOUNT = 10_000_000n;
 const DEPOSIT_AMOUNT = 1_000_000n;
-// Gas-independent deposit-subsidy config: sweepGas 0 and no price feed make the grant exactly
-// `SUBSIDY_MIN_PROFIT - depositFee`, whatever anvil's basefee does (the Chainlink leg is covered by forge tests).
-// Deliberately violates the production `minProfit <= fee` farming rule to get a nonzero subsidy without a feed.
+// Gas-independent deposit-subsidy config: sweepGas 0 makes the grant exactly `SUBSIDY_MIN_PROFIT - depositFee`,
+// whatever anvil's basefee does (the Chainlink leg is covered by forge tests). Deliberately violates the production
+// `minProfit <= fee` farming rule to get a nonzero subsidy without pricing gas.
 const SUBSIDY_MIN_PROFIT = 500_000n;
 const SUBSIDY_MAX = 1_000_000n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
@@ -400,8 +402,16 @@ async function deployDepositL1(
   const portalAddress = portal.address.toString() as Address;
   const pool = new PoolContract(l1Client, depositPool);
   await pool.registerPortal(portal.address, { waitForReceipt: true });
+  // Zero sweep gas keeps the subsidy's gas leg off; the feed is only there because SubsidyManager requires one.
+  const priceFeed = await deploy(l1Client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [8, 2500n * 10n ** 8n]);
   const subsidyManager = (
-    await deploySubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress), 0n, EthAddress.ZERO)
+    await deploySubsidyManager(
+      l1Client,
+      owner,
+      EthAddress.fromString(portalAddress),
+      0n,
+      EthAddress.fromString(priceFeed),
+    )
   ).toString() as Address;
   const depositFee = await publicClient.readContract({
     address: depositFeeStoreAddress,
@@ -415,7 +425,7 @@ async function deployDepositL1(
       address: subsidyManager,
       abi: SubsidyManagerAbi,
       functionName: 'setDepositConfig',
-      args: [0n, SUBSIDY_MIN_PROFIT, SUBSIDY_MAX],
+      args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX],
     }),
   );
   // Fund exactly the grant so the sweep also exercises the full-or-zero budget boundary.

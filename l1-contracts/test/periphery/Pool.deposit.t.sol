@@ -122,20 +122,20 @@ contract PoolDepositTest is OxidePortalBase {
   }
 
   function test_realSubsidyManagerPaysGasPricedSubsidy() external {
-    // 1M gas at (100 + 2) gwei priced at $2,500/ETH = 255e6; +minProfit − fee cancels at equal values.
+    // 1M gas at 100 gwei priced at $2,500/ETH = 250e6; +minProfit − fee cancels at equal values.
     vm.fee(100 gwei);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
     SubsidyManager sm = new SubsidyManager(OWNER, address(portal), 1_000_000, aggregator);
     vm.prank(OWNER);
-    sm.setDepositConfig(2 gwei, fee, type(uint256).max);
-    underlying.mint(address(sm), 255e6);
+    sm.setDepositConfig(uint128(fee), type(uint128).max);
+    underlying.mint(address(sm), 250e6);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
     vm.prank(depositor);
     pool.tippedDeposit(address(underlying), relayer, DEPOSIT_AMOUNT, RECIPIENT_HASH, address(sm), address(feeStore));
 
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT_AMOUNT - fee);
-    assertEq(underlying.balanceOf(relayer), fee + 255e6);
+    assertEq(underlying.balanceOf(relayer), fee + 250e6);
     assertEq(underlying.balanceOf(address(sm)), 0);
     assertEq(underlying.balanceOf(address(pool)), 0);
   }

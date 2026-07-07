@@ -64,9 +64,9 @@ contract SIPAGasTest is OxidePortalBase {
     vm.fee(1 gwei);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
     SubsidyManager sm = new SubsidyManager(OWNER, address(portal), 400_000, aggregator);
-    uint256 minProfit = feeStore.DEPOSIT_FEE();
+    uint128 minProfit = uint128(feeStore.DEPOSIT_FEE());
     vm.prank(OWNER);
-    sm.setDepositConfig(0, minProfit, 5e6);
+    sm.setDepositConfig(minProfit, 5e6);
     underlying.mint(address(sm), 50e6);
 
     // Steady-state slot regime: the portal escrow and the relayer's fee balance are already nonzero.

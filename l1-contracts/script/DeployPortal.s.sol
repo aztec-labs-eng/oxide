@@ -88,9 +88,9 @@ contract DeployPortal is Script {
     i.rate = vm.envOr("OXIDE_RATE", uint256(0));
     i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(10 ** 27));
     // SubsidyManager deposit-model immutables: gas charged per sweep (from the SIPA gas harness) and the
-    // network's Chainlink ETH/USD feed; the zero-feed default keeps the gas leg of the subsidy at zero.
+    // network's Chainlink ETH/USD feed. The feed is required — SubsidyManager rejects a codeless one.
     i.sweepGas = vm.envOr("OXIDE_SWEEP_GAS", uint256(400_000));
-    i.priceFeed = AggregatorV3Interface(vm.envOr("OXIDE_PRICE_FEED", address(0)));
+    i.priceFeed = AggregatorV3Interface(vm.envAddress("OXIDE_PRICE_FEED"));
   }
 
   function run()
