@@ -174,7 +174,7 @@ PendingSIPASweep {
   token
   lastCheckedAt
   nextCheckAt
-  lastReason          // unprofitable, insolvent_subsidy, gas_too_high
+  lastReason          // unprofitable, gas_too_high
 }
 
 SIPASweepTrigger {
@@ -299,7 +299,7 @@ For each due `(sipa, token)` target, the submitter:
 1. If the target has a `DepositTxLink`, reconciles it against the persisted `L1TxState`. A `MINED` success deletes the target and the link; any other terminal status clears the link and reschedules the target; a non-terminal status waits without re-broadcasting.
 2. Reads the current SIPA token balance from L1. If the balance is zero, deletes the target's rows.
 3. Revalidates rollup version, pool, supported input token, live store fee, granted subsidy, and the chosen subsidy manager's balance from current chain state.
-4. If the sweep is insolvent or unprofitable under current gas/price/subsidy conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.
+4. If the sweep is unprofitable under current gas/price/subsidy conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.
 5. Simulates the deploy-and-sweep transaction.
 6. Submits if the expected tip exceeds the gas cost and configured minimum profit, writes a `DepositTxLink` to the resulting `L1TxState`, and starts monitoring in the background.
 
