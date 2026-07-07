@@ -8,25 +8,10 @@ import {SubsidyManager} from "@periphery/SubsidyManager.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxideTestERC20} from "@periphery/OxideTestERC20.sol";
 
-import {TestERC20} from "@aztec/mock/TestERC20.sol";
-
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
-import {OxideConstants} from "@generated/OxideConstants.gen.sol";
-
-/// @dev SubsidyManager's constructor only reads POOL() and UNDERLYING(); this stands in for a portal whose
-///      underlying has different decimals than the fixture token.
-contract FakeTippedPortal {
-  address public immutable POOL;
-  IERC20 public immutable UNDERLYING;
-
-  constructor(address _pool, IERC20 _underlying) {
-    POOL = _pool;
-    UNDERLYING = _underlying;
-  }
-}
 
 contract SubsidyManagerTest is OxidePortalBase {
   SubsidyManager internal sm;
@@ -36,12 +21,8 @@ contract SubsidyManagerTest is OxidePortalBase {
   bytes4 internal constant SELECTOR_B = 0x22222222;
   address internal constant RECIPIENT = address(0xBEEF);
 
-  uint128 internal constant FEE = 1e5; // 0.1 of the 6-dec test token
+  uint256 internal constant FEE = 1e5; // 0.1 USD in 6-dec units
   int256 internal constant ETH_USD = 2500e8; // Chainlink 8-dec answer
-    // At 0.4 gwei basefee, the 8-dec 2500e8 feed and a 6-dec token make the gas leg equal CHEAPEST_SIPA_SWEEP_GAS
-    // exactly.
-  uint256 internal constant GAS_LEG_UNIT_FEE = 4e8;
-  uint256 internal constant SWEEP_GAS = uint256(OxideConstants.CHEAPEST_SIPA_SWEEP_GAS);
 
   function setUp() public virtual override {
     super.setUp();
@@ -57,8 +38,9 @@ contract SubsidyManagerTest is OxidePortalBase {
     assertEq(address(sm.TOKEN()), address(underlying));
   }
 
-  function test_GivenConstructed_ThenPriceFeedStored() external {
-    SubsidyManager fresh = new SubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(feed)));
+  function test_GivenConstructed_ThenDepositImmutablesStored() external {
+    SubsidyManager fresh = new SubsidyManager(OWNER, address(portal), 400_000, AggregatorV3Interface(address(feed)));
+    assertEq(fresh.SWEEP_GAS(), 400_000);
     assertEq(address(fresh.PRICE_FEED()), address(feed));
   }
 
@@ -69,15 +51,7 @@ contract SubsidyManagerTest is OxidePortalBase {
 
   function test_GivenZeroOwner_WhenConstructed_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new SubsidyManager(address(0), address(portal), AggregatorV3Interface(address(feed)));
-  }
-
-  function test_GivenCodelessFeed_WhenConstructed_ThenReverts() external {
-    vm.expectRevert(Errors.SubsidyManager__FeedWithoutCode.selector);
-    new SubsidyManager(OWNER, address(portal), AggregatorV3Interface(makeAddr("eoa-feed")));
-
-    vm.expectRevert(Errors.SubsidyManager__FeedWithoutCode.selector);
-    new SubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(0)));
+    new SubsidyManager(address(0), address(portal), 0, AggregatorV3Interface(address(0)));
   }
 
   // ─── setProcessorConfig / setProverConfig ───
@@ -248,16 +222,17 @@ contract SubsidyManagerTest is OxidePortalBase {
 
   function test_GivenOwner_WhenSetDepositConfig_ThenStores() external {
     vm.prank(OWNER);
-    sm.setDepositConfig(FEE, 5e6);
+    sm.setDepositConfig(2 gwei, FEE, 5e6);
 
-    (uint128 approximateMinProfit, uint128 max) = sm.$depositConfig();
-    assertEq(approximateMinProfit, FEE);
+    (uint256 priorityFee, uint256 minProfit, uint256 max) = sm.$depositConfig();
+    assertEq(priorityFee, 2 gwei);
+    assertEq(minProfit, FEE);
     assertEq(max, 5e6);
   }
 
   function test_GivenNonOwner_WhenSetDepositConfig_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    sm.setDepositConfig(FEE, 5e6);
+    sm.setDepositConfig(2 gwei, FEE, 5e6);
   }
 
   // ─── depositSubsidy: computation ───
@@ -268,83 +243,145 @@ contract SubsidyManagerTest is OxidePortalBase {
   }
 
   function test_GivenRealisticConfig_WhenDepositSubsidyQueried_ThenExactAmount() external {
-    // Gas leg == CHEAPEST_SIPA_SWEEP_GAS at the unit-fee basefee; +approximateMinProfit 1e5 −fee 1e5 cancels.
-    vm.fee(GAS_LEG_UNIT_FEE);
-    _newSm(address(feed));
-    _setDeposit(FEE, type(uint128).max);
-    _fund(SWEEP_GAS + 10e6);
+    // 1M gas at (100 + 2) gwei = 0.102 ETH; at $2,500/ETH = $255 = 255e6; +minProfit 1e5 −fee 1e5 = 255e6.
+    vm.fee(100 gwei);
+    _newSm(1_000_000, address(feed));
+    _setDeposit(2 gwei, FEE, type(uint256).max);
+    _fund(300e6);
 
-    assertEq(_query(FEE), SWEEP_GAS);
+    assertEq(_query(FEE), 255e6);
+  }
+
+  function test_GivenZeroPriorityFee_WhenDepositSubsidyQueried_ThenBasefeeOnly() external {
+    vm.fee(100 gwei);
+    _newSm(1_000_000, address(feed));
+    _setDeposit(0, FEE, type(uint256).max);
+    _fund(300e6);
+
+    assertEq(_query(FEE), 250e6);
   }
 
   function test_GivenTargetAtOrBelowFee_WhenDepositSubsidyQueried_ThenZero() external {
-    // Default zero basefee keeps the gas leg off.
-    _newSm(address(feed));
-    _setDeposit(FEE, type(uint128).max);
+    _newSm(0, address(0));
+    _setDeposit(0, FEE, type(uint256).max);
     _fund(10e6);
 
     assertEq(_query(FEE), 0); // target == fee
     assertEq(_query(FEE + 1), 0); // target < fee
 
-    _setDeposit(FEE + 1, type(uint128).max);
+    _setDeposit(0, FEE + 1, type(uint256).max);
     assertEq(_query(FEE), 1); // target one above fee
   }
 
   function test_GivenComputedExceedsMax_WhenDepositSubsidyQueried_ThenCappedAtMax() external {
-    vm.fee(GAS_LEG_UNIT_FEE);
-    _newSm(address(feed));
-    _setDeposit(FEE, 50_000); // clearly below the CHEAPEST_SIPA_SWEEP_GAS gas leg
-    _fund(SWEEP_GAS + 10e6);
+    vm.fee(100 gwei);
+    _newSm(1_000_000, address(feed));
+    _setDeposit(2 gwei, FEE, 50e6);
+    _fund(300e6);
 
-    assertEq(_query(FEE), 50_000);
+    assertEq(_query(FEE), 50e6);
   }
 
   function test_GivenMaxZero_WhenDepositSubsidyQueried_ThenZero() external {
-    vm.fee(GAS_LEG_UNIT_FEE);
-    _newSm(address(feed));
-    _setDeposit(FEE, 0);
-    _fund(SWEEP_GAS + 10e6);
+    vm.fee(100 gwei);
+    _newSm(1_000_000, address(feed));
+    _setDeposit(2 gwei, FEE, 0);
+    _fund(300e6);
 
     assertEq(_query(FEE), 0);
   }
 
   function test_GivenNonStandardFeedDecimals_WhenDepositSubsidyQueried_ThenScaledByFeedDecimals() external {
     MockV3Aggregator feed18 = new MockV3Aggregator(18, 2500e18);
-    vm.fee(GAS_LEG_UNIT_FEE);
-    _newSm(address(feed18));
-    _setDeposit(FEE, type(uint128).max);
-    _fund(SWEEP_GAS + 10e6);
+    vm.fee(100 gwei);
+    _newSm(1_000_000, address(feed18));
+    _setDeposit(2 gwei, FEE, type(uint256).max);
+    _fund(300e6);
 
-    assertEq(_query(FEE), SWEEP_GAS);
+    assertEq(_query(FEE), 255e6);
   }
 
-  function test_Given18DecimalToken_WhenDepositSubsidyQueried_ThenScaledByTokenDecimals() external {
-    TestERC20 token18 = new TestERC20("Eighteen", "E18", address(this));
-    FakeTippedPortal portal18 = new FakeTippedPortal(address(pool), IERC20(address(token18)));
-    vm.fee(GAS_LEG_UNIT_FEE);
-    sm = new SubsidyManager(OWNER, address(portal18), AggregatorV3Interface(address(feed)));
-    vm.prank(OWNER);
-    sm.setDepositConfig(1e17, type(uint128).max); // 0.1 of the 18-dec token
-    token18.mint(address(sm), SWEEP_GAS * 1e12 + 10e18);
+  // ─── depositSubsidy: feed failure matrix (gas leg degrades to 0, never reverts) ───
 
-    // Same gas leg as the 6-dec case, scaled to the 18-dec token.
-    assertEq(sm.depositSubsidy(address(portal18), IERC20(address(token18)), 1e17), SWEEP_GAS * 1e12);
+  function test_GivenUnsetFeed_WhenDepositSubsidyQueried_ThenGasLegZero() external {
+    vm.fee(100 gwei);
+    _newSm(1_000_000, address(0));
+    _setDeposit(2 gwei, 2 * FEE, type(uint256).max);
+    _fund(10e6);
+
+    assertEq(_query(FEE), FEE); // minProfit − fee only
   }
 
-  // ─── depositSubsidy: budget rule (capped at balance) ───
+  function test_GivenStaleFeed_WhenDepositSubsidyQueried_ThenGasLegZero() external {
+    vm.warp(30 days);
+    feed.setAnswer(ETH_USD, block.timestamp - sm.PRICE_MAX_AGE() - 1);
+    vm.fee(100 gwei);
+    _newSm(1_000_000, address(feed));
+    _setDeposit(2 gwei, 2 * FEE, type(uint256).max);
+    _fund(300e6);
+
+    assertEq(_query(FEE), FEE);
+
+    feed.setAnswer(ETH_USD, block.timestamp - sm.PRICE_MAX_AGE());
+    assertEq(_query(FEE), 255e6 + FEE); // exactly at the age bound is still fresh
+  }
+
+  function test_GivenFutureTimestampFeed_WhenDepositSubsidyQueried_ThenGasLegZero() external {
+    feed.setAnswer(ETH_USD, block.timestamp + 1);
+    vm.fee(100 gwei);
+    _newSm(1_000_000, address(feed));
+    _setDeposit(2 gwei, 2 * FEE, type(uint256).max);
+    _fund(10e6);
+
+    assertEq(_query(FEE), FEE);
+  }
+
+  function test_GivenNonPositiveAnswer_WhenDepositSubsidyQueried_ThenGasLegZero() external {
+    vm.fee(100 gwei);
+    _newSm(1_000_000, address(feed));
+    _setDeposit(2 gwei, 2 * FEE, type(uint256).max);
+    _fund(10e6);
+
+    feed.setAnswer(0, block.timestamp);
+    assertEq(_query(FEE), FEE);
+
+    feed.setAnswer(-1, block.timestamp);
+    assertEq(_query(FEE), FEE);
+  }
+
+  function test_GivenRevertingFeed_WhenDepositSubsidyQueried_ThenGasLegZero() external {
+    feed.setReverting(true);
+    vm.fee(100 gwei);
+    _newSm(1_000_000, address(feed));
+    _setDeposit(2 gwei, 2 * FEE, type(uint256).max);
+    _fund(10e6);
+
+    assertEq(_query(FEE), FEE);
+  }
+
+  function test_GivenFeedWithoutCode_WhenDepositSubsidyQueried_ThenGasLegZero() external {
+    vm.fee(100 gwei);
+    _newSm(1_000_000, makeAddr("eoa-feed"));
+    _setDeposit(2 gwei, 2 * FEE, type(uint256).max);
+    _fund(10e6);
+
+    assertEq(_query(FEE), FEE);
+  }
+
+  // ─── depositSubsidy: budget rule (full-or-zero) ───
 
   function test_GivenBudgetExactlyMatches_WhenDepositSubsidyQueried_ThenFullReturned() external {
-    _setDeposit(2 * FEE, type(uint128).max); // gas leg off at the default zero basefee: deterministic subsidy = FEE
+    _setDeposit(0, 2 * FEE, type(uint256).max); // gas leg off on the fixture manager: deterministic subsidy = FEE
     _fund(FEE);
 
     assertEq(_query(FEE), FEE);
   }
 
-  function test_GivenBudgetOneShort_WhenDepositSubsidyQueried_ThenBalanceReturned() external {
-    _setDeposit(2 * FEE, type(uint128).max);
+  function test_GivenBudgetOneShort_WhenDepositSubsidyQueried_ThenZeroReturned() external {
+    _setDeposit(0, 2 * FEE, type(uint256).max);
     _fund(FEE - 1);
 
-    assertEq(_query(FEE), FEE - 1);
+    assertEq(_query(FEE), 0);
   }
 
   // ─── depositSubsidy: gates ───
@@ -396,14 +433,14 @@ contract SubsidyManagerTest is OxidePortalBase {
     sm.setProverConfig(_selector, _base, _bps, _max);
   }
 
-  /// @dev The price feed is an immutable, so varying it takes a fresh manager.
-  function _newSm(address _feed) internal {
-    sm = new SubsidyManager(OWNER, address(portal), AggregatorV3Interface(_feed));
+  /// @dev The gas-leg inputs (sweep gas, price feed) are immutables, so varying them takes a fresh manager.
+  function _newSm(uint256 _sweepGas, address _feed) internal {
+    sm = new SubsidyManager(OWNER, address(portal), _sweepGas, AggregatorV3Interface(_feed));
   }
 
-  function _setDeposit(uint128 _approximateMinProfit, uint128 _max) internal {
+  function _setDeposit(uint256 _priorityFee, uint256 _minProfit, uint256 _max) internal {
     vm.prank(OWNER);
-    sm.setDepositConfig(_approximateMinProfit, _max);
+    sm.setDepositConfig(_priorityFee, _minProfit, _max);
   }
 
   function _query(uint256 _fee) internal view returns (uint256) {

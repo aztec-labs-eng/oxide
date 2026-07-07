@@ -9,20 +9,29 @@ import type { PendingSIPASweepReason } from '../state/types.js';
 
 export interface DepositRewardDeps {
   publicClient: ViemPublicClient;
+  /** OxidePortal the Pool quotes the deposit subsidy against. */
   portal: EthAddress;
   /** Unset → subsidy 0 (read-only runs simulate without a manager). */
   subsidyManager?: EthAddress;
 }
 
+/** Reward a sweep would pay the relayer, denominated in the swept token. */
+export interface DepositReward {
+  token: EthAddress;
+  fee: bigint;
+  subsidy: bigint;
+  reward: bigint;
+}
+
 /**
- * Reward a sweep would pay the relayer, denominated in the swept token. The fee comes from that store — third-party
+ * Reward for sweeping `token` from a SIPA pinned to `depositFeeStore`. The fee comes from that store — third-party
  * stores can serve a different value than the canonical constant — and the subsidy from the configured manager.
  */
 export async function estimateDepositReward(
   deps: DepositRewardDeps,
   token: EthAddress,
   depositFeeStore: EthAddress,
-): Promise<bigint> {
+): Promise<DepositReward> {
   const fee = await deps.publicClient.readContract({
     address: depositFeeStore.toString(),
     abi: DepositFeeStoreAbi,
@@ -36,7 +45,7 @@ export async function estimateDepositReward(
     subsidy = await manager.depositSubsidy(deps.portal, token, fee);
   }
 
-  return fee + subsidy;
+  return { token, fee, subsidy, reward: fee + subsidy };
 }
 
 interface BaseEvaluateProfitParams {

@@ -21,7 +21,6 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {MockCertManager} from "@test/fixtures/MockCertManager.sol";
-import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {MockProofVerifier} from "@test/fixtures/MockProofVerifier.sol";
 import {MockInbox} from "@test/fixtures/MockInbox.sol";
 import {MockNitroValidator} from "@test/fixtures/MockNitroValidator.sol";
@@ -146,9 +145,8 @@ abstract contract OxidePortalBase is Test {
       RATE,
       GLOBAL_LIMIT
     );
-    // Foundry's default zero basefee keeps the deposit gas leg off; tests that price it set vm.fee.
-    subsidyManager =
-      new SubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8))));
+    // Zero sweep gas and no feed: the deposit gas leg stays off; tests that price it deploy their own manager.
+    subsidyManager = new SubsidyManager(OWNER, address(portal), 0, AggregatorV3Interface(address(0)));
 
     vm.prank(OWNER);
     pool.registerPortal(ITippedPortal(address(portal)));

@@ -29,6 +29,7 @@ export interface DepositSweepSubmitterDeps {
   store: StateStore;
   resolverReader: ResolverRegistryReader;
   registry: EthAddress;
+  /** OxidePortal the Pool quotes deposit subsidies against. */
   portal: EthAddress;
   /** Supported token swept from SIPAs (the Portal underlying). */
   token: EthAddress;
@@ -145,13 +146,12 @@ export class DepositSweepSubmitter {
     let gasLimit: bigint;
     try {
       gasLimit = await this.estimateGas(call, sender);
-    } catch (err) {
+    } catch {
       // Re-read: a concurrent sweep draining the balance is terminal; anything else is transient.
       if ((await this.readBalance(target.sipa)) === 0n) {
         await this.deleteTarget(target);
         summary.deleted++;
       } else {
-        this.log.debug(`sweep gas estimation failed for ${target.sipa}, deferring: ${errMessage(err)}`);
         await this.defer(target, undefined, summary);
       }
       return;
@@ -168,7 +168,7 @@ export class DepositSweepSubmitter {
           maxFeePerGasCap: this.deps.config.maxFeePerGas,
         });
       } else {
-        const reward = await estimateDepositReward(
+        const { reward } = await estimateDepositReward(
           {
             publicClient: this.deps.publicClient,
             portal: this.deps.portal,
@@ -271,14 +271,9 @@ export class DepositSweepSubmitter {
     await this.deps.store.deleteDepositTxLink({ sipa: target.sipa, token: target.token });
 
     if (isMinedSuccess(state)) {
+      await this.deleteTarget(target);
       summary.confirmed++;
-      // A nonzero balance means a top-up landed after the linked sweep; keep the target so it re-sweeps.
-      if ((await this.readBalance(target.sipa)) === 0n) {
-        await this.deleteTarget(target);
-        summary.deleted++;
-      } else {
-        await this.defer(target, undefined, summary);
-      }
+      summary.deleted++;
       return true;
     }
 

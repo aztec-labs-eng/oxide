@@ -27,7 +27,7 @@ describe('estimateDepositReward', () => {
   it('is the store fee alone when no subsidy manager is configured', async () => {
     const client = fakeClient({ fee: 100_000n });
     const reward = await estimateDepositReward({ publicClient: client, portal: PORTAL }, TOKEN, FEE_STORE);
-    expect(reward).toBe(100_000n);
+    expect(reward).toEqual({ token: TOKEN, fee: 100_000n, subsidy: 0n, reward: 100_000n });
   });
 
   it('adds the granted subsidy to the store fee', async () => {
@@ -37,7 +37,7 @@ describe('estimateDepositReward', () => {
       TOKEN,
       FEE_STORE,
     );
-    expect(reward).toBe(500_000n);
+    expect(reward).toEqual({ token: TOKEN, fee: 100_000n, subsidy: 400_000n, reward: 500_000n });
   });
 });
 
