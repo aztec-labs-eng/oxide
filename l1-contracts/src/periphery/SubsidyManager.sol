@@ -74,11 +74,11 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     require(address(_token) == address(TOKEN), Errors.SubsidyManager__WrongToken());
     DepositConfig memory cfg = $depositConfig;
 
-    // 1. First we compute how much does it cost in USD to sweep the deposit. SIPA_SWEEP_GAS prices the cheapest
-    // achievable sweep, so the subsidy never exceeds a self-sweeping relayer's real cost.
+    // 1. First we compute how much does it cost in USD to sweep the deposit. CHEAPEST_SIPA_SWEEP_GAS prices the
+    // cheapest achievable sweep, so the subsidy never exceeds a self-sweeping relayer's real cost.
     (, int256 usdPerEth,,,) = PRICE_FEED.latestRoundData();
     uint256 depositGasCostUsd =
-      (uint256(OxideConstants.SIPA_SWEEP_GAS) * block.basefee * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS)
+      (uint256(OxideConstants.CHEAPEST_SIPA_SWEEP_GAS) * block.basefee * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS)
       / (1e18 * 10 ** PRICE_FEED.decimals());
 
     // 2. Now we compute the subsidy

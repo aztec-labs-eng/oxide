@@ -121,14 +121,14 @@ contract PoolDepositTest is OxidePortalBase {
   }
 
   function test_realSubsidyManagerPaysGasPricedSubsidy() external {
-    // 0.4 gwei basefee with the 8-dec 2500e8 feed and 6-dec token makes the gas leg exactly SIPA_SWEEP_GAS;
+    // 0.4 gwei basefee with the 8-dec 2500e8 feed and 6-dec token makes the gas leg exactly CHEAPEST_SIPA_SWEEP_GAS;
     // +approximateMinProfit − fee cancels at equal values.
     vm.fee(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
     SubsidyManager sm = new SubsidyManager(OWNER, address(portal), aggregator);
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(fee), type(uint128).max);
-    uint256 subsidy = uint256(OxideConstants.SIPA_SWEEP_GAS);
+    uint256 subsidy = uint256(OxideConstants.CHEAPEST_SIPA_SWEEP_GAS);
     underlying.mint(address(sm), subsidy);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
