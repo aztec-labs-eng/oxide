@@ -42,7 +42,6 @@ pub struct InputNote {
     pub public_keys: PublicKeys,
     pub partial_address: PartialAddress,
     pub nhk_m: Scalar,
-    // `PublicKeys` contains only `tpk_m_hash` so we need to feed in the full point as well.
     pub owner_tpk_m: EmbeddedCurvePoint,
     // Signature constructed over the unique note hash and `l1_recipient` using `owner`'s `tsk_m` (usage of
     // `tsk_m` is arbitrary - we just needed to use some key from the `owner`'s address preimage). Acts as a

@@ -46,10 +46,8 @@ fn main(
     l2_recipient: AztecAddress,
     l2_recipient_public_keys: PublicKeys,
     l2_recipient_partial_address: PartialAddress,
-    // `PublicKeys` contains only `tpk_m_hash` so we need to feed in the full point as well
     l2_recipient_tpk_m: EmbeddedCurvePoint,
-    // Signature constructed over the message and `l1_recipient` using l`2_recipient`'s `tsk` (usage of `tsk` is
-    // arbitrary - we just needed to use some key from the `l2_recipient`s address preimage)
+    // Signature over the message, recipient, and tip under `l2_recipient`'s tagging secret.
     auth_signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
 ) -> pub Field {
     assert(processor_tip <= amount, "processor_tip exceeds refund amount");

@@ -651,7 +651,7 @@ export class TeeSignedData {
   toFields(): Fr[] {
     return [
       new Fr(this.domain),
-      new Fr(this.anchorBlockHash.toBuffer()),
+      this.anchorBlockHash.toFr(),
       this.tokenAddress.toField(),
       this.signedCommitment,
       ...this.requiredNullifiers,
@@ -744,7 +744,7 @@ export class TEEMetadata {
   }
 
   toFields(): Fr[] {
-    return [this.pubKeyXHi, this.pubKeyXLo, this.pubKeyYHi, this.pubKeyYLo, new Fr(this.anchorBlockHash.toBuffer())];
+    return [this.pubKeyXHi, this.pubKeyXLo, this.pubKeyYHi, this.pubKeyYLo, this.anchorBlockHash.toFr()];
   }
 }
 

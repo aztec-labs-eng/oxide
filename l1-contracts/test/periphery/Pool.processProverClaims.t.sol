@@ -285,6 +285,25 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
     pool.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
   }
 
+  function test_GivenOutboxPathTooShort_WhenProcessProverClaims_ThenReverts()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-prover-path-too-short")
+  {
+    (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(1 ether, 0xD3);
+    claim.path = new bytes32[](ProverClaimLib.EPOCH_OUT_HASH_TREE_HEIGHT - 1);
+
+    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
+    batch[0] = claim;
+
+    vm.expectRevert(
+      abi.encodeWithSelector(
+        PeripheryErrors.ProverClaim__PathTooShort.selector, claim.path.length, ProverClaimLib.EPOCH_OUT_HASH_TREE_HEIGHT
+      )
+    );
+    pool.processProverClaims(portal, subsidyManager, PROVER, batch, 0);
+  }
+
   function test_GivenUnprovenEpoch_WhenProcessProverClaims_ThenReverts()
     external
     givenPortalIsInitialized

@@ -41,6 +41,7 @@ library Errors {
 
   // ── ProverClaimLib ──
   error ProverClaim__UnprovenEpoch(uint256 epochNumber);
+  error ProverClaim__PathTooShort(uint256 pathLength, uint256 minimumPathLength);
   error ProverClaim__PathTooLong(uint256 pathLength);
   error ProverClaim__LeafIndexOutOfBounds(uint256 leafIndex, uint256 pathLength);
   error ProverClaim__CheckpointEpochMismatch(uint256 checkpointNumber, uint256 epochNumber);

@@ -47,7 +47,6 @@ fn main(
     l2_recipient: AztecAddress,
     l2_recipient_public_keys: PublicKeys,
     l2_recipient_partial_address: PartialAddress,
-    // `PublicKeys` contains only `tpk_m_hash` so we need to feed in the full point as well
     l2_recipient_tpk_m: EmbeddedCurvePoint,
     message_leaf_index: Field,
     message_membership_sibling_path: [Field; L1_TO_L2_MSG_TREE_HEIGHT],

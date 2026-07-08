@@ -26,10 +26,7 @@ use aztec::{
 
 global ASSERTED_NOTE_MSG_TYPE_ID: u64 = custom_msg_type_id(0);
 
-/// Field-compatible mirror of aztec-nr's `NoteValidationRequest`, whose fields are private. The
-/// discovery handler needs to read the discovered note's `packed_note`, `storage_slot` and `owner`
-/// to run the token's extra TEE-signature validation; we recover them by round-tripping the request
-/// through its serialization. The field layout must match `NoteValidationRequest` exactly.
+/// Serialization mirror of aztec-nr's private `NoteValidationRequest` fields used by note discovery.
 #[derive(Deserialize)]
 struct DiscoveredNote {
     contract_address: AztecAddress,
@@ -150,7 +147,6 @@ pub unconstrained fn note_handler(
             // Delete, will readd if valid.
             let note_validation_request = discovered_notes.pop();
 
-            // The request's fields are private in aztec-nr; recover them via the serialization mirror.
             let discovered = DiscoveredNote::deserialize(note_validation_request.serialize());
 
             let unpacked_note = AssertedNote::unpack(subarray(discovered.packed_note.storage(), 0));
