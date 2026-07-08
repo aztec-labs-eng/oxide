@@ -308,6 +308,45 @@ describe('SqliteStateStore', () => {
       await expect(store.listSIPASweepTriggers(SWEEP_TARGET)).resolves.toHaveLength(1);
     });
   });
+
+  it('blocks a SIPA and lists it, idempotently', async () => {
+    await withStore(async store => {
+      await expect(store.listBlockedSIPAs()).resolves.toHaveLength(0);
+
+      await store.blockSIPA(SIPA, 'non_compliant');
+      await store.blockSIPA(SIPA, 'non_compliant'); // second call is a no-op, not an error
+
+      const blocked = await store.listBlockedSIPAs();
+      expect(blocked.map(a => a.toString())).toEqual([SIPA.toString()]);
+    });
+  });
+
+  it('never creates or wakes a pending sweep for a blocked SIPA', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.blockSIPA(SIPA, 'non_compliant');
+
+      // Both a fresh insert and a wake-up upsert must no-op for a blocked SIPA, regardless of caller.
+      await store.upsertPendingSIPASweep({ sipa: SIPA, token: TOKEN });
+      await store.upsertPendingSIPASweep({ sipa: SIPA, token: TOKEN }, { wake: true });
+
+      await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
+    });
+  });
+
+  it('blocking a SIPA clears its existing pending sweeps across all tokens', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertPendingSIPASweep({ sipa: SIPA, token: TOKEN });
+      await store.upsertPendingSIPASweep({ sipa: SIPA, token: TOKEN_ALT });
+      await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(2);
+
+      await store.blockSIPA(SIPA, 'non_compliant');
+
+      await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
+      expect((await store.listBlockedSIPAs()).map(a => a.toString())).toEqual([SIPA.toString()]);
+    });
+  });
 });
 
 async function withStore(fn: (store: StateStore) => Promise<void>): Promise<void> {

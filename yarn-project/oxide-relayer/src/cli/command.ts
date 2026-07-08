@@ -1,6 +1,8 @@
 import { enumConfigHelper } from '@aztec/foundation/config';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
+import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
+
 import { Command } from 'commander';
 
 import {
@@ -120,6 +122,38 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     disableSubmission,
     depositSubmission,
     withdrawalSubsidyManager,
+    sanctionsScreening: toSanctionsScreeningConfig(opts),
+  };
+}
+
+/**
+ * Build the Predicate sanctions-screening config, or `undefined` when the feature is off. Screening is opt-in:
+ * it stays off unless a Predicate option is set, and once any is set the api key, verification hash, and chain
+ * are all required.
+ */
+function toSanctionsScreeningConfig(opts: CommanderRunOptions): PredicateScreenerConfig | undefined {
+  const { predicateApiKey, predicateVerificationHash, predicateChain, predicateBaseUrl, predicateTimeoutMs } = opts;
+  const configured =
+    predicateApiKey !== undefined ||
+    predicateVerificationHash !== undefined ||
+    predicateChain !== undefined ||
+    predicateBaseUrl !== undefined ||
+    predicateTimeoutMs !== undefined;
+  if (!configured) {
+    return undefined;
+  }
+  if (!predicateApiKey || !predicateVerificationHash || !predicateChain) {
+    throw new Error(
+      'sanctions screening requires --predicate-api-key, --predicate-verification-hash, and --predicate-chain ' +
+        '(or their OXIDE_RELAYER_PREDICATE_* env vars).',
+    );
+  }
+  return {
+    apiKey: predicateApiKey,
+    verificationHash: predicateVerificationHash,
+    chain: predicateChain,
+    baseUrl: predicateBaseUrl,
+    timeoutMs: predicateTimeoutMs,
   };
 }
 

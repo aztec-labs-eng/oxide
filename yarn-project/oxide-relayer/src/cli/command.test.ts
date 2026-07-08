@@ -203,6 +203,56 @@ describe('createCliProgram', () => {
     expect(config.depositSubmission.allowUnprofitable).toBe(true);
     expect(config.depositSubmission.maxAttempts).toBe(3);
   });
+
+  it('leaves sanctions screening off when no Predicate options are set', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(config.sanctionsScreening).toBeUndefined();
+  });
+
+  it('builds the sanctions screening config from Predicate flags', async () => {
+    const config = await parseRunConfig(
+      [
+        ...REQUIRED_ARGS,
+        '--predicate-api-key',
+        'secret-key',
+        '--predicate-verification-hash',
+        'x-managed-policy-abc',
+        '--predicate-chain',
+        'ethereum-mainnet',
+        '--predicate-base-url',
+        'https://staging.predicate.test',
+        '--predicate-timeout-ms',
+        '2000',
+      ],
+      {},
+    );
+    expect(config.sanctionsScreening).toEqual({
+      apiKey: 'secret-key',
+      verificationHash: 'x-managed-policy-abc',
+      chain: 'ethereum-mainnet',
+      baseUrl: 'https://staging.predicate.test',
+      timeoutMs: 2000,
+    });
+  });
+
+  it('builds the sanctions screening config from Predicate env vars', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS], {
+      OXIDE_RELAYER_PREDICATE_API_KEY: 'env-key',
+      OXIDE_RELAYER_PREDICATE_VERIFICATION_HASH: 'x-managed-policy-env',
+      OXIDE_RELAYER_PREDICATE_CHAIN: 'ethereum-sepolia',
+    });
+    expect(config.sanctionsScreening).toMatchObject({
+      apiKey: 'env-key',
+      verificationHash: 'x-managed-policy-env',
+      chain: 'ethereum-sepolia',
+    });
+  });
+
+  it('rejects a partial Predicate config', async () => {
+    await expect(
+      parseRunConfig([...REQUIRED_ARGS, '--predicate-verification-hash', 'x-managed-policy-abc'], {}),
+    ).rejects.toThrow(/predicate-api-key/);
+  });
 });
 
 async function parseRunConfig(args: readonly string[], env: NodeJS.ProcessEnv = {}): Promise<RunConfig> {

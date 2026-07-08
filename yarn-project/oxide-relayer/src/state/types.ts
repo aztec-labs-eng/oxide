@@ -11,7 +11,7 @@ export type JobStatus = (typeof JOB_STATUSES)[number];
 export type WithdrawalJobStatus = JobStatus;
 
 /** Last observed reason a SIPA sweep stayed pending after a retry check. */
-export const PENDING_SIPA_SWEEP_REASONS = ['unprofitable', 'gas_too_high'] as const;
+export const PENDING_SIPA_SWEEP_REASONS = ['unprofitable', 'gas_too_high', 'screening_error'] as const;
 export type PendingSIPASweepReason = (typeof PENDING_SIPA_SWEEP_REASONS)[number];
 
 /** Debug-only sources that can make a SIPA/token target worth rechecking. */
@@ -212,6 +212,8 @@ export interface StateStore extends IL1TxStore {
   listPendingSIPASweeps(filter?: PendingSIPASweepFilter): Promise<PendingSIPASweep[]>;
   updatePendingSIPASweepRetry(target: PendingSIPASweepTarget, retry: PendingSIPASweepRetry): Promise<boolean>;
   deletePendingSIPASweepsForTarget(target: PendingSIPASweepTarget): Promise<boolean>;
+  blockSIPA(sipa: EthAddress, reason?: string): Promise<void>;
+  listBlockedSIPAs(): Promise<EthAddress[]>;
   recordSIPASweepTrigger(trigger: SIPASweepTrigger): Promise<void>;
   listSIPASweepTriggers(target?: PendingSIPASweepTarget): Promise<SIPASweepTrigger[]>;
   upsertWithdrawalJob(job: WithdrawalJob): Promise<void>;

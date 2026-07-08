@@ -11,11 +11,9 @@ import {
 import {
   Binding,
   BuildProcessDataResult,
-  DecodedMessage,
   ObservedTx,
   PortalAdaptor,
   PortalConfig,
-  PortalContext,
   WithdrawalJob,
   portalId,
 } from './types.js';
@@ -26,7 +24,7 @@ export interface PortalJobBuilderOptions {
   node: AztecNode;
   portals: PortalConfig[];
   store: WithdrawalJobStore;
-  onError?: (error: unknown) => void | Promise<void>;
+  onError: (error: unknown) => void | Promise<void>;
   log?: Logger;
 }
 
@@ -34,6 +32,8 @@ export interface PortalJobBuilderOptions {
 export class PortalJobBuilder {
   private readonly adaptors = new Map<string, PortalAdaptor>();
   private readonly log: Logger;
+  // Once a discovery error is hit, stop accepting txs.
+  private stopped = false;
 
   constructor(private readonly options: PortalJobBuilderOptions) {
     for (const { context, adaptor } of options.portals) {
@@ -43,7 +43,15 @@ export class PortalJobBuilder {
     this.log = options.log ?? createLogger('atlatl:portal-job-builder');
   }
 
+  stop(): void {
+    this.stopped = true;
+  }
+
   async discoverJobs(blockNumber: BlockNumber, txs: ObservedTx[]): Promise<void> {
+    if (this.stopped) {
+      return;
+    }
+
     const existingJobs = await this.options.store.getJobs({ fromBlock: blockNumber, toBlock: blockNumber });
     if (existingJobs.length > 0) {
       this.log.debug(`Jobs already discovered for block ${blockNumber}`);
@@ -55,7 +63,7 @@ export class PortalJobBuilder {
       for (const tx of txs) {
         await Promise.all(
           this.options.portals.map(async ({ context, adaptor }) => {
-            const decodedMessages = await this.tryDecodeMessages(context, adaptor, tx);
+            const decodedMessages = await adaptor.decodeMessages(tx, context);
             if (decodedMessages.length) {
               const newJobs = decodedMessages.map(decoded => {
                 const messageHash = computeL2ToL1MessageHash({
@@ -89,31 +97,20 @@ export class PortalJobBuilder {
         await this.options.store.addJobs(jobs, /* throwIfExists */ true);
       }
     } catch (error) {
+      // Discovery failed unexpectedly. Stop accepting more txs, then surface the error so the
+      // processor can shut the pipeline down.
+      // TODO: Instead of stopping the processor, add a store to track unprocessed txs so they can be retried later.
+      this.stopped = true;
       this.log.error(`Error discovering jobs: ${error}`);
-      if (this.options.onError) {
-        await this.options.onError(error);
-      } else {
-        throw error;
-      }
-    }
-  }
-
-  private async tryDecodeMessages(
-    context: PortalContext,
-    adaptor: PortalAdaptor,
-    tx: ObservedTx,
-  ): Promise<DecodedMessage[]> {
-    try {
-      return await adaptor.decodeMessages(tx, context);
-    } catch (error) {
-      this.log.debug(`Error decoding messages: ${error}`);
-      // `decodeMessages` should only inspect data already contained in the observed tx plus static portal config.
-      // Throwing means this adaptor rejects the tx/messages permanently and a retry is not necessary.
-      return [];
+      await this.options.onError(error);
     }
   }
 
   async processDiscovered(): Promise<void> {
+    if (this.stopped) {
+      return;
+    }
+
     // When new blocks are added, re-process discovered jobs that previously couldn't be marked as proven because the
     // adaptor returned a 'retry' status.
     const lastProvenBlock = await this.options.node.getProvenBlockNumber();
@@ -126,6 +123,10 @@ export class PortalJobBuilder {
   }
 
   async processProven({ toBlock }: { toBlock: BlockNumber }): Promise<void> {
+    if (this.stopped) {
+      return;
+    }
+
     const jobs = await this.options.store.getJobs({ toBlock, statuses: ['discovered'] });
     if (jobs.length === 0) {
       return;
@@ -209,6 +210,10 @@ export class PortalJobBuilder {
   }
 
   async processPruned(blockNumber: BlockNumber): Promise<void> {
+    if (this.stopped) {
+      return;
+    }
+
     const jobs = await this.options.store.getJobs({ fromBlock: BlockNumber(blockNumber + 1) });
     if (jobs.length === 0) {
       return;
