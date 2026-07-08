@@ -38,7 +38,7 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 contract SubsidyManager is ISubsidyManager, Ownable {
   using SafeERC20 for IERC20;
 
-  // TODO: clean up the ambiguous naming here Config vs DepositConfig, _computeSubsidy etc.
+  // TODO(benesjan): clean up the ambiguous naming here Config vs DepositConfig, _computeSubsidy etc.
   struct Config {
     uint256 base;
     uint256 matchBps;
