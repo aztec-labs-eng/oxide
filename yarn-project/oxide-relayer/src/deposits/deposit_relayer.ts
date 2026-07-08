@@ -5,6 +5,7 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
+import { PredicateScreener, type PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
 import { OxidePortalContract } from '@oxide/l1-contracts';
 
 import type { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor';
@@ -36,6 +37,8 @@ export interface DepositRelayerConfig {
   resolverScope: ResolverScope;
   resolverAllowlist: EthAddress[];
   depositSubmission: DepositSubmissionConfig;
+  /** When set, a PredicateScreener is created and sweeps to non-compliant sipa/recovery addresses are forbidden. */
+  sanctionsScreening?: PredicateScreenerConfig;
   pollIntervalMs?: number;
   logger?: Logger;
 }
@@ -99,6 +102,8 @@ export class DepositRelayer {
       networkName: l1Net,
     });
 
+    const screener = config.sanctionsScreening ? new PredicateScreener(config.sanctionsScreening) : undefined;
+
     const submitter = new DepositSweepSubmitter({
       publicClient: config.publicClient,
       l1TxUtils: config.l1TxUtils,
@@ -111,6 +116,10 @@ export class DepositRelayer {
       priceOracle: config.priceOracle,
       chainId: config.chainId,
       config: config.depositSubmission,
+      isCompliant: screener
+        ? async ({ sipa, recoveryAddress }) =>
+            (await screener.isCompliant(sipa)) && (await screener.isCompliant(recoveryAddress))
+        : undefined,
     });
 
     const pollIntervalMs = config.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;

@@ -152,6 +152,7 @@ async function startDepositRelayer(
     resolverScope: config.resolverScope,
     resolverAllowlist: config.resolverAllowlist,
     depositSubmission: config.depositSubmission,
+    sanctionsScreening: config.sanctionsScreening,
   });
   depositRelayer.start();
   return depositRelayer;

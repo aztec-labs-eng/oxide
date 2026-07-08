@@ -11,6 +11,7 @@ import {
   BatchingPolicy,
   CachedUnitPriceOracleOptions,
   PoolGasModel,
+  PortalAdaptor,
   PortalConfig,
   PortalContext,
   PriceOracle,
@@ -20,8 +21,10 @@ import {
   WithdrawalProcessor,
 } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 
+import { PredicateScreener, PredicateScreenerConfig } from '../sanctions/predicate_screener.js';
 import { WithdrawalAdaptor } from './adaptor.js';
 import { gasModel } from './gas_model.js';
+import { SanctionsFilteringAdaptor } from './sanctions_filtering_adaptor.js';
 
 export interface OxideTippedWithdrawalProcessorConfig {
   node: AztecNode;
@@ -37,6 +40,8 @@ export interface OxideTippedWithdrawalProcessorConfig {
   poolGasModel?: Partial<PoolGasModel>;
   txSourceOptions?: TxSourceOptions;
   profitManagerOptions?: ProfitManagerOptions;
+  // When set, withdrawals to recipients failing the Predicate managed policy are screened out before batching.
+  sanctionsScreening?: PredicateScreenerConfig;
   onError?: (error: unknown) => void | Promise<void>;
 }
 
@@ -56,7 +61,11 @@ export class OxideTippedWithdrawalProcessor {
       subsidyManager: config.subsidyManagerAddress,
     };
 
-    const adaptor = new WithdrawalAdaptor(config.node, portalContract, rollup, config.teeSigner);
+    let adaptor: PortalAdaptor = new WithdrawalAdaptor(config.node, portalContract, rollup, config.teeSigner);
+    if (config.sanctionsScreening) {
+      const screener = new PredicateScreener(config.sanctionsScreening);
+      adaptor = new SanctionsFilteringAdaptor(adaptor, address => screener.isCompliant(address));
+    }
 
     const portalConfig: PortalConfig = {
       context,

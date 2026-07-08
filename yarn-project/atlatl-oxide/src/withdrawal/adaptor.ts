@@ -44,6 +44,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
         withdrawal.proverTip,
         withdrawal.randomness,
       ),
+      l1Recipient: withdrawal.l1Recipient,
       processorTip: withdrawal.processorTip,
       proverTip: withdrawal.proverTip,
       withdrawalIndex,

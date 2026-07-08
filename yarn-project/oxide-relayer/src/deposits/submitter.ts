@@ -35,6 +35,7 @@ export interface DepositSweepSubmitterDeps {
   priceOracle: PriceOracle;
   chainId: bigint;
   config: DepositSubmissionConfig;
+  isCompliant?: (input: { sipa: EthAddress; recoveryAddress: EthAddress }) => boolean | Promise<boolean>;
   logger?: Logger;
   /** Injectable clock for deterministic backoff in tests. */
   dateProvider?: DateProvider;
@@ -108,6 +109,23 @@ export class DepositSweepSubmitter {
       await this.deleteTarget(target);
       summary.deleted++;
       return;
+    }
+
+    if (this.deps.isCompliant) {
+      let compliant: boolean;
+      try {
+        compliant = await this.deps.isCompliant({ sipa: target.sipa, recoveryAddress: known.recoveryAddress });
+      } catch (err) {
+        this.log.warn(`compliance check failed for ${target.sipa}; deferring: ${errMessage(err)}`);
+        await this.defer(target, 'screening_error', summary);
+        return;
+      }
+      if (!compliant) {
+        this.log.warn(`blocking non-compliant SIPA ${target.sipa}`);
+        await this.deps.store.blockSIPA(target.sipa, 'non_compliant');
+        summary.deleted++;
+        return;
+      }
     }
 
     if (!pools.match(known.depositPool, known.depositFeeStore).inScope) {

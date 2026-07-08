@@ -44,6 +44,11 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_MULTICALL3',
   'OXIDE_RELAYER_SWEEP_RETRY_BACKOFF_MS',
   'OXIDE_RELAYER_SWEEP_MAX_ATTEMPTS',
+  'OXIDE_RELAYER_PREDICATE_API_KEY',
+  'OXIDE_RELAYER_PREDICATE_VERIFICATION_HASH',
+  'OXIDE_RELAYER_PREDICATE_CHAIN',
+  'OXIDE_RELAYER_PREDICATE_BASE_URL',
+  'OXIDE_RELAYER_PREDICATE_TIMEOUT_MS',
 ] as const;
 
 export type RelayerEnvVar = (typeof RELAYER_ENV_VARS)[number];
@@ -207,6 +212,32 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_RELAYER_SWEEP_MAX_ATTEMPTS',
     defaultValue: DEFAULT_SWEEP_MAX_ATTEMPTS,
     parseVal: value => parsePositiveInteger(value, 'sweep max attempts'),
+  },
+  {
+    flags: '--predicate-api-key <key>',
+    description: 'Predicate API key; setting it (with verification hash and chain) enables sanctions screening',
+    env: 'OXIDE_RELAYER_PREDICATE_API_KEY',
+  },
+  {
+    flags: '--predicate-verification-hash <hash>',
+    description: 'Predicate managed policy id sent as verification_hash',
+    env: 'OXIDE_RELAYER_PREDICATE_VERIFICATION_HASH',
+  },
+  {
+    flags: '--predicate-chain <name>',
+    description: 'Predicate chain name, e.g. ethereum-mainnet',
+    env: 'OXIDE_RELAYER_PREDICATE_CHAIN',
+  },
+  {
+    flags: '--predicate-base-url <url>',
+    description: 'Predicate API base URL (defaults to the public endpoint)',
+    env: 'OXIDE_RELAYER_PREDICATE_BASE_URL',
+  },
+  {
+    flags: '--predicate-timeout-ms <ms>',
+    description: 'per-request timeout for Predicate screening',
+    env: 'OXIDE_RELAYER_PREDICATE_TIMEOUT_MS',
+    parseVal: value => parsePositiveInteger(value, 'predicate timeout'),
   },
 ];
 

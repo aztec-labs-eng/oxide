@@ -15,7 +15,7 @@ import type { RelayerL1TxUtils } from '../l1_tx_utils.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { KnownSIPA, StateStore } from '../state/types.js';
-import { DepositSweepSubmitter } from './submitter.js';
+import { DepositSweepSubmitter, type DepositSweepSubmitterDeps } from './submitter.js';
 
 const TOKEN = EthAddress.random();
 const REGISTRY = EthAddress.random();
@@ -205,6 +205,7 @@ function makeSubmitter(
     config?: DepositSubmissionConfig;
     dateProvider?: ManualDateProvider;
     priceOracle?: PriceOracle;
+    isCompliant?: DepositSweepSubmitterDeps['isCompliant'];
     /** Run read-only: do not pass l1TxUtils/l1TxStore. */
     readOnly?: boolean;
   } = {},
@@ -222,6 +223,7 @@ function makeSubmitter(
     chainId: 1n,
     config: opts.config ?? makeConfig(),
     dateProvider: opts.dateProvider ?? new ManualDateProvider(NOW.getTime()),
+    isCompliant: opts.isCompliant,
   });
 }
 
@@ -561,6 +563,69 @@ describe('DepositSweepSubmitter', () => {
 
       await expect(store.getDepositTxLink(SWEEP_TARGET)).resolves.toBeUndefined();
       await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeDefined();
+    });
+  });
+
+  it('discards a non-compliant sweep and never broadcasts', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const l1 = fakeL1TxUtilsAndStore();
+
+      const summary = await makeSubmitter(store, { l1, isCompliant: () => false }).runOnce();
+
+      expect(summary.deleted).toBe(1);
+      expect(summary.submitted).toBe(0);
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
+      // A definitive non-compliant verdict is terminal: the target is removed and the SIPA is blocked so
+      // discovery never recreates it.
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
+      const blocked = await store.listBlockedSIPAs();
+      expect(blocked.map(a => a.toString())).toContain(SIPA.toString());
+    });
+  });
+
+  it('defers (keeps for retry) when the compliance check errors', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const l1 = fakeL1TxUtilsAndStore();
+      const isCompliant = () => {
+        throw new Error('screening API unavailable');
+      };
+
+      const summary = await makeSubmitter(store, { l1, isCompliant }).runOnce();
+
+      expect(summary.deferred).toBe(1);
+      expect(summary.deleted).toBe(0);
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
+      const target = await store.getPendingSIPASweep(SWEEP_TARGET);
+      expect(target?.lastReason).toBe('screening_error');
+      expect(target?.nextCheckAt).toBeDefined();
+    });
+  });
+
+  it('submits a compliant sweep', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const l1 = fakeL1TxUtilsAndStore();
+
+      const summary = await makeSubmitter(store, { l1, isCompliant: () => true }).runOnce();
+
+      expect(summary.submitted).toBe(1);
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('screens the sipa and recovery address of the target', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const isCompliant = jest.fn((_input: { sipa: EthAddress; recoveryAddress: EthAddress }) => true);
+
+      await makeSubmitter(store, { l1: fakeL1TxUtilsAndStore(), isCompliant }).runOnce();
+
+      expect(isCompliant).toHaveBeenCalledTimes(1);
+      const input = isCompliant.mock.calls[0][0];
+      expect(input.sipa.equals(SIPA)).toBe(true);
+      expect(input.recoveryAddress.equals(KNOWN_SIPA.recoveryAddress)).toBe(true);
     });
   });
 });
