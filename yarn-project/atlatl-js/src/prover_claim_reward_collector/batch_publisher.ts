@@ -4,7 +4,7 @@ import { Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
 
 import { PoolAbi } from '@oxide/l1-contracts';
-import { PoolContract, ProverClaim, toProverClaimArgs } from '@oxide/l1-contracts/pool.js';
+import { PoolContract, ProverClaim, RewardFloors, toProverClaimArgs } from '@oxide/l1-contracts/pool.js';
 
 import { type Hex, encodeFunctionData } from 'viem';
 
@@ -33,17 +33,17 @@ export class BatchPublisher {
     await this.queue.cancel();
   }
 
-  async publish(portal: ProverPortalConfig, claims: ProverClaim[], minProverReward: bigint): Promise<void> {
-    await this.queue.put(() => this.submit(portal, claims, minProverReward));
+  async publish(portal: ProverPortalConfig, claims: ProverClaim[], floors: RewardFloors): Promise<void> {
+    await this.queue.put(() => this.submit(portal, claims, floors));
   }
 
-  private async submit(portal: ProverPortalConfig, claims: ProverClaim[], minProverReward: bigint): Promise<void> {
+  private async submit(portal: ProverPortalConfig, claims: ProverClaim[], floors: RewardFloors): Promise<void> {
     const args = [
       portal.context.l1Portal.toString(),
       portal.context.subsidyManager.toString(),
       this.options.proverId.toString(),
       claims.map(toProverClaimArgs),
-      minProverReward,
+      floors,
     ] as const;
 
     const contract = this.options.pool.getContract();

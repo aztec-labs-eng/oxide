@@ -27,6 +27,22 @@ interface ISubsidyManager {
     view
     returns (uint256);
 
+  /// @notice Batch-level processor subsidy quoted after all operations have been processed.
+  function batchWithdrawalSubsidy(
+    address _portal,
+    ITippedPortal.RewardContext[] memory _contexts,
+    bool _allowingSkip,
+    address _rewardRecipient
+  ) external view returns (uint256);
+
+  /// @notice Batch-level prover subsidy quoted after all operations have been processed.
+  function batchProverSubsidy(
+    address _portal,
+    ITippedPortal.RewardContext[] memory _contexts,
+    bool _allowingSkip,
+    address _rewardRecipient
+  ) external view returns (uint256);
+
   /// @notice Extra subsidy to top up a deposit's relayer reward beyond the sender-funded `_fee`.
   function depositSubsidy(address _portal, IERC20 _token, uint256 _fee) external view returns (uint256);
 

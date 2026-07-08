@@ -4,15 +4,15 @@ pragma solidity >=0.8.27;
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
-import {SubsidyManager} from "@periphery/SubsidyManager.sol";
+import {CappedTipMatchSubsidyManager} from "@periphery/CappedTipMatchSubsidyManager.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxideTestERC20} from "@periphery/OxideTestERC20.sol";
 
 import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract SubsidyManagerTest is TEEPortalBase {
-  SubsidyManager internal sm;
+contract CappedTipMatchSubsidyManagerTest is TEEPortalBase {
+  CappedTipMatchSubsidyManager internal sm;
 
   bytes4 internal constant SELECTOR_A = 0x11111111;
   bytes4 internal constant SELECTOR_B = 0x22222222;
@@ -20,7 +20,7 @@ contract SubsidyManagerTest is TEEPortalBase {
 
   function setUp() public virtual override {
     super.setUp();
-    sm = SubsidyManager(address(subsidyManager));
+    sm = CappedTipMatchSubsidyManager(address(subsidyManager));
   }
 
   // ─── constructor ───
@@ -38,14 +38,14 @@ contract SubsidyManagerTest is TEEPortalBase {
 
   function test_GivenZeroOwner_WhenConstructed_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new SubsidyManager(address(0), address(portal));
+    new CappedTipMatchSubsidyManager(address(0), address(portal));
   }
 
   // ─── setProcessorConfig / setProverConfig ───
 
   function test_GivenOwner_WhenSetProcessorConfig_ThenStoresAndEmits() external {
     vm.expectEmit(true, true, true, true, address(sm));
-    emit SubsidyManager.ProcessorConfigSet(SELECTOR_A, 100, 200, 1000);
+    emit CappedTipMatchSubsidyManager.ProcessorConfigSet(SELECTOR_A, 100, 200, 1000);
 
     vm.prank(OWNER);
     sm.setProcessorConfig(SELECTOR_A, 100, 200, 1000);
@@ -58,7 +58,7 @@ contract SubsidyManagerTest is TEEPortalBase {
 
   function test_GivenOwner_WhenSetProverConfig_ThenStoresAndEmits() external {
     vm.expectEmit(true, true, true, true, address(sm));
-    emit SubsidyManager.ProverConfigSet(SELECTOR_A, 50, 300, 500);
+    emit CappedTipMatchSubsidyManager.ProverConfigSet(SELECTOR_A, 50, 300, 500);
 
     vm.prank(OWNER);
     sm.setProverConfig(SELECTOR_A, 50, 300, 500);
@@ -172,7 +172,7 @@ contract SubsidyManagerTest is TEEPortalBase {
     _setProcessor(SELECTOR_A, 100, 0, type(uint256).max);
     _fund(10_000);
 
-    vm.expectRevert(Errors.SubsidyManager__WrongPortal.selector);
+    vm.expectRevert(Errors.CappedTipMatchSubsidyManager__WrongPortal.selector);
     subsidyManager.withdrawalSubsidy(address(0xDEAD), _ctx(SELECTOR_A, 0), 0);
   }
 
@@ -180,7 +180,7 @@ contract SubsidyManagerTest is TEEPortalBase {
     _setProver(SELECTOR_A, 100, 0, type(uint256).max);
     _fund(10_000);
 
-    vm.expectRevert(Errors.SubsidyManager__WrongPortal.selector);
+    vm.expectRevert(Errors.CappedTipMatchSubsidyManager__WrongPortal.selector);
     subsidyManager.proverSubsidy(address(0xDEAD), _ctx(SELECTOR_A, 0), 0);
   }
 
@@ -199,7 +199,7 @@ contract SubsidyManagerTest is TEEPortalBase {
   function test_GivenNonPoolCaller_WhenReleaseCalled_ThenUnauthorizedPoolReverts() external {
     _fund(1000);
 
-    vm.expectRevert(Errors.SubsidyManager__UnauthorizedPool.selector);
+    vm.expectRevert(Errors.CappedTipMatchSubsidyManager__UnauthorizedPool.selector);
     subsidyManager.release(IERC20(address(underlying)), 100, RECIPIENT);
   }
 
@@ -207,7 +207,7 @@ contract SubsidyManagerTest is TEEPortalBase {
     OxideTestERC20 other = new OxideTestERC20("Other", "OT", address(this));
 
     vm.prank(address(pool));
-    vm.expectRevert(Errors.SubsidyManager__WrongToken.selector);
+    vm.expectRevert(Errors.CappedTipMatchSubsidyManager__WrongToken.selector);
     subsidyManager.release(IERC20(address(other)), 100, RECIPIENT);
   }
 
@@ -229,7 +229,13 @@ contract SubsidyManagerTest is TEEPortalBase {
 
   function _ctx(bytes4 _selector, uint256 _tip) internal pure returns (ITippedPortal.RewardContext memory) {
     return ITippedPortal.RewardContext({
-      operationSelector: _selector, epochNumber: 0, checkpointNumber: 0, messageLeafIndex: 0, tip: _tip
+      operationSelector: _selector,
+      epochNumber: 0,
+      checkpointNumber: 0,
+      messageLeafIndex: 0,
+      pathLength: 0,
+      tip: _tip,
+      policyData: ""
     });
   }
 }

@@ -29,13 +29,17 @@ import { resolveAztecWiring } from '../resolve_aztec_wiring.js';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
 const FORGE_SCRIPT = 'script/DeployPortal.s.sol:DeployPortal';
+/** The fixed-profit subsidy manager, deployed + configured after the portal and bound to it. */
+const SUBSIDY_MANAGER_SCRIPT =
+  'script/DeployTEEPortalFixedProfitSubsidyManager.s.sol:DeployTEEPortalFixedProfitSubsidyManager';
 /** Where DeployPortal.s.sol writes its address manifest (relative to L1_DIR). */
 const MANIFEST_REL = 'out/oxide-deploy-manifest.json';
+/** Where DeployTEEPortalFixedProfitSubsidyManager.s.sol writes its address manifest (relative to L1_DIR). */
+const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 
 interface DeployManifest {
   portal: string;
   pool: string;
-  subsidyManager: string;
   frozenNotes: string;
   frozenDeposit: string;
   unprocessedDeposit: string;
@@ -112,7 +116,8 @@ export async function run(opts?: StepOpts): Promise<void> {
       stdio: 'inherit',
     });
     console.error(
-      '--plan: would broadcast DeployPortal, then record portal + verifiers + wiring. No txs, no SSM writes.',
+      '--plan: would broadcast DeployPortal then DeployTEEPortalFixedProfitSubsidyManager (fixed-profit, bound to the portal), ' +
+        'and record portal + subsidy manager + verifiers + wiring. No txs, no SSM writes.',
     );
     return;
   }
@@ -141,28 +146,38 @@ export async function run(opts?: StepOpts): Promise<void> {
       }
     }
 
-    console.error('== Broadcast ==');
-    execFileSync(
-      'forge',
-      [
-        'script',
-        FORGE_SCRIPT,
-        '--rpc-url',
-        'l1',
-        '--keystore',
-        ks.keystoreFile,
-        '--password-file',
-        ks.passwordFile,
-        '--broadcast',
-      ],
-      { cwd: L1_DIR, env: forgeEnv, stdio: 'inherit' },
-    );
+    const broadcastArgs = (script: string, env: NodeJS.ProcessEnv) =>
+      execFileSync(
+        'forge',
+        [
+          'script',
+          script,
+          '--rpc-url',
+          'l1',
+          '--keystore',
+          ks.keystoreFile,
+          '--password-file',
+          ks.passwordFile,
+          '--broadcast',
+        ],
+        { cwd: L1_DIR, env, stdio: 'inherit' },
+      );
 
+    console.error('== Broadcast: portal ==');
+    broadcastArgs(FORGE_SCRIPT, forgeEnv);
     const manifest = readManifest();
+
+    console.error('== Broadcast: fixed-profit subsidy manager ==');
+    broadcastArgs(SUBSIDY_MANAGER_SCRIPT, {
+      ...forgeEnv,
+      OXIDE_PORTAL: manifest.portal,
+      OXIDE_SUBSIDY_MANAGER_MANIFEST_PATH: SUBSIDY_MANAGER_MANIFEST_REL,
+    });
+    const subsidyManager = readSubsidyManager();
 
     await state.setPortal(manifest.portal);
     await state.setPool(manifest.pool);
-    await state.setSubsidyManager(manifest.subsidyManager);
+    await state.setSubsidyManager(subsidyManager);
     await state.setVerifiers({
       frozenNotes: manifest.frozenNotes,
       frozenDeposit: manifest.frozenDeposit,
@@ -173,13 +188,13 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.setAztecWiring(wiring);
 
     console.error(
-      `\nL1 tuple deployed for '${version}': portal=${manifest.portal} ` +
+      `\nL1 tuple deployed for '${version}': portal=${manifest.portal} subsidyManager=${subsidyManager} ` +
         `frozenNotes=${manifest.frozenNotes} frozenDeposit=${manifest.frozenDeposit} ` +
         `unprocessedDeposit=${manifest.unprocessedDeposit}`,
     );
 
     if (etherscanKey && chainId !== '31337') {
-      verifyContracts(forgeEnv, chainId, manifest);
+      verifyContracts(forgeEnv, chainId, manifest, subsidyManager);
     } else {
       console.error('No Etherscan key or local dev chain — skipping source verification.');
     }
@@ -206,14 +221,7 @@ function readManifest(): DeployManifest {
   } catch (err: unknown) {
     throw new Error(`could not read deploy manifest at ${manifestPath}: ${(err as Error).message}`);
   }
-  for (const field of [
-    'portal',
-    'pool',
-    'subsidyManager',
-    'frozenNotes',
-    'frozenDeposit',
-    'unprocessedDeposit',
-  ] as const) {
+  for (const field of ['portal', 'pool', 'frozenNotes', 'frozenDeposit', 'unprocessedDeposit'] as const) {
     if (!parsed[field] || !/^0x[0-9a-fA-F]{40}$/.test(parsed[field]!)) {
       throw new Error(`deploy manifest ${manifestPath} missing/invalid '${field}': ${parsed[field]}`);
     }
@@ -221,11 +229,32 @@ function readManifest(): DeployManifest {
   return parsed as DeployManifest;
 }
 
+/** Read the fixed-profit subsidy manager address DeployTEEPortalFixedProfitSubsidyManager.s.sol wrote. */
+function readSubsidyManager(): string {
+  const manifestPath = path.join(L1_DIR, SUBSIDY_MANAGER_MANIFEST_REL);
+  let subsidyManager: string | undefined;
+  try {
+    subsidyManager = (JSON.parse(readFileSync(manifestPath, 'utf8')) as { subsidyManager?: string }).subsidyManager;
+  } catch (err: unknown) {
+    throw new Error(`could not read subsidy-manager manifest at ${manifestPath}: ${(err as Error).message}`);
+  }
+  if (!subsidyManager || !/^0x[0-9a-fA-F]{40}$/.test(subsidyManager)) {
+    throw new Error(`subsidy-manager manifest ${manifestPath} missing/invalid 'subsidyManager': ${subsidyManager}`);
+  }
+  return subsidyManager;
+}
+
 /** Best-effort explorer verification — non-fatal; re-run the step to retry. */
-function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest: DeployManifest): void {
+function verifyContracts(
+  forgeEnv: NodeJS.ProcessEnv,
+  chainId: string,
+  manifest: DeployManifest,
+  subsidyManager: string,
+): void {
   console.error('== Verify (best-effort; re-run this step to retry) ==');
   const targets: Array<[string, string]> = [
     [manifest.portal, 'src/core/TEEPortal.sol:TEEPortal'],
+    [subsidyManager, 'src/periphery/TEEPortalFixedProfitSubsidyManager.sol:TEEPortalFixedProfitSubsidyManager'],
     [manifest.frozenNotes, 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
     [manifest.frozenDeposit, 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],
     [manifest.unprocessedDeposit, 'src/generated/UnprocessedDepositRefundVerifier.sol:HonkVerifier'],

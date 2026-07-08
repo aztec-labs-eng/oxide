@@ -1,0 +1,1078 @@
+// SPDX-License-Identifier: Apache-2.0
+pragma solidity >=0.8.27;
+
+import {Ownable} from "@oz/access/Ownable.sol";
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+
+import {TEEPortalFixedProfitSubsidyManager} from "@periphery/TEEPortalFixedProfitSubsidyManager.sol";
+import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
+import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
+
+import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {Errors} from "@periphery/Errors.sol";
+
+contract TEEPortalFixedProfitSubsidyManagerTest is TEEPortalBase {
+  TEEPortalFixedProfitSubsidyManager internal fm;
+
+  bytes4 internal constant SELECTOR_A = 0x11111111;
+  bytes4 internal constant SELECTOR_B = 0x22222222;
+  address internal constant SOME_RECIPIENT = address(0xB0B);
+  /// @dev Reward recipient with a warm (non-zero) token balance, so the reward-recipient cold-balance
+  ///      premium is not charged; the zero-balance case is exercised in its own test.
+  address internal constant REWARD_RECIPIENT = address(0x9E);
+
+  /// @dev A "reasonable" gas-price ceiling of 10 gwei/gas.
+  uint256 internal constant CEILING_WEI = 10 gwei;
+  /// @dev Stub oracle: 1 ETH == 3000 tokens, with 18-decimal token, so 1 ETH == 3000e18 token-wei.
+  uint256 internal constant TOKEN_WEI_PER_ETH = 3000e18;
+
+  function setUp() public virtual override {
+    super.setUp();
+    fm = new TEEPortalFixedProfitSubsidyManager(OWNER, address(portal));
+    vm.startPrank(OWNER);
+    fm.setGasPriceCeilingWei(CEILING_WEI);
+    fm.setTokenWeiPerEth(TOKEN_WEI_PER_ETH);
+    vm.stopPrank();
+    underlying.mint(address(fm), 1_000_000 ether);
+    underlying.mint(REWARD_RECIPIENT, 1 ether);
+  }
+
+  // ─── constructor ───
+
+  function test_GivenConstructed_ThenImmutablesDerivedFromPortal() external view {
+    assertEq(fm.PORTAL(), address(portal));
+    assertEq(fm.POOL(), address(pool));
+    assertEq(address(fm.TOKEN()), address(underlying));
+    assertEq(fm.owner(), OWNER);
+  }
+
+  function test_GivenZeroOwner_WhenConstructed_ThenReverts() external {
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
+    new TEEPortalFixedProfitSubsidyManager(address(0), address(portal));
+  }
+
+  // ─── setters ───
+
+  function test_GivenNonOwner_WhenSetProcessorGasModel_ThenReverts() external {
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
+    fm.setProcessorGasModel(SELECTOR_A, _opGas(0, 0));
+  }
+
+  function test_GivenNonOwner_WhenSetProverGasModel_ThenReverts() external {
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
+    fm.setProverGasModel(SELECTOR_A, _opGas(0, 0));
+  }
+
+  function test_GivenNonOwner_WhenSetProcessorConfig_ThenReverts() external {
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
+    fm.setProcessorConfig(SELECTOR_A, _opCfg(0, 0));
+  }
+
+  function test_GivenNonOwner_WhenSetProverConfig_ThenReverts() external {
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
+    fm.setProverConfig(SELECTOR_A, _opCfg(0, 0));
+  }
+
+  function test_GivenNonOwner_WhenSetGasPriceCeiling_ThenReverts() external {
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
+    fm.setGasPriceCeilingWei(1);
+  }
+
+  function test_GivenNonOwner_WhenSetTokenWeiPerEth_ThenReverts() external {
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
+    fm.setTokenWeiPerEth(1);
+  }
+
+  function test_GivenNonOwner_WhenSetGasModel_ThenReverts() external {
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
+    fm.setGasModel(_model(0, 0, 0, 0, 0));
+  }
+
+  function test_GivenOwner_WhenSetProcessorGasModel_ThenStoresAndEmits() external {
+    TEEPortalFixedProfitSubsidyManager.OperationGasModel memory expected = _opGas(100_000, 640);
+    vm.expectEmit(true, true, true, true, address(fm));
+    emit TEEPortalFixedProfitSubsidyManager.ProcessorGasModelSet(SELECTOR_A, expected);
+    vm.prank(OWNER);
+    fm.setProcessorGasModel(SELECTOR_A, expected);
+
+    (uint256 baseGas, uint256 baseCalldataGas) = fm.$processorGasModel(SELECTOR_A);
+    assertEq(baseGas, 100_000);
+    assertEq(baseCalldataGas, 640);
+  }
+
+  function test_GivenOwner_WhenSetProcessorConfig_ThenStoresAndEmits() external {
+    TEEPortalFixedProfitSubsidyManager.OperationConfig memory expected = _opCfg(5 ether, 1 ether);
+    vm.expectEmit(true, true, true, true, address(fm));
+    emit TEEPortalFixedProfitSubsidyManager.ProcessorConfigSet(SELECTOR_A, expected);
+    vm.prank(OWNER);
+    fm.setProcessorConfig(SELECTOR_A, expected);
+
+    (uint256 profit, uint256 maxSub) = fm.$processorConfig(SELECTOR_A);
+    assertEq(profit, 5 ether);
+    assertEq(maxSub, 1 ether);
+  }
+
+  function test_GivenOwner_WhenSetGasModel_ThenStoresAndEmits() external {
+    TEEPortalFixedProfitSubsidyManager.GasModel memory expected = _model(47_000, 31_000, 250, 17_100, 3000);
+    vm.expectEmit(true, true, true, true, address(fm));
+    emit TEEPortalFixedProfitSubsidyManager.GasModelSet(expected);
+    vm.prank(OWNER);
+    fm.setGasModel(expected);
+
+    // `_model` maps its single processor base onto both the strict and allowingSkip fields; the prover rail
+    // is strict-only.
+    TEEPortalFixedProfitSubsidyManager.GasModel memory m = fm.getGasModel();
+    assertEq(m.processorStrictBatchBaseGas, 47_000);
+    assertEq(m.processorSkipBatchBaseGas, 47_000);
+    assertEq(m.proverStrictBatchBaseGas, 31_000);
+    assertEq(m.processorStrictPerItemGas, 0);
+    assertEq(m.processorSkipPerItemGas, 0);
+    assertEq(m.proverStrictPerItemGas, 0);
+    assertEq(m.pathStepGas, 250);
+    assertEq(m.zeroBalanceRecipientGasPremium, 17_100);
+    assertEq(m.perFrozenNoteGas, 3000);
+    assertEq(m.releaseTipGas, 0);
+    assertEq(m.proverReleaseTipGasPremium, 0);
+    assertEq(m.outboxConsumeGasPremium, 0);
+    assertEq(m.processorColdStartGasPremium, 0);
+    assertEq(m.proverColdStartGasPremium, 0);
+  }
+
+  function test_GivenNonOwner_WhenSetCalldataGasModel_ThenReverts() external {
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
+    fm.setCalldataGasModel(_calldataGasModel(0, 0, 0, 0, 0, 0));
+  }
+
+  function test_GivenOwner_WhenSetCalldataGasModel_ThenStoresAndEmits() external {
+    TEEPortalFixedProfitSubsidyManager.CalldataGasModel memory expected = _calldataGasModel(320, 260, 200, 160, 32, 96);
+    vm.expectEmit(true, true, true, true, address(fm));
+    emit TEEPortalFixedProfitSubsidyManager.CalldataGasModelSet(expected);
+    vm.prank(OWNER);
+    fm.setCalldataGasModel(expected);
+
+    (
+      uint256 procBatchBaseCalldataGas,
+      uint256 provBatchBaseCalldataGas,
+      uint256 perWithdrawalCalldataGas,
+      uint256 perProverClaimCalldataGas,
+      uint256 perPathStepCalldataGas,
+      uint256 perFrozenNoteCalldataGas
+    ) = fm.$calldataGasModel();
+    assertEq(procBatchBaseCalldataGas, 320);
+    assertEq(provBatchBaseCalldataGas, 260);
+    assertEq(perWithdrawalCalldataGas, 200);
+    assertEq(perProverClaimCalldataGas, 160);
+    assertEq(perPathStepCalldataGas, 32);
+    assertEq(perFrozenNoteCalldataGas, 96);
+  }
+
+  // ─── per-op hooks always return zero ───
+
+  function test_PerOpProcessorSubsidyAlwaysZero() external {
+    _setProcessor(SELECTOR_A, _cfg(100_000, 5 ether, 10 ether));
+    _setModel(_model(0, 0, 200, 17_100, 0));
+    vm.txGasPrice(CEILING_WEI);
+    uint256 s = fm.withdrawalSubsidy(address(portal), _ctx(SELECTOR_A, 0, SOME_RECIPIENT, 20), 0);
+    assertEq(s, 0);
+  }
+
+  function test_PerOpProverSubsidyAlwaysZero() external {
+    _setProver(SELECTOR_A, _cfg(100_000, 5 ether, 10 ether));
+    _setModel(_model(0, 0, 200, 17_100, 0));
+    vm.txGasPrice(CEILING_WEI);
+    uint256 s = fm.proverSubsidy(address(portal), _ctx(SELECTOR_A, 0, SOME_RECIPIENT, 20), 0);
+    assertEq(s, 0);
+  }
+
+  // ─── batch quoting: gas cost breakdown ───
+
+  function test_GivenZeroConfig_WhenBatchWithdrawalQueried_ThenZero() external view {
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 0);
+  }
+
+  function test_GivenPerOpFixedGas_WhenBatchWithdrawalQueried_ThenPricesGas() external {
+    // 100k per op * 2 ops = 200k gas.
+    _setProcessor(SELECTOR_A, _cfg(100_000, 0, 1000 ether));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](2);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    ctxs[1] = _ctx(SELECTOR_A, 0, address(0), 0);
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      200_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  function test_GivenBatchBaseGas_WhenBatchWithdrawalQueried_ThenAddsBatchOverhead() external {
+    _setProcessor(SELECTOR_A, _cfg(100_000, 0, 1000 ether));
+    _setModel(_model(47_000, 0, 0, 0, 0));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](2);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    ctxs[1] = _ctx(SELECTOR_A, 0, address(0), 0);
+    // 47k batch + 2 * 100k per-op = 247k
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      247_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  // ─── strict vs allowingSkip base gas selection ───
+
+  function test_GivenWithdrawalBatch_WhenAllowingSkipFlagSet_ThenPicksMatchingProcessorBase() external {
+    // Distinct strict / skip processor bases; the per-op config only lifts the subsidy cap (zero gas
+    // and profit) so the batch base is the sole gas term.
+    _setProcessor(SELECTOR_A, _cfg(0, 0, 1000 ether));
+    _setModel(_modelBases(47_000, 60_000, 0));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      47_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, true, REWARD_RECIPIENT),
+      60_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  function test_GivenProverBatch_ThenUsesStrictBaseAndRejectsAllowingSkip() external {
+    // The prover rail only supports the strict `processProverClaims` entrypoint; the `AllowingSkip` path is
+    // rejected so a failed claim can't let a partial prover batch draw subsidy. The skip base is never used.
+    _setProver(SELECTOR_A, _cfg(0, 0, 1000 ether));
+    _setModel(_modelBases(0, 0, 31_000));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctxProver(SELECTOR_A, 0, 0);
+    assertEq(
+      fm.batchProverSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 31_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+    vm.expectRevert(Errors.TEEPortalFixedProfitSubsidyManager__ProverAllowingSkipUnsupported.selector);
+    fm.batchProverSubsidy(address(portal), ctxs, true, REWARD_RECIPIENT);
+  }
+
+  // ─── per-item Pool loop gas ───
+
+  function test_GivenProcessorPerItemGas_WhenBatchWithdrawalQueried_ThenPicksMatchingPerItem() external {
+    // Distinct strict / skip processor per-item gas; the flag selects which is charged once per op.
+    _setProcessor(SELECTOR_A, _cfg(100_000, 0, 1000 ether));
+    TEEPortalFixedProfitSubsidyManager.GasModel memory m = _model(0, 0, 0, 0, 0);
+    m.processorStrictPerItemGas = 7000;
+    m.processorSkipPerItemGas = 9000;
+    _setModel(m);
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](2);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    ctxs[1] = _ctx(SELECTOR_A, 0, address(0), 0);
+    // strict: 2 * (100k Portal op + 7k Pool per-item) = 214k
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      214_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+    // skip: 2 * (100k + 9k) = 218k
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, true, REWARD_RECIPIENT),
+      218_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  function test_GivenProverPerItemGas_WhenBatchProverQueried_ThenChargedPerItem() external {
+    _setProver(SELECTOR_A, _cfg(50_000, 0, 1000 ether));
+    TEEPortalFixedProfitSubsidyManager.GasModel memory m = _model(0, 0, 0, 0, 0);
+    m.proverStrictPerItemGas = 5000;
+    _setModel(m);
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](2);
+    ctxs[0] = _ctxProver(SELECTOR_A, 0, 0);
+    ctxs[1] = _ctxProver(SELECTOR_A, 0, 0);
+    // 2 * (50k Portal op + 5k Pool per-item) = 110k
+    assertEq(
+      fm.batchProverSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      110_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  // ─── release-tip gas ───
+
+  function test_GivenReleaseTipGas_WhenBatchQueried_ThenChargedOnlyWhenTipNonZero() external {
+    // Only the batch base + releaseTipGas participate: per-op gas and calldata are zero.
+    _setProcessor(SELECTOR_A, _cfg(0, 1 ether, 1000 ether));
+    TEEPortalFixedProfitSubsidyManager.GasModel memory m = _model(0, 0, 0, 0, 0);
+    m.releaseTipGas = 5000;
+    _setModel(m);
+    vm.txGasPrice(CEILING_WEI);
+
+    // Zero tip → no Portal release → no gas cost → subsidy is exactly the fixed profit.
+    ITippedPortal.RewardContext[] memory zeroTip = new ITippedPortal.RewardContext[](1);
+    zeroTip[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), zeroTip, false, REWARD_RECIPIENT), 1 ether);
+
+    // Non-zero tip → releaseTipGas priced in; the tip is then credited against the required payout.
+    uint256 releaseCost = 5000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18;
+    ITippedPortal.RewardContext[] memory withTip = new ITippedPortal.RewardContext[](1);
+    withTip[0] = _ctx(SELECTOR_A, 0.1 ether, address(0), 0);
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), withTip, false, REWARD_RECIPIENT), 1 ether + releaseCost - 0.1 ether
+    );
+  }
+
+  function test_GivenProverReleaseTipPremium_WhenBatchProverQueried_ThenChargedOnlyOnProverRailWithTip() external {
+    // The prover rail's tip release finds the Portal escrow slot cold (the processor rail warms it via
+    // in-call transfers), so it pays a premium over releaseTipGas — added only on the prover rail, and
+    // only when the summed tip is non-zero.
+    _setProcessor(SELECTOR_A, _cfg(0, 1 ether, 1000 ether));
+    _setProver(SELECTOR_A, _cfg(0, 1 ether, 1000 ether));
+    TEEPortalFixedProfitSubsidyManager.GasModel memory m = _model(0, 0, 0, 0, 0);
+    m.releaseTipGas = 5000;
+    m.proverReleaseTipGasPremium = 3000;
+    _setModel(m);
+    vm.txGasPrice(CEILING_WEI);
+
+    // Processor rail with a tip: only releaseTipGas, no prover premium.
+    uint256 releaseCost = 5000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18;
+    ITippedPortal.RewardContext[] memory procTip = new ITippedPortal.RewardContext[](1);
+    procTip[0] = _ctx(SELECTOR_A, 0.1 ether, address(0), 0);
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), procTip, false, REWARD_RECIPIENT), 1 ether + releaseCost - 0.1 ether
+    );
+
+    // Prover rail with a tip: releaseTipGas + the escrow-cold premium.
+    uint256 proverReleaseCost = (5000 + 3000) * 10 gwei * TOKEN_WEI_PER_ETH / 1e18;
+    ITippedPortal.RewardContext[] memory provTip = new ITippedPortal.RewardContext[](1);
+    provTip[0] = _ctxProver(SELECTOR_A, 0.1 ether, 0);
+    assertEq(
+      fm.batchProverSubsidy(address(portal), provTip, false, REWARD_RECIPIENT), 1 ether + proverReleaseCost - 0.1 ether
+    );
+
+    // Prover rail with zero tip: no tip release, so no premium (the always-warm subsidy release is base).
+    ITippedPortal.RewardContext[] memory provNoTip = new ITippedPortal.RewardContext[](1);
+    provNoTip[0] = _ctxProver(SELECTOR_A, 0, 0);
+    assertEq(fm.batchProverSubsidy(address(portal), provNoTip, false, REWARD_RECIPIENT), 1 ether);
+  }
+
+  function test_GivenZeroBalanceRewardRecipient_WhenBatchQueried_ThenAddsPremiumOncePerBatch() external {
+    // Only the reward-recipient premium participates: base / per-op / tip-release all zero, and the
+    // withdrawal recipient is funded so the per-op zero-balance premium does not fire.
+    _setProcessor(SELECTOR_A, _cfg(0, 1 ether, 1000 ether));
+    TEEPortalFixedProfitSubsidyManager.GasModel memory m = _model(0, 0, 0, 19_900, 0);
+    _setModel(m);
+    vm.txGasPrice(CEILING_WEI);
+
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](2);
+    ctxs[0] = _ctx(SELECTOR_A, 0, REWARD_RECIPIENT, 0);
+    ctxs[1] = _ctx(SELECTOR_A, 0, REWARD_RECIPIENT, 0);
+
+    // Warm reward recipient → no premium → subsidy is just the summed fixed profit (2 * 1 ether).
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 2 ether);
+
+    // Zero-balance reward recipient → the premium is added once for the whole batch, not per op.
+    uint256 premiumCost = 19_900 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18;
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, address(0xC0FFEE01)), 2 ether + premiumCost);
+  }
+
+  function test_GivenPathLength_WhenBatchProverQueried_ThenAddsPathStepGas() external {
+    // 50k fixed + 200 * 20 path = 54k per op.
+    _setProver(SELECTOR_A, _cfg(50_000, 0, 1000 ether));
+    _setModel(_model(0, 0, 200, 0, 0));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 20);
+    assertEq(
+      fm.batchProverSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 54_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  function test_GivenZeroBalanceRecipient_WhenBatchWithdrawalQueried_ThenAddsZeroBalancePremium() external {
+    // Post-batch balance equals what the batch sent → the recipient held zero before → SSTORE premium applies.
+    _setProcessor(SELECTOR_A, _cfg(100_000, 0, 1000 ether));
+    _setModel(_model(0, 0, 0, 17_100, 0));
+    vm.txGasPrice(CEILING_WEI);
+    address recipient = address(0xBEEF);
+    underlying.mint(recipient, 5 ether);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctxWithAmount(SELECTOR_A, 0, recipient, 5 ether, 0);
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      117_100 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  function test_GivenNonZeroBalanceRecipient_WhenBatchWithdrawalQueried_ThenNoZeroBalancePremium() external {
+    // Post-batch balance exceeds what the batch sent → the recipient already held a balance → no premium.
+    _setProcessor(SELECTOR_A, _cfg(100_000, 0, 1000 ether));
+    _setModel(_model(0, 0, 0, 17_100, 0));
+    vm.txGasPrice(CEILING_WEI);
+    address recipient = address(0xBEEF);
+    underlying.mint(recipient, 8 ether);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctxWithAmount(SELECTOR_A, 0, recipient, 5 ether, 0);
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      100_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  function test_GivenManyRecipientsMixedBalances_WhenBatchWithdrawalQueried_ThenPremiumPerZeroBefore() external {
+    // Distinct recipients (the batch invariant): the premium is charged per recipient whose balance equals
+    // what its op sent.
+    //   rA (zero-before): sent 4, holds 4 → premium
+    //   rB (zero-before): sent 5, holds 5 → premium
+    //   rC (had balance): sent 3, holds 6 → no premium
+    // Expected: 3 ops * 100k base + 2 premiums.
+    _setProcessor(SELECTOR_A, _cfg(100_000, 0, 1000 ether));
+    _setModel(_model(0, 0, 0, 17_100, 0));
+    vm.txGasPrice(CEILING_WEI);
+    address rA = address(0xBEEF01);
+    address rB = address(0xBEEF02);
+    address rC = address(0xBEEF03);
+    underlying.mint(rA, 4 ether);
+    underlying.mint(rB, 5 ether);
+    underlying.mint(rC, 6 ether);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](3);
+    ctxs[0] = _ctxWithAmount(SELECTOR_A, 0, rA, 4 ether, 0);
+    ctxs[1] = _ctxWithAmount(SELECTOR_A, 0, rB, 5 ether, 0);
+    ctxs[2] = _ctxWithAmount(SELECTOR_A, 0, rC, 3 ether, 0);
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      (300_000 + 2 * 17_100) * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  function test_GivenProverClaimEntrypoint_ThenNoZeroBalancePremium() external {
+    // Prover claims short-circuit before decoding the withdraw shape — no zero-balance premium is charged.
+    _setProver(SELECTOR_A, _cfg(100_000, 0, 1000 ether));
+    _setModel(_model(0, 0, 0, 17_100, 0));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctxProver(SELECTOR_A, 0, 0);
+    assertEq(
+      fm.batchProverSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      100_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  // ─── selector-specific gas ───
+
+  function test_GivenRefundWithdrawal_WhenBatchWithdrawalQueried_ThenAddsFrozenPathGas() external {
+    // refundWithdrawal runs a second Merkle verify against the freeze-time out-hash. Since the
+    // Portal enforces `frozenPath.length == currentPath.length`, the manager charges
+    // `pathStepGas * pathLength` a second time using the context's `pathLength`.
+    _setProcessor(ITEEPortal.refundWithdrawal.selector, _cfg(50_000, 0, 1000 ether));
+    _setModel(_model(0, 0, 200, 0, 0));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = ITippedPortal.RewardContext({
+      operationSelector: ITEEPortal.refundWithdrawal.selector,
+      epochNumber: 0,
+      checkpointNumber: 0,
+      messageLeafIndex: 0,
+      pathLength: 10,
+      tip: 0,
+      policyData: abi.encode(ITEEPortal.TEEPortalWithdrawPolicyData({recipient: address(0), recipientAmount: 0}))
+    });
+    // 50k fixed + 200 * 10 (outbox) + 200 * 10 (frozen) = 54_000
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      54_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  function test_GivenRefundFrozenNotes_WhenBatchWithdrawalQueried_ThenAddsPerFrozenNoteGas() external {
+    // refundFrozenNotes' proof-verification overhead scales with nullifier count.
+    _setProcessor(ITEEPortal.refundFrozenNotes.selector, _cfg(80_000, 0, 1000 ether));
+    _setModel(_model(0, 0, 0, 0, 3000));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = ITippedPortal.RewardContext({
+      operationSelector: ITEEPortal.refundFrozenNotes.selector,
+      epochNumber: 0,
+      checkpointNumber: 0,
+      messageLeafIndex: 0,
+      pathLength: 0,
+      tip: 0,
+      policyData: abi.encode(
+        ITEEPortal.TEEPortalRefundFrozenNotesPolicyData({recipient: address(0), recipientAmount: 0, frozenNoteCount: 5})
+      )
+    });
+    // 80k fixed + 3_000 * 5 nullifiers = 95_000
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      95_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  // ─── outbox-consume premium (first cold consume in a processor batch) ───
+
+  function test_GivenOutboxConsumePremium_WhenProcessorBatchConsumes_ThenChargedPerConsumingOp() external {
+    // `withdraw` consumes an outbox leaf, so each op is charged the cold `nullified` SSTORE premium (assumes
+    // sparse buckets: each op is the first leaf in its 256-leaf word), scaling with op count.
+    _setProcessor(ITEEPortal.withdraw.selector, _cfg(100_000, 0, 1000 ether));
+    TEEPortalFixedProfitSubsidyManager.GasModel memory m = _model(0, 0, 0, 0, 0);
+    m.outboxConsumeGasPremium = 22_000;
+    _setModel(m);
+    vm.txGasPrice(CEILING_WEI);
+
+    ITippedPortal.RewardContext[] memory one = new ITippedPortal.RewardContext[](1);
+    one[0] = _ctx(ITEEPortal.withdraw.selector, 0, address(0), 0);
+    // 100k per-op + 22k premium = 122k
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), one, false, REWARD_RECIPIENT),
+      122_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+
+    ITippedPortal.RewardContext[] memory three = new ITippedPortal.RewardContext[](3);
+    three[0] = _ctx(ITEEPortal.withdraw.selector, 0, address(0), 0);
+    three[1] = _ctx(ITEEPortal.withdraw.selector, 0, address(0), 0);
+    three[2] = _ctx(ITEEPortal.withdraw.selector, 0, address(0), 0);
+    // 3 * (100k per-op + 22k premium) = 366k (premium scales per consuming op)
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), three, false, REWARD_RECIPIENT),
+      366_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  function test_GivenOutboxConsumePremium_WhenRefundWithdrawalInBatch_ThenCharged() external {
+    // `refundWithdrawal` also calls `OUTBOX.consume`, so it is charged the premium too.
+    _setProcessor(ITEEPortal.refundWithdrawal.selector, _cfg(50_000, 0, 1000 ether));
+    TEEPortalFixedProfitSubsidyManager.GasModel memory m = _model(0, 0, 0, 0, 0);
+    m.outboxConsumeGasPremium = 22_000;
+    _setModel(m);
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctx(ITEEPortal.refundWithdrawal.selector, 0, address(0), 0);
+    // 50k per-op + 22k premium = 72k
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      72_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  function test_GivenOutboxConsumePremium_WhenNonConsumingSelector_ThenNotCharged() external {
+    // `refundFrozenNotes` verifies a proof and touches the nullifier set, not the outbox — no premium.
+    _setProcessor(ITEEPortal.refundFrozenNotes.selector, _cfg(80_000, 0, 1000 ether));
+    TEEPortalFixedProfitSubsidyManager.GasModel memory m = _model(0, 0, 0, 0, 0);
+    m.outboxConsumeGasPremium = 22_000;
+    _setModel(m);
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = ITippedPortal.RewardContext({
+      operationSelector: ITEEPortal.refundFrozenNotes.selector,
+      epochNumber: 0,
+      checkpointNumber: 0,
+      messageLeafIndex: 0,
+      pathLength: 0,
+      tip: 0,
+      policyData: abi.encode(
+        ITEEPortal.TEEPortalRefundFrozenNotesPolicyData({recipient: address(0), recipientAmount: 0, frozenNoteCount: 0})
+      )
+    });
+    // 80k per-op, no premium
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      80_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  function test_GivenOutboxConsumePremium_WhenProverBatch_ThenNotCharged() external {
+    // Prover claims never consume an outbox leaf (membership is read-only), so the premium never applies.
+    _setProver(ITEEPortal.withdraw.selector, _cfg(100_000, 0, 1000 ether));
+    TEEPortalFixedProfitSubsidyManager.GasModel memory m = _model(0, 0, 0, 0, 0);
+    m.outboxConsumeGasPremium = 22_000;
+    _setModel(m);
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctxProver(ITEEPortal.withdraw.selector, 0, 0);
+    assertEq(
+      fm.batchProverSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      100_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  // ─── cold-start premium (first-tx cold access, once per batch, rail-specific) ───
+
+  function test_GivenColdStartPremium_WhenBatchQueried_ThenChargedOncePerBatchPerRail() external {
+    _setProcessor(SELECTOR_A, _cfg(100_000, 0, 1000 ether));
+    _setProver(SELECTOR_A, _cfg(100_000, 0, 1000 ether));
+    TEEPortalFixedProfitSubsidyManager.GasModel memory m = _model(0, 0, 0, 0, 0);
+    m.processorColdStartGasPremium = 15_000;
+    m.proverColdStartGasPremium = 7000;
+    _setModel(m);
+    vm.txGasPrice(CEILING_WEI);
+
+    // Processor: 15k added once regardless of op count.
+    ITippedPortal.RewardContext[] memory two = new ITippedPortal.RewardContext[](2);
+    two[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    two[1] = _ctx(SELECTOR_A, 0, address(0), 0);
+    // 2 * 100k + 15k once = 215k
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), two, false, REWARD_RECIPIENT),
+      215_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+
+    // Prover: its own (smaller) premium, once.
+    ITippedPortal.RewardContext[] memory oneProver = new ITippedPortal.RewardContext[](1);
+    oneProver[0] = _ctxProver(SELECTOR_A, 0, 0);
+    // 100k + 7k once = 107k
+    assertEq(
+      fm.batchProverSubsidy(address(portal), oneProver, false, REWARD_RECIPIENT),
+      107_000 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  function test_GivenColdStartPremium_WhenEmptyBatch_ThenNotCharged() external {
+    // No ops ⇒ no transaction to price ⇒ no cold-start.
+    TEEPortalFixedProfitSubsidyManager.GasModel memory m = _model(0, 0, 0, 0, 0);
+    m.processorColdStartGasPremium = 15_000;
+    m.proverColdStartGasPremium = 7000;
+    _setModel(m);
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory none = new ITippedPortal.RewardContext[](0);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), none, false, REWARD_RECIPIENT), 0);
+  }
+
+  // ─── calldata gas ───
+
+  function test_GivenBatchBaseCalldata_WhenBatchWithdrawalQueried_ThenPricesBatchFraming() external {
+    _setProcessor(SELECTOR_A, _cfg(100_000, 0, 1000 ether));
+    _setModel(_model(0, 0, 0, 0, 0));
+    _setCalldataGasModel(_calldataGasModel(500, 0, 0, 0, 0, 0));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    // 100k exec + 500 batch-framing calldata gas = 100_500.
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      100_500 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  function test_GivenPerOpAndPerWithdrawalCalldata_WhenBatchWithdrawalQueried_ThenPricesBoth() external {
+    _setProcessor(SELECTOR_A, _cfgCd(100_000, 128, 0, 1000 ether));
+    _setModel(_model(0, 0, 0, 0, 0));
+    _setCalldataGasModel(_calldataGasModel(0, 0, 256, 0, 0, 0));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    // 100k exec + 128 op-base + 256 per-withdrawal calldata gas = 100_384.
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      100_384 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  function test_GivenPathLength_WhenBatchWithdrawalQueried_ThenPricesPerPathStepCalldata() external {
+    _setProcessor(SELECTOR_A, _cfg(50_000, 0, 1000 ether));
+    _setModel(_model(0, 0, 0, 0, 0));
+    _setCalldataGasModel(_calldataGasModel(0, 0, 0, 0, 32, 0));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 10);
+    // 50k exec + 32 gas/step * 10 path = 50_320.
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      50_320 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  function test_GivenRefundWithdrawal_WhenBatchWithdrawalQueried_ThenChargesPathCalldataTwice() external {
+    _setProcessor(ITEEPortal.refundWithdrawal.selector, _cfg(50_000, 0, 1000 ether));
+    _setModel(_model(0, 0, 0, 0, 0));
+    _setCalldataGasModel(_calldataGasModel(0, 0, 0, 0, 32, 0));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = ITippedPortal.RewardContext({
+      operationSelector: ITEEPortal.refundWithdrawal.selector,
+      epochNumber: 0,
+      checkpointNumber: 0,
+      messageLeafIndex: 0,
+      pathLength: 10,
+      tip: 0,
+      policyData: abi.encode(ITEEPortal.TEEPortalWithdrawPolicyData({recipient: address(0), recipientAmount: 0}))
+    });
+    // 50k exec + 32/step * 10 current path + 32/step * 10 freeze-snapshot path = 50_640.
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      50_640 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  function test_GivenRefundFrozenNotes_WhenBatchWithdrawalQueried_ThenPricesPerFrozenNoteCalldata() external {
+    _setProcessor(ITEEPortal.refundFrozenNotes.selector, _cfg(80_000, 0, 1000 ether));
+    _setModel(_model(0, 0, 0, 0, 0));
+    _setCalldataGasModel(_calldataGasModel(0, 0, 0, 0, 0, 96));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = ITippedPortal.RewardContext({
+      operationSelector: ITEEPortal.refundFrozenNotes.selector,
+      epochNumber: 0,
+      checkpointNumber: 0,
+      messageLeafIndex: 0,
+      pathLength: 0,
+      tip: 0,
+      policyData: abi.encode(
+        ITEEPortal.TEEPortalRefundFrozenNotesPolicyData({recipient: address(0), recipientAmount: 0, frozenNoteCount: 5})
+      )
+    });
+    // 80k exec + 96 gas/note * 5 notes = 80_480.
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      80_480 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  function test_GivenProverBatch_WhenQueried_ThenUsesProverCalldataFraming() external {
+    // The withdrawal-rail sizes (9999, 8888) are sentinels: a prover batch must ignore them.
+    _setProver(SELECTOR_A, _cfgCd(50_000, 64, 0, 1000 ether));
+    _setModel(_model(0, 0, 0, 0, 0));
+    _setCalldataGasModel(_calldataGasModel(9999, 300, 8888, 200, 32, 0));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctxProver(SELECTOR_A, 0, 10);
+    // 50k exec + 300 prover batch-base + 64 op-base + 200 per-claim + 32/step * 10 path calldata gas = 50_884.
+    assertEq(
+      fm.batchProverSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 50_884 * 10 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  // ─── gas-price ceiling ───
+
+  function test_GivenTxGasPriceBelowCeiling_ThenPricedAtTxGasPrice() external {
+    _setProcessor(SELECTOR_A, _cfg(100_000, 0, 1000 ether));
+    vm.txGasPrice(1 gwei);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      100_000 * 1 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  function test_GivenTxGasPriceAboveCeiling_ThenClampedAtCeiling() external {
+    _setProcessor(SELECTOR_A, _cfg(100_000, 0, 1000 ether));
+    vm.txGasPrice(1000 gwei);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      100_000 * CEILING_WEI * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
+  // ─── ceiling / oracle rate clamp gas-cost component to zero, leaving fixedProfit intact ───
+
+  function test_GivenZeroCeiling_ThenGasCostClampsToZero() external {
+    // Zero ceiling clamps `min(tx.gasprice, ceiling)` to zero, so the gas-cost component drops out
+    // and the subsidy is exactly the configured fixed profit (payouts still happen).
+    _setProcessor(SELECTOR_A, _cfg(100_000, 1 ether, 1000 ether));
+    vm.prank(OWNER);
+    fm.setGasPriceCeilingWei(0);
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 1 ether);
+  }
+
+  function test_GivenZeroTokenWeiPerEth_ThenGasCostClampsToZero() external {
+    _setProcessor(SELECTOR_A, _cfg(100_000, 1 ether, 1000 ether));
+    vm.prank(OWNER);
+    fm.setTokenWeiPerEth(0);
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 1 ether);
+  }
+
+  function test_GivenZeroMaxSubsidy_ThenBatchSubsidyIsZero() external {
+    // The proper "no payout" sentinel is `maxSubsidyToken = 0` on the per-selector config.
+    _setProcessor(SELECTOR_A, _cfg(100_000, 1 ether, 0));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 0);
+  }
+
+  // ─── fixed profit + total-tip credit ───
+
+  function test_GivenFixedProfitAndZeroTip_ThenSubsidyIncludesFullProfit() external {
+    // 2 ops, 0.5 ether profit each → summedProfit = 1 ether.
+    // Gas: 2 * 100k = 200k → 200k * 10 gwei * 3000e18 / 1e18 = 6 ether gas cost.
+    // Required = 7 ether, tip = 0 → subsidy = 7 ether.
+    _setProcessor(SELECTOR_A, _cfg(100_000, 0.5 ether, 1000 ether));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](2);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    ctxs[1] = _ctx(SELECTOR_A, 0, address(0), 0);
+    uint256 gasCost = 200_000 * CEILING_WEI * TOKEN_WEI_PER_ETH / 1e18;
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 1 ether + gasCost);
+  }
+
+  function test_GivenTotalTipCoversRequired_ThenSubsidyIsZero() external {
+    _setProcessor(SELECTOR_A, _cfg(100_000, 0.5 ether, 1000 ether));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctx(SELECTOR_A, 10 ether, address(0), 0);
+    // Required = 0.5 + 3 ether gas cost = 3.5. Total tip 10 exceeds it.
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 0);
+  }
+
+  function test_GivenTotalTipPartiallyCovers_ThenSubsidyIsRemainder() external {
+    _setProcessor(SELECTOR_A, _cfg(100_000, 0.5 ether, 1000 ether));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctx(SELECTOR_A, 0.1 ether, address(0), 0);
+    uint256 gasCost = 100_000 * CEILING_WEI * TOKEN_WEI_PER_ETH / 1e18;
+    uint256 required = 0.5 ether + gasCost;
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), required - 0.1 ether);
+  }
+
+  // ─── caps + budget ───
+
+  function test_GivenSummedRequiredExceedsSummedMax_ThenCappedAtSummedMax() external {
+    // Per-op max 0.1 ether × 2 ops → summed max 0.2 ether. Required huge (100 ether profit per op).
+    _setProcessor(SELECTOR_A, _cfg(100_000, 100 ether, 0.1 ether));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](2);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    ctxs[1] = _ctx(SELECTOR_A, 0, address(0), 0);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 0.2 ether);
+  }
+
+  function test_GivenInsufficientBudget_ThenZero() external {
+    _setProcessor(SELECTOR_A, _cfg(100_000, 1 ether, 10 ether));
+    vm.txGasPrice(CEILING_WEI);
+    // Drain the manager's escrow so it can't cover the quote it would otherwise emit.
+    deal(address(underlying), address(fm), 0);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 0);
+  }
+
+  // ─── portal/pool guards ───
+
+  function test_GivenWrongPortal_ThenReverts() external {
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](0);
+    vm.expectRevert(Errors.TEEPortalFixedProfitSubsidyManager__WrongPortal.selector);
+    fm.batchWithdrawalSubsidy(address(0xdead), ctxs, false, REWARD_RECIPIENT);
+  }
+
+  function test_GivenNonPoolCaller_WhenReleaseCalled_ThenReverts() external {
+    vm.expectRevert(Errors.TEEPortalFixedProfitSubsidyManager__UnauthorizedPool.selector);
+    fm.release(IERC20(address(underlying)), 1, address(this));
+  }
+
+  function test_GivenWrongToken_WhenReleaseCalled_ThenReverts() external {
+    address fakeToken = address(new OxideMock());
+    vm.prank(address(pool));
+    vm.expectRevert(Errors.TEEPortalFixedProfitSubsidyManager__WrongToken.selector);
+    fm.release(IERC20(fakeToken), 1, address(this));
+  }
+
+  function test_GivenPoolCallerAndCorrectToken_WhenReleaseCalled_ThenTransfers() external {
+    vm.prank(address(pool));
+    fm.release(IERC20(address(underlying)), 1 ether, address(this));
+    assertEq(underlying.balanceOf(address(this)), 1 ether);
+  }
+
+  // ─── isolation between processor / prover configs ───
+
+  function test_GivenProcessorConfigOnly_WhenBatchProverQueried_ThenZero() external {
+    _setProcessor(SELECTOR_A, _cfg(100_000, 1 ether, 1000 ether));
+    vm.txGasPrice(CEILING_WEI);
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    assertEq(fm.batchProverSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 0);
+  }
+
+  // ─── depositSubsidy ───
+
+  function test_GivenDepositSubsidyQueried_ThenZero() external view {
+    assertEq(fm.depositSubsidy(address(portal), IERC20(address(underlying)), 100), 0);
+  }
+
+  // ─── helpers ───
+
+  /// @dev A selector's gas model + profit config bundled, so tests set both in one `_setProcessor` /
+  ///      `_setProver` call after the on-chain split.
+  struct OpParams {
+    uint256 baseGas;
+    uint256 baseCalldataGas;
+    uint256 fixedProfitToken;
+    uint256 maxSubsidyToken;
+  }
+
+  function _setProcessor(bytes4 _selector, OpParams memory _p) internal {
+    vm.startPrank(OWNER);
+    fm.setProcessorGasModel(_selector, _opGas(_p.baseGas, _p.baseCalldataGas));
+    fm.setProcessorConfig(_selector, _opCfg(_p.fixedProfitToken, _p.maxSubsidyToken));
+    vm.stopPrank();
+  }
+
+  function _setProver(bytes4 _selector, OpParams memory _p) internal {
+    vm.startPrank(OWNER);
+    fm.setProverGasModel(_selector, _opGas(_p.baseGas, _p.baseCalldataGas));
+    fm.setProverConfig(_selector, _opCfg(_p.fixedProfitToken, _p.maxSubsidyToken));
+    vm.stopPrank();
+  }
+
+  function _setModel(TEEPortalFixedProfitSubsidyManager.GasModel memory _m) internal {
+    vm.prank(OWNER);
+    fm.setGasModel(_m);
+  }
+
+  function _setCalldataGasModel(TEEPortalFixedProfitSubsidyManager.CalldataGasModel memory _m) internal {
+    vm.prank(OWNER);
+    fm.setCalldataGasModel(_m);
+  }
+
+  function _opGas(uint256 _baseGas, uint256 _baseCalldataGas)
+    internal
+    pure
+    returns (TEEPortalFixedProfitSubsidyManager.OperationGasModel memory)
+  {
+    return TEEPortalFixedProfitSubsidyManager.OperationGasModel({baseGas: _baseGas, baseCalldataGas: _baseCalldataGas});
+  }
+
+  function _opCfg(uint256 _profit, uint256 _maxSub)
+    internal
+    pure
+    returns (TEEPortalFixedProfitSubsidyManager.OperationConfig memory)
+  {
+    return TEEPortalFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: _profit, maxSubsidyToken: _maxSub});
+  }
+
+  function _cfg(uint256 _baseGas, uint256 _profit, uint256 _maxSub) internal pure returns (OpParams memory) {
+    return _cfgCd(_baseGas, 0, _profit, _maxSub);
+  }
+
+  function _cfgCd(uint256 _baseGas, uint256 _baseCalldataGas, uint256 _profit, uint256 _maxSub)
+    internal
+    pure
+    returns (OpParams memory)
+  {
+    return OpParams({
+      baseGas: _baseGas, baseCalldataGas: _baseCalldataGas, fixedProfitToken: _profit, maxSubsidyToken: _maxSub
+    });
+  }
+
+  /// @dev Maps a single processor base onto both the strict and allowingSkip fields, so the strict/skip
+  ///      distinction is invisible to tests that don't exercise it; the prover rail is strict-only.
+  function _model(
+    uint256 _processorBatchBase,
+    uint256 _proverBatchBase,
+    uint256 _pathStep,
+    uint256 _zeroBal,
+    uint256 _perNullifier
+  ) internal pure returns (TEEPortalFixedProfitSubsidyManager.GasModel memory model) {
+    model = _modelBases(_processorBatchBase, _processorBatchBase, _proverBatchBase);
+    model.pathStepGas = _pathStep;
+    model.zeroBalanceRecipientGasPremium = _zeroBal;
+    model.perFrozenNoteGas = _perNullifier;
+  }
+
+  /// @dev GasModel with distinct strict / allowingSkip processor base gases and a strict prover base; all
+  ///      other terms zero.
+  function _modelBases(uint256 _procStrict, uint256 _procSkip, uint256 _provStrict)
+    internal
+    pure
+    returns (TEEPortalFixedProfitSubsidyManager.GasModel memory)
+  {
+    return TEEPortalFixedProfitSubsidyManager.GasModel({
+      processorStrictBatchBaseGas: _procStrict,
+      processorSkipBatchBaseGas: _procSkip,
+      proverStrictBatchBaseGas: _provStrict,
+      processorStrictPerItemGas: 0,
+      processorSkipPerItemGas: 0,
+      proverStrictPerItemGas: 0,
+      pathStepGas: 0,
+      zeroBalanceRecipientGasPremium: 0,
+      perFrozenNoteGas: 0,
+      releaseTipGas: 0,
+      proverReleaseTipGasPremium: 0,
+      outboxConsumeGasPremium: 0,
+      processorColdStartGasPremium: 0,
+      proverColdStartGasPremium: 0
+    });
+  }
+
+  function _calldataGasModel(
+    uint256 _processorBatchBase,
+    uint256 _proverBatchBase,
+    uint256 _perWithdrawal,
+    uint256 _perProverClaim,
+    uint256 _perPathStep,
+    uint256 _perFrozenNote
+  ) internal pure returns (TEEPortalFixedProfitSubsidyManager.CalldataGasModel memory) {
+    return TEEPortalFixedProfitSubsidyManager.CalldataGasModel({
+      processorBatchBaseCalldataGas: _processorBatchBase,
+      proverBatchBaseCalldataGas: _proverBatchBase,
+      perWithdrawalCalldataGas: _perWithdrawal,
+      perProverClaimCalldataGas: _perProverClaim,
+      perPathStepCalldataGas: _perPathStep,
+      perFrozenNoteCalldataGas: _perFrozenNote
+    });
+  }
+
+  function _ctx(bytes4 _selector, uint256 _tip, address _recipient, uint256 _pathLength)
+    internal
+    pure
+    returns (ITippedPortal.RewardContext memory)
+  {
+    return _withdrawCtx(_selector, _tip, _pathLength, _recipient, 0);
+  }
+
+  function _ctxWithAmount(
+    bytes4 _selector,
+    uint256 _tip,
+    address _recipient,
+    uint256 _recipientAmount,
+    uint256 _pathLength
+  ) internal pure returns (ITippedPortal.RewardContext memory) {
+    return _withdrawCtx(_selector, _tip, _pathLength, _recipient, _recipientAmount);
+  }
+
+  function _ctxProver(bytes4 _selector, uint256 _tip, uint256 _pathLength)
+    internal
+    pure
+    returns (ITippedPortal.RewardContext memory)
+  {
+    return ITippedPortal.RewardContext({
+      operationSelector: _selector,
+      epochNumber: 0,
+      checkpointNumber: 0,
+      messageLeafIndex: 0,
+      pathLength: _pathLength,
+      tip: _tip,
+      policyData: abi.encode(ITEEPortal.TEEPortalProverClaimPolicyData({recipient: address(0), recipientAmount: 0}))
+    });
+  }
+
+  function _withdrawCtx(
+    bytes4 _selector,
+    uint256 _tip,
+    uint256 _pathLength,
+    address _recipient,
+    uint256 _recipientAmount
+  ) internal pure returns (ITippedPortal.RewardContext memory) {
+    return ITippedPortal.RewardContext({
+      operationSelector: _selector,
+      epochNumber: 0,
+      checkpointNumber: 0,
+      messageLeafIndex: 0,
+      pathLength: _pathLength,
+      tip: _tip,
+      policyData: abi.encode(
+        ITEEPortal.TEEPortalWithdrawPolicyData({recipient: _recipient, recipientAmount: _recipientAmount})
+      )
+    });
+  }
+}
+
+/// @dev Trivial contract used as a "wrong token" address in the release test.
+contract OxideMock {
+  function transfer(address, uint256) external pure returns (bool) {
+    return true;
+  }
+}

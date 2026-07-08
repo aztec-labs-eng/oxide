@@ -7,6 +7,7 @@
 #   ./bootstrap.sh build          # forge build only
 #   ./bootstrap.sh deps           # submodule init + yarn install only
 #   ./bootstrap.sh generate       # regenerate src/generated/*Verifier.sol only
+#   ./bootstrap.sh gas-model      # regenerate config/*_gas_model.json + generated/subsidy_coverage.json (built project)
 #   ./bootstrap.sh format         # `forge fmt` — apply the [fmt] config in foundry.toml
 #   ./bootstrap.sh format --check # `forge fmt --check` — exits non-zero if anything is unformatted
 #   ./bootstrap.sh test           # `forge test` — runs every Solidity test under test/
@@ -124,6 +125,18 @@ test_cmd() {
   forge test "$@"
 }
 
+# Regenerates the committed gas / calldata models (config/{pool,tee_portal,fixed_profit}_gas_model.json), then
+# the subsidy-coverage report (generated/subsidy_coverage.json) measured against those fresh models. Unlike
+# `generate` (source-derived, runs before the build), both are measurement-derived: they run Solidity tests
+# and parse their output, so a built project must already exist. CI regenerates these and fails if any drifts.
+gas_model() {
+  ensure_node_modules
+  echo "==> Regenerating config/{pool,tee_portal,fixed_profit}_gas_model.json"
+  node "$PWD/script/measure_gas_models.mjs" "$PWD/config"
+  echo "==> Regenerating generated/subsidy_coverage.json (subsidy coverage vs the fresh models)"
+  node "$PWD/script/measure_subsidy_coverage.mjs" "$PWD/generated/subsidy_coverage.json"
+}
+
 clean_lite() {
   echo "==> Cleaning forge artifacts + generated verifiers"
   rm -rf out cache src/generated
@@ -142,13 +155,14 @@ case "$cmd" in
   deps)       deps ;;
   build)      build ;;
   generate)   generate ;;
+  gas-model)  gas_model ;;
   format)     format "$@" ;;
   test)       test_cmd "$@" ;;
   clean)      clean ;;
   clean-lite) clean_lite ;;
   *)
     echo "Unknown target: $cmd" >&2
-    echo "Usage: $0 [all|deps|build|generate|format [--check]|test|clean|clean-lite]" >&2
+    echo "Usage: $0 [all|deps|build|generate|gas-model|format [--check]|test|clean|clean-lite]" >&2
     exit 1
     ;;
 esac

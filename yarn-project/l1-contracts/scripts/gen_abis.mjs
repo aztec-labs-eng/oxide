@@ -28,7 +28,17 @@ const TARGETS = {
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',
   },
   DepositFeeStore:    { root: FOUNDRY_OUT, rel: 'DepositFeeStore.sol/DepositFeeStore.json' },
-  SubsidyManager:     { root: FOUNDRY_OUT, rel: 'SubsidyManager.sol/SubsidyManager.json' },
+  CappedTipMatchSubsidyManager: {
+    root: FOUNDRY_OUT,
+    rel: 'CappedTipMatchSubsidyManager.sol/CappedTipMatchSubsidyManager.json',
+  },
+  // The shared subsidy-manager interface — off-chain readers (SubsidyManagerContract) bind to this so
+  // they work with any policy implementation, not one concrete contract.
+  ISubsidyManager:    { root: FOUNDRY_OUT, rel: 'ISubsidyManager.sol/ISubsidyManager.json' },
+  TEEPortalFixedProfitSubsidyManager: {
+    root: FOUNDRY_OUT,
+    rel: 'TEEPortalFixedProfitSubsidyManager.sol/TEEPortalFixedProfitSubsidyManager.json',
+  },
   MockCertManager:    { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
   MockNitroValidator: { root: FOUNDRY_OUT, rel: 'MockNitroValidator.sol/MockNitroValidator.json' },
   OxideTestERC20: { root: FOUNDRY_OUT, rel: 'OxideTestERC20.sol/OxideTestERC20.json' },

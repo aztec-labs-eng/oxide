@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {TEEPortal} from "@core/TEEPortal.sol";
 import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
@@ -55,7 +54,7 @@ contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
   ///      it from a unit test that exercises the Portal directly.
   function _callAsPool(bytes memory _data)
     internal
-    returns (bytes32 messageContent, ITippedPortal.RewardContext memory ctx)
+    returns (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData)
   {
     vm.prank(address(pool));
     return portal.consumeProverClaimContext(_data);
@@ -72,14 +71,13 @@ contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
     p.proverTip = 4 ether;
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    (bytes32 messageContent, ITippedPortal.RewardContext memory ctx) = _callAsPool(_withdrawClaimData(p, sig));
+    (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData) =
+      _callAsPool(_withdrawClaimData(p, sig));
 
     assertEq(messageContent, _contentHash(p));
-    assertEq(ctx.operationSelector, ITEEPortal.withdraw.selector);
-    assertEq(ctx.epochNumber, p.epochNumber);
-    assertEq(ctx.checkpointNumber, p.checkpointNumber);
-    assertEq(ctx.messageLeafIndex, p.leafIndex);
-    assertEq(ctx.tip, p.proverTip);
+    assertEq(operationSelector, ITEEPortal.withdraw.selector);
+    assertEq(abi.decode(policyData, (ITEEPortal.TEEPortalProverClaimPolicyData)).recipient, p.recipient);
+    assertEq(tip, p.proverTip);
   }
 
   function test_GivenWithdrawSelectorAndUnknownCheckpoint_WhenConsumeProverClaimContext_ThenReverts()
@@ -136,9 +134,8 @@ contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
     p.epochNumber = portal.$freezeEpochNumber() - 1;
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    (, ITippedPortal.RewardContext memory ctx) = _callAsPool(_withdrawClaimData(p, sig));
-    assertEq(ctx.epochNumber, p.epochNumber);
-    assertEq(ctx.operationSelector, ITEEPortal.withdraw.selector);
+    (,,, bytes memory policyData) = _callAsPool(_withdrawClaimData(p, sig));
+    assertEq(abi.decode(policyData, (ITEEPortal.TEEPortalProverClaimPolicyData)).recipient, p.recipient);
   }
 
   // ── refundWithdrawal branch ──
@@ -207,9 +204,11 @@ contract TEEPortalConsumeProverClaimContextTest is TEEPortalBase {
 
     bytes memory sig = _signTee(teePk, _frozenRefundDigest(p));
 
-    (, ITippedPortal.RewardContext memory ctx) = _callAsPool(_refundClaimData(p, frozenPath, sig));
-    assertEq(ctx.operationSelector, ITEEPortal.refundWithdrawal.selector);
-    assertEq(ctx.epochNumber, p.epochNumber);
+    (, bytes4 operationSelector,, bytes memory policyData) = _callAsPool(_refundClaimData(p, frozenPath, sig));
+    assertEq(operationSelector, ITEEPortal.refundWithdrawal.selector);
+    ITEEPortal.TEEPortalProverClaimPolicyData memory policy =
+      abi.decode(policyData, (ITEEPortal.TEEPortalProverClaimPolicyData));
+    assertEq(policy.recipient, p.recipient);
   }
 
   function test_GivenRefundSelectorAndFreezeEpochWithBadFrozenPath_WhenConsumeProverClaimContext_ThenReverts()

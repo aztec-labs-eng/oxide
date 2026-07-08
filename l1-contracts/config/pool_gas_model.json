@@ -1,0 +1,14 @@
+{
+  "poolProcessorStrictBatchBaseGas": 25622,
+  "poolProcessorSkipBatchBaseGas": 25782,
+  "poolProverStrictBatchBaseGas": 25698,
+  "poolProverSkipBatchBaseGas": 26042,
+  "poolProcessorStrictPerItemGas": 6889,
+  "poolProcessorSkipPerItemGas": 7324,
+  "poolProverStrictPerItemGas": 41732,
+  "poolProverSkipPerItemGas": 46517,
+  "processorStrictBatchBaseCalldataGas": 1468,
+  "proverBatchBaseCalldataGas": 1620,
+  "perWithdrawalCalldataGas": 1836,
+  "perProverClaimCalldataGas": 2238
+}

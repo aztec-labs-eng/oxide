@@ -1,7 +1,6 @@
 import { Logger, createLogger } from '@aztec/foundation/log';
 
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
-import { SubsidyManagerContract } from '@oxide/l1-contracts/subsidy_manager.js';
 
 import { PriceOracle } from '../price_oracle/index.js';
 import {
@@ -9,7 +8,6 @@ import {
   DiscoveredClaim,
   ProverClaimDiscoverer,
   ProverClaimPortalConfig,
-  ProverPoolGasModel,
   estimateBatchProfit,
 } from '../prover_claim_lib/index.js';
 import { Binding, portalId } from '../types.js';
@@ -26,21 +24,17 @@ export interface ProverClaimBatchBuilderOptions {
   publisher: BatchPublisher;
   store: ProverClaimStore;
   defaultClaimPolicy: ClaimPolicy;
-  defaultPoolGasModel: ProverPoolGasModel;
   batchGasLimit: bigint;
   log?: Logger;
 }
 
 export class ProverClaimBatchBuilder {
   private readonly portals = new Map<string, ProverClaimPortalConfig>();
-  private readonly subsidyManagers = new Map<string, SubsidyManagerContract>();
   private readonly log: Logger;
 
   constructor(private readonly options: ProverClaimBatchBuilderOptions) {
     for (const portal of options.portals) {
-      const id = portalId(portal.context.l1Portal);
-      this.portals.set(id, portal);
-      this.subsidyManagers.set(id, new SubsidyManagerContract(options.pool.client, portal.context.subsidyManager));
+      this.portals.set(portalId(portal.context.l1Portal), portal);
     }
     this.log = options.log ?? createLogger('atlatl:prover-claim-batch-builder');
   }
@@ -69,29 +63,34 @@ export class ProverClaimBatchBuilder {
     claims: DiscoveredClaim[],
     proofLength: bigint,
   ): Promise<void> {
-    const subsidyManager = this.subsidyManagers.get(portalId(portal.context.l1Portal))!;
-
     // Drop any already claimed on-chain (e.g. a prior run landed but its checkpoint wasn't persisted).
     const unclaimed = await this.filterUnclaimed(portal, claims);
     if (unclaimed.length === 0) {
       return;
     }
 
+    const built = await Promise.all(
+      unclaimed.map(async claim => ({
+        ...claim,
+        proverClaim: await portal.adaptor.buildProverClaimData(
+          claim.txRef,
+          claim.withdrawalIndex,
+          proofLength,
+          portal.context,
+        ),
+      })),
+    );
+
     // The batch was profitable when submitting the partial proof. But the subsidy and the price may have changed and
     // it may no longer be profitable.
     // TODO: Save the unprofitable batch/messages and try again later. They can be evaluated with other batches.
     const { candidates } = await estimateBatchProfit({
       portal,
-      claims: unclaimed,
-      subsidyManager,
+      claims: built.map(c => ({ ...c, claimData: c.proverClaim.claimData })),
       priceOracle: this.options.priceOracle,
       policy: {
         ...this.options.defaultClaimPolicy,
         ...portal.policy,
-      },
-      poolGasModel: {
-        ...this.options.defaultPoolGasModel,
-        ...portal.gasModel,
       },
       batchGasLimit: this.options.batchGasLimit,
     });
@@ -100,14 +99,15 @@ export class ProverClaimBatchBuilder {
       return;
     }
 
-    const built = await Promise.all(
-      candidates.map(claim =>
-        portal.adaptor.buildProverClaimData(claim.txRef, claim.withdrawalIndex, proofLength, portal.context),
-      ),
+    const floors = {
+      perOp: portal.policy?.minClaimReward ?? this.options.defaultClaimPolicy.minClaimReward,
+      batch: portal.policy?.minBatchReward ?? this.options.defaultClaimPolicy.minBatchReward,
+    };
+    await this.options.publisher.publish(
+      portal,
+      candidates.map(c => c.proverClaim),
+      floors,
     );
-
-    const minProverReward = portal.policy?.minProverReward ?? this.options.defaultClaimPolicy.minProverReward;
-    await this.options.publisher.publish(portal, built, minProverReward);
   }
 
   private async filterUnclaimed(

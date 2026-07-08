@@ -6,6 +6,26 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {ITEEPortalDeposit} from "@core/interfaces/ITEEPortalDeposit.sol";
 
 interface ITEEPortal is ITippedPortal, ITEEPortalDeposit {
+  /// @notice Portal-specific subsidy-policy input for every withdrawal-shape operation that transfers
+  ///         `recipientAmount` to `recipient` in-call.
+  struct TEEPortalWithdrawPolicyData {
+    address recipient;
+    uint256 recipientAmount;
+  }
+
+  /// @notice Extended subsidy-policy input for `refundFrozenNotes`.
+  struct TEEPortalRefundFrozenNotesPolicyData {
+    address recipient;
+    uint256 recipientAmount;
+    uint256 frozenNoteCount;
+  }
+
+  /// @notice Subsidy-policy input for prover-claim paths.
+  struct TEEPortalProverClaimPolicyData {
+    address recipient;
+    uint256 recipientAmount;
+  }
+
   struct WithdrawContent {
     address recipient;
     uint256 amount;

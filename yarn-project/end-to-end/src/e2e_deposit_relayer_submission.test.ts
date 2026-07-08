@@ -14,10 +14,10 @@ import {
   OxideTestERC20Bytecode,
   PoolContract,
   RegistryAbi,
+  deployCappedTipMatchSubsidyManager,
   deployDepositFeeStore,
   deployPool,
   deployRegistryAndSIPAFactory,
-  deploySubsidyManager,
   deployTeePortal,
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
@@ -344,7 +344,7 @@ async function deployDepositL1(
   const pool = new PoolContract(l1Client, depositPool);
   await pool.registerPortal(portal.address, { waitForReceipt: true });
   const subsidyManager = (
-    await deploySubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress))
+    await deployCappedTipMatchSubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress))
   ).toString() as Address;
   await waitForL1(
     l1Client,

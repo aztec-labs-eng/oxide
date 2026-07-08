@@ -3,6 +3,7 @@ import { L1SignerSource, resolveSignerSource } from '@aztec/ethereum/l1-tx-utils
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
+import { TEEPortalFixedProfitSubsidyManagerContract } from '@oxide/l1-contracts';
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
@@ -10,7 +11,6 @@ import { TeeSigner } from '@oxide/oxide-lib/types.js';
 import {
   BatchingPolicy,
   CachedUnitPriceOracleOptions,
-  PoolGasModel,
   PortalConfig,
   PortalContext,
   PriceOracle,
@@ -20,8 +20,10 @@ import {
   WithdrawalProcessor,
 } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 
+import { makeTeePortalGasModel } from '../portal_gas_model/index.js';
+import { makeRecipientBalanceCache } from '../recipient_balance_cache.js';
+import { readFixedProfitSubsidyModel } from '../subsidy_managers/index.js';
 import { WithdrawalAdaptor } from './adaptor.js';
-import { gasModel } from './gas_model.js';
 
 export interface OxideTippedWithdrawalProcessorConfig {
   node: AztecNode;
@@ -34,7 +36,6 @@ export interface OxideTippedWithdrawalProcessorConfig {
   priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
   batchingPolicy?: Partial<BatchingPolicy>;
   transactionPolicy?: Partial<TransactionPolicy>;
-  poolGasModel?: Partial<PoolGasModel>;
   txSourceOptions?: TxSourceOptions;
   profitManagerOptions?: ProfitManagerOptions;
   onError?: (error: unknown) => void | Promise<void>;
@@ -58,10 +59,23 @@ export class OxideTippedWithdrawalProcessor {
 
     const adaptor = new WithdrawalAdaptor(config.node, portalContract, rollup, config.teeSigner);
 
+    // One recipient-balance cache shared by the portal gas model and the subsidy model, so each recipient is
+    // read once per pass. The portal model resets it at each pass boundary.
+    const manager = new TEEPortalFixedProfitSubsidyManagerContract(client, config.subsidyManagerAddress);
+    const recipientBalances = makeRecipientBalanceCache(recipient => manager.balanceOf(recipient));
+    const subsidyModel = await readFixedProfitSubsidyModel(
+      client,
+      config.subsidyManagerAddress,
+      'processor',
+      {},
+      recipient => recipientBalances.balanceOf(recipient),
+    );
+
     const portalConfig: PortalConfig = {
       context,
       adaptor,
-      gasModel,
+      portalGasModel: makeTeePortalGasModel('processor', { recipientBalances }),
+      subsidyModel,
       policy: config.batchingPolicy,
     };
 
@@ -73,7 +87,6 @@ export class OxideTippedWithdrawalProcessor {
       priceOracle: config.priceOracle,
       priceOracleOptions: config.priceOracleOptions,
       transactionPolicy: config.transactionPolicy,
-      poolGasModel: config.poolGasModel,
       txSourceOptions: config.txSourceOptions,
       profitManagerOptions: config.profitManagerOptions,
       onError: config.onError,

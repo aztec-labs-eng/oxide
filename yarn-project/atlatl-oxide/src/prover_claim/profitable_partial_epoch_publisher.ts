@@ -13,21 +13,23 @@ import {
   EarlySubmitPolicy,
   PriceOracle,
   ProfitablePartialEpochPolicy,
-  ProverPoolGasModel,
 } from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
+import { SubsidyModel } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 
+import { readFixedProfitSubsidyModel } from '../subsidy_managers/index.js';
 import { createPortalConfig } from './portal_config.js';
 
 export interface ProfitablePartialEpochPublisherConfig {
   nodeUrl: string;
   poolAddress: EthAddress;
   portalAddresses: EthAddress[];
-  /** SubsidyManager queried for prover subsidy, shared across the portals. */
+  /** SubsidyManager the Pool calls at settlement, shared across the portals. */
   subsidyManagerAddress: EthAddress;
+  /** Subsidy economics the estimator prices prover claims against, shared across the portals. */
+  subsidyModel: SubsidyModel;
   l1Client: ViemClient;
   priceOracle: PriceOracle;
   priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
-  poolGasModel?: Partial<ProverPoolGasModel>;
   /** Epoch-level early-submit thresholds for the whole partial epoch. */
   earlySubmitPolicy?: Partial<EarlySubmitPolicy>;
   /** Per-portal claim thresholds, aligned with `portalAddresses`. */
@@ -44,6 +46,17 @@ export class ProfitablePartialEpochPublisher {
     readonly publisher: PartialEpochPublisher,
   ) {}
 
+  /**
+   * Build a publisher whose subsidy is priced by the deployed `TEEPortalFixedProfitSubsidyManager` at
+   * `subsidyManagerAddress`.
+   */
+  static async createWithFixedProfitSubsidyManager(
+    config: Omit<ProfitablePartialEpochPublisherConfig, 'subsidyModel'>,
+  ): Promise<ProfitablePartialEpochPublisher> {
+    const subsidyModel = await readFixedProfitSubsidyModel(config.l1Client, config.subsidyManagerAddress, 'prover');
+    return this.create({ ...config, subsidyModel });
+  }
+
   static async create(config: ProfitablePartialEpochPublisherConfig): Promise<ProfitablePartialEpochPublisher> {
     const node = createAztecNodeClient(config.nodeUrl);
     const proverNode = createSafeJsonRpcClient(`${config.nodeUrl}/prover`, ProverNodeApiSchema);
@@ -53,6 +66,7 @@ export class ProfitablePartialEpochPublisher {
         createPortalConfig({
           portal: new TEEPortalContract(config.l1Client, address),
           subsidyManager: config.subsidyManagerAddress,
+          subsidyModel: config.subsidyModel,
           policy: config.claimPolicies?.[i],
         }),
       ),
@@ -64,7 +78,6 @@ export class ProfitablePartialEpochPublisher {
       portals,
       priceOracle: config.priceOracle,
       priceOracleOptions: config.priceOracleOptions,
-      poolGasModel: config.poolGasModel,
       earlySubmitPolicy: config.earlySubmitPolicy,
       rollupSubmitEpochProofGas: config.rollupSubmitEpochProofGas,
     });

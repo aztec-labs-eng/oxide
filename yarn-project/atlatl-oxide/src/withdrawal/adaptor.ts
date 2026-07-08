@@ -1,10 +1,11 @@
 import { RollupContract } from '@aztec/ethereum/contracts';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
-import { TEEPortalAbi } from '@oxide/l1-contracts';
 import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
+import { encodeWithdrawPolicyData } from '@oxide/oxide-client/atlatl/policy_data.js';
 import { buildProcessWithdrawalRequest } from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';
 import { extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
+import { WITHDRAW_SELECTOR } from '@oxide/oxide-client/selectors.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
@@ -16,11 +17,6 @@ import {
   PortalContext,
   TxRef,
 } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
-import { type Hex, getAbiItem, toFunctionSelector } from 'viem';
-
-import { estimateWithdrawOperationGas } from './gas_model.js';
-
-export const WITHDRAW_OPERATION_SELECTOR: Hex = toFunctionSelector(getAbiItem({ abi: TEEPortalAbi, name: 'withdraw' }));
 
 export class WithdrawalAdaptor implements PortalAdaptor {
   constructor(
@@ -34,7 +30,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     // TODO: Handle frozen withdrawals.
     const withdrawals = extractWithdrawalMessages(tx.txEffect);
     return withdrawals.map((withdrawal, withdrawalIndex) => ({
-      operationSelector: WITHDRAW_OPERATION_SELECTOR,
+      operationSelector: WITHDRAW_SELECTOR,
       content: getWithdrawContentHash(
         withdrawal.l1Recipient,
         withdrawal.amount,
@@ -44,6 +40,10 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       ),
       processorTip: withdrawal.processorTip,
       proverTip: withdrawal.proverTip,
+      policyData: encodeWithdrawPolicyData(
+        withdrawal.l1Recipient,
+        withdrawal.amount - withdrawal.processorTip - withdrawal.proverTip,
+      ),
       withdrawalIndex,
     }));
   }
@@ -69,7 +69,6 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       return {
         status: 'success',
         processData: request.processData,
-        operationGas: estimateWithdrawOperationGas(request.processData),
       };
     } catch (error: any) {
       // TODO: Return 'retry' if the error is unexpected (e.g. network error). And only return 'error' if the error is

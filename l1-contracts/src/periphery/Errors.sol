@@ -29,8 +29,10 @@ library Errors {
   error Pool__MissingSubsidyManager();
   error Pool__MissingDepositFeeStore();
   error Pool__ProcessorRewardBelowFloor();
+  error Pool__BatchProcessorRewardBelowFloor();
   error Pool__ContextMismatch();
   error Pool__ProverRewardBelowFloor();
+  error Pool__BatchProverRewardBelowFloor();
   error Pool__NotSelf();
   error Pool__CheckpointAlreadyProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
   error Pool__FirstProverNotPrepared(uint256 checkpointNumber, address prover);
@@ -38,6 +40,7 @@ library Errors {
   error Pool__FirstProverAlreadyRecorded(uint256 checkpointNumber, address existingFirstProver);
   error Pool__InvalidProofLengthForCheckpoint(uint256 checkpointNumber, uint256 proofLength);
   error Pool__ProverDidNotSubmit(address prover, uint256 epochNumber, uint256 proofLength);
+  error Pool__TruncateLengthTooLarge();
 
   // ── ProverClaimLib ──
   error ProverClaim__UnprovenEpoch(uint256 epochNumber);
@@ -82,8 +85,14 @@ library Errors {
   error SIPA__EthTransferFailed();
   error SIPA__NotClone();
 
-  // ── SubsidyManager ──
-  error SubsidyManager__UnauthorizedPool();
-  error SubsidyManager__WrongPortal();
-  error SubsidyManager__WrongToken();
+  // ── CappedTipMatchSubsidyManager ──
+  error CappedTipMatchSubsidyManager__UnauthorizedPool();
+  error CappedTipMatchSubsidyManager__WrongPortal();
+  error CappedTipMatchSubsidyManager__WrongToken();
+
+  // ── TEEPortalFixedProfitSubsidyManager ──
+  error TEEPortalFixedProfitSubsidyManager__UnauthorizedPool();
+  error TEEPortalFixedProfitSubsidyManager__WrongPortal();
+  error TEEPortalFixedProfitSubsidyManager__WrongToken();
+  error TEEPortalFixedProfitSubsidyManager__ProverAllowingSkipUnsupported();
 }

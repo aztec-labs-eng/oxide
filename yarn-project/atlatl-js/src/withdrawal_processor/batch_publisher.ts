@@ -16,22 +16,23 @@ export interface BatchPublisherOptions {
   portals: PortalConfig[];
   allowSkip: boolean;
   l1TxUtils: L1TxUtils;
-  defaultMinProcessorReward: bigint;
+  defaultMinWithdrawalReward: bigint;
+  defaultMinBatchReward: bigint;
   onError?: (error: unknown) => void | Promise<void>;
   log?: Logger;
 }
 
 export class BatchPublisher {
   private publishQueue = new SerialQueue();
-  private readonly minProcessorRewards = new Map<string, bigint>();
+  private readonly floorsByPortal = new Map<string, { perOp: bigint; batch: bigint }>();
   private readonly log: Logger;
 
   constructor(private readonly options: BatchPublisherOptions) {
     for (const { context, policy } of options.portals) {
-      this.minProcessorRewards.set(
-        portalId(context.l1Portal),
-        policy?.minProcessorReward ?? options.defaultMinProcessorReward,
-      );
+      this.floorsByPortal.set(portalId(context.l1Portal), {
+        perOp: policy?.minWithdrawalReward ?? options.defaultMinWithdrawalReward,
+        batch: policy?.minBatchReward ?? options.defaultMinBatchReward,
+      });
     }
 
     this.log = options.log ?? createLogger('atlatl:batch-publisher');
@@ -64,9 +65,9 @@ export class BatchPublisher {
       }
 
       const { l1Portal, subsidyManager } = batch[0].portal;
-      const minProcessorReward = this.minProcessorRewards.get(portalId(l1Portal))!;
+      const floors = this.floorsByPortal.get(portalId(l1Portal))!;
       const withdrawals = batch.map(toWithdrawalRequest);
-      const args = [l1Portal.toString(), subsidyManager.toString(), withdrawals, minProcessorReward] as const;
+      const args = [l1Portal.toString(), subsidyManager.toString(), withdrawals, floors] as const;
 
       const contract = this.options.pool.getContract();
       const account = this.options.l1TxUtils.getSenderAddress().toString();
@@ -115,7 +116,9 @@ function toWithdrawalRequest(job: CandidateWithdrawalJob) {
       epochNumber: job.tx.epochNumber,
       checkpointNumber: job.tx.checkpointNumber,
       messageLeafIndex: job.message.membershipWitness.leafIndex,
+      pathLength: BigInt(job.message.membershipWitness.siblingPath.pathSize),
       tip: job.message.processorTip,
+      policyData: job.message.policyData,
     }),
   };
 }

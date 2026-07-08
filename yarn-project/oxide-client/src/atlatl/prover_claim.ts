@@ -2,12 +2,12 @@ import type { Fr } from '@aztec/aztec.js/fields';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { TxHash } from '@aztec/stdlib/tx';
 
-import { TEEPortalAbi } from '@oxide/l1-contracts';
 import type { ProverClaim, RewardContext } from '@oxide/l1-contracts/pool.js';
 
-import { type Hex, encodeAbiParameters, getAbiItem, toFunctionSelector } from 'viem';
+import { type Hex, encodeAbiParameters } from 'viem';
 
 import { resolveArchive } from '../archive_ref.js';
+import { REFUND_WITHDRAWAL_SELECTOR, WITHDRAW_SELECTOR } from '../selectors.js';
 import type { L1SubmitContext } from '../types.js';
 import {
   computeFrozenWithdrawalWitness,
@@ -15,11 +15,7 @@ import {
   fromPublished,
   signWithdrawFinalization,
 } from '../utils/withdrawal.js';
-
-const WITHDRAW_ABI_ITEM = getAbiItem({ abi: TEEPortalAbi, name: 'withdraw' });
-const WITHDRAW_OPERATION_SELECTOR = toFunctionSelector(WITHDRAW_ABI_ITEM);
-const REFUND_WITHDRAWAL_ABI_ITEM = getAbiItem({ abi: TEEPortalAbi, name: 'refundWithdrawal' });
-const REFUND_WITHDRAWAL_OPERATION_SELECTOR = toFunctionSelector(REFUND_WITHDRAWAL_ABI_ITEM);
+import { encodeProverClaimPolicyData } from './policy_data.js';
 
 const WITHDRAW_CONTENT_TUPLE = {
   name: 'content',
@@ -127,11 +123,13 @@ export async function buildProverClaim(
   });
 
   const subsidyContext: RewardContext = {
-    operationSelector: WITHDRAW_OPERATION_SELECTOR,
+    operationSelector: WITHDRAW_SELECTOR,
     epochNumber: witness.epochNumber,
     checkpointNumber: archive.checkpointNumber,
     messageLeafIndex: witness.leafIndex,
+    pathLength: BigInt(witness.siblingPath.length),
     tip: inputs.proverTip,
+    policyData: encodeProverClaimPolicyData(inputs.l1Recipient, inputs.amount - inputs.processorTip - inputs.proverTip),
   };
 
   return {
@@ -142,7 +140,7 @@ export async function buildProverClaim(
   };
 }
 
-function encodeProverClaimData(args: {
+export function encodeProverClaimData(args: {
   l1Recipient: EthAddress;
   amount: bigint;
   processorTip: bigint;
@@ -168,7 +166,7 @@ function encodeProverClaimData(args: {
     withdrawalId: args.withdrawalId,
     teeSignature: args.teeSignature,
   };
-  return (WITHDRAW_OPERATION_SELECTOR + encodeAbiParameters(PROVER_CLAIM_ARGS_ABI, [argsTuple]).slice(2)) as Hex;
+  return (WITHDRAW_SELECTOR + encodeAbiParameters(PROVER_CLAIM_ARGS_ABI, [argsTuple]).slice(2)) as Hex;
 }
 
 /** Build a `Pool.processProverClaims` request for a single frozen withdrawal — the
@@ -228,11 +226,13 @@ export async function buildRefundProverClaim(
   });
 
   const subsidyContext: RewardContext = {
-    operationSelector: REFUND_WITHDRAWAL_OPERATION_SELECTOR,
+    operationSelector: REFUND_WITHDRAWAL_SELECTOR,
     epochNumber: witness.epochNumber,
     checkpointNumber: archive.checkpointNumber,
     messageLeafIndex: witness.leafIndex,
+    pathLength: BigInt(livePath.length),
     tip: inputs.proverTip,
+    policyData: encodeProverClaimPolicyData(inputs.l1Recipient, inputs.amount - inputs.processorTip - inputs.proverTip),
   };
 
   return {
@@ -243,7 +243,7 @@ export async function buildRefundProverClaim(
   };
 }
 
-function encodeRefundProverClaimData(args: {
+export function encodeRefundProverClaimData(args: {
   l1Recipient: EthAddress;
   amount: bigint;
   processorTip: bigint;
@@ -271,6 +271,6 @@ function encodeRefundProverClaimData(args: {
     withdrawalId: args.withdrawalId,
     teeSignature: args.teeSignature,
   };
-  return (REFUND_WITHDRAWAL_OPERATION_SELECTOR +
+  return (REFUND_WITHDRAWAL_SELECTOR +
     encodeAbiParameters(PROVER_CLAIM_REFUND_WITHDRAWAL_ARGS_ABI, [argsTuple]).slice(2)) as Hex;
 }

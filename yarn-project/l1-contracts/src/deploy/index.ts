@@ -5,7 +5,8 @@ export { deployNitroValidator } from './deploy_nitro_validator.js';
 export { deployPool } from './deploy_pool.js';
 export { deployFirstProverProofSubmitter } from './deploy_first_prover_proof_submitter.js';
 export { deployDepositFeeStore } from './deploy_deposit_fee_store.js';
-export { deploySubsidyManager } from './deploy_subsidy_manager.js';
+export { deployCappedTipMatchSubsidyManager } from './deploy_capped_tip_match_subsidy_manager.js';
+export { deployTEEPortalFixedProfitSubsidyManager } from './deploy_tee_portal_fixed_profit_subsidy_manager.js';
 export { type AztecWiring, type DeployTEEPortalArgs, deployTeePortal } from './deploy_tee_portal.js';
 
 // Periphery: name registry + stealth-deposit resolver.

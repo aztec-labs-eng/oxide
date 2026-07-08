@@ -50,6 +50,7 @@ remappings = [
 ]
 fs_permissions = [
   { access = "read", path = "./test/fixtures" },
+  { access = "read", path = "./config" },
   # DeployPortal.s.sol writes its address manifest here for the orchestrator to read back.
   { access = "write", path = "./out" },
 ]

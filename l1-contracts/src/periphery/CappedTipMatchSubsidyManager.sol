@@ -9,7 +9,13 @@ import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract SubsidyManager is ISubsidyManager, Ownable {
+/**
+ * @title CappedTipMatchSubsidyManager
+ * @notice Subsidy policy that tops each processor / prover reward up by a flat base plus a
+ *         proportional match of the operation's tip, capped and drawn from a per-selector budget:
+ *         `subsidy = min(base + tip * matchBps / 10_000, max)`, paid only while the budget covers it.
+ */
+contract CappedTipMatchSubsidyManager is ISubsidyManager, Ownable {
   using SafeERC20 for IERC20;
 
   struct Config {
@@ -77,9 +83,27 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     return _computeSubsidy(_portal, $proverConfig[_context.operationSelector], _context.tip, _totalProverSubsidy);
   }
 
+  function batchWithdrawalSubsidy(address, ITippedPortal.RewardContext[] memory, bool, address)
+    external
+    pure
+    override
+    returns (uint256)
+  {
+    return 0;
+  }
+
+  function batchProverSubsidy(address, ITippedPortal.RewardContext[] memory, bool, address)
+    external
+    pure
+    override
+    returns (uint256)
+  {
+    return 0;
+  }
+
   function release(IERC20 _token, uint256 _amount, address _to) external override {
-    require(msg.sender == POOL, Errors.SubsidyManager__UnauthorizedPool());
-    require(address(_token) == address(TOKEN), Errors.SubsidyManager__WrongToken());
+    require(msg.sender == POOL, Errors.CappedTipMatchSubsidyManager__UnauthorizedPool());
+    require(address(_token) == address(TOKEN), Errors.CappedTipMatchSubsidyManager__WrongToken());
     _token.safeTransfer(_to, _amount);
   }
 
@@ -88,7 +112,7 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     view
     returns (uint256)
   {
-    require(_portal == PORTAL, Errors.SubsidyManager__WrongPortal());
+    require(_portal == PORTAL, Errors.CappedTipMatchSubsidyManager__WrongPortal());
     uint256 computed = _cfg.base + (_tip * _cfg.matchBps) / 10_000;
     if (computed > _cfg.max) {
       computed = _cfg.max;

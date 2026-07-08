@@ -5,9 +5,10 @@ import type { TxHash } from '@aztec/stdlib/tx';
 import { TEEPortalAbi } from '@oxide/l1-contracts';
 import type { ProcessWithdrawalRequest, RewardContext } from '@oxide/l1-contracts/pool.js';
 
-import { type Hex, encodeAbiParameters, getAbiItem, toFunctionSelector } from 'viem';
+import { type Hex, encodeAbiParameters, getAbiItem } from 'viem';
 
 import { resolveArchive } from '../archive_ref.js';
+import { REFUND_WITHDRAWAL_SELECTOR, WITHDRAW_SELECTOR } from '../selectors.js';
 import type { L1SubmitContext } from '../types.js';
 import {
   computeFrozenWithdrawalWitness,
@@ -15,11 +16,10 @@ import {
   fromPublished,
   signWithdrawFinalization,
 } from '../utils/withdrawal.js';
+import { encodeWithdrawPolicyData } from './policy_data.js';
 
 const WITHDRAW_ABI_ITEM = getAbiItem({ abi: TEEPortalAbi, name: 'withdraw' });
-const WITHDRAW_OPERATION_SELECTOR = toFunctionSelector(WITHDRAW_ABI_ITEM);
 const REFUND_WITHDRAWAL_ABI_ITEM = getAbiItem({ abi: TEEPortalAbi, name: 'refundWithdrawal' });
-const REFUND_WITHDRAWAL_OPERATION_SELECTOR = toFunctionSelector(REFUND_WITHDRAWAL_ABI_ITEM);
 
 /** Build a `Pool.processWithdrawals` request for a single withdrawal published in `txHash`'s
  *  burn tx. `archiveRoot` must point at a proven L1 checkpoint that includes the burn block.
@@ -67,11 +67,13 @@ export async function buildProcessWithdrawalRequest(
   });
 
   const subsidyContext: RewardContext = {
-    operationSelector: WITHDRAW_OPERATION_SELECTOR,
+    operationSelector: WITHDRAW_SELECTOR,
     epochNumber: witness.epochNumber,
     checkpointNumber: archive.checkpointNumber,
     messageLeafIndex: witness.leafIndex,
+    pathLength: BigInt(witness.siblingPath.length),
     tip: inputs.processorTip,
+    policyData: encodeWithdrawPolicyData(inputs.l1Recipient, inputs.amount - inputs.processorTip - inputs.proverTip),
   };
 
   return { processData, subsidyContext };
@@ -105,7 +107,7 @@ function encodeWithdrawProcessData(args: {
     withdrawalId: args.withdrawalId,
     teeSignature: args.teeSignature,
   };
-  return (WITHDRAW_OPERATION_SELECTOR + encodeAbiParameters(WITHDRAW_ABI_ITEM.inputs, [callArgs]).slice(2)) as Hex;
+  return (WITHDRAW_SELECTOR + encodeAbiParameters(WITHDRAW_ABI_ITEM.inputs, [callArgs]).slice(2)) as Hex;
 }
 
 /** Build a `Pool.processWithdrawals` request for the refund branch — used after the Portal has
@@ -158,11 +160,13 @@ export async function buildProcessRefundWithdrawalRequest(
   // The Pool stamps the freeze checkpoint into the Portal-returned context for refund operations,
   // not the burn-block checkpoint — mirror that here so `_assertContextsMatch` succeeds.
   const subsidyContext: RewardContext = {
-    operationSelector: REFUND_WITHDRAWAL_OPERATION_SELECTOR,
+    operationSelector: REFUND_WITHDRAWAL_SELECTOR,
     epochNumber: witness.epochNumber,
     checkpointNumber: archive.checkpointNumber,
     messageLeafIndex: witness.leafIndex,
+    pathLength: BigInt(currentPath.length),
     tip: inputs.processorTip,
+    policyData: encodeWithdrawPolicyData(inputs.l1Recipient, inputs.amount - inputs.processorTip - inputs.proverTip),
   };
 
   return { processData, subsidyContext };
@@ -196,6 +200,6 @@ function encodeRefundWithdrawalProcessData(args: {
     withdrawalId: args.withdrawalId,
     teeSignature: args.teeSignature,
   };
-  return (REFUND_WITHDRAWAL_OPERATION_SELECTOR +
+  return (REFUND_WITHDRAWAL_SELECTOR +
     encodeAbiParameters(REFUND_WITHDRAWAL_ABI_ITEM.inputs, [callArgs]).slice(2)) as Hex;
 }

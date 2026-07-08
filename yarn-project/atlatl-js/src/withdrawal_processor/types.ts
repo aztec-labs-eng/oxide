@@ -3,9 +3,13 @@ import { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 
 import type { Hex } from 'viem';
 
+import { PortalGasModel } from '../portal_gas_model.js';
+import { SubsidyModel } from '../subsidy_model.js';
 import { ObservedTx, PortalContext, TxRef } from '../types.js';
 
 export { PriceOracle } from '../price_oracle/index.js';
+export { PortalGasModel } from '../portal_gas_model.js';
+export { SubsidyModel } from '../subsidy_model.js';
 export { Binding, ObservedTx, PortalContext, TxRef, portalId } from '../types.js';
 
 export interface DecodedMessage {
@@ -13,6 +17,7 @@ export interface DecodedMessage {
   operationSelector: Hex;
   processorTip: bigint;
   proverTip: bigint;
+  policyData: Hex;
   // There may be more than one withdrawal for a portal in a transaction.
   // This is the index of the withdrawal in the array of qualifying withdrawals.
   withdrawalIndex: number;
@@ -22,9 +27,6 @@ export type BuildProcessDataResult =
   | {
       status: 'success';
       processData: Hex;
-      // Estimated gas for the Portal's `processWithdrawal` call for this operation, including its
-      // `processData` calldata.
-      operationGas: bigint;
     }
   | {
       status: 'error';
@@ -44,29 +46,11 @@ export interface PortalAdaptor {
   ): BuildProcessDataResult | Promise<BuildProcessDataResult>;
 }
 
-export interface PoolGasModel {
-  // Fixed pool tx overhead per batch. Default to config.POOL_GAS_MODEL__BASE_BATCH_GAS.
-  baseBatchGas: bigint;
-  // Fixed pool loop/accounting/context-check overhead per withdrawal. Default to config.POOL_GAS_MODEL__PER_WITHDRAWAL_GAS.
-  perWithdrawalGas: bigint;
-  // Fixed pool tx overhead per batch when allowing skip. Default to config.POOL_GAS_MODEL__BASE_BATCH_GAS_ALLOWING_SKIP.
-  baseBatchGasAllowingSkip: bigint;
-  // Fixed pool loop/accounting/context-check overhead per withdrawal when allowing skip. Default to config.POOL_GAS_MODEL__PER_WITHDRAWAL_GAS_ALLOWING_SKIP.
-  perWithdrawalGasAllowingSkip: bigint;
-}
-
-export interface PortalGasModel {
-  // Gas cost of Portal.releaseFunds(...) call per batch.
-  releaseFundsGas: bigint;
-  // Gas cost of SubsidyManager.withdrawalSubsidy(...) call per withdrawal.
-  subsidyGas: bigint;
-  // Gas cost of SubsidyManager.releaseFunds(...) call per batch.
-  subsideReleaseFundsGas: bigint;
-}
-
 export interface BatchingPolicy {
-  // Minimum per-withdrawal processor reward, denominated in the portal token. Default to config.BATCHING_POLICY__MIN_PROCESSOR_REWARD.
-  minProcessorReward: bigint;
+  // Minimum per-withdrawal processor reward, denominated in the portal token. Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_REWARD.
+  minWithdrawalReward: bigint;
+  // Minimum reward for the batch, denominated in the portal token. Default to config.BATCHING_POLICY__MIN_BATCH_REWARD.
+  minBatchReward: bigint;
   // Minimum per-withdrawal profit, in the oracle's common quote currency. A withdrawal below this is excluded.
   // Default to config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT.
   minWithdrawalProfit: bigint;
@@ -92,7 +76,8 @@ export interface TransactionPolicy {
 export interface PortalConfig {
   context: PortalContext;
   adaptor: PortalAdaptor;
-  gasModel: PortalGasModel;
+  portalGasModel: PortalGasModel;
+  subsidyModel: SubsidyModel;
   policy?: Partial<BatchingPolicy>;
 }
 
@@ -118,7 +103,6 @@ export type WithdrawalJob =
         membershipWitness: L2ToL1MembershipWitness;
       };
       processData: Hex;
-      operationGas: bigint;
       updatedAt: number;
     }
   | {
@@ -132,7 +116,6 @@ export type WithdrawalJob =
         membershipWitness: L2ToL1MembershipWitness;
       };
       processData: Hex;
-      operationGas: bigint;
       updatedAt: number;
     };
 

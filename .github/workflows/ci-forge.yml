@@ -85,6 +85,20 @@ jobs:
         # TEEPortal.registerTee.t.sol still enforce their bounds.
         run: forge test -vvv
 
+      - name: Assert gas models are up-to-date
+        # Measurement-derived (needs the built project), so they regenerate here rather than in the
+        # source-derived `generate` check above. Fails if any committed model JSON drifted.
+        run: |
+          set -euo pipefail
+          ./l1-contracts/bootstrap.sh gas-model
+          MODELS="l1-contracts/config/pool_gas_model.json l1-contracts/config/tee_portal_gas_model.json l1-contracts/config/fixed_profit_gas_model.json"
+          if ! git diff --quiet -- $MODELS; then
+            echo "::error::gas model config(s) are stale. Run ./l1-contracts/bootstrap.sh gas-model and commit." >&2
+            git --no-pager diff -- $MODELS >&2
+            exit 1
+          fi
+          echo "Gas models are in sync with the contracts."
+
       - name: forge coverage (lcov)
         working-directory: l1-contracts
         env:

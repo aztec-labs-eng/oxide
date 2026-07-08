@@ -7,18 +7,16 @@ import {
   PortalContext,
   ProverClaimPortalConfig,
   ProverPortalConfig,
-  ProverPortalGasModel,
+  SubsidyModel,
 } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 
+import { makeTeePortalGasModel } from '../portal_gas_model/index.js';
 import { ProverClaimAdaptor, ProverClaimAdaptorDeps, ProverClaimDiscoveryAdaptor } from './adaptor.js';
-import { gasModel as defaultGasModel } from './gas_model.js';
 
 export interface CreatePortalConfigOptions {
   portal: TEEPortalContract;
   subsidyManager: EthAddress;
-  /** Overrides for the default prover-claim gas model. */
-  gasModel?: Partial<ProverPortalGasModel>;
-  /** Per-portal claim thresholds. */
+  subsidyModel: SubsidyModel;
   policy?: Partial<ClaimPolicy>;
 }
 
@@ -32,7 +30,8 @@ export async function createPortalConfig(options: CreatePortalConfigOptions): Pr
   return {
     context: await buildContext(options),
     adaptor: new ProverClaimDiscoveryAdaptor(),
-    gasModel: { ...defaultGasModel, ...options.gasModel },
+    portalGasModel: makeTeePortalGasModel('prover'),
+    subsidyModel: options.subsidyModel,
     policy: options.policy,
   };
 }
@@ -44,7 +43,8 @@ export async function createClaimPortalConfig(
   return {
     context: await buildContext(options),
     adaptor: new ProverClaimAdaptor(options.adaptorDeps),
-    gasModel: { ...defaultGasModel, ...options.gasModel },
+    portalGasModel: makeTeePortalGasModel('prover'),
+    subsidyModel: options.subsidyModel,
     policy: options.policy,
   };
 }

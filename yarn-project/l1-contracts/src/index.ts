@@ -21,8 +21,11 @@ export {
   FirstProverProofSubmitterBytecode,
   DepositFeeStoreAbi,
   DepositFeeStoreBytecode,
-  SubsidyManagerAbi,
-  SubsidyManagerBytecode,
+  CappedTipMatchSubsidyManagerAbi,
+  CappedTipMatchSubsidyManagerBytecode,
+  ISubsidyManagerAbi,
+  TEEPortalFixedProfitSubsidyManagerAbi,
+  TEEPortalFixedProfitSubsidyManagerBytecode,
   TEEPortalAbi,
   TEEPortalBytecode,
   TestCertManagerAbi,
@@ -38,7 +41,8 @@ export {
   deployNitroValidator,
   deployPool,
   deployFirstProverProofSubmitter,
-  deploySubsidyManager,
+  deployCappedTipMatchSubsidyManager,
+  deployTEEPortalFixedProfitSubsidyManager,
   deployTeePortal,
 } from './deploy/index.js';
 export { TEEPortalEventsAbi } from './events.js';
@@ -51,8 +55,18 @@ export {
   type WriteOptions,
   TEEPortalContract,
 } from './tee_portal.js';
-export { type ProcessWithdrawalRequest, type ProverClaim, type RewardContext, PoolContract } from './pool.js';
+export {
+  type ProcessWithdrawalRequest,
+  type ProverClaim,
+  type RewardContext,
+  type RewardFloors,
+  PoolContract,
+} from './pool.js';
 export { SubsidyManagerContract } from './subsidy_manager.js';
+export {
+  TEEPortalFixedProfitSubsidyManagerContract,
+  type FixedProfitOperationConfig,
+} from './tee_portal_fixed_profit_subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {

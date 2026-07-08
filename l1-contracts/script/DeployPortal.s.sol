@@ -5,7 +5,6 @@ import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 
 import {Pool} from "@periphery/Pool.sol";
-import {SubsidyManager} from "@periphery/SubsidyManager.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {TEEPortal} from "@core/TEEPortal.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
@@ -91,7 +90,6 @@ contract DeployPortal is Script {
     returns (
       TEEPortal portal,
       address pool,
-      address subsidyManager,
       address frozenNotesVerifier,
       address frozenDepositVerifier,
       address unprocessedDepositVerifier
@@ -125,28 +123,24 @@ contract DeployPortal is Script {
       i.rate,
       i.globalLimit
     );
-    SubsidyManager subsidyManagerContract = new SubsidyManager(i.owner, address(portal));
-
     poolContract.registerPortal(ITippedPortal(address(portal)));
 
     vm.stopBroadcast();
 
     pool = address(poolContract);
-    subsidyManager = address(subsidyManagerContract);
     frozenNotesVerifier = address(notesVerifier);
     frozenDepositVerifier = address(depositVerifier);
     unprocessedDepositVerifier = address(unprocessedVerifier);
 
-    console.log("SubsidyManager                   ", subsidyManager);
+    // The subsidy manager is deployed separately (DeployTEEPortalFixedProfitSubsidyManager.s.sol), bound to this
+    // portal.
     console.log("Pool                             ", pool);
     console.log("FrozenNotesRefundVerifier        ", frozenNotesVerifier);
     console.log("FrozenDepositRefundVerifier      ", frozenDepositVerifier);
     console.log("UnprocessedDepositRefundVerifier ", unprocessedDepositVerifier);
     console.log("TEEPortal                        ", address(portal));
 
-    _writeManifest(
-      address(portal), pool, subsidyManager, frozenNotesVerifier, frozenDepositVerifier, unprocessedDepositVerifier
-    );
+    _writeManifest(address(portal), pool, frozenNotesVerifier, frozenDepositVerifier, unprocessedDepositVerifier);
   }
 
   /// @dev Write the deploy manifest in a separate function so `run` stays under solc's stack-depth
@@ -156,7 +150,6 @@ contract DeployPortal is Script {
   function _writeManifest(
     address _portal,
     address _pool,
-    address _subsidyManager,
     address _frozenNotes,
     address _frozenDeposit,
     address _unprocessedDeposit
@@ -165,7 +158,6 @@ contract DeployPortal is Script {
     string memory obj = "oxideDeployManifest";
     vm.serializeAddress(obj, "portal", _portal);
     vm.serializeAddress(obj, "pool", _pool);
-    vm.serializeAddress(obj, "subsidyManager", _subsidyManager);
     vm.serializeAddress(obj, "frozenNotes", _frozenNotes);
     vm.serializeAddress(obj, "frozenDeposit", _frozenDeposit);
     string memory json = vm.serializeAddress(obj, "unprocessedDeposit", _unprocessedDeposit);

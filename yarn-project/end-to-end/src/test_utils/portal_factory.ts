@@ -5,26 +5,32 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 
+import * as portalGasConfig from '@oxide/atlatl-oxide/portal_gas_model/config.js';
+import * as fixedProfitConfig from '@oxide/atlatl-oxide/subsidy_managers/fixed_profit_subsidy_model/config.js';
 import {
   OxideTestERC20Abi,
   OxideTestERC20Bytecode,
   PoolContract,
   TEEPortalContract,
+  TEEPortalFixedProfitSubsidyManagerAbi,
+  deployCappedTipMatchSubsidyManager,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployPool,
-  deploySubsidyManager,
+  deployTEEPortalFixedProfitSubsidyManager,
   deployTeePortal,
   deployUnprocessedDepositRefundVerifier,
 } from '@oxide/l1-contracts';
 import { AssertedTokenContract } from '@oxide/noir-contracts.js/AssertedToken';
+import { PROCESSOR_SELECTORS, PROVER_SELECTORS } from '@oxide/oxide-client/selectors.js';
 import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import { type PortalContext, type TeeSigner, splitSecpCoord } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
+import * as poolGasConfig from '@atlatl/atlatl-js/pool_gas_model/config.js';
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
 import { deployTestCertManager } from './deploy_test_cert_manager.js';
@@ -75,6 +81,113 @@ async function deployTestToken(
   }
 
   return token;
+}
+
+/**
+ * Configure a freshly-deployed `TEEPortalFixedProfitSubsidyManager` to pay a fixed per-op profit, loading the
+ * same measured gas / calldata model the real deploy uses so its quote tracks the actual tx. The model is
+ * assembled from the committed config the way `GasModelConfig.sol` does — Pool + subsidy-manager sums for the
+ * batch-base / per-item fields, Portal / subsidy-manager values for the rest. With a non-zero
+ * `gasPriceCeilingWei` + `tokenWeiPerEth` the subsidy reimburses gas on top of `fixedProfitToken` (so a
+ * settled op nets `fixedProfitToken` after tx cost); left at 0 the gas term drops out (subsidy =
+ * `fixedProfitToken − tip`). `maxSubsidyToken` caps the per-op subsidy; `subsidyBudget` funds the manager.
+ */
+async function configureFixedProfitSubsidyManager(
+  l1Client: ExtendedViemWalletClient,
+  managerAddress: EthAddress,
+  token: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>,
+  {
+    fixedProfitToken,
+    maxSubsidyToken,
+    subsidyBudget,
+    gasPriceCeilingWei,
+    tokenWeiPerEth,
+    logger,
+  }: {
+    fixedProfitToken: bigint;
+    maxSubsidyToken: bigint;
+    subsidyBudget: bigint;
+    gasPriceCeilingWei: bigint;
+    tokenWeiPerEth: bigint;
+    logger?: Logger;
+  },
+): Promise<void> {
+  const manager = getContract({
+    address: managerAddress.toString() as Hex,
+    abi: TEEPortalFixedProfitSubsidyManagerAbi,
+    client: l1Client,
+  });
+  const send = async (hash: Promise<Hex>): Promise<void> => {
+    await l1Client.waitForTransactionReceipt({ hash: await hash });
+  };
+  const portalCfg = portalGasConfig as unknown as Record<string, bigint>;
+
+  await send(
+    manager.write.setGasModel([
+      {
+        processorStrictBatchBaseGas:
+          poolGasConfig.poolProcessorStrictBatchBaseGas + fixedProfitConfig.subsidyManagerProcessorStrictBatchBaseGas,
+        processorSkipBatchBaseGas:
+          poolGasConfig.poolProcessorSkipBatchBaseGas + fixedProfitConfig.subsidyManagerProcessorSkipBatchBaseGas,
+        proverStrictBatchBaseGas:
+          poolGasConfig.poolProverStrictBatchBaseGas + fixedProfitConfig.subsidyManagerProverStrictBatchBaseGas,
+        processorStrictPerItemGas:
+          poolGasConfig.poolProcessorStrictPerItemGas + fixedProfitConfig.subsidyManagerProcessorStrictPerItemGas,
+        processorSkipPerItemGas:
+          poolGasConfig.poolProcessorSkipPerItemGas + fixedProfitConfig.subsidyManagerProcessorSkipPerItemGas,
+        proverStrictPerItemGas:
+          poolGasConfig.poolProverStrictPerItemGas + fixedProfitConfig.subsidyManagerProverStrictPerItemGas,
+        pathStepGas: portalGasConfig.pathStepGas,
+        zeroBalanceRecipientGasPremium: fixedProfitConfig.zeroBalanceRecipientGasPremium,
+        perFrozenNoteGas: portalGasConfig.perFrozenNoteGas,
+        releaseTipGas: portalGasConfig.releaseTipGas,
+        proverReleaseTipGasPremium: portalGasConfig.proverReleaseTipGasPremium,
+        outboxConsumeGasPremium: portalGasConfig.outboxConsumeGasPremium,
+        processorColdStartGasPremium: fixedProfitConfig.processorColdStartGasPremium,
+        proverColdStartGasPremium: fixedProfitConfig.proverColdStartGasPremium,
+      },
+    ]),
+  );
+  await send(
+    manager.write.setCalldataGasModel([
+      {
+        processorBatchBaseCalldataGas: poolGasConfig.processorStrictBatchBaseCalldataGas,
+        proverBatchBaseCalldataGas: poolGasConfig.proverBatchBaseCalldataGas,
+        perWithdrawalCalldataGas: poolGasConfig.perWithdrawalCalldataGas,
+        perProverClaimCalldataGas: poolGasConfig.perProverClaimCalldataGas,
+        perPathStepCalldataGas: portalGasConfig.perPathStepCalldataGas,
+        perFrozenNoteCalldataGas: portalGasConfig.perFrozenNoteCalldataGas,
+      },
+    ]),
+  );
+  for (const [selector, suffix] of PROCESSOR_SELECTORS) {
+    await send(
+      manager.write.setProcessorGasModel([
+        selector,
+        { baseGas: portalCfg[`baseGas_${suffix}`], baseCalldataGas: portalCfg[`baseCalldataGas_${suffix}`] },
+      ]),
+    );
+  }
+  for (const [selector, suffix] of PROVER_SELECTORS) {
+    await send(
+      manager.write.setProverGasModel([
+        selector,
+        { baseGas: portalCfg[`baseGas_${suffix}`], baseCalldataGas: portalCfg[`baseCalldataGas_${suffix}`] },
+      ]),
+    );
+  }
+  await send(manager.write.setGasPriceCeilingWei([gasPriceCeilingWei]));
+  await send(manager.write.setTokenWeiPerEth([tokenWeiPerEth]));
+
+  const config = { fixedProfitToken, maxSubsidyToken };
+  for (const [selector] of PROCESSOR_SELECTORS) {
+    await send(manager.write.setProcessorConfig([selector, config]));
+  }
+  for (const [selector] of PROVER_SELECTORS) {
+    await send(manager.write.setProverConfig([selector, config]));
+  }
+  logger?.info(`Funding fixed-profit subsidy manager ${managerAddress} with ${subsidyBudget}`);
+  await send(token.write.mint([managerAddress.toString(), subsidyBudget]));
 }
 
 export interface DeployedPortalL1Contracts {
@@ -139,6 +252,12 @@ export class PortalFactory {
     mintAmount = 0n,
     token: existingToken,
     signer: existingSigner,
+    subsidyManager = 'fixedProfit',
+    fixedProfitToken = 0n,
+    maxSubsidyToken = 0n,
+    subsidyBudget = 0n,
+    gasPriceCeilingWei = 0n,
+    tokenWeiPerEth = 0n,
   }: {
     /** Index in the upstream `accounts[]` of the L2 account that deploys the portal contract. Defaults to 0. */
     deployerIndex?: number;
@@ -159,6 +278,27 @@ export class PortalFactory {
      * from `UnregisteredTEE` rejection in cross-portal replay scenarios.
      */
     signer?: TeeSigner;
+    /**
+     * Which subsidy manager to deploy and bind to the portal. `cappedTipMatch` matches the tip up to a cap;
+     * `fixedProfit` deploys a `TEEPortalFixedProfitSubsidyManager`. Left with `fixedProfitToken` at 0 it quotes
+     * no subsidy; set `fixedProfitToken` (+ `maxSubsidyToken`, `subsidyBudget`) to make it pay.
+     */
+    subsidyManager?: 'cappedTipMatch' | 'fixedProfit';
+    /**
+     * For the `fixedProfit` manager: the per-op profit target. When > 0 the manager is loaded with the measured
+     * gas model + funded on every selector. Combined with `gasPriceCeilingWei` + `tokenWeiPerEth` it reimburses
+     * gas on top of this profit, so a settled op nets `fixedProfitToken` after tx cost; with those left at 0 the
+     * gas term drops out and the subsidy is `fixedProfitToken − tip`.
+     */
+    fixedProfitToken?: bigint;
+    /** For the `fixedProfit` manager: the per-op subsidy cap. Ignored unless `fixedProfitToken > 0`. */
+    maxSubsidyToken?: bigint;
+    /** For the `fixedProfit` manager: underlying tokens minted to the manager so it can pay out. */
+    subsidyBudget?: bigint;
+    /** For the `fixedProfit` manager: gas-price ceiling. > 0 turns on gas-cost reimbursement in the subsidy. */
+    gasPriceCeilingWei?: bigint;
+    /** For the `fixedProfit` manager: token-per-ETH rate for pricing gas. Ignored when the ceiling is 0. */
+    tokenWeiPerEth?: bigint;
   } = {}): Promise<Portal> {
     const { context } = this.rollupSetup;
     const { logger } = context;
@@ -239,7 +379,21 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
-    const subsidyManagerAddress = await deploySubsidyManager(l1Client, owner, portal.address);
+    const subsidyManagerAddress =
+      subsidyManager === 'fixedProfit'
+        ? await deployTEEPortalFixedProfitSubsidyManager(l1Client, owner, portal.address)
+        : await deployCappedTipMatchSubsidyManager(l1Client, owner, portal.address);
+
+    if (subsidyManager === 'fixedProfit' && fixedProfitToken > 0n) {
+      await configureFixedProfitSubsidyManager(l1Client, subsidyManagerAddress, token, {
+        fixedProfitToken,
+        maxSubsidyToken,
+        subsidyBudget,
+        gasPriceCeilingWei,
+        tokenWeiPerEth,
+        logger,
+      });
+    }
 
     const pool = new PoolContract(l1Client, poolAddress);
     await pool.registerPortal(portal.address, { waitForReceipt: true });

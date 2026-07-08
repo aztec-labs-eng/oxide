@@ -295,7 +295,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   /// @dev Body shared by the public `withdraw` (direct path) and `processWithdrawal` (Pool path).
   ///      The direct-call rule is enforced at each external entrypoint, not here, so callers reach
   ///      this helper only after the rule has been checked or bypassed by the Pool.
-  function _runWithdraw(ITEEPortal.WithdrawArgs calldata _args) internal {
+  function _runWithdraw(ITEEPortal.WithdrawArgs calldata _args) internal returns (uint256 recipientAmount) {
     require($initialized, Errors.TEEPortal__Uninitialized());
     // Pre-freeze epochs stay claimable through the normal outbox even after freeze.
     require(!$frozen || _args.epochNumber < $freezeEpochNumber, Errors.TEEPortal__EpochNotBeforeFreeze());
@@ -315,7 +315,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
     OUTBOX.consume(message, Epoch.wrap(_args.epochNumber), _args.leafIndex, _args.path);
 
-    uint256 recipientAmount = _args.content.amount - _args.content.processorTip - _args.content.proverTip;
+    recipientAmount = _args.content.amount - _args.content.processorTip - _args.content.proverTip;
     UNDERLYING.safeTransfer(_args.content.recipient, recipientAmount);
 
     emit WithdrawFromAztec(_args.content.recipient, recipientAmount);
@@ -359,7 +359,10 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   }
 
   /// @dev Body shared by the public `refundFrozenNotes` (direct path) and `processWithdrawal` (Pool path).
-  function _runRefundFrozenNotes(ITEEPortal.RefundFrozenNotesArgs calldata _args) internal {
+  function _runRefundFrozenNotes(ITEEPortal.RefundFrozenNotesArgs calldata _args)
+    internal
+    returns (uint256 recipientAmount)
+  {
     require($initialized, Errors.TEEPortal__Uninitialized());
     require($frozen, Errors.TEEPortal__NotFrozen());
     require(_args.nullifiers.length > 0, Errors.TEEPortal__EmptyFrozenNotesRefundNullifiers());
@@ -396,7 +399,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     );
 
     // Tip stays in escrow for the Pool to drain via `release`; recipient gets the net.
-    uint256 recipientAmount = _args.amount - _args.processorTip;
+    recipientAmount = _args.amount - _args.processorTip;
     UNDERLYING.safeTransfer(_args.recipient, recipientAmount);
 
     emit WithdrawFromAztec(_args.recipient, recipientAmount);
@@ -416,7 +419,10 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   }
 
   /// @dev Body shared by the public `refundFrozenDeposit` (direct path) and `processWithdrawal` (Pool path).
-  function _runRefundFrozenDeposit(ITEEPortal.RefundFrozenDepositArgs calldata _args) internal {
+  function _runRefundFrozenDeposit(ITEEPortal.RefundFrozenDepositArgs calldata _args)
+    internal
+    returns (uint256 recipientAmount)
+  {
     require($initialized, Errors.TEEPortal__Uninitialized());
     require($frozen, Errors.TEEPortal__NotFrozen());
     require(_args.siloedNullifier != bytes32(0), Errors.TEEPortal__ZeroRefundNullifier());
@@ -446,7 +452,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
       Errors.TEEPortal__InvalidFrozenDepositRefundProof()
     );
 
-    uint256 recipientAmount = _args.amount - _args.processorTip;
+    recipientAmount = _args.amount - _args.processorTip;
     UNDERLYING.safeTransfer(_args.recipient, recipientAmount);
 
     emit WithdrawFromAztec(_args.recipient, recipientAmount);
@@ -461,7 +467,10 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   }
 
   /// @dev Body shared by the public `refundUnprocessedDeposit` (direct path) and `processWithdrawal` (Pool path).
-  function _runRefundUnprocessedDeposit(ITEEPortal.RefundUnprocessedDepositArgs calldata _args) internal {
+  function _runRefundUnprocessedDeposit(ITEEPortal.RefundUnprocessedDepositArgs calldata _args)
+    internal
+    returns (uint256 recipientAmount)
+  {
     require($initialized, Errors.TEEPortal__Uninitialized());
     require($frozen, Errors.TEEPortal__NotFrozen());
     require(_args.siloedNullifier != bytes32(0), Errors.TEEPortal__ZeroRefundNullifier());
@@ -499,7 +508,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     // All the checks passed so we add the message nullifier to the nullifier set and transfer the funds.
     $isRefundNullifierSpent[_args.siloedNullifier] = true;
 
-    uint256 recipientAmount = _args.amount - _args.processorTip;
+    recipientAmount = _args.amount - _args.processorTip;
     UNDERLYING.safeTransfer(_args.recipient, recipientAmount);
 
     emit WithdrawFromAztec(_args.recipient, recipientAmount);
@@ -536,7 +545,10 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
   }
 
   /// @dev Body shared by the public `refundWithdrawal` (direct path) and `processWithdrawal` (Pool path).
-  function _runRefundWithdrawal(ITEEPortal.RefundWithdrawalArgs calldata _args) internal {
+  function _runRefundWithdrawal(ITEEPortal.RefundWithdrawalArgs calldata _args)
+    internal
+    returns (uint256 recipientAmount)
+  {
     require($initialized, Errors.TEEPortal__Uninitialized());
     require($frozen, Errors.TEEPortal__NotFrozen());
     require(_args.epochNumber == $freezeEpochNumber, Errors.TEEPortal__NotFreezeEpoch());
@@ -556,7 +568,7 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
     OUTBOX.consume(message, Epoch.wrap(_args.epochNumber), _args.leafIndex, _args.currentPath);
 
-    uint256 recipientAmount = _args.content.amount - _args.content.processorTip - _args.content.proverTip;
+    recipientAmount = _args.content.amount - _args.content.processorTip - _args.content.proverTip;
     UNDERLYING.safeTransfer(_args.content.recipient, recipientAmount);
 
     emit WithdrawFromAztec(_args.content.recipient, recipientAmount);
@@ -573,19 +585,23 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
     if (selector == ITEEPortal.withdraw.selector) {
       ITEEPortal.WithdrawArgs calldata args = Decoder.parseWithdraw(_processData);
-      _runWithdraw(args);
+      uint256 recipientAmount = _runWithdraw(args);
       return ITippedPortal.RewardContext({
         operationSelector: selector,
         epochNumber: args.epochNumber,
         checkpointNumber: args.checkpointNumber,
         messageLeafIndex: args.leafIndex,
-        tip: args.content.processorTip
+        pathLength: args.path.length,
+        tip: args.content.processorTip,
+        policyData: abi.encode(
+          ITEEPortal.TEEPortalWithdrawPolicyData({recipient: args.content.recipient, recipientAmount: recipientAmount})
+        )
       });
     }
 
     if (selector == ITEEPortal.refundWithdrawal.selector) {
       ITEEPortal.RefundWithdrawalArgs calldata args = Decoder.parseRefundWithdrawal(_processData);
-      _runRefundWithdrawal(args);
+      uint256 recipientAmount = _runRefundWithdrawal(args);
       // The refund path is anchored to the freeze snapshot, so the proven checkpoint the Pool
       // attributes the processor reward to is the freeze checkpoint.
       return ITippedPortal.RewardContext({
@@ -593,7 +609,11 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
         epochNumber: args.epochNumber,
         checkpointNumber: $freezeCheckpointNumber,
         messageLeafIndex: args.leafIndex,
-        tip: args.content.processorTip
+        pathLength: args.currentPath.length,
+        tip: args.content.processorTip,
+        policyData: abi.encode(
+          ITEEPortal.TEEPortalWithdrawPolicyData({recipient: args.content.recipient, recipientAmount: recipientAmount})
+        )
       });
     }
 
@@ -603,69 +623,83 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
 
     if (selector == ITEEPortal.refundFrozenNotes.selector) {
       ITEEPortal.RefundFrozenNotesArgs calldata args = Decoder.parseRefundFrozenNotes(_processData);
-      _runRefundFrozenNotes(args);
+      uint256 recipientAmount = _runRefundFrozenNotes(args);
       return ITippedPortal.RewardContext({
         operationSelector: selector,
         epochNumber: $freezeEpochNumber,
         checkpointNumber: $freezeCheckpointNumber,
+        // Both are zero as membership check is not required for frozen notes refunds.
         messageLeafIndex: 0,
-        tip: args.processorTip
+        pathLength: 0,
+        tip: args.processorTip,
+        policyData: abi.encode(
+          ITEEPortal.TEEPortalRefundFrozenNotesPolicyData({
+            recipient: args.recipient, recipientAmount: recipientAmount, frozenNoteCount: args.nullifiers.length
+          })
+        )
       });
     }
 
     if (selector == ITEEPortal.refundFrozenDeposit.selector) {
       ITEEPortal.RefundFrozenDepositArgs calldata args = Decoder.parseRefundFrozenDeposit(_processData);
-      _runRefundFrozenDeposit(args);
+      uint256 recipientAmount = _runRefundFrozenDeposit(args);
       return ITippedPortal.RewardContext({
         operationSelector: selector,
         epochNumber: $freezeEpochNumber,
         checkpointNumber: $freezeCheckpointNumber,
+        // Both are zero as membership check is not required for frozen deposit refunds.
         messageLeafIndex: 0,
-        tip: args.processorTip
+        pathLength: 0,
+        tip: args.processorTip,
+        policyData: abi.encode(
+          ITEEPortal.TEEPortalWithdrawPolicyData({recipient: args.recipient, recipientAmount: recipientAmount})
+        )
       });
     }
 
     if (selector == ITEEPortal.refundUnprocessedDeposit.selector) {
       ITEEPortal.RefundUnprocessedDepositArgs calldata args = Decoder.parseRefundUnprocessedDeposit(_processData);
-      _runRefundUnprocessedDeposit(args);
+      uint256 recipientAmount = _runRefundUnprocessedDeposit(args);
       return ITippedPortal.RewardContext({
         operationSelector: selector,
         epochNumber: $freezeEpochNumber,
         checkpointNumber: $freezeCheckpointNumber,
         messageLeafIndex: args.messageLeafIndex,
-        tip: args.processorTip
+        pathLength: args.inboxSiblingPath.length,
+        tip: args.processorTip,
+        policyData: abi.encode(
+          ITEEPortal.TEEPortalWithdrawPolicyData({recipient: args.recipient, recipientAmount: recipientAmount})
+        )
       });
     }
 
     revert Errors.TEEPortal__UnsupportedOperation(selector);
   }
 
-  /// @notice Validate Portal-specific prover-claim data and return the message content + a
-  ///         Portal-confirmed `RewardContext`. Dispatches on the 4-byte selector that prefixes
-  ///         `_claimData`: `withdraw` for pre-freeze TEE signatures, `refundWithdrawal` for
-  ///         freeze-archive TEE signatures.
+  /// @notice Validate Portal-specific prover-claim data and return the message content plus the
+  ///         Portal-authoritative reward fields.
   function consumeProverClaimContext(bytes calldata _claimData)
     external
     override(ITippedPortal)
-    returns (bytes32 messageContent, ITippedPortal.RewardContext memory portalContext)
+    returns (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData)
   {
     require(msg.sender == POOL, Errors.TEEPortal__NotPool());
-    bytes4 selector = Decoder.selectorOf(_claimData);
+    operationSelector = Decoder.selectorOf(_claimData);
 
-    if (selector == ITEEPortal.withdraw.selector) {
+    if (operationSelector == ITEEPortal.withdraw.selector) {
       ITEEPortal.ProverClaimArgs calldata args = Decoder.parseProverClaimWithdraw(_claimData);
-      return _validateWithdrawProverClaim(args);
-    }
-    if (selector == ITEEPortal.refundWithdrawal.selector) {
+      (messageContent, tip, policyData) = _consumeWithdrawProverClaim(args);
+    } else if (operationSelector == ITEEPortal.refundWithdrawal.selector) {
       ITEEPortal.ProverClaimRefundWithdrawalArgs calldata args = Decoder.parseProverClaimRefundWithdrawal(_claimData);
-      return _validateRefundWithdrawalProverClaim(args);
+      (messageContent, tip, policyData) = _consumeRefundWithdrawalProverClaim(args);
+    } else {
+      revert Errors.TEEPortal__UnsupportedOperation(operationSelector);
     }
-    revert Errors.TEEPortal__UnsupportedOperation(selector);
   }
 
-  function _validateWithdrawProverClaim(ITEEPortal.ProverClaimArgs calldata _args)
+  function _consumeWithdrawProverClaim(ITEEPortal.ProverClaimArgs calldata _args)
     internal
-    returns (bytes32 messageContent, ITippedPortal.RewardContext memory portalContext)
+    returns (bytes32 messageContent, uint256 tip, bytes memory policyData)
   {
     // The withdraw branch covers messages whose TEE signature is over the per-checkpoint archive.
     // After freeze, freeze-epoch messages have to go through `refundWithdrawal` so the snapshot
@@ -684,21 +718,21 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     _validateWithdrawalTeeSignature(archiveRoot, _args.withdrawalId, messageHash, _args.teeSignature);
 
     messageContent = _withdrawalContentHash(_args.content);
-    portalContext = ITippedPortal.RewardContext({
-      operationSelector: ITEEPortal.withdraw.selector,
-      epochNumber: _args.epochNumber,
-      checkpointNumber: _args.checkpointNumber,
-      messageLeafIndex: _args.leafIndex,
-      tip: _args.content.proverTip
-    });
+    tip = _args.content.proverTip;
+    policyData = abi.encode(
+      ITEEPortal.TEEPortalProverClaimPolicyData({
+        recipient: _args.content.recipient,
+        recipientAmount: _args.content.amount - _args.content.processorTip - _args.content.proverTip
+      })
+    );
   }
 
-  function _validateRefundWithdrawalProverClaim(ITEEPortal.ProverClaimRefundWithdrawalArgs calldata _args)
+  function _consumeRefundWithdrawalProverClaim(ITEEPortal.ProverClaimRefundWithdrawalArgs calldata _args)
     internal
-    returns (bytes32 messageContent, ITippedPortal.RewardContext memory portalContext)
+    returns (bytes32 messageContent, uint256 tip, bytes memory policyData)
   {
     require($frozen, Errors.TEEPortal__NotFrozen());
-    // For epoch < freeze epoch, the check in _validateWithdrawProverClaim path is sufficient.
+    // For epoch < freeze epoch, the check in _consumeWithdrawProverClaim path is sufficient.
     require(_args.epochNumber == $freezeEpochNumber, Errors.TEEPortal__NotFreezeEpoch());
 
     require(
@@ -714,13 +748,13 @@ contract TEEPortal is Caps, Ownable, ITEEPortal {
     MerkleLib.verifyMembership(_args.frozenPath, messageHash, _args.leafIndex, $epochOutHashAtFreezeTime);
 
     messageContent = _withdrawalContentHash(_args.content);
-    portalContext = ITippedPortal.RewardContext({
-      operationSelector: ITEEPortal.refundWithdrawal.selector,
-      epochNumber: _args.epochNumber,
-      checkpointNumber: _args.checkpointNumber,
-      messageLeafIndex: _args.leafIndex,
-      tip: _args.content.proverTip
-    });
+    tip = _args.content.proverTip;
+    policyData = abi.encode(
+      ITEEPortal.TEEPortalProverClaimPolicyData({
+        recipient: _args.content.recipient,
+        recipientAmount: _args.content.amount - _args.content.processorTip - _args.content.proverTip
+      })
+    );
   }
 
   /// @notice Release `_amount` of escrowed underlying to `_to`. Restricted to the Pool — the only
