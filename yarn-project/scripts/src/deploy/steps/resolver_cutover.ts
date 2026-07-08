@@ -3,11 +3,11 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 
 import { readResolver, updateResolverDepositPool, updateResolverL2Address } from '@oxide/l1-contracts';
+import { deriveSchnorrSigningKey } from '@oxide/oxide-client/account_keys.js';
 
 import { type Address, type Hex, createPublicClient, createWalletClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
-import { deriveSigningKey } from '../../lib/account_keys.js';
 import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
 import { runAsScript } from '../../lib/entrypoint.js';
 import { EnvState } from '../../lib/env_state.js';
@@ -100,7 +100,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // derived from the same keypair the resolver-service signs broadcasts with (below), so the two match.
   const l2Secret = Fr.fromString(l2Account.secret);
   const resolverL2Address = (
-    await getSchnorrAccountContractAddress(deriveSigningKey(l2Secret), Fr.fromString(l2Account.salt), l2Secret)
+    await getSchnorrAccountContractAddress(deriveSchnorrSigningKey(l2Secret), Fr.fromString(l2Account.salt), l2Secret)
   ).toString();
   if (record.l2Address.toLowerCase() === resolverL2Address.toLowerCase()) {
     console.error(`Resolver record already points at L2 address ${resolverL2Address}.`);
