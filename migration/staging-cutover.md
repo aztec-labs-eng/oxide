@@ -1,6 +1,6 @@
 # Staging cutover: re-homing the live Sepolia deployment
 
-This runbook moves the live Sepolia deployment (the one zk.money talks to) out of the dev account (694559095512, profile `oxide`) into the staging env in the obsidion account (469938015483, profile `obsidion_staging`), then repurposes dev as the anvil-based env and retires `mitch`. zk.money keeps working throughout because nothing the wallet trusts lives in an AWS account: the TEEPortal, refund verifiers, CertManager/NitroValidator, and ERC20 stay on Sepolia, the AssertedToken stays on Aztec, and enclave trust is chain-rooted (attestation against the AWS Nitro roots, then `getTeeBinding` + `isPcr0Approved` on the portal). Re-homing is therefore a state copy plus a fresh enclave registration — never a contract redeploy.
+This runbook moves the live Sepolia deployment (the one zk.money talks to) out of the dev account (694559095512, profile `oxide`) into the staging env in the obsidion account (469938015483, profile `obsidion_staging`), then repurposes dev as the anvil-based env and retires `mitch`. zk.money keeps working throughout because nothing the wallet trusts lives in an AWS account: the OxidePortal, refund verifiers, CertManager/NitroValidator, and ERC20 stay on Sepolia, the OxideToken stays on Aztec, and enclave trust is chain-rooted (attestation against the AWS Nitro roots, then `getTeeBinding` + `isPcr0Approved` on the portal). Re-homing is therefore a state copy plus a fresh enclave registration — never a contract redeploy.
 
 The staging account is shared with the obsidion wallet's own tiers (they run in eu-west-2; oxide stays in us-east-1). That sharing needs no special handling: oxide-infra manages nothing account-level anywhere — account-level provisioning (the GitHub OIDC provider, EBS/S3 account baseline) is the obsidion layer's, and the bootstrap just reads the provider via a data source.
 
@@ -48,11 +48,11 @@ Contracts already exist, so the deploy skips 01-l1 / 02-l2 and runs the enclave 
 
 ```bash
 AWS_PROFILE=obsidion_staging deploy/deploy --env staging --version v4 --only build
-AWS_PROFILE=obsidion_staging deploy/deploy --env staging --version v4 --from 03-enclave --to 05-registry
-AWS_PROFILE=obsidion_staging deploy/deploy --env staging --version v4 --only 07-smoke
+AWS_PROFILE=obsidion_staging deploy/deploy --env staging --version v4 --from 03-enclave --to 06-relayer
+AWS_PROFILE=obsidion_staging deploy/deploy --env staging --version v4 --only 08-smoke
 ```
 
-03-enclave pushes the images to staging's ECR and launches the Nitro host — **check its reported `pcr0` against the live manifest's before continuing (gate 2)**; 04-register re-registers the new enclave keys under the already-approved PCR0 (permissionless — the portal is ownerless) and drives the L1→L2 registration message; 05-registry publishes `staging.json` from staging's registry bucket/CloudFront — **it must publish under the same pinned version key (`v4`) the wallet reads, or the wallet sees nothing**; 07-smoke runs the deposit→claim→balance check.
+03-enclave pushes the images to staging's ECR and launches the Nitro host — **check its reported `pcr0` against the live manifest's before continuing (gate 2)**; 04-register re-registers the new enclave keys under the already-approved PCR0 (permissionless — the portal is ownerless) and drives the L1→L2 registration message; 05-registry publishes `staging.json` from staging's registry bucket/CloudFront — **it must publish under the same pinned version key (`v4`) the wallet reads, or the wallet sees nothing** (it requires the version's relayer key to be seeded: `deploy/deploy seed --env staging --version v4 --relayer-key 0x…`, funded on Sepolia); 06-relayer launches the version's relayer host against staging.json; 08-smoke runs the deposit→claim→balance check.
 
 Validate from the wallet side before any flip: point a dev build of the wallet at the staging.json URL and run a deposit/withdraw round trip.
 

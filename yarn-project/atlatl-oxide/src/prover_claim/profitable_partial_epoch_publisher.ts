@@ -4,7 +4,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { createSafeJsonRpcClient } from '@aztec/foundation/json-rpc/client';
 import { ProverNodeApiSchema, createAztecNodeClient } from '@aztec/stdlib/interfaces/server';
 
-import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { PartialEpochPublisher } from '@atlatl/atlatl-js/partial_epoch_publisher/index.js';
 import {
@@ -21,6 +21,8 @@ import { createPortalConfig } from './portal_config.js';
 
 export interface ProfitablePartialEpochPublisherConfig {
   nodeUrl: string;
+  /** Full ProverNode RPC endpoint. Defaults to `${nodeUrl}/prover` for colocated test/dev nodes. */
+  proverNodeUrl?: string;
   poolAddress: EthAddress;
   portalAddresses: EthAddress[];
   /** SubsidyManager the Pool calls at settlement, shared across the portals. */
@@ -47,7 +49,7 @@ export class ProfitablePartialEpochPublisher {
   ) {}
 
   /**
-   * Build a publisher whose subsidy is priced by the deployed `TEEPortalFixedProfitSubsidyManager` at
+   * Build a publisher whose subsidy is priced by the deployed `OxidePortalFixedProfitSubsidyManager` at
    * `subsidyManagerAddress`.
    */
   static async createWithFixedProfitSubsidyManager(
@@ -59,12 +61,12 @@ export class ProfitablePartialEpochPublisher {
 
   static async create(config: ProfitablePartialEpochPublisherConfig): Promise<ProfitablePartialEpochPublisher> {
     const node = createAztecNodeClient(config.nodeUrl);
-    const proverNode = createSafeJsonRpcClient(`${config.nodeUrl}/prover`, ProverNodeApiSchema);
+    const proverNode = createSafeJsonRpcClient(config.proverNodeUrl ?? `${config.nodeUrl}/prover`, ProverNodeApiSchema);
 
     const portals = await Promise.all(
       config.portalAddresses.map((address, i) =>
         createPortalConfig({
-          portal: new TEEPortalContract(config.l1Client, address),
+          portal: new OxidePortalContract(config.l1Client, address),
           subsidyManager: config.subsidyManagerAddress,
           subsidyModel: config.subsidyModel,
           policy: config.claimPolicies?.[i],

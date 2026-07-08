@@ -55,6 +55,7 @@ describe('createCliProgram', () => {
       OXIDE_VERSION: 'v4',
       L1_RPC_URL: 'https://rpc.example',
       AZTEC_NODE_URL: 'https://aztec.example',
+      OXIDE_RELAYER_PROVER_NODE_URL: 'https://prover.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
       DISABLE_SUBMISSION: '1',
     });
@@ -63,8 +64,15 @@ describe('createCliProgram', () => {
     expect(config.version).toBe('v4');
     expect(config.l1RpcUrl).toBe('https://rpc.example');
     expect(config.aztecNodeUrl).toBe('https://aztec.example');
+    expect(config.proverNodeUrl).toBe('https://prover.example');
     expect(config.signer.backend).toBe('env');
     expect(config.disableSubmission).toBe(true);
+  });
+
+  it('parses the optional prover node URL from CLI flags', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--prover-node-url', 'https://prover.example'], {});
+
+    expect(config.proverNodeUrl).toBe('https://prover.example');
   });
 
   it('parses false boolean env values as false', async () => {
@@ -194,6 +202,56 @@ describe('createCliProgram', () => {
     expect(config.depositSubmission.maxFeePerGas).toBe(42n);
     expect(config.depositSubmission.allowUnprofitable).toBe(true);
     expect(config.depositSubmission.maxAttempts).toBe(3);
+  });
+
+  it('leaves sanctions screening off when no Predicate options are set', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(config.sanctionsScreening).toBeUndefined();
+  });
+
+  it('builds the sanctions screening config from Predicate flags', async () => {
+    const config = await parseRunConfig(
+      [
+        ...REQUIRED_ARGS,
+        '--predicate-api-key',
+        'secret-key',
+        '--predicate-verification-hash',
+        'x-managed-policy-abc',
+        '--predicate-chain',
+        'ethereum-mainnet',
+        '--predicate-base-url',
+        'https://staging.predicate.test',
+        '--predicate-timeout-ms',
+        '2000',
+      ],
+      {},
+    );
+    expect(config.sanctionsScreening).toEqual({
+      apiKey: 'secret-key',
+      verificationHash: 'x-managed-policy-abc',
+      chain: 'ethereum-mainnet',
+      baseUrl: 'https://staging.predicate.test',
+      timeoutMs: 2000,
+    });
+  });
+
+  it('builds the sanctions screening config from Predicate env vars', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS], {
+      OXIDE_RELAYER_PREDICATE_API_KEY: 'env-key',
+      OXIDE_RELAYER_PREDICATE_VERIFICATION_HASH: 'x-managed-policy-env',
+      OXIDE_RELAYER_PREDICATE_CHAIN: 'ethereum-sepolia',
+    });
+    expect(config.sanctionsScreening).toMatchObject({
+      apiKey: 'env-key',
+      verificationHash: 'x-managed-policy-env',
+      chain: 'ethereum-sepolia',
+    });
+  });
+
+  it('rejects a partial Predicate config', async () => {
+    await expect(
+      parseRunConfig([...REQUIRED_ARGS, '--predicate-verification-hash', 'x-managed-policy-abc'], {}),
+    ).rejects.toThrow(/predicate-api-key/);
   });
 });
 

@@ -45,9 +45,14 @@ L1_RPC="${L1_RPC:-http://localhost:8545}"
 # nonce space is contended. acct5: the non-owner freeze EOA (permissionless). acct1: the drain refund
 # sender — a dedicated EOA so the five back-to-back refund txs never share acct0's nonce space with the
 # sequencer (a shared-nonce race silently drops a refund tx mid-drain, leaving escrow unreconciled).
+# acct8/acct9: the per-version relayer signers passed to `deploy/deploy seed --relayer-key` — one per
+# version because the two relayers run concurrently and sharing a signer would race on nonces. Anvil
+# genesis prefunds them, so the "fund the published relayerAddress" step is already satisfied.
 ANVIL_ACCT0="${ANVIL_ACCT0:-0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266}"
 FREEZE_EOA_KEY="${FREEZE_EOA_KEY:-0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba}"
 DRAIN_EOA_KEY="${DRAIN_EOA_KEY:-0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d}"
+RELAYER_KEY_V4="${RELAYER_KEY_V4:-0xdbda1821b80551c9d65939329250298aa3472ba22feea921c0cf5d620ea67b97}"
+RELAYER_KEY_V5="${RELAYER_KEY_V5:-0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6}"
 
 # ── SponsoredFPC, by role ──────────────────────────────────────────────────────
 # Two distinct addresses are in play per version:

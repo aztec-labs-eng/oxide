@@ -1,4 +1,5 @@
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
+import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
 import type { Buffer32 } from '@aztec/foundation/buffer';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
@@ -9,21 +10,13 @@ export const JOB_STATUSES = ['queued', 'deferred', 'submitted', 'confirmed', 'sk
 export type JobStatus = (typeof JOB_STATUSES)[number];
 export type WithdrawalJobStatus = JobStatus;
 
-/** Distinguishes job tables that share transaction-attempt tracking. */
-export const JOB_KINDS = ['deposit', 'withdrawal'] as const;
-export type JobKind = (typeof JOB_KINDS)[number];
-
 /** Last observed reason a SIPA sweep stayed pending after a retry check. */
-export const PENDING_SIPA_SWEEP_REASONS = ['unprofitable', 'insolvent_subsidy', 'gas_too_high'] as const;
+export const PENDING_SIPA_SWEEP_REASONS = ['unprofitable', 'gas_too_high', 'screening_error'] as const;
 export type PendingSIPASweepReason = (typeof PENDING_SIPA_SWEEP_REASONS)[number];
 
 /** Debug-only sources that can make a SIPA/token target worth rechecking. */
 export const SIPA_SWEEP_TRIGGER_SOURCES = ['balance', 'transfer'] as const;
 export type SIPASweepTriggerSource = (typeof SIPA_SWEEP_TRIGGER_SOURCES)[number];
-
-/** Lifecycle states for L1 transaction attempts made for relayer work. */
-export const TX_ATTEMPT_STATUSES = ['pending', 'confirmed', 'replaced', 'reverted', 'dropped'] as const;
-export type TxAttemptStatus = (typeof TX_ATTEMPT_STATUSES)[number];
 
 /** Stable `LogCursor.source` keys for each watched log stream. */
 export const LogCursorSources = {
@@ -175,17 +168,22 @@ export interface WithdrawalJob {
   leaseExpiresAt?: Date;
 }
 
-/** One submitted L1 transaction for a work item. Multiple attempts can exist for replacement/retry flows. */
-export interface TxAttempt {
-  jobKind: JobKind;
-  jobId: string;
+/**
+ * Per sweep-target link to the in-flight L1TxState.
+ */
+export interface DepositTxLink {
+  sipa: EthAddress;
+  token: EthAddress;
+  account: string;
+  /** L1TxState.id assigned at send time. */
+  stateId: number;
   txHash: Hex;
-  nonce: number;
-  maxFeePerGas: bigint;
-  maxPriorityFeePerGas: bigint;
   submittedAt: Date;
-  status: TxAttemptStatus;
-  updatedAt?: Date;
+}
+
+export interface DepositTxLinkTarget {
+  sipa: EthAddress;
+  token: EthAddress;
 }
 
 /** Env-registry Oxide deployment coordinates persisted with relayer state. */
@@ -198,9 +196,10 @@ export interface RelayerDeployment {
   sipaBroadcaster?: string;
 }
 
-/** Minimal state-store contract shared by SQLite now and DynamoDB-style adapters later. */
-export interface StateStore {
-  close(): Promise<void>;
+/**
+ * Relayer operational state, including the L1TxUtils transaction state.
+ */
+export interface StateStore extends IL1TxStore {
   upsertL1Cursor(cursor: L1LogCursor): Promise<void>;
   getL1Cursor(key: Pick<L1LogCursor, 'source' | 'networkName' | 'address'>): Promise<L1LogCursor | undefined>;
   upsertL2Cursor(cursor: L2LogCursor): Promise<void>;
@@ -213,6 +212,8 @@ export interface StateStore {
   listPendingSIPASweeps(filter?: PendingSIPASweepFilter): Promise<PendingSIPASweep[]>;
   updatePendingSIPASweepRetry(target: PendingSIPASweepTarget, retry: PendingSIPASweepRetry): Promise<boolean>;
   deletePendingSIPASweepsForTarget(target: PendingSIPASweepTarget): Promise<boolean>;
+  blockSIPA(sipa: EthAddress, reason?: string): Promise<void>;
+  listBlockedSIPAs(): Promise<EthAddress[]>;
   recordSIPASweepTrigger(trigger: SIPASweepTrigger): Promise<void>;
   listSIPASweepTriggers(target?: PendingSIPASweepTarget): Promise<SIPASweepTrigger[]>;
   upsertWithdrawalJob(job: WithdrawalJob): Promise<void>;
@@ -220,6 +221,7 @@ export interface StateStore {
   claimNextWithdrawalJob(workerId: string, leaseTtlMs: number, now?: Date): Promise<WithdrawalJob | undefined>;
   releaseWithdrawalJob(id: string, workerId: string): Promise<boolean>;
   updateWithdrawalJobStatus(id: string, status: WithdrawalJobStatus): Promise<boolean>;
-  upsertTxAttempt(attempt: TxAttempt): Promise<void>;
-  listTxAttempts(key: Pick<TxAttempt, 'jobKind' | 'jobId'>): Promise<TxAttempt[]>;
+  upsertDepositTxLink(link: DepositTxLink): Promise<void>;
+  getDepositTxLink(target: DepositTxLinkTarget): Promise<DepositTxLink | undefined>;
+  deleteDepositTxLink(target: DepositTxLinkTarget): Promise<boolean>;
 }

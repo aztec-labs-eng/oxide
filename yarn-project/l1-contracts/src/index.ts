@@ -24,16 +24,16 @@ export {
   CappedTipMatchSubsidyManagerAbi,
   CappedTipMatchSubsidyManagerBytecode,
   ISubsidyManagerAbi,
-  TEEPortalFixedProfitSubsidyManagerAbi,
-  TEEPortalFixedProfitSubsidyManagerBytecode,
-  TEEPortalAbi,
-  TEEPortalBytecode,
+  OxidePortalFixedProfitSubsidyManagerAbi,
+  OxidePortalFixedProfitSubsidyManagerBytecode,
+  OxidePortalAbi,
+  OxidePortalBytecode,
   TestCertManagerAbi,
   TestCertManagerBytecode,
 } from './artifacts.js';
 export {
   type AztecWiring,
-  type DeployTEEPortalArgs,
+  type DeployOxidePortalArgs,
   deployFrozenNotesRefundVerifier,
   deployFrozenDepositRefundVerifier,
   deployUnprocessedDepositRefundVerifier,
@@ -42,10 +42,10 @@ export {
   deployPool,
   deployFirstProverProofSubmitter,
   deployCappedTipMatchSubsidyManager,
-  deployTEEPortalFixedProfitSubsidyManager,
-  deployTeePortal,
+  deployOxidePortalFixedProfitSubsidyManager,
+  deployOxidePortal,
 } from './deploy/index.js';
-export { TEEPortalEventsAbi } from './events.js';
+export { OxidePortalEventsAbi } from './events.js';
 export {
   type ContractWriteResult,
   type DepositEvent,
@@ -53,8 +53,8 @@ export {
   type TEEBinding,
   type TEEKeys,
   type WriteOptions,
-  TEEPortalContract,
-} from './tee_portal.js';
+  OxidePortalContract,
+} from './oxide_portal.js';
 export {
   type ProcessWithdrawalRequest,
   type ProverClaim,
@@ -64,9 +64,9 @@ export {
 } from './pool.js';
 export { SubsidyManagerContract } from './subsidy_manager.js';
 export {
-  TEEPortalFixedProfitSubsidyManagerContract,
+  OxidePortalFixedProfitSubsidyManagerContract,
   type FixedProfitOperationConfig,
-} from './tee_portal_fixed_profit_subsidy_manager.js';
+} from './oxide_portal_fixed_profit_subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {
@@ -144,7 +144,9 @@ export {
   type WebAuthnAuthArg,
   predictAccountAddress,
   predictAccountAddressLocally,
+  DUMMY_K1_SIGNATURE,
   deployAccount,
+  dummyR1Signature,
   encodeAccountInitCode,
   encodeAddAuthKey,
   encodeExecuteBatch,
@@ -165,6 +167,7 @@ export {
   getAccountNonce,
   getUserOpHash,
   handleOps,
+  packU128LimbsToBytes32,
   packedUserOperationSchema,
   userOpToJson,
 } from './entrypoint.js';

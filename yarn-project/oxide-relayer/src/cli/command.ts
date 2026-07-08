@@ -1,6 +1,8 @@
 import { enumConfigHelper } from '@aztec/foundation/config';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
+import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
+
 import { Command } from 'commander';
 
 import {
@@ -69,22 +71,18 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   }
 
   const modes = parseModes(opts.modes!);
-  const depositSubmission = toDepositSubmissionConfig(opts);
-
-  // Deposits and withdrawals can target different SubsidyManagers; the withdrawal one falls back to the 'main'
-  // --subsidy-manager when dedicated flag is not set.
-  const withdrawalSubsidyManager =
-    opts.withdrawalSubsidyManager === undefined
-      ? depositSubmission.subsidyManager
-      : EthAddress.fromString(opts.withdrawalSubsidyManager);
 
   if (!disableSubmission) {
-    if (modes.includes('deposits') && depositSubmission.subsidyManager === undefined) {
+    if (modes.includes('deposits') && opts.subsidyManager === undefined) {
       throw new Error(
         '--subsidy-manager is required when the deposits mode is enabled and submission is not disabled.',
       );
     }
-    if (modes.includes('withdrawals') && withdrawalSubsidyManager === undefined) {
+    if (
+      modes.includes('withdrawals') &&
+      opts.subsidyManager === undefined &&
+      opts.withdrawalSubsidyManager === undefined
+    ) {
       throw new Error(
         '--withdrawal-subsidy-manager (or --subsidy-manager) is required when the withdrawals mode is enabled and ' +
           'submission is not disabled.',
@@ -92,11 +90,19 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     }
   }
 
+  const depositSubmission = toDepositSubmissionConfig(opts);
+
+  const withdrawalSubsidyManager =
+    opts.withdrawalSubsidyManager !== undefined
+      ? EthAddress.fromString(opts.withdrawalSubsidyManager)
+      : depositSubmission.subsidyManager;
+
   return {
     envRegistryUrl: opts.envRegistry ?? missing('--env-registry or OXIDE_ENV_REGISTRY_URL'),
     version: opts.version ?? missing('--version or OXIDE_VERSION'),
     l1RpcUrl: opts.l1Rpc ?? missing('--l1-rpc, L1_RPC_URL, or ETHEREUM_HOST'),
     aztecNodeUrl: opts.aztecNode ?? missing('--aztec-node, AZTEC_NODE_URL, or OXIDE_AZTEC_NODE_URL'),
+    proverNodeUrl: opts.proverNodeUrl,
     modes,
     signer: {
       backend: opts.signer ?? defaultSignerBackend(privateKeyEnvVar),
@@ -116,18 +122,50 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     disableSubmission,
     depositSubmission,
     withdrawalSubsidyManager,
+    sanctionsScreening: toSanctionsScreeningConfig(opts),
+  };
+}
+
+/**
+ * Build the Predicate sanctions-screening config, or `undefined` when the feature is off. Screening is opt-in:
+ * it stays off unless a Predicate option is set, and once any is set the api key, verification hash, and chain
+ * are all required.
+ */
+function toSanctionsScreeningConfig(opts: CommanderRunOptions): PredicateScreenerConfig | undefined {
+  const { predicateApiKey, predicateVerificationHash, predicateChain, predicateBaseUrl, predicateTimeoutMs } = opts;
+  const configured =
+    predicateApiKey !== undefined ||
+    predicateVerificationHash !== undefined ||
+    predicateChain !== undefined ||
+    predicateBaseUrl !== undefined ||
+    predicateTimeoutMs !== undefined;
+  if (!configured) {
+    return undefined;
+  }
+  if (!predicateApiKey || !predicateVerificationHash || !predicateChain) {
+    throw new Error(
+      'sanctions screening requires --predicate-api-key, --predicate-verification-hash, and --predicate-chain ' +
+        '(or their OXIDE_RELAYER_PREDICATE_* env vars).',
+    );
+  }
+  return {
+    apiKey: predicateApiKey,
+    verificationHash: predicateVerificationHash,
+    chain: predicateChain,
+    baseUrl: predicateBaseUrl,
+    timeoutMs: predicateTimeoutMs,
   };
 }
 
 /**
  * Assemble the deposit-sweep submission policy from Commander's already-parsed option values. The
  * `!`-asserted fields all carry a default in the option table, so Commander always populates them;
- * only `subsidyManager`/`rewardReceiver`/`maxFeePerGas` are genuinely optional.
+ * `subsidyManager`/`rewardReceiver`/`maxFeePerGas` are optional on the CLI.
  */
 function toDepositSubmissionConfig(opts: CommanderRunOptions): DepositSubmissionConfig {
   return {
-    subsidyManager: opts.subsidyManager === undefined ? undefined : EthAddress.fromString(opts.subsidyManager),
-    rewardReceiver: opts.rewardReceiver === undefined ? undefined : EthAddress.fromString(opts.rewardReceiver),
+    subsidyManager: opts.subsidyManager ? EthAddress.fromString(opts.subsidyManager) : undefined,
+    rewardReceiver: opts.rewardReceiver ? EthAddress.fromString(opts.rewardReceiver) : undefined,
     minProfit: BigInt(opts.minProfit!),
     gasSafetyMultiplier: opts.gasSafetyMultiplier!,
     maxFeePerGas: opts.maxFeePerGas === undefined ? undefined : BigInt(opts.maxFeePerGas),

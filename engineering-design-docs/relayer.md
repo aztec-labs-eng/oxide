@@ -139,7 +139,7 @@ The submitter controls access to the L1 signer. It pulls pending work, revalidat
 
 Submission can be disabled without stopping the relayer (`DISABLE_SUBMISSION`). When submission is disabled, the relayer keeps doing read-only work (watching logs, updating cursors, creating pending work, checking profitability, and simulating transactions) but must not sign or broadcast L1 transactions.
 
-Submitter can be built to support multiple L1 EOAs (similar to aztec-packages L1 Publishers) OR can use external nonce management to allow a single EOA to send multiple TXs in the same L1 slot.
+Submitter uses L1TxUtils for nonce management which allows a single EOA to send multiple TXs in the same L1 slot.
 
 ---
 
@@ -174,7 +174,7 @@ PendingSIPASweep {
   token
   lastCheckedAt
   nextCheckAt
-  lastReason          // unprofitable, insolvent_subsidy, gas_too_high
+  lastReason          // unprofitable, gas_too_high
 }
 
 SIPASweepTrigger {
@@ -221,19 +221,34 @@ RefundBundleJob {
   status              // queued, deferred, submitted, confirmed, skipped, failed
 }
 
-TxAttempt {
-  jobKind             // deposit or withdrawal
-  jobId
-  txHash
+L1TxState {
+  account             // sender EOA
+  id                  // per-account monotonic state id
+  status              // SENT, SPEED_UP, CANCELLED, MINED, NOT_MINED
   nonce
-  maxFeePerGas
-  maxPriorityFeePerGas
+  txHashes            // initial + speed-up replacement hashes at this nonce
+  cancelTxHashes      // 0-value self-sends used to cancel a timed-out tx
+  gasLimit
+  gasPrice            // maxFeePerGas, maxPriorityFeePerGas
+  request             // to, data, value
+  sentAtL1Ts
+  lastSentAtL1Ts
+  receipt             // set when MINED
+}
+
+DepositTxLink {
+  depositAddress
+  token
+  account             // EOA the L1TxState is filed under
+  stateId             // L1TxState id of the in-flight sweep
+  txHash
   submittedAt
-  status              // pending, confirmed, replaced, reverted, dropped
 }
 ```
 
 `KnownSIPA` is metadata from SIPA broadcaster logs. Each `PendingSIPASweep` is one `(sipa, token)` sweep target. `SIPASweepTrigger` stores debug metadata about why that target was considered; transfer coordinates are trigger history, not work-item identity. Retry/backoff (`nextCheckAt`, `lastReason`) is set per target. A later transfer to the same target wakes it by clearing backoff.
+
+`L1TxState` keeps record of every L1 transaction the relayer submits. On restart we reload rows that are still in flight and resume watching them until they settle. `DepositTxLink` pairs a sweep target with its in-flight `L1TxState`, so each poll can check the target against the row's status.
 
 Deposit log cursors:
 
@@ -281,12 +296,12 @@ For each new supported ERC20 `Transfer` log after the discovery cursor, the rela
 
 For each due `(sipa, token)` target, the submitter:
 
-1. Reads the current SIPA token balance from L1. If the balance is zero, deletes the target's rows.
-2. Revalidates rollup version, pool, supported input token, live store fee, granted subsidy, and the chosen subsidy manager's balance from current chain state.
-3. If the sweep is insolvent or unprofitable under current gas/price/subsidy conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.
-4. Simulates the deploy-and-sweep transaction.
-5. Submits if the expected tip exceeds the gas cost and configured minimum profit.
-6. Deletes the pending target after the sweep transaction is confirmed.
+1. If the target has a `DepositTxLink`, reconciles it against the persisted `L1TxState`. A `MINED` success deletes the target and the link; any other terminal status clears the link and reschedules the target; a non-terminal status waits without re-broadcasting.
+2. Reads the current SIPA token balance from L1. If the balance is zero, deletes the target's rows.
+3. Revalidates rollup version, pool, supported input token, live store fee, granted subsidy, and the chosen subsidy manager's balance from current chain state.
+4. If the sweep is unprofitable under current gas/price/subsidy conditions, updates `lastReason` and `nextCheckAt` for the target. This is the replacement for a deposit job's `deferred` status.
+5. Simulates the deploy-and-sweep transaction.
+6. Submits if the expected tip exceeds the gas cost and configured minimum profit, writes a `DepositTxLink` to the resulting `L1TxState`, and starts monitoring in the background.
 
 An undeployed SIPA is deployed and swept atomically through a Multicall3 `aggregate3` batch:
 
@@ -461,6 +476,16 @@ Bundle handling rules:
 
 ---
 
+## Testnet Deployment (dev/staging)
+
+On the testnet envs the relayer is a per-version service: each deployed version owns one small egress-only EC2 host running one relayer bound to that version's env-registry record, Aztec node, and SubsidyManager. The host is launched by the version's deploy pipeline (after the registry publish, before the resolver cutover) and terminated by the version's teardown; its SQLite state lives on the host and dies with it. Because each version has its own relayer, two versions relay concurrently — e.g. v4 keeps sweeping deposits and finalizing withdrawals while v5 is live and users migrate between them. The resolver record points at exactly one version at a time; the relayers are independent of that choice.
+
+Each version signs with its own L1 key (`env` signer mode), seeded into the version's config scope at seed time and funded by hand. The derived address is published in the version's env-registry entry as `relayerAddress` so operators can look it up and fund it. Keys are never shared across versions or envs: concurrent relayers sharing a signer would race on L1 nonces. The key outlives host teardowns, so a redeployed version resumes with the same funded signer.
+
+The host has no inbound surface — egress only, to the L1 RPC, Aztec node, enclave endpoint, env registry, and AWS APIs.
+
+---
+
 ## Labs AWS Production Deployment
 
 Labs will run the same relayer image as public operators. Below is a proposal for AWS architecture with managed state, monitoring, and deployment controls.
@@ -485,7 +510,7 @@ ECS service: oxide-relayer
   -> submits L1 transactions
 
 DynamoDB
-  -> cursors, jobs, tx attempts, leases
+  -> cursors, jobs, L1 tx state, deposit tx links, leases
 
 Secrets Manager
   -> relayer L1 signing material or websigner auth material

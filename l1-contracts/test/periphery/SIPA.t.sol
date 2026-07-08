@@ -10,13 +10,13 @@ import {MessageHashUtils} from "@oz/utils/cryptography/MessageHashUtils.sol";
 
 import {SIPA} from "@periphery/SIPA.sol";
 import {IDepositPool} from "@periphery/interfaces/IDepositPool.sol";
-import {ITEEPortalDeposit} from "@core/interfaces/ITEEPortalDeposit.sol";
+import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-/// @dev Stand-in for the TEE portal: escrows the forwarded amount (pulled from the pool, mirroring
-///      `TEEPortal.deposit`'s `safeTransferFrom(msg.sender, ...)`) and records the last claim so the
+/// @dev Stand-in for the Oxide portal: escrows the forwarded amount (pulled from the pool, mirroring
+///      `OxidePortal.deposit`'s `safeTransferFrom(msg.sender, ...)`) and records the last claim so the
 ///      test can assert the recipient hash and amount that reached the portal.
-contract MockDepositPortal is ITEEPortalDeposit {
+contract MockDepositPortal is IOxidePortalDeposit {
   IERC20 internal immutable TOKEN;
   uint256 public nextIndex;
 
@@ -42,10 +42,10 @@ contract MockDepositPortal is ITEEPortalDeposit {
 ///      forwards it to the portal, mirroring `Pool.tippedDeposit`. `rollupVersion` is fixed at
 ///      construction so the SIPA's version check can be exercised without standing up a real rollup.
 contract MockDepositPool is IDepositPool {
-  ITEEPortalDeposit internal immutable PORTAL;
+  IOxidePortalDeposit internal immutable PORTAL;
   uint256 internal immutable VERSION;
 
-  constructor(ITEEPortalDeposit _portal, uint256 _version) {
+  constructor(IOxidePortalDeposit _portal, uint256 _version) {
     PORTAL = _portal;
     VERSION = _version;
   }

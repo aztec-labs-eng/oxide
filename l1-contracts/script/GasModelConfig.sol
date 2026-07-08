@@ -3,10 +3,10 @@ pragma solidity >=0.8.27;
 
 import {stdJson} from "forge-std/StdJson.sol";
 
-import {TEEPortalFixedProfitSubsidyManager} from "@periphery/TEEPortalFixedProfitSubsidyManager.sol";
+import {OxidePortalFixedProfitSubsidyManager} from "@periphery/OxidePortalFixedProfitSubsidyManager.sol";
 
-/// @notice Assembles the on-chain `TEEPortalFixedProfitSubsidyManager` gas / calldata model from the three
-///         committed config slices (`config/{pool,tee_portal,fixed_profit}_gas_model.json`). The batch-base
+/// @notice Assembles the on-chain `OxidePortalFixedProfitSubsidyManager` gas / calldata model from the three
+///         committed config slices (`config/{pool,oxide_portal,fixed_profit}_gas_model.json`). The batch-base
 ///         and per-item fields the manager consumes are the Pool + subsidy-manager sums; the per-selector,
 ///         path-step, and premium fields come from the Portal / subsidy-manager slices. Shared by the deploy
 ///         script and the gas-composition tests so both build the model from the files identically.
@@ -15,15 +15,15 @@ library GasModelConfig {
 
   /// @dev Default committed slice paths.
   string internal constant POOL_PATH = "config/pool_gas_model.json";
-  string internal constant PORTAL_PATH = "config/tee_portal_gas_model.json";
+  string internal constant PORTAL_PATH = "config/oxide_portal_gas_model.json";
   string internal constant FIXED_PROFIT_PATH = "config/fixed_profit_gas_model.json";
 
   function gasModel(string memory _pool, string memory _portal, string memory _sm)
     internal
     pure
-    returns (TEEPortalFixedProfitSubsidyManager.GasModel memory)
+    returns (OxidePortalFixedProfitSubsidyManager.GasModel memory)
   {
-    return TEEPortalFixedProfitSubsidyManager.GasModel({
+    return OxidePortalFixedProfitSubsidyManager.GasModel({
       processorStrictBatchBaseGas: _pool.readUint(".poolProcessorStrictBatchBaseGas")
         + _sm.readUint(".subsidyManagerProcessorStrictBatchBaseGas"),
       processorSkipBatchBaseGas: _pool.readUint(".poolProcessorSkipBatchBaseGas")
@@ -50,9 +50,9 @@ library GasModelConfig {
   function calldataGasModel(string memory _pool, string memory _portal)
     internal
     pure
-    returns (TEEPortalFixedProfitSubsidyManager.CalldataGasModel memory)
+    returns (OxidePortalFixedProfitSubsidyManager.CalldataGasModel memory)
   {
-    return TEEPortalFixedProfitSubsidyManager.CalldataGasModel({
+    return OxidePortalFixedProfitSubsidyManager.CalldataGasModel({
       processorBatchBaseCalldataGas: _pool.readUint(".processorStrictBatchBaseCalldataGas"),
       proverBatchBaseCalldataGas: _pool.readUint(".proverBatchBaseCalldataGas"),
       perWithdrawalCalldataGas: _pool.readUint(".perWithdrawalCalldataGas"),
@@ -66,9 +66,9 @@ library GasModelConfig {
   function operationGasModel(string memory _portal, string memory _suffix)
     internal
     pure
-    returns (TEEPortalFixedProfitSubsidyManager.OperationGasModel memory)
+    returns (OxidePortalFixedProfitSubsidyManager.OperationGasModel memory)
   {
-    return TEEPortalFixedProfitSubsidyManager.OperationGasModel({
+    return OxidePortalFixedProfitSubsidyManager.OperationGasModel({
       baseGas: _portal.readUint(string.concat(".baseGas_", _suffix)),
       baseCalldataGas: _portal.readUint(string.concat(".baseCalldataGas_", _suffix))
     });
@@ -78,9 +78,9 @@ library GasModelConfig {
   function operationConfig(uint256 _fixedProfit, uint256 _maxSubsidy)
     internal
     pure
-    returns (TEEPortalFixedProfitSubsidyManager.OperationConfig memory)
+    returns (OxidePortalFixedProfitSubsidyManager.OperationConfig memory)
   {
-    return TEEPortalFixedProfitSubsidyManager.OperationConfig({
+    return OxidePortalFixedProfitSubsidyManager.OperationConfig({
       fixedProfitToken: _fixedProfit, maxSubsidyToken: _maxSubsidy
     });
   }

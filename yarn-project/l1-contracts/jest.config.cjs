@@ -1,5 +1,5 @@
 // Minimal jest config. Mirrors `end-to-end/jest.config.cjs` for the swc transform with
-// decorator support (TEEPortalContract uses `@memoize`), trimmed for a pure-library package.
+// decorator support (OxidePortalContract uses `@memoize`), trimmed for a pure-library package.
 module.exports = {
   extensionsToTreatAsEsm: ['.ts'],
   testRegex: './src/.*\\.test\\.(js|mjs|ts)$',

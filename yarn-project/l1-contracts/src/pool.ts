@@ -13,8 +13,8 @@ import {
 } from 'viem';
 
 import { PoolAbi } from './artifacts.js';
+import type { ContractWriteResult, WriteOptions } from './oxide_portal.js';
 import { waitForRpcHead } from './rpc_head.js';
-import type { ContractWriteResult, WriteOptions } from './tee_portal.js';
 
 export interface RewardContext {
   operationSelector: Hex;

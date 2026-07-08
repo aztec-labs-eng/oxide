@@ -1,6 +1,8 @@
 import { MULTI_CALL_3_ADDRESS } from '@aztec/ethereum/contracts';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
+import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
+
 /** Relayer subsystems the operator can enable from the public `run` command. */
 export const RELAYER_MODES = ['deposits', 'withdrawals'] as const;
 export type RelayerMode = (typeof RELAYER_MODES)[number];
@@ -19,15 +21,16 @@ export const DEFAULT_MULTICALL3_ADDRESS = MULTI_CALL_3_ADDRESS;
 /**
  * Operator-local policy for submitting deposit sweeps.
  *
- * Reward is `0` while the deposit pool is the bare forwarder, so a sweep is only submitted when
- * `allowUnprofitable` is set or `minProfit` is met. `subsidyManager` is required to submit.
+ * Sweep reward is the sender-funded deposit fee plus any deposit subsidy, paid in the portal token.
+ * Profit is evaluated in the price oracle's common quote currency.
+ * `subsidyManager` or `withdrawalSubsidyManager` is required when submission is enabled.
  */
 export interface DepositSubmissionConfig {
   /** SubsidyManager passed to `SIPA.sweep`. */
   subsidyManager?: EthAddress;
   /** Address credited the sweep reward; defaults to the signer address. */
   rewardReceiver?: EthAddress;
-  /** Minimum acceptable profit (token base units) for a sweep to be submitted. */
+  /** Minimum acceptable profit in the price oracle's common quote currency. */
   minProfit: bigint;
   /** Multiplier applied to the simulated gas estimate before submission. */
   gasSafetyMultiplier: number;
@@ -53,6 +56,8 @@ export interface RunConfig {
   version: string;
   l1RpcUrl: string;
   aztecNodeUrl: string;
+  /** Optional ProverNode RPC endpoint. When set, the relayer requests early withdrawal proofs. */
+  proverNodeUrl?: string;
   modes: RelayerMode[];
   signer: SignerConfig;
   state: StateConfig;
@@ -63,6 +68,7 @@ export interface RunConfig {
   disableSubmission: boolean;
   depositSubmission: DepositSubmissionConfig;
   withdrawalSubsidyManager?: EthAddress;
+  sanctionsScreening?: PredicateScreenerConfig;
 }
 
 /** Local L1 signing configuration. The signer is not loaded when `disableSubmission` is true. */
@@ -86,6 +92,7 @@ export interface CommanderRunOptions {
   version?: string;
   l1Rpc?: string;
   aztecNode?: string;
+  proverNodeUrl?: string;
   modes?: string;
   signer?: SignerBackend;
   privateKeyEnv?: string;
@@ -110,4 +117,9 @@ export interface CommanderRunOptions {
   multicall3?: string;
   sweepRetryBackoffMs?: number;
   sweepMaxAttempts?: number;
+  predicateApiKey?: string;
+  predicateVerificationHash?: string;
+  predicateChain?: string;
+  predicateBaseUrl?: string;
+  predicateTimeoutMs?: number;
 }

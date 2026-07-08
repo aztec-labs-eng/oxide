@@ -1,7 +1,7 @@
 import { keccak256 } from '@aztec/foundation/crypto/keccak';
 import { EthAddress } from '@aztec/stdlib/block';
 
-import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import {
   type RpcMethod,
@@ -36,7 +36,7 @@ export interface RemoteTeeSignerOptions {
 
 /**
  * Derive an enclave's L1 eth address from its secp256k1 pubkey. Mirrors the on-chain derivation
- * `address(uint160(uint256(keccak256(abi.encodePacked(pubKeyX, pubKeyY)))))` in `TEEPortal.sol`,
+ * `address(uint160(uint256(keccak256(abi.encodePacked(pubKeyX, pubKeyY)))))` in `OxidePortal.sol`,
  * which is how the registration storage key is computed without trusting a caller-supplied address.
  */
 function ethAddressFromSecpPublicKey(publicKey: SecpPublicKey): EthAddress {
@@ -85,7 +85,7 @@ export class RemoteTeeSigner implements TeeSigner {
    */
   static async connect(
     url: string,
-    portal: TEEPortalContract,
+    portal: OxidePortalContract,
     options: RemoteTeeSignerOptions = {},
   ): Promise<RemoteTeeSigner> {
     const attestation = await RemoteTeeSigner.getAttestation(url, options.timeoutMs);

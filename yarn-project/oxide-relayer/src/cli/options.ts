@@ -19,6 +19,7 @@ export const RELAYER_ENV_VARS = [
   'ETHEREUM_HOST',
   'AZTEC_NODE_URL',
   'OXIDE_AZTEC_NODE_URL',
+  'OXIDE_RELAYER_PROVER_NODE_URL',
   'OXIDE_RELAYER_MODES',
   'OXIDE_RELAYER_SIGNER',
   'OXIDE_RELAYER_PRIVATE_KEY_ENV',
@@ -43,6 +44,11 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_MULTICALL3',
   'OXIDE_RELAYER_SWEEP_RETRY_BACKOFF_MS',
   'OXIDE_RELAYER_SWEEP_MAX_ATTEMPTS',
+  'OXIDE_RELAYER_PREDICATE_API_KEY',
+  'OXIDE_RELAYER_PREDICATE_VERIFICATION_HASH',
+  'OXIDE_RELAYER_PREDICATE_CHAIN',
+  'OXIDE_RELAYER_PREDICATE_BASE_URL',
+  'OXIDE_RELAYER_PREDICATE_TIMEOUT_MS',
 ] as const;
 
 export type RelayerEnvVar = (typeof RELAYER_ENV_VARS)[number];
@@ -65,6 +71,11 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     description: 'Aztec node URL',
     env: 'AZTEC_NODE_URL',
     fallback: ['OXIDE_AZTEC_NODE_URL'],
+  },
+  {
+    flags: '--prover-node-url <url>',
+    description: 'ProverNode RPC URL used to request early withdrawal proofs',
+    env: 'OXIDE_RELAYER_PROVER_NODE_URL',
   },
   {
     flags: '--modes <list>',
@@ -156,7 +167,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--min-profit <amount>',
-    description: 'minimum sweep profit in token base units',
+    description: "minimum sweep profit in the price oracle's common quote currency",
     env: 'OXIDE_RELAYER_MIN_PROFIT',
     defaultValue: '0',
     parseVal: value => parseNonNegativeIntString(value, 'min profit'),
@@ -201,6 +212,32 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_RELAYER_SWEEP_MAX_ATTEMPTS',
     defaultValue: DEFAULT_SWEEP_MAX_ATTEMPTS,
     parseVal: value => parsePositiveInteger(value, 'sweep max attempts'),
+  },
+  {
+    flags: '--predicate-api-key <key>',
+    description: 'Predicate API key; setting it (with verification hash and chain) enables sanctions screening',
+    env: 'OXIDE_RELAYER_PREDICATE_API_KEY',
+  },
+  {
+    flags: '--predicate-verification-hash <hash>',
+    description: 'Predicate managed policy id sent as verification_hash',
+    env: 'OXIDE_RELAYER_PREDICATE_VERIFICATION_HASH',
+  },
+  {
+    flags: '--predicate-chain <name>',
+    description: 'Predicate chain name, e.g. ethereum-mainnet',
+    env: 'OXIDE_RELAYER_PREDICATE_CHAIN',
+  },
+  {
+    flags: '--predicate-base-url <url>',
+    description: 'Predicate API base URL (defaults to the public endpoint)',
+    env: 'OXIDE_RELAYER_PREDICATE_BASE_URL',
+  },
+  {
+    flags: '--predicate-timeout-ms <ms>',
+    description: 'per-request timeout for Predicate screening',
+    env: 'OXIDE_RELAYER_PREDICATE_TIMEOUT_MS',
+    parseVal: value => parsePositiveInteger(value, 'predicate timeout'),
   },
 ];
 

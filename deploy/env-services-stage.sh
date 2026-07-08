@@ -1,32 +1,34 @@
 #!/usr/bin/env bash
 #
-# Per-env staging of the two off-chain services (account-service, resolver-service).
-# Builds both service images, pushes them to ECR under tag <env>-<gitshort>,
+# Per-env staging of the off-chain HTTP services (account-service, resolver-service).
+# Builds service images, pushes them to ECR under tag <env>-<gitshort>,
 # launches-or-reuses the shared (non-Nitro) service host, associates the host's
-# stable EIP, and stages each service over SSM. Both services are reached at the
-# EIP: account-service directly on its port, resolver-service via CloudFront
-# (pointed at the host's public DNS) for HTTPS. The host registers nowhere — no
-# load balancer. account-service public on the EIP is a testnet-only posture: it
-# verifies nothing and its signatures cost nothing on Sepolia.
+# stable EIP, and stages each service over SSM. account-service is reached at the
+# EIP directly on its port, resolver-service via CloudFront (pointed at the host's
+# public DNS) for HTTPS. The host registers nowhere — no load balancer.
+# account-service public on the EIP is a testnet-only posture: it verifies nothing
+# and its signatures cost nothing on Sepolia. The relayer is not staged here —
+# each version runs its own relayer host (deploy/relayer-stage.sh).
 #
-# account-service starts at env time (its env is fully known). resolver-service can
-# only START once a version supplies its SIPABroadcaster block — so it is staged
-# disabled here and a later per-version step re-runs this with RESOLVER_START=true
-# and the SIPABroadcaster env present. See the resolver block below.
+# account-service starts at env time (its env is fully known). resolver-service
+# can only START once a version supplies its version-specific block — so it is
+# staged disabled here and the per-version resolver cutover re-runs this with
+# RESOLVER_START=true and the matching env present.
 #
 # All inputs arrive via env (the operator / TS step resolves them from SSM +
 # Secrets Manager); diagnostics go to stderr. Inputs:
 #   ENV_NAME                     env name (default dev)
-#   ACCOUNT_SERVICE_URI RESOLVER_SERVICE_URI   ECR repo URIs for the two images
+#   ACCOUNT_SERVICE_URI RESOLVER_SERVICE_URI   ECR repo URIs
 #   LAUNCH_TEMPLATE_ID           service-host launch template
 #   EIP_ALLOCATION_ID            allocation ID of the host's stable EIP (associated to the instance)
 #   FORCE                        "true" rebuilds + re-pushes under a fresh tag
 #
 # account-service env (written into /etc/default/oxide-account-service):
 #   OXIDE_ACCOUNT_HTTP_PORT OXIDE_ACCOUNT_CHAIN_ID OXIDE_ACCOUNT_L1_RPC_URL
-#   OXIDE_ACCOUNT_PAYMASTER OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY
-#   OXIDE_ACCOUNT_REGISTRY OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY
-#   OXIDE_ACCOUNT_FACTORY OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY
+#   OXIDE_ACCOUNT_REGISTRY OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY OXIDE_ACCOUNT_FACTORY
+#   Pimlico mode: OXIDE_ACCOUNT_PIMLICO_API_KEY [OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID]
+#   self mode: OXIDE_ACCOUNT_PAYMASTER OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY
+#              OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY
 #
 # resolver-service env (only the version-independent half is required here; the
 # SIPABroadcaster block arrives with RESOLVER_START=true):
@@ -97,11 +99,11 @@ resolver_exists=false
 if ecr_tag_exists "$ACCOUNT_REPO" "$TAG"; then account_exists=true; fi
 if ecr_tag_exists "$RESOLVER_REPO" "$TAG"; then resolver_exists=true; fi
 
-if [ "$FORCE" = true ] && [ "$account_exists" = true ] && [ "$resolver_exists" = true ]; then
+if [ "$FORCE" = true ] && { [ "$account_exists" = true ] || [ "$resolver_exists" = true ]; }; then
   TAG="${TAG}-$(date +%s)"
   account_exists=false
   resolver_exists=false
-  log "Images for the commit already in ECR; --force rebuild under fresh tag ${TAG}."
+  log "At least one service image for the commit is already in ECR; --force rebuild under fresh tag ${TAG}."
 fi
 
 ACCOUNT_IMAGE_URI="${ACCOUNT_SERVICE_URI}:${TAG}"
@@ -222,14 +224,33 @@ OXIDE_ACCOUNT_HTTP_HOST=0.0.0.0
 OXIDE_ACCOUNT_HTTP_PORT=${ACCOUNT_PORT}
 OXIDE_ACCOUNT_CHAIN_ID=${OXIDE_ACCOUNT_CHAIN_ID:?OXIDE_ACCOUNT_CHAIN_ID required}
 OXIDE_ACCOUNT_L1_RPC_URL=${OXIDE_ACCOUNT_L1_RPC_URL:?OXIDE_ACCOUNT_L1_RPC_URL required}
-OXIDE_ACCOUNT_PAYMASTER=${OXIDE_ACCOUNT_PAYMASTER:?OXIDE_ACCOUNT_PAYMASTER required}
-OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY=${OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY:?OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY required}
 OXIDE_ACCOUNT_REGISTRY=${OXIDE_ACCOUNT_REGISTRY:?OXIDE_ACCOUNT_REGISTRY required}
 OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY=${OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY:?OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY required}
 OXIDE_ACCOUNT_FACTORY=${OXIDE_ACCOUNT_FACTORY:?OXIDE_ACCOUNT_FACTORY required}
-OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY=${OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY:?OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY required}
 EOF
 )"
+if [ -n "${OXIDE_ACCOUNT_PIMLICO_API_KEY:-}" ]; then
+  account_env="$(cat <<EOF
+${account_env}
+OXIDE_ACCOUNT_PIMLICO_API_KEY=${OXIDE_ACCOUNT_PIMLICO_API_KEY}
+EOF
+)"
+  if [ -n "${OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID:-}" ]; then
+    account_env="$(cat <<EOF
+${account_env}
+OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID=${OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID}
+EOF
+)"
+  fi
+else
+  account_env="$(cat <<EOF
+${account_env}
+OXIDE_ACCOUNT_PAYMASTER=${OXIDE_ACCOUNT_PAYMASTER:?OXIDE_ACCOUNT_PAYMASTER required when OXIDE_ACCOUNT_PIMLICO_API_KEY is unset}
+OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY=${OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY:?OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY required when OXIDE_ACCOUNT_PIMLICO_API_KEY is unset}
+OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY=${OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY:?OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY required when OXIDE_ACCOUNT_PIMLICO_API_KEY is unset}
+EOF
+)"
+fi
 
 # resolver-service: the version-independent half is always written. The SIPABroadcaster
 # block is appended only when RESOLVER_START=true; the service refuses to start
@@ -268,7 +289,7 @@ oxide::svc_ssm_run_host_stage "$INSTANCE_ID" oxide-resolver-service "$RESOLVER_I
   "$resolver_env" "$RESOLVER_START" "$RESOLVER_PORT" "stage resolver-service ${TAG}"
 
 # No target-group registration: the host sits behind no load balancer. CloudFront
-# reaches resolver-service by the EIP's public DNS, and account-service is reached
+# reaches resolver-service by the EIP's public DNS and account-service is reached
 # directly on the EIP.
 
 log "Done. host=${INSTANCE_ID} tag=${TAG} resolver_started=${RESOLVER_START}"

@@ -15,8 +15,10 @@ import { withVersionState } from './guards.js';
  * version's contract addresses + seed inputs (portal, l2-token, verifiers, aztec-wiring,
  * aztec-node-url, sponsored-fpc-address, rollup-version). What is not: pcr0, enclave-url, and the
  * L2 operator pair — those are bound to the target's own enclave host and are produced by its
- * 03-enclave / 04-register steps. chain-id is asserted equal, never copied: the target's bootstrap
- * wrote its own, and a mismatch means the envs are on different L1s.
+ * 03-enclave / 04-register steps — and the relayer key: the target seeds its own (`seed
+ * --relayer-key`), because both envs' relayers can run at once and sharing a signer would race on
+ * L1 nonces. chain-id is asserted equal, never copied: the target's bootstrap wrote its own, and a
+ * mismatch means the envs are on different L1s.
  *
  * The source is read with `--from-profile` credentials (`aws configure export-credentials`); the
  * target uses the ambient credentials like every other subcommand, and the usual account guard

@@ -13,7 +13,7 @@ BUILDER_CLI="$ROOT/yarn-project/node_modules/@aztec/builder/dest/bin/cli.js"
 
 # noir package dir : compiled artifact basename (<package>-<ContractName>.json)
 CONTRACTS=(
-  "asserted_token_contract:asserted_token_contract-AssertedToken.json"
+  "oxide_token_contract:oxide_token_contract-OxideToken.json"
   "sipa_broadcaster_contract:sipa_broadcaster_contract-SIPABroadcaster.json"
 )
 

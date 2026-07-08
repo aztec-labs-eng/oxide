@@ -11,7 +11,7 @@ import {
  * Deploys the auto-generated Honk verifier specialised for the
  * `frozen_deposit_refund` circuit. This is the verifier the portal calls from
  * `refundFrozenDeposit`; pass its address as `frozenDepositRefundVerifier` in the
- * TEEPortal constructor.
+ * OxidePortal constructor.
  */
 export async function deployFrozenDepositRefundVerifier(client: ExtendedViemWalletClient): Promise<EthAddress> {
   const { address } = await deployL1Contract(

@@ -10,6 +10,14 @@
     "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src"
   },
   "exports": {
+    ".": {
+      "types": "./dest/index.d.ts",
+      "import": "./dest/index.js"
+    },
+    "./withdrawal_processor": {
+      "types": "./dest/withdrawal_processor/index.d.ts",
+      "import": "./dest/withdrawal_processor/index.js"
+    },
     "./*": "./dest/*"
   },
   "dependencies": {

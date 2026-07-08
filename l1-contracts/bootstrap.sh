@@ -125,13 +125,13 @@ test_cmd() {
   forge test "$@"
 }
 
-# Regenerates the committed gas / calldata models (config/{pool,tee_portal,fixed_profit}_gas_model.json), then
+# Regenerates the committed gas / calldata models (config/{pool,oxide_portal,fixed_profit}_gas_model.json), then
 # the subsidy-coverage report (generated/subsidy_coverage.json) measured against those fresh models. Unlike
 # `generate` (source-derived, runs before the build), both are measurement-derived: they run Solidity tests
 # and parse their output, so a built project must already exist. CI regenerates these and fails if any drifts.
 gas_model() {
   ensure_node_modules
-  echo "==> Regenerating config/{pool,tee_portal,fixed_profit}_gas_model.json"
+  echo "==> Regenerating config/{pool,oxide_portal,fixed_profit}_gas_model.json"
   node "$PWD/script/measure_gas_models.mjs" "$PWD/config"
   echo "==> Regenerating generated/subsidy_coverage.json (subsidy coverage vs the fresh models)"
   node "$PWD/script/measure_subsidy_coverage.mjs" "$PWD/generated/subsidy_coverage.json"

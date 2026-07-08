@@ -1,20 +1,25 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { type IL1TxStore, type L1TxRequest, type L1TxState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { ManualDateProvider } from '@aztec/foundation/timer';
 
+import type { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor';
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import type { Hex } from 'viem';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
+import type { RelayerL1TxUtils } from '../l1_tx_utils.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { KnownSIPA, StateStore } from '../state/types.js';
-import { DepositSweepSubmitter } from './submitter.js';
+import { DepositSweepSubmitter, type DepositSweepSubmitterDeps } from './submitter.js';
 
 const TOKEN = EthAddress.random();
 const REGISTRY = EthAddress.random();
+const PORTAL = EthAddress.random();
 const POOL = EthAddress.random();
 const FEE_STORE = EthAddress.random();
 const SIPA = EthAddress.random();
@@ -35,7 +40,6 @@ const KNOWN_SIPA: KnownSIPA = {
 };
 
 const SWEEP_TARGET = { sipa: SIPA, token: TOKEN };
-const JOB_ID = `1:${SIPA.toString()}:${TOKEN.toString()}`;
 const NOW = new Date('2026-06-22T00:00:00.000Z');
 
 function makeConfig(overrides: Partial<DepositSubmissionConfig> = {}): DepositSubmissionConfig {
@@ -59,8 +63,8 @@ interface FakeClientOpts {
   balanceAfter?: bigint;
   deployed?: boolean;
   rollupVersion?: number;
-  gas?: bigint | Error;
-  receipts?: Record<string, { status: 'success' | 'reverted' }>;
+  depositFee?: bigint;
+  depositSubsidy?: bigint;
 }
 
 function fakeClient(opts: FakeClientOpts = {}) {
@@ -76,65 +80,150 @@ function fakeClient(opts: FakeClientOpts = {}) {
       if (args.functionName === 'rollupVersion') {
         return Promise.resolve(opts.rollupVersion ?? 4);
       }
+      if (args.functionName === 'depositFee') {
+        return Promise.resolve(opts.depositFee ?? 0n);
+      }
+      if (args.functionName === 'depositSubsidy') {
+        return Promise.resolve(opts.depositSubsidy ?? 0n);
+      }
       throw new Error(`unexpected readContract ${args.functionName}`);
     }),
     getCode: jest.fn(() => Promise.resolve(opts.deployed ? '0x6001' : '0x')),
-    estimateGas: jest.fn(() =>
-      opts.gas instanceof Error ? Promise.reject(opts.gas) : Promise.resolve(opts.gas ?? 100_000n),
-    ),
+    estimateGas: jest.fn(() => Promise.resolve(100_000n)),
     estimateFeesPerGas: jest.fn(() => Promise.resolve({ maxFeePerGas: 10n, maxPriorityFeePerGas: 1n })),
-    getTransactionReceipt: jest.fn(({ hash }: { hash: string }) => {
-      const receipt = opts.receipts?.[hash];
-      return receipt ? Promise.resolve(receipt) : Promise.reject(new Error('receipt not found'));
-    }),
   } as any;
 }
 
-function fakeWallet(opts: { sendError?: Error } = {}) {
-  let nonce = 0;
-  let txCounter = 0;
-  const reset = jest.fn();
-  const prepareTransactionRequest = jest.fn((req: Record<string, unknown>) =>
-    Promise.resolve({ ...req, nonce: nonce++ }),
+interface GasPrice {
+  maxFeePerGas: bigint;
+  maxPriorityFeePerGas: bigint;
+}
+
+interface FakeL1TxUtilsOpts {
+  sendError?: Error;
+  estimateGas?: bigint | Error;
+  gasPrice?: GasPrice;
+}
+
+/** Drives both the RelayerL1TxUtils calls and the IL1TxStore that backs reconcile reads. */
+function fakeL1TxUtilsAndStore(opts: FakeL1TxUtilsOpts = {}) {
+  let nextId = 0;
+  let nextNonce = 0;
+  const states = new Map<number, L1TxState>();
+  const account = SENDER.toString().toLowerCase();
+  const gasPrice = opts.gasPrice ?? { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n };
+
+  const sendTransactionWithGasPrice = jest.fn(
+    (request: L1TxRequest, gasConfig?: { gasLimit?: bigint }, fee?: GasPrice) => {
+      if (opts.sendError) {
+        return Promise.reject(opts.sendError);
+      }
+      const id = nextId++;
+      const nonce = nextNonce++;
+      const txHash = `0x${(id + 1).toString(16).padStart(64, '0')}` as Hex;
+      const state: L1TxState = {
+        id,
+        txHashes: [txHash],
+        cancelTxHashes: [],
+        gasLimit: gasConfig?.gasLimit ?? 100_000n,
+        gasPrice: fee ?? gasPrice,
+        txConfigOverrides: {},
+        request: { to: request.to, data: request.data, value: request.value },
+        status: TxUtilsState.SENT,
+        nonce,
+        sentAtL1Ts: new Date(),
+        lastSentAtL1Ts: new Date(),
+        blobInputs: undefined,
+      };
+      states.set(id, state);
+      return Promise.resolve({ txHash, state });
+    },
   );
-  const sendRawTransaction = jest.fn(() =>
-    opts.sendError
-      ? Promise.reject(opts.sendError)
-      : Promise.resolve(`0x${(++txCounter).toString(16).padStart(64, '0')}`),
-  );
-  return {
-    account: { address: SENDER.toString(), nonceManager: { reset } },
-    prepareTransactionRequest,
-    signTransaction: jest.fn(() => Promise.resolve('0xsigned')),
-    sendRawTransaction,
-    reset,
-  } as any;
+
+  // doesn't resolve; tests externally advance the L1TxState status
+  const monitor = jest.fn(() => new Promise<never>(() => undefined));
+
+  const estimateGas = jest.fn((_account: string, _req: L1TxRequest) => {
+    if (opts.estimateGas instanceof Error) {
+      return Promise.reject(opts.estimateGas);
+    }
+    return Promise.resolve(typeof opts.estimateGas === 'bigint' ? opts.estimateGas : 100_000n);
+  });
+
+  const getGasPrice = jest.fn(() => Promise.resolve(gasPrice));
+
+  const l1TxUtils = {
+    sendTransaction: sendTransactionWithGasPrice,
+    sendTransactionWithGasPrice,
+    monitor,
+    estimateGas,
+    getGasPrice,
+    getSenderAddress: () => SENDER,
+  } as unknown as RelayerL1TxUtils;
+
+  // The submitter only reads loadState; one test reads loadStates for a nonce assertion. The rest of
+  // IL1TxStore is unused here, so stub a minimal object.
+  const l1TxStore = {
+    loadState: jest.fn((_a: string, id: number) => Promise.resolve(states.get(id))),
+    loadStates: jest.fn(() => Promise.resolve([...states.values()])),
+  } as unknown as IL1TxStore;
+
+  const setStateOutcome = (id: number, status: TxUtilsState, receipt?: { status: 'success' | 'reverted' }) => {
+    const s = states.get(id);
+    if (!s) {
+      throw new Error(`no state for id ${id}`);
+    }
+    s.status = status;
+    if (receipt) {
+      s.receipt = receipt as L1TxState['receipt'];
+    }
+  };
+
+  return { l1TxUtils, l1TxStore, sendTransaction: sendTransactionWithGasPrice, account, setStateOutcome };
 }
 
 function fakeResolver(inScope = true) {
   return { inScopePools: jest.fn(() => Promise.resolve({ match: () => ({ inScope }) })) } as any;
 }
 
+function fakePriceOracle(opts: { nativePrice?: bigint; tokenPrice?: bigint } = {}): PriceOracle {
+  const nativePrice = opts.nativePrice ?? 1n;
+  const tokenPrice = opts.tokenPrice ?? 1n;
+  return {
+    getGasCost: (gas: bigint) => Promise.resolve(gas),
+    getNativeTokenPrice: (value: bigint) => Promise.resolve(value * nativePrice),
+    getTokenPrice: (_token: EthAddress, value: bigint) => Promise.resolve(value * tokenPrice),
+  };
+}
+
 function makeSubmitter(
   store: StateStore,
   opts: {
     client?: ReturnType<typeof fakeClient>;
-    wallet?: ReturnType<typeof fakeWallet>;
+    l1?: ReturnType<typeof fakeL1TxUtilsAndStore>;
     resolver?: ReturnType<typeof fakeResolver>;
     config?: DepositSubmissionConfig;
     dateProvider?: ManualDateProvider;
+    priceOracle?: PriceOracle;
+    isCompliant?: DepositSweepSubmitterDeps['isCompliant'];
+    /** Run read-only: do not pass l1TxUtils/l1TxStore. */
+    readOnly?: boolean;
   } = {},
 ): DepositSweepSubmitter {
   return new DepositSweepSubmitter({
     publicClient: opts.client ?? fakeClient(),
-    walletClient: opts.wallet,
+    l1TxUtils: opts.readOnly ? undefined : opts.l1?.l1TxUtils,
+    l1TxStore: opts.readOnly ? undefined : opts.l1?.l1TxStore,
     store,
     resolverReader: opts.resolver ?? fakeResolver(),
     registry: REGISTRY,
+    portal: PORTAL,
     token: TOKEN,
+    priceOracle: opts.priceOracle ?? fakePriceOracle(),
     chainId: 1n,
     config: opts.config ?? makeConfig(),
     dateProvider: opts.dateProvider ?? new ManualDateProvider(NOW.getTime()),
+    isCompliant: opts.isCompliant,
   });
 }
 
@@ -149,31 +238,30 @@ describe('DepositSweepSubmitter', () => {
       await seedTarget(store);
       const dateProvider = new ManualDateProvider(NOW.getTime());
       const client = fakeClient({ deployed: false });
-      const wallet = fakeWallet();
-      const submitter = makeSubmitter(store, { client, wallet, dateProvider });
+      const l1 = fakeL1TxUtilsAndStore();
+      const submitter = makeSubmitter(store, { client, l1, dateProvider });
 
       const summary = await submitter.runOnce();
       expect(summary.submitted).toBe(1);
-
       // Undeployed -> batched through Multicall3.
-      expect(wallet.prepareTransactionRequest).toHaveBeenCalledWith(
+      expect(l1.sendTransaction).toHaveBeenCalledWith(
         expect.objectContaining({ to: MULTICALL3.toLowerCase() }),
+        expect.objectContaining({ gasLimit: 100_000n }),
+        { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n },
       );
-      const attempts = await store.listTxAttempts({ jobKind: 'deposit', jobId: JOB_ID });
-      expect(attempts).toHaveLength(1);
-      expect(attempts[0]).toMatchObject({ status: 'pending', nonce: 0 });
+      const link = await store.getDepositTxLink(SWEEP_TARGET);
+      expect(link).toBeDefined();
       // Target stays until confirmed.
       await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeDefined();
 
-      // Advance past the backoff and confirm the tx.
+      // Advance past the backoff and signal the tx mined.
       dateProvider.advanceTimeMs(31_000);
-      client.getTransactionReceipt.mockImplementation(() => Promise.resolve({ status: 'success' }));
+      l1.setStateOutcome(0, TxUtilsState.MINED, { status: 'success' });
 
       const second = await submitter.runOnce();
       expect(second.confirmed).toBe(1);
       await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
-      const finalAttempts = await store.listTxAttempts({ jobKind: 'deposit', jobId: JOB_ID });
-      expect(finalAttempts[0]).toMatchObject({ status: 'confirmed', nonce: 0 });
+      await expect(store.getDepositTxLink(SWEEP_TARGET)).resolves.toBeUndefined();
     });
   });
 
@@ -181,11 +269,27 @@ describe('DepositSweepSubmitter', () => {
     await withStore(async store => {
       await seedTarget(store);
       const client = fakeClient({ deployed: true });
-      const wallet = fakeWallet();
+      const l1 = fakeL1TxUtilsAndStore();
 
-      await makeSubmitter(store, { client, wallet }).runOnce();
+      await makeSubmitter(store, { client, l1 }).runOnce();
 
-      expect(wallet.prepareTransactionRequest).toHaveBeenCalledWith(expect.objectContaining({ to: SIPA.toString() }));
+      expect(l1.sendTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({ to: SIPA.toString() }),
+        expect.anything(),
+        { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n },
+      );
+    });
+  });
+
+  it('sends with the same gas price used for profitability', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const gasPrice = { maxFeePerGas: 42n, maxPriorityFeePerGas: 7n };
+      const l1 = fakeL1TxUtilsAndStore({ gasPrice });
+
+      await makeSubmitter(store, { l1 }).runOnce();
+
+      expect(l1.sendTransaction).toHaveBeenCalledWith(expect.anything(), expect.anything(), gasPrice);
     });
   });
 
@@ -193,12 +297,12 @@ describe('DepositSweepSubmitter', () => {
     await withStore(async store => {
       await seedTarget(store);
       const client = fakeClient({ balance: 0n });
-      const wallet = fakeWallet();
+      const l1 = fakeL1TxUtilsAndStore();
 
-      const summary = await makeSubmitter(store, { client, wallet }).runOnce();
+      const summary = await makeSubmitter(store, { client, l1 }).runOnce();
 
       expect(summary.deleted).toBe(1);
-      expect(wallet.sendRawTransaction).not.toHaveBeenCalled();
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
       await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
     });
   });
@@ -206,11 +310,11 @@ describe('DepositSweepSubmitter', () => {
   it('defers a target whose pool is no longer in scope', async () => {
     await withStore(async store => {
       await seedTarget(store);
-      const wallet = fakeWallet();
+      const l1 = fakeL1TxUtilsAndStore();
 
-      await makeSubmitter(store, { wallet, resolver: fakeResolver(false) }).runOnce();
+      await makeSubmitter(store, { l1, resolver: fakeResolver(false) }).runOnce();
 
-      expect(wallet.sendRawTransaction).not.toHaveBeenCalled();
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
       const target = await store.getPendingSIPASweep(SWEEP_TARGET);
       expect(target?.nextCheckAt).toBeDefined();
       expect(target?.lastReason).toBeUndefined();
@@ -221,61 +325,188 @@ describe('DepositSweepSubmitter', () => {
     await withStore(async store => {
       await seedTarget(store);
       // First balance read nonzero, simulation reverts, second read shows it was swept.
-      const client = fakeClient({ balance: 1_000n, balanceAfter: 0n, gas: new Error('execution reverted') });
-      const wallet = fakeWallet();
+      const client = fakeClient({ balance: 1_000n, balanceAfter: 0n });
+      const l1 = fakeL1TxUtilsAndStore({ estimateGas: new Error('execution reverted') });
 
-      const summary = await makeSubmitter(store, { client, wallet }).runOnce();
+      const summary = await makeSubmitter(store, { client, l1 }).runOnce();
 
       expect(summary.deleted).toBe(1);
-      expect(wallet.sendRawTransaction).not.toHaveBeenCalled();
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
       await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
+    });
+  });
+
+  it('defers, rather than deletes, when simulation fails but the balance is still present', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      // Balance stays nonzero across both reads, so the simulation failure is transient, not a drain.
+      const client = fakeClient({ balance: 1_000n });
+      const l1 = fakeL1TxUtilsAndStore({ estimateGas: new Error('execution reverted') });
+
+      const summary = await makeSubmitter(store, { client, l1 }).runOnce();
+
+      expect(summary.deferred).toBe(1);
+      expect(summary.deleted).toBe(0);
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeDefined();
+    });
+  });
+
+  it('defers a target whose pool no longer pins the expected rollup version', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const client = fakeClient({ rollupVersion: 5 });
+      const l1 = fakeL1TxUtilsAndStore();
+
+      await makeSubmitter(store, { client, l1 }).runOnce();
+
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeDefined();
+    });
+  });
+
+  it('defers without writing a link when the broadcast fails', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const l1 = fakeL1TxUtilsAndStore({ sendError: new Error('rpc unavailable') });
+
+      const summary = await makeSubmitter(store, { l1 }).runOnce();
+
+      expect(summary.submitted).toBe(0);
+      expect(summary.deferred).toBe(1);
+      await expect(store.getDepositTxLink(SWEEP_TARGET)).resolves.toBeUndefined();
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeDefined();
     });
   });
 
   it('defers an unprofitable sweep with a reason', async () => {
     await withStore(async store => {
       await seedTarget(store);
-      const wallet = fakeWallet();
+      const l1 = fakeL1TxUtilsAndStore();
       const config = makeConfig({ allowUnprofitable: false });
 
-      await makeSubmitter(store, { wallet, config }).runOnce();
+      await makeSubmitter(store, { l1, config }).runOnce();
 
-      expect(wallet.sendRawTransaction).not.toHaveBeenCalled();
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
       const target = await store.getPendingSIPASweep(SWEEP_TARGET);
       expect(target?.lastReason).toBe('unprofitable');
       expect(target?.nextCheckAt).toBeDefined();
     });
   });
 
-  it('runs read-only with no wallet client: simulates but never broadcasts', async () => {
+  it('submits allow-unprofitable sweeps without reward pricing', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const client = fakeClient();
+      const l1 = fakeL1TxUtilsAndStore();
+      const priceOracle = {
+        getGasCost: jest.fn((_gas: bigint) => Promise.reject(new Error('unused'))),
+        getNativeTokenPrice: jest.fn((_value: bigint) => Promise.reject(new Error('unused'))),
+        getTokenPrice: jest.fn((_token: EthAddress, _value: bigint) => Promise.reject(new Error('unused'))),
+      };
+
+      const summary = await makeSubmitter(store, { client, l1, priceOracle }).runOnce();
+
+      expect(summary.submitted).toBe(1);
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+      expect(priceOracle.getNativeTokenPrice).not.toHaveBeenCalled();
+      expect(priceOracle.getTokenPrice).not.toHaveBeenCalled();
+      expect(client.readContract).not.toHaveBeenCalledWith(expect.objectContaining({ functionName: 'depositFee' }));
+    });
+  });
+
+  it('still enforces the max fee cap when allow-unprofitable is set', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const l1 = fakeL1TxUtilsAndStore({ gasPrice: { maxFeePerGas: 100n, maxPriorityFeePerGas: 1n } });
+      const config = makeConfig({ allowUnprofitable: true, maxFeePerGas: 50n });
+
+      const summary = await makeSubmitter(store, { l1, config }).runOnce();
+
+      expect(summary.deferred).toBe(1);
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
+      const target = await store.getPendingSIPASweep(SWEEP_TARGET);
+      expect(target?.lastReason).toBe('gas_too_high');
+    });
+  });
+
+  it('submits when the sender-funded deposit fee covers oracle-priced gas', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const client = fakeClient({ depositFee: 2_000_000n });
+      const l1 = fakeL1TxUtilsAndStore();
+      const config = makeConfig({ allowUnprofitable: false, minProfit: 500_000n });
+
+      const summary = await makeSubmitter(store, { client, l1, config }).runOnce();
+
+      expect(summary.submitted).toBe(1);
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('prices the token reward before comparing it with gas cost', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const client = fakeClient({ depositFee: 500_000n });
+      const l1 = fakeL1TxUtilsAndStore();
+      const config = makeConfig({ allowUnprofitable: false, minProfit: 500_000n });
+      const priceOracle = fakePriceOracle({ tokenPrice: 3n });
+
+      const summary = await makeSubmitter(store, { client, l1, config, priceOracle }).runOnce();
+
+      expect(summary.submitted).toBe(1);
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('defers when oracle pricing makes the token reward unprofitable', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const client = fakeClient({ depositFee: 2_000_000n });
+      const l1 = fakeL1TxUtilsAndStore();
+      const config = makeConfig({ allowUnprofitable: false });
+      const priceOracle = fakePriceOracle({ nativePrice: 3n, tokenPrice: 1n });
+
+      await makeSubmitter(store, { client, l1, config, priceOracle }).runOnce();
+
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
+      const target = await store.getPendingSIPASweep(SWEEP_TARGET);
+      expect(target?.lastReason).toBe('unprofitable');
+    });
+  });
+
+  it('runs read-only with no l1TxUtils: simulates but never broadcasts', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const client = fakeClient();
 
-      const summary = await makeSubmitter(store, { client, wallet: undefined }).runOnce();
+      const summary = await makeSubmitter(store, {
+        client,
+        config: makeConfig({ rewardReceiver: SENDER }),
+        readOnly: true,
+      }).runOnce();
 
       expect(summary.submitted).toBe(0);
-      expect(client.estimateGas).toHaveBeenCalled();
-      await expect(store.listTxAttempts({ jobKind: 'deposit', jobId: JOB_ID })).resolves.toHaveLength(0);
+      expect(client.estimateGas).toHaveBeenCalledWith(expect.objectContaining({ account: EthAddress.ZERO.toString() }));
+      await expect(store.getDepositTxLink(SWEEP_TARGET)).resolves.toBeUndefined();
       await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeDefined();
     });
   });
 
-  it('does not resubmit while an attempt is still pending', async () => {
+  it('does not resubmit while the previous tx is still in flight', async () => {
     await withStore(async store => {
       await seedTarget(store);
       const dateProvider = new ManualDateProvider(NOW.getTime());
-      const wallet = fakeWallet();
-      const client = fakeClient();
-      const submitter = makeSubmitter(store, { client, wallet, dateProvider });
+      const l1 = fakeL1TxUtilsAndStore();
+      const submitter = makeSubmitter(store, { l1, dateProvider });
 
       await submitter.runOnce();
-      expect(wallet.sendRawTransaction).toHaveBeenCalledTimes(1);
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
 
-      // Next due cycle: receipt still missing -> no new broadcast.
+      // Next due cycle: state still SENT -> no new broadcast.
       dateProvider.advanceTimeMs(31_000);
       await submitter.runOnce();
-      expect(wallet.sendRawTransaction).toHaveBeenCalledTimes(1);
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -286,30 +517,115 @@ describe('DepositSweepSubmitter', () => {
       await store.upsertKnownSIPA({ ...KNOWN_SIPA, l2LogId: '6:0xtx:0', sipa: other });
       await store.upsertPendingSIPASweep(SWEEP_TARGET);
       await store.upsertPendingSIPASweep({ sipa: other, token: TOKEN });
-      const wallet = fakeWallet();
+      const l1 = fakeL1TxUtilsAndStore();
 
-      const summary = await makeSubmitter(store, { wallet }).runOnce();
+      const summary = await makeSubmitter(store, { l1 }).runOnce();
 
       expect(summary.submitted).toBe(2);
-      expect(wallet.sendRawTransaction).toHaveBeenCalledTimes(2);
-      const nonces = wallet.prepareTransactionRequest.mock.results.map(
-        (r: any) => r.value as Promise<{ nonce: number }>,
-      );
-      expect(await Promise.all(nonces).then(rs => rs.map(r => r.nonce))).toEqual([0, 1]);
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(2);
+      const states = await l1.l1TxStore.loadStates(l1.account);
+      expect(states.map(s => s.nonce)).toEqual([0, 1]);
     });
   });
 
-  it('resets the nonce manager when a broadcast fails', async () => {
+  it('clears the link and defers when the prior tx reverted', async () => {
     await withStore(async store => {
       await seedTarget(store);
-      const wallet = fakeWallet({ sendError: new Error('replacement underpriced') });
+      const dateProvider = new ManualDateProvider(NOW.getTime());
+      const l1 = fakeL1TxUtilsAndStore();
+      const submitter = makeSubmitter(store, { l1, dateProvider });
 
-      await makeSubmitter(store, { wallet }).runOnce();
+      await submitter.runOnce();
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
 
-      expect(wallet.reset).toHaveBeenCalled();
-      await expect(store.listTxAttempts({ jobKind: 'deposit', jobId: JOB_ID })).resolves.toHaveLength(0);
+      l1.setStateOutcome(0, TxUtilsState.MINED, { status: 'reverted' });
+      dateProvider.advanceTimeMs(31_000);
+      await submitter.runOnce();
+
+      // Link cleared so the target is eligible to retry, but no fresh send on this poll.
+      await expect(store.getDepositTxLink(SWEEP_TARGET)).resolves.toBeUndefined();
       const target = await store.getPendingSIPASweep(SWEEP_TARGET);
       expect(target?.nextCheckAt).toBeDefined();
+    });
+  });
+
+  it('clears the link and defers when the prior tx was dropped', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const dateProvider = new ManualDateProvider(NOW.getTime());
+      const l1 = fakeL1TxUtilsAndStore();
+      const submitter = makeSubmitter(store, { l1, dateProvider });
+
+      await submitter.runOnce();
+      l1.setStateOutcome(0, TxUtilsState.NOT_MINED);
+      dateProvider.advanceTimeMs(31_000);
+      await submitter.runOnce();
+
+      await expect(store.getDepositTxLink(SWEEP_TARGET)).resolves.toBeUndefined();
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeDefined();
+    });
+  });
+
+  it('discards a non-compliant sweep and never broadcasts', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const l1 = fakeL1TxUtilsAndStore();
+
+      const summary = await makeSubmitter(store, { l1, isCompliant: () => false }).runOnce();
+
+      expect(summary.deleted).toBe(1);
+      expect(summary.submitted).toBe(0);
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
+      // A definitive non-compliant verdict is terminal: the target is removed and the SIPA is blocked so
+      // discovery never recreates it.
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeUndefined();
+      const blocked = await store.listBlockedSIPAs();
+      expect(blocked.map(a => a.toString())).toContain(SIPA.toString());
+    });
+  });
+
+  it('defers (keeps for retry) when the compliance check errors', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const l1 = fakeL1TxUtilsAndStore();
+      const isCompliant = () => {
+        throw new Error('screening API unavailable');
+      };
+
+      const summary = await makeSubmitter(store, { l1, isCompliant }).runOnce();
+
+      expect(summary.deferred).toBe(1);
+      expect(summary.deleted).toBe(0);
+      expect(l1.sendTransaction).not.toHaveBeenCalled();
+      const target = await store.getPendingSIPASweep(SWEEP_TARGET);
+      expect(target?.lastReason).toBe('screening_error');
+      expect(target?.nextCheckAt).toBeDefined();
+    });
+  });
+
+  it('submits a compliant sweep', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const l1 = fakeL1TxUtilsAndStore();
+
+      const summary = await makeSubmitter(store, { l1, isCompliant: () => true }).runOnce();
+
+      expect(summary.submitted).toBe(1);
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('screens the sipa and recovery address of the target', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const isCompliant = jest.fn((_input: { sipa: EthAddress; recoveryAddress: EthAddress }) => true);
+
+      await makeSubmitter(store, { l1: fakeL1TxUtilsAndStore(), isCompliant }).runOnce();
+
+      expect(isCompliant).toHaveBeenCalledTimes(1);
+      const input = isCompliant.mock.calls[0][0];
+      expect(input.sipa.equals(SIPA)).toBe(true);
+      expect(input.recoveryAddress.equals(KNOWN_SIPA.recoveryAddress)).toBe(true);
     });
   });
 });

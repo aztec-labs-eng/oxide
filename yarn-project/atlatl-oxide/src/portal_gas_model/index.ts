@@ -21,7 +21,7 @@ interface OperationGas {
   baseCalldataGas: bigint;
 }
 
-interface TeePortalGasModelConfig {
+interface OxidePortalGasModelConfig {
   forProver: boolean;
   pathStepGas: bigint;
   perPathStepCalldataGas: bigint;
@@ -36,8 +36,8 @@ interface TeePortalGasModelConfig {
   recipientBalances?: RecipientBalanceCache;
 }
 
-export class TeePortalGasModel implements PortalGasModel {
-  constructor(private readonly config: TeePortalGasModelConfig) {}
+export class OxidePortalGasModel implements PortalGasModel {
+  constructor(private readonly config: OxidePortalGasModelConfig) {}
 
   async batchGas(contexts: RewardContext[], opData?: Hex[]): Promise<bigint> {
     const c = this.config;
@@ -95,7 +95,7 @@ export class TeePortalGasModel implements PortalGasModel {
     const c = this.config;
     const op = c.operationConfigs.get(ctx.operationSelector);
     if (!op) {
-      throw new Error(`TeePortalGasModel: no config for selector ${ctx.operationSelector}`);
+      throw new Error(`OxidePortalGasModel: no config for selector ${ctx.operationSelector}`);
     }
     const isRefundWithdrawal = ctx.operationSelector === REFUND_WITHDRAWAL_SELECTOR;
     const isRefundFrozenNotes = !c.forProver && ctx.operationSelector === REFUND_FROZEN_NOTES_SELECTOR;
@@ -137,20 +137,20 @@ export class TeePortalGasModel implements PortalGasModel {
 function num(key: string): bigint {
   const v = (config as unknown as Record<string, number>)[key];
   if (v === undefined) {
-    throw new Error(`TEEPortal gas model: missing key ${key}`);
+    throw new Error(`OxidePortal gas model: missing key ${key}`);
   }
   return BigInt(v);
 }
 
 /**
- * Build the TEEPortal gas model for one rail from the measured TEEPortal slice.
+ * Build the OxidePortal gas model for one rail from the measured OxidePortal slice.
  * @param `recipientBalances` Only used by the processor rail to price the per-op recipient cold-write against
  *         live balances; omit it to skip that premium.
  */
-export function makeTeePortalGasModel(
+export function makeOxidePortalGasModel(
   rail: 'processor' | 'prover',
   opts: { recipientBalances?: RecipientBalanceCache } = {},
-): TeePortalGasModel {
+): OxidePortalGasModel {
   const forProver = rail === 'prover';
   const operationConfigs = new Map<Hex, OperationGas>();
   for (const [sel, suffix] of forProver ? PROVER_SELECTORS : PROCESSOR_SELECTORS) {
@@ -159,7 +159,7 @@ export function makeTeePortalGasModel(
       baseCalldataGas: num(`baseCalldataGas_${suffix}`),
     });
   }
-  return new TeePortalGasModel({
+  return new OxidePortalGasModel({
     forProver,
     pathStepGas: num('pathStepGas'),
     perPathStepCalldataGas: num('perPathStepCalldataGas'),

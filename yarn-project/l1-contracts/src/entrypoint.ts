@@ -55,9 +55,9 @@ export function userOpToJson(op: PackedUserOperation): UserOpJson {
   };
 }
 
-/// Packs two 128-bit values into a single bytes32 (hi in the high 16 bytes, lo in the low 16).
-function packHiLo(hi: bigint, lo: bigint): Hex {
-  return concatHex([pad(toHex(hi), { size: 16 }), pad(toHex(lo), { size: 16 })]);
+/// Packs two 128-bit limbs into a bytes32 (high limb first, low limb second).
+export function packU128LimbsToBytes32(high: bigint, low: bigint): Hex {
+  return concatHex([pad(toHex(high), { size: 16 }), pad(toHex(low), { size: 16 })]);
 }
 
 /// Builds a `PackedUserOperation` with an empty signature, ready to hash and sign. Gas limits default
@@ -73,6 +73,7 @@ export function buildUserOp(params: {
   initCode?: Hex;
   gas?: UserOpGas;
   paymasterAndData?: Hex;
+  signature?: Hex; // Use a dummy signature here for gas estimations.
 }): PackedUserOperation {
   const gas = params.gas ?? {};
   const initCode = params.initCode ?? '0x';
@@ -85,11 +86,11 @@ export function buildUserOp(params: {
     nonce: params.nonce,
     initCode,
     callData: params.callData,
-    accountGasLimits: packHiLo(verificationGasLimit, callGasLimit),
+    accountGasLimits: packU128LimbsToBytes32(verificationGasLimit, callGasLimit),
     preVerificationGas: gas.preVerificationGas ?? 200_000n,
-    gasFees: packHiLo(maxPriorityFeePerGas, maxFeePerGas),
+    gasFees: packU128LimbsToBytes32(maxPriorityFeePerGas, maxFeePerGas),
     paymasterAndData: params.paymasterAndData ?? '0x',
-    signature: '0x',
+    signature: params.signature ?? '0x',
   };
 }
 

@@ -7,9 +7,9 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 import {Pool} from "@periphery/Pool.sol";
 import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
-import {TEEPortalFixedProfitSubsidyManager} from "@periphery/TEEPortalFixedProfitSubsidyManager.sol";
+import {OxidePortalFixedProfitSubsidyManager} from "@periphery/OxidePortalFixedProfitSubsidyManager.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
-import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
 import {Outbox} from "@aztec/core/messagebridge/Outbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
@@ -22,7 +22,7 @@ import {HonkVerifier as FrozenDepositRefundHonkVerifier} from "@generated/Frozen
 import {HonkVerifier as UnprocessedDepositRefundHonkVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
-import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockOutbox} from "@test/fixtures/MockOutbox.sol";
 import {MockProofVerifier} from "@test/fixtures/MockProofVerifier.sol";
 import {NoopSubsidyManager} from "@test/fixtures/NoopSubsidyManager.sol";
@@ -35,7 +35,7 @@ interface VmCool {
 
 /// @notice Shared measurement harness for the Oxide gas / calldata model, sourced against the REAL
 ///         Aztec Outbox and the REAL bb Honk refund verifiers. `_measureAll` populates every state var
-///         (Pool overhead, TEEPortal operation gas, and subsidy-manager quote/settlement gas); the
+///         (Pool overhead, OxidePortal operation gas, and subsidy-manager quote/settlement gas); the
 ///         concrete `*.gas.t.sol` tests each run it once and report + assert only their concern, so the
 ///         three JSON models stay consistent slices of one measurement.
 ///
@@ -44,7 +44,7 @@ interface VmCool {
 ///         is the selector's Portal execution (plus real verifier gas for refund-proof paths); refund
 ///         selectors whose manager quote takes a heavier `_perOpGas` branch fold that per-context
 ///         overhead into their baseGas.
-abstract contract GasModelBase is TEEPortalBase {
+abstract contract GasModelBase is OxidePortalBase {
   using stdJson for string;
 
   address internal constant PROCESSOR = address(0xC0FFEE);
@@ -66,7 +66,7 @@ abstract contract GasModelBase is TEEPortalBase {
   // real work (per-batch balanceOf, per-context policy decode + math) but quotes zero (maxSubsidy 0), so
   // the Pool never calls `release` during the driven batches — keeping the base / per-item measurements
   // isolated. The settlement `release` is measured on its own and folded into the base separately.
-  TEEPortalFixedProfitSubsidyManager internal fpm;
+  OxidePortalFixedProfitSubsidyManager internal fpm;
 
   // Constant-gas manager the Pool base / per-item measurements run through, so the actual manager's per-context
   // work does not leak into the Pool figure. The full `fpm` batches still drive the subsidy-manager slice.
@@ -266,12 +266,12 @@ abstract contract GasModelBase is TEEPortalBase {
     fpm.setTokenWeiPerEth(3000e18);
     // Lift the subsidy cap so the quote actually pays out; the per-selector gas model is untouched.
     fpm.setProcessorConfig(
-      ITEEPortal.withdraw.selector,
-      TEEPortalFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 1e30})
+      IOxidePortal.withdraw.selector,
+      OxidePortalFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 1e30})
     );
     fpm.setProverConfig(
-      ITEEPortal.withdraw.selector,
-      TEEPortalFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 1e30})
+      IOxidePortal.withdraw.selector,
+      OxidePortalFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 1e30})
     );
     vm.stopPrank();
     vm.txGasPrice(10 gwei);
@@ -416,14 +416,14 @@ abstract contract GasModelBase is TEEPortalBase {
     // Per-selector payloads: the processData / claimData content, excluding the framing and the Merkle-path /
     // nullifier words priced above. Proof-carrying selectors reuse the real (non-zero) Honk proof bytes.
     bytes memory withdrawPol =
-      abi.encode(ITEEPortal.TEEPortalWithdrawPolicyData({recipient: _CD_ADDR, recipientAmount: 1e18}));
+      abi.encode(IOxidePortal.OxidePortalWithdrawPolicyData({recipient: _CD_ADDR, recipientAmount: 1e18}));
     baseCalldataGasWithdraw = _procContentGas(_cdWithdraw(DEPTH), withdrawPol, floors) - perPathStepCalldataGas * DEPTH;
     baseCalldataGasRefundWithdrawal = _procContentGas(_cdRefundWithdrawal(REFUND_DEPTH), withdrawPol, floors) - 2
       * perPathStepCalldataGas * REFUND_DEPTH;
     baseCalldataGasRefundFrozenNotes = _procContentGas(
         _cdRefundFrozenNotes(1, _fixtureProof("test/fixtures/frozen_notes_refund_proof.json")),
         abi.encode(
-          ITEEPortal.TEEPortalRefundFrozenNotesPolicyData({
+          IOxidePortal.OxidePortalRefundFrozenNotesPolicyData({
             recipient: _CD_ADDR, recipientAmount: 1e18, frozenNoteCount: 1
           })
         ),
@@ -441,7 +441,7 @@ abstract contract GasModelBase is TEEPortalBase {
       ) - perPathStepCalldataGas * INBOX_PATH_LEN;
 
     bytes memory proverPol =
-      abi.encode(ITEEPortal.TEEPortalProverClaimPolicyData({recipient: _CD_ADDR, recipientAmount: 1e18}));
+      abi.encode(IOxidePortal.OxidePortalProverClaimPolicyData({recipient: _CD_ADDR, recipientAmount: 1e18}));
     baseCalldataGasProverWithdraw =
       _provContentGas(_cdProverWithdraw(), _ffPath(DEPTH_PC), proverPol, floors) - perPathStepCalldataGas * DEPTH_PC;
     baseCalldataGasProverRefundWithdrawal = _provContentGas(
@@ -467,7 +467,7 @@ abstract contract GasModelBase is TEEPortalBase {
   /// @dev Profile RewardContext: u32 epoch/checkpoint, sub-byte leafIndex/pathLength, ~1e18 tip.
   function _profileCtx(bytes memory _policyData) internal pure returns (ITippedPortal.RewardContext memory) {
     return ITippedPortal.RewardContext({
-      operationSelector: ITEEPortal.withdraw.selector,
+      operationSelector: IOxidePortal.withdraw.selector,
       epochNumber: type(uint32).max,
       checkpointNumber: type(uint32).max,
       messageLeafIndex: 0xFF,
@@ -525,17 +525,17 @@ abstract contract GasModelBase is TEEPortalBase {
     }
   }
 
-  function _cdContent() internal pure returns (ITEEPortal.WithdrawContent memory) {
-    return ITEEPortal.WithdrawContent({
+  function _cdContent() internal pure returns (IOxidePortal.WithdrawContent memory) {
+    return IOxidePortal.WithdrawContent({
       recipient: _CD_ADDR, amount: 1e18, processorTip: 1e18, proverTip: 1e18, randomness: type(uint256).max
     });
   }
 
   function _cdWithdraw(uint256 _depth) internal pure returns (bytes memory) {
     return abi.encodePacked(
-      ITEEPortal.withdraw.selector,
+      IOxidePortal.withdraw.selector,
       abi.encode(
-        ITEEPortal.WithdrawArgs({
+        IOxidePortal.WithdrawArgs({
           content: _cdContent(),
           epochNumber: type(uint32).max,
           leafIndex: 0xFF,
@@ -550,9 +550,9 @@ abstract contract GasModelBase is TEEPortalBase {
 
   function _cdRefundWithdrawal(uint256 _depth) internal pure returns (bytes memory) {
     return abi.encodePacked(
-      ITEEPortal.refundWithdrawal.selector,
+      IOxidePortal.refundWithdrawal.selector,
       abi.encode(
-        ITEEPortal.RefundWithdrawalArgs({
+        IOxidePortal.RefundWithdrawalArgs({
           content: _cdContent(),
           epochNumber: type(uint32).max,
           leafIndex: 0xFF,
@@ -567,9 +567,9 @@ abstract contract GasModelBase is TEEPortalBase {
 
   function _cdRefundFrozenNotes(uint256 _count, bytes memory _proof) internal pure returns (bytes memory) {
     return abi.encodePacked(
-      ITEEPortal.refundFrozenNotes.selector,
+      IOxidePortal.refundFrozenNotes.selector,
       abi.encode(
-        ITEEPortal.RefundFrozenNotesArgs({
+        IOxidePortal.RefundFrozenNotesArgs({
           recipient: _CD_ADDR,
           amount: 1e18,
           processorTip: 1e18,
@@ -583,9 +583,9 @@ abstract contract GasModelBase is TEEPortalBase {
 
   function _cdRefundFrozenDeposit(bytes memory _proof) internal pure returns (bytes memory) {
     return abi.encodePacked(
-      ITEEPortal.refundFrozenDeposit.selector,
+      IOxidePortal.refundFrozenDeposit.selector,
       abi.encode(
-        ITEEPortal.RefundFrozenDepositArgs({
+        IOxidePortal.RefundFrozenDepositArgs({
           recipient: _CD_ADDR,
           amount: 1e18,
           processorTip: 1e18,
@@ -599,9 +599,9 @@ abstract contract GasModelBase is TEEPortalBase {
 
   function _cdRefundUnprocessedDeposit(uint256 _inboxLen, bytes memory _proof) internal pure returns (bytes memory) {
     return abi.encodePacked(
-      ITEEPortal.refundUnprocessedDeposit.selector,
+      IOxidePortal.refundUnprocessedDeposit.selector,
       abi.encode(
-        ITEEPortal.RefundUnprocessedDepositArgs({
+        IOxidePortal.RefundUnprocessedDepositArgs({
           recipient: _CD_ADDR,
           amount: 1e18,
           processorTip: 1e18,
@@ -618,9 +618,9 @@ abstract contract GasModelBase is TEEPortalBase {
 
   function _cdProverWithdraw() internal pure returns (bytes memory) {
     return abi.encodePacked(
-      ITEEPortal.withdraw.selector,
+      IOxidePortal.withdraw.selector,
       abi.encode(
-        ITEEPortal.ProverClaimArgs({
+        IOxidePortal.ProverClaimArgs({
           content: _cdContent(),
           epochNumber: type(uint32).max,
           leafIndex: 0xFF,
@@ -634,9 +634,9 @@ abstract contract GasModelBase is TEEPortalBase {
 
   function _cdProverRefundWithdrawal(uint256 _depth) internal pure returns (bytes memory) {
     return abi.encodePacked(
-      ITEEPortal.refundWithdrawal.selector,
+      IOxidePortal.refundWithdrawal.selector,
       abi.encode(
-        ITEEPortal.ProverClaimRefundWithdrawalArgs({
+        IOxidePortal.ProverClaimRefundWithdrawalArgs({
           content: _cdContent(),
           epochNumber: type(uint32).max,
           leafIndex: 0xFF,
@@ -660,23 +660,23 @@ abstract contract GasModelBase is TEEPortalBase {
 
   function _deployFixedProfitManager() internal {
     nsm = new NoopSubsidyManager();
-    fpm = new TEEPortalFixedProfitSubsidyManager(OWNER, address(portal));
+    fpm = new OxidePortalFixedProfitSubsidyManager(OWNER, address(portal));
     // Fund the manager so the warm subsidy `release` (folded into the batch base) can transfer.
     underlying.mint(address(fpm), 1_000_000 ether);
     // maxSubsidyToken 0 ⇒ every quote is 0 ⇒ the Pool never calls `release` during the driven batches
     // (settlement is measured separately and folded into the base); the per-batch balanceOf and
     // per-context policy decode + math still run.
-    TEEPortalFixedProfitSubsidyManager.OperationGasModel memory gm =
-      TEEPortalFixedProfitSubsidyManager.OperationGasModel({baseGas: 50_000, baseCalldataGas: 500});
-    TEEPortalFixedProfitSubsidyManager.OperationConfig memory cfg =
-      TEEPortalFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 0});
+    OxidePortalFixedProfitSubsidyManager.OperationGasModel memory gm =
+      OxidePortalFixedProfitSubsidyManager.OperationGasModel({baseGas: 50_000, baseCalldataGas: 500});
+    OxidePortalFixedProfitSubsidyManager.OperationConfig memory cfg =
+      OxidePortalFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 0});
     vm.startPrank(OWNER);
     fpm.setGasPriceCeilingWei(10 gwei);
     fpm.setTokenWeiPerEth(3000e18);
     // Configure every selector whose per-context quote branch is measured, so config SLOADs stay warm
     // and equal across the withdraw baseline and the refund-selector slopes.
     bytes4[3] memory selectors =
-      [ITEEPortal.withdraw.selector, ITEEPortal.refundWithdrawal.selector, ITEEPortal.refundFrozenNotes.selector];
+      [IOxidePortal.withdraw.selector, IOxidePortal.refundWithdrawal.selector, IOxidePortal.refundFrozenNotes.selector];
     for (uint256 i = 0; i < selectors.length; i++) {
       fpm.setProcessorGasModel(selectors[i], gm);
       fpm.setProverGasModel(selectors[i], gm);
@@ -685,7 +685,7 @@ abstract contract GasModelBase is TEEPortalBase {
     }
     // Representative non-zero model values; their magnitude does not change the quote gas.
     fpm.setGasModel(
-      TEEPortalFixedProfitSubsidyManager.GasModel({
+      OxidePortalFixedProfitSubsidyManager.GasModel({
         processorStrictBatchBaseGas: 25_000,
         processorSkipBatchBaseGas: 25_000,
         proverStrictBatchBaseGas: 25_000,
@@ -703,7 +703,7 @@ abstract contract GasModelBase is TEEPortalBase {
       })
     );
     fpm.setCalldataGasModel(
-      TEEPortalFixedProfitSubsidyManager.CalldataGasModel({
+      OxidePortalFixedProfitSubsidyManager.CalldataGasModel({
         processorBatchBaseCalldataGas: 1468,
         proverBatchBaseCalldataGas: 1600,
         perWithdrawalCalldataGas: 1836,
@@ -1004,9 +1004,9 @@ abstract contract GasModelBase is TEEPortalBase {
     bytes32[] memory pub = _frozenNotesRefundPublicInputs(RECIPIENT, REFUND_AMOUNT, REFUND_TIP, nullifiers);
     frozenNotesRefundVerifier.setExpected(proof, pub);
     bytes memory processData = abi.encodePacked(
-      ITEEPortal.refundFrozenNotes.selector,
+      IOxidePortal.refundFrozenNotes.selector,
       abi.encode(
-        ITEEPortal.RefundFrozenNotesArgs({
+        IOxidePortal.RefundFrozenNotesArgs({
           recipient: RECIPIENT,
           amount: REFUND_AMOUNT,
           processorTip: REFUND_TIP,
@@ -1027,9 +1027,9 @@ abstract contract GasModelBase is TEEPortalBase {
     bytes32[] memory pub = _frozenDepositRefundPublicInputs(RECIPIENT, REFUND_AMOUNT, REFUND_TIP, siloedNullifier);
     frozenDepositRefundVerifier.setExpected(proof, pub);
     bytes memory processData = abi.encodePacked(
-      ITEEPortal.refundFrozenDeposit.selector,
+      IOxidePortal.refundFrozenDeposit.selector,
       abi.encode(
-        ITEEPortal.RefundFrozenDepositArgs({
+        IOxidePortal.RefundFrozenDepositArgs({
           recipient: RECIPIENT,
           amount: REFUND_AMOUNT,
           processorTip: REFUND_TIP,
@@ -1054,9 +1054,9 @@ abstract contract GasModelBase is TEEPortalBase {
     );
     unprocessedDepositRefundVerifier.setExpected(proof, pub);
     bytes memory processData = abi.encodePacked(
-      ITEEPortal.refundUnprocessedDeposit.selector,
+      IOxidePortal.refundUnprocessedDeposit.selector,
       abi.encode(
-        ITEEPortal.RefundUnprocessedDepositArgs({
+        IOxidePortal.RefundUnprocessedDepositArgs({
           recipient: RECIPIENT,
           amount: REFUND_AMOUNT,
           processorTip: REFUND_TIP,
@@ -1100,9 +1100,9 @@ abstract contract GasModelBase is TEEPortalBase {
     returns (bytes memory)
   {
     return abi.encodePacked(
-      ITEEPortal.refundWithdrawal.selector,
+      IOxidePortal.refundWithdrawal.selector,
       abi.encode(
-        ITEEPortal.RefundWithdrawalArgs({
+        IOxidePortal.RefundWithdrawalArgs({
           content: _content(_p),
           epochNumber: _p.epochNumber,
           leafIndex: _p.leafIndex,
@@ -1121,7 +1121,10 @@ abstract contract GasModelBase is TEEPortalBase {
     returns (Pool.ProcessWithdrawalRequest memory)
   {
     return _request(
-      _refundWithdrawalProcessData(_p, _path), ITEEPortal.refundWithdrawal.selector, _path.length, _withdrawPolicyData()
+      _refundWithdrawalProcessData(_p, _path),
+      IOxidePortal.refundWithdrawal.selector,
+      _path.length,
+      _withdrawPolicyData()
     );
   }
 
@@ -1135,9 +1138,9 @@ abstract contract GasModelBase is TEEPortalBase {
       nullifiers[i] = bytes32(i + 1);
     }
     bytes memory processData = abi.encodePacked(
-      ITEEPortal.refundFrozenNotes.selector,
+      IOxidePortal.refundFrozenNotes.selector,
       abi.encode(
-        ITEEPortal.RefundFrozenNotesArgs({
+        IOxidePortal.RefundFrozenNotesArgs({
           recipient: RECIPIENT,
           amount: REFUND_AMOUNT,
           processorTip: REFUND_TIP,
@@ -1148,11 +1151,11 @@ abstract contract GasModelBase is TEEPortalBase {
       )
     );
     bytes memory policy = abi.encode(
-      ITEEPortal.TEEPortalRefundFrozenNotesPolicyData({
+      IOxidePortal.OxidePortalRefundFrozenNotesPolicyData({
         recipient: RECIPIENT, recipientAmount: REFUND_AMOUNT - REFUND_TIP, frozenNoteCount: _noteCount
       })
     );
-    return _request(processData, ITEEPortal.refundFrozenNotes.selector, 0, policy);
+    return _request(processData, IOxidePortal.refundFrozenNotes.selector, 0, policy);
   }
 
   function _frozenDepositRequest(uint256 _seed, bytes memory _proof)
@@ -1161,9 +1164,9 @@ abstract contract GasModelBase is TEEPortalBase {
     returns (Pool.ProcessWithdrawalRequest memory)
   {
     bytes memory processData = abi.encodePacked(
-      ITEEPortal.refundFrozenDeposit.selector,
+      IOxidePortal.refundFrozenDeposit.selector,
       abi.encode(
-        ITEEPortal.RefundFrozenDepositArgs({
+        IOxidePortal.RefundFrozenDepositArgs({
           recipient: RECIPIENT,
           amount: REFUND_AMOUNT,
           processorTip: REFUND_TIP,
@@ -1173,7 +1176,7 @@ abstract contract GasModelBase is TEEPortalBase {
         })
       )
     );
-    return _request(processData, ITEEPortal.refundFrozenDeposit.selector, 0, _withdrawPolicyData());
+    return _request(processData, IOxidePortal.refundFrozenDeposit.selector, 0, _withdrawPolicyData());
   }
 
   function _unprocessedDepositRequest(uint256 _seed, bytes memory _proof)
@@ -1183,9 +1186,9 @@ abstract contract GasModelBase is TEEPortalBase {
   {
     bytes32[] memory inboxPath = new bytes32[](INBOX_PATH_LEN);
     bytes memory processData = abi.encodePacked(
-      ITEEPortal.refundUnprocessedDeposit.selector,
+      IOxidePortal.refundUnprocessedDeposit.selector,
       abi.encode(
-        ITEEPortal.RefundUnprocessedDepositArgs({
+        IOxidePortal.RefundUnprocessedDepositArgs({
           recipient: RECIPIENT,
           amount: REFUND_AMOUNT,
           processorTip: REFUND_TIP,
@@ -1198,12 +1201,12 @@ abstract contract GasModelBase is TEEPortalBase {
         })
       )
     );
-    return _request(processData, ITEEPortal.refundUnprocessedDeposit.selector, 0, _withdrawPolicyData());
+    return _request(processData, IOxidePortal.refundUnprocessedDeposit.selector, 0, _withdrawPolicyData());
   }
 
   function _withdrawPolicyData() internal pure returns (bytes memory) {
     return abi.encode(
-      ITEEPortal.TEEPortalWithdrawPolicyData({recipient: RECIPIENT, recipientAmount: REFUND_AMOUNT - REFUND_TIP})
+      IOxidePortal.OxidePortalWithdrawPolicyData({recipient: RECIPIENT, recipientAmount: REFUND_AMOUNT - REFUND_TIP})
     );
   }
 
@@ -1232,7 +1235,7 @@ abstract contract GasModelBase is TEEPortalBase {
   }
 
   function _emptyRequest() internal pure returns (Pool.ProcessWithdrawalRequest memory) {
-    return _request("", ITEEPortal.withdraw.selector, 0, "");
+    return _request("", IOxidePortal.withdraw.selector, 0, "");
   }
 
   function _emptyClaim() internal pure returns (ProverClaimLib.ProverClaim memory) {
@@ -1241,7 +1244,7 @@ abstract contract GasModelBase is TEEPortalBase {
       path: new bytes32[](0),
       proofLength: PROOF_LENGTH_PC,
       subsidyContext: ITippedPortal.RewardContext({
-        operationSelector: ITEEPortal.withdraw.selector,
+        operationSelector: IOxidePortal.withdraw.selector,
         epochNumber: 0,
         checkpointNumber: 0,
         messageLeafIndex: 0,
@@ -1409,9 +1412,9 @@ abstract contract GasModelBase is TEEPortalBase {
     returns (bytes memory)
   {
     return abi.encodePacked(
-      ITEEPortal.refundWithdrawal.selector,
+      IOxidePortal.refundWithdrawal.selector,
       abi.encode(
-        ITEEPortal.ProverClaimRefundWithdrawalArgs({
+        IOxidePortal.ProverClaimRefundWithdrawalArgs({
           content: _content(_p),
           epochNumber: _p.epochNumber,
           leafIndex: _p.leafIndex,
@@ -1436,14 +1439,14 @@ abstract contract GasModelBase is TEEPortalBase {
       path: new bytes32[](_frozenPath.length),
       proofLength: PROOF_LENGTH_PC,
       subsidyContext: ITippedPortal.RewardContext({
-        operationSelector: ITEEPortal.refundWithdrawal.selector,
+        operationSelector: IOxidePortal.refundWithdrawal.selector,
         epochNumber: _p.epochNumber,
         checkpointNumber: _p.checkpointNumber,
         messageLeafIndex: _p.leafIndex,
         pathLength: _frozenPath.length,
         tip: _p.proverTip,
         policyData: abi.encode(
-          ITEEPortal.TEEPortalProverClaimPolicyData({
+          IOxidePortal.OxidePortalProverClaimPolicyData({
             recipient: _p.recipient, recipientAmount: _p.amount - _p.processorTip - _p.proverTip
           })
         )
@@ -1464,7 +1467,7 @@ abstract contract GasModelBase is TEEPortalBase {
     WithdrawParams memory b = _refundWithdrawParams();
     b.withdrawalId = bytes32(uint256(_p.withdrawalId) + 2);
     // Build claimData (which signs via the `vm.sign` cheatcode) before pranking — otherwise evaluating
-    // the argument consumes the prank and the Pool-only call reverts with `TEEPortal__NotPool`.
+    // the argument consumes the prank and the Pool-only call reverts with `OxidePortal__NotPool`.
     bytes memory dataA = _proverRefundWithdrawalClaimData(a, _frozenPath);
     bytes memory dataB = _proverRefundWithdrawalClaimData(b, _frozenPath);
     vm.prank(address(pool));
@@ -1557,7 +1560,7 @@ abstract contract GasModelBase is TEEPortalBase {
     realOutbox.insert(Epoch.wrap(_epoch), root);
 
     for (uint256 i = 0; i < _n; i++) {
-      ITEEPortal.WithdrawArgs memory args = ITEEPortal.WithdrawArgs({
+      IOxidePortal.WithdrawArgs memory args = IOxidePortal.WithdrawArgs({
         content: _content(params[i]),
         epochNumber: params[i].epochNumber,
         leafIndex: params[i].leafIndex,
@@ -1567,16 +1570,16 @@ abstract contract GasModelBase is TEEPortalBase {
         teeSignature: _signTee(teePk, _finalDigest(params[i]))
       });
       batch[i] = Pool.ProcessWithdrawalRequest({
-        processData: abi.encodePacked(ITEEPortal.withdraw.selector, abi.encode(args)),
+        processData: abi.encodePacked(IOxidePortal.withdraw.selector, abi.encode(args)),
         subsidyContext: ITippedPortal.RewardContext({
-          operationSelector: ITEEPortal.withdraw.selector,
+          operationSelector: IOxidePortal.withdraw.selector,
           epochNumber: params[i].epochNumber,
           checkpointNumber: params[i].checkpointNumber,
           messageLeafIndex: params[i].leafIndex,
           pathLength: paths[i].length,
           tip: params[i].processorTip,
           policyData: abi.encode(
-            ITEEPortal.TEEPortalWithdrawPolicyData({
+            IOxidePortal.OxidePortalWithdrawPolicyData({
               recipient: params[i].recipient,
               recipientAmount: params[i].amount - params[i].processorTip - params[i].proverTip
             })
@@ -1651,7 +1654,7 @@ abstract contract GasModelBase is TEEPortalBase {
     view
     returns (Pool.ProcessWithdrawalRequest memory)
   {
-    ITEEPortal.WithdrawArgs memory args = ITEEPortal.WithdrawArgs({
+    IOxidePortal.WithdrawArgs memory args = IOxidePortal.WithdrawArgs({
       content: _content(_p),
       epochNumber: _p.epochNumber,
       leafIndex: _p.leafIndex,
@@ -1661,16 +1664,16 @@ abstract contract GasModelBase is TEEPortalBase {
       teeSignature: _signTee(teePk, _finalDigest(_p))
     });
     return Pool.ProcessWithdrawalRequest({
-      processData: abi.encodePacked(ITEEPortal.withdraw.selector, abi.encode(args)),
+      processData: abi.encodePacked(IOxidePortal.withdraw.selector, abi.encode(args)),
       subsidyContext: ITippedPortal.RewardContext({
-        operationSelector: ITEEPortal.withdraw.selector,
+        operationSelector: IOxidePortal.withdraw.selector,
         epochNumber: _p.epochNumber,
         checkpointNumber: _p.checkpointNumber,
         messageLeafIndex: _p.leafIndex,
         pathLength: _path.length,
         tip: _tip,
         policyData: abi.encode(
-          ITEEPortal.TEEPortalWithdrawPolicyData({recipient: _p.recipient, recipientAmount: _p.amount - _tip})
+          IOxidePortal.OxidePortalWithdrawPolicyData({recipient: _p.recipient, recipientAmount: _p.amount - _tip})
         )
       })
     });
@@ -1718,9 +1721,9 @@ abstract contract GasModelBase is TEEPortalBase {
     batch = new ProverClaimLib.ProverClaim[](_n);
     for (uint256 i = 0; i < _n; i++) {
       bytes memory claimData = abi.encodePacked(
-        ITEEPortal.withdraw.selector,
+        IOxidePortal.withdraw.selector,
         abi.encode(
-          ITEEPortal.ProverClaimArgs({
+          IOxidePortal.ProverClaimArgs({
             content: _content(params[i]),
             epochNumber: _epoch,
             leafIndex: i,
@@ -1735,14 +1738,14 @@ abstract contract GasModelBase is TEEPortalBase {
         path: paths[i],
         proofLength: PROOF_LENGTH_PC,
         subsidyContext: ITippedPortal.RewardContext({
-          operationSelector: ITEEPortal.withdraw.selector,
+          operationSelector: IOxidePortal.withdraw.selector,
           epochNumber: _epoch,
           checkpointNumber: _checkpoint,
           messageLeafIndex: i,
           pathLength: paths[i].length,
           tip: params[i].proverTip,
           policyData: abi.encode(
-            ITEEPortal.TEEPortalProverClaimPolicyData({
+            IOxidePortal.OxidePortalProverClaimPolicyData({
               recipient: params[i].recipient,
               recipientAmount: params[i].amount - params[i].processorTip - params[i].proverTip
             })

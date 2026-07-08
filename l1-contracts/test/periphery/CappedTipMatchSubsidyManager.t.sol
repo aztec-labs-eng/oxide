@@ -8,10 +8,10 @@ import {CappedTipMatchSubsidyManager} from "@periphery/CappedTipMatchSubsidyMana
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxideTestERC20} from "@periphery/OxideTestERC20.sol";
 
-import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract CappedTipMatchSubsidyManagerTest is TEEPortalBase {
+contract CappedTipMatchSubsidyManagerTest is OxidePortalBase {
   CappedTipMatchSubsidyManager internal sm;
 
   bytes4 internal constant SELECTOR_A = 0x11111111;

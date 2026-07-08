@@ -1,16 +1,18 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
-import type { ExtendedViemWalletClient, ViemPublicClient } from '@aztec/ethereum/types';
+import { type IL1TxStore, type L1TxState, TerminalTxUtilsState, TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
+import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
 import { OxideTestERC20Abi } from '@oxide/l1-contracts';
 
-import type { Hex } from 'viem';
+import type { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
-import type { KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore, TxAttempt } from '../state/types.js';
+import type { RelayerL1TxUtils } from '../l1_tx_utils.js';
+import type { DepositTxLink, KnownSIPA, PendingSIPASweep, PendingSIPASweepReason, StateStore } from '../state/types.js';
 import { isContractDeployed } from './multicall.js';
-import { estimateDepositReward, evaluateProfit } from './profitability.js';
+import { type ProfitEvaluation, estimateDepositReward, evaluateProfit } from './profitability.js';
 import type { ResolverRegistryReader } from './resolver_registry.js';
 import { type SweepCall, buildSweepCall } from './sweep_calldata.js';
 
@@ -21,15 +23,19 @@ const DepositPoolAbi = [
 
 export interface DepositSweepSubmitterDeps {
   publicClient: ViemPublicClient;
-  /** Wallet client for signing/broadcasting. Undefined when submission is disabled (read-only). */
-  walletClient?: ExtendedViemWalletClient;
+  /** Shared L1TxUtils for sweep submission; undefined runs the submitter read-only. */
+  l1TxUtils?: RelayerL1TxUtils;
+  l1TxStore?: IL1TxStore;
   store: StateStore;
   resolverReader: ResolverRegistryReader;
   registry: EthAddress;
+  portal: EthAddress;
   /** Supported token swept from SIPAs (the Portal underlying). */
   token: EthAddress;
+  priceOracle: PriceOracle;
   chainId: bigint;
   config: DepositSubmissionConfig;
+  isCompliant?: (input: { sipa: EthAddress; recoveryAddress: EthAddress }) => boolean | Promise<boolean>;
   logger?: Logger;
   /** Injectable clock for deterministic backoff in tests. */
   dateProvider?: DateProvider;
@@ -44,11 +50,8 @@ export interface SweepRunSummary {
 }
 
 /**
- * Pulls due `PendingSIPASweep` targets, revalidates them against chain state, and sweeps the profitable
- * ones. An undeployed SIPA is deployed and swept atomically through Multicall3; a deployed one is swept
- * directly. Submission is nonce-managed so multiple sweeps pipeline into one L1 slot; receipts are
- * reconciled on a later poll. With no wallet client the loop runs read-only (simulate + profitability,
- * no broadcast).
+ * Polls due sweep targets, revalidates, and submits profitable sweeps. Undeployed
+ * SIPAs go through Multicall3; deployed ones are swept directly.
  */
 export class DepositSweepSubmitter {
   private readonly log: Logger;
@@ -57,6 +60,9 @@ export class DepositSweepSubmitter {
   constructor(private readonly deps: DepositSweepSubmitterDeps) {
     this.log = deps.logger ?? createLogger('oxide-relayer:deposit-submitter');
     this.dateProvider = deps.dateProvider ?? new DateProvider();
+    if ((deps.l1TxUtils === undefined) !== (deps.l1TxStore === undefined)) {
+      throw new Error('DepositSweepSubmitter requires l1TxUtils and l1TxStore to be supplied together');
+    }
   }
 
   async runOnce(): Promise<SweepRunSummary> {
@@ -85,13 +91,17 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    const jobId = this.jobId(target);
-
-    // Reconcile an in-flight attempt before considering a fresh send.
-    const pending = await this.pendingAttempt(jobId);
-    if (pending) {
-      await this.reconcile(target, pending, summary);
-      return;
+    // Reconcile an in-flight tx before considering a fresh send.
+    const link = await this.deps.store.getDepositTxLink({
+      sipa: target.sipa,
+      token: target.token,
+    });
+    if (link) {
+      const handled = await this.reconcile(target, link, summary);
+      if (handled) {
+        return;
+      }
+      // Link cleared (terminal failure or stale): fall through to a fresh evaluation.
     }
 
     const balance = await this.readBalance(target.sipa);
@@ -99,6 +109,23 @@ export class DepositSweepSubmitter {
       await this.deleteTarget(target);
       summary.deleted++;
       return;
+    }
+
+    if (this.deps.isCompliant) {
+      let compliant: boolean;
+      try {
+        compliant = await this.deps.isCompliant({ sipa: target.sipa, recoveryAddress: known.recoveryAddress });
+      } catch (err) {
+        this.log.warn(`compliance check failed for ${target.sipa}; deferring: ${errMessage(err)}`);
+        await this.defer(target, 'screening_error', summary);
+        return;
+      }
+      if (!compliant) {
+        this.log.warn(`blocking non-compliant SIPA ${target.sipa}`);
+        await this.deps.store.blockSIPA(target.sipa, 'non_compliant');
+        summary.deleted++;
+        return;
+      }
     }
 
     if (!pools.match(known.depositPool, known.depositFeeStore).inScope) {
@@ -113,7 +140,7 @@ export class DepositSweepSubmitter {
 
     const deployed = await isContractDeployed(this.deps.publicClient, target.sipa);
     const call = this.buildCall(known, target, deployed);
-    const sender = this.senderAddress();
+    const sender = this.txSenderAddress();
 
     let gasLimit: bigint;
     try {
@@ -129,109 +156,127 @@ export class DepositSweepSubmitter {
       return;
     }
 
-    gasLimit = this.applyGasSafety(gasLimit);
-    const fees = await this.deps.publicClient.estimateFeesPerGas();
-    const maxFeePerGas = fees.maxFeePerGas;
-    const maxPriorityFeePerGas = fees.maxPriorityFeePerGas;
-
-    const { reward } = estimateDepositReward(this.deps.token);
-    const profit = evaluateProfit({
-      reward,
-      gasLimit,
-      maxFeePerGas,
-      minProfit: this.deps.config.minProfit,
-      allowUnprofitable: this.deps.config.allowUnprofitable,
-      maxFeePerGasCap: this.deps.config.maxFeePerGas,
-    });
+    let gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
+    let profit: ProfitEvaluation;
+    try {
+      gasPrice = await this.gasPrice();
+      if (this.deps.config.allowUnprofitable) {
+        profit = evaluateProfit({
+          maxFeePerGas: gasPrice.maxFeePerGas,
+          allowUnprofitable: true,
+          maxFeePerGasCap: this.deps.config.maxFeePerGas,
+        });
+      } else {
+        const { reward } = await estimateDepositReward({
+          publicClient: this.deps.publicClient,
+          token: this.deps.token,
+          portal: this.deps.portal,
+          depositFeeStore: known.depositFeeStore,
+          subsidyManager: this.deps.config.subsidyManager,
+        });
+        const gasCostValue = await this.deps.priceOracle.getNativeTokenPrice(gasLimit * gasPrice.maxFeePerGas);
+        const rewardValue = await this.deps.priceOracle.getTokenPrice(this.deps.token, reward);
+        profit = evaluateProfit({
+          rewardValue,
+          gasCostValue,
+          maxFeePerGas: gasPrice.maxFeePerGas,
+          minProfit: this.deps.config.minProfit,
+          allowUnprofitable: false,
+          maxFeePerGasCap: this.deps.config.maxFeePerGas,
+        });
+      }
+    } catch (err) {
+      this.log.warn(`profitability check failed for ${target.sipa}: ${errMessage(err)}`);
+      await this.defer(target, undefined, summary);
+      return;
+    }
     if (!profit.ok) {
       await this.defer(target, profit.reason, summary);
       return;
     }
 
-    if (!this.deps.walletClient) {
+    if (!this.deps.l1TxUtils) {
       // Read-only: we simulated and evaluated profitability but must not broadcast.
       await this.defer(target, undefined, summary);
       return;
     }
 
-    await this.broadcast(target, jobId, call, gasLimit, maxFeePerGas, maxPriorityFeePerGas, summary);
+    await this.broadcast(target, call, gasLimit, gasPrice, summary);
   }
 
   private async broadcast(
     target: PendingSIPASweep,
-    jobId: string,
     call: SweepCall,
     gasLimit: bigint,
-    maxFeePerGas: bigint,
-    maxPriorityFeePerGas: bigint,
+    gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
     summary: SweepRunSummary,
   ): Promise<void> {
-    const wallet = this.deps.walletClient!;
+    const l1TxUtils = this.deps.l1TxUtils!;
     try {
-      // prepareTransactionRequest consumes the next nonce via the account's nonce manager, so
-      // sends pipeline without awaiting receipts.
-      const request = await wallet.prepareTransactionRequest({
-        to: call.to,
-        data: call.data,
-        gas: gasLimit,
-        maxFeePerGas,
-        maxPriorityFeePerGas,
-      });
-      const serialized = await wallet.signTransaction(request);
-      const txHash = await wallet.sendRawTransaction({ serializedTransaction: serialized });
-
-      await this.deps.store.upsertTxAttempt({
-        jobKind: 'deposit',
-        jobId,
+      const { txHash, state } = await l1TxUtils.sendTransactionWithGasPrice(
+        { to: call.to, data: call.data },
+        { gasLimit },
+        gasPrice,
+      );
+      await this.deps.store.upsertDepositTxLink({
+        sipa: target.sipa,
+        token: target.token,
+        account: l1TxUtils.getSenderAddress().toString().toLowerCase(),
+        stateId: state.id,
         txHash,
-        nonce: Number((request as { nonce: number }).nonce),
-        maxFeePerGas,
-        maxPriorityFeePerGas,
         submittedAt: this.now(),
-        status: 'pending',
       });
+      // Background monitor: receipt detection only. Not awaited so the poll loop continues.
+      void l1TxUtils
+        .monitor(state)
+        .catch(err => this.log.warn(`monitor failed for tx ${txHash} nonce=${state.nonce}: ${errMessage(err)}`));
       summary.submitted++;
       // Back off so the tx has time to confirm before the next reconcile.
       await this.defer(target, undefined, summary, { countDeferred: false });
     } catch (err) {
-      this.log.warn(`sweep broadcast failed for ${target.sipa}: ${errMessage(err)}; resetting nonce manager`);
-      wallet.account.nonceManager?.reset({ address: wallet.account.address, chainId: Number(this.deps.chainId) });
+      this.log.warn(`sweep broadcast failed for ${target.sipa}: ${errMessage(err)}`);
       await this.defer(target, undefined, summary);
     }
   }
 
-  private async reconcile(target: PendingSIPASweep, attempt: TxAttempt, summary: SweepRunSummary): Promise<void> {
-    const receipt = await this.deps.publicClient
-      .getTransactionReceipt({ hash: attempt.txHash as Hex })
-      .catch(() => undefined);
-
-    if (!receipt) {
-      // Still in the mempool: leave the attempt pending and wait.
-      await this.defer(target, undefined, summary, { countDeferred: false });
-      return;
+  /**
+   * Reconcile a target against its persisted L1TxState. Returns true when the target was handled.
+   * Returns false when the link was cleared.
+   */
+  private async reconcile(target: PendingSIPASweep, link: DepositTxLink, summary: SweepRunSummary): Promise<boolean> {
+    const store = this.deps.l1TxStore;
+    if (!store) {
+      // Submission is disabled but a link survives from a previous run; ignore it.
+      await this.deps.store.deleteDepositTxLink({ sipa: target.sipa, token: target.token });
+      return false;
     }
 
-    if (receipt.status === 'success') {
-      await this.deps.store.upsertTxAttempt({ ...attempt, status: 'confirmed', updatedAt: this.now() });
+    const state = await store.loadState(link.account, link.stateId);
+    if (!state) {
+      // Lost track of the state. Drop the link to re-evaluate
+      await this.deps.store.deleteDepositTxLink({ sipa: target.sipa, token: target.token });
+      return false;
+    }
+
+    if (!TerminalTxUtilsState.includes(state.status)) {
+      // Tx still pending: refresh backoff only
+      await this.defer(target, undefined, summary, { countDeferred: false });
+      return true;
+    }
+
+    // Terminal: the nonce was consumed (MINED) or the tx was dropped (NOT_MINED). drop the link
+    await this.deps.store.deleteDepositTxLink({ sipa: target.sipa, token: target.token });
+
+    if (isMinedSuccess(state)) {
       await this.deleteTarget(target);
       summary.confirmed++;
       summary.deleted++;
-      return;
+      return true;
     }
 
-    await this.deps.store.upsertTxAttempt({ ...attempt, status: 'reverted', updatedAt: this.now() });
-    if (this.deps.walletClient) {
-      const wallet = this.deps.walletClient;
-      wallet.account.nonceManager?.reset({ address: wallet.account.address, chainId: Number(this.deps.chainId) });
-    }
+    // Reverted, dropped, or MINED without receipt. next iteration will re-evaluate against current balance
     await this.defer(target, undefined, summary);
-  }
-
-  /** Latest in-flight (pending) attempt for the job, if any. */
-  private async pendingAttempt(jobId: string): Promise<TxAttempt | undefined> {
-    const attempts = await this.deps.store.listTxAttempts({ jobKind: 'deposit', jobId });
-    const pending = attempts.filter(a => a.status === 'pending');
-    return pending.length > 0 ? pending[pending.length - 1] : undefined;
+    return true;
   }
 
   private buildCall(known: KnownSIPA, target: PendingSIPASweep, deployed: boolean): SweepCall {
@@ -256,16 +301,26 @@ export class DepositSweepSubmitter {
   }
 
   private async estimateGas(call: SweepCall, sender: EthAddress): Promise<bigint> {
-    return await this.deps.publicClient.estimateGas({
+    if (this.deps.l1TxUtils) {
+      // L1TxUtils applies its own `gasLimitBufferPercentage` (derived from `gasSafetyMultiplier`).
+      return await this.deps.l1TxUtils.estimateGas(sender.toString(), { to: call.to, data: call.data });
+    }
+    // Read-only path falls back to publicClient + the local multiplier; nothing here ever broadcasts.
+    const raw = await this.deps.publicClient.estimateGas({
       account: sender.toString(),
       to: call.to,
       data: call.data,
     });
+    const scaled = Math.round(this.deps.config.gasSafetyMultiplier * 1000);
+    return (raw * BigInt(scaled)) / 1000n;
   }
 
-  private applyGasSafety(gas: bigint): bigint {
-    const scaled = Math.round(this.deps.config.gasSafetyMultiplier * 1000);
-    return (gas * BigInt(scaled)) / 1000n;
+  private async gasPrice(): Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }> {
+    if (this.deps.l1TxUtils) {
+      const price = await this.deps.l1TxUtils.getGasPrice();
+      return { maxFeePerGas: price.maxFeePerGas, maxPriorityFeePerGas: price.maxPriorityFeePerGas };
+    }
+    return await this.deps.publicClient.estimateFeesPerGas();
   }
 
   private async rollupVersionMatches(known: KnownSIPA): Promise<boolean> {
@@ -313,35 +368,39 @@ export class DepositSweepSubmitter {
     }
   }
 
-  private senderAddress(): EthAddress {
-    if (this.deps.walletClient) {
-      return EthAddress.fromString(this.deps.walletClient.account.address);
+  private txSenderAddress(): EthAddress {
+    if (this.deps.l1TxUtils) {
+      return this.deps.l1TxUtils.getSenderAddress();
     }
-    return this.relayerAddress();
+    return EthAddress.ZERO;
   }
 
   private relayerAddress(): EthAddress {
     if (this.deps.config.rewardReceiver) {
       return this.deps.config.rewardReceiver;
     }
-    if (this.deps.walletClient) {
-      return EthAddress.fromString(this.deps.walletClient.account.address);
+    if (this.deps.l1TxUtils) {
+      return this.deps.l1TxUtils.getSenderAddress();
     }
     return EthAddress.ZERO;
   }
 
   private subsidyManagerAddress(): EthAddress {
-    // Bare deposit pool ignores the subsidy manager, so a read-only run without one simulates against zero.
     return this.deps.config.subsidyManager ?? EthAddress.ZERO;
-  }
-
-  private jobId(target: PendingSIPASweep): string {
-    return `${this.deps.chainId}:${target.sipa.toString()}:${target.token.toString()}`;
   }
 
   private now(): Date {
     return this.dateProvider.nowAsDate();
   }
+}
+
+function isMinedSuccess(state: L1TxState): boolean {
+  if (state.status !== TxUtilsState.MINED) {
+    return false;
+  }
+  // An UnknownMinedTxError path persists MINED with no receipt; treat that as ambiguous (retry) to be
+  // safe -- a real success leaves the balance at zero and the next poll cleans the target up.
+  return state.receipt?.status === 'success';
 }
 
 function errMessage(err: unknown): string {

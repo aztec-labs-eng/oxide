@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
 import {
   ClaimPolicy,
@@ -10,11 +10,11 @@ import {
   SubsidyModel,
 } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 
-import { makeTeePortalGasModel } from '../portal_gas_model/index.js';
+import { makeOxidePortalGasModel } from '../portal_gas_model/index.js';
 import { ProverClaimAdaptor, ProverClaimAdaptorDeps, ProverClaimDiscoveryAdaptor } from './adaptor.js';
 
 export interface CreatePortalConfigOptions {
-  portal: TEEPortalContract;
+  portal: OxidePortalContract;
   subsidyManager: EthAddress;
   subsidyModel: SubsidyModel;
   policy?: Partial<ClaimPolicy>;
@@ -30,7 +30,7 @@ export async function createPortalConfig(options: CreatePortalConfigOptions): Pr
   return {
     context: await buildContext(options),
     adaptor: new ProverClaimDiscoveryAdaptor(),
-    portalGasModel: makeTeePortalGasModel('prover'),
+    portalGasModel: makeOxidePortalGasModel('prover'),
     subsidyModel: options.subsidyModel,
     policy: options.policy,
   };
@@ -43,7 +43,7 @@ export async function createClaimPortalConfig(
   return {
     context: await buildContext(options),
     adaptor: new ProverClaimAdaptor(options.adaptorDeps),
-    portalGasModel: makeTeePortalGasModel('prover'),
+    portalGasModel: makeOxidePortalGasModel('prover'),
     subsidyModel: options.subsidyModel,
     policy: options.policy,
   };

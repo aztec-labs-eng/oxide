@@ -64,9 +64,12 @@ function decodeNameHash(callData: Hex): Hex {
 export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): Promise<Hex> {
   const { config, store, publicClient } = deps;
 
-  const { userAddress, user, resolver } = await readRegistration(publicClient, config.registryAddress, nameHash);
+  const [{ userAddress, user, resolver }, block] = await Promise.all([
+    readRegistration(publicClient, config.registryAddress, nameHash),
+    publicClient.getBlock(),
+  ]);
 
-  const day = dayFromTimestamp((await publicClient.getBlock()).timestamp);
+  const day = dayFromTimestamp(block.timestamp);
   const nonce = await store.nextNonce(userAddress, day);
 
   const userPublicKey = new Secp256k1Point(user.stealthPublicKey.x, user.stealthPublicKey.y);
@@ -77,24 +80,25 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
 
   // TODO(GK-740): Move proving behind a prover interface (e.g. a Lambda-backed prover) so it scales independently of
   // the gateway. See https://linear.app/aztec-labs/issue/GK-740
-  const { proof, publicInputs } = await generateResolutionProof({
-    day,
-    nonce,
-    userPublicKey,
-    resolverPublicKey: config.resolverPublicKey,
-    userL2Address,
-    resolverPrivateKey: config.resolverPrivateKey,
-  });
-
-  const sipa = await predictSIPA(
-    publicClient,
-    config.registryAddress,
-    recipientHash,
-    recoveryAddress,
-    user.rollupVersion,
-    resolver.depositPool,
-    resolver.depositFeeStore,
-  );
+  const [{ proof, publicInputs }, sipa] = await Promise.all([
+    generateResolutionProof({
+      day,
+      nonce,
+      userPublicKey,
+      resolverPublicKey: config.resolverPublicKey,
+      userL2Address,
+      resolverPrivateKey: config.resolverPrivateKey,
+    }),
+    predictSIPA(
+      publicClient,
+      config.registryAddress,
+      recipientHash,
+      recoveryAddress,
+      user.rollupVersion,
+      resolver.depositPool,
+      resolver.depositFeeStore,
+    ),
+  ]);
 
   await store.putResolution({
     recipientHash,

@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { AssertedTokenContract } from '@oxide/noir-contracts.js/AssertedToken';
+import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 
 import { hydrateProcessEnvFor, isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
@@ -11,7 +11,7 @@ import { VersionState } from '../lib/state.js';
 import type { StepOpts } from './cli_args.js';
 
 /**
- * The L2 half of the per-version deploy. Deploys this version's L2 `AssertedToken` (bound to the
+ * The L2 half of the per-version deploy. Deploys this version's L2 `OxideToken` (bound to the
  * already-deployed L1 portal) and runs `portal.initialize(l2Token)`, then deploys the L2 `SIPABroadcaster`
  * the resolver-service broadcasts funded SIPAs through. Both go over a sponsored fee. The L1 tuple is
  * deployed in forge by the 01-l1 step.
@@ -49,7 +49,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   if (plan) {
     console.log(
-      '--plan: would deploy the L2 AssertedToken bound to the step-1 portal, run ' +
+      '--plan: would deploy the L2 OxideToken bound to the step-1 portal, run ' +
         'portal.initialize(l2Token), and deploy the L2 SIPABroadcaster, then record the addresses. ' +
         'No L2/L1 txs, no SSM writes. (The L2 deploys have no on-chain dry-run; --plan only reports intent.)',
     );
@@ -91,16 +91,16 @@ export async function run(opts?: StepOpts): Promise<void> {
       );
     }
 
-    console.log('Deploying L2 AssertedTokenContract bound to the L1 portal (sponsored fee, real proof, ~10s)...');
+    console.log('Deploying L2 OxideTokenContract bound to the L1 portal (sponsored fee, real proof, ~10s)...');
     const portalEthAddress = EthAddress.fromString(ctx.portal.address.toString());
-    const { contract: l2Token, receipt } = await AssertedTokenContract.deploy(
+    const { contract: l2Token, receipt } = await OxideTokenContract.deploy(
       ctx.wallet,
       portalEthAddress,
       'Test',
       'TST',
       6,
     ).send({ from: deployer.address, fee: { paymentMethod: ctx.paymentMethod } });
-    console.log(`  L2 AssertedTokenContract: ${l2Token.address.toString()} (tx ${receipt.txHash.toString()})`);
+    console.log(`  L2 OxideTokenContract: ${l2Token.address.toString()} (tx ${receipt.txHash.toString()})`);
 
     console.log('Initializing L1 portal with the L2 token address...');
     // `initialize` is one-shot (reverts `AlreadyInitialized` on a re-run). Assert the receipt so a

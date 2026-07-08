@@ -57,4 +57,18 @@ describe('resolveWithdrawalStartBlock', () => {
     expect(fromBlock).toBe(125);
     expect(writes).toMatchObject([{ ...CURSOR_KEY, blockNumber: 125n }]);
   });
+
+  it('throws when the stored cursor block is outside the safe integer range', async () => {
+    const store = {
+      getL2Cursor: () => Promise.resolve({ ...CURSOR_KEY, blockNumber: BigInt(Number.MAX_SAFE_INTEGER) + 1n }),
+      upsertL2Cursor: () => Promise.resolve(),
+    };
+    const node = {
+      getProvenBlockNumber: () => Promise.resolve(BlockNumber(125)),
+    };
+
+    await expect(resolveWithdrawalStartBlock(store, node, { l2Token: L2_TOKEN, rollupVersion: 4n })).rejects.toThrow(
+      /outside the supported block number range/,
+    );
+  });
 });

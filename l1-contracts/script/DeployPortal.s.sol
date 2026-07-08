@@ -6,7 +6,7 @@ import {console} from "forge-std/console.sol";
 
 import {Pool} from "@periphery/Pool.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
-import {TEEPortal} from "@core/TEEPortal.sol";
+import {OxidePortal} from "@core/OxidePortal.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {INitroValidator} from "@core/lib/TEERegistrationLib.sol";
 
@@ -24,7 +24,7 @@ import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@generated/Unpro
 
 /**
  * @title DeployPortal
- * @notice Deploy ONE version's L1 tuple — the three refund verifiers plus the `TEEPortal` —
+ * @notice Deploy ONE version's L1 tuple — the three refund verifiers plus the `OxidePortal` —
  *         entirely in forge. The per-version deploy's l1 step (steps/l1.ts) drives this script
  *         and reads the deployed addresses back from the manifest JSON this writes (see `run`).
  *
@@ -88,7 +88,7 @@ contract DeployPortal is Script {
   function run()
     external
     returns (
-      TEEPortal portal,
+      OxidePortal portal,
       address pool,
       address frozenNotesVerifier,
       address frozenDepositVerifier,
@@ -104,13 +104,13 @@ contract DeployPortal is Script {
     FrozenDepositRefundVerifier depositVerifier = new FrozenDepositRefundVerifier();
     UnprocessedDepositRefundVerifier unprocessedVerifier = new UnprocessedDepositRefundVerifier();
 
-    portal = new TEEPortal(
+    portal = new OxidePortal(
       i.owner,
       address(poolContract),
       i.certManager,
       i.nitroValidator,
       i.token,
-      TEEPortal.AztecWiring({
+      OxidePortal.AztecWiring({
         inbox: i.inbox,
         outbox: i.outbox,
         rollup: i.rollup,
@@ -132,13 +132,13 @@ contract DeployPortal is Script {
     frozenDepositVerifier = address(depositVerifier);
     unprocessedDepositVerifier = address(unprocessedVerifier);
 
-    // The subsidy manager is deployed separately (DeployTEEPortalFixedProfitSubsidyManager.s.sol), bound to this
+    // The subsidy manager is deployed separately (DeployOxidePortalFixedProfitSubsidyManager.s.sol), bound to this
     // portal.
     console.log("Pool                             ", pool);
     console.log("FrozenNotesRefundVerifier        ", frozenNotesVerifier);
     console.log("FrozenDepositRefundVerifier      ", frozenDepositVerifier);
     console.log("UnprocessedDepositRefundVerifier ", unprocessedDepositVerifier);
-    console.log("TEEPortal                        ", address(portal));
+    console.log("OxidePortal                        ", address(portal));
 
     _writeManifest(address(portal), pool, frozenNotesVerifier, frozenDepositVerifier, unprocessedDepositVerifier);
   }

@@ -26,6 +26,9 @@ import type { StepOpts } from '../cli_args.js';
  *     Aztec node, L2 SIPABroadcaster, and sponsored FPC, on a version-scoped data dir. Re-runs the service
  *     staging with the SIPABroadcaster block present, which flips the unit from staged-disabled to running.
  *
+ * The relayer is not touched here: each version runs its own relayer host, started by the relayer
+ * step, so the previous version's relayer keeps running while the resolver points at this one.
+ *
  * Runs once the version's contracts + registry are published, making it live for stealth deposits.
  * The final smoke step then exercises the now-live version end to end.
  *

@@ -9,7 +9,7 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
-import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @dev SubsidyManager that grants a fixed top-up and actually pays it out, so the subsidy path can
@@ -56,8 +56,8 @@ contract FundedSubsidyManager is ISubsidyManager {
 
 /// @notice Pool's deposit entrypoint: deducts the per-token fee, forwards the remainder into the
 ///         registered Portal, and pays the relayer the sender-funded fee plus a SubsidyManager-decided
-///         top-up — the Pool keeps nothing. Exercises the real `TEEPortal.deposit` rail end to end.
-contract PoolDepositTest is TEEPortalBase {
+///         top-up — the Pool keeps nothing. Exercises the real `OxidePortal.deposit` rail end to end.
+contract PoolDepositTest is OxidePortalBase {
   address internal depositor = makeAddr("depositor");
   address internal relayer = makeAddr("relayer");
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");

@@ -26,10 +26,10 @@ export {
 } from './abis/CappedTipMatchSubsidyManager.js';
 export { ISubsidyManagerAbi } from './abis/ISubsidyManager.js';
 export {
-  TEEPortalFixedProfitSubsidyManagerAbi,
-  TEEPortalFixedProfitSubsidyManagerBytecode,
-} from './abis/TEEPortalFixedProfitSubsidyManager.js';
-export { TEEPortalAbi, TEEPortalBytecode } from './abis/TEEPortal.js';
+  OxidePortalFixedProfitSubsidyManagerAbi,
+  OxidePortalFixedProfitSubsidyManagerBytecode,
+} from './abis/OxidePortalFixedProfitSubsidyManager.js';
+export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';
 
 // Periphery: name registry + stealth-deposit resolver.

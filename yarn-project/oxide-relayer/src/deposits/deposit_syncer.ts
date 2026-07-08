@@ -46,7 +46,10 @@ export class DepositSyncer {
       await this.advanceCursor(head);
       return 0;
     }
-    const allAddresses = sipas.map(s => s.sipa.toString());
+
+    // Blocked SIPAs (e.g. confirmed non-compliant) are never swept.
+    const blocked = new Set((await this.deps.store.listBlockedSIPAs()).map(a => a.toString().toLowerCase()));
+    const allAddresses = sipas.map(s => s.sipa.toString()).filter(a => !blocked.has(a.toLowerCase()));
 
     const cursor = await this.deps.store.getL1Cursor(this.cursorKey());
 

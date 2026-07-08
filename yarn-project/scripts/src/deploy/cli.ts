@@ -16,6 +16,7 @@ import { run as registerEnclave } from './register_enclave.js';
 import { seed } from './seed.js';
 import { run as enclaveStep } from './steps/enclave.js';
 import { run as l1Step } from './steps/l1.js';
+import { run as relayerStep } from './steps/relayer.js';
 import { run as resolverCutover } from './steps/resolver_cutover.js';
 import { teardown } from './teardown.js';
 import { run as updateEnvRegistry } from './update_env_registry.js';
@@ -23,11 +24,12 @@ import { run as updateEnvRegistry } from './update_env_registry.js';
 /**
  * The per-version deploy orchestrator. Owns the step sequence, the idempotency checks, and the
  * seed/teardown subcommands. The TS steps run in-process through the typed `VersionState`; the
- * genuinely-shell steps (build, forge broadcast, enclave host staging) are spawned from
+ * genuinely-shell steps (build, forge broadcast, enclave/service host staging) are spawned from
  * `deploy/`. This script is invoked by the thin `deploy/deploy` entrypoint.
  *
  *   deploy/deploy --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan] [--force] [--yes]
  *   deploy/deploy seed --version v4 --aztec-node-url <url> --sponsored-fpc 0x… [--rollup-version N]
+ *     [--relayer-key 0x…]
  *   deploy/deploy import --version v4 --from-env <env> [--from-profile <p>] [--plan] [--force]
  *   deploy/deploy teardown --version v4 [--complete] [--yes]
  */
@@ -78,10 +80,13 @@ async function runStep(step: Step, a: DeployArgs, state: VersionState, env: Depl
     case '05-registry':
       await updateEnvRegistry(opts);
       break;
-    case '06-resolver-cutover':
+    case '06-relayer':
+      await relayerStep(opts);
+      break;
+    case '07-resolver-cutover':
       await resolverCutover(opts);
       break;
-    case '07-smoke':
+    case '08-smoke':
       await requireEnclave(state);
       await smoke(opts);
       break;
@@ -92,17 +97,18 @@ async function runStep(step: Step, a: DeployArgs, state: VersionState, env: Depl
 function toolsFor(steps: readonly Step[]): string[] {
   const tools = new Set(['node']);
   const has = (s: Step): boolean => steps.includes(s);
-  if (has('build') || has('03-enclave') || has('06-resolver-cutover')) {
-    tools.add('bash'); // build.sh / enclave-stage.sh / env-services-stage.sh are spawned via bash
+  const shellsOut = has('build') || has('03-enclave') || has('06-relayer') || has('07-resolver-cutover');
+  if (shellsOut) {
+    tools.add('bash'); // build.sh / enclave-stage.sh / relayer-stage.sh / env-services-stage.sh are spawned via bash
   }
-  if (has('build') || has('01-l1') || has('03-enclave') || has('05-registry') || has('06-resolver-cutover')) {
+  if (shellsOut || has('01-l1') || has('05-registry')) {
     tools.add('git');
   }
   if (has('01-l1')) {
     tools.add('forge'); // forge broadcast + keystore's `cast`
     tools.add('cast');
   }
-  if (has('03-enclave') || has('06-resolver-cutover')) {
+  if (has('03-enclave') || has('06-relayer') || has('07-resolver-cutover')) {
     for (const t of ['aws', 'docker', 'jq']) {
       tools.add(t);
     }
@@ -131,15 +137,17 @@ async function deploy(args: readonly string[]): Promise<void> {
   }
 
   if (!a.plan && !a.only) {
-    const [portal, l2Token, enclaveUrl] = await Promise.all([
+    const [portal, l2Token, enclaveUrl, relayerAddress] = await Promise.all([
       state.getPortal(),
       state.getL2Token(),
       state.getEnclaveUrl(),
+      state.getRelayerAddress(),
     ]);
     log(`\nDeploy complete for '${a.version}'.`);
     log(`  portal      : ${portal ?? '(unset)'}`);
     log(`  l2 token    : ${l2Token ?? '(unset)'}`);
     log(`  enclave url : ${enclaveUrl ?? '(unset)'}`);
+    log(`  relayer eoa : ${relayerAddress ?? '(unset)'}`);
   }
 }
 

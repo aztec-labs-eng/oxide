@@ -4,8 +4,8 @@ pragma solidity >=0.8.27;
 import {Pool} from "@periphery/Pool.sol";
 import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
-import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
-import {TEEPortal} from "@core/TEEPortal.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {OxidePortal} from "@core/OxidePortal.sol";
 
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
@@ -14,7 +14,7 @@ import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {Errors} from "@aztec/core/libraries/Errors.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 
-import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors as CoreErrors} from "@core/lib/Errors.sol";
 import {Errors as PeripheryErrors} from "@periphery/Errors.sol";
 
@@ -23,7 +23,7 @@ import {Errors as PeripheryErrors} from "@periphery/Errors.sol";
 ///         the claimed `(epoch, checkpointNumber)` to the position the leaf index encodes, marks
 ///         the prover as having submitted a proof in the closed epoch, and submits the claim
 ///         through the Pool. Tests check that the right tip is released (or the right revert).
-contract PoolProcessProverClaimsTest is TEEPortalBase {
+contract PoolProcessProverClaimsTest is OxidePortalBase {
   address internal constant PROVER = address(0xBEEF);
   address internal constant L1_RECIPIENT = address(0xA1);
 
@@ -42,7 +42,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
 
   /// @dev Reconstruct the same L2->L1 message the portal's `buildProverClaimContext` would
   ///      compute for the given content, so the outbox seeding lines up.
-  function _expectedMessageHash(ITEEPortal.WithdrawContent memory _content) internal view returns (bytes32) {
+  function _expectedMessageHash(IOxidePortal.WithdrawContent memory _content) internal view returns (bytes32) {
     bytes32 contentHash = Hash.sha256ToField(
       abi.encodeWithSignature(
         "tippedWithdraw(address,uint256,uint256,uint256,uint256)",
@@ -83,7 +83,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     rollup.setCheckpoint(CHECKPOINT_NUMBER, DEFAULT_ARCHIVE_ROOT, CLAIM_EPOCH, bytes32(0));
   }
 
-  function _buildClaim(ITEEPortal.WithdrawContent memory _content, bytes memory _teeSignature)
+  function _buildClaim(IOxidePortal.WithdrawContent memory _content, bytes memory _teeSignature)
     internal
     returns (ProverClaimLib.ProverClaim memory claim, bytes32 messageHash)
   {
@@ -92,9 +92,9 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     outbox.setRoot(CLAIM_EPOCH, root);
 
     bytes memory claimData = abi.encodePacked(
-      ITEEPortal.withdraw.selector,
+      IOxidePortal.withdraw.selector,
       abi.encode(
-        ITEEPortal.ProverClaimArgs({
+        IOxidePortal.ProverClaimArgs({
           content: _content,
           epochNumber: CLAIM_EPOCH,
           leafIndex: LEAF_INDEX,
@@ -110,14 +110,14 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
       path: path,
       proofLength: PROOF_LENGTH,
       subsidyContext: ITippedPortal.RewardContext({
-        operationSelector: ITEEPortal.withdraw.selector,
+        operationSelector: IOxidePortal.withdraw.selector,
         epochNumber: CLAIM_EPOCH,
         checkpointNumber: CHECKPOINT_NUMBER,
         messageLeafIndex: LEAF_INDEX,
         pathLength: path.length,
         tip: _content.proverTip,
         policyData: abi.encode(
-          ITEEPortal.TEEPortalProverClaimPolicyData({
+          IOxidePortal.OxidePortalProverClaimPolicyData({
             recipient: _content.recipient, recipientAmount: _content.amount - _content.processorTip - _content.proverTip
           })
         )
@@ -127,19 +127,19 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
 
   function _seedClaim(uint256 _proverTip, uint256 _randomness)
     internal
-    returns (ProverClaimLib.ProverClaim memory claim, ITEEPortal.WithdrawContent memory content)
+    returns (ProverClaimLib.ProverClaim memory claim, IOxidePortal.WithdrawContent memory content)
   {
     _wireRollupBoundary();
     rollup.setHasSubmitted(CLAIM_EPOCH, PROOF_LENGTH, PROVER, true);
 
-    content = ITEEPortal.WithdrawContent({
+    content = IOxidePortal.WithdrawContent({
       recipient: L1_RECIPIENT, amount: 100 ether, processorTip: 0, proverTip: _proverTip, randomness: _randomness
     });
     bytes memory sig = _signTee(teePk, _teeDigest(content));
     (claim,) = _buildClaim(content, sig);
   }
 
-  function _teeDigest(ITEEPortal.WithdrawContent memory _content) internal view returns (bytes32) {
+  function _teeDigest(IOxidePortal.WithdrawContent memory _content) internal view returns (bytes32) {
     bytes32 messageHash = _expectedMessageHash(_content);
     return _teeWithdrawalFinalDigest(DEFAULT_ARCHIVE_ROOT, WITHDRAWAL_ID, messageHash);
   }
@@ -219,7 +219,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     pool.processProverClaims(portal, subsidyManager, PROVER, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
 
     vm.expectRevert(
-      abi.encodeWithSelector(CoreErrors.TEEPortal__WithdrawalProverClaimAlreadyMade.selector, WITHDRAWAL_ID)
+      abi.encodeWithSelector(CoreErrors.OxidePortal__WithdrawalProverClaimAlreadyMade.selector, WITHDRAWAL_ID)
     );
     vm.prank(PROVER);
     pool.processProverClaims(portal, subsidyManager, PROVER, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
@@ -433,7 +433,7 @@ contract PoolProcessProverClaimsTest is TEEPortalBase {
     // The prover passes a non-canonical selector. The Portal only ever reports
     // `withdraw.selector` for prover claims, so the context-match check rejects.
     (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(1 ether, 0xC);
-    claim.subsidyContext.operationSelector = ITEEPortal.refundWithdrawal.selector;
+    claim.subsidyContext.operationSelector = IOxidePortal.refundWithdrawal.selector;
     underlying.mint(address(portal), 1 ether);
 
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);

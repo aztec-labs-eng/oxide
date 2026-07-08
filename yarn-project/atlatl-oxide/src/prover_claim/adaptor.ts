@@ -1,8 +1,8 @@
 import { RollupContract } from '@aztec/ethereum/contracts';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { ProverClaim } from '@oxide/l1-contracts/pool.js';
-import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
 import { encodeProverClaimPolicyData } from '@oxide/oxide-client/atlatl/policy_data.js';
 import { buildProverClaim } from '@oxide/oxide-client/atlatl/prover_claim.js';
 import { extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
@@ -22,7 +22,7 @@ import {
 /** Dependencies needed to assemble submittable claims (the claim-collector path). */
 export interface ProverClaimAdaptorDeps {
   node: AztecNode;
-  portal: TEEPortalContract;
+  portal: OxidePortalContract;
   rollup: RollupContract;
   signer: TeeSigner;
 }

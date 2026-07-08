@@ -1,7 +1,7 @@
 import { RollupContract } from '@aztec/ethereum/contracts';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
-import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { encodeWithdrawPolicyData } from '@oxide/oxide-client/atlatl/policy_data.js';
 import { buildProcessWithdrawalRequest } from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';
 import { extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
@@ -21,7 +21,7 @@ import {
 export class WithdrawalAdaptor implements PortalAdaptor {
   constructor(
     private readonly node: AztecNode,
-    private readonly portal: TEEPortalContract,
+    private readonly portal: OxidePortalContract,
     private readonly rollup: RollupContract,
     private readonly signer: TeeSigner,
   ) {}
@@ -38,6 +38,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
         withdrawal.proverTip,
         withdrawal.randomness,
       ),
+      l1Recipient: withdrawal.l1Recipient,
       processorTip: withdrawal.processorTip,
       proverTip: withdrawal.proverTip,
       policyData: encodeWithdrawPolicyData(

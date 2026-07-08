@@ -15,9 +15,12 @@ import { withVersionState } from './guards.js';
 const DEFAULT_REGION = 'us-east-1';
 
 /**
- * Tear down a version's Nitro host for a clean rebuild. Terminates the per-version instance(s) tagged
- * `Name=oxide-tee-<env>-<version>-host` and clears the host-derived version SSM outputs (enclave-url,
- * pcr0) so the next deploy re-launches + re-stages instead of treating the dead host as live.
+ * Tear down a version's hosts for a clean rebuild. Terminates the per-version instances tagged
+ * `Name=oxide-tee-<env>-<version>-host` (the Nitro host) and `Name=oxide-relayer-<env>-<version>-host`
+ * (the version's relayer, whose SQLite state dies with it), and clears the host-derived version SSM
+ * outputs (enclave-url, pcr0) so the next deploy re-launches + re-stages instead of treating the dead
+ * host as live. The version's relayer key + address are seed inputs and survive teardown, so a
+ * redeploy reuses the same funded signer.
  *
  * Also clears the version's L2 operator (SSM params + the local `.accounts` file) so the next deploy
  * redeploys a fresh one. This is required, not just tidy: the deploy uses an ephemeral PXE, which
@@ -35,9 +38,9 @@ export async function teardown(args: readonly string[]): Promise<void> {
     banner: env => `oxide teardown: env=${env} version=${a.version}${a.complete ? ' (complete)' : ''}`,
   });
 
-  const nameTag = `oxide-tee-${state.env}-${a.version}-host`;
+  const nameTags = [`oxide-tee-${state.env}-${a.version}-host`, `oxide-relayer-${state.env}-${a.version}-host`];
   const ec2 = new EC2Client({ region: DEFAULT_REGION, credentials: cliCredentialProvider() });
-  await terminateHosts(ec2, nameTag, a);
+  await terminateHosts(ec2, nameTags, a);
 
   // Clear the host-derived outputs (so the enclave step re-stages) and the version's L2 operator (so
   // register redeploys a fresh one). `--complete` also clears the host-independent L1/L2 outputs.
@@ -57,10 +60,10 @@ export async function teardown(args: readonly string[]): Promise<void> {
   console.log(`Teardown complete for '${a.version}'.`);
 }
 
-async function terminateHosts(ec2: EC2Client, nameTag: string, a: TeardownArgs): Promise<void> {
-  const ids = await discoverHosts(ec2, nameTag);
+async function terminateHosts(ec2: EC2Client, nameTags: readonly string[], a: TeardownArgs): Promise<void> {
+  const ids = (await Promise.all(nameTags.map(tag => discoverHosts(ec2, tag)))).flat();
   if (ids.length === 0) {
-    console.log(`No host tagged ${nameTag} to terminate.`);
+    console.log(`No host tagged ${nameTags.join(' / ')} to terminate.`);
     return;
   }
   console.log(`Will terminate: ${ids.join(' ')}`);

@@ -2,7 +2,7 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import { type Hex, encodeAbiParameters } from 'viem';
 
-/** ABI shape of `ITEEPortal.TEEPortalWithdrawPolicyData`. */
+/** ABI shape of `IOxidePortal.OxidePortalWithdrawPolicyData`. */
 const WITHDRAW_POLICY_DATA_ABI = [
   {
     type: 'tuple',
@@ -13,7 +13,7 @@ const WITHDRAW_POLICY_DATA_ABI = [
   },
 ] as const;
 
-/** ABI shape of `ITEEPortal.TEEPortalRefundFrozenNotesPolicyData`. */
+/** ABI shape of `IOxidePortal.OxidePortalRefundFrozenNotesPolicyData`. */
 const REFUND_FROZEN_NOTES_POLICY_DATA_ABI = [
   {
     type: 'tuple',
@@ -25,7 +25,7 @@ const REFUND_FROZEN_NOTES_POLICY_DATA_ABI = [
   },
 ] as const;
 
-/** ABI shape of `ITEEPortal.TEEPortalProverClaimPolicyData`. */
+/** ABI shape of `IOxidePortal.OxidePortalProverClaimPolicyData`. */
 const PROVER_CLAIM_POLICY_DATA_ABI = [
   {
     type: 'tuple',

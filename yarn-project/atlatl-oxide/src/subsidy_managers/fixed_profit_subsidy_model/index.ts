@@ -1,11 +1,11 @@
-// TS mirror of the on-chain `TEEPortalFixedProfitSubsidyManager._quoteBatch`. Self-contained: it prices
+// TS mirror of the on-chain `OxidePortalFixedProfitSubsidyManager._quoteBatch`. Self-contained: it prices
 // the batch's gas from the same measured config the L1 contract uses (Pool + portal + its own gas, with
 // calldata priced as per-component gas). It is different from the relayer's tx-gas estimate.
 // Keep in lockstep with the Solidity.
 import { ViemClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { TEEPortalFixedProfitSubsidyManagerContract } from '@oxide/l1-contracts';
+import { OxidePortalFixedProfitSubsidyManagerContract } from '@oxide/l1-contracts';
 import { RewardContext } from '@oxide/l1-contracts/pool.js';
 import {
   PROCESSOR_SELECTORS,
@@ -59,7 +59,7 @@ export interface FixedProfitModelConfig {
 }
 
 /**
- * Governance choices the measurement can't produce — mirror what `DeployTEEPortalFixedProfitSubsidyManager`
+ * Governance choices the measurement can't produce — mirror what `DeployOxidePortalFixedProfitSubsidyManager`
  * reads from env.
  */
 export interface FixedProfitBusinessParams {
@@ -225,7 +225,7 @@ export class FixedProfitSubsidyModel implements SubsidyModel {
   }
 }
 
-/** Per-selector Portal exec + calldata-byte base for a rail, from the measured TEEPortal slice. */
+/** Per-selector Portal exec + calldata-byte base for a rail, from the measured OxidePortal slice. */
 function portalOpGasConfig(forProver: boolean): Map<Hex, { baseGas: bigint; baseCalldataGas: bigint }> {
   const cfg = portalConfig as unknown as Record<string, bigint>;
   const map = new Map<Hex, { baseGas: bigint; baseCalldataGas: bigint }>();
@@ -298,7 +298,7 @@ export async function readFixedProfitSubsidyModel(
   // manager's token.
   readRecipientBalance?: (recipient: Hex) => Promise<bigint>,
 ): Promise<FixedProfitSubsidyModel> {
-  const manager = new TEEPortalFixedProfitSubsidyManagerContract(client, managerAddress);
+  const manager = new OxidePortalFixedProfitSubsidyManagerContract(client, managerAddress);
   const forProver = rail === 'prover';
 
   const operationConfigs = new Map<Hex, OperationSubsidyConfig>();

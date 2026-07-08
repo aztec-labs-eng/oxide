@@ -1,12 +1,17 @@
 import type { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
-import type { ExtendedViemWalletClient, ViemPublicClient } from '@aztec/ethereum/types';
+import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
+import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import { TEEPortalContract } from '@oxide/l1-contracts';
+import { PredicateScreener, type PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
+import { OxidePortalContract } from '@oxide/l1-contracts';
+
+import type { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor';
 
 import type { DepositSubmissionConfig, ResolverScope } from '../cli/config.js';
+import type { RelayerL1TxUtils } from '../l1_tx_utils.js';
 import type { StateStore } from '../state/types.js';
 import { DepositSyncer } from './deposit_syncer.js';
 import { l1ChainIdToName, l2NetworkName } from './l1_utils.js';
@@ -19,17 +24,21 @@ const DEFAULT_POLL_INTERVAL_MS = 10_000;
 export interface DepositRelayerConfig {
   node: AztecNode;
   publicClient: ViemPublicClient;
-  /** Wallet client for sweep submission; undefined runs the submitter read-only. */
-  walletClient?: ExtendedViemWalletClient;
+  /** Shared L1TxUtils for sweep submission; undefined runs the submitter read-only. */
+  l1TxUtils?: RelayerL1TxUtils;
+  l1TxStore?: IL1TxStore;
   store: StateStore;
   registry: EthAddress;
   sipaBroadcaster: AztecAddress;
   portal: EthAddress;
   rollupVersion: bigint;
+  priceOracle: PriceOracle;
   chainId: bigint;
   resolverScope: ResolverScope;
   resolverAllowlist: EthAddress[];
   depositSubmission: DepositSubmissionConfig;
+  /** When set, a PredicateScreener is created and sweeps to non-compliant sipa/recovery addresses are forbidden. */
+  sanctionsScreening?: PredicateScreenerConfig;
   pollIntervalMs?: number;
   logger?: Logger;
 }
@@ -55,7 +64,7 @@ export class DepositRelayer {
     const l1Net = l1ChainIdToName(config.chainId);
     const l2Net = l2NetworkName(config.rollupVersion);
 
-    const portal = new TEEPortalContract(config.publicClient, config.portal);
+    const portal = new OxidePortalContract(config.publicClient, config.portal);
     const token = await portal.getUnderlying();
 
     let resolverReader: ResolverRegistryReader;
@@ -93,15 +102,24 @@ export class DepositRelayer {
       networkName: l1Net,
     });
 
+    const screener = config.sanctionsScreening ? new PredicateScreener(config.sanctionsScreening) : undefined;
+
     const submitter = new DepositSweepSubmitter({
       publicClient: config.publicClient,
-      walletClient: config.walletClient,
+      l1TxUtils: config.l1TxUtils,
+      l1TxStore: config.l1TxStore,
       store: config.store,
       resolverReader,
       registry: config.registry,
+      portal: config.portal,
       token,
+      priceOracle: config.priceOracle,
       chainId: config.chainId,
       config: config.depositSubmission,
+      isCompliant: screener
+        ? async ({ sipa, recoveryAddress }) =>
+            (await screener.isCompliant(sipa)) && (await screener.isCompliant(recoveryAddress))
+        : undefined,
     });
 
     const pollIntervalMs = config.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;

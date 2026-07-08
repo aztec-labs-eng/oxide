@@ -24,7 +24,8 @@ export interface ResolverSipaBroadcasterBlock {
 /**
  * Resolve the addresses + secrets `env-services-stage.sh` needs from the env state and run it. With
  * no `resolver` block resolver-service is staged disabled (the env deploy); with one it starts
- * against that version's SIPABroadcaster config (the per-version cutover).
+ * against that version's SIPABroadcaster config (the per-version cutover). The relayer is not staged
+ * here — each version runs its own relayer host (see steps/relayer.ts).
  */
 export async function stageServices(
   state: EnvState,
@@ -42,10 +43,10 @@ export async function stageServices(
     chainId,
     l1RpcUrl,
     depositToken,
-    paymasterSignerKey,
     domainOwnerKey,
-    bundlerKey,
     resolverCircuitKey,
+    pimlicoApiKey,
+    pimlicoSponsorshipPolicyId,
   ] = await Promise.all([
     state.ecrAccountServiceUri(),
     state.ecrResolverServiceUri(),
@@ -54,10 +55,10 @@ export async function stageServices(
     state.chainId(),
     state.l1RpcUrl(),
     state.token(),
-    state.paymasterSignerKey(),
     state.domainOwnerKey(),
-    state.bundlerKey(),
     state.resolverCircuitKey(),
+    state.pimlicoApiKey(),
+    state.pimlicoSponsorshipPolicyId(),
   ]);
 
   const env: NodeJS.ProcessEnv = {
@@ -71,18 +72,26 @@ export async function stageServices(
     // account-service env (started at env time).
     OXIDE_ACCOUNT_CHAIN_ID: chainId,
     OXIDE_ACCOUNT_L1_RPC_URL: l1RpcUrl,
-    OXIDE_ACCOUNT_PAYMASTER: contracts.paymaster,
-    OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY: paymasterSignerKey,
     OXIDE_ACCOUNT_REGISTRY: contracts.registry,
     OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY: domainOwnerKey,
     OXIDE_ACCOUNT_FACTORY: contracts.accountFactory,
-    OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY: bundlerKey,
     // resolver-service env (version-independent half).
     OXIDE_RESOLVER_PRIVATE_KEY: resolverCircuitKey,
     OXIDE_RESOLVER_REGISTRY_ADDRESS: contracts.registry,
     OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
     OXIDE_RESOLVER_DEPOSIT_TOKENS: depositToken,
   };
+  if (pimlicoApiKey) {
+    env.OXIDE_ACCOUNT_PIMLICO_API_KEY = pimlicoApiKey;
+    if (pimlicoSponsorshipPolicyId) {
+      env.OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID = pimlicoSponsorshipPolicyId;
+    }
+  } else {
+    const [paymasterSignerKey, bundlerKey] = await Promise.all([state.paymasterSignerKey(), state.bundlerKey()]);
+    env.OXIDE_ACCOUNT_PAYMASTER = contracts.paymaster;
+    env.OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = paymasterSignerKey;
+    env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = bundlerKey;
+  }
   if (opts.resolver) {
     env.RESOLVER_START = 'true';
     env.OXIDE_RESOLVER_AZTEC_NODE_URL = opts.resolver.aztecNodeUrl;

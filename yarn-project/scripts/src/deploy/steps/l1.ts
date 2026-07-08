@@ -14,7 +14,7 @@ import { importDeployerKeystore } from '../keystore.js';
 import { resolveAztecWiring } from '../resolve_aztec_wiring.js';
 
 /**
- * The `01-l1` step — one version's L1 tuple. Deploy its refund verifiers + TEEPortal in forge
+ * The `01-l1` step — one version's L1 tuple. Deploy its refund verifiers + OxidePortal in forge
  * (DeployPortal.s.sol), then record their addresses in version SSM.
  *
  * The TS owns input resolution (shared L1 handles + the version's seed inputs + secrets, all from
@@ -31,10 +31,10 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
 const FORGE_SCRIPT = 'script/DeployPortal.s.sol:DeployPortal';
 /** The fixed-profit subsidy manager, deployed + configured after the portal and bound to it. */
 const SUBSIDY_MANAGER_SCRIPT =
-  'script/DeployTEEPortalFixedProfitSubsidyManager.s.sol:DeployTEEPortalFixedProfitSubsidyManager';
+  'script/DeployOxidePortalFixedProfitSubsidyManager.s.sol:DeployOxidePortalFixedProfitSubsidyManager';
 /** Where DeployPortal.s.sol writes its address manifest (relative to L1_DIR). */
 const MANIFEST_REL = 'out/oxide-deploy-manifest.json';
-/** Where DeployTEEPortalFixedProfitSubsidyManager.s.sol writes its address manifest (relative to L1_DIR). */
+/** Where DeployOxidePortalFixedProfitSubsidyManager.s.sol writes its address manifest (relative to L1_DIR). */
 const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 
 interface DeployManifest {
@@ -116,7 +116,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       stdio: 'inherit',
     });
     console.error(
-      '--plan: would broadcast DeployPortal then DeployTEEPortalFixedProfitSubsidyManager (fixed-profit, bound to the portal), ' +
+      '--plan: would broadcast DeployPortal then DeployOxidePortalFixedProfitSubsidyManager (fixed-profit, bound to the portal), ' +
         'and record portal + subsidy manager + verifiers + wiring. No txs, no SSM writes.',
     );
     return;
@@ -229,7 +229,7 @@ function readManifest(): DeployManifest {
   return parsed as DeployManifest;
 }
 
-/** Read the fixed-profit subsidy manager address DeployTEEPortalFixedProfitSubsidyManager.s.sol wrote. */
+/** Read the fixed-profit subsidy manager address DeployOxidePortalFixedProfitSubsidyManager.s.sol wrote. */
 function readSubsidyManager(): string {
   const manifestPath = path.join(L1_DIR, SUBSIDY_MANAGER_MANIFEST_REL);
   let subsidyManager: string | undefined;
@@ -253,8 +253,8 @@ function verifyContracts(
 ): void {
   console.error('== Verify (best-effort; re-run this step to retry) ==');
   const targets: Array<[string, string]> = [
-    [manifest.portal, 'src/core/TEEPortal.sol:TEEPortal'],
-    [subsidyManager, 'src/periphery/TEEPortalFixedProfitSubsidyManager.sol:TEEPortalFixedProfitSubsidyManager'],
+    [manifest.portal, 'src/core/OxidePortal.sol:OxidePortal'],
+    [subsidyManager, 'src/periphery/OxidePortalFixedProfitSubsidyManager.sol:OxidePortalFixedProfitSubsidyManager'],
     [manifest.frozenNotes, 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
     [manifest.frozenDeposit, 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],
     [manifest.unprocessedDeposit, 'src/generated/UnprocessedDepositRefundVerifier.sol:HonkVerifier'],

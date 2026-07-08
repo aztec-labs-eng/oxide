@@ -76,6 +76,7 @@ library Errors {
   error Registry__DomainAuthExpired();
   error Registry__DomainNonceAlreadyUsed();
   error Registry__InvalidDomainSignature();
+  error Registry__NotDomainOwner();
 
   // ── SIPA ──
   error SIPA__EmptyBalance();
@@ -90,9 +91,9 @@ library Errors {
   error CappedTipMatchSubsidyManager__WrongPortal();
   error CappedTipMatchSubsidyManager__WrongToken();
 
-  // ── TEEPortalFixedProfitSubsidyManager ──
-  error TEEPortalFixedProfitSubsidyManager__UnauthorizedPool();
-  error TEEPortalFixedProfitSubsidyManager__WrongPortal();
-  error TEEPortalFixedProfitSubsidyManager__WrongToken();
-  error TEEPortalFixedProfitSubsidyManager__ProverAllowingSkipUnsupported();
+  // ── OxidePortalFixedProfitSubsidyManager ──
+  error OxidePortalFixedProfitSubsidyManager__UnauthorizedPool();
+  error OxidePortalFixedProfitSubsidyManager__WrongPortal();
+  error OxidePortalFixedProfitSubsidyManager__WrongToken();
+  error OxidePortalFixedProfitSubsidyManager__ProverAllowingSkipUnsupported();
 }

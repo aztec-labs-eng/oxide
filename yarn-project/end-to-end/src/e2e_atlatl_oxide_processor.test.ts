@@ -3,6 +3,7 @@ import { Fr } from '@aztec/aztec.js/fields';
 import { MNEMONIC } from '@aztec/end-to-end/fixtures/fixtures.js';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
+import { createL1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { retryUntil } from '@aztec/foundation/retry';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
@@ -10,7 +11,7 @@ import { AztecNode } from '@aztec/stdlib/interfaces/client';
 import {
   OxideTippedWithdrawalProcessor,
   makeFixedProfitSubsidyModel,
-  makeTeePortalGasModel,
+  makeOxidePortalGasModel,
 } from '@oxide/atlatl-oxide/index.js';
 import { PoolAbi } from '@oxide/l1-contracts';
 import { RewardContext, RewardFloors } from '@oxide/l1-contracts/pool.js';
@@ -57,7 +58,7 @@ const priceOracle: PriceOracle = {
 const WITHDRAWALS_PROCESSED_EVENT = getAbiItem({ abi: PoolAbi, name: 'WithdrawalsProcessed' });
 
 // The same three gas owners the profit manager sums: Pool (atlatl-js) + portal + subsidy manager.
-const portalGasModel = makeTeePortalGasModel('processor');
+const portalGasModel = makeOxidePortalGasModel('processor');
 const subsidyModel = makeFixedProfitSubsidyModel('processor', {
   fixedProfitToken: 0n,
   maxSubsidyToken: 0n,
@@ -142,7 +143,7 @@ describe('e2e_atlatl_oxide_processor', () => {
       portalAddress: portalUnderTest.portal.address,
       subsidyManagerAddress: portalUnderTest.subsidyManagerAddress,
       teeSigner: portalUnderTest.signer,
-      l1Signer,
+      l1TxUtils: createL1TxUtils(l1Signer),
       priceOracle,
       // Poll quickly so the test finalizes without waiting on the production cadence.
       txSourceOptions: { pollingIntervalMS: 500 },

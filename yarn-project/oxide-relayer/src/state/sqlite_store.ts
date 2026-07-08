@@ -1,4 +1,5 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
+import type { L1BlobInputs, L1TxState } from '@aztec/ethereum/l1-tx-utils';
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
@@ -8,8 +9,11 @@ import { type Database, open } from 'sqlite';
 import sqlite3Driver, { type Database as Sqlite3Database, type Statement as Sqlite3Statement } from 'sqlite3';
 import type { Hex } from 'viem';
 
+import { type Row, bigintField, dateField, numberField, stringField } from './row_fields.js';
 import { PENDING_SIPA_SWEEP_REASONS, SIPA_SWEEP_TRIGGER_SOURCES } from './types.js';
 import type {
+  DepositTxLink,
+  DepositTxLinkTarget,
   KnownSIPA,
   L1LogCursor,
   L2LogCursor,
@@ -21,15 +25,12 @@ import type {
   RelayerDeployment,
   SIPASweepTrigger,
   StateStore,
-  TxAttempt,
-  TxAttemptStatus,
   UpsertPendingSIPASweepOptions,
   WithdrawalJob,
   WithdrawalJobStatus,
 } from './types.js';
 
 type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
-type Row = Record<string, unknown>;
 
 /** SQLite implementation of the relayer operational state store. */
 export class SqliteStateStore implements StateStore {
@@ -49,6 +50,77 @@ export class SqliteStateStore implements StateStore {
 
   async close(): Promise<void> {
     await this.db.close();
+  }
+
+  async consumeNextStateId(account: string): Promise<number> {
+    const row = await this.db.get<Row>(
+      `INSERT INTO l1_tx_state_seq (account, next_id) VALUES (?, 1)
+       ON CONFLICT(account) DO UPDATE SET next_id = next_id + 1
+       RETURNING next_id - 1 AS id`,
+      account.toLowerCase(),
+    );
+    return numberField(row!, 'id');
+  }
+
+  async saveState(account: string, state: L1TxState): Promise<L1TxState> {
+    const key = account.toLowerCase();
+    await this.db.run(
+      `INSERT INTO l1_tx_states (account, id, status, nonce, state_json)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(account, id) DO UPDATE SET
+         status = excluded.status,
+         nonce = excluded.nonce,
+         state_json = excluded.state_json`,
+      key,
+      state.id,
+      state.status,
+      state.nonce,
+      serializeState(state),
+    );
+    return state;
+  }
+
+  // The relayer never sends blob transactions.
+  saveBlobs(_account: string, _stateId: number, _blobInputs: L1BlobInputs | undefined): Promise<void> {
+    return Promise.resolve();
+  }
+
+  async loadStates(account: string): Promise<L1TxState[]> {
+    const rows = await this.db.all<Row[]>(
+      'SELECT state_json FROM l1_tx_states WHERE account = ? ORDER BY id ASC',
+      account.toLowerCase(),
+    );
+    return rows.map(row => deserializeState(stringField(row, 'state_json')));
+  }
+
+  async loadState(account: string, stateId: number): Promise<L1TxState | undefined> {
+    const row = await this.db.get<Row>(
+      'SELECT state_json FROM l1_tx_states WHERE account = ? AND id = ?',
+      account.toLowerCase(),
+      stateId,
+    );
+    return row ? deserializeState(stringField(row, 'state_json')) : undefined;
+  }
+
+  async deleteState(account: string, ...stateId: number[]): Promise<void> {
+    if (stateId.length === 0) {
+      return;
+    }
+    const placeholders = stateId.map(() => '?').join(', ');
+    await this.db.run(
+      `DELETE FROM l1_tx_states WHERE account = ? AND id IN (${placeholders})`,
+      account.toLowerCase(),
+      ...stateId,
+    );
+  }
+
+  async clearStates(account: string): Promise<void> {
+    await this.db.run('DELETE FROM l1_tx_states WHERE account = ?', account.toLowerCase());
+  }
+
+  async getAllAccounts(): Promise<string[]> {
+    const rows = await this.db.all<Row[]>('SELECT DISTINCT account FROM l1_tx_states');
+    return rows.map(row => stringField(row, 'account'));
   }
 
   private async ensureDeployment(deployment: RelayerDeployment): Promise<void> {
@@ -222,8 +294,8 @@ export class SqliteStateStore implements StateStore {
       `
         INSERT INTO pending_sipa_sweeps
           (sipa, token, last_checked_at, next_check_at, last_reason, created_at, updated_at)
-        VALUES
-          (?, ?, ?, ?, ?, ?, ?)
+        SELECT ?, ?, ?, ?, ?, ?, ?
+        WHERE NOT EXISTS (SELECT 1 FROM blocked_sipas WHERE sipa = ?)
         ON CONFLICT(sipa, token) DO UPDATE SET
           next_check_at = CASE WHEN ? THEN NULL ELSE pending_sipa_sweeps.next_check_at END,
           last_reason = CASE WHEN ? THEN NULL ELSE pending_sipa_sweeps.last_reason END,
@@ -236,6 +308,7 @@ export class SqliteStateStore implements StateStore {
       sweep.lastReason ?? null,
       createdAt,
       now,
+      normalizeAddress(sweep.sipa),
       wake,
       wake,
     );
@@ -305,6 +378,34 @@ export class SqliteStateStore implements StateStore {
       normalizeAddress(target.token),
     );
     return (result.changes ?? 0) > 0;
+  }
+
+  // Record the block and clear any existing pending sweeps for the SIPA in one transaction, so no stale work item
+  // (for any token) survives the block.
+  async blockSIPA(sipa: EthAddress, reason?: string): Promise<void> {
+    const address = normalizeAddress(sipa);
+    let committed = false;
+    await this.db.exec('BEGIN IMMEDIATE');
+    try {
+      await this.db.run(
+        'INSERT INTO blocked_sipas (sipa, reason, created_at) VALUES (?, ?, ?) ON CONFLICT(sipa) DO NOTHING',
+        address,
+        reason ?? null,
+        iso(new Date()),
+      );
+      await this.db.run('DELETE FROM pending_sipa_sweeps WHERE sipa = ?', address);
+      await this.db.exec('COMMIT');
+      committed = true;
+    } finally {
+      if (!committed) {
+        await this.db.exec('ROLLBACK').catch(() => undefined);
+      }
+    }
+  }
+
+  async listBlockedSIPAs(): Promise<EthAddress[]> {
+    const rows = await this.db.all<Row[]>('SELECT sipa FROM blocked_sipas');
+    return rows.map(row => EthAddress.fromString(row.sipa as string));
   }
 
   async recordSIPASweepTrigger(trigger: SIPASweepTrigger): Promise<void> {
@@ -468,48 +569,43 @@ export class SqliteStateStore implements StateStore {
     return (result.changes ?? 0) > 0;
   }
 
-  async upsertTxAttempt(attempt: TxAttempt): Promise<void> {
+  async upsertDepositTxLink(link: DepositTxLink): Promise<void> {
     await this.db.run(
       `
-        INSERT INTO tx_attempts
-          (
-            job_kind, job_id, tx_hash, nonce, max_fee_per_gas, max_priority_fee_per_gas,
-            submitted_at, status, updated_at
-          )
-        VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(job_kind, job_id, tx_hash) DO UPDATE SET
-          nonce = excluded.nonce,
-          max_fee_per_gas = excluded.max_fee_per_gas,
-          max_priority_fee_per_gas = excluded.max_priority_fee_per_gas,
-          submitted_at = excluded.submitted_at,
-          status = excluded.status,
-          updated_at = excluded.updated_at
+        INSERT INTO deposit_tx_link
+          (deposit_address, token, account, state_id, tx_hash, submitted_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(deposit_address, token) DO UPDATE SET
+          account = excluded.account,
+          state_id = excluded.state_id,
+          tx_hash = excluded.tx_hash,
+          submitted_at = excluded.submitted_at
       `,
-      attempt.jobKind,
-      attempt.jobId,
-      normalizeHash(attempt.txHash),
-      attempt.nonce,
-      attempt.maxFeePerGas.toString(),
-      attempt.maxPriorityFeePerGas.toString(),
-      iso(attempt.submittedAt),
-      attempt.status,
-      iso(attempt.updatedAt ?? new Date()),
+      normalizeAddress(link.sipa),
+      normalizeAddress(link.token),
+      link.account.toLowerCase(),
+      link.stateId,
+      normalizeHash(link.txHash),
+      iso(link.submittedAt),
     );
   }
 
-  async listTxAttempts(key: Pick<TxAttempt, 'jobKind' | 'jobId'>): Promise<TxAttempt[]> {
-    const rows = await this.db.all<Row[]>(
-      `
-        SELECT *
-        FROM tx_attempts
-        WHERE job_kind = ? AND job_id = ?
-        ORDER BY submitted_at ASC, tx_hash ASC
-      `,
-      key.jobKind,
-      key.jobId,
+  async getDepositTxLink(target: DepositTxLinkTarget): Promise<DepositTxLink | undefined> {
+    const row = await this.db.get<Row>(
+      'SELECT * FROM deposit_tx_link WHERE deposit_address = ? AND token = ?',
+      normalizeAddress(target.sipa),
+      normalizeAddress(target.token),
     );
-    return rows.map(txAttemptFromRow);
+    return row ? depositTxLinkFromRow(row) : undefined;
+  }
+
+  async deleteDepositTxLink(target: DepositTxLinkTarget): Promise<boolean> {
+    const result = await this.db.run(
+      'DELETE FROM deposit_tx_link WHERE deposit_address = ? AND token = ?',
+      normalizeAddress(target.sipa),
+      normalizeAddress(target.token),
+    );
+    return (result.changes ?? 0) > 0;
   }
 
   private async migrate(): Promise<void> {
@@ -580,6 +676,12 @@ export class SqliteStateStore implements StateStore {
       CREATE INDEX IF NOT EXISTS sipa_sweep_triggers_target_idx
         ON sipa_sweep_triggers(sipa, token, observed_at);
 
+      CREATE TABLE IF NOT EXISTS blocked_sipas (
+        sipa TEXT PRIMARY KEY,
+        reason TEXT,
+        created_at TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS withdrawal_jobs (
         id TEXT PRIMARY KEY,
         withdrawal_tx_hash TEXT NOT NULL,
@@ -606,21 +708,32 @@ export class SqliteStateStore implements StateStore {
       CREATE INDEX IF NOT EXISTS withdrawal_jobs_work_idx
         ON withdrawal_jobs(status, lease_expires_at, created_at);
 
-      CREATE TABLE IF NOT EXISTS tx_attempts (
-        job_kind TEXT NOT NULL CHECK (job_kind IN ('deposit', 'withdrawal')),
-        job_id TEXT NOT NULL,
-        tx_hash TEXT NOT NULL,
+      CREATE TABLE IF NOT EXISTS l1_tx_states (
+        account TEXT NOT NULL,
+        id INTEGER NOT NULL,
+        status INTEGER NOT NULL,
         nonce INTEGER NOT NULL,
-        max_fee_per_gas TEXT NOT NULL,
-        max_priority_fee_per_gas TEXT NOT NULL,
-        submitted_at TEXT NOT NULL,
-        status TEXT NOT NULL CHECK (status IN ('pending', 'confirmed', 'replaced', 'reverted', 'dropped')),
-        updated_at TEXT NOT NULL,
-        PRIMARY KEY (job_kind, job_id, tx_hash)
+        state_json TEXT NOT NULL,
+        PRIMARY KEY (account, id)
       );
 
-      CREATE INDEX IF NOT EXISTS tx_attempts_job_idx
-        ON tx_attempts(job_kind, job_id, submitted_at);
+      CREATE TABLE IF NOT EXISTS l1_tx_state_seq (
+        account TEXT PRIMARY KEY,
+        next_id INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS deposit_tx_link (
+        deposit_address TEXT NOT NULL,
+        token TEXT NOT NULL,
+        account TEXT NOT NULL,
+        state_id INTEGER NOT NULL,
+        tx_hash TEXT NOT NULL,
+        submitted_at TEXT NOT NULL,
+        PRIMARY KEY (deposit_address, token)
+      );
+
+      CREATE INDEX IF NOT EXISTS deposit_tx_link_state_idx
+        ON deposit_tx_link(account, state_id);
     `);
   }
 }
@@ -723,18 +836,51 @@ function withdrawalJobFromRow(row: Row): WithdrawalJob {
   };
 }
 
-function txAttemptFromRow(row: Row): TxAttempt {
+function depositTxLinkFromRow(row: Row): DepositTxLink {
   return {
-    jobKind: stringField(row, 'job_kind') as TxAttempt['jobKind'],
-    jobId: stringField(row, 'job_id'),
+    sipa: EthAddress.fromString(stringField(row, 'deposit_address')),
+    token: EthAddress.fromString(stringField(row, 'token')),
+    account: stringField(row, 'account'),
+    stateId: numberField(row, 'state_id'),
     txHash: stringField(row, 'tx_hash') as Hex,
-    nonce: numberField(row, 'nonce'),
-    maxFeePerGas: BigInt(stringField(row, 'max_fee_per_gas')),
-    maxPriorityFeePerGas: BigInt(stringField(row, 'max_priority_fee_per_gas')),
     submittedAt: dateField(row, 'submitted_at'),
-    status: stringField(row, 'status') as TxAttemptStatus,
-    updatedAt: dateField(row, 'updated_at'),
   };
+}
+
+const encodeBigintAndDateJsonTags = function (this: Record<string, unknown>, key: string, value: unknown): unknown {
+  const raw = key === '' ? value : this[key];
+  if (typeof raw === 'bigint') {
+    return { $bigint: raw.toString() };
+  }
+  if (raw instanceof Date) {
+    return { $date: raw.toISOString() };
+  }
+  return value;
+};
+
+function decodeBigintAndDateJsonTags(_key: string, value: unknown): unknown {
+  if (value !== null && typeof value === 'object') {
+    const tagged = value as Record<string, unknown>;
+    if (typeof tagged.$bigint === 'string' && Object.keys(tagged).length === 1) {
+      return BigInt(tagged.$bigint);
+    }
+    if (typeof tagged.$date === 'string' && Object.keys(tagged).length === 1) {
+      return new Date(tagged.$date);
+    }
+  }
+  return value;
+}
+
+function serializeState(state: L1TxState): string {
+  // Drop properties we're not interested in.
+  const { request, blobInputs: _blobInputs, ...rest } = state;
+  const { abi: _abi, ...requestWithoutAbi } = request;
+  return JSON.stringify({ ...rest, request: requestWithoutAbi }, encodeBigintAndDateJsonTags);
+}
+
+function deserializeState(json: string): L1TxState {
+  const parsed = JSON.parse(json, decodeBigintAndDateJsonTags) as Omit<L1TxState, 'blobInputs'>;
+  return { ...parsed, blobInputs: undefined };
 }
 
 function pendingSweepReasonSql(): string {
@@ -810,47 +956,4 @@ function normalizeOptionalHash(value: string | undefined): string | null {
 
 function iso(value: Date | undefined): string | null {
   return value ? value.toISOString() : null;
-}
-
-function stringField(row: Row, key: string): string;
-function stringField(row: Row, key: string, opts: { optional: true }): string | undefined;
-function stringField(row: Row, key: string, opts?: { optional: true }): string | undefined {
-  const value = row[key];
-  if (opts?.optional && (value === null || value === undefined)) {
-    return undefined;
-  }
-  if (typeof value !== 'string') {
-    throw new Error(`sqlite row field ${key} is not a string.`);
-  }
-  return value;
-}
-
-function numberField(row: Row, key: string): number;
-function numberField(row: Row, key: string, opts: { optional: true }): number | undefined;
-function numberField(row: Row, key: string, opts?: { optional: true }): number | undefined {
-  const value = row[key];
-  if (opts?.optional && (value === null || value === undefined)) {
-    return undefined;
-  }
-  if (typeof value !== 'number') {
-    throw new Error(`sqlite row field ${key} is not a number.`);
-  }
-  return value;
-}
-
-function bigintField(row: Row, key: string): bigint;
-function bigintField(row: Row, key: string, opts: { optional: true }): bigint | undefined;
-function bigintField(row: Row, key: string, opts?: { optional: true }): bigint | undefined {
-  const value = opts?.optional ? stringField(row, key, { optional: true }) : stringField(row, key);
-  return value === undefined ? undefined : BigInt(value);
-}
-
-function dateField(row: Row, key: string): Date;
-function dateField(row: Row, key: string, opts: { optional: true }): Date | undefined;
-function dateField(row: Row, key: string, opts?: { optional: true }): Date | undefined {
-  if (opts?.optional) {
-    const value = stringField(row, key, { optional: true });
-    return value ? new Date(value) : undefined;
-  }
-  return new Date(stringField(row, key));
 }

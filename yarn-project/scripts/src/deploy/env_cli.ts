@@ -19,8 +19,9 @@ import { run as resolverSignupStep } from './steps/resolver_signup.js';
  * Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services, 05-publish.
  *
  * Prerequisites (run with admin creds, NOT the deploy role): the bootstrap + `seed_env_keys` +
- * `seed-secrets.sh`. The resolver-service process is NOT started here — it is staged disabled and
- * boots at the per-version resolver cutover, which supplies its SIPABroadcaster block.
+ * `seed-secrets.sh`. resolver-service is NOT started here — it is staged disabled and boots at the
+ * per-version resolver cutover, which supplies its version-specific config. The relayer is fully
+ * version-owned (its own host per version) and never touches the env deploy.
  */
 
 const ENV_STEPS = ['01-contracts', '02-ens', '03-resolver-signup', '04-services', '05-publish'] as const;
@@ -43,7 +44,7 @@ async function runStep(step: EnvStep, env: DeployEnv, force: boolean, state: Env
       await resolverSignupStep(opts);
       break;
     case '04-services':
-      // No SIPABroadcaster block: resolver-service is staged disabled until a version's cutover starts it.
+      // No resolver block: resolver-service is staged disabled until a version cutover starts it.
       await stageServices(state, { force });
       break;
     case '05-publish':

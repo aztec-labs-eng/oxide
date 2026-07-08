@@ -5,8 +5,8 @@ import { Logger } from '@aztec/foundation/log';
 import { AztecAsyncKVStore } from '@aztec/kv-store';
 import { createAztecNodeClient } from '@aztec/stdlib/interfaces/server';
 
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
-import { TEEPortalContract } from '@oxide/l1-contracts/tee_portal.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import { PriceOracle } from '@atlatl/atlatl-js/price_oracle/index.js';
@@ -42,7 +42,7 @@ export class OxideProverClaimRewardCollector {
   private constructor(private readonly collector: ProverClaimRewardCollector) {}
 
   /**
-   * Build a collector whose subsidy is priced by the deployed `TEEPortalFixedProfitSubsidyManager` at
+   * Build a collector whose subsidy is priced by the deployed `OxidePortalFixedProfitSubsidyManager` at
    * `subsidyManagerAddress`.
    */
   static async createWithFixedProfitSubsidyManager(
@@ -61,7 +61,7 @@ export class OxideProverClaimRewardCollector {
 
     const portals = await Promise.all(
       config.portalAddresses.map((address, i) => {
-        const portal = new TEEPortalContract(l1Client, address);
+        const portal = new OxidePortalContract(l1Client, address);
         return createClaimPortalConfig({
           portal,
           subsidyManager: config.subsidyManagerAddress,

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Seed the out-of-band values the bootstrap leaves empty: the two Secrets Manager
+# Seed the out-of-band values the bootstrap leaves empty: Secrets Manager
 # slots and the env-registry JSON object. Run after scripts/bootstrap.sh.
 #
 # Values are read from interactive prompts (never command-line args), so nothing
@@ -51,7 +51,10 @@ ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/d
 KEY_SECRET="oxide/${ENV_NAME}/portal-deployer-key"
 RPC_SECRET="oxide/${ENV_NAME}/l1-rpc-url"
 ETHERSCAN_SECRET="oxide/${ENV_NAME}/etherscan-api-key"
+PROVER_NODE_URL_SECRET="oxide/${ENV_NAME}/prover-node-url"
 DOMAIN_OWNER_SECRET="oxide/${ENV_NAME}/domain-owner-key"
+PIMLICO_API_KEY_SECRET="oxide/${ENV_NAME}/pimlico-api-key"
+PIMLICO_SPONSORSHIP_POLICY_ID_SECRET="oxide/${ENV_NAME}/pimlico-sponsorship-policy-id"
 PAYMASTER_SIGNER_SECRET="oxide/${ENV_NAME}/paymaster-signer-key"
 BUNDLER_SECRET="oxide/${ENV_NAME}/bundler-key"
 RESOLVER_RECORD_OWNER_SECRET="oxide/${ENV_NAME}/resolver-record-owner-key"
@@ -127,13 +130,41 @@ else
   echo "  - ${ETHERSCAN_SECRET}: skipped"
 fi
 
-# ---------- 4. account-service signer keys ----------
+# ---------- 4. Optional relayer prover node URL ----------
+
+read -rsp "ProverNode RPC URL for ${PROVER_NODE_URL_SECRET} (optional, early withdrawal proofs): " prover_node_url; echo
+if [ -n "$prover_node_url" ]; then
+  [[ "$prover_node_url" =~ ^https?:// ]] || die "ProverNode RPC URL must start with http:// or https://."
+  put_secret "$PROVER_NODE_URL_SECRET" "$prover_node_url"
+  echo "  - ${PROVER_NODE_URL_SECRET}: new version written"
+else
+  echo "  - ${PROVER_NODE_URL_SECRET}: skipped"
+fi
+
+# ---------- 5. account-service config + signer keys ----------
 
 prompt_hex32_secret "$DOMAIN_OWNER_SECRET" "Domain owner EOA private key"
+
+read -rsp "Pimlico API key for ${PIMLICO_API_KEY_SECRET} (blank keeps self bundler/paymaster mode): " pimlico_api_key; echo
+if [ -n "$pimlico_api_key" ]; then
+  put_secret "$PIMLICO_API_KEY_SECRET" "$pimlico_api_key"
+  echo "  - ${PIMLICO_API_KEY_SECRET}: new version written"
+else
+  echo "  - ${PIMLICO_API_KEY_SECRET}: skipped"
+fi
+
+read -rsp "Pimlico sponsorship policy id for ${PIMLICO_SPONSORSHIP_POLICY_ID_SECRET} (optional): " pimlico_policy; echo
+if [ -n "$pimlico_policy" ]; then
+  put_secret "$PIMLICO_SPONSORSHIP_POLICY_ID_SECRET" "$pimlico_policy"
+  echo "  - ${PIMLICO_SPONSORSHIP_POLICY_ID_SECRET}: new version written"
+else
+  echo "  - ${PIMLICO_SPONSORSHIP_POLICY_ID_SECRET}: skipped"
+fi
+
 prompt_hex32_secret "$PAYMASTER_SIGNER_SECRET" "Paymaster signer EOA private key"
 prompt_hex32_secret "$BUNDLER_SECRET" "Bundler EOA private key"
 
-# ---------- 5. resolver-service keys + L2 account ----------
+# ---------- 6. resolver-service keys + L2 account ----------
 
 prompt_hex32_secret "$RESOLVER_RECORD_OWNER_SECRET" "Resolver record owner EOA private key"
 prompt_hex32_secret "$RESOLVER_CIRCUIT_SECRET" "Resolver circuit private key (secp256k1)"
@@ -151,7 +182,7 @@ else
   echo "  - ${RESOLVER_L2_ACCOUNT_SECRET}: skipped"
 fi
 
-# ---------- 6. Env-registry seed object (create only; never clobber) ----------
+# ---------- 7. Env-registry seed object (create only; never clobber) ----------
 
 if aws s3api head-object --bucket "$REGISTRY_BUCKET" --key "$REGISTRY_KEY" >/dev/null 2>&1; then
   echo "  - s3://${REGISTRY_BUCKET}/${REGISTRY_KEY}: already exists, left untouched"
@@ -163,4 +194,5 @@ else
 fi
 
 echo
-echo "Done. (Capture the deployer EOA's public address and fund it on the env's L1 if you haven't.)"
+echo "Done. (Fund the deployer and resolver record owner EOAs. Fund the bundler/paymaster only for self mode.)"
+echo "(Relayer L1 keys are version-scoped: seed one per version via deploy/deploy seed --relayer-key.)"

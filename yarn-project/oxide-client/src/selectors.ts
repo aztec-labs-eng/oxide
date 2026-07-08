@@ -1,10 +1,10 @@
-// TEEPortal operation selectors and per-op policy decoding.
-import { TEEPortalAbi } from '@oxide/l1-contracts';
+// OxidePortal operation selectors and per-op policy decoding.
+import { OxidePortalAbi } from '@oxide/l1-contracts';
 
 import { type Abi, type AbiFunction, type Hex, decodeAbiParameters, getAbiItem, toFunctionSelector } from 'viem';
 
 export function selector(name: string): Hex {
-  return toFunctionSelector(getAbiItem({ abi: TEEPortalAbi as Abi, name }) as AbiFunction);
+  return toFunctionSelector(getAbiItem({ abi: OxidePortalAbi as Abi, name }) as AbiFunction);
 }
 
 export const WITHDRAW_SELECTOR = selector('withdraw');

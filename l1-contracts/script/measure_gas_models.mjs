@@ -3,12 +3,12 @@
 // lines into its own JSON config. The measurement is a single pipeline shared in test/GasModelBase.t.sol;
 // each test reports a disjoint slice, so the three JSONs are consistent views of one measurement:
 //
-//   test/core/TEEPortal.gas.t.sol                          -> tee_portal_gas_model.json
+//   test/core/OxidePortal.gas.t.sol                          -> oxide_portal_gas_model.json
 //     per-selector Portal operation gas + calldata, path/frozen-note/zero-balance premiums, tip release
 //     (+ prover cold-escrow premium), and real bb Honk verifier gas.
 //   test/periphery/Pool.gas.t.sol                          -> pool_gas_model.json
 //     Pool per-batch base + per-item loop overhead (per rail x strict/skip) + batch calldata framing.
-//   test/periphery/TEEPortalFixedProfitSubsidyManager.gas.t.sol -> fixed_profit_gas_model.json
+//   test/periphery/OxidePortalFixedProfitSubsidyManager.gas.t.sol -> fixed_profit_gas_model.json
 //     the subsidy manager's own quote base + per-item, subsidy release, and refund-branch quote deltas.
 //
 //   node script/measure_gas_models.mjs [outDir]   # default outDir: out/
@@ -23,10 +23,10 @@ const L1_CONTRACTS = dirname(dirname(fileURLToPath(import.meta.url)));
 const OUT_DIR = resolve(process.argv[2] ?? join(L1_CONTRACTS, 'out'));
 
 const TARGETS = [
-  { matchPath: 'test/core/TEEPortal.gas.t.sol', matchTest: 'test_MeasureTEEPortalGasModel', out: 'tee_portal_gas_model.json' },
+  { matchPath: 'test/core/OxidePortal.gas.t.sol', matchTest: 'test_MeasureOxidePortalGasModel', out: 'oxide_portal_gas_model.json' },
   { matchPath: 'test/periphery/Pool.gas.t.sol', matchTest: 'test_MeasurePoolGasModel', out: 'pool_gas_model.json' },
   {
-    matchPath: 'test/periphery/TEEPortalFixedProfitSubsidyManager.gas.t.sol',
+    matchPath: 'test/periphery/OxidePortalFixedProfitSubsidyManager.gas.t.sol',
     matchTest: 'test_MeasureSubsidyManagerGasModel',
     out: 'fixed_profit_gas_model.json',
   },

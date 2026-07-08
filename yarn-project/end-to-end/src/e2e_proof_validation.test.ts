@@ -1,7 +1,7 @@
 // Proof-validation e2e: generates a *real* Noir proof for each of the three refund circuits
 // (frozen-notes, frozen-deposit, unprocessed-deposit) against a frozen archive, then calls the
 // corresponding deployed L1 `HonkVerifier.verify(bytes proof, bytes32[] publicInputs)` *directly*
-// — bypassing the TEEPortal — and asserts it returns true.
+// — bypassing the OxidePortal — and asserts it returns true.
 //
 // Run with `OXIDE_GENERATE_TEST_DATA=1` to additionally export each proof + public inputs to
 // `l1-contracts/test/fixtures/<circuit>_proof.json` for Solidity tests to consume:

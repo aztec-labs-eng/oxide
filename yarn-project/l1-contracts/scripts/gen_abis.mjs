@@ -21,7 +21,7 @@ const FOUNDRY_OUT = join(L1_CONTRACTS, 'out');
 // Map `<sym>` to its source artifact JSON. `<sym>` becomes `<sym>Abi` / `<sym>Bytecode` exports
 // in a generated `<sym>.ts` file under `src/abis/`.
 const TARGETS = {
-  TEEPortal:          { root: FOUNDRY_OUT, rel: 'TEEPortal.sol/TEEPortal.json' },
+  OxidePortal:          { root: FOUNDRY_OUT, rel: 'OxidePortal.sol/OxidePortal.json' },
   Pool:               { root: FOUNDRY_OUT, rel: 'Pool.sol/Pool.json' },
   FirstProverProofSubmitter: {
     root: FOUNDRY_OUT,
@@ -35,9 +35,9 @@ const TARGETS = {
   // The shared subsidy-manager interface — off-chain readers (SubsidyManagerContract) bind to this so
   // they work with any policy implementation, not one concrete contract.
   ISubsidyManager:    { root: FOUNDRY_OUT, rel: 'ISubsidyManager.sol/ISubsidyManager.json' },
-  TEEPortalFixedProfitSubsidyManager: {
+  OxidePortalFixedProfitSubsidyManager: {
     root: FOUNDRY_OUT,
-    rel: 'TEEPortalFixedProfitSubsidyManager.sol/TEEPortalFixedProfitSubsidyManager.json',
+    rel: 'OxidePortalFixedProfitSubsidyManager.sol/OxidePortalFixedProfitSubsidyManager.json',
   },
   MockCertManager:    { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
   MockNitroValidator: { root: FOUNDRY_OUT, rel: 'MockNitroValidator.sol/MockNitroValidator.json' },

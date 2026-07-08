@@ -14,7 +14,7 @@ import { recipientKeysFor } from './recipient_keys.js';
  * Frozen-deposit refund on an already-frozen v4 portal: a deposit whose L1->L2 message WAS absorbed into a
  * proven L2 block before the freeze but was never claimed on L2. Reconstructs the deposit message from the
  * residual JSON `ops:deposit-only` recorded, builds the TEE-signed finalisation + `frozen_deposit_refund`
- * Noir proof, and submits `TEEPortal.refundFrozenDeposit` to return `amount` to `<l1-recipient>`.
+ * Noir proof, and submits `OxidePortal.refundFrozenDeposit` to return `amount` to `<l1-recipient>`.
  *
  * Usage: ops:refund-frozen-deposit <recipient-alias> <l1-recipient> <residual-json>
  */

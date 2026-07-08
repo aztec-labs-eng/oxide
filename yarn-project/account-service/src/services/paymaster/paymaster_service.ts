@@ -1,70 +1,42 @@
-import {
-  type PackedUserOperation,
-  encodeOxidePaymasterData,
-  getPaymasterHash,
-  getUserOpHash,
-  packPaymasterAndData,
-} from '@oxide/l1-contracts';
+import type { PackedUserOperation } from '@oxide/l1-contracts';
 
-import type { Router } from 'express';
-import type { Hex, PublicClient } from 'viem';
+import type { Hex } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 
-import { makePublicClient } from '../../clients.js';
-import { ENTRY_POINT } from '../../entrypoint.js';
+import { optionalEnv, requireAddress, requireEnv, requireHex32, requireNumber } from '../../env.js';
+import { type SponsoredFields, loadPimlicoConfig } from '../../pimlico_client.js';
 import type { SubService } from '../../subservice.js';
-import type { PaymasterConfig } from './config.js';
-import { paymasterRouter } from './router.js';
+import { PimlicoPaymasterService } from './pimlico_paymaster_service.js';
+import { SelfPaymasterService } from './self_paymaster_service.js';
 
-/** Signs sponsorships for the L1 paymaster contract to verify. Read-only on chain; never submits. */
-export class PaymasterService implements SubService {
-  readonly name = 'paymaster';
+/**
+ * The result of sponsoring an op: exactly the fields the sponsorship fixed (the account signs over all of
+ * them), never the caller's own fields. `validUntil`/`validAfter` are 0 when unbounded or managed by the
+ * sponsor internally.
+ */
+export type Sponsorship = SponsoredFields & { validUntil: bigint; validAfter: bigint };
 
-  private constructor(
-    private readonly config: PaymasterConfig,
-    private readonly publicClient: PublicClient,
-  ) {}
+/** Sponsors UserOps. Read-only on chain; never submits. */
+export interface PaymasterService extends SubService {
+  getInfo(): Record<string, unknown>;
+  sponsor(op: PackedUserOperation): Promise<Sponsorship>;
+}
 
-  static create(config: PaymasterConfig): PaymasterService {
-    return new PaymasterService(config, makePublicClient(config.chainId, config.l1RpcUrl));
+/** Boot-time mode switch: Pimlico's paymaster when `OXIDE_ACCOUNT_PIMLICO_API_KEY` is set, else our own. */
+export function createPaymasterService(): PaymasterService {
+  const chainId = requireNumber('OXIDE_ACCOUNT_CHAIN_ID');
+  const l1RpcUrl = requireEnv('OXIDE_ACCOUNT_L1_RPC_URL');
+  const pimlico = loadPimlicoConfig(chainId);
+  if (pimlico) {
+    return PimlicoPaymasterService.create({ pimlico });
   }
-
-  getRouter(): Router {
-    return paymasterRouter(this);
-  }
-
-  getInfo(): Record<string, unknown> {
-    return { paymaster: this.config.paymaster, entryPoint: ENTRY_POINT, signer: this.config.signer.address };
-  }
-
-  async sponsor(
-    op: PackedUserOperation,
-  ): Promise<{ userOp: PackedUserOperation; userOpHash: Hex; validUntil: bigint; validAfter: bigint }> {
-    const { paymaster, verificationGasLimit, postOpGasLimit } = this.config;
-    const validAfter = 0n;
-    const validUntil = BigInt(Math.floor(Date.now() / 1000) + this.config.validityWindowSeconds);
-
-    const unsignedPaymasterAndData = packPaymasterAndData(
-      paymaster,
-      verificationGasLimit,
-      postOpGasLimit,
-      encodeOxidePaymasterData(validUntil, validAfter),
-    );
-    const hash = await getPaymasterHash(
-      this.publicClient,
-      paymaster,
-      { ...op, paymasterAndData: unsignedPaymasterAndData, signature: '0x' },
-      validUntil,
-      validAfter,
-    );
-    const sponsorSig = await this.config.signer.signMessage({ message: { raw: hash } });
-    const paymasterAndData = packPaymasterAndData(
-      paymaster,
-      verificationGasLimit,
-      postOpGasLimit,
-      encodeOxidePaymasterData(validUntil, validAfter, sponsorSig),
-    );
-    const userOp: PackedUserOperation = { ...op, paymasterAndData, signature: '0x' };
-    const userOpHash = await getUserOpHash(this.publicClient, ENTRY_POINT, userOp);
-    return { userOp, userOpHash, validUntil, validAfter };
-  }
+  return SelfPaymasterService.create({
+    chainId,
+    l1RpcUrl,
+    paymaster: requireAddress('OXIDE_ACCOUNT_PAYMASTER'),
+    signer: privateKeyToAccount(requireHex32('OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY') as Hex),
+    validityWindowSeconds: parseInt(optionalEnv('OXIDE_ACCOUNT_PAYMASTER_VALIDITY_WINDOW_SECONDS') ?? '3600', 10),
+    verificationGasLimit: BigInt(optionalEnv('OXIDE_ACCOUNT_PAYMASTER_VERIFICATION_GAS_LIMIT') ?? '100000'),
+    postOpGasLimit: BigInt(optionalEnv('OXIDE_ACCOUNT_PAYMASTER_POSTOP_GAS_LIMIT') ?? '50000'),
+  });
 }

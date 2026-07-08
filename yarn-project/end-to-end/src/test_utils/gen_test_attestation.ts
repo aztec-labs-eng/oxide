@@ -143,7 +143,7 @@ export interface Summary {
   pcr0: Buffer;
   teePubKeyX: Buffer32;
   teePubKeyY: Buffer32;
-  /** Derived from `(teePubKeyX || teePubKeyY)` via the same keccak shape `TEEPortal.sol::registerTee`
+  /** Derived from `(teePubKeyX || teePubKeyY)` via the same keccak shape `OxidePortal.sol::registerTee`
    *  uses on L1. Kept in the summary for human-readable test fixtures. */
   teeEthAddress: EthAddress;
   encPubKeyX: Buffer32;
@@ -873,7 +873,7 @@ function freshSecpPubKey(): { x: Buffer32; y: Buffer32 } {
   }
 }
 
-/** Derive an L1 eth address from a secp256k1 pubkey. Mirrors `TEEPortal.sol::registerTee`'s
+/** Derive an L1 eth address from a secp256k1 pubkey. Mirrors `OxidePortal.sol::registerTee`'s
  *  on-chain derivation. */
 function ethAddressFromSecpPubKey(x: Buffer32, y: Buffer32): EthAddress {
   return new EthAddress(ethAddressFromPubXY(x.toBuffer(), y.toBuffer()));

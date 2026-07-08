@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs the end-to-end subsidy-coverage suite (Pool + TEEPortal + TEEPortalFixedProfitSubsidyManager driven
+// Runs the end-to-end subsidy-coverage suite (Pool + OxidePortal + OxidePortalFixedProfitSubsidyManager driven
 // together on a real subsidized batch) and records, per run, the subsidy the recipient actually received
 // against the cost of the gas the transaction actually burned.
 //
@@ -51,7 +51,7 @@ import { fileURLToPath } from 'node:url';
 
 const L1_CONTRACTS = dirname(dirname(fileURLToPath(import.meta.url)));
 const OUT_FILE = resolve(process.argv[2] ?? join(L1_CONTRACTS, 'out', 'subsidy_coverage.json'));
-const CONTRACT = 'TEEPortalFixedProfitSubsidyManagerGasCompositionTest';
+const CONTRACT = 'OxidePortalFixedProfitSubsidyManagerGasCompositionTest';
 
 // Dollar-column assumptions. These only scale the `*Usd` fields; every gas figure is price-invariant. Gas is
 // ETH-denominated (`gasPriceGwei`), converted to the fee token at `ethUsd` per ETH; the token is a USD

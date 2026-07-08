@@ -60,9 +60,6 @@ const PENDING_SWEEP: PendingSIPASweep = {
 
 const SWEEP_TARGET = { sipa: PENDING_SWEEP.sipa, token: PENDING_SWEEP.token };
 
-// Deposit tx attempts key on the sweep target (chainId:sipa:token), not an individual transfer row.
-const SIPA_SWEEP_JOB_ID = `1:${SIPA.toString()}:${TOKEN.toString()}`;
-
 describe('SqliteStateStore', () => {
   it('ties the database to one relayer deployment', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-state-'));
@@ -312,49 +309,42 @@ describe('SqliteStateStore', () => {
     });
   });
 
-  it('upserts tx attempts idempotently per job kind', async () => {
+  it('blocks a SIPA and lists it, idempotently', async () => {
     await withStore(async store => {
-      await store.upsertWithdrawalJob(WITHDRAWAL_JOB);
-      await store.upsertKnownSIPA(KNOWN_SIPA);
-      await store.upsertPendingSIPASweep(PENDING_SWEEP);
-      const submittedAt = new Date('2026-06-16T00:00:00.000Z');
-      await store.upsertTxAttempt({
-        jobKind: 'withdrawal',
-        jobId: WITHDRAWAL_JOB.id,
-        txHash: `0x${'34'.repeat(32)}`,
-        nonce: 7,
-        maxFeePerGas: 100n,
-        maxPriorityFeePerGas: 2n,
-        submittedAt,
-        status: 'pending',
-      });
-      await store.upsertTxAttempt({
-        jobKind: 'withdrawal',
-        jobId: WITHDRAWAL_JOB.id,
-        txHash: `0x${'34'.repeat(32)}`,
-        nonce: 7,
-        maxFeePerGas: 101n,
-        maxPriorityFeePerGas: 3n,
-        submittedAt,
-        status: 'confirmed',
-      });
-      await store.upsertTxAttempt({
-        jobKind: 'deposit',
-        jobId: SIPA_SWEEP_JOB_ID,
-        txHash: `0x${'34'.repeat(32)}`,
-        nonce: 8,
-        maxFeePerGas: 90n,
-        maxPriorityFeePerGas: 1n,
-        submittedAt,
-        status: 'pending',
-      });
+      await expect(store.listBlockedSIPAs()).resolves.toHaveLength(0);
 
-      await expect(store.listTxAttempts({ jobKind: 'withdrawal', jobId: WITHDRAWAL_JOB.id })).resolves.toMatchObject([
-        { jobKind: 'withdrawal', jobId: WITHDRAWAL_JOB.id, nonce: 7, maxFeePerGas: 101n, status: 'confirmed' },
-      ]);
-      await expect(store.listTxAttempts({ jobKind: 'deposit', jobId: SIPA_SWEEP_JOB_ID })).resolves.toMatchObject([
-        { jobKind: 'deposit', jobId: SIPA_SWEEP_JOB_ID, nonce: 8, maxFeePerGas: 90n, status: 'pending' },
-      ]);
+      await store.blockSIPA(SIPA, 'non_compliant');
+      await store.blockSIPA(SIPA, 'non_compliant'); // second call is a no-op, not an error
+
+      const blocked = await store.listBlockedSIPAs();
+      expect(blocked.map(a => a.toString())).toEqual([SIPA.toString()]);
+    });
+  });
+
+  it('never creates or wakes a pending sweep for a blocked SIPA', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.blockSIPA(SIPA, 'non_compliant');
+
+      // Both a fresh insert and a wake-up upsert must no-op for a blocked SIPA, regardless of caller.
+      await store.upsertPendingSIPASweep({ sipa: SIPA, token: TOKEN });
+      await store.upsertPendingSIPASweep({ sipa: SIPA, token: TOKEN }, { wake: true });
+
+      await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
+    });
+  });
+
+  it('blocking a SIPA clears its existing pending sweeps across all tokens', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.upsertPendingSIPASweep({ sipa: SIPA, token: TOKEN });
+      await store.upsertPendingSIPASweep({ sipa: SIPA, token: TOKEN_ALT });
+      await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(2);
+
+      await store.blockSIPA(SIPA, 'non_compliant');
+
+      await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
+      expect((await store.listBlockedSIPAs()).map(a => a.toString())).toEqual([SIPA.toString()]);
     });
   });
 });

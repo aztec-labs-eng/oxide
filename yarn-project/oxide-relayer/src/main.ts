@@ -1,12 +1,16 @@
 import { type AztecNode, createAztecNodeClient } from '@aztec/aztec.js/node';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
-import type { ExtendedViemWalletClient, ViemPublicClient } from '@aztec/ethereum/types';
+import type { IL1TxStore } from '@aztec/ethereum/l1-tx-utils';
+import type { ViemPublicClient } from '@aztec/ethereum/types';
 
 import type { RelayerMode, RunConfig } from './cli/config.js';
 import { type EnvRegistryPublicConfig, resolveEnvRegistry } from './config/env_registry.js';
 import { DepositRelayer } from './deposits/deposit_relayer.js';
 import { getL1PublicClient } from './deposits/l1_utils.js';
-import { type LoadedSigner, loadSigner } from './signers/index.js';
+import { type RelayerL1TxUtils, createRelayerL1TxUtils, deriveRelayerL1TxUtilsConfig } from './l1_tx_utils.js';
+import { createPriceOracle } from './price_oracle.js';
+import { startEarlyProofPublisher } from './prover/early_submit.js';
+import { loadSigner } from './signers/index.js';
 import { openSqliteStateStore } from './state/sqlite_store.js';
 import type { RelayerDeployment, StateStore } from './state/types.js';
 import { startWithdrawals } from './withdrawals/index.js';
@@ -30,6 +34,17 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   const state = await openSqliteStateStore(config.state.sqlitePath, deployment);
   try {
     const signer = config.disableSubmission ? undefined : await loadSigner(config.signer);
+    const l1TxStore: IL1TxStore | undefined = signer ? state : undefined;
+    const l1TxUtils = signer
+      ? createRelayerL1TxUtils(
+          createExtendedL1Client([config.l1RpcUrl], signer.account, publicClient.chain),
+          l1TxStore,
+          deriveRelayerL1TxUtilsConfig(config),
+        )
+      : undefined;
+    if (l1TxUtils) {
+      await l1TxUtils.loadStateAndResumeMonitoring();
+    }
     console.log(
       [
         `oxide-relayer starting version=${registry.selectedVersion}`,
@@ -37,6 +52,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         `portal=${registry.publicConfig.portal}`,
         `rollupVersion=${registry.publicConfig.rollupVersion}`,
         `aztecNodeUrl=${config.aztecNodeUrl}`,
+        `proverNodeUrl=${config.proverNodeUrl ? '(configured)' : '(none)'}`,
         `enclaveUrl=${registry.publicConfig.enclaveUrl || '(none)'}`,
         `state=${config.state.sqlitePath}`,
         signer ? `signer=${signer.backend}:${signer.address}` : 'signer=disabled',
@@ -49,20 +65,37 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     }
 
     const deposits = config.modes.includes('deposits')
-      ? await startDepositRelayer(config, registry.publicConfig, state, node, publicClient, chainId, signer)
+      ? await startDepositRelayer(
+          config,
+          registry.publicConfig,
+          state,
+          node,
+          publicClient,
+          chainId,
+          l1TxUtils,
+          l1TxStore,
+        )
       : undefined;
 
     // TODO: run discovery/simulation without submission when disableSubmission is set (relayer.md).
     const withdrawals =
-      config.modes.includes('withdrawals') && !config.disableSubmission && signer
-        ? await startWithdrawals(config, registry.publicConfig, state, signer, node)
+      config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils
+        ? await startWithdrawals(config, registry.publicConfig, state, l1TxUtils, node)
         : undefined;
     if (config.modes.includes('withdrawals') && config.disableSubmission) {
       console.log('withdrawals mode is enabled but submission is disabled; withdrawal processor will not start.');
     }
 
+    const earlyProofs =
+      config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils && config.proverNodeUrl
+        ? await startEarlyProofPublisher(config, registry.publicConfig, l1TxUtils)
+        : undefined;
+    if (config.modes.includes('withdrawals') && !config.disableSubmission && !config.proverNodeUrl) {
+      console.log('early withdrawal proofs disabled; no prover node URL configured.');
+    }
+
     await waitForShutdown(opts.shutdownSignal);
-    await Promise.all([deposits?.stop(), withdrawals?.stop()]);
+    await Promise.all([deposits?.stop(), withdrawals?.stop(), earlyProofs?.stop()]);
   } finally {
     await state.close();
   }
@@ -94,27 +127,32 @@ async function startDepositRelayer(
   node: AztecNode,
   publicClient: ViemPublicClient,
   chainId: bigint,
-  signer: LoadedSigner | undefined,
+  l1TxUtils: RelayerL1TxUtils | undefined,
+  l1TxStore: IL1TxStore | undefined,
 ): Promise<DepositRelayer> {
   const registry = publicConfig.registry;
   const sipaBroadcaster = publicConfig.sipaBroadcaster;
-  const walletClient: ExtendedViemWalletClient | undefined = signer
-    ? createExtendedL1Client([config.l1RpcUrl], signer.account, publicClient.chain)
-    : undefined;
+  const priceOracle = createPriceOracle(
+    l1TxUtils?.client ?? publicClient,
+    config.depositSubmission.gasSafetyMultiplier,
+  );
 
   const depositRelayer = await DepositRelayer.create({
     node,
     publicClient,
-    walletClient,
+    l1TxUtils,
+    l1TxStore,
     store: state,
     registry,
     sipaBroadcaster,
     portal: publicConfig.portal,
     rollupVersion: publicConfig.rollupVersion,
+    priceOracle,
     chainId,
     resolverScope: config.resolverScope,
     resolverAllowlist: config.resolverAllowlist,
     depositSubmission: config.depositSubmission,
+    sanctionsScreening: config.sanctionsScreening,
   });
   depositRelayer.start();
   return depositRelayer;

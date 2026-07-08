@@ -4,20 +4,20 @@ pragma solidity >=0.8.27;
 import {Pool} from "@periphery/Pool.sol";
 import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
-import {ITEEPortal} from "@core/interfaces/ITEEPortal.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
 import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 
-import {TEEPortalBase} from "@test/core/TEEPortalBase.t.sol";
+import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /// @notice Coverage for the optional first-prover capture pathway: the `prepareFirstProver`
 ///         / `recordFirstProver` pair that lets a prover claim sole entitlement to the prover
 ///         rewards for messages made consumable by a specific checkpoint, plus the gating it
 ///         introduces on subsequent prover-claim batches.
-contract PoolFirstProverTest is TEEPortalBase {
+contract PoolFirstProverTest is OxidePortalBase {
   address internal constant PROVER = address(0xBEEF);
   address internal constant OTHER_PROVER = address(0xC0DE);
   address internal constant L1_RECIPIENT = address(0xA1);
@@ -35,7 +35,7 @@ contract PoolFirstProverTest is TEEPortalBase {
 
   // ─── helpers reused / adapted from Pool.processProverClaims.t.sol ───
 
-  function _expectedMessageHash(ITEEPortal.WithdrawContent memory _content) internal view returns (bytes32) {
+  function _expectedMessageHash(IOxidePortal.WithdrawContent memory _content) internal view returns (bytes32) {
     bytes32 contentHash = Hash.sha256ToField(
       abi.encodeWithSignature(
         "tippedWithdraw(address,uint256,uint256,uint256,uint256)",
@@ -78,7 +78,7 @@ contract PoolFirstProverTest is TEEPortalBase {
     rollup.setCheckpoint(CHECKPOINT_NUMBER, DEFAULT_ARCHIVE_ROOT, CLAIM_EPOCH, bytes32(0));
     rollup.setHasSubmitted(CLAIM_EPOCH, PROOF_LENGTH, _prover, true);
 
-    ITEEPortal.WithdrawContent memory content = ITEEPortal.WithdrawContent({
+    IOxidePortal.WithdrawContent memory content = IOxidePortal.WithdrawContent({
       recipient: L1_RECIPIENT, amount: 100 ether, processorTip: 0, proverTip: _proverTip, randomness: _randomness
     });
     bytes32 messageHash = _expectedMessageHash(content);
@@ -87,9 +87,9 @@ contract PoolFirstProverTest is TEEPortalBase {
     bytes memory sig = _signTee(teePk, _teeWithdrawalFinalDigest(DEFAULT_ARCHIVE_ROOT, WITHDRAWAL_ID, messageHash));
 
     bytes memory claimData = abi.encodePacked(
-      ITEEPortal.withdraw.selector,
+      IOxidePortal.withdraw.selector,
       abi.encode(
-        ITEEPortal.ProverClaimArgs({
+        IOxidePortal.ProverClaimArgs({
           content: content,
           epochNumber: CLAIM_EPOCH,
           leafIndex: LEAF_INDEX,
@@ -105,14 +105,16 @@ contract PoolFirstProverTest is TEEPortalBase {
       path: path,
       proofLength: PROOF_LENGTH,
       subsidyContext: ITippedPortal.RewardContext({
-        operationSelector: ITEEPortal.withdraw.selector,
+        operationSelector: IOxidePortal.withdraw.selector,
         epochNumber: CLAIM_EPOCH,
         checkpointNumber: CHECKPOINT_NUMBER,
         messageLeafIndex: LEAF_INDEX,
         pathLength: path.length,
         tip: _proverTip,
         policyData: abi.encode(
-          ITEEPortal.TEEPortalProverClaimPolicyData({recipient: L1_RECIPIENT, recipientAmount: 100 ether - _proverTip})
+          IOxidePortal.OxidePortalProverClaimPolicyData({
+            recipient: L1_RECIPIENT, recipientAmount: 100 ether - _proverTip
+          })
         )
       })
     });
@@ -122,7 +124,7 @@ contract PoolFirstProverTest is TEEPortalBase {
   ///      its post-proof checks: epoch boundary lookup for the captured checkpoint resolves to
   ///      CLAIM_EPOCH, the boundary check sees the predecessor in an earlier epoch, and
   ///      `getHasSubmitted` recognises `_prover` as a submitter at the right `(epoch, length)`.
-  ///      Preserves the `DEFAULT_ARCHIVE_ROOT` at `CHECKPOINT_NUMBER` set by `TEEPortalBase.setUp`
+  ///      Preserves the `DEFAULT_ARCHIVE_ROOT` at `CHECKPOINT_NUMBER` set by `OxidePortalBase.setUp`
   ///      so downstream prover-claim verification through the portal still resolves the archive.
   function _wireRollupForRecord(address _prover) internal {
     rollup.setCheckpoint(FIRST_CHECKPOINT_IN_EPOCH, bytes32(0), CLAIM_EPOCH, bytes32(0));
@@ -433,7 +435,7 @@ contract PoolFirstProverTest is TEEPortalBase {
     uint256 nextEpochCheckpoint = CHECKPOINT_NUMBER + 1;
 
     // Wire only what the capture needs: nextEpochCheckpoint maps to CLAIM_EPOCH + 1; its
-    // predecessor (DEFAULT_CHECKPOINT_NUMBER = 11) was wired by TEEPortalBase.setUp into epoch 2,
+    // predecessor (DEFAULT_CHECKPOINT_NUMBER = 11) was wired by OxidePortalBase.setUp into epoch 2,
     // which satisfies `getEpochForCheckpoint(predecessor) < CLAIM_EPOCH + 1`; OTHER_PROVER has a
     // submission of length 1 in CLAIM_EPOCH + 1.
     rollup.setCheckpoint(nextEpochCheckpoint, bytes32(0), CLAIM_EPOCH + 1, bytes32(0));

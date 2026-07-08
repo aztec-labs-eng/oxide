@@ -149,8 +149,15 @@ export class EnvState {
   ecrResolverServiceUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-resolver-service-uri'));
   }
+  ecrRelayerUri(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('ecr/oxide-relayer-uri'));
+  }
   svcHostLaunchTemplateId(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('svc-host/launch-template-id'));
+  }
+  /** Launch template for per-version relayer hosts (one small instance per deployed version). */
+  relayerHostLaunchTemplateId(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('relayer-host/launch-template-id'));
   }
   /** EIP allocation id the service deploy associates to the launched host. Both services are reached
    * via this public IP — account-service directly, resolver-service through CloudFront. No ALB. */
@@ -162,6 +169,9 @@ export class EnvState {
   }
   envRegistryCloudfrontId(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('env-registry-cloudfront-id'));
+  }
+  envRegistryUrl(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('env-registry-url'));
   }
   /** Public base URL of the resolver gateway (the resolver CloudFront distribution's URL). */
   resolverServiceUrl(): Promise<string> {
@@ -298,12 +308,35 @@ export class EnvState {
     return (await this.getSecret(this.secretId('etherscan-api-key')))?.trim() || undefined;
   }
 
+  /** Optional Pimlico API key. When present, account-service uses Pimlico for both paymaster and bundler. */
+  async pimlicoApiKey(): Promise<string | undefined> {
+    return (await this.getSecret(this.secretId('pimlico-api-key')))?.trim() || undefined;
+  }
+
+  /** Optional Pimlico sponsorship policy id, passed through only when the API key enables Pimlico mode. */
+  async pimlicoSponsorshipPolicyId(): Promise<string | undefined> {
+    return (await this.getSecret(this.secretId('pimlico-sponsorship-policy-id')))?.trim() || undefined;
+  }
+
   /** The L1 RPC URL (embeds a provider API key); shared with the per-version deploy. */
   async l1RpcUrl(): Promise<string> {
     const id = this.secretId('l1-rpc-url');
     const value = (await this.getSecret(id))?.trim();
     if (!value || !/^https?:\/\//.test(value)) {
       throw new Error(`Secret ${id} is not an http(s) URL. Seed via \`aws secretsmanager put-secret-value\`.`);
+    }
+    return value;
+  }
+
+  /** Optional ProverNode RPC endpoint the relayer uses to request early withdrawal proofs. */
+  async proverNodeUrl(): Promise<string | undefined> {
+    const id = this.secretId('prover-node-url');
+    const value = (await this.getSecret(id))?.trim();
+    if (!value) {
+      return undefined;
+    }
+    if (!/^https?:\/\//.test(value)) {
+      throw new Error(`Secret ${id} is not an http(s) URL. Re-seed it.`);
     }
     return value;
   }
