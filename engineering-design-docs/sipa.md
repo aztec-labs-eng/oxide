@@ -210,18 +210,22 @@ The resolver can't possibly wait forever until a token transfer happens for the 
 
 Since there is a possible griefing vector, an entity passing as a sender exhausts all the nonces for a recipient on a given day, or just generating watching work for the resolver, the resolver rate limits per `(requester IP, recipient name)`, and MAX_NONCE should be carefully chosen to strike a balance between possibility of self discovery and avoiding griefing attacks.
 
-### Deposit pool
+### Pool
 
-The deposit pool is the Atlatl `Pool`, the same L1 contract that coordinates tipped withdrawals and prover claims (see [tipped_withdrawal.md](./tipped_withdrawal.md)), exposing an additional deposit entry point. It routes swept funds into the L2 portals through the same per-token portal registry it uses for withdrawals, so a portal is registered once and serves deposits, withdrawals, and prover claims alike. The pool is pinned to a single rollup version.
+A pool is a contract that coordinates tipped withdrawals and prover claims (see [tipped_withdrawal.md](./tipped_withdrawal.md)) as well as incentivized deposits (incentivizes relayers to relay deposits).
 
-The deposit fee lives in a standalone `DepositFeeStore` whose value is a flat source constant, with no owner and no setter. Each SIPA pins the store address in its creation args; a resolver replacing its store address affects only future resolutions and future SIPA addresses, never funds already sent.
+The pool is pinned to a single rollup version.
 
-Relayer incentives are a sender-funded amount plus a subsidy-manager top-up, both paid to the worker:
+The deposit fee lives in a standalone `DepositFeeStore` contract.
+The fee in the contract is immutable and each SIPA has the contract's address pinned.
+A resolver replacing its store address affects only future resolutions and future SIPAs, never funds already sent.
+With this model the sender approves of the fee by sending funds to the SIPA.
+Hence resolver is considered to not have any power over the funds.
 
-- a **deposit fee** — the flat protocol constant the pool reads from the SIPA's `DepositFeeStore`, deducts from the swept balance, and pays in full to the relayer that submits the sweep. It is the sender's flat cost of depositing and the relayer's base reward. Senders have no fee parameter of their own; their only action is transferring tokens to the deposit address.
-- a **subsidy** — an extra reward the relayer receives on top of the fee, decided by a **subsidy manager** the relayer selects for the sweep. The pool asks the manager how much to add via a `depositSubsidy` query and then has it release that amount to the relayer; the manager owns the subsidy policy and budget. The canonical manager tops the reward up to the modeled sweep cost plus a configured relayer profit: the protocol constant `CHEAPEST_SIPA_SWEEP_GAS` priced at live `block.basefee` and converted to USD through a deploy-time Chainlink ETH/USD feed, capped per sweep and at the manager's token balance. Any priority fee the relayer pays comes out of the profit margin. The manager trusts the feed as reported: it applies no staleness or answer-validity checks.
+Relayer incentives are paid for by the sender from the transferred `amount` (fixed deposit fee) and a subsidy.
+The subsidy is computed based on gas price, estimated gas costs and a Chainlink eth/usd price and the goal for it is to have relaying be "almost always" profitable while having the sender pay a fixed fee.
 
-`CHEAPEST_SIPA_SWEEP_GAS` prices the cheapest achievable sweep — an already-deployed SIPA with warm steady-state slots, batched so the intrinsic tx gas amortizes away — and an e2e test that measures a real warm sweep fails when the constant drifts from that cost. The relayer decides whether `fee + subsidy` covers its submission cost by simulating the sweep before sending it. The configured relayer profit stays at or below the fee: a self-sweeper funds the fee out of its own deposit, and since the gas leg never exceeds a self-sweeper's real cost, farming the subsidy budget nets at most `profit - fee`, which that bound keeps non-positive. Honest relayers on cold or first-deploy sweeps absorb the shortfall from the fee.
+For more details on how the subsidy is computed see `depositSubsidy` function of [`SubsidyManager`](../l1-contracts/src/periphery/SubsidyManager.sol).
 
 A SIPA contract hands its entire balance to the pool's `tippedDeposit`:
 
