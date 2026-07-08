@@ -8,7 +8,7 @@ import {IDepositFeeStore} from "./interfaces/IDepositFeeStore.sol";
 /// @dev It's a contract as eventually we will want SIPA supporting multiple tokens.
 contract DepositFeeStore is IDepositFeeStore {
   function depositFee(IERC20) external pure override returns (uint256) {
-    // 0.1 USD in a stablecoin with 18 decimals
-    return 1e17;
+    // 0.25 USD in a stablecoin with 18 decimals
+    return 25e16;
   }
 }
