@@ -40,7 +40,7 @@ pub global PORTAL_CONSTANT_SECRET_HASH: Field = compute_secret_hash(PORTAL_CONST
 pub global TX_AMOUNT_CAP: u128 = 2_500_000_000_000_000_000_000; // 2500 * 1e18
 
 // Gas the deposit subsidy prices per sweep: the CHEAPEST achievable sweep (already-deployed SIPA, warm steady-state
-// slots, batched so the 21k intrinsic tx gas amortizes away). `SubsidyManager.depositSubsidy` explains why the
+// slots, batched so the 21k intrinsic tx gas amortizes away). `SubsidyManager`'s contract docs explain why the
 // cheapest case is the reference.
 //
 // e2e_deposit_relayer_submission measures a real warm re-sweep on anvil (gasUsed - 21k) and fails if it drifts outside
