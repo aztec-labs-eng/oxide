@@ -27,7 +27,7 @@ import {
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
-import { SIPA_SWEEP_GAS } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { CHEAPEST_SIPA_SWEEP_GAS } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_MULTICALL3_ADDRESS, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -255,7 +255,7 @@ describe('e2e_deposit_relayer_submission', () => {
         // The subsidy is deterministic per sweep: depositSubsidy saw exactly the receipt block's basefee.
         const expectedSubsidy = (basefee: bigint, managerBalance: bigint): bigint => {
           const gasCost =
-            (BigInt(SIPA_SWEEP_GAS) * basefee * FEED_ANSWER * 10n ** TOKEN_DECIMALS) /
+            (BigInt(CHEAPEST_SIPA_SWEEP_GAS) * basefee * FEED_ANSWER * 10n ** TOKEN_DECIMALS) /
             (10n ** 18n * 10n ** FEED_DECIMALS);
           const minRelayerPayout = gasCost + SUBSIDY_MIN_PROFIT;
           if (minRelayerPayout <= depositFee) {
@@ -274,7 +274,7 @@ describe('e2e_deposit_relayer_submission', () => {
         expect(await token.read.balanceOf([l1.subsidyManager])).toBe(SUBSIDY_BUDGET - s1);
 
         // Second, warm sweep of the same SIPA: the first sweep left the portal, relayer, and manager slots in the
-        // nonzero steady state, so this direct (no Multicall3) re-sweep is the cheapest-path regime SIPA_SWEEP_GAS
+        // nonzero steady state, so this direct (no Multicall3) re-sweep is the cheapest-path regime CHEAPEST_SIPA_SWEEP_GAS
         // prices.
         await waitForL1(l1Client, await token.write.transfer([known.sipa.toString(), DEPOSIT_AMOUNT]));
         const receipt2 = await retryUntil(
@@ -292,13 +292,13 @@ describe('e2e_deposit_relayer_submission', () => {
         expect(await token.read.balanceOf([l1.subsidyManager])).toBe(SUBSIDY_BUDGET - s1 - s2);
 
         // Drift guard: the warm sweep's marginal gas (intrinsic excluded, proxying the attacker's batched cost)
-        // must stay at or above SIPA_SWEEP_GAS and within 5% of it. Below → lower the constant; above → raise it.
+        // must stay at or above CHEAPEST_SIPA_SWEEP_GAS and within 5% of it. Below → lower the constant; above → raise it.
         const marginal = receipt2.gasUsed - 21_000n;
         logger.info(
-          `Warm re-sweep gasUsed=${receipt2.gasUsed}, marginal=${marginal}, SIPA_SWEEP_GAS=${SIPA_SWEEP_GAS}`,
+          `Warm re-sweep gasUsed=${receipt2.gasUsed}, marginal=${marginal}, CHEAPEST_SIPA_SWEEP_GAS=${CHEAPEST_SIPA_SWEEP_GAS}`,
         );
-        expect(marginal).toBeGreaterThanOrEqual(BigInt(SIPA_SWEEP_GAS));
-        expect(marginal).toBeLessThanOrEqual((BigInt(SIPA_SWEEP_GAS) * 105n) / 100n);
+        expect(marginal).toBeGreaterThanOrEqual(BigInt(CHEAPEST_SIPA_SWEEP_GAS));
+        expect(marginal).toBeLessThanOrEqual((BigInt(CHEAPEST_SIPA_SWEEP_GAS) * 105n) / 100n);
 
         await retryUntil(
           async () => {

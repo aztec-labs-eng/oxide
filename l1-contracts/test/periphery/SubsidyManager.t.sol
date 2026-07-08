@@ -38,9 +38,10 @@ contract SubsidyManagerTest is OxidePortalBase {
 
   uint128 internal constant FEE = 1e5; // 0.1 of the 6-dec test token
   int256 internal constant ETH_USD = 2500e8; // Chainlink 8-dec answer
-    // At 0.4 gwei basefee, the 8-dec 2500e8 feed and a 6-dec token make the gas leg equal SIPA_SWEEP_GAS exactly.
+    // At 0.4 gwei basefee, the 8-dec 2500e8 feed and a 6-dec token make the gas leg equal CHEAPEST_SIPA_SWEEP_GAS
+    // exactly.
   uint256 internal constant GAS_LEG_UNIT_FEE = 4e8;
-  uint256 internal constant SWEEP_GAS = uint256(OxideConstants.SIPA_SWEEP_GAS);
+  uint256 internal constant SWEEP_GAS = uint256(OxideConstants.CHEAPEST_SIPA_SWEEP_GAS);
 
   function setUp() public virtual override {
     super.setUp();
@@ -267,7 +268,7 @@ contract SubsidyManagerTest is OxidePortalBase {
   }
 
   function test_GivenRealisticConfig_WhenDepositSubsidyQueried_ThenExactAmount() external {
-    // Gas leg == SIPA_SWEEP_GAS at the unit-fee basefee; +approximateMinProfit 1e5 −fee 1e5 cancels.
+    // Gas leg == CHEAPEST_SIPA_SWEEP_GAS at the unit-fee basefee; +approximateMinProfit 1e5 −fee 1e5 cancels.
     vm.fee(GAS_LEG_UNIT_FEE);
     _newSm(address(feed));
     _setDeposit(FEE, type(uint128).max);
@@ -292,7 +293,7 @@ contract SubsidyManagerTest is OxidePortalBase {
   function test_GivenComputedExceedsMax_WhenDepositSubsidyQueried_ThenCappedAtMax() external {
     vm.fee(GAS_LEG_UNIT_FEE);
     _newSm(address(feed));
-    _setDeposit(FEE, 50_000); // clearly below the SIPA_SWEEP_GAS gas leg
+    _setDeposit(FEE, 50_000); // clearly below the CHEAPEST_SIPA_SWEEP_GAS gas leg
     _fund(SWEEP_GAS + 10e6);
 
     assertEq(_query(FEE), 50_000);
