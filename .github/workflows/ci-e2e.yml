@@ -115,7 +115,6 @@ jobs:
     name: "e2e: ${{ matrix.suite }}"
     needs: build
     runs-on: ubuntu-latest
-    # The interval-mined L1 (4s blocks) makes the heavy suites take ~35-40 min.
     timeout-minutes: 50
     strategy:
       fail-fast: false
