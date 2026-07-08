@@ -190,7 +190,7 @@ export async function buildProcessRefundUnprocessedDepositRequest(
     epochNumber: await ctx.portal.getFreezeEpochNumber(),
     checkpointNumber: await ctx.portal.getFreezeCheckpointNumber(),
     messageLeafIndex: args.messageLeafIndex,
-    pathLength: 0n,
+    pathLength: BigInt(args.inboxSiblingPath.length),
     tip: args.processorTip,
     policyData: encodeWithdrawPolicyData(args.l1Recipient, args.amount - args.processorTip),
   };
