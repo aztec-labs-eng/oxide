@@ -294,8 +294,7 @@ describe('EnvState relayer secrets', () => {
 });
 
 describe('VersionState.readDeployment', () => {
-  it('aggregates the per-version outputs into one tuple', async () => {
-    const { st, ssm } = newState('v9');
+  function seedOutputs(st: VersionState, ssm: { seed: (name: string, value: string) => void }): void {
     ssm.seed(st.versionParam('portal'), '0xportal');
     ssm.seed(st.versionParam('pool'), '0xpool');
     ssm.seed(st.versionParam('subsidy-manager'), '0xsubsidy');
@@ -311,6 +310,12 @@ describe('VersionState.readDeployment', () => {
       st.versionParam('aztec-wiring'),
       JSON.stringify({ inbox: '0xi', outbox: '0xo', rollup: '0xr', registry: '0xg', rollupVersion: '42' }),
     );
+  }
+
+  it('aggregates the per-version outputs into one tuple', async () => {
+    const { st, ssm } = newState('v9');
+    seedOutputs(st, ssm);
+    ssm.seed(st.versionParam('relayer-address'), '0xrelayer');
 
     expect(await st.readDeployment()).toEqual({
       portal: '0xportal',
@@ -324,7 +329,35 @@ describe('VersionState.readDeployment', () => {
       pcr0: 'pcr0val',
       enclaveUrl: 'http://h/rpc',
       rollupVersion: '42',
+      relayerAddress: '0xrelayer',
     });
+  });
+
+  it('surfaces a pointed error when the relayer key was never seeded', async () => {
+    const { st, ssm } = newState('v9');
+    seedOutputs(st, ssm);
+    await expect(st.readDeployment()).rejects.toThrow(/--relayer-key/);
+  });
+});
+
+describe('VersionState relayer key', () => {
+  it('round-trips the key (SecureString) + derived address', async () => {
+    const { st } = newState('v9');
+    await st.writeRelayerKey('0x' + 'a'.repeat(64), '0xrelayer');
+    expect(await st.relayerKey()).toBe('0x' + 'a'.repeat(64));
+    expect(await st.getRelayerAddress()).toBe('0xrelayer');
+  });
+
+  it('points at the seed command when the key is missing', async () => {
+    const { st } = newState('v9');
+    expect(await st.getRelayerKey()).toBeUndefined();
+    await expect(st.relayerKey()).rejects.toThrow(/seed --env dev --version v9 --relayer-key/);
+  });
+
+  it('rejects a malformed stored key', async () => {
+    const { st, ssm } = newState('v9');
+    ssm.seed(st.versionParam('relayer-key'), '0xdead');
+    await expect(st.getRelayerKey()).rejects.toThrow(/private key/);
   });
 });
 

@@ -25,8 +25,9 @@ import type { StepOpts } from '../cli_args.js';
  *  2. Start (or cut over) resolver-service against this version's SIPABroadcaster config — the version's
  *     Aztec node, L2 SIPABroadcaster, and sponsored FPC, on a version-scoped data dir. Re-runs the service
  *     staging with the SIPABroadcaster block present, which flips the unit from staged-disabled to running.
- *  3. Start (or cut over) oxide-relayer against this version's env-registry entry, Aztec node, and
- *     SubsidyManager, on a version-scoped SQLite state path.
+ *
+ * The relayer is not touched here: each version runs its own relayer host, started by the relayer
+ * step, so the previous version's relayer keeps running while the resolver points at this one.
  *
  * Runs once the version's contracts + registry are published, making it live for stealth deposits.
  * The final smoke step then exercises the now-live version end to end.
@@ -48,10 +49,9 @@ export async function run(opts?: StepOpts): Promise<void> {
   const envState = EnvState.forEnv(env);
   const versionState = VersionState.forEnv(env, version);
 
-  const [registry, pool, subsidyManager, l2SipaBroadcaster] = await Promise.all([
+  const [registry, pool, l2SipaBroadcaster] = await Promise.all([
     envState.getRegistry(),
     versionState.getPool(),
-    versionState.getSubsidyManager(),
     versionState.getL2SipaBroadcaster(),
   ]);
   if (!registry) {
@@ -60,9 +60,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!pool) {
     throw new Error(`no Pool for '${version}' — run the 01-l1 step first.`);
   }
-  if (!subsidyManager) {
-    throw new Error(`no SubsidyManager for '${version}' — run the 01-l1 step first.`);
-  }
   if (!l2SipaBroadcaster) {
     throw new Error(`no L2 SIPABroadcaster for '${version}' — run the 02-l2 step first.`);
   }
@@ -70,8 +67,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (plan) {
     console.log(
       `--plan: would re-point the resolver record (pool ${pool} + resolver L2 publishing address) and ` +
-        `(re)start resolver-service against version '${version}' (SIPABroadcaster ${l2SipaBroadcaster}) and ` +
-        `oxide-relayer (SubsidyManager ${subsidyManager}). ` +
+        `(re)start resolver-service against version '${version}' (SIPABroadcaster ${l2SipaBroadcaster}). ` +
         `No txs, no service changes.`,
     );
     return;
@@ -119,8 +115,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // `l2Account` whose address was just written to the resolver record above.
   const [aztecNodeUrl, sponsoredFpc] = await Promise.all([versionState.aztecNodeUrl(), versionState.sponsoredFpc()]);
   console.error(
-    `Starting resolver-service + relayer for '${version}': ` +
-      `sipaBroadcaster=${l2SipaBroadcaster} subsidyManager=${subsidyManager} node=${aztecNodeUrl}`,
+    `Starting resolver-service for '${version}': sipaBroadcaster=${l2SipaBroadcaster} node=${aztecNodeUrl}`,
   );
   await stageServices(envState, {
     force,
@@ -132,14 +127,8 @@ export async function run(opts?: StepOpts): Promise<void> {
       sponsoredFpcAddress: sponsoredFpc,
       dataDir: `/var/lib/oxide-resolver-service/${version}`,
     },
-    relayer: {
-      version,
-      aztecNodeUrl,
-      subsidyManager,
-      statePath: `/var/lib/oxide-relayer/${version}/oxide-relayer.sqlite3`,
-    },
   });
-  console.error(`Resolver + relayer cutover complete for '${version}'.`);
+  console.error(`Resolver cutover complete for '${version}'.`);
 }
 
 runAsScript(import.meta.url, run);

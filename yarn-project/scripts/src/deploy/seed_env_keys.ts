@@ -19,26 +19,27 @@ import { isSecretNotFound } from '../lib/state.js';
  * which only reads secrets). Generates the env-level signing keys and writes them to Secrets Manager
  * under `oxide/<env>/*`. Idempotent: a slot that already holds a value is left untouched, so re-runs
  * never rotate a live key. Prints each derived EOA address so you can fund them and set the ENS name
- * owner / relayer gas account. In self mode, also fund the generated bundler and Paymaster sponsor;
- * Pimlico mode does not use the generated paymaster signer or bundler key at runtime.
+ * owner. In self mode, also fund the generated bundler and Paymaster sponsor; Pimlico mode does not
+ * use the generated paymaster signer or bundler key at runtime.
  *
  *   node dest/deploy/seed_env_keys.js --env dev
  *
  * `portal-deployer-key`, `l1-rpc-url`, and `etherscan-api-key` are seeded separately (the deployer
  * key is funded out-of-band; the RPC url + explorer key are human-provided via seed-secrets.sh).
+ * The relayer's L1 key is version-scoped, not env-level — seeded per version via
+ * `deploy/deploy seed --relayer-key`.
  */
 
 const REGION = 'us-east-1';
 
 /** secp256k1 EOA keys: domain-owner (NameClaim signer), paymaster signer, resolver-record owner,
- * resolver circuit key, bundler, relayer. `generatePrivateKey` yields a valid secp256k1 scalar. */
+ * resolver circuit key, bundler. `generatePrivateKey` yields a valid secp256k1 scalar. */
 const ECDSA_KEY_SLOTS = [
   'domain-owner-key',
   'paymaster-signer-key',
   'resolver-record-owner-key',
   'resolver-circuit-key',
   'bundler-key',
-  'relayer-key',
 ] as const;
 
 export async function run(): Promise<void> {
@@ -61,7 +62,7 @@ export async function run(): Promise<void> {
   console.log(`${wrote ? 'seeded' : 'kept  '} oxide/${env}/resolver-l2-account  (Fr secret+salt)`);
 
   console.log(
-    '\nFund the deployer, resolver record-owner, and relayer EOAs. Fund the bundler and Paymaster stake only for self mode.',
+    '\nFund the deployer and resolver record-owner EOAs. Fund the bundler and Paymaster stake only for self mode.',
   );
 }
 

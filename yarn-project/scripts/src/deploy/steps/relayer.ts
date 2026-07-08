@@ -1,0 +1,111 @@
+import { createEthereumChain } from '@aztec/ethereum/chain';
+
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createPublicClient, formatEther, http } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+
+import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
+import { runAsScript } from '../../lib/entrypoint.js';
+import { EnvState } from '../../lib/env_state.js';
+import { VersionState } from '../../lib/state.js';
+import type { StepOpts } from '../cli_args.js';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
+const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
+
+/**
+ * Launch (or re-stage) this version's relayer host. Each version owns one small egress-only EC2
+ * instance (`oxide-relayer-<env>-<version>-host`) running oxide-relayer against the version's
+ * env-registry entry, Aztec node, and SubsidyManager, signing with the version-scoped relayer key —
+ * so relayers for two versions run side by side during a migration. The version teardown terminates
+ * the host; its SQLite state dies with it.
+ *
+ * The relayer key is seeded per version (`seed --relayer-key`) and funded by hand; its address is
+ * published in the env registry entry (`relayerAddress`) so operators can look it up. This step
+ * surfaces the current balance and warns when it is zero — the relayer starts either way and idles
+ * until funded.
+ *
+ *   --env dev --version v4 [--force] [--plan]
+ */
+export async function run(opts?: StepOpts): Promise<void> {
+  const env = opts?.env ?? parseEnvFlag(process.argv);
+  const version = opts?.version ?? parseStringFlag(process.argv, 'version');
+  const force = opts?.force ?? process.argv.includes('--force');
+  const plan = opts?.plan ?? process.argv.includes('--plan');
+
+  if (!isAwsEnv(env)) {
+    throw new Error(`relayer: requires an AWS env (dev/staging), got --env ${env}.`);
+  }
+  if (!version) {
+    throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
+  }
+  const envState = EnvState.forEnv(env);
+  const versionState = VersionState.forEnv(env, version);
+
+  const [subsidyManager, relayerKey, aztecNodeUrl] = await Promise.all([
+    versionState.getSubsidyManager(),
+    versionState.relayerKey(),
+    versionState.aztecNodeUrl(),
+  ]);
+  if (!subsidyManager) {
+    throw new Error(`no SubsidyManager for '${version}' — run the 01-l1 step first.`);
+  }
+  const relayerAddress = privateKeyToAccount(relayerKey as `0x${string}`).address;
+
+  if (plan) {
+    console.log(
+      `--plan: would launch-or-reuse oxide-relayer-${env}-${version}-host and (re)start oxide-relayer ` +
+        `for '${version}' (subsidyManager=${subsidyManager}, signer=${relayerAddress}). No service changes.`,
+    );
+    return;
+  }
+
+  const [chainId, l1RpcUrl, envRegistryUrl, relayerUri, launchTemplateId, proverNodeUrl] = await Promise.all([
+    envState.chainId(),
+    envState.l1RpcUrl(),
+    envState.envRegistryUrl(),
+    envState.ecrRelayerUri(),
+    envState.relayerHostLaunchTemplateId(),
+    envState.proverNodeUrl(),
+  ]);
+
+  // Surface the signer's balance up front: it is funded by hand (the address is published in the env
+  // registry), and an unfunded relayer starts but cannot submit.
+  const chain = createEthereumChain([l1RpcUrl], Number(chainId)).chainInfo;
+  const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl) });
+  const balance = await publicClient.getBalance({ address: relayerAddress });
+  console.error(`Relayer signer ${relayerAddress} balance: ${formatEther(balance)} ETH`);
+  if (balance === 0n) {
+    console.error(`WARNING: relayer signer is unfunded — fund ${relayerAddress} or the relayer cannot submit.`);
+  }
+
+  console.error(
+    `Staging relayer host for '${version}': subsidyManager=${subsidyManager} node=${aztecNodeUrl} ` +
+      `registry=${envRegistryUrl}`,
+  );
+  const shellEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    ENV_NAME: env,
+    VERSION: version,
+    FORCE: force ? 'true' : 'false',
+    RELAYER_SERVICE_URI: relayerUri,
+    LAUNCH_TEMPLATE_ID: launchTemplateId,
+    OXIDE_ENV_REGISTRY_URL: envRegistryUrl,
+    L1_RPC_URL: l1RpcUrl,
+    AZTEC_NODE_URL: aztecNodeUrl,
+    L1_PRIVATE_KEY: relayerKey,
+    OXIDE_RELAYER_SUBSIDY_MANAGER: subsidyManager,
+  };
+  if (proverNodeUrl) {
+    shellEnv.OXIDE_RELAYER_PROVER_NODE_URL = proverNodeUrl;
+  }
+  const result = spawnSync('bash', [path.join(DEPLOY_DIR, 'relayer-stage.sh')], { stdio: 'inherit', env: shellEnv });
+  if (result.status !== 0) {
+    throw new Error(`relayer-stage.sh failed (exit ${result.status ?? 'signal ' + result.signal}).`);
+  }
+  console.error(`Relayer running for '${version}' (signer ${relayerAddress}).`);
+}
+
+runAsScript(import.meta.url, run);

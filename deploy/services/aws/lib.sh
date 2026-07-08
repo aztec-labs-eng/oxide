@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Shared orchestration helpers for deploying the off-chain services over SSM.
-# Sourced by deploy/env-services-stage.sh. CI-agnostic — every `aws` call
+# Sourced by deploy/env-services-stage.sh and deploy/relayer-stage.sh. CI-agnostic — every `aws` call
 # inherits credentials + region from the environment (AWS_PROFILE /
 # AWS_DEFAULT_REGION), so the same code path runs from a laptop and from the
 # deploy workflow runner.
