@@ -129,6 +129,7 @@ jobs:
           - e2e_tipped_withdrawal
           - e2e_atlatl_oxide_processor
           - e2e_prover_early_submit
+          - e2e_proof_validation
           - name_resolution
           - resolver_service
     steps:

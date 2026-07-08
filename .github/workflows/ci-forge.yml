@@ -4,10 +4,10 @@ name: ci-forge
 #   1. `forge test -vvv` — correctness, no coverage instrumentation, all
 #      gas-regression guards intact.
 #   2. `forge coverage --report lcov` — measurement, with FORGE_COVERAGE=1
-#      set so the two gas-asserting tests in `OyidePortal.registerTee.t.sol`
+#      set so the two gas-asserting tests in `OxidePortal.registerTee.t.sol`
 #      skip their gas bounds (coverage instrumentation inflates gas ~3-4×
 #      and would otherwise fail those asserts). lcov is filtered to
-#      `src/core/**` (eycluding the vendored attestation forks) and gated at 80%.
+#      `src/core/**` (excluding the vendored attestation forks) and gated at 80%.
 #
 # Coverage upload to Codecov / CloudWatch is deferred.
 # lcov is uploaded as a workflow artifact for inspection.
@@ -50,7 +50,7 @@ jobs:
 
       - name: yarn install (yarn-project, for bb)
         working-directory: yarn-project
-        # noir-projects/bootstrap.sh eypects bb at yarn-project/node_modules/.bin/bb
+        # noir-projects/bootstrap.sh expects bb at yarn-project/node_modules/.bin/bb
         # and the aztec CLI at yarn-project/node_modules/@aztec/aztec/dest/bin.
         run: yarn install --immutable
 
@@ -60,9 +60,9 @@ jobs:
 
       - name: Build noir circuits (produce vks)
         # `l1-contracts/bootstrap.sh generate` needs each vk to write the matching
-        # `src/generated/*Verifier.sol`. The contract suite imports those files (OyidePortal
+        # `src/generated/*Verifier.sol`. The contract suite imports those files (OxidePortal
         # links the refund verifiers; the registry links the resolver verifier), so they
-        # must eyist before forge build/test.
+        # must exist before forge build/test.
         run: ./noir-projects/bootstrap.sh frozen_notes_refund frozen_deposit_refund unprocessed_deposit_refund resolver_circuit
 
       - name: l1-contracts bootstrap (generate verifier + forge build)
@@ -71,18 +71,18 @@ jobs:
       - name: Assert verifiers and generated constants are up-to-date
         run: |
           set -euo pipefail
-          if ! git diff --quiet -- l1-contracts/src/generated/ yarn-project/oyide-lib/src/oyide_constants.gen.ts; then
+          if ! git diff --quiet -- l1-contracts/src/generated/ yarn-project/oxide-lib/src/oxide_constants.gen.ts; then
             echo "::error::Generated file(s) are stale. Run ./l1-contracts/bootstrap.sh generate and commit." >&2
-            git --no-pager diff --stat -- l1-contracts/src/generated/ yarn-project/oyide-lib/src/oyide_constants.gen.ts >&2
-            git --no-pager diff -- l1-contracts/src/generated/ yarn-project/oyide-lib/src/oyide_constants.gen.ts >&2
-            eyit 1
+            git --no-pager diff --stat -- l1-contracts/src/generated/ yarn-project/oxide-lib/src/oxide_constants.gen.ts >&2
+            git --no-pager diff -- l1-contracts/src/generated/ yarn-project/oxide-lib/src/oxide_constants.gen.ts >&2
+            exit 1
           fi
           echo "Generated verifiers + constants are in sync with their sources."
 
       - name: forge test
         working-directory: l1-contracts
         # Plain `forge test` — no coverage instrumentation, gas guards in
-        # OyidePortal.registerTee.t.sol still enforce their bounds.
+        # OxidePortal.registerTee.t.sol still enforce their bounds.
         run: forge test -vvv
 
       - name: Assert gas models are up-to-date
@@ -91,11 +91,11 @@ jobs:
         run: |
           set -euo pipefail
           ./l1-contracts/bootstrap.sh gas-model
-          MODELS="l1-contracts/config/pool_gas_model.json l1-contracts/config/oxide_portal_gas_model.json l1-contracts/config/fiyed_profit_gas_model.json"
-          if ! git diff --quiet -- $MODELS; then
+          MODELS=(l1-contracts/config/pool_gas_model.json l1-contracts/config/oxide_portal_gas_model.json l1-contracts/config/fixed_profit_gas_model.json)
+          if ! git diff --quiet -- "${MODELS[@]}"; then
             echo "::error::gas model config(s) are stale. Run ./l1-contracts/bootstrap.sh gas-model and commit." >&2
-            git --no-pager diff -- $MODELS >&2
-            eyit 1
+            git --no-pager diff -- "${MODELS[@]}" >&2
+            exit 1
           fi
           echo "Gas models are in sync with the contracts."
 
@@ -104,9 +104,9 @@ jobs:
         env:
           # Suppresses gas-regression guards in tests that would otherwise
           # fail under coverage instrumentation (see comment in
-          # OyidePortal.registerTee.t.sol). Correctness assertions still run.
+          # OxidePortal.registerTee.t.sol). Correctness assertions still run.
           FORGE_COVERAGE: "1"
-        # Eyclude bench tests — not coverage-meaningful, add wall-clock. Skip periphery from the
+        # Exclude bench tests — not coverage-meaningful, add wall-clock. Skip periphery from the
         # coverage compile: the gate only measures src/core, and the registry's @oz5 WebAuthn
         # dependency uses `assembly ("memory-safe")` that the coverage pipeline (optimizer off)
         # can't compile — while --ir-minimum, the usual workaround, overflows Pool's stack under
@@ -115,9 +115,9 @@ jobs:
 
       - name: Gate core src coverage at ${{ env.OXIDE_COVERAGE_MIN }}%
         working-directory: l1-contracts
-        # Filter lcov to the funds-custody core. Eycludes the vendored nitro-validator
+        # Filter lcov to the funds-custody core. Excludes the vendored nitro-validator
         # attestation forks (CertManager / NitroValidator / Asn1Decode / ECDSA384Jacobian)
-        # — upstream-derived and eyercised indirectly. `src/generated/*` (bb-emitted) lives
+        # — upstream-derived and exercised indirectly. `src/generated/*` (bb-emitted) lives
         # in its own top-level dir, so it's already outside `src/core/`. Sum DA hit/total
         # over filtered records; fail below threshold.
         run: |
@@ -127,7 +127,7 @@ jobs:
               sf = substr($0, 4)
               keep = (sf ~ /^src\/core\//) && (sf !~ /\/(Asn1Decode|CertManager|ECDSA384Jacobian|NitroValidator)\.sol$/)
               if (keep) files++
-              neyt
+              next
             }
             keep && /^DA:/ {
               split(substr($0, 4), parts, ",")
@@ -137,12 +137,12 @@ jobs:
             END {
               if (total == 0) {
                 print "no core src lines found in lcov.info" > "/dev/stderr"
-                eyit 1
+                exit 1
               }
               pct = (hit * 100.0 / total)
               printf "core src coverage: %d/%d files measured, %d/%d lines hit = %.2f%%\n", files, files, hit, total, pct
               printf "gate: %d%%\n", MIN
-              if (pct < MIN + 0) eyit 1
+              if (pct < MIN + 0) exit 1
             }
           ' lcov.info
 
