@@ -25,8 +25,9 @@ contract SubsidyManager is ISubsidyManager, Ownable {
 
   struct DepositConfig {
     /// @notice Target min profit the subsidy manager is guaranteeing to relayers on deposits. Approximate as
-    ///         tne calculations don't handle priority fee. Denominated in the underlying token units. Must be set
-    ///         below deposit fee for the subsidy to not be attackable by the relayers.
+    ///         tne calculations don't handle priority fee and we assume the cheapest possible sweep. Denominated in
+    ///         the underlying token units. Must be set below deposit fee for the subsidy to not be attackable by
+    ///         the relayers.
     uint128 approximateMinProfit;
     /// @notice Maximum subsidy denominated in the underlying token units.
     uint128 max;
@@ -75,7 +76,9 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     DepositConfig memory cfg = $depositConfig;
 
     // 1. First we compute how much does it cost in USD to sweep the deposit. CHEAPEST_SIPA_SWEEP_GAS prices the
-    // cheapest achievable sweep, so the subsidy never exceeds a self-sweeping relayer's real cost.
+    // cheapest achievable sweep on purpose: it keeps the subsidy at or below a self-sweeping relayer's real cost
+    // (deposit fee > subsidy), so a relayer cannot profit by depositing and sweeping his own money; the fee absorbs
+    // the shortfall on cold/first-deploy sweeps.
     (, int256 usdPerEth,,,) = PRICE_FEED.latestRoundData();
     uint256 depositGasCostUsd =
       (uint256(OxideConstants.CHEAPEST_SIPA_SWEEP_GAS) * block.basefee * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS)
