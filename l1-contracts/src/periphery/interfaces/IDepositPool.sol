@@ -7,7 +7,7 @@ interface IDepositPool {
   // Deposits `amount` of `token` into the portal on behalf of `recipientHash` while charging a tip for `relayer` and
   // subsidizing the deposit with `subsidyManager`. Deposit fee is defined by resolver at resolution time
   // by providing the `depositFeeStore` address.
-  // TODO(benesjan): rename — the relayer reward is a mandatory fee from `depositFeeStore`, not a caller-chosen tip;
+  // TODO: rename — the relayer reward is a mandatory fee from `depositFeeStore`, not a caller-chosen tip;
   // `relayedDeposit` fits better.
   function tippedDeposit(
     address token,
