@@ -85,9 +85,14 @@ async function main() {
 async function waitForSweep(client: PublicClient, sipa: Hex, fromBlock: bigint): Promise<SweepEvent> {
   const deadline = Date.now() + DEPOSIT_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    const sweeps = await getSipaSweeps(client, sipa, fromBlock);
-    if (sweeps.length > 0) {
-      return sweeps[sweeps.length - 1];
+    try {
+      const sweeps = await getSipaSweeps(client, sipa, fromBlock);
+      if (sweeps.length > 0) {
+        return sweeps[sweeps.length - 1];
+      }
+    } catch (err) {
+      const msg = (err as { shortMessage?: string; message: string }).shortMessage ?? (err as Error).message;
+      console.warn(`  read failed (${msg.split('\n')[0]}), retrying...`);
     }
     await sleep(POLL_MS);
   }
