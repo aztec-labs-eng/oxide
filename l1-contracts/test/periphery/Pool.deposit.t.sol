@@ -70,8 +70,8 @@ contract PoolDepositTest is OxidePortalBase {
     underlying.approve(address(pool), type(uint256).max);
   }
 
-  function test_depositFeeIsFlatTenthOfBold() external {
-    assertEq(feeStore.depositFee(IERC20(address(underlying))), 1e17);
+  function test_depositFeeIsFlatQuarterOfBold() external {
+    assertEq(feeStore.depositFee(IERC20(address(underlying))), 25e16);
   }
 
   function test_zeroFeeStoreForwardsFullBalanceAndPaysNoFee() external {
