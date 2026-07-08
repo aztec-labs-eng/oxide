@@ -40,13 +40,11 @@ pub global PORTAL_CONSTANT_SECRET_HASH: Field = compute_secret_hash(PORTAL_CONST
 pub global TX_AMOUNT_CAP: u128 = 2_500_000_000_000_000_000_000; // 2500 * 1e18
 
 // Gas the deposit subsidy prices per sweep: the CHEAPEST achievable sweep (already-deployed SIPA, warm steady-state
-// slots, batched so the 21k intrinsic tx gas amortizes away).
+// slots, batched so the 21k intrinsic tx gas amortizes away). `SubsidyManager.depositSubsidy` explains why the
+// cheapest case is the reference.
 //
-// The cheapest case is the safe reference: it keeps the subsidy at or below a self-sweeping
-// relayer's real cost (deposit fee > subsidy), so a relayer cannot profit by depositing and sweeping his
-// own money; the fee absorbs the shortfall on cold/first-deploy sweeps.
-// e2e_deposit_relayer_submission measures a real warm re-sweep on anvil (gasUsed - 21k) and fails if it
-// drifts outside a 5% band above this value.
+// e2e_deposit_relayer_submission measures a real warm re-sweep on anvil (gasUsed - 21k) and fails if it drifts outside
+// a 5% band above this value. Update this vallue accordingly if the gas cost changes.
 pub global CHEAPEST_SIPA_SWEEP_GAS: u32 = 155_000;
 
 // Frozen-notes refund sizing and the verifier public-input counts the L1 portal rebuilds.
