@@ -7,6 +7,8 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 
 import { OxidePortalContract } from '@oxide/l1-contracts';
 
+import type { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor';
+
 import type { DepositSubmissionConfig, ResolverScope } from '../cli/config.js';
 import type { RelayerL1TxUtils } from '../l1_tx_utils.js';
 import type { StateStore } from '../state/types.js';
@@ -29,6 +31,7 @@ export interface DepositRelayerConfig {
   sipaBroadcaster: AztecAddress;
   portal: EthAddress;
   rollupVersion: bigint;
+  priceOracle: PriceOracle;
   chainId: bigint;
   resolverScope: ResolverScope;
   resolverAllowlist: EthAddress[];
@@ -103,7 +106,9 @@ export class DepositRelayer {
       store: config.store,
       resolverReader,
       registry: config.registry,
+      portal: config.portal,
       token,
+      priceOracle: config.priceOracle,
       chainId: config.chainId,
       config: config.depositSubmission,
     });

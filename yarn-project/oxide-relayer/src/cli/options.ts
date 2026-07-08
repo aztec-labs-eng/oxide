@@ -19,6 +19,7 @@ export const RELAYER_ENV_VARS = [
   'ETHEREUM_HOST',
   'AZTEC_NODE_URL',
   'OXIDE_AZTEC_NODE_URL',
+  'OXIDE_RELAYER_PROVER_NODE_URL',
   'OXIDE_RELAYER_MODES',
   'OXIDE_RELAYER_SIGNER',
   'OXIDE_RELAYER_PRIVATE_KEY_ENV',
@@ -65,6 +66,11 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     description: 'Aztec node URL',
     env: 'AZTEC_NODE_URL',
     fallback: ['OXIDE_AZTEC_NODE_URL'],
+  },
+  {
+    flags: '--prover-node-url <url>',
+    description: 'ProverNode RPC URL used to request early withdrawal proofs',
+    env: 'OXIDE_RELAYER_PROVER_NODE_URL',
   },
   {
     flags: '--modes <list>',
@@ -156,7 +162,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--min-profit <amount>',
-    description: 'minimum sweep profit in token base units',
+    description: "minimum sweep profit in the price oracle's common quote currency",
     env: 'OXIDE_RELAYER_MIN_PROFIT',
     defaultValue: '0',
     parseVal: value => parseNonNegativeIntString(value, 'min profit'),

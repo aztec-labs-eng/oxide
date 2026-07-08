@@ -14,3 +14,6 @@ env_name     = "staging"
 region       = "us-east-1"
 ec2_key_name = "oxide-tee-staging"
 l1_chain_id  = "11155111" # Sepolia
+
+# 4-vCPU: the account's 8-vCPU on-demand quota is shared with the TEE host (c5.xlarge).
+svc_host_instance_type = "t3.xlarge"

@@ -51,6 +51,7 @@ ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/d
 KEY_SECRET="oxide/${ENV_NAME}/portal-deployer-key"
 RPC_SECRET="oxide/${ENV_NAME}/l1-rpc-url"
 ETHERSCAN_SECRET="oxide/${ENV_NAME}/etherscan-api-key"
+PROVER_NODE_URL_SECRET="oxide/${ENV_NAME}/prover-node-url"
 DOMAIN_OWNER_SECRET="oxide/${ENV_NAME}/domain-owner-key"
 PIMLICO_API_KEY_SECRET="oxide/${ENV_NAME}/pimlico-api-key"
 PIMLICO_SPONSORSHIP_POLICY_ID_SECRET="oxide/${ENV_NAME}/pimlico-sponsorship-policy-id"
@@ -59,6 +60,7 @@ BUNDLER_SECRET="oxide/${ENV_NAME}/bundler-key"
 RESOLVER_RECORD_OWNER_SECRET="oxide/${ENV_NAME}/resolver-record-owner-key"
 RESOLVER_CIRCUIT_SECRET="oxide/${ENV_NAME}/resolver-circuit-key"
 RESOLVER_L2_ACCOUNT_SECRET="oxide/${ENV_NAME}/resolver-l2-account"
+RELAYER_SECRET="oxide/${ENV_NAME}/relayer-key"
 REGISTRY_BUCKET="oxide-env-registry-${ENV_NAME}"
 REGISTRY_KEY="${ENV_NAME}.json"
 KMS_ALIAS="alias/oxide-${ENV_NAME}"
@@ -129,7 +131,18 @@ else
   echo "  - ${ETHERSCAN_SECRET}: skipped"
 fi
 
-# ---------- 4. account-service config + signer keys ----------
+# ---------- 4. Optional relayer prover node URL ----------
+
+read -rsp "ProverNode RPC URL for ${PROVER_NODE_URL_SECRET} (optional, early withdrawal proofs): " prover_node_url; echo
+if [ -n "$prover_node_url" ]; then
+  [[ "$prover_node_url" =~ ^https?:// ]] || die "ProverNode RPC URL must start with http:// or https://."
+  put_secret "$PROVER_NODE_URL_SECRET" "$prover_node_url"
+  echo "  - ${PROVER_NODE_URL_SECRET}: new version written"
+else
+  echo "  - ${PROVER_NODE_URL_SECRET}: skipped"
+fi
+
+# ---------- 5. account-service config + signer keys ----------
 
 prompt_hex32_secret "$DOMAIN_OWNER_SECRET" "Domain owner EOA private key"
 
@@ -152,7 +165,7 @@ fi
 prompt_hex32_secret "$PAYMASTER_SIGNER_SECRET" "Paymaster signer EOA private key"
 prompt_hex32_secret "$BUNDLER_SECRET" "Bundler EOA private key"
 
-# ---------- 5. resolver-service keys + L2 account ----------
+# ---------- 6. resolver-service keys + L2 account ----------
 
 prompt_hex32_secret "$RESOLVER_RECORD_OWNER_SECRET" "Resolver record owner EOA private key"
 prompt_hex32_secret "$RESOLVER_CIRCUIT_SECRET" "Resolver circuit private key (secp256k1)"
@@ -170,7 +183,11 @@ else
   echo "  - ${RESOLVER_L2_ACCOUNT_SECRET}: skipped"
 fi
 
-# ---------- 6. Env-registry seed object (create only; never clobber) ----------
+# ---------- 7. relayer key ----------
+
+prompt_hex32_secret "$RELAYER_SECRET" "Relayer L1 EOA private key"
+
+# ---------- 8. Env-registry seed object (create only; never clobber) ----------
 
 if aws s3api head-object --bucket "$REGISTRY_BUCKET" --key "$REGISTRY_KEY" >/dev/null 2>&1; then
   echo "  - s3://${REGISTRY_BUCKET}/${REGISTRY_KEY}: already exists, left untouched"
@@ -182,4 +199,4 @@ else
 fi
 
 echo
-echo "Done. (Capture and fund the deployer + resolver record owner EOAs. Fund the bundler/paymaster only for self mode.)"
+echo "Done. (Fund the deployer, resolver record owner, and relayer EOAs. Fund the bundler/paymaster only for self mode.)"

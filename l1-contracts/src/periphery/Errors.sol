@@ -74,6 +74,7 @@ library Errors {
   error Registry__DomainAuthExpired();
   error Registry__DomainNonceAlreadyUsed();
   error Registry__InvalidDomainSignature();
+  error Registry__NotDomainOwner();
 
   // ── SIPA ──
   error SIPA__EmptyBalance();

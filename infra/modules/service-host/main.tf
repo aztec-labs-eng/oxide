@@ -8,8 +8,8 @@ terraform {
   }
 }
 
-# Reusable substrate for the off-chain service host (account-service +
-# resolver-service). Plain AL2023, no Nitro — the version-independent pieces the
+# Reusable substrate for the off-chain service host (account-service,
+# resolver-service, relayer). Plain AL2023, no Nitro — the version-independent pieces the
 # per-env service deploy instantiates:
 #
 #   - the EC2 host IAM role + instance profile (SSM Session Manager / Run Command
@@ -158,9 +158,9 @@ locals {
     curl -fsSL https://rpm.nodesource.com/setup_${var.node_major_version}.x | bash -
     dnf -y install nodejs
 
-    # Durable data dir for resolver-service's LMDB store.
-    mkdir -p /var/lib/oxide-resolver-service /opt
-    chown ec2-user:ec2-user /var/lib/oxide-resolver-service
+    # Durable data dirs for service-local state.
+    mkdir -p /var/lib/oxide-resolver-service /var/lib/oxide-relayer /opt
+    chown ec2-user:ec2-user /var/lib/oxide-resolver-service /var/lib/oxide-relayer
 
     usermod -aG docker ec2-user
     systemctl enable --now docker
@@ -169,7 +169,9 @@ locals {
 
 resource "aws_launch_template" "this" {
   name        = "oxide-${var.name}-host"
-  description = "oxide service host (account-service + resolver-service). The per-env service deploy's RunInstances launches one instance from this template."
+  description = "oxide service host (account-service + resolver-service + relayer). The per-env service deploy's RunInstances launches one instance from this template."
+
+  update_default_version = true
 
   image_id      = local.ami_id
   instance_type = var.instance_type

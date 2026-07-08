@@ -149,6 +149,9 @@ export class EnvState {
   ecrResolverServiceUri(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('ecr/oxide-resolver-service-uri'));
   }
+  ecrRelayerUri(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('ecr/oxide-relayer-uri'));
+  }
   svcHostLaunchTemplateId(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('svc-host/launch-template-id'));
   }
@@ -162,6 +165,9 @@ export class EnvState {
   }
   envRegistryCloudfrontId(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('env-registry-cloudfront-id'));
+  }
+  envRegistryUrl(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('env-registry-url'));
   }
   /** Public base URL of the resolver gateway (the resolver CloudFront distribution's URL). */
   resolverServiceUrl(): Promise<string> {
@@ -286,6 +292,9 @@ export class EnvState {
   bundlerKey(): Promise<string> {
     return this.requireHexKey('bundler-key');
   }
+  relayerKey(): Promise<string> {
+    return this.requireHexKey('relayer-key');
+  }
 
   /** The env's L1 deployer key — the same `portal-deployer-key` the per-version deploy broadcasts with.
    * Owns the ENS name (sets the resolver) and broadcasts the env contract deploys. */
@@ -314,6 +323,19 @@ export class EnvState {
     const value = (await this.getSecret(id))?.trim();
     if (!value || !/^https?:\/\//.test(value)) {
       throw new Error(`Secret ${id} is not an http(s) URL. Seed via \`aws secretsmanager put-secret-value\`.`);
+    }
+    return value;
+  }
+
+  /** Optional ProverNode RPC endpoint the relayer uses to request early withdrawal proofs. */
+  async proverNodeUrl(): Promise<string | undefined> {
+    const id = this.secretId('prover-node-url');
+    const value = (await this.getSecret(id))?.trim();
+    if (!value) {
+      return undefined;
+    }
+    if (!/^https?:\/\//.test(value)) {
+      throw new Error(`Secret ${id} is not an http(s) URL. Re-seed it.`);
     }
     return value;
   }

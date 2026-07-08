@@ -10,7 +10,7 @@
 # against the host's older one, so the resolver-service only works containerized.
 #
 # Inputs (env):
-#   SVC            oxide-account-service | oxide-resolver-service               (required)
+#   SVC            oxide-account-service | oxide-resolver-service | oxide-relayer (required)
 #   IMAGE_URI      full ECR URI of the service image                            (required)
 #   UNIT_DIR       dir holding <SVC>.service                                    (required)
 #   ENV_B64        base64 of the /etc/default/<SVC> body (KEY=VALUE lines)       (required)
@@ -35,7 +35,7 @@ HEALTH_RETRIES="${HEALTH_RETRIES:-60}"
 HEALTH_INTERVAL="${HEALTH_INTERVAL:-5}"
 
 case "$SVC" in
-  oxide-account-service | oxide-resolver-service) ;;
+  oxide-account-service | oxide-resolver-service | oxide-relayer) ;;
   *) echo "unknown SVC '${SVC}'" >&2; exit 1 ;;
 esac
 test -f "${UNIT_DIR}/${SVC}.service" || { echo "missing ${UNIT_DIR}/${SVC}.service" >&2; exit 1; }
@@ -63,11 +63,22 @@ RUN_ENV="/etc/default/${SVC}.run"
 } | sudo tee "$RUN_ENV" >/dev/null
 
 # resolver-service persists its SIPA-watcher kv-store on a host dir bind-mounted
-# into the container, so watcher state survives restarts/redeploys. Read the path
-# from the app env, create it, and expose it to the unit.
+# into the container, so watcher state survives restarts/redeploys. Relayer keeps
+# SQLite cursor / in-flight tx state the same way. Read the path from the app env,
+# create it, and expose it to the unit.
 if [ "$SVC" = oxide-resolver-service ]; then
   DATA_DIR="$(base64 -d <<<"$ENV_B64" | sed -n 's/^OXIDE_RESOLVER_DATA_DIR=//p' | head -1)"
   DATA_DIR="${DATA_DIR:-/var/lib/oxide-resolver-service}"
+  sudo mkdir -p "$DATA_DIR"
+  echo "DATA_DIR=${DATA_DIR}" | sudo tee -a "$RUN_ENV" >/dev/null
+fi
+if [ "$SVC" = oxide-relayer ]; then
+  STATE_PATH="$(base64 -d <<<"$ENV_B64" | sed -n 's/^OXIDE_RELAYER_STATE_PATH=//p' | head -1)"
+  if [ -z "$STATE_PATH" ]; then
+    STATE_PATH="$(base64 -d <<<"$ENV_B64" | sed -n 's/^OXIDE_RELAYER_SQLITE_PATH=//p' | head -1)"
+  fi
+  STATE_PATH="${STATE_PATH:-/var/lib/oxide-relayer/oxide-relayer.sqlite3}"
+  DATA_DIR="$(dirname "$STATE_PATH")"
   sudo mkdir -p "$DATA_DIR"
   echo "DATA_DIR=${DATA_DIR}" | sudo tee -a "$RUN_ENV" >/dev/null
 fi
@@ -77,9 +88,8 @@ sudo chmod 0644 "$RUN_ENV"
 sudo install -m 0644 "${UNIT_DIR}/${SVC}.service" /etc/systemd/system/
 sudo systemctl daemon-reload
 
-# resolver-service must NOT start until a version supplies its SIPABroadcaster block
-# (OXIDE_RESOLVER_AZTEC_NODE_URL / _SIPA_BROADCASTER_ADDRESS / _L2_ACCOUNT_* /
-# _SPONSORED_FPC_ADDRESS). The caller passes START=false at env-bootstrap time and
+# resolver-service and relayer must NOT start until a version supplies their
+# version-specific env. The caller passes START=false at env-bootstrap time and
 # re-invokes with START=true once that env is present; the unit is installed but
 # left disabled in the meantime.
 if [ "$START" != true ]; then

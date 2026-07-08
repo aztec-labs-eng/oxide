@@ -1,18 +1,18 @@
 import type { ViemClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import type { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
+import type { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor';
 
 function multiplierToBps(multiplier: number): bigint {
   return BigInt(Math.round(multiplier * 10_000));
 }
 
 /**
- * V1 withdrawal profitability oracle,
+ * V1 price oracle shared by deposit and withdrawal profitability.
  *
  * TODO: wire a real token/ETH price feed and relayer min-profit policy.
  */
-export function createWithdrawalPriceOracle(l1Client: ViemClient, gasSafetyMultiplier: number): PriceOracle {
+export function createPriceOracle(l1Client: ViemClient, gasSafetyMultiplier: number): PriceOracle {
   const gasBps = multiplierToBps(gasSafetyMultiplier);
 
   return {
