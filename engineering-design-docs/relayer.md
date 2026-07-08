@@ -117,6 +117,8 @@ Operator-local runtime config includes:
 - SubsidyManager addresses: operator-selected contracts. `--subsidy-manager` is passed for deposit sweeps; `--withdrawal-subsidy-manager` is passed for Pool withdrawal batches and defaults to `--subsidy-manager`.
 - refund intake: optional bundle source
 
+The sender-funded deposit fee is a flat amount compiled into the `DepositFeeStore` each SIPA pins; the Pool reads it from that contract at sweep time, and the SubsidyManager tops the relayer reward if needed.
+
 `resolverScope` controls which resolver entries the relayer serves:
 
 - `all`: serve every active resolver discovered from the SIPA registry.
