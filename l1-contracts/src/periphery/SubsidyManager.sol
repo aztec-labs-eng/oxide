@@ -13,6 +13,28 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
+/// @notice Subsidy manager exists to ensure that relaying stays profitable even in expensive network conditions
+/// (within limits).
+///
+/// @dev Deposit-subsidy security model — why the gas model prices the CHEAPEST sweep and why `approximateMinProfit`
+///      must stay below the deposit fee:
+///
+///      Anyone can farm the subsidy by being both depositor and relayer: deposit your own funds into your own SIPA
+///      and sweep them yourself. The fee is a wash (paid out of the deposit, received back as the relayer), so the
+///      farmer nets `subsidy - actual gas` per sweep, repeatable until the budget drains. A farmer engineers the
+///      cheapest possible sweep: SIPA already deployed, every balance slot warm, sweeps batched so the intrinsic tx
+///      gas amortizes away. When the subsidy pays out it equals `modeled cheapest cost + approximateMinProfit - fee`,
+///      so the farmer's net is `approximateMinProfit - fee`. Two conditions keep that non-positive:
+///        1. the gas model must not exceed the farmer's real cost — `CHEAPEST_SIPA_SWEEP_GAS` prices the cheapest
+///           achievable sweep, since pricing any dearer regime would gift the farmer the difference;
+///        2. `approximateMinProfit <= fee` — otherwise every self-sweep nets the difference.
+///
+///      The tension: honest sweeps are often NOT the cheapest case — the first sweep of a SIPA also deploys it and
+///      may run unbatched, costing roughly 1.8x the modeled gas. The subsidy cannot price that regime instead without
+///      reopening the farm (the farmer always operates in the cheapest one, and the manager cannot tell the two
+///      apart), so the shortfall on expensive sweeps is deliberately left to the fee. The fee is sized to cover a
+///      deploy+sweep at typical basefees; when basefee spikes past what the fee covers, expensive sweeps go
+///      unprofitable and relayers defer them until fees calm down.
 contract SubsidyManager is ISubsidyManager, Ownable {
   using SafeERC20 for IERC20;
 
@@ -24,10 +46,8 @@ contract SubsidyManager is ISubsidyManager, Ownable {
   }
 
   struct DepositConfig {
-    /// @notice Target min profit the subsidy manager is guaranteeing to relayers on deposits. Approximate as
-    ///         tne calculations don't handle priority fee and we assume the cheapest possible sweep. Denominated in
-    ///         the underlying token units. Must be set below deposit fee for the subsidy to not be attackable by
-    ///         the relayers.
+    /// @notice Min profit guaranteed to a relayer sweeping in the cheapest regime, in underlying token units.
+    ///         Approximate: priority fee is not modeled.
     uint128 approximateMinProfit;
     /// @notice Maximum subsidy denominated in the underlying token units.
     uint128 max;
@@ -77,10 +97,8 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     require(address(_token) == address(TOKEN), Errors.SubsidyManager__WrongToken());
     DepositConfig memory cfg = $depositConfig;
 
-    // 1. First we compute how much does it cost in USD to sweep the deposit. CHEAPEST_SIPA_SWEEP_GAS prices the
-    // cheapest achievable sweep on purpose: it keeps the subsidy at or below a self-sweeping relayer's real cost
-    // (deposit fee > subsidy), so a relayer cannot profit by depositing and sweeping his own money; the fee absorbs
-    // the shortfall on cold/first-deploy sweeps.
+    // 1. Cost in USD of the cheapest achievable sweep (the contract docs explain why the cheapest case is the
+    // reference).
     (, int256 usdPerEth,,,) = PRICE_FEED.latestRoundData();
     uint256 depositGasCostUsd =
       (uint256(OxideConstants.CHEAPEST_SIPA_SWEEP_GAS) * block.basefee * uint256(usdPerEth) * 10 ** TOKEN_DECIMALS)
