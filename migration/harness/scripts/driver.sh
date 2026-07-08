@@ -3,7 +3,7 @@
 # holds L1 time LEAD_SEC ahead of wall clock, marks pending checkpoints proven, and populates the L1
 # Outbox epoch-root for every rollup it is given. The label (v4|v5) resolves the rollup's node RPC URL
 # (NODE_URLS, parallel to ROLLUP_ADDRESSES) so the driver can read each epoch's L2->L1 messages and
-# write the Outbox. The v4 (4.3.0) and v5 (20260706) rollups share an identical cheat-code storage
+# write the Outbox. The v4 (4.3.0) and v5 (20260708) rollups share an identical cheat-code storage
 # layout (RollupContract.stfStorageSlot = keccak256('aztec.stf.storage'); 1-arg outbox epoch-root
 # slot), so a single DRIVER_VERSION toolchain drives both. Restarted with both rollups after the cutover.
 #   driver.sh start <label=rollupAddr> [<label=rollupAddr> ...]   # label v4|v5 selects the node URL

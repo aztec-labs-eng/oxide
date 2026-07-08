@@ -1,9 +1,10 @@
 import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
-import { deriveSigningKey } from '@aztec/stdlib/keys';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
+
+import { deriveSigningKey } from '../lib/account_keys.js';
 
 /**
  * Derive an L2 recipient's address preimage (`CompleteAddress`) and master tagging secret key (`tsk_m`)

@@ -1,4 +1,5 @@
-import type { Fr } from '@aztec/aztec.js/fields';
+import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
+import { deriveMasterIncomingViewingSecretKey } from '@aztec/stdlib/keys';
 
 import type { K1PointArg, R1PublicKeyArg } from '@oxide/l1-contracts';
 import { secp256k1 as libsecp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
@@ -19,6 +20,11 @@ import { bytes32, privateR1KeyToPublicKey } from './webauthn.js';
 function deriveScalar(masterSecret: Fr, label: string, order: bigint): bigint {
   const scalar = BigInt(keccak256(concat([masterSecret.toString() as Hex, bytesToHex(toBytes(label))]))) % order;
   return scalar === 0n ? 1n : scalar;
+}
+
+/** Backwards compatibility: existing account addresses bake in ivsk_m as the Schnorr signing key. */
+export function deriveSigningKey(masterSecret: Fr): GrumpkinScalar {
+  return deriveMasterIncomingViewingSecretKey(masterSecret);
 }
 
 /** The secp256k1 bootstrap key that signs the account's UserOps until the first r1 key is registered. */

@@ -2,6 +2,7 @@ import { NO_FROM } from '@aztec/aztec.js/account';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 
+import { deriveSigningKey } from '../lib/account_keys.js';
 import * as accountStore from '../lib/account_store.js';
 import {
   devL2OperatorParam,
@@ -76,7 +77,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     // cached operator un-deployed on the fresh chain — `register_enclave`'s L2 tx would then fail
     // private execution with `Failed to get a note`. Deploy it now if it is not already initialized.
     const ctx = await setupContext();
-    const account = await ctx.wallet.createSchnorrAccount(secret, salt);
+    const account = await ctx.wallet.createSchnorrAccount(secret, salt, deriveSigningKey(secret));
     await ensureAccountDeployed(alias, account, ctx.wallet, ctx.paymentMethod);
     return;
   }
@@ -107,7 +108,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   // material to write to SSM SecureString in this same flow.
   const secret = Fr.random();
   const salt = Fr.random();
-  const account = await ctx.wallet.createSchnorrAccount(secret, salt);
+  const account = await ctx.wallet.createSchnorrAccount(secret, salt, deriveSigningKey(secret));
   console.log(`Generated ${alias} → ${account.address.toString()}, deploying (sponsored, real proof, ~10s)...`);
   const deployMethod = await account.getDeployMethod();
   const { receipt } = await deployMethod.send({ from: NO_FROM, fee: { paymentMethod: ctx.paymentMethod } });

@@ -4,7 +4,7 @@ import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Contract, getContractInstanceFromInstantiationParams } from '@aztec/aztec.js/contracts';
 import { ContractDeployer } from '@aztec/aztec.js/deployment';
 import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
 import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
 import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
@@ -77,7 +77,7 @@ async function main() {
   // Publishing the class + public instance emits multiple calls in one tx, which the default
   // (account-less) entrypoint rejects. Deploy a throwaway Schnorr account first (paid via the
   // genesis FPC), then publish the pinned FPC from that account so its multi-call entrypoint applies.
-  const account = await wallet.createSchnorrAccount(Fr.random(), Fr.random());
+  const account = await wallet.createSchnorrAccount(Fr.random(), Fr.random(), GrumpkinScalar.random());
   console.log(`Deploying throwaway deployer account ${account.address.toString()} (sponsored, real proof, ~10s)...`);
   const accountDeploy = await account.getDeployMethod();
   const { receipt: accountReceipt } = await accountDeploy.send({ from: NO_FROM, fee: { paymentMethod } });

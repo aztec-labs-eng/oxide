@@ -7,6 +7,7 @@ import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
 import { type AccountManager, ContractInitializationStatus } from '@aztec/aztec.js/wallet';
 import { createLogger } from '@aztec/foundation/log';
 import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
+import { deriveMasterIncomingViewingSecretKey } from '@aztec/stdlib/keys';
 import type { TxHash } from '@aztec/stdlib/tx';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
@@ -48,9 +49,12 @@ export class SipaBroadcaster {
     await wallet.registerContract(fpcInstance, fpcArtifact);
     this.paymentMethod = new SponsoredFeePaymentMethod(this.config.sponsoredFpcAddress);
 
+    const accountSecret = Fr.fromString(this.config.accountSecret);
+    // Backwards compatibility: existing resolver account addresses bake in ivsk_m as the Schnorr signing key.
     const account = await wallet.createSchnorrAccount(
-      Fr.fromString(this.config.accountSecret),
+      accountSecret,
       Fr.fromString(this.config.accountSalt),
+      deriveMasterIncomingViewingSecretKey(accountSecret),
     );
 
     // If the SchnorrAccount was not yet initialized we'll initialize it.

@@ -1,6 +1,6 @@
 import { NO_FROM } from '@aztec/aztec.js/account';
 import type { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { GasFees } from '@aztec/stdlib/gas';
 import type { EmbeddedWallet } from '@aztec/wallets/embedded';
@@ -55,7 +55,7 @@ export async function driveBlocks(
     if (Date.now() > deadline) {
       break;
     }
-    const filler = await wallet.createSchnorrAccount(Fr.random(), Fr.random());
+    const filler = await wallet.createSchnorrAccount(Fr.random(), Fr.random(), GrumpkinScalar.random());
     const fillerDeploy = await filler.getDeployMethod();
     const fee = opts.maxFeesPerGas
       ? { paymentMethod, gasSettings: { maxFeesPerGas: opts.maxFeesPerGas } }

@@ -3,7 +3,7 @@ import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { getContractInstanceFromInstantiationParams } from '@aztec/aztec.js/contracts';
 import { L1FeeJuicePortalManager } from '@aztec/aztec.js/ethereum';
 import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
 import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
 import { createEthereumChain } from '@aztec/ethereum/chain';
@@ -93,7 +93,7 @@ async function main() {
   const paymentMethod = new SponsoredFeePaymentMethod(payerFpcAddress);
 
   // A deployed account is needed as the entrypoint for the (multi-call) claim tx.
-  const account = await wallet.createSchnorrAccount(Fr.random(), Fr.random());
+  const account = await wallet.createSchnorrAccount(Fr.random(), Fr.random(), GrumpkinScalar.random());
   const accountDeploy = await account.getDeployMethod();
   const { receipt: ar } = await accountDeploy.send({
     from: NO_FROM,

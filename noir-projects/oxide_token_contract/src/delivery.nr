@@ -12,7 +12,7 @@ use aztec::{
         encoding::MAX_MESSAGE_CONTENT_LEN,
         logs::note::{encode_private_note_message_with_msg_type_id, MAX_NOTE_PACKED_LEN},
         msg_type::custom_msg_type_id,
-        processing::{MessageContext, NoteValidationRequest},
+        processing::{NoteValidationRequest, ResolvedTx},
     },
     note::{note_interface::{NoteHash, NoteType}, NoteMessage},
     oracle::capsules,
@@ -113,7 +113,7 @@ pub unconstrained fn note_handler(
     msg_type_id: u64,
     msg_metadata: u64,
     msg_content: BoundedVec<Field, MAX_MESSAGE_CONTENT_LEN>,
-    message_context: MessageContext,
+    resolved_tx: ResolvedTx,
     _scope: AztecAddress,
 ) {
     // Ignore unknown custom message kinds: a forged log must be skipped, not abort recipient sync.
@@ -124,9 +124,9 @@ pub unconstrained fn note_handler(
 
         process_private_note_msg(
             contract_address,
-            message_context.tx_hash,
-            message_context.unique_note_hashes_in_tx,
-            message_context.first_nullifier_in_tx,
+            resolved_tx.tx_hash,
+            resolved_tx.unique_note_hashes_in_tx,
+            resolved_tx.first_nullifier_in_tx,
             compute_asserted_note_hash,
             compute_asserted_note_nullifier,
             msg_metadata,
@@ -156,7 +156,7 @@ pub unconstrained fn note_handler(
                 contract_address,
                 discovered.storage_slot,
                 discovered.owner,
-                message_context.tx_hash,
+                resolved_tx.tx_hash,
             );
             if maybe_unique_note_hash.is_some() {
                 aztec::protocol::logging::debug_log("Validated note");
@@ -165,7 +165,7 @@ pub unconstrained fn note_handler(
                 capsules::store(
                     contract_address,
                     note_creation_tx_hash_slot(maybe_unique_note_hash.unwrap_unchecked()),
-                    message_context.tx_hash,
+                    resolved_tx.tx_hash,
                     AztecAddress::zero(),
                 );
             }

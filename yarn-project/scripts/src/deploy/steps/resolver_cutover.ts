@@ -7,6 +7,7 @@ import { readResolver, updateResolverDepositPool, updateResolverL2Address } from
 import { type Address, type Hex, createPublicClient, createWalletClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
+import { deriveSigningKey } from '../../lib/account_keys.js';
 import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
 import { runAsScript } from '../../lib/entrypoint.js';
 import { EnvState } from '../../lib/env_state.js';
@@ -97,8 +98,9 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // The resolver broadcasts SIPA notes from this account; recipients register it as a note sender. It is
   // derived from the same keypair the resolver-service signs broadcasts with (below), so the two match.
+  const l2Secret = Fr.fromString(l2Account.secret);
   const resolverL2Address = (
-    await getSchnorrAccountContractAddress(Fr.fromString(l2Account.secret), Fr.fromString(l2Account.salt))
+    await getSchnorrAccountContractAddress(deriveSigningKey(l2Secret), Fr.fromString(l2Account.salt), l2Secret)
   ).toString();
   if (record.l2Address.toLowerCase() === resolverL2Address.toLowerCase()) {
     console.error(`Resolver record already points at L2 address ${resolverL2Address}.`);

@@ -17,6 +17,7 @@ import type { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import oxideTokenJson from '../../../../noir-projects/oxide_token_contract/target/oxide_token_contract-OxideToken.json' with { type: 'json' };
 import sponsoredFpcJson from '../../artifacts/sponsored_fpc_5.0.0-nightly.20260528.json' with { type: 'json' };
+import { deriveSigningKey } from './account_keys.js';
 import * as accountStore from './account_store.js';
 import * as env from './env.js';
 import { withResilientReads } from './resilient_node.js';
@@ -80,7 +81,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
   const accounts: Record<string, AccountManager> = {};
   for (const alias of opts.aliases ?? []) {
     const stored = accountStore.load(alias);
-    accounts[alias] = await wallet.createSchnorrAccount(stored.secret, stored.salt);
+    accounts[alias] = await wallet.createSchnorrAccount(stored.secret, stored.salt, deriveSigningKey(stored.secret));
     console.log(`  loaded ${alias} → ${stored.address.toString()}`);
   }
 
@@ -187,7 +188,7 @@ export async function getOrCreateAccount(
 ): Promise<AccountManager> {
   if (accountStore.exists(alias)) {
     const stored = accountStore.load(alias);
-    const account = await wallet.createSchnorrAccount(stored.secret, stored.salt);
+    const account = await wallet.createSchnorrAccount(stored.secret, stored.salt, deriveSigningKey(stored.secret));
     console.log(`  loaded ${alias} → ${stored.address.toString()}`);
     await ensureAccountDeployed(alias, account, wallet, paymentMethod);
     return account;
@@ -195,7 +196,7 @@ export async function getOrCreateAccount(
 
   const secret = Fr.random();
   const salt = Fr.random();
-  const account = await wallet.createSchnorrAccount(secret, salt);
+  const account = await wallet.createSchnorrAccount(secret, salt, deriveSigningKey(secret));
   console.log(`  generated ${alias} → ${account.address.toString()}`);
   await ensureAccountDeployed(alias, account, wallet, paymentMethod);
   accountStore.save(alias, secret, salt, account.address);

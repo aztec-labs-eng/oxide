@@ -27,7 +27,7 @@
 //
 // A single driver serves multiple rollups (v4 + v5) because two "sole miner" drivers would fight over
 // anvil's block production: the time-warp is shared, and the per-rollup cheats are applied in turn.
-// The v4 (4.3.0) and v5 (20260706) rollups share an identical cheat-code storage layout
+// The v4 (4.3.0) and v5 (20260708) rollups share an identical cheat-code storage layout
 // (RollupContract.stfStorageSlot; 1-arg outbox epoch-root slot), so one toolchain drives both.
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { EthCheatCodes, RollupCheatCodes } from '@aztec/ethereum/test';

@@ -2,7 +2,7 @@
 # v4→v5 oxide migration: one reproducible end-to-end orchestrator.
 #
 # Drives the full sequence the migration proves, from a clean state to teardown:
-#   1  harness up        anvil + 4.3.0 shared/v4 rollup + 20260706 v5 rollup + nodes + driver
+#   1  harness up        anvil + 4.3.0 shared/v4 rollup + 20260708 v5 rollup + nodes + driver
 #                        (v4 canonical, v5 deployed-but-not-canonical, NO cutover yet)
 #   2  shared-l1         deploy the version-independent oxide L1 trio (CertManager + NitroValidator +
 #                        bridge ERC20) on the fresh anvil and seed /oxide/<env>/l1/*; the per-version
@@ -186,7 +186,7 @@ do_use_v4() {
 
 do_deploy_v5() {
   step "5  deploy v5 oxide (label $VERSION_LABEL_V5, real Nitro EC2) from $OXIDE_V5_DIR"
-  # v5 builds with the current (20260706) toolchain on PATH; no cross-version nargo/bb pin needed.
+  # v5 builds with the current (20260708) toolchain on PATH; no cross-version nargo/bb pin needed.
   deploy_version "$OXIDE_V5_DIR" v5 "$VERSION_LABEL_V5" "$NODE_V5_URL" "$SEED_FPC_V5"
   log "v5 oxide deployed: 01→06 green on its own EC2 host"
 }

@@ -31,7 +31,7 @@ inputs:
     # Match yarn-project/*/package.json (@aztec/* deps) and noir-projects/*/Nargo.toml tags. Only
     # this nightly ships the `aztec-nargo` shim the tree's bootstrap scripts expect on PATH.
     description: Aztec toolchain version to install when install-aztec is true.
-    default: 5.0.0-nightly.20260706
+    default: 5.0.0-nightly.20260708
 
 runs:
   using: composite

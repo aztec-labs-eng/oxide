@@ -2,7 +2,7 @@ import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js
 import { NO_FROM } from '@aztec/aztec.js/account';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
 import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
 import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
 import { EmbeddedWallet } from '@aztec/wallets/embedded';
@@ -46,7 +46,7 @@ async function main() {
     pxe: { proverEnabled: info.realProofs },
   });
 
-  const account = await wallet.createSchnorrAccount(Fr.random(), Fr.random());
+  const account = await wallet.createSchnorrAccount(Fr.random(), Fr.random(), GrumpkinScalar.random());
   console.log(`Ephemeral account: ${account.address.toString()}`);
 
   await wallet.registerContract(onChainInstance, sponsoredFpcArtifact);
