@@ -224,7 +224,7 @@ data "aws_iam_policy_document" "compute" {
     condition {
       test     = "StringEquals"
       variable = "ssm:resourceTag/oxide:tier"
-      values   = ["tee-host", "svc-host"]
+      values   = ["tee-host", "svc-host", "relayer-host"]
     }
   }
 
@@ -244,16 +244,20 @@ data "aws_iam_policy_document" "compute" {
     sid     = "Ec2RunInstances"
     effect  = "Allow"
     actions = ["ec2:RunInstances"]
-    resources = concat([
-      var.launch_template_arn,
-      local.instance_arn,
-      local.volume_arn,
-      local.eni_arn,
-      local.sg_arn,
-      local.subnet_arn,
-      local.keypair_arn,
-      local.image_arn,
-    ], var.service_launch_template_arn != "" ? [var.service_launch_template_arn] : [])
+    resources = concat(
+      [
+        var.launch_template_arn,
+        local.instance_arn,
+        local.volume_arn,
+        local.eni_arn,
+        local.sg_arn,
+        local.subnet_arn,
+        local.keypair_arn,
+        local.image_arn,
+      ],
+      var.service_launch_template_arn != "" ? [var.service_launch_template_arn] : [],
+      var.relayer_launch_template_arn != "" ? [var.relayer_launch_template_arn] : [],
+    )
   }
 
   statement {
@@ -299,7 +303,7 @@ data "aws_iam_policy_document" "compute" {
     condition {
       test     = "StringEquals"
       variable = "ec2:ResourceTag/oxide:tier"
-      values   = ["tee-host", "svc-host"]
+      values   = ["tee-host", "svc-host", "relayer-host"]
     }
   }
 
@@ -316,10 +320,14 @@ data "aws_iam_policy_document" "compute" {
   }
 
   statement {
-    sid       = "PassHostRole"
-    effect    = "Allow"
-    actions   = ["iam:PassRole"]
-    resources = concat([var.host_role_arn], var.service_host_role_arn != "" ? [var.service_host_role_arn] : [])
+    sid     = "PassHostRole"
+    effect  = "Allow"
+    actions = ["iam:PassRole"]
+    resources = concat(
+      [var.host_role_arn],
+      var.service_host_role_arn != "" ? [var.service_host_role_arn] : [],
+      var.relayer_host_role_arn != "" ? [var.relayer_host_role_arn] : [],
+    )
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"

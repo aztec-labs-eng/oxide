@@ -24,8 +24,9 @@ export const STEPS = [
   '03-enclave',
   '04-register',
   '05-registry',
-  '06-resolver-cutover',
-  '07-smoke',
+  '06-relayer',
+  '07-resolver-cutover',
+  '08-smoke',
 ] as const;
 export type Step = (typeof STEPS)[number];
 
@@ -101,6 +102,7 @@ export interface SeedArgs {
   aztecNodeUrl?: string;
   sponsoredFpc?: string;
   rollupVersion?: string;
+  relayerKey?: string;
   plan: boolean;
   force: boolean;
 }
@@ -111,6 +113,7 @@ export function parseSeedArgs(args: readonly string[]): SeedArgs {
     aztecNodeUrl: parseStringFlag(args, 'aztec-node-url'),
     sponsoredFpc: parseStringFlag(args, 'sponsored-fpc'),
     rollupVersion: parseStringFlag(args, 'rollup-version'),
+    relayerKey: parseStringFlag(args, 'relayer-key'),
     plan: args.includes('--plan'),
     force: args.includes('--force'),
   };

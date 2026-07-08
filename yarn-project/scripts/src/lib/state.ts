@@ -66,12 +66,16 @@ export const L1_L2_OUTPUT_KEYS = [
 /**
  * The one-time per-version seed inputs `seed` writes before a version's first deploy — the values a
  * deploy can't discover for itself. `aztecNodeUrl` + `sponsoredFpc` are required; `rollupVersion` is
- * the optional drift pin. Keyed by role so callers name an input rather than re-typing its SSM suffix.
+ * the optional drift pin. `relayerKey` is the version's L1 relayer signer (funded by hand; its
+ * derived `relayerAddress` is published in the env registry so operators can look it up).
+ * Keyed by role so callers name an input rather than re-typing its SSM suffix.
  */
 export const SEED_INPUT_KEYS = {
   aztecNodeUrl: 'aztec-node-url',
   sponsoredFpc: 'sponsored-fpc-address',
   rollupVersion: 'rollup-version',
+  relayerKey: 'relayer-key',
+  relayerAddress: 'relayer-address',
 } as const;
 
 /** A version's L2 operator keypair, pinned so every run of that version reuses one account. */
@@ -97,6 +101,8 @@ export interface VersionDeployment {
   pcr0: string;
   enclaveUrl: string;
   rollupVersion: string;
+  /** L1 EOA this version's relayer signs with; published so operators can look it up and fund it. */
+  relayerAddress: string;
 }
 
 /**
@@ -314,6 +320,39 @@ export class VersionState {
     }
   }
 
+  // ── Relayer key (version-scoped L1 signer, seeded by `seed --relayer-key`) ───
+
+  /** The version's relayer L1 private key, or undefined until seeded. */
+  async getRelayerKey(): Promise<string | undefined> {
+    const value = (await this.getOptional(this.versionParam(SEED_INPUT_KEYS.relayerKey)))?.trim();
+    if (value && !/^0x[0-9a-fA-F]{64}$/.test(value)) {
+      throw new Error(`SSM ${this.versionParam(SEED_INPUT_KEYS.relayerKey)} is not a 32-byte 0x hex private key.`);
+    }
+    return value || undefined;
+  }
+
+  /** The version's relayer L1 private key; pointed error until seeded. */
+  async relayerKey(): Promise<string> {
+    const value = await this.getRelayerKey();
+    if (!value) {
+      throw new Error(
+        `no relayer key for '${this.version}' — seed one: deploy/deploy seed --env ${this.env} ` +
+          `--version ${this.version} --relayer-key 0x…`,
+      );
+    }
+    return value;
+  }
+
+  getRelayerAddress(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam(SEED_INPUT_KEYS.relayerAddress));
+  }
+
+  /** Key as SecureString, derived address alongside so reads never need the key. */
+  async writeRelayerKey(key: string, address: string): Promise<void> {
+    await this.put(this.versionParam(SEED_INPUT_KEYS.relayerKey), key, true);
+    await this.put(this.versionParam(SEED_INPUT_KEYS.relayerAddress), address);
+  }
+
   // ── Secrets ─────────────────────────────────────────────────────────────────
 
   async l1RpcUrl(): Promise<string> {
@@ -498,6 +537,13 @@ export class VersionState {
         this.getRequired(this.versionParam('enclave-url')),
         this.getRequired(this.versionParam('aztec-wiring')),
       ]);
+    const relayerAddress = await this.getRelayerAddress();
+    if (!relayerAddress) {
+      throw new Error(
+        `no relayer address for '${this.version}' — seed the relayer key first: deploy/deploy seed ` +
+          `--env ${this.env} --version ${this.version} --relayer-key 0x…`,
+      );
+    }
     const v = JSON.parse(verifiers) as RefundVerifiers;
     const w = JSON.parse(wiring) as AztecWiring;
     return {
@@ -512,6 +558,7 @@ export class VersionState {
       pcr0,
       enclaveUrl,
       rollupVersion: w.rollupVersion,
+      relayerAddress,
     };
   }
 }

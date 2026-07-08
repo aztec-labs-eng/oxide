@@ -164,9 +164,10 @@ export class ResolverStore {
     await this.lastScannedBlock.set({ block: Number(block), hash });
   }
 
-  async getLastScannedBlock(): Promise<{ block: bigint; hash: Hex | undefined }> {
+  /** The scan cursor, or undefined before the first completed poll. */
+  async getLastScannedBlock(): Promise<{ block: bigint; hash: Hex } | undefined> {
     const cursor = await this.lastScannedBlock.getAsync();
-    return { block: BigInt(cursor?.block ?? 0), hash: cursor?.hash };
+    return cursor ? { block: BigInt(cursor.block), hash: cursor.hash } : undefined;
   }
 
   async close(): Promise<void> {

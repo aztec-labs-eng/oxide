@@ -105,9 +105,18 @@ export class SIPAWatcher {
   /** Detects L1 reorgs and return a new safe block to scan from. */
   async #handleReorgGetScanFrom(chainTip: bigint): Promise<bigint> {
     const { store, publicClient, log } = this.deps;
-    const { block: lastScannedBlock, hash: lastScannedHash } = await store.getLastScannedBlock();
-    if (lastScannedBlock === 0n) {
-      return 0n;
+    const cursor = await store.getLastScannedBlock();
+    if (!cursor) {
+      // Fresh store: no watched resolution predates it, so start near the tip rather than at genesis.
+      return chainTip > MAX_REORG_DEPTH ? chainTip - MAX_REORG_DEPTH : 0n;
+    }
+    const { block: lastScannedBlock, hash: lastScannedHash } = cursor;
+    // A tip further behind the cursor than any real reorg means a stale or broken RPC node. Fail the
+    // poll so the cursor survives instead of being rewound to (and then overwritten with) that tip.
+    if (chainTip + MAX_REORG_DEPTH < lastScannedBlock) {
+      throw new Error(
+        `chain tip ${chainTip} is over ${MAX_REORG_DEPTH} blocks behind the scan cursor ${lastScannedBlock}`,
+      );
     }
     const reorged =
       lastScannedBlock > chainTip ||
