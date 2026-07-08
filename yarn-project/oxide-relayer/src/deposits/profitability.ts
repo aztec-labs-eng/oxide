@@ -9,7 +9,6 @@ import type { PendingSIPASweepReason } from '../state/types.js';
 
 export interface DepositRewardDeps {
   publicClient: ViemPublicClient;
-  /** OxidePortal the Pool quotes the deposit subsidy against. */
   portal: EthAddress;
   /** Unset → subsidy 0 (read-only runs simulate without a manager). */
   subsidyManager?: EthAddress;

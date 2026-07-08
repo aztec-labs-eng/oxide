@@ -33,6 +33,8 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     uint128 max;
   }
 
+  // TODO(benesjan): We trust the pool to behave (it has full power over subsidy balance) so there is not much reason
+  // to clutter this contract with PORTAL address check. Drop this immutable var.
   address public immutable PORTAL;
   address public immutable POOL;
   IERC20 public immutable TOKEN;
