@@ -7,6 +7,8 @@ import { TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
+import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
+import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 
 import {
   DepositFeeStoreAbi,
@@ -14,8 +16,6 @@ import {
   MockV3AggregatorBytecode,
   MockVerifierAbi,
   MockVerifierBytecode,
-  OxideTestERC20Abi,
-  OxideTestERC20Bytecode,
   PoolContract,
   RegistryAbi,
   SubsidyManagerAbi,
@@ -46,9 +46,6 @@ import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 const MAX_UINT256 = (1n << 256n) - 1n;
-// The store fee is the flat 1e17 (0.1 of an 18-dec stablecoin), so amounts are 18-dec-scaled raw units even though
-// the fixture token reports 6 decimals (the decimals only feed the subsidy's gas leg, which the bigint replica below
-// mirrors exactly).
 const TOKEN_MINT_AMOUNT = 10n * 10n ** 18n;
 const DEPOSIT_AMOUNT = 10n ** 18n;
 // SUBSIDY_MIN_PROFIT stays above the store fee so the subsidy — and hence the manager's `release` transfer inside
@@ -59,7 +56,7 @@ const SUBSIDY_MAX = 100n * 10n ** 18n;
 const SUBSIDY_BUDGET = 100n * 10n ** 18n;
 const FEED_DECIMALS = 8n;
 const FEED_ANSWER = 2500n * 10n ** FEED_DECIMALS;
-const TOKEN_DECIMALS = 6n;
+const TOKEN_DECIMALS = 18n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
 
 interface DeployedDepositL1 {
@@ -197,7 +194,7 @@ describe('e2e_deposit_relayer_submission', () => {
         expect(known.sipa.toString()).toMatch(/^0x[0-9a-fA-F]{40}$/);
         await expectNoContractCode(l1Client, known.sipa.toString());
 
-        const token = getContract({ address: l1.token, abi: OxideTestERC20Abi, client: l1Client });
+        const token = getContract({ address: l1.token, abi: TestERC20Abi, client: l1Client });
         await waitForL1(l1Client, await token.write.transfer([known.sipa.toString(), DEPOSIT_AMOUNT]));
 
         const sweepTarget = { sipa: known.sipa, token: EthAddress.fromString(l1.token) };
@@ -419,12 +416,12 @@ async function deployDepositL1(
     transport: http(args.l1RpcUrl),
     ccipRead: false,
   });
-  const token = await deploy(l1Client, OxideTestERC20Abi, OxideTestERC20Bytecode, [
-    'Oxide E2E USDC',
-    'oUSDC',
+  const token = await deploy(l1Client, TestERC20Abi, TestERC20Bytecode, [
+    'Oxide E2E USD',
+    'oUSD',
     l1Client.account.address,
   ]);
-  const tokenContract = getContract({ address: token, abi: OxideTestERC20Abi, client: l1Client });
+  const tokenContract = getContract({ address: token, abi: TestERC20Abi, client: l1Client });
   await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, TOKEN_MINT_AMOUNT]));
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
