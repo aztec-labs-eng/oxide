@@ -15,7 +15,7 @@ variable "key_name" {
 variable "instance_type" {
   description = "Instance type for the service host."
   type        = string
-  default     = "t3a.2xlarge"
+  default     = "t3.2xlarge"
 }
 
 variable "vpc_id" {

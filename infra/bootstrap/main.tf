@@ -654,6 +654,8 @@ module "service_host" {
   name     = local.svc_host_name
   key_name = var.ec2_key_name
 
+  instance_type = var.svc_host_instance_type
+
   vpc_id = data.aws_vpc.default.id
 
   account_service_port  = local.account_service_port

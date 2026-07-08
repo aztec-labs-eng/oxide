@@ -43,6 +43,12 @@ variable "ec2_key_name" {
   default     = "oxide-tee-dev"
 }
 
+variable "svc_host_instance_type" {
+  description = "Per-account override for the service-host instance type. Null uses the module default."
+  type        = string
+  default     = null
+}
+
 variable "github_owner" {
   description = "GitHub org owning the oxide repo."
   type        = string
