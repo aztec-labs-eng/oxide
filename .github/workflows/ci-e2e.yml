@@ -115,7 +115,7 @@ jobs:
     name: "e2e: ${{ matrix.suite }}"
     needs: build
     runs-on: ubuntu-latest
-    # The interval-mined L1 (4s blocks) makes the heavy suites take ~35-40 min; oxide_portal is the worst.
+    # The interval-mined L1 (4s blocks) makes the heavy suites take ~35-40 min.
     timeout-minutes: 50
     strategy:
       fail-fast: false
@@ -123,11 +123,19 @@ jobs:
         suite:
           - account
           - e2e_deposit_relayer_submission
-          - e2e_oxide_portal
+          - e2e_oxide_portal/withdraw_flows
+          - e2e_oxide_portal/frozen_withdrawals
+          - e2e_oxide_portal/lazy_claiming
+          - e2e_oxide_portal/multi_operation
+          - e2e_oxide_portal/multi_withdrawal_collision
           - e2e_frozen_notes_refund
           - e2e_frozen_deposit_refund
           - e2e_unprocessed_deposit_refund
-          - e2e_tipped_withdrawal
+          - e2e_tipped_withdrawal/regular_withdrawal
+          - e2e_tipped_withdrawal/refund_withdrawal
+          - e2e_tipped_withdrawal/frozen_notes_refund
+          - e2e_tipped_withdrawal/frozen_deposit_refund
+          - e2e_tipped_withdrawal/unprocessed_deposit_refund
           - e2e_atlatl_oxide_processor
           - e2e_prover_early_submit
           - name_resolution

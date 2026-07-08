@@ -50,7 +50,7 @@ jobs:
               { name: 'lint @oxide/* workspaces' },
               { name: 'jest @oxide/* workspaces with a `test` script' },
               { name: 'forge test + coverage (l1-contracts)' },
-              // ci-e2e: a build job bootstraps once, then a 4-way matrix runs
+              // ci-e2e: a build job bootstraps once, then a suite matrix runs
               // one e2e file per shard. The build check must be listed too —
               // a failed `build` skips the shards, and a skipped shard counts
               // as passing, so without this a broken bootstrap would slip
@@ -58,11 +58,19 @@ jobs:
               { name: 'e2e build (bootstrap)' },
               { name: 'e2e: account' },
               { name: 'e2e: e2e_deposit_relayer_submission' },
-              { name: 'e2e: e2e_oxide_portal' },
+              { name: 'e2e: e2e_oxide_portal/withdraw_flows' },
+              { name: 'e2e: e2e_oxide_portal/frozen_withdrawals' },
+              { name: 'e2e: e2e_oxide_portal/lazy_claiming' },
+              { name: 'e2e: e2e_oxide_portal/multi_operation' },
+              { name: 'e2e: e2e_oxide_portal/multi_withdrawal_collision' },
               { name: 'e2e: e2e_frozen_notes_refund' },
               { name: 'e2e: e2e_frozen_deposit_refund' },
               { name: 'e2e: e2e_unprocessed_deposit_refund' },
-              { name: 'e2e: e2e_tipped_withdrawal' },
+              { name: 'e2e: e2e_tipped_withdrawal/regular_withdrawal' },
+              { name: 'e2e: e2e_tipped_withdrawal/refund_withdrawal' },
+              { name: 'e2e: e2e_tipped_withdrawal/frozen_notes_refund' },
+              { name: 'e2e: e2e_tipped_withdrawal/frozen_deposit_refund' },
+              { name: 'e2e: e2e_tipped_withdrawal/unprocessed_deposit_refund' },
               { name: 'e2e: e2e_atlatl_oxide_processor' },
               { name: 'e2e: e2e_prover_early_submit' },
               { name: 'e2e: name_resolution' },
