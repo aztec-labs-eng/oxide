@@ -44,7 +44,7 @@ const NOW = new Date('2026-06-22T00:00:00.000Z');
 
 function makeConfig(overrides: Partial<DepositSubmissionConfig> = {}): DepositSubmissionConfig {
   return {
-    subsidyManager: SUBSIDY_MANAGER,
+    depositSubsidyManager: SUBSIDY_MANAGER,
     rewardReceiver: undefined,
     minProfit: 0n,
     gasSafetyMultiplier: 1,

@@ -23,9 +23,7 @@ export async function startEarlyProofPublisher(
 
   const subsidyManager = config.withdrawalSubsidyManager;
   if (!subsidyManager) {
-    throw new Error(
-      '--withdrawal-subsidy-manager (or --subsidy-manager) is required when early withdrawal proofs are enabled.',
-    );
+    throw new Error('--withdrawal-subsidy-manager is required when early withdrawal proofs are enabled.');
   }
 
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);

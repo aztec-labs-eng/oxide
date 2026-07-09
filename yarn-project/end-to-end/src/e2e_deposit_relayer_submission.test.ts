@@ -147,7 +147,7 @@ describe('e2e_deposit_relayer_submission', () => {
           depositPollIntervalMs: 10_000,
           disableSubmission: false,
           depositSubmission: {
-            subsidyManager: EthAddress.fromString(l1.subsidyManager),
+            depositSubsidyManager: EthAddress.fromString(l1.subsidyManager),
             minProfit: 0n,
             gasSafetyMultiplier: 1.2,
             allowUnprofitable: true,
