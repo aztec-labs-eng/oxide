@@ -60,9 +60,7 @@ jobs:
 
       - name: Build noir circuits (produce vks)
         # `l1-contracts/bootstrap.sh generate` needs each vk to write the matching
-        # `src/generated/*Verifier.sol`. The contract suite imports those files (OxidePortal
-        # links the refund verifiers; the registry links the resolver verifier), so they
-        # must exist before forge build/test.
+        # `src/generated/*Verifier.sol`.
         run: ./noir-projects/bootstrap.sh frozen_notes_refund frozen_deposit_refund unprocessed_deposit_refund resolver_circuit
 
       - name: l1-contracts bootstrap (generate verifier + forge build)
@@ -78,6 +76,11 @@ jobs:
             exit 1
           fi
           echo "Generated verifiers + constants are in sync with their sources."
+
+      - name: Check resolver pin
+        # Assert the pin is internally consistent: vk and verifier must
+        # reproduce from the pinned bytecode with resolver-proof's @aztec/bb.js.
+        run: ./noir-projects/resolver_circuit/repin.sh --check
 
       - name: forge test
         working-directory: l1-contracts

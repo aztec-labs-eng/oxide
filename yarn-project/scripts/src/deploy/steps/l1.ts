@@ -24,10 +24,12 @@ import { readPricingConfigEnv } from './config.js';
  *
  * Idempotent on `portal`: a no-op once set, unless --force. Broadcast and explorer verification are
  * decoupled: the SSM write happens right after a successful broadcast, so a flaky verify never loses
- * the deployed addresses.
+ * the deployed addresses, and `--verify` re-runs explorer verification alone from the recorded
+ * addresses, with no broadcast.
  *
  * Optional fixed-profit subsidy-manager pricing: pass `--pricing-config <path>` to a JSON of decimal-wei
- * fields (see `PRICING_ENV` in `./config.ts`) to override the deploy defaults; any omitted field keeps its default.
+ * fields (see `PRICING_ENV` in `./config.ts`) to override the deploy defaults; any omitted field keeps
+ * its default.
  */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
@@ -43,10 +45,15 @@ const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 interface DeployManifest {
   portal: string;
   pool: string;
+  /** The deposit-flow SubsidyManager DeployOxide deploys alongside the portal. */
+  subsidyManager: string;
   frozenNotes: string;
   frozenDeposit: string;
   unprocessedDeposit: string;
 }
+
+/** Explorer-verification targets: DeployOxide's manifest plus the separately-deployed exit subsidy manager. */
+type VerifyManifest = Partial<DeployManifest> & { exitSubsidyManager?: string };
 
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
@@ -64,9 +71,15 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   const state = VersionState.forEnv(env, version);
 
+  if (process.argv.includes('--verify')) {
+    ensureBuilt();
+    await verifyRecorded(state, version);
+    return;
+  }
+
   if (!force && !plan && (await state.hasPortal())) {
     console.log(`Portal for '${version}' already deployed: ${await state.getPortal()}`);
-    console.log('Re-deploy with --force.');
+    console.log('Re-deploy with --force, or re-run explorer verification with --verify.');
     return;
   }
 
@@ -175,11 +188,12 @@ export async function run(opts?: StepOpts): Promise<void> {
       OXIDE_PORTAL: manifest.portal,
       OXIDE_SUBSIDY_MANAGER_MANIFEST_PATH: SUBSIDY_MANAGER_MANIFEST_REL,
     });
-    const subsidyManager = readSubsidyManager();
+    const exitSubsidyManager = readExitSubsidyManager();
 
     await state.setPortal(manifest.portal);
     await state.setPool(manifest.pool);
-    await state.setSubsidyManager(subsidyManager);
+    await state.setSubsidyManager(manifest.subsidyManager);
+    await state.setExitSubsidyManager(exitSubsidyManager);
     await state.setVerifiers({
       frozenNotes: manifest.frozenNotes,
       frozenDeposit: manifest.frozenDeposit,
@@ -190,13 +204,13 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.setAztecDeployment(aztecDeployment);
 
     console.error(
-      `\nL1 tuple deployed for '${version}': portal=${manifest.portal} subsidyManager=${subsidyManager} ` +
-        `frozenNotes=${manifest.frozenNotes} frozenDeposit=${manifest.frozenDeposit} ` +
-        `unprocessedDeposit=${manifest.unprocessedDeposit}`,
+      `\nL1 tuple deployed for '${version}': portal=${manifest.portal} subsidyManager=${manifest.subsidyManager} ` +
+        `exitSubsidyManager=${exitSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
+        `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit}`,
     );
 
     if (etherscanKey && chainId !== '31337') {
-      verifyContracts(forgeEnv, chainId, manifest, subsidyManager);
+      verifyContracts(forgeEnv, chainId, { ...manifest, exitSubsidyManager });
     } else {
       console.error('No Etherscan key or local dev chain — skipping source verification.');
     }
@@ -223,7 +237,14 @@ function readManifest(): DeployManifest {
   } catch (err: unknown) {
     throw new Error(`could not read deploy manifest at ${manifestPath}: ${(err as Error).message}`);
   }
-  for (const field of ['portal', 'pool', 'frozenNotes', 'frozenDeposit', 'unprocessedDeposit'] as const) {
+  for (const field of [
+    'portal',
+    'pool',
+    'subsidyManager',
+    'frozenNotes',
+    'frozenDeposit',
+    'unprocessedDeposit',
+  ] as const) {
     if (!parsed[field] || !/^0x[0-9a-fA-F]{40}$/.test(parsed[field]!)) {
       throw new Error(`deploy manifest ${manifestPath} missing/invalid '${field}': ${parsed[field]}`);
     }
@@ -231,37 +252,66 @@ function readManifest(): DeployManifest {
   return parsed as DeployManifest;
 }
 
-/** Read the fixed-profit subsidy manager address DeployOxideExitFixedProfitSubsidyManager.s.sol wrote. */
-function readSubsidyManager(): string {
+/** Read the exit subsidy manager address DeployOxideExitFixedProfitSubsidyManager.s.sol wrote. */
+function readExitSubsidyManager(): string {
   const manifestPath = path.join(L1_DIR, SUBSIDY_MANAGER_MANIFEST_REL);
-  let subsidyManager: string | undefined;
+  let manager: string | undefined;
   try {
-    subsidyManager = (JSON.parse(readFileSync(manifestPath, 'utf8')) as { subsidyManager?: string }).subsidyManager;
+    manager = (JSON.parse(readFileSync(manifestPath, 'utf8')) as { subsidyManager?: string }).subsidyManager;
   } catch (err: unknown) {
-    throw new Error(`could not read subsidy-manager manifest at ${manifestPath}: ${(err as Error).message}`);
+    throw new Error(`could not read exit-subsidy-manager manifest at ${manifestPath}: ${(err as Error).message}`);
   }
-  if (!subsidyManager || !/^0x[0-9a-fA-F]{40}$/.test(subsidyManager)) {
-    throw new Error(`subsidy-manager manifest ${manifestPath} missing/invalid 'subsidyManager': ${subsidyManager}`);
+  if (!manager || !/^0x[0-9a-fA-F]{40}$/.test(manager)) {
+    throw new Error(`exit-subsidy-manager manifest ${manifestPath} missing/invalid 'subsidyManager': ${manager}`);
   }
-  return subsidyManager;
+  return manager;
 }
 
-/** Best-effort explorer verification — non-fatal; re-run the step to retry. */
-function verifyContracts(
-  forgeEnv: NodeJS.ProcessEnv,
-  chainId: string,
-  manifest: DeployManifest,
-  subsidyManager: string,
-): void {
-  console.error('== Verify (best-effort; re-run this step to retry) ==');
-  const targets: Array<[string, string]> = [
-    [manifest.portal, 'src/core/OxidePortal.sol:OxidePortal'],
-    [subsidyManager, 'src/periphery/OxideExitFixedProfitSubsidyManager.sol:OxideExitFixedProfitSubsidyManager'],
-    [manifest.frozenNotes, 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
-    [manifest.frozenDeposit, 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],
-    [manifest.unprocessedDeposit, 'src/generated/UnprocessedDepositRefundVerifier.sol:HonkVerifier'],
+/** Verify-only mode: explorer verification of the version's recorded addresses, no broadcast. */
+async function verifyRecorded(state: VersionState, version: string): Promise<void> {
+  const [chainId, l1RpcUrl, etherscanKey, portal, pool, subsidyManager, exitSubsidyManager, verifiers] =
+    await Promise.all([
+      state.chainId(),
+      state.l1RpcUrl(),
+      state.etherscanApiKey(),
+      state.getPortal(),
+      state.getPool(),
+      state.getSubsidyManager(),
+      state.getExitSubsidyManager(),
+      state.getVerifiers(),
+    ]);
+  if (!portal) {
+    throw new Error(`no portal recorded for '${version}' — deploy first.`);
+  }
+  if (chainId === '31337') {
+    console.error('Local dev chain — nothing to verify.');
+    return;
+  }
+  if (!etherscanKey) {
+    throw new Error('no Etherscan API key (secret oxide/<env>/etherscan-api-key).');
+  }
+  const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
+  verifyContracts(forgeEnv, chainId, { portal, pool, subsidyManager, exitSubsidyManager, ...verifiers });
+}
+
+/** Best-effort explorer verification — non-fatal; re-run with --verify to retry. */
+function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest: VerifyManifest): void {
+  console.error('== Verify (best-effort; re-run with --verify to retry) ==');
+  const targets: Array<[keyof VerifyManifest, string]> = [
+    ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
+    ['pool', 'src/periphery/Pool.sol:Pool'],
+    ['subsidyManager', 'src/periphery/SubsidyManager.sol:SubsidyManager'],
+    ['exitSubsidyManager', 'src/periphery/OxideExitFixedProfitSubsidyManager.sol:OxideExitFixedProfitSubsidyManager'],
+    ['frozenNotes', 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
+    ['frozenDeposit', 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],
+    ['unprocessedDeposit', 'src/generated/UnprocessedDepositRefundVerifier.sol:HonkVerifier'],
   ];
-  for (const [address, contract] of targets) {
+  for (const [field, contract] of targets) {
+    const address = manifest[field];
+    if (!address) {
+      console.error(`  NOTE: no ${field} recorded — skipping.`);
+      continue;
+    }
     try {
       execFileSync(
         'forge',
