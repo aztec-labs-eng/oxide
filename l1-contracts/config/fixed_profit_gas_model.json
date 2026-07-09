@@ -7,6 +7,6 @@
   "subsidyManagerProverStrictPerItemGas": 2348,
   "releaseSubsidyGas": 5144,
   "zeroBalanceRecipientGasPremium": 21900,
-  "processorColdStartGasPremium": 52000,
-  "proverColdStartGasPremium": 48000
+  "processorColdStartGasPremium": 50000,
+  "proverColdStartGasPremium": 44000
 }

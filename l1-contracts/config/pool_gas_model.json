@@ -7,8 +7,8 @@
   "poolProcessorSkipPerItemGas": 7324,
   "poolProverStrictPerItemGas": 41732,
   "poolProverSkipPerItemGas": 46517,
-  "processorStrictBatchBaseCalldataGas": 1468,
-  "proverBatchBaseCalldataGas": 1620,
-  "perWithdrawalCalldataGas": 1836,
-  "perProverClaimCalldataGas": 2238
+  "processorStrictBatchBaseCalldataGas": 1540,
+  "proverBatchBaseCalldataGas": 1692,
+  "perWithdrawalCalldataGas": 1884,
+  "perProverClaimCalldataGas": 2286
 }

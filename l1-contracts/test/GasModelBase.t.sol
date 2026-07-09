@@ -239,15 +239,14 @@ abstract contract GasModelBase is OxidePortalBase {
 
   // ─── cold-start premium ───
 
-  /// @dev Cool the accounts (and their slots) a batch tx first-touches, so the next call pays EIP-2929 cold
-  ///      access — simulating a fresh transaction. All callers (both this helper's use in `_measureColdStart`,
-  ///      which derives the cold-start premium, and the composition-test runners) cool the same set, so the
-  ///      Pool's cold-account access is baked into the premium and cancels in-test. The Pool is actually the
-  ///      tx target and warm on-chain, so in production the model over-covers by that one access — the safe
-  ///      direction. The rest are genuinely cold in a real tx.
+  /// @dev Cool the accounts (and their slots) a batch tx first-touches through the Pool, so the next call pays
+  ///      EIP-2929 cold access — simulating a fresh transaction. The Pool is deliberately left warm: it is the
+  ///      direct tx target (`processWithdrawals` / `processProverClaims`), which EIP-2929 pre-warms, so its
+  ///      access is not part of the cold-start premium. The rest are reached via internal calls and are
+  ///      genuinely cold in a real tx. Both `_measureColdStart` (which derives the premium) and the
+  ///      composition-test runners cool this same set, so the measurement and the tests stay consistent.
   function _coolSharedAccounts() internal {
     VmCool c = VmCool(address(vm));
-    c.cool(address(pool));
     c.cool(address(portal));
     c.cool(address(wiredOutbox));
     c.cool(address(underlying));
@@ -384,10 +383,14 @@ abstract contract GasModelBase is OxidePortalBase {
   ///        - randomness, withdrawalId, siloedNullifier, messageHash (bytes32): `type(uint256).max`, 32 non-zero.
   ///        - teeSignature: 65 all-non-zero bytes (ECDSA secp256k1).
   ///        - recipient / address fields: `type(uint160).max` — 20 non-zero + 12 zero pad.
-  ///        - epochNumber / checkpointNumber: `type(uint32).max` — a real u32 counter (4 non-zero + 28 zero).
-  ///        - leafIndex / messageLeafIndex / pathLength: `0xFF` — a sub-byte counter (1 non-zero + 31 zero).
-  ///        - amount / processorTip / proverTip / recipientAmount / tip / RewardFloors: `1e18` token scale (a
-  ///          few non-zero low-order bytes, the rest zero), not a full word.
+  ///        - checkpointNumber: `_CD_CHECKPOINT` (4 bytes, `uint32.max`) — ~4,900 y at one checkpoint / 36 s.
+  ///        - epochNumber: `_CD_EPOCH` (3 bytes) — ~612 y at one epoch / 32 checkpoints.
+  ///        - leafIndex / messageLeafIndex: `_CD_LEAF_INDEX` (2^17-1, 3 non-zero + 29 zero) — max epoch out-hash
+  ///          leaf at ~10 tps (8 out-hashes/tx, 360 tx/checkpoint, 32 checkpoints/epoch).
+  ///        - pathLength: `0xFF` — tree height, sub-byte (1 non-zero + 31 zero).
+  ///        - amount / processorTip / proverTip / recipientAmount / tip / RewardFloors: the largest all-non-zero
+  ///          value below `TX_AMOUNT_CAP` (9 non-zero low bytes + 23 zero) — these fields are capped, so a
+  ///          full-width non-zero mantissa up to the cap is their worst-case byte profile.
   ///        - ZK proof (frozen-notes / frozen-deposit / unprocessed-deposit refunds): real Honk proof bytes from
   ///          the committed fixtures, so their zero/non-zero mix is exact rather than assumed.
   function _measureCalldataModel() internal {
@@ -416,7 +419,7 @@ abstract contract GasModelBase is OxidePortalBase {
     // Per-selector payloads: the processData / claimData content, excluding the framing and the Merkle-path /
     // nullifier words priced above. Proof-carrying selectors reuse the real (non-zero) Honk proof bytes.
     bytes memory withdrawPol =
-      abi.encode(IOxidePortal.OxidePortalWithdrawPolicyData({recipient: _CD_ADDR, recipientAmount: 1e18}));
+      abi.encode(IOxidePortal.OxidePortalWithdrawPolicyData({recipient: _CD_ADDR, recipientAmount: _cdAmount()}));
     baseCalldataGasWithdraw = _procContentGas(_cdWithdraw(DEPTH), withdrawPol, floors) - perPathStepCalldataGas * DEPTH;
     baseCalldataGasRefundWithdrawal = _procContentGas(_cdRefundWithdrawal(REFUND_DEPTH), withdrawPol, floors) - 2
       * perPathStepCalldataGas * REFUND_DEPTH;
@@ -424,7 +427,7 @@ abstract contract GasModelBase is OxidePortalBase {
         _cdRefundFrozenNotes(1, _fixtureProof("test/fixtures/frozen_notes_refund_proof.json")),
         abi.encode(
           IOxidePortal.OxidePortalRefundFrozenNotesPolicyData({
-            recipient: _CD_ADDR, recipientAmount: 1e18, frozenNoteCount: 1
+            recipient: _CD_ADDR, recipientAmount: _cdAmount(), frozenNoteCount: 1
           })
         ),
         floors
@@ -441,7 +444,7 @@ abstract contract GasModelBase is OxidePortalBase {
       ) - perPathStepCalldataGas * INBOX_PATH_LEN;
 
     bytes memory proverPol =
-      abi.encode(IOxidePortal.OxidePortalProverClaimPolicyData({recipient: _CD_ADDR, recipientAmount: 1e18}));
+      abi.encode(IOxidePortal.OxidePortalProverClaimPolicyData({recipient: _CD_ADDR, recipientAmount: _cdAmount()}));
     baseCalldataGasProverWithdraw =
       _provContentGas(_cdProverWithdraw(), _ffPath(DEPTH_PC), proverPol, floors) - perPathStepCalldataGas * DEPTH_PC;
     baseCalldataGasProverRefundWithdrawal = _provContentGas(
@@ -460,19 +463,43 @@ abstract contract GasModelBase is OxidePortalBase {
 
   address internal constant _CD_ADDR = address(type(uint160).max);
 
-  function _cdFloors() internal pure returns (Pool.RewardFloors memory) {
-    return Pool.RewardFloors({perOp: 1e18, batch: 1e18});
+  /// @dev Counter/index calldata-profile values, sized to their real domain (worst-case non-zero byte width).
+  ///      `_CD_CHECKPOINT`: 4 bytes (`uint32.max`) — ~4,900 y at one checkpoint / 36 s. `_CD_EPOCH`: 3 bytes —
+  ///      ~612 y at one epoch / 32 checkpoints. `_CD_LEAF_INDEX`: 2^17-1, the max epoch out-hash leaf at ~10 tps
+  ///      (8 out-hashes/tx · 360 tx/checkpoint · 32 checkpoints/epoch → tree height 17).
+  uint256 internal constant _CD_CHECKPOINT = type(uint32).max;
+  uint256 internal constant _CD_EPOCH = 0xFFFFFF;
+  uint256 internal constant _CD_LEAF_INDEX = 0x01FFFF;
+
+  /// @dev Calldata-profile value for capped amount fields (amount / tip / recipientAmount / RewardFloors): the
+  ///      largest all-non-zero-byte number below `TX_AMOUNT_CAP` — drop the cap's top byte by one and set every
+  ///      lower byte to 0xFF. Amounts can't exceed the cap, so this is their worst-case calldata byte profile.
+  function _cdAmount() internal pure returns (uint256 v) {
+    uint256 cap = OxideConstants.TX_AMOUNT_CAP;
+    uint256 len = 0;
+    for (uint256 t = cap; t > 0; t >>= 8) {
+      len++;
+    }
+    uint256 shift = 8 * (len - 1);
+    v = ((cap >> shift) - 1) << shift; // cap's top byte minus one, lower bytes cleared
+    for (uint256 i = 0; i < len - 1; i++) {
+      v |= uint256(0xFF) << (8 * i); // fill every lower byte non-zero
+    }
   }
 
-  /// @dev Profile RewardContext: u32 epoch/checkpoint, sub-byte leafIndex/pathLength, ~1e18 tip.
+  function _cdFloors() internal pure returns (Pool.RewardFloors memory) {
+    return Pool.RewardFloors({perOp: _cdAmount(), batch: _cdAmount()});
+  }
+
+  /// @dev Profile RewardContext: u32 epoch/checkpoint, sub-byte leafIndex/pathLength, capped tip.
   function _profileCtx(bytes memory _policyData) internal pure returns (ITippedPortal.RewardContext memory) {
     return ITippedPortal.RewardContext({
       operationSelector: IOxidePortal.withdraw.selector,
-      epochNumber: type(uint32).max,
-      checkpointNumber: type(uint32).max,
-      messageLeafIndex: 0xFF,
+      epochNumber: _CD_EPOCH,
+      checkpointNumber: _CD_CHECKPOINT,
+      messageLeafIndex: _CD_LEAF_INDEX,
       pathLength: 0xFF,
-      tip: 1e18,
+      tip: _cdAmount(),
       policyData: _policyData
     });
   }
@@ -527,7 +554,11 @@ abstract contract GasModelBase is OxidePortalBase {
 
   function _cdContent() internal pure returns (IOxidePortal.WithdrawContent memory) {
     return IOxidePortal.WithdrawContent({
-      recipient: _CD_ADDR, amount: 1e18, processorTip: 1e18, proverTip: 1e18, randomness: type(uint256).max
+      recipient: _CD_ADDR,
+      amount: _cdAmount(),
+      processorTip: _cdAmount(),
+      proverTip: _cdAmount(),
+      randomness: type(uint256).max
     });
   }
 
@@ -537,10 +568,10 @@ abstract contract GasModelBase is OxidePortalBase {
       abi.encode(
         IOxidePortal.WithdrawArgs({
           content: _cdContent(),
-          epochNumber: type(uint32).max,
-          leafIndex: 0xFF,
+          epochNumber: _CD_EPOCH,
+          leafIndex: _CD_LEAF_INDEX,
           path: _ffPath(_depth),
-          checkpointNumber: type(uint32).max,
+          checkpointNumber: _CD_CHECKPOINT,
           withdrawalId: bytes32(type(uint256).max),
           teeSignature: _nonZeroBytes(65)
         })
@@ -554,8 +585,8 @@ abstract contract GasModelBase is OxidePortalBase {
       abi.encode(
         IOxidePortal.RefundWithdrawalArgs({
           content: _cdContent(),
-          epochNumber: type(uint32).max,
-          leafIndex: 0xFF,
+          epochNumber: _CD_EPOCH,
+          leafIndex: _CD_LEAF_INDEX,
           frozenPath: _ffPath(_depth),
           currentPath: _ffPath(_depth),
           withdrawalId: bytes32(type(uint256).max),
@@ -571,8 +602,8 @@ abstract contract GasModelBase is OxidePortalBase {
       abi.encode(
         IOxidePortal.RefundFrozenNotesArgs({
           recipient: _CD_ADDR,
-          amount: 1e18,
-          processorTip: 1e18,
+          amount: _cdAmount(),
+          processorTip: _cdAmount(),
           nullifiers: _ffPath(_count),
           proof: _proof,
           teeSignature: _nonZeroBytes(65)
@@ -587,8 +618,8 @@ abstract contract GasModelBase is OxidePortalBase {
       abi.encode(
         IOxidePortal.RefundFrozenDepositArgs({
           recipient: _CD_ADDR,
-          amount: 1e18,
-          processorTip: 1e18,
+          amount: _cdAmount(),
+          processorTip: _cdAmount(),
           siloedNullifier: bytes32(type(uint256).max),
           proof: _proof,
           teeSignature: _nonZeroBytes(65)
@@ -603,11 +634,11 @@ abstract contract GasModelBase is OxidePortalBase {
       abi.encode(
         IOxidePortal.RefundUnprocessedDepositArgs({
           recipient: _CD_ADDR,
-          amount: 1e18,
-          processorTip: 1e18,
+          amount: _cdAmount(),
+          processorTip: _cdAmount(),
           siloedNullifier: bytes32(type(uint256).max),
           messageHash: bytes32(type(uint256).max),
-          messageLeafIndex: 0xFF,
+          messageLeafIndex: _CD_LEAF_INDEX,
           inboxSiblingPath: _ffPath(_inboxLen),
           proof: _proof,
           teeSignature: _nonZeroBytes(65)
@@ -622,9 +653,9 @@ abstract contract GasModelBase is OxidePortalBase {
       abi.encode(
         IOxidePortal.ProverClaimArgs({
           content: _cdContent(),
-          epochNumber: type(uint32).max,
-          leafIndex: 0xFF,
-          checkpointNumber: type(uint32).max,
+          epochNumber: _CD_EPOCH,
+          leafIndex: _CD_LEAF_INDEX,
+          checkpointNumber: _CD_CHECKPOINT,
           withdrawalId: bytes32(type(uint256).max),
           teeSignature: _nonZeroBytes(65)
         })
@@ -638,9 +669,9 @@ abstract contract GasModelBase is OxidePortalBase {
       abi.encode(
         IOxidePortal.ProverClaimRefundWithdrawalArgs({
           content: _cdContent(),
-          epochNumber: type(uint32).max,
-          leafIndex: 0xFF,
-          checkpointNumber: type(uint32).max,
+          epochNumber: _CD_EPOCH,
+          leafIndex: _CD_LEAF_INDEX,
+          checkpointNumber: _CD_CHECKPOINT,
           frozenPath: _ffPath(_depth),
           withdrawalId: bytes32(type(uint256).max),
           teeSignature: _nonZeroBytes(65)
@@ -1255,7 +1286,7 @@ abstract contract GasModelBase is OxidePortalBase {
     });
   }
 
-  /// @dev Per-request marginal calldata bytes = single-element strict batch minus the empty batch.
+  /// @dev Per-request marginal encoded calldata = single-element strict batch minus the empty batch.
 
   // ─── encoding (real RewardFloors struct, not uint256(0)) ───
 
@@ -1476,8 +1507,6 @@ abstract contract GasModelBase is OxidePortalBase {
     portal.consumeProverClaimContext(dataB);
     return vm.lastCallGas().gasTotalUsed;
   }
-
-  /// @dev Marginal calldata bytes a single ProverClaim adds to a strict prover batch.
 
   /// @dev Bind PROVER as first prover for `_checkpoint` via the real prepare/record flow.
   function _registerFirstProver(uint256 _checkpoint) internal {

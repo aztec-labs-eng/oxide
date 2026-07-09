@@ -29,8 +29,10 @@ import {GasModelConfig} from "../../script/GasModelConfig.sol";
 ///         `actualGas` is what the fixtures burned (21000 + measured EIP-2028 calldata + execution); the
 ///         fixtures' calldata is a mixture (random path/signature bytes, small scalar fields). `bestActualGas`
 ///         / `worstActualGas` reprice the same calldata layout with every value byte zero-favorable or all
-///         nonzero, bounding the subsidy's coverage against any real calldata (worst is the binding case for
-///         "does the subsidy always cover?"). `subsidyGas` is the released subsidy priced back to gas (the
+///         nonzero, reporting the coverage band across byte patterns. The committed calldata model is a
+///         realistic byte profile, not a worst-case bound, so `worstActualGas` can exceed `subsidyGas` (a
+///         negative worst-case overage): coverage is guaranteed for the realistic profile, not for an
+///         adversarial all-nonzero pattern. `subsidyGas` is the released subsidy priced back to gas (the
 ///         manager's model estimate), so `overagePct = (subsidyGas − actualGas) / actualGas`. `subsidyExecGas`
 ///         strips both the model's calldata term and the 21k tx intrinsic from `subsidyGas`, so comparing it
 ///         against measured `execGas` (also excluding intrinsic + calldata) isolates the model's execution
@@ -484,10 +486,10 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
     vm.txGasPrice(GAS_PRICE);
   }
 
-  // ─── model calldata byte counts (asserted equal to the tx's, so subsidyExecGas strips the right amount)
+  // ─── model calldata gas (asserted equal to the tx's, so subsidyExecGas strips the right amount)
   // ───
 
-  /// @dev Bytes the manager's calldata model attributes to an `_n`-withdraw processor batch at `PROC_DEPTH`
+  /// @dev Calldata gas the manager's calldata model attributes to an `_n`-withdraw processor batch at `PROC_DEPTH`
   ///      (the spaced batches' path length): batch framing + per-op (`baseCalldataGas_withdraw` +
   ///      per-withdrawal framing + path steps).
   function _modelWithdrawCalldataGas(uint256 _n) internal view returns (uint256) {
@@ -496,7 +498,7 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
     return procBase + _n * (baseCd + perWithdrawal + perStep * PROC_DEPTH);
   }
 
-  /// @dev Bytes the manager's calldata model attributes to an `_n`-claim prover batch at its `_provDepth`
+  /// @dev Calldata gas the manager's calldata model attributes to an `_n`-claim prover batch at its `_provDepth`
   ///      (the path length the batch's claims actually carry).
   function _modelProverCalldataGas(uint256 _n) internal view returns (uint256) {
     (, uint256 provBase,, uint256 perClaim, uint256 perStep,) = fpm.$calldataGasModel();
@@ -525,9 +527,10 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
     assertApproxEqRel(_received, _actualGasCost, _priceMargin(), "subsidy far above actual gas cost");
   }
 
-  /// @dev Allowed relative gap between the model-priced subsidy and the actual gas cost. The committed model
-  ///      prices calldata at a flat 16/byte (vs 4 for zero bytes on-chain), so it over-covers by that margin;
-  ///      a modest bound is expected and required.
+  /// @dev Allowed relative gap between the model-priced subsidy and the measured fixtures' actual gas cost.
+  ///      The committed calldata model is a realistic byte profile, so it over-covers the typical fixture by a
+  ///      modest margin; it is not a worst-case bound and may under-cover an adversarial all-nonzero pattern
+  ///      (see the worst-case bookend). This bounds the over-coverage on the realistic fixtures the tests run.
   function _priceMargin() internal pure returns (uint256) {
     return 0.35e18; // 35%
   }
@@ -642,10 +645,10 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
         abi.encode(
           IOxidePortal.WithdrawArgs({
             content: _scenarioContent(_worst),
-            epochNumber: _scOne(_worst),
-            leafIndex: _scZero(_worst),
+            epochNumber: _scEpoch(_worst),
+            leafIndex: _scLeaf(_worst),
             path: path,
-            checkpointNumber: _scOne(_worst),
+            checkpointNumber: _scCheckpoint(_worst),
             withdrawalId: _scField(_worst),
             teeSignature: _scSig(_worst)
           })
@@ -666,9 +669,9 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
         abi.encode(
           IOxidePortal.ProverClaimArgs({
             content: _scenarioContent(_worst),
-            epochNumber: _scOne(_worst),
-            leafIndex: _scZero(_worst),
-            checkpointNumber: _scOne(_worst),
+            epochNumber: _scEpoch(_worst),
+            leafIndex: _scLeaf(_worst),
+            checkpointNumber: _scCheckpoint(_worst),
             withdrawalId: _scField(_worst),
             teeSignature: _scSig(_worst)
           })
@@ -683,10 +686,10 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
   function _scenarioContent(bool _worst) internal pure returns (IOxidePortal.WithdrawContent memory) {
     return IOxidePortal.WithdrawContent({
       recipient: _scAddr(_worst),
-      amount: _scOne(_worst),
-      processorTip: _scZero(_worst),
-      proverTip: _scZero(_worst),
-      randomness: _scZero(_worst)
+      amount: _scAmount(_worst),
+      processorTip: _scTip(_worst),
+      proverTip: _scTip(_worst),
+      randomness: _scRandomness(_worst)
     });
   }
 
@@ -697,30 +700,47 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
   {
     return ITippedPortal.RewardContext({
       operationSelector: _selector,
-      epochNumber: _scOne(_worst),
-      checkpointNumber: _scOne(_worst),
-      messageLeafIndex: _scZero(_worst),
+      epochNumber: _scEpoch(_worst),
+      checkpointNumber: _scCheckpoint(_worst),
+      messageLeafIndex: _scLeaf(_worst),
       pathLength: _depth,
-      tip: _scZero(_worst),
+      tip: _scTip(_worst),
       policyData: abi.encode(
-        IOxidePortal.OxidePortalWithdrawPolicyData({recipient: _scAddr(_worst), recipientAmount: _scOne(_worst)})
+        IOxidePortal.OxidePortalWithdrawPolicyData({recipient: _scAddr(_worst), recipientAmount: _scAmount(_worst)})
       )
     });
   }
 
-  // Per-category best/worst field values. Best follows the field's realistic cheapest form; worst sets every
-  // value byte nonzero. Structural bytes (offsets, lengths, address zero-padding) are layout-fixed and equal
-  // in both. `subsidy` is not a calldata field (it is the manager's output) so it never appears here.
+  // Per-field best/worst calldata values. Worst = the same realistic profile the calldata model is measured on
+  // (max non-zero bytes the field's type/cap allows, via the shared `_cd*` / `_CD_*` definitions); best = the
+  // field's cheapest realistic form. Structural bytes (offsets, lengths, address zero-padding) are layout-fixed
+  // and equal in both. `subsidy` is not a calldata field (it is the manager's output) so it never appears here.
   function _scAddr(bool _worst) internal pure returns (address) {
-    return _worst ? address(type(uint160).max) : address(0); // recipients: worst 20 nonzero bytes, best zero
+    return _worst ? _CD_ADDR : address(0); // recipients: worst 20 nonzero bytes, best zero
   }
 
-  function _scZero(bool _worst) internal pure returns (uint256) {
-    return _worst ? type(uint256).max : 0; // tips / randomness / leaf index: best genuinely zero
+  function _scAmount(bool _worst) internal pure returns (uint256) {
+    return _worst ? _cdAmount() : 1; // amount / recipientAmount: capped at TX_AMOUNT_CAP → 9 nonzero bytes
   }
 
-  function _scOne(bool _worst) internal pure returns (uint256) {
-    return _worst ? type(uint256).max : 1; // amount / epoch / checkpoint: best one nonzero byte
+  function _scTip(bool _worst) internal pure returns (uint256) {
+    return _worst ? _cdAmount() : 0; // tips: capped like amounts, best zero
+  }
+
+  function _scRandomness(bool _worst) internal pure returns (uint256) {
+    return _worst ? type(uint256).max : 0; // Fr blinding factor: 32 nonzero worst, best zero
+  }
+
+  function _scEpoch(bool _worst) internal pure returns (uint256) {
+    return _worst ? _CD_EPOCH : 1; // 3-byte epoch counter
+  }
+
+  function _scCheckpoint(bool _worst) internal pure returns (uint256) {
+    return _worst ? _CD_CHECKPOINT : 1; // 4-byte checkpoint counter
+  }
+
+  function _scLeaf(bool _worst) internal pure returns (uint256) {
+    return _worst ? _CD_LEAF_INDEX : 0; // epoch out-hash leaf index, best zero
   }
 
   function _scField(bool _worst) internal pure returns (bytes32) {

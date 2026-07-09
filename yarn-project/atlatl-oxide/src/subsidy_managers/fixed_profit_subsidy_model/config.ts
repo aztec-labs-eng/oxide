@@ -10,5 +10,5 @@ export const subsidyManagerProcessorSkipPerItemGas = 4558n;
 export const subsidyManagerProverStrictPerItemGas = 2348n;
 export const releaseSubsidyGas = 5144n;
 export const zeroBalanceRecipientGasPremium = 21900n;
-export const processorColdStartGasPremium = 52000n;
-export const proverColdStartGasPremium = 48000n;
+export const processorColdStartGasPremium = 50000n;
+export const proverColdStartGasPremium = 44000n;

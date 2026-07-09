@@ -14,7 +14,7 @@
 //     "bestActualGas": <gas>,       // same layout, all value bytes zero-favorable (cheapest realistic calldata)
 //     "bestOveragePct": <signed %>, // (subsidyGas - bestActualGas) * 100 / bestActualGas (max coverage)
 //     "worstActualGas": <gas>,      // same layout, all value bytes nonzero (most expensive calldata)
-//     "worstOveragePct": <signed %>,// (subsidyGas - worstActualGas) * 100 / worstActualGas (min coverage: binding)
+//     "worstOveragePct": <signed %>,// (subsidyGas - worstActualGas) * 100 / worstActualGas (min subsidy coverage; may be negative)
 //     "worstShortfallGas": <gas>,   // worstActualGas - subsidyGas: gas the fixed profit must cover (break-even floor)
 //     "worstShortfallUsd": <$>,     // that shortfall in dollars at the `pricing` assumptions (per batch)
 //     "worstShortfallUsdPerOp": <$>,// per-op break-even fixed profit (worstShortfallUsd / n)
@@ -30,11 +30,13 @@
 //
 // A top-level "pricing" block records the dollar assumptions (gasPriceGwei, ethUsd, usdPerToken, usdPerGas);
 // only the `*Usd` fields depend on it, every gas figure is price-invariant. The overage bookends fold in the
-// calldata-pricing difference (the EVM charges 4 gas for zero bytes, the model a flat 16): `bestOveragePct` is
-// the most the subsidy over-covers (cheapest calldata); `worstOveragePct` is the least (all-nonzero calldata)
-// and is the binding case for deciding whether the subsidy always covers. The relayer's net margin on a batch
-// is `fixedProfit + (subsidyGas - actualGas)`, so a fixed profit set above `worstShortfall` keeps the relayer
-// whole for any calldata. `executionOveragePct` / `delta` compare model execution to measured execution — both
+// calldata-pricing difference (the EVM charges 4 gas per zero byte, 16 per nonzero; the model prices a
+// realistic byte profile between the two): `bestOveragePct` is the most the subsidy over-covers (cheapest
+// calldata); `worstOveragePct` is the least (all-nonzero calldata) and can be negative — the model targets the
+// realistic profile, not the worst case, so the subsidy alone need not cover an adversarial all-nonzero batch.
+// The relayer's net margin on a batch is `fixedProfit + (subsidyGas - actualGas)`, so a fixed profit set above
+// `worstShortfall` keeps the relayer whole for any calldata. `executionOveragePct` / `delta` compare model
+// execution to measured execution — both
 // exclude the 21k intrinsic and calldata — isolating the model's execution over-estimate.
 //
 // Calibration rows named `cal/<rail>/N=<n>` are additionally fit as `delta(N) = baseError + perItemError·N`
@@ -58,7 +60,7 @@ const CONTRACT = 'OxidePortalFixedProfitSubsidyManagerGasCompositionTest';
 // stablecoin (`usdPerToken`), so the implied token/ETH rate is `ethUsd / usdPerToken` (matching the deploy
 // stub's 3000). Edit these to reprice the report for a different chain / market.
 const PRICING = {
-  gasPriceGwei: 0.15,
+  gasPriceGwei: 0.5,
   ethUsd: 2000,
   usdPerToken: 1,
 };
@@ -91,7 +93,7 @@ for (const line of stdout.split('\n')) {
   results[name] = {
     // `actualGas` is what the fixtures actually burned (a mixture of favorable scalars and nonzero
     // path/signature). `best`/`worst` reprice the same calldata layout with every value byte zero-favorable
-    // or all nonzero, bounding the subsidy's coverage against any real calldata.
+    // or all nonzero, reporting the subsidy's coverage band across byte patterns (worst may be negative).
     actualGas: Number(actualGas),
     subsidyGas: Number(subsidyGas),
     overagePct: pct(sub, BigInt(actualGas)),

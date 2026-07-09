@@ -116,23 +116,28 @@ export class FixedProfitSubsidyModel implements SubsidyModel {
     }
 
     // Withdrawal-recipient cold-write premium (processor rail only — prover claims don't transfer in-call).
-    // A recipient holding zero now will pay the zero→non-zero balance SSTORE when the batch transfers to it
-    // at settlement; that gas is unknowable from `policyData` alone, so the model reads live balances here.
-    // Assumes each recipient appears at most once per batch, matching the on-chain manager.
+    // The manager charges the zero→non-zero balance SSTORE for each recipient whose settlement balance ends up
+    // equal to a single transfer: it must receive exactly one non-zero amount in the batch (two non-zero
+    // amounts would leave a balance matching neither) and have started the batch at zero.
     if (!this.forProver && this.readRecipientBalance) {
       const read = this.readRecipientBalance;
-      const premiums = await Promise.all(
-        contexts.map(async ctx => {
-          const { recipient, recipientAmount } = decodePolicy(ctx.operationSelector, ctx.policyData);
-          if (recipientAmount === 0n) {
-            return 0n;
-          }
-          return (await read(recipient)) === 0n ? this.zeroBalanceRecipientGasPremium : 0n;
-        }),
-      );
-      for (const p of premiums) {
-        premiumGas += p;
+      const decoded = contexts.map(ctx => decodePolicy(ctx.operationSelector, ctx.policyData));
+
+      // Recipients credited by exactly one non-zero amount across the batch.
+      const nonZeroCredits = new Map<Hex, number>();
+      for (const { recipient, recipientAmount } of decoded) {
+        if (recipientAmount > 0n) {
+          nonZeroCredits.set(recipient, (nonZeroCredits.get(recipient) ?? 0) + 1);
+        }
       }
+      const singleCreditRecipients = [...nonZeroCredits.entries()]
+        .filter(([, count]) => count === 1)
+        .map(([recipient]) => recipient);
+
+      // Of those, the ones currently holding zero pay the premium.
+      const balances = await Promise.all(singleCreditRecipients.map(r => read(r)));
+      const zeroBalanceCount = balances.filter(balance => balance === 0n).length;
+      premiumGas += this.zeroBalanceRecipientGasPremium * BigInt(zeroBalanceCount);
     }
 
     // The on-chain manager adds one `zeroBalanceRecipientGasPremium` per batch when the reward recipient holds
@@ -225,7 +230,7 @@ export class FixedProfitSubsidyModel implements SubsidyModel {
   }
 }
 
-/** Per-selector Portal exec + calldata-byte base for a rail, from the measured OxidePortal slice. */
+/** Per-selector Portal exec + calldata-gas base for a rail, from the measured OxidePortal slice. */
 function portalOpGasConfig(forProver: boolean): Map<Hex, { baseGas: bigint; baseCalldataGas: bigint }> {
   const cfg = portalConfig as unknown as Record<string, bigint>;
   const map = new Map<Hex, { baseGas: bigint; baseCalldataGas: bigint }>();
