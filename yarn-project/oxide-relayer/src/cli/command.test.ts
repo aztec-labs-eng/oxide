@@ -253,6 +253,17 @@ describe('createCliProgram', () => {
       parseRunConfig([...REQUIRED_ARGS, '--predicate-verification-hash', 'x-managed-policy-abc'], {}),
     ).rejects.toThrow(/predicate-api-key/);
   });
+
+  it('defaults the deposit poll interval and accepts CLI/env overrides', async () => {
+    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(defaults.depositPollIntervalMs).toBe(10_000);
+
+    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--deposit-poll-interval-ms', '60000'], {});
+    expect(fromFlag.depositPollIntervalMs).toBe(60_000);
+
+    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS: '30000' });
+    expect(fromEnv.depositPollIntervalMs).toBe(30_000);
+  });
 });
 
 async function parseRunConfig(args: readonly string[], env: NodeJS.ProcessEnv = {}): Promise<RunConfig> {

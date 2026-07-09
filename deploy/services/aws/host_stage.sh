@@ -64,9 +64,8 @@ RUN_ENV="/etc/default/${SVC}.run"
 } | sudo tee "$RUN_ENV" >/dev/null
 
 # resolver-service persists its SIPA-watcher kv-store on a host dir bind-mounted
-# into the container, so watcher state survives restarts/redeploys. Relayer keeps
-# SQLite cursor / in-flight tx state the same way. Read the path from the app env,
-# create it, and expose it to the unit.
+# into the container, so watcher state survives restarts/redeploys. Read the path
+# from the app env, create it, and expose it to the unit.
 if [ "$SVC" = oxide-resolver-service ]; then
   DATA_DIR="$(base64 -d <<<"$ENV_B64" | sed -n 's/^OXIDE_RESOLVER_DATA_DIR=//p' | head -1)"
   DATA_DIR="${DATA_DIR:-/var/lib/oxide-resolver-service}"
@@ -81,6 +80,10 @@ if [ "$SVC" = oxide-relayer ]; then
   STATE_PATH="${STATE_PATH:-/var/lib/oxide-relayer/oxide-relayer.sqlite3}"
   DATA_DIR="$(dirname "$STATE_PATH")"
   sudo mkdir -p "$DATA_DIR"
+  # The relayer's SQLite state is bound to one set of deployment contracts; after a redeploy
+  # rotates them the store refuses to open and the unit crash-loops. Every stage starts from a
+  # fresh DB — all rows are rederivable from chain (cursors replay, sweep targets re-discover).
+  sudo rm -f "$STATE_PATH" "${STATE_PATH}-wal" "${STATE_PATH}-shm"
   echo "DATA_DIR=${DATA_DIR}" | sudo tee -a "$RUN_ENV" >/dev/null
 fi
 sudo chmod 0644 "$RUN_ENV"

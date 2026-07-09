@@ -131,6 +131,7 @@ describe('e2e_deposit_relayer_submission', () => {
           resolverAllowlist: [EthAddress.fromString(l1.resolver)],
           workerId: 'e2e-deposit-relayer',
           leaseTtlMs: 30_000,
+          depositPollIntervalMs: 10_000,
           disableSubmission: false,
           depositSubmission: {
             subsidyManager: EthAddress.fromString(l1.subsidyManager),

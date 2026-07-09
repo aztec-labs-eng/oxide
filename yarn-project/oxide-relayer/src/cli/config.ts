@@ -65,6 +65,8 @@ export interface RunConfig {
   resolverAllowlist: EthAddress[];
   workerId: string;
   leaseTtlMs: number;
+  /** Interval between deposit relayer poll cycles (SIPA sync, deposit discovery, sweep submission). */
+  depositPollIntervalMs: number;
   disableSubmission: boolean;
   depositSubmission: DepositSubmissionConfig;
   withdrawalSubsidyManager?: EthAddress;
@@ -106,6 +108,7 @@ export interface CommanderRunOptions {
   resolverAllowlist?: string;
   workerId?: string;
   leaseTtlMs?: number;
+  depositPollIntervalMs?: number;
   disableSubmission?: boolean;
   subsidyManager?: string;
   withdrawalSubsidyManager?: string;
