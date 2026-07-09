@@ -21,7 +21,7 @@ per-version outputs back.
 ## Layout
 
 This `infra/` tree holds only the account-level Terraform + ops scripts. The L1 contracts
-(incl. the shared, version-independent token / cert-manager / validator and `DeploySharedL1.s.sol`),
+(incl. the version-independent token / cert-manager / validator, deployed by `DeployOxide.s.sol`'s `deployVersionIndependentContracts()` entrypoint),
 the noir circuits, and the TypeScript workspaces all live at the repo root (`l1-contracts/`,
 `noir-projects/`, `yarn-project/`), built by the repo-root `bootstrap.sh`.
 

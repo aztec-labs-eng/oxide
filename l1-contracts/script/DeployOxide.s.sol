@@ -9,8 +9,12 @@ import {SubsidyManager} from "@periphery/SubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
+import {CertManager} from "@core/lib/CertManager.sol";
+import {NitroValidator} from "@core/lib/NitroValidator.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {INitroValidator} from "@core/lib/TEERegistrationLib.sol";
+
+import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
@@ -23,6 +27,29 @@ import {HonkVerifier as FrozenDepositRefundVerifier} from "@generated/FrozenDepo
 import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
 
 contract DeployOxide is Script {
+  /**
+   * @notice Deploys the version-independent contracts every oxide version's portal references.
+   */
+  function deployVersionIndependentContracts()
+    external
+    returns (address token, address certManager, address nitroValidator)
+  {
+    vm.startBroadcast();
+
+    // Read inside the broadcast so msg.sender resolves to the --sender EOA, not forge's keyless default.
+    address owner = vm.envOr("OXIDE_OWNER", msg.sender);
+
+    TestERC20 t = new TestERC20("Test", "TST", owner);
+    CertManager cm = new CertManager();
+    NitroValidator nv = new NitroValidator(ICertManager(address(cm)));
+
+    vm.stopBroadcast();
+
+    token = address(t);
+    certManager = address(cm);
+    nitroValidator = address(nv);
+  }
+
   struct PortalInputs {
     address owner;
     IERC20 token;

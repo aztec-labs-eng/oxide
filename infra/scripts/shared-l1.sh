@@ -265,7 +265,8 @@ EOF
 if [ "$MODE" = "plan" ]; then
   echo
   echo "== Simulation (fork ${CHAIN_ID}, no broadcast) =="
-  (cd "$L1_DIR" && forge script script/DeploySharedL1.s.sol:DeploySharedL1 --rpc-url l1 --sender "$DEPLOYER_ADDR")
+  (cd "$L1_DIR" && forge script script/DeployOxide.s.sol:DeployOxide --sig "deployVersionIndependentContracts()" \
+    --rpc-url l1 --sender "$DEPLOYER_ADDR")
   cat <<EOF
 
 --plan: would broadcast + verify, then write:
@@ -289,19 +290,20 @@ fi
 # signable address (not forge's keyless default sender).
 if [ "$VERIFY" = true ]; then
   echo "== Broadcast + verify =="
-  (cd "$L1_DIR" && forge script script/DeploySharedL1.s.sol:DeploySharedL1 \
+  (cd "$L1_DIR" && forge script script/DeployOxide.s.sol:DeployOxide --sig "deployVersionIndependentContracts()" \
     --rpc-url l1 --keystore "$KS_FILE" --password-file "$WORKDIR/pw" \
     --sender "$DEPLOYER_ADDR" --broadcast --verify)
 else
   echo "== Broadcast (no verify) =="
-  (cd "$L1_DIR" && forge script script/DeploySharedL1.s.sol:DeploySharedL1 \
+  (cd "$L1_DIR" && forge script script/DeployOxide.s.sol:DeployOxide --sig "deployVersionIndependentContracts()" \
     --rpc-url l1 --keystore "$KS_FILE" --password-file "$WORKDIR/pw" \
     --sender "$DEPLOYER_ADDR" --broadcast)
 fi
 
 # ---------- Capture deployed addresses from the broadcast record ----------
 
-RUN_LATEST="$L1_DIR/broadcast/DeploySharedL1.s.sol/${CHAIN_ID}/run-latest.json"
+# forge names the record after the --sig entrypoint, not `run`.
+RUN_LATEST="$L1_DIR/broadcast/DeployOxide.s.sol/${CHAIN_ID}/deployVersionIndependentContracts-latest.json"
 [ -f "$RUN_LATEST" ] || die "broadcast record not found at ${RUN_LATEST}."
 
 T=""; C=""; V=""
