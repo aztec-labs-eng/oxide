@@ -6,9 +6,10 @@ import type { Hex } from 'viem';
 export const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
 // Oxide pins its own publicly-deployed SponsoredFPC: the canonical SponsoredFPC artifact deployed at a
 // fixed non-zero salt, giving an address distinct from the node's genesis-injected FPC (salt 0) so the
-// node indexes it via `getContract`. The salt-derived address below is the universal-deploy address of
-// `sponsored_fpc_5.0.0-nightly.20260528.json` at PINNED_SPONSORED_FPC_SALT.
-export const DEFAULT_TESTNET_SPONSORED_FPC = '0x1a983c88b348d2e4505e78d41c022cebb82f7bcf70d072f8ea497a16614ea280';
+// node indexes it via `getContract`. The address below is the universal-deploy address of the bundled
+// SponsoredFPC artifact at PINNED_SPONSORED_FPC_SALT under the current `@aztec/*` toolchain. Address
+// derivation is version-dependent, so this must be re-pinned whenever the aztec deps or the artifact change.
+export const DEFAULT_TESTNET_SPONSORED_FPC = '0x21072bbbc0d4d5a55f2fd420af5bc4b64484710e25176a3c9abd39e7ae7c2cdb';
 export const PINNED_SPONSORED_FPC_SALT = 1n;
 
 export function requireEnv(name: string): string {
