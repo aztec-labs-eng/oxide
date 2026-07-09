@@ -76,7 +76,27 @@ export async function checkAncestorEffectsHintsAtArchiveRoot(
   await verifyTxEffectsFromHints(effects, hints.txEffectsHints, archiveRoot);
 }
 
+/**
+ * Block blob hashing commits only the emitted prefix of each private log, so any field past `emittedLength` is
+ * unauthenticated. Reject it here to keep RPC-supplied effects canonical before consumers (e.g. metadata extraction)
+ * read them.
+ */
+function assertNoPrivateLogPadding(effects: TxEffect): void {
+  for (let i = 0; i < effects.privateLogs.length; i++) {
+    const log = effects.privateLogs[i];
+    for (let j = log.emittedLength; j < log.fields.length; j++) {
+      if (!log.fields[j].isZero()) {
+        throw new Error(
+          `Private log ${i} carries nonzero padding at field ${j} beyond emittedLength ${log.emittedLength}`,
+        );
+      }
+    }
+  }
+}
+
 async function verifyTxEffectsFromHints(effects: TxEffect, hints: TxEffectsHints, archiveRoot: Fr): Promise<void> {
+  assertNoPrivateLogPadding(effects);
+
   const isFirstBlockInCheckpoint = await verifyPreviousBlockEndSponge(hints, archiveRoot);
 
   const blockBlobData = buildBlockBlobData(hints, isFirstBlockInCheckpoint);
