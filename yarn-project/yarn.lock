@@ -5193,6 +5193,7 @@ __metadata:
     "@aztec/foundation": "npm:5.0.0-nightly.20260708"
     "@aztec/kv-store": "npm:5.0.0-nightly.20260708"
     "@aztec/stdlib": "npm:5.0.0-nightly.20260708"
+    "@jest/globals": "npm:^30.0.0"
     "@oxide/l1-contracts": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
     "@oxide/oxide-lib": "workspace:^"
