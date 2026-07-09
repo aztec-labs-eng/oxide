@@ -67,10 +67,13 @@ const PRICING = {
 const USD_PER_GAS = PRICING.gasPriceGwei * 1e-9 * PRICING.ethUsd;
 const gasToUsd = (gas) => gas * USD_PER_GAS;
 
+// The near-gas-cap `test_Coverage_MaxBatch_*` tests skip themselves unless this is set (their `-vvv` traces OOM
+// the CI runner; see the contract). Coverage runs at `-vv`, so enabling them here is cheap.
 const stdout = execFileSync('forge', ['test', '--match-contract', CONTRACT, '-vv'], {
   cwd: L1_CONTRACTS,
   encoding: 'utf8',
   maxBuffer: 64 * 1024 * 1024,
+  env: { ...process.env, RUN_MAX_BATCH_COVERAGE: '1' },
 });
 
 // Signed percentage of (a - b) / b to two decimals, via integer math then scaled back to a float.

@@ -323,10 +323,26 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
   //     its (deep) tree in its own call frame — one combined frame accumulates memory past forge's limit.
   //     Emitted as `max/<rail>` (excluded from the linear fit); diagnostic only, no coverage assertion.
 
+  /// @dev These batches run near the tx gas cap; at `-vvv` their recorded traces peak several GiB and OOM the
+  ///      CI runner. They are skipped unless `RUN_MAX_BATCH_COVERAGE` is set — `./bootstrap.sh subsidy-coverage`
+  ///      sets it and runs at `-vv` (no trace recording); plain `forge test -vvv` leaves them skipped.
+  modifier onlyMaxBatchCoverage() {
+    if (!vm.envOr("RUN_MAX_BATCH_COVERAGE", false)) {
+      vm.skip(true);
+      return;
+    }
+    _;
+  }
+
   /// @notice Dense processor max batch — all withdrawals share one outbox word (1 cold SET + rest RESET), but the
   ///         model bills the per-op `outboxConsumeGasPremium` to every one, so it over-covers. Realistic near the
   ///         cap, where a high-tps batch is dense.
-  function test_Coverage_MaxBatch_ProcessorDense() external givenPortalIsInitialized givenTeeIsRegistered("gc-max-pd") {
+  function test_Coverage_MaxBatch_ProcessorDense()
+    external
+    onlyMaxBatchCoverage
+    givenPortalIsInitialized
+    givenTeeIsRegistered("gc-max-pd")
+  {
     _deployFixedProfitManager();
     _loadConfigForPayout();
     _warmPrecompiles();
@@ -339,6 +355,7 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
   ///         it needs a deep tree (hence its own frame).
   function test_Coverage_MaxBatch_ProcessorSparse()
     external
+    onlyMaxBatchCoverage
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-max-ps")
   {
@@ -359,7 +376,12 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
 
   /// @notice Prover max batch — doesn't consume the outbox, so it directly shows the memory-expansion
   ///         under-coverage at scale. The tx gas cap itself limits prover batches to this size.
-  function test_Coverage_MaxBatch_Prover() external givenPortalIsInitialized givenTeeIsRegistered("gc-max-v") {
+  function test_Coverage_MaxBatch_Prover()
+    external
+    onlyMaxBatchCoverage
+    givenPortalIsInitialized
+    givenTeeIsRegistered("gc-max-v")
+  {
     _deployFixedProfitManager();
     _loadConfigForPayout();
     _warmPrecompiles();
