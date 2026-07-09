@@ -181,7 +181,9 @@ async function configureFixedProfitSubsidyManager(
     ]),
   );
   logger?.info(`Funding fixed-profit subsidy manager ${managerAddress} with ${subsidyBudget}`);
-  await send(token.write.mint([managerAddress.toString(), subsidyBudget]));
+  if (subsidyBudget > 0n) {
+    await send(token.write.mint([managerAddress.toString(), subsidyBudget]));
+  }
 }
 
 export interface DeployedPortalL1Contracts {
@@ -381,7 +383,7 @@ export class PortalFactory {
         ? await deployOxideExitFixedProfitSubsidyManager(l1Client, owner, portal.address)
         : await deploySubsidyManager(l1Client, owner, portal.address, priceFeed);
 
-    if (subsidyManager === 'fixedProfit' && fixedProfitToken > 0n) {
+    if (subsidyManager === 'fixedProfit') {
       await configureFixedProfitSubsidyManager(l1Client, subsidyManagerAddress, token, {
         fixedProfitToken,
         maxSubsidyToken,
