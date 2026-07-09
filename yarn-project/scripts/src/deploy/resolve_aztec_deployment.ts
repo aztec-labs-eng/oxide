@@ -5,14 +5,9 @@ import { requireEnv } from '../lib/env.js';
 import type { AztecDeployment } from '../lib/state.js';
 
 /**
- * Resolve one version's Aztec deployment (registry + rollupVersion) from its Aztec node. The node is
- * the single source of truth: this reads the same `getNodeInfo()` the L2 step reads, so the L1 portal
- * and the L2 token bind to the same rollup contract set by construction. The rollup itself and its
- * inbox/outbox are not inputs anywhere: the portal resolves them on-chain from the registry.
+ * Resolve node's Aztec deployment (registry + rollupVersion)
  *
- * `pin` (the version's optional rollup-version pin): when set, fail unless the live rollupVersion
- * matches it. A testnet reset bumps rollupVersion and silently breaks the domain separator the portal
- * + L2 token bake in, so a pinned version refuses to deploy against a drifted node.
+ * Throws if `pin` doesn't match the resolved version.
  */
 export async function resolveAztecDeployment(nodeUrl: string, pin?: string): Promise<AztecDeployment> {
   console.error(`Resolving Aztec deployment from ${nodeUrl}`);
