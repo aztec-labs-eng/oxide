@@ -1,4 +1,4 @@
-// A single portal instance: one set of L1 contracts (OxideTestERC20 + OxidePortal +
+// A single portal instance: one set of L1 contracts (TestERC20 + OxidePortal +
 // FrozenNotes/FrozenDeposit refund verifiers), one
 // L2 `OxideTokenContract`, and one TEE signer. Token operations delegate to `@oxide/oxide-client/operations`
 // so the production wire-up (reset_randomness_index, strict-mode capsule, BatchCall layout) is what's tested.
@@ -12,7 +12,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { CompleteAddress } from '@aztec/stdlib/contract';
 import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
 
-import { type OxidePortalContract, OxideTestERC20Abi, type PoolContract } from '@oxide/l1-contracts';
+import { type OxidePortalContract, type PoolContract, TestERC20Abi } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
@@ -66,7 +66,7 @@ export interface FreezeResult {
 
 /**
  * A single portal instance produced by `PortalFactory.deployPortal(...)`. Bound to one set of L1 contracts
- * (OxideTestERC20 + OxidePortal + FrozenNotes/FrozenDeposit refund verifiers), one L2 `OxideTokenContract`,
+ * (TestERC20 + OxidePortal + FrozenNotes/FrozenDeposit refund verifiers), one L2 `OxideTokenContract`,
  * and one TEE signer; uses the supplied `RollupSetup` for shared rollup/accounts/wallet/aztecNode access.
  */
 export class Portal {
@@ -76,7 +76,7 @@ export class Portal {
   readonly portal: OxidePortalContract;
   readonly pool: PoolContract;
   readonly subsidyManagerAddress: EthAddress;
-  readonly token: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>;
+  readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly resolveSpendMetadata: SpendMetadataResolver;
   /**
    * Buffer of operations staged by {@link transferOps}/{@link withdrawOps}, to be flushed in one

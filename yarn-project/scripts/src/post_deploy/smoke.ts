@@ -1,7 +1,7 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 
-import { OxideTestERC20Abi } from '@oxide/l1-contracts';
+import { TestERC20Abi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 
@@ -131,7 +131,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   await l1Client.waitForTransactionReceipt({
     hash: await l1Client.writeContract({
       address: tokenAddr,
-      abi: OxideTestERC20Abi,
+      abi: TestERC20Abi,
       functionName: 'mint',
       args: [l1Client.account.address, amount],
     }),
@@ -141,7 +141,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   await l1Client.waitForTransactionReceipt({
     hash: await l1Client.writeContract({
       address: tokenAddr,
-      abi: OxideTestERC20Abi,
+      abi: TestERC20Abi,
       functionName: 'approve',
       args: [portal.address.toString(), amount],
     }),

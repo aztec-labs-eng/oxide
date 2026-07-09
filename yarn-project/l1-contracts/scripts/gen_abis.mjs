@@ -21,17 +21,16 @@ const FOUNDRY_OUT = join(L1_CONTRACTS, 'out');
 // Map `<sym>` to its source artifact JSON. `<sym>` becomes `<sym>Abi` / `<sym>Bytecode` exports
 // in a generated `<sym>.ts` file under `src/abis/`.
 const TARGETS = {
-  OxidePortal:          { root: FOUNDRY_OUT, rel: 'OxidePortal.sol/OxidePortal.json' },
-  Pool:               { root: FOUNDRY_OUT, rel: 'Pool.sol/Pool.json' },
+  OxidePortal: { root: FOUNDRY_OUT, rel: 'OxidePortal.sol/OxidePortal.json' },
+  Pool: { root: FOUNDRY_OUT, rel: 'Pool.sol/Pool.json' },
   FirstProverProofSubmitter: {
     root: FOUNDRY_OUT,
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',
   },
-  DepositFeeStore:    { root: FOUNDRY_OUT, rel: 'DepositFeeStore.sol/DepositFeeStore.json' },
-  SubsidyManager:     { root: FOUNDRY_OUT, rel: 'SubsidyManager.sol/SubsidyManager.json' },
-  MockCertManager:    { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
+  DepositFeeStore: { root: FOUNDRY_OUT, rel: 'DepositFeeStore.sol/DepositFeeStore.json' },
+  SubsidyManager: { root: FOUNDRY_OUT, rel: 'SubsidyManager.sol/SubsidyManager.json' },
+  MockCertManager: { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
   MockNitroValidator: { root: FOUNDRY_OUT, rel: 'MockNitroValidator.sol/MockNitroValidator.json' },
-  OxideTestERC20: { root: FOUNDRY_OUT, rel: 'OxideTestERC20.sol/OxideTestERC20.json' },
   // Test-friendly CertManager that pre-saves the test root via its constructor — pair with a
   // real `NitroValidator` to validate fixtures from `gen_test_attestation` end-to-end.
   TestCertManager: { root: FOUNDRY_OUT, rel: 'TestCertManager.sol/TestCertManager.json' },
@@ -69,21 +68,25 @@ const TARGETS = {
   // Periphery: name registry + stealth-deposit resolver. bb emits the resolver verifier as a
   // `HonkVerifier` contract (linked against its own `ZKTranscriptLib`); MockDepositPool comes from
   // the registry test fixtures.
-  Registry:           { root: FOUNDRY_OUT, rel: 'Registry.sol/Registry.json' },
-  SIPA:               { root: FOUNDRY_OUT, rel: 'SIPA.sol/SIPA.json' },
-  SIPAFactory:        { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
+  Registry: { root: FOUNDRY_OUT, rel: 'Registry.sol/Registry.json' },
+  SIPA: { root: FOUNDRY_OUT, rel: 'SIPA.sol/SIPA.json' },
+  SIPAFactory: { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
   // ERC-4337 account that is a user's stable identity, plus the CREATE2 factory that deploys it.
-  OxideAccount:        { root: FOUNDRY_OUT, rel: 'OxideAccount.sol/OxideAccount.json' },
+  OxideAccount: { root: FOUNDRY_OUT, rel: 'OxideAccount.sol/OxideAccount.json' },
   OxideAccountFactory: { root: FOUNDRY_OUT, rel: 'OxideAccountFactory.sol/OxideAccountFactory.json' },
   // Canonical ERC-4337 EntryPoint v0.8 (test-only) — deployed in e2e to drive UserOps end-to-end.
-  EntryPoint:          { root: FOUNDRY_OUT, rel: 'EntryPoint.sol/EntryPoint.json' },
+  EntryPoint: { root: FOUNDRY_OUT, rel: 'EntryPoint.sol/EntryPoint.json' },
   // Test-only paymaster — sponsors a zero-balance account's UserOp (signature-gated) in e2e.
-  OxidePaymaster:      { root: FOUNDRY_OUT, rel: 'OxidePaymaster.sol/OxidePaymaster.json' },
-  ResolverVerifier:   { root: FOUNDRY_OUT, rel: 'ResolverVerifier.sol/HonkVerifier.json' },
-  ZKTranscriptLib:    { root: FOUNDRY_OUT, rel: 'ResolverVerifier.sol/ZKTranscriptLib.json' },
-  ResolverRelationsLib: { root: FOUNDRY_OUT, rel: 'ResolverVerifier.sol/RelationsLib.json' },
-  MockDepositPool:    { root: FOUNDRY_OUT, rel: 'MockDepositPool.sol/MockDepositPool.json' },
-  MockVerifier:       { root: FOUNDRY_OUT, rel: 'MockVerifier.sol/MockVerifier.json' },
+  OxidePaymaster: { root: FOUNDRY_OUT, rel: 'OxidePaymaster.sol/OxidePaymaster.json' },
+  // The deploy flow uses the pinned resolver verifier (the one the deployed Registry accepts proofs from — see
+  // noir-projects/resolver_circuit/repin.sh), not the build-local src/generated/ResolverVerifier.sol.
+  ResolverVerifier: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/HonkVerifier.json' },
+  ZKTranscriptLib: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/ZKTranscriptLib.json' },
+  ResolverRelationsLib: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/RelationsLib.json' },
+  MockDepositPool: { root: FOUNDRY_OUT, rel: 'MockDepositPool.sol/MockDepositPool.json' },
+  MockVerifier: { root: FOUNDRY_OUT, rel: 'MockVerifier.sol/MockVerifier.json' },
+  // Chainlink feed stub — SubsidyManager requires a feed with code, so tests deploy this.
+  MockV3Aggregator: { root: FOUNDRY_OUT, rel: 'MockV3Aggregator.sol/MockV3Aggregator.json' },
 };
 
 mkdirSync(OUT_DIR, { recursive: true });

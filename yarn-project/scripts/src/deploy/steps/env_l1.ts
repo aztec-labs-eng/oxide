@@ -54,7 +54,7 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   const entryPoint = (parseStringFlag(process.argv, 'entry-point') ?? CANONICAL_ENTRY_POINT_V08) as Address;
 
-  const [chainId, l1RpcUrl, deployerKey, domainOwnerKey, paymasterSignerKey, recordOwnerKey, bundlerKey] =
+  const [chainId, l1RpcUrl, deployerKey, domainOwnerKey, paymasterSignerKey, _recordOwnerKey, bundlerKey] =
     await Promise.all([
       state.chainId(),
       state.l1RpcUrl(),
@@ -84,12 +84,10 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   // Addresses the immutables bind to. domainOwner signs Registry NameClaims; paymasterSigner signs
-  // sponsorships and bundler is the paymaster's authorized bundler; recordOwner owns both the resolver
-  // record and the DepositFeeStore it points at.
+  // sponsorships and bundler is the paymaster's authorized bundler.
   const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
   const paymasterSigner = privateKeyToAccount(paymasterSignerKey as Hex).address;
   const bundler = privateKeyToAccount(bundlerKey as Hex).address;
-  const recordOwner = privateKeyToAccount(recordOwnerKey as Hex).address;
 
   console.error(`Deploying env contracts on chain ${chainId} as ${deployer.address} (entryPoint=${entryPoint})`);
 
@@ -105,9 +103,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   );
   const paymaster = await deployOxidePaymaster(wallet, publicClient, entryPoint, paymasterSigner, bundler);
   const accountFactory = await deployOxideAccountFactory(wallet, publicClient);
-  const depositFeeStore = await deployContract(wallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, [
-    recordOwner,
-  ]);
+  const depositFeeStore = await deployContract(wallet, publicClient, DepositFeeStoreAbi, DepositFeeStoreBytecode, []);
 
   await state.writeContracts({
     registry,
@@ -142,7 +138,7 @@ async function verifyEnvContracts(state: EnvState): Promise<void> {
   if (!contracts) {
     throw new Error('no env contracts recorded to verify — run 01-contracts first.');
   }
-  const [chainId, l1RpcUrl, etherscanKey, domainOwnerKey, paymasterSignerKey, recordOwnerKey, bundlerKey] =
+  const [chainId, l1RpcUrl, etherscanKey, domainOwnerKey, paymasterSignerKey, _recordOwnerKey, bundlerKey] =
     await Promise.all([
       state.chainId(),
       state.l1RpcUrl(),
@@ -162,7 +158,6 @@ async function verifyEnvContracts(state: EnvState): Promise<void> {
   }
 
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
-  const oneAddr = (a: Address): Hex => encodeAbiParameters([{ type: 'address' }], [a]);
   const twoAddr = (a: Address, b: Address): Hex =>
     encodeAbiParameters([{ type: 'address' }, { type: 'address' }], [a, b]);
   const threeAddr = (a: Address, b: Address, c: Address): Hex =>
@@ -170,7 +165,6 @@ async function verifyEnvContracts(state: EnvState): Promise<void> {
   const domainOwner = privateKeyToAccount(domainOwnerKey as Hex).address;
   const paymasterSigner = privateKeyToAccount(paymasterSignerKey as Hex).address;
   const bundler = privateKeyToAccount(bundlerKey as Hex).address;
-  const recordOwner = privateKeyToAccount(recordOwnerKey as Hex).address;
 
   const SIPA_FACTORY = 'src/periphery/SIPAFactory.sol:SIPAFactory';
   const ZK_TRANSCRIPT_LIB = 'src/generated/ResolverVerifier.sol:ZKTranscriptLib';
@@ -182,9 +176,7 @@ async function verifyEnvContracts(state: EnvState): Promise<void> {
     ctorArgs: threeAddr(contracts.entryPoint as Address, paymasterSigner, bundler),
   });
   forgeVerify(forgeEnv, chainId, contracts.accountFactory, 'src/periphery/OxideAccountFactory.sol:OxideAccountFactory');
-  forgeVerify(forgeEnv, chainId, contracts.depositFeeStore, 'src/periphery/DepositFeeStore.sol:DepositFeeStore', {
-    ctorArgs: oneAddr(recordOwner),
-  });
+  forgeVerify(forgeEnv, chainId, contracts.depositFeeStore, 'src/periphery/DepositFeeStore.sol:DepositFeeStore');
 
   // Library-linked contracts: verify the library, then the contract with the persisted --libraries.
   if (contracts.sipaFactory) {

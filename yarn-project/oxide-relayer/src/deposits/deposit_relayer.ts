@@ -19,7 +19,7 @@ import { ResolverRegistryReader } from './resolver_registry.js';
 import { SIPASyncer } from './sipa_syncer.js';
 import { DepositSweepSubmitter } from './submitter.js';
 
-const DEFAULT_POLL_INTERVAL_MS = 10_000;
+export const DEFAULT_DEPOSIT_POLL_INTERVAL_MS = 10_000;
 
 export interface DepositRelayerConfig {
   node: AztecNode;
@@ -122,7 +122,7 @@ export class DepositRelayer {
         : undefined,
     });
 
-    const pollIntervalMs = config.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+    const pollIntervalMs = config.pollIntervalMs ?? DEFAULT_DEPOSIT_POLL_INTERVAL_MS;
     return new DepositRelayer(sipaSyncer, depositSyncer, submitter, log, pollIntervalMs);
   }
 

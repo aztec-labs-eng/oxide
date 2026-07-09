@@ -82,7 +82,7 @@ ENV LANG=C.UTF-8 \
 # Copy the built, pruned workspace.
 COPY --from=builder /repo/yarn-project /repo/yarn-project
 
-# resolver-proof loads this circuit JSON at runtime from /repo/noir-projects/...
-COPY --from=builder /repo/noir-projects/resolver_circuit/target/resolver_circuit.json /repo/noir-projects/resolver_circuit/target/resolver_circuit.json
+# resolver-proof loads the pinned circuit JSON at runtime from /repo/noir-projects/...
+COPY --from=builder /repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json /repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json
 
 CMD ["node", "resolver-service/dest/main.js"]

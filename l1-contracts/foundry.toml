@@ -50,7 +50,7 @@ remappings = [
 ]
 fs_permissions = [
   { access = "read", path = "./test/fixtures" },
-  # DeployPortal.s.sol writes its address manifest here for the orchestrator to read back.
+  # DeployOxide.s.sol writes its address manifest here for the orchestrator to read back.
   { access = "write", path = "./out" },
 ]
 
@@ -73,5 +73,6 @@ tab_width = 2
 wrap_comments = true
 number_underscore = "thousands"
 override_spacing = false
-# Skip auto-generated sources.
-ignore = ["**/generated/**/*.sol"]
+# Skip auto-generated sources (pinned/ holds a bb-emitted verifier too — see
+# noir-projects/resolver_circuit/repin.sh).
+ignore = ["**/generated/**/*.sol", "**/pinned/**/*.sol"]

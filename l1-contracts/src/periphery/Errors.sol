@@ -88,4 +88,5 @@ library Errors {
   error SubsidyManager__UnauthorizedPool();
   error SubsidyManager__WrongPortal();
   error SubsidyManager__WrongToken();
+  error SubsidyManager__FeedWithoutCode();
 }

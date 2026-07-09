@@ -11,25 +11,26 @@ import { VersionState } from '../../lib/state.js';
 import type { StepOpts } from '../cli_args.js';
 import { chainGuard } from '../guards.js';
 import { importDeployerKeystore } from '../keystore.js';
-import { resolveAztecWiring } from '../resolve_aztec_wiring.js';
+import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
 
 /**
  * The `01-l1` step — one version's L1 tuple. Deploy its refund verifiers + OxidePortal in forge
- * (DeployPortal.s.sol), then record their addresses in version SSM.
+ * (DeployOxide.s.sol), then record their addresses in version SSM.
  *
  * The TS owns input resolution (shared L1 handles + the version's seed inputs + secrets, all from
- * `VersionState`), the Aztec-wiring discovery, the chain + funding guards, and the state writes.
+ * `VersionState`), the Aztec-deployment discovery, the chain + funding guards, and the state writes.
  * forge owns the broadcast and writes a typed address manifest this reads back — no console grepping.
  *
  * Idempotent on `portal`: a no-op once set, unless --force. Broadcast and explorer verification are
  * decoupled: the SSM write happens right after a successful broadcast, so a flaky verify never loses
- * the deployed addresses.
+ * the deployed addresses, and `--verify` re-runs explorer verification alone from the recorded
+ * addresses, with no broadcast.
  */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
-const FORGE_SCRIPT = 'script/DeployPortal.s.sol:DeployPortal';
-/** Where DeployPortal.s.sol writes its address manifest (relative to L1_DIR). */
+const FORGE_SCRIPT = 'script/DeployOxide.s.sol:DeployOxide';
+/** Where DeployOxide.s.sol writes its address manifest (relative to L1_DIR). */
 const MANIFEST_REL = 'out/oxide-deploy-manifest.json';
 
 interface DeployManifest {
@@ -56,9 +57,15 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   const state = VersionState.forEnv(env, version);
 
+  if (process.argv.includes('--verify')) {
+    ensureBuilt();
+    await verifyRecorded(state, version);
+    return;
+  }
+
   if (!force && !plan && (await state.hasPortal())) {
     console.log(`Portal for '${version}' already deployed: ${await state.getPortal()}`);
-    console.log('Re-deploy with --force.');
+    console.log('Re-deploy with --force, or re-run explorer verification with --verify.');
     return;
   }
 
@@ -76,15 +83,15 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.etherscanApiKey(),
   ]);
 
-  // Discover the Aztec wiring from the version's node (enforces the rollup-version pin if set).
-  const wiring = await resolveAztecWiring(aztecNodeUrl, pin || undefined);
+  // Discover the Aztec deployment from the version's node (enforces the rollup-version pin if set).
+  const aztecDeployment = await resolveAztecDeployment(aztecNodeUrl, pin || undefined);
 
   // Chain-id guard against the L1 RPC we'll broadcast to.
   await chainGuard(state, l1RpcUrl);
 
   console.error(
     `Resolved L1 inputs for '${version}': chain=${chainId} token=${token} cert=${certManager} ` +
-      `validator=${nitroValidator} rollupVer=${wiring.rollupVersion}${pin ? ' (pinned)' : ''}`,
+      `validator=${nitroValidator} rollupVer=${aztecDeployment.rollupVersion}${pin ? ' (pinned)' : ''}`,
   );
 
   const forgeEnv: NodeJS.ProcessEnv = {
@@ -93,11 +100,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     OXIDE_TOKEN: token,
     OXIDE_CERT_MANAGER: certManager,
     OXIDE_NITRO_VALIDATOR: nitroValidator,
-    OXIDE_INBOX: wiring.inbox,
-    OXIDE_OUTBOX: wiring.outbox,
-    OXIDE_ROLLUP: wiring.rollup,
-    OXIDE_REGISTRY: wiring.registry,
-    OXIDE_ROLLUP_VERSION: wiring.rollupVersion,
+    OXIDE_REGISTRY: aztecDeployment.registry,
+    OXIDE_ROLLUP_VERSION: aztecDeployment.rollupVersion,
     OXIDE_MANIFEST_PATH: MANIFEST_REL,
   };
   if (etherscanKey) {
@@ -112,7 +116,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       stdio: 'inherit',
     });
     console.error(
-      '--plan: would broadcast DeployPortal, then record portal + verifiers + wiring. No txs, no SSM writes.',
+      '--plan: would broadcast DeployOxide, then record portal + verifiers + aztec deployment. No txs, no SSM writes.',
     );
     return;
   }
@@ -168,9 +172,9 @@ export async function run(opts?: StepOpts): Promise<void> {
       frozenDeposit: manifest.frozenDeposit,
       unprocessedDeposit: manifest.unprocessedDeposit,
     });
-    // Cache the resolved Aztec wiring the portal was bound to, so later steps read the rollup version
+    // Cache the resolved Aztec deployment the portal was bound to, so later steps read the rollup version
     // from here rather than re-resolving and risking mid-deploy drift.
-    await state.setAztecWiring(wiring);
+    await state.setAztecDeployment(aztecDeployment);
 
     console.error(
       `\nL1 tuple deployed for '${version}': portal=${manifest.portal} ` +
@@ -221,16 +225,48 @@ function readManifest(): DeployManifest {
   return parsed as DeployManifest;
 }
 
-/** Best-effort explorer verification — non-fatal; re-run the step to retry. */
-function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest: DeployManifest): void {
-  console.error('== Verify (best-effort; re-run this step to retry) ==');
-  const targets: Array<[string, string]> = [
-    [manifest.portal, 'src/core/OxidePortal.sol:OxidePortal'],
-    [manifest.frozenNotes, 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
-    [manifest.frozenDeposit, 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],
-    [manifest.unprocessedDeposit, 'src/generated/UnprocessedDepositRefundVerifier.sol:HonkVerifier'],
+/** Verify-only mode: explorer verification of the version's recorded addresses, no broadcast. */
+async function verifyRecorded(state: VersionState, version: string): Promise<void> {
+  const [chainId, l1RpcUrl, etherscanKey, portal, pool, subsidyManager, verifiers] = await Promise.all([
+    state.chainId(),
+    state.l1RpcUrl(),
+    state.etherscanApiKey(),
+    state.getPortal(),
+    state.getPool(),
+    state.getSubsidyManager(),
+    state.getVerifiers(),
+  ]);
+  if (!portal) {
+    throw new Error(`no portal recorded for '${version}' — deploy first.`);
+  }
+  if (chainId === '31337') {
+    console.error('Local dev chain — nothing to verify.');
+    return;
+  }
+  if (!etherscanKey) {
+    throw new Error('no Etherscan API key (secret oxide/<env>/etherscan-api-key).');
+  }
+  const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
+  verifyContracts(forgeEnv, chainId, { portal, pool, subsidyManager, ...verifiers });
+}
+
+/** Best-effort explorer verification — non-fatal; re-run with --verify to retry. */
+function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest: Partial<DeployManifest>): void {
+  console.error('== Verify (best-effort; re-run with --verify to retry) ==');
+  const targets: Array<[keyof DeployManifest, string]> = [
+    ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
+    ['pool', 'src/periphery/Pool.sol:Pool'],
+    ['subsidyManager', 'src/periphery/SubsidyManager.sol:SubsidyManager'],
+    ['frozenNotes', 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
+    ['frozenDeposit', 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],
+    ['unprocessedDeposit', 'src/generated/UnprocessedDepositRefundVerifier.sol:HonkVerifier'],
   ];
-  for (const [address, contract] of targets) {
+  for (const [field, contract] of targets) {
+    const address = manifest[field];
+    if (!address) {
+      console.error(`  NOTE: no ${field} recorded — skipping.`);
+      continue;
+    }
     try {
       execFileSync(
         'forge',

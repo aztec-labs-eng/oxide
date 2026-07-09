@@ -72,7 +72,7 @@ abstract contract RegistryTestBase is Test {
 
     verifier = new MockVerifier();
     depositPool = new MockDepositPool(ROLLUP_VERSION);
-    depositFeeStore = new DepositFeeStore(resolverAddr);
+    depositFeeStore = new DepositFeeStore();
     registry = new Registry(verifier, domainOwner);
   }
 

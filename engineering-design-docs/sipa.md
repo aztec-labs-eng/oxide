@@ -60,7 +60,7 @@ struct Resolver {
     l2Address: bytes32, // L2 account the resolver broadcasts SIPA notes from
     url: string,
     depositPool: address, // Routes deposits into the per-token portals and pays relayer rewards
-    depositFeeStore: address, // Resolver-owned per-token deposit fee policy
+    depositFeeStore: address, // Store serving the flat protocol deposit fee
 }
 
 mapping(address => User) public users; // account address => User
@@ -210,18 +210,22 @@ The resolver can't possibly wait forever until a token transfer happens for the 
 
 Since there is a possible griefing vector, an entity passing as a sender exhausts all the nonces for a recipient on a given day, or just generating watching work for the resolver, the resolver rate limits per `(requester IP, recipient name)`, and MAX_NONCE should be carefully chosen to strike a balance between possibility of self discovery and avoiding griefing attacks.
 
-### Deposit pool
+### Pool
 
-The deposit pool is the Atlatl `Pool`, the same L1 contract that coordinates tipped withdrawals and prover claims (see [tipped_withdrawal.md](./tipped_withdrawal.md)), exposing an additional deposit entry point. It routes swept funds into the L2 portals through the same per-token portal registry it uses for withdrawals, so a portal is registered once and serves deposits, withdrawals, and prover claims alike. The pool is pinned to a single rollup version.
+A pool is a contract that coordinates tipped withdrawals and prover claims (see [tipped_withdrawal.md](./tipped_withdrawal.md)) as well as incentivized deposits (incentivizes relayers to relay deposits).
 
-Deposit fee policy is separate from the pool. Each resolver entry points at a resolver-owned `DepositFeeStore`; SIPAs created through that resolver keep the store address as an immutable constructor argument, and the resolver updates per-token fees inside the store. Updating a fee therefore affects all SIPAs that point at that store, while replacing the resolver's store address only affects future resolutions and future SIPA addresses.
+The pool is pinned to a single rollup version.
 
-Relayer incentives are a sender-funded amount plus a subsidy-manager top-up, both paid to the worker:
+The deposit fee lives in a standalone `DepositFeeStore` contract.
+The fee in the contract is immutable and each SIPA has the contract's address pinned.
+A resolver replacing its store address affects only future resolutions and future SIPAs, never funds already sent.
+With this model the sender approves of the fee by sending funds to the SIPA.
+Hence resolver is considered to not have any power over the funds.
 
-- a **deposit fee** — a per-token amount the pool reads from the SIPA's `DepositFeeStore`, deducts from the swept balance, and pays in full to the relayer that submits the sweep. It is the sender's flat cost of depositing and the relayer's base reward. Senders have no fee parameter of their own; the fee is resolver policy, and a sender's only action is transferring tokens to the deposit address.
-- a **subsidy** — an extra reward the relayer receives on top of the fee, decided by a **subsidy manager** the relayer selects for the sweep. The pool asks the manager how much to add via a `depositSubsidy` query and then has it release that amount to the relayer; the manager owns the subsidy policy and budget.
+Relayer incentives are paid for by the sender from the transferred `amount` (fixed deposit fee) and a subsidy.
+The subsidy is computed based on gas price, estimated gas costs and a Chainlink eth/usd price and the goal for it is to have relaying be "almost always" profitable while having the sender pay a fixed fee.
 
-A store that sets fee = 0 makes depositing free for senders and leaves the entire relayer reward to the subsidy manager. The relayer decides whether `fee + subsidy` covers its submission cost by simulating the sweep before sending it.
+For more details on how the subsidy is computed see `depositSubsidy` function of [`SubsidyManager`](../l1-contracts/src/periphery/SubsidyManager.sol).
 
 A SIPA contract hands its entire balance to the pool's `tippedDeposit`:
 
@@ -245,7 +249,6 @@ interface IDepositPool {
 
 interface IDepositFeeStore {
     function depositFee(address token) external view returns (uint256);
-    function setDepositFee(address token, uint256 fee) external; // only resolver/owner
 }
 ```
 
@@ -479,7 +482,7 @@ Development of the SIPA contract to be used by the name registry.
 Needs to also consider:
 
 - Swapping tokens before portalling
-- The deposit pool and resolver-owned `DepositFeeStore`: per-token deposit fee, minimum relayer reward policy, the tip subsidy (probably syncing with the withdrawals team on the subsidy mechanism), and interfacing with the deposit portals
+- The deposit pool and `DepositFeeStore`: the flat deposit fee, the gas-priced tip subsidy, and interfacing with the deposit portals
 
 2-3 days
 

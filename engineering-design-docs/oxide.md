@@ -94,7 +94,7 @@ Since all these validations occur "after the fact", **this token is not composab
 The `OxidePortal` contract needs some initialization parameters:
 
 - A `Caps` configuration: global bucket cap and a refill rate. The per-tx amount cap is a fixed protocol constant, not a deploy parameter
-- It should be bound to a specific rollup version and L2 token address
+- Aztec L2 deployment
 - Auto-generated Honk verifiers for the refund circuits, one per refund flow
 
 Enclave approval happens on-chain. Each registration verifies a Nitro attestation end-to-end against the AWS Nitro root CA via the on-chain `NitroValidator` and `CertManager`, and only binds an enclave if its PCR0 has been allow-listed. The owner's role is bootstrap-only: they approve a set of PCR0s during deployment, then **renounce** the ability to approve any further PCR0. Once renounced, the set of acceptable enclave images is final.

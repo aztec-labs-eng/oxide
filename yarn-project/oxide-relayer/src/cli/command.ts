@@ -119,6 +119,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     resolverAllowlist,
     workerId: opts.workerId ?? `${process.pid}@${process.env.HOSTNAME ?? 'localhost'}`,
     leaseTtlMs: opts.leaseTtlMs!,
+    depositPollIntervalMs: opts.depositPollIntervalMs!,
     disableSubmission,
     depositSubmission,
     withdrawalSubsidyManager,

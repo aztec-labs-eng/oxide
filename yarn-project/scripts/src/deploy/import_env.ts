@@ -12,7 +12,7 @@ import { withVersionState } from './guards.js';
  *   deploy/deploy import --env staging --version v4 --from-env dev --from-profile oxide [--plan] [--force]
  *
  * What is copied: the shared L1 handles (cert-manager, nitro-validator, test-token-address) and the
- * version's contract addresses + seed inputs (portal, l2-token, verifiers, aztec-wiring,
+ * version's contract addresses + seed inputs (portal, l2-token, verifiers, aztec-deployment,
  * aztec-node-url, sponsored-fpc-address, rollup-version). What is not: pcr0, enclave-url, and the
  * L2 operator pair — those are bound to the target's own enclave host and are produced by its
  * 03-enclave / 04-register steps — and the relayer key: the target seeds its own (`seed
@@ -35,7 +35,7 @@ export const VERSION_IMPORT_KEYS = [
   'portal',
   'l2-token',
   'verifiers',
-  'aztec-wiring',
+  'aztec-deployment',
   SEED_INPUT_KEYS.aztecNodeUrl,
   SEED_INPUT_KEYS.sponsoredFpc,
   SEED_INPUT_KEYS.rollupVersion,

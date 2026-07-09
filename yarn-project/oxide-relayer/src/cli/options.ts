@@ -4,6 +4,7 @@ import { schemas } from '@aztec/foundation/schemas';
 
 import { type Command, InvalidArgumentError } from 'commander';
 
+import { DEFAULT_DEPOSIT_POLL_INTERVAL_MS } from '../deposits/deposit_relayer.js';
 import { DEFAULT_MULTICALL3_ADDRESS, RESOLVER_SCOPES, SIGNER_BACKENDS } from './config.js';
 
 const DEFAULT_SQLITE_PATH = '/data/oxide-relayer.sqlite3';
@@ -33,6 +34,7 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_RESOLVER_ALLOWLIST',
   'OXIDE_RELAYER_WORKER_ID',
   'OXIDE_RELAYER_LEASE_TTL_MS',
+  'OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS',
   'DISABLE_SUBMISSION',
   'OXIDE_RELAYER_SUBSIDY_MANAGER',
   'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
@@ -139,6 +141,13 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     env: 'OXIDE_RELAYER_LEASE_TTL_MS',
     defaultValue: DEFAULT_LEASE_TTL_MS,
     parseVal: value => parsePositiveInteger(value, 'lease TTL'),
+  },
+  {
+    flags: '--deposit-poll-interval-ms <ms>',
+    description: 'interval between deposit relayer poll cycles',
+    env: 'OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS',
+    defaultValue: DEFAULT_DEPOSIT_POLL_INTERVAL_MS,
+    parseVal: value => parsePositiveInteger(value, 'deposit poll interval'),
   },
   {
     flags: '--disable-submission [value]',
