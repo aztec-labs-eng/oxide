@@ -187,6 +187,59 @@ describe('VersionState L2 operator', () => {
   });
 });
 
+describe('VersionState shared L1 token + price feed', () => {
+  it('reads the canonical token-address', async () => {
+    const { st, ssm } = newState();
+    ssm.seed(st.l1Param('token-address'), '0xbold');
+    expect(await st.token()).toBe('0xbold');
+  });
+
+  it('falls back to the legacy test-token-address', async () => {
+    const { st, ssm } = newState();
+    ssm.seed(st.l1Param('test-token-address'), '0xtst');
+    expect(await st.token()).toBe('0xtst');
+  });
+
+  it('prefers the canonical key when both are set', async () => {
+    const { st, ssm } = newState();
+    ssm.seed(st.l1Param('token-address'), '0xbold');
+    ssm.seed(st.l1Param('test-token-address'), '0xtst');
+    expect(await st.token()).toBe('0xbold');
+  });
+
+  it('points at the shared L1 deploy when the token is missing', async () => {
+    const { st } = newState();
+    await expect(st.token()).rejects.toThrow(/shared-l1\.sh/);
+  });
+
+  it('reads the price feed and points at shared-l1.sh --price-feed when missing', async () => {
+    const { st, ssm } = newState();
+    await expect(st.priceFeed()).rejects.toThrow(/--price-feed/);
+    ssm.seed(st.l1Param('price-feed'), '0xfeed');
+    expect(await st.priceFeed()).toBe('0xfeed');
+  });
+});
+
+describe('VersionState fee-juice pending claim', () => {
+  const claim = { claimAmount: '100', claimSecret: '0x' + '1'.repeat(64), messageHash: '0xmsg', messageLeafIndex: '7' };
+
+  it('round-trips as a SecureString and clears', async () => {
+    const { st, ssm } = newState();
+    expect(await st.getFeeJuicePendingClaim()).toBeUndefined();
+    await st.setFeeJuicePendingClaim(claim);
+    expect(ssm.puts.find(p => p.name.endsWith('/fee-juice-pending-claim'))).toMatchObject({ type: 'SecureString' });
+    expect(await st.getFeeJuicePendingClaim()).toEqual(claim);
+    await st.clearFeeJuicePendingClaim();
+    expect(await st.getFeeJuicePendingClaim()).toBeUndefined();
+  });
+
+  it('rejects a stored blob missing claim fields', async () => {
+    const { st, ssm } = newState();
+    ssm.seed(st.versionParam('fee-juice-pending-claim'), JSON.stringify({ claimAmount: '100' }));
+    await expect(st.getFeeJuicePendingClaim()).rejects.toThrow(/missing claim fields/);
+  });
+});
+
 describe('VersionState required reads + deletes', () => {
   it('throws a pointed error on a missing required value', async () => {
     const { st } = newState();
@@ -337,6 +390,14 @@ describe('VersionState.readDeployment', () => {
     const { st, ssm } = newState('v9');
     seedOutputs(st, ssm);
     await expect(st.readDeployment()).rejects.toThrow(/--relayer-key/);
+  });
+
+  it('omits relayerAddress when the env profile has no relayer', async () => {
+    const { st, ssm } = newState('v9');
+    seedOutputs(st, ssm);
+    const tuple = await st.readDeployment({ requireRelayer: false });
+    expect(tuple.portal).toBe('0xportal');
+    expect('relayerAddress' in tuple).toBe(false);
   });
 });
 

@@ -18,6 +18,11 @@ on:
         description: "Target env (selects the GitHub Environment + /oxide/<env>/* state)"
         required: true
         type: choice
+        # prod is deliberately NOT offered here: a mainnet deploy is laptop-only (typed chain-1
+        # confirmation, irreversible ownership renounce, out-of-band $AZTEC + BOLD funding, long
+        # waits). Runbook order: infra bootstrap (prod.tfvars) → seed-secrets.sh → shared-l1.sh
+        # (--token-address BOLD --price-feed …) → deploy/deploy-env --env prod →
+        # deploy/deploy seed --env prod → deploy/deploy --env prod.
         options:
           - dev
           - staging

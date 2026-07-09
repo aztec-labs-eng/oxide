@@ -29,6 +29,7 @@ import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@generated/Unpro
 contract DeployOxide is Script {
   /**
    * @notice Deploys the version-independent contracts every oxide version's portal references.
+   *         OXIDE_DEPLOY_TOKEN=false skips the TestERC20 (envs binding to a seeded mainnet ERC20).
    */
   function deployVersionIndependentContracts()
     external
@@ -39,13 +40,14 @@ contract DeployOxide is Script {
     // Read inside the broadcast so msg.sender resolves to the --sender EOA, not forge's keyless default.
     address owner = vm.envOr("OXIDE_OWNER", msg.sender);
 
-    TestERC20 t = new TestERC20("Test", "TST", owner);
+    if (vm.envOr("OXIDE_DEPLOY_TOKEN", true)) {
+      token = address(new TestERC20("Test", "TST", owner));
+    }
     CertManager cm = new CertManager();
     NitroValidator nv = new NitroValidator(ICertManager(address(cm)));
 
     vm.stopBroadcast();
 
-    token = address(t);
     certManager = address(cm);
     nitroValidator = address(nv);
   }
@@ -117,6 +119,12 @@ contract DeployOxide is Script {
       i.globalLimit
     );
     SubsidyManager subsidyManagerContract = new SubsidyManager(i.owner, address(portal), i.priceFeed);
+    // Set atomically with the deploy so the relayer's profitability floor is live from block one.
+    // Defaults: 0.1 USD min relayer profit / 0.5 USD max subsidy (18-dec USD).
+    subsidyManagerContract.setDepositConfig(
+      uint128(vm.envOr("OXIDE_DEPOSIT_MIN_PROFIT", uint256(0.1e18))),
+      uint128(vm.envOr("OXIDE_DEPOSIT_MAX", uint256(0.5e18)))
+    );
 
     poolContract.registerPortal(ITippedPortal(address(portal)));
 

@@ -260,6 +260,32 @@ export async function updateResolverDepositPool(
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
+/// Current `Registry.domainOwner` — the EOA whose EIP-712 signature authorizes name claims.
+export async function readDomainOwner(publicClient: PublicClient, registry: Address): Promise<Address> {
+  return (await publicClient.readContract({
+    address: registry,
+    abi: RegistryAbi,
+    functionName: 'domainOwner',
+    args: [],
+  } as any)) as Address;
+}
+
+/// Hand `Registry.domainOwner` to `newDomainOwner`; `walletClient` must sign as the current one.
+export async function transferDomainOwnership(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  registry: Address,
+  newDomainOwner: Address,
+): Promise<void> {
+  const hash = await walletClient.writeContract({
+    address: registry,
+    abi: RegistryAbi,
+    functionName: 'transferDomainOwnership',
+    args: [newDomainOwner],
+  } as any);
+  await publicClient.waitForTransactionReceipt({ hash });
+}
+
 /// Direct (non-account) signup. The Registry keys the record by `msg.sender`, so this registers
 /// whatever address `walletClient` signs with. Production users sign up through their account via a
 /// UserOp; this convenience path is for a wallet that is itself the identity.

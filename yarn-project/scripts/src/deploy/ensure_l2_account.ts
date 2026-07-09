@@ -1,9 +1,11 @@
 import { NO_FROM } from '@aztec/aztec.js/account';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
+import { type AccountManager, ContractInitializationStatus } from '@aztec/aztec.js/wallet';
 
 import * as accountStore from '../lib/account_store.js';
 import {
+  type DeployEnv,
   devL2OperatorParam,
   hydrateProcessEnvFor,
   isAwsEnv,
@@ -14,8 +16,11 @@ import {
   writeDevL2OperatorAccount,
 } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
-import { ensureAccountDeployed, setupContext } from '../lib/setup.js';
+import { profileFor } from '../lib/env_profile.js';
+import { type ScriptContext, ensureAccountDeployed, setupContext } from '../lib/setup.js';
+import { VersionState } from '../lib/state.js';
 import type { StepOpts } from './cli_args.js';
+import { ensureFeeJuice, feeJuiceBridgeAmount } from './fee_juice.js';
 
 /**
  * Idempotent L2 operator account provisioning, scoped to one version.
@@ -31,7 +36,8 @@ import type { StepOpts } from './cli_args.js';
  *
  * Flow:
  *   1. Read SSM. If both params are present, hydrate `.accounts/operator-<version>.json` and exit.
- *   2. If neither is present, generate a fresh keypair, deploy via SponsoredFPC, write both back to
+ *   2. If neither is present, generate a fresh keypair, deploy it (sponsored FPC, or bridged
+ *      fee-juice claim-and-pay on fee-juice envs), write both back to
  *      SSM (Overwrite=false), and persist the local alias for the same run's register step.
  *   3. Partial state (one param set) is a hard error — surfaces a bad manual edit instead of
  *      silently re-creating a divergent account.
@@ -43,12 +49,13 @@ import type { StepOpts } from './cli_args.js';
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   if (!isAwsEnv(env)) {
-    throw new Error(`ensure_l2_account: requires an AWS env (dev/staging), got --env ${env}.`);
+    throw new Error(`ensure_l2_account: requires an AWS env (dev/staging/prod), got --env ${env}.`);
   }
   const version = opts?.version ?? parseStringFlag(process.argv, 'version');
   if (!version) {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
+  const profile = profileFor(env);
   const alias = `operator-${version}`;
   const operatorParam = devL2OperatorParam(env, version);
 
@@ -75,9 +82,13 @@ export async function run(opts?: StepOpts): Promise<void> {
     // currently serves. A clean-room run rebuilds the rollup while the SSM pin survives, leaving the
     // cached operator un-deployed on the fresh chain — `register_enclave`'s L2 tx would then fail
     // private execution with `Failed to get a note`. Deploy it now if it is not already initialized.
-    const ctx = await setupContext();
+    const ctx = await setupContext({ feePayment: profile.feePayment, l1: profile.feePayment === 'fee-juice' });
     const account = await ctx.wallet.createSchnorrAccount(secret, salt);
-    await ensureAccountDeployed(alias, account, ctx.wallet, ctx.paymentMethod);
+    if (profile.feePayment === 'fee-juice') {
+      await deployAccountWithFeeJuice(env, version, ctx, alias, account);
+    } else {
+      await ensureAccountDeployed(alias, account, ctx.wallet, ctx.paymentMethod);
+    }
     return;
   }
 
@@ -100,7 +111,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     );
   }
 
-  const ctx = await setupContext();
+  const ctx = await setupContext({ feePayment: profile.feePayment, l1: profile.feePayment === 'fee-juice' });
 
   // Mirror getOrCreateAccount but capture the secret/salt so we can persist them to SSM. We can't
   // just call `getOrCreateAccount` because it only persists to `.accounts/` — and we need the
@@ -108,10 +119,15 @@ export async function run(opts?: StepOpts): Promise<void> {
   const secret = Fr.random();
   const salt = Fr.random();
   const account = await ctx.wallet.createSchnorrAccount(secret, salt);
-  console.log(`Generated ${alias} → ${account.address.toString()}, deploying (sponsored, real proof, ~10s)...`);
-  const deployMethod = await account.getDeployMethod();
-  const { receipt } = await deployMethod.send({ from: NO_FROM, fee: { paymentMethod: ctx.paymentMethod } });
-  console.log(`  ${alias} deploy tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
+  console.log(`Generated ${alias} → ${account.address.toString()}`);
+  if (profile.feePayment === 'fee-juice') {
+    await deployAccountWithFeeJuice(env, version, ctx, alias, account);
+  } else {
+    console.log(`  deploying (sponsored, real proof, ~10s)...`);
+    const deployMethod = await account.getDeployMethod();
+    const { receipt } = await deployMethod.send({ from: NO_FROM, fee: { paymentMethod: ctx.paymentMethod } });
+    console.log(`  ${alias} deploy tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
+  }
 
   // SSM PutParameter with Overwrite=false: if a concurrent runner already pinned a different
   // operator, this throws ParameterAlreadyExists and we surface the race instead of overwriting.
@@ -124,6 +140,36 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   accountStore.save(alias, secret, salt, account.address);
   console.log(`Persisted .accounts/${alias}.json`);
+}
+
+/**
+ * Fee-juice sibling of {@link ensureAccountDeployed}: bridge juice to the (possibly undeployed)
+ * account's public balance and deploy it claim-and-pay — the canonical fresh-account bootstrap on an
+ * env with no sponsored FPC. Idempotent on the account's initialization status; a resumed run picks
+ * the bridge back up from the persisted pending claim.
+ */
+async function deployAccountWithFeeJuice(
+  env: DeployEnv,
+  version: string,
+  ctx: ScriptContext,
+  alias: string,
+  account: AccountManager,
+): Promise<void> {
+  const { initializationStatus } = await ctx.wallet.getContractMetadata(account.address);
+  if (initializationStatus === ContractInitializationStatus.INITIALIZED) {
+    return;
+  }
+  const state = VersionState.forEnv(env, version);
+  const claimMethod = await ensureFeeJuice(state, ctx.node, ctx.l1Client, account.address, {
+    bridgeAmount: await feeJuiceBridgeAmount(state),
+  });
+  console.log(`  deploying ${alias} (fee juice${claimMethod ? ' claim-and-pay' : ''}, real proof, ~10s)...`);
+  const deployMethod = await account.getDeployMethod();
+  const { receipt } = await deployMethod.send({ from: NO_FROM, fee: { paymentMethod: claimMethod } });
+  console.log(`  ${alias} deploy tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
+  if (claimMethod) {
+    await state.clearFeeJuicePendingClaim();
+  }
 }
 
 runAsScript(import.meta.url, run);

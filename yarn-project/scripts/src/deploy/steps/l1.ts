@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { createPublicClient, http } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 
 import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
 import { runAsScript } from '../../lib/entrypoint.js';
@@ -50,7 +51,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const autoYes = process.argv.includes('--yes');
 
   if (!isAwsEnv(env)) {
-    throw new Error(`01-l1: requires an AWS env (dev/staging), got --env ${env}.`);
+    throw new Error(`01-l1: requires an AWS env (dev/staging/prod), got --env ${env}.`);
   }
   if (!version) {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
@@ -93,8 +94,8 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   console.error(
     `Resolved L1 inputs for '${version}': chain=${chainId} token=${token} cert=${certManager} ` +
-      `validator=${nitroValidator} priceFeed=${priceFeed} ` +
-      `rollupVer=${aztecDeployment.rollupVersion}${pin ? ' (pinned)' : ''}`,
+      `validator=${nitroValidator} priceFeed=${priceFeed} rollupVer=${aztecDeployment.rollupVersion}` +
+      `${pin ? ' (pinned)' : ''}`,
   );
 
   const forgeEnv: NodeJS.ProcessEnv = {
@@ -113,8 +114,11 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   if (plan) {
+    // Simulate as the real deployer so owner-only calls in the script (setDepositConfig) pass.
+    const deployer = privateKeyToAccount((await state.deployerKey()) as `0x${string}`).address;
+    forgeEnv.OXIDE_OWNER = process.env.OXIDE_OWNER ?? deployer;
     console.error('== Simulation (no broadcast) ==');
-    execFileSync('forge', ['script', FORGE_SCRIPT, '--rpc-url', 'l1'], {
+    execFileSync('forge', ['script', FORGE_SCRIPT, '--rpc-url', 'l1', '--sender', forgeEnv.OXIDE_OWNER], {
       cwd: L1_DIR,
       env: forgeEnv,
       stdio: 'inherit',

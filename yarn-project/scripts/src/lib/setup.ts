@@ -1,6 +1,7 @@
 import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
 import { NO_FROM } from '@aztec/aztec.js/account';
 import { Contract } from '@aztec/aztec.js/contracts';
+import type { FeePaymentMethod } from '@aztec/aztec.js/fee';
 import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode, NodeInfo } from '@aztec/aztec.js/node';
@@ -26,7 +27,9 @@ export interface ScriptContext {
   node: AztecNode;
   info: NodeInfo;
   wallet: EmbeddedWallet;
-  paymentMethod: SponsoredFeePaymentMethod;
+  /** Sponsored FPC payment on sponsored-fee envs; undefined on fee-juice envs, where senders pay
+   *  from their own fee-juice balance. */
+  paymentMethod: FeePaymentMethod | undefined;
   l1Client: ExtendedViemWalletClient;
   accounts: Record<string, AccountManager>;
   teeSigner: TeeSigner;
@@ -47,6 +50,9 @@ export interface SetupOptions {
   portal?: boolean;
   /** Register the L2 oxide-token contract with the wallet and expose it as `ctx.l2Token`. */
   l2Token?: boolean;
+  /** How L2 txs pay (the env profile's `feePayment`). `sponsored` (default) validates + registers
+   *  the pinned SponsoredFPC; `fee-juice` skips it and leaves `paymentMethod` undefined. */
+  feePayment?: 'sponsored' | 'fee-juice';
 }
 
 export async function setupContext(opts: SetupOptions = {}): Promise<ScriptContext> {
@@ -64,18 +70,21 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
     pxe: { proverEnabled: info.realProofs },
   });
 
-  const sponsoredFpcAddress = env.sponsoredFpcAddress();
-  const sponsoredFpcArtifact = loadContractArtifact(sponsoredFpcJson as NoirCompiledContract);
-  const localClass = await getContractClassFromArtifact(sponsoredFpcArtifact);
-  const onChainInstance = await node.getContract(sponsoredFpcAddress);
-  if (!onChainInstance) {
-    throw new Error(`SponsoredFPC instance not registered at ${sponsoredFpcAddress.toString()}`);
+  let paymentMethod: FeePaymentMethod | undefined;
+  if ((opts.feePayment ?? 'sponsored') === 'sponsored') {
+    const sponsoredFpcAddress = env.sponsoredFpcAddress();
+    const sponsoredFpcArtifact = loadContractArtifact(sponsoredFpcJson as NoirCompiledContract);
+    const localClass = await getContractClassFromArtifact(sponsoredFpcArtifact);
+    const onChainInstance = await node.getContract(sponsoredFpcAddress);
+    if (!onChainInstance) {
+      throw new Error(`SponsoredFPC instance not registered at ${sponsoredFpcAddress.toString()}`);
+    }
+    if (!onChainInstance.currentContractClassId.equals(localClass.id)) {
+      throw new Error('Pinned SponsoredFPC artifact class id does not match on-chain class id.');
+    }
+    await wallet.registerContract(onChainInstance, sponsoredFpcArtifact);
+    paymentMethod = new SponsoredFeePaymentMethod(sponsoredFpcAddress);
   }
-  if (!onChainInstance.currentContractClassId.equals(localClass.id)) {
-    throw new Error('Pinned SponsoredFPC artifact class id does not match on-chain class id.');
-  }
-  await wallet.registerContract(onChainInstance, sponsoredFpcArtifact);
-  const paymentMethod = new SponsoredFeePaymentMethod(sponsoredFpcAddress);
 
   const accounts: Record<string, AccountManager> = {};
   for (const alias of opts.aliases ?? []) {
@@ -150,7 +159,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
 }
 
 /**
- * Deploy a Schnorr account on the live rollup via the sponsored fee, but only when it is not already
+ * Deploy a Schnorr account on the live rollup, but only when it is not already
  * initialized there. The `.accounts/` store and SSM cache hold key material — a persisted keypair does
  * not imply the account contract is live on the rollup the node currently serves. A clean-room run
  * rebuilds anvil and the rollup while those caches survive, so an account deployed against the prior
@@ -158,18 +167,21 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
  * reads) never ran on the fresh rollup. Sending any tx from it then fails private execution with
  * `Failed to get a note`. Gating on `getContractMetadata().initializationStatus` keeps provisioning
  * idempotent against the live rollup: deploy when UNINITIALIZED, no-op when already INITIALIZED.
+ *
+ * An undefined `paymentMethod` pays from the account's own fee-juice balance — only valid for an
+ * account that already holds bridged juice (fee-juice envs claim-and-pay at first deploy instead).
  */
 export async function ensureAccountDeployed(
   alias: string,
   account: AccountManager,
   wallet: EmbeddedWallet,
-  paymentMethod: SponsoredFeePaymentMethod,
+  paymentMethod: FeePaymentMethod | undefined,
 ): Promise<void> {
   const { initializationStatus } = await wallet.getContractMetadata(account.address);
   if (initializationStatus === ContractInitializationStatus.INITIALIZED) {
     return;
   }
-  console.log(`  ${alias} not initialized on the live rollup; deploying (sponsored, real proof, ~10s)...`);
+  console.log(`  ${alias} not initialized on the live rollup; deploying (real proof, ~10s)...`);
   const deployMethod = await account.getDeployMethod();
   const { receipt } = await deployMethod.send({ from: NO_FROM, fee: { paymentMethod } });
   console.log(`  ${alias} deploy tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
@@ -183,7 +195,7 @@ export async function ensureAccountDeployed(
 export async function getOrCreateAccount(
   alias: string,
   wallet: EmbeddedWallet,
-  paymentMethod: SponsoredFeePaymentMethod,
+  paymentMethod: FeePaymentMethod | undefined,
 ): Promise<AccountManager> {
   if (accountStore.exists(alias)) {
     const stored = accountStore.load(alias);

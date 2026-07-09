@@ -12,6 +12,11 @@
 # does not already exist — it accumulates per-version deploy data and must never
 # be clobbered.
 #
+# ENV_NAME=prod needs only the subset its deploy uses — deployer key, L1 RPC URL,
+# Etherscan key, domain-owner key, resolver-record-owner key, resolver-circuit
+# key — skip the Pimlico/paymaster/bundler prompts (prod provisions no ERC-4337
+# stack) and the resolver L2 account (no first-party resolver service).
+#
 # Usage:
 #   AWS_PROFILE=oxide scripts/seed-secrets.sh
 #

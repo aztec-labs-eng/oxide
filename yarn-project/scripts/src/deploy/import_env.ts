@@ -11,9 +11,9 @@ import { withVersionState } from './guards.js';
  *
  *   deploy/deploy import --env staging --version v4 --from-env dev --from-profile oxide [--plan] [--force]
  *
- * What is copied: the shared L1 handles (cert-manager, nitro-validator, test-token-address) and the
+ * What is copied: the shared L1 handles (cert-manager, nitro-validator, the token address, price-feed) and the
  * version's contract addresses + seed inputs (portal, l2-token, verifiers, aztec-deployment,
- * aztec-node-url, sponsored-fpc-address, price-feed, rollup-version). What is not: pcr0, enclave-url, and the
+ * aztec-node-url, sponsored-fpc-address, rollup-version). What is not: pcr0, enclave-url, and the
  * L2 operator pair — those are bound to the target's own enclave host and are produced by its
  * 03-enclave / 04-register steps — and the relayer key: the target seeds its own (`seed
  * --relayer-key`), because both envs' relayers can run at once and sharing a signer would race on
@@ -26,11 +26,20 @@ import { withVersionState } from './guards.js';
  * skipped; differing target values refuse to be clobbered without `--force`.
  */
 
-/** l1Param keys copied verbatim (chain-id is asserted, not copied). */
-export const L1_IMPORT_KEYS = ['cert-manager', 'nitro-validator', 'test-token-address'] as const;
+/** l1Param keys copied verbatim (chain-id is asserted, not copied). The token keys and `price-feed`
+ * are individually optional — envs deployed before the `token-address` rename carry only the legacy
+ * `test-token-address`, prod carries only `token-address` — but the source must have at least one
+ * token key. */
+export const L1_IMPORT_KEYS = [
+  'cert-manager',
+  'nitro-validator',
+  'test-token-address',
+  'token-address',
+  'price-feed',
+] as const;
 
 /** versionParam keys copied verbatim: the L1/L2 deploy outputs plus the seed inputs. Only
- * rollup-version and price-feed may be absent on the source (price-feed: versions seeded before it existed). */
+ * rollup-version may be absent on the source. */
 export const VERSION_IMPORT_KEYS = [
   'portal',
   'l2-token',
@@ -38,11 +47,15 @@ export const VERSION_IMPORT_KEYS = [
   'aztec-deployment',
   SEED_INPUT_KEYS.aztecNodeUrl,
   SEED_INPUT_KEYS.sponsoredFpc,
-  SEED_INPUT_KEYS.priceFeed,
   SEED_INPUT_KEYS.rollupVersion,
 ] as const;
 
-const OPTIONAL_KEYS: ReadonlySet<string> = new Set([SEED_INPUT_KEYS.rollupVersion, SEED_INPUT_KEYS.priceFeed]);
+const OPTIONAL_KEYS: ReadonlySet<string> = new Set([
+  SEED_INPUT_KEYS.rollupVersion,
+  'test-token-address',
+  'token-address',
+  'price-feed',
+]);
 
 export interface ImportItem {
   /** 'l1' params land under /oxide/<env>/l1/, 'version' params under /oxide/<env>/versions/<v>/. */
@@ -78,10 +91,15 @@ export async function planImport(source: VersionState, target: VersionState): Pr
   for (const key of L1_IMPORT_KEYS) {
     const [value, current] = await Promise.all([source.optionalL1(key), target.optionalL1(key)]);
     if (!value) {
-      missing.push(source.l1Param(key));
+      if (!OPTIONAL_KEYS.has(key)) {
+        missing.push(source.l1Param(key));
+      }
       continue;
     }
     items.push(toItem('l1', key, value, current));
+  }
+  if (!items.some(i => i.scope === 'l1' && (i.key === 'token-address' || i.key === 'test-token-address'))) {
+    missing.push(source.l1Param('token-address'));
   }
 
   for (const key of VERSION_IMPORT_KEYS) {

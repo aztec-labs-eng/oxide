@@ -34,7 +34,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const force = opts?.force ?? process.argv.includes('--force');
 
   if (!isAwsEnv(env)) {
-    throw new Error(`03-enclave: requires an AWS env (dev/staging), got --env ${env}.`);
+    throw new Error(`03-enclave: requires an AWS env (dev/staging/prod), got --env ${env}.`);
   }
   if (!version) {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);

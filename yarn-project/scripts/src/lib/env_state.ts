@@ -132,9 +132,16 @@ export class EnvState {
   chainId(): Promise<string> {
     return this.getRequiredShared(this.l1Param('chain-id'));
   }
-  /** Shared test token, the default SIPA deposit asset the resolver watches. */
-  token(): Promise<string> {
-    return this.getRequiredShared(this.l1Param('test-token-address'));
+  /** Shared bridge underlying, the default SIPA deposit asset the resolver watches. `token-address`
+   *  is the canonical key; `test-token-address` is the legacy fallback older envs still carry. */
+  async token(): Promise<string> {
+    const value =
+      (await this.getOptional(this.l1Param('token-address'))) ??
+      (await this.getOptional(this.l1Param('test-token-address')));
+    if (!value) {
+      throw new Error(`missing shared handle ${this.l1Param('token-address')} — run the shared L1 deploy first.`);
+    }
+    return value;
   }
   /** Shared L1 CertManager / NitroValidator every version's portal binds its attestation checks to. */
   certManager(): Promise<string> {
@@ -184,6 +191,11 @@ export class EnvState {
   /** Public base URL of the account service (the host's EIP). */
   accountServiceUrl(): Promise<string | undefined> {
     return this.getOptional(this.sharedParam('account-service-url'));
+  }
+  /** Optional multisig `Registry.domainOwner` is handed to after the resolver signup. Seeded
+   *  manually on envs whose domain ownership must not stay on the hot signing EOA. */
+  getDomainOwnerMultisig(): Promise<string | undefined> {
+    return this.getOptional(this.sharedParam('domain-owner-multisig'));
   }
 
   // ── ENS config (set at seed time) ─────────────────────────────────────────────
