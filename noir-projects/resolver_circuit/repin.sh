@@ -3,7 +3,7 @@
 # generation and deployment must keep using the exact circuit + vk + verifier that Registry was deployed with,
 # independent of what the current toolchain builds. The committed pin:
 #   pinned/resolver_circuit.json                         — compiled circuit (abi + bytecode; debug info stripped)
-#   pinned/vk, pinned/vk_hash                            — EVM-targeted UltraHonk keccak vk
+#   pinned/vk                                            — EVM-targeted UltraHonk keccak vk
 #   l1-contracts/src/pinned/PinnedResolverVerifier.sol   — Solidity verifier emitted from that vk
 #
 # The regular build keeps producing fresh (untracked) artifacts under target/ and
@@ -49,7 +49,7 @@ write_vk() { mkdir -p "$2" && jq -r '.bytecode' "$1" | base64 -d | gunzip | bb w
 write_verifier() { bb write_solidity_verifier --scheme ultra_honk -k "$1" -o "$2"; }
 
 require_built() {
-  for f in "target/$PKG.json" target/keys/vk target/keys/vk_hash "$BUILT_VERIFIER"; do
+  for f in "target/$PKG.json" target/keys/vk "$BUILT_VERIFIER"; do
     [ -f "$f" ] || {
       echo "missing $f — build first: ./noir-projects/bootstrap.sh $PKG && ./l1-contracts/bootstrap.sh generate" >&2
       exit 1
@@ -62,7 +62,7 @@ repin() {
   mkdir -p "$PINNED"
   # Strip debug_symbols + file_map: not needed to prove, and they embed environment-specific paths.
   jq '{noir_version, hash, abi, bytecode}' "target/$PKG.json" >"$PINNED/$PKG.json"
-  cp target/keys/vk target/keys/vk_hash "$PINNED/"
+  cp target/keys/vk "$PINNED/"
   cp "$BUILT_VERIFIER" "$PINNED_VERIFIER"
   echo "Repinned $PKG from the built artifacts (noirc $(jq -r '.noir_version' "$PINNED/$PKG.json"))."
   echo "If the pin changed, the deployed Registry will reject new proofs until a new verifier + Registry ship."
@@ -77,7 +77,7 @@ check() {
   trap 'rm -rf "$tmp"' EXIT
 
   write_vk "$PINNED/$PKG.json" "$tmp"
-  cmp -s "$PINNED/vk" "$tmp/vk" && cmp -s "$PINNED/vk_hash" "$tmp/vk_hash" || {
+  cmp -s "$PINNED/vk" "$tmp/vk" || {
     echo "FAIL: pinned vk does not reproduce from the pinned bytecode with @aztec/bb.js $BB_VERSION" >&2
     echo "      (resolver-proof's dependency). The pin and the prover must move together: repin with a matching" >&2
     echo "      toolchain or fix resolver-proof's @aztec/bb.js version. Repinning implies a new Registry deployment." >&2
