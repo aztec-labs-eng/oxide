@@ -186,9 +186,7 @@ async function main() {
     console.log('Pinned SponsoredFPC already funded — nothing to do.');
   } else {
     if (fpcBridgeAmount === undefined) {
-      throw new Error(
-        'Pinned FPC needs funding but --fpc-bridge-amount <fee-juice base units> was not provided.',
-      );
+      throw new Error('Pinned FPC needs funding but --fpc-bridge-amount <fee-juice base units> was not provided.');
     }
     const l1Remaining = await portal.getTokenManager().getL1TokenBalance(l1Client.account.address);
     if (l1Remaining < fpcBridgeAmount) {
