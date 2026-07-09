@@ -90,7 +90,7 @@ describe('e2e_deposit_relayer_submission', () => {
       const chainId = BigInt(l1Client.chain.id);
       const l1RpcUrl = getL1RpcUrl(rollupSetup);
       const relayerPrivateKeyEnvVar = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
-      const relayerPrivateKey = getL1PrivateKey(1);
+      const relayerPrivateKey = getL1PrivateKey(9);
 
       await deployMulticall3(l1Client, logger);
       await expectContractCode(l1Client, DEFAULT_MULTICALL3_ADDRESS as Address);

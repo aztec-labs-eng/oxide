@@ -1448,6 +1448,22 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@aztec/bb.js@npm:4.3.0":
+  version: 4.3.0
+  resolution: "@aztec/bb.js@npm:4.3.0"
+  dependencies:
+    comlink: "npm:^4.4.1"
+    commander: "npm:^12.1.0"
+    idb-keyval: "npm:^6.2.1"
+    msgpackr: "npm:^1.11.2"
+    pako: "npm:^2.1.0"
+    tslib: "npm:^2.4.0"
+  bin:
+    bb: dest/node/bin/index.js
+  checksum: 10c0/d0bd81f52c3356ed6f0108c1b29c9b6e33ee3c157bfc069a2ff03d3fdcbeafaf1cd118d4c9cc44006839a414148f290463489a62130c8c81bd52068743c00fc9
+  languageName: node
+  linkType: hard
+
 "@aztec/bb.js@npm:5.0.0-nightly.20260708":
   version: 5.0.0-nightly.20260708
   resolution: "@aztec/bb.js@npm:5.0.0-nightly.20260708"
@@ -1850,6 +1866,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@aztec/noir-acvm_js@npm:4.3.0":
+  version: 4.3.0
+  resolution: "@aztec/noir-acvm_js@npm:4.3.0"
+  checksum: 10c0/f83368858676ebd861be83a8e5afd223bc55ac84684f001aa58ca890747bcd529f198a296f462b1e2f08be70db829499a118d9010e6691b0301a99e48fe3f033
+  languageName: node
+  linkType: hard
+
 "@aztec/noir-acvm_js@npm:5.0.0-nightly.20260708":
   version: 5.0.0-nightly.20260708
   resolution: "@aztec/noir-acvm_js@npm:5.0.0-nightly.20260708"
@@ -1880,6 +1903,18 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@aztec/noir-noir_js@npm:4.3.0":
+  version: 4.3.0
+  resolution: "@aztec/noir-noir_js@npm:4.3.0"
+  dependencies:
+    "@aztec/noir-acvm_js": "npm:4.3.0"
+    "@aztec/noir-noirc_abi": "npm:4.3.0"
+    "@aztec/noir-types": "npm:4.3.0"
+    pako: "npm:^2.1.0"
+  checksum: 10c0/c22a1083feb180abfabb256b1b3467d8250d2925e1f486571c2d3402b99881c4affdb66450c96698f35c4c18fc78f960dde678dc0d5e9603ff4e4249ea10f47c
+  languageName: node
+  linkType: hard
+
 "@aztec/noir-noir_js@npm:5.0.0-nightly.20260708":
   version: 5.0.0-nightly.20260708
   resolution: "@aztec/noir-noir_js@npm:5.0.0-nightly.20260708"
@@ -1889,6 +1924,15 @@ __metadata:
     "@aztec/noir-types": "npm:5.0.0-nightly.20260708"
     pako: "npm:^2.1.0"
   checksum: 10c0/3d906a2e3fc31e7341deeaa77df2c678afd773dd4e38a36f33152771a0d10ceeb0f3500eda4dc0968c847beae8b1d2fb0823f64634122c47ff5c6f137557da32
+  languageName: node
+  linkType: hard
+
+"@aztec/noir-noirc_abi@npm:4.3.0":
+  version: 4.3.0
+  resolution: "@aztec/noir-noirc_abi@npm:4.3.0"
+  dependencies:
+    "@aztec/noir-types": "npm:4.3.0"
+  checksum: 10c0/7e14c96092edbb353148a8ef765a9e3c5c592c3731eb08299865fb83fb21ae55e3448590b815ec87cdf247840d81d83d3e3470057cb6c22ddb0a3f2a33d5c3c9
   languageName: node
   linkType: hard
 
@@ -1926,6 +1970,13 @@ __metadata:
     "@aztec/aztec.js": "npm:5.0.0-nightly.20260708"
     tslib: "npm:^2.4.0"
   checksum: 10c0/af3b0167cdd024b40f7e23d7b6394c5c9b19ca6cd0369e8e9dc843691fe4526d34732f5b75076a154ecf8cf8e8e9d1b1d5d5c03fbae4bdcacb810631bd0afe0c
+  languageName: node
+  linkType: hard
+
+"@aztec/noir-types@npm:4.3.0":
+  version: 4.3.0
+  resolution: "@aztec/noir-types@npm:4.3.0"
+  checksum: 10c0/b4d7047f1257565c8d9dd0871c8f6be178f120d929ac28f2c276c144390485de7a0702a98349149832f9ea42e3d8503541af879d2d9d515de3782ad60013bf1f
   languageName: node
   linkType: hard
 
@@ -5398,9 +5449,9 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/resolver-proof@workspace:resolver-proof"
   dependencies:
-    "@aztec/bb.js": "npm:5.0.0-nightly.20260708"
+    "@aztec/bb.js": "npm:4.3.0"
     "@aztec/foundation": "npm:5.0.0-nightly.20260708"
-    "@aztec/noir-noir_js": "npm:5.0.0-nightly.20260708"
+    "@aztec/noir-noir_js": "npm:4.3.0"
     "@aztec/stdlib": "npm:5.0.0-nightly.20260708"
     "@oxide/resolver-lib": "workspace:^"
     "@types/node": "npm:^22.15.17"

@@ -50,9 +50,8 @@ const TARGETS = {
   // co-located in the same .sol file. The Solidity compiler emits the library as a separately
   // deployable contract and leaves a `__$<hash>$__` placeholder in the verifier bytecode that must
   // be replaced with the library's deployment address before sending the verifier deploy tx.
-  // The libraries (one per verifier, incl. ResolverRelationsLib below) are compiled from textually
-  // identical sources but live in different files, so foundry indexes them under distinct paths and
-  // the placeholder hashes differ.
+  // The libraries (one per refund verifier) are compiled from textually identical sources but live
+  // in different files, so foundry indexes them under distinct paths and the placeholder hashes differ.
   FrozenNotesRelationsLib: { root: FOUNDRY_OUT, rel: 'FrozenNotesRefundVerifier.sol/RelationsLib.json' },
   FrozenDepositRelationsLib: { root: FOUNDRY_OUT, rel: 'FrozenDepositRefundVerifier.sol/RelationsLib.json' },
   UnprocessedDepositRelationsLib: {
@@ -82,7 +81,6 @@ const TARGETS = {
   // noir-projects/resolver_circuit/repin.sh), not the build-local src/generated/ResolverVerifier.sol.
   ResolverVerifier: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/HonkVerifier.json' },
   ZKTranscriptLib: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/ZKTranscriptLib.json' },
-  ResolverRelationsLib: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/RelationsLib.json' },
   MockDepositPool: { root: FOUNDRY_OUT, rel: 'MockDepositPool.sol/MockDepositPool.json' },
   MockVerifier: { root: FOUNDRY_OUT, rel: 'MockVerifier.sol/MockVerifier.json' },
   // Chainlink feed stub — SubsidyManager requires a feed with code, so tests deploy this.
