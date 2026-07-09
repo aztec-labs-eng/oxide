@@ -169,7 +169,7 @@ describe('e2e_atlatl_oxide_processor', () => {
 
     // Tip test: an unconfigured fixed-profit manager (quotes no subsidy), so a processor's reward is exactly
     // the tip.
-    portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT, subsidyManager: 'fixedProfit' });
+    portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
     // Two independent processors, each with its own funded L1 reward address.
     const l1Signers = PROCESSOR_ADDRESS_INDICES.map(addressIndex =>
