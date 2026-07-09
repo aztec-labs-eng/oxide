@@ -207,7 +207,7 @@ contract ResolverManagementTest is RegistryTestBase {
 
   function test_updateDepositFeeStore_updatesStateAndEmits() public {
     _signupDefaultResolver();
-    DepositFeeStore newStore = new DepositFeeStore(resolverAddr);
+    DepositFeeStore newStore = new DepositFeeStore();
 
     vm.expectEmit(address(registry));
     emit Registry.ResolverDepositFeeStoreChange(resolverAddr, depositFeeStore, newStore);

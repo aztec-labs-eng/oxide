@@ -8,7 +8,7 @@ import { retryUntil } from '@aztec/foundation/retry';
 import { SponsoredFPCContract } from '@aztec/noir-contracts.js/SponsoredFPC';
 import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 
-import { OxideTestERC20Abi, OxideTestERC20Bytecode, deployContract, predictSIPA } from '@oxide/l1-contracts';
+import { TestERC20Abi, TestERC20Bytecode, deployContract, predictSIPA } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { fetchSipaBroadcastLogs } from '@oxide/oxide-relayer/deposits/sipa_broadcaster_log.js';
 import { ResolverService, loadConfig } from '@oxide/resolver-service';
@@ -106,7 +106,7 @@ describe('resolver service e2e', () => {
     }));
 
     // The deposit token a SIPA is funded with; the watcher scans its Transfer events.
-    depositToken = await deployContract(deployerWallet, publicClient, OxideTestERC20Abi, OxideTestERC20Bytecode, [
+    depositToken = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [
       'Oxide Test',
       'OXT',
       deployer.address,

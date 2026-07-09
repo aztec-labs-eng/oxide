@@ -59,7 +59,7 @@ function makeConfig(overrides: Partial<DepositSubmissionConfig> = {}): DepositSu
 
 interface FakeClientOpts {
   balance?: bigint;
-  /** Balance returned on the second read (after a failed simulation), if different. */
+  /** Balance returned from the second read on (failed-simulation re-read, mined-sweep reconcile), if different. */
   balanceAfter?: bigint;
   deployed?: boolean;
   rollupVersion?: number;
@@ -238,7 +238,7 @@ describe('DepositSweepSubmitter', () => {
     await withStore(async store => {
       await seedTarget(store);
       const dateProvider = new ManualDateProvider(NOW.getTime());
-      const client = fakeClient({ deployed: false });
+      const client = fakeClient({ deployed: false, balanceAfter: 0n });
       const l1 = fakeL1TxUtilsAndStore();
       const submitter = makeSubmitter(store, { client, l1, dateProvider });
 
@@ -477,6 +477,20 @@ describe('DepositSweepSubmitter', () => {
     });
   });
 
+  it('submits when fee plus subsidy clears the profit floor', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      // gas cost = 100_000 gas * 10 wei; fee + subsidy exceeds it without the unprofitable override.
+      const client = fakeClient({ depositFee: 800_000n, depositSubsidy: 400_000n });
+      const l1 = fakeL1TxUtilsAndStore();
+      const config = makeConfig({ allowUnprofitable: false, minProfit: 100_000n });
+
+      const summary = await makeSubmitter(store, { client, l1, config }).runOnce();
+
+      expect(summary.submitted).toBe(1);
+    });
+  });
+
   it('runs read-only with no l1TxUtils: simulates but never broadcasts', async () => {
     await withStore(async store => {
       await seedTarget(store);
@@ -527,6 +541,33 @@ describe('DepositSweepSubmitter', () => {
       expect(l1.sendTransaction).toHaveBeenCalledTimes(2);
       const states = await l1.l1TxStore.loadStates(l1.account);
       expect(states.map(s => s.nonce)).toEqual([0, 1]);
+    });
+  });
+
+  it('re-sweeps when a top-up lands before the mined sweep reconciles', async () => {
+    await withStore(async store => {
+      await seedTarget(store);
+      const dateProvider = new ManualDateProvider(NOW.getTime());
+      const client = fakeClient({ deployed: true });
+      const l1 = fakeL1TxUtilsAndStore();
+      const submitter = makeSubmitter(store, { client, l1, dateProvider });
+
+      await submitter.runOnce();
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+      l1.setStateOutcome(0, TxUtilsState.MINED, { status: 'success' });
+      dateProvider.advanceTimeMs(31_000);
+
+      // Balance still nonzero at reconcile: the sweep mined but a top-up already landed. The target must survive.
+      const second = await submitter.runOnce();
+      expect(second.confirmed).toBe(1);
+      await expect(store.getDepositTxLink(SWEEP_TARGET)).resolves.toBeUndefined();
+      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeDefined();
+
+      // Next poll sweeps the topped-up balance.
+      dateProvider.advanceTimeMs(31_000);
+      const third = await submitter.runOnce();
+      expect(third.submitted).toBe(1);
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(2);
     });
   });
 

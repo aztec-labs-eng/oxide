@@ -47,10 +47,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     return;
   }
 
-  const [portal, l2Token, wiring, chainId, teeUri, proxyUri, launchTemplateId] = await Promise.all([
+  const [portal, l2Token, aztecDeployment, chainId, teeUri, proxyUri, launchTemplateId] = await Promise.all([
     state.getPortal(),
     state.getL2Token(),
-    state.getAztecWiring(),
+    state.getAztecDeployment(),
     state.chainId(),
     state.ecrTeeUri(),
     state.ecrProxyUri(),
@@ -62,8 +62,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!l2Token) {
     throw new Error(`no l2-token for '${version}' — run the 02-l2 step first.`);
   }
-  if (!wiring?.rollupVersion) {
-    throw new Error(`aztec-wiring cache for '${version}' has no rollupVersion — re-run the 01-l1 step.`);
+  if (!aztecDeployment?.rollupVersion) {
+    throw new Error(`aztec-deployment cache for '${version}' has no rollupVersion — re-run the 01-l1 step.`);
   }
 
   const stageEnv: NodeJS.ProcessEnv = {
@@ -73,7 +73,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     PORTAL_ADDRESS: portal,
     L2_TOKEN_ADDRESS: l2Token,
     L1_CHAIN_ID: chainId,
-    ROLLUP_VERSION: wiring.rollupVersion,
+    ROLLUP_VERSION: aztecDeployment.rollupVersion,
     TEE_URI: teeUri,
     PROXY_URI: proxyUri,
     LAUNCH_TEMPLATE_ID: launchTemplateId,

@@ -7,14 +7,18 @@ import { TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
+import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
+import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
 
 import {
+  DepositFeeStoreAbi,
+  MockV3AggregatorAbi,
+  MockV3AggregatorBytecode,
   MockVerifierAbi,
   MockVerifierBytecode,
-  OxideTestERC20Abi,
-  OxideTestERC20Bytecode,
   PoolContract,
   RegistryAbi,
+  SubsidyManagerAbi,
   deployDepositFeeStore,
   deployOxidePortal,
   deployPool,
@@ -23,6 +27,7 @@ import {
 } from '@oxide/l1-contracts';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
+import { CHEAPEST_SIPA_SWEEP_GAS } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_MULTICALL3_ADDRESS, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -30,6 +35,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { type Address, type Hex, createPublicClient, getContract, http } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 
 import {
   type AztecNodeRpcServer,
@@ -40,8 +46,17 @@ import { RollupSetup } from './test_utils/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 const MAX_UINT256 = (1n << 256n) - 1n;
-const TOKEN_MINT_AMOUNT = 10_000_000n;
-const DEPOSIT_AMOUNT = 1_000_000n;
+const TOKEN_MINT_AMOUNT = 10n * 10n ** 18n;
+const DEPOSIT_AMOUNT = 10n ** 18n;
+// SUBSIDY_MIN_PROFIT stays above the store fee so the subsidy — and hence the manager's `release` transfer inside
+// the measured warm sweep — is nonzero at any basefee. Deliberately violates the production `minProfit <= fee`
+// farming rule. The max cap and budget are generous so neither binds across the two sweeps.
+const SUBSIDY_MIN_PROFIT = 5n * 10n ** 17n;
+const SUBSIDY_MAX = 100n * 10n ** 18n;
+const SUBSIDY_BUDGET = 100n * 10n ** 18n;
+const FEED_DECIMALS = 8n;
+const FEED_ANSWER = 2500n * 10n ** FEED_DECIMALS;
+const TOKEN_DECIMALS = 18n;
 const RESOLVER_URL = 'http://resolver.local.invalid';
 
 interface DeployedDepositL1 {
@@ -68,7 +83,7 @@ describe('e2e_deposit_relayer_submission', () => {
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'discovers a SIPABroadcaster SIPA, funds it, deploys it through Multicall3, and sweeps into the portal',
+    'discovers a SIPABroadcaster SIPA, sweeps it through Multicall3, then re-sweeps a warm top-up within the pinned gas band',
     async () => {
       const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
       const { l1Client, l1ContractAddresses, rollupVersion } = deployL1ContractsValues;
@@ -84,12 +99,10 @@ describe('e2e_deposit_relayer_submission', () => {
       const l1 = await deployDepositL1(l1Client, {
         l1RpcUrl,
         sipaBroadcaster: broadcaster.address.toField(),
-        rollupVersion: BigInt(rollupVersion),
         aztec: {
-          inbox: l1ContractAddresses.inboxAddress.toString() as Address,
-          outbox: l1ContractAddresses.outboxAddress.toString() as Address,
           rollup: l1ContractAddresses.rollupAddress.toString() as Address,
           registry: l1ContractAddresses.registryAddress.toString() as Address,
+          rollupVersion: BigInt(rollupVersion),
         },
       });
 
@@ -131,6 +144,7 @@ describe('e2e_deposit_relayer_submission', () => {
           resolverAllowlist: [EthAddress.fromString(l1.resolver)],
           workerId: 'e2e-deposit-relayer',
           leaseTtlMs: 30_000,
+          depositPollIntervalMs: 10_000,
           disableSubmission: false,
           depositSubmission: {
             subsidyManager: EthAddress.fromString(l1.subsidyManager),
@@ -179,49 +193,50 @@ describe('e2e_deposit_relayer_submission', () => {
         expect(known.sipa.toString()).toMatch(/^0x[0-9a-fA-F]{40}$/);
         await expectNoContractCode(l1Client, known.sipa.toString());
 
-        const token = getContract({ address: l1.token, abi: OxideTestERC20Abi, client: l1Client });
+        const token = getContract({ address: l1.token, abi: TestERC20Abi, client: l1Client });
         await waitForL1(l1Client, await token.write.transfer([known.sipa.toString(), DEPOSIT_AMOUNT]));
 
         const sweepTarget = { sipa: known.sipa, token: EthAddress.fromString(l1.token) };
-        const receipt = await retryUntil(
-          async () => {
-            assertRelayerHealthy(relayerError);
-            const link = await store.getDepositTxLink(sweepTarget);
-            if (link) {
+        // A sweep tx is recognized by its `to`: the deploy+sweep bundle targets Multicall3, a warm re-sweep the SIPA.
+        const findSweepReceipt = async (expectedTo: string) => {
+          assertRelayerHealthy(relayerError);
+          const matches = (receipt: { status: string; to: Address | null }) =>
+            receipt.status === 'success' && receipt.to?.toLowerCase() === expectedTo.toLowerCase();
+          const link = await store.getDepositTxLink(sweepTarget);
+          if (link) {
+            try {
+              const pending = await l1Client.getTransactionReceipt({ hash: link.txHash });
+              if (matches(pending)) {
+                return pending;
+              }
+            } catch {
+              // Not mined yet; fall through to the state scan.
+            }
+          }
+
+          for (const account of await store.getAllAccounts()) {
+            for (const state of await store.loadStates(account)) {
+              if (state.status !== TxUtilsState.MINED || state.receipt?.status !== 'success') {
+                continue;
+              }
+              const txHash = state.txHashes.at(-1);
+              if (!txHash) {
+                continue;
+              }
               try {
-                const pending = await l1Client.getTransactionReceipt({ hash: link.txHash });
-                if (pending?.status === 'success') {
-                  return pending;
+                const mined = await l1Client.getTransactionReceipt({ hash: txHash });
+                if (matches(mined)) {
+                  return mined;
                 }
               } catch {
-                return undefined;
+                continue;
               }
             }
-
-            for (const account of await store.getAllAccounts()) {
-              for (const state of await store.loadStates(account)) {
-                if (state.status !== TxUtilsState.MINED || state.receipt?.status !== 'success') {
-                  continue;
-                }
-                const txHash = state.txHashes.at(-1);
-                if (!txHash) {
-                  continue;
-                }
-                try {
-                  const mined = await l1Client.getTransactionReceipt({ hash: txHash });
-                  if (
-                    mined?.status === 'success' &&
-                    mined.to?.toLowerCase() === DEFAULT_MULTICALL3_ADDRESS.toLowerCase()
-                  ) {
-                    return mined;
-                  }
-                } catch {
-                  continue;
-                }
-              }
-            }
-            return undefined;
-          },
+          }
+          return undefined;
+        };
+        const receipt = await retryUntil(
+          () => findSweepReceipt(DEFAULT_MULTICALL3_ADDRESS),
           'SIPA sweep confirmation',
           120,
           1,
@@ -231,7 +246,59 @@ describe('e2e_deposit_relayer_submission', () => {
         expect(receipt.to?.toLowerCase()).toBe(DEFAULT_MULTICALL3_ADDRESS.toLowerCase());
         await expectContractCode(l1Client, known.sipa.toString());
         expect(await token.read.balanceOf([known.sipa.toString()])).toBe(0n);
-        expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT);
+        const depositFee = await getContract({
+          address: l1.depositFeeStore,
+          abi: DepositFeeStoreAbi,
+          client: l1Client,
+        }).read.depositFee([l1.token]);
+        // The subsidy is deterministic per sweep: depositSubsidy saw exactly the receipt block's basefee.
+        const expectedSubsidy = (basefee: bigint, managerBalance: bigint): bigint => {
+          const gasCost =
+            (BigInt(CHEAPEST_SIPA_SWEEP_GAS) * basefee * FEED_ANSWER * 10n ** TOKEN_DECIMALS) /
+            (10n ** 18n * 10n ** FEED_DECIMALS);
+          const minRelayerPayout = gasCost + SUBSIDY_MIN_PROFIT;
+          if (minRelayerPayout <= depositFee) {
+            return 0n;
+          }
+          const subsidy = bigIntMin(minRelayerPayout - depositFee, SUBSIDY_MAX);
+          return bigIntMin(subsidy, managerBalance);
+        };
+        const basefeeOf = async (blockNumber: bigint) => (await l1Client.getBlock({ blockNumber })).baseFeePerGas ?? 0n;
+        const s1 = expectedSubsidy(await basefeeOf(receipt.blockNumber), SUBSIDY_BUDGET);
+        expect(s1).toBeGreaterThan(0n);
+        expect(await token.read.balanceOf([l1.portal])).toBe(DEPOSIT_AMOUNT - depositFee);
+        // The relayer earns the sender fee plus the manager's grant.
+        const relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
+        expect(await token.read.balanceOf([relayerAddress])).toBe(depositFee + s1);
+        expect(await token.read.balanceOf([l1.subsidyManager])).toBe(SUBSIDY_BUDGET - s1);
+
+        // Second, warm sweep of the same SIPA: the first sweep left the portal, relayer, and manager slots in the
+        // nonzero steady state, so this direct (no Multicall3) re-sweep is the cheapest-path regime CHEAPEST_SIPA_SWEEP_GAS
+        // prices.
+        await waitForL1(l1Client, await token.write.transfer([known.sipa.toString(), DEPOSIT_AMOUNT]));
+        const receipt2 = await retryUntil(
+          () => findSweepReceipt(known.sipa.toString()),
+          'warm SIPA re-sweep confirmation',
+          120,
+          1,
+        );
+
+        const s2 = expectedSubsidy(await basefeeOf(receipt2.blockNumber), SUBSIDY_BUDGET - s1);
+        expect(s2).toBeGreaterThan(0n);
+        expect(await token.read.balanceOf([known.sipa.toString()])).toBe(0n);
+        expect(await token.read.balanceOf([l1.portal])).toBe(2n * (DEPOSIT_AMOUNT - depositFee));
+        expect(await token.read.balanceOf([relayerAddress])).toBe(2n * depositFee + s1 + s2);
+        expect(await token.read.balanceOf([l1.subsidyManager])).toBe(SUBSIDY_BUDGET - s1 - s2);
+
+        // Drift guard: the warm sweep's marginal gas (intrinsic excluded, proxying the attacker's batched cost)
+        // must stay at or above CHEAPEST_SIPA_SWEEP_GAS and within 5% of it. Below → lower the constant; above → raise it.
+        const marginal = receipt2.gasUsed - 21_000n;
+        logger.info(
+          `Warm re-sweep gasUsed=${receipt2.gasUsed}, marginal=${marginal}, CHEAPEST_SIPA_SWEEP_GAS=${CHEAPEST_SIPA_SWEEP_GAS}`,
+        );
+        expect(marginal).toBeGreaterThanOrEqual(BigInt(CHEAPEST_SIPA_SWEEP_GAS));
+        expect(marginal).toBeLessThanOrEqual((BigInt(CHEAPEST_SIPA_SWEEP_GAS) * 105n) / 100n);
+
         await retryUntil(
           async () => {
             assertRelayerHealthy(relayerError);
@@ -313,6 +380,10 @@ function getL1PrivateKey(index: number): Hex {
   return `0x${privateKey.toString('hex')}` as Hex;
 }
 
+function bigIntMin(a: bigint, b: bigint): bigint {
+  return a < b ? a : b;
+}
+
 function assertRelayerHealthy(error: unknown): void {
   if (error instanceof Error) {
     throw error;
@@ -327,12 +398,11 @@ async function deployDepositL1(
   args: {
     l1RpcUrl: string;
     sipaBroadcaster: Fr;
-    rollupVersion: bigint;
     aztec: {
-      inbox: Address;
-      outbox: Address;
+      /** Used for the Pool constructor; the portal resolves its own rollup from the registry. */
       rollup: Address;
       registry: Address;
+      rollupVersion: bigint;
     };
   },
 ): Promise<DeployedDepositL1> {
@@ -344,12 +414,12 @@ async function deployDepositL1(
     transport: http(args.l1RpcUrl),
     ccipRead: false,
   });
-  const token = await deploy(l1Client, OxideTestERC20Abi, OxideTestERC20Bytecode, [
-    'Oxide E2E USDC',
-    'oUSDC',
+  const token = await deploy(l1Client, TestERC20Abi, TestERC20Bytecode, [
+    'Oxide E2E USD',
+    'oUSD',
     l1Client.account.address,
   ]);
-  const tokenContract = getContract({ address: token, abi: OxideTestERC20Abi, client: l1Client });
+  const tokenContract = getContract({ address: token, abi: TestERC20Abi, client: l1Client });
   await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, TOKEN_MINT_AMOUNT]));
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
@@ -357,7 +427,7 @@ async function deployDepositL1(
   const owner = EthAddress.fromString(l1Client.account.address);
   const depositPool = await deployPool(l1Client, EthAddress.fromString(args.aztec.rollup), owner);
   const depositPoolAddress = depositPool.toString() as Address;
-  const depositFeeStore = await deployDepositFeeStore(l1Client, owner);
+  const depositFeeStore = await deployDepositFeeStore(l1Client);
   const depositFeeStoreAddress = depositFeeStore.toString() as Address;
   const portal = await deployOxidePortal(l1Client, {
     owner,
@@ -365,15 +435,12 @@ async function deployDepositL1(
     certManager: EthAddress.fromString(verifier),
     nitroValidator: EthAddress.fromString(verifier),
     underlying: EthAddress.fromString(token),
-    aztec: {
-      inbox: EthAddress.fromString(args.aztec.inbox),
-      outbox: EthAddress.fromString(args.aztec.outbox),
-      rollup: EthAddress.fromString(args.aztec.rollup),
-      registry: EthAddress.fromString(args.aztec.registry),
-      frozenNotesRefundVerifier: EthAddress.fromString(verifier),
-      frozenDepositRefundVerifier: EthAddress.fromString(verifier),
-      unprocessedDepositRefundVerifier: EthAddress.fromString(verifier),
-      rollupVersion: args.rollupVersion,
+    registry: EthAddress.fromString(args.aztec.registry),
+    rollupVersion: args.aztec.rollupVersion,
+    verifiers: {
+      frozenNotes: EthAddress.fromString(verifier),
+      frozenDeposit: EthAddress.fromString(verifier),
+      unprocessedDeposit: EthAddress.fromString(verifier),
     },
     rate: 0n,
     globalLimit: MAX_UINT256,
@@ -383,9 +450,23 @@ async function deployDepositL1(
   const portalAddress = portal.address.toString() as Address;
   const pool = new PoolContract(l1Client, depositPool);
   await pool.registerPortal(portal.address, { waitForReceipt: true });
+  const priceFeed = await deploy(l1Client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
+    Number(FEED_DECIMALS),
+    FEED_ANSWER,
+  ]);
   const subsidyManager = (
-    await deploySubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress))
+    await deploySubsidyManager(l1Client, owner, EthAddress.fromString(portalAddress), EthAddress.fromString(priceFeed))
   ).toString() as Address;
+  await waitForL1(
+    l1Client,
+    await l1Client.writeContract({
+      address: subsidyManager,
+      abi: SubsidyManagerAbi,
+      functionName: 'setDepositConfig',
+      args: [SUBSIDY_MIN_PROFIT, SUBSIDY_MAX],
+    }),
+  );
+  await waitForL1(l1Client, await tokenContract.write.mint([subsidyManager, SUBSIDY_BUDGET]));
   await waitForL1(
     l1Client,
     await l1Client.writeContract({

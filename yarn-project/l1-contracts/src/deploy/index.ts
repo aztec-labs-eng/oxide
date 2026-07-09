@@ -7,7 +7,7 @@ export { deployFirstProverProofSubmitter } from './deploy_first_prover_proof_sub
 export { deployDepositFeeStore } from './deploy_deposit_fee_store.js';
 export { deploySubsidyManager } from './deploy_subsidy_manager.js';
 export { deployOxidePortalFixedProfitSubsidyManager } from './deploy_oxide_portal_fixed_profit_subsidy_manager.js';
-export { type AztecWiring, type DeployOxidePortalArgs, deployOxidePortal } from './deploy_oxide_portal.js';
+export { type PortalRefundVerifiers, type DeployOxidePortalArgs, deployOxidePortal } from './deploy_oxide_portal.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export { deployContract } from './deploy_contract.js';

@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 
-import {OxideTestERC20} from "@periphery/OxideTestERC20.sol";
+import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Clones} from "@oz/proxy/Clones.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {MessageHashUtils} from "@oz/utils/cryptography/MessageHashUtils.sol";
@@ -79,7 +79,7 @@ contract SIPATest is Test {
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
   uint256 internal constant DEPOSIT_AMOUNT = 1000;
 
-  OxideTestERC20 internal token;
+  TestERC20 internal token;
   MockDepositPool internal pool;
   MockDepositPortal internal portal;
   SIPA internal implementation;
@@ -88,7 +88,7 @@ contract SIPATest is Test {
   address internal subsidyManager = makeAddr("subsidyManager");
 
   function setUp() public {
-    token = new OxideTestERC20("Test", "TST", address(this));
+    token = new TestERC20("Test", "TST", address(this));
     portal = new MockDepositPortal(IERC20(address(token)));
     pool = new MockDepositPool(portal, ROLLUP_VERSION);
     implementation = new SIPA();

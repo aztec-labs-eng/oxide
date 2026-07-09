@@ -9,15 +9,7 @@ import { type RewardContext, toRewardContextArgs } from './pool.js';
 
 export { RewardContext };
 
-/**
- * Reads a SubsidyManager — the subsidy budget the Pool consults while processing a batch.
- *
- * The `*Subsidy` queries are the same ones the Pool makes per message, exposed here for off-chain
- * profitability estimation by processors and provers.
- *
- * Settlement (`release`) is driven by the Pool contract on-chain, not by off-chain callers, so it is
- * not surfaced here.
- */
+/// TS Wrapper around SubsidyManager.sol
 export class SubsidyManagerContract {
   public readonly address: EthAddress;
   private readonly subsidyManager: GetContractReturnType<typeof ISubsidyManagerAbi, ViemClient>;
@@ -37,8 +29,6 @@ export class SubsidyManagerContract {
     return this.subsidyManager;
   }
 
-  /** Extra processor subsidy that would top up `context`'s processor reward, given the subsidy
-   *  already accrued in the current batch. The Pool's taper/cutoff policy reads the running total. */
   async withdrawalSubsidy(portal: EthAddress, context: RewardContext, totalProcessorSubsidy: bigint): Promise<bigint> {
     return await this.subsidyManager.read.withdrawalSubsidy([
       portal.toString(),
@@ -47,8 +37,6 @@ export class SubsidyManagerContract {
     ]);
   }
 
-  /** Extra prover subsidy that would top up `context`'s prover-reward bucket, given the subsidy
-   *  already accrued in the current batch. */
   async proverSubsidy(portal: EthAddress, context: RewardContext, totalProverSubsidy: bigint): Promise<bigint> {
     return await this.subsidyManager.read.proverSubsidy([
       portal.toString(),
@@ -83,5 +71,9 @@ export class SubsidyManagerContract {
       allowingSkip,
       rewardRecipient.toString(),
     ]);
+  }
+
+  async depositSubsidy(portal: EthAddress, token: EthAddress, fee: bigint): Promise<bigint> {
+    return await this.subsidyManager.read.depositSubsidy([portal.toString(), token.toString(), fee]);
   }
 }

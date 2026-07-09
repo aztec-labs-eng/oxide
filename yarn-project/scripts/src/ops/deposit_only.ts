@@ -1,6 +1,6 @@
 import { Fr } from '@aztec/aztec.js/fields';
 
-import { OxideTestERC20Abi } from '@oxide/l1-contracts';
+import { TestERC20Abi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 
 import { writeFileSync } from 'node:fs';
@@ -40,7 +40,7 @@ async function main() {
   await l1Client.waitForTransactionReceipt({
     hash: await l1Client.writeContract({
       address: tokenAddr,
-      abi: OxideTestERC20Abi,
+      abi: TestERC20Abi,
       functionName: 'mint',
       args: [l1Client.account.address, amount],
     }),
@@ -50,7 +50,7 @@ async function main() {
   await l1Client.waitForTransactionReceipt({
     hash: await l1Client.writeContract({
       address: tokenAddr,
-      abi: OxideTestERC20Abi,
+      abi: TestERC20Abi,
       functionName: 'approve',
       args: [portal.address.toString(), amount],
     }),

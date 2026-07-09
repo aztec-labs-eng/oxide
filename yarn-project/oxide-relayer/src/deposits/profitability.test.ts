@@ -9,46 +9,35 @@ const PORTAL = EthAddress.random();
 const FEE_STORE = EthAddress.random();
 const SUBSIDY_MANAGER = EthAddress.random();
 
-function fakeClient(opts: { fee?: bigint; subsidy?: bigint }) {
-  const readContract = jest.fn(({ functionName }: { functionName: string }) => {
-    if (functionName === 'depositFee') {
-      return Promise.resolve(opts.fee ?? 0n);
-    }
-    if (functionName === 'depositSubsidy') {
-      return Promise.resolve(opts.subsidy ?? 0n);
-    }
-    throw new Error(`unexpected readContract ${functionName}`);
-  });
-
+function fakeClient(opts: { fee?: bigint; subsidy?: bigint } = {}) {
   return {
-    readContract,
+    readContract: jest.fn((args: { functionName: string }) => {
+      if (args.functionName === 'depositFee') {
+        return Promise.resolve(opts.fee ?? 0n);
+      }
+      if (args.functionName === 'depositSubsidy') {
+        return Promise.resolve(opts.subsidy ?? 0n);
+      }
+      throw new Error(`unexpected readContract ${args.functionName}`);
+    }),
   } as any;
 }
 
 describe('estimateDepositReward', () => {
-  it('adds the sender-funded deposit fee and deposit subsidy', async () => {
-    const result = await estimateDepositReward({
-      publicClient: fakeClient({ fee: 3n, subsidy: 2n }),
-      token: TOKEN,
-      portal: PORTAL,
-      depositFeeStore: FEE_STORE,
-      subsidyManager: SUBSIDY_MANAGER,
-    });
-
-    expect(result).toEqual({ token: TOKEN, fee: 3n, subsidy: 2n, reward: 5n });
+  it('is the store fee alone when no subsidy manager is configured', async () => {
+    const client = fakeClient({ fee: 100_000n });
+    const reward = await estimateDepositReward({ publicClient: client, portal: PORTAL }, TOKEN, FEE_STORE);
+    expect(reward).toBe(100_000n);
   });
 
-  it('treats a missing subsidy manager as zero subsidy', async () => {
-    const client = fakeClient({ fee: 3n, subsidy: 2n });
-    const result = await estimateDepositReward({
-      publicClient: client,
-      token: TOKEN,
-      portal: PORTAL,
-      depositFeeStore: FEE_STORE,
-    });
-
-    expect(result).toEqual({ token: TOKEN, fee: 3n, subsidy: 0n, reward: 3n });
-    expect(client.readContract).toHaveBeenCalledTimes(1);
+  it('adds the granted subsidy to the store fee', async () => {
+    const client = fakeClient({ fee: 100_000n, subsidy: 400_000n });
+    const reward = await estimateDepositReward(
+      { publicClient: client, portal: PORTAL, subsidyManager: SUBSIDY_MANAGER },
+      TOKEN,
+      FEE_STORE,
+    );
+    expect(reward).toBe(500_000n);
   });
 });
 
