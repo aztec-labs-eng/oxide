@@ -3,19 +3,19 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 
 import {
-  OxidePortalFixedProfitSubsidyManagerAbi,
-  OxidePortalFixedProfitSubsidyManagerBytecode,
-} from '../abis/OxidePortalFixedProfitSubsidyManager.js';
+  OxideExitFixedProfitSubsidyManagerAbi,
+  OxideExitFixedProfitSubsidyManagerBytecode,
+} from '../abis/OxideExitFixedProfitSubsidyManager.js';
 
-export async function deployOxidePortalFixedProfitSubsidyManager(
+export async function deployOxideExitFixedProfitSubsidyManager(
   client: ExtendedViemWalletClient,
   owner: EthAddress,
   portal: EthAddress,
 ): Promise<EthAddress> {
   const { address } = await deployL1Contract(
     client,
-    OxidePortalFixedProfitSubsidyManagerAbi,
-    OxidePortalFixedProfitSubsidyManagerBytecode,
+    OxideExitFixedProfitSubsidyManagerAbi,
+    OxideExitFixedProfitSubsidyManagerBytecode,
     [owner.toString(), portal.toString()],
   );
   return address;

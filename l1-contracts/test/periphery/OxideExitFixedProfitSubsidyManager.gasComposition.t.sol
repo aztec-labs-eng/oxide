@@ -6,7 +6,7 @@ import {stdJson} from "forge-std/StdJson.sol";
 
 import {Pool} from "@periphery/Pool.sol";
 import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
-import {OxidePortalFixedProfitSubsidyManager} from "@periphery/OxidePortalFixedProfitSubsidyManager.sol";
+import {OxideExitFixedProfitSubsidyManager} from "@periphery/OxideExitFixedProfitSubsidyManager.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
@@ -15,7 +15,7 @@ import {GasModelConfig} from "../../script/GasModelConfig.sol";
 
 /// @notice End-to-end subsidy-coverage checks that drive all three components together — the Pool
 ///         (`processWithdrawals` / `processProverClaims`), the OxidePortal (per-op execution + escrow
-///         release), and the `OxidePortalFixedProfitSubsidyManager` (quote off the committed model +
+///         release), and the `OxideExitFixedProfitSubsidyManager` (quote off the committed model +
 ///         subsidy release) — on a real batch that actually pays a subsidy.
 ///
 ///         The manager is loaded with the committed `config/*_gas_model.json` model (the same slices the
@@ -45,7 +45,7 @@ import {GasModelConfig} from "../../script/GasModelConfig.sol";
 ///         matches per op and the residual stays flat in N (rather than growing, as it would if the ops
 ///         shared one word and only the first paid the SET). `…_WarmingBitmapWordOvercovers` shows the
 ///         opposite case — pre-warmed words where the per-op premium over-covers.
-contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
+contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
   using stdJson for string;
 
   uint256 internal constant HUGE_MAX_SUBSIDY = 1e30;
@@ -146,19 +146,19 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
     uint256 n = 3;
     uint256 profitPerOp = 0.5 ether;
     // Bump only the processor `withdraw` profit; the empty prover array leaves prover config untouched.
-    OxidePortalFixedProfitSubsidyManager.SelectorConfig[] memory procCfg =
-      new OxidePortalFixedProfitSubsidyManager.SelectorConfig[](1);
-    procCfg[0] = OxidePortalFixedProfitSubsidyManager.SelectorConfig(
+    OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory procCfg =
+      new OxideExitFixedProfitSubsidyManager.SelectorConfig[](1);
+    procCfg[0] = OxideExitFixedProfitSubsidyManager.SelectorConfig(
       IOxidePortal.withdraw.selector, GasModelConfig.operationConfig(profitPerOp, HUGE_MAX_SUBSIDY)
     );
     vm.prank(OWNER);
     fpm.setPricing(
-      OxidePortalFixedProfitSubsidyManager.Pricing({
+      OxideExitFixedProfitSubsidyManager.Pricing({
         gasPriceCeilingWei: CEILING,
         maxPriorityFeeWei: CEILING,
         tokenWeiPerEth: TOKEN_WEI_PER_ETH,
         processor: procCfg,
-        prover: new OxidePortalFixedProfitSubsidyManager.SelectorConfig[](0)
+        prover: new OxideExitFixedProfitSubsidyManager.SelectorConfig[](0)
       })
     );
     _warmPrecompiles(); // a real tx finds precompiles pre-warmed; the runner cools the contract accounts
@@ -587,7 +587,7 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
 
   /// @dev The assembled on-chain model from the committed slices — identical to what the deploy script
   ///      loads. Pool + subsidy-manager sums for the batch-base / per-item fields.
-  function _configGasModel() internal view returns (OxidePortalFixedProfitSubsidyManager.GasModel memory) {
+  function _configGasModel() internal view returns (OxideExitFixedProfitSubsidyManager.GasModel memory) {
     return GasModelConfig.gasModel(poolCfg, portalCfg, smCfg);
   }
 
@@ -595,25 +595,25 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
   ///      (zero fixed profit so the quote is pure gas cost, unbounded cap), the stub token rate, and a
   ///      ceiling above the tx gas price. `tx.gasprice` is set so `_priceGas` uses `GAS_PRICE`.
   function _loadConfigForPayout() internal {
-    OxidePortalFixedProfitSubsidyManager.SelectorGasModel[] memory procGas =
-      new OxidePortalFixedProfitSubsidyManager.SelectorGasModel[](1);
-    procGas[0] = OxidePortalFixedProfitSubsidyManager.SelectorGasModel(
+    OxideExitFixedProfitSubsidyManager.SelectorGasModel[] memory procGas =
+      new OxideExitFixedProfitSubsidyManager.SelectorGasModel[](1);
+    procGas[0] = OxideExitFixedProfitSubsidyManager.SelectorGasModel(
       IOxidePortal.withdraw.selector, GasModelConfig.operationGasModel(portalCfg, "withdraw")
     );
-    OxidePortalFixedProfitSubsidyManager.SelectorGasModel[] memory provGas =
-      new OxidePortalFixedProfitSubsidyManager.SelectorGasModel[](1);
-    provGas[0] = OxidePortalFixedProfitSubsidyManager.SelectorGasModel(
+    OxideExitFixedProfitSubsidyManager.SelectorGasModel[] memory provGas =
+      new OxideExitFixedProfitSubsidyManager.SelectorGasModel[](1);
+    provGas[0] = OxideExitFixedProfitSubsidyManager.SelectorGasModel(
       IOxidePortal.withdraw.selector, GasModelConfig.operationGasModel(portalCfg, "proverWithdraw")
     );
-    OxidePortalFixedProfitSubsidyManager.SelectorConfig[] memory cfg =
-      new OxidePortalFixedProfitSubsidyManager.SelectorConfig[](1);
-    cfg[0] = OxidePortalFixedProfitSubsidyManager.SelectorConfig(
+    OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory cfg =
+      new OxideExitFixedProfitSubsidyManager.SelectorConfig[](1);
+    cfg[0] = OxideExitFixedProfitSubsidyManager.SelectorConfig(
       IOxidePortal.withdraw.selector, GasModelConfig.operationConfig(0, HUGE_MAX_SUBSIDY)
     );
 
     vm.startPrank(OWNER);
     fpm.setGasModels(
-      OxidePortalFixedProfitSubsidyManager.GasModels({
+      OxideExitFixedProfitSubsidyManager.GasModels({
         gasModel: _configGasModel(),
         calldataGasModel: GasModelConfig.calldataGasModel(poolCfg, portalCfg),
         processor: procGas,
@@ -621,7 +621,7 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
       })
     );
     fpm.setPricing(
-      OxidePortalFixedProfitSubsidyManager.Pricing({
+      OxideExitFixedProfitSubsidyManager.Pricing({
         gasPriceCeilingWei: CEILING,
         maxPriorityFeeWei: CEILING,
         tokenWeiPerEth: TOKEN_WEI_PER_ETH,

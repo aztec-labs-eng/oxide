@@ -3,7 +3,7 @@ import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
-import { OxidePortalFixedProfitSubsidyManagerContract } from '@oxide/l1-contracts';
+import { OxideExitFixedProfitSubsidyManagerContract } from '@oxide/l1-contracts';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
@@ -70,7 +70,7 @@ export class OxideTippedWithdrawalProcessor {
 
     // One recipient-balance cache shared by the portal gas model and the subsidy model, so each recipient is
     // read once per pass. The portal model resets it at each pass boundary.
-    const manager = new OxidePortalFixedProfitSubsidyManagerContract(client, config.subsidyManagerAddress);
+    const manager = new OxideExitFixedProfitSubsidyManagerContract(client, config.subsidyManagerAddress);
     const recipientBalances = makeRecipientBalanceCache(recipient => manager.balanceOf(recipient));
     const subsidyModel = await readFixedProfitSubsidyModel(
       client,

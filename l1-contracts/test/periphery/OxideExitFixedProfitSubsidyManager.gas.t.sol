@@ -5,12 +5,12 @@ import {console2} from "forge-std/console2.sol";
 
 import {GasModelBase} from "@test/GasModelBase.t.sol";
 
-/// @notice The subsidy-manager slice of the Oxide gas model: the `OxidePortalFixedProfitSubsidyManager`'s
+/// @notice The subsidy-manager slice of the Oxide gas model: the `OxideExitFixedProfitSubsidyManager`'s
 ///         own quote gas (per rail × strict/skip batch base + per-op), the once-per-batch subsidy
 ///         `release`, and the heavier per-context quote branches for refund selectors. Emits the
 ///         `fixed_profit_gas_model.json` config. The full measurement lives in `GasModelBase`; this
 ///         contract runs it and reports + asserts only the subsidy-manager fields.
-contract OxidePortalFixedProfitSubsidyManagerGasTest is GasModelBase {
+contract OxideExitFixedProfitSubsidyManagerGasTest is GasModelBase {
   function test_MeasureSubsidyManagerGasModel()
     external
     givenPortalIsInitialized
@@ -22,7 +22,7 @@ contract OxidePortalFixedProfitSubsidyManagerGasTest is GasModelBase {
   }
 
   function _reportSubsidyManager() internal view {
-    console2.log("=== OxidePortalFixedProfitSubsidyManager gas model ===");
+    console2.log("=== OxideExitFixedProfitSubsidyManager gas model ===");
     console2.log(
       string.concat(
         "GASJSON subsidyManagerProcessorStrictBatchBaseGas ", vm.toString(subsidyManagerProcessorStrictBatchBaseGas)

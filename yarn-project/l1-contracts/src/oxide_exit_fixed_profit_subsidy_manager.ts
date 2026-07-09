@@ -1,20 +1,20 @@
-// High-level reader for a deployed OxidePortalFixedProfitSubsidyManager's configuration.
+// High-level reader for a deployed OxideExitFixedProfitSubsidyManager's configuration.
 import type { ViemClient } from '@aztec/ethereum/types';
 import { memoize } from '@aztec/foundation/decorators';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { type GetContractReturnType, type Hex, erc20Abi, getContract } from 'viem';
 
-import { OxidePortalFixedProfitSubsidyManagerAbi } from './artifacts.js';
+import { OxideExitFixedProfitSubsidyManagerAbi } from './artifacts.js';
 
 export interface FixedProfitOperationConfig {
   fixedProfitToken: bigint;
   maxSubsidyToken: bigint;
 }
 
-export class OxidePortalFixedProfitSubsidyManagerContract {
+export class OxideExitFixedProfitSubsidyManagerContract {
   public readonly address: EthAddress;
-  private readonly manager: GetContractReturnType<typeof OxidePortalFixedProfitSubsidyManagerAbi, ViemClient>;
+  private readonly manager: GetContractReturnType<typeof OxideExitFixedProfitSubsidyManagerAbi, ViemClient>;
 
   constructor(
     public readonly client: ViemClient,
@@ -24,7 +24,7 @@ export class OxidePortalFixedProfitSubsidyManagerContract {
       address = address.toString();
     }
     this.address = EthAddress.fromString(address);
-    this.manager = getContract({ address, abi: OxidePortalFixedProfitSubsidyManagerAbi, client });
+    this.manager = getContract({ address, abi: OxideExitFixedProfitSubsidyManagerAbi, client });
   }
 
   @memoize

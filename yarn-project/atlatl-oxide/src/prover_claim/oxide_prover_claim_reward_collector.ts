@@ -42,7 +42,7 @@ export class OxideProverClaimRewardCollector {
   private constructor(private readonly collector: ProverClaimRewardCollector) {}
 
   /**
-   * Build a collector whose subsidy is priced by the deployed `OxidePortalFixedProfitSubsidyManager` at
+   * Build a collector whose subsidy is priced by the deployed `OxideExitFixedProfitSubsidyManager` at
    * `subsidyManagerAddress`.
    */
   static async createWithFixedProfitSubsidyManager(

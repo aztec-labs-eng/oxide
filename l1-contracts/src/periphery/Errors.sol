@@ -92,9 +92,9 @@ library Errors {
   error SubsidyManager__WrongToken();
   error SubsidyManager__FeedWithoutCode();
 
-  // ── OxidePortalFixedProfitSubsidyManager ──
-  error OxidePortalFixedProfitSubsidyManager__UnauthorizedPool();
-  error OxidePortalFixedProfitSubsidyManager__WrongPortal();
-  error OxidePortalFixedProfitSubsidyManager__WrongToken();
-  error OxidePortalFixedProfitSubsidyManager__ProverAllowingSkipUnsupported();
+  // ── OxideExitFixedProfitSubsidyManager ──
+  error OxideExitFixedProfitSubsidyManager__UnauthorizedPool();
+  error OxideExitFixedProfitSubsidyManager__WrongPortal();
+  error OxideExitFixedProfitSubsidyManager__WrongToken();
+  error OxideExitFixedProfitSubsidyManager__ProverAllowingSkipUnsupported();
 }

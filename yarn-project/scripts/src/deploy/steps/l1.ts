@@ -35,9 +35,9 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
 const FORGE_SCRIPT = 'script/DeployOxide.s.sol:DeployOxide';
 /** Where DeployOxide.s.sol writes its address manifest (relative to L1_DIR). */
 const FIXED_PROFIT_SUBSIDY_MANAGER_SCRIPT =
-  'script/DeployOxidePortalFixedProfitSubsidyManager.s.sol:DeployOxidePortalFixedProfitSubsidyManager';
+  'script/DeployOxideExitFixedProfitSubsidyManager.s.sol:DeployOxideExitFixedProfitSubsidyManager';
 const MANIFEST_REL = 'out/oxide-deploy-manifest.json';
-/** Where DeployOxidePortalFixedProfitSubsidyManager.s.sol writes its address manifest (relative to L1_DIR). */
+/** Where DeployOxideExitFixedProfitSubsidyManager.s.sol writes its address manifest (relative to L1_DIR). */
 const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 
 interface DeployManifest {
@@ -117,7 +117,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       stdio: 'inherit',
     });
     console.error(
-      '--plan: would broadcast DeployOxide then DeployOxidePortalFixedProfitSubsidyManager, ' +
+      '--plan: would broadcast DeployOxide then DeployOxideExitFixedProfitSubsidyManager, ' +
         'and record portal + subsidy managers + verifiers + aztec deployment. No txs, no SSM writes.',
     );
     return;
@@ -231,7 +231,7 @@ function readManifest(): DeployManifest {
   return parsed as DeployManifest;
 }
 
-/** Read the fixed-profit subsidy manager address DeployOxidePortalFixedProfitSubsidyManager.s.sol wrote. */
+/** Read the fixed-profit subsidy manager address DeployOxideExitFixedProfitSubsidyManager.s.sol wrote. */
 function readSubsidyManager(): string {
   const manifestPath = path.join(L1_DIR, SUBSIDY_MANAGER_MANIFEST_REL);
   let subsidyManager: string | undefined;
@@ -256,7 +256,7 @@ function verifyContracts(
   console.error('== Verify (best-effort; re-run this step to retry) ==');
   const targets: Array<[string, string]> = [
     [manifest.portal, 'src/core/OxidePortal.sol:OxidePortal'],
-    [subsidyManager, 'src/periphery/OxidePortalFixedProfitSubsidyManager.sol:OxidePortalFixedProfitSubsidyManager'],
+    [subsidyManager, 'src/periphery/OxideExitFixedProfitSubsidyManager.sol:OxideExitFixedProfitSubsidyManager'],
     [manifest.frozenNotes, 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
     [manifest.frozenDeposit, 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],
     [manifest.unprocessedDeposit, 'src/generated/UnprocessedDepositRefundVerifier.sol:HonkVerifier'],

@@ -32,9 +32,9 @@ const TARGETS = {
   // they work with any policy implementation, not one concrete contract.
   ISubsidyManager:    { root: FOUNDRY_OUT, rel: 'ISubsidyManager.sol/ISubsidyManager.json' },
   SubsidyManager: { root: FOUNDRY_OUT, rel: 'SubsidyManager.sol/SubsidyManager.json' },
-  OxidePortalFixedProfitSubsidyManager: {
+  OxideExitFixedProfitSubsidyManager: {
     root: FOUNDRY_OUT,
-    rel: 'OxidePortalFixedProfitSubsidyManager.sol/OxidePortalFixedProfitSubsidyManager.json',
+    rel: 'OxideExitFixedProfitSubsidyManager.sol/OxideExitFixedProfitSubsidyManager.json',
   },
   MockCertManager: { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
   MockNitroValidator: { root: FOUNDRY_OUT, rel: 'MockNitroValidator.sol/MockNitroValidator.json' },

@@ -24,8 +24,8 @@ export {
   SubsidyManagerAbi,
   SubsidyManagerBytecode,
   ISubsidyManagerAbi,
-  OxidePortalFixedProfitSubsidyManagerAbi,
-  OxidePortalFixedProfitSubsidyManagerBytecode,
+  OxideExitFixedProfitSubsidyManagerAbi,
+  OxideExitFixedProfitSubsidyManagerBytecode,
   OxidePortalAbi,
   OxidePortalBytecode,
   TestCertManagerAbi,
@@ -42,7 +42,7 @@ export {
   deployPool,
   deployFirstProverProofSubmitter,
   deploySubsidyManager,
-  deployOxidePortalFixedProfitSubsidyManager,
+  deployOxideExitFixedProfitSubsidyManager,
   deployOxidePortal,
 } from './deploy/index.js';
 export { OxidePortalEventsAbi } from './events.js';
@@ -64,9 +64,9 @@ export {
 } from './pool.js';
 export { SubsidyManagerContract } from './subsidy_manager.js';
 export {
-  OxidePortalFixedProfitSubsidyManagerContract,
+  OxideExitFixedProfitSubsidyManagerContract,
   type FixedProfitOperationConfig,
-} from './oxide_portal_fixed_profit_subsidy_manager.js';
+} from './oxide_exit_fixed_profit_subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {

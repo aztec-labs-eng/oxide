@@ -24,9 +24,9 @@ export { DepositFeeStoreAbi, DepositFeeStoreBytecode } from './abis/DepositFeeSt
 export { SubsidyManagerAbi, SubsidyManagerBytecode } from './abis/SubsidyManager.js';
 export { ISubsidyManagerAbi } from './abis/ISubsidyManager.js';
 export {
-  OxidePortalFixedProfitSubsidyManagerAbi,
-  OxidePortalFixedProfitSubsidyManagerBytecode,
-} from './abis/OxidePortalFixedProfitSubsidyManager.js';
+  OxideExitFixedProfitSubsidyManagerAbi,
+  OxideExitFixedProfitSubsidyManagerBytecode,
+} from './abis/OxideExitFixedProfitSubsidyManager.js';
 export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';
 

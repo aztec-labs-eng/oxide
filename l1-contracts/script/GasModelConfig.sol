@@ -3,9 +3,9 @@ pragma solidity >=0.8.27;
 
 import {stdJson} from "forge-std/StdJson.sol";
 
-import {OxidePortalFixedProfitSubsidyManager} from "@periphery/OxidePortalFixedProfitSubsidyManager.sol";
+import {OxideExitFixedProfitSubsidyManager} from "@periphery/OxideExitFixedProfitSubsidyManager.sol";
 
-/// @notice Assembles the on-chain `OxidePortalFixedProfitSubsidyManager` gas / calldata model from the three
+/// @notice Assembles the on-chain `OxideExitFixedProfitSubsidyManager` gas / calldata model from the three
 ///         committed config slices (`config/{pool,oxide_portal,fixed_profit}_gas_model.json`). The batch-base
 ///         and per-item fields the manager consumes are the Pool + subsidy-manager sums; the per-selector,
 ///         path-step, and premium fields come from the Portal / subsidy-manager slices. Shared by the deploy
@@ -21,9 +21,9 @@ library GasModelConfig {
   function gasModel(string memory _pool, string memory _portal, string memory _sm)
     internal
     pure
-    returns (OxidePortalFixedProfitSubsidyManager.GasModel memory)
+    returns (OxideExitFixedProfitSubsidyManager.GasModel memory)
   {
-    return OxidePortalFixedProfitSubsidyManager.GasModel({
+    return OxideExitFixedProfitSubsidyManager.GasModel({
       processorStrictBatchBaseGas: _pool.readUint(".poolProcessorStrictBatchBaseGas")
         + _sm.readUint(".subsidyManagerProcessorStrictBatchBaseGas"),
       processorSkipBatchBaseGas: _pool.readUint(".poolProcessorSkipBatchBaseGas")
@@ -50,9 +50,9 @@ library GasModelConfig {
   function calldataGasModel(string memory _pool, string memory _portal)
     internal
     pure
-    returns (OxidePortalFixedProfitSubsidyManager.CalldataGasModel memory)
+    returns (OxideExitFixedProfitSubsidyManager.CalldataGasModel memory)
   {
-    return OxidePortalFixedProfitSubsidyManager.CalldataGasModel({
+    return OxideExitFixedProfitSubsidyManager.CalldataGasModel({
       processorBatchBaseCalldataGas: _pool.readUint(".processorStrictBatchBaseCalldataGas"),
       proverBatchBaseCalldataGas: _pool.readUint(".proverBatchBaseCalldataGas"),
       perWithdrawalCalldataGas: _pool.readUint(".perWithdrawalCalldataGas"),
@@ -66,9 +66,9 @@ library GasModelConfig {
   function operationGasModel(string memory _portal, string memory _suffix)
     internal
     pure
-    returns (OxidePortalFixedProfitSubsidyManager.OperationGasModel memory)
+    returns (OxideExitFixedProfitSubsidyManager.OperationGasModel memory)
   {
-    return OxidePortalFixedProfitSubsidyManager.OperationGasModel({
+    return OxideExitFixedProfitSubsidyManager.OperationGasModel({
       baseGas: _portal.readUint(string.concat(".baseGas_", _suffix)),
       baseCalldataGas: _portal.readUint(string.concat(".baseCalldataGas_", _suffix))
     });
@@ -78,9 +78,9 @@ library GasModelConfig {
   function operationConfig(uint256 _fixedProfit, uint256 _maxSubsidy)
     internal
     pure
-    returns (OxidePortalFixedProfitSubsidyManager.OperationConfig memory)
+    returns (OxideExitFixedProfitSubsidyManager.OperationConfig memory)
   {
-    return OxidePortalFixedProfitSubsidyManager.OperationConfig({
+    return OxideExitFixedProfitSubsidyManager.OperationConfig({
       fixedProfitToken: _fixedProfit, maxSubsidyToken: _maxSubsidy
     });
   }

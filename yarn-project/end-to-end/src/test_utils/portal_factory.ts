@@ -10,16 +10,16 @@ import * as fixedProfitConfig from '@oxide/atlatl-oxide/subsidy_managers/fixed_p
 import {
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
+  OxideExitFixedProfitSubsidyManagerAbi,
   OxidePortalContract,
-  OxidePortalFixedProfitSubsidyManagerAbi,
   PoolContract,
   TestERC20Abi,
   TestERC20Bytecode,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
+  deployOxideExitFixedProfitSubsidyManager,
   deployOxidePortal,
-  deployOxidePortalFixedProfitSubsidyManager,
   deployPool,
   deploySubsidyManager,
   deployUnprocessedDepositRefundVerifier,
@@ -86,7 +86,7 @@ async function deployTestToken(
 }
 
 /**
- * Configure a freshly-deployed `OxidePortalFixedProfitSubsidyManager` to pay a fixed per-op profit, loading the
+ * Configure a freshly-deployed `OxideExitFixedProfitSubsidyManager` to pay a fixed per-op profit, loading the
  * same measured gas / calldata model the real deploy uses so its quote tracks the actual tx. The model is
  * assembled from the committed config the way `GasModelConfig.sol` does — Pool + subsidy-manager sums for the
  * batch-base / per-item fields, Portal / subsidy-manager values for the rest. With a non-zero
@@ -116,7 +116,7 @@ async function configureFixedProfitSubsidyManager(
 ): Promise<void> {
   const manager = getContract({
     address: managerAddress.toString() as Hex,
-    abi: OxidePortalFixedProfitSubsidyManagerAbi,
+    abi: OxideExitFixedProfitSubsidyManagerAbi,
     client: l1Client,
   });
   const send = async (hash: Promise<Hex>): Promise<void> => {
@@ -274,7 +274,7 @@ export class PortalFactory {
     signer?: TeeSigner;
     /**
      * Which subsidy manager to deploy and bind to the portal. `default` matches the tip up to a cap;
-     * `fixedProfit` deploys a `OxidePortalFixedProfitSubsidyManager`. Left with `fixedProfitToken` at 0 it quotes
+     * `fixedProfit` deploys a `OxideExitFixedProfitSubsidyManager`. Left with `fixedProfitToken` at 0 it quotes
      * no subsidy; set `fixedProfitToken` (+ `maxSubsidyToken`, `subsidyBudget`) to make it pay.
      */
     subsidyManager?: 'default' | 'fixedProfit';
@@ -378,7 +378,7 @@ export class PortalFactory {
 
     const subsidyManagerAddress =
       subsidyManager === 'fixedProfit'
-        ? await deployOxidePortalFixedProfitSubsidyManager(l1Client, owner, portal.address)
+        ? await deployOxideExitFixedProfitSubsidyManager(l1Client, owner, portal.address)
         : await deploySubsidyManager(l1Client, owner, portal.address, priceFeed);
 
     if (subsidyManager === 'fixedProfit' && fixedProfitToken > 0n) {

@@ -49,7 +49,7 @@ export class ProfitablePartialEpochPublisher {
   ) {}
 
   /**
-   * Build a publisher whose subsidy is priced by the deployed `OxidePortalFixedProfitSubsidyManager` at
+   * Build a publisher whose subsidy is priced by the deployed `OxideExitFixedProfitSubsidyManager` at
    * `subsidyManagerAddress`.
    */
   static async createWithFixedProfitSubsidyManager(

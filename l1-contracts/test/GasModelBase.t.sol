@@ -7,7 +7,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 import {Pool} from "@periphery/Pool.sol";
 import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
-import {OxidePortalFixedProfitSubsidyManager} from "@periphery/OxidePortalFixedProfitSubsidyManager.sol";
+import {OxideExitFixedProfitSubsidyManager} from "@periphery/OxideExitFixedProfitSubsidyManager.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
@@ -66,7 +66,7 @@ abstract contract GasModelBase is OxidePortalBase {
   // real work (per-batch balanceOf, per-context policy decode + math) but quotes zero (maxSubsidy 0), so
   // the Pool never calls `release` during the driven batches — keeping the base / per-item measurements
   // isolated. The settlement `release` is measured on its own and folded into the base separately.
-  OxidePortalFixedProfitSubsidyManager internal fpm;
+  OxideExitFixedProfitSubsidyManager internal fpm;
 
   // Constant-gas manager the Pool base / per-item measurements run through, so the actual manager's per-context
   // work does not leak into the Pool figure. The full `fpm` batches still drive the subsidy-manager slice.
@@ -261,15 +261,15 @@ abstract contract GasModelBase is OxidePortalBase {
   ///      account / slot cold-start survives. Subsidized so the settlement `release` path's cold slots count.
   function _measureColdStart() internal {
     // Lift the subsidy cap so the quote actually pays out; the per-selector gas model is untouched.
-    OxidePortalFixedProfitSubsidyManager.SelectorConfig[] memory cfg =
-      new OxidePortalFixedProfitSubsidyManager.SelectorConfig[](1);
-    cfg[0] = OxidePortalFixedProfitSubsidyManager.SelectorConfig(
+    OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory cfg =
+      new OxideExitFixedProfitSubsidyManager.SelectorConfig[](1);
+    cfg[0] = OxideExitFixedProfitSubsidyManager.SelectorConfig(
       IOxidePortal.withdraw.selector,
-      OxidePortalFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 1e30})
+      OxideExitFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 1e30})
     );
     vm.prank(OWNER);
     fpm.setPricing(
-      OxidePortalFixedProfitSubsidyManager.Pricing({
+      OxideExitFixedProfitSubsidyManager.Pricing({
         gasPriceCeilingWei: 100 gwei, maxPriorityFeeWei: 100 gwei, tokenWeiPerEth: 3000e18, processor: cfg, prover: cfg
       })
     );
@@ -691,34 +691,34 @@ abstract contract GasModelBase is OxidePortalBase {
 
   function _deployFixedProfitManager() internal {
     nsm = new NoopSubsidyManager();
-    fpm = new OxidePortalFixedProfitSubsidyManager(OWNER, address(portal));
+    fpm = new OxideExitFixedProfitSubsidyManager(OWNER, address(portal));
     // Fund the manager so the warm subsidy `release` (folded into the batch base) can transfer.
     underlying.mint(address(fpm), 1_000_000 ether);
     // maxSubsidyToken 0 ⇒ every quote is 0 ⇒ the Pool never calls `release` during the driven batches
     // (settlement is measured separately and folded into the base); the per-batch balanceOf and
     // per-context policy decode + math still run.
-    OxidePortalFixedProfitSubsidyManager.OperationGasModel memory gm =
-      OxidePortalFixedProfitSubsidyManager.OperationGasModel({baseGas: 50_000, baseCalldataGas: 500});
-    OxidePortalFixedProfitSubsidyManager.OperationConfig memory cfg =
-      OxidePortalFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 0});
+    OxideExitFixedProfitSubsidyManager.OperationGasModel memory gm =
+      OxideExitFixedProfitSubsidyManager.OperationGasModel({baseGas: 50_000, baseCalldataGas: 500});
+    OxideExitFixedProfitSubsidyManager.OperationConfig memory cfg =
+      OxideExitFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 0});
     // Configure every selector whose per-context quote branch is measured, so config SLOADs stay warm
     // and equal across the withdraw baseline and the refund-selector slopes.
     bytes4[3] memory selectors =
       [IOxidePortal.withdraw.selector, IOxidePortal.refundWithdrawal.selector, IOxidePortal.refundFrozenNotes.selector];
-    OxidePortalFixedProfitSubsidyManager.SelectorGasModel[] memory selGas =
-      new OxidePortalFixedProfitSubsidyManager.SelectorGasModel[](selectors.length);
-    OxidePortalFixedProfitSubsidyManager.SelectorConfig[] memory selCfg =
-      new OxidePortalFixedProfitSubsidyManager.SelectorConfig[](selectors.length);
+    OxideExitFixedProfitSubsidyManager.SelectorGasModel[] memory selGas =
+      new OxideExitFixedProfitSubsidyManager.SelectorGasModel[](selectors.length);
+    OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory selCfg =
+      new OxideExitFixedProfitSubsidyManager.SelectorConfig[](selectors.length);
     for (uint256 i = 0; i < selectors.length; i++) {
-      selGas[i] = OxidePortalFixedProfitSubsidyManager.SelectorGasModel(selectors[i], gm);
-      selCfg[i] = OxidePortalFixedProfitSubsidyManager.SelectorConfig(selectors[i], cfg);
+      selGas[i] = OxideExitFixedProfitSubsidyManager.SelectorGasModel(selectors[i], gm);
+      selCfg[i] = OxideExitFixedProfitSubsidyManager.SelectorConfig(selectors[i], cfg);
     }
 
     vm.startPrank(OWNER);
     // Representative non-zero model values; their magnitude does not change the quote gas.
     fpm.setGasModels(
-      OxidePortalFixedProfitSubsidyManager.GasModels({
-        gasModel: OxidePortalFixedProfitSubsidyManager.GasModel({
+      OxideExitFixedProfitSubsidyManager.GasModels({
+        gasModel: OxideExitFixedProfitSubsidyManager.GasModel({
           processorStrictBatchBaseGas: 25_000,
           processorSkipBatchBaseGas: 25_000,
           proverStrictBatchBaseGas: 25_000,
@@ -734,7 +734,7 @@ abstract contract GasModelBase is OxidePortalBase {
           processorColdStartGasPremium: 15_000,
           proverColdStartGasPremium: 7000
         }),
-        calldataGasModel: OxidePortalFixedProfitSubsidyManager.CalldataGasModel({
+        calldataGasModel: OxideExitFixedProfitSubsidyManager.CalldataGasModel({
           processorBatchBaseCalldataGas: 1468,
           proverBatchBaseCalldataGas: 1600,
           perWithdrawalCalldataGas: 1836,
@@ -747,7 +747,7 @@ abstract contract GasModelBase is OxidePortalBase {
       })
     );
     fpm.setPricing(
-      OxidePortalFixedProfitSubsidyManager.Pricing({
+      OxideExitFixedProfitSubsidyManager.Pricing({
         gasPriceCeilingWei: 10 gwei,
         maxPriorityFeeWei: 10 gwei,
         tokenWeiPerEth: 3000e18,
