@@ -6,6 +6,8 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 
 import {
+  MockV3AggregatorAbi,
+  MockV3AggregatorBytecode,
   OxidePortalContract,
   OxideTestERC20Abi,
   OxideTestERC20Bytecode,
@@ -239,7 +241,13 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
-    const subsidyManagerAddress = await deploySubsidyManager(l1Client, owner, portal.address);
+    // Suites via this factory never call setDepositConfig, so max = 0 keeps the subsidy at 0 regardless of basefee;
+    // the feed is only there because SubsidyManager requires one.
+    const { address: priceFeed } = await deployL1Contract(l1Client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
+      8,
+      2500n * 10n ** 8n,
+    ]);
+    const subsidyManagerAddress = await deploySubsidyManager(l1Client, owner, portal.address, priceFeed);
 
     const pool = new PoolContract(l1Client, poolAddress);
     await pool.registerPortal(portal.address, { waitForReceipt: true });

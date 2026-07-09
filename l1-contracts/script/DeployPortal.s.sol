@@ -6,6 +6,7 @@ import {console} from "forge-std/console.sol";
 
 import {Pool} from "@periphery/Pool.sol";
 import {SubsidyManager} from "@periphery/SubsidyManager.sol";
+import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
@@ -68,6 +69,7 @@ contract DeployPortal is Script {
     uint256 rollupVersion;
     uint256 rate;
     uint256 globalLimit;
+    AggregatorV3Interface priceFeed;
   }
 
   function _readInputs() internal view returns (PortalInputs memory i) {
@@ -84,6 +86,8 @@ contract DeployPortal is Script {
     // Production caps from the current TS deploy: no rate-limit, effectively-unbounded caps.
     i.rate = vm.envOr("OXIDE_RATE", uint256(0));
     i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(10 ** 27));
+    // The network's Chainlink ETH/USD feed is required — SubsidyManager rejects a codeless one.
+    i.priceFeed = AggregatorV3Interface(vm.envAddress("OXIDE_PRICE_FEED"));
   }
 
   function run()
@@ -125,7 +129,7 @@ contract DeployPortal is Script {
       i.rate,
       i.globalLimit
     );
-    SubsidyManager subsidyManagerContract = new SubsidyManager(i.owner, address(portal));
+    SubsidyManager subsidyManagerContract = new SubsidyManager(i.owner, address(portal), i.priceFeed);
 
     poolContract.registerPortal(ITippedPortal(address(portal)));
 

@@ -61,6 +61,11 @@ contract MockRollup {
     return 7;
   }
 
+  // The real Inbox refuses messages until the rollup reports a nonzero mana target.
+  function getManaTarget() external pure returns (uint256) {
+    return 1;
+  }
+
   function archiveAt(uint256 _checkpointNumber) external view returns (bytes32) {
     return archives[_checkpointNumber];
   }
