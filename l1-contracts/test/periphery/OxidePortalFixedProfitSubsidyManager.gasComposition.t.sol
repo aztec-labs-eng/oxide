@@ -58,6 +58,21 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
   uint256 internal constant WORD_STRIDE = 256;
   uint256 internal constant PROC_DEPTH = 12;
 
+  /// @dev Batch sizes for the max-batch coverage point, pushing each rail near the EIP-7825 per-tx gas cap
+  ///      (2^24 = 16,777,216 gas). Sized from the measured marginal gas/op (processor dense ~110k, prover ~103k);
+  ///      the test logs the realized batch gas. The processor rail is measured both dense (all withdrawals in one
+  ///      outbox word) and sparse (each in its own word) to isolate the per-op `outboxConsumeGasPremium`.
+  uint256 internal constant PROC_MAX_N = 148;
+  uint256 internal constant PROV_MAX_N = 138;
+
+  /// @dev Sparse processor max batch: fewer ops than the dense one, because each op pays a full cold outbox SET,
+  ///      so the batch hits the gas cap sooner. `PROC_MAX_SPARSE_N` withdrawals one word apart reach leaf index
+  ///      `WORD_STRIDE·(N−1)`, needing a `2^15`-leaf tree (a `2^16` tree — what N=148 spaced would take —
+  /// exceeds
+  ///      forge's per-call memory limit, and such a batch would exceed the tx cap anyway).
+  uint256 internal constant PROC_MAX_SPARSE_N = 120;
+  uint256 internal constant PROC_MAX_SPARSE_DEPTH = 15;
+
   /// @dev Best-case zero bytes assumed per 32-byte random field element (withdrawalId, path/hash, signature
   ///      halves). For a uniform field each byte is zero with p = 1/256; the largest zero-byte count that
   ///      still appears with probability > 0.001% is 3 (P(≥3) ≈ 2.6e-4, P(≥4) ≈ 7.6e-6).
@@ -130,9 +145,21 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
     _loadConfigForPayout();
     uint256 n = 3;
     uint256 profitPerOp = 0.5 ether;
-    vm.prank(OWNER);
-    fpm.setProcessorConfig(
+    // Bump only the processor `withdraw` profit; the empty prover array leaves prover config untouched.
+    OxidePortalFixedProfitSubsidyManager.SelectorConfig[] memory procCfg =
+      new OxidePortalFixedProfitSubsidyManager.SelectorConfig[](1);
+    procCfg[0] = OxidePortalFixedProfitSubsidyManager.SelectorConfig(
       IOxidePortal.withdraw.selector, GasModelConfig.operationConfig(profitPerOp, HUGE_MAX_SUBSIDY)
+    );
+    vm.prank(OWNER);
+    fpm.setPricing(
+      OxidePortalFixedProfitSubsidyManager.Pricing({
+        gasPriceCeilingWei: CEILING,
+        maxPriorityFeeWei: CEILING,
+        tokenWeiPerEth: TOKEN_WEI_PER_ETH,
+        processor: procCfg,
+        prover: new OxidePortalFixedProfitSubsidyManager.SelectorConfig[](0)
+      })
     );
     _warmPrecompiles(); // a real tx finds precompiles pre-warmed; the runner cools the contract accounts
 
@@ -293,6 +320,54 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
     }
   }
 
+  // ─── max batch: pushed near the EIP-7825 per-tx gas cap (2^24 = 16,777,216). Split per rail so each builds
+  //     its (deep) tree in its own call frame — one combined frame accumulates memory past forge's limit.
+  //     Emitted as `max/<rail>` (excluded from the linear fit); diagnostic only, no coverage assertion.
+
+  /// @notice Dense processor max batch — all withdrawals share one outbox word (1 cold SET + rest RESET), but the
+  ///         model bills the per-op `outboxConsumeGasPremium` to every one, so it over-covers. Realistic near the
+  ///         cap, where a high-tps batch is dense.
+  function test_Coverage_MaxBatch_ProcessorDense() external givenPortalIsInitialized givenTeeIsRegistered("gc-max-pd") {
+    _deployFixedProfitManager();
+    _loadConfigForPayout();
+    _warmPrecompiles();
+    (uint256 received, uint256 execGas, bytes memory callData) = _runProcessorDenseBatch(PROC_MAX_N);
+    _emitCoverage(_maxName("processor-dense", PROC_MAX_N), received, execGas, callData, false, PROC_MAX_N);
+  }
+
+  /// @notice Sparse processor max batch — each withdrawal in its own outbox word, so every op genuinely pays the
+  ///         cold SET the model charges → coverage matches. Fewer ops than the dense batch (each is pricier), and
+  ///         it needs a deep tree (hence its own frame).
+  function test_Coverage_MaxBatch_ProcessorSparse()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("gc-max-ps")
+  {
+    _deployFixedProfitManager();
+    _loadConfigForPayout();
+    _warmPrecompiles();
+    (uint256 received, uint256 execGas, bytes memory callData) =
+      _runProcessorSpacedBatch(PROC_MAX_SPARSE_N, PROC_MAX_SPARSE_DEPTH);
+    _emitProcessorCoverageAtDepth(
+      _maxName("processor-sparse", PROC_MAX_SPARSE_N),
+      received,
+      execGas,
+      callData,
+      PROC_MAX_SPARSE_N,
+      PROC_MAX_SPARSE_DEPTH
+    );
+  }
+
+  /// @notice Prover max batch — doesn't consume the outbox, so it directly shows the memory-expansion
+  ///         under-coverage at scale. The tx gas cap itself limits prover batches to this size.
+  function test_Coverage_MaxBatch_Prover() external givenPortalIsInitialized givenTeeIsRegistered("gc-max-v") {
+    _deployFixedProfitManager();
+    _loadConfigForPayout();
+    _warmPrecompiles();
+    (uint256 received, uint256 execGas, bytes memory callData) = _runProverBatch(_freshEpoch(), PROV_MAX_N);
+    _emitCoverage(_maxName("prover", PROV_MAX_N), received, execGas, callData, true, PROV_MAX_N);
+  }
+
   // ─── outbox-consume premium: warming the bitmap word before the batch ───
 
   /// @notice The model charges `outboxConsumeGasPremium` to every consuming op, assuming each is the first
@@ -409,6 +484,53 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
     }
   }
 
+  /// @dev Consecutive leaf indices `[0, 1, …, N-1]` — all within one 256-leaf bitmap word, so only the first op
+  ///      pays the cold outbox SET and the rest pay RESET. The dense shape a high-tps batch actually produces.
+  function _consecutiveIndices(uint256 _n) internal pure returns (uint256[] memory idx) {
+    idx = new uint256[](_n);
+    for (uint256 i = 0; i < _n; i++) {
+      idx[i] = i;
+    }
+  }
+
+  /// @dev Dense processor batch (consecutive leaves, one shared outbox word). Used for the max-batch point,
+  ///      where sparse per-op spacing is neither feasible (2^15-leaf tree) nor realistic (a near-cap batch is
+  ///      dense). The model still charges the per-op outbox premium, so it over-covers here.
+  function _runProcessorDenseBatch(uint256 _n)
+    internal
+    returns (uint256 received, uint256 execGas, bytes memory callData)
+  {
+    Pool.ProcessWithdrawalRequest[] memory batch =
+      _buildSpacedBatch(_freshEpoch(), _consecutiveIndices(_n), PROC_DEPTH, 0, address(0));
+    Pool.RewardFloors memory floors = Pool.RewardFloors({perOp: 0, batch: 0});
+    callData = abi.encodeWithSelector(Pool.processWithdrawals.selector, address(portal), fpm, batch, floors);
+    uint256 balBefore = underlying.balanceOf(PROCESSOR);
+    _coolSharedAccounts();
+    vm.prank(PROCESSOR);
+    pool.processWithdrawals(address(portal), fpm, batch, floors);
+    execGas = vm.lastCallGas().gasTotalUsed;
+    received = underlying.balanceOf(PROCESSOR) - balBefore;
+  }
+
+  /// @dev Sparse processor batch (each withdrawal one word apart, in a `_depth` tree) — every op hits a fresh
+  ///      outbox word and genuinely pays the cold SET the model charges. The comparison point for the dense
+  ///      batch: same size, only the outbox layout differs.
+  function _runProcessorSpacedBatch(uint256 _n, uint256 _depth)
+    internal
+    returns (uint256 received, uint256 execGas, bytes memory callData)
+  {
+    Pool.ProcessWithdrawalRequest[] memory batch =
+      _buildSpacedBatch(_freshEpoch(), _wordSpacedIndices(_n), _depth, 0, address(0));
+    Pool.RewardFloors memory floors = Pool.RewardFloors({perOp: 0, batch: 0});
+    callData = abi.encodeWithSelector(Pool.processWithdrawals.selector, address(portal), fpm, batch, floors);
+    uint256 balBefore = underlying.balanceOf(PROCESSOR);
+    _coolSharedAccounts();
+    vm.prank(PROCESSOR);
+    pool.processWithdrawals(address(portal), fpm, batch, floors);
+    execGas = vm.lastCallGas().gasTotalUsed;
+    received = underlying.balanceOf(PROCESSOR) - balBefore;
+  }
+
   /// @dev Real tipless prover `processProverClaims` batch of `_n` claims to the standard `PROVER` recipient.
   function _runProverBatch(uint256 _epoch, uint256 _n)
     internal
@@ -473,16 +595,40 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
   ///      (zero fixed profit so the quote is pure gas cost, unbounded cap), the stub token rate, and a
   ///      ceiling above the tx gas price. `tx.gasprice` is set so `_priceGas` uses `GAS_PRICE`.
   function _loadConfigForPayout() internal {
+    OxidePortalFixedProfitSubsidyManager.SelectorGasModel[] memory procGas =
+      new OxidePortalFixedProfitSubsidyManager.SelectorGasModel[](1);
+    procGas[0] = OxidePortalFixedProfitSubsidyManager.SelectorGasModel(
+      IOxidePortal.withdraw.selector, GasModelConfig.operationGasModel(portalCfg, "withdraw")
+    );
+    OxidePortalFixedProfitSubsidyManager.SelectorGasModel[] memory provGas =
+      new OxidePortalFixedProfitSubsidyManager.SelectorGasModel[](1);
+    provGas[0] = OxidePortalFixedProfitSubsidyManager.SelectorGasModel(
+      IOxidePortal.withdraw.selector, GasModelConfig.operationGasModel(portalCfg, "proverWithdraw")
+    );
+    OxidePortalFixedProfitSubsidyManager.SelectorConfig[] memory cfg =
+      new OxidePortalFixedProfitSubsidyManager.SelectorConfig[](1);
+    cfg[0] = OxidePortalFixedProfitSubsidyManager.SelectorConfig(
+      IOxidePortal.withdraw.selector, GasModelConfig.operationConfig(0, HUGE_MAX_SUBSIDY)
+    );
+
     vm.startPrank(OWNER);
-    fpm.setGasModel(_configGasModel());
-    fpm.setCalldataGasModel(GasModelConfig.calldataGasModel(poolCfg, portalCfg));
-    fpm.setGasPriceCeilingWei(CEILING);
-    fpm.setMaxPriorityFeeWei(CEILING);
-    fpm.setTokenWeiPerEth(TOKEN_WEI_PER_ETH);
-    fpm.setProcessorGasModel(IOxidePortal.withdraw.selector, GasModelConfig.operationGasModel(portalCfg, "withdraw"));
-    fpm.setProverGasModel(IOxidePortal.withdraw.selector, GasModelConfig.operationGasModel(portalCfg, "proverWithdraw"));
-    fpm.setProcessorConfig(IOxidePortal.withdraw.selector, GasModelConfig.operationConfig(0, HUGE_MAX_SUBSIDY));
-    fpm.setProverConfig(IOxidePortal.withdraw.selector, GasModelConfig.operationConfig(0, HUGE_MAX_SUBSIDY));
+    fpm.setGasModels(
+      OxidePortalFixedProfitSubsidyManager.GasModels({
+        gasModel: _configGasModel(),
+        calldataGasModel: GasModelConfig.calldataGasModel(poolCfg, portalCfg),
+        processor: procGas,
+        prover: provGas
+      })
+    );
+    fpm.setPricing(
+      OxidePortalFixedProfitSubsidyManager.Pricing({
+        gasPriceCeilingWei: CEILING,
+        maxPriorityFeeWei: CEILING,
+        tokenWeiPerEth: TOKEN_WEI_PER_ETH,
+        processor: cfg,
+        prover: cfg
+      })
+    );
     vm.stopPrank();
     vm.txGasPrice(GAS_PRICE);
   }
@@ -494,9 +640,13 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
   ///      (the spaced batches' path length): batch framing + per-op (`baseCalldataGas_withdraw` +
   ///      per-withdrawal framing + path steps).
   function _modelWithdrawCalldataGas(uint256 _n) internal view returns (uint256) {
+    return _modelWithdrawCalldataGas(_n, PROC_DEPTH);
+  }
+
+  function _modelWithdrawCalldataGas(uint256 _n, uint256 _depth) internal view returns (uint256) {
     (uint256 procBase,, uint256 perWithdrawal,, uint256 perStep,) = fpm.$calldataGasModel();
     uint256 baseCd = portalCfg.readUint(".baseCalldataGas_withdraw");
-    return procBase + _n * (baseCd + perWithdrawal + perStep * PROC_DEPTH);
+    return procBase + _n * (baseCd + perWithdrawal + perStep * _depth);
   }
 
   /// @dev Calldata gas the manager's calldata model attributes to an `_n`-claim prover batch at its `_provDepth`
@@ -542,6 +692,11 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
     return string.concat("cal/", _rail, "/N=", vm.toString(_n));
   }
 
+  /// @dev Name for the max-batch rows. `max/` (not `cal/`) so the report's linear delta-fit skips them.
+  function _maxName(string memory _rail, uint256 _n) internal pure returns (string memory) {
+    return string.concat("max/", _rail, "/N=", vm.toString(_n));
+  }
+
   /// @dev Emit the machine-parseable coverage line and return the token cost of the gas actually burned by the
   ///      fixtures (`21000 + measured EIP-2028 calldata + execution`). The line also carries best- and
   ///      worst-case `actualGas` bookends: the fixtures' calldata is a mixture (random path/signature bytes but
@@ -569,6 +724,28 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
     m[4] = _callData.length;
     m[5] = 21_000 + _scenarioCalldataGas(_forProver, _n, false) + _execGas; // best-case actualGas
     m[6] = 21_000 + _scenarioCalldataGas(_forProver, _n, true) + _execGas; // worst-case actualGas
+    _logResult(_name, _n, m);
+  }
+
+  /// @dev `_emitCoverage` for a processor batch whose Merkle path is `_depth` deep (not the sweep's `PROC_DEPTH`)
+  ///      — used by the sparse max batch, whose 256-spacing forces a deeper tree. Prices the model / best / worst
+  ///      calldata at `_depth` so the coverage stays clean.
+  function _emitProcessorCoverageAtDepth(
+    string memory _name,
+    uint256 _subsidy,
+    uint256 _execGas,
+    bytes memory _callData,
+    uint256 _n,
+    uint256 _depth
+  ) internal {
+    uint256[7] memory m;
+    m[0] = 21_000 + _calldataGas(_callData) + _execGas;
+    m[1] = _subsidy * 1e18 / (GAS_PRICE * TOKEN_WEI_PER_ETH); // subsidyGas
+    m[2] = _subsidyExecGas(_subsidy, _modelWithdrawCalldataGas(_n, _depth));
+    m[3] = _execGas;
+    m[4] = _callData.length;
+    m[5] = 21_000 + _scenarioProcessorCalldataGas(_n, _depth, false) + _execGas; // best-case actualGas
+    m[6] = 21_000 + _scenarioProcessorCalldataGas(_n, _depth, true) + _execGas; // worst-case actualGas
     _logResult(_name, _n, m);
   }
 

@@ -4,15 +4,15 @@ pragma solidity >=0.8.27;
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
-import {CappedTipMatchSubsidyManager} from "@periphery/CappedTipMatchSubsidyManager.sol";
+import {SubsidyManager} from "@periphery/SubsidyManager.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxideTestERC20} from "@periphery/OxideTestERC20.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract CappedTipMatchSubsidyManagerTest is OxidePortalBase {
-  CappedTipMatchSubsidyManager internal sm;
+contract SubsidyManagerTest is OxidePortalBase {
+  SubsidyManager internal sm;
 
   bytes4 internal constant SELECTOR_A = 0x11111111;
   bytes4 internal constant SELECTOR_B = 0x22222222;
@@ -20,7 +20,7 @@ contract CappedTipMatchSubsidyManagerTest is OxidePortalBase {
 
   function setUp() public virtual override {
     super.setUp();
-    sm = CappedTipMatchSubsidyManager(address(subsidyManager));
+    sm = SubsidyManager(address(subsidyManager));
   }
 
   // ─── constructor ───
@@ -38,14 +38,14 @@ contract CappedTipMatchSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenZeroOwner_WhenConstructed_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new CappedTipMatchSubsidyManager(address(0), address(portal));
+    new SubsidyManager(address(0), address(portal));
   }
 
   // ─── setProcessorConfig / setProverConfig ───
 
   function test_GivenOwner_WhenSetProcessorConfig_ThenStoresAndEmits() external {
     vm.expectEmit(true, true, true, true, address(sm));
-    emit CappedTipMatchSubsidyManager.ProcessorConfigSet(SELECTOR_A, 100, 200, 1000);
+    emit SubsidyManager.ProcessorConfigSet(SELECTOR_A, 100, 200, 1000);
 
     vm.prank(OWNER);
     sm.setProcessorConfig(SELECTOR_A, 100, 200, 1000);
@@ -58,7 +58,7 @@ contract CappedTipMatchSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenOwner_WhenSetProverConfig_ThenStoresAndEmits() external {
     vm.expectEmit(true, true, true, true, address(sm));
-    emit CappedTipMatchSubsidyManager.ProverConfigSet(SELECTOR_A, 50, 300, 500);
+    emit SubsidyManager.ProverConfigSet(SELECTOR_A, 50, 300, 500);
 
     vm.prank(OWNER);
     sm.setProverConfig(SELECTOR_A, 50, 300, 500);
@@ -172,7 +172,7 @@ contract CappedTipMatchSubsidyManagerTest is OxidePortalBase {
     _setProcessor(SELECTOR_A, 100, 0, type(uint256).max);
     _fund(10_000);
 
-    vm.expectRevert(Errors.CappedTipMatchSubsidyManager__WrongPortal.selector);
+    vm.expectRevert(Errors.SubsidyManager__WrongPortal.selector);
     subsidyManager.withdrawalSubsidy(address(0xDEAD), _ctx(SELECTOR_A, 0), 0);
   }
 
@@ -180,7 +180,7 @@ contract CappedTipMatchSubsidyManagerTest is OxidePortalBase {
     _setProver(SELECTOR_A, 100, 0, type(uint256).max);
     _fund(10_000);
 
-    vm.expectRevert(Errors.CappedTipMatchSubsidyManager__WrongPortal.selector);
+    vm.expectRevert(Errors.SubsidyManager__WrongPortal.selector);
     subsidyManager.proverSubsidy(address(0xDEAD), _ctx(SELECTOR_A, 0), 0);
   }
 
@@ -199,7 +199,7 @@ contract CappedTipMatchSubsidyManagerTest is OxidePortalBase {
   function test_GivenNonPoolCaller_WhenReleaseCalled_ThenUnauthorizedPoolReverts() external {
     _fund(1000);
 
-    vm.expectRevert(Errors.CappedTipMatchSubsidyManager__UnauthorizedPool.selector);
+    vm.expectRevert(Errors.SubsidyManager__UnauthorizedPool.selector);
     subsidyManager.release(IERC20(address(underlying)), 100, RECIPIENT);
   }
 
@@ -207,7 +207,7 @@ contract CappedTipMatchSubsidyManagerTest is OxidePortalBase {
     OxideTestERC20 other = new OxideTestERC20("Other", "OT", address(this));
 
     vm.prank(address(pool));
-    vm.expectRevert(Errors.CappedTipMatchSubsidyManager__WrongToken.selector);
+    vm.expectRevert(Errors.SubsidyManager__WrongToken.selector);
     subsidyManager.release(IERC20(address(other)), 100, RECIPIENT);
   }
 

@@ -86,10 +86,10 @@ library Errors {
   error SIPA__EthTransferFailed();
   error SIPA__NotClone();
 
-  // ── CappedTipMatchSubsidyManager ──
-  error CappedTipMatchSubsidyManager__UnauthorizedPool();
-  error CappedTipMatchSubsidyManager__WrongPortal();
-  error CappedTipMatchSubsidyManager__WrongToken();
+  // ── SubsidyManager ──
+  error SubsidyManager__UnauthorizedPool();
+  error SubsidyManager__WrongPortal();
+  error SubsidyManager__WrongToken();
 
   // ── OxidePortalFixedProfitSubsidyManager ──
   error OxidePortalFixedProfitSubsidyManager__UnauthorizedPool();

@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Pool} from "@periphery/Pool.sol";
-import {CappedTipMatchSubsidyManager} from "@periphery/CappedTipMatchSubsidyManager.sol";
+import {SubsidyManager} from "@periphery/SubsidyManager.sol";
 import {ISubsidyManager} from "@periphery/interfaces/ISubsidyManager.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -143,7 +143,7 @@ abstract contract OxidePortalBase is Test {
       RATE,
       GLOBAL_LIMIT
     );
-    subsidyManager = new CappedTipMatchSubsidyManager(OWNER, address(portal));
+    subsidyManager = new SubsidyManager(OWNER, address(portal));
 
     vm.prank(OWNER);
     pool.registerPortal(ITippedPortal(address(portal)));

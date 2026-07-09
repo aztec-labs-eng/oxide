@@ -20,10 +20,7 @@ export { NitroValidatorAbi, NitroValidatorBytecode } from './abis/NitroValidator
 export { PoolAbi, PoolBytecode } from './abis/Pool.js';
 export { FirstProverProofSubmitterAbi, FirstProverProofSubmitterBytecode } from './abis/FirstProverProofSubmitter.js';
 export { DepositFeeStoreAbi, DepositFeeStoreBytecode } from './abis/DepositFeeStore.js';
-export {
-  CappedTipMatchSubsidyManagerAbi,
-  CappedTipMatchSubsidyManagerBytecode,
-} from './abis/CappedTipMatchSubsidyManager.js';
+export { SubsidyManagerAbi, SubsidyManagerBytecode } from './abis/SubsidyManager.js';
 export { ISubsidyManagerAbi } from './abis/ISubsidyManager.js';
 export {
   OxidePortalFixedProfitSubsidyManagerAbi,

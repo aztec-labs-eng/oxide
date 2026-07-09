@@ -5,7 +5,7 @@ export { deployNitroValidator } from './deploy_nitro_validator.js';
 export { deployPool } from './deploy_pool.js';
 export { deployFirstProverProofSubmitter } from './deploy_first_prover_proof_submitter.js';
 export { deployDepositFeeStore } from './deploy_deposit_fee_store.js';
-export { deployCappedTipMatchSubsidyManager } from './deploy_capped_tip_match_subsidy_manager.js';
+export { deploySubsidyManager } from './deploy_subsidy_manager.js';
 export { deployOxidePortalFixedProfitSubsidyManager } from './deploy_oxide_portal_fixed_profit_subsidy_manager.js';
 export { type AztecWiring, type DeployOxidePortalArgs, deployOxidePortal } from './deploy_oxide_portal.js';
 

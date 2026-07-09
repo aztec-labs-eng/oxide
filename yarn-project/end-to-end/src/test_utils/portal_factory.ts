@@ -13,13 +13,13 @@ import {
   OxideTestERC20Abi,
   OxideTestERC20Bytecode,
   PoolContract,
-  deployCappedTipMatchSubsidyManager,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployOxidePortal,
   deployOxidePortalFixedProfitSubsidyManager,
   deployPool,
+  deploySubsidyManager,
   deployUnprocessedDepositRefundVerifier,
 } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
@@ -122,71 +122,62 @@ async function configureFixedProfitSubsidyManager(
   };
   const portalCfg = portalGasConfig as unknown as Record<string, bigint>;
 
+  const perSelectorGasModel = ([selector, suffix]: readonly [Hex, string]) => ({
+    selector,
+    gasModel: { baseGas: portalCfg[`baseGas_${suffix}`], baseCalldataGas: portalCfg[`baseCalldataGas_${suffix}`] },
+  });
   await send(
-    manager.write.setGasModel([
+    manager.write.setGasModels([
       {
-        processorStrictBatchBaseGas:
-          poolGasConfig.poolProcessorStrictBatchBaseGas + fixedProfitConfig.subsidyManagerProcessorStrictBatchBaseGas,
-        processorSkipBatchBaseGas:
-          poolGasConfig.poolProcessorSkipBatchBaseGas + fixedProfitConfig.subsidyManagerProcessorSkipBatchBaseGas,
-        proverStrictBatchBaseGas:
-          poolGasConfig.poolProverStrictBatchBaseGas + fixedProfitConfig.subsidyManagerProverStrictBatchBaseGas,
-        processorStrictPerItemGas:
-          poolGasConfig.poolProcessorStrictPerItemGas + fixedProfitConfig.subsidyManagerProcessorStrictPerItemGas,
-        processorSkipPerItemGas:
-          poolGasConfig.poolProcessorSkipPerItemGas + fixedProfitConfig.subsidyManagerProcessorSkipPerItemGas,
-        proverStrictPerItemGas:
-          poolGasConfig.poolProverStrictPerItemGas + fixedProfitConfig.subsidyManagerProverStrictPerItemGas,
-        pathStepGas: portalGasConfig.pathStepGas,
-        zeroBalanceRecipientGasPremium: fixedProfitConfig.zeroBalanceRecipientGasPremium,
-        perFrozenNoteGas: portalGasConfig.perFrozenNoteGas,
-        releaseTipGas: portalGasConfig.releaseTipGas,
-        proverReleaseTipGasPremium: portalGasConfig.proverReleaseTipGasPremium,
-        outboxConsumeGasPremium: portalGasConfig.outboxConsumeGasPremium,
-        processorColdStartGasPremium: fixedProfitConfig.processorColdStartGasPremium,
-        proverColdStartGasPremium: fixedProfitConfig.proverColdStartGasPremium,
+        gasModel: {
+          processorStrictBatchBaseGas:
+            poolGasConfig.poolProcessorStrictBatchBaseGas + fixedProfitConfig.subsidyManagerProcessorStrictBatchBaseGas,
+          processorSkipBatchBaseGas:
+            poolGasConfig.poolProcessorSkipBatchBaseGas + fixedProfitConfig.subsidyManagerProcessorSkipBatchBaseGas,
+          proverStrictBatchBaseGas:
+            poolGasConfig.poolProverStrictBatchBaseGas + fixedProfitConfig.subsidyManagerProverStrictBatchBaseGas,
+          processorStrictPerItemGas:
+            poolGasConfig.poolProcessorStrictPerItemGas + fixedProfitConfig.subsidyManagerProcessorStrictPerItemGas,
+          processorSkipPerItemGas:
+            poolGasConfig.poolProcessorSkipPerItemGas + fixedProfitConfig.subsidyManagerProcessorSkipPerItemGas,
+          proverStrictPerItemGas:
+            poolGasConfig.poolProverStrictPerItemGas + fixedProfitConfig.subsidyManagerProverStrictPerItemGas,
+          pathStepGas: portalGasConfig.pathStepGas,
+          zeroBalanceRecipientGasPremium: fixedProfitConfig.zeroBalanceRecipientGasPremium,
+          perFrozenNoteGas: portalGasConfig.perFrozenNoteGas,
+          releaseTipGas: portalGasConfig.releaseTipGas,
+          proverReleaseTipGasPremium: portalGasConfig.proverReleaseTipGasPremium,
+          outboxConsumeGasPremium: portalGasConfig.outboxConsumeGasPremium,
+          processorColdStartGasPremium: fixedProfitConfig.processorColdStartGasPremium,
+          proverColdStartGasPremium: fixedProfitConfig.proverColdStartGasPremium,
+        },
+        calldataGasModel: {
+          processorBatchBaseCalldataGas: poolGasConfig.processorStrictBatchBaseCalldataGas,
+          proverBatchBaseCalldataGas: poolGasConfig.proverBatchBaseCalldataGas,
+          perWithdrawalCalldataGas: poolGasConfig.perWithdrawalCalldataGas,
+          perProverClaimCalldataGas: poolGasConfig.perProverClaimCalldataGas,
+          perPathStepCalldataGas: portalGasConfig.perPathStepCalldataGas,
+          perFrozenNoteCalldataGas: portalGasConfig.perFrozenNoteCalldataGas,
+        },
+        processor: PROCESSOR_SELECTORS.map(perSelectorGasModel),
+        prover: PROVER_SELECTORS.map(perSelectorGasModel),
       },
     ]),
   );
-  await send(
-    manager.write.setCalldataGasModel([
-      {
-        processorBatchBaseCalldataGas: poolGasConfig.processorStrictBatchBaseCalldataGas,
-        proverBatchBaseCalldataGas: poolGasConfig.proverBatchBaseCalldataGas,
-        perWithdrawalCalldataGas: poolGasConfig.perWithdrawalCalldataGas,
-        perProverClaimCalldataGas: poolGasConfig.perProverClaimCalldataGas,
-        perPathStepCalldataGas: portalGasConfig.perPathStepCalldataGas,
-        perFrozenNoteCalldataGas: portalGasConfig.perFrozenNoteCalldataGas,
-      },
-    ]),
-  );
-  for (const [selector, suffix] of PROCESSOR_SELECTORS) {
-    await send(
-      manager.write.setProcessorGasModel([
-        selector,
-        { baseGas: portalCfg[`baseGas_${suffix}`], baseCalldataGas: portalCfg[`baseCalldataGas_${suffix}`] },
-      ]),
-    );
-  }
-  for (const [selector, suffix] of PROVER_SELECTORS) {
-    await send(
-      manager.write.setProverGasModel([
-        selector,
-        { baseGas: portalCfg[`baseGas_${suffix}`], baseCalldataGas: portalCfg[`baseCalldataGas_${suffix}`] },
-      ]),
-    );
-  }
-  await send(manager.write.setGasPriceCeilingWei([gasPriceCeilingWei]));
-  await send(manager.write.setMaxPriorityFeeWei([gasPriceCeilingWei]));
-  await send(manager.write.setTokenWeiPerEth([tokenWeiPerEth]));
 
-  const config = { fixedProfitToken, maxSubsidyToken };
-  for (const [selector] of PROCESSOR_SELECTORS) {
-    await send(manager.write.setProcessorConfig([selector, config]));
-  }
-  for (const [selector] of PROVER_SELECTORS) {
-    await send(manager.write.setProverConfig([selector, config]));
-  }
+  const opConfig = { fixedProfitToken, maxSubsidyToken };
+  await send(
+    manager.write.setPricing([
+      {
+        gasPriceCeilingWei,
+        // maxPriorityFee == ceiling, so basefee + cap >= ceiling and pricing stays min(tx.gasprice, ceiling).
+        maxPriorityFeeWei: gasPriceCeilingWei,
+        tokenWeiPerEth,
+        processor: PROCESSOR_SELECTORS.map(([selector]) => ({ selector, config: opConfig })),
+        prover: PROVER_SELECTORS.map(([selector]) => ({ selector, config: opConfig })),
+      },
+    ]),
+  );
   logger?.info(`Funding fixed-profit subsidy manager ${managerAddress} with ${subsidyBudget}`);
   await send(token.write.mint([managerAddress.toString(), subsidyBudget]));
 }
@@ -253,7 +244,7 @@ export class PortalFactory {
     mintAmount = 0n,
     token: existingToken,
     signer: existingSigner,
-    subsidyManager = 'fixedProfit',
+    subsidyManager = 'default',
     fixedProfitToken = 0n,
     maxSubsidyToken = 0n,
     subsidyBudget = 0n,
@@ -280,11 +271,11 @@ export class PortalFactory {
      */
     signer?: TeeSigner;
     /**
-     * Which subsidy manager to deploy and bind to the portal. `cappedTipMatch` matches the tip up to a cap;
+     * Which subsidy manager to deploy and bind to the portal. `default` matches the tip up to a cap;
      * `fixedProfit` deploys a `OxidePortalFixedProfitSubsidyManager`. Left with `fixedProfitToken` at 0 it quotes
      * no subsidy; set `fixedProfitToken` (+ `maxSubsidyToken`, `subsidyBudget`) to make it pay.
      */
-    subsidyManager?: 'cappedTipMatch' | 'fixedProfit';
+    subsidyManager?: 'default' | 'fixedProfit';
     /**
      * For the `fixedProfit` manager: the per-op profit target. When > 0 the manager is loaded with the measured
      * gas model + funded on every selector. Combined with `gasPriceCeilingWei` + `tokenWeiPerEth` it reimburses
@@ -383,7 +374,7 @@ export class PortalFactory {
     const subsidyManagerAddress =
       subsidyManager === 'fixedProfit'
         ? await deployOxidePortalFixedProfitSubsidyManager(l1Client, owner, portal.address)
-        : await deployCappedTipMatchSubsidyManager(l1Client, owner, portal.address);
+        : await deploySubsidyManager(l1Client, owner, portal.address);
 
     if (subsidyManager === 'fixedProfit' && fixedProfitToken > 0n) {
       await configureFixedProfitSubsidyManager(l1Client, subsidyManagerAddress, token, {

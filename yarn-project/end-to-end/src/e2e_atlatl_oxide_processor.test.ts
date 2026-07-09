@@ -191,6 +191,7 @@ describe('e2e_atlatl_oxide_processor', () => {
     // with a single processor.
     profitPortal = await factory.deployPortal({
       mintAmount: DEPOSIT_AMOUNT,
+      subsidyManager: 'fixedProfit',
       fixedProfitToken: FIXED_PROFIT_TOKEN,
       maxSubsidyToken: MAX_SUBSIDY_TOKEN,
       subsidyBudget: SUBSIDY_BUDGET,

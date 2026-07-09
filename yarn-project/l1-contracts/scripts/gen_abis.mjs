@@ -28,9 +28,9 @@ const TARGETS = {
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',
   },
   DepositFeeStore:    { root: FOUNDRY_OUT, rel: 'DepositFeeStore.sol/DepositFeeStore.json' },
-  CappedTipMatchSubsidyManager: {
+  SubsidyManager: {
     root: FOUNDRY_OUT,
-    rel: 'CappedTipMatchSubsidyManager.sol/CappedTipMatchSubsidyManager.json',
+    rel: 'SubsidyManager.sol/SubsidyManager.json',
   },
   // The shared subsidy-manager interface — off-chain readers (SubsidyManagerContract) bind to this so
   // they work with any policy implementation, not one concrete contract.

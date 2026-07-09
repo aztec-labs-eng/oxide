@@ -13,37 +13,24 @@ import {Errors} from "@periphery/Errors.sol";
 
 /**
  * @title OxidePortalFixedProfitSubsidyManager
- * @notice Subsidy policy that pays each processor / prover a fixed token profit per operation
- *         after accounting for the actual gas the whole batch cost.
+ * @notice Subsidy policy that targets a fixed token profit per operation on top of the batch's gas cost.
  *
- *         For a batch of N ops with tips `t_i`, per-op fixed profit target `p_i`, per-op fixed
- *         execution gas `f_i`, per-op calldata gas `d_i`, shared gas-model
- *         `(batchBaseGas B, perItemGas w, pathStepGas s, zeroBalanceRecipientGasPremium z,
- *         perFrozenNoteGas n, releaseTipGas r)`, batch-framing calldata gas `D`, effective gas price
- *         `P = min(tx.gasprice, block.basefee + maxPriorityFeeWei, gasPriceCeilingWei)`, and token-per-ETH
- *         rate `R`:
+ *         The subsidy is computed as:
  *
- *           execGas = B + [Σ t_i > 0 ? r (+ prover-rail escrow-cold premium) : 0]
- *                       + [rewardRecipient has 0 balance ? z : 0]
- *                       + [batch non-empty ? coldStartPremium(rail) : 0]
- *                       + Σ (f_i + w + s * pathLength_i + [selector-specific terms])
- *           totalGas = execGas + D + Σ d_i
- *           gasCostToken = totalGas * P * R / 1e18
- *           required = Σ p_i + gasCostToken
- *           batchSubsidy = max(0, required − Σ t_i), capped at Σ maxSubsidyToken_i and by budget
+ *           gasPrice     = min(tx.gasprice, min(block.basefee + $maxPriorityFeeWei, $gasPriceCeilingWei));
+ *           gasCostToken = totalGas * gasPrice * $tokenWeiPerEth / 1e18;
+ *           required     = $fixedProfit + gasCostToken;
+ *           uncapped     = required > tip ? required - tip : 0;
+ *           subsidy      = min(uncapped, $maxSubsidy);
  *
- *         `B` and `w` are selected per rail and, on the processor rail, per Pool entrypoint (strict vs
- *         `AllowingSkip`), which carry different fixed overheads; the prover rail is strict-only. `B`
- *         includes the warm subsidy `release` that always fires when a batch is subsidized (warm on
- *         both rails, since the quote's `balanceOf` calls pre-warm the manager's and recipient's
- *         balance slots).
+ *         `totalGas` is the whole batch's measured gas (Pool + Portal + this manager, including calldata).
+ *         Basefee is reimbursed in full; `$maxPriorityFeeWei` caps the submitter-controlled tip so an
+ *         inflated tip can't drain the reserve, and `$gasPriceCeilingWei` is an absolute backstop against
+ *         basefee spikes.
  *
- *         On average `Σ t_i + batchSubsidy − gasCostToken` lands on `Σ p_i`, so the average
- *         net take per op equals its `fixedProfitToken` target — independent of tip levels or
- *         batch size. Basefee is reimbursed in full; `maxPriorityFeeWei` caps the submitter-controlled
- *         tip so an inflated tip can't drain subsidy, and `gasPriceCeilingWei` is an absolute backstop
- *         against basefee spikes. The token/ETH rate is a governance stub the Chainlink integration
- *         will replace later.
+ *         Governance configures:
+ *           per rail: fixedProfitToken, maxSubsidyToken
+ *           global: gasPriceCeilingWei, maxPriorityFeeWei
  */
 contract OxidePortalFixedProfitSubsidyManager is ISubsidyManager, Ownable {
   using SafeERC20 for IERC20;
@@ -121,6 +108,35 @@ contract OxidePortalFixedProfitSubsidyManager is ISubsidyManager, Ownable {
     uint256 perFrozenNoteCalldataGas;
   }
 
+  /// @notice A per-selector operation gas model paired with its selector, for batch configuration.
+  struct SelectorGasModel {
+    bytes4 selector;
+    OperationGasModel gasModel;
+  }
+
+  /// @notice A per-selector subsidy config paired with its selector, for batch configuration.
+  struct SelectorConfig {
+    bytes4 selector;
+    OperationConfig config;
+  }
+
+  /// @notice The measured gas model: shared batch + calldata models plus per-selector operation gas per rail.
+  struct GasModels {
+    GasModel gasModel;
+    CalldataGasModel calldataGasModel;
+    SelectorGasModel[] processor;
+    SelectorGasModel[] prover;
+  }
+
+  /// @notice The governance pricing / economics: gas-to-token conversion plus per-selector profit config per rail.
+  struct Pricing {
+    uint256 gasPriceCeilingWei;
+    uint256 maxPriorityFeeWei;
+    uint256 tokenWeiPerEth;
+    SelectorConfig[] processor;
+    SelectorConfig[] prover;
+  }
+
   address public immutable PORTAL;
   address public immutable POOL;
   IERC20 public immutable TOKEN;
@@ -148,15 +164,7 @@ contract OxidePortalFixedProfitSubsidyManager is ISubsidyManager, Ownable {
   /// @notice TODO(leila): Use Chainlink.
   uint256 public $tokenWeiPerEth;
 
-  event ProcessorGasModelSet(bytes4 indexed selector, OperationGasModel gasModel);
-  event ProverGasModelSet(bytes4 indexed selector, OperationGasModel gasModel);
-  event GasModelSet(GasModel model);
-  event CalldataGasModelSet(CalldataGasModel model);
-  event ProcessorConfigSet(bytes4 indexed selector, OperationConfig config);
-  event ProverConfigSet(bytes4 indexed selector, OperationConfig config);
-  event GasPriceCeilingSet(uint256 gasPriceCeilingWei);
-  event MaxPriorityFeeSet(uint256 maxPriorityFeeWei);
-  event TokenWeiPerEthSet(uint256 tokenWeiPerEth);
+  event PricingSet(Pricing pricing);
 
   constructor(address _owner, address _portal) Ownable(_owner) {
     ITippedPortal portal = ITippedPortal(_portal);
@@ -165,49 +173,32 @@ contract OxidePortalFixedProfitSubsidyManager is ISubsidyManager, Ownable {
     TOKEN = portal.UNDERLYING();
   }
 
-  function setProcessorGasModel(bytes4 _selector, OperationGasModel calldata _gasModel) external onlyOwner {
-    $processorGasModel[_selector] = _gasModel;
-    emit ProcessorGasModelSet(_selector, _gasModel);
+  /// @notice Set the measured gas model: the shared batch + calldata models and the per-selector operation
+  ///         gas for both rails.
+  function setGasModels(GasModels calldata _m) external onlyOwner {
+    $gasModel = _m.gasModel;
+    $calldataGasModel = _m.calldataGasModel;
+    for (uint256 i = 0; i < _m.processor.length; i++) {
+      $processorGasModel[_m.processor[i].selector] = _m.processor[i].gasModel;
+    }
+    for (uint256 i = 0; i < _m.prover.length; i++) {
+      $proverGasModel[_m.prover[i].selector] = _m.prover[i].gasModel;
+    }
   }
 
-  function setProverGasModel(bytes4 _selector, OperationGasModel calldata _gasModel) external onlyOwner {
-    $proverGasModel[_selector] = _gasModel;
-    emit ProverGasModelSet(_selector, _gasModel);
-  }
-
-  function setGasModel(GasModel calldata _model) external onlyOwner {
-    $gasModel = _model;
-    emit GasModelSet(_model);
-  }
-
-  function setCalldataGasModel(CalldataGasModel calldata _model) external onlyOwner {
-    $calldataGasModel = _model;
-    emit CalldataGasModelSet(_model);
-  }
-
-  function setProcessorConfig(bytes4 _selector, OperationConfig calldata _cfg) external onlyOwner {
-    $processorConfig[_selector] = _cfg;
-    emit ProcessorConfigSet(_selector, _cfg);
-  }
-
-  function setProverConfig(bytes4 _selector, OperationConfig calldata _cfg) external onlyOwner {
-    $proverConfig[_selector] = _cfg;
-    emit ProverConfigSet(_selector, _cfg);
-  }
-
-  function setGasPriceCeilingWei(uint256 _ceiling) external onlyOwner {
-    $gasPriceCeilingWei = _ceiling;
-    emit GasPriceCeilingSet(_ceiling);
-  }
-
-  function setMaxPriorityFeeWei(uint256 _maxPriorityFeeWei) external onlyOwner {
-    $maxPriorityFeeWei = _maxPriorityFeeWei;
-    emit MaxPriorityFeeSet(_maxPriorityFeeWei);
-  }
-
-  function setTokenWeiPerEth(uint256 _rate) external onlyOwner {
-    $tokenWeiPerEth = _rate;
-    emit TokenWeiPerEthSet(_rate);
+  /// @notice Set the pricing / economics: the gas-to-token conversion knobs and the per-selector fixed-profit
+  ///         targets + subsidy caps for both rails.
+  function setPricing(Pricing calldata _p) external onlyOwner {
+    $gasPriceCeilingWei = _p.gasPriceCeilingWei;
+    $maxPriorityFeeWei = _p.maxPriorityFeeWei;
+    $tokenWeiPerEth = _p.tokenWeiPerEth;
+    for (uint256 i = 0; i < _p.processor.length; i++) {
+      $processorConfig[_p.processor[i].selector] = _p.processor[i].config;
+    }
+    for (uint256 i = 0; i < _p.prover.length; i++) {
+      $proverConfig[_p.prover[i].selector] = _p.prover[i].config;
+    }
+    emit PricingSet(_p);
   }
 
   function depositSubsidy(address, IERC20, uint256) external pure override returns (uint256) {

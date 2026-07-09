@@ -260,20 +260,19 @@ abstract contract GasModelBase is OxidePortalBase {
   ///      bitmap word) and recipient (fresh balance slot) colds appear in both and cancel; only the shared
   ///      account / slot cold-start survives. Subsidized so the settlement `release` path's cold slots count.
   function _measureColdStart() internal {
-    vm.startPrank(OWNER);
-    fpm.setGasPriceCeilingWei(100 gwei);
-    fpm.setMaxPriorityFeeWei(100 gwei);
-    fpm.setTokenWeiPerEth(3000e18);
     // Lift the subsidy cap so the quote actually pays out; the per-selector gas model is untouched.
-    fpm.setProcessorConfig(
+    OxidePortalFixedProfitSubsidyManager.SelectorConfig[] memory cfg =
+      new OxidePortalFixedProfitSubsidyManager.SelectorConfig[](1);
+    cfg[0] = OxidePortalFixedProfitSubsidyManager.SelectorConfig(
       IOxidePortal.withdraw.selector,
       OxidePortalFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 1e30})
     );
-    fpm.setProverConfig(
-      IOxidePortal.withdraw.selector,
-      OxidePortalFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 1e30})
+    vm.prank(OWNER);
+    fpm.setPricing(
+      OxidePortalFixedProfitSubsidyManager.Pricing({
+        gasPriceCeilingWei: 100 gwei, maxPriorityFeeWei: 100 gwei, tokenWeiPerEth: 3000e18, processor: cfg, prover: cfg
+      })
     );
-    vm.stopPrank();
     vm.txGasPrice(10 gwei);
 
     // Processor: warm baseline, then a cooled run (build first — the build warms the Outbox — then cool).
@@ -702,47 +701,58 @@ abstract contract GasModelBase is OxidePortalBase {
       OxidePortalFixedProfitSubsidyManager.OperationGasModel({baseGas: 50_000, baseCalldataGas: 500});
     OxidePortalFixedProfitSubsidyManager.OperationConfig memory cfg =
       OxidePortalFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 0});
-    vm.startPrank(OWNER);
-    fpm.setGasPriceCeilingWei(10 gwei);
-    fpm.setMaxPriorityFeeWei(10 gwei);
-    fpm.setTokenWeiPerEth(3000e18);
     // Configure every selector whose per-context quote branch is measured, so config SLOADs stay warm
     // and equal across the withdraw baseline and the refund-selector slopes.
     bytes4[3] memory selectors =
       [IOxidePortal.withdraw.selector, IOxidePortal.refundWithdrawal.selector, IOxidePortal.refundFrozenNotes.selector];
+    OxidePortalFixedProfitSubsidyManager.SelectorGasModel[] memory selGas =
+      new OxidePortalFixedProfitSubsidyManager.SelectorGasModel[](selectors.length);
+    OxidePortalFixedProfitSubsidyManager.SelectorConfig[] memory selCfg =
+      new OxidePortalFixedProfitSubsidyManager.SelectorConfig[](selectors.length);
     for (uint256 i = 0; i < selectors.length; i++) {
-      fpm.setProcessorGasModel(selectors[i], gm);
-      fpm.setProverGasModel(selectors[i], gm);
-      fpm.setProcessorConfig(selectors[i], cfg);
-      fpm.setProverConfig(selectors[i], cfg);
+      selGas[i] = OxidePortalFixedProfitSubsidyManager.SelectorGasModel(selectors[i], gm);
+      selCfg[i] = OxidePortalFixedProfitSubsidyManager.SelectorConfig(selectors[i], cfg);
     }
+
+    vm.startPrank(OWNER);
     // Representative non-zero model values; their magnitude does not change the quote gas.
-    fpm.setGasModel(
-      OxidePortalFixedProfitSubsidyManager.GasModel({
-        processorStrictBatchBaseGas: 25_000,
-        processorSkipBatchBaseGas: 25_000,
-        proverStrictBatchBaseGas: 25_000,
-        processorStrictPerItemGas: 9000,
-        processorSkipPerItemGas: 9000,
-        proverStrictPerItemGas: 44_000,
-        pathStepGas: 1200,
-        zeroBalanceRecipientGasPremium: 20_000,
-        perFrozenNoteGas: 24_000,
-        releaseTipGas: 6500,
-        proverReleaseTipGasPremium: 3000,
-        outboxConsumeGasPremium: 22_000,
-        processorColdStartGasPremium: 15_000,
-        proverColdStartGasPremium: 7000
+    fpm.setGasModels(
+      OxidePortalFixedProfitSubsidyManager.GasModels({
+        gasModel: OxidePortalFixedProfitSubsidyManager.GasModel({
+          processorStrictBatchBaseGas: 25_000,
+          processorSkipBatchBaseGas: 25_000,
+          proverStrictBatchBaseGas: 25_000,
+          processorStrictPerItemGas: 9000,
+          processorSkipPerItemGas: 9000,
+          proverStrictPerItemGas: 44_000,
+          pathStepGas: 1200,
+          zeroBalanceRecipientGasPremium: 20_000,
+          perFrozenNoteGas: 24_000,
+          releaseTipGas: 6500,
+          proverReleaseTipGasPremium: 3000,
+          outboxConsumeGasPremium: 22_000,
+          processorColdStartGasPremium: 15_000,
+          proverColdStartGasPremium: 7000
+        }),
+        calldataGasModel: OxidePortalFixedProfitSubsidyManager.CalldataGasModel({
+          processorBatchBaseCalldataGas: 1468,
+          proverBatchBaseCalldataGas: 1600,
+          perWithdrawalCalldataGas: 1836,
+          perProverClaimCalldataGas: 2500,
+          perPathStepCalldataGas: 512,
+          perFrozenNoteCalldataGas: 512
+        }),
+        processor: selGas,
+        prover: selGas
       })
     );
-    fpm.setCalldataGasModel(
-      OxidePortalFixedProfitSubsidyManager.CalldataGasModel({
-        processorBatchBaseCalldataGas: 1468,
-        proverBatchBaseCalldataGas: 1600,
-        perWithdrawalCalldataGas: 1836,
-        perProverClaimCalldataGas: 2500,
-        perPathStepCalldataGas: 512,
-        perFrozenNoteCalldataGas: 512
+    fpm.setPricing(
+      OxidePortalFixedProfitSubsidyManager.Pricing({
+        gasPriceCeilingWei: 10 gwei,
+        maxPriorityFeeWei: 10 gwei,
+        tokenWeiPerEth: 3000e18,
+        processor: selCfg,
+        prover: selCfg
       })
     );
     vm.stopPrank();
@@ -1669,12 +1679,47 @@ abstract contract GasModelBase is OxidePortalBase {
       leaves[_leafIndices[i]] = _messageHash(p);
     }
 
-    (bytes32 root, bytes32[][] memory paths) = _buildTree(leaves, _depth);
+    (bytes32 root, bytes32[][] memory paths) = _buildTreePathsFor(leaves, _depth, _leafIndices);
     vm.prank(address(rollup));
     realOutbox.insert(Epoch.wrap(_epoch), root);
 
     for (uint256 i = 0; i < _leafIndices.length; i++) {
-      batch[i] = _spacedRequest(params[i], paths[_leafIndices[i]], _tip);
+      batch[i] = _spacedRequest(params[i], paths[i], _tip);
+    }
+  }
+
+  /// @dev Root + Merkle paths for only `_indices` (not every leaf), so a sparse batch in a deep tree doesn't
+  ///      allocate 2^depth paths and blow forge's per-call memory limit — only the `levels` arrays are held.
+  ///      `paths[k]` is the path for `_indices[k]`.
+  function _buildTreePathsFor(bytes32[] memory _leaves, uint256 _depth, uint256[] memory _indices)
+    internal
+    pure
+    returns (bytes32 root, bytes32[][] memory paths)
+  {
+    uint256 width = 1 << _depth;
+    bytes32[][] memory levels = new bytes32[][](_depth + 1);
+    levels[0] = new bytes32[](width);
+    for (uint256 i = 0; i < _leaves.length && i < width; i++) {
+      levels[0][i] = _leaves[i];
+    }
+    for (uint256 h = 0; h < _depth; h++) {
+      uint256 nextWidth = width >> (h + 1);
+      levels[h + 1] = new bytes32[](nextWidth);
+      for (uint256 j = 0; j < nextWidth; j++) {
+        levels[h + 1][j] = Hash.sha256ToField(bytes.concat(levels[h][2 * j], levels[h][2 * j + 1]));
+      }
+    }
+    root = levels[_depth][0];
+
+    paths = new bytes32[][](_indices.length);
+    for (uint256 k = 0; k < _indices.length; k++) {
+      bytes32[] memory p = new bytes32[](_depth);
+      uint256 idx = _indices[k];
+      for (uint256 h = 0; h < _depth; h++) {
+        p[h] = levels[h][idx ^ 1];
+        idx >>= 1;
+      }
+      paths[k] = p;
     }
   }
 

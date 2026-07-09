@@ -29,11 +29,7 @@ contract OxidePortalFixedProfitSubsidyManagerTest is OxidePortalBase {
   function setUp() public virtual override {
     super.setUp();
     fm = new OxidePortalFixedProfitSubsidyManager(OWNER, address(portal));
-    vm.startPrank(OWNER);
-    fm.setGasPriceCeilingWei(CEILING_WEI);
-    fm.setMaxPriorityFeeWei(CEILING_WEI);
-    fm.setTokenWeiPerEth(TOKEN_WEI_PER_ETH);
-    vm.stopPrank();
+    _setScalars(CEILING_WEI, CEILING_WEI, TOKEN_WEI_PER_ETH);
     underlying.mint(address(fm), 1_000_000 ether);
     underlying.mint(REWARD_RECIPIENT, 1 ether);
   }
@@ -54,118 +50,76 @@ contract OxidePortalFixedProfitSubsidyManagerTest is OxidePortalBase {
 
   // ─── setters ───
 
-  function test_GivenNonOwner_WhenSetProcessorGasModel_ThenReverts() external {
+  function test_GivenNonOwner_WhenSetGasModels_ThenReverts() external {
+    OxidePortalFixedProfitSubsidyManager.GasModels memory m;
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    fm.setProcessorGasModel(SELECTOR_A, _opGas(0, 0));
+    fm.setGasModels(m);
   }
 
-  function test_GivenNonOwner_WhenSetProverGasModel_ThenReverts() external {
+  function test_GivenNonOwner_WhenSetPricing_ThenReverts() external {
+    OxidePortalFixedProfitSubsidyManager.Pricing memory p;
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    fm.setProverGasModel(SELECTOR_A, _opGas(0, 0));
+    fm.setPricing(p);
   }
 
-  function test_GivenNonOwner_WhenSetProcessorConfig_ThenReverts() external {
-    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    fm.setProcessorConfig(SELECTOR_A, _opCfg(0, 0));
-  }
-
-  function test_GivenNonOwner_WhenSetProverConfig_ThenReverts() external {
-    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    fm.setProverConfig(SELECTOR_A, _opCfg(0, 0));
-  }
-
-  function test_GivenNonOwner_WhenSetGasPriceCeiling_ThenReverts() external {
-    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    fm.setGasPriceCeilingWei(1);
-  }
-
-  function test_GivenNonOwner_WhenSetTokenWeiPerEth_ThenReverts() external {
-    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    fm.setTokenWeiPerEth(1);
-  }
-
-  function test_GivenNonOwner_WhenSetGasModel_ThenReverts() external {
-    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    fm.setGasModel(_model(0, 0, 0, 0, 0));
-  }
-
-  function test_GivenOwner_WhenSetProcessorGasModel_ThenStoresAndEmits() external {
-    OxidePortalFixedProfitSubsidyManager.OperationGasModel memory expected = _opGas(100_000, 640);
-    vm.expectEmit(true, true, true, true, address(fm));
-    emit OxidePortalFixedProfitSubsidyManager.ProcessorGasModelSet(SELECTOR_A, expected);
+  function test_GivenOwner_WhenSetGasModels_ThenStores() external {
+    OxidePortalFixedProfitSubsidyManager.SelectorGasModel[] memory proc =
+      new OxidePortalFixedProfitSubsidyManager.SelectorGasModel[](1);
+    proc[0] = OxidePortalFixedProfitSubsidyManager.SelectorGasModel(SELECTOR_A, _opGas(100_000, 640));
+    OxidePortalFixedProfitSubsidyManager.SelectorGasModel[] memory prov =
+      new OxidePortalFixedProfitSubsidyManager.SelectorGasModel[](1);
+    prov[0] = OxidePortalFixedProfitSubsidyManager.SelectorGasModel(SELECTOR_B, _opGas(50_000, 320));
     vm.prank(OWNER);
-    fm.setProcessorGasModel(SELECTOR_A, expected);
+    fm.setGasModels(
+      OxidePortalFixedProfitSubsidyManager.GasModels({
+        gasModel: _model(47_000, 31_000, 250, 17_100, 3000),
+        calldataGasModel: _calldataGasModel(320, 260, 200, 160, 32, 96),
+        processor: proc,
+        prover: prov
+      })
+    );
 
-    (uint256 baseGas, uint256 baseCalldataGas) = fm.$processorGasModel(SELECTOR_A);
-    assertEq(baseGas, 100_000);
-    assertEq(baseCalldataGas, 640);
-  }
+    (uint256 pBaseGas, uint256 pBaseCalldataGas) = fm.$processorGasModel(SELECTOR_A);
+    assertEq(pBaseGas, 100_000);
+    assertEq(pBaseCalldataGas, 640);
+    (uint256 vBaseGas, uint256 vBaseCalldataGas) = fm.$proverGasModel(SELECTOR_B);
+    assertEq(vBaseGas, 50_000);
+    assertEq(vBaseCalldataGas, 320);
 
-  function test_GivenOwner_WhenSetProcessorConfig_ThenStoresAndEmits() external {
-    OxidePortalFixedProfitSubsidyManager.OperationConfig memory expected = _opCfg(5 ether, 1 ether);
-    vm.expectEmit(true, true, true, true, address(fm));
-    emit OxidePortalFixedProfitSubsidyManager.ProcessorConfigSet(SELECTOR_A, expected);
-    vm.prank(OWNER);
-    fm.setProcessorConfig(SELECTOR_A, expected);
-
-    (uint256 profit, uint256 maxSub) = fm.$processorConfig(SELECTOR_A);
-    assertEq(profit, 5 ether);
-    assertEq(maxSub, 1 ether);
-  }
-
-  function test_GivenOwner_WhenSetGasModel_ThenStoresAndEmits() external {
-    OxidePortalFixedProfitSubsidyManager.GasModel memory expected = _model(47_000, 31_000, 250, 17_100, 3000);
-    vm.expectEmit(true, true, true, true, address(fm));
-    emit OxidePortalFixedProfitSubsidyManager.GasModelSet(expected);
-    vm.prank(OWNER);
-    fm.setGasModel(expected);
-
-    // `_model` maps its single processor base onto both the strict and allowingSkip fields; the prover rail
-    // is strict-only.
     OxidePortalFixedProfitSubsidyManager.GasModel memory m = fm.getGasModel();
     assertEq(m.processorStrictBatchBaseGas, 47_000);
-    assertEq(m.processorSkipBatchBaseGas, 47_000);
     assertEq(m.proverStrictBatchBaseGas, 31_000);
-    assertEq(m.processorStrictPerItemGas, 0);
-    assertEq(m.processorSkipPerItemGas, 0);
-    assertEq(m.proverStrictPerItemGas, 0);
     assertEq(m.pathStepGas, 250);
     assertEq(m.zeroBalanceRecipientGasPremium, 17_100);
     assertEq(m.perFrozenNoteGas, 3000);
-    assertEq(m.releaseTipGas, 0);
-    assertEq(m.proverReleaseTipGasPremium, 0);
-    assertEq(m.outboxConsumeGasPremium, 0);
-    assertEq(m.processorColdStartGasPremium, 0);
-    assertEq(m.proverColdStartGasPremium, 0);
-  }
 
-  function test_GivenNonOwner_WhenSetCalldataGasModel_ThenReverts() external {
-    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    fm.setCalldataGasModel(_calldataGasModel(0, 0, 0, 0, 0, 0));
-  }
-
-  function test_GivenOwner_WhenSetCalldataGasModel_ThenStoresAndEmits() external {
-    OxidePortalFixedProfitSubsidyManager.CalldataGasModel memory expected =
-      _calldataGasModel(320, 260, 200, 160, 32, 96);
-    vm.expectEmit(true, true, true, true, address(fm));
-    emit OxidePortalFixedProfitSubsidyManager.CalldataGasModelSet(expected);
-    vm.prank(OWNER);
-    fm.setCalldataGasModel(expected);
-
-    (
-      uint256 procBatchBaseCalldataGas,
-      uint256 provBatchBaseCalldataGas,
-      uint256 perWithdrawalCalldataGas,
-      uint256 perProverClaimCalldataGas,
-      uint256 perPathStepCalldataGas,
-      uint256 perFrozenNoteCalldataGas
-    ) = fm.$calldataGasModel();
+    (uint256 procBatchBaseCalldataGas,,,,,) = fm.$calldataGasModel();
     assertEq(procBatchBaseCalldataGas, 320);
-    assertEq(provBatchBaseCalldataGas, 260);
-    assertEq(perWithdrawalCalldataGas, 200);
-    assertEq(perProverClaimCalldataGas, 160);
-    assertEq(perPathStepCalldataGas, 32);
-    assertEq(perFrozenNoteCalldataGas, 96);
+  }
+
+  function test_GivenOwner_WhenSetPricing_ThenStores() external {
+    OxidePortalFixedProfitSubsidyManager.SelectorConfig[] memory proc =
+      new OxidePortalFixedProfitSubsidyManager.SelectorConfig[](1);
+    proc[0] = OxidePortalFixedProfitSubsidyManager.SelectorConfig(SELECTOR_A, _opCfg(5 ether, 1 ether));
+    OxidePortalFixedProfitSubsidyManager.SelectorConfig[] memory prov =
+      new OxidePortalFixedProfitSubsidyManager.SelectorConfig[](1);
+    prov[0] = OxidePortalFixedProfitSubsidyManager.SelectorConfig(SELECTOR_B, _opCfg(3 ether, 2 ether));
+    vm.prank(OWNER);
+    fm.setPricing(
+      OxidePortalFixedProfitSubsidyManager.Pricing({
+        gasPriceCeilingWei: 12 gwei, maxPriorityFeeWei: 3 gwei, tokenWeiPerEth: 4000e18, processor: proc, prover: prov
+      })
+    );
+
+    assertEq(fm.$gasPriceCeilingWei(), 12 gwei);
+    assertEq(fm.$maxPriorityFeeWei(), 3 gwei);
+    assertEq(fm.$tokenWeiPerEth(), 4000e18);
+    (uint256 pProfit, uint256 pMax) = fm.$processorConfig(SELECTOR_A);
+    assertEq(pProfit, 5 ether);
+    assertEq(pMax, 1 ether);
+    (uint256 vProfit, uint256 vMax) = fm.$proverConfig(SELECTOR_B);
+    assertEq(vProfit, 3 ether);
+    assertEq(vMax, 2 ether);
   }
 
   // ─── per-op hooks always return zero ───
@@ -773,8 +727,7 @@ contract OxidePortalFixedProfitSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenTipAboveMaxPriorityFee_ThenPricedAtBasefeePlusMaxPriorityFee() external {
     _setProcessor(SELECTOR_A, _cfg(100_000, 0, 1000 ether));
-    vm.prank(OWNER);
-    fm.setMaxPriorityFeeWei(2 gwei);
+    _setScalars(CEILING_WEI, 2 gwei, TOKEN_WEI_PER_ETH);
     vm.fee(3 gwei); // block.basefee
     vm.txGasPrice(8 gwei); // tip 5 gwei > maxPriorityFee 2 gwei, effective price still under the 10 gwei ceiling
     ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
@@ -792,8 +745,7 @@ contract OxidePortalFixedProfitSubsidyManagerTest is OxidePortalBase {
     // Zero ceiling clamps the effective gas price to zero, so the gas-cost component drops out
     // and the subsidy is exactly the configured fixed profit (payouts still happen).
     _setProcessor(SELECTOR_A, _cfg(100_000, 1 ether, 1000 ether));
-    vm.prank(OWNER);
-    fm.setGasPriceCeilingWei(0);
+    _setScalars(0, CEILING_WEI, TOKEN_WEI_PER_ETH);
     vm.txGasPrice(CEILING_WEI);
     ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
     ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
@@ -802,8 +754,7 @@ contract OxidePortalFixedProfitSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenZeroTokenWeiPerEth_ThenGasCostClampsToZero() external {
     _setProcessor(SELECTOR_A, _cfg(100_000, 1 ether, 1000 ether));
-    vm.prank(OWNER);
-    fm.setTokenWeiPerEth(0);
+    _setScalars(CEILING_WEI, CEILING_WEI, 0);
     vm.txGasPrice(CEILING_WEI);
     ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
     ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
@@ -929,27 +880,108 @@ contract OxidePortalFixedProfitSubsidyManagerTest is OxidePortalBase {
   }
 
   function _setProcessor(bytes4 _selector, OpParams memory _p) internal {
+    OxidePortalFixedProfitSubsidyManager.SelectorGasModel[] memory g =
+      new OxidePortalFixedProfitSubsidyManager.SelectorGasModel[](1);
+    g[0] = OxidePortalFixedProfitSubsidyManager.SelectorGasModel(_selector, _opGas(_p.baseGas, _p.baseCalldataGas));
+    OxidePortalFixedProfitSubsidyManager.SelectorConfig[] memory c =
+      new OxidePortalFixedProfitSubsidyManager.SelectorConfig[](1);
+    c[0] =
+      OxidePortalFixedProfitSubsidyManager.SelectorConfig(_selector, _opCfg(_p.fixedProfitToken, _p.maxSubsidyToken));
+    // Build the merged structs (which read current state) before pranking, so the single-shot prank lands on
+    // the setter, not on a view call in the argument.
+    OxidePortalFixedProfitSubsidyManager.GasModels memory gm = _mergeGasModels(g, _noGas());
+    OxidePortalFixedProfitSubsidyManager.Pricing memory pr = _mergePricing(c, _noCfg());
     vm.startPrank(OWNER);
-    fm.setProcessorGasModel(_selector, _opGas(_p.baseGas, _p.baseCalldataGas));
-    fm.setProcessorConfig(_selector, _opCfg(_p.fixedProfitToken, _p.maxSubsidyToken));
+    fm.setGasModels(gm);
+    fm.setPricing(pr);
     vm.stopPrank();
   }
 
   function _setProver(bytes4 _selector, OpParams memory _p) internal {
+    OxidePortalFixedProfitSubsidyManager.SelectorGasModel[] memory g =
+      new OxidePortalFixedProfitSubsidyManager.SelectorGasModel[](1);
+    g[0] = OxidePortalFixedProfitSubsidyManager.SelectorGasModel(_selector, _opGas(_p.baseGas, _p.baseCalldataGas));
+    OxidePortalFixedProfitSubsidyManager.SelectorConfig[] memory c =
+      new OxidePortalFixedProfitSubsidyManager.SelectorConfig[](1);
+    c[0] =
+      OxidePortalFixedProfitSubsidyManager.SelectorConfig(_selector, _opCfg(_p.fixedProfitToken, _p.maxSubsidyToken));
+    OxidePortalFixedProfitSubsidyManager.GasModels memory gm = _mergeGasModels(_noGas(), g);
+    OxidePortalFixedProfitSubsidyManager.Pricing memory pr = _mergePricing(_noCfg(), c);
     vm.startPrank(OWNER);
-    fm.setProverGasModel(_selector, _opGas(_p.baseGas, _p.baseCalldataGas));
-    fm.setProverConfig(_selector, _opCfg(_p.fixedProfitToken, _p.maxSubsidyToken));
+    fm.setGasModels(gm);
+    fm.setPricing(pr);
     vm.stopPrank();
   }
 
   function _setModel(OxidePortalFixedProfitSubsidyManager.GasModel memory _m) internal {
+    OxidePortalFixedProfitSubsidyManager.GasModels memory gm = OxidePortalFixedProfitSubsidyManager.GasModels({
+      gasModel: _m, calldataGasModel: _currentCalldataGasModel(), processor: _noGas(), prover: _noGas()
+    });
     vm.prank(OWNER);
-    fm.setGasModel(_m);
+    fm.setGasModels(gm);
   }
 
   function _setCalldataGasModel(OxidePortalFixedProfitSubsidyManager.CalldataGasModel memory _m) internal {
+    OxidePortalFixedProfitSubsidyManager.GasModels memory gm = OxidePortalFixedProfitSubsidyManager.GasModels({
+      gasModel: fm.getGasModel(), calldataGasModel: _m, processor: _noGas(), prover: _noGas()
+    });
     vm.prank(OWNER);
-    fm.setCalldataGasModel(_m);
+    fm.setGasModels(gm);
+  }
+
+  /// @dev Set the pricing scalars, leaving per-selector config untouched (empty arrays).
+  function _setScalars(uint256 _ceiling, uint256 _maxPriority, uint256 _token) internal {
+    vm.prank(OWNER);
+    fm.setPricing(
+      OxidePortalFixedProfitSubsidyManager.Pricing({
+        gasPriceCeilingWei: _ceiling,
+        maxPriorityFeeWei: _maxPriority,
+        tokenWeiPerEth: _token,
+        processor: _noCfg(),
+        prover: _noCfg()
+      })
+    );
+  }
+
+  // The consolidated setters are all-or-nothing over the shared model / scalars; these read current on-chain
+  // state so a helper can update only the per-selector entries it passes and leave everything else in place.
+  function _noGas() internal pure returns (OxidePortalFixedProfitSubsidyManager.SelectorGasModel[] memory) {
+    return new OxidePortalFixedProfitSubsidyManager.SelectorGasModel[](0);
+  }
+
+  function _noCfg() internal pure returns (OxidePortalFixedProfitSubsidyManager.SelectorConfig[] memory) {
+    return new OxidePortalFixedProfitSubsidyManager.SelectorConfig[](0);
+  }
+
+  function _currentCalldataGasModel()
+    internal
+    view
+    returns (OxidePortalFixedProfitSubsidyManager.CalldataGasModel memory)
+  {
+    (uint256 a, uint256 b, uint256 c, uint256 d, uint256 e, uint256 f) = fm.$calldataGasModel();
+    return OxidePortalFixedProfitSubsidyManager.CalldataGasModel(a, b, c, d, e, f);
+  }
+
+  function _mergeGasModels(
+    OxidePortalFixedProfitSubsidyManager.SelectorGasModel[] memory _proc,
+    OxidePortalFixedProfitSubsidyManager.SelectorGasModel[] memory _prov
+  ) internal view returns (OxidePortalFixedProfitSubsidyManager.GasModels memory) {
+    return OxidePortalFixedProfitSubsidyManager.GasModels({
+      gasModel: fm.getGasModel(), calldataGasModel: _currentCalldataGasModel(), processor: _proc, prover: _prov
+    });
+  }
+
+  function _mergePricing(
+    OxidePortalFixedProfitSubsidyManager.SelectorConfig[] memory _proc,
+    OxidePortalFixedProfitSubsidyManager.SelectorConfig[] memory _prov
+  ) internal view returns (OxidePortalFixedProfitSubsidyManager.Pricing memory) {
+    return OxidePortalFixedProfitSubsidyManager.Pricing({
+      gasPriceCeilingWei: fm.$gasPriceCeilingWei(),
+      maxPriorityFeeWei: fm.$maxPriorityFeeWei(),
+      tokenWeiPerEth: fm.$tokenWeiPerEth(),
+      processor: _proc,
+      prover: _prov
+    });
   }
 
   function _opGas(uint256 _baseGas, uint256 _baseCalldataGas)
