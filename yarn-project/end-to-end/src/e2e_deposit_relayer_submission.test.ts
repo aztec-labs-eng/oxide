@@ -100,10 +100,9 @@ describe('e2e_deposit_relayer_submission', () => {
         l1RpcUrl,
         sipaBroadcaster: broadcaster.address.toField(),
         aztec: {
-          inbox: l1ContractAddresses.inboxAddress.toString() as Address,
-          outbox: l1ContractAddresses.outboxAddress.toString() as Address,
           rollup: l1ContractAddresses.rollupAddress.toString() as Address,
           registry: l1ContractAddresses.registryAddress.toString() as Address,
+          rollupVersion: BigInt(rollupVersion),
         },
       });
 
@@ -399,10 +398,10 @@ async function deployDepositL1(
     l1RpcUrl: string;
     sipaBroadcaster: Fr;
     aztec: {
-      inbox: Address;
-      outbox: Address;
+      /** Used for the Pool constructor; the portal resolves its own rollup from the registry. */
       rollup: Address;
       registry: Address;
+      rollupVersion: bigint;
     };
   },
 ): Promise<DeployedDepositL1> {
@@ -435,12 +434,8 @@ async function deployDepositL1(
     certManager: EthAddress.fromString(verifier),
     nitroValidator: EthAddress.fromString(verifier),
     underlying: EthAddress.fromString(token),
-    aztec: {
-      inbox: EthAddress.fromString(args.aztec.inbox),
-      outbox: EthAddress.fromString(args.aztec.outbox),
-      rollup: EthAddress.fromString(args.aztec.rollup),
-      registry: EthAddress.fromString(args.aztec.registry),
-    },
+    registry: EthAddress.fromString(args.aztec.registry),
+    rollupVersion: args.aztec.rollupVersion,
     verifiers: {
       frozenNotes: EthAddress.fromString(verifier),
       frozenDeposit: EthAddress.fromString(verifier),

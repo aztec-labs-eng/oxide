@@ -123,8 +123,10 @@ abstract contract OxidePortalBase is Test {
 
     _setCheckpoint(2, bytes32(uint256(0xF3EE5E)));
     rollup.setProvenCheckpointNumber(DEFAULT_CHECKPOINT_NUMBER);
+    rollup.setInbox(wiredInbox);
     rollup.setOutbox(wiredOutbox);
     registry.setCanonicalRollup(IHaveVersion(address(rollup)));
+    registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
 
     pool = new Pool(IRollup(address(rollup)), OWNER);
     portal = new OxidePortal(
@@ -133,9 +135,8 @@ abstract contract OxidePortalBase is Test {
       certManager,
       nitroValidator,
       IERC20(address(underlying)),
-      OxidePortal.AztecDeployment({
-        inbox: wiredInbox, outbox: wiredOutbox, rollup: IRollup(address(rollup)), registry: IRegistry(address(registry))
-      }),
+      IRegistry(address(registry)),
+      ROLLUP_VERSION,
       OxidePortal.RefundVerifiers({
         frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
         frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),

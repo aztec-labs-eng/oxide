@@ -4,8 +4,6 @@ pragma solidity >=0.8.27;
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
-import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
@@ -83,12 +81,8 @@ contract PoolRegisterTest is OxidePortalBase {
       certManager,
       nitroValidator,
       IERC20(_underlying),
-      OxidePortal.AztecDeployment({
-        inbox: IInbox(address(inbox)),
-        outbox: IOutbox(address(outbox)),
-        rollup: IRollup(address(rollup)),
-        registry: IRegistry(address(registry))
-      }),
+      IRegistry(address(registry)),
+      ROLLUP_VERSION,
       OxidePortal.RefundVerifiers({
         frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
         frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),

@@ -165,8 +165,7 @@ export class PortalFactory {
     const { context } = this.rollupSetup;
     const { logger } = context;
     const { l1Client, rollupVersion } = context.deployL1ContractsValues;
-    const { inboxAddress, outboxAddress, registryAddress, rollupAddress } =
-      context.deployL1ContractsValues.l1ContractAddresses;
+    const { registryAddress, rollupAddress } = context.deployL1ContractsValues.l1ContractAddresses;
     const deployer = context.accounts[deployerIndex];
 
     let token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
@@ -226,12 +225,8 @@ export class PortalFactory {
       certManager: certManagerAddress,
       nitroValidator: nitroValidatorAddress,
       underlying: EthAddress.fromString(token.address),
-      aztec: {
-        inbox: inboxAddress,
-        outbox: outboxAddress,
-        rollup: rollupAddress,
-        registry: registryAddress,
-      },
+      registry: registryAddress,
+      rollupVersion: BigInt(rollupVersion),
       verifiers: {
         frozenNotes: frozenNotesRefundVerifierAddress,
         frozenDeposit: frozenDepositRefundVerifierAddress,

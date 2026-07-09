@@ -15,7 +15,7 @@ import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
 
 /**
  * The `01-l1` step — one version's L1 tuple. Deploy its refund verifiers + OxidePortal in forge
- * (DeployPortal.s.sol), then record their addresses in version SSM.
+ * (DeployOxide.s.sol), then record their addresses in version SSM.
  *
  * The TS owns input resolution (shared L1 handles + the version's seed inputs + secrets, all from
  * `VersionState`), the Aztec-deployment discovery, the chain + funding guards, and the state writes.
@@ -28,8 +28,8 @@ import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
-const FORGE_SCRIPT = 'script/DeployPortal.s.sol:DeployPortal';
-/** Where DeployPortal.s.sol writes its address manifest (relative to L1_DIR). */
+const FORGE_SCRIPT = 'script/DeployOxide.s.sol:DeployOxide';
+/** Where DeployOxide.s.sol writes its address manifest (relative to L1_DIR). */
 const MANIFEST_REL = 'out/oxide-deploy-manifest.json';
 
 interface DeployManifest {
@@ -93,10 +93,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     OXIDE_TOKEN: token,
     OXIDE_CERT_MANAGER: certManager,
     OXIDE_NITRO_VALIDATOR: nitroValidator,
-    OXIDE_INBOX: aztecDeployment.inbox,
-    OXIDE_OUTBOX: aztecDeployment.outbox,
-    OXIDE_ROLLUP: aztecDeployment.rollup,
     OXIDE_REGISTRY: aztecDeployment.registry,
+    OXIDE_ROLLUP_VERSION: aztecDeployment.rollupVersion,
     OXIDE_MANIFEST_PATH: MANIFEST_REL,
   };
   if (etherscanKey) {
@@ -111,7 +109,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       stdio: 'inherit',
     });
     console.error(
-      '--plan: would broadcast DeployPortal, then record portal + verifiers + aztec deployment. No txs, no SSM writes.',
+      '--plan: would broadcast DeployOxide, then record portal + verifiers + aztec deployment. No txs, no SSM writes.',
     );
     return;
   }

@@ -129,7 +129,7 @@ describe('VersionState outputs round-trip', () => {
 
   it('round-trips the aztec deployment JSON', async () => {
     const { st } = newState();
-    const aztecDeployment = { inbox: '0xa', outbox: '0xb', rollup: '0xc', registry: '0xd', rollupVersion: '7' };
+    const aztecDeployment = { registry: '0xd', rollupVersion: '7' };
     await st.setAztecDeployment(aztecDeployment);
     expect(await st.getAztecDeployment()).toEqual(aztecDeployment);
   });
@@ -222,7 +222,7 @@ describe('VersionState required reads + deletes', () => {
     await st.setPortal('0xp');
     await st.setL2Token('0xt');
     await st.setVerifiers({ frozenNotes: '0xn', frozenDeposit: '0xm', unprocessedDeposit: '0xu' });
-    await st.setAztecDeployment({ inbox: '0xi', outbox: '0xo', rollup: '0xr', registry: '0xg', rollupVersion: '1' });
+    await st.setAztecDeployment({ registry: '0xg', rollupVersion: '1' });
     const cleared = await st.clearVersionParams([...L1_L2_OUTPUT_KEYS]);
     expect(cleared.sort()).toEqual(
       [

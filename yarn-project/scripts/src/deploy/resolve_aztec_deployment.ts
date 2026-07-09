@@ -5,9 +5,10 @@ import { requireEnv } from '../lib/env.js';
 import type { AztecDeployment } from '../lib/state.js';
 
 /**
- * Resolve one version's Aztec deployment (inbox / outbox / rollup / registry + rollupVersion) from its
- * Aztec node. The node is the single source of truth: this reads the same `getNodeInfo()` the L2 step
- * reads, so the L1 portal and the L2 token bind to the same rollup contract set by construction.
+ * Resolve one version's Aztec deployment (registry + rollupVersion) from its Aztec node. The node is
+ * the single source of truth: this reads the same `getNodeInfo()` the L2 step reads, so the L1 portal
+ * and the L2 token bind to the same rollup contract set by construction. The rollup itself and its
+ * inbox/outbox are not inputs anywhere: the portal resolves them on-chain from the registry.
  *
  * `pin` (the version's optional rollup-version pin): when set, fail unless the live rollupVersion
  * matches it. A testnet reset bumps rollupVersion and silently breaks the domain separator the portal
@@ -19,12 +20,9 @@ export async function resolveAztecDeployment(nodeUrl: string, pin?: string): Pro
   await waitForNode(node);
   const info = await node.getNodeInfo();
 
-  const { inboxAddress, outboxAddress, registryAddress, rollupAddress } = info.l1ContractAddresses;
+  const { registryAddress } = info.l1ContractAddresses;
   const rollupVersion = String(info.rollupVersion);
-  console.error(
-    `  rollupVersion=${rollupVersion} registry=${registryAddress} inbox=${inboxAddress} ` +
-      `outbox=${outboxAddress} rollup=${rollupAddress}`,
-  );
+  console.error(`  rollupVersion=${rollupVersion} registry=${registryAddress}`);
 
   if (pin && pin !== rollupVersion) {
     throw new Error(
@@ -35,35 +33,17 @@ export async function resolveAztecDeployment(nodeUrl: string, pin?: string): Pro
   }
 
   const zero = `0x${'0'.repeat(40)}`;
-  for (const addr of [inboxAddress, outboxAddress, registryAddress, rollupAddress]) {
-    if (!addr || addr.toString().toLowerCase() === zero) {
-      throw new Error(
-        `Aztec node returned a zero/empty L1 contract address: ${JSON.stringify(info.l1ContractAddresses)}`,
-      );
-    }
+  if (!registryAddress || registryAddress.toString().toLowerCase() === zero) {
+    throw new Error(`Aztec node returned a zero/empty registry address: ${JSON.stringify(info.l1ContractAddresses)}`);
   }
 
-  return {
-    inbox: inboxAddress.toString(),
-    outbox: outboxAddress.toString(),
-    rollup: rollupAddress.toString(),
-    registry: registryAddress.toString(),
-    rollupVersion,
-  };
+  return { registry: registryAddress.toString(), rollupVersion };
 }
 
 /** Standalone: print the deployment as `OXIDE_*=…` lines on stdout for ad-hoc shell use. */
 async function main(): Promise<void> {
   const d = await resolveAztecDeployment(requireEnv('AZTEC_NODE_URL'), process.env.OXIDE_ROLLUP_VERSION_PIN);
-  process.stdout.write(
-    [
-      `OXIDE_INBOX=${d.inbox}`,
-      `OXIDE_OUTBOX=${d.outbox}`,
-      `OXIDE_ROLLUP=${d.rollup}`,
-      `OXIDE_REGISTRY=${d.registry}`,
-      '',
-    ].join('\n'),
-  );
+  process.stdout.write([`OXIDE_REGISTRY=${d.registry}`, `OXIDE_ROLLUP_VERSION=${d.rollupVersion}`, ''].join('\n'));
 }
 
 runAsScript(import.meta.url, main);

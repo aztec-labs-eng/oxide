@@ -39,9 +39,6 @@ export interface RefundVerifiers {
 
 /** The Aztec deployment the portal was bound to, cached so later steps don't re-resolve and drift. */
 export interface AztecDeployment {
-  inbox: string;
-  outbox: string;
-  rollup: string;
   registry: string;
   rollupVersion: string;
 }

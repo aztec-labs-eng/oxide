@@ -14,7 +14,7 @@
 #   3. noir-projects — compile the oxide-token contract + both escape-door
 #      circuits, writing each circuit's vk.
 #   4. l1-contracts — `bb write_solidity_verifier` regenerates the two escape-door
-#      Solidity verifiers FROM those vks, then `forge build`. DeployPortal.s.sol
+#      Solidity verifiers FROM those vks, then `forge build`. DeployOxide.s.sol
 #      imports the generated verifiers, so codegen must precede the forge build.
 #   5. @oxide/l1-contracts ABI codegen (gen_abis) — reads foundry out/, so it runs
 #      after the forge build.

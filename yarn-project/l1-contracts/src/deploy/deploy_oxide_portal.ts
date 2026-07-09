@@ -6,17 +6,6 @@ import { OxidePortalAbi, OxidePortalBytecode } from '../abis/OxidePortal.js';
 import { OxidePortalContract } from '../oxide_portal.js';
 
 /**
- * The Aztec-side contracts forwarded into the OxidePortal constructor as the `_aztec` tuple.
- * Mirrors `OxidePortal.AztecDeployment` field-for-field.
- */
-export interface AztecDeployment {
-  inbox: EthAddress;
-  outbox: EthAddress;
-  rollup: EthAddress;
-  registry: EthAddress;
-}
-
-/**
  * The oxide refund proof verifiers forwarded into the OxidePortal constructor as the `_verifiers`
  * tuple. Mirrors `OxidePortal.RefundVerifiers` field-for-field; each is a generated Honk verifier.
  */
@@ -34,7 +23,9 @@ export interface DeployOxidePortalArgs {
   nitroValidator: EthAddress;
   /** ERC20 the portal escrows. Fee-on-transfer / rebasing tokens are unsupported. */
   underlying: EthAddress;
-  aztec: AztecDeployment;
+  /** Aztec registry; the portal resolves the rollup (and its inbox/outbox) from it by version. */
+  registry: EthAddress;
+  rollupVersion: bigint;
   verifiers: PortalRefundVerifiers;
   rate: bigint;
   globalLimit: bigint;
@@ -55,12 +46,8 @@ export async function deployOxidePortal(
     args.certManager.toString(),
     args.nitroValidator.toString(),
     args.underlying.toString(),
-    {
-      inbox: args.aztec.inbox.toString(),
-      outbox: args.aztec.outbox.toString(),
-      rollup: args.aztec.rollup.toString(),
-      registry: args.aztec.registry.toString(),
-    },
+    args.registry.toString(),
+    args.rollupVersion,
     {
       frozenNotes: args.verifiers.frozenNotes.toString(),
       frozenDeposit: args.verifiers.frozenDeposit.toString(),
