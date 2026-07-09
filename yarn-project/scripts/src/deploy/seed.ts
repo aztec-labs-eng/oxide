@@ -10,6 +10,9 @@ import { withVersionState } from './guards.js';
  *
  *   /oxide/<env>/versions/<version>/aztec-node-url         the version's Aztec L2 node RPC
  *   /oxide/<env>/versions/<version>/sponsored-fpc-address  the sponsored FPC for it
+ *   /oxide/<env>/versions/<version>/price-feed             the Chainlink ETH/USD feed the version's
+ *                                                          SubsidyManager binds to (Sepolia:
+ *                                                          0x694AA1769357215DE4FAC081bf1f309aDC325306)
  *   /oxide/<env>/versions/<version>/rollup-version         optional drift pin
  *   /oxide/<env>/versions/<version>/relayer-key            the version's relayer L1 signer (SecureString)
  *   /oxide/<env>/versions/<version>/relayer-address        derived from relayer-key; published in the
@@ -23,14 +26,17 @@ import { withVersionState } from './guards.js';
  * added to an already-seeded version by re-running with just --relayer-key; rotating an existing
  * (funded) key requires --force.
  *
- * Idempotent on the two required inputs: re-running once they exist is a no-op unless `--force`.
+ * Idempotent on the three required inputs: re-running once they exist is a no-op unless `--force`.
  */
-export function validateSeedInputs(a: SeedArgs): { aztecNodeUrl: string; sponsoredFpc: string } {
+export function validateSeedInputs(a: SeedArgs): { aztecNodeUrl: string; sponsoredFpc: string; priceFeed: string } {
   if (!a.aztecNodeUrl) {
     throw new Error('--aztec-node-url is required.');
   }
   if (!a.sponsoredFpc) {
     throw new Error('--sponsored-fpc is required.');
+  }
+  if (!a.priceFeed) {
+    throw new Error('--price-feed is required (the L1 Chainlink ETH/USD aggregator).');
   }
   if (!/^https?:\/\//.test(a.aztecNodeUrl)) {
     throw new Error('--aztec-node-url must be an http(s) URL.');
@@ -38,10 +44,13 @@ export function validateSeedInputs(a: SeedArgs): { aztecNodeUrl: string; sponsor
   if (!/^0x[0-9a-f]{64}$/i.test(a.sponsoredFpc)) {
     throw new Error('--sponsored-fpc must be a 32-byte 0x AztecAddress (L2 contract address).');
   }
+  if (!/^0x[0-9a-f]{40}$/i.test(a.priceFeed)) {
+    throw new Error('--price-feed must be a 20-byte 0x L1 address.');
+  }
   if (a.rollupVersion !== undefined && !/^[0-9]+$/.test(a.rollupVersion)) {
     throw new Error('--rollup-version must be a non-negative integer.');
   }
-  return { aztecNodeUrl: a.aztecNodeUrl, sponsoredFpc: a.sponsoredFpc };
+  return { aztecNodeUrl: a.aztecNodeUrl, sponsoredFpc: a.sponsoredFpc, priceFeed: a.priceFeed };
 }
 
 export function validateRelayerKey(a: SeedArgs): { key: string; address: string } | undefined {
@@ -63,6 +72,7 @@ export async function seed(args: readonly string[]): Promise<void> {
 
   const nodeParam = state.versionParam(SEED_INPUT_KEYS.aztecNodeUrl);
   const fpcParam = state.versionParam(SEED_INPUT_KEYS.sponsoredFpc);
+  const feedParam = state.versionParam(SEED_INPUT_KEYS.priceFeed);
   const rvParam = state.versionParam(SEED_INPUT_KEYS.rollupVersion);
   const relayerKeyParam = state.versionParam(SEED_INPUT_KEYS.relayerKey);
   const relayerAddressParam = state.versionParam(SEED_INPUT_KEYS.relayerAddress);
@@ -81,10 +91,11 @@ export async function seed(args: readonly string[]): Promise<void> {
   }
 
   // Base inputs already seeded: leave them untouched, but still allow adding the relayer key.
-  if (existing.aztecNodeUrl && existing.sponsoredFpc && !a.force) {
+  if (existing.aztecNodeUrl && existing.sponsoredFpc && existing.priceFeed && !a.force) {
     console.log(`Version '${a.version}' base inputs are already seeded — left untouched (--force to re-seed).`);
     console.log(`  ${nodeParam} = ${existing.aztecNodeUrl}`);
     console.log(`  ${fpcParam} = ${existing.sponsoredFpc}`);
+    console.log(`  ${feedParam} = ${existing.priceFeed}`);
     if (!relayer) {
       reportRelayerStatus(relayerAddressParam, existingRelayerAddress);
       return;
@@ -105,6 +116,7 @@ export async function seed(args: readonly string[]): Promise<void> {
     console.log('\n--plan: would write');
     console.log(`  ${nodeParam} = ${valid.aztecNodeUrl}`);
     console.log(`  ${fpcParam} = ${valid.sponsoredFpc}`);
+    console.log(`  ${feedParam} = ${valid.priceFeed}`);
     if (a.rollupVersion) {
       console.log(`  ${rvParam} = ${a.rollupVersion}`);
     }
@@ -119,6 +131,7 @@ export async function seed(args: readonly string[]): Promise<void> {
   await state.writeSeedInputs({
     aztecNodeUrl: valid.aztecNodeUrl,
     sponsoredFpc: valid.sponsoredFpc,
+    priceFeed: valid.priceFeed,
     rollupVersion: a.rollupVersion,
   });
   if (relayer) {
@@ -128,6 +141,7 @@ export async function seed(args: readonly string[]): Promise<void> {
   console.log(`\nSeeded version '${a.version}' for '${state.env}'.`);
   console.log(`  ${nodeParam} = ${valid.aztecNodeUrl}`);
   console.log(`  ${fpcParam} = ${valid.sponsoredFpc}`);
+  console.log(`  ${feedParam} = ${valid.priceFeed}`);
   if (a.rollupVersion) {
     console.log(`  ${rvParam} = ${a.rollupVersion} (pin)`);
   }
