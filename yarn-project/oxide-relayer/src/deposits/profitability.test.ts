@@ -33,7 +33,7 @@ describe('estimateDepositReward', () => {
   it('adds the granted subsidy to the store fee', async () => {
     const client = fakeClient({ fee: 100_000n, subsidy: 400_000n });
     const reward = await estimateDepositReward(
-      { publicClient: client, portal: PORTAL, subsidyManager: SUBSIDY_MANAGER },
+      { publicClient: client, portal: PORTAL, depositSubsidyManager: SUBSIDY_MANAGER },
       TOKEN,
       FEE_STORE,
     );

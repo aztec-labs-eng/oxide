@@ -114,7 +114,7 @@ Operator-local runtime config includes:
 - node and signer access: L1 RPC URL, Aztec node URL, signer backend, keystore path, websigner URL, signer address, and signer auth material
 - execution policy: enabled modes, state backend, submission controls, profitability thresholds, gas limits, and optional reward receiver
 - deposit policy: resolver scope and resolver allowlist
-- SubsidyManager addresses: operator-selected contracts. `--subsidy-manager` is passed for deposit sweeps; `--withdrawal-subsidy-manager` is passed for Pool withdrawal batches and defaults to `--subsidy-manager`.
+- SubsidyManager addresses: operator-selected contracts bound to the portal. `--deposit-subsidy-manager` selects the manager for deposit sweeps (typically a tip-match / deposit-subsidy policy); `--withdrawal-subsidy-manager` selects the manager for Pool withdrawal batches and early prover tips (typically a fixed-profit withdrawal policy). Each flag is required when its mode submits L1 transactions.
 - refund intake: optional bundle source
 
 The sender-funded deposit fee is a flat amount compiled into the `DepositFeeStore` each SIPA pins; the Pool reads it from that contract at sweep time, and the SubsidyManager tops the relayer reward if needed.
