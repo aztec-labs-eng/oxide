@@ -749,7 +749,7 @@ check "deploy_role_arn_matches" {
 #   - The shared L1 deploy writes /oxide/<env>/l1/{test-token-address,
 #     cert-manager,nitro-validator}.
 #   - The per-version deploy seeds per-version /oxide/<env>/versions/<version>/{rollup-version,
-#     aztec-node-url,aztec-wiring} and writes outputs /oxide/<env>/versions/<version>/{portal,
+#     aztec-node-url,aztec-deployment} and writes outputs /oxide/<env>/versions/<version>/{portal,
 #     l2-token,pcr0,verifiers,enclave-url}.
 # Terraform managing those would fight the deploy role's put-parameter writes.
 

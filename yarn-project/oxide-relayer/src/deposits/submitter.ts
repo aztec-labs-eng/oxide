@@ -4,7 +4,7 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import { OxideTestERC20Abi } from '@oxide/l1-contracts';
+import { TestERC20Abi } from '@oxide/l1-contracts';
 
 import type { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor';
 
@@ -145,12 +145,13 @@ export class DepositSweepSubmitter {
     let gasLimit: bigint;
     try {
       gasLimit = await this.estimateGas(call, sender);
-    } catch {
+    } catch (err) {
       // Re-read: a concurrent sweep draining the balance is terminal; anything else is transient.
       if ((await this.readBalance(target.sipa)) === 0n) {
         await this.deleteTarget(target);
         summary.deleted++;
       } else {
+        this.log.debug(`sweep gas estimation failed for ${target.sipa}, deferring: ${errMessage(err)}`);
         await this.defer(target, undefined, summary);
       }
       return;
@@ -167,13 +168,15 @@ export class DepositSweepSubmitter {
           maxFeePerGasCap: this.deps.config.maxFeePerGas,
         });
       } else {
-        const { reward } = await estimateDepositReward({
-          publicClient: this.deps.publicClient,
-          token: this.deps.token,
-          portal: this.deps.portal,
-          depositFeeStore: known.depositFeeStore,
-          subsidyManager: this.deps.config.subsidyManager,
-        });
+        const reward = await estimateDepositReward(
+          {
+            publicClient: this.deps.publicClient,
+            portal: this.deps.portal,
+            subsidyManager: this.deps.config.subsidyManager,
+          },
+          this.deps.token,
+          known.depositFeeStore,
+        );
         const gasCostValue = await this.deps.priceOracle.getNativeTokenPrice(gasLimit * gasPrice.maxFeePerGas);
         const rewardValue = await this.deps.priceOracle.getTokenPrice(this.deps.token, reward);
         profit = evaluateProfit({
@@ -268,9 +271,14 @@ export class DepositSweepSubmitter {
     await this.deps.store.deleteDepositTxLink({ sipa: target.sipa, token: target.token });
 
     if (isMinedSuccess(state)) {
-      await this.deleteTarget(target);
       summary.confirmed++;
-      summary.deleted++;
+      // A nonzero balance means a top-up landed after the linked sweep; keep the target so it re-sweeps.
+      if ((await this.readBalance(target.sipa)) === 0n) {
+        await this.deleteTarget(target);
+        summary.deleted++;
+      } else {
+        await this.defer(target, undefined, summary);
+      }
       return true;
     }
 
@@ -335,7 +343,7 @@ export class DepositSweepSubmitter {
   private async readBalance(sipa: EthAddress): Promise<bigint> {
     return (await this.deps.publicClient.readContract({
       address: this.deps.token.toString(),
-      abi: OxideTestERC20Abi,
+      abi: TestERC20Abi,
       functionName: 'balanceOf',
       args: [sipa.toString()],
     })) as bigint;

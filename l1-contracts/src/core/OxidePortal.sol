@@ -93,17 +93,10 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
 
   event TipReleased(address indexed to, uint256 amount);
 
-  /// @notice Aztec-side wiring passed to the constructor as a struct so the constructor stays
-  ///         under solc's stack-depth limit.
-  struct AztecWiring {
-    IInbox inbox;
-    IOutbox outbox;
-    IRollup rollup;
-    IRegistry registry;
-    IVerifier frozenNotesRefundVerifier;
-    IVerifier frozenDepositRefundVerifier;
-    IVerifier unprocessedDepositRefundVerifier;
-    uint256 rollupVersion;
+  struct RefundVerifiers {
+    IVerifier frozenNotes;
+    IVerifier frozenDeposit;
+    IVerifier unprocessedDeposit;
   }
 
   constructor(
@@ -112,7 +105,9 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     ICertManager _certManager,
     INitroValidator _nitroValidator,
     IERC20 _underlying,
-    AztecWiring memory _aztec,
+    IRegistry _registry,
+    uint256 _rollupVersion,
+    RefundVerifiers memory _verifiers,
     uint256 _rate,
     uint256 _globalLimit
   ) Caps(_rate, _globalLimit) Ownable(_owner) {
@@ -120,14 +115,15 @@ contract OxidePortal is Caps, Ownable, IOxidePortal {
     TEE_CERT_MANAGER = _certManager;
     TEE_NITRO_VALIDATOR = _nitroValidator;
     UNDERLYING = _underlying;
-    INBOX = _aztec.inbox;
-    OUTBOX = _aztec.outbox;
-    ROLLUP = _aztec.rollup;
-    REGISTRY = _aztec.registry;
-    FROZEN_NOTES_REFUND_VERIFIER = _aztec.frozenNotesRefundVerifier;
-    FROZEN_DEPOSIT_REFUND_VERIFIER = _aztec.frozenDepositRefundVerifier;
-    UNPROCESSED_DEPOSIT_REFUND_VERIFIER = _aztec.unprocessedDepositRefundVerifier;
-    ROLLUP_VERSION = _aztec.rollupVersion;
+    REGISTRY = _registry;
+    ROLLUP_VERSION = _rollupVersion;
+    IRollup rollup = IRollup(address(_registry.getRollup(_rollupVersion)));
+    ROLLUP = rollup;
+    INBOX = rollup.getInbox();
+    OUTBOX = rollup.getOutbox();
+    FROZEN_NOTES_REFUND_VERIFIER = _verifiers.frozenNotes;
+    FROZEN_DEPOSIT_REFUND_VERIFIER = _verifiers.frozenDeposit;
+    UNPROCESSED_DEPOSIT_REFUND_VERIFIER = _verifiers.unprocessedDeposit;
   }
 
   /// @notice Add a Nitro PCR0 measurement to the allow-list of images that may register TEEs

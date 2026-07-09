@@ -24,7 +24,7 @@ const DEFAULT_REGION = 'us-east-1';
 export interface VersionOutputs {
   portal?: string;
   verifiers?: RefundVerifiers;
-  aztecWiring?: AztecWiring;
+  aztecDeployment?: AztecDeployment;
   l2Token?: string;
   pcr0?: string;
   enclaveUrl?: string;
@@ -37,11 +37,8 @@ export interface RefundVerifiers {
   unprocessedDeposit: string;
 }
 
-/** The Aztec L1 wiring the portal was bound to, cached so later steps don't re-resolve and drift. */
-export interface AztecWiring {
-  inbox: string;
-  outbox: string;
-  rollup: string;
+/** The Aztec deployment the portal was bound to, cached so later steps don't re-resolve and drift. */
+export interface AztecDeployment {
   registry: string;
   rollupVersion: string;
 }
@@ -58,7 +55,7 @@ export const L1_L2_OUTPUT_KEYS = [
   'pool',
   'subsidy-manager',
   'verifiers',
-  'aztec-wiring',
+  'aztec-deployment',
   'l2-token',
   'l2-sipa-broadcaster',
 ] as const;
@@ -417,12 +414,12 @@ export class VersionState {
     return this.put(this.versionParam('verifiers'), JSON.stringify(v));
   }
 
-  async getAztecWiring(): Promise<AztecWiring | undefined> {
-    const raw = await this.getOptional(this.versionParam('aztec-wiring'));
-    return raw ? (JSON.parse(raw) as AztecWiring) : undefined;
+  async getAztecDeployment(): Promise<AztecDeployment | undefined> {
+    const raw = await this.getOptional(this.versionParam('aztec-deployment'));
+    return raw ? (JSON.parse(raw) as AztecDeployment) : undefined;
   }
-  setAztecWiring(w: AztecWiring): Promise<void> {
-    return this.put(this.versionParam('aztec-wiring'), JSON.stringify(w));
+  setAztecDeployment(d: AztecDeployment): Promise<void> {
+    return this.put(this.versionParam('aztec-deployment'), JSON.stringify(d));
   }
 
   getL2Token(): Promise<string | undefined> {
@@ -525,7 +522,7 @@ export class VersionState {
   // ── Aggregate deployment tuple (for the env-registry step) ───────────────────
 
   async readDeployment(): Promise<VersionDeployment> {
-    const [portal, pool, subsidyManager, l2Token, l2SipaBroadcaster, verifiers, pcr0, enclaveUrl, wiring] =
+    const [portal, pool, subsidyManager, l2Token, l2SipaBroadcaster, verifiers, pcr0, enclaveUrl, aztecDeployment] =
       await Promise.all([
         this.getRequired(this.versionParam('portal')),
         this.getRequired(this.versionParam('pool')),
@@ -535,7 +532,7 @@ export class VersionState {
         this.getRequired(this.versionParam('verifiers')),
         this.getRequired(this.versionParam('pcr0')),
         this.getRequired(this.versionParam('enclave-url')),
-        this.getRequired(this.versionParam('aztec-wiring')),
+        this.getRequired(this.versionParam('aztec-deployment')),
       ]);
     const relayerAddress = await this.getRelayerAddress();
     if (!relayerAddress) {
@@ -545,7 +542,7 @@ export class VersionState {
       );
     }
     const v = JSON.parse(verifiers) as RefundVerifiers;
-    const w = JSON.parse(wiring) as AztecWiring;
+    const d = JSON.parse(aztecDeployment) as AztecDeployment;
     return {
       portal,
       pool,
@@ -557,7 +554,7 @@ export class VersionState {
       unprocessedDepositRefundVerifier: v.unprocessedDeposit,
       pcr0,
       enclaveUrl,
-      rollupVersion: w.rollupVersion,
+      rollupVersion: d.rollupVersion,
       relayerAddress,
     };
   }

@@ -11,7 +11,7 @@ Each oxide version gets its own `(L1 portal, L2 token, enclave)` tuple, deployed
 | Stage                         | What                                                                                                     | Where                                        | Cadence                                    |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------ |
 | Account bootstrap             | State backend, IAM, KMS, ECR, registry, static sites, secret slots, TEE host launch template, shared SSM | `bootstrap/` (Terraform)                     | Once per account, hand-applied (SSO Admin) |
-| Shared L1 deploy              | `OxideTestERC20` (+ cert manager / validator); writes addresses to SSM                                   | `l1-contracts/` (forge), `scripts/shared-l1.sh` | Once per account, hand-run              |
+| Shared L1 deploy              | `TestERC20` (+ cert manager / validator); writes addresses to SSM                                        | `l1-contracts/` (forge), `scripts/shared-l1.sh` | Once per account, hand-run              |
 | Per-version tuple deploy      | Verifiers + portal (forge), L2 token (aztec.js), enclave + registration, registry update                 | `deploy/deploy`, version branch              | Per version                                |
 
 The cross-boundary contract is **SSM + the env-registry**, one-way: a version
@@ -21,7 +21,7 @@ per-version outputs back.
 ## Layout
 
 This `infra/` tree holds only the account-level Terraform + ops scripts. The L1 contracts
-(incl. the shared, version-independent token / cert-manager / validator and `DeploySharedL1.s.sol`),
+(incl. the version-independent token / cert-manager / validator, deployed by `DeployOxide.s.sol`'s `deployVersionIndependentContracts()` entrypoint),
 the noir circuits, and the TypeScript workspaces all live at the repo root (`l1-contracts/`,
 `noir-projects/`, `yarn-project/`), built by the repo-root `bootstrap.sh`.
 

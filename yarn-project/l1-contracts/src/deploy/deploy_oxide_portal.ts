@@ -6,22 +6,13 @@ import { OxidePortalAbi, OxidePortalBytecode } from '../abis/OxidePortal.js';
 import { OxidePortalContract } from '../oxide_portal.js';
 
 /**
- * Aztec rollup wiring forwarded into the OxidePortal constructor as the `_aztec` tuple.
- * Mirrors `OxidePortal.AztecWiring` field-for-field.
+ * The oxide refund proof verifiers forwarded into the OxidePortal constructor as the `_verifiers`
+ * tuple. Mirrors `OxidePortal.RefundVerifiers` field-for-field; each is a generated Honk verifier.
  */
-export interface AztecWiring {
-  inbox: EthAddress;
-  outbox: EthAddress;
-  rollup: EthAddress;
-  registry: EthAddress;
-  /** Honk verifier called from `refundFrozenNotes` — the `FrozenNotesRefundVerifier`. */
-  frozenNotesRefundVerifier: EthAddress;
-  /** Honk verifier called from `refundFrozenDeposit` — the `FrozenDepositRefundVerifier`. */
-  frozenDepositRefundVerifier: EthAddress;
-  /** Honk verifier called from `refundUnprocessedDeposit` — the `UnprocessedDepositRefundVerifier`. */
-  unprocessedDepositRefundVerifier: EthAddress;
-  /** Aztec rollup version this portal will be paired with. */
-  rollupVersion: bigint | number;
+export interface PortalRefundVerifiers {
+  frozenNotes: EthAddress;
+  frozenDeposit: EthAddress;
+  unprocessedDeposit: EthAddress;
 }
 
 export interface DeployOxidePortalArgs {
@@ -32,7 +23,10 @@ export interface DeployOxidePortalArgs {
   nitroValidator: EthAddress;
   /** ERC20 the portal escrows. Fee-on-transfer / rebasing tokens are unsupported. */
   underlying: EthAddress;
-  aztec: AztecWiring;
+  /** Aztec registry; the portal resolves the rollup (and its inbox/outbox) from it by version. */
+  registry: EthAddress;
+  rollupVersion: bigint;
+  verifiers: PortalRefundVerifiers;
   rate: bigint;
   globalLimit: bigint;
 }
@@ -52,15 +46,12 @@ export async function deployOxidePortal(
     args.certManager.toString(),
     args.nitroValidator.toString(),
     args.underlying.toString(),
+    args.registry.toString(),
+    args.rollupVersion,
     {
-      inbox: args.aztec.inbox.toString(),
-      outbox: args.aztec.outbox.toString(),
-      rollup: args.aztec.rollup.toString(),
-      registry: args.aztec.registry.toString(),
-      frozenNotesRefundVerifier: args.aztec.frozenNotesRefundVerifier.toString(),
-      frozenDepositRefundVerifier: args.aztec.frozenDepositRefundVerifier.toString(),
-      unprocessedDepositRefundVerifier: args.aztec.unprocessedDepositRefundVerifier.toString(),
-      rollupVersion: BigInt(args.aztec.rollupVersion),
+      frozenNotes: args.verifiers.frozenNotes.toString(),
+      frozenDeposit: args.verifiers.frozenDeposit.toString(),
+      unprocessedDeposit: args.verifiers.unprocessedDeposit.toString(),
     },
     args.rate,
     args.globalLimit,

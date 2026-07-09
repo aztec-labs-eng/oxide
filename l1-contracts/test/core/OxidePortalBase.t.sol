@@ -6,11 +6,12 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {SubsidyManager} from "@periphery/SubsidyManager.sol";
 import {ISubsidyManager} from "@periphery/interfaces/ISubsidyManager.sol";
+import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {Decoder} from "@core/lib/Decoder.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {OxideTestERC20} from "@periphery/OxideTestERC20.sol";
+import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
@@ -20,6 +21,7 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {MockCertManager} from "@test/fixtures/MockCertManager.sol";
+import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {MockProofVerifier} from "@test/fixtures/MockProofVerifier.sol";
 import {MockInbox} from "@test/fixtures/MockInbox.sol";
 import {MockNitroValidator} from "@test/fixtures/MockNitroValidator.sol";
@@ -31,8 +33,9 @@ abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
   Pool internal pool;
   ISubsidyManager internal subsidyManager;
-  OxideTestERC20 internal underlying;
+  TestERC20 internal underlying;
   MockInbox internal inbox;
+  IInbox internal wiredInbox;
   MockOutbox internal outbox;
   IOutbox internal wiredOutbox;
   MockRollup internal rollup;
@@ -107,10 +110,10 @@ abstract contract OxidePortalBase is Test {
   }
 
   function setUp() public virtual {
-    underlying = new OxideTestERC20("Test", "TST", address(this));
-    inbox = new MockInbox();
+    underlying = new TestERC20("Test", "TST", address(this));
     rollup = new MockRollup();
     _setupOutbox();
+    _setupInbox();
     registry = new MockRegistry();
     frozenNotesRefundVerifier = new MockProofVerifier();
     frozenDepositRefundVerifier = new MockProofVerifier();
@@ -120,8 +123,10 @@ abstract contract OxidePortalBase is Test {
 
     _setCheckpoint(2, bytes32(uint256(0xF3EE5E)));
     rollup.setProvenCheckpointNumber(DEFAULT_CHECKPOINT_NUMBER);
+    rollup.setInbox(wiredInbox);
     rollup.setOutbox(wiredOutbox);
     registry.setCanonicalRollup(IHaveVersion(address(rollup)));
+    registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
 
     pool = new Pool(IRollup(address(rollup)), OWNER);
     portal = new OxidePortal(
@@ -130,20 +135,19 @@ abstract contract OxidePortalBase is Test {
       certManager,
       nitroValidator,
       IERC20(address(underlying)),
-      OxidePortal.AztecWiring({
-        inbox: IInbox(address(inbox)),
-        outbox: wiredOutbox,
-        rollup: IRollup(address(rollup)),
-        registry: IRegistry(address(registry)),
-        frozenNotesRefundVerifier: IVerifier(address(frozenNotesRefundVerifier)),
-        frozenDepositRefundVerifier: IVerifier(address(frozenDepositRefundVerifier)),
-        unprocessedDepositRefundVerifier: IVerifier(address(unprocessedDepositRefundVerifier)),
-        rollupVersion: ROLLUP_VERSION
+      IRegistry(address(registry)),
+      ROLLUP_VERSION,
+      OxidePortal.RefundVerifiers({
+        frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
+        frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
+        unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       }),
       RATE,
       GLOBAL_LIMIT
     );
-    subsidyManager = new SubsidyManager(OWNER, address(portal));
+    // Foundry's default zero basefee keeps the deposit gas leg off; tests that price it set vm.fee.
+    subsidyManager =
+      new SubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8))));
 
     vm.prank(OWNER);
     pool.registerPortal(ITippedPortal(address(portal)));
@@ -156,6 +160,12 @@ abstract contract OxidePortalBase is Test {
   function _setupOutbox() internal virtual {
     outbox = new MockOutbox();
     wiredOutbox = IOutbox(address(outbox));
+  }
+
+  /// @dev Runs after `rollup` exists so overrides can wire the real Inbox against it.
+  function _setupInbox() internal virtual {
+    inbox = new MockInbox();
+    wiredInbox = IInbox(address(inbox));
   }
 
   modifier givenPortalIsInitialized() {

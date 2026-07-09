@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {OxideTestERC20} from "@periphery/OxideTestERC20.sol";
+import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
-import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
@@ -33,8 +31,7 @@ contract PoolRegisterTest is OxidePortalBase {
   function test_GivenOwnerCallsRegister_WhenPortalMatches_ThenRegistersAndEmits() external {
     // Build a Portal pinned to `unregisteredPool`. Reuses the wiring from the base; only the Pool
     // address differs from the default portal.
-    OxidePortal targetPortal =
-      _buildPortal(address(unregisteredPool), address(new OxideTestERC20("Test2", "T2", OWNER)));
+    OxidePortal targetPortal = _buildPortal(address(unregisteredPool), address(new TestERC20("Test2", "T2", OWNER)));
 
     vm.expectEmit(true, true, true, true, address(unregisteredPool));
     emit Pool.PortalRegistered(address(targetPortal), address(targetPortal.UNDERLYING()));
@@ -65,7 +62,7 @@ contract PoolRegisterTest is OxidePortalBase {
   function test_GivenTokenAlreadyClaimed_WhenRegisterPortalIsCalled_ThenAlreadyRegisteredReverts() external {
     // Two Portals over the *same* underlying token, both pointing at `unregisteredPool`. Register
     // the first; the second must be rejected with `PortalAlreadyRegisteredForToken`.
-    OxideTestERC20 sharedToken = new OxideTestERC20("Shared", "SH", OWNER);
+    TestERC20 sharedToken = new TestERC20("Shared", "SH", OWNER);
     OxidePortal first = _buildPortal(address(unregisteredPool), address(sharedToken));
     OxidePortal second = _buildPortal(address(unregisteredPool), address(sharedToken));
 
@@ -84,15 +81,12 @@ contract PoolRegisterTest is OxidePortalBase {
       certManager,
       nitroValidator,
       IERC20(_underlying),
-      OxidePortal.AztecWiring({
-        inbox: IInbox(address(inbox)),
-        outbox: IOutbox(address(outbox)),
-        rollup: IRollup(address(rollup)),
-        registry: IRegistry(address(registry)),
-        frozenNotesRefundVerifier: IVerifier(address(frozenNotesRefundVerifier)),
-        frozenDepositRefundVerifier: IVerifier(address(frozenDepositRefundVerifier)),
-        unprocessedDepositRefundVerifier: IVerifier(address(unprocessedDepositRefundVerifier)),
-        rollupVersion: ROLLUP_VERSION
+      IRegistry(address(registry)),
+      ROLLUP_VERSION,
+      OxidePortal.RefundVerifiers({
+        frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
+        frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
+        unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       }),
       RATE,
       GLOBAL_LIMIT

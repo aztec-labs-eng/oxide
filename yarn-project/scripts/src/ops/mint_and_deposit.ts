@@ -2,7 +2,7 @@ import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { createEthereumChain } from '@aztec/ethereum/chain';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
 
-import { OxideTestERC20Abi, type SweepEvent, getSipaSweeps, resolveName } from '@oxide/l1-contracts';
+import { type SweepEvent, TestERC20Abi, getSipaSweeps, resolveName } from '@oxide/l1-contracts';
 
 import { type Hex, type PublicClient, createPublicClient, http } from 'viem';
 
@@ -34,7 +34,7 @@ async function writeToken(
   functionName: 'mint' | 'transfer',
   args: readonly [Hex, bigint],
 ): Promise<void> {
-  const call = { address: token, abi: OxideTestERC20Abi, functionName, args } as const;
+  const call = { address: token, abi: TestERC20Abi, functionName, args } as const;
   const gas = await l1.estimateContractGas({ ...call, account: l1.account });
   await l1.waitForTransactionReceipt({ hash: await l1.writeContract({ ...call, gas: (gas * 3n) / 2n }) });
 }
