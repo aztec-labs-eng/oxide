@@ -122,6 +122,38 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
     assertEq(vMax, 2 ether);
   }
 
+  // ─── defund ───
+
+  function test_GivenNonOwner_WhenDefund_ThenReverts() external {
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
+    fm.defund();
+  }
+
+  function test_GivenOwner_WhenDefund_ThenSweepsFullBalanceToOwner() external {
+    uint256 reserve = underlying.balanceOf(address(fm));
+    assertGt(reserve, 0, "manager should start funded");
+    uint256 ownerBefore = underlying.balanceOf(OWNER);
+
+    vm.prank(OWNER);
+    fm.defund();
+
+    assertEq(underlying.balanceOf(address(fm)), 0, "reserve drained");
+    assertEq(underlying.balanceOf(OWNER), ownerBefore + reserve, "reserve moved to owner");
+  }
+
+  function test_GivenEmptyReserve_WhenDefund_ThenNoop() external {
+    vm.prank(OWNER);
+    fm.defund(); // drains the setUp funding
+    uint256 ownerBefore = underlying.balanceOf(OWNER);
+
+    // A second defund on an empty reserve is a harmless no-op, not a revert.
+    vm.prank(OWNER);
+    fm.defund();
+
+    assertEq(underlying.balanceOf(address(fm)), 0);
+    assertEq(underlying.balanceOf(OWNER), ownerBefore);
+  }
+
   // ─── per-op hooks always return zero ───
 
   function test_PerOpProcessorSubsidyAlwaysZero() external {

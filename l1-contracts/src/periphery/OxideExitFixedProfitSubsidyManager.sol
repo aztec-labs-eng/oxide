@@ -406,4 +406,8 @@ contract OxideExitFixedProfitSubsidyManager is ISubsidyManager, Ownable {
       }
     }
   }
+
+  function defund() external onlyOwner {
+    TOKEN.safeTransfer(owner(), TOKEN.balanceOf(address(this)));
+  }
 }
