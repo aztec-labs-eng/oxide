@@ -12,6 +12,12 @@ export interface FixedProfitOperationConfig {
   maxSubsidyToken: bigint;
 }
 
+export interface FixedProfitPricing {
+  gasPriceCeilingWei: bigint;
+  maxPriorityFeeWei: bigint;
+  tokenWeiPerEth: bigint;
+}
+
 export class OxideExitFixedProfitSubsidyManagerContract {
   public readonly address: EthAddress;
   private readonly manager: GetContractReturnType<typeof OxideExitFixedProfitSubsidyManagerAbi, ViemClient>;
@@ -52,16 +58,9 @@ export class OxideExitFixedProfitSubsidyManagerContract {
     return toOperationConfig(await this.manager.read.$proverConfig([selector]));
   }
 
-  getGasPriceCeilingWei(): Promise<bigint> {
-    return this.manager.read.$gasPriceCeilingWei();
-  }
-
-  getMaxPriorityFeeWei(): Promise<bigint> {
-    return this.manager.read.$maxPriorityFeeWei();
-  }
-
-  getTokenWeiPerEth(): Promise<bigint> {
-    return this.manager.read.$tokenWeiPerEth();
+  async getPricing(): Promise<FixedProfitPricing> {
+    const { gasPriceCeilingWei, maxPriorityFeeWei, tokenWeiPerEth } = await this.manager.read.getPricing();
+    return { gasPriceCeilingWei, maxPriorityFeeWei, tokenWeiPerEth };
   }
 }
 

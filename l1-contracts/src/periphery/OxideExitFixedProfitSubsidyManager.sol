@@ -137,6 +137,12 @@ contract OxideExitFixedProfitSubsidyManager is ISubsidyManager, Ownable {
     SelectorConfig[] prover;
   }
 
+  struct PricingScalars {
+    uint256 gasPriceCeilingWei;
+    uint256 maxPriorityFeeWei;
+    uint256 tokenWeiPerEth;
+  }
+
   address public immutable PORTAL;
   address public immutable POOL;
   IERC20 public immutable TOKEN;
@@ -156,13 +162,17 @@ contract OxideExitFixedProfitSubsidyManager is ISubsidyManager, Ownable {
   }
 
   /// @notice Absolute ceiling on `tx.gasprice` used to price gas — a backstop against basefee spikes.
-  uint256 public $gasPriceCeilingWei;
+  uint256 internal $gasPriceCeilingWei;
   /// @notice Ceiling on the priority fee (`tx.gasprice − block.basefee`) reimbursed when pricing gas. Basefee
   ///         is passed through in full, so this bounds only the submitter-controlled tip: an inflated tip
   ///         can't drain subsidy, while a legitimate basefee spike is still reimbursed (up to the ceiling).
-  uint256 public $maxPriorityFeeWei;
+  uint256 internal $maxPriorityFeeWei;
   /// @notice TODO(leila): Use Chainlink.
-  uint256 public $tokenWeiPerEth;
+  uint256 internal $tokenWeiPerEth;
+
+  function getPricing() external view returns (PricingScalars memory) {
+    return PricingScalars($gasPriceCeilingWei, $maxPriorityFeeWei, $tokenWeiPerEth);
+  }
 
   event PricingSet(Pricing pricing);
 

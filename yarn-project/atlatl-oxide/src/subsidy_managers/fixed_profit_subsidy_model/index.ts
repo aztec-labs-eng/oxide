@@ -31,13 +31,11 @@ export interface OperationSubsidyConfig {
   maxSubsidyToken: bigint;
 }
 
-/** The manager's volatile on-chain state the subsidy prices against; read fresh on each quote. */
-export interface FixedProfitVolatileState {
+/** The manager's gas-to-token pricing scalars. Governance config. */
+export interface FixedProfitPricing {
   gasPriceCeilingWei: bigint;
   maxPriorityFeeWei: bigint;
   tokenWeiPerEth: bigint;
-  // The manager's payable balance; undefined = solvency unknown (offline estimation), treated as solvent.
-  managerBalance?: bigint;
 }
 
 export interface FixedProfitModelConfig {
@@ -52,8 +50,11 @@ export interface FixedProfitModelConfig {
   // Extra gas an in-call transfer costs when it writes a recipient's balance slot from zero to non-zero.
   zeroBalanceRecipientGasPremium: bigint;
   operationConfigs: Map<Hex, OperationSubsidyConfig>;
-  // Reads the manager's volatile state (ceiling, rate, payable balance) fresh at quote time.
-  readVolatileState: () => Promise<FixedProfitVolatileState>;
+  // The gas-to-token pricing scalars.
+  pricing: FixedProfitPricing;
+  // Reads the manager's payable balance fresh at quote time. Omit for offline estimation with no chain
+  // access — solvency is then assumed.
+  readManagerBalance?: () => Promise<bigint>;
   // Reads a recipient's current token balance (processor rail). Omit for offline models with no chain
   // access — the withdrawal-recipient cold-write premium is then skipped (a slight under-estimate).
   readRecipientBalance?: (recipient: Hex) => Promise<bigint>;
@@ -79,7 +80,8 @@ export class FixedProfitSubsidyModel implements SubsidyModel {
   private readonly zeroBalanceRecipientGasPremium: bigint;
   private readonly portalOpGas: Map<Hex, { baseGas: bigint; baseCalldataGas: bigint }>;
   private readonly operationConfigs: Map<Hex, OperationSubsidyConfig>;
-  private readonly readVolatileState: () => Promise<FixedProfitVolatileState>;
+  private readonly pricing: FixedProfitPricing;
+  private readonly readManagerBalance?: () => Promise<bigint>;
   private readonly readRecipientBalance?: (recipient: Hex) => Promise<bigint>;
 
   constructor(config: FixedProfitModelConfig) {
@@ -90,7 +92,8 @@ export class FixedProfitSubsidyModel implements SubsidyModel {
     this.zeroBalanceRecipientGasPremium = config.zeroBalanceRecipientGasPremium;
     this.portalOpGas = portalOpGasConfig(config.forProver);
     this.operationConfigs = config.operationConfigs;
-    this.readVolatileState = config.readVolatileState;
+    this.pricing = config.pricing;
+    this.readManagerBalance = config.readManagerBalance;
     this.readRecipientBalance = config.readRecipientBalance;
   }
 
@@ -150,7 +153,8 @@ export class FixedProfitSubsidyModel implements SubsidyModel {
     const portalGas = this.flatPortalGas(contexts);
     const totalGas = poolGas + portalGas + subsidyManagerGas + premiumGas;
 
-    const { gasPriceCeilingWei, maxPriorityFeeWei, tokenWeiPerEth, managerBalance } = await this.readVolatileState();
+    const { gasPriceCeilingWei, maxPriorityFeeWei, tokenWeiPerEth } = this.pricing;
+    const managerBalance = await this.readManagerBalance?.();
     // Reimburse basefee in full plus a capped priority fee, and never above the absolute ceiling — mirrors the
     // on-chain `min(tx.gasprice, block.basefee + maxPriorityFeeWei, gasPriceCeilingWei)`.
     const tipCap = inputs.baseFeeWei + maxPriorityFeeWei;
@@ -284,23 +288,16 @@ export function makeFixedProfitSubsidyModel(
     ...subsidyManagerGas(forProver),
     zeroBalanceRecipientGasPremium: BigInt(config.zeroBalanceRecipientGasPremium),
     operationConfigs,
-    // No client: static params, solvency unknown (assumed solvent). No recipient reader → cold-write
-    // premium omitted (a slight under-estimate that offline estimation accepts).
-    readVolatileState: () =>
-      Promise.resolve({
-        gasPriceCeilingWei: params.gasPriceCeilingWei,
-        maxPriorityFeeWei: params.maxPriorityFeeWei,
-        tokenWeiPerEth: params.tokenWeiPerEth,
-      }),
+    pricing: {
+      gasPriceCeilingWei: params.gasPriceCeilingWei,
+      maxPriorityFeeWei: params.maxPriorityFeeWei,
+      tokenWeiPerEth: params.tokenWeiPerEth,
+    },
   });
 }
 
 /**
- * Build the subsidy model for one rail by reading the deployed manager's config directly. Per-selector
- * fixedProfit / maxSubsidy are read once (governance, rarely changes). The volatile state — gas-price
- * ceiling, token rate, and the manager's payable balance — plus each withdrawal recipient's live balance is
- * read fresh on every `quoteBatch`, so the subsidy tracks on-chain state as it drifts. Optional `overrides`
- * pin individual governance values for estimation; omit them to mirror the contract exactly.
+ * Build the subsidy model for one rail by reading the deployed manager's config directly.
  */
 export async function readFixedProfitSubsidyModel(
   client: ViemClient,
@@ -327,18 +324,13 @@ export async function readFixedProfitSubsidyModel(
     }),
   );
 
-  const readVolatileState = async (): Promise<FixedProfitVolatileState> => {
-    const [gasPriceCeilingWei, maxPriorityFeeWei, tokenWeiPerEth, managerBalance] = await Promise.all([
-      overrides.gasPriceCeilingWei !== undefined
-        ? Promise.resolve(overrides.gasPriceCeilingWei)
-        : manager.getGasPriceCeilingWei(),
-      overrides.maxPriorityFeeWei !== undefined
-        ? Promise.resolve(overrides.maxPriorityFeeWei)
-        : manager.getMaxPriorityFeeWei(),
-      overrides.tokenWeiPerEth !== undefined ? Promise.resolve(overrides.tokenWeiPerEth) : manager.getTokenWeiPerEth(),
-      manager.getBalance(),
-    ]);
-    return { gasPriceCeilingWei, maxPriorityFeeWei, tokenWeiPerEth, managerBalance };
+  // TODO(leila): governance can change the pricing via `setPricing` (emits `PricingSet`); subscribe to that event
+  // and refresh the cached config. For now we assume the governance config does not change after this read.
+  const onChainPricing = await manager.getPricing();
+  const pricing: FixedProfitPricing = {
+    gasPriceCeilingWei: overrides.gasPriceCeilingWei ?? onChainPricing.gasPriceCeilingWei,
+    maxPriorityFeeWei: overrides.maxPriorityFeeWei ?? onChainPricing.maxPriorityFeeWei,
+    tokenWeiPerEth: overrides.tokenWeiPerEth ?? onChainPricing.tokenWeiPerEth,
   };
 
   return new FixedProfitSubsidyModel({
@@ -346,7 +338,8 @@ export async function readFixedProfitSubsidyModel(
     ...subsidyManagerGas(forProver),
     zeroBalanceRecipientGasPremium: BigInt(config.zeroBalanceRecipientGasPremium),
     operationConfigs,
-    readVolatileState,
+    pricing,
+    readManagerBalance: () => manager.getBalance(),
     // Prover claims don't transfer in-call, so only the processor rail needs recipient balances.
     readRecipientBalance: forProver ? undefined : (readRecipientBalance ?? (recipient => manager.balanceOf(recipient))),
   });

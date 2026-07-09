@@ -32,9 +32,9 @@ function withdrawCtx(recipient: EthAddress): RewardContext {
 // total gas in token units, so the recipient cold-write premium is directly observable in `subsidy`. Pool /
 // Portal / manager gas are identical across the scenarios below (same selector, path length, count), so any
 // subsidy delta is exactly the premium contribution.
-const DEFAULT_VOLATILE = { gasPriceCeilingWei: WAD, maxPriorityFeeWei: WAD, tokenWeiPerEth: WAD };
+const DEFAULT_PRICING = { gasPriceCeilingWei: WAD, maxPriorityFeeWei: WAD, tokenWeiPerEth: WAD };
 
-function model(readRecipientBalance: () => Promise<bigint>, volatile = DEFAULT_VOLATILE): FixedProfitSubsidyModel {
+function model(readRecipientBalance: () => Promise<bigint>, pricing = DEFAULT_PRICING): FixedProfitSubsidyModel {
   return new FixedProfitSubsidyModel({
     forProver: false,
     batchBaseGas: 0n,
@@ -42,7 +42,7 @@ function model(readRecipientBalance: () => Promise<bigint>, volatile = DEFAULT_V
     coldStartGasPremium: 0n,
     zeroBalanceRecipientGasPremium: PREMIUM,
     operationConfigs: new Map([[WITHDRAW_SELECTOR, { fixedProfitToken: 0n, maxSubsidyToken: 10n ** 30n }]]),
-    readVolatileState: () => Promise.resolve(volatile),
+    pricing,
     readRecipientBalance,
   });
 }
@@ -72,7 +72,7 @@ describe('FixedProfitSubsidyModel gas price cap', () => {
   // With zero tip/profit and tokenWeiPerEth=WAD, the subsidy is `totalGas * effectiveGasPrice`, and totalGas is
   // identical across these quotes (same single context, funded recipient), so subsidy tracks the price directly.
   const ctx = [withdrawCtx(R1)];
-  const nonBinding = DEFAULT_VOLATILE; // ceiling + maxPriorityFee both WAD
+  const nonBinding = DEFAULT_PRICING; // ceiling + maxPriorityFee both WAD
 
   it('reimburses basefee in full plus a capped priority fee', async () => {
     // tx price 10 exceeds basefee(3) + maxPriorityFee(2) = 5, and 5 is under the WAD ceiling.

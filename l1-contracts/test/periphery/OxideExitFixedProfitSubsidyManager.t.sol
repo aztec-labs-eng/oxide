@@ -111,9 +111,10 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
       })
     );
 
-    assertEq(fm.$gasPriceCeilingWei(), 12 gwei);
-    assertEq(fm.$maxPriorityFeeWei(), 3 gwei);
-    assertEq(fm.$tokenWeiPerEth(), 4000e18);
+    OxideExitFixedProfitSubsidyManager.PricingScalars memory p = fm.getPricing();
+    assertEq(p.gasPriceCeilingWei, 12 gwei);
+    assertEq(p.maxPriorityFeeWei, 3 gwei);
+    assertEq(p.tokenWeiPerEth, 4000e18);
     (uint256 pProfit, uint256 pMax) = fm.$processorConfig(SELECTOR_A);
     assertEq(pProfit, 5 ether);
     assertEq(pMax, 1 ether);
@@ -1005,10 +1006,11 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
     OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory _proc,
     OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory _prov
   ) internal view returns (OxideExitFixedProfitSubsidyManager.Pricing memory) {
+    OxideExitFixedProfitSubsidyManager.PricingScalars memory p = fm.getPricing();
     return OxideExitFixedProfitSubsidyManager.Pricing({
-      gasPriceCeilingWei: fm.$gasPriceCeilingWei(),
-      maxPriorityFeeWei: fm.$maxPriorityFeeWei(),
-      tokenWeiPerEth: fm.$tokenWeiPerEth(),
+      gasPriceCeilingWei: p.gasPriceCeilingWei,
+      maxPriorityFeeWei: p.maxPriorityFeeWei,
+      tokenWeiPerEth: p.tokenWeiPerEth,
       processor: _proc,
       prover: _prov
     });
