@@ -13,7 +13,7 @@ import { withVersionState } from './guards.js';
  *
  * What is copied: the shared L1 handles (cert-manager, nitro-validator, test-token-address) and the
  * version's contract addresses + seed inputs (portal, l2-token, verifiers, aztec-deployment,
- * aztec-node-url, sponsored-fpc-address, rollup-version). What is not: pcr0, enclave-url, and the
+ * aztec-node-url, sponsored-fpc-address, price-feed, rollup-version). What is not: pcr0, enclave-url, and the
  * L2 operator pair — those are bound to the target's own enclave host and are produced by its
  * 03-enclave / 04-register steps — and the relayer key: the target seeds its own (`seed
  * --relayer-key`), because both envs' relayers can run at once and sharing a signer would race on
@@ -30,7 +30,7 @@ import { withVersionState } from './guards.js';
 export const L1_IMPORT_KEYS = ['cert-manager', 'nitro-validator', 'test-token-address'] as const;
 
 /** versionParam keys copied verbatim: the L1/L2 deploy outputs plus the seed inputs. Only
- * rollup-version may be absent on the source. */
+ * rollup-version and price-feed may be absent on the source (price-feed: versions seeded before it existed). */
 export const VERSION_IMPORT_KEYS = [
   'portal',
   'l2-token',
@@ -38,10 +38,11 @@ export const VERSION_IMPORT_KEYS = [
   'aztec-deployment',
   SEED_INPUT_KEYS.aztecNodeUrl,
   SEED_INPUT_KEYS.sponsoredFpc,
+  SEED_INPUT_KEYS.priceFeed,
   SEED_INPUT_KEYS.rollupVersion,
 ] as const;
 
-const OPTIONAL_KEYS: ReadonlySet<string> = new Set([SEED_INPUT_KEYS.rollupVersion]);
+const OPTIONAL_KEYS: ReadonlySet<string> = new Set([SEED_INPUT_KEYS.rollupVersion, SEED_INPUT_KEYS.priceFeed]);
 
 export interface ImportItem {
   /** 'l1' params land under /oxide/<env>/l1/, 'version' params under /oxide/<env>/versions/<v>/. */

@@ -28,8 +28,8 @@ import { run as updateEnvRegistry } from './update_env_registry.js';
  * `deploy/`. This script is invoked by the thin `deploy/deploy` entrypoint.
  *
  *   deploy/deploy --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan] [--force] [--yes]
- *   deploy/deploy seed --version v4 --aztec-node-url <url> --sponsored-fpc 0x… [--rollup-version N]
- *     [--relayer-key 0x…]
+ *   deploy/deploy seed --version v4 --aztec-node-url <url> --sponsored-fpc 0x… --price-feed 0x…
+ *     [--rollup-version N] [--relayer-key 0x…]
  *   deploy/deploy import --version v4 --from-env <env> [--from-profile <p>] [--plan] [--force]
  *   deploy/deploy teardown --version v4 [--complete] [--yes]
  */

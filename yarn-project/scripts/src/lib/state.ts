@@ -62,14 +62,16 @@ export const L1_L2_OUTPUT_KEYS = [
 
 /**
  * The one-time per-version seed inputs `seed` writes before a version's first deploy — the values a
- * deploy can't discover for itself. `aztecNodeUrl` + `sponsoredFpc` are required; `rollupVersion` is
- * the optional drift pin. `relayerKey` is the version's L1 relayer signer (funded by hand; its
- * derived `relayerAddress` is published in the env registry so operators can look it up).
+ * deploy can't discover for itself. `aztecNodeUrl`, `sponsoredFpc` and `priceFeed` (the Chainlink
+ * ETH/USD feed the version's SubsidyManager binds to) are required; `rollupVersion` is the optional
+ * drift pin. `relayerKey` is the version's L1 relayer signer (funded by hand; its derived
+ * `relayerAddress` is published in the env registry so operators can look it up).
  * Keyed by role so callers name an input rather than re-typing its SSM suffix.
  */
 export const SEED_INPUT_KEYS = {
   aztecNodeUrl: 'aztec-node-url',
   sponsoredFpc: 'sponsored-fpc-address',
+  priceFeed: 'price-feed',
   rollupVersion: 'rollup-version',
   relayerKey: 'relayer-key',
   relayerAddress: 'relayer-address',
@@ -298,20 +300,31 @@ export class VersionState {
   sponsoredFpc(): Promise<string> {
     return this.getRequired(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc));
   }
+  /** Chainlink ETH/USD feed the version's SubsidyManager binds to at deploy. */
+  priceFeed(): Promise<string> {
+    return this.getRequired(this.versionParam(SEED_INPUT_KEYS.priceFeed));
+  }
   /** The optional rollup-version drift pin. Empty string = no pin (track live). */
   async rollupVersionPin(): Promise<string> {
     return (await this.getOptional(this.versionParam(SEED_INPUT_KEYS.rollupVersion))) ?? '';
   }
-  async seedInputs(): Promise<{ aztecNodeUrl?: string; sponsoredFpc?: string }> {
-    const [aztecNodeUrl, sponsoredFpc] = await Promise.all([
+  async seedInputs(): Promise<{ aztecNodeUrl?: string; sponsoredFpc?: string; priceFeed?: string }> {
+    const [aztecNodeUrl, sponsoredFpc, priceFeed] = await Promise.all([
       this.getOptional(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl)),
       this.getOptional(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc)),
+      this.getOptional(this.versionParam(SEED_INPUT_KEYS.priceFeed)),
     ]);
-    return { aztecNodeUrl, sponsoredFpc };
+    return { aztecNodeUrl, sponsoredFpc, priceFeed };
   }
-  async writeSeedInputs(input: { aztecNodeUrl: string; sponsoredFpc: string; rollupVersion?: string }): Promise<void> {
+  async writeSeedInputs(input: {
+    aztecNodeUrl: string;
+    sponsoredFpc: string;
+    priceFeed: string;
+    rollupVersion?: string;
+  }): Promise<void> {
     await this.put(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl), input.aztecNodeUrl);
     await this.put(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc), input.sponsoredFpc);
+    await this.put(this.versionParam(SEED_INPUT_KEYS.priceFeed), input.priceFeed);
     if (input.rollupVersion) {
       await this.put(this.versionParam(SEED_INPUT_KEYS.rollupVersion), input.rollupVersion);
     }

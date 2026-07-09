@@ -65,16 +65,18 @@ export async function run(opts?: StepOpts): Promise<void> {
   ensureBuilt();
 
   // Resolve every input from version + shared SSM and Secrets Manager.
-  const [token, certManager, nitroValidator, chainId, aztecNodeUrl, pin, l1RpcUrl, etherscanKey] = await Promise.all([
-    state.token(),
-    state.certManager(),
-    state.nitroValidator(),
-    state.chainId(),
-    state.aztecNodeUrl(),
-    state.rollupVersionPin(),
-    state.l1RpcUrl(),
-    state.etherscanApiKey(),
-  ]);
+  const [token, certManager, nitroValidator, priceFeed, chainId, aztecNodeUrl, pin, l1RpcUrl, etherscanKey] =
+    await Promise.all([
+      state.token(),
+      state.certManager(),
+      state.nitroValidator(),
+      state.priceFeed(),
+      state.chainId(),
+      state.aztecNodeUrl(),
+      state.rollupVersionPin(),
+      state.l1RpcUrl(),
+      state.etherscanApiKey(),
+    ]);
 
   // Discover the Aztec deployment from the version's node (enforces the rollup-version pin if set).
   const aztecDeployment = await resolveAztecDeployment(aztecNodeUrl, pin || undefined);
@@ -84,7 +86,8 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   console.error(
     `Resolved L1 inputs for '${version}': chain=${chainId} token=${token} cert=${certManager} ` +
-      `validator=${nitroValidator} rollupVer=${aztecDeployment.rollupVersion}${pin ? ' (pinned)' : ''}`,
+      `validator=${nitroValidator} priceFeed=${priceFeed} ` +
+      `rollupVer=${aztecDeployment.rollupVersion}${pin ? ' (pinned)' : ''}`,
   );
 
   const forgeEnv: NodeJS.ProcessEnv = {
@@ -93,6 +96,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     OXIDE_TOKEN: token,
     OXIDE_CERT_MANAGER: certManager,
     OXIDE_NITRO_VALIDATOR: nitroValidator,
+    OXIDE_PRICE_FEED: priceFeed,
     OXIDE_REGISTRY: aztecDeployment.registry,
     OXIDE_ROLLUP_VERSION: aztecDeployment.rollupVersion,
     OXIDE_MANIFEST_PATH: MANIFEST_REL,
