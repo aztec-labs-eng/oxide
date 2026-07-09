@@ -99,7 +99,6 @@ describe('e2e_deposit_relayer_submission', () => {
       const l1 = await deployDepositL1(l1Client, {
         l1RpcUrl,
         sipaBroadcaster: broadcaster.address.toField(),
-        rollupVersion: BigInt(rollupVersion),
         aztec: {
           inbox: l1ContractAddresses.inboxAddress.toString() as Address,
           outbox: l1ContractAddresses.outboxAddress.toString() as Address,
@@ -399,7 +398,6 @@ async function deployDepositL1(
   args: {
     l1RpcUrl: string;
     sipaBroadcaster: Fr;
-    rollupVersion: bigint;
     aztec: {
       inbox: Address;
       outbox: Address;
@@ -442,10 +440,11 @@ async function deployDepositL1(
       outbox: EthAddress.fromString(args.aztec.outbox),
       rollup: EthAddress.fromString(args.aztec.rollup),
       registry: EthAddress.fromString(args.aztec.registry),
-      frozenNotesRefundVerifier: EthAddress.fromString(verifier),
-      frozenDepositRefundVerifier: EthAddress.fromString(verifier),
-      unprocessedDepositRefundVerifier: EthAddress.fromString(verifier),
-      rollupVersion: args.rollupVersion,
+    },
+    verifiers: {
+      frozenNotes: EthAddress.fromString(verifier),
+      frozenDeposit: EthAddress.fromString(verifier),
+      unprocessedDeposit: EthAddress.fromString(verifier),
     },
     rate: 0n,
     globalLimit: MAX_UINT256,

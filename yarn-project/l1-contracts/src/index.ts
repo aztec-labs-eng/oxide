@@ -29,7 +29,8 @@ export {
   TestCertManagerBytecode,
 } from './artifacts.js';
 export {
-  type AztecWiring,
+  type AztecDeployment,
+  type PortalRefundVerifiers,
   type DeployOxidePortalArgs,
   deployFrozenNotesRefundVerifier,
   deployFrozenDepositRefundVerifier,

@@ -11,14 +11,14 @@ import { VersionState } from '../../lib/state.js';
 import type { StepOpts } from '../cli_args.js';
 import { chainGuard } from '../guards.js';
 import { importDeployerKeystore } from '../keystore.js';
-import { resolveAztecWiring } from '../resolve_aztec_wiring.js';
+import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
 
 /**
  * The `01-l1` step — one version's L1 tuple. Deploy its refund verifiers + OxidePortal in forge
  * (DeployPortal.s.sol), then record their addresses in version SSM.
  *
  * The TS owns input resolution (shared L1 handles + the version's seed inputs + secrets, all from
- * `VersionState`), the Aztec-wiring discovery, the chain + funding guards, and the state writes.
+ * `VersionState`), the Aztec-deployment discovery, the chain + funding guards, and the state writes.
  * forge owns the broadcast and writes a typed address manifest this reads back — no console grepping.
  *
  * Idempotent on `portal`: a no-op once set, unless --force. Broadcast and explorer verification are
@@ -76,15 +76,15 @@ export async function run(opts?: StepOpts): Promise<void> {
     state.etherscanApiKey(),
   ]);
 
-  // Discover the Aztec wiring from the version's node (enforces the rollup-version pin if set).
-  const wiring = await resolveAztecWiring(aztecNodeUrl, pin || undefined);
+  // Discover the Aztec deployment from the version's node (enforces the rollup-version pin if set).
+  const aztecDeployment = await resolveAztecDeployment(aztecNodeUrl, pin || undefined);
 
   // Chain-id guard against the L1 RPC we'll broadcast to.
   await chainGuard(state, l1RpcUrl);
 
   console.error(
     `Resolved L1 inputs for '${version}': chain=${chainId} token=${token} cert=${certManager} ` +
-      `validator=${nitroValidator} rollupVer=${wiring.rollupVersion}${pin ? ' (pinned)' : ''}`,
+      `validator=${nitroValidator} rollupVer=${aztecDeployment.rollupVersion}${pin ? ' (pinned)' : ''}`,
   );
 
   const forgeEnv: NodeJS.ProcessEnv = {
@@ -93,11 +93,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     OXIDE_TOKEN: token,
     OXIDE_CERT_MANAGER: certManager,
     OXIDE_NITRO_VALIDATOR: nitroValidator,
-    OXIDE_INBOX: wiring.inbox,
-    OXIDE_OUTBOX: wiring.outbox,
-    OXIDE_ROLLUP: wiring.rollup,
-    OXIDE_REGISTRY: wiring.registry,
-    OXIDE_ROLLUP_VERSION: wiring.rollupVersion,
+    OXIDE_INBOX: aztecDeployment.inbox,
+    OXIDE_OUTBOX: aztecDeployment.outbox,
+    OXIDE_ROLLUP: aztecDeployment.rollup,
+    OXIDE_REGISTRY: aztecDeployment.registry,
     OXIDE_MANIFEST_PATH: MANIFEST_REL,
   };
   if (etherscanKey) {
@@ -112,7 +111,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       stdio: 'inherit',
     });
     console.error(
-      '--plan: would broadcast DeployPortal, then record portal + verifiers + wiring. No txs, no SSM writes.',
+      '--plan: would broadcast DeployPortal, then record portal + verifiers + aztec deployment. No txs, no SSM writes.',
     );
     return;
   }
@@ -168,9 +167,9 @@ export async function run(opts?: StepOpts): Promise<void> {
       frozenDeposit: manifest.frozenDeposit,
       unprocessedDeposit: manifest.unprocessedDeposit,
     });
-    // Cache the resolved Aztec wiring the portal was bound to, so later steps read the rollup version
+    // Cache the resolved Aztec deployment the portal was bound to, so later steps read the rollup version
     // from here rather than re-resolving and risking mid-deploy drift.
-    await state.setAztecWiring(wiring);
+    await state.setAztecDeployment(aztecDeployment);
 
     console.error(
       `\nL1 tuple deployed for '${version}': portal=${manifest.portal} ` +

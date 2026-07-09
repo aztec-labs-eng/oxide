@@ -127,11 +127,11 @@ describe('VersionState outputs round-trip', () => {
     expect(await st.getVerifiers()).toEqual({ frozenNotes: '0x01', frozenDeposit: '0x02', unprocessedDeposit: '0x03' });
   });
 
-  it('round-trips the aztec wiring JSON', async () => {
+  it('round-trips the aztec deployment JSON', async () => {
     const { st } = newState();
-    const wiring = { inbox: '0xa', outbox: '0xb', rollup: '0xc', registry: '0xd', rollupVersion: '7' };
-    await st.setAztecWiring(wiring);
-    expect(await st.getAztecWiring()).toEqual(wiring);
+    const aztecDeployment = { inbox: '0xa', outbox: '0xb', rollup: '0xc', registry: '0xd', rollupVersion: '7' };
+    await st.setAztecDeployment(aztecDeployment);
+    expect(await st.getAztecDeployment()).toEqual(aztecDeployment);
   });
 
   it('round-trips l2-token / pcr0 / enclave-url and their predicates', async () => {
@@ -222,11 +222,11 @@ describe('VersionState required reads + deletes', () => {
     await st.setPortal('0xp');
     await st.setL2Token('0xt');
     await st.setVerifiers({ frozenNotes: '0xn', frozenDeposit: '0xm', unprocessedDeposit: '0xu' });
-    await st.setAztecWiring({ inbox: '0xi', outbox: '0xo', rollup: '0xr', registry: '0xg', rollupVersion: '1' });
+    await st.setAztecDeployment({ inbox: '0xi', outbox: '0xo', rollup: '0xr', registry: '0xg', rollupVersion: '1' });
     const cleared = await st.clearVersionParams([...L1_L2_OUTPUT_KEYS]);
     expect(cleared.sort()).toEqual(
       [
-        '/oxide/dev/versions/v9/aztec-wiring',
+        '/oxide/dev/versions/v9/aztec-deployment',
         '/oxide/dev/versions/v9/l2-token',
         '/oxide/dev/versions/v9/portal',
         '/oxide/dev/versions/v9/verifiers',
@@ -307,7 +307,7 @@ describe('VersionState.readDeployment', () => {
     ssm.seed(st.versionParam('pcr0'), 'pcr0val');
     ssm.seed(st.versionParam('enclave-url'), 'http://h/rpc');
     ssm.seed(
-      st.versionParam('aztec-wiring'),
+      st.versionParam('aztec-deployment'),
       JSON.stringify({ inbox: '0xi', outbox: '0xo', rollup: '0xr', registry: '0xg', rollupVersion: '42' }),
     );
   }

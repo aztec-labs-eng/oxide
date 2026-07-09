@@ -83,15 +83,16 @@ contract PoolRegisterTest is OxidePortalBase {
       certManager,
       nitroValidator,
       IERC20(_underlying),
-      OxidePortal.AztecWiring({
+      OxidePortal.AztecDeployment({
         inbox: IInbox(address(inbox)),
         outbox: IOutbox(address(outbox)),
         rollup: IRollup(address(rollup)),
-        registry: IRegistry(address(registry)),
-        frozenNotesRefundVerifier: IVerifier(address(frozenNotesRefundVerifier)),
-        frozenDepositRefundVerifier: IVerifier(address(frozenDepositRefundVerifier)),
-        unprocessedDepositRefundVerifier: IVerifier(address(unprocessedDepositRefundVerifier)),
-        rollupVersion: ROLLUP_VERSION
+        registry: IRegistry(address(registry))
+      }),
+      OxidePortal.RefundVerifiers({
+        frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
+        frozenDeposit: IVerifier(address(frozenDepositRefundVerifier)),
+        unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       }),
       RATE,
       GLOBAL_LIMIT

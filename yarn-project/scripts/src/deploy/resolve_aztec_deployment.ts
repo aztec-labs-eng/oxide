@@ -2,10 +2,10 @@ import { createAztecNodeClient, waitForNode } from '@aztec/aztec.js/node';
 
 import { runAsScript } from '../lib/entrypoint.js';
 import { requireEnv } from '../lib/env.js';
-import type { AztecWiring } from '../lib/state.js';
+import type { AztecDeployment } from '../lib/state.js';
 
 /**
- * Resolve one version's Aztec L1 wiring (inbox / outbox / rollup / registry + rollupVersion) from its
+ * Resolve one version's Aztec deployment (inbox / outbox / rollup / registry + rollupVersion) from its
  * Aztec node. The node is the single source of truth: this reads the same `getNodeInfo()` the L2 step
  * reads, so the L1 portal and the L2 token bind to the same rollup contract set by construction.
  *
@@ -13,8 +13,8 @@ import type { AztecWiring } from '../lib/state.js';
  * matches it. A testnet reset bumps rollupVersion and silently breaks the domain separator the portal
  * + L2 token bake in, so a pinned version refuses to deploy against a drifted node.
  */
-export async function resolveAztecWiring(nodeUrl: string, pin?: string): Promise<AztecWiring> {
-  console.error(`Resolving Aztec wiring from ${nodeUrl}`);
+export async function resolveAztecDeployment(nodeUrl: string, pin?: string): Promise<AztecDeployment> {
+  console.error(`Resolving Aztec deployment from ${nodeUrl}`);
   const node = createAztecNodeClient(nodeUrl);
   await waitForNode(node);
   const info = await node.getNodeInfo();
@@ -52,16 +52,15 @@ export async function resolveAztecWiring(nodeUrl: string, pin?: string): Promise
   };
 }
 
-/** Standalone: print the wiring as `OXIDE_*=…` lines on stdout for ad-hoc shell use. */
+/** Standalone: print the deployment as `OXIDE_*=…` lines on stdout for ad-hoc shell use. */
 async function main(): Promise<void> {
-  const w = await resolveAztecWiring(requireEnv('AZTEC_NODE_URL'), process.env.OXIDE_ROLLUP_VERSION_PIN);
+  const d = await resolveAztecDeployment(requireEnv('AZTEC_NODE_URL'), process.env.OXIDE_ROLLUP_VERSION_PIN);
   process.stdout.write(
     [
-      `OXIDE_INBOX=${w.inbox}`,
-      `OXIDE_OUTBOX=${w.outbox}`,
-      `OXIDE_ROLLUP=${w.rollup}`,
-      `OXIDE_REGISTRY=${w.registry}`,
-      `OXIDE_ROLLUP_VERSION=${w.rollupVersion}`,
+      `OXIDE_INBOX=${d.inbox}`,
+      `OXIDE_OUTBOX=${d.outbox}`,
+      `OXIDE_ROLLUP=${d.rollup}`,
+      `OXIDE_REGISTRY=${d.registry}`,
       '',
     ].join('\n'),
   );

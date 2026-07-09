@@ -36,25 +36,25 @@ import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@generated/Unpro
  *        deploys those once per account and publishes them to SSM; the l1 step reads them back as
  *        env vars.
  *      - The refund verifiers ARE per-version (bound to the version's circuit/VK build), so
- *        they are deployed here and fed into the portal's `AztecWiring`.
- *      - The Aztec L1 wiring (`OXIDE_INBOX/OUTBOX/ROLLUP/REGISTRY` + `OXIDE_ROLLUP_VERSION`) is
- *        per-version: it is the rollup contract set of the targeted Aztec network. These are
- *        discovered live from the version's Aztec node by deploy/resolve_aztec_wiring.ts and
- *        exported into this script's environment — note that node URL is the Aztec (L2) RPC,
- *        distinct from the Ethereum L1 `--rpc-url` forge broadcasts to.
+ *        they are deployed here and fed into the portal's `RefundVerifiers`.
+ *      - The Aztec deployment (`OXIDE_INBOX/OUTBOX/ROLLUP/REGISTRY`) is per-version: it is the
+ *        rollup contract set of the targeted Aztec network. These are discovered live from the
+ *        version's Aztec node by deploy/resolve_aztec_deployment.ts and exported into this
+ *        script's environment — note that node URL is the Aztec (L2) RPC, distinct from the
+ *        Ethereum L1 `--rpc-url` forge broadcasts to. The rollup version is not an input: the
+ *        Pool and portal constructors read `getVersion()` from the rollup itself.
  *
  *      Real deploy:
  *        OXIDE_OWNER=0x.. OXIDE_TOKEN=0x.. OXIDE_CERT_MANAGER=0x.. OXIDE_NITRO_VALIDATOR=0x.. \
- *        OXIDE_INBOX=0x.. OXIDE_OUTBOX=0x.. OXIDE_ROLLUP=0x.. \
- *        OXIDE_REGISTRY=0x.. OXIDE_ROLLUP_VERSION=N \
+ *        OXIDE_INBOX=0x.. OXIDE_OUTBOX=0x.. OXIDE_ROLLUP=0x.. OXIDE_REGISTRY=0x.. \
  *        forge script script/DeployPortal.s.sol:DeployPortal \
  *          --rpc-url "$L1_RPC_URL" --account oxide-deployer --broadcast
  *
- *      Local simulation (no env, no network): every unset input falls back to a non-zero
- *      placeholder. The portal constructor only *stores* these addresses (no external calls), so
- *      placeholders are sufficient to prove the wiring deploys; the verifiers are genuinely
- *      deployed, which also confirms the generated Honk verifiers fit under EIP-170.
- *        forge script script/DeployPortal.s.sol:DeployPortal
+ *      Simulation: unset address inputs fall back to non-zero placeholders, which suffice only for
+ *      addresses the constructors merely store. `OXIDE_ROLLUP` must point at a live rollup (the
+ *      Pool and portal read `getOutbox()` / `getVersion()` from it at construction) and
+ *      `OXIDE_PRICE_FEED` at a live feed. The verifiers are genuinely deployed, which also
+ *      confirms the generated Honk verifiers fit under EIP-170.
  */
 contract DeployPortal is Script {
   struct PortalInputs {
@@ -66,7 +66,6 @@ contract DeployPortal is Script {
     IOutbox outbox;
     IRollup rollup;
     IRegistry registry;
-    uint256 rollupVersion;
     uint256 rate;
     uint256 globalLimit;
     AggregatorV3Interface priceFeed;
@@ -82,7 +81,6 @@ contract DeployPortal is Script {
     i.outbox = IOutbox(vm.envOr("OXIDE_OUTBOX", address(0x0B)));
     i.rollup = IRollup(vm.envOr("OXIDE_ROLLUP", address(0x401)));
     i.registry = IRegistry(vm.envOr("OXIDE_REGISTRY", address(0x4E6)));
-    i.rollupVersion = vm.envOr("OXIDE_ROLLUP_VERSION", uint256(1));
     // Production caps from the current TS deploy: no rate-limit, effectively-unbounded caps.
     i.rate = vm.envOr("OXIDE_RATE", uint256(0));
     i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(10 ** 27));
@@ -116,15 +114,11 @@ contract DeployPortal is Script {
       i.certManager,
       i.nitroValidator,
       i.token,
-      OxidePortal.AztecWiring({
-        inbox: i.inbox,
-        outbox: i.outbox,
-        rollup: i.rollup,
-        registry: i.registry,
-        frozenNotesRefundVerifier: IVerifier(address(notesVerifier)),
-        frozenDepositRefundVerifier: IVerifier(address(depositVerifier)),
-        unprocessedDepositRefundVerifier: IVerifier(address(unprocessedVerifier)),
-        rollupVersion: i.rollupVersion
+      OxidePortal.AztecDeployment({inbox: i.inbox, outbox: i.outbox, rollup: i.rollup, registry: i.registry}),
+      OxidePortal.RefundVerifiers({
+        frozenNotes: IVerifier(address(notesVerifier)),
+        frozenDeposit: IVerifier(address(depositVerifier)),
+        unprocessedDeposit: IVerifier(address(unprocessedVerifier))
       }),
       i.rate,
       i.globalLimit
