@@ -78,8 +78,8 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
   ///      still appears with probability > 0.001% is 3 (P(≥3) ≈ 2.6e-4, P(≥4) ≈ 7.6e-6).
   uint256 internal constant BEST_CASE_FIELD_ZERO_BYTES = 3;
 
-  /// @dev Realistic pricing: a 10 gwei tx well under a 100 gwei ceiling, and the 3000 token/ETH stub rate
-  ///      the deploy script defaults to.
+  /// @dev Realistic pricing: a 10 gwei tx well under a 100 gwei ceiling, and the 3000 token/ETH rate the
+  ///      Chainlink stub reports (a $3000 8-decimal feed against an 18-decimal token).
   uint256 internal constant GAS_PRICE = 10 gwei;
   uint256 internal constant CEILING = 100 gwei;
   uint256 internal constant TOKEN_WEI_PER_ETH = 3000e18;
@@ -156,7 +156,6 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
       OxideExitFixedProfitSubsidyManager.Pricing({
         gasPriceCeilingWei: CEILING,
         maxPriorityFeeWei: CEILING,
-        tokenWeiPerEth: TOKEN_WEI_PER_ETH,
         processor: procCfg,
         prover: new OxideExitFixedProfitSubsidyManager.SelectorConfig[](0)
       })
@@ -622,11 +621,7 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
     );
     fpm.setPricing(
       OxideExitFixedProfitSubsidyManager.Pricing({
-        gasPriceCeilingWei: CEILING,
-        maxPriorityFeeWei: CEILING,
-        tokenWeiPerEth: TOKEN_WEI_PER_ETH,
-        processor: cfg,
-        prover: cfg
+        gasPriceCeilingWei: CEILING, maxPriorityFeeWei: CEILING, processor: cfg, prover: cfg
       })
     );
     vm.stopPrank();

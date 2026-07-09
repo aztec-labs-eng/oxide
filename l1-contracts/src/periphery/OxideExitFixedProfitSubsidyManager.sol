@@ -4,9 +4,11 @@ pragma solidity >=0.8.27;
 
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ISubsidyManager} from "./interfaces/ISubsidyManager.sol";
+import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -18,7 +20,8 @@ import {Errors} from "@periphery/Errors.sol";
  *         The subsidy is computed as:
  *
  *           gasPrice     = min(tx.gasprice, min(block.basefee + $maxPriorityFeeWei, $gasPriceCeilingWei));
- *           gasCostToken = totalGas * gasPrice * $tokenWeiPerEth / 1e18;
+ *           tokenWeiPerEth = usdPerEth * 10**tokenDecimals / 10**feedDecimals;
+ *           gasCostToken = totalGas * gasPrice * tokenWeiPerEth / 1e18;
  *           required     = $fixedProfit + gasCostToken;
  *           uncapped     = required > tip ? required - tip : 0;
  *           subsidy      = min(uncapped, $maxSubsidy);
@@ -26,7 +29,8 @@ import {Errors} from "@periphery/Errors.sol";
  *         `totalGas` is the whole batch's measured gas (Pool + Portal + this manager, including calldata).
  *         Basefee is reimbursed in full; `$maxPriorityFeeWei` caps the submitter-controlled tip so an
  *         inflated tip can't drain the reserve, and `$gasPriceCeilingWei` is an absolute backstop against
- *         basefee spikes.
+ *         basefee spikes. The ETH→token rate is priced live from a Chainlink ETH/USD feed (the token is
+ *         treated as USD-pegged).
  *
  *         Governance configures:
  *           per rail: fixedProfitToken, maxSubsidyToken
@@ -128,15 +132,15 @@ contract OxideExitFixedProfitSubsidyManager is ISubsidyManager, Ownable {
     SelectorGasModel[] prover;
   }
 
-  /// @notice The governance pricing / economics: gas-to-token conversion plus per-selector profit config per rail.
+  /// @notice The governance pricing / economics: gas-price caps plus per-selector profit config per rail.
   struct Pricing {
     uint256 gasPriceCeilingWei;
     uint256 maxPriorityFeeWei;
-    uint256 tokenWeiPerEth;
     SelectorConfig[] processor;
     SelectorConfig[] prover;
   }
 
+  /// @notice The gas-price caps plus the live Chainlink-derived `tokenWeiPerEth`.
   struct PricingScalars {
     uint256 gasPriceCeilingWei;
     uint256 maxPriorityFeeWei;
@@ -146,6 +150,10 @@ contract OxideExitFixedProfitSubsidyManager is ISubsidyManager, Ownable {
   address public immutable PORTAL;
   address public immutable POOL;
   IERC20 public immutable TOKEN;
+  uint8 public immutable TOKEN_DECIMALS;
+
+  /// @notice Chainlink ETH/USD feed used to price the ETH gas cost in the (USD-pegged) token.
+  AggregatorV3Interface public immutable PRICE_FEED;
 
   mapping(bytes4 selector => OperationGasModel gasModel) public $processorGasModel;
   mapping(bytes4 selector => OperationGasModel gasModel) public $proverGasModel;
@@ -167,20 +175,22 @@ contract OxideExitFixedProfitSubsidyManager is ISubsidyManager, Ownable {
   ///         is passed through in full, so this bounds only the submitter-controlled tip: an inflated tip
   ///         can't drain subsidy, while a legitimate basefee spike is still reimbursed (up to the ceiling).
   uint256 internal $maxPriorityFeeWei;
-  /// @notice TODO(leila): Use Chainlink.
-  uint256 internal $tokenWeiPerEth;
 
   function getPricing() external view returns (PricingScalars memory) {
-    return PricingScalars($gasPriceCeilingWei, $maxPriorityFeeWei, $tokenWeiPerEth);
+    return PricingScalars($gasPriceCeilingWei, $maxPriorityFeeWei, _tokenWeiPerEth());
   }
 
   event PricingSet(Pricing pricing);
 
-  constructor(address _owner, address _portal) Ownable(_owner) {
+  constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed) Ownable(_owner) {
+    require(address(_priceFeed).code.length > 0, Errors.OxideExitFixedProfitSubsidyManager__FeedWithoutCode());
     ITippedPortal portal = ITippedPortal(_portal);
     PORTAL = _portal;
     POOL = portal.POOL();
-    TOKEN = portal.UNDERLYING();
+    IERC20 token = portal.UNDERLYING();
+    TOKEN = token;
+    TOKEN_DECIMALS = IERC20Metadata(address(token)).decimals();
+    PRICE_FEED = _priceFeed;
   }
 
   /// @notice Set the measured gas model: the shared batch + calldata models and the per-selector operation
@@ -201,7 +211,6 @@ contract OxideExitFixedProfitSubsidyManager is ISubsidyManager, Ownable {
   function setPricing(Pricing calldata _p) external onlyOwner {
     $gasPriceCeilingWei = _p.gasPriceCeilingWei;
     $maxPriorityFeeWei = _p.maxPriorityFeeWei;
-    $tokenWeiPerEth = _p.tokenWeiPerEth;
     for (uint256 i = 0; i < _p.processor.length; i++) {
       $processorConfig[_p.processor[i].selector] = _p.processor[i].config;
     }
@@ -332,7 +341,13 @@ contract OxideExitFixedProfitSubsidyManager is ISubsidyManager, Ownable {
 
   function _priceGas(uint256 _gasUnits) internal view returns (uint256) {
     uint256 gasPrice = Math.min(tx.gasprice, Math.min(block.basefee + $maxPriorityFeeWei, $gasPriceCeilingWei));
-    return Math.mulDiv(_gasUnits * gasPrice, $tokenWeiPerEth, 1e18);
+    return Math.mulDiv(_gasUnits * gasPrice, _tokenWeiPerEth(), 1e18);
+  }
+
+  /// @notice Token base-units per 1 ETH, priced from the Chainlink ETH/USD feed (token treated as USD-pegged).
+  function _tokenWeiPerEth() internal view returns (uint256) {
+    (, int256 usdPerEth,,,) = PRICE_FEED.latestRoundData();
+    return (uint256(usdPerEth) * 10 ** TOKEN_DECIMALS) / 10 ** PRICE_FEED.decimals();
   }
 
   function _perOpGas(OperationGasModel storage _gm, ITippedPortal.RewardContext memory _ctx, bool _forProver)

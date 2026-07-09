@@ -11,12 +11,13 @@ export async function deployOxideExitFixedProfitSubsidyManager(
   client: ExtendedViemWalletClient,
   owner: EthAddress,
   portal: EthAddress,
+  priceFeed: EthAddress,
 ): Promise<EthAddress> {
   const { address } = await deployL1Contract(
     client,
     OxideExitFixedProfitSubsidyManagerAbi,
     OxideExitFixedProfitSubsidyManagerBytecode,
-    [owner.toString(), portal.toString()],
+    [owner.toString(), portal.toString(), priceFeed.toString()],
   );
   return address;
 }

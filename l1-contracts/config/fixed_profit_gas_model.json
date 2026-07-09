@@ -1,12 +1,12 @@
 {
-  "subsidyManagerProcessorStrictBatchBaseGas": 10571,
-  "subsidyManagerProcessorSkipBatchBaseGas": 10571,
-  "subsidyManagerProverStrictBatchBaseGas": 10289,
-  "subsidyManagerProcessorStrictPerItemGas": 4558,
-  "subsidyManagerProcessorSkipPerItemGas": 4558,
-  "subsidyManagerProverStrictPerItemGas": 2348,
+  "subsidyManagerProcessorStrictBatchBaseGas": 12946,
+  "subsidyManagerProcessorSkipBatchBaseGas": 12946,
+  "subsidyManagerProverStrictBatchBaseGas": 12667,
+  "subsidyManagerProcessorStrictPerItemGas": 4581,
+  "subsidyManagerProcessorSkipPerItemGas": 4581,
+  "subsidyManagerProverStrictPerItemGas": 2347,
   "releaseSubsidyGas": 5144,
   "zeroBalanceRecipientGasPremium": 21900,
-  "processorColdStartGasPremium": 52000,
-  "proverColdStartGasPremium": 46000
+  "processorColdStartGasPremium": 50000,
+  "proverColdStartGasPremium": 44000
 }

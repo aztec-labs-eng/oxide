@@ -5,14 +5,17 @@ import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 import {OxideExitFixedProfitSubsidyManager} from "@periphery/OxideExitFixedProfitSubsidyManager.sol";
+import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
+import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
   OxideExitFixedProfitSubsidyManager internal fm;
+  MockV3Aggregator internal priceFeed;
 
   bytes4 internal constant SELECTOR_A = 0x11111111;
   bytes4 internal constant SELECTOR_B = 0x22222222;
@@ -23,13 +26,15 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
 
   /// @dev A "reasonable" gas-price ceiling of 10 gwei/gas.
   uint256 internal constant CEILING_WEI = 10 gwei;
-  /// @dev Stub oracle: 1 ETH == 3000 tokens, with 18-decimal token, so 1 ETH == 3000e18 token-wei.
+  /// @dev The Chainlink stub prices ETH at $3000 (8-decimal feed); with an 18-decimal token that is
+  ///      1 ETH == 3000e18 token-wei — the value `getPricing` derives and the gas-cost math expects.
   uint256 internal constant TOKEN_WEI_PER_ETH = 3000e18;
 
   function setUp() public virtual override {
     super.setUp();
-    fm = new OxideExitFixedProfitSubsidyManager(OWNER, address(portal));
-    _setScalars(CEILING_WEI, CEILING_WEI, TOKEN_WEI_PER_ETH);
+    priceFeed = new MockV3Aggregator(8, 3000e8);
+    fm = new OxideExitFixedProfitSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(priceFeed)));
+    _setScalars(CEILING_WEI, CEILING_WEI);
     underlying.mint(address(fm), 1_000_000 ether);
     underlying.mint(REWARD_RECIPIENT, 1 ether);
   }
@@ -40,12 +45,19 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
     assertEq(fm.PORTAL(), address(portal));
     assertEq(fm.POOL(), address(pool));
     assertEq(address(fm.TOKEN()), address(underlying));
+    assertEq(fm.TOKEN_DECIMALS(), 18);
+    assertEq(address(fm.PRICE_FEED()), address(priceFeed));
     assertEq(fm.owner(), OWNER);
   }
 
   function test_GivenZeroOwner_WhenConstructed_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new OxideExitFixedProfitSubsidyManager(address(0), address(portal));
+    new OxideExitFixedProfitSubsidyManager(address(0), address(portal), AggregatorV3Interface(address(priceFeed)));
+  }
+
+  function test_GivenFeedWithoutCode_WhenConstructed_ThenReverts() external {
+    vm.expectRevert(Errors.OxideExitFixedProfitSubsidyManager__FeedWithoutCode.selector);
+    new OxideExitFixedProfitSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(0xFEED)));
   }
 
   // ─── setters ───
@@ -107,14 +119,15 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
     vm.prank(OWNER);
     fm.setPricing(
       OxideExitFixedProfitSubsidyManager.Pricing({
-        gasPriceCeilingWei: 12 gwei, maxPriorityFeeWei: 3 gwei, tokenWeiPerEth: 4000e18, processor: proc, prover: prov
+        gasPriceCeilingWei: 12 gwei, maxPriorityFeeWei: 3 gwei, processor: proc, prover: prov
       })
     );
 
     OxideExitFixedProfitSubsidyManager.PricingScalars memory p = fm.getPricing();
     assertEq(p.gasPriceCeilingWei, 12 gwei);
     assertEq(p.maxPriorityFeeWei, 3 gwei);
-    assertEq(p.tokenWeiPerEth, 4000e18);
+    // tokenWeiPerEth is not governance-set; it is the live feed rate ($3000, 8dp → 3000e18).
+    assertEq(p.tokenWeiPerEth, TOKEN_WEI_PER_ETH);
     (uint256 pProfit, uint256 pMax) = fm.$processorConfig(SELECTOR_A);
     assertEq(pProfit, 5 ether);
     assertEq(pMax, 1 ether);
@@ -760,7 +773,7 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenTipAboveMaxPriorityFee_ThenPricedAtBasefeePlusMaxPriorityFee() external {
     _setProcessor(SELECTOR_A, _cfg(100_000, 0, 1000 ether));
-    _setScalars(CEILING_WEI, 2 gwei, TOKEN_WEI_PER_ETH);
+    _setScalars(CEILING_WEI, 2 gwei);
     vm.fee(3 gwei); // block.basefee
     vm.txGasPrice(8 gwei); // tip 5 gwei > maxPriorityFee 2 gwei, effective price still under the 10 gwei ceiling
     ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
@@ -778,20 +791,33 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
     // Zero ceiling clamps the effective gas price to zero, so the gas-cost component drops out
     // and the subsidy is exactly the configured fixed profit (payouts still happen).
     _setProcessor(SELECTOR_A, _cfg(100_000, 1 ether, 1000 ether));
-    _setScalars(0, CEILING_WEI, TOKEN_WEI_PER_ETH);
+    _setScalars(0, CEILING_WEI);
     vm.txGasPrice(CEILING_WEI);
     ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
     ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
     assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 1 ether);
   }
 
-  function test_GivenZeroTokenWeiPerEth_ThenGasCostClampsToZero() external {
-    _setProcessor(SELECTOR_A, _cfg(100_000, 1 ether, 1000 ether));
-    _setScalars(CEILING_WEI, CEILING_WEI, 0);
+  function test_GivenZeroFeedPrice_ThenGasCostClampsToZero() external {
+    // A zero ETH/USD feed price makes the token gas cost zero, so the subsidy is exactly the fixed profit.
+    MockV3Aggregator zeroFeed = new MockV3Aggregator(8, 0);
+    OxideExitFixedProfitSubsidyManager zfm =
+      new OxideExitFixedProfitSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(zeroFeed)));
+    underlying.mint(address(zfm), 1_000_000 ether);
+
+    OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory proc =
+      new OxideExitFixedProfitSubsidyManager.SelectorConfig[](1);
+    proc[0] = OxideExitFixedProfitSubsidyManager.SelectorConfig(SELECTOR_A, _opCfg(1 ether, 1000 ether));
+    vm.prank(OWNER);
+    zfm.setPricing(
+      OxideExitFixedProfitSubsidyManager.Pricing({
+        gasPriceCeilingWei: CEILING_WEI, maxPriorityFeeWei: CEILING_WEI, processor: proc, prover: _noCfg()
+      })
+    );
     vm.txGasPrice(CEILING_WEI);
     ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
     ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
-    assertEq(fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 1 ether);
+    assertEq(zfm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), 1 ether);
   }
 
   function test_GivenZeroMaxSubsidy_ThenBatchSubsidyIsZero() external {
@@ -960,16 +986,12 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
     fm.setGasModels(gm);
   }
 
-  /// @dev Set the pricing scalars, leaving per-selector config untouched (empty arrays).
-  function _setScalars(uint256 _ceiling, uint256 _maxPriority, uint256 _token) internal {
+  /// @dev Set the governance pricing scalars, leaving per-selector config untouched (empty arrays).
+  function _setScalars(uint256 _ceiling, uint256 _maxPriority) internal {
     vm.prank(OWNER);
     fm.setPricing(
       OxideExitFixedProfitSubsidyManager.Pricing({
-        gasPriceCeilingWei: _ceiling,
-        maxPriorityFeeWei: _maxPriority,
-        tokenWeiPerEth: _token,
-        processor: _noCfg(),
-        prover: _noCfg()
+        gasPriceCeilingWei: _ceiling, maxPriorityFeeWei: _maxPriority, processor: _noCfg(), prover: _noCfg()
       })
     );
   }
@@ -1008,11 +1030,7 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
   ) internal view returns (OxideExitFixedProfitSubsidyManager.Pricing memory) {
     OxideExitFixedProfitSubsidyManager.PricingScalars memory p = fm.getPricing();
     return OxideExitFixedProfitSubsidyManager.Pricing({
-      gasPriceCeilingWei: p.gasPriceCeilingWei,
-      maxPriorityFeeWei: p.maxPriorityFeeWei,
-      tokenWeiPerEth: p.tokenWeiPerEth,
-      processor: _proc,
-      prover: _prov
+      gasPriceCeilingWei: p.gasPriceCeilingWei, maxPriorityFeeWei: p.maxPriorityFeeWei, processor: _proc, prover: _prov
     });
   }
 

@@ -31,7 +31,8 @@ export interface OperationSubsidyConfig {
   maxSubsidyToken: bigint;
 }
 
-/** The manager's gas-to-token pricing scalars. Governance config. */
+/** The manager's pricing scalars: the gas-price caps (governance) and `tokenWeiPerEth`, the live
+ *  Chainlink ETH/USD rate the manager derives on-chain. */
 export interface FixedProfitPricing {
   gasPriceCeilingWei: bigint;
   maxPriorityFeeWei: bigint;

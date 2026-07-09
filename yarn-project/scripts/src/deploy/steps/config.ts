@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs';
 
 import { parseStringFlag } from '../../lib/aws_env.js';
 
-/** `--pricing-config` JSON fields → the env vars `DeployOxideExitFixedProfitSubsidyManager.s.sol` reads.
- *  These are the fixed-profit manager's pricing / economics (`setPricing`): per-op profit targets + subsidy
- *  caps and the gas-to-token conversion knobs. Gas models are always loaded from the committed `config/*.json`. */
+/**
+ * `--pricing-config` JSON fields → the env vars `DeployOxideExitFixedProfitSubsidyManager.s.sol` reads.
+ *  These are the fixed-profit manager's economics: per-op profit targets + subsidy and gas-price caps.
+ */
 export const PRICING_ENV: Record<string, string> = {
   processorFixedProfit: 'OXIDE_PROCESSOR_FIXED_PROFIT',
   processorMaxSubsidy: 'OXIDE_PROCESSOR_MAX_SUBSIDY',
@@ -12,7 +13,6 @@ export const PRICING_ENV: Record<string, string> = {
   proverMaxSubsidy: 'OXIDE_PROVER_MAX_SUBSIDY',
   gasPriceCeilingWei: 'OXIDE_GAS_PRICE_CEILING_WEI',
   maxPriorityFeeWei: 'OXIDE_MAX_PRIORITY_FEE_WEI',
-  tokenWeiPerEth: 'OXIDE_TOKEN_WEI_PER_ETH',
 };
 
 /**

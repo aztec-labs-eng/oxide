@@ -8,6 +8,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
 import {OxideExitFixedProfitSubsidyManager} from "@periphery/OxideExitFixedProfitSubsidyManager.sol";
+import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
@@ -23,6 +24,7 @@ import {HonkVerifier as UnprocessedDepositRefundHonkVerifier} from "@generated/U
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
+import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {MockOutbox} from "@test/fixtures/MockOutbox.sol";
 import {MockProofVerifier} from "@test/fixtures/MockProofVerifier.sol";
 import {NoopSubsidyManager} from "@test/fixtures/NoopSubsidyManager.sol";
@@ -270,7 +272,7 @@ abstract contract GasModelBase is OxidePortalBase {
     vm.prank(OWNER);
     fpm.setPricing(
       OxideExitFixedProfitSubsidyManager.Pricing({
-        gasPriceCeilingWei: 100 gwei, maxPriorityFeeWei: 100 gwei, tokenWeiPerEth: 3000e18, processor: cfg, prover: cfg
+        gasPriceCeilingWei: 100 gwei, maxPriorityFeeWei: 100 gwei, processor: cfg, prover: cfg
       })
     );
     vm.txGasPrice(10 gwei);
@@ -504,20 +506,23 @@ abstract contract GasModelBase is OxidePortalBase {
     });
   }
 
+  // Worst-case (all-non-zero) framing addresses for the portal / subsidy-manager / prover, so the batch-base
+  // calldata gas is a deterministic worst-case bound and doesn't track the incidental zero-bytes of whatever
+  // address the contracts deploy at (which shifts on any bytecode change).
   function _encodeCd(Pool.ProcessWithdrawalRequest[] memory _b, Pool.RewardFloors memory _f)
     internal
-    view
+    pure
     returns (bytes memory)
   {
-    return abi.encodeWithSelector(Pool.processWithdrawals.selector, address(portal), subsidyManager, _b, _f);
+    return abi.encodeWithSelector(Pool.processWithdrawals.selector, _CD_ADDR, _CD_ADDR, _b, _f);
   }
 
   function _encodeProverCd(ProverClaimLib.ProverClaim[] memory _b, Pool.RewardFloors memory _f)
     internal
-    view
+    pure
     returns (bytes memory)
   {
-    return abi.encodeWithSelector(Pool.processProverClaims.selector, address(portal), subsidyManager, PROVER, _b, _f);
+    return abi.encodeWithSelector(Pool.processProverClaims.selector, _CD_ADDR, _CD_ADDR, _CD_ADDR, _b, _f);
   }
 
   /// @dev The processData + policyData content of one processor request, net of batch + per-item framing.
@@ -691,7 +696,9 @@ abstract contract GasModelBase is OxidePortalBase {
 
   function _deployFixedProfitManager() internal {
     nsm = new NoopSubsidyManager();
-    fpm = new OxideExitFixedProfitSubsidyManager(OWNER, address(portal));
+    fpm = new OxideExitFixedProfitSubsidyManager(
+      OWNER, address(portal), AggregatorV3Interface(address(new MockV3Aggregator(8, 3000e8)))
+    );
     // Fund the manager so the warm subsidy `release` (folded into the batch base) can transfer.
     underlying.mint(address(fpm), 1_000_000 ether);
     // maxSubsidyToken 0 ⇒ every quote is 0 ⇒ the Pool never calls `release` during the driven batches
@@ -748,11 +755,7 @@ abstract contract GasModelBase is OxidePortalBase {
     );
     fpm.setPricing(
       OxideExitFixedProfitSubsidyManager.Pricing({
-        gasPriceCeilingWei: 10 gwei,
-        maxPriorityFeeWei: 10 gwei,
-        tokenWeiPerEth: 3000e18,
-        processor: selCfg,
-        prover: selCfg
+        gasPriceCeilingWei: 10 gwei, maxPriorityFeeWei: 10 gwei, processor: selCfg, prover: selCfg
       })
     );
     vm.stopPrank();

@@ -103,14 +103,12 @@ async function configureFixedProfitSubsidyManager(
     maxSubsidyToken,
     subsidyBudget,
     gasPriceCeilingWei,
-    tokenWeiPerEth,
     logger,
   }: {
     fixedProfitToken: bigint;
     maxSubsidyToken: bigint;
     subsidyBudget: bigint;
     gasPriceCeilingWei: bigint;
-    tokenWeiPerEth: bigint;
     logger?: Logger;
   },
 ): Promise<void> {
@@ -174,7 +172,6 @@ async function configureFixedProfitSubsidyManager(
         gasPriceCeilingWei,
         // maxPriorityFee == ceiling, so basefee + cap >= ceiling and pricing stays min(tx.gasprice, ceiling).
         maxPriorityFeeWei: gasPriceCeilingWei,
-        tokenWeiPerEth,
         processor: PROCESSOR_SELECTORS.map(([selector]) => ({ selector, config: opConfig })),
         prover: PROVER_SELECTORS.map(([selector]) => ({ selector, config: opConfig })),
       },
@@ -369,16 +366,18 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
-    // Suites via this factory never call setDepositConfig, so max = 0 keeps the subsidy at 0 regardless of basefee;
-    // the feed is only there because SubsidyManager requires one.
+    // Both managers price gas via this ETH/USD feed. The fixed-profit manager derives its ETH→token rate from
+    // it, so set the feed's answer to report the requested `tokenWeiPerEth` (8-dp feed, 18-dp token → /1e10). The
+    // deposit SubsidyManager only needs a codeful feed (these suites never setDepositConfig, so its subsidy is 0).
+    const feedAnswer = subsidyManager === 'fixedProfit' ? tokenWeiPerEth / 10n ** 10n : 2500n * 10n ** 8n;
     const { address: priceFeed } = await deployL1Contract(l1Client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
       8,
-      2500n * 10n ** 8n,
+      feedAnswer,
     ]);
 
     const subsidyManagerAddress =
       subsidyManager === 'fixedProfit'
-        ? await deployOxideExitFixedProfitSubsidyManager(l1Client, owner, portal.address)
+        ? await deployOxideExitFixedProfitSubsidyManager(l1Client, owner, portal.address, priceFeed)
         : await deploySubsidyManager(l1Client, owner, portal.address, priceFeed);
 
     if (subsidyManager === 'fixedProfit' && fixedProfitToken > 0n) {
@@ -387,7 +386,6 @@ export class PortalFactory {
         maxSubsidyToken,
         subsidyBudget,
         gasPriceCeilingWei,
-        tokenWeiPerEth,
         logger,
       });
     }

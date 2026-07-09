@@ -62,6 +62,7 @@ describe('e2e_prover_early_submit', () => {
 
     portal = await factory.deployPortal({
       mintAmount: DEPOSIT_AMOUNT,
+      subsidyManager: 'fixedProfit',
       fixedProfitToken: FIXED_PROFIT_TOKEN,
       maxSubsidyToken: MAX_SUBSIDY_TOKEN,
       subsidyBudget: SUBSIDY_BUDGET,

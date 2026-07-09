@@ -6,6 +6,7 @@ import {console} from "forge-std/console.sol";
 
 import {Ownable} from "@oz/access/Ownable.sol";
 import {OxideExitFixedProfitSubsidyManager} from "@periphery/OxideExitFixedProfitSubsidyManager.sol";
+import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {GasModelConfig} from "./GasModelConfig.sol";
 
@@ -14,17 +15,17 @@ import {GasModelConfig} from "./GasModelConfig.sol";
  * @notice Deploy a `OxideExitFixedProfitSubsidyManager` for a portal and load its config from two
  *         sources: the measured gas / calldata model comes from the three committed slices under
  *         `config/`. The business params (owner, per-op profit target + subsidy cap, gas-price
- *         ceiling, token/ETH rate) come from env, since they are governance choices the measurement
- *         can't produce.
+ *         ceiling) come from env, since they are governance choices the measurement can't produce.
+ *         The ETH→token rate is priced live from the Chainlink ETH/USD feed at `OXIDE_PRICE_FEED`.
  *
  * @dev Regenerate the model files after any change that moves gas:
  *        ./bootstrap.sh gas-model   # writes all three config/*_gas_model.json
  *
  *      Deploy:
- *        OXIDE_OWNER=0x.. OXIDE_PORTAL=0x.. \
+ *        OXIDE_OWNER=0x.. OXIDE_PORTAL=0x.. OXIDE_PRICE_FEED=0x.. \
  *        OXIDE_PROCESSOR_FIXED_PROFIT=.. OXIDE_PROCESSOR_MAX_SUBSIDY=.. \
  *        OXIDE_PROVER_FIXED_PROFIT=.. OXIDE_PROVER_MAX_SUBSIDY=.. \
- *        OXIDE_GAS_PRICE_CEILING_WEI=.. OXIDE_MAX_PRIORITY_FEE_WEI=.. OXIDE_TOKEN_WEI_PER_ETH=.. \
+ *        OXIDE_GAS_PRICE_CEILING_WEI=.. OXIDE_MAX_PRIORITY_FEE_WEI=.. \
  *        forge script
  * script/DeployOxideExitFixedProfitSubsidyManager.s.sol:DeployOxideExitFixedProfitSubsidyManager \
  *          --rpc-url "$L1_RPC_URL" --account oxide-deployer --broadcast
@@ -39,7 +40,7 @@ contract DeployOxideExitFixedProfitSubsidyManager is Script {
     uint256 proverMaxSubsidy;
     uint256 gasPriceCeilingWei;
     uint256 maxPriorityFeeWei;
-    uint256 tokenWeiPerEth;
+    address priceFeed;
   }
 
   /// @dev The five processor operation selectors the manager prices, with the suffix each uses in
@@ -72,7 +73,7 @@ contract DeployOxideExitFixedProfitSubsidyManager is Script {
     address deployer = msg.sender;
     BusinessParams memory p = _readBusinessParams(deployer);
 
-    manager = new OxideExitFixedProfitSubsidyManager(deployer, p.portal);
+    manager = new OxideExitFixedProfitSubsidyManager(deployer, p.portal, AggregatorV3Interface(p.priceFeed));
     manager.setGasModels(_buildGasModels(pool, portal, sm));
     manager.setPricing(_buildPricing(p));
 
@@ -152,11 +153,7 @@ contract DeployOxideExitFixedProfitSubsidyManager is Script {
       );
     }
     return OxideExitFixedProfitSubsidyManager.Pricing({
-      gasPriceCeilingWei: _p.gasPriceCeilingWei,
-      maxPriorityFeeWei: _p.maxPriorityFeeWei,
-      tokenWeiPerEth: _p.tokenWeiPerEth,
-      processor: proc,
-      prover: prov
+      gasPriceCeilingWei: _p.gasPriceCeilingWei, maxPriorityFeeWei: _p.maxPriorityFeeWei, processor: proc, prover: prov
     });
   }
 
@@ -169,6 +166,6 @@ contract DeployOxideExitFixedProfitSubsidyManager is Script {
     p.proverMaxSubsidy = vm.envOr("OXIDE_PROVER_MAX_SUBSIDY", uint256(0));
     p.gasPriceCeilingWei = vm.envOr("OXIDE_GAS_PRICE_CEILING_WEI", uint256(10 gwei));
     p.maxPriorityFeeWei = vm.envOr("OXIDE_MAX_PRIORITY_FEE_WEI", uint256(2 gwei));
-    p.tokenWeiPerEth = vm.envOr("OXIDE_TOKEN_WEI_PER_ETH", uint256(3000e18));
+    p.priceFeed = vm.envAddress("OXIDE_PRICE_FEED");
   }
 }

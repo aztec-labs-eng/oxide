@@ -96,5 +96,6 @@ library Errors {
   error OxideExitFixedProfitSubsidyManager__UnauthorizedPool();
   error OxideExitFixedProfitSubsidyManager__WrongPortal();
   error OxideExitFixedProfitSubsidyManager__WrongToken();
+  error OxideExitFixedProfitSubsidyManager__FeedWithoutCode();
   error OxideExitFixedProfitSubsidyManager__ProverAllowingSkipUnsupported();
 }
