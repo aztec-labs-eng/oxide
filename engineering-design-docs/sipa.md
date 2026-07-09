@@ -139,8 +139,6 @@ The resolver runs as a long-running service sharing one persistent store (per-`(
 
 Trust model: the resolver holds the resolver private key and is the only party that can derive the shared secret. It is **not** trusted for SIPA correctness — every response carries a circuit proof the Registry verifies on-chain, so a sender accepts a SIPA only if the proof checks out. It **is** trusted for liveness of broadcasting, but only weakly: funds deposited to a SIPA the resolver never broadcasts remain recoverable by the recipient through brute-force `nonce` self-discovery under that day. Per-`(IP, name)` rate limiting plus a bounded `MAX_NONCE` cap the griefing an adversary posing as a sender can inflict.
 
-Verifier pinning: the Registry holds its proof verifier as an immutable address, so the resolution circuit, its verification key, and the on-chain verifier emitted from that key are pinned together as committed artifacts. The resolver proves against the pinned circuit and key, independent of the toolchain the rest of the system builds with — L2 protocol upgrades don't interrupt resolution against an already-deployed Registry. Moving the pin to a new circuit or proving-system version is a deliberate step that ships a new verifier and Registry.
-
 #### Resolution
 
 The resolver will receive a request with the registry parameters, and its job is to derive recipientHash and recoveryAddress, and generate a honk proof for it:
