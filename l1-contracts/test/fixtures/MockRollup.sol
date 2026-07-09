@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {CheckpointLog} from "@aztec/core/interfaces/IRollup.sol";
+import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {FeeHeader} from "@aztec/core/libraries/compressed-data/fees/FeeStructs.sol";
 import {Epoch, Slot} from "@aztec/shared/libraries/TimeMath.sol";
@@ -13,6 +14,7 @@ contract MockRollup {
   uint256 internal provenCheckpointNumber;
   uint256 internal pendingCheckpointNumber;
   mapping(uint256 epoch => mapping(uint256 length => mapping(address prover => bool))) internal hasSubmitted;
+  IInbox internal inbox;
   IOutbox internal outbox;
 
   function setArchive(uint256 _checkpointNumber, bytes32 _archiveRoot) external {
@@ -47,6 +49,14 @@ contract MockRollup {
 
   function getHasSubmitted(Epoch _epoch, uint256 _length, address _prover) external view returns (bool) {
     return hasSubmitted[Epoch.unwrap(_epoch)][_length][_prover];
+  }
+
+  function setInbox(IInbox _inbox) external {
+    inbox = _inbox;
+  }
+
+  function getInbox() external view returns (IInbox) {
+    return inbox;
   }
 
   function setOutbox(IOutbox _outbox) external {

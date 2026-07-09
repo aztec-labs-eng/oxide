@@ -11,8 +11,8 @@ export {
   MockCertManagerBytecode,
   MockNitroValidatorAbi,
   MockNitroValidatorBytecode,
-  OxideTestERC20Abi,
-  OxideTestERC20Bytecode,
+  TestERC20Abi,
+  TestERC20Bytecode,
   NitroValidatorAbi,
   NitroValidatorBytecode,
   PoolAbi,
@@ -29,7 +29,7 @@ export {
   TestCertManagerBytecode,
 } from './artifacts.js';
 export {
-  type AztecWiring,
+  type PortalRefundVerifiers,
   type DeployOxidePortalArgs,
   deployFrozenNotesRefundVerifier,
   deployFrozenDepositRefundVerifier,

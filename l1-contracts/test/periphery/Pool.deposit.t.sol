@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {DepositFeeStore} from "@periphery/DepositFeeStore.sol";
-import {OxideTestERC20} from "@periphery/OxideTestERC20.sol";
+import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Pool} from "@periphery/Pool.sol";
 import {SubsidyManager} from "@periphery/SubsidyManager.sol";
 import {ISubsidyManager} from "@periphery/interfaces/ISubsidyManager.sol";
@@ -121,14 +121,14 @@ contract PoolDepositTest is OxidePortalBase {
   }
 
   function test_realSubsidyManagerPaysGasPricedSubsidy() external {
-    // 0.4 gwei basefee with the 8-dec 2500e8 feed and 6-dec token makes the gas leg exactly CHEAPEST_SIPA_SWEEP_GAS;
-    // +approximateMinProfit − fee cancels at equal values.
+    // 0.4 gwei basefee with the 8-dec 2500e8 feed and 18-dec token makes the gas leg exactly
+    // CHEAPEST_SIPA_SWEEP_GAS * 1e12; +approximateMinProfit − fee cancels at equal values.
     vm.fee(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
     SubsidyManager sm = new SubsidyManager(OWNER, address(portal), aggregator);
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(fee), type(uint128).max);
-    uint256 subsidy = uint256(OxideConstants.CHEAPEST_SIPA_SWEEP_GAS);
+    uint256 subsidy = uint256(OxideConstants.CHEAPEST_SIPA_SWEEP_GAS) * 1e12;
     underlying.mint(address(sm), subsidy);
     uint256 portalBefore = underlying.balanceOf(address(portal));
 
@@ -170,7 +170,7 @@ contract PoolDepositTest is OxidePortalBase {
   }
 
   function test_tippedDepositRevertsForUnregisteredToken() external {
-    OxideTestERC20 other = new OxideTestERC20("Other", "OTH", address(this));
+    TestERC20 other = new TestERC20("Other", "OTH", address(this));
     other.mint(depositor, DEPOSIT_AMOUNT);
     vm.prank(depositor);
     other.approve(address(pool), type(uint256).max);

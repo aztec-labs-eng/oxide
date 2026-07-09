@@ -99,12 +99,10 @@ describe('e2e_deposit_relayer_submission', () => {
       const l1 = await deployDepositL1(l1Client, {
         l1RpcUrl,
         sipaBroadcaster: broadcaster.address.toField(),
-        rollupVersion: BigInt(rollupVersion),
         aztec: {
-          inbox: l1ContractAddresses.inboxAddress.toString() as Address,
-          outbox: l1ContractAddresses.outboxAddress.toString() as Address,
           rollup: l1ContractAddresses.rollupAddress.toString() as Address,
           registry: l1ContractAddresses.registryAddress.toString() as Address,
+          rollupVersion: BigInt(rollupVersion),
         },
       });
 
@@ -400,12 +398,11 @@ async function deployDepositL1(
   args: {
     l1RpcUrl: string;
     sipaBroadcaster: Fr;
-    rollupVersion: bigint;
     aztec: {
-      inbox: Address;
-      outbox: Address;
+      /** Used for the Pool constructor; the portal resolves its own rollup from the registry. */
       rollup: Address;
       registry: Address;
+      rollupVersion: bigint;
     };
   },
 ): Promise<DeployedDepositL1> {
@@ -438,15 +435,12 @@ async function deployDepositL1(
     certManager: EthAddress.fromString(verifier),
     nitroValidator: EthAddress.fromString(verifier),
     underlying: EthAddress.fromString(token),
-    aztec: {
-      inbox: EthAddress.fromString(args.aztec.inbox),
-      outbox: EthAddress.fromString(args.aztec.outbox),
-      rollup: EthAddress.fromString(args.aztec.rollup),
-      registry: EthAddress.fromString(args.aztec.registry),
-      frozenNotesRefundVerifier: EthAddress.fromString(verifier),
-      frozenDepositRefundVerifier: EthAddress.fromString(verifier),
-      unprocessedDepositRefundVerifier: EthAddress.fromString(verifier),
-      rollupVersion: args.rollupVersion,
+    registry: EthAddress.fromString(args.aztec.registry),
+    rollupVersion: args.aztec.rollupVersion,
+    verifiers: {
+      frozenNotes: EthAddress.fromString(verifier),
+      frozenDeposit: EthAddress.fromString(verifier),
+      unprocessedDeposit: EthAddress.fromString(verifier),
     },
     rate: 0n,
     globalLimit: MAX_UINT256,

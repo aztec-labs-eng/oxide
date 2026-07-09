@@ -9,12 +9,14 @@ import {SubsidyManager} from "@periphery/SubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
+import {CertManager} from "@core/lib/CertManager.sol";
+import {NitroValidator} from "@core/lib/NitroValidator.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {INitroValidator} from "@core/lib/TEERegistrationLib.sol";
 
+import {TestERC20} from "@aztec/mock/TestERC20.sol";
+
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
-import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
@@ -24,47 +26,35 @@ import {HonkVerifier as FrozenNotesRefundVerifier} from "@generated/FrozenNotesR
 import {HonkVerifier as FrozenDepositRefundVerifier} from "@generated/FrozenDepositRefundVerifier.sol";
 import {HonkVerifier as UnprocessedDepositRefundVerifier} from "@generated/UnprocessedDepositRefundVerifier.sol";
 
-/**
- * @title DeployPortal
- * @notice Deploy ONE version's L1 tuple — the three refund verifiers plus the `OxidePortal` —
- *         entirely in forge. The per-version deploy's l1 step (steps/l1.ts) drives this script
- *         and reads the deployed addresses back from the manifest JSON this writes (see `run`).
- *
- * @dev Layering:
- *      - Shared, version-independent deps are INPUTS, not deployed here: the test token
- *        (`OXIDE_TOKEN`), `OXIDE_CERT_MANAGER`, `OXIDE_NITRO_VALIDATOR`. The shared-L1 forge script
- *        deploys those once per account and publishes them to SSM; the l1 step reads them back as
- *        env vars.
- *      - The refund verifiers ARE per-version (bound to the version's circuit/VK build), so
- *        they are deployed here and fed into the portal's `AztecWiring`.
- *      - The Aztec L1 wiring (`OXIDE_INBOX/OUTBOX/ROLLUP/REGISTRY` + `OXIDE_ROLLUP_VERSION`) is
- *        per-version: it is the rollup contract set of the targeted Aztec network. These are
- *        discovered live from the version's Aztec node by deploy/resolve_aztec_wiring.ts and
- *        exported into this script's environment — note that node URL is the Aztec (L2) RPC,
- *        distinct from the Ethereum L1 `--rpc-url` forge broadcasts to.
- *
- *      Real deploy:
- *        OXIDE_OWNER=0x.. OXIDE_TOKEN=0x.. OXIDE_CERT_MANAGER=0x.. OXIDE_NITRO_VALIDATOR=0x.. \
- *        OXIDE_INBOX=0x.. OXIDE_OUTBOX=0x.. OXIDE_ROLLUP=0x.. \
- *        OXIDE_REGISTRY=0x.. OXIDE_ROLLUP_VERSION=N \
- *        forge script script/DeployPortal.s.sol:DeployPortal \
- *          --rpc-url "$L1_RPC_URL" --account oxide-deployer --broadcast
- *
- *      Local simulation (no env, no network): every unset input falls back to a non-zero
- *      placeholder. The portal constructor only *stores* these addresses (no external calls), so
- *      placeholders are sufficient to prove the wiring deploys; the verifiers are genuinely
- *      deployed, which also confirms the generated Honk verifiers fit under EIP-170.
- *        forge script script/DeployPortal.s.sol:DeployPortal
- */
-contract DeployPortal is Script {
+contract DeployOxide is Script {
+  /**
+   * @notice Deploys the version-independent contracts every oxide version's portal references.
+   */
+  function deployVersionIndependentContracts()
+    external
+    returns (address token, address certManager, address nitroValidator)
+  {
+    vm.startBroadcast();
+
+    // Read inside the broadcast so msg.sender resolves to the --sender EOA, not forge's keyless default.
+    address owner = vm.envOr("OXIDE_OWNER", msg.sender);
+
+    TestERC20 t = new TestERC20("Test", "TST", owner);
+    CertManager cm = new CertManager();
+    NitroValidator nv = new NitroValidator(ICertManager(address(cm)));
+
+    vm.stopBroadcast();
+
+    token = address(t);
+    certManager = address(cm);
+    nitroValidator = address(nv);
+  }
+
   struct PortalInputs {
     address owner;
     IERC20 token;
     ICertManager certManager;
     INitroValidator nitroValidator;
-    IInbox inbox;
-    IOutbox outbox;
-    IRollup rollup;
     IRegistry registry;
     uint256 rollupVersion;
     uint256 rate;
@@ -78,11 +68,9 @@ contract DeployPortal is Script {
     i.token = IERC20(vm.envOr("OXIDE_TOKEN", address(0x70CE)));
     i.certManager = ICertManager(vm.envOr("OXIDE_CERT_MANAGER", address(0xCE27)));
     i.nitroValidator = INitroValidator(vm.envOr("OXIDE_NITRO_VALIDATOR", address(0x07A1)));
-    i.inbox = IInbox(vm.envOr("OXIDE_INBOX", address(0x1B)));
-    i.outbox = IOutbox(vm.envOr("OXIDE_OUTBOX", address(0x0B)));
-    i.rollup = IRollup(vm.envOr("OXIDE_ROLLUP", address(0x401)));
-    i.registry = IRegistry(vm.envOr("OXIDE_REGISTRY", address(0x4E6)));
-    i.rollupVersion = vm.envOr("OXIDE_ROLLUP_VERSION", uint256(1));
+    // No placeholders: the registry must resolve this exact version at construction.
+    i.registry = IRegistry(vm.envAddress("OXIDE_REGISTRY"));
+    i.rollupVersion = vm.envUint("OXIDE_ROLLUP_VERSION");
     // Production caps from the current TS deploy: no rate-limit, effectively-unbounded caps.
     i.rate = vm.envOr("OXIDE_RATE", uint256(0));
     i.globalLimit = vm.envOr("OXIDE_GLOBAL_LIMIT", uint256(10 ** 27));
@@ -103,9 +91,11 @@ contract DeployPortal is Script {
   {
     PortalInputs memory i = _readInputs();
 
+    IRollup rollup = IRollup(address(i.registry.getRollup(i.rollupVersion)));
+
     vm.startBroadcast();
 
-    Pool poolContract = new Pool(i.rollup, i.owner);
+    Pool poolContract = new Pool(rollup, i.owner);
     FrozenNotesRefundVerifier notesVerifier = new FrozenNotesRefundVerifier();
     FrozenDepositRefundVerifier depositVerifier = new FrozenDepositRefundVerifier();
     UnprocessedDepositRefundVerifier unprocessedVerifier = new UnprocessedDepositRefundVerifier();
@@ -116,15 +106,12 @@ contract DeployPortal is Script {
       i.certManager,
       i.nitroValidator,
       i.token,
-      OxidePortal.AztecWiring({
-        inbox: i.inbox,
-        outbox: i.outbox,
-        rollup: i.rollup,
-        registry: i.registry,
-        frozenNotesRefundVerifier: IVerifier(address(notesVerifier)),
-        frozenDepositRefundVerifier: IVerifier(address(depositVerifier)),
-        unprocessedDepositRefundVerifier: IVerifier(address(unprocessedVerifier)),
-        rollupVersion: i.rollupVersion
+      i.registry,
+      i.rollupVersion,
+      OxidePortal.RefundVerifiers({
+        frozenNotes: IVerifier(address(notesVerifier)),
+        frozenDeposit: IVerifier(address(depositVerifier)),
+        unprocessedDeposit: IVerifier(address(unprocessedVerifier))
       }),
       i.rate,
       i.globalLimit
@@ -153,10 +140,6 @@ contract DeployPortal is Script {
     );
   }
 
-  /// @dev Write the deploy manifest in a separate function so `run` stays under solc's stack-depth
-  ///      limit. The orchestrator reads the addresses from this file instead of grepping console
-  ///      output (the three verifiers all compile to `HonkVerifier`, so an order/label-based
-  ///      parse was fragile). Path is overridable for the driver's control.
   function _writeManifest(
     address _portal,
     address _pool,

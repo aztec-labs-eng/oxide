@@ -4,7 +4,7 @@ import type { ViemPublicClient } from '@aztec/ethereum/types';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { DateProvider } from '@aztec/foundation/timer';
 
-import { OxideTestERC20Abi } from '@oxide/l1-contracts';
+import { TestERC20Abi } from '@oxide/l1-contracts';
 
 import type { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor';
 
@@ -343,7 +343,7 @@ export class DepositSweepSubmitter {
   private async readBalance(sipa: EthAddress): Promise<bigint> {
     return (await this.deps.publicClient.readContract({
       address: this.deps.token.toString(),
-      abi: OxideTestERC20Abi,
+      abi: TestERC20Abi,
       functionName: 'balanceOf',
       args: [sipa.toString()],
     })) as bigint;

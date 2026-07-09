@@ -27,7 +27,7 @@ const DEFAULT_REGION = 'us-east-1';
  * cannot recover a prior-run account's signing_public_key note from chain, so reusing the operator
  * would fail register with "Failed to get a note". A fresh operator is deployed in-run.
  *
- * Standard teardown leaves the L1/L2 outputs (portal, l2-token, verifiers, aztec-wiring) in place —
+ * Standard teardown leaves the L1/L2 outputs (portal, l2-token, verifiers, aztec-deployment) in place —
  * they're host-independent. `--complete` additionally clears them, for a from-scratch redeploy of
  * the whole version.
  */

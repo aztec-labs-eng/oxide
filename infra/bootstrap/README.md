@@ -65,7 +65,7 @@ writes don't fight state:
 - The **env-level deploy** (`deploy/deploy-env`) writes the shared contract handles
   `/oxide/<env>/shared/{registry,paymaster,account-factory,resolver-proof-verifier,deposit-fee-store,entry-point,ens-domain,ens-registry,ens-node}`,
   launches the service host, associates its EIP, and publishes the `shared` block of `<env>.json`.
-- The **per-version deploy** seeds `/oxide/<env>/versions/<version>/{rollup-version,aztec-node-url,aztec-wiring,relayer-key,relayer-address}`
+- The **per-version deploy** seeds `/oxide/<env>/versions/<version>/{rollup-version,aztec-node-url,aztec-deployment,relayer-key,relayer-address}`
   and writes outputs `/oxide/<env>/versions/<version>/{portal,l2-token,pcr0,verifiers,enclave-url}`.
 
 It also never touches org-level resources (the AWS Org root, Identity Center,
