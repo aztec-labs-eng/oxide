@@ -50,9 +50,9 @@ COPY yarn-project/noir-contracts.js /repo/yarn-project/noir-contracts.js
 COPY yarn-project/resolver-service /repo/yarn-project/resolver-service
 COPY noir-projects /repo/noir-projects
 
-# The pinned SponsoredFPC artifact (matches the funded testnet FPC, whose class predates the bundled
-# noir-contracts). Single canonical copy lives in scripts/; the service reads it via the env var below.
-COPY yarn-project/scripts/artifacts/sponsored_fpc_v4.2.0.json /repo/yarn-project/scripts/artifacts/sponsored_fpc_v4.2.0.json
+# The pinned SponsoredFPC artifact (the canonical class oxide publishes at a fixed salt). Single
+# canonical copy lives in scripts/; the service reads it via the env var below.
+COPY yarn-project/scripts/artifacts/sponsored_fpc_5.0.0-nightly.20260708.json /repo/yarn-project/scripts/artifacts/sponsored_fpc_5.0.0-nightly.20260708.json
 
 # Install, then build the dependency chain. noir-contracts.js codegen (`yarn generate` → aztec:builder
 # → bb) needs a full CRS and is a host/bootstrap concern, so we don't regenerate it here: its prebuilt
@@ -77,7 +77,7 @@ ENV LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
     TZ=UTC \
     NODE_ENV=production \
-    OXIDE_RESOLVER_SPONSORED_FPC_ARTIFACT_PATH=/repo/yarn-project/scripts/artifacts/sponsored_fpc_v4.2.0.json
+    OXIDE_RESOLVER_SPONSORED_FPC_ARTIFACT_PATH=/repo/yarn-project/scripts/artifacts/sponsored_fpc_5.0.0-nightly.20260708.json
 
 # Copy the built, pruned workspace.
 COPY --from=builder /repo/yarn-project /repo/yarn-project
