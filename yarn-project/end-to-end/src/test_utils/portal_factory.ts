@@ -9,9 +9,9 @@ import {
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   OxidePortalContract,
-  OxideTestERC20Abi,
-  OxideTestERC20Bytecode,
   PoolContract,
+  TestERC20Abi,
+  TestERC20Bytecode,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
@@ -35,7 +35,7 @@ import { Portal } from './portal.js';
 import type { RollupSetup } from './rollup_setup.js';
 
 /**
- * Deploys the OxideTestERC20 used as the portal's underlying L1 asset and mints `mintAmount` to `recipient`.
+ * Deploys the TestERC20 used as the portal's underlying L1 asset and mints `mintAmount` to `recipient`.
  * Skips the mint step when `mintAmount` is 0n. The caller is responsible for any subsequent `approve`
  * once the spender (typically the OxidePortal) has been deployed.
  */
@@ -56,16 +56,16 @@ async function deployTestToken(
     mintAmount?: bigint;
     logger?: Logger;
   },
-): Promise<GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>> {
-  logger?.info(`Deploying OxideTestERC20: ${name} (${symbol})`);
-  const { address: tokenAddress } = await deployL1Contract(l1Client, OxideTestERC20Abi, OxideTestERC20Bytecode, [
+): Promise<GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>> {
+  logger?.info(`Deploying TestERC20: ${name} (${symbol})`);
+  const { address: tokenAddress } = await deployL1Contract(l1Client, TestERC20Abi, TestERC20Bytecode, [
     name,
     symbol,
     l1Client.account.address,
   ]);
   const token = getContract({
     address: tokenAddress.toString() as Hex,
-    abi: OxideTestERC20Abi,
+    abi: TestERC20Abi,
     client: l1Client,
   });
 
@@ -90,12 +90,12 @@ export interface DeployedPortalL1Contracts {
   /** High-level wrapper around the deployed `Pool`. Already has the Portal registered. */
   pool: PoolContract;
   subsidyManagerAddress: EthAddress;
-  token: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>;
+  token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
 }
 
 /**
  * Produces independent portals on top of a shared `RollupSetup`. Each portal has its own L1 deployments
- * (OxideTestERC20, Refund HonkVerifier, OxidePortal), its own L2 `OxideTokenContract`,
+ * (TestERC20, Refund HonkVerifier, OxidePortal), its own L2 `OxideTokenContract`,
  * and its own TEE signer; portals share the rollup, accounts, wallet, and aztecNode owned by the
  * `RollupSetup`.
  *
@@ -124,7 +124,7 @@ export class PortalFactory {
 
   /**
    * Deploys a fresh, fully-initialised portal against the shared environment:
-   *   1. Deploys L1 portal contracts (OxideTestERC20, real Refund HonkVerifier, OxidePortal).
+   *   1. Deploys L1 portal contracts (TestERC20, real Refund HonkVerifier, OxidePortal).
    *   2. Deploys the L2 `OxideTokenContract` bound to the freshly-deployed portal.
    *   3. Calls `portal.initialize` with the L2 portal address.
    *   4. Constructs a fresh TEE signer, registers it on L1 (`portal.registerTee`), waits for the L1 -> L2
@@ -153,7 +153,7 @@ export class PortalFactory {
      * instead of deploying a fresh one. When set, `mintAmount` mints from the shared token rather
      * than deploying. Used to validate per-portal proof binding when only the L2 contract differs.
      */
-    token?: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>;
+    token?: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
     /**
      * Optionally reuse an existing TEE signer (e.g. another portal's `portal.signer`). The new portal
      * registers the *same* `(ethAddress, grumpkin pubkey)` on its portal, so a refund proof's
@@ -169,11 +169,11 @@ export class PortalFactory {
       context.deployL1ContractsValues.l1ContractAddresses;
     const deployer = context.accounts[deployerIndex];
 
-    let token: GetContractReturnType<typeof OxideTestERC20Abi, ExtendedViemWalletClient>;
+    let token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
     if (existingToken) {
       token = existingToken;
       if (mintAmount > 0n) {
-        logger.info(`Minting ${mintAmount} from shared OxideTestERC20 to the L1 deployer`);
+        logger.info(`Minting ${mintAmount} from shared TestERC20 to the L1 deployer`);
         await l1Client.waitForTransactionReceipt({
           hash: await token.write.mint([l1Client.account.address, mintAmount]),
         });
@@ -254,7 +254,7 @@ export class PortalFactory {
     logger.info(`Registered portal ${portal.address} on pool ${pool.address}`);
 
     logger.info('Deploying L2 OxideTokenContract bound to the L1 portal');
-    const { contract } = await OxideTokenContract.deploy(context.wallet, portal.address, 'OxideToken', 'ATK', 6).send({
+    const { contract } = await OxideTokenContract.deploy(context.wallet, portal.address, 'OxideToken', 'ATK', 18).send({
       from: deployer,
     });
     logger.info(`OxideTokenContract deployed at ${contract.address}`);
@@ -316,7 +316,7 @@ export class PortalFactory {
       .send({ from: deployer });
 
     if (mintAmount > 0n) {
-      logger.info(`Approving portal to spend ${mintAmount} OxideTestERC20 from the L1 deployer`);
+      logger.info(`Approving portal to spend ${mintAmount} TestERC20 from the L1 deployer`);
       await l1Client.waitForTransactionReceipt({
         hash: await token.write.approve([portal.address.toString(), mintAmount]),
       });

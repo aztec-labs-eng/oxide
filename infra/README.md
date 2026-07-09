@@ -11,7 +11,7 @@ Each oxide version gets its own `(L1 portal, L2 token, enclave)` tuple, deployed
 | Stage                         | What                                                                                                     | Where                                        | Cadence                                    |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------ |
 | Account bootstrap             | State backend, IAM, KMS, ECR, registry, static sites, secret slots, TEE host launch template, shared SSM | `bootstrap/` (Terraform)                     | Once per account, hand-applied (SSO Admin) |
-| Shared L1 deploy              | `OxideTestERC20` (+ cert manager / validator); writes addresses to SSM                                   | `l1-contracts/` (forge), `scripts/shared-l1.sh` | Once per account, hand-run              |
+| Shared L1 deploy              | `TestERC20` (+ cert manager / validator); writes addresses to SSM                                        | `l1-contracts/` (forge), `scripts/shared-l1.sh` | Once per account, hand-run              |
 | Per-version tuple deploy      | Verifiers + portal (forge), L2 token (aztec.js), enclave + registration, registry update                 | `deploy/deploy`, version branch              | Per version                                |
 
 The cross-boundary contract is **SSM + the env-registry**, one-way: a version

@@ -13,7 +13,7 @@ import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Test, stdJson} from "forge-std/Test.sol";
-import {OxideTestERC20} from "@periphery/OxideTestERC20.sol";
+import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {MockProofVerifier} from "@test/fixtures/MockProofVerifier.sol";
 import {MockInbox} from "@test/fixtures/MockInbox.sol";
 import {MockOutbox} from "@test/fixtures/MockOutbox.sol";
@@ -71,7 +71,7 @@ contract OxidePortalRegisterTEETest is Test {
   event TEEClientCertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
 
   OxidePortal internal portal;
-  OxideTestERC20 internal underlying;
+  TestERC20 internal underlying;
   MockInbox internal inbox;
   MockOutbox internal outbox;
   MockRollup internal rollup;
@@ -113,7 +113,7 @@ contract OxidePortalRegisterTEETest is Test {
     testCertManager = ICertManager(address(new TestCertManager(_readRootArgs(rootArgs))));
     nitroValidator = ITestNitroValidator(address(new OxideNitroValidator(testCertManager)));
 
-    underlying = new OxideTestERC20("Test", "TST", address(this));
+    underlying = new TestERC20("Test", "TST", address(this));
     inbox = new MockInbox();
     outbox = new MockOutbox();
     rollup = new MockRollup();

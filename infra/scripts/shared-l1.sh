@@ -3,7 +3,7 @@
 # Deploy the shared, version-independent L1 contracts once per account and publish
 # their addresses to SSM, where every oxide version's per-version deploy reads them:
 #
-#   /oxide/<env>/l1/test-token-address   OxideTestERC20  (bridge underlying)
+#   /oxide/<env>/l1/test-token-address   TestERC20       (bridge underlying)
 #   /oxide/<env>/l1/cert-manager         CertManager     (AWS Nitro root)
 #   /oxide/<env>/l1/nitro-validator      NitroValidator
 #
@@ -116,7 +116,7 @@ RPC_SECRET="oxide/${ENV_NAME}/l1-rpc-url"
 ETHERSCAN_SECRET="oxide/${ENV_NAME}/etherscan-api-key"
 
 # Contract source ids (path:Name) for explorer verification.
-TOKEN_CONTRACT="src/periphery/OxideTestERC20.sol:OxideTestERC20"
+TOKEN_CONTRACT="node_modules/@aztec/l1-artifacts/l1-contracts/src/mock/TestERC20.sol:TestERC20"
 CERT_CONTRACT="src/core/lib/CertManager.sol:CertManager"
 VALIDATOR_CONTRACT="src/core/lib/NitroValidator.sol:NitroValidator"
 
@@ -307,13 +307,13 @@ RUN_LATEST="$L1_DIR/broadcast/DeploySharedL1.s.sol/${CHAIN_ID}/run-latest.json"
 T=""; C=""; V=""
 while IFS=$'\t' read -r name addr; do
   case "$name" in
-    OxideTestERC20) T="$addr" ;;
+    TestERC20)      T="$addr" ;;
     CertManager)    C="$addr" ;;
     NitroValidator) V="$addr" ;;
   esac
 done < <(jq -r '.transactions[] | select(.transactionType=="CREATE") | [.contractName, .contractAddress] | @tsv' "$RUN_LATEST")
 
-for pair in "OxideTestERC20:$T" "CertManager:$C" "NitroValidator:$V"; do
+for pair in "TestERC20:$T" "CertManager:$C" "NitroValidator:$V"; do
   [ -n "${pair#*:}" ] || die "could not read ${pair%%:*} address from ${RUN_LATEST}."
 done
 

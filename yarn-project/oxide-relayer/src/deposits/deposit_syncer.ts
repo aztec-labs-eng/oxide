@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
-import { OxideTestERC20Abi } from '@oxide/l1-contracts';
+import { TestERC20Abi } from '@oxide/l1-contracts';
 
 import type { Address, PublicClient } from 'viem';
 
@@ -98,7 +98,7 @@ export class DepositSyncer {
   private async readBalance(address: Address): Promise<bigint> {
     return (await this.deps.publicClient.readContract({
       address: this.deps.token.toString(),
-      abi: OxideTestERC20Abi,
+      abi: TestERC20Abi,
       functionName: 'balanceOf',
       args: [address],
     })) as bigint;
@@ -153,7 +153,7 @@ export class DepositSyncer {
   private async fetchTransferLogs(fromBlock: bigint, toBlock: bigint): Promise<TransferLog[]> {
     return await this.deps.publicClient.getContractEvents({
       address: this.deps.token.toString(),
-      abi: OxideTestERC20Abi,
+      abi: TestERC20Abi,
       eventName: 'Transfer',
       fromBlock,
       toBlock,

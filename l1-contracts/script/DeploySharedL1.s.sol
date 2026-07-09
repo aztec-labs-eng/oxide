@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 
-import {OxideTestERC20} from "@periphery/OxideTestERC20.sol";
+import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {CertManager} from "@core/lib/CertManager.sol";
 import {NitroValidator} from "@core/lib/NitroValidator.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
@@ -43,7 +43,7 @@ contract DeploySharedL1 is Script {
     // minter an address no one can ever sign for. Set OXIDE_OWNER to hand mint rights elsewhere.
     address owner = vm.envOr("OXIDE_OWNER", msg.sender);
 
-    OxideTestERC20 t = new OxideTestERC20("Test", "TST", owner);
+    TestERC20 t = new TestERC20("Test", "TST", owner);
     CertManager cm = new CertManager();
     NitroValidator nv = new NitroValidator(ICertManager(address(cm)));
 

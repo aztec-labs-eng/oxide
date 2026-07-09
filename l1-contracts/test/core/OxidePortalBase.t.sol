@@ -11,7 +11,7 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {Decoder} from "@core/lib/Decoder.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {OxideTestERC20} from "@periphery/OxideTestERC20.sol";
+import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
@@ -33,7 +33,7 @@ abstract contract OxidePortalBase is Test {
   OxidePortal internal portal;
   Pool internal pool;
   ISubsidyManager internal subsidyManager;
-  OxideTestERC20 internal underlying;
+  TestERC20 internal underlying;
   MockInbox internal inbox;
   IInbox internal wiredInbox;
   MockOutbox internal outbox;
@@ -110,7 +110,7 @@ abstract contract OxidePortalBase is Test {
   }
 
   function setUp() public virtual {
-    underlying = new OxideTestERC20("Test", "TST", address(this));
+    underlying = new TestERC20("Test", "TST", address(this));
     rollup = new MockRollup();
     _setupOutbox();
     _setupInbox();
