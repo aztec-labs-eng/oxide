@@ -21,7 +21,7 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
 
 # python3 / make / g++ / git: @aztec deps and sqlite3 build native bindings during install.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3 make g++ git ca-certificates \
+      python3 python3-setuptools make g++ git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 RUN corepack enable && corepack prepare yarn@4.5.2 --activate
