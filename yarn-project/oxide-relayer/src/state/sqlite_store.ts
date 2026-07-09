@@ -294,8 +294,8 @@ export class SqliteStateStore implements StateStore {
       `
         INSERT INTO pending_sipa_sweeps
           (sipa, token, last_checked_at, next_check_at, last_reason, created_at, updated_at)
-        VALUES
-          (?, ?, ?, ?, ?, ?, ?)
+        SELECT ?, ?, ?, ?, ?, ?, ?
+        WHERE NOT EXISTS (SELECT 1 FROM blocked_sipas WHERE sipa = ?)
         ON CONFLICT(sipa, token) DO UPDATE SET
           next_check_at = CASE WHEN ? THEN NULL ELSE pending_sipa_sweeps.next_check_at END,
           last_reason = CASE WHEN ? THEN NULL ELSE pending_sipa_sweeps.last_reason END,
@@ -308,6 +308,7 @@ export class SqliteStateStore implements StateStore {
       sweep.lastReason ?? null,
       createdAt,
       now,
+      normalizeAddress(sweep.sipa),
       wake,
       wake,
     );
@@ -377,6 +378,34 @@ export class SqliteStateStore implements StateStore {
       normalizeAddress(target.token),
     );
     return (result.changes ?? 0) > 0;
+  }
+
+  // Record the block and clear any existing pending sweeps for the SIPA in one transaction, so no stale work item
+  // (for any token) survives the block.
+  async blockSIPA(sipa: EthAddress, reason?: string): Promise<void> {
+    const address = normalizeAddress(sipa);
+    let committed = false;
+    await this.db.exec('BEGIN IMMEDIATE');
+    try {
+      await this.db.run(
+        'INSERT INTO blocked_sipas (sipa, reason, created_at) VALUES (?, ?, ?) ON CONFLICT(sipa) DO NOTHING',
+        address,
+        reason ?? null,
+        iso(new Date()),
+      );
+      await this.db.run('DELETE FROM pending_sipa_sweeps WHERE sipa = ?', address);
+      await this.db.exec('COMMIT');
+      committed = true;
+    } finally {
+      if (!committed) {
+        await this.db.exec('ROLLBACK').catch(() => undefined);
+      }
+    }
+  }
+
+  async listBlockedSIPAs(): Promise<EthAddress[]> {
+    const rows = await this.db.all<Row[]>('SELECT sipa FROM blocked_sipas');
+    return rows.map(row => EthAddress.fromString(row.sipa as string));
   }
 
   async recordSIPASweepTrigger(trigger: SIPASweepTrigger): Promise<void> {
@@ -646,6 +675,12 @@ export class SqliteStateStore implements StateStore {
 
       CREATE INDEX IF NOT EXISTS sipa_sweep_triggers_target_idx
         ON sipa_sweep_triggers(sipa, token, observed_at);
+
+      CREATE TABLE IF NOT EXISTS blocked_sipas (
+        sipa TEXT PRIMARY KEY,
+        reason TEXT,
+        created_at TEXT NOT NULL
+      );
 
       CREATE TABLE IF NOT EXISTS withdrawal_jobs (
         id TEXT PRIMARY KEY,

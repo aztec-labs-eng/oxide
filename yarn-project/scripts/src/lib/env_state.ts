@@ -155,6 +155,10 @@ export class EnvState {
   svcHostLaunchTemplateId(): Promise<string> {
     return this.getRequiredShared(this.sharedParam('svc-host/launch-template-id'));
   }
+  /** Launch template for per-version relayer hosts (one small instance per deployed version). */
+  relayerHostLaunchTemplateId(): Promise<string> {
+    return this.getRequiredShared(this.sharedParam('relayer-host/launch-template-id'));
+  }
   /** EIP allocation id the service deploy associates to the launched host. Both services are reached
    * via this public IP — account-service directly, resolver-service through CloudFront. No ALB. */
   svcHostEipAllocationId(): Promise<string> {
@@ -291,9 +295,6 @@ export class EnvState {
   }
   bundlerKey(): Promise<string> {
     return this.requireHexKey('bundler-key');
-  }
-  relayerKey(): Promise<string> {
-    return this.requireHexKey('relayer-key');
   }
 
   /** The env's L1 deployer key — the same `portal-deployer-key` the per-version deploy broadcasts with.

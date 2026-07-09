@@ -52,6 +52,7 @@ export async function startWithdrawals(
     priceOracle,
     batchingPolicy: { allowUnprofitable: config.depositSubmission.allowUnprofitable },
     txSourceOptions: { fromBlock },
+    sanctionsScreening: config.sanctionsScreening,
     onError: error => {
       console.error(`withdrawal processor error: ${error}`);
     },

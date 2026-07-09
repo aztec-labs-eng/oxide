@@ -108,6 +108,18 @@ variable "service_launch_template_arn" {
   default     = ""
 }
 
+variable "relayer_host_role_arn" {
+  description = "ARN of the per-version relayer EC2 host role the deploy role may PassRole to ec2.amazonaws.com. Empty = relayer hosts not provisioned in this env."
+  type        = string
+  default     = ""
+}
+
+variable "relayer_launch_template_arn" {
+  description = "ARN of the relayer-host launch template the role launches per-version relayer instances from. Empty = relayer hosts not provisioned in this env."
+  type        = string
+  default     = ""
+}
+
 variable "kms_key_arn" {
   description = "ARN of the app CMK used for S3 SSE-KMS writes, Secrets Manager reads, and ECR encryption."
   type        = string

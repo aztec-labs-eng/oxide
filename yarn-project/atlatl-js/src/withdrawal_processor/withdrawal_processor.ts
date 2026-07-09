@@ -2,6 +2,7 @@ import { OutboxContract, RollupContract } from '@aztec/ethereum/contracts';
 import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
+import { Logger, createLogger } from '@aztec/foundation/log';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
@@ -45,9 +46,14 @@ export class WithdrawalProcessor {
   readonly jobBuilder: PortalJobBuilder;
   readonly manager: ProfitableJobManager;
   readonly publisher: BatchPublisher;
+  private readonly log: Logger;
+  private readonly userOnError?: (error: unknown) => void | Promise<void>;
   private stopped = false;
 
   constructor(options: WithdrawalProcessorOptions) {
+    this.log = createLogger('atlatl:withdrawal-processor');
+    this.userOnError = options.onError;
+
     this.txSource = new TxSource({
       pollingIntervalMS: config.TX_SOURCE__POLLING_INTERVAL_MS,
       ...options.txSourceOptions,
@@ -115,7 +121,7 @@ export class WithdrawalProcessor {
       node: options.node,
       portals: options.portals,
       store,
-      onError: options.onError,
+      onError: error => void this.shutdownOnError(error),
     });
   }
 
@@ -171,9 +177,28 @@ export class WithdrawalProcessor {
   }
 
   async stop(): Promise<void> {
+    if (this.stopped) {
+      return;
+    }
     this.stopped = true;
-    await this.txSource.stop();
-    await this.manager.stop();
-    await this.publisher.stop();
+
+    try {
+      await this.txSource.stop();
+      this.jobBuilder.stop();
+      await this.manager.stop();
+      await this.publisher.stop();
+    } catch (error) {
+      this.log.error(`Error stopping withdrawal processor: ${error}`);
+      await this.userOnError?.(error);
+    }
+  }
+
+  private async shutdownOnError(error: unknown): Promise<void> {
+    if (this.stopped) {
+      return;
+    }
+    this.log.error(`Shutting down withdrawal processor after an unrecoverable error: ${error}`);
+    await this.stop();
+    await this.userOnError?.(error);
   }
 }

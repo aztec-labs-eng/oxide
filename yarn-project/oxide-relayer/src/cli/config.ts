@@ -1,6 +1,8 @@
 import { MULTI_CALL_3_ADDRESS } from '@aztec/ethereum/contracts';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
+import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
+
 /** Relayer subsystems the operator can enable from the public `run` command. */
 export const RELAYER_MODES = ['deposits', 'withdrawals'] as const;
 export type RelayerMode = (typeof RELAYER_MODES)[number];
@@ -66,6 +68,7 @@ export interface RunConfig {
   disableSubmission: boolean;
   depositSubmission: DepositSubmissionConfig;
   withdrawalSubsidyManager?: EthAddress;
+  sanctionsScreening?: PredicateScreenerConfig;
 }
 
 /** Local L1 signing configuration. The signer is not loaded when `disableSubmission` is true. */
@@ -114,4 +117,9 @@ export interface CommanderRunOptions {
   multicall3?: string;
   sweepRetryBackoffMs?: number;
   sweepMaxAttempts?: number;
+  predicateApiKey?: string;
+  predicateVerificationHash?: string;
+  predicateChain?: string;
+  predicateBaseUrl?: string;
+  predicateTimeoutMs?: number;
 }

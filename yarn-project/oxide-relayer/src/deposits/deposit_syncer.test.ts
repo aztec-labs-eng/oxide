@@ -127,6 +127,24 @@ describe('DepositSyncer', () => {
     });
   });
 
+  it('does not bootstrap a blocked SIPA even with a nonzero balance', async () => {
+    await withStore(async store => {
+      await store.upsertKnownSIPA(KNOWN_SIPA);
+      await store.blockSIPA(SIPA, 'non_compliant');
+      const client = fakeClient(10n, [], { [SIPA.toString().toLowerCase()]: 42n });
+
+      await new DepositSyncer({
+        publicClient: client,
+        store,
+        token: TOKEN,
+        chainId: 1n,
+        networkName: 'anvil',
+      }).runOnce();
+
+      await expect(store.listPendingSIPASweeps()).resolves.toHaveLength(0);
+    });
+  });
+
   it('records forward transfers to known SIPAs only and advances the cursor', async () => {
     await withStore(async store => {
       await store.upsertKnownSIPA(KNOWN_SIPA);

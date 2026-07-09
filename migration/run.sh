@@ -8,10 +8,10 @@
 #                        bridge ERC20) on the fresh anvil and seed /oxide/<env>/l1/*; the per-version
 #                        portals bind these, so they must exist before deploy-v4 (idempotent)
 #   3  deploy-v4         deploy v4 oxide (real Nitro EC2) from the v4 worktree: seed + publish/fund
-#                        the pinned SponsoredFPC + 01→06
+#                        the pinned SponsoredFPC + 01→07
 #   4  use-v4            deposit→claim→transfer→withdraw→L1 finalize; leave the 4 refund residuals
 #   5  deploy-v5         deploy v5 oxide (real Nitro EC2) from the v5 worktree: seed + publish/fund
-#                        the pinned SponsoredFPC + 01→06
+#                        the pinned SponsoredFPC + 01→07
 #   6  upgrade           governance cutover ⇒ v5 canonical, v4 non-canonical
 #   7  freeze-v4         permissionless freeze of v4 (non-owner EOA; succeeds because non-canonical)
 #   8  drain-v4          exit all 4 v4 refund categories; reconcile L1 ERC20 to "all back on L1"
@@ -104,7 +104,7 @@ do_shared_l1() {
 }
 
 # Deploy one oxide version end-to-end on its worktree: seed → publish + fund the pinned SponsoredFPC →
-# full deploy (01→06). Two version identifiers are in play: <slot> is the local harness rollup (v4/v5),
+# full deploy (01→07). Two version identifiers are in play: <slot> is the local harness rollup (v4/v5),
 # which keys the harness addresses.json + node; <label> is the deploy/SSM/EC2 version label that names
 # the per-version state in the shared AWS account. They are equal by default and diverge only when a
 # developer overrides VERSION_LABEL_V*. Trailing `KEY=VAL` args become an env prefix on the seed + deploy
@@ -112,7 +112,7 @@ do_shared_l1() {
 # toolchain and passes none. The two versions deploy serially (never concurrently) so they don't collide
 # on the shared deployer's anvil nonce.
 deploy_version() {
-  local dir="$1" slot="$2" label="$3" node_url="$4" seed_fpc="$5"; shift 5
+  local dir="$1" slot="$2" label="$3" node_url="$4" seed_fpc="$5" relayer_key="$6"; shift 6
   require_aws
   # On a freshly-`make up`'d anvil a prior run's per-version deploy outputs (portal, l2-token, …) are
   # codeless; left in SSM they make 01-l1/02-l2 short-circuit and 04-register fail. Drop them when the
@@ -123,9 +123,11 @@ deploy_version() {
   clear_local_operator "$dir" "$label"
   local rollup; rollup="$(jq -r ".$slot.version" "$HARNESS_STATE")"
   # Seed binds the portal to oxide's pinned SponsoredFPC (published + funded below), not the rollup's
-  # genesis FPC.
+  # genesis FPC. The relayer key is the version's dedicated anvil-prefunded signer (see lib.sh);
+  # re-seeding the same key on a warm state is a no-op.
   run_in "$dir" env "$@" deploy/deploy seed --env "$ENV_NAME" --version "$label" \
-    --aztec-node-url "$node_url" --sponsored-fpc "$seed_fpc" --rollup-version "$rollup"
+    --aztec-node-url "$node_url" --sponsored-fpc "$seed_fpc" --rollup-version "$rollup" \
+    --relayer-key "$relayer_key"
   # The node only carries the rollup's genesis FPC; publish + fund oxide's pinned FPC so the deploy's
   # setup can resolve and use it. Idempotent (publish short-circuits if on-chain, fund has a floor).
   publish_and_fund_fpc "$dir" "$slot" "$label" "$node_url" "$seed_fpc"
@@ -136,10 +138,10 @@ do_deploy_v4() {
   step "3  deploy v4 oxide (label $VERSION_LABEL_V4, real Nitro EC2) from $OXIDE_V4_DIR"
   # v4's build needs the 4.3.0 nargo/bb pair (NARGO_V4); pin it via the env prefix. PATH gives the
   # 4.3.0-bundled forge/cast for the deploy itself.
-  deploy_version "$OXIDE_V4_DIR" v4 "$VERSION_LABEL_V4" "$NODE_V4_URL" "$SEED_FPC_V4" \
+  deploy_version "$OXIDE_V4_DIR" v4 "$VERSION_LABEL_V4" "$NODE_V4_URL" "$SEED_FPC_V4" "$RELAYER_KEY_V4" \
     NARGO="$NARGO_V4" \
     PATH="$HOME/.aztec/versions/4.3.0/internal-bin:$PATH"
-  log "v4 oxide deployed: 01→06 green, portal renounced (permissionless-freeze armed)"
+  log "v4 oxide deployed: 01→07 green, portal renounced (permissionless-freeze armed)"
 }
 
 do_use_v4() {
@@ -187,8 +189,8 @@ do_use_v4() {
 do_deploy_v5() {
   step "5  deploy v5 oxide (label $VERSION_LABEL_V5, real Nitro EC2) from $OXIDE_V5_DIR"
   # v5 builds with the current (20260708) toolchain on PATH; no cross-version nargo/bb pin needed.
-  deploy_version "$OXIDE_V5_DIR" v5 "$VERSION_LABEL_V5" "$NODE_V5_URL" "$SEED_FPC_V5"
-  log "v5 oxide deployed: 01→06 green on its own EC2 host"
+  deploy_version "$OXIDE_V5_DIR" v5 "$VERSION_LABEL_V5" "$NODE_V5_URL" "$SEED_FPC_V5" "$RELAYER_KEY_V5"
+  log "v5 oxide deployed: 01→07 green on its own EC2 host"
 }
 
 do_upgrade() {

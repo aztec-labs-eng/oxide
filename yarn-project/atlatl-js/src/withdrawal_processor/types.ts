@@ -1,4 +1,5 @@
 import { Fr } from '@aztec/foundation/curves/bn254';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 
 import type { Hex } from 'viem';
@@ -11,6 +12,7 @@ export { Binding, ObservedTx, PortalContext, TxRef, portalId } from '../types.js
 export interface DecodedMessage {
   content: Fr;
   operationSelector: Hex;
+  l1Recipient: EthAddress;
   processorTip: bigint;
   proverTip: bigint;
   // There may be more than one withdrawal for a portal in a transaction.

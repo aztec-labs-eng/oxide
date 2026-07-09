@@ -101,14 +101,33 @@ describe('SIPAWatcher', () => {
 
     await w.pollOnce();
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.UNFUNDED);
-    expect((await store.getLastScannedBlock()).block).toBe(42n);
+    expect((await store.getLastScannedBlock())!.block).toBe(42n);
 
     funded.add(SIPA_A.toLowerCase());
     tip = 50n;
     await w.pollOnce();
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED);
     expect(broadcaster.broadcasted.map(r => r.sipa)).toEqual([SIPA_A]);
-    expect((await store.getLastScannedBlock()).block).toBe(50n);
+    expect((await store.getLastScannedBlock())!.block).toBe(50n);
+  });
+
+  it('starts a fresh store near the tip instead of scanning from genesis', async () => {
+    await seed(store, record(SIPA_A));
+    const scannedFrom: bigint[] = [];
+
+    await watcher(fakeClient({ tip: () => 1000n, onScan: from => scannedFrom.push(from) })).pollOnce();
+
+    expect(scannedFrom).toEqual([936n]); // tip - MAX_REORG_DEPTH, one window
+    expect((await store.getLastScannedBlock())!.block).toBe(1000n);
+  });
+
+  it('fails the poll and keeps the cursor when the tip is impossibly far behind it', async () => {
+    await seed(store, record(SIPA_A));
+    await seedCursor(store, 1000n);
+
+    await expect(watcher(fakeClient({ tip: () => 10n })).pollOnce()).rejects.toThrow(/behind the scan cursor/);
+
+    expect((await store.getLastScannedBlock())!.block).toBe(1000n);
   });
 
   it('skips scanning when no records are unfunded', async () => {
@@ -269,7 +288,7 @@ describe('SIPAWatcher', () => {
     await w.pollOnce();
 
     expect(lastFrom).toBe(160n - 64n + 1n);
-    expect((await store.getLastScannedBlock()).block).toBe(161n);
+    expect((await store.getLastScannedBlock())!.block).toBe(161n);
     expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED);
   });
 
@@ -281,6 +300,6 @@ describe('SIPAWatcher', () => {
     await watcher(fakeClient({ tip: () => 200n, onScan: f => (lastFrom = f) })).pollOnce();
 
     expect(lastFrom).toBe(11n);
-    expect((await store.getLastScannedBlock()).block).toBe(200n);
+    expect((await store.getLastScannedBlock())!.block).toBe(200n);
   });
 });

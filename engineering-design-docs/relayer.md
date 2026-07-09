@@ -476,6 +476,16 @@ Bundle handling rules:
 
 ---
 
+## Testnet Deployment (dev/staging)
+
+On the testnet envs the relayer is a per-version service: each deployed version owns one small egress-only EC2 host running one relayer bound to that version's env-registry record, Aztec node, and SubsidyManager. The host is launched by the version's deploy pipeline (after the registry publish, before the resolver cutover) and terminated by the version's teardown; its SQLite state lives on the host and dies with it. Because each version has its own relayer, two versions relay concurrently — e.g. v4 keeps sweeping deposits and finalizing withdrawals while v5 is live and users migrate between them. The resolver record points at exactly one version at a time; the relayers are independent of that choice.
+
+Each version signs with its own L1 key (`env` signer mode), seeded into the version's config scope at seed time and funded by hand. The derived address is published in the version's env-registry entry as `relayerAddress` so operators can look it up and fund it. Keys are never shared across versions or envs: concurrent relayers sharing a signer would race on L1 nonces. The key outlives host teardowns, so a redeployed version resumes with the same funded signer.
+
+The host has no inbound surface — egress only, to the L1 RPC, Aztec node, enclave endpoint, env registry, and AWS APIs.
+
+---
+
 ## Labs AWS Production Deployment
 
 Labs will run the same relayer image as public operators. Below is a proposal for AWS architecture with managed state, monitoring, and deployment controls.

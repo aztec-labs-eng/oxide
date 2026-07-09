@@ -29,7 +29,7 @@ The EIF is **always** built on the Nitro host, never a laptop, so no dev box nee
 
 ## Register + run ops
 
-`deploy/deploy --only 04-register --version <v>` registers the staged enclave on the portal (attestation → L1 → L2 consume); `deploy/deploy --only 07-smoke --version <v>` runs a deposit→claim→balance round-trip. For ad-hoc ops against a running enclave, point the scripts at its proxy:
+`deploy/deploy --only 04-register --version <v>` registers the staged enclave on the portal (attestation → L1 → L2 consume); `deploy/deploy --only 08-smoke --version <v>` runs a deposit→claim→balance round-trip. For ad-hoc ops against a running enclave, point the scripts at its proxy:
 
 ```bash
 cd yarn-project

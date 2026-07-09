@@ -5196,7 +5196,11 @@ __metadata:
     "@oxide/l1-contracts": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
     "@oxide/oxide-lib": "workspace:^"
+    "@swc/core": "npm:^1.10.12"
+    "@swc/jest": "npm:^0.2.36"
+    "@types/jest": "npm:^30.0.0"
     "@types/node": "npm:^22.15.17"
+    jest: "npm:^30.0.0"
     typescript: "npm:^5.3.3"
     viem: "npm:^2.23.2"
   languageName: unknown
