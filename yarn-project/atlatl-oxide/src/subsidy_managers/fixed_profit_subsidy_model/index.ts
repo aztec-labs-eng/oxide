@@ -34,6 +34,7 @@ export interface OperationSubsidyConfig {
 /** The manager's volatile on-chain state the subsidy prices against; read fresh on each quote. */
 export interface FixedProfitVolatileState {
   gasPriceCeilingWei: bigint;
+  maxPriorityFeeWei: bigint;
   tokenWeiPerEth: bigint;
   // The manager's payable balance; undefined = solvency unknown (offline estimation), treated as solvent.
   managerBalance?: bigint;
@@ -66,6 +67,7 @@ export interface FixedProfitBusinessParams {
   fixedProfitToken: bigint;
   maxSubsidyToken: bigint;
   gasPriceCeilingWei: bigint;
+  maxPriorityFeeWei: bigint;
   tokenWeiPerEth: bigint;
 }
 
@@ -148,8 +150,12 @@ export class FixedProfitSubsidyModel implements SubsidyModel {
     const portalGas = this.flatPortalGas(contexts);
     const totalGas = poolGas + portalGas + subsidyManagerGas + premiumGas;
 
-    const { gasPriceCeilingWei, tokenWeiPerEth, managerBalance } = await this.readVolatileState();
-    const gasPrice = inputs.gasPriceWei < gasPriceCeilingWei ? inputs.gasPriceWei : gasPriceCeilingWei;
+    const { gasPriceCeilingWei, maxPriorityFeeWei, tokenWeiPerEth, managerBalance } = await this.readVolatileState();
+    // Reimburse basefee in full plus a capped priority fee, and never above the absolute ceiling — mirrors the
+    // on-chain `min(tx.gasprice, block.basefee + maxPriorityFeeWei, gasPriceCeilingWei)`.
+    const tipCap = inputs.baseFeeWei + maxPriorityFeeWei;
+    const cap = tipCap < gasPriceCeilingWei ? tipCap : gasPriceCeilingWei;
+    const gasPrice = inputs.gasPriceWei < cap ? inputs.gasPriceWei : cap;
     const gasCostToken = (totalGas * gasPrice * tokenWeiPerEth) / WAD;
     const required = summedProfit + gasCostToken;
     const uncapped = required > summedTip ? required - summedTip : 0n;
@@ -281,7 +287,11 @@ export function makeFixedProfitSubsidyModel(
     // No client: static params, solvency unknown (assumed solvent). No recipient reader → cold-write
     // premium omitted (a slight under-estimate that offline estimation accepts).
     readVolatileState: () =>
-      Promise.resolve({ gasPriceCeilingWei: params.gasPriceCeilingWei, tokenWeiPerEth: params.tokenWeiPerEth }),
+      Promise.resolve({
+        gasPriceCeilingWei: params.gasPriceCeilingWei,
+        maxPriorityFeeWei: params.maxPriorityFeeWei,
+        tokenWeiPerEth: params.tokenWeiPerEth,
+      }),
   });
 }
 
@@ -318,14 +328,17 @@ export async function readFixedProfitSubsidyModel(
   );
 
   const readVolatileState = async (): Promise<FixedProfitVolatileState> => {
-    const [gasPriceCeilingWei, tokenWeiPerEth, managerBalance] = await Promise.all([
+    const [gasPriceCeilingWei, maxPriorityFeeWei, tokenWeiPerEth, managerBalance] = await Promise.all([
       overrides.gasPriceCeilingWei !== undefined
         ? Promise.resolve(overrides.gasPriceCeilingWei)
         : manager.getGasPriceCeilingWei(),
+      overrides.maxPriorityFeeWei !== undefined
+        ? Promise.resolve(overrides.maxPriorityFeeWei)
+        : manager.getMaxPriorityFeeWei(),
       overrides.tokenWeiPerEth !== undefined ? Promise.resolve(overrides.tokenWeiPerEth) : manager.getTokenWeiPerEth(),
       manager.getBalance(),
     ]);
-    return { gasPriceCeilingWei, tokenWeiPerEth, managerBalance };
+    return { gasPriceCeilingWei, maxPriorityFeeWei, tokenWeiPerEth, managerBalance };
   };
 
   return new FixedProfitSubsidyModel({

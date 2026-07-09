@@ -31,6 +31,7 @@ contract OxidePortalFixedProfitSubsidyManagerTest is OxidePortalBase {
     fm = new OxidePortalFixedProfitSubsidyManager(OWNER, address(portal));
     vm.startPrank(OWNER);
     fm.setGasPriceCeilingWei(CEILING_WEI);
+    fm.setMaxPriorityFeeWei(CEILING_WEI);
     fm.setTokenWeiPerEth(TOKEN_WEI_PER_ETH);
     vm.stopPrank();
     underlying.mint(address(fm), 1_000_000 ether);
@@ -768,10 +769,27 @@ contract OxidePortalFixedProfitSubsidyManagerTest is OxidePortalBase {
     );
   }
 
+  // ─── basefee + max-priority-fee cap ───
+
+  function test_GivenTipAboveMaxPriorityFee_ThenPricedAtBasefeePlusMaxPriorityFee() external {
+    _setProcessor(SELECTOR_A, _cfg(100_000, 0, 1000 ether));
+    vm.prank(OWNER);
+    fm.setMaxPriorityFeeWei(2 gwei);
+    vm.fee(3 gwei); // block.basefee
+    vm.txGasPrice(8 gwei); // tip 5 gwei > maxPriorityFee 2 gwei, effective price still under the 10 gwei ceiling
+    ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](1);
+    ctxs[0] = _ctx(SELECTOR_A, 0, address(0), 0);
+    // Basefee is reimbursed in full plus the capped tip: effective price is 3 + 2 = 5 gwei, not tx.gasprice.
+    assertEq(
+      fm.batchWithdrawalSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT),
+      100_000 * 5 gwei * TOKEN_WEI_PER_ETH / 1e18
+    );
+  }
+
   // ─── ceiling / oracle rate clamp gas-cost component to zero, leaving fixedProfit intact ───
 
   function test_GivenZeroCeiling_ThenGasCostClampsToZero() external {
-    // Zero ceiling clamps `min(tx.gasprice, ceiling)` to zero, so the gas-cost component drops out
+    // Zero ceiling clamps the effective gas price to zero, so the gas-cost component drops out
     // and the subsidy is exactly the configured fixed profit (payouts still happen).
     _setProcessor(SELECTOR_A, _cfg(100_000, 1 ether, 1000 ether));
     vm.prank(OWNER);

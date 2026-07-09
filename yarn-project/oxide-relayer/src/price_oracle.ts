@@ -20,6 +20,7 @@ export function createPriceOracle(l1Client: ViemClient, gasSafetyMultiplier: num
       const gasPrice = await l1Client.getGasPrice();
       return (gas * gasPrice * gasBps) / 10_000n;
     },
+    getBaseFee: async (): Promise<bigint> => (await l1Client.getBlock()).baseFeePerGas ?? 0n,
     getNativeTokenPrice: (value: bigint): Promise<bigint> => Promise.resolve(value),
     getTokenPrice: (_token: EthAddress, value: bigint): Promise<bigint> => Promise.resolve(value),
   };

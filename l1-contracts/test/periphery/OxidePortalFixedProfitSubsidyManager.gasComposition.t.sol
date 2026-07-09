@@ -477,6 +477,7 @@ contract OxidePortalFixedProfitSubsidyManagerGasCompositionTest is GasModelBase 
     fpm.setGasModel(_configGasModel());
     fpm.setCalldataGasModel(GasModelConfig.calldataGasModel(poolCfg, portalCfg));
     fpm.setGasPriceCeilingWei(CEILING);
+    fpm.setMaxPriorityFeeWei(CEILING);
     fpm.setTokenWeiPerEth(TOKEN_WEI_PER_ETH);
     fpm.setProcessorGasModel(IOxidePortal.withdraw.selector, GasModelConfig.operationGasModel(portalCfg, "withdraw"));
     fpm.setProverGasModel(IOxidePortal.withdraw.selector, GasModelConfig.operationGasModel(portalCfg, "proverWithdraw"));

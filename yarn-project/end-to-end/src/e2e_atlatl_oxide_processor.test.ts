@@ -51,6 +51,7 @@ const TOKEN_WEI_PER_ETH = 3_000n * 10n ** 18n;
 // the batch profitable. Keeps the test focused on discovery → finalization rather than pricing.
 const priceOracle: PriceOracle = {
   getGasCost: () => Promise.resolve(0n),
+  getBaseFee: () => Promise.resolve(0n),
   getNativeTokenPrice: value => Promise.resolve(value),
   getTokenPrice: (_token, value) => Promise.resolve(value),
 };
@@ -63,6 +64,7 @@ const subsidyModel = makeFixedProfitSubsidyModel('processor', {
   fixedProfitToken: 0n,
   maxSubsidyToken: 0n,
   gasPriceCeilingWei: 10n * 10n ** 9n, // 10 gwei
+  maxPriorityFeeWei: 10n * 10n ** 9n, // == ceiling, non-binding
   tokenWeiPerEth: 3000n * 10n ** 18n,
 });
 
@@ -73,7 +75,11 @@ async function estimateBatchGas(contexts: RewardContext[], processData: Hex[], f
     poolBatchGas(contexts, { allowingSkip: true, forProver: false, floors }) +
     (await portalGasModel.batchGas(contexts, processData));
   // Only subsidyManagerGas is used here; the gas-price input doesn't affect it.
-  const { subsidyManagerGas } = await subsidyModel.quoteBatch(contexts, { gasPriceWei: 0n, allowingSkip: true });
+  const { subsidyManagerGas } = await subsidyModel.quoteBatch(contexts, {
+    gasPriceWei: 0n,
+    baseFeeWei: 0n,
+    allowingSkip: true,
+  });
   return poolPortalGas + subsidyManagerGas;
 }
 

@@ -24,7 +24,7 @@ import {GasModelConfig} from "./GasModelConfig.sol";
  *        OXIDE_OWNER=0x.. OXIDE_PORTAL=0x.. \
  *        OXIDE_PROCESSOR_FIXED_PROFIT=.. OXIDE_PROCESSOR_MAX_SUBSIDY=.. \
  *        OXIDE_PROVER_FIXED_PROFIT=.. OXIDE_PROVER_MAX_SUBSIDY=.. \
- *        OXIDE_GAS_PRICE_CEILING_WEI=.. OXIDE_TOKEN_WEI_PER_ETH=.. \
+ *        OXIDE_GAS_PRICE_CEILING_WEI=.. OXIDE_MAX_PRIORITY_FEE_WEI=.. OXIDE_TOKEN_WEI_PER_ETH=.. \
  *        forge script
  * script/DeployOxidePortalFixedProfitSubsidyManager.s.sol:DeployOxidePortalFixedProfitSubsidyManager \
  *          --rpc-url "$L1_RPC_URL" --account oxide-deployer --broadcast
@@ -38,6 +38,7 @@ contract DeployOxidePortalFixedProfitSubsidyManager is Script {
     uint256 proverFixedProfit;
     uint256 proverMaxSubsidy;
     uint256 gasPriceCeilingWei;
+    uint256 maxPriorityFeeWei;
     uint256 tokenWeiPerEth;
   }
 
@@ -75,6 +76,7 @@ contract DeployOxidePortalFixedProfitSubsidyManager is Script {
     manager.setGasModel(GasModelConfig.gasModel(pool, portal, sm));
     manager.setCalldataGasModel(GasModelConfig.calldataGasModel(pool, portal));
     manager.setGasPriceCeilingWei(p.gasPriceCeilingWei);
+    manager.setMaxPriorityFeeWei(p.maxPriorityFeeWei);
     manager.setTokenWeiPerEth(p.tokenWeiPerEth);
 
     (bytes4[5] memory procSels, string[5] memory procSuffixes) = _processorSelectors();
@@ -122,6 +124,7 @@ contract DeployOxidePortalFixedProfitSubsidyManager is Script {
     p.proverFixedProfit = vm.envOr("OXIDE_PROVER_FIXED_PROFIT", uint256(0));
     p.proverMaxSubsidy = vm.envOr("OXIDE_PROVER_MAX_SUBSIDY", uint256(0));
     p.gasPriceCeilingWei = vm.envOr("OXIDE_GAS_PRICE_CEILING_WEI", uint256(10 gwei));
+    p.maxPriorityFeeWei = vm.envOr("OXIDE_MAX_PRIORITY_FEE_WEI", uint256(2 gwei));
     p.tokenWeiPerEth = vm.envOr("OXIDE_TOKEN_WEI_PER_ETH", uint256(3000e18));
   }
 }

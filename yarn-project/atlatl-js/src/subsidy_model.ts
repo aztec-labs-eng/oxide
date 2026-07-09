@@ -11,6 +11,8 @@ export interface SubsidyModel {
 export interface QuoteInputs {
   /** Effective gas price (wei) the batch tx will pay; the model clamps it to the manager's ceiling. */
   gasPriceWei: bigint;
+  /** Current L1 basefee (wei/gas). A model may reimburse basefee in full and cap only the priority fee. */
+  baseFeeWei: bigint;
   /** Whether the batch runs through the best-effort (`…AllowingSkip`) Pool entrypoint vs the strict one. */
   allowingSkip: boolean;
 }

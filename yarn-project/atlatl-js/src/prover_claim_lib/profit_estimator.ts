@@ -38,6 +38,7 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
   const token = portal.context.token;
 
   const gasPriceWei = await priceOracle.getGasCost(1n);
+  const baseFeeWei = await priceOracle.getBaseFee();
   const floors = { perOp: minClaimReward, batch: minBatchReward };
 
   // Sort claims by tip in descending order.
@@ -46,7 +47,7 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
   const candidates: T[] = [];
   const contexts: RewardContext[] = [];
   const opData: Hex[] = [];
-  let batchQuote = await quote(portal, contexts, undefined, gasPriceWei, floors);
+  let batchQuote = await quote(portal, contexts, undefined, gasPriceWei, baseFeeWei, floors);
 
   for (const claim of sortedClaims) {
     const tentativeQuote = await quote(
@@ -54,6 +55,7 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
       [...contexts, claim.rewardContext],
       claim.claimData ? [...opData, claim.claimData] : undefined,
       gasPriceWei,
+      baseFeeWei,
       floors,
     );
     const marginalGas = tentativeQuote.totalGas - batchQuote.totalGas;
@@ -127,12 +129,17 @@ async function quote(
   contexts: RewardContext[],
   opData: Hex[] | undefined,
   gasPriceWei: bigint,
+  baseFeeWei: bigint,
   floors: RewardFloors,
 ): Promise<{ totalGas: bigint; subsidy: bigint }> {
   // atlatl-js only supports prover claims that settle through the strict `processProverClaims` entrypoint (allowingSkip: false).
   const poolGas = poolBatchGas(contexts, { allowingSkip: false, forProver: true, floors });
   const portalGas = await portalGasModel.batchGas(contexts, opData);
-  const { subsidyManagerGas, subsidy } = await subsidyModel.quoteBatch(contexts, { gasPriceWei, allowingSkip: false });
+  const { subsidyManagerGas, subsidy } = await subsidyModel.quoteBatch(contexts, {
+    gasPriceWei,
+    baseFeeWei,
+    allowingSkip: false,
+  });
   return { totalGas: poolGas + portalGas + subsidyManagerGas, subsidy };
 }
 

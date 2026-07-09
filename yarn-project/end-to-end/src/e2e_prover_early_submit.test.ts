@@ -38,6 +38,7 @@ const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 // partial epoch profitable. Keeps the test focused on discovery → early submission rather than pricing.
 const priceOracle: PriceOracle = {
   getGasCost: () => Promise.resolve(0n),
+  getBaseFee: () => Promise.resolve(0n),
   getNativeTokenPrice: value => Promise.resolve(value),
   getTokenPrice: (_token, value) => Promise.resolve(value),
 };

@@ -20,7 +20,8 @@ import {Errors} from "@periphery/Errors.sol";
  *         execution gas `f_i`, per-op calldata gas `d_i`, shared gas-model
  *         `(batchBaseGas B, perItemGas w, pathStepGas s, zeroBalanceRecipientGasPremium z,
  *         perFrozenNoteGas n, releaseTipGas r)`, batch-framing calldata gas `D`, effective gas price
- *         `P = min(tx.gasprice, ceiling)`, and token-per-ETH rate `R`:
+ *         `P = min(tx.gasprice, block.basefee + maxPriorityFeeWei, gasPriceCeilingWei)`, and token-per-ETH
+ *         rate `R`:
  *
  *           execGas = B + [Σ t_i > 0 ? r (+ prover-rail escrow-cold premium) : 0]
  *                       + [rewardRecipient has 0 balance ? z : 0]
@@ -39,9 +40,10 @@ import {Errors} from "@periphery/Errors.sol";
  *
  *         On average `Σ t_i + batchSubsidy − gasCostToken` lands on `Σ p_i`, so the average
  *         net take per op equals its `fixedProfitToken` target — independent of tip levels or
- *         batch size. The gas-price ceiling stops a submitter from inflating `tx.gasprice` to
- *         drain subsidy; the token/ETH rate is a governance stub the Chainlink integration will
- *         replace later.
+ *         batch size. Basefee is reimbursed in full; `maxPriorityFeeWei` caps the submitter-controlled
+ *         tip so an inflated tip can't drain subsidy, and `gasPriceCeilingWei` is an absolute backstop
+ *         against basefee spikes. The token/ETH rate is a governance stub the Chainlink integration
+ *         will replace later.
  */
 contract OxidePortalFixedProfitSubsidyManager is ISubsidyManager, Ownable {
   using SafeERC20 for IERC20;
@@ -137,9 +139,13 @@ contract OxidePortalFixedProfitSubsidyManager is ISubsidyManager, Ownable {
     return $gasModel;
   }
 
-  /// @notice Ceiling on `tx.gasprice` used to price gas.
+  /// @notice Absolute ceiling on `tx.gasprice` used to price gas — a backstop against basefee spikes.
   uint256 public $gasPriceCeilingWei;
-  /// @notice TODO: Use Chainlink.
+  /// @notice Ceiling on the priority fee (`tx.gasprice − block.basefee`) reimbursed when pricing gas. Basefee
+  ///         is passed through in full, so this bounds only the submitter-controlled tip: an inflated tip
+  ///         can't drain subsidy, while a legitimate basefee spike is still reimbursed (up to the ceiling).
+  uint256 public $maxPriorityFeeWei;
+  /// @notice TODO(leila): Use Chainlink.
   uint256 public $tokenWeiPerEth;
 
   event ProcessorGasModelSet(bytes4 indexed selector, OperationGasModel gasModel);
@@ -149,6 +155,7 @@ contract OxidePortalFixedProfitSubsidyManager is ISubsidyManager, Ownable {
   event ProcessorConfigSet(bytes4 indexed selector, OperationConfig config);
   event ProverConfigSet(bytes4 indexed selector, OperationConfig config);
   event GasPriceCeilingSet(uint256 gasPriceCeilingWei);
+  event MaxPriorityFeeSet(uint256 maxPriorityFeeWei);
   event TokenWeiPerEthSet(uint256 tokenWeiPerEth);
 
   constructor(address _owner, address _portal) Ownable(_owner) {
@@ -191,6 +198,11 @@ contract OxidePortalFixedProfitSubsidyManager is ISubsidyManager, Ownable {
   function setGasPriceCeilingWei(uint256 _ceiling) external onlyOwner {
     $gasPriceCeilingWei = _ceiling;
     emit GasPriceCeilingSet(_ceiling);
+  }
+
+  function setMaxPriorityFeeWei(uint256 _maxPriorityFeeWei) external onlyOwner {
+    $maxPriorityFeeWei = _maxPriorityFeeWei;
+    emit MaxPriorityFeeSet(_maxPriorityFeeWei);
   }
 
   function setTokenWeiPerEth(uint256 _rate) external onlyOwner {
@@ -318,7 +330,7 @@ contract OxidePortalFixedProfitSubsidyManager is ISubsidyManager, Ownable {
   }
 
   function _priceGas(uint256 _gasUnits) internal view returns (uint256) {
-    uint256 gasPrice = Math.min(tx.gasprice, $gasPriceCeilingWei);
+    uint256 gasPrice = Math.min(tx.gasprice, Math.min(block.basefee + $maxPriorityFeeWei, $gasPriceCeilingWei));
     return Math.mulDiv(_gasUnits * gasPrice, $tokenWeiPerEth, 1e18);
   }
 

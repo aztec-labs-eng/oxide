@@ -32,7 +32,9 @@ function withdrawCtx(recipient: EthAddress): RewardContext {
 // total gas in token units, so the recipient cold-write premium is directly observable in `subsidy`. Pool /
 // Portal / manager gas are identical across the scenarios below (same selector, path length, count), so any
 // subsidy delta is exactly the premium contribution.
-function model(readRecipientBalance: () => Promise<bigint>): FixedProfitSubsidyModel {
+const DEFAULT_VOLATILE = { gasPriceCeilingWei: WAD, maxPriorityFeeWei: WAD, tokenWeiPerEth: WAD };
+
+function model(readRecipientBalance: () => Promise<bigint>, volatile = DEFAULT_VOLATILE): FixedProfitSubsidyModel {
   return new FixedProfitSubsidyModel({
     forProver: false,
     batchBaseGas: 0n,
@@ -40,12 +42,13 @@ function model(readRecipientBalance: () => Promise<bigint>): FixedProfitSubsidyM
     coldStartGasPremium: 0n,
     zeroBalanceRecipientGasPremium: PREMIUM,
     operationConfigs: new Map([[WITHDRAW_SELECTOR, { fixedProfitToken: 0n, maxSubsidyToken: 10n ** 30n }]]),
-    readVolatileState: () => Promise.resolve({ gasPriceCeilingWei: WAD, tokenWeiPerEth: WAD }),
+    readVolatileState: () => Promise.resolve(volatile),
     readRecipientBalance,
   });
 }
 
-const INPUTS = { gasPriceWei: 1n, allowingSkip: false };
+// baseFeeWei=0 + maxPriorityFeeWei=WAD leaves the effective price at gasPriceWei (1), so subsidy == totalGas.
+const INPUTS = { gasPriceWei: 1n, baseFeeWei: 0n, allowingSkip: false };
 const funded = () => Promise.resolve(1n);
 const zeroBalance = () => Promise.resolve(0n);
 
@@ -62,5 +65,42 @@ describe('FixedProfitSubsidyModel zero-balance recipient premium', () => {
     const baseline = await model(funded).quoteBatch([withdrawCtx(R1), withdrawCtx(R2)], INPUTS);
     const duplicate = await model(zeroBalance).quoteBatch([withdrawCtx(R1), withdrawCtx(R1)], INPUTS);
     expect(duplicate.subsidy - baseline.subsidy).toBe(0n);
+  });
+});
+
+describe('FixedProfitSubsidyModel gas price cap', () => {
+  // With zero tip/profit and tokenWeiPerEth=WAD, the subsidy is `totalGas * effectiveGasPrice`, and totalGas is
+  // identical across these quotes (same single context, funded recipient), so subsidy tracks the price directly.
+  const ctx = [withdrawCtx(R1)];
+  const nonBinding = DEFAULT_VOLATILE; // ceiling + maxPriorityFee both WAD
+
+  it('reimburses basefee in full plus a capped priority fee', async () => {
+    // tx price 10 exceeds basefee(3) + maxPriorityFee(2) = 5, and 5 is under the WAD ceiling.
+    const capped = model(funded, { gasPriceCeilingWei: WAD, maxPriorityFeeWei: 2n, tokenWeiPerEth: WAD });
+    const cappedQuote = await capped.quoteBatch(ctx, { gasPriceWei: 10n, baseFeeWei: 3n, allowingSkip: false });
+    const pricedAt5 = await model(funded, nonBinding).quoteBatch(ctx, {
+      gasPriceWei: 5n,
+      baseFeeWei: 0n,
+      allowingSkip: false,
+    });
+    const pricedAt10 = await model(funded, nonBinding).quoteBatch(ctx, {
+      gasPriceWei: 10n,
+      baseFeeWei: 0n,
+      allowingSkip: false,
+    });
+    expect(cappedQuote.subsidy).toBe(pricedAt5.subsidy);
+    expect(cappedQuote.subsidy).toBeLessThan(pricedAt10.subsidy);
+  });
+
+  it('never prices above the absolute gas-price ceiling even when basefee spikes', async () => {
+    // basefee(20) + maxPriorityFee(2) = 22 exceeds the ceiling of 8, so the ceiling binds.
+    const capped = model(funded, { gasPriceCeilingWei: 8n, maxPriorityFeeWei: 2n, tokenWeiPerEth: WAD });
+    const cappedQuote = await capped.quoteBatch(ctx, { gasPriceWei: 100n, baseFeeWei: 20n, allowingSkip: false });
+    const pricedAt8 = await model(funded, nonBinding).quoteBatch(ctx, {
+      gasPriceWei: 8n,
+      baseFeeWei: 0n,
+      allowingSkip: false,
+    });
+    expect(cappedQuote.subsidy).toBe(pricedAt8.subsidy);
   });
 });

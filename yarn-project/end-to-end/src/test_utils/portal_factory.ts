@@ -177,6 +177,7 @@ async function configureFixedProfitSubsidyManager(
     );
   }
   await send(manager.write.setGasPriceCeilingWei([gasPriceCeilingWei]));
+  await send(manager.write.setMaxPriorityFeeWei([gasPriceCeilingWei]));
   await send(manager.write.setTokenWeiPerEth([tokenWeiPerEth]));
 
   const config = { fixedProfitToken, maxSubsidyToken };

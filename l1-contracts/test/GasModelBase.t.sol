@@ -262,6 +262,7 @@ abstract contract GasModelBase is OxidePortalBase {
   function _measureColdStart() internal {
     vm.startPrank(OWNER);
     fpm.setGasPriceCeilingWei(100 gwei);
+    fpm.setMaxPriorityFeeWei(100 gwei);
     fpm.setTokenWeiPerEth(3000e18);
     // Lift the subsidy cap so the quote actually pays out; the per-selector gas model is untouched.
     fpm.setProcessorConfig(
@@ -703,6 +704,7 @@ abstract contract GasModelBase is OxidePortalBase {
       OxidePortalFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 0});
     vm.startPrank(OWNER);
     fpm.setGasPriceCeilingWei(10 gwei);
+    fpm.setMaxPriorityFeeWei(10 gwei);
     fpm.setTokenWeiPerEth(3000e18);
     // Configure every selector whose per-context quote branch is measured, so config SLOADs stay warm
     // and equal across the withdraw baseline and the refund-selector slopes.

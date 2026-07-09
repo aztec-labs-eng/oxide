@@ -56,6 +56,10 @@ export class OxidePortalFixedProfitSubsidyManagerContract {
     return this.manager.read.$gasPriceCeilingWei();
   }
 
+  getMaxPriorityFeeWei(): Promise<bigint> {
+    return this.manager.read.$maxPriorityFeeWei();
+  }
+
   getTokenWeiPerEth(): Promise<bigint> {
     return this.manager.read.$tokenWeiPerEth();
   }

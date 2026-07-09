@@ -121,6 +121,7 @@ export class ProfitableJobManager {
 
     const allowingSkip = this.options.transactionPolicy.allowSkip;
     const gasPriceWei = await this.options.priceOracle.getGasCost(1n);
+    const baseFeeWei = await this.options.priceOracle.getBaseFee();
 
     // The floors this batch will submit with — priced into the Pool call's calldata.
     const floors = { perOp: policy.minWithdrawalReward, batch: policy.minBatchReward };
@@ -132,7 +133,11 @@ export class ProfitableJobManager {
     ): Promise<{ totalGas: bigint; subsidy: bigint }> => {
       const poolGas = poolBatchGas(contexts, { allowingSkip, forProver: false, floors });
       const portalGas = await portalGasModel.batchGas(contexts, processData);
-      const { subsidyManagerGas, subsidy } = await subsidyModel.quoteBatch(contexts, { gasPriceWei, allowingSkip });
+      const { subsidyManagerGas, subsidy } = await subsidyModel.quoteBatch(contexts, {
+        gasPriceWei,
+        baseFeeWei,
+        allowingSkip,
+      });
       return { totalGas: poolGas + portalGas + subsidyManagerGas, subsidy };
     };
 
