@@ -29,9 +29,9 @@ export class SanctionsFilteringAdaptor implements PortalAdaptor {
 
   async buildProcessData(
     tx: TxRef,
-    withdrawalIndex: number,
+    message: DecodedMessage,
     portalContext: PortalContext,
   ): Promise<BuildProcessDataResult> {
-    return await this.adaptor.buildProcessData(tx, withdrawalIndex, portalContext);
+    return await this.adaptor.buildProcessData(tx, message, portalContext);
   }
 }
