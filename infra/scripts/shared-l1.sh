@@ -23,10 +23,11 @@
 # from the keystore. Nothing sensitive lands in shell history or on durable disk.
 #
 # Usage:
-#   scripts/shared-l1.sh --price-feed 0x… [--token-address 0x…] [--plan] [--force]
+#   scripts/shared-l1.sh [--token-address 0x…] [--price-feed 0x…] [--plan] [--force]
 #                        [--verify-only] [--no-verify] [--yes]
 #
-#     --price-feed     Chainlink ETH/USD aggregator on the env's chain (required for deploy/plan)
+#     --price-feed     override the built-in Chainlink ETH/USD address (only needed on chains
+#                      without one, e.g. a mock aggregator on a fresh local anvil)
 #     --token-address  existing ERC20 to publish as the bridge underlying, sanity-checked
 #                      (symbol/decimals). Required on prod (e.g. Liquity BOLD), rejected elsewhere
 #     --plan           dry run: report SSM state, build, run the guards + an in-memory
@@ -95,9 +96,8 @@ else
   DEPLOY_TOKEN=true
   [ -z "$TOKEN_ADDRESS" ] || die "--token-address is prod-only; '$ENV_NAME' deploys its own TestERC20."
 fi
+[ -z "$PRICE_FEED" ] || [[ "$PRICE_FEED" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--price-feed must be a 20-byte 0x address."
 if [ "$MODE" != "verify-only" ]; then
-  [ -n "$PRICE_FEED" ] || die "--price-feed 0x… is required (Chainlink ETH/USD; the portal deploy reads it from SSM)."
-  [[ "$PRICE_FEED" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--price-feed must be a 20-byte 0x address."
   if [ "$DEPLOY_TOKEN" = false ]; then
     [ -n "$TOKEN_ADDRESS" ] || die "--token-address 0x… is required on prod (the seeded bridge underlying, e.g. BOLD)."
     [[ "$TOKEN_ADDRESS" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--token-address must be a 20-byte 0x address."
@@ -267,6 +267,24 @@ if [ -z "$RPC_OVERRIDE" ]; then
   [ "$CHAIN_ID" = "$EXPECTED_CHAIN_ID" ] \
     || die "chain-id guard: RPC reports ${CHAIN_ID}, but ${CHAINID_PARAM}=${EXPECTED_CHAIN_ID}. Wrong RPC for ${ENV_NAME}."
 fi
+
+# ---------- Price feed ----------
+
+# One canonical Chainlink ETH/USD proxy per chain; --price-feed overrides for chains without one.
+if [ -z "$PRICE_FEED" ]; then
+  case "$CHAIN_ID" in
+    1)        PRICE_FEED="0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" ;;
+    11155111) PRICE_FEED="0x694AA1769357215DE4FAC081bf1f309aDC325306" ;;
+    *)        die "no built-in Chainlink ETH/USD feed for chain ${CHAIN_ID}; pass --price-feed 0x…" ;;
+  esac
+fi
+# SubsidyManager rejects a feed that doesn't answer; catch a wrong one before anything is published. A
+# fresh local anvil (RPC override) has no feed to answer, so only the env's real chain is checked.
+if [ -z "$RPC_OVERRIDE" ]; then
+  (cd "$L1_DIR" && cast call "$PRICE_FEED" 'latestRoundData()(uint80,int256,uint256,uint256,uint80)' --rpc-url l1 >/dev/null) \
+    || die "price feed ${PRICE_FEED} does not answer latestRoundData() on chain ${CHAIN_ID}."
+fi
+echo "Price feed: ${PRICE_FEED}"
 
 # ---------- Seeded-token sanity check (prod) ----------
 

@@ -212,9 +212,9 @@ describe('VersionState shared L1 token + price feed', () => {
     await expect(st.token()).rejects.toThrow(/shared-l1\.sh/);
   });
 
-  it('reads the price feed and points at shared-l1.sh --price-feed when missing', async () => {
+  it('reads the price feed and points at the shared L1 deploy when missing', async () => {
     const { st, ssm } = newState();
-    await expect(st.priceFeed()).rejects.toThrow(/--price-feed/);
+    await expect(st.priceFeed()).rejects.toThrow(/shared-l1\.sh/);
     ssm.seed(st.l1Param('price-feed'), '0xfeed');
     expect(await st.priceFeed()).toBe('0xfeed');
   });

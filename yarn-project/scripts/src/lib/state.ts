@@ -288,8 +288,8 @@ export class VersionState {
     const value = await this.getOptional(this.l1Param('price-feed'));
     if (!value) {
       throw new Error(
-        `missing shared handle ${this.l1Param('price-feed')} — seed it via infra/scripts/shared-l1.sh --price-feed 0x… ` +
-          '(or write the SSM parameter directly for an already-deployed env).',
+        `missing shared handle ${this.l1Param('price-feed')} — run the shared L1 deploy (infra/scripts/shared-l1.sh) ` +
+          'first (or write the SSM parameter directly for an already-deployed env).',
       );
     }
     return value;
