@@ -89,7 +89,7 @@ describe('stepsFor', () => {
       expect(stepsFor(profileFor(env))).toEqual([...STEPS]);
     }
   });
-  it('excludes the relayer + resolver-cutover steps on prod but keeps the registry publish', () => {
+  it('excludes the subsidy-funding, relayer and resolver-cutover steps on prod but keeps the registry publish', () => {
     expect(stepsFor(profileFor('prod'))).toEqual([
       'build',
       '01-l1',
@@ -97,7 +97,7 @@ describe('stepsFor', () => {
       '03-enclave',
       '04-register',
       '05-registry',
-      '08-smoke',
+      '09-smoke',
     ]);
   });
 });
@@ -115,7 +115,8 @@ describe('selectSteps', () => {
       '05-registry',
       '06-relayer',
       '07-resolver-cutover',
-      '08-smoke',
+      '08-fund-subsidies',
+      '09-smoke',
     ]);
   });
   it('runs from the start through --to (inclusive)', () => {
@@ -136,10 +137,11 @@ describe('selectSteps', () => {
   });
   it('runs the profile sequence on prod, skipping the excluded steps in ranges', () => {
     expect(selectSteps({ ...base }, prod)).toEqual(stepsFor(prod));
-    expect(selectSteps({ ...base, from: '05-registry' }, prod)).toEqual(['05-registry', '08-smoke']);
+    expect(selectSteps({ ...base, from: '05-registry' }, prod)).toEqual(['05-registry', '09-smoke']);
   });
   it('errors on an explicit --only / --from / --to naming a profile-excluded step', () => {
     expect(() => selectSteps({ ...base, only: '06-relayer' }, prod)).toThrow(/not part of the 'prod'/);
+    expect(() => selectSteps({ ...base, only: '08-fund-subsidies' }, prod)).toThrow(/not part of the 'prod'/);
     expect(() => selectSteps({ ...base, from: '07-resolver-cutover' }, prod)).toThrow(/not part of the 'prod'/);
     expect(() => selectSteps({ ...base, to: '06-relayer' }, prod)).toThrow(/not part of the 'prod'/);
   });

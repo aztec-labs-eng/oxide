@@ -155,6 +155,16 @@ ssm_get() { aws ssm get-parameter --name "$1" --query Parameter.Value --output t
 ssm_put() { aws ssm put-parameter --name "$1" --value "$2" --type String --overwrite >/dev/null; }
 sm_get()  { aws secretsmanager get-secret-value --secret-id "$1" --query SecretString --output text; }
 
+# Submit explorer verification for one contract. Soft-fails with a warning: a flaky explorer must
+# never abort the run (recover with --verify-only). Needs CHAIN_ID + ETHERSCAN_API_KEY set.
+verify_one() {
+  local addr="$1" contract="$2"
+  echo "== Verify ${contract} @ ${addr} =="
+  (cd "$L1_DIR" && forge verify-contract "$addr" "$contract" \
+    --chain "$CHAIN_ID" --rpc-url l1 --guess-constructor-args --watch) \
+    || echo "  WARNING: verification of ${contract} did not complete; re-run --verify-only."
+}
+
 # ---------- Read current SSM state ----------
 
 T="$(ssm_get "$TOKEN_PARAM")"
@@ -190,14 +200,6 @@ if [ "$MODE" = "verify-only" ]; then
   L1_RPC_URL="$(sm_get "$RPC_SECRET")"; export L1_RPC_URL
   ETHERSCAN_API_KEY="$(sm_get "$ETHERSCAN_SECRET")"; export ETHERSCAN_API_KEY
   CHAIN_ID="$(cd "$L1_DIR" && cast chain-id --rpc-url l1)"
-
-  verify_one() {
-    local addr="$1" contract="$2"
-    echo "== Verify ${contract} @ ${addr} =="
-    (cd "$L1_DIR" && forge verify-contract "$addr" "$contract" \
-      --chain "$CHAIN_ID" --rpc-url l1 --guess-constructor-args --watch) \
-      || echo "  WARNING: verification of ${contract} did not complete; re-run --verify-only."
-  }
 
   # The token is only ours to verify when this script deployed it.
   if [ "$DEPLOY_TOKEN" = true ]; then
@@ -334,7 +336,7 @@ if [ "$MODE" = "plan" ]; then
     --sig "deployVersionIndependentContracts()" --rpc-url l1 --sender "$DEPLOYER_ADDR")
   cat <<EOF
 
---plan: would broadcast + verify, then write:
+--plan: would broadcast, write these SSM handles, then submit explorer verification:
   ${TOKEN_PARAM}, ${CERT_PARAM}, ${VALIDATOR_PARAM}, ${PRICE_FEED_PARAM}
 No transactions sent, no SSM writes.
 EOF
@@ -349,23 +351,15 @@ if [ "$AUTO_YES" != "true" ]; then
   [ "$reply" = "$ENV_NAME" ] || die "aborted (got '${reply}')."
 fi
 
-# ---------- Broadcast (+ verify unless --no-verify) ----------
+# ---------- Broadcast ----------
 
 # --sender pins msg.sender to the deployer EOA so the token owner/minter is a real,
 # signable address (not forge's keyless default sender).
-if [ "$VERIFY" = true ]; then
-  echo "== Broadcast + verify =="
-  (cd "$L1_DIR" && OXIDE_DEPLOY_TOKEN="$DEPLOY_TOKEN" forge script script/DeployOxide.s.sol:DeployOxide \
-    --sig "deployVersionIndependentContracts()" \
-    --rpc-url l1 --keystore "$KS_FILE" --password-file "$WORKDIR/pw" \
-    --sender "$DEPLOYER_ADDR" --broadcast --verify)
-else
-  echo "== Broadcast (no verify) =="
-  (cd "$L1_DIR" && OXIDE_DEPLOY_TOKEN="$DEPLOY_TOKEN" forge script script/DeployOxide.s.sol:DeployOxide \
-    --sig "deployVersionIndependentContracts()" \
-    --rpc-url l1 --keystore "$KS_FILE" --password-file "$WORKDIR/pw" \
-    --sender "$DEPLOYER_ADDR" --broadcast)
-fi
+echo "== Broadcast =="
+(cd "$L1_DIR" && OXIDE_DEPLOY_TOKEN="$DEPLOY_TOKEN" forge script script/DeployOxide.s.sol:DeployOxide \
+  --sig "deployVersionIndependentContracts()" \
+  --rpc-url l1 --keystore "$KS_FILE" --password-file "$WORKDIR/pw" \
+  --sender "$DEPLOYER_ADDR" --broadcast)
 
 # ---------- Capture deployed addresses from the broadcast record ----------
 
@@ -402,6 +396,16 @@ fi
 ssm_put "$CERT_PARAM" "$C"
 ssm_put "$VALIDATOR_PARAM" "$V"
 ssm_put "$PRICE_FEED_PARAM" "$PRICE_FEED"
+
+# ---------- Verify (after publish: a flaky explorer must not lose the SSM record) ----------
+
+if [ "$VERIFY" = true ]; then
+  if [ "$DEPLOY_TOKEN" = true ]; then
+    verify_one "$T" "$TOKEN_CONTRACT"
+  fi
+  verify_one "$C" "$CERT_CONTRACT"
+  verify_one "$V" "$VALIDATOR_CONTRACT"
+fi
 
 cat <<EOF
 

@@ -151,7 +151,7 @@ export async function run(opts?: StepOpts): Promise<void> {
     if (held < amount) {
       throw new Error(
         `deployer ${l1Client.account.address} holds ${held} of the seeded token ${tokenAddr} but the smoke ` +
-          `deposit needs ${amount}. Fund it out of band and re-run 08-smoke.`,
+          `deposit needs ${amount}. Fund it out of band and re-run 09-smoke.`,
       );
     }
     console.log(`  Seeded token balance OK: ${held} (need ${amount}).`);
