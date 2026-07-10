@@ -3,14 +3,14 @@ import { describe, expect, it } from '@jest/globals';
 import { type DeployEnv, isAwsEnv, parseEnvFlag, requireDeployEnv } from './aws_env.js';
 
 describe('requireDeployEnv', () => {
-  it('accepts every supported env, including staging', () => {
-    for (const env of ['local', 'dev', 'staging'] as DeployEnv[]) {
+  it('accepts every supported env, including prod', () => {
+    for (const env of ['local', 'dev', 'staging', 'prod'] as DeployEnv[]) {
       expect(requireDeployEnv(env)).toBe(env);
     }
   });
-  it('rejects prod and unknown values', () => {
-    expect(() => requireDeployEnv('prod')).toThrow(/not supported/);
+  it('rejects unknown values', () => {
     expect(() => requireDeployEnv('bogus')).toThrow(/not supported/);
+    expect(() => requireDeployEnv('production')).toThrow(/not supported/);
   });
 });
 
@@ -27,6 +27,7 @@ describe('isAwsEnv', () => {
   it('is true for every AWS-backed env', () => {
     expect(isAwsEnv('dev')).toBe(true);
     expect(isAwsEnv('staging')).toBe(true);
+    expect(isAwsEnv('prod')).toBe(true);
   });
   it('is false only for local', () => {
     expect(isAwsEnv('local')).toBe(false);

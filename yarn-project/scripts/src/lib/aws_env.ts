@@ -1,3 +1,4 @@
+import { profileFor } from './env_profile.js';
 import { type CachedL2Operator, type DeployEnv, type VersionDeployment, VersionState } from './state.js';
 
 /**
@@ -6,34 +7,28 @@ import { type CachedL2Operator, type DeployEnv, type VersionDeployment, VersionS
  * {@link VersionState} (state.ts) — this module is the thin shim that pours one version's state into
  * `process.env` for the steps that read their config that way.
  *
- * `local` is the default (config from `dotenv/config` + `scripts/.env`); `dev` and `staging` pull
- * every input from AWS under their own `/oxide/<env>/…` scope. `prod` is rejected so
- * a half-finished env mode can't reach a real deploy by accident.
+ * `local` is the default (config from `dotenv/config` + `scripts/.env`); `dev`, `staging`, and
+ * `prod` pull every input from AWS under their own `/oxide/<env>/…` scope. Behavior differences
+ * between the envs live in the {@link profileFor} capability table, not in env literals here.
  */
 
 export type { CachedL2Operator, DeployEnv, VersionDeployment };
 
-const SUPPORTED_ENVS: readonly DeployEnv[] = ['local', 'dev', 'staging'];
+const SUPPORTED_ENVS: readonly DeployEnv[] = ['local', 'dev', 'staging', 'prod'];
 
-/**
- * Validate a bare env value against the supported whitelist. Throws on any unknown value —
- * including `prod`.
- */
+/** Validate a bare env value against the supported whitelist. Throws on any unknown value. */
 export function requireDeployEnv(value: string): DeployEnv {
   if (!SUPPORTED_ENVS.includes(value as DeployEnv)) {
-    throw new Error(
-      `env '${value}' not supported. Supported: ${SUPPORTED_ENVS.join(', ')}. ` +
-        'Prod must be added behind its own code path.',
-    );
+    throw new Error(`env '${value}' not supported. Supported: ${SUPPORTED_ENVS.join(', ')}.`);
   }
   return value as DeployEnv;
 }
 
 /**
- * True for every AWS-backed env (`dev`, `staging`) — anything that pulls its config from
+ * True for every AWS-backed env (`dev`, `staging`, `prod`) — anything that pulls its config from
  * `/oxide/<env>/…` SSM + Secrets rather than from local dotenv; `local` is the only env it returns
  * false for. Use this for the "is this an AWS deploy?" branch instead of enumerating env literals so
- * a newly added AWS env (and `staging`) is never accidentally omitted. Returns a plain boolean, not
+ * a newly added AWS env is never accidentally omitted. Returns a plain boolean, not
  * a type guard, so the defensive `else if (env !== 'local')` arms downstream still type-check.
  */
 export function isAwsEnv(env: DeployEnv): boolean {
@@ -74,7 +69,8 @@ export function parseStringFlag(argv: readonly string[], name: string): string |
 /**
  * Per-env config resolved for the hydrate. `l1RpcUrl` comes from Secrets Manager (it embeds an API
  * key); the rest come from version-scoped SSM. The rollup-version pin gets refreshed when Aztec
- * testnet resets (an empty string means "track live").
+ * testnet resets (an empty string means "track live"). `l2SponsoredFpcAddress` is empty on
+ * fee-juice envs, which seed no sponsored FPC.
  */
 export interface DevConfig {
   l1ChainId: string;
@@ -96,10 +92,12 @@ export interface DevConfig {
  */
 export async function hydrateProcessEnvFor(env: DeployEnv, version: string): Promise<DevConfig> {
   const st = VersionState.forEnv(env, version);
+  const profile = profileFor(env);
 
   const [l2NodeUrl, l2SponsoredFpcAddress, l1ChainId, l2RollupVersion, l1RpcUrl, deployerKey] = await Promise.all([
     st.aztecNodeUrl(),
-    st.sponsoredFpc(),
+    // Fee-juice envs seed no sponsored FPC; reading it would throw on the missing parameter.
+    profile.feePayment === 'sponsored' ? st.sponsoredFpc() : Promise.resolve(''),
     st.chainId(),
     st.rollupVersionPin(),
     st.l1RpcUrl(),
@@ -111,7 +109,9 @@ export async function hydrateProcessEnvFor(env: DeployEnv, version: string): Pro
   // against staged AWS state without putting a real key on disk.
   setIfUnset('ETHEREUM_HOST', config.l1RpcUrl);
   setIfUnset('AZTEC_NODE_URL', config.l2NodeUrl);
-  setIfUnset('SPONSORED_FPC_ADDRESS', config.l2SponsoredFpcAddress);
+  if (config.l2SponsoredFpcAddress) {
+    setIfUnset('SPONSORED_FPC_ADDRESS', config.l2SponsoredFpcAddress);
+  }
   setIfUnset('L1_PRIVATE_KEY', deployerKey);
   setIfUnset('L1_CHAIN_ID', config.l1ChainId);
 
@@ -121,7 +121,7 @@ export async function hydrateProcessEnvFor(env: DeployEnv, version: string): Pro
     st.getPortal(),
     st.getL2Token(),
     st.getEnclaveUrl(),
-    st.optionalL1('test-token-address'),
+    st.token().catch(() => undefined),
     st.optionalL1('nitro-validator'),
   ]);
   if (portal) {

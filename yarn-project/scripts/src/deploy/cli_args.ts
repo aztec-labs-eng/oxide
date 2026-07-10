@@ -1,4 +1,5 @@
 import { type DeployEnv, parseStringFlag } from '../lib/aws_env.js';
+import type { EnvProfile } from '../lib/env_profile.js';
 
 /**
  * Pure argument parsing for the per-version deploy orchestrator (`deploy/deploy`). Kept free of the
@@ -29,6 +30,20 @@ export const STEPS = [
   '08-smoke',
 ] as const;
 export type Step = (typeof STEPS)[number];
+
+/** The step sequence an env's profile runs: envs without first-party services skip the relayer
+ *  host and the resolver cutover; the registry publish stays (third parties need the discovery doc). */
+export function stepsFor(profile: EnvProfile): Step[] {
+  return STEPS.filter(s => {
+    if (s === '06-relayer') {
+      return profile.requiresRelayer;
+    }
+    if (s === '07-resolver-cutover') {
+      return profile.stagesServices;
+    }
+    return true;
+  });
+}
 
 function requireFlag(args: readonly string[], name: string): string {
   const v = parseStringFlag(args, name);
@@ -81,8 +96,18 @@ export function parseDeployArgs(args: readonly string[]): DeployArgs {
   };
 }
 
-/** Resolve the ordered step list a {@link DeployArgs} selects. */
-export function selectSteps(a: DeployArgs): Step[] {
+/** Resolve the ordered step list a {@link DeployArgs} selects, within the profile's sequence.
+ *  Explicitly naming a step the profile excludes is an error, not a silent skip. */
+export function selectSteps(a: DeployArgs, profile: EnvProfile): Step[] {
+  const steps = stepsFor(profile);
+  const check = (step: Step | undefined, flag: string): void => {
+    if (step && !steps.includes(step)) {
+      throw new Error(`--${flag} '${step}' is not part of the '${profile.env}' step sequence (${steps.join(', ')}).`);
+    }
+  };
+  check(a.only, 'only');
+  check(a.from, 'from');
+  check(a.to, 'to');
   if (a.plan) {
     // --plan only covers the steps with a real dry-run (build + L1 + L2).
     return ['build', '01-l1', '02-l2'];
@@ -90,9 +115,9 @@ export function selectSteps(a: DeployArgs): Step[] {
   if (a.only) {
     return [a.only];
   }
-  const start = a.from ? STEPS.indexOf(a.from) : 0;
-  const end = a.to ? STEPS.indexOf(a.to) : STEPS.length - 1;
-  return STEPS.slice(start, end + 1);
+  const start = a.from ? steps.indexOf(a.from) : 0;
+  const end = a.to ? steps.indexOf(a.to) : steps.length - 1;
+  return steps.slice(start, end + 1);
 }
 
 // ── seed ────────────────────────────────────────────────────────────────────
@@ -101,9 +126,10 @@ export interface SeedArgs {
   version: string;
   aztecNodeUrl?: string;
   sponsoredFpc?: string;
-  priceFeed?: string;
   rollupVersion?: string;
   relayerKey?: string;
+  /** Fee-juice bridge amount (base units) for fee-juice envs. */
+  feeJuiceAmount?: string;
   plan: boolean;
   force: boolean;
 }
@@ -113,9 +139,9 @@ export function parseSeedArgs(args: readonly string[]): SeedArgs {
     version: requireVersionLabel(requireFlag(args, 'version')),
     aztecNodeUrl: parseStringFlag(args, 'aztec-node-url'),
     sponsoredFpc: parseStringFlag(args, 'sponsored-fpc'),
-    priceFeed: parseStringFlag(args, 'price-feed'),
     rollupVersion: parseStringFlag(args, 'rollup-version'),
     relayerKey: parseStringFlag(args, 'relayer-key'),
+    feeJuiceAmount: parseStringFlag(args, 'fee-juice-amount'),
     plan: args.includes('--plan'),
     force: args.includes('--force'),
   };

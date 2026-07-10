@@ -3,13 +3,15 @@
 # Deploy the shared, version-independent L1 contracts once per account and publish
 # their addresses to SSM, where every oxide version's per-version deploy reads them:
 #
-#   /oxide/<env>/l1/test-token-address   TestERC20       (bridge underlying)
+#   /oxide/<env>/l1/token-address        bridge underlying (deployed TestERC20, or --token-address on prod)
+#   /oxide/<env>/l1/test-token-address   legacy alias of token-address, still written on test envs
 #   /oxide/<env>/l1/cert-manager         CertManager     (AWS Nitro root)
 #   /oxide/<env>/l1/nitro-validator      NitroValidator
+#   /oxide/<env>/l1/price-feed           Chainlink ETH/USD feed (SubsidyManager input)
 #
 # Like the bootstrap, this is a hand-run, run-once-and-rarely operation: it
 # broadcasts real L1 transactions from the funded deployer EOA and verifies the
-# deployed source on the block explorer. It is idempotent on the three SSM handles
+# deployed source on the block explorer. It is idempotent on the SSM handles
 # above — re-running once they exist is a no-op unless you pass --force.
 #
 # Secret handling: the deployer key, the L1 RPC URL (carries a provider API key),
@@ -21,17 +23,22 @@
 # from the keystore. Nothing sensitive lands in shell history or on durable disk.
 #
 # Usage:
-#   scripts/shared-l1.sh [--plan] [--force] [--verify-only] [--no-verify] [--yes]
+#   scripts/shared-l1.sh [--token-address 0x…] [--price-feed 0x…] [--plan] [--force]
+#                        [--verify-only] [--no-verify] [--yes]
 #
-#     --plan         dry run: report SSM state, build, run the guards + an in-memory
-#                    simulation, print what would be written — no broadcast, no writes
-#     --force        deploy even if the four SSM handles already exist
-#     --verify-only  re-submit explorer verification for the addresses already in SSM
-#                    (recovery when a broadcast succeeded but a verify call flaked)
-#     --no-verify    skip explorer source verification and its Etherscan-key requirement.
-#                    Pair with the L1_RPC override for a local-anvil deploy: a dev chain
-#                    has no block explorer to verify against and no Secrets-Manager RPC.
-#     --yes          skip the typed confirmation before broadcasting
+#     --price-feed     override the built-in Chainlink ETH/USD address (only needed on chains
+#                      without one, e.g. a mock aggregator on a fresh local anvil)
+#     --token-address  existing ERC20 to publish as the bridge underlying, sanity-checked
+#                      (symbol/decimals). Required on prod (e.g. Liquity BOLD), rejected elsewhere
+#     --plan           dry run: report SSM state, build, run the guards + an in-memory
+#                      simulation, print what would be written — no broadcast, no writes
+#     --force          deploy even if the SSM handles already exist
+#     --verify-only    re-submit explorer verification for the addresses already in SSM
+#                      (recovery when a broadcast succeeded but a verify call flaked)
+#     --no-verify      skip explorer source verification and its Etherscan-key requirement.
+#                      Pair with the L1_RPC override for a local-anvil deploy: a dev chain
+#                      has no block explorer to verify against and no Secrets-Manager RPC.
+#     --yes            skip the typed confirmation before broadcasting
 #
 # Environment overrides:
 #   ENV_NAME      env to deploy (selects bootstrap/envs/<env>.tfvars)  (default: dev)
@@ -66,16 +73,36 @@ build_all() {
   "$L1_DIR/bootstrap.sh"
 }
 
-for arg in "$@"; do
-  case "$arg" in
-    --plan)        MODE=plan ;;
-    --verify-only) MODE=verify-only ;;
-    --no-verify)   VERIFY=false ;;
-    --force)       FORCE=true ;;
-    --yes)         AUTO_YES=true ;;
-    *)             die "unknown argument: $arg (see header for usage)" ;;
+TOKEN_ADDRESS=""
+PRICE_FEED=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --plan)          MODE=plan ;;
+    --verify-only)   MODE=verify-only ;;
+    --no-verify)     VERIFY=false ;;
+    --force)         FORCE=true ;;
+    --yes)           AUTO_YES=true ;;
+    --token-address) TOKEN_ADDRESS="${2:-}"; shift ;;
+    --price-feed)    PRICE_FEED="${2:-}"; shift ;;
+    *)               die "unknown argument: $1 (see header for usage)" ;;
   esac
+  shift
 done
+
+# prod binds to a seeded mainnet ERC20; every other env deploys its own TestERC20.
+if [ "$ENV_NAME" = "prod" ]; then
+  DEPLOY_TOKEN=false
+else
+  DEPLOY_TOKEN=true
+  [ -z "$TOKEN_ADDRESS" ] || die "--token-address is prod-only; '$ENV_NAME' deploys its own TestERC20."
+fi
+[ -z "$PRICE_FEED" ] || [[ "$PRICE_FEED" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--price-feed must be a 20-byte 0x address."
+if [ "$MODE" != "verify-only" ]; then
+  if [ "$DEPLOY_TOKEN" = false ]; then
+    [ -n "$TOKEN_ADDRESS" ] || die "--token-address 0x… is required on prod (the seeded bridge underlying, e.g. BOLD)."
+    [[ "$TOKEN_ADDRESS" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "--token-address must be a 20-byte 0x address."
+  fi
+fi
 
 TFVARS="$INFRA_DIR/bootstrap/envs/${ENV_NAME}.tfvars"
 
@@ -106,9 +133,11 @@ ACTUAL_ACCOUNT="$(aws sts get-caller-identity --query Account --output text 2>/d
 # ---------- Names ----------
 
 L1="/oxide/${ENV_NAME}/l1"
-TOKEN_PARAM="$L1/test-token-address"
+TOKEN_PARAM="$L1/token-address"
+LEGACY_TOKEN_PARAM="$L1/test-token-address"
 CERT_PARAM="$L1/cert-manager"
 VALIDATOR_PARAM="$L1/nitro-validator"
+PRICE_FEED_PARAM="$L1/price-feed"
 CHAINID_PARAM="$L1/chain-id"
 
 KEY_SECRET="oxide/${ENV_NAME}/portal-deployer-key"
@@ -129,11 +158,13 @@ sm_get()  { aws secretsmanager get-secret-value --secret-id "$1" --query SecretS
 # ---------- Read current SSM state ----------
 
 T="$(ssm_get "$TOKEN_PARAM")"
+[ -n "$T" ] || T="$(ssm_get "$LEGACY_TOKEN_PARAM")"
 C="$(ssm_get "$CERT_PARAM")"
 V="$(ssm_get "$VALIDATOR_PARAM")"
+P="$(ssm_get "$PRICE_FEED_PARAM")"
 
 present=0
-for x in "$T" "$C" "$V"; do [ -n "$x" ] && present=$((present + 1)); done
+for x in "$T" "$C" "$V" "$P"; do [ -n "$x" ] && present=$((present + 1)); done
 
 cat <<EOF
 
@@ -142,7 +173,7 @@ oxide shared L1 deploy
   account  : ${ACTUAL_ACCOUNT}
   region   : ${REGION}
   mode     : ${MODE}$( [ "$FORCE" = true ] && echo "  (--force)" )
-  on-chain : ${present}/3 SSM handles already set
+  on-chain : ${present}/4 SSM handles already set
 
 EOF
 
@@ -151,7 +182,7 @@ EOF
 # =============================================================================
 
 if [ "$MODE" = "verify-only" ]; then
-  [ "$present" -eq 3 ] || die "verify-only needs all three ${L1}/* handles set; found ${present}/3."
+  [ -n "$C" ] && [ -n "$V" ] || die "verify-only needs ${CERT_PARAM} + ${VALIDATOR_PARAM} set."
 
   echo "== Build (verification needs local artifacts) =="
   build_all
@@ -168,7 +199,11 @@ if [ "$MODE" = "verify-only" ]; then
       || echo "  WARNING: verification of ${contract} did not complete; re-run --verify-only."
   }
 
-  verify_one "$T" "$TOKEN_CONTRACT"
+  # The token is only ours to verify when this script deployed it.
+  if [ "$DEPLOY_TOKEN" = true ]; then
+    [ -n "$T" ] || die "verify-only needs ${TOKEN_PARAM} set."
+    verify_one "$T" "$TOKEN_CONTRACT"
+  fi
   verify_one "$C" "$CERT_CONTRACT"
   verify_one "$V" "$VALIDATOR_CONTRACT"
   echo
@@ -180,19 +215,20 @@ fi
 #  Idempotency gate (deploy / plan)
 # =============================================================================
 
-if [ "$present" -eq 3 ] && [ "$FORCE" != true ]; then
+if [ "$present" -eq 4 ] && [ "$FORCE" != true ]; then
   cat <<EOF
-All three shared L1 handles are already set — nothing to do.
-  ${TOKEN_PARAM}      = ${T}
-  ${CERT_PARAM}       = ${C}
-  ${VALIDATOR_PARAM}  = ${V}
+All four shared L1 handles are already set — nothing to do.
+  ${TOKEN_PARAM}       = ${T}
+  ${CERT_PARAM}        = ${C}
+  ${VALIDATOR_PARAM}   = ${V}
+  ${PRICE_FEED_PARAM}  = ${P}
 
 Re-deploy with --force, or re-verify source with --verify-only.
 EOF
   exit 0
 fi
-if [ "$present" -ne 0 ] && [ "$present" -ne 3 ] && [ "$FORCE" != true ]; then
-  die "partial state: ${present}/3 ${L1}/* handles set. Resolve by hand (clear the stale ones or pass --force); refusing to half-deploy."
+if [ "$present" -ne 0 ] && [ "$present" -ne 4 ] && [ "$FORCE" != true ]; then
+  die "partial state: ${present}/4 ${L1}/* handles set. Resolve by hand (clear the stale ones or pass --force); refusing to half-deploy."
 fi
 
 # ---------- Build ----------
@@ -232,6 +268,35 @@ if [ -z "$RPC_OVERRIDE" ]; then
     || die "chain-id guard: RPC reports ${CHAIN_ID}, but ${CHAINID_PARAM}=${EXPECTED_CHAIN_ID}. Wrong RPC for ${ENV_NAME}."
 fi
 
+# ---------- Price feed ----------
+
+# One canonical Chainlink ETH/USD proxy per chain; --price-feed overrides for chains without one.
+if [ -z "$PRICE_FEED" ]; then
+  case "$CHAIN_ID" in
+    1)        PRICE_FEED="0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" ;;
+    11155111) PRICE_FEED="0x694AA1769357215DE4FAC081bf1f309aDC325306" ;;
+    *)        die "no built-in Chainlink ETH/USD feed for chain ${CHAIN_ID}; pass --price-feed 0x…" ;;
+  esac
+fi
+# SubsidyManager rejects a feed that doesn't answer; catch a wrong one before anything is published. A
+# fresh local anvil (RPC override) has no feed to answer, so only the env's real chain is checked.
+if [ -z "$RPC_OVERRIDE" ]; then
+  (cd "$L1_DIR" && cast call "$PRICE_FEED" 'latestRoundData()(uint80,int256,uint256,uint256,uint80)' --rpc-url l1 >/dev/null) \
+    || die "price feed ${PRICE_FEED} does not answer latestRoundData() on chain ${CHAIN_ID}."
+fi
+echo "Price feed: ${PRICE_FEED}"
+
+# ---------- Seeded-token sanity check (prod) ----------
+
+# Catch a mistyped --token-address before anything is published: the address must answer as an ERC20.
+if [ "$DEPLOY_TOKEN" = false ]; then
+  TOKEN_SYMBOL="$(cd "$L1_DIR" && cast call "$TOKEN_ADDRESS" 'symbol()(string)' --rpc-url l1)" \
+    || die "--token-address ${TOKEN_ADDRESS} does not answer symbol() on chain ${CHAIN_ID}."
+  TOKEN_DECIMALS="$(cd "$L1_DIR" && cast call "$TOKEN_ADDRESS" 'decimals()(uint8)' --rpc-url l1)" \
+    || die "--token-address ${TOKEN_ADDRESS} does not answer decimals() on chain ${CHAIN_ID}."
+  echo "Seeded token: ${TOKEN_ADDRESS} (symbol=${TOKEN_SYMBOL}, decimals=${TOKEN_DECIMALS})"
+fi
+
 # ---------- Import deployer key into an ephemeral keystore ----------
 
 WORKDIR="$(mktemp -d)"; chmod 700 "$WORKDIR"
@@ -265,12 +330,12 @@ EOF
 if [ "$MODE" = "plan" ]; then
   echo
   echo "== Simulation (fork ${CHAIN_ID}, no broadcast) =="
-  (cd "$L1_DIR" && forge script script/DeployOxide.s.sol:DeployOxide --sig "deployVersionIndependentContracts()" \
-    --rpc-url l1 --sender "$DEPLOYER_ADDR")
+  (cd "$L1_DIR" && OXIDE_DEPLOY_TOKEN="$DEPLOY_TOKEN" forge script script/DeployOxide.s.sol:DeployOxide \
+    --sig "deployVersionIndependentContracts()" --rpc-url l1 --sender "$DEPLOYER_ADDR")
   cat <<EOF
 
 --plan: would broadcast + verify, then write:
-  ${TOKEN_PARAM}, ${CERT_PARAM}, ${VALIDATOR_PARAM}
+  ${TOKEN_PARAM}, ${CERT_PARAM}, ${VALIDATOR_PARAM}, ${PRICE_FEED_PARAM}
 No transactions sent, no SSM writes.
 EOF
   exit 0
@@ -290,12 +355,14 @@ fi
 # signable address (not forge's keyless default sender).
 if [ "$VERIFY" = true ]; then
   echo "== Broadcast + verify =="
-  (cd "$L1_DIR" && forge script script/DeployOxide.s.sol:DeployOxide --sig "deployVersionIndependentContracts()" \
+  (cd "$L1_DIR" && OXIDE_DEPLOY_TOKEN="$DEPLOY_TOKEN" forge script script/DeployOxide.s.sol:DeployOxide \
+    --sig "deployVersionIndependentContracts()" \
     --rpc-url l1 --keystore "$KS_FILE" --password-file "$WORKDIR/pw" \
     --sender "$DEPLOYER_ADDR" --broadcast --verify)
 else
   echo "== Broadcast (no verify) =="
-  (cd "$L1_DIR" && forge script script/DeployOxide.s.sol:DeployOxide --sig "deployVersionIndependentContracts()" \
+  (cd "$L1_DIR" && OXIDE_DEPLOY_TOKEN="$DEPLOY_TOKEN" forge script script/DeployOxide.s.sol:DeployOxide \
+    --sig "deployVersionIndependentContracts()" \
     --rpc-url l1 --keystore "$KS_FILE" --password-file "$WORKDIR/pw" \
     --sender "$DEPLOYER_ADDR" --broadcast)
 fi
@@ -315,7 +382,12 @@ while IFS=$'\t' read -r name addr; do
   esac
 done < <(jq -r '.transactions[] | select(.transactionType=="CREATE") | [.contractName, .contractAddress] | @tsv' "$RUN_LATEST")
 
-for pair in "TestERC20:$T" "CertManager:$C" "NitroValidator:$V"; do
+# A seeded token never appears in the broadcast record — publish the checked --token-address.
+if [ "$DEPLOY_TOKEN" = false ]; then
+  T="$TOKEN_ADDRESS"
+fi
+
+for pair in "token:$T" "CertManager:$C" "NitroValidator:$V"; do
   [ -n "${pair#*:}" ] || die "could not read ${pair%%:*} address from ${RUN_LATEST}."
 done
 
@@ -323,15 +395,21 @@ done
 
 echo "== Publish to SSM =="
 ssm_put "$TOKEN_PARAM" "$T"
+if [ "$DEPLOY_TOKEN" = true ]; then
+  # Legacy alias older tooling still reads.
+  ssm_put "$LEGACY_TOKEN_PARAM" "$T"
+fi
 ssm_put "$CERT_PARAM" "$C"
 ssm_put "$VALIDATOR_PARAM" "$V"
+ssm_put "$PRICE_FEED_PARAM" "$PRICE_FEED"
 
 cat <<EOF
 
 Shared L1 deploy complete for '${ENV_NAME}'.
-  ${TOKEN_PARAM}      = ${T}
-  ${CERT_PARAM}       = ${C}
-  ${VALIDATOR_PARAM}  = ${V}
+  ${TOKEN_PARAM}       = ${T}
+  ${CERT_PARAM}        = ${C}
+  ${VALIDATOR_PARAM}   = ${V}
+  ${PRICE_FEED_PARAM}  = ${PRICE_FEED}
 
 The per-version deploy in oxide now resolves these from SSM. If a verify call
 flaked above, re-run with --verify-only. To seed TST for a smoke deposit, mint

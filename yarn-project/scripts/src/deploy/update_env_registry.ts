@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
+import { profileFor } from '../lib/env_profile.js';
 import {
   type DeploymentEntry,
   loadValidator,
@@ -54,7 +55,7 @@ function gitHead(): string {
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   if (!isAwsEnv(env)) {
-    throw new Error(`update_env_registry: requires an AWS env (dev/staging), got --env ${env}.`);
+    throw new Error(`update_env_registry: requires an AWS env (dev/staging/prod), got --env ${env}.`);
   }
   const version = opts?.version ?? requireFlag('version');
   const state = VersionState.forEnv(env, version);
@@ -72,7 +73,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     parseStringFlag(process.argv, 'unprocessed-deposit-refund-vk-sha256') ?? vkSha256('unprocessed_deposit_refund');
 
   // The bulk of the entry is the on-chain tuple, read back from version SSM; the rest is provenance.
-  const tuple = await state.readDeployment();
+  // Envs without a first-party relayer publish no relayerAddress (third-party relayers bring their own).
+  const tuple = await state.readDeployment({ requireRelayer: profileFor(env).requiresRelayer });
   const entry: DeploymentEntry = {
     version,
     gitSha,

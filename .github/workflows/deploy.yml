@@ -18,6 +18,7 @@ on:
         description: "Target env (selects the GitHub Environment + /oxide/<env>/* state)"
         required: true
         type: choice
+        # prod is not offered here: mainnet deploys are laptop-only.
         options:
           - dev
           - staging

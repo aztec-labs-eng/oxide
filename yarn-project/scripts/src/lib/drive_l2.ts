@@ -1,5 +1,5 @@
 import { NO_FROM } from '@aztec/aztec.js/account';
-import type { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
+import type { FeePaymentMethod } from '@aztec/aztec.js/fee';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { EmbeddedWallet } from '@aztec/wallets/embedded';
@@ -32,7 +32,7 @@ export interface DriveBlocksOptions {
 export async function driveBlocks(
   node: AztecNode,
   wallet: EmbeddedWallet,
-  paymentMethod: SponsoredFeePaymentMethod,
+  paymentMethod: FeePaymentMethod,
   opts: DriveBlocksOptions = {},
 ): Promise<number> {
   const maxBlocks = opts.maxBlocks ?? 24;

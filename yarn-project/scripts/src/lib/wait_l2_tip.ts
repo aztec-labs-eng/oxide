@@ -1,4 +1,4 @@
-import type { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
+import type { FeePaymentMethod } from '@aztec/aztec.js/fee';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { EmbeddedWallet } from '@aztec/wallets/embedded';
 
@@ -22,13 +22,23 @@ import { driveBlocks } from './drive_l2.js';
 export async function driveUntilL2Tip(
   node: AztecNode,
   wallet: EmbeddedWallet,
-  paymentMethod: SponsoredFeePaymentMethod,
+  paymentMethod: FeePaymentMethod | undefined,
   targetBlock: number,
   opts: { maxBlocks?: number; timeoutSeconds?: number } = {},
 ): Promise<void> {
   const maxBlocks = opts.maxBlocks ?? 24;
   const timeoutSeconds = opts.timeoutSeconds ?? 30 * 60;
 
+  if (!paymentMethod) {
+    // Filler deploys need a fee payer; without one this waiter cannot advance the chain itself.
+    if ((await node.getBlockNumber()) >= targetBlock) {
+      return;
+    }
+    throw new Error(
+      `L2 tip is behind block ${targetBlock} and no fee payment method is available to self-drive filler ` +
+        'blocks (fee-juice envs do not self-drive). Wait for the live network to advance and re-run.',
+    );
+  }
   await driveBlocks(node, wallet, paymentMethod, {
     until: async () => (await node.getBlockNumber()) >= targetBlock,
     maxBlocks,

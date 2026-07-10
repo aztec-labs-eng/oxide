@@ -1,10 +1,13 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
 
+import { TestERC20Abi } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 
 import { hydrateProcessEnvFor, isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
+import { tokenAddress } from '../lib/env.js';
+import { profileFor } from '../lib/env_profile.js';
 import { expectL1Success } from '../lib/l1_tx.js';
 import { getOrCreateAccount, setupContext } from '../lib/setup.js';
 import { VersionState } from '../lib/state.js';
@@ -12,9 +15,10 @@ import type { StepOpts } from './cli_args.js';
 
 /**
  * The L2 half of the per-version deploy. Deploys this version's L2 `OxideToken` (bound to the
- * already-deployed L1 portal) and runs `portal.initialize(l2Token)`, then deploys the L2 `SIPABroadcaster`
- * the resolver-service broadcasts funded SIPAs through. Both go over a sponsored fee. The L1 tuple is
- * deployed in forge by the 01-l1 step.
+ * already-deployed L1 portal, mirroring the L1 underlying's name/symbol/decimals) and runs
+ * `portal.initialize(l2Token)`, then deploys the L2 `SIPABroadcaster` the resolver-service
+ * broadcasts funded SIPAs through. Fees follow the env profile (sponsored FPC, or the sender's
+ * bridged fee-juice balance). The L1 tuple is deployed in forge by the 01-l1 step.
  *
  * Token and SIPABroadcaster are gated independently (`l2-token` / `l2-sipa-broadcaster` in version SSM), so a
  * re-run only deploys what's missing — `portal.initialize` is one-shot, so the token half must not
@@ -73,11 +77,15 @@ export async function run(opts?: StepOpts): Promise<void> {
 
   // `portal: true` only when deploying the token (initialize needs the portal handle); the SIPABroadcaster
   // deploy needs neither the portal nor the token.
-  const ctx = await setupContext({ l1: true, portal: needToken });
+  const profile = profileFor(env);
+  const ctx = await setupContext({ l1: true, portal: needToken, feePayment: profile.feePayment });
   console.log(`L1 sender: ${ctx.l1Client.account.address}`);
 
-  console.log('Loading or deploying L2 deployer alias...');
-  const deployer = await getOrCreateAccount('deployer', ctx.wallet, ctx.paymentMethod);
+  // Fee-juice envs send every L2 tx from the version's funded `operator-<version>` account;
+  // sponsored envs keep the long-lived `deployer` alias.
+  const senderAlias = profile.feePayment === 'fee-juice' ? `operator-${version}` : 'deployer';
+  console.log(`Loading or deploying L2 ${senderAlias} alias...`);
+  const deployer = await getOrCreateAccount(senderAlias, ctx.wallet, ctx.paymentMethod);
 
   if (needToken) {
     // The L2 token deploy + the portal initialize both bake `rollupVersion` into their domain
@@ -91,14 +99,24 @@ export async function run(opts?: StepOpts): Promise<void> {
       );
     }
 
-    console.log('Deploying L2 OxideTokenContract bound to the L1 portal (sponsored fee, real proof, ~10s)...');
+    // The L2 token mirrors the L1 underlying's metadata, read from the chain.
+    const underlying = tokenAddress();
+    const [name, symbol, decimals] = await Promise.all([
+      ctx.l1Client.readContract({ address: underlying, abi: TestERC20Abi, functionName: 'name' }),
+      ctx.l1Client.readContract({ address: underlying, abi: TestERC20Abi, functionName: 'symbol' }),
+      ctx.l1Client.readContract({ address: underlying, abi: TestERC20Abi, functionName: 'decimals' }),
+    ]);
+    console.log(
+      `Deploying L2 OxideTokenContract bound to the L1 portal ` +
+        `(metadata ${name}/${symbol}/${decimals} from ${underlying}; real proof, ~10s)...`,
+    );
     const portalEthAddress = EthAddress.fromString(ctx.portal.address.toString());
     const { contract: l2Token, receipt } = await OxideTokenContract.deploy(
       ctx.wallet,
       portalEthAddress,
-      'Test',
-      'TST',
-      6,
+      name,
+      symbol,
+      decimals,
     ).send({ from: deployer.address, fee: { paymentMethod: ctx.paymentMethod } });
     console.log(`  L2 OxideTokenContract: ${l2Token.address.toString()} (tx ${receipt.txHash.toString()})`);
 
@@ -124,7 +142,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   if (needSipaBroadcaster) {
-    console.log('Deploying L2 SIPABroadcasterContract (sponsored fee, real proof, ~10s)...');
+    console.log('Deploying L2 SIPABroadcasterContract (real proof, ~10s)...');
     const { contract: sipaBroadcaster, receipt: pubReceipt } = await SIPABroadcasterContract.deploy(ctx.wallet).send({
       from: deployer.address,
       fee: { paymentMethod: ctx.paymentMethod },
