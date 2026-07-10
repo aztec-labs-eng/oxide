@@ -132,7 +132,7 @@ test_cmd() {
 # simplified config (config/oxide_subsidy_gas_model.json) the on-chain manager consumes.
 gas_model() {
   ensure_node_modules
-  echo "==> Measuring raw gas models -> generated/{pool,oxide_portal,fixed_profit}_gas_model.json"
+  echo "==> Measuring raw gas models -> generated/{pool,oxide_portal,withdrawal_subsidy}_gas_model.json"
   node "$PWD/script/measure_gas_models.mjs" "$PWD/generated"
   echo "==> Folding -> config/oxide_subsidy_gas_model.json"
   node "$PWD/script/fold_gas_model.mjs" "$PWD/generated" "$PWD/config/oxide_subsidy_gas_model.json"

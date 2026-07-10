@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 import {Ownable} from "@oz/access/Ownable.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
-import {OxideExitFixedProfitSubsidyManager} from "@periphery/OxideExitFixedProfitSubsidyManager.sol";
+import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 
@@ -12,8 +12,8 @@ import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
-  OxideExitFixedProfitSubsidyManager internal fm;
+contract WithdrawalSubsidyManagerTest is OxidePortalBase {
+  WithdrawalSubsidyManager internal fm;
   MockV3Aggregator internal priceFeed;
 
   bytes4 internal constant SELECTOR_A = 0x11111111;
@@ -31,7 +31,7 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
   function setUp() public virtual override {
     super.setUp();
     priceFeed = new MockV3Aggregator(8, 3000e8);
-    fm = new OxideExitFixedProfitSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(priceFeed)));
+    fm = new WithdrawalSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(priceFeed)));
     _setScalars(CEILING_WEI, CEILING_WEI);
     underlying.mint(address(fm), 1_000_000 ether);
     underlying.mint(REWARD_RECIPIENT, 1 ether);
@@ -50,46 +50,42 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenZeroOwner_WhenConstructed_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-    new OxideExitFixedProfitSubsidyManager(address(0), address(portal), AggregatorV3Interface(address(priceFeed)));
+    new WithdrawalSubsidyManager(address(0), address(portal), AggregatorV3Interface(address(priceFeed)));
   }
 
   function test_GivenFeedWithoutCode_WhenConstructed_ThenReverts() external {
-    vm.expectRevert(Errors.OxideExitFixedProfitSubsidyManager__FeedWithoutCode.selector);
-    new OxideExitFixedProfitSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(0xFEED)));
+    vm.expectRevert(Errors.WithdrawalSubsidyManager__FeedWithoutCode.selector);
+    new WithdrawalSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(0xFEED)));
   }
 
   // ─── setters ───
 
   function test_GivenNonOwner_WhenSetGasModels_ThenReverts() external {
-    OxideExitFixedProfitSubsidyManager.GasModels memory m;
+    WithdrawalSubsidyManager.GasModels memory m;
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
     fm.setGasModels(m);
   }
 
   function test_GivenNonOwner_WhenSetPricing_ThenReverts() external {
-    OxideExitFixedProfitSubsidyManager.Pricing memory p;
+    WithdrawalSubsidyManager.Pricing memory p;
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
     fm.setPricing(p);
   }
 
   function test_GivenOwner_WhenSetGasModels_ThenStores() external {
-    OxideExitFixedProfitSubsidyManager.SelectorGasModel[] memory proc =
-      new OxideExitFixedProfitSubsidyManager.SelectorGasModel[](1);
-    proc[0] = OxideExitFixedProfitSubsidyManager.SelectorGasModel(SELECTOR_A, 100_000);
-    OxideExitFixedProfitSubsidyManager.SelectorGasModel[] memory prov =
-      new OxideExitFixedProfitSubsidyManager.SelectorGasModel[](1);
-    prov[0] = OxideExitFixedProfitSubsidyManager.SelectorGasModel(SELECTOR_B, 50_000);
+    WithdrawalSubsidyManager.SelectorGasModel[] memory proc = new WithdrawalSubsidyManager.SelectorGasModel[](1);
+    proc[0] = WithdrawalSubsidyManager.SelectorGasModel(SELECTOR_A, 100_000);
+    WithdrawalSubsidyManager.SelectorGasModel[] memory prov = new WithdrawalSubsidyManager.SelectorGasModel[](1);
+    prov[0] = WithdrawalSubsidyManager.SelectorGasModel(SELECTOR_B, 50_000);
     vm.prank(OWNER);
     fm.setGasModels(
-      OxideExitFixedProfitSubsidyManager.GasModels({
-        gasModel: _model(47_000, 7000, 31_000, 5000), processor: proc, prover: prov
-      })
+      WithdrawalSubsidyManager.GasModels({gasModel: _model(47_000, 7000, 31_000, 5000), processor: proc, prover: prov})
     );
 
     assertEq(fm.$processorOpGas(SELECTOR_A), 100_000);
     assertEq(fm.$proverOpGas(SELECTOR_B), 50_000);
 
-    OxideExitFixedProfitSubsidyManager.GasModel memory m = fm.getGasModel();
+    WithdrawalSubsidyManager.GasModel memory m = fm.getGasModel();
     assertEq(m.processor.batchBaseGas, 47_000);
     assertEq(m.processor.perItemGas, 7000);
     assertEq(m.prover.batchBaseGas, 31_000);
@@ -97,20 +93,18 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
   }
 
   function test_GivenOwner_WhenSetPricing_ThenStores() external {
-    OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory proc =
-      new OxideExitFixedProfitSubsidyManager.SelectorConfig[](1);
-    proc[0] = OxideExitFixedProfitSubsidyManager.SelectorConfig(SELECTOR_A, _opCfg(5 ether, 1 ether));
-    OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory prov =
-      new OxideExitFixedProfitSubsidyManager.SelectorConfig[](1);
-    prov[0] = OxideExitFixedProfitSubsidyManager.SelectorConfig(SELECTOR_B, _opCfg(3 ether, 2 ether));
+    WithdrawalSubsidyManager.SelectorConfig[] memory proc = new WithdrawalSubsidyManager.SelectorConfig[](1);
+    proc[0] = WithdrawalSubsidyManager.SelectorConfig(SELECTOR_A, _opCfg(5 ether, 1 ether));
+    WithdrawalSubsidyManager.SelectorConfig[] memory prov = new WithdrawalSubsidyManager.SelectorConfig[](1);
+    prov[0] = WithdrawalSubsidyManager.SelectorConfig(SELECTOR_B, _opCfg(3 ether, 2 ether));
     vm.prank(OWNER);
     fm.setPricing(
-      OxideExitFixedProfitSubsidyManager.Pricing({
+      WithdrawalSubsidyManager.Pricing({
         gasPriceCeilingWei: 12 gwei, maxPriorityFeeWei: 3 gwei, processor: proc, prover: prov
       })
     );
 
-    OxideExitFixedProfitSubsidyManager.PricingScalars memory p = fm.getPricing();
+    WithdrawalSubsidyManager.PricingScalars memory p = fm.getPricing();
     assertEq(p.gasPriceCeilingWei, 12 gwei);
     assertEq(p.maxPriorityFeeWei, 3 gwei);
     // tokenWeiPerEth is not governance-set; it is the live feed rate ($3000, 8dp → 3000e18).
@@ -227,7 +221,7 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
     ITippedPortal.RewardContext[] memory ctxs = _ctxs(SELECTOR_A, 2);
     // 31k base + 2 * (50k op + 5k per-item) = 141k
     assertEq(fm.batchProverSubsidy(address(portal), ctxs, false, REWARD_RECIPIENT), _priced(141_000));
-    vm.expectRevert(Errors.OxideExitFixedProfitSubsidyManager__ProverAllowingSkipUnsupported.selector);
+    vm.expectRevert(Errors.WithdrawalSubsidyManager__ProverAllowingSkipUnsupported.selector);
     fm.batchProverSubsidy(address(portal), ctxs, true, REWARD_RECIPIENT);
   }
 
@@ -346,16 +340,15 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
   function test_GivenZeroFeedPrice_ThenGasCostClampsToZero() external {
     // A zero ETH/USD feed price makes the token gas cost zero, so the subsidy is exactly the fixed profit.
     MockV3Aggregator zeroFeed = new MockV3Aggregator(8, 0);
-    OxideExitFixedProfitSubsidyManager zfm =
-      new OxideExitFixedProfitSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(zeroFeed)));
+    WithdrawalSubsidyManager zfm =
+      new WithdrawalSubsidyManager(OWNER, address(portal), AggregatorV3Interface(address(zeroFeed)));
     underlying.mint(address(zfm), 1_000_000 ether);
 
-    OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory proc =
-      new OxideExitFixedProfitSubsidyManager.SelectorConfig[](1);
-    proc[0] = OxideExitFixedProfitSubsidyManager.SelectorConfig(SELECTOR_A, _opCfg(1 ether, 1000 ether));
+    WithdrawalSubsidyManager.SelectorConfig[] memory proc = new WithdrawalSubsidyManager.SelectorConfig[](1);
+    proc[0] = WithdrawalSubsidyManager.SelectorConfig(SELECTOR_A, _opCfg(1 ether, 1000 ether));
     vm.prank(OWNER);
     zfm.setPricing(
-      OxideExitFixedProfitSubsidyManager.Pricing({
+      WithdrawalSubsidyManager.Pricing({
         gasPriceCeilingWei: CEILING_WEI, maxPriorityFeeWei: CEILING_WEI, processor: proc, prover: _noCfg()
       })
     );
@@ -379,19 +372,19 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
 
   function test_GivenWrongPortal_ThenReverts() external {
     ITippedPortal.RewardContext[] memory ctxs = new ITippedPortal.RewardContext[](0);
-    vm.expectRevert(Errors.OxideExitFixedProfitSubsidyManager__WrongPortal.selector);
+    vm.expectRevert(Errors.WithdrawalSubsidyManager__WrongPortal.selector);
     fm.batchWithdrawalSubsidy(address(0xdead), ctxs, false, REWARD_RECIPIENT);
   }
 
   function test_GivenNonPoolCaller_WhenReleaseCalled_ThenReverts() external {
-    vm.expectRevert(Errors.OxideExitFixedProfitSubsidyManager__UnauthorizedPool.selector);
+    vm.expectRevert(Errors.WithdrawalSubsidyManager__UnauthorizedPool.selector);
     fm.release(IERC20(address(underlying)), 1, address(this));
   }
 
   function test_GivenWrongToken_WhenReleaseCalled_ThenReverts() external {
     address fakeToken = address(new OxideMock());
     vm.prank(address(pool));
-    vm.expectRevert(Errors.OxideExitFixedProfitSubsidyManager__WrongToken.selector);
+    vm.expectRevert(Errors.WithdrawalSubsidyManager__WrongToken.selector);
     fm.release(IERC20(fakeToken), 1, address(this));
   }
 
@@ -411,18 +404,18 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
   function _model(uint256 _procBase, uint256 _procPerItem, uint256 _provBase, uint256 _provPerItem)
     internal
     pure
-    returns (OxideExitFixedProfitSubsidyManager.GasModel memory)
+    returns (WithdrawalSubsidyManager.GasModel memory)
   {
-    return OxideExitFixedProfitSubsidyManager.GasModel({
-      processor: OxideExitFixedProfitSubsidyManager.RailGasModel(_procBase, _procPerItem),
-      prover: OxideExitFixedProfitSubsidyManager.RailGasModel(_provBase, _provPerItem)
+    return WithdrawalSubsidyManager.GasModel({
+      processor: WithdrawalSubsidyManager.RailGasModel(_procBase, _procPerItem),
+      prover: WithdrawalSubsidyManager.RailGasModel(_provBase, _provPerItem)
     });
   }
 
   /// @dev Overwrite the per-rail model, leaving the per-selector op gas mappings untouched (empty arrays).
-  function _setModel(OxideExitFixedProfitSubsidyManager.GasModel memory _m) internal {
+  function _setModel(WithdrawalSubsidyManager.GasModel memory _m) internal {
     vm.prank(OWNER);
-    fm.setGasModels(OxideExitFixedProfitSubsidyManager.GasModels({gasModel: _m, processor: _noGas(), prover: _noGas()}));
+    fm.setGasModels(WithdrawalSubsidyManager.GasModels({gasModel: _m, processor: _noGas(), prover: _noGas()}));
   }
 
   function _setProcessor(bytes4 _selector, uint256 _opGas, uint256 _profit, uint256 _maxSub) internal {
@@ -436,17 +429,15 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
   /// @dev Set one selector's op gas + subsidy config on the chosen rail, preserving the current rail model
   ///      and pricing scalars.
   function _setOp(bytes4 _selector, uint256 _opGas, uint256 _profit, uint256 _maxSub, bool _processor) internal {
-    OxideExitFixedProfitSubsidyManager.SelectorGasModel[] memory g =
-      new OxideExitFixedProfitSubsidyManager.SelectorGasModel[](1);
-    g[0] = OxideExitFixedProfitSubsidyManager.SelectorGasModel(_selector, _opGas);
-    OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory c =
-      new OxideExitFixedProfitSubsidyManager.SelectorConfig[](1);
-    c[0] = OxideExitFixedProfitSubsidyManager.SelectorConfig(_selector, _opCfg(_profit, _maxSub));
-    OxideExitFixedProfitSubsidyManager.GasModels memory gm = OxideExitFixedProfitSubsidyManager.GasModels({
+    WithdrawalSubsidyManager.SelectorGasModel[] memory g = new WithdrawalSubsidyManager.SelectorGasModel[](1);
+    g[0] = WithdrawalSubsidyManager.SelectorGasModel(_selector, _opGas);
+    WithdrawalSubsidyManager.SelectorConfig[] memory c = new WithdrawalSubsidyManager.SelectorConfig[](1);
+    c[0] = WithdrawalSubsidyManager.SelectorConfig(_selector, _opCfg(_profit, _maxSub));
+    WithdrawalSubsidyManager.GasModels memory gm = WithdrawalSubsidyManager.GasModels({
       gasModel: fm.getGasModel(), processor: _processor ? g : _noGas(), prover: _processor ? _noGas() : g
     });
-    OxideExitFixedProfitSubsidyManager.PricingScalars memory ps = fm.getPricing();
-    OxideExitFixedProfitSubsidyManager.Pricing memory pr = OxideExitFixedProfitSubsidyManager.Pricing({
+    WithdrawalSubsidyManager.PricingScalars memory ps = fm.getPricing();
+    WithdrawalSubsidyManager.Pricing memory pr = WithdrawalSubsidyManager.Pricing({
       gasPriceCeilingWei: ps.gasPriceCeilingWei,
       maxPriorityFeeWei: ps.maxPriorityFeeWei,
       processor: _processor ? c : _noCfg(),
@@ -462,26 +453,26 @@ contract OxideExitFixedProfitSubsidyManagerTest is OxidePortalBase {
   function _setScalars(uint256 _ceiling, uint256 _maxPriority) internal {
     vm.prank(OWNER);
     fm.setPricing(
-      OxideExitFixedProfitSubsidyManager.Pricing({
+      WithdrawalSubsidyManager.Pricing({
         gasPriceCeilingWei: _ceiling, maxPriorityFeeWei: _maxPriority, processor: _noCfg(), prover: _noCfg()
       })
     );
   }
 
-  function _noGas() internal pure returns (OxideExitFixedProfitSubsidyManager.SelectorGasModel[] memory) {
-    return new OxideExitFixedProfitSubsidyManager.SelectorGasModel[](0);
+  function _noGas() internal pure returns (WithdrawalSubsidyManager.SelectorGasModel[] memory) {
+    return new WithdrawalSubsidyManager.SelectorGasModel[](0);
   }
 
-  function _noCfg() internal pure returns (OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory) {
-    return new OxideExitFixedProfitSubsidyManager.SelectorConfig[](0);
+  function _noCfg() internal pure returns (WithdrawalSubsidyManager.SelectorConfig[] memory) {
+    return new WithdrawalSubsidyManager.SelectorConfig[](0);
   }
 
   function _opCfg(uint256 _profit, uint256 _maxSub)
     internal
     pure
-    returns (OxideExitFixedProfitSubsidyManager.OperationConfig memory)
+    returns (WithdrawalSubsidyManager.OperationConfig memory)
   {
-    return OxideExitFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: _profit, maxSubsidyToken: _maxSub});
+    return WithdrawalSubsidyManager.OperationConfig({fixedProfitToken: _profit, maxSubsidyToken: _maxSub});
   }
 
   /// @dev `n` contexts on one selector. The static model reads only the selector and tip, so recipient /

@@ -23,10 +23,7 @@ export { FirstProverProofSubmitterAbi, FirstProverProofSubmitterBytecode } from 
 export { DepositFeeStoreAbi, DepositFeeStoreBytecode } from './abis/DepositFeeStore.js';
 export { SubsidyManagerAbi, SubsidyManagerBytecode } from './abis/SubsidyManager.js';
 export { ISubsidyManagerAbi } from './abis/ISubsidyManager.js';
-export {
-  OxideExitFixedProfitSubsidyManagerAbi,
-  OxideExitFixedProfitSubsidyManagerBytecode,
-} from './abis/OxideExitFixedProfitSubsidyManager.js';
+export { WithdrawalSubsidyManagerAbi, WithdrawalSubsidyManagerBytecode } from './abis/WithdrawalSubsidyManager.js';
 export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';
 

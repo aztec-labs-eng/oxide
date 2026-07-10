@@ -1,14 +1,14 @@
 import { ViemClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import { OxideExitFixedProfitSubsidyManagerContract } from '@oxide/l1-contracts';
+import { WithdrawalSubsidyManagerContract } from '@oxide/l1-contracts';
 import { RewardContext } from '@oxide/l1-contracts/pool.js';
 
 import { BatchQuote, QuoteInputs, SubsidyModel } from '@atlatl/atlatl-js/subsidy_model.js';
 
-export class FixedProfitSubsidyModel implements SubsidyModel {
+export class WithdrawalSubsidyModel implements SubsidyModel {
   constructor(
-    private readonly manager: OxideExitFixedProfitSubsidyManagerContract,
+    private readonly manager: WithdrawalSubsidyManagerContract,
     private readonly forProver: boolean,
     private readonly portal: EthAddress,
     private readonly rewardRecipient: EthAddress,
@@ -19,10 +19,10 @@ export class FixedProfitSubsidyModel implements SubsidyModel {
     managerAddress: EthAddress,
     rail: 'processor' | 'prover',
     rewardRecipient: EthAddress,
-  ): Promise<FixedProfitSubsidyModel> {
-    const manager = new OxideExitFixedProfitSubsidyManagerContract(client, managerAddress);
+  ): Promise<WithdrawalSubsidyModel> {
+    const manager = new WithdrawalSubsidyManagerContract(client, managerAddress);
     const portal = await manager.portal();
-    return new FixedProfitSubsidyModel(manager, rail === 'prover', portal, rewardRecipient);
+    return new WithdrawalSubsidyModel(manager, rail === 'prover', portal, rewardRecipient);
   }
 
   async quoteBatch(contexts: RewardContext[], inputs: QuoteInputs): Promise<BatchQuote> {

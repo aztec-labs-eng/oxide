@@ -13,7 +13,7 @@ import { PriceOracle } from '@atlatl/atlatl-js/price_oracle/index.js';
 import { ClaimPolicy, SubsidyModel } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 import { ProverClaimRewardCollector, TrackerOptions } from '@atlatl/atlatl-js/prover_claim_reward_collector/index.js';
 
-import { FixedProfitSubsidyModel } from '../subsidy_managers/index.js';
+import { WithdrawalSubsidyModel } from '../subsidy_managers/index.js';
 import { createClaimPortalConfig } from './portal_config.js';
 
 export interface OxideProverClaimRewardCollectorConfig {
@@ -42,14 +42,14 @@ export class OxideProverClaimRewardCollector {
   private constructor(private readonly collector: ProverClaimRewardCollector) {}
 
   /**
-   * Build a collector whose subsidy is priced by the deployed `OxideExitFixedProfitSubsidyManager` at
+   * Build a collector whose subsidy is priced by the deployed `WithdrawalSubsidyManager` at
    * `subsidyManagerAddress`.
    */
-  static async createWithFixedProfitSubsidyManager(
+  static async createWithWithdrawalSubsidyManager(
     config: Omit<OxideProverClaimRewardCollectorConfig, 'subsidyModel'>,
   ): Promise<OxideProverClaimRewardCollector> {
     const l1Client = createL1TxUtils(config.l1Signer).client;
-    const subsidyModel = await FixedProfitSubsidyModel.create(
+    const subsidyModel = await WithdrawalSubsidyModel.create(
       l1Client,
       config.subsidyManagerAddress,
       'prover',

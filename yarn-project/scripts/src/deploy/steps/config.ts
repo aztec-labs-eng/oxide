@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { parseStringFlag } from '../../lib/aws_env.js';
 
 /**
- * `--pricing-config` JSON fields → the env vars `DeployOxideExitFixedProfitSubsidyManager.s.sol` reads.
- *  These are the fixed-profit manager's economics: per-op profit targets + subsidy and gas-price caps.
+ * `--pricing-config` JSON fields → the env vars `DeployWithdrawalSubsidyManager.s.sol` reads.
+ *  These are the withdrawal subsidy manager's economics: per-op profit targets + subsidy and gas-price caps.
  */
 export const PRICING_ENV: Record<string, string> = {
   processorFixedProfit: 'OXIDE_PROCESSOR_FIXED_PROFIT',
@@ -17,7 +17,7 @@ export const PRICING_ENV: Record<string, string> = {
 
 /**
  * Load the `--pricing-config <path>` JSON (or `fallbackPath` when the flag is absent) and translate it into
- * env overrides for the fixed-profit deploy. Every field is optional — an omitted field falls back to the
+ * env overrides for the withdrawal deploy. Every field is optional — an omitted field falls back to the
  * deploy script's default. Values are decimal wei strings (JSON numbers would lose precision at 1e18-scale
  * rates), and unknown fields are rejected so a typo can't silently leave a default in place. Returns `{}`
  * when neither a flag nor a fallback is given.

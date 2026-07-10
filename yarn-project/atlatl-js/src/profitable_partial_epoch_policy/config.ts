@@ -20,7 +20,7 @@ export const EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT_MARGIN_BPS = 0n;
 
 // The forward-looking early-submit check evaluates an unproven epoch, so it can't simulate the (not-yet-
 // submittable) `processProverClaims` batch. It approximates the tx gas with a base + per-claim estimate that
-// tracks the on-chain `OxideExitFixedProfitSubsidyManager` prover-strict gas model:
+// tracks the on-chain `WithdrawalSubsidyManager` prover-strict gas model:
 //   base      ≈ pool + manager batch base, subsidy + tip release.
 //   per-claim ≈ pool + manager per-item, the portal `proverWithdraw` op, and 10 membership-path steps.
 export const EARLY_SUBMIT__CLAIM_BATCH_BASE_GAS = 100_000n;

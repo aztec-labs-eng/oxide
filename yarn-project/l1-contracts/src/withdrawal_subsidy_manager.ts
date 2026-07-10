@@ -1,4 +1,4 @@
-// High-level reader for a deployed OxideExitFixedProfitSubsidyManager's configuration.
+// High-level reader for a deployed WithdrawalSubsidyManager's configuration.
 import type { ViemClient } from '@aztec/ethereum/types';
 import { memoize } from '@aztec/foundation/decorators';
 import { EthAddress } from '@aztec/foundation/eth-address';
@@ -12,7 +12,7 @@ import {
   getContract,
 } from 'viem';
 
-import { OxideExitFixedProfitSubsidyManagerAbi } from './artifacts.js';
+import { WithdrawalSubsidyManagerAbi } from './artifacts.js';
 import { type RewardContext, toRewardContextArgs } from './pool.js';
 
 export interface SubsidyQuoteOptions {
@@ -21,9 +21,9 @@ export interface SubsidyQuoteOptions {
   gasPrice?: bigint;
 }
 
-export class OxideExitFixedProfitSubsidyManagerContract {
+export class WithdrawalSubsidyManagerContract {
   public readonly address: EthAddress;
-  private readonly manager: GetContractReturnType<typeof OxideExitFixedProfitSubsidyManagerAbi, ViemClient>;
+  private readonly manager: GetContractReturnType<typeof WithdrawalSubsidyManagerAbi, ViemClient>;
 
   constructor(
     public readonly client: ViemClient,
@@ -33,7 +33,7 @@ export class OxideExitFixedProfitSubsidyManagerContract {
       address = address.toString();
     }
     this.address = EthAddress.fromString(address);
-    this.manager = getContract({ address, abi: OxideExitFixedProfitSubsidyManagerAbi, client });
+    this.manager = getContract({ address, abi: WithdrawalSubsidyManagerAbi, client });
   }
 
   @memoize
@@ -87,7 +87,7 @@ export class OxideExitFixedProfitSubsidyManagerContract {
     options?: SubsidyQuoteOptions,
   ): Promise<bigint> {
     const data = encodeFunctionData({
-      abi: OxideExitFixedProfitSubsidyManagerAbi,
+      abi: WithdrawalSubsidyManagerAbi,
       functionName,
       args: [portal.toString(), contexts.map(toRewardContextArgs), allowingSkip, rewardRecipient.toString()],
     });
@@ -96,6 +96,6 @@ export class OxideExitFixedProfitSubsidyManagerContract {
       data,
       gasPrice: options?.gasPrice,
     });
-    return decodeFunctionResult({ abi: OxideExitFixedProfitSubsidyManagerAbi, functionName, data: result! });
+    return decodeFunctionResult({ abi: WithdrawalSubsidyManagerAbi, functionName, data: result! });
   }
 }
