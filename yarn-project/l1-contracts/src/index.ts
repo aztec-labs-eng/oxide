@@ -23,6 +23,9 @@ export {
   DepositFeeStoreBytecode,
   SubsidyManagerAbi,
   SubsidyManagerBytecode,
+  ISubsidyManagerAbi,
+  OxideExitFixedProfitSubsidyManagerAbi,
+  OxideExitFixedProfitSubsidyManagerBytecode,
   OxidePortalAbi,
   OxidePortalBytecode,
   TestCertManagerAbi,
@@ -39,6 +42,7 @@ export {
   deployPool,
   deployFirstProverProofSubmitter,
   deploySubsidyManager,
+  deployOxideExitFixedProfitSubsidyManager,
   deployOxidePortal,
 } from './deploy/index.js';
 export { OxidePortalEventsAbi } from './events.js';
@@ -51,8 +55,15 @@ export {
   type WriteOptions,
   OxidePortalContract,
 } from './oxide_portal.js';
-export { type ProcessWithdrawalRequest, type ProverClaim, type RewardContext, PoolContract } from './pool.js';
+export {
+  type ProcessWithdrawalRequest,
+  type ProverClaim,
+  type RewardContext,
+  type RewardFloors,
+  PoolContract,
+} from './pool.js';
 export { SubsidyManagerContract } from './subsidy_manager.js';
+export { OxideExitFixedProfitSubsidyManagerContract } from './oxide_exit_fixed_profit_subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {
@@ -106,11 +117,13 @@ export {
   encodeUserSignup,
   getUser,
   predictSIPA,
+  readDomainOwner,
   readResolver,
   readUserAddress,
   resolverSignup,
   resolveName,
   resolveWithProof,
+  transferDomainOwnership,
   updateResolverDepositPool,
   updateResolverL2Address,
   userSignup,

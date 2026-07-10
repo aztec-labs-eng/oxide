@@ -1,4 +1,4 @@
-import type { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
+import type { FeePaymentMethod } from '@aztec/aztec.js/fee';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { EmbeddedWallet } from '@aztec/wallets/embedded';
 
@@ -27,7 +27,7 @@ export async function driveUntilFreezeWitnessBlock(
   portal: OxidePortalContract,
   node: AztecNode,
   wallet: EmbeddedWallet,
-  paymentMethod: SponsoredFeePaymentMethod,
+  paymentMethod: FeePaymentMethod | undefined,
 ): Promise<void> {
   const freezeArchiveRoot = await portal.getFreezeArchive();
   const checkpointEndBlock = await node.getBlock({ archive: freezeArchiveRoot });

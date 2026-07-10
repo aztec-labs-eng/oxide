@@ -2,6 +2,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { type DeployEnv, isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
+import { type EnvProfile, profileFor } from '../lib/env_profile.js';
 import { EnvState } from '../lib/env_state.js';
 import { stageServices } from '../lib/stage_services.js';
 import { run as ensStep } from './steps/ens.js';
@@ -16,7 +17,9 @@ import { run as resolverSignupStep } from './steps/resolver_signup.js';
  *
  *   deploy/deploy-env [--env dev] [--from <step>] [--to <step>] [--only <step>] [--force]
  *
- * Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services, 05-publish.
+ * Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services, 05-publish. The env profile
+ * (lib/env_profile.ts) skips 02-ens and 04-services where they don't apply; explicitly naming a
+ * skipped step errors.
  *
  * Prerequisites (run with admin creds, NOT the deploy role): the bootstrap + `seed_env_keys` +
  * `seed-secrets.sh`. resolver-service is NOT started here — it is staged disabled and boots at the
@@ -26,6 +29,19 @@ import { run as resolverSignupStep } from './steps/resolver_signup.js';
 
 const ENV_STEPS = ['01-contracts', '02-ens', '03-resolver-signup', '04-services', '05-publish'] as const;
 type EnvStep = (typeof ENV_STEPS)[number];
+
+/** The env steps a profile runs. 01-contracts, 03-resolver-signup, and 05-publish run everywhere. */
+function envStepsFor(profile: EnvProfile): EnvStep[] {
+  return ENV_STEPS.filter(s => {
+    if (s === '02-ens') {
+      return profile.doesEns;
+    }
+    if (s === '04-services') {
+      return profile.stagesServices;
+    }
+    return true;
+  });
+}
 
 function log(msg: string): void {
   process.stderr.write(`${msg}\n`);
@@ -53,34 +69,45 @@ async function runStep(step: EnvStep, env: DeployEnv, force: boolean, state: Env
   }
 }
 
-function selectSteps(args: readonly string[]): EnvStep[] {
+function selectSteps(args: readonly string[], profile: EnvProfile): EnvStep[] {
+  const steps = envStepsFor(profile);
+  const skipped = ENV_STEPS.filter(s => !steps.includes(s));
   const only = parseStringFlag(args, 'only');
   const from = parseStringFlag(args, 'from');
   const to = parseStringFlag(args, 'to');
   const check = (s: string | undefined, flag: string): void => {
-    if (s && !ENV_STEPS.includes(s as EnvStep)) {
+    if (!s) {
+      return;
+    }
+    if (!ENV_STEPS.includes(s as EnvStep)) {
       throw new Error(`unknown --${flag} step '${s}' (one of: ${ENV_STEPS.join(', ')}).`);
+    }
+    if (!steps.includes(s as EnvStep)) {
+      throw new Error(`--${flag} '${s}' is not part of the '${profile.env}' step sequence (${steps.join(', ')}).`);
     }
   };
   check(only, 'only');
   check(from, 'from');
   check(to, 'to');
+  for (const s of skipped) {
+    log(`step ${s}: skipped (env profile: ${profile.env}).`);
+  }
   if (only) {
     return [only as EnvStep];
   }
-  const start = from ? ENV_STEPS.indexOf(from as EnvStep) : 0;
-  const end = to ? ENV_STEPS.indexOf(to as EnvStep) : ENV_STEPS.length - 1;
-  return ENV_STEPS.slice(start, end + 1);
+  const start = from ? steps.indexOf(from as EnvStep) : 0;
+  const end = to ? steps.indexOf(to as EnvStep) : steps.length - 1;
+  return steps.slice(start, end + 1);
 }
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const env = parseEnvFlag(argv);
   if (!isAwsEnv(env)) {
-    throw new Error(`deploy-env requires an AWS env (dev/staging), got --env ${env}.`);
+    throw new Error(`deploy-env requires an AWS env (dev/staging/prod), got --env ${env}.`);
   }
   const force = argv.includes('--force');
-  const steps = selectSteps(argv);
+  const steps = selectSteps(argv, profileFor(env));
   const state = EnvState.forEnv(env);
 
   // Surface the deployer/record-owner/bundler addresses up front; they must be funded.

@@ -1,11 +1,12 @@
 import { RollupContract } from '@aztec/ethereum/contracts';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
-import { OxidePortalAbi } from '@oxide/l1-contracts';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { ProverClaim } from '@oxide/l1-contracts/pool.js';
+import { encodeProverClaimPolicyData } from '@oxide/oxide-client/atlatl/policy_data.js';
 import { buildProverClaim } from '@oxide/oxide-client/atlatl/prover_claim.js';
 import { extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
+import { WITHDRAW_SELECTOR } from '@oxide/oxide-client/selectors.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
@@ -17,11 +18,6 @@ import {
   ProverClaimResult,
   TxRef,
 } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
-import { type Hex, getAbiItem, toFunctionSelector } from 'viem';
-
-import { estimateProverClaimOperationGas } from './gas_model.js';
-
-const WITHDRAW_OPERATION_SELECTOR: Hex = toFunctionSelector(getAbiItem({ abi: OxidePortalAbi, name: 'withdraw' }));
 
 /** Dependencies needed to assemble submittable claims (the claim-collector path). */
 export interface ProverClaimAdaptorDeps {
@@ -42,9 +38,12 @@ export class ProverClaimDiscoveryAdaptor implements ProverClaimDiscoveryPortalAd
         withdrawal.proverTip,
         withdrawal.randomness,
       ),
-      operationSelector: WITHDRAW_OPERATION_SELECTOR,
-      operationGas: estimateProverClaimOperationGas(),
+      operationSelector: WITHDRAW_SELECTOR,
       proverTip: withdrawal.proverTip,
+      policyData: encodeProverClaimPolicyData(
+        withdrawal.l1Recipient,
+        withdrawal.amount - withdrawal.processorTip - withdrawal.proverTip,
+      ),
       withdrawalIndex,
     }));
   }

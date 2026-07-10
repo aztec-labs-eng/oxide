@@ -17,7 +17,6 @@ import {
   PartialProofPolicy,
   PartialProofPolicyInput,
   PriceOracle,
-  ProverPoolGasModel,
   ProverPortalConfig,
 } from './types.js';
 
@@ -28,7 +27,6 @@ export interface ProfitablePartialEpochPolicyCreateOptions {
   priceOracle: PriceOracle;
   priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
   l1Client?: ViemClient;
-  poolGasModel?: Partial<ProverPoolGasModel>;
   batchGasLimit?: bigint;
   earlySubmitPolicy?: Partial<EarlySubmitPolicy>;
   rollupSubmitEpochProofGas?: bigint;
@@ -66,18 +64,13 @@ export class ProfitablePartialEpochPolicy implements PartialProofPolicy {
       rollup: options.rollup,
       portals: options.portals,
       priceOracle,
-      l1Client: options.pool.client,
       defaultClaimPolicy: {
         minClaimProfit: config.CLAIM_POLICY__MIN_CLAIM_PROFIT,
         minClaimProfitMarginBps: config.CLAIM_POLICY__MIN_CLAIM_PROFIT_MARGIN_BPS,
         minBatchProfit: config.CLAIM_POLICY__MIN_BATCH_PROFIT,
         minBatchProfitMarginBps: config.CLAIM_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS,
-        minProverReward: config.CLAIM_POLICY__MIN_PROVER_REWARD,
-      },
-      poolGasModel: {
-        baseBatchGas: config.POOL_GAS_MODEL__BASE_BATCH_GAS,
-        perClaimGas: config.POOL_GAS_MODEL__PER_CLAIM_GAS,
-        ...options.poolGasModel,
+        minClaimReward: config.CLAIM_POLICY__MIN_CLAIM_REWARD,
+        minBatchReward: config.CLAIM_POLICY__MIN_BATCH_REWARD,
       },
       batchGasLimit: options.batchGasLimit ?? L1_TRANSACTION_GAS_CAP,
       minEpochProfit: options.earlySubmitPolicy?.minEpochProfit ?? config.EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT,

@@ -44,7 +44,7 @@ const NOW = new Date('2026-06-22T00:00:00.000Z');
 
 function makeConfig(overrides: Partial<DepositSubmissionConfig> = {}): DepositSubmissionConfig {
   return {
-    subsidyManager: SUBSIDY_MANAGER,
+    depositSubsidyManager: SUBSIDY_MANAGER,
     rewardReceiver: undefined,
     minProfit: 0n,
     gasSafetyMultiplier: 1,
@@ -191,6 +191,7 @@ function fakePriceOracle(opts: { nativePrice?: bigint; tokenPrice?: bigint } = {
   const tokenPrice = opts.tokenPrice ?? 1n;
   return {
     getGasCost: (gas: bigint) => Promise.resolve(gas),
+    getBaseFee: () => Promise.resolve(0n),
     getNativeTokenPrice: (value: bigint) => Promise.resolve(value * nativePrice),
     getTokenPrice: (_token: EthAddress, value: bigint) => Promise.resolve(value * tokenPrice),
   };
@@ -401,6 +402,7 @@ describe('DepositSweepSubmitter', () => {
       const l1 = fakeL1TxUtilsAndStore();
       const priceOracle = {
         getGasCost: jest.fn((_gas: bigint) => Promise.reject(new Error('unused'))),
+        getBaseFee: jest.fn(() => Promise.reject(new Error('unused'))),
         getNativeTokenPrice: jest.fn((_value: bigint) => Promise.reject(new Error('unused'))),
         getTokenPrice: jest.fn((_token: EthAddress, _value: bigint) => Promise.reject(new Error('unused'))),
       };

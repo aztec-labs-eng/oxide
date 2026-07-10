@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
+import { profileFor } from '../lib/env_profile.js';
 import {
   STEPS,
   parseDeployArgs,
@@ -8,6 +9,7 @@ import {
   parseTeardownArgs,
   requireVersionLabel,
   selectSteps,
+  stepsFor,
 } from './cli_args.js';
 
 describe('requireVersionLabel', () => {
@@ -81,13 +83,34 @@ describe('parseDeployArgs', () => {
   });
 });
 
+describe('stepsFor', () => {
+  it('runs the full sequence on the test envs', () => {
+    for (const env of ['local', 'dev', 'staging'] as const) {
+      expect(stepsFor(profileFor(env))).toEqual([...STEPS]);
+    }
+  });
+  it('excludes the relayer + resolver-cutover steps on prod but keeps the registry publish', () => {
+    expect(stepsFor(profileFor('prod'))).toEqual([
+      'build',
+      '01-l1',
+      '02-l2',
+      '03-enclave',
+      '04-register',
+      '05-registry',
+      '08-smoke',
+    ]);
+  });
+});
+
 describe('selectSteps', () => {
   const base = { version: 'v4', plan: false, force: false, yes: false } as const;
+  const dev = profileFor('dev');
+  const prod = profileFor('prod');
   it('runs the whole sequence by default', () => {
-    expect(selectSteps({ ...base })).toEqual([...STEPS]);
+    expect(selectSteps({ ...base }, dev)).toEqual([...STEPS]);
   });
   it('runs from a step to the end', () => {
-    expect(selectSteps({ ...base, from: '04-register' })).toEqual([
+    expect(selectSteps({ ...base, from: '04-register' }, dev)).toEqual([
       '04-register',
       '05-registry',
       '06-relayer',
@@ -96,20 +119,29 @@ describe('selectSteps', () => {
     ]);
   });
   it('runs from the start through --to (inclusive)', () => {
-    expect(selectSteps({ ...base, to: '02-l2' })).toEqual(['build', '01-l1', '02-l2']);
+    expect(selectSteps({ ...base, to: '02-l2' }, dev)).toEqual(['build', '01-l1', '02-l2']);
   });
   it('runs the inclusive range bounded by --from and --to', () => {
-    expect(selectSteps({ ...base, from: '03-enclave', to: '05-registry' })).toEqual([
+    expect(selectSteps({ ...base, from: '03-enclave', to: '05-registry' }, dev)).toEqual([
       '03-enclave',
       '04-register',
       '05-registry',
     ]);
   });
   it('runs a single step with --only', () => {
-    expect(selectSteps({ ...base, only: '02-l2' })).toEqual(['02-l2']);
+    expect(selectSteps({ ...base, only: '02-l2' }, dev)).toEqual(['02-l2']);
   });
   it('restricts --plan to the dry-runnable steps', () => {
-    expect(selectSteps({ ...base, plan: true })).toEqual(['build', '01-l1', '02-l2']);
+    expect(selectSteps({ ...base, plan: true }, dev)).toEqual(['build', '01-l1', '02-l2']);
+  });
+  it('runs the profile sequence on prod, skipping the excluded steps in ranges', () => {
+    expect(selectSteps({ ...base }, prod)).toEqual(stepsFor(prod));
+    expect(selectSteps({ ...base, from: '05-registry' }, prod)).toEqual(['05-registry', '08-smoke']);
+  });
+  it('errors on an explicit --only / --from / --to naming a profile-excluded step', () => {
+    expect(() => selectSteps({ ...base, only: '06-relayer' }, prod)).toThrow(/not part of the 'prod'/);
+    expect(() => selectSteps({ ...base, from: '07-resolver-cutover' }, prod)).toThrow(/not part of the 'prod'/);
+    expect(() => selectSteps({ ...base, to: '06-relayer' }, prod)).toThrow(/not part of the 'prod'/);
   });
 });
 
@@ -123,8 +155,14 @@ describe('parseSeedArgs', () => {
       sponsoredFpc: '0xabc',
       rollupVersion: undefined,
       relayerKey: undefined,
+      feeJuiceAmount: undefined,
       plan: false,
       force: true,
+    });
+  });
+  it('parses --fee-juice-amount', () => {
+    expect(parseSeedArgs(['--version', 'v4', '--fee-juice-amount', '100000000000000000000'])).toMatchObject({
+      feeJuiceAmount: '100000000000000000000',
     });
   });
   it('requires --version', () => {

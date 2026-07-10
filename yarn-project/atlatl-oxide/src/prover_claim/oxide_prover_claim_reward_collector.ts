@@ -10,9 +10,10 @@ import { PoolContract } from '@oxide/l1-contracts/pool.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
 
 import { PriceOracle } from '@atlatl/atlatl-js/price_oracle/index.js';
-import { ClaimPolicy, ProverPoolGasModel } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
+import { ClaimPolicy, SubsidyModel } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 import { ProverClaimRewardCollector, TrackerOptions } from '@atlatl/atlatl-js/prover_claim_reward_collector/index.js';
 
+import { FixedProfitSubsidyModel } from '../subsidy_managers/index.js';
 import { createClaimPortalConfig } from './portal_config.js';
 
 export interface OxideProverClaimRewardCollectorConfig {
@@ -20,14 +21,15 @@ export interface OxideProverClaimRewardCollectorConfig {
   proverId: EthAddress;
   poolAddress: EthAddress;
   portalAddresses: EthAddress[];
-  /** SubsidyManager queried for prover subsidy, shared across the portals. */
+  /** SubsidyManager the Pool calls at settlement, shared across the portals. */
   subsidyManagerAddress: EthAddress;
+  /** Subsidy economics the estimator prices prover claims against, shared across the portals. */
+  subsidyModel: SubsidyModel;
   l1Signer: L1SignerSource;
   nodeUrl: string;
   /** TEE signer used to co-sign the withdrawal finalization embedded in each claim. */
   signer: TeeSigner;
   priceOracle: PriceOracle;
-  poolGasModel?: Partial<ProverPoolGasModel>;
   /** Per-portal claim thresholds, aligned with `portalAddresses`. */
   claimPolicies?: Partial<ClaimPolicy>[];
   batchGasLimit?: bigint;
@@ -38,6 +40,23 @@ export interface OxideProverClaimRewardCollectorConfig {
 
 export class OxideProverClaimRewardCollector {
   private constructor(private readonly collector: ProverClaimRewardCollector) {}
+
+  /**
+   * Build a collector whose subsidy is priced by the deployed `OxideExitFixedProfitSubsidyManager` at
+   * `subsidyManagerAddress`.
+   */
+  static async createWithFixedProfitSubsidyManager(
+    config: Omit<OxideProverClaimRewardCollectorConfig, 'subsidyModel'>,
+  ): Promise<OxideProverClaimRewardCollector> {
+    const l1Client = createL1TxUtils(config.l1Signer).client;
+    const subsidyModel = await FixedProfitSubsidyModel.create(
+      l1Client,
+      config.subsidyManagerAddress,
+      'prover',
+      config.proverId,
+    );
+    return this.create({ ...config, subsidyModel });
+  }
 
   static async create(config: OxideProverClaimRewardCollectorConfig): Promise<OxideProverClaimRewardCollector> {
     const l1Client = createL1TxUtils(config.l1Signer).client;
@@ -51,6 +70,7 @@ export class OxideProverClaimRewardCollector {
         return createClaimPortalConfig({
           portal,
           subsidyManager: config.subsidyManagerAddress,
+          subsidyModel: config.subsidyModel,
           policy: config.claimPolicies?.[i],
           adaptorDeps: { node, portal, rollup, signer: config.signer },
         });
@@ -64,7 +84,6 @@ export class OxideProverClaimRewardCollector {
       node,
       portals,
       priceOracle: config.priceOracle,
-      poolGasModel: config.poolGasModel,
       batchGasLimit: config.batchGasLimit,
       trackerOptions: config.trackerOptions,
       store: config.store,

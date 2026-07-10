@@ -5,23 +5,24 @@ import type { EthAddress } from '@aztec/foundation/eth-address';
 import { OxidePortalAbi } from '@oxide/l1-contracts';
 import type { ProcessWithdrawalRequest, RewardContext } from '@oxide/l1-contracts/pool.js';
 
-import { type Hex, encodeAbiParameters, getAbiItem, toFunctionSelector } from 'viem';
+import { type Hex, encodeAbiParameters, getAbiItem } from 'viem';
 
 import { resolveArchive } from '../archive_ref.js';
 import { buildFrozenDepositRefundProof } from '../frozen_deposit.js';
 import { buildFrozenNotesRefundProof } from '../frozen_notes.js';
+import {
+  REFUND_FROZEN_DEPOSIT_SELECTOR,
+  REFUND_FROZEN_NOTES_SELECTOR,
+  REFUND_UNPROCESSED_DEPOSIT_SELECTOR,
+} from '../selectors.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '../token_operations_collector.js';
 import type { L1SubmitContext } from '../types.js';
 import { buildUnprocessedDepositRefundProof } from '../unprocessed_deposit.js';
+import { encodeRefundFrozenNotesPolicyData, encodeWithdrawPolicyData } from './policy_data.js';
 
 const FROZEN_NOTES_REFUND_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'refundFrozenNotes' });
-const FROZEN_NOTES_REFUND_SELECTOR = toFunctionSelector(FROZEN_NOTES_REFUND_ABI_ITEM);
-
 const FROZEN_DEPOSIT_REFUND_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'refundFrozenDeposit' });
-const FROZEN_DEPOSIT_REFUND_SELECTOR = toFunctionSelector(FROZEN_DEPOSIT_REFUND_ABI_ITEM);
-
 const UNPROCESSED_DEPOSIT_REFUND_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'refundUnprocessedDeposit' });
-const UNPROCESSED_DEPOSIT_REFUND_SELECTOR = toFunctionSelector(UNPROCESSED_DEPOSIT_REFUND_ABI_ITEM);
 
 export async function buildProcessRefundFrozenNotesRequest(
   ctx: L1SubmitContext,
@@ -55,15 +56,21 @@ export async function buildProcessRefundFrozenNotesRequest(
     proof: `0x${proof.toString('hex')}` as Hex,
     teeSignature: finalization.signature.toString() as Hex,
   };
-  const processData = (FROZEN_NOTES_REFUND_SELECTOR +
+  const processData = (REFUND_FROZEN_NOTES_SELECTOR +
     encodeAbiParameters(FROZEN_NOTES_REFUND_ABI_ITEM.inputs, [callArgs]).slice(2)) as Hex;
 
   const subsidyContext: RewardContext = {
-    operationSelector: FROZEN_NOTES_REFUND_SELECTOR,
+    operationSelector: REFUND_FROZEN_NOTES_SELECTOR,
     epochNumber: await ctx.portal.getFreezeEpochNumber(),
     checkpointNumber: await ctx.portal.getFreezeCheckpointNumber(),
     messageLeafIndex: 0n,
+    pathLength: 0n,
     tip: args.processorTip,
+    policyData: encodeRefundFrozenNotesPolicyData(
+      args.l1Recipient,
+      amount - args.processorTip,
+      finalization.nullifiers.length,
+    ),
   };
 
   return { processData, subsidyContext };
@@ -113,15 +120,17 @@ export async function buildProcessRefundFrozenDepositRequest(
     proof: `0x${proof.toString('hex')}` as Hex,
     teeSignature: finalization.signature.toString() as Hex,
   };
-  const processData = (FROZEN_DEPOSIT_REFUND_SELECTOR +
+  const processData = (REFUND_FROZEN_DEPOSIT_SELECTOR +
     encodeAbiParameters(FROZEN_DEPOSIT_REFUND_ABI_ITEM.inputs, [callArgs]).slice(2)) as Hex;
 
   const subsidyContext: RewardContext = {
-    operationSelector: FROZEN_DEPOSIT_REFUND_SELECTOR,
+    operationSelector: REFUND_FROZEN_DEPOSIT_SELECTOR,
     epochNumber: await ctx.portal.getFreezeEpochNumber(),
     checkpointNumber: await ctx.portal.getFreezeCheckpointNumber(),
     messageLeafIndex: 0n,
+    pathLength: 0n,
     tip: args.processorTip,
+    policyData: encodeWithdrawPolicyData(args.l1Recipient, args.amount - args.processorTip),
   };
 
   return { processData, subsidyContext };
@@ -173,15 +182,17 @@ export async function buildProcessRefundUnprocessedDepositRequest(
     proof: `0x${proof.toString('hex')}` as Hex,
     teeSignature: finalization.signature.toString() as Hex,
   };
-  const processData = (UNPROCESSED_DEPOSIT_REFUND_SELECTOR +
+  const processData = (REFUND_UNPROCESSED_DEPOSIT_SELECTOR +
     encodeAbiParameters(UNPROCESSED_DEPOSIT_REFUND_ABI_ITEM.inputs, [callArgs]).slice(2)) as Hex;
 
   const subsidyContext: RewardContext = {
-    operationSelector: UNPROCESSED_DEPOSIT_REFUND_SELECTOR,
+    operationSelector: REFUND_UNPROCESSED_DEPOSIT_SELECTOR,
     epochNumber: await ctx.portal.getFreezeEpochNumber(),
     checkpointNumber: await ctx.portal.getFreezeCheckpointNumber(),
     messageLeafIndex: args.messageLeafIndex,
+    pathLength: BigInt(args.inboxSiblingPath.length),
     tip: args.processorTip,
+    policyData: encodeWithdrawPolicyData(args.l1Recipient, args.amount - args.processorTip),
   };
 
   return { processData, subsidyContext };

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import { parseEnvFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
+import { profileFor } from '../lib/env_profile.js';
 import type { DeployEnv } from '../lib/state.js';
 import { VersionState } from '../lib/state.js';
 import { run as smoke } from '../post_deploy/smoke.js';
@@ -28,10 +29,14 @@ import { run as updateEnvRegistry } from './update_env_registry.js';
  * `deploy/`. This script is invoked by the thin `deploy/deploy` entrypoint.
  *
  *   deploy/deploy --version v4 [--from <step>] [--to <step>] [--only <step>] [--plan] [--force] [--yes]
- *   deploy/deploy seed --version v4 --aztec-node-url <url> --sponsored-fpc 0x… --price-feed 0x…
- *     [--rollup-version N] [--relayer-key 0x…]
+ *   deploy/deploy seed --version v4 --aztec-node-url <url> --sponsored-fpc 0x… [--rollup-version N]
+ *     [--relayer-key 0x…]
+ *   deploy/deploy seed --env prod --version v4 --aztec-node-url <url> [--rollup-version N]
+ *     [--fee-juice-amount <base-units>]   (fee-juice envs: no sponsored FPC, no relayer key)
  *   deploy/deploy import --version v4 --from-env <env> [--from-profile <p>] [--plan] [--force]
  *   deploy/deploy teardown --version v4 [--complete] [--yes]
+ *
+ * Step sequence and fee/relayer behavior follow the env profile (lib/env_profile.ts).
  */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -67,6 +72,11 @@ async function runStep(step: Step, a: DeployArgs, state: VersionState, env: Depl
       await l1Step(opts);
       break;
     case '02-l2':
+      // Fee-juice envs send every L2 tx from the version's operator account; provision it before
+      // the token deploy it pays for.
+      if (profileFor(env).feePayment === 'fee-juice' && !a.plan) {
+        await ensureL2Account(opts);
+      }
       await deployL2Token(opts);
       break;
     case '03-enclave':
@@ -120,7 +130,7 @@ async function deploy(args: readonly string[]): Promise<void> {
   const a = parseDeployArgs(args);
   const env = parseEnvFlag(args);
   const state = VersionState.forEnv(env, a.version);
-  const steps = selectSteps(a);
+  const steps = selectSteps(a, profileFor(env));
 
   log(`\noxide per-version deploy: env=${env} version=${a.version} region=${region()} steps=${steps.join(',')}`);
 

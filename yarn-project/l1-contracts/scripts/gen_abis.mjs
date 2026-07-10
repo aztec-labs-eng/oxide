@@ -28,7 +28,14 @@ const TARGETS = {
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',
   },
   DepositFeeStore: { root: FOUNDRY_OUT, rel: 'DepositFeeStore.sol/DepositFeeStore.json' },
+  // The shared subsidy-manager interface — off-chain readers (SubsidyManagerContract) bind to this so
+  // they work with any policy implementation, not one concrete contract.
+  ISubsidyManager:    { root: FOUNDRY_OUT, rel: 'ISubsidyManager.sol/ISubsidyManager.json' },
   SubsidyManager: { root: FOUNDRY_OUT, rel: 'SubsidyManager.sol/SubsidyManager.json' },
+  OxideExitFixedProfitSubsidyManager: {
+    root: FOUNDRY_OUT,
+    rel: 'OxideExitFixedProfitSubsidyManager.sol/OxideExitFixedProfitSubsidyManager.json',
+  },
   MockCertManager: { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
   MockNitroValidator: { root: FOUNDRY_OUT, rel: 'MockNitroValidator.sol/MockNitroValidator.json' },
   // Test-friendly CertManager that pre-saves the test root via its constructor — pair with a

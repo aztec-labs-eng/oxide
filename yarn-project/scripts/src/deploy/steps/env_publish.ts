@@ -54,7 +54,7 @@ async function buildSharedConfig(state: EnvState): Promise<SharedConfig> {
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
   if (!isAwsEnv(env)) {
-    throw new Error(`env-publish: requires an AWS env (dev/staging), got --env ${env}.`);
+    throw new Error(`env-publish: requires an AWS env (dev/staging/prod), got --env ${env}.`);
   }
   const state = EnvState.forEnv(env);
   const key = parseStringFlag(process.argv, 'key') ?? `${env}.json`;

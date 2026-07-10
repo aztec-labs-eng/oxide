@@ -33,7 +33,7 @@ export async function buildUnprocessedDepositRefundProof(
     l2RecipientMasterTaggingSecretKey: GrumpkinScalar;
     messageLeafIndex: bigint;
   },
-): Promise<{ proof: Buffer; finalization: UnprocessedDepositRefundFinalizationOutput }> {
+): Promise<{ proof: Buffer; finalization: UnprocessedDepositRefundFinalizationOutput; publicInputs: Fr[] }> {
   if (!args.l2RecipientAddressPreimage.address.equals(args.l2Recipient)) {
     throw new Error(
       `l2RecipientAddressPreimage.address ${args.l2RecipientAddressPreimage.address} does not match l2Recipient ${args.l2Recipient}`,
@@ -95,7 +95,7 @@ export async function buildUnprocessedDepositRefundProof(
   });
 
   logger.info(`Generating real unprocessed-deposit-refund Noir proof`);
-  const proof = await generateUnprocessedDepositRefundProof(
+  const { proof, publicInputs } = await generateUnprocessedDepositRefundProof(
     {
       chainId: portal.getChainId(),
       rollupVersion: await portal.getRollupVersion(),
@@ -122,5 +122,5 @@ export async function buildUnprocessedDepositRefundProof(
   );
   logger.info(`Generated unprocessed-deposit-refund proof (${proof.length} bytes)`);
 
-  return { proof, finalization };
+  return { proof, finalization, publicInputs };
 }

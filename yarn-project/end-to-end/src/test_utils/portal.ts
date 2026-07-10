@@ -359,9 +359,15 @@ export class Portal {
       ...args,
       resolveSpendMetadata: this.resolveSpendMetadata,
     });
-    await this.pool.processWithdrawals(this.portal.address, this.subsidyManagerAddress, [request], 0n, {
-      waitForReceipt: true,
-    });
+    await this.pool.processWithdrawals(
+      this.portal.address,
+      this.subsidyManagerAddress,
+      [request],
+      { perOp: 0n, batch: 0n },
+      {
+        waitForReceipt: true,
+      },
+    );
   }
 
   /** Frozen-deposit refund dispatched through the Atlatl `Pool`. */
@@ -381,9 +387,15 @@ export class Portal {
       l2RecipientAddressPreimage: recipient.addressPreimage,
       l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
     });
-    await this.pool.processWithdrawals(this.portal.address, this.subsidyManagerAddress, [request], 0n, {
-      waitForReceipt: true,
-    });
+    await this.pool.processWithdrawals(
+      this.portal.address,
+      this.subsidyManagerAddress,
+      [request],
+      { perOp: 0n, batch: 0n },
+      {
+        waitForReceipt: true,
+      },
+    );
   }
 
   /** Unprocessed-deposit refund dispatched through the Atlatl `Pool`. */
@@ -404,9 +416,15 @@ export class Portal {
       l2RecipientMasterTaggingSecretKey: recipient.masterTaggingSecretKey,
       inboxSiblingPath,
     });
-    await this.pool.processWithdrawals(this.portal.address, this.subsidyManagerAddress, [request], 0n, {
-      waitForReceipt: true,
-    });
+    await this.pool.processWithdrawals(
+      this.portal.address,
+      this.subsidyManagerAddress,
+      [request],
+      { perOp: 0n, batch: 0n },
+      {
+        waitForReceipt: true,
+      },
+    );
   }
 
   /**

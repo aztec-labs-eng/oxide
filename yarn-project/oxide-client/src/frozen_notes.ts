@@ -87,7 +87,7 @@ export async function buildFrozenNotesRefundProof(
     processorTip: bigint;
     resolveSpendMetadata: SpendMetadataResolver;
   },
-): Promise<{ proof: Buffer; finalization: FrozenNotesRefundFinalizationOutput }> {
+): Promise<{ proof: Buffer; finalization: FrozenNotesRefundFinalizationOutput; publicInputs: Fr[] }> {
   if (args.notes.some(n => n.amount.toBigInt() === 0n)) {
     throw new Error(`Cannot spend notes with amount 0`);
   }
@@ -178,7 +178,7 @@ export async function buildFrozenNotesRefundProof(
   );
 
   logger.info(`Generating real refund Noir proof (${spentNotes.length} active notes)`);
-  const proof = await generateFrozenNotesRefundProof(
+  const { proof, publicInputs } = await generateFrozenNotesRefundProof(
     {
       chainId: portal.getChainId(),
       rollupVersion: await portal.getRollupVersion(),
@@ -196,7 +196,7 @@ export async function buildFrozenNotesRefundProof(
   );
   logger.info(`Generated refund proof (${proof.length} bytes)`);
 
-  return { proof, finalization };
+  return { proof, finalization, publicInputs };
 }
 
 async function buildProofInputNotes(

@@ -32,6 +32,22 @@ contract FundedSubsidyManager is ISubsidyManager {
     return 0;
   }
 
+  function batchWithdrawalSubsidy(address, ITippedPortal.RewardContext[] memory, bool, address)
+    external
+    pure
+    returns (uint256)
+  {
+    return 0;
+  }
+
+  function batchProverSubsidy(address, ITippedPortal.RewardContext[] memory, bool, address)
+    external
+    pure
+    returns (uint256)
+  {
+    return 0;
+  }
+
   function depositSubsidy(address, IERC20, uint256) external view returns (uint256) {
     return SUBSIDY;
   }

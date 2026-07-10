@@ -1,24 +1,22 @@
 import { INITIAL_CHECKPOINT_NUMBER, MAX_CHECKPOINTS_PER_EPOCH } from '@aztec/constants';
 import { RollupContract } from '@aztec/ethereum/contracts/rollup';
-import { ViemClient } from '@aztec/ethereum/types';
 import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { Checkpoint } from '@aztec/stdlib/checkpoint';
 
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
-import { SubsidyManagerContract } from '@oxide/l1-contracts/subsidy_manager.js';
 
 import type { WatchContractEventReturnType } from 'viem';
 
 import { estimateBatchProfit } from '../prover_claim_lib/profit_estimator.js';
 import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
 import { portalId } from '../withdrawal_processor/types.js';
+import { EARLY_SUBMIT__CLAIM_BATCH_BASE_GAS, EARLY_SUBMIT__CLAIM_PER_ITEM_GAS } from './config.js';
 import {
   ClaimPolicy,
   DiscoveredClaim,
   PartialProofDecision,
   PriceOracle,
-  ProverPoolGasModel,
   ProverPortalConfig,
   ProverProfitEstimate,
 } from './types.js';
@@ -37,9 +35,7 @@ export interface EpochProfitTrackerOptions {
   rollup: RollupContract;
   portals: ProverPortalConfig[];
   priceOracle: PriceOracle;
-  l1Client: ViemClient;
   defaultClaimPolicy: ClaimPolicy;
-  poolGasModel: ProverPoolGasModel;
   rollupSubmitEpochProofGas: bigint;
   batchGasLimit: bigint;
   minEpochProfit: bigint;
@@ -49,7 +45,6 @@ export interface EpochProfitTrackerOptions {
 
 export class EpochProfitTracker {
   private readonly portals = new Map<string, ProverPortalConfig>();
-  private readonly subsidyManagers = new Map<string, SubsidyManagerContract>();
   private cache = new Map<EpochNumber, EpochCache>();
   private lastCovered = CheckpointNumber(0); // Initial checkpoint number is 1.
   private readonly log: Logger;
@@ -57,10 +52,7 @@ export class EpochProfitTracker {
 
   constructor(private readonly options: EpochProfitTrackerOptions) {
     for (const portal of options.portals) {
-      const id = portalId(portal.context.l1Portal);
-      this.portals.set(id, portal);
-      const contract = new SubsidyManagerContract(options.l1Client, portal.context.subsidyManager);
-      this.subsidyManagers.set(id, contract);
+      this.portals.set(portalId(portal.context.l1Portal), portal);
     }
 
     this.log = options.log ?? createLogger('atlatl:epoch-profit-tracker');
@@ -178,18 +170,21 @@ export class EpochProfitTracker {
     const portalEstimates = await Promise.all(
       byPortal.values().map(async portalClaims => {
         const portal = this.portals.get(portalClaims[0].portalId)!;
-        // TODO: Cache subsidy.
         return await estimateBatchProfit({
           portal,
           claims: portalClaims,
-          subsidyManager: this.subsidyManagers.get(portalId(portal.context.l1Portal))!,
           priceOracle: this.options.priceOracle,
           policy: {
             ...this.options.defaultClaimPolicy,
             ...portal.policy,
           },
-          poolGasModel: this.options.poolGasModel,
           batchGasLimit: this.options.batchGasLimit,
+          // Forward-looking: the epoch isn't proven yet, so the claim batch can't be simulated. Price it
+          // coarsely from constants.
+          estimateGas: contexts =>
+            Promise.resolve(
+              EARLY_SUBMIT__CLAIM_BATCH_BASE_GAS + EARLY_SUBMIT__CLAIM_PER_ITEM_GAS * BigInt(contexts.length),
+            ),
         });
       }),
     );

@@ -88,6 +88,17 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     bool success;
   }
 
+  struct RewardFloors {
+    uint256 perOp;
+    uint256 batch;
+  }
+
+  struct BatchTotals {
+    uint256 tip;
+    uint256 subsidy;
+    uint256 successCount;
+  }
+
   modifier onlySelf() {
     require(msg.sender == address(this), Errors.Pool__NotSelf());
     _;
@@ -168,21 +179,21 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   // ─── processor flow ───
 
   /**
-   * @notice Strict batch: every withdrawal in `_withdrawals` must clear `_minProcessorReward`,
-   *         the Portal call, and the context-match check. Any failure reverts the whole batch.
-   *         Settlement happens once at the end — accumulated processor tips ship out of the
-   *         Portal's escrow and accumulated subsidy ships out of the caller-selected
-   *         SubsidyManager, both to `msg.sender`.
+   * @notice Strict batch: every withdrawal must clear the per-op reward floor, the Portal call,
+   *         and the context-match check. The batch must also clear the batch reward floor. Any
+   *         failure reverts the whole batch.
+   *         Settlement then ships accumulated processor tips out of the Portal's escrow and
+   *         accumulated subsidy out of the SubsidyManager, both to `msg.sender`.
    * @param _portal Portal handling these withdrawals. Must be registered.
    * @param _subsidyManager Caller-selected SubsidyManager to draw subsidy from for this batch.
    * @param _withdrawals Per-withdrawal opaque payload + processor-supplied subsidy context.
-   * @param _minProcessorReward Per-withdrawal floor the processor demands on `tip + subsidy`.
+   * @param _floors Per-op and batch reward floors the processor demands.
    */
   function processWithdrawals(
     address _portal,
     ISubsidyManager _subsidyManager,
     ProcessWithdrawalRequest[] calldata _withdrawals,
-    uint256 _minProcessorReward
+    RewardFloors calldata _floors
   ) external {
     ITippedPortal portal = ITippedPortal(_portal);
     IERC20 token = $tokenOf[portal];
@@ -191,20 +202,26 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
     uint256 totalProcessorTip = 0;
     uint256 totalProcessorSubsidy = 0;
+    ITippedPortal.RewardContext[] memory contexts = new ITippedPortal.RewardContext[](_withdrawals.length);
 
     for (uint256 i = 0; i < _withdrawals.length; i++) {
       ProcessWithdrawalRequest calldata w = _withdrawals[i];
 
       uint256 subsidy = _subsidyManager.withdrawalSubsidy(_portal, w.subsidyContext, totalProcessorSubsidy);
-      uint256 processorReward = w.subsidyContext.tip + subsidy;
-      require(processorReward >= _minProcessorReward, Errors.Pool__ProcessorRewardBelowFloor());
+      require(w.subsidyContext.tip + subsidy >= _floors.perOp, Errors.Pool__ProcessorRewardBelowFloor());
 
       ITippedPortal.RewardContext memory portalContext = portal.processWithdrawal(w.processData);
       _assertContextsMatch(portalContext, w.subsidyContext);
 
       totalProcessorTip += portalContext.tip;
       totalProcessorSubsidy += subsidy;
+      contexts[i] = portalContext;
     }
+
+    if (_withdrawals.length > 0) {
+      totalProcessorSubsidy += _subsidyManager.batchWithdrawalSubsidy(_portal, contexts, false, msg.sender);
+    }
+    require(totalProcessorTip + totalProcessorSubsidy >= _floors.batch, Errors.Pool__BatchProcessorRewardBelowFloor());
 
     _settleTo(portal, _subsidyManager, token, msg.sender, totalProcessorTip, totalProcessorSubsidy);
     emit WithdrawalsProcessed(
@@ -213,74 +230,75 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   }
 
   /**
-   * @notice Best-effort batch: withdrawals that fail the min-reward gate or the Portal call are
+   * @notice Best-effort batch: withdrawals that fail the per-op reward floor or the Portal call are
    *         skipped; a context mismatch reverts the whole batch instead — it means the caller
    *         and the Portal disagreed on the operation anchor, which is a structural error rather
-   *         than a per-withdrawal failure.
+   *         than a per-withdrawal failure. The batch reward floor is enforced on the aggregate of the
+   *         successful ops; failure reverts the whole batch.
    */
   function processWithdrawalsAllowingSkip(
     address _portal,
     ISubsidyManager _subsidyManager,
     ProcessWithdrawalRequest[] calldata _withdrawals,
-    uint256 _minProcessorReward
+    RewardFloors calldata _floors
   ) external returns (ProcessResult[] memory results) {
-    ITippedPortal portal = ITippedPortal(_portal);
-    IERC20 token = $tokenOf[portal];
+    IERC20 token = $tokenOf[ITippedPortal(_portal)];
     require(address(token) != address(0), Errors.Pool__PortalNotRegistered());
     require(address(_subsidyManager) != address(0), Errors.Pool__MissingSubsidyManager());
 
     results = new ProcessResult[](_withdrawals.length);
-
-    uint256 totalProcessorTip = 0;
-    uint256 totalProcessorSubsidy = 0;
-    uint256 successCount = 0;
+    BatchTotals memory t;
+    ITippedPortal.RewardContext[] memory successContextsWithGaps =
+      new ITippedPortal.RewardContext[](_withdrawals.length);
 
     for (uint256 i = 0; i < _withdrawals.length; i++) {
       ProcessWithdrawalRequest calldata w = _withdrawals[i];
 
-      uint256 subsidy = _subsidyManager.withdrawalSubsidy(_portal, w.subsidyContext, totalProcessorSubsidy);
-      uint256 processorReward = w.subsidyContext.tip + subsidy;
-      if (processorReward < _minProcessorReward) {
+      uint256 subsidy = _subsidyManager.withdrawalSubsidy(_portal, w.subsidyContext, t.subsidy);
+      if (w.subsidyContext.tip + subsidy < _floors.perOp) {
         continue;
       }
 
-      try portal.processWithdrawal(w.processData) returns (ITippedPortal.RewardContext memory portalContext) {
+      try ITippedPortal(_portal)
+        .processWithdrawal(w.processData) returns (ITippedPortal.RewardContext memory portalContext) {
         _assertContextsMatch(portalContext, w.subsidyContext);
         results[i].success = true;
-        successCount++;
-        totalProcessorTip += portalContext.tip;
-        totalProcessorSubsidy += subsidy;
+        successContextsWithGaps[t.successCount] = portalContext;
+        t.successCount++;
+        t.tip += portalContext.tip;
+        t.subsidy += subsidy;
       } catch {
         // skip, leave results[i].success = false
       }
     }
 
-    _settleTo(portal, _subsidyManager, token, msg.sender, totalProcessorTip, totalProcessorSubsidy);
-    emit WithdrawalsProcessed(
-      _portal, address(_subsidyManager), msg.sender, successCount, totalProcessorTip, totalProcessorSubsidy
-    );
+    if (t.successCount > 0) {
+      ITippedPortal.RewardContext[] memory successContexts = _truncate(successContextsWithGaps, t.successCount);
+      t.subsidy += _subsidyManager.batchWithdrawalSubsidy(_portal, successContexts, true, msg.sender);
+    }
+    require(t.tip + t.subsidy >= _floors.batch, Errors.Pool__BatchProcessorRewardBelowFloor());
+
+    _settleTo(ITippedPortal(_portal), _subsidyManager, token, msg.sender, t.tip, t.subsidy);
+    emit WithdrawalsProcessed(_portal, address(_subsidyManager), msg.sender, t.successCount, t.tip, t.subsidy);
   }
 
   // ─── prover flow ───
 
   /**
-   * @notice Strict batch of prover claims against `_portal`. Rewards (tip + subsidy) ship to
-   *         `_prover`, not `msg.sender`, so anyone can submit the transaction on the prover's
-   *         behalf but only the prover collects.
+   * @notice Strict batch of prover claims against `_portal`.
    * @param _portal Portal whose escrow holds the prover tips. Must be registered.
    * @param _subsidyManager Caller-selected SubsidyManager to draw subsidy from for this batch.
-   * @param _prover Address recorded in the claim ledger and credited with the rewards. Must be
-   *        the address whose proof submission the eligibility check looks up.
+   * @param _prover Address recorded in the proof and will be credited with the rewards.
    * @param _claims Per-claim opaque payload + Outbox membership proof + prover-supplied subsidy
    *        context (operation selector, per-epoch anchor, advertised prover tip).
-   * @param _minProverReward Per-claim floor the prover demands on `proverTip + subsidy`.
+   * @param _floors Per-claim and batch reward floors the prover demands.
    */
   function processProverClaims(
     ITippedPortal _portal,
     ISubsidyManager _subsidyManager,
     address _prover,
     ProverClaimLib.ProverClaim[] calldata _claims,
-    uint256 _minProverReward
+    RewardFloors calldata _floors
   ) external {
     IERC20 token = $tokenOf[_portal];
     require(address(token) != address(0), Errors.Pool__PortalNotRegistered());
@@ -289,12 +307,13 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
     uint256 totalProverTip = 0;
     uint256 totalProverSubsidy = 0;
+    ITippedPortal.RewardContext[] memory contexts = new ITippedPortal.RewardContext[](_claims.length);
 
     for (uint256 i = 0; i < _claims.length; i++) {
       ProverClaimLib.ProverClaim calldata c = _claims[i];
 
       uint256 subsidy = _subsidyManager.proverSubsidy(address(_portal), c.subsidyContext, totalProverSubsidy);
-      require(c.subsidyContext.tip + subsidy >= _minProverReward, Errors.Pool__ProverRewardBelowFloor());
+      require(c.subsidyContext.tip + subsidy >= _floors.perOp, Errors.Pool__ProverRewardBelowFloor());
 
       ITippedPortal.RewardContext memory portalContext =
         ProverClaimLib.verify(_portal, _prover, c, _chainEnv(), $claimed, $firstProver);
@@ -302,7 +321,13 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
 
       totalProverTip += portalContext.tip;
       totalProverSubsidy += subsidy;
+      contexts[i] = portalContext;
     }
+
+    if (_claims.length > 0) {
+      totalProverSubsidy += _subsidyManager.batchProverSubsidy(address(_portal), contexts, false, _prover);
+    }
+    require(totalProverTip + totalProverSubsidy >= _floors.batch, Errors.Pool__BatchProverRewardBelowFloor());
 
     _settleTo(_portal, _subsidyManager, token, _prover, totalProverTip, totalProverSubsidy);
     emit ProverClaimsProcessed(
@@ -313,14 +338,15 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   /**
    * @notice Best-effort batch of prover claims. Per-claim failures (min-reward gate, Portal call,
    *         outbox / checkpoint / eligibility / dedup) are caught and the claim is skipped;
-   *         successful claims still settle. Same recipient semantics as the strict path.
+   *         The batch reward floor is enforced on the aggregate of the successful ops; failure reverts
+   *         the whole batch.
    */
   function processProverClaimsAllowingSkip(
     ITippedPortal _portal,
     ISubsidyManager _subsidyManager,
     address _prover,
     ProverClaimLib.ProverClaim[] calldata _claims,
-    uint256 _minProverReward
+    RewardFloors calldata _floors
   ) external returns (ProcessResult[] memory results) {
     IERC20 token = $tokenOf[_portal];
     require(address(token) != address(0), Errors.Pool__PortalNotRegistered());
@@ -328,16 +354,14 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     require(_prover != address(0), Errors.Pool__InvalidProver());
 
     results = new ProcessResult[](_claims.length);
-
-    uint256 totalProverTip = 0;
-    uint256 totalProverSubsidy = 0;
-    uint256 successCount = 0;
+    BatchTotals memory t;
+    ITippedPortal.RewardContext[] memory successContextsWithGaps = new ITippedPortal.RewardContext[](_claims.length);
 
     for (uint256 i = 0; i < _claims.length; i++) {
       ProverClaimLib.ProverClaim calldata c = _claims[i];
 
-      uint256 subsidy = _subsidyManager.proverSubsidy(address(_portal), c.subsidyContext, totalProverSubsidy);
-      if (c.subsidyContext.tip + subsidy < _minProverReward) {
+      uint256 subsidy = _subsidyManager.proverSubsidy(address(_portal), c.subsidyContext, t.subsidy);
+      if (c.subsidyContext.tip + subsidy < _floors.perOp) {
         continue;
       }
 
@@ -349,18 +373,23 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
       try this.tryProcessProverClaim(_portal, _prover, c) returns (ITippedPortal.RewardContext memory portalContext) {
         _assertContextsMatch(portalContext, c.subsidyContext);
         results[i].success = true;
-        successCount++;
-        totalProverTip += portalContext.tip;
-        totalProverSubsidy += subsidy;
+        successContextsWithGaps[t.successCount] = portalContext;
+        t.successCount++;
+        t.tip += portalContext.tip;
+        t.subsidy += subsidy;
       } catch {
         // skip, leave results[i].success = false
       }
     }
 
-    _settleTo(_portal, _subsidyManager, token, _prover, totalProverTip, totalProverSubsidy);
-    emit ProverClaimsProcessed(
-      address(_portal), address(_subsidyManager), _prover, successCount, totalProverTip, totalProverSubsidy
-    );
+    if (t.successCount > 0) {
+      ITippedPortal.RewardContext[] memory successContexts = _truncate(successContextsWithGaps, t.successCount);
+      t.subsidy += _subsidyManager.batchProverSubsidy(address(_portal), successContexts, true, _prover);
+    }
+    require(t.tip + t.subsidy >= _floors.batch, Errors.Pool__BatchProverRewardBelowFloor());
+
+    _settleTo(_portal, _subsidyManager, token, _prover, t.tip, t.subsidy);
+    emit ProverClaimsProcessed(address(_portal), address(_subsidyManager), _prover, t.successCount, t.tip, t.subsidy);
   }
 
   /// @notice Self-only entrypoint used by `processProverClaimsAllowingSkip` to wrap per-claim
@@ -464,13 +493,27 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     }
   }
 
+  /// @dev Shrink `_padded` to `_length` entries in-place by overwriting its length prefix.
+  function _truncate(ITippedPortal.RewardContext[] memory _padded, uint256 _length)
+    internal
+    pure
+    returns (ITippedPortal.RewardContext[] memory)
+  {
+    require(_length <= _padded.length, Errors.Pool__TruncateLengthTooLarge());
+    assembly {
+      mstore(_padded, _length)
+    }
+    return _padded;
+  }
+
   function _assertContextsMatch(ITippedPortal.RewardContext memory _a, ITippedPortal.RewardContext calldata _b)
     private
     pure
   {
     require(
       _a.operationSelector == _b.operationSelector && _a.epochNumber == _b.epochNumber
-        && _a.checkpointNumber == _b.checkpointNumber && _a.messageLeafIndex == _b.messageLeafIndex && _a.tip == _b.tip,
+        && _a.checkpointNumber == _b.checkpointNumber && _a.messageLeafIndex == _b.messageLeafIndex
+        && _a.pathLength == _b.pathLength && _a.tip == _b.tip && keccak256(_a.policyData) == keccak256(_b.policyData),
       Errors.Pool__ContextMismatch()
     );
   }

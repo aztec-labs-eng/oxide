@@ -7,7 +7,8 @@
 # Usage:
 #   deploy/deploy-env [--env dev] [--from <step>] [--to <step>] [--only <step>] [--force]
 #
-# Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services, 05-publish.
+# Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services, 05-publish. The env profile skips
+# 02-ens + 04-services on prod (seed the shared `resolver-service-url` SSM param by hand there).
 #
 # Prerequisites (admin creds, not the deploy role): infra bootstrap, `seed_env_keys`, seed-secrets.sh.
 

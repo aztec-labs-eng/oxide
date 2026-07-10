@@ -15,15 +15,19 @@ export {
 // ROLLUP__SUBMIT_EPOCH_ROOT_PROOF_GAS + FIRST_PROVER_PROOF_SUBMITTER__CAPTURE_OVERHEAD_GAS
 export const ROLLUP__SUBMIT_EPOCH_PROOF_GAS = 640_000n; // 632_671n
 
-// Pool-side gas for the prover-claim batch, measured in
-// l1-contracts/test/periphery/Pool.gas.t.sol (test_MeasureProverClaimGas).
-export const POOL_GAS_MODEL__BASE_BATCH_GAS = 103_000n; // Measured: 102_311
-export const POOL_GAS_MODEL__PER_CLAIM_GAS = 24_500n; // Measured: 23_911
-
 export const EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT = 0n;
 export const EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT_MARGIN_BPS = 0n;
 
-export const CLAIM_POLICY__MIN_PROVER_REWARD = 0n;
+// The forward-looking early-submit check evaluates an unproven epoch, so it can't simulate the (not-yet-
+// submittable) `processProverClaims` batch. It approximates the tx gas with a base + per-claim estimate that
+// tracks the on-chain `OxideExitFixedProfitSubsidyManager` prover-strict gas model:
+//   base      ≈ pool + manager batch base, subsidy + tip release.
+//   per-claim ≈ pool + manager per-item, the portal `proverWithdraw` op, and 10 membership-path steps.
+export const EARLY_SUBMIT__CLAIM_BATCH_BASE_GAS = 100_000n;
+export const EARLY_SUBMIT__CLAIM_PER_ITEM_GAS = 100_000n;
+
+export const CLAIM_POLICY__MIN_CLAIM_REWARD = 0n;
+export const CLAIM_POLICY__MIN_BATCH_REWARD = 0n;
 export const CLAIM_POLICY__MIN_CLAIM_PROFIT = 0n;
 export const CLAIM_POLICY__MIN_CLAIM_PROFIT_MARGIN_BPS = 0n;
 export const CLAIM_POLICY__MIN_BATCH_PROFIT = 0n;

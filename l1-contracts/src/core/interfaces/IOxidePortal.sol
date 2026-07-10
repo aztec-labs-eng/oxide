@@ -6,6 +6,26 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortalDeposit} from "@core/interfaces/IOxidePortalDeposit.sol";
 
 interface IOxidePortal is ITippedPortal, IOxidePortalDeposit {
+  /// @notice Portal-specific subsidy-policy input for every withdrawal-shape operation that transfers
+  ///         `recipientAmount` to `recipient` in-call.
+  struct OxidePortalWithdrawPolicyData {
+    address recipient;
+    uint256 recipientAmount;
+  }
+
+  /// @notice Extended subsidy-policy input for `refundFrozenNotes`.
+  struct OxidePortalRefundFrozenNotesPolicyData {
+    address recipient;
+    uint256 recipientAmount;
+    uint256 frozenNoteCount;
+  }
+
+  /// @notice Subsidy-policy input for prover-claim paths.
+  struct OxidePortalProverClaimPolicyData {
+    address recipient;
+    uint256 recipientAmount;
+  }
+
   struct WithdrawContent {
     address recipient;
     uint256 amount;

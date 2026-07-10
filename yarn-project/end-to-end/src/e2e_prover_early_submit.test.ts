@@ -25,12 +25,20 @@ const WITHDRAW_AMOUNT = 400n;
 const PROCESSOR_TIP = 0n;
 const PROVER_TIP = 20n;
 
+// The fixed-profit subsidy manager offers a non-zero prover subsidy on top of the tip. It must exceed
+// PROVER_TIP so the subsidy is positive; the factory leaves the gas-price ceiling at 0, so the prover's net
+// take is topped up to exactly FIXED_PROFIT_TOKEN (a subsidy of `FIXED_PROFIT_TOKEN − PROVER_TIP`).
+const FIXED_PROFIT_TOKEN = 50n;
+const MAX_SUBSIDY_TOKEN = 1_000n;
+const SUBSIDY_BUDGET = 1_000_000n;
+
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
 // A trivial linear oracle: gas is free and token value maps 1:1, so any positive prover tip makes the
 // partial epoch profitable. Keeps the test focused on discovery → early submission rather than pricing.
 const priceOracle: PriceOracle = {
   getGasCost: () => Promise.resolve(0n),
+  getBaseFee: () => Promise.resolve(0n),
   getNativeTokenPrice: value => Promise.resolve(value),
   getTokenPrice: (_token, value) => Promise.resolve(value),
 };
@@ -52,7 +60,13 @@ describe('e2e_prover_early_submit', () => {
     factory = new PortalFactory(rollupSetup);
     [alice] = rollupSetup.context.accounts;
 
-    portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT });
+    portal = await factory.deployPortal({
+      mintAmount: DEPOSIT_AMOUNT,
+      subsidyManager: 'fixedProfit',
+      fixedProfitToken: FIXED_PROFIT_TOKEN,
+      maxSubsidyToken: MAX_SUBSIDY_TOKEN,
+      subsidyBudget: SUBSIDY_BUDGET,
+    });
 
     logger.info('Alice deposits so she has a private balance to withdraw');
     const messageSecret = Fr.random();
@@ -86,12 +100,13 @@ describe('e2e_prover_early_submit', () => {
     await new Promise<void>(resolve => httpServer.listen(0, resolve));
     const nodeUrl = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
 
-    publisher = await ProfitablePartialEpochPublisher.create({
+    publisher = await ProfitablePartialEpochPublisher.createWithFixedProfitSubsidyManager({
       nodeUrl,
       l1Client: rollupSetup.context.deployL1ContractsValues.l1Client,
       poolAddress: portal.pool.address,
       portalAddresses: [portal.portal.address],
       subsidyManagerAddress: portal.subsidyManagerAddress,
+      rewardRecipient: EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address),
       priceOracle,
       onError: error => logger.error(`Publisher error: ${error}`),
     });

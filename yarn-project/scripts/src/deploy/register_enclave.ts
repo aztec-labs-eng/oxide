@@ -18,6 +18,7 @@ import { join } from 'node:path';
 
 import { hydrateProcessEnvFor, isAwsEnv, parseEnvFlag, parseStringFlag } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
+import { profileFor } from '../lib/env_profile.js';
 import { expectL1Success } from '../lib/l1_tx.js';
 import { getOrCreateAccount, setupContext } from '../lib/setup.js';
 import { VersionState } from '../lib/state.js';
@@ -99,10 +100,12 @@ export async function run(opts?: StepOpts): Promise<void> {
   // fail). Subsequent steps fetch the enclave attestation via the static `getAttestation` and
   // work directly off the returned `AttestationData`.
   // ──────────────────────────────────────────────────────────────────────
+  const profile = profileFor(env);
   const { l1Client, node, portal, wallet, paymentMethod, l2Token } = await setupContext({
     l1: true,
     portal: true,
     l2Token: true,
+    feePayment: profile.feePayment,
   });
   console.log(`L1 sender (portal owner): ${l1Client.account.address}`);
 
@@ -194,13 +197,9 @@ export async function run(opts?: StepOpts): Promise<void> {
     // PCR0 was approved at registration; the allow-list is append-only, so a bound enclave's PCR0
     // is already present and re-approval is a no-op. Re-issue defensively in case registration
     // landed the binding but not the approval. Owner-only; idempotent.
-    if (env === 'dev' || env === 'local') {
-      if (!(await portal.isPcr0Approved(pcr0Hash))) {
-        console.log('  PCR0 not in the approved set; approving...');
-        await expectL1Success('approveTeePcr0', portal.approveTeePcr0(pcr0Hash, { waitForReceipt: true }));
-      }
-    } else {
-      throw new Error(`register_enclave: approveTeePcr0 path not wired for env=${env}`);
+    if (!(await portal.isPcr0Approved(pcr0Hash))) {
+      console.log('  PCR0 not in the approved set; approving...');
+      await expectL1Success('approveTeePcr0', portal.approveTeePcr0(pcr0Hash, { waitForReceipt: true }));
     }
 
     const prior = await portal.getTeeAddedEventOnChain(
@@ -224,22 +223,15 @@ export async function run(opts?: StepOpts): Promise<void> {
     // cert-chain staging. With all four caches populated, the final registerTee is just CBOR parsing
     // + storage writes (~500k gas).
 
-    // `approveTeePcr0` is the portal-owner allowlist call. For the AWS deploy env (dev) it's
-    // still the deployer EOA, so we run it inline. Staging/prod will move this behind a multisig in a
-    // future env; the explicit guard makes that boundary easy to spot. Conditional on the PCR0 not
-    // already being approved (mirrors the resume path): a teardown + fresh host at the same commit
-    // yields the same PCR0, so this re-registration needs no owner call — which is what lets the
-    // deploy flow renounce ownership at the end and still rebuild. cert-staging + registerTee below
-    // are permissionless.
-    if (env === 'dev' || env === 'local') {
-      if (!(await portal.isPcr0Approved(pcr0Hash))) {
-        console.log('Approving PCR0 on the portal...');
-        await expectL1Success('approveTeePcr0', portal.approveTeePcr0(pcr0Hash, { waitForReceipt: true }));
-      } else {
-        console.log('PCR0 already approved; skipping approveTeePcr0.');
-      }
+    // `approveTeePcr0` is the portal-owner allowlist call, run inline as the deployer EOA (the owner is
+    // bootstrap-only and renounces at the end of this step). Conditional on the PCR0 not already being approved: a
+    // teardown + fresh host at the same commit yields the same PCR0, so re-registration needs no owner call — which
+    // lets the flow renounce ownership and still rebuild. cert-staging + registerTee below are permissionless.
+    if (!(await portal.isPcr0Approved(pcr0Hash))) {
+      console.log('Approving PCR0 on the portal...');
+      await expectL1Success('approveTeePcr0', portal.approveTeePcr0(pcr0Hash, { waitForReceipt: true }));
     } else {
-      throw new Error(`register_enclave: approveTeePcr0 path not wired for env=${env}`);
+      console.log('PCR0 already approved; skipping approveTeePcr0.');
     }
 
     const { ca: caStagingEntries, client: leafStagingEntry, leafCertHash } = getCertStagingEntries(attestation);
@@ -357,8 +349,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   // and the wait below would spin (the consumed message is no longer pending), so we fall straight
   // through to renounce. This makes the whole consume->renounce tail resumable.
   //
-  // The AWS deploy env (dev) uses the version-scoped `operator-<version>` alias (seeded by
-  // `ensure_l2_account` earlier in the same deploy) so the L2-side note-tag index stays stable across
+  // AWS envs use the version-scoped `operator-<version>` alias (seeded by `ensure_l2_account`
+  // earlier in the same deploy) so the L2-side note-tag index stays stable across
   // re-runs and never collides with another version. Local dev sticks with the existing `deployer`
   // alias to avoid disturbing existing `.accounts/` state on developer boxes.
   // ──────────────────────────────────────────────────────────────────────
@@ -367,14 +359,17 @@ export async function run(opts?: StepOpts): Promise<void> {
       'Signer already approved on L2 (registration message already consumed); skipping L1->L2 wait + consume.',
     );
   } else {
-    console.log('Waiting for L1->L2 message to become consumable (self-driving filler blocks)...');
-    await driveUntilL1ToL2Ready(node, wallet, paymentMethod, messageKey, { timeoutSeconds: 30 * 60 });
+    console.log('Waiting for L1->L2 message to become consumable...');
+    await driveUntilL1ToL2Ready(node, wallet, paymentMethod, messageKey, {
+      timeoutSeconds: 30 * 60,
+      selfDrive: profile.selfDrivesL2Blocks,
+    });
     console.log('  ready.');
 
     const senderAlias = isAwsEnv(env) ? `operator-${version}` : LOCAL_DEPLOYER_ALIAS;
     const sender = await getOrCreateAccount(senderAlias, wallet, paymentMethod);
 
-    console.log(`Calling consume_signer_registration on L2 as ${senderAlias} (sponsored fee, real proof, ~10s)...`);
+    console.log(`Calling consume_signer_registration on L2 as ${senderAlias} (real proof, ~10s)...`);
     const consumeReceipt = await l2Token.methods
       .consume_signer_registration(coords.xHi, coords.xLo, coords.yHi, coords.yLo, new Fr(leafIndex))
       .send({ from: sender.address, fee: { paymentMethod } });

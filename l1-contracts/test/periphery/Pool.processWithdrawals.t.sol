@@ -39,7 +39,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     batch[1] = wB;
 
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), subsidyManager, batch, 0);
+    pool.processWithdrawals(address(portal), subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
 
     assertEq(underlying.balanceOf(RECIPIENT_A), 100 ether - 5 ether);
     assertEq(underlying.balanceOf(RECIPIENT_B), 200 ether - 10 ether - 3 ether);
@@ -64,7 +64,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
 
     vm.expectRevert(PeripheryErrors.Pool__ProcessorRewardBelowFloor.selector);
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), subsidyManager, batch, 5 ether);
+    pool.processWithdrawals(address(portal), subsidyManager, batch, Pool.RewardFloors({perOp: 5 ether, batch: 0}));
   }
 
   function test_GivenUnregisteredPortal_WhenStrictProcess_ThenReverts()
@@ -79,7 +79,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
 
     vm.expectRevert(PeripheryErrors.Pool__PortalNotRegistered.selector);
     vm.prank(PROCESSOR);
-    fresh.processWithdrawals(address(portal), subsidyManager, batch, 0);
+    fresh.processWithdrawals(address(portal), subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
   }
 
   function test_GivenEmptyBatch_WhenStrictProcess_ThenNoopAndNoSettlement()
@@ -95,7 +95,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     uint256 processorBefore = underlying.balanceOf(PROCESSOR);
 
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), subsidyManager, batch, 0);
+    pool.processWithdrawals(address(portal), subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
 
     assertEq(underlying.balanceOf(address(portal)), portalBefore);
     assertEq(underlying.balanceOf(PROCESSOR), processorBefore);
@@ -123,7 +123,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
 
     vm.expectRevert(Errors.OxidePortal__WithdrawalAlreadyClaimed.selector);
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), subsidyManager, batch, 0);
+    pool.processWithdrawals(address(portal), subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
 
     assertEq(underlying.balanceOf(RECIPIENT_A), 0);
     assertEq(underlying.balanceOf(RECIPIENT_B), 0);
@@ -152,7 +152,7 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
 
     vm.expectRevert(PeripheryErrors.Pool__ProcessorRewardBelowFloor.selector);
     vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), subsidyManager, batch, 5 ether);
+    pool.processWithdrawals(address(portal), subsidyManager, batch, Pool.RewardFloors({perOp: 5 ether, batch: 0}));
 
     assertEq(underlying.balanceOf(RECIPIENT_A), 0);
     assertEq(underlying.balanceOf(RECIPIENT_B), 0);
@@ -184,8 +184,9 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     batch[2] = wC;
 
     vm.prank(PROCESSOR);
-    Pool.ProcessResult[] memory results =
-      pool.processWithdrawalsAllowingSkip(address(portal), subsidyManager, batch, 5 ether);
+    Pool.ProcessResult[] memory results = pool.processWithdrawalsAllowingSkip(
+      address(portal), subsidyManager, batch, Pool.RewardFloors({perOp: 5 ether, batch: 0})
+    );
 
     assertEq(results.length, 3);
     assertTrue(results[0].success);
@@ -219,12 +220,13 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
     p.withdrawalId = _withdrawalId;
     p.randomness = _seed;
 
+    bytes32[] memory path = _dummyPath();
     IOxidePortal.WithdrawArgs memory args = IOxidePortal.WithdrawArgs({
       content: _content(p),
       epochNumber: p.epochNumber,
       numCheckpointsInEpoch: 1,
       leafIndex: p.leafIndex,
-      path: _dummyPath(),
+      path: path,
       checkpointNumber: p.checkpointNumber,
       withdrawalId: p.withdrawalId,
       teeSignature: _signTee(teePk, _finalDigest(p))
@@ -237,7 +239,13 @@ contract PoolProcessWithdrawalsTest is OxidePortalBase {
         epochNumber: p.epochNumber,
         checkpointNumber: p.checkpointNumber,
         messageLeafIndex: p.leafIndex,
-        tip: p.processorTip
+        pathLength: path.length,
+        tip: p.processorTip,
+        policyData: abi.encode(
+          IOxidePortal.OxidePortalWithdrawPolicyData({
+            recipient: p.recipient, recipientAmount: p.amount - p.processorTip - p.proverTip
+          })
+        )
       })
     });
   }

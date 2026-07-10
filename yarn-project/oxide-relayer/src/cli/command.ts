@@ -73,19 +73,14 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   const modes = parseModes(opts.modes!);
 
   if (!disableSubmission) {
-    if (modes.includes('deposits') && opts.subsidyManager === undefined) {
+    if (modes.includes('deposits') && opts.depositSubsidyManager === undefined) {
       throw new Error(
-        '--subsidy-manager is required when the deposits mode is enabled and submission is not disabled.',
+        '--deposit-subsidy-manager is required when the deposits mode is enabled and submission is not disabled.',
       );
     }
-    if (
-      modes.includes('withdrawals') &&
-      opts.subsidyManager === undefined &&
-      opts.withdrawalSubsidyManager === undefined
-    ) {
+    if (modes.includes('withdrawals') && opts.withdrawalSubsidyManager === undefined) {
       throw new Error(
-        '--withdrawal-subsidy-manager (or --subsidy-manager) is required when the withdrawals mode is enabled and ' +
-          'submission is not disabled.',
+        '--withdrawal-subsidy-manager is required when the withdrawals mode is enabled and submission is not disabled.',
       );
     }
   }
@@ -93,9 +88,10 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   const depositSubmission = toDepositSubmissionConfig(opts);
 
   const withdrawalSubsidyManager =
-    opts.withdrawalSubsidyManager !== undefined
-      ? EthAddress.fromString(opts.withdrawalSubsidyManager)
-      : depositSubmission.subsidyManager;
+    opts.withdrawalSubsidyManager !== undefined ? EthAddress.fromString(opts.withdrawalSubsidyManager) : undefined;
+
+  const proverRewardRecipient =
+    opts.proverRewardRecipient !== undefined ? EthAddress.fromString(opts.proverRewardRecipient) : undefined;
 
   return {
     envRegistryUrl: opts.envRegistry ?? missing('--env-registry or OXIDE_ENV_REGISTRY_URL'),
@@ -123,6 +119,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     disableSubmission,
     depositSubmission,
     withdrawalSubsidyManager,
+    proverRewardRecipient,
     sanctionsScreening: toSanctionsScreeningConfig(opts),
   };
 }
@@ -161,11 +158,11 @@ function toSanctionsScreeningConfig(opts: CommanderRunOptions): PredicateScreene
 /**
  * Assemble the deposit-sweep submission policy from Commander's already-parsed option values. The
  * `!`-asserted fields all carry a default in the option table, so Commander always populates them;
- * `subsidyManager`/`rewardReceiver`/`maxFeePerGas` are optional on the CLI.
+ * `depositSubsidyManager`/`rewardReceiver`/`maxFeePerGas` are unset when the corresponding CLI flags are omitted.
  */
 function toDepositSubmissionConfig(opts: CommanderRunOptions): DepositSubmissionConfig {
   return {
-    subsidyManager: opts.subsidyManager ? EthAddress.fromString(opts.subsidyManager) : undefined,
+    depositSubsidyManager: opts.depositSubsidyManager ? EthAddress.fromString(opts.depositSubsidyManager) : undefined,
     rewardReceiver: opts.rewardReceiver ? EthAddress.fromString(opts.rewardReceiver) : undefined,
     minProfit: BigInt(opts.minProfit!),
     gasSafetyMultiplier: opts.gasSafetyMultiplier!,

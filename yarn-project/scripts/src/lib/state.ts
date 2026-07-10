@@ -8,7 +8,7 @@ import { cliCredentialProvider } from './credentials.js';
  * write goes through here, so a laptop run and a CI run touch byte-identical state and the deploy's
  * idempotency model lives in one typed place.
  *
- * Layout (env is one of `local` / `dev` / `staging`):
+ * Layout (env is one of `local` / `dev` / `staging` / `prod`):
  *   /oxide/<env>/l1/*            shared L1 handles, read-only here (written by oxide-infra)
  *   /oxide/<env>/shared/*        shared infra handles, read-only here
  *   /oxide/<env>/versions/<v>/*  this version's seed inputs (read) + deploy outputs (read/write)
@@ -16,7 +16,7 @@ import { cliCredentialProvider } from './credentials.js';
  * Secrets (Secrets Manager): the L1 RPC URL (embeds a provider API key) and the portal deployer key.
  */
 
-export type DeployEnv = 'local' | 'dev' | 'staging';
+export type DeployEnv = 'local' | 'dev' | 'staging' | 'prod';
 
 const DEFAULT_REGION = 'us-east-1';
 
@@ -54,6 +54,7 @@ export const L1_L2_OUTPUT_KEYS = [
   'portal',
   'pool',
   'subsidy-manager',
+  'exit-subsidy-manager',
   'verifiers',
   'aztec-deployment',
   'l2-token',
@@ -62,20 +63,32 @@ export const L1_L2_OUTPUT_KEYS = [
 
 /**
  * The one-time per-version seed inputs `seed` writes before a version's first deploy — the values a
- * deploy can't discover for itself. `aztecNodeUrl`, `sponsoredFpc` and `priceFeed` (the Chainlink
- * ETH/USD feed the version's SubsidyManager binds to) are required; `rollupVersion` is the optional
- * drift pin. `relayerKey` is the version's L1 relayer signer (funded by hand; its derived
- * `relayerAddress` is published in the env registry so operators can look it up).
- * Keyed by role so callers name an input rather than re-typing its SSM suffix.
+ * deploy can't discover for itself. The env profile decides which fee input applies (`sponsoredFpc`
+ * vs the optional `feeJuiceBridgeAmount`); `rollupVersion` is the optional drift pin. `relayerKey`
+ * is the version's L1 relayer signer (funded by hand; its derived `relayerAddress` is published in
+ * the env registry). Keyed by role so callers name an input rather than re-typing its SSM suffix.
  */
 export const SEED_INPUT_KEYS = {
   aztecNodeUrl: 'aztec-node-url',
   sponsoredFpc: 'sponsored-fpc-address',
-  priceFeed: 'price-feed',
   rollupVersion: 'rollup-version',
   relayerKey: 'relayer-key',
   relayerAddress: 'relayer-address',
+  feeJuiceBridgeAmount: 'fee-juice-bridge-amount',
 } as const;
+
+/** A fee-juice bridge broadcast on L1 but not yet claimed on L2. Persisted to version SSM right
+ *  after the bridge tx so a crash before the claim never strands the funds. */
+export interface FeeJuicePendingClaim {
+  /** Decimal string (bigint). */
+  claimAmount: string;
+  /** Hex-encoded Fr. */
+  claimSecret: string;
+  /** Hex-encoded message hash. */
+  messageHash: string;
+  /** Decimal string (bigint). */
+  messageLeafIndex: string;
+}
 
 /** A version's L2 operator keypair, pinned so every run of that version reuses one account. */
 export interface CachedL2Operator {
@@ -100,8 +113,9 @@ export interface VersionDeployment {
   pcr0: string;
   enclaveUrl: string;
   rollupVersion: string;
-  /** L1 EOA this version's relayer signs with; published so operators can look it up and fund it. */
-  relayerAddress: string;
+  /** L1 EOA this version's relayer signs with; published so operators can fund it. Absent on envs
+   *  whose profile has no first-party relayer. */
+  relayerAddress?: string;
 }
 
 /**
@@ -257,8 +271,29 @@ export class VersionState {
   putL1Param(key: string, value: string): Promise<void> {
     return this.put(this.l1Param(key), value);
   }
-  token(): Promise<string> {
-    return this.getRequiredShared(this.l1Param('test-token-address'));
+  /** The bridge underlying. `token-address` is the canonical key; `test-token-address` is the
+   *  legacy fallback envs deployed before the rename still carry. */
+  async token(): Promise<string> {
+    const value =
+      (await this.getOptional(this.l1Param('token-address'))) ??
+      (await this.getOptional(this.l1Param('test-token-address')));
+    if (!value) {
+      throw new Error(
+        `missing shared handle ${this.l1Param('token-address')} — run the shared L1 deploy (infra/scripts/shared-l1.sh) first.`,
+      );
+    }
+    return value;
+  }
+  /** The network's Chainlink ETH/USD feed the SubsidyManager is bound to. */
+  async priceFeed(): Promise<string> {
+    const value = await this.getOptional(this.l1Param('price-feed'));
+    if (!value) {
+      throw new Error(
+        `missing shared handle ${this.l1Param('price-feed')} — run the shared L1 deploy (infra/scripts/shared-l1.sh) ` +
+          'first (or write the SSM parameter directly for an already-deployed env).',
+      );
+    }
+    return value;
   }
   certManager(): Promise<string> {
     return this.getRequiredShared(this.l1Param('cert-manager'));
@@ -300,34 +335,58 @@ export class VersionState {
   sponsoredFpc(): Promise<string> {
     return this.getRequired(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc));
   }
-  /** Chainlink ETH/USD feed the version's SubsidyManager binds to at deploy. */
-  priceFeed(): Promise<string> {
-    return this.getRequired(this.versionParam(SEED_INPUT_KEYS.priceFeed));
-  }
   /** The optional rollup-version drift pin. Empty string = no pin (track live). */
   async rollupVersionPin(): Promise<string> {
     return (await this.getOptional(this.versionParam(SEED_INPUT_KEYS.rollupVersion))) ?? '';
   }
-  async seedInputs(): Promise<{ aztecNodeUrl?: string; sponsoredFpc?: string; priceFeed?: string }> {
-    const [aztecNodeUrl, sponsoredFpc, priceFeed] = await Promise.all([
+  /** Optional fee-juice bridge amount (base units, decimal string) for fee-juice envs. */
+  getFeeJuiceBridgeAmount(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam(SEED_INPUT_KEYS.feeJuiceBridgeAmount));
+  }
+  async seedInputs(): Promise<{ aztecNodeUrl?: string; sponsoredFpc?: string }> {
+    const [aztecNodeUrl, sponsoredFpc] = await Promise.all([
       this.getOptional(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl)),
       this.getOptional(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc)),
-      this.getOptional(this.versionParam(SEED_INPUT_KEYS.priceFeed)),
     ]);
-    return { aztecNodeUrl, sponsoredFpc, priceFeed };
+    return { aztecNodeUrl, sponsoredFpc };
   }
   async writeSeedInputs(input: {
     aztecNodeUrl: string;
-    sponsoredFpc: string;
-    priceFeed: string;
+    sponsoredFpc?: string;
     rollupVersion?: string;
+    feeJuiceBridgeAmount?: string;
   }): Promise<void> {
     await this.put(this.versionParam(SEED_INPUT_KEYS.aztecNodeUrl), input.aztecNodeUrl);
-    await this.put(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc), input.sponsoredFpc);
-    await this.put(this.versionParam(SEED_INPUT_KEYS.priceFeed), input.priceFeed);
+    if (input.sponsoredFpc) {
+      await this.put(this.versionParam(SEED_INPUT_KEYS.sponsoredFpc), input.sponsoredFpc);
+    }
     if (input.rollupVersion) {
       await this.put(this.versionParam(SEED_INPUT_KEYS.rollupVersion), input.rollupVersion);
     }
+    if (input.feeJuiceBridgeAmount) {
+      await this.put(this.versionParam(SEED_INPUT_KEYS.feeJuiceBridgeAmount), input.feeJuiceBridgeAmount);
+    }
+  }
+
+  // ── Fee-juice pending claim (crash-safe bridge → claim resume point) ──────────
+
+  async getFeeJuicePendingClaim(): Promise<FeeJuicePendingClaim | undefined> {
+    const raw = await this.getOptional(this.versionParam('fee-juice-pending-claim'));
+    if (!raw) {
+      return undefined;
+    }
+    const parsed = JSON.parse(raw) as Partial<FeeJuicePendingClaim>;
+    if (!parsed.claimAmount || !parsed.claimSecret || !parsed.messageHash || parsed.messageLeafIndex === undefined) {
+      throw new Error(`SSM ${this.versionParam('fee-juice-pending-claim')} JSON is missing claim fields`);
+    }
+    return parsed as FeeJuicePendingClaim;
+  }
+  /** SecureString: the claim secret is spend authority over the bridged funds until claimed. */
+  setFeeJuicePendingClaim(claim: FeeJuicePendingClaim): Promise<void> {
+    return this.put(this.versionParam('fee-juice-pending-claim'), JSON.stringify(claim), true);
+  }
+  async clearFeeJuicePendingClaim(): Promise<void> {
+    await this.deleteVersionParam('fee-juice-pending-claim');
   }
 
   // ── Relayer key (version-scoped L1 signer, seeded by `seed --relayer-key`) ───
@@ -449,11 +508,19 @@ export class VersionState {
   setPool(address: string): Promise<void> {
     return this.put(this.versionParam('pool'), address);
   }
+  /** The deposit-flow SubsidyManager — the relayer's deposit sweeps read its gas-priced top-up. */
   getSubsidyManager(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('subsidy-manager'));
   }
   setSubsidyManager(address: string): Promise<void> {
     return this.put(this.versionParam('subsidy-manager'), address);
+  }
+  /** The exit-flow OxideExitFixedProfitSubsidyManager — pays the fixed profit on withdrawal + prover batches. */
+  getExitSubsidyManager(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('exit-subsidy-manager'));
+  }
+  setExitSubsidyManager(address: string): Promise<void> {
+    return this.put(this.versionParam('exit-subsidy-manager'), address);
   }
   /** The version's L2 SIPABroadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
   getL2SipaBroadcaster(): Promise<string | undefined> {
@@ -534,7 +601,8 @@ export class VersionState {
 
   // ── Aggregate deployment tuple (for the env-registry step) ───────────────────
 
-  async readDeployment(): Promise<VersionDeployment> {
+  async readDeployment(opts: { requireRelayer?: boolean } = {}): Promise<VersionDeployment> {
+    const requireRelayer = opts.requireRelayer ?? true;
     const [portal, pool, subsidyManager, l2Token, l2SipaBroadcaster, verifiers, pcr0, enclaveUrl, aztecDeployment] =
       await Promise.all([
         this.getRequired(this.versionParam('portal')),
@@ -548,7 +616,7 @@ export class VersionState {
         this.getRequired(this.versionParam('aztec-deployment')),
       ]);
     const relayerAddress = await this.getRelayerAddress();
-    if (!relayerAddress) {
+    if (!relayerAddress && requireRelayer) {
       throw new Error(
         `no relayer address for '${this.version}' — seed the relayer key first: deploy/deploy seed ` +
           `--env ${this.env} --version ${this.version} --relayer-key 0x…`,
@@ -568,7 +636,7 @@ export class VersionState {
       pcr0,
       enclaveUrl,
       rollupVersion: d.rollupVersion,
-      relayerAddress,
+      ...(relayerAddress ? { relayerAddress } : {}),
     };
   }
 }

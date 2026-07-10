@@ -12,6 +12,9 @@
 # does not already exist — it accumulates per-version deploy data and must never
 # be clobbered.
 #
+# ENV_NAME=prod: skip the Pimlico/paymaster/bundler prompts and the resolver L2
+# account — its deploy provisions no ERC-4337 stack or first-party resolver service.
+#
 # Usage:
 #   AWS_PROFILE=oxide scripts/seed-secrets.sh
 #

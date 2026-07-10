@@ -5,7 +5,7 @@ import {
   type ContractFunctionInteraction,
   toSimulateOptions,
 } from '@aztec/aztec.js/contracts';
-import type { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
+import type { FeePaymentMethod } from '@aztec/aztec.js/fee';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { Wallet } from '@aztec/aztec.js/wallet';
@@ -32,7 +32,8 @@ import { type SpendMetadataResolver, buildTokenOperation, collectTokenEffects } 
 export interface L2SubmitContext {
   wallet: Wallet;
   node: AztecNode;
-  paymentMethod?: SponsoredFeePaymentMethod;
+  /** Absent → the sender pays from its own fee-juice balance. */
+  paymentMethod?: FeePaymentMethod;
 }
 
 /**

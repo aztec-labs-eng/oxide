@@ -10,7 +10,7 @@ import { AztecNode } from '@aztec/stdlib/interfaces/server';
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 
 import { PriceOracle } from '../price_oracle/index.js';
-import { ProverClaimDiscoverer, ProverClaimPortalConfig, ProverPoolGasModel } from '../prover_claim_lib/index.js';
+import { ProverClaimDiscoverer, ProverClaimPortalConfig } from '../prover_claim_lib/index.js';
 import { Binding, L1_TRANSACTION_GAS_CAP } from '../types.js';
 import { BatchPublisher } from './batch_publisher.js';
 import * as config from './config.js';
@@ -31,7 +31,6 @@ export interface ProverClaimRewardCollectorCreateOptions {
   node: AztecNode;
   portals: ProverClaimPortalConfig[];
   priceOracle: PriceOracle;
-  poolGasModel?: Partial<ProverPoolGasModel>;
   batchGasLimit?: bigint;
   trackerOptions?: Partial<TrackerOptions>;
   store?: AztecAsyncKVStore;
@@ -74,17 +73,15 @@ export class ProverClaimRewardCollector {
       discoverer,
       publisher: this.publisher,
       store,
+      senderAddress: options.l1TxUtils.getSenderAddress(),
+      proverId: options.proverId,
       defaultClaimPolicy: {
         minClaimProfit: config.CLAIM_POLICY__MIN_CLAIM_PROFIT,
         minClaimProfitMarginBps: config.CLAIM_POLICY__MIN_CLAIM_PROFIT_MARGIN_BPS,
         minBatchProfit: config.CLAIM_POLICY__MIN_BATCH_PROFIT,
         minBatchProfitMarginBps: config.CLAIM_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS,
-        minProverReward: config.CLAIM_POLICY__MIN_PROVER_REWARD,
-      },
-      defaultPoolGasModel: {
-        baseBatchGas: config.POOL_GAS_MODEL__BASE_BATCH_GAS,
-        perClaimGas: config.POOL_GAS_MODEL__PER_CLAIM_GAS,
-        ...options.poolGasModel,
+        minClaimReward: config.CLAIM_POLICY__MIN_CLAIM_REWARD,
+        minBatchReward: config.CLAIM_POLICY__MIN_BATCH_REWARD,
       },
       batchGasLimit: options.batchGasLimit ?? L1_TRANSACTION_GAS_CAP,
       log: this.log,

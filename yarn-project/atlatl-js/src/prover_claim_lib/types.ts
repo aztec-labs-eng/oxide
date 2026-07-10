@@ -5,22 +5,17 @@ import { ProverClaim, RewardContext } from '@oxide/l1-contracts/pool.js';
 
 import { Hex } from 'viem';
 
+import { SubsidyModel } from '../subsidy_model.js';
 import { ObservedTx, PortalContext, TxRef } from '../types.js';
 
+export { SubsidyModel } from '../subsidy_model.js';
 export { ObservedTx, PortalContext, TxRef } from '../types.js';
-
-export interface ProverPoolGasModel {
-  /** Per-batch pool gas. Defaults to config.POOL_GAS_MODEL__BASE_BATCH_GAS. */
-  baseBatchGas: bigint;
-  /** Per-claim pool gas. Defaults to config.POOL_GAS_MODEL__PER_CLAIM_GAS. */
-  perClaimGas: bigint;
-}
 
 export interface ProverClaimResult {
   content: Fr;
-  operationGas: bigint;
   operationSelector: Hex;
   proverTip: bigint;
+  policyData: Hex;
   // There may be more than one withdrawal for a portal in a transaction.
   // This is the index of the withdrawal in the array of qualifying withdrawals.
   withdrawalIndex: number;
@@ -47,18 +42,11 @@ export interface ProverClaimPortalAdaptor extends ProverClaimDiscoveryPortalAdap
   ): Promise<ProverClaim>;
 }
 
-export interface ProverPortalGasModel {
-  // Gas cost of Portal.releaseFunds(...) call per batch.
-  releaseFundsGas: bigint;
-  // Gas cost of SubsidyManager.proverSubsidy(...) call per claim.
-  subsidyGas: bigint;
-  // Gas cost of SubsidyManager.releaseFunds(...) call per batch.
-  subsideReleaseFundsGas: bigint;
-}
-
 export interface ClaimPolicy {
-  // Minimum reward for a claim, denominated in the portal token. Default to config.CLAIM_POLICY__MIN_PROVER_REWARD.
-  minProverReward: bigint;
+  // Minimum reward for a claim, denominated in the portal token. Default to config.CLAIM_POLICY__MIN_CLAIM_REWARD.
+  minClaimReward: bigint;
+  // Minimum reward for the batch, denominated in the portal token. Default to config.CLAIM_POLICY__MIN_BATCH_REWARD.
+  minBatchReward: bigint;
   // Minimum profit of a single claim, in the oracle's common quote currency. A claim below this is excluded.
   // Default to config.CLAIM_POLICY__MIN_CLAIM_PROFIT.
   minClaimProfit: bigint;
@@ -69,12 +57,15 @@ export interface ClaimPolicy {
   minBatchProfit: bigint;
   // Minimum batch profit margin in basis points, measured against reward value. Default to config.CLAIM_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS.
   minBatchProfitMarginBps: bigint;
+  // Maximum number of claims a batch may contain. The batch is filled to this cap (and to the tx gas cap) then
+  // trimmed for profitability. Omit for no item cap — only the tx gas cap and profitability bound the batch.
+  maxItemsPerBatch?: number;
 }
 
 export interface ProverPortalConfig {
   context: PortalContext;
   adaptor: ProverClaimDiscoveryPortalAdaptor;
-  gasModel: ProverPortalGasModel;
+  subsidyModel: SubsidyModel;
   policy?: Partial<ClaimPolicy>;
 }
 
@@ -83,12 +74,9 @@ export interface ProverClaimPortalConfig extends ProverPortalConfig {
   adaptor: ProverClaimPortalAdaptor;
 }
 
-/** A discovered prover-claimable message: enough to price it (`rewardContext`, `operationGas`) and,
- *  via `txRef` + `withdrawalIndex`, to later assemble the submittable claim through the adaptor. */
 export interface DiscoveredClaim {
   portalId: string;
   checkpointNumber: CheckpointNumber;
-  operationGas: bigint;
   rewardContext: RewardContext;
   txRef: TxRef;
   withdrawalIndex: number;

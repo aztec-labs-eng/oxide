@@ -18,6 +18,7 @@ import {
 } from '../lib/aws_env.js';
 import { runAsScript } from '../lib/entrypoint.js';
 import { requireEnv } from '../lib/env.js';
+import { profileFor } from '../lib/env_profile.js';
 import type { EnvRegistry } from '../lib/env_registry.js';
 import { setupContext } from '../lib/setup.js';
 import { driveUntilL1ToL2Ready } from '../lib/wait_l1_to_l2.js';
@@ -112,11 +113,13 @@ export async function run(opts?: StepOpts): Promise<void> {
   // Set up context (loads operator, registers L2 contract, builds L1 client + portal handle, and
   // connects the TEE signer — which itself validates the on-chain binding + PCR0 approval).
   // ──────────────────────────────────────────────────────────────────────
+  const profile = profileFor(env);
   const { node, wallet, paymentMethod, accounts, teeSigner, l1Client, portal, l2Token } = await setupContext({
     aliases: [alias],
     tee: true,
     portal: true,
     l2Token: true,
+    feePayment: profile.feePayment,
   });
   const operator = accounts[alias];
   const tokenAddr = tuple.token as `0x${string}`;
@@ -127,15 +130,32 @@ export async function run(opts?: StepOpts): Promise<void> {
   // ──────────────────────────────────────────────────────────────────────
   console.log(`\n[2/2] deposit → transfer → balance (amount=${amount})...`);
 
-  console.log(`  Minting ${amount} TST to ${l1Client.account.address}`);
-  await l1Client.waitForTransactionReceipt({
-    hash: await l1Client.writeContract({
+  if (profile.l1Token === 'deploy-test') {
+    console.log(`  Minting ${amount} to ${l1Client.account.address}`);
+    await l1Client.waitForTransactionReceipt({
+      hash: await l1Client.writeContract({
+        address: tokenAddr,
+        abi: TestERC20Abi,
+        functionName: 'mint',
+        args: [l1Client.account.address, amount],
+      }),
+    });
+  } else {
+    // A seeded underlying (e.g. BOLD) is not mintable — the deployer must be funded out of band.
+    const held = (await l1Client.readContract({
       address: tokenAddr,
       abi: TestERC20Abi,
-      functionName: 'mint',
-      args: [l1Client.account.address, amount],
-    }),
-  });
+      functionName: 'balanceOf',
+      args: [l1Client.account.address],
+    })) as bigint;
+    if (held < amount) {
+      throw new Error(
+        `deployer ${l1Client.account.address} holds ${held} of the seeded token ${tokenAddr} but the smoke ` +
+          `deposit needs ${amount}. Fund it out of band and re-run 08-smoke.`,
+      );
+    }
+    console.log(`  Seeded token balance OK: ${held} (need ${amount}).`);
+  }
 
   console.log(`  Approving portal ${portal.address} for ${amount}`);
   await l1Client.waitForTransactionReceipt({
@@ -160,8 +180,11 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   const { leafIndex: messageLeafIndex, messageKey } = depositEvent;
 
-  console.log('  Waiting for L1→L2 message to become consumable (self-driving filler blocks)...');
-  await driveUntilL1ToL2Ready(node, wallet, paymentMethod, messageKey, { timeoutSeconds: L1_L2_MESSAGE_TIMEOUT_SEC });
+  console.log('  Waiting for L1→L2 message to become consumable...');
+  await driveUntilL1ToL2Ready(node, wallet, paymentMethod, messageKey, {
+    timeoutSeconds: L1_L2_MESSAGE_TIMEOUT_SEC,
+    selfDrive: profile.selfDrivesL2Blocks,
+  });
 
   console.log('  Storing the deposit hint in the PXE...');
   const balanceBefore = await balanceOf(l2Token, operator.address);
@@ -179,7 +202,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
   console.log(`  Stored deposit counts toward balance: ${balanceBefore} → ${balanceAfterStore} (Δ${storeDelta})`);
 
-  console.log('  Transferring on L2 (sponsored fee, real proof, spending deposit)...');
+  console.log('  Transferring on L2 (real proof, spending deposit)...');
   const { receipt: transferReceipt } = await l2Ops.submit({ wallet, node, paymentMethod }, operator.address, {
     contract: l2Token,
     signer: teeSigner,

@@ -11,18 +11,22 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
  *         verification, and the per-operation payload format.
  */
 interface ITippedPortal {
-  /// @notice Portal-confirmed reward context returned by `processWithdrawal`. The Pool compares
-  ///         this against the caller-supplied `subsidyContext` and reverts the batch on mismatch.
-  /// @dev `operationSelector` is the 4-byte op tag the Portal is willing to attribute the reward
-  ///       to (e.g. a refund vs a plain withdrawal). `epochNumber` and `checkpointNumber` are the
-  ///       proven anchor that made the message consumable. `messageLeafIndex` is the index of the
-  ///       message in the outHash tree. `tip` is the processor tip the operation commits to.
+  /// @notice Portal-confirmed reward context. The Pool compares this against the caller-supplied
+  ///         `subsidyContext` and reverts the batch on mismatch.
+  /// @param `operationSelector`: 4-byte op tag the Portal attributes the reward to.
+  /// @param `epochNumber` and `checkpointNumber`: proven anchor that made the message consumable.
+  /// @param `messageLeafIndex` and `pathLength`: together pin the message's unique position within
+  ///        the Outbox tree for the given epoch.
+  /// @param `tip`: processor or prover tip the operation commits to.
+  /// @param `policyData`: ABI-encoded Portal-specific input the subsidy manager consumes.
   struct RewardContext {
     bytes4 operationSelector;
     uint256 epochNumber;
     uint256 checkpointNumber;
     uint256 messageLeafIndex;
+    uint256 pathLength;
     uint256 tip;
+    bytes policyData;
   }
 
   /// @notice Underlying ERC20 the Portal escrows. The Pool enforces one Portal per token at
@@ -43,14 +47,10 @@ interface ITippedPortal {
   function processWithdrawal(bytes calldata _processData) external returns (RewardContext memory portalContext);
 
   /// @notice Validate Portal-specific prover-claim data and return the L2->L1 message *content*
-  ///         plus a Portal-confirmed `RewardContext`. Portal-specific validation (e.g. the
-  ///         Oxide-style Portal's TEE-signature check and post-freeze epoch gate) lives here; the
-  ///         Pool rebuilds the standard `L2ToL1Msg` envelope around `messageContent`, compares
-  ///         `portalContext` against the caller-supplied subsidy context, and runs the
-  ///         claim-tracking checks.
+  ///         plus the Portal-authoritative reward fields decoded from `_claimData`.
   function consumeProverClaimContext(bytes calldata _claimData)
     external
-    returns (bytes32 messageContent, RewardContext memory portalContext);
+    returns (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData);
 
   /// @notice Release `_amount` of escrowed underlying to `_to`. Restricted to the Pool — the only
   ///         address allowed to drain accrued processor or prover tips out of the Portal's escrow.

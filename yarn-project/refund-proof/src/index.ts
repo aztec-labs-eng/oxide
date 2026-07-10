@@ -10,6 +10,7 @@
 // `FrozenNotesRefundVerifier.sol::HonkVerifier` accepts (`bb write_solidity_verifier --scheme
 // ultra_honk --disable_zk` was used to generate that contract from the circuit's vk).
 import { Barretenberg, UltraHonkBackend } from '@aztec/bb.js';
+import { Fr } from '@aztec/foundation/curves/bn254';
 import { type InputMap, Noir } from '@aztec/noir-noir_js';
 
 import { FrozenDepositRefundCircuit } from './frozen_deposit_refund/artifact.js';
@@ -39,49 +40,54 @@ export type {
   UnprocessedDepositRefundProofOptions,
 } from './unprocessed_deposit_refund/types.js';
 
-/** Run the circuit and return the proof bytes the L1 portal passes to `FrozenNotesRefundVerifier.HonkVerifier.verify`. */
+/** Proof plus the public-inputs vector Barretenberg derives from the witness. */
+export interface RefundProofData {
+  // A flat Uint8Array of 32-byte field elements with no public inputs prepended.
+  proof: Buffer;
+  publicInputs: Fr[];
+}
+
+/** Run the frozen-notes-refund circuit; returns the proof + public inputs for
+ *  `FrozenNotesRefundVerifier.HonkVerifier.verify`. */
 export async function generateFrozenNotesRefundProof(
   input: FrozenNotesRefundProofInput,
   options: FrozenNotesRefundProofOptions = {},
-): Promise<Buffer> {
+): Promise<RefundProofData> {
   const inputMap = buildNoirInput(input) as InputMap;
   const { witness } = await new Noir(RefundCircuit).execute(inputMap);
 
   const barretenberg = await Barretenberg.initSingleton({ logger: options.logger?.verbose });
   const backend = new UltraHonkBackend(RefundCircuit.bytecode, barretenberg);
-  const { proof } = await backend.generateProof(witness, { verifierTarget: 'evm-no-zk' });
-  // `proof` is a flat Uint8Array of 32-byte field elements with no public inputs prepended; the L1 portal
-  // passes this straight into `HonkVerifier.verify(bytes _proof, bytes32[] _publicInputs)` and rebuilds
-  // the publicInputs vector from its own arguments.
-  return Buffer.from(proof);
+  const { proof, publicInputs } = await backend.generateProof(witness, { verifierTarget: 'evm-no-zk' });
+  return { proof: Buffer.from(proof), publicInputs: publicInputs.map(Fr.fromHexString) };
 }
 
-/** Run the frozen-deposit-refund circuit and return the proof bytes the L1 portal passes to
+/** Run the frozen-deposit-refund circuit; returns the proof + public inputs for
  *  `FrozenDepositRefundVerifier.HonkVerifier.verify`. */
 export async function generateFrozenDepositRefundProof(
   input: FrozenDepositRefundProofInput,
   options: FrozenDepositRefundProofOptions = {},
-): Promise<Buffer> {
+): Promise<RefundProofData> {
   const inputMap = buildFrozenDepositRefundNoirInput(input) as InputMap;
   const { witness } = await new Noir(FrozenDepositRefundCircuit).execute(inputMap);
 
   const barretenberg = await Barretenberg.initSingleton({ logger: options.logger?.verbose });
   const backend = new UltraHonkBackend(FrozenDepositRefundCircuit.bytecode, barretenberg);
-  const { proof } = await backend.generateProof(witness, { verifierTarget: 'evm-no-zk' });
-  return Buffer.from(proof);
+  const { proof, publicInputs } = await backend.generateProof(witness, { verifierTarget: 'evm-no-zk' });
+  return { proof: Buffer.from(proof), publicInputs: publicInputs.map(Fr.fromHexString) };
 }
 
-/** Run the unprocessed-deposit-refund circuit and return the proof bytes the L1 portal passes
- *  to `UnprocessedDepositRefundVerifier.HonkVerifier.verify`. */
+/** Run the unprocessed-deposit-refund circuit; returns the proof + public inputs for
+ *  `UnprocessedDepositRefundVerifier.HonkVerifier.verify`. */
 export async function generateUnprocessedDepositRefundProof(
   input: UnprocessedDepositRefundProofInput,
   options: UnprocessedDepositRefundProofOptions = {},
-): Promise<Buffer> {
+): Promise<RefundProofData> {
   const inputMap = buildUnprocessedDepositRefundNoirInput(input) as InputMap;
   const { witness } = await new Noir(UnprocessedDepositRefundCircuit).execute(inputMap);
 
   const barretenberg = await Barretenberg.initSingleton({ logger: options.logger?.verbose });
   const backend = new UltraHonkBackend(UnprocessedDepositRefundCircuit.bytecode, barretenberg);
-  const { proof } = await backend.generateProof(witness, { verifierTarget: 'evm-no-zk' });
-  return Buffer.from(proof);
+  const { proof, publicInputs } = await backend.generateProof(witness, { verifierTarget: 'evm-no-zk' });
+  return { proof: Buffer.from(proof), publicInputs: publicInputs.map(Fr.fromHexString) };
 }
