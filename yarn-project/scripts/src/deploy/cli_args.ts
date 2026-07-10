@@ -101,6 +101,7 @@ export interface SeedArgs {
   version: string;
   aztecNodeUrl?: string;
   sponsoredFpc?: string;
+  priceFeed?: string;
   rollupVersion?: string;
   relayerKey?: string;
   plan: boolean;
@@ -112,6 +113,7 @@ export function parseSeedArgs(args: readonly string[]): SeedArgs {
     version: requireVersionLabel(requireFlag(args, 'version')),
     aztecNodeUrl: parseStringFlag(args, 'aztec-node-url'),
     sponsoredFpc: parseStringFlag(args, 'sponsored-fpc'),
+    priceFeed: parseStringFlag(args, 'price-feed'),
     rollupVersion: parseStringFlag(args, 'rollup-version'),
     relayerKey: parseStringFlag(args, 'relayer-key'),
     plan: args.includes('--plan'),
