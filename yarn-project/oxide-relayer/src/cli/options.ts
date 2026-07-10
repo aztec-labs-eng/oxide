@@ -37,7 +37,6 @@ export const RELAYER_ENV_VARS = [
   'DISABLE_SUBMISSION',
   'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
   'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
-  'OXIDE_RELAYER_PROVER_REWARD_RECIPIENT',
   'OXIDE_RELAYER_REWARD_RECEIVER',
   'OXIDE_RELAYER_MIN_PROFIT',
   'OXIDE_RELAYER_GAS_SAFETY_MULTIPLIER',
@@ -165,13 +164,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     description: 'SubsidyManager for Pool withdrawal batches (required when withdrawals submit)',
     env: 'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
     parseVal: value => parseAddress(value, 'withdrawal subsidy manager'),
-  },
-  {
-    flags: '--prover-reward-recipient <address>',
-    description:
-      'prover address early-proof subsidy quotes are computed for; must be the prover that later claims (defaults to the signer address)',
-    env: 'OXIDE_RELAYER_PROVER_REWARD_RECIPIENT',
-    parseVal: value => parseAddress(value, 'prover reward recipient'),
   },
   {
     flags: '--reward-receiver <address>',

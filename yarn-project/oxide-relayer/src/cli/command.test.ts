@@ -167,18 +167,6 @@ describe('createCliProgram', () => {
     expect(config.withdrawalSubsidyManager?.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
   });
 
-  it('defaults the prover reward recipient to unset and accepts a CLI/env override', async () => {
-    const PROVER = '0x4444444444444444444444444444444444444444';
-    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
-    expect(defaults.proverRewardRecipient).toBeUndefined();
-
-    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--prover-reward-recipient', PROVER], {});
-    expect(fromFlag.proverRewardRecipient?.toString()).toBe(PROVER);
-
-    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_PROVER_REWARD_RECIPIENT: PROVER });
-    expect(fromEnv.proverRewardRecipient?.toString()).toBe(PROVER);
-  });
-
   it('does not require a subsidy manager when submission is disabled', async () => {
     const config = await parseRunConfig(
       [...REQUIRED_ARGS.slice(0, 8), '--modes', 'deposits', '--disable-submission'],
