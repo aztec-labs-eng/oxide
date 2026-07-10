@@ -8,6 +8,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { isAwsEnv, parseEnvFlag, parseStringFlag } from '../../lib/aws_env.js';
 import { runAsScript } from '../../lib/entrypoint.js';
+import { profileFor } from '../../lib/env_profile.js';
 import { VersionState } from '../../lib/state.js';
 import type { StepOpts } from '../cli_args.js';
 import { chainGuard } from '../guards.js';
@@ -28,13 +29,16 @@ import { readPricingConfigEnv } from './config.js';
  * the deployed addresses, and `--verify` re-runs explorer verification alone from the recorded
  * addresses, with no broadcast.
  *
- * Optional fixed-profit subsidy-manager pricing: pass `--pricing-config <path>` to a JSON of decimal-wei
- * fields (see `PRICING_ENV` in `./config.ts`) to override the deploy defaults; any omitted field keeps
- * its default.
+ * Fixed-profit subsidy-manager pricing: `--pricing-config <path>` points at a JSON of decimal-wei fields
+ * (see `PRICING_ENV` in `./config.ts`). Test envs fall back to the committed `deploy/pricing/testnet.json`;
+ * prod requires the flag — the forge script's env defaults are all-zero, which deploys a manager that can
+ * never pay a subsidy.
  */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
+/** Pricing preset test envs deploy with when no --pricing-config is passed. */
+const TESTNET_PRICING = path.join(REPO_ROOT, 'deploy', 'pricing', 'testnet.json');
 const FORGE_SCRIPT = 'script/DeployOxide.s.sol:DeployOxide';
 /** Where DeployOxide.s.sol writes its address manifest (relative to L1_DIR). */
 const FIXED_PROFIT_SUBSIDY_MANAGER_SCRIPT =
@@ -62,7 +66,6 @@ export async function run(opts?: StepOpts): Promise<void> {
   const force = opts?.force ?? process.argv.includes('--force');
   const plan = opts?.plan ?? process.argv.includes('--plan');
   const autoYes = process.argv.includes('--yes');
-  const pricingConfigEnv = readPricingConfigEnv(process.argv);
 
   if (!isAwsEnv(env)) {
     throw new Error(`01-l1: requires an AWS env (dev/staging/prod), got --env ${env}.`);
@@ -70,6 +73,14 @@ export async function run(opts?: StepOpts): Promise<void> {
   if (!version) {
     throw new Error(`--env ${env} requires --version <v> (per-version SSM scope, e.g. --version v4).`);
   }
+  const profile = profileFor(env);
+  if (profile.l1Token === 'seeded' && !parseStringFlag(process.argv, 'pricing-config')) {
+    throw new Error(`01-l1: --pricing-config is required on '${env}' — subsidy pricing is a governance choice.`);
+  }
+  const pricingConfigEnv = readPricingConfigEnv(
+    process.argv,
+    profile.l1Token === 'deploy-test' ? TESTNET_PRICING : undefined,
+  );
   const state = VersionState.forEnv(env, version);
 
   if (process.argv.includes('--verify')) {
@@ -168,6 +179,9 @@ export async function run(opts?: StepOpts): Promise<void> {
       }
     }
 
+    // --sender pins the script-frame msg.sender to the keystore signer: the deploy scripts read
+    // msg.sender inside startBroadcast for deploy-time owners, and without the flag forge leaves it
+    // at its default sender while the broadcast txs sign as the keystore — owner-only config reverts.
     const broadcastArgs = (script: string, env: NodeJS.ProcessEnv) =>
       execFileSync(
         'forge',
@@ -176,6 +190,8 @@ export async function run(opts?: StepOpts): Promise<void> {
           script,
           '--rpc-url',
           'l1',
+          '--sender',
+          ks.address,
           '--keystore',
           ks.keystoreFile,
           '--password-file',
