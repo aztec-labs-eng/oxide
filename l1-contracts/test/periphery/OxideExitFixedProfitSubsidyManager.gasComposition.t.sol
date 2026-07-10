@@ -85,19 +85,24 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
   uint256 internal constant TOKEN_WEI_PER_ETH = 3000e18;
 
   /// @dev The committed simplified config the manager loads, plus the raw measured slices this test reprices
-  ///      the actual-gas comparison from. Read once in `setUp`.
+  ///      the actual-gas comparison from. Populated by `_loadConfigs`, called by each test once recalibrated.
   string internal cfg;
   string internal poolCfg;
   string internal portalCfg;
   string internal smCfg;
 
   function setUp() public virtual override {
-    super.setUp();
     // TODO(gas-model): the manager's quote is now fully static (path length 10, 10 frozen notes, folded
     // premiums), so this harness's per-batch "quoted ≈ actual" coverage margins no longer hold as written.
-    // Recalibrate against the folded model (drive batches at the assumed path length) and re-run after
-    // `bootstrap.sh gas-model`, then drop this skip.
+    // Recalibrate against the folded model (drive batches at the assumed path length), then drop this skip,
+    // restore `super.setUp()`, and call `_loadConfigs()` from the tests (raw slices live in the gitignored
+    // generated/, so this must run after `bootstrap.sh gas-model`).
     vm.skip(true);
+  }
+
+  /// @dev Read the committed folded config plus the raw measured slices. The raw slices are gitignored build
+  ///      output, so this only works after `l1-contracts/bootstrap.sh gas-model` has regenerated them.
+  function _loadConfigs() internal {
     cfg = vm.readFile(GasModelConfig.GAS_MODEL_PATH);
     poolCfg = vm.readFile("generated/pool_gas_model.json");
     portalCfg = vm.readFile("generated/oxide_portal_gas_model.json");

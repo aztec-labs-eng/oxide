@@ -88,40 +88,36 @@ jobs:
         # OxidePortal.registerTee.t.sol still enforce their bounds.
         run: forge test -vvv
 
-      - name: Assert gas models are up-to-date
-        # Measurement-derived (needs the built project), so they regenerate here rather than in the
-        # source-derived `generate` check above. Fails if any committed model JSON drifted.
+      - name: Assert gas model is up-to-date
+        # Measurement-derived (needs the built project), so it regenerates here rather than in the
+        # source-derived `generate` check above. The raw slices land in the gitignored generated/; only the
+        # folded config/oxide_subsidy_gas_model.json is committed, so that is what we diff.
         run: |
           set -euo pipefail
           ./l1-contracts/bootstrap.sh gas-model
-          MODELS=(l1-contracts/config/pool_gas_model.json l1-contracts/config/oxide_portal_gas_model.json l1-contracts/config/fixed_profit_gas_model.json)
-          if ! git diff --quiet -- "${MODELS[@]}"; then
-            echo "::error::gas model config(s) are stale. Run ./l1-contracts/bootstrap.sh gas-model and commit." >&2
-            git --no-pager diff -- "${MODELS[@]}" >&2
+          MODEL=l1-contracts/config/oxide_subsidy_gas_model.json
+          if ! git diff --quiet -- "$MODEL"; then
+            echo "::error::gas model config is stale. Run ./l1-contracts/bootstrap.sh gas-model and commit." >&2
+            git --no-pager diff -- "$MODEL" >&2
             exit 1
           fi
-          echo "Gas models are in sync with the contracts."
+          echo "Gas model is in sync with the contracts."
 
-      - name: Assert TS gas-model mirrors are up-to-date
-        # atlatl-js / atlatl-oxide commit TS copies of the committed config/*.json (their
-        # gen_gas_model_config.mjs are plain node — no deps, so no yarn install needed). Regenerate them from
+      - name: Assert TS gas-model mirror is up-to-date
+        # atlatl-oxide commits a TS copy of the committed config/oxide_subsidy_gas_model.json (its
+        # gen_gas_model_config.mjs is plain node — no deps, so no yarn install needed). Regenerate it from
         # the JSON just verified above and fail if the committed TS drifted — i.e. the model was regenerated
-        # but `yarn generate` wasn't rerun in those workspaces.
+        # but `yarn generate` wasn't rerun in that workspace.
         run: |
           set -euo pipefail
-          node yarn-project/atlatl-js/scripts/gen_gas_model_config.mjs
           node yarn-project/atlatl-oxide/scripts/gen_gas_model_config.mjs
-          MIRRORS=(
-            yarn-project/atlatl-js/src/pool_gas_model.ts
-            yarn-project/atlatl-oxide/src/portal_gas_model.ts
-            yarn-project/atlatl-oxide/src/subsidy_managers/fixed_profit_subsidy_model/config.ts
-          )
+          MIRRORS=(yarn-project/atlatl-oxide/src/oxide_subsidy_gas_model.ts)
           if ! git diff --quiet -- "${MIRRORS[@]}"; then
-            echo "::error::TS gas-model mirrors are stale. Run 'yarn generate' in atlatl-js and atlatl-oxide and commit." >&2
+            echo "::error::TS gas-model mirror is stale. Run 'yarn generate' in atlatl-oxide and commit." >&2
             git --no-pager diff -- "${MIRRORS[@]}" >&2
             exit 1
           fi
-          echo "TS gas-model mirrors are in sync with config/*.json."
+          echo "TS gas-model mirror is in sync with config/oxide_subsidy_gas_model.json."
 
       - name: forge coverage (lcov)
         working-directory: l1-contracts
