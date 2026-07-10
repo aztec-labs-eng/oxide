@@ -23,22 +23,21 @@ export async function startEarlyProofPublisher(
 
   const subsidyManager = config.withdrawalSubsidyManager;
   if (!subsidyManager) {
-    throw new Error(
-      '--withdrawal-subsidy-manager (or --subsidy-manager) is required when early withdrawal proofs are enabled.',
-    );
+    throw new Error('--withdrawal-subsidy-manager is required when early withdrawal proofs are enabled.');
   }
 
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
   const poolAddress = await portalContract.getPool();
   const priceOracle = createPriceOracle(l1TxUtils.client, config.depositSubmission.gasSafetyMultiplier);
 
-  const publisher = await ProfitablePartialEpochPublisher.create({
+  const publisher = await ProfitablePartialEpochPublisher.createWithFixedProfitSubsidyManager({
     nodeUrl: config.aztecNodeUrl,
     proverNodeUrl: config.proverNodeUrl,
     l1Client: l1TxUtils.client,
     poolAddress,
     portalAddresses: [publicConfig.portal],
     subsidyManagerAddress: subsidyManager,
+    rewardRecipient: config.proverRewardRecipient ?? l1TxUtils.getSenderAddress(),
     priceOracle,
     onError: error => {
       console.error(`early proof publisher error: ${error}`);

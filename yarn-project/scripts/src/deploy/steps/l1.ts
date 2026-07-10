@@ -12,6 +12,7 @@ import type { StepOpts } from '../cli_args.js';
 import { chainGuard } from '../guards.js';
 import { importDeployerKeystore } from '../keystore.js';
 import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
+import { readPricingConfigEnv } from './config.js';
 
 /**
  * The `01-l1` step — one version's L1 tuple. Deploy its refund verifiers + OxidePortal in forge
@@ -25,22 +26,34 @@ import { resolveAztecDeployment } from '../resolve_aztec_deployment.js';
  * decoupled: the SSM write happens right after a successful broadcast, so a flaky verify never loses
  * the deployed addresses, and `--verify` re-runs explorer verification alone from the recorded
  * addresses, with no broadcast.
+ *
+ * Optional fixed-profit subsidy-manager pricing: pass `--pricing-config <path>` to a JSON of decimal-wei
+ * fields (see `PRICING_ENV` in `./config.ts`) to override the deploy defaults; any omitted field keeps
+ * its default.
  */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
 const FORGE_SCRIPT = 'script/DeployOxide.s.sol:DeployOxide';
 /** Where DeployOxide.s.sol writes its address manifest (relative to L1_DIR). */
+const FIXED_PROFIT_SUBSIDY_MANAGER_SCRIPT =
+  'script/DeployOxideExitFixedProfitSubsidyManager.s.sol:DeployOxideExitFixedProfitSubsidyManager';
 const MANIFEST_REL = 'out/oxide-deploy-manifest.json';
+/** Where DeployOxideExitFixedProfitSubsidyManager.s.sol writes its address manifest (relative to L1_DIR). */
+const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 
 interface DeployManifest {
   portal: string;
   pool: string;
+  /** The deposit-flow SubsidyManager DeployOxide deploys alongside the portal. */
   subsidyManager: string;
   frozenNotes: string;
   frozenDeposit: string;
   unprocessedDeposit: string;
 }
+
+/** Explorer-verification targets: DeployOxide's manifest plus the separately-deployed exit subsidy manager. */
+type VerifyManifest = Partial<DeployManifest> & { exitSubsidyManager?: string };
 
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);
@@ -48,6 +61,7 @@ export async function run(opts?: StepOpts): Promise<void> {
   const force = opts?.force ?? process.argv.includes('--force');
   const plan = opts?.plan ?? process.argv.includes('--plan');
   const autoYes = process.argv.includes('--yes');
+  const pricingConfigEnv = readPricingConfigEnv(process.argv);
 
   if (!isAwsEnv(env)) {
     throw new Error(`01-l1: requires an AWS env (dev/staging), got --env ${env}.`);
@@ -120,7 +134,8 @@ export async function run(opts?: StepOpts): Promise<void> {
       stdio: 'inherit',
     });
     console.error(
-      '--plan: would broadcast DeployOxide, then record portal + verifiers + aztec deployment. No txs, no SSM writes.',
+      '--plan: would broadcast DeployOxide then DeployOxideExitFixedProfitSubsidyManager, ' +
+        'and record portal + subsidy managers + verifiers + aztec deployment. No txs, no SSM writes.',
     );
     return;
   }
@@ -149,28 +164,40 @@ export async function run(opts?: StepOpts): Promise<void> {
       }
     }
 
-    console.error('== Broadcast ==');
-    execFileSync(
-      'forge',
-      [
-        'script',
-        FORGE_SCRIPT,
-        '--rpc-url',
-        'l1',
-        '--keystore',
-        ks.keystoreFile,
-        '--password-file',
-        ks.passwordFile,
-        '--broadcast',
-      ],
-      { cwd: L1_DIR, env: forgeEnv, stdio: 'inherit' },
-    );
+    const broadcastArgs = (script: string, env: NodeJS.ProcessEnv) =>
+      execFileSync(
+        'forge',
+        [
+          'script',
+          script,
+          '--rpc-url',
+          'l1',
+          '--keystore',
+          ks.keystoreFile,
+          '--password-file',
+          ks.passwordFile,
+          '--broadcast',
+        ],
+        { cwd: L1_DIR, env, stdio: 'inherit' },
+      );
 
+    console.error('== Broadcast: portal ==');
+    broadcastArgs(FORGE_SCRIPT, forgeEnv);
     const manifest = readManifest();
+
+    console.error('== Broadcast: fixed-profit subsidy manager ==');
+    broadcastArgs(FIXED_PROFIT_SUBSIDY_MANAGER_SCRIPT, {
+      ...forgeEnv,
+      ...pricingConfigEnv,
+      OXIDE_PORTAL: manifest.portal,
+      OXIDE_SUBSIDY_MANAGER_MANIFEST_PATH: SUBSIDY_MANAGER_MANIFEST_REL,
+    });
+    const exitSubsidyManager = readExitSubsidyManager();
 
     await state.setPortal(manifest.portal);
     await state.setPool(manifest.pool);
     await state.setSubsidyManager(manifest.subsidyManager);
+    await state.setExitSubsidyManager(exitSubsidyManager);
     await state.setVerifiers({
       frozenNotes: manifest.frozenNotes,
       frozenDeposit: manifest.frozenDeposit,
@@ -181,13 +208,13 @@ export async function run(opts?: StepOpts): Promise<void> {
     await state.setAztecDeployment(aztecDeployment);
 
     console.error(
-      `\nL1 tuple deployed for '${version}': portal=${manifest.portal} ` +
-        `frozenNotes=${manifest.frozenNotes} frozenDeposit=${manifest.frozenDeposit} ` +
-        `unprocessedDeposit=${manifest.unprocessedDeposit}`,
+      `\nL1 tuple deployed for '${version}': portal=${manifest.portal} subsidyManager=${manifest.subsidyManager} ` +
+        `exitSubsidyManager=${exitSubsidyManager} frozenNotes=${manifest.frozenNotes} ` +
+        `frozenDeposit=${manifest.frozenDeposit} unprocessedDeposit=${manifest.unprocessedDeposit}`,
     );
 
     if (etherscanKey && chainId !== '31337') {
-      verifyContracts(forgeEnv, chainId, manifest);
+      verifyContracts(forgeEnv, chainId, { ...manifest, exitSubsidyManager });
     } else {
       console.error('No Etherscan key or local dev chain — skipping source verification.');
     }
@@ -229,17 +256,34 @@ function readManifest(): DeployManifest {
   return parsed as DeployManifest;
 }
 
+/** Read the exit subsidy manager address DeployOxideExitFixedProfitSubsidyManager.s.sol wrote. */
+function readExitSubsidyManager(): string {
+  const manifestPath = path.join(L1_DIR, SUBSIDY_MANAGER_MANIFEST_REL);
+  let manager: string | undefined;
+  try {
+    manager = (JSON.parse(readFileSync(manifestPath, 'utf8')) as { subsidyManager?: string }).subsidyManager;
+  } catch (err: unknown) {
+    throw new Error(`could not read exit-subsidy-manager manifest at ${manifestPath}: ${(err as Error).message}`);
+  }
+  if (!manager || !/^0x[0-9a-fA-F]{40}$/.test(manager)) {
+    throw new Error(`exit-subsidy-manager manifest ${manifestPath} missing/invalid 'subsidyManager': ${manager}`);
+  }
+  return manager;
+}
+
 /** Verify-only mode: explorer verification of the version's recorded addresses, no broadcast. */
 async function verifyRecorded(state: VersionState, version: string): Promise<void> {
-  const [chainId, l1RpcUrl, etherscanKey, portal, pool, subsidyManager, verifiers] = await Promise.all([
-    state.chainId(),
-    state.l1RpcUrl(),
-    state.etherscanApiKey(),
-    state.getPortal(),
-    state.getPool(),
-    state.getSubsidyManager(),
-    state.getVerifiers(),
-  ]);
+  const [chainId, l1RpcUrl, etherscanKey, portal, pool, subsidyManager, exitSubsidyManager, verifiers] =
+    await Promise.all([
+      state.chainId(),
+      state.l1RpcUrl(),
+      state.etherscanApiKey(),
+      state.getPortal(),
+      state.getPool(),
+      state.getSubsidyManager(),
+      state.getExitSubsidyManager(),
+      state.getVerifiers(),
+    ]);
   if (!portal) {
     throw new Error(`no portal recorded for '${version}' — deploy first.`);
   }
@@ -251,16 +295,17 @@ async function verifyRecorded(state: VersionState, version: string): Promise<voi
     throw new Error('no Etherscan API key (secret oxide/<env>/etherscan-api-key).');
   }
   const forgeEnv: NodeJS.ProcessEnv = { ...process.env, L1_RPC_URL: l1RpcUrl, ETHERSCAN_API_KEY: etherscanKey };
-  verifyContracts(forgeEnv, chainId, { portal, pool, subsidyManager, ...verifiers });
+  verifyContracts(forgeEnv, chainId, { portal, pool, subsidyManager, exitSubsidyManager, ...verifiers });
 }
 
 /** Best-effort explorer verification — non-fatal; re-run with --verify to retry. */
-function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest: Partial<DeployManifest>): void {
+function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest: VerifyManifest): void {
   console.error('== Verify (best-effort; re-run with --verify to retry) ==');
-  const targets: Array<[keyof DeployManifest, string]> = [
+  const targets: Array<[keyof VerifyManifest, string]> = [
     ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
     ['pool', 'src/periphery/Pool.sol:Pool'],
     ['subsidyManager', 'src/periphery/SubsidyManager.sol:SubsidyManager'],
+    ['exitSubsidyManager', 'src/periphery/OxideExitFixedProfitSubsidyManager.sol:OxideExitFixedProfitSubsidyManager'],
     ['frozenNotes', 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
     ['frozenDeposit', 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],
     ['unprocessedDeposit', 'src/generated/UnprocessedDepositRefundVerifier.sol:HonkVerifier'],

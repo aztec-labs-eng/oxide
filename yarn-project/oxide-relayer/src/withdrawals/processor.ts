@@ -30,9 +30,7 @@ export async function startWithdrawals(
 
   const subsidyManager = config.withdrawalSubsidyManager;
   if (!subsidyManager) {
-    throw new Error(
-      '--withdrawal-subsidy-manager (or --subsidy-manager) is required when the withdrawals mode submits L1 transactions.',
-    );
+    throw new Error('--withdrawal-subsidy-manager is required when the withdrawals mode submits L1 transactions.');
   }
 
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);

@@ -5,12 +5,11 @@ export { PartialProofDecision, PartialProofPolicy, PartialProofPolicyInput } fro
 export { PriceOracle, CachedUnitPriceOracleOptions, CachedUnitPriceOracle } from '../price_oracle/index.js';
 
 export {
-  ProverPoolGasModel,
   ProverClaimResult,
   ProverClaimDiscoveryPortalAdaptor,
-  ProverPortalGasModel,
   ClaimPolicy,
   ProverPortalConfig,
+  SubsidyModel,
   DiscoveredClaim,
 } from '../prover_claim_lib/index.js';
 

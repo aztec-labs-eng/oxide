@@ -54,6 +54,7 @@ export const L1_L2_OUTPUT_KEYS = [
   'portal',
   'pool',
   'subsidy-manager',
+  'exit-subsidy-manager',
   'verifiers',
   'aztec-deployment',
   'l2-token',
@@ -449,11 +450,19 @@ export class VersionState {
   setPool(address: string): Promise<void> {
     return this.put(this.versionParam('pool'), address);
   }
+  /** The deposit-flow SubsidyManager — the relayer's deposit sweeps read its gas-priced top-up. */
   getSubsidyManager(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('subsidy-manager'));
   }
   setSubsidyManager(address: string): Promise<void> {
     return this.put(this.versionParam('subsidy-manager'), address);
+  }
+  /** The exit-flow OxideExitFixedProfitSubsidyManager — pays the fixed profit on withdrawal + prover batches. */
+  getExitSubsidyManager(): Promise<string | undefined> {
+    return this.getOptional(this.versionParam('exit-subsidy-manager'));
+  }
+  setExitSubsidyManager(address: string): Promise<void> {
+    return this.put(this.versionParam('exit-subsidy-manager'), address);
   }
   /** The version's L2 SIPABroadcaster (AztecAddress) — resolver-service broadcasts funded SIPAs through it. */
   getL2SipaBroadcaster(): Promise<string | undefined> {

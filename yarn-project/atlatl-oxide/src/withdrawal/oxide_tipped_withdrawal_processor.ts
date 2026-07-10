@@ -10,7 +10,6 @@ import { TeeSigner } from '@oxide/oxide-lib/types.js';
 import {
   BatchingPolicy,
   CachedUnitPriceOracleOptions,
-  PoolGasModel,
   PortalAdaptor,
   PortalConfig,
   PortalContext,
@@ -22,9 +21,15 @@ import {
 } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 
 import { PredicateScreener, PredicateScreenerConfig } from '../sanctions/predicate_screener.js';
+import { FixedProfitSubsidyModel } from '../subsidy_managers/index.js';
 import { WithdrawalAdaptor } from './adaptor.js';
-import { gasModel } from './gas_model.js';
 import { SanctionsFilteringAdaptor } from './sanctions_filtering_adaptor.js';
+
+// Cap fixed-profit withdrawal batches at 100 items unless the operator overrides it. Under this policy every
+// withdrawal is profitable, so without a cap the batcher would fill all available candidates, quote a batch
+// that overshoots the tx gas cap, then trim and re-quote one item at a time until it fits — many wasted
+// quotes. A fixed cap keeps the starting batch well inside the gas limit.
+const DEFAULT_MAX_ITEMS_PER_BATCH = 100;
 
 export interface OxideTippedWithdrawalProcessorConfig {
   node: AztecNode;
@@ -37,7 +42,6 @@ export interface OxideTippedWithdrawalProcessorConfig {
   priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
   batchingPolicy?: Partial<BatchingPolicy>;
   transactionPolicy?: Partial<TransactionPolicy>;
-  poolGasModel?: Partial<PoolGasModel>;
   txSourceOptions?: TxSourceOptions;
   profitManagerOptions?: ProfitManagerOptions;
   // When set, withdrawals to recipients failing the Predicate managed policy are screened out before batching.
@@ -67,11 +71,20 @@ export class OxideTippedWithdrawalProcessor {
       adaptor = new SanctionsFilteringAdaptor(adaptor, address => screener.isCompliant(address));
     }
 
+    // The submitter is credited the batch reward.
+    const rewardRecipient = config.l1TxUtils.getSenderAddress();
+    const subsidyModel = await FixedProfitSubsidyModel.create(
+      client,
+      config.subsidyManagerAddress,
+      'processor',
+      rewardRecipient,
+    );
+
     const portalConfig: PortalConfig = {
       context,
       adaptor,
-      gasModel,
-      policy: config.batchingPolicy,
+      subsidyModel,
+      policy: { maxItemsPerBatch: DEFAULT_MAX_ITEMS_PER_BATCH, ...config.batchingPolicy },
     };
 
     const processor = await WithdrawalProcessor.create({
@@ -82,7 +95,6 @@ export class OxideTippedWithdrawalProcessor {
       priceOracle: config.priceOracle,
       priceOracleOptions: config.priceOracleOptions,
       transactionPolicy: config.transactionPolicy,
-      poolGasModel: config.poolGasModel,
       txSourceOptions: config.txSourceOptions,
       profitManagerOptions: config.profitManagerOptions,
       onError: config.onError,

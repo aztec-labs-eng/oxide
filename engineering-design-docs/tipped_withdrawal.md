@@ -139,7 +139,9 @@ struct RewardContext {
   uint256 epochNumber;
   uint256 checkpointNumber;
   uint256 messageLeafIndex;
+  uint256 pathLength;
   uint256 tip;
+  bytes policyData;
 }
 
 struct ProverClaim {
@@ -149,12 +151,17 @@ struct ProverClaim {
   RewardContext subsidyContext;
 }
 
+struct RewardFloors {
+  uint256 perOp;
+  uint256 batch;
+}
+
 function processProverClaims(
   address portal,
   address subsidyManager,
   address prover,
   ProverClaim[] calldata claims,
-  uint256 minProverReward
+  RewardFloors calldata floors
 ) external;
 
 function processProverClaimsAllowingSkip(
@@ -162,7 +169,7 @@ function processProverClaimsAllowingSkip(
   address subsidyManager,
   address prover,
   ProverClaim[] calldata claims,
-  uint256 minProverReward
+  RewardFloors calldata floors
 ) external;
 ```
 
@@ -172,11 +179,11 @@ The reward is always paid to `prover`. Any address may submit the transaction on
 
 `claimData` is interpreted only by the Portal. The caller-supplied `subsidyContext`, `proofLength`, and path are used by the Pool for the subsidy precheck and prover-eligibility checks. Before tracking the claim or releasing rewards, the Pool asks the Portal to reconstruct the authoritative reward context and requires it to match `subsidyContext`.
 
-`minProverReward` is the prover's per-claim minimum acceptable reward.
+`floors.perOp` is the prover's per-claim floor on `tip + perOpSubsidy`; `floors.batch` is the prover's floor on the aggregate `sum(tip) + sum(perOpSubsidy) + batchSubsidy` for the whole batch. Both are enforced by the Pool.
 
 ### Prover Reward Precheck
 
-Before calling the Portal, the Pool uses the caller-supplied `subsidyContext` to query the selected SubsidyManager and enforce the prover's minimum acceptable reward.
+Before calling the Portal, the Pool uses the caller-supplied `subsidyContext` to query the selected SubsidyManager and enforce the prover's per-claim floor.
 
 The Pool maintains the running `totalProverSubsidy` while processing the batch and passes the current accumulated prover subsidy amount to the selected SubsidyManager.
 
@@ -189,7 +196,7 @@ extraProverSubsidy = subsidyManager.proverSubsidy(
 
 expectedClaim = claim.subsidyContext.tip + extraProverSubsidy;
 
-require(expectedClaim >= minProverReward);
+require(expectedClaim >= floors.perOp);
 ```
 
 For `processProverClaims`, failure reverts the whole batch.
@@ -241,10 +248,24 @@ If no same-epoch capture exists at or after checkpoint 40, any prover submitted 
 1. Ask the Portal to validate the prover-claim context:
 
 ```solidity
-(messageContent, portalContext) = portal.consumeProverClaimContext(claim.claimData);
+(messageContent, operationSelector, tip, policyData) = portal.consumeProverClaimContext(claim.claimData);
 ```
 
-For an Oxide-style Portal, this validation includes verifying the TEE signature associated with the withdrawal and marking the signature's `withdrawalId` as spent on the Portal's prover-claim spent set. The Portal parses the Portal-specific claim data and returns the message content and the prover reward context.
+For an Oxide-style Portal, this validation includes verifying the TEE signature associated with the withdrawal and marking the signature's `withdrawalId` as spent on the Portal's prover-claim spent set. The Portal parses the Portal-specific claim data and returns the message content plus the three fields it authoritatively owns for a prover claim.
+
+The Pool assembles the full `RewardContext` locally, sourcing the Outbox anchor from its own view:
+
+```solidity
+portalContext = RewardContext({
+  operationSelector: operationSelector,
+  epochNumber: claim.subsidyContext.epochNumber,
+  checkpointNumber: claim.subsidyContext.checkpointNumber,
+  messageLeafIndex: claim.subsidyContext.messageLeafIndex,
+  pathLength: claim.path.length,
+  tip: tip,
+  policyData: policyData
+});
+```
 
 2. Verify that the reconstructed message was inserted into the Outbox at the claimed epoch and leaf:
 
@@ -312,7 +333,7 @@ require(getHasSubmitted(epoch, claim.proofLength, prover));
 
 If no same-epoch first-prover capture controls the message, the fallback rule is first-valid-claim-wins. The claimant must still be a prover that the Rollup recorded for the claimed `(epoch, proofLength)`, so a random address cannot claim an uncaptured reward.
 
-5. Check the Portal-confirmed reward context:
+5. Check the Pool-assembled reward context against the caller-supplied view:
 
 ```solidity
 require(portalContext == claim.subsidyContext);
@@ -351,22 +372,36 @@ Prover reward claims are independent of the withdrawal finalization path. If the
 
 ### Batch Processing
 
-After each successful claim, accumulate tips and subsidies separately:
+After each successful claim, accumulate tips and per-op subsidies separately:
 
 ```solidity
 totalTip += claimableTip;
-totalSubsidy += claimableSubsidy;
+totalSubsidy += extraProverSubsidy;
 ```
 
-After the batch:
+After the per-claim loop, the Pool consults the SubsidyManager once more for a batch-level top-up (skipped when the batch has zero successful claims). The allow-skip path hands the SubsidyManager only the successful claims' contexts.
 
-Portal releases user-funded prover tips:
+```solidity
+if (successCount > 0) {
+  totalSubsidy += subsidyManager.batchProverSubsidy(
+    portal,
+    successfulContexts,
+    totalTip,
+    totalSubsidy
+  );
+}
+require(totalTip + totalSubsidy >= floors.batch);
+```
+
+Failure of the batch floor reverts the whole batch — even under `processProverClaimsAllowingSkip`, since the caller explicitly demanded an aggregate reward and a partial settlement below that floor is not what they asked for.
+
+After the batch floor clears, settlement runs. Portal releases user-funded prover tips:
 
 ```solidity
 portal.release(totalTip, prover);
 ```
 
-SubsidyManager releases prover subsidies:
+SubsidyManager releases prover subsidies (per-op sum plus batch top-up):
 
 ```solidity
 subsidyManager.release(token, totalSubsidy, prover);
@@ -440,7 +475,9 @@ struct RewardContext {
   uint256 epochNumber;
   uint256 checkpointNumber;
   uint256 messageLeafIndex;
+  uint256 pathLength;
   uint256 tip;
+  bytes policyData;
 }
 
 struct ProcessWithdrawalRequest {
@@ -452,14 +489,14 @@ function processWithdrawals(
   address portal,
   address subsidyManager,
   ProcessWithdrawalRequest[] calldata withdrawals,
-  uint256 minProcessorReward
+  RewardFloors calldata floors
 ) external;
 
 function processWithdrawalsAllowingSkip(
   address portal,
   address subsidyManager,
   ProcessWithdrawalRequest[] calldata withdrawals,
-  uint256 minProcessorReward
+  RewardFloors calldata floors
 ) external returns (ProcessResult[] memory results);
 ```
 
@@ -467,7 +504,7 @@ All withdrawals in a batch target the same Portal/token and use the same caller-
 
 `processData` is interpreted only by the Portal.
 
-`minProcessorReward` is the processor's per-withdrawal minimum.
+`floors.perOp` is the processor's per-withdrawal floor on `tip + perOpSubsidy`; `floors.batch` is the processor's floor on the aggregate `sum(tip) + sum(perOpSubsidy) + batchSubsidy` for the whole batch. Both are enforced by the Pool.
 
 ### Processing Steps
 
@@ -483,14 +520,14 @@ The Pool maintains `totalProcessorSubsidy` while processing the batch and passes
 
 The SubsidyManager uses the context to determine the subsidy amount. See [Subsidy Model](#subsidy-model) for policy details.
 
-2. Pre-check the processor's per-withdrawal minimum using the context tip:
+2. Pre-check the processor's per-withdrawal floor using the context tip:
 
 ```text
 expectedProcessorReward = subsidyContext.tip + extraProcessorSubsidy
 ```
 
 ```solidity
-require(expectedProcessorReward >= minProcessorReward);
+require(expectedProcessorReward >= floors.perOp);
 ```
 
 For `processWithdrawals`, failure reverts the whole batch.
@@ -522,15 +559,29 @@ totalProcessorSubsidy += extraProcessorSubsidy;
 
 ### Settlement
 
-After the batch:
+After the per-withdrawal loop, the Pool consults the SubsidyManager once more for a batch-level top-up (skipped when the batch has zero successful withdrawals). The allow-skip path hands the SubsidyManager only the successful withdrawals' contexts.
 
-Portal releases user-funded processor tips:
+```solidity
+if (successCount > 0) {
+  totalProcessorSubsidy += subsidyManager.batchWithdrawalSubsidy(
+    portal,
+    successfulContexts,
+    totalProcessorTip,
+    totalProcessorSubsidy
+  );
+}
+require(totalProcessorTip + totalProcessorSubsidy >= floors.batch);
+```
+
+Failure of the batch floor reverts the whole batch — even under `processWithdrawalsAllowingSkip`, since the caller explicitly demanded an aggregate reward and a partial settlement below that floor is not what they asked for.
+
+After the batch floor clears, settlement runs. Portal releases user-funded processor tips:
 
 ```solidity
 portal.release(totalProcessorTip, msg.sender);
 ```
 
-SubsidyManager releases processor subsidies:
+SubsidyManager releases processor subsidies (per-op sum plus batch top-up):
 
 ```solidity
 subsidyManager.release(token, totalProcessorSubsidy, msg.sender);
@@ -550,12 +601,21 @@ interface ITippedPortal {
   function l2Bridge() external view returns (bytes32);
   function pool() external view returns (address);
   function processWithdrawal(bytes calldata processData) external returns (RewardContext memory portalContext);
-  function consumeProverClaimContext(bytes calldata claimData) external returns (bytes32 messageContent, RewardContext memory portalContext);
+  function consumeProverClaimContext(bytes calldata claimData)
+    external
+    returns (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData);
   function release(uint256 amount, address to) external;
 }
 ```
 
-Withdrawal processing and prover-claim context construction are Portal-specific. Both return a Portal-confirmed `RewardContext`. `consumeProverClaimContext` validates Portal-specific claim data and returns the message content.
+`policyData` is opaque bytes the Portal ABI-encodes for its subsidy manager. The Pool never interprets it — it only compares it byte-for-byte between the caller-advertised `subsidyContext.policyData` and the Portal-returned value. That keeps the generic Pool ABI free of Portal-shaped fields like "recipient" while still giving Portal-specific subsidy policies (e.g. the fixed-profit policy's zero-balance-recipient premium) authoritative Portal-side data.
+
+Authority over `RewardContext` fields is split by what each side can independently verify:
+
+- On the **withdrawal** rail, the Portal owns the whole context. It validates the TEE signature against a proven archive, runs the Outbox membership check itself against `processData.path`, and returns every field (including `policyData`) from the payload it just verified.
+- On the **prover-claim** rail, the Portal owns only what the TEE-signed content commits to: `operationSelector`, `tip`, `policyData`. The Pool owns the Outbox anchor — `epochNumber`, `checkpointNumber`, `messageLeafIndex`, `pathLength` — because the current-outbox membership check is a Pool-side operation. The Pool builds the reward context by combining the Portal's return with its own view (sourcing the anchor from the caller-supplied `subsidyContext` and `pathLength` from `path.length`), and only then asserts it matches the caller's advertised `subsidyContext`.
+
+`consumeProverClaimContext` validates Portal-specific claim data (e.g. an Oxide-style Portal checks the TEE signature) and returns the L2->L1 message content plus the three Portal-authoritative fields.
 
 For an Oxide-style Portal, `processWithdrawal` dispatches based on the first 4 bytes of `processData`, decodes the remaining bytes, and calls the corresponding function. `consumeProverClaimContext` returns the same message content the Portal uses for normal withdrawal processing.
 
@@ -619,7 +679,7 @@ The Pool maintains the running subsidy total already allocated in the current ba
 uint256 totalProcessorSubsidy;
 ```
 
-The selected SubsidyManager uses the running subsidy total to determine how much budget remains for the current batch. It may also use `operationSelector`, `epochNumber`, `checkpointNumber`, and the caller-supplied tip for contextual policy, such as age-based subsidies, migration support, or incident response for a known checkpoint range. These values are policy inputs, not independent validity proofs. If the remaining budget is not enough to pay the full configured subsidy for the current withdrawal or claim, the selected SubsidyManager returns zero rather than a partial subsidy.
+The selected SubsidyManager uses the running subsidy total to determine how much budget remains for the current batch. It may also use any field on the reward context for contextual policy: `operationSelector`, `epochNumber`, `checkpointNumber`, `messageLeafIndex`, `pathLength`, `tip`, plus whatever the Portal chose to encode into `policyData` (e.g. a `recipient` address the manager decodes to detect a cold-balance ERC-20 destination and price the extra SSTORE). Typical uses include age-based subsidies, migration support, incident response for a known checkpoint range, and gas-cost-aware pricing (`pathLength` is the depth of the Outbox membership check). These values are policy inputs, not independent validity proofs. If the remaining budget is not enough to pay the full configured subsidy for the current withdrawal or claim, the selected SubsidyManager returns zero rather than a partial subsidy.
 
 ### Example Subsidy Policy
 
@@ -664,14 +724,14 @@ An example SubsidyManager using this policy configures:
 
 - User-funded tips are committed in the portal-specific withdrawal message content.
 - Subsidies are optional and depend on the selected SubsidyManager's policy and available budget.
-- Processors can enforce their minimum acceptable reward through `minProcessorReward`.
-- Provers can enforce their minimum acceptable claim through `minProverReward`.
+- Processors can enforce a per-withdrawal floor and a batch-aggregate floor through `RewardFloors.perOp` and `RewardFloors.batch` respectively.
+- Provers can enforce the same two floors through `RewardFloors.perOp` and `RewardFloors.batch` on the prover-claim rail.
 
 ### Processor Reward Target Handling
 
 Processor reward targets are subsidy-policy inputs, not Pool-level validity rules.
 
-The Pool asks the selected SubsidyManager for the extra subsidy, then enforces only the processor's chosen `minProcessorReward`. If the user-funded tip plus returned subsidy is below the target, the Pool still allows the withdrawal to be processed as long as it satisfies `minProcessorReward`.
+The Pool asks the selected SubsidyManager for the extra subsidy, then enforces only the processor's chosen `RewardFloors.perOp` (and, at end of batch, `RewardFloors.batch`). If the user-funded tip plus returned subsidy is below the SubsidyManager's target, the Pool still allows the withdrawal to be processed as long as it satisfies the caller's floor.
 
 This avoids stranding low-tip withdrawals. A SubsidyManager can refuse to subsidize them by returning zero subsidy, but it does not prevent a processor from processing them voluntarily.
 
@@ -711,11 +771,7 @@ Gas estimates:
 Pool.processWithdrawals = TBD
 ```
 
-The processor can enforce a per-withdrawal minimum through:
-
-```text
-minProcessorReward
-```
+The processor can enforce a per-withdrawal floor through `RewardFloors.perOp` and a batch-aggregate floor through `RewardFloors.batch`.
 
 ---
 
@@ -867,11 +923,12 @@ A component can provide a marketplace or relay layer where users publish prepare
   - Check that the Portal points back to the Pool.
 - Implement Pool batch withdrawal processing.
   - Query processor subsidies before calling the Portal.
-  - Enforce `minProcessorReward` before Portal calls.
+  - Enforce `RewardFloors.perOp` per withdrawal and `RewardFloors.batch` on the aggregate.
+  - Query the batch-level subsidy after the per-op loop.
   - Compare Portal-returned context against processor-supplied context.
   - Batch-release processor tips and subsidies after successful processing.
 - Implement Pool batch prover claims.
-  - Query prover subsidies and enforce `minProverReward` before continuing.
+  - Query prover subsidies and enforce `RewardFloors.perOp` per claim, `RewardFloors.batch` on the aggregate.
   - Call `consumeProverClaimContext`, reconstruct the `L2ToL1Msg`, and compare the returned `RewardContext` against the caller-supplied context.
   - Verify the `L2ToL1Msg` is included in the claimed Outbox leaf/checkpoint.
   - Validate first-prover capture eligibility, then fall back to first-valid-claim eligibility.

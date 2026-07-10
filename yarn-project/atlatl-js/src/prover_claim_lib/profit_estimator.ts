@@ -1,111 +1,77 @@
 import { RewardContext } from '@oxide/l1-contracts/pool.js';
-import { SubsidyManagerContract } from '@oxide/l1-contracts/subsidy_manager.js';
 
+import { selectProfitableBatch } from '../batch_selection.js';
 import { PriceOracle } from '../price_oracle/index.js';
-import { ClaimPolicy, ProverPoolGasModel, ProverPortalConfig } from './types.js';
+import { ClaimPolicy, ProverPortalConfig } from './types.js';
 
 const BPS_DENOMINATOR = 10_000n;
 
 export interface CandidateClaim {
-  operationGas: bigint;
   rewardContext: RewardContext;
 }
 
+/**
+ * Select the profitable prover claims from `claims`: fill to the item and tx-gas caps (highest tip first),
+ * then drop the lowest-tip claim until the batch fits the gas limit and clears the batch profit floor.
+ */
 export async function estimateBatchProfit<T extends CandidateClaim>({
   portal,
   claims,
-  subsidyManager,
   priceOracle,
-  policy: { minClaimProfit, minClaimProfitMarginBps, minBatchProfit, minBatchProfitMarginBps, minProverReward },
-  poolGasModel: { baseBatchGas, perClaimGas },
+  policy: { maxItemsPerBatch, minBatchProfit, minBatchProfitMarginBps },
   batchGasLimit,
+  estimateGas,
 }: {
   portal: ProverPortalConfig;
   claims: T[];
-  subsidyManager: SubsidyManagerContract;
   priceOracle: PriceOracle;
   policy: ClaimPolicy;
-  poolGasModel: ProverPoolGasModel;
   batchGasLimit: bigint;
+  estimateGas: (contexts: RewardContext[], claims: T[]) => Promise<bigint>;
 }): Promise<{ rewardValue: bigint; batchGas: bigint; candidates: T[] }> {
   const token = portal.context.token;
-  // Sort claims by tip in descending order.
-  const sortedClaims = claims.sort((a, b) => (b.rewardContext.tip > a.rewardContext.tip ? 1 : -1));
+  const gasPriceWei = await priceOracle.getGasCost(1n);
+  const { subsidyModel } = portal;
 
-  let accumulated = {
-    claimGas: 0n,
-    totalReward: 0n,
-    totalSubsidy: 0n,
-  };
-  const candidates: T[] = [];
-
-  for (const claim of sortedClaims) {
-    const { operationGas, rewardContext } = claim;
-    const tmp = { ...accumulated };
-
-    const subsidy = await subsidyManager.proverSubsidy(
-      portal.context.l1Portal,
-      rewardContext,
-      accumulated.totalSubsidy,
-    );
-    tmp.totalSubsidy += subsidy;
-
-    const reward = rewardContext.tip + subsidy;
-    if (reward < minProverReward) {
-      continue;
+  const quote = async (subset: readonly T[]): Promise<{ totalGas: bigint; subsidy: bigint }> => {
+    if (subset.length === 0) {
+      return { totalGas: 0n, subsidy: 0n };
     }
+    const contexts = subset.map(c => c.rewardContext);
+    // atlatl-js only settles prover claims through the strict `processProverClaims` entrypoint (allowingSkip: false).
+    const { subsidy } = await subsidyModel.quoteBatch(contexts, { gasPriceWei, allowingSkip: false });
+    const totalGas = await estimateGas(contexts, [...subset]);
+    return { totalGas, subsidy };
+  };
 
-    const gas = perClaimGas + portal.gasModel.subsidyGas + operationGas;
-    tmp.claimGas += gas;
-
+  const isBatchProfitable = async (gas: bigint, reward: bigint): Promise<boolean> => {
     const [rewardValue, gasCostValue] = await Promise.all([
       priceOracle.getTokenPrice(token, reward),
       gasValue(priceOracle, gas),
     ]);
-    tmp.totalReward += reward;
-
-    const profit = rewardValue - gasCostValue;
-    const isClaimProfitable = isProfitable({
-      profit,
+    return isProfitable({
+      profit: rewardValue - gasCostValue,
       rewardValue,
-      minProfit: minClaimProfit,
-      minProfitMarginBps: minClaimProfitMarginBps,
+      minProfit: minBatchProfit,
+      minProfitMarginBps: minBatchProfitMarginBps,
     });
-    if (!isClaimProfitable) {
-      continue;
-    }
+  };
 
-    // If adding the new claim will exceed the batch gas limit, skip it.
-    const tmpBatchGas = computeBatchGas({ ...tmp, baseBatchGas, portal });
-    if (tmpBatchGas > batchGasLimit) {
-      continue;
-    }
-
-    accumulated = tmp;
-    candidates.push(claim);
-  }
+  const candidates = await selectProfitableBatch(claims, quote, {
+    tipOf: c => c.rewardContext.tip,
+    maxItemsPerBatch,
+    maxBatchGas: batchGasLimit,
+    isBatchProfitable,
+  });
 
   if (candidates.length === 0) {
     return { rewardValue: 0n, batchGas: 0n, candidates: [] };
   }
 
-  const batchGas = computeBatchGas({ ...accumulated, baseBatchGas, portal });
-  const [rewardValue, gasCostValue] = await Promise.all([
-    priceOracle.getTokenPrice(token, accumulated.totalReward),
-    gasValue(priceOracle, batchGas),
-  ]);
-  const profit = rewardValue - gasCostValue;
-  const isBatchProfitable = isProfitable({
-    profit,
-    rewardValue,
-    minProfit: minBatchProfit,
-    minProfitMarginBps: minBatchProfitMarginBps,
-  });
-  if (!isBatchProfitable) {
-    return { rewardValue: 0n, batchGas: 0n, candidates: [] };
-  }
-
-  return { rewardValue, batchGas, candidates };
+  const { totalGas, subsidy } = await quote(candidates);
+  const totalTip = candidates.reduce((sum, c) => sum + c.rewardContext.tip, 0n);
+  const rewardValue = await priceOracle.getTokenPrice(token, totalTip + subsidy);
+  return { rewardValue, batchGas: totalGas, candidates };
 }
 
 function isProfitable({
@@ -120,29 +86,6 @@ function isProfitable({
   minProfitMarginBps: bigint;
 }): boolean {
   return profit >= minProfit && profit * BPS_DENOMINATOR >= rewardValue * minProfitMarginBps;
-}
-
-function computeBatchGas({
-  claimGas,
-  totalSubsidy,
-  totalReward,
-  baseBatchGas,
-  portal,
-}: {
-  claimGas: bigint;
-  totalSubsidy: bigint;
-  totalReward: bigint;
-  baseBatchGas: bigint;
-  portal: ProverPortalConfig;
-}): bigint {
-  let batchGas = baseBatchGas + claimGas;
-  if (totalSubsidy > 0n) {
-    batchGas += portal.gasModel.subsideReleaseFundsGas;
-  }
-  if (totalReward > totalSubsidy) {
-    batchGas += portal.gasModel.releaseFundsGas;
-  }
-  return batchGas;
 }
 
 async function gasValue(priceOracle: PriceOracle, gas: bigint): Promise<bigint> {

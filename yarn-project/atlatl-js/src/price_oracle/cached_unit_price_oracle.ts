@@ -18,6 +18,7 @@ export interface CachedUnitPriceOracleOptions {
 export class CachedUnitPriceOracle implements PriceOracle {
   private readonly dateProvider: DateProvider;
   private readonly gasCost: CachedUnitPrice;
+  private readonly baseFee: CachedUnitPrice;
   private readonly nativeTokenPrice: CachedUnitPrice;
   private readonly tokenPrices = new Map<string, CachedUnitPrice>();
 
@@ -27,6 +28,8 @@ export class CachedUnitPriceOracle implements PriceOracle {
   ) {
     this.dateProvider = options.dateProvider ?? new DateProvider();
     this.gasCost = new CachedUnitPrice(options.gasCostTtlMs, this.dateProvider, () => this.oracle.getGasCost(1n));
+    // Basefee moves per block like gas cost, so it shares the gas-cost TTL.
+    this.baseFee = new CachedUnitPrice(options.gasCostTtlMs, this.dateProvider, () => this.oracle.getBaseFee());
     this.nativeTokenPrice = new CachedUnitPrice(options.nativeTokenPriceTtlMs, this.dateProvider, () =>
       this.oracle.getNativeTokenPrice(1n),
     );
@@ -34,6 +37,10 @@ export class CachedUnitPriceOracle implements PriceOracle {
 
   async getGasCost(gas: bigint): Promise<bigint> {
     return (await this.gasCost.get()) * gas;
+  }
+
+  getBaseFee(): Promise<bigint> {
+    return this.baseFee.get();
   }
 
   async getNativeTokenPrice(value: bigint): Promise<bigint> {

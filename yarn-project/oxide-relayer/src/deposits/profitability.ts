@@ -11,7 +11,7 @@ export interface DepositRewardDeps {
   publicClient: ViemPublicClient;
   portal: EthAddress;
   /** Unset → subsidy 0 (read-only runs simulate without a manager). */
-  subsidyManager?: EthAddress;
+  depositSubsidyManager?: EthAddress;
 }
 
 /**
@@ -31,8 +31,8 @@ export async function estimateDepositReward(
   });
 
   let subsidy = 0n;
-  if (deps.subsidyManager) {
-    const manager = new SubsidyManagerContract(deps.publicClient, deps.subsidyManager);
+  if (deps.depositSubsidyManager) {
+    const manager = new SubsidyManagerContract(deps.publicClient, deps.depositSubsidyManager);
     subsidy = await manager.depositSubsidy(deps.portal, token, fee);
   }
 

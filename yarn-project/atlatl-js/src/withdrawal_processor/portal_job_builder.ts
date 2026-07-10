@@ -200,10 +200,10 @@ export class PortalJobBuilder {
       leafId,
       membershipWitness,
     };
+
     return {
       ...job,
       processData: buildResult.processData,
-      operationGas: buildResult.operationGas,
       message,
       status: 'proven',
     };

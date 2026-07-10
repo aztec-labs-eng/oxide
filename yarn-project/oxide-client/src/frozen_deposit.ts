@@ -67,7 +67,7 @@ export async function buildFrozenDepositRefundProof(
     /** `leafIndex` from the deposit's `Deposit` event. */
     messageLeafIndex: bigint;
   },
-): Promise<{ proof: Buffer; finalization: FrozenDepositRefundFinalizationOutput }> {
+): Promise<{ proof: Buffer; finalization: FrozenDepositRefundFinalizationOutput; publicInputs: Fr[] }> {
   if (!args.l2RecipientAddressPreimage.address.equals(args.l2Recipient)) {
     throw new Error(
       `l2RecipientAddressPreimage.address ${args.l2RecipientAddressPreimage.address} does not match l2Recipient ${args.l2Recipient}`,
@@ -171,7 +171,7 @@ export async function buildFrozenDepositRefundProof(
 
   // 6. Noir proof over the same witness set.
   logger.info(`Generating real frozen-deposit-refund Noir proof`);
-  const proof = await generateFrozenDepositRefundProof(
+  const { proof, publicInputs } = await generateFrozenDepositRefundProof(
     {
       chainId: portal.getChainId(),
       rollupVersion: await portal.getRollupVersion(),
@@ -196,5 +196,5 @@ export async function buildFrozenDepositRefundProof(
   );
   logger.info(`Generated frozen-deposit-refund proof (${proof.length} bytes)`);
 
-  return { proof, finalization };
+  return { proof, finalization, publicInputs };
 }

@@ -16,15 +16,14 @@ import { PoolAbi } from './artifacts.js';
 import type { ContractWriteResult, WriteOptions } from './oxide_portal.js';
 import { waitForRpcHead } from './rpc_head.js';
 
-/** Portal-confirmed reward context the Pool checks against the caller-supplied subsidy context.
- *  Field order mirrors the Solidity struct so the wrapper just packs and ships. At processor
- *  call sites `tip` is the processor tip; at prover call sites it's the prover tip. */
 export interface RewardContext {
   operationSelector: Hex;
   epochNumber: EpochNumber;
   checkpointNumber: CheckpointNumber;
   messageLeafIndex: bigint;
+  pathLength: bigint;
   tip: bigint;
+  policyData: Hex;
 }
 
 /** Per-withdrawal input to `Pool.processWithdrawals`. `processData` is opaque to the Pool and
@@ -50,6 +49,11 @@ export interface FirstProverRecordedEvent {
   checkpointNumber: CheckpointNumber;
   prover: EthAddress;
   l1BlockNumber: bigint;
+}
+
+export interface RewardFloors {
+  perOp: bigint;
+  batch: bigint;
 }
 
 export class PoolContract {
@@ -147,7 +151,7 @@ export class PoolContract {
     portal: EthAddress,
     subsidyManager: EthAddress,
     withdrawals: ProcessWithdrawalRequest[],
-    minProcessorReward: bigint,
+    floors: RewardFloors,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
@@ -156,7 +160,7 @@ export class PoolContract {
           portal.toString(),
           subsidyManager.toString(),
           withdrawals.map(toProcessWithdrawalRequestArgs),
-          minProcessorReward,
+          floors,
         ]),
       options,
     );
@@ -167,7 +171,7 @@ export class PoolContract {
     portal: EthAddress,
     subsidyManager: EthAddress,
     withdrawals: ProcessWithdrawalRequest[],
-    minProcessorReward: bigint,
+    floors: RewardFloors,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
@@ -176,7 +180,7 @@ export class PoolContract {
           portal.toString(),
           subsidyManager.toString(),
           withdrawals.map(toProcessWithdrawalRequestArgs),
-          minProcessorReward,
+          floors,
         ]),
       options,
     );
@@ -189,7 +193,7 @@ export class PoolContract {
     subsidyManager: EthAddress,
     prover: EthAddress,
     claims: ProverClaim[],
-    minProverReward: bigint,
+    floors: RewardFloors,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
@@ -199,7 +203,7 @@ export class PoolContract {
           subsidyManager.toString(),
           prover.toString(),
           claims.map(toProverClaimArgs),
-          minProverReward,
+          floors,
         ]),
       options,
     );
@@ -211,7 +215,7 @@ export class PoolContract {
     subsidyManager: EthAddress,
     prover: EthAddress,
     claims: ProverClaim[],
-    minProverReward: bigint,
+    floors: RewardFloors,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
@@ -221,7 +225,7 @@ export class PoolContract {
           subsidyManager.toString(),
           prover.toString(),
           claims.map(toProverClaimArgs),
-          minProverReward,
+          floors,
         ]),
       options,
     );
@@ -274,6 +278,8 @@ export function toRewardContextArgs(ctx: RewardContext) {
     epochNumber: BigInt(ctx.epochNumber),
     checkpointNumber: BigInt(ctx.checkpointNumber),
     messageLeafIndex: ctx.messageLeafIndex,
+    pathLength: ctx.pathLength,
     tip: ctx.tip,
+    policyData: ctx.policyData,
   };
 }

@@ -46,8 +46,7 @@ library ProverClaimLib {
   }
 
   /// @notice Run the full per-claim verification pipeline and, on success, mark
-  ///         `(portal, epoch, leafId)` as claimed. Returns the Portal-confirmed reward context
-  ///         so the caller can compare it against the prover's advertised view.
+  ///         `(portal, epoch, leafId)` as claimed.
   function verify(
     ITippedPortal _portal,
     address _prover,
@@ -56,8 +55,17 @@ library ProverClaimLib {
     mapping(address => mapping(uint256 => mapping(uint256 => bool))) storage _claimed,
     mapping(uint256 => address) storage _firstProver
   ) internal returns (ITippedPortal.RewardContext memory portalContext) {
-    bytes32 messageContent;
-    (messageContent, portalContext) = _portal.consumeProverClaimContext(_claim.claimData);
+    (bytes32 messageContent, bytes4 operationSelector, uint256 tip, bytes memory policyData) =
+      _portal.consumeProverClaimContext(_claim.claimData);
+    portalContext = ITippedPortal.RewardContext({
+      operationSelector: operationSelector,
+      epochNumber: _claim.subsidyContext.epochNumber,
+      checkpointNumber: _claim.subsidyContext.checkpointNumber,
+      messageLeafIndex: _claim.subsidyContext.messageLeafIndex,
+      pathLength: _claim.path.length,
+      tip: tip,
+      policyData: policyData
+    });
 
     _verifyOutboxInclusion(_portal, _claim, messageContent, _env.outbox, _env.rollupVersion);
 

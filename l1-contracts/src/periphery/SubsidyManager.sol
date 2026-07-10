@@ -132,6 +132,25 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     return _computeSubsidy(_portal, $proverConfig[_context.operationSelector], _context.tip, _totalProverSubsidy);
   }
 
+  // This policy grants subsidy per operation, not per batch; the Pool's batch-level query returns zero.
+  function batchWithdrawalSubsidy(address, ITippedPortal.RewardContext[] memory, bool, address)
+    external
+    pure
+    override
+    returns (uint256)
+  {
+    return 0;
+  }
+
+  function batchProverSubsidy(address, ITippedPortal.RewardContext[] memory, bool, address)
+    external
+    pure
+    override
+    returns (uint256)
+  {
+    return 0;
+  }
+
   function release(IERC20 _token, uint256 _amount, address _to) external override {
     require(msg.sender == POOL, Errors.SubsidyManager__UnauthorizedPool());
     require(address(_token) == address(TOKEN), Errors.SubsidyManager__WrongToken());

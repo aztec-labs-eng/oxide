@@ -13,7 +13,7 @@ import * as config from './config.js';
 import { PortalJobBuilder } from './portal_job_builder.js';
 import { ProfitableJobManager, ProfitableJobManagerOptions } from './profitable_job_manager.js';
 import { type TxSourceOptions as FullTxSourceOptions, TxSource } from './tx_source.js';
-import { Binding, PoolGasModel, PortalConfig, PriceOracle, TransactionPolicy } from './types.js';
+import { Binding, PortalConfig, PriceOracle, TransactionPolicy } from './types.js';
 import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
 
 export { CachedUnitPriceOracleOptions };
@@ -28,7 +28,6 @@ export interface WithdrawalProcessorCreateOptions {
   priceOracleOptions?: Partial<CachedUnitPriceOracleOptions>;
   l1TxUtils: L1TxUtils;
   transactionPolicy?: Partial<TransactionPolicy>;
-  poolGasModel?: Partial<PoolGasModel>;
   txSourceOptions?: TxSourceOptions;
   profitManagerOptions?: ProfitManagerOptions;
   onError?: (error: unknown) => void | Promise<void>;
@@ -75,7 +74,8 @@ export class WithdrawalProcessor {
       portals: options.portals,
       allowSkip: transactionPolicy.allowSkip,
       l1TxUtils: options.l1TxUtils,
-      defaultMinProcessorReward: config.BATCHING_POLICY__MIN_PROCESSOR_REWARD,
+      defaultMinWithdrawalReward: config.BATCHING_POLICY__MIN_WITHDRAWAL_REWARD,
+      defaultMinBatchReward: config.BATCHING_POLICY__MIN_BATCH_REWARD,
       onError: options.onError,
     });
 
@@ -92,18 +92,13 @@ export class WithdrawalProcessor {
       portals: options.portals,
       store,
       outbox: options.outbox,
-      poolGasModel: {
-        baseBatchGas: config.POOL_GAS_MODEL__BASE_BATCH_GAS,
-        perWithdrawalGas: config.POOL_GAS_MODEL__PER_WITHDRAWAL_GAS,
-        baseBatchGasAllowingSkip: config.POOL_GAS_MODEL__BASE_BATCH_GAS_ALLOWING_SKIP,
-        perWithdrawalGasAllowingSkip: config.POOL_GAS_MODEL__PER_WITHDRAWAL_GAS_ALLOWING_SKIP,
-        ...options.poolGasModel,
-      },
+      pool: options.pool,
+      senderAddress: options.l1TxUtils.getSenderAddress(),
       transactionPolicy,
       priceOracle,
-      l1Client: options.l1TxUtils.client,
       defaultBatchingPolicy: {
-        minProcessorReward: config.BATCHING_POLICY__MIN_PROCESSOR_REWARD,
+        minWithdrawalReward: config.BATCHING_POLICY__MIN_WITHDRAWAL_REWARD,
+        minBatchReward: config.BATCHING_POLICY__MIN_BATCH_REWARD,
         minWithdrawalProfit: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT,
         minWithdrawalProfitMarginBps: config.BATCHING_POLICY__MIN_WITHDRAWAL_PROFIT_MARGIN_BPS,
         minBatchProfit: config.BATCHING_POLICY__MIN_BATCH_PROFIT,

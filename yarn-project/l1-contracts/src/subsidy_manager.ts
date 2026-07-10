@@ -1,10 +1,10 @@
-// High-level wrapper around the Atlatl `SubsidyManager` L1 contract.
+// High-level reader for any Atlatl subsidy manager.
 import type { ViemClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
-import { SubsidyManagerAbi } from './artifacts.js';
+import { ISubsidyManagerAbi } from './artifacts.js';
 import { type RewardContext, toRewardContextArgs } from './pool.js';
 
 export { RewardContext };
@@ -12,7 +12,7 @@ export { RewardContext };
 /// TS Wrapper around SubsidyManager.sol
 export class SubsidyManagerContract {
   public readonly address: EthAddress;
-  private readonly subsidyManager: GetContractReturnType<typeof SubsidyManagerAbi, ViemClient>;
+  private readonly subsidyManager: GetContractReturnType<typeof ISubsidyManagerAbi, ViemClient>;
 
   constructor(
     public readonly client: ViemClient,
@@ -22,10 +22,10 @@ export class SubsidyManagerContract {
       address = address.toString();
     }
     this.address = EthAddress.fromString(address);
-    this.subsidyManager = getContract({ address, abi: SubsidyManagerAbi, client });
+    this.subsidyManager = getContract({ address, abi: ISubsidyManagerAbi, client });
   }
 
-  getContract(): GetContractReturnType<typeof SubsidyManagerAbi, ViemClient> {
+  getContract(): GetContractReturnType<typeof ISubsidyManagerAbi, ViemClient> {
     return this.subsidyManager;
   }
 
@@ -42,6 +42,34 @@ export class SubsidyManagerContract {
       portal.toString(),
       toRewardContextArgs(context),
       totalProverSubsidy,
+    ]);
+  }
+
+  async batchWithdrawalSubsidy(
+    portal: EthAddress,
+    contexts: RewardContext[],
+    allowingSkip: boolean,
+    rewardRecipient: EthAddress,
+  ): Promise<bigint> {
+    return await this.subsidyManager.read.batchWithdrawalSubsidy([
+      portal.toString(),
+      contexts.map(toRewardContextArgs),
+      allowingSkip,
+      rewardRecipient.toString(),
+    ]);
+  }
+
+  async batchProverSubsidy(
+    portal: EthAddress,
+    contexts: RewardContext[],
+    allowingSkip: boolean,
+    rewardRecipient: EthAddress,
+  ): Promise<bigint> {
+    return await this.subsidyManager.read.batchProverSubsidy([
+      portal.toString(),
+      contexts.map(toRewardContextArgs),
+      allowingSkip,
+      rewardRecipient.toString(),
     ]);
   }
 

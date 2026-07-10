@@ -23,11 +23,11 @@ export const DEFAULT_MULTICALL3_ADDRESS = MULTI_CALL_3_ADDRESS;
  *
  * Sweep reward is the sender-funded deposit fee plus any deposit subsidy, paid in the portal token.
  * Profit is evaluated in the price oracle's common quote currency.
- * `subsidyManager` or `withdrawalSubsidyManager` is required when submission is enabled.
+ * `depositSubsidyManager` is required when deposit submission is enabled; `withdrawalSubsidyManager` when withdrawal submission is enabled.
  */
 export interface DepositSubmissionConfig {
-  /** SubsidyManager passed to `SIPA.sweep`. */
-  subsidyManager?: EthAddress;
+  /** Deposit SubsidyManager passed to `SIPA.sweep`. */
+  depositSubsidyManager?: EthAddress;
   /** Address credited the sweep reward; defaults to the signer address. */
   rewardReceiver?: EthAddress;
   /** Minimum acceptable profit in the price oracle's common quote currency. */
@@ -70,6 +70,7 @@ export interface RunConfig {
   disableSubmission: boolean;
   depositSubmission: DepositSubmissionConfig;
   withdrawalSubsidyManager?: EthAddress;
+  proverRewardRecipient?: EthAddress;
   sanctionsScreening?: PredicateScreenerConfig;
 }
 
@@ -110,8 +111,9 @@ export interface CommanderRunOptions {
   leaseTtlMs?: number;
   depositPollIntervalMs?: number;
   disableSubmission?: boolean;
-  subsidyManager?: string;
+  depositSubsidyManager?: string;
   withdrawalSubsidyManager?: string;
+  proverRewardRecipient?: string;
   rewardReceiver?: string;
   minProfit?: string;
   gasSafetyMultiplier?: number;

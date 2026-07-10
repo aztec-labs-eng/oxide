@@ -172,7 +172,7 @@ export class DepositSweepSubmitter {
           {
             publicClient: this.deps.publicClient,
             portal: this.deps.portal,
-            subsidyManager: this.deps.config.subsidyManager,
+            depositSubsidyManager: this.deps.config.depositSubsidyManager,
           },
           this.deps.token,
           known.depositFeeStore,
@@ -303,7 +303,7 @@ export class DepositSweepSubmitter {
       sweepArgs: {
         token: target.token.toString(),
         relayer: this.relayerAddress().toString(),
-        subsidyManager: this.subsidyManagerAddress().toString(),
+        subsidyManager: this.depositSubsidyManagerAddress().toString(),
       },
     });
   }
@@ -393,8 +393,8 @@ export class DepositSweepSubmitter {
     return EthAddress.ZERO;
   }
 
-  private subsidyManagerAddress(): EthAddress {
-    return this.deps.config.subsidyManager ?? EthAddress.ZERO;
+  private depositSubsidyManagerAddress(): EthAddress {
+    return this.deps.config.depositSubsidyManager ?? EthAddress.ZERO;
   }
 
   private now(): Date {

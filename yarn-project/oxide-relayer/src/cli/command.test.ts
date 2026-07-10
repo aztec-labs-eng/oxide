@@ -17,8 +17,10 @@ const REQUIRED_ARGS = [
   'https://rpc.example',
   '--aztec-node',
   'https://aztec.example',
-  '--subsidy-manager',
+  '--deposit-subsidy-manager',
   SUBSIDY_MANAGER,
+  '--withdrawal-subsidy-manager',
+  WITHDRAWAL_SUBSIDY_MANAGER,
 ];
 
 describe('createCliProgram', () => {
@@ -44,7 +46,7 @@ describe('createCliProgram', () => {
     expect(config.modes).toEqual(['deposits', 'withdrawals']);
     expect(config.state.sqlitePath).toBe('/data/oxide-relayer.sqlite3');
     expect(config.disableSubmission).toBe(false);
-    expect(config.depositSubmission.subsidyManager?.toString()).toBe(SUBSIDY_MANAGER);
+    expect(config.depositSubmission.depositSubsidyManager?.toString()).toBe(SUBSIDY_MANAGER);
     expect(config.depositSubmission.multicall3Address.toString()).toBe('0xca11bde05977b3631167028862be2a173976ca11');
     expect(config.depositSubmission.allowUnprofitable).toBe(false);
   });
@@ -83,7 +85,8 @@ describe('createCliProgram', () => {
       OXIDE_AZTEC_NODE_URL: 'https://aztec-fallback.example',
       L1_PRIVATE_KEY: '0x' + '11'.repeat(32),
       DISABLE_SUBMISSION: 'false',
-      OXIDE_RELAYER_SUBSIDY_MANAGER: SUBSIDY_MANAGER,
+      OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER: SUBSIDY_MANAGER,
+      OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER: WITHDRAWAL_SUBSIDY_MANAGER,
     });
 
     expect(config.aztecNodeUrl).toBe('https://aztec-fallback.example');
@@ -125,7 +128,7 @@ describe('createCliProgram', () => {
       '--modes',
       'deposits',
     ];
-    await expect(parseRunConfig(args, {})).rejects.toThrow(/subsidy-manager/);
+    await expect(parseRunConfig(args, {})).rejects.toThrow(/deposit-subsidy-manager/);
   });
 
   it('requires a subsidy manager when withdrawals submit', async () => {
@@ -144,17 +147,9 @@ describe('createCliProgram', () => {
     await expect(parseRunConfig(args, {})).rejects.toThrow(/withdrawal-subsidy-manager/);
   });
 
-  it('defaults the withdrawal subsidy manager to the shared --subsidy-manager', async () => {
-    const config = await parseRunConfig([...REQUIRED_ARGS, '--modes', 'withdrawals'], {});
-    expect(config.withdrawalSubsidyManager?.toString()).toBe(SUBSIDY_MANAGER);
-  });
-
-  it('lets withdrawals use a distinct subsidy manager from deposits', async () => {
-    const config = await parseRunConfig(
-      [...REQUIRED_ARGS, '--modes', 'deposits,withdrawals', '--withdrawal-subsidy-manager', WITHDRAWAL_SUBSIDY_MANAGER],
-      {},
-    );
-    expect(config.depositSubmission.subsidyManager?.toString()).toBe(SUBSIDY_MANAGER);
+  it('requires distinct subsidy managers per enabled mode', async () => {
+    const config = await parseRunConfig([...REQUIRED_ARGS, '--modes', 'deposits,withdrawals'], {});
+    expect(config.depositSubmission.depositSubsidyManager?.toString()).toBe(SUBSIDY_MANAGER);
     expect(config.withdrawalSubsidyManager?.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
   });
 
@@ -169,8 +164,20 @@ describe('createCliProgram', () => {
       ],
       {},
     );
-    expect(config.depositSubmission.subsidyManager).toBeUndefined();
+    expect(config.depositSubmission.depositSubsidyManager).toBeUndefined();
     expect(config.withdrawalSubsidyManager?.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
+  });
+
+  it('defaults the prover reward recipient to unset and accepts a CLI/env override', async () => {
+    const PROVER = '0x4444444444444444444444444444444444444444';
+    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(defaults.proverRewardRecipient).toBeUndefined();
+
+    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--prover-reward-recipient', PROVER], {});
+    expect(fromFlag.proverRewardRecipient?.toString()).toBe(PROVER);
+
+    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_PROVER_REWARD_RECIPIENT: PROVER });
+    expect(fromEnv.proverRewardRecipient?.toString()).toBe(PROVER);
   });
 
   it('does not require a subsidy manager when submission is disabled', async () => {
@@ -178,7 +185,7 @@ describe('createCliProgram', () => {
       [...REQUIRED_ARGS.slice(0, 8), '--modes', 'deposits', '--disable-submission'],
       {},
     );
-    expect(config.depositSubmission.subsidyManager).toBeUndefined();
+    expect(config.depositSubmission.depositSubsidyManager).toBeUndefined();
   });
 
   it('parses deposit submission policy overrides', async () => {
