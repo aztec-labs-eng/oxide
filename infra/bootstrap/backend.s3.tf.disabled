@@ -11,8 +11,8 @@
 
 terraform {
   backend "s3" {
-    bucket         = "oxide-infra-tfstate-694559095512"
-    key            = "oxide-infra/dev/terraform.tfstate"
+    bucket         = "oxide-infra-tfstate-469938015483"
+    key            = "oxide-infra/staging/terraform.tfstate"
     region         = "us-east-1"
     dynamodb_table = "oxide-infra-tfstate-locks"
     encrypt        = true

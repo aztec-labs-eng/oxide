@@ -18,9 +18,10 @@ const DEPLOY_DIR = path.join(REPO_ROOT, 'deploy');
 /**
  * Launch (or re-stage) this version's relayer host. Each version owns one small egress-only EC2
  * instance (`oxide-relayer-<env>-<version>-host`) running oxide-relayer against the version's
- * env-registry entry, Aztec node, and SubsidyManager, signing with the version-scoped relayer key —
- * so relayers for two versions run side by side during a migration. The version teardown terminates
- * the host; its SQLite state dies with it.
+ * env-registry entry, Aztec node, and subsidy managers (the deposit-flow SubsidyManager and the
+ * exit-flow fixed-profit manager), signing with the version-scoped relayer key — so relayers for
+ * two versions run side by side during a migration. The version teardown terminates the host; its
+ * SQLite state dies with it.
  *
  * The relayer key is seeded per version (`seed --relayer-key`) and funded by hand; its address is
  * published in the env registry entry (`relayerAddress`) so operators can look it up. This step
@@ -44,20 +45,22 @@ export async function run(opts?: StepOpts): Promise<void> {
   const envState = EnvState.forEnv(env);
   const versionState = VersionState.forEnv(env, version);
 
-  const [subsidyManager, relayerKey, aztecNodeUrl] = await Promise.all([
+  const [depositSubsidyManager, withdrawalSubsidyManager, relayerKey, aztecNodeUrl] = await Promise.all([
     versionState.getSubsidyManager(),
+    versionState.getExitSubsidyManager(),
     versionState.relayerKey(),
     versionState.aztecNodeUrl(),
   ]);
-  if (!subsidyManager) {
-    throw new Error(`no SubsidyManager for '${version}' — run the 01-l1 step first.`);
+  if (!depositSubsidyManager || !withdrawalSubsidyManager) {
+    throw new Error(`no subsidy managers for '${version}' — run the 01-l1 step first.`);
   }
   const relayerAddress = privateKeyToAccount(relayerKey as `0x${string}`).address;
 
   if (plan) {
     console.log(
       `--plan: would launch-or-reuse oxide-relayer-${env}-${version}-host and (re)start oxide-relayer ` +
-        `for '${version}' (subsidyManager=${subsidyManager}, signer=${relayerAddress}). No service changes.`,
+        `for '${version}' (depositSubsidyManager=${depositSubsidyManager}, ` +
+        `withdrawalSubsidyManager=${withdrawalSubsidyManager}, signer=${relayerAddress}). No service changes.`,
     );
     return;
   }
@@ -82,8 +85,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   }
 
   console.error(
-    `Staging relayer host for '${version}': subsidyManager=${subsidyManager} node=${aztecNodeUrl} ` +
-      `registry=${envRegistryUrl}`,
+    `Staging relayer host for '${version}': depositSubsidyManager=${depositSubsidyManager} ` +
+      `withdrawalSubsidyManager=${withdrawalSubsidyManager} node=${aztecNodeUrl} registry=${envRegistryUrl}`,
   );
   const shellEnv: NodeJS.ProcessEnv = {
     ...process.env,
@@ -96,7 +99,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     L1_RPC_URL: l1RpcUrl,
     AZTEC_NODE_URL: aztecNodeUrl,
     L1_PRIVATE_KEY: relayerKey,
-    OXIDE_RELAYER_SUBSIDY_MANAGER: subsidyManager,
+    OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER: depositSubsidyManager,
+    OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER: withdrawalSubsidyManager,
   };
   if (proverNodeUrl) {
     shellEnv.OXIDE_RELAYER_PROVER_NODE_URL = proverNodeUrl;

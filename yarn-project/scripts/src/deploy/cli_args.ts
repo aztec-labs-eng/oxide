@@ -27,12 +27,14 @@ export const STEPS = [
   '05-registry',
   '06-relayer',
   '07-resolver-cutover',
-  '08-smoke',
+  '08-fund-subsidies',
+  '09-smoke',
 ] as const;
 export type Step = (typeof STEPS)[number];
 
 /** The step sequence an env's profile runs: envs without first-party services skip the relayer
- *  host and the resolver cutover; the registry publish stays (third parties need the discovery doc). */
+ *  host and the resolver cutover; the registry publish stays (third parties need the discovery doc).
+ *  Subsidy funding mints the TestERC20, so it only runs where the deploy owns the token. */
 export function stepsFor(profile: EnvProfile): Step[] {
   return STEPS.filter(s => {
     if (s === '06-relayer') {
@@ -40,6 +42,9 @@ export function stepsFor(profile: EnvProfile): Step[] {
     }
     if (s === '07-resolver-cutover') {
       return profile.stagesServices;
+    }
+    if (s === '08-fund-subsidies') {
+      return profile.l1Token === 'deploy-test';
     }
     return true;
   });
