@@ -1,5 +1,6 @@
 import { BlockNumber } from '@aztec/foundation/branded-types';
 import { Logger, createLogger } from '@aztec/foundation/log';
+import { RunningPromise } from '@aztec/foundation/running-promise';
 import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 import {
@@ -24,6 +25,7 @@ export interface PortalJobBuilderOptions {
   node: AztecNode;
   portals: PortalConfig[];
   store: WithdrawalJobStore;
+  retryIntervalMs: number;
   onError: (error: unknown) => void | Promise<void>;
   log?: Logger;
 }
@@ -34,6 +36,9 @@ export class PortalJobBuilder {
   private readonly log: Logger;
   // Once a discovery error is hit, stop accepting txs.
   private stopped = false;
+  // Guards `processProven` against overlapping runs from concurrent triggers.
+  private processing = false;
+  private retryLoop?: RunningPromise;
 
   constructor(private readonly options: PortalJobBuilderOptions) {
     for (const { context, adaptor } of options.portals) {
@@ -43,8 +48,18 @@ export class PortalJobBuilder {
     this.log = options.log ?? createLogger('atlatl:portal-job-builder');
   }
 
-  stop(): void {
+  start(): void {
+    if (this.retryLoop) {
+      return;
+    }
+    this.retryLoop = new RunningPromise(() => this.processDiscovered(), this.log, this.options.retryIntervalMs);
+    this.retryLoop.start();
+  }
+
+  async stop(): Promise<void> {
     this.stopped = true;
+    await this.retryLoop?.stop();
+    this.retryLoop = undefined;
   }
 
   async discoverJobs(blockNumber: BlockNumber, txs: ObservedTx[]): Promise<void> {
@@ -106,49 +121,49 @@ export class PortalJobBuilder {
     }
   }
 
+  // Re-process discovered jobs up to the current proven tip. Triggered by new blocks and by the
+  // processor's periodic retry loop: a job whose build returned 'retry' (e.g. the archive reference
+  // was not yet available) must be retried even when no further block event arrives.
   async processDiscovered(): Promise<void> {
     if (this.stopped) {
       return;
     }
-
-    // When new blocks are added, re-process discovered jobs that previously couldn't be marked as proven because the
-    // adaptor returned a 'retry' status.
     const lastProvenBlock = await this.options.node.getProvenBlockNumber();
-    const jobs = await this.options.store.getJobs({ toBlock: lastProvenBlock, statuses: ['discovered'] });
-    if (jobs.length === 0) {
-      return;
-    }
-
     await this.processProven({ toBlock: lastProvenBlock });
   }
 
   async processProven({ toBlock }: { toBlock: BlockNumber }): Promise<void> {
-    if (this.stopped) {
+    // Serialize runs: block-added, block-proven, and the retry loop can all trigger this.
+    if (this.stopped || this.processing) {
       return;
     }
+    this.processing = true;
+    try {
+      const jobs = await this.options.store.getJobs({ toBlock, statuses: ['discovered'] });
+      if (jobs.length === 0) {
+        return;
+      }
 
-    const jobs = await this.options.store.getJobs({ toBlock, statuses: ['discovered'] });
-    if (jobs.length === 0) {
-      return;
+      const keptJobs: WithdrawalJob[] = [];
+      const failedJobs: WithdrawalJob[] = [];
+
+      await Promise.all(
+        jobs.map(async job => {
+          // Jobs that are either proven or require a retry are kept.
+          const keptJob = await this.tryBuildProvenJob(job);
+          if (!keptJob) {
+            failedJobs.push(job);
+          } else {
+            keptJobs.push(keptJob);
+          }
+        }),
+      );
+
+      await this.options.store.updateJobs(keptJobs);
+      await this.options.store.deleteJobs(failedJobs);
+    } finally {
+      this.processing = false;
     }
-
-    const keptJobs: WithdrawalJob[] = [];
-    const failedJobs: WithdrawalJob[] = [];
-
-    await Promise.all(
-      jobs.map(async job => {
-        // Jobs that are either proven or require a retry are kept.
-        const keptJob = await this.tryBuildProvenJob(job);
-        if (!keptJob) {
-          failedJobs.push(job);
-        } else {
-          keptJobs.push(keptJob);
-        }
-      }),
-    );
-
-    await this.options.store.updateJobs(keptJobs);
-    await this.options.store.deleteJobs(failedJobs);
   }
 
   private async tryBuildProvenJob(job: WithdrawalJob): Promise<WithdrawalJob | undefined> {
@@ -172,7 +187,7 @@ export class PortalJobBuilder {
         return undefined;
       }
 
-      buildResult = await adaptor.buildProcessData(job.tx, job.message.withdrawalIndex, job.portal);
+      buildResult = await adaptor.buildProcessData(job.tx, job.message, job.portal);
     } catch (error) {
       this.log.error(`Error creating proven job ${job.id}: ${error}`);
       // If an error occurs while computing the membership witness, or if the adaptor throws (rather than returning an
@@ -197,6 +212,8 @@ export class PortalJobBuilder {
 
     const message = {
       ...job.message,
+      operationSelector: buildResult.operationSelector ?? job.message.operationSelector,
+      rewardCheckpointNumber: buildResult.rewardCheckpointNumber,
       leafId,
       membershipWitness,
     };

@@ -71,6 +71,7 @@ export class WithdrawalProcessor {
     this.publisher = new BatchPublisher({
       store,
       pool: options.pool,
+      outbox: options.outbox,
       portals: options.portals,
       allowSkip: transactionPolicy.allowSkip,
       l1TxUtils: options.l1TxUtils,
@@ -116,6 +117,7 @@ export class WithdrawalProcessor {
       node: options.node,
       portals: options.portals,
       store,
+      retryIntervalMs: options.profitManagerOptions?.intervalMs ?? config.PROFIT_MANAGER__POLLING_INTERVAL_MS,
       onError: error => void this.shutdownOnError(error),
     });
   }
@@ -157,6 +159,7 @@ export class WithdrawalProcessor {
     }
     this.publisher.start();
     await this.manager.start();
+    this.jobBuilder.start();
     await this.txSource.start({
       onBlocksAdded: async () => {
         await this.jobBuilder.processDiscovered();
@@ -179,7 +182,7 @@ export class WithdrawalProcessor {
 
     try {
       await this.txSource.stop();
-      this.jobBuilder.stop();
+      await this.jobBuilder.stop();
       await this.manager.stop();
       await this.publisher.stop();
     } catch (error) {
