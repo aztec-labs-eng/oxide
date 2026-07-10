@@ -3,7 +3,6 @@ import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
-import { OxideExitFixedProfitSubsidyManagerContract } from '@oxide/l1-contracts';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { PoolContract } from '@oxide/l1-contracts/pool.js';
 import { TeeSigner } from '@oxide/oxide-lib/types.js';
@@ -21,12 +20,16 @@ import {
   WithdrawalProcessor,
 } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 
-import { makeOxidePortalGasModel } from '../portal_gas_model/index.js';
-import { makeRecipientBalanceCache } from '../recipient_balance_cache.js';
 import { PredicateScreener, PredicateScreenerConfig } from '../sanctions/predicate_screener.js';
-import { readFixedProfitSubsidyModel } from '../subsidy_managers/index.js';
+import { FixedProfitSubsidyModel } from '../subsidy_managers/index.js';
 import { WithdrawalAdaptor } from './adaptor.js';
 import { SanctionsFilteringAdaptor } from './sanctions_filtering_adaptor.js';
+
+// Cap fixed-profit withdrawal batches at 100 items unless the operator overrides it. Under this policy every
+// withdrawal is profitable, so without a cap the batcher would fill all available candidates, quote a batch
+// that overshoots the tx gas cap, then trim and re-quote one item at a time until it fits — many wasted
+// quotes. A fixed cap keeps the starting batch well inside the gas limit.
+const DEFAULT_MAX_ITEMS_PER_BATCH = 100;
 
 export interface OxideTippedWithdrawalProcessorConfig {
   node: AztecNode;
@@ -68,24 +71,20 @@ export class OxideTippedWithdrawalProcessor {
       adaptor = new SanctionsFilteringAdaptor(adaptor, address => screener.isCompliant(address));
     }
 
-    // One recipient-balance cache shared by the portal gas model and the subsidy model, so each recipient is
-    // read once per pass. The portal model resets it at each pass boundary.
-    const manager = new OxideExitFixedProfitSubsidyManagerContract(client, config.subsidyManagerAddress);
-    const recipientBalances = makeRecipientBalanceCache(recipient => manager.balanceOf(recipient));
-    const subsidyModel = await readFixedProfitSubsidyModel(
+    // The submitter is credited the batch reward.
+    const rewardRecipient = config.l1TxUtils.getSenderAddress();
+    const subsidyModel = await FixedProfitSubsidyModel.create(
       client,
       config.subsidyManagerAddress,
       'processor',
-      {},
-      recipient => recipientBalances.balanceOf(recipient),
+      rewardRecipient,
     );
 
     const portalConfig: PortalConfig = {
       context,
       adaptor,
-      portalGasModel: makeOxidePortalGasModel('processor', { recipientBalances }),
       subsidyModel,
-      policy: config.batchingPolicy,
+      policy: { maxItemsPerBatch: DEFAULT_MAX_ITEMS_PER_BATCH, ...config.batchingPolicy },
     };
 
     const processor = await WithdrawalProcessor.create({

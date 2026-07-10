@@ -63,10 +63,7 @@ export {
   PoolContract,
 } from './pool.js';
 export { SubsidyManagerContract } from './subsidy_manager.js';
-export {
-  OxideExitFixedProfitSubsidyManagerContract,
-  type FixedProfitOperationConfig,
-} from './oxide_exit_fixed_profit_subsidy_manager.js';
+export { OxideExitFixedProfitSubsidyManagerContract } from './oxide_exit_fixed_profit_subsidy_manager.js';
 
 // Periphery: name registry + stealth-deposit resolver.
 export {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Regenerates the atlatl-oxide TS mirrors of the measured gas model from l1-contracts/config:
-//   config/oxide_portal_gas_model.json   -> src/portal_gas_model/config.ts
+//   config/oxide_portal_gas_model.json   -> src/portal_gas_model.ts
 //   config/fixed_profit_gas_model.json -> src/subsidy_managers/fixed_profit_subsidy_model/config.ts
 // Run after `l1-contracts/bootstrap.sh gas-model` or `node scripts/gen_gas_model_config.mjs`.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const PKG = dirname(dirname(fileURLToPath(import.meta.url)));
 const CONFIG = join(resolve(PKG, '../..'), 'l1-contracts/config');
 
-writeGasModelConfig(join(CONFIG, 'oxide_portal_gas_model.json'), join(PKG, 'src/portal_gas_model/config.ts'));
+writeGasModelConfig(join(CONFIG, 'oxide_portal_gas_model.json'), join(PKG, 'src/portal_gas_model.ts'));
 writeGasModelConfig(
   join(CONFIG, 'fixed_profit_gas_model.json'),
   join(PKG, 'src/subsidy_managers/fixed_profit_subsidy_model/config.ts'),

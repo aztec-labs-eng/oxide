@@ -11,6 +11,7 @@ import type { WatchContractEventReturnType } from 'viem';
 import { estimateBatchProfit } from '../prover_claim_lib/profit_estimator.js';
 import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
 import { portalId } from '../withdrawal_processor/types.js';
+import { EARLY_SUBMIT__CLAIM_BATCH_BASE_GAS, EARLY_SUBMIT__CLAIM_PER_ITEM_GAS } from './config.js';
 import {
   ClaimPolicy,
   DiscoveredClaim,
@@ -178,6 +179,12 @@ export class EpochProfitTracker {
             ...portal.policy,
           },
           batchGasLimit: this.options.batchGasLimit,
+          // Forward-looking: the epoch isn't proven yet, so the claim batch can't be simulated. Price it
+          // coarsely from constants.
+          estimateGas: contexts =>
+            Promise.resolve(
+              EARLY_SUBMIT__CLAIM_BATCH_BASE_GAS + EARLY_SUBMIT__CLAIM_PER_ITEM_GAS * BigInt(contexts.length),
+            ),
         });
       }),
     );

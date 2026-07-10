@@ -105,6 +105,7 @@ describe('e2e_prover_early_submit', () => {
       poolAddress: portal.pool.address,
       portalAddresses: [portal.portal.address],
       subsidyManagerAddress: portal.subsidyManagerAddress,
+      rewardRecipient: EthAddress.fromString(rollupSetup.context.deployL1ContractsValues.l1Client.account.address),
       priceOracle,
       onError: error => logger.error(`Publisher error: ${error}`),
     });

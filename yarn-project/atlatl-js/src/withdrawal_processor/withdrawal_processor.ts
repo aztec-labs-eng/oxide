@@ -92,9 +92,10 @@ export class WithdrawalProcessor {
       portals: options.portals,
       store,
       outbox: options.outbox,
+      pool: options.pool,
+      senderAddress: options.l1TxUtils.getSenderAddress(),
       transactionPolicy,
       priceOracle,
-      l1Client: options.l1TxUtils.client,
       defaultBatchingPolicy: {
         minWithdrawalReward: config.BATCHING_POLICY__MIN_WITHDRAWAL_REWARD,
         minBatchReward: config.BATCHING_POLICY__MIN_BATCH_REWARD,

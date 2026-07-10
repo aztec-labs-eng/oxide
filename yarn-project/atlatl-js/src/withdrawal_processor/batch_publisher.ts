@@ -108,7 +108,7 @@ export class BatchPublisher {
   }
 }
 
-function toWithdrawalRequest(job: CandidateWithdrawalJob) {
+export function toWithdrawalRequest(job: ProvenWithdrawalJob | CandidateWithdrawalJob) {
   return {
     processData: job.processData!,
     subsidyContext: toRewardContextArgs({

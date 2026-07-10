@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Regenerates src/pool_gas_model/config.ts from the measured l1-contracts/config/pool_gas_model.json.
-// Run after `l1-contracts/bootstrap.sh gas-model` or `node scripts/gen_gas_model_config.mjs`
+// Regenerates src/pool_gas_model.ts from the measured l1-contracts/config/pool_gas_model.json.
+// Run after `l1-contracts/bootstrap.sh gas-model`: `node scripts/gen_gas_model_config.mjs`
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const PKG = dirname(dirname(fileURLToPath(import.meta.url)));
 const REPO = resolve(PKG, '../..');
 
-writeGasModelConfig(join(REPO, 'l1-contracts/config/pool_gas_model.json'), join(PKG, 'src/pool_gas_model/config.ts'));
+writeGasModelConfig(join(REPO, 'l1-contracts/config/pool_gas_model.json'), join(PKG, 'src/pool_gas_model.ts'));
 
 /** Rewrite `tsPath`'s `export const` lines from `jsonPath`, keeping its header (comments + any pragma). */
 function writeGasModelConfig(jsonPath, tsPath) {

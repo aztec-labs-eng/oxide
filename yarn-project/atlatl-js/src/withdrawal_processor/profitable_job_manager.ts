@@ -1,14 +1,12 @@
 import { OutboxContract } from '@aztec/ethereum/contracts';
-import { ViemClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { RunningPromise } from '@aztec/foundation/running-promise';
 
-import { RewardContext } from '@oxide/l1-contracts/pool.js';
+import { PoolContract, RewardContext } from '@oxide/l1-contracts/pool.js';
 
-import type { Hex } from 'viem';
-
-import { poolBatchGas } from '../pool_gas_model/index.js';
+import { selectProfitableBatch } from '../batch_selection.js';
+import { toWithdrawalRequest } from './batch_publisher.js';
 import {
   BatchingPolicy,
   CandidateWithdrawalJob,
@@ -23,10 +21,11 @@ export interface ProfitableJobManagerOptions {
   portals: PortalConfig[];
   store: WithdrawalJobStore;
   outbox: OutboxContract;
+  pool: PoolContract;
+  senderAddress: EthAddress;
   priceOracle: PriceOracle;
   transactionPolicy: TransactionPolicy;
   defaultBatchingPolicy: BatchingPolicy;
-  l1Client: ViemClient;
   intervalMs: number;
   onProfitableBatch: (jobs: CandidateWithdrawalJob[]) => void;
   onError?: (error: unknown) => void | Promise<void>;
@@ -97,6 +96,10 @@ export class ProfitableJobManager {
 
     await this.options.store.deleteJobs(consumedJobs);
 
+    if (candidates.length === 0) {
+      return;
+    }
+
     const profitableBatch = await this.findProfitableJobs(portal, candidates);
     if (profitableBatch.length > 0) {
       const candidateJobs: CandidateWithdrawalJob[] = profitableBatch.map(job => ({ ...job, status: 'candidate' }));
@@ -111,7 +114,7 @@ export class ProfitableJobManager {
   }
 
   private async findProfitableJobs(
-    { context, portalGasModel, subsidyModel, policy: portalPolicy }: PortalConfig,
+    { context, subsidyModel, policy: portalPolicy }: PortalConfig,
     candidates: ProvenWithdrawalJob[],
   ): Promise<ProvenWithdrawalJob[]> {
     const policy = {
@@ -121,96 +124,49 @@ export class ProfitableJobManager {
 
     const allowingSkip = this.options.transactionPolicy.allowSkip;
     const gasPriceWei = await this.options.priceOracle.getGasCost(1n);
-    const baseFeeWei = await this.options.priceOracle.getBaseFee();
-
-    // The floors this batch will submit with — priced into the Pool call's calldata.
     const floors = { perOp: policy.minWithdrawalReward, batch: policy.minBatchReward };
+    const poolContract = this.options.pool.getContract();
+    const account = this.options.senderAddress.toString();
 
-    // Compute the tx gas (Pool + portal + the manager's exec gas) and the total subsidy for a set of ops.
-    const quote = async (
-      contexts: RewardContext[],
-      processData: Hex[],
-    ): Promise<{ totalGas: bigint; subsidy: bigint }> => {
-      const poolGas = poolBatchGas(contexts, { allowingSkip, forProver: false, floors });
-      const portalGas = await portalGasModel.batchGas(contexts, processData);
-      const { subsidyManagerGas, subsidy } = await subsidyModel.quoteBatch(contexts, {
-        gasPriceWei,
-        baseFeeWei,
-        allowingSkip,
-      });
-      return { totalGas: poolGas + portalGas + subsidyManagerGas, subsidy };
+    // Get tx gas from simulating the Pool call; get subsidy from the manager.
+    const quote = async (jobs: readonly ProvenWithdrawalJob[]): Promise<{ totalGas: bigint; subsidy: bigint }> => {
+      if (jobs.length === 0) {
+        return { totalGas: 0n, subsidy: 0n };
+      }
+      const contexts = jobs.map(toRewardContext);
+      const { subsidy } = await subsidyModel.quoteBatch(contexts, { gasPriceWei, allowingSkip });
+      const args = [
+        context.l1Portal.toString(),
+        context.subsidyManager.toString(),
+        jobs.map(toWithdrawalRequest),
+        floors,
+      ] as const;
+      const totalGas = allowingSkip
+        ? await poolContract.estimateGas.processWithdrawalsAllowingSkip(args, { account })
+        : await poolContract.estimateGas.processWithdrawals(args, { account });
+      return { totalGas, subsidy };
     };
 
-    // Sort candidates by processor tip in descending order.
-    const sorted = candidates.sort((a, b) => (b.message.processorTip > a.message.processorTip ? 1 : -1));
-
-    // Grow the batch greedily, re-quoting on each tentative addition.
-    const profitableJobs: ProvenWithdrawalJob[] = [];
-    const contexts: RewardContext[] = [];
-    const processData: Hex[] = [];
-    let batchQuote = await quote(contexts, processData);
-    for (const job of sorted) {
-      const context_ = toRewardContext(job);
-      const tentativeQuote = await quote([...contexts, context_], [...processData, job.processData]);
-      const marginalGas = tentativeQuote.totalGas - batchQuote.totalGas;
-      const marginalSubsidy =
-        tentativeQuote.subsidy > batchQuote.subsidy ? tentativeQuote.subsidy - batchQuote.subsidy : 0n;
-
-      const reward = job.message.processorTip + marginalSubsidy;
-      // If the job's reward is below the minimum processor reward, skip it. A later job with a lower tip
-      // may still qualify (its subsidy can differ), so keep scanning.
-      if (reward < policy.minWithdrawalReward) {
-        continue;
-      }
-
-      // If adding the new job would exceed the max batch gas, stop processing more jobs.
-      if (tentativeQuote.totalGas > this.options.transactionPolicy.maxBatchGas) {
-        break;
-      }
-
-      // If the job is not profitable at the margin, skip it.
-      const profitable =
-        policy.allowUnprofitable ||
-        (await this.isProfitable({
-          token: context.token,
-          gas: marginalGas,
-          reward,
-          minProfit: policy.minWithdrawalProfit,
-          minProfitMarginBps: policy.minWithdrawalProfitMarginBps,
-        }));
-      if (!profitable) {
-        continue;
-      }
-
-      profitableJobs.push(job);
-      contexts.push(context_);
-      processData.push(job.processData);
-      batchQuote = tentativeQuote;
-    }
-
-    if (profitableJobs.length === 0) {
-      return [];
-    }
-
-    // Re-check profitability of the whole batch at its final quote.
-    const totalTip = contexts.reduce((sum, ctx) => sum + ctx.tip, 0n);
-    const isBatchProfitable =
-      policy.allowUnprofitable ||
-      (await this.isProfitable({
-        token: context.token,
-        gas: batchQuote.totalGas,
-        reward: totalTip + batchQuote.subsidy,
-        minProfit: policy.minBatchProfit,
-        minProfitMarginBps: policy.minBatchProfitMarginBps,
-      }));
-    if (!isBatchProfitable) {
-      return [];
-    }
+    const isBatchProfitable = (gas: bigint, reward: bigint): Promise<boolean> =>
+      policy.allowUnprofitable
+        ? Promise.resolve(true)
+        : this.isProfitable({
+            token: context.token,
+            gas,
+            reward,
+            minProfit: policy.minBatchProfit,
+            minProfitMarginBps: policy.minBatchProfitMarginBps,
+          });
 
     // TODO: Include the prices used to compute the profit margin in the return value. Before submitting the batch,
     // double check that the prices do not change in a way that might make the batch unprofitable. Or specify the
     // minReward when submitting the batch.
-    return profitableJobs;
+    return selectProfitableBatch(candidates, quote, {
+      tipOf: job => job.message.processorTip,
+      maxItemsPerBatch: policy.maxItemsPerBatch,
+      maxBatchGas: this.options.transactionPolicy.maxBatchGas,
+      isBatchProfitable,
+    });
   }
 
   private async isProfitable({
@@ -239,7 +195,6 @@ export class ProfitableJobManager {
   }
 }
 
-/** The `RewardContext` the subsidy manager keys its per-op quote on, extracted from a proven job. */
 function toRewardContext(job: ProvenWithdrawalJob): RewardContext {
   return {
     operationSelector: job.message.operationSelector,

@@ -73,6 +73,8 @@ export class ProverClaimRewardCollector {
       discoverer,
       publisher: this.publisher,
       store,
+      senderAddress: options.l1TxUtils.getSenderAddress(),
+      proverId: options.proverId,
       defaultClaimPolicy: {
         minClaimProfit: config.CLAIM_POLICY__MIN_CLAIM_PROFIT,
         minClaimProfitMarginBps: config.CLAIM_POLICY__MIN_CLAIM_PROFIT_MARGIN_BPS,

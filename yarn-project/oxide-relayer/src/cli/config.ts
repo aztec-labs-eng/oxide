@@ -70,6 +70,7 @@ export interface RunConfig {
   disableSubmission: boolean;
   depositSubmission: DepositSubmissionConfig;
   withdrawalSubsidyManager?: EthAddress;
+  proverRewardRecipient?: EthAddress;
   sanctionsScreening?: PredicateScreenerConfig;
 }
 
@@ -112,6 +113,7 @@ export interface CommanderRunOptions {
   disableSubmission?: boolean;
   depositSubsidyManager?: string;
   withdrawalSubsidyManager?: string;
+  proverRewardRecipient?: string;
   rewardReceiver?: string;
   minProfit?: string;
   gasSafetyMultiplier?: number;

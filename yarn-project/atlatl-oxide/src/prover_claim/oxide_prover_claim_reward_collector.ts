@@ -13,7 +13,7 @@ import { PriceOracle } from '@atlatl/atlatl-js/price_oracle/index.js';
 import { ClaimPolicy, SubsidyModel } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 import { ProverClaimRewardCollector, TrackerOptions } from '@atlatl/atlatl-js/prover_claim_reward_collector/index.js';
 
-import { readFixedProfitSubsidyModel } from '../subsidy_managers/index.js';
+import { FixedProfitSubsidyModel } from '../subsidy_managers/index.js';
 import { createClaimPortalConfig } from './portal_config.js';
 
 export interface OxideProverClaimRewardCollectorConfig {
@@ -49,7 +49,12 @@ export class OxideProverClaimRewardCollector {
     config: Omit<OxideProverClaimRewardCollectorConfig, 'subsidyModel'>,
   ): Promise<OxideProverClaimRewardCollector> {
     const l1Client = createL1TxUtils(config.l1Signer).client;
-    const subsidyModel = await readFixedProfitSubsidyModel(l1Client, config.subsidyManagerAddress, 'prover');
+    const subsidyModel = await FixedProfitSubsidyModel.create(
+      l1Client,
+      config.subsidyManagerAddress,
+      'prover',
+      config.proverId,
+    );
     return this.create({ ...config, subsidyModel });
   }
 

@@ -8,18 +8,11 @@ import { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { retryUntil } from '@aztec/foundation/retry';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
-import {
-  OxideTippedWithdrawalProcessor,
-  makeFixedProfitSubsidyModel,
-  makeOxidePortalGasModel,
-} from '@oxide/atlatl-oxide/index.js';
-import { PoolAbi } from '@oxide/l1-contracts';
-import { RewardContext, RewardFloors } from '@oxide/l1-contracts/pool.js';
+import { OxideTippedWithdrawalProcessor } from '@oxide/atlatl-oxide/index.js';
 
-import { poolBatchGas } from '@atlatl/atlatl-js/pool_gas_model/index.js';
 import { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 import { jest } from '@jest/globals';
-import { type Hex, decodeFunctionData, getAbiItem } from 'viem';
+import type { Hex } from 'viem';
 import { mnemonicToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
@@ -56,33 +49,6 @@ const priceOracle: PriceOracle = {
   getTokenPrice: (_token, value) => Promise.resolve(value),
 };
 
-const WITHDRAWALS_PROCESSED_EVENT = getAbiItem({ abi: PoolAbi, name: 'WithdrawalsProcessed' });
-
-// The same three gas owners the profit manager sums: Pool (atlatl-js) + portal + subsidy manager.
-const portalGasModel = makeOxidePortalGasModel('processor');
-const subsidyModel = makeFixedProfitSubsidyModel('processor', {
-  fixedProfitToken: 0n,
-  maxSubsidyToken: 0n,
-  gasPriceCeilingWei: 10n * 10n ** 9n, // 10 gwei
-  maxPriorityFeeWei: 10n * 10n ** 9n, // == ceiling, non-binding
-  tokenWeiPerEth: 3000n * 10n ** 18n,
-});
-
-/** Re-derive the batch gas the same way the profit manager does (allow-skip path), pricing the portal
- *  calldata from the exact submitted `processData` and floors. */
-async function estimateBatchGas(contexts: RewardContext[], processData: Hex[], floors: RewardFloors): Promise<bigint> {
-  const poolPortalGas =
-    poolBatchGas(contexts, { allowingSkip: true, forProver: false, floors }) +
-    (await portalGasModel.batchGas(contexts, processData));
-  // Only subsidyManagerGas is used here; the gas-price input doesn't affect it.
-  const { subsidyManagerGas } = await subsidyModel.quoteBatch(contexts, {
-    gasPriceWei: 0n,
-    baseFeeWei: 0n,
-    allowingSkip: true,
-  });
-  return poolPortalGas + subsidyManagerGas;
-}
-
 describe('e2e_atlatl_oxide_processor', () => {
   let rollupSetup: RollupSetup;
   let aztecNode: AztecNode;
@@ -102,45 +68,6 @@ describe('e2e_atlatl_oxide_processor', () => {
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
-
-  /** Fetch the most recent Pool batch tx (since `fromBlock`), and compare its actual L1 `gasUsed`
-   *  against the gas model's estimate built from the exact submitted `processData`. */
-  const checkBatchGas = async (label: string, fromBlock: bigint) => {
-    const l1Client = rollupSetup.context.deployL1ContractsValues.l1Client;
-    const logs = await l1Client.getLogs({
-      address: portal.pool.address.toString() as Hex,
-      event: WITHDRAWALS_PROCESSED_EVENT,
-      fromBlock,
-    });
-    // Find the winning tx - the one that actually settled.
-    const settled = logs.filter(l => (l.args as { successCount?: bigint }).successCount! > 0n);
-    expect(settled.length).toBeGreaterThan(0);
-    const txHash = settled[settled.length - 1].transactionHash!;
-    const [receipt, tx] = await Promise.all([
-      l1Client.getTransactionReceipt({ hash: txHash }),
-      l1Client.getTransaction({ hash: txHash }),
-    ]);
-    const { args } = decodeFunctionData({ abi: PoolAbi, data: tx.input });
-    const withdrawals = args[2] as unknown as readonly { processData: Hex; subsidyContext: RewardContext }[];
-    const floors = args[3] as unknown as RewardFloors;
-
-    const actual = receipt.gasUsed;
-    const estimate = await estimateBatchGas(
-      withdrawals.map(w => w.subsidyContext),
-      withdrawals.map(w => w.processData),
-      floors,
-    );
-    const ratio = Number(actual) / Number(estimate);
-    logger.info(
-      `[gas] ${label}: ${withdrawals.length} withdrawal(s) — actual=${actual} estimated=${estimate} ` +
-        `(actual/estimate=${ratio.toFixed(3)})`,
-    );
-    // Sanity bound only (2x): the portal model prices the once-per-batch cold-start, but this offline model
-    // has no recipient-balance reader, so it omits the per-recipient and reward-recipient cold-write SSTOREs
-    // a real first payout pays — so actual can still run somewhat above estimate.
-    expect(actual).toBeLessThan(estimate * 2n);
-    expect(actual).toBeGreaterThan(estimate / 2n);
-  };
 
   const createProcessor = async (portalUnderTest: Portal, l1Signer: ExtendedViemWalletClient) =>
     await OxideTippedWithdrawalProcessor.create({
@@ -235,7 +162,6 @@ describe('e2e_atlatl_oxide_processor', () => {
       const processorTip0 = 70n;
       const proverTip0 = 20n;
 
-      const l1Block0 = await rollupSetup.context.deployL1ContractsValues.l1Client.getBlockNumber();
       logger.info(`Alice initiates a withdraw with processorTip=${processorTip0}, proverTip=${proverTip0}`);
       initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, withdrawnAmount0, processorTip0, proverTip0);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
@@ -251,8 +177,6 @@ describe('e2e_atlatl_oxide_processor', () => {
 
       const recipientAfter0 = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
       expect(recipientAfter0 - recipientBefore).toBe(withdrawnAmount0 - processorTip0 - proverTip0);
-
-      await checkBatchGas('withdrawal 0', l1Block0);
 
       // Exactly one processor settled the batch and collected the processor tip; the other settled nothing.
       const processorAfter0 = await Promise.all(processorAddresses.map(a => portal.getPublicTokenBalance(a)));
@@ -270,7 +194,6 @@ describe('e2e_atlatl_oxide_processor', () => {
       const processorTip1 = 50n;
       const proverTip1 = 60n;
 
-      const l1Block1 = await rollupSetup.context.deployL1ContractsValues.l1Client.getBlockNumber();
       logger.info(`Alice initiates a withdraw with processorTip=${processorTip1}, proverTip=${proverTip1}`);
       initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, withdrawnAmount1, processorTip1, proverTip1);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
@@ -287,8 +210,6 @@ describe('e2e_atlatl_oxide_processor', () => {
       const recipientAfter1 = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
       expect(recipientAfter1 - recipientAfter0).toBe(withdrawnAmount1 - processorTip1 - proverTip1);
 
-      await checkBatchGas('withdrawal 1', l1Block1);
-
       // Each processor collected exactly one tip.
       const processorAfter1 = await Promise.all(processorAddresses.map(a => portal.getPublicTokenBalance(a)));
       const balanceIncrements1 = processorAfter1.map((balance, i) => balance - processorBefore[i]);
@@ -301,7 +222,6 @@ describe('e2e_atlatl_oxide_processor', () => {
       const processorTip2 = 9n;
       const proverTip2 = 8n;
 
-      const l1Block2 = await rollupSetup.context.deployL1ContractsValues.l1Client.getBlockNumber();
       logger.info(`Alice initiates a withdraw with processorTip=${processorTip2}, proverTip=${proverTip2}`);
       initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, withdrawnAmount2, processorTip2, proverTip2);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
@@ -317,8 +237,6 @@ describe('e2e_atlatl_oxide_processor', () => {
 
       const recipientAfter2 = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
       expect(recipientAfter2 - recipientAfter1).toBe(withdrawnAmount2 - processorTip2 - proverTip2);
-
-      await checkBatchGas('withdrawal 2', l1Block2);
 
       // The remaining processor can continue to process withdrawals and claim the tip.
       const processorAfter2 = await Promise.all(processorAddresses.map(a => portal.getPublicTokenBalance(a)));

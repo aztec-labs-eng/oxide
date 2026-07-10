@@ -5,11 +5,9 @@ import { ProverClaim, RewardContext } from '@oxide/l1-contracts/pool.js';
 
 import { Hex } from 'viem';
 
-import { PortalGasModel } from '../portal_gas_model.js';
 import { SubsidyModel } from '../subsidy_model.js';
 import { ObservedTx, PortalContext, TxRef } from '../types.js';
 
-export { PortalGasModel } from '../portal_gas_model.js';
 export { SubsidyModel } from '../subsidy_model.js';
 export { ObservedTx, PortalContext, TxRef } from '../types.js';
 
@@ -59,12 +57,14 @@ export interface ClaimPolicy {
   minBatchProfit: bigint;
   // Minimum batch profit margin in basis points, measured against reward value. Default to config.CLAIM_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS.
   minBatchProfitMarginBps: bigint;
+  // Maximum number of claims a batch may contain. The batch is filled to this cap (and to the tx gas cap) then
+  // trimmed for profitability. Omit for no item cap — only the tx gas cap and profitability bound the batch.
+  maxItemsPerBatch?: number;
 }
 
 export interface ProverPortalConfig {
   context: PortalContext;
   adaptor: ProverClaimDiscoveryPortalAdaptor;
-  portalGasModel: PortalGasModel;
   subsidyModel: SubsidyModel;
   policy?: Partial<ClaimPolicy>;
 }

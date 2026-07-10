@@ -5,7 +5,7 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 
-import * as portalGasConfig from '@oxide/atlatl-oxide/portal_gas_model/config.js';
+import * as portalGasConfig from '@oxide/atlatl-oxide/portal_gas_model.js';
 import * as fixedProfitConfig from '@oxide/atlatl-oxide/subsidy_managers/fixed_profit_subsidy_model/config.js';
 import {
   MockV3AggregatorAbi,
@@ -32,7 +32,7 @@ import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import { type PortalContext, type TeeSigner, splitSecpCoord } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
-import * as poolGasConfig from '@atlatl/atlatl-js/pool_gas_model/config.js';
+import * as poolGasConfig from '@atlatl/atlatl-js/pool_gas_model.js';
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
 import { deployTestCertManager } from './deploy_test_cert_manager.js';

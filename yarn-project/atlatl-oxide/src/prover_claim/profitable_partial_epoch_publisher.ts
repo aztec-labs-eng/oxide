@@ -16,7 +16,7 @@ import {
 } from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
 import { SubsidyModel } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 
-import { readFixedProfitSubsidyModel } from '../subsidy_managers/index.js';
+import { FixedProfitSubsidyModel } from '../subsidy_managers/index.js';
 import { createPortalConfig } from './portal_config.js';
 
 export interface ProfitablePartialEpochPublisherConfig {
@@ -27,6 +27,8 @@ export interface ProfitablePartialEpochPublisherConfig {
   portalAddresses: EthAddress[];
   /** SubsidyManager the Pool calls at settlement, shared across the portals. */
   subsidyManagerAddress: EthAddress;
+  /** Address credited the prover reward. */
+  rewardRecipient: EthAddress;
   /** Subsidy economics the estimator prices prover claims against, shared across the portals. */
   subsidyModel: SubsidyModel;
   l1Client: ViemClient;
@@ -55,7 +57,12 @@ export class ProfitablePartialEpochPublisher {
   static async createWithFixedProfitSubsidyManager(
     config: Omit<ProfitablePartialEpochPublisherConfig, 'subsidyModel'>,
   ): Promise<ProfitablePartialEpochPublisher> {
-    const subsidyModel = await readFixedProfitSubsidyModel(config.l1Client, config.subsidyManagerAddress, 'prover');
+    const subsidyModel = await FixedProfitSubsidyModel.create(
+      config.l1Client,
+      config.subsidyManagerAddress,
+      'prover',
+      config.rewardRecipient,
+    );
     return this.create({ ...config, subsidyModel });
   }
 

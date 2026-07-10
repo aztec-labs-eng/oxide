@@ -4,14 +4,13 @@ import { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 
 import type { Hex } from 'viem';
 
-import { PortalGasModel } from '../portal_gas_model.js';
 import { SubsidyModel } from '../subsidy_model.js';
 import { ObservedTx, PortalContext, TxRef } from '../types.js';
 
-export { PriceOracle } from '../price_oracle/index.js';
-export { PortalGasModel } from '../portal_gas_model.js';
-export { SubsidyModel } from '../subsidy_model.js';
-export { Binding, ObservedTx, PortalContext, TxRef, portalId } from '../types.js';
+export type { PriceOracle } from '../price_oracle/index.js';
+export type { SubsidyModel } from '../subsidy_model.js';
+export type { Binding, ObservedTx, PortalContext, TxRef } from '../types.js';
+export { portalId } from '../types.js';
 
 export interface DecodedMessage {
   content: Fr;
@@ -66,6 +65,9 @@ export interface BatchingPolicy {
   // Batch withdrawals even when the reward does not cover gas.
   // Default to config.BATCHING_POLICY__ALLOW_UNPROFITABLE.
   allowUnprofitable: boolean;
+  // Maximum number of withdrawals a batch may contain. Omit for no item cap — only the tx gas cap and profitability
+  // bound the batch.
+  maxItemsPerBatch?: number;
 }
 
 export interface TransactionPolicy {
@@ -78,7 +80,6 @@ export interface TransactionPolicy {
 export interface PortalConfig {
   context: PortalContext;
   adaptor: PortalAdaptor;
-  portalGasModel: PortalGasModel;
   subsidyModel: SubsidyModel;
   policy?: Partial<BatchingPolicy>;
 }

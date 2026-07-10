@@ -90,6 +90,9 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   const withdrawalSubsidyManager =
     opts.withdrawalSubsidyManager !== undefined ? EthAddress.fromString(opts.withdrawalSubsidyManager) : undefined;
 
+  const proverRewardRecipient =
+    opts.proverRewardRecipient !== undefined ? EthAddress.fromString(opts.proverRewardRecipient) : undefined;
+
   return {
     envRegistryUrl: opts.envRegistry ?? missing('--env-registry or OXIDE_ENV_REGISTRY_URL'),
     version: opts.version ?? missing('--version or OXIDE_VERSION'),
@@ -116,6 +119,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     disableSubmission,
     depositSubmission,
     withdrawalSubsidyManager,
+    proverRewardRecipient,
     sanctionsScreening: toSanctionsScreeningConfig(opts),
   };
 }

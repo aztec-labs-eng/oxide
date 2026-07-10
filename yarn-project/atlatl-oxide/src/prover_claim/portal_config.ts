@@ -10,8 +10,12 @@ import {
   SubsidyModel,
 } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 
-import { makeOxidePortalGasModel } from '../portal_gas_model/index.js';
 import { ProverClaimAdaptor, ProverClaimAdaptorDeps, ProverClaimDiscoveryAdaptor } from './adaptor.js';
+
+// Cap prover-claim batches at 100 items unless the operator overrides it. Without a cap the estimator would
+// quote every discovered claim at once, overshoot the tx gas cap, then trim and re-quote one at a time until
+// it fits — many wasted quotes. A fixed cap keeps the starting batch well inside the gas limit.
+const DEFAULT_MAX_ITEMS_PER_BATCH = 100;
 
 export interface CreatePortalConfigOptions {
   portal: OxidePortalContract;
@@ -30,9 +34,8 @@ export async function createPortalConfig(options: CreatePortalConfigOptions): Pr
   return {
     context: await buildContext(options),
     adaptor: new ProverClaimDiscoveryAdaptor(),
-    portalGasModel: makeOxidePortalGasModel('prover'),
     subsidyModel: options.subsidyModel,
-    policy: options.policy,
+    policy: { maxItemsPerBatch: DEFAULT_MAX_ITEMS_PER_BATCH, ...options.policy },
   };
 }
 
@@ -43,8 +46,7 @@ export async function createClaimPortalConfig(
   return {
     context: await buildContext(options),
     adaptor: new ProverClaimAdaptor(options.adaptorDeps),
-    portalGasModel: makeOxidePortalGasModel('prover'),
     subsidyModel: options.subsidyModel,
-    policy: options.policy,
+    policy: { maxItemsPerBatch: DEFAULT_MAX_ITEMS_PER_BATCH, ...options.policy },
   };
 }

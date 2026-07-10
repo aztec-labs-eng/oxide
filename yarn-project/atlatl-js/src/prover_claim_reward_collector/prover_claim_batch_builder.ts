@@ -1,6 +1,7 @@
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 
-import { PoolContract } from '@oxide/l1-contracts/pool.js';
+import { PoolContract, toProverClaimArgs } from '@oxide/l1-contracts/pool.js';
 
 import { PriceOracle } from '../price_oracle/index.js';
 import {
@@ -25,6 +26,9 @@ export interface ProverClaimBatchBuilderOptions {
   store: ProverClaimStore;
   defaultClaimPolicy: ClaimPolicy;
   batchGasLimit: bigint;
+  /** Submitter EOA the `processProverClaims` gas simulation runs as. */
+  senderAddress: EthAddress;
+  proverId: EthAddress;
   log?: Logger;
 }
 
@@ -81,28 +85,42 @@ export class ProverClaimBatchBuilder {
       })),
     );
 
+    const policy = { ...this.options.defaultClaimPolicy, ...portal.policy };
+    const floors = { perOp: policy.minClaimReward, batch: policy.minBatchReward };
+    const poolContract = this.options.pool.getContract();
+    const account = this.options.senderAddress.toString();
+
+    // Real tx gas from simulating the actual `processProverClaims` call for the tentative batch.
+    const estimateGas = (_contexts: unknown, subset: typeof built): Promise<bigint> => {
+      if (subset.length === 0) {
+        return Promise.resolve(0n);
+      }
+      const args = [
+        portal.context.l1Portal.toString(),
+        portal.context.subsidyManager.toString(),
+        this.options.proverId.toString(),
+        subset.map(c => toProverClaimArgs(c.proverClaim)),
+        floors,
+      ] as const;
+      return poolContract.estimateGas.processProverClaims(args, { account });
+    };
+
     // The batch was profitable when submitting the partial proof. But the subsidy and the price may have changed and
     // it may no longer be profitable.
     // TODO: Save the unprofitable batch/messages and try again later. They can be evaluated with other batches.
     const { candidates } = await estimateBatchProfit({
       portal,
-      claims: built.map(c => ({ ...c, claimData: c.proverClaim.claimData })),
+      claims: built,
       priceOracle: this.options.priceOracle,
-      policy: {
-        ...this.options.defaultClaimPolicy,
-        ...portal.policy,
-      },
+      policy,
       batchGasLimit: this.options.batchGasLimit,
+      estimateGas,
     });
 
     if (candidates.length === 0) {
       return;
     }
 
-    const floors = {
-      perOp: portal.policy?.minClaimReward ?? this.options.defaultClaimPolicy.minClaimReward,
-      batch: portal.policy?.minBatchReward ?? this.options.defaultClaimPolicy.minBatchReward,
-    };
     await this.options.publisher.publish(
       portal,
       candidates.map(c => c.proverClaim),

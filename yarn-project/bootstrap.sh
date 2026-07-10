@@ -2,6 +2,7 @@
 # Owns the dev workflow for the @oxide/* TypeScript workspaces. Subcommands:
 #   ./bootstrap.sh                 — full setup: relink viem, regenerate L2 contract bindings, build all
 #   ./bootstrap.sh build           — just the build step (relink + bindings + `yarn workspaces foreach … build`)
+#   ./bootstrap.sh generate        — regenerate atlatl-js / atlatl-oxide TS gas-model mirrors from config/*.json
 #   ./bootstrap.sh format          — prettier --write across every workspace's `src/`
 #   ./bootstrap.sh format --check  — prettier --check (CI mode, exits non-zero if anything is unformatted)
 #   ./bootstrap.sh format <pkg> [<pkg>…]  — restrict to specific workspace dirs (e.g. `format end-to-end`)
@@ -35,6 +36,16 @@ function build {
   # own `build` step; the topological `foreach` below builds it before @oxide/end-to-end consumes it.
   echo "→ Building all scoped TS workspaces (incl. @oxide/noir-contracts.js L2 bindings codegen)"
   yarn workspaces foreach -At --include '@*/*' run build
+}
+
+# Regenerates the committed TS gas-model mirrors in atlatl-js / atlatl-oxide from
+# `l1-contracts/config/*_gas_model.json`. Run after `l1-contracts/bootstrap.sh gas-model` so the committed
+# TS copies match the regenerated JSON (CI's ci-forge "TS gas-model mirrors" check asserts they're in sync).
+function generate {
+  echo "→ Regenerating atlatl-js gas-model config mirror"
+  (cd atlatl-js && yarn generate)
+  echo "→ Regenerating atlatl-oxide gas-model config mirror"
+  (cd atlatl-oxide && yarn generate)
 }
 
 # Runs prettier across each workspace's `src/`.
@@ -151,6 +162,9 @@ case "$cmd" in
   build)
     build
     ;;
+  generate)
+    generate
+    ;;
   format)
     format "$@"
     ;;
@@ -171,7 +185,7 @@ case "$cmd" in
     ;;
   *)
     echo "Unknown command: $cmd" >&2
-    echo "Usage: $0 [build|format [--check] [<pkg>...]|lint|lint:fix|test|clean|clean-lite]" >&2
+    echo "Usage: $0 [build|generate|format [--check] [<pkg>...]|lint|lint:fix|test|clean|clean-lite]" >&2
     exit 1
     ;;
 esac
