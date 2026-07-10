@@ -16,13 +16,14 @@ export const PRICING_ENV: Record<string, string> = {
 };
 
 /**
- * Load the optional `--pricing-config <path>` JSON and translate it into env overrides for the fixed-profit
- * deploy. Every field is optional — an omitted field falls back to the deploy script's default. Values are
- * decimal wei strings (JSON numbers would lose precision at 1e18-scale rates), and unknown fields are rejected
- * so a typo can't silently leave a default in place. Returns `{}` when the flag is absent.
+ * Load the `--pricing-config <path>` JSON (or `fallbackPath` when the flag is absent) and translate it into
+ * env overrides for the fixed-profit deploy. Every field is optional — an omitted field falls back to the
+ * deploy script's default. Values are decimal wei strings (JSON numbers would lose precision at 1e18-scale
+ * rates), and unknown fields are rejected so a typo can't silently leave a default in place. Returns `{}`
+ * when neither a flag nor a fallback is given.
  */
-export function readPricingConfigEnv(argv: readonly string[]): NodeJS.ProcessEnv {
-  const configPath = parseStringFlag(argv, 'pricing-config');
+export function readPricingConfigEnv(argv: readonly string[], fallbackPath?: string): NodeJS.ProcessEnv {
+  const configPath = parseStringFlag(argv, 'pricing-config') ?? fallbackPath;
   if (!configPath) {
     return {};
   }

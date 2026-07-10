@@ -16,6 +16,7 @@ import { importEnv } from './import_env.js';
 import { run as registerEnclave } from './register_enclave.js';
 import { seed } from './seed.js';
 import { run as enclaveStep } from './steps/enclave.js';
+import { run as fundSubsidies } from './steps/fund_subsidies.js';
 import { run as l1Step } from './steps/l1.js';
 import { run as relayerStep } from './steps/relayer.js';
 import { run as resolverCutover } from './steps/resolver_cutover.js';
@@ -96,7 +97,10 @@ async function runStep(step: Step, a: DeployArgs, state: VersionState, env: Depl
     case '07-resolver-cutover':
       await resolverCutover(opts);
       break;
-    case '08-smoke':
+    case '08-fund-subsidies':
+      await fundSubsidies(opts);
+      break;
+    case '09-smoke':
       await requireEnclave(state);
       await smoke(opts);
       break;
