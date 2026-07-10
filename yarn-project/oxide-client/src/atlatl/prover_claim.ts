@@ -73,9 +73,9 @@ const PROVER_CLAIM_REFUND_WITHDRAWAL_ARGS_ABI = [
  *  tx. The withdrawal must already be proven on L1 (so the outbox membership witness is
  *  available) and `archiveRoot` must point at a proven L1 checkpoint that includes the burn block.
  *  `withdrawalIndex` selects which entry in the burn tx's published-withdrawal log to claim.
- *  `prover` is the address whose proof submission the Pool's eligibility check looks up, and
- *  `proofLength` is the (1-indexed) sub-epoch proof length that prover submitted. Callers
- *  typically derive both by inspecting the rollup's L2ProofVerified events for the claim epoch. */
+ *  The claim must be submitted by the prover itself: the Pool pays the transaction sender and
+ *  looks up its proof submission for `proofLength`, the (1-indexed) sub-epoch proof length the
+ *  prover submitted (typically derived from the rollup's L2ProofVerified events for the epoch). */
 export async function buildProverClaim(
   ctx: L1SubmitContext,
   args: {
@@ -180,7 +180,6 @@ export async function buildRefundProverClaim(
     txHash: TxHash;
     archiveRoot: Fr;
     withdrawalIndex: number;
-    prover: EthAddress;
     proofLength: bigint;
   },
 ): Promise<ProverClaim> {

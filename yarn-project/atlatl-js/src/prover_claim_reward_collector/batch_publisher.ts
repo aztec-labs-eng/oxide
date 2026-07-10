@@ -1,5 +1,4 @@
 import { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
-import { EthAddress } from '@aztec/foundation/eth-address';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
 
@@ -10,9 +9,10 @@ import { type Hex, encodeFunctionData } from 'viem';
 
 import { ProverPortalConfig } from '../prover_claim_lib/index.js';
 
+/** Submits prover-claim batches. The `l1TxUtils` signer must be the prover: the Pool pays rewards
+ *  to the transaction sender and checks its proof-submission eligibility. */
 export interface BatchPublisherOptions {
   pool: PoolContract;
-  proverId: EthAddress;
   l1TxUtils: L1TxUtils;
   log?: Logger;
 }
@@ -41,7 +41,6 @@ export class BatchPublisher {
     const args = [
       portal.context.l1Portal.toString(),
       portal.context.subsidyManager.toString(),
-      this.options.proverId.toString(),
       claims.map(toProverClaimArgs),
       floors,
     ] as const;

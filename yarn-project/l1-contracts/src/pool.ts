@@ -186,34 +186,27 @@ export class PoolContract {
     );
   }
 
-  /** Strict batch of prover claims. Reverts on any per-claim failure. Rewards ship to `prover`,
-   *  not `msg.sender`, so anyone can relay the transaction. */
+  /** Strict batch of prover claims. Reverts on any per-claim failure. Rewards ship to the
+   *  transaction sender, which must be the eligible prover. */
   async processProverClaims(
     portal: EthAddress,
     subsidyManager: EthAddress,
-    prover: EthAddress,
     claims: ProverClaim[],
     floors: RewardFloors,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
       cw =>
-        cw.processProverClaims([
-          portal.toString(),
-          subsidyManager.toString(),
-          prover.toString(),
-          claims.map(toProverClaimArgs),
-          floors,
-        ]),
+        cw.processProverClaims([portal.toString(), subsidyManager.toString(), claims.map(toProverClaimArgs), floors]),
       options,
     );
   }
 
-  /** Best-effort batch of prover claims. Skips per-claim failures, settles the successful ones. */
+  /** Best-effort batch of prover claims. Skips per-claim failures, settles the successful ones.
+   *  Same sender semantics as the strict path. */
   async processProverClaimsAllowingSkip(
     portal: EthAddress,
     subsidyManager: EthAddress,
-    prover: EthAddress,
     claims: ProverClaim[],
     floors: RewardFloors,
     options: WriteOptions = {},
@@ -223,7 +216,6 @@ export class PoolContract {
         cw.processProverClaimsAllowingSkip([
           portal.toString(),
           subsidyManager.toString(),
-          prover.toString(),
           claims.map(toProverClaimArgs),
           floors,
         ]),

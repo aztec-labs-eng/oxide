@@ -168,7 +168,8 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--prover-reward-recipient <address>',
-    description: 'address credited the prover reward for early proof submission (defaults to the signer address)',
+    description:
+      'prover address early-proof subsidy quotes are computed for; must be the prover that later claims (defaults to the signer address)',
     env: 'OXIDE_RELAYER_PROVER_REWARD_RECIPIENT',
     parseVal: value => parseAddress(value, 'prover reward recipient'),
   },
