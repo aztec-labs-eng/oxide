@@ -5,14 +5,14 @@ import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 
 import {Ownable} from "@oz/access/Ownable.sol";
-import {OxideExitFixedProfitSubsidyManager} from "@periphery/OxideExitFixedProfitSubsidyManager.sol";
+import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {GasModelConfig} from "./GasModelConfig.sol";
 
 /**
- * @title DeployOxideExitFixedProfitSubsidyManager
- * @notice Deploy a `OxideExitFixedProfitSubsidyManager` for a portal and load its config from two
+ * @title DeployWithdrawalSubsidyManager
+ * @notice Deploy a `WithdrawalSubsidyManager` for a portal and load its config from two
  *         sources: the measured gas model comes from the committed simplified config
  *         `config/oxide_subsidy_gas_model.json`. The business params (owner, per-op profit target +
  *         subsidy cap, gas-price ceiling) come from env, since they are governance choices the
@@ -28,10 +28,10 @@ import {GasModelConfig} from "./GasModelConfig.sol";
  *        OXIDE_PROVER_FIXED_PROFIT=.. OXIDE_PROVER_MAX_SUBSIDY=.. \
  *        OXIDE_GAS_PRICE_CEILING_WEI=.. OXIDE_MAX_PRIORITY_FEE_WEI=.. \
  *        forge script
- * script/DeployOxideExitFixedProfitSubsidyManager.s.sol:DeployOxideExitFixedProfitSubsidyManager \
+ * script/DeployWithdrawalSubsidyManager.s.sol:DeployWithdrawalSubsidyManager \
  *          --rpc-url "$L1_RPC_URL" --account oxide-deployer --broadcast
  */
-contract DeployOxideExitFixedProfitSubsidyManager is Script {
+contract DeployWithdrawalSubsidyManager is Script {
   struct BusinessParams {
     address owner;
     address portal;
@@ -63,7 +63,7 @@ contract DeployOxideExitFixedProfitSubsidyManager is Script {
     suffixes = ["proverWithdraw", "proverRefundWithdrawal"];
   }
 
-  function run() external returns (OxideExitFixedProfitSubsidyManager manager) {
+  function run() external returns (WithdrawalSubsidyManager manager) {
     string memory cfg = vm.readFile(vm.envOr("OXIDE_SUBSIDY_GAS_CONFIG", string(GasModelConfig.GAS_MODEL_PATH)));
 
     vm.startBroadcast();
@@ -71,7 +71,7 @@ contract DeployOxideExitFixedProfitSubsidyManager is Script {
     address deployer = msg.sender;
     BusinessParams memory p = _readBusinessParams(deployer);
 
-    manager = new OxideExitFixedProfitSubsidyManager(deployer, p.portal, AggregatorV3Interface(p.priceFeed));
+    manager = new WithdrawalSubsidyManager(deployer, p.portal, AggregatorV3Interface(p.priceFeed));
     manager.setGasModels(_buildGasModels(cfg));
     manager.setPricing(_buildPricing(p));
 
@@ -81,7 +81,7 @@ contract DeployOxideExitFixedProfitSubsidyManager is Script {
 
     vm.stopBroadcast();
 
-    console.log("OxideExitFixedProfitSubsidyManager ", address(manager));
+    console.log("WithdrawalSubsidyManager ", address(manager));
     console.log("  portal                           ", p.portal);
     console.log("  owner                            ", p.owner);
 
@@ -99,55 +99,43 @@ contract DeployOxideExitFixedProfitSubsidyManager is Script {
   }
 
   /// @dev Assemble the folded gas model (per-rail + per-selector) from the committed simplified config.
-  function _buildGasModels(string memory _cfg)
-    internal
-    pure
-    returns (OxideExitFixedProfitSubsidyManager.GasModels memory)
-  {
+  function _buildGasModels(string memory _cfg) internal pure returns (WithdrawalSubsidyManager.GasModels memory) {
     (bytes4[5] memory procSels, string[5] memory procSuffixes) = _processorSelectors();
-    OxideExitFixedProfitSubsidyManager.SelectorGasModel[] memory proc =
-      new OxideExitFixedProfitSubsidyManager.SelectorGasModel[](procSels.length);
+    WithdrawalSubsidyManager.SelectorGasModel[] memory proc =
+      new WithdrawalSubsidyManager.SelectorGasModel[](procSels.length);
     for (uint256 i = 0; i < procSels.length; i++) {
-      proc[i] = OxideExitFixedProfitSubsidyManager.SelectorGasModel(
-        procSels[i], GasModelConfig.operationGasModel(_cfg, procSuffixes[i])
-      );
+      proc[i] =
+        WithdrawalSubsidyManager.SelectorGasModel(procSels[i], GasModelConfig.operationGasModel(_cfg, procSuffixes[i]));
     }
     (bytes4[2] memory provSels, string[2] memory provSuffixes) = _proverSelectors();
-    OxideExitFixedProfitSubsidyManager.SelectorGasModel[] memory prov =
-      new OxideExitFixedProfitSubsidyManager.SelectorGasModel[](provSels.length);
+    WithdrawalSubsidyManager.SelectorGasModel[] memory prov =
+      new WithdrawalSubsidyManager.SelectorGasModel[](provSels.length);
     for (uint256 i = 0; i < provSels.length; i++) {
-      prov[i] = OxideExitFixedProfitSubsidyManager.SelectorGasModel(
-        provSels[i], GasModelConfig.operationGasModel(_cfg, provSuffixes[i])
-      );
+      prov[i] =
+        WithdrawalSubsidyManager.SelectorGasModel(provSels[i], GasModelConfig.operationGasModel(_cfg, provSuffixes[i]));
     }
-    return OxideExitFixedProfitSubsidyManager.GasModels({
-      gasModel: GasModelConfig.gasModel(_cfg), processor: proc, prover: prov
-    });
+    return WithdrawalSubsidyManager.GasModels({gasModel: GasModelConfig.gasModel(_cfg), processor: proc, prover: prov});
   }
 
   /// @dev Assemble the pricing / economics: gas-to-token knobs (from env) plus per-selector profit config.
-  function _buildPricing(BusinessParams memory _p)
-    internal
-    view
-    returns (OxideExitFixedProfitSubsidyManager.Pricing memory)
-  {
+  function _buildPricing(BusinessParams memory _p) internal view returns (WithdrawalSubsidyManager.Pricing memory) {
     (bytes4[5] memory procSels,) = _processorSelectors();
-    OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory proc =
-      new OxideExitFixedProfitSubsidyManager.SelectorConfig[](procSels.length);
+    WithdrawalSubsidyManager.SelectorConfig[] memory proc =
+      new WithdrawalSubsidyManager.SelectorConfig[](procSels.length);
     for (uint256 i = 0; i < procSels.length; i++) {
-      proc[i] = OxideExitFixedProfitSubsidyManager.SelectorConfig(
+      proc[i] = WithdrawalSubsidyManager.SelectorConfig(
         procSels[i], GasModelConfig.operationConfig(_p.processorFixedProfit, _p.processorMaxSubsidy)
       );
     }
     (bytes4[2] memory provSels,) = _proverSelectors();
-    OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory prov =
-      new OxideExitFixedProfitSubsidyManager.SelectorConfig[](provSels.length);
+    WithdrawalSubsidyManager.SelectorConfig[] memory prov =
+      new WithdrawalSubsidyManager.SelectorConfig[](provSels.length);
     for (uint256 i = 0; i < provSels.length; i++) {
-      prov[i] = OxideExitFixedProfitSubsidyManager.SelectorConfig(
+      prov[i] = WithdrawalSubsidyManager.SelectorConfig(
         provSels[i], GasModelConfig.operationConfig(_p.proverFixedProfit, _p.proverMaxSubsidy)
       );
     }
-    return OxideExitFixedProfitSubsidyManager.Pricing({
+    return WithdrawalSubsidyManager.Pricing({
       gasPriceCeilingWei: _p.gasPriceCeilingWei, maxPriorityFeeWei: _p.maxPriorityFeeWei, processor: proc, prover: prov
     });
   }

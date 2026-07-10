@@ -1,1 +1,1 @@
-export * from './fixed_profit_subsidy_model/index.js';
+export * from './withdrawal_subsidy_model/index.js';

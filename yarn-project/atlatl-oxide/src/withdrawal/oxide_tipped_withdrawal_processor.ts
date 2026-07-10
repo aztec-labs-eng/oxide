@@ -21,11 +21,11 @@ import {
 } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 
 import { PredicateScreener, PredicateScreenerConfig } from '../sanctions/predicate_screener.js';
-import { FixedProfitSubsidyModel } from '../subsidy_managers/index.js';
+import { WithdrawalSubsidyModel } from '../subsidy_managers/index.js';
 import { WithdrawalAdaptor } from './adaptor.js';
 import { SanctionsFilteringAdaptor } from './sanctions_filtering_adaptor.js';
 
-// Cap fixed-profit withdrawal batches at 100 items unless the operator overrides it. Under this policy every
+// Cap withdrawal batches at 100 items unless the operator overrides it. Under this policy every
 // withdrawal is profitable, so without a cap the batcher would fill all available candidates, quote a batch
 // that overshoots the tx gas cap, then trim and re-quote one item at a time until it fits — many wasted
 // quotes. A fixed cap keeps the starting batch well inside the gas limit.
@@ -73,7 +73,7 @@ export class OxideTippedWithdrawalProcessor {
 
     // The submitter is credited the batch reward.
     const rewardRecipient = config.l1TxUtils.getSenderAddress();
-    const subsidyModel = await FixedProfitSubsidyModel.create(
+    const subsidyModel = await WithdrawalSubsidyModel.create(
       client,
       config.subsidyManagerAddress,
       'processor',

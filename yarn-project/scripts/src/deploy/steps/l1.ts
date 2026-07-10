@@ -29,7 +29,7 @@ import { readPricingConfigEnv } from './config.js';
  * the deployed addresses, and `--verify` re-runs explorer verification alone from the recorded
  * addresses, with no broadcast.
  *
- * Fixed-profit subsidy-manager pricing: `--pricing-config <path>` points at a JSON of decimal-wei fields
+ * Withdrawal subsidy-manager pricing: `--pricing-config <path>` points at a JSON of decimal-wei fields
  * (see `PRICING_ENV` in `./config.ts`). Test envs fall back to the committed `deploy/pricing/testnet.json`;
  * prod requires the flag — the forge script's env defaults are all-zero, which deploys a manager that can
  * never pay a subsidy.
@@ -41,10 +41,9 @@ const L1_DIR = path.join(REPO_ROOT, 'l1-contracts');
 const TESTNET_PRICING = path.join(REPO_ROOT, 'deploy', 'pricing', 'testnet.json');
 const FORGE_SCRIPT = 'script/DeployOxide.s.sol:DeployOxide';
 /** Where DeployOxide.s.sol writes its address manifest (relative to L1_DIR). */
-const FIXED_PROFIT_SUBSIDY_MANAGER_SCRIPT =
-  'script/DeployOxideExitFixedProfitSubsidyManager.s.sol:DeployOxideExitFixedProfitSubsidyManager';
+const WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT = 'script/DeployWithdrawalSubsidyManager.s.sol:DeployWithdrawalSubsidyManager';
 const MANIFEST_REL = 'out/oxide-deploy-manifest.json';
-/** Where DeployOxideExitFixedProfitSubsidyManager.s.sol writes its address manifest (relative to L1_DIR). */
+/** Where DeployWithdrawalSubsidyManager.s.sol writes its address manifest (relative to L1_DIR). */
 const SUBSIDY_MANAGER_MANIFEST_REL = 'out/oxide-subsidy-manager-manifest.json';
 
 interface DeployManifest {
@@ -149,7 +148,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       stdio: 'inherit',
     });
     console.error(
-      '--plan: would broadcast DeployOxide then DeployOxideExitFixedProfitSubsidyManager, ' +
+      '--plan: would broadcast DeployOxide then DeployWithdrawalSubsidyManager, ' +
         'and record portal + subsidy managers + verifiers + aztec deployment. No txs, no SSM writes.',
     );
     return;
@@ -205,8 +204,8 @@ export async function run(opts?: StepOpts): Promise<void> {
     broadcastArgs(FORGE_SCRIPT, forgeEnv);
     const manifest = readManifest();
 
-    console.error('== Broadcast: fixed-profit subsidy manager ==');
-    broadcastArgs(FIXED_PROFIT_SUBSIDY_MANAGER_SCRIPT, {
+    console.error('== Broadcast: withdrawal subsidy manager ==');
+    broadcastArgs(WITHDRAWAL_SUBSIDY_MANAGER_SCRIPT, {
       ...forgeEnv,
       ...pricingConfigEnv,
       OXIDE_PORTAL: manifest.portal,
@@ -276,7 +275,7 @@ function readManifest(): DeployManifest {
   return parsed as DeployManifest;
 }
 
-/** Read the exit subsidy manager address DeployOxideExitFixedProfitSubsidyManager.s.sol wrote. */
+/** Read the exit subsidy manager address DeployWithdrawalSubsidyManager.s.sol wrote. */
 function readExitSubsidyManager(): string {
   const manifestPath = path.join(L1_DIR, SUBSIDY_MANAGER_MANIFEST_REL);
   let manager: string | undefined;
@@ -325,7 +324,7 @@ function verifyContracts(forgeEnv: NodeJS.ProcessEnv, chainId: string, manifest:
     ['portal', 'src/core/OxidePortal.sol:OxidePortal'],
     ['pool', 'src/periphery/Pool.sol:Pool'],
     ['subsidyManager', 'src/periphery/SubsidyManager.sol:SubsidyManager'],
-    ['exitSubsidyManager', 'src/periphery/OxideExitFixedProfitSubsidyManager.sol:OxideExitFixedProfitSubsidyManager'],
+    ['exitSubsidyManager', 'src/periphery/WithdrawalSubsidyManager.sol:WithdrawalSubsidyManager'],
     ['frozenNotes', 'src/generated/FrozenNotesRefundVerifier.sol:HonkVerifier'],
     ['frozenDeposit', 'src/generated/FrozenDepositRefundVerifier.sol:HonkVerifier'],
     ['unprocessedDeposit', 'src/generated/UnprocessedDepositRefundVerifier.sol:HonkVerifier'],

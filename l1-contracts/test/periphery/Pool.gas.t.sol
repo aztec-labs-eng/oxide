@@ -25,7 +25,7 @@ contract PoolGasTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("pool-gas-ps")
   {
-    _deployFixedProfitManager();
+    _deployWithdrawalSubsidyManager();
 
     // Processor: marginal `processWithdrawal` exec per Outbox level (single op → sparse paths, warm first).
     _measureWithdrawalOpAtDepth(700, DEPTH);

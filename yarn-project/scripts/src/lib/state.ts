@@ -515,7 +515,7 @@ export class VersionState {
   setSubsidyManager(address: string): Promise<void> {
     return this.put(this.versionParam('subsidy-manager'), address);
   }
-  /** The exit-flow OxideExitFixedProfitSubsidyManager — pays the fixed profit on withdrawal + prover batches. */
+  /** The exit-flow WithdrawalSubsidyManager — pays the fixed profit on withdrawal + prover batches. */
   getExitSubsidyManager(): Promise<string | undefined> {
     return this.getOptional(this.versionParam('exit-subsidy-manager'));
   }
