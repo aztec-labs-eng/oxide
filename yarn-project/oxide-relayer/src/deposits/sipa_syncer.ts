@@ -31,29 +31,26 @@ export class SIPASyncer {
   constructor(private readonly deps: SIPASyncerDeps) {}
 
   /**
-   * Process SIPA broadcast logs above the committed block up to the L2 head, then advance the
-   * cursor to the proven tip. The block cursor tracks the proven tip and `logOffset` the count of the tag's logs
-   * at/below it, so paging resumes mid-history; the unproven tail is reprocessed each poll (idempotent). Returns how
-   * many SIPAs were upserted.
+   * Process newly proven SIPA broadcast logs and advance the cursor to the proven tip.
    */
   async runOnce(): Promise<number> {
-    const head = await this.deps.node.getBlockNumber();
+    const provenBlock = await this.deps.node.getBlockNumber('proven');
     const cursor = await this.deps.store.getL2Cursor(this.cursorKey());
     const fromBlock = cursor ? Number(cursor.blockNumber) : 0;
-    const fromLogOffset = cursor?.logOffset ? Number(cursor.logOffset) : 0;
 
-    if (head <= fromBlock) {
-      await this.advanceCursor(cursor ? cursor.blockNumber : 0n, cursor?.logOffset ?? 0n);
+    if (provenBlock <= fromBlock) {
+      await this.advanceCursor(cursor ? cursor.blockNumber : 0n);
       return 0;
     }
 
-    const provenBlock = await this.deps.node.getBlockNumber('proven');
-    const referenceBlock = (await this.deps.node.getBlock(head))?.hash;
-    const { logs, logOffset } = await fetchSipaBroadcastLogs(this.deps.node, {
+    const referenceBlock = (await this.deps.node.getBlock(provenBlock))?.hash;
+    if (!referenceBlock) {
+      throw new Error(`Proven block ${provenBlock} not found`);
+    }
+    const logs = await fetchSipaBroadcastLogs(this.deps.node, {
       sipaBroadcaster: this.deps.sipaBroadcaster,
       fromBlock,
-      provenBlock,
-      fromLogOffset,
+      toBlock: provenBlock,
       referenceBlock,
     });
 
@@ -98,7 +95,7 @@ export class SIPASyncer {
       }
     }
 
-    await this.advanceCursor(BigInt(provenBlock), BigInt(logOffset));
+    await this.advanceCursor(BigInt(provenBlock));
     return discovered;
   }
 
@@ -110,7 +107,7 @@ export class SIPASyncer {
     };
   }
 
-  private async advanceCursor(blockNumber: bigint, logOffset: bigint): Promise<void> {
-    await this.deps.store.upsertL2Cursor({ ...this.cursorKey(), blockNumber, logOffset, lastPolledAt: new Date() });
+  private async advanceCursor(blockNumber: bigint): Promise<void> {
+    await this.deps.store.upsertL2Cursor({ ...this.cursorKey(), blockNumber, lastPolledAt: new Date() });
   }
 }

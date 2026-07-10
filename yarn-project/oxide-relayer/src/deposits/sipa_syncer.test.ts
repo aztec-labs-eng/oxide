@@ -1,6 +1,7 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
+import { BlockHash } from '@aztec/stdlib/block';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -25,13 +26,17 @@ function logData(): Fr[] {
   return [SILOED_SIPA_BROADCAST_TAG, RECIPIENT_HASH, RECOVERY.toField(), POOL.toField(), FEE_STORE.toField()];
 }
 
-function fakeNode(head: number, proven: number = head) {
+function fakeNode(proven: number) {
   return {
-    getBlockNumber: jest.fn((tip?: string) => Promise.resolve(tip === 'proven' ? proven : head)),
-    getBlock: jest.fn(() => Promise.resolve(undefined)),
-    getPrivateLogsByTags: jest.fn((_query: unknown) =>
-      Promise.resolve([[{ logData: logData(), txHash: { toString: () => '0xtx' }, blockNumber: 5 }]]),
-    ),
+    getBlockNumber: jest.fn(() => Promise.resolve(proven)),
+    getBlock: jest.fn(() => Promise.resolve({ hash: BlockHash.random() })),
+    getPrivateLogsByTags: jest.fn((query: { fromBlock: number; toBlock: number }) => {
+      const logs =
+        query.fromBlock <= 5 && query.toBlock > 5
+          ? [{ logData: logData(), txHash: { toString: () => '0xtx' }, blockNumber: 5 }]
+          : [];
+      return Promise.resolve([logs]);
+    }),
   } as unknown as AztecNode;
 }
 
@@ -48,9 +53,9 @@ function fakeResolverReader(inScope: boolean): ResolverRegistryReader {
   } as unknown as ResolverRegistryReader;
 }
 
-function buildSyncer(store: StateStore, inScope: boolean, head = 10, proven = head): SIPASyncer {
+function buildSyncer(store: StateStore, inScope: boolean, proven = 10): SIPASyncer {
   return new SIPASyncer({
-    node: fakeNode(head, proven),
+    node: fakeNode(proven),
     publicClient: fakePublicClient(),
     store,
     resolverReader: fakeResolverReader(inScope),
@@ -83,7 +88,6 @@ describe('SIPASyncer', () => {
         address: AztecAddress.fromBigIntUnsafe(7n),
       });
       expect(cursor?.blockNumber).toBe(10n);
-      expect(cursor?.logOffset).toBe(1n);
     });
   });
 
@@ -96,7 +100,7 @@ describe('SIPASyncer', () => {
     });
   });
 
-  it('processes an unproven log but only commits the offset once it is proven', async () => {
+  it('waits for a broadcast log to be proven', async () => {
     await withStore(async store => {
       const key = {
         source: LogCursorSources.sipaBroadcaster,
@@ -104,14 +108,14 @@ describe('SIPASyncer', () => {
         address: AztecAddress.fromBigIntUnsafe(7n),
       };
 
-      // Log is at block 5; proven tip is 4, so it is processed (idempotently) but not yet counted in the offset.
-      const discovered = await buildSyncer(store, true, 10, 4).runOnce();
-      expect(discovered).toBe(1);
-      await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 4n, logOffset: 0n });
+      const discovered = await buildSyncer(store, true, 4).runOnce();
+      expect(discovered).toBe(0);
+      await expect(store.getKnownSIPA(SIPA)).resolves.toBeUndefined();
+      await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 4n });
 
-      // Proven tip catches up to the log's block: the offset advances to count it.
-      await buildSyncer(store, true, 10, 6).runOnce();
-      await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 6n, logOffset: 1n });
+      await expect(buildSyncer(store, true, 6).runOnce()).resolves.toBe(1);
+      await expect(store.getKnownSIPA(SIPA)).resolves.toBeDefined();
+      await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 6n });
     });
   });
 

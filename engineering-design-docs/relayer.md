@@ -154,7 +154,6 @@ LogCursor {
   networkName         // eth network (mainnet, sepolia, anvil) or aztec network (mainnet, testnet, staging, devnet)
   address             // EthAddress for L1 streams, AztecAddress for L2 streams
   blockNumber         // last fully-processed block; for sipaBroadcaster this is the proven tip
-  logOffset           // sipaBroadcaster only: count of the tag's logs at/below the proven tip
   updatedAt
 }
 
@@ -253,7 +252,7 @@ DepositTxLink {
 
 Deposit log cursors:
 
-- `sipaBroadcaster`: SIPA broadcast logs. These logs share a single per-broadcaster tag, and the node's tag query is oldest-first, paginated, with no block-range filter. The cursor therefore stores both the proven tip and `logOffset` — the count of the tag's logs at/below it — so each poll resumes paging at that offset instead of re-reading the whole tag history. The offset advances only with the proven tip, a prefix that can never reorg; logs above it (the unproven tail) are reprocessed each poll, which is safe because SIPA upserts are idempotent. Discovery still tracks the head: logs above the cursor are processed immediately, only their offset commit waits for proving.
+- `sipaBroadcaster`: SIPA broadcast logs. Each poll queries the per-broadcaster tag from the cursor through the proven tip. The node applies the block range, handles cursor pagination within it, and anchors the query to the proven block hash. Only proven broadcasts become known SIPAs.
 - `l1TransferDiscovery`: L1 ERC20 `Transfer` logs toward known SIPAs.
 - `withdrawalDiscovery`: conservative L2 replay start for Atlatl withdrawal discovery. It is seeded to the current proven block on first run and reused on restart.
 

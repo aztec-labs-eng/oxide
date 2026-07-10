@@ -1,7 +1,9 @@
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import type { AztecNode } from '@aztec/aztec.js/node';
-import type { LogResult } from '@aztec/stdlib/logs';
+import { BlockHash } from '@aztec/stdlib/block';
+import { MAX_LOGS_PER_TAG } from '@aztec/stdlib/interfaces/api-limit';
+import { LogCursor, type LogResult } from '@aztec/stdlib/logs';
 
 import { describe, expect, it, jest } from '@jest/globals';
 
@@ -25,8 +27,14 @@ function buildLogData(args: Args): Fr[] {
   ];
 }
 
-function logAt(blockNumber: number, logData: Fr[] = buildLogData(randomArgs())): LogResult {
-  return { blockNumber, txHash: { toString: () => `0x${blockNumber}` }, logData } as unknown as LogResult;
+function logAt(blockNumber: number, logIndexWithinTx = 0, logData: Fr[] = buildLogData(randomArgs())): LogResult {
+  return {
+    blockNumber,
+    txIndexWithinBlock: 0,
+    logIndexWithinTx,
+    txHash: { toString: () => `0x${blockNumber}` },
+    logData,
+  } as unknown as LogResult;
 }
 
 function randomArgs(): Args {
@@ -38,27 +46,27 @@ function randomArgs(): Args {
   };
 }
 
-function fakeNode(logs: LogResult[]): { node: AztecNode; calls: jest.Mock } {
-  const calls = jest.fn((_query: unknown) => Promise.resolve([logs]));
+function fakeNode(pages: LogResult[][]): { node: AztecNode; calls: jest.Mock } {
+  const calls = jest.fn((_query: unknown) => Promise.resolve([pages.shift() ?? []]));
   return { node: { getPrivateLogsByTags: calls } as unknown as AztecNode, calls: calls as unknown as jest.Mock };
 }
 
 describe('fetchSipaBroadcastLogs', () => {
   const sipaBroadcaster = AztecAddress.fromBigIntUnsafe(123n);
+  const referenceBlock = BlockHash.random();
 
   const fetchParams = (overrides: Partial<Parameters<typeof fetchSipaBroadcastLogs>[1]> = {}) => ({
     sipaBroadcaster,
     fromBlock: 0,
-    provenBlock: 100,
-    fromLogOffset: 0,
-    referenceBlock: undefined,
+    toBlock: 100,
+    referenceBlock,
     ...overrides,
   });
 
   it('decodes the broadcast payload', async () => {
     const args = randomArgs();
-    const { node } = fakeNode([logAt(5, buildLogData(args))]);
-    const { logs } = await fetchSipaBroadcastLogs(node, fetchParams({ fromBlock: 0 }));
+    const { node } = fakeNode([[logAt(5, 0, buildLogData(args))]]);
+    const logs = await fetchSipaBroadcastLogs(node, fetchParams());
     expect(logs).toHaveLength(1);
     expect(logs[0].recipientHash.equals(args.recipientHash)).toBe(true);
     expect(logs[0].recoveryAddress.equals(args.recoveryAddress)).toBe(true);
@@ -68,16 +76,35 @@ describe('fetchSipaBroadcastLogs', () => {
   });
 
   it('throws on a log too short to hold the payload', async () => {
-    const { node } = fakeNode([logAt(5, [Fr.random(), Fr.random()])]);
+    const { node } = fakeNode([[logAt(5, 0, [Fr.random(), Fr.random()])]]);
     await expect(fetchSipaBroadcastLogs(node, fetchParams())).rejects.toThrow();
   });
 
-  it('returns logs above fromBlock sorted by block and counts the proven prefix as the offset', async () => {
-    const { node } = fakeNode([logAt(5), logAt(15), logAt(25), logAt(10)]);
-    const { logs, logOffset } = await fetchSipaBroadcastLogs(node, fetchParams({ fromBlock: 8, provenBlock: 15 }));
-    expect(logs.map(l => l.blockNumber)).toEqual([10, 15, 25]);
-    // Blocks 5, 10, 15 are at/below the proven tip; block 25 is unproven and not counted.
-    expect(logOffset).toBe(3);
+  it('queries only unprocessed proven blocks', async () => {
+    const { node, calls } = fakeNode([[logAt(10), logAt(15)]]);
+    const logs = await fetchSipaBroadcastLogs(node, fetchParams({ fromBlock: 8, toBlock: 15 }));
+    expect(logs.map(l => l.blockNumber)).toEqual([10, 15]);
+    expect(calls).toHaveBeenCalledWith({
+      tags: [expect.anything()],
+      fromBlock: 9,
+      toBlock: 16,
+      referenceBlock,
+    });
+  });
+
+  it('uses cursor pagination within the proven range', async () => {
+    const fullPage = Array.from({ length: MAX_LOGS_PER_TAG }, (_, i) => logAt(10, i));
+    const finalPage = [logAt(11)];
+    const { node, calls } = fakeNode([fullPage, finalPage]);
+    const logs = await fetchSipaBroadcastLogs(node, fetchParams({ fromBlock: 8, toBlock: 15 }));
+    expect(logs).toHaveLength(MAX_LOGS_PER_TAG + 1);
+    expect(calls).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveBeenNthCalledWith(2, {
+      tags: [{ tag: expect.anything(), afterLog: LogCursor.fromLog(fullPage[MAX_LOGS_PER_TAG - 1]) }],
+      fromBlock: 9,
+      toBlock: 16,
+      referenceBlock,
+    });
   });
 
   it('propagates a reorg error from the reference block guard', async () => {
@@ -86,6 +113,6 @@ describe('fetchSipaBroadcastLogs', () => {
         Promise.reject(new Error('Block not found in the node. This might indicate a reorg has occurred.')),
       ),
     } as unknown as AztecNode;
-    await expect(fetchSipaBroadcastLogs(node, fetchParams({ provenBlock: 10 }))).rejects.toThrow(/reorg/);
+    await expect(fetchSipaBroadcastLogs(node, fetchParams({ toBlock: 10 }))).rejects.toThrow(/reorg/);
   });
 });

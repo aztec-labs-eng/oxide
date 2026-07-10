@@ -119,25 +119,6 @@ describe('SqliteStateStore', () => {
     });
   });
 
-  it('advances logOffset together with the block, never on a stale write', async () => {
-    await withStore(async store => {
-      const key = {
-        source: LogCursorSources.sipaBroadcaster,
-        networkName: 'testnet',
-        address: KNOWN_SIPA.sipaBroadcaster,
-      };
-      await store.upsertL2Cursor({ ...key, blockNumber: 10n, logOffset: 3n });
-      await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 10n, logOffset: 3n });
-
-      // Stale block: neither the block nor the offset moves.
-      await store.upsertL2Cursor({ ...key, blockNumber: 9n, logOffset: 99n });
-      await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 10n, logOffset: 3n });
-
-      await store.upsertL2Cursor({ ...key, blockNumber: 12n, logOffset: 5n });
-      await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 12n, logOffset: 5n });
-    });
-  });
-
   it('bumps lastPolledAt on every poll but advances updatedAt only when the block moves', async () => {
     await withStore(async store => {
       const key = {
