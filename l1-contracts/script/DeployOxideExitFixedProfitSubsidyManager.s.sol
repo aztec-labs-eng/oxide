@@ -13,13 +13,14 @@ import {GasModelConfig} from "./GasModelConfig.sol";
 /**
  * @title DeployOxideExitFixedProfitSubsidyManager
  * @notice Deploy a `OxideExitFixedProfitSubsidyManager` for a portal and load its config from two
- *         sources: the measured gas / calldata model comes from the three committed slices under
- *         `config/`. The business params (owner, per-op profit target + subsidy cap, gas-price
- *         ceiling) come from env, since they are governance choices the measurement can't produce.
- *         The ETH→token rate is priced live from the Chainlink ETH/USD feed at `OXIDE_PRICE_FEED`.
+ *         sources: the measured gas model comes from the committed simplified config
+ *         `config/oxide_subsidy_gas_model.json`. The business params (owner, per-op profit target +
+ *         subsidy cap, gas-price ceiling) come from env, since they are governance choices the
+ *         measurement can't produce. The ETH→token rate is priced live from the Chainlink ETH/USD
+ *         feed at `OXIDE_PRICE_FEED`.
  *
- * @dev Regenerate the model files after any change that moves gas:
- *        ./bootstrap.sh gas-model   # writes all three config/*_gas_model.json
+ * @dev Regenerate the model file after any change that moves gas:
+ *        ./bootstrap.sh gas-model   # measures to generated/, folds to config/oxide_subsidy_gas_model.json
  *
  *      Deploy:
  *        OXIDE_OWNER=0x.. OXIDE_PORTAL=0x.. OXIDE_PRICE_FEED=0x.. \
@@ -44,7 +45,7 @@ contract DeployOxideExitFixedProfitSubsidyManager is Script {
   }
 
   /// @dev The five processor operation selectors the manager prices, with the suffix each uses in
-  ///      the model file's `baseGas_<suffix>` / `baseCalldataGas_<suffix>` keys.
+  ///      the model file's `opGas_<suffix>` key.
   function _processorSelectors() internal pure returns (bytes4[5] memory sels, string[5] memory suffixes) {
     sels = [
       IOxidePortal.withdraw.selector,
@@ -63,10 +64,7 @@ contract DeployOxideExitFixedProfitSubsidyManager is Script {
   }
 
   function run() external returns (OxideExitFixedProfitSubsidyManager manager) {
-    string memory pool = vm.readFile(vm.envOr("OXIDE_POOL_GAS_CONFIG", string("config/pool_gas_model.json")));
-    string memory portal =
-      vm.readFile(vm.envOr("OXIDE_PORTAL_GAS_CONFIG", string("config/oxide_portal_gas_model.json")));
-    string memory sm = vm.readFile(vm.envOr("OXIDE_FIXED_PROFIT_CONFIG", string("config/fixed_profit_gas_model.json")));
+    string memory cfg = vm.readFile(vm.envOr("OXIDE_SUBSIDY_GAS_CONFIG", string(GasModelConfig.GAS_MODEL_PATH)));
 
     vm.startBroadcast();
 
@@ -74,7 +72,7 @@ contract DeployOxideExitFixedProfitSubsidyManager is Script {
     BusinessParams memory p = _readBusinessParams(deployer);
 
     manager = new OxideExitFixedProfitSubsidyManager(deployer, p.portal, AggregatorV3Interface(p.priceFeed));
-    manager.setGasModels(_buildGasModels(pool, portal, sm));
+    manager.setGasModels(_buildGasModels(cfg));
     manager.setPricing(_buildPricing(p));
 
     if (p.owner != deployer) {
@@ -100,10 +98,10 @@ contract DeployOxideExitFixedProfitSubsidyManager is Script {
     vm.writeJson(json, manifestPath);
   }
 
-  /// @dev Assemble the measured gas model (shared + per-selector) from the committed config slices.
-  function _buildGasModels(string memory _pool, string memory _portal, string memory _sm)
+  /// @dev Assemble the folded gas model (per-rail + per-selector) from the committed simplified config.
+  function _buildGasModels(string memory _cfg)
     internal
-    view
+    pure
     returns (OxideExitFixedProfitSubsidyManager.GasModels memory)
   {
     (bytes4[5] memory procSels, string[5] memory procSuffixes) = _processorSelectors();
@@ -111,7 +109,7 @@ contract DeployOxideExitFixedProfitSubsidyManager is Script {
       new OxideExitFixedProfitSubsidyManager.SelectorGasModel[](procSels.length);
     for (uint256 i = 0; i < procSels.length; i++) {
       proc[i] = OxideExitFixedProfitSubsidyManager.SelectorGasModel(
-        procSels[i], GasModelConfig.operationGasModel(_portal, procSuffixes[i])
+        procSels[i], GasModelConfig.operationGasModel(_cfg, procSuffixes[i])
       );
     }
     (bytes4[2] memory provSels, string[2] memory provSuffixes) = _proverSelectors();
@@ -119,14 +117,11 @@ contract DeployOxideExitFixedProfitSubsidyManager is Script {
       new OxideExitFixedProfitSubsidyManager.SelectorGasModel[](provSels.length);
     for (uint256 i = 0; i < provSels.length; i++) {
       prov[i] = OxideExitFixedProfitSubsidyManager.SelectorGasModel(
-        provSels[i], GasModelConfig.operationGasModel(_portal, provSuffixes[i])
+        provSels[i], GasModelConfig.operationGasModel(_cfg, provSuffixes[i])
       );
     }
     return OxideExitFixedProfitSubsidyManager.GasModels({
-      gasModel: GasModelConfig.gasModel(_pool, _portal, _sm),
-      calldataGasModel: GasModelConfig.calldataGasModel(_pool, _portal),
-      processor: proc,
-      prover: prov
+      gasModel: GasModelConfig.gasModel(_cfg), processor: proc, prover: prov
     });
   }
 

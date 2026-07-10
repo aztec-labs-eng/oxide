@@ -5,8 +5,7 @@ import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
 
-import * as portalGasConfig from '@oxide/atlatl-oxide/portal_gas_model.js';
-import * as fixedProfitConfig from '@oxide/atlatl-oxide/subsidy_managers/fixed_profit_subsidy_model/config.js';
+import * as subsidyGasModel from '@oxide/atlatl-oxide/oxide_subsidy_gas_model.js';
 import {
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
@@ -32,7 +31,6 @@ import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import { type PortalContext, type TeeSigner, splitSecpCoord } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
-import * as poolGasConfig from '@atlatl/atlatl-js/pool_gas_model.js';
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
 import { deployTestCertManager } from './deploy_test_cert_manager.js';
@@ -120,44 +118,21 @@ async function configureFixedProfitSubsidyManager(
   const send = async (hash: Promise<Hex>): Promise<void> => {
     await l1Client.waitForTransactionReceipt({ hash: await hash });
   };
-  const portalCfg = portalGasConfig as unknown as Record<string, bigint>;
+  const gm = subsidyGasModel as unknown as Record<string, bigint>;
 
   const perSelectorGasModel = ([selector, suffix]: readonly [Hex, string]) => ({
     selector,
-    gasModel: { baseGas: portalCfg[`baseGas_${suffix}`], baseCalldataGas: portalCfg[`baseCalldataGas_${suffix}`] },
+    baseGas: gm[`opGas_${suffix}`],
   });
   await send(
     manager.write.setGasModels([
       {
         gasModel: {
-          processorStrictBatchBaseGas:
-            poolGasConfig.poolProcessorStrictBatchBaseGas + fixedProfitConfig.subsidyManagerProcessorStrictBatchBaseGas,
-          processorSkipBatchBaseGas:
-            poolGasConfig.poolProcessorSkipBatchBaseGas + fixedProfitConfig.subsidyManagerProcessorSkipBatchBaseGas,
-          proverStrictBatchBaseGas:
-            poolGasConfig.poolProverStrictBatchBaseGas + fixedProfitConfig.subsidyManagerProverStrictBatchBaseGas,
-          processorStrictPerItemGas:
-            poolGasConfig.poolProcessorStrictPerItemGas + fixedProfitConfig.subsidyManagerProcessorStrictPerItemGas,
-          processorSkipPerItemGas:
-            poolGasConfig.poolProcessorSkipPerItemGas + fixedProfitConfig.subsidyManagerProcessorSkipPerItemGas,
-          proverStrictPerItemGas:
-            poolGasConfig.poolProverStrictPerItemGas + fixedProfitConfig.subsidyManagerProverStrictPerItemGas,
-          pathStepGas: portalGasConfig.pathStepGas,
-          zeroBalanceRecipientGasPremium: fixedProfitConfig.zeroBalanceRecipientGasPremium,
-          perFrozenNoteGas: portalGasConfig.perFrozenNoteGas,
-          releaseTipGas: portalGasConfig.releaseTipGas,
-          proverReleaseTipGasPremium: portalGasConfig.proverReleaseTipGasPremium,
-          outboxConsumeGasPremium: portalGasConfig.outboxConsumeGasPremium,
-          processorColdStartGasPremium: fixedProfitConfig.processorColdStartGasPremium,
-          proverColdStartGasPremium: fixedProfitConfig.proverColdStartGasPremium,
-        },
-        calldataGasModel: {
-          processorBatchBaseCalldataGas: poolGasConfig.processorStrictBatchBaseCalldataGas,
-          proverBatchBaseCalldataGas: poolGasConfig.proverBatchBaseCalldataGas,
-          perWithdrawalCalldataGas: poolGasConfig.perWithdrawalCalldataGas,
-          perProverClaimCalldataGas: poolGasConfig.perProverClaimCalldataGas,
-          perPathStepCalldataGas: portalGasConfig.perPathStepCalldataGas,
-          perFrozenNoteCalldataGas: portalGasConfig.perFrozenNoteCalldataGas,
+          processor: {
+            batchBaseGas: subsidyGasModel.processorBatchBaseGas,
+            perItemGas: subsidyGasModel.processorPerItemGas,
+          },
+          prover: { batchBaseGas: subsidyGasModel.proverBatchBaseGas, perItemGas: subsidyGasModel.proverPerItemGas },
         },
         processor: PROCESSOR_SELECTORS.map(perSelectorGasModel),
         prover: PROVER_SELECTORS.map(perSelectorGasModel),

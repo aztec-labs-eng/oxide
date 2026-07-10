@@ -9,7 +9,7 @@
 #   ./bootstrap.sh build            # forge build only
 #   ./bootstrap.sh deps             # submodule init + yarn install only
 #   ./bootstrap.sh generate         # regenerate src/generated/*Verifier.sol only
-#   ./bootstrap.sh gas-model        # regenerate config/*_gas_model.json (built project)
+#   ./bootstrap.sh gas-model        # measure raw slices to generated/, fold to config/oxide_subsidy_gas_model.json
 #   ./bootstrap.sh subsidy-coverage # regenerate the generated/subsidy_coverage.json diagnostic (built project)
 #   ./bootstrap.sh format           # `forge fmt` — apply the [fmt] config in foundry.toml
 #   ./bootstrap.sh format --check   # `forge fmt --check` — exits non-zero if anything is unformatted
@@ -128,11 +128,14 @@ test_cmd() {
   forge test "$@"
 }
 
-# Regenerates the committed gas / calldata models (config/{pool,oxide_portal,fixed_profit}_gas_model.json).
+# Regenerates the gas model: measures the raw slices into generated/, then folds them into the committed
+# simplified config (config/oxide_subsidy_gas_model.json) the on-chain manager consumes.
 gas_model() {
   ensure_node_modules
-  echo "==> Regenerating config/{pool,oxide_portal,fixed_profit}_gas_model.json"
-  node "$PWD/script/measure_gas_models.mjs" "$PWD/config"
+  echo "==> Measuring raw gas models -> generated/{pool,oxide_portal,fixed_profit}_gas_model.json"
+  node "$PWD/script/measure_gas_models.mjs" "$PWD/generated"
+  echo "==> Folding -> config/oxide_subsidy_gas_model.json"
+  node "$PWD/script/fold_gas_model.mjs" "$PWD/generated" "$PWD/config/oxide_subsidy_gas_model.json"
 }
 
 # Regenerates the subsidy-coverage diagnostic (generated/subsidy_coverage.json) measured against the committed models.

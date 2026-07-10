@@ -42,10 +42,9 @@ interface VmCool {
 ///         three JSON models stay consistent slices of one measurement.
 ///
 ///         The per-batch base and per-item costs are driven through a REAL fixed-profit manager
-///         (`fpm`), decomposed into their Pool and subsidy-manager parts. Each `OperationGasModel.baseGas`
-///         is the selector's Portal execution (plus real verifier gas for refund-proof paths); refund
-///         selectors whose manager quote takes a heavier `_perOpGas` branch fold that per-context
-///         overhead into their baseGas.
+///         (`fpm`), decomposed into their Pool and subsidy-manager parts. Each per-selector `baseGas_<selector>`
+///         is the selector's Portal execution (plus real verifier gas for refund-proof paths), measured
+///         path/frozen-note free so the off-chain fold can re-add those at fixed assumed counts.
 abstract contract GasModelBase is OxidePortalBase {
   using stdJson for string;
 
@@ -155,7 +154,7 @@ abstract contract GasModelBase is OxidePortalBase {
   bytes internal proofFrozenDeposit;
   bytes internal proofUnprocessed;
 
-  // OperationGasModel per selector.
+  // Per-selector operation gas (Portal execution + its calldata).
   uint256 internal baseGasWithdraw;
   uint256 internal baseCalldataGasWithdraw;
   uint256 internal baseGasRefundWithdrawal;
@@ -166,7 +165,7 @@ abstract contract GasModelBase is OxidePortalBase {
   uint256 internal baseCalldataGasRefundFrozenDeposit;
   uint256 internal baseGasRefundUnprocessedDeposit;
   uint256 internal baseCalldataGasRefundUnprocessedDeposit;
-  // Prover-rail OperationGasModel: same selectors as the processor, but the Portal path is
+  // Prover-rail per-selector gas: same selectors as the processor, but the Portal path is
   // `consumeProverClaimContext` and the calldata is the `ProverClaim{Args,RefundWithdrawalArgs}` shape.
   uint256 internal baseGasProverWithdraw;
   uint256 internal baseCalldataGasProverWithdraw;
@@ -227,7 +226,7 @@ abstract contract GasModelBase is OxidePortalBase {
     // 4. Calldata model (no freeze needed).
     _measureCalldataModel();
 
-    // 5. Non-frozen gas-model fields + the `withdraw` OperationGasModel. Sets `pathStepGas`, which the
+    // 5. Non-frozen gas-model fields + the `withdraw` per-selector gas. Sets `pathStepGas`, which the
     //    prover per-item decomposition consumes.
     _measureNonFrozen();
 
@@ -704,12 +703,10 @@ abstract contract GasModelBase is OxidePortalBase {
     // maxSubsidyToken 0 ⇒ every quote is 0 ⇒ the Pool never calls `release` during the driven batches
     // (settlement is measured separately and folded into the base); the per-batch balanceOf and
     // per-context policy decode + math still run.
-    OxideExitFixedProfitSubsidyManager.OperationGasModel memory gm =
-      OxideExitFixedProfitSubsidyManager.OperationGasModel({baseGas: 50_000, baseCalldataGas: 500});
     OxideExitFixedProfitSubsidyManager.OperationConfig memory cfg =
       OxideExitFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 0});
-    // Configure every selector whose per-context quote branch is measured, so config SLOADs stay warm
-    // and equal across the withdraw baseline and the refund-selector slopes.
+    // Configure every selector whose per-context quote runs, so config SLOADs stay warm and equal across
+    // the withdraw baseline and the refund-selector slopes.
     bytes4[3] memory selectors =
       [IOxidePortal.withdraw.selector, IOxidePortal.refundWithdrawal.selector, IOxidePortal.refundFrozenNotes.selector];
     OxideExitFixedProfitSubsidyManager.SelectorGasModel[] memory selGas =
@@ -717,7 +714,7 @@ abstract contract GasModelBase is OxidePortalBase {
     OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory selCfg =
       new OxideExitFixedProfitSubsidyManager.SelectorConfig[](selectors.length);
     for (uint256 i = 0; i < selectors.length; i++) {
-      selGas[i] = OxideExitFixedProfitSubsidyManager.SelectorGasModel(selectors[i], gm);
+      selGas[i] = OxideExitFixedProfitSubsidyManager.SelectorGasModel(selectors[i], 60_000);
       selCfg[i] = OxideExitFixedProfitSubsidyManager.SelectorConfig(selectors[i], cfg);
     }
 
@@ -726,28 +723,8 @@ abstract contract GasModelBase is OxidePortalBase {
     fpm.setGasModels(
       OxideExitFixedProfitSubsidyManager.GasModels({
         gasModel: OxideExitFixedProfitSubsidyManager.GasModel({
-          processorStrictBatchBaseGas: 25_000,
-          processorSkipBatchBaseGas: 25_000,
-          proverStrictBatchBaseGas: 25_000,
-          processorStrictPerItemGas: 9000,
-          processorSkipPerItemGas: 9000,
-          proverStrictPerItemGas: 44_000,
-          pathStepGas: 1200,
-          zeroBalanceRecipientGasPremium: 20_000,
-          perFrozenNoteGas: 24_000,
-          releaseTipGas: 6500,
-          proverReleaseTipGasPremium: 3000,
-          outboxConsumeGasPremium: 22_000,
-          processorColdStartGasPremium: 15_000,
-          proverColdStartGasPremium: 7000
-        }),
-        calldataGasModel: OxideExitFixedProfitSubsidyManager.CalldataGasModel({
-          processorBatchBaseCalldataGas: 1468,
-          proverBatchBaseCalldataGas: 1600,
-          perWithdrawalCalldataGas: 1836,
-          perProverClaimCalldataGas: 2500,
-          perPathStepCalldataGas: 512,
-          perFrozenNoteCalldataGas: 512
+          processor: OxideExitFixedProfitSubsidyManager.RailGasModel({batchBaseGas: 25_000, perItemGas: 9000}),
+          prover: OxideExitFixedProfitSubsidyManager.RailGasModel({batchBaseGas: 25_000, perItemGas: 44_000})
         }),
         processor: selGas,
         prover: selGas
@@ -807,7 +784,7 @@ abstract contract GasModelBase is OxidePortalBase {
     _measureProverStrictNsm(_freshEpoch(), 1);
     poolProverStrictBatchBaseGas = 21_000 + _measureProverStrictNsm(_freshEpoch(), 0);
     proverStrictBatchBaseGas = poolProverStrictBatchBaseGas + subsidyManagerProverStrictBatchBaseGas;
-    // Prover `withdraw` OperationGasModel.baseGas = the Portal `consumeProverClaimContext` call (TEE-sig +
+    // Prover `withdraw` op base gas = the Portal `consumeProverClaimContext` call (TEE-sig +
     // spent SSTORE, no Merkle walk) — distinct from the processor `withdraw` op (`processWithdrawal`).
     baseGasProverWithdraw = _measureConsumeProverClaim(_freshEpoch(), _freshEpoch());
     uint256 vmSlope = _measureProverStrictNsm(_freshEpoch(), 2) - _measureProverStrictNsm(_freshEpoch(), 1);
@@ -941,7 +918,7 @@ abstract contract GasModelBase is OxidePortalBase {
     uint256 coldExec = vm.lastCallGas().gasTotalUsed;
     zeroBalanceRecipientGasPremium = coldExec - warmExec;
 
-    // withdraw OperationGasModel baseGas: warm Portal `processWithdrawal` exec (warm recipient) minus the
+    // withdraw op base gas: warm Portal `processWithdrawal` exec (warm recipient) minus the
     // per-path term. The first withdraw in an epoch also pays a cold outbox `consume` (its `nullified` bitmap
     // word flips 0->nonzero); later same-word leaves find it warm. Measure both in one fresh epoch: op[0] is
     // the first (cold) consume, op[1] the warm marginal. baseGas is the warm per-op cost; the cold surcharge

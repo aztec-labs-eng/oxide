@@ -5,73 +5,31 @@ import {stdJson} from "forge-std/StdJson.sol";
 
 import {OxideExitFixedProfitSubsidyManager} from "@periphery/OxideExitFixedProfitSubsidyManager.sol";
 
-/// @notice Assembles the on-chain `OxideExitFixedProfitSubsidyManager` gas / calldata model from the three
-///         committed config slices (`config/{pool,oxide_portal,fixed_profit}_gas_model.json`). The batch-base
-///         and per-item fields the manager consumes are the Pool + subsidy-manager sums; the per-selector,
-///         path-step, and premium fields come from the Portal / subsidy-manager slices. Shared by the deploy
-///         script and the gas-composition tests so both build the model from the files identically.
+/// @notice Reads the on-chain `OxideExitFixedProfitSubsidyManager` gas model from the committed simplified
+///         config (`config/oxide_subsidy_gas_model.json`). Every figure is already folded — Pool + Portal +
+///         manager summed, calldata / path steps / frozen-note count / premiums baked in — by
+///         `script/fold_gas_model.mjs`, so this library only reads. Shared by the deploy script and the
+///         gas-composition test so both build the model from the file identically.
 library GasModelConfig {
   using stdJson for string;
 
-  /// @dev Default committed slice paths.
-  string internal constant POOL_PATH = "config/pool_gas_model.json";
-  string internal constant PORTAL_PATH = "config/oxide_portal_gas_model.json";
-  string internal constant FIXED_PROFIT_PATH = "config/fixed_profit_gas_model.json";
+  /// @dev Default committed simplified-config path.
+  string internal constant GAS_MODEL_PATH = "config/oxide_subsidy_gas_model.json";
 
-  function gasModel(string memory _pool, string memory _portal, string memory _sm)
-    internal
-    pure
-    returns (OxideExitFixedProfitSubsidyManager.GasModel memory)
-  {
+  function gasModel(string memory _cfg) internal pure returns (OxideExitFixedProfitSubsidyManager.GasModel memory) {
     return OxideExitFixedProfitSubsidyManager.GasModel({
-      processorStrictBatchBaseGas: _pool.readUint(".poolProcessorStrictBatchBaseGas")
-        + _sm.readUint(".subsidyManagerProcessorStrictBatchBaseGas"),
-      processorSkipBatchBaseGas: _pool.readUint(".poolProcessorSkipBatchBaseGas")
-        + _sm.readUint(".subsidyManagerProcessorSkipBatchBaseGas"),
-      proverStrictBatchBaseGas: _pool.readUint(".poolProverStrictBatchBaseGas")
-        + _sm.readUint(".subsidyManagerProverStrictBatchBaseGas"),
-      processorStrictPerItemGas: _pool.readUint(".poolProcessorStrictPerItemGas")
-        + _sm.readUint(".subsidyManagerProcessorStrictPerItemGas"),
-      processorSkipPerItemGas: _pool.readUint(".poolProcessorSkipPerItemGas")
-        + _sm.readUint(".subsidyManagerProcessorSkipPerItemGas"),
-      proverStrictPerItemGas: _pool.readUint(".poolProverStrictPerItemGas")
-        + _sm.readUint(".subsidyManagerProverStrictPerItemGas"),
-      pathStepGas: _portal.readUint(".pathStepGas"),
-      zeroBalanceRecipientGasPremium: _sm.readUint(".zeroBalanceRecipientGasPremium"),
-      perFrozenNoteGas: _portal.readUint(".perFrozenNoteGas"),
-      releaseTipGas: _portal.readUint(".releaseTipGas"),
-      proverReleaseTipGasPremium: _portal.readUint(".proverReleaseTipGasPremium"),
-      outboxConsumeGasPremium: _portal.readUint(".outboxConsumeGasPremium"),
-      processorColdStartGasPremium: _sm.readUint(".processorColdStartGasPremium"),
-      proverColdStartGasPremium: _sm.readUint(".proverColdStartGasPremium")
+      processor: OxideExitFixedProfitSubsidyManager.RailGasModel({
+        batchBaseGas: _cfg.readUint(".processorBatchBaseGas"), perItemGas: _cfg.readUint(".processorPerItemGas")
+      }),
+      prover: OxideExitFixedProfitSubsidyManager.RailGasModel({
+        batchBaseGas: _cfg.readUint(".proverBatchBaseGas"), perItemGas: _cfg.readUint(".proverPerItemGas")
+      })
     });
   }
 
-  function calldataGasModel(string memory _pool, string memory _portal)
-    internal
-    pure
-    returns (OxideExitFixedProfitSubsidyManager.CalldataGasModel memory)
-  {
-    return OxideExitFixedProfitSubsidyManager.CalldataGasModel({
-      processorBatchBaseCalldataGas: _pool.readUint(".processorStrictBatchBaseCalldataGas"),
-      proverBatchBaseCalldataGas: _pool.readUint(".proverBatchBaseCalldataGas"),
-      perWithdrawalCalldataGas: _pool.readUint(".perWithdrawalCalldataGas"),
-      perProverClaimCalldataGas: _pool.readUint(".perProverClaimCalldataGas"),
-      perPathStepCalldataGas: _portal.readUint(".perPathStepCalldataGas"),
-      perFrozenNoteCalldataGas: _portal.readUint(".perFrozenNoteCalldataGas")
-    });
-  }
-
-  /// @dev Per-selector operation gas from the Portal slice's `baseGas_<suffix>` / `baseCalldataGas_<suffix>` keys.
-  function operationGasModel(string memory _portal, string memory _suffix)
-    internal
-    pure
-    returns (OxideExitFixedProfitSubsidyManager.OperationGasModel memory)
-  {
-    return OxideExitFixedProfitSubsidyManager.OperationGasModel({
-      baseGas: _portal.readUint(string.concat(".baseGas_", _suffix)),
-      baseCalldataGas: _portal.readUint(string.concat(".baseCalldataGas_", _suffix))
-    });
+  /// @dev Folded per-selector operation gas from the config's `opGas_<suffix>` key.
+  function operationGasModel(string memory _cfg, string memory _suffix) internal pure returns (uint256) {
+    return _cfg.readUint(string.concat(".opGas_", _suffix));
   }
 
   /// @dev Per-selector subsidy economics — governance choices the caller supplies, not measured.

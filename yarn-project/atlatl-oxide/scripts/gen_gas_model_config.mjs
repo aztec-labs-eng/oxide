@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// Regenerates the atlatl-oxide TS mirrors of the measured gas model from l1-contracts/config:
-//   config/oxide_portal_gas_model.json   -> src/portal_gas_model.ts
-//   config/fixed_profit_gas_model.json -> src/subsidy_managers/fixed_profit_subsidy_model/config.ts
+// Regenerates the atlatl-oxide TS mirror of the folded on-chain gas model:
+//   config/oxide_subsidy_gas_model.json -> src/oxide_subsidy_gas_model.ts
 // Run after `l1-contracts/bootstrap.sh gas-model` or `node scripts/gen_gas_model_config.mjs`.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -10,11 +9,7 @@ import { fileURLToPath } from 'node:url';
 const PKG = dirname(dirname(fileURLToPath(import.meta.url)));
 const CONFIG = join(resolve(PKG, '../..'), 'l1-contracts/config');
 
-writeGasModelConfig(join(CONFIG, 'oxide_portal_gas_model.json'), join(PKG, 'src/portal_gas_model.ts'));
-writeGasModelConfig(
-  join(CONFIG, 'fixed_profit_gas_model.json'),
-  join(PKG, 'src/subsidy_managers/fixed_profit_subsidy_model/config.ts'),
-);
+writeGasModelConfig(join(CONFIG, 'oxide_subsidy_gas_model.json'), join(PKG, 'src/oxide_subsidy_gas_model.ts'));
 
 /** Rewrite `tsPath`'s `export const` lines from `jsonPath`, keeping its header (comments + any pragma). */
 function writeGasModelConfig(jsonPath, tsPath) {

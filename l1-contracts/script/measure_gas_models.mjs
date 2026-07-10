@@ -11,8 +11,9 @@
 //   test/periphery/OxideExitFixedProfitSubsidyManager.gas.t.sol -> fixed_profit_gas_model.json
 //     the subsidy manager's own quote base + per-item, subsidy release, and refund-branch quote deltas.
 //
-//   node script/measure_gas_models.mjs [outDir]   # default outDir: out/
+//   node script/measure_gas_models.mjs [outDir]   # default outDir: generated/
 //
+// These are the raw slices; `fold_gas_model.mjs` turns them into the committed simplified config.
 // Run from anywhere; the script locates the l1-contracts root from its own path.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -20,7 +21,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const L1_CONTRACTS = dirname(dirname(fileURLToPath(import.meta.url)));
-const OUT_DIR = resolve(process.argv[2] ?? join(L1_CONTRACTS, 'out'));
+const OUT_DIR = resolve(process.argv[2] ?? join(L1_CONTRACTS, 'generated'));
 
 const TARGETS = [
   { matchPath: 'test/core/OxidePortal.gas.t.sol', matchTest: 'test_MeasureOxidePortalGasModel', out: 'oxide_portal_gas_model.json' },
