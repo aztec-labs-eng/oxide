@@ -192,7 +192,7 @@ contract OxideExitFixedProfitSubsidyManager is ISubsidyManager, Ownable {
     address
   ) external view override returns (uint256) {
     // Only the strict `processProverClaims` entrypoint is subsidized; requests using the best-effort
-    // `AllowingSkip` path are rejected. The best-effort path is mainly used by provers who did not 
+    // `AllowingSkip` path are rejected. The best-effort path is mainly used by provers who did not
     // complete the first-prover-registration flow, which is encouraged.
     require(!_allowingSkip, Errors.OxideExitFixedProfitSubsidyManager__ProverAllowingSkipUnsupported());
     return _quoteBatch(_portal, $gasModel.prover, $proverOpGas, $proverConfig, _contexts);
