@@ -16,9 +16,8 @@
 #
 # Steps: build, 01-l1, 02-l2, 03-enclave, 04-register, 05-registry,
 # 06-relayer (per-version relayer host), 07-resolver-cutover, 08-smoke.
-# The env profile trims the sequence and picks the fee path: prod skips 06-relayer +
-# 07-resolver-cutover and pays L2 txs with fee juice bridged from L1 (the deployer must hold the
-# L1 fee asset; the smoke deposit additionally needs a little of the seeded underlying).
+# The env profile (lib/env_profile.ts) trims the sequence and picks the fee path; prod skips the
+# relayer/cutover steps and pays L2 txs with fee juice bridged from L1.
 
 set -euo pipefail
 

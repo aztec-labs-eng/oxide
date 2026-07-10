@@ -23,7 +23,6 @@ import type { StepOpts } from '../cli_args.js';
  * non-zero and never dereferences them before a version exists. Every version deploy re-points the
  * record to its real Pool and L2 publishing account at cutover (`updateResolverDepositPool` /
  * `updateResolverL2Address`); the publishing account is version-scoped, so it is not known here.
- * The record's `url` is later self-service updatable by the record owner (`updateResolverURL`).
  *
  * `url` is the CCIP gateway template (env-stable), `depositFeeStore` is the env-shared store, and
  * `stealthPublicKey` is the resolver circuit key's public point. Idempotent: a no-op once a record
@@ -31,8 +30,7 @@ import type { StepOpts } from '../cli_args.js';
  *
  * When a domain-owner multisig is configured (`--domain-owner-multisig 0x…` or the shared
  * `domain-owner-multisig` SSM param), the step then hands `Registry.domainOwner` from the hot
- * signing EOA to it — the Registry deploys bound to the hot EOA, and the handoff runs after signup
- * so the whole env deploy needs only Secrets-Manager keys. Idempotent on the current domainOwner.
+ * signing EOA to it. Idempotent on the current domainOwner.
  */
 export async function run(opts?: StepOpts): Promise<void> {
   const env = opts?.env ?? parseEnvFlag(process.argv);

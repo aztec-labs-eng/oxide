@@ -18,8 +18,8 @@ import { run as resolverSignupStep } from './steps/resolver_signup.js';
  *   deploy/deploy-env [--env dev] [--from <step>] [--to <step>] [--only <step>] [--force]
  *
  * Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services, 05-publish. The env profile
- * (lib/env_profile.ts) skips 02-ens and 04-services where they don't apply (prod: ENS is a
- * followup; the services are run by other parties); explicitly `--only`-ing a skipped step errors.
+ * (lib/env_profile.ts) skips 02-ens and 04-services where they don't apply; explicitly naming a
+ * skipped step errors.
  *
  * Prerequisites (run with admin creds, NOT the deploy role): the bootstrap + `seed_env_keys` +
  * `seed-secrets.sh`. resolver-service is NOT started here — it is staged disabled and boots at the

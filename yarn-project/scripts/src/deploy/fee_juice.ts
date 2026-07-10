@@ -12,12 +12,9 @@ import type { VersionState } from '../lib/state.js';
 
 /**
  * Fee-juice provisioning for envs whose L2 txs pay with fee juice bridged from L1 (no sponsored
- * FPC). Bridges the env's L1 fee asset ($AZTEC) from the deployer EOA to `recipient`'s public
- * fee-juice balance, crash-safe: the claim coordinates are persisted to version SSM
- * (`fee-juice-pending-claim`) immediately after the L1 bridge tx, so a crash between bridge and
- * claim resumes from the stored claim instead of stranding the funds. The deployer must already
- * HOLD the fee asset — `bridgeTokensPublic(mint=false)` — so the L1 balance is preflight-checked
- * before broadcasting.
+ * FPC). Crash-safe: the claim coordinates are persisted to version SSM right after the L1 bridge
+ * tx, so a crash before the claim resumes instead of stranding funds. The deployer must already
+ * hold the fee asset (`mint=false`), preflight-checked before broadcasting.
  */
 
 /** Base units (18-dec). Overridable per version via the `fee-juice-bridge-amount` seed input. */
@@ -36,12 +33,9 @@ const ERC20_BALANCE_OF_ABI = [
 ] as const;
 
 /**
- * Ensure `recipient` can pay L2 fees: no-op when its fee-juice balance is already at `minBalance`,
- * otherwise resume-or-start a bridge and wait for the L1→L2 message to ripen (plain wait — fee-juice
- * envs never self-drive filler blocks). Returns the claim-and-pay method for the recipient's next tx
- * (the canonical way a fresh account claims bridged juice), or undefined when no claim is pending.
- * The caller must `state.clearFeeJuicePendingClaim()` once the tx paying with the returned method
- * has mined.
+ * Ensure `recipient` can pay L2 fees: no-op at `minBalance`, otherwise resume-or-start a bridge and
+ * wait for the L1→L2 message. Returns the claim-and-pay method for the recipient's next tx, or
+ * undefined when no claim is pending. The caller clears the pending claim once that tx has mined.
  */
 export async function ensureFeeJuice(
   state: VersionState,

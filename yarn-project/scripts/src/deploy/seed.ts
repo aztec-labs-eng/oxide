@@ -17,9 +17,6 @@ import { withVersionState } from './guards.js';
  *   /oxide/<env>/versions/<version>/relayer-address         derived from relayer-key; published in the
  *                                                           env registry so operators can fund it
  *
- * The env profile decides the fee inputs: sponsored envs require --sponsored-fpc, fee-juice envs
- * reject it and may size the bridge with --fee-juice-amount.
- *
  * The rollup-version pin is optional: when set, the deploy refuses to proceed if the live node
  * reports a different version (a testnet reset silently breaks the domain separator the L2 token +
  * portal-init bake in). Leave it unset on dev to track live; pin it on prod.

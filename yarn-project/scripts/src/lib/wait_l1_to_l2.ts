@@ -21,9 +21,8 @@ import { driveBlocks } from './drive_l2.js';
  * ripen the one message it is asked to wait for, then hands off to `waitForL1ToL2MessageReady` for the
  * final confirmation against the resilient node read path.
  *
- * `selfDrive: false` (the profile's `selfDrivesL2Blocks` on a live network, where other traffic
- * advances the chain and filler txs would burn real fees) skips the drive and just waits. The drive
- * also needs a `paymentMethod` for the filler deploys — with none it degrades to the plain wait.
+ * `selfDrive: false` (the profile's `selfDrivesL2Blocks`) or a missing `paymentMethod` skips the
+ * drive and just waits.
  */
 export async function driveUntilL1ToL2Ready(
   node: AztecNode,

@@ -143,10 +143,9 @@ export async function run(opts?: StepOpts): Promise<void> {
 }
 
 /**
- * Fee-juice sibling of {@link ensureAccountDeployed}: bridge juice to the (possibly undeployed)
- * account's public balance and deploy it claim-and-pay — the canonical fresh-account bootstrap on an
- * env with no sponsored FPC. Idempotent on the account's initialization status; a resumed run picks
- * the bridge back up from the persisted pending claim.
+ * Fee-juice sibling of {@link ensureAccountDeployed}: bridge juice to the account's public balance
+ * and deploy it claim-and-pay. Idempotent on the account's initialization status; a resumed run
+ * picks the bridge back up from the persisted pending claim.
  */
 async function deployAccountWithFeeJuice(
   env: DeployEnv,

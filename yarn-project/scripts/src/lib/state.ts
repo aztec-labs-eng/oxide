@@ -62,11 +62,10 @@ export const L1_L2_OUTPUT_KEYS = [
 
 /**
  * The one-time per-version seed inputs `seed` writes before a version's first deploy — the values a
- * deploy can't discover for itself. `aztecNodeUrl` is required; `sponsoredFpc` is required on
- * sponsored-fee envs and rejected on fee-juice envs (which may set `feeJuiceBridgeAmount` instead);
- * `rollupVersion` is the optional drift pin. `relayerKey` is the version's L1 relayer signer (funded
- * by hand; its derived `relayerAddress` is published in the env registry so operators can look it
- * up). Keyed by role so callers name an input rather than re-typing its SSM suffix.
+ * deploy can't discover for itself. The env profile decides which fee input applies (`sponsoredFpc`
+ * vs the optional `feeJuiceBridgeAmount`); `rollupVersion` is the optional drift pin. `relayerKey`
+ * is the version's L1 relayer signer (funded by hand; its derived `relayerAddress` is published in
+ * the env registry). Keyed by role so callers name an input rather than re-typing its SSM suffix.
  */
 export const SEED_INPUT_KEYS = {
   aztecNodeUrl: 'aztec-node-url',
@@ -77,9 +76,8 @@ export const SEED_INPUT_KEYS = {
   feeJuiceBridgeAmount: 'fee-juice-bridge-amount',
 } as const;
 
-/** A fee-juice bridge that was broadcast on L1 but not yet claimed on L2. Persisted to version SSM
- *  immediately after `bridgeTokensPublic`, so a crash between bridge and claim never strands the
- *  bridged funds — the next run resumes from the stored claim. */
+/** A fee-juice bridge broadcast on L1 but not yet claimed on L2. Persisted to version SSM right
+ *  after the bridge tx so a crash before the claim never strands the funds. */
 export interface FeeJuicePendingClaim {
   /** Decimal string (bigint). */
   claimAmount: string;
@@ -114,8 +112,8 @@ export interface VersionDeployment {
   pcr0: string;
   enclaveUrl: string;
   rollupVersion: string;
-  /** L1 EOA this version's relayer signs with; published so operators can look it up and fund it.
-   *  Absent on envs whose profile has no relayer (third parties run their own). */
+  /** L1 EOA this version's relayer signs with; published so operators can fund it. Absent on envs
+   *  whose profile has no first-party relayer. */
   relayerAddress?: string;
 }
 

@@ -36,8 +36,7 @@ import { run as updateEnvRegistry } from './update_env_registry.js';
  *   deploy/deploy import --version v4 --from-env <env> [--from-profile <p>] [--plan] [--force]
  *   deploy/deploy teardown --version v4 [--complete] [--yes]
  *
- * The step sequence and fee/relayer behavior follow the env profile (lib/env_profile.ts): prod
- * skips 06-relayer + 07-resolver-cutover and pays L2 txs with fee juice bridged from L1.
+ * Step sequence and fee/relayer behavior follow the env profile (lib/env_profile.ts).
  */
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -73,8 +72,8 @@ async function runStep(step: Step, a: DeployArgs, state: VersionState, env: Depl
       await l1Step(opts);
       break;
     case '02-l2':
-      // Fee-juice envs send every L2 tx from the version's operator account, so it must exist —
-      // funded via bridge + claim-and-pay — before the token deploy that it pays for.
+      // Fee-juice envs send every L2 tx from the version's operator account; provision it before
+      // the token deploy it pays for.
       if (profileFor(env).feePayment === 'fee-juice' && !a.plan) {
         await ensureL2Account(opts);
       }

@@ -31,11 +31,8 @@ export const STEPS = [
 ] as const;
 export type Step = (typeof STEPS)[number];
 
-/**
- * The step sequence an env's profile actually runs. Envs without a first-party relayer skip the
- * relayer host and the resolver cutover (the resolver service is run by another party there); the
- * registry publish stays — it is the public discovery doc third-party relayers/clients need.
- */
+/** The step sequence an env's profile runs: envs without first-party services skip the relayer
+ *  host and the resolver cutover; the registry publish stays (third parties need the discovery doc). */
 export function stepsFor(profile: EnvProfile): Step[] {
   return STEPS.filter(s => {
     if (s === '06-relayer') {

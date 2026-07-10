@@ -3,15 +3,11 @@
 # Deploy the shared, version-independent L1 contracts once per account and publish
 # their addresses to SSM, where every oxide version's per-version deploy reads them:
 #
-#   /oxide/<env>/l1/token-address        bridge underlying (deployed TestERC20 on test envs;
-#                                        the seeded --token-address ERC20 on prod)
+#   /oxide/<env>/l1/token-address        bridge underlying (deployed TestERC20, or --token-address on prod)
 #   /oxide/<env>/l1/test-token-address   legacy alias of token-address, still written on test envs
 #   /oxide/<env>/l1/cert-manager         CertManager     (AWS Nitro root)
 #   /oxide/<env>/l1/nitro-validator      NitroValidator
-#   /oxide/<env>/l1/price-feed           Chainlink ETH/USD feed (--price-feed; SubsidyManager input)
-#
-# On prod no token is deployed: pass --token-address (the existing mainnet ERC20 the bridge wraps,
-# e.g. Liquity BOLD); it is sanity-checked (symbol/decimals) and published as-is.
+#   /oxide/<env>/l1/price-feed           Chainlink ETH/USD feed (SubsidyManager input)
 #
 # Like the bootstrap, this is a hand-run, run-once-and-rarely operation: it
 # broadcasts real L1 transactions from the funded deployer EOA and verifies the
@@ -30,10 +26,9 @@
 #   scripts/shared-l1.sh --price-feed 0x… [--token-address 0x…] [--plan] [--force]
 #                        [--verify-only] [--no-verify] [--yes]
 #
-#     --price-feed     Chainlink ETH/USD aggregator on the env's chain (required for deploy/plan;
-#                      the per-version portal deploy hard-requires it via SSM)
-#     --token-address  existing ERC20 to publish as the bridge underlying. Required on prod
-#                      (which never deploys a token); rejected elsewhere (test envs deploy their own)
+#     --price-feed     Chainlink ETH/USD aggregator on the env's chain (required for deploy/plan)
+#     --token-address  existing ERC20 to publish as the bridge underlying, sanity-checked
+#                      (symbol/decimals). Required on prod (e.g. Liquity BOLD), rejected elsewhere
 #     --plan           dry run: report SSM state, build, run the guards + an in-memory
 #                      simulation, print what would be written — no broadcast, no writes
 #     --force          deploy even if the SSM handles already exist

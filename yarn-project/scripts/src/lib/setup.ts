@@ -27,8 +27,7 @@ export interface ScriptContext {
   node: AztecNode;
   info: NodeInfo;
   wallet: EmbeddedWallet;
-  /** Sponsored FPC payment on sponsored-fee envs; undefined on fee-juice envs, where senders pay
-   *  from their own fee-juice balance. */
+  /** Undefined on fee-juice envs, where senders pay from their own fee-juice balance. */
   paymentMethod: FeePaymentMethod | undefined;
   l1Client: ExtendedViemWalletClient;
   accounts: Record<string, AccountManager>;

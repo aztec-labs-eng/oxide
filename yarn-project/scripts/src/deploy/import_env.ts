@@ -27,9 +27,7 @@ import { withVersionState } from './guards.js';
  */
 
 /** l1Param keys copied verbatim (chain-id is asserted, not copied). The token keys and `price-feed`
- * are individually optional — envs deployed before the `token-address` rename carry only the legacy
- * `test-token-address`, prod carries only `token-address` — but the source must have at least one
- * token key. */
+ * are individually optional, but the source must have at least one token key. */
 export const L1_IMPORT_KEYS = [
   'cert-manager',
   'nitro-validator',

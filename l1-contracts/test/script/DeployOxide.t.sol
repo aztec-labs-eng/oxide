@@ -8,12 +8,11 @@ import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
 import {OxidePortalBase} from "../core/OxidePortalBase.t.sol";
 
-/// Runs the deploy script's entrypoints against the mock Aztec fixtures, pinning the script-level
-/// wiring the deploy orchestrator relies on (env-var inputs, the token gate, the deposit config).
+/// Runs the deploy script's entrypoints against the mock Aztec fixtures, pinning the env-var
+/// wiring, the token gate, and the deposit config.
 contract DeployOxideTest is OxidePortalBase {
   function test_runSetsDepositConfig() public {
-    // The broadcast sender in a test is forge's default sender; the owner must match it for the
-    // in-script owner-only setDepositConfig call, mirroring the real deploy (owner == deployer).
+    // Owner must match the broadcast sender (forge's default here) for the owner-only setDepositConfig call.
     vm.setEnv("OXIDE_OWNER", vm.toString(DEFAULT_SENDER));
     vm.setEnv("OXIDE_TOKEN", vm.toString(address(underlying)));
     vm.setEnv("OXIDE_CERT_MANAGER", vm.toString(address(certManager)));

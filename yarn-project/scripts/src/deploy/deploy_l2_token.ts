@@ -81,9 +81,8 @@ export async function run(opts?: StepOpts): Promise<void> {
   const ctx = await setupContext({ l1: true, portal: needToken, feePayment: profile.feePayment });
   console.log(`L1 sender: ${ctx.l1Client.account.address}`);
 
-  // Fee-juice envs fund exactly one L2 account per version (`operator-<version>`, provisioned by
-  // ensure_l2_account earlier in 02-l2) and send every L2 tx from it; sponsored envs keep the
-  // long-lived `deployer` alias.
+  // Fee-juice envs send every L2 tx from the version's funded `operator-<version>` account;
+  // sponsored envs keep the long-lived `deployer` alias.
   const senderAlias = profile.feePayment === 'fee-juice' ? `operator-${version}` : 'deployer';
   console.log(`Loading or deploying L2 ${senderAlias} alias...`);
   const deployer = await getOrCreateAccount(senderAlias, ctx.wallet, ctx.paymentMethod);
@@ -100,8 +99,7 @@ export async function run(opts?: StepOpts): Promise<void> {
       );
     }
 
-    // The L2 token mirrors the L1 underlying's metadata (BOLD on prod, TST on test envs), so read it
-    // from the chain rather than hardcoding.
+    // The L2 token mirrors the L1 underlying's metadata, read from the chain.
     const underlying = tokenAddress();
     const [name, symbol, decimals] = await Promise.all([
       ctx.l1Client.readContract({ address: underlying, abi: TestERC20Abi, functionName: 'name' }),

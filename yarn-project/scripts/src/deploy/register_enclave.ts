@@ -223,12 +223,10 @@ export async function run(opts?: StepOpts): Promise<void> {
     // cert-chain staging. With all four caches populated, the final registerTee is just CBOR parsing
     // + storage writes (~500k gas).
 
-    // `approveTeePcr0` is the portal-owner allowlist call, run inline as the deployer EOA — on
-    // every env the owner is bootstrap-only and renounces at the end of this step. Conditional on
-    // the PCR0 not already being approved (mirrors the resume path): a teardown + fresh host at the
-    // same commit yields the same PCR0, so that re-registration needs no owner call — which is what
-    // lets the deploy flow renounce ownership and still rebuild. cert-staging + registerTee below
-    // are permissionless.
+    // `approveTeePcr0` is the portal-owner allowlist call, run inline as the deployer EOA (the owner is
+    // bootstrap-only and renounces at the end of this step). Conditional on the PCR0 not already being approved: a
+    // teardown + fresh host at the same commit yields the same PCR0, so re-registration needs no owner call — which
+    // lets the flow renounce ownership and still rebuild. cert-staging + registerTee below are permissionless.
     if (!(await portal.isPcr0Approved(pcr0Hash))) {
       console.log('Approving PCR0 on the portal...');
       await expectL1Success('approveTeePcr0', portal.approveTeePcr0(pcr0Hash, { waitForReceipt: true }));
