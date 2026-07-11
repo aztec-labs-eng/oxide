@@ -232,6 +232,8 @@ export async function computeFrozenWithdrawalWitness(
 
   return {
     epochNumber,
+    // The message's own checkpoint (where the burn landed), NOT the freeze checkpoint.
+    checkpointNumber: block.checkpointNumber,
     leafIndex: live.leafIndex,
     currentPath: live.siblingPath.toFields(),
     frozenPath: frozen.siblingPath.toFields(),
