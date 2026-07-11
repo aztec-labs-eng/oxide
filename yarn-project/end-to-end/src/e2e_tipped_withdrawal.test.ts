@@ -50,7 +50,7 @@ describe('e2e_tipped_withdrawal', () => {
   describe('Regular withdrawal', () => {
     let portal: Portal;
     let receipt: TxReceipt;
-    let archiveRoot: Awaited<ReturnType<RollupSetup['ensureArchiveRootForReceipt']>>;
+    let archiveRoot: Fr;
     let bobBalanceBefore: bigint;
     let processorBalanceBefore: bigint;
 
@@ -73,7 +73,7 @@ describe('e2e_tipped_withdrawal', () => {
       const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
       receipt = initiation.receipt;
-      archiveRoot = await rollupSetup.ensureArchiveRootForReceipt(receipt);
+      archiveRoot = await rollupSetup.getArchiveRootForReceipt(receipt);
     }, TIMEOUT);
 
     it(
@@ -169,10 +169,6 @@ describe('e2e_tipped_withdrawal', () => {
 
       logger.info('Freezing the Portal — refund branch becomes the only path for this epoch');
       freezeArchiveRoot = await portal.freeze();
-      // Freeze captures the current proven checkpoint without producing an L2 block, so no
-      // witness-reference successor exists yet. Nudge the sequencer before `resolveArchive` in
-      // the refund builders runs.
-      await portal.ensureFreezeArchiveResolvable();
     }, TIMEOUT);
 
     it(

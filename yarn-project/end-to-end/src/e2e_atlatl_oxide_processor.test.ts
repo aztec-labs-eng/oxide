@@ -172,7 +172,6 @@ describe('e2e_atlatl_oxide_processor', () => {
       logger.info(`Alice initiates a withdraw with processorTip=${processorTip0}, proverTip=${proverTip0}`);
       initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, withdrawnAmount0, processorTip0, proverTip0);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
-      await rollupSetup.ensureArchiveRootForReceipt(initiation.receipt);
 
       logger.info('Polling until the recipient is paid (withdrawal finalized through the Pool)');
       await retryUntil(
@@ -204,7 +203,6 @@ describe('e2e_atlatl_oxide_processor', () => {
       logger.info(`Alice initiates a withdraw with processorTip=${processorTip1}, proverTip=${proverTip1}`);
       initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, withdrawnAmount1, processorTip1, proverTip1);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
-      await rollupSetup.ensureArchiveRootForReceipt(initiation.receipt);
 
       logger.info('Polling until the recipient is paid (withdrawal finalized through the Pool)');
       await retryUntil(
@@ -232,7 +230,6 @@ describe('e2e_atlatl_oxide_processor', () => {
       logger.info(`Alice initiates a withdraw with processorTip=${processorTip2}, proverTip=${proverTip2}`);
       initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, withdrawnAmount2, processorTip2, proverTip2);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
-      await rollupSetup.ensureArchiveRootForReceipt(initiation.receipt);
 
       logger.info('Polling until the recipient is paid (withdrawal finalized through the Pool)');
       await retryUntil(
@@ -269,7 +266,6 @@ describe('e2e_atlatl_oxide_processor', () => {
       logger.info(`Alice initiates a profit-test withdraw with processorTip=${processorTip}, proverTip=${proverTip}`);
       const init = await profitPortal.withdraw(alice, BOB_L1_RECIPIENT, withdrawnAmount, processorTip, proverTip);
       await rollupSetup.waitForReceiptProven(init.receipt);
-      await rollupSetup.ensureArchiveRootForReceipt(init.receipt);
 
       logger.info('Polling until the profit-test processor is paid');
       await retryUntil(
