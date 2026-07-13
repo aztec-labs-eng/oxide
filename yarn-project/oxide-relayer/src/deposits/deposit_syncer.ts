@@ -1,4 +1,5 @@
 import { EthAddress } from '@aztec/aztec.js/addresses';
+import { type Logger, createLogger } from '@aztec/foundation/log';
 
 import { TestERC20Abi } from '@oxide/l1-contracts';
 
@@ -26,6 +27,7 @@ export interface DepositSyncerDeps {
   /** L1 network name keying the discovery cursor. */
   networkName: string;
   logWindow?: bigint;
+  logger?: Logger;
 }
 
 /**
@@ -34,8 +36,11 @@ export interface DepositSyncerDeps {
  */
 export class DepositSyncer {
   private readonly initialized = new Set<string>();
+  private readonly log: Logger;
 
-  constructor(private readonly deps: DepositSyncerDeps) {}
+  constructor(private readonly deps: DepositSyncerDeps) {
+    this.log = deps.logger ?? createLogger('oxide-relayer:deposit-syncer');
+  }
 
   /** Returns how many nonzero balance checks or transfer logs made a target pending or worth rechecking. */
   async runOnce(): Promise<number> {
@@ -89,6 +94,13 @@ export class DepositSyncer {
         source: 'balance',
         chainId: this.deps.chainId,
         balance,
+      });
+      this.log.info('Known SIPA already holds tokens on L1 (first balance check); scheduling deposit sweep', {
+        event: 'deposit_sweep_queued',
+        source: 'balance',
+        balance: balance.toString(),
+        sipa: target.sipa.toString().toLowerCase(),
+        token: target.token.toString().toLowerCase(),
       });
       observed++;
     }
@@ -144,6 +156,15 @@ export class DepositSyncer {
         block: log.blockNumber,
         txHash: log.transactionHash,
         logIndex: log.logIndex,
+      });
+      this.log.info('L1 ERC20 Transfer received at SIPA; scheduling deposit sweep', {
+        event: 'deposit_sweep_queued',
+        source: 'transfer',
+        l1Block: Number(log.blockNumber),
+        l1TxHash: log.transactionHash,
+        l1LogIndex: log.logIndex,
+        sipa: target.sipa.toString().toLowerCase(),
+        token: target.token.toString().toLowerCase(),
       });
       inserted++;
     }

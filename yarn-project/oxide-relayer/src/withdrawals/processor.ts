@@ -36,7 +36,7 @@ export async function startWithdrawals(
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
   const poolAddress = await portalContract.getPool();
   const teeSigner = await RemoteTeeSigner.connect(enclaveUrl, portalContract);
-  const priceOracle = createPriceOracle(l1TxUtils.client, config.depositSubmission.gasSafetyMultiplier);
+  const priceOracle = createPriceOracle(l1TxUtils.client, config.gasSafetyMultiplier);
   const fromBlock = await resolveWithdrawalStartBlock(state, node, publicConfig);
   console.log(`withdrawal processor replay start block=${fromBlock}`);
 
@@ -48,7 +48,7 @@ export async function startWithdrawals(
     teeSigner,
     l1TxUtils,
     priceOracle,
-    batchingPolicy: { allowUnprofitable: config.depositSubmission.allowUnprofitable },
+    batchingPolicy: { allowUnprofitable: config.allowUnprofitable },
     txSourceOptions: { fromBlock },
     sanctionsScreening: config.sanctionsScreening,
     onError: error => {

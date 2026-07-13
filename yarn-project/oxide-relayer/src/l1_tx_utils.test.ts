@@ -18,12 +18,10 @@ describe('deriveRelayerL1TxUtilsConfig', () => {
     });
   });
 
-  it('maps deposit gas knobs on top of v1 monitoring policy', () => {
+  it('maps gas knobs on top of v1 monitoring policy', () => {
     const config = {
-      depositSubmission: {
-        gasSafetyMultiplier: 1.25,
-        maxFeePerGas: 42_000_000_000n,
-      },
+      gasSafetyMultiplier: 1.25,
+      maxFeePerGas: 42_000_000_000n,
     } as RunConfig;
 
     expect(deriveRelayerL1TxUtilsConfig(config)).toEqual({
@@ -35,10 +33,8 @@ describe('deriveRelayerL1TxUtilsConfig', () => {
 
   it('preserves a fractional-gwei fee cap', () => {
     const config = {
-      depositSubmission: {
-        gasSafetyMultiplier: 1,
-        maxFeePerGas: 500_000_000n, // 0.5 gwei; truncation to 0 would disable the L1TxUtils clamp
-      },
+      gasSafetyMultiplier: 1,
+      maxFeePerGas: 500_000_000n, // 0.5 gwei; truncation to 0 would disable the L1TxUtils clamp
     } as RunConfig;
 
     expect(deriveRelayerL1TxUtilsConfig(config).maxGwei).toBe(0.5);

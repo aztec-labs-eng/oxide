@@ -27,10 +27,10 @@ export const RELAYER_V1_L1_TX_UTILS_CONFIG: Partial<L1TxUtilsConfig> = {
 export function deriveRelayerL1TxUtilsConfig(config: RunConfig): Partial<L1TxUtilsConfig> {
   const out: Partial<L1TxUtilsConfig> = {
     ...RELAYER_V1_L1_TX_UTILS_CONFIG,
-    gasLimitBufferPercentage: Math.max(0, Math.round((config.depositSubmission.gasSafetyMultiplier - 1) * 100)),
+    gasLimitBufferPercentage: Math.max(0, Math.round((config.gasSafetyMultiplier - 1) * 100)),
   };
-  if (config.depositSubmission.maxFeePerGas !== undefined) {
-    out.maxGwei = Number(config.depositSubmission.maxFeePerGas) / 1e9;
+  if (config.maxFeePerGas !== undefined) {
+    out.maxGwei = Number(config.maxFeePerGas) / 1e9;
   }
   return out;
 }
