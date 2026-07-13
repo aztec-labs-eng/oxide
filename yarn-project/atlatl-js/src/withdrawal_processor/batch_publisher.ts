@@ -20,6 +20,7 @@ export interface BatchPublisherOptions {
   l1TxUtils: L1TxUtils;
   defaultMinWithdrawalReward: bigint;
   defaultMinBatchReward: bigint;
+  maxRetries: number;
   onError?: (error: unknown) => void | Promise<void>;
   log?: Logger;
 }
@@ -44,9 +45,9 @@ export class BatchPublisher {
     this.publishQueue.start();
   }
 
-  addBatch(batch: CandidateWithdrawalJob[]): void {
+  addBatch(batch: CandidateWithdrawalJob[], reassess: () => Promise<boolean>): void {
     this.publishQueue
-      .put(() => this.publishBatch(batch))
+      .put(() => this.publishBatch(batch, reassess))
       .catch(error => {
         console.error('Error publishing batch', error);
       });
@@ -56,14 +57,15 @@ export class BatchPublisher {
     await this.publishQueue.cancel();
   }
 
-  private async publishBatch(batch: CandidateWithdrawalJob[]): Promise<void> {
+  private async publishBatch(batch: CandidateWithdrawalJob[], reassess: () => Promise<boolean>): Promise<void> {
     if (batch.length === 0) {
       return;
     }
 
     try {
-      if (await this.hasBatchExpired(batch)) {
-        throw new Error('Batch has expired');
+      if (await this.isBatchStale(batch)) {
+        this.log.warn('Skipping batch: some jobs are no longer candidates');
+        return;
       }
 
       const { l1Portal, subsidyManager } = batch[0].portal;
@@ -84,8 +86,12 @@ export class BatchPublisher {
         data = encodeFunctionData({ abi: PoolAbi, functionName: 'processWithdrawals', args });
       }
 
-      if (await this.hasBatchExpired(batch)) {
-        throw new Error('Batch has expired');
+      // Final economic gate: a batch can sit in the queue behind other portals' submissions long enough for
+      // the price to move, so re-check profitability against current prices just before spending gas. If it no
+      // longer clears, skip the send.
+      if (!(await reassess())) {
+        this.log.warn('Skipping batch: no longer profitable at submission time');
+        return;
       }
 
       await this.options.l1TxUtils.sendAndMonitorTransaction({ to: this.options.pool.address.toString(), data });
@@ -93,26 +99,34 @@ export class BatchPublisher {
       this.log.error(`Error publishing batch: ${error}`);
       await this.options.onError?.(error);
     } finally {
-      // Reconcile the batch against Outbox consumption. Withdrawals that actually consumed are done and
-      // deleted; the rest either were skipped (a per-op revert) or never landed, so reset them to
-      // 'discovered' to be rebuilt via `adaptor.buildProcessData`.
-      // TODO: Add a maximum number of retry attempts.
-      const consumed: CandidateWithdrawalJob[] = [];
+      // Reconcile the batch against Outbox consumption.
+      const toDelete: CandidateWithdrawalJob[] = [];
       const toRebuild: WithdrawalJob[] = [];
       for (const job of batch) {
+        // Withdrawals that actually consumed are done and deleted.
         if (await this.options.outbox.hasMessageBeenConsumedAtEpoch(job.tx.epochNumber, job.message.leafId)) {
-          consumed.push(job);
+          toDelete.push(job);
+          continue;
+        }
+        // The rest either were skipped (a per-op revert) or never landed. Mark them 'retrying' unless they have
+        // exhausted their retry budget.
+        const retries = job.retries + 1;
+        if (retries > this.options.maxRetries) {
+          const error = new Error(`Dropping job ${job.id} after ${job.retries} submission retries`);
+          this.log.error(error.message);
+          await this.options.onError?.(error);
+          toDelete.push(job);
         } else {
-          toRebuild.push({ ...job, status: 'discovered' });
+          toRebuild.push({ ...job, status: 'retrying', retries });
         }
       }
-      await this.options.store.deleteJobs(consumed);
+      await this.options.store.deleteJobs(toDelete);
       await this.options.store.updateJobs(toRebuild);
     }
   }
 
-  // Check that all jobs in the batch are still present in the store and haven't been removed (e.g., due to re-orgs).
-  private async hasBatchExpired(batch: CandidateWithdrawalJob[]): Promise<boolean> {
+  // A batch is stale if any of its jobs is no longer a candidate in the store (e.g. removed by a re-org).
+  private async isBatchStale(batch: CandidateWithdrawalJob[]): Promise<boolean> {
     const portal = batch[0].portal;
     const candidateJobs = await this.options.store.getJobs({ portal: portal.l1Portal, statuses: ['candidate'] });
     const candidateIds = new Set(candidateJobs.map(job => job.id));

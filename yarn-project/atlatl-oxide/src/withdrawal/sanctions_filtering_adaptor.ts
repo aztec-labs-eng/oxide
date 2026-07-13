@@ -15,16 +15,8 @@ export class SanctionsFilteringAdaptor implements PortalAdaptor {
     private readonly isCompliant: (address: EthAddress) => Promise<boolean>,
   ) {}
 
-  async decodeMessages(tx: ObservedTx, portal: PortalContext): Promise<DecodedMessage[]> {
-    const messages = await this.adaptor.decodeMessages(tx, portal);
-
-    const filtered = [];
-    for (const message of messages) {
-      if (await this.isCompliant(message.l1Recipient)) {
-        filtered.push(message);
-      }
-    }
-    return filtered;
+  decodeMessages(tx: ObservedTx, portal: PortalContext): DecodedMessage[] {
+    return this.adaptor.decodeMessages(tx, portal);
   }
 
   async buildProcessData(
@@ -32,6 +24,17 @@ export class SanctionsFilteringAdaptor implements PortalAdaptor {
     message: DecodedMessage,
     portalContext: PortalContext,
   ): Promise<BuildProcessDataResult> {
+    let compliant: boolean;
+    try {
+      compliant = await this.isCompliant(message.l1Recipient);
+    } catch (error: any) {
+      // A failed screening call (e.g. a network error) is transient — retry rather than drop the job.
+      return { status: 'retry', reason: `Sanctions screening failed: ${error.message}` };
+    }
+    // A non-compliant recipient errors out so the job is dropped.
+    if (!compliant) {
+      return { status: 'error', reason: `Recipient ${message.l1Recipient} failed sanctions screening` };
+    }
     return await this.adaptor.buildProcessData(tx, message, portalContext);
   }
 }

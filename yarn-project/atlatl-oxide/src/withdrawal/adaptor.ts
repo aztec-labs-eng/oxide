@@ -1,4 +1,5 @@
 import { RollupContract } from '@aztec/ethereum/contracts';
+import { createLogger } from '@aztec/foundation/log';
 import { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import { FrozenEvent, OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
@@ -23,6 +24,7 @@ import {
 import type { Hex, WatchContractEventReturnType } from 'viem';
 
 export class WithdrawalAdaptor implements PortalAdaptor {
+  private readonly log = createLogger('atlatl:withdrawal-adaptor');
   private unwatch?: WatchContractEventReturnType;
 
   private constructor(
@@ -73,7 +75,14 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     if (operationSelector === undefined) {
       return [];
     }
-    const withdrawals = extractWithdrawalMessages(tx.txEffect);
+    let withdrawals;
+    try {
+      withdrawals = extractWithdrawalMessages(tx.txEffect);
+    } catch (error) {
+      // A log carrying the withdrawal tag but a malformed payload can't be decoded. Ignore the tx.
+      this.log.warn(`Ignoring tx ${tx.txEffect.txHash}: failed to decode withdrawal messages: ${error}`);
+      return [];
+    }
     return withdrawals.map((withdrawal, withdrawalIndex) => ({
       operationSelector,
       content: getWithdrawContentHash(

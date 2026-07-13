@@ -1,0 +1,409 @@
+import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
+import { Fr } from '@aztec/foundation/curves/bn254';
+import { EthAddress } from '@aztec/foundation/eth-address';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { TxHash } from '@aztec/stdlib/tx';
+
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+
+import { PortalJobBuilder } from './portal_job_builder.js';
+import {
+  Binding,
+  BuildProcessDataResult,
+  DecodedMessage,
+  ObservedTx,
+  PortalConfig,
+  PortalContext,
+  ProvenWithdrawalJob,
+} from './types.js';
+import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
+
+// A node stub exposing only the methods `PortalJobBuilder` and `computeL2ToL1MembershipWitness` touch. By default it
+// reports a tip far ahead and returns the block/tx/epoch data for a single-message epoch, so a discovered job resolves
+// to a valid membership witness. Tests override individual methods to exercise the missing-witness path.
+function makeNode() {
+  return {
+    getProvenBlockNumber: jest.fn(() => Promise.resolve(BlockNumber(100))),
+    getTxReceipt: jest.fn(() => Promise.resolve({ epochNumber: EpochNumber(1), blockNumber: BlockNumber(10) })),
+    getBlock: jest.fn(() => Promise.resolve({ checkpointNumber: CheckpointNumber(5), indexWithinCheckpoint: 0 })),
+    getTxEffect: jest.fn(() => Promise.resolve({ txIndexInBlock: 0 })),
+    getCheckpointsDataForEpoch: jest.fn(() => Promise.resolve([{ checkpointNumber: CheckpointNumber(5) }])),
+    // Overridden per test once the discovered job's message hash is known.
+    getL2ToL1Messages: jest.fn((): Promise<Fr[][][][]> => Promise.resolve([[[[Fr.random()]]]])),
+  };
+}
+
+const MAX_RETRIES = 3;
+
+describe('PortalJobBuilder', () => {
+  let store: InMemoryWithdrawalJobStore;
+  let node: ReturnType<typeof makeNode>;
+  let context: PortalContext;
+  let binding: Binding;
+  let decoded: DecodedMessage[];
+  let buildResult: BuildProcessDataResult;
+  let decodeMessages: jest.Mock<(tx: ObservedTx, portal: PortalContext) => DecodedMessage[]>;
+  let buildProcessData: jest.Mock<(...args: any[]) => BuildProcessDataResult>;
+  let onError: jest.Mock<(error: unknown) => void>;
+  let builder: PortalJobBuilder;
+
+  const message = (withdrawalIndex: number): DecodedMessage => ({
+    content: Fr.random(),
+    operationSelector: '0x12345678',
+    l1Recipient: EthAddress.random(),
+    processorTip: 100n,
+    proverTip: 10n,
+    policyData: '0x',
+    withdrawalIndex,
+  });
+
+  const observedTx = (blockNumber: number): ObservedTx => ({
+    epochNumber: EpochNumber(1),
+    checkpointNumber: CheckpointNumber(1000),
+    blockNumber: BlockNumber(blockNumber),
+    txIndexInBlock: 0,
+    txEffect: { txHash: TxHash.random() } as any,
+  });
+
+  beforeEach(async () => {
+    store = new InMemoryWithdrawalJobStore();
+    node = makeNode();
+    context = {
+      l1Portal: EthAddress.random(),
+      l2Portal: await AztecAddress.random(),
+      token: EthAddress.random(),
+      subsidyManager: EthAddress.random(),
+    };
+    binding = { rollupVersion: new Fr(1), chainId: new Fr(1), epochDuration: 32 };
+    decoded = [message(0)];
+    buildResult = { status: 'success', processData: '0xabcd' };
+    decodeMessages = jest.fn(() => decoded);
+    buildProcessData = jest.fn(() => buildResult);
+    onError = jest.fn();
+
+    const portal: PortalConfig = {
+      context,
+      adaptor: {
+        decodeMessages: (tx, portalCtx) => decodeMessages(tx, portalCtx),
+        buildProcessData: (tx, msg, portalCtx) => buildProcessData(tx, msg, portalCtx),
+      },
+      subsidyModel: { quoteBatch: () => ({ subsidy: 0n }) },
+    };
+
+    builder = new PortalJobBuilder({
+      binding,
+      node: node as any,
+      portals: [portal],
+      store,
+      retryIntervalMs: 1_000_000,
+      maxRetries: MAX_RETRIES,
+      onError,
+    });
+    // Start only the internal serial queue, not the periodic retry loop: the queue-driven ops are what we test
+    // here, retry is exercised by calling processProven directly, and skipping the loop avoids both timing
+    // nondeterminism and a leaked long-interval sleep timer.
+    (builder as any).queue.start();
+  });
+
+  afterEach(async () => {
+    await builder.stop();
+  });
+
+  // Points the node at a single-message epoch so the job's message hash resolves to a valid witness.
+  const withValidWitnessFor = async () => {
+    const [job] = await store.getJobs();
+    node.getL2ToL1Messages.mockResolvedValue([[[[job.message.messageHash]]]]);
+  };
+
+  it('decodes observed txs into discovered jobs', async () => {
+    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+
+    const jobs = await store.getJobs();
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].status).toBe('discovered');
+    expect(jobs[0].message.operationSelector).toBe('0x12345678');
+    expect(jobs[0].message.messageHash).toBeDefined();
+  });
+
+  it('does not re-discover jobs for a block already processed', async () => {
+    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+
+    expect(await store.getJobs()).toHaveLength(1);
+  });
+
+  it('surfaces a duplicate-job error via onError without stopping the pipeline', async () => {
+    // Two decoded messages sharing a withdrawal index collide on the same job id within one add batch.
+    decoded = [message(0), message(0)];
+    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(await store.getJobs()).toHaveLength(0);
+
+    // The builder keeps working: a later, non-colliding discovery still lands.
+    decoded = [message(0)];
+    await builder.discoverJobs(BlockNumber(6), [observedTx(6)]);
+    expect(await store.getJobs()).toHaveLength(1);
+  });
+
+  it('deletes a discovered job when its membership witness cannot be found', async () => {
+    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    node.getTxReceipt.mockResolvedValue({ epochNumber: undefined, blockNumber: undefined } as any);
+
+    await builder.processProven({ toBlock: BlockNumber(100) });
+
+    expect(await store.getJobs()).toHaveLength(0);
+  });
+
+  it("promotes a discovered job to proven and applies buildProcessData's overrides", async () => {
+    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    await withValidWitnessFor();
+    buildResult = {
+      status: 'success',
+      processData: '0xabcd',
+      operationSelector: '0xdeadbeef',
+      rewardCheckpointNumber: CheckpointNumber(5),
+    };
+
+    await builder.processProven({ toBlock: BlockNumber(100) });
+
+    const [job] = (await store.getJobs()) as ProvenWithdrawalJob[];
+    expect(job.status).toBe('proven');
+    expect(job.processData).toBe('0xabcd');
+    expect(job.message.operationSelector).toBe('0xdeadbeef');
+    expect(job.message.rewardCheckpointNumber).toBe(5);
+    expect(job.message.membershipWitness).toBeDefined();
+    expect(job.message.leafId).toBeDefined();
+  });
+
+  it('deletes a discovered job when buildProcessData returns an error', async () => {
+    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    await withValidWitnessFor();
+    buildResult = { status: 'error', reason: 'non-compliant' };
+
+    await builder.processProven({ toBlock: BlockNumber(100) });
+
+    expect(await store.getJobs()).toHaveLength(0);
+  });
+
+  it('isolates a failing job in a batch: the other still builds and the pipeline survives', async () => {
+    // First job is provable: its message hash is the only one present in the epoch.
+    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    const [good] = await store.getJobs();
+    node.getL2ToL1Messages.mockResolvedValue([[[[good.message.messageHash]]]]);
+
+    // Second job's message is absent from the epoch, so its witness computation throws mid-batch.
+    decoded = [message(0)];
+    await builder.discoverJobs(BlockNumber(6), [observedTx(6)]);
+
+    await builder.processProven({ toBlock: BlockNumber(100) });
+
+    const jobs = await store.getJobs();
+    expect(jobs).toHaveLength(2);
+    expect(jobs.find(j => j.tx.blockNumber === 5)?.status).toBe('proven');
+    expect(jobs.find(j => j.tx.blockNumber === 6)?.status).toBe('discovered');
+  });
+
+  it('keeps a discovered job for retry when buildProcessData returns retry', async () => {
+    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    await withValidWitnessFor();
+    buildResult = { status: 'retry', reason: 'transient' };
+
+    await builder.processProven({ toBlock: BlockNumber(100) });
+
+    const jobs = await store.getJobs();
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].status).toBe('discovered');
+  });
+
+  it('retries a job that asked for a retry and promotes it once the retry succeeds', async () => {
+    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    await withValidWitnessFor();
+    buildResult = { status: 'retry', reason: 'transient' };
+
+    // First pass: the build asks for a retry, so the job is kept as discovered.
+    await builder.processDiscovered();
+    expect((await store.getJobs())[0].status).toBe('discovered');
+
+    // The transient condition clears; the retry pass (the entry point the periodic loop uses) promotes it.
+    buildResult = { status: 'success', processData: '0xabcd' };
+    await builder.processDiscovered();
+    expect((await store.getJobs())[0].status).toBe('proven');
+  });
+
+  it('drops a job that keeps requesting a retry once it exhausts its retry budget', async () => {
+    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    await withValidWitnessFor();
+    buildResult = { status: 'retry', reason: 'still not ready' };
+
+    // It survives up to maxRetries re-processing passes...
+    for (let i = 0; i < MAX_RETRIES; i++) {
+      await builder.processDiscovered();
+      expect((await store.getJobs())[0].status).toBe('discovered');
+    }
+    // ...then the pass that would exceed the budget drops it and alerts the caller.
+    await builder.processDiscovered();
+    expect(await store.getJobs()).toHaveLength(0);
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry a job that failed with a terminal error', async () => {
+    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    await withValidWitnessFor();
+    buildResult = { status: 'error', reason: 'non-compliant' };
+
+    await builder.processDiscovered();
+    expect(await store.getJobs()).toHaveLength(0);
+
+    // Even if a build would now succeed, the job was deleted and is never reconsidered.
+    buildResult = { status: 'success', processData: '0xabcd' };
+    await builder.processDiscovered();
+    expect(await store.getJobs()).toHaveLength(0);
+  });
+
+  it('rebuilds a retrying job from scratch rather than reusing its prior processData', async () => {
+    // Seed a retrying job carrying stale processData from an earlier attempt.
+    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    const [discovered] = await store.getJobs();
+    await withValidWitnessFor();
+    await store.updateJobs([
+      {
+        ...discovered,
+        status: 'retrying',
+        processData: '0xstale',
+        message: {
+          ...discovered.message,
+          leafId: 1n,
+          membershipWitness: { leafIndex: 0n, siblingPath: { pathSize: 10 } },
+        },
+      } as any,
+    ]);
+    buildResult = { status: 'success', processData: '0xfresh' };
+
+    await builder.processProven({ toBlock: BlockNumber(100) });
+
+    const [job] = (await store.getJobs()) as ProvenWithdrawalJob[];
+    expect(job.status).toBe('proven');
+    // The stale processData was not reused — the adaptor rebuilt it.
+    expect(job.processData).toBe('0xfresh');
+  });
+
+  it('prunes jobs above the pruned block and keeps those at or below it', async () => {
+    await builder.discoverJobs(BlockNumber(5), [observedTx(5)]);
+    await builder.discoverJobs(BlockNumber(10), [observedTx(10)]);
+
+    await builder.processPruned(BlockNumber(7));
+
+    const jobs = await store.getJobs();
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].tx.blockNumber).toBe(5);
+  });
+
+  it('coalesces concurrent processProven triggers onto a single run', async () => {
+    const runSpy = jest.spyOn(builder as any, 'runProcessProven');
+
+    await Promise.all([
+      builder.processProven({ toBlock: BlockNumber(100) }),
+      builder.processProven({ toBlock: BlockNumber(100) }),
+    ]);
+
+    expect(runSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not let the retry loop start a second processProven while one triggered elsewhere is in flight', async () => {
+    // A dedicated builder so we can run the real retry loop (the shared setup starts only the queue). A short
+    // interval keeps the leaked foundation sleep timer brief on stop.
+    const local = new PortalJobBuilder({
+      binding,
+      node: node as any,
+      portals: [
+        {
+          context,
+          adaptor: { decodeMessages: () => [], buildProcessData: () => buildResult },
+          subsidyModel: { quoteBatch: () => ({ subsidy: 0n }) },
+        },
+      ],
+      store,
+      retryIntervalMs: 500,
+      maxRetries: MAX_RETRIES,
+      onError,
+    });
+
+    // Gate the underlying run so the first processProven stays in flight.
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const runSpy = jest.spyOn(local as any, 'runProcessProven').mockReturnValue(gate);
+
+    // Another source kicks off processProven; it blocks on the gate.
+    const external = local.processProven({ toBlock: BlockNumber(100) });
+
+    // Start the real retry loop: its immediate fire (and any fire while the run is gated) must coalesce onto the
+    // in-flight run rather than starting a second one.
+    local.start();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(runSpy).toHaveBeenCalledTimes(1);
+
+    // Once the in-flight run finishes, the loop is sleeping its interval, so it does not immediately re-run.
+    release();
+    await external;
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(runSpy).toHaveBeenCalledTimes(1);
+
+    await local.stop();
+  });
+
+  it('times the retry interval from when the in-flight run ended, not from when the loop called processProven', async () => {
+    const interval = 100;
+    const local = new PortalJobBuilder({
+      binding,
+      node: node as any,
+      portals: [
+        {
+          context,
+          adaptor: { decodeMessages: () => [], buildProcessData: () => buildResult },
+          subsidyModel: { quoteBatch: () => ({ subsidy: 0n }) },
+        },
+      ],
+      store,
+      retryIntervalMs: interval,
+      maxRetries: MAX_RETRIES,
+      onError,
+    });
+
+    const callTimes: number[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    let firstCall = true;
+    jest.spyOn(local as any, 'runProcessProven').mockImplementation(() => {
+      callTimes.push(Date.now());
+      if (firstCall) {
+        firstCall = false;
+        return gate; // the externally-triggered run stays in flight until released
+      }
+      return Promise.resolve();
+    });
+
+    // Another source starts the run; the loop's fires must coalesce onto it while it is gated.
+    const external = local.processProven({ toBlock: BlockNumber(100) });
+    local.start();
+
+    // Hold the run well past the interval. The loop is blocked inside `await fn()`, so no second run starts even
+    // though far more than `interval` has elapsed since the loop first called processProven.
+    await new Promise(resolve => setTimeout(resolve, interval * 3.5));
+    const releaseTime = Date.now();
+    expect(callTimes.filter(t => t < releaseTime)).toHaveLength(1);
+
+    release();
+    await external;
+
+    // The next run lands about one interval after the in-flight run ended, not immediately.
+    await new Promise(resolve => setTimeout(resolve, interval * 2.5));
+    await local.stop();
+
+    expect(callTimes[1]).toBeGreaterThanOrEqual(releaseTime + interval / 2);
+  });
+});
