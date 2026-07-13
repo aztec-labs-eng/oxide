@@ -138,7 +138,7 @@ Watchers are running promises. They maintain chain cursors and persist the minim
 
 The submitter controls access to the L1 signer. It pulls pending work, revalidates it against current chain state, simulates the exact transaction, signs locally or through a remote signer, broadcasts, and records the result.
 
-Submission can be disabled without stopping the relayer (`DISABLE_SUBMISSION`). When submission is disabled, the relayer keeps doing read-only work (watching logs, updating cursors, creating pending work, checking profitability, and simulating transactions) but must not sign or broadcast L1 transactions.
+Submission can be disabled without stopping the relayer (`DISABLE_SUBMISSION`). When submission is disabled, watchers keep running — logs are watched, cursors advanced, and pending work recorded — but the submitter does not run at all, so no gas estimation, profitability check, or signing happens. Withdrawals mode requires submission and does not start when it is disabled.
 
 Submitter uses L1TxUtils for nonce management which allows a single EOA to send multiple TXs in the same L1 slot.
 

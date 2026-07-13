@@ -1,4 +1,3 @@
-import { MULTI_CALL_3_ADDRESS } from '@aztec/ethereum/contracts';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
 import type { PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
@@ -15,11 +14,9 @@ export type SignerBackend = (typeof SIGNER_BACKENDS)[number];
 export const RESOLVER_SCOPES = ['all', 'allowlist'] as const;
 export type ResolverScope = (typeof RESOLVER_SCOPES)[number];
 
-/** Canonical Multicall3 deployment; batches the deploy+sweep into one atomic L1 tx. */
-export const DEFAULT_MULTICALL3_ADDRESS = MULTI_CALL_3_ADDRESS;
-
 /**
- * Operator-local policy for submitting deposit sweeps.
+ * Operator-local policy for submitting deposit sweeps. Only meaningful (and only present on `RunConfig`) when
+ * the deposits mode is enabled and submission is not disabled.
  *
  * Sweep reward is the sender-funded deposit fee plus any deposit subsidy, paid in the portal token.
  * Profit is evaluated in the price oracle's common quote currency.
@@ -32,18 +29,8 @@ export interface DepositSubmissionConfig {
   rewardReceiver?: EthAddress;
   /** Minimum acceptable profit in the price oracle's common quote currency. */
   minProfit: bigint;
-  /** Multiplier applied to the simulated gas estimate before submission. */
-  gasSafetyMultiplier: number;
-  /** Optional ceiling on `maxFeePerGas` (wei); sweeps above it are deferred. */
-  maxFeePerGas?: bigint;
-  /** Submit sweeps and withdrawal batches even when unprofitable. */
-  allowUnprofitable: boolean;
-  /** Multicall3 address used for the atomic deploy+sweep. */
-  multicall3Address: EthAddress;
   /** Backoff before re-checking a deferred target. */
   retryBackoffMs: number;
-  /** Max submission attempts before a target is parked. */
-  maxAttempts: number;
 }
 
 /**
@@ -68,7 +55,14 @@ export interface RunConfig {
   /** Interval between deposit relayer poll cycles (SIPA sync, deposit discovery, sweep submission). */
   depositPollIntervalMs: number;
   disableSubmission: boolean;
-  depositSubmission: DepositSubmissionConfig;
+  /** Multiplier applied to the simulated gas estimate before submission (deposits and withdrawals). */
+  gasSafetyMultiplier: number;
+  /** Optional ceiling on `maxFeePerGas` (wei); submissions above it are deferred (deposits and withdrawals). */
+  maxFeePerGas?: bigint;
+  /** Submit sweeps and withdrawal batches even when unprofitable. */
+  allowUnprofitable: boolean;
+  /** Present only when the deposits mode is enabled and submission is not disabled. */
+  depositSubmission?: DepositSubmissionConfig;
   withdrawalSubsidyManager?: EthAddress;
   proverRewardRecipient?: EthAddress;
   sanctionsScreening?: PredicateScreenerConfig;
@@ -119,9 +113,7 @@ export interface CommanderRunOptions {
   gasSafetyMultiplier?: number;
   maxFeePerGas?: string;
   allowUnprofitable?: boolean;
-  multicall3?: string;
   sweepRetryBackoffMs?: number;
-  sweepMaxAttempts?: number;
   predicateApiKey?: string;
   predicateVerificationHash?: string;
   predicateChain?: string;
