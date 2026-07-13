@@ -130,9 +130,8 @@ export async function buildFrozenNotesRefundProof(
     }),
   );
 
-  const archiveAnchorBlockHash = await args.archive.witnessReferenceBlock.hash();
   const anchorBlockHashMembershipWitness = await args.node.getBlockHashMembershipWitness(
-    archiveAnchorBlockHash,
+    args.archive.witnessReferenceBlockNumber,
     anchorBlockHash,
   );
   if (!anchorBlockHashMembershipWitness) {

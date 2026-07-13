@@ -187,7 +187,7 @@ export class Portal {
    * is committed on L1 — otherwise the outbox witness lookup spins until it times out.
    */
   async completeWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
-    const archiveRoot = await this.rollupSetup.ensureArchiveRootForReceipt(initiation.receipt);
+    const archiveRoot = await this.rollupSetup.getArchiveRootForReceipt(initiation.receipt);
     await l1Ops.withdraw(this.l1Ctx(), { initiation, archiveRoot, withdrawalIndex }, { waitForReceipt: true });
   }
 
@@ -199,7 +199,7 @@ export class Portal {
    */
   async completeWithdrawPublished(burnTxHash: TxHash, withdrawalIndex: number): Promise<void> {
     const burnReceipt = await this.rollupSetup.context.aztecNode.getTxReceipt(burnTxHash);
-    const archiveRoot = await this.rollupSetup.ensureArchiveRootForReceipt(burnReceipt);
+    const archiveRoot = await this.rollupSetup.getArchiveRootForReceipt(burnReceipt);
     await l1Ops.withdrawPublished(
       this.l1Ctx(),
       { txHash: burnTxHash, archiveRoot, withdrawalIndex },
@@ -229,28 +229,11 @@ export class Portal {
    * Read the frozen archive from the portal as a full `ArchiveRef` — it's the rollup's current
    * proven checkpoint at freeze time and what `refundFrozenNotes` will verify against. Used by
    * the refund test that drives `buildFrozenNotesRefundProof` directly; the regular portal helpers
-   * only need the root and route through `ensureFreezeArchiveResolvable` instead.
+   * only need the root.
    */
   async getFrozenArchive(): Promise<ArchiveRef> {
-    const frozenArchiveRoot = await this.ensureFreezeArchiveResolvable();
-    return await resolveArchive(this.rollupSetup.context.aztecNode, frozenArchiveRoot);
-  }
-
-  /**
-   * Nudge the test sequencer until the freeze archive's witness-reference block is on chain, then
-   * return the freeze archive root. Required before any `l1Ops.refundWithdrawal` /
-   * `refundFrozenNotes` call in this fixture — those APIs read the freeze archive root directly
-   * from the portal and resolve it once internally, which fails in this test env if no block has
-   * been produced after the freeze checkpoint.
-   */
-  async ensureFreezeArchiveResolvable(): Promise<Fr> {
     const frozenArchiveRoot = await this.getFrozenArchiveRoot();
-    const freezeEndBlock = await this.rollupSetup.context.aztecNode.getBlockByArchive(frozenArchiveRoot);
-    if (!freezeEndBlock) {
-      throw new Error(`No L2 block matches the freeze archive ${frozenArchiveRoot}`);
-    }
-    await this.rollupSetup.ensureArchiveForBlock(freezeEndBlock.number);
-    return frozenArchiveRoot;
+    return await resolveArchive(this.rollupSetup.context.aztecNode, frozenArchiveRoot);
   }
 
   /**
@@ -258,15 +241,12 @@ export class Portal {
    * the burn block has been proven (caller is responsible for `rollupSetup.waitForReceiptProven`
    * BEFORE freezing — otherwise the freeze archive won't include the burn). Signs a frozen-withdrawal
    * finalization against the freeze archive and submits OxidePortal.refundWithdrawal.
-   * `l1Ops.refundWithdrawal` reads the freeze archive root directly from the portal; this
-   * helper only nudges the sequencer so its `resolveArchive` succeeds.
    */
   async completeFrozenWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
     // The outbox membership witness l1Ops.refundWithdrawal looks up is only available
     // once the burn epoch is proven (which must have happened BEFORE the freeze so the freeze
     // archive includes the burn).
     await this.rollupSetup.assertReceiptProven(initiation.receipt);
-    await this.ensureFreezeArchiveResolvable();
 
     await l1Ops.refundWithdrawal(this.l1Ctx(), { initiation, withdrawalIndex }, { waitForReceipt: true });
   }
@@ -277,7 +257,6 @@ export class Portal {
     notesToRefund: NullificationEffectData[];
     processorTip?: bigint;
   }): Promise<void> {
-    await this.ensureFreezeArchiveResolvable();
     await l1Ops.refundFrozenNotes(
       this.l1Ctx(),
       {
@@ -304,7 +283,6 @@ export class Portal {
     messageKey: Fr;
     messageLeafIndex: bigint;
   }): Promise<void> {
-    await this.ensureFreezeArchiveResolvable();
     const recipient = await this.getFundedAccountsCompleteAddressAndTsk(args.l2Recipient);
     await l1Ops.refundFrozenDeposit(
       this.l1Ctx(),
@@ -325,7 +303,6 @@ export class Portal {
     l2Recipient: AztecAddress;
     messageLeafIndex: bigint;
   }): Promise<void> {
-    await this.ensureFreezeArchiveResolvable();
     const recipient = await this.getFundedAccountsCompleteAddressAndTsk(args.l2Recipient);
     const inbox = this.inboxContract();
     const inboxSiblingPath = await buildInboxSiblingPath(inbox, args.messageLeafIndex);
@@ -350,7 +327,6 @@ export class Portal {
     notesToRefund: NullificationEffectData[];
     processorTip: bigint;
   }): Promise<void> {
-    await this.ensureFreezeArchiveResolvable();
     const request = await buildProcessRefundFrozenNotesRequest(this.l1Ctx(), {
       ...args,
       resolveSpendMetadata: this.resolveSpendMetadata,
@@ -376,7 +352,6 @@ export class Portal {
     messageKey: Fr;
     messageLeafIndex: bigint;
   }): Promise<void> {
-    await this.ensureFreezeArchiveResolvable();
     const recipient = await this.getFundedAccountsCompleteAddressAndTsk(args.l2Recipient);
     const request = await buildProcessRefundFrozenDepositRequest(this.l1Ctx(), {
       ...args,
@@ -403,7 +378,6 @@ export class Portal {
     l2Recipient: AztecAddress;
     messageLeafIndex: bigint;
   }): Promise<void> {
-    await this.ensureFreezeArchiveResolvable();
     const recipient = await this.getFundedAccountsCompleteAddressAndTsk(args.l2Recipient);
     const inboxSiblingPath = await buildInboxSiblingPath(this.inboxContract(), args.messageLeafIndex);
     const request = await buildProcessRefundUnprocessedDepositRequest(this.l1Ctx(), {

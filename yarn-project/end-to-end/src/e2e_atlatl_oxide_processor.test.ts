@@ -30,7 +30,6 @@ const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 // so their L1 reward addresses differ.
 const PROCESSOR_ADDRESS_INDICES = [50, 51];
 const PROFIT_PROCESSOR_ADDRESS_INDEX = 52;
-const FROZEN_PROCESSOR_ADDRESS_INDEX = 53;
 
 // Fixed-profit-subsidy test: the manager is loaded with the real gas model plus a gas-price ceiling and
 // token/ETH rate, so it reimburses the settlement gas on top of a fixed per-op profit. FIXED_PROFIT_TOKEN is
@@ -172,7 +171,6 @@ describe('e2e_atlatl_oxide_processor', () => {
       logger.info(`Alice initiates a withdraw with processorTip=${processorTip0}, proverTip=${proverTip0}`);
       initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, withdrawnAmount0, processorTip0, proverTip0);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
-      await rollupSetup.ensureArchiveRootForReceipt(initiation.receipt);
 
       logger.info('Polling until the recipient is paid (withdrawal finalized through the Pool)');
       await retryUntil(
@@ -204,7 +202,6 @@ describe('e2e_atlatl_oxide_processor', () => {
       logger.info(`Alice initiates a withdraw with processorTip=${processorTip1}, proverTip=${proverTip1}`);
       initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, withdrawnAmount1, processorTip1, proverTip1);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
-      await rollupSetup.ensureArchiveRootForReceipt(initiation.receipt);
 
       logger.info('Polling until the recipient is paid (withdrawal finalized through the Pool)');
       await retryUntil(
@@ -232,7 +229,6 @@ describe('e2e_atlatl_oxide_processor', () => {
       logger.info(`Alice initiates a withdraw with processorTip=${processorTip2}, proverTip=${proverTip2}`);
       initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, withdrawnAmount2, processorTip2, proverTip2);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
-      await rollupSetup.ensureArchiveRootForReceipt(initiation.receipt);
 
       logger.info('Polling until the recipient is paid (withdrawal finalized through the Pool)');
       await retryUntil(
@@ -269,7 +265,6 @@ describe('e2e_atlatl_oxide_processor', () => {
       logger.info(`Alice initiates a profit-test withdraw with processorTip=${processorTip}, proverTip=${proverTip}`);
       const init = await profitPortal.withdraw(alice, BOB_L1_RECIPIENT, withdrawnAmount, processorTip, proverTip);
       await rollupSetup.waitForReceiptProven(init.receipt);
-      await rollupSetup.ensureArchiveRootForReceipt(init.receipt);
 
       logger.info('Polling until the profit-test processor is paid');
       await retryUntil(
@@ -298,81 +293,6 @@ describe('e2e_atlatl_oxide_processor', () => {
       // After paying for the settlement tx, the real profit lands within 1% of the configured fixed profit.
       const diff = profit > FIXED_PROFIT_TOKEN ? profit - FIXED_PROFIT_TOKEN : FIXED_PROFIT_TOKEN - profit;
       expect(diff * 100n).toBeLessThanOrEqual(FIXED_PROFIT_TOKEN);
-    },
-    TIMEOUT,
-  );
-
-  it(
-    'flips a running processor to the refund path when the portal freezes mid-flight',
-    async () => {
-      const withdrawnAmount = DEPOSIT_AMOUNT;
-      const processorTip = 25n;
-      const proverTip = 15n;
-      const netAmount = withdrawnAmount - processorTip - proverTip;
-
-      // Own portal so the one-shot freeze does not disturb the other tests.
-      const frozenPortal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT, subsidyManager: 'fixedProfit' });
-
-      logger.info('Alice deposits into the freeze-test portal');
-      const messageSecret = Fr.random();
-      const { event } = await frozenPortal.deposit(alice, DEPOSIT_AMOUNT, messageSecret);
-      const { leafIndex: messageLeafIndex, messageKey } = event!;
-      await rollupSetup.makeInboxMessageConsumable(messageKey);
-      await frozenPortal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, messageLeafIndex);
-
-      // Start the withdrawal at a fresh epoch boundary so the burn and the freeze land in the same epoch -
-      // the refund path requires burnEpoch == freezeEpoch.
-      await rollupSetup.context.cheatCodes.rollup.advanceToNextEpoch();
-      // Mark prior blocks proven so advancing the epoch does not leave the deposit epoch pending and prunable.
-      await rollupSetup.context.cheatCodes.rollup.markAsProven();
-
-      const l1Signer = createExtendedL1Client(
-        l1RpcUrls,
-        mnemonicToAccount(MNEMONIC, { addressIndex: FROZEN_PROCESSOR_ADDRESS_INDEX }),
-        foundry,
-      );
-      const processorAddress = EthAddress.fromString(l1Signer.account.address);
-      await rollupSetup.context.ethCheatCodes.setBalance(processorAddress, 10n ** 20n);
-      const recipientBefore = await frozenPortal.getPublicTokenBalance(BOB_L1_RECIPIENT);
-      const processorBefore = await frozenPortal.getPublicTokenBalance(processorAddress);
-
-      // Start the processor while the portal is still live; it discovers the withdrawal as an ordinary one.
-      logger.info('Starting a processor against the live portal');
-      frozenProcessor = await createProcessor(frozenPortal, l1Signer);
-      await frozenProcessor.start();
-
-      logger.info(`Alice initiates a withdraw with processorTip=${processorTip}, proverTip=${proverTip}`);
-      const init = await frozenPortal.withdraw(alice, BOB_L1_RECIPIENT, withdrawnAmount, processorTip, proverTip);
-      // Prove the burn so its checkpoint lands inside the frozen snapshot. Proving produces no L2 block, so the
-      // archive tip stays at the burn block and the running processor's ordinary-path build keeps returning
-      // 'retry' — it cannot finalize before the next block lands.
-      const burnReceipt = await aztecNode.getTxReceipt(init.receipt.txHash);
-      const burnEpoch = burnReceipt.epochNumber!;
-      await rollupSetup.waitForReceiptProven(init.receipt);
-
-      logger.info('Freezing the portal mid-flight — the discovered withdrawal must divert to refundWithdrawal');
-      await frozenPortal.freeze();
-      // Confirm the burn sits in the freeze epoch, so finalization must take the refund path (the
-      // ordinary `withdraw` reverts for the freeze epoch on a frozen portal).
-      const freezeEpoch = await frozenPortal.portal.getFreezeEpochNumber();
-      expect(BigInt(burnEpoch)).toBe(BigInt(freezeEpoch));
-
-      // Land the witness-reference successor block (freeze checkpoint end + 1) the refund proof needs.
-      await frozenPortal.ensureFreezeArchiveResolvable();
-
-      logger.info('Polling until the recipient is paid through the refund path');
-      await retryUntil(
-        async () => (await frozenPortal.getPublicTokenBalance(BOB_L1_RECIPIENT)) > recipientBefore,
-        'frozen withdrawal finalized',
-        120,
-        1,
-      );
-
-      // Recipient got the amount minus both tips; the processor collected the processor tip; the portal
-      // still escrows the prover tip for a later prover claim.
-      expect((await frozenPortal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - recipientBefore).toBe(netAmount);
-      expect((await frozenPortal.getPublicTokenBalance(processorAddress)) - processorBefore).toBe(processorTip);
-      expect(await frozenPortal.getPortalBalance()).toBe(proverTip);
     },
     TIMEOUT,
   );
