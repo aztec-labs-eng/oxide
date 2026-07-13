@@ -32,16 +32,6 @@ ENV_NAME=prod infra/scripts/seed-secrets.sh
 
 For prod, fill only: deployer EOA key, mainnet RPC URL (with API key), Etherscan key (for contract verification) — leave the Pimlico/paymaster/bundler and resolver-L2-account prompts blank (prod deploys no ERC-4337 stack and runs no first-party resolver service). The domain-owner / record-owner / circuit keys were already written by `seed_env_keys`.
 
-
-Then set the expected resolver URL in SSM (populate RESOLVER_URL):
-
-```bash
-aws ssm put-parameter --name /oxide/prod/shared/resolver-service-url --type String \
-  --value https://<RESOLVER_URL>
-```
-
-The record owner can later change the URL itself via `updateResolverURL`.
-
 ## 3. Shared L1 — CertManager + NitroValidator
 
 ```bash
