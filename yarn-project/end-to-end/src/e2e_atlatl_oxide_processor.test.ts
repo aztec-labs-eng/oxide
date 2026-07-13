@@ -96,9 +96,9 @@ describe('e2e_atlatl_oxide_processor', () => {
     factory = new PortalFactory(rollupSetup);
     [alice] = rollupSetup.context.accounts;
 
-    // Tip test: an unconfigured fixed-profit manager (quotes no subsidy), so a processor's reward is exactly
+    // Tip test: an unconfigured withdrawal subsidy manager (quotes no subsidy), so a processor's reward is exactly
     // the tip.
-    portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT, subsidyManager: 'fixedProfit' });
+    portal = await factory.deployPortal({ mintAmount: DEPOSIT_AMOUNT, subsidyManager: 'withdrawal' });
 
     // Two independent processors, each with its own funded L1 reward address.
     const l1Signers = PROCESSOR_ADDRESS_INDICES.map(addressIndex =>
@@ -116,11 +116,11 @@ describe('e2e_atlatl_oxide_processor', () => {
     }
     await Promise.all(processors.map(p => p.start()));
 
-    // Profit test: a fixed-profit manager that reimburses gas on top of FIXED_PROFIT_TOKEN, on its own portal
+    // Profit test: a withdrawal subsidy manager that reimburses gas on top of FIXED_PROFIT_TOKEN, on its own portal
     // with a single processor.
     profitPortal = await factory.deployPortal({
       mintAmount: DEPOSIT_AMOUNT,
-      subsidyManager: 'fixedProfit',
+      subsidyManager: 'withdrawal',
       fixedProfitToken: FIXED_PROFIT_TOKEN,
       maxSubsidyToken: MAX_SUBSIDY_TOKEN,
       subsidyBudget: SUBSIDY_BUDGET,

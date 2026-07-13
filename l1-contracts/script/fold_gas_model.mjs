@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Folds the three raw measured slices in `generated/` into the single simplified gas model the on-chain
-// `OxideExitFixedProfitSubsidyManager` consumes (`config/oxide_subsidy_gas_model.json`).
+// `WithdrawalSubsidyManager` consumes (`config/oxide_subsidy_gas_model.json`).
 //
 //   node script/fold_gas_model.mjs [inDir] [outFile]
-//     inDir   default: generated/   (raw {pool,oxide_portal,fixed_profit}_gas_model.json from measure_gas_models.mjs)
+//     inDir   default: generated/   (raw {pool,oxide_portal,withdrawal_subsidy}_gas_model.json from measure_gas_models.mjs)
 //     outFile default: config/oxide_subsidy_gas_model.json
 //
 // The manager's quote is fully static — no pathLength, frozen-note count, or balanceOf branches. This step
@@ -35,7 +35,7 @@ const read = name => {
 };
 const pool = read('pool_gas_model.json');
 const portal = read('oxide_portal_gas_model.json');
-const fp = read('fixed_profit_gas_model.json');
+const fp = read('withdrawal_subsidy_gas_model.json');
 
 // Membership walks folded into each op at PATH_LEN steps; which ops consume an Outbox message.
 const PATH_WALKS = {

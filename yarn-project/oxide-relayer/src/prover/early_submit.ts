@@ -30,7 +30,7 @@ export async function startEarlyProofPublisher(
   const poolAddress = await portalContract.getPool();
   const priceOracle = createPriceOracle(l1TxUtils.client, config.depositSubmission.gasSafetyMultiplier);
 
-  const publisher = await ProfitablePartialEpochPublisher.createWithFixedProfitSubsidyManager({
+  const publisher = await ProfitablePartialEpochPublisher.createWithWithdrawalSubsidyManager({
     nodeUrl: config.aztecNodeUrl,
     proverNodeUrl: config.proverNodeUrl,
     l1Client: l1TxUtils.client,

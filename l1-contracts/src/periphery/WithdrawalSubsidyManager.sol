@@ -13,7 +13,7 @@ import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 /**
- * @title OxideExitFixedProfitSubsidyManager
+ * @title WithdrawalSubsidyManager
  * @notice Subsidy policy that targets a fixed token profit per operation on top of the batch's gas cost.
  *
  *         The subsidy is computed as:
@@ -35,7 +35,7 @@ import {Errors} from "@periphery/Errors.sol";
  *           per rail: fixedProfitToken, maxSubsidyToken
  *           global: gasPriceCeilingWei, maxPriorityFeeWei
  */
-contract OxideExitFixedProfitSubsidyManager is ISubsidyManager, Ownable {
+contract WithdrawalSubsidyManager is ISubsidyManager, Ownable {
   using SafeERC20 for IERC20;
 
   /// @notice Selector-specific subsidy economics: the fixed token profit target and per-op subsidy cap.
@@ -118,7 +118,7 @@ contract OxideExitFixedProfitSubsidyManager is ISubsidyManager, Ownable {
   event PricingSet(Pricing pricing);
 
   constructor(address _owner, address _portal, AggregatorV3Interface _priceFeed) Ownable(_owner) {
-    require(address(_priceFeed).code.length > 0, Errors.OxideExitFixedProfitSubsidyManager__FeedWithoutCode());
+    require(address(_priceFeed).code.length > 0, Errors.WithdrawalSubsidyManager__FeedWithoutCode());
     ITippedPortal portal = ITippedPortal(_portal);
     PORTAL = _portal;
     POOL = portal.POOL();
@@ -194,13 +194,13 @@ contract OxideExitFixedProfitSubsidyManager is ISubsidyManager, Ownable {
     // Only the strict `processProverClaims` entrypoint is subsidized; requests using the best-effort
     // `AllowingSkip` path are rejected. The best-effort path is mainly used by provers who did not
     // complete the first-prover-registration flow, which is encouraged.
-    require(!_allowingSkip, Errors.OxideExitFixedProfitSubsidyManager__ProverAllowingSkipUnsupported());
+    require(!_allowingSkip, Errors.WithdrawalSubsidyManager__ProverAllowingSkipUnsupported());
     return _quoteBatch(_portal, $gasModel.prover, $proverOpGas, $proverConfig, _contexts);
   }
 
   function release(IERC20 _token, uint256 _amount, address _to) external override {
-    require(msg.sender == POOL, Errors.OxideExitFixedProfitSubsidyManager__UnauthorizedPool());
-    require(address(_token) == address(TOKEN), Errors.OxideExitFixedProfitSubsidyManager__WrongToken());
+    require(msg.sender == POOL, Errors.WithdrawalSubsidyManager__UnauthorizedPool());
+    require(address(_token) == address(TOKEN), Errors.WithdrawalSubsidyManager__WrongToken());
     _token.safeTransfer(_to, _amount);
   }
 
@@ -211,7 +211,7 @@ contract OxideExitFixedProfitSubsidyManager is ISubsidyManager, Ownable {
     mapping(bytes4 => OperationConfig) storage _configs,
     ITippedPortal.RewardContext[] memory _contexts
   ) internal view returns (uint256) {
-    require(_portal == PORTAL, Errors.OxideExitFixedProfitSubsidyManager__WrongPortal());
+    require(_portal == PORTAL, Errors.WithdrawalSubsidyManager__WrongPortal());
 
     uint256 totalGas = _rail.batchBaseGas;
     uint256 totalTip = 0;
