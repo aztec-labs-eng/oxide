@@ -1,8 +1,10 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
+import type { ViemClient } from '@aztec/ethereum/types';
 import type { TxReceipt } from '@aztec/stdlib/tx';
 
+import { PoolContract } from '@oxide/l1-contracts';
 import {
   buildProcessRefundWithdrawalRequest,
   buildProcessWithdrawalRequest,
@@ -12,6 +14,7 @@ import {
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 
 import { jest } from '@jest/globals';
+import { createWalletClient, custom, publicActions } from 'viem';
 
 import { Portal } from './test_utils/portal.js';
 import { PortalFactory } from './test_utils/portal_factory.js';
@@ -46,6 +49,21 @@ describe('e2e_tipped_withdrawal', () => {
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());
+
+  /** Pool wrapper whose transactions are sent from `prover` (impersonated on anvil) — the Pool
+   *  pays prover-claim rewards to the sender and checks its proof-submission eligibility. */
+  async function poolAsProver(pool: PoolContract, prover: EthAddress): Promise<PoolContract> {
+    const { cheatCodes, deployL1ContractsValues } = rollupSetup.context;
+    await cheatCodes.eth.startImpersonating(prover);
+    await cheatCodes.eth.setBalance(prover, 10n ** 20n);
+    const l1Client = deployL1ContractsValues.l1Client;
+    const proverClient = createWalletClient({
+      account: prover.toString(),
+      chain: l1Client.chain,
+      transport: custom(l1Client.transport),
+    }).extend(publicActions);
+    return new PoolContract(proverClient as unknown as ViemClient, pool.address);
+  }
 
   describe('Regular withdrawal', () => {
     let portal: Portal;
@@ -114,7 +132,7 @@ describe('e2e_tipped_withdrawal', () => {
         const { prover, proofLength } = await rollupSetup.findProverSubmissionForReceipt(receipt);
         const proverBalanceBefore = await portal.getPublicTokenBalance(prover);
 
-        logger.info(`Claiming prover tip on behalf of ${prover.toString()} (proofLength=${proofLength})`);
+        logger.info(`Claiming prover tip as ${prover.toString()} (proofLength=${proofLength})`);
         const proverClaim = await buildProverClaim(
           {
             portal: portal.portal,
@@ -124,10 +142,10 @@ describe('e2e_tipped_withdrawal', () => {
           },
           { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0, proofLength },
         );
-        await portal.pool.processProverClaims(
+        const proverPool = await poolAsProver(portal.pool, prover);
+        await proverPool.processProverClaims(
           portal.portal.address,
           portal.subsidyManagerAddress,
-          prover,
           [proverClaim],
           { perOp: 0n, batch: 0n },
           { waitForReceipt: true },
@@ -217,12 +235,12 @@ describe('e2e_tipped_withdrawal', () => {
             signer: portal.signer,
             l2Token: portal.contract.address,
           },
-          { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, prover, proofLength },
+          { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, proofLength },
         );
-        await portal.pool.processProverClaims(
+        const proverPool = await poolAsProver(portal.pool, prover);
+        await proverPool.processProverClaims(
           portal.portal.address,
           portal.subsidyManagerAddress,
-          prover,
           [proverClaim],
           { perOp: 0n, batch: 0n },
           { waitForReceipt: true },
@@ -282,16 +300,16 @@ describe('e2e_tipped_withdrawal', () => {
           signer: portal.signer,
           l2Token: portal.contract.address,
         },
-        { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, prover, proofLength },
+        { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, proofLength },
       );
 
       // The reward record must carry the burn's own checkpoint, not the freeze snapshot's.
       expect(Number(proverClaim.subsidyContext.checkpointNumber)).toBe(Number(burnCheckpoint));
 
-      await portal.pool.processProverClaims(
+      const proverPool = await poolAsProver(portal.pool, prover);
+      await proverPool.processProverClaims(
         portal.portal.address,
         portal.subsidyManagerAddress,
-        prover,
         [proverClaim],
         { perOp: 0n, batch: 0n },
         { waitForReceipt: true },

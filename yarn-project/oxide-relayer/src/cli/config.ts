@@ -64,7 +64,6 @@ export interface RunConfig {
   /** Present only when the deposits mode is enabled and submission is not disabled. */
   depositSubmission?: DepositSubmissionConfig;
   withdrawalSubsidyManager?: EthAddress;
-  proverRewardRecipient?: EthAddress;
   sanctionsScreening?: PredicateScreenerConfig;
 }
 
@@ -107,7 +106,6 @@ export interface CommanderRunOptions {
   disableSubmission?: boolean;
   depositSubsidyManager?: string;
   withdrawalSubsidyManager?: string;
-  proverRewardRecipient?: string;
   rewardReceiver?: string;
   minProfit?: string;
   gasSafetyMultiplier?: number;

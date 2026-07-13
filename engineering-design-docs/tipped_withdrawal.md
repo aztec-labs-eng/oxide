@@ -159,7 +159,6 @@ struct RewardFloors {
 function processProverClaims(
   address portal,
   address subsidyManager,
-  address prover,
   ProverClaim[] calldata claims,
   RewardFloors calldata floors
 ) external;
@@ -167,7 +166,6 @@ function processProverClaims(
 function processProverClaimsAllowingSkip(
   address portal,
   address subsidyManager,
-  address prover,
   ProverClaim[] calldata claims,
   RewardFloors calldata floors
 ) external;
@@ -175,7 +173,7 @@ function processProverClaimsAllowingSkip(
 
 All claims in a batch target the same Portal/token and use the same caller-selected SubsidyManager. If a prover wants to claim rewards for multiple tokens or through multiple SubsidyManagers, it calls the Pool once per Portal/token/SubsidyManager combination.
 
-The reward is always paid to `prover`. Any address may submit the transaction on behalf of the prover.
+The reward is paid to `msg.sender` and the `msg.sender` must be the `prover` (part of `prover` reward is funded from user-chosen subsidy manager hence can't be callable by anyone).
 
 `claimData` is interpreted only by the Portal. The caller-supplied `subsidyContext`, `proofLength`, and path are used by the Pool for the subsidy precheck and prover-eligibility checks. Before tracking the claim or releasing rewards, the Pool asks the Portal to reconstruct the authoritative reward context and requires it to match `subsidyContext`.
 
@@ -290,7 +288,7 @@ require(firstCheckpointInEpoch == INITIAL_CHECKPOINT_NUMBER || epochOf(firstChec
 
 The leaf index encodes both the checkpoint position inside the epoch out-hash tree and the message position below that checkpoint. Once the checkpoint index is derived from the high bits of the leaf index, subtracting it from `checkpointNumber` gives the candidate first checkpoint of the epoch. The Pool checks that this candidate is in the claimed epoch and that its predecessor is in an earlier epoch. That proves the candidate is the epoch boundary, so the derived checkpoint index and claimed `checkpointNumber` are bound to the same epoch layout that produced the Outbox root.
 
-4. Validate the supplied `proofLength` and prover eligibility:
+4. Validate the supplied `proofLength` and the claimant's eligibility. The claimant is the transaction sender:
 
 ```solidity
 P = checkpointIndex + 1;
@@ -306,7 +304,7 @@ require(epochOf(proofCheckpointNumber) == claim.subsidyContext.epochNumber);
 for checkpoint in [messageCheckpointNumber, proofCheckpointNumber] {
   firstProver = firstProvers[checkpoint];
   if (firstProver != address(0)) {
-    require(firstProver == prover);
+    require(firstProver == msg.sender);
     return;
   }
 }
@@ -328,7 +326,7 @@ for checkpoint in [proofCheckpointNumber + 1, maxCheckpointInEpoch] {
 If the claimed proof range has no capture, the Pool still has to check whether a later checkpoint in the same epoch was captured. A later same-epoch capture means the claimant used too short a `proofLength`; the captured prover must claim with a proof length that reaches that checkpoint. When the first recorded capture found is in a later epoch, the scan can stop because captures from later epochs do not control rewards for this message epoch.
 
 ```solidity
-require(getHasSubmitted(epoch, claim.proofLength, prover));
+require(getHasSubmitted(epoch, claim.proofLength, msg.sender));
 ```
 
 If no same-epoch first-prover capture controls the message, the fallback rule is first-valid-claim-wins. The claimant must still be a prover that the Rollup recorded for the claimed `(epoch, proofLength)`, so a random address cannot claim an uncaptured reward.
@@ -398,13 +396,13 @@ Failure of the batch floor reverts the whole batch — even under `processProver
 After the batch floor clears, settlement runs. Portal releases user-funded prover tips:
 
 ```solidity
-portal.release(totalTip, prover);
+portal.release(totalTip, msg.sender);
 ```
 
 SubsidyManager releases prover subsidies (per-op sum plus batch top-up):
 
 ```solidity
-subsidyManager.release(token, totalSubsidy, prover);
+subsidyManager.release(token, totalSubsidy, msg.sender);
 ```
 
 ### First-Prover Capture

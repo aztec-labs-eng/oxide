@@ -290,7 +290,8 @@ contract PoolFirstProverTest is OxidePortalBase {
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;
 
-    pool.processProverClaims(portal, subsidyManager, PROVER, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    vm.prank(PROVER);
+    pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
     assertEq(underlying.balanceOf(PROVER), proverTip);
   }
 
@@ -314,7 +315,8 @@ contract PoolFirstProverTest is OxidePortalBase {
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;
 
-    pool.processProverClaims(portal, subsidyManager, PROVER, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    vm.prank(PROVER);
+    pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
     assertEq(underlying.balanceOf(PROVER), proverTip);
   }
 
@@ -340,7 +342,8 @@ contract PoolFirstProverTest is OxidePortalBase {
     batch[0] = claim;
 
     vm.expectRevert(abi.encodeWithSelector(Errors.ProverClaim__NotFirstProver.selector, CHECKPOINT_NUMBER, PROVER));
-    pool.processProverClaims(portal, subsidyManager, OTHER_PROVER, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    vm.prank(OTHER_PROVER);
+    pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
   }
 
   function test_GivenFirstProverSet_BeyondClaimantProofLength_ThenShortClaimReverts()
@@ -382,7 +385,8 @@ contract PoolFirstProverTest is OxidePortalBase {
     batch[0] = claim;
 
     vm.expectRevert(abi.encodeWithSelector(Errors.ProverClaim__LongerCaptureExists.selector, captureCheckpoint, PROVER));
-    pool.processProverClaims(portal, subsidyManager, OTHER_PROVER, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    vm.prank(OTHER_PROVER);
+    pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
   }
 
   function test_GivenCapturedProverClaimsWithShorterProofLength_ThenReverts()
@@ -419,7 +423,8 @@ contract PoolFirstProverTest is OxidePortalBase {
     batch[0] = claim;
 
     vm.expectRevert(abi.encodeWithSelector(Errors.ProverClaim__LongerCaptureExists.selector, captureCheckpoint, PROVER));
-    pool.processProverClaims(portal, subsidyManager, PROVER, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    vm.prank(PROVER);
+    pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
   }
 
   function test_GivenFirstProverInNextEpoch_ThenClaimNotBlocked()
@@ -457,7 +462,8 @@ contract PoolFirstProverTest is OxidePortalBase {
     ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
     batch[0] = claim;
 
-    pool.processProverClaims(portal, subsidyManager, PROVER, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    vm.prank(PROVER);
+    pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
     assertEq(underlying.balanceOf(PROVER), proverTip);
   }
 
@@ -488,7 +494,8 @@ contract PoolFirstProverTest is OxidePortalBase {
     vm.expectRevert(
       abi.encodeWithSelector(Errors.ProverClaim__ProofCheckpointNotInEpoch.selector, nextEpochCheckpoint, CLAIM_EPOCH)
     );
-    pool.processProverClaims(portal, subsidyManager, OTHER_PROVER, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+    vm.prank(OTHER_PROVER);
+    pool.processProverClaims(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
   }
 
   function test_GivenFirstProverSet_WhenAllowSkipBatch_ThenIneligibleEntriesAreSkipped()
@@ -513,9 +520,9 @@ contract PoolFirstProverTest is OxidePortalBase {
     batch[0] = claim;
 
     uint256 before = underlying.balanceOf(OTHER_PROVER);
-    Pool.ProcessResult[] memory results = pool.processProverClaimsAllowingSkip(
-      portal, subsidyManager, OTHER_PROVER, batch, Pool.RewardFloors({perOp: 0, batch: 0})
-    );
+    vm.prank(OTHER_PROVER);
+    Pool.ProcessResult[] memory results =
+      pool.processProverClaimsAllowingSkip(portal, subsidyManager, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
     assertEq(results.length, 1);
     assertFalse(results[0].success);
     assertEq(underlying.balanceOf(OTHER_PROVER), before);

@@ -88,8 +88,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
   const withdrawalSubsidyManager =
     opts.withdrawalSubsidyManager !== undefined ? EthAddress.fromString(opts.withdrawalSubsidyManager) : undefined;
 
-  const proverRewardRecipient =
-    opts.proverRewardRecipient !== undefined ? EthAddress.fromString(opts.proverRewardRecipient) : undefined;
   const depositSubmission =
     modes.includes('deposits') && !disableSubmission ? toDepositSubmissionConfig(opts) : undefined;
 
@@ -122,7 +120,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     allowUnprofitable: opts.allowUnprofitable!,
     depositSubmission,
     withdrawalSubsidyManager,
-    proverRewardRecipient,
     sanctionsScreening: toSanctionsScreeningConfig(opts),
   };
 }

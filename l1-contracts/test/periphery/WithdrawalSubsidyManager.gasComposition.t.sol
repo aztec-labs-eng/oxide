@@ -558,9 +558,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     }
   }
 
-  /// @dev Core prover runner. `_prover` is both the relayer and the payout recipient (the Pool settles the
-  ///      prover rail to the `_prover` argument, not `msg.sender`); a per-op tip `_tip` drives the
-  ///      `releaseTipGas` + `proverReleaseTipGasPremium` escrow-release terms.
+  /// @dev Core prover runner. `_prover` sends the batch and receives the payout.
   function _runProverBatch(address _prover, uint256 _epoch, uint256 _n, uint256 _tip)
     internal
     returns (uint256 received, uint256 execGas, bytes memory callData)
@@ -568,13 +566,12 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     _prepareProverRail(_epoch, _epoch, _prover);
     ProverClaimLib.ProverClaim[] memory batch = _buildProverClaims(_epoch, _epoch, _n, _tip, _provDepth(_n));
     Pool.RewardFloors memory floors = Pool.RewardFloors({perOp: 0, batch: 0});
-    callData = abi.encodeWithSelector(
-      Pool.processProverClaims.selector, ITippedPortal(address(portal)), fpm, _prover, batch, floors
-    );
+    callData =
+      abi.encodeWithSelector(Pool.processProverClaims.selector, ITippedPortal(address(portal)), fpm, batch, floors);
     uint256 balBefore = underlying.balanceOf(_prover);
     _coolSharedAccounts(); // simulate a fresh production tx (fully cold), so cold-start is exercised
     vm.prank(_prover);
-    pool.processProverClaims(ITippedPortal(address(portal)), fpm, _prover, batch, floors);
+    pool.processProverClaims(ITippedPortal(address(portal)), fpm, batch, floors);
     execGas = vm.lastCallGas().gasTotalUsed;
     received = underlying.balanceOf(_prover) - balBefore;
   }
@@ -676,7 +673,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
       uint256 balBefore = underlying.balanceOf(PROVER);
       _coolSharedAccounts();
       vm.prank(PROVER);
-      pool.processProverClaims(ITippedPortal(address(portal)), fpm, PROVER, batch, floors);
+      pool.processProverClaims(ITippedPortal(address(portal)), fpm, batch, floors);
       execGas = vm.lastCallGas().gasTotalUsed;
       received = underlying.balanceOf(PROVER) - balBefore;
     } else {
@@ -718,8 +715,8 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     provGas[0] = WithdrawalSubsidyManager.SelectorGasModel(
       IOxidePortal.withdraw.selector, GasModelConfig.operationGasModel(cfg, "proverWithdraw")
     );
-    WithdrawalSubsidyManager.SelectorConfig[] memory cfg = new WithdrawalSubsidyManager.SelectorConfig[](1);
-    cfg[0] = WithdrawalSubsidyManager.SelectorConfig(
+    WithdrawalSubsidyManager.SelectorConfig[] memory selectorCfg = new WithdrawalSubsidyManager.SelectorConfig[](1);
+    selectorCfg[0] = WithdrawalSubsidyManager.SelectorConfig(
       IOxidePortal.withdraw.selector, GasModelConfig.operationConfig(0, HUGE_MAX_SUBSIDY)
     );
 
@@ -729,7 +726,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     );
     fpm.setPricing(
       WithdrawalSubsidyManager.Pricing({
-        gasPriceCeilingWei: CEILING, maxPriorityFeeWei: CEILING, processor: cfg, prover: cfg
+        gasPriceCeilingWei: CEILING, maxPriorityFeeWei: CEILING, processor: selectorCfg, prover: selectorCfg
       })
     );
     vm.stopPrank();
@@ -886,7 +883,6 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
         Pool.processProverClaims.selector,
         ITippedPortal(address(portal)),
         fpm,
-        PROVER,
         batch,
         Pool.RewardFloors({perOp: 0, batch: 0})
       )
