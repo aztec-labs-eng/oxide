@@ -5,7 +5,7 @@
 export const processorBatchBaseGas = 79510n;
 export const processorPerItemGas = 32226n;
 export const proverBatchBaseGas = 85339n;
-export const proverPerItemGas = 44993n;
+export const proverPerItemGas = 44925n;
 export const opGas_withdraw = 95005n;
 export const opGas_refundWithdrawal = 112219n;
 export const opGas_refundFrozenNotes = 2429715n;
