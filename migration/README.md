@@ -10,7 +10,7 @@ The entrypoint is [`run.sh`](./run.sh). It drives three trees in order and is fa
 
 | Tree     | Path (override via env)                      | Role                                                                                                                                                                                                                                     |
 | -------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Harness  | `migration/harness` (in-tree, `HARNESS_DIR`) | anvil (chain 31337) + Aztec **4.3.0** shared L1 / v4 rollup + **5.0.0-nightly.20260708** v5 rollup in one shared registry + node-v4 (:8080) + node-v5 (:8081) + chain driver (proves both rollups and populates the L1 Outbox per epoch) |
+| Harness  | `migration/harness` (in-tree, `HARNESS_DIR`) | anvil (chain 31337) + Aztec **4.3.0** shared L1 / v4 rollup + **5.0.0** v5 rollup in one shared registry + node-v4 (:8080) + node-v5 (:8081) + chain driver (proves both rollups and populates the L1 Outbox per epoch) |
 | v4 oxide | `~/apps/oxide` (Aztec 4.3.0 deps)            | deploys + uses v4 oxide; drains the v4 refunds                                                                                                                                                                                           |
 | v5 oxide | `~/apps/oxide-v5` (Aztec 5.0.0 deps)         | deploys + uses v5 oxide                                                                                                                                                                                                                  |
 
@@ -19,9 +19,9 @@ v4 and v5 Aztec dependencies cannot coexist in one `node_modules`, so each oxide
 ## Prerequisites
 
 - **AWS SSO**: `aws sso login --profile oxide` (account `694559095512`, region `us-east-1`, `AdministratorAccess`). The deploy code and the SSM env-dumper resolve credentials via `aws configure export-credentials` automatically; the orchestrator exports `AWS_PROFILE=oxide`. An expired session aborts the run with a clear message.
-- **Aztec toolchains** installed under `~/.aztec/versions/`: `4.3.0` (v4 build needs its `aztec-nargo` + bundled `bb`) and `5.0.0-nightly.20260708` (v5 build, and the chain driver). The orchestrator pins the v4 build toolchain explicitly.
+- **Aztec toolchains** installed under `~/.aztec/versions/`: `4.3.0` (v4 build needs its `aztec-nargo` + bundled `bb`) and `5.0.0` (v5 build, and the chain driver). The orchestrator pins the v4 build toolchain explicitly.
 - **Anvil / foundry**: the Aztec-bundled forge/cast at `~/.aztec/current/internal-bin` (the orchestrator prepends it to `PATH`).
-- **Docker**: the harness runs the two Aztec node images (`aztecprotocol/aztec:4.3.0`, `:5.0.0-nightly.20260708`).
+- **Docker**: the harness runs the two Aztec node images (`aztecprotocol/aztec:4.3.0`, `:5.0.0`).
 - **`jq`**, **`node`**, **`yarn`**.
 - The env-`mitch` AWS scaffolding must already exist (ECR, launch templates, KMS, env-registry, `/oxide/mitch/*` SSM, including the terraform-seeded `/oxide/mitch/l1/chain-id=31337` and the `oxide/mitch/bridge-deployer-key` secret). This is a one-time Terraform step, not part of this run. The shared-L1 contracts themselves are (re)deployed on the anvil by the `shared-l1` step on every run.
 

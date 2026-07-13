@@ -9,7 +9,7 @@ export const DEFAULT_TESTNET_NODE = 'https://rpc.testnet.aztec-labs.com';
 // node indexes it via `getContract`. The address below is the universal-deploy address of the bundled
 // SponsoredFPC artifact at PINNED_SPONSORED_FPC_SALT under the current `@aztec/*` toolchain. Address
 // derivation is version-dependent, so this must be re-pinned whenever the aztec deps or the artifact change.
-export const DEFAULT_TESTNET_SPONSORED_FPC = '0x21072bbbc0d4d5a55f2fd420af5bc4b64484710e25176a3c9abd39e7ae7c2cdb';
+export const DEFAULT_TESTNET_SPONSORED_FPC = '0x2434439198e49171a35c18f6a7bd32cc193eabf708c629051d8a563f6d40e096';
 export const PINNED_SPONSORED_FPC_SALT = 1n;
 
 export function requireEnv(name: string): string {

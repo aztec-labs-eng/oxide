@@ -11,7 +11,7 @@ KMS, `/oxide/mitch/{shared,l1,versions/*}` SSM, secrets). See [README.md](./READ
 mv ~/.aztec ~/.aztec.old-docker-bak
 bash <(curl -sL https://install.aztec.network)        # installs native aztec-up
 ~/.aztec/bin/aztec-up install 4.3.0
-~/.aztec/bin/aztec-up install 5.0.0-nightly.20260708
+~/.aztec/bin/aztec-up install 5.0.0
 ```
 
 `~/.aztec/bin` only carries `aztec-up`; the real tools live under `~/.aztec/versions/<v>/{internal-bin,node_modules/.bin}` and `~/.aztec/current` (symlink → 5.0.0).
@@ -24,7 +24,7 @@ ln -sf ~/.aztec/versions/4.3.0/internal-bin/nargo ~/bin/nargo   # NARGO_V4 (matc
 # Shim it to the 5.0.0 nargo (v4 always passes NARGO explicitly, so it's unaffected):
 cat > ~/.aztec/bin/aztec-nargo <<'EOF'
 #!/usr/bin/env bash
-exec "$HOME/.aztec/versions/5.0.0-nightly.20260708/internal-bin/nargo" "$@"
+exec "$HOME/.aztec/versions/5.0.0/internal-bin/nargo" "$@"
 EOF
 chmod +x ~/.aztec/bin/aztec-nargo
 ```
@@ -33,14 +33,14 @@ chmod +x ~/.aztec/bin/aztec-nargo
 
 ```bash
 docker pull aztecprotocol/aztec:4.3.0
-docker pull aztecprotocol/aztec:5.0.0-nightly.20260708
+docker pull aztecprotocol/aztec:5.0.0
 ```
 
 ## 4. Trees
 
 - **v4** = this checkout (branch `mitch/oxide-mitch-env`, Aztec 4.3.0, owns `migration/` + the `infra/` subtree). `OXIDE_V4_DIR` defaults to `~/apps/oxide`, so: `ln -sfn <checkout> ~/apps/oxide`.
-- **v5** = git worktree, path name `oxide-v5` is required by `OXIDE_V5_DIR`: `git worktree add ~/apps/oxide-v5 mitch/jan-v5-rebased` (Aztec 5.0.0-nightly.20260708).
-- **harness** = vendored in-tree at `migration/harness` (a frozen snapshot of `just-mitch/migration-test-infra`); `HARNESS_DIR` defaults there, so there is nothing to clone. Its `scripts/lib.sh` defaults to v4=4.3.0 / v5=5.0.0-nightly.20260708 and the harness runs from those defaults — no `.env` needed.
+- **v5** = git worktree, path name `oxide-v5` is required by `OXIDE_V5_DIR`: `git worktree add ~/apps/oxide-v5 mitch/jan-v5-rebased` (Aztec 5.0.0).
+- **harness** = vendored in-tree at `migration/harness` (a frozen snapshot of `just-mitch/migration-test-infra`); `HARNESS_DIR` defaults there, so there is nothing to clone. Its `scripts/lib.sh` defaults to v4=4.3.0 / v5=5.0.0 and the harness runs from those defaults — no `.env` needed.
 
 ## 5. Auth + PATH
 

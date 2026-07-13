@@ -120,7 +120,7 @@ pub contract OxideToken {
 
         self.context.consume_l1_to_l2_message(
             content_hash,
-            PORTAL_CONSTANT_SECRET,
+            [PORTAL_CONSTANT_SECRET],
             portal,
             message_leaf_index,
         );
@@ -402,7 +402,7 @@ pub contract OxideToken {
                 // TODO(GK-759): Restore nullifier unlinkability.
                 self.context.consume_l1_to_l2_message(
                     content_hash,
-                    PORTAL_CONSTANT_SECRET,
+                    [PORTAL_CONSTANT_SECRET],
                     portal,
                     deposit.inbox_index,
                 );

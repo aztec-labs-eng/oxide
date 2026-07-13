@@ -78,7 +78,7 @@ fn main(
     //    the public-input `message_hash`.
     // TODO(GK-759): Restore nullifier unlinkability.
     let content_hash = get_claim_content_hash(message_secret, l2_recipient, amount);
-    let secret_hash = compute_secret_hash(PORTAL_CONSTANT_SECRET);
+    let secret_hash = compute_secret_hash([PORTAL_CONSTANT_SECRET]);
     let recomputed_message_hash = compute_l1_to_l2_message_hash(
         l1_portal,
         chain_id,
@@ -117,6 +117,7 @@ fn main(
     // 3.1 We could use the message hash directly as the OxidePortal nullifier, but computing the siloed message
     // nullifier and sharing the nullifier set with the frozen-deposit path acts as a secondary check that the two
     // paths cannot double-spend the same deposit.
-    let inner_nullifier = compute_l1_to_l2_message_nullifier(message_hash, PORTAL_CONSTANT_SECRET);
+    let inner_nullifier =
+        compute_l1_to_l2_message_nullifier(message_hash, [PORTAL_CONSTANT_SECRET]);
     compute_siloed_nullifier(l2_token, inner_nullifier)
 }

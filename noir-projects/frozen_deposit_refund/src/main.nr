@@ -75,7 +75,7 @@ fn main(
     //     the inbox tree of the frozen archive tip at `message_leaf_index`.
     // TODO(GK-759): Restore nullifier unlinkability.
     let content_hash = get_claim_content_hash(message_secret, l2_recipient, amount);
-    let secret_hash = compute_secret_hash(PORTAL_CONSTANT_SECRET);
+    let secret_hash = compute_secret_hash([PORTAL_CONSTANT_SECRET]);
     let message_hash = compute_l1_to_l2_message_hash(
         l1_portal,
         chain_id,
@@ -99,7 +99,8 @@ fn main(
 
     // 1.3 Prove the deposit has never been claimed by proving the corresponding nullifier does not exist in the
     //     nullifier tree of the frozen archive tip.
-    let inner_nullifier = compute_l1_to_l2_message_nullifier(message_hash, PORTAL_CONSTANT_SECRET);
+    let inner_nullifier =
+        compute_l1_to_l2_message_nullifier(message_hash, [PORTAL_CONSTANT_SECRET]);
     let siloed_nullifier = compute_siloed_nullifier(l2_token, inner_nullifier);
 
     // Empty preimages pad nullifier batches and would trivially satisfy the low-leaf check, so the prover must supply

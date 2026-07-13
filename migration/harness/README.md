@@ -3,7 +3,7 @@
 > **Vendored, frozen snapshot** of [`just-mitch/migration-test-infra`](https://github.com/just-mitch/migration-test-infra)
 > at commit `27381ff`, consumed by the oxide v4→v5 migration e2e as the local L1 + dual-rollup substrate.
 > Local edits to `.env.example` and the prerequisites/override notes below track the two-version defaults
-> baked into `scripts/lib.sh` (v4 = 4.3.0, v5 = 5.0.0-nightly.20260708); the scripts and `driver/` are
+> baked into `scripts/lib.sh` (v4 = 4.3.0, v5 = 5.0.0); the scripts and `driver/` are
 > upstream-verbatim. The authoritative run/setup docs are [`../README.md`](../README.md) and
 > [`../SETUP.md`](../SETUP.md); this file describes the harness itself.
 
@@ -39,13 +39,13 @@ version at boot); v4 stays canonical — and therefore NOT freezable — until `
 - Both per-version Aztec npm toolchains, each **matching its node image**, installed via aztec-up:
   ```bash
   aztec-up install 4.3.0
-  aztec-up install 5.0.0-nightly.20260708
+  aztec-up install 5.0.0
   ```
   If aztec-up's bundled foundryup step trips on a running anvil, the npm packages may not install.
   Recover by pinning EXACT versions (a caret resolves a nightly to a different `-private` build):
   ```bash
-  cd ~/.aztec/versions/5.0.0-nightly.20260708
-  printf '{"dependencies":{"@aztec/aztec":"5.0.0-nightly.20260708","@aztec/bb.js":"5.0.0-nightly.20260708","@aztec/cli-wallet":"5.0.0-nightly.20260708"}}' > package.json
+  cd ~/.aztec/versions/5.0.0
+  printf '{"dependencies":{"@aztec/aztec":"5.0.0","@aztec/bb.js":"5.0.0","@aztec/cli-wallet":"5.0.0"}}' > package.json
   npm install
   ```
 

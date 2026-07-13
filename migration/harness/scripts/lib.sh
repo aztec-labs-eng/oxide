@@ -4,7 +4,7 @@
 # bash (see shebangs) because they use bash arrays / [[ ]].
 #
 # Two-version model: v4 and v5 are DIFFERENT Aztec protocol versions (different node images), sharing
-# one anvil L1 and one registry. v4 = Aztec 4.3.0, v5 = 5.0.0-nightly.20260708 by default. The shared
+# one anvil L1 and one registry. v4 = Aztec 4.3.0, v5 = 5.0.0 by default. The shared
 # L1 contracts + v4 rollup are deployed by the v4 image; the v5 rollup is added to the same registry by
 # the v5 image (`deploy-new-rollup`), and a governance cutover makes it canonical. Each label resolves
 # its own image + host npm toolchain (wallet/cli) so a v4 wallet talks to the v4 node and v5 to v5.
@@ -21,8 +21,8 @@ mkdir -p "$STATE"
 # --- Per-version images + host npm toolchains (override via .env) ---
 AZTEC_IMAGE_V4="${AZTEC_IMAGE_V4:-aztecprotocol/aztec:4.3.0}"
 AZTEC_VERSION_V4="${AZTEC_VERSION_V4:-4.3.0}"
-AZTEC_IMAGE_V5="${AZTEC_IMAGE_V5:-aztecprotocol/aztec:5.0.0-nightly.20260708}"
-AZTEC_VERSION_V5="${AZTEC_VERSION_V5:-5.0.0-nightly.20260708}"
+AZTEC_IMAGE_V5="${AZTEC_IMAGE_V5:-aztecprotocol/aztec:5.0.0}"
+AZTEC_VERSION_V5="${AZTEC_VERSION_V5:-5.0.0}"
 
 # Toolchain used by the chain driver's RollupCheatCodes. The driver mines one shared anvil; its proven
 # / outbox cheats are storage-layout-specific, so it imports version-matched cheat codes per rollup at
