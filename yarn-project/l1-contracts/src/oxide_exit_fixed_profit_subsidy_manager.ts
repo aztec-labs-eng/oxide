@@ -10,6 +10,8 @@ import {
   encodeFunctionData,
   erc20Abi,
   getContract,
+  maxUint256,
+  zeroAddress,
 } from 'viem';
 
 import { OxideExitFixedProfitSubsidyManagerAbi } from './artifacts.js';
@@ -91,10 +93,14 @@ export class OxideExitFixedProfitSubsidyManagerContract {
       functionName,
       args: [portal.toString(), contexts.map(toRewardContextArgs), allowingSkip, rewardRecipient.toString()],
     });
+    // Quoting uses nonzero gasPrice, so we need funds to read. Mock the funds with a state override.
+    const sender = this.client.account?.address ?? zeroAddress;
     const { data: result } = await this.client.call({
+      account: sender,
       to: this.address.toString(),
       data,
       gasPrice: options?.gasPrice,
+      stateOverride: options?.gasPrice ? [{ address: sender, balance: maxUint256 }] : undefined,
     });
     return decodeFunctionResult({ abi: OxideExitFixedProfitSubsidyManagerAbi, functionName, data: result! });
   }
