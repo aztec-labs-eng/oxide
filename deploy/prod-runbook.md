@@ -32,6 +32,16 @@ ENV_NAME=prod infra/scripts/seed-secrets.sh
 
 For prod, fill only: deployer EOA key, mainnet RPC URL (with API key), Etherscan key (for contract verification) — leave the Pimlico/paymaster/bundler and resolver-L2-account prompts blank (prod deploys no ERC-4337 stack and runs no first-party resolver service). The domain-owner / record-owner / circuit keys were already written by `seed_env_keys`.
 
+### Fund the resolver-record-owner EOA
+
+The resolver-record-owner EOA needs ETH for a single tx (`resolverSignup` in step 4). Send it 0.01 ETH from the deployer — the record-owner address is in the `seed_env_keys` output above:
+
+```bash
+cast send <resolver-record-owner-address> --value 0.01ether \
+  --private-key "$(aws secretsmanager get-secret-value --secret-id oxide/prod/portal-deployer-key --query SecretString --output text)" \
+  --rpc-url "$(aws secretsmanager get-secret-value --secret-id oxide/prod/l1-rpc-url --query SecretString --output text)"
+```
+
 ## 3. Shared L1 — CertManager + NitroValidator
 
 ```bash
