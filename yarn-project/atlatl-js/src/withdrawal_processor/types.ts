@@ -46,7 +46,7 @@ export type BuildProcessDataResult =
     };
 
 export interface PortalAdaptor {
-  decodeMessages(tx: ObservedTx, portal: PortalContext): DecodedMessage[] | Promise<DecodedMessage[]>;
+  decodeMessages(tx: ObservedTx, portal: PortalContext): DecodedMessage[];
   buildProcessData(
     tx: TxRef,
     message: DecodedMessage,
@@ -91,47 +91,31 @@ export interface PortalConfig {
   policy?: Partial<BatchingPolicy>;
 }
 
-export type JobStatus = 'discovered' | 'proven' | 'candidate';
+export type JobStatus = 'discovered' | 'proven' | 'candidate' | 'retrying';
+
+/** A discovered message enriched with the inclusion proof and build-time results a built job carries. */
+export type BuiltMessage = DecodedMessage & {
+  messageHash: Fr;
+  leafId: bigint;
+  membershipWitness: L2ToL1MembershipWitness;
+  // Reward-attribution checkpoint override from `buildProcessData`; falls back to `tx.checkpointNumber`.
+  rewardCheckpointNumber?: CheckpointNumber;
+};
+
+interface WithdrawalJobBase {
+  id: string;
+  portal: PortalContext;
+  tx: TxRef;
+  updatedAt: number;
+  retries: number;
+}
 
 export type WithdrawalJob =
-  | {
-      status: 'discovered';
-      id: string;
-      portal: PortalContext;
-      tx: TxRef;
-      message: DecodedMessage & { messageHash: Fr };
-      updatedAt: number;
-    }
-  | {
-      status: 'proven';
-      id: string;
-      portal: PortalContext;
-      tx: TxRef;
-      message: DecodedMessage & {
-        messageHash: Fr;
-        leafId: bigint;
-        membershipWitness: L2ToL1MembershipWitness;
-        // Reward-attribution checkpoint override from `buildProcessData`; falls back to `tx.checkpointNumber`.
-        rewardCheckpointNumber?: CheckpointNumber;
-      };
-      processData: Hex;
-      updatedAt: number;
-    }
-  | {
-      status: 'candidate';
-      id: string;
-      portal: PortalContext;
-      tx: TxRef;
-      message: DecodedMessage & {
-        messageHash: Fr;
-        leafId: bigint;
-        membershipWitness: L2ToL1MembershipWitness;
-        // Reward-attribution checkpoint override from `buildProcessData`; falls back to `tx.checkpointNumber`.
-        rewardCheckpointNumber?: CheckpointNumber;
-      };
-      processData: Hex;
-      updatedAt: number;
-    };
+  | (WithdrawalJobBase & { status: 'discovered'; message: DecodedMessage & { messageHash: Fr } })
+  | (WithdrawalJobBase & { status: 'proven'; message: BuiltMessage; processData: Hex })
+  | (WithdrawalJobBase & { status: 'candidate'; message: BuiltMessage; processData: Hex })
+  | (WithdrawalJobBase & { status: 'retrying'; message: BuiltMessage; processData: Hex });
 
 export type ProvenWithdrawalJob = Extract<WithdrawalJob, { status: 'proven' }>;
 export type CandidateWithdrawalJob = Extract<WithdrawalJob, { status: 'candidate' }>;
+export type RetryingWithdrawalJob = Extract<WithdrawalJob, { status: 'retrying' }>;

@@ -1,0 +1,221 @@
+import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
+import { Fr } from '@aztec/foundation/curves/bn254';
+import { EthAddress } from '@aztec/foundation/eth-address';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { TxHash } from '@aztec/stdlib/tx';
+
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+
+import { BatchPublisher } from './batch_publisher.js';
+import { CandidateWithdrawalJob, PortalConfig, PortalContext } from './types.js';
+import { InMemoryWithdrawalJobStore } from './withdrawal_job_store.js';
+
+const MAX_RETRIES = 3;
+
+describe('BatchPublisher', () => {
+  let store: InMemoryWithdrawalJobStore;
+  let context: PortalContext;
+  let simulateAllowingSkip: jest.Mock<() => Promise<void>>;
+  let sendAndMonitorTransaction: jest.Mock<() => Promise<unknown>>;
+  let hasMessageBeenConsumedAtEpoch: jest.Mock<() => Promise<boolean>>;
+  let onError: jest.Mock<(error: unknown) => void>;
+  let publisher: BatchPublisher;
+
+  const alwaysProfitable = () => Promise.resolve(true);
+
+  // A candidate job not backed by the store (for the stale path).
+  const detachedCandidate = (leafId: bigint): CandidateWithdrawalJob => ({
+    status: 'candidate',
+    id: `detached:${leafId}`,
+    portal: context,
+    tx: {
+      epochNumber: EpochNumber(1),
+      checkpointNumber: CheckpointNumber(3),
+      blockNumber: BlockNumber(10),
+      txHash: TxHash.random(),
+    },
+    message: {
+      content: Fr.random(),
+      operationSelector: '0x12345678',
+      l1Recipient: EthAddress.random(),
+      processorTip: 300_000n,
+      proverTip: 10n,
+      policyData: '0x',
+      withdrawalIndex: 0,
+      messageHash: Fr.random(),
+      leafId,
+      membershipWitness: { leafIndex: 0n, siblingPath: { pathSize: 10 } } as any,
+    },
+    processData: '0xabcd',
+    updatedAt: 0,
+    retries: 0,
+  });
+
+  // A candidate job that actually lives in the store, so isBatchStale sees it as current.
+  const seedCandidate = async (leafId: bigint): Promise<CandidateWithdrawalJob> => {
+    await store.addJobs([
+      {
+        portal: context,
+        tx: detachedCandidate(leafId).tx,
+        message: {
+          content: Fr.random(),
+          operationSelector: '0x12345678',
+          l1Recipient: EthAddress.random(),
+          processorTip: 300_000n,
+          proverTip: 10n,
+          policyData: '0x',
+          withdrawalIndex: 0,
+          messageHash: Fr.random(),
+        },
+      },
+    ]);
+    const [discovered] = (await store.getJobs()).slice(-1);
+    const job = {
+      ...discovered,
+      status: 'candidate',
+      processData: '0xabcd',
+      message: {
+        ...discovered.message,
+        leafId,
+        membershipWitness: { leafIndex: 0n, siblingPath: { pathSize: 10 } } as any,
+      },
+    } as CandidateWithdrawalJob;
+    await store.updateJobs([job]);
+    return job;
+  };
+
+  const publish = (batch: CandidateWithdrawalJob[], reassess = alwaysProfitable) =>
+    (publisher as any).publishBatch(batch, reassess);
+
+  beforeEach(async () => {
+    store = new InMemoryWithdrawalJobStore();
+    context = {
+      l1Portal: EthAddress.random(),
+      l2Portal: await AztecAddress.random(),
+      token: EthAddress.random(),
+      subsidyManager: EthAddress.random(),
+    };
+    simulateAllowingSkip = jest.fn(() => Promise.resolve());
+    sendAndMonitorTransaction = jest.fn(() => Promise.resolve({}));
+    hasMessageBeenConsumedAtEpoch = jest.fn(() => Promise.resolve(false));
+    onError = jest.fn();
+
+    const portal: PortalConfig = {
+      context,
+      adaptor: { decodeMessages: () => [], buildProcessData: () => ({ status: 'error' }) },
+      subsidyModel: { quoteBatch: () => ({ subsidy: 0n }) },
+    };
+
+    publisher = new BatchPublisher({
+      store,
+      pool: {
+        getContract: () => ({ simulate: { processWithdrawalsAllowingSkip: simulateAllowingSkip } }),
+        address: EthAddress.random(),
+      } as any,
+      outbox: {
+        hasMessageBeenConsumedAtEpoch: (...args: any[]) => (hasMessageBeenConsumedAtEpoch as any)(...args),
+      } as any,
+      portals: [portal],
+      allowSkip: true,
+      l1TxUtils: {
+        getSenderAddress: () => EthAddress.random(),
+        sendAndMonitorTransaction: (...args: any[]) => (sendAndMonitorTransaction as any)(...args),
+      } as any,
+      defaultMinWithdrawalReward: 0n,
+      defaultMinBatchReward: 0n,
+      maxRetries: MAX_RETRIES,
+      onError,
+    });
+  });
+
+  it('skips a stale batch before simulating or sending', async () => {
+    await publish([detachedCandidate(1n)]);
+
+    expect(simulateAllowingSkip).not.toHaveBeenCalled();
+    expect(sendAndMonitorTransaction).not.toHaveBeenCalled();
+  });
+
+  it('simulates and sends a current, profitable batch', async () => {
+    const job = await seedCandidate(1n);
+    hasMessageBeenConsumedAtEpoch.mockResolvedValue(true); // the send consumed the message
+
+    await publish([job]);
+
+    expect(simulateAllowingSkip).toHaveBeenCalledTimes(1);
+    expect(sendAndMonitorTransaction).toHaveBeenCalledTimes(1);
+    // Reconciliation deletes the consumed job.
+    expect(await store.getJobs()).toHaveLength(0);
+  });
+
+  it('does not send when the pre-submission reassessment rejects the batch', async () => {
+    const job = await seedCandidate(1n);
+
+    await publish([job], () => Promise.resolve(false));
+
+    expect(simulateAllowingSkip).toHaveBeenCalledTimes(1);
+    expect(sendAndMonitorTransaction).not.toHaveBeenCalled();
+
+    const [reconciled] = await store.getJobs();
+    expect(reconciled.status).toBe('retrying');
+  });
+
+  it('drops a job that has exhausted its submission retry budget instead of marking it retrying', async () => {
+    const seeded = await seedCandidate(1n);
+    // Present the job already at the retry cap; the next failed submission must drop it, not re-queue it.
+    const job = { ...seeded, retries: MAX_RETRIES } as CandidateWithdrawalJob;
+
+    await publish([job], () => Promise.resolve(false));
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(await store.getJobs()).toHaveLength(0);
+  });
+
+  it('reconciles a mixed batch: consumed jobs deleted, the rest marked retrying', async () => {
+    const consumed = await seedCandidate(1n);
+    const pending = await seedCandidate(2n);
+    const consumedByLeaf = new Set([1n]);
+    hasMessageBeenConsumedAtEpoch.mockImplementation((...args: any[]) => Promise.resolve(consumedByLeaf.has(args[1])));
+
+    await publish([consumed, pending]);
+
+    expect(sendAndMonitorTransaction).toHaveBeenCalledTimes(1);
+    const remaining = await store.getJobs();
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].id).toBe(pending.id);
+    expect(remaining[0].status).toBe('retrying');
+  });
+
+  it('recovers from a failed send: reports the error, marks jobs retrying, and still publishes the next batch', async () => {
+    const first = await seedCandidate(1n);
+    sendAndMonitorTransaction.mockRejectedValueOnce(new Error('tx failed'));
+
+    await publish([first]);
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    const afterFailure = await store.getJobs();
+    expect(afterFailure).toHaveLength(1);
+    expect(afterFailure[0].status).toBe('retrying');
+
+    // A later batch still publishes: the failure did not wedge the publisher.
+    const second = await seedCandidate(2n);
+    hasMessageBeenConsumedAtEpoch.mockResolvedValue(true);
+    await publish([second]);
+
+    expect(sendAndMonitorTransaction).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failing batch does not wedge the serial publish queue', async () => {
+    publisher.start();
+    sendAndMonitorTransaction.mockRejectedValueOnce(new Error('boom'));
+    const a = await seedCandidate(1n);
+    const b = await seedCandidate(2n);
+
+    publisher.addBatch([a], alwaysProfitable);
+    publisher.addBatch([b], alwaysProfitable);
+    // Drain by enqueuing a trailing no-op behind both batches.
+    await (publisher as any).publishQueue.put(() => {});
+
+    expect(sendAndMonitorTransaction).toHaveBeenCalledTimes(2);
+    await publisher.stop();
+  });
+});

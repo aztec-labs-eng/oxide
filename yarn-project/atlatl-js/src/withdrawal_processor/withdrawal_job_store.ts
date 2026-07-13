@@ -11,7 +11,7 @@ export interface JobQuery {
   toBlock?: BlockNumber;
 }
 
-export type NewWithdrawalJob = Omit<WithdrawalJob, 'id' | 'status' | 'updatedAt'>;
+export type NewWithdrawalJob = Omit<WithdrawalJob, 'id' | 'status' | 'updatedAt' | 'retries'>;
 
 export interface WithdrawalJobStore {
   addJobs(jobs: NewWithdrawalJob[], throwIfExists?: boolean): Promise<void>;
@@ -51,7 +51,7 @@ export class InMemoryWithdrawalJobStore implements WithdrawalJobStore {
         const job = jobs[i];
         const id = ids[i];
         // If throwIfExists is false, override the job if it already exists.
-        this.jobs.set(id, { ...job, id, status: 'discovered', updatedAt });
+        this.jobs.set(id, { ...job, id, status: 'discovered', updatedAt, retries: 0 });
       }
     });
   }
