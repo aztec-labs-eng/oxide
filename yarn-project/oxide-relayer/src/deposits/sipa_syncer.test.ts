@@ -26,9 +26,9 @@ function logData(): Fr[] {
   return [SILOED_SIPA_BROADCAST_TAG, RECIPIENT_HASH, RECOVERY.toField(), POOL.toField(), FEE_STORE.toField()];
 }
 
-function fakeNode(proven: number) {
+function fakeNode(head: number, proven: number) {
   return {
-    getBlockNumber: jest.fn(() => Promise.resolve(proven)),
+    getBlockNumber: jest.fn((status?: string) => Promise.resolve(status === 'proven' ? proven : head)),
     getBlock: jest.fn(() => Promise.resolve({ hash: BlockHash.random() })),
     getPrivateLogsByTags: jest.fn((query: { fromBlock: number; toBlock: number }) => {
       const logs =
@@ -53,9 +53,9 @@ function fakeResolverReader(inScope: boolean): ResolverRegistryReader {
   } as unknown as ResolverRegistryReader;
 }
 
-function buildSyncer(store: StateStore, inScope: boolean, proven = 10): SIPASyncer {
+function buildSyncer(store: StateStore, inScope: boolean, head = 10, proven = head): SIPASyncer {
   return new SIPASyncer({
-    node: fakeNode(proven),
+    node: fakeNode(head, proven),
     publicClient: fakePublicClient(),
     store,
     resolverReader: fakeResolverReader(inScope),
@@ -100,7 +100,7 @@ describe('SIPASyncer', () => {
     });
   });
 
-  it('waits for a broadcast log to be proven', async () => {
+  it('discovers an unproven broadcast and commits only the proven cursor', async () => {
     await withStore(async store => {
       const key = {
         source: LogCursorSources.sipaBroadcaster,
@@ -108,13 +108,13 @@ describe('SIPASyncer', () => {
         address: AztecAddress.fromBigIntUnsafe(7n),
       };
 
-      const discovered = await buildSyncer(store, true, 4).runOnce();
-      expect(discovered).toBe(0);
-      await expect(store.getKnownSIPA(SIPA)).resolves.toBeUndefined();
+      const discovered = await buildSyncer(store, true, 10, 4).runOnce();
+      expect(discovered).toBe(1);
+      await expect(store.getKnownSIPA(SIPA)).resolves.toBeDefined();
       await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 4n });
 
-      await expect(buildSyncer(store, true, 6).runOnce()).resolves.toBe(1);
-      await expect(store.getKnownSIPA(SIPA)).resolves.toBeDefined();
+      await expect(buildSyncer(store, true, 10, 6).runOnce()).resolves.toBe(1);
+      await expect(store.listKnownSIPAs()).resolves.toHaveLength(1);
       await expect(store.getL2Cursor(key)).resolves.toMatchObject({ blockNumber: 6n });
     });
   });

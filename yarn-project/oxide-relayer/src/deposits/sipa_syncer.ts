@@ -31,26 +31,27 @@ export class SIPASyncer {
   constructor(private readonly deps: SIPASyncerDeps) {}
 
   /**
-   * Process newly proven SIPA broadcast logs and advance the cursor to the proven tip.
+   * Process SIPA broadcast logs through the L2 head and advance the cursor to the proven tip.
    */
   async runOnce(): Promise<number> {
-    const provenBlock = await this.deps.node.getBlockNumber('proven');
+    const head = await this.deps.node.getBlockNumber();
     const cursor = await this.deps.store.getL2Cursor(this.cursorKey());
     const fromBlock = cursor ? Number(cursor.blockNumber) : 0;
 
-    if (provenBlock <= fromBlock) {
+    if (head <= fromBlock) {
       await this.advanceCursor(cursor ? cursor.blockNumber : 0n);
       return 0;
     }
 
-    const referenceBlock = (await this.deps.node.getBlock(provenBlock))?.hash;
+    const provenBlock = await this.deps.node.getBlockNumber('proven');
+    const referenceBlock = (await this.deps.node.getBlock(head))?.hash;
     if (!referenceBlock) {
-      throw new Error(`Proven block ${provenBlock} not found`);
+      throw new Error(`L2 head ${head} not found`);
     }
     const logs = await fetchSipaBroadcastLogs(this.deps.node, {
       sipaBroadcaster: this.deps.sipaBroadcaster,
       fromBlock,
-      toBlock: provenBlock,
+      toBlock: head,
       referenceBlock,
     });
 
