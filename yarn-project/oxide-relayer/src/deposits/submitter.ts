@@ -72,6 +72,11 @@ export class DepositSweepSubmitter {
       return summary;
     }
 
+    this.log.info('Processing due deposit sweeps', {
+      event: 'deposit_sweep_poll',
+      dueCount: due.length,
+    });
+
     const pools = await this.deps.resolverReader.inScopePools();
     for (const target of due) {
       await this.processTarget(target, pools, summary);
@@ -86,6 +91,11 @@ export class DepositSweepSubmitter {
   ): Promise<void> {
     const known = await this.deps.store.getKnownSIPA(target.sipa);
     if (!known) {
+      this.log.warn('Dropping sweep target with no known SIPA metadata', {
+        event: 'deposit_sweep_dropped',
+        cause: 'unknown_sipa',
+        ...sweepLogFields(target),
+      });
       await this.deleteTarget(target);
       summary.deleted++;
       return;
@@ -106,6 +116,11 @@ export class DepositSweepSubmitter {
 
     const balance = await this.readBalance(target.sipa);
     if (balance === 0n) {
+      this.log.info('SIPA balance is zero; dropping sweep target', {
+        event: 'deposit_sweep_dropped',
+        cause: 'zero_balance',
+        ...sweepLogFields(target),
+      });
       await this.deleteTarget(target);
       summary.deleted++;
       return;
@@ -116,12 +131,22 @@ export class DepositSweepSubmitter {
       try {
         compliant = await this.deps.isCompliant({ sipa: target.sipa, recoveryAddress: known.recoveryAddress });
       } catch (err) {
-        this.log.warn(`compliance check failed for ${target.sipa}; deferring: ${errMessage(err)}`);
+        this.log.warn('Compliance check errored; deferring sweep', {
+          event: 'deposit_sweep_deferred',
+          cause: 'screening_error',
+          error: errMessage(err),
+          ...sweepLogFields(target),
+        });
         await this.defer(target, 'screening_error', summary);
         return;
       }
       if (!compliant) {
-        this.log.warn(`blocking non-compliant SIPA ${target.sipa}`);
+        this.log.warn('Blocking non-compliant SIPA', {
+          event: 'deposit_sweep_blocked',
+          cause: 'non_compliant',
+          recoveryAddress: known.recoveryAddress.toString().toLowerCase(),
+          ...sweepLogFields(target),
+        });
         await this.deps.store.blockSIPA(target.sipa, 'non_compliant');
         summary.deleted++;
         return;
@@ -129,11 +154,24 @@ export class DepositSweepSubmitter {
     }
 
     if (!pools.match(known.depositPool, known.depositFeeStore).inScope) {
+      this.log.info('Deposit pool out of resolver scope; deferring sweep', {
+        event: 'deposit_sweep_deferred',
+        cause: 'pool_out_of_scope',
+        depositPool: known.depositPool.toString().toLowerCase(),
+        depositFeeStore: known.depositFeeStore.toString().toLowerCase(),
+        ...sweepLogFields(target),
+      });
       await this.defer(target, undefined, summary);
       return;
     }
 
     if (!(await this.rollupVersionMatches(known))) {
+      this.log.warn('On-chain rollup version mismatch; deferring sweep', {
+        event: 'deposit_sweep_deferred',
+        cause: 'rollup_version_mismatch',
+        expectedRollupVersion: known.rollupVersion.toString(),
+        ...sweepLogFields(target),
+      });
       await this.defer(target, undefined, summary);
       return;
     }
@@ -148,10 +186,22 @@ export class DepositSweepSubmitter {
     } catch (err) {
       // Re-read: a concurrent sweep draining the balance is terminal; anything else is transient.
       if ((await this.readBalance(target.sipa)) === 0n) {
+        this.log.info('Balance drained after failed gas estimate; dropping sweep target', {
+          event: 'deposit_sweep_dropped',
+          cause: 'zero_balance',
+          ...sweepLogFields(target),
+        });
         await this.deleteTarget(target);
         summary.deleted++;
       } else {
-        this.log.debug(`sweep gas estimation failed for ${target.sipa}, deferring: ${errMessage(err)}`);
+        this.log.warn('Sweep gas estimation failed; deferring', {
+          event: 'deposit_sweep_deferred',
+          cause: 'gas_estimate_failed',
+          error: errMessage(err),
+          balance: balance.toString(),
+          sweepPath: deployed ? 'direct' : 'multicall',
+          ...sweepLogFields(target),
+        });
         await this.defer(target, undefined, summary);
       }
       return;
@@ -189,22 +239,39 @@ export class DepositSweepSubmitter {
         });
       }
     } catch (err) {
-      this.log.warn(`profitability check failed for ${target.sipa}: ${errMessage(err)}`);
+      this.log.warn('Profitability check failed; deferring sweep', {
+        event: 'deposit_sweep_deferred',
+        cause: 'profitability_error',
+        error: errMessage(err),
+        ...sweepLogFields(target),
+      });
       await this.defer(target, undefined, summary);
       return;
     }
     if (!profit.ok) {
+      this.log.info('Sweep deferred by profitability gate', {
+        event: 'deposit_sweep_deferred',
+        cause: profit.reason,
+        balance: balance.toString(),
+        ...sweepLogFields(target),
+      });
       await this.defer(target, profit.reason, summary);
       return;
     }
 
     if (!this.deps.l1TxUtils) {
+      this.log.info('Submission disabled; deferring sweep after simulation', {
+        event: 'deposit_sweep_deferred',
+        cause: 'submission_disabled',
+        balance: balance.toString(),
+        ...sweepLogFields(target),
+      });
       // Read-only: we simulated and evaluated profitability but must not broadcast.
       await this.defer(target, undefined, summary);
       return;
     }
 
-    await this.broadcast(target, call, gasLimit, gasPrice, summary);
+    await this.broadcast(target, call, gasLimit, gasPrice, summary, balance, deployed);
   }
 
   private async broadcast(
@@ -213,6 +280,8 @@ export class DepositSweepSubmitter {
     gasLimit: bigint,
     gasPrice: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
     summary: SweepRunSummary,
+    balance: bigint,
+    deployed: boolean,
   ): Promise<void> {
     const l1TxUtils = this.deps.l1TxUtils!;
     try {
@@ -229,15 +298,36 @@ export class DepositSweepSubmitter {
         txHash,
         submittedAt: this.now(),
       });
-      // Background monitor: receipt detection only. Not awaited so the poll loop continues.
-      void l1TxUtils
-        .monitor(state)
-        .catch(err => this.log.warn(`monitor failed for tx ${txHash} nonce=${state.nonce}: ${errMessage(err)}`));
+      this.log.info('Submitted deposit sweep', {
+        event: 'deposit_sweep_submitted',
+        txHash,
+        nonce: state.nonce,
+        gasLimit: gasLimit.toString(),
+        balance: balance.toString(),
+        sweepPath: deployed ? 'direct' : 'multicall',
+        l1To: call.to.toLowerCase(),
+        ...sweepLogFields(target),
+      });
+      void l1TxUtils.monitor(state).catch(err =>
+        this.log.error('L1 tx monitor failed', err, {
+          event: 'deposit_sweep_monitor_error',
+          txHash,
+          nonce: state.nonce,
+          ...sweepLogFields(target),
+        }),
+      );
       summary.submitted++;
       // Back off so the tx has time to confirm before the next reconcile.
       await this.defer(target, undefined, summary, { countDeferred: false });
     } catch (err) {
-      this.log.warn(`sweep broadcast failed for ${target.sipa}: ${errMessage(err)}`);
+      this.log.warn('Sweep broadcast failed; deferring', {
+        event: 'deposit_sweep_deferred',
+        cause: 'broadcast_failed',
+        error: errMessage(err),
+        balance: balance.toString(),
+        sweepPath: deployed ? 'direct' : 'multicall',
+        ...sweepLogFields(target),
+      });
       await this.defer(target, undefined, summary);
     }
   }
@@ -262,7 +352,13 @@ export class DepositSweepSubmitter {
     }
 
     if (!TerminalTxUtilsState.includes(state.status)) {
-      // Tx still pending: refresh backoff only
+      this.log.info('Deposit sweep tx still pending', {
+        event: 'deposit_sweep_pending',
+        txHash: link.txHash,
+        nonce: state.nonce,
+        status: state.status,
+        ...sweepLogFields(target),
+      });
       await this.defer(target, undefined, summary, { countDeferred: false });
       return true;
     }
@@ -272,17 +368,36 @@ export class DepositSweepSubmitter {
 
     if (isMinedSuccess(state)) {
       summary.confirmed++;
-      // A nonzero balance means a top-up landed after the linked sweep; keep the target so it re-sweeps.
-      if ((await this.readBalance(target.sipa)) === 0n) {
+      const remainingBalance = await this.readBalance(target.sipa);
+      this.log.info('Deposit sweep confirmed on L1', {
+        event: 'deposit_sweep_confirmed',
+        txHash: link.txHash,
+        nonce: state.nonce,
+        remainingBalance: remainingBalance.toString(),
+        ...sweepLogFields(target),
+      });
+      if (remainingBalance === 0n) {
         await this.deleteTarget(target);
         summary.deleted++;
       } else {
+        this.log.info('SIPA topped up after sweep; will re-sweep', {
+          event: 'deposit_sweep_requeued',
+          remainingBalance: remainingBalance.toString(),
+          ...sweepLogFields(target),
+        });
         await this.defer(target, undefined, summary);
       }
       return true;
     }
 
-    // Reverted, dropped, or MINED without receipt. next iteration will re-evaluate against current balance
+    this.log.warn('Deposit sweep tx finished without success; will retry', {
+      event: 'deposit_sweep_failed',
+      txHash: link.txHash,
+      nonce: state.nonce,
+      status: state.status,
+      receiptStatus: state.receipt?.status,
+      ...sweepLogFields(target),
+    });
     await this.defer(target, undefined, summary);
     return true;
   }
@@ -413,4 +528,11 @@ function isMinedSuccess(state: L1TxState): boolean {
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+function sweepLogFields(target: { sipa: EthAddress; token: EthAddress }): { sipa: string; token: string } {
+  return {
+    sipa: target.sipa.toString().toLowerCase(),
+    token: target.token.toString().toLowerCase(),
+  };
 }

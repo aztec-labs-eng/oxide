@@ -92,6 +92,7 @@ export class DepositRelayer {
       sipaBroadcaster: config.sipaBroadcaster,
       rollupVersion: config.rollupVersion,
       networkName: l2Net,
+      logger: log.createChild('sipa-syncer'),
     });
 
     const depositSyncer = new DepositSyncer({
@@ -100,6 +101,7 @@ export class DepositRelayer {
       token,
       chainId: config.chainId,
       networkName: l1Net,
+      logger: log.createChild('deposit-syncer'),
     });
 
     const screener = config.sanctionsScreening ? new PredicateScreener(config.sanctionsScreening) : undefined;
@@ -120,6 +122,7 @@ export class DepositRelayer {
         ? async ({ sipa, recoveryAddress }) =>
             (await screener.isCompliant(sipa)) && (await screener.isCompliant(recoveryAddress))
         : undefined,
+      logger: log.createChild('deposit-submitter'),
     });
 
     const pollIntervalMs = config.pollIntervalMs ?? DEFAULT_DEPOSIT_POLL_INTERVAL_MS;
@@ -147,8 +150,26 @@ export class DepositRelayer {
 
   /** Run one full deposit poll cycle. Exposed for deterministic e2e tests and operator smoke checks. */
   public async runOnce(): Promise<void> {
-    await this.sipaSyncer.runOnce();
-    await this.depositSyncer.runOnce();
-    await this.submitter.runOnce();
+    const sipasDiscovered = await this.sipaSyncer.runOnce();
+    const depositsObserved = await this.depositSyncer.runOnce();
+    const sweepSummary = await this.submitter.runOnce();
+    const activity =
+      sipasDiscovered > 0 ||
+      depositsObserved > 0 ||
+      sweepSummary.submitted > 0 ||
+      sweepSummary.confirmed > 0 ||
+      sweepSummary.deferred > 0 ||
+      sweepSummary.deleted > 0;
+    if (activity) {
+      this.log.info('Deposit poll cycle finished', {
+        event: 'deposit_poll_cycle',
+        sipasDiscovered,
+        depositsObserved,
+        sweepsSubmitted: sweepSummary.submitted,
+        sweepsConfirmed: sweepSummary.confirmed,
+        sweepsDeferred: sweepSummary.deferred,
+        sweepsDropped: sweepSummary.deleted,
+      });
+    }
   }
 }
