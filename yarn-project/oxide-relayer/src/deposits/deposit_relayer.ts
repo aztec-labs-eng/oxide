@@ -101,6 +101,7 @@ export class DepositRelayer {
       sipaBroadcaster: config.sipaBroadcaster,
       rollupVersion: config.rollupVersion,
       networkName: l2Net,
+      logger: log.createChild('sipa-syncer'),
     });
 
     const depositSyncer = new DepositSyncer({
@@ -109,6 +110,7 @@ export class DepositRelayer {
       token,
       chainId: config.chainId,
       networkName: l1Net,
+      logger: log.createChild('deposit-syncer'),
     });
 
     let submitter: DepositSweepSubmitter | undefined;
@@ -135,6 +137,7 @@ export class DepositRelayer {
           ? async ({ sipa, recoveryAddress }) =>
               (await screener.isCompliant(sipa)) && (await screener.isCompliant(recoveryAddress))
           : undefined,
+        logger: log.createChild('deposit-submitter'),
       });
     }
 
@@ -165,14 +168,26 @@ export class DepositRelayer {
   public async runOnce(): Promise<void> {
     const sipasDiscovered = await this.sipaSyncer.runOnce();
     const depositsObserved = await this.depositSyncer.runOnce();
-    if (!this.submitter) {
-      this.log.verbose(`deposit poll (read-only): sipas_discovered=${sipasDiscovered} deposits=${depositsObserved}`);
-      return;
+    const sweepSummary = await this.submitter?.runOnce();
+    const activity =
+      sipasDiscovered > 0 ||
+      depositsObserved > 0 ||
+      (sweepSummary !== undefined &&
+        (sweepSummary.submitted > 0 ||
+          sweepSummary.confirmed > 0 ||
+          sweepSummary.deferred > 0 ||
+          sweepSummary.deleted > 0));
+    if (activity) {
+      this.log.info('Deposit poll cycle finished', {
+        event: 'deposit_poll_cycle',
+        sipasDiscovered,
+        depositsObserved,
+        readOnly: sweepSummary === undefined,
+        sweepsSubmitted: sweepSummary?.submitted ?? 0,
+        sweepsConfirmed: sweepSummary?.confirmed ?? 0,
+        sweepsDeferred: sweepSummary?.deferred ?? 0,
+        sweepsDropped: sweepSummary?.deleted ?? 0,
+      });
     }
-    const swept = await this.submitter.runOnce();
-    this.log.verbose(
-      `deposit poll: sipas_discovered=${sipasDiscovered} deposits=${depositsObserved} ` +
-        `submitted=${swept.submitted} confirmed=${swept.confirmed} deferred=${swept.deferred} deleted=${swept.deleted}`,
-    );
   }
 }
