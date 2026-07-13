@@ -173,7 +173,7 @@ function processProverClaimsAllowingSkip(
 
 All claims in a batch target the same Portal/token and use the same caller-selected SubsidyManager. If a prover wants to claim rewards for multiple tokens or through multiple SubsidyManagers, it calls the Pool once per Portal/token/SubsidyManager combination.
 
-The reward is paid to `msg.sender`, and the eligibility check requires `msg.sender` to be the prover the claim credits. Only the prover can consume its own claims: a claim is irreversibly marked spent when it settles, so if third parties could submit it they could burn the claim through a zero-paying SubsidyManager and zero floors, permanently denying the prover its subsidy.
+The reward is paid to `msg.sender` and the `msg.sender` must be the `prover` (part of `prover` reward is funded from user-chosen subsidy manager hence can't be callable by anyone).
 
 `claimData` is interpreted only by the Portal. The caller-supplied `subsidyContext`, `proofLength`, and path are used by the Pool for the subsidy precheck and prover-eligibility checks. Before tracking the claim or releasing rewards, the Pool asks the Portal to reconstruct the authoritative reward context and requires it to match `subsidyContext`.
 
@@ -665,7 +665,7 @@ Subsidies are funded by SubsidyManager contracts. The Pool is not bound to a sin
 
 Subsidy funds are held in the selected SubsidyManager, not in the Portal or Pool. This keeps Portal accounting focused on custody and user-funded tips and lets different subsidy providers coexist.
 
-The Pool does not guarantee the correctness, solvency, or behavior of a selected SubsidyManager. Callers are responsible for selecting a SubsidyManager they trust to calculate and release subsidies correctly. This is safe because every entry point pays its rewards to the party that selected the manager — withdrawal batches pay `msg.sender`, deposit sweeps pay the relayer that chose the manager, and prover claims require `msg.sender` to be the eligible prover — so a bad manager choice only reduces the chooser's own reward and can never burn someone else's claim.
+The Pool does not guarantee the correctness, solvency, or behavior of a selected SubsidyManager. Callers are responsible for selecting a SubsidyManager they trust to calculate and release subsidies correctly.
 
 ### Subsidy Allocation
 

@@ -285,9 +285,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   // ─── prover flow ───
 
   /**
-   * @notice Strict batch of prover claims against `_portal`. Rewards ship to `msg.sender`, which
-   *         must be the prover the per-claim eligibility check accepts (first-prover capture or
-   *         recorded proof submission), so only the prover can consume its own claims.
+   * @notice Strict batch of prover claims against `_portal`. `msg.sender` must be the prover.
    * @param _portal Portal whose escrow holds the prover tips. Must be registered.
    * @param _subsidyManager Caller-selected SubsidyManager to draw subsidy from for this batch.
    * @param _claims Per-claim opaque payload + Outbox membership proof + prover-supplied subsidy
