@@ -26,7 +26,7 @@ function makeWitness(): L2ToL1MembershipWitness {
     numCheckpointsInEpoch: 1,
     root: Fr.random(),
     leafIndex: 0n,
-    siblingPath: new SiblingPath(
+    siblingPath: new SiblingPath<number>(
       4,
       Array.from({ length: 4 }, () => Fr.ZERO.toBuffer()),
     ),
