@@ -132,6 +132,7 @@ jobs:
           - e2e_unprocessed_deposit_refund
           - e2e_tipped_withdrawal/regular_withdrawal
           - e2e_tipped_withdrawal/refund_withdrawal
+          - e2e_tipped_withdrawal/refund_prover_claim
           - e2e_tipped_withdrawal/frozen_notes_refund
           - e2e_tipped_withdrawal/frozen_deposit_refund
           - e2e_tipped_withdrawal/unprocessed_deposit_refund

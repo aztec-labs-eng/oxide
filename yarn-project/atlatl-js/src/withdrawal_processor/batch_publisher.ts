@@ -1,3 +1,4 @@
+import { OutboxContract } from '@aztec/ethereum/contracts';
 import { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
 import { Logger, createLogger } from '@aztec/foundation/log';
 import { SerialQueue } from '@aztec/foundation/queue';
@@ -7,17 +8,19 @@ import { PoolContract, toRewardContextArgs } from '@oxide/l1-contracts/pool.js';
 
 import { type Hex, encodeFunctionData } from 'viem';
 
-import { CandidateWithdrawalJob, PortalConfig, ProvenWithdrawalJob, portalId } from './types.js';
+import { CandidateWithdrawalJob, PortalConfig, ProvenWithdrawalJob, WithdrawalJob, portalId } from './types.js';
 import type { WithdrawalJobStore } from './withdrawal_job_store.js';
 
 export interface BatchPublisherOptions {
   store: WithdrawalJobStore;
   pool: PoolContract;
+  outbox: OutboxContract;
   portals: PortalConfig[];
   allowSkip: boolean;
   l1TxUtils: L1TxUtils;
   defaultMinWithdrawalReward: bigint;
   defaultMinBatchReward: bigint;
+  maxRetries: number;
   onError?: (error: unknown) => void | Promise<void>;
   log?: Logger;
 }
@@ -42,9 +45,9 @@ export class BatchPublisher {
     this.publishQueue.start();
   }
 
-  addBatch(batch: CandidateWithdrawalJob[]): void {
+  addBatch(batch: CandidateWithdrawalJob[], reassess: () => Promise<boolean>): void {
     this.publishQueue
-      .put(() => this.publishBatch(batch))
+      .put(() => this.publishBatch(batch, reassess))
       .catch(error => {
         console.error('Error publishing batch', error);
       });
@@ -54,14 +57,15 @@ export class BatchPublisher {
     await this.publishQueue.cancel();
   }
 
-  private async publishBatch(batch: CandidateWithdrawalJob[]): Promise<void> {
+  private async publishBatch(batch: CandidateWithdrawalJob[], reassess: () => Promise<boolean>): Promise<void> {
     if (batch.length === 0) {
       return;
     }
 
     try {
-      if (await this.hasBatchExpired(batch)) {
-        throw new Error('Batch has expired');
+      if (await this.isBatchStale(batch)) {
+        this.log.warn('Skipping batch: some jobs are no longer candidates');
+        return;
       }
 
       const { l1Portal, subsidyManager } = batch[0].portal;
@@ -82,8 +86,12 @@ export class BatchPublisher {
         data = encodeFunctionData({ abi: PoolAbi, functionName: 'processWithdrawals', args });
       }
 
-      if (await this.hasBatchExpired(batch)) {
-        throw new Error('Batch has expired');
+      // Final economic gate: a batch can sit in the queue behind other portals' submissions long enough for
+      // the price to move, so re-check profitability against current prices just before spending gas. If it no
+      // longer clears, skip the send.
+      if (!(await reassess())) {
+        this.log.warn('Skipping batch: no longer profitable at submission time');
+        return;
       }
 
       await this.options.l1TxUtils.sendAndMonitorTransaction({ to: this.options.pool.address.toString(), data });
@@ -91,16 +99,34 @@ export class BatchPublisher {
       this.log.error(`Error publishing batch: ${error}`);
       await this.options.onError?.(error);
     } finally {
-      // Hand the batch back to the profit manager as 'proven'. On its next pass it rechecks Outbox consumption:
-      // withdrawals that actually consumed are deleted, and those that were skipped are re-evaluated.
-      // TODO: Add a maximum number of retry attempts.
-      const provenJobs: ProvenWithdrawalJob[] = batch.map(job => ({ ...job, status: 'proven' }));
-      await this.options.store.updateJobs(provenJobs);
+      // Reconcile the batch against Outbox consumption.
+      const toDelete: CandidateWithdrawalJob[] = [];
+      const toRebuild: WithdrawalJob[] = [];
+      for (const job of batch) {
+        // Withdrawals that actually consumed are done and deleted.
+        if (await this.options.outbox.hasMessageBeenConsumedAtEpoch(job.tx.epochNumber, job.message.leafId)) {
+          toDelete.push(job);
+          continue;
+        }
+        // The rest either were skipped (a per-op revert) or never landed. Mark them 'retrying' unless they have
+        // exhausted their retry budget.
+        const retries = job.retries + 1;
+        if (retries > this.options.maxRetries) {
+          const error = new Error(`Dropping job ${job.id} after ${job.retries} submission retries`);
+          this.log.error(error.message);
+          await this.options.onError?.(error);
+          toDelete.push(job);
+        } else {
+          toRebuild.push({ ...job, status: 'retrying', retries });
+        }
+      }
+      await this.options.store.deleteJobs(toDelete);
+      await this.options.store.updateJobs(toRebuild);
     }
   }
 
-  // Check that all jobs in the batch are still present in the store and haven't been removed (e.g., due to re-orgs).
-  private async hasBatchExpired(batch: CandidateWithdrawalJob[]): Promise<boolean> {
+  // A batch is stale if any of its jobs is no longer a candidate in the store (e.g. removed by a re-org).
+  private async isBatchStale(batch: CandidateWithdrawalJob[]): Promise<boolean> {
     const portal = batch[0].portal;
     const candidateJobs = await this.options.store.getJobs({ portal: portal.l1Portal, statuses: ['candidate'] });
     const candidateIds = new Set(candidateJobs.map(job => job.id));
@@ -114,7 +140,7 @@ export function toWithdrawalRequest(job: ProvenWithdrawalJob | CandidateWithdraw
     subsidyContext: toRewardContextArgs({
       operationSelector: job.message.operationSelector,
       epochNumber: job.tx.epochNumber,
-      checkpointNumber: job.tx.checkpointNumber,
+      checkpointNumber: job.message.rewardCheckpointNumber ?? job.tx.checkpointNumber,
       messageLeafIndex: job.message.membershipWitness.leafIndex,
       pathLength: BigInt(job.message.membershipWitness.siblingPath.pathSize),
       tip: job.message.processorTip,

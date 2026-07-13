@@ -1,3 +1,4 @@
+import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
@@ -28,6 +29,12 @@ export type BuildProcessDataResult =
   | {
       status: 'success';
       processData: Hex;
+      // Reward-context fields the finalised operation carries when they differ from the values captured at
+      // discovery. Merged onto the proven job so the submitted reward context matches what the portal
+      // returns on-chain. (e.g., a frozen-withdrawal refund resolved only at build time reports the refund
+      // operation selector and attributes the reward to the freeze checkpoint.)
+      operationSelector?: Hex;
+      rewardCheckpointNumber?: CheckpointNumber;
     }
   | {
       status: 'error';
@@ -39,10 +46,10 @@ export type BuildProcessDataResult =
     };
 
 export interface PortalAdaptor {
-  decodeMessages(tx: ObservedTx, portal: PortalContext): DecodedMessage[] | Promise<DecodedMessage[]>;
+  decodeMessages(tx: ObservedTx, portal: PortalContext): DecodedMessage[];
   buildProcessData(
     tx: TxRef,
-    withdrawalIndex: number,
+    message: DecodedMessage,
     portal: PortalContext,
   ): BuildProcessDataResult | Promise<BuildProcessDataResult>;
 }
@@ -84,43 +91,31 @@ export interface PortalConfig {
   policy?: Partial<BatchingPolicy>;
 }
 
-export type JobStatus = 'discovered' | 'proven' | 'candidate';
+export type JobStatus = 'discovered' | 'proven' | 'candidate' | 'retrying';
+
+/** A discovered message enriched with the inclusion proof and build-time results a built job carries. */
+export type BuiltMessage = DecodedMessage & {
+  messageHash: Fr;
+  leafId: bigint;
+  membershipWitness: L2ToL1MembershipWitness;
+  // Reward-attribution checkpoint override from `buildProcessData`; falls back to `tx.checkpointNumber`.
+  rewardCheckpointNumber?: CheckpointNumber;
+};
+
+interface WithdrawalJobBase {
+  id: string;
+  portal: PortalContext;
+  tx: TxRef;
+  updatedAt: number;
+  retries: number;
+}
 
 export type WithdrawalJob =
-  | {
-      status: 'discovered';
-      id: string;
-      portal: PortalContext;
-      tx: TxRef;
-      message: DecodedMessage & { messageHash: Fr };
-      updatedAt: number;
-    }
-  | {
-      status: 'proven';
-      id: string;
-      portal: PortalContext;
-      tx: TxRef;
-      message: DecodedMessage & {
-        messageHash: Fr;
-        leafId: bigint;
-        membershipWitness: L2ToL1MembershipWitness;
-      };
-      processData: Hex;
-      updatedAt: number;
-    }
-  | {
-      status: 'candidate';
-      id: string;
-      portal: PortalContext;
-      tx: TxRef;
-      message: DecodedMessage & {
-        messageHash: Fr;
-        leafId: bigint;
-        membershipWitness: L2ToL1MembershipWitness;
-      };
-      processData: Hex;
-      updatedAt: number;
-    };
+  | (WithdrawalJobBase & { status: 'discovered'; message: DecodedMessage & { messageHash: Fr } })
+  | (WithdrawalJobBase & { status: 'proven'; message: BuiltMessage; processData: Hex })
+  | (WithdrawalJobBase & { status: 'candidate'; message: BuiltMessage; processData: Hex })
+  | (WithdrawalJobBase & { status: 'retrying'; message: BuiltMessage; processData: Hex });
 
 export type ProvenWithdrawalJob = Extract<WithdrawalJob, { status: 'proven' }>;
 export type CandidateWithdrawalJob = Extract<WithdrawalJob, { status: 'candidate' }>;
+export type RetryingWithdrawalJob = Extract<WithdrawalJob, { status: 'retrying' }>;

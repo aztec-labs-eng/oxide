@@ -230,6 +230,8 @@ export async function computeFrozenWithdrawalWitness(
 
   return {
     epochNumber,
+    // The message's own checkpoint (where the burn landed), NOT the freeze checkpoint.
+    checkpointNumber: block.checkpointNumber,
     // Depth of the epoch tree both paths were built against (one leaf group per checkpoint);
     // `OUTBOX.consume` reads the root slot keyed by it.
     numCheckpointsInEpoch: BigInt(frozenCheckpointCount),
@@ -263,16 +265,15 @@ export async function signWithdrawFinalization(
     randomness: Fr;
   },
 ): Promise<WithdrawalFinalizationOutput> {
-  const archiveAnchorBlockHash = await args.archive.witnessReferenceBlock.hash();
   const anchorBlockHashMembershipWitness = await node.getBlockHashMembershipWitness(
-    archiveAnchorBlockHash,
+    args.archive.witnessReferenceBlockNumber,
     args.anchorBlockHash,
   );
   if (!anchorBlockHashMembershipWitness) {
     throw new Error(`Operation anchor block ${args.anchorBlockHash} is not in archive ${args.archive.root}`);
   }
 
-  const { effects, hints } = await produceArchivedEffectsHints(node, args.txHash, args.archive.root);
+  const { effects, hints } = await produceArchivedEffectsHints(node, args.txHash, args.archive);
 
   // The burn tx's block (hints.txEffectsHints.txBlockHeader) is already authenticated against
   // archive.root by checkAncestorEffectsHintsAtArchiveRoot, so the TEE uses its public data tree

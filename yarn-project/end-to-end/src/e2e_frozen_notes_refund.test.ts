@@ -225,11 +225,6 @@ describe('e2e_frozen_notes_refund', () => {
       // verifies on L1.
       const provenCheckpointNumber = await rollupSetup.rollup.getProvenCheckpointNumber();
       const provenArchiveRoot = await rollupSetup.rollup.archiveAt(provenCheckpointNumber);
-      const checkpointEndBlock = await rollupSetup.context.aztecNode.getBlockData({ archive: provenArchiveRoot });
-      if (!checkpointEndBlock) {
-        throw new Error(`No L2 block matches proven archive ${provenArchiveRoot}`);
-      }
-      await rollupSetup.ensureArchiveForBlock(checkpointEndBlock.header.getBlockNumber());
       frozenArchive = await resolveArchive(rollupSetup.context.aztecNode, provenArchiveRoot);
 
       // Snapshot Alice's refundable notes before any refund drains them on L1; the negative tests

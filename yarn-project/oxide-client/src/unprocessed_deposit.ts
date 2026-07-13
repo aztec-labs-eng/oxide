@@ -47,9 +47,8 @@ export async function buildUnprocessedDepositRefundProof(
     `Building unprocessed-deposit-refund witness for deposit leafIndex=${args.messageLeafIndex}, amount=${args.amount} against frozen archive ${args.frozenArchive.root}`,
   );
 
-  const archiveAnchorBlockHash = await args.frozenArchive.witnessReferenceBlock.hash();
   const blockHeaderArchiveMembershipWitness = await args.node.getBlockHashMembershipWitness(
-    archiveAnchorBlockHash,
+    args.frozenArchive.witnessReferenceBlockNumber,
     anchorBlockHash,
   );
   if (!blockHeaderArchiveMembershipWitness) {

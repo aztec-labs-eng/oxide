@@ -45,4 +45,14 @@ export const OxidePortalEventsAbi = [
     name: 'Initialized',
     inputs: [{ name: 'l2Portal', type: 'bytes32', indexed: false }],
   },
+  {
+    type: 'event',
+    name: 'Frozen',
+    inputs: [
+      { name: 'checkpointNumber', type: 'uint256', indexed: true },
+      { name: 'epochNumber', type: 'uint256', indexed: true },
+      { name: 'archive', type: 'bytes32', indexed: false },
+      { name: 'epochOutHashAtFreezeTime', type: 'bytes32', indexed: false },
+    ],
+  },
 ] as const;

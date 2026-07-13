@@ -68,6 +68,7 @@ jobs:
               { name: 'e2e: e2e_unprocessed_deposit_refund' },
               { name: 'e2e: e2e_tipped_withdrawal/regular_withdrawal' },
               { name: 'e2e: e2e_tipped_withdrawal/refund_withdrawal' },
+              { name: 'e2e: e2e_tipped_withdrawal/refund_prover_claim' },
               { name: 'e2e: e2e_tipped_withdrawal/frozen_notes_refund' },
               { name: 'e2e: e2e_tipped_withdrawal/frozen_deposit_refund' },
               { name: 'e2e: e2e_tipped_withdrawal/unprocessed_deposit_refund' },

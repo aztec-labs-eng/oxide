@@ -1,7 +1,7 @@
 import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
 import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
 import { Fr } from '@aztec/foundation/curves/bn254';
-import { createNamespacedSafeJsonRpcServer, createSafeJsonRpcServer } from '@aztec/foundation/json-rpc/server';
+import { createNamespacedSafeJsonRpcServer } from '@aztec/foundation/json-rpc/server';
 import { retryUntil } from '@aztec/foundation/retry';
 import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 import { type ProverNodeApi, ProverNodeApiSchema } from '@aztec/stdlib/interfaces/server';
@@ -74,8 +74,8 @@ describe('e2e_prover_early_submit', () => {
     await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
     await portal.storeUnclaimedDeposit(alice, DEPOSIT_AMOUNT, messageSecret, event!.leafIndex);
 
-    // Serve the in-process node (root, `node` namespace) and prover node (plain, at `/prover`) over one
-    // HTTP endpoint so the publisher can reach them the way it does in production.
+    // Serve the in-process node (root, `node` namespace) and prover node (`prover` namespace, at `/prover`)
+    // over one HTTP endpoint so the publisher can reach them the way it does in production.
     const { aztecNode } = rollupSetup.context;
     // `context.proverNode` is the node running the prover subsystem; its `getProverNode()` is the
     // ProverNode that implements the prover-node RPC surface (getJobs / startProof / getL2Tips).
@@ -87,7 +87,9 @@ describe('e2e_prover_early_submit', () => {
     const nodeHandler = createNamespacedSafeJsonRpcServer({ aztec: [aztecNode, AztecNodeApiSchema] })
       .getApp()
       .callback();
-    const proverHandler = createSafeJsonRpcServer(proverNode as unknown as ProverNodeApi, ProverNodeApiSchema)
+    const proverHandler = createNamespacedSafeJsonRpcServer({
+      prover: [proverNode as unknown as ProverNodeApi, ProverNodeApiSchema],
+    })
       .getApp('/prover')
       .callback();
     httpServer = createServer((req, res) => {

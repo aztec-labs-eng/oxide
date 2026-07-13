@@ -12,6 +12,7 @@ import {
   type Hex,
   type Log,
   type TransactionReceipt,
+  type WatchContractEventReturnType,
   decodeEventLog,
   getContract,
 } from 'viem';
@@ -55,6 +56,13 @@ export interface TEEAddedEvent {
   messageKey: Fr;
   /** Leaf index of that message in the inbox tree. */
   leafIndex: bigint;
+}
+
+/** Decoded `Frozen` event: the proven checkpoint/epoch snapshotted at freeze and its archive root. */
+export interface FrozenEvent {
+  checkpointNumber: CheckpointNumber;
+  epochNumber: EpochNumber;
+  archive: Fr;
 }
 
 export interface DepositEvent {
@@ -215,6 +223,28 @@ export class OxidePortalContract {
   }
   async getEpochOutHashAtFreezeTime(): Promise<Buffer32> {
     return Buffer32.fromString(await this.portal.read.$epochOutHashAtFreezeTime());
+  }
+
+  /** Subscribe to the one-shot `Frozen` event. Returns viem's unwatch handle; freeze is
+   *  irreversible, so callers typically unwatch after the first firing. */
+  listenToFrozen(callback: (event: FrozenEvent) => unknown): WatchContractEventReturnType {
+    return this.portal.watchEvent.Frozen(
+      {},
+      {
+        onLogs: logs => {
+          for (const log of logs) {
+            const args = log.args;
+            if (args.checkpointNumber !== undefined && args.epochNumber !== undefined && args.archive !== undefined) {
+              callback({
+                checkpointNumber: CheckpointNumber.fromBigInt(args.checkpointNumber),
+                epochNumber: EpochNumber.fromBigInt(args.epochNumber),
+                archive: Fr.fromHexString(args.archive),
+              });
+            }
+          }
+        },
+      },
+    );
   }
 
   // ─── TEE bindings ──────────────────────────────────────────────────────────────────────────

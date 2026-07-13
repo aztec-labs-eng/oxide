@@ -147,25 +147,6 @@ export class RollupSetup {
   }
 
   /**
-   * Ensure a block exists at `blockNumber + 1` — needed as the "witness-reference block" for any
-   * `resolveArchive` call against `block.archive.root` (downstream APIs do this inside the
-   * withdraw helpers). In this test env the sequencer only produces L2 blocks for pending txs
-   * (waitForProven, L1 epoch advancement, and freeze do NOT create blocks), so when the given
-   * block is still the latest one we push a no-op tx to make the successor exist. No-op if a
-   * later block is already on chain.
-   *
-   * Caller must have already verified the block is proven on L1 (the rollup needs to have
-   * committed an archive containing it before any downstream witness lookup succeeds). The
-   * "ensure" prefix signals this side effect — pure resolution would be a `get*`.
-   */
-  async ensureArchiveForBlock(blockNumber: number): Promise<void> {
-    const latestBlockNumber = await this.context.aztecNode.getBlockNumber();
-    if (latestBlockNumber === blockNumber) {
-      await this.advanceL2Block();
-    }
-  }
-
-  /**
    * End epochs until the prover has published an L1 proof covering `receipt`'s block. Idempotent:
    * returns immediately if the block is already proven.
    *
@@ -211,18 +192,16 @@ export class RollupSetup {
   }
 
   /**
-   * Resolve the archive root that contains `receipt`'s block. Asserts the receipt is proven,
-   * nudges the sequencer so the witness-reference successor block exists, then reads the
-   * archive at the receipt's checkpoint off the rollup. Returns a root that downstream L1
+   * Resolve the archive root that contains `receipt`'s block. Asserts the receipt is proven, then
+   * reads the archive at the receipt's checkpoint off the rollup. Returns a root that downstream L1
    * withdraw / refund helpers can pass to `resolveArchive` and the outbox witness lookup.
    */
-  async ensureArchiveRootForReceipt(receipt: TxReceipt): Promise<Fr> {
+  async getArchiveRootForReceipt(receipt: TxReceipt): Promise<Fr> {
     await this.assertReceiptProven(receipt);
     const block = await this.context.aztecNode.getBlock(receipt.blockNumber!);
     if (!block) {
       throw new Error(`Could not fetch block ${receipt.blockNumber}`);
     }
-    await this.ensureArchiveForBlock(block.number);
     return await this.rollup.archiveAt(block.checkpointNumber);
   }
 

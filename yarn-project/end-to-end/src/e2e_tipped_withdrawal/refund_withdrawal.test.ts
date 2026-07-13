@@ -58,10 +58,6 @@ describe('Refund withdrawal', () => {
 
     logger.info('Freezing the Portal — refund branch becomes the only path for this epoch');
     freezeArchiveRoot = await portal.freeze();
-    // Freeze captures the current proven checkpoint without producing an L2 block, so no
-    // witness-reference successor exists yet. Nudge the sequencer before `resolveArchive` in
-    // the refund builders runs.
-    await portal.ensureFreezeArchiveResolvable();
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());

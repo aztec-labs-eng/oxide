@@ -109,10 +109,9 @@ describe('e2e_frozen_deposit_refund', () => {
   it(
     'Bob cannot refundFrozenDeposit from portal A before it is frozen',
     async () => {
-      // Pre-freeze the L1 portal must reject with `NotFrozen()` — the escape route only opens after
-      // `freeze()`. Building a proof against the rollup's current archive isn't useful pre-freeze
-      // because `refundFrozenDeposit` always verifies against `$freezeArchive`, which is zero
-      // before freeze; submission via the portal helper would hit the guard first.
+      // The refund escape route only opens after `freeze()`. `refundFrozenDeposit` always verifies against
+      // `$freezeArchive`, which is zero before freeze, so the client rejects while resolving that zero archive —
+      // before any L1 submission. (Were it submitted, the portal would revert with `NotFrozen()`.)
       await expect(
         portalA.refundFrozenDeposit({
           l1Recipient: BOB_L1_RECIPIENT,
@@ -122,7 +121,7 @@ describe('e2e_frozen_deposit_refund', () => {
           messageKey: bobDepositOnA.event!.messageKey,
           messageLeafIndex: bobDepositOnA.event!.leafIndex,
         }),
-      ).rejects.toThrow(/NotFrozen|Portal not frozen/);
+      ).rejects.toThrow(/NotFrozen|Portal not frozen|zero archive root/);
 
       // L1 escrow untouched.
       expect(await portalA.getPortalBalance()).toBe(ALICE_DEPOSIT_AMOUNT + BOB_DEPOSIT_AMOUNT);

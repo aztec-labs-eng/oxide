@@ -26,7 +26,7 @@ describe('Regular withdrawal', () => {
   let alice: AztecAddress;
   let processorAddress: EthAddress;
   let receipt: TxReceipt;
-  let archiveRoot: Awaited<ReturnType<RollupSetup['ensureArchiveRootForReceipt']>>;
+  let archiveRoot: Fr;
   let bobBalanceBefore: bigint;
   let processorBalanceBefore: bigint;
   const logger = getLogger();
@@ -55,7 +55,7 @@ describe('Regular withdrawal', () => {
     const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
     await rollupSetup.waitForReceiptProven(initiation.receipt);
     receipt = initiation.receipt;
-    archiveRoot = await rollupSetup.ensureArchiveRootForReceipt(receipt);
+    archiveRoot = await rollupSetup.getArchiveRootForReceipt(receipt);
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());

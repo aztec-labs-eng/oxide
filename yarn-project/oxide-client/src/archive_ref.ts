@@ -16,17 +16,18 @@ export interface ArchiveRef {
   checkpointNumber: CheckpointNumber;
   /** Last L2 block of the checkpoint; used as the operation anchor by the refund proof. */
   checkpointEndBlock: L2Block;
-  /** Block whose `lastArchive.root` equals `root`; used as the membership witness reference. */
-  witnessReferenceBlock: L2Block;
+  /**
+   * Number of the block whose `lastArchive.root` equals `root`, used as the witness reference to
+   * get the block-hash membership witness. The block need not exist.
+   */
+  witnessReferenceBlockNumber: BlockNumber;
 }
 
 /**
  * Build an `ArchiveRef` from a known archive root. Looks up the checkpoint-end block (whose
- * archive IS `archiveRoot`) and the immediately following block (whose `lastArchive` IS
- * `archiveRoot`); derives the checkpoint number from the checkpoint-end block.
+ * archive IS `archiveRoot`) and derives the checkpoint number and witness-reference block number.
  *
- * One-shot: throws if either block isn't on the node yet. Also throws if the two blocks exist
- * but don't form a valid pair (would indicate a reorg).
+ * Throws if the checkpoint-end block isn't on the node yet.
  */
 export async function resolveArchive(node: AztecNode, archiveRoot: Fr): Promise<ArchiveRef> {
   if (archiveRoot.equals(Fr.ZERO)) {
@@ -36,24 +37,11 @@ export async function resolveArchive(node: AztecNode, archiveRoot: Fr): Promise<
   if (!checkpointEndResp) {
     throw new Error(`No L2 block found whose archive matches ${archiveRoot}.`);
   }
-  const witnessReferenceResp = await node.getBlock(BlockNumber(checkpointEndResp.number + 1), {
-    includeTransactions: true,
-  });
-  if (!witnessReferenceResp) {
-    throw new Error(
-      `No L2 block ${checkpointEndResp.number + 1} available yet; the witness-reference block needed for archive ${archiveRoot} has not been produced.`,
-    );
-  }
-  if (!witnessReferenceResp.header.lastArchive.root.equals(archiveRoot)) {
-    throw new Error(
-      `Witness-reference block ${witnessReferenceResp.hash} lastArchive ${witnessReferenceResp.header.lastArchive.root} does not match archive ${archiveRoot}.`,
-    );
-  }
   return {
     root: archiveRoot,
     checkpointNumber: checkpointEndResp.checkpointNumber,
     checkpointEndBlock: blockResponseToL2Block(checkpointEndResp),
-    witnessReferenceBlock: blockResponseToL2Block(witnessReferenceResp),
+    witnessReferenceBlockNumber: BlockNumber(checkpointEndResp.number + 1),
   };
 }
 
