@@ -14,6 +14,8 @@ Clone the repo and build:
 
 Get a hold of the production `account_id` and replace the `REPLACE_WITH_PROD_ACCOUNT_ID` placeholder in `infra/bootstrap/envs/prod.tfvars` with the prod account's 12-digit id.
 
+In `infra/bootstrap/backend.s3.tf.disabled`, set `bucket = "oxide-infra-tfstate-<account_id>"` and `key = "oxide-infra/prod/terraform.tfstate"` — backend config can't read tfvars, and bootstrap.sh refuses to run until the file matches.
+
 ### Run the infra bootstrap
 
 ```bash
