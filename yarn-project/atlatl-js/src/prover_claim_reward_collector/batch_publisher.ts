@@ -9,8 +9,7 @@ import { type Hex, encodeFunctionData } from 'viem';
 
 import { ProverPortalConfig } from '../prover_claim_lib/index.js';
 
-/** Submits prover-claim batches. The `l1TxUtils` signer must be the prover: the Pool pays rewards
- *  to the transaction sender and checks its proof-submission eligibility. */
+/** Submits prover-claim batches. The `l1TxUtils` signer must be the prover. */
 export interface BatchPublisherOptions {
   pool: PoolContract;
   l1TxUtils: L1TxUtils;

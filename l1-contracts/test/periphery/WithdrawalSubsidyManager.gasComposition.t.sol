@@ -558,9 +558,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     }
   }
 
-  /// @dev Core prover runner. `_prover` sends the batch and receives the payout (the Pool settles the prover
-  ///      rail to `msg.sender`); a per-op tip `_tip` drives the `releaseTipGas` +
-  ///      `proverReleaseTipGasPremium` escrow-release terms.
+  /// @dev Core prover runner. `_prover` sends the batch and receives the payout.
   function _runProverBatch(address _prover, uint256 _epoch, uint256 _n, uint256 _tip)
     internal
     returns (uint256 received, uint256 execGas, bytes memory callData)

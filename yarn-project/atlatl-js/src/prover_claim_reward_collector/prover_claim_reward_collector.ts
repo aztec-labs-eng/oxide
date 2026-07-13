@@ -104,8 +104,6 @@ export class ProverClaimRewardCollector {
     const l1TxUtils = createL1TxUtils(options.l1Signer);
     const l1Client = l1TxUtils.client;
 
-    // The Pool pays prover-claim rewards to the transaction sender and checks its eligibility, so
-    // claims signed by any other key would revert on-chain.
     const sender = l1TxUtils.getSenderAddress();
     if (!sender.equals(options.proverId)) {
       throw new Error(

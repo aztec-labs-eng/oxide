@@ -175,10 +175,7 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-prover-relay")
   {
-    // Rewards ship to `msg.sender`, so only the eligible prover can consume its claims: a third
-    // party can't burn them through a SubsidyManager or floors of its choosing (GK-769). The
-    // strict path reverts on eligibility, the skip path skips without consuming, and afterwards
-    // the prover collects in full.
+    // Rewards ship to `msg.sender`, so only the eligible prover can consume its claims.
     uint256 proverTip = 3 ether;
     (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(proverTip, 0x100);
     underlying.mint(address(portal), proverTip);

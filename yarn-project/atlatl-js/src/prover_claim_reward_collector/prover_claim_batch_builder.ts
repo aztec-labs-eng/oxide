@@ -26,8 +26,7 @@ export interface ProverClaimBatchBuilderOptions {
   store: ProverClaimStore;
   defaultClaimPolicy: ClaimPolicy;
   batchGasLimit: bigint;
-  /** Submitter EOA the `processProverClaims` gas simulation runs as. Must be the prover: the Pool
-   *  pays rewards to the sender and checks its proof-submission eligibility. */
+  /** Submitter EOA the `processProverClaims` gas simulation runs as. Must be the prover. */
   senderAddress: EthAddress;
   log?: Logger;
 }
