@@ -11,7 +11,7 @@ import path from 'node:path';
 import { type Hex, decodeFunctionData } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
-import type { RelayerL1TxUtils } from '../l1_tx_utils.js';
+import type { QueuedL1TxUtils } from '@atlatl/atlatl-js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { PendingL1Operation, StateStore } from '../state/types.js';
@@ -42,7 +42,7 @@ interface GasPrice {
   maxPriorityFeePerGas: bigint;
 }
 
-/** Drives both the RelayerL1TxUtils calls and the IL1TxStore that backs reconcile reads. */
+/** Drives both the QueuedL1TxUtils calls and the IL1TxStore that backs reconcile reads. */
 function fakeL1TxUtilsAndStore(gasPrice: GasPrice = { maxFeePerGas: 1n, maxPriorityFeePerGas: 1n }) {
   let nextId = 0;
   const states = new Map<number, L1TxState>();
@@ -76,7 +76,7 @@ function fakeL1TxUtilsAndStore(gasPrice: GasPrice = { maxFeePerGas: 1n, maxPrior
     estimateGas: jest.fn(() => Promise.resolve(100_000n)),
     getGasPrice: jest.fn(() => Promise.resolve(gasPrice)),
     getSenderAddress: () => SENDER,
-  } as unknown as RelayerL1TxUtils;
+  } as unknown as QueuedL1TxUtils;
 
   const l1TxStore = {
     loadState: jest.fn((_a: string, id: number) => Promise.resolve(states.get(id))),

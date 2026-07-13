@@ -148,6 +148,8 @@ Submission can be disabled without stopping the relayer (`DISABLE_SUBMISSION`). 
 
 Submitter uses L1TxUtils for nonce management which allows a single EOA to send multiple TXs in the same L1 slot.
 
+A tx still unmined after 5 L1 blocks is cancelled. Deposits and withdrawals share one signer and nonce sequence
+
 ---
 
 ## Data Model
@@ -376,6 +378,8 @@ expectedProfit >= minProfit(token)
 
 The fee is a contract constant; the basefee-driven subsidy and gas prices are the inputs that move between evaluations, so the subsidy quote is reloaded immediately before simulation and again in the simulated call path.
 
+`maxFeePerGas` is set to the highest value that still leaves the job profitable at the current reward. The actual fee paid is `min(maxFeePerGas, basefee + priorityFee)`, so a high cap lets the tx survive a basefee spike without resubmission. Subsidy rises with basefee.
+
 The relayer should use conservative gas limits and prices:
 
 - Estimate gas from a fresh simulation.
@@ -479,6 +483,8 @@ minProcessorReward = min per-withdrawal acceptable reward
 ```
 
 so the Pool skips or rejects entries whose reward no longer meets the operator's floor.
+
+`maxFeePerGas` is set to the SubsidyManager's gas-price ceiling whenever that exceeds the network estimate. Subsidy reimburses gas 1:1 up to that ceiling, so profit is the same anywhere in the range; a high cap lets the batch survive a basefee spike.
 
 The operator's `allowUnprofitable` override (the same flag that forces deposit sweeps) also bypasses the per-withdrawal and per-batch profitability checks.
 
