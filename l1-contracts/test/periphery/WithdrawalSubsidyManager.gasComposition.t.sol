@@ -673,7 +673,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
       uint256 balBefore = underlying.balanceOf(PROVER);
       _coolSharedAccounts();
       vm.prank(PROVER);
-      pool.processProverClaims(ITippedPortal(address(portal)), fpm, PROVER, batch, floors);
+      pool.processProverClaims(ITippedPortal(address(portal)), fpm, batch, floors);
       execGas = vm.lastCallGas().gasTotalUsed;
       received = underlying.balanceOf(PROVER) - balBefore;
     } else {
@@ -715,8 +715,8 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     provGas[0] = WithdrawalSubsidyManager.SelectorGasModel(
       IOxidePortal.withdraw.selector, GasModelConfig.operationGasModel(cfg, "proverWithdraw")
     );
-    WithdrawalSubsidyManager.SelectorConfig[] memory cfg = new WithdrawalSubsidyManager.SelectorConfig[](1);
-    cfg[0] = WithdrawalSubsidyManager.SelectorConfig(
+    WithdrawalSubsidyManager.SelectorConfig[] memory selectorCfg = new WithdrawalSubsidyManager.SelectorConfig[](1);
+    selectorCfg[0] = WithdrawalSubsidyManager.SelectorConfig(
       IOxidePortal.withdraw.selector, GasModelConfig.operationConfig(0, HUGE_MAX_SUBSIDY)
     );
 
@@ -726,7 +726,7 @@ contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
     );
     fpm.setPricing(
       WithdrawalSubsidyManager.Pricing({
-        gasPriceCeilingWei: CEILING, maxPriorityFeeWei: CEILING, processor: cfg, prover: cfg
+        gasPriceCeilingWei: CEILING, maxPriorityFeeWei: CEILING, processor: selectorCfg, prover: selectorCfg
       })
     );
     vm.stopPrank();
