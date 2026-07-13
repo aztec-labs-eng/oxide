@@ -72,8 +72,8 @@ deploy/deploy seed --env prod --version v4 \
 ## 5. The version deploy
 
 ```bash
-deploy/deploy --env prod --version v4 --plan   # build + forge fork-simulation of the L1 tuple, zero txs
-deploy/deploy --env prod --version v4          # the real thing
+deploy/deploy --env prod --version v4 --pricing-config deploy/pricing/prod.json --plan   # build + forge fork-simulation of the L1 tuple, zero txs
+deploy/deploy --env prod --version v4 --pricing-config deploy/pricing/prod.json          # the real thing
 ```
 
 Those two commands are the whole deploy — one `deploy/deploy` runs every internal step automatically, in order (build → 01-l1 → 02-l2 → 03-enclave → 04-register → 05-registry → 08-smoke; `06-relayer` / `07-resolver-cutover` skipped on prod). Only two need you at the keyboard: `01-l1` prompts you to type `v4` to confirm broadcasting to chain 1, and `04-register` ends by renouncing portal ownership. `03-enclave` is slow (EC2 + EIF build); `08-smoke` printing "All checks passed" means done.
