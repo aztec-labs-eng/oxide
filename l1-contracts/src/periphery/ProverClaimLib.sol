@@ -26,7 +26,8 @@ library ProverClaimLib {
   /// @notice Per-claim prover Pool input.
   /// @param `claimData` Encoded data for the Portal's `consumeProverClaimContext` call.
   /// @param `path` The Outbox membership proof for `subsidyContext.messageLeafIndex` under
-  ///         `subsidyContext.epochNumber`.
+  ///         `subsidyContext.epochNumber`, built against the epoch tree truncated to `proofLength`
+  ///         checkpoints (the root the claimed proof inserted).
   /// @param `proofLength` The (partial) epoch proof length that the prover submitted,
   ///         which must cover the message's checkpoint.
   /// @param `subsidyContext` Prover's advertised view of the claim. Used to query subsidy policy
@@ -67,13 +68,16 @@ library ProverClaimLib {
       policyData: policyData
     });
 
+    // Validate the claim's shape (checkpoint binding, proof-length bounds, prover eligibility)
+    // before the outbox lookup, so malformed claims revert with their specific error rather than
+    // a missing-root `UnprovenEpoch`.
     uint256 checkpointIndexInEpoch = _checkpointIndexInEpoch(_claim);
-    _verifyOutboxInclusion(_portal, _claim, messageContent, _env.outbox, _env.rollupVersion, checkpointIndexInEpoch);
-
     _assertCheckpointBinding(_claim, _env.rollup, checkpointIndexInEpoch);
 
     uint256 messagePosition = checkpointIndexInEpoch + 1;
     _assertProverEligibleInRange(_claim, messagePosition, _prover, _env.rollup, _firstProver);
+
+    _verifyOutboxInclusion(_portal, _claim, messageContent, _env.outbox, _env.rollupVersion);
 
     // The unique id for the message. This won't change even when the epoch is extended.
     // Match the implementation in `Outbox.sol`.
@@ -87,16 +91,19 @@ library ProverClaimLib {
   }
 
   /// @dev Rebuild the standard `L2ToL1Msg` around the Portal-returned content and verify that
-  ///      it is included in the Outbox.
+  ///      it is included in the Outbox. The root slot is `proofLength`: the Outbox stores one root
+  ///      per exact proof prefix, and the only slot a claim can rely on is the one written by the
+  ///      claimed proof itself (`getHasSubmitted` ties the prover to that length). The claim's
+  ///      `path` must therefore be built against the epoch tree truncated to `proofLength`
+  ///      checkpoints — a message earlier in the prefix verifies against that root like any other.
   function _verifyOutboxInclusion(
     ITippedPortal _portal,
     ProverClaim calldata _claim,
     bytes32 _messageContent,
     IOutbox _outbox,
-    uint256 _rollupVersion,
-    uint256 _checkpointIndex
+    uint256 _rollupVersion
   ) private view {
-    bytes32 epochRoot = _outbox.getRootData(Epoch.wrap(_claim.subsidyContext.epochNumber), _checkpointIndex + 1);
+    bytes32 epochRoot = _outbox.getRootData(Epoch.wrap(_claim.subsidyContext.epochNumber), _claim.proofLength);
     require(epochRoot != bytes32(0), Errors.ProverClaim__UnprovenEpoch(_claim.subsidyContext.epochNumber));
 
     DataStructures.L2ToL1Msg memory message = DataStructures.L2ToL1Msg({

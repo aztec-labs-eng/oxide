@@ -332,9 +332,8 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("tee-prover-wrong-depth")
   {
-    // The claim's membership root lives at depth `checkpointIndexInEpoch + 1` (= PROOF_LENGTH).
-    // Move it to the neighbouring depth: the depth derivation must look up the exact slot, so the
-    // claim finds no root there.
+    // The claim's membership root lives at the claimed proof's own slot (`proofLength`). Move it
+    // to the neighbouring depth: the lookup targets the exact slot, so the claim finds no root.
     (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(1 ether, 0x5);
     bytes32 root = outbox.getRootData(Epoch.wrap(CLAIM_EPOCH), PROOF_LENGTH);
     outbox.setRoot(CLAIM_EPOCH, PROOF_LENGTH, bytes32(0));
@@ -346,6 +345,35 @@ contract PoolProcessProverClaimsTest is OxidePortalBase {
     vm.expectRevert(abi.encodeWithSelector(PeripheryErrors.ProverClaim__UnprovenEpoch.selector, CLAIM_EPOCH));
     vm.prank(PROVER);
     pool.processProverClaims(portal, subsidyManager, PROVER, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+  }
+
+  function test_GivenProofLongerThanMessagePosition_WhenProcessProverClaims_ThenProverCollects()
+    external
+    givenPortalIsInitialized
+    givenTeeIsRegistered("tee-prover-longer-proof")
+  {
+    // The claimed proof extends two checkpoints past the message's own (covers positions 1..5,
+    // message at 3) and no proof ever landed at the message's own prefix. The membership root
+    // lives at the slot the claimed proof wrote, and the claim verifies against it.
+    uint256 proverTip = 2 ether;
+    (ProverClaimLib.ProverClaim memory claim,) = _seedClaim(proverTip, 0xE1);
+    uint256 longerLength = PROOF_LENGTH + 2;
+    bytes32 root = outbox.getRootData(Epoch.wrap(CLAIM_EPOCH), PROOF_LENGTH);
+    outbox.setRoot(CLAIM_EPOCH, PROOF_LENGTH, bytes32(0));
+    outbox.setRoot(CLAIM_EPOCH, longerLength, root);
+    rollup.setHasSubmitted(CLAIM_EPOCH, longerLength, PROVER, true);
+    // The longer proof's end checkpoint must still sit inside the claim epoch.
+    rollup.setCheckpoint(CHECKPOINT_NUMBER + 2, bytes32(0), CLAIM_EPOCH, bytes32(0));
+    claim.proofLength = longerLength;
+    underlying.mint(address(portal), proverTip);
+
+    ProverClaimLib.ProverClaim[] memory batch = new ProverClaimLib.ProverClaim[](1);
+    batch[0] = claim;
+
+    vm.prank(PROVER);
+    pool.processProverClaims(portal, subsidyManager, PROVER, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
+
+    assertEq(underlying.balanceOf(PROVER), proverTip);
   }
 
   function test_GivenMembershipFails_WhenProcessProverClaims_ThenReverts()

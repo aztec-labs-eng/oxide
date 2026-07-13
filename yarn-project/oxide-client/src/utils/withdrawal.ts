@@ -154,11 +154,11 @@ export async function computeWithdrawalWitness(
 }
 
 /**
- * Compute the outbox membership paths for a freeze-epoch withdraw burn. Both paths are built over
- * the freeze snapshot, so `currentPath` and `frozenPath` are identical: the freeze-count root is
- * the one slot guaranteed on L1 (written by the proof that proved the freeze checkpoint) and it
- * matches the portal's pinned `epochOutHashAtFreezeTime`. Deeper slots may never be filled on an
- * abandoned chain.
+ * Compute the outbox membership paths for a freeze-epoch withdraw burn. `frozenPath` is built over
+ * the freeze snapshot: the freeze-count root is guaranteed on L1 (written by the proof that proved
+ * the freeze checkpoint) and matches the portal's pinned `epochOutHashAtFreezeTime`. `currentPath`
+ * defaults to the same tree; pass `claimProofLength` (a landed proof's checkpoint count) to build
+ * it over that prefix instead — prover claims verify against the root the claimed proof inserted.
  */
 export async function computeFrozenWithdrawalWitness(
   portal: OxidePortalContract,
@@ -171,6 +171,7 @@ export async function computeFrozenWithdrawalWitness(
     processorTip: bigint;
     proverTip: bigint;
     randomness: Fr;
+    claimProofLength?: bigint;
   },
 ) {
   const portalContext = {
@@ -226,18 +227,36 @@ export async function computeFrozenWithdrawalWitness(
     blockIndex,
     txIndex,
   );
-  const path = frozen.siblingPath.toFields();
+  const frozenPath = frozen.siblingPath.toFields();
+
+  let currentPath = frozenPath;
+  if (args.claimProofLength !== undefined && Number(args.claimProofLength) !== frozenCheckpointCount) {
+    const claimCount = Number(args.claimProofLength);
+    if (checkpointIndex >= claimCount) {
+      throw new Error(
+        `Burn block ${blockNumber} is in checkpoint ${block.checkpointNumber}, past the claimed proof's ` +
+          `${claimCount}-checkpoint prefix; the claim's proof does not cover it.`,
+      );
+    }
+    currentPath = computeL2ToL1MembershipWitnessFromMessagesInEpoch(
+      messagesInEpoch.slice(0, claimCount),
+      messageHash,
+      checkpointIndex,
+      blockIndex,
+      txIndex,
+    ).siblingPath.toFields();
+  }
 
   return {
     epochNumber,
     // The message's own checkpoint (where the burn landed), NOT the freeze checkpoint.
     checkpointNumber: block.checkpointNumber,
-    // Depth of the epoch tree both paths were built against (one leaf group per checkpoint);
+    // Depth of the epoch tree `frozenPath` was built against (one leaf group per checkpoint);
     // `OUTBOX.consume` reads the root slot keyed by it.
     numCheckpointsInEpoch: BigInt(frozenCheckpointCount),
     leafIndex: frozen.leafIndex,
-    currentPath: path,
-    frozenPath: path,
+    currentPath,
+    frozenPath,
   };
 }
 
