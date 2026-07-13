@@ -144,7 +144,7 @@ export class DepositRelayer {
 
   public start(): void {
     if (!this.runningPromise.isRunning()) {
-      this.log.info(`Starting deposit relayer`);
+      this.log.info(`Starting deposit relayer${this.submitter ? '' : ' (read-only)'}`);
       this.runningPromise.start();
     }
   }
