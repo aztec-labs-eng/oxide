@@ -50,7 +50,10 @@ export interface OxideTippedWithdrawalProcessorConfig {
 }
 
 export class OxideTippedWithdrawalProcessor {
-  private constructor(readonly processor: WithdrawalProcessor) {}
+  private constructor(
+    readonly processor: WithdrawalProcessor,
+    private readonly withdrawalAdaptor: WithdrawalAdaptor,
+  ) {}
 
   static async create(config: OxideTippedWithdrawalProcessorConfig): Promise<OxideTippedWithdrawalProcessor> {
     const client = config.l1TxUtils.client;
@@ -65,7 +68,8 @@ export class OxideTippedWithdrawalProcessor {
       subsidyManager: config.subsidyManagerAddress,
     };
 
-    let adaptor: PortalAdaptor = new WithdrawalAdaptor(config.node, portalContract, rollup, config.teeSigner);
+    const withdrawalAdaptor = await WithdrawalAdaptor.create(config.node, portalContract, rollup, config.teeSigner);
+    let adaptor: PortalAdaptor = withdrawalAdaptor;
     if (config.sanctionsScreening) {
       const screener = new PredicateScreener(config.sanctionsScreening);
       adaptor = new SanctionsFilteringAdaptor(adaptor, address => screener.isCompliant(address));
@@ -99,14 +103,15 @@ export class OxideTippedWithdrawalProcessor {
       profitManagerOptions: config.profitManagerOptions,
       onError: config.onError,
     });
-    return new OxideTippedWithdrawalProcessor(processor);
+    return new OxideTippedWithdrawalProcessor(processor, withdrawalAdaptor);
   }
 
   start(): Promise<void> {
     return this.processor.start();
   }
 
-  stop(): Promise<void> {
-    return this.processor.stop();
+  async stop(): Promise<void> {
+    this.withdrawalAdaptor.stop();
+    await this.processor.stop();
   }
 }

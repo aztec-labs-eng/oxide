@@ -27,7 +27,7 @@ export interface ProfitableJobManagerOptions {
   transactionPolicy: TransactionPolicy;
   defaultBatchingPolicy: BatchingPolicy;
   intervalMs: number;
-  onProfitableBatch: (jobs: CandidateWithdrawalJob[]) => void;
+  onProfitableBatch: (jobs: CandidateWithdrawalJob[], reassess: () => Promise<boolean>) => void;
   onError?: (error: unknown) => void | Promise<void>;
   log?: Logger;
 }
@@ -100,13 +100,13 @@ export class ProfitableJobManager {
       return;
     }
 
-    const profitableBatch = await this.findProfitableJobs(portal, candidates);
-    if (profitableBatch.length > 0) {
-      const candidateJobs: CandidateWithdrawalJob[] = profitableBatch.map(job => ({ ...job, status: 'candidate' }));
+    const { batch, reassess } = await this.findProfitableJobs(portal, candidates);
+    if (batch.length > 0) {
+      const candidateJobs: CandidateWithdrawalJob[] = batch.map(job => ({ ...job, status: 'candidate' }));
       try {
         // Throw if any jobs are missing, since a profitable batch requires all jobs to be available.
         await this.options.store.updateJobs(candidateJobs, /* throwIfMissing */ true);
-        this.options.onProfitableBatch(candidateJobs);
+        this.options.onProfitableBatch(candidateJobs, reassess);
       } catch (error: any) {
         this.log.debug(`Error updating candidate jobs: ${error}`);
       }
@@ -116,31 +116,36 @@ export class ProfitableJobManager {
   private async findProfitableJobs(
     { context, subsidyModel, policy: portalPolicy }: PortalConfig,
     candidates: ProvenWithdrawalJob[],
-  ): Promise<ProvenWithdrawalJob[]> {
+  ): Promise<{ batch: ProvenWithdrawalJob[]; reassess: () => Promise<boolean> }> {
     const policy = {
       ...this.options.defaultBatchingPolicy,
       ...portalPolicy,
     };
 
     const allowingSkip = this.options.transactionPolicy.allowSkip;
-    const gasPriceWei = await this.options.priceOracle.getGasCost(1n);
     const floors = { perOp: policy.minWithdrawalReward, batch: policy.minBatchReward };
     const poolContract = this.options.pool.getContract();
     const account = this.options.senderAddress.toString();
 
-    // Get tx gas from simulating the Pool call; get subsidy from the manager.
-    const quote = async (jobs: readonly ProvenWithdrawalJob[]): Promise<{ totalGas: bigint; subsidy: bigint }> => {
+    // Get tx gas from simulating the Pool call; get subsidy from the manager, at the given gas price.
+    const quote = async (
+      jobs: readonly ProvenWithdrawalJob[],
+      gasPriceWei: bigint,
+    ): Promise<{ totalGas: bigint; subsidy: bigint }> => {
       if (jobs.length === 0) {
         return { totalGas: 0n, subsidy: 0n };
       }
-      const contexts = jobs.map(toRewardContext);
-      const { subsidy } = await subsidyModel.quoteBatch(contexts, { gasPriceWei, allowingSkip });
+      // Skip the subsidy-manager query when the policy submits regardless of profit.
+      const subsidy = policy.allowUnprofitable
+        ? 0n
+        : (await subsidyModel.quoteBatch(jobs.map(toRewardContext), { gasPriceWei, allowingSkip })).subsidy;
       const args = [
         context.l1Portal.toString(),
         context.subsidyManager.toString(),
         jobs.map(toWithdrawalRequest),
         floors,
       ] as const;
+      // Gas estimation is still needed to honour the batch gas cap.
       const totalGas = allowingSkip
         ? await poolContract.estimateGas.processWithdrawalsAllowingSkip(args, { account })
         : await poolContract.estimateGas.processWithdrawals(args, { account });
@@ -158,15 +163,34 @@ export class ProfitableJobManager {
             minProfitMarginBps: policy.minBatchProfitMarginBps,
           });
 
-    // TODO: Include the prices used to compute the profit margin in the return value. Before submitting the batch,
-    // double check that the prices do not change in a way that might make the batch unprofitable. Or specify the
-    // minReward when submitting the batch.
-    return selectProfitableBatch(candidates, quote, {
+    // Prices only feed the profitability check, so skip them when the policy submits regardless of profit.
+    const gasPriceAtSelection = policy.allowUnprofitable ? 0n : await this.options.priceOracle.getGasCost(1n);
+    const batch = await selectProfitableBatch(candidates, jobs => quote(jobs, gasPriceAtSelection), {
       tipOf: job => job.message.processorTip,
       maxItemsPerBatch: policy.maxItemsPerBatch,
       maxBatchGas: this.options.transactionPolicy.maxBatchGas,
       isBatchProfitable,
     });
+
+    // Called before submission to reassess profitability.
+    const reassess = async (): Promise<boolean> => {
+      if (policy.allowUnprofitable) {
+        // Submitting regardless of profit: no re-quote or re-price needed.
+        return true;
+      }
+      // Gas price is the dominant, effectively monotonic driver of a fixed batch's profit — if it has not risen
+      // since selection, the batch is at least as profitable as when it cleared, so we skip the re-quote.
+      // A prompt submission within oracle's TTL reads the same cached gas price and short-circuits.
+      const gasPriceNow = await this.options.priceOracle.getGasCost(1n);
+      if (gasPriceNow <= gasPriceAtSelection) {
+        return true;
+      }
+      const { totalGas, subsidy } = await quote(batch, gasPriceNow);
+      const reward = batch.reduce((sum, job) => sum + job.message.processorTip, 0n) + subsidy;
+      return isBatchProfitable(totalGas, reward);
+    };
+
+    return { batch, reassess };
   }
 
   private async isProfitable({
@@ -199,7 +223,7 @@ function toRewardContext(job: ProvenWithdrawalJob): RewardContext {
   return {
     operationSelector: job.message.operationSelector,
     epochNumber: job.tx.epochNumber,
-    checkpointNumber: job.tx.checkpointNumber,
+    checkpointNumber: job.message.rewardCheckpointNumber ?? job.tx.checkpointNumber,
     messageLeafIndex: job.message.membershipWitness.leafIndex,
     pathLength: BigInt(job.message.membershipWitness.siblingPath.pathSize),
     tip: job.message.processorTip,

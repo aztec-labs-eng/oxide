@@ -219,7 +219,7 @@ export async function buildRefundProverClaim(
     randomness: inputs.randomness,
     epochNumber: BigInt(witness.epochNumber),
     leafIndex: witness.leafIndex,
-    checkpointNumber: BigInt(archive.checkpointNumber),
+    checkpointNumber: BigInt(witness.checkpointNumber),
     frozenPath,
     withdrawalId: finalization.withdrawalId.toString() as Hex,
     teeSignature: finalization.signature.toString() as Hex,
@@ -228,7 +228,7 @@ export async function buildRefundProverClaim(
   const subsidyContext: RewardContext = {
     operationSelector: REFUND_WITHDRAWAL_SELECTOR,
     epochNumber: witness.epochNumber,
-    checkpointNumber: archive.checkpointNumber,
+    checkpointNumber: witness.checkpointNumber,
     messageLeafIndex: witness.leafIndex,
     pathLength: BigInt(livePath.length),
     tip: inputs.proverTip,

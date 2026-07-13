@@ -30,6 +30,8 @@ export interface WithdrawalProcessorCreateOptions {
   transactionPolicy?: Partial<TransactionPolicy>;
   txSourceOptions?: TxSourceOptions;
   profitManagerOptions?: ProfitManagerOptions;
+  // Times a job may be re-queued after a failed build or submission before it is dropped. Defaults to config.JOB__MAX_RETRIES.
+  maxRetries?: number;
   onError?: (error: unknown) => void | Promise<void>;
 }
 
@@ -68,14 +70,18 @@ export class WithdrawalProcessor {
       ...options.transactionPolicy,
     };
 
+    const maxRetries = options.maxRetries ?? config.JOB__MAX_RETRIES;
+
     this.publisher = new BatchPublisher({
       store,
       pool: options.pool,
+      outbox: options.outbox,
       portals: options.portals,
       allowSkip: transactionPolicy.allowSkip,
       l1TxUtils: options.l1TxUtils,
       defaultMinWithdrawalReward: config.BATCHING_POLICY__MIN_WITHDRAWAL_REWARD,
       defaultMinBatchReward: config.BATCHING_POLICY__MIN_BATCH_REWARD,
+      maxRetries,
       onError: options.onError,
     });
 
@@ -105,8 +111,8 @@ export class WithdrawalProcessor {
         minBatchProfitMarginBps: config.BATCHING_POLICY__MIN_BATCH_PROFIT_MARGIN_BPS,
         allowUnprofitable: config.BATCHING_POLICY__ALLOW_UNPROFITABLE,
       },
-      onProfitableBatch: batch => {
-        this.publisher.addBatch(batch);
+      onProfitableBatch: (batch, reassess) => {
+        this.publisher.addBatch(batch, reassess);
       },
       onError: options.onError,
     });
@@ -116,7 +122,9 @@ export class WithdrawalProcessor {
       node: options.node,
       portals: options.portals,
       store,
-      onError: error => void this.shutdownOnError(error),
+      retryIntervalMs: options.profitManagerOptions?.intervalMs ?? config.PROFIT_MANAGER__POLLING_INTERVAL_MS,
+      maxRetries,
+      onError: options.onError,
     });
   }
 
@@ -157,6 +165,7 @@ export class WithdrawalProcessor {
     }
     this.publisher.start();
     await this.manager.start();
+    this.jobBuilder.start();
     await this.txSource.start({
       onBlocksAdded: async () => {
         await this.jobBuilder.processDiscovered();
@@ -179,21 +188,12 @@ export class WithdrawalProcessor {
 
     try {
       await this.txSource.stop();
-      this.jobBuilder.stop();
+      await this.jobBuilder.stop();
       await this.manager.stop();
       await this.publisher.stop();
     } catch (error) {
       this.log.error(`Error stopping withdrawal processor: ${error}`);
       await this.userOnError?.(error);
     }
-  }
-
-  private async shutdownOnError(error: unknown): Promise<void> {
-    if (this.stopped) {
-      return;
-    }
-    this.log.error(`Shutting down withdrawal processor after an unrecoverable error: ${error}`);
-    await this.stop();
-    await this.userOnError?.(error);
   }
 }

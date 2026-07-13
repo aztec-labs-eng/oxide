@@ -1,4 +1,3 @@
-import { Fr } from '@aztec/aztec.js/fields';
 import { SpongeBlob } from '@aztec/blob-lib';
 import { encodeBlockBlobData } from '@aztec/blob-lib/encoding';
 import { ARCHIVE_HEIGHT } from '@aztec/constants';
@@ -10,6 +9,8 @@ import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import type { BlockHeader, TxEffect, TxHash } from '@aztec/stdlib/tx';
 
 import type { AncestorEffectsHints, ArchivedTxEffectsHints } from '@oxide/oxide-lib/types.js';
+
+import type { ArchiveRef } from './archive_ref.js';
 
 /**
  * Produces hints that prove a transaction's effects belong to a block that is an ancestor of the given anchor block.
@@ -77,13 +78,13 @@ export async function produceAncestorEffectsHints(
  *
  * @param node - The Aztec node to query for blocks, effects, and membership witnesses.
  * @param txHash - Hash of the transaction whose effects we want to prove.
- * @param archiveRoot - Archive root that must contain the tx block's hash as a leaf.
+ * @param archive - Archive the tx block's hash must be a leaf of.
  * @returns The tx effects and the hints needed to verify membership in the archive.
  */
 export async function produceArchivedEffectsHints(
   node: AztecNode,
   txHash: TxHash,
-  archiveRoot: Fr,
+  archive: ArchiveRef,
 ): Promise<{ effects: TxEffect; hints: ArchivedTxEffectsHints }> {
   // 1. Look up the tx effect
   const indexedTxEffect = await node.getTxEffect(txHash);
@@ -99,18 +100,17 @@ export async function produceArchivedEffectsHints(
 
   // 3. Get archive membership witness proving txBlock is in the archive.
   const txBlockHash = await txBlock.hash();
-
-  // We need to do this because getBlockHashMembershipWitness only accepts a block containing the archive root, instead of the archive root.
-  const archiveReferenceBlockHash = await getReferenceBlockHashForArchive(node, archiveRoot);
-  const archiveMembershipWitness = await node.getBlockHashMembershipWitness(archiveReferenceBlockHash, txBlockHash);
-
+  const archiveMembershipWitness = await node.getBlockHashMembershipWitness(
+    archive.witnessReferenceBlockNumber,
+    txBlockHash,
+  );
   if (!archiveMembershipWitness) {
-    throw new Error(`Tx block ${txBlockHash} is not in the archive ${archiveRoot}`);
+    throw new Error(`Tx block ${txBlockHash} is not in the archive ${archive.root}`);
   }
 
   // 4. Compute the sponge state at the start of the target block and gather previous-block authentication data
   const { previousBlockEndSpongeBlob, previousBlockHeader, previousBlockArchiveMembershipWitness } =
-    await computePreviousBlockHints(node, txBlock, archiveReferenceBlockHash);
+    await computePreviousBlockHints(node, txBlock, archive.witnessReferenceBlockNumber);
 
   return {
     effects: indexedTxEffect.data,
@@ -128,18 +128,6 @@ export async function produceArchivedEffectsHints(
   };
 }
 
-export async function getReferenceBlockHashForArchive(node: AztecNode, archiveRoot: Fr): Promise<BlockHash> {
-  const archiveBlock = await node.getBlockByArchive(archiveRoot);
-  if (!archiveBlock) {
-    throw new Error(`Could not find a block containing the archive root ${archiveRoot}`);
-  }
-  const nextBlockHeader = await node.getBlockHeader(BlockNumber(archiveBlock.number + 1));
-  if (!nextBlockHeader || !nextBlockHeader.lastArchive.root.equals(archiveRoot)) {
-    throw new Error(`Could not find the next block containing the archive root ${archiveRoot}`);
-  }
-  return await nextBlockHeader.hash();
-}
-
 /**
  * Computes the sponge state absorbed into by the target block and gathers the immediate predecessor's
  * header + archive membership witness (so the checker can authenticate the sponge).
@@ -147,7 +135,7 @@ export async function getReferenceBlockHashForArchive(node: AztecNode, archiveRo
 async function computePreviousBlockHints(
   node: AztecNode,
   txBlock: L2Block,
-  anchorBlockHash: BlockHash,
+  archiveReferenceBlock: BlockNumber | BlockHash,
 ): Promise<{
   previousBlockEndSpongeBlob: SpongeBlob;
   previousBlockHeader: BlockHeader;
@@ -183,7 +171,7 @@ async function computePreviousBlockHints(
   }
   const previousBlockHash = await previousBlockHeader.hash();
   const previousBlockArchiveMembershipWitness = await node.getBlockHashMembershipWitness(
-    anchorBlockHash,
+    archiveReferenceBlock,
     previousBlockHash,
   );
   if (!previousBlockArchiveMembershipWitness) {

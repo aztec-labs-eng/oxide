@@ -68,7 +68,15 @@ export class ProfitablePartialEpochPublisher {
 
   static async create(config: ProfitablePartialEpochPublisherConfig): Promise<ProfitablePartialEpochPublisher> {
     const node = createAztecNodeClient(config.nodeUrl);
-    const proverNode = createSafeJsonRpcClient(config.proverNodeUrl ?? `${config.nodeUrl}/prover`, ProverNodeApiSchema);
+    // Hosted prover nodes serve their API under the `prover` namespace (prover_getJobs), like the
+    // node's `node_*`.
+    const proverNode = createSafeJsonRpcClient(
+      config.proverNodeUrl ?? `${config.nodeUrl}/prover`,
+      ProverNodeApiSchema,
+      {
+        namespaceMethods: 'prover',
+      },
+    );
 
     const portals = await Promise.all(
       config.portalAddresses.map((address, i) =>

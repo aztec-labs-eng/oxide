@@ -129,11 +129,9 @@ export async function buildFrozenDepositRefundProof(
     );
   }
 
-  // 3. Anchor block must be in the freeze archive. The witness-reference block (whose
-  //    `lastArchive.root == archive.root`) carries that witness.
-  const archiveAnchorBlockHash = await args.archive.witnessReferenceBlock.hash();
+  // 3. Anchor block must be in the freeze archive.
   const anchorBlockHashMembershipWitness = await args.node.getBlockHashMembershipWitness(
-    archiveAnchorBlockHash,
+    args.archive.witnessReferenceBlockNumber,
     anchorBlockHash,
   );
   if (!anchorBlockHashMembershipWitness) {
