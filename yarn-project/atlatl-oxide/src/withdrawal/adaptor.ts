@@ -121,14 +121,13 @@ export class WithdrawalAdaptor implements PortalAdaptor {
         return await this.buildRefundProcessData(tx, message.withdrawalIndex, portalContext);
       }
 
-      const latestBlock = await this.node.getBlockNumber();
-      if (tx.blockNumber >= latestBlock) {
-        // The archive reference is required for the TEE to validate the withdrawal. It becomes available only after the
-        // archive has advanced at least one block beyond the block containing the withdrawal.
+      const archiveRoot = await this.rollup.archiveAt(tx.checkpointNumber);
+      // The membership proof resolves this archive, whose checkpoint-end block must be on the node.
+      const checkpointEndBlock = await this.node.getBlockByArchive(archiveRoot);
+      if (!checkpointEndBlock) {
         return { status: 'retry', reason: 'Archive reference is not yet available' };
       }
 
-      const archiveRoot = await this.rollup.archiveAt(tx.checkpointNumber);
       const request = await buildProcessWithdrawalRequest(
         { portal: this.portal, node: this.node, signer: this.signer, l2Token: portalContext.l2Portal },
         { txHash: tx.txHash, archiveRoot, withdrawalIndex: message.withdrawalIndex },
@@ -162,16 +161,10 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     portalContext: PortalContext,
   ): Promise<BuildProcessDataResult> {
     const freeze = this.freeze!;
-    // The refund proof resolves the freeze archive, which needs the witness-reference block (freeze
-    // checkpoint end + 1). Right after a freeze the L2 tip can still sit at the freeze checkpoint, so
-    // retry until that successor block exists.
+    // The refund proof resolves the freeze archive, whose checkpoint-end block must be on the node.
     const checkpointEndBlock = await this.node.getBlockByArchive(freeze.archive);
     if (!checkpointEndBlock) {
       return { status: 'retry', reason: 'Freeze archive block is not yet available' };
-    }
-    const latestBlock = await this.node.getBlockNumber();
-    if (latestBlock <= checkpointEndBlock.number) {
-      return { status: 'retry', reason: 'Freeze witness-reference block is not yet produced' };
     }
 
     const request = await buildProcessRefundWithdrawalRequest(
