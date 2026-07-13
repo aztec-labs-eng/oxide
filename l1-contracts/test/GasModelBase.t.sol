@@ -292,9 +292,7 @@ abstract contract GasModelBase is OxidePortalBase {
     ProverClaimLib.ProverClaim[] memory vBatch = _buildProverClaims(e, e, 1, 0);
     _coolSharedAccounts();
     vm.prank(PROVER);
-    pool.processProverClaims(
-      ITippedPortal(address(portal)), fpm, PROVER, vBatch, Pool.RewardFloors({perOp: 0, batch: 0})
-    );
+    pool.processProverClaims(ITippedPortal(address(portal)), fpm, vBatch, Pool.RewardFloors({perOp: 0, batch: 0}));
     proverColdStartGasPremium = vm.lastCallGas().gasTotalUsed - warmV;
   }
 
@@ -309,9 +307,7 @@ abstract contract GasModelBase is OxidePortalBase {
     _prepareProverRail(_epoch, _epoch);
     ProverClaimLib.ProverClaim[] memory batch = _buildProverClaims(_epoch, _epoch, 1, 0);
     vm.prank(PROVER);
-    pool.processProverClaims(
-      ITippedPortal(address(portal)), fpm, PROVER, batch, Pool.RewardFloors({perOp: 0, batch: 0})
-    );
+    pool.processProverClaims(ITippedPortal(address(portal)), fpm, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
     return vm.lastCallGas().gasTotalUsed;
   }
 
@@ -522,7 +518,7 @@ abstract contract GasModelBase is OxidePortalBase {
     pure
     returns (bytes memory)
   {
-    return abi.encodeWithSelector(Pool.processProverClaims.selector, _CD_ADDR, _CD_ADDR, _CD_ADDR, _b, _f);
+    return abi.encodeWithSelector(Pool.processProverClaims.selector, _CD_ADDR, _CD_ADDR, _b, _f);
   }
 
   /// @dev The processData + policyData content of one processor request, net of batch + per-item framing.
@@ -1307,7 +1303,6 @@ abstract contract GasModelBase is OxidePortalBase {
       Pool.processProverClaims.selector,
       address(portal),
       subsidyManager,
-      PROVER,
       _batch,
       Pool.RewardFloors({perOp: 0, batch: 0})
     );
@@ -1332,9 +1327,7 @@ abstract contract GasModelBase is OxidePortalBase {
     _prepareProverRail(_epoch, _epoch);
     ProverClaimLib.ProverClaim[] memory batch = _buildProverClaims(_epoch, _epoch, _n, 0);
     vm.prank(PROVER);
-    pool.processProverClaims(
-      ITippedPortal(address(portal)), fpm, PROVER, batch, Pool.RewardFloors({perOp: 0, batch: 0})
-    );
+    pool.processProverClaims(ITippedPortal(address(portal)), fpm, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
     return vm.lastCallGas().gasTotalUsed;
   }
 
@@ -1361,9 +1354,7 @@ abstract contract GasModelBase is OxidePortalBase {
     _prepareProverRail(_epoch, _epoch);
     ProverClaimLib.ProverClaim[] memory batch = _buildProverClaims(_epoch, _epoch, _n, 0);
     vm.prank(PROVER);
-    pool.processProverClaims(
-      ITippedPortal(address(portal)), nsm, PROVER, batch, Pool.RewardFloors({perOp: 0, batch: 0})
-    );
+    pool.processProverClaims(ITippedPortal(address(portal)), nsm, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
     return vm.lastCallGas().gasTotalUsed;
   }
 
@@ -1373,7 +1364,7 @@ abstract contract GasModelBase is OxidePortalBase {
     ProverClaimLib.ProverClaim[] memory batch = _buildProverClaims(_epoch, _epoch, _n, 0);
     vm.prank(PROVER);
     pool.processProverClaimsAllowingSkip(
-      ITippedPortal(address(portal)), nsm, PROVER, batch, Pool.RewardFloors({perOp: 0, batch: 0})
+      ITippedPortal(address(portal)), nsm, batch, Pool.RewardFloors({perOp: 0, batch: 0})
     );
     return vm.lastCallGas().gasTotalUsed;
   }
@@ -1401,9 +1392,7 @@ abstract contract GasModelBase is OxidePortalBase {
     _prepareProverRail(_epoch, _epoch);
     ProverClaimLib.ProverClaim[] memory batch = _buildProverClaims(_epoch, _epoch, _n, 0, _depth);
     vm.prank(PROVER);
-    pool.processProverClaims(
-      ITippedPortal(address(portal)), fpm, PROVER, batch, Pool.RewardFloors({perOp: 0, batch: 0})
-    );
+    pool.processProverClaims(ITippedPortal(address(portal)), fpm, batch, Pool.RewardFloors({perOp: 0, batch: 0}));
     return vm.lastCallGas().gasTotalUsed;
   }
 

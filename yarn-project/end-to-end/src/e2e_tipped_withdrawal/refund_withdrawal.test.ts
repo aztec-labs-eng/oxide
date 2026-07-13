@@ -108,12 +108,12 @@ describe('Refund withdrawal', () => {
           signer: portal.signer,
           l2Token: portal.contract.address,
         },
-        { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, prover, proofLength },
+        { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, proofLength },
       );
-      await portal.pool.processProverClaims(
+      const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
+      await proverPool.processProverClaims(
         portal.portal.address,
         portal.subsidyManagerAddress,
-        prover,
         [proverClaim],
         { perOp: 0n, batch: 0n },
         { waitForReceipt: true },

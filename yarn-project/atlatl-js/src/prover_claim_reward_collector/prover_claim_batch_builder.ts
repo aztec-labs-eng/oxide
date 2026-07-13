@@ -26,9 +26,8 @@ export interface ProverClaimBatchBuilderOptions {
   store: ProverClaimStore;
   defaultClaimPolicy: ClaimPolicy;
   batchGasLimit: bigint;
-  /** Submitter EOA the `processProverClaims` gas simulation runs as. */
+  /** Submitter EOA the `processProverClaims` gas simulation runs as. Must be the prover. */
   senderAddress: EthAddress;
-  proverId: EthAddress;
   log?: Logger;
 }
 
@@ -98,7 +97,6 @@ export class ProverClaimBatchBuilder {
       const args = [
         portal.context.l1Portal.toString(),
         portal.context.subsidyManager.toString(),
-        this.options.proverId.toString(),
         subset.map(c => toProverClaimArgs(c.proverClaim)),
         floors,
       ] as const;

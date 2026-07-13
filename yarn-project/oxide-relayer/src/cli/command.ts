@@ -85,13 +85,11 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     }
   }
 
-  const depositSubmission = toDepositSubmissionConfig(opts);
-
   const withdrawalSubsidyManager =
     opts.withdrawalSubsidyManager !== undefined ? EthAddress.fromString(opts.withdrawalSubsidyManager) : undefined;
 
-  const proverRewardRecipient =
-    opts.proverRewardRecipient !== undefined ? EthAddress.fromString(opts.proverRewardRecipient) : undefined;
+  const depositSubmission =
+    modes.includes('deposits') && !disableSubmission ? toDepositSubmissionConfig(opts) : undefined;
 
   return {
     envRegistryUrl: opts.envRegistry ?? missing('--env-registry or OXIDE_ENV_REGISTRY_URL'),
@@ -117,9 +115,11 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     leaseTtlMs: opts.leaseTtlMs!,
     depositPollIntervalMs: opts.depositPollIntervalMs!,
     disableSubmission,
+    gasSafetyMultiplier: opts.gasSafetyMultiplier!,
+    maxFeePerGas: opts.maxFeePerGas === undefined ? undefined : BigInt(opts.maxFeePerGas),
+    allowUnprofitable: opts.allowUnprofitable!,
     depositSubmission,
     withdrawalSubsidyManager,
-    proverRewardRecipient,
     sanctionsScreening: toSanctionsScreeningConfig(opts),
   };
 }
@@ -165,12 +165,7 @@ function toDepositSubmissionConfig(opts: CommanderRunOptions): DepositSubmission
     depositSubsidyManager: opts.depositSubsidyManager ? EthAddress.fromString(opts.depositSubsidyManager) : undefined,
     rewardReceiver: opts.rewardReceiver ? EthAddress.fromString(opts.rewardReceiver) : undefined,
     minProfit: BigInt(opts.minProfit!),
-    gasSafetyMultiplier: opts.gasSafetyMultiplier!,
-    maxFeePerGas: opts.maxFeePerGas === undefined ? undefined : BigInt(opts.maxFeePerGas),
-    allowUnprofitable: opts.allowUnprofitable!,
-    multicall3Address: EthAddress.fromString(opts.multicall3!),
     retryBackoffMs: opts.sweepRetryBackoffMs!,
-    maxAttempts: opts.sweepMaxAttempts!,
   };
 }
 

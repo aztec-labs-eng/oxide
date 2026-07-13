@@ -47,12 +47,7 @@ function makeConfig(overrides: Partial<DepositSubmissionConfig> = {}): DepositSu
     depositSubsidyManager: SUBSIDY_MANAGER,
     rewardReceiver: undefined,
     minProfit: 0n,
-    gasSafetyMultiplier: 1,
-    maxFeePerGas: undefined,
-    allowUnprofitable: true,
-    multicall3Address: EthAddress.fromString(MULTICALL3),
     retryBackoffMs: 30_000,
-    maxAttempts: 5,
     ...overrides,
   };
 }
@@ -204,17 +199,18 @@ function makeSubmitter(
     l1?: ReturnType<typeof fakeL1TxUtilsAndStore>;
     resolver?: ReturnType<typeof fakeResolver>;
     config?: DepositSubmissionConfig;
+    allowUnprofitable?: boolean;
+    maxFeePerGas?: bigint;
     dateProvider?: ManualDateProvider;
     priceOracle?: PriceOracle;
     isCompliant?: DepositSweepSubmitterDeps['isCompliant'];
-    /** Run read-only: do not pass l1TxUtils/l1TxStore. */
-    readOnly?: boolean;
   } = {},
 ): DepositSweepSubmitter {
+  const l1 = opts.l1 ?? fakeL1TxUtilsAndStore();
   return new DepositSweepSubmitter({
     publicClient: opts.client ?? fakeClient(),
-    l1TxUtils: opts.readOnly ? undefined : opts.l1?.l1TxUtils,
-    l1TxStore: opts.readOnly ? undefined : opts.l1?.l1TxStore,
+    l1TxUtils: l1.l1TxUtils,
+    l1TxStore: l1.l1TxStore,
     store,
     resolverReader: opts.resolver ?? fakeResolver(),
     registry: REGISTRY,
@@ -222,6 +218,8 @@ function makeSubmitter(
     token: TOKEN,
     priceOracle: opts.priceOracle ?? fakePriceOracle(),
     chainId: 1n,
+    allowUnprofitable: opts.allowUnprofitable ?? true,
+    maxFeePerGas: opts.maxFeePerGas,
     config: opts.config ?? makeConfig(),
     dateProvider: opts.dateProvider ?? new ManualDateProvider(NOW.getTime()),
     isCompliant: opts.isCompliant,
@@ -384,9 +382,8 @@ describe('DepositSweepSubmitter', () => {
     await withStore(async store => {
       await seedTarget(store);
       const l1 = fakeL1TxUtilsAndStore();
-      const config = makeConfig({ allowUnprofitable: false });
 
-      await makeSubmitter(store, { l1, config }).runOnce();
+      await makeSubmitter(store, { l1, allowUnprofitable: false }).runOnce();
 
       expect(l1.sendTransaction).not.toHaveBeenCalled();
       const target = await store.getPendingSIPASweep(SWEEP_TARGET);
@@ -421,9 +418,8 @@ describe('DepositSweepSubmitter', () => {
     await withStore(async store => {
       await seedTarget(store);
       const l1 = fakeL1TxUtilsAndStore({ gasPrice: { maxFeePerGas: 100n, maxPriorityFeePerGas: 1n } });
-      const config = makeConfig({ allowUnprofitable: true, maxFeePerGas: 50n });
 
-      const summary = await makeSubmitter(store, { l1, config }).runOnce();
+      const summary = await makeSubmitter(store, { l1, allowUnprofitable: true, maxFeePerGas: 50n }).runOnce();
 
       expect(summary.deferred).toBe(1);
       expect(l1.sendTransaction).not.toHaveBeenCalled();
@@ -437,9 +433,9 @@ describe('DepositSweepSubmitter', () => {
       await seedTarget(store);
       const client = fakeClient({ depositFee: 2_000_000n });
       const l1 = fakeL1TxUtilsAndStore();
-      const config = makeConfig({ allowUnprofitable: false, minProfit: 500_000n });
+      const config = makeConfig({ minProfit: 500_000n });
 
-      const summary = await makeSubmitter(store, { client, l1, config }).runOnce();
+      const summary = await makeSubmitter(store, { client, l1, config, allowUnprofitable: false }).runOnce();
 
       expect(summary.submitted).toBe(1);
       expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
@@ -451,10 +447,16 @@ describe('DepositSweepSubmitter', () => {
       await seedTarget(store);
       const client = fakeClient({ depositFee: 500_000n });
       const l1 = fakeL1TxUtilsAndStore();
-      const config = makeConfig({ allowUnprofitable: false, minProfit: 500_000n });
+      const config = makeConfig({ minProfit: 500_000n });
       const priceOracle = fakePriceOracle({ tokenPrice: 3n });
 
-      const summary = await makeSubmitter(store, { client, l1, config, priceOracle }).runOnce();
+      const summary = await makeSubmitter(store, {
+        client,
+        l1,
+        config,
+        priceOracle,
+        allowUnprofitable: false,
+      }).runOnce();
 
       expect(summary.submitted).toBe(1);
       expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
@@ -466,10 +468,9 @@ describe('DepositSweepSubmitter', () => {
       await seedTarget(store);
       const client = fakeClient({ depositFee: 2_000_000n });
       const l1 = fakeL1TxUtilsAndStore();
-      const config = makeConfig({ allowUnprofitable: false });
       const priceOracle = fakePriceOracle({ nativePrice: 3n, tokenPrice: 1n });
 
-      await makeSubmitter(store, { client, l1, config, priceOracle }).runOnce();
+      await makeSubmitter(store, { client, l1, priceOracle, allowUnprofitable: false }).runOnce();
 
       expect(l1.sendTransaction).not.toHaveBeenCalled();
       const target = await store.getPendingSIPASweep(SWEEP_TARGET);
@@ -483,29 +484,11 @@ describe('DepositSweepSubmitter', () => {
       // gas cost = 100_000 gas * 10 wei; fee + subsidy exceeds it without the unprofitable override.
       const client = fakeClient({ depositFee: 800_000n, depositSubsidy: 400_000n });
       const l1 = fakeL1TxUtilsAndStore();
-      const config = makeConfig({ allowUnprofitable: false, minProfit: 100_000n });
+      const config = makeConfig({ minProfit: 100_000n });
 
-      const summary = await makeSubmitter(store, { client, l1, config }).runOnce();
+      const summary = await makeSubmitter(store, { client, l1, config, allowUnprofitable: false }).runOnce();
 
       expect(summary.submitted).toBe(1);
-    });
-  });
-
-  it('runs read-only with no l1TxUtils: simulates but never broadcasts', async () => {
-    await withStore(async store => {
-      await seedTarget(store);
-      const client = fakeClient();
-
-      const summary = await makeSubmitter(store, {
-        client,
-        config: makeConfig({ rewardReceiver: SENDER }),
-        readOnly: true,
-      }).runOnce();
-
-      expect(summary.submitted).toBe(0);
-      expect(client.estimateGas).toHaveBeenCalledWith(expect.objectContaining({ account: EthAddress.ZERO.toString() }));
-      await expect(store.getDepositTxLink(SWEEP_TARGET)).resolves.toBeUndefined();
-      await expect(store.getPendingSIPASweep(SWEEP_TARGET)).resolves.toBeDefined();
     });
   });
 

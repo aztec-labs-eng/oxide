@@ -24,19 +24,27 @@ export const DEFAULT_DEPOSIT_POLL_INTERVAL_MS = 10_000;
 export interface DepositRelayerConfig {
   node: AztecNode;
   publicClient: ViemPublicClient;
-  /** Shared L1TxUtils for sweep submission; undefined runs the submitter read-only. */
-  l1TxUtils?: RelayerL1TxUtils;
-  l1TxStore?: IL1TxStore;
   store: StateStore;
   registry: EthAddress;
   sipaBroadcaster: AztecAddress;
   portal: EthAddress;
   rollupVersion: bigint;
-  priceOracle: PriceOracle;
   chainId: bigint;
   resolverScope: ResolverScope;
   resolverAllowlist: EthAddress[];
-  depositSubmission: DepositSubmissionConfig;
+  /**
+   * Deposit-sweep submission policy; `l1TxUtils`, `l1TxStore`, and `priceOracle` are required alongside it.
+   * Undefined runs sync-only (no submitter): SIPAs and deposits are still discovered, but no gas estimation,
+   * profitability check, or broadcast happens. This is the state when `DISABLE_SUBMISSION` is set.
+   */
+  depositSubmission?: DepositSubmissionConfig;
+  l1TxUtils?: RelayerL1TxUtils;
+  l1TxStore?: IL1TxStore;
+  priceOracle?: PriceOracle;
+  /** Submit sweeps even when unprofitable; shared with the withdrawal processor's batching policy. */
+  allowUnprofitable: boolean;
+  /** Optional ceiling on `maxFeePerGas` (wei); sweeps above it are deferred. */
+  maxFeePerGas?: bigint;
   /** When set, a PredicateScreener is created and sweeps to non-compliant sipa/recovery addresses are forbidden. */
   sanctionsScreening?: PredicateScreenerConfig;
   pollIntervalMs?: number;
@@ -52,7 +60,8 @@ export class DepositRelayer {
   private constructor(
     private readonly sipaSyncer: SIPASyncer,
     private readonly depositSyncer: DepositSyncer,
-    private readonly submitter: DepositSweepSubmitter,
+    /** Undefined runs sync-only: SIPAs and deposits are discovered but never swept. */
+    private readonly submitter: DepositSweepSubmitter | undefined,
     private readonly log: Logger,
     pollIntervalMs: number,
   ) {
@@ -92,6 +101,7 @@ export class DepositRelayer {
       sipaBroadcaster: config.sipaBroadcaster,
       rollupVersion: config.rollupVersion,
       networkName: l2Net,
+      logger: log.createChild('sipa-syncer'),
     });
 
     const depositSyncer = new DepositSyncer({
@@ -100,27 +110,36 @@ export class DepositRelayer {
       token,
       chainId: config.chainId,
       networkName: l1Net,
+      logger: log.createChild('deposit-syncer'),
     });
 
-    const screener = config.sanctionsScreening ? new PredicateScreener(config.sanctionsScreening) : undefined;
-
-    const submitter = new DepositSweepSubmitter({
-      publicClient: config.publicClient,
-      l1TxUtils: config.l1TxUtils,
-      l1TxStore: config.l1TxStore,
-      store: config.store,
-      resolverReader,
-      registry: config.registry,
-      portal: config.portal,
-      token,
-      priceOracle: config.priceOracle,
-      chainId: config.chainId,
-      config: config.depositSubmission,
-      isCompliant: screener
-        ? async ({ sipa, recoveryAddress }) =>
-            (await screener.isCompliant(sipa)) && (await screener.isCompliant(recoveryAddress))
-        : undefined,
-    });
+    let submitter: DepositSweepSubmitter | undefined;
+    if (config.depositSubmission) {
+      if (!config.l1TxUtils || !config.l1TxStore || !config.priceOracle) {
+        throw new Error('deposit submission requires l1TxUtils, l1TxStore, and a priceOracle');
+      }
+      const screener = config.sanctionsScreening ? new PredicateScreener(config.sanctionsScreening) : undefined;
+      submitter = new DepositSweepSubmitter({
+        publicClient: config.publicClient,
+        l1TxUtils: config.l1TxUtils,
+        l1TxStore: config.l1TxStore,
+        store: config.store,
+        resolverReader,
+        registry: config.registry,
+        portal: config.portal,
+        token,
+        priceOracle: config.priceOracle,
+        chainId: config.chainId,
+        allowUnprofitable: config.allowUnprofitable,
+        maxFeePerGas: config.maxFeePerGas,
+        config: config.depositSubmission,
+        isCompliant: screener
+          ? async ({ sipa, recoveryAddress }) =>
+              (await screener.isCompliant(sipa)) && (await screener.isCompliant(recoveryAddress))
+          : undefined,
+        logger: log.createChild('deposit-submitter'),
+      });
+    }
 
     const pollIntervalMs = config.pollIntervalMs ?? DEFAULT_DEPOSIT_POLL_INTERVAL_MS;
     return new DepositRelayer(sipaSyncer, depositSyncer, submitter, log, pollIntervalMs);
@@ -128,7 +147,7 @@ export class DepositRelayer {
 
   public start(): void {
     if (!this.runningPromise.isRunning()) {
-      this.log.info(`Starting deposit relayer`);
+      this.log.info(`Starting deposit relayer${this.submitter ? '' : ' (read-only)'}`);
       this.runningPromise.start();
     }
   }
@@ -147,8 +166,28 @@ export class DepositRelayer {
 
   /** Run one full deposit poll cycle. Exposed for deterministic e2e tests and operator smoke checks. */
   public async runOnce(): Promise<void> {
-    await this.sipaSyncer.runOnce();
-    await this.depositSyncer.runOnce();
-    await this.submitter.runOnce();
+    const sipasDiscovered = await this.sipaSyncer.runOnce();
+    const depositsObserved = await this.depositSyncer.runOnce();
+    const sweepSummary = await this.submitter?.runOnce();
+    const activity =
+      sipasDiscovered > 0 ||
+      depositsObserved > 0 ||
+      (sweepSummary !== undefined &&
+        (sweepSummary.submitted > 0 ||
+          sweepSummary.confirmed > 0 ||
+          sweepSummary.deferred > 0 ||
+          sweepSummary.deleted > 0));
+    if (activity) {
+      this.log.info('Deposit poll cycle finished', {
+        event: 'deposit_poll_cycle',
+        sipasDiscovered,
+        depositsObserved,
+        readOnly: sweepSummary === undefined,
+        sweepsSubmitted: sweepSummary?.submitted ?? 0,
+        sweepsConfirmed: sweepSummary?.confirmed ?? 0,
+        sweepsDeferred: sweepSummary?.deferred ?? 0,
+        sweepsDropped: sweepSummary?.deleted ?? 0,
+      });
+    }
   }
 }

@@ -98,7 +98,7 @@ describe('Regular withdrawal', () => {
       const { prover, proofLength } = await rollupSetup.findProverSubmissionForReceipt(receipt);
       const proverBalanceBefore = await portal.getPublicTokenBalance(prover);
 
-      logger.info(`Claiming prover tip on behalf of ${prover.toString()} (proofLength=${proofLength})`);
+      logger.info(`Claiming prover tip as ${prover.toString()} (proofLength=${proofLength})`);
       const proverClaim = await buildProverClaim(
         {
           portal: portal.portal,
@@ -108,10 +108,10 @@ describe('Regular withdrawal', () => {
         },
         { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0, proofLength },
       );
-      await portal.pool.processProverClaims(
+      const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
+      await proverPool.processProverClaims(
         portal.portal.address,
         portal.subsidyManagerAddress,
-        prover,
         [proverClaim],
         { perOp: 0n, batch: 0n },
         { waitForReceipt: true },

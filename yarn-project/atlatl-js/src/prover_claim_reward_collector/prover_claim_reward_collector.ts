@@ -58,7 +58,6 @@ export class ProverClaimRewardCollector {
 
     this.publisher = new BatchPublisher({
       pool: options.pool,
-      proverId: options.proverId,
       l1TxUtils: options.l1TxUtils,
       log: this.log,
     });
@@ -74,7 +73,6 @@ export class ProverClaimRewardCollector {
       publisher: this.publisher,
       store,
       senderAddress: options.l1TxUtils.getSenderAddress(),
-      proverId: options.proverId,
       defaultClaimPolicy: {
         minClaimProfit: config.CLAIM_POLICY__MIN_CLAIM_PROFIT,
         minClaimProfitMarginBps: config.CLAIM_POLICY__MIN_CLAIM_PROFIT_MARGIN_BPS,
@@ -105,6 +103,13 @@ export class ProverClaimRewardCollector {
   static async create(options: ProverClaimRewardCollectorCreateOptions): Promise<ProverClaimRewardCollector> {
     const l1TxUtils = createL1TxUtils(options.l1Signer);
     const l1Client = l1TxUtils.client;
+
+    const sender = l1TxUtils.getSenderAddress();
+    if (!sender.equals(options.proverId)) {
+      throw new Error(
+        `Prover claim collector must sign with the prover's key: l1Signer is ${sender}, proverId is ${options.proverId}`,
+      );
+    }
 
     let pool = options.pool;
     if (!pool) {

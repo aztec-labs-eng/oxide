@@ -2,6 +2,7 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import type { AztecAddress } from '@aztec/aztec.js/addresses';
 import type { AztecNode } from '@aztec/aztec.js/node';
 import { Buffer32 } from '@aztec/foundation/buffer';
+import { type Logger, createLogger } from '@aztec/foundation/log';
 
 import type { PublicClient } from 'viem';
 
@@ -21,6 +22,7 @@ export interface SIPASyncerDeps {
   rollupVersion: bigint;
   /** L2 network name keying the SIPABroadcaster cursor. */
   networkName: string;
+  logger?: Logger;
 }
 
 /**
@@ -28,7 +30,11 @@ export interface SIPASyncerDeps {
  * deposit pool against in-scope resolvers, derive the SIPA address, upsert.
  */
 export class SIPASyncer {
-  constructor(private readonly deps: SIPASyncerDeps) {}
+  private readonly log: Logger;
+
+  constructor(private readonly deps: SIPASyncerDeps) {
+    this.log = deps.logger ?? createLogger('oxide-relayer:sipa-syncer');
+  }
 
   /**
    * Process SIPA broadcast logs above the committed block up to the L2 head, then advance the
@@ -63,9 +69,17 @@ export class SIPASyncer {
       const indexInTx = new Map<string, number>();
       for (const log of logs) {
         const { recipientHash, recoveryAddress, depositPool, depositFeeStore } = log;
+        const txHash = log.txHash.toString();
 
         const match = pools.match(depositPool, depositFeeStore);
         if (!match.inScope) {
+          this.log.debug('SIPA broadcast log out of resolver scope', {
+            event: 'sipa_broadcast_out_of_scope',
+            depositPool: depositPool.toString().toLowerCase(),
+            depositFeeStore: depositFeeStore.toString().toLowerCase(),
+            l2Block: log.blockNumber,
+            l2TxHash: txHash,
+          });
           continue;
         }
 
@@ -77,7 +91,6 @@ export class SIPASyncer {
           depositFeeStore,
         });
 
-        const txHash = log.txHash.toString();
         const idx = indexInTx.get(txHash) ?? 0;
         indexInTx.set(txHash, idx + 1);
 
@@ -95,6 +108,16 @@ export class SIPASyncer {
         };
         await this.deps.store.upsertKnownSIPA(known);
         discovered++;
+        this.log.info('Discovered SIPA from L2 broadcast', {
+          event: 'sipa_discovered',
+          sipa: sipa.toString().toLowerCase(),
+          depositPool: depositPool.toString().toLowerCase(),
+          depositFeeStore: depositFeeStore.toString().toLowerCase(),
+          recoveryAddress: recoveryAddress.toString().toLowerCase(),
+          resolver: match.resolver === undefined ? undefined : match.resolver.toLowerCase(),
+          rollupVersion: this.deps.rollupVersion.toString(),
+          l2LogId: known.l2LogId,
+        });
       }
     }
 

@@ -1,7 +1,7 @@
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getLogger, getPrivateKeyFromIndex } from '@aztec/end-to-end/fixtures/utils.js';
-import { deployMulticall3 } from '@aztec/ethereum/contracts';
+import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec/ethereum/contracts';
 import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
 import { TxUtilsState } from '@aztec/ethereum/l1-tx-utils';
 import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
@@ -28,7 +28,7 @@ import {
 import { SIPABroadcasterContract } from '@oxide/noir-contracts.js/SIPABroadcaster';
 import { computeRecipientHash } from '@oxide/oxide-lib/content_hash.js';
 import { CHEAPEST_SIPA_SWEEP_GAS } from '@oxide/oxide-lib/oxide_constants.gen.js';
-import { DEFAULT_MULTICALL3_ADDRESS, type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
+import { type RunConfig, openSqliteStateStore, runRelayer } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -93,7 +93,7 @@ describe('e2e_deposit_relayer_submission', () => {
       const relayerPrivateKey = getL1PrivateKey(9);
 
       await deployMulticall3(l1Client, logger);
-      await expectContractCode(l1Client, DEFAULT_MULTICALL3_ADDRESS as Address);
+      await expectContractCode(l1Client, MULTI_CALL_3_ADDRESS as Address);
 
       // The node's tx validator can briefly lag the archiver tip right after setup and reject the
       // tx's anchor header ("Block header not found") — retry until world state catches up.
@@ -163,14 +163,12 @@ describe('e2e_deposit_relayer_submission', () => {
           leaseTtlMs: 30_000,
           depositPollIntervalMs: 10_000,
           disableSubmission: false,
+          gasSafetyMultiplier: 1.2,
+          allowUnprofitable: true,
           depositSubmission: {
             depositSubsidyManager: EthAddress.fromString(l1.subsidyManager),
             minProfit: 0n,
-            gasSafetyMultiplier: 1.2,
-            allowUnprofitable: true,
-            multicall3Address: EthAddress.fromString(DEFAULT_MULTICALL3_ADDRESS),
             retryBackoffMs: 0,
-            maxAttempts: 3,
           },
         };
 
@@ -253,14 +251,14 @@ describe('e2e_deposit_relayer_submission', () => {
           return undefined;
         };
         const receipt = await retryUntil(
-          () => findSweepReceipt(DEFAULT_MULTICALL3_ADDRESS),
+          () => findSweepReceipt(MULTI_CALL_3_ADDRESS),
           'SIPA sweep confirmation',
           120,
           1,
         );
 
         expect(receipt.status).toBe('success');
-        expect(receipt.to?.toLowerCase()).toBe(DEFAULT_MULTICALL3_ADDRESS.toLowerCase());
+        expect(receipt.to?.toLowerCase()).toBe(MULTI_CALL_3_ADDRESS.toLowerCase());
         await expectContractCode(l1Client, known.sipa.toString());
         expect(await token.read.balanceOf([known.sipa.toString()])).toBe(0n);
         const depositFee = await getContract({

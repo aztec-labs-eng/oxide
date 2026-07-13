@@ -81,16 +81,16 @@ describe('Refund prover claim', () => {
           signer: portal.signer,
           l2Token: portal.contract.address,
         },
-        { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, prover, proofLength },
+        { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, proofLength },
       );
 
       // The reward record must carry the burn's own checkpoint, not the freeze snapshot's.
       expect(Number(proverClaim.subsidyContext.checkpointNumber)).toBe(Number(burnCheckpoint));
 
-      await portal.pool.processProverClaims(
+      const proverPool = await rollupSetup.poolAsProver(portal.pool, prover);
+      await proverPool.processProverClaims(
         portal.portal.address,
         portal.subsidyManagerAddress,
-        prover,
         [proverClaim],
         { perOp: 0n, batch: 0n },
         { waitForReceipt: true },

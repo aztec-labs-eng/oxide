@@ -15,13 +15,16 @@ import {
 } from '@aztec/end-to-end/fixtures/utils.js';
 import { createExtendedL1Client } from '@aztec/ethereum/client';
 import { RollupContract } from '@aztec/ethereum/contracts';
+import type { ViemClient } from '@aztec/ethereum/types';
 import { CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 import { ExecutionPayload, type TxReceipt } from '@aztec/stdlib/tx';
 import { createFundedInitializerlessAccounts } from '@aztec/wallets/testing';
 
-import { type Hex, parseAbiItem } from 'viem';
+import { PoolContract } from '@oxide/l1-contracts';
+
+import { type Hex, createWalletClient, custom, parseAbiItem, publicActions } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 export interface RollupSetupCreateOptions {
@@ -272,6 +275,23 @@ export class RollupSetup {
     throw new Error(
       `No prover submission found for epoch ${epoch}. Ensure the receipt's epoch is proven before calling this.`,
     );
+  }
+
+  /**
+   * Pool wrapper whose transactions are sent from `prover` (impersonated on anvil) — the Pool
+   * pays prover-claim rewards to the sender and checks its proof-submission eligibility.
+   */
+  async poolAsProver(pool: PoolContract, prover: EthAddress): Promise<PoolContract> {
+    const { cheatCodes, deployL1ContractsValues } = this.context;
+    await cheatCodes.eth.startImpersonating(prover);
+    await cheatCodes.eth.setBalance(prover, 10n ** 20n);
+    const l1Client = deployL1ContractsValues.l1Client;
+    const proverClient = createWalletClient({
+      account: prover.toString(),
+      chain: l1Client.chain,
+      transport: custom(l1Client.transport),
+    }).extend(publicActions);
+    return new PoolContract(proverClient as unknown as ViemClient, pool.address);
   }
 
   /** Tears down the upstream Aztec environment. */

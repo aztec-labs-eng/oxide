@@ -5,13 +5,12 @@ import { schemas } from '@aztec/foundation/schemas';
 import { type Command, InvalidArgumentError } from 'commander';
 
 import { DEFAULT_DEPOSIT_POLL_INTERVAL_MS } from '../deposits/deposit_relayer.js';
-import { DEFAULT_MULTICALL3_ADDRESS, RESOLVER_SCOPES, SIGNER_BACKENDS } from './config.js';
+import { RESOLVER_SCOPES, SIGNER_BACKENDS } from './config.js';
 
 const DEFAULT_SQLITE_PATH = '/data/oxide-relayer.sqlite3';
 const DEFAULT_LEASE_TTL_MS = 60_000;
 const DEFAULT_GAS_SAFETY_MULTIPLIER = 1.2;
 const DEFAULT_SWEEP_RETRY_BACKOFF_MS = 30_000;
-const DEFAULT_SWEEP_MAX_ATTEMPTS = 5;
 
 export const RELAYER_ENV_VARS = [
   'OXIDE_ENV_REGISTRY_URL',
@@ -38,15 +37,12 @@ export const RELAYER_ENV_VARS = [
   'DISABLE_SUBMISSION',
   'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
   'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
-  'OXIDE_RELAYER_PROVER_REWARD_RECIPIENT',
   'OXIDE_RELAYER_REWARD_RECEIVER',
   'OXIDE_RELAYER_MIN_PROFIT',
   'OXIDE_RELAYER_GAS_SAFETY_MULTIPLIER',
   'OXIDE_RELAYER_MAX_FEE_PER_GAS',
   'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
-  'OXIDE_RELAYER_MULTICALL3',
   'OXIDE_RELAYER_SWEEP_RETRY_BACKOFF_MS',
-  'OXIDE_RELAYER_SWEEP_MAX_ATTEMPTS',
   'OXIDE_RELAYER_PREDICATE_API_KEY',
   'OXIDE_RELAYER_PREDICATE_VERIFICATION_HASH',
   'OXIDE_RELAYER_PREDICATE_CHAIN',
@@ -170,12 +166,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     parseVal: value => parseAddress(value, 'withdrawal subsidy manager'),
   },
   {
-    flags: '--prover-reward-recipient <address>',
-    description: 'address credited the prover reward for early proof submission (defaults to the signer address)',
-    env: 'OXIDE_RELAYER_PROVER_REWARD_RECIPIENT',
-    parseVal: value => parseAddress(value, 'prover reward recipient'),
-  },
-  {
     flags: '--reward-receiver <address>',
     description: 'address credited the sweep reward (defaults to the signer address)',
     env: 'OXIDE_RELAYER_REWARD_RECEIVER',
@@ -209,25 +199,11 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     parseVal: value => parseBoolean(value, 'OXIDE_RELAYER_ALLOW_UNPROFITABLE'),
   },
   {
-    flags: '--multicall3 <address>',
-    description: 'Multicall3 address used for the atomic deploy+sweep',
-    env: 'OXIDE_RELAYER_MULTICALL3',
-    defaultValue: DEFAULT_MULTICALL3_ADDRESS,
-    parseVal: value => parseAddress(value, 'multicall3 address'),
-  },
-  {
     flags: '--sweep-retry-backoff-ms <ms>',
     description: 'backoff before re-checking a deferred sweep target',
     env: 'OXIDE_RELAYER_SWEEP_RETRY_BACKOFF_MS',
     defaultValue: DEFAULT_SWEEP_RETRY_BACKOFF_MS,
     parseVal: value => parsePositiveInteger(value, 'sweep retry backoff'),
-  },
-  {
-    flags: '--sweep-max-attempts <n>',
-    description: 'max submission attempts before a sweep target is parked',
-    env: 'OXIDE_RELAYER_SWEEP_MAX_ATTEMPTS',
-    defaultValue: DEFAULT_SWEEP_MAX_ATTEMPTS,
-    parseVal: value => parsePositiveInteger(value, 'sweep max attempts'),
   },
   {
     flags: '--predicate-api-key <key>',
