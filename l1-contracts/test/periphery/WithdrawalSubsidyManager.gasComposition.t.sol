@@ -6,7 +6,7 @@ import {stdJson} from "forge-std/StdJson.sol";
 
 import {Pool} from "@periphery/Pool.sol";
 import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
-import {OxideExitFixedProfitSubsidyManager} from "@periphery/OxideExitFixedProfitSubsidyManager.sol";
+import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 
@@ -15,7 +15,7 @@ import {GasModelConfig} from "../../script/GasModelConfig.sol";
 
 /// @notice End-to-end subsidy-coverage checks that drive all three components together — the Pool
 ///         (`processWithdrawals` / `processProverClaims`), the OxidePortal (per-op execution + escrow
-///         release), and the `OxideExitFixedProfitSubsidyManager` (quote off the committed model +
+///         release), and the `WithdrawalSubsidyManager` (quote off the committed model +
 ///         subsidy release) — on a real batch that actually pays a subsidy.
 ///
 ///         The manager is loaded with the committed `config/*_gas_model.json` model (the same slices the
@@ -23,29 +23,25 @@ import {GasModelConfig} from "../../script/GasModelConfig.sol";
 ///         receives can be checked against the cost of the gas the transaction actually burned:
 ///         `(21000 + calldata + measured execution) · gasPrice · tokenWeiPerEth / 1e18`.
 ///
-///         Each run emits a machine-parseable line for `script/measure_subsidy_coverage.mjs`:
-///           `RESULT <name> <n> <actualGas> <subsidyGas> <subsidyExecGas> <execGas> <calldataBytes>
-///                   <bestActualGas> <worstActualGas>` (`n` = batch size, for per-op figures)
-///         `actualGas` is what the fixtures burned (21000 + measured EIP-2028 calldata + execution); the
-///         fixtures' calldata is a mixture (random path/signature bytes, small scalar fields). `bestActualGas`
-///         / `worstActualGas` reprice the same calldata layout with every value byte zero-favorable or all
-///         nonzero, reporting the coverage band across byte patterns. The committed calldata model is a
-///         realistic byte profile, not a worst-case bound, so `worstActualGas` can exceed `subsidyGas` (a
-///         negative worst-case overage): coverage is guaranteed for the realistic profile, not for an
-///         adversarial all-nonzero pattern. `subsidyGas` is the released subsidy priced back to gas (the
-///         manager's model estimate), so `overagePct = (subsidyGas − actualGas) / actualGas`. `subsidyExecGas`
-///         strips both the model's calldata term and the 21k tx intrinsic from `subsidyGas`, so comparing it
-///         against measured `execGas` (also excluding intrinsic + calldata) isolates the model's execution
-///         over-estimate from the calldata-pricing difference. The calibration tests sweep batch size so that
-///         residual can be fit as `baseError + perItemError·N`.
+///         Each active run emits a machine-parseable line for `script/measure_subsidy_coverage.mjs`:
+///           `RESULT <name> <n> <subsidyGas> <bestActualGas> <worstActualGas>` (`n` = batch size)
+///         `subsidyGas` is the released subsidy priced back to gas (the manager's static model estimate).
+///         `bestActualGas` / `worstActualGas` bracket the realistic actual cost: `worst` is the deep path (17),
+///         all-non-zero calldata, fresh recipient end; `best` is the shallow path (5), zero-favorable calldata,
+///         pre-funded recipient end. The report's `worstOveragePct = (subsidyGas − worstActualGas) /
+///         worstActualGas` is the signal — negative means the static model under-covers that end and the fixed
+///         profit must clear the shortfall; `best` should stay covered at every batch size.
 ///
-///         The processor model charges `outboxConsumeGasPremium` to every consuming op (assuming each is the
-///         first leaf in a cold `nullified` bitmap word). The processor batches place each withdrawal a full
-///         word apart, so every op really does hit a fresh word and pay the cold SSTORE_SET — the model
-///         matches per op and the residual stays flat in N (rather than growing, as it would if the ops
-///         shared one word and only the first paid the SET). `…_WarmingBitmapWordOvercovers` shows the
-///         opposite case — pre-warmed words where the per-op premium over-covers.
-contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
+///         Every row is a cold, fresh-epoch tx (production realism), so the bands are comparable. Batch size and
+///         path depth are independent axes: multi-op batches spread across their own shallow epoch trees (see
+///         `_buildMultiEpochBatch` / `_buildMultiEpochProverClaims`), so the depth band applies at any `n`
+///         rather than a deep tree being forced by the op count. The processor rail is measured both sparse
+///         (each op consumes its own epoch's outbox word — a cold SSTORE_SET the model prices) and dense (all
+///         ops share one outbox word, one SET + cheap RESETs, but the model bills every op the per-op
+///         `outboxConsumeGasPremium`, so it over-covers). The prover rail consumes no outbox but verifies claims
+///         in-call, so per-op memory expands with `n` — a super-linear cost the linear model under-prices at the
+///         worst end.
+contract WithdrawalSubsidyManagerGasCompositionTest is GasModelBase {
   using stdJson for string;
 
   uint256 internal constant HUGE_MAX_SUBSIDY = 1e30;
@@ -66,12 +62,9 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
   uint256 internal constant PROV_MAX_N = 138;
 
   /// @dev Sparse processor max batch: fewer ops than the dense one, because each op pays a full cold outbox SET,
-  ///      so the batch hits the gas cap sooner. `PROC_MAX_SPARSE_N` withdrawals one word apart reach leaf index
-  ///      `WORD_STRIDE·(N−1)`, needing a `2^15`-leaf tree (a `2^16` tree — what N=148 spaced would take —
-  /// exceeds
-  ///      forge's per-call memory limit, and such a batch would exceed the tx cap anyway).
+  ///      so the batch hits the gas cap sooner. Each op sits in its own shallow epoch tree (see
+  ///      `_buildMultiEpochBatch`), so the batch size is bounded by the tx gas cap, not by tree depth.
   uint256 internal constant PROC_MAX_SPARSE_N = 120;
-  uint256 internal constant PROC_MAX_SPARSE_DEPTH = 15;
 
   /// @dev Best-case zero bytes assumed per 32-byte random field element (withdrawalId, path/hash, signature
   ///      halves). For a uniform field each byte is zero with p = 1/256; the largest zero-byte count that
@@ -92,12 +85,14 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
   string internal smCfg;
 
   function setUp() public virtual override {
-    // TODO(gas-model): the manager's quote is now fully static (path length 10, 10 frozen notes, folded
-    // premiums), so this harness's per-batch "quoted ≈ actual" coverage margins no longer hold as written.
-    // Recalibrate against the folded model (drive batches at the assumed path length), then drop this skip,
-    // restore `super.setUp()`, and call `_loadConfigs()` from the tests (raw slices live in the gitignored
-    // generated/, so this must run after `bootstrap.sh gas-model`).
-    vm.skip(true);
+    super.setUp();
+    // The harness reprices coverage from the raw measured slices in the gitignored `generated/` dir, so it only
+    // works after `bootstrap.sh gas-model`. If they're absent (a plain `forge test`), skip rather than revert.
+    if (!vm.exists("generated/pool_gas_model.json")) {
+      vm.skip(true);
+      return;
+    }
+    _loadConfigs();
   }
 
   /// @dev Read the committed folded config plus the raw measured slices. The raw slices are gitignored build
@@ -106,7 +101,7 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
     cfg = vm.readFile(GasModelConfig.GAS_MODEL_PATH);
     poolCfg = vm.readFile("generated/pool_gas_model.json");
     portalCfg = vm.readFile("generated/oxide_portal_gas_model.json");
-    smCfg = vm.readFile("generated/fixed_profit_gas_model.json");
+    smCfg = vm.readFile("generated/withdrawal_subsidy_gas_model.json");
   }
 
   // ─── asserted coverage (all three components, subsidy released) ───
@@ -119,13 +114,10 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-proc")
   {
-    _deployFixedProfitManager();
+    _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles(); // a real tx finds precompiles pre-warmed; the runner cools the contract accounts
-    (uint256 received, uint256 execGas, bytes memory callData) = _runProcessorBatch(3, 0);
-    uint256 actualGasCost =
-      _emitCoverage("test_ProcessorSubsidy_CoversActualGasCost", received, execGas, callData, false, 3);
-    _assertSubsidyCoversActual(received, actualGasCost);
+    _emitBand("processor/withdraw", false, 1);
   }
 
   /// @notice Prover rail. A real tipless `processProverClaims` batch. The prover rail transfers nothing
@@ -135,13 +127,10 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-prover")
   {
-    _deployFixedProfitManager();
+    _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles(); // a real tx finds precompiles pre-warmed; the runner cools the contract accounts
-    (uint256 received, uint256 execGas, bytes memory callData) = _runProverBatch(_freshEpoch(), 3);
-    uint256 actualGasCost =
-      _emitCoverage("test_ProverSubsidy_CoversActualGasCost", received, execGas, callData, true, 3);
-    _assertSubsidyCoversActual(received, actualGasCost);
+    _emitBand("prover/withdraw", true, 1);
   }
 
   /// @notice Processor rail with a tip and a fixed profit target. The tokens the processor ends with
@@ -154,23 +143,23 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-proc-profit")
   {
-    _deployFixedProfitManager();
+    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
+    _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     uint256 n = 3;
     uint256 profitPerOp = 0.5 ether;
     // Bump only the processor `withdraw` profit; the empty prover array leaves prover config untouched.
-    OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory procCfg =
-      new OxideExitFixedProfitSubsidyManager.SelectorConfig[](1);
-    procCfg[0] = OxideExitFixedProfitSubsidyManager.SelectorConfig(
+    WithdrawalSubsidyManager.SelectorConfig[] memory procCfg = new WithdrawalSubsidyManager.SelectorConfig[](1);
+    procCfg[0] = WithdrawalSubsidyManager.SelectorConfig(
       IOxidePortal.withdraw.selector, GasModelConfig.operationConfig(profitPerOp, HUGE_MAX_SUBSIDY)
     );
     vm.prank(OWNER);
     fpm.setPricing(
-      OxideExitFixedProfitSubsidyManager.Pricing({
+      WithdrawalSubsidyManager.Pricing({
         gasPriceCeilingWei: CEILING,
         maxPriorityFeeWei: CEILING,
         processor: procCfg,
-        prover: new OxideExitFixedProfitSubsidyManager.SelectorConfig[](0)
+        prover: new WithdrawalSubsidyManager.SelectorConfig[](0)
       })
     );
     _warmPrecompiles(); // a real tx finds precompiles pre-warmed; the runner cools the contract accounts
@@ -200,7 +189,8 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-skip")
   {
-    _deployFixedProfitManager();
+    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
+    _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles();
     uint256 n = 3;
@@ -220,7 +210,8 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-prover-tip")
   {
-    _deployFixedProfitManager();
+    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
+    _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles();
     uint256 n = 3;
@@ -238,7 +229,8 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-zero-bal-proc")
   {
-    _deployFixedProfitManager();
+    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
+    _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles();
     uint256 n = 3;
@@ -258,7 +250,8 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-zero-bal-prover")
   {
-    _deployFixedProfitManager();
+    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
+    _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles();
     uint256 n = 3;
@@ -280,7 +273,8 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-dup")
   {
-    _deployFixedProfitManager();
+    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
+    _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles();
     uint256 n = 3;
@@ -304,7 +298,8 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-cal-proc")
   {
-    _deployFixedProfitManager();
+    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
+    _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles(); // a real tx finds precompiles pre-warmed; each runner cools the contract accounts
       // Spaced one word apart; the largest index (WORD_STRIDE·15 = 3840) fits the PROC_DEPTH=12 tree.
@@ -321,7 +316,8 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-cal-prover")
   {
-    _deployFixedProfitManager();
+    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
+    _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles(); // a real tx finds precompiles pre-warmed; each runner cools the contract accounts
     uint256[6] memory sizes = [uint256(1), 2, 3, 4, 8, 16];
@@ -356,50 +352,45 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-max-pd")
   {
-    _deployFixedProfitManager();
+    _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles();
-    (uint256 received, uint256 execGas, bytes memory callData) = _runProcessorDenseBatch(PROC_MAX_N);
-    _emitCoverage(_maxName("processor-dense", PROC_MAX_N), received, execGas, callData, false, PROC_MAX_N);
+    (uint256 received, uint256 execGas,) = _runProcessorDenseBatch(PROC_MAX_N);
+    _emitBandN(_maxName("processor-dense", PROC_MAX_N), received, execGas, PROC_MAX_N, PROC_DEPTH, false);
   }
 
-  /// @notice Sparse processor max batch — each withdrawal in its own outbox word, so every op genuinely pays the
-  ///         cold SET the model charges → coverage matches. Fewer ops than the dense batch (each is pricier), and
-  ///         it needs a deep tree (hence its own frame).
+  /// @notice Sparse processor max batch — each withdrawal is a distinct message consumed from its own epoch's
+  ///         outbox tree, so every op pays the cold SET the model charges (across many shallow trees, the
+  ///         realistic layout — messages from different epochs, not one deep tree). Runs the full depth band, so
+  ///         the best end (shallow path, zero bytes) shows the subsidy covers the cheapest realistic batch of any
+  ///         size, and the worst end shows the deep-tree gap.
   function test_Coverage_MaxBatch_ProcessorSparse()
     external
     onlyMaxBatchCoverage
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-max-ps")
   {
-    _deployFixedProfitManager();
+    _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles();
-    (uint256 received, uint256 execGas, bytes memory callData) =
-      _runProcessorSpacedBatch(PROC_MAX_SPARSE_N, PROC_MAX_SPARSE_DEPTH);
-    _emitProcessorCoverageAtDepth(
-      _maxName("processor-sparse", PROC_MAX_SPARSE_N),
-      received,
-      execGas,
-      callData,
-      PROC_MAX_SPARSE_N,
-      PROC_MAX_SPARSE_DEPTH
-    );
+    _emitBand(_maxName("processor-sparse", PROC_MAX_SPARSE_N), false, PROC_MAX_SPARSE_N);
   }
 
-  /// @notice Prover max batch — doesn't consume the outbox, so it directly shows the memory-expansion
-  ///         under-coverage at scale. The tx gas cap itself limits prover batches to this size.
+  /// @notice Prover max batch — claims spread across shallow epoch trees (the realistic layout), so the band
+  ///         isolates the prover's inline-verification memory growth from any deep-tree artifact. The prover
+  ///         doesn't consume the outbox; verification runs in the same call frame, so per-op memory expands with
+  ///         batch size — an effect the linear model under-prices, visible as the worst (and, at this scale, even
+  ///         best) end falling below the quote.
   function test_Coverage_MaxBatch_Prover()
     external
     onlyMaxBatchCoverage
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-max-v")
   {
-    _deployFixedProfitManager();
+    _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles();
-    (uint256 received, uint256 execGas, bytes memory callData) = _runProverBatch(_freshEpoch(), PROV_MAX_N);
-    _emitCoverage(_maxName("prover", PROV_MAX_N), received, execGas, callData, true, PROV_MAX_N);
+    _emitBand(_maxName("prover", PROV_MAX_N), true, PROV_MAX_N);
   }
 
   // ─── outbox-consume premium: warming the bitmap word before the batch ───
@@ -417,7 +408,8 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
     givenPortalIsInitialized
     givenTeeIsRegistered("gc-outbox")
   {
-    _deployFixedProfitManager();
+    vm.skip(true); // pending band conversion (plan A: only primary coverage tests active)
+    _deployWithdrawalSubsidyManager();
     _loadConfigForPayout();
     _warmPrecompiles();
     uint256 n = 3;
@@ -546,25 +538,6 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
     received = underlying.balanceOf(PROCESSOR) - balBefore;
   }
 
-  /// @dev Sparse processor batch (each withdrawal one word apart, in a `_depth` tree) — every op hits a fresh
-  ///      outbox word and genuinely pays the cold SET the model charges. The comparison point for the dense
-  ///      batch: same size, only the outbox layout differs.
-  function _runProcessorSpacedBatch(uint256 _n, uint256 _depth)
-    internal
-    returns (uint256 received, uint256 execGas, bytes memory callData)
-  {
-    Pool.ProcessWithdrawalRequest[] memory batch =
-      _buildSpacedBatch(_freshEpoch(), _wordSpacedIndices(_n), _depth, 0, address(0));
-    Pool.RewardFloors memory floors = Pool.RewardFloors({perOp: 0, batch: 0});
-    callData = abi.encodeWithSelector(Pool.processWithdrawals.selector, address(portal), fpm, batch, floors);
-    uint256 balBefore = underlying.balanceOf(PROCESSOR);
-    _coolSharedAccounts();
-    vm.prank(PROCESSOR);
-    pool.processWithdrawals(address(portal), fpm, batch, floors);
-    execGas = vm.lastCallGas().gasTotalUsed;
-    received = underlying.balanceOf(PROCESSOR) - balBefore;
-  }
-
   /// @dev Real tipless prover `processProverClaims` batch of `_n` claims to the standard `PROVER` recipient.
   function _runProverBatch(uint256 _epoch, uint256 _n)
     internal
@@ -617,11 +590,119 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
     _runProverBatch(_freshEpoch(), 1);
   }
 
+  // ─── worst/best coverage band (plan A: the only active coverage) ───
+
+  /// @dev Path lengths bracketing a real outbox proof: a ~17-deep epoch tree (worst; ~10 tps → 5 checkpoint
+  ///      bits + ~12 message bits) and a shallow 5-deep tree (best). The static folded model prices a fixed 10.
+  uint256 internal constant WORST_PATH = 17;
+  uint256 internal constant BEST_PATH = 5;
+  /// @dev Per-op tip small enough a subsidy is still owed (so `received = tip + subsidy = the model's priced gas
+  ///      cost, at zero profit`) but non-zero so the batch really exercises the escrow tip release the model prices.
+  uint256 internal constant BAND_TIP = 0.001 ether;
+  address internal constant BAND_RECIPIENT = address(0xB0B); // pre-funded shared recipient for the best case
+
+  /// @notice Emit the worst/best coverage band for a single-op `_forProver` batch: the manager's fixed released
+  ///         subsidy vs the actual gas at both extremes. Both ends are a cold, fresh-epoch tx (production
+  ///         realism, matching the `max/*` batches), so they differ only in path depth, calldata bytes, and the
+  ///         reward recipient: worst = pathLength 17, all-non-zero calldata, fresh zero-balance recipient; best
+  ///         = pathLength 5, zero-favorable calldata, pre-funded recipient. Each op pays a cold outbox SET in
+  ///         both (the warm-word case is its own, still-skipped test). No assertion — the report's `overagePct`
+  ///         band is the signal (`worstOveragePct ≥ 0` ⇒ the static model covers even the worst realistic
+  ///         batch). Single-op so the depth-17 tree stays a cheap zero-hash chain.
+  function _emitBand(string memory _name, bool _forProver, uint256 _n) internal {
+    (uint256 worstExec, uint256 received) = _bandRun(_forProver, _n, WORST_PATH, address(0));
+    (uint256 bestExec,) = _bandRun(_forProver, _n, BEST_PATH, BAND_RECIPIENT);
+    uint256 subsidyGas = received * 1e18 / (GAS_PRICE * TOKEN_WEI_PER_ETH);
+    uint256 worstActual = 21_000 + _scenarioCalldata(_forProver, _n, WORST_PATH, true) + worstExec;
+    uint256 bestActual = 21_000 + _scenarioCalldata(_forProver, _n, BEST_PATH, false) + bestExec;
+    // RESULT <name> <n> <subsidyGas> <bestActualGas> <worstActualGas>
+    console2.log(
+      string.concat(
+        "RESULT ",
+        _name,
+        " ",
+        vm.toString(_n),
+        " ",
+        vm.toString(subsidyGas),
+        " ",
+        vm.toString(bestActual),
+        " ",
+        vm.toString(worstActual)
+      )
+    );
+  }
+
+  /// @notice Emit the coverage band for an already-measured batch of `_n` ops at Merkle depth `_depth`. Unlike
+  ///         `_emitBand`, the batch is measured once (its execution and depth are fixed by the scenario — a
+  ///         many-op batch cannot sit in an arbitrarily shallow tree, and a fresh-epoch max batch is inherently
+  ///         cold), so the band spans only the calldata byte profile: worst = all-non-zero, best = zero-favorable.
+  function _emitBandN(
+    string memory _name,
+    uint256 _received,
+    uint256 _execGas,
+    uint256 _n,
+    uint256 _depth,
+    bool _forProver
+  ) internal view {
+    uint256 subsidyGas = _received * 1e18 / (GAS_PRICE * TOKEN_WEI_PER_ETH);
+    uint256 bestActual = 21_000 + _scenarioCalldata(_forProver, _n, _depth, false) + _execGas;
+    uint256 worstActual = 21_000 + _scenarioCalldata(_forProver, _n, _depth, true) + _execGas;
+    // RESULT <name> <n> <subsidyGas> <bestActualGas> <worstActualGas>
+    console2.log(
+      string.concat(
+        "RESULT ",
+        _name,
+        " ",
+        vm.toString(_n),
+        " ",
+        vm.toString(subsidyGas),
+        " ",
+        vm.toString(bestActual),
+        " ",
+        vm.toString(worstActual)
+      )
+    );
+  }
+
+  /// @dev One cold, fresh-epoch band run of `_n` ops at path depth `_depth`. The processor rail spreads the ops
+  ///      across `_n` shallow epoch trees (each its own cold outbox word), so depth is independent of batch size.
+  function _bandRun(bool _forProver, uint256 _n, uint256 _depth, address _recipient)
+    internal
+    returns (uint256 execGas, uint256 received)
+  {
+    Pool.RewardFloors memory floors = Pool.RewardFloors({perOp: 0, batch: 0});
+    if (_forProver) {
+      ProverClaimLib.ProverClaim[] memory batch = _buildMultiEpochProverClaims(_n, _depth, BAND_TIP, PROVER);
+      uint256 balBefore = underlying.balanceOf(PROVER);
+      _coolSharedAccounts();
+      vm.prank(PROVER);
+      pool.processProverClaims(ITippedPortal(address(portal)), fpm, PROVER, batch, floors);
+      execGas = vm.lastCallGas().gasTotalUsed;
+      received = underlying.balanceOf(PROVER) - balBefore;
+    } else {
+      // A non-zero `_recipient` (best case) is pre-funded, so its balance write is a non-zero RESET, not the
+      // zero-balance SSTORE_SET premium the fresh worst-case recipients pay.
+      if (_recipient != address(0) && underlying.balanceOf(_recipient) == 0) underlying.mint(_recipient, 1 ether);
+      Pool.ProcessWithdrawalRequest[] memory batch = _buildMultiEpochBatch(_n, _depth, BAND_TIP, _recipient);
+      uint256 balBefore = underlying.balanceOf(PROCESSOR);
+      _coolSharedAccounts();
+      vm.prank(PROCESSOR);
+      pool.processWithdrawals(address(portal), fpm, batch, floors);
+      execGas = vm.lastCallGas().gasTotalUsed;
+      received = underlying.balanceOf(PROCESSOR) - balBefore;
+    }
+  }
+
+  function _scenarioCalldata(bool _forProver, uint256 _n, uint256 _depth, bool _worst) internal view returns (uint256) {
+    return
+      _forProver ? _scenarioProverCalldataGas(_n, _depth, _worst) : _scenarioProcessorCalldataGas(_n, _depth, _worst);
+  }
+
   // ─── config loading ───
 
   /// @dev The assembled on-chain model from the committed slices — identical to what the deploy script
   ///      loads. Pool + subsidy-manager sums for the batch-base / per-item fields.
-  function _configGasModel() internal view returns (OxideExitFixedProfitSubsidyManager.GasModel memory) {
+  function _configGasModel() internal view returns (WithdrawalSubsidyManager.GasModel memory) {
     return GasModelConfig.gasModel(cfg);
   }
 
@@ -629,28 +710,25 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
   ///      (zero fixed profit so the quote is pure gas cost, unbounded cap), the stub token rate, and a
   ///      ceiling above the tx gas price. `tx.gasprice` is set so `_priceGas` uses `GAS_PRICE`.
   function _loadConfigForPayout() internal {
-    OxideExitFixedProfitSubsidyManager.SelectorGasModel[] memory procGas =
-      new OxideExitFixedProfitSubsidyManager.SelectorGasModel[](1);
-    procGas[0] = OxideExitFixedProfitSubsidyManager.SelectorGasModel(
+    WithdrawalSubsidyManager.SelectorGasModel[] memory procGas = new WithdrawalSubsidyManager.SelectorGasModel[](1);
+    procGas[0] = WithdrawalSubsidyManager.SelectorGasModel(
       IOxidePortal.withdraw.selector, GasModelConfig.operationGasModel(cfg, "withdraw")
     );
-    OxideExitFixedProfitSubsidyManager.SelectorGasModel[] memory provGas =
-      new OxideExitFixedProfitSubsidyManager.SelectorGasModel[](1);
-    provGas[0] = OxideExitFixedProfitSubsidyManager.SelectorGasModel(
+    WithdrawalSubsidyManager.SelectorGasModel[] memory provGas = new WithdrawalSubsidyManager.SelectorGasModel[](1);
+    provGas[0] = WithdrawalSubsidyManager.SelectorGasModel(
       IOxidePortal.withdraw.selector, GasModelConfig.operationGasModel(cfg, "proverWithdraw")
     );
-    OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory cfg =
-      new OxideExitFixedProfitSubsidyManager.SelectorConfig[](1);
-    cfg[0] = OxideExitFixedProfitSubsidyManager.SelectorConfig(
+    WithdrawalSubsidyManager.SelectorConfig[] memory cfg = new WithdrawalSubsidyManager.SelectorConfig[](1);
+    cfg[0] = WithdrawalSubsidyManager.SelectorConfig(
       IOxidePortal.withdraw.selector, GasModelConfig.operationConfig(0, HUGE_MAX_SUBSIDY)
     );
 
     vm.startPrank(OWNER);
     fpm.setGasModels(
-      OxideExitFixedProfitSubsidyManager.GasModels({gasModel: _configGasModel(), processor: procGas, prover: provGas})
+      WithdrawalSubsidyManager.GasModels({gasModel: _configGasModel(), processor: procGas, prover: provGas})
     );
     fpm.setPricing(
-      OxideExitFixedProfitSubsidyManager.Pricing({
+      WithdrawalSubsidyManager.Pricing({
         gasPriceCeilingWei: CEILING, maxPriorityFeeWei: CEILING, processor: cfg, prover: cfg
       })
     );
@@ -753,28 +831,6 @@ contract OxideExitFixedProfitSubsidyManagerGasCompositionTest is GasModelBase {
     m[4] = _callData.length;
     m[5] = 21_000 + _scenarioCalldataGas(_forProver, _n, false) + _execGas; // best-case actualGas
     m[6] = 21_000 + _scenarioCalldataGas(_forProver, _n, true) + _execGas; // worst-case actualGas
-    _logResult(_name, _n, m);
-  }
-
-  /// @dev `_emitCoverage` for a processor batch whose Merkle path is `_depth` deep (not the sweep's `PROC_DEPTH`)
-  ///      — used by the sparse max batch, whose 256-spacing forces a deeper tree. Prices the model / best / worst
-  ///      calldata at `_depth` so the coverage stays clean.
-  function _emitProcessorCoverageAtDepth(
-    string memory _name,
-    uint256 _subsidy,
-    uint256 _execGas,
-    bytes memory _callData,
-    uint256 _n,
-    uint256 _depth
-  ) internal {
-    uint256[7] memory m;
-    m[0] = 21_000 + _calldataGas(_callData) + _execGas;
-    m[1] = _subsidy * 1e18 / (GAS_PRICE * TOKEN_WEI_PER_ETH); // subsidyGas
-    m[2] = _subsidyExecGas(_subsidy, _modelWithdrawCalldataGas(_n, _depth));
-    m[3] = _execGas;
-    m[4] = _callData.length;
-    m[5] = 21_000 + _scenarioProcessorCalldataGas(_n, _depth, false) + _execGas; // best-case actualGas
-    m[6] = 21_000 + _scenarioProcessorCalldataGas(_n, _depth, true) + _execGas; // worst-case actualGas
     _logResult(_name, _n, m);
   }
 

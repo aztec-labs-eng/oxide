@@ -8,7 +8,7 @@
 //     (+ prover cold-escrow premium), and real bb Honk verifier gas.
 //   test/periphery/Pool.gas.t.sol                          -> pool_gas_model.json
 //     Pool per-batch base + per-item loop overhead (per rail x strict/skip) + batch calldata framing.
-//   test/periphery/OxideExitFixedProfitSubsidyManager.gas.t.sol -> fixed_profit_gas_model.json
+//   test/periphery/WithdrawalSubsidyManager.gas.t.sol -> withdrawal_subsidy_gas_model.json
 //     the subsidy manager's own quote base + per-item, subsidy release, and refund-branch quote deltas.
 //
 //   node script/measure_gas_models.mjs [outDir]   # default outDir: generated/
@@ -27,9 +27,9 @@ const TARGETS = [
   { matchPath: 'test/core/OxidePortal.gas.t.sol', matchTest: 'test_MeasureOxidePortalGasModel', out: 'oxide_portal_gas_model.json' },
   { matchPath: 'test/periphery/Pool.gas.t.sol', matchTest: 'test_MeasurePoolGasModel', out: 'pool_gas_model.json' },
   {
-    matchPath: 'test/periphery/OxideExitFixedProfitSubsidyManager.gas.t.sol',
+    matchPath: 'test/periphery/WithdrawalSubsidyManager.gas.t.sol',
     matchTest: 'test_MeasureSubsidyManagerGasModel',
-    out: 'fixed_profit_gas_model.json',
+    out: 'withdrawal_subsidy_gas_model.json',
   },
 ];
 

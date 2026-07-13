@@ -93,10 +93,10 @@ library Errors {
   error SubsidyManager__WrongToken();
   error SubsidyManager__FeedWithoutCode();
 
-  // ── OxideExitFixedProfitSubsidyManager ──
-  error OxideExitFixedProfitSubsidyManager__UnauthorizedPool();
-  error OxideExitFixedProfitSubsidyManager__WrongPortal();
-  error OxideExitFixedProfitSubsidyManager__WrongToken();
-  error OxideExitFixedProfitSubsidyManager__FeedWithoutCode();
-  error OxideExitFixedProfitSubsidyManager__ProverAllowingSkipUnsupported();
+  // ── WithdrawalSubsidyManager ──
+  error WithdrawalSubsidyManager__UnauthorizedPool();
+  error WithdrawalSubsidyManager__WrongPortal();
+  error WithdrawalSubsidyManager__WrongToken();
+  error WithdrawalSubsidyManager__FeedWithoutCode();
+  error WithdrawalSubsidyManager__ProverAllowingSkipUnsupported();
 }

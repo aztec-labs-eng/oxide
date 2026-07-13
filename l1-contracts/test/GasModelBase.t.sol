@@ -7,7 +7,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 import {Pool} from "@periphery/Pool.sol";
 import {ProverClaimLib} from "@periphery/ProverClaimLib.sol";
-import {OxideExitFixedProfitSubsidyManager} from "@periphery/OxideExitFixedProfitSubsidyManager.sol";
+import {WithdrawalSubsidyManager} from "@periphery/WithdrawalSubsidyManager.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ITippedPortal} from "@core/interfaces/ITippedPortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -41,7 +41,7 @@ interface VmCool {
 ///         concrete `*.gas.t.sol` tests each run it once and report + assert only their concern, so the
 ///         three JSON models stay consistent slices of one measurement.
 ///
-///         The per-batch base and per-item costs are driven through a REAL fixed-profit manager
+///         The per-batch base and per-item costs are driven through a REAL withdrawal subsidy manager
 ///         (`fpm`), decomposed into their Pool and subsidy-manager parts. Each per-selector `baseGas_<selector>`
 ///         is the selector's Portal execution (plus real verifier gas for refund-proof paths), measured
 ///         path/frozen-note free so the off-chain fold can re-add those at fixed assumed counts.
@@ -63,11 +63,11 @@ abstract contract GasModelBase is OxidePortalBase {
 
   Outbox internal realOutbox;
 
-  // Real fixed-profit manager the Pool batches are driven through. Configured so `_quoteBatch` does
+  // Real withdrawal subsidy manager the Pool batches are driven through. Configured so `_quoteBatch` does
   // real work (per-batch balanceOf, per-context policy decode + math) but quotes zero (maxSubsidy 0), so
   // the Pool never calls `release` during the driven batches — keeping the base / per-item measurements
   // isolated. The settlement `release` is measured on its own and folded into the base separately.
-  OxideExitFixedProfitSubsidyManager internal fpm;
+  WithdrawalSubsidyManager internal fpm;
 
   // Constant-gas manager the Pool base / per-item measurements run through, so the actual manager's per-context
   // work does not leak into the Pool figure. The full `fpm` batches still drive the subsidy-manager slice.
@@ -203,8 +203,8 @@ abstract contract GasModelBase is OxidePortalBase {
   ///      can populate the non-frozen model then keep driving real `withdraw` / prover batches (a freeze
   ///      would reject them — post-freeze the portal only serves refunds).
   function _measureAllNonFrozen() internal {
-    // 1. Deploy + configure the real fixed-profit manager the batch measurements run through.
-    _deployFixedProfitManager();
+    // 1. Deploy + configure the real withdrawal subsidy manager the batch measurements run through.
+    _deployWithdrawalSubsidyManager();
 
     // 2. Prover-rail tip release with a cold Portal escrow slot. The Portal escrow slot is still cold
     //    here (funded in setUp; nothing in this tx has transferred out of it — the fpm deploy only minted
@@ -262,15 +262,14 @@ abstract contract GasModelBase is OxidePortalBase {
   ///      account / slot cold-start survives. Subsidized so the settlement `release` path's cold slots count.
   function _measureColdStart() internal {
     // Lift the subsidy cap so the quote actually pays out; the per-selector gas model is untouched.
-    OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory cfg =
-      new OxideExitFixedProfitSubsidyManager.SelectorConfig[](1);
-    cfg[0] = OxideExitFixedProfitSubsidyManager.SelectorConfig(
+    WithdrawalSubsidyManager.SelectorConfig[] memory cfg = new WithdrawalSubsidyManager.SelectorConfig[](1);
+    cfg[0] = WithdrawalSubsidyManager.SelectorConfig(
       IOxidePortal.withdraw.selector,
-      OxideExitFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 1e30})
+      WithdrawalSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 1e30})
     );
     vm.prank(OWNER);
     fpm.setPricing(
-      OxideExitFixedProfitSubsidyManager.Pricing({
+      WithdrawalSubsidyManager.Pricing({
         gasPriceCeilingWei: 100 gwei, maxPriorityFeeWei: 100 gwei, processor: cfg, prover: cfg
       })
     );
@@ -695,11 +694,11 @@ abstract contract GasModelBase is OxidePortalBase {
     }
   }
 
-  // ─── fixed-profit manager deploy + config ───
+  // ─── withdrawal subsidy manager deploy + config ───
 
-  function _deployFixedProfitManager() internal {
+  function _deployWithdrawalSubsidyManager() internal {
     nsm = new NoopSubsidyManager();
-    fpm = new OxideExitFixedProfitSubsidyManager(
+    fpm = new WithdrawalSubsidyManager(
       OWNER, address(portal), AggregatorV3Interface(address(new MockV3Aggregator(8, 3000e8)))
     );
     // Fund the manager so the warm subsidy `release` (folded into the batch base) can transfer.
@@ -707,35 +706,35 @@ abstract contract GasModelBase is OxidePortalBase {
     // maxSubsidyToken 0 ⇒ every quote is 0 ⇒ the Pool never calls `release` during the driven batches
     // (settlement is measured separately and folded into the base); the per-batch balanceOf and
     // per-context policy decode + math still run.
-    OxideExitFixedProfitSubsidyManager.OperationConfig memory cfg =
-      OxideExitFixedProfitSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 0});
+    WithdrawalSubsidyManager.OperationConfig memory cfg =
+      WithdrawalSubsidyManager.OperationConfig({fixedProfitToken: 0, maxSubsidyToken: 0});
     // Configure every selector whose per-context quote runs, so config SLOADs stay warm and equal across
     // the withdraw baseline and the refund-selector slopes.
     bytes4[3] memory selectors =
       [IOxidePortal.withdraw.selector, IOxidePortal.refundWithdrawal.selector, IOxidePortal.refundFrozenNotes.selector];
-    OxideExitFixedProfitSubsidyManager.SelectorGasModel[] memory selGas =
-      new OxideExitFixedProfitSubsidyManager.SelectorGasModel[](selectors.length);
-    OxideExitFixedProfitSubsidyManager.SelectorConfig[] memory selCfg =
-      new OxideExitFixedProfitSubsidyManager.SelectorConfig[](selectors.length);
+    WithdrawalSubsidyManager.SelectorGasModel[] memory selGas =
+      new WithdrawalSubsidyManager.SelectorGasModel[](selectors.length);
+    WithdrawalSubsidyManager.SelectorConfig[] memory selCfg =
+      new WithdrawalSubsidyManager.SelectorConfig[](selectors.length);
     for (uint256 i = 0; i < selectors.length; i++) {
-      selGas[i] = OxideExitFixedProfitSubsidyManager.SelectorGasModel(selectors[i], 60_000);
-      selCfg[i] = OxideExitFixedProfitSubsidyManager.SelectorConfig(selectors[i], cfg);
+      selGas[i] = WithdrawalSubsidyManager.SelectorGasModel(selectors[i], 60_000);
+      selCfg[i] = WithdrawalSubsidyManager.SelectorConfig(selectors[i], cfg);
     }
 
     vm.startPrank(OWNER);
     // Representative non-zero model values; their magnitude does not change the quote gas.
     fpm.setGasModels(
-      OxideExitFixedProfitSubsidyManager.GasModels({
-        gasModel: OxideExitFixedProfitSubsidyManager.GasModel({
-          processor: OxideExitFixedProfitSubsidyManager.RailGasModel({batchBaseGas: 25_000, perItemGas: 9000}),
-          prover: OxideExitFixedProfitSubsidyManager.RailGasModel({batchBaseGas: 25_000, perItemGas: 44_000})
+      WithdrawalSubsidyManager.GasModels({
+        gasModel: WithdrawalSubsidyManager.GasModel({
+          processor: WithdrawalSubsidyManager.RailGasModel({batchBaseGas: 25_000, perItemGas: 9000}),
+          prover: WithdrawalSubsidyManager.RailGasModel({batchBaseGas: 25_000, perItemGas: 44_000})
         }),
         processor: selGas,
         prover: selGas
       })
     );
     fpm.setPricing(
-      OxideExitFixedProfitSubsidyManager.Pricing({
+      WithdrawalSubsidyManager.Pricing({
         gasPriceCeilingWei: 10 gwei, maxPriorityFeeWei: 10 gwei, processor: selCfg, prover: selCfg
       })
     );
@@ -1674,6 +1673,42 @@ abstract contract GasModelBase is OxidePortalBase {
     }
   }
 
+  /// @dev A "sparse" processor batch where each of `_n` withdrawals sits at leaf index 0 of its OWN fresh epoch
+  ///      tree of depth `_depth`. Each op therefore consumes a distinct outbox `nullified` word (a cold
+  ///      `SSTORE_SET`) while keeping a shallow path — distinct buckets come from many shallow trees, not one
+  ///      deep tree, so path depth is decoupled from batch size. `_recipient == address(0)` gives each op a
+  ///      fresh recipient; else all share `_recipient`. Each single-leaf tree hits `_buildTreePathsFor`'s O(depth)
+  ///      fast path, so a large batch stays cheap.
+  function _buildMultiEpochBatch(uint256 _n, uint256 _depth, uint256 _tip, address _recipient)
+    internal
+    returns (Pool.ProcessWithdrawalRequest[] memory batch)
+  {
+    batch = new Pool.ProcessWithdrawalRequest[](_n);
+    uint256[] memory idx0 = new uint256[](1); // leaf index 0
+    for (uint256 i = 0; i < _n; i++) {
+      Pool.ProcessWithdrawalRequest[] memory one = _buildSpacedBatch(_freshEpoch(), idx0, _depth, _tip, _recipient);
+      batch[i] = one[0];
+    }
+  }
+
+  /// @dev The prover-rail analogue of `_buildMultiEpochBatch`: `_n` claims, each the sole message in its own
+  ///      fresh epoch's shallow tree of depth `_depth`. Epochs advance by two so one op's `checkpoint - 1`
+  ///      continuity slot isn't clobbered by the next op's `_prepareProverRail`. Keeps path depth independent of
+  ///      batch size, so the batch isolates the prover's inline-verification cost rather than a deep-tree artifact.
+  function _buildMultiEpochProverClaims(uint256 _n, uint256 _depth, uint256 _tip, address _prover)
+    internal
+    returns (ProverClaimLib.ProverClaim[] memory batch)
+  {
+    batch = new ProverClaimLib.ProverClaim[](_n);
+    for (uint256 i = 0; i < _n; i++) {
+      uint256 epoch = _freshEpoch();
+      _freshEpoch(); // burn one so this epoch's checkpoint-1 slot survives the next op's prepare
+      _prepareProverRail(epoch, epoch, _prover);
+      ProverClaimLib.ProverClaim[] memory one = _buildProverClaims(epoch, epoch, 1, _tip, _depth);
+      batch[i] = one[0];
+    }
+  }
+
   /// @dev Root + Merkle paths for only `_indices` (not every leaf), so a sparse batch in a deep tree doesn't
   ///      allocate 2^depth paths and blow forge's per-call memory limit — only the `levels` arrays are held.
   ///      `paths[k]` is the path for `_indices[k]`.
@@ -1682,6 +1717,23 @@ abstract contract GasModelBase is OxidePortalBase {
     pure
     returns (bytes32 root, bytes32[][] memory paths)
   {
+    // Single leaf at index 0: path is the zero-subtree chain, root the hash chain — O(depth), so a deep tree
+    // (e.g. the band's pathLength-17 case) is cheap instead of materializing 2^depth levels.
+    if (_leaves.length == 1 && _indices.length == 1 && _indices[0] == 0) {
+      bytes32[] memory p = new bytes32[](_depth);
+      bytes32 zero = bytes32(0);
+      bytes32 node = _leaves[0];
+      for (uint256 h = 0; h < _depth; h++) {
+        p[h] = zero;
+        node = Hash.sha256ToField(bytes.concat(node, zero));
+        zero = Hash.sha256ToField(bytes.concat(zero, zero));
+      }
+      root = node;
+      paths = new bytes32[][](1);
+      paths[0] = p;
+      return (root, paths);
+    }
+
     uint256 width = 1 << _depth;
     bytes32[][] memory levels = new bytes32[][](_depth + 1);
     levels[0] = new bytes32[](width);

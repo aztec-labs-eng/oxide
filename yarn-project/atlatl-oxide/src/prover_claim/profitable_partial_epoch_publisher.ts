@@ -16,7 +16,7 @@ import {
 } from '@atlatl/atlatl-js/profitable_partial_epoch_policy/index.js';
 import { SubsidyModel } from '@atlatl/atlatl-js/prover_claim_lib/index.js';
 
-import { FixedProfitSubsidyModel } from '../subsidy_managers/index.js';
+import { WithdrawalSubsidyModel } from '../subsidy_managers/index.js';
 import { createPortalConfig } from './portal_config.js';
 
 export interface ProfitablePartialEpochPublisherConfig {
@@ -51,13 +51,13 @@ export class ProfitablePartialEpochPublisher {
   ) {}
 
   /**
-   * Build a publisher whose subsidy is priced by the deployed `OxideExitFixedProfitSubsidyManager` at
+   * Build a publisher whose subsidy is priced by the deployed `WithdrawalSubsidyManager` at
    * `subsidyManagerAddress`.
    */
-  static async createWithFixedProfitSubsidyManager(
+  static async createWithWithdrawalSubsidyManager(
     config: Omit<ProfitablePartialEpochPublisherConfig, 'subsidyModel'>,
   ): Promise<ProfitablePartialEpochPublisher> {
-    const subsidyModel = await FixedProfitSubsidyModel.create(
+    const subsidyModel = await WithdrawalSubsidyModel.create(
       config.l1Client,
       config.subsidyManagerAddress,
       'prover',
