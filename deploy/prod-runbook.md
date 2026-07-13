@@ -14,6 +14,8 @@ Clone the repo and build:
 
 Get a hold of the production `account_id` and replace the `REPLACE_WITH_PROD_ACCOUNT_ID` placeholder in `infra/bootstrap/envs/prod.tfvars` with the prod account's 12-digit id.
 
+In `infra/bootstrap/backend.s3.tf.disabled`, set `bucket = "oxide-infra-tfstate-<account_id>"` and `key = "oxide-infra/prod/terraform.tfstate"` — backend config can't read tfvars, and bootstrap.sh refuses to run until the file matches.
+
 ### Run the infra bootstrap
 
 ```bash
@@ -31,6 +33,16 @@ ENV_NAME=prod infra/scripts/seed-secrets.sh
 ```
 
 For prod, fill only: deployer EOA key, mainnet RPC URL (with API key), Etherscan key (for contract verification) — leave the Pimlico/paymaster/bundler and resolver-L2-account prompts blank (prod deploys no ERC-4337 stack and runs no first-party resolver service). The domain-owner / record-owner / circuit keys were already written by `seed_env_keys`.
+
+### Fund the resolver-record-owner EOA
+
+The resolver-record-owner EOA needs ETH for a single tx (`resolverSignup` in step 4). Send it 0.01 ETH from the deployer — the record-owner address is in the `seed_env_keys` output above:
+
+```bash
+cast send <resolver-record-owner-address> --value 0.01ether \
+  --private-key "$(aws secretsmanager get-secret-value --secret-id oxide/prod/portal-deployer-key --query SecretString --output text)" \
+  --rpc-url "$(aws secretsmanager get-secret-value --secret-id oxide/prod/l1-rpc-url --query SecretString --output text)"
+```
 
 ## 3. Shared L1 — CertManager + NitroValidator
 
@@ -60,8 +72,8 @@ deploy/deploy seed --env prod --version v4 \
 ## 5. The version deploy
 
 ```bash
-deploy/deploy --env prod --version v4 --plan   # build + forge fork-simulation of the L1 tuple, zero txs
-deploy/deploy --env prod --version v4          # the real thing
+deploy/deploy --env prod --version v4 --pricing-config deploy/pricing/prod.json --plan   # build + forge fork-simulation of the L1 tuple, zero txs
+deploy/deploy --env prod --version v4 --pricing-config deploy/pricing/prod.json          # the real thing
 ```
 
 Those two commands are the whole deploy — one `deploy/deploy` runs every internal step automatically, in order (build → 01-l1 → 02-l2 → 03-enclave → 04-register → 05-registry → 08-smoke; `06-relayer` / `07-resolver-cutover` skipped on prod). Only two need you at the keyboard: `01-l1` prompts you to type `v4` to confirm broadcasting to chain 1, and `04-register` ends by renouncing portal ownership. `03-enclave` is slow (EC2 + EIF build); `08-smoke` printing "All checks passed" means done.
