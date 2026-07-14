@@ -10,7 +10,7 @@ import type { PendingSIPASweepReason } from '../state/types.js';
 export interface DepositRewardDeps {
   publicClient: ViemPublicClient;
   portal: EthAddress;
-  /** Unset → subsidy 0 (read-only runs simulate without a manager). */
+  /** Unset when no deposit subsidy manager funds the sweep. */
   depositSubsidyManager?: EthAddress;
 }
 

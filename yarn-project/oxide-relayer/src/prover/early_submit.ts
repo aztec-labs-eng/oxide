@@ -28,7 +28,7 @@ export async function startEarlyProofPublisher(
 
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
   const poolAddress = await portalContract.getPool();
-  const priceOracle = createPriceOracle(l1TxUtils.client, config.depositSubmission.gasSafetyMultiplier);
+  const priceOracle = createPriceOracle(l1TxUtils.client, config.gasSafetyMultiplier);
 
   const publisher = await ProfitablePartialEpochPublisher.createWithWithdrawalSubsidyManager({
     nodeUrl: config.aztecNodeUrl,
@@ -37,7 +37,7 @@ export async function startEarlyProofPublisher(
     poolAddress,
     portalAddresses: [publicConfig.portal],
     subsidyManagerAddress: subsidyManager,
-    rewardRecipient: config.proverRewardRecipient ?? l1TxUtils.getSenderAddress(),
+    rewardRecipient: l1TxUtils.getSenderAddress(),
     priceOracle,
     onError: error => {
       console.error(`early proof publisher error: ${error}`);

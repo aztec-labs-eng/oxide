@@ -77,7 +77,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
         )
       : undefined;
 
-    // TODO: run discovery/simulation without submission when disableSubmission is set (relayer.md).
     const withdrawals =
       config.modes.includes('withdrawals') && !config.disableSubmission && l1TxUtils
         ? await startWithdrawals(config, registry.publicConfig, state, l1TxUtils, node)
@@ -132,10 +131,9 @@ async function startDepositRelayer(
 ): Promise<DepositRelayer> {
   const registry = publicConfig.registry;
   const sipaBroadcaster = publicConfig.sipaBroadcaster;
-  const priceOracle = createPriceOracle(
-    l1TxUtils?.client ?? publicClient,
-    config.depositSubmission.gasSafetyMultiplier,
-  );
+  const priceOracle = config.depositSubmission
+    ? createPriceOracle(l1TxUtils?.client ?? publicClient, config.gasSafetyMultiplier)
+    : undefined;
 
   const depositRelayer = await DepositRelayer.create({
     node,
@@ -152,6 +150,8 @@ async function startDepositRelayer(
     resolverScope: config.resolverScope,
     resolverAllowlist: config.resolverAllowlist,
     depositSubmission: config.depositSubmission,
+    allowUnprofitable: config.allowUnprofitable,
+    maxFeePerGas: config.maxFeePerGas,
     sanctionsScreening: config.sanctionsScreening,
     pollIntervalMs: config.depositPollIntervalMs,
   });

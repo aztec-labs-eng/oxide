@@ -47,12 +47,10 @@ export {
 } from './deploy/index.js';
 export { OxidePortalEventsAbi } from './events.js';
 export {
-  type ContractWriteResult,
   type DepositEvent,
   type TEEAddedEvent,
   type TEEBinding,
   type TEEKeys,
-  type WriteOptions,
   OxidePortalContract,
 } from './oxide_portal.js';
 export {
@@ -172,7 +170,12 @@ export {
   packedUserOperationSchema,
   userOpToJson,
 } from './entrypoint.js';
-export { maybeWaitForReceipt } from './write_receipt.js';
+export {
+  type ContractWriteResult,
+  type ReceiptClient,
+  type WriteOptions,
+  maybeWaitForReceipt,
+} from './write_receipt.js';
 // Paymaster: signature-gated sponsorship.
 export {
   encodeOxidePaymasterData,

@@ -46,9 +46,8 @@ describe('createCliProgram', () => {
     expect(config.modes).toEqual(['deposits', 'withdrawals']);
     expect(config.state.sqlitePath).toBe('/data/oxide-relayer.sqlite3');
     expect(config.disableSubmission).toBe(false);
-    expect(config.depositSubmission.depositSubsidyManager?.toString()).toBe(SUBSIDY_MANAGER);
-    expect(config.depositSubmission.multicall3Address.toString()).toBe('0xca11bde05977b3631167028862be2a173976ca11');
-    expect(config.depositSubmission.allowUnprofitable).toBe(false);
+    expect(config.depositSubmission?.depositSubsidyManager?.toString()).toBe(SUBSIDY_MANAGER);
+    expect(config.allowUnprofitable).toBe(false);
   });
 
   it('falls back to environment config', async () => {
@@ -149,7 +148,7 @@ describe('createCliProgram', () => {
 
   it('requires distinct subsidy managers per enabled mode', async () => {
     const config = await parseRunConfig([...REQUIRED_ARGS, '--modes', 'deposits,withdrawals'], {});
-    expect(config.depositSubmission.depositSubsidyManager?.toString()).toBe(SUBSIDY_MANAGER);
+    expect(config.depositSubmission?.depositSubsidyManager?.toString()).toBe(SUBSIDY_MANAGER);
     expect(config.withdrawalSubsidyManager?.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
   });
 
@@ -164,20 +163,8 @@ describe('createCliProgram', () => {
       ],
       {},
     );
-    expect(config.depositSubmission.depositSubsidyManager).toBeUndefined();
+    expect(config.depositSubmission).toBeUndefined();
     expect(config.withdrawalSubsidyManager?.toString()).toBe(WITHDRAWAL_SUBSIDY_MANAGER);
-  });
-
-  it('defaults the prover reward recipient to unset and accepts a CLI/env override', async () => {
-    const PROVER = '0x4444444444444444444444444444444444444444';
-    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
-    expect(defaults.proverRewardRecipient).toBeUndefined();
-
-    const fromFlag = await parseRunConfig([...REQUIRED_ARGS, '--prover-reward-recipient', PROVER], {});
-    expect(fromFlag.proverRewardRecipient?.toString()).toBe(PROVER);
-
-    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_PROVER_REWARD_RECIPIENT: PROVER });
-    expect(fromEnv.proverRewardRecipient?.toString()).toBe(PROVER);
   });
 
   it('does not require a subsidy manager when submission is disabled', async () => {
@@ -185,7 +172,7 @@ describe('createCliProgram', () => {
       [...REQUIRED_ARGS.slice(0, 8), '--modes', 'deposits', '--disable-submission'],
       {},
     );
-    expect(config.depositSubmission.depositSubsidyManager).toBeUndefined();
+    expect(config.depositSubmission).toBeUndefined();
   });
 
   it('parses deposit submission policy overrides', async () => {
@@ -199,16 +186,13 @@ describe('createCliProgram', () => {
         '--max-fee-per-gas',
         '42',
         '--allow-unprofitable',
-        '--sweep-max-attempts',
-        '3',
       ],
       {},
     );
-    expect(config.depositSubmission.minProfit).toBe(1000n);
-    expect(config.depositSubmission.gasSafetyMultiplier).toBe(1.5);
-    expect(config.depositSubmission.maxFeePerGas).toBe(42n);
-    expect(config.depositSubmission.allowUnprofitable).toBe(true);
-    expect(config.depositSubmission.maxAttempts).toBe(3);
+    expect(config.depositSubmission?.minProfit).toBe(1000n);
+    expect(config.gasSafetyMultiplier).toBe(1.5);
+    expect(config.maxFeePerGas).toBe(42n);
+    expect(config.allowUnprofitable).toBe(true);
   });
 
   it('leaves sanctions screening off when no Predicate options are set', async () => {

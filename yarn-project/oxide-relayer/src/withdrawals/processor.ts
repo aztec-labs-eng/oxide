@@ -36,7 +36,7 @@ export async function startWithdrawals(
   const portalContract = new OxidePortalContract(l1TxUtils.client, publicConfig.portal);
   const poolAddress = await portalContract.getPool();
   const teeSigner = await RemoteTeeSigner.connect(enclaveUrl, portalContract);
-  const priceOracle = createPriceOracle(l1TxUtils.client, config.depositSubmission.gasSafetyMultiplier);
+  const priceOracle = createPriceOracle(l1TxUtils.client, config.gasSafetyMultiplier);
 
   // Fresh-DB replay point: the first block of the configured start checkpoint. The store's own cursor wins once
   // it exists, so this only applies on a brand-new state database.
@@ -50,7 +50,7 @@ export async function startWithdrawals(
     teeSigner,
     l1TxUtils,
     priceOracle,
-    batchingPolicy: { allowUnprofitable: config.depositSubmission.allowUnprofitable },
+    batchingPolicy: { allowUnprofitable: config.allowUnprofitable },
     txSourceOptions: fromBlock !== undefined ? { fromBlock } : undefined,
     sanctionsScreening: config.sanctionsScreening,
     maxRetries: config.withdrawalMaxRetries,

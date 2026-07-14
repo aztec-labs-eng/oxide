@@ -1,20 +1,12 @@
-// High-level wrapper around the Atlatl `Pool` L1 contract.
 import { type ExtendedViemWalletClient, type ViemClient, isExtendedClient } from '@aztec/ethereum/types';
 import { CheckpointNumber, type EpochNumber } from '@aztec/foundation/branded-types';
 import { memoize } from '@aztec/foundation/decorators';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import {
-  type GetContractReturnType,
-  type Hex,
-  type TransactionReceipt,
-  type WatchContractEventReturnType,
-  getContract,
-} from 'viem';
+import { type GetContractReturnType, type Hex, type WatchContractEventReturnType, getContract } from 'viem';
 
 import { PoolAbi } from './artifacts.js';
-import type { ContractWriteResult, WriteOptions } from './oxide_portal.js';
-import { waitForRpcHead } from './rpc_head.js';
+import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
 
 export interface RewardContext {
   operationSelector: Hex;
@@ -25,19 +17,10 @@ export interface RewardContext {
   tip: bigint;
   policyData: Hex;
 }
-
-/** Per-withdrawal input to `Pool.processWithdrawals`. `processData` is opaque to the Pool and
- *  forwarded to the Portal's `processWithdrawal` dispatcher. */
 export interface ProcessWithdrawalRequest {
   processData: Hex;
   subsidyContext: RewardContext;
 }
-
-/** Per-claim input to `Pool.processProverClaims`. `claimData` is opaque to the Pool and forwarded
- *  to the Portal's `consumeProverClaimContext` dispatcher. `path` is the Outbox membership proof
- *  for `subsidyContext.messageLeafIndex` under `subsidyContext.epochNumber`. `proofLength` is the
- *  (1-indexed) sub-epoch proof length the prover submitted in this epoch and is claiming as the
- *  shortest one covering the message's checkpoint. */
 export interface ProverClaim {
   claimData: Hex;
   path: Hex[];
@@ -56,6 +39,7 @@ export interface RewardFloors {
   batch: bigint;
 }
 
+/** TS wrapper around Pool.sol */
 export class PoolContract {
   public readonly address: EthAddress;
   private readonly pool: GetContractReturnType<typeof PoolAbi, ViemClient>;
@@ -140,13 +124,10 @@ export class PoolContract {
     );
   }
 
-  /** Bind a Portal to its underlying token so processors can target it through this Pool.
-   *  Owner-only on the contract; the wrapper just relays. */
   async registerPortal(portal: EthAddress, options: WriteOptions = {}): Promise<ContractWriteResult> {
     return await this._writeToPool(cw => cw.registerPortal([portal.toString()]), options);
   }
 
-  /** Strict batch. Reverts the whole batch on any per-withdrawal failure. */
   async processWithdrawals(
     portal: EthAddress,
     subsidyManager: EthAddress,
@@ -166,7 +147,6 @@ export class PoolContract {
     );
   }
 
-  /** Best-effort batch. Skips failures, settles the successful withdrawals. */
   async processWithdrawalsAllowingSkip(
     portal: EthAddress,
     subsidyManager: EthAddress,
@@ -186,34 +166,23 @@ export class PoolContract {
     );
   }
 
-  /** Strict batch of prover claims. Reverts on any per-claim failure. Rewards ship to `prover`,
-   *  not `msg.sender`, so anyone can relay the transaction. */
   async processProverClaims(
     portal: EthAddress,
     subsidyManager: EthAddress,
-    prover: EthAddress,
     claims: ProverClaim[],
     floors: RewardFloors,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this._writeToPool(
       cw =>
-        cw.processProverClaims([
-          portal.toString(),
-          subsidyManager.toString(),
-          prover.toString(),
-          claims.map(toProverClaimArgs),
-          floors,
-        ]),
+        cw.processProverClaims([portal.toString(), subsidyManager.toString(), claims.map(toProverClaimArgs), floors]),
       options,
     );
   }
 
-  /** Best-effort batch of prover claims. Skips per-claim failures, settles the successful ones. */
   async processProverClaimsAllowingSkip(
     portal: EthAddress,
     subsidyManager: EthAddress,
-    prover: EthAddress,
     claims: ProverClaim[],
     floors: RewardFloors,
     options: WriteOptions = {},
@@ -223,7 +192,6 @@ export class PoolContract {
         cw.processProverClaimsAllowingSkip([
           portal.toString(),
           subsidyManager.toString(),
-          prover.toString(),
           claims.map(toProverClaimArgs),
           floors,
         ]),
@@ -247,12 +215,7 @@ export class PoolContract {
     const client = this.writeClient();
     const writeContract = getContract({ address: this.address.toString(), abi: PoolAbi, client });
     const txHash = await func(writeContract.write);
-    if (!options.waitForReceipt) {
-      return { txHash, receipt: undefined };
-    }
-    const receipt: TransactionReceipt = await client.waitForTransactionReceipt({ hash: txHash });
-    await waitForRpcHead(client, receipt.blockNumber);
-    return { txHash, receipt };
+    return maybeWaitForReceipt(client, txHash, options);
   }
 }
 
