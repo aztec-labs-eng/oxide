@@ -29,7 +29,7 @@ export function isMainModule(metaUrl: string): boolean {
 }
 
 /** Run `fn` only when `metaUrl`'s module is the process entry point, with the standard error tail. */
-export function runAsScript(metaUrl: string, fn: () => Promise<void>): void {
+export function runAsScript(metaUrl: string, fn: () => Promise<unknown>): void {
   if (!isMainModule(metaUrl)) {
     return;
   }

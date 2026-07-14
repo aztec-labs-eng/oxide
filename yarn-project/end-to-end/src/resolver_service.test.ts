@@ -1,6 +1,8 @@
 import { generateSchnorrAccounts } from '@aztec/accounts/testing';
+import { NO_FROM } from '@aztec/aztec.js/account';
 import { AztecAddress } from '@aztec/aztec.js/addresses';
 import { ContractDeployer } from '@aztec/aztec.js/deployment';
+import { SponsoredFeePaymentMethod } from '@aztec/aztec.js/fee/testing';
 import { Fr } from '@aztec/aztec.js/fields';
 import { getSponsoredFPCAddress } from '@aztec/end-to-end/fixtures/utils.js';
 import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec/foundation/json-rpc/server';
@@ -112,8 +114,11 @@ describe('resolver service e2e', () => {
       deployer.address,
     ]);
 
-    // The L2 account that signs broadcast txs is deployed sponsored on first broadcast, so any valid keypair works.
+    // Deploy the broadcaster account the service will use
     const [broadcasterAccount] = await generateSchnorrAccounts(1);
+    const account = await ctx.wallet.createSchnorrAccount(broadcasterAccount.secret, broadcasterAccount.salt);
+    const deployMethod = await account.getDeployMethod();
+    await deployMethod.send({ from: NO_FROM, fee: { paymentMethod: new SponsoredFeePaymentMethod(sponsoredFpc) } });
 
     // Build the service config straight from env, then start the full service.
     const dataDir = await mkdtemp(join(tmpdir(), 'resolver-service-'));

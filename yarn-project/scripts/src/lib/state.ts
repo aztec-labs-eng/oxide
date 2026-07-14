@@ -44,12 +44,17 @@ export interface AztecDeployment {
 }
 
 /**
- * Version output keys grouped by what a teardown clears. Host-derived outputs + the L2 operator are
- * cleared on a standard teardown (so the next deploy re-launches the host and redeploys a fresh
- * operator); the L1/L2 outputs are host-independent and only cleared by a `--complete` teardown.
+ * Version output keys grouped by what a teardown clears. Host-derived outputs + the L2 accounts are
+ * cleared on a standard teardown (so the next deploy re-launches the host and provisions fresh
+ * accounts); the L1/L2 outputs are host-independent and only cleared by a `--complete` teardown.
  */
 export const HOST_OUTPUT_KEYS = ['enclave-url', 'pcr0'] as const;
-export const L2_OPERATOR_KEYS = ['l2-operator-account', 'l2-operator-account-secret'] as const;
+export const L2_ACCOUNT_KEYS = [
+  'l2-operator-account',
+  'l2-operator-account-secret',
+  'l2-resolver-account',
+  'l2-resolver-account-secret',
+] as const;
 export const L1_L2_OUTPUT_KEYS = [
   'portal',
   'pool',
@@ -90,8 +95,12 @@ export interface FeeJuicePendingClaim {
   messageLeafIndex: string;
 }
 
-/** A version's L2 operator keypair, pinned so every run of that version reuses one account. */
-export interface CachedL2Operator {
+/** The L2 accounts a version provisions: `operator` sends the registration txs, `resolver` is the
+ *  account resolver-service broadcasts SIPA notes from. Each gets its own version-scoped SSM pair. */
+export type L2AccountRole = 'operator' | 'resolver';
+
+/** A version's L2 account keypair, pinned so every run of that version reuses one account per role. */
+export interface CachedL2Account {
   address: string;
   /** Hex-encoded Fr. */
   secret: string;
@@ -370,23 +379,31 @@ export class VersionState {
 
   // ── Fee-juice pending claim (crash-safe bridge → claim resume point) ──────────
 
-  async getFeeJuicePendingClaim(): Promise<FeeJuicePendingClaim | undefined> {
-    const raw = await this.getOptional(this.versionParam('fee-juice-pending-claim'));
+  /** Role-scoped: a claim's L1→L2 message names its recipient, so one role's crashed bridge must
+   *  never be resumed as another's. */
+  private feeJuicePendingClaimKey(role: L2AccountRole): string {
+    return role === 'operator' ? 'fee-juice-pending-claim' : `${role}-fee-juice-pending-claim`;
+  }
+  feeJuicePendingClaimParam(role: L2AccountRole): string {
+    return this.versionParam(this.feeJuicePendingClaimKey(role));
+  }
+  async getFeeJuicePendingClaim(role: L2AccountRole): Promise<FeeJuicePendingClaim | undefined> {
+    const raw = await this.getOptional(this.feeJuicePendingClaimParam(role));
     if (!raw) {
       return undefined;
     }
     const parsed = JSON.parse(raw) as Partial<FeeJuicePendingClaim>;
     if (!parsed.claimAmount || !parsed.claimSecret || !parsed.messageHash || parsed.messageLeafIndex === undefined) {
-      throw new Error(`SSM ${this.versionParam('fee-juice-pending-claim')} JSON is missing claim fields`);
+      throw new Error(`SSM ${this.feeJuicePendingClaimParam(role)} JSON is missing claim fields`);
     }
     return parsed as FeeJuicePendingClaim;
   }
   /** SecureString: the claim secret is spend authority over the bridged funds until claimed. */
-  setFeeJuicePendingClaim(claim: FeeJuicePendingClaim): Promise<void> {
-    return this.put(this.versionParam('fee-juice-pending-claim'), JSON.stringify(claim), true);
+  setFeeJuicePendingClaim(role: L2AccountRole, claim: FeeJuicePendingClaim): Promise<void> {
+    return this.put(this.feeJuicePendingClaimParam(role), JSON.stringify(claim), true);
   }
-  async clearFeeJuicePendingClaim(): Promise<void> {
-    await this.deleteVersionParam('fee-juice-pending-claim');
+  async clearFeeJuicePendingClaim(role: L2AccountRole): Promise<void> {
+    await this.deleteVersionParam(this.feeJuicePendingClaimKey(role));
   }
 
   // ── Relayer key (version-scoped L1 signer, seeded by `seed --relayer-key`) ───
@@ -544,41 +561,41 @@ export class VersionState {
     return this.put(this.versionParam('enclave-url'), url);
   }
 
-  // ── L2 operator account (address + secret pair) ─────────────────────────────
+  // ── L2 accounts (address + secret pair per role) ─────────────────────────────
 
-  l2OperatorParam(): string {
-    return this.versionParam('l2-operator-account');
+  l2AccountParam(role: L2AccountRole): string {
+    return this.versionParam(`l2-${role}-account`);
   }
-  l2OperatorSecretParam(): string {
-    return this.versionParam('l2-operator-account-secret');
-  }
-
-  getL2OperatorAddress(): Promise<string | undefined> {
-    return this.getOptional(this.l2OperatorParam());
+  l2AccountSecretParam(role: L2AccountRole): string {
+    return this.versionParam(`l2-${role}-account-secret`);
   }
 
-  async getL2OperatorSecret(): Promise<{ secret: string; salt: string } | undefined> {
-    const value = await this.getOptional(this.l2OperatorSecretParam());
+  getL2AccountAddress(role: L2AccountRole): Promise<string | undefined> {
+    return this.getOptional(this.l2AccountParam(role));
+  }
+
+  async getL2AccountSecret(role: L2AccountRole): Promise<{ secret: string; salt: string } | undefined> {
+    const value = await this.getOptional(this.l2AccountSecretParam(role));
     if (!value) {
       return undefined;
     }
     const parsed = JSON.parse(value) as { secret?: string; salt?: string };
     if (!parsed.secret || !parsed.salt) {
-      throw new Error(`SSM ${this.l2OperatorSecretParam()} JSON missing secret/salt fields`);
+      throw new Error(`SSM ${this.l2AccountSecretParam(role)} JSON missing secret/salt fields`);
     }
     return { secret: parsed.secret, salt: parsed.salt };
   }
 
   /**
-   * Pin a freshly-deployed L2 operator. Address first (plain String), then the secret material
+   * Pin a freshly-deployed L2 account. Address first (plain String), then the secret material
    * (SecureString). Both with Overwrite=false so a concurrent-init race fails loudly on the second
    * writer rather than silently blessing whichever runner got there last.
    */
-  async writeL2Operator(operator: CachedL2Operator): Promise<void> {
-    await this.put(this.l2OperatorParam(), operator.address, false, false);
+  async writeL2Account(role: L2AccountRole, account: CachedL2Account): Promise<void> {
+    await this.put(this.l2AccountParam(role), account.address, false, false);
     await this.put(
-      this.l2OperatorSecretParam(),
-      JSON.stringify({ secret: operator.secret, salt: operator.salt }),
+      this.l2AccountSecretParam(role),
+      JSON.stringify({ secret: account.secret, salt: account.salt }),
       true,
       false,
     );
@@ -595,8 +612,8 @@ export class VersionState {
   async hasEnclave(): Promise<boolean> {
     return Boolean(await this.getEnclaveUrl());
   }
-  async hasL2Operator(): Promise<boolean> {
-    return Boolean(await this.getL2OperatorAddress());
+  async hasL2Account(role: L2AccountRole): Promise<boolean> {
+    return Boolean(await this.getL2AccountAddress(role));
   }
 
   // ── Aggregate deployment tuple (for the env-registry step) ───────────────────
