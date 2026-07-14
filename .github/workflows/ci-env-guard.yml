@@ -1,17 +1,7 @@
 name: ci-env-guard
 
-# Flags PRs that touch the environment-wide layer: the version-independent surface deployed once per
-# env and shared by every live version (infra bootstrap + shared-l1, the env-level L1 contracts, the
-# resolver/registration stack, the env deploy orchestrator). That layer is frozen — mutating it
-# affects every version at once, so any change needs an explicit greenlight.
-#
-# Mechanics: the guard diffs the PR's changed files against ENV_PATHS. On a match without the
-# `environment-breaking` label it submits a REQUEST_CHANGES review and fails the check. Adding the
-# label re-runs the guard (labeled event), which dismisses the bot review and goes green.
-# `ci-required` lists this check, so an unacknowledged env change blocks merge.
-#
-# Fork PRs get a read-only GITHUB_TOKEN, so the review call fails and the check stays red — fail
-# closed; a maintainer has to apply the label for them anyway.
+# Fails PRs that change files deployed once per environment (dev, staging, prod) and shared by every
+# version running in it, unless the PR carries the `environment-breaking` label.
 
 on:
   pull_request:
