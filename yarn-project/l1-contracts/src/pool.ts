@@ -3,17 +3,10 @@ import { CheckpointNumber, type EpochNumber } from '@aztec/foundation/branded-ty
 import { memoize } from '@aztec/foundation/decorators';
 import { EthAddress } from '@aztec/foundation/eth-address';
 
-import {
-  type GetContractReturnType,
-  type Hex,
-  type TransactionReceipt,
-  type WatchContractEventReturnType,
-  getContract,
-} from 'viem';
+import { type GetContractReturnType, type Hex, type WatchContractEventReturnType, getContract } from 'viem';
 
 import { PoolAbi } from './artifacts.js';
-import type { ContractWriteResult, WriteOptions } from './oxide_portal.js';
-import { waitForRpcHead } from './rpc_head.js';
+import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from './write_receipt.js';
 
 export interface RewardContext {
   operationSelector: Hex;
@@ -222,12 +215,7 @@ export class PoolContract {
     const client = this.writeClient();
     const writeContract = getContract({ address: this.address.toString(), abi: PoolAbi, client });
     const txHash = await func(writeContract.write);
-    if (!options.waitForReceipt) {
-      return { txHash, receipt: undefined };
-    }
-    const receipt: TransactionReceipt = await client.waitForTransactionReceipt({ hash: txHash });
-    await waitForRpcHead(client, receipt.blockNumber);
-    return { txHash, receipt };
+    return maybeWaitForReceipt(client, txHash, options);
   }
 }
 
