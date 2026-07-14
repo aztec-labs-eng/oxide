@@ -1,17 +1,9 @@
 name: migration-nightly
 
-# Nightly v4→v5 migration rehearsal on the dev env: migration/run.sh end-to-end against the live
-# Sepolia rollups (deploy v4 → use → freeze → deploy v5 → upgrade accounts → drain all four recovery
-# categories → spend on v5), with teardown of both labels' hosts on success.
-#
-# The run OWNS the dev env for its duration (~4–5h): it redeploys both version labels and moves the
-# env's resolver record. The concurrency group serializes nightlies, but a manually dispatched
-# deploy.yml against dev during the window would still collide — schedule accordingly.
-#
-# Reporting is job status + the uploaded migration/state artifact (run log + run.json); the step
-# summary flags a lost staging race (degraded coverage) without failing the job. On failure the four
-# EC2 hosts are left up for debugging — the next run's per-label `teardown --complete` reaps them, so
-# accumulation is bounded at one night's worth.
+# Nightly migration/run.sh e2e on dev (~4–5h). The run owns the env: both labels redeploy and the
+# resolver record moves. Failed runs leave their hosts up for debugging; the next run's teardown
+# reaps them. Reporting: job status + migration/state artifact + a step summary that flags a lost
+# staging race without failing the job.
 
 on:
   schedule:
@@ -30,7 +22,7 @@ on:
         type: string
 
 permissions:
-  id-token: write # OIDC to assume oxide-deploy (same pattern as deploy.yml)
+  id-token: write # OIDC → oxide-deploy
   contents: read
 
 concurrency:
@@ -47,11 +39,10 @@ jobs:
     environment: dev
     timeout-minutes: 350
     steps:
-      # Driver checkout (this ref): only migration/ runs from here — no install, no build.
+      # Driver: only migration/ runs from here.
       - uses: actions/checkout@v5
 
-      # One worktree-equivalent checkout per version branch; each gets its own install because the
-      # two Aztec dependency sets cannot share a node_modules.
+      # One checkout per version branch; the two Aztec dep sets cannot share a node_modules.
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.v4_ref || 'v4' }}
@@ -75,8 +66,7 @@ jobs:
           node-version: 24
       - run: corepack enable
 
-      # Each tree pins its own @aztec major; install both toolchains, v5 last so `current` points at
-      # it (lib.sh puts current/internal-bin on PATH, and the v5 tree builds with the ambient tools).
+      # Install each tree's pinned toolchain, v5 last so `current` (the ambient tools) is v5's.
       - name: Install aztec toolchains
         env:
           NON_INTERACTIVE: "1"
@@ -95,14 +85,12 @@ jobs:
             echo "$HOME/.aztec/current/node_modules/.bin"
             echo "$HOME/.aztec/bin"
           } >> "$GITHUB_PATH"
-          # `aztec compile` shells out to a bare `nargo`; the installer only ships the
-          # `aztec-nargo` wrapper, so resolve a bare `nargo` symlink for it (current = v5).
+          # `aztec compile` needs a bare `nargo`; the installer only ships `aztec-nargo`.
           for cand in "$HOME/.aztec/current/internal-bin/nargo" "$HOME/.aztec/current/bin/nargo"; do
             [ -x "$cand" ] && ln -sf "$cand" "$HOME/.aztec/bin/nargo" && break
           done
 
-      # Full builds up front: preflight compiles each tree's scripts workspace before any deploy
-      # step gets the chance to build. The v4 noir build needs the 4.3.0-matched nargo, not v5's.
+      # Preflight builds each tree before any deploy step could; v4 noir needs its own nargo.
       - name: Bootstrap v4 tree
         run: cd trees/v4 && NARGO="$HOME/.aztec/versions/$V4_AZTEC/internal-bin/nargo" ./bootstrap.sh
       - name: Bootstrap v5 tree
@@ -116,7 +104,7 @@ jobs:
 
       - name: Run migration
         env:
-          # Empty (not unset): lib.sh then leaves it empty and the SDK/CLI use the OIDC env creds.
+          # Empty (not unset) → lib.sh leaves it empty and the OIDC env creds win.
           AWS_PROFILE: ""
           OXIDE_V4_DIR: ${{ github.workspace }}/trees/v4
           OXIDE_V5_DIR: ${{ github.workspace }}/trees/v5
