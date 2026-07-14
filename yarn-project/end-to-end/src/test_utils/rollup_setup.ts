@@ -12,7 +12,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { retryUntil } from '@aztec/foundation/retry';
 import { ExecutionPayload, type TxReceipt } from '@aztec/stdlib/tx';
 
-import { type Hex, parseAbiItem } from 'viem';
+import { type Hex, encodeAbiParameters, keccak256, parseAbiItem } from 'viem';
 
 export interface RollupSetupCreateOptions {
   /** Forwarded to upstream `setup(numberOfAccounts, opts)`. Defaults to 2. */
@@ -190,6 +190,27 @@ export class RollupSetup {
     throw new Error(
       `No prover submission found for epoch ${epoch}. Ensure the receipt's epoch is proven before calling this.`,
     );
+  }
+
+  /**
+   * Seed a first-prover capture directly into the Pool's `$firstProver` mapping (slot 4) so `prover`
+   * is the eligible claimant for messages at `checkpointNumber`.
+   *
+   * A real capture runs `prepareFirstProver` -> proof -> `recordFirstProver` atomically inside the
+   * proof-submission tx. The bundled prover node posts `submitEpochRootProof` straight to the rollup,
+   * which the test cannot wrap, so we write the capture state directly. The capture flow itself is
+   * covered by Pool.firstProver.t.sol; here we only need the eligibility state for the claim release.
+   *
+   * TODO(aztec-packages v5): deploy FirstProverProofSubmitter and set it as the prover node's
+   * `PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS` so proofs capture first-prover status for real,
+   * dropping this storage write.
+   */
+  async seedFirstProverCapture(pool: EthAddress, checkpointNumber: bigint, prover: EthAddress): Promise<void> {
+    const FIRST_PROVER_SLOT = 4n;
+    const slot = BigInt(
+      keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [checkpointNumber, FIRST_PROVER_SLOT])),
+    );
+    await this.context.cheatCodes.eth.store(pool, slot, BigInt(prover.toString()));
   }
 
   /** Tears down the upstream Aztec environment. */

@@ -142,7 +142,7 @@ contract SubsidyManager is ISubsidyManager, Ownable {
     return 0;
   }
 
-  function batchProverSubsidy(address, ITippedPortal.RewardContext[] memory, bool, address)
+  function batchProverSubsidy(address, ITippedPortal.RewardContext[] memory, address)
     external
     pure
     override

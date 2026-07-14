@@ -33,7 +33,6 @@ library Errors {
   error Pool__ContextMismatch();
   error Pool__ProverRewardBelowFloor();
   error Pool__BatchProverRewardBelowFloor();
-  error Pool__NotSelf();
   error Pool__CheckpointAlreadyProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
   error Pool__FirstProverNotPrepared(uint256 checkpointNumber, address prover);
   error Pool__CheckpointNotJustProven(uint256 checkpointNumber, uint256 provenCheckpointNumber);
@@ -50,10 +49,9 @@ library Errors {
   error ProverClaim__CheckpointNotEpochBoundary(uint256 checkpointNumber, uint256 epochNumber);
   error ProverClaim__ProofLengthBelowMessageCheckpoint(uint256 proofLength, uint256 messageCheckpointPosition);
   error ProverClaim__ProofCheckpointNotInEpoch(uint256 proofCheckpointNumber, uint256 epochNumber);
-  error ProverClaim__ProverDidNotSubmit(address prover, uint256 epochNumber, uint256 proofLength);
   error ProverClaim__ClaimAlreadyTracked(address portal, uint256 epochNumber, uint256 leafId);
   error ProverClaim__NotFirstProver(uint256 checkpointNumber, address firstProver);
-  error ProverClaim__LongerCaptureExists(uint256 checkpointNumber, address registered);
+  error ProverClaim__NoFirstProverInRange(uint256 messageCheckpointNumber, uint256 proofCheckpointNumber);
 
   // ── Registry ──
   error Registry__UnsupportedResolverFunction(bytes4 selector);
@@ -97,5 +95,4 @@ library Errors {
   error WithdrawalSubsidyManager__WrongPortal();
   error WithdrawalSubsidyManager__WrongToken();
   error WithdrawalSubsidyManager__FeedWithoutCode();
-  error WithdrawalSubsidyManager__ProverAllowingSkipUnsupported();
 }

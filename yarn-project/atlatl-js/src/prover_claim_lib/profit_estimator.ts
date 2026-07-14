@@ -38,8 +38,7 @@ export async function estimateBatchProfit<T extends CandidateClaim>({
       return { totalGas: 0n, subsidy: 0n };
     }
     const contexts = subset.map(c => c.rewardContext);
-    // atlatl-js only settles prover claims through the strict `processProverClaims` entrypoint (allowingSkip: false).
-    const { subsidy } = await subsidyModel.quoteBatch(contexts, { gasPriceWei, allowingSkip: false });
+    const { subsidy } = await subsidyModel.quoteBatch(contexts, { gasPriceWei });
     const totalGas = await estimateGas(contexts, [...subset]);
     return { totalGas, subsidy };
   };

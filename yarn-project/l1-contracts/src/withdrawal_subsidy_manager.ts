@@ -67,32 +67,33 @@ export class WithdrawalSubsidyManagerContract {
     rewardRecipient: EthAddress,
     options?: SubsidyQuoteOptions,
   ): Promise<bigint> {
-    return this.quoteSubsidy('batchWithdrawalSubsidy', portal, contexts, allowingSkip, rewardRecipient, options);
+    const data = encodeFunctionData({
+      abi: WithdrawalSubsidyManagerAbi,
+      functionName: 'batchWithdrawalSubsidy',
+      args: [portal.toString(), contexts.map(toRewardContextArgs), allowingSkip, rewardRecipient.toString()],
+    });
+    return this.quoteSubsidy('batchWithdrawalSubsidy', data, options);
   }
 
   batchProverSubsidy(
     portal: EthAddress,
     contexts: RewardContext[],
-    allowingSkip: boolean,
-    rewardRecipient: EthAddress,
-    options?: SubsidyQuoteOptions,
-  ): Promise<bigint> {
-    return this.quoteSubsidy('batchProverSubsidy', portal, contexts, allowingSkip, rewardRecipient, options);
-  }
-
-  private async quoteSubsidy(
-    functionName: 'batchWithdrawalSubsidy' | 'batchProverSubsidy',
-    portal: EthAddress,
-    contexts: RewardContext[],
-    allowingSkip: boolean,
     rewardRecipient: EthAddress,
     options?: SubsidyQuoteOptions,
   ): Promise<bigint> {
     const data = encodeFunctionData({
       abi: WithdrawalSubsidyManagerAbi,
-      functionName,
-      args: [portal.toString(), contexts.map(toRewardContextArgs), allowingSkip, rewardRecipient.toString()],
+      functionName: 'batchProverSubsidy',
+      args: [portal.toString(), contexts.map(toRewardContextArgs), rewardRecipient.toString()],
     });
+    return this.quoteSubsidy('batchProverSubsidy', data, options);
+  }
+
+  private async quoteSubsidy(
+    functionName: 'batchWithdrawalSubsidy' | 'batchProverSubsidy',
+    data: Hex,
+    options?: SubsidyQuoteOptions,
+  ): Promise<bigint> {
     // Quoting uses nonzero gasPrice, so we need funds to read. Mock the funds with a state override.
     const sender = this.client.account?.address ?? zeroAddress;
     const { data: result } = await this.client.call({

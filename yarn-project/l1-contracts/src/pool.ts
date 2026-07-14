@@ -180,25 +180,6 @@ export class PoolContract {
     );
   }
 
-  async processProverClaimsAllowingSkip(
-    portal: EthAddress,
-    subsidyManager: EthAddress,
-    claims: ProverClaim[],
-    floors: RewardFloors,
-    options: WriteOptions = {},
-  ): Promise<ContractWriteResult> {
-    return await this._writeToPool(
-      cw =>
-        cw.processProverClaimsAllowingSkip([
-          portal.toString(),
-          subsidyManager.toString(),
-          claims.map(toProverClaimArgs),
-          floors,
-        ]),
-      options,
-    );
-  }
-
   // ─── write plumbing ────────────────────────────────────────────────────────────────────────
 
   private writeClient(): ExtendedViemWalletClient {

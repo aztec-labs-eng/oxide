@@ -35,11 +35,10 @@ interface ISubsidyManager {
     address _rewardRecipient
   ) external view returns (uint256);
 
-  /// @notice Batch-level prover subsidy quoted after all operations have been processed.
+  /// @notice Batch-level prover subsidy quoted after all claims have been processed.
   function batchProverSubsidy(
     address _portal,
     ITippedPortal.RewardContext[] memory _contexts,
-    bool _allowingSkip,
     address _rewardRecipient
   ) external view returns (uint256);
 
