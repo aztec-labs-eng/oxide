@@ -93,22 +93,25 @@ describe('ProfitableJobManager', () => {
 
   // Seed the store with a job at the given status, wired with the witness fields the manager reads.
   const seed = async (status: 'proven' | 'candidate', opts: { tip?: bigint; leafId?: bigint } = {}) => {
-    await store.addJobs([
-      {
-        portal: context,
-        tx: provenJob('_', opts).tx,
-        message: {
-          content: Fr.random(),
-          operationSelector: '0x12345678',
-          l1Recipient: EthAddress.random(),
-          processorTip: opts.tip ?? 300_000n,
-          proverTip: 10n,
-          policyData: '0x',
-          withdrawalIndex: 0,
-          messageHash: Fr.random(),
+    await store.addJobs(
+      { checkpointNumber: CheckpointNumber(10), blockNumber: BlockNumber(10), blockHash: `0x${'0'.repeat(64)}` },
+      [
+        {
+          portal: context,
+          tx: provenJob('_', opts).tx,
+          message: {
+            content: Fr.random(),
+            operationSelector: '0x12345678',
+            l1Recipient: EthAddress.random(),
+            processorTip: opts.tip ?? 300_000n,
+            proverTip: 10n,
+            policyData: '0x',
+            withdrawalIndex: 0,
+            messageHash: Fr.random(),
+          },
         },
-      },
-    ]);
+      ],
+    );
     const [discovered] = (await store.getJobs()).slice(-1);
     const job = {
       ...discovered,

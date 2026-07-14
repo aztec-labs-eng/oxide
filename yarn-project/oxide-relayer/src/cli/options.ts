@@ -38,6 +38,8 @@ export const RELAYER_ENV_VARS = [
   'DISABLE_SUBMISSION',
   'OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER',
   'OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER',
+  'OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT',
+  'OXIDE_RELAYER_WITHDRAWAL_MAX_RETRIES',
   'OXIDE_RELAYER_PROVER_REWARD_RECIPIENT',
   'OXIDE_RELAYER_REWARD_RECEIVER',
   'OXIDE_RELAYER_MIN_PROFIT',
@@ -170,6 +172,18 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     parseVal: value => parseAddress(value, 'withdrawal subsidy manager'),
   },
   {
+    flags: '--withdrawal-start-checkpoint <n>',
+    description: 'fresh-DB withdrawal discovery start checkpoint (ignored once the store has a cursor)',
+    env: 'OXIDE_RELAYER_WITHDRAWAL_START_CHECKPOINT',
+    parseVal: value => parseNonNegativeInteger(value, 'withdrawal start checkpoint'),
+  },
+  {
+    flags: '--withdrawal-max-retries <n>',
+    description: 'times a withdrawal job may be re-queued after a failed build or submission before it is dropped',
+    env: 'OXIDE_RELAYER_WITHDRAWAL_MAX_RETRIES',
+    parseVal: value => parseNonNegativeInteger(value, 'withdrawal max retries'),
+  },
+  {
     flags: '--prover-reward-recipient <address>',
     description: 'address credited the prover reward for early proof submission (defaults to the signer address)',
     env: 'OXIDE_RELAYER_PROVER_REWARD_RECIPIENT',
@@ -299,6 +313,14 @@ function parsePositiveInteger(value: string | boolean, label: string): number {
   const result = schemas.Integer.safeParse(value);
   if (!result.success || result.data <= 0) {
     throw new InvalidArgumentError(`${label} must be a positive integer.`);
+  }
+  return result.data;
+}
+
+function parseNonNegativeInteger(value: string | boolean, label: string): number {
+  const result = schemas.Integer.safeParse(value);
+  if (!result.success || result.data < 0) {
+    throw new InvalidArgumentError(`${label} must be a non-negative integer.`);
   }
   return result.data;
 }

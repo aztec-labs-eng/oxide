@@ -119,6 +119,8 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     disableSubmission,
     depositSubmission,
     withdrawalSubsidyManager,
+    withdrawalStartCheckpoint: opts.withdrawalStartCheckpoint,
+    withdrawalMaxRetries: opts.withdrawalMaxRetries,
     proverRewardRecipient,
     sanctionsScreening: toSanctionsScreeningConfig(opts),
   };

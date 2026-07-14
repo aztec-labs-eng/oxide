@@ -8,7 +8,7 @@ import { RunningPromise } from '@aztec/foundation/running-promise';
 import { PredicateScreener, type PredicateScreenerConfig } from '@oxide/atlatl-oxide/sanctions/index.js';
 import { OxidePortalContract } from '@oxide/l1-contracts';
 
-import type { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor';
+import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 
 import type { DepositSubmissionConfig, ResolverScope } from '../cli/config.js';
 import type { RelayerL1TxUtils } from '../l1_tx_utils.js';

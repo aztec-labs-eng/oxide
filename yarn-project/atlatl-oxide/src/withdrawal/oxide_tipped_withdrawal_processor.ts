@@ -17,6 +17,7 @@ import {
   ProfitManagerOptions,
   TransactionPolicy,
   TxSourceOptions,
+  WithdrawalJobStore,
   WithdrawalProcessor,
 } from '@atlatl/atlatl-js/withdrawal_processor/index.js';
 
@@ -46,6 +47,10 @@ export interface OxideTippedWithdrawalProcessorConfig {
   profitManagerOptions?: ProfitManagerOptions;
   // When set, withdrawals to recipients failing the Predicate managed policy are screened out before batching.
   sanctionsScreening?: PredicateScreenerConfig;
+  // Times a job may be re-queued after a failed build or submission before it is dropped.
+  maxRetries?: number;
+  // Build the persistent job store for a portal. Defaults to an in-memory store lost on restart.
+  createStore?: (portal: PortalContext) => WithdrawalJobStore | Promise<WithdrawalJobStore>;
   onError?: (error: unknown) => void | Promise<void>;
 }
 
@@ -101,6 +106,8 @@ export class OxideTippedWithdrawalProcessor {
       transactionPolicy: config.transactionPolicy,
       txSourceOptions: config.txSourceOptions,
       profitManagerOptions: config.profitManagerOptions,
+      maxRetries: config.maxRetries,
+      store: await config.createStore?.(context),
       onError: config.onError,
     });
     return new OxideTippedWithdrawalProcessor(processor, withdrawalAdaptor);

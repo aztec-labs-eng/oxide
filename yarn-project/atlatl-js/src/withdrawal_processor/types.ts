@@ -1,4 +1,4 @@
-import { CheckpointNumber } from '@aztec/foundation/branded-types';
+import { BlockNumber, CheckpointNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
@@ -91,7 +91,16 @@ export interface PortalConfig {
   policy?: Partial<BatchingPolicy>;
 }
 
-export type JobStatus = 'discovered' | 'proven' | 'candidate' | 'retrying';
+export type JobStatus = 'discovered' | 'proven' | 'candidate' | 'retrying' | 'failed';
+
+/** Discovery progress marker: the last block of a checkpoint whose withdrawals have all been persisted. */
+export interface DiscoveryCursor {
+  checkpointNumber: CheckpointNumber;
+  // Last block of the checkpoint; discovery resumes from the next block.
+  blockNumber: BlockNumber;
+  // That block's hash, for restart re-org validation.
+  blockHash: string;
+}
 
 /** A discovered message enriched with the inclusion proof and build-time results a built job carries. */
 export type BuiltMessage = DecodedMessage & {
@@ -114,8 +123,14 @@ export type WithdrawalJob =
   | (WithdrawalJobBase & { status: 'discovered'; message: DecodedMessage & { messageHash: Fr } })
   | (WithdrawalJobBase & { status: 'proven'; message: BuiltMessage; processData: Hex })
   | (WithdrawalJobBase & { status: 'candidate'; message: BuiltMessage; processData: Hex })
-  | (WithdrawalJobBase & { status: 'retrying'; message: BuiltMessage; processData: Hex });
+  | (WithdrawalJobBase & { status: 'retrying'; message: BuiltMessage; processData: Hex })
+  | (WithdrawalJobBase & {
+      status: 'failed';
+      message: DecodedMessage & { messageHash: Fr };
+      failureReason?: string;
+    });
 
 export type ProvenWithdrawalJob = Extract<WithdrawalJob, { status: 'proven' }>;
 export type CandidateWithdrawalJob = Extract<WithdrawalJob, { status: 'candidate' }>;
 export type RetryingWithdrawalJob = Extract<WithdrawalJob, { status: 'retrying' }>;
+export type FailedWithdrawalJob = Extract<WithdrawalJob, { status: 'failed' }>;

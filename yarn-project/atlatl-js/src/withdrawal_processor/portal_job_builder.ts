@@ -13,6 +13,8 @@ import {
 import {
   Binding,
   BuildProcessDataResult,
+  DiscoveryCursor,
+  FailedWithdrawalJob,
   ObservedTx,
   PortalAdaptor,
   PortalConfig,
@@ -65,17 +67,17 @@ export class PortalJobBuilder {
     await this.queue.cancel();
   }
 
-  async discoverJobs(blockNumber: BlockNumber, txs: ObservedTx[]): Promise<void> {
+  async discoverJobs(cursor: DiscoveryCursor, txs: ObservedTx[]): Promise<void> {
     if (this.stopped) {
       return;
     }
-    await this.queue.put(() => this.runDiscoverJobs(blockNumber, txs));
+    await this.queue.put(() => this.runDiscoverJobs(cursor, txs));
   }
 
-  private async runDiscoverJobs(blockNumber: BlockNumber, txs: ObservedTx[]): Promise<void> {
-    const existingJobs = await this.options.store.getJobs({ fromBlock: blockNumber, toBlock: blockNumber });
-    if (existingJobs.length > 0) {
-      this.log.debug(`Jobs already discovered for block ${blockNumber}`);
+  private async runDiscoverJobs(cursor: DiscoveryCursor, txs: ObservedTx[]): Promise<void> {
+    const stored = await this.options.store.getCursor();
+    if (stored !== undefined && cursor.checkpointNumber <= stored.checkpointNumber) {
+      this.log.debug(`Checkpoint ${cursor.checkpointNumber} already discovered`);
       return;
     }
 
@@ -110,15 +112,11 @@ export class PortalJobBuilder {
       }
     }
 
-    if (jobs.length === 0) {
-      return;
-    }
-
     try {
-      await this.options.store.addJobs(jobs, /* throwIfExists */ true);
+      // Persist the checkpoint's jobs (possibly none) and record the cursor atomically. The cursor guard above
+      // makes a duplicate a should-never-happen; surface it to the caller but keep the pipeline running.
+      await this.options.store.addJobs(cursor, jobs, /* throwIfExists */ true);
     } catch (error) {
-      // addJobs only throws on a duplicate/existing job, which the block guard and unique message ids
-      // should already prevent. Surface it to the caller, but keep the pipeline running.
       this.log.error(`Error discovering jobs: ${error}`);
       await this.options.onError?.(error);
     }
@@ -158,26 +156,12 @@ export class PortalJobBuilder {
       return;
     }
 
-    const keptJobs: WithdrawalJob[] = [];
-    const failedJobs: WithdrawalJob[] = [];
-
-    await Promise.all(
-      jobs.map(async job => {
-        // Jobs that are either proven or require a retry are kept.
-        const keptJob = await this.tryBuildProvenJob(job);
-        if (!keptJob) {
-          failedJobs.push(job);
-        } else {
-          keptJobs.push(keptJob);
-        }
-      }),
-    );
-
-    await this.options.store.updateJobs(keptJobs);
-    await this.options.store.deleteJobs(failedJobs);
+    // Every job comes back as an updated record: promoted to 'proven', kept for a retry, or tombstoned 'failed'.
+    const updated = await Promise.all(jobs.map(job => this.tryBuildProvenJob(job)));
+    await this.options.store.updateJobs(updated);
   }
 
-  private async tryBuildProvenJob(job: WithdrawalJob): Promise<WithdrawalJob | undefined> {
+  private async tryBuildProvenJob(job: WithdrawalJob): Promise<WithdrawalJob> {
     const adaptor = this.adaptors.get(portalId(job.portal.l1Portal))!;
 
     let membershipWitness: L2ToL1MembershipWitness | undefined;
@@ -190,28 +174,25 @@ export class PortalJobBuilder {
       );
 
       if (!membershipWitness) {
-        this.log.error(
-          `Membership witness not found for proven tx ${job.tx.txHash}, withdrawal index ${job.message.withdrawalIndex}`,
+        // The message is absent from the tree: an unrecoverable state, so fail it rather than keep retrying.
+        return this.fail(
+          job,
+          `membership witness not found for proven tx ${job.tx.txHash}, withdrawal index ${job.message.withdrawalIndex}`,
         );
-        // The membership witness is undefined if the message doesn't exist in the tree.
-        // Return undefined to delete the job from the store.
-        return undefined;
       }
 
       buildResult = await adaptor.buildProcessData(job.tx, job.message, job.portal);
     } catch (error) {
       // A throw computing the witness or inside the adaptor is most likely transient (network/unexpected), so
       // keep the job for a retry until it exhausts its budget.
-      return this.retryOrDrop(job, `error creating proven job: ${error}`);
+      return this.retryOrFail(job, `error creating proven job: ${error}`);
     }
 
     if (buildResult.status === 'error') {
-      // If the process data can't be built, return undefined. The job should be deleted from the store.
-      this.log.error(`Error building process data for job ${job.id}: ${buildResult.reason}`);
-      return undefined;
+      return this.fail(job, `error building process data: ${buildResult.reason}`);
     }
     if (buildResult.status === 'retry') {
-      return this.retryOrDrop(job, buildResult.reason ?? 'retry requested');
+      return this.retryOrFail(job, buildResult.reason ?? 'retry requested');
     }
 
     const leafId = getL2ToL1MessageLeafId(membershipWitness);
@@ -232,31 +213,26 @@ export class PortalJobBuilder {
     };
   }
 
-  private retryOrDrop(job: WithdrawalJob, reason: string): WithdrawalJob | undefined {
+  private retryOrFail(job: WithdrawalJob, reason: string): WithdrawalJob {
     const retries = job.retries + 1;
     if (retries > this.options.maxRetries) {
-      const error = new Error(`Dropping job ${job.id} after ${job.retries} retries: ${reason}`);
-      this.log.error(error.message);
-      void this.options.onError?.(error);
-      return undefined;
+      return this.fail(job, `after ${job.retries} retries: ${reason}`);
     }
     this.log.info(`Job ${job.id} requires a retry (${retries}/${this.options.maxRetries}): ${reason}`);
     return { ...job, retries };
   }
 
-  async processPruned(blockNumber: BlockNumber): Promise<void> {
+  private fail(job: WithdrawalJob, reason: string): FailedWithdrawalJob {
+    const error = new Error(`Failing job ${job.id}: ${reason}`);
+    this.log.error(error.message);
+    void this.options.onError?.(error);
+    return { ...job, status: 'failed', failureReason: reason };
+  }
+
+  async processPruned(cursor: DiscoveryCursor): Promise<void> {
     if (this.stopped) {
       return;
     }
-    await this.queue.put(() => this.runProcessPruned(blockNumber));
-  }
-
-  private async runProcessPruned(blockNumber: BlockNumber): Promise<void> {
-    const jobs = await this.options.store.getJobs({ fromBlock: BlockNumber(blockNumber + 1) });
-    if (jobs.length === 0) {
-      return;
-    }
-
-    await this.options.store.deleteJobs(jobs);
+    await this.queue.put(() => this.options.store.pruneJobs(cursor));
   }
 }

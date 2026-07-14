@@ -6,7 +6,7 @@ import { DateProvider } from '@aztec/foundation/timer';
 
 import { TestERC20Abi } from '@oxide/l1-contracts';
 
-import type { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor';
+import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
 
 import type { DepositSubmissionConfig } from '../cli/config.js';
 import type { RelayerL1TxUtils } from '../l1_tx_utils.js';
