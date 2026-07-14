@@ -142,6 +142,11 @@ describe('e2e_tipped_withdrawal', () => {
           },
           { txHash: receipt.txHash, archiveRoot, withdrawalIndex: 0, proofLength },
         );
+        await rollupSetup.seedFirstProverCapture(
+          portal.pool.address,
+          BigInt(proverClaim.subsidyContext.checkpointNumber),
+          prover,
+        );
         const proverPool = await poolAsProver(portal.pool, prover);
         await proverPool.processProverClaims(
           portal.portal.address,
@@ -237,6 +242,11 @@ describe('e2e_tipped_withdrawal', () => {
           },
           { txHash: receipt.txHash, archiveRoot: freezeArchiveRoot, withdrawalIndex: 0, proofLength },
         );
+        await rollupSetup.seedFirstProverCapture(
+          portal.pool.address,
+          BigInt(proverClaim.subsidyContext.checkpointNumber),
+          prover,
+        );
         const proverPool = await poolAsProver(portal.pool, prover);
         await proverPool.processProverClaims(
           portal.portal.address,
@@ -306,6 +316,11 @@ describe('e2e_tipped_withdrawal', () => {
       // The reward record must carry the burn's own checkpoint, not the freeze snapshot's.
       expect(Number(proverClaim.subsidyContext.checkpointNumber)).toBe(Number(burnCheckpoint));
 
+      await rollupSetup.seedFirstProverCapture(
+        portal.pool.address,
+        BigInt(proverClaim.subsidyContext.checkpointNumber),
+        prover,
+      );
       const proverPool = await poolAsProver(portal.pool, prover);
       await proverPool.processProverClaims(
         portal.portal.address,
