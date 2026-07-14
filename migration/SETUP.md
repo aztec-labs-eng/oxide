@@ -41,7 +41,8 @@ git worktree add "$(pwd)-v5" ch/v5
 ## 4. Auth + PATH + tools
 
 ```bash
-aws sso login --profile oxide-tee                # account 694559095512, us-east-1
+export AWS_PROFILE=oxide-tee                     # or the name of the dev account profile in your setup
+aws sso login                                    # account 694559095512, us-east-1
 export PATH="$HOME/.aztec/bin:$HOME/bin:$PATH"
 ```
 

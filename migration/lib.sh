@@ -23,9 +23,6 @@ RUN_STATE="$STATE_DIR/run.json"
 mkdir -p "$STATE_DIR"
 
 ENV_NAME="${ENV_NAME:-dev}"
-# Default the SSO profile only when the variable is unset: CI sets AWS_PROFILE="" so the AWS SDK/CLI
-# fall through to the OIDC env credentials instead of looking up a profile.
-export AWS_PROFILE="${AWS_PROFILE-oxide-tee}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
 export AWS_REGION="$AWS_DEFAULT_REGION"
 export AWS_PAGER=""
@@ -75,7 +72,7 @@ run_in() {
 # ── AWS preflight: surface an expired SSO session as a HALT, not a mid-run crash.
 require_aws() {
   if ! aws sts get-caller-identity >/dev/null 2>&1; then
-    die "AWS creds unavailable — run 'aws sso login --profile $AWS_PROFILE' (HALT: interactive)."
+    die "AWS creds unavailable — export AWS_PROFILE and run 'aws sso login' (HALT: interactive)."
   fi
   log "AWS ok: $(aws sts get-caller-identity --query Account --output text)"
 }

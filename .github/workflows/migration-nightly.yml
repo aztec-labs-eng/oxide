@@ -104,11 +104,11 @@ jobs:
 
       - name: Run migration
         env:
-          # Empty (not unset) → lib.sh leaves it empty and the OIDC env creds win.
-          AWS_PROFILE: ""
           OXIDE_V4_DIR: ${{ github.workspace }}/trees/v4
           OXIDE_V5_DIR: ${{ github.workspace }}/trees/v5
-        run: migration/run.sh --teardown 2>&1 | tee migration/state/run-nightly.log
+        run: |
+          mkdir -p migration/state
+          migration/run.sh --teardown 2>&1 | tee migration/state/run-nightly.log
 
       - name: Summarize
         if: always()
