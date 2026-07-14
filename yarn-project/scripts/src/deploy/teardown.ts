@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline/promises';
 
 import * as accountStore from '../lib/account_store.js';
 import { cliCredentialProvider } from '../lib/credentials.js';
-import { HOST_OUTPUT_KEYS, L1_L2_OUTPUT_KEYS, L2_OPERATOR_KEYS } from '../lib/state.js';
+import { HOST_OUTPUT_KEYS, L1_L2_OUTPUT_KEYS, L2_ACCOUNT_KEYS } from '../lib/state.js';
 import { type TeardownArgs, parseTeardownArgs } from './cli_args.js';
 import { withVersionState } from './guards.js';
 
@@ -42,9 +42,9 @@ export async function teardown(args: readonly string[]): Promise<void> {
   const ec2 = new EC2Client({ region: DEFAULT_REGION, credentials: cliCredentialProvider() });
   await terminateHosts(ec2, nameTags, a);
 
-  // Clear the host-derived outputs (so the enclave step re-stages) and the version's L2 operator (so
-  // register redeploys a fresh one). `--complete` also clears the host-independent L1/L2 outputs.
-  const keys: string[] = [...HOST_OUTPUT_KEYS, ...L2_OPERATOR_KEYS];
+  // Clear the host-derived outputs (so the enclave step re-stages) and the version's L2 accounts (so
+  // the next deploy provisions fresh ones). `--complete` also clears the host-independent L1/L2 outputs.
+  const keys: string[] = [...HOST_OUTPUT_KEYS, ...L2_ACCOUNT_KEYS];
   if (a.complete) {
     keys.push(...L1_L2_OUTPUT_KEYS);
   }
@@ -52,9 +52,11 @@ export async function teardown(args: readonly string[]): Promise<void> {
     console.log(`cleared ${name}`);
   }
 
-  // The operator's local account file would shadow the fresh deploy the same way the SSM params do.
-  if (accountStore.remove(`operator-${a.version}`)) {
-    console.log(`cleared .accounts/operator-${a.version}.json`);
+  // The local account files would shadow the fresh deploy the same way the SSM params do.
+  for (const alias of [`operator-${a.version}`, `resolver-${a.version}`]) {
+    if (accountStore.remove(alias)) {
+      console.log(`cleared .accounts/${alias}.json`);
+    }
   }
 
   console.log(`Teardown complete for '${a.version}'.`);
