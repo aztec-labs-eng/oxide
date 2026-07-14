@@ -16,7 +16,6 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@atlatl/atlatl-js": "workspace:^",
     "@aztec/aztec.js": "4.3.0",
     "@aztec/ethereum": "4.3.0",
     "@aztec/foundation": "4.3.0",

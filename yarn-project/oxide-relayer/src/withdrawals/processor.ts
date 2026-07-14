@@ -1,5 +1,6 @@
 import type { AztecNode } from '@aztec/aztec.js/node';
 import type { L1TxUtils } from '@aztec/ethereum/l1-tx-utils';
+import { BlockNumber, CheckpointNumber } from '@aztec/foundation/branded-types';
 
 import { OxideTippedWithdrawalProcessor } from '@oxide/atlatl-oxide/index.js';
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
@@ -9,7 +10,6 @@ import type { RunConfig } from '../cli/config.js';
 import type { EnvRegistryPublicConfig } from '../config/env_registry.js';
 import { createPriceOracle } from '../price_oracle.js';
 import type { StateStore } from '../state/types.js';
-import { resolveWithdrawalStartBlock } from './cursor.js';
 
 export interface WithdrawalRuntime {
   stop(): Promise<void>;
@@ -37,8 +37,10 @@ export async function startWithdrawals(
   const poolAddress = await portalContract.getPool();
   const teeSigner = await RemoteTeeSigner.connect(enclaveUrl, portalContract);
   const priceOracle = createPriceOracle(l1TxUtils.client, config.gasSafetyMultiplier);
-  const fromBlock = await resolveWithdrawalStartBlock(state, node, publicConfig);
-  console.log(`withdrawal processor replay start block=${fromBlock}`);
+
+  // Fresh-DB replay point: the first block of the configured start checkpoint. The store's own cursor wins once
+  // it exists, so this only applies on a brand-new state database.
+  const fromBlock = await resolveStartBlock(node, config.withdrawalStartCheckpoint);
 
   const processor = await OxideTippedWithdrawalProcessor.create({
     node,
@@ -49,8 +51,10 @@ export async function startWithdrawals(
     l1TxUtils,
     priceOracle,
     batchingPolicy: { allowUnprofitable: config.allowUnprofitable },
-    txSourceOptions: { fromBlock },
+    txSourceOptions: fromBlock !== undefined ? { fromBlock } : undefined,
     sanctionsScreening: config.sanctionsScreening,
+    maxRetries: config.withdrawalMaxRetries,
+    createStore: portal => state.createWithdrawalJobStore([portal]),
     onError: error => {
       console.error(`withdrawal processor error: ${error}`);
     },
@@ -58,4 +62,15 @@ export async function startWithdrawals(
 
   await processor.start();
   return { stop: () => processor.stop() };
+}
+
+async function resolveStartBlock(node: AztecNode, startCheckpoint?: number): Promise<BlockNumber | undefined> {
+  if (startCheckpoint === undefined) {
+    return undefined;
+  }
+  const [checkpoint] = await node.getCheckpoints(CheckpointNumber(startCheckpoint), 1);
+  if (!checkpoint || checkpoint.checkpoint.blocks.length === 0) {
+    throw new Error(`--withdrawal-start-checkpoint ${startCheckpoint} does not resolve to a checkpoint with blocks.`);
+  }
+  return BlockNumber(checkpoint.checkpoint.blocks[0].number);
 }

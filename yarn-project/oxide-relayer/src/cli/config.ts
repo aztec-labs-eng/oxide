@@ -64,6 +64,10 @@ export interface RunConfig {
   /** Present only when the deposits mode is enabled and submission is not disabled. */
   depositSubmission?: DepositSubmissionConfig;
   withdrawalSubsidyManager?: EthAddress;
+  /** Fresh-DB withdrawal discovery start checkpoint; ignored once the store has a cursor. */
+  withdrawalStartCheckpoint?: number;
+  /** Times a withdrawal job may be re-queued after a failed build or submission before it is dropped. */
+  withdrawalMaxRetries?: number;
   sanctionsScreening?: PredicateScreenerConfig;
 }
 
@@ -106,6 +110,8 @@ export interface CommanderRunOptions {
   disableSubmission?: boolean;
   depositSubsidyManager?: string;
   withdrawalSubsidyManager?: string;
+  withdrawalStartCheckpoint?: number;
+  withdrawalMaxRetries?: number;
   rewardReceiver?: string;
   minProfit?: string;
   gasSafetyMultiplier?: number;

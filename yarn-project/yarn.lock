@@ -5348,7 +5348,6 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/oxide-relayer@workspace:oxide-relayer"
   dependencies:
-    "@atlatl/atlatl-js": "workspace:^"
     "@aztec/aztec.js": "npm:4.3.0"
     "@aztec/ethereum": "npm:4.3.0"
     "@aztec/foundation": "npm:4.3.0"

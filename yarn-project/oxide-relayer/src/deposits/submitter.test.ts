@@ -3,7 +3,8 @@ import { type IL1TxStore, type L1TxRequest, type L1TxState, TxUtilsState } from 
 import { Buffer32 } from '@aztec/foundation/buffer';
 import { ManualDateProvider } from '@aztec/foundation/timer';
 
-import type { PriceOracle } from '@atlatl/atlatl-js/withdrawal_processor';
+import type { PriceOracle } from '@oxide/atlatl-oxide/types.js';
+
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';

@@ -150,7 +150,7 @@ The relayer stores only operational state. Persistent for restarts.
 
 ```
 LogCursor {
-  source              // sipaBroadcaster, l1TransferDiscovery, withdrawalDiscovery
+  source              // sipaBroadcaster, l1TransferDiscovery
   networkName         // eth network (mainnet, sepolia, anvil) or aztec network (mainnet, testnet, staging, devnet)
   address             // EthAddress for L1 streams, AztecAddress for L2 streams
   blockNumber         // last fully-processed block; for sipaBroadcaster this is the proven tip
@@ -191,23 +191,30 @@ SIPASweepTrigger {
   observedAt
 }
 
-WithdrawalJob {
-  id                  // chainId:withdrawalTxHash:withdrawalIndex
-  withdrawalTxHash    // L2 tx hash of the withdrawal initiation tx
-  withdrawalIndex
-  portal
-  pool
-  recipient
-  amount
-  processorTip
-  proverTip
+WithdrawalJob (durable subset; the live pipeline keeps the full job in memory)
+  id                  // portalId:withdrawalTxHash:withdrawalIndex
+  portalId            // lowercased L1 portal address
   epochNumber
   checkpointNumber
-  messageLeafIndex
+  blockNumber
+  withdrawalTxHash
+  content             // L2->L1 message content
+  messageHash
   operationSelector   // withdraw or refundWithdrawal
-  processData
-  expectedReward
-  status
+  l1Recipient
+  processorTip
+  proverTip
+  policyData
+  withdrawalIndex
+  status              // discovered or failed on disk; proven/candidate/retrying exist only in memory
+  retries
+  failureReason       // set on a failed tombstone
+}
+
+DiscoveryCursor (bounded history, most recent 50)
+  checkpointNumber
+  blockNumber         // last block of the checkpoint
+  blockHash           // pins the cursor to a fork for restart re-org detection
 }
 
 RefundBundleJob {
@@ -255,7 +262,8 @@ Deposit log cursors:
 
 - `sipaBroadcaster`: SIPA broadcast logs. These logs share a single per-broadcaster tag, and the node's tag query is oldest-first, paginated, with no block-range filter. The cursor therefore stores both the proven tip and `logOffset` — the count of the tag's logs at/below it — so each poll resumes paging at that offset instead of re-reading the whole tag history. The offset advances only with the proven tip, a prefix that can never reorg; logs above it (the unproven tail) are reprocessed each poll, which is safe because SIPA upserts are idempotent. Discovery still tracks the head: logs above the cursor are processed immediately, only their offset commit waits for proving.
 - `l1TransferDiscovery`: L1 ERC20 `Transfer` logs toward known SIPAs.
-- `withdrawalDiscovery`: conservative L2 replay start for Atlatl withdrawal discovery. It is seeded to the current proven block on first run and reused on restart.
+
+Withdrawal discovery does not use a `LogCursor`; it tracks its own `DiscoveryCursor` history (see Withdrawal Job Persistence).
 
 For public one-line mode these tables live in SQLite. For Labs AWS we can map to DynamoDB tables with idempotent conditional writes and short leases for work ownership where the worker pool needs them.
 
@@ -384,6 +392,18 @@ buildProcessWithdrawalRequest(ctx, {
 ```
 
 The relayer wraps that helper inside the Atlatl withdrawal processor, which owns discovery, waiting, batching, profitability, and submission.
+
+### Withdrawal Job Persistence
+
+The withdrawal processor persists its work so a relayer restart resumes where it stopped. State is a write-through cache: the live pipeline holds full jobs in memory, and each mutation also writes a durable subset to SQLite.
+
+Build artifacts — the Outbox membership witness, its leaf id, and the encoded `processData` — are never persisted. Each embeds an Outbox path bound to the proven length of its epoch at build time, so reusing a stale one after a re-org would submit against the wrong root. On load, every job with a built status is reset to `discovered` and its artifacts are rebuilt from current chain state; a `failed` tombstone stays failed.
+
+Discovery advances a checkpoint-keyed cursor recording each checkpoint's last block: its number and its block hash. The store retains the most recent cursors. On restart the processor walks them newest-first, comparing each stored block hash against the node's block at that height; the first match is the canonical resume point, and discovery restarts at the next block. A match behind the newest cursor means the chain re-orged while the relayer was down, so jobs and cursors beyond the match are pruned first. If no cursor matches, the processor refuses to start rather than prune: a re-org deeper than the retained history cannot happen against proven checkpoints, so a total mismatch almost always means the state database belongs to a different chain or rollup.
+
+A job that exhausts its retry budget, or hits an unrecoverable build or submission error, becomes a `failed` tombstone rather than being deleted, so persisted history is never silently lost. The retry budget — how many times a job may be re-queued after a failed build or submission before it is dropped — is set by `--withdrawal-max-retries`. Only two outcomes hard-delete a job: an Outbox-confirmed withdrawal, and a job orphaned by a re-org.
+
+On a fresh database the discovery start point is the current proven tip, or the first block of `--withdrawal-start-checkpoint` when that option is set. Once the store holds a cursor, the cursor wins and the start option is ignored.
 
 ### Freeze Handling
 
