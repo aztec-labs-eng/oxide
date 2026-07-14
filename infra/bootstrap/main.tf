@@ -481,8 +481,9 @@ module "etherscan_api_key" {
 # Pimlico credentials (switch paymaster + bundler to Pimlico), and the self-mode
 # paymaster-signer-key / bundler-key fallback.
 # resolver-service: resolver-record-owner-key (L1 EOA owning the resolver record),
-# resolver-circuit-key (the circuit resolverPrivateKey whose pubkey is registered),
-# resolver-l2-account (JSON {secret,salt} for the L2 publishing account).
+# resolver-circuit-key (the circuit resolverPrivateKey whose pubkey is registered).
+# The resolver's L2 publishing account is not seeded here — the resolver cutover generates it
+# into version-scoped SSM, like the operator account.
 # relayer: optional prover-node-url (ProverNode RPC endpoint used to request early withdrawal
 # proofs). The relayer's L1 signing key is version-scoped and lives in SSM
 # (/oxide/<env>/versions/<version>/relayer-key), seeded by the per-version seed.
@@ -545,15 +546,6 @@ module "resolver_circuit_key" {
   source      = "../modules/secrets"
   name        = "${local.secrets_prefix}/resolver-circuit-key"
   description = "resolver-service circuit resolverPrivateKey. 32-byte secp256k1 hex. Its public key must be the one registered on-chain. Populated out-of-band via `aws secretsmanager put-secret-value`."
-  kms_key_arn = module.app_kms.arn
-
-  allowed_reader_arns = [local.deploy_role_arn]
-}
-
-module "resolver_l2_account" {
-  source      = "../modules/secrets"
-  name        = "${local.secrets_prefix}/resolver-l2-account"
-  description = "resolver-service L2 publishing account, JSON {secret,salt} (each 32-byte hex). Used to submit SIPABroadcaster txs. Populated out-of-band via `aws secretsmanager put-secret-value`."
   kms_key_arn = module.app_kms.arn
 
   allowed_reader_arns = [local.deploy_role_arn]

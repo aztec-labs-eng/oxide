@@ -1,16 +1,11 @@
 #!/usr/bin/env bash
 #
-# Thin entrypoint for the ENV-level deploy (the shared, version-independent layer): sets the AWS
-# region env vars and execs the typed TS orchestrator (yarn-project/scripts/dest/deploy/env_cli.js),
-# the sibling of deploy/deploy.
+# One-time setup of an environment (dev / staging / prod): the permanent pieces every release shares — the env
+# L1 contracts (Registry etc.), the ENS name, the resolver record, the service hosts. The per-release stack
+# (portal, enclave, relayer) is deploy/deploy's job. Execs yarn-project/scripts/dest/deploy/env_cli.js, which
+# documents the steps and flags. Needs admin creds (not the deploy role).
 #
-# Usage:
-#   deploy/deploy-env [--env dev] [--from <step>] [--to <step>] [--only <step>] [--force]
-#
-# Steps: 01-contracts, 02-ens, 03-resolver-signup, 04-services, 05-publish. The env profile skips
-# 02-ens + 04-services on prod (seed the shared `resolver-service-url` SSM param by hand there).
-#
-# Prerequisites (admin creds, not the deploy role): infra bootstrap, `seed_env_keys`, seed-secrets.sh.
+# Usage: deploy/deploy-env [--env dev] [--from <step>] [--to <step>] [--only <step>] [--force]
 
 set -euo pipefail
 
