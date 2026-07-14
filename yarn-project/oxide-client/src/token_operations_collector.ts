@@ -24,6 +24,7 @@ import type {
   TokenOperation,
 } from '@oxide/oxide-lib/types.js';
 
+import { PermanentError } from './errors.js';
 import { produceAncestorEffectsHints } from './produce_ancestor_effects_hints.js';
 import { fetchSignerApprovalWitness } from './signer_approval.js';
 
@@ -164,7 +165,7 @@ export function collectTokenEffects(
     e => e.contractAddress.equals(tokenAddress) && !e.data[0]?.equals(OFFCHAIN_MESSAGE_IDENTIFIER),
   );
   if (tokenOffchainEffects.length === 0) {
-    throw new Error(`No offchain effects found for contract ${tokenAddress}`);
+    throw new PermanentError(`No offchain effects found for contract ${tokenAddress}`);
   }
 
   const nullifiedNotes: NullificationEffectData[] = [];
@@ -174,7 +175,7 @@ export function collectTokenEffects(
 
   for (const effect of tokenOffchainEffects) {
     if (effect.data.length === 0) {
-      throw new Error('Empty offchain effect data');
+      throw new PermanentError('Empty offchain effect data');
     }
 
     const typ = effect.data[0].toNumber();
@@ -198,7 +199,7 @@ export function collectTokenEffects(
         claims.push(parseClaimEffect(effect.data));
         break;
       default:
-        throw new Error(`Unknown effect type ${typ}`);
+        throw new PermanentError(`Unknown effect type ${typ}`);
     }
   }
 
@@ -240,7 +241,7 @@ export async function buildTokenOperation(
   portal?: PortalAssertions,
 ): Promise<TokenOperation> {
   if (spendMetadata.length !== collected.nullifiedNotes.length) {
-    throw new Error(
+    throw new PermanentError(
       `spendMetadata length ${spendMetadata.length} does not match nullifiedNotes length ${collected.nullifiedNotes.length}`,
     );
   }
@@ -307,7 +308,7 @@ export async function buildTokenOperation(
 
 function parseNullificationEffect(data: Fr[]): NullificationEffectData {
   if (data.length !== NULLIFICATION_EFFECT_LEN) {
-    throw new Error(`Expected ${NULLIFICATION_EFFECT_LEN} fields for NullificationEffect, got ${data.length}`);
+    throw new PermanentError(`Expected ${NULLIFICATION_EFFECT_LEN} fields for NullificationEffect, got ${data.length}`);
   }
   return {
     amount: data[1],
@@ -330,7 +331,7 @@ function parseNullificationEffect(data: Fr[]): NullificationEffectData {
 
 function parseInsertionEffect(data: Fr[]): InsertionEffectData {
   if (data.length !== INSERTION_EFFECT_LEN) {
-    throw new Error(`Expected ${INSERTION_EFFECT_LEN} fields for InsertionEffect, got ${data.length}`);
+    throw new PermanentError(`Expected ${INSERTION_EFFECT_LEN} fields for InsertionEffect, got ${data.length}`);
   }
   return {
     amount: data[1],
@@ -342,7 +343,7 @@ function parseInsertionEffect(data: Fr[]): InsertionEffectData {
 
 function parseWithdrawalEffect(data: Fr[]): OutboxWithdrawal {
   if (data.length !== WITHDRAWAL_EFFECT_LEN) {
-    throw new Error(`Expected ${WITHDRAWAL_EFFECT_LEN} fields for WithdrawalEffect, got ${data.length}`);
+    throw new PermanentError(`Expected ${WITHDRAWAL_EFFECT_LEN} fields for WithdrawalEffect, got ${data.length}`);
   }
   return {
     l1Recipient: EthAddress.fromField(data[1]),
@@ -355,7 +356,7 @@ function parseWithdrawalEffect(data: Fr[]): OutboxWithdrawal {
 
 function parseClaimEffect(data: Fr[]): ClaimEffectData {
   if (data.length !== CLAIM_EFFECT_LEN) {
-    throw new Error(`Expected ${CLAIM_EFFECT_LEN} fields for ClaimEffect, got ${data.length}`);
+    throw new PermanentError(`Expected ${CLAIM_EFFECT_LEN} fields for ClaimEffect, got ${data.length}`);
   }
   return {
     recipient: AztecAddress.fromField(data[1]),
@@ -398,7 +399,7 @@ function squashTransientPairs(
       // Cross-phase pending: the note is still inserted into the tree even though it's
       // nullified in this tx. Not squashable. The oxide_token_contract doesn't currently
       // produce this combo (all ops run in a single phase), so this is a guardrail.
-      throw new Error(
+      throw new PermanentError(
         `Cannot squash nullification with creationTxHash=ZERO and metadataStage=${nullified.metadataStage}: ` +
           `only PENDING_SAME_PHASE (${NoteStage.PENDING_SAME_PHASE}) is supported`,
       );
@@ -407,7 +408,7 @@ function squashTransientPairs(
     const candidates = insertionsByKey.get(key) ?? [];
     const matchIndex = candidates.find(i => !squashedInsertionIndices.has(i));
     if (matchIndex === undefined) {
-      throw new Error(
+      throw new PermanentError(
         `Nullification with creationTxHash=ZERO has no matching insertion ` +
           `(owner=${nullified.owner}, randomness=${nullified.randomness})`,
       );

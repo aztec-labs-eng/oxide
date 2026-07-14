@@ -13,6 +13,7 @@ import {
 import {
   Binding,
   BuildProcessDataResult,
+  DecodedMessage,
   DiscoveryCursor,
   FailedWithdrawalJob,
   ObservedTx,
@@ -83,10 +84,20 @@ export class PortalJobBuilder {
 
     const jobs: NewWithdrawalJob[] = [];
     for (const tx of txs) {
+      const msgs = tx.txEffect.l2ToL1Msgs;
+      // Each real L2-to-L1 message backs at most one job; k-th identical log pairs with the k-th identical message.
+      const used = new Set<number>();
       for (const { context, adaptor } of this.options.portals) {
-        // Assumes `decodeMessages` will not throw. Adaptors should swallow their own decode errors, which is most
-        // likely caused by a malicious tx.
-        for (const decoded of adaptor.decodeMessages(tx, context)) {
+        // A decode throw is swallowed per (tx, portal) so it cannot drop the rest of the checkpoint's jobs.
+        let decodedMessages: DecodedMessage[];
+        try {
+          decodedMessages = adaptor.decodeMessages(tx, context);
+        } catch (error) {
+          this.log.warn(`Error decoding messages for tx ${tx.txEffect.txHash}: ${error}`);
+          continue;
+        }
+
+        for (const decoded of decodedMessages) {
           const messageHash = computeL2ToL1MessageHash({
             l2Sender: context.l2Portal,
             l1Recipient: context.l1Portal,
@@ -94,6 +105,17 @@ export class PortalJobBuilder {
             rollupVersion: this.options.binding.rollupVersion,
             chainId: this.options.binding.chainId,
           });
+
+          const messageIndexInTx = msgs.findIndex((m, i) => !used.has(i) && m.equals(messageHash));
+          if (messageIndexInTx === -1) {
+            // A tagged log with no backing L2-to-L1 message is a forged log; the real withdraw flow always emits the
+            // message alongside the log. Skip it.
+            this.log.warn(
+              `No L2-to-L1 message backs the log for tx ${tx.txEffect.txHash}, withdrawal index ${decoded.withdrawalIndex}`,
+            );
+            continue;
+          }
+          used.add(messageIndexInTx);
 
           jobs.push({
             portal: context,
@@ -106,6 +128,7 @@ export class PortalJobBuilder {
             message: {
               ...decoded,
               messageHash,
+              messageIndexInTx,
             },
           });
         }
@@ -171,11 +194,13 @@ export class PortalJobBuilder {
         this.options.node,
         job.message.messageHash,
         job.tx.txHash,
+        job.message.messageIndexInTx,
       );
 
       if (!membershipWitness) {
-        // The message is absent from the tree: an unrecoverable state, so fail it rather than keep retrying.
-        return this.fail(
+        // The message provably exists (validated at discovery), so an absent witness means the node's
+        // receipt/epoch/block data is still lagging. Retry until it catches up.
+        return this.retryOrFail(
           job,
           `membership witness not found for proven tx ${job.tx.txHash}, withdrawal index ${job.message.withdrawalIndex}`,
         );
@@ -183,8 +208,9 @@ export class PortalJobBuilder {
 
       buildResult = await adaptor.buildProcessData(job.tx, job.message, job.portal);
     } catch (error) {
-      // A throw computing the witness or inside the adaptor is most likely transient (network/unexpected), so
-      // keep the job for a retry until it exhausts its budget.
+      // A witness throw means the node's epoch data disagrees with the discovery-validated message index
+      // (node inconsistency or a mid-reorg read); an adaptor throw is network/unexpected. Both are transient,
+      // so keep the job for a retry until it exhausts its budget.
       return this.retryOrFail(job, `error creating proven job: ${error}`);
     }
 

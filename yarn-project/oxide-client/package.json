@@ -6,7 +6,8 @@
   "scripts": {
     "build": "rm -rf dest && tsc -p tsconfig.json",
     "lint": "../node_modules/.bin/eslint --cache ./src",
-    "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src"
+    "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src",
+    "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest"
   },
   "exports": {
     "./*": "./dest/*"

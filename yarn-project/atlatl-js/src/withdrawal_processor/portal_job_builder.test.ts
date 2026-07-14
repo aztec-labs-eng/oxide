@@ -2,6 +2,7 @@ import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/br
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { computeL2ToL1MessageHash } from '@aztec/stdlib/hash';
 import { TxHash } from '@aztec/stdlib/tx';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
@@ -58,12 +59,24 @@ describe('PortalJobBuilder', () => {
     withdrawalIndex,
   });
 
-  const observedTx = (blockNumber: number, checkpointNumber = 1000): ObservedTx => ({
+  // The message hash discovery derives from a decoded message and the portal binding.
+  const hashOf = (m: DecodedMessage): Fr =>
+    computeL2ToL1MessageHash({
+      l2Sender: context.l2Portal,
+      l1Recipient: context.l1Portal,
+      content: m.content,
+      rollupVersion: binding.rollupVersion,
+      chainId: binding.chainId,
+    });
+
+  // The tx carries the real L2-to-L1 messages discovery validates decoded logs against; defaults to the hashes of the
+  // current `decoded` set so every decoded log has a backing message.
+  const observedTx = (blockNumber: number, checkpointNumber = 1000, msgs: Fr[] = decoded.map(hashOf)): ObservedTx => ({
     epochNumber: EpochNumber(1),
     checkpointNumber: CheckpointNumber(checkpointNumber),
     blockNumber: BlockNumber(blockNumber),
     txIndexInBlock: 0,
-    txEffect: { txHash: TxHash.random() } as any,
+    txEffect: { txHash: TxHash.random(), l2ToL1Msgs: msgs } as any,
   });
 
   // A discovery cursor keyed to the block; its checkpoint number tracks the block so successive cursors advance.
@@ -154,12 +167,73 @@ describe('PortalJobBuilder', () => {
     expect(await store.getJobs()).toHaveLength(1);
   });
 
-  it('tombstones a discovered job when its membership witness cannot be found', async () => {
+  it('skips a decoded log with no backing L2-to-L1 message but keeps a valid sibling in the same tx', async () => {
+    // The first log is forged (no backing message); the second is real.
+    decoded = [message(0), message(1)];
+    const tx = observedTx(5, 1000, [hashOf(decoded[1])]);
+
+    await builder.discoverJobs(cursor(5), [tx]);
+
+    const jobs = await store.getJobs();
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].message.withdrawalIndex).toBe(1);
+    expect(jobs[0].message.messageIndexInTx).toBe(0);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('pairs duplicate-content logs with distinct message indices', async () => {
+    // Two logs with identical content (hence identical hashes) but distinct withdrawal indices.
+    const content = Fr.random();
+    decoded = [
+      { ...message(0), content },
+      { ...message(1), content },
+    ];
+    const hash = hashOf(decoded[0]);
+    const tx = observedTx(5, 1000, [hash, hash]);
+
+    await builder.discoverJobs(cursor(5), [tx]);
+
+    const jobs = (await store.getJobs()).sort((a, b) => a.message.withdrawalIndex - b.message.withdrawalIndex);
+    expect(jobs).toHaveLength(2);
+    expect(jobs[0].message.messageIndexInTx).toBe(0);
+    expect(jobs[1].message.messageIndexInTx).toBe(1);
+  });
+
+  it('isolates a decode throw to its tx: other txs in the batch still discover and the cursor advances', async () => {
+    const good = message(0);
+    const bad = observedTx(5);
+    const ok = observedTx(6, 6, [hashOf(good)]);
+    decodeMessages.mockImplementation((tx: ObservedTx) => {
+      if (tx.txEffect.txHash.toString() === bad.txEffect.txHash.toString()) {
+        throw new Error('malformed log');
+      }
+      return [good];
+    });
+
+    await builder.discoverJobs(cursor(6), [bad, ok]);
+
+    const jobs = await store.getJobs();
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].tx.blockNumber).toBe(6);
+    expect(await store.getCursor()).toMatchObject({ checkpointNumber: 6 });
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('retries a discovered job while its membership witness is unavailable, then fails after the retry budget', async () => {
     await builder.discoverJobs(cursor(5), [observedTx(5)]);
+    // The node's receipt/epoch data lags, so the witness cannot be computed yet.
     node.getTxReceipt.mockResolvedValue({ epochNumber: undefined, blockNumber: undefined } as any);
 
-    await builder.processProven({ toBlock: BlockNumber(100) });
+    // It survives up to maxRetries passes, each incrementing the retry count.
+    for (let i = 0; i < MAX_RETRIES; i++) {
+      await builder.processProven({ toBlock: BlockNumber(100) });
+      const [job] = await store.getJobs();
+      expect(job.status).toBe('discovered');
+      expect(job.retries).toBe(i + 1);
+    }
 
+    // The pass that would exceed the budget tombstones it and alerts the caller.
+    await builder.processProven({ toBlock: BlockNumber(100) });
     const [job] = await store.getJobs();
     expect(job.status).toBe('failed');
     expect((job as any).failureReason).toMatch(/membership witness not found/);

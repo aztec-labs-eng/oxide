@@ -51,6 +51,7 @@ describe('resolveResumeCursor', () => {
       policyData: '0x',
       withdrawalIndex: 0,
       messageHash: Fr.random(),
+      messageIndexInTx: 0,
     },
   });
 

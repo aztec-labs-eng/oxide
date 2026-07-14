@@ -8,6 +8,7 @@ import {
   buildProcessRefundWithdrawalRequest,
   buildProcessWithdrawalRequest,
 } from '@oxide/oxide-client/atlatl/process_withdrawal_request.js';
+import { PermanentError } from '@oxide/oxide-client/errors.js';
 import { extractWithdrawalMessages } from '@oxide/oxide-client/published_withdrawal.js';
 import { REFUND_WITHDRAWAL_SELECTOR, WITHDRAW_SELECTOR } from '@oxide/oxide-client/selectors.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib/content_hash.js';
@@ -16,6 +17,7 @@ import { TeeSigner } from '@oxide/oxide-lib/types.js';
 import {
   BuildProcessDataResult,
   DecodedMessage,
+  DiscoveredMessage,
   ObservedTx,
   PortalAdaptor,
   PortalContext,
@@ -75,37 +77,36 @@ export class WithdrawalAdaptor implements PortalAdaptor {
     if (operationSelector === undefined) {
       return [];
     }
-    let withdrawals;
     try {
-      withdrawals = extractWithdrawalMessages(tx.txEffect);
+      const withdrawals = extractWithdrawalMessages(tx.txEffect);
+      return withdrawals.map((withdrawal, withdrawalIndex) => ({
+        operationSelector,
+        content: getWithdrawContentHash(
+          withdrawal.l1Recipient,
+          withdrawal.amount,
+          withdrawal.processorTip,
+          withdrawal.proverTip,
+          withdrawal.randomness,
+        ),
+        l1Recipient: withdrawal.l1Recipient,
+        processorTip: withdrawal.processorTip,
+        proverTip: withdrawal.proverTip,
+        policyData: encodeWithdrawPolicyData(
+          withdrawal.l1Recipient,
+          withdrawal.amount - withdrawal.processorTip - withdrawal.proverTip,
+        ),
+        withdrawalIndex,
+      }));
     } catch (error) {
-      // A log carrying the withdrawal tag but a malformed payload can't be decoded. Ignore the tx.
+      // Any error decoding the withdrawal messages is permanent; ignore the tx.
       this.log.warn(`Ignoring tx ${tx.txEffect.txHash}: failed to decode withdrawal messages: ${error}`);
       return [];
     }
-    return withdrawals.map((withdrawal, withdrawalIndex) => ({
-      operationSelector,
-      content: getWithdrawContentHash(
-        withdrawal.l1Recipient,
-        withdrawal.amount,
-        withdrawal.processorTip,
-        withdrawal.proverTip,
-        withdrawal.randomness,
-      ),
-      l1Recipient: withdrawal.l1Recipient,
-      processorTip: withdrawal.processorTip,
-      proverTip: withdrawal.proverTip,
-      policyData: encodeWithdrawPolicyData(
-        withdrawal.l1Recipient,
-        withdrawal.amount - withdrawal.processorTip - withdrawal.proverTip,
-      ),
-      withdrawalIndex,
-    }));
   }
 
   async buildProcessData(
     tx: TxRef,
-    message: DecodedMessage,
+    message: DiscoveredMessage,
     portalContext: PortalContext,
   ): Promise<BuildProcessDataResult> {
     try {
@@ -118,7 +119,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
       }
 
       if (operationSelector === REFUND_WITHDRAWAL_SELECTOR) {
-        return await this.buildRefundProcessData(tx, message.withdrawalIndex, portalContext);
+        return await this.buildRefundProcessData(tx, message, portalContext);
       }
 
       const archiveRoot = await this.rollup.archiveAt(tx.checkpointNumber);
@@ -130,7 +131,12 @@ export class WithdrawalAdaptor implements PortalAdaptor {
 
       const request = await buildProcessWithdrawalRequest(
         { portal: this.portal, node: this.node, signer: this.signer, l2Token: portalContext.l2Portal },
-        { txHash: tx.txHash, archiveRoot, withdrawalIndex: message.withdrawalIndex },
+        {
+          txHash: tx.txHash,
+          archiveRoot,
+          withdrawalIndex: message.withdrawalIndex,
+          messageIndexInTx: message.messageIndexInTx,
+        },
       );
       return {
         status: 'success',
@@ -138,9 +144,10 @@ export class WithdrawalAdaptor implements PortalAdaptor {
         operationSelector,
       };
     } catch (error: any) {
-      // TODO: Return 'retry' if the error is unexpected (e.g. network error). And only return 'error' if the error is
-      // known (e.g. TEE refuses to sign the withdrawal).
-      return { status: 'error', reason: error.message };
+      // Deterministic refusals (enclave application-level rejects, inconsistent witness inputs) are permanent;
+      // everything else (e.g. a transient node/network fault) is retried, bounded by the processor's maxRetries.
+      const status = error instanceof PermanentError ? 'error' : 'retry';
+      return { status, reason: error.message };
     }
   }
 
@@ -157,7 +164,7 @@ export class WithdrawalAdaptor implements PortalAdaptor {
 
   private async buildRefundProcessData(
     tx: TxRef,
-    withdrawalIndex: number,
+    message: DiscoveredMessage,
     portalContext: PortalContext,
   ): Promise<BuildProcessDataResult> {
     const freeze = this.freeze!;
@@ -169,7 +176,12 @@ export class WithdrawalAdaptor implements PortalAdaptor {
 
     const request = await buildProcessRefundWithdrawalRequest(
       { portal: this.portal, node: this.node, signer: this.signer, l2Token: portalContext.l2Portal },
-      { txHash: tx.txHash, archiveRoot: freeze.archive, withdrawalIndex },
+      {
+        txHash: tx.txHash,
+        archiveRoot: freeze.archive,
+        withdrawalIndex: message.withdrawalIndex,
+        messageIndexInTx: message.messageIndexInTx,
+      },
     );
     return {
       status: 'success',

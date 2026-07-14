@@ -26,7 +26,7 @@ const REFUND_WITHDRAWAL_ABI_ITEM = getAbiItem({ abi: OxidePortalAbi, name: 'refu
  *  `withdrawalIndex` selects which entry in the burn tx's published-withdrawal log to finalise. */
 export async function buildProcessWithdrawalRequest(
   ctx: L1SubmitContext,
-  args: { txHash: TxHash; archiveRoot: Fr; withdrawalIndex: number },
+  args: { txHash: TxHash; archiveRoot: Fr; withdrawalIndex: number; messageIndexInTx?: number },
 ): Promise<ProcessWithdrawalRequest> {
   const inputs = await fromPublished(ctx.node, args.txHash, args.withdrawalIndex);
   const archive = await resolveArchive(ctx.node, args.archiveRoot);
@@ -39,6 +39,7 @@ export async function buildProcessWithdrawalRequest(
     processorTip: inputs.processorTip,
     proverTip: inputs.proverTip,
     randomness: inputs.randomness,
+    messageIndexInTx: args.messageIndexInTx,
   });
   const finalization = await signWithdrawFinalization(ctx, {
     txHash: inputs.txHash,
@@ -114,7 +115,7 @@ function encodeWithdrawProcessData(args: {
  *  been frozen. */
 export async function buildProcessRefundWithdrawalRequest(
   ctx: L1SubmitContext,
-  args: { txHash: TxHash; archiveRoot: Fr; withdrawalIndex: number },
+  args: { txHash: TxHash; archiveRoot: Fr; withdrawalIndex: number; messageIndexInTx?: number },
 ): Promise<ProcessWithdrawalRequest> {
   const inputs = await fromPublished(ctx.node, args.txHash, args.withdrawalIndex);
   const archive = await resolveArchive(ctx.node, args.archiveRoot);
@@ -127,6 +128,7 @@ export async function buildProcessRefundWithdrawalRequest(
     processorTip: inputs.processorTip,
     proverTip: inputs.proverTip,
     randomness: inputs.randomness,
+    messageIndexInTx: args.messageIndexInTx,
   });
   const finalization = await signWithdrawFinalization(ctx, {
     txHash: inputs.txHash,

@@ -19,6 +19,7 @@ import type {
 } from '@oxide/oxide-lib/types.js';
 
 import type { ArchiveRef } from '../archive_ref.js';
+import { PermanentError } from '../errors.js';
 import { produceArchivedEffectsHints } from '../produce_ancestor_effects_hints.js';
 import { fetchPublishedWithdrawals } from '../published_withdrawal.js';
 import { fetchSignerApprovalWitness } from '../signer_approval.js';
@@ -60,13 +61,13 @@ export async function fromInitiation(
 ): Promise<WithdrawalInputs> {
   const withdrawal = initiation.tokenOperation.withdrawals[withdrawalIndex];
   if (!withdrawal) {
-    throw new Error(
+    throw new PermanentError(
       `withdrawalIndex ${withdrawalIndex} out of range (operation has ${initiation.tokenOperation.withdrawals.length} withdrawals)`,
     );
   }
   const withdrawalSignature = initiation.signOutput.withdrawalSignatures[withdrawalIndex];
   if (!withdrawalSignature) {
-    throw new Error(`No withdrawal signature at index ${withdrawalIndex}`);
+    throw new PermanentError(`No withdrawal signature at index ${withdrawalIndex}`);
   }
   return {
     txHash: initiation.receipt.txHash,
@@ -89,7 +90,7 @@ export async function fromPublished(
   const { withdrawals, anchorBlockHash } = await fetchPublishedWithdrawals(node, txHash);
   const entry = withdrawals[withdrawalIndex];
   if (!entry) {
-    throw new Error(
+    throw new PermanentError(
       `withdrawalIndex ${withdrawalIndex} out of range (tx ${txHash} has ${withdrawals.length} published withdrawals)`,
     );
   }
@@ -122,6 +123,8 @@ export async function computeWithdrawalWitness(
     processorTip: bigint;
     proverTip: bigint;
     randomness: Fr;
+    /** Index of the withdraw message within the burn tx's L2-to-L1 messages; disambiguates duplicates. */
+    messageIndexInTx?: number;
   },
 ) {
   const portalContext = {
@@ -137,7 +140,12 @@ export async function computeWithdrawalWitness(
     proverTip: args.proverTip,
     randomness: args.randomness,
   });
-  const witness = await computeL2ToL1MembershipWitness(args.node, expectedMessageHash, args.txHash);
+  const witness = await computeL2ToL1MembershipWitness(
+    args.node,
+    expectedMessageHash,
+    args.txHash,
+    args.messageIndexInTx,
+  );
   if (!witness) {
     throw new Error(
       'L2 -> L1 membership witness not available — ensure the checkpoint containing the tx is proven before calling withdraw',
@@ -166,6 +174,8 @@ export async function computeFrozenWithdrawalWitness(
     processorTip: bigint;
     proverTip: bigint;
     randomness: Fr;
+    /** Index of the withdraw message within the burn tx's L2-to-L1 messages; disambiguates duplicates. */
+    messageIndexInTx?: number;
   },
 ) {
   const portalContext = {
@@ -210,6 +220,7 @@ export async function computeFrozenWithdrawalWitness(
     checkpointIndex,
     blockIndex,
     txIndex,
+    args.messageIndexInTx,
   );
 
   // Keep only the checkpoints that existed at freeze time; the builder re-pads the epoch tree with
@@ -217,7 +228,8 @@ export async function computeFrozenWithdrawalWitness(
   const freezeCheckpoint = await portal.getFreezeCheckpointNumber();
   const frozenCheckpointCount = checkpointsData.filter(c => c.checkpointNumber <= freezeCheckpoint).length;
   if (checkpointIndex >= frozenCheckpointCount) {
-    throw new Error(
+    // Both the freeze checkpoint and the burn's checkpoint are immutable, so this can never become valid.
+    throw new PermanentError(
       `Burn block ${blockNumber} is in checkpoint ${block.checkpointNumber}, past the freeze checkpoint ` +
         `${freezeCheckpoint}; it is not in the frozen snapshot.`,
     );
@@ -228,6 +240,7 @@ export async function computeFrozenWithdrawalWitness(
     checkpointIndex,
     blockIndex,
     txIndex,
+    args.messageIndexInTx,
   );
 
   return {
@@ -314,7 +327,7 @@ export async function signWithdrawFinalization(
     randomness: args.randomness,
   });
   if (!finalization.messageHash.equals(expectedMessageHash)) {
-    throw new Error('Finalization message hash does not match expected L2→L1 message hash.');
+    throw new PermanentError('Finalization message hash does not match expected L2→L1 message hash.');
   }
   return finalization;
 }

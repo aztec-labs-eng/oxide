@@ -6,7 +6,7 @@ import { TxHash } from '@aztec/stdlib/tx';
 
 import { beforeEach, describe, expect, it } from '@jest/globals';
 
-import { DecodedMessage, DiscoveryCursor, PortalContext } from './types.js';
+import { DiscoveredMessage, DiscoveryCursor, PortalContext } from './types.js';
 import { InMemoryWithdrawalJobStore, MAX_CURSOR_HISTORY, NewWithdrawalJob } from './withdrawal_job_store.js';
 
 describe('InMemoryWithdrawalJobStore', () => {
@@ -21,7 +21,7 @@ describe('InMemoryWithdrawalJobStore', () => {
     subsidyManager: EthAddress.random(),
   });
 
-  const message = (withdrawalIndex: number): DecodedMessage & { messageHash: Fr } => ({
+  const message = (withdrawalIndex: number): DiscoveredMessage => ({
     content: Fr.random(),
     operationSelector: '0x12345678',
     l1Recipient: EthAddress.random(),
@@ -30,6 +30,7 @@ describe('InMemoryWithdrawalJobStore', () => {
     policyData: '0x',
     withdrawalIndex,
     messageHash: Fr.random(),
+    messageIndexInTx: 0,
   });
 
   // A job is keyed by (l1Portal, txHash, withdrawalIndex); vary those to produce distinct or colliding ids.
