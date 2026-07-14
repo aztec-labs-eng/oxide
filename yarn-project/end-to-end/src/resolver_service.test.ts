@@ -114,8 +114,7 @@ describe('resolver service e2e', () => {
       deployer.address,
     ]);
 
-    // The service refuses to start against an un-deployed L2 account (the resolver cutover deploys it in real
-    // envs), so deploy the broadcast account here, sponsored.
+    // Deploy the broadcaster account the service will use
     const [broadcasterAccount] = await generateSchnorrAccounts(1);
     const account = await ctx.wallet.createSchnorrAccount(broadcasterAccount.secret, broadcasterAccount.salt);
     const deployMethod = await account.getDeployMethod();
