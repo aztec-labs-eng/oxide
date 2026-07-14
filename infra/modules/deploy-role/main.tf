@@ -187,6 +187,8 @@ data "aws_iam_policy_document" "artifacts" {
       "ssm:GetParameters",
       "ssm:GetParametersByPath",
       "ssm:PutParameter",
+      # teardown clears the version's deploy outputs before a redeploy.
+      "ssm:DeleteParameter",
       "ssm:AddTagsToResource",
       "ssm:ListTagsForResource",
     ]
