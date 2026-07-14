@@ -277,12 +277,12 @@ contract Registry is IExtendedResolver, SupportsInterface, EIP712 {
   function predictSIPA(
     bytes32 recipientHash,
     address recoveryAddress,
-    uint256 rollupVersion,
+    uint256 rollupVersiona,
     address depositPool,
     address depositFeeStore
   ) external view returns (address) {
     return SIPAFactory.computeSIPA(
-      sipaImplementation, recipientHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore
+      sipaImplementation, recipientHash, recoveryAddress, rollupVersiona, depositPool, depositFeeStore
     );
   }
 
