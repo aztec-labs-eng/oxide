@@ -103,27 +103,35 @@ export class ProverClaimBatchBuilder {
       return poolContract.estimateGas.processProverClaims(args, { account });
     };
 
-    // The batch was profitable when submitting the partial proof. But the subsidy and the price may have changed and
-    // it may no longer be profitable.
+    // A range can hold more claims than the item and tx-gas caps admit in one tx, so publish batch after
+    // batch until the remainder is empty or no longer worth a tx.
+    // The claims were profitable when submitting the partial proof, but the subsidy and the price may have
+    // changed since.
     // TODO: Save the unprofitable batch/messages and try again later. They can be evaluated with other batches.
-    const { candidates } = await estimateBatchProfit({
-      portal,
-      claims: built,
-      priceOracle: this.options.priceOracle,
-      policy,
-      batchGasLimit: this.options.batchGasLimit,
-      estimateGas,
-    });
+    let remaining = built;
+    while (remaining.length > 0) {
+      const { candidates } = await estimateBatchProfit({
+        portal,
+        claims: remaining,
+        priceOracle: this.options.priceOracle,
+        policy,
+        batchGasLimit: this.options.batchGasLimit,
+        estimateGas,
+      });
 
-    if (candidates.length === 0) {
-      return;
+      if (candidates.length === 0) {
+        return;
+      }
+
+      await this.options.publisher.publish(
+        portal,
+        candidates.map(c => c.proverClaim),
+        floors,
+      );
+
+      const published = new Set(candidates);
+      remaining = remaining.filter(c => !published.has(c));
     }
-
-    await this.options.publisher.publish(
-      portal,
-      candidates.map(c => c.proverClaim),
-      floors,
-    );
   }
 
   private async filterUnclaimed(
