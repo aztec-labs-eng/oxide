@@ -29,8 +29,14 @@ export class WithdrawalSubsidyModel implements SubsidyModel {
     const { allowingSkip, gasPriceWei } = inputs;
     const options = { gasPrice: gasPriceWei };
     const subsidy = this.forProver
-      ? await this.manager.batchProverSubsidy(this.portal, contexts, allowingSkip, this.rewardRecipient, options)
-      : await this.manager.batchWithdrawalSubsidy(this.portal, contexts, allowingSkip, this.rewardRecipient, options);
+      ? await this.manager.batchProverSubsidy(this.portal, contexts, this.rewardRecipient, options)
+      : await this.manager.batchWithdrawalSubsidy(
+          this.portal,
+          contexts,
+          allowingSkip ?? false,
+          this.rewardRecipient,
+          options,
+        );
     return { subsidy };
   }
 }

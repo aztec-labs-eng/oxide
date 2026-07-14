@@ -7,7 +7,7 @@ import {GasModelBase} from "@test/GasModelBase.t.sol";
 
 /// @notice The Pool slice of the Oxide gas model: the Pool's own per-batch base and per-item loop
 ///         overhead (subsidy query, context match, reward accumulation, calldata decode, and the CALL
-///         overheads into the Portal / subsidy manager), per rail × strict/skip entrypoint, plus the
+///         overheads into the Portal / subsidy manager), per rail and entrypoint, plus the
 ///         batch-call calldata framing. Emits the `pool_gas_model.json` config. The full measurement
 ///         lives in `GasModelBase`; this contract runs it and reports the Pool fields.
 contract PoolGasTest is GasModelBase {
@@ -50,11 +50,9 @@ contract PoolGasTest is GasModelBase {
     );
     console2.log(string.concat("GASJSON poolProcessorSkipBatchBaseGas ", vm.toString(poolProcessorSkipBatchBaseGas)));
     console2.log(string.concat("GASJSON poolProverStrictBatchBaseGas ", vm.toString(poolProverStrictBatchBaseGas)));
-    console2.log(string.concat("GASJSON poolProverSkipBatchBaseGas ", vm.toString(poolProverSkipBatchBaseGas)));
     console2.log(string.concat("GASJSON poolProcessorStrictPerItemGas ", vm.toString(poolProcessorStrictPerItemGas)));
     console2.log(string.concat("GASJSON poolProcessorSkipPerItemGas ", vm.toString(poolProcessorSkipPerItemGas)));
     console2.log(string.concat("GASJSON poolProverStrictPerItemGas ", vm.toString(poolProverStrictPerItemGas)));
-    console2.log(string.concat("GASJSON poolProverSkipPerItemGas ", vm.toString(poolProverSkipPerItemGas)));
 
     console2.log(
       string.concat("GASJSON processorStrictBatchBaseCalldataGas ", vm.toString(processorStrictBatchBaseCalldataGas))
@@ -68,11 +66,9 @@ contract PoolGasTest is GasModelBase {
     assertGt(poolProcessorStrictBatchBaseGas, 0, "poolProcessorStrictBatchBaseGas");
     assertGt(poolProcessorSkipBatchBaseGas, 0, "poolProcessorSkipBatchBaseGas");
     assertGt(poolProverStrictBatchBaseGas, 0, "poolProverStrictBatchBaseGas");
-    assertGt(poolProverSkipBatchBaseGas, 0, "poolProverSkipBatchBaseGas");
     assertGt(poolProcessorStrictPerItemGas, 0, "poolProcessorStrictPerItemGas");
     assertGt(poolProcessorSkipPerItemGas, 0, "poolProcessorSkipPerItemGas");
     assertGt(poolProverStrictPerItemGas, 0, "poolProverStrictPerItemGas");
-    assertGt(poolProverSkipPerItemGas, 0, "poolProverSkipPerItemGas");
 
     assertGt(processorStrictBatchBaseCalldataGas, 0, "processorStrictBatchBaseCalldataGas");
     assertGt(proverBatchBaseCalldataGas, 0, "proverBatchBaseCalldataGas");

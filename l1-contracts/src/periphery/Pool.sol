@@ -43,12 +43,11 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   mapping(IERC20 token => ITippedPortal portal) public $portalFor;
   mapping(ITippedPortal portal => IERC20 token) public $tokenOf;
   /// @notice True once the reward for `(portal, epoch, leafId)` has been collected. Each message pays out exactly
-  ///         once — to the prover captured first via `recordFirstProver`, or, absent a capture, to whoever lands a
-  ///         valid claim first.
+  ///         once, to the prover captured for the earliest checkpoint covering it via `recordFirstProver`.
   mapping(address portal => mapping(uint256 epoch => mapping(uint256 leafId => bool claimed))) public $claimed;
 
-  /// @notice First prover to prove `checkpointNumber`, or `address(0)` if none captured. When set, only that prover
-  ///         may claim prover rewards for messages this checkpoint made consumable; otherwise first valid claim wins.
+  /// @notice First prover to prove `checkpointNumber`, or `address(0)` if none captured. Only the prover captured
+  ///         for the earliest checkpoint covering a message may claim its prover reward.
   mapping(uint256 checkpointNumber => address prover) public $firstProver;
 
   event PortalRegistered(address indexed portal, address indexed token);
@@ -97,11 +96,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     uint256 tip;
     uint256 subsidy;
     uint256 successCount;
-  }
-
-  modifier onlySelf() {
-    require(msg.sender == address(this), Errors.Pool__NotSelf());
-    _;
   }
 
   constructor(IRollup _rollup, address _owner) Ownable(_owner) {
@@ -285,7 +279,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
   // ─── prover flow ───
 
   /**
-   * @notice Strict batch of prover claims against `_portal`. `msg.sender` must be the prover.
+   * @notice Batch of prover claims against `_portal`. `msg.sender` must be the prover.
    * @param _portal Portal whose escrow holds the prover tips. Must be registered.
    * @param _subsidyManager Caller-selected SubsidyManager to draw subsidy from for this batch.
    * @param _claims Per-claim opaque payload + Outbox membership proof + prover-supplied subsidy
@@ -322,7 +316,7 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     }
 
     if (_claims.length > 0) {
-      totalProverSubsidy += _subsidyManager.batchProverSubsidy(address(_portal), contexts, false, msg.sender);
+      totalProverSubsidy += _subsidyManager.batchProverSubsidy(address(_portal), contexts, msg.sender);
     }
     require(totalProverTip + totalProverSubsidy >= _floors.batch, Errors.Pool__BatchProverRewardBelowFloor());
 
@@ -330,76 +324,6 @@ contract Pool is Ownable, IDepositPool, IFirstProverCapture {
     emit ProverClaimsProcessed(
       address(_portal), address(_subsidyManager), msg.sender, _claims.length, totalProverTip, totalProverSubsidy
     );
-  }
-
-  /**
-   * @notice Best-effort batch of prover claims. Per-claim failures (min-reward gate, Portal call,
-   *         outbox / checkpoint / eligibility / dedup) are caught and the claim is skipped;
-   *         The batch reward floor is enforced on the aggregate of the successful ops; failure reverts
-   *         the whole batch. Same recipient semantics as the strict path: rewards ship to
-   *         `msg.sender`, which must be the eligible prover.
-   */
-  function processProverClaimsAllowingSkip(
-    ITippedPortal _portal,
-    ISubsidyManager _subsidyManager,
-    ProverClaimLib.ProverClaim[] calldata _claims,
-    RewardFloors calldata _floors
-  ) external returns (ProcessResult[] memory results) {
-    IERC20 token = $tokenOf[_portal];
-    require(address(token) != address(0), Errors.Pool__PortalNotRegistered());
-    require(address(_subsidyManager) != address(0), Errors.Pool__MissingSubsidyManager());
-
-    results = new ProcessResult[](_claims.length);
-    BatchTotals memory t;
-    ITippedPortal.RewardContext[] memory successContextsWithGaps = new ITippedPortal.RewardContext[](_claims.length);
-
-    for (uint256 i = 0; i < _claims.length; i++) {
-      ProverClaimLib.ProverClaim calldata c = _claims[i];
-
-      uint256 subsidy = _subsidyManager.proverSubsidy(address(_portal), c.subsidyContext, t.subsidy);
-      if (c.subsidyContext.tip + subsidy < _floors.perOp) {
-        continue;
-      }
-
-      // Self-call so a revert inside `ProverClaimLib.verify` (or the Portal call it makes) rolls
-      // back the per-claim state mutation but doesn't kill the batch. A context mismatch on the
-      // returned portalContext, on the other hand, is a structural error (caller and Portal
-      // disagree on the operation anchor) and is left to propagate out of the success block to
-      // revert the whole batch.
-      try this.tryProcessProverClaim(
-        _portal, msg.sender, c
-      ) returns (ITippedPortal.RewardContext memory portalContext) {
-        _assertContextsMatch(portalContext, c.subsidyContext);
-        results[i].success = true;
-        successContextsWithGaps[t.successCount] = portalContext;
-        t.successCount++;
-        t.tip += portalContext.tip;
-        t.subsidy += subsidy;
-      } catch {
-        // skip, leave results[i].success = false
-      }
-    }
-
-    if (t.successCount > 0) {
-      ITippedPortal.RewardContext[] memory successContexts = _truncate(successContextsWithGaps, t.successCount);
-      t.subsidy += _subsidyManager.batchProverSubsidy(address(_portal), successContexts, true, msg.sender);
-    }
-    require(t.tip + t.subsidy >= _floors.batch, Errors.Pool__BatchProverRewardBelowFloor());
-
-    _settleTo(_portal, _subsidyManager, token, msg.sender, t.tip, t.subsidy);
-    emit ProverClaimsProcessed(address(_portal), address(_subsidyManager), msg.sender, t.successCount, t.tip, t.subsidy);
-  }
-
-  /// @notice Self-only entrypoint used by `processProverClaimsAllowingSkip` to wrap per-claim
-  ///         verification in try/catch. Guarded against direct external calls because a
-  ///         successful run mutates `$claimed` and would otherwise let an attacker brick a
-  ///         prover's claims without paying out.
-  function tryProcessProverClaim(ITippedPortal _portal, address _prover, ProverClaimLib.ProverClaim calldata _claim)
-    external
-    onlySelf
-    returns (ITippedPortal.RewardContext memory portalContext)
-  {
-    portalContext = ProverClaimLib.verify(_portal, _prover, _claim, _chainEnv(), $claimed, $firstProver);
   }
 
   // ─── first-prover capture ───

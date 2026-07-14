@@ -185,16 +185,12 @@ contract WithdrawalSubsidyManager is ISubsidyManager, Ownable {
     return _quoteBatch(_portal, $gasModel.processor, $processorOpGas, $processorConfig, _contexts);
   }
 
-  function batchProverSubsidy(
-    address _portal,
-    ITippedPortal.RewardContext[] memory _contexts,
-    bool _allowingSkip,
-    address
-  ) external view override returns (uint256) {
-    // Only the strict `processProverClaims` entrypoint is subsidized; requests using the best-effort
-    // `AllowingSkip` path are rejected. The best-effort path is mainly used by provers who did not
-    // complete the first-prover-registration flow, which is encouraged.
-    require(!_allowingSkip, Errors.WithdrawalSubsidyManager__ProverAllowingSkipUnsupported());
+  function batchProverSubsidy(address _portal, ITippedPortal.RewardContext[] memory _contexts, address)
+    external
+    view
+    override
+    returns (uint256)
+  {
     return _quoteBatch(_portal, $gasModel.prover, $proverOpGas, $proverConfig, _contexts);
   }
 

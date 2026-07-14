@@ -40,11 +40,7 @@ contract FundedSubsidyManager is ISubsidyManager {
     return 0;
   }
 
-  function batchProverSubsidy(address, ITippedPortal.RewardContext[] memory, bool, address)
-    external
-    pure
-    returns (uint256)
-  {
+  function batchProverSubsidy(address, ITippedPortal.RewardContext[] memory, address) external pure returns (uint256) {
     return 0;
   }
 

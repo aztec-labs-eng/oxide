@@ -62,13 +62,11 @@ export class SubsidyManagerContract {
   async batchProverSubsidy(
     portal: EthAddress,
     contexts: RewardContext[],
-    allowingSkip: boolean,
     rewardRecipient: EthAddress,
   ): Promise<bigint> {
     return await this.subsidyManager.read.batchProverSubsidy([
       portal.toString(),
       contexts.map(toRewardContextArgs),
-      allowingSkip,
       rewardRecipient.toString(),
     ]);
   }
