@@ -81,12 +81,24 @@ jobs:
         env:
           NON_INTERACTIVE: "1"
         run: |
+          set -eo pipefail
           V4_AZTEC=$(jq -r '.dependencies."@aztec/aztec.js"' trees/v4/yarn-project/scripts/package.json)
           V5_AZTEC=$(jq -r '.dependencies."@aztec/aztec.js"' trees/v5/yarn-project/scripts/package.json)
           echo "V4_AZTEC=$V4_AZTEC" >> "$GITHUB_ENV"
           echo "V5_AZTEC=$V5_AZTEC" >> "$GITHUB_ENV"
-          curl -fsSL https://install.aztec.network | VERSION="$V4_AZTEC" bash
-          curl -fsSL https://install.aztec.network | VERSION="$V5_AZTEC" bash
+          install_aztec() {
+            for i in 1 2 3; do
+              curl -fsSL https://install.aztec.network | VERSION="$1" bash && return 0
+              echo "aztec $1 install attempt $i failed; retrying in 10s" >&2
+              sleep 10
+            done
+            return 1
+          }
+          install_aztec "$V4_AZTEC"
+          install_aztec "$V5_AZTEC"
+          # Catch a silently-skipped install here, not deep in a tree bootstrap.
+          test -x "$HOME/.aztec/versions/$V4_AZTEC/internal-bin/nargo"
+          test -x "$HOME/.aztec/versions/$V5_AZTEC/internal-bin/nargo"
 
       - name: Add aztec to PATH
         run: |
