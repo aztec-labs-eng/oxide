@@ -205,6 +205,18 @@ data "aws_iam_policy_document" "artifacts" {
     ]
     resources = [var.kms_key_arn]
   }
+
+  statement {
+    sid       = "KmsGrantForEbs"
+    effect    = "Allow"
+    actions   = ["kms:CreateGrant"]
+    resources = [var.kms_key_arn]
+    condition {
+      test     = "Bool"
+      variable = "kms:GrantIsForAWSResource"
+      values   = ["true"]
+    }
+  }
 }
 
 # ---------- Inline policy: compute (SSM Run Command, EC2 host launch, PassRole) ----------
