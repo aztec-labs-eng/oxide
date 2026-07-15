@@ -179,8 +179,7 @@ export class LocalTeeSigner implements TeeSigner {
     }
   }
 
-  // The supplied `tpkM` point must hash to the `tpk_m_hash` committed in the owner's address
-  // preimage, so a forged tagging key cannot be substituted when verifying a refund auth signature.
+  // Checks the tpkM is committed to in the address preimage.
   private async validateTpkM(tpkM: PublicKey, ownerAddressPreimage: CompleteAddress): Promise<void> {
     const expectedTpkMHash = ownerAddressPreimage.publicKeys.tpkMHash;
     const actualTpkMHash = await hashPublicKey(tpkM);
@@ -710,7 +709,8 @@ export class LocalTeeSigner implements TeeSigner {
     }
     for (let i = 0; i < input.notes.length; i++) {
       const tpkM = input.tpkMs[i]!;
-      await this.validateTpkM(tpkM, input.notes[i]!.ownerAddressPreimage);
+      const noteSpend = input.notes[i]!;
+      await this.validateTpkM(tpkM, noteSpend.ownerAddressPreimage);
       const authMessage = await computeFrozenNotesRefundAuthMessage(
         uniqueNoteHashes[i]!,
         input.l1Recipient,
@@ -718,7 +718,7 @@ export class LocalTeeSigner implements TeeSigner {
       );
       if (!(await verifyGrumpkinPoseidonSignature(tpkM, input.authSignatures[i]!, authMessage))) {
         throw new Error(
-          `Frozen-notes refund auth signature ${i} does not verify under tpk_m for ${input.notes[i]!.note.owner}`,
+          `Frozen-notes refund auth signature ${i} does not verify under tpk_m for ${noteSpend.note.owner}`,
         );
       }
     }
