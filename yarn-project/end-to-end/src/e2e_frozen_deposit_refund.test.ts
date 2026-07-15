@@ -18,8 +18,6 @@ import { PortalFactory } from './test_utils/portal_factory.js';
 import { logRefundGas } from './test_utils/refund_gas.js';
 import { RollupSetup } from './test_utils/rollup_setup.js';
 
-// The suite beforeAll deploys two fully-registered portals and proves several epochs; on 2-core CI
-// runners that exceeds the default budget.
 const TIMEOUT = 1_200_000;
 
 const ALICE_DEPOSIT_AMOUNT = 1500n; // Alice's deposit is claimed on L2 → not eligible for frozen-deposit-refund.

@@ -7,8 +7,6 @@ import { Portal } from '../test_utils/portal.js';
 import { PortalFactory } from '../test_utils/portal_factory.js';
 import { RollupSetup } from '../test_utils/rollup_setup.js';
 
-// The collision test drives a full epoch proof and two L1 finalizations; on 2-core CI runners that
-// exceeds the default budget.
 const TIMEOUT = 1_200_000;
 
 // A distinct L1 recipient so the end-state ERC20 balance checks attribute withdraws unambiguously
