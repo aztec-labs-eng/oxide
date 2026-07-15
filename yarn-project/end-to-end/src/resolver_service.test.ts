@@ -185,11 +185,16 @@ describe('resolver service e2e', () => {
       // A single SIPA is broadcast once, so the broadcast tag match is unique.
       const [broadcast] = await retryUntil(
         async () => {
-          const { logs } = await fetchSipaBroadcastLogs(node, {
+          const head = await node.getBlockNumber();
+          const referenceBlock = (await node.getBlock(head))?.hash;
+          if (head <= fromBlock || !referenceBlock) {
+            return undefined;
+          }
+          const logs = await fetchSipaBroadcastLogs(node, {
             sipaBroadcaster: broadcasterAddress,
             fromBlock,
-            provenBlock: await node.getBlockNumber('proven'),
-            fromLogOffset: 0,
+            toBlock: head,
+            referenceBlock,
           });
           return logs.length > 0 ? logs : undefined;
         },
