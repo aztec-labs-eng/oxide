@@ -55,8 +55,8 @@ jobs:
               'l1-contracts/src/periphery/SIPAFactory.sol',
               'l1-contracts/src/periphery/interfaces/IDepositFeeStore.sol',
               'l1-contracts/src/periphery/interfaces/IENSRegistry.sol',
-              // Circuit whose VK the deployed pinned verifier commits to.
-              'noir-projects/resolver_circuit/',
+              // Pinned resolver circuit artifacts
+              'noir-projects/resolver_circuit/pinned/',
               // Env deploy orchestrator + env state/registry/profile.
               'yarn-project/scripts/src/deploy/env_cli.ts',
               'yarn-project/scripts/src/deploy/seed_env_keys.ts',
