@@ -39,6 +39,12 @@ jobs:
     environment: dev
     timeout-minutes: 350
     steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/share/swift || true
+          df -h /
+
       # Driver: only migration/ runs from here.
       - uses: actions/checkout@v5
 
