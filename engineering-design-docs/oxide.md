@@ -39,15 +39,15 @@ We also assume the AWS Nitro hardware platform and root-of-trust certificate beh
 
 ## Actors
 
-| Actor                | Description                                                                                                                                                                                        |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **User**             | Holds private notes on L2. Initiates deposits, transfers, and withdrawals.                                                                                                                         |
-| **Enclave**          | An AWS Nitro Enclave TEE that verifies operations and signs assertions. Stateless, processes one request at a time, retains nothing other than its signing keys. Anyone can run one.               |
-| **Enclave operator** | The EC2 host running an enclave. Untrusted: only sees ciphertext on requests and a single plaintext "fetch attestation" RPC.                                                                       |
+| Actor                | Description                                                                                                                                                                                          |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **User**             | Holds private notes on L2. Initiates deposits, transfers, and withdrawals.                                                                                                                           |
+| **Enclave**          | An AWS Nitro Enclave TEE that verifies operations and signs assertions. Stateless, processes one request at a time, retains nothing other than its signing keys. Anyone can run one.                 |
+| **Enclave operator** | The EC2 host running an enclave. Untrusted: only sees ciphertext on requests and a single plaintext "fetch attestation" RPC.                                                                         |
 | **L1 Portal**        | Smart contract on Ethereum (`OxidePortal`) that escrows deposited funds, processes withdrawals, allow-lists enclave measurements, registers enclave signers, and exposes post-freeze recovery paths. |
-| **Reward Pool**      | Smart contract on Ethereum pinned by the L1 Portal as the only caller allowed to submit tipped withdrawals and to drain accrued processor / prover tips from the portal's escrow.                  |
-| **Oxide Token**   | L2 token contract. Integrated portal logic for simplicity.                                                                                                                                         |
-| **Refund circuits**  | Standalone Noir circuits + Honk verifiers on L1 — one per refund flow — that let users recover funds directly from a frozen archive without any L2 cooperation.                                    |
+| **Reward Pool**      | Smart contract on Ethereum pinned by the L1 Portal as the only caller allowed to submit tipped withdrawals and to drain accrued processor / prover tips from the portal's escrow.                    |
+| **Oxide Token**      | L2 token contract. Integrated portal logic for simplicity.                                                                                                                                           |
+| **Refund circuits**  | Standalone Noir circuits + Honk verifiers on L1 — one per refund flow — that let users recover funds directly from a frozen archive without any L2 cooperation.                                      |
 
 ## Core idea
 
@@ -85,7 +85,7 @@ Upon receiving notes, users need to check that they were created following the r
 
 ### The big caveat
 
-Since all these validations occur "after the fact", **this token is not composable autonomously**. You can't, for example, create a contract that gives you a different token in exchange for oxide token, since you can be sending notes that don't carry the appropriate signatures, or that don't follow the rules. Transport-wise, notes and transfer events ride the protocol's constrained-delivery sequence (tags derived from a per-pair shared secret established through the standard HandshakeRegistry, bootstrapped inside the sender's transaction), so a first-time recipient discovers both by ordinary PXE sync with no prior exchange; note *validity*, however, remains unconstrained by the circuits and is checked after the fact at discovery, which is what blocks autonomous composability.
+Since all these validations occur "after the fact", **this token is not composable autonomously**. You can't, for example, create a contract that gives you a different token in exchange for oxide token, since you can be sending notes that don't carry the appropriate signatures, or that don't follow the rules. Transport-wise, notes and transfer events use the protocol's constrained-delivery sequence, so a recipient discovers them; note _validity_, however, remains unconstrained by the circuits and is checked after the fact at discovery, which is what blocks autonomous composability.
 
 ## Setup
 
