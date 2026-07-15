@@ -202,20 +202,9 @@ data "aws_iam_policy_document" "artifacts" {
       "kms:Encrypt",
       "kms:GenerateDataKey",
       "kms:DescribeKey",
+      "kms:CreateGrant",
     ]
     resources = [var.kms_key_arn]
-  }
-
-  statement {
-    sid       = "KmsGrantForEbs"
-    effect    = "Allow"
-    actions   = ["kms:CreateGrant"]
-    resources = [var.kms_key_arn]
-    condition {
-      test     = "Bool"
-      variable = "kms:GrantIsForAWSResource"
-      values   = ["true"]
-    }
   }
 }
 
