@@ -495,45 +495,16 @@ export const FrozenNotesRefundFinalizationOutputSchema = zodFor<FrozenNotesRefun
   }),
 );
 
-/**
- * Input to `signFrozenDepositRefundFinalization`. One L1->L2 deposit message that is on chain in the
- * inbox but hasn't been consumed by the L2 contract before the portal froze; the TEE attests that
- * the deposit is unclaimed at `archiveRoot` so the L1 portal can refund the locked ERC20.
- *
- * `l1Portal`, `l1ChainId`, `l2Portal`, `rollupVersion` are read from the signer's bound
- * `portalContext` — the caller never supplies them, so the signed digest is implicitly bound to
- * the right (l1Portal, l2Portal) pair. `l1Portal` appears as a circuit public input so the L1
- * portal can pin it to `address(this)` at withdrawal time.
- */
 export interface FrozenDepositRefundFinalizationInput extends FrozenAnchorInput {
-  /** Refund amount; must equal the deposit's locked amount. */
   amount: bigint;
-  /** User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx. */
   processorTip: bigint;
-  /** L1 address the portal will refund (prover-chosen, same trust model as the frozen-notes route). */
   l1Recipient: EthAddress;
-  /** Original deposit's stealth secret. Combined with `l2Recipient` and the bound portal context,
-   *  must reconstruct the exact `recipientHash` the L1 portal hashed at deposit time. */
   messageSecret: Fr;
-  /** Original deposit's L2 recipient. */
   l2Recipient: AztecAddress;
-  /** `l2Recipient`'s full address preimage (publicKeys + partialAddress). The TEE asserts
-   *  `compute(publicKeys, partialAddress) == l2Recipient` and verifies that `l2RecipientTpkM` below
-   *  hashes to `publicKeys.tpkMHash` before using it to check `authSignature`. */
   l2RecipientAddressPreimage: CompleteAddress;
-  /** `l2Recipient`'s master tagging public key (`tpk_m`) in raw Grumpkin point form. v5
-   *  `PublicKeys` only carries `tpkMHash`; the signer constrains
-   *  `hashPublicKey(l2RecipientTpkM) == l2RecipientAddressPreimage.publicKeys.tpkMHash` and then
-   *  uses this point as the schnorr verifying key for `authSignature`. */
   l2RecipientTpkM: PublicKey;
-  /** Sibling path + leaf index proving the deposit's message hash is in
-   *  `anchorBlockHeader.state.l1ToL2MessageTree`. The leaf index also feeds the L1->L2 message
-   *  hash recomputation, so the witness's `leafIndex` is the single source of truth. */
   messageMembershipWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
-  /** Low-leaf witness proving the claim nullifier is NOT in `anchorBlockHeader.state.partial.nullifierTree`. */
   lowNullifierMembershipWitness: NullifierMembershipWitness;
-  /** Grumpkin-Schnorr-Poseidon2 signature under `l2Recipient`'s `tpk_m` over
-   *  `H(messageHash, l1Recipient)` with the frozen-deposit domain separator. */
   authSignature: GrumpkinPoseidonSignature;
 }
 
@@ -581,10 +552,6 @@ export interface UnprocessedDepositRefundFinalizationInput {
   messageSecret: Fr;
   l2Recipient: AztecAddress;
   l2RecipientAddressPreimage: CompleteAddress;
-  /** `l2Recipient`'s master tagging public key (`tpk_m`) in raw Grumpkin point form. v5
-   *  `PublicKeys` only carries `tpkMHash`; the signer constrains
-   *  `hashPublicKey(l2RecipientTpkM) == l2RecipientAddressPreimage.publicKeys.tpkMHash` and then
-   *  uses this point as the schnorr verifying key for `authSignature`. */
   l2RecipientTpkM: PublicKey;
   messageLeafIndex: Fr;
   blockHeader: BlockHeader;
