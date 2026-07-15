@@ -64,10 +64,7 @@ function boundedArray<T extends z.ZodTypeAny>(element: T, max: number, field: st
 // Ceiling for the tx-effect parse paths: a valid block's effects never exceed the checkpoint blob budget.
 const MAX_TX_EFFECT_ELEMENTS = FIELDS_PER_BLOB * BLOBS_PER_CHECKPOINT;
 
-// Same amplification guard as `boundedArray`, but sums array lengths across every depth of `value`.
-//
-// `TxEffect.schema` parses its inner arrays through raw `z.array(...)`, so per-array checks miss the product of nested
-// arrays — e.g. many logs each with a long `fields`. Counting cumulatively bounds that.
+// Same amplification guard as `boundedArray`, but unlike `boundedArray` counts nested elements.
 function assertBoundedElementCount(value: unknown, max: number): void {
   let count = 0;
   const stack: unknown[] = [value];
